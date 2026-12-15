@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isNxtAfterAuction, visibleAfterHours, visibleExpected } from "./sessionWindows";
+import { CLOSING_BOOK_NOTE, closingBookNote, isNxtAfterAuction, visibleAfterHours, visibleExpected } from "./sessionWindows";
 
 const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const WEDNESDAY = "2026-11-18";
@@ -130,4 +130,15 @@ test("NXT 가능 종목의 통합 거래소에서는 NXT 프리·애프터마켓
   expect(visibleAfterHours(after, after.t, "krx", true)).toEqual(after);
   expect(visibleAfterHours(pre, pre.t, "combined", false)).toEqual(pre);
   expect(visibleAfterHours(after, after.t, "combined", false)).toEqual(after);
+});
+
+test("마감 호가 표시는 NXT 미지원 종목에서 같은 날 15:30 뒤에 15:30 분의 호가일 때만 나온다", () => {
+  const regular = at(WEDNESDAY, "15:29:58");
+  expect(closingBookNote(regular, at(WEDNESDAY, "15:29:59"), false)).toBeNull();
+  expect(closingBookNote(regular, at(WEDNESDAY, "15:30:00"), false)).toBe(CLOSING_BOOK_NOTE);
+  expect(closingBookNote(at(WEDNESDAY, "15:30:00"), at(WEDNESDAY, "18:00:00"), false)).toBe(CLOSING_BOOK_NOTE);
+  expect(closingBookNote(regular, at(WEDNESDAY, "15:30:00"), true)).toBeNull();
+  expect(closingBookNote(undefined, at(WEDNESDAY, "15:30:00"), false)).toBeNull();
+  expect(closingBookNote(regular, at("2026-11-19", "09:00:00"), false)).toBeNull();
+  expect(closingBookNote(at(WEDNESDAY, "16:00:01"), at(WEDNESDAY, "16:00:02"), false)).toBeNull();
 });

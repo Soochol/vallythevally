@@ -15,7 +15,9 @@ import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
+import type { Bar } from "../../api/generated/Bar";
 import type { OrderBook } from "../../api/generated/OrderBook";
+import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
@@ -120,6 +122,9 @@ export interface OrderTestEnv {
   placeReply: Partial<OrderCommand> | null;
   forensics: ExecutionForensics | null;
   daySummaryOpen: number | null;
+  orderBook: OrderBook;
+  quoteDepthPoints: QuoteDepthPoint[];
+  krxBars: Bar[];
   blocked: boolean;
   accountNumberText: string | null;
   ordersStatus: OrdersStatus;
@@ -134,6 +139,8 @@ export interface OrderTestEnv {
   commandCalls: (kind: "place" | "modify" | "cancel") => number;
   forensicsCalls: () => number;
   daySummaryCalls: (venue?: string) => number;
+  quoteDepthCalls: () => number;
+  barsCalls: () => number;
   placedBodies: () => Record<string, unknown>[];
   policyWrites: () => { policy: MarginPolicy; account?: string }[];
   emitAccountUpdate: (notice?: AccountUpdate) => void;
@@ -196,7 +203,7 @@ export function setupOrderEnv(opts: {
   const policies: { policy: MarginPolicy; account?: string }[] = [];
   let seq = 1;
 
-  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "placedBodies" | "policyWrites" | "emitAccountUpdate"> = {
+  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "quoteDepthCalls" | "barsCalls" | "placedBodies" | "policyWrites" | "emitAccountUpdate"> = {
     holdings: opts.holdings ?? [],
     creditHoldings: opts.creditHoldings ?? [],
     openOrders: opts.openOrders ?? [],
@@ -208,6 +215,9 @@ export function setupOrderEnv(opts: {
     placeReply: null,
     forensics: opts.forensics ?? null,
     daySummaryOpen: 69_900,
+    orderBook: ORDER_BOOK,
+    quoteDepthPoints: [],
+    krxBars: [],
     blocked: false,
     accountNumberText: "12345678",
     ordersStatus,
@@ -253,7 +263,13 @@ export function setupOrderEnv(opts: {
         body: state.expectedHistory ?? { symbol, day: "2026-11-09", asOf: 1_794_186_000, sessions: [] },
       };
     }
-    if (pathname.endsWith("/order-book")) return { body: ORDER_BOOK };
+    if (pathname.endsWith("/order-book")) return { body: state.orderBook };
+    if (pathname.endsWith("/quote-depth")) {
+      return { body: { available: true, venue: url.searchParams.get("venue") ?? "combined", source: url.searchParams.get("source") ?? "priceMax", days: [], points: state.quoteDepthPoints } };
+    }
+    if (pathname === "/api/bars") {
+      return { body: { symbol: CODE, venue: url.searchParams.get("venue"), period: url.searchParams.get("period"), bars: state.krxBars, current: null, nextBefore: null, seq: null } };
+    }
     if (pathname.endsWith("/trades")) return { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } };
     if (pathname.endsWith("/day-summary")) {
       const price = opts.quotePrice ?? BASE;
@@ -495,6 +511,8 @@ export function setupOrderEnv(opts: {
     forensicsCalls: () => 0,
     daySummaryCalls: (venue?: string) =>
       api.calls.filter((c) => c.pathname.endsWith("/day-summary") && (venue === undefined || c.url.searchParams.get("venue") === venue)).length,
+    quoteDepthCalls: () => api.calls.filter((c) => c.pathname.endsWith("/quote-depth")).length,
+    barsCalls: () => api.calls.filter((c) => c.pathname === "/api/bars").length,
     placedBodies: () => placed,
     policyWrites: () => policies,
     emitAccountUpdate: (notice?: AccountUpdate) => {

@@ -28,6 +28,7 @@ import type { RankingPage } from "../../src/api/generated/RankingPage";
 import type { Screens } from "../../src/api/generated/Screens";
 import type { ServerMessage } from "../../src/api/generated/ServerMessage";
 import type { Quote } from "../../src/api/generated/Quote";
+import type { QuoteDepthPage } from "../../src/api/generated/QuoteDepthPage";
 import type { QuoteTotalsPage } from "../../src/api/generated/QuoteTotalsPage";
 import type { SymbolDaySummary } from "../../src/api/generated/SymbolDaySummary";
 import type { SymbolInfo } from "../../src/api/generated/SymbolInfo";
@@ -431,6 +432,11 @@ export class Scenario {
       const venue = url.searchParams.get("venue") ?? "combined";
       if (venue !== "combined" && venue !== "krx" && venue !== "nxt") return error(400, "bad_request", "Invalid venue");
       return { body: { available: true, venue, days: [], points: [] } satisfies QuoteTotalsPage };
+    }
+    if (/^\/api\/symbols\/[^/]+\/quote-depth$/.test(path) && method === "GET") {
+      const venue = url.searchParams.get("venue") ?? "combined";
+      if (venue !== "combined" && venue !== "krx" && venue !== "nxt") return error(400, "bad_request", "Invalid venue");
+      return { body: { available: true, venue, source: "priceMax", days: [], points: [] } satisfies QuoteDepthPage };
     }
     const description = `Unconfigured API fixture: ${method} ${url.pathname}${url.search}`;
     this.failures.push(description);

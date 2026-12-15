@@ -130,7 +130,8 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(350);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   await expect(book.getByTestId("book-column-head")).toBeVisible();
-  await expect.poll(() => shown(ladderRows)).toBe(10);
+  await expect.poll(() => shown(ladderRows)).toBe(8);
+  await expect(book.locator(".mw-limit")).toHaveCount(2);
 });
 
 for (const density of ["max", "micro"] as const) {

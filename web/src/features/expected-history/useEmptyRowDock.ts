@@ -21,6 +21,8 @@ interface LayoutMetrics {
   readonly stageWidth: number;
   readonly effectiveRowHeightPx: number;
   readonly topPadPx: number;
+  readonly pinnedTopPx: number;
+  readonly pinnedBottomPx: number;
   readonly viewportHeight: number;
   readonly topSpan: DockHorizontalSpan;
   readonly bottomSpan: DockHorizontalSpan;
@@ -82,13 +84,17 @@ function readLayoutMetrics(element: HTMLElement, headSelector: string | undefine
   const ladderEl = element.querySelector<HTMLElement>(".mw-ladder");
   const stageWidth = ladderEl?.clientWidth || element.clientWidth;
   const effectiveRowHeightPx = resolveRenderedRowHeightPx(element, rowHeightPx);
-  const topPadPx = resolveLadderTopPadPx(ladderEl);
+  const pinnedTopPx = ladderEl?.querySelector<HTMLElement>('.mw-limit[data-limit-row="upper"]')?.offsetHeight ?? 0;
+  const pinnedBottomPx = ladderEl?.querySelector<HTMLElement>('.mw-limit[data-limit-row="lower"]')?.offsetHeight ?? 0;
+  const topPadPx = resolveLadderTopPadPx(ladderEl) + pinnedTopPx;
   const { topSpan, bottomSpan } = readHorizontalSpans(ladderEl, stageWidth);
   return {
     headHeightPx,
     stageWidth,
     effectiveRowHeightPx,
     topPadPx,
+    pinnedTopPx,
+    pinnedBottomPx,
     viewportHeight: element.clientHeight,
     topSpan,
     bottomSpan,
@@ -118,6 +124,8 @@ export function useEmptyRowDock({
       headHeightPx: metrics.headHeightPx,
       containerWidth: metrics.stageWidth,
       topPadPx: metrics.topPadPx,
+      pinnedTopPx: metrics.pinnedTopPx,
+      pinnedBottomPx: metrics.pinnedBottomPx,
       topSpan: metrics.topSpan,
       bottomSpan: metrics.bottomSpan,
     });

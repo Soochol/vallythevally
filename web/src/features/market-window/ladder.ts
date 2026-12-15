@@ -36,6 +36,9 @@ export interface LadderInput extends LadderQuotes {
 
 const usablePrice = (price: number | null): price is number => price !== null && Number.isFinite(price) && price > 0;
 
+const rateOf = (price: number | null, previousClose: number | null): number | null =>
+  price !== null && previousClose !== null && previousClose > 0 ? ((price - previousClose) / previousClose) * 100 : null;
+
 export function basePrice({ bids, lastPrice, previousClose }: LadderQuotes): number | null {
   if (usablePrice(lastPrice)) return lastPrice;
   const bestBid = Math.max(0, ...bids.map((level) => level.price).filter(usablePrice));
@@ -245,9 +248,29 @@ export function buildLadderRows(
       bidRatio: ratio(bid),
       current: price !== null && price === lastPrice && !repeat,
       repeat,
-      rate: price !== null && previousClose !== null && previousClose > 0 ? ((price - previousClose) / previousClose) * 100 : null,
+      rate: rateOf(price, previousClose),
     };
   });
+}
+
+export type LimitKind = "upper" | "lower";
+
+export const LIMIT_ROW_COUNT = 2;
+
+export interface LimitRows {
+  readonly upper: LadderRow;
+  readonly lower: LadderRow;
+}
+
+export function limitRowsOf(rows: readonly LadderRow[], limits: PriceBounds | null, previousClose: number | null): LimitRows {
+  const listed = new Set<number>();
+  for (const row of rows) if (row.price !== null) listed.add(row.price);
+  const rowOf = (kind: LimitKind): LadderRow => {
+    const limit = limits?.[kind] ?? null;
+    const price = usablePrice(limit) && !listed.has(limit) ? limit : null;
+    return { key: `limit-${kind}`, price, ask: null, bid: null, askRatio: 0, bidRatio: 0, current: false, repeat: false, rate: rateOf(price, previousClose) };
+  };
+  return { upper: rowOf("upper"), lower: rowOf("lower") };
 }
 
 export function buildLadder(input: LadderInput): LadderRow[] {

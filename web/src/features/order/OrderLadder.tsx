@@ -63,6 +63,8 @@ interface Props {
   readonly averagePrice: number | null;
   readonly dayPrices?: DayPrices | null;
   readonly limits?: LadderBounds | null;
+  readonly limitRows?: boolean;
+  readonly limitRowBounds?: LadderBounds | null;
   readonly divider: boolean;
   readonly rateShown: boolean;
   readonly rowHeightPx?: number;
@@ -337,7 +339,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
         if (current !== null && current.side === side && current.rowKey === rowKey) api.hover.set(null);
         if (api.hoveredPrice?.get() !== price) return;
         const related = event.relatedTarget;
-        if (!related || !(related instanceof Node) || !event.currentTarget.closest(".mw-lr")?.contains(related)) {
+        if (!related || !(related instanceof Node) || !event.currentTarget.closest(".mw-lr, .mw-limit")?.contains(related)) {
           api.hoveredPrice.set(null);
         }
       }}
@@ -375,7 +377,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -497,7 +499,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
         maxBookQuantity(explorerSource.quotes),
       )
     : rows;
-  const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: "평단가" }} dayPrices={dayPrices} limits={limits} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} />;
+  const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: "평단가" }} dayPrices={dayPrices} limits={limits} limitRows={limitRows && !exploring} limitRowBounds={limitRowBounds} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} />;
 
   const explorerControl: OrderExplorerControl = { explorerOn: exploring, explorerUnavailable, explorerTitle, onToggleExplorer };
   const expectedPanel = useExpectedPanel({

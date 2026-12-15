@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type InfoLine, quoteInfoItems } from "./quoteInfo";
+import { type InfoKey, type InfoLine, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 
 const known = {
   price: 70_300,
@@ -46,4 +46,44 @@ test("모르는 값으로 바꾼 칸은 대시다", () => {
     expect(lines.every((line) => line.kind === "item" && line.item.value === "-" && line.item.tone === null)).toBe(true);
     expect(lines.length).toBeGreaterThan(0);
   }
+});
+
+test("상한가나 하한가 하나만 눌러도 둘이 함께 바뀌고 다시 누르면 둘이 함께 돌아온다", () => {
+  for (const pressed of ["upper", "lower"] as const) {
+    const flipped = toggleInfoKey(new Set<InfoKey>(), pressed);
+    expect([...flipped].sort()).toEqual(["lower", "upper"]);
+    expect(shown(quoteInfoItems(1, known, flipped)).slice(0, 2)).toEqual([
+      ["상한까지", "+29.45%", "up"],
+      ["하한까지", "−30.30%", "down"],
+    ]);
+    expect(toggleInfoKey(flipped, pressed).size).toBe(0);
+    expect(shown(quoteInfoItems(1, known, toggleInfoKey(flipped, pressed))).slice(0, 2)).toEqual([
+      ["상한가", "91,000", "up"],
+      ["하한가", "49,000", "down"],
+    ]);
+  }
+});
+
+test("상·하한가 묶음은 시가·고가·저가·종가 묶음이나 다른 칸을 함께 바꾸지 않는다", () => {
+  const flipped = toggleInfoKey(new Set<InfoKey>(["cap", "high"]), "upper");
+  expect([...flipped].sort()).toEqual(["cap", "high", "lower", "upper"]);
+});
+
+test("KRX종가는 저가 아래에 한 줄로 나오고 시가·고가·저가와 함께 등락률로 바뀐다", () => {
+  const withClose = { ...known, krxClose: 70_700 };
+  expect(shown(quoteInfoItems(0, withClose)).map(([label]) => label)).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
+  expect(shown(quoteInfoItems(0, withClose)).at(3)).toEqual(["KRX종가", "70,700", "up"]);
+  const flipped = toggleInfoKey(new Set<InfoKey>(), "close");
+  expect([...flipped].sort()).toEqual(["close", "high", "low", "open"]);
+  expect(shown(quoteInfoItems(0, withClose, flipped)).slice(0, 4)).toEqual([
+    ["시가 등락", "+0.14%", "up"],
+    ["고가 등락", "+1.43%", "up"],
+    ["저가 등락", "−1.43%", "down"],
+    ["종가 등락", "+1.00%", "up"],
+  ]);
+});
+
+test("KRX종가를 모르면 줄이 없다", () => {
+  expect(quoteInfoItems(0, known).map((line) => line.key)).toEqual(["open", "high", "low", "base", "volume", "value"]);
+  expect(quoteInfoItems(0, { ...known, krxClose: null }).map((line) => line.key)).toEqual(["open", "high", "low", "base", "volume", "value"]);
 });

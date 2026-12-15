@@ -31,6 +31,8 @@ export interface EmptyRowDockInput {
   readonly headHeightPx: number;
   readonly containerWidth: number;
   readonly topPadPx?: number;
+  readonly pinnedTopPx?: number;
+  readonly pinnedBottomPx?: number;
   readonly topSpan?: DockHorizontalSpan;
   readonly bottomSpan?: DockHorizontalSpan;
 }
@@ -77,6 +79,8 @@ export function computeEmptyRowDock({
   headHeightPx,
   containerWidth,
   topPadPx = LADDER_TOP_PAD_PX,
+  pinnedTopPx = 0,
+  pinnedBottomPx = 0,
   topSpan,
   bottomSpan,
 }: EmptyRowDockInput): DockPlacement | null {
@@ -87,8 +91,9 @@ export function computeEmptyRowDock({
   let lastPriced = rows.length - 1;
   while (lastPriced >= 0 && rows[lastPriced]!.price === null) lastPriced--;
 
-  const visibleTopPx = Math.max(0, scrollTop);
-  const visibleBottomPx = visibleTopPx + Math.max(0, viewportHeight - headHeightPx);
+  const scrolledTopPx = Math.max(0, scrollTop);
+  const visibleTopPx = scrolledTopPx > 0 ? scrolledTopPx + pinnedTopPx : 0;
+  const visibleBottomPx = scrolledTopPx + Math.max(0, viewportHeight - headHeightPx) - pinnedBottomPx;
   const fullSpan: DockHorizontalSpan = { leftPx: 0, widthPx: containerWidth };
 
   const topDock = bandPlacement(

@@ -291,6 +291,7 @@ export class Legend {
   private tier: LegendTier = "compact";
   private measuringTier: LegendTier | null = null;
   private avoidBox: LegendBox | null = null;
+  private ohlcBottomInPane: number | null = null;
   private notifyAvoid = true;
   private pointed = false;
   private disposed = false;
@@ -429,6 +430,10 @@ export class Legend {
 
   get avoid(): LegendBox | null {
     return this.avoidBox;
+  }
+
+  get ohlcBottom(): number | null {
+    return this.ohlcBottomInPane;
   }
 
   private mountPriceRow(): void {
@@ -778,13 +783,15 @@ export class Legend {
     if (this.presentation.kind === "settled" && sameGeometryInputs(this.presentation.inputs, inputs)) return;
     this.presentation = { kind: "invalidated" };
     const previousAvoid = this.avoidBox;
+    const previousOhlcBottom = this.ohlcBottomInPane;
     const { viewport, chart: chartBox } = inputs;
     if (!viewport.pricePane) {
       delete this.host.dataset.legendDensity;
       delete this.host.dataset.legendTier;
       this.avoidBox = null;
+      this.ohlcBottomInPane = null;
       this.presentation = { kind: "settled", inputs };
-      if (this.notifyAvoid && !sameAvoidBox(previousAvoid, this.avoidBox)) this.presentationHost.onAvoidChange?.();
+      if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
       return;
     }
     const paneBottom = chartBox.y + viewport.pricePane.top + viewport.pricePane.height;
@@ -809,12 +816,14 @@ export class Legend {
       }
       this.applyTier(resolvedTier, inputs.desktop);
       this.avoidBox = { left: measured.origin.left - chartBox.x, top: measured.origin.top - chartBox.y, right: measured.content.right - chartBox.x, bottom: measured.content.bottom - chartBox.y };
+      const ohlcRect = measured.root.querySelector<HTMLElement>("[data-ohlc-line]")?.getBoundingClientRect();
+      this.ohlcBottomInPane = inputs.desktop && ohlcRect && ohlcRect.height > 0 ? ohlcRect.bottom - chartBox.y - viewport.pricePane.top : null;
     } finally {
       this.measuringTier = null;
       measured?.root.remove();
     }
     this.presentation = { kind: "settled", inputs };
-    if (this.notifyAvoid && !sameAvoidBox(previousAvoid, this.avoidBox)) this.presentationHost.onAvoidChange?.();
+    if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
   }
 
   dispose(): void {

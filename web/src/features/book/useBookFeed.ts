@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getJson } from "../../api/http";
+import { serverSecondsNow } from "../../api/outage/upstreamOutage";
 import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
@@ -12,10 +13,11 @@ import { useFrameFold } from "../../lib/useFrameFold";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../../feed/tradeTape";
-import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, resumeAfterHours, resumeBook, type AfterHoursState, type BookState } from "./bookModel";
+import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, keepClosingDepth, resumeAfterHours, resumeBook, type AfterHoursState, type BookState, type BookView } from "./bookModel";
 
 export interface BookFeed {
   readonly book: BookState;
+  readonly closingDepth: BookView | null;
   readonly afterHours: AfterHoursState | null;
   readonly lastPrice: number | null;
   readonly lastPriceAt: UnixSeconds | null;
@@ -33,6 +35,7 @@ interface Live {
   readonly venue: Venue;
   readonly epoch: number;
   readonly book: BookState;
+  readonly closingDepth: BookView | null;
   readonly afterHours: AfterHoursState | null;
   readonly linkLive: boolean;
   readonly downReason: FeedCloseReason | null;
@@ -40,7 +43,7 @@ interface Live {
   readonly rejected: SubErrorCode | null;
 }
 
-const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, afterHours: null, linkLive: true, downReason: null, socketOpen, rejected: null });
+const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, closingDepth: null, afterHours: null, linkLive: true, downReason: null, socketOpen, rejected: null });
 
 const heard = (state: Live): Live => (state.linkLive && state.downReason === null ? state : { ...state, linkLive: true, downReason: null });
 
@@ -92,7 +95,7 @@ export function useBookFeed(
       if (m.type === "feed_book") update((state) => {
         const linked = heard(state);
         const book = acceptLive(linked.book, m.book);
-        return book === linked.book ? linked : { ...linked, book };
+        return book === linked.book ? linked : { ...linked, book, closingDepth: keepClosingDepth(linked.closingDepth, book) };
       });
       else if (m.type === "feed_after_hours") update((state) => ({ ...heard(state), afterHours: acceptAfterHoursLive(m.totals) }));
       else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.downReason === null && state.rejected === null ? state : { ...state, linkLive: true, downReason: null, rejected: null }));
@@ -133,11 +136,12 @@ export function useBookFeed(
     const data = snapshot.data;
     if (data === undefined || snapshot.dataUpdatedAt === 0) return;
     const fetchedAt = Math.floor(snapshot.dataUpdatedAt / 1000);
+    const serverReceivedAt = serverSecondsNow();
     commit((state) => {
       const base = alignSession(state, code, venue, resumeEpoch);
-      const book = acceptSnapshot(base.book, data, fetchedAt);
+      const book = acceptSnapshot(base.book, data, fetchedAt, serverReceivedAt);
       const afterHours = acceptAfterHoursSnapshot(base.afterHours, data, fetchedAt);
-      return book === base.book && afterHours === base.afterHours ? base : { ...base, book, afterHours };
+      return book === base.book && afterHours === base.afterHours ? base : { ...base, book, closingDepth: keepClosingDepth(base.closingDepth, book), afterHours };
     });
   }, [code, venue, enabled, resumeEpoch, snapshot.data, snapshot.dataUpdatedAt, snapshot.isError, snapshot.errorUpdatedAt, commit]);
 
@@ -149,6 +153,7 @@ export function useBookFeed(
 
   const matched = sameTarget(live, code, venue);
   const book = matched ? live.book : EMPTY_BOOK;
+  const closingDepth = matched ? live.closingDepth : null;
   const afterHours = matched ? live.afterHours : null;
   const linkLive = !matched || live.linkLive;
   const connected = live.socketOpen && linkLive;
@@ -159,6 +164,7 @@ export function useBookFeed(
   const latest = laterPrice(lastTrade, quoted);
   return {
     book,
+    closingDepth,
     afterHours,
     lastPrice: latest?.price ?? null,
     lastPriceAt: latest?.t ?? null,

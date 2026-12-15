@@ -8,6 +8,7 @@ export type InfoKey =
   | "open"
   | "high"
   | "low"
+  | "close"
   | "base"
   | "volume"
   | "value"
@@ -16,11 +17,13 @@ export type InfoKey =
   | "lower"
   | "cap";
 
-export const DAY_PRICE_KEYS: readonly InfoKey[] = ["open", "high", "low"];
+export const DAY_PRICE_KEYS: readonly InfoKey[] = ["open", "high", "low", "close"];
+export const LIMIT_PRICE_KEYS: readonly InfoKey[] = ["upper", "lower"];
+const FLIP_BUNDLES: readonly (readonly InfoKey[])[] = [DAY_PRICE_KEYS, LIMIT_PRICE_KEYS];
 
 export function toggleInfoKey(flipped: ReadonlySet<InfoKey>, key: InfoKey): ReadonlySet<InfoKey> {
   const next = new Set(flipped);
-  const targets: readonly InfoKey[] = DAY_PRICE_KEYS.includes(key) ? DAY_PRICE_KEYS : [key];
+  const targets = FLIP_BUNDLES.find((bundle) => bundle.includes(key)) ?? [key];
   const remove = flipped.has(key);
   for (const target of targets) {
     if (remove) next.delete(target);
@@ -63,6 +66,7 @@ export interface QuoteInfoInput {
   readonly fundamentals: QuoteFundamentals | null;
   readonly sameTimeRatio?: number | null;
   readonly vi?: ViInfo | null;
+  readonly krxClose?: number | null;
 }
 
 const orDash = (value: number | null | undefined, format: (value: number) => string): string => (value == null ? "-" : format(value));
@@ -98,7 +102,7 @@ const itemLine = (value: QuoteInfo, key?: InfoKey, flipped?: boolean): InfoLine 
   item: value,
 });
 
-export function quoteInfoItems(page: InfoPage, { price, previousClose, summary, fundamentals, sameTimeRatio, vi }: QuoteInfoInput, flipped?: ReadonlySet<InfoKey>): InfoLine[] {
+export function quoteInfoItems(page: InfoPage, { price, previousClose, summary, fundamentals, sameTimeRatio, vi, krxClose }: QuoteInfoInput, flipped?: ReadonlySet<InfoKey>): InfoLine[] {
   const base = positiveBase(previousClose);
   const current = positiveBase(price);
   const isFlipped = (key: InfoKey): boolean => flipped?.has(key) ?? false;
@@ -154,6 +158,7 @@ export function quoteInfoItems(page: InfoPage, { price, previousClose, summary, 
     priceOrRate("open", "시가", "시가 등락", summary?.open, base),
     priceOrRate("high", "고가", "고가 등락", summary?.high, base),
     priceOrRate("low", "저가", "저가 등락", summary?.low, base),
+    ...(krxClose == null ? [] : [priceOrRate("close", "KRX종가", "종가 등락", krxClose, base)]),
     baseLine,
     volumeLine,
     valueLine,

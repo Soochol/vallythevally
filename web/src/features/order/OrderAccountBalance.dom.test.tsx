@@ -9,6 +9,7 @@ import { marketSocket } from "../../stores/realtime";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { ORDER_REFRESH_SPACING_MS } from "./orderRefresh";
 import { OrderWindow } from "./OrderWindow";
 import { ACCOUNT, BASE, CODE, SETTINGS_CHART, setupOrderEnv } from "./orderTestHarness";
 
@@ -92,6 +93,7 @@ test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여�
     env.emitAccountUpdate();
   });
   await waitFor(() => expect(env.balanceCalls()).toBe(afterMount + 1));
+  await waitFor(() => expect(env.balanceCalls()).toBe(afterMount + 2), { timeout: ORDER_REFRESH_SPACING_MS * 3 });
 
   const beforeReconnect = env.balanceCalls();
   await act(async () => {

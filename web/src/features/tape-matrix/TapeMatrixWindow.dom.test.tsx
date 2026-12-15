@@ -24,6 +24,7 @@ vi.mock("../book/useBookFeed", () => ({
     return (
       feeds.get(code) ?? {
         book: EMPTY_BOOK,
+        closingDepth: null,
         afterHours: null,
         lastPrice: null,
         lastPriceAt: null,
@@ -65,6 +66,7 @@ function seedTapeMatrix(id: WindowId, patch: TapeMatrixWindowPatch = {}) {
 function makeBookFeed(overrides: Partial<BookFeed> = {}): BookFeed {
   return {
     book: EMPTY_BOOK,
+    closingDepth: null,
     afterHours: null,
     lastPrice: null,
     lastPriceAt: null,

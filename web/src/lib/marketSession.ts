@@ -17,13 +17,18 @@ const clockSec = (hour: number, minute: number): number => hour * 3600 + minute 
 
 export const FIRST_SESSION_SECOND = clockSec(8, 0);
 export const REGULAR_OPEN_SECOND = clockSec(9, 0);
+export const REGULAR_CLOSE_SECOND = clockSec(15, 30);
+export const CLOSE_MINUTE_END_SECOND = clockSec(15, 31);
+export const CLOSE_MINUTE_BOOK_READY_SECOND = clockSec(15, 32);
+export const CLOSE_BAR_WAIT_END_SECOND = clockSec(15, 35);
+export const CLOSE_RETRY_END_SECOND = clockSec(16, 0);
 
 const SESSION_STARTS: readonly (readonly [number, MarketSession])[] = [
   [FIRST_SESSION_SECOND, "preMarket"],
   [clockSec(8, 50), "openingAuction"],
   [REGULAR_OPEN_SECOND, "regular"],
   [clockSec(15, 20), "closingAuction"],
-  [clockSec(15, 30), "nxtAfter"],
+  [REGULAR_CLOSE_SECOND, "nxtAfter"],
 ];
 
 export function isWeekendKst(unixSeconds: UnixSeconds): boolean {

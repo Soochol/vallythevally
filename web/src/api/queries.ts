@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import type { Fundamentals } from "./generated/Fundamentals";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { SymbolInfo } from "./generated/SymbolInfo";
+import { fundamentalsEpoch, limitsUsable } from "./fundamentalsFreshness";
 import { getJson } from "./http";
+import { useMarketSessionSeconds } from "./serverClock";
 
 const SEARCH_DEBOUNCE_MS = 100;
 
@@ -85,11 +87,32 @@ export function useSymbolInfos(
 }
 
 const FUNDAMENTALS_STALE_MS = 60_000;
+const FUNDAMENTALS_CATCH_UP_MS = 30_000;
+
+interface ReceivedFundamentals extends Fundamentals {
+  readonly receivedEpoch: string;
+}
+
+export function useFundamentalsWithFreshness(code: SymbolCode) {
+  const nowSeconds = useMarketSessionSeconds(true, false);
+  const epoch = fundamentalsEpoch(nowSeconds);
+  const query = useQuery({
+    queryKey: ["fundamentals", code],
+    queryFn: async ({ signal }): Promise<ReceivedFundamentals> => ({
+      ...(await getJson<Fundamentals>(`/api/symbols/${encodeURIComponent(code)}/fundamentals`, signal)),
+      receivedEpoch: epoch,
+    }),
+    staleTime: ({ state }) => (state.data?.receivedEpoch === epoch ? FUNDAMENTALS_STALE_MS : 0),
+    refetchInterval: ({ state }) => (state.data === undefined || state.data.receivedEpoch === epoch ? false : FUNDAMENTALS_CATCH_UP_MS),
+  });
+  const received = query.data?.receivedEpoch === epoch;
+  const { refetch } = query;
+  useEffect(() => {
+    if (!received) void refetch({ cancelRefetch: false });
+  }, [received, epoch, refetch]);
+  return { query, limitsUsable: limitsUsable(nowSeconds, received) };
+}
 
 export function useFundamentals(code: SymbolCode) {
-  return useQuery({
-    queryKey: ["fundamentals", code],
-    queryFn: ({ signal }) => getJson<Fundamentals>(`/api/symbols/${encodeURIComponent(code)}/fundamentals`, signal),
-    staleTime: FUNDAMENTALS_STALE_MS,
-  });
+  return useFundamentalsWithFreshness(code).query;
 }

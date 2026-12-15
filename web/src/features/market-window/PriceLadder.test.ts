@@ -59,8 +59,8 @@ test("정보 카드는 1~10행 높이의 겹침 층 하나로 그리고, 아래 
   };
   const html = render({ rowSlots });
   expect(tradeBoxStart(rows)).toBe(10);
-  expect(html).toContain("top:calc(var(--s1) + 10 * var(--mw-row-h, 24px));height:calc(10 * var(--mw-row-h, 24px))");
-  expect(html).toContain("top:var(--s1);height:calc(10 * var(--mw-row-h, 24px))");
+  expect(html).toContain("top:calc(var(--s1) + var(--mw-lead-h, 0px) + 10 * var(--mw-row-h, 24px));height:calc(10 * var(--mw-row-h, 24px))");
+  expect(html).toContain("top:calc(var(--s1) + var(--mw-lead-h, 0px));height:calc(10 * var(--mw-row-h, 24px))");
   expect(html.match(/<em class="top">t\d+<\/em>/g)).toEqual(['<em class="top">t10</em>']);
   expect(html).toContain('class="mw-info-cell" style="grid-column:3"');
   expect(html.match(/<em class="bottom">b\d+<\/em>/g)).toEqual(['<em class="bottom">b10</em>']);
@@ -89,11 +89,11 @@ test("11~20행 가운데 매도 잔량이 있는 행은 상자가 가리지 않�
     rowSlots: { infoCard: (rowCount) => createElement("em", { className: "top" }, `t${rowCount}`), bottomLeft: (rowCount) => createElement("em", { className: "bottom" }, `b${rowCount}`) },
   }));
   expect(html.match(/<em class="top">t\d<\/em>/g)).toEqual(['<em class="top">t1</em>']);
-  expect(html).toContain("top:var(--s1);height:calc(1 * var(--mw-row-h, 24px))");
+  expect(html).toContain("top:calc(var(--s1) + var(--mw-lead-h, 0px));height:calc(1 * var(--mw-row-h, 24px))");
   expect(html.match(/class="bottom"/g)).toHaveLength(1);
   expect(html).toContain('<em class="bottom">b4</em>');
   expect(tradeBoxStart(crossed)).toBe(16);
-  expect(html).toContain("top:calc(var(--s1) + 16 * var(--mw-row-h, 24px));height:calc(4 * var(--mw-row-h, 24px))");
+  expect(html).toContain("top:calc(var(--s1) + var(--mw-lead-h, 0px) + 16 * var(--mw-row-h, 24px));height:calc(4 * var(--mw-row-h, 24px))");
 });
 
 test("표시 가격 하나에만 가격 숫자 앞에 점이 붙는다", () => {
@@ -146,4 +146,41 @@ test("시가·고가·저가가 맞는 가격 행 왼쪽에 시·고·저 뱃지
   expect(html).toContain('data-testid="ladder-day-tags" title="고가"><i class="mw-px-tag" data-kind="high" data-testid="ladder-day-tag-high">고</i></span><span class="mw-px-num">71,700</span>');
   expect(html).toContain('data-testid="ladder-day-tags" title="시가 · 저가"><i class="mw-px-tag" data-kind="open" data-testid="ladder-day-tag-open">시</i><i class="mw-px-tag" data-kind="low" data-testid="ladder-day-tag-low">저</i></span><span class="mw-px-num">71,500</span>');
   expect(html.match(/data-testid="ladder-day-tags"/g)).toHaveLength(2);
+});
+
+test("상한가·하한가 줄은 사다리 줄 위아래에 구분 없이 붙고 사다리 줄 수를 바꾸지 않는다", () => {
+  const html = render({ limitRows: true, limitRowBounds: { lower: 49_000, upper: 91_000 } });
+  expect(html.match(/class="mw-lr"/g)).toHaveLength(20);
+  expect(html.match(/class="mw-limit"/g)).toHaveLength(2);
+  expect(html.match(/data-limit-rows=""/g)).toHaveLength(1);
+  const upper = html.indexOf('data-limit-row="upper"');
+  const lower = html.indexOf('data-limit-row="lower"');
+  expect(upper).toBeLessThan(html.indexOf('class="mw-lr"'));
+  expect(lower).toBeGreaterThan(html.lastIndexOf('class="mw-lr"'));
+  expect(html).toContain("91,000");
+  expect(html).toContain("49,000");
+  expect(html.match(/data-testid="limit-row-tag"/g)).toHaveLength(2);
+  expect(html).toContain("상한");
+  expect(html).toContain("하한");
+});
+
+test("상한가가 사다리 줄 안에 있으면 상한가 줄은 비워 같은 가격을 한 번만 보인다", () => {
+  const html = render({ limitRows: true, limitRowBounds: { lower: 49_000, upper: 71_700 } });
+  expect(html.match(/71,700/g)).toHaveLength(1);
+  expect(html).toMatch(/class="mw-limit" data-limit-row="upper" data-side="ask" data-empty=""/);
+  expect(html.match(/data-limit-row="lower"[^>]*data-price="49000"/g)).toHaveLength(1);
+});
+
+test("줄에 쓸 가격을 받지 못했으면 상·하한가 줄은 사다리의 상·하한 표시가 있어도 비어 있다", () => {
+  const html = render({ limitRows: true, limits: { lower: 49_000, upper: 91_000 } });
+  expect(html.match(/class="mw-limit"/g)).toHaveLength(2);
+  expect(html.match(/class="mw-limit"[^>]*data-empty=""/g)).toHaveLength(2);
+  expect(html).not.toContain("91,000");
+  expect(html).not.toContain("49,000");
+});
+
+test("상·하한가 줄은 요청하지 않으면 만들지 않는다", () => {
+  const html = render({ limits: { lower: 49_000, upper: 91_000 } });
+  expect(html).not.toContain("mw-limit");
+  expect(html).not.toContain("data-limit-rows");
 });
