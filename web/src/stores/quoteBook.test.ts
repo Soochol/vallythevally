@@ -403,48 +403,64 @@ describe("QuoteBook", () => {
       expect(fetches).toHaveLength(3);
     });
 
-    test("한 묶음의 빈 줄 재조회는 처음 1분 4번 이하, 그 뒤 분당 1번 이하이고, 값이 채워지거나 빠진 줄에는 나가지 않는다", async () => {
-      const { book, fetches } = setup();
-      book.lease(["005930", "000660"]);
-      await settle();
+    test.each(["partial-200", "internal", "network"] as const)(
+      "한 묶음의 빈 줄 재조회(%s)는 처음 1분 4번 이하, 그 뒤 분당 1번 이하다",
+      async (mode) => {
+        const { book, fetches } = setup();
+        book.lease(["005930", "000660"]);
+        await settle();
 
-      const rejectAllPending = () => {
-        while (settled < fetches.length) {
-          fetches[settled]!.reject(new ApiRequestError("internal", "일시 오류"));
-          settled += 1;
-        }
-      };
-      let settled = 0;
-      const firstMinuteTimes: number[] = [];
-      let elapsed = 0;
-      rejectAllPending();
-      for (let sec = 1; sec <= 60; sec += 1) {
-        const before = fetches.length;
-        await vi.advanceTimersByTimeAsync(1_000);
-        elapsed += 1;
-        if (fetches.length > before) {
-          firstMinuteTimes.push(elapsed);
-          rejectAllPending();
-        }
-      }
-      expect(fetches.length).toBeLessThanOrEqual(4);
-      expect(firstMinuteTimes.length).toBeGreaterThanOrEqual(1);
-
-      const afterFirstMinuteCounts: number[] = [];
-      for (let minute = 0; minute < 3; minute += 1) {
-        const startCount = fetches.length;
+        let settled = 0;
+        const answerAllPending = () => {
+          while (settled < fetches.length) {
+            const current = fetches[settled]!;
+            settled += 1;
+            if (mode === "partial-200") current.resolve([]);
+            else if (mode === "internal") current.reject(new ApiRequestError("internal", "일시 오류"));
+            else current.reject(new ApiRequestError("network", "offline"));
+          }
+        };
+        const firstMinuteTimes: number[] = [];
+        answerAllPending();
         for (let sec = 1; sec <= 60; sec += 1) {
           const before = fetches.length;
           await vi.advanceTimersByTimeAsync(1_000);
-          if (fetches.length > before) rejectAllPending();
+          if (fetches.length > before) {
+            firstMinuteTimes.push(sec);
+            answerAllPending();
+          }
         }
-        afterFirstMinuteCounts.push(fetches.length - startCount);
-      }
-      for (const count of afterFirstMinuteCounts) {
-        expect(count).toBeLessThanOrEqual(1);
-      }
-      expect(afterFirstMinuteCounts.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(2);
-    });
+        expect(fetches.length).toBeLessThanOrEqual(4);
+        expect(firstMinuteTimes.length).toBeGreaterThanOrEqual(1);
+
+        const afterFirstMinuteCounts: number[] = [];
+        for (let minute = 0; minute < 3; minute += 1) {
+          const startCount = fetches.length;
+          for (let sec = 1; sec <= 60; sec += 1) {
+            const before = fetches.length;
+            await vi.advanceTimersByTimeAsync(1_000);
+            if (fetches.length > before) answerAllPending();
+          }
+          afterFirstMinuteCounts.push(fetches.length - startCount);
+        }
+        for (const count of afterFirstMinuteCounts) {
+          expect(count).toBeLessThanOrEqual(1);
+        }
+        expect(afterFirstMinuteCounts.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(2);
+      },
+    );
+
+    test.each(["signed_out", "bad_request", "forbidden", "unknown_symbol"] as const)(
+      "영구 오류(%s)는 빈 줄 복구로 다시 묻지 않는다",
+      async (code) => {
+        const { book, fetches } = setup();
+        book.lease(["005930"]);
+        await settle();
+        fetches[0]!.reject(new ApiRequestError(code, "permanent"));
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        expect(fetches).toHaveLength(1);
+      },
+    );
 
     test("이미 값이 있는 보이는 줄에는 60초 동안 추가 조회가 0번이고, 대기 중 실시간 값이 오거나 목록에서 빠진 줄은 제외한다", async () => {
       const { book, fetches, realtime } = setup();

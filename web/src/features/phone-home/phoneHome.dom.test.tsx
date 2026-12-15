@@ -798,11 +798,22 @@ describe("PhoneHomeScreen DOM behavior", () => {
           const url = String(input);
           if (url.includes("/api/quotes")) {
             quoteFetches += 1;
+            const parsed = new URL(url, "http://localhost");
+            const codes = (parsed.searchParams.get("symbols") ?? "005930").split(",").filter(Boolean);
             return Promise.resolve(
               new Response(
-                JSON.stringify([
-                  { symbol: "005930", price: 72_000, change: 1_000, changeRate: 1.41, volume: 1_000_000, t: 1_794_186_000, source: "polled", venue: "combined" },
-                ]),
+                JSON.stringify(
+                  codes.map((symbol) => ({
+                    symbol,
+                    price: symbol === "005930" ? 72_000 : 2_650,
+                    change: 1_000,
+                    changeRate: 1.41,
+                    volume: 1_000_000,
+                    t: 1_794_186_000,
+                    source: "polled",
+                    venue: symbol.startsWith("IDX:") ? null : "combined",
+                  })),
+                ),
                 { status: 200, headers: { "Content-Type": "application/json" } },
               ),
             );

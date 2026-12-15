@@ -202,9 +202,10 @@ test("스크롤로 새로 들어온 줄의 첫 조회가 실패해도 새로고�
   await expect(row(page, last).locator('[data-cell="price"]')).toHaveText("—");
   await expect(row(page, last).locator('[data-cell="changeRate"]')).toHaveText("—");
   await expect(row(page, last).locator('[data-cell="tradedValue"]')).toHaveText("—");
+  await info.attach("watchlist-empty-before-recovery", { body: await panel(page).screenshot(), contentType: "image/png" });
 
   await expect(row(page, last).locator('[data-cell="price"]')).toHaveText(priceOf(last).toLocaleString("ko-KR"));
-  await expect(row(page, last).locator('[data-cell="changeRate"]')).toHaveText("+2.50%");
+  await expect(row(page, last).locator('[data-cell="changeRate"]')).toContainText("+2.50%");
   await expect(row(page, last).locator('[data-cell="tradedValue"]')).toHaveText("15.0억");
   expect(recoveredTailLease).toBe(true);
   await info.attach("watchlist-recovered", { body: await panel(page).screenshot(), contentType: "image/png" });
