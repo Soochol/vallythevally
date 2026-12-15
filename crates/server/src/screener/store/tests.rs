@@ -596,6 +596,25 @@ mod read_only_copy_tests {
     }
 
     #[test]
+    fn an_edition_read_that_overlaps_an_export_leaves_no_wal_on_the_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (operator, _code, _bar) = filled(&dir.path().join("screener.duckdb"));
+        let staging = dir.path().join("copy.staging");
+        let wal = staging.with_extension(wal_extension(&staging));
+        let (generation, mut reader) = operator.reader_at_generation().unwrap();
+
+        let exporter = operator.open_conn().unwrap();
+        exporter.execute_batch(&format!("ATTACH '{}' AS screener_copy; COPY FROM DATABASE screener TO screener_copy;", staging.display())).unwrap();
+        let reading = reader.transaction().unwrap();
+        crate::screener::memory::Edition::read(generation, &reading).unwrap();
+        exporter.execute_batch("DETACH screener_copy").unwrap();
+
+        assert!(staging.is_file());
+        assert!(!wal.exists(), "읽는 쪽이 사본을 붙잡으면 WAL이 남아 내보내기가 실패한다");
+        drop(reading);
+    }
+
+    #[test]
     fn export_copy_aborts_before_rename_when_staging_sync_fails() {
         let dir = tempfile::tempdir().unwrap();
         let (operator, _code, _bar) = filled(&dir.path().join("screener.duckdb"));
