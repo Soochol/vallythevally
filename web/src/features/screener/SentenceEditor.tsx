@@ -59,7 +59,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line-subtle">
     <div ref={head} data-chart-control className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
-        <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-[var(--ctrl-fs-b)] font-[600]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
+        <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[600]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
         {chosen.dirty && <ChangedBadge />}
       </fieldset>
       <span className="min-w-1 flex-1" />
