@@ -47,7 +47,7 @@ fn events(outputs: &[Output]) -> Vec<&EngineEvent> {
 }
 
 fn answer(body: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None, continues_without_key: false }
 }
 
 fn result_of<'a>(outputs: &'a [Output], key: &IdempotencyKey) -> Vec<&'a GatewayOutcome> {
@@ -313,13 +313,13 @@ fn a_sixth_order_in_the_same_second_waits_for_the_window_and_a_rate_reply_is_res
     rig.live(1);
     let mut call = http_calls(&rig.command(Command::PlaceOrder { key: idem("r"), command: place(1, 1) }))[0].id;
     for _ in 0..2 {
-        let resent = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None });
+        let resent = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None, continues_without_key: false });
         assert!(result_of(&resent, &idem("r")).is_empty());
         rig.now = rig.engine.next_wake_ms().unwrap_or(rig.now);
         let released = if http_calls(&resent).is_empty() { rig.send(Input::Tick) } else { resent };
         call = http_calls(&released)[0].id;
     }
-    let last = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None });
+    let last = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None, continues_without_key: false });
     assert_eq!(result_of(&last, &idem("r")), vec![&refused(GatewayErrorCode::RateLimited)]);
 }
 
@@ -463,7 +463,7 @@ fn a_rest_call_goes_out_with_the_keys_token_and_the_raw_answer_comes_back() {
     let call = http_calls(&sent)[0].clone();
     assert_eq!((call.api_id.as_str(), call.path.as_str(), call.continue_key.as_deref()), ("ka10081", "/api/dostk/chart", Some("PAGE-2")));
     assert_eq!(call.token.as_ref().map(|token| token.expose()), Some("FAKE-TOKEN-0000"));
-    let done = rig.reply(call.id, HttpResult::Answered { status: 200, body: CHART_BODY.to_owned(), next_key: Some("PAGE-3".to_owned()) });
+    let done = rig.reply(call.id, HttpResult::Answered { status: 200, body: CHART_BODY.to_owned(), next_key: Some("PAGE-3".to_owned()), continues_without_key: false });
     assert_eq!(rest_outcome(&done, 7), Some(RestOutcome::Answered { status: 200, body: CHART_BODY.to_owned(), next_key: Some("PAGE-3".to_owned()) }));
 }
 

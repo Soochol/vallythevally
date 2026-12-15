@@ -359,7 +359,7 @@ _Avoid_: 와이어 계약(`contract` 크레이트와 헷갈린다), 서버 내�
 _Avoid_: 시세 서버, 시세 중계, 시세 프록시
 
 **시세 허브**:
-**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 종목·채널마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다. 주식 시세(`quote`) 채널은 계약에만 있고 생산자가 없어 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 체결·호가·시세(`quote`)·분봉·지수·프로그램·거래원·시간외·VI·고래 채널의 종목마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한(600개, `VI:ALL`·`WHALE:ALL` 포함)과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 브로커, 팬아웃 서버, 중계기
 
 **직결 엔진**:
@@ -383,7 +383,7 @@ _Avoid_: 파일 꼬리 읽기
 _Avoid_: 허브 종목
 
 **허브 몫**:
-**시세 허브**가 계정 하나에 주는 서로 다른 주식 100개. 지수·VI·고래는 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**시세 허브**가 계정 하나에 주는 서로 다른 주식 200개. 창·관심종목·스크리너·히트맵의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 구독 한도, 쿼터
 
 **키 주인**:
@@ -585,7 +585,7 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 등록 자리(200개)를 받지 못해 처음 받은 값에 머문 관심종목 줄. 공개 모드에서는 **시세 허브**가 주식 시세(`quote`) 채널을 주지 않아, 관심종목·히트맵의 주식 현재가는 키 유무와 상관없이 정문 `/api/quotes`를 5초마다 조회한다(`restWatchRoute`). 지수만 허브로 실시간이다. 화면에 이 문구로 보인다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+실시간 자리를 받지 못해 처음 받은 값에 머문 관심종목 줄. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(200개)을 넘은 종목, 또는 실시간 경로가 없는 종목이 되풀이 조회 없이 처음 값만 보이고 화면에 "실시간 아님"으로 표시된다. 키 사용자가 직결 자리와 허브 보충을 모두 받지 못한 줄은 "실시간 자리 없음"으로 표시한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md)).
 _Avoid_: 지연, 오래된 값, 폴링
 
 **지표 종류**:

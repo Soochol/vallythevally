@@ -1,5 +1,6 @@
 import type { BarRoute, FeedRoute } from "./hubRoutes";
 import { browserFeedLossDeps, createFeedLossGate, createWhaleLossGate, type FeedLossDeps, type ScreenFeedEvent, type WhaleLossGate } from "./lossGate";
+import type { FeedGapCause } from "./protocol";
 import type { SeriesKey } from "../api/bars";
 import type { ClientMessage } from "../api/generated/ClientMessage";
 import type { Connection } from "../api/connection";
@@ -24,8 +25,8 @@ export type QuoteEvent = Extract<ServerMessage, { type: "quotes" | "watch_limite
 
 export type FeedEvent =
   | Extract<ServerMessage, { type: "feed_subscribed" | "feed_trades" | "feed_book" | "feed_after_hours" | "feed_program" | "feed_brokers" | "feed_micro" | "feed_fresh_wall" | "feed_ofi" | "sub_error" }>
-  | (Extract<ServerMessage, { type: "feed_link" }> & { readonly reason?: FeedCloseReason })
-  | { type: "resync" };
+  | (Extract<ServerMessage, { type: "feed_link" }> & { readonly reason?: FeedCloseReason; readonly cause?: FeedGapCause })
+  | { readonly type: "resync"; readonly cause?: FeedGapCause };
 
 export type ViEvent =
   | Extract<ServerMessage, { type: "vi_snapshot" | "vi_update" }>
@@ -466,7 +467,7 @@ export class MarketSocket implements MarketSocketLike {
     for (const [sub, { handler }] of subs) if (this.subs.has(sub) && !this.routedBars.has(sub)) handler({ type: "resync" });
     const feeds = [...this.feeds].filter(([sub]) => !this.routedFeeds.has(sub));
     for (const [sub, { request }] of feeds) this.sendSubscribeFeed(sub, request);
-    for (const [sub, { receive }] of feeds) if (this.feeds.has(sub) && !this.routedFeeds.has(sub)) receive({ type: "resync" });
+    for (const [sub, { receive }] of feeds) if (this.feeds.has(sub) && !this.routedFeeds.has(sub)) receive({ type: "resync", cause: "socket_close" });
     if (this.watchSymbols.length > 0) this.sendWatch();
     if (this.whaleHandlers.size > 0 && this.whaleRoute === null) this.send({ type: "subscribe_whales" });
     this.emitQuotes({ type: "resync" });

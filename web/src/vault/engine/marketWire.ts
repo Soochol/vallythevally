@@ -14,6 +14,7 @@ const TAG_TRADES = 0;
 const TAG_BOOK = 1;
 const TAG_PROGRAM = 2;
 const TAG_BROKERS = 3;
+const TAG_QUOTE = 4;
 
 const MAX_U16 = 0xffff;
 
@@ -28,13 +29,14 @@ const TRADE_FLAG_SAME_TIME_RATIO = 1 << 1;
 const TRADE_FLAGS_MASK = 0x03;
 const BOOK_LEVEL_BYTES = 12;
 const PROGRAM_ROW_BYTES = 77;
+const QUOTE_STATE_BYTES = 45;
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export interface MarketItemRef {
   readonly version: number;
   readonly symbol: string;
-  readonly bookSlot: string | null;
+  readonly coalesceKey: string | null;
   readonly bytes: Uint8Array;
 }
 
@@ -133,7 +135,7 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
     const tag = r.u8();
     const symbol = r.shortString();
     if (symbol === null) return null;
-    let bookSlot: string | null = null;
+    let coalesceKey: string | null = null;
     switch (tag) {
       case TAG_TRADES: {
         if (!r.has(3)) return null;
@@ -155,7 +157,7 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
         const need = (askCount + bidCount + hasExpected) * BOOK_LEVEL_BYTES;
         if (!r.has(need)) return null;
         r.at += need;
-        bookSlot = `${symbol}|${venue}`;
+        coalesceKey = `book|${symbol}|${venue}`;
         break;
       }
       case TAG_PROGRAM: {
@@ -181,10 +183,18 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
         }
         break;
       }
+      case TAG_QUOTE: {
+        if (!r.has(QUOTE_STATE_BYTES)) return null;
+        const venue = r.u8();
+        if (VENUES[venue] === undefined) return null;
+        r.at += QUOTE_STATE_BYTES - 1;
+        coalesceKey = `quote|${symbol}|${venue}`;
+        break;
+      }
       default:
         return null;
     }
-    items[i] = { version, symbol, bookSlot, bytes: batch.subarray(start, r.at) };
+    items[i] = { version, symbol, coalesceKey, bytes: batch.subarray(start, r.at) };
   }
   return r.at === batch.byteLength ? items : null;
 }
@@ -347,6 +357,21 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
         const buys = readBrokerRows(r, buyCount);
         if (sells === null || buys === null) return null;
         out[i] = { type: "brokers", symbol, state: { atMs, sells, buys, foreignNet, foreignChange } };
+        break;
+      }
+      case TAG_QUOTE: {
+        if (!r.has(QUOTE_STATE_BYTES)) return null;
+        const venue = VENUES[r.u8()];
+        if (venue === undefined) return null;
+        const atMs = r.f64();
+        const price = r.u32();
+        const previousClose = r.u32();
+        const open = r.u32();
+        const high = r.u32();
+        const low = r.u32();
+        const volume = r.f64();
+        const tradedWon = r.f64();
+        out[i] = { type: "quote", symbol, venue, state: { atMs, price, previousClose, open, high, low, volume, tradedWon } };
         break;
       }
       default:

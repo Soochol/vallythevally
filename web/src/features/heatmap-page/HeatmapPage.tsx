@@ -109,7 +109,7 @@ export function HeatmapPage() {
   const [catalogPublishOpen, setCatalogPublishOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const board = useQuery(heatmapBoardQuery(venue, settings.order));
+  const board = useQuery(heatmapBoardQuery(venue, settings.order, publicMode));
   const catalogQuery = useQuery(heatmapCatalogQuery(publicMode));
   const rawCatalog = publicMode ? catalogQuery.data : undefined;
   const catalog = isCatalogAvailable(rawCatalog) ? rawCatalog : undefined;
@@ -235,7 +235,7 @@ export function HeatmapPage() {
   const latest = useFreshestTime(displayBoard?.asOf ?? null, codes);
   const failed = board.isError;
   const lastText = latest === null ? "—" : formatKstClockSeconds(latest);
-  const freshness = failed ? `받지 못함 · 마지막 ${lastText}` : latest === null ? "시세를 기다리는 중" : `시세 ${lastText} 기준 · 자리는 30초마다 바꿈`;
+  const freshness = failed ? `받지 못함 · 마지막 ${lastText}` : latest === null ? "시세를 기다리는 중" : publicMode ? `시세 ${lastText} 기준` : `시세 ${lastText} 기준 · 자리는 30초마다 바꿈`;
   const retry = () => void board.refetch();
   const cause = board.error instanceof ApiRequestError ? board.error.message : "서버에 닿지 못했습니다";
   const noThemes = settled && sections.length === 0;
@@ -272,7 +272,7 @@ export function HeatmapPage() {
     failed ? (
       <ErrorState message="히트맵 보드를 받지 못했습니다" retry={retry}>
         <p className="hm-error-cause">{cause}</p>
-        <p className="hm-error-cause">30초마다 자동으로 다시 받습니다</p>
+        {!publicMode && <p className="hm-error-cause">30초마다 자동으로 다시 받습니다</p>}
       </ErrorState>
     ) : (
       <HeatmapSkeleton />
@@ -357,7 +357,7 @@ export function HeatmapPage() {
             />
           </div>
         )}
-        {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 자동으로 다시 받습니다.</Notice>}
+        {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다.{publicMode ? "" : " 자동으로 다시 받습니다."}</Notice>}
         <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
       </div>
       {catalogImportOpen && catalog && (

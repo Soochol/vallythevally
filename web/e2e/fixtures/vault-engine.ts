@@ -105,7 +105,10 @@ export async function startEngine(page: Page, kiwoom: SyntheticKiwoom): Promise<
   await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length).toBe(2);
 }
 
-export const ownerOf = (kiwoom: SyntheticKiwoom, appKey: string): SyntheticSocket => kiwoom.sockets.find((socket) => JSON.stringify(socket.trnm("LOGIN")).includes(appKey))!;
+export const ownerOf = (kiwoom: SyntheticKiwoom, appKey: string): SyntheticSocket => {
+  const matches = (socket: SyntheticSocket) => JSON.stringify(socket.trnm("LOGIN")).includes(appKey);
+  return kiwoom.liveSockets().find(matches) ?? kiwoom.sockets.find(matches)!;
+};
 
 export const everything = (kiwoom: SyntheticKiwoom): string[] => kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket));
 

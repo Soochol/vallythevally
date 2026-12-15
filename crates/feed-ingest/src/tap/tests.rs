@@ -1,0 +1,212 @@
+use super::*;
+
+fn record(recv_ms: i64, kind: TapKind, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    hub_tap::encode_record(&mut bytes, recv_ms, kind, payload);
+    bytes
+}
+
+#[test]
+fn the_decoder_follows_the_documented_byte_table_across_split_reads() {
+    let mut bytes = record(0x0102_0304_0506_0708, TapKind::LinkUp, b"");
+    bytes.extend(record(-5, TapKind::Frame, "{\"trnm\":\"REAL\"}".as_bytes()));
+    bytes.extend(record(9, TapKind::LinkDown, b""));
+    assert_eq!(&bytes[..13], [9, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1, 1]);
+    let mut decoder = TapDecoder::default();
+    let mut seen = Vec::new();
+    for chunk in bytes.chunks(5) {
+        seen.extend(decoder.push(chunk).unwrap());
+    }
+    assert_eq!(seen.iter().map(|record| (record.recv_ms, record.kind)).collect::<Vec<_>>(), vec![(0x0102_0304_0506_0708, TapKind::LinkUp), (-5, TapKind::Frame), (9, TapKind::LinkDown)]);
+    assert_eq!(seen[1].payload, "{\"trnm\":\"REAL\"}".as_bytes());
+}
+
+#[test]
+fn the_decoder_refuses_unknown_kinds_and_bad_lengths() {
+    let mut bad_kind = record(1, TapKind::Frame, b"");
+    bad_kind[12] = 7;
+    assert!(TapDecoder::default().push(&bad_kind).is_err());
+    assert!(TapDecoder::default().push(&5u32.to_le_bytes()).is_err());
+    assert!(TapDecoder::default().push(&u32::MAX.to_le_bytes()).is_err());
+}
+
+fn demand(symbol: &str, channel: FeedChannel) -> DemandKey {
+    DemandKey { symbol: SymbolCode::parse(symbol).unwrap(), channel, venue: FeedVenue::Combined }
+}
+
+fn real(entries: &[(&str, &str)]) -> String {
+    let data: Vec<_> = entries.iter().map(|(kind, item)| serde_json::json!({ "type": kind, "item": item, "values": { "20": "broken" } })).collect();
+    serde_json::json!({ "trnm": "REAL", "data": data }).to_string()
+}
+
+#[test]
+fn only_demanded_entries_are_picked_for_parsing() {
+    let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades), demand("000660", FeedChannel::Book), demand("IDX:001", FeedChannel::Index), DemandKey::vi()]));
+    let text = real(&[
+        ("0B", "005930_AL"),
+        ("0B", "000660_AL"),
+        ("0B", "035420_AL"),
+        ("0D", "000660_AL"),
+        ("0D", "005930_AL"),
+        ("0H", "000660_AL"),
+        ("0H", "005930_AL"),
+        ("0H", "035420_AL"),
+        ("0J", "001"),
+        ("0J", "101"),
+        ("1h", "005930"),
+        ("0w", "005930_AL"),
+        ("0E", "005930_AL"),
+    ]);
+    let picked: Vec<String> = wanted_entries(&text, &wanted).iter().map(|entry| format!("{}:{}", entry.kind, entry.item)).collect();
+    assert_eq!(picked, vec!["0B:005930_AL", "0D:000660_AL", "0H:000660_AL", "0H:005930_AL", "0J:001", "1h:005930"]);
+}
+
+#[test]
+fn frames_that_are_not_real_or_not_json_pick_nothing() {
+    let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades)]));
+    for text in ["", "not json", r#"{"trnm":"PING"}"#, r#"{"trnm":"REG","return_code":0}"#, r#"{"trnm":"REAL"}"#, r#"[1,2]"#] {
+        assert!(wanted_entries(text, &wanted).is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn a_frame_for_nothing_demanded_is_not_interpreted_at_all() {
+    let mut interpreter = Interpreter::new();
+    let nothing = Wanted::default();
+    assert!(interpreter.frame(&real(&[("0B", "005930_AL"), ("0H", "005930_AL")]), &nothing, 1_796_000_000_000).is_empty());
+    assert_eq!(interpreter.last_at, None);
+}
+
+#[test]
+fn channels_the_collector_does_not_carry_are_not_served() {
+    assert!(!tap_serves(&demand("005930", FeedChannel::AfterHours)));
+    assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Book, venue: FeedVenue::Krx }));
+    assert!(tap_serves(&demand("005930", FeedChannel::Quote)));
+    assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Krx }));
+    assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Nxt }));
+    assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Nxt }));
+}
+
+#[test]
+fn quote_only_demand_picks_0b_without_0h_and_filters_output_channels() {
+    let quote_wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Quote)]));
+    let text = real(&[("0B", "005930_AL"), ("0H", "005930_AL"), ("0D", "005930_AL")]);
+    let picked: Vec<String> = wanted_entries(&text, &quote_wanted).iter().map(|entry| format!("{}:{}", entry.kind, entry.item)).collect();
+    assert_eq!(picked, vec!["0B:005930_AL"]);
+
+    let frame = serde_json::json!({
+        "trnm": "REAL",
+        "data": [{
+            "type": "0B",
+            "item": "005930_AL",
+            "values": {"20": "093001", "10": "+71200", "11": "+1200", "13": "5000", "14": "350", "15": "+5", "16": "+70500", "17": "+71500", "18": "-70100", "9081": "KRX"}
+        }]
+    })
+    .to_string();
+    let recv_ms = 1_796_000_000_000i64;
+    let mut quote_interpreter = Interpreter::new();
+    let quote_out = quote_interpreter.frame(&frame, &quote_wanted, recv_ms);
+    assert_eq!(quote_out.len(), 1);
+    let MarketData::Quote { symbol, venue, state } = &quote_out[0] else { panic!("{quote_out:?}") };
+    assert_eq!((symbol.as_str(), *venue), ("005930", FeedVenue::Combined));
+    assert_eq!((state.price, state.previous_close, state.open, state.high, state.low, state.volume, state.traded_won), (71_200, 70_000, 70_500, 71_500, 70_100, 5_000, 350_000_000));
+
+    let trades_wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades)]));
+    let mut trades_interpreter = Interpreter::new();
+    let trades_out = trades_interpreter.frame(&frame, &trades_wanted, recv_ms);
+    assert!(trades_out.iter().all(|data| matches!(data, MarketData::Trades { .. })), "{trades_out:?}");
+}
+
+#[test]
+fn key_names_that_cannot_be_a_socket_file_are_refused() {
+    assert!(is_valid_key_name("live-1"));
+    assert!(is_valid_key_name(&"k".repeat(MAX_KEY_NAME_LEN)));
+    assert!(!is_valid_key_name(&"k".repeat(MAX_KEY_NAME_LEN + 1)));
+    assert!(!is_valid_key_name("../x"));
+    assert!(!is_valid_key_name(""));
+}
+
+#[test]
+fn interpreter_parse_counts_match_baseline_on_fixture() {
+    let mut interpreter = Interpreter::new();
+    let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades)]));
+    let fixture = include_str!("../../../collector/tests/fixtures/tap_frames.jsonl");
+    let lines: Vec<&str> = fixture.lines().collect();
+    let mut recv_ms = 1_796_000_000_000i64;
+    for line in &lines {
+        let _ = interpreter.frame(line, &wanted, recv_ms);
+        recv_ms += 1_000;
+    }
+    assert_eq!(interpreter.counts, TapParseCounts { envelope: 11, head: 13, value: 4, json_value: 0 });
+
+    let mut single_wanted = Interpreter::new();
+    let _ = single_wanted.frame(lines[0], &wanted, 1_796_000_000_000);
+    assert_eq!(single_wanted.counts, TapParseCounts { envelope: 1, head: 3, value: 1, json_value: 0 });
+
+    let mut single_unwanted = Interpreter::new();
+    let _ = single_unwanted.frame(lines[2], &wanted, 1_796_000_000_000);
+    assert_eq!(single_unwanted.counts, TapParseCounts { envelope: 1, head: 1, value: 0, json_value: 0 });
+}
+
+#[test]
+fn borrowed_parse_real_fields_matches_parse_real_item_on_every_fixture_item() {
+    use kiwoom_core::realtime::parse_real_item;
+
+    let fixture = include_str!("../../../collector/tests/fixtures/tap_frames.jsonl");
+    let mut checked = 0usize;
+    for line in fixture.lines() {
+        let Ok(envelope) = serde_json::from_str::<Envelope<'_>>(line) else {
+            continue;
+        };
+        if envelope.trnm != "REAL" {
+            continue;
+        }
+        for raw in envelope.data {
+            let raw_text = raw.get();
+            let value: serde_json::Value = serde_json::from_str(raw_text).unwrap();
+            let expected = parse_real_item(&value).map_err(|err| err.to_string());
+            let actual = match serde_json::from_str::<Entry<'_>>(raw_text) {
+                Ok(entry) => match entry.values {
+                    Some(raw_values) => match serde_json::from_str::<BorrowedValues<'_>>(raw_values.get()) {
+                        Ok(values) => parse_real_fields(&entry.kind, &entry.item, &values).map_err(|err| err.to_string()),
+                        Err(err) => Err(err.to_string()),
+                    },
+                    None => Err(format!("{} {}: values가 없습니다", entry.kind, entry.item)),
+                },
+                Err(err) => Err(err.to_string()),
+            };
+            match (expected, actual) {
+                (Ok(exp), Ok(act)) => assert_eq!(format!("{act:?}"), format!("{exp:?}"), "{raw_text}"),
+                (Err(_), Err(_)) => {}
+                (exp, act) => panic!("mismatch for {raw_text}: expected={exp:?}, actual={act:?}"),
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked >= 10);
+}
+
+#[test]
+fn interpreter_market_data_matches_golden_on_fixture() {
+    let wanted = Wanted::from_demand(&BTreeSet::from([
+        demand("005930", FeedChannel::Trades),
+        demand("005930", FeedChannel::Bars),
+        demand("005930", FeedChannel::Book),
+        demand("005930", FeedChannel::Program),
+        demand("005930", FeedChannel::Brokers),
+        demand("000660", FeedChannel::Trades),
+        demand("035420", FeedChannel::Trades),
+        demand("IDX:001", FeedChannel::Index),
+        DemandKey::vi(),
+    ]));
+    let mut interpreter = Interpreter::new();
+    let fixture = include_str!("../../../collector/tests/fixtures/tap_frames.jsonl");
+    let mut recv_ms = 1_796_000_000_000i64;
+    let mut actual = Vec::new();
+    for line in fixture.lines() {
+        actual.extend(interpreter.frame(line, &wanted, recv_ms));
+        recv_ms += 1_000;
+    }
+    let expected: Vec<MarketData> = serde_json::from_str(include_str!("../../tests/fixtures/tap_expected_market_data.json")).unwrap();
+    assert_eq!(actual, expected);
+}

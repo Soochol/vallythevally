@@ -8,7 +8,7 @@ use contract::feed::{
 };
 use contract::ingest::{DemandKey, MarketData};
 use domain::{KstTime, Period, Price, Symbol, TimeOfDay, Venue};
-use kiwoom_core::realtime::{RealItem, to_market_data};
+use kiwoom_core::realtime::{RealItem, quote_data, to_market_data};
 use broker_io::market_source::stream::{self, BookSnapshot, Exchange, StreamEvent};
 use broker_io::market_source::vi::ViAlert;
 
@@ -30,8 +30,8 @@ pub fn serves(broker: Broker, key: &DemandKey) -> bool {
     match key.channel {
         FeedChannel::Book => true,
         FeedChannel::Trades | FeedChannel::Bars => key.venue == FeedVenue::Combined || broker == Broker::Kiwoom,
-        FeedChannel::Index | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Vi => broker == Broker::Kiwoom,
-        FeedChannel::Quote | FeedChannel::Whales => false,
+        FeedChannel::Quote | FeedChannel::Index | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Vi => broker == Broker::Kiwoom,
+        FeedChannel::Whales => false,
     }
 }
 
@@ -213,6 +213,9 @@ impl Normalizer {
                     if let Some(bars) = self.bar(&symbol, venue, KstTime::from_kst_civil(received_at.kst_date(), tick.hhmmss), print) {
                         out.push(SessionEvent::Data(bars));
                     }
+                }
+                if let Some(quote) = quote_data(&tick, received_at) {
+                    out.push(SessionEvent::Data(quote));
                 }
                 out
             }

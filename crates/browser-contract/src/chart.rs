@@ -329,6 +329,15 @@ impl InvestorDay {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InvestorDayHistory {
+    #[serde(flatten)]
+    pub history: DayHistory<InvestorDay>,
+    pub unit: InvestorUnit,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StockProgramDailyDay {

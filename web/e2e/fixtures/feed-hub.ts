@@ -4,6 +4,7 @@ import type { Socket } from "node:net";
 import type { BrowserContext, Route } from "@playwright/test";
 import type { FeedClientMessage } from "../../src/api/generated/contract/FeedClientMessage";
 import type { FeedFrame } from "../../src/api/generated/contract/FeedFrame";
+import type { FeedRejectReason } from "../../src/api/generated/contract/FeedRejectReason";
 import type { FeedServerMessage } from "../../src/api/generated/contract/FeedServerMessage";
 import type { ViRow } from "../../src/api/generated/contract/ViRow";
 import { encodeFeedFrame } from "../../src/feed/frame";
@@ -87,6 +88,7 @@ export class FakeFeedHub {
   readonly issued: string[] = [];
   readonly bindings: string[] = [];
   readonly epoch = 41;
+  readonly rejects = new Map<string, FeedRejectReason>();
   rejectConnectionLimit = false;
   onClientMessage?: (message: FeedClientMessage) => void;
   private readonly symbolIds = new Map<string, number>();
@@ -150,6 +152,25 @@ export class FakeFeedHub {
     for (const connection of this.open()) if (connection.streams.has(key)) connection.sendFrame(frame);
   }
 
+  pushSnapshot(stream: StreamRef, body: FeedFrame["body"]): void {
+    const key = keyOf(stream);
+    const ring = this.rings.get(key) ?? [];
+    this.rings.set(key, ring);
+    const frame: FeedFrame = { kind: "snapshot", venue: stream.venue, symbol: this.symbolId(stream.symbol), sequence: ring.length + 1, body };
+    ring.push(frame);
+    for (const connection of this.open()) if (connection.streams.has(key)) connection.sendFrame(frame);
+  }
+
+  sendSource(stream: StreamRef, state: "interrupted" | "restored"): void {
+    const key = keyOf(stream);
+    const symbolId = this.symbolId(stream.symbol);
+    for (const connection of this.open()) {
+      if (connection.streams.has(key)) {
+        connection.sendText({ type: "source", channel: stream.channel, venue: stream.venue, symbolId, state });
+      }
+    }
+  }
+
   async close(): Promise<void> {
     for (const connection of this.open()) connection.close();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
@@ -186,6 +207,11 @@ export class FakeFeedHub {
     const key = keyOf(message);
     if (message.type === "unsubscribe") {
       connection.streams.delete(key);
+      return;
+    }
+    const rejectReason = this.rejects.get(message.symbol);
+    if (rejectReason !== undefined) {
+      connection.sendText({ type: "rejected", channel: message.channel, venue: message.venue, symbol: message.symbol, reason: rejectReason });
       return;
     }
     connection.streams.add(key);

@@ -4,7 +4,7 @@ import { encodeMarketBatch } from "./marketWireEncode.testkit";
 import type { EngineMarketData } from "./types";
 
 describe("직결 시세 이진 전송 코덱", () => {
-  test("체결·호가·프로그램·거래원 배치를 단일 ArrayBuffer로 왕복한다", () => {
+  test("체결·호가·현재가·프로그램·거래원 배치를 단일 ArrayBuffer로 왕복한다", () => {
     const batch: readonly EngineMarketData[] = [
       {
         type: "trades",
@@ -14,6 +14,21 @@ describe("직결 시세 이진 전송 코덱", () => {
           { atMs: 1_762_650_000_123, price: 70_100, quantity: 15, side: "buy", venue: "krx" },
           { atMs: 1_762_650_000_456, price: 70_000, quantity: 4, side: "sell", venue: "nxt" },
         ],
+      },
+      {
+        type: "quote",
+        symbol: "005930",
+        venue: "combined",
+        state: {
+          atMs: 1_762_650_000_456,
+          price: 70_000,
+          previousClose: 69_500,
+          open: 69_800,
+          high: 70_300,
+          low: 69_600,
+          volume: 12_345_678,
+          tradedWon: 864_197_460_000,
+        },
       },
       {
         type: "book",
@@ -130,11 +145,22 @@ describe("직결 시세 이진 전송 코덱", () => {
     const badFlags = brokersBytes.slice();
     badFlags[brokersBytes.length - 1] = 4;
     expect(decodeMarketBatch(badFlags.buffer)).toBeNull();
+
+    const quoteBytes = new Uint8Array(
+      encodeMarketBatch([{ type: "quote", symbol: "005930", venue: "combined", state: { atMs: 1, price: 70_000, previousClose: 69_000, open: 69_500, high: 70_200, low: 69_100, volume: 100, tradedWon: 7_000_000 } }]),
+    );
+    expect(decodeMarketBatch(quoteBytes.slice(0, quoteBytes.length - 1).buffer)).toBeNull();
+    expect(skimMarketBatch(quoteBytes.subarray(0, quoteBytes.length - 1))).toBeNull();
+    const badQuoteVenue = quoteBytes.slice();
+    badQuoteVenue[11] = 9;
+    expect(decodeMarketBatch(badQuoteVenue.buffer)).toBeNull();
+    expect(skimMarketBatch(badQuoteVenue)).toBeNull();
   });
 
   test("skimMarketBatch와 joinMarketItems는 항목 바이트만 훑어 부분집합·오프셋 0 아님·잘린 입력을 다룬다", () => {
     const batch: EngineMarketData[] = [
       { type: "book", symbol: "005930", venue: "combined", state: { atMs: 10, asks: [{ price: 70_100, quantity: 5 }], bids: [{ price: 70_000, quantity: 6 }], totalAskQuantity: 5, totalBidQuantity: 6, expected: null } },
+      { type: "quote", symbol: "005930", venue: "combined", state: { atMs: 15, price: 70_100, previousClose: 70_000, open: 70_000, high: 70_200, low: 69_900, volume: 100, tradedWon: 7_010_000 } },
       { type: "trades", symbol: "000660", venue: "krx", prints: [{ atMs: 20, price: 200_000, quantity: 2, side: "buy", venue: "krx", strengthCenti: 11_234, sameTimeRatioCenti: 9_395 }] },
       { type: "program", symbol: "005930", rows: [{ atMs: 30, price: null, sellQty: 1, sellAmountMw: 1, buyQty: 2, buyAmountMw: 2, netQty: 1, netQtyChange: 0, netAmountMw: 1, netAmountChangeMw: 0 }] },
       { type: "brokers", symbol: "000660", state: { atMs: 40, sells: [{ code: "001", name: "한국", cumulativeQty: 10, changeQty: 1 }], buys: [], foreignNet: -5, foreignChange: null } },
@@ -147,8 +173,9 @@ describe("직결 시세 이진 전송 코덱", () => {
 
     const refs = skimMarketBatch(viewWithOffset);
     expect(refs).not.toBeNull();
-    expect(refs!.map((item) => [item.symbol, item.bookSlot])).toEqual([
-      ["005930", "005930|0"],
+    expect(refs!.map((item) => [item.symbol, item.coalesceKey])).toEqual([
+      ["005930", "book|005930|0"],
+      ["005930", "quote|005930|0"],
       ["000660", null],
       ["005930", null],
       ["000660", null],
@@ -156,7 +183,7 @@ describe("직결 시세 이진 전송 코덱", () => {
     expect(new Uint8Array(joinMarketItems(refs!))).toEqual(raw);
 
     const subset = refs!.filter((item) => item.symbol === "005930");
-    expect(decodeMarketBatch(joinMarketItems(subset))).toEqual([batch[0], batch[2]]);
+    expect(decodeMarketBatch(joinMarketItems(subset))).toEqual([batch[0], batch[1], batch[3]]);
 
     expect(skimMarketBatch(raw.subarray(0, raw.byteLength - 1))).toBeNull();
     const extra = new Uint8Array(raw.byteLength + 1);

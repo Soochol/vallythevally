@@ -7,9 +7,9 @@ import { type HubEvent, type HubFrame, type StreamId, type StreamRef, streamId }
 import type { PastBars } from "./pastBars";
 import { TradeMinutes } from "./tradeMinutes";
 
-export type EngineFeedChannel = "trades" | "book" | "program" | "brokers" | "bars";
+export type EngineFeedChannel = "trades" | "book" | "quote" | "program" | "brokers" | "bars";
 
-const CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "book", "program", "brokers", "bars"]);
+const CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "book", "quote", "program", "brokers", "bars"]);
 
 export const engineCarries = (ref: Pick<StreamRef, "channel" | "venue">): boolean => ref.venue === "combined" && CHANNELS.has(ref.channel);
 
@@ -78,6 +78,9 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
         case "book":
           this.deliver(item.symbol, "book", { channel: "book", data: item.state });
           break;
+        case "quote":
+          this.deliver(item.symbol, "quote", { channel: "quote", data: item.state });
+          break;
         case "program":
           this.deliver(item.symbol, "program", { channel: "program", data: [...item.rows] });
           break;
@@ -116,7 +119,7 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
     stream.cache = null;
     stream.producer?.close();
     stream.producer = null;
-    this.broadcast(stream, { type: "link", stream: stream.ref, live: false, atMs: this.deps.now() });
+    this.broadcast(stream, { type: "link", stream: stream.ref, live: false, atMs: this.deps.now(), cause: "source_interrupted" });
   }
 
   private catchUp(stream: Stream, handler: (event: HubEvent) => void): void {

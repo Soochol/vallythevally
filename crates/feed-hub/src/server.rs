@@ -1,4 +1,6 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -240,9 +242,50 @@ async fn upgrade(State(state): State<Arc<ServerState>>, query: Result<Query<Feed
     ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(move |socket| serve(socket, hub, slot))
 }
 
+struct CloseOutcome {
+    code: Option<u16>,
+    reason: Cow<'static, str>,
+}
+
+impl CloseOutcome {
+    fn borrowed(code: Option<u16>, reason: &'static str) -> CloseOutcome {
+        CloseOutcome { code, reason: Cow::Borrowed(reason) }
+    }
+}
+
+struct CodeDisplay(Option<u16>);
+
+impl fmt::Display for CodeDisplay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(code) => write!(f, "{code}"),
+            None => f.write_str("none"),
+        }
+    }
+}
+
+fn log_ws_close(conn: Option<ConnId>, outcome: &CloseOutcome, duration_ms: u64) {
+    match conn {
+        Some(id) => tracing::info!(conn = id.0, code = %CodeDisplay(outcome.code), reason = ?outcome.reason.as_ref(), duration_ms, "브라우저 WebSocket 연결이 종료됐다"),
+        None => tracing::info!(code = %CodeDisplay(outcome.code), reason = ?outcome.reason.as_ref(), duration_ms, "브라우저 WebSocket 연결이 종료됐다"),
+    }
+}
+
+async fn send_timed<S>(sink: &mut S, message: Message, error_reason: &'static str, timeout_reason: &'static str) -> Option<CloseOutcome>
+where
+    S: SinkExt<Message> + Unpin,
+{
+    match tokio::time::timeout(SEND_TIMEOUT, sink.send(message)).await {
+        Ok(Ok(())) => None,
+        Ok(Err(_)) => Some(CloseOutcome::borrowed(None, error_reason)),
+        Err(_) => Some(CloseOutcome::borrowed(None, timeout_reason)),
+    }
+}
+
 async fn reject_limit(mut socket: WebSocket) {
     let (code, reason) = close_code(FeedCloseReason::ConnectionLimit);
     let _ = tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() })))).await;
+    log_ws_close(None, &CloseOutcome::borrowed(Some(code), reason), 0);
 }
 
 pub fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
@@ -260,6 +303,7 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
     if hub.commands.send(HubCommand::Connect(id, slot.account, outbox.clone())).await.is_err() {
         return;
     }
+    let started = Instant::now();
     let (mut sink, mut source) = socket.split();
     let writer_outbox = outbox.clone();
     let writer = tokio::spawn(async move {
@@ -273,18 +317,18 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
                     Outbound::Close(reason) => {
                         let (code, text) = close_code(reason);
                         let _ = sink.send(Message::Close(Some(CloseFrame { code, reason: text.into() }))).await;
-                        return;
+                        return CloseOutcome::borrowed(Some(code), text);
                     }
                 };
-                if !matches!(tokio::time::timeout(SEND_TIMEOUT, sink.send(message)).await, Ok(Ok(()))) {
-                    return;
+                if let Some(outcome) = send_timed(&mut sink, message, "send_error", "send_timeout").await {
+                    return outcome;
                 }
             }
             tokio::select! {
                 () = writer_outbox.ready() => {}
                 _ = keepalive.tick() => {
-                    if !matches!(tokio::time::timeout(SEND_TIMEOUT, sink.send(Message::Ping(Default::default()))).await, Ok(Ok(()))) {
-                        return;
+                    if let Some(outcome) = send_timed(&mut sink, Message::Ping(Default::default()), "ping_error", "ping_timeout").await {
+                        return outcome;
                     }
                 }
             }
@@ -292,23 +336,40 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
     });
     let commands = hub.commands.clone();
     let reader = async move {
-        while let Some(Ok(message)) = source.next().await {
-            let parsed = match message {
-                Message::Text(text) => serde_json::from_str::<FeedClientMessage>(&text).ok(),
-                Message::Ping(_) | Message::Pong(_) => continue,
-                Message::Binary(_) | Message::Close(_) => return,
+        loop {
+            let message = match source.next().await {
+                Some(Ok(message)) => message,
+                Some(Err(err)) => return CloseOutcome { code: None, reason: Cow::Owned(format!("read_error: {err}")) },
+                None => return CloseOutcome::borrowed(None, "eof"),
             };
-            let Some(parsed) = parsed else { return };
+            let parsed = match message {
+                Message::Text(text) => match serde_json::from_str::<FeedClientMessage>(&text) {
+                    Ok(parsed) => parsed,
+                    Err(_) => return CloseOutcome::borrowed(None, "invalid_message"),
+                },
+                Message::Ping(_) | Message::Pong(_) => continue,
+                Message::Binary(_) => return CloseOutcome::borrowed(None, "unexpected_binary"),
+                Message::Close(Some(frame)) => {
+                    let reason = if frame.reason.is_empty() { Cow::Borrowed("peer_close") } else { Cow::Owned(frame.reason.to_string()) };
+                    return CloseOutcome { code: Some(frame.code), reason };
+                }
+                Message::Close(None) => return CloseOutcome::borrowed(None, "peer_close_no_frame"),
+            };
             if commands.send(HubCommand::Message(id, parsed)).await.is_err() {
-                return;
+                return CloseOutcome::borrowed(None, "hub_stopped");
             }
         }
     };
     let mut writer = writer;
-    tokio::select! {
-        () = reader => writer.abort(),
-        _ = &mut writer => {}
-    }
+    let outcome = tokio::select! {
+        outcome = reader => {
+            writer.abort();
+            outcome
+        }
+        result = &mut writer => result.unwrap_or_else(|_| CloseOutcome::borrowed(None, "writer_aborted")),
+    };
+    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    log_ws_close(Some(id), &outcome, duration_ms);
     drop(slot);
     let _ = hub.commands.send(HubCommand::Disconnect(id)).await;
 }

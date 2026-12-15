@@ -59,15 +59,15 @@ fn subscribe_stocks(hub: &mut Hub, id: u64, range: std::ops::Range<u32>) {
 }
 
 #[test]
-fn one_account_holds_a_hundred_distinct_stocks_and_the_next_is_refused() {
+fn one_account_holds_two_hundred_distinct_stocks_and_the_next_is_refused() {
     let mut hub = Hub::new(config());
     let outbox = connected(&mut hub, 1, account(1));
-    subscribe_stocks(&mut hub, 1, 0..100);
+    subscribe_stocks(&mut hub, 1, 0..200);
     assert!(answers(&outbox).iter().all(|message| matches!(message, FeedServerMessage::Subscribed { .. })));
-    assert_eq!(hub.account_symbols(account(1)), 100);
-    subscribe_stocks(&mut hub, 1, 100..101);
+    assert_eq!(hub.account_symbols(account(1)), 200);
+    subscribe_stocks(&mut hub, 1, 200..201);
     assert_eq!(answers(&outbox).iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::SubscriptionLimit)]);
-    assert_eq!(hub.account_symbols(account(1)), 100);
+    assert_eq!(hub.account_symbols(account(1)), 200);
 }
 
 #[test]
@@ -75,23 +75,48 @@ fn the_same_stock_counts_once_across_connections_and_channels() {
     let mut hub = Hub::new(config());
     let first = connected(&mut hub, 1, account(1));
     let second = connected(&mut hub, 2, account(1));
-    subscribe_stocks(&mut hub, 1, 0..99);
+    subscribe_stocks(&mut hub, 1, 0..199);
     hub.client_message(ConnId(1), subscribe(FeedChannel::Book, &stock(0)));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, &stock(0)));
     hub.client_message(ConnId(2), subscribe(FeedChannel::Trades, &stock(0)));
     hub.client_message(ConnId(2), subscribe(FeedChannel::Book, &stock(0)));
-    assert_eq!(hub.account_symbols(account(1)), 99);
-    hub.client_message(ConnId(2), subscribe(FeedChannel::Trades, &stock(99)));
-    assert_eq!(hub.account_symbols(account(1)), 100);
+    assert_eq!(hub.account_symbols(account(1)), 199);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Quote, &stock(199)));
+    assert_eq!(hub.account_symbols(account(1)), 200);
     let seen: Vec<_> = answers(&first).into_iter().chain(answers(&second)).collect();
     assert!(seen.iter().all(|message| rejected_reason(message).is_none()));
 
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, &stock(200)));
+    assert_eq!(answers(&first).iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::SubscriptionLimit)]);
+    assert_eq!(hub.account_symbols(account(1)), 200);
+
     hub.client_message(ConnId(1), unsubscribe(FeedChannel::Trades, &stock(0)));
     hub.client_message(ConnId(1), unsubscribe(FeedChannel::Book, &stock(0)));
-    assert_eq!(hub.account_symbols(account(1)), 100);
+    hub.client_message(ConnId(1), unsubscribe(FeedChannel::Quote, &stock(0)));
+    assert_eq!(hub.account_symbols(account(1)), 200);
     hub.client_message(ConnId(2), unsubscribe(FeedChannel::Trades, &stock(0)));
-    assert_eq!(hub.account_symbols(account(1)), 100);
+    assert_eq!(hub.account_symbols(account(1)), 200);
     hub.client_message(ConnId(2), unsubscribe(FeedChannel::Book, &stock(0)));
-    assert_eq!(hub.account_symbols(account(1)), 99);
+    assert_eq!(hub.account_symbols(account(1)), 199);
+}
+
+#[test]
+fn one_connection_holds_six_hundred_subscriptions_across_two_hundred_stocks_and_the_next_is_refused() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1, account(1));
+    for n in 0..200 {
+        for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Quote] {
+            hub.client_message(ConnId(1), subscribe(channel, &stock(n)));
+        }
+    }
+    let replies = answers(&outbox);
+    assert_eq!(replies.len(), 600);
+    assert!(replies.iter().all(|message| matches!(message, FeedServerMessage::Subscribed { .. })));
+    assert_eq!(hub.account_symbols(account(1)), 200);
+
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Bars, &stock(0)));
+    assert_eq!(answers(&outbox).iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::SubscriptionLimit)]);
+    assert_eq!(hub.account_symbols(account(1)), 200);
 }
 
 #[test]
@@ -109,17 +134,17 @@ fn accounts_do_not_share_quota() {
     let mut hub = Hub::new(config());
     let _first = connected(&mut hub, 1, account(1));
     let second = connected(&mut hub, 2, account(2));
-    subscribe_stocks(&mut hub, 1, 0..100);
-    subscribe_stocks(&mut hub, 2, 0..100);
+    subscribe_stocks(&mut hub, 1, 0..200);
+    subscribe_stocks(&mut hub, 2, 0..200);
     assert!(answers(&second).iter().all(|message| rejected_reason(message).is_none()));
-    assert_eq!((hub.account_symbols(account(1)), hub.account_symbols(account(2))), (100, 100));
+    assert_eq!((hub.account_symbols(account(1)), hub.account_symbols(account(2))), (200, 200));
 }
 
 #[test]
 fn index_vi_and_whales_are_never_counted() {
     let mut hub = Hub::new(config());
     let outbox = connected(&mut hub, 1, account(1));
-    subscribe_stocks(&mut hub, 1, 0..100);
+    subscribe_stocks(&mut hub, 1, 0..200);
     answers(&outbox);
     hub.client_message(ConnId(1), subscribe(FeedChannel::Index, "IDX:001"));
     hub.client_message(ConnId(1), subscribe(FeedChannel::Vi, "VI:ALL"));
@@ -127,9 +152,9 @@ fn index_vi_and_whales_are_never_counted() {
     let seen = answers(&outbox);
     assert_eq!(seen.len(), 3);
     assert!(seen.iter().all(|message| matches!(message, FeedServerMessage::Subscribed { .. })), "{seen:?}");
-    assert_eq!(hub.account_symbols(account(1)), 100);
+    assert_eq!(hub.account_symbols(account(1)), 200);
     hub.client_message(ConnId(1), unsubscribe(FeedChannel::Index, "IDX:001"));
-    assert_eq!(hub.account_symbols(account(1)), 100);
+    assert_eq!(hub.account_symbols(account(1)), 200);
 }
 
 #[test]
@@ -137,11 +162,11 @@ fn a_disconnect_returns_its_stocks_to_the_account() {
     let mut hub = Hub::new(config());
     let _first = connected(&mut hub, 1, account(1));
     let _second = connected(&mut hub, 2, account(1));
-    subscribe_stocks(&mut hub, 1, 0..60);
-    subscribe_stocks(&mut hub, 2, 40..100);
-    assert_eq!(hub.account_symbols(account(1)), 100);
+    subscribe_stocks(&mut hub, 1, 0..120);
+    subscribe_stocks(&mut hub, 2, 80..200);
+    assert_eq!(hub.account_symbols(account(1)), 200);
     hub.disconnect(ConnId(1));
-    assert_eq!(hub.account_symbols(account(1)), 60);
+    assert_eq!(hub.account_symbols(account(1)), 120);
     hub.disconnect(ConnId(2));
     assert_eq!(hub.account_symbols(account(1)), 0);
 }
@@ -233,4 +258,23 @@ fn growing_the_collected_set_lets_a_refused_stock_in() {
     hub.set_collected(collected(&["005930"]));
     hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930"));
     assert_eq!(answers(&outbox).iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::NotCollected), None]);
+}
+
+#[test]
+fn quote_enforces_the_collected_set_and_evicts_on_shrink() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1, account(1));
+    hub.set_collected(collected(&["005930"]));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, "000660"));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, "005930"));
+    let seen = answers(&outbox);
+    assert_eq!(seen.iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::NotCollected), None]);
+    assert_eq!(hub.account_symbols(account(1)), 1);
+
+    hub.set_collected(collected(&[]));
+    assert_eq!(
+        answers(&outbox),
+        vec![FeedServerMessage::Rejected { channel: FeedChannel::Quote, venue: FeedVenue::Combined, symbol: code("005930"), reason: FeedRejectReason::NotCollected }]
+    );
+    assert_eq!(hub.account_symbols(account(1)), 0);
 }

@@ -4,11 +4,11 @@
 
 요청 칸과 코드값은 키움 공식 가이드([ka90001](https://openapi.kiwoom.com/m/guide/apiguide/01/ka90001), [ka90002](https://openapi.kiwoom.com/m/guide/apiguide/01/ka90002))를 따른다. 두 TR은 `/api/dostk/thme`이고 시세 허용 목록에 든다.
 
-## `GET /api/kiwoom-themes?days=1&venue=combined`
+## `GET /api/kiwoom-themes?periodDays=1&venue=combined`
 
 | 인수 | 뜻 |
 |---|---|
-| `days` | 기간수익률의 기간, 1~99일. 기본 1. 키움 `date_tp` |
+| `periodDays`, `days` | 기간수익률의 기간, 1~99일. 기본 1. 키움 `date_tp`. 두 이름 다 받으며, 범위 밖이거나 둘 다 주었을 때 값이 서로 다르면 `400`이다 |
 | `venue` | `combined`(기본), `krx`, `nxt`. 키움 `stex_tp` |
 
 키움에는 전체검색(`qry_tp` 0), 상위등락률 정렬(`flu_pl_amt_tp` 3)로 묻는다. 연속조회를 끝까지 따라가되 20쪽(`MAX_PAGES`)에서 멈춘다. 같은 테마코드는 처음 것만 남긴다.
@@ -17,15 +17,16 @@
 
 | 칸 | 뜻 |
 |---|---|
-| `themes[]` | `code`(테마그룹코드), `name`, `stockCount`, `changeRate`(%), `periodReturn`(`days`일 기간수익률, %), `rising`, `falling`, `leaders`(키움 주요 종목 이름, 쉼표로 나눔) |
+| `periodDays` | 조회한 기간(1~99일) |
+| `themes[]` | `code`(테마그룹코드), `name`, `stockCount`, `changeRate`(%), `periodReturn`(`periodDays`일 기간수익률, %), `rising`, `falling`, `leaders`(키움 주요 종목 이름, 쉼표로 나눔) |
 | `pages` | 받은 쪽 수 |
 | `complete` | 마지막 쪽까지 받았다. 20쪽에 닿아 멈췄으면 거짓 |
 | `skipped` | 읽지 못해 뺀 행 수 |
 | `fetchedAt` | 받은 Unix 초 |
 
-## `GET /api/kiwoom-themes/{code}?days=1&venue=combined`
+## `GET /api/kiwoom-themes/{code}?periodDays=1&venue=combined`
 
-`code`는 영문·숫자 1~6자다. 응답 `KiwoomThemeMembers`는 테마 등락률·기간수익률(`changeRate`, `periodReturn`, 응답에 없으면 `null`)과 `members[]`다. 구성종목은 `symbol`, `name`, `price`(원), `changeRate`(%), `volume`(누적거래량, 주), `periodReturn`(없으면 `null`), `limit`(`upper` 상한가, `lower` 하한가, 아니면 `null`)이다. 키움 구성종목 응답에는 거래대금 칸이 없다(가이드 기준).
+`code`는 영문·숫자 1~6자며 질의 인수(`periodDays`, `days`, `venue`) 규칙은 위와 같다. 응답 `KiwoomThemeMembers`는 `code`, `periodDays`(조회한 기간), 테마 등락률·기간수익률(`changeRate`, `periodReturn`, 응답에 없으면 `null`)과 `members[]`다. 구성종목은 `symbol`, `name`, `price`(원), `changeRate`(%), `volume`(누적거래량, 주), `periodReturn`(없으면 `null`), `limit`(`upper` 상한가, `lower` 하한가, 아니면 `null`)이다. 키움 구성종목 응답에는 거래대금 칸이 없다(가이드 기준).
 
 ## 호출과 캐시
 

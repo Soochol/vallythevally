@@ -163,11 +163,48 @@ async fn a_repeated_continuation_key_stops_the_walk_with_a_protocol_error() {
 #[tokio::test]
 async fn bad_periods_and_theme_codes_are_refused_before_kiwoom_is_called() {
     let h = Harness::start(Kiwoom::default()).await;
-    for uri in ["/api/kiwoom-themes?days=0", "/api/kiwoom-themes?days=100", "/api/kiwoom-themes?venue=tokyo", "/api/kiwoom-themes/1234567", "/api/kiwoom-themes/%EA%B0%80"] {
+    for uri in [
+        "/api/kiwoom-themes?days=0",
+        "/api/kiwoom-themes?days=100",
+        "/api/kiwoom-themes?periodDays=0",
+        "/api/kiwoom-themes?periodDays=100",
+        "/api/kiwoom-themes?periodDays=abc",
+        "/api/kiwoom-themes?days=5&periodDays=20",
+        "/api/kiwoom-themes?days=5&periodDays=0",
+        "/api/kiwoom-themes?days=0&periodDays=5",
+        "/api/kiwoom-themes/319?periodDays=0",
+        "/api/kiwoom-themes/319?days=5&periodDays=20",
+        "/api/kiwoom-themes?venue=tokyo",
+        "/api/kiwoom-themes/1234567",
+        "/api/kiwoom-themes/%EA%B0%80",
+    ] {
         let (status, body) = h.get(uri).await;
         assert_eq!((status, &body["error"]["code"]), (400, &json!("bad_request")), "{uri}: {body}");
     }
     assert!(h.kiwoom.sent.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn period_days_query_selects_date_tp_for_list_and_members_and_shares_cache_with_days() {
+    let kiwoom = two_pages().page("ka90002", None, None, members_body(&["042660"]));
+    let h = Harness::start(kiwoom).await;
+    let (status, list) = h.get("/api/kiwoom-themes?periodDays=20&venue=krx").await;
+    assert_eq!(status, 200, "{list}");
+    assert_eq!(list["periodDays"], json!(20));
+    assert_eq!(h.kiwoom.sent("ka90001")[0].body["date_tp"], json!("20"));
+    let list_calls = h.kiwoom.sent("ka90001").len();
+    assert_eq!(h.get("/api/kiwoom-themes?days=20&venue=krx").await.1, list);
+    assert_eq!(h.kiwoom.sent("ka90001").len(), list_calls);
+    let (status, same_both) = h.get("/api/kiwoom-themes?days=5&periodDays=5").await;
+    assert_eq!(status, 200, "{same_both}");
+    assert_eq!(same_both["periodDays"], json!(5));
+    assert_eq!(h.kiwoom.sent("ka90001").last().unwrap().body["date_tp"], json!("5"));
+    let (status, members) = h.get("/api/kiwoom-themes/319?periodDays=5").await;
+    assert_eq!(status, 200, "{members}");
+    assert_eq!(members["periodDays"], json!(5));
+    assert_eq!(h.kiwoom.sent("ka90002")[0].body["date_tp"], json!("5"));
+    assert_eq!(h.get("/api/kiwoom-themes/319?days=5").await.1, members);
+    assert_eq!(h.kiwoom.sent("ka90002").len(), 1);
 }
 
 fn members_body(codes: &[&str]) -> Value {

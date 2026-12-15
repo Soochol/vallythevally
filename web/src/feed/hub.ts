@@ -72,7 +72,18 @@ type Link =
 
 export const ACCOUNT_SYMBOL_QUOTA = 100;
 
-const QUOTA_PRIORITY: Readonly<Partial<Record<FeedChannel, number>>> = { book: 0, bars: 1, trades: 2, program: 3, brokers: 3, after_hours: 3 };
+export const CHANNEL_QUOTA_PRIORITY: Readonly<Record<FeedChannel, number | null>> = {
+  book: 0,
+  bars: 1,
+  trades: 2,
+  program: 3,
+  brokers: 3,
+  after_hours: 3,
+  quote: 4,
+  index: null,
+  vi: null,
+  whales: null,
+};
 
 const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
 
@@ -420,9 +431,9 @@ export class FeedHub {
     stream.watchers++;
     if (this.link.kind === "backoff" && this.link.reason === "connection_limit") {
       tab.limitNotified.add(id);
-      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), reason: "connection_limit" } });
+      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), reason: "connection_limit", cause: "socket_close" } });
     } else if (this.link.kind === "backoff" && tab.limitNotified.delete(id)) {
-      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now() } });
+      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), cause: "socket_close" } });
     }
     if (stream.watchers === 1) {
       this.rebalance();
@@ -476,8 +487,8 @@ export class FeedHub {
     let order = 0;
     for (const stream of this.streams.values()) {
       order++;
-      const rank = QUOTA_PRIORITY[stream.ref.channel];
-      if (stream.watchers === 0 || rank === undefined) continue;
+      const rank = CHANNEL_QUOTA_PRIORITY[stream.ref.channel];
+      if (stream.watchers === 0 || rank === null) continue;
       const known = ranked.get(stream.ref.symbol);
       if (known === undefined) ranked.set(stream.ref.symbol, { rank, order });
       else known.rank = Math.min(known.rank, rank);
@@ -485,7 +496,7 @@ export class FeedHub {
     const admitted = ranked.size > ACCOUNT_SYMBOL_QUOTA
       ? new Set([...ranked].sort(([, a], [, b]) => a.rank - b.rank || a.order - b.order).slice(0, ACCOUNT_SYMBOL_QUOTA).map(([symbol]) => symbol))
       : null;
-    const quotaStreams = [...this.streams].filter(([, stream]) => stream.watchers > 0 && QUOTA_PRIORITY[stream.ref.channel] !== undefined);
+    const quotaStreams = [...this.streams].filter(([, stream]) => stream.watchers > 0 && CHANNEL_QUOTA_PRIORITY[stream.ref.channel] !== null);
     const outside = (stream: Upstream) => admitted !== null && !admitted.has(stream.ref.symbol);
     for (const [id, stream] of quotaStreams) if (outside(stream) && !stream.held) this.hold(id, stream);
     for (const [, stream] of quotaStreams) if (!outside(stream) && stream.held) this.release(stream);
@@ -587,7 +598,7 @@ export class FeedHub {
       for (const id of [...tab.limitNotified]) {
         tab.limitNotified.delete(id);
         const ref = tab.wants.get(id);
-        if (ref) port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs } });
+        if (ref) port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs, cause: "socket_close" } });
       }
     }
     const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length - 1)]!;
@@ -645,8 +656,8 @@ export class FeedHub {
         if (!wasLive && !notifyLimit && !clearLimit) continue;
         if (notifyLimit) tab.limitNotified.add(id);
         const event: HubEvent = notifyLimit
-          ? { type: "link", stream: ref, live: false, atMs, reason: "connection_limit" }
-          : { type: "link", stream: ref, live: false, atMs };
+          ? { type: "link", stream: ref, live: false, atMs, reason: "connection_limit", cause: "socket_close" }
+          : { type: "link", stream: ref, live: false, atMs, cause: "socket_close" };
         port.post({ type: "event", event });
       }
     }
@@ -711,7 +722,12 @@ export class FeedHub {
       case "source": {
         const id = this.bySymbolId.get(wireKey(message.channel, message.venue, message.symbolId));
         const stream = id === undefined ? undefined : this.streams.get(id);
-        if (stream?.sent) this.emit(stream.ref, { type: "link", stream: stream.ref, live: message.state === "restored", atMs: this.deps.now() });
+        if (stream?.sent) {
+          const event: HubEvent = message.state === "restored"
+            ? { type: "link", stream: stream.ref, live: true, atMs: this.deps.now() }
+            : { type: "link", stream: stream.ref, live: false, atMs: this.deps.now(), cause: "source_interrupted" };
+          this.emit(stream.ref, event);
+        }
         return;
       }
       case "closing":

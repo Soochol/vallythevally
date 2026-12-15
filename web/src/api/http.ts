@@ -217,6 +217,10 @@ export async function sendNoContent(method: "POST" | "DELETE", path: string, jso
   await request(path, { method, body: json, signal: opts.signal, headers: { "Content-Type": "application/json", ...opts.headers } });
 }
 
+export interface MarketRoute {
+  tryFetch(method: string, path: string, signal?: AbortSignal): Promise<Response | null>;
+}
+
 export interface DocumentRoute {
   handles(method: string, path: string): boolean;
   handle(path: string, init: RequestInit): Promise<Response>;
@@ -241,6 +245,11 @@ const NO_SESSION: ApiSessionHooks = {
 };
 
 let session: ApiSessionHooks = NO_SESSION;
+let directMarket: MarketRoute | null = null;
+
+export function installDirectMarketRoute(route: MarketRoute | null): void {
+  directMarket = route;
+}
 
 export function installApiSession(hooks: ApiSessionHooks): void {
   session = hooks;
@@ -253,12 +262,28 @@ export function resetApiSession(): void {
 const retryHold = new RetryHold<ApiRequestError>(() => serverNow(useServerClock.getState().serverTimeOrigin));
 
 async function request(path: string, init: RequestInit): Promise<Response> {
-  const holdKey = isPublicMode() ? RetryHold.keyOf(init.method ?? "GET", path) : null;
+  const method = init.method ?? "GET";
+  if (directMarket !== null && method === "GET") {
+    if (init.signal?.aborted) throw init.signal.reason ?? new DOMException("Aborted", "AbortError");
+    let directResponse: Response | null = null;
+    try {
+      directResponse = await directMarket.tryFetch(method, path, init.signal ?? undefined);
+    } catch (e) {
+      if (init.signal?.aborted) throw e;
+      directResponse = null;
+    }
+    if (init.signal?.aborted) throw init.signal.reason ?? new DOMException("Aborted", "AbortError");
+    if (directResponse !== null) {
+      session.brokerAnswered();
+      if (isUpstreamPath(path, method)) useOutageStore.getState().noteServed();
+      return directResponse;
+    }
+  }
+  const holdKey = isPublicMode() ? RetryHold.keyOf(method, path) : null;
   const held = holdKey === null ? null : retryHold.heldError(holdKey);
   if (held) throw held;
   let res: Response;
   try {
-    const method = init.method ?? "GET";
     const documents = isPublicMode() ? session.documents : null;
     res = documents !== null && documents.handles(method, path)
       ? await documents.handle(path, init)
@@ -279,6 +304,6 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     throw error;
   }
   session.brokerAnswered();
-  if (isUpstreamPath(path, init.method ?? "GET")) useOutageStore.getState().noteServed();
+  if (isUpstreamPath(path, method)) useOutageStore.getState().noteServed();
   return res;
 }

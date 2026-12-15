@@ -5,9 +5,9 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { TradePrint } from "../api/generated/TradePrint";
 import type { SeriesKey } from "../api/bars";
 import { ApiRequestError } from "../api/http";
-import type { FeedEvent, QuoteEvent, SubEvent } from "../feed/marketSocket";
+import type { FeedEvent, SubEvent } from "../feed/marketSocket";
 import type { BarRoute, FeedRoute } from "../feed/hubRoutes";
-import { barRouteWithFallback, feedRouteWithFallback, PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, PUBLIC_RETRY_MS, PUBLIC_QUOTES_POLL_MS, PUBLIC_TRADES_POLL_MS, restBarRoute, restFeedRoute, restWatchRoute, type PollDeps } from "./restFeeds";
+import { barRouteWithFallback, feedRouteWithFallback, PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, PUBLIC_RETRY_MS, PUBLIC_TRADES_POLL_MS, restBarRoute, restFeedRoute, type PollDeps } from "./restFeeds";
 import type { ProgramTradePoint } from "../api/generated/ProgramTradePoint";
 
 const SAMSUNG = "005930" as SymbolCode;
@@ -210,26 +210,6 @@ test("허브가 맡는 구독은 허브로, 나머지는 대신 경로로 보내
   expect(asked).toEqual([]);
 });
 
-test("관심종목 현재가는 보이는 목록을 200종목씩 나눠 되풀이해 읽고, 목록이 바뀌면 옛 조회를 멈춘다", async () => {
-  const quote = (symbol: string) => ({ symbol, price: 1, change: 0, changeRate: 0, volume: 0, t: 0, source: "realtime", venue: "combined" });
-  const { deps, pending, asked, next } = polled([[quote("005930")], [quote("005930")]]);
-  const route = restWatchRoute(deps);
-  const events: QuoteEvent[] = [];
-  route.watch([SAMSUNG], "combined", (event) => events.push(event));
-  route.watch([SAMSUNG], "combined", (event) => events.push(event));
-  await flush();
-  expect(pending.map((entry) => entry.delayMs)).toEqual([PUBLIC_QUOTES_POLL_MS]);
-  await next();
-  expect(events).toEqual([{ type: "quotes", venue: "combined", quotes: [quote("005930")] }, { type: "quotes", venue: "combined", quotes: [quote("005930")] }]);
-  expect(asked).toEqual(["/api/quotes?symbols=005930&venue=combined", "/api/quotes?symbols=005930&venue=combined"]);
-  route.watch([], "combined", () => {});
-  expect(pending).toEqual([]);
-  const many = polled([]);
-  restWatchRoute(many.deps).watch(Array.from({ length: 201 }, (_, i) => String(100_000 + i) as SymbolCode), "krx", () => {});
-  await flush();
-  expect(many.asked.map((path) => path.split("symbols=")[1]!.split("&")[0]!.split(",").length)).toEqual([200, 1]);
-});
-
 const failure = (retryAt: number | null = null) => new ApiRequestError("kiwoom_unavailable", "m", { reason: "upstream_maintenance" as never, retryAt });
 
 test("연속 실패는 15초→30초→1분→2분으로 늦추고 2분에서 멈추며, 성공하면 처음으로 돌아간다", async () => {
@@ -360,29 +340,4 @@ test("실패 중에 구독을 풀었다 다시 붙여도 쉬는 시간을 지키
   await flush();
   expect(asked).toHaveLength(3);
   again();
-});
-
-test("현재가 조회가 서버가 준 시각까지 쉬는 동안 목록이 바뀌어도 새 목록은 그 시각까지 요청하지 않는다", async () => {
-  const quote = (symbol: string) => ({ symbol, price: 1, change: 0, changeRate: 0, volume: 0, t: 0, source: "realtime", venue: "combined" });
-  const { deps, pending, asked, next } = polled([failure(NOW_MS / 1000 + 120), [quote("005930"), quote("000660")]]);
-  const route = restWatchRoute(deps);
-  route.watch([SAMSUNG], "combined", () => {});
-  await flush();
-  expect(asked).toEqual(["/api/quotes?symbols=005930&venue=combined"]);
-  route.watch([SAMSUNG, "000660" as SymbolCode], "combined", () => {});
-  await flush();
-  expect(asked).toHaveLength(1);
-  expect(pending.map((entry) => entry.delayMs)).toEqual([132_000]);
-  await next();
-  expect(asked).toEqual(["/api/quotes?symbols=005930&venue=combined", "/api/quotes?symbols=005930,000660&venue=combined"]);
-});
-
-test("서버가 준 시각 없이 실패한 뒤 목록이 바뀌면 새 목록은 바로 요청한다", async () => {
-  const { deps, asked } = polled([failure()]);
-  const route = restWatchRoute(deps);
-  route.watch([SAMSUNG], "combined", () => {});
-  await flush();
-  route.watch([SAMSUNG, "000660" as SymbolCode], "combined", () => {});
-  await flush();
-  expect(asked).toHaveLength(2);
 });

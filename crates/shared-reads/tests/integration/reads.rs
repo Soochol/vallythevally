@@ -772,7 +772,7 @@ async fn kiwoom_themes_need_the_operator_kiwoom_key_and_quote_minutes_read_the_s
     write_symbols(h.shared());
     h.refresh().await;
     assert!(not_prepared(&h.get("/api/kiwoom-themes").await));
-    for bad in ["bad!!", "1234567", "100?days=999"] {
+    for bad in ["bad!!", "1234567", "100?days=999", "100?periodDays=999", "100?days=5&periodDays=20"] {
         assert_eq!(h.get(&format!("/api/kiwoom-themes/{bad}")).await.1["error"]["code"], "bad_request", "{bad}");
     }
     assert!(not_prepared(&h.get("/api/kiwoom-themes/100").await));
@@ -1070,19 +1070,57 @@ async fn an_empty_program_day_is_cached() {
     assert_eq!(calls, vec!["program 005930 0"]);
 }
 
+#[derive(Clone, Copy)]
+enum FakeOverviewMode {
+    Refuse,
+    ProgramUnreachable,
+    ServeDays,
+}
+
 struct FakeOverview {
-    calls: std::sync::Mutex<Vec<(String, KstDate, KstDate)>>,
-    program_unreachable: bool,
+    calls: std::sync::Mutex<Vec<(String, KstDate, KstDate, broker_io::market_source::Priority)>>,
+    mode: FakeOverviewMode,
 }
 
 impl FakeOverview {
-    fn record<T: Send + 'static>(&self, what: &str, range: broker_io::market_source::DayRange) -> futures::future::BoxFuture<'static, Result<T, broker_io::market_source::SourceError>> {
-        self.calls.lock().unwrap().push((what.to_owned(), range.from(), range.to()));
-        refused()
+    fn new(mode: FakeOverviewMode) -> Arc<Self> {
+        Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()), mode })
     }
 
-    fn calls(&self) -> Vec<(String, KstDate, KstDate)> {
+    fn push_call(&self, kind: &str, range: broker_io::market_source::DayRange, priority: broker_io::market_source::Priority) {
+        self.calls.lock().unwrap().push((kind.to_owned(), range.from(), range.to(), priority));
+    }
+
+    fn calls(&self) -> Vec<(String, KstDate, KstDate, broker_io::market_source::Priority)> {
         self.calls.lock().unwrap().clone()
+    }
+
+    fn take_calls(&self) -> Vec<(String, KstDate, KstDate, broker_io::market_source::Priority)> {
+        std::mem::take(&mut *self.calls.lock().unwrap())
+    }
+}
+
+fn days_in_range(range: broker_io::market_source::DayRange) -> Vec<KstDate> {
+    let mut out = Vec::new();
+    let mut day = range.from();
+    while day <= range.to() {
+        out.push(day);
+        day = day.add_days(1);
+    }
+    out
+}
+
+fn fake_day_history<T>(code: domain::StockCode, range: broker_io::market_source::DayRange, days: Vec<T>) -> browser_contract::DayHistory<T> {
+    browser_contract::DayHistory {
+        symbol: browser_contract::SymbolCode(domain::Symbol::Stock(code).as_wire()),
+        from: browser_contract::KstDate(range.from()),
+        to: browser_contract::KstDate(range.to()),
+        coverage: browser_contract::RangeCoverage::WholeRange,
+        days,
+        source: browser_contract::Broker::Kiwoom,
+        skipped_days: Vec::new(),
+        undated_rows: Vec::new(),
+        estimated_days: None,
     }
 }
 
@@ -1135,24 +1173,83 @@ impl broker_io::market_source::OverviewSource for FakeOverview {
         refused()
     }
 
-    fn stock_investor_days(&self, _: domain::StockCode, unit: server::investor_days::InvestorUnit, range: broker_io::market_source::DayRange, _: KstTime, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<server::investor_days::InvestorDay>, broker_io::market_source::SourceError>> {
-        self.record(match unit {
+    fn stock_investor_days(&self, code: domain::StockCode, unit: server::investor_days::InvestorUnit, range: broker_io::market_source::DayRange, _: KstTime, priority: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<server::investor_days::InvestorDay>, broker_io::market_source::SourceError>> {
+        let what = match unit {
             server::investor_days::InvestorUnit::Amount => "investors-amount",
             server::investor_days::InvestorUnit::Shares => "investors-shares",
-        }, range)
-    }
-
-    fn foreign_holdings(&self, _: domain::StockCode, range: broker_io::market_source::DayRange, _: KstTime, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<browser_contract::ForeignHoldingDay>, broker_io::market_source::SourceError>> {
-        self.record("foreign", range)
-    }
-
-    fn stock_program_daily(&self, _: domain::StockCode, range: broker_io::market_source::DayRange, _: KstTime, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<browser_contract::StockProgramDailyDay>, broker_io::market_source::SourceError>> {
-        if self.program_unreachable {
-            self.calls.lock().unwrap().push(("program-daily".to_owned(), range.from(), range.to()));
-            let failure = broker_io::market_source::SourceFailure::new(browser_contract::ApiErrorCode::KiwoomUnavailable, browser_contract::ApiErrorReason::NotConnected, "끊김");
-            return Box::pin(async move { Err(broker_io::market_source::SourceError::Failed(failure)) });
+        };
+        self.push_call(what, range, priority);
+        match self.mode {
+            FakeOverviewMode::Refuse | FakeOverviewMode::ProgramUnreachable => refused(),
+            FakeOverviewMode::ServeDays => {
+                let days = days_in_range(range)
+                    .into_iter()
+                    .map(|day| server::investor_days::InvestorDay {
+                        day: browser_contract::KstDate(day),
+                        close_won: 70_000,
+                        change_rate_bp: 0,
+                        volume: 1_000,
+                        turnover_million_won: 70,
+                        individual: -10,
+                        foreign: 20,
+                        institution: -10,
+                        financial_investment: 0,
+                        insurance: 0,
+                        investment_trust: 0,
+                        other_financial: 0,
+                        bank: 0,
+                        pension_fund: 0,
+                        private_fund: 0,
+                        government: 0,
+                        other_corporation: 0,
+                        domestic_foreign: 0,
+                    })
+                    .collect();
+                Box::pin(async move { Ok(fake_day_history(code, range, days)) })
+            }
         }
-        self.record("program-daily", range)
+    }
+
+    fn foreign_holdings(&self, code: domain::StockCode, range: broker_io::market_source::DayRange, _: KstTime, priority: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<browser_contract::ForeignHoldingDay>, broker_io::market_source::SourceError>> {
+        self.push_call("foreign", range, priority);
+        match self.mode {
+            FakeOverviewMode::Refuse | FakeOverviewMode::ProgramUnreachable => refused(),
+            FakeOverviewMode::ServeDays => {
+                let days = days_in_range(range)
+                    .into_iter()
+                    .map(|day| browser_contract::ForeignHoldingDay { day: browser_contract::KstDate(day), shares: 1_000, weight_pct: 50.25 })
+                    .collect();
+                Box::pin(async move { Ok(fake_day_history(code, range, days)) })
+            }
+        }
+    }
+
+    fn stock_program_daily(&self, code: domain::StockCode, range: broker_io::market_source::DayRange, _: KstTime, priority: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<browser_contract::StockProgramDailyDay>, broker_io::market_source::SourceError>> {
+        self.push_call("program-daily", range, priority);
+        match self.mode {
+            FakeOverviewMode::Refuse => refused(),
+            FakeOverviewMode::ProgramUnreachable => {
+                let failure = broker_io::market_source::SourceFailure::new(browser_contract::ApiErrorCode::KiwoomUnavailable, browser_contract::ApiErrorReason::NotConnected, "끊김");
+                Box::pin(async move { Err(broker_io::market_source::SourceError::Failed(failure)) })
+            }
+            FakeOverviewMode::ServeDays => {
+                let days = days_in_range(range)
+                    .into_iter()
+                    .map(|day| browser_contract::StockProgramDailyDay {
+                        day: browser_contract::KstDate(day),
+                        close_won: 70_000,
+                        volume: 1_000,
+                        sell_amount_million_won: 10,
+                        buy_amount_million_won: 20,
+                        net_buy_amount_million_won: 10,
+                        sell_qty: 100,
+                        buy_qty: 200,
+                        net_buy_qty: 100,
+                    })
+                    .collect();
+                Box::pin(async move { Ok(fake_day_history(code, range, days)) })
+            }
+        }
     }
 }
 
@@ -1166,7 +1263,8 @@ fn with_overview(overview: Arc<FakeOverview>) -> Harness {
 
 #[tokio::test]
 async fn the_operator_key_reads_investors_and_daily_program_only_for_the_last_366_days_of_listed_stocks() {
-    let overview = Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()), program_unreachable: false });
+    use broker_io::market_source::Priority;
+    let overview = FakeOverview::new(FakeOverviewMode::Refuse);
     let h = with_overview(overview.clone());
     h.refresh().await;
     assert!(not_prepared(&h.get("/api/symbols/005930/program-series?period=D").await));
@@ -1193,14 +1291,50 @@ async fn the_operator_key_reads_investors_and_daily_program_only_for_the_last_36
     assert_eq!(
         overview.calls(),
         vec![
-            ("investors-shares".to_owned(), earliest, today),
-            ("foreign".to_owned(), earliest, today),
-            ("investors-amount".to_owned(), earliest, today),
-            ("investors-shares".to_owned(), earliest, today),
-            ("program-daily".to_owned(), earliest, today),
+            ("investors-shares".to_owned(), earliest, today, Priority::Screen),
+            ("foreign".to_owned(), earliest, today, Priority::Background),
+            ("investors-amount".to_owned(), earliest, today, Priority::Screen),
+            ("investors-shares".to_owned(), earliest, today, Priority::Screen),
+            ("program-daily".to_owned(), earliest, today, Priority::Screen),
         ]
     );
     assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={}", i64::MAX)).await.1["error"]["code"], "bad_request");
+}
+
+#[tokio::test]
+async fn investor_and_daily_program_routes_use_screen_then_screen_bulk_while_foreign_holdings_stays_background() {
+    use broker_io::market_source::Priority;
+    let overview = FakeOverview::new(FakeOverviewMode::ServeDays);
+    let h = with_overview(overview.clone());
+    write_symbols(h.shared());
+    h.refresh().await;
+
+    let d = |yyyymmdd: &str| KstDate::parse_yyyymmdd(yyyymmdd).unwrap();
+    let (d03, d04, d05, d06, d07, d08) = (d("20261103"), d("20261104"), d("20261105"), d("20261106"), d("20261107"), d("20261108"));
+
+    let program_seed = format!("/api/symbols/005930/program-series?period=D&from={}&to={}", at("20261105", 0, 0).unix(), at("20261106", 0, 0).unix());
+    let program_wide = format!("/api/symbols/005930/program-series?period=D&from={}&to={}", at("20261103", 0, 0).unix(), at("20261108", 0, 0).unix());
+    for (kind, seed_uri, wide_uri) in [
+        ("investors-amount", "/api/symbols/005930/investor-days?unit=amount&from=2026-11-05&to=2026-11-06", "/api/symbols/005930/investor-days?unit=amount&from=2026-11-03&to=2026-11-08"),
+        ("investors-shares", "/api/symbols/005930/investor-days?unit=shares&from=2026-11-05&to=2026-11-06", "/api/symbols/005930/investor-days?unit=shares&from=2026-11-03&to=2026-11-08"),
+        ("investors-shares", "/api/symbols/000660/investor-net-shares?from=2026-11-05&to=2026-11-06", "/api/symbols/000660/investor-net-shares?from=2026-11-03&to=2026-11-08"),
+        ("program-daily", program_seed.as_str(), program_wide.as_str()),
+    ] {
+        assert_eq!(h.get(seed_uri).await.0, 200, "{seed_uri}");
+        assert_eq!(h.get(wide_uri).await.0, 200, "{wide_uri}");
+        assert_eq!(
+            overview.take_calls(),
+            vec![
+                (kind.to_owned(), d05, d06, Priority::Screen),
+                (kind.to_owned(), d03, d04, Priority::Screen),
+                (kind.to_owned(), d07, d08, Priority::ScreenBulk),
+            ],
+            "{wide_uri}"
+        );
+    }
+
+    assert_eq!(h.get("/api/symbols/005930/foreign-holdings?from=2026-11-03&to=2026-11-08").await.0, 200);
+    assert_eq!(overview.take_calls(), vec![("foreign".to_owned(), d03, d08, Priority::Background)]);
 }
 
 async fn kiwoom_mark(h: &Harness, path: &str) -> (u16, bool) {
@@ -1210,7 +1344,7 @@ async fn kiwoom_mark(h: &Harness, path: &str) -> (u16, bool) {
 
 #[tokio::test]
 async fn only_daily_program_rows_read_from_kiwoom_carry_the_kiwoom_mark() {
-    let h = with_overview(Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()), program_unreachable: false }));
+    let h = with_overview(FakeOverview::new(FakeOverviewMode::Refuse));
     h.refresh().await;
     assert_eq!(kiwoom_mark(&h, "/api/symbols/005930/program-series?period=D").await, (404, false), "종목 사전이 없으면 키움 답이 아니다");
     write_symbols(h.shared());
@@ -1219,7 +1353,7 @@ async fn only_daily_program_rows_read_from_kiwoom_carry_the_kiwoom_mark() {
     assert_eq!(kiwoom_mark(&h, "/api/symbols/999999/program-series?period=D").await, (200, false), "상장되지 않은 종목은 폴백으로 답한다");
     assert_eq!(kiwoom_mark(&h, "/api/symbols/005930/program-series?period=1m").await, (200, false));
 
-    let unreachable = with_overview(Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()), program_unreachable: true }));
+    let unreachable = with_overview(FakeOverview::new(FakeOverviewMode::ProgramUnreachable));
     write_symbols(unreachable.shared());
     unreachable.refresh().await;
     assert_eq!(kiwoom_mark(&unreachable, "/api/symbols/005930/program-series?period=D").await, (200, false), "키움이 닿지 않아 폴백으로 답하면 표시가 없다");

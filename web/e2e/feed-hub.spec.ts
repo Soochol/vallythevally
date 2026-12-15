@@ -12,6 +12,7 @@ const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compa
 const CODE = "005930";
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: CODE };
 const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: CODE };
+const QUOTE: StreamRef = { channel: "quote", venue: "combined", symbol: CODE };
 const PROGRAM: StreamRef = { channel: "program", venue: "combined", symbol: CODE };
 const BROKERS: StreamRef = { channel: "brokers", venue: "combined", symbol: CODE };
 const AFTER_HOURS: StreamRef = { channel: "after_hours", venue: "combined", symbol: CODE };
@@ -309,6 +310,39 @@ test.describe("확장 실시간 채널", () => {
     expect(scenario.live.opened).toBe(0);
   });
 
+  test("공개 모드에서 키 없는 사용자의 주식 관심종목은 허브 quote 채널로 갱신되고 /api/quotes는 처음 한 번만 부른다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
+    scenario.on((url) => url.pathname === "/api/quotes", () => ({
+      body: [{ symbol: CODE, price: 70_000, change: 500, changeRate: 0.72, volume: 1_000_000, t: at("09:59:50") / 1000, source: "polled", venue: "combined" }],
+    }));
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const watch = page.getByRole("complementary", { name: "관심종목" });
+    const stockRow = watch.locator(`li[data-code="${CODE}"]`);
+    await expect(stockRow).toContainText("70,000");
+    await expect.poll(() => subscribes(hub, QUOTE).length).toBe(1);
+
+    hub.push(QUOTE, {
+      channel: "quote",
+      data: {
+        atMs: at("10:00:05"),
+        price: 72_500,
+        previousClose: 70_000,
+        open: 70_100,
+        high: 72_600,
+        low: 70_000,
+        volume: 1_500_000,
+        tradedWon: 108_750_000_000,
+      },
+    });
+    await expect(stockRow).toContainText("72,500");
+    await expect(stockRow.getByTestId("not-realtime-badge")).toHaveCount(0);
+    expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/quotes")).toHaveLength(1);
+    expect(scenario.live.opened).toBe(0);
+  });
+
   test("허브가 4029 connection_limit으로 닫으면 빠른 재접속을 멈추고 60초 뒤 재시도한다", async ({ page, context, scenario, hub }) => {
     await disableSharedWorker(context);
     hub.rejectConnectionLimit = true;
@@ -344,5 +378,94 @@ test.describe("확장 실시간 채널", () => {
     expect(hub.connections).toHaveLength(0);
     expect(hub.bindings).toHaveLength(0);
     expect(hub.issued).toHaveLength(0);
+  });
+
+  test("체결과 프로그램 창의 끊김 줄은 source_interrupted, snapshot_resync, socket_close 원인을 data-cause로 구분해 남긴다", async ({ page, scenario, hub }) => {
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [
+      { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+      { id: "trades", link: null, kind: "trades", symbol: CODE },
+      { id: "program", link: null, kind: "program", symbol: CODE },
+    ];
+    const desktop = {
+      kind: "split" as const,
+      dir: "row" as const,
+      ratio: 0.34,
+      first: { kind: "group" as const, id: "g-chart", tabs: ["cell-0"], active: "cell-0" },
+      second: {
+        kind: "split" as const,
+        dir: "row" as const,
+        ratio: 0.5,
+        first: { kind: "group" as const, id: "g-trades", tabs: ["trades"], active: "trades" },
+        second: { kind: "group" as const, id: "g-program", tabs: ["program"], active: "program" },
+      },
+    };
+    scenario.documents.saveLayout({ ...layout, windows, placement: { desktop }, revision: layout.revision + 1 });
+    scenario.on((url) => url.pathname === `/api/symbols/${CODE}/trades`, () => ({ body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } }));
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, { body: { symbol: CODE, date: "2026-11-09", points: [], truncated: false } });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(page.getByTestId("trades-window")).toBeVisible();
+    await expect(page.getByTestId("program-window")).toBeVisible();
+    await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
+    await expect.poll(() => subscribes(hub, PROGRAM).length).toBe(1);
+
+    const pushBoth = (clock: string, price: number, netQty: number, netQtyChange: number) => {
+      hub.push(TRADES, { channel: "trades", data: [{ atMs: at(clock), price, quantity: 5, side: "buy", venue: "krx" }] });
+      hub.push(PROGRAM, {
+        channel: "program",
+        data: [{ atMs: at(clock), price, sellQty: 100, sellAmountMw: 7, buyQty: 100 + netQty, buyAmountMw: 10, netQty, netQtyChange, netAmountMw: 3, netAmountChangeMw: 1 }],
+      });
+    };
+
+    pushBoth("10:00:05", 71_000, 100, 100);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(page.getByTestId("program-row")).toHaveCount(1);
+
+    const tradeGaps = page.getByTestId("trade-gap");
+    const programGaps = page.getByTestId("program-gap");
+    const gapCauses = (locator: typeof tradeGaps) => locator.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-cause")));
+
+    hub.sendSource(TRADES, "interrupted");
+    hub.sendSource(PROGRAM, "interrupted");
+    await expect(tradeGaps).toHaveCount(1);
+    await expect(programGaps).toHaveCount(1);
+    await expect(tradeGaps.first()).toHaveAttribute("data-cause", "source_interrupted");
+    await expect(programGaps.first()).toHaveAttribute("data-cause", "source_interrupted");
+
+    hub.sendSource(TRADES, "restored");
+    hub.sendSource(PROGRAM, "restored");
+    pushBoth("10:00:10", 71_100, 150, 50);
+    await expect(rows(page)).toHaveCount(2);
+    await expect(page.getByTestId("program-row")).toHaveCount(2);
+
+    hub.pushSnapshot(TRADES, { channel: "trades", data: [{ atMs: at("10:00:15"), price: 71_150, quantity: 5, side: "buy", venue: "krx" }] });
+    hub.pushSnapshot(PROGRAM, {
+      channel: "program",
+      data: [{ atMs: at("10:00:15"), price: 71_150, sellQty: 100, sellAmountMw: 7, buyQty: 270, buyAmountMw: 11, netQty: 170, netQtyChange: 20, netAmountMw: 4, netAmountChangeMw: 1 }],
+    });
+    await expect(tradeGaps).toHaveCount(2);
+    await expect(programGaps).toHaveCount(2);
+    await expect.poll(() => gapCauses(tradeGaps)).toEqual(["snapshot_resync", "source_interrupted"]);
+    await expect.poll(() => gapCauses(programGaps)).toEqual(["snapshot_resync", "source_interrupted"]);
+
+    pushBoth("10:00:20", 71_200, 220, 50);
+    await expect(rows(page)).toHaveCount(3);
+    await expect(page.getByTestId("program-row")).toHaveCount(3);
+
+    for (const connection of hub.open()) connection.close(1006, "");
+    await expect(tradeGaps).toHaveCount(3);
+    await expect(programGaps).toHaveCount(3);
+    await expect.poll(() => gapCauses(tradeGaps)).toEqual(["socket_close", "snapshot_resync", "source_interrupted"]);
+    await expect.poll(() => gapCauses(programGaps)).toEqual(["socket_close", "snapshot_resync", "source_interrupted"]);
+
+    await expect.poll(() => subscribes(hub, TRADES).length).toBe(2);
+    await expect.poll(() => subscribes(hub, PROGRAM).length).toBe(2);
+    await expect(tradeGaps).toHaveCount(3);
+    await expect(programGaps).toHaveCount(3);
+    await expect.poll(() => gapCauses(tradeGaps)).toEqual(["socket_close", "snapshot_resync", "source_interrupted"]);
+    await expect.poll(() => gapCauses(programGaps)).toEqual(["socket_close", "snapshot_resync", "source_interrupted"]);
   });
 });

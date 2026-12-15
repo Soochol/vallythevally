@@ -3,7 +3,7 @@ use futures::future::{BoxFuture, join_all};
 use serde::{Deserialize, Deserializer};
 
 use super::api::KisApiId;
-use super::rest::{KisPage, KisRequest, KisRest};
+use super::rest::{KisError, KisPage, KisRequest, KisRest};
 use super::wire::{date_of, failure_of, float, kis_priority, parse_body, signed_whole, whole};
 use browser_contract::market_overview::MarketOverviewPeriod;
 use browser_contract::{self as api, ApiErrorCode, ApiErrorReason, InvestorDay, InvestorUnit, Market};
@@ -58,12 +58,27 @@ fn codes(market: Market) -> MarketCodes {
     }
 }
 
-pub struct KisOverview {
-    rest: KisRest,
+pub trait KisPages: Send + Sync {
+    fn call(&self, request: KisRequest) -> BoxFuture<'_, Result<KisPage, KisError>>;
+    fn is_open(&self) -> bool;
 }
 
-impl KisOverview {
-    pub fn new(rest: KisRest) -> Self {
+impl KisPages for KisRest {
+    fn call(&self, request: KisRequest) -> BoxFuture<'_, Result<KisPage, KisError>> {
+        Box::pin(KisRest::call(self, request))
+    }
+
+    fn is_open(&self) -> bool {
+        self.auth().halted().is_none()
+    }
+}
+
+pub struct KisOverview<R = KisRest> {
+    rest: R,
+}
+
+impl<R: KisPages> KisOverview<R> {
+    pub fn new(rest: R) -> Self {
         KisOverview { rest }
     }
 
@@ -109,7 +124,8 @@ impl KisOverview {
     async fn confirmed_stock_rows(&self, code: StockCode, range: DayRange, priority: Priority) -> Result<StockRows, SourceError> {
         let mut rows = StockRows::default();
         let mut cursor = range.to();
-        for _ in 0..STOCK_INVESTOR_PAGE_BUDGET {
+        for page_index in 0..STOCK_INVESTOR_PAGE_BUDGET {
+            let page_priority = if page_index == 0 { priority } else { priority.continuation() };
             let query = vec![
                 ("FID_COND_MRKT_DIV_CODE", KRX_MARKET.to_owned()),
                 ("FID_INPUT_ISCD", code.as_str().to_owned()),
@@ -117,7 +133,7 @@ impl KisOverview {
                 ("FID_ORG_ADJ_PRC", String::new()),
                 ("FID_ETC_CLS_CODE", String::new()),
             ];
-            let body: StockInvestorBody = self.body(KisApiId::StockInvestorDaily, query, priority).await?;
+            let body: StockInvestorBody = self.body(KisApiId::StockInvestorDaily, query, page_priority).await?;
             let dated: Vec<(KstDate, &StockInvestorRow)> = body.output2.iter().filter_map(|row| date_of(&row.stck_bsop_date).map(|day| (day, row))).collect();
             let Some(oldest) = dated.iter().map(|(day, _)| *day).min() else { break };
             for (day, row) in dated {
@@ -199,7 +215,7 @@ fn estimate_window(now: KstTime) -> bool {
     !matches!(now.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (ESTIMATE_FROM..ESTIMATE_UNTIL).contains(&time)
 }
 
-impl OverviewSource for KisOverview {
+impl<R: KisPages + 'static> OverviewSource for KisOverview<R> {
     fn broker(&self) -> api::Broker {
         api::Broker::Kis
     }
@@ -209,7 +225,7 @@ impl OverviewSource for KisOverview {
     }
 
     fn is_open(&self) -> bool {
-        self.rest.auth().halted().is_none()
+        self.rest.is_open()
     }
 
     fn index(&self, market: Market, priority: Priority) -> BoxFuture<'_, Result<MarketIndexSnapshot, SourceError>> {
@@ -399,7 +415,7 @@ impl OverviewSource for KisOverview {
             if range.contains(today) && estimate_window(now) {
                 rows.days.retain(|(day, _)| *day != today);
                 rows.skipped.retain(|skipped| skipped.day.0 != today);
-                match self.estimated_today(code, today, priority).await {
+                match self.estimated_today(code, today, priority.continuation()).await {
                     Ok(Some(estimate)) => {
                         rows.days.push((today, estimate));
                         estimated_days = Some(vec![api::KstDate(today)]);
@@ -765,5 +781,100 @@ mod tests {
 
         let bad_turnover = StockInvestorRow { acml_tr_pbmn: "oops".to_owned(), ..full };
         assert_eq!(bad_turnover.investor_day(day).unwrap_err().field, "turnoverMillionWon");
+    }
+
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    use super::super::api::KisEndpoint;
+    use super::super::rest::Priority as KisPriority;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct RecordedKisCall {
+        api: KisEndpoint,
+        date: Option<String>,
+        priority: KisPriority,
+    }
+
+    fn recorded(api: KisApiId, date: Option<&str>, priority: KisPriority) -> RecordedKisCall {
+        RecordedKisCall { api: api.into(), date: date.map(str::to_owned), priority }
+    }
+
+    struct RecordingKisPages {
+        responses: Mutex<VecDeque<serde_json::Value>>,
+        calls: Mutex<Vec<RecordedKisCall>>,
+    }
+
+    impl RecordingKisPages {
+        fn new(responses: Vec<serde_json::Value>) -> Self {
+            RecordingKisPages { responses: Mutex::new(responses.into()), calls: Mutex::new(Vec::new()) }
+        }
+
+        fn calls(&self) -> Vec<RecordedKisCall> {
+            self.calls.lock().unwrap().drain(..).collect()
+        }
+    }
+
+    impl KisPages for RecordingKisPages {
+        fn call(&self, request: KisRequest) -> BoxFuture<'_, Result<KisPage, KisError>> {
+            let date = request.query.iter().find(|(k, _)| *k == "FID_INPUT_DATE_1").map(|(_, v)| v.clone());
+            self.calls.lock().unwrap().push(RecordedKisCall { api: request.api, date, priority: request.priority });
+            let body = self.responses.lock().unwrap().pop_front().expect("scripted page").to_string();
+            Box::pin(async move { Ok(KisPage { body: body.into(), more: false }) })
+        }
+
+        fn is_open(&self) -> bool {
+            true
+        }
+    }
+
+    fn stock_investor_json(date: &str) -> serde_json::Value {
+        serde_json::json!({ "rt_cd": "0", "output2": [{
+            "stck_bsop_date": date, "stck_clpr": "70000", "prdy_ctrt": "1.00", "prdy_vrss_sign": "2",
+            "acml_vol": "1000", "acml_tr_pbmn": "70000000", "prsn_ntby_qty": "-10", "frgn_ntby_qty": "20",
+            "orgn_ntby_qty": "-10", "scrt_ntby_qty": "0", "insu_ntby_qty": "0", "ivtr_ntby_qty": "0",
+            "mrbn_ntby_qty": "0", "bank_ntby_qty": "0", "fund_ntby_qty": "0", "pe_fund_ntby_vol": "0", "etc_corp_ntby_vol": "0"
+        }] })
+    }
+
+    #[tokio::test]
+    async fn stock_investor_days_sends_first_page_at_screen_and_continuation_pages_at_screen_bulk() {
+        let overview = KisOverview::new(RecordingKisPages::new(vec![stock_investor_json("20261106"), stock_investor_json("20261105"), stock_investor_json("20261104")]));
+        let code = StockCode::parse("005930").unwrap();
+        let range = DayRange::new(KstDate::new(2026, 11, 4).unwrap(), KstDate::new(2026, 11, 6).unwrap()).unwrap();
+        let now = KstTime::from_kst_civil(KstDate::new(2026, 11, 9).unwrap(), TimeOfDay::hms(16, 30, 0).unwrap());
+        let history = overview.stock_investor_days(code, InvestorUnit::Shares, range, now, Priority::Screen).await.unwrap();
+        assert_eq!(history.days.len(), 3);
+        assert_eq!(overview.rest.calls(), vec![
+            recorded(KisApiId::StockInvestorDaily, Some("20261106"), KisPriority::Screen),
+            recorded(KisApiId::StockInvestorDaily, Some("20261105"), KisPriority::ScreenBulk),
+            recorded(KisApiId::StockInvestorDaily, Some("20261104"), KisPriority::ScreenBulk),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn stock_investor_days_estimated_today_uses_screen_bulk() {
+        let estimate = serde_json::json!({ "rt_cd": "0", "output2": [{ "bsop_hour_gb": "2", "frgn_fake_ntby_qty": "250", "orgn_fake_ntby_qty": "-80" }] });
+        let overview = KisOverview::new(RecordingKisPages::new(vec![stock_investor_json("20261109"), estimate]));
+        let today = KstDate::new(2026, 11, 9).unwrap();
+        let now = KstTime::from_kst_civil(today, TimeOfDay::hms(10, 0, 0).unwrap());
+        let history = overview.stock_investor_days(StockCode::parse("005930").unwrap(), InvestorUnit::Shares, DayRange::new(today, today).unwrap(), now, Priority::Screen).await.unwrap();
+        assert_eq!(history.estimated_days, Some(vec![api::KstDate(today)]));
+        assert_eq!(overview.rest.calls(), vec![
+            recorded(KisApiId::StockInvestorDaily, Some("20261109"), KisPriority::Screen),
+            recorded(KisApiId::InvestorEstimate, None, KisPriority::ScreenBulk),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn foreign_holdings_sends_current_price_at_background() {
+        let price = serde_json::json!({ "rt_cd": "0", "output": { "frgn_hldn_qty": "12345", "hts_frgn_ehrt": "50.25" } });
+        let overview = KisOverview::new(RecordingKisPages::new(vec![price]));
+        let today = KstDate::new(2026, 11, 9).unwrap();
+        let now = KstTime::from_kst_civil(today, TimeOfDay::hms(10, 0, 0).unwrap());
+        let range = DayRange::new(KstDate::new(2026, 11, 5).unwrap(), today).unwrap();
+        let history = overview.foreign_holdings(StockCode::parse("005930").unwrap(), range, now, Priority::Background).await.unwrap();
+        assert_eq!(history.days.len(), 1);
+        assert_eq!(overview.rest.calls(), vec![recorded(KisApiId::CurrentPrice, None, KisPriority::Background)]);
     }
 }

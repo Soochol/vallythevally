@@ -1,3 +1,4 @@
+import type { EngineMarketQuery } from "../../api/directMarketRoute";
 import type { OrderDiagnostic } from "../../api/generated/contract/OrderDiagnostic";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { BookState } from "../../api/generated/contract/BookState";
@@ -11,11 +12,13 @@ import type { EngineView } from "./orderView";
 import type { BrokersState } from "../../api/generated/contract/BrokersState";
 import type { FeedVenue } from "../../api/generated/contract/FeedVenue";
 import type { ProgramRow } from "../../api/generated/contract/ProgramRow";
+import type { QuoteState } from "../../api/generated/contract/QuoteState";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
 
 export type EngineMarketData =
   | { readonly type: "trades"; readonly symbol: string; readonly venue: FeedVenue; readonly prints: readonly TradePrint[] }
   | { readonly type: "book"; readonly symbol: string; readonly venue: FeedVenue; readonly state: BookState }
+  | { readonly type: "quote"; readonly symbol: string; readonly venue: FeedVenue; readonly state: QuoteState }
   | { readonly type: "program"; readonly symbol: string; readonly rows: readonly ProgramRow[] }
   | { readonly type: "brokers"; readonly symbol: string; readonly state: BrokersState };
 
@@ -36,7 +39,7 @@ export type EngineEvent = EngineAppEvent | { readonly type: string };
 export type EngineFailStage = "connect" | "await_response" | "read_body";
 
 export type EngineHttpResult =
-  | { readonly type: "answered"; readonly status: number; readonly body: string; readonly nextKey?: string }
+  | { readonly type: "answered"; readonly status: number; readonly body: string; readonly nextKey?: string; readonly continuesWithoutKey?: boolean }
   | { readonly type: "failed"; readonly stage: EngineFailStage; readonly timedOut: boolean };
 
 export interface EngineHttpHeader {
@@ -102,8 +105,33 @@ export type DeskEvent =
   | { readonly type: "order_closed"; readonly key: string; readonly result: OrderAuditResult }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 
+export type { EngineMarketQuery };
+
+export type EngineMarketQueryError =
+  | "not_connected"
+  | "rate_limited"
+  | "broker_unavailable"
+  | "beyond_direct_range"
+  | "invalid_request"
+  | "unknown_symbol"
+  | "cancelled";
+
+export type EngineMarketQueryOutcome =
+  | { readonly status: "ok"; readonly json: string }
+  | { readonly status: "err"; readonly reason: EngineMarketQueryError };
+
+export type EngineMarketWire =
+  | { readonly type: "query_market"; readonly request: number; readonly query: EngineMarketQuery }
+  | { readonly type: "cancel_market_query"; readonly request: number };
+
+export type EngineMarketEvent =
+  | { readonly type: "market_query_result"; readonly request: number; readonly outcome: EngineMarketQueryOutcome };
+
+export const MARKET_EVENT_TYPES: readonly string[] = ["market_query_result"];
+
 export type EngineCommandWire =
   | EngineOrderWire
+  | EngineMarketWire
   | { readonly type: "set_host_capabilities"; readonly kis: boolean }
   | { readonly type: "add_key"; readonly id: string; readonly key: { readonly broker: string; readonly label: string; readonly appKey: string; readonly appSecret: string; readonly htsId?: string; readonly accountNo?: string } }
   | { readonly type: "remove_key"; readonly id: string }

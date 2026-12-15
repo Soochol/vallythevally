@@ -63,10 +63,9 @@ pub fn is_supported_stream(channel: FeedChannel, venue: FeedVenue, symbol: &Symb
     match channel {
         FeedChannel::Trades | FeedChannel::Book | FeedChannel::Bars => shape == SymbolShape::Stock,
         FeedChannel::Index => venue == FeedVenue::Combined && shape == SymbolShape::Index,
-        FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
+        FeedChannel::Quote | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
         FeedChannel::Vi => venue == FeedVenue::Combined && shape == SymbolShape::ViAll,
         FeedChannel::Whales => venue == FeedVenue::Combined && shape == SymbolShape::WhaleAll,
-        FeedChannel::Quote => false,
     }
 }
 
@@ -100,6 +99,21 @@ impl FeedChannel {
         FeedChannel::Whales,
     ];
 
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            FeedChannel::Trades => "trades",
+            FeedChannel::Book => "book",
+            FeedChannel::Quote => "quote",
+            FeedChannel::Bars => "bars",
+            FeedChannel::Index => "index",
+            FeedChannel::Program => "program",
+            FeedChannel::Brokers => "brokers",
+            FeedChannel::AfterHours => "after_hours",
+            FeedChannel::Vi => "vi",
+            FeedChannel::Whales => "whales",
+        }
+    }
+
     pub const fn wire(self) -> u8 {
         match self {
             FeedChannel::Trades => 1,
@@ -112,6 +126,19 @@ impl FeedChannel {
             FeedChannel::AfterHours => 8,
             FeedChannel::Vi => 9,
             FeedChannel::Whales => 10,
+        }
+    }
+
+    pub const fn is_stock(self) -> bool {
+        match self {
+            FeedChannel::Trades
+            | FeedChannel::Book
+            | FeedChannel::Quote
+            | FeedChannel::Bars
+            | FeedChannel::Program
+            | FeedChannel::Brokers
+            | FeedChannel::AfterHours => true,
+            FeedChannel::Index | FeedChannel::Vi | FeedChannel::Whales => false,
         }
     }
 

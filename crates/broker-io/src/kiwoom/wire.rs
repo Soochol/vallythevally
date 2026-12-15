@@ -1,23 +1,32 @@
 //! 키움 응답 → `domain` 타입(backend.md §4.6). 숫자는 모두 문자열로 오고, 가격 부호는 믿지 않는다.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
-use domain::{AuditStatus, KstDate, KstTime, ListingRow, Market, Ohlcv, Period, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Venue, Volume};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use domain::{AuditStatus, KstDate, ListingRow, Market, Ohlcv, Period, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Volume};
+use serde::Deserialize;
+use serde_json::json;
 
 use super::api::InvestorUnit;
+pub use kiwoom_core::market::bars::{
+    ChartBody, ChartRow, ChartRows, DailyChartResponse, IndexDailyChartResponse, IndexMinuteChartResponse, IndexMonthlyChartResponse, IndexWeeklyChartResponse, IndexYearlyChartResponse,
+    MinuteChartResponse, MonthlyChartResponse, PeriodBar as KiwoomBar, PriceScale, RowTime, WeeklyChartResponse, YearlyChartResponse, index_price,
+};
+use kiwoom_core::market::bars::{parse_chart_observing, parse_chart_row, spanning};
+pub use kiwoom_core::market::intraday::{ProgramTradeRow, StockOrderBookResponse, StockProgramTradesResponse, StockTradesResponse, TradeRow};
+pub use kiwoom_core::market::investors::{ForeignHoldingRow, InvestorDayRow, StockForeignHoldingsResponse, StockInvestorDaysResponse};
+pub use kiwoom_core::market::quotes::{BasicInfoRow, DaySummaryRow, QuoteRow, StockBasicInfoResponse, StockFundamentals, StockQuote, StockQuotesResponse, parse_day_summary};
+use kiwoom_core::market::quotes::parse_quotes_observing;
+pub use kiwoom_core::market::themes::{LimitMove, ThemeGroupRow, ThemeGroupsResponse, ThemeMemberRow, ThemeMembersResponse};
+pub use kiwoom_core::market::{DayPage, FieldError, MillionWon, PageDays, ParsedRows, UnreadableRow, WON_PER_MILLION, WON_PER_MILLION_U64, optional, shares, strip_kiwoom_stock_code};
+use kiwoom_core::market::{collect_rows_observing, decimal, field, million_won, page_days, signed_decimal, without_commas};
 pub use kiwoom_core::realtime::{AccountEvent, RealItem, RealType, Registrations, WsFrame, parse_broker_side, parse_broker_sides, parse_real_item, parse_ws_frame, reg_message, remove_message, vi_reg_message};
-use kiwoom_core::realtime::{hhmmss, level_centi, vi_release_time};
+use kiwoom_core::realtime::{hhmmss, vi_release_time};
 pub use kiwoom_core::wire::{AccountFill, AccountKind, TokenResponse, WireError, WsControl, account_reg_message, account_remove_message, parse_kst_datetime, signed, stock_price, unsigned};
 use browser_contract::{self as api, ExcludeKind};
-use browser_contract::InvestorDay;
 use kiwoom_core::secret::Secret;
 use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};
 
 pub const SHARES_PER_THOUSAND: u64 = 1_000;
-pub const WON_PER_MILLION_U64: u64 = WON_PER_MILLION as u64;
 const SQLITE_MAX_U64: u64 = i64::MAX as u64;
 
 pub fn checked_sqlite_u64(value: u64, raw: &str) -> Result<u64, WireError> {
@@ -33,143 +42,17 @@ pub fn strict_price(s: &str, price: fn(&str) -> Result<Price, WireError>) -> Res
     Ok(parsed)
 }
 
-pub fn strip_kiwoom_stock_code(raw: &str) -> Result<StockCode, WireError> {
-    let trimmed = raw.trim();
-    let stripped = trimmed
-        .strip_suffix("_AL")
-        .or_else(|| trimmed.strip_suffix("_NX"))
-        .unwrap_or(trimmed);
-    StockCode::parse(stripped).map_err(|e| WireError(format!("{e}: {raw:?}")))
-}
-
-/// 봉 행. 지수와 주식이 같은 필드 이름을 쓴다. 일·주·월봉은 `dt`, 분봉은 `cntr_tm`에 시각이 있다.
-/// 명세에 없는 필드는 무시한다.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct ChartRow {
-    pub dt: String,
-    pub cntr_tm: String,
-    pub open_pric: String,
-    pub high_pric: String,
-    pub low_pric: String,
-    pub cur_prc: String,
-    pub trde_qty: String,
-    pub trde_prica: String,
-}
-
-/// 가격 배율이 TR 묶음마다 다르다. 그래서 공통 "자연 단위 → centi" 함수를 두지 않는다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PriceScale {
-    /// ka10080/81/82/83: 원 단위 정수. 절댓값 × 100.
-    StockWon,
-    /// ka20005/06/07/08: 이미 100배 정수. 절댓값 그대로.
-    IndexCenti,
-}
-
-/// 행의 시각이 어느 필드에 있나.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RowTime {
-    /// `dt`(`YYYYMMDD`). 주봉·월봉은 구간의 첫 관측일이다(§3.2).
-    Date,
-    /// `cntr_tm`(`YYYYMMDDHHMMSS`, KST). 구간이 시작하는 시각이다(kiwoom.md §1).
-    DateTime,
-}
-
-pub trait ChartBody {
-    const SCALE: PriceScale;
-    const TIME: RowTime;
-    fn into_rows(self) -> Vec<ChartRow>;
-}
-
-macro_rules! chart_body {
-    ($name:ident, $field:ident, $scale:ident, $time:ident) => {
-        #[derive(Debug, Deserialize)]
-        pub struct $name {
-            $field: Vec<ChartRow>,
-        }
-        impl ChartBody for $name {
-            const SCALE: PriceScale = PriceScale::$scale;
-            const TIME: RowTime = RowTime::$time;
-            fn into_rows(self) -> Vec<ChartRow> {
-                self.$field
-            }
-        }
-    };
-}
-
-chart_body!(MinuteChartResponse, stk_min_pole_chart_qry, StockWon, DateTime);
-chart_body!(DailyChartResponse, stk_dt_pole_chart_qry, StockWon, Date);
-chart_body!(WeeklyChartResponse, stk_stk_pole_chart_qry, StockWon, Date);
-chart_body!(MonthlyChartResponse, stk_mth_pole_chart_qry, StockWon, Date);
-chart_body!(YearlyChartResponse, stk_yr_pole_chart_qry, StockWon, Date);
-chart_body!(IndexMinuteChartResponse, inds_min_pole_qry, IndexCenti, DateTime);
-chart_body!(IndexDailyChartResponse, inds_dt_pole_qry, IndexCenti, Date);
-chart_body!(IndexWeeklyChartResponse, inds_stk_pole_qry, IndexCenti, Date);
-chart_body!(IndexMonthlyChartResponse, inds_mth_pole_qry, IndexCenti, Date);
-chart_body!(IndexYearlyChartResponse, inds_yr_pole_qry, IndexCenti, Date);
-
-pub use crate::market_source::PeriodBar as KiwoomBar;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ChartRows {
-    /// 빈 행 하나: 없는 코드(kiwoom.md §9). NXT에서 거래되지 않는 종목의 `_NX`도 같은 모양이다(§12.4, §13).
-    UnknownSymbol,
-    /// 오름차순.
-    Rows(Vec<KiwoomBar>),
-}
-
-/// 행은 최신순으로 온다. 결과는 오름차순이다.
 pub fn parse_chart<B: ChartBody>(body: B, period: Period) -> Result<ChartRows, WireError> {
-    let rows = body.into_rows();
-    if rows.first().is_some_and(|r| r.dt.is_empty() && r.cntr_tm.is_empty()) {
-        return Ok(ChartRows::UnknownSymbol);
-    }
-    let price = match B::SCALE {
-        PriceScale::StockWon => stock_price,
-        PriceScale::IndexCenti => index_price,
-    };
-    let mut bars = rows.iter().rev().map(|r| parse_row(r, B::TIME, period, price)).collect::<Result<Vec<_>, _>>()?;
-    bars.dedup_by_key(|b| b.bucket);
-    Ok(ChartRows::Rows(bars))
+    parse_chart_observing(body, period, |clamped| {
+        tracing::warn!(dt = %clamped.dt, cntr_tm = %clamped.cntr_tm, error = %clamped.reason, "키움 봉의 시고저종이 맞지 않아 고가·저가를 넓혔습니다");
+    })
 }
-
-fn parse_row(r: &ChartRow, time: RowTime, period: Period, price: fn(&str) -> Result<Price, WireError>) -> Result<KiwoomBar, WireError> {
-    let t = match time {
-        RowTime::Date => KstDate::parse_yyyymmdd(&r.dt)
-            .map(|d| KstTime::from_kst_civil(d, TimeOfDay::MIDNIGHT))
-            .ok_or_else(|| WireError(format!("dt가 날짜가 아닙니다: {:?}", r.dt)))?,
-        RowTime::DateTime => parse_kst_datetime(&r.cntr_tm).ok_or_else(|| WireError(format!("cntr_tm이 시각이 아닙니다: {:?}", r.cntr_tm)))?,
-    };
-    // 주봉·월봉 dt는 구간의 첫 관측일이다. 그 주 월요일, 그달 1일로 맞춘다(§3.2).
-    let bucket = period.bucket(t);
-    let (o, h, l, c) = (price(&r.open_pric)?, price(&r.high_pric)?, price(&r.low_pric)?, price(&r.cur_prc)?);
-    let v = Volume(unsigned(&r.trde_qty)?);
-    let ohlcv = match Ohlcv::try_new(o, h, l, c, v) {
-        Ok(x) => x,
-        Err(e) => {
-            // 실제 지수 일봉에 저가 > 종가 같은 행이 있다(코스피 1996-11-04 등). 행을 버리면 구간에 구멍이 생기므로
-            // 고가·저가를 네 값의 최대·최소로 넓혀 받는다.
-            tracing::warn!(dt = %r.dt, cntr_tm = %r.cntr_tm, error = %e, "키움 봉의 시고저종이 맞지 않아 고가·저가를 넓혔습니다");
-            spanning(o, h, l, c, v)
-        }
-    };
-    Ok(KiwoomBar { bucket, ohlcv })
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct MillionWon(pub u64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KrxDailyRow {
     pub day: KstDate,
     pub ohlcv: Ohlcv,
     pub traded: MillionWon,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnreadableRow {
-    pub dt: String,
-    pub reason: WireError,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,7 +78,9 @@ pub fn parse_krx_daily(body: DailyChartResponse) -> Option<KrxDaily> {
 }
 
 fn parse_krx_daily_row(r: &ChartRow) -> Result<KrxDailyRow, WireError> {
-    let bar = parse_row(r, RowTime::Date, Period::Day, stock_price)?;
+    let bar = parse_chart_row(r, RowTime::Date, Period::Day, stock_price, &mut |clamped| {
+        tracing::warn!(dt = %clamped.dt, cntr_tm = %clamped.cntr_tm, error = %clamped.reason, "키움 봉의 시고저종이 맞지 않아 고가·저가를 넓혔습니다");
+    })?;
     Ok(KrxDailyRow { day: bar.bucket.start().kst_date(), ohlcv: bar.ohlcv, traded: MillionWon(unsigned(&r.trde_prica)?) })
 }
 
@@ -217,18 +102,6 @@ pub fn index_closes(body: IndexDailyChartResponse) -> Result<Vec<(KstDate, u64)>
         .collect::<Result<Vec<_>, WireError>>()?;
     closes.dedup_by_key(|(day, _)| *day);
     Ok(closes)
-}
-
-fn spanning(o: Price, h: Price, l: Price, c: Price, v: Volume) -> Ohlcv {
-    let high = o.max(h).max(l).max(c);
-    let low = o.min(h).min(l).min(c);
-    Ohlcv::try_new(o, high, low, c, v).expect("넓힌 고가·저가는 언제나 시가·종가를 감싼다")
-}
-
-
-
-pub fn index_price(s: &str) -> Result<Price, WireError> {
-    Price::from_centi(unsigned(s)?).ok_or_else(|| WireError(format!("가격이 0입니다: {s:?}")))
 }
 
 #[derive(Debug, Deserialize)]
@@ -342,64 +215,12 @@ fn exclude_kind_of(status: AuditStatus) -> Option<ExcludeKind> {
     }
 }
 
-/// ka10095 응답. 행 순서는 요청 순서였지만(kiwoom.md §10.6) 호출자는 `stk_cd`로 맞춘다.
-#[derive(Debug, Deserialize)]
-pub struct StockQuotesResponse {
-    #[serde(default, deserialize_with = "quote_rows")]
-    pub atn_stk_infr: Vec<QuoteRow>,
-}
-
-fn quote_rows<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<QuoteRow>, D::Error> {
-    let rows = Vec::<Value>::deserialize(deserializer)?;
-    Ok(rows.into_iter().map(|row| {
-        serde_json::from_value(row.clone()).unwrap_or_else(|_| QuoteRow {
-            stk_cd: row["stk_cd"].as_str().unwrap_or("").to_owned(),
-            ..QuoteRow::default()
-        })
-    }).collect())
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct QuoteRow {
-    pub stk_cd: String,
-    pub cur_prc: String,
-    pub base_pric: String,
-    pub pred_pre_sig: String,
-    pub trde_qty: String,
-    pub dt: String,
-    pub cntr_tm: String,
-    pub open_pric: String,
-    pub high_pric: String,
-    pub low_pric: String,
-    pub trde_prica: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StockQuote {
-    pub code: StockCode,
-    pub venue: Venue,
-    pub price_centi: u64,
-    /// 기준가(`base_pric`). 등락은 현재가 − 기준가다(backend.md §4.6 "현재가의 등락").
-    pub base_centi: u64,
-    pub volume: Volume,
-    /// 당일 누적 거래대금, 백만원. 행에 없거나 읽지 못하면 None.
-    pub traded: Option<MillionWon>,
-    pub at: KstTime,
-}
-
 pub fn parse_quotes(body: StockQuotesResponse) -> Vec<StockQuote> {
-    body.atn_stk_infr
-        .iter()
-        .filter(|r| !r.cur_prc.is_empty() && !r.base_pric.is_empty())
-        .filter_map(|r| match parse_quote_row(r) {
-            Ok(q) => Some(q),
-            Err(e) => {
-                tracing::warn!(stk_cd = %r.stk_cd, error = %e, "ka10095 행을 읽지 못해 뺍니다");
-                None
-            }
-        })
-        .collect()
+    parse_quotes_observing(
+        body,
+        |r, e| tracing::warn!(stk_cd = %r.stk_cd, error = %e, "ka10095 행을 읽지 못해 뺍니다"),
+        |r| tracing::warn!(stk_cd = %r.stk_cd, cur_prc = %r.cur_prc, base_pric = %r.base_pric, pred_pre_sig = %r.pred_pre_sig, "등락 방향 필드가 현재가 − 기준가와 맞지 않습니다. 계산한 값을 씁니다"),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -483,209 +304,6 @@ fn parse_krx_quote_row(r: &QuoteRow) -> Result<KrxDayQuote, WireError> {
         })
     };
     Ok(KrxDayQuote { code, day, ohlcv, traded: MillionWon(unsigned(&r.trde_prica)?), base: stock_price(&r.base_pric)? })
-}
-
-fn quote_row_code(stk_cd: &str) -> Result<(StockCode, Venue), WireError> {
-    let (code, venue) = match (stk_cd.strip_suffix("_AL"), stk_cd.strip_suffix("_NX")) {
-        (Some(code), _) => (code, Venue::Combined),
-        (_, Some(code)) => (code, Venue::Nxt),
-        _ => (stk_cd, Venue::Krx),
-    };
-    let code = StockCode::parse(code).map_err(|e| WireError(format!("{e}: {stk_cd:?}")))?;
-    Ok((code, venue))
-}
-
-pub use crate::market_source::DaySummary as DaySummaryRow;
-
-pub fn parse_day_summary(body: &StockQuotesResponse, code: StockCode, venue: Venue) -> DaySummaryRow {
-    let present = |s: &str| unsigned(s).ok().filter(|n| *n > 0);
-    body.atn_stk_infr
-        .iter()
-        .find(|r| quote_row_code(&r.stk_cd).is_ok_and(|row| row == (code, venue)))
-        .map(|r| DaySummaryRow {
-            price_won: present(&r.cur_prc),
-            base_won: present(&r.base_pric),
-            open_won: present(&r.open_pric),
-            high_won: present(&r.high_pric),
-            low_won: present(&r.low_pric),
-            volume: present(&r.trde_qty),
-            trade_value_won: present(&r.trde_prica).and_then(|million| million.checked_mul(WON_PER_MILLION as u64)),
-            at: parse_kst_datetime(&format!("{}{}", r.dt, r.cntr_tm)),
-        })
-        .unwrap_or_default()
-}
-
-fn parse_quote_row(r: &QuoteRow) -> Result<StockQuote, WireError> {
-    let (code, venue) = quote_row_code(&r.stk_cd)?;
-    let won = |s: &str| unsigned(s)?.checked_mul(100).ok_or_else(|| WireError(format!("가격이 너무 큽니다: {s:?}")));
-    let (price_centi, base_centi) = (won(&r.cur_prc)?, won(&r.base_pric)?);
-    let at = parse_kst_datetime(&format!("{}{}", r.dt, r.cntr_tm)).ok_or_else(|| WireError(format!("dt·cntr_tm이 시각이 아닙니다: {:?} {:?}", r.dt, r.cntr_tm)))?;
-    let computed = price_centi.cmp(&base_centi);
-    // 방향 필드: 1 상한, 2 상승, 3 보합, 4 하한, 5 하락(§4.6).
-    let signalled = match r.pred_pre_sig.as_str() {
-        "1" | "2" => Some(std::cmp::Ordering::Greater),
-        "3" => Some(std::cmp::Ordering::Equal),
-        "4" | "5" => Some(std::cmp::Ordering::Less),
-        _ => None,
-    };
-    if signalled != Some(computed) {
-        tracing::warn!(stk_cd = %r.stk_cd, cur_prc = %r.cur_prc, base_pric = %r.base_pric, pred_pre_sig = %r.pred_pre_sig, "등락 방향 필드가 현재가 − 기준가와 맞지 않습니다. 계산한 값을 씁니다");
-    }
-    Ok(StockQuote { code, venue, price_centi, base_centi, volume: Volume(unsigned(&r.trde_qty)?), traded: unsigned(&r.trde_prica).ok().map(MillionWon), at })
-}
-
-#[derive(Deserialize)]
-pub struct BasicInfoRow {
-    stk_cd: String,
-    stk_nm: String,
-    mac: String,
-    flo_stk: String,
-    per: String,
-    pbr: String,
-    roe: String,
-    eps: String,
-    bps: String,
-    for_exh_rt: String,
-    #[serde(default)]
-    crd_rt: Value,
-    #[serde(rename = "250hgst")]
-    high_250: String,
-    #[serde(rename = "250lwst")]
-    low_250: String,
-    upl_pric: String,
-    lst_pric: String,
-}
-
-pub use crate::market_source::StockFundamentals;
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(try_from = "BasicInfoRow")]
-pub enum StockBasicInfoResponse {
-    UnknownSymbol,
-    Found { kiwoom_code: String, fundamentals: Box<StockFundamentals> },
-}
-
-const WON_PER_EOK: u64 = 100_000_000;
-/// 명세는 `flo_stk` 단위를 천원이라 적지만 실제로는 천 주다(kiwoom.md §14).
-const SHARES_PER_FLO_STK_UNIT: u64 = 1_000;
-
-impl TryFrom<BasicInfoRow> for StockBasicInfoResponse {
-    type Error = WireError;
-
-    fn try_from(r: BasicInfoRow) -> Result<Self, WireError> {
-        match (r.stk_cd.is_empty(), r.stk_nm.is_empty()) {
-            (true, true) => return Ok(StockBasicInfoResponse::UnknownSymbol),
-            (false, false) => {}
-            _ => return Err(WireError(format!("종목코드와 종목명 중 하나만 비었습니다: {:?}", r.stk_cd))),
-        }
-        let scaled = |s: &str, by: u64| optional(s, unsigned)?.map(|n| n.checked_mul(by).ok_or_else(|| WireError(format!("값이 너무 큽니다: {s:?}")))).transpose();
-        let fundamentals = StockFundamentals {
-            market_cap_won: scaled(&r.mac, WON_PER_EOK)?,
-            listed_shares: scaled(&r.flo_stk, SHARES_PER_FLO_STK_UNIT)?,
-            per: optional(&r.per, decimal)?,
-            pbr: optional(&r.pbr, decimal)?,
-            roe_pct: optional(&r.roe, decimal)?,
-            eps_won: optional(&r.eps, signed)?,
-            bps_won: optional(&r.bps, signed)?,
-            foreign_exhaustion_pct: optional(&r.for_exh_rt, decimal)?,
-            credit_rate: r.crd_rt.as_str().and_then(|s| optional(s, decimal).ok().flatten()),
-            high_250_won: optional(&r.high_250, unsigned)?,
-            low_250_won: optional(&r.low_250, unsigned)?,
-            upper_limit_won: optional(&r.upl_pric, unsigned)?,
-            lower_limit_won: optional(&r.lst_pric, unsigned)?,
-        };
-        Ok(StockBasicInfoResponse::Found { kiwoom_code: r.stk_cd, fundamentals: Box::new(fundamentals) })
-    }
-}
-
-pub fn optional<T>(s: &str, parse: fn(&str) -> Result<T, WireError>) -> Result<Option<T>, WireError> {
-    if s.trim().is_empty() { Ok(None) } else { parse(s.trim()).map(Some) }
-}
-
-
-fn decimal(s: &str) -> Result<f64, WireError> {
-    s.trim().parse::<f64>().ok().filter(|x| x.is_finite()).ok_or_else(|| WireError(format!("소수가 아닙니다: {s:?}")))
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct PageDays<T> {
-    pub rows: Vec<(KstDate, Result<T, FieldError>)>,
-    pub undated: Vec<UnreadableRow>,
-}
-
-impl<T> PageDays<T> {
-    pub fn oldest(&self) -> Option<KstDate> {
-        self.rows.iter().map(|(day, _)| *day).min()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FieldError {
-    pub field: &'static str,
-    pub reason: WireError,
-}
-
-fn field<T>(field: &'static str, kiwoom_field: &str, text: &str, parse: fn(&str) -> Result<T, WireError>) -> Result<T, FieldError> {
-    parse(text).map_err(|e| FieldError { field, reason: WireError(format!("{kiwoom_field}: {e}")) })
-}
-
-fn optional_field<T: Default>(field: &'static str, kiwoom_field: &str, text: &str, parse: fn(&str) -> Result<T, WireError>) -> Result<T, FieldError> {
-    optional(text, parse)
-        .map(Option::unwrap_or_default)
-        .map_err(|e| FieldError { field, reason: WireError(format!("{kiwoom_field}: {e}")) })
-}
-
-pub trait DayPage: PartialEq {
-    type Day;
-    fn days(&self) -> PageDays<Self::Day>;
-}
-
-fn page_days<R, T>(rows: &[R], dt: impl Fn(&R) -> &str, read: impl Fn(KstDate, &R) -> Result<T, FieldError>) -> PageDays<T> {
-    let (mut dated, mut undated) = (Vec::new(), Vec::new());
-    for r in rows {
-        match KstDate::parse_yyyymmdd(dt(r)) {
-            Some(day) => dated.push((day, read(day, r))),
-            None => undated.push(UnreadableRow { dt: dt(r).to_owned(), reason: WireError(format!("dt가 날짜가 아닙니다: {:?}", dt(r))) }),
-        }
-    }
-    PageDays { rows: dated, undated }
-}
-
-pub fn shares(s: &str) -> Result<u64, WireError> {
-    s.trim().strip_prefix('+').unwrap_or(s.trim()).parse().map_err(|_| WireError(format!("주식 수가 아닙니다: {s:?}")))
-}
-
-#[derive(Debug, PartialEq, Deserialize)]
-pub struct StockForeignHoldingsResponse {
-    stk_frgnr: Vec<ForeignHoldingRow>,
-}
-
-impl StockForeignHoldingsResponse {
-    pub fn rows(&self) -> &[ForeignHoldingRow] {
-        &self.stk_frgnr
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct ForeignHoldingRow {
-    dt: String,
-    poss_stkcnt: String,
-    wght: String,
-}
-
-impl ForeignHoldingRow {
-    pub fn dt(&self) -> &str {
-        &self.dt
-    }
-
-    pub fn poss_stkcnt(&self) -> &str {
-        &self.poss_stkcnt
-    }
-
-    pub fn wght(&self) -> &str {
-        &self.wght
-    }
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -886,77 +504,6 @@ impl StockProgramStatusRow {
     }
 }
 
-impl DayPage for StockForeignHoldingsResponse {
-    type Day = api::ForeignHoldingDay;
-
-    fn days(&self) -> PageDays<api::ForeignHoldingDay> {
-        page_days(&self.stk_frgnr, |r| r.dt.as_str(), |day, r| {
-            Ok(api::ForeignHoldingDay {
-                day: api::KstDate(day),
-                shares: field("shares", "poss_stkcnt", &r.poss_stkcnt, shares)?,
-                weight_pct: field("weightPct", "wght", &r.wght, decimal)?,
-            })
-        })
-    }
-}
-
-#[derive(Debug, PartialEq, Deserialize)]
-pub struct StockInvestorDaysResponse {
-    stk_invsr_orgn: Vec<InvestorDayRow>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct InvestorDayRow {
-    dt: String,
-    cur_prc: String,
-    flu_rt: String,
-    acc_trde_qty: String,
-    acc_trde_prica: String,
-    ind_invsr: String,
-    frgnr_invsr: String,
-    orgn: String,
-    fnnc_invt: String,
-    insrnc: String,
-    invtrt: String,
-    etc_fnnc: String,
-    bank: String,
-    penfnd_etc: String,
-    samo_fund: String,
-    natn: String,
-    etc_corp: String,
-    natfor: String,
-}
-
-impl DayPage for StockInvestorDaysResponse {
-    type Day = InvestorDay;
-
-    fn days(&self) -> PageDays<InvestorDay> {
-        page_days(&self.stk_invsr_orgn, |r| r.dt.as_str(), |day, r| {
-            Ok(InvestorDay {
-                day: api::KstDate(day),
-                close_won: optional_field("closeWon", "cur_prc", &r.cur_prc, unsigned)?,
-                change_rate_bp: optional_field("changeRateBp", "flu_rt", &r.flu_rt, signed_i32)?,
-                volume: optional_field("volume", "acc_trde_qty", &r.acc_trde_qty, unsigned)?,
-                turnover_million_won: optional_field("turnoverMillionWon", "acc_trde_prica", &r.acc_trde_prica, unsigned)?,
-                individual: field("individual", "ind_invsr", &r.ind_invsr, signed)?,
-                foreign: field("foreign", "frgnr_invsr", &r.frgnr_invsr, signed)?,
-                institution: field("institution", "orgn", &r.orgn, signed)?,
-                financial_investment: field("financialInvestment", "fnnc_invt", &r.fnnc_invt, signed)?,
-                insurance: field("insurance", "insrnc", &r.insrnc, signed)?,
-                investment_trust: field("investmentTrust", "invtrt", &r.invtrt, signed)?,
-                other_financial: field("otherFinancial", "etc_fnnc", &r.etc_fnnc, signed)?,
-                bank: field("bank", "bank", &r.bank, signed)?,
-                pension_fund: field("pensionFund", "penfnd_etc", &r.penfnd_etc, signed)?,
-                private_fund: field("privateFund", "samo_fund", &r.samo_fund, signed)?,
-                government: field("government", "natn", &r.natn, signed)?,
-                other_corporation: field("otherCorporation", "etc_corp", &r.etc_corp, signed)?,
-                domestic_foreign: optional_field("domesticForeign", "natfor", &r.natfor, signed)?,
-            })
-        })
-    }
-}
-
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct StockProgramDailyResponse {
     stk_daly_prm_trde_trnsn: Vec<ProgramDailyRow>,
@@ -996,176 +543,10 @@ impl DayPage for StockProgramDailyResponse {
     }
 }
 
-const ORDER_BOOK_LEVELS: usize = 10;
-
-/// ka10004 응답. 호가 40여 개 필드가 납작하게 오므로 이름으로 읽는다.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(try_from = "std::collections::HashMap<String, Value>")]
-pub struct StockOrderBookResponse {
-    pub asks: Vec<api::OrderBookLevel>,
-    pub bids: Vec<api::OrderBookLevel>,
-    pub total_ask_quantity: u64,
-    pub total_bid_quantity: u64,
-    pub after_hours_ask_quantity: Option<u64>,
-    pub after_hours_bid_quantity: Option<u64>,
-    pub book_time: Option<String>,
-    pub expected: Option<api::FeedExpected>,
-}
-
-impl TryFrom<std::collections::HashMap<String, Value>> for StockOrderBookResponse {
-    type Error = WireError;
-
-    fn try_from(fields: std::collections::HashMap<String, Value>) -> Result<Self, WireError> {
-        Self::read(|name| fields.get(name))
-    }
-}
-
-impl StockOrderBookResponse {
-    pub fn read<'a>(field: impl Fn(&str) -> Option<&'a Value>) -> Result<Self, WireError> {
-        let text = |name: &str| match field(name) {
-            Some(Value::String(s)) => Ok(s.as_str()),
-            Some(other) => Err(WireError(format!("{name}가 문자열이 아닙니다: {other}"))),
-            None => Err(WireError(format!("{name}가 없습니다"))),
-        };
-        let quantity = |name: &str| text(name).and_then(|s| optional(s, unsigned).map(Option::unwrap_or_default));
-        let side = |prefix: &str| -> Result<Vec<api::OrderBookLevel>, WireError> {
-            let mut levels = Vec::new();
-            for rank in 1..=ORDER_BOOK_LEVELS {
-                let (price, size) = if rank == 1 { (format!("{prefix}_fpr_bid"), format!("{prefix}_fpr_req")) } else { (format!("{prefix}_{rank}th_pre_bid"), format!("{prefix}_{rank}th_pre_req")) };
-                let price = optional(text(&price)?, unsigned)?.unwrap_or_default();
-                if price != 0 {
-                    levels.push(api::OrderBookLevel { price, quantity: quantity(&size)? });
-                }
-            }
-            Ok(levels)
-        };
-        let optional_unsigned = |name: &str| field(name).and_then(Value::as_str).and_then(|s| optional(s, unsigned).ok().flatten());
-        let expected = optional_unsigned("exp_cntr_pric")
-            .filter(|price| *price > 0)
-            .map(|price| api::FeedExpected { price: price as f64, qty: optional_unsigned("exp_cntr_qty").unwrap_or(0) });
-        let clock = text("bid_req_base_tm")?.trim();
-        Ok(StockOrderBookResponse {
-            asks: side("sel")?,
-            bids: side("buy")?,
-            total_ask_quantity: quantity("tot_sel_req")?,
-            total_bid_quantity: quantity("tot_buy_req")?,
-            after_hours_ask_quantity: optional_unsigned("ovt_sel_req"),
-            after_hours_bid_quantity: optional_unsigned("ovt_buy_req"),
-            book_time: if clock.is_empty() { None } else { Some(clock_text(clock)?) },
-            expected,
-        })
-    }
-}
-
-/// `HHMMSS` → `HH:MM:SS`.
-fn clock_text(s: &str) -> Result<String, WireError> {
-    let valid = s.len() == 6 && s.is_ascii() && s.bytes().all(|b| b.is_ascii_digit());
-    let n = |r: std::ops::Range<usize>| s[r].parse::<u32>().unwrap_or(99);
-    if valid && TimeOfDay::hms(n(0..2), n(2..4), n(4..6)).is_some() {
-        Ok(format!("{}:{}:{}", &s[..2], &s[2..4], &s[4..]))
-    } else {
-        Err(WireError(format!("시각이 아닙니다: {s:?}")))
-    }
-}
-
-fn signed_i32(s: &str) -> Result<i32, WireError> {
-    i32::try_from(signed(s)?).map_err(|_| WireError(format!("값이 너무 큽니다: {s:?}")))
-}
-
-pub const WON_PER_MILLION: i64 = 1_000_000;
-
-/// 백만원 단위 금액을 원으로. 부호는 방향이다.
-fn million_won(s: &str) -> Result<i64, WireError> {
-    signed(s)?.checked_mul(WON_PER_MILLION).ok_or_else(|| WireError(format!("금액이 너무 큽니다: {s:?}")))
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ParsedRows<T> {
-    pub rows: Vec<T>,
-    pub skipped: u32,
-}
-
 fn collect_rows<R, T>(rows: &[R], read: impl Fn(&R) -> Result<T, WireError>, api_id: &str) -> ParsedRows<T> {
-    let (mut parsed, mut skipped) = (Vec::new(), 0);
-    for r in rows {
-        match read(r) {
-            Ok(row) => parsed.push(row),
-            Err(reason) => {
-                tracing::warn!(api_id, %reason, "키움 행을 읽지 못해 그 행만 빼고 받습니다");
-                skipped += 1;
-            }
-        }
-    }
-    ParsedRows { rows: parsed, skipped }
-}
-
-#[derive(Debug, PartialEq, Deserialize)]
-pub struct StockTradesResponse {
-    cntr_infr: Vec<TradeRow>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct TradeRow {
-    tm: String,
-    cur_prc: String,
-    cntr_trde_qty: String,
-    cntr_str: String,
-    stex_tp: String,
-}
-
-fn trade_strength(raw: &str) -> Option<f64> {
-    let normalized = without_commas(raw);
-    let trimmed = normalized.trim();
-    level_centi(trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed)).map(|centi| centi as f64 / 100.0)
-}
-
-impl StockTradesResponse {
-    pub fn trades(&self) -> ParsedRows<api::TradePrint> {
-        collect_rows(&self.cntr_infr, |r| {
-            let exchange = match r.stex_tp.trim() {
-                "KRX" => Some(api::Venue::Krx),
-                "NXT" => Some(api::Venue::Nxt),
-                _ => None,
-            };
-            Ok(api::TradePrint { time: clock_text(r.tm.trim())?, price: unsigned(&r.cur_prc)?, quantity: signed(&r.cntr_trde_qty)?, exchange, strength: trade_strength(&r.cntr_str) })
-        }, "ka10003")
-    }
-}
-
-#[derive(Debug, PartialEq, Deserialize)]
-pub struct StockProgramTradesResponse {
-    stk_tm_prm_trde_trnsn: Vec<ProgramTradeRow>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct ProgramTradeRow {
-    tm: String,
-    cur_prc: String,
-    prm_sell_qty: String,
-    prm_buy_qty: String,
-    prm_netprps_qty: String,
-    prm_sell_amt: String,
-    prm_buy_amt: String,
-    prm_netprps_amt: String,
-}
-
-impl StockProgramTradesResponse {
-    pub fn points(&self) -> ParsedRows<api::ProgramTradePoint> {
-        collect_rows(&self.stk_tm_prm_trde_trnsn, |r| {
-            Ok(api::ProgramTradePoint {
-                time: clock_text(r.tm.trim())?,
-                price: optional(&r.cur_prc, unsigned)?,
-                sell_quantity: unsigned(&r.prm_sell_qty)?,
-                buy_quantity: unsigned(&r.prm_buy_qty)?,
-                net_quantity: signed(&r.prm_netprps_qty)?,
-                sell_amount: million_won(&r.prm_sell_amt)?.abs(),
-                buy_amount: million_won(&r.prm_buy_amt)?.abs(),
-                net_amount: million_won(&r.prm_netprps_amt)?,
-            })
-        }, "ka90008")
-    }
+    collect_rows_observing(rows, read, |reason| {
+        tracing::warn!(api_id, %reason, "키움 행을 읽지 못해 그 행만 빼고 받습니다");
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1173,10 +554,6 @@ pub struct RankRow<T> {
     pub code: StockCode,
     pub name: String,
     pub columns: T,
-}
-
-fn without_commas(s: &str) -> String {
-    s.chars().filter(|c| *c != ',').collect()
 }
 
 fn rank_price(s: &str) -> Result<u64, WireError> {
@@ -1768,12 +1145,6 @@ impl MostViewedRankingResponse {
     }
 }
 
-fn signed_decimal(s: &str) -> Result<f64, WireError> {
-    let text = without_commas(s);
-    let magnitude = decimal(text.trim().trim_start_matches(['+', '-']))?;
-    Ok(if text.trim().starts_with('-') { -magnitude } else { magnitude })
-}
-
 fn sector_code(s: &str) -> String {
     s.trim().strip_suffix("_AL").unwrap_or(s.trim()).to_owned()
 }
@@ -2021,155 +1392,6 @@ pub fn index_trade_days(body: IndexDailyChartResponse) -> ParsedRows<IndexTradeD
     parsed
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LimitMove {
-    Upper,
-    Lower,
-}
-
-fn limit_move(sign: &str) -> Option<LimitMove> {
-    match sign.trim() {
-        "1" => Some(LimitMove::Upper),
-        "4" => Some(LimitMove::Lower),
-        _ => None,
-    }
-}
-
-fn unknown_keys<'a>(extras: impl IntoIterator<Item = &'a BTreeMap<String, Value>>) -> BTreeSet<String> {
-    extras.into_iter().flat_map(|extra| extra.keys().cloned()).collect()
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ThemeGroupsResponse {
-    thema_grp: Vec<ThemeGroupWireRow>,
-    #[serde(flatten)]
-    extra: BTreeMap<String, Value>,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-struct ThemeGroupWireRow {
-    thema_grp_cd: String,
-    thema_nm: String,
-    stk_num: String,
-    flu_rt: String,
-    rising_stk_num: String,
-    fall_stk_num: String,
-    dt_prft_rt: String,
-    main_stk: String,
-    #[serde(flatten)]
-    extra: BTreeMap<String, Value>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ThemeGroupRow {
-    pub code: String,
-    pub name: String,
-    pub stock_count: u64,
-    pub change_rate: f64,
-    pub period_return: f64,
-    pub rising: u64,
-    pub falling: u64,
-    pub leaders: Vec<String>,
-}
-
-impl ThemeGroupsResponse {
-    pub fn rows(&self) -> ParsedRows<ThemeGroupRow> {
-        collect_rows(&self.thema_grp, |r| {
-            let code = r.thema_grp_cd.trim();
-            if code.is_empty() {
-                return Err(WireError("테마그룹코드가 비었습니다".into()));
-            }
-            Ok(ThemeGroupRow {
-                code: code.to_owned(),
-                name: r.thema_nm.trim().to_owned(),
-                stock_count: rank_count(&r.stk_num)?,
-                change_rate: signed_decimal(&r.flu_rt)?,
-                period_return: signed_decimal(&r.dt_prft_rt)?,
-                rising: rank_count(&r.rising_stk_num)?,
-                falling: rank_count(&r.fall_stk_num)?,
-                leaders: r.main_stk.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect(),
-            })
-        }, "ka90001")
-    }
-
-    pub fn unknown_fields(&self) -> BTreeSet<String> {
-        unknown_keys(std::iter::once(&self.extra).chain(self.thema_grp.iter().map(|r| &r.extra)))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.thema_grp.is_empty()
-    }
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ThemeMembersResponse {
-    flu_rt: String,
-    dt_prft_rt: String,
-    thema_comp_stk: Vec<ThemeMemberWireRow>,
-    #[serde(flatten)]
-    extra: BTreeMap<String, Value>,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-struct ThemeMemberWireRow {
-    stk_cd: String,
-    stk_nm: String,
-    cur_prc: String,
-    flu_sig: String,
-    flu_rt: String,
-    acc_trde_qty: String,
-    dt_prft_rt_n: String,
-    #[serde(flatten)]
-    extra: BTreeMap<String, Value>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ThemeMemberRow {
-    pub code: StockCode,
-    pub name: String,
-    pub price_won: u64,
-    pub change_rate: f64,
-    pub volume: u64,
-    pub period_return: Option<f64>,
-    pub limit: Option<LimitMove>,
-}
-
-impl ThemeMembersResponse {
-    pub fn rows(&self) -> ParsedRows<ThemeMemberRow> {
-        collect_rows(&self.thema_comp_stk, |r| {
-            Ok(ThemeMemberRow {
-                code: rank_code(&r.stk_cd)?,
-                name: r.stk_nm.trim().to_owned(),
-                price_won: rank_price(&r.cur_prc)?,
-                change_rate: signed_decimal(&r.flu_rt)?,
-                volume: rank_count(&r.acc_trde_qty)?,
-                period_return: optional(&r.dt_prft_rt_n, signed_decimal)?,
-                limit: limit_move(&r.flu_sig),
-            })
-        }, "ka90002")
-    }
-
-    pub fn theme_change_rate(&self) -> Option<f64> {
-        optional(&self.flu_rt, signed_decimal).ok().flatten()
-    }
-
-    pub fn theme_period_return(&self) -> Option<f64> {
-        optional(&self.dt_prft_rt, signed_decimal).ok().flatten()
-    }
-
-    pub fn unknown_fields(&self) -> BTreeSet<String> {
-        unknown_keys(std::iter::once(&self.extra).chain(self.thema_comp_stk.iter().map(|r| &r.extra)))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.thema_comp_stk.is_empty()
-    }
-}
-
 #[cfg(test)]
 mod theme_tests {
     use super::*;
@@ -2212,6 +1434,8 @@ mod theme_tests {
 
 #[cfg(test)]
 mod market_overview_tests {
+    use serde_json::Value;
+
     use super::*;
 
     fn parse<R: serde::de::DeserializeOwned>(body: Value) -> R {
@@ -2277,6 +1501,8 @@ mod market_overview_tests {
 
 #[cfg(test)]
 mod rank_tests {
+    use serde_json::Value;
+
     use super::*;
 
     fn parse<R: serde::de::DeserializeOwned>(body: Value) -> R {
@@ -2453,8 +1679,13 @@ pub fn login_message(token: &Secret<String>) -> Secret<String> {
 
 #[cfg(test)]
 mod tests {
-    use domain::{Listing, classify};
+    use std::collections::BTreeSet;
+
+    use browser_contract::InvestorDay;
+    use domain::{KstTime, Listing, Venue, classify};
+    use kiwoom_core::market::intraday::trade_strength;
     use kiwoom_core::realtime::{index_level, signed_level_centi};
+    use serde_json::Value;
     use super::*;
 
 

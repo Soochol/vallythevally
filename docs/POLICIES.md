@@ -17,7 +17,7 @@
 - **입구**: 세 호스트는 `deploy/multiuser/Caddyfile` 한 파일의 같은 호스트별 처리를 씁니다. 평시 입구는 집 IP로 직접 들어오는 `:8444`이고, Cloudflare 터널은 루프백 `:8081`의 예비 입구입니다([`cloud-entry.md`](cloud-entry.md)). 사용자 키 주문과 계좌 실시간은 사용자 PC에서 증권사로 직접 나갑니다.
 - **정문**: `tikk-api`·`feed-hub`·`rest-pool`·`shared-reads`와 직결 엔진(`direct-engine`·`engine-wasm`)이 정문을 이룹니다. 백테스트(`/api/backtest/*`), 유사 패턴, 스크리너 읽기 사본(`TIKK_API_SCREENER_DB`), 고래 창(`feed-hub` `WHALE:ALL` + `hubWhaleRoute`), 문서 10종, 히트맵 카탈로그 게시가 정문에 있습니다.
 - **운영자**: 운영자도 `tikk.trading` 정문을 씁니다. 운영 화면은 읽기 전용 `/v1/ops/*`와 `/ops` 페이지이고, 서버 상태를 바꾸는 조작은 Tailscale SSH 관리 채널에 둡니다([ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)). 운영자 라우터 경로의 분류는 `docs/operator-parity.toml`과 `scripts/operator_parity.py`가 맞춥니다.
-- **공용 시세 허브**: `feed-hub`/`feed-ingest`는 체결·호가·분봉 외에 지수 `0J`·프로그램 `0w`·거래원 `0F`·장후시간외 `0E`·VI `1h` 채널과 `NxtListing` 기반 예상체결 이어 붙이기를 지원합니다. 주식 시세(`quote`) 채널은 생산자가 없어 거절하므로, 관심종목·히트맵의 주식 현재가는 정문 `/api/quotes` 조회로 받고 지수만 허브로 받습니다. 원천은 수집기의 **수집 탭**입니다([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)). 계정당 동시 WebSocket 연결 상한은 `DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT = 5`이며 초과 시 `4029 connection_limit`로 닫습니다.
+- **공용 시세 허브**: `feed-hub`/`feed-ingest`는 체결·호가·시세(`quote`, 수집 탭 `0B` 체결 기반 통합 시세)·분봉 외에 지수 `0J`·프로그램 `0w`·거래원 `0F`·장후시간외 `0E`·VI `1h` 채널과 `NxtListing` 기반 예상체결 이어 붙이기를 지원합니다. 원천은 수집기의 **수집 탭**입니다([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)). 계정 허브 몫은 `DEFAULT_ACCOUNT_SYMBOLS = 200`(창·관심종목·스크리너·히트맵 합계, 같은 종목은 1, 지수·VI·고래와 수집 종목 밖은 제외), 연결당 구독 상한은 `HubConfig::max_subscriptions = 600`(`VI:ALL`·`WHALE:ALL` 포함), 계정당 동시 WebSocket 연결 상한은 `DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT = 5`(초과 시 `4029 connection_limit`로 닫음)입니다.
 - **데스크톱 앱**: 사용자 PC에서 웹 UI와 WASM 엔진을 열고, 로그인·문서·공용 시세·주문 장부는 `tikk.trading`·`rt.`와 연동합니다([ADR 0086](adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 
 ---
@@ -88,6 +88,7 @@
 
 ### 5.2 공개 모드(키 없는 사용자) 데이터 제공 & 한도
 - **전 창 열람 허용**: 키 없는 사용자도 공용 조회 풀 + 수집 파일 + 시세 허브(`WHALE:ALL` 고래 창 포함) 기반으로 차트·호가·체결·프로그램·거래원·시초 전·체결 매트릭스·관심종목 현재가·고래 창을 열람할 수 있습니다. 주문 가능 여부는 [ADR 0088](adr/0088-registered-accounts-are-always-orderable-and-the-order-switch-is-removed.md)을 따릅니다.
+- **실시간 현재가 경로**: 공개 모드 관심종목·히트맵 현재가는 되풀이 REST 조회 없이 처음 값만 `/api/quotes`로 한 번 받고(`/api/heatmap/board`도 열 때 한 번만 조회), 실시간 갱신은 직결 WS(`quote`)나 허브 WS(`quote`·`index`)로만 받습니다. 키 사용자의 직결 엔진이 끊기면 같은 줄이 허브로 넘어가고, 다시 붙으면 직결로 돌아옵니다. 실시간 자리를 받지 못한 줄은 처음 받은 값만 보이며, 키 사용자는 "실시간 자리 없음", 키 없는 사용자는 "실시간 아님"을 표시합니다([ADR 0091](adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md)).
 - **수집기·공용 자료 및 스크리너**:
   - 장중 5초 `daily-micro-live` 오버레이(`LIVE_MICRO_EVERY = 5s`)로 장중 프로그램·고래·VI 미시 열을 보강합니다.
   - 동시호가·VI 예상체결은 허브 세션 보드(`ExpectedHistoryBoard`)와 수집기 `0H` 백필(`GET /api/symbols/{code}/expected-history`)로 복원합니다(ADR 0067).

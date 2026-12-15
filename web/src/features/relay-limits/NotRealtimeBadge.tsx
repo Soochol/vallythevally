@@ -1,24 +1,20 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { useRelayLimit } from "../../stores/relayLimits";
-import { useWatchQuote } from "../../stores/watchQuote";
 import { formatClock } from "../market-window/format";
-import { NOT_REALTIME_TEXT, notRealtimeLine } from "./copy";
-import { useKeylessRelay } from "./useKeylessRelay";
+import { useWatchRowLimit } from "./useWatchRowLimit";
 
 export function NotRealtimeBadge({ code }: { code: SymbolCode }) {
-  const keyless = useKeylessRelay();
-  const reason = useRelayLimit(code);
-  const { quote } = useWatchQuote(code);
-  if (!keyless || reason === null) return null;
+  const { quote, showBadge, label, line, badgeReason } = useWatchRowLimit(code);
+  if (!showBadge) return null;
   const queriedAt = quote ? formatClock(quote.t) : null;
+  const title = queriedAt === null ? line : `${line} · 마지막 조회 ${queriedAt}`;
   return (
     <span
       data-testid="not-realtime-badge"
-      data-reason={reason}
-      title={queriedAt === null ? notRealtimeLine(reason) : `${notRealtimeLine(reason)} · 마지막 조회 ${queriedAt}`}
+      data-reason={badgeReason}
+      title={title}
       className="inline-flex h-[16px] shrink-0 items-center gap-1 whitespace-nowrap rounded-s bg-raised px-1 text-xs leading-none text-text-3"
     >
-      <span>{NOT_REALTIME_TEXT}</span>
+      <span>{label}</span>
       {queriedAt !== null && <span data-testid="not-realtime-queried-at">{queriedAt}</span>}
     </span>
   );

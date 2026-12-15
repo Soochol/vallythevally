@@ -7,7 +7,7 @@ import { daySummaryQuery, DAY_SUMMARY_DIRECT_REFRESH_MS, DAY_SUMMARY_REFRESH_MS,
 import type { HubFeed } from "./client";
 import type { BarRoute, FeedRoute } from "./hubRoutes";
 import type { HubEvent, StreamRef } from "./protocol";
-import { directBarRoute, directFeedRoute, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
+import { directBarRoute, directFeedRoute, directQuoteSource, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
 import { createLightMode, lightAwarePresence } from "./direct/lightMode";
 import { SeatWants } from "./seats";
 import { EngineFeed } from "./direct/engineFeed";
@@ -414,5 +414,107 @@ describe("가벼운 모드", () => {
     light.set(false);
     r.clock.advance(UPGRADE_HYSTERESIS_MS);
     expect(r.engineSubs.filter((sub) => !sub.stopped).length).toBeGreaterThan(0);
+  });
+});
+
+describe("직결 라우터(quote)", () => {
+  const QUOTE: StreamRef = { channel: "quote", venue: "combined", symbol: "005930" };
+  const quoteFrame = (price: number): HubEvent => ({
+    type: "frame",
+    stream: QUOTE,
+    frame: {
+      kind: "snapshot",
+      venue: "combined",
+      symbol: 0,
+      sequence: 1,
+      body: {
+        channel: "quote",
+        data: { atMs: 1_795_000_005_000, price, previousClose: 70_000, open: 70_000, high: price, low: 70_000, volume: 100, tradedWon: 0 },
+      },
+    },
+  });
+
+  test("직결 link 끊김이 presence 갱신보다 먼저 와도 무관한 presence 알림으로 끊긴 직결에 되튀지 않고, 자리 내려갔다 복구되면 히스테리시스 뒤 복귀한다", () => {
+    const r = rig();
+    const fallbackSubs: { ref: StreamRef; handler: (event: HubEvent) => void; stopped: boolean }[] = [];
+    const fallback: Pick<HubFeed, "subscribe"> = {
+      subscribe: (ref, handler) => {
+        const sub = { ref, handler, stopped: false };
+        fallbackSubs.push(sub);
+        return () => (sub.stopped = true);
+      },
+    };
+    const source = directQuoteSource(r.engine, fallback, r.clock.deps);
+    const events: HubEvent[] = [];
+    r.presence.set(["005930"]);
+    source.subscribe(QUOTE, (event) => events.push(event));
+    expect(r.engineSubs).toHaveLength(1);
+    expect(fallbackSubs).toHaveLength(0);
+
+    r.engineSubs[0]!.handler({ type: "link", stream: QUOTE, live: false, atMs: 10 });
+    expect(fallbackSubs).toHaveLength(1);
+    fallbackSubs[0]!.handler({ type: "subscribed", stream: QUOTE });
+    expect(r.engineSubs[0]!.stopped).toBe(true);
+
+    r.presence.set(["005930", "000660"]);
+    r.clock.advance(UPGRADE_HYSTERESIS_MS);
+    expect(r.engineSubs).toHaveLength(1);
+    expect(fallbackSubs[0]!.stopped).toBe(false);
+
+    r.presence.set([]);
+    r.presence.set(["005930"]);
+    expect(r.engineSubs).toHaveLength(2);
+    expect(fallbackSubs[0]!.stopped).toBe(false);
+
+    r.engineSubs[1]!.handler(quoteFrame(71_200));
+    expect(fallbackSubs[0]!.stopped).toBe(true);
+    expect(events.at(-1)).toMatchObject({ type: "frame", frame: { body: { channel: "quote", data: { price: 71_200 } } } });
+  });
+
+  test("직결 승격은 UPGRADE_HYSTERESIS_MS를 지키고, fallback이 없으면 unsupported_stream 거절을 낸다", () => {
+    const r = rig();
+    const source = directQuoteSource(r.engine, null, r.clock.deps);
+    const events: HubEvent[] = [];
+    r.presence.set(["005930"]);
+    source.subscribe(QUOTE, (event) => events.push(event));
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: QUOTE });
+
+    r.presence.set([]);
+    expect(events.at(-1)).toEqual({ type: "rejected", stream: QUOTE, reason: "unsupported_stream" });
+    expect(r.engineSubs[0]!.stopped).toBe(true);
+
+    r.presence.set(["005930"]);
+    expect(r.engineSubs).toHaveLength(1);
+    r.clock.advance(UPGRADE_HYSTERESIS_MS - 1);
+    expect(r.engineSubs).toHaveLength(1);
+    r.clock.advance(1);
+    expect(r.engineSubs).toHaveLength(2);
+    r.engineSubs[1]!.handler({ type: "subscribed", stream: QUOTE });
+    expect(events.at(-1)).toEqual({ type: "subscribed", stream: QUOTE });
+  });
+
+  test("직결 승격 대기 중 fallback이 거절되고 이어서 pending 직결도 끊기면 숨겨 둔 fallback 거절을 전달한다", () => {
+    const r = rig();
+    const fallbackSubs: { ref: StreamRef; handler: (event: HubEvent) => void; stopped: boolean }[] = [];
+    const fallback: Pick<HubFeed, "subscribe"> = {
+      subscribe: (ref, handler) => {
+        const sub = { ref, handler, stopped: false };
+        fallbackSubs.push(sub);
+        return () => (sub.stopped = true);
+      },
+    };
+    const source = directQuoteSource(r.engine, fallback, r.clock.deps);
+    const events: HubEvent[] = [];
+    source.subscribe(QUOTE, (event) => events.push(event));
+    fallbackSubs[0]!.handler({ type: "subscribed", stream: QUOTE });
+
+    r.presence.set(["005930"]);
+    expect(r.engineSubs).toHaveLength(1);
+    fallbackSubs[0]!.handler({ type: "rejected", stream: QUOTE, reason: "not_collected" });
+    expect(events.some((event) => event.type === "rejected")).toBe(false);
+
+    r.engineSubs[0]!.handler({ type: "link", stream: QUOTE, live: false, atMs: 20 });
+    expect(r.engineSubs[0]!.stopped).toBe(true);
+    expect(events.at(-1)).toEqual({ type: "rejected", stream: QUOTE, reason: "not_collected" });
   });
 });

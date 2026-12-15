@@ -127,7 +127,7 @@ fn one(kind: &str, item: &str, values: Value) -> Result<RealItem, WireError> {
 #[test]
 fn real_0b_is_a_combined_trade_with_abs_price_and_qty() {
     let code = StockCode::parse("005930").unwrap();
-    let day = Some(DayTotals { change_centi: 0, cumulative: Volume(100), traded_million_won: None });
+    let day = Some(DayTotals { change_centi: 0, cumulative: Volume(100), traded_million_won: None, open: None, high: None, low: None });
     let tick = |exchange| RealTick { symbol: Symbol::Stock(code), hhmmss: TimeOfDay::hms(9, 30, 1).unwrap(), price: Price::from_centi(7_120_000).unwrap(), qty: Volume(15), exchange, day, strength_centi: None, same_time_ratio_centi: None, side: None };
     let sell = |exchange| RealTick { side: Some(TradeSide::Sell), ..tick(exchange) };
     assert_eq!(one("0B", "005930_AL", trade_values("093001", -71_200, -15, 100, "NXT")), Ok(RealItem::Trade(sell(Some(Exchange::Nxt)))));
@@ -147,10 +147,10 @@ fn real_0b_day_totals_are_the_signed_change_and_the_cumulative_volume() {
     };
     let mut v = trade_values("093001", -193_400, 15, 56_147_847, "KRX");
     v["11"] = "-8100".into();
-    assert_eq!(day(v.clone()), Some(DayTotals { change_centi: -810_000, cumulative: Volume(56_147_847), traded_million_won: None }));
+    assert_eq!(day(v.clone()), Some(DayTotals { change_centi: -810_000, cumulative: Volume(56_147_847), traded_million_won: None, open: None, high: None, low: None }));
     let mut with_value = v.clone();
     with_value["14"] = "123456".into();
-    assert_eq!(day(with_value), Some(DayTotals { change_centi: -810_000, cumulative: Volume(56_147_847), traded_million_won: Some(123_456) }));
+    assert_eq!(day(with_value), Some(DayTotals { change_centi: -810_000, cumulative: Volume(56_147_847), traded_million_won: Some(123_456), open: None, high: None, low: None }));
     for (fid, bad) in [("11", "x"), ("13", "")] {
         let mut broken = v.clone();
         broken[fid] = bad.into();
@@ -158,6 +158,68 @@ fn real_0b_day_totals_are_the_signed_change_and_the_cumulative_volume() {
     }
     v.as_object_mut().unwrap().remove("11");
     assert_eq!(day(v), None);
+}
+
+#[test]
+fn real_0b_parses_open_high_low_fids_into_day_totals() {
+    let day = |values: Value| match one("0B", "005930_AL", values) {
+        Ok(RealItem::Trade(tick)) => tick.day,
+        other => panic!("{other:?}"),
+    };
+    let mut signed_and_spaced = trade_values("093001", 71_200, 15, 100, "KRX");
+    signed_and_spaced["11"] = "+500".into();
+    signed_and_spaced["16"] = " 70500".into();
+    signed_and_spaced["17"] = "+71500".into();
+    signed_and_spaced["18"] = "-70100".into();
+    assert_eq!(
+        day(signed_and_spaced),
+        Some(DayTotals {
+            change_centi: 50_000,
+            cumulative: Volume(100),
+            traded_million_won: None,
+            open: Price::from_centi(7_050_000),
+            high: Price::from_centi(7_150_000),
+            low: Price::from_centi(7_010_000),
+        })
+    );
+    let mut zero_and_missing = trade_values("093001", 71_200, 15, 100, "KRX");
+    zero_and_missing["16"] = "0".into();
+    zero_and_missing["17"] = "x".into();
+    assert_eq!(
+        day(zero_and_missing),
+        Some(DayTotals { change_centi: 0, cumulative: Volume(100), traded_million_won: None, open: None, high: None, low: None })
+    );
+}
+
+#[test]
+fn quote_data_builds_combined_quote_state_from_stock_tick() {
+    use contract::feed::QuoteState;
+
+    let received = at("20261204", 9, 30, 2);
+    let mut values = trade_values("093001", 71_200, 15, 10_000, "KRX");
+    values["11"] = "+1200".into();
+    values["14"] = "710".into();
+    values["16"] = " 70500".into();
+    values["17"] = "+71500".into();
+    values["18"] = "-70100".into();
+    let RealItem::Trade(tick) = one("0B", "005930_AL", values).unwrap() else { panic!("체결이 아니다") };
+    assert_eq!(
+        quote_data(&tick, received),
+        Some(MarketData::Quote {
+            symbol: contract::SymbolCode::parse("005930").unwrap(),
+            venue: FeedVenue::Combined,
+            state: QuoteState {
+                at_ms: at("20261204", 9, 30, 1).unix() * 1000,
+                price: 71_200,
+                previous_close: 70_000,
+                open: 70_500,
+                high: 71_500,
+                low: 70_100,
+                volume: 10_000,
+                traded_won: 710_000_000,
+            },
+        })
+    );
 }
 
 #[test]

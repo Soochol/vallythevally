@@ -21,7 +21,7 @@ import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
-import type { HubEvent, HubFrameKind, StreamRef } from "./protocol";
+import type { FeedGapCause, HubEvent, HubFrameKind, StreamRef } from "./protocol";
 
 export interface FeedRoute {
   handles(request: FeedRequest): boolean;
@@ -102,7 +102,7 @@ type HubFeedKind = "trades" | "book" | "program" | "brokers";
 
 export class LegacyFeedEvents {
   private seen = false;
-  private down = false;
+  private downCause: FeedGapCause | null = null;
   private resynced = false;
   private lastBookAtMs: number | null = null;
   private lastBrokersAtMs: number | null = null;
@@ -115,21 +115,38 @@ export class LegacyFeedEvents {
 
   receive(event: HubEvent): void {
     switch (event.type) {
-      case "subscribed":
+      case "subscribed": {
         this.deliver({ type: "feed_subscribed", sub: this.sub, kind: this.request.kind });
-        this.resynced = this.down;
-        if (this.down) this.deliver({ type: "resync" });
-        this.down = false;
+        const cause = this.downCause;
+        this.resynced = cause !== null;
+        if (cause !== null) this.deliver({ type: "resync", cause });
+        this.downCause = null;
         return;
+      }
       case "rejected":
         return this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(event.reason) });
-      case "link":
-        this.down = !event.live;
-        return this.deliver(
-          event.reason !== undefined
-            ? { type: "feed_link", sub: this.sub, live: event.live, at: seconds(event.atMs), reason: event.reason }
-            : { type: "feed_link", sub: this.sub, live: event.live, at: seconds(event.atMs) },
-        );
+      case "link": {
+        if (event.live) {
+          this.downCause = null;
+          return this.deliver({
+            type: "feed_link",
+            sub: this.sub,
+            live: true,
+            at: seconds(event.atMs),
+            ...(event.reason !== undefined ? { reason: event.reason } : {}),
+          });
+        }
+        const cause = event.cause ?? "source_interrupted";
+        this.downCause = cause;
+        return this.deliver({
+          type: "feed_link",
+          sub: this.sub,
+          live: false,
+          at: seconds(event.atMs),
+          ...(event.reason !== undefined ? { reason: event.reason } : {}),
+          cause,
+        });
+      }
       case "frame": {
         const { frame } = event;
         const body = frame.body;
@@ -150,7 +167,7 @@ export class LegacyFeedEvents {
           return;
         }
         if (frame.kind === "snapshot") {
-          if (this.seen && !this.resynced) this.deliver({ type: "resync" });
+          if (this.seen && !this.resynced) this.deliver({ type: "resync", cause: "snapshot_resync" });
           this.resynced = false;
           this.seen = true;
           return;

@@ -1,12 +1,11 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use domain::{KstDate, KstTime, StockCode, TimeOfDay, Weekday};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use domain::{KstDate, KstTime, StockCode, TimeOfDay};
 
 use crate::api;
-pub use crate::api::{InvestorDay, InvestorUnit};
+pub use crate::api::{InvestorDay, InvestorDayHistory, InvestorUnit};
+pub use kiwoom_core::market::investors::{into_net_shares_history, is_intraday_session};
 use crate::market_source::{DayRange, GenerationScoped, GenerationTicket, SourceGeneration};
 
 pub const INVESTOR_TODAY_INTRADAY_TTL_SECS: i64 = 60;
@@ -14,10 +13,6 @@ pub const INVESTOR_TODAY_POST_CLOSE_TTL_SECS: i64 = 300;
 pub const INVESTOR_CACHE_CAPACITY: usize = 512;
 
 const YESTERDAY_RECHECK_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {
-    Some(t) => t,
-    None => unreachable!(),
-};
-const SESSION_OPEN_AT: TimeOfDay = match TimeOfDay::hms(9, 0, 0) {
     Some(t) => t,
     None => unreachable!(),
 };
@@ -29,34 +24,6 @@ const SETTLED_AT: TimeOfDay = match TimeOfDay::hms(18, 30, 0) {
     Some(t) => t,
     None => unreachable!(),
 };
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct InvestorDayHistory {
-    #[serde(flatten)]
-    pub history: api::DayHistory<InvestorDay>,
-    pub unit: InvestorUnit,
-}
-
-pub fn into_net_shares_history(history: api::DayHistory<InvestorDay>) -> api::DayHistory<api::InvestorNetSharesDay> {
-    api::DayHistory {
-        symbol: history.symbol,
-        from: history.from,
-        to: history.to,
-        coverage: history.coverage,
-        days: history.days.into_iter().map(InvestorDay::into_net_shares).collect(),
-        source: history.source,
-        skipped_days: history.skipped_days,
-        undated_rows: history.undated_rows,
-        estimated_days: history.estimated_days,
-    }
-}
-
-pub fn is_intraday_session(now: KstTime) -> bool {
-    let time = now.kst_time_of_day();
-    !matches!(now.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (SESSION_OPEN_AT..SESSION_CLOSE_AT).contains(&time)
-}
 
 #[derive(Clone, Copy)]
 pub struct InvestorCacheTicket {

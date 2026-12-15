@@ -1,11 +1,39 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import type { QuoteState } from "../api/generated/contract/QuoteState";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import type { Venue } from "../api/generated/Venue";
-import { MarketSocket, type QuoteEvent, type WatchRoute } from "./marketSocket";
+import { useRelayLimitsStore } from "../stores/relayLimits";
+import { MarketSocket, type QuoteEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { createConnectedFeedHarness } from "./feedTestHarness";
 import type { HubEvent, StreamRef } from "./protocol";
-import { hubWatchRoute, indexQuote } from "./quotes";
+import { indexQuote, publicWatchRoute, stockQuote } from "./quotes";
+import { HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine } from "./router";
+import { SeatWants } from "./seats";
+
+class FakeClock {
+  now = 100_000;
+  timers: { at: number; run: () => void; live: boolean }[] = [];
+  readonly deps = {
+    now: () => this.now,
+    setTimer: (run: () => void, ms: number) => {
+      const timer = { at: this.now + ms, run, live: true };
+      this.timers.push(timer);
+      return timer;
+    },
+    clearTimer: (handle: unknown) => {
+      (handle as { live: boolean }).live = false;
+    },
+  };
+  advance(ms: number): void {
+    this.now += ms;
+    for (const timer of [...this.timers]) {
+      if (timer.live && timer.at <= this.now) {
+        timer.live = false;
+        timer.run();
+      }
+    }
+  }
+}
 
 function fakeFeed() {
   const subs: { ref: StreamRef; handler: (event: HubEvent) => void; live: boolean }[] = [];
@@ -20,6 +48,64 @@ function fakeFeed() {
   };
   return { feed, subs };
 }
+
+function fakeDirect(initialSeats: readonly SymbolCode[] = []) {
+  const clock = new FakeClock();
+  const { feed, subs } = fakeFeed();
+  let seats = new Set<string>(initialSeats);
+  const listeners = new Set<() => void>();
+  const sentWants: (readonly string[])[] = [];
+  let timer: (() => void) | null = null;
+  const wants = new SeatWants(
+    (symbols) => sentWants.push(symbols),
+    {
+      setTimer: (run) => {
+        timer = run;
+        return 1;
+      },
+      clearTimer: () => {
+        timer = null;
+      },
+    },
+  );
+  const engine: DirectEngine = {
+    feed,
+    presence: {
+      direct: (symbol) => seats.has(symbol),
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+    wants,
+  };
+  const setSeats = (next: readonly SymbolCode[]) => {
+    seats = new Set(next);
+    for (const listener of [...listeners]) listener();
+  };
+  const flushWants = () => {
+    const run = timer;
+    timer = null;
+    run?.();
+  };
+  return { clock, engine, subs, listeners, sentWants, setSeats, flushWants };
+}
+
+const sampleQuoteState = (overrides: Partial<QuoteState> = {}): QuoteState => ({
+  atMs: 1_795_000_005_900,
+  price: 71_500,
+  previousClose: 70_000,
+  open: 70_200,
+  high: 71_800,
+  low: 70_100,
+  volume: 1_234_567,
+  tradedWon: 88_271_500_000,
+  ...overrides,
+});
+
+beforeEach(() => {
+  useRelayLimitsStore.setState({ reasons: {} });
+});
 
 describe("지수 현재가 변환", () => {
   test("centi 지수 값을 원·소수점 둘째 자리와 등락률로 바꾼다", () => {
@@ -52,43 +138,69 @@ describe("지수 현재가 변환", () => {
   });
 });
 
+describe("주식 현재가 변환", () => {
+  test("QuoteState를 실시간 Quote로 바꾸고 거래대금이 양수면 백만원 단위로 반올림한다", () => {
+    expect(stockQuote("005930", sampleQuoteState())).toEqual({
+      symbol: "005930",
+      price: 71_500,
+      change: 1_500,
+      changeRate: (1_500 / 70_000) * 100,
+      volume: 1_234_567,
+      t: 1_795_000_005,
+      source: "realtime",
+      venue: "combined",
+      tradedMillionWon: 88_272,
+    });
+  });
+
+  test("기준가가 0 이하이면 무시하고 거래대금이 0이면 tradedMillionWon을 비워 둔다", () => {
+    expect(stockQuote("005930", sampleQuoteState({ previousClose: 0 }))).toBeNull();
+    expect(stockQuote("005930", sampleQuoteState({ previousClose: -100 }))).toBeNull();
+    const quote = stockQuote("005930", sampleQuoteState({ tradedWon: 0 }));
+    expect(quote).not.toBeNull();
+    expect("tradedMillionWon" in quote!).toBe(false);
+  });
+});
+
 describe("허브 관심종목 경로", () => {
-  test("지수는 허브 index 채널로 구독하고 주식만 REST 폴링으로 넘긴다", () => {
+  test("지수는 index 채널, 통합 주식은 quote 채널로 구독하고 비통합 거래소 주식은 watch_limited로 알린다", () => {
     const { feed, subs } = fakeFeed();
-    const restCalls: { symbols: readonly SymbolCode[]; venue: Venue }[] = [];
-    const rest: WatchRoute = {
-      watch: (symbols, venue) => {
-        restCalls.push({ symbols: [...symbols], venue });
-      },
-      stop: () => {},
-    };
     const emitted: QuoteEvent[] = [];
-    const route = hubWatchRoute(feed, rest);
+    const route = publicWatchRoute({ hub: feed, direct: null });
 
     route.watch(["005930", "IDX:001", "IDX:101", "IDX:001", "000660"], "combined", (event) => emitted.push(event));
     expect(subs.map((s) => s.ref)).toEqual([
+      { channel: "quote", venue: "combined", symbol: "005930" },
       { channel: "index", venue: "combined", symbol: "IDX:001" },
       { channel: "index", venue: "combined", symbol: "IDX:101" },
+      { channel: "quote", venue: "combined", symbol: "000660" },
     ]);
-    expect(restCalls).toEqual([{ symbols: ["005930", "000660"], venue: "combined" }]);
 
-    const kospi = subs[0]!;
+    const samsung = subs[0]!;
+    const kospi = subs[1]!;
     kospi.handler({
       type: "frame",
       stream: kospi.ref,
       frame: { kind: "snapshot", venue: "combined", symbol: 101, sequence: 1, body: { channel: "index", data: { atMs: 1_795_000_001_000, levelCenti: 254_321, changeCenti: -1_234, cumulativeVolume: 100 } } },
     });
+    samsung.handler({
+      type: "frame",
+      stream: samsung.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ atMs: 1_795_000_002_000, tradedWon: 0 }) } },
+    });
+
     route.watch(["005930", "IDX:001"], "krx", (event) => emitted.push(event));
-    expect(subs).toHaveLength(2);
-    expect(subs[0]!.live).toBe(true);
-    expect(subs[1]!.live).toBe(false);
-    expect(restCalls.at(-1)).toEqual({ symbols: ["005930"], venue: "krx" });
+    expect(subs[0]!.live).toBe(false);
+    expect(subs[1]!.live).toBe(true);
+    expect(subs[2]!.live).toBe(false);
+    expect(subs[3]!.live).toBe(false);
 
     kospi.handler({
       type: "frame",
       stream: kospi.ref,
-      frame: { kind: "delta", venue: "combined", symbol: 101, sequence: 2, body: { channel: "index", data: { atMs: 1_795_000_002_000, levelCenti: 254_400, changeCenti: null, cumulativeVolume: 200 } } },
+      frame: { kind: "delta", venue: "combined", symbol: 101, sequence: 2, body: { channel: "index", data: { atMs: 1_795_000_003_000, levelCenti: 254_400, changeCenti: null, cumulativeVolume: 200 } } },
     });
+
     expect(emitted).toEqual([
       {
         type: "quotes",
@@ -97,27 +209,26 @@ describe("허브 관심종목 경로", () => {
       },
       {
         type: "quotes",
+        venue: "combined",
+        quotes: [{ symbol: "005930", price: 71_500, change: 1_500, changeRate: (1_500 / 70_000) * 100, volume: 1_234_567, t: 1_795_000_002, source: "realtime", venue: "combined" }],
+      },
+      { type: "watch_limited", symbols: ["005930"] },
+      {
+        type: "quotes",
         venue: "krx",
-        quotes: [{ symbol: "IDX:001", price: 2544, change: -11.55, changeRate: (-1_155 / 255_555) * 100, volume: 200, t: 1_795_000_002, source: "realtime", venue: null }],
+        quotes: [{ symbol: "IDX:001", price: 2544, change: -11.55, changeRate: (-1_155 / 255_555) * 100, volume: 200, t: 1_795_000_003, source: "realtime", venue: null }],
       },
     ]);
 
     route.watch(["IDX:001"], "nxt", (event) => emitted.push(event));
-    expect(restCalls.at(-1)).toEqual({ symbols: [], venue: "nxt" });
+    expect(emitted.at(-1)).toEqual({ type: "watch_limited", symbols: [] });
     route.watch([], "nxt", (event) => emitted.push(event));
-    expect(subs[0]!.live).toBe(false);
+    expect(subs[1]!.live).toBe(false);
   });
 
-  test("스냅샷 재수신이나 KST 날짜 변경 시 이전 기준가를 버리고, routeWatch 교체·해제 시 이전 구독과 REST 타이머를 정리한다", () => {
+  test("스냅샷 재수신이나 KST 날짜 변경 시 이전 기준가를 버리고, routeWatch 해제 시 이전 구독을 정리한다", () => {
     const { feed, subs } = fakeFeed();
-    let restStopped = 0;
-    const rest: WatchRoute = {
-      watch: () => {},
-      stop: () => {
-        restStopped += 1;
-      },
-    };
-    const route = hubWatchRoute(feed, rest);
+    const route = publicWatchRoute({ hub: feed, direct: null });
     const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
     const received: QuoteEvent[] = [];
     socket.onQuotes((event) => received.push(event));
@@ -125,6 +236,7 @@ describe("허브 관심종목 경로", () => {
     socket.routeWatch(route);
 
     const kospi = subs[0]!;
+    const stock = subs[1]!;
     const day1 = Date.parse("2026-11-09T10:00:00+09:00");
     const day2 = Date.parse("2026-11-10T09:00:01+09:00");
     kospi.handler({
@@ -157,16 +269,15 @@ describe("허브 관심종목 경로", () => {
 
     socket.routeWatch(null);
     expect(kospi.live).toBe(false);
-    expect(restStopped).toBe(1);
+    expect(stock.live).toBe(false);
   });
 
   test("무손실 숨김·복귀 뒤 캐시 하이드레이션이 와도 지수 baseCenti를 지우지 않고 후속 changeCenti:null 델타와 후발 탭을 정상 갱신한다", async () => {
     const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
     const day1 = Date.parse("2026-11-09T10:00:00+09:00");
     const h = createConnectedFeedHarness();
-    const rest: WatchRoute = { watch: () => {}, stop: () => {} };
     const emitted: QuoteEvent[] = [];
-    const route = hubWatchRoute(h.feed, rest);
+    const route = publicWatchRoute({ hub: h.feed, direct: null });
     route.watch(["IDX:001"], "combined", (event) => emitted.push(event));
     await h.flush();
     h.open();
@@ -187,7 +298,7 @@ describe("허브 관심종목 경로", () => {
 
     const lateTab = h.addTab();
     const lateEmitted: QuoteEvent[] = [];
-    hubWatchRoute(lateTab.feed, rest).watch(["IDX:001"], "combined", (event) => lateEmitted.push(event));
+    publicWatchRoute({ hub: lateTab.feed, direct: null }).watch(["IDX:001"], "combined", (event) => lateEmitted.push(event));
     expect(lateEmitted).toEqual([
       {
         type: "quotes",
@@ -195,5 +306,182 @@ describe("허브 관심종목 경로", () => {
         quotes: [{ symbol: "IDX:001", price: 2520, change: 30, changeRate: (3_000 / 249_000) * 100, volume: 30, t: Math.floor((day1 + 2_000) / 1000), source: "realtime", venue: null }],
       },
     ]);
+  });
+
+  test("허브가 quote 구독을 거절하면 watch_limited와 relayLimits를 기록하고 재구독·해제 시 해제하며 중복 알림이 없다", () => {
+    const { feed, subs } = fakeFeed();
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: feed, direct: null });
+
+    route.watch(["005930", "000660"], "combined", (event) => emitted.push(event));
+    const samsung = subs[0]!;
+    samsung.handler({ type: "rejected", stream: samsung.ref, reason: "not_collected" });
+    samsung.handler({ type: "rejected", stream: samsung.ref, reason: "not_collected" });
+
+    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["005930"] }]);
+    expect(useRelayLimitsStore.getState().reasons).toEqual({ "005930": "not_collected" });
+
+    samsung.handler({ type: "subscribed", stream: samsung.ref });
+    samsung.handler({
+      type: "frame",
+      stream: samsung.ref,
+      frame: { kind: "delta", venue: "combined", symbol: 1, sequence: 1, body: { channel: "quote", data: sampleQuoteState() } },
+    });
+    expect(emitted.filter((e) => e.type === "watch_limited")).toEqual([
+      { type: "watch_limited", symbols: ["005930"] },
+      { type: "watch_limited", symbols: [] },
+    ]);
+    expect(useRelayLimitsStore.getState().reasons).toEqual({});
+
+    samsung.handler({ type: "rejected", stream: samsung.ref, reason: "subscription_limit" });
+    expect(useRelayLimitsStore.getState().reasons).toEqual({ "005930": "over_quota" });
+    route.stop();
+    expect(useRelayLimitsStore.getState().reasons).toEqual({});
+  });
+});
+
+describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
+  test("직결 좌석이 있는 주식은 직결 quote로 받고 끊기면 허브로 교대했다가 히스테리시스와 핸드오버를 거쳐 직결로 돌아온다", () => {
+    const hub = fakeFeed();
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps });
+
+    route.watch(["005930", "IDX:001"], "combined", (event) => emitted.push(event));
+    direct.flushWants();
+    expect(direct.sentWants).toEqual([["005930"]]);
+    expect(direct.subs.map((s) => s.ref)).toEqual([{ channel: "quote", venue: "combined", symbol: "005930" }]);
+    expect(hub.subs.map((s) => s.ref)).toEqual([{ channel: "index", venue: "combined", symbol: "IDX:001" }]);
+    expect(direct.listeners.size).toBe(1);
+
+    direct.subs[0]!.handler({
+      type: "frame",
+      stream: direct.subs[0]!.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ price: 71_000 }) } },
+    });
+    expect(emitted.at(-1)).toMatchObject({ type: "quotes", quotes: [{ symbol: "005930", price: 71_000 }] });
+
+    direct.setSeats([]);
+    direct.subs[0]!.handler({ type: "link", stream: direct.subs[0]!.ref, live: false, atMs: 1_795_000_006_000 });
+    expect(hub.subs.map((s) => s.ref)).toEqual([
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "quote", venue: "combined", symbol: "005930" },
+    ]);
+    expect(hub.subs[1]!.live).toBe(true);
+
+    hub.subs[1]!.handler({
+      type: "frame",
+      stream: hub.subs[1]!.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ price: 72_000 }) } },
+    });
+    expect(direct.subs[0]!.live).toBe(false);
+    expect(emitted.at(-1)).toMatchObject({ type: "quotes", quotes: [{ symbol: "005930", price: 72_000 }] });
+
+    direct.setSeats(["005930"]);
+    expect(direct.subs).toHaveLength(1);
+    direct.clock.advance(UPGRADE_HYSTERESIS_MS - 1);
+    expect(direct.subs).toHaveLength(1);
+    direct.clock.advance(1);
+    expect(direct.subs).toHaveLength(2);
+    expect(hub.subs[1]!.live).toBe(true);
+
+    direct.subs[1]!.handler({
+      type: "frame",
+      stream: direct.subs[1]!.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ price: 73_000 }) } },
+    });
+    expect(hub.subs[1]!.live).toBe(false);
+    expect(direct.subs[1]!.live).toBe(true);
+    expect(emitted.at(-1)).toMatchObject({ type: "quotes", quotes: [{ symbol: "005930", price: 73_000 }] });
+    expect(emitted.filter((e) => e.type === "watch_limited")).toEqual([]);
+
+    route.stop();
+    expect(direct.listeners.size).toBe(0);
+    direct.flushWants();
+    expect(direct.sentWants.at(-1)).toEqual([]);
+  });
+
+  test("직결 link 끊김이 presence보다 먼저 와도 허브로 전환하고 무관한 presence 갱신에 끊긴 직결로 되튀지 않는다", () => {
+    const hub = fakeFeed();
+    const direct = fakeDirect(["005930"]);
+    const route = publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps });
+
+    route.watch(["005930"], "combined", () => {});
+    expect(direct.subs).toHaveLength(1);
+    expect(hub.subs).toHaveLength(0);
+
+    direct.subs[0]!.handler({ type: "link", stream: direct.subs[0]!.ref, live: false, atMs: 1_795_000_006_000 });
+    expect(hub.subs).toHaveLength(1);
+    expect(hub.subs[0]!.live).toBe(true);
+
+    hub.subs[0]!.handler({ type: "subscribed", stream: hub.subs[0]!.ref });
+    expect(direct.subs[0]!.live).toBe(false);
+
+    direct.setSeats(["005930", "000660"]);
+    direct.clock.advance(UPGRADE_HYSTERESIS_MS);
+    expect(direct.subs).toHaveLength(1);
+    expect(hub.subs[0]!.live).toBe(true);
+  });
+
+  test("직결 자리를 넘친 종목을 허브도 거절하면 watch_limited에 넣고, 직결 자리가 나면 해제한다", () => {
+    const hub = fakeFeed();
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps });
+
+    route.watch(["005930", "000660"], "combined", (event) => emitted.push(event));
+    expect(direct.subs.map((s) => s.ref.symbol)).toEqual(["005930"]);
+    expect(hub.subs.map((s) => s.ref.symbol)).toEqual(["000660"]);
+
+    hub.subs[0]!.handler({ type: "rejected", stream: hub.subs[0]!.ref, reason: "not_collected" });
+    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["000660"] }]);
+
+    direct.setSeats(["005930", "000660"]);
+    expect(direct.subs.map((s) => s.ref.symbol)).toEqual(["005930", "000660"]);
+    direct.subs[1]!.handler({ type: "subscribed", stream: direct.subs[1]!.ref });
+    expect(hub.subs[0]!.live).toBe(false);
+    expect(emitted).toEqual([
+      { type: "watch_limited", symbols: ["000660"] },
+      { type: "watch_limited", symbols: [] },
+    ]);
+
+    direct.setSeats(["005930"]);
+    direct.clock.advance(HANDOVER_MAX_MS);
+    expect(direct.subs[1]!.live).toBe(false);
+    expect(hub.subs).toHaveLength(2);
+  });
+
+  test("허브와 직결이 모두 없으면 감시 종목 전부를 watch_limited로 한 번만 알린다", () => {
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: null, direct: null });
+
+    route.watch(["005930", "IDX:001"], "combined", (event) => emitted.push(event));
+    route.watch(["IDX:001", "005930"], "combined", (event) => emitted.push(event));
+    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["005930", "IDX:001"] }]);
+
+    route.watch([], "combined", (event) => emitted.push(event));
+    expect(emitted).toEqual([
+      { type: "watch_limited", symbols: ["005930", "IDX:001"] },
+      { type: "watch_limited", symbols: [] },
+    ]);
+  });
+
+  test("비통합 거래소로 바꾸면 직결 wants와 presence 구독을 모두 정리한다", () => {
+    const hub = fakeFeed();
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps });
+
+    route.watch(["005930"], "combined", (event) => emitted.push(event));
+    direct.flushWants();
+    expect(direct.sentWants).toEqual([["005930"]]);
+    expect(direct.listeners.size).toBe(1);
+
+    route.watch(["005930"], "krx", (event) => emitted.push(event));
+    direct.flushWants();
+    expect(direct.sentWants.at(-1)).toEqual([]);
+    expect(direct.listeners.size).toBe(0);
+    expect(direct.subs[0]!.live).toBe(false);
+    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["005930"] }]);
   });
 });

@@ -49,7 +49,7 @@ impl Clocked {
         let mut clocked = Clocked { engine: Engine::new(0), now: 1_000, listed, in_flight: Vec::new(), sends: Vec::new(), last_answer: 0 };
         let issued = clocked.engine.step(clocked.now, Input::Command(Command::AddKey { id: key_id(), key: BrokerKey { broker: Broker::Kiwoom, label: "키".to_owned(), app_key: SecretText::new("APPKEY-1".to_owned()), app_secret: SecretText::new("APPSECRET-1".to_owned()), hts_id: None, account_no: Some(target().broker_account) } }));
         let token = issued.iter().find_map(|output| if let Output::Http(call) = output { Some(call.id) } else { None }).unwrap();
-        clocked.engine.step(clocked.now, Input::Http { id: token, result: HttpResult::Answered { status: 200, body: TOKEN_BODY.to_owned(), next_key: None } });
+        clocked.engine.step(clocked.now, Input::Http { id: token, result: HttpResult::Answered { status: 200, body: TOKEN_BODY.to_owned(), next_key: None, continues_without_key: false } });
         clocked.engine.step(clocked.now, Input::WsOpened { key: key_id() });
         for ack in ["LOGIN", "REG"] {
             clocked.engine.step(clocked.now, Input::WsFrame { key: key_id(), text: format!(r#"{{"trnm":"{ack}","return_code":0,"return_msg":""}}"#) });
@@ -78,7 +78,7 @@ impl Clocked {
                 Some(at) => {
                     let (_, id, body) = self.in_flight.remove(at);
                     self.last_answer = next;
-                    self.step(Input::Http { id, result: HttpResult::Answered { status: 200, body, next_key: None } });
+                    self.step(Input::Http { id, result: HttpResult::Answered { status: 200, body, next_key: None, continues_without_key: false } });
                 }
                 None => self.step(Input::Tick),
             }

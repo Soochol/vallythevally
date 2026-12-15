@@ -4,6 +4,7 @@ import type { TradePrint } from "../api/generated/TradePrint";
 import type { TradeTape } from "../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../api/generated/TradeTapeOlder";
 import type { Venue } from "../api/generated/Venue";
+import type { FeedGapCause } from "./protocol";
 
 export const MAX_TAPE_ROWS = 500;
 export const MAX_HELD_ROWS = 5_000;
@@ -47,6 +48,7 @@ export interface GapRow {
   readonly key: string;
   readonly fromSecond: number;
   readonly toSecond: number | null;
+  readonly cause?: FeedGapCause;
 }
 
 export type TapeEntry = TradeRow | GapRow;
@@ -131,7 +133,7 @@ export type TapeAction =
   | { type: "older-failed"; untilSecond: number; floorWon: number; cursor?: string }
   | { type: "older-abort" }
   | { type: "live"; trades: readonly FeedTrade[]; receivedAt: number }
-  | { type: "link"; live: boolean; at: number }
+  | { type: "link"; live: boolean; at: number; cause?: FeedGapCause }
   | { type: "hold" }
   | { type: "release" }
   | { type: "reset" };
@@ -585,10 +587,12 @@ function liveTrades(state: TapeState, trades: readonly FeedTrade[], receivedAt: 
   return isFirstLive ? settleHistory(next) : next;
 }
 
-function openGap(state: TapeState, at: number): TapeState {
+function openGap(state: TapeState, at: number, cause?: FeedGapCause): TapeState {
   const newest = newestEntry(state);
   if (newest?.kind === "gap" && newest.toSecond === null) return state;
-  const gap: GapRow = { kind: "gap", key: `g${state.nextKey}`, fromSecond: secondOfDay(at), toSecond: null };
+  const gap: GapRow = cause === undefined
+    ? { kind: "gap", key: `g${state.nextKey}`, fromSecond: secondOfDay(at), toSecond: null }
+    : { kind: "gap", key: `g${state.nextKey}`, fromSecond: secondOfDay(at), toSecond: null, cause };
   return withNewest({ ...state, nextKey: state.nextKey + 1 }, [gap]);
 }
 
@@ -711,7 +715,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
     case "live":
       return liveTrades(state, action.trades, action.receivedAt);
     case "link":
-      return action.live ? closeGap(state, action.at) : openGap(state, action.at);
+      return action.live ? closeGap(state, action.at) : openGap(state, action.at, action.cause);
     case "hold":
       return state.holding ? state : { ...state, holding: true };
     case "release": {

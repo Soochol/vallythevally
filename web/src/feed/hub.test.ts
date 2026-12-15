@@ -363,7 +363,7 @@ describe("끊김과 이어 받기", () => {
     socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
     socket().frame(trades(7, 70_000, "snapshot"));
     socket().on.close();
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
     expect(a.got.at(-1)).toEqual({ type: "socket", open: false });
     expect(a.ticketAsks()).toBe(1);
     advance(RECONNECT_DELAYS_MS[0] - 1);
@@ -412,7 +412,7 @@ describe("끊김과 이어 받기", () => {
     socket().reply({ type: "source", symbolId: 3, channel: "trades", venue: "combined", state: "restored" });
     expect(a.events().slice(1)).toEqual([
       { type: "rejected", stream: BOOK, reason: "subscription_limit" },
-      { type: "link", stream: TRADES, live: false, atMs: now },
+      { type: "link", stream: TRADES, live: false, atMs: now, cause: "source_interrupted" },
       { type: "link", stream: TRADES, live: true, atMs: now },
     ]);
     state(a, true, [TRADES]);
@@ -477,12 +477,12 @@ describe("끊김과 이어 받기", () => {
     state(a, true, [TRADES]);
     openWith(a);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" });
     expect(a.ticketAsks()).toBe(1);
 
     const late = new Tab();
     state(late, true, [TRADES]);
-    expect(late.events()).toEqual([{ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" }]);
+    expect(late.events()).toEqual([{ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" }]);
 
     advance(CONNECTION_LIMIT_RETRY_MS - 1);
     expect(a.ticketAsks() + late.ticketAsks()).toBe(1);
@@ -502,7 +502,7 @@ describe("끊김과 이어 받기", () => {
     openWith(a);
     socket().reply({ type: "closing", reason: "connection_limit" });
     socket().on.close();
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" });
     advance(CONNECTION_LIMIT_RETRY_MS - 1);
     expect(a.ticketAsks()).toBe(1);
     advance(1);
@@ -546,22 +546,22 @@ describe("끊김과 이어 받기", () => {
     state(a, true, [TRADES]);
     openWith(a);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" });
 
     advance(CONNECTION_LIMIT_RETRY_MS);
     expect(a.ticketAsks()).toBe(2);
     hub.receive(a, { type: "ticket", grant: null });
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
 
     advance(RECONNECT_DELAYS_MS[0]);
     openWith(a);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" });
 
     advance(CONNECTION_LIMIT_RETRY_MS);
     hub.receive(a, { type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t-next" } });
     socket().on.close(1006, "");
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
   });
 
   test("4029 백오프 중 탭이 숨겨졌다가 60초 뒤 복귀해 일반 재시도로 전환해도 connection_limit 사유를 지운다", () => {
@@ -569,14 +569,14 @@ describe("끊김과 이어 받기", () => {
     state(a, true, [TRADES]);
     openWith(a);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" });
 
     state(a, false, [TRADES]);
     advance(CONNECTION_LIMIT_RETRY_MS);
     state(a, true, [TRADES]);
     expect(a.ticketAsks()).toBe(2);
     hub.receive(a, { type: "ticket", grant: null });
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
 
     advance(RECONNECT_DELAYS_MS[0]);
     openWith(a);
@@ -586,7 +586,7 @@ describe("끊김과 이어 받기", () => {
     state(a, true, [TRADES]);
     hub.receive(a, { type: "ticket", grant: { url: URL_BASE, ticket: "t-next" } });
     socket().on.close(1006, "");
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
   });
 
   test("4029 백오프 중 숨긴 탭이 이탈하거나 다른 탭이 창을 닫고 일반 백오프로 전환해도 각 탭의 connection_limit 수명주기가 정확하다", () => {
@@ -613,7 +613,7 @@ describe("끊김과 이어 받기", () => {
     advance(CONNECTION_LIMIT_RETRY_MS);
     state(hidden, true, [TRADES]);
     hub.receive(fresh, { type: "ticket", grant: null });
-    expect(hidden.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(hidden.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
 
     advance(RECONNECT_DELAYS_MS[0]);
     openWith(fresh);
@@ -624,9 +624,9 @@ describe("끊김과 이어 받기", () => {
     state(fresh, false, []);
     advance(CONNECTION_LIMIT_RETRY_MS);
     hub.receive(active, { type: "ticket", grant: null });
-    expect(active.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(active.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
     state(hidden, true, [TRADES]);
-    expect(hidden.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(hidden.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
   });
 
   test("재구독 응답 전 합류한 탭에는 선행 subscribed를 보내지 않고, 거절 뒤에 합류한 탭에는 rejected를 즉시 전달한다", () => {
@@ -790,6 +790,25 @@ describe("계정 몫 100을 넘으면 높은 우선순위만 허브에 구독한
     openWith(tab);
     expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA + 2);
     expect(tab.events().some((e) => e.type === "rejected")).toBe(false);
+  });
+
+  test("quote 스트림도 계정 몫에 포함되며 더 높은 순위인 호가가 열리면 밀려나 거절을 받는다", () => {
+    const quoteOf = (n: number): StreamRef => ({ channel: "quote", venue: "combined", symbol: String(n).padStart(6, "0") });
+    const hundredQuotes = Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, n) => quoteOf(n));
+    const tab = new Tab();
+    state(tab, true, hundredQuotes);
+    openWith(tab);
+    expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
+
+    state(tab, true, [...hundredQuotes, bookOf(100)]);
+    expect(sentTypes("unsubscribe")).toEqual(["000099"]);
+    expect(sentTypes("subscribe").at(-1)).toBe("000100");
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(99), reason: "subscription_limit" });
+    expect(tab.events().some((e) => e.type === "rejected" && e.stream.symbol === "000100")).toBe(false);
+
+    state(tab, true, [...hundredQuotes, bookOf(100), quoteOf(101)]);
+    expect(sentTypes("subscribe")).not.toContain("000101");
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(101), reason: "subscription_limit" });
   });
 });
 

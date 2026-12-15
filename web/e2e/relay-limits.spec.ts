@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import type { FeedClientMessage } from "../src/api/generated/contract/FeedClientMessage";
 import type { FeedRejectReason } from "../src/api/generated/contract/FeedRejectReason";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { StreamRef } from "../src/feed/protocol";
@@ -16,22 +15,15 @@ const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.pars
 const at = (clock: string): number => Date.parse(`2026-11-09T${clock}+09:00`);
 
 const test = base.extend<{ hub: FakeFeedHub; rejects: Map<string, FeedRejectReason> }>({
-  rejects: async ({}, use) => {
-    await use(new Map());
-  },
-  hub: async ({ context, rejects }, use) => {
+  hub: async ({ context }, use) => {
     const hub = await FakeFeedHub.start();
     await showFeedHubMeta(context, hub.url);
     await hub.routeApi(context);
-    const accept = hub["onMessage"].bind(hub);
-    hub["onMessage"] = (connection, message: FeedClientMessage) => {
-      const reason = message.type === "subscribe" ? rejects.get(message.symbol) : undefined;
-      if (reason === undefined) return accept(connection, message);
-      connection.received.push(message);
-      connection.sendText({ type: "rejected", channel: message.channel, venue: message.venue, symbol: message.symbol, reason });
-    };
     await use(hub);
     await hub.close();
+  },
+  rejects: async ({ hub }, use) => {
+    await use(hub.rejects);
   },
 });
 
@@ -85,7 +77,7 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     await expect(explanation).toContainText("100종목까지");
     await expect(explanation).toContainText("0.1초씩 묶어");
     await expect(explanation).toContainText("호가는 10단계까지");
-    await expect(explanation).toContainText("현재가를 5초마다 조회");
+    await expect(explanation).toContainText("처음 받은 값만 보여 줍니다");
     await expect(explanation).toContainText("증권사 키를 등록하면 모든 종목을 실시간으로 볼 수 있습니다");
     await explanation.getByRole("button", { name: "키 등록" }).click();
     await expect(explanation).toHaveCount(0);
@@ -109,10 +101,11 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     await showTab(page, /^체결/, "trades-window");
     await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
 
-    const line = "실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 현재가는 5초마다 조회합니다";
+    const line = "실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 처음 받은 값만 보입니다";
     await expect(page.getByTestId("trades-window").getByTestId("relay-limit-notice")).toHaveText(line);
     const watch = page.getByRole("complementary", { name: "관심종목" });
     const limitedRow = watch.locator(`li[data-code="${CODE}"]`);
+    await expect(limitedRow).toContainText("70,000");
     await expect(limitedRow.getByTestId("not-realtime-badge")).toContainText("실시간 아님");
     await expect(limitedRow.getByTestId("not-realtime-queried-at")).toHaveText("09:59:50");
     await expect(watch.locator(`li[data-code="${OTHER}"]`).getByTestId("not-realtime-badge")).toHaveCount(0);
@@ -127,7 +120,7 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     marketWindows(scenario);
     await showTab(page, /^체결/, "trades-window");
     await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
-    await expect(page.getByTestId("trades-window").getByTestId("relay-limit-notice")).toHaveText("실시간 아님 · 실시간은 100종목까지입니다 · 현재가는 5초마다 조회합니다");
+    await expect(page.getByTestId("trades-window").getByTestId("relay-limit-notice")).toHaveText("실시간 아님 · 실시간은 100종목까지입니다 · 처음 받은 값만 보입니다");
 
     rejects.delete(CODE);
     await page.reload();

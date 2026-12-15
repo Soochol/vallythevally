@@ -10,7 +10,7 @@ import { readDirectEnabled } from "../feed/direct/config";
 import { serverPastBars } from "../feed/direct/pastBars";
 import { directBarRoute, directFeedRoute } from "../feed/router";
 import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/hubRoutes";
-import { hubWatchRoute } from "../feed/quotes";
+import { publicWatchRoute } from "../feed/quotes";
 import { startEnginePort, startHubFeed, type DirectRuntime } from "../feed/start";
 import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
@@ -19,7 +19,7 @@ import type { ServerModeKind } from "../api/generated/ServerModeKind";
 import type { HubFeed } from "../feed/client";
 import type { DirectEngine } from "../feed/router";
 import { readVaultLocation } from "../vault-client/config";
-import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute, restWatchRoute } from "../session/restFeeds";
+import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute } from "../session/restFeeds";
 import { useServerModeStore } from "../api/serverMode";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { useAccountStore } from "./account";
@@ -97,12 +97,13 @@ export function bindPublicWhaleRoute(
 }
 
 export function installPublicMarketRoutes(
-  socket: Pick<MarketSocket, "routeFeeds" | "routeBars">,
-  fallback: { readonly feeds: FeedRoute; readonly bars: BarRoute },
+  socket: Pick<MarketSocket, "routeFeeds" | "routeBars" | "routeWatch">,
+  fallback: { readonly feeds: FeedRoute; readonly bars: BarRoute; readonly hub: Pick<HubFeed, "subscribe"> | null },
   direct: DirectEngine | null,
 ): void {
   socket.routeBars(direct ? directBarRoute(direct, fallback.bars, serverPastBars) : fallback.bars);
   socket.routeFeeds(direct ? directFeedRoute(direct, fallback.feeds) : fallback.feeds);
+  socket.routeWatch(publicWatchRoute({ hub: fallback.hub, direct }));
 }
 
 export function bindEnginePort(runtime: Pick<DirectRuntime, "start" | "stop">, account: AccountStatusSource): () => void {
@@ -146,10 +147,12 @@ export function startRealtime(mode: ServerModeKind): void {
   const vault = readDirectEnabled() ? readVaultLocation() : null;
   if (vault !== null) directRuntime ??= startEnginePort(vault, () => serverNow(useServerClock.getState().serverTimeOrigin));
   const direct = vault !== null ? directRuntime : null;
-  installPublicMarketRoutes(marketSocket, { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: barRouteWithFallback(hubBars, restBarRoute()) }, direct?.engine ?? null);
+  installPublicMarketRoutes(
+    marketSocket,
+    { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: barRouteWithFallback(hubBars, restBarRoute()), hub: hubFeed },
+    direct?.engine ?? null,
+  );
   if (direct) stopEnginePortGate = bindEnginePort(direct, useAccountStore);
-  const restWatch = restWatchRoute();
-  marketSocket.routeWatch(hubFeed ? hubWatchRoute(hubFeed, restWatch) : restWatch);
   marketSocket.serveWithoutSocket(Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));
   stopPublicViGate = bindPublicViRoute(marketSocket, hubFeed, useAccountStore);
   stopPublicWhaleGate = bindPublicWhaleRoute(marketSocket, hubFeed, useAccountStore);

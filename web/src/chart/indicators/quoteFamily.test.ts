@@ -204,7 +204,7 @@ describe("QuoteIndicatorController", () => {
     const afterEnd = controller.freshWallRow(wallConfig, bar(2).t, TOKENS);
     expect(afterEnd.values.some((v) => v.text.startsWith("매도벽"))).toBe(false);
 
-    feedHandler!({ type: "resync", at: 0, missed: false });
+    feedHandler!({ type: "resync", at: 0, missed: false, cause: "socket_close" });
     expect(wallFetch).toHaveBeenCalledTimes(2);
 
     controller.dispose();
