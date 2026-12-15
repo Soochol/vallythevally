@@ -3,8 +3,9 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
-import { clearCell, clearGrid, DEFAULT_TAPE_GRID, putSymbol, setCellVenue, TAPE_INDEX_NOTICE, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
+import { clearCell, clearGrid, DEFAULT_TAPE_GRID, putSymbol, setCellVenue, TAPE_INDEX_NOTICE, type TapeCell, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
 import { isStockCode } from "../../lib/symbol";
+import { VENUE_LABEL } from "../../lib/venue";
 import { useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import type { SymbolDragPayload } from "../../stores/symbolDrag";
@@ -45,6 +46,15 @@ function commitWithUndo(id: WindowId, previous: TapeGrid, next: TapeGrid, messag
   useSelectionStore.getState().showToast(message, gridUndo(id, previous));
 }
 
+const venueChoiceLabel = (venue: Venue | undefined): string => (venue === undefined ? "앱 전체 따름" : VENUE_LABEL[venue]);
+
+function putMessage(queryClient: QueryClient, index: number, before: TapeCell, after: TapeCell, name: string): string {
+  const number = index + 1;
+  if (before === null) return `${name}을(를) ${number}번 칸에 넣었습니다`;
+  if (after !== null && before.symbol === after.symbol) return `${number}번 칸: ${name} 거래소 ${venueChoiceLabel(before.venue)} → ${venueChoiceLabel(after.venue)}`;
+  return `${number}번 칸: ${tapeSymbolName(queryClient, before.symbol)} → ${name}`;
+}
+
 export interface TapePutResult {
   readonly replaced: boolean;
 }
@@ -61,10 +71,7 @@ export function putTapeCell(
   if (next === previous) return null;
   const before = previous.cells[index] ?? null;
   const replaced = before !== null;
-  const message = replaced
-    ? `${index + 1}번 칸: ${tapeSymbolName(queryClient, before.symbol)} → ${symbol.name}`
-    : `${symbol.name}을(를) ${index + 1}번 칸에 넣었습니다`;
-  commitWithUndo(id, previous, next, message);
+  commitWithUndo(id, previous, next, putMessage(queryClient, index, before, next.cells[index] ?? null, symbol.name));
   return { replaced };
 }
 

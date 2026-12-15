@@ -442,6 +442,19 @@ describe("끌어 놓기", () => {
     expect(cellsOf()[2]).toEqual({ symbol: "000660", venue: "nxt" });
   });
 
+  it("같은 종목에 다른 거래소의 칸을 끌어 놓으면 바뀐 거래소를 알리고 되돌리기로 복구한다", () => {
+    const cells = [{ symbol: "005930", venue: "krx" as const }, { symbol: "005930" }];
+    seedWindow({ cols: 2, rows: 1, cells });
+    renderWindow();
+    fireEvent.dragStart(cellEl(0));
+    dropOn(cellEl(1));
+    expect(cellsOf()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "krx" }]);
+    expect(screen.getByText("2번 칸: 삼성전자 거래소 앱 전체 따름 → KRX")).toBeTruthy();
+    expect(screen.queryByText(/삼성전자 → 삼성전자/)).toBeNull();
+    clickUndo();
+    expect(cellsOf()).toEqual(cells);
+  });
+
   it("앱 전체를 따르는 칸을 끌어 놓으면 받는 칸의 거래소도 앱 전체 따름이 된다", () => {
     seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660", venue: "krx" }] });
     renderWindow();
