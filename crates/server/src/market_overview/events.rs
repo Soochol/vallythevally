@@ -11,7 +11,7 @@ use super::session::{board_matches_day, observation_day, phase_at};
 use super::{host_trading_days, overview_source};
 use crate::api::{ApiErrorCode, ApiErrorReason, Broker, Market, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
-use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy};
+use crate::http::{ApiFailure, AppState, Lookup};
 use crate::kiwoom::api::ViTriggeredStocks;
 use crate::kiwoom::rest::{ContKey, MergeScope, Priority};
 use crate::kiwoom_themes::{fetch_theme_list, walk_failure_at};
@@ -91,11 +91,11 @@ pub(crate) fn shared_themes(shared: &crate::shared_data::SharedData, now: domain
     }))
 }
 
-pub async fn themes(State(st): State<Arc<AppState>>, policy: SourcePolicy) -> Result<Json<MarketOverviewThemesCard>, ApiFailure> {
+pub async fn themes(State(st): State<Arc<AppState>>) -> Result<Json<MarketOverviewThemesCard>, ApiFailure> {
     let now = st.clock.now();
     let (is_trading_day, obs_is_trading_day) = host_trading_days(st.as_ref(), now).await;
     let shared = shared_themes(&st.shared_data, now, is_trading_day, obs_is_trading_day);
-    if shared.is_ok() || !policy.allows_live_fallback() {
+    if shared.is_ok() {
         return shared;
     }
     let current_phase = phase_at(now, is_trading_day);
@@ -141,7 +141,6 @@ pub(crate) fn shared_vi(shared: &crate::shared_data::SharedData, directory: Opti
 
 pub async fn vi(
     State(st): State<Arc<AppState>>,
-    policy: SourcePolicy,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<MarketOverviewViCard>, ApiFailure> {
     let scope = parse_scope(&query)?;
@@ -149,7 +148,7 @@ pub async fn vi(
     let (is_trading_day, obs_is_trading_day) = host_trading_days(st.as_ref(), now).await;
     let directory = st.symbols.updates().borrow().clone();
     let shared = shared_vi(&st.shared_data, directory.as_deref(), scope, now, is_trading_day, obs_is_trading_day);
-    if shared.is_ok() || !policy.allows_live_fallback() {
+    if shared.is_ok() {
         return shared;
     }
     let current_phase = phase_at(now, is_trading_day);

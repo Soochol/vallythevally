@@ -433,39 +433,6 @@ impl Lookup {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct PublicRoute;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourcePolicy {
-    Public,
-    Operator,
-}
-
-impl SourcePolicy {
-    pub fn is_public(self) -> bool {
-        matches!(self, SourcePolicy::Public)
-    }
-
-    pub fn allows_live_fallback(self) -> bool {
-        matches!(self, SourcePolicy::Operator)
-    }
-}
-
-impl<S> axum::extract::FromRequestParts<S> for SourcePolicy
-where
-    S: Send + Sync,
-{
-    type Rejection = std::convert::Infallible;
-
-    async fn from_request_parts(parts: &mut axum::http::request::Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        Ok(match parts.extensions.get::<PublicRoute>() {
-            Some(_) => SourcePolicy::Public,
-            None => SourcePolicy::Operator,
-        })
-    }
-}
-
 pub(crate) async fn symbol_list(st: &AppState) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
     SourceReads::of(st).directory().await
 }

@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{Extension, State};
+use axum::extract::State;
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use domain::{KstDate, KstTime, Period, StockCode, TimeOfDay, Weekday};
@@ -35,7 +35,6 @@ use domain::{KstDate, KstTime, Period, StockCode, TimeOfDay, Weekday};
 use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, RefetchMismatch, RefetchStatus, Screen, ScreenerLive, ScreenerLiveRequest, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
 use crate::bars::{BarError, BarService};
 use crate::clock::Clock;
-use crate::http::PublicRoute;
 use crate::http::{ApiFailure, AppState, Lookup};
 use crate::kiwoom::api::ApiId;
 use crate::market_source::{KiwoomHandle, Priority, SourceFailure};
@@ -1626,22 +1625,21 @@ async fn cancel_update(State(st): State<Arc<AppState>>) -> Result<Json<ScreenerS
     Ok(Json(st.screener.status().await?))
 }
 
-async fn status(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>) -> Result<Json<ScreenerStatus>, ApiFailure> {
+async fn status(State(st): State<Arc<AppState>>) -> Result<Json<ScreenerStatus>, ApiFailure> {
     if !st.screener.is_configured() {
         return Err(st.screener.not_configured());
     }
-    Ok(Json(st.screener.status_for(public.is_some()).await?))
+    Ok(Json(st.screener.status().await?))
 }
 
-async fn run_screen(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, body: Body) -> Result<Json<ScreenerResult>, ApiFailure> {
+async fn run_screen(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerResult>, ApiFailure> {
     let screen: Screen = read_json(body, JSON_LIMIT, "조건식 본문").await?;
     let runnable = parse_stored_screen(&screen)?;
-    Ok(Json(st.screener.run_screen(runnable, screen_keys(&screen), public.is_some()).await?))
+    Ok(Json(st.screener.run_screen(runnable, screen_keys(&screen), false).await?))
 }
 
 async fn live_screen(
     State(st): State<Arc<AppState>>,
-    public: Option<Extension<PublicRoute>>,
     body: Body,
 ) -> Response {
     let request: ScreenerLiveRequest = match read_json(body, JSON_LIMIT, "자동 갱신 본문").await {
@@ -1652,7 +1650,7 @@ async fn live_screen(
         Ok(runnable) => runnable,
         Err(failure) => return ApiFailure::from(failure).into_response(),
     };
-    match st.screener.live_screen(runnable, screen_keys(&request.screen), request.known, public.is_some()).await {
+    match st.screener.live_screen(runnable, screen_keys(&request.screen), request.known, false).await {
         Ok(reply) => Json(reply).into_response(),
         Err(failure) => failure.into_response(),
     }

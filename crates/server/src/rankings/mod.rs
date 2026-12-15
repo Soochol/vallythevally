@@ -13,7 +13,7 @@ use domain::{KstTime, StockCode, Symbol, SymbolKind};
 
 use crate::api::{self, RankingFigures, RankingPages, RankingRow, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
-use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, feature_symbol_list};
+use crate::http::{ApiFailure, AppState, Lookup, feature_symbol_list};
 use crate::market_source::Priority;
 use crate::market_source::rankings::{RankingKind, Unsupported, condition_key, excludes_of};
 use crate::shared_data::{ConditionState, DataKind, MergedRankings, SharedData, to_api_broker};
@@ -26,15 +26,13 @@ use cache::{Served, WalkError};
 
 const REQUEST_LIMIT: usize = 4 * 1024;
 
-pub use crate::http::PublicRoute;
-
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new().route("/api/rankings", post(rankings))
 }
 
-async fn rankings(State(st): State<Arc<AppState>>, policy: SourcePolicy, body: Body) -> Result<Json<api::RankingPage>, ApiFailure> {
+async fn rankings(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<api::RankingPage>, ApiFailure> {
     let request: api::RankingRequest = read_json(body, REQUEST_LIMIT, "순위 요청 본문").await?;
-    if let Some(page) = from_shared(&st, policy, &request).await? {
+    if let Some(page) = from_shared(&st, &request).await? {
         return Ok(Json(page));
     }
     let excludes = excludes_of(&request.ranking);
@@ -48,8 +46,8 @@ async fn rankings(State(st): State<Arc<AppState>>, policy: SourcePolicy, body: B
     present(raw_rows(&served), served.pages.len(), served.end, served.limited, served.fetched_at, picked.broker, excludes, &directory).map(Json).map_err(|e| Lookup::Rankings.failure(e, st.clock.now()))
 }
 
-async fn from_shared(st: &AppState, policy: SourcePolicy, request: &api::RankingRequest) -> Result<Option<api::RankingPage>, ApiFailure> {
-    let Some(found) = find_shared(&st.shared_data, request, policy.is_public(), st.clock.now())? else { return Ok(None) };
+async fn from_shared(st: &AppState, request: &api::RankingRequest) -> Result<Option<api::RankingPage>, ApiFailure> {
+    let Some(found) = find_shared(&st.shared_data, request, false, st.clock.now())? else { return Ok(None) };
     let directory = feature_symbol_list(st).await?;
     found.present(&directory, st.clock.now()).map(Some)
 }

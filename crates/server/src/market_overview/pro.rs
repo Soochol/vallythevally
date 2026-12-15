@@ -19,7 +19,7 @@ use super::{OverviewHost, host_trading_days, shared};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use crate::api::{self, ApiErrorCode, Market, SymbolCode, UnixSeconds};
 use crate::financials::store::MarketDisclosure;
-use crate::http::{ApiFailure, AppState, SourcePolicy};
+use crate::http::{ApiFailure, AppState};
 use crate::kiwoom_themes::{StoredCatalog, StoredTheme};
 use crate::market_source::Priority;
 use crate::market_source::rankings::condition_key;
@@ -129,24 +129,25 @@ pub fn derive_pro_card(inputs: &ProInputs<'_>) -> MarketOverviewProCard {
     }
 }
 
-fn collect_samples<H: OverviewHost + ?Sized>(host: &H, policy: SourcePolicy, now: KstTime, scope: MarketOverviewScope, allow_previous_day: bool) -> Vec<Sample> {
+fn collect_samples<H: OverviewHost + ?Sized>(host: &H, now: KstTime, scope: MarketOverviewScope, allow_previous_day: bool) -> Vec<Sample> {
     let markets: &[Market] = match scope {
         MarketOverviewScope::All => &[Market::Kospi, Market::Kosdaq],
         MarketOverviewScope::Kospi => &[Market::Kospi],
         MarketOverviewScope::Kosdaq => &[Market::Kosdaq],
     };
     let today = observation_day(now);
+    let live_fallback = host.operator_sources().is_some();
     let mut out = Vec::new();
     for &market in markets {
         if allow_previous_day {
             if host.overview_shared().any_market_samples_ready() {
                 out.extend(shared::latest_samples(host.overview_shared(), market));
-            } else if policy.allows_live_fallback() {
+            } else if live_fallback {
                 out.extend(host.overview_book().samples.samples(now, market));
             }
         } else if host.overview_shared().market_samples_ready_for(today) {
             out.extend(shared::samples(host.overview_shared(), now, market));
-        } else if policy.allows_live_fallback() {
+        } else if live_fallback {
             out.extend(host.overview_book().samples.samples(now, market));
         }
     }
@@ -262,14 +263,10 @@ async fn apply_pro_snapshots<H: OverviewHost + ?Sized>(host: &H, ctx: &ProSnapsh
 
 async fn fetch_live_broker_book(
     st: &AppState,
-    policy: SourcePolicy,
     scope: MarketOverviewScope,
     live_rates: &HashMap<StockCode, f64>,
     priority: Priority,
 ) -> Option<(MarketOverviewBrokerBook, i64)> {
-    if !policy.allows_live_fallback() {
-        return None;
-    }
     let picked = st.route.rankings();
     let queries = live_queries_for(scope);
     let calls = queries.into_iter().map(|query| {
@@ -352,7 +349,7 @@ pub(crate) async fn capture_pro_snapshots(st: &AppState, now: KstTime, force: bo
         .then(|| st.shared_data.rankings.current())
         .flatten()
         .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, allow_previous_day));
-    let all_samples = collect_samples(st, SourcePolicy::Operator, now, MarketOverviewScope::All, allow_previous_day);
+    let all_samples = collect_samples(st, now, MarketOverviewScope::All, allow_previous_day);
     let has_minutes = st.shared_data.is_ready(DataKind::Minute)
         && st.shared_data.minutes.day().is_some_and(|day| board_matches_day(&day.yyyymmdd(), &expected_day, allow_previous_day));
     if krx.is_none() && nxt.is_none() && rankings.is_none() && all_samples.is_empty() && !has_minutes {
@@ -431,15 +428,13 @@ pub(crate) async fn capture_pro_snapshots(st: &AppState, now: KstTime, force: bo
 
 pub async fn pro<H: OverviewHost>(
     State(host): State<Arc<H>>,
-    policy: SourcePolicy,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<MarketOverviewProCard>, ApiFailure> {
-    pro_card(host.as_ref(), policy, &query).await
+    pro_card(host.as_ref(), &query).await
 }
 
 pub async fn pro_card<H: OverviewHost + ?Sized>(
     host: &H,
-    policy: SourcePolicy,
     query: &HashMap<String, String>,
 ) -> Result<Json<MarketOverviewProCard>, ApiFailure> {
     let scope = parse_scope(query)?;
@@ -504,7 +499,7 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         .then(|| shared_data.rankings.current())
         .flatten()
         .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, allow_previous_day));
-    let samples = collect_samples(host, policy, now, scope, allow_previous_day);
+    let samples = collect_samples(host, now, scope, allow_previous_day);
     let disclosures = host.overview_book().load_market_disclosures().await;
     let sector_closes = host.overview_book().load_sector_daily_closes(shared_data.dir()).await;
     let mut card = derive_pro_card(&ProInputs {
@@ -547,7 +542,7 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         && let Some(st) = host.operator_sources()
     {
         let live_rates = live_rates_of(combined.as_deref(), store_snapshot.latest_day);
-        if let Some((book, fetched_at)) = fetch_live_broker_book(st, policy, scope, &live_rates, Priority::Screen).await {
+        if let Some((book, fetched_at)) = fetch_live_broker_book(st, scope, &live_rates, Priority::Screen).await {
             card.broker_book = MarketOverviewPart::Ok { value: book };
             card.received_at = max_unix(card.received_at, Some(UnixSeconds(fetched_at)));
         }

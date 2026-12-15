@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::{Extension, Router, body::Body, http::Request};
+use axum::{Router, body::Body, http::Request};
 use domain::{KstDate, KstTime, Market, Symbol, SymbolInfo, SymbolKind, TimeOfDay};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -17,7 +17,6 @@ use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
 use server::market_source::rankings::condition_key;
-use server::rankings::PublicRoute;
 use server::shared_data::{Broker, ConditionEntry, ConditionState, DataKind, Header, IntradayThemesBody, OverviewBody, RankingsPartBody, ReceivedRanking, SAMPLES_FOLDER, SharedRankingRow, SnapshotBody, SnapshotRow, SourceKey, ViEventRow, ViEventsBody, data_path, part_path, write_snapshot_at};
 use server::symbols::{Directory, SymbolDirectory};
 use support::ScriptedTransport;
@@ -63,7 +62,7 @@ impl Harness {
             state.shared_data.enable(shared.clone());
         }
         let operator = router(state.clone());
-        let public = server::rankings::routes().merge(server::market_overview::routes()).layer(Extension(PublicRoute)).with_state(state.clone());
+        let public = crate::shared_front::routes(state.clone());
         Harness { fake, state, operator, public, shared, clock, tmp }
     }
 

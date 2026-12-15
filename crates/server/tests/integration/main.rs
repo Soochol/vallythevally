@@ -69,6 +69,7 @@ mod rankings;
 mod rankings_overview_shared;
 mod screener_kis;
 mod screener_live;
+mod shared_front;
 mod screener_memory;
 mod screener_micro;
 mod screener_minute;

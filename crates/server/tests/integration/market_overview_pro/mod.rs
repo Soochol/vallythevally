@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::{Extension, Router, body::Body, http::Request};
+use axum::{Router, body::Body, http::Request};
 use domain::{Feed, IndexCode, KstDate, KstTime, Ohlcv, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Volume};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use server::config::Secret;
 use server::financials::model::{Collection, Company, Security};
 use server::financials::store::{MarketDisclosure, Store as FinancialStore};
 use server::history::{DailyBar as HistoryDailyBar, DataKind as HistoryDataKind, FillBound as HistoryFillBound, HistoryWriter};
-use server::http::{AppState, PublicRoute, router};
+use server::http::{AppState, router};
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
@@ -313,7 +313,7 @@ impl Harness {
         state.shared_data.enable(shared.clone());
         let financial_db = tmp.path().join("financials.sqlite");
         let operator = router(state.clone());
-        let app = server::market_overview::routes().layer(Extension(PublicRoute)).with_state(state.clone());
+        let app = crate::shared_front::routes(state.clone());
         Harness { fake, state, app, operator, shared, financial_db, _tmp: tmp }
     }
 

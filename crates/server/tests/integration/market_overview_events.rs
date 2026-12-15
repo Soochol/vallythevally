@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::{Extension, Router, body::Body, http::Request};
+use axum::{Router, body::Body, http::Request};
 use common::Server;
 use common::support::ScriptedTransport;
 use common::support::kis_server::{KisPeer, archive, master_line};
@@ -17,7 +17,7 @@ use server::api::{Market as ApiMarket, ViDirection};
 use server::app::{ApplicationInputs, application};
 use market_time::Clock;
 use server::config::Secret;
-use server::http::{AppState, PublicRoute, router};
+use server::http::{AppState, router};
 use server::kis::api::KisApiId;
 use server::kis::feed::KisFeedParts;
 use server::kis::master::{MasterDownload, MasterError, MasterMarket};
@@ -95,7 +95,7 @@ impl Harness {
             state.shared_data.enable(shared.clone());
         }
         let operator = router(state.clone());
-        let public = server::market_overview::routes().layer(Extension(PublicRoute)).with_state(state.clone());
+        let public = crate::shared_front::routes(state.clone());
         Harness { fake, rest, state, operator, public, shared, _tmp: tmp }
     }
 
