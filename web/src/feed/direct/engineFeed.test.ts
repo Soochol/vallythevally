@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { BookState } from "../../api/generated/contract/BookState";
+import type { QuoteState } from "../../api/generated/contract/QuoteState";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
 import type { FeedEvent, SubEvent } from "../marketSocket";
 import { barRouteWithFallback } from "../../session/restFeeds";
@@ -14,6 +15,7 @@ const MIN = 1_700_000_040_000;
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const print = (atMs: number, price: number, side: "buy" | "sell" = "buy"): TradePrint => ({ atMs, price, quantity: 3, side, venue: "krx" });
 const book = (atMs: number): BookState => ({ atMs, asks: [{ price: 70_100, quantity: 5 }], bids: [{ price: 70_000, quantity: 4 }], totalAskQuantity: 5, totalBidQuantity: 4, expected: null });
+const quote = (atMs: number, price: number): QuoteState => ({ atMs, price, previousClose: 70_000, open: 70_100, high: price, low: 69_900, volume: 12_345, tradedWon: 876_543_000 });
 const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
@@ -62,9 +64,32 @@ describe("엔진 피드", () => {
     expect(got.events.slice(1).map((event) => (event as { frame: { kind: string } }).frame.kind)).toEqual(["snapshot", "delta"]);
   });
 
+  test("quote 채널은 처음 상태를 snapshot, 이후를 delta로 내고 두 번째 구독자에게 최신 캐시를 보낸다", async () => {
+    const { feed } = rig();
+    const ref: StreamRef = { channel: "quote", venue: "combined", symbol: "005930" };
+    expect(engineCarries(ref)).toBe(true);
+    const first = collect(feed, ref);
+    feed.setSeats(new Set(["005930"]), true);
+    const q1 = quote(MIN, 70_500);
+    const q2 = quote(MIN + 1_000, 71_200);
+    feed.receiveMarket([{ type: "quote", symbol: "005930", venue: "combined", state: q1 }]);
+    feed.receiveMarket([{ type: "quote", symbol: "005930", venue: "combined", state: q2 }]);
+    expect(first.events).toEqual([
+      { type: "subscribed", stream: ref },
+      { type: "frame", stream: ref, frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "quote", data: q1 } } },
+      { type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 2, body: { channel: "quote", data: q2 } } },
+    ]);
+    const second = collect(feed, ref);
+    await flush();
+    expect(second.events).toEqual([
+      { type: "subscribed", stream: ref },
+      { type: "frame", stream: ref, frame: { kind: "cache", venue: "combined", symbol: 0, sequence: 2, body: { channel: "quote", data: q2 } } },
+    ]);
+  });
+
   test("싣지 않는 채널과 거래소별 흐름은 unsupported_stream으로 거절한다", async () => {
     const { feed } = rig();
-    for (const ref of [{ channel: "quote", venue: "combined" }, { channel: "index", venue: "combined" }, { channel: "after_hours", venue: "combined" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "book", venue: "nxt" }, { channel: "trades", venue: "krx" }] as const) {
+    for (const ref of [{ channel: "index", venue: "combined" }, { channel: "after_hours", venue: "combined" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "book", venue: "nxt" }, { channel: "trades", venue: "krx" }, { channel: "quote", venue: "krx" }, { channel: "quote", venue: "nxt" }] as const) {
       const got = collect(feed, { ...ref, symbol: "005930" });
       await flush();
       expect(got.events, `${ref.channel}|${ref.venue}`).toEqual([{ type: "rejected", stream: { ...ref, symbol: "005930" }, reason: "unsupported_stream" }]);

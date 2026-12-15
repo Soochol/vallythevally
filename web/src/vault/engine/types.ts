@@ -12,11 +12,13 @@ import type { EngineView } from "./orderView";
 import type { BrokersState } from "../../api/generated/contract/BrokersState";
 import type { FeedVenue } from "../../api/generated/contract/FeedVenue";
 import type { ProgramRow } from "../../api/generated/contract/ProgramRow";
+import type { QuoteState } from "../../api/generated/contract/QuoteState";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
 
 export type EngineMarketData =
   | { readonly type: "trades"; readonly symbol: string; readonly venue: FeedVenue; readonly prints: readonly TradePrint[] }
   | { readonly type: "book"; readonly symbol: string; readonly venue: FeedVenue; readonly state: BookState }
+  | { readonly type: "quote"; readonly symbol: string; readonly venue: FeedVenue; readonly state: QuoteState }
   | { readonly type: "program"; readonly symbol: string; readonly rows: readonly ProgramRow[] }
   | { readonly type: "brokers"; readonly symbol: string; readonly state: BrokersState };
 

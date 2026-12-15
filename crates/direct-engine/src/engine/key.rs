@@ -3,7 +3,6 @@ use broker_core::seats::{BlockReason, KeyId};
 use contract::Broker;
 use contract::envelope::BrokerKey;
 use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, GatewayErrorCode, OrderNo};
-use contract::ingest::MarketData;
 use contract::secret::SecretText;
 use domain::KstTime;
 use kis_core::auth::{MIN_ISSUE_INTERVAL_MS, approval_request_body, parse_approval_response, parse_token_response, token_request_body};
@@ -12,7 +11,7 @@ use kis_core::wire::{KIS_APPROVAL_PATH, KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH};
 use kis_core::ws::{KisWsFrame, NoticeCipher, fill_notice_subscribe_message, parse_ws_frame as kis_parse_ws_frame};
 use kiwoom_core::api_id::Endpoint;
 use kiwoom_core::error::{Category, CodeKey, Failure, judge};
-use kiwoom_core::realtime::{RealItem, to_market_data};
+use kiwoom_core::realtime::{RealItem, quote_data, to_market_data};
 use kiwoom_core::wire::{AccountKind, TokenResponse, WsControl, account_reg_message, parse_kst_datetime};
 use kiwoom_core::ws::{AccountFrame, WsFrame, login_message, parse_ws_frame};
 
@@ -604,7 +603,15 @@ impl Engine {
 
     fn market_items(&self, now_ms: i64, id: KeyId, items: &[RealItem], out: &mut Vec<Output>) {
         let received_at = KstTime::from_unix(now_ms.div_euclid(1000));
-        let data: Vec<MarketData> = items.iter().flat_map(|item| to_market_data(item, received_at)).collect();
+        let mut data = Vec::with_capacity(items.len());
+        for item in items {
+            data.extend(to_market_data(item, received_at));
+            if let RealItem::Trade(tick) = item
+                && let Some(quote) = quote_data(tick, received_at)
+            {
+                data.push(quote);
+            }
+        }
         if !data.is_empty() {
             out.push(Output::Event(EngineEvent::Market { key: id, data }));
         }

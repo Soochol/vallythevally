@@ -6,6 +6,7 @@ const TAG_TRADES: u8 = 0;
 const TAG_BOOK: u8 = 1;
 const TAG_PROGRAM: u8 = 2;
 const TAG_BROKERS: u8 = 3;
+const TAG_QUOTE: u8 = 4;
 
 pub struct EncodedBatch {
     pub bytes: Option<Vec<u8>>,
@@ -134,8 +135,21 @@ impl BatchEncoder {
                 }
                 Ok(())
             }
-            MarketData::Quote { .. }
-            | MarketData::Bars { .. }
+            MarketData::Quote { symbol, venue, state } => {
+                self.bytes.push(TAG_QUOTE);
+                push_short_string(&mut self.bytes, symbol.as_str())?;
+                self.bytes.push(venue.wire());
+                self.bytes.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+                self.bytes.extend_from_slice(&state.price.to_le_bytes());
+                self.bytes.extend_from_slice(&state.previous_close.to_le_bytes());
+                self.bytes.extend_from_slice(&state.open.to_le_bytes());
+                self.bytes.extend_from_slice(&state.high.to_le_bytes());
+                self.bytes.extend_from_slice(&state.low.to_le_bytes());
+                self.bytes.extend_from_slice(&(state.volume as f64).to_le_bytes());
+                self.bytes.extend_from_slice(&(state.traded_won as f64).to_le_bytes());
+                Ok(())
+            }
+            MarketData::Bars { .. }
             | MarketData::Index { .. }
             | MarketData::AfterHours { .. }
             | MarketData::Vi { .. }
@@ -167,7 +181,7 @@ fn push_u8(out: &mut Vec<u8>, value: usize) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use contract::SymbolCode;
-    use contract::feed::{BookLevel, BookState, FeedVenue, IndexState, PrintVenue, TradePrint, TradeSide};
+    use contract::feed::{BookLevel, BookState, FeedVenue, IndexState, PrintVenue, QuoteState, TradePrint, TradeSide};
 
     use super::*;
 
@@ -221,5 +235,40 @@ mod tests {
         assert_eq!(batch.skipped, 1);
         let bytes = batch.bytes.unwrap();
         assert_eq!(bytes.get(1..3), Some([1u8, 0].as_slice()));
+    }
+
+    #[test]
+    fn quote_item_encodes_with_tag_venue_and_fixed_fields() {
+        let mut enc = BatchEncoder::new();
+        let state = QuoteState {
+            at_ms: 1_762_650_000_123,
+            price: 71_200,
+            previous_close: 70_000,
+            open: 70_500,
+            high: 71_500,
+            low: 70_100,
+            volume: 12_345_678,
+            traded_won: 876_543_210_000,
+        };
+        enc.push(&MarketData::Quote {
+            symbol: SymbolCode::parse("005930").unwrap(),
+            venue: FeedVenue::Combined,
+            state,
+        });
+        let batch = enc.finish();
+        assert_eq!(batch.skipped, 0);
+        let bytes = batch.bytes.expect("현재가 항목은 인코딩된다");
+        let mut expected = vec![MARKET_WIRE_VERSION, 1, 0, TAG_QUOTE, 6];
+        expected.extend_from_slice(b"005930");
+        expected.push(FeedVenue::Combined.wire());
+        expected.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+        expected.extend_from_slice(&state.price.to_le_bytes());
+        expected.extend_from_slice(&state.previous_close.to_le_bytes());
+        expected.extend_from_slice(&state.open.to_le_bytes());
+        expected.extend_from_slice(&state.high.to_le_bytes());
+        expected.extend_from_slice(&state.low.to_le_bytes());
+        expected.extend_from_slice(&(state.volume as f64).to_le_bytes());
+        expected.extend_from_slice(&(state.traded_won as f64).to_le_bytes());
+        assert_eq!(bytes, expected);
     }
 }
