@@ -1,3 +1,6 @@
+import type { InvestorUnit } from "../../api/generated/InvestorUnit";
+import type { Period } from "../../api/generated/Period";
+import type { Venue } from "../../api/generated/Venue";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import {
@@ -13,7 +16,14 @@ import {
 import type { EngineEndpoints } from "./endpoints";
 import type { AppOnlyAccountListing } from "./keys";
 import type { KisBridgeConfig } from "./kisBridge";
-import type { DeskEvent, EngineAccountQuery, EngineAccountTarget, EngineAppEvent } from "./types";
+import type {
+  DeskEvent,
+  EngineAccountQuery,
+  EngineAccountTarget,
+  EngineAppEvent,
+  EngineMarketQuery,
+  EngineMarketQueryOutcome,
+} from "./types";
 
 export interface MarketTiming {
   readonly t1: number;
@@ -49,6 +59,8 @@ export type AppToWorker =
   | { readonly type: "order_ledger_heard"; readonly version: number }
   | { readonly type: "order_withdraw"; readonly key: string }
   | { readonly type: "query"; readonly id: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
+  | { readonly type: "market_query"; readonly id: number; readonly query: EngineMarketQuery }
+  | { readonly type: "market_query_cancel"; readonly id: number }
   | { readonly type: "accumulate"; readonly id: number; readonly action: string; readonly payload?: unknown }
   | { readonly type: "public_ip"; readonly id: number }
   | { readonly type: "bye" };
@@ -64,6 +76,7 @@ export type WorkerToApp =
   | { readonly type: "order_event"; readonly event: DeskEvent }
   | { readonly type: "order_result"; readonly id: number; readonly key: string; readonly outcome: GatewayOutcome; readonly text?: string; readonly timing?: OrderTiming }
   | { readonly type: "query_result"; readonly id: number; readonly outcome: GatewayOutcome }
+  | { readonly type: "market_query_result"; readonly id: number; readonly outcome: EngineMarketQueryOutcome }
   | { readonly type: "accumulate_result"; readonly id: number; readonly payload: unknown }
   | { readonly type: "accumulate_event"; readonly event: unknown }
   | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
@@ -74,6 +87,108 @@ export const APP_EVENT_TYPES: readonly string[] = ["key", "key_account", "seats"
 
 const ACCUMULATE_ACTION = /^[a-z0-9_.-]{1,64}$/;
 const WITHDRAWN_KEY = /^[A-Za-z0-9_-]{16,64}$/;
+const STOCK_SYMBOL = /^[0-9A-Z]{6}$/;
+const INDEX_SYMBOL = /^IDX:[0-9]{3}$/;
+const THEME_CODE = /^[A-Za-z0-9]{1,6}$/;
+const KST_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const VENUES: ReadonlySet<string> = new Set<Venue>(["combined", "krx", "nxt"]);
+const PERIODS: ReadonlySet<string> = new Set<Period>(["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M", "Q", "Y"]);
+const INVESTOR_UNITS: ReadonlySet<string> = new Set<InvestorUnit>(["amount", "shares"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isStockSymbol = (value: unknown): value is string => typeof value === "string" && STOCK_SYMBOL.test(value);
+const isIndexSymbol = (value: unknown): value is string => typeof value === "string" && INDEX_SYMBOL.test(value);
+const isVenue = (value: unknown): value is Venue => typeof value === "string" && VENUES.has(value);
+const isPeriod = (value: unknown): value is Period => typeof value === "string" && PERIODS.has(value);
+const isInvestorUnit = (value: unknown): value is InvestorUnit => typeof value === "string" && INVESTOR_UNITS.has(value);
+const isIntIn = (value: unknown, min: number, max: number): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
+const isNonNegInt = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+function isValidKstDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = KST_DATE.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export function parseMarketQuery(raw: unknown): EngineMarketQuery | null {
+  if (!isRecord(raw)) return null;
+  switch (raw.type) {
+    case "bars": {
+      const { symbol, venue, period, before, limit } = raw;
+      if (!isPeriod(period) || !isIntIn(limit, 1, 1000)) return null;
+      if (before !== null && (typeof before !== "number" || !Number.isSafeInteger(before))) return null;
+      if (isStockSymbol(symbol)) {
+        if (!isVenue(venue)) return null;
+        return { type: "bars", symbol, venue, period, before, limit };
+      }
+      if (isIndexSymbol(symbol)) {
+        if (venue !== null) return null;
+        return { type: "bars", symbol, venue: null, period, before, limit };
+      }
+      return null;
+    }
+    case "trades": {
+      const { symbol, venue, limit, pages, minAmount } = raw;
+      if (!isStockSymbol(symbol) || !isVenue(venue) || !isIntIn(limit, 1, 500) || !isIntIn(pages, 1, 30) || !isNonNegInt(minAmount)) return null;
+      return { type: "trades", symbol, venue, limit, pages, minAmount };
+    }
+    case "order_book": {
+      const { symbol, venue } = raw;
+      if (!isStockSymbol(symbol) || !isVenue(venue)) return null;
+      return { type: "order_book", symbol, venue };
+    }
+    case "day_summary": {
+      const { symbol, venue } = raw;
+      if (!isStockSymbol(symbol) || !isVenue(venue)) return null;
+      return { type: "day_summary", symbol, venue };
+    }
+    case "fundamentals": {
+      const { symbol } = raw;
+      if (!isStockSymbol(symbol)) return null;
+      return { type: "fundamentals", symbol };
+    }
+    case "program_trades": {
+      const { symbol, pages } = raw;
+      if (!isStockSymbol(symbol)) return null;
+      if (pages !== null && !isIntIn(pages, 1, 30)) return null;
+      return { type: "program_trades", symbol, pages };
+    }
+    case "foreign_holdings": {
+      const { symbol, from, to } = raw;
+      if (!isStockSymbol(symbol) || !isValidKstDate(from) || !isValidKstDate(to) || from > to) return null;
+      return { type: "foreign_holdings", symbol, from, to };
+    }
+    case "investor_net_shares": {
+      const { symbol, from, to } = raw;
+      if (!isStockSymbol(symbol) || !isValidKstDate(from) || !isValidKstDate(to) || from > to) return null;
+      return { type: "investor_net_shares", symbol, from, to };
+    }
+    case "investor_days": {
+      const { symbol, from, to, unit } = raw;
+      if (!isStockSymbol(symbol) || !isValidKstDate(from) || !isValidKstDate(to) || from > to || !isInvestorUnit(unit)) return null;
+      return { type: "investor_days", symbol, from, to, unit };
+    }
+    case "kiwoom_themes": {
+      const { periodDays, venue } = raw;
+      if (!isIntIn(periodDays, 1, 99) || !isVenue(venue)) return null;
+      return { type: "kiwoom_themes", periodDays, venue };
+    }
+    case "kiwoom_theme_members": {
+      const { code, periodDays, venue } = raw;
+      if (typeof code !== "string" || !THEME_CODE.test(code) || !isIntIn(periodDays, 1, 99) || !isVenue(venue)) return null;
+      return { type: "kiwoom_theme_members", code, periodDays, venue };
+    }
+    default:
+      return null;
+  }
+}
 
 export type ParsedAppPortMessage = AppToWorker | { readonly type: "unknown"; readonly id: number };
 
@@ -102,6 +217,11 @@ export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
     const parsedQuery = parseAccountQuery(query);
     return parsedTarget && parsedQuery ? { type: "query", id, target: parsedTarget, query: parsedQuery } : { type: "unknown", id };
   }
+  if (type === "market_query") {
+    const parsed = parseMarketQuery(query);
+    return parsed ? { type: "market_query", id, query: parsed } : { type: "unknown", id };
+  }
+  if (type === "market_query_cancel") return { type: "market_query_cancel", id };
   if (type === "accumulate") {
     if (typeof action !== "string" || !ACCUMULATE_ACTION.test(action)) return { type: "unknown", id };
     return payload === undefined ? { type: "accumulate", id, action } : { type: "accumulate", id, action, payload };

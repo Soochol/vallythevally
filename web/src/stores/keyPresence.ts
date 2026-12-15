@@ -133,6 +133,11 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   state.engine === "ready" && (state.pool === null || state.pool.type === "running") && state.keys.some((key) => key.owner === "owned" && key.view?.type === "ready");
 
+export const directKiwoomUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
+  state.engine === "ready" &&
+  (state.pool === null || state.pool.type === "running") &&
+  state.keys.some((key) => key.broker === "kiwoom" && key.owner === "owned" && key.view?.type === "ready");
+
 const keyAccountRefOf = (key: Pick<PresenceKey, "broker" | "account">): string | null => (key.account === null ? null : accountRefOf({ broker: key.broker, brokerAccount: key.account }));
 
 const presenceAccountRefs = (state: Pick<KeyPresenceState, "keys"> & Partial<Pick<KeyPresenceState, "appOnlyAccounts">>): string[] => [

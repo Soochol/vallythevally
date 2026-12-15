@@ -1,6 +1,7 @@
 import { AccumulateHostAdapter } from "./accumulateAdapter";
 import { KeyRoster } from "./keyRoster";
 import { MarketFanout } from "./marketFanout";
+import { MarketQueryDesk } from "./marketQueries";
 import { EngineModuleLoader } from "./moduleLoader";
 import { type EngineAppCommand, type EnginePlace } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
@@ -10,16 +11,26 @@ import { OrderDesk } from "./orderDesk";
 import { APP_EVENT_TYPES, parseAppPortMessage, type ControlToWorker, type WorkerToApp } from "./portProtocol";
 import { QueryDesk } from "./queries";
 import {
+  MARKET_NOT_CONNECTED,
   NOT_CONNECTED,
   makeTarget,
   type AppPort,
   type AppPortState,
+  type AppPortTarget,
   type ControlPort,
   type PortTarget,
   type ServiceDeps,
   type WorkerStore,
 } from "./serviceTypes";
-import { ORDER_EVENT_TYPES, type EngineAppEvent, type EngineCommandWire, type EngineEvent, type EngineOrderEvent } from "./types";
+import {
+  MARKET_EVENT_TYPES,
+  ORDER_EVENT_TYPES,
+  type EngineAppEvent,
+  type EngineCommandWire,
+  type EngineEvent,
+  type EngineMarketEvent,
+  type EngineOrderEvent,
+} from "./types";
 
 export type { AppPort, ControlPort, EngineStartHooks, RunningEngine, ServiceDeps, VaultSignal, WorkerStore } from "./serviceTypes";
 
@@ -37,6 +48,7 @@ export class EngineService {
   private storePromise: Promise<WorkerStore> | null = null;
   private orderDesk: OrderDesk<PortTarget> | null = null;
   private queryDesk: QueryDesk<PortTarget> | null = null;
+  private marketQueryDesk: MarketQueryDesk<AppPortTarget> | null = null;
   private readonly accumulate: AccumulateHostAdapter;
   private readonly loader: EngineModuleLoader;
   private vaultSubscribed = false;
@@ -162,6 +174,11 @@ export class EngineService {
       case "query":
         if (!this.queryDesk) return state.target.queryResult(message.id, NOT_CONNECTED);
         return this.queryDesk.ask(state.target, message.id, message.target, message.query);
+      case "market_query":
+        if (!this.marketQueryDesk) return state.target.marketQueryResult(message.id, MARKET_NOT_CONNECTED);
+        return this.marketQueryDesk.ask(state.target, message.id, message.query);
+      case "market_query_cancel":
+        return this.marketQueryDesk?.cancel(state.target, message.id);
       case "accumulate":
         return this.accumulate.handleMessage(port, message.id, message.action, message.payload);
       case "public_ip": {
@@ -294,6 +311,10 @@ export class EngineService {
       engineReady: () => this.loader.isRunning() && !this.locked,
       send: sendOrder,
     });
+    this.marketQueryDesk = new MarketQueryDesk<AppPortTarget>({
+      engineReady: () => this.loader.isRunning() && !this.locked,
+      send: sendOrder,
+    });
     this.orderDesk = new OrderDesk<PortTarget>({
       now: this.deps.now,
       send: sendOrder,
@@ -324,6 +345,7 @@ export class EngineService {
     }
     if (this.locked) {
       this.queryDesk?.lock();
+      this.marketQueryDesk?.lock();
       this.orderDesk?.lock();
     } else {
       await this.loader.loadKeys(this.reloadKeys(false));
@@ -381,6 +403,7 @@ export class EngineService {
     if (engine) this.market.syncWants((command) => engine.command(command));
     this.market.clear();
     this.queryDesk?.lock();
+    this.marketQueryDesk?.lock();
     this.orderDesk?.lock();
     this.accumulate.onLocked();
     this.broadcast({ type: "locked" });
@@ -395,6 +418,7 @@ export class EngineService {
     this.loader.dropApp(port);
     this.appPorts.delete(port);
     this.queryDesk?.drop(state.target);
+    this.marketQueryDesk?.drop(state.target);
     this.orderDesk?.drop(state.target);
     this.reconcile();
   }
@@ -406,6 +430,10 @@ export class EngineService {
   }
 
   private engineEvent(event: EngineEvent): void {
+    if (MARKET_EVENT_TYPES.includes(event.type)) {
+      this.marketQueryDesk?.onEvent(event as EngineMarketEvent);
+      return;
+    }
     if (ORDER_EVENT_TYPES.includes(event.type)) {
       const orderEvent = event as EngineOrderEvent;
       if (this.queryDesk?.onEvent(orderEvent)) return;
