@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
-import type { LinkView } from "../../orders/client";
 import { OrderRefused } from "../../orders/orders";
 import * as ordersStart from "../../orders/start";
 import { useServerModeStore } from "../../api/serverMode";
 import type { BrokerPast } from "../../api/executionHistory";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { connectEngineAccount, installDirectMeta } from "../../test/directKeys";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { todayKstIso } from "./journalEngine";
 import { JournalPage } from "./JournalPage";
@@ -67,6 +67,18 @@ beforeEach(() => {
   useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: null });
 });
 
+let removeDirectMeta = () => {};
+
+afterEach(() => {
+  removeDirectMeta();
+  removeDirectMeta = () => {};
+});
+
+function connectDirectKey() {
+  removeDirectMeta = installDirectMeta();
+  connectEngineAccount();
+}
+
 resetDomAfterEach();
 
 test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에서 키 유무와 오늘만 계좌를 구분한다", async () => {
@@ -110,15 +122,10 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
     accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" }],
   };
   const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
-    client: {
-      watchLink(listener: (view: LinkView) => void) {
-        listener({ link: "open", session: null });
-        return () => {};
-      },
-    },
     orders: { status: async () => status, executionHistory },
   } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   try {
+    connectDirectKey();
     useJournalStore.getState().setPeriod({ type: "day", anchor: "2026-11-06" });
     const pubConnected = renderWithProviders(<JournalPage />, { route: "/journal" });
     const notice = await screen.findByTestId("journal-today-only");
@@ -135,6 +142,7 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
 test("JournalPage waits for useOrdersStatus before calling execution history and forensics with the selected account", async () => {
   useServerModeStore.setState({ kind: "public" });
   useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: "acc-second" });
+  connectDirectKey();
 
   let resolveOrders!: (reply: OrdersStatus) => void;
   const historyAccounts: (string | null)[] = [];
@@ -162,12 +170,6 @@ test("JournalPage waits for useOrdersStatus before calling execution history and
     return { date: date ?? "20261127", account: account ?? "", items: [] };
   });
   const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
-    client: {
-      watchLink(listener: (view: LinkView) => void) {
-        listener({ link: "open", session: null });
-        return () => {};
-      },
-    },
     orders: {
       status: () =>
         new Promise<OrdersStatus>((resolve) => {
@@ -208,6 +210,7 @@ test("JournalPage waits for useOrdersStatus before calling execution history and
 
 async function stubJournalTradeFetch() {
   useServerModeStore.setState({ kind: "public" });
+  connectDirectKey();
   const status: OrdersStatus = {
     state: "on",
     accountRef: "acc-1",
@@ -244,12 +247,6 @@ async function stubJournalTradeFetch() {
     items: [],
   });
   const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
-    client: {
-      watchLink(listener: (view: LinkView) => void) {
-        listener({ link: "open", session: null });
-        return () => {};
-      },
-    },
     orders: { status: async () => status },
   } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   stubFetch(({ pathname, url }) => {
@@ -351,7 +348,6 @@ test("직결 계좌의 오늘 밖 기간 체결은 오류 띠 없이 오늘만 �
   });
   const status: OrdersStatus = { state: "on", accountRef: "kiwoom:5000000100", accountTail: "00", message: "", accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" }] };
   const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
-    client: { watchLink: () => () => {} },
     orders: { status: async () => status, executionHistory },
   } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   stubFetch(({ pathname }) => (pathname === "/api/trading/executions/forensics" ? { body: { date: "20261204", account: "kiwoom:5000000100", items: [] } } : { body: {} }));
@@ -389,7 +385,6 @@ test("증권사가 안 주는 지난 날이 있으면 빈 화면만 두지 않�
     ],
   };
   const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
-    client: { watchLink: () => () => {} },
     orders: { status: async () => status, executionHistory },
   } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   stubFetch(() => ({ body: {} }));

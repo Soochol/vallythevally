@@ -1,5 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useId, useState } from "react";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { ordersRuntime } from "../../orders/start";
@@ -38,15 +38,7 @@ async function appOnlyAccounts(): Promise<readonly OrdersAccount[]> {
 }
 
 function useAppOnlyAccounts(): readonly OrdersAccount[] {
-  const queryClient = useQueryClient();
   const signature = useKeyPresenceStore(accountSignatureOf);
-  useEffect(
-    () =>
-      ordersRuntime()?.client.watchLink((view) => {
-        if (view.link === "open") void queryClient.invalidateQueries({ queryKey: APP_ONLY_ACCOUNTS_KEY });
-      }),
-    [queryClient],
-  );
   return useQuery({ queryKey: [...APP_ONLY_ACCOUNTS_KEY, signature], queryFn: appOnlyAccounts, staleTime: Infinity, retry: false, refetchOnWindowFocus: false }).data ?? NO_ACCOUNTS;
 }
 

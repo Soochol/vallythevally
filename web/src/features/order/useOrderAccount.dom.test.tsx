@@ -12,12 +12,11 @@ import { createTestQueryClient } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { ACCOUNT_SETTLE_LIMIT_MS, useOrderAccount, usePickableOrderAccount } from "./useOrderAccount";
 
-const runtime = vi.hoisted(() => ({ kind: "closed" as "closed" | "none", accounts: [] as OrdersAccount[] }));
+const runtime = vi.hoisted(() => ({ direct: true, accounts: [] as OrdersAccount[] }));
 vi.mock("../../orders/start", () => ({
-  runtimeKindOf: () => runtime.kind,
+  directOrdersEnabled: () => runtime.direct,
   ordersRuntime: () => ({
     orders: { status: async () => ({ state: "on", accountRef: "kiwoom:5000000100", accountTail: "00", message: "", accounts: runtime.accounts }) satisfies OrdersStatus },
-    client: { watchLink: () => () => {} },
   }),
 }));
 
@@ -80,7 +79,7 @@ const engineReadyWithAccountA = () => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  runtime.kind = "closed";
+  runtime.direct = true;
   runtime.accounts = [accountA];
   presence().setEngine("off");
   presence().setVault(VAULT_UNKNOWN);
@@ -94,7 +93,7 @@ afterEach(() => {
 
 describe("주문창 계좌 확정 대기", () => {
   test("직결이 아니면 엔진 계좌를 기다리지 않고 바로 시세 키로 돌아가 고른 계좌를 지운다", async () => {
-    runtime.kind = "none";
+    runtime.direct = false;
     engineStartingWithTwoKeys();
     const { hook, client } = await renderChoice();
     expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "forgetSaved" });

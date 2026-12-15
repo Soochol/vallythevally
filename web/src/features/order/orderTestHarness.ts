@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { vi } from "vitest";
 import { ApiRequestError } from "../../api/http";
 import type { ApiErrorBody } from "../../api/generated/ApiErrorBody";
@@ -7,7 +8,6 @@ import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { Broker } from "../../api/generated/Broker";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
-import type { BrokerAccountRef } from "../../api/generated/contract/BrokerAccountRef";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { SymbolDaySummary } from "../../api/generated/SymbolDaySummary";
 import type { SymbolKrxClose } from "../../api/generated/SymbolKrxClose";
@@ -33,6 +33,7 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { type FundingStore, memoryFunding } from "../../orders/orders";
 import { marginLocked } from "../../orders/order/funds";
 import * as ordersStart from "../../orders/start";
+import * as accountUpdates from "../../orders/useAccountUpdates";
 import { capabilitiesOf } from "../../orders/order/orderCapabilities";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
@@ -365,20 +366,9 @@ export function setupOrderEnv(opts: {
   let statusCount = 0;
   const cmdCounts = { place: 0, modify: 0, cancel: 0 };
   const seenAccounts: string[] = [];
-  const accountWatchers = new Set<(update?: AccountUpdate) => void>();
+  const accountWatchers = new Set<(update: AccountUpdate) => void>();
 
   const runtime = {
-    client: {
-      watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
-        listener({ link: "open", session: null });
-        return () => {};
-      },
-      watch: (_target: BrokerAccountRef, handler: (update?: AccountUpdate) => void) => {
-        accountWatchers.add(handler);
-        return () => void accountWatchers.delete(handler);
-      },
-      watchEvents: () => () => {},
-    },
     orders: {
       capabilitiesOf: (accountRef: string) => {
         const broker: Broker = state.ordersStatus.accounts.find((a) => a.accountRef === accountRef)?.broker ?? "kiwoom";
@@ -546,6 +536,16 @@ export function setupOrderEnv(opts: {
   } as unknown as ordersStart.OrdersRuntime;
 
   vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue(runtime);
+  vi.spyOn(accountUpdates, "useAccountUpdates").mockImplementation((account, onUpdate) => {
+    const latest = useRef(onUpdate);
+    latest.current = onUpdate;
+    useEffect(() => {
+      if (account === null) return;
+      const hear = (update: AccountUpdate) => latest.current(update);
+      accountWatchers.add(hear);
+      return () => void accountWatchers.delete(hear);
+    }, [account]);
+  });
 
   const socket = installMockWebSocket(marketSocket);
 
@@ -566,7 +566,7 @@ export function setupOrderEnv(opts: {
     krxCloseCalls: () => api.calls.filter((c) => c.pathname.endsWith("/krx-close")).length,
     placedBodies: () => placed,
     fundingStore,
-    emitAccountUpdate: (notice?: AccountUpdate) => {
+    emitAccountUpdate: (notice: AccountUpdate = { type: "balance_changed" }) => {
       for (const listener of [...accountWatchers]) listener(notice);
     },
   });

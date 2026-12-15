@@ -42,14 +42,6 @@ const ORDERS_BODY = {
 function installGateway(getStatus = () => ORDERS_BODY) {
   useServerModeStore.setState({ kind: "local" });
   return vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
-    client: {
-      watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
-        listener({ link: "open", session: null });
-        return () => {};
-      },
-      watch: () => () => {},
-      watchEvents: () => () => {},
-    },
     orders: {
       status: async () => getStatus(),
     },

@@ -65,7 +65,6 @@ test("체결가가 없는 알림은 주문가를 체결가처럼 보이지 않�
 });
 
 test("상세가 없는 알림은 상세로 읽지 않는다", () => {
-  expect(detailOf(undefined)).toBeNull();
   expect(detailOf({ type: "order_changed" })).toBeNull();
   expect(detailOf({ type: "balance_changed" })).toBeNull();
 });

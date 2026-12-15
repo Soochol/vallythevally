@@ -11,7 +11,7 @@ import type { EnginePort, EngineReply } from "../feed/enginePort";
 import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
-import { OrderUnanswered } from "./client";
+import { OrderUnanswered } from "./unanswered";
 import type { OrderCaller } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;

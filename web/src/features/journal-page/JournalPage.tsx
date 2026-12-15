@@ -55,7 +55,7 @@ export function JournalPage() {
   const pageTitle = isAnalytics ? "수익 분석" : "매매 복기";
   const publicMode = usePublicMode();
   const demoMode = useJournalStore((s) => s.demoMode);
-  const keyConnected = useHasOrderableAccount(publicMode);
+  const keyConnected = useHasOrderableAccount();
 
   if (publicMode && !keyConnected && !demoMode) {
     return (

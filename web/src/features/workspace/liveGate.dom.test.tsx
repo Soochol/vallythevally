@@ -147,11 +147,6 @@ test("숨긴 주문 창 폴링 훅은 30초 동안 요청 0건을 유지하고 �
   vi.useFakeTimers();
   const counts = { open: 0, commands: 0, executions: 0, orderable: 0, balance: 0, keys: 0 };
   const spy = vi.spyOn(await import("../../orders/start"), "ordersRuntime").mockReturnValue({
-    client: {
-      watchLink: () => () => {},
-      watch: () => () => {},
-      watchEvents: () => () => {},
-    },
     orders: {
       openOrders: async () => { counts.open += 1; return { accountRef: "kiwoom:5000000100", orders: [] }; },
       commands: async () => { counts.commands += 1; return { accountRef: "kiwoom:5000000100", blocked: false, commands: [] }; },

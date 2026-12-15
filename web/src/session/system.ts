@@ -129,13 +129,6 @@ export function useOrdersStatus() {
     lastEngineAccounts.current = engineAccounts;
     void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
   }, [engineAccounts, queryClient]);
-  useEffect(() => {
-    let previous: string | null = null;
-    return ordersRuntime()?.client.watchLink((view) => {
-      if (view.link === "open" && previous !== null && previous !== "open") void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
-      previous = view.link;
-    });
-  }, [queryClient]);
   return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: () => gatewayOrders()?.status() ?? Promise.resolve(DISCONNECTED_ORDERS_STATUS), staleTime: Infinity });
 }
 

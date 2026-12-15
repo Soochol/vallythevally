@@ -95,14 +95,6 @@ test("F17: balanceQuery 캐시가 유지된 상태로 accountOpen이 false->true
   };
 
   const spy = vi.spyOn(await import("../../orders/start"), "ordersRuntime").mockReturnValue({
-    client: {
-      watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
-        listener({ link: "open", session: null });
-        return () => {};
-      },
-      watch: () => () => {},
-      watchEvents: () => () => {},
-    },
     orders: {
       status: async () => ({
         state: accountState,

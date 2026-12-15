@@ -10,16 +10,10 @@ import * as copy from "./copy";
 import { SUNSET_SEEN_STORAGE, SunsetNotice } from "./SunsetNotice";
 
 const enabled = vi.hoisted(() => ({ value: true }));
-const orders = vi.hoisted(() => ({ accounts: [] as unknown[], watchers: new Set<(view: { link: string }) => void>() }));
+const orders = vi.hoisted(() => ({ accounts: [] as unknown[] }));
 vi.mock("../../orders/start", () => ({
   ordersRuntime: () => ({
     orders: { status: async () => ({ accounts: orders.accounts }) },
-    client: {
-      watchLink: (watcher: (view: { link: string }) => void) => {
-        orders.watchers.add(watcher);
-        return () => orders.watchers.delete(watcher);
-      },
-    },
   }),
 }));
 vi.mock("../../feed/direct/config", () => ({ readDirectEnabled: () => enabled.value }));
@@ -33,10 +27,11 @@ const SIGNED_IN = { state: "signed_in" as const, provider: "google" as const, ac
 const account = (keyId: string, broker: "kis" | "kiwoom", alias: string) => ({ keyId, broker, alias, market: false, state: "on", accountRef: null, accountTail: null });
 const KIS = (id: string, alias: string) => account(id, "kis", alias);
 const KIWOOM = account(C, "kiwoom", "시세용");
-const setAccounts = async (accounts: unknown[]) => {
+const setAccounts = async (accounts: ReturnType<typeof account>[]) => {
   orders.accounts = accounts;
   await act(async () => {
-    for (const watcher of [...orders.watchers]) watcher({ link: "open" });
+    useKeyPresenceStore.getState().setEngine("ready");
+    useKeyPresenceStore.getState().receiveKeys([], accounts.map(({ keyId, broker, alias }) => ({ id: keyId, broker, brokerAccount: `${keyId}:${alias}`, alias })));
     await settled();
   });
 };
@@ -55,6 +50,7 @@ beforeEach(() => {
   localStorage.clear();
   useAccountStore.setState({ status: SIGNED_IN });
   orders.accounts = [];
+  useKeyPresenceStore.getState().setEngine("off");
 });
 
 test("직결이 켜져 있고 로그인했고 앱 전용 키가 있으면 별칭과 안내 한 줄이 뜬다", async () => {
