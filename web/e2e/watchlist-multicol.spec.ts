@@ -399,7 +399,7 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
   });
 
-  test("4열 밀집 화면에서 보이는 종목이 120을 넘으면 lease 상한 120을 지키고 초과 종목은 실시간 아님을 표시한다", async ({ page, scenario }) => {
+  test("4열 밀집 화면에서 보이는 종목이 120을 넘어도 보이는 140종목 전체를 lease하고 실시간 아님을 표시하지 않는다", async ({ page, scenario }) => {
     await page.addInitScript((key) => localStorage.setItem(key, "micro"), DENSITY_STORAGE_KEY);
     const codes = makeCodes(140);
     stubSyntheticSymbols(scenario, codes);
@@ -418,17 +418,16 @@ test.describe("관심종목 다열 흐름", () => {
     await pollSaved(() => {
       const watchFrames = scenario.live.messages.filter((frame) => frame.type === "watch");
       return watchFrames[watchFrames.length - 1]?.symbols.length ?? 0;
-    }).toBe(120);
+    }).toBe(140);
 
     const watchFrames = scenario.live.messages.filter((frame) => frame.type === "watch");
     const latestWatch = watchFrames[watchFrames.length - 1]!;
-    expect(latestWatch.symbols.length).toBeLessThanOrEqual(visibleRowCount);
-    expect(latestWatch.symbols.length).toBe(120);
+    expect(latestWatch.symbols.length).toBe(visibleRowCount);
     expect(latestWatch.symbols[0]).toBe(codes[0]);
-    expect(latestWatch.symbols[119]).toBe(codes[119]);
+    expect(latestWatch.symbols[139]).toBe(codes[139]);
 
     await expect(row(page, codes[0]!)).not.toContainText("실시간 아님");
-    await expect(row(page, codes[139]!)).toContainText("실시간 아님");
+    await expect(row(page, codes[139]!)).not.toContainText("실시간 아님");
   });
 
   test("max 밀도에서 고정 2열은 가격 넘침 없이 축소되고 자동 모드는 2열 분할 직후에도 등락률을 유지한다", async ({ page, scenario }) => {

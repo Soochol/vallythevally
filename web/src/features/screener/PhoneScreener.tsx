@@ -10,6 +10,7 @@ const renderPhoneScreenerTable = (props: ScreenerTableSlotProps) => (
   <PhoneResultTable
     screen={props.screen}
     asOf={props.asOf}
+    collectionCompletedAt={props.collectionCompletedAt}
     rows={props.rows}
     selected={props.selected}
     fittedExtra={props.fittedExtra}

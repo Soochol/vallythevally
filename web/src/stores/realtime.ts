@@ -16,7 +16,7 @@ import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
 import type { AccountStatus } from "../api/accountTypes";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
-import type { HubFeed } from "../feed/client";
+import type { HubFeed, SubscribableHub } from "../feed/client";
 import type { DirectEngine } from "../feed/router";
 import { readVaultLocation } from "../vault-client/config";
 import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute } from "../session/restFeeds";
@@ -98,7 +98,7 @@ export function bindPublicWhaleRoute(
 
 export function installPublicMarketRoutes(
   socket: Pick<MarketSocket, "routeFeeds" | "routeBars" | "routeWatch">,
-  fallback: { readonly feeds: FeedRoute; readonly bars: BarRoute; readonly hub: Pick<HubFeed, "subscribe"> | null },
+  fallback: { readonly feeds: FeedRoute; readonly bars: BarRoute; readonly hub: SubscribableHub | null },
   direct: DirectEngine | null,
 ): void {
   socket.routeBars(direct ? directBarRoute(direct, fallback.bars, serverPastBars) : fallback.bars);

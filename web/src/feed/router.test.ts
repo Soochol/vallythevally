@@ -6,10 +6,10 @@ import type { SymbolDaySummary } from "../api/generated/SymbolDaySummary";
 import { daySummaryQuery, DAY_SUMMARY_DIRECT_REFRESH_MS, DAY_SUMMARY_REFRESH_MS, withDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
 import type { BarRoute, FeedRoute } from "./hubRoutes";
-import type { HubEvent, StreamRef } from "./protocol";
+import type { HubEvent, StreamRef, SubscribeOptions } from "./protocol";
 import { directBarRoute, directFeedRoute, directQuoteSource, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
 import { createLightMode, lightAwarePresence } from "./direct/lightMode";
-import { SeatWants } from "./seats";
+import { SeatWants, WANT_PRIORITY } from "./seats";
 import { EngineFeed } from "./direct/engineFeed";
 
 const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: "005930" };
@@ -516,5 +516,26 @@ describe("직결 라우터(quote)", () => {
     r.engineSubs[0]!.handler({ type: "link", stream: QUOTE, live: false, atMs: 20 });
     expect(r.engineSubs[0]!.stopped).toBe(true);
     expect(events.at(-1)).toEqual({ type: "rejected", stream: QUOTE, reason: "not_collected" });
+  });
+
+  test("directQuoteSource는 priority 기본값을 watch로 두고 지정한 priority와 fallback tier를 전달한다", () => {
+    const r = rig();
+    const fallbackSubs: { ref: StreamRef; options: SubscribeOptions | undefined }[] = [];
+    const fallback: Pick<HubFeed, "subscribe"> = {
+      subscribe: (ref, _handler, options) => {
+        fallbackSubs.push({ ref, options });
+        return () => {};
+      },
+    };
+    const source = directQuoteSource(r.engine, fallback, r.clock.deps);
+    source.subscribe({ channel: "quote", venue: "combined", symbol: "000001" }, () => {}, { priority: WANT_PRIORITY.screener, tier: "screener" });
+    source.subscribe({ channel: "quote", venue: "combined", symbol: "000002" }, () => {}, { tier: "watch" });
+    r.engine.wants.add("000003", WANT_PRIORITY.other);
+
+    expect(r.engine.wants.list()).toEqual(["000003", "000002", "000001"]);
+    expect(fallbackSubs.map((sub) => [sub.ref.symbol, sub.options])).toEqual([
+      ["000001", { tier: "screener" }],
+      ["000002", { tier: "watch" }],
+    ]);
   });
 });

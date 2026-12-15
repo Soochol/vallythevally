@@ -37,6 +37,6 @@ const subscribeNothing = (): (() => void) => () => {};
 export function useKeylessRelay(): boolean {
   const relayed = usePublicMode() && relayHubEnabled();
   const direct = useDirectUsable();
-  const gatewayKeyless = useSyncExternalStore(relayed ? subscribe : subscribeNothing, () => relayed && keyless);
+  const gatewayKeyless = useSyncExternalStore(relayed ? subscribe : subscribeNothing, () => relayed && keyless, () => false);
   return gatewayKeyless && !direct;
 }

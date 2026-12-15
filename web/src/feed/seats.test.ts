@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { SEATS_PER_KEY } from "../vault-client/directFeedCopy";
 import { MAX_WANTED_SYMBOLS, SeatWants, WANT_DEBOUNCE_MS, WANT_PRIORITY } from "./seats";
 
 function rig() {
@@ -101,5 +102,53 @@ describe("원하는 종목 목록", () => {
     r.wants.add("TOO-LONG-CODE-XX", WANT_PRIORITY.book);
     r.wants.add("005930", WANT_PRIORITY.book);
     expect(r.wants.list()).toEqual(["005930"]);
+  });
+
+  test("창 10개·관심 150개·조건검색 50개는 창→관심→조건검색 순으로 줄 세워 앞 198개가 직결 좌석을 차지하고 나머지 12개는 조건검색 끝 12개다", () => {
+    const r = rig();
+    const sym = (n: number) => String(n).padStart(6, "0");
+    const windowSymbols = Array.from({ length: 10 }, (_, i) => sym(i));
+    const watchSymbols = Array.from({ length: 150 }, (_, i) => sym(100 + i));
+    const screenerSymbols = Array.from({ length: 50 }, (_, i) => sym(300 + i));
+
+    for (const symbol of screenerSymbols) r.wants.add(symbol, WANT_PRIORITY.screener);
+    for (const symbol of watchSymbols) r.wants.add(symbol, WANT_PRIORITY.watch);
+    const windowPriorities = [WANT_PRIORITY.book, WANT_PRIORITY.trades, WANT_PRIORITY.bars, WANT_PRIORITY.other] as const;
+    windowSymbols.forEach((symbol, index) => r.wants.add(symbol, windowPriorities[index % windowPriorities.length]!));
+
+    const ordered = r.wants.list();
+    expect(ordered).toHaveLength(210);
+    expect(new Set(ordered.slice(0, 10))).toEqual(new Set(windowSymbols));
+    expect(ordered.slice(10, 160)).toEqual(watchSymbols);
+    expect(ordered.slice(160)).toEqual(screenerSymbols);
+
+    const seated = ordered.slice(0, SEATS_PER_KEY);
+    const overflow = ordered.slice(SEATS_PER_KEY);
+    expect(seated).toHaveLength(198);
+    expect(seated.slice(10, 160)).toEqual(watchSymbols);
+    expect(seated.slice(160)).toEqual(screenerSymbols.slice(0, 38));
+    expect(overflow).toEqual(screenerSymbols.slice(38));
+  });
+
+  test("같은 종목이 창·관심·조건검색에 겹치면 창 순위로 1좌석만 차지해 조건검색 종목 하나가 더 198좌석에 들어간다", () => {
+    const r = rig();
+    const sym = (n: number) => String(n).padStart(6, "0");
+    const shared = sym(0);
+    r.wants.add(shared, WANT_PRIORITY.book);
+    r.wants.add(shared, WANT_PRIORITY.trades);
+    r.wants.add(shared, WANT_PRIORITY.bars);
+    r.wants.add(shared, WANT_PRIORITY.watch);
+    r.wants.add(shared, WANT_PRIORITY.screener);
+    for (let i = 1; i < 10; i++) r.wants.add(sym(i), WANT_PRIORITY.other);
+    for (let i = 0; i < 149; i++) r.wants.add(sym(100 + i), WANT_PRIORITY.watch);
+    for (let i = 0; i < 40; i++) r.wants.add(sym(300 + i), WANT_PRIORITY.screener);
+
+    const ordered = r.wants.list();
+    expect(ordered).toHaveLength(199);
+    expect(ordered[0]).toBe(shared);
+    expect(ordered.filter((symbol) => symbol === shared)).toHaveLength(1);
+    const seated = ordered.slice(0, SEATS_PER_KEY);
+    expect(seated).toContain(sym(338));
+    expect(ordered.slice(SEATS_PER_KEY)).toEqual([sym(339)]);
   });
 });

@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { WATCH_LEASE_CAP, WATCH_LEASE_DEBOUNCE_MS } from "./watchColumns";
+import type { LeaseOptions } from "../../stores/quoteBook";
+import { WATCH_LEASE_DEBOUNCE_MS } from "./watchColumns";
 import { WatchLeaseCoordinator, type WatchLeaseTarget } from "./watchLease";
 
 function createFakeTarget() {
   const calls: (readonly SymbolCode[])[] = [];
+  const optionsCalls: (LeaseOptions | undefined)[] = [];
   let active = 0;
   const target: WatchLeaseTarget = {
-    lease(symbols) {
+    lease(symbols, options) {
       calls.push(symbols);
+      optionsCalls.push(options);
       active += 1;
       let released = false;
       return () => {
@@ -18,7 +21,7 @@ function createFakeTarget() {
       };
     },
   };
-  return { target, calls, activeCount: () => active };
+  return { target, calls, optionsCalls, activeCount: () => active };
 }
 
 const makeCodes = (count: number, base = 100_000): SymbolCode[] =>
@@ -41,6 +44,7 @@ describe("WatchLeaseCoordinator", () => {
 
     coordinator.register(win, ["005930", "000660"], false);
     expect(quotes.calls).toEqual([["005930", "000660"]]);
+    expect(quotes.optionsCalls).toEqual([{ tier: "watch" }]);
     expect(quotes.activeCount()).toBe(1);
 
     coordinator.register(win, ["005930", "035420"], false);
@@ -52,6 +56,7 @@ describe("WatchLeaseCoordinator", () => {
 
     vi.advanceTimersByTime(1);
     expect(quotes.calls).toEqual([["005930", "000660"], ["005930", "035720"]]);
+    expect(quotes.optionsCalls).toEqual([{ tier: "watch" }, { tier: "watch" }]);
     expect(quotes.activeCount()).toBe(1);
 
     coordinator.unregister(win);
@@ -59,10 +64,31 @@ describe("WatchLeaseCoordinator", () => {
     expect(coordinator.snapshot().leased).toEqual([]);
   });
 
-  test("여러 관심종목 창의 합을 120개로 자르고 초과 종목만 overflow 구독자에게 알린다", () => {
+  test("기본 WatchLeaseCoordinator는 120종목을 넘어도 잘라내지 않고 watch tier로 전체를 lease한다", () => {
     const quotes = createFakeTarget();
     const micro = createFakeTarget();
-    const coordinator = new WatchLeaseCoordinator(quotes.target, micro.target, WATCH_LEASE_CAP);
+    const coordinator = new WatchLeaseCoordinator(quotes.target, micro.target);
+    const winA = Symbol("winA");
+    const winB = Symbol("winB");
+
+    const codesA = makeCodes(80, 100_000);
+    const codesB = makeCodes(70, 200_000);
+    coordinator.register(winA, codesA, false);
+    coordinator.register(winB, codesB, true);
+
+    expect(coordinator.snapshot().leased).toEqual([...codesA, ...codesB]);
+    expect(coordinator.snapshot().overflow).toEqual([]);
+    expect(coordinator.snapshot().microLeased).toEqual(codesB);
+    expect(quotes.optionsCalls.at(-1)).toEqual({ tier: "watch" });
+
+    coordinator.unregister(winA);
+    coordinator.unregister(winB);
+  });
+
+  test("명시한 cap을 주면 여러 관심종목 창의 합을 그 개수로 자르고 초과 종목만 overflow 구독자에게 알린다", () => {
+    const quotes = createFakeTarget();
+    const micro = createFakeTarget();
+    const coordinator = new WatchLeaseCoordinator(quotes.target, micro.target, 120);
     const winA = Symbol("winA");
     const winB = Symbol("winB");
 

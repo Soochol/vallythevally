@@ -1,6 +1,8 @@
 import { beforeEach, expect, test } from "vitest";
+import { useServerModeStore } from "../api/serverMode";
 import { assertGrouped, DEFAULT_WATCHLISTS, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLISTS } from "../lib/watchlist";
 import { THEME_WATCH_PACKS } from "../lib/watchPacks";
+import { useKeyPresenceStore } from "./keyPresence";
 import { activeWatchlist, windowWatchlist, useWatchlistStore, type WatchlistRemoval } from "./watchlist";
 
 function commit(undo: WatchlistRemoval) {
@@ -9,7 +11,28 @@ function commit(undo: WatchlistRemoval) {
   if (lists) state.load(lists, state.revision + 1);
 }
 
-beforeEach(() => useWatchlistStore.getState().load(DEFAULT_WATCHLISTS));
+function setPublicKeys(count: number) {
+  useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+  const presence = useKeyPresenceStore.getState();
+  presence.setEngine("off");
+  presence.setEngine("ready");
+  const listings = Array.from({ length: count }, (_, i) => ({
+    id: `K${i}`.padEnd(43, "X"),
+    broker: "kiwoom" as const,
+    alias: `계좌${i + 1}`,
+  }));
+  presence.receiveKeys(listings);
+  for (const item of listings) {
+    presence.receiveEvent({ type: "key", key: item.id, view: { type: "ready" } });
+    presence.setOwner(item.id, "owned");
+  }
+}
+
+beforeEach(() => {
+  useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+  useKeyPresenceStore.getState().setEngine("off");
+  useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
+});
 
 test("마지막 목록은 지우지 않는다", () => {
   const before = useWatchlistStore.getState();
@@ -324,9 +347,9 @@ test("이미 목록에 있던 종목의 되돌리기는 그 그룹에서만 뺀�
 test("이미 있거나 그룹이 지워졌으면 편집도 되돌리기도 만들지 않고, 그 뒤의 편집은 되돌리기를 막는다", () => {
   seedGroups();
   const s = useWatchlistStore.getState();
-  expect(s.put(FIRST_WATCHLIST_ID, "000660", "g")).toEqual({ outcome: "already", undo: null });
-  expect(s.put(FIRST_WATCHLIST_ID, "035420", "gone")).toEqual({ outcome: "missing", undo: null });
-  expect(s.put("nope", "035420", "g")).toEqual({ outcome: "missing", undo: null });
+  expect(s.put(FIRST_WATCHLIST_ID, "000660", "g")).toEqual({ outcome: "already", undo: null, cap: null });
+  expect(s.put(FIRST_WATCHLIST_ID, "035420", "gone")).toEqual({ outcome: "missing", undo: null, cap: null });
+  expect(s.put("nope", "035420", "g")).toEqual({ outcome: "missing", undo: null, cap: null });
   expect(useWatchlistStore.getState().revision).toBe(s.revision);
   const { undo } = s.put(FIRST_WATCHLIST_ID, "035420", "g");
   s.addAll(FIRST_WATCHLIST_ID, ["000001"]);
@@ -357,7 +380,7 @@ test("여러 종목을 그룹에 한 번에 넣으면 중복은 건너뛰고 목
       { id: "h", name: "기타", symbols: ["005930"] },
     ],
   });
-  expect(useWatchlistStore.getState().putAll(FIRST_WATCHLIST_ID, ["000660", "035420"], "g")).toEqual({ added: 0, undo: null });
+  expect(useWatchlistStore.getState().putAll(FIRST_WATCHLIST_ID, ["000660", "035420"], "g")).toEqual({ added: 0, blocked: 0, cap: null, undo: null });
   commit(undo!);
   expect(useWatchlistStore.getState().lists[0]).toEqual({
     id: FIRST_WATCHLIST_ID,
@@ -387,7 +410,7 @@ test("새 그룹을 만들며 목록에 없던 종목까지 한 번에 넣고 �
       { id: "ai", name: "AI", symbols: ["000660", "035420"] },
     ],
   });
-  expect(useWatchlistStore.getState().createGroupWithSymbols(FIRST_WATCHLIST_ID, "dup", "AI", ["005930"])).toEqual({ created: false, undo: null });
+  expect(useWatchlistStore.getState().createGroupWithSymbols(FIRST_WATCHLIST_ID, "dup", "AI", ["005930"])).toEqual({ created: false, added: 0, blocked: 0, cap: null, undo: null });
   commit(undo!);
   expect(useWatchlistStore.getState().lists[0]).toEqual({
     id: FIRST_WATCHLIST_ID,
@@ -476,4 +499,71 @@ test("미분류 종목이 있는 문서를 반복해 load해도 '기타' 그룹 
   const second = useWatchlistStore.getState().lists.find((l) => l.id === "L-loose")!;
   expect(second.groups[1]!.id).toBe(looseId);
   expect(second).toBe(first);
+});
+
+test("공개 모드 키 사용자는 사용 가능 키당 198종목 상한을 적용하고 키가 줄어도 기존 종목을 지우지 않는다", () => {
+  const codes250 = Array.from({ length: 250 }, (_, i) => String(i + 1).padStart(6, "0"));
+  const s = useWatchlistStore.getState();
+
+  setPublicKeys(1);
+  const cappedAdd = s.addAll(FIRST_WATCHLIST_ID, codes250);
+  expect(cappedAdd).toEqual({ added: 198, blocked: 52, cap: 198 });
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(198);
+
+  setPublicKeys(2);
+  const growAdd = s.addAll(FIRST_WATCHLIST_ID, codes250);
+  expect(growAdd).toEqual({ added: 52, blocked: 0, cap: 396 });
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
+
+  s.createGroup(FIRST_WATCHLIST_ID, "g2", "보조");
+  setPublicKeys(1);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
+
+  s.load(structuredClone(useWatchlistStore.getState().lists), 200);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
+
+  expect(s.put(FIRST_WATCHLIST_ID, "999999", FIRST_WATCH_GROUP_ID)).toEqual({ outcome: "limit", undo: null, cap: 198 });
+  expect(s.addToNewGroup(FIRST_WATCHLIST_ID, "999999", "g3", "새그룹")).toEqual({ added: false, blocked: true, cap: 198 });
+  expect(s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "g3", "새그룹", ["999999"])).toEqual({
+    created: false,
+    added: 0,
+    blocked: 1,
+    cap: 198,
+    undo: null,
+  });
+  expect(s.duplicate(FIRST_WATCHLIST_ID, "copy-blocked")).toEqual({ blocked: true, cap: 198 });
+  expect(useWatchlistStore.getState().lists).toHaveLength(1);
+
+  const joined = s.put(FIRST_WATCHLIST_ID, "000001", "g2");
+  expect(joined.outcome).toBe("joined");
+  expect(joined.cap).toBe(198);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
+  expect(useWatchlistStore.getState().lists[0]!.groups[1]!.symbols).toEqual(["000001"]);
+
+  s.create("L2", "대상");
+  s.addAll("L2", codes250.slice(0, 198));
+  expect(s.transfer(FIRST_WATCHLIST_ID, "L2", { code: "000250", groupId: FIRST_WATCH_GROUP_ID }, "move")).toEqual({
+    blocked: true,
+    cap: 198,
+  });
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toContain("000250");
+  expect(useWatchlistStore.getState().lists[1]!.symbols).toHaveLength(198);
+
+  for (const code of codes250.slice(197)) s.remove(FIRST_WATCHLIST_ID, code);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(197);
+  const afterTrim = s.put(FIRST_WATCHLIST_ID, "999999", FIRST_WATCH_GROUP_ID);
+  expect(afterTrim.outcome).toBe("added");
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(198);
+});
+
+test("키 없는 공개 모드와 로컬 모드는 198 상한이 없다", () => {
+  const codes250 = Array.from({ length: 250 }, (_, i) => String(i + 1).padStart(6, "0"));
+  setPublicKeys(0);
+  expect(useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, codes250)).toEqual({ added: 250, blocked: 0, cap: null });
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
+
+  useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
+  useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+  expect(useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, codes250)).toEqual({ added: 250, blocked: 0, cap: null });
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
 });

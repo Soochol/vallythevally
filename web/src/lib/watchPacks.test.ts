@@ -4,7 +4,7 @@ import { assertGrouped, createWatchlist } from "./watchlist";
 import { useSelectionStore } from "../stores/selection";
 import { useWatchlistStore } from "../stores/watchlist";
 import { applyWatchPackToList } from "../features/watch/membershipActions";
-import { addWatchPack, DEFAULT_WATCH_PACK, THEME_WATCH_PACKS, WATCH_PACKS } from "./watchPacks";
+import { addWatchPack, addWatchPackResult, DEFAULT_WATCH_PACK, THEME_WATCH_PACKS, WATCH_PACKS } from "./watchPacks";
 
 beforeEach(() => {
   useSelectionStore.setState({ toast: null, toasts: [] });
@@ -68,4 +68,22 @@ test("종목이 있는 목록에 묶음을 더하면 새 그룹을 만들고 중
     { id: "g-semi", name: "반도체", symbols: [...semi.codes] },
   ]);
   assertGrouped(afterSemi);
+});
+
+test("addWatchPack은 symbolCap만큼만 새 종목을 넣고 전부 막히면 목록을 바꾸지 않는다", () => {
+  const empty = createWatchlist("w1", "기본", "g-default");
+  const semi = THEME_WATCH_PACKS.find((pack) => pack.id === "semi")!;
+
+  expect(addWatchPack(empty, semi, "g-semi", 0)).toBe(empty);
+
+  const partial = addWatchPackResult(empty, semi, "g-semi", 2);
+  expect(partial.added).toBe(2);
+  expect(partial.blocked).toBe(semi.codes.length - 2);
+  expect(partial.list.symbols).toEqual(semi.codes.slice(0, 2));
+  expect(partial.list.groups).toEqual([{ id: "g-default", name: "반도체", symbols: semi.codes.slice(0, 2) }]);
+  assertGrouped(partial.list);
+
+  const battery = THEME_WATCH_PACKS.find((pack) => pack.id === "battery")!;
+  const blockedNewGroup = addWatchPackResult(partial.list, battery, "g-bat", 2);
+  expect(blockedNewGroup).toEqual({ list: partial.list, added: 0, blocked: battery.codes.length });
 });

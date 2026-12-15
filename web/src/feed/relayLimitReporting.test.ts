@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { HubFeed } from "./client";
-import type { HubEvent, StreamRef } from "./protocol";
+import type { HubEvent, StreamRef, SubscribeOptions } from "./protocol";
 import { useRelayLimitsStore } from "../stores/relayLimits";
 import { reportRelayLimits } from "./relayLimitReporting";
 
@@ -10,17 +10,22 @@ const QUOTE: StreamRef = { channel: "quote", venue: "combined", symbol: "005930"
 const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
 
 function fakeFeed() {
-  const handlers: { ref: StreamRef; handler: (event: HubEvent) => void; stopped: boolean }[] = [];
-  const feed: Pick<HubFeed, "subscribe"> = {
-    subscribe: (ref, handler) => {
-      const entry = { ref, handler, stopped: false };
+  const handlers: { ref: StreamRef; handler: (event: HubEvent) => void; options: SubscribeOptions | undefined; stopped: boolean }[] = [];
+  let batchCalls = 0;
+  const feed: Pick<HubFeed, "subscribe" | "batch"> = {
+    subscribe: (ref, handler, options) => {
+      const entry = { ref, handler, options, stopped: false };
       handlers.push(entry);
       return () => {
         entry.stopped = true;
       };
     },
+    batch: (run) => {
+      batchCalls++;
+      run();
+    },
   };
-  return { feed, handlers };
+  return { feed, handlers, batchCalls: () => batchCalls };
 }
 
 const reasons = () => useRelayLimitsStore.getState().reasons;
@@ -80,5 +85,17 @@ describe("허브 거절을 종목별 실시간 제한으로 기록한다", () =>
   test("같은 피드는 같은 보고 래퍼를 돌려준다", () => {
     const { feed } = fakeFeed();
     expect(reportRelayLimits(feed)).toBe(reportRelayLimits(feed));
+  });
+
+  test("subscribe 옵션의 tier와 batch를 원본 피드로 그대로 전달한다", () => {
+    const { feed, handlers, batchCalls } = fakeFeed();
+    const reported = reportRelayLimits(feed);
+    reported.batch?.(() => {
+      reported.subscribe(QUOTE, () => {}, { tier: "heatmap" });
+      reported.subscribe(INDEX, () => {}, { tier: "watch" });
+    });
+    expect(batchCalls()).toBe(1);
+    expect(handlers[0]!.options).toEqual({ tier: "heatmap" });
+    expect(handlers[1]!.options).toEqual({ tier: "watch" });
   });
 });

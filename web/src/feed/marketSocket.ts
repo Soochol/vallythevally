@@ -1,6 +1,6 @@
 import type { BarRoute, FeedRoute } from "./hubRoutes";
 import { browserFeedLossDeps, createFeedLossGate, createWhaleLossGate, type FeedLossDeps, type ScreenFeedEvent, type WhaleLossGate } from "./lossGate";
-import type { FeedGapCause } from "./protocol";
+import type { FeedGapCause, QuoteTier } from "./protocol";
 import type { SeriesKey } from "../api/bars";
 import type { ClientMessage } from "../api/generated/ClientMessage";
 import type { Connection } from "../api/connection";
@@ -54,12 +54,12 @@ export interface MarketSocketLike {
   /** 지금 연결 상태로 한 번 부르고, 바뀔 때마다 부른다. */
   watch(listener: (c: Connection) => void): () => void;
   /** 지금 보이는 관심종목 전체, 위에서부터. 마지막 것이 비어 있지 않으면 새 `hello`마다 다시 보낸다. */
-  setWatch(symbols: readonly SymbolCode[], venue: Venue): void;
+  setWatch(symbols: readonly SymbolCode[], venue: Venue, tiers?: ReadonlyMap<SymbolCode, QuoteTier>): void;
   onQuotes(handler: (e: QuoteEvent) => void): () => void;
 }
 
 export interface WatchRoute {
-  watch(symbols: readonly SymbolCode[], venue: Venue, emit: (event: QuoteEvent) => void): void;
+  watch(symbols: readonly SymbolCode[], venue: Venue, emit: (event: QuoteEvent) => void, tiers?: ReadonlyMap<SymbolCode, QuoteTier>): void;
   stop(): void;
 }
 
@@ -133,6 +133,7 @@ export class MarketSocket implements MarketSocketLike {
   private readonly watchers = new Set<(c: Connection) => void>();
   private watchSymbols: SymbolCode[] = [];
   private watchVenue: Venue = "combined";
+  private watchTiers: ReadonlyMap<SymbolCode, QuoteTier> | undefined = undefined;
   private readonly quoteHandlers = new Set<(e: QuoteEvent) => void>();
   private readonly viHandlers = new Set<(e: ViEvent) => void>();
   private readonly whaleHandlers = new Set<(e: WhaleSocketEvent) => void>();
@@ -243,7 +244,7 @@ export class MarketSocket implements MarketSocketLike {
   routeWatch(route: WatchRoute | null): void {
     if (this.watchRoute !== route) this.watchRoute?.stop();
     this.watchRoute = route;
-    route?.watch(this.watchSymbols, this.watchVenue, (event) => this.emitQuotes(event));
+    route?.watch(this.watchSymbols, this.watchVenue, (event) => this.emitQuotes(event), this.watchTiers);
   }
 
   routeVi(route: ViRoute | null): void {
@@ -315,10 +316,11 @@ export class MarketSocket implements MarketSocketLike {
     return () => this.watchers.delete(listener);
   }
 
-  setWatch(symbols: readonly SymbolCode[], venue: Venue): void {
+  setWatch(symbols: readonly SymbolCode[], venue: Venue, tiers?: ReadonlyMap<SymbolCode, QuoteTier>): void {
     this.watchSymbols = [...symbols];
     this.watchVenue = venue;
-    if (this.watchRoute) return this.watchRoute.watch(this.watchSymbols, venue, (event) => this.emitQuotes(event));
+    this.watchTiers = tiers;
+    if (this.watchRoute) return this.watchRoute.watch(this.watchSymbols, venue, (event) => this.emitQuotes(event), tiers);
     if (this.connection.socket === "open") this.sendWatch();
   }
 

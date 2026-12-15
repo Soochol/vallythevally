@@ -6,10 +6,12 @@ import type { QuoteState } from "../api/generated/contract/QuoteState";
 import type { QuoteEvent, WatchRoute } from "./marketSocket";
 import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
-import type { HubFeed } from "./client";
+import type { SubscribableHub } from "./client";
 import { indexBaseCenti } from "./hub";
+import type { HubEvent, QuoteTier } from "./protocol";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { browserRouterDeps, directQuoteSource, type DirectEngine, type RouterDeps } from "./router";
+import { WANT_PRIORITY } from "./seats";
 
 export function indexQuote(symbol: SymbolCode, state: IndexState, fallbackBaseCenti?: number): Quote | null {
   const baseCenti = indexBaseCenti(state, fallbackBaseCenti);
@@ -45,7 +47,7 @@ export function stockQuote(symbol: SymbolCode, state: QuoteState): Quote | null 
 }
 
 export interface PublicWatchRouteOptions {
-  readonly hub: Pick<HubFeed, "subscribe"> | null;
+  readonly hub: SubscribableHub | null;
   readonly direct: DirectEngine | null;
   readonly deps?: RouterDeps;
 }
@@ -53,12 +55,13 @@ export interface PublicWatchRouteOptions {
 interface WatchSlot {
   readonly kind: "index" | "stock";
   readonly code: SymbolCode;
+  tier: QuoteTier;
   stop: (() => void) | null;
 }
 
 export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: PublicWatchRouteOptions): WatchRoute {
   const reportedHub = hub === null ? null : reportRelayLimits(hub);
-  const stockSource = direct !== null ? directQuoteSource(direct, reportedHub, deps) : reportedHub;
+  const directSource = direct !== null ? directQuoteSource(direct, reportedHub, deps) : null;
   const slots = new Map<SymbolCode, WatchSlot>();
   const limitedSet = new Set<SymbolCode>();
   let currentVenue: Venue = "combined";
@@ -125,14 +128,26 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     });
   };
 
+  const subscribeStock = (slot: WatchSlot, handler: (event: HubEvent) => void): (() => void) | null => {
+    const ref = { channel: "quote" as const, venue: "combined" as const, symbol: slot.code };
+    if (slot.tier === "heatmap") {
+      return reportedHub === null ? null : reportedHub.subscribe(ref, handler, { tier: "heatmap" });
+    }
+    if (directSource !== null) {
+      const priority = slot.tier === "screener" ? WANT_PRIORITY.screener : WANT_PRIORITY.watch;
+      return directSource.subscribe(ref, handler, { priority, tier: slot.tier });
+    }
+    return reportedHub === null ? null : reportedHub.subscribe(ref, handler, { tier: slot.tier });
+  };
+
   const openStock = (slot: WatchSlot): void => {
-    if (currentVenue !== "combined" || stockSource === null) {
+    if (currentVenue !== "combined") {
       markLimited(slot.code, true);
       return;
     }
     let syncRejected = false;
     let inSubscribe = true;
-    slot.stop = stockSource.subscribe({ channel: "quote", venue: "combined", symbol: slot.code }, (event) => {
+    const stop = subscribeStock(slot, (event) => {
       if (event.type === "rejected") {
         if (inSubscribe) syncRejected = true;
         markLimited(slot.code, true);
@@ -148,6 +163,11 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       }
     });
     inSubscribe = false;
+    if (stop === null) {
+      markLimited(slot.code, true);
+      return;
+    }
+    slot.stop = stop;
     if (!syncRejected) markLimited(slot.code, false);
   };
 
@@ -156,48 +176,66 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     slot.stop = null;
   };
 
+  const runBatched = (run: () => void): void => {
+    if (hub?.batch) hub.batch(run);
+    else run();
+  };
+
   return {
-    watch: (symbols, venue, emit) => {
+    watch: (symbols, venue, emit, tiers) => {
       currentVenue = venue;
       currentEmit = emit;
       const wanted = new Set<SymbolCode>(symbols);
       batching = true;
       limitedDirty = false;
-
-      for (const [code, slot] of [...slots]) {
-        if (wanted.has(code)) continue;
-        slots.delete(code);
-        closeSlot(slot);
-        markLimited(code, false);
-      }
-
-      for (const code of wanted) {
-        let slot = slots.get(code);
-        if (slot === undefined) {
-          slot = { kind: isIndexCode(code) ? "index" : "stock", code, stop: null };
-          slots.set(code, slot);
-          if (slot.kind === "index") openIndex(slot);
-          else openStock(slot);
-          continue;
-        }
-        if (slot.kind === "stock") {
-          if (currentVenue !== "combined") {
+      try {
+        runBatched(() => {
+          for (const [code, slot] of [...slots]) {
+            if (wanted.has(code)) continue;
+            slots.delete(code);
             closeSlot(slot);
-            markLimited(code, true);
-          } else if (slot.stop === null) {
-            openStock(slot);
+            markLimited(code, false);
           }
-        }
-      }
 
-      batching = false;
-      if (limitedDirty) {
-        limitedDirty = false;
-        emitLimited();
+          for (const code of wanted) {
+            const nextTier: QuoteTier = tiers?.get(code) ?? "watch";
+            let slot = slots.get(code);
+            if (slot === undefined) {
+              slot = { kind: isIndexCode(code) ? "index" : "stock", code, tier: nextTier, stop: null };
+              slots.set(code, slot);
+              if (slot.kind === "index") openIndex(slot);
+              else openStock(slot);
+              continue;
+            }
+            if (slot.kind === "stock") {
+              const tierChanged = slot.tier !== nextTier;
+              slot.tier = nextTier;
+              if (currentVenue !== "combined") {
+                closeSlot(slot);
+                markLimited(code, true);
+              } else if (tierChanged) {
+                const prevStop = slot.stop;
+                slot.stop = null;
+                openStock(slot);
+                prevStop?.();
+              } else if (slot.stop === null) {
+                openStock(slot);
+              }
+            }
+          }
+        });
+      } finally {
+        batching = false;
+        if (limitedDirty) {
+          limitedDirty = false;
+          emitLimited();
+        }
       }
     },
     stop: () => {
-      for (const slot of slots.values()) closeSlot(slot);
+      runBatched(() => {
+        for (const slot of slots.values()) closeSlot(slot);
+      });
       slots.clear();
       limitedSet.clear();
       currentEmit = null;

@@ -5,5 +5,5 @@ import { quoteBook } from "./realtime";
 
 export function useWatchQuote(code: SymbolCode): WatchQuote {
   const subscribe = useCallback((listener: () => void) => quoteBook.subscribe(code, listener), [code]);
-  return useSyncExternalStore(subscribe, () => quoteBook.get(code));
+  return useSyncExternalStore(subscribe, () => quoteBook.get(code), () => quoteBook.get(code));
 }

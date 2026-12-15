@@ -5,6 +5,7 @@ import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
 import type { Connection } from "../api/connection";
 import type { QuoteEvent } from "../feed/marketSocket";
+import type { QuoteTier } from "../feed/protocol";
 import { liveQuoteOf, QuoteBook } from "./quoteBook";
 
 const quote = (symbol: SymbolCode, price: number, source: Quote["source"] = "realtime"): Quote => ({
@@ -28,14 +29,16 @@ interface Fetch {
 function setup() {
   const watches: SymbolCode[][] = [];
   const watchVenues: Venue[] = [];
+  const watchTiers: (ReadonlyMap<SymbolCode, QuoteTier> | undefined)[] = [];
   const fetches: Fetch[] = [];
   let emit: (e: QuoteEvent) => void = () => {};
   let notifyConnection: (c: Connection) => void = () => {};
   const book = new QuoteBook({
     socket: {
-      setWatch: (symbols, venue) => {
+      setWatch: (symbols, venue, tiers) => {
         watches.push([...symbols]);
         watchVenues.push(venue);
+        watchTiers.push(tiers);
       },
       onQuotes: (handler) => {
         emit = handler;
@@ -59,7 +62,7 @@ function setup() {
   const price = (code: SymbolCode) => book.get(code).quote?.price;
   const realtime = (...quotes: Quote[]) => emit({ type: "quotes", venue: "combined", quotes });
   const realtimeIn = (venue: Venue, ...quotes: Quote[]) => emit({ type: "quotes", venue, quotes });
-  return { book, watches, watchVenues, realtimeIn, fetches, price, realtime, emit: (e: QuoteEvent) => emit(e), setConnection: (c: Connection) => notifyConnection(c) };
+  return { book, watches, watchVenues, watchTiers, realtimeIn, fetches, price, realtime, emit: (e: QuoteEvent) => emit(e), setConnection: (c: Connection) => notifyConnection(c) };
 }
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -782,6 +785,48 @@ describe("QuoteBook", () => {
       release();
       book.setVenue("krx");
       expect(fetches).toHaveLength(1);
+    });
+  });
+
+  describe("tier 우선순위와 중복 제거", () => {
+    test("watch(front)→watch→screener→heatmap 순으로 정렬하고 같은 종목은 가장 높은 tier 1개로 합친다", async () => {
+      const { book, watches, watchTiers, fetches } = setup();
+      book.lease(["005930", "000660"], { tier: "heatmap" });
+      book.lease(["000660", "035420"], { tier: "screener" });
+      book.lease(["035420", "005380"], { tier: "watch" });
+      book.lease(["051910"], { front: true });
+      await settle();
+
+      expect(watches).toEqual([["051910", "035420", "005380", "000660", "005930"]]);
+      expect(Object.fromEntries(watchTiers[0]!)).toEqual({
+        "051910": "watch",
+        "035420": "watch",
+        "005380": "watch",
+        "000660": "screener",
+        "005930": "heatmap",
+      });
+      expect(fetches[0]!.symbols).toEqual(["051910", "035420", "005380", "000660", "005930"]);
+    });
+
+    test("종목 순서는 같고 tier만 바뀌어도 setWatch를 다시 호출하고 거래소 변경 시에도 tiers를 유지한다", async () => {
+      const { book, watches, watchTiers, fetches } = setup();
+      const releaseHeat = book.lease(["005930"], { tier: "heatmap" });
+      await settle();
+      expect(Object.fromEntries(watchTiers.at(-1)!)).toEqual({ "005930": "heatmap" });
+
+      const releaseWatch = book.lease(["005930"], { tier: "watch" });
+      await settle();
+      expect(watches).toEqual([["005930"], ["005930"]]);
+      expect(Object.fromEntries(watchTiers.at(-1)!)).toEqual({ "005930": "watch" });
+      expect(fetches).toHaveLength(1);
+
+      book.setVenue("krx");
+      expect(Object.fromEntries(watchTiers.at(-1)!)).toEqual({ "005930": "watch" });
+
+      releaseWatch();
+      await settle();
+      expect(Object.fromEntries(watchTiers.at(-1)!)).toEqual({ "005930": "heatmap" });
+      releaseHeat();
     });
   });
 });

@@ -128,7 +128,13 @@ export function HeatmapPage() {
   const mineThemes = useMemo(() => (displayBoard ? themesFromBoard(displayBoard) : []), [displayBoard]);
   const sections = useMemo(() => heatmapSections(displayBoard?.themes ?? []), [displayBoard]);
   const choices = useMemo((): ThemeChoice[] => sections.map((section) => ({ id: section.key, name: section.title, symbols: section.symbols })), [sections]);
+  const settled = displayBoard !== undefined;
+  const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
+  const leasedCodes = useMemo(
+    () => (zoomedSection !== null ? zoomedSection.symbols : codes),
+    [zoomedSection, codes],
+  );
   const missingCodes = useMemo(() => {
     const known = new Set<SymbolCode>(extraNames.keys());
     for (const section of sections) for (const member of section.theme.members) known.add(member.symbol);
@@ -138,7 +144,7 @@ export function HeatmapPage() {
     }
     return [...unresolved];
   }, [sections, extraNames]);
-  useEffect(() => (codes.length > 0 ? quoteBook.lease(codes) : undefined), [codes]);
+  useEffect(() => (leasedCodes.length > 0 ? quoteBook.lease(leasedCodes, { tier: "heatmap" }) : undefined), [leasedCodes]);
   const infos = useSymbolInfos(missingCodes);
   const nameOf = useMemo(() => {
     const names = new Map(infos.map((info) => [info.code, info.name] as const));
@@ -146,9 +152,6 @@ export function HeatmapPage() {
     for (const section of sections) for (const member of section.theme.members) names.set(member.symbol, member.name);
     return names;
   }, [infos, extraNames, sections]);
-
-  const settled = displayBoard !== undefined;
-  const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
 
   useEffect(() => {
     if (!settled || settings.zoom === null || zoomedSection !== null) return;

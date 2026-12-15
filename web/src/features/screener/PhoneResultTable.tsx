@@ -12,26 +12,75 @@ import {
 } from "../../lib/screener";
 import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
 import { useScreenerStore } from "../../stores/screener";
+import { useWatchQuote } from "../../stores/watchQuote";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { PhoneTable, type PhoneTableColumn } from "../phone-ui/PhoneTable";
 import { PHONE_DENSITY_HEIGHT, PHONE_VIRTUAL_MAX_ROWS, PHONE_VIRTUAL_OVERSCAN } from "../phone-ui/types";
 import { computeVirtualWindow } from "../phone-ui/VirtualList";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import {
+  type ColumnMaxes,
   computeColumnMaxes,
   renderExtraContent,
   renderNameContent,
   renderPriceContent,
   renderRateContent,
+  withLiveScreenerQuote,
 } from "./resultCellHelpers";
 import type { ResultTableDiff } from "./resultDiff";
 import { activeScreenerColumns } from "./ScreenerColumnPicker";
+import { useScreenerWindowLease } from "./screenerLease";
 import "../../styles/screener-live.css";
 
 const FIRST_PAINT_HEIGHT = 640;
 
+const LivePhonePriceCell = memo(function LivePhonePriceCell({
+  row,
+  asOf,
+  collectionCompletedAt,
+}: {
+  readonly row: ScreenerRow;
+  readonly asOf: ScreenerResult["asOf"];
+  readonly collectionCompletedAt: ScreenerResult["collectionCompletedAt"] | undefined;
+}) {
+  const watchQuote = useWatchQuote(row.symbol);
+  return renderPriceContent(withLiveScreenerQuote(row, watchQuote, collectionCompletedAt), asOf);
+});
+
+const LivePhoneRateCell = memo(function LivePhoneRateCell({
+  row,
+  collectionCompletedAt,
+}: {
+  readonly row: ScreenerRow;
+  readonly collectionCompletedAt: ScreenerResult["collectionCompletedAt"] | undefined;
+}) {
+  const watchQuote = useWatchQuote(row.symbol);
+  return renderRateContent(withLiveScreenerQuote(row, watchQuote, collectionCompletedAt));
+});
+
+const LivePhoneTradedCell = memo(function LivePhoneTradedCell({
+  row,
+  screen,
+  asOf,
+  collectionCompletedAt,
+  showBars,
+  maxes,
+}: {
+  readonly row: ScreenerRow;
+  readonly screen: Screen;
+  readonly asOf: ScreenerResult["asOf"];
+  readonly collectionCompletedAt: ScreenerResult["collectionCompletedAt"] | undefined;
+  readonly showBars: boolean;
+  readonly maxes: ColumnMaxes;
+}) {
+  const watchQuote = useWatchQuote(row.symbol);
+  return renderExtraContent("tradedMillionWon", withLiveScreenerQuote(row, watchQuote, collectionCompletedAt), screen, asOf, showBars, maxes, true);
+});
+
 export interface PhoneResultTableProps {
   readonly screen: Screen;
   readonly asOf: ScreenerResult["asOf"];
+  readonly collectionCompletedAt?: ScreenerResult["collectionCompletedAt"];
   readonly rows: readonly ScreenerRow[];
   readonly selected: SymbolCode | null;
   readonly fittedExtra?: readonly ScreenerExtraColumn[];
@@ -45,6 +94,7 @@ export interface PhoneResultTableProps {
 export const PhoneResultTable = memo(function PhoneResultTable({
   screen,
   asOf,
+  collectionCompletedAt,
   rows,
   selected,
   fittedExtra,
@@ -157,7 +207,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       align: "right",
       numeric: true,
       sortable: true,
-      render: (row) => renderPriceContent(row, asOf),
+      render: (row) => <LivePhonePriceCell row={row} asOf={asOf} collectionCompletedAt={collectionCompletedAt} />,
     };
     const rateCol: PhoneTableColumn<ScreenerRow, ResultSortKey> = {
       key: "changeRate",
@@ -165,7 +215,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       align: "right",
       numeric: true,
       sortable: true,
-      render: (row) => renderRateContent(row),
+      render: (row) => <LivePhoneRateCell row={row} collectionCompletedAt={collectionCompletedAt} />,
     };
     const extraCols: PhoneTableColumn<ScreenerRow, ResultSortKey>[] = activeExtra.map((col) => ({
       key: col,
@@ -173,10 +223,22 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       align: "right",
       numeric: true,
       sortable: true,
-      render: (row) => renderExtraContent(col, row, screen, asOf, showBars, maxes, true),
+      render: (row) =>
+        col === "tradedMillionWon" ? (
+          <LivePhoneTradedCell
+            row={row}
+            screen={screen}
+            asOf={asOf}
+            collectionCompletedAt={collectionCompletedAt}
+            showBars={showBars}
+            maxes={maxes}
+          />
+        ) : (
+          renderExtraContent(col, row, screen, asOf, showBars, maxes, true)
+        ),
     }));
     return [nameCol, priceCol, rateCol, ...extraCols];
-  }, [activeExtra, asOf, diff, isMinuteResult, maxes, screen, showBars]);
+  }, [activeExtra, asOf, collectionCompletedAt, diff, isMinuteResult, maxes, screen, showBars]);
 
   const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
   const windowRange = computeVirtualWindow({
@@ -190,6 +252,13 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   const topSpacer = windowRange.offsetY;
   const bottomSpacer = Math.max(0, rows.length - windowRange.end) * phoneRowHeight;
   const visibleRows = rows.slice(windowRange.start, windowRange.end);
+
+  const leasedSymbols = useMemo(
+    () => rows.slice(windowRange.visibleStart, windowRange.visibleEnd).map((row) => row.symbol),
+    [rows, windowRange.visibleStart, windowRange.visibleEnd],
+  );
+  const windowVisible = useWindowVisible();
+  useScreenerWindowLease(windowVisible && leasedSymbols.length > 0, leasedSymbols);
 
   return (
     <div data-phone-screener-table="true" className="flex min-h-0 flex-1 flex-col">

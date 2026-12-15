@@ -1,10 +1,12 @@
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
+import type { WatchQuote } from "../../stores/quoteBook";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import { matchedDateText, type ScreenerExtraColumn } from "../../lib/screener";
 import { ClockIcon } from "../../ui/icons";
 import { PriceText, RateBadge, SymbolName } from "../list/listRow";
+import { NotRealtimeBadge } from "../relay-limits/NotRealtimeBadge";
 
 export interface ColumnMaxes {
   readonly traded: number;
@@ -47,14 +49,35 @@ export function barWidthPct(value: number, maxAbs: number): number {
   return Math.max(4, Math.min(100, Math.round((Math.abs(value) / maxAbs) * 100)));
 }
 
+export function withLiveScreenerQuote(
+  row: ScreenerRow,
+  watchQuote: WatchQuote,
+  collectionCompletedAt: number | undefined,
+): ScreenerRow {
+  const { quote, stale } = watchQuote;
+  if (quote === undefined) return row;
+  const isLiveSource = quote.source === "realtime" || quote.source === "expected";
+  const accepted = collectionCompletedAt !== undefined
+    ? isLiveSource
+      ? !stale && quote.t >= collectionCompletedAt
+      : quote.t > collectionCompletedAt
+    : !stale && isLiveSource;
+  if (!accepted) return row;
+  return {
+    ...row,
+    close: quote.price,
+    changeRate: quote.changeRate,
+    tradedMillionWon: quote.tradedMillionWon ?? row.tradedMillionWon,
+  };
+}
+
 export function renderNameContent(row: ScreenerRow, showNewBadge: boolean) {
-  return showNewBadge ? (
+  return (
     <span className="flex min-w-0 items-center gap-1">
       <SymbolName name={row.name} code={row.symbol} />
-      <span data-new-badge className="scr-new-badge">신규</span>
+      {showNewBadge && <span data-new-badge className="scr-new-badge">신규</span>}
+      <NotRealtimeBadge code={row.symbol} />
     </span>
-  ) : (
-    <SymbolName name={row.name} code={row.symbol} />
   );
 }
 

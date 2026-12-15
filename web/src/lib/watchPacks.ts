@@ -56,12 +56,36 @@ export const THEME_WATCH_PACKS: readonly WatchPack[] = Object.freeze([
 ]);
 
 export const WATCH_PACKS: readonly WatchPack[] = Object.freeze([DEFAULT_WATCH_PACK, ...THEME_WATCH_PACKS]);
-export function addWatchPack(list: Watchlist, pack: WatchPack, groupId: string): Watchlist {
+export interface WatchPackResult {
+  readonly list: Watchlist;
+  readonly added: number;
+  readonly blocked: number;
+}
+
+export function addWatchPackResult(
+  list: Watchlist,
+  pack: WatchPack,
+  groupId: string,
+  symbolCap: number | null = null,
+): WatchPackResult {
   const existing = list.groups.find((group) => group.name === pack.name);
-  if (existing) return putSymbols(list, pack.codes, existing.id).list;
+  if (existing) return putSymbols(list, pack.codes, existing.id, symbolCap);
   if (list.groups.length === 1 && list.groups[0]!.symbols.length === 0) {
     const only = list.groups[0]!;
-    return putSymbols(renameGroup(list, only.id, pack.name), pack.codes, only.id).list;
+    const renamed = renameGroup(list, only.id, pack.name);
+    const result = putSymbols(renamed, pack.codes, only.id, symbolCap);
+    if (result.added === 0 && result.blocked > 0) return { list, added: 0, blocked: result.blocked };
+    return result;
   }
-  return createGroupWithSymbols(list, groupId, pack.name, pack.codes).list;
+  const result = createGroupWithSymbols(list, groupId, pack.name, pack.codes, symbolCap);
+  return { list: result.list, added: result.added, blocked: result.blocked };
+}
+
+export function addWatchPack(
+  list: Watchlist,
+  pack: WatchPack,
+  groupId: string,
+  symbolCap: number | null = null,
+): Watchlist {
+  return addWatchPackResult(list, pack, groupId, symbolCap).list;
 }

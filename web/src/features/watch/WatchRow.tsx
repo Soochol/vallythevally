@@ -15,7 +15,7 @@ import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "./groupActions";
-import { removeSymbolFromWatchlist } from "./membershipActions";
+import { removeSymbolFromWatchlist, transferWatchSymbolWithToast } from "./membershipActions";
 import { QuoteCells, quoteCellIds } from "./QuoteCells";
 import { NotRealtimeBadge } from "../relay-limits/NotRealtimeBadge";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
@@ -346,12 +346,8 @@ function transferItems(
   others: readonly Watchlist[],
   pickGroup: (listId: string, how: Transfer) => void,
 ): MenuItem[] {
-  const { code } = row;
   const send = (to: Watchlist, how: Transfer) => {
-    const { showToast } = useSelectionStore.getState();
-    if (to.symbols.includes(code) && how === "copy") return showToast(`${name}은 이미 ${to.name}에 있습니다`);
-    useWatchlistStore.getState().transfer(list.id, to.id, row, how);
-    showToast(`${how === "move" ? "옮겼습니다" : "복사했습니다"}: ${name} → ${to.name}`);
+    transferWatchSymbolWithToast(list.id, to, row, name, how);
   };
   const itemFor = (to: Watchlist, how: Transfer): MenuItem =>
     to.groups.length > 1
@@ -375,17 +371,6 @@ function transferGroupItems(
   onBack: () => void,
 ): MenuItem[] {
   const { code } = row;
-  const verb = how === "move" ? "옮겼습니다" : "복사했습니다";
-  const sendToGroup = (groupId: string, groupName: string) => {
-    const { showToast } = useSelectionStore.getState();
-    const target = to.groups.find((g) => g.id === groupId);
-    if (target?.symbols.includes(code) && how === "copy") {
-      showToast(`${name}은 이미 ${to.name} · ${groupName}에 있습니다`);
-      return;
-    }
-    useWatchlistStore.getState().transfer(list.id, to.id, row, how, groupId);
-    showToast(`${verb}: ${name} → ${to.name} · ${groupName}`);
-  };
   return [
     { kind: "action", label: "뒤로", keepOpen: true, onSelect: onBack },
     { kind: "separator" },
@@ -396,7 +381,7 @@ function transferGroupItems(
         kind: "action",
         label: g.name,
         hint: present ? "이미 있음" : `${g.symbols.length}`,
-        onSelect: () => sendToGroup(g.id, g.name),
+        onSelect: () => transferWatchSymbolWithToast(list.id, to, row, name, how, { id: g.id, name: g.name }),
       };
     }),
   ];

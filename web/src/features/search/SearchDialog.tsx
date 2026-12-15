@@ -15,8 +15,10 @@ import {
   windowName,
 } from "../../stores/layout";
 import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
+import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { putSymbolWithToast } from "../watch/groupActions";
 import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { useSendSymbol } from "../pages/sendSymbol";
@@ -67,6 +69,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const lists = useWatchlistStore((s) => s.lists);
   const putTarget = useSelectionStore((s) => s.putTarget);
   const watchlist = (purpose === "watch" ? lists.find((l) => l.id === putTarget?.listId) : undefined) ?? activeList;
+  const watchCap = useWatchlistSymbolCap();
   const watch = useSymbolInfos(watchlist.symbols);
   const recent = useSymbolInfos(useUiStore((s) => s.prefs.recentSymbols));
   const surface = useWorkspaceSurface();
@@ -234,6 +237,11 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
           >
             고정 해제 후 변경
           </button>
+        </div>
+      )}
+      {purpose === "watch" && watchCap !== null && watchlist.symbols.length >= watchCap && (
+        <div role="status" data-testid="search-watch-cap-notice" className="flex-none bg-[var(--warning-soft)] px-4 py-1 text-xs text-warning">
+          {watchlist.symbols.length > watchCap ? watchlistOverCapNotice(watchCap) : watchlistAtCapNotice(watchCap)}
         </div>
       )}
       <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-accent phone-land:py-1">
