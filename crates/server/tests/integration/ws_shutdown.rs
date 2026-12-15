@@ -35,11 +35,9 @@ async fn setup_ws_fixture() -> WsFixture {
 async fn setup_ws_fixture_with(startup: SystemStartup) -> WsFixture {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("vally.db");
-    let screener_path = dir.path().join("screener.duckdb");
     support::template_db::seed_vally_db(&db_path);
-    support::template_db::seed_screener_duckdb(&screener_path);
     let db = AppDb::open(&db_path).await.unwrap();
-    let screener_store = Store::open(&screener_path).unwrap();
+    let screener_store = Store::pending_read_only(std::path::PathBuf::new(), 1);
     let transport = support::ScriptedTransport::new();
     let clock = Clock::system();
     let rest = KiwoomRest::new(

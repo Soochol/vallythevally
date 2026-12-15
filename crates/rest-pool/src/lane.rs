@@ -37,6 +37,12 @@ impl Lane {
         Lane { name: spec.name, rest, source: Mutex::new(TokenSource { watch, last_error: None }) }
     }
 
+    pub(crate) fn new_unpaced(spec: LaneSpec, transport: Arc<dyn Transport>, clock: Clock) -> Lane {
+        let rest = KiwoomRest::with_send_spacing(transport, KiwoomAuth::keyless(None), clock, std::time::Duration::ZERO);
+        let watch = TokenFileWatch::new(spec.token_path, spec.credential);
+        Lane { name: spec.name, rest, source: Mutex::new(TokenSource { watch, last_error: None }) }
+    }
+
     pub(crate) fn refresh(&self, now: KstTime) -> Option<bool> {
         let mut source = self.source.lock().expect("토큰 감시 잠금");
         let polled = source.watch.poll();

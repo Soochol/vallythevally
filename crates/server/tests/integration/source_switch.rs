@@ -188,7 +188,8 @@ impl Env {
     }
 
     fn spawn(&self, kiwoom: &ScriptedTransport, kis: &Arc<FakeKis>, peer: &KisPeer, extra: &[(&str, &str)]) -> Server {
-        let overrides: Vec<(&str, &std::ffi::OsStr)> = extra.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
+        let mut overrides: Vec<(&str, &std::ffi::OsStr)> = vec![("VALLY_SCREENER_MODE", std::ffi::OsStr::new("copy"))];
+        overrides.extend(extra.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))));
         let parts = KisFeedParts { connect: peer.connect(), master: Arc::new(FakeMaster) };
         Server::spawn_with_kis_feed(kiwoom, Some(kis.clone()), Some(parts), &self.lock, &self.dist, &overrides)
     }
@@ -201,7 +202,7 @@ struct Client {
 
 impl Client {
     async fn of(server: &Server) -> Client {
-        Client { base: format!("http://{}", server.addr().await), http: reqwest::Client::new() }
+        Client { base: format!("http://{}", server.addr().await), http: common::http_client() }
     }
 
     async fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {
@@ -352,7 +353,7 @@ async fn a_kiwoom_chart_answer_that_lands_after_the_switch_is_not_kept_in_the_ba
     client.until_key_state("env-kis", "connected").await;
     let held = kiwoom.hold("키움 일봉", |call| call.api_id == "ka10081");
     let slow = tokio::spawn({
-        let client = Client { base: client.base.clone(), http: reqwest::Client::new() };
+        let client = Client { base: client.base.clone(), http: common::http_client() };
         async move { client.daily_closes().await }
     });
     held.arrived().await;
@@ -599,7 +600,7 @@ async fn a_symbol_list_that_arrives_after_switching_away_and_back_is_requested_a
     client.choose_source("env-kis").await;
     until("한투 마스터 목록", || async { symbol_found(&client, "247540").await.then_some(()) }).await;
     let switching_back = tokio::spawn({
-        let client = Client { base: client.base.clone(), http: reqwest::Client::new() };
+        let client = Client { base: client.base.clone(), http: common::http_client() };
         async move { client.choose_source("env").await }
     });
     until("키움 공급원으로 되돌리는 전환이 한투 구독을 내림", || async { peer.registered().is_empty().then_some(()) }).await;
@@ -620,7 +621,7 @@ async fn update_screener(client: &Client) -> (u16, Value) {
 #[tokio::test]
 async fn the_screener_update_is_refused_while_no_kiwoom_key_is_connected_whatever_the_reason() {
     let (kiwoom, kis, peer, env) = (ScriptedTransport::new(), FakeKis::new(), KisPeer::default(), Env::new());
-    let mut extra = vec![NO_KIWOOM_KEY, START];
+    let mut extra = vec![NO_KIWOOM_KEY, START, ("VALLY_SCREENER_MODE", "writer")];
     extra.extend(KIS_ENV);
     let server = env.spawn(&kiwoom, &kis, &peer, &extra);
     let client = Client::of(&server).await;
@@ -732,7 +733,7 @@ async fn a_kiwoom_quote_answer_that_lands_after_the_switch_is_not_kept_in_the_he
     heatmap_themes(&client).await;
     let held = kiwoom.hold("키움 현재가", |call| call.api_id == "ka10095");
     let slow = tokio::spawn({
-        let client = Client { base: client.base.clone(), http: reqwest::Client::new() };
+        let client = Client { base: client.base.clone(), http: common::http_client() };
         async move { board_rate(&client).await }
     });
     held.arrived().await;
@@ -770,7 +771,7 @@ async fn a_kiwoom_minute_answer_that_lands_after_the_switch_is_not_kept_in_the_h
     kiwoom_minutes(&kiwoom, server.clock().now().kst_date());
     let held = kiwoom.hold("키움 분봉", |call| call.api_id == "ka10080");
     let slow = tokio::spawn({
-        let client = Client { base: client.base.clone(), http: reqwest::Client::new() };
+        let client = Client { base: client.base.clone(), http: common::http_client() };
         async move { flow_points(&client).await }
     });
     held.arrived().await;

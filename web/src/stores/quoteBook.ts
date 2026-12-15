@@ -122,6 +122,24 @@ export class QuoteBook {
     this.loadPrimes();
   }
 
+  clear(): void {
+    this.leases.clear();
+    this.venue = "combined";
+    this.watched = [];
+    this.frontSymbols = new Set();
+    this.entries = new Map();
+    this.lastEntry = 0;
+    this.serverLimited = new Set();
+    this.primes.clear();
+    this.primeAsked = new Set();
+    this.scheduled = false;
+    this.live = true;
+    for (const code of [...this.rows.keys()]) {
+      if (this.rows.delete(code)) this.notify(code);
+    }
+    this.listeners.clear();
+  }
+
   get(code: SymbolCode): WatchQuote {
     return this.rows.get(code) ?? EMPTY;
   }

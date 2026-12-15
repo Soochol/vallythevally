@@ -616,12 +616,16 @@ impl Inner {
         id: u64,
         failure: Failure,
     ) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError, PendingAuthBlock)> {
+        #[cfg(any(test, feature = "testing"))]
+        let confirm_delay = q.retry_delay_override.unwrap_or(CONFIRM_DELAY);
+        #[cfg(not(any(test, feature = "testing")))]
+        let confirm_delay = CONFIRM_DELAY;
         let job = q.jobs.get_mut(&id).expect("send_market이 확인했다");
         match q.down.seen_down(failure.api_id(), job.confirming, Instant::now()) {
             DownVerdict::AskAgain if job.sends < job.priority.send_budget() => {
                 tracing::warn!(api_id = failure.api_id().as_str(), "{failure}. 한 번뿐이라 관문을 닫지 않고 잠시 뒤 다시 보냅니다");
                 job.confirming = true;
-                self.requeue_after(job, id, CONFIRM_DELAY);
+                self.requeue_after(job, id, confirm_delay);
                 None
             }
             DownVerdict::AskAgain | DownVerdict::ThisRequest => {
@@ -652,6 +656,8 @@ impl Inner {
             Category::InvalidRequest | Category::BatchLimit => tracing::error!(api_id, "{failure}. 우리 코드의 버그입니다"),
             _ => {}
         }
+        #[cfg(any(test, feature = "testing"))]
+        let retry_delay_override = q.retry_delay_override;
         let job = q.jobs.get_mut(&id).expect("send_market이 확인했다");
         if failure.policy().stop.waits_for_second_answer() {
             return self.confirm_down(q, id, failure);
@@ -676,7 +682,11 @@ impl Inner {
                 return Self::finish_or_defer_halt(q, id, KiwoomError::Stopped(failure), pending_halt);
             }
             Retry::Backoff => {
-                if let Some(&delay) = job.priority.retry_delays().get(job.transport_failures) {
+                if let Some(&default_delay) = job.priority.retry_delays().get(job.transport_failures) {
+                    #[cfg(any(test, feature = "testing"))]
+                    let delay = retry_delay_override.unwrap_or(default_delay);
+                    #[cfg(not(any(test, feature = "testing")))]
+                    let delay = default_delay;
                     job.transport_failures += 1;
                     self.requeue_after(job, id, delay);
                     return None;

@@ -67,9 +67,9 @@ impl Api {
         let fake = ScriptedTransport::new();
         fake.set_krx_market(market());
         let tmp = tempfile::tempdir().unwrap();
-        let server = Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), tmp.path(), &[("VALLY_CLOCK_START", OsStr::new(clock))]);
+        let server = Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), tmp.path(), &[("VALLY_CLOCK_START", OsStr::new(clock)), ("VALLY_SCREENER_MODE", OsStr::new("copy"))]);
         let base = format!("http://{}", server.addr().await);
-        Api { server, fake, client: reqwest::Client::new(), base, _tmp: tmp }
+        Api { server, fake, client: common::http_client(), base, _tmp: tmp }
     }
 
     async fn get(&self, path: &str) -> (u16, Value) {

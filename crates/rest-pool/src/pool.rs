@@ -119,15 +119,6 @@ enum Share {
     Shared,
 }
 
-impl Share {
-    fn sent_at(self, asked: Priority) -> Priority {
-        match self {
-            Share::Shared => Priority::ScreenBulk,
-            Share::Screen => asked,
-        }
-    }
-}
-
 enum Refusal {
     Pool(PoolError),
     SharedFull,
@@ -162,6 +153,15 @@ enum Sent<T> {
 impl RestPool {
     pub fn new(specs: Vec<LaneSpec>, transport: Arc<dyn Transport>, clock: Clock, settings: PoolSettings) -> RestPool {
         let lanes: Vec<Lane> = specs.into_iter().map(|spec| Lane::new(spec, transport.clone(), clock.clone(), settings.total_per_second)).collect();
+        Self::from_lanes(lanes, clock, settings)
+    }
+
+    pub fn unpaced(specs: Vec<LaneSpec>, transport: Arc<dyn Transport>, clock: Clock, settings: PoolSettings) -> RestPool {
+        let lanes: Vec<Lane> = specs.into_iter().map(|spec| Lane::new_unpaced(spec, transport.clone(), clock.clone())).collect();
+        Self::from_lanes(lanes, clock, settings)
+    }
+
+    fn from_lanes(lanes: Vec<Lane>, clock: Clock, settings: PoolSettings) -> RestPool {
         let states = lanes.iter().map(|_| LaneState { in_flight: 0, shared_in_flight: 0, breaker: Breaker::new() }).collect();
         let shared_guarantee = settings.shared_guarantee(lanes.len());
         RestPool { lanes, shared: Mutex::new(Lanes { states, cursor: 0, shared_in_flight: 0 }), clock, max_in_flight: settings.max_in_flight_per_lane.max(1), shared_guarantee, freed: Notify::new(), halted: watch::channel(false).0 }
@@ -367,7 +367,7 @@ impl RestPool {
 
     async fn send<R: MarketRequest>(&self, reservation: Reservation<'_>, req: &R, cont: Option<&ContKey>, priority: Priority, scope: MergeScope) -> Sent<Page<R::Response>> {
         let lane = &self.lanes[reservation.index];
-        let result = lane.rest.call(req, cont, reservation.share.sent_at(priority), scope).await;
+        let result = lane.rest.call(req, cont, priority, scope).await;
         let outcome = Outcome::of(result.as_ref().map(|_| ()));
         let now = self.clock.now();
         let after = self.update_breaker(reservation.index, now, |breaker| breaker.record(outcome, now));
@@ -420,12 +420,6 @@ mod tests {
         assert_eq!(settings.shared_guarantee(10), 12, "10차선 × 8칸의 15%");
         assert_eq!(settings.shared_guarantee(1), 2);
         assert_eq!(PoolSettings { shared_percent: 0, ..settings }.shared_guarantee(10), 1, "공용 요청이 끝없이 기다리지 않게 적어도 한 칸");
-    }
-
-    #[test]
-    fn shared_work_rides_at_screen_bulk_priority() {
-        assert_eq!(Share::Shared.sent_at(Priority::Background), Priority::ScreenBulk);
-        assert_eq!(Share::Screen.sent_at(Priority::Screen), Priority::Screen);
     }
 
     struct UnusedTransport;
@@ -519,7 +513,7 @@ mod tests {
         LaneSpec { name: name.to_owned(), token_path, credential }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn call_on_returns_lane_lost_on_daily_limit_when_sibling_open_and_cooling_when_all_daily_limited() {
         let root = tempfile::tempdir().unwrap();
         let now = KstTime::from_unix(1_796_000_000);
@@ -575,7 +569,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn concurrent_in_flight_answer_after_daily_limit_keeps_call_on_returning_lane_lost() {
         let root = tempfile::tempdir().unwrap();
         let now = KstTime::from_unix(1_796_000_000);

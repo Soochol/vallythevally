@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { OrdersClient } from "./client";
 import { CLOSED_OUTCOME, closedWorkerLink, closedPageLife } from "./closed";
-import { ordersRuntime, runtimeKindOf } from "./start";
+import { ordersRuntime, resetOrdersRuntime, runtimeKindOf } from "./start";
 
 const doc = (metas: Record<string, string>): Pick<Document, "querySelector"> => ({
   querySelector: ((selector: string) => {
@@ -13,7 +13,11 @@ const doc = (metas: Record<string, string>): Pick<Document, "querySelector"> => 
 const GATEWAY = "wss://gw.example/ws";
 const VAULT = "https://vault.example/";
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => resetOrdersRuntime());
+afterEach(() => {
+  resetOrdersRuntime();
+  vi.unstubAllGlobals();
+});
 
 describe("게이트웨이 런타임 종류", () => {
   test("tikk-gw meta가 있어도 게이트웨이 런타임을 띄우지 않는다", () => {

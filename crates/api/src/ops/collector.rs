@@ -20,7 +20,6 @@ use crate::error::ApiError;
 
 pub const OPS_COLLECTOR_STATUS_CACHE_MS: i64 = 5_000;
 pub const OPS_COLLECTOR_FILES_CACHE_MS: i64 = 30_000;
-const SOCKET_TIMEOUT: Duration = Duration::from_secs(2);
 const FAILURE_CACHE_MS: i64 = 5_000;
 
 struct Unavailable {
@@ -31,18 +30,20 @@ struct Unavailable {
 struct Reused<T> {
     flight: SingleFlight<Result<T, CollectorAskFailure>>,
     ttl_ms: i64,
+    timeout: Duration,
 }
 
 impl<T: Clone + Send + Sync + 'static> Reused<T> {
-    fn for_ms(ttl_ms: i64) -> Self {
-        Self { flight: SingleFlight::new(), ttl_ms }
+    fn for_ms(ttl_ms: i64, timeout: Duration) -> Self {
+        Self { flight: SingleFlight::new(), ttl_ms, timeout }
     }
 
     async fn get(&self, clock: &dyn Clock, read: impl Future<Output = Result<T, CollectorAskFailure>> + Send + 'static) -> Result<T, Unavailable> {
         let now_ms = clock.now_ms();
         let ttl_ms = self.ttl_ms;
+        let timeout = self.timeout;
         let lifetime = move |answer: &Result<T, CollectorAskFailure>| if answer.is_ok() { ttl_ms } else { FAILURE_CACHE_MS };
-        let read = async move { tokio::time::timeout(SOCKET_TIMEOUT, read).await.unwrap_or(Err(CollectorAskFailure::Silent)) };
+        let read = async move { tokio::time::timeout(timeout, read).await.unwrap_or(Err(CollectorAskFailure::Silent)) };
         let (read_at_ms, answer) = self.flight.get(now_ms, lifetime, read).await.unwrap_or((now_ms, Err(CollectorAskFailure::Silent)));
         let retry_at_ms = read_at_ms + lifetime(&answer);
         answer.map_err(|failure| Unavailable { failure, retry_at_ms })
@@ -57,12 +58,12 @@ pub(super) struct CollectorViews {
 }
 
 impl CollectorViews {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(socket_timeout: Duration) -> Self {
         Self {
-            status: Reused::for_ms(OPS_COLLECTOR_STATUS_CACHE_MS),
+            status: Reused::for_ms(OPS_COLLECTOR_STATUS_CACHE_MS, socket_timeout),
             last_seen: Mutex::new(None),
-            coverage: Reused::for_ms(OPS_COLLECTOR_FILES_CACHE_MS),
-            disk: Reused::for_ms(OPS_COLLECTOR_FILES_CACHE_MS),
+            coverage: Reused::for_ms(OPS_COLLECTOR_FILES_CACHE_MS, socket_timeout),
+            disk: Reused::for_ms(OPS_COLLECTOR_FILES_CACHE_MS, socket_timeout),
         }
     }
 

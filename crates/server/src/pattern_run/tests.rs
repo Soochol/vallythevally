@@ -861,8 +861,8 @@ async fn validation_and_not_found_errors_return_expected_codes() {
 #[tokio::test]
 async fn http_route_enforces_public_login_empty_store_and_filter_schema() {
     let dir = tempfile::tempdir().unwrap();
-    let db = crate::db::AppDb::open(&dir.path().join("vally.db")).await.unwrap();
-    let store = Store::open(&dir.path().join("empty.duckdb")).unwrap();
+    let db = crate::db::AppDb::test_at(&dir.path().join("vally.db")).await;
+    let store = Store::open_with_threads(&dir.path().join("empty.duckdb"), 1).unwrap();
     let clock = crate::clock::Clock::system();
     let symbols = Arc::new(crate::symbols::SymbolDirectory::default());
     let transport: Arc<dyn crate::kiwoom::transport::Transport> = Arc::new(DummyTransport);
@@ -908,7 +908,7 @@ async fn http_route_enforces_public_login_empty_store_and_filter_schema() {
 
     let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 140);
     let (_market_dir, populated) = market(4, &days);
-    let db2 = crate::db::AppDb::open(&dir.path().join("vally2.db")).await.unwrap();
+    let db2 = crate::db::AppDb::test_at(&dir.path().join("vally2.db")).await;
     let clock2 = crate::clock::Clock::system();
     let transport2: Arc<dyn crate::kiwoom::transport::Transport> = Arc::new(DummyTransport);
     let auth2 = crate::kiwoom::auth::KiwoomAuth::new(

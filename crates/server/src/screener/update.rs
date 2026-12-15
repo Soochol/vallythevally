@@ -500,7 +500,7 @@ mod tests {
         let c_backfill = stock("035420");
 
         let tmp = tempfile::tempdir().unwrap();
-        let store = Arc::new(Store::open(&tmp.path().join("screener.duckdb")).unwrap());
+        let store = Arc::new(Store::open_with_threads(&tmp.path().join("screener.duckdb"), 1).unwrap());
         let listing = vec![listing_row("005930", d1), listing_row("000660", d1), listing_row("035420", d1)];
         store.replace_listing(&listing).unwrap();
         store.write(&[
@@ -567,7 +567,7 @@ mod tests {
         let d5 = day(2026, 11, 6);
         let code = stock("005930");
         let tmp = tempfile::tempdir().unwrap();
-        let store = Arc::new(Store::open(&tmp.path().join("screener.duckdb")).unwrap());
+        let store = Arc::new(Store::open_with_threads(&tmp.path().join("screener.duckdb"), 1).unwrap());
         let listing = vec![listing_row("005930", d4)];
         store.replace_listing(&listing).unwrap();
         store.write(&[Write::Extend { code, bars: vec![bar(d4, 1_000)], reached_origin: true }]).unwrap();

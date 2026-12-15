@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::{Arc, OnceLock};
 
 use domain::StockCode;
 use serde::Deserialize;
@@ -89,9 +90,11 @@ pub struct Loaded {
     pub rejected: Vec<Rejection>,
 }
 
+static EMBEDDED: OnceLock<Arc<Catalog>> = OnceLock::new();
+
 impl Catalog {
-    pub fn embedded() -> Catalog {
-        Catalog::load(include_str!("../../data/etf/funds.json")).catalog
+    pub fn embedded() -> Arc<Catalog> {
+        EMBEDDED.get_or_init(|| Arc::new(Catalog::load(include_str!("../../data/etf/funds.json")).catalog)).clone()
     }
 
     pub fn load(json: &str) -> Loaded {

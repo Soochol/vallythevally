@@ -335,7 +335,32 @@ async fn settled_stock(service: &Arc<Financials>, stock: &str, preferred: bool) 
 
 async fn settled(service: &Arc<Financials>) -> ReadSnapshot { settled_stock(service,"005930",false).await }
 
+fn seed_financials_db(dest: &std::path::Path) {
+    static TEMPLATE: std::sync::OnceLock<(tempfile::TempDir, std::path::PathBuf)> = std::sync::OnceLock::new();
+    let (_, src) = TEMPLATE.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("financials.db");
+        let built = path.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async move {
+                server::financials::store::testing::write_template(&built).await.unwrap();
+            });
+        })
+        .join()
+        .unwrap();
+        (dir, path)
+    });
+    if !dest.exists() {
+        if let Some(parent) = dest.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::copy(src, dest).unwrap();
+    }
+}
+
 async fn open_test_store(path: &std::path::Path) -> Store {
+    seed_financials_db(path);
     server::financials::store::testing::open_without_fsync(path).await.unwrap()
 }
 
@@ -468,9 +493,9 @@ use crate::common;
 #[tokio::test]
 async fn real_price_api_remains_available_without_a_financial_database_and_none_is_created() {
     let kiwoom = common::ScriptedTransport::new();
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     let dir = tempfile::tempdir().unwrap();
-    let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[]);
+    let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[("VALLY_SCREENER_MODE",std::ffi::OsStr::new("copy"))]);
     let addr = server.addr().await;
     let price_url = format!("http://{addr}/api/bars?symbol=005930&period=D&limit=5");
     let initial = client.get(&price_url).send().await.unwrap();
@@ -708,9 +733,10 @@ async fn review_unavailable_financial_store_keeps_real_price_and_user_data_route
     std::fs::create_dir(&db_directory).unwrap();
     let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[
         ("VALLY_FINANCIAL_DB_PATH",db_directory.as_os_str()),
+        ("VALLY_SCREENER_MODE",std::ffi::OsStr::new("copy")),
     ]);
     let base = format!("http://{}",server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     let price = client.get(format!("{base}/api/bars?symbol=005930&period=D&limit=5")).send().await.expect("price server must remain running");
     assert_eq!(price.status(),StatusCode::OK);
     assert_eq!(client.get(format!("{base}/api/layouts")).send().await.unwrap().status(),StatusCode::OK);
@@ -952,12 +978,12 @@ async fn review2_failed_list_storage_preserves_verified_data_and_a_new_update_re
 #[tokio::test]
 async fn calculated_http_contract_validates_period_and_reads_the_stored_state() {
     let kiwoom = common::ScriptedTransport::new();
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     for stored in [false,true] {
         let dir = tempfile::tempdir().unwrap();
         if stored { Store::open_for_collection(&dir.path().join("run/financials.db")).await.unwrap(); }
         private_run_dir(dir.path());
-        let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[]);
+        let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[("VALLY_SCREENER_MODE",std::ffi::OsStr::new("copy"))]);
         let base = format!("http://{}",server.addr().await);
         symbols_loaded(&client,&base).await;
         let url = format!("{base}/api/symbols/005930/financials");
@@ -986,9 +1012,9 @@ async fn calculated_http_reads_saved_values_and_applies_a_correction_another_pro
     settled(&service).await;
     release(service).await;
     private_run_dir(dir.path());
-    let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[]);
+    let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[("VALLY_SCREENER_MODE",std::ffi::OsStr::new("copy"))]);
     let base = format!("http://{}",server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     symbols_loaded(&client,&base).await;
     let url = format!("{base}/api/symbols/005930/financials?period=Y");
     let read = || async { client.get(&url).send().await.unwrap().bytes().await.map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap()).unwrap() };

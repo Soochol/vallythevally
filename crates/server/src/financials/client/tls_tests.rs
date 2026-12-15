@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}};
 use std::thread::{self, JoinHandle};
 
 use openssl::asn1::Asn1Time;
@@ -49,12 +49,22 @@ fn certificate(key: &PKey<Private>, issuer: Option<(&X509, &PKey<Private>)>) -> 
     cert.build()
 }
 
-impl TlsFixture {
-    fn start(cipher: &str) -> Self {
+fn test_certs() -> &'static (Vec<u8>, Vec<u8>, Vec<u8>) {
+    static CERTS: OnceLock<(Vec<u8>, Vec<u8>, Vec<u8>)> = OnceLock::new();
+    CERTS.get_or_init(|| {
         let ca_key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
         let ca = certificate(&ca_key, None);
         let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
         let cert = certificate(&key, Some((&ca, &ca_key)));
+        (ca.to_der().unwrap(), cert.to_der().unwrap(), key.private_key_to_der().unwrap())
+    })
+}
+
+impl TlsFixture {
+    fn start(cipher: &str) -> Self {
+        let (ca_der, cert_der, key_der) = test_certs();
+        let cert = X509::from_der(cert_der).unwrap();
+        let key = PKey::private_key_from_der(key_der).unwrap();
         let mut acceptor = SslAcceptor::mozilla_intermediate(SslMethod::tls_server()).unwrap();
         acceptor.set_min_proto_version(Some(SslVersion::TLS1_2)).unwrap();
         acceptor.set_max_proto_version(Some(SslVersion::TLS1_2)).unwrap();
@@ -97,13 +107,13 @@ impl TlsFixture {
                 }
             }
         });
-        Self { port, root: reqwest::Certificate::from_der(&ca.to_der().unwrap()).unwrap(), negotiated, requests, stop, thread: Some(thread) }
+        Self { port, root: reqwest::Certificate::from_der(ca_der).unwrap(), negotiated, requests, stop, thread: Some(thread) }
     }
 
     fn url(&self, host: &str) -> String { format!("https://{host}:{}", self.port) }
 
     fn client(&self, host: &str, trusted: bool) -> Client {
-        let mut client = Client::new(Secret::new("test-dart-key".into()), self.url(host), self.url(host)).unwrap();
+        let mut client = Client::with_spacing(Secret::new("test-dart-key".into()), self.url(host), self.url(host), Duration::from_millis(1)).unwrap();
         let mut builder = dart_http_builder().no_proxy();
         if trusted { builder = builder.add_root_certificate(self.root.clone()); }
         client.http = builder.build().unwrap();

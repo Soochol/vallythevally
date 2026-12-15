@@ -555,7 +555,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn maps_unknown_lane_unknown_symbol_per_second_cooling_and_daily_limit_errors() {
         let root = tempfile::Builder::new().prefix("vh").tempdir_in("/tmp").unwrap();
         let lanes = vec![make_lane(root.path(), "collect-01")];

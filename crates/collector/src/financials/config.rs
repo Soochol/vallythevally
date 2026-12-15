@@ -15,7 +15,7 @@ pub const SOCKET_FILE_NAME: &str = "financials.sock";
 const KEY_MODE: u32 = 0o600;
 
 pub const RUN_SPEC: ArgSpec = ArgSpec {
-    value_options: &["db", "dart-key", "state", "telegram", "telegram-api", "dart-base-url", "kind-base-url", "dart-spacing-millis"],
+    value_options: &["db", "dart-key", "state", "telegram", "telegram-api", "dart-base-url", "kind-base-url", "dart-spacing-millis", "alert-poll-millis"],
     flag_options: &[],
 };
 
@@ -30,6 +30,7 @@ pub struct RunConfig {
     pub dart_base_url: String,
     pub kind_base_url: String,
     pub spacing: Option<Duration>,
+    pub alert_poll_interval: Duration,
 }
 
 impl RunConfig {
@@ -42,6 +43,17 @@ impl RunConfig {
             None => None,
             Some(_) if dart_base_url == OFFICIAL_DART_URL => return Err("--dart-spacing-millis는 --dart-base-url이 루프백일 때만 쓸 수 있습니다".to_owned()),
             Some(text) => Some(Duration::from_millis(text.parse().map_err(|_| format!("--dart-spacing-millis가 숫자가 아닙니다: {text}"))?)),
+        };
+        let alert_poll_interval = match arguments.value("alert-poll-millis") {
+            None => super::alert::POLL_INTERVAL,
+            Some(_) if dart_base_url == OFFICIAL_DART_URL => return Err("--alert-poll-millis는 --dart-base-url이 루프백일 때만 쓸 수 있습니다".to_owned()),
+            Some(text) => {
+                let millis: u64 = text.parse().map_err(|_| format!("--alert-poll-millis가 숫자가 아닙니다: {text}"))?;
+                if millis == 0 {
+                    return Err("--alert-poll-millis는 1 이상이어야 합니다".to_owned());
+                }
+                Duration::from_millis(millis)
+            }
         };
         let state_folder = match arguments.value("state") {
             Some(folder) => PathBuf::from(folder),
@@ -56,6 +68,7 @@ impl RunConfig {
             dart_base_url,
             kind_base_url,
             spacing,
+            alert_poll_interval,
         })
     }
 }

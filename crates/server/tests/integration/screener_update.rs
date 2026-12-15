@@ -4,11 +4,12 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use common::{ScriptedTransport, Server};
 use domain::KstDate;
-use common::support::krx::{self, DailyAnswer, KrxMarket, KrxStock, PAGE_ROWS};
+use common::support::krx::{self, COMPACT_PAGE_ROWS, DailyAnswer, KrxMarket, KrxStock};
 use common::support::{Call, fixture};
 use serde_json::{Value, json};
 
@@ -31,7 +32,7 @@ struct Api {
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: reqwest::Client::new(), base: format!("http://{}/api/screener", server.addr().await) }
+        Api { client: common::http_client(), base: format!("http://{}/api/screener", server.addr().await) }
     }
 
     async fn status(&self) -> Value {
@@ -65,23 +66,23 @@ impl Api {
     }
 
     async fn settled(&self) -> Value {
-        for _ in 0..1_200 {
+        for _ in 0..6_000 {
             let status = self.status().await;
             if status["update"].is_null() || !status["update"]["error"].is_null() {
                 return status;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("업데이트가 60초 안에 끝나지 않았습니다: {}", self.status().await);
     }
 
     async fn wait_for(&self, what: &str, done: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..1_200 {
+        for _ in 0..6_000 {
             let status = self.status().await;
             if done(&status) {
                 return status;
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("{what}을 60초 동안 보지 못했습니다: {}", self.status().await);
     }
@@ -116,8 +117,18 @@ fn count(calls: &[Call], api_id: &str) -> usize {
     calls.iter().filter(|c| c.api_id == api_id).count()
 }
 
+fn compact_fake() -> ScriptedTransport {
+    let fake = ScriptedTransport::new();
+    fake.set_krx_page_rows(COMPACT_PAGE_ROWS);
+    fake
+}
+
+fn compact_market(as_of: KstDate) -> KrxMarket {
+    KrxMarket::sample_compact(as_of)
+}
+
 fn whole_history(code: &str, rows: usize) -> Vec<Option<String>> {
-    std::iter::once(None).chain((1..rows.div_ceil(PAGE_ROWS)).map(|page| Some(format!("{code}-{page}")))).collect()
+    std::iter::once(None).chain((1..rows.div_ceil(COMPACT_PAGE_ROWS)).map(|page| Some(format!("{code}-{page}")))).collect()
 }
 
 fn whole_history_of(market: &KrxMarket, code: &str) -> Vec<Option<String>> {
@@ -144,7 +155,7 @@ fn first_load(market: &KrxMarket) -> BTreeMap<String, Vec<Option<String>>> {
         .stocks
         .iter()
         .map(|s| {
-            let backfill = if s.bars.len() > PAGE_ROWS { whole_history(&s.code, s.bars.len()) } else { vec![] };
+            let backfill = if s.bars.len() > COMPACT_PAGE_ROWS { whole_history(&s.code, s.bars.len()) } else { vec![] };
             (s.code.clone(), std::iter::once(None).chain(backfill).collect())
         })
         .collect()
@@ -182,9 +193,9 @@ async fn screener_update_waits_for_a_listed_kiwoom_key_that_is_not_connected_yet
 
 #[tokio::test]
 async fn first_load_fills_every_recent_page_then_follows_each_history_to_cont_yn_n() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     fake.set_krx_market(market.clone());
     let tmp = tempfile::tempdir().unwrap();
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
@@ -205,18 +216,18 @@ async fn first_load_fills_every_recent_page_then_follows_each_history_to_cont_yn
     assert_eq!(daily_chains(&calls), first_load(&market), "최근 1페이지 다음에 과거가 덜 찬 종목마다 cont-yn: N까지 따라간다");
     assert_eq!(count(&calls, "ka10095"), 1, "일봉을 받기 전에 10종목을 ka10095 한 번으로 확인한다");
     assert_eq!(count(&calls, "ka10099"), 2, "업데이트는 서버가 켤 때 받은 두 시장의 종목 목록을 쓰고 다시 받지 않는다");
-    assert!(market.stocks.iter().any(|s| s.bars.len() > 2 * PAGE_ROWS), "세 페이지에 걸친 이력이 있어야 연속조회를 시험한다");
+    assert!(market.stocks.iter().any(|s| s.bars.len() > 2 * COMPACT_PAGE_ROWS), "세 페이지에 걸친 이력이 있어야 연속조회를 시험한다");
     server.stop().await;
 }
 
 #[tokio::test]
 async fn one_missing_day_is_appended_from_a_single_ka10095_call() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let (yesterday, today) = (day(2026, 11, 4), day(2026, 11, 5));
-    update_once(&fake, tmp.path(), &KrxMarket::sample(yesterday), &at(yesterday, "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(yesterday), &at(yesterday, "2030"), false).await;
 
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     let (status, calls) = update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
     assert_eq!((status["lastDay"].clone(), status["fullHistory"].clone()), (wire(today), json!({"done": 10, "total": 10})));
     let quotes: Vec<&Call> = calls.iter().filter(|c| c.api_id == "ka10095").collect();
@@ -227,13 +238,13 @@ async fn one_missing_day_is_appended_from_a_single_ka10095_call() {
 
 #[tokio::test]
 async fn two_or_more_missing_days_take_one_daily_page_that_agrees_with_the_ka10095_day() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
-    update_once(&fake, tmp.path(), &KrxMarket::sample(day(2026, 11, 3)), &at(day(2026, 11, 3), "2030"), false).await;
-    let (_, appended) = update_once(&fake, tmp.path(), &KrxMarket::sample(day(2026, 11, 4)), &at(day(2026, 11, 4), "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(day(2026, 11, 3)), &at(day(2026, 11, 3), "2030"), false).await;
+    let (_, appended) = update_once(&fake, tmp.path(), &compact_market(day(2026, 11, 4)), &at(day(2026, 11, 4), "2030"), false).await;
     assert_eq!((count(&appended, "ka10095"), count(&appended, "ka10081")), (1, 0));
 
-    let market = KrxMarket::sample(day(2026, 11, 6));
+    let market = compact_market(day(2026, 11, 6));
     let (status, calls) = update_once(&fake, tmp.path(), &market, &at(day(2026, 11, 6), "2030"), false).await;
     assert_eq!(status["lastDay"], wire(day(2026, 11, 6)));
     assert_eq!(count(&calls, "ka10095"), 1, "이틀 빠져도 ka10095로 확인만 하고 하루치 덧붙이기는 쓰지 않는다");
@@ -247,12 +258,12 @@ async fn two_or_more_missing_days_take_one_daily_page_that_agrees_with_the_ka100
 
 #[tokio::test]
 async fn a_stock_ka10095_skips_or_dates_before_the_target_day_is_unconfirmed_without_asking_for_its_daily_bars() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let (yesterday, today) = (day(2026, 11, 4), day(2026, 11, 5));
-    update_once(&fake, tmp.path(), &KrxMarket::sample(yesterday), &at(yesterday, "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(yesterday), &at(yesterday, "2030"), false).await;
 
-    let mut market = KrxMarket::sample(today);
+    let mut market = compact_market(today);
     market.stock_mut(krx::COMMON).quoted = false;
     market.stock_mut(krx::REIT).bars.pop();
     fake.set_krx_market(market);
@@ -265,7 +276,7 @@ async fn a_stock_ka10095_skips_or_dates_before_the_target_day_is_unconfirmed_wit
     assert_eq!((count(calls, "ka10095"), count(calls, "ka10081")), (1, 0), "행이 없는 종목과 dt가 목표보다 이른 종목은 일봉을 받지 않는다");
     assert_eq!(api.excluded().await, json!({"listedTooShort": 0, "historyShort": 0, "unconfirmed": 2}), "실행 결과의 확인 안 됨이 상태의 수와 같다");
 
-    fake.set_krx_market(KrxMarket::sample(today));
+    fake.set_krx_market(compact_market(today));
     let seen = fake.calls().len();
     api.update(false).await;
     let status = api.settled().await;
@@ -279,56 +290,59 @@ async fn a_stock_ka10095_skips_or_dates_before_the_target_day_is_unconfirmed_wit
 
 #[tokio::test]
 async fn a_split_seen_in_the_overlapping_daily_bars_refetches_that_whole_history() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
-    update_once(&fake, tmp.path(), &KrxMarket::sample(day(2026, 11, 6)), &at(day(2026, 11, 6), "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(day(2026, 11, 6)), &at(day(2026, 11, 6), "2030"), false).await;
 
-    let split = KrxMarket::sample(krx::sample_split_day());
+    let split = compact_market(krx::sample_split_day());
     let (status, calls) = update_once(&fake, tmp.path(), &split, &at(krx::sample_split_day(), "2030"), false).await;
     assert_eq!(status["lastDay"], wire(krx::sample_split_day()));
     let mut want = first_pages(&split.codes().iter().map(String::as_str).collect::<Vec<_>>());
     want.get_mut(krx::SPLIT).unwrap().extend(whole_history_of(&split, krx::SPLIT));
     assert_eq!(daily_chains(&calls), want, "11-09·11-10 두 날이 빠져 1페이지를 받고, 분할로 겹친 봉이 다른 종목만 처음부터 끝까지 다시 받는다");
 
-    let later = KrxMarket::sample(day(2026, 11, 12));
+    let later = compact_market(day(2026, 11, 12));
     let (_, calls) = update_once(&fake, tmp.path(), &later, &at(day(2026, 11, 12), "2030"), false).await;
     assert_eq!(daily_chains(&calls), first_pages(&later.codes().iter().map(String::as_str).collect::<Vec<_>>()), "다시 받은 이력이 키움의 수정주가와 같다");
 }
 
 #[tokio::test]
 async fn a_base_price_more_than_30_percent_off_the_stored_close_refetches_that_whole_history() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let before = day(2026, 11, 9);
-    update_once(&fake, tmp.path(), &KrxMarket::sample(before), &at(before, "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(before), &at(before, "2030"), false).await;
 
-    let split = KrxMarket::sample(krx::sample_split_day());
+    let split = compact_market(krx::sample_split_day());
     let (status, calls) = update_once(&fake, tmp.path(), &split, &at(krx::sample_split_day(), "2030"), false).await;
     assert_eq!(status["lastDay"], wire(krx::sample_split_day()));
     assert_eq!(count(&calls, "ka10095"), 1);
     assert_eq!(daily_chains(&calls), BTreeMap::from([(krx::SPLIT.to_owned(), whole_history_of(&split, krx::SPLIT))]), "기준가가 1/5로 바뀐 종목만 전체를 다시 받는다");
 
-    let later = KrxMarket::sample(day(2026, 11, 12));
+    let later = compact_market(day(2026, 11, 12));
     let (_, calls) = update_once(&fake, tmp.path(), &later, &at(day(2026, 11, 12), "2030"), false).await;
     assert_eq!(daily_chains(&calls), first_pages(&later.codes().iter().map(String::as_str).collect::<Vec<_>>()), "다시 받은 이력이 키움의 수정주가와 같다");
 }
 
 #[tokio::test]
 async fn cancelling_keeps_what_was_stored_and_the_next_update_fetches_only_the_rest() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     fake.set_krx_market(market.clone());
-    fake.delay("ka10081", Duration::from_millis(80));
+    let seen_daily = AtomicUsize::new(0);
+    let held = fake.hold("최근 채우기 중단", move |c| c.api_id == "ka10081" && seen_daily.fetch_add(1, Ordering::SeqCst) == 4);
     let tmp = tempfile::tempdir().unwrap();
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
     api.update(false).await;
+    held.arrived().await;
     let midway = api.wait_for("최근 채우기 중간", |s| s["update"]["phase"] == "recent" && s["update"]["done"].as_u64() >= Some(4)).await;
     let cancelled = api.cancel().await;
+    held.release();
     assert_eq!((cancelled["update"].clone(), cancelled["lastDay"].clone()), (Value::Null, Value::Null), "취소하면 업데이트가 멈추고, 최근 채우기를 마치지 않았으니 마지막 관측일은 그대로다");
-    tokio::time::sleep(Duration::from_millis(120)).await;
+    tokio::time::sleep(Duration::from_millis(40)).await;
     let settled = fake.calls().len();
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(fake.calls()[settled..], [], "취소한 뒤에는 키움에 더 묻지 않는다");
     assert_eq!(api.status().await["update"], Value::Null);
 
@@ -341,7 +355,7 @@ async fn cancelling_keeps_what_was_stored_and_the_next_update_fetches_only_the_r
     let chains = daily_chains(&fake.calls()[seen..]);
     let mut first_pages_again = 0;
     for stock in &market.stocks {
-        let backfill = if stock.bars.len() > PAGE_ROWS { whole_history(&stock.code, stock.bars.len()) } else { vec![] };
+        let backfill = if stock.bars.len() > COMPACT_PAGE_ROWS { whole_history(&stock.code, stock.bars.len()) } else { vec![] };
         let recent_and_backfill: Vec<Option<String>> = std::iter::once(None).chain(backfill.clone()).collect();
         let chain = chains.get(&stock.code).cloned().unwrap_or_default();
         assert!(chain == backfill || chain == recent_and_backfill, "{}: {chain:?}", stock.code);
@@ -353,28 +367,24 @@ async fn cancelling_keeps_what_was_stored_and_the_next_update_fetches_only_the_r
 
 #[tokio::test]
 async fn a_history_cut_off_midway_is_fetched_again_from_its_first_page_and_only_that_one() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     fake.set_krx_market(market.clone());
-    let tmp = tempfile::tempdir().unwrap();
-    let (server, api) = boot_with_spacing(&fake, tmp.path(), &at(today, "2030"), "260").await;
-    api.update(false).await;
-    api.wait_for("과거 이어 받기", |s| s["update"]["phase"] == "backfill").await;
-    fake.delay("ka10081", Duration::from_secs(2));
     let cut = format!("{}-1", krx::PRE_1985);
-    for _ in 0..400 {
-        if fake.calls().iter().any(|c| c.next_key.as_deref() == Some(cut.as_str())) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    let cut_match = cut.clone();
+    let held = fake.hold("둘째 페이지 중단", move |c| c.next_key.as_deref() == Some(cut_match.as_str()));
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
+    api.update(false).await;
+    held.arrived().await;
     assert!(fake.calls().iter().any(|c| c.next_key.as_deref() == Some(cut.as_str())), "{} 둘째 페이지를 기다렸다", krx::PRE_1985);
     server.stop().await;
+    held.release();
     fake.reset();
 
     let next_day = day(2026, 11, 9);
-    let market = KrxMarket::sample(next_day);
+    let market = compact_market(next_day);
     fake.set_krx_market(market.clone());
     let (server, api) = boot(&fake, tmp.path(), &at(next_day, "2030")).await;
     let restarted = api.status().await;
@@ -397,9 +407,9 @@ async fn a_history_cut_off_midway_is_fetched_again_from_its_first_page_and_only_
 
 #[tokio::test]
 async fn a_store_left_by_a_schema_version_with_no_upgrade_path_starts_empty() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     let tmp = tempfile::tempdir().unwrap();
     update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
 
@@ -482,14 +492,12 @@ async fn a_schema_4_store_keeps_its_daily_bars_and_history_and_is_listed_with_sh
     };
     let seen = fake.calls().len();
 
-    let listing_requests = count(&fake.calls(), "ka10099");
-    fake.delay("ka10099", Duration::from_secs(60));
+    let held = fake.hold("목록 대기 중 종료", |c| c.api_id == "ka10099");
     let server = boot_updating();
     server.addr().await;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while count(&fake.calls(), "ka10099") == listing_requests { tokio::time::sleep(Duration::from_millis(10)).await; }
-    }).await.expect("토큰 발급을 마치고 지연된 종목 목록 요청이 시작된 뒤 응답 전에 종료한다");
+    held.arrived().await;
     let logs = server.stop().await;
+    held.release();
     assert!(logs.contains("스크리너 저장소를 올립니다"), "종목 목록을 받기 전에 꺼진 시작도 저장소를 스키마 7로 올렸다");
     fake.reset();
 
@@ -531,9 +539,9 @@ async fn a_schema_4_store_keeps_its_daily_bars_and_history_and_is_listed_with_sh
 
 #[tokio::test]
 async fn status_shows_each_phase_with_progress_and_the_kiwoom_error_that_stopped_the_update() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    fake.set_krx_market(KrxMarket::sample(today));
+    fake.set_krx_market(compact_market(today));
     let tmp = tempfile::tempdir().unwrap();
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
 
@@ -547,10 +555,19 @@ async fn status_shows_each_phase_with_progress_and_the_kiwoom_error_that_stopped
     assert_eq!(api.status().await, failed, "오류는 다음 업데이트를 시작할 때까지 남는다");
 
     fake.reset();
-    fake.delay("ka10081", Duration::from_millis(100));
+    let recent_once = AtomicBool::new(false);
+    let held_recent = fake.hold("최근 단계 관찰", move |c| c.api_id == "ka10081" && c.next_key.is_none() && !recent_once.swap(true, Ordering::SeqCst));
+    let backfill_once = AtomicBool::new(false);
+    let held_backfill = fake.hold("과거 단계 관찰", move |c| c.api_id == "ka10081" && c.next_key.is_some() && !backfill_once.swap(true, Ordering::SeqCst));
     let started = api.update(false).await;
     assert_eq!((started["update"]["phase"].as_str(), started["update"]["error"].clone()), (Some("symbols"), Value::Null), "다시 시작하면 오류가 지워진다");
     let mut seen = vec![started["update"].clone()];
+    held_recent.arrived().await;
+    seen.push(api.wait_for("최근 단계", |s| s["update"]["phase"] == "recent").await["update"].clone());
+    held_recent.release();
+    held_backfill.arrived().await;
+    seen.push(api.wait_for("과거 단계", |s| s["update"]["phase"] == "backfill").await["update"].clone());
+    held_backfill.release();
     loop {
         let status = api.status().await;
         if status["update"].is_null() {
@@ -558,7 +575,7 @@ async fn status_shows_each_phase_with_progress_and_the_kiwoom_error_that_stopped
             break;
         }
         seen.push(status["update"].clone());
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let phases: Vec<&str> = seen.iter().map(|u| u["phase"].as_str().unwrap()).collect();
     let mut order = phases.clone();
@@ -578,10 +595,10 @@ async fn status_shows_each_phase_with_progress_and_the_kiwoom_error_that_stopped
 
 #[tokio::test]
 async fn before_20_00_the_update_stops_at_the_last_day_before_today() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     fake.set_krx_market(market.clone());
     let (server, api) = boot(&fake, tmp.path(), &at(today, "1500")).await;
     assert_eq!((api.status().await["needDay"].clone(), api.status().await["todayAvailable"].clone()), (wire(day(2026, 11, 5)), json!(false)));
@@ -603,17 +620,19 @@ async fn before_20_00_the_update_stops_at_the_last_day_before_today() {
 
 #[tokio::test]
 async fn starting_while_an_update_runs_returns_its_status_without_starting_another() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     fake.set_krx_market(market.clone());
-    fake.delay("ka10081", Duration::from_millis(200));
+    let held = fake.hold("진행 중 중복 시작 확인", |c| c.api_id == "ka10081");
     let tmp = tempfile::tempdir().unwrap();
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
     api.update(false).await;
+    held.arrived().await;
     api.wait_for("최근 채우기", |s| s["update"]["phase"] == "recent").await;
     let again = api.update(true).await;
     assert_eq!((again["update"]["phase"].as_str(), again["update"]["full"].as_bool()), (Some("recent"), Some(false)), "돌고 있는 업데이트의 상태를 돌려준다: {again}");
+    held.release();
     api.settled().await;
     assert_eq!(daily_chains(&fake.calls()), first_load(&market), "업데이트는 한 번만 돌았다");
     server.stop().await;
@@ -621,10 +640,10 @@ async fn starting_while_an_update_runs_returns_its_status_without_starting_anoth
 
 #[tokio::test]
 async fn a_full_update_fetches_every_history_again_and_a_plain_one_after_it_fetches_nothing() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
 
     let (status, calls) = update_once(&fake, tmp.path(), &market, &at(today, "2040"), true).await;
@@ -638,19 +657,22 @@ async fn a_full_update_fetches_every_history_again_and_a_plain_one_after_it_fetc
 
 #[tokio::test]
 async fn a_cancelled_full_update_is_resumed_by_the_next_plain_update() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
 
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2040")).await;
-    fake.delay("ka10081", Duration::from_millis(80));
+    let first_pages_seen = AtomicUsize::new(0);
+    let held = fake.hold("전체 다시 받기 중단", move |c| c.api_id == "ka10081" && c.next_key.is_none() && first_pages_seen.fetch_add(1, Ordering::SeqCst) == 3);
     api.update(true).await;
+    held.arrived().await;
     let midway = api.wait_for("전체 다시 받기 중간", |s| s["update"]["phase"] == "backfill" && s["update"]["done"].as_u64() >= Some(2)).await;
     assert_eq!((midway["update"]["full"].as_bool(), midway["update"]["total"].as_u64()), (Some(true), Some(10)), "{midway}");
     api.cancel().await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    held.release();
+    tokio::time::sleep(Duration::from_millis(40)).await;
     let refetched = midway["update"]["done"].as_u64().unwrap() as usize;
 
     fake.reset();
@@ -674,11 +696,11 @@ async fn a_cancelled_full_update_is_resumed_by_the_next_plain_update() {
 
 #[tokio::test]
 async fn a_traded_value_that_differs_on_an_overlapping_day_refetches_that_whole_history() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
-    update_once(&fake, tmp.path(), &KrxMarket::sample(day(2026, 11, 4)), &at(day(2026, 11, 4), "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(day(2026, 11, 4)), &at(day(2026, 11, 4), "2030"), false).await;
 
-    let mut market = KrxMarket::sample(day(2026, 11, 6));
+    let mut market = compact_market(day(2026, 11, 6));
     let stored_day = market.stock_mut(krx::COMMON).bars.iter_mut().rev().find(|b| b.day == day(2026, 11, 3)).unwrap();
     stored_day.traded_million_won += 1;
     let (status, calls) = update_once(&fake, tmp.path(), &market, &at(day(2026, 11, 6), "2030"), false).await;
@@ -690,9 +712,9 @@ async fn a_traded_value_that_differs_on_an_overlapping_day_refetches_that_whole_
 
 #[tokio::test]
 async fn cancelling_after_a_failed_update_keeps_its_error_until_the_next_start() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    fake.set_krx_market(KrxMarket::sample(today));
+    fake.set_krx_market(compact_market(today));
     let tmp = tempfile::tempdir().unwrap();
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
     fake.respond_with("ka10081", 200, fixture("ka10081_err_1511"));
@@ -711,12 +733,12 @@ async fn cancelling_after_a_failed_update_keeps_its_error_until_the_next_start()
 
 #[tokio::test]
 async fn the_update_asks_for_the_kospi_calendar_behind_chart_requests_that_came_later() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     fake.set_krx_market(market.clone());
     let tmp = tempfile::tempdir().unwrap();
-    let (server, api) = boot_with_spacing(&fake, tmp.path(), &at(today, "2030"), "260").await;
+    let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
     api.status().await;
     let base = format!("http://{}", server.addr().await);
     let charts: Vec<String> = market
@@ -725,23 +747,25 @@ async fn the_update_asks_for_the_kospi_calendar_behind_chart_requests_that_came_
         .flat_map(|code| ["period=D", "period=W", "period=M", "period=W&venue=krx", "period=M&venue=krx"].map(|q| format!("{base}/api/bars?symbol={code}&{q}&limit=1")))
         .collect();
     let flood = |urls: &[String]| {
-        let client = reqwest::Client::new();
+        let client = common::http_client();
         urls.iter().map(|url| tokio::spawn(client.get(url).send())).collect::<Vec<_>>()
     };
 
     let is_chart = |c: &Call| matches!(c.api_id.as_str(), "ka10082" | "ka10083") || (c.api_id == "ka10081" && c.body["stk_cd"].as_str().unwrap().ends_with("_AL"));
     let seen = fake.calls().len();
-    let earlier = flood(&charts[..20]);
-    for _ in 0..400 {
-        if fake.calls()[seen..].iter().any(is_chart) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let rest = server.rest();
+    let chart_queued = || {
+        use server::kiwoom::api::ApiId;
+        rest.queue_depth(ApiId::Ka10081).queued + rest.queue_depth(ApiId::Ka10082).queued + rest.queue_depth(ApiId::Ka10083).queued
+    };
+    let hold = rest.hold_queue();
+    let earlier = flood(&charts[..8]);
+    server.wait_until("먼저 보낸 차트 8건 대기열 진입", || chart_queued() == 8).await;
     api.update(false).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let later = flood(&charts[20..40]);
+    server.wait_until("코스피 달력 대기열 진입", || rest.queue_depth(server::kiwoom::api::ApiId::Ka20006).queued == 1).await;
+    let later = flood(&charts[8..16]);
+    server.wait_until("나중에 보낸 차트 8건 대기열 진입", || chart_queued() == 16).await;
+    drop(hold);
     for chart in earlier.into_iter().chain(later) {
         assert_eq!(chart.await.unwrap().unwrap().status(), 200);
     }
@@ -750,17 +774,17 @@ async fn the_update_asks_for_the_kospi_calendar_behind_chart_requests_that_came_
     let calls = &fake.calls()[seen..];
     let calendar = calls.iter().position(|c| c.api_id == "ka20006").expect("업데이트가 코스피 일봉을 받았다");
     let last_chart = calls.iter().rposition(is_chart).unwrap();
-    assert_eq!(calls.iter().filter(|c| is_chart(c)).count(), 40);
-    assert!(calendar > last_chart, "업데이트를 시작한 뒤 들어온 차트 요청 20개도 먼저 나가고 코스피 일봉은 그 뒤에 나간다(Background): 코스피 {calendar}번째, 마지막 차트 {last_chart}번째");
+    assert_eq!(calls.iter().filter(|c| is_chart(c)).count(), 16);
+    assert!(calendar > last_chart, "업데이트를 시작한 뒤 들어온 차트 요청도 먼저 나가고 코스피 일봉은 그 뒤에 나간다(Background): 코스피 {calendar}번째, 마지막 차트 {last_chart}번째");
     server.stop().await;
 }
 
 #[tokio::test]
 async fn a_listed_stock_kiwoom_gives_no_daily_bars_is_left_unconfirmed_and_filled_by_the_update_after_kiwoom_gives_them() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today).with_daily_withheld();
+    let market = compact_market(today).with_daily_withheld();
     fake.set_krx_market(market.clone());
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
     api.update(false).await;
@@ -776,7 +800,7 @@ async fn a_listed_stock_kiwoom_gives_no_daily_bars_is_left_unconfirmed_and_fille
     server.stop().await;
 
     let next_day = day(2026, 11, 9);
-    let mut answered = KrxMarket::sample(next_day).with_daily_withheld();
+    let mut answered = compact_market(next_day).with_daily_withheld();
     answered.stock_mut(krx::DAILY_WITHHELD).daily = DailyAnswer::Bars;
     fake.set_krx_market(answered.clone());
     let (server, api) = boot(&fake, tmp.path(), &at(next_day, "2030")).await;
@@ -798,18 +822,18 @@ async fn a_listed_stock_kiwoom_gives_no_daily_bars_is_left_unconfirmed_and_fille
 
 #[tokio::test]
 async fn a_stored_stock_answered_with_an_empty_daily_row_or_an_unknown_code_stays_unconfirmed_until_kiwoom_answers_again() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let stored_through = day(2026, 11, 4);
-    update_once(&fake, tmp.path(), &KrxMarket::sample(stored_through), &at(stored_through, "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(stored_through), &at(stored_through, "2030"), false).await;
     let today = day(2026, 11, 6);
-    let mut broken = KrxMarket::sample(today);
+    let mut broken = compact_market(today);
     broken.stock_mut(krx::COMMON).daily = DailyAnswer::EmptyRow;
     broken.stock_mut(krx::REIT).daily = DailyAnswer::UnknownCode;
     let (status, _) = update_once(&fake, tmp.path(), &broken, &at(today, "2030"), false).await;
     assert_eq!((status["lastDay"].clone(), status["unconfirmed"].clone()), (wire(today), json!(2)), "키움 오류가 아니라 봉이 없는 답이라 멈추지 않는다");
 
-    let (status, calls) = update_once(&fake, tmp.path(), &KrxMarket::sample(today), &at(today, "2040"), false).await;
+    let (status, calls) = update_once(&fake, tmp.path(), &compact_market(today), &at(today, "2040"), false).await;
     assert_eq!((status["lastDay"].clone(), status["unconfirmed"].clone()), (wire(today), json!(0)));
     let quotes: Vec<&str> = calls.iter().filter(|c| c.api_id == "ka10095").map(|c| c.body["stk_cd"].as_str().unwrap()).collect();
     assert_eq!(quotes, ["110020|110070"], "확인 안 된 두 종목만 다시 확인한다");
@@ -818,11 +842,11 @@ async fn a_stored_stock_answered_with_an_empty_daily_row_or_an_unknown_code_stay
 
 #[tokio::test]
 async fn a_full_update_again_refetches_every_confirmed_history_while_a_stock_stays_unconfirmed() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today).with_daily_withheld();
-    let every_confirmed: BTreeMap<String, Vec<Option<String>>> = KrxMarket::sample(today).stocks.iter().map(|s| (s.code.clone(), whole_history(&s.code, s.bars.len()))).collect();
+    let market = compact_market(today).with_daily_withheld();
+    let every_confirmed: BTreeMap<String, Vec<Option<String>>> = compact_market(today).stocks.iter().map(|s| (s.code.clone(), whole_history(&s.code, s.bars.len()))).collect();
     let withheld_first_page = BTreeMap::from([(krx::DAILY_WITHHELD.to_owned(), vec![None])]);
     update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
     for (round, clock) in [(1, "2040"), (2, "2050")] {
@@ -845,16 +869,16 @@ fn listed_from(market: &KrxMarket, code: &str, reg_day: KstDate) -> KrxStock {
 
 #[tokio::test]
 async fn a_stock_listed_after_the_target_day_is_skipped_without_asking_kiwoom() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let (today, listing_day, upcoming) = (day(2026, 11, 6), day(2026, 11, 9), "110100");
-    let mut market = KrxMarket::sample(today);
+    let mut market = compact_market(today);
     market.stocks.push(listed_from(&market, upcoming, listing_day));
     let (status, calls) = update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
     assert_eq!((status["lastDay"].clone(), status["fullHistory"].clone()), (wire(today), json!({"done": 10, "total": 11})), "상장 전 종목은 오류 없이 건너뛰고 아직 다 받은 것으로 세지 않는다");
     assert!(!daily_chains(&calls).contains_key(upcoming), "상장 전 종목의 일봉은 묻지 않는다");
 
-    let mut listed = KrxMarket::sample(listing_day);
+    let mut listed = compact_market(listing_day);
     listed.stocks.push(listed_from(&listed, upcoming, listing_day));
     let (status, calls) = update_once(&fake, tmp.path(), &listed, &at(listing_day, "2030"), false).await;
     assert_eq!((status["lastDay"].clone(), status["fullHistory"].clone()), (wire(listing_day), json!({"done": 11, "total": 11})));
@@ -863,10 +887,10 @@ async fn a_stock_listed_after_the_target_day_is_skipped_without_asking_kiwoom() 
 
 #[tokio::test]
 async fn the_server_starts_an_update_when_its_store_is_behind_the_target_day_and_not_when_it_is_up_to_date() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let (yesterday, today) = (day(2026, 11, 5), day(2026, 11, 6));
-    update_once(&fake, tmp.path(), &KrxMarket::sample(yesterday).with_daily_withheld(), &at(yesterday, "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(yesterday).with_daily_withheld(), &at(yesterday, "2030"), false).await;
     let boot_updating = |clock: String| {
         let lock = tmp.path().join("run/server.lock");
         let dir = tmp.path().to_owned();
@@ -874,7 +898,7 @@ async fn the_server_starts_an_update_when_its_store_is_behind_the_target_day_and
         move || Server::spawn_with(fake, &lock, &dir, &[("VALLY_CLOCK_START", OsStr::new(&clock)), ("VALLY_SCREENER_UPDATE_ON_START", OsStr::new("on")), ("KIWOOM_SEND_SPACING_MILLIS", OsStr::new("1"))])
     };
 
-    fake.set_krx_market(KrxMarket::sample(today).with_daily_withheld());
+    fake.set_krx_market(compact_market(today).with_daily_withheld());
     let seen = fake.calls().len();
     let server = boot_updating(at(today, "2030"))();
     let api = Api::of(&server).await;
@@ -893,7 +917,7 @@ async fn the_server_starts_an_update_when_its_store_is_behind_the_target_day_and
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(count(&fake.calls()[seen..], "ka20006"), 1, "켤 때 코스피 일봉으로 목표 관측일을 본다");
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
     let calls = &fake.calls()[seen..];
     assert_eq!((count(calls, "ka10095"), count(calls, "ka10081")), (0, 0), "목표 관측일까지 찬 저장소는 업데이트하지 않는다. 업데이트했다면 확인 안 된 종목을 다시 확인했다");
     assert_eq!(api.status().await["update"], Value::Null);
@@ -902,10 +926,10 @@ async fn the_server_starts_an_update_when_its_store_is_behind_the_target_day_and
 
 #[tokio::test]
 async fn an_update_lists_the_stocks_the_server_got_at_start_or_at_07_45_without_asking_kiwoom_again() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let friday = day(2026, 11, 6);
-    let market = KrxMarket::sample(friday);
+    let market = compact_market(friday);
     update_once(&fake, tmp.path(), &market, &at(friday, "2030"), false).await;
     let list_calls = |since: usize| count(&fake.calls()[since..], "ka10099");
 
@@ -945,10 +969,10 @@ async fn an_update_lists_the_stocks_the_server_got_at_start_or_at_07_45_without_
 
 #[tokio::test]
 async fn a_new_full_update_refetches_every_confirmed_history_even_after_kiwoom_kept_withholding_one_history() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
     let mut withheld = market.clone();
     withheld.stock_mut(krx::COMMON).daily = DailyAnswer::EmptyRow;
@@ -970,12 +994,12 @@ async fn a_new_full_update_refetches_every_confirmed_history_even_after_kiwoom_k
 
 #[tokio::test]
 async fn full_history_counts_only_confirmed_stocks_so_a_stock_whose_history_was_complete_does_not_push_done_past_total() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let (yesterday, today) = (day(2026, 11, 5), day(2026, 11, 6));
-    update_once(&fake, tmp.path(), &KrxMarket::sample(yesterday), &at(yesterday, "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(yesterday), &at(yesterday, "2030"), false).await;
 
-    let mut market = KrxMarket::sample(today).with_daily_withheld();
+    let mut market = compact_market(today).with_daily_withheld();
     market.stock_mut(krx::COMMON).quoted = false;
     let (status, _) = update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
     assert_eq!(
@@ -984,7 +1008,7 @@ async fn full_history_counts_only_confirmed_stocks_so_a_stock_whose_history_was_
         "이력을 다 받아 둔 종목도, 한 번도 받지 못한 종목도 확인 안 됨이면 과거 이력 수에서 뺀다"
     );
 
-    let mut answered = KrxMarket::sample(today).with_daily_withheld();
+    let mut answered = compact_market(today).with_daily_withheld();
     answered.stock_mut(krx::DAILY_WITHHELD).daily = DailyAnswer::Bars;
     let (status, _) = update_once(&fake, tmp.path(), &answered, &at(today, "2040"), false).await;
     assert_eq!((status["fullHistory"].clone(), status["unconfirmed"].clone()), (json!({"done": 11, "total": 11}), json!(0)));
@@ -992,12 +1016,12 @@ async fn full_history_counts_only_confirmed_stocks_so_a_stock_whose_history_was_
 
 #[tokio::test]
 async fn a_stock_whose_daily_bars_stop_before_the_target_day_is_logged_and_counted_as_unconfirmed() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let (stored_through, target) = (day(2026, 11, 6), day(2026, 11, 10));
-    update_once(&fake, tmp.path(), &KrxMarket::sample(stored_through), &at(stored_through, "2030"), false).await;
+    update_once(&fake, tmp.path(), &compact_market(stored_through), &at(stored_through, "2030"), false).await;
 
-    let mut market = KrxMarket::sample(target);
+    let mut market = compact_market(target);
     market.stock_mut(krx::COMMON).daily = DailyAnswer::BarsThrough(stored_through);
     fake.set_krx_market(market);
     let (server, api) = boot(&fake, tmp.path(), &at(target, "2030")).await;
@@ -1029,11 +1053,11 @@ fn assert_left_out_row_is_warned(logs: &str, code: &str, left_out: KstDate) {
 
 #[tokio::test]
 async fn a_zero_price_row_on_the_first_daily_page_is_left_out_and_the_recent_fill_still_fills_that_stock() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
     let left_out = day(2026, 10, 15);
-    let mut market = KrxMarket::sample(today);
+    let mut market = compact_market(today);
     market.stock_mut(krx::NEW_LISTING).daily = DailyAnswer::ZeroPricesOn(left_out);
     fake.set_krx_market(market.clone());
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
@@ -1052,13 +1076,13 @@ async fn a_zero_price_row_on_the_first_daily_page_is_left_out_and_the_recent_fil
 
 #[tokio::test]
 async fn a_zero_price_row_midway_through_a_history_is_left_out_and_the_backfill_finishes_every_stock() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let mut market = KrxMarket::sample(today);
+    let mut market = compact_market(today);
     let bars = &market.stock_mut(krx::PRE_1985).bars;
-    assert!(bars.len() > 2 * PAGE_ROWS, "셋째 페이지가 있어야 도중이다");
-    let left_out = bars[bars.len() - PAGE_ROWS - PAGE_ROWS / 2].day;
+    assert!(bars.len() > 2 * COMPACT_PAGE_ROWS, "셋째 페이지가 있어야 도중이다");
+    let left_out = bars[bars.len() - COMPACT_PAGE_ROWS - COMPACT_PAGE_ROWS / 2].day;
     market.stock_mut(krx::PRE_1985).daily = DailyAnswer::ZeroPricesOn(left_out);
     fake.set_krx_market(market.clone());
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
@@ -1077,10 +1101,10 @@ async fn a_zero_price_row_midway_through_a_history_is_left_out_and_the_backfill_
 
 #[tokio::test]
 async fn a_stock_whose_daily_pages_never_end_is_skipped_by_the_backfill_and_fetched_again_by_the_next_update() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let mut market = KrxMarket::sample(today);
+    let mut market = compact_market(today);
     market.stock_mut(krx::PRE_1985).daily = DailyAnswer::EndlessPages;
     fake.set_krx_market(market);
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
@@ -1096,7 +1120,7 @@ async fn a_stock_whose_daily_pages_never_end_is_skipped_by_the_backfill_and_fetc
     let logs = server.stop().await;
     assert!(logs.lines().any(|l| l.contains("WARN") && l.contains(krx::PRE_1985) && l.contains("100페이지")), "종목과 이유를 남긴다: {logs}");
 
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     let (status, calls) = update_once(&fake, tmp.path(), &market, &at(today, "2040"), false).await;
     assert_eq!(status["fullHistory"], json!({"done": 10, "total": 10}));
     assert_eq!(daily_chains(&calls), BTreeMap::from([(krx::PRE_1985.to_owned(), whole_history_of(&market, krx::PRE_1985))]), "다음 업데이트는 건너뛴 종목만 다시 받는다");
@@ -1104,14 +1128,16 @@ async fn a_stock_whose_daily_pages_never_end_is_skipped_by_the_backfill_and_fetc
 
 #[tokio::test]
 async fn a_kiwoom_failure_midway_through_the_backfill_stops_the_update_and_logs_the_stock_it_was_fetching() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    fake.set_krx_market(KrxMarket::sample(today));
+    fake.set_krx_market(compact_market(today));
+    let held = fake.hold("과거 이어 받기 진입", |c| c.api_id == "ka10081" && c.next_key.is_some());
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
     api.update(false).await;
-    api.wait_for("과거 이어 받기", |s| s["update"]["phase"] == "backfill").await;
+    held.arrived().await;
     fake.respond_with("ka10081", 200, fixture("ka10081_err_1511"));
+    held.release();
     let failed = api.settled().await;
     assert_eq!((failed["update"]["phase"].as_str(), failed["update"]["error"]["reason"].as_str()), (Some("backfill"), Some("invalid_request")), "키움 오류는 지금처럼 업데이트를 멈춘다: {failed}");
     let logs = server.stop().await;
@@ -1120,17 +1146,17 @@ async fn a_kiwoom_failure_midway_through_the_backfill_stops_the_update_and_logs_
 }
 
 fn market_code_in(line: &str) -> bool {
-    KrxMarket::sample(day(2026, 11, 6)).codes().iter().any(|c| line.contains(&format!("code={c}")) || line.contains(&format!("code=\"{c}\"")))
+    compact_market(day(2026, 11, 6)).codes().iter().any(|c| line.contains(&format!("code={c}")) || line.contains(&format!("code=\"{c}\"")))
 }
 
 #[tokio::test]
 async fn an_empty_dt_on_the_newest_daily_row_leaves_out_only_that_row_and_keeps_the_others() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let tmp = tempfile::tempdir().unwrap();
     let today = day(2026, 11, 6);
-    let mut market = KrxMarket::sample(today);
+    let mut market = compact_market(today);
     market.stocks.retain(|s| s.code == krx::NEW_LISTING);
-    let krx::KrxPage::Page { mut body, .. } = krx::respond(&market, "ka10081", &json!({"stk_cd": krx::NEW_LISTING}), None).unwrap() else {
+    let krx::KrxPage::Page { mut body, .. } = krx::respond_with_page_rows(&market, COMPACT_PAGE_ROWS, "ka10081", &json!({"stk_cd": krx::NEW_LISTING}), None).unwrap() else {
         panic!("가짜 KRX가 일봉 한 페이지로 답한다");
     };
     assert_eq!(body["stk_dt_pole_chart_qry"][0]["dt"], today.yyyymmdd());
@@ -1228,8 +1254,8 @@ async fn a_run_after_the_stock_list_arrives_but_before_the_start_fills_the_store
     let clock = Clock::fake(kst(day(2026, 11, 6), 20, 40, 0));
     let auth = KiwoomAuth::new(Secret::new(common::APP_KEY.into()), Secret::new(common::APP_SECRET.into()), None);
     let rest = KiwoomRest::new(fake.transport(), auth, clock.clone());
-    let symbols = Arc::new(SymbolDirectory::default());
-    let store = Store::open(&upgraded.path().join("run/screener.duckdb")).unwrap();
+    let symbols = Arc::new(SymbolDirectory::with_ready_wait(Duration::from_millis(50)));
+    let store = Store::open_with_threads(&upgraded.path().join("run/screener.duckdb"), 1).unwrap();
     let db = AppDb::open(&upgraded.path().join("run/vally.db")).await.unwrap();
     let (stream, _desired) = KiwoomStream::detached();
     let (_events, events) = tokio::sync::mpsc::channel(1);
@@ -1261,9 +1287,9 @@ async fn a_run_after_the_stock_list_arrives_but_before_the_start_fills_the_store
 
 #[tokio::test]
 async fn an_update_stores_the_kospi_and_kosdaq_daily_closes_without_asking_kospi_twice() {
-    let fake = ScriptedTransport::new();
+    let fake = compact_fake();
     let today = day(2026, 11, 6);
-    let market = KrxMarket::sample(today);
+    let market = compact_market(today);
     let tmp = tempfile::tempdir().unwrap();
     let (_, calls) = update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
     let asked = |code: &str| calls.iter().filter(|c| c.api_id == "ka20006" && c.body["inds_cd"] == code && c.next_key.is_none()).count();

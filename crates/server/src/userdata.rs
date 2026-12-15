@@ -601,7 +601,7 @@ pub(crate) async fn store_ui_state(tx: &mut SqliteConnection, state: &UiState, r
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous};
 
     use super::*;
     use crate::api::{
@@ -610,10 +610,6 @@ mod tests {
     };
 
     const DEFAULT_ID: &str = "01900000-0000-7000-8000-000000000001";
-
-    async fn db(opts: SqliteConnectOptions) -> AppDb {
-        AppDb::connect(opts).await.unwrap()
-    }
 
     const FIRST_LIST_ID: &str = "01900000-0000-7000-8000-000000000002";
 
@@ -663,9 +659,9 @@ mod tests {
         layout.windows.iter().map(|w| (w.id.as_str(), window_kind(&w.content), w.link)).collect()
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn watchlists_round_trip_in_order_and_replace_whole(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn watchlists_round_trip_in_order_and_replace_whole() {
+        let db = AppDb::test_temp().await;
         let seeded = get_watchlists(&db).await.unwrap();
         assert_eq!((codes(&seeded), seeded.lists[0].id.as_str(), seeded.revision), (vec![("기본", vec![])], FIRST_LIST_ID, Revision(0)));
 
@@ -680,9 +676,9 @@ mod tests {
         assert_eq!(orphans, 0);
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn watch_groups_round_trip_in_order_and_go_with_their_list(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn watch_groups_round_trip_in_order_and_go_with_their_list() {
+        let db = AppDb::test_temp().await;
         let mut first = list(FIRST_LIST_ID, "기본", &["005930", "000660", "IDX:001", "035420", "051910"]);
         first.groups = vec![group("G2", "관찰", &["051910", "005930"]), group("G1", "반도체", &["000660", "005930"]), group("G3", "빈 그룹", &[])];
         let mut second = list("B", "둘", &["005930", "000660"]);
@@ -701,9 +697,9 @@ mod tests {
         assert_eq!((groups, items), (1, 2));
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn db_rejects_a_grouped_symbol_outside_its_list_or_twice_in_one_group(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn db_rejects_a_grouped_symbol_outside_its_list_or_twice_in_one_group() {
+        let db = AppDb::test_temp().await;
         let saved = watch(vec![list(FIRST_LIST_ID, "기본", &["005930"])], 1);
         put_watchlists(&db, &saved).await.unwrap();
         let mut outside = list(FIRST_LIST_ID, "기본", &["005930"]);
@@ -722,7 +718,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(9, &pool).await.unwrap();
             sqlx::query("INSERT INTO watchlist_items (list_id, symbol, position) VALUES (?, '0158S0', 0), (?, '005930', 1)")
                 .bind(FIRST_LIST_ID).bind(FIRST_LIST_ID).execute(&pool).await.unwrap();
@@ -751,7 +747,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(23, &pool).await.unwrap();
             pool.close().await;
         }
@@ -768,7 +764,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(2, &pool).await.unwrap();
             for (symbol, position) in [("005930", 0), ("IDX:001", 1), ("000660", 2)] {
                 sqlx::query("INSERT INTO watchlist (symbol, position) VALUES (?, ?)").bind(symbol).bind(position).execute(&pool).await.unwrap();
@@ -787,7 +783,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(10, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, arrangement, sync, position, updated_at, revision) VALUES ('L2', '둘', '2h', '{}', 1, 50, 7)")
                 .execute(&pool).await.unwrap();
@@ -843,7 +839,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(18, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L3', '셋', '{}', 1, 50, 7)").execute(&pool).await.unwrap();
             for (position, id, kind) in [(0, "c", "chart"), (1, "w", "watchlist"), (2, "s", "screener"), (3, "o", "objects")] {
@@ -891,9 +887,9 @@ mod tests {
         windows
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn window_state_fields_round_trip_through_the_database(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn window_state_fields_round_trip_through_the_database() {
+        let db = AppDb::test_temp().await;
         let windows = stateful_windows();
         put_layout(&db, &layout("L2", "창별 상태", windows.clone()), UnixSeconds(100)).await.unwrap();
         assert_eq!(get_layout(&db, "L2").await.unwrap().windows, windows);
@@ -961,7 +957,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(19, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L3', '셋', '{}', 1, 50, 7)").execute(&pool).await.unwrap();
             for (position, id, kind, link, venue) in [
@@ -1031,7 +1027,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(13, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L3', '셋', '{}', 1, 50, 7)").execute(&pool).await.unwrap();
             for (position, id, link) in [(0, "w-a", Some("a")), (1, "w-b", Some("b")), (2, "w-c", Some("c")), (3, "w-none", None)] {
@@ -1081,9 +1077,9 @@ mod tests {
         check.close().await;
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn quarterly_and_yearly_chart_periods_survive_storage(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn quarterly_and_yearly_chart_periods_survive_storage() {
+        let db = AppDb::test_temp().await;
         let with_period = |mut w: LayoutWindow, p: Period| {
             if let WindowContent::Chart { period, .. } = &mut w.content {
                 *period = p;
@@ -1097,9 +1093,9 @@ mod tests {
         assert_eq!(saved.windows, windows);
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn layout_upsert_replaces_windows_and_lists_in_position_order(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn layout_upsert_replaces_windows_and_lists_in_position_order() {
+        let db = AppDb::test_temp().await;
         let seeded = get_layout(&db, DEFAULT_ID).await.unwrap();
         assert_eq!(seeded.name, "기본");
         assert_eq!(
@@ -1137,9 +1133,9 @@ mod tests {
         vec![side(WindowContent::Trades { symbol: None }), side(WindowContent::Book { symbol: None }), side(WindowContent::Program { symbol: None }), side(WindowContent::Brokers { symbol: None, view: None, cards: None }), side(WindowContent::Order { venue: Venue::Nxt, symbol: None })]
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn market_window_kinds_round_trip_with_their_link_colors(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn market_window_kinds_round_trip_with_their_link_colors() {
+        let db = AppDb::test_temp().await;
         let mut windows = vec![chart("c", "005930", Some(Venue::Krx))];
         windows.extend(market_windows());
         windows[1].link = Some(LinkColor::A);
@@ -1175,9 +1171,9 @@ mod tests {
         LayoutWindow { id: window_id(id), link: Some(LinkColor::C), content: WindowContent::Ranking { ranking } }
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn every_ranking_kind_round_trips_through_a_layout_with_its_conditions(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn every_ranking_kind_round_trips_through_a_layout_with_its_conditions() {
+        let db = AppDb::test_temp().await;
         let rankings = every_ranking();
         assert_eq!(rankings.len(), 13);
         let kinds_seen: std::collections::BTreeSet<_> = rankings.iter().map(|r| serde_json::to_value(r).unwrap()["kind"].as_str().unwrap().to_owned()).collect();
@@ -1199,9 +1195,9 @@ mod tests {
         assert_eq!(leftovers, 0, "순위 창을 바꿔 치우면 순위 열도 남지 않는다");
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn a_stored_ranking_that_cannot_be_read_makes_the_layout_read_fail_as_corrupt(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn a_stored_ranking_that_cannot_be_read_makes_the_layout_read_fail_as_corrupt() {
+        let db = AppDb::test_temp().await;
         let windows = vec![chart("c", "005930", Some(Venue::Krx)), ranking_window("r", every_ranking().remove(0))];
         put_layout(&db, &layout("L2", "손상", windows), UnixSeconds(100)).await.unwrap();
         for broken in [r#"{"kind":"nope"}"#, r#"{"kind":"tradeAmount"}"#, r#"{"kind":"tradeAmount","market":"all","venue":"krx","excludes":{"etfEtn":true,"preferred":false},"excludeManaged":"yes"}"#, "[]", "null", "7"] {
@@ -1213,9 +1209,9 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn layout_db_checks_that_only_ranking_windows_carry_a_ranking(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn layout_db_checks_that_only_ranking_windows_carry_a_ranking() {
+        let db = AppDb::test_temp().await;
         let ranking = serde_json::to_string(&every_ranking()[0]).unwrap();
         let mut tx = db.begin_write().await.unwrap();
         sqlx::query("INSERT INTO layouts (id, name, sync, placement, position, updated_at, revision) VALUES ('L2', '검사', '{}', '{}', 1, 1, 1)").execute(&mut *tx).await.unwrap();
@@ -1247,7 +1243,7 @@ mod tests {
         let path = tmp.path().join("vally.db");
         let windows = stateful_windows();
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(20, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L3', '셋', '{}', 1, 50, 7)").execute(&pool).await.unwrap();
             for (position, w) in windows.iter().enumerate() {
@@ -1341,9 +1337,9 @@ mod tests {
         assert!(crate::setup_documents::check_layout("L2", &layout_of(51)).is_err());
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn windows_of_the_same_kind_round_trip_with_their_own_link_colors(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn windows_of_the_same_kind_round_trip_with_their_own_link_colors() {
+        let db = AppDb::test_temp().await;
         let mut windows = windows_of(&same_kind_contents(), "2");
         windows[1].link = Some(LinkColor::A);
         let second_order = windows.iter().position(|w| w.id.as_str() == "order-2").unwrap();
@@ -1357,9 +1353,9 @@ mod tests {
         assert_eq!(kinds.iter().filter(|(_, kind, _)| kind == "ranking").count(), 2);
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn duplicate_name_conflicts_and_last_layout_cannot_be_deleted(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn duplicate_name_conflicts_and_last_layout_cannot_be_deleted() {
+        let db = AppDb::test_temp().await;
         let dup = layout("L2", "기본", vec![chart("c", "005930", Some(Venue::Combined))]);
         assert!(matches!(put_layout(&db, &dup, UnixSeconds(1)).await, Err(StoreError::Conflict(_))));
         assert!(matches!(delete_layout(&db, DEFAULT_ID, UnixSeconds(1)).await, Err(StoreError::Conflict(_))));
@@ -1372,9 +1368,9 @@ mod tests {
         assert!(matches!(delete_layout(&db, "L2", UnixSeconds(1)).await, Err(StoreError::Conflict(_))));
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn layout_db_rejects_venue_on_an_index_and_a_stock_without_venue(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn layout_db_rejects_venue_on_an_index_and_a_stock_without_venue() {
+        let db = AppDb::test_temp().await;
         let before = get_layout(&db, DEFAULT_ID).await.unwrap();
         for (symbol, venue) in [("IDX:001", Some("krx")), ("005930", None)] {
             let mut tx = db.begin_write().await.unwrap();
@@ -1386,9 +1382,9 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn crosshair_scope_round_trips_and_a_stored_sync_without_it_reads_all(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn crosshair_scope_round_trips_and_a_stored_sync_without_it_reads_all() {
+        let db = AppDb::test_temp().await;
         for (scope, revision) in [(CrosshairScope::Symbol, 1), (CrosshairScope::Link, 2), (CrosshairScope::All, 3)] {
             let mut input = layout_at("L2", "둘", vec![chart("only", "000660", Some(Venue::Krx))], revision);
             input.sync.crosshair_scope = scope;
@@ -1402,9 +1398,9 @@ mod tests {
         assert_eq!(read.sync, LayoutSync { crosshair: true, scroll: true, crosshair_scope: CrosshairScope::All });
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn layout_reads_existing_flat_stock_and_index_rows(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn layout_reads_existing_flat_stock_and_index_rows() {
+        let db = AppDb::test_temp().await;
         let cases = [("005930", Some("combined")), ("0158S0", Some("krx")), ("000660", Some("nxt")), ("IDX:101", None)];
         let mut tx = db.begin_write().await.unwrap();
         sqlx::query("DELETE FROM layout_windows WHERE layout_id = ?").bind(DEFAULT_ID).execute(&mut *tx).await.unwrap();
@@ -1426,9 +1422,9 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn layout_read_rejects_malformed_stored_symbols(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn layout_read_rejects_malformed_stored_symbols() {
+        let db = AppDb::test_temp().await;
         for (symbol, venue) in [("bad", Some("krx")), ("IDX:bad", None)] {
             let mut tx = db.begin_write().await.unwrap();
             sqlx::query("UPDATE layout_windows SET symbol = ?, venue = ? WHERE layout_id = ? AND kind = 'chart'")
@@ -1439,9 +1435,9 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn older_or_equal_revisions_never_overwrite(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn older_or_equal_revisions_never_overwrite() {
+        let db = AppDb::test_temp().await;
         let newest = watch(vec![list(FIRST_LIST_ID, "기본", &["005930", "000660"])], 20);
         put_watchlists(&db, &newest).await.unwrap();
         for stale in [19, 20] {
@@ -1467,7 +1463,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn get_layout_never_mixes_two_commits() {
         let tmp = tempfile::tempdir().unwrap();
-        let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
+        let path = tmp.path().join("vally.db");
+        AppDb::copy_test_template(&path);
+        let db = AppDb::open(&path).await.unwrap();
         let one = layout("R", "race", vec![chart("a", "005930", Some(Venue::Krx))]);
         let two = layout("R", "race", vec![chart("a", "005930", Some(Venue::Krx)), chart("b", "000660", Some(Venue::Krx)), side(WindowContent::Watchlist { list: None, view: None })]);
         put_layout(&db, &one, UnixSeconds(0)).await.unwrap();
@@ -1509,9 +1507,9 @@ mod tests {
         assert!(torn.is_empty(), "쓰기 400회 중 읽기 {reads}회에서 섞인 응답 {}개: {:?}", torn.len(), &torn[..torn.len().min(3)]);
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn ui_state_keeps_unknown_keys(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = db(opts).await;
+    #[tokio::test]
+    async fn ui_state_keeps_unknown_keys() {
+        let db = AppDb::test_temp().await;
         let seeded = serde_json::to_value(get_ui_state(&db).await.unwrap()).unwrap();
         assert_eq!(seeded, json!({"lastLayoutId": DEFAULT_ID, "theme": "dark", "revision": 0}));
         let state: UiState = serde_json::from_value(json!({"lastLayoutId": null, "theme": "light", "watchCollapsed": true, "nested": {"a": [1]}, "revision": 1})).unwrap();
@@ -1524,7 +1522,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(24, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L4', '거래원', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
             sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L4', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
@@ -1580,7 +1578,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(25, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L5', '장전', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
             sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L5', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
@@ -1630,7 +1628,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(37, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L6', '유사', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
             sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L6', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
@@ -1691,7 +1689,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(39, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L7', '다열', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
             sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L7', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
@@ -1759,7 +1757,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(40, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L8', '지수', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
             sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L8', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
@@ -1858,7 +1856,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(41, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L9', '투자자', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
             sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L9', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
@@ -1946,7 +1944,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(42, &pool).await.unwrap();
             sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L-tm', '호가그리드', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
             sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L-tm', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
@@ -2050,7 +2048,7 @@ mod tests {
 
         {
             let pool = SqlitePoolOptions::new()
-                .connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true))
+                .connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true))
                 .await
                 .unwrap();
             sqlx::migrate!("./migrations").run_to(47, &pool).await.unwrap();

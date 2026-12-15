@@ -64,7 +64,7 @@ export class ViBook {
     for (const listener of this.knownListeners) listener();
   }
 
-  private clear(): void {
+  clear(): void {
     this.setKnown(false);
     const cleared = new Set<SymbolCode>();
     for (const market of MARKETS) {

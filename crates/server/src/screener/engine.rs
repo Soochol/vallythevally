@@ -741,15 +741,19 @@ fn merge_standing(current: Standing, next: Standing) -> Standing {
 }
 
 #[cfg(test)]
+type OracleSeriesMap = std::collections::HashMap<api::ScreenPeriod, Vec<Option<Series>>>;
+
+#[cfg(test)]
 fn oracle_matched(
     edition: &Edition,
     calendars: &Calendars<'_>,
     lines: &[Line],
     judged: &[&Stock],
-    as_of: KstDate,
-    with_today_bars: bool,
+    as_of_today: (KstDate, bool),
     minute: Option<&MinuteContext>,
+    cache: Option<&OracleSeriesMap>,
 ) -> Result<Matches, StoreError> {
+    let (as_of, with_today_bars) = as_of_today;
     let mut standings: Vec<Vec<Standing>> = judged.iter().map(|stock| lines.iter().map(|line| {
         let Some(period) = CalendarPeriod::of(line.period) else {
             return Standing::HistoryShort;
@@ -766,17 +770,30 @@ fn oracle_matched(
             continue;
         }
         let cells = calendars.of(period);
-        let mut columns: Vec<BarField> = of_period.iter().flat_map(|(_, line)| line.kind.columns()).collect();
-        columns.sort_by_key(|field| *field as usize);
-        columns.dedup();
+        let cached = cache.and_then(|map| map.get(&screen_period));
+        let mut columns = Vec::new();
+        if cached.is_none() {
+            columns = of_period.iter().flat_map(|(_, line)| line.kind.columns()).collect();
+            columns.sort_by_key(|field| *field as usize);
+            columns.dedup();
+        }
         let today_cell = with_today_bars.then(|| cells.as_of());
         for (idx, stock) in judged.iter().enumerate() {
-            if !fill_series(edition, period, stock, &columns, today_cell, &mut series) {
-                continue;
-            }
+            let active: &Series = match cached {
+                Some(per_stock) => match per_stock[idx].as_ref() {
+                    Some(s) => s,
+                    None => continue,
+                },
+                None => {
+                    if !fill_series(edition, period, stock, &columns, today_cell, &mut series) {
+                        continue;
+                    }
+                    &series
+                }
+            };
             for &(k, line) in &of_period {
-                standings[idx][k] = standing(line, stock, cells, &series);
-                last_candidates[idx][k] = line.last_candidate(&series);
+                standings[idx][k] = standing(line, stock, cells, active);
+                last_candidates[idx][k] = line.last_candidate(active);
             }
         }
     }
@@ -791,9 +808,13 @@ fn oracle_matched(
             if of_period.is_empty() {
                 continue;
             }
-            let mut columns: Vec<BarField> = of_period.iter().flat_map(|(_, line)| line.kind.columns()).collect();
-            columns.sort_by_key(|field| *field as usize);
-            columns.dedup();
+            let cached = cache.and_then(|map| map.get(&screen_period));
+            let mut columns = Vec::new();
+            if cached.is_none() {
+                columns = of_period.iter().flat_map(|(_, line)| line.kind.columns()).collect();
+                columns.sort_by_key(|field| *field as usize);
+                columns.dedup();
+            }
             for (idx, stock) in judged.iter().enumerate() {
                 if !calendar_passed[idx] {
                     for &(k, _) in &of_period {
@@ -801,15 +822,24 @@ fn oracle_matched(
                     }
                     continue;
                 }
-                if !fill_minute_series(edition, ctx, period, stock, &columns, &mut series) {
-                    continue;
-                }
+                let active: &Series = match cached {
+                    Some(per_stock) => match per_stock[idx].as_ref() {
+                        Some(s) => s,
+                        None => continue,
+                    },
+                    None => {
+                        if !fill_minute_series(edition, ctx, period, stock, &columns, &mut series) {
+                            continue;
+                        }
+                        &series
+                    }
+                };
                 for &(k, line) in &of_period {
-                    if (series.len() as i64) < line.needed_bars() {
+                    if (active.len() as i64) < line.needed_bars() {
                         standings[idx][k] = Standing::HistoryShort;
                     } else {
                         standings[idx][k] = Standing::Judged;
-                        last_candidates[idx][k] = line.last_candidate(&series);
+                        last_candidates[idx][k] = line.last_candidate(active);
                     }
                 }
             }
@@ -1044,7 +1074,7 @@ mod tests {
 
     fn build_market_edition(days: &[KstDate], seed: u64) -> (tempfile::TempDir, Edition, Vec<u64>) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let store = Store::open_with_threads(&dir.path().join("screener.duckdb"), 1).unwrap();
         let mut rng = Rng::new(seed);
         let stock_count = 36;
         let mut listing = Vec::with_capacity(stock_count);
@@ -1154,6 +1184,77 @@ mod tests {
         }
     }
 
+    const ALL_BAR_FIELDS: [BarField; 6] = [
+        BarField::Open,
+        BarField::High,
+        BarField::Low,
+        BarField::Close,
+        BarField::Volume,
+        BarField::TradedValue,
+    ];
+
+    struct OracleSeriesCache<'a> {
+        edition: &'a Edition,
+        calendars: &'a Calendars<'a>,
+        judged: &'a [&'a Stock<'a>],
+        as_of: KstDate,
+        with_today_bars: bool,
+        minute: Option<&'a MinuteContext>,
+        series: std::collections::HashMap<ScreenPeriod, Vec<Option<Series>>>,
+    }
+
+    impl<'a> OracleSeriesCache<'a> {
+        fn build(
+            edition: &'a Edition,
+            calendars: &'a Calendars<'a>,
+            judged: &'a [&'a Stock<'a>],
+            as_of_today: (KstDate, bool),
+            minute: Option<&'a MinuteContext>,
+            periods: &[ScreenPeriod],
+        ) -> Self {
+            let (as_of, with_today_bars) = as_of_today;
+            let mut series = std::collections::HashMap::with_capacity(periods.len());
+            for &period in periods {
+                if let Some(cal_period) = CalendarPeriod::of(period) {
+                    let today_cell = with_today_bars.then(|| calendars.of(cal_period).as_of());
+                    let per_stock = judged
+                        .iter()
+                        .map(|stock| {
+                            let mut s = Series::default();
+                            fill_series(edition, cal_period, stock, &ALL_BAR_FIELDS, today_cell, &mut s).then_some(s)
+                        })
+                        .collect();
+                    series.insert(period, per_stock);
+                } else if let (Some(min_period), Some(ctx)) = (MinutePeriod::of(period), minute) {
+                    let per_stock = judged
+                        .iter()
+                        .map(|stock| {
+                            let mut s = Series::default();
+                            fill_minute_series(edition, ctx, min_period, stock, &ALL_BAR_FIELDS, &mut s).then_some(s)
+                        })
+                        .collect();
+                    series.insert(period, per_stock);
+                }
+            }
+            Self { edition, calendars, judged, as_of, with_today_bars, minute, series }
+        }
+    }
+
+    fn assert_same_matches(actual: Matches, expected: Matches, label: &str) {
+        let actual_standings: Vec<u8> = actual.standings.into_iter().map(standing_tag).collect();
+        let expected_standings: Vec<u8> = expected.standings.into_iter().map(standing_tag).collect();
+        assert_eq!(actual_standings, expected_standings, "standings mismatch: {label}");
+        assert_eq!(actual.hits, expected.hits, "hits mismatch: {label}");
+    }
+
+    impl OracleSeriesCache<'_> {
+        fn assert_matches(&self, lines: &[Line], label: &str) {
+            let actual = matched(self.edition, self.calendars, lines, self.judged, self.as_of, self.with_today_bars, self.minute).unwrap();
+            let expected = oracle_matched(self.edition, self.calendars, lines, self.judged, (self.as_of, self.with_today_bars), self.minute, Some(&self.series)).unwrap();
+            assert_same_matches(actual, expected, label);
+        }
+    }
+
     fn assert_matches_oracle(
         edition: &Edition,
         calendars: &Calendars<'_>,
@@ -1165,11 +1266,8 @@ mod tests {
     ) {
         let (as_of, with_today_bars) = as_of_today;
         let actual = matched(edition, calendars, lines, judged, as_of, with_today_bars, minute).unwrap();
-        let expected = oracle_matched(edition, calendars, lines, judged, as_of, with_today_bars, minute).unwrap();
-        let actual_standings: Vec<u8> = actual.standings.into_iter().map(standing_tag).collect();
-        let expected_standings: Vec<u8> = expected.standings.into_iter().map(standing_tag).collect();
-        assert_eq!(actual_standings, expected_standings, "standings mismatch: {label}");
-        assert_eq!(actual.hits, expected.hits, "hits mismatch: {label}");
+        let expected = oracle_matched(edition, calendars, lines, judged, as_of_today, minute, None).unwrap();
+        assert_same_matches(actual, expected, label);
     }
 
     #[test]
@@ -1232,17 +1330,14 @@ mod tests {
                     })
                     .collect();
                 let judged: Vec<&Stock<'_>> = stocks.iter().collect();
+                let cal_periods = [ScreenPeriod::Day, ScreenPeriod::Week, ScreenPeriod::Month];
+                let cache = OracleSeriesCache::build(&edition, &calendars, &judged, (as_of, with_today_bars), None, &cal_periods);
 
                 for period in CalendarPeriod::ALL {
                     for recent in [1, 2, 5, 25] {
                         for (line_idx, line) in all_test_lines(period.screen_period(), recent).into_iter().enumerate() {
-                            assert_matches_oracle(
-                                &edition,
-                                &calendars,
+                            cache.assert_matches(
                                 &[line],
-                                &judged,
-                                (as_of, with_today_bars),
-                                None,
                                 &format!("case={case_idx} snap={snap} period={period:?} recent={recent} line={line_idx}"),
                             );
                         }
@@ -1254,15 +1349,7 @@ mod tests {
                     Line { period: ScreenPeriod::Week, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::Indicator(Indicator::rsi(6, RsiTest::Range { min: crate::api::Bound(Some(40.0)), max: crate::api::Bound(None) }).unwrap()) },
                     Line { period: ScreenPeriod::Month, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::Indicator(Indicator::ma_position(PriceField::Close, MaMethod::Ema, 3, Side::Above).unwrap()) },
                 ];
-                assert_matches_oracle(
-                    &edition,
-                    &calendars,
-                    &combined,
-                    &judged,
-                    (as_of, with_today_bars),
-                    None,
-                    &format!("combined case={case_idx} snap={snap}"),
-                );
+                cache.assert_matches(&combined, &format!("combined case={case_idx} snap={snap}"));
             }
         }
     }
@@ -1423,16 +1510,19 @@ mod tests {
                     closed_quotes: Vec::new(),
                     basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
                 };
+                let cache = OracleSeriesCache::build(
+                    &edition,
+                    &calendars,
+                    &judged,
+                    (today, true),
+                    Some(&ctx),
+                    &[ScreenPeriod::Day, ScreenPeriod::M1, ScreenPeriod::M5, ScreenPeriod::M15],
+                );
                 for period in test_periods {
                     for recent in [1, 2, 5, 20] {
                         for (line_idx, line) in all_test_lines(period.screen_period(), recent).into_iter().enumerate() {
-                            assert_matches_oracle(
-                                &edition,
-                                &calendars,
+                            cache.assert_matches(
                                 &[line],
-                                &judged,
-                                (today, true),
-                                Some(&ctx),
                                 &format!("step={step_idx} mode={mode:?} period={period:?} recent={recent} line={line_idx}"),
                             );
                         }
@@ -1444,8 +1534,8 @@ mod tests {
                     Line { period: ScreenPeriod::M15, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::Surge { field: BarField::Volume, n: 5, times: Decimal::of(1.2).unwrap() } },
                 ];
                 let min_first = vec![day_first[1].clone(), day_first[0].clone(), day_first[2].clone()];
-                assert_matches_oracle(&edition, &calendars, &day_first, &judged, (today, true), Some(&ctx), &format!("day_first step={step_idx} mode={mode:?}"));
-                assert_matches_oracle(&edition, &calendars, &min_first, &judged, (today, true), Some(&ctx), &format!("min_first step={step_idx} mode={mode:?}"));
+                cache.assert_matches(&day_first, &format!("day_first step={step_idx} mode={mode:?}"));
+                cache.assert_matches(&min_first, &format!("min_first step={step_idx} mode={mode:?}"));
             }
         }
     }

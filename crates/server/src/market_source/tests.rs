@@ -112,7 +112,7 @@ struct Fixture {
 
 async fn fixture(source: Arc<StubSource>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+    let db = AppDb::test_at(&dir.path().join("vally.db")).await;
     let kiwoom = Arc::new(FakeTransport::new(Duration::ZERO, |s| {
         assert_eq!(s.api_id, ApiId::Au10001, "시세 공급원을 바꿔 끼우면 키움 시세 요청은 없다");
         token(1)
@@ -123,7 +123,7 @@ async fn fixture(source: Arc<StubSource>) -> Fixture {
     symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::parse("005930").unwrap(), name: "삼성전자".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
     let (stream, _desired) = KiwoomStream::detached();
     let (events, receiver) = tokio::sync::mpsc::channel(64);
-    let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+    let screener_store = crate::screener::store::Store::pending_read_only(std::path::PathBuf::new(), 1);
     let inputs = ApplicationInputs { rest, clock, symbols, db, screener_store, stream: (stream, receiver), static_dir: dir.path().to_owned(), screener_update_on_connect: false };
     let state = application_with_source(inputs, SystemState::unconfigured(), source);
     Fixture { app: router(state), kiwoom, _events: events, _dir: dir }

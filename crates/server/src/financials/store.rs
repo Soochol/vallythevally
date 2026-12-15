@@ -320,6 +320,19 @@ pub mod testing {
                 .busy_timeout(Duration::from_secs(5)),
         ).await
     }
+
+    pub async fn write_template(path: &Path) -> Result<(), Failure> {
+        let store = Store::open_with(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Delete)
+                .synchronous(SqliteSynchronous::Off)
+                .busy_timeout(Duration::from_secs(5)),
+        ).await?;
+        store.0.close().await;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

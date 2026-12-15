@@ -4,6 +4,9 @@ edition.workspace = true
 version.workspace = true
 publish.workspace = true
 
+[lib]
+doctest = false
+
 [dependencies]
 contract = { path = "../contract", default-features = false }
 domain = { path = "../domain" }

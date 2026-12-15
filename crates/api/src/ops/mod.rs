@@ -133,8 +133,9 @@ impl OpsRouter {
 }
 
 pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
-    let views = Arc::new(collector::CollectorViews::new());
-    let board = Arc::new(status::StatusBoard::new(views.clone()));
+    let operator = app.operator_config();
+    let views = Arc::new(collector::CollectorViews::new(operator.socket_timeout));
+    let board = Arc::new(status::StatusBoard::new(views.clone(), operator.hub_timeout));
     let status = move |State(state): Shared| {
         let board = board.clone();
         async move { board.current(state).await.map(Json).ok_or_else(ApiError::internal) }

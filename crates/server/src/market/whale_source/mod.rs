@@ -91,17 +91,22 @@ pub async fn start_with_options(
     let initial_day = whale_observation_day(now);
     let shared_dir = collector_paths.shared_dir().map(Path::to_path_buf);
     let collector_configured = shared_dir.is_some();
+    let local_exists = local_dir.exists();
     let mut source_state = WhaleSourceState::with_link_stale_timeout(shared_dir, local_dir, initial_day, link_stale_timeout);
-    let (source_state, restored) = match tokio::task::spawn_blocking(move || {
-        let restored = source_state.initial_restore(now);
-        (source_state, restored)
-    })
-    .await
-    {
-        Ok(pair) => pair,
-        Err(error) => {
-            tracing::error!(%error, "고래 로그 초기 복원 작업이 멈췄습니다");
-            return WhaleSourceHandle { task: tokio::spawn(async {}) };
+    let (source_state, restored) = if !collector_configured && !local_exists {
+        (source_state, InitialWhaleRestore { local: Vec::new(), collector: Vec::new(), collector_active: false })
+    } else {
+        match tokio::task::spawn_blocking(move || {
+            let restored = source_state.initial_restore(now);
+            (source_state, restored)
+        })
+        .await
+        {
+            Ok(pair) => pair,
+            Err(error) => {
+                tracing::error!(%error, "고래 로그 초기 복원 작업이 멈췄습니다");
+                return WhaleSourceHandle { task: tokio::spawn(async {}) };
+            }
         }
     };
 
@@ -280,7 +285,9 @@ async fn run_loop(parts: WhaleLoopParts) {
             pending_local.push(entry);
         }
     }
-    if let Some(state) = state_slot.take() {
+    if let Some(state) = state_slot.take()
+        && (!pending_local.is_empty() || state.has_open_writer())
+    {
         let _ = tokio::task::spawn_blocking(move || {
             let mut state = state;
             state.append_local(pending_local);

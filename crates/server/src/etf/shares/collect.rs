@@ -321,6 +321,10 @@ pub(super) fn is_market_hours_wait(now: KstTime) -> bool {
 }
 
 pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String, api_key: Option<Secret<String>>, backfill_days: u32) -> tokio::task::JoinHandle<()> {
+    start_with_spacing(state, dir, base_url, api_key, backfill_days, CALL_SPACING)
+}
+
+pub(in crate::etf) fn start_with_spacing(state: Arc<AppState>, dir: PathBuf, base_url: String, api_key: Option<Secret<String>>, backfill_days: u32, spacing: Duration) -> tokio::task::JoinHandle<()> {
     let configured = api_key.is_some();
     state.etf.shares().configure(configured, backfill_days);
     tokio::spawn(async move {
@@ -333,7 +337,8 @@ pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String, api_key: Opti
         match KrxClient::new(base_url, key) {
             Ok(client) => {
                 let (_keep, stop) = watch::channel(false);
-                run_loop_loaded(state, dir, client, backfill_days as usize, SharesSchedule::server_default(), stop).await;
+                let schedule = SharesSchedule { spacing, ..SharesSchedule::server_default() };
+                run_loop_loaded(state, dir, client, backfill_days as usize, schedule, stop).await;
             }
             Err(e) => tracing::error!(error = %e, "KRX Open API용 HTTP 클라이언트를 만들 수 없습니다"),
         }

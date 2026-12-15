@@ -374,7 +374,7 @@ mod tests {
     #[tokio::test]
     async fn sqlite_store_persists_loads_updates_monotonically_and_handles_corrupt_payload() {
         let tmp = tempfile::tempdir().unwrap();
-        let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&tmp.path().join("vally.db")).await;
         let throttle = SnapshotThrottle::default();
         let d1 = day(2026, 11, 6);
         let d2 = day(2026, 11, 9);

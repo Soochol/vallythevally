@@ -542,3 +542,84 @@ fn collector_paths_combines_hoga_shared_and_archive_dirs() {
             .with_archive(Some(PathBuf::from("/data/archive")))
     );
 }
+
+#[test]
+fn etf_call_spacing_override_requires_loopback_naver_and_krx_endpoints() {
+    let file = vars(&[("VALLY_DB_PATH", "isolated/user.db")]);
+    let (default_config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(default_config.etf_call_spacing, crate::etf::PDF_CALL_SPACING);
+
+    let mut both_loopback = vars(&REAL);
+    both_loopback.insert("VALLY_NAVER_BASE_URL".into(), "http://127.0.0.1:19".into());
+    both_loopback.insert("VALLY_KRX_BASE_URL".into(), "http://127.0.0.1:29".into());
+    both_loopback.insert("VALLY_ETF_CALL_SPACING_MILLIS".into(), "5".into());
+    let (config, warnings) = Config::from_vars(file.clone(), both_loopback.clone(), lock, token, key).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(config.etf_call_spacing, Duration::from_millis(5));
+
+    for bad in ["0", "-1", "abc"] {
+        let mut invalid = both_loopback.clone();
+        invalid.insert("VALLY_ETF_CALL_SPACING_MILLIS".into(), bad.into());
+        assert!(Config::from_vars(file.clone(), invalid, lock, token, key).is_err(), "{bad}");
+    }
+
+    for extra in [
+        &[][..],
+        &[("VALLY_NAVER_BASE_URL", "http://127.0.0.1:19")][..],
+        &[("VALLY_KRX_BASE_URL", "http://127.0.0.1:29")][..],
+    ] {
+        let mut process = vars(&REAL);
+        process.extend(vars(extra));
+        process.insert("VALLY_ETF_CALL_SPACING_MILLIS".into(), "5".into());
+        let error = Config::from_vars(file.clone(), process, lock, token, key).unwrap_err();
+        assert!(error.0.contains("VALLY_ETF_CALL_SPACING_MILLIS"), "{error}");
+    }
+}
+
+#[test]
+fn symbol_ready_wait_override_requires_loopback_kiwoom_endpoints() {
+    let file = vars(&[("VALLY_DB_PATH", "isolated/user.db")]);
+    let (default_config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(default_config.symbol_ready_wait, crate::symbols::READY_WAIT);
+
+    let loopback = [("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:5"), ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:5/api/dostk/websocket")];
+    let mut process = vars(&loopback);
+    process.insert("VALLY_SYMBOL_READY_WAIT_MILLIS".into(), "50".into());
+    let (config, warnings) = Config::from_vars(file.clone(), process.clone(), lock, token, key).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(config.symbol_ready_wait, Duration::from_millis(50));
+
+    for bad in ["0", "-1", "abc"] {
+        let mut invalid = process.clone();
+        invalid.insert("VALLY_SYMBOL_READY_WAIT_MILLIS".into(), bad.into());
+        assert!(Config::from_vars(file.clone(), invalid, lock, token, key).is_err(), "{bad}");
+    }
+
+    let mut official = vars(&REAL);
+    official.insert("VALLY_SYMBOL_READY_WAIT_MILLIS".into(), "50".into());
+    let error = Config::from_vars(file, official, lock, token, key).unwrap_err();
+    assert!(error.0.contains("VALLY_SYMBOL_READY_WAIT_MILLIS"), "{error}");
+}
+
+#[test]
+fn kiwoom_themes_collect_defaults_on_and_accepts_only_on_or_off() {
+    let file = vars(&[("VALLY_DB_PATH", "isolated/user.db")]);
+    let (default_config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key).unwrap();
+    assert!(warnings.is_empty());
+    assert!(default_config.kiwoom_themes_collect);
+
+    for (raw, expected) in [("", true), ("on", true), ("off", false)] {
+        let mut process = vars(&REAL);
+        process.insert("VALLY_KIWOOM_THEMES_COLLECT".into(), raw.into());
+        let (config, warnings) = Config::from_vars(file.clone(), process, lock, token, key).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(config.kiwoom_themes_collect, expected, "{raw}");
+    }
+
+    let mut invalid = vars(&REAL);
+    invalid.insert("VALLY_KIWOOM_THEMES_COLLECT".into(), "yes".into());
+    let error = Config::from_vars(file, invalid, lock, token, key).unwrap_err();
+    assert!(error.0.contains("VALLY_KIWOOM_THEMES_COLLECT"), "{error}");
+}

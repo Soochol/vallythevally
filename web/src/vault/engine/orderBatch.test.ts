@@ -58,7 +58,6 @@ function rig(answerFor: (path: FakeHttpPath, answer: FakeHttpAnswer) => FakeHttp
       await flush();
       clock.advance(5);
       await flush();
-      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   };
   return { clock, server, calls, audit, run, limited: () => limited, paths: () => calls.map((call) => call.path) };

@@ -31,12 +31,12 @@ async fn machine() -> Machine {
     let lock = tmp.path().join("state/vallythevally/server.lock");
     let key_path = tmp.path().join("keys/vallythevally/kiwoom-key.json");
     let dart = [("OPENDART_API_KEY", DART_KEY), ("VALLY_DART_BASE_URL", "http://127.0.0.1:9"), ("VALLY_KIND_BASE_URL", "http://127.0.0.1:9")];
-    let mut pairs = vec![("VALLY_KIWOOM_CONNECT", "off"), ("VALLY_KIWOOM_APP_KEY", ""), ("VALLY_KIWOOM_KEY_PATH", key_path.to_str().unwrap())];
+    let mut pairs = vec![("VALLY_KIWOOM_CONNECT", "off"), ("VALLY_KIWOOM_APP_KEY", ""), ("VALLY_KIWOOM_KEY_PATH", key_path.to_str().unwrap()), ("VALLY_SCREENER_MODE", "copy")];
     pairs.extend(dart);
     let overrides: Vec<(&str, &std::ffi::OsStr)> = pairs.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
     let server = Server::spawn_with(&ScriptedTransport::new(), &lock, &dist, &overrides);
     let addr = server.addr().await;
-    Machine { _tmp: tmp, server, base: format!("http://{addr}"), port: addr.port(), key_path, http: reqwest::Client::new() }
+    Machine { _tmp: tmp, server, base: format!("http://{addr}"), port: addr.port(), key_path, http: common::http_client() }
 }
 
 impl Machine {

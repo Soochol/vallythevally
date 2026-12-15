@@ -106,14 +106,16 @@ impl SharesRig {
         for market_sample in ["ka10051", "ka90005"] {
             kiwoom.respond_with(market_sample, 500, json!({"return_code": 1, "return_msg": "이 시험은 장중 표본을 쓰지 않는다"}));
         }
-        SharesRig { krx, krx_base, kiwoom, tmp: tempfile::tempdir().unwrap(), server: None, client: reqwest::Client::new(), base: String::new() }
+        SharesRig { krx, krx_base, kiwoom, tmp: tempfile::tempdir().unwrap(), server: None, client: common::http_client(), base: String::new() }
     }
 
     async fn start(&mut self, clock_start: &str, api_key: Option<&str>, backfill_days: &str) {
         let mut extra: Vec<(&str, &OsStr)> = vec![
             ("VALLY_CLOCK_START", OsStr::new(clock_start)),
+            ("VALLY_ETF_COLLECT", OsStr::new("on")),
             ("VALLY_KRX_BASE_URL", OsStr::new(&self.krx_base)),
             ("VALLY_ETF_SHARES_BACKFILL_DAYS", OsStr::new(backfill_days)),
+            ("VALLY_SCREENER_MODE", OsStr::new("copy")),
         ];
         if let Some(key) = api_key {
             extra.push(("VALLY_KRX_API_KEY", OsStr::new(key)));
@@ -142,11 +144,11 @@ impl SharesRig {
     }
 
     async fn until<F: Future<Output = bool>>(&self, what: &str, mut condition: impl FnMut() -> F) {
-        for _ in 0..300 {
+        for _ in 0..3000 {
             if condition().await {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("{what}: 시간 안에 이뤄지지 않았습니다. 서버 로그: {}", self.server.as_ref().map(Server::logs).unwrap_or_default());
     }
@@ -244,7 +246,7 @@ async fn reverse_backfill_computes_flows_adjusts_splits_persists_across_restart_
         flows["status"]["state"] == "ready" && flows["status"]["collectedDays"] == 3
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
     assert_eq!(rig.krx.call_count(), calls_before_restart);
 }
 

@@ -25,6 +25,7 @@ mod query;
 use collect::*;
 use flow::*;
 pub use collect::{FetchError, KrxClient, SharesCollectHost, SharesSchedule, SharesSource, StandaloneSharesHost, run_loop, start};
+pub(super) use collect::start_with_spacing;
 pub(super) use query::{parse_days, parse_direction, parse_limit, parse_scope, parse_sort, parse_window};
 
 pub const DEFAULT_KRX_BASE_URL: &str = "https://data-dbg.krx.co.kr";

@@ -44,6 +44,7 @@ struct Replies {
     delays: HashMap<String, Duration>,
     quotes: Option<Vec<Value>>,
     market: Option<KrxMarket>,
+    krx_page_rows: Option<usize>,
     rejected: Vec<String>,
 }
 
@@ -125,11 +126,13 @@ impl ScriptedTransport {
     }
     pub fn set_quote_rows(&self, rows: Vec<Value>) { self.replies.lock().unwrap().quotes = Some(rows); }
     pub fn set_krx_market(&self, market: KrxMarket) { self.replies.lock().unwrap().market = Some(market); }
+    pub fn set_krx_page_rows(&self, page_rows: usize) { self.replies.lock().unwrap().krx_page_rows = Some(page_rows); }
     pub fn reject_token(&self, token: &str) { self.replies.lock().unwrap().rejected.push(token.into()); }
     pub fn reset(&self) {
         let mut replies = self.replies.lock().unwrap();
         let market = replies.market.take();
-        *replies = Replies { market, ..Replies::default() };
+        let krx_page_rows = replies.krx_page_rows;
+        *replies = Replies { market, krx_page_rows, ..Replies::default() };
     }
     pub fn api_ids(&self) -> Vec<String> { self.seen.api_ids.lock().unwrap().clone() }
     pub fn calls(&self) -> Vec<Call> { self.seen.calls.lock().unwrap().clone() }
@@ -173,7 +176,8 @@ impl ScriptedTransport {
         }
         if let Some(market) = &replies.market {
             if let Some(answer) = investors::answer(market, id, &body, next.as_deref()) { return Ok((delay, answer)); }
-            if let Some(page) = krx::respond(market, id, &body, next.as_deref()) {
+            let page_rows = replies.krx_page_rows.unwrap_or(krx::PAGE_ROWS);
+            if let Some(page) = krx::respond_with_page_rows(market, page_rows, id, &body, next.as_deref()) {
                 return match page {
                     krx::KrxPage::Page { body, last } => Ok((delay, response(body, last))),
                     krx::KrxPage::UnknownNextKey(key) => Err(format!("unexpected continuation: {key}")),

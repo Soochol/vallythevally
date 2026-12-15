@@ -41,12 +41,18 @@ async fn get(base: &str, path: &str) -> (u16, Value) {
     (status, serde_json::from_str(&resp.text().await.unwrap()).unwrap_or(Value::Null))
 }
 
+fn spawn_copy(fake: &ScriptedTransport, lock: &Path, dist: &Path, extra: &[(&str, &std::ffi::OsStr)]) -> Server {
+    let mut overrides = vec![("VALLY_SCREENER_MODE", std::ffi::OsStr::new("copy"))];
+    overrides.extend_from_slice(extra);
+    Server::spawn_with(fake, lock, dist, &overrides)
+}
+
 async fn run_until_symbols_load(fake: &ScriptedTransport, lock: &Path, dist: &Path) -> String {
     run_until_symbols_load_with(fake, lock, dist, &[]).await
 }
 
 async fn run_until_symbols_load_with(fake: &ScriptedTransport, lock: &Path, dist: &Path, overrides: &[(&str, &std::ffi::OsStr)]) -> String {
-    let server = Server::spawn_with(fake, lock, dist, overrides);
+    let server = spawn_copy(fake, lock, dist, overrides);
     let base = format!("http://{}", server.addr().await);
     for _ in 0..100 {
         if get(&base, "/api/symbols/005930").await.0 == 200 {
@@ -115,7 +121,7 @@ async fn no_issue_within_ten_minutes_of_the_last_request_even_across_restarts() 
     let lock = tmp.path().join("run/server.lock");
     let last_request = unix_of(common::DEFAULT_CLOCK_START) - 60;
     write_token_file(&lock, json!({"token": null, "last_request_at": last_request}));
-    let server = Server::spawn(&fake, &lock, &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &lock, &static_dir(tmp.path()), &[]);
     let base = format!("http://{}", server.addr().await);
     assert_eq!(waiting_until(server.link_state()), last_request + 600);
     let (_, status_body) = get(&base, "/api/system/kiwoom").await;
@@ -134,7 +140,7 @@ async fn an_invalid_saved_token_halts_the_key_and_is_not_reissued_on_its_own() {
     let lock = tmp.path().join("run/server.lock");
     let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": "FAKE-TOKEN-old-0001", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
-    let server = Server::spawn(&fake, &lock, &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &lock, &static_dir(tmp.path()), &[]);
     server.addr().await;
     for _ in 0..100 {
         if matches!(server.link_state(), LinkState::Failed(_)) {
@@ -157,7 +163,7 @@ async fn reconnecting_after_an_invalid_token_issues_a_new_one_only_on_the_users_
     let lock = tmp.path().join("run/server.lock");
     let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": "FAKE-TOKEN-old-0001", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
-    let server = Server::spawn(&fake, &lock, &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &lock, &static_dir(tmp.path()), &[]);
     let base = format!("http://{}", server.addr().await);
     for _ in 0..100 {
         if matches!(server.link_state(), LinkState::Failed(_)) {
@@ -166,7 +172,7 @@ async fn reconnecting_after_an_invalid_token_issues_a_new_one_only_on_the_users_
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
-    let response = reqwest::Client::new().post(format!("{base}/api/system/kiwoom/connect")).header("content-type", "application/json").body(r#"{"acknowledged":true}"#).send().await.unwrap();
+    let response = common::http_client().post(format!("{base}/api/system/kiwoom/connect")).header("content-type", "application/json").body(r#"{"acknowledged":true}"#).send().await.unwrap();
     assert_eq!(response.status().as_u16(), 200);
     for _ in 0..100 {
         if fake.issued() == 1 && get(&base, "/api/symbols/005930").await.0 == 200 {
@@ -217,7 +223,7 @@ async fn assert_never_issues(fake: &ScriptedTransport, cases: Vec<(&str, Setup)>
         let before = std::fs::read(&untouched).unwrap();
         let lock = root.join("run/server.lock");
         for _ in 0..3 {
-            let server = Server::spawn_with(fake, &lock, &dist, &[("VALLY_TOKEN_PATH", token.as_os_str())]);
+            let server = spawn_copy(fake, &lock, &dist, &[("VALLY_TOKEN_PATH", token.as_os_str())]);
             let base = format!("http://{}", server.addr().await);
             let (status, body) = get(&base, "/api/symbols/005930").await;
             let (problem, _, message) = failure_of(server.link_state());
@@ -265,7 +271,7 @@ async fn a_token_saved_for_another_app_key_is_never_sent_and_the_interval_stays_
     assert!(auths.contains(&format!("Bearer {}", token_for(OTHER_KEY))), "{auths:?}");
 
     let sent_before = fake.requests();
-    let server = Server::spawn_with(&fake, &lock, &dist, &[]);
+    let server = spawn_copy(&fake, &lock, &dist, &[]);
     server.addr().await;
     let until = waiting_until(server.link_state());
     server.stop().await;
@@ -287,7 +293,7 @@ async fn a_token_file_from_before_the_records_is_read_and_keeps_working() {
     let lock = tmp.path().join("run/server.lock");
     let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": TOKEN, "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
-    let server = Server::spawn_with(&fake, &lock, &static_dir(tmp.path()), &[("VALLY_KIWOOM_CONNECT", "start".as_ref())]);
+    let server = spawn_copy(&fake, &lock, &static_dir(tmp.path()), &[("VALLY_KIWOOM_CONNECT", "start".as_ref())]);
     server.addr().await;
     server.wait_for_state(|state| *state == LinkState::Connected).await;
     assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
@@ -306,7 +312,7 @@ async fn the_block_and_disconnect_records_are_read_again_at_the_next_start() {
     let fake = ScriptedTransport::new();
     let lock = tmp.path().join("eight/server.lock");
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": null, "last_request_at": at, "auth_block": {"detail": {"rest": 8050}, "credential": null, "at": at}}));
-    let server = Server::spawn_with(&fake, &lock, &dist, start);
+    let server = spawn_copy(&fake, &lock, &dist, start);
     server.addr().await;
     let (problem, _, _) = failure_of(server.link_state());
     assert_eq!(problem, Problem::AuthBlocked8050, "앱키가 적히지 않은 옛 8050 기록은 그 파일을 가진 키의 것으로 복원한다");
@@ -315,14 +321,14 @@ async fn the_block_and_disconnect_records_are_read_again_at_the_next_start() {
 
     let lock = tmp.path().join("another/server.lock");
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": null, "last_request_at": at, "auth_block": {"detail": {"rest": 8050}, "credential": credential_id("FAKE-APPKEY-another"), "at": at}}));
-    let server = Server::spawn_with(&fake, &lock, &dist, start);
+    let server = spawn_copy(&fake, &lock, &dist, start);
     server.addr().await;
     server.wait_for_state(|state| *state == LinkState::Connected).await;
     server.stop().await;
 
     let lock = tmp.path().join("rejected/server.lock");
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": null, "last_request_at": at, "auth_block": {"detail": {"rest": 8001}, "credential": credential_id("FAKE-APPKEY-another"), "at": at}}));
-    let server = Server::spawn_with(&fake, &lock, &dist, start);
+    let server = spawn_copy(&fake, &lock, &dist, start);
     server.addr().await;
     server.wait_for_state(|state| *state == LinkState::Connected).await;
     server.stop().await;
@@ -330,7 +336,7 @@ async fn the_block_and_disconnect_records_are_read_again_at_the_next_start() {
     let lock = tmp.path().join("kept/server.lock");
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": null, "last_request_at": at, "disconnected": credential_id(APP_KEY)}));
     let sent = fake.requests();
-    let server = Server::spawn_with(&fake, &lock, &dist, start);
+    let server = spawn_copy(&fake, &lock, &dist, start);
     server.addr().await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(server.link_state(), LinkState::Disconnected);

@@ -470,6 +470,7 @@ impl Session {
 
     pub async fn run(mut self) -> Finish {
         let exit = self.drive().await;
+        self.events.close_heartbeats();
         let (reason, mut finish) = match exit {
             Exit::Shutdown => ("종료".to_owned(), Finish::Shutdown),
             Exit::Halt(halt) => (halt.reason(), Finish::Halted(halt)),

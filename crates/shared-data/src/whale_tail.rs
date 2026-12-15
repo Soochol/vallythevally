@@ -209,6 +209,10 @@ impl WhaleSourceState {
         self.collector_active
     }
 
+    pub fn has_open_writer(&self) -> bool {
+        self.local_writer.is_some()
+    }
+
     pub fn initial_restore(&mut self, now: KstTime) -> InitialWhaleRestore {
         self.prune_local_if_needed(self.active_day);
         let path = local_whale_log_path(&self.local_dir, &self.active_day.yyyymmdd());

@@ -40,7 +40,7 @@ impl Env {
 
     fn spawn(&self, fake: &ScriptedTransport, extra: &[(&str, &str)]) -> Server {
         let key_path = self.key_path.to_str().unwrap();
-        let mut pairs = vec![OFF, NO_KEY, ("VALLY_KIWOOM_KEY_PATH", key_path)];
+        let mut pairs = vec![OFF, NO_KEY, ("VALLY_KIWOOM_KEY_PATH", key_path), ("VALLY_SCREENER_MODE", "copy")];
         pairs.extend_from_slice(extra);
         let overrides: Vec<(&str, &std::ffi::OsStr)> = pairs.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
         Server::spawn_with(fake, &self.lock, &self.dist, &overrides)
@@ -58,8 +58,9 @@ struct Client {
 
 impl Client {
     async fn of(server: &Server) -> Client {
+        static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
         let addr = server.addr().await;
-        let http = reqwest::Client::builder().timeout(REQUEST_LIMIT).build().unwrap();
+        let http = HTTP.get_or_init(|| reqwest::Client::builder().timeout(REQUEST_LIMIT).build().unwrap()).clone();
         Client { base: format!("http://{addr}"), port: addr.port(), http, logs: Box::new(server.log_reader()) }
     }
 
@@ -635,7 +636,7 @@ async fn a_server_bound_to_another_loopback_address_accepts_writes_to_that_addre
     let server = env.spawn(&fake, &[("SERVER_BIND_IP", "127.0.0.2")]);
     let addr = server.addr().await;
     assert_eq!(addr.ip().to_string(), "127.0.0.2");
-    let http = reqwest::Client::new();
+    let http = common::http_client();
     let url = format!("http://{addr}/api/system/kiwoom/key");
     let put = |host: String| http.put(&url).header("content-type", "application/json").header("host", host).body(json!({"appKey": APP_KEY, "appSecret": APP_SECRET}).to_string());
     assert_eq!(put(addr.to_string()).send().await.unwrap().status().as_u16(), 200);
