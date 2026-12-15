@@ -141,7 +141,7 @@ const stable = async (page: Page, n = 1) => {
   return measure(page, n);
 };
 
-test("1440px 한 칸에 지표 일곱 개를 띄우고 접거나 펼쳐도 가격 패널 위 여백은 0.08로 고정되고 봉 세로 위치가 밀리지 않는다", async ({ page, scenario }) => {
+test("1440px 한 칸에 지표 일곱 개를 띄우고 접거나 펼쳐도 가격 패널 위 여백이 시·고·저·종 줄에만 맞춰 고정되고 봉 세로 위치가 밀리지 않는다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(7) })]);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -153,7 +153,7 @@ test("1440px 한 칸에 지표 일곱 개를 띄우고 접거나 펼쳐도 가�
   await expect(pill).toHaveAttribute("aria-expanded", "true");
   const expanded = await stable(page);
   expect(expanded.tier).toBe("compact");
-  expect(expanded.topMargin).toBe(0.08);
+  expect(expanded.topMargin).toBeLessThan(0.25);
   expect(expanded.topBarY).not.toBeNull();
   const expandedLegendBottom = expanded.legend.bottom - expanded.chart.y;
   expect(expandedLegendBottom).toBeGreaterThan(expanded.topMargin * expanded.paneHeight);
@@ -162,14 +162,14 @@ test("1440px 한 칸에 지표 일곱 개를 띄우고 접거나 펼쳐도 가�
   await expect(pill).toHaveAttribute("aria-expanded", "false");
   const folded = await stable(page);
   expect(folded.legend.height).toBeLessThan(expanded.legend.height);
-  expect(folded.topMargin).toBe(0.08);
+  expect(folded.topMargin).toBe(expanded.topMargin);
   expect(folded.topBarY).toBe(expanded.topBarY);
 
   await pill.click();
   await expect(pill).toHaveAttribute("aria-expanded", "true");
   const reopened = await stable(page);
   expect(reopened.legend.height).toBeCloseTo(expanded.legend.height, 1);
-  expect(reopened.topMargin).toBe(0.08);
+  expect(reopened.topMargin).toBe(expanded.topMargin);
   expect(reopened.topBarY).toBe(expanded.topBarY);
 });
 

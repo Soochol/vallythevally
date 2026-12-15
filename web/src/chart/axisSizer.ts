@@ -22,7 +22,15 @@ import { shownScale } from "./settings";
 import type { ThemeTokens } from "./theme";
 
 const PRICE_TOP_MARGIN = 0.08;
+const PRICE_TOP_MARGIN_MAX = 0.25;
 const PRICE_BOTTOM_MARGIN = 0.08;
+const OHLC_CANDLE_GAP = 4;
+
+export function priceTopMargin(ohlcBottom: number | null, paneHeight: number): number {
+  if (ohlcBottom === null || !(paneHeight > 0)) return PRICE_TOP_MARGIN;
+  const wanted = (ohlcBottom + OHLC_CANDLE_GAP) / paneHeight;
+  return Math.min(Math.max(wanted, 0), PRICE_TOP_MARGIN_MAX);
+}
 
 export interface AxisSizerHost {
   readonly chart: () => IChartApi;
@@ -44,6 +52,7 @@ export class AxisSizer {
   private readonly narrowMedia: MediaQueryList;
   narrow: boolean;
   private leftAxisVisible = false;
+  private topMargin = PRICE_TOP_MARGIN;
 
   private readonly onNarrowChange = (): void => {
     this.narrow = this.narrowMedia.matches;
@@ -125,6 +134,13 @@ export class AxisSizer {
     });
   }
 
+  syncTopMargin(ohlcBottom: number | null, paneHeight: number): void {
+    const next = priceTopMargin(ohlcBottom, paneHeight);
+    if (next === this.topMargin) return;
+    this.topMargin = next;
+    this.host.chart().priceScale("right").applyOptions({ scaleMargins: { top: next, bottom: PRICE_BOTTOM_MARGIN } });
+  }
+
   syncLeftPriceScale(): void {
     const visible = this.host.indicators().usesLeftAxis();
     const changed = visible !== this.leftAxisVisible;
@@ -173,7 +189,7 @@ export class AxisSizer {
       },
       crosshair: { mode: CrosshairMode.Normal, vertLine: crossLine, horzLine: crossLine },
       leftPriceScale: { visible: this.leftAxisVisible, fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line },
-      rightPriceScale: { fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN } },
+      rightPriceScale: { fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: this.topMargin, bottom: PRICE_BOTTOM_MARGIN } },
       timeScale: {
         borderColor: t.line,
         ...(includeRightOffset ? { rightOffset: this.rightOffset() } : {}),
