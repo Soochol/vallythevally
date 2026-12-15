@@ -59,7 +59,6 @@ export interface ResultTableDiff {
   readonly enteredCount: number;
   readonly exitedCount: number;
   readonly announcement?: string;
-  readonly showNewBadge?: boolean;
 }
 
 export function isDefaultResultSort(sort: ResultSort): boolean {
@@ -309,7 +308,6 @@ export interface UseResultDiffResult extends ResultTableDiff {
   readonly lastEnteredCount: number;
   readonly lastExitedCount: number;
   readonly announcement: string;
-  readonly showNewBadge: boolean;
   readonly purgeExited: () => void;
   readonly reset: () => void;
 }
@@ -427,7 +425,6 @@ export function useResultDiff({
     lastEnteredCount: activeState.lastEnteredRows.length,
     lastExitedCount: activeState.lastExitedCount,
     announcement,
-    showNewBadge: alertPrefs.badge,
     purgeExited: purgeExitedAction,
     reset: resetAction,
   };

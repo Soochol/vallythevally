@@ -143,6 +143,12 @@ export const PenIcon = ({ size = 16 }: P) => (
     <path d="M13.5 7l3.5 3.5" />
   </Icon>
 );
+export const StopIcon = ({ size = 10 }: P) => (
+  <svg viewBox="0 0 12 12" width={size} height={size} aria-hidden="true" className="flex-none">
+    <rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor" />
+  </svg>
+);
+
 export const PlayIcon = ({ size = 10 }: P) => (
   <svg viewBox="0 0 12 12" width={size} height={size} aria-hidden="true" className="flex-none">
     <path d="M3 1.8v8.4L10 6z" fill="currentColor" />

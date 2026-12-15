@@ -236,24 +236,3 @@ test("고른 결과 행은 구분선 없이 왼쪽 선을 두고 마우스 이�
   await expect(menu(page)).toHaveCount(0);
   await expect(row1.getByRole("button")).not.toBeFocused();
 });
-
-test("스크리너 메뉴의 그룹 선택해 보내기는 기존 그룹과 새 그룹으로 결과를 한 번에 보낸다", async ({ scenario, page }) => {
-  const allCodes = result.rows.map((r) => r.symbol);
-  await panel(page).getByRole("button", { name: "스크리너 메뉴" }).click();
-  await page.getByRole("menu", { name: "스크리너 메뉴" }).getByRole("menuitem", { name: /^그룹 선택해 보내기/ }).click();
-  const bulk = page.getByRole("menu", { name: "결과를 관심종목 그룹으로 보내기" });
-  await bulk.getByRole("menuitem", { name: /^선도/ }).click();
-  await expect(toast(page)).toContainText(`선도에 ${allCodes.length - 1}종목을 넣었습니다 (이미 있던 1종목은 건너뜀)`);
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(allCodes);
-
-  await panel(page).getByRole("button", { name: "스크리너 메뉴" }).click();
-  await page.getByRole("menu", { name: "스크리너 메뉴" }).getByRole("menuitem", { name: /^그룹 선택해 보내기/ }).click();
-  await bulk.getByRole("tab", { name: /^반도체/ }).click();
-  await bulk.getByRole("textbox", { name: "보낼 그룹 찾기" }).fill("돌파");
-  await bulk.getByRole("menuitem", { name: "'돌파' 새 그룹 만들고 보내기" }).click();
-  await expect(toast(page)).toContainText(`'돌파' 그룹을 만들고 ${allCodes.length}종목을 넣었습니다`);
-  await pollSaved(() => scenario.documents.watchlists().lists[1]!.groups.map((g) => [g.name, g.symbols])).toEqual([
-    ["핵심", []],
-    ["돌파", allCodes],
-  ]);
-});

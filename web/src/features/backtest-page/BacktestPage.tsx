@@ -15,7 +15,6 @@ import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { TradeDiagnostics } from "./TradeDiagnostics";
 import { tradeAt } from "./diagnostics";
-import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
@@ -418,14 +417,8 @@ function writeMinuteCodes(text: string) {
 }
 
 export function BacktestPage() {
-  const [claim] = useState(claimIncoming);
-  const [source, setSource] = useState(() => {
-    const draft = readDraft();
-    return claim && claim.previous === draft && claim.incoming.source !== draft ? claim.incoming.source : draft;
-  });
-  const fresh = claim !== null && claim.incoming.source === source;
-  const incoming = fresh ? claim.incoming : null;
-  const [history, setHistory] = useState<string[]>(() => (fresh ? [claim.previous] : []));
+  const [source, setSource] = useState(readDraft);
+  const [history, setHistory] = useState<string[]>([]);
   const replace = (next: string) => {
     if (next === source) return;
     forgetTuning();
@@ -813,11 +806,6 @@ export function BacktestPage() {
             </aside>
             <div className="bt-page" ref={splitBox}>
               <section className="bt-code-pane" aria-label="전략 코드 편집">
-                {incoming && (
-                  <p className="bt-banner bt-banner-warning" role="status">
-                    조건식 「{incoming.name}」에서 열었습니다.{incoming.unsupported.length > 0 ? ` 옮기지 못한 것: ${incoming.unsupported.join(" / ")}` : ""}
-                  </p>
-                )}
                 <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
                 <CodeEditor
                   source={source}

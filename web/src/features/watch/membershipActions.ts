@@ -3,7 +3,6 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WindowId } from "../../layout/kinds";
 import type { Transfer, WatchRowRef } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
 import { chooseWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast, watchlistPartialAddToast } from "../../vault-client/directFeedCopy";
 import { setCollapsed } from "./groupActions";
@@ -59,36 +58,6 @@ export function removeSymbolFromWatchlist(listId: string, code: SymbolCode, symb
   if (undo) useSelectionStore.getState().showToast(`${list.name}에서 뺐습니다: ${symbolName}`, undo);
 }
 
-export function sendSymbolsToWatchGroup(listId: string, groupId: string, codes: readonly SymbolCode[]) {
-  const uniqueCodes = [...new Set(codes)];
-  const store = useWatchlistStore.getState();
-  const list = store.lists.find((candidate) => candidate.id === listId);
-  if (!list) return;
-  const targetGroup = list.groups.find((g) => g.id === groupId);
-  if (!targetGroup) return;
-  const targetName = targetGroup.name;
-  const { added, blocked, cap, undo } = store.putAll(listId, uniqueCodes, targetGroup.id);
-  const skipped = uniqueCodes.length - added - blocked;
-  if (added === 0) {
-    useSelectionStore.getState().showToast(
-      blocked > 0 && cap !== null ? watchlistCapToast(cap) : `${targetName}에 이미 모두 있습니다`,
-    );
-    return;
-  }
-  setCollapsed(targetGroup.id, false);
-  if (blocked > 0 && cap !== null) {
-    useSelectionStore.getState().showToast(
-      watchlistPartialAddToast(targetName, added, blocked, cap),
-      removalUndo(undo) ?? undefined,
-    );
-    return;
-  }
-  useSelectionStore.getState().showToast(
-    `${targetName}에 ${added.toLocaleString("ko-KR")}종목을 넣었습니다${skipped > 0 ? ` (이미 있던 ${skipped.toLocaleString("ko-KR")}종목은 건너뜀)` : ""}`,
-    removalUndo(undo) ?? undefined,
-  );
-}
-
 export function applyWatchPackToList(listId: string, pack: WatchPack) {
   const store = useWatchlistStore.getState();
   const list = store.lists.find((candidate) => candidate.id === listId);
@@ -106,42 +75,6 @@ export function applyWatchPackToList(listId: string, pack: WatchPack) {
       ? watchlistPartialAddToast(pack.name, added, blocked, cap)
       : `'${pack.name}' ${pack.codes.length.toLocaleString("ko-KR")}종목을 넣었습니다`,
     removalUndo(undo) ?? undefined,
-  );
-}
-
-export function sendSymbolsToNewWatchGroup(listId: string, name: string, codes: readonly SymbolCode[]) {
-  const uniqueCodes = [...new Set(codes)];
-  const store = useWatchlistStore.getState();
-  const list = store.lists.find((candidate) => candidate.id === listId);
-  if (!list) return;
-  const id = crypto.randomUUID();
-  const { created, added, blocked, cap, undo } = store.createGroupWithSymbols(listId, id, name, uniqueCodes);
-  if (!created) {
-    if (blocked > 0 && cap !== null) useSelectionStore.getState().showToast(watchlistCapToast(cap));
-    return;
-  }
-  setCollapsed(id, false);
-  useSelectionStore.getState().showToast(
-    blocked > 0 && cap !== null
-      ? watchlistPartialAddToast(name, added, blocked, cap)
-      : `'${name}' 그룹을 만들고 ${added.toLocaleString("ko-KR")}종목을 넣었습니다`,
-    removalUndo(undo) ?? undefined,
-  );
-}
-
-export function sendSymbolsToNewWatchlist(name: string, codes: readonly SymbolCode[]) {
-  const uniqueCodes = [...new Set(codes)];
-  const id = crypto.randomUUID();
-  const store = useWatchlistStore.getState();
-  store.create(id, name);
-  const created = useWatchlistStore.getState().lists.find((candidate) => candidate.id === id);
-  if (!created) return;
-  const { added, blocked, cap } = useWatchlistStore.getState().addAll(id, uniqueCodes);
-  useUiStore.getState().setActiveWatchlist(id);
-  useSelectionStore.getState().showToast(
-    blocked > 0 && cap !== null
-      ? watchlistPartialAddToast(created.name, added, blocked, cap)
-      : `${created.name}에 ${added.toLocaleString("ko-KR")}종목을 넣었습니다`,
   );
 }
 

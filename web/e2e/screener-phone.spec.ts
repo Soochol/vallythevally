@@ -195,6 +195,19 @@ test("휴대폰에서 지우면 다음 조건식을 고르고 지운 식의 초�
   expect(puts).toEqual([]);
 });
 
+test("휴대폰 머리줄은 실행할 수 있으면 안내가 없고 막히면 그 이유를 보인다", async ({ scenario, screener, page }) => {
+  screener.showStatus(readyStatus());
+  await startPhone(scenario, page, [screenOf("a", "첫째")]);
+  await expect(runButton(page)).toBeEnabled();
+  await expect(panel(page).getByText("수집합니다")).toHaveCount(0);
+
+  screener.showStatus({ ...readyStatus(), lastDay: "2026-11-05", needDay: "2026-11-06" });
+  await page.reload();
+  await openPhone(page);
+  await expect(runButton(page)).toBeDisabled();
+  await expect(panel(page).getByText("자료가 모자라 실행할 수 없습니다", { exact: true })).toBeVisible();
+});
+
 test("조건식 초안은 휴대폰과 데스크톱 폭을 넘나들어도 남는다", async ({ scenario, page }) => {
   await startPhone(scenario, page, [screenOf("a", "첫째")]);
   const dialog = await editChosen(page);
@@ -207,7 +220,7 @@ test("조건식 초안은 휴대폰과 데스크톱 폭을 넘나들어도 남�
   await openScreener(page);
   const editor = sentenceEditor(page);
   await expect(editor.getByRole("button", { name: "조건식 고르기", exact: true })).toHaveText("휴대폰 초안");
-  await expect(editor.getByText(CHANGED, { exact: true })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "저장", exact: true })).toBeEnabled();
   await renameScreen(editor, "데스크톱 초안");
 
   await page.setViewportSize(PHONE);

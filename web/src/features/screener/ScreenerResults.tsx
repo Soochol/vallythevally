@@ -1,6 +1,5 @@
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
-import type { RefetchStatus } from "../../api/generated/RefetchStatus";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -42,7 +41,7 @@ import { LiveStatusLine } from "./LiveControl";
 import type { ResultTableDiff } from "./resultDiff";
 import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
 import { activeScreenerColumns, fitScreenerColumns, ScreenerColumnPicker } from "./ScreenerColumnPicker";
-import { RetryButton, StatePanel } from "./ScreenerStatusBands";
+import { RetryButton, StatePanel, writerNotice, WriterStatus } from "./ScreenerStatusBands";
 import type { LivePhase } from "./useScreenerLive";
 import { showUpdateCommandError } from "./useScreenerStatusHooks";
 
@@ -391,7 +390,10 @@ interface ResultListProps extends Omit<ResultsProps, "run" | "block"> {
   rerun: Rerun | null;
 }
 
-function ResultInfo({ screen, result, refetch }: { screen: Screen; result: ScreenerResult; refetch: RefetchStatus | undefined }) {
+function ResultInfo({ screen, result, status }: { screen: Screen; result: ScreenerResult; status: ScreenerStatus | undefined }) {
+  const refetch = status?.refetch;
+  const checkedAt = status?.writer?.at ?? null;
+  const notice = status?.writer ? writerNotice(status, status.writer) : null;
   const button = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -416,6 +418,7 @@ function ResultInfo({ screen, result, refetch }: { screen: Screen; result: Scree
         <div className="space-y-1 text-xs leading-relaxed text-text-2">
           <p>기준 관측일 {result.asOf} · KRX</p>
           <p>수집 범위 (KST) <time>{collectionTime(result.collectionStartedAt)}</time> ~ <time>{collectionTime(result.collectionCompletedAt)}</time></p>
+          {notice ? <p className="text-warning">{notice.label} · {notice.detail}</p> : checkedAt !== null && <p>수집기 확인 {formatKstHm(checkedAt)}</p>}
           <p>현재가는 일봉 0봉 가격 · 등락률은 직전 거래 일봉 대비</p>
           <p>잠정은 이번 수집의 당일 요약입니다</p>
           <p>자료 누락 {count(result.missingSummary)}종목{result.missingSummary > 0 && " · 자료를 확인하지 못해 판정에서 빠졌습니다"}</p>
@@ -487,6 +490,7 @@ function ResultList({
   const minuteUncovered = result.excluded.minuteUncovered ?? 0;
   const minuteBasis = result.minuteBasis;
   const hasCalendar = hasCalendarConditions(screen);
+  const notice = status?.writer ? writerNotice(status, status.writer) : null;
   const hasFilter = filter.query.trim() !== "" || filter.onlyRising || filter.onlyBothBuy;
   const hasBothMicro = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);
   const refetch = status?.refetch;
@@ -524,13 +528,13 @@ function ResultList({
               {diff.exitedCount > 0 && <span className="text-text-3">−{count(diff.exitedCount)}</span>}
             </span>
           )}
-          {" "}· {dayLabel(result.asOf, result.asOf)} 기준
+          {" "}{dayLabel(result.asOf, result.asOf)}
         </span>
         <span className="min-w-0 flex-1 truncate text-right">
-          {livePhase.kind === "idle" ? <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" /> : <LiveStatusLine phase={livePhase} />}
+          {status?.writer && notice ? <WriterStatus state={status.writer.state} notice={notice} /> : livePhase.kind === "idle" ? <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" /> : <LiveStatusLine phase={livePhase} />}
         </span>
         {rows.length > 0 && <ScreenerColumnPicker conditions={screen.conditions} hidden={effectiveHidden} minute={minuteBasis !== undefined || hasMinuteConditions(screen)} />}
-        <ResultInfo screen={screen} result={result} refetch={refetch} />
+        <ResultInfo screen={screen} result={result} status={status} />
       </div>
       {minuteBasis && (
         <div data-minute-basis className="flex flex-none flex-wrap items-center gap-1 border-t border-line-subtle px-3 py-1 text-xs">

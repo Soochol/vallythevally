@@ -1,7 +1,7 @@
-import { type CSSProperties, type KeyboardEvent, type RefObject, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type RefObject, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { groupNameProblem, listNameFrom, MAX_WATCH_GROUPS } from "../../lib/watchlist";
+import { groupNameProblem, MAX_WATCH_GROUPS } from "../../lib/watchlist";
 import { useUiStore } from "../../stores/ui";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { CloseIcon, PlusIcon } from "../../ui/icons";
@@ -9,8 +9,6 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import {
   createWatchGroupWithSymbol,
   removeSymbolFromWatchlist,
-  sendSymbolsToNewWatchGroup,
-  sendSymbolsToWatchGroup,
   toggleWatchGroup,
 } from "./membershipActions";
 
@@ -222,80 +220,6 @@ export function WatchGroupPickerMenu({
         />
       }
       filter={{ label: "그룹 찾기", placeholder: "그룹 찾기 또는 새 그룹 이름", value: typed, onChange: setTyped }}
-      items={items}
-      onClose={onClose}
-    />
-  );
-}
-
-interface WatchBulkGroupMenuProps {
-  codes: readonly SymbolCode[];
-  suggestedGroupName: string | null;
-  root: RefObject<HTMLElement | null>;
-  className?: string;
-  onBack(): void;
-  onClose(restoreFocus: boolean): void;
-}
-
-export function WatchBulkGroupMenu({ codes, suggestedGroupName, root, className, onBack, onClose }: WatchBulkGroupMenuProps) {
-  const { lists, targetList, typed, setTyped, trimmed, matchedGroups, createProblem, selectList } = useWatchPickerState();
-  const uniqueCodes = useMemo(() => [...new Set(codes)], [codes]);
-  const freshCounts = useMemo(() => {
-    const byGroup = new Map<string, number>();
-    for (const g of targetList.groups) {
-      const groupSet = new Set(g.symbols);
-      let missing = 0;
-      for (const c of uniqueCodes) if (!groupSet.has(c)) missing += 1;
-      byGroup.set(g.id, missing);
-    }
-    return byGroup;
-  }, [targetList, uniqueCodes]);
-
-  const candidateName = trimmed !== ""
-    ? (targetList.groups.some((g) => g.name === trimmed) ? null : trimmed)
-    : (suggestedGroupName ? listNameFrom(targetList.groups, suggestedGroupName) : null);
-  const problem = candidateName === null ? null : createProblem(candidateName);
-
-  const items: MenuItem[] = [
-    ...matchedGroups.map((g): MenuItem => {
-      const fresh = freshCounts.get(g.id) ?? 0;
-      return {
-        kind: "action",
-        label: g.name,
-        disabled: fresh === 0,
-        hint: fresh === 0 ? "모두 있음" : `+${fresh.toLocaleString("ko-KR")}`,
-        onSelect: () => sendSymbolsToWatchGroup(targetList.id, g.id, uniqueCodes),
-      };
-    }),
-    ...(candidateName !== null ? [
-      { kind: "separator" } satisfies MenuItem,
-      {
-        kind: "action",
-        icon: <PlusIcon />,
-        label: `'${candidateName}' 새 그룹 만들고 보내기`,
-        disabled: problem !== null,
-        hint: problem ?? undefined,
-        onSelect: () => sendSymbolsToNewWatchGroup(targetList.id, candidateName, uniqueCodes),
-      } satisfies MenuItem,
-    ] : []),
-  ];
-
-  return (
-    <Menu
-      label="결과를 관심종목 그룹으로 보내기"
-      root={root}
-      style={{ minWidth: 256 }}
-      className={`max-h-[min(64dvh,420px)] max-w-[calc(100vw-16px)] overflow-auto ${className ?? ""}`}
-      header={
-        <PickerHeader
-          title={`결과 ${uniqueCodes.length.toLocaleString("ko-KR")}종목 보내기`}
-          lists={lists}
-          selectedListId={targetList.id}
-          onBack={onBack}
-          onSelectList={selectList}
-        />
-      }
-      filter={{ label: "보낼 그룹 찾기", placeholder: "그룹 찾기 또는 새 그룹 이름", value: typed, onChange: setTyped }}
       items={items}
       onClose={onClose}
     />

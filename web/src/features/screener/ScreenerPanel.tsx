@@ -22,31 +22,20 @@ import {
   showsUpdateBand,
 } from "../../lib/screener";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { listNameFrom, MAX_WATCHLISTS } from "../../lib/watchlist";
 import { usePublicMode } from "../../api/serverMode";
 import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { shownResult, useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
-import { useWatchlistStore } from "../../stores/watchlist";
-import { ChevronIcon, MoreIcon, PenIcon, PlusIcon, SpinnerIcon } from "../../ui/icons";
+import { ChevronIcon, MoreIcon, PenIcon, SpinnerIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { confirmAction } from "../overlay/Confirm";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
-import { Badge } from "../ui/Badge";
-import { sendSymbolsToNewWatchlist } from "../watch/membershipActions";
-import { WatchBulkGroupMenu } from "../watch/WatchGroupPickerMenu";
 import { CHANGED, ChangedBadge } from "./ChangedBadge";
-import {
-  type EntryAlertPrefs,
-  type EntryNotificationAccess,
-  installScreenerEntrySoundPrimer,
-  useEntryAlertPrefs,
-  useEntryNotificationAccess,
-} from "./entryAlert";
+import { entryAlertsOn, installScreenerEntrySoundPrimer, useEntryAlertToggle } from "./entryAlert";
 import { LiveControl } from "./LiveControl";
 import { dropPendingOpen, type MinuteOpenSync, openResult, openResultInCell, pendingResultCode } from "./resultActions";
 import { type ResultTableDiff, useResultDiff } from "./resultDiff";
@@ -54,14 +43,13 @@ import { nextResult, resultKeyAction } from "./results";
 import type { KeyboardFocusRequest } from "./ResultTable";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { type ResultFilterState, Results, type ScreenerTableSlotProps } from "./ScreenerResults";
-import { NoScreen, StatusErrorBand, UpdateBand, WriterBand } from "./ScreenerStatusBands";
+import { NoScreen, StatusErrorBand, UpdateBand, writerNotice, WriterStatus } from "./ScreenerStatusBands";
 import { PANEL_MENU, SentenceEditor } from "./SentenceEditor";
 import { useScreenEditing } from "./useScreenEditing";
 import { type LivePhase, useScreenerLive } from "./useScreenerLive";
 import { showUpdateCommandError, STATUS_POLL_MS, useStoreStatus, useUpdateRetry } from "./useScreenerStatusHooks";
 
 const RAIL_POLL_MS = 10_000;
-const BADGE_MAX = 999;
 const FULL_RELOAD_CONFIRM =
   "모든 종목의 전체 이력을 처음부터 다시 받습니다. 2시간 가까이 걸릴 수 있고, 최근 관측일을 채우는 동안에는 실행할 수 없습니다. 받는 동안에도 차트는 그대로 쓸 수 있습니다.";
 
@@ -88,7 +76,6 @@ const createInDialog = (screenEditing: ScreenEditing, window: WindowId | null) =
   screenEditing.create();
   openDialog(window);
 };
-const count = (n: number) => n.toLocaleString("ko-KR");
 
 function useWatchedSymbol(sender: WindowId | null): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -106,25 +93,14 @@ function useMenuToggle() {
   return { open, toggle: () => setOpen((o) => !o), close, root, button };
 }
 
-export function ScreenerBadge({ id }: { id: WindowId | null }) {
+export function ScreenerUpdatingMark() {
   const status = useStoreStatus(RAIL_POLL_MS).data;
-  const updating = isUpdating(status) || status?.writer?.state === "updating";
-  const shown = shownResult(useScreenEditing(id).view.chosen?.run ?? null)?.rows.length;
-  if (updating) {
-    return (
-      <span className="text-accent">
-        <SpinnerIcon size={10} />
-        <span className="sr-only">업데이트 중</span>
-      </span>
-    );
-  }
-  if (shown === undefined) return null;
+  if (!isUpdating(status) && status?.writer?.state !== "updating") return null;
   return (
-    <Badge>
-      <span className="sr-only">결과 </span>
-      {shown > BADGE_MAX ? `${BADGE_MAX}+` : shown}
-      <span className="sr-only">종목</span>
-    </Badge>
+    <span className="text-accent">
+      <SpinnerIcon size={10} />
+      <span className="sr-only">업데이트 중</span>
+    </span>
   );
 }
 
@@ -153,8 +129,7 @@ export function ScreenerPanel({
   const block = status ? runBlock(status) : null;
   const sort = useScreenerStore((s) => s.sort);
   const result = shownResult(run);
-  const { prefs: alertPrefs, setBadge: setAlertBadge, setSound: setAlertSound, setBrowser: setAlertBrowser } = useEntryAlertPrefs();
-  const { access: notificationAccess, requestPermission: requestNotificationPermission } = useEntryNotificationAccess();
+  const { prefs: alertPrefs, access: notificationAccess, toggle: toggleAlerts } = useEntryAlertToggle();
   useEffect(() => installScreenerEntrySoundPrimer(() => alertPrefs.sound), [alertPrefs.sound]);
   const [liveSession, setLiveSession] = useState(0);
   const diffScopeKey = useMemo(
@@ -177,9 +152,8 @@ export function ScreenerPanel({
       enteredCount: resultDiff.enteredCount,
       exitedCount: resultDiff.exitedCount,
       announcement: resultDiff.announcement,
-      showNewBadge: resultDiff.showNewBadge,
     }),
-    [resultDiff.entries, resultDiff.enteredCount, resultDiff.exitedCount, resultDiff.announcement, resultDiff.showNewBadge],
+    [resultDiff.entries, resultDiff.enteredCount, resultDiff.exitedCount, resultDiff.announcement],
   );
   const [filterText, setFilterText] = useState("");
   const [onlyRising, setOnlyRising] = useState(false);
@@ -209,24 +183,12 @@ export function ScreenerPanel({
       return true;
     });
   }, [rows, filterText, onlyRising, onlyBothBuy]);
-  const activeFilteredRows = useMemo(
-    () => (resultDiff.exitedCount === 0 ? filteredRows : filteredRows.filter((row) => resultDiff.entries.get(row.symbol)?.status.kind !== "exited")),
-    [filteredRows, resultDiff.entries, resultDiff.exitedCount],
-  );
-  const alertMenuControl: EntryAlertMenuControl = {
-    prefs: alertPrefs,
-    notificationAccess,
-    onToggleBadge: () => setAlertBadge(!alertPrefs.badge),
-    onToggleSound: () => setAlertSound(!alertPrefs.sound),
-    onToggleBrowser: () => {
-      if (alertPrefs.browser) {
-        setAlertBrowser(false);
-        return;
-      }
-      void requestNotificationPermission().then((next) => {
-        if (next === "granted") setAlertBrowser(true);
-      });
-    },
+  const alertItem: MenuItem = {
+    kind: "check",
+    label: "새 종목 알림",
+    checked: entryAlertsOn(alertPrefs),
+    hint: notificationAccess === "denied" || notificationAccess === "unsupported" ? "소리만" : undefined,
+    onSelect: toggleAlerts,
   };
   const queryClient = useQueryClient();
   const unlinked = useLayoutStore((s) => id !== null && (s.layout.windows.find((w) => w.id === id)?.link ?? null) === null);
@@ -324,7 +286,8 @@ export function ScreenerPanel({
   useResultKeys({ rows: filteredRows, active, onSelect: selectByKey, onRun: toggleLive }, () => ownsKeys(id));
   useEffect(() => dropPendingOpen, []);
   const copyMode = status?.writer !== undefined;
-  const band = status !== undefined && (copyMode || showsUpdateBand(status));
+  const band = status !== undefined && !copyMode && showsUpdateBand(status);
+  const notice = status?.writer ? writerNotice(status, status.writer) : null;
   const offline = useFeedBeforeConnect() !== null;
   const resultFilter: ResultFilterState = {
     query: filterText,
@@ -345,20 +308,25 @@ export function ScreenerPanel({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
           {statusQuery.isError && <StatusErrorBand message={statusQuery.error.message} onRetry={() => void statusQuery.refetch()} />}
-          {band && (status.writer ? <WriterBand status={status} writer={status.writer} /> : <UpdateBand status={status} />)}
+          {band && <UpdateBand status={status} />}
           {chosen && desktop ? (
-            <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} menu={(screenItems) => <PanelMenu screen={screen} rows={activeFilteredRows} status={status} lead={screenItems} alertControl={alertMenuControl} />} editing={editing} onEditingChange={setEditing} onRun={toggleLive} runControl={desktopRunControl} />
+            <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} menu={(screenItems) => <PanelMenu screen={screen} status={status} lead={screenItems} alertItem={alertItem} />} editing={editing} onEditingChange={setEditing} onRun={toggleLive} runControl={desktopRunControl} />
           ) : chosen ? (
-            <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} rows={activeFilteredRows} livePhase={live.phase} alertControl={alertMenuControl} onRun={toggleLive} />
+            <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} livePhase={live.phase} alertItem={alertItem} onRun={toggleLive} />
           ) : (
             <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:h-[52px]">
               <h2 className={desktop && id !== null ? "sr-only" : "text-b font-[600]"}>스크리너</h2>
               <span className="flex-1" />
-              <PanelMenu screen={null} rows={activeFilteredRows} status={status} />
+              <PanelMenu screen={null} status={status} />
             </header>
           )}
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {status?.writer && notice && !result && (
+            <p className="flex flex-none border-b border-line-subtle px-3 py-1">
+              <WriterStatus state={status.writer.state} notice={notice} detailed />
+            </p>
+          )}
           {screen ? (
             <Results
               windowId={id}
@@ -428,14 +396,6 @@ function useResultKeys({ rows, active, onSelect, onRun }: ResultKeys, owns: () =
   }, [rows, active, onSelect, onRun]);
 }
 
-interface EntryAlertMenuControl {
-  readonly prefs: EntryAlertPrefs;
-  readonly notificationAccess: EntryNotificationAccess;
-  onToggleBadge(): void;
-  onToggleSound(): void;
-  onToggleBrowser(): void;
-}
-
 interface HeaderProps {
   windowId: WindowId | null;
   screenEditing: ScreenEditing;
@@ -443,9 +403,8 @@ interface HeaderProps {
   entries: readonly ScreenEntry[];
   block: RunBlock | null;
   status: ScreenerStatus | undefined;
-  rows: readonly ScreenerRow[];
   livePhase: LivePhase;
-  alertControl: EntryAlertMenuControl;
+  alertItem: MenuItem;
   onRun(): void;
 }
 
@@ -457,13 +416,7 @@ const BLOCK_HINT: Record<RunBlock, string> = {
   empty: "받은 자료가 없어 실행할 수 없습니다",
 };
 
-function runHint(block: RunBlock | null, status: ScreenerStatus | undefined): ReactNode {
-  if (block) return <span className="text-warning">{BLOCK_HINT[block]}</span>;
-  if (!status?.lastDay) return null;
-  return "실행할 때 KRX 최신 자료를 수집합니다";
-}
-
-function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status, rows, livePhase, alertControl, onRun }: HeaderProps) {
+function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status, livePhase, alertItem, onRun }: HeaderProps) {
   const { screen } = chosen;
   return (
     <header className="flex-none border-b border-line-subtle px-3 pb-3 pt-2">
@@ -475,7 +428,7 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status,
           <PenIcon size={14} />
           편집
         </button>
-        <PanelMenu screen={screen} rows={rows} status={status} alertControl={alertControl} />
+        <PanelMenu screen={screen} status={status} alertItem={alertItem} />
       </div>
       <div className="mt-2 flex items-center gap-2">
         <LiveControl
@@ -485,7 +438,7 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status,
           compact={false}
           onToggle={onRun}
         />
-        <span className="min-w-0 text-xs leading-[1.4] text-text-2">{runHint(block, status)}</span>
+        {block && <span className="min-w-0 text-xs leading-[1.4] text-warning">{BLOCK_HINT[block]}</span>}
       </div>
     </header>
   );
@@ -520,31 +473,13 @@ function ScreenPicker({ windowId, screenEditing, entries, chosen }: { windowId: 
   );
 }
 
-function PanelMenu({ screen, rows, status, lead = [], alertControl }: { screen: Screen | null; rows: readonly ScreenerRow[]; status: ScreenerStatus | undefined; lead?: readonly MenuItem[]; alertControl?: EntryAlertMenuControl }) {
-  const [step, setStep] = useState<null | "main" | "groups">(null);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const close = useCallback((restoreFocus: boolean) => {
-    setStep(null);
-    if (restoreFocus) button.current?.focus();
-  }, []);
-  const lists = useWatchlistStore((s) => s.lists);
+function PanelMenu({ screen, status, lead = [], alertItem }: { screen: Screen | null; status: ScreenerStatus | undefined; lead?: readonly MenuItem[]; alertItem?: MenuItem }) {
+  const menu = useMenuToggle();
   const followMinutePeriod = useScreenerStore((s) => s.followMinutePeriod);
   const setFollowMinutePeriod = useScreenerStore((s) => s.setFollowMinutePeriod);
   const { start } = useUpdateCommands();
   const retry = useUpdateRetry(status?.update?.error ?? null);
   const waiting = retry?.kind === "waiting" ? retry : null;
-  const codes = rows.map((r) => r.symbol);
-  const nothing = codes.length === 0;
-  const fresh = screen ? listNameFrom(lists, screen.name) : null;
-  const newList: MenuItem[] =
-    fresh === null
-      ? []
-      : [{ kind: "action", label: `새 목록 "${fresh}"`, disabled: nothing || lists.length >= MAX_WATCHLISTS, onSelect: () => sendSymbolsToNewWatchlist(fresh, codes) }];
-  const minuteItems: MenuItem[] =
-    screen && hasMinuteConditions(screen)
-      ? [{ kind: "check", label: "주기 따라가기", checked: followMinutePeriod, onSelect: () => setFollowMinutePeriod(!followMinutePeriod) }, { kind: "separator" }]
-      : [];
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
   const publicMode = usePublicMode();
@@ -552,26 +487,15 @@ function PanelMenu({ screen, rows, status, lead = [], alertControl }: { screen: 
   const reload = async () => {
     if (await confirmAction(FULL_RELOAD_CONFIRM, { action: "전체 다시 받기" })) void start(true).catch(showUpdateCommandError);
   };
-  const alertItems: MenuItem[] = alertControl
-    ? [
-        { kind: "separator" },
-        { kind: "heading", label: "신규 진입 알림" },
-        { kind: "check", label: "신규 배지", checked: alertControl.prefs.badge, onSelect: alertControl.onToggleBadge },
-        { kind: "check", label: "알림 소리", checked: alertControl.prefs.sound, onSelect: alertControl.onToggleSound },
-        {
-          kind: "check",
-          label: "브라우저 알림",
-          checked: alertControl.prefs.browser,
-          disabled: alertControl.notificationAccess === "unsupported" || alertControl.notificationAccess === "denied",
-          hint: alertControl.notificationAccess === "denied" ? "차단됨" : undefined,
-          onSelect: alertControl.onToggleBrowser,
-        },
-      ]
-    : [];
+  const toggles: MenuItem[] = [
+    ...(alertItem ? [alertItem] : []),
+    ...(screen && hasMinuteConditions(screen)
+      ? [{ kind: "check", label: "주기 따라가기", checked: followMinutePeriod, onSelect: () => setFollowMinutePeriod(!followMinutePeriod) } satisfies MenuItem]
+      : []),
+  ];
   const reloadItems: MenuItem[] = copyMode
     ? []
     : [
-        { kind: "separator" },
         {
           kind: "action",
           label: "전체 다시 받기…",
@@ -580,49 +504,26 @@ function PanelMenu({ screen, rows, status, lead = [], alertControl }: { screen: 
           onSelect: reload,
         },
       ];
-  const items: MenuItem[] = [
-    ...(lead.length ? [...lead, { kind: "separator" } satisfies MenuItem] : []),
-    ...minuteItems,
-    { kind: "heading", label: nothing ? "결과를 관심종목으로 보내기" : `결과 ${count(codes.length)}종목을 관심종목으로 보내기` },
-    { kind: "action", label: "그룹 선택해 보내기…", icon: <PlusIcon />, hint: "▸", disabled: nothing, keepOpen: true, onSelect: () => setStep("groups") },
-    ...newList,
-    ...alertItems,
-    ...reloadItems,
-  ];
-  const menuTitle = copyMode
-    ? lead.length
-      ? "조건식 저장·이름 바꾸기, 관심종목으로 보내기"
-      : "관심종목으로 보내기"
-    : lead.length
-      ? "조건식 저장·이름 바꾸기, 관심종목으로 보내기, 전체 다시 받기"
-      : "관심종목으로 보내기, 전체 다시 받기";
+  const items = [toggles, lead, reloadItems]
+    .filter((section) => section.length > 0)
+    .flatMap((section, index): readonly MenuItem[] => (index === 0 ? section : [{ kind: "separator" }, ...section]));
+  if (items.length === 0) return null;
   return (
-    <div ref={root} className="relative flex-none">
+    <div ref={menu.root} className="relative flex-none">
       <button
-        ref={button}
+        ref={menu.button}
         type="button"
         className="icon-btn phone:h-11 phone:w-11"
-        title={menuTitle}
+        title={PANEL_MENU}
         aria-label={PANEL_MENU}
         aria-haspopup="menu"
-        aria-expanded={step !== null}
-        onClick={() => setStep((current) => (current === null ? "main" : null))}
+        aria-expanded={menu.open}
+        onClick={menu.toggle}
       >
         <MoreIcon />
       </button>
-      {step === "main" && (
-        <Menu key="main" label={PANEL_MENU} items={items} onClose={close} root={root} className="absolute right-0 top-[calc(100%+4px)] max-h-[60vh] min-w-[220px] overflow-auto" />
-      )}
-      {step === "groups" && (
-        <WatchBulkGroupMenu
-          key="groups"
-          codes={codes}
-          suggestedGroupName={screen?.name ?? null}
-          root={root}
-          className="absolute right-0 top-[calc(100%+4px)]"
-          onBack={() => setStep("main")}
-          onClose={close}
-        />
+      {menu.open && (
+        <Menu label={PANEL_MENU} items={items} onClose={menu.close} root={menu.root} className="absolute right-0 top-[calc(100%+4px)] max-h-[60vh] min-w-[220px] overflow-auto" />
       )}
     </div>
   );

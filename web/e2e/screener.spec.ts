@@ -6,19 +6,12 @@ import { chooseKind, expectKind, expectSentence, expectSentences, fillNumber, re
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { openPhoneMoreItem } from "./phone";
-import { activateWindow, windowHeader } from "./harness";
+import { windowHeader } from "./harness";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
 import { editor, excludedLine, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, runButton, savedTo, screenChooser, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish } from "./screener-page";
 
 const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
-
-const watchPanel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
-
-async function expectWatchlistOfResults(page: Page) {
-  await expect(watchPanel(page).getByRole("button", { name: /^관심종목 목록: / })).toHaveAccessibleName(`관심종목 목록: ${SCREEN_NAME}`);
-  await expect.poll(() => watchPanel(page).locator("li[data-code]").evaluateAll((li) => li.map((e) => e.getAttribute("data-code")))).toEqual(["110030", "110035", "110040", "110050"]);
-}
 
 const SEEDED_SCREEN: Screen = { id: "seeded", name: SCREEN_NAME, markets: [], exclude: ["etf"], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] };
 const phoneTabs = (page: Page) => page.getByRole("navigation", { name: "휴대폰 탭" });
@@ -110,7 +103,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
 
   await test.step("실행", async () => {
     await runButton(page).click();
-    await expect(results(page)).toContainText("4종목 · 11-06(금) 기준");
+    await expect(results(page)).toContainText("4종목 11-06(금)");
     await expect(results(page)).toContainText("대상 9종목 · 빠짐: 상장 기간 부족 1 · 이력 덜 참 0");
     await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "현재가", "등락률"]);
     await expectRows(page, [
@@ -119,7 +112,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
       ["110040", "가상정지"],
       ["110050", "가상관리"],
     ]);
-    await expect(windowHeader(page, "스크리너")).toContainText("결과 4종목");
+    await expect(windowHeader(page, "스크리너")).not.toContainText("4");
   });
 
   await test.step("지수 칸에서 행을 누르면 그 종목을 통합으로 연다", async () => {
@@ -154,24 +147,11 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await expectCellOn(page, rows(page).nth(0), "가상분할 KRX 주");
   });
 
-  await test.step("결과를 새 관심종목 목록으로 보낸다", async () => {
-    const saved = Promise.all([savedTo(page, "/api/watchlists"), savedTo(page, "/api/ui-state")]);
-    await panel(page).getByRole("button", { name: "스크리너 메뉴" }).click();
-    const menu = page.getByRole("menu", { name: "스크리너 메뉴" });
-    await expect(menu.getByText("결과 4종목을 관심종목으로 보내기")).toBeVisible();
-    await menu.getByRole("menuitem", { name: `새 목록 "${SCREEN_NAME}"` }).click();
-    await expect(page.getByText(`${SCREEN_NAME}에 4종목을 넣었습니다`)).toBeVisible();
-    await saved;
-    await activateWindow(page, "관심종목");
-    await expectWatchlistOfResults(page);
-  });
-
   await test.step("다음 날 아침에는 자료가 모자라 실행이 막히고, 업데이트하면 다시 실행된다", async () => {
     screener.showStatus({ ...readyStatus(), needDay: "2026-11-09", todayAvailable: false });
     screener.updateTo({ ...readyStatus(), lastDay: "2026-11-09", needDay: "2026-11-09" });
     screener.showResult({ ...highResult(), asOf: "2026-11-09", rows: highResult().rows.map(row => ({ ...row, matchedDate: row.matchedDate === "2026-11-06" ? "2026-11-09" : row.matchedDate })) });
     await page.reload();
-    await expectWatchlistOfResults(page);
     await openScreener(page);
     await expect(updateBand(page)).toContainText("자료가 모자랍니다");
     await expect(updateBand(page)).toContainText("11-06(금)까지 있습니다. 실행하려면 11-09(월) 자료가 있어야 합니다. 당일 봉은 20:00 뒤에 받습니다.");
@@ -184,7 +164,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await page.reload();
     await openScreener(page);
     await runButton(page).click();
-    await expect(results(page)).toContainText("4종목 · 11-09(월) 기준");
+    await expect(results(page)).toContainText("4종목 11-09(월)");
   });
 
   await test.step("조건식을 고치면 고친 조건으로 실행된다", async () => {
@@ -200,7 +180,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await expect(panel(page).getByText("실행하면 결과가 여기에 나옵니다")).toBeVisible();
     screener.showResult(resultRows([["110030", "가상분할", "당일"], ["110035", "가상전자우", "당일"], ["110050", "가상관리", "10-19"]], { asOf: "2026-11-09", universe: 8, excluded: { listedTooShort: 1, historyShort: 0, unconfirmed: 0 } }));
     await runButton(page).click();
-    await expect(results(page)).toContainText("3종목 · 11-09(월) 기준");
+    await expect(results(page)).toContainText("3종목 11-09(월)");
     await expect(results(page)).toContainText("대상 8종목");
     await expectRows(page, [
       ["110030", "가상분할"],
@@ -695,36 +675,66 @@ test("결과 목록을 아래로 스크롤해도 개수 줄과 결과 내 검색
   expect((await search.boundingBox())!.y).toBeCloseTo(beforeTop, 1);
 });
 
-test("사본 모드에서는 갱신·취소 단추와 전체 다시 받기 대신 수집기 데몬 상태를 보인다", async ({ scenario, screener, page }) => {
+test("사본 모드에서 결과가 없으면 수집기 상태를 단추 없이 목록 자리에 보이고 정상이면 아무 줄도 없다", async ({ scenario, screener, page }) => {
   const base: ScreenerStatus = { ...readyStatus(), lastDay: "2026-11-05", needDay: "2026-11-06" };
+  const writer = panel(page).locator("[data-writer-state]");
   scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
   screener.showStatus({ ...base, writer: { state: "updating", at: 1_762_420_000 } });
 
   await page.goto("/");
   await openScreener(page);
-
-  await expect(updateBand(page)).toHaveAttribute("data-writer-state", "updating");
-  await expect(updateBand(page)).toContainText("수집기 데몬 업데이트 중");
-  await expect(updateBand(page).getByRole("button")).toHaveCount(0);
+  await expect(writer).toHaveAttribute("data-writer-state", "updating");
+  await expect(writer).toContainText("자료 업데이트 중");
 
   screener.showStatus({ ...base, writer: { state: "stale", at: 1_762_420_000 } });
-  await expect(updateBand(page)).toHaveAttribute("data-writer-state", "stale");
-  await expect(updateBand(page)).toContainText("수집기 자료가 최신이 아닙니다");
-  await expect(updateBand(page).getByRole("button")).toHaveCount(0);
-
-  screener.showStatus({ ...base, writer: { state: "not_running", at: 1_762_420_000 } });
-  await page.reload();
-  await openScreener(page);
-  await expect(updateBand(page)).toHaveAttribute("data-writer-state", "not_running");
-  await expect(updateBand(page)).toContainText("수집기 데몬이 응답하지 않습니다");
-  await expect(updateBand(page).getByRole("button")).toHaveCount(0);
+  await expect(writer).toHaveAttribute("data-writer-state", "stale");
+  await expect(writer).toContainText("자료 늦음");
+  await expect(writer).toContainText("11-06(금) 자료가 필요합니다");
+  await expect(panel(page).getByText("새 자료가 필요합니다")).toBeVisible();
+  await expect(updateBand(page)).toHaveCount(0);
 
   screener.showStatus({ ...readyStatus(), writer: { state: "ready", at: 1_762_420_000 } });
   await page.reload();
   await openScreener(page);
-  await expect(updateBand(page)).toHaveAttribute("data-writer-state", "ready");
-  await expect(updateBand(page)).toContainText("수집기 최신");
-  await panel(page).getByRole("button", { name: "스크리너 메뉴" }).click();
-  await expect(page.getByRole("menu")).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: /전체 다시 받기/ })).toHaveCount(0);
+  await expect(runButton(page)).toBeEnabled();
+  await expect(writer).toHaveCount(0);
+  await expect(updateBand(page)).toHaveCount(0);
 });
+
+const WRITER_STATES = [
+  { state: "updating", label: "자료 업데이트 중" },
+  { state: "stale", label: "자료 늦음" },
+  { state: "failed", label: "수집기 멈춤" },
+  { state: "not_running", label: "수집기 응답 없음" },
+] as const;
+
+for (const { state, label } of WRITER_STATES) {
+  test(`사본 모드에서 결과를 보는 중 수집기가 ${state}로 바뀌어도 목록은 밀리지 않고 상태 글자만 바뀐다`, async ({ scenario, screener, page }, info) => {
+    scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
+    screener.showStatus({ ...readyStatus(), writer: { state: "ready", at: 1_762_420_000 } });
+    screener.showResult(highResult());
+    await page.goto("/");
+    await openScreener(page);
+    await runButton(page).click();
+    await expect(rows(page)).toHaveCount(4);
+    const writer = results(page).locator("[data-writer-state]");
+    await expect(writer).toHaveCount(0);
+    const infoButton = results(page).getByRole("button", { name: "수집 시각과 제외 내역", exact: true });
+    const infoPopover = results(page).getByLabel("결과 자료", { exact: true });
+    await infoButton.click();
+    await expect(infoPopover).toContainText(/수집기 확인 \d{2}:\d{2}/);
+    await page.keyboard.press("Escape");
+    await expect(infoPopover).toBeHidden();
+    const before = (await rows(page).first().boundingBox())!.y;
+    if (process.env.VALLY_E2E_SCREENSHOTS === "1") await panel(page).screenshot({ path: info.outputPath("ready.png") });
+
+    screener.showStatus({ ...readyStatus(), lastDay: state === "stale" || state === "updating" ? "2026-11-05" : "2026-11-06", needDay: "2026-11-06", writer: { state, at: 1_762_420_000 } });
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    await expect(writer).toHaveText(label);
+    await expect(writer).toHaveAttribute("title", /까지 받음 · .+ 확인$/);
+    expect((await rows(page).first().boundingBox())!.y).toBe(before);
+    await infoButton.click();
+    await expect(infoPopover).toContainText(`${label} · `);
+    if (process.env.VALLY_E2E_SCREENSHOTS === "1") await panel(page).screenshot({ path: info.outputPath(`${state}.png`) });
+  });
+}

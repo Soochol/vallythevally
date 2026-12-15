@@ -19,7 +19,7 @@ export function RulesSection() {
   const quietHours = usePhoneAlertsStore((state) => state.quietHours);
   const setScreenRuleEnabled = usePhoneAlertsStore((state) => state.setScreenRuleEnabled);
   const setQuietHours = usePhoneAlertsStore((state) => state.setQuietHours);
-  const { prefs, setBadge, setSound, setBrowser } = useEntryAlertPrefs();
+  const { prefs, setSound, setBrowser } = useEntryAlertPrefs();
   const { access, requestPermission } = useEntryNotificationAccess();
 
   const screens = screensQuery.data?.screens ?? [];
@@ -96,12 +96,6 @@ export function RulesSection() {
           진입 알림 방식
         </h2>
         <div className="phone-alerts-card-box">
-          <Switch
-            checked={prefs.badge}
-            onChange={setBadge}
-            className="phone-alerts-switch"
-            label="신규 진입 배지"
-          />
           <Switch
             checked={prefs.sound}
             onChange={setSound}

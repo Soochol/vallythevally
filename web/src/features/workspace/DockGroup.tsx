@@ -8,7 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
 import { ChevronIcon, CloseIcon, CollapseIcon } from "../../ui/icons";
 import { IntegratedBadge } from "../market-window/parts";
-import { ScreenerBadge } from "../screener/ScreenerPanel";
+import { ScreenerUpdatingMark } from "../screener/ScreenerPanel";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { AddWindowMenu } from "./AddWindowMenu";
 import { ChartHeadTools } from "./ChartHeadTools";
@@ -42,7 +42,7 @@ function ChartTabLabel({ window }: { window: WindowState }) {
 
 function OtherTabLabel({ window }: { window: WindowState }) {
   const name = useWindowName(window);
-  return <><span className="dock-tab-name">{name}</span>{window.kind === "screener" && <ScreenerBadge id={window.id} />}<IntegratedBadge id={window.id} kind={window.kind} /></>;
+  return <><span className="dock-tab-name">{name}</span>{window.kind === "screener" && <ScreenerUpdatingMark />}<IntegratedBadge id={window.id} kind={window.kind} /></>;
 }
 
 function TabLabel({ window }: { window: WindowState }) {

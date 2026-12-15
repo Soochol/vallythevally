@@ -12,7 +12,7 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { ScreenerBadge, ScreenerPanel } from "./ScreenerPanel";
+import { ScreenerPanel, ScreenerUpdatingMark } from "./ScreenerPanel";
 
 const SCREEN: Screen = {
   id: "high60",
@@ -74,7 +74,7 @@ function mountPanel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ScreenerBadge id={null} />
+      <ScreenerUpdatingMark />
       <ScreenerPanel id={null} />
     </QueryClientProvider>,
   );
@@ -91,60 +91,43 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("사본 모드 ready 상태는 수집기 최신 표시를 보이고 전체 다시 받기 메뉴를 숨긴다", async () => {
+const writerState = () => document.querySelector("[data-writer-state]");
+
+test("사본 모드에서 자료가 정상이면 수집기 줄이 없고 메뉴에는 네 항목만 있다", async () => {
   const updateCalls = stubApi(() => BASE_COPY_STATUS);
   const client = mountPanel();
 
-  const band = await screen.findByLabelText("업데이트");
-  expect(band.getAttribute("data-writer-state")).toBe("ready");
-  expect(band.textContent).toContain("수집기 최신");
+  const runBtn = await screen.findByRole("button", { name: "실행" });
+  await waitFor(() => expect(runBtn.hasAttribute("disabled")).toBe(false));
+  expect(writerState()).toBeNull();
+  expect(screen.queryByLabelText("업데이트")).toBeNull();
   expect(screen.queryByRole("button", { name: /^(업데이트|지금 업데이트|처음 받기|취소|다시 시도)$/ })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "스크리너 메뉴" }));
-  await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-  expect(screen.queryByRole("menuitem", { name: /전체 다시 받기/ })).toBeNull();
+  const menu = await screen.findByRole("menu", { name: "스크리너 메뉴" });
+  expect([...menu.querySelectorAll("[data-menu-label]")].map((label) => label.textContent)).toEqual(["새 종목 알림", "이름 바꾸기", "복제", "지우기"]);
+  fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
+  const chooser = await screen.findByRole("menu", { name: "조건식 고르기" });
+  expect([...chooser.querySelectorAll("[data-menu-label]")].map((label) => label.textContent)).toEqual(["60일 신고가", "새 조건식"]);
   expect(updateCalls).toEqual([]);
   client.clear();
 });
 
-test("사본 모드 updating·stale·failed·not_running 상태는 갱신·취소 단추 없이 데몬 상태를 보인다", async () => {
-  const cases: readonly { state: "updating" | "stale" | "failed" | "not_running"; status: ScreenerStatus; expected: string }[] = [
-    {
-      state: "updating",
-      status: { ...BASE_COPY_STATUS, lastDay: "2026-11-05", writer: { state: "updating", at: 1_762_420_000 } },
-      expected: "수집기 데몬 업데이트 중",
-    },
-    {
-      state: "stale",
-      status: { ...BASE_COPY_STATUS, lastDay: "2026-11-05", writer: { state: "stale", at: 1_762_420_000 } },
-      expected: "수집기 자료가 최신이 아닙니다",
-    },
-    {
-      state: "failed",
-      status: { ...BASE_COPY_STATUS, writer: { state: "failed", at: 1_762_420_000 } },
-      expected: "수집기 데몬 업데이트가 멈췄습니다",
-    },
-    {
-      state: "not_running",
-      status: { ...BASE_COPY_STATUS, writer: { state: "not_running", at: 1_762_420_000 } },
-      expected: "수집기 데몬이 응답하지 않습니다",
-    },
-  ];
-
-  for (const item of cases) {
-    const updateCalls = stubApi(() => item.status);
-    const client = mountPanel();
-    const band = await screen.findByLabelText("업데이트");
-    expect(band.getAttribute("data-writer-state")).toBe(item.state);
-    expect(band.textContent).toContain(item.expected);
-    expect(screen.queryByRole("button", { name: /^(업데이트|지금 업데이트|처음 받기|취소|다시 시도)$/ })).toBeNull();
-    if (item.state === "updating") {
-      expect(screen.getByText("업데이트 중")).toBeTruthy();
-    }
-    expect(updateCalls).toEqual([]);
-    client.clear();
-    document.body.innerHTML = "";
-  }
+test.each<{ state: "updating" | "stale" | "failed" | "not_running"; lastDay: string; label: string }>([
+  { state: "updating", lastDay: "2026-11-05", label: "자료 업데이트 중" },
+  { state: "stale", lastDay: "2026-11-05", label: "자료 늦음" },
+  { state: "failed", lastDay: "2026-11-06", label: "수집기 멈춤" },
+  { state: "not_running", lastDay: "2026-11-06", label: "수집기 응답 없음" },
+])("사본 모드에서 결과가 없으면 $state 상태를 단추 없이 목록 자리에 보인다", async ({ state, lastDay, label }) => {
+  const updateCalls = stubApi(() => ({ ...BASE_COPY_STATUS, lastDay, writer: { state, at: 1_762_420_000 } }));
+  const client = mountPanel();
+  await waitFor(() => expect(writerState()?.getAttribute("data-writer-state")).toBe(state));
+  expect(writerState()?.textContent).toContain(label);
+  expect(writerState()?.textContent).toContain(`${lastDay.slice(5)}`);
+  expect(screen.queryByRole("button", { name: /^(업데이트|지금 업데이트|처음 받기|취소|다시 시도)$/ })).toBeNull();
+  expect(screen.queryByText("업데이트 중") !== null).toBe(state === "updating");
+  expect(updateCalls).toEqual([]);
+  client.clear();
 });
 
 test("사본 모드에서 refetch_required 실패가 나와도 지금 업데이트 단추를 보이지 않는다", async () => {

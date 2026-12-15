@@ -1,6 +1,5 @@
-import { type BrowserContext, type Request } from "@playwright/test";
+import type { BrowserContext } from "@playwright/test";
 import { boardOf, parseOrder } from "../../../dev/fakeHeatmapBoard";
-import type { BacktestFromScreen } from "../../../src/api/generated/BacktestFromScreen";
 import type { Fundamentals } from "../../../src/api/generated/Fundamentals";
 import type { HeatmapThemes } from "../../../src/api/generated/HeatmapThemes";
 import type { LayoutWindow } from "../../../src/api/generated/LayoutWindow";
@@ -282,23 +281,12 @@ export const OPERATOR_SAMPLE_SCREEN: Screen = {
   conditions: [{ kind: "new_high", period: "D", field: "close", n: 20, recentBars: 1 }],
 };
 
-export const OPERATOR_CONVERTED_SCREEN: BacktestFromScreen = {
-  source: 'strategy("신고가 돌파", period="1D")\n\nc1 = close == highest(close, 20)\n\nbuy(when=c1)\ntime_stop(20)\n',
-  conditions: 1,
-  unsupported: [],
-};
-
 export function setupOperatorBacktest(scenario: Scenario) {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   const seenRuns = serveBacktest(scenario);
   scenario.documents.saveScreens({ revision: 1, screens: [OPERATOR_SAMPLE_SCREEN] });
   screenerScenario(scenario, { status: readyStatus(), result: highResult() });
-  const fromScreenRequests: Screen[] = [];
-  scenario.on("/api/backtest/from-screen", (request: Request) => {
-    fromScreenRequests.push(request.postDataJSON() as Screen);
-    return { body: OPERATOR_CONVERTED_SCREEN };
-  });
-  return { seenRuns, fromScreenRequests };
+  return { seenRuns };
 }
 
 export const BIG_POWER = JSON.stringify({
