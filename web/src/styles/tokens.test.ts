@@ -224,6 +224,10 @@ for (const theme of THEME_KEYS) {
       expect(daySeparatorContrast, theme).toBeGreaterThan(contrastRatio(grid, chartBg));
     });
 
+    it("pane 구분선 --pane-line 불투명도가 다크 16%, 화이트 20%다", () => {
+      expect(color("--pane-line").a, theme).toBeCloseTo(theme.endsWith("-dark") ? 0.16 : 0.2, 5);
+    });
+
     it("pane 구분선 --pane-line이 가로 격자 --grid-h보다 또렷하다", () => {
       expect(contrastRatio(over(color("--pane-line"), chartBg), chartBg), theme).toBeGreaterThan(
         contrastRatio(over(color("--grid-h"), chartBg), chartBg),
