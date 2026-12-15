@@ -27,7 +27,7 @@ import { useWizardStore } from "../stores/setupWizardOpen";
 import { browserDeviceSigner } from "../feed/ticket";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { useAccountStore } from "../stores/account";
-import { accountSignatureOf, useKeyPresenceStore } from "../stores/keyPresence";
+import { accountSignatureOf, countsAsSeatKey, useKeyPresenceStore } from "../stores/keyPresence";
 import { BROKERS_IN_ORDER } from "../vault/brokerKeys";
 import { enabledBrokers } from "../vault-client/brokers";
 import { readVaultLocation, type VaultLocation } from "../vault-client/config";
@@ -422,7 +422,7 @@ function PublicVaultWizard({
                 <div role="status" className="flex flex-col gap-1 rounded-m border border-success bg-success-soft p-4">
                   <strong className="text-m font-semibold text-text">연결했습니다</strong>
                   {readyAccounts.length > 0 ? (
-                    <ConnectedAccounts accounts={readyAccounts} place={place} />
+                    <ConnectedAccounts accounts={readyAccounts} seatKeys={readyAccounts.filter(countsAsSeatKey).length} place={place} />
                   ) : (
                     <p className="text-s text-text-2">
                       {isBrokerAppOnlyHere(activeBroker)
