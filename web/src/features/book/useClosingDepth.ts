@@ -6,11 +6,13 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { askUntilSettled, type Received, receivedAfterGiveUp, receivedFrom } from "../../api/received";
+import { useMarketSessionSeconds } from "../../api/serverClock";
 import { kstDay, kstIsoDate } from "../../lib/kst";
 import { CLOSE_MINUTE_BOOK_READY_SECOND } from "../../lib/marketSession";
 import { fetchQuoteDepth } from "../../chart/quotes/quoteMinutes";
-import { type BookState, type BookView, krxOnlyBook, lastDepthUntil, needsClosingDepth } from "./bookModel";
+import { type BookState, krxOnlyBook, lastDepthUntil, needsClosingDepth } from "./bookModel";
 import { closingBookNote, regularCloseOf } from "./sessionWindows";
+import type { BookFeed } from "./useBookFeed";
 
 function isSettled(received: Received<QuoteDepthPage>, closeAt: UnixSeconds): boolean {
   const day = kstDay(closeAt);
@@ -19,7 +21,7 @@ function isSettled(received: Received<QuoteDepthPage>, closeAt: UnixSeconds): bo
   return point.t >= closeAt || receivedFrom(received.receivedAt, day, CLOSE_MINUTE_BOOK_READY_SECOND);
 }
 
-export const closingDepthQuery = (code: SymbolCode, venue: Venue, kstDate: string, closeAt: UnixSeconds) => ({
+const closingDepthQuery = (code: SymbolCode, venue: Venue, kstDate: string, closeAt: UnixSeconds) => ({
   queryKey: ["quote-depth-close", code, venue, kstDate] as const,
   ...askUntilSettled(
     (signal) => fetchQuoteDepth({ symbol: code, venue, period: "1m", variant: "close" }, { from: kstDate, to: kstDate }, signal),
@@ -28,7 +30,7 @@ export const closingDepthQuery = (code: SymbolCode, venue: Venue, kstDate: strin
   select: (received: Received<QuoteDepthPage>) => lastDepthUntil(received.data.points, closeAt),
 });
 
-export function useClosingDepth(code: SymbolCode, venue: Venue, now: UnixSeconds, wanted: boolean): QuoteDepthPoint | null {
+function useClosingDepth(code: SymbolCode, venue: Venue, now: UnixSeconds, wanted: boolean): QuoteDepthPoint | null {
   const query = closingDepthQuery(code, venue, kstIsoDate(now), regularCloseOf(now));
   return useQuery({ ...query, enabled: wanted }).data ?? null;
 }
@@ -36,12 +38,9 @@ export function useClosingDepth(code: SymbolCode, venue: Venue, now: UnixSeconds
 export interface ClosingBookInput {
   readonly code: SymbolCode;
   readonly venue: Venue;
-  readonly book: BookState;
-  readonly closingDepth: BookView | null;
-  readonly nowSeconds: UnixSeconds;
+  readonly feed: Pick<BookFeed, "book" | "closingDepth">;
   readonly nxtEnabled: boolean | undefined;
-  readonly fetchEnabled: boolean;
-  readonly showNote: boolean;
+  readonly enabled: boolean;
 }
 
 export interface ClosingBookState {
@@ -52,27 +51,25 @@ export interface ClosingBookState {
 export function useClosingBook({
   code,
   venue,
-  book,
-  closingDepth,
-  nowSeconds,
+  feed,
   nxtEnabled,
-  fetchEnabled,
-  showNote,
+  enabled,
 }: ClosingBookInput): ClosingBookState {
+  const nowSeconds = useMarketSessionSeconds(enabled, false);
   const nxtUnsupported = nxtEnabled === false;
   const servedDepth = useClosingDepth(
     code,
     venue,
     nowSeconds,
-    fetchEnabled && nxtUnsupported && needsClosingDepth(book, closingDepth, nowSeconds),
+    enabled && nxtUnsupported && needsClosingDepth(feed.book, feed.closingDepth, nowSeconds),
   );
   const resolvedBook = useMemo(
-    () => (nxtUnsupported ? krxOnlyBook(book, closingDepth, servedDepth, nowSeconds) : book),
-    [nxtUnsupported, book, closingDepth, servedDepth, nowSeconds],
+    () => (enabled && nxtUnsupported ? krxOnlyBook(feed.book, feed.closingDepth, servedDepth, nowSeconds) : feed.book),
+    [enabled, nxtUnsupported, feed.book, feed.closingDepth, servedDepth, nowSeconds],
   );
   const closingNote =
-    showNote && resolvedBook.phase !== "empty"
-      ? closingBookNote(resolvedBook.view.depthAt, nowSeconds, !nxtUnsupported)
+    enabled && nxtUnsupported && resolvedBook.phase !== "empty"
+      ? closingBookNote(resolvedBook.view.depthAt, nowSeconds, false)
       : null;
   return { book: resolvedBook, closingNote };
 }

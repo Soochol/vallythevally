@@ -10,7 +10,7 @@ import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
-import { FUNDAMENTAL_FIGURES, nxtTraded } from "./order-window";
+import { emptyOrderBook, FUNDAMENTAL_FIGURES, nxtTraded, stubClosingDepth } from "./order-window";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const CODE = "005930";
@@ -416,17 +416,6 @@ test.describe("모바일 정규장 마감 호가", () => {
   test.use({ ...PHONE, clockStart: "20261109154000" });
 
   const closeAt = (clock: string): number => Math.floor(Date.parse(`2026-11-09T${clock}+09:00`) / 1000);
-  const emptyBook = (): OrderBook => ({
-    symbol: CODE,
-    asks: [],
-    bids: [],
-    totalAskQuantity: 0,
-    totalBidQuantity: 0,
-    afterHoursAskQuantity: null,
-    afterHoursBidQuantity: null,
-    bookTime: null,
-    expected: null,
-  });
   const closeDepthPoint = (clock: string, scale: number): QuoteDepthPoint => ({
     t: closeAt(clock),
     asks: [[70_100, 500 * scale], [70_200, 400 * scale]],
@@ -435,7 +424,7 @@ test.describe("모바일 정규장 마감 호가", () => {
 
   test("NXT 미지원 종목은 15:30 뒤 잔량 0 실시간 호가가 와도 마감 잔량과 15:30 마감 호가 안내를 유지한다", async ({ page, scenario }) => {
     nxtTraded(scenario, false);
-    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: emptyBook() });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: emptyOrderBook(CODE) });
 
     await page.goto(`/?screen=stock&code=${CODE}&section=book`);
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
@@ -465,23 +454,12 @@ test.describe("모바일 정규장 마감 호가", () => {
 
   test("NXT 미지원 종목은 15:30 뒤 빈 호가로 새로 열어도 서버 마감 호가와 15:30 마감 호가 안내를 보인다", async ({ page, scenario }) => {
     nxtTraded(scenario, false);
-    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: emptyBook() });
-    scenario.on(
-      (url) => url.pathname === `/api/symbols/${CODE}/quote-depth` && url.searchParams.get("source") === "close" && url.searchParams.get("period") === "1m",
-      () => ({
-        body: {
-          available: true,
-          venue: "combined",
-          source: "close",
-          days: [],
-          points: [
-            closeDepthPoint("15:29:00", 2),
-            { t: closeAt("15:30:00"), asks: [[70_100, 0]], bids: [[70_000, 0]] },
-            closeDepthPoint("15:31:00", 9),
-          ],
-        },
-      }),
-    );
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: emptyOrderBook(CODE) });
+    stubClosingDepth(scenario, CODE, [
+      closeDepthPoint("15:29:00", 2),
+      { t: closeAt("15:30:00"), asks: [[70_100, 0]], bids: [[70_000, 0]] },
+      closeDepthPoint("15:31:00", 9),
+    ]);
 
     await page.goto(`/?screen=stock&code=${CODE}&section=book`);
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);

@@ -17,7 +17,7 @@ import { useBookReplay, useBookReplayEnabled } from "../book-replay/useBookRepla
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { resolveLadderMarket } from "../market-window/ladderMarket";
-import { ClosingBookNote, MarketStatusLine, MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
+import { MarketStatusSlot, ReplayOrClosingLine } from "../market-window/MarketStatusBar";
 import { useShownVenue } from "../market-window/useShownVenue";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -114,12 +114,9 @@ function StockBookContent({
   const { book, closingNote } = useClosingBook({
     code,
     venue,
-    book: feed.book,
-    closingDepth: feed.closingDepth,
-    nowSeconds,
+    feed,
     nxtEnabled: info?.nxtEnabled,
-    fetchEnabled: liveBookEnabled,
-    showNote: replay.kind === "live",
+    enabled: liveBookEnabled,
   });
   const fundamentals = useFundamentals(code).data;
   const market = resolveLadderMarket({
@@ -174,16 +171,12 @@ function StockBookContent({
 
       {(replayEnabled || closingNote !== null) && (
         <MarketStatusSlot testId="phone-book-status-slot">
-          {replayEnabled ? (
-            <ReplayStatusLine
-              view={replay}
-              subject="호가"
-              showVenueBadge
-              trailing={closingNote === null ? null : <ClosingBookNote text={closingNote} />}
-            />
-          ) : (
-            <MarketStatusLine testId="closing-book" tone="info" text={closingNote} />
-          )}
+          <ReplayOrClosingLine
+            replay={replayEnabled ? replay : null}
+            subject="호가"
+            showVenueBadge
+            closingNote={closingNote}
+          />
         </MarketStatusSlot>
       )}
     </div>

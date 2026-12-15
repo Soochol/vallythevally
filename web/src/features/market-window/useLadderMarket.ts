@@ -100,12 +100,9 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const { book, closingNote } = useClosingBook({
     code,
     venue,
-    book: feed.book,
-    closingDepth: feed.closingDepth,
-    nowSeconds,
+    feed,
     nxtEnabled: symbolInfo?.nxtEnabled,
-    fetchEnabled: liveEnabled,
-    showNote: replay.kind === "live",
+    enabled: liveEnabled,
   });
 
   const resolved = useMemo(

@@ -1,7 +1,7 @@
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../src/api/generated/QuoteDepthPoint";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
-import { FUNDAMENTAL_FIGURES, nxtTraded } from "./order-window";
+import { emptyOrderBook, FUNDAMENTAL_FIGURES, nxtTraded, stubClosingDepth } from "./order-window";
 import { emulateSafeArea, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 const LANDSCAPE_SAFE_AREA = { top: 0, right: 0, bottom: 21, left: 47 } as const;
@@ -225,39 +225,17 @@ test.describe("844×390 휴대폰 가로 정규장 마감 호가", () => {
       asks: [[70_100, 500 * scale], [70_200, 400 * scale]],
       bids: [[70_000, 600 * scale], [69_900, 300 * scale]],
     });
-    const emptyBook: OrderBook = {
-      symbol: code,
-      asks: [],
-      bids: [],
-      totalAskQuantity: 0,
-      totalBidQuantity: 0,
-      afterHoursAskQuantity: null,
-      afterHoursBidQuantity: null,
-      bookTime: null,
-      expected: null,
-    };
 
     nxtTraded(scenario, false);
-    scenario.reply((url) => url.pathname === `/api/symbols/${code}/order-book`, { body: emptyBook });
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/order-book`, { body: emptyOrderBook(code) });
     scenario.reply((url) => url.pathname === `/api/symbols/${code}/fundamentals`, {
       body: { symbol: code, upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
     });
-    scenario.on(
-      (url) => url.pathname === `/api/symbols/${code}/quote-depth` && url.searchParams.get("source") === "close" && url.searchParams.get("period") === "1m",
-      () => ({
-        body: {
-          available: true,
-          venue: "combined",
-          source: "close",
-          days: [],
-          points: [
-            point("15:29:00", 2),
-            { t: closeAt("15:30:00"), asks: [[70_100, 0]], bids: [[70_000, 0]] },
-            point("15:31:00", 9),
-          ],
-        },
-      }),
-    );
+    stubClosingDepth(scenario, code, [
+      point("15:29:00", 2),
+      { t: closeAt("15:30:00"), asks: [[70_100, 0]], bids: [[70_000, 0]] },
+      point("15:31:00", 9),
+    ]);
 
     await page.goto(`/?screen=stock&code=${code}`);
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);

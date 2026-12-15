@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
-import { useMarketSessionSeconds } from "../../api/serverClock";
 import { direction, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { InfoIcon } from "../../ui/icons";
@@ -34,16 +33,12 @@ export function LandscapeBookStrip({
   const enabled = !isIndex && liveActive && beforeConnect === null;
   const feed = useBookFeed(code, venue, null, enabled);
   const info = useSymbolInfo(code).data;
-  const nowSeconds = useMarketSessionSeconds(enabled, false);
   const { book, closingNote } = useClosingBook({
     code,
     venue,
-    book: feed.book,
-    closingDepth: feed.closingDepth,
-    nowSeconds,
+    feed,
     nxtEnabled: info?.nxtEnabled,
-    fetchEnabled: enabled,
-    showNote: true,
+    enabled,
   });
 
   if (isIndex || beforeConnect !== null) {

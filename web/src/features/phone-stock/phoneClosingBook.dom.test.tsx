@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import type { QueryClient } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
@@ -212,7 +214,48 @@ const landscapeQuantities = (): string[] =>
     (el) => el.textContent ?? "",
   );
 
+interface PhoneBookSurface {
+  readonly name: string;
+  readonly element: (nxtEnabled: boolean) => ReactElement;
+  readonly readyTestId: string;
+  readonly noteTestId: string;
+  readonly slotTestId: string | null;
+  readonly quantities: () => string[];
+}
+
+const SURFACES: readonly PhoneBookSurface[] = [
+  {
+    name: "StockBookSection",
+    element: (nxtEnabled) => (
+      <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(nxtEnabled)} liveActive depth={5} onToggleDepth={() => {}} />
+    ),
+    readyTestId: "phone-book-ladder",
+    noteTestId: "closing-book",
+    slotTestId: "phone-book-status-slot",
+    quantities: portraitQuantities,
+  },
+  {
+    name: "LandscapeBookStrip",
+    element: () => <LandscapeBookStrip code={CODE} liveActive onPriceLongPress={() => {}} />,
+    readyTestId: "phone-stock-landscape-book",
+    noteTestId: "phone-land-closing-book",
+    slotTestId: null,
+    quantities: landscapeQuantities,
+  },
+];
+
+const activeClients: QueryClient[] = [];
+
+function mountView(ui: ReactElement) {
+  const view = renderWithProviders(ui);
+  activeClients.push(view.client);
+  return view;
+}
+
+resetDomAfterEach();
+
 afterEach(() => {
+  for (const client of activeClients.splice(0)) client.clear();
   vi.useRealTimers();
   useBookReplayStore.getState().clear();
   useServerClock.setState({ serverTimeOrigin: null });
@@ -222,60 +265,80 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-resetDomAfterEach();
+for (const surface of SURFACES) {
+  test(`${surface.name}: 15:30 뒤 잔량 0 실시간 호가가 와도 앞 잔량과 마감 호가 안내를 유지한다`, async () => {
+    const env = setupPhoneBookEnv("15:29:30");
+    mountView(surface.element(false));
+    await screen.findByTestId(surface.readyTestId);
+    await emitBook(env, depthFrame("15:29:58", 1));
+    await waitFor(() => expect(surface.quantities()).toContain("500"));
+    expect(screen.queryByTestId(surface.noteTestId)).toBeNull();
+    if (surface.slotTestId !== null) expect(screen.queryByTestId(surface.slotTestId)).toBeNull();
 
-test("StockBookSection: 15:30 뒤 잔량 0 실시간 호가가 와도 앞 잔량과 마감 호가 안내를 유지한다", async () => {
-  const env = setupPhoneBookEnv("15:29:30");
-  const view = renderWithProviders(
-    <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(false)} liveActive depth={5} onToggleDepth={() => {}} />,
-  );
-  await screen.findByTestId("phone-book-ladder");
-  await emitBook(env, depthFrame("15:29:58", 1));
-  await waitFor(() => expect(portraitQuantities()).toContain("500"));
-  expect(screen.queryByTestId("phone-book-status-slot")).toBeNull();
-
-  await act(async () => {
-    vi.advanceTimersByTime(33_000);
+    await act(async () => {
+      vi.advanceTimersByTime(33_000);
+    });
+    await emitBook(env, zeroQuantities("15:30:02"));
+    expect(surface.quantities()).toContain("500");
+    expect(surface.quantities()).toContain("600");
+    await waitFor(() => expect(screen.getByTestId(surface.noteTestId).textContent).toBe(CLOSING_NOTE));
   });
-  await emitBook(env, zeroQuantities("15:30:02"));
-  expect(portraitQuantities()).toContain("500");
-  expect(portraitQuantities()).toContain("600");
-  await waitFor(() => expect(screen.getByTestId("closing-book").textContent).toBe(CLOSING_NOTE));
-  view.client.clear();
-  view.unmount();
-});
 
-test("StockBookSection: 15:30 뒤 빈 호가로 열면 서버 마감 호가를 채우고 15:31 뒤 새 호가가 오면 안내를 지운다", async () => {
-  const env = setupPhoneBookEnv("15:40:00");
-  env.orderBook = EMPTY_BOOK;
-  env.quoteDepthPoints = [
-    depthPoint("15:29:00", 2),
-    { t: kst("15:30:00"), asks: [[BASE + 100, 0]], bids: [[BASE, 0]] },
-    depthPoint("15:31:00", 9),
-  ];
-  const view = renderWithProviders(
-    <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(false)} liveActive depth={5} onToggleDepth={() => {}} />,
-  );
-  await screen.findByTestId("phone-book-ladder");
-  await waitFor(() => expect(portraitQuantities()).toContain("1,000"));
-  expect(portraitQuantities()).toContain("1,200");
-  expect(portraitQuantities()).not.toContain("4,500");
-  expect(screen.getByTestId("closing-book").textContent).toBe(CLOSING_NOTE);
-  expect(env.quoteDepthCalls()).toBe(1);
+  test(`${surface.name}: 15:30 뒤 빈 호가로 열면 서버 마감 호가를 채우고 15:31 뒤 새 호가가 오면 안내를 지운다`, async () => {
+    const env = setupPhoneBookEnv("15:40:00");
+    env.orderBook = EMPTY_BOOK;
+    env.quoteDepthPoints = [
+      depthPoint("15:29:00", 2),
+      { t: kst("15:30:00"), asks: [[BASE + 100, 0]], bids: [[BASE, 0]] },
+      depthPoint("15:31:00", 9),
+    ];
+    mountView(surface.element(false));
+    await screen.findByTestId(surface.readyTestId);
+    await waitFor(() => expect(surface.quantities()).toContain("1,000"));
+    expect(surface.quantities()).toContain("1,200");
+    expect(surface.quantities()).not.toContain("4,500");
+    expect(screen.getByTestId(surface.noteTestId).textContent).toBe(CLOSING_NOTE);
+    expect(env.quoteDepthCalls()).toBe(1);
 
-  await emitBook(env, depthFrame("15:40:05", 3));
-  await waitFor(() => expect(portraitQuantities()).toContain("1,500"));
-  expect(screen.queryByText(CLOSING_NOTE)).toBeNull();
-  expect(screen.queryByTestId("phone-book-status-slot")).toBeNull();
-  view.client.clear();
-  view.unmount();
-});
+    await emitBook(env, depthFrame("15:40:05", 3));
+    await waitFor(() => expect(surface.quantities()).toContain("1,500"));
+    expect(screen.queryByTestId(surface.noteTestId)).toBeNull();
+    expect(screen.queryByText(CLOSING_NOTE)).toBeNull();
+    if (surface.slotTestId !== null) expect(screen.queryByTestId(surface.slotTestId)).toBeNull();
+  });
+
+  test(`${surface.name}: NXT 지원 종목은 15:30 뒤에도 마감 호가를 묻지 않고 안내를 숨긴다`, async () => {
+    const env = setupPhoneBookEnv("15:40:00", { nxtEnabled: true });
+    env.orderBook = EMPTY_BOOK;
+    env.quoteDepthPoints = [depthPoint("15:29:00", 1)];
+    mountView(surface.element(true));
+    await screen.findByTestId(surface.readyTestId);
+    await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+    expect(env.quoteDepthCalls()).toBe(0);
+    expect(screen.queryByTestId(surface.noteTestId)).toBeNull();
+    expect(screen.queryByText(CLOSING_NOTE)).toBeNull();
+    if (surface.slotTestId !== null) expect(screen.queryByTestId(surface.slotTestId)).toBeNull();
+  });
+
+  test(`${surface.name}: 15:30 전에는 마감 호가를 묻지 않고 안내를 숨긴다`, async () => {
+    const env = setupPhoneBookEnv("15:00:00", { nxtEnabled: false });
+    env.quoteDepthPoints = [depthPoint("14:59:00", 1)];
+    mountView(surface.element(false));
+    await screen.findByTestId(surface.readyTestId);
+    await emitBook(env, depthFrame("15:00:01", 1));
+    await waitFor(() => expect(surface.quantities()).toContain("500"));
+    expect(env.quoteDepthCalls()).toBe(0);
+    expect(screen.queryByTestId(surface.noteTestId)).toBeNull();
+    expect(screen.queryByText(CLOSING_NOTE)).toBeNull();
+    if (surface.slotTestId !== null) expect(screen.queryByTestId(surface.slotTestId)).toBeNull();
+  });
+}
 
 test("StockBookSection: 복기 실시간 모드에서는 복기 줄과 마감 호가 안내를 함께 보이고 과거 모드에서는 마감 안내를 숨긴다", async () => {
   const env = setupPhoneBookEnv("15:40:00", { bookReplay: true });
   env.orderBook = EMPTY_BOOK;
   env.quoteDepthPoints = [depthPoint("15:29:00", 2)];
-  const view = renderWithProviders(
+  mountView(
     <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(false)} liveActive depth={5} onToggleDepth={() => {}} />,
   );
   await screen.findByTestId("phone-book-ladder");
@@ -289,98 +352,4 @@ test("StockBookSection: 복기 실시간 모드에서는 복기 줄과 마감 �
   await waitFor(() => expect(screen.getByTestId("replay-strip").getAttribute("data-kind")).toBe("past"));
   expect(screen.queryByTestId("closing-book-note")).toBeNull();
   expect(screen.queryByTestId("closing-book")).toBeNull();
-  view.client.clear();
-  view.unmount();
-});
-
-test("StockBookSection: NXT 지원 종목이거나 15:30 전이면 마감 호가를 묻지 않고 상태 슬롯을 숨긴다", async () => {
-  const nxtEnv = setupPhoneBookEnv("15:40:00", { nxtEnabled: true });
-  nxtEnv.orderBook = EMPTY_BOOK;
-  nxtEnv.quoteDepthPoints = [depthPoint("15:29:00", 1)];
-  const nxtView = renderWithProviders(
-    <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(true)} liveActive depth={5} onToggleDepth={() => {}} />,
-  );
-  await screen.findByTestId("phone-book-ladder");
-  await waitFor(() => expect(nxtEnv.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
-  expect(nxtEnv.quoteDepthCalls()).toBe(0);
-  expect(screen.queryByText(CLOSING_NOTE)).toBeNull();
-  expect(screen.queryByTestId("phone-book-status-slot")).toBeNull();
-  nxtView.client.clear();
-  nxtView.unmount();
-  marketSocket.stop();
-  vi.useRealTimers();
-
-  const regularEnv = setupPhoneBookEnv("15:00:00", { nxtEnabled: false });
-  regularEnv.quoteDepthPoints = [depthPoint("14:59:00", 1)];
-  const regularView = renderWithProviders(
-    <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(false)} liveActive depth={5} onToggleDepth={() => {}} />,
-  );
-  await screen.findByTestId("phone-book-ladder");
-  await emitBook(regularEnv, depthFrame("15:00:01", 1));
-  await waitFor(() => expect(portraitQuantities()).toContain("500"));
-  expect(regularEnv.quoteDepthCalls()).toBe(0);
-  expect(screen.queryByText(CLOSING_NOTE)).toBeNull();
-  expect(screen.queryByTestId("phone-book-status-slot")).toBeNull();
-  regularView.client.clear();
-  regularView.unmount();
-});
-
-test("LandscapeBookStrip: 15:30 뒤 잔량 0 실시간 호가가 와도 앞 잔량과 마감 호가 안내를 유지한다", async () => {
-  const env = setupPhoneBookEnv("15:29:30");
-  const view = renderWithProviders(<LandscapeBookStrip code={CODE} liveActive onPriceLongPress={() => {}} />);
-  await waitFor(() => expect(landscapeQuantities()).toContain("500"));
-  await emitBook(env, depthFrame("15:29:58", 1));
-  expect(screen.queryByTestId("phone-land-closing-book")).toBeNull();
-
-  await act(async () => {
-    vi.advanceTimersByTime(33_000);
-  });
-  await emitBook(env, zeroQuantities("15:30:02"));
-  expect(landscapeQuantities()).toContain("500");
-  expect(landscapeQuantities()).toContain("600");
-  await waitFor(() => expect(screen.getByTestId("phone-land-closing-book").textContent).toBe(CLOSING_NOTE));
-  view.client.clear();
-  view.unmount();
-});
-
-test("LandscapeBookStrip: 15:30 뒤 빈 호가로 열면 서버 마감 호가를 채우고 15:31 뒤 새 호가가 오면 안내를 지운다", async () => {
-  const env = setupPhoneBookEnv("15:40:00");
-  env.orderBook = EMPTY_BOOK;
-  env.quoteDepthPoints = [depthPoint("15:29:00", 2), depthPoint("15:31:00", 9)];
-  const view = renderWithProviders(<LandscapeBookStrip code={CODE} liveActive onPriceLongPress={() => {}} />);
-  await waitFor(() => expect(landscapeQuantities()).toContain("1,000"));
-  expect(landscapeQuantities()).toContain("1,200");
-  expect(landscapeQuantities()).not.toContain("4,500");
-  expect(screen.getByTestId("phone-land-closing-book").textContent).toBe(CLOSING_NOTE);
-  expect(env.quoteDepthCalls()).toBe(1);
-
-  await emitBook(env, depthFrame("15:40:05", 3));
-  await waitFor(() => expect(landscapeQuantities()).toContain("1,500"));
-  expect(screen.queryByTestId("phone-land-closing-book")).toBeNull();
-  view.client.clear();
-  view.unmount();
-});
-
-test("LandscapeBookStrip: 15:30 전이거나 NXT 지원 종목이면 마감 호가를 묻지 않고 안내를 숨긴다", async () => {
-  const regularEnv = setupPhoneBookEnv("15:00:00", { nxtEnabled: false });
-  regularEnv.quoteDepthPoints = [depthPoint("14:59:00", 1)];
-  const regularView = renderWithProviders(<LandscapeBookStrip code={CODE} liveActive onPriceLongPress={() => {}} />);
-  await waitFor(() => expect(landscapeQuantities()).toContain("500"));
-  expect(regularEnv.quoteDepthCalls()).toBe(0);
-  expect(screen.queryByTestId("phone-land-closing-book")).toBeNull();
-  regularView.client.clear();
-  regularView.unmount();
-  marketSocket.stop();
-  vi.useRealTimers();
-
-  const nxtEnv = setupPhoneBookEnv("15:40:00", { nxtEnabled: true });
-  nxtEnv.orderBook = EMPTY_BOOK;
-  nxtEnv.quoteDepthPoints = [depthPoint("15:29:00", 1)];
-  const nxtView = renderWithProviders(<LandscapeBookStrip code={CODE} liveActive onPriceLongPress={() => {}} />);
-  await screen.findByTestId("phone-stock-landscape-book");
-  await waitFor(() => expect(nxtEnv.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
-  expect(nxtEnv.quoteDepthCalls()).toBe(0);
-  expect(screen.queryByTestId("phone-land-closing-book")).toBeNull();
-  nxtView.client.clear();
-  nxtView.unmount();
 });

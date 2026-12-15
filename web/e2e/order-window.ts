@@ -3,10 +3,12 @@ import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { FeedKind } from "../src/api/generated/FeedKind";
 import type { FeedTrade } from "../src/api/generated/FeedTrade";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { OrderCommand } from "../src/api/generated/OrderCommand";
 import type { MarginPolicy } from "../src/api/generated/MarginPolicy";
 import type { OrdersAccount } from "../src/api/generated/OrdersAccount";
 import type { OrderSide } from "../src/api/generated/OrderSide";
+import type { QuoteDepthPoint } from "../src/api/generated/QuoteDepthPoint";
 import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingOrderable } from "../src/api/generated/TradingOrderable";
@@ -127,6 +129,35 @@ export function venueScene(scenario: Scenario, basePerVenue: Partial<Record<Venu
 
 export function nxtTraded(scenario: Scenario, nxtEnabled: boolean): void {
   scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled } });
+}
+
+export function emptyOrderBook(symbol = CODE): OrderBook {
+  return {
+    symbol,
+    asks: [],
+    bids: [],
+    totalAskQuantity: 0,
+    totalBidQuantity: 0,
+    afterHoursAskQuantity: null,
+    afterHoursBidQuantity: null,
+    bookTime: null,
+    expected: null,
+  };
+}
+
+export function stubClosingDepth(scenario: Scenario, symbol: string, points: readonly QuoteDepthPoint[]): void {
+  scenario.on(
+    (url) => url.pathname === `/api/symbols/${symbol}/quote-depth` && url.searchParams.get("source") === "close" && url.searchParams.get("period") === "1m",
+    () => ({
+      body: {
+        available: true,
+        venue: "combined",
+        source: "close",
+        days: [],
+        points,
+      },
+    }),
+  );
 }
 
 export const feedSubscriptions = (scenario: Scenario, kind: FeedKind, venue: Venue) =>
