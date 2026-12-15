@@ -43,6 +43,7 @@ export type Dialog =
   | { kind: "screen"; window: WindowId | null }
   | { kind: "hotkey-sheet" }
   | { kind: "system-settings"; menu: SystemMenuId | null };
+export type SearchDialogState = Extract<Dialog, { kind: "search" }>;
 export type ChartPop =
   | { kind: "indicator"; cellId: WindowId; indicatorId: string; field: string | null; anchor: HTMLElement }
   | { kind: "add"; cellId: WindowId; section: AddSection; anchor: HTMLElement }
