@@ -6,6 +6,7 @@ use super::line::{Kind, Line};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
 use super::minute::QuoteColumnNeeds;
+use super::rank::RankRule;
 use super::period::{MinutePeriod, is_minute, minute_retention, period_name};
 use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, MinuteBarMode, RsiTest, Screen, StochasticTest, SurgeField};
 
@@ -14,6 +15,7 @@ const MAX_MICRO_DAYS: u32 = 60;
 pub(crate) struct RunnableScreen {
     pub(super) lines: Vec<Line>,
     pub(super) market_caps: Vec<MarketCapRange>,
+    pub(super) ranks: Vec<RankRule>,
     pub(super) micros: Vec<MicroRule>,
     pub(super) markets: Vec<Market>,
     pub(super) exclude: Vec<ExcludeKind>,
@@ -30,7 +32,7 @@ impl RunnableScreen {
     }
 
     pub(super) fn has_calendar_lines(&self) -> bool {
-        self.lines.iter().any(|line| !is_minute(line.period)) || !self.market_caps.is_empty()
+        self.lines.iter().any(|line| !is_minute(line.period)) || !self.market_caps.is_empty() || !self.ranks.is_empty()
     }
 
     pub(super) fn minute_periods(&self) -> Vec<MinutePeriod> {
@@ -88,20 +90,22 @@ impl fmt::Display for Invalid {
 }
 
 pub(crate) fn parse_screen(screen: &Screen) -> Result<RunnableScreen, Invalid> {
-    let (mut lines, mut market_caps, mut micros) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut lines, mut market_caps, mut ranks, mut micros) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (k, condition) in screen.conditions.iter().enumerate() {
         match rule_of(condition).map_err(|why| Invalid(format!("조건식 {}의 {}번째 조건: {why}", screen.name, k + 1)))? {
             Rule::Bars(line) => lines.push(line),
             Rule::MarketCap(range) => market_caps.push(range),
+            Rule::Rank(rule) => ranks.push(rule),
             Rule::Micro(rule) => micros.push(rule),
         }
     }
-    Ok(RunnableScreen { lines, market_caps, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars })
+    Ok(RunnableScreen { lines, market_caps, ranks, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars })
 }
 
 enum Rule {
     Bars(Line),
     MarketCap(MarketCapRange),
+    Rank(RankRule),
     Micro(MicroRule),
 }
 
@@ -277,6 +281,10 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
             indicator_length("spanB", span_b)?;
             indicator_length("displacement", displacement)?;
             indicator(period, recent_bars, Indicator::ichimoku(conversion, base, span_b, displacement, test))
+        }
+        Condition::Rank { by, within } => {
+            at_least_one("within", within)?;
+            Ok(Rule::Rank(RankRule { by, within }))
         }
         Condition::MarketCap { min, max } => {
             let (min, max) = bounds(min, max, Allowed::NonNegative)?;

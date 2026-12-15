@@ -317,6 +317,11 @@ pub(super) fn rows_fingerprint(result: &ScreenerResult) -> u64 {
         h.opt_i64(row.program_net_million_won);
         h.opt_i64(row.whale_net_million_won);
         h.opt_u32(row.vi_count);
+        h.u64(row.ranks.len() as u64);
+        for (by, rank) in &row.ranks {
+            h.u8(*by as u8);
+            h.u32(*rank);
+        }
     }
     h.finish()
 }
@@ -554,6 +559,7 @@ mod tests {
                 program_net_million_won: None,
                 whale_net_million_won: None,
                 vi_count: None,
+                ranks: Default::default(),
             }],
         }
     }

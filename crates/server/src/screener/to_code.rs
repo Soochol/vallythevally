@@ -82,6 +82,7 @@ fn kind_name(condition: &Condition) -> &'static str {
         Condition::Stochastic { .. } => "스토캐스틱",
         Condition::Bollinger { .. } => "볼린저",
         Condition::Ichimoku { .. } => "일목",
+        Condition::Rank { .. } => "순위",
         Condition::MarketCap { .. } => "시가총액",
         Condition::ProgramNetBuy { .. } => "프로그램 순매수",
         Condition::WhaleNetBuy { .. } => "고래 순매수",
@@ -111,7 +112,7 @@ fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
         | Condition::Ichimoku { period, .. }
         | Condition::QuoteWall { period, .. }
         | Condition::QuoteTotals { period, .. } => Some(*period),
-        Condition::MarketCap { .. } | Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. } => None,
+        Condition::Rank { .. } | Condition::MarketCap { .. } | Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. } => None,
     }
 }
 
@@ -144,6 +145,9 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
     match condition {
         Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } => {
             return Err(format!("{name} 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다"));
+        }
+        Condition::Rank { .. } => {
+            return Err(format!("{name} 조건은 오늘 전 종목 시세로 매기는 순위라 전략 코드로 옮길 수 없습니다"));
         }
         Condition::VolumePivotBreakout { .. } => {
             return Err(format!("{name} 조건은 직전 신고거래량 봉의 고가를 이어 가는 값이 전략 언어에 없어 전략 코드로 옮길 수 없습니다"));
@@ -233,7 +237,8 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
                 ),
             }
         }
-        Condition::MarketCap { .. }
+        Condition::Rank { .. }
+        | Condition::MarketCap { .. }
         | Condition::ProgramNetBuy { .. }
         | Condition::WhaleNetBuy { .. }
         | Condition::ViTriggered { .. }
