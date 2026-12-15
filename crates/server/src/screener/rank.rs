@@ -31,25 +31,26 @@ impl DayFigures {
     }
 }
 
-pub(super) struct RankTable {
+pub(super) struct RankTable<'a> {
+    rules: &'a [RankRule],
     places: BTreeMap<ScreenRankBy, HashMap<StockCode, u32>>,
 }
 
-impl RankTable {
-    pub(super) fn of_pool(pool: &[(StockCode, DayFigures)], rules: &[RankRule]) -> RankTable {
+impl<'a> RankTable<'a> {
+    pub(super) fn of_pool(pool: &[(StockCode, DayFigures)], rules: &'a [RankRule]) -> RankTable<'a> {
         let mut places = BTreeMap::new();
         for rule in rules {
             places.entry(rule.by).or_insert_with(|| places_by(pool, rule.by));
         }
-        RankTable { places }
+        RankTable { rules, places }
     }
 
-    pub(super) fn admits(&self, rules: &[RankRule], code: &StockCode) -> bool {
-        rules.iter().all(|rule| self.place(rule.by, code).is_some_and(|place| place <= rule.within))
+    pub(super) fn admits(&self, code: &StockCode) -> bool {
+        self.rules.iter().all(|rule| self.place(rule.by, code).is_some_and(|place| place <= rule.within))
     }
 
-    pub(super) fn places_of(&self, rules: &[RankRule], code: &StockCode) -> BTreeMap<ScreenRankBy, u32> {
-        rules.iter().filter_map(|rule| self.place(rule.by, code).map(|place| (rule.by, place))).collect()
+    pub(super) fn places_of(&self, code: &StockCode) -> BTreeMap<ScreenRankBy, u32> {
+        self.rules.iter().filter_map(|rule| self.place(rule.by, code).map(|place| (rule.by, place))).collect()
     }
 
     fn place(&self, by: ScreenRankBy, code: &StockCode) -> Option<u32> {
@@ -87,21 +88,22 @@ mod tests {
         DayFigures { volume, traded, close: price(close), previous: previous.map(price) }
     }
 
-    fn table(pool: &[(StockCode, DayFigures)], by: ScreenRankBy) -> RankTable {
-        RankTable::of_pool(pool, &[RankRule { by, within: u32::MAX }])
+    fn places(pool: &[(StockCode, DayFigures)], by: ScreenRankBy) -> Vec<Option<u32>> {
+        let rules = [RankRule { by, within: u32::MAX }];
+        let table = RankTable::of_pool(pool, &rules);
+        pool.iter().map(|(code, _)| table.places_of(code).get(&by).copied()).collect()
     }
 
-    fn places(table: &RankTable, by: ScreenRankBy, pool: &[(StockCode, DayFigures)]) -> Vec<Option<u32>> {
-        pool.iter().map(|(code, _)| table.place(by, code)).collect()
+    fn admitted(pool: &[(StockCode, DayFigures)], rules: &[RankRule]) -> Vec<bool> {
+        let table = RankTable::of_pool(pool, rules);
+        pool.iter().map(|(code, _)| table.admits(code)).collect()
     }
 
     #[test]
     fn equal_values_share_a_place_and_the_next_place_skips_that_many() {
         let pool: Vec<_> = [50, 40, 40, 30, 20].iter().enumerate().map(|(n, &traded)| (code(n as u32), figures(1, traded, 100, None))).collect();
-        let ranked = table(&pool, ScreenRankBy::TradedValue);
-        assert_eq!(places(&ranked, ScreenRankBy::TradedValue, &pool), [Some(1), Some(2), Some(2), Some(4), Some(5)]);
-        assert!(ranked.admits(&[RankRule { by: ScreenRankBy::TradedValue, within: 2 }], &pool[2].0));
-        assert!(!ranked.admits(&[RankRule { by: ScreenRankBy::TradedValue, within: 3 }], &pool[3].0));
+        assert_eq!(places(&pool, ScreenRankBy::TradedValue), [Some(1), Some(2), Some(2), Some(4), Some(5)]);
+        assert_eq!(admitted(&pool, &[RankRule { by: ScreenRankBy::TradedValue, within: 3 }]), [true, true, true, false, false]);
     }
 
     #[test]
@@ -113,8 +115,8 @@ mod tests {
             (code(3), figures(1, 1, 10_500, Some(10_000))),
             (code(4), figures(1, 1, 20_000, None)),
         ];
-        assert_eq!(places(&table(&pool, ScreenRankBy::Gain), ScreenRankBy::Gain, &pool), [Some(1), None, None, Some(2), None]);
-        assert_eq!(places(&table(&pool, ScreenRankBy::Loss), ScreenRankBy::Loss, &pool), [None, None, Some(1), None, None]);
+        assert_eq!(places(&pool, ScreenRankBy::Gain), [Some(1), None, None, Some(2), None]);
+        assert_eq!(places(&pool, ScreenRankBy::Loss), [None, None, Some(1), None, None]);
     }
 
     #[test]
@@ -124,15 +126,17 @@ mod tests {
             (code(1), figures(1, 1, 1_000_502, Some(1_000_000))),
             (code(2), figures(1, 1, 1_000_400, Some(1_000_000))),
         ];
-        assert_eq!(places(&table(&pool, ScreenRankBy::Gain), ScreenRankBy::Gain, &pool), [Some(1), Some(1), Some(3)]);
+        assert_eq!(places(&pool, ScreenRankBy::Gain), [Some(1), Some(1), Some(3)]);
     }
 
     #[test]
-    fn a_rule_without_a_place_for_the_stock_never_admits_and_a_kind_with_no_rule_is_not_ranked() {
-        let pool = vec![(code(0), figures(5, 5, 100, None))];
-        let ranked = table(&pool, ScreenRankBy::Gain);
-        assert!(!ranked.admits(&[RankRule { by: ScreenRankBy::Gain, within: 10 }], &pool[0].0));
-        assert!(!ranked.admits(&[RankRule { by: ScreenRankBy::Volume, within: 10 }], &pool[0].0));
-        assert!(ranked.places_of(&[RankRule { by: ScreenRankBy::Volume, within: 10 }], &pool[0].0).is_empty());
+    fn a_stock_must_hold_a_place_within_every_rule() {
+        let pool = vec![(code(0), figures(5, 5, 100, None)), (code(1), figures(4, 4, 110, Some(100)))];
+        let volume = RankRule { by: ScreenRankBy::Volume, within: 1 };
+        let gain = RankRule { by: ScreenRankBy::Gain, within: 10 };
+        assert_eq!(admitted(&pool, &[volume]), [true, false]);
+        assert_eq!(admitted(&pool, &[gain]), [false, true]);
+        assert_eq!(admitted(&pool, &[volume, gain]), [false, false]);
+        assert_eq!(admitted(&pool, &[]), [true, true]);
     }
 }

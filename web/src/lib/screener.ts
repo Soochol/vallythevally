@@ -144,8 +144,8 @@ export type BarCondition = Exclude<Condition, { kind: NonBarKind }>;
 export const isBarKind = (kind: ConditionKind): boolean => !NON_BAR_KINDS.has(kind);
 export const isBarCondition = (condition: Condition): condition is BarCondition => !NON_BAR_KINDS.has(condition.kind);
 
-const MINUTE_ONLY_KINDS: ReadonlySet<ConditionKind> = new Set(["quote_wall", "quote_totals"]);
-export const isMinuteOnlyKind = (kind: string): boolean => MINUTE_ONLY_KINDS.has(kind as ConditionKind);
+const MINUTE_ONLY_KINDS: ReadonlySet<string> = new Set<ConditionKind>(["quote_wall", "quote_totals"]);
+export const isMinuteOnlyKind = (kind: string): boolean => MINUTE_ONLY_KINDS.has(kind);
 
 export const hasQuoteWallConditions = (screen: Pick<Screen, "conditions">): boolean =>
   screen.conditions.some((condition) => condition.kind === "quote_wall");

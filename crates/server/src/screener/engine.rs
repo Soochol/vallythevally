@@ -413,7 +413,7 @@ pub(super) fn screen(
         if !screen.market_caps.iter().all(|range| range.admits(daily.close, stock.listed_shares)) {
             continue;
         }
-        if !rank_table.admits(&screen.ranks, &stock.code) {
+        if !rank_table.admits(&stock.code) {
             continue;
         }
         if !screen.micros.iter().all(|rule| rule.admits(micro_windows.get(&rule.days()).and_then(|map| map.get(&stock.code)))) {
@@ -444,7 +444,7 @@ pub(super) fn screen(
             program_net_million_won,
             whale_net_million_won,
             vi_count,
-            ranks: rank_table.places_of(&screen.ranks, &stock.code),
+            ranks: rank_table.places_of(&stock.code),
         });
     }
     rows.sort_by(|a, b| {

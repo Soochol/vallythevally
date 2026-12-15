@@ -390,7 +390,7 @@ const isTradeHigh = (choice: KindChoice): choice is TradeHigh => Object.hasOwn(T
 const isRankChoice = (choice: KindChoice): choice is RankChoice => Object.hasOwn(RANK_CHOICES, choice);
 
 export function kindChoiceOf(line: KindFields): KindChoice {
-  if (line.kind === "rank") return (Object.keys(RANK_CHOICES) as RankChoice[]).find((choice) => RANK_CHOICES[choice] === line.by) ?? "traded_value_rank";
+  if (line.kind === "rank") return `${line.by}_rank`;
   if (line.kind !== "new_high") return line.kind;
   return (Object.keys(TRADE_HIGHS) as TradeHigh[]).find((choice) => TRADE_HIGHS[choice] === line.field) ?? "new_high";
 }
@@ -405,7 +405,10 @@ function defaultFieldsForPeriod(choice: ConditionKind, period: ScreenPeriod): Ki
 
 function chosenLine(line: ConditionDraft, choice: KindChoice): ConditionDraft {
   const { key, period, recentBars } = line;
-  if (isRankChoice(choice)) return { key, period, recentBars, ...DEFAULTS.rank, ...(line.kind === "rank" ? { within: line.within } : {}), by: RANK_CHOICES[choice] };
+  if (isRankChoice(choice)) {
+    const { within } = line.kind === "rank" ? line : DEFAULTS.rank;
+    return { key, period, recentBars, kind: "rank", by: RANK_CHOICES[choice], within };
+  }
   if (isTradeHigh(choice)) {
     if (isMinutePeriod(period)) return { key, period, recentBars, kind: "new_high", field: TRADE_HIGHS[choice], n: "60" };
     return { key, recentBars, ...TRADE_HIGH_START, kind: "new_high", field: TRADE_HIGHS[choice] };
