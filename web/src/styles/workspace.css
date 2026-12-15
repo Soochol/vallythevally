@@ -6,7 +6,12 @@
 .dock-tab-actions { display:flex; flex:none; align-items:center; gap:var(--size-2); }
 .dock-tab-actions:empty { display:none; }
 .dock-tab-viewport { position:relative; display:flex; flex:0 1 auto; min-width:0; }
-.dock-tab-scroll { display:flex; align-items:stretch; gap:var(--size-6); min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+.dock-tab-scroll { position:relative; display:flex; align-items:stretch; gap:var(--size-6); min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+.dock-tab-scroll[data-sorting] .dock-tab-group { transition:transform var(--dur) var(--ease); }
+.dock-tab-scroll[data-sorting] .dock-tab-group[data-lifted] { position:relative; background:var(--raised); box-shadow:var(--shadow-s); transition:none; }
+.dock-tab-slot { position:absolute; left:0; top:var(--s0); bottom:var(--s0); border-radius:var(--r-s); background:var(--accent-soft); box-shadow:var(--ring-focus); pointer-events:none; transition:transform var(--dur) var(--ease); }
+.dock-tab-tail { flex:none; align-self:stretch; pointer-events:none; }
+@media (prefers-reduced-motion:reduce) { .dock-tab-scroll[data-sorting] .dock-tab-group, .dock-tab-slot { transition:none; } }
 .dock-tab-scroll::-webkit-scrollbar { display:none; }
 .dock-tab-viewport::before, .dock-tab-viewport::after { content:""; position:absolute; top:0; bottom:0; z-index:1; width:var(--size-24); opacity:0; pointer-events:none; }
 .dock-tab-viewport::before { left:0; background:linear-gradient(to right, var(--strip-cover), transparent); }
@@ -142,7 +147,9 @@ html.dock-resizing-junction, html.dock-resizing-junction * { cursor:move !import
 .dock-drop-level[data-dock-level-frame=change] { border-color:var(--accent); }
 .dock-drop-level[data-dock-level-frame=blocked] { border-color:var(--warning); }
 .dock-drop-caption { display:grid; justify-items:center; gap:var(--size-4); max-width:100%; padding:var(--size-8) var(--size-12); border-radius:var(--r-m); background:var(--surface); color:var(--accent); font-size:var(--fs-s); box-shadow:var(--shadow-s); text-align:center; }
-.dock-tab-ghost { position:fixed; left:0; top:0; z-index:102; max-width:var(--size-220); padding:var(--size-4) var(--size-10); overflow:hidden; border-radius:var(--r-m); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); text-overflow:ellipsis; white-space:nowrap; pointer-events:none; will-change:transform; }
+.dock-tab-ghost { display:flex; align-items:baseline; gap:var(--s2); position:fixed; left:0; top:0; z-index:102; max-width:var(--size-220); padding:var(--size-4) var(--size-10); overflow:hidden; border-radius:var(--r-m); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); text-overflow:ellipsis; white-space:nowrap; pointer-events:none; will-change:transform; }
+.dock-tab-ghost-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.dock-tab-ghost-hint { flex:none; color:var(--text-2); font-size:var(--fs-xs); }
 .dock-drop-steps { display:flex; flex-wrap:wrap; justify-content:center; margin:0; padding:0; list-style:none; color:var(--text-2); }
 .dock-drop-steps li + li::before { content:" · "; white-space:pre; }
 .dock-drop-steps li[aria-current=step] { color:var(--accent); font-weight:600; }

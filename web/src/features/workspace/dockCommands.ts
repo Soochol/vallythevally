@@ -74,43 +74,33 @@ export function evaluateView(view: DockView, command: DockCommand, space: DockSp
   return JSON.stringify(next) === JSON.stringify(view.saved) ? { plan: { kind: "unchanged" }, next: view.saved } : { plan, next };
 }
 
-export function commandAt(root: HTMLElement, dock: DockPlacement, window: WindowId, point: { x: number; y: number }, space: DockSpace, origin: { x: number; y: number }): DockCommand | null {
+export function commandAt(root: HTMLElement, dock: DockPlacement, window: WindowId, point: { x: number; y: number }, space: DockSpace): DockCommand | null {
   const bounds = root.getBoundingClientRect();
   const local = { x: point.x - bounds.left, y: point.y - bounds.top };
   if (local.x < 0 || local.y < 0 || local.x >= space.area.w || local.y >= space.area.h) return null;
-  let reorder: DockCommand | null = null;
-  const source = groupOfWindow(dock.root, window);
-  const strip = source && document.getElementById(`window-panel-${source.id}`)?.previousElementSibling;
-  const stripBox = strip?.getBoundingClientRect();
-  if (stripBox && point.x >= stripBox.left && point.x < stripBox.right && point.y >= stripBox.top && point.y < stripBox.bottom && source) {
-    const rest = source.tabs.filter((id) => id !== window);
-    const at = rest.findIndex((id) => {
-      const box = document.getElementById(`window-tab-${id}`)?.getBoundingClientRect();
-      if (!box) return false;
-      const midpoint = box.left + box.width / 2;
-      return point.x === midpoint ? point.x < origin.x : point.x < midpoint;
-    });
-    reorder = { kind: "tab", window, group: source.id, at: at < 0 ? rest.length : at };
-  }
-  if (reorder && Math.abs(point.x - origin.x) > Math.abs(point.y - origin.y)) return reorder;
   const boxes = layoutDock(dock.root, space.area, space.gap).groups;
   const box = groupNear(boxes, local);
   const edges: [Edge, number][] = [["left", local.x], ["right", space.area.w - local.x], ["top", local.y], ["bottom", space.area.h - local.y]];
   const [edge, distance] = edges.reduce((near, next) => next[1] < near[1] ? next : near);
   if (distance < 24) return { kind: "area-edge", window, edge, group: box?.group.id };
-  if (reorder) return reorder;
   if (!box) return null;
   const levelCount = (side: Edge) => Math.max(1, levelCountOf(dock, window, box.group.id, side, space));
   if (!containsPoint(box.rect, local)) {
     const side = overshootEdge(box.rect, local);
     return { kind: "group-edge", window, group: box.group.id, edge: side, level: levelCount(side) - 1 };
   }
-  const { zone } = dropTarget(box.rect, local);
-  if (zone === "center") return { kind: "tab", window, group: box.group.id };
+  const body = bodyRect(root, box);
+  const { zone } = dropTarget(body, local);
+  if (zone === "center") return groupOfWindow(dock.root, window)?.id === box.group.id ? null : { kind: "tab", window, group: box.group.id };
   const horizontal = zone === "left" || zone === "right";
-  const distanceFromLine = { left: local.x - box.rect.x, right: box.rect.x + box.rect.w - local.x, top: local.y - box.rect.y, bottom: box.rect.y + box.rect.h - local.y }[zone];
-  const bandDepth = EDGE_ZONE_SHARE * (horizontal ? box.rect.w : box.rect.h);
+  const distanceFromLine = { left: local.x - body.x, right: body.x + body.w - local.x, top: local.y - body.y, bottom: body.y + body.h - local.y }[zone];
+  const bandDepth = EDGE_ZONE_SHARE * (horizontal ? body.w : body.h);
   return { kind: "group-edge", window, group: box.group.id, edge: zone, level: levelAtDistance(distanceFromLine, bandDepth, levelCount(zone)) };
+}
+
+function bodyRect(root: HTMLElement, box: GroupBox): Rect {
+  const strip = root.querySelector<HTMLElement>(`[data-dock-group="${box.group.id}"] > .dock-tabs`)?.offsetHeight ?? 0;
+  return { ...box.rect, y: box.rect.y + strip, h: box.rect.h - strip };
 }
 
 const containsPoint = (rect: Rect, point: { x: number; y: number }) => point.x >= rect.x && point.x < rect.x + rect.w && point.y >= rect.y && point.y < rect.y + rect.h;
