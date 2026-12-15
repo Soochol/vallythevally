@@ -88,7 +88,7 @@ fn query_result(outputs: &[Output], request: u64) -> Vec<GatewayOutcome> {
     events(outputs)
         .into_iter()
         .filter_map(|event| match event {
-            EngineEvent::AccountQueryResult { request: got, outcome } if *got == request => Some(outcome.clone()),
+            EngineEvent::AccountQueryResult { request: got, outcome, .. } if *got == request => Some(outcome.clone()),
             _ => None,
         })
         .collect()

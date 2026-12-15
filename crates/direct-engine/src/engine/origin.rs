@@ -223,6 +223,6 @@ impl Engine {
                 }
             }
         };
-        self.send_order(now_ms, Outbound { idempotency, key, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked, original }, out);
+        self.send_order(now_ms, Outbound { idempotency, key, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked, original, credit_sell: None }, out);
     }
 }

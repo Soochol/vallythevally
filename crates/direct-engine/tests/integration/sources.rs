@@ -1,8 +1,9 @@
-const SOURCES: [&str; 19] = [
+const SOURCES: [&str; 20] = [
     include_str!("../../src/lib.rs"),
     include_str!("../../src/call.rs"),
     include_str!("../../src/command.rs"),
     include_str!("../../src/engine/mod.rs"),
+    include_str!("../../src/engine/credit_sell.rs"),
     include_str!("../../src/engine/history.rs"),
     include_str!("../../src/engine/key.rs"),
     include_str!("../../src/engine/lifecycle.rs"),

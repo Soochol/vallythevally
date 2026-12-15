@@ -753,7 +753,7 @@ fn an_open_order_answer_with_a_continue_key_is_followed_for_the_probe_too() {
 
 fn query_result(outputs: &[Output], request: u64) -> Vec<GatewayOutcome> {
     events(outputs).into_iter().filter_map(|event| match event {
-        EngineEvent::AccountQueryResult { request: got, outcome } if *got == request => Some(outcome.clone()),
+        EngineEvent::AccountQueryResult { request: got, outcome, .. } if *got == request => Some(outcome.clone()),
         _ => None,
     }).collect()
 }
