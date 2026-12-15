@@ -434,7 +434,7 @@ test("옛 tape-matrix 키는 레이아웃 저장이 성공한 뒤에만 지운�
   const id = windowId("tm-old");
   stubLocalStorage();
   localStorage.setItem(key, JSON.stringify({ cols: "3", symbols: ["000660"] }));
-  useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix", cols: "3", symbols: ["000660"] }] });
+  useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix", grid: { cols: 1, rows: 1, cells: [{ symbol: "000660" }] } }] });
   autosave.savers.layout.changed();
   expect(localStorage.getItem(key)).not.toBeNull();
   await vi.advanceTimersByTimeAsync(1000);
@@ -459,7 +459,7 @@ describe("옛 tape-matrix 키를 같은 창 id의 다른 레이아웃이 아직 
     });
     stubLocalStorage();
     localStorage.setItem(key, JSON.stringify({ cols: "3", symbols: ["000660"] }));
-    useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix", cols: "3", symbols: ["000660"] }] });
+    useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix", grid: { cols: 1, rows: 1, cells: [{ symbol: "000660" }] } }] });
     autosave.savers.layout.changed();
     await vi.advanceTimersByTimeAsync(1000);
   };
@@ -499,8 +499,13 @@ describe("옛 tape-matrix 키를 같은 창 id의 다른 레이아웃이 아직 
     expect(others).toHaveBeenCalledTimes(2);
   });
 
-  test("다른 레이아웃이 이미 설정을 저장했으면 지운다", async () => {
+  test("다른 레이아웃이 옛 형식 설정을 이미 저장했으면 지운다", async () => {
     await saveSharedWindow(async () => [{ id, link: null, kind: "tape_matrix", cols: "3", symbols: ["000660"] } as Layout["windows"][number]]);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  test("다른 레이아웃이 grid 설정을 이미 저장했으면 지운다", async () => {
+    await saveSharedWindow(async () => [{ id, link: null, kind: "tape_matrix", grid: { cols: 3, rows: 1, cells: [{ symbol: "000660" }] } }]);
     expect(localStorage.getItem(key)).toBeNull();
   });
 });

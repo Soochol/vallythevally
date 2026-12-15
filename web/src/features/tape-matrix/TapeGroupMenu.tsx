@@ -5,7 +5,7 @@ import { isIndexCode, isStockCode } from "../../lib/symbol";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { StarIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
-import { MAX_TAPE_MATRIX_SYMBOLS } from "../../layout/windows/tapeMatrixConfig";
+import { MAX_TAPE_MATRIX_SYMBOLS } from "./legacyConfig";
 
 export interface TapeGroupEntry {
   readonly id: string;

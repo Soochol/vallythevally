@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { type WindowId, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
@@ -12,7 +13,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { EMPTY_BOOK } from "../book/bookModel";
 import type { BookFeed } from "../book/useBookFeed";
-import type { TapeMatrixWindowPatch } from "../../layout/windows/tapeMatrixConfig";
+import { gridFromLegacy } from "../../layout/windows/tapeMatrixConfig";
 
 const feeds = new Map<string, BookFeed>();
 const feedEnabled = new Map<string, boolean>();
@@ -50,7 +51,13 @@ import { TapeMatrixWindow } from "./TapeMatrixWindow";
 
 const winId = windowId("tm-dom");
 
-function seedTapeMatrix(id: WindowId, patch: TapeMatrixWindowPatch = {}) {
+interface LegacySeed {
+  readonly cols?: "auto" | "2" | "3" | "4";
+  readonly depth?: "fit" | "5" | "10";
+  readonly symbols?: readonly SymbolCode[];
+}
+
+function seedTapeMatrix(id: WindowId, patch: LegacySeed = {}) {
   useLayoutStore.getState().load({
     ...DEFAULT_LAYOUT,
     windows: [
@@ -59,7 +66,7 @@ function seedTapeMatrix(id: WindowId, patch: TapeMatrixWindowPatch = {}) {
     ],
   });
   if (Object.keys(patch).length > 0) {
-    useLayoutStore.getState().setWindowTapeMatrix(id, patch);
+    useLayoutStore.getState().setWindowTapeMatrix(id, { grid: gridFromLegacy(patch.symbols, patch.cols) });
   }
 }
 
@@ -386,7 +393,7 @@ test("연동 색이 없는 창에서 카드를 누르면 활성 차트에 종목
     ...DEFAULT_LAYOUT,
     windows: [
       { id: chartId, link: null, kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
-      { id: matrixId, link: null, kind: "tape_matrix", cols: "2", symbols: ["000660"] },
+      { id: matrixId, link: null, kind: "tape_matrix", grid: gridFromLegacy(["000660"], "2") },
     ],
   });
   useSelectionStore.setState({ activeCell: chartId });

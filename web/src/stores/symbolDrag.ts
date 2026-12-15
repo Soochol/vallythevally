@@ -89,7 +89,7 @@ export function emptyDragImage(): HTMLCanvasElement {
 }
 
 export function symbolDropBadgeText(kind: WindowKind, payload: SymbolDragPayload): string {
-  if (kind === "tape_matrix") return `미니 그리드에 ${payload.name}(${payload.code}) 추가`;
+  if (kind === "tape_matrix") return `미니 그리드 빈 칸에 ${payload.name}(${payload.code}) 추가`;
   return `${payload.name}(${payload.code})로 전환`;
 }
 
@@ -121,7 +121,7 @@ export function applySymbolDrop(
 ): void {
   if (kind === "tape_matrix") {
     const result = useLayoutStore.getState().addTapeMatrixSymbol(windowId, payload.code);
-    const notice = tapeMatrixAddNotice(result, payload.code, payload.name);
+    const notice = tapeMatrixAddNotice(result);
     if (notice) useSelectionStore.getState().showToast(notice);
     if (surface === "tab") useLayoutStore.getState().selectTab(windowId);
     useSymbolDragStore.getState().end();

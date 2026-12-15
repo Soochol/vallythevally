@@ -9,6 +9,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { CloseIcon, CogIcon, PenIcon, PlusIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { Segmented } from "../ui/Segmented";
+import type { TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import {
   checkTapeMatrixAdd,
   type GridCols,
@@ -16,8 +17,7 @@ import {
   tapeMatrixAddNotice,
   type TapeDepth,
   type TapeMatrixConfig,
-  type TapeMatrixShow,
-} from "../../layout/windows/tapeMatrixConfig";
+} from "./legacyConfig";
 
 export const DEPTH_PRESETS: readonly { readonly id: TapeDepth; readonly label: string }[] = [
   { id: "fit", label: "맞춤" },

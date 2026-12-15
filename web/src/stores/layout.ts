@@ -675,8 +675,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const target = get().layout.windows.find((w) => w.id === id);
       if (!target || target.kind !== "tape_matrix") return "invalid";
       const outcome = addSymbolToTapeMatrixFields(target, code);
-      if (outcome.result !== "added" || outcome.symbols === undefined) return outcome.result;
-      get().setWindowTapeMatrix(id, { symbols: outcome.symbols });
+      if (outcome.result !== "added" || outcome.grid === undefined) return outcome.result;
+      get().setWindowTapeMatrix(id, { grid: outcome.grid });
       return "added";
     },
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),

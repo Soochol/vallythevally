@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
-import { windowId } from "../layout/kinds";
+import { type WindowId, windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore } from "./layout";
+import { useSelectionStore } from "./selection";
 import { applySymbolDrop, isSymbolDropKind, useSymbolDragStore } from "./symbolDrag";
 
 function installMemoryStorage() {
@@ -18,6 +19,7 @@ describe("symbolDrag", () => {
   beforeEach(() => {
     installMemoryStorage();
     useSymbolDragStore.getState().end();
+    useSelectionStore.getState().clearToasts();
     useLayoutStore.getState().load({
       ...DEFAULT_LAYOUT,
       windows: [
@@ -90,19 +92,51 @@ describe("symbolDrag", () => {
     expect(brokersNone && brokersNone.kind === "brokers" ? { symbol: brokersNone.symbol, link: brokersNone.link } : null).toEqual({ symbol: "035420", link: null });
   });
 
-  it("adds symbols to tape_matrix and reports duplicates", () => {
+  const tapeCells = (id: WindowId) => {
+    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
+    return win && win.kind === "tape_matrix" ? (win.grid?.cells ?? []) : null;
+  };
+
+  it("puts a symbol into the first empty cell of tape_matrix and allows the same symbol twice", () => {
     const id = windowId("tape_matrix");
     expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "005380")).toBe("added");
-    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
-    expect(win && win.kind === "tape_matrix" ? win.symbols : null).toContain("005380");
-    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "005380")).toBe("duplicate");
+    expect(tapeCells(id)).toEqual([{ symbol: "005380" }]);
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "005380")).toBe("added");
+    expect(tapeCells(id)).toEqual([{ symbol: "005380" }, { symbol: "005380" }]);
   });
 
-  it("applies tape_matrix drop through applySymbolDrop", () => {
+  it("fills a hole left by a cleared cell before the cells after it", () => {
+    const id = windowId("tape_matrix");
+    useLayoutStore.getState().setWindowTapeMatrix(id, { grid: { cols: 2, rows: 2, cells: [{ symbol: "005930" }, null, { symbol: "000660" }] } });
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "035420")).toBe("added");
+    expect(tapeCells(id)).toEqual([{ symbol: "005930" }, { symbol: "035420" }, { symbol: "000660" }]);
+  });
+
+  it("reports full when every visible cell is taken and invalid for a non-stock code", () => {
+    const id = windowId("tape_matrix");
+    for (const code of ["005930", "000660", "035420", "005380"] as const) {
+      expect(useLayoutStore.getState().addTapeMatrixSymbol(id, code)).toBe("added");
+    }
+    const before = tapeCells(id);
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "012450")).toBe("full");
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "IDX:001")).toBe("invalid");
+    expect(tapeCells(id)).toEqual(before);
+    expect(before).toHaveLength(4);
+  });
+
+  it("applies tape_matrix drop through applySymbolDrop into the first empty cell", () => {
     const id = windowId("tape_matrix");
     applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("watchlist") }, "panel");
-    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
-    expect(win && win.kind === "tape_matrix" ? win.symbols : null).toContain("012450");
+    expect(tapeCells(id)).toEqual([{ symbol: "012450" }]);
+    expect(useSelectionStore.getState().toast).toBeNull();
+  });
+
+  it("tells the user there is no empty cell and to drop on a cell to replace it", () => {
+    const id = windowId("tape_matrix");
+    useLayoutStore.getState().setWindowTapeMatrix(id, { grid: { cols: 1, rows: 1, cells: [{ symbol: "005930" }] } });
+    applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("watchlist") }, "tab");
+    expect(tapeCells(id)).toEqual([{ symbol: "005930" }]);
+    expect(useSelectionStore.getState().toast?.text).toBe("빈 칸이 없습니다. 바꿀 칸에 직접 놓으세요");
   });
 
   it("updates a chartless link group through sendSymbol and linkedWindowSymbol", () => {

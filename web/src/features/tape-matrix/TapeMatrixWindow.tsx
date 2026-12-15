@@ -14,7 +14,7 @@ import { dropPendingOpen } from "../screener/resultActions";
 import { TapeCard } from "./TapeCard";
 import { TapeGroupMenu, type TapeGroupEntry, appendFromGroup, fillFromGroup } from "./TapeGroupMenu";
 import { tapeGridLayout, type TapeGridMetrics } from "./tapeGridLayout";
-import { checkTapeMatrixAdd, MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig, tapeMatrixAddNotice } from "../../layout/windows/tapeMatrixConfig";
+import { checkTapeMatrixAdd, type GridCols, MAX_TAPE_MATRIX_SYMBOLS, resolveLegacyConfig, symbolsPatch, tapeMatrixAddNotice, type TapeDepth } from "./legacyConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
 import { linkUserText } from "../status/linkText";
@@ -50,7 +50,9 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   });
   const windowLink = rawWindow?.link ?? null;
   const selectedCode = useLayoutStore((s) => (windowLink !== null ? (s.groupSymbols[windowLink] ?? null) : null));
-  const config = useMemo(() => resolveTapeMatrixConfig(rawWindow), [rawWindow]);
+  const [cols, setCols] = useState<GridCols>("auto");
+  const [depth, setDepth] = useState<TapeDepth>("fit");
+  const config = useMemo(() => resolveLegacyConfig(rawWindow, cols, depth), [rawWindow, cols, depth]);
   const symbolsRef = useRef(config.symbols);
   symbolsRef.current = config.symbols;
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -104,7 +106,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
 
   const setSymbols = useCallback(
     (symbols: readonly SymbolCode[]) => {
-      useLayoutStore.getState().setWindowTapeMatrix(id, { symbols });
+      useLayoutStore.getState().setWindowTapeMatrix(id, symbolsPatch(symbols));
     },
     [id],
   );
@@ -123,7 +125,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         run: () => {
           if (!available()) return;
           used = true;
-          useLayoutStore.getState().setWindowTapeMatrix(id, { symbols: previousSymbols });
+          useLayoutStore.getState().setWindowTapeMatrix(id, symbolsPatch(previousSymbols));
         },
         subscribe: (listener) => useLayoutStore.subscribe(listener),
       };
@@ -320,8 +322,8 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         }}
         onCloseAdd={() => setAddOpen(false)}
         onPickSymbol={pickSymbol}
-        onChangeDepth={(depth) => useLayoutStore.getState().setWindowTapeMatrix(id, { depth })}
-        onChangeCols={(cols) => useLayoutStore.getState().setWindowTapeMatrix(id, { cols })}
+        onChangeDepth={setDepth}
+        onChangeCols={setCols}
         onToggleShow={(key, checked) =>
           useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...config.show, [key]: checked } })
         }

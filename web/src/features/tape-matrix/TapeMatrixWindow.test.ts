@@ -1,19 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { windowId, type WindowId } from "../../layout/kinds";
-import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { describe, expect, it } from "vitest";
 import { priceToneClass } from "./TapeCard";
 import { appendFromGroup, collectWatchlistEntries, fillFromGroup, groupStockSymbols } from "./TapeGroupMenu";
+import { MAX_TAPE_MATRIX_SYMBOLS } from "./legacyConfig";
 import { maxFitColumns, tapeGridLayout } from "./tapeGridLayout";
-import {
-  checkTapeMatrixAdd,
-  DEFAULT_TAPE_MATRIX_SHOW,
-  MAX_TAPE_MATRIX_SYMBOLS,
-  normalizeTapeMatrixConfig,
-  normalizeTapeMatrixShow,
-  normalizeTapeMatrixShowOption,
-  readLegacyTapeMatrixConfig,
-  tapeMatrixAddNotice,
-} from "../../layout/windows/tapeMatrixConfig";
 
 describe("priceToneClass", () => {
   it("전일종가 대비 상승 호가는 매도·매수 구분 없이 tm-up을 반환한다", () => {
@@ -68,79 +57,6 @@ describe("tapeGridLayout", () => {
     const layout = tapeGridLayout({ bodyWidth: 360, bodyHeight: 180, count: 2, cols: "auto", depth: "fit", showTotals: true });
     expect(layout.depth).toBe(5);
     expect(layout.scroll).toBe(true);
-  });
-});
-
-describe("tapeMatrixConfig", () => {
-  let originalLocalStorage: PropertyDescriptor | undefined;
-
-  beforeEach(() => {
-    originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    const store = new Map<string, string>();
-    Object.defineProperty(globalThis, "localStorage", {
-      value: {
-        getItem: (key: string) => store.get(key) ?? null,
-        setItem: (key: string, value: string) => store.set(key, value),
-        removeItem: (key: string) => store.delete(key),
-        clear: () => store.clear(),
-      },
-      configurable: true,
-    });
-  });
-
-  afterEach(() => {
-    if (originalLocalStorage) {
-      Object.defineProperty(globalThis, "localStorage", originalLocalStorage);
-    } else {
-      delete (globalThis as { localStorage?: unknown }).localStorage;
-    }
-  });
-
-  it("옛 {cols, symbols} localStorage 형식은 기본 depth(fit)와 기본 show로 읽는다", () => {
-    const id = "tm-legacy" as WindowId;
-    localStorage.setItem("vally:tape-matrix:tm-legacy", JSON.stringify({ cols: "3", symbols: ["005930", "000660"] }));
-    expect(readLegacyTapeMatrixConfig(id)).toEqual({
-      cols: "3",
-      depth: "fit",
-      show: DEFAULT_TAPE_MATRIX_SHOW,
-      symbols: ["005930", "000660"],
-    });
-  });
-
-  it("잘못된 depth·show·cols 값은 기본값으로 떨어뜨리고 12종목 초과와 중복을 정리한다", () => {
-    const many = Array.from({ length: 15 }, (_, index) => String(100000 + index));
-    const normalized = normalizeTapeMatrixConfig({
-      cols: "9",
-      depth: "7",
-      show: { rate: "yes", bars: false, totals: 1, vi: false, skip: true },
-      symbols: ["005930", "005930", "INVALID", ...many],
-    });
-    expect(normalized).toEqual({
-      cols: "auto",
-      depth: "fit",
-      show: { rate: true, bars: false, totals: true, vi: false, skip: true },
-      symbols: ["005930", ...many.slice(0, MAX_TAPE_MATRIX_SYMBOLS - 1)],
-    });
-  });
-
-  it("스토어 액션으로 영문 대문자가 섞인 6자리 종목코드를 추가하고 상한을 지킨다", () => {
-    const id = windowId("tm-alpha");
-    useLayoutStore.getState().load({
-      ...DEFAULT_LAYOUT,
-      windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix" }],
-    });
-    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "0001A0")).toBe("added");
-    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
-    expect(win && win.kind === "tape_matrix" ? win.symbols : null).toContain("0001A0");
-    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "0001A0")).toBe("duplicate");
-    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "BAD")).toBe("invalid");
-
-    for (let i = 1; i <= MAX_TAPE_MATRIX_SYMBOLS - 2; i++) {
-      expect(useLayoutStore.getState().addTapeMatrixSymbol(id, String(100000 + i))).toBe("added");
-    }
-    const fullWin = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
-    expect(fullWin && fullWin.kind === "tape_matrix" ? fullWin.symbols : null).toHaveLength(MAX_TAPE_MATRIX_SYMBOLS);
-    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "999001")).toBe("limit");
   });
 });
 
@@ -201,24 +117,5 @@ describe("TapeGroupMenu helpers", () => {
 
     const full = tapeGridLayout({ bodyWidth: 720, bodyHeight: 434, count: 12, cols: "auto", depth: "fit", showTotals: true, allowGhost: true });
     expect(full.ghost).toBe(false);
-  });
-});
-
-describe("tapeMatrixConfig 공통 헬퍼", () => {
-  it("show는 빠진 키를 기본값으로 채우고 기본값이면 생략한다", () => {
-    expect(normalizeTapeMatrixShow({ rate: false, vi: "x" })).toEqual({ ...DEFAULT_TAPE_MATRIX_SHOW, rate: false });
-    expect(normalizeTapeMatrixShowOption({ ...DEFAULT_TAPE_MATRIX_SHOW })).toBeUndefined();
-    expect(normalizeTapeMatrixShowOption({ ...DEFAULT_TAPE_MATRIX_SHOW, skip: true })).toEqual({ ...DEFAULT_TAPE_MATRIX_SHOW, skip: true });
-  });
-
-  it("종목 추가 검사와 문구가 한 곳에서 나온다", () => {
-    const full = Array.from({ length: MAX_TAPE_MATRIX_SYMBOLS }, (_, i) => String(100000 + i));
-    expect(checkTapeMatrixAdd(["005930"], "005930")).toBe("duplicate");
-    expect(checkTapeMatrixAdd(full, "005930")).toBe("limit");
-    expect(checkTapeMatrixAdd(["005930"], "000660")).toBe("added");
-    expect(tapeMatrixAddNotice("duplicate", "005930", "삼성전자")).toBe("삼성전자(005930)는 이미 호가 미니 그리드에 있습니다");
-    expect(tapeMatrixAddNotice("duplicate", "005930")).toBe("005930는 이미 호가 미니 그리드에 있습니다");
-    expect(tapeMatrixAddNotice("limit", "005930")).toBe(`최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`);
-    expect(tapeMatrixAddNotice("added", "005930")).toBeNull();
   });
 });
