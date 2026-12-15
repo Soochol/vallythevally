@@ -85,6 +85,7 @@ const KIND_NAMES: Readonly<Record<string, string>> = {
   ma_alignment: "이평 배열", ma_cross: "이평 교차", rsi: "RSI", macd: "MACD", stochastic: "스토캐스틱",
   bollinger: "볼린저 밴드", ichimoku: "일목균형표", market_cap: "시가총액",
   program_net_buy: "프로그램 순매수", whale_net_buy: "고래 순매수", vi_triggered: "VI 발동 이력",
+  traded_value_rank: "거래대금 순위", volume_rank: "거래량 순위", gain_rank: "상승률 순위", loss_rank: "하락률 순위",
 };
 
 export async function expectKind(scope: Locator, line: number, value: string) {
