@@ -13,10 +13,10 @@ const none = { price: null, previousClose: null, summary: null, fundamentals: nu
 const items = (lines: readonly InfoLine[]) => lines.map((line) => line.item);
 const shape = (lines: readonly InfoLine[]) => lines.map((line) => line.item.label);
 
-test("시세 쪽은 시가·고가·저가·기준가·거래량·거래대금 순이다", () => {
+test("시세 쪽은 시가·고가·저가·KRX종가·기준가·거래량·거래대금 순이다", () => {
   const lines = quoteInfoItems(0, known);
-  expect(shape(lines)).toEqual(["시가", "고가", "저가", "기준가", "거래량", "거래대금"]);
-  expect(items(lines).map((item) => item.value)).toEqual(["70,100", "71,000", "69,000", "70,000", "123만", "1조 103억"]);
+  expect(shape(lines)).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
+  expect(items(lines).map((item) => item.value)).toEqual(["70,100", "71,000", "69,000", "-", "70,000", "123만", "1조 103억"]);
 });
 
 test("종목 쪽은 상한가·하한가·상승VI·하락VI·시가총액 순이다", () => {
@@ -26,26 +26,26 @@ test("종목 쪽은 상한가·하한가·상승VI·하락VI·시가총액 순�
 });
 
 test("시가·고가·저가와 상한가·하한가는 기준가 대비 색이고 나머지는 색이 없다", () => {
-  expect(items(quoteInfoItems(0, known)).map((item) => item.tone)).toEqual(["up", "up", "down", null, null, null]);
+  expect(items(quoteInfoItems(0, known)).map((item) => item.tone)).toEqual(["up", "up", "down", null, null, null, null]);
   expect(items(quoteInfoItems(1, known)).map((item) => item.tone)).toEqual(["up", "down", null, null, null]);
 });
 
 test("기준가를 모르면 값은 보이되 색은 없다", () => {
   const lines = items(quoteInfoItems(0, { ...known, previousClose: null }));
-  expect(lines.map((item) => item.value)).toEqual(["70,100", "71,000", "69,000", "-", "123만", "1조 103억"]);
-  expect(lines.map((item) => item.tone)).toEqual([null, null, null, null, null, null]);
+  expect(lines.map((item) => item.value)).toEqual(["70,100", "71,000", "69,000", "-", "-", "123만", "1조 103억"]);
+  expect(lines.map((item) => item.tone)).toEqual([null, null, null, null, null, null, null]);
   expect(items(quoteInfoItems(1, { ...known, previousClose: null })).map((item) => item.tone)).toEqual([null, null, null, null, null]);
 });
 
 test("모르는 값은 두 쪽 모두 대시다", () => {
-  expect(quoteInfoItems(0, none).map((line) => line.kind)).toEqual(Array(6).fill("item"));
-  expect(items(quoteInfoItems(0, none)).map((item) => item.value)).toEqual(["-", "-", "-", "-", "-", "-"]);
+  expect(quoteInfoItems(0, none).map((line) => line.kind)).toEqual(Array(7).fill("item"));
+  expect(items(quoteInfoItems(0, none)).map((item) => item.value)).toEqual(["-", "-", "-", "-", "-", "-", "-"]);
   expect(quoteInfoItems(1, none).map((line) => line.kind)).toEqual(Array(5).fill("item"));
   expect(items(quoteInfoItems(1, none)).map((item) => item.value)).toEqual(["-", "-", "-", "-", "-"]);
 });
 
 test("거래대금과 시가총액은 조·억·만 순으로 줄이고 1만 미만은 원이다", () => {
-  const traded = (tradeValueWon: number) => items(quoteInfoItems(0, { ...none, summary: { ...known.summary, tradeValueWon } }))[5]!.value;
+  const traded = (tradeValueWon: number) => items(quoteInfoItems(0, { ...none, summary: { ...known.summary, tradeValueWon } }))[6]!.value;
   expect([2_000_000_000_000, 1_000_010_300_000_000, 82_400_000_000, 100_000_000, 52_300_000, 9_999].map(traded)).toEqual(["2조", "1,000조 103억", "824억", "1억", "5,230만", "9,999원"]);
 });
 
@@ -84,15 +84,15 @@ test("카드는 사다리 1~10행 자리이고 매수 잔량이 있는 첫 행 �
 });
 
 test("예상체결이 없으면 탭 줄을 뺀 9줄 자리에 시세 쪽이 다 들어간다", () => {
-  expect(shape(placeInfoItems(rowsWithBidAt(), base, []))).toEqual(["시가", "고가", "저가", "기준가", "거래량", "거래대금"]);
+  expect(shape(placeInfoItems(rowsWithBidAt(), base, []))).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
 });
 
 test("예상체결이 있으면 시세 쪽 아래 두 줄에 놓인다", () => {
-  expect(shape(placeInfoItems(rowsWithBidAt(), base, expectedItems))).toEqual(["시가", "고가", "저가", "기준가", "거래량", "거래대금", "예상체결가", "예상체결량"]);
+  expect(shape(placeInfoItems(rowsWithBidAt(), base, expectedItems))).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금", "예상체결가", "예상체결량"]);
 });
 
 test("8행에 매수 잔량이 있으면 카드가 7행으로 줄어 예상체결 두 줄이 그 위 끝에 온다", () => {
-  expect(shape(placeInfoItems(rowsWithBidAt(8), base, expectedItems))).toEqual(["시가", "고가", "저가", "기준가", "예상체결가", "예상체결량"]);
+  expect(shape(placeInfoItems(rowsWithBidAt(8), base, expectedItems))).toEqual(["시가", "고가", "저가", "KRX종가", "예상체결가", "예상체결량"]);
 });
 
 test("6행에 매수 잔량이 있으면 카드가 5행이라 시세 두 줄과 예상체결 두 줄만 남는다", () => {

@@ -10,7 +10,7 @@ const known = {
 };
 const unknown = { price: null, previousClose: null, summary: null, sameTimeRatio: null, fundamentals: null };
 
-const PAGE_0 = ["open", "high", "low", "base", "volume", "value"] as const;
+const PAGE_0 = ["open", "high", "low", "close", "base", "volume", "value"] as const;
 const PAGE_1 = ["upper", "lower", "cap"] as const;
 const shown = (lines: readonly InfoLine[]) => lines.map((line) => [line.item.label, line.item.value, line.item.tone]);
 
@@ -19,13 +19,14 @@ test("시세 쪽 칸을 바꾸면 그 칸만 다른 이름·값이 되고 나머
     ["시가 등락", "+0.14%", "up"],
     ["고가 등락", "+1.43%", "up"],
     ["저가 등락", "−1.43%", "down"],
+    ["종가 등락", "-", null],
     ["평균가", "70,300", "up"],
     ["동시간비", "93.95%", null],
     ["회전율", "2.47%", null],
   ]);
   const before = shown(quoteInfoItems(0, known));
   const after = shown(quoteInfoItems(0, known, new Set(["high"])));
-  expect(before.map(([label]) => label)).toEqual(["시가", "고가", "저가", "기준가", "거래량", "거래대금"]);
+  expect(before.map(([label]) => label)).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
   expect(after).toEqual(before.map((row) => (row[0] === "고가" ? ["고가 등락", "+1.43%", "up"] : row)));
 });
 
@@ -83,7 +84,9 @@ test("KRX종가는 저가 아래에 한 줄로 나오고 시가·고가·저가�
   ]);
 });
 
-test("KRX종가를 모르면 줄이 없다", () => {
-  expect(quoteInfoItems(0, known).map((line) => line.key)).toEqual(["open", "high", "low", "base", "volume", "value"]);
-  expect(quoteInfoItems(0, { ...known, krxClose: null }).map((line) => line.key)).toEqual(["open", "high", "low", "base", "volume", "value"]);
+test("KRX종가를 몰라도 칸은 대시로 남는다", () => {
+  for (const input of [known, { ...known, krxClose: null }]) {
+    expect(quoteInfoItems(0, input).map((line) => line.key)).toEqual(["open", "high", "low", "close", "base", "volume", "value"]);
+    expect(shown(quoteInfoItems(0, input)).at(3)).toEqual(["KRX종가", "-", null]);
+  }
 });
