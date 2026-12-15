@@ -194,7 +194,7 @@ for (const { idle, stimulus: name } of CASES) {
 const PAST_DATE = "2026-11-05";
 const LONGER_PRICE_SCALE = 1000;
 
-test("idle jump 1m auto: price labels widen the axis, VI arrives", async ({ page, scenario }) => {
+test("idle jump 1m auto: longer price labels keep the axis width, VI arrives", async ({ page, scenario }) => {
   const symbol = await openIdle(page, scenario, { ...MINUTE_AUTO, open: "layout" });
   const frame = page.locator(".dock-group, .window-frame").filter({ has: cell(page) });
   await frame.locator("[data-jump-cal-trigger]").click();
@@ -216,7 +216,7 @@ test("idle jump 1m auto: price labels widen the axis, VI arrives", async ({ page
   await settled(page);
 
   const after = await viewOf(page);
-  expect(after.width).toBeLessThan(before.width);
+  expect(after.width).toBe(before.width);
   expect(barsOnScreen(after)).toEqual(barsOnScreen(before));
 });
 

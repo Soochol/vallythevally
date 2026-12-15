@@ -574,7 +574,7 @@ test("showOhlc: false가 든 옛 설정은 봉 값 줄과 범례를 모두 보�
 
 test("범례를 끈 좁은 칸에서는 종목명·통합 표시·오류 안내가 머리줄 안에 있고 봉 값은 다음 줄에서 줄을 바꾼다", async ({ page, scenario }) => {
   showFallbackBadge(scenario);
-  await page.setViewportSize({ width: 993, height: 800 });
+  await page.setViewportSize({ width: 1013, height: 800 });
   openWith(scenario, { showLegend: false, showOhlcChange: true });
   saveChartShare(scenario, 0.4);
   await open(page);

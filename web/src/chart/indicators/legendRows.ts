@@ -1,3 +1,4 @@
+import { AXIS_WIDTH } from "../axisFormat";
 import { domSelect } from "../../ui/domSelect";
 import { mountLayer, ownsChartKeyboard } from "../../ui/topLayer";
 import { iconMarkup, type MarkupIcon } from "../../ui/icons";
@@ -295,7 +296,7 @@ export class IndicatorLegend {
       if (row.panel) {
         if (r.root.parentElement !== this.overlay) this.overlay.append(r.root);
         if (axisWidth !== undefined || r.lastLeftAxisWidth !== leftAxisWidth || r.lastMaxWidth === "") {
-          const maxWidth = `calc(100% - ${(axisWidth ?? 72) + leftAxisWidth + 16}px)`;
+          const maxWidth = `calc(100% - ${(axisWidth ?? AXIS_WIDTH) + leftAxisWidth + 16}px)`;
           if (r.lastMaxWidth !== maxWidth) {
             r.lastMaxWidth = maxWidth;
             r.root.style.maxWidth = maxWidth;

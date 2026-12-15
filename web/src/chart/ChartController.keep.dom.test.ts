@@ -1030,7 +1030,6 @@ describe("ChartController 초기 범위 재맞춤", () => {
   type Internals = {
     fitRangeEndingAt(endT: number): unknown;
     applyAxisWidth(): void;
-    chart: { priceScale(id: string): { applyOptions(options: { minimumWidth: number }): void } };
   };
 
   test("끝 봉을 과거 날짜에 맞춘 뒤 축 너비가 바뀌어도 그 끝 봉을 유지한다", async () => {
@@ -1045,7 +1044,6 @@ describe("ChartController 초기 범위 재맞춤", () => {
     const pinned = fakeRange;
     expect(fakeTimes[Math.round(pinned!.to)]).toBe(toChartTime(daily[29]!.t));
 
-    internals.chart.priceScale("right").applyOptions({ minimumWidth: 1 });
     internals.applyAxisWidth();
     expect(fakeRange).toEqual(pinned);
     h.controller.dispose();

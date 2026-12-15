@@ -486,17 +486,6 @@ export class IndicatorLayer {
     }
   }
 
-  calculating(): boolean {
-    if (this.broken) return false;
-    for (const shown of this.shown.values()) if (shown.status.kind === "pending" && shown.gen > 0 && usesWorker(shown.config)) return true;
-    return false;
-  }
-
-  settled(): boolean {
-    for (const shown of this.shown.values()) if (shown.status.kind === "pending") return false;
-    return true;
-  }
-
   usesLeftAxis(): boolean {
     for (const panel of this.panels) {
       if (panel.collapsed) continue;
@@ -1729,8 +1718,9 @@ export class IndicatorLayer {
     if (isTapeVelocity(config.spec)) {
       return config.spec.metric === "buyRatio"
         ? axisPriceFormat("%", 0.1, this.axisGeometry(config))
-        : axisPriceFormat("index", 0.01, this.axisGeometry(config));
+        : axisPriceFormat(config.spec.metric === "turnover" ? "millionWon" : "number", 0.01, this.axisGeometry(config));
     }
+    if (isTickCvd(config.spec)) return axisPriceFormat("millionWon", 0.01, this.axisGeometry(config));
     if (isQuoteTotals(config.spec)) {
       switch (config.spec.unit) {
         case "shares":
@@ -1745,7 +1735,7 @@ export class IndicatorLayer {
     if (config.panel === "price" && !isVolumeOverPrice(config)) {
       return axisPriceFormat(this.host.isIndex() ? "index" : "price", this.host.isIndex() ? 0.01 : 1, this.host.priceAxisGeometry?.() ?? this.axisGeometry(config));
     }
-    const unit = config.spec.kind === "volume" ? "volume" : config.spec.kind === "macd" || config.spec.kind === "rsi" || config.spec.kind === "stochSlow" || isMicro(config.spec) || this.host.isIndex() ? "index" : "price";
+    const unit = config.spec.kind === "volume" ? "volume" : config.spec.kind === "macd" || config.spec.kind === "rsi" || config.spec.kind === "stochSlow" ? "number" : this.host.isIndex() ? "index" : "price";
     return axisPriceFormat(unit, 0.01, this.axisGeometry(config));
   }
 

@@ -76,13 +76,12 @@ for (const direction of ["up", "down"] as const) {
   });
 }
 
-test("가격이 1,523,000인 종목도 가격축 글자는 11px 이상이고 축 폭은 72·80·88 가운데 하나다", async ({ page, scenario }) => {
+test("가격이 1,523,000인 종목도 가격축 글자는 11px 이상이고 축 폭은 그대로 80px이다", async ({ page, scenario }) => {
   replyBars(scenario, (daysAgo) => 1_523_000 - daysAgo * 2000);
   await openChart(page);
   await expect.poll(() => page.evaluate(() => window.paintedLabels["1,523,000"] !== undefined)).toBe(true);
   expect(await page.evaluate(() => window.chartProbe.chart.options().layout.fontSize)).toBeGreaterThanOrEqual(11);
-  await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeGreaterThan(72);
-  expect([72, 80, 88]).toContain(await page.evaluate(() => window.chartProbe.chart.priceScale("right").width()));
+  expect(await page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBe(80);
 });
 
 test("MACD 패널의 축 꼬리표는 MACD 선 하나다", async ({ page, scenario }) => {

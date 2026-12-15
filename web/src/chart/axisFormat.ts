@@ -2,7 +2,7 @@ import type { PriceFormatCustom } from "lightweight-charts";
 import type { FinancialMetric } from "../api/generated/FinancialMetric";
 import { MINUS } from "../lib/format";
 
-export type AxisUnit = "price" | "index" | "volume" | "KRW" | "eok" | "shares" | "%" | "원/주" | "분" | { currency: string };
+export type AxisUnit = "price" | "index" | "number" | "volume" | "KRW" | "millionWon" | "eok" | "shares" | "%" | "원/주" | "분" | { currency: string };
 export interface AxisGeometry {
   toCoordinate(value: number): number | null;
   lastCoordinates(): number[];
@@ -14,11 +14,16 @@ export interface AxisGeometry {
 
 const KOREAN = [[1e12, "조"], [1e8, "억"], [1e4, "만"]] as const;
 const INTERNATIONAL = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]] as const;
-const VOLUME_SCALES = [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const;
+const COUNT_SCALES = [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const;
+const COUNT_COMPACT_FROM = 1e4;
+const WHOLE_NUMBER_FROM = 100;
 const EXTREME_THRESHOLD = 1e15;
 const EXTREME_KRW_THRESHOLD = 1e18;
 const groupedUnit = (unit: AxisUnit) => unit === "price" || unit === "index";
-const volumeScale = (v: number) => VOLUME_SCALES.find(([scale]) => v >= scale);
+const countUnit = (unit: AxisUnit) => unit === "volume" || unit === "shares" || unit === "number";
+const countScale = (v: number) => v >= COUNT_COMPACT_FROM ? COUNT_SCALES.find(([scale]) => v >= scale) : undefined;
+const fullDigits = (v: number, digits: number) => v >= WHOLE_NUMBER_FROM ? 0 : digits;
+const wonPer = (unit: AxisUnit) => unit === "eok" ? 1e8 : unit === "millionWon" ? 1e6 : null;
 const numberFormats = new Map<number, Intl.NumberFormat>();
 function numberText(value: number, digits: number, grouped: boolean): string {
   const key = digits + (grouped ? 100 : 0);
@@ -30,7 +35,7 @@ function numberText(value: number, digits: number, grouped: boolean): string {
   return format.format(value);
 }
 const decimal = (v: number, digits: number) => numberText(v, digits, false);
-const suffix = (unit: AxisUnit) => typeof unit === "object" ? unit.currency : unit === "%" || unit === "원/주" || unit === "분" ? unit : unit === "eok" ? "억" : "";
+const suffix = (unit: AxisUnit) => typeof unit === "object" ? unit.currency : unit === "%" || unit === "원/주" || unit === "분" ? unit : "";
 const signed = (value: number, text: string) => `${value < 0 ? MINUS : ""}${text}`;
 const scientific = (value: number, digits: number) => signed(value, Math.abs(value).toExponential(digits).replace("e+", "e"));
 const isExtreme = (value: number, unit: AxisUnit) => Math.abs(value) >= (unit === "KRW" ? EXTREME_KRW_THRESHOLD : EXTREME_THRESHOLD);
@@ -44,53 +49,36 @@ export function financialAxisUnit(metric: FinancialMetric, currency: string | nu
 
 export function formatAxisValue(value: number, unit: AxisUnit, precision?: number): string {
   if (!Number.isFinite(value)) return "—";
+  const won = wonPer(unit);
+  if (won !== null) return formatAxisValue(value * won, "KRW", precision);
   const v = Math.abs(value);
-  if (groupedUnit(unit)) return signed(value, numberText(v, precision ?? (unit === "price" ? 0 : 2), true));
-  if (unit === "volume") {
-    const scale = volumeScale(v);
+  if (groupedUnit(unit)) return signed(value, numberText(v, unit === "price" ? 0 : fullDigits(v, precision ?? 2), true));
+  if (countUnit(unit)) {
+    const scale = countScale(v);
     const scaled = scale ? v / scale[0] : v;
-    const digits = precision ?? (!scale ? 0 : scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2);
-    return volumeLabel(value, scale, digits);
+    const digits = scale ? precision ?? (scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2) : unit === "number" ? fullDigits(v, precision ?? 2) : 0;
+    return countLabel(value, scale, digits);
   }
-  if (unit === "eok") {
-    if (v === 0) return "0";
-    if (v >= 1e4) return signed(value, `${decimal(v / 1e4, precision ?? 1)}조`);
-    const digits = precision ?? (v >= 100 ? 0 : v >= 10 ? 1 : 2);
-    return signed(value, `${numberText(v, digits, true)}억`);
-  }
-  if (unit === "shares") {
-    if (v === 0) return "0";
-    const compact = KOREAN.find(([scale]) => v >= scale);
-    if (compact) {
-      const [scale, label] = compact;
-      const scaled = v / scale;
-      const digits = precision ?? (scaled >= 100 ? 0 : label === "조" || label === "만" ? 1 : 2);
-      return signed(value, `${decimal(scaled, digits)}${label}`);
-    }
-    return signed(value, numberText(v, precision ?? 0, true));
-  }
-  const compact = (unit === "KRW" ? KOREAN : INTERNATIONAL).find(([scale]) => v >= scale);
+  const compactFrom = unit === "원/주" || unit === "분" ? COUNT_COMPACT_FROM : 0;
+  const compact = v >= compactFrom ? (unit === "KRW" ? KOREAN : INTERNATIONAL).find(([scale]) => v >= scale) : undefined;
   if (compact) {
     const [scale, label] = compact;
     const scaled = v / scale;
     const digits = precision ?? (label === "만" || scaled >= 100 ? 0 : label === "조" ? 1 : 2);
-    return signed(value, `${decimal(scaled, digits)}${label}${suffix(unit)}`);
+    return signed(value, `${numberText(scaled, digits, true)}${label}${suffix(unit)}`);
   }
-  return signed(value, numberText(v, precision ?? (unit === "원/주" || unit === "KRW" ? 0 : unit === "분" ? 1 : 2), true) + suffix(unit));
+  const digits = unit === "원/주" || unit === "KRW" ? precision ?? 0 : unit === "분" ? precision ?? 1 : precision ?? 2;
+  return signed(value, numberText(v, unit === "원/주" || unit === "분" ? fullDigits(v, digits) : digits, true) + suffix(unit));
 }
 
-function volumeLabel(value: number, scale: (typeof VOLUME_SCALES)[number] | undefined, digits: number): string {
+function countLabel(value: number, scale: (typeof COUNT_SCALES)[number] | undefined, digits: number): string {
   if (!Number.isFinite(value)) return "—";
   const v = Math.abs(value);
   if (v === 0) return "0";
   return signed(value, scale ? `${decimal(v / scale[0], digits)}${scale[1]}` : numberText(v, digits, true));
 }
 
-function maxDistinctPrecision(unit: AxisUnit): number {
-  if (unit === "price") return 0;
-  if (unit === "volume") return 3;
-  return 2;
-}
+const MAX_DISTINCT_PRECISION = 2;
 
 function dedupeTicks(labels: string[]): string[] {
   const seen = new Set<string>();
@@ -101,16 +89,27 @@ function dedupeTicks(labels: string[]): string[] {
   });
 }
 
-function commonVolumeTicks(values: number[]): string[] | null {
+const writtenExactly = (value: number, digits: number) => Math.abs(value - Number(value.toFixed(digits))) < 1e-6;
+
+function wholeNumberTicks(values: number[], label: (value: number) => string): string[] {
+  const exact = values.map((value) => writtenExactly(value, 0));
+  const anyExact = exact.some(Boolean);
+  return dedupeTicks(values.map((value, i) => exact[i] || !anyExact ? label(value) : ""));
+}
+
+function countTicks(values: number[], unit: AxisUnit): string[] | null {
   const finite = values.filter(Number.isFinite);
   if (finite.some((value) => isExtreme(value, "volume"))) return null;
-  const scale = volumeScale(Math.max(0, ...finite.map(Math.abs)));
+  const largest = Math.max(0, ...finite.map(Math.abs));
+  const scale = countScale(largest);
+  if (!scale && (unit !== "number" || largest >= WHOLE_NUMBER_FROM)) return wholeNumberTicks(values, (value) => countLabel(value, undefined, 0));
   let best: string[] = [];
   let distinct = 0;
   for (let digits = 0; digits <= 3; digits++) {
-    const labels = values.map((value) => volumeLabel(value, scale, digits));
+    const labels = values.map((value) => countLabel(value, scale, digits));
     const count = new Set(labels).size;
-    if (count === values.length) return labels;
+    const exact = digits === 3 || finite.every((value) => writtenExactly(scale ? value / scale[0] : value, digits));
+    if (count === values.length && exact) return labels;
     if (count > distinct) {
       best = labels;
       distinct = count;
@@ -126,22 +125,30 @@ export function fitAxisValue(value: number, unit: AxisUnit, fits: (text: string)
     return fits(withUnit) ? withUnit : scientific(value, 0);
   }
   const text = formatAxisValue(value, unit);
+  if (groupedUnit(unit) && !fits(text)) return formatAxisValue(value, "number");
   if (hasLongCurrency(unit) && !fits(text)) return scientific(value, 0);
   return text;
 }
 
 export function distinctAxisTicks(values: number[], unit: AxisUnit, fits: (text: string) => boolean = () => true): string[] {
-  if (unit === "volume") {
-    const common = commonVolumeTicks(values);
+  const won = wonPer(unit);
+  if (won !== null) return distinctAxisTicks(values.map((value) => value * won), "KRW", fits);
+  if (countUnit(unit)) {
+    const common = countTicks(values, unit);
     if (common) return common;
+  }
+  if (groupedUnit(unit) && !values.some((value) => isExtreme(value, unit))) {
+    const labels = values.map((value) => formatAxisValue(value, unit));
+    if (!labels.every(fits)) return distinctAxisTicks(values, "number");
+    if (unit === "price") return dedupeTicks(labels);
+    if (unit === "index" && values.some((value) => Math.abs(value) >= WHOLE_NUMBER_FROM)) return wholeNumberTicks(values, (value) => formatAxisValue(value, unit));
   }
   const defaults = values.map((value) => fitAxisValue(value, unit, fits));
   let best = defaults;
   let distinct = new Set(defaults).size;
   if (distinct === values.length) return defaults;
-  const maxPrecision = maxDistinctPrecision(unit);
-  if (maxPrecision > 0 && !hasLongCurrency(unit) && !values.some((value) => Number.isFinite(value) && isExtreme(value, unit))) {
-    for (let precision = 0; precision <= maxPrecision; precision++) {
+  if (!hasLongCurrency(unit) && !values.some((value) => Number.isFinite(value) && isExtreme(value, unit))) {
+    for (let precision = 0; precision <= MAX_DISTINCT_PRECISION; precision++) {
       const labels = values.map((value) => formatAxisValue(value, unit, precision));
       const count = new Set(labels).size;
       if (count === values.length) return labels;
@@ -170,19 +177,11 @@ export function formatAxisTicks(values: number[], labels: string[], geometry: Ax
   return result;
 }
 
-export const AXIS_WIDTH_STEPS = [72, 80, 88] as const;
-export const AXIS_WIDTH = AXIS_WIDTH_STEPS[0];
-const AXIS_WIDTH_GRID = 8;
-const axisChrome = (fontSize: number) => 11 + fontSize * 5 / 6;
-const axisBudget = (fontSize: number, width: number) => width - axisChrome(fontSize);
-
-export function snapAxisWidth(width: number, minWidth: number = AXIS_WIDTH): number {
-  const target = Math.max(minWidth, Number.isFinite(width) ? width : minWidth);
-  if (target <= minWidth) return minWidth;
-  const step = AXIS_WIDTH_STEPS.find((candidate) => candidate >= target);
-  if (step !== undefined) return step;
-  return Math.ceil(target / AXIS_WIDTH_GRID) * AXIS_WIDTH_GRID;
-}
+export const AXIS_WIDTH = 80;
+export const NARROW_AXIS_WIDTH = 76;
+const AXIS_TEXT_CLEARANCE = 2;
+const axisTextStart = (fontSize: number) => 6 + fontSize * 5 / 12;
+const axisBudget = (fontSize: number, width: number) => width - axisTextStart(fontSize) - AXIS_TEXT_CLEARANCE;
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 let measureFont = "";
@@ -255,15 +254,6 @@ function axisMeasurer(): { baseSize(): number; widthAt(text: string, fontSize: n
       return width;
     },
   };
-}
-
-export function priceAxisWidth(maxPrice: number, fontSize: number, isIndex = false): number {
-  const measurer = axisMeasurer();
-  if (!measurer || !Number.isFinite(maxPrice)) return AXIS_WIDTH;
-  const integer = numberText(Math.ceil(Math.abs(maxPrice)), 0, true);
-  const widest = isIndex ? `${integer}.00` : integer;
-  const textWidth = measurer.widthAt(widest, fontSize);
-  return snapAxisWidth(textWidth + axisChrome(fontSize), AXIS_WIDTH);
 }
 
 export function axisPriceFormat(unit: AxisUnit, minMove: number, geometry?: AxisGeometry) {
