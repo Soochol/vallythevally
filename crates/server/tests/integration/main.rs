@@ -50,6 +50,7 @@ mod kiwoom_link;
 mod kiwoom_spec_contract;
 mod kiwoom_themes;
 mod kiwoom_transport;
+mod krx_close_bars;
 mod market_disclosures;
 mod market_overview;
 mod market_overview_derived;

@@ -32,6 +32,8 @@ export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
   kstSec(9, 0),
   kstSec(15, 20),
   kstSec(15, 30),
+  kstSec(15, 31),
+  kstSec(15, 35),
   kstSec(15, 40),
   kstSec(16, 1),
   kstSec(20, 0),

@@ -125,13 +125,13 @@ test("예상체결가는 바꾸면 기준가 대비 예상 등락이고 예상�
   expect(placed.at(-1)).toEqual({ kind: "item", item: { label: "예상체결량", value: "3,279", tone: "warning" } });
 });
 
-test("거래량이 0이면 평균가는 대시고 시가·고가·저가 토글은 셋을 함께 바꾸며 다른 칸은 자기만 바꾼다", () => {
+test("거래량이 0이면 평균가는 대시고 시가·고가·저가·종가 토글은 넷을 함께 바꾸며 다른 칸은 자기만 바꾼다", () => {
   const zeroVolume = quoteInfoItems(0, { ...known, summary: { ...known.summary, volume: 0 } }, new Set(["base"])).find((line) => line.key === "base");
   expect(zeroVolume).toEqual({ kind: "item", key: "base", flipped: true, item: { label: "평균가", value: "-", tone: null } });
   const afterHigh = toggleInfoKey(new Set(), "high");
-  expect([...afterHigh].sort()).toEqual(["high", "low", "open"]);
+  expect([...afterHigh].sort()).toEqual(["close", "high", "low", "open"]);
   const afterBase = toggleInfoKey(afterHigh, "base");
-  expect([...afterBase].sort()).toEqual(["base", "high", "low", "open"]);
+  expect([...afterBase].sort()).toEqual(["base", "close", "high", "low", "open"]);
   const afterLow = toggleInfoKey(afterBase, "low");
   expect([...afterLow]).toEqual(["base"]);
 });

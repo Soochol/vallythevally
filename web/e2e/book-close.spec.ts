@@ -1,0 +1,98 @@
+import type { Page } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { OrderBook } from "../src/api/generated/OrderBook";
+import type { QuoteDepthPoint } from "../src/api/generated/QuoteDepthPoint";
+import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { CODE, FUNDAMENTAL_FIGURES, infoTab, nxtTraded, pinQuote } from "./order-window";
+
+const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+const BASE = 190_000;
+const at = (clock: string): number => Math.floor(Date.parse(`2026-11-09T${clock}+09:00`) / 1000);
+const bar = (clock: string, close: number): Bar => ({ t: at(clock), o: close, h: close, l: close, c: close, v: 100 });
+
+const emptyBook = (): OrderBook => ({ symbol: CODE, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null });
+
+const depthPoint = (clock: string, scale: number): QuoteDepthPoint => ({
+  t: at(clock),
+  asks: [[BASE + 100, 500 * scale], [BASE + 200, 400 * scale]],
+  bids: [[BASE, 600 * scale], [BASE - 100, 300 * scale]],
+});
+
+const info = (page: Page, label: string) => page.getByTestId("ladder-info").and(page.locator(`[data-label="${label}"]`));
+
+async function openBook(page: Page, scenario: Scenario) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const chart: LayoutWindow = { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS };
+  const windows: LayoutWindow[] = [chart, ...layout.windows.filter((w) => w.kind !== "chart"), { id: "book", link: null, kind: "book" }];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 247_000, lowerLimit: 133_000, ...FUNDAMENTAL_FIGURES } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
+  pinQuote(scenario, CODE, BASE, 1000);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await activateWindow(page, "10호가");
+  await canvasWindow(page, "book").evaluate((el) => { el.style.left = "960px"; el.style.width = "380px"; });
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+test.describe("정규장 마감 뒤", () => {
+  test.use({ clockStart: "20261109170000" });
+
+  test("KRX종가는 KRX 1분봉 15:30 봉의 종가이고 애프터마켓 체결이 와도 바뀌지 않는다", async ({ page, scenario }) => {
+    const krxBars = [bar("15:18:00", 188_300), bar("15:29:00", 188_500), bar("15:30:00", 188_700), bar("16:40:00", 193_500)];
+    scenario.on(
+      (url) => url.pathname === "/api/bars" && url.searchParams.get("venue") === "krx" && url.searchParams.get("period") === "1m",
+      () => ({ body: { symbol: CODE, venue: "krx", period: "1m", bars: krxBars, current: null, nextBefore: null, seq: null } }),
+    );
+    await openBook(page, scenario);
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+    await expect(page.getByTestId("ladder-info").locator(":scope > span:first-child")).toHaveText(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
+
+    let sub = "";
+    await pollSaved(() => {
+      const message = scenario.live.messages.find((m) => m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === CODE);
+      sub = message?.type === "subscribe_feed" ? message.sub : "";
+      return sub;
+    }).not.toBe("");
+    scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: scenario.now / 1000 + 1, price: 193_500, qty: 3, venue: "krx", strength: 101.5 }] });
+    await expect(page.getByTestId("market-symbol-price")).toHaveText("193,500");
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+
+    await info(page, "KRX종가").click();
+    await expect(info(page, "종가 등락")).toBeVisible();
+    await expect(info(page, "시가 등락")).toBeVisible();
+    await info(page, "저가 등락").click();
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+  });
+
+  test("NXT 미지원 종목은 창을 15:30 뒤에 새로 열어도 마지막 잔량이 15:30 마감 호가로 보인다", async ({ page, scenario }) => {
+    nxtTraded(scenario, false);
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: emptyBook() });
+    scenario.on(
+      (url) => url.pathname === `/api/symbols/${CODE}/quote-depth` && url.searchParams.get("source") === "close" && url.searchParams.get("period") === "1m",
+      () => ({ body: { available: true, venue: "combined", source: "close", days: [], points: [depthPoint("15:29:00", 2), { t: at("15:30:00"), asks: [[BASE + 100, 0]], bids: [[BASE, 0]] }, depthPoint("15:31:00", 9)] } }),
+    );
+    await openBook(page, scenario);
+    await expect(page.getByTestId("closing-book")).toHaveText("15:30 마감 호가");
+    await expect(page.getByTestId("price-ladder").locator(".mw-qty-value")).toHaveText(["800", "1,000", "1,200", "600"]);
+  });
+});
+
+test("상한가나 하한가 하나만 눌러도 둘 다 상한까지·하한까지로 바뀌고 다시 누르면 둘 다 가격으로 돌아온다", async ({ page, scenario }) => {
+  await openBook(page, scenario);
+  await infoTab(page, "종목").click();
+  await expect(info(page, "상한가").locator("b")).toHaveText("247,000");
+  await expect(info(page, "하한가").locator("b")).toHaveText("133,000");
+
+  await info(page, "하한가").click();
+  await expect(info(page, "상한까지").locator("b")).toHaveText("+30.00%");
+  await expect(info(page, "하한까지").locator("b")).toHaveText("−30.00%");
+
+  await info(page, "상한까지").click();
+  await expect(info(page, "상한가").locator("b")).toHaveText("247,000");
+  await expect(info(page, "하한가").locator("b")).toHaveText("133,000");
+});

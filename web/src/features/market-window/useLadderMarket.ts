@@ -22,6 +22,7 @@ import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
 import { useFeedDownSince } from "./feedStatus";
 import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
+import { useKrxClose } from "./useKrxClose";
 import { tradeRows } from "./recentTrades";
 import { useShownVenue } from "./useShownVenue";
 import { useViInfo } from "./useViInfo";
@@ -123,9 +124,10 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   );
 
   const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
+  const krxClose = useKrxClose(code, summary?.t ?? null, nowSeconds, windowVisible && replay.kind === "live");
   const info = quoteInfoItems(
     pager.page,
-    { price: feed.lastPrice ?? summary?.price ?? null, previousClose: feed.previousClose, summary, fundamentals: fundamentals ?? null, sameTimeRatio: trades.sameTimeRatio, vi: viInfo },
+    { price: feed.lastPrice ?? summary?.price ?? null, previousClose: feed.previousClose, summary, fundamentals: fundamentals ?? null, sameTimeRatio: trades.sameTimeRatio, vi: viInfo, krxClose },
     pager.flipped,
   );
 
