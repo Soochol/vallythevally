@@ -11,7 +11,6 @@ export type WindowFamily = (typeof WINDOW_FAMILIES)[number]["id"];
 
 export const KIND_FAMILIES: Readonly<Record<WindowKind, WindowFamily>> = Object.freeze({
   chart: "chart",
-  indicators: "chart",
   similar: "chart",
   index_intraday: "chart",
   book: "tape",
@@ -23,10 +22,8 @@ export const KIND_FAMILIES: Readonly<Record<WindowKind, WindowFamily>> = Object.
   program: "flow",
   brokers: "flow",
   investors: "flow",
-  portfolio: "tape",
   watchlist: "find",
   screener: "find",
-  scanner: "find",
   ranking: "find",
   themes: "find",
 });

@@ -37,7 +37,7 @@ export function atLivePrice(holding: TradingHolding | null, lastPrice: number | 
   };
 }
 
-export function liveWatchPrice(watch: WatchQuote): number | null {
+function liveWatchPrice(watch: WatchQuote): number | null {
   if (watch.limited || watch.stale || watch.quote === undefined || watch.quote.source === "expected") return null;
   return watch.quote.price;
 }

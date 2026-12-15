@@ -29,7 +29,7 @@ describe("symbolDrag", () => {
         { id: windowId("chart-none"), link: null, kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("brokers-none"), link: null, kind: "brokers" },
         { id: windowId("watchlist"), link: "a", kind: "watchlist" },
-        { id: windowId("scanner"), link: null, kind: "scanner" },
+        { id: windowId("themes"), link: null, kind: "themes" },
         { id: windowId("tape_matrix"), link: null, kind: "tape_matrix" },
       ],
     });
@@ -45,9 +45,8 @@ describe("symbolDrag", () => {
     expect(isSymbolDropKind("premarket")).toBe(true);
     expect(isSymbolDropKind("tape_matrix")).toBe(true);
     expect(isSymbolDropKind("watchlist")).toBe(false);
-    expect(isSymbolDropKind("scanner")).toBe(false);
+    expect(isSymbolDropKind("themes")).toBe(false);
     expect(isSymbolDropKind("screener")).toBe(false);
-    expect(isSymbolDropKind("indicators")).toBe(false);
   });
 
   it("updates all charts in the same link group without detaching", () => {
@@ -113,10 +112,10 @@ describe("symbolDrag", () => {
         { id: windowId("chart-a1"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("book-c1"), link: "c", kind: "book" },
         { id: windowId("brokers-c1"), link: "c", kind: "brokers" },
-        { id: windowId("scanner-c"), link: "c", kind: "scanner" },
+        { id: windowId("themes-c"), link: "c", kind: "themes" },
       ],
     });
-    const res = useLayoutStore.getState().sendSymbol(windowId("scanner-c"), windowId("chart-a1"), { code: "000660", name: "SK하이닉스" });
+    const res = useLayoutStore.getState().sendSymbol(windowId("themes-c"), windowId("chart-a1"), { code: "000660", name: "SK하이닉스" });
     expect(res.changed).toEqual([windowId("book-c1"), windowId("brokers-c1")]);
     const state = useLayoutStore.getState();
     expect(linkedWindowSymbol(state.layout, windowId("book-c1"), windowId("chart-a1"), state.groupSymbols)).toBe("000660");

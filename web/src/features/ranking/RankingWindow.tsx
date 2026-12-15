@@ -22,7 +22,7 @@ import { useRankingFeed } from "./useRankingFeed";
 import "./ranking.css";
 import { linkUserText } from "../status/linkText";
 
-export const NOT_PREPARED_NOTICE = "미리 만든 조건만 볼 수 있습니다";
+const NOT_PREPARED_NOTICE = "미리 만든 조건만 볼 수 있습니다";
 export const UNLISTED_NOTICE = "차트로 열 수 없는 종목입니다";
 
 const EMPTY_ROWS: readonly RankingRow[] = [];

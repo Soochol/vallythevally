@@ -290,7 +290,6 @@ export function findStickyStripBgViolations(files: readonly SourceFile[]): RuleV
 
 const WINDOW_ROW_SELECTORS = new Set([
   ".rk-window",
-  ".scn-row",
   ".thm-row",
   ".tr-row",
   ".tr-gap",
@@ -482,7 +481,6 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "mk-card-head",
   "mk-dna-fut-head",
   "mk-ma-spark-head",
-  "pf-head",
   "ph-card-head",
   "phone-explore-card-head",
   "phone-flow-stream-head",
@@ -491,7 +489,6 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "phone-watch-group-head",
   "phone-watch-head",
   "pm-head",
-  "scn-head",
   "sim-lib-history-head",
   "sim-list-head",
   "sys-head",

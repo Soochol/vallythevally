@@ -41,7 +41,6 @@ function expectServerRules(layout: Layout) {
   const charts = layout.windows.filter((w) => w.kind === "chart").length;
   expect(charts).toBeGreaterThanOrEqual(1);
   expect(charts).toBeLessThanOrEqual(8);
-  expect(layout.windows.filter((w) => w.kind === "indicators").length).toBeLessThanOrEqual(1);
 }
 
 function twoSamsungCharts(scenario: Scenario) {
@@ -80,23 +79,6 @@ test("창 더하기에서 차트를 고르면 종목·주기만 물려받고 기
   await page.reload();
   await expect(cell(page, 2)).toBeVisible();
   await expect(frames(page).filter({ has: page.getByRole("region", { name: /^칸 \d: / }) })).toHaveCount(2);
-});
-
-test("창 더하기에서 지표를 고르면 지표 창이 생기고, 다시 고르면 창 수는 그대로이고 그 창을 앞으로 올린다", async ({ page, scenario }) => {
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await addButton(page).click();
-  await expect(kindItem(page, "관심종목")).not.toContainText("열림");
-  await kindItem(page, "지표").click();
-  await expect(windowHeader(page, "지표")).toBeVisible();
-  await expect(frames(page)).toHaveCount(4);
-
-  await activateWindow(page, "관심종목");
-  await addWindow(page, "지표");
-  await expect(windowHeader(page, "지표")).toBeVisible();
-  await expect(frames(page)).toHaveCount(4);
-  await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "indicators").length).toBe(1);
-  expectServerRules(saved(scenario));
 });
 
 test("스크리너 창을 닫으면 사라지고 알림의 되돌리기를 누르면 돌아온다", async ({ page, scenario }) => {
@@ -549,18 +531,18 @@ test("창 더하기 메뉴와 창 머리의 닫기 버튼을 키보드만으로 
   await page.keyboard.press("ArrowDown");
   await expect(kindItem(page, "차트")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(kindItem(page, "유사 패턴")).toBeFocused();
+  await expect(kindItem(page, "지수 당일")).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(kindItem(page, "차트")).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(kindItem(page, "지표")).toBeFocused();
+  await expect(kindItem(page, "유사 패턴")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(windowHeader(page, "지표")).toBeVisible();
+  await expect(windowHeader(page, "유사 패턴")).toBeVisible();
 
-  await closeButton(page, "지표").focus();
-  await expect(closeButton(page, "지표")).toBeFocused();
+  await closeButton(page, "유사 패턴").focus();
+  await expect(closeButton(page, "유사 패턴")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(windowHeader(page, "지표")).toHaveCount(0);
+  await expect(windowHeader(page, "유사 패턴")).toHaveCount(0);
   await expect(page.locator(":focus")).not.toHaveJSProperty("tagName", "BODY");
-  await expect(toast(page)).toContainText("지표 창을 닫았습니다");
+  await expect(toast(page)).toContainText("유사 패턴 창을 닫았습니다");
 });

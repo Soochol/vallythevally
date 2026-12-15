@@ -237,10 +237,6 @@ pub(crate) fn check_layout(path_id: &str, input: &LayoutInput) -> Result<Vec<Sym
     if !(1..=MAX_CHART_WINDOWS).contains(&charts) {
         return Err(invalid(format!("차트 창은 1~{MAX_CHART_WINDOWS}개여야 합니다: {charts}개")));
     }
-    let mut indicators = input.windows.iter().filter(|w| matches!(w.content, WindowContent::Indicators));
-    if let (Some(_), Some(second)) = (indicators.next(), indicators.next()) {
-        return Err(invalid(format!("{} 창은 하나만 둘 수 있습니다", userdata::window_kind(&second.content))));
-    }
     for w in &input.windows {
         check_window_state(w)?;
     }
@@ -344,12 +340,9 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         WindowContent::IndexIntraday { series, view } => check_index_intraday(id, series, view),
         WindowContent::TapeMatrix(settings) => check_tape_matrix(id, &settings.symbols),
         WindowContent::Chart { .. }
-        | WindowContent::Indicators
         | WindowContent::Ranking { .. }
-        | WindowContent::Scanner
         | WindowContent::Themes
         | WindowContent::Whale
-        | WindowContent::Portfolio
         | WindowContent::Investors { .. } => Ok(()),
     }
 }
@@ -721,33 +714,6 @@ mod tests {
             let win = serde_json::json!({"id": "inv1", "link": null, "kind": "investors", "view": bad});
             assert!(serde_json::from_value::<api::LayoutWindow>(win).is_err());
         }
-    }
-
-    #[test]
-    fn portfolio_window_round_trips_without_settings() {
-        let window: api::LayoutWindow = serde_json::from_str(r#"{"id":"pf1","link":"a","kind":"portfolio"}"#).unwrap();
-        assert_eq!(window.content, WindowContent::Portfolio);
-        assert_eq!(serde_json::to_value(&window).unwrap(), serde_json::json!({"id": "pf1", "link": "a", "kind": "portfolio"}));
-        let layout = LayoutInput {
-            id: "L1".into(),
-            name: "기본".into(),
-            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
-            windows: vec![
-                api::LayoutWindow {
-                    id: api::WindowId::try_from("c1".to_string()).unwrap(),
-                    link: None,
-                    content: WindowContent::Chart {
-                        feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
-                        period: api::Period::Day,
-                        chart_settings: serde_json::json!({}),
-                    },
-                },
-                window,
-            ],
-            placement: serde_json::Map::new(),
-            revision: api::Revision(1),
-        };
-        assert!(check_layout("L1", &layout).is_ok());
     }
 
     #[test]

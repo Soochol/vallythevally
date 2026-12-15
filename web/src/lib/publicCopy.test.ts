@@ -9,7 +9,6 @@ import * as orderAccount from "../features/order/orderAccount";
 import * as orderCapabilities from "../orders/order/orderCapabilities";
 import * as orderStatusText from "../features/order/statusText";
 import * as unresolvedText from "../features/order/unresolvedText";
-import * as portfolioConnection from "../features/portfolio/connection";
 import * as relayLimitsCopy from "../features/relay-limits/copy";
 import * as linkText from "../features/status/linkText";
 import * as sunsetCopy from "../features/sunset/copy";
@@ -53,7 +52,6 @@ const EXPORTED_TEXT_ARRAY_MODULE_PATHS = Object.entries(ALL_RAW_SOURCES)
 const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "/src/vault-client/directFeedCopy.ts": directFeedCopy,
   "/src/features/order/unresolvedText.ts": unresolvedText,
-  "/src/features/portfolio/connection.ts": portfolioConnection,
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
   "/src/features/order/orderAccount.ts": orderAccount,
   "/src/orders/order/orderCapabilities.ts": orderCapabilities,
@@ -226,7 +224,6 @@ describe("공개 화면 문구 전체 검사", () => {
     const groups: readonly (readonly [string, readonly string[]])[] = [
       ["직결 키·자리·IP", directFeedCopy.DIRECT_TEXTS],
       ["결과 모름", [...unresolvedText.UNRESOLVED_TEXTS, unresolvedText.acceptedText("0001234")]],
-      ["계좌 모아보기", portfolioConnection.PORTFOLIO_TEXTS],
       ["오늘만 안내", [todayOnlyNotice.TODAY_ONLY_TEXT, todayOnlyNotice.BACK_TO_TODAY_TEXT, todayOnlyNotice.PAST_UNAVAILABLE_DETAIL_TEXT, todayOnlyNotice.pastLimitText("2026-08-21")]],
       ["주문 잠금", [orderAccount.ORDER_LOCK_TEXT, orderAccount.FALLBACK_NOTICE, orderAccount.MANAGE_ACCOUNTS_TEXT]],
       ["주문 가능 여부 안내", orderCapabilityNotices()],

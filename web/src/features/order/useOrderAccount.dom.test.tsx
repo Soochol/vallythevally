@@ -5,13 +5,10 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
-import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { VAULT_UNKNOWN } from "../../feed/enginePort";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
-import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
 import { createTestQueryClient } from "../../test/domHarness";
-import { openOrderFor } from "../portfolio/openOrder";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { ACCOUNT_SETTLE_LIMIT_MS, useOrderAccount, usePickableOrderAccount } from "./useOrderAccount";
 
@@ -214,22 +211,6 @@ describe("주문창 계좌 확정 대기", () => {
     expect(view.hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
     orderWindow.client.clear();
     view.client.clear();
-  });
-
-  test("포트폴리오에서 고른 계좌를 지정해 주문창을 열면 저장값이 같아도 돌아간 계좌를 풀고 그 계좌를 쓴다", async () => {
-    engineStartingWithTwoKeys();
-    const { hook, client } = await renderWindowChoice();
-    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
-    lateAccountB();
-    await flush();
-    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
-
-    act(() => openOrderFor("005930" as SymbolCode, REF_B));
-    await flush();
-    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
-    expect(savedAccount()).toBe(REF_B);
-    expect(useLayoutStore.getState().layout.windows.some((window) => window.kind === "order")).toBe(true);
-    client.clear();
   });
 
   test("엔진에 계좌가 있는데 주문 상태가 끝내 그 계좌를 싣지 않으면 한도 뒤 돌아가되 지우지 않는다", async () => {

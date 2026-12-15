@@ -10,12 +10,10 @@ export interface LinkRoleDisplay {
 export const LINK_ROLE_DISPLAY: Readonly<Record<LinkRole, LinkRoleDisplay>> = Object.freeze({
   follows: { glyph: "↙", description: "연동 색의 종목을 따릅니다" },
   sends: { glyph: "↗", description: "고른 종목을 연동 색으로 보냅니다" },
-  none: { glyph: "", description: "" },
 });
 
 export const WINDOW_KEYWORDS: Readonly<Partial<Record<WindowKind, string>>> = Object.freeze({
   investors: "투자자 수급 기관 외국인",
-  portfolio: "계좌 잔고 보유 예수금 포트폴리오",
 });
 
 export function matchesWindowKind(kind: WindowKind, rawQuery: string): boolean {

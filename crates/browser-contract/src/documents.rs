@@ -774,7 +774,6 @@ pub enum WindowContent {
         #[ts(optional)]
         screen: Option<String>,
     },
-    Indicators,
     Trades {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -816,12 +815,10 @@ pub enum WindowContent {
         #[ts(optional)]
         symbol: Option<SymbolCode>,
     },
-    Scanner,
     Themes,
     #[serde(rename = "tape_matrix")]
     TapeMatrix(TapeMatrixSettings),
     Whale,
-    Portfolio,
     Similar {
         #[serde(default, rename = "lastRef", skip_serializing_if = "Option::is_none")]
         #[ts(optional)]

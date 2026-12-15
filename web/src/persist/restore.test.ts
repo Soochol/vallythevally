@@ -113,7 +113,6 @@ test.each([
   ["모르는 종류가 있다", [{ id: "c", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "M", chartSettings: {} }, { id: "x", link: null, kind: "nope" }]],
   ["차트 창에 종목이 없다", [{ id: "c", link: null, kind: "chart", venue: "combined", period: "M", chartSettings: {} }]],
   ["연동 색이 틀렸다", [{ id: "c", link: "k", kind: "chart", symbol: "005930", venue: "combined", period: "M", chartSettings: {} }]],
-  ["지표 창이 둘이다", [{ id: "c", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "M", chartSettings: {} }, { id: "i1", link: null, kind: "indicators" }, { id: "i2", link: null, kind: "indicators" }]],
 ])("%s면 미저장 본문을 버리고 서버 레이아웃을 연다", async (_, windows) => {
   const draft = { id: "L1", name: "L1", sync: SYNC, windows, placement: {} };
   const r = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
@@ -143,16 +142,16 @@ test("UiState에 전역 crosshairSync가 이미 있으면 레이아웃 sync보�
   expect(r.uiDirty).toBe(false);
 });
 
-test("옛 미저장 본문의 개체 목록 창은 그 창만 빼고 열고 다시 저장한다", async () => {
+test("옛 미저장 본문의 없앤 종류 창은 그 창만 빼고 열고 다시 저장한다", async () => {
   const chart = { id: "cell-0", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "W", chartSettings: {} };
-  const draft = { id: "L1", name: "L1", sync: SYNC, windows: [chart, { id: "watchlist", link: null, kind: "watchlist" }, { id: "objects", link: null, kind: "objects" }], placement: {} };
+  const draft = { id: "L1", name: "L1", sync: SYNC, windows: [chart, { id: "watchlist", link: null, kind: "watchlist" }, ...["objects", "indicators", "portfolio", "scanner"].map((kind) => ({ id: kind, link: null, kind }))], placement: {} };
   const r = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
   expect(r.layout.windows.map((w) => w.kind)).toEqual(["chart", "watchlist"]);
   expect(chartWindows(r.layout)[0]).toMatchObject({ symbol: "000660", period: "W" });
   expect([r.layoutDirty, r.revisions.layout]).toEqual([true, 11]);
 });
 
-test("개체 목록 창을 빼도 모르는 다른 종류가 남아 있으면 미저장 본문을 버린다", async () => {
+test("없앤 종류 창을 빼도 모르는 다른 종류가 남아 있으면 미저장 본문을 버린다", async () => {
   const chart = { id: "cell-0", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "W", chartSettings: {} };
   const draft = { id: "L1", name: "L1", sync: SYNC, windows: [chart, { id: "objects", link: null, kind: "objects" }, { id: "x", link: null, kind: "nope" }], placement: {} };
   const r = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
@@ -228,12 +227,6 @@ test("순위 창 둘이 든 서버 레이아웃과 미저장 본문은 순위 �
   const local = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draftWith(first, second)) } }));
   expect(local.layout.windows.slice(1)).toEqual([first, second]);
   expect([local.layoutDirty, local.revisions.layout]).toEqual([true, 11]);
-});
-
-test("지표 창이 둘 든 미저장 본문은 열지 않는다", async () => {
-  const r = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draftWith({ id: "indicators", link: null, kind: "indicators" }, { id: "indicators-2", link: null, kind: "indicators" })) } }));
-  expect(chartWindows(r.layout).map((w) => w.period)).toEqual(["D"]);
-  expect(r.layoutDirty).toBe(false);
 });
 
 test("창이 50개인 미저장 본문은 열고 51개는 열지 않는다", async () => {
@@ -604,14 +597,6 @@ test("F1: 이미 설정이 저장된 tape_matrix 창은 옛 키를 읽지 않는
   expect(r.layoutDirty).toBe(false);
   expect(store.has("vally:tape-matrix:tm1")).toBe(true);
   vi.unstubAllGlobals();
-});
-
-test("계좌 모아보기 창은 restore·toWireWindow 왕복에서 설정 없이 유지되고 초안에서도 받아들인다", async () => {
-  const stored: Layout = { ...layout("L1", cell({})), windows: [cell({}), { id: "pf1", link: "b", kind: "portfolio" }] };
-  const r = await restore(sources({ layouts: [stored] }));
-  expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([{ id: "pf1", link: "b", kind: "portfolio" }]);
-  expect(readDraftWindows([cell({}), { id: "pf1", link: null, kind: "portfolio" }])).not.toBeNull();
-  expect(readDraftWindows([cell({}), { id: "pf1", link: null, kind: "portfolio" }, { id: "pf2", link: null, kind: "portfolio" }])).toBeNull();
 });
 
 test("레이아웃이 없는 첫 실행은 사용자 기본값이 있으면 그것으로 차트를 연다", async () => {

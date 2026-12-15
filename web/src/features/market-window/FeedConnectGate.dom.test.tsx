@@ -9,7 +9,6 @@ import { useLayoutStore } from "../../stores/layout";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { PreMarketWindow } from "../premarket/PreMarketWindow";
-import { ScannerWindow } from "../scanner/ScannerWindow";
 import { TapeMatrixWindow } from "../tape-matrix/TapeMatrixWindow";
 import { ThemesWindow } from "../themes/ThemesWindow";
 import { MarketWindowGate } from "./MarketWindowGate";
@@ -48,7 +47,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("미연결 시 스캐너·멀티호가·테마·장전 창은 공통 연결 안내를 보이고 테마 API를 호출하지 않는다", async () => {
+test("미연결 시 멀티호가·테마·장전 창은 공통 연결 안내를 보이고 테마 API를 호출하지 않는다", async () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname.endsWith("/premarket/days")) return { body: { symbol: "005930", days: [] } };
     return { body: {} };
@@ -56,15 +55,14 @@ test("미연결 시 스캐너·멀티호가·테마·장전 창은 공통 연결
 
   const { client } = renderWithProviders(
     <>
-      <ScannerWindow id={windowId("scn-1")} />
       <TapeMatrixWindow id={windowId("tm-1")} />
       <ThemesWindow id={windowId("thm-1")} />
       <PreMarketWindow id={windowId("pm-1")} />
     </>,
   );
 
-  await waitFor(() => expect(screen.getAllByText("시세 연결 전입니다")).toHaveLength(4));
-  expect(screen.getAllByRole("button", { name: "연결" })).toHaveLength(4);
+  await waitFor(() => expect(screen.getAllByText("시세 연결 전입니다")).toHaveLength(3));
+  expect(screen.getAllByRole("button", { name: "연결" })).toHaveLength(3);
   expect(api.calls.filter((call) => call.pathname.startsWith("/api/kiwoom/themes"))).toEqual([]);
   client.clear();
 });

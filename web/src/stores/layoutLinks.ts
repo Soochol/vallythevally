@@ -188,7 +188,6 @@ export function resolveNewWindowLink(
   fallbackActiveId: WindowId | null,
   explicitLink?: LinkColor | null,
 ): LinkColor | null {
-  if (WINDOW_KINDS[kind].link === "none") return null;
   if (explicitLink !== undefined) return explicitLink;
   const currentId = activeWindowId();
   const active = (currentId !== null ? layout.windows.find((w) => w.id === currentId) : undefined)

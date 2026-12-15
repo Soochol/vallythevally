@@ -3,18 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 
-test("신규 창 3종(스캐너·테마·미니그리드)을 창 더하기에서 열고 미니그리드 열·종목을 편집한다", async ({ page, scenario }) => {
-  scenario.on("/api/rankings", () => ({
-    status: 200,
-    body: {
-      source: "kiwoom",
-      fetchedAt: 1_764_200_000,
-      rows: [],
-      hidden: 0,
-      end: true,
-      limited: false,
-    },
-  }));
+test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미니그리드 열·종목을 편집한다", async ({ page, scenario }) => {
   scenario.on("/api/kiwoom-themes", () => ({
     status: 200,
     body: {
@@ -56,10 +45,6 @@ test("신규 창 3종(스캐너·테마·미니그리드)을 창 더하기에서
     }));
   }
   await page.goto("/");
-  await page.getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menuitem", { name: "실시간 스캐너" }).click();
-  await expect(page.getByTestId("scanner-window")).toBeVisible();
-
   await page.getByRole("button", { name: "창 더하기", exact: true }).click();
   await page.getByRole("menuitem", { name: "테마 리더보드" }).click();
   await expect(page.getByTestId("themes-window")).toBeVisible();
@@ -111,29 +96,19 @@ test("매매 복기 전용 페이지(/journal)가 네비게이션과 직접 경�
   await expect(page.getByTestId("journal-page")).toBeVisible();
 });
 
-test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머리·줄 높이와 글자 크기가 공통 규격을 따른다", async ({ page, scenario }) => {
+test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높이와 글자 크기가 공통 규격을 따른다", async ({ page, scenario }) => {
   await page.addInitScript((key) => localStorage.setItem(key, "regular"), DENSITY_STORAGE_KEY);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     ...layout.windows,
     { id: "ranking", link: null, kind: "ranking", ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: false, preferred: false }, excludeManaged: false } },
-    { id: "scanner", link: null, kind: "scanner" },
     { id: "themes", link: null, kind: "themes" },
     { id: "whale", link: null, kind: "whale" },
     { id: "tape_matrix", link: null, kind: "tape_matrix" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-  scenario.on("/api/rankings", (request) => {
-    const body = request.postDataJSON() as { ranking?: { kind?: string } } | null;
-    const kind = body?.ranking?.kind;
-    const figures =
-      kind === "volumeSurge"
-        ? { kind: "volumeSurge", surgeRate: 280.4, surgeVolume: 1_200_000, volume: 2_000_000 }
-        : kind === "program"
-          ? { kind: "netAmounts", net: 150_000_000_000, buy: 180_000_000_000, sell: 30_000_000_000 }
-          : kind === "gainers"
-            ? { kind: "movers", priceChange: 1_400, volume: 2_000_000 }
-            : { kind: "tradeAmount", tradeAmount: 150_000_000_000, volume: 2_000_000, placesGained: 1 };
+  scenario.on("/api/rankings", () => {
+    const figures = { kind: "tradeAmount", tradeAmount: 150_000_000_000, volume: 2_000_000, placesGained: 1 };
     return {
       status: 200,
       body: {
@@ -181,11 +156,6 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(26);
   expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 32, fontSize: 13 });
 
-  await activateWindowById(page, "scanner");
-  expect((await measure(page.getByTestId("scanner-window").locator(".scn-head"))).height).toBe(28);
-  expect((await measure(page.getByTestId("scanner-window").locator(".scn-colhead"))).height).toBe(26);
-  expect(await measure(page.getByTestId("scanner-row-005930"))).toEqual({ height: 24, fontSize: 13 });
-
   await activateWindowById(page, "themes");
   expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(28);
   expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 32, fontSize: 13 });
@@ -219,11 +189,6 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(22);
   expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 26, fontSize: 13 });
 
-  await activateWindowById(page, "scanner");
-  expect((await measure(page.getByTestId("scanner-window").locator(".scn-head"))).height).toBe(28);
-  expect((await measure(page.getByTestId("scanner-window").locator(".scn-colhead"))).height).toBe(22);
-  expect(await measure(page.getByTestId("scanner-row-005930"))).toEqual({ height: 21, fontSize: 13 });
-
   await activateWindowById(page, "themes");
   expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(28);
   expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 26, fontSize: 13 });
@@ -235,95 +200,6 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
 
   await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(28);
-});
-
-test("스캐너는 근거 있는 신호·300px 머리 무넘침·미상장 알림·갱신 실패 유지를 지킨다", async ({ page, scenario }) => {
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const windows: LayoutWindow[] = [
-    ...layout.windows,
-    { id: "scanner", link: null, kind: "scanner" },
-  ];
-  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-
-  let volCalls = 0;
-  scenario.on("/api/rankings", (request) => {
-    const body = request.postDataJSON() as { ranking?: { kind?: string } } | null;
-    const kind = body?.ranking?.kind;
-    if (kind === "volumeSurge") {
-      volCalls += 1;
-      if (volCalls > 1) {
-        return {
-          status: 503,
-          body: { error: { code: "kiwoom_unavailable", message: "조회 실패", reason: null, retryAt: null, manualActionRequired: false } },
-        };
-      }
-      return {
-        status: 200,
-        body: {
-          source: "kiwoom",
-          fetchedAt: 1_764_200_000,
-          rows: [
-            { rank: 1, code: "005930", name: "삼성전자", listed: true, price: 70_000, changeRate: 3.1, figures: { kind: "volumeSurge", surgeRate: 280.4, surgeVolume: 1_200_000, volume: 12_345_678 } },
-            { rank: 2, code: "999001", name: "미상장", listed: false, price: null, changeRate: null, figures: { kind: "volumeSurge", surgeRate: 120.0, surgeVolume: 100_000, volume: 200_000 } },
-          ],
-          hidden: 0,
-          end: true,
-          limited: false,
-        },
-      };
-    }
-    if (kind === "program") {
-      return {
-        status: 200,
-        body: {
-          source: "kiwoom",
-          fetchedAt: 1_764_200_000,
-          rows: [
-            { rank: 1, code: "000660", name: "SK하이닉스", listed: true, price: 196_000, changeRate: 1.5, figures: { kind: "netAmounts", net: 123_400_000_000, buy: 150_000_000_000, sell: 26_600_000_000 } },
-          ],
-          hidden: 0,
-          end: true,
-          limited: false,
-        },
-      };
-    }
-    return {
-      status: 200,
-      body: { source: "kiwoom", fetchedAt: 1_764_200_000, rows: [], hidden: 0, end: true, limited: false },
-    };
-  });
-
-  await page.clock.install({ time: scenario.now });
-  await page.goto("/");
-  await activateWindowById(page, "scanner");
-
-  const samsung = page.getByTestId("scanner-row-005930");
-  await expect(samsung).toBeVisible();
-  await expect(samsung).toContainText("거래급증");
-  await expect(samsung).toContainText("1,235만");
-  await expect(samsung).toContainText("급증률 280.40%");
-
-  const hynix = page.getByTestId("scanner-row-000660");
-  await expect(hynix).toContainText("프로그램");
-  await expect(hynix).toContainText("+1,234억");
-
-  const unlisted = page.getByTestId("scanner-row-999001");
-  await expect(unlisted).toContainText("—");
-  await unlisted.click();
-  await expect(page.getByText("차트로 열 수 없는 종목입니다")).toBeVisible();
-
-  await page.getByTestId("scanner-window").evaluate((el) => {
-    el.style.width = "300px";
-  });
-  const headOverflow = await page.getByTestId("scanner-window").locator(".scn-head").evaluate((el) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
-  expect(headOverflow.scrollWidth).toBeLessThanOrEqual(headOverflow.clientWidth);
-
-  await page.clock.fastForward(11_000);
-  await expect(page.getByTestId("scanner-failure")).toBeVisible();
-  await expect(samsung).toBeVisible();
 });
 
 test("테마 리더보드는 갱신 실패 유지·주도 표지·누락 안내·300px 비율 무넘침을 지킨다", async ({ page, scenario }) => {

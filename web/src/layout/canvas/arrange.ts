@@ -10,7 +10,6 @@ export const DEFAULT_WINDOW_SIZE: Readonly<Record<WindowKind, Size>> = Object.fr
   chart: { w: 640, h: 420 },
   watchlist: { w: 320, h: 400 },
   screener: { w: 320, h: 400 },
-  indicators: { w: 320, h: 400 },
   trades: { w: 300, h: 400 },
   book: { w: 320, h: 580 },
   program: { w: 300, h: 400 },
@@ -18,14 +17,12 @@ export const DEFAULT_WINDOW_SIZE: Readonly<Record<WindowKind, Size>> = Object.fr
   order: { w: 440, h: 660 },
   ranking: { w: 460, h: 520 },
   premarket: { w: 740, h: 480 },
-  scanner: { w: 440, h: 460 },
   themes: { w: 440, h: 480 },
   tape_matrix: { w: 720, h: 500 },
   whale: { w: 480, h: 480 },
   similar: { w: 420, h: 520 },
   index_intraday: { w: 480, h: 280 },
   investors: { w: 640, h: 480 },
-  portfolio: { w: 720, h: 520 },
 });
 
 const sameSpot = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;

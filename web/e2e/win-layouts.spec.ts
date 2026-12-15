@@ -9,7 +9,6 @@ const trigger = (page: Page) => topbar(page).getByRole("button", { name: /^레�
 const menu = (page: Page) => page.getByRole("menu", { name: "레이아웃", exact: true });
 const listGroup = (page: Page) => menu(page).getByRole("group", { name: "레이아웃 목록", exact: true });
 const layoutRadios = (page: Page) => listGroup(page).getByRole("menuitemradio");
-const indicatorPanel = (page: Page) => page.getByRole("region", { name: "지표", exact: true });
 async function choose(page: Page, name: string) {
   await trigger(page).click();
   await menu(page).getByRole("menuitemradio", { name, exact: true }).click();
@@ -428,25 +427,6 @@ test("새 이름 저장으로 화면을 바꾸는 동안 입력과 거절 사유
   listing.reply({ body: scenario.documents.layoutSummaries() });
   await expect(popover).toBeHidden();
   await expect(trigger(page)).toBeFocused();
-});
-
-test("같은 창 id를 가진 레이아웃으로 바꾸면 지표 창의 검색과 미리보기 초안을 비운다", async ({ page, scenario }) => {
-  const base = scenario.documents.layout();
-  const withPanel: Layout = { ...base, windows: [...base.windows, { id: "indicators", kind: "indicators", link: null }], placement: {}, revision: 1 };
-  scenario.documents.saveLayout(withPanel);
-  scenario.documents.saveLayout({ ...withPanel, id: "01900000-0000-7000-8000-0000000000b1", name: "복기" });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await activateWindow(page, "지표");
-  const search = indicatorPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
-  await search.fill("이평 9");
-  await expect(indicatorPanel(page).getByRole("option", { name: "이동평균 단순 9 더하기", exact: true })).toBeVisible();
-  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
-  await choose(page, "복기");
-  await activateWindow(page, "지표");
-  await expect(search).toHaveValue("");
-  await expect(indicatorPanel(page).getByRole("option", { name: "이동평균 단순 9 더하기", exact: true })).toHaveCount(0);
-  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(0);
 });
 
 for (const roundTrip of [false, true]) {

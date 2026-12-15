@@ -40,6 +40,5 @@ describe("windowPalette", () => {
   test("연동 역할별 표시 기호와 설명을 제공한다", () => {
     expect(LINK_ROLE_DISPLAY.follows.glyph).toBe("↙");
     expect(LINK_ROLE_DISPLAY.sends.glyph).toBe("↗");
-    expect(LINK_ROLE_DISPLAY.none.glyph).toBe("");
   });
 });

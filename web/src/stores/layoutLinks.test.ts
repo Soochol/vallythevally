@@ -167,8 +167,6 @@ test("DEFAULT_LAYOUT은 삼성전자(005930)와 연동 색 A로 시작하고, re
   const groupSymbols = { a: "005930", c: "000660" };
 
   resetActiveWindow();
-  expect(resolveNewWindowLink(layout, "indicators", "c", groupSymbols, windowId("cell-1"))).toBeNull();
-  expect(resolveNewWindowLink(layout, "indicators", "c", groupSymbols, windowId("cell-1"), "c")).toBeNull();
 
   touchWindow(windowId("cell-1"));
   expect(resolveNewWindowLink(layout, "trades", "a", groupSymbols, windowId("cell-0"))).toBe("c");
