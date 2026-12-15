@@ -2450,6 +2450,45 @@ async fn concurrent_issue_and_market_while_issue_is_on_wire_never_hit_issue_inte
 }
 
 #[tokio::test(start_paused = true)]
+async fn blocked_is_none_while_issue_is_on_wire_and_after_success() {
+    let tokens = token_counter();
+    let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
+    let issue_hold = fake.hold(Endpoint::ISSUE);
+    let rest = rest(&fake);
+    let issue = {
+        let rest = rest.clone();
+        tokio::spawn(async move { rest.issue_token().await })
+    };
+    issue_hold.arrived().await;
+    assert_eq!(rest.blocked(), None);
+    issue_hold.release();
+    issue.await.unwrap().unwrap();
+    assert_eq!(rest.blocked(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn blocked_reports_issue_interval_only_after_in_flight_issue_fails() {
+    let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+        if s.api_id == ApiId::Au10001 { Err(TransportError::refused()) } else { list_ok() }
+    }));
+    let issue_hold = fake.hold(Endpoint::ISSUE);
+    let rest = rest(&fake);
+    let started = rest.inner.clock.now();
+    let until = started.plus_secs(MIN_ISSUE_INTERVAL_SECS);
+    let issue = {
+        let rest = rest.clone();
+        tokio::spawn(async move { rest.issue_token().await })
+    };
+    issue_hold.arrived().await;
+    assert_eq!(rest.blocked(), None);
+    issue_hold.release();
+    assert!(issue.await.unwrap().is_err());
+    assert_eq!(rest.blocked(), Some(KiwoomError::Gated { until, cause: GateCause::IssueInterval }));
+    tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+    assert_eq!(rest.blocked(), None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn queued_market_requests_wait_while_issue_is_on_wire_and_send_with_new_token() {
     let tokens = token_counter();
     let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
