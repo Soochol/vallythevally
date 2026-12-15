@@ -1,6 +1,7 @@
 import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
+import { ApiRequestError } from "../api/http";
 import { retryDelay, shouldRetry } from "../api/retry";
 import type { QuotePage } from "../api/userData";
 import type { Connection } from "../api/connection";
@@ -40,6 +41,45 @@ function sameTiers(a: ReadonlyMap<SymbolCode, QuoteTier>, b: ReadonlyMap<SymbolC
 }
 
 type FetchQuotePages = (symbols: readonly SymbolCode[], venue: Venue) => readonly QuotePage[];
+
+const MISSING_RECOVERY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
+
+function isRecoverableQuoteError(error: unknown): boolean {
+  if (!(error instanceof ApiRequestError) || error.manualActionRequired) return false;
+  switch (error.code) {
+    case "network":
+    case "internal":
+    case "kiwoom_unavailable":
+    case "kiwoom_auth_failed":
+    case "collector_unavailable":
+    case "screener_not_ready":
+    case "not_prepared":
+    case "rate_limited":
+    case "conflict":
+    case "stale_revision":
+      return true;
+    case "bad_request":
+    case "forbidden":
+    case "method_not_allowed":
+    case "not_found":
+    case "payload_too_large":
+    case "signed_out":
+    case "unknown_symbol":
+      return false;
+    default: {
+      const _exhaustive: never = error.code;
+      return _exhaustive;
+    }
+  }
+}
+
+function missingRecoveryDelayMs(attempts: number, error: unknown, now: number): number {
+  const step = MISSING_RECOVERY_DELAYS_MS[Math.min(attempts, MISSING_RECOVERY_DELAYS_MS.length - 1)]!;
+  if (error instanceof ApiRequestError && error.retryAt !== null) {
+    return Math.max(step, Math.max(0, Math.ceil(error.retryAt * 1000 - now)));
+  }
+  return step;
+}
 
 const isLiveConnection = (connection: Connection): boolean =>
   connection.socket === "open" && connection.status.realtime === "live";
@@ -94,10 +134,11 @@ export class QuoteBook {
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
   private readonly primes = new Set<readonly SymbolCode[]>();
   private primeAsked = new Set<SymbolCode>();
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private scheduled = false;
   private live = true;
 
-  constructor(private readonly deps: { socket: Pick<MarketSocketLike, "setWatch" | "onQuotes"> & Partial<Pick<MarketSocketLike, "watch">>; fetchQuotePages: FetchQuotePages }) {
+  constructor(private readonly deps: { socket: Pick<MarketSocketLike, "setWatch" | "onQuotes"> & Partial<Pick<MarketSocketLike, "watch">>; fetchQuotePages: FetchQuotePages; now?: () => number }) {
     deps.socket.onQuotes((e) => this.onEvent(e));
     deps.socket.watch?.((c) => this.onConnection(c));
   }
@@ -122,6 +163,7 @@ export class QuoteBook {
 
   setVenue(venue: Venue): void {
     if (venue === this.venue) return;
+    this.cancelTimers();
     this.venue = venue;
     this.entries = new Map(this.watched.map((c) => [c, ++this.lastEntry]));
     this.primeAsked = new Set();
@@ -135,6 +177,7 @@ export class QuoteBook {
   }
 
   clear(): void {
+    this.cancelTimers();
     this.leases.clear();
     this.venue = "combined";
     this.watched = [];
@@ -227,6 +270,23 @@ export class QuoteBook {
     for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPrimedPage(page, failures);
   }
 
+  private now(): number {
+    return this.deps.now ? this.deps.now() : Date.now();
+  }
+
+  private after(ms: number, task: () => void): void {
+    const id = setTimeout(() => {
+      this.timers.delete(id);
+      task();
+    }, ms);
+    this.timers.add(id);
+  }
+
+  private cancelTimers(): void {
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
+  }
+
   private async loadPrimedPage(page: QuotePage, failures: number): Promise<void> {
     const asked = this.primeAsked;
     const sameVenue = () => asked === this.primeAsked;
@@ -234,15 +294,16 @@ export class QuoteBook {
     try {
       quotes = await page.quotes;
     } catch (e) {
-      if (!shouldRetry(failures, e)) return;
-      setTimeout(() => {
+      const now = this.now();
+      if (!shouldRetry(failures, e, now)) return;
+      this.after(retryDelay(failures, e, now), () => {
         if (!sameVenue()) return;
         const primed = new Set(union(this.primes));
         const missing = page.symbols.filter((c) => primed.has(c) && this.needsPrime(c));
         const retried = new Set(missing);
         for (const code of page.symbols) if (!retried.has(code)) asked.delete(code);
         if (missing.length > 0) this.loadPrimed(missing, failures + 1);
-      }, retryDelay(failures, e));
+      });
       return;
     }
     if (!sameVenue()) return;
@@ -292,25 +353,50 @@ export class QuoteBook {
     this.load(symbols, 0, true);
   }
 
-  private load(symbols: readonly SymbolCode[], failures: number, acceptStale: boolean): void {
-    for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPage(page, failures, acceptStale);
+  private load(symbols: readonly SymbolCode[], attempts: number, acceptStale: boolean): void {
+    for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPage(page, attempts, acceptStale);
   }
 
-  private async loadPage(page: QuotePage, failures: number, acceptStale: boolean): Promise<void> {
+  private async loadPage(page: QuotePage, attempts: number, acceptStale: boolean): Promise<void> {
     const asked = new Map(page.symbols.map((c) => [c, this.entries.get(c)] as const));
     const sameEntry = (c: SymbolCode) => asked.has(c) && asked.get(c) === this.entries.get(c);
     let quotes: Quote[];
     try {
       quotes = await page.quotes;
     } catch (e) {
-      if (!shouldRetry(failures, e)) return;
-      setTimeout(() => {
-        const missing = page.symbols.filter((c) => sameEntry(c) && (this.needsQuote(c, acceptStale) || this.needsBackfill(c)));
-        if (missing.length > 0) this.load(missing, failures + 1, acceptStale);
-      }, retryDelay(failures, e));
+      const now = this.now();
+      if (shouldRetry(attempts, e, now)) {
+        const needsRetry = (c: SymbolCode) => sameEntry(c) && (this.needsQuote(c, acceptStale) || this.needsBackfill(c));
+        if (!page.symbols.some(needsRetry)) return;
+        this.after(retryDelay(attempts, e, now), () => {
+          const missing = page.symbols.filter(needsRetry);
+          if (missing.length > 0) this.load(missing, attempts + 1, acceptStale);
+        });
+        return;
+      }
+      if (isRecoverableQuoteError(e)) {
+        this.scheduleMissingRecovery(page.symbols, sameEntry, attempts, e, acceptStale, now);
+      }
       return;
     }
     this.applyPolled(quotes, sameEntry, acceptStale);
+    this.scheduleMissingRecovery(page.symbols, sameEntry, attempts, null, acceptStale, this.now());
+  }
+
+  private scheduleMissingRecovery(
+    symbols: readonly SymbolCode[],
+    sameEntry: (code: SymbolCode) => boolean,
+    attempts: number,
+    error: unknown,
+    acceptStale: boolean,
+    now: number,
+  ): void {
+    const needsEmpty = (c: SymbolCode) => sameEntry(c) && this.get(c).quote === undefined;
+    if (!symbols.some(needsEmpty)) return;
+    this.after(missingRecoveryDelayMs(attempts, error, now), () => {
+      const missing = symbols.filter(needsEmpty);
+      if (missing.length > 0) this.load(missing, attempts + 1, acceptStale);
+    });
   }
 
   private needsQuote(code: SymbolCode, acceptStale: boolean): boolean {
