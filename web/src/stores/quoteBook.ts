@@ -1,8 +1,7 @@
 import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
-import { ApiRequestError } from "../api/http";
-import { retryDelay, shouldRetry } from "../api/retry";
+import { nextQuoteRetryPlan, retryDelay, shouldRetry } from "../api/retry";
 import type { QuotePage } from "../api/userData";
 import type { Connection } from "../api/connection";
 import { QUOTE_TIER_PRIORITY } from "../feed/hub";
@@ -41,45 +40,6 @@ function sameTiers(a: ReadonlyMap<SymbolCode, QuoteTier>, b: ReadonlyMap<SymbolC
 }
 
 type FetchQuotePages = (symbols: readonly SymbolCode[], venue: Venue) => readonly QuotePage[];
-
-const MISSING_RECOVERY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
-
-function isRecoverableQuoteError(error: unknown): boolean {
-  if (!(error instanceof ApiRequestError) || error.manualActionRequired) return false;
-  switch (error.code) {
-    case "network":
-    case "internal":
-    case "kiwoom_unavailable":
-    case "kiwoom_auth_failed":
-    case "collector_unavailable":
-    case "screener_not_ready":
-    case "not_prepared":
-    case "rate_limited":
-    case "conflict":
-    case "stale_revision":
-      return true;
-    case "bad_request":
-    case "forbidden":
-    case "method_not_allowed":
-    case "not_found":
-    case "payload_too_large":
-    case "signed_out":
-    case "unknown_symbol":
-      return false;
-    default: {
-      const _exhaustive: never = error.code;
-      return _exhaustive;
-    }
-  }
-}
-
-function missingRecoveryDelayMs(attempts: number, error: unknown, now: number): number {
-  const step = MISSING_RECOVERY_DELAYS_MS[Math.min(attempts, MISSING_RECOVERY_DELAYS_MS.length - 1)]!;
-  if (error instanceof ApiRequestError && error.retryAt !== null) {
-    return Math.max(step, Math.max(0, Math.ceil(error.retryAt * 1000 - now)));
-  }
-  return step;
-}
 
 const isLiveConnection = (connection: Connection): boolean =>
   connection.socket === "open" && connection.status.realtime === "live";
@@ -353,49 +313,40 @@ export class QuoteBook {
     this.load(symbols, 0, true);
   }
 
-  private load(symbols: readonly SymbolCode[], attempts: number, acceptStale: boolean): void {
-    for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPage(page, attempts, acceptStale);
+  private load(symbols: readonly SymbolCode[], attempts: number, acceptStale: boolean, inRecovery = false): void {
+    for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPage(page, attempts, acceptStale, inRecovery);
   }
 
-  private async loadPage(page: QuotePage, attempts: number, acceptStale: boolean): Promise<void> {
+  private async loadPage(page: QuotePage, attempts: number, acceptStale: boolean, inRecovery = false): Promise<void> {
     const asked = new Map(page.symbols.map((c) => [c, this.entries.get(c)] as const));
     const sameEntry = (c: SymbolCode) => asked.has(c) && asked.get(c) === this.entries.get(c);
     let quotes: Quote[];
     try {
       quotes = await page.quotes;
     } catch (e) {
-      const now = this.now();
-      if (shouldRetry(attempts, e, now)) {
-        const needsRetry = (c: SymbolCode) => sameEntry(c) && (this.needsQuote(c, acceptStale) || this.needsBackfill(c));
-        if (!page.symbols.some(needsRetry)) return;
-        this.after(retryDelay(attempts, e, now), () => {
-          const missing = page.symbols.filter(needsRetry);
-          if (missing.length > 0) this.load(missing, attempts + 1, acceptStale);
-        });
-        return;
-      }
-      if (isRecoverableQuoteError(e)) {
-        this.scheduleMissingRecovery(page.symbols, sameEntry, attempts, e, acceptStale, now);
-      }
+      this.scheduleRetry(page.symbols, sameEntry, attempts, e, acceptStale, inRecovery);
       return;
     }
     this.applyPolled(quotes, sameEntry, acceptStale);
-    this.scheduleMissingRecovery(page.symbols, sameEntry, attempts, null, acceptStale, this.now());
+    this.scheduleRetry(page.symbols, sameEntry, attempts, null, acceptStale, inRecovery);
   }
 
-  private scheduleMissingRecovery(
+  private scheduleRetry(
     symbols: readonly SymbolCode[],
     sameEntry: (code: SymbolCode) => boolean,
     attempts: number,
     error: unknown,
     acceptStale: boolean,
-    now: number,
+    inRecovery: boolean,
   ): void {
-    const needsEmpty = (c: SymbolCode) => sameEntry(c) && this.get(c).quote === undefined;
-    if (!symbols.some(needsEmpty)) return;
-    this.after(missingRecoveryDelayMs(attempts, error, now), () => {
-      const missing = symbols.filter(needsEmpty);
-      if (missing.length > 0) this.load(missing, attempts + 1, acceptStale);
+    const plan = nextQuoteRetryPlan(attempts, error, this.now(), inRecovery);
+    if (plan === null) return;
+    const needs = (c: SymbolCode) =>
+      sameEntry(c) && (plan.emptyOnly ? this.get(c).quote === undefined : this.needsQuote(c, acceptStale) || this.needsBackfill(c));
+    if (!symbols.some(needs)) return;
+    this.after(plan.delayMs, () => {
+      const missing = symbols.filter(needs);
+      if (missing.length > 0) this.load(missing, attempts + 1, acceptStale, plan.emptyOnly);
     });
   }
 
