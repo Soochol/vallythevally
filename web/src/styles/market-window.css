@@ -224,6 +224,7 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .mw-replay-strip[data-kind=none] { background:var(--warning-soft); color:var(--warning); }
 .mw-replay-strip[data-kind=live] { background:var(--raised); color:var(--text-2); font-weight:500; }
 .mw-replay-venue { margin-left:auto; }
+.mw-status-note { flex:none; white-space:nowrap; }
 .mw-replay-archive { flex:none; margin-left:auto; padding:0 var(--s1); border-radius:var(--r-pill); background:var(--warning-soft); color:var(--warning); font-size:var(--fs-row-sub); font-weight:600; line-height:var(--win-chip-h); white-space:nowrap; }
 .mw-status .mw-replay-archive, .br-now .mw-replay-archive { margin-left:0; }
 .mw-head { box-sizing:border-box; flex:none; display:flex; align-items:center; gap:var(--ctrl-gap-s); height:var(--mw-head-h, var(--win-head-h)); padding:0 var(--win-pad-xs); border-bottom:1px solid var(--line); background:var(--strip-bg, var(--surface)); font-size:var(--ctrl-fs-sub); font-variant-numeric:tabular-nums; min-width:0; overflow:hidden; }

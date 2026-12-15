@@ -112,6 +112,14 @@ export function ReplayStatusLine({
   return <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveText}>{trailing}</MarketStatusLine>;
 }
 
+export function ClosingBookNote({ text }: { readonly text: string }) {
+  return (
+    <span className="mw-status-note" data-testid="closing-book-note">
+      {text}
+    </span>
+  );
+}
+
 interface MarketFeedStatusBarProps {
   readonly testId: string;
   readonly feed: LadderFeedStatus;
@@ -120,6 +128,7 @@ interface MarketFeedStatusBarProps {
   readonly replayEnabled: boolean;
   readonly showVenueBadge?: boolean;
   readonly liveNotice?: string | null;
+  readonly closingNote?: string | null;
 }
 
 export function MarketFeedStatusBar({
@@ -130,9 +139,11 @@ export function MarketFeedStatusBar({
   replayEnabled,
   showVenueBadge = false,
   liveNotice = null,
+  closingNote = null,
 }: MarketFeedStatusBarProps) {
   const linkState = useKiwoomLinkStore((s) => s.status?.state ?? null);
   const reconnecting = replay.kind === "live" && linkState !== null && linkState !== "connected";
+  const note = closingNote === null ? null : <ClosingBookNote text={closingNote} />;
   return (
     <MarketStatusSlot testId={testId}>
       {hasFeedStatusAlert(feed, replay.kind) ? (
@@ -140,9 +151,11 @@ export function MarketFeedStatusBar({
       ) : reconnecting ? (
         <MarketStatusLine testId="feed-down" tone="warn" text="시세 다시 잇는 중" />
       ) : replayEnabled ? (
-        <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} />
+        <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} trailing={note} />
       ) : liveNotice !== null ? (
-        <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveNotice} />
+        <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveNotice}>{note}</MarketStatusLine>
+      ) : closingNote !== null ? (
+        <MarketStatusLine testId="closing-book" tone="info" text={closingNote} />
       ) : null}
     </MarketStatusSlot>
   );
@@ -153,9 +166,10 @@ interface BookStatusBarProps {
   readonly replay: ReplayStripView;
   readonly replayEnabled: boolean;
   readonly liveNotice?: string | null;
+  readonly closingNote?: string | null;
 }
 
-export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null }: BookStatusBarProps) {
+export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null, closingNote = null }: BookStatusBarProps) {
   return (
     <MarketFeedStatusBar
       testId="book-status-slot"
@@ -165,6 +179,7 @@ export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null }
       replayEnabled={replayEnabled}
       showVenueBadge
       liveNotice={liveNotice}
+      closingNote={closingNote}
     />
   );
 }

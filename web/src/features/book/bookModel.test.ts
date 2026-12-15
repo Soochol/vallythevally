@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import type { FeedBook } from "../../api/generated/FeedBook";
 import type { OrderBook } from "../../api/generated/OrderBook";
-import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, resumeAfterHours, resumeBook, stripTotals } from "./bookModel";
+import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
+import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, lastDepthUntil, resumeAfterHours, resumeBook, stripTotals, withClosingDepth } from "./bookModel";
 
 const snapshot: OrderBook = { symbol: "005930", asks: [{ price: 101, quantity: 10 }], bids: [{ price: 100, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null };
 const live = (asks: [number, number][], bids: [number, number][]): FeedBook => ({
@@ -341,4 +342,80 @@ test("resumeBook과 resumeAfterHours는 복귀 기준선을 snapshot 단계와 c
   expect(resumedAh).toEqual({ source: "snapshot", totals: { t: 200, askQty: 6000, bidQty: 0 } });
   expect(resumeAfterHours(resumedAh)).toBe(resumedAh);
   expect(resumeAfterHours(null)).toBeNull();
+});
+
+const zeroQuantity = (frame: FeedBook): FeedBook => ({
+  ...frame,
+  t: 2,
+  asks: frame.asks.map((level) => level && { price: level.price, qty: 0 }),
+  bids: frame.bids.map((level) => level && { price: level.price, qty: 0 }),
+  totalAskQty: 0,
+  totalBidQty: 0,
+});
+
+test("가격은 있고 잔량이 모두 0인 호가는 직전 실시간 호가의 단과 잔량과 총잔량을 덮지 않는다", () => {
+  const first = acceptLive(EMPTY_BOOK, { ...fullFrame(), t: 1_000 });
+  const zeroed = acceptLive(first, zeroQuantity(fullFrame()));
+  if (zeroed.phase !== "live" || first.phase !== "live") throw new Error("live");
+  expect(zeroed.view.asks.map((l) => l.quantity)).toEqual(first.view.asks.map((l) => l.quantity));
+  expect(zeroed.view.bids.map((l) => l.quantity)).toEqual(first.view.bids.map((l) => l.quantity));
+  expect([zeroed.view.totalAsk, zeroed.view.totalBid]).toEqual([5_500, 550]);
+  expect(zeroed.view.depthAt).toBe(1_000);
+  expect(zeroed.view.asks.every((l) => l.change === 0)).toBe(true);
+});
+
+test("한쪽만 잔량이 있는 호가는 잔량 있는 호가로 본다", () => {
+  const first = acceptLive(EMPTY_BOOK, { ...fullFrame(), t: 1_000 });
+  const oneSided = acceptLive(first, { ...zeroQuantity(fullFrame()), t: 1_005, bids: fullFrame().bids, totalBidQty: 550 });
+  if (oneSided.phase !== "live") throw new Error("live");
+  expect(oneSided.view.asks.every((l) => l.quantity === 0)).toBe(true);
+  expect(oneSided.view.bids.map((l) => l.quantity)).toEqual(fullFrame().bids.map((l) => l?.qty));
+  expect(oneSided.view.depthAt).toBe(1_005);
+});
+
+test("잔량이 모두 0인 조회 호가는 앞 실시간 호가를 덮지 않고 잔량 있는 새 호가가 오면 바뀐다", () => {
+  const first = acceptLive(EMPTY_BOOK, { ...fullFrame(), t: 1_000 });
+  const zeroSnapshot: OrderBook = { ...snapshot, asks: [{ price: 101, quantity: 0 }], bids: [{ price: 100, quantity: 0 }], totalAskQuantity: 0, totalBidQuantity: 0 };
+  const resumed = resumeBook(first);
+  const afterSnapshot = acceptSnapshot(resumed, zeroSnapshot, 1_010);
+  if (afterSnapshot.phase !== "snapshot") throw new Error("snapshot");
+  expect(afterSnapshot.view.asks.map((l) => l.quantity)).toEqual(fullFrame().asks.map((l) => l?.qty));
+  expect(afterSnapshot.view.depthAt).toBe(1_000);
+  const next = acceptLive(afterSnapshot, { ...live([[71_100, 7]], [[71_000, 9]]), t: 1_020 });
+  if (next.phase !== "live") throw new Error("live");
+  expect(next.view.asks.map((l) => l.quantity)).toEqual([7]);
+  expect(next.view.depthAt).toBe(1_020);
+});
+
+test("잔량이 있는 호가를 받은 적 없으면 depthAt이 없다", () => {
+  const zeroed = acceptLive(EMPTY_BOOK, zeroQuantity(fullFrame()));
+  if (zeroed.phase === "empty") throw new Error("shown");
+  expect(zeroed.view.depthAt).toBeUndefined();
+});
+
+const point = (t: number, asks: [number, number][], bids: [number, number][]): QuoteDepthPoint => ({ t, asks, bids });
+
+test("마감 호가 점은 기준 시각 이하에서 잔량이 있는 마지막 점이다", () => {
+  const points = [point(100, [[101, 5]], [[100, 6]]), point(160, [[101, 7]], [[100, 8]]), point(220, [[101, 0]], [[100, 0]]), point(280, [[101, 9]], [[100, 9]])];
+  expect(lastDepthUntil(points, 250)?.t).toBe(160);
+  expect(lastDepthUntil(points, 160)?.t).toBe(160);
+  expect(lastDepthUntil(points, 99)).toBeNull();
+  expect(lastDepthUntil([point(100, [], [])], 250)).toBeNull();
+});
+
+test("마감 호가 점은 빈 상태나 잔량 없는 호가를 채우고 총잔량은 단의 합이다", () => {
+  const closing = point(160, [[102, 4], [101, 5], [103, 0]], [[99, 3], [100, 6]]);
+  for (const state of [EMPTY_BOOK, acceptLive(EMPTY_BOOK, zeroQuantity(fullFrame()))]) {
+    const filled = withClosingDepth(state, closing);
+    if (filled.phase === "empty") throw new Error("shown");
+    expect(filled.view.asks.map((l) => [l.price, l.quantity])).toEqual([[101, 5], [102, 4]]);
+    expect(filled.view.bids.map((l) => [l.price, l.quantity])).toEqual([[100, 6], [99, 3]]);
+    expect([filled.view.totalAsk, filled.view.totalBid, filled.view.depthAt]).toEqual([9, 9, 160]);
+  }
+});
+
+test("마감 호가 점은 이미 받은 잔량 있는 호가를 덮지 않는다", () => {
+  const received = acceptLive(EMPTY_BOOK, fullFrame());
+  expect(withClosingDepth(received, point(160, [[101, 5]], [[100, 6]]))).toBe(received);
+  expect(withClosingDepth(EMPTY_BOOK, null)).toBe(EMPTY_BOOK);
 });

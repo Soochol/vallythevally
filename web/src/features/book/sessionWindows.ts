@@ -1,6 +1,7 @@
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
+import { kstDay, kstDayStart } from "../../lib/kst";
 import { isMarketOpen } from "../../lib/time";
 import { activeCallAuction, clockSec, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
 import { secondOfDay } from "../../feed/tradeTape";
@@ -35,6 +36,20 @@ function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number
   const second = secondOfDay(time);
   const index = ranges.findIndex((range) => second >= range.from && second < range.until);
   return index < 0 ? null : index;
+}
+
+export const CLOSING_BOOK_NOTE = "15:30 마감 호가";
+
+const REGULAR_CLOSE_SECOND = clockSec(15, 30);
+const CLOSE_MINUTE_SECONDS = 60;
+
+export const regularCloseOf = (time: UnixSeconds): UnixSeconds => kstDayStart(time) + REGULAR_CLOSE_SECOND;
+
+export const isAfterRegularClose = (now: UnixSeconds): boolean => secondOfDay(now) >= REGULAR_CLOSE_SECOND;
+
+export function closingBookNote(depthAt: UnixSeconds | undefined, now: UnixSeconds, nxtEnabled: boolean): string | null {
+  if (depthAt === undefined || nxtEnabled || kstDay(depthAt) !== kstDay(now) || !isAfterRegularClose(now)) return null;
+  return secondOfDay(depthAt) < REGULAR_CLOSE_SECOND + CLOSE_MINUTE_SECONDS ? CLOSING_BOOK_NOTE : null;
 }
 
 export function isRegularSession(time: UnixSeconds): boolean {

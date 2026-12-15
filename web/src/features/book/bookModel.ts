@@ -1,6 +1,7 @@
 import type { FeedBook } from "../../api/generated/FeedBook";
 import type { FeedAfterHoursTotals } from "../../api/generated/FeedAfterHoursTotals";
 import type { OrderBook } from "../../api/generated/OrderBook";
+import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
@@ -13,6 +14,7 @@ export interface BookView {
   readonly totalAsk: number;
   readonly totalBid: number;
   readonly expected: { readonly price: number; readonly qty: number } | null;
+  readonly depthAt?: UnixSeconds;
 }
 
 export type BookState =
@@ -53,6 +55,12 @@ function hasLevels(view: BookView): boolean {
   return view.asks.length > 0 || view.bids.length > 0;
 }
 
+const hasQuantity = (levels: readonly { readonly quantity: number }[]): boolean => levels.some((level) => level.quantity > 0);
+
+const hasDepth = (view: Pick<BookView, "asks" | "bids">): boolean => hasQuantity(view.asks) || hasQuantity(view.bids);
+
+const depthStamp = (view: Pick<BookView, "asks" | "bids">, at: UnixSeconds | null): UnixSeconds | undefined => (at !== null && hasDepth(view) ? at : undefined);
+
 function zeroChangeLevels(levels: readonly BookLevel[]): readonly BookLevel[] {
   return levels.every((level) => level.change === 0) ? levels : withChange(null, levels);
 }
@@ -64,8 +72,8 @@ function sameExpected(a: BookView["expected"], b: BookView["expected"]): boolean
 }
 
 function retainPreviousLevels(previous: BookView, next: BookView): BookView {
-  if (hasLevels(next)) return next;
-  if (!hasLevels(previous)) {
+  if (hasDepth(next)) return next;
+  if (!hasDepth(previous)) {
     return previous.t === next.t
       && previous.totalAsk === next.totalAsk
       && previous.totalBid === next.totalBid
@@ -85,6 +93,7 @@ function retainPreviousLevels(previous: BookView, next: BookView): BookView {
     totalAsk: previous.totalAsk,
     totalBid: previous.totalBid,
     expected: next.expected,
+    depthAt: previous.depthAt,
   };
 }
 
@@ -107,18 +116,21 @@ export function resumeBook(state: BookState): BookState {
 export function acceptSnapshot(state: BookState, book: OrderBook, fetchedAt: UnixSeconds | null = null): BookState {
   if (state.phase === "live") return state;
   const expected = book.expected && book.expected.price > 0 ? { price: book.expected.price, qty: book.expected.qty } : null;
+  const asks = withChange(null, book.asks);
+  const bids = withChange(null, book.bids);
   const next: BookView = {
-    asks: withChange(null, book.asks),
-    bids: withChange(null, book.bids),
+    asks,
+    bids,
     totalAsk: book.totalAskQuantity,
     totalBid: book.totalBidQuantity,
     expected,
     t: expected !== null ? snapshotTime(book.bookTime, fetchedAt) : null,
+    depthAt: depthStamp({ asks, bids }, snapshotTime(book.bookTime, fetchedAt)),
   };
   if (state.phase === "snapshot") {
     const view = retainPreviousLevels(state.view, next);
     if (view === state.view) return state;
-    const liveBaseline = hasLevels(next) ? false : state.liveBaseline === true;
+    const liveBaseline = hasDepth(next) ? false : state.liveBaseline === true;
     return { phase: "snapshot", view, liveBaseline };
   }
   return { phase: "snapshot", view: next, liveBaseline: false };
@@ -139,15 +151,18 @@ function keepingBlankedDepths(previous: readonly RawLevel[] | null, frame: FeedB
 
 export function acceptLive(state: BookState, book: FeedBook): BookState {
   const previousLive = state.phase === "live" || (state.phase === "snapshot" && state.liveBaseline === true) ? state.view : null;
+  const asks = withChange(previousLive?.asks ?? null, keepingBlankedDepths(previousLive?.asks ?? null, book.asks, 1));
+  const bids = withChange(previousLive?.bids ?? null, keepingBlankedDepths(previousLive?.bids ?? null, book.bids, -1));
   const next: BookView = {
     t: book.t,
-    asks: withChange(previousLive?.asks ?? null, keepingBlankedDepths(previousLive?.asks ?? null, book.asks, 1)),
-    bids: withChange(previousLive?.bids ?? null, keepingBlankedDepths(previousLive?.bids ?? null, book.bids, -1)),
+    asks,
+    bids,
     totalAsk: book.totalAskQty,
     totalBid: book.totalBidQty,
     expected: book.expected,
+    depthAt: depthStamp({ asks, bids }, book.t),
   };
-  if (!hasLevels(next)) {
+  if (!hasDepth(next)) {
     if (state.phase === "empty") return { phase: "snapshot", view: next, liveBaseline: false };
     const view = retainPreviousLevels(state.view, next);
     if (state.phase === "live") return view === state.view ? state : { phase: "live", view };
@@ -155,6 +170,43 @@ export function acceptLive(state: BookState, book: FeedBook): BookState {
     return view === state.view && Boolean(state.liveBaseline) === liveBaseline ? state : { phase: "snapshot", view, liveBaseline };
   }
   return { phase: "live", view: next };
+}
+
+const BEST_FIRST: Record<"ask" | "bid", (a: number, b: number) => number> = { ask: (a, b) => a - b, bid: (a, b) => b - a };
+
+function depthLevels(side: "ask" | "bid", raw: readonly (readonly [number, number])[]): BookLevel[] {
+  return raw
+    .filter(([price, quantity]) => price > 0 && quantity > 0)
+    .map(([price, quantity]) => ({ price, quantity, change: 0 }))
+    .sort((a, b) => BEST_FIRST[side](a.price, b.price));
+}
+
+export function lastDepthUntil(points: readonly QuoteDepthPoint[], until: UnixSeconds): QuoteDepthPoint | null {
+  let last: QuoteDepthPoint | null = null;
+  for (const point of points) {
+    const withDepth = point.asks.some(([, quantity]) => quantity > 0) || point.bids.some(([, quantity]) => quantity > 0);
+    if (withDepth && point.t <= until && (last === null || point.t > last.t)) last = point;
+  }
+  return last;
+}
+
+export function withClosingDepth(state: BookState, point: QuoteDepthPoint | null): BookState {
+  if (point === null || (state.phase !== "empty" && state.view.depthAt !== undefined)) return state;
+  const asks = depthLevels("ask", point.asks);
+  const bids = depthLevels("bid", point.bids);
+  const kept = state.phase === "empty" ? null : state.view;
+  return {
+    phase: "snapshot",
+    view: {
+      t: kept?.t ?? null,
+      asks,
+      bids,
+      totalAsk: asks.reduce((sum, level) => sum + level.quantity, 0),
+      totalBid: bids.reduce((sum, level) => sum + level.quantity, 0),
+      expected: kept?.expected ?? null,
+      depthAt: point.t,
+    },
+  };
 }
 
 export type AfterHoursState =

@@ -1,6 +1,6 @@
 import type { ReplayView } from "../book-replay/replay";
 import { formatClock } from "../market-window/format";
-import { FeedStatusLine, hasFeedStatusAlert, type LadderFeedStatus, MarketStatusLine, MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
+import { ClosingBookNote, FeedStatusLine, hasFeedStatusAlert, type LadderFeedStatus, MarketStatusLine, MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
 import type { OrderStatus, StatusTone } from "./statusText";
 import { UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { OrderDataProblem } from "./useOrderData";
@@ -13,12 +13,13 @@ interface Props {
   readonly dataProblem?: OrderDataProblem | null;
   readonly feed?: LadderFeedStatus | null;
   readonly replay?: ReplayView | null;
+  readonly closingNote?: string | null;
   readonly onUndo: (orderNo: string) => void;
   readonly onReconcile: () => void;
   readonly onDismiss: () => void;
 }
 
-export function OrderStatusBar({ status: reported, queued, blocked, engineChecks = false, dataProblem = null, feed = null, replay = null, onUndo, onReconcile, onDismiss }: Props) {
+export function OrderStatusBar({ status: reported, queued, blocked, engineChecks = false, dataProblem = null, feed = null, replay = null, closingNote = null, onUndo, onReconcile, onDismiss }: Props) {
   const status = engineChecks && !blocked && reported?.unknown === true ? null : reported;
   const unknown = blocked || status?.unknown === true;
   const shown = status !== null || queued > 0 || unknown;
@@ -48,7 +49,9 @@ export function OrderStatusBar({ status: reported, queued, blocked, engineChecks
       ) : feedAlert && feed !== null ? (
         <FeedStatusLine feed={feed} />
       ) : replay !== null ? (
-        <ReplayStatusLine view={replay} trailing={<span className="od-replay-lock">주문 잠금</span>} />
+        <ReplayStatusLine view={replay} trailing={<>{closingNote !== null && <ClosingBookNote text={closingNote} />}<span className="od-replay-lock">주문 잠금</span></>} />
+      ) : closingNote !== null ? (
+        <MarketStatusLine testId="closing-book" tone="info" text={closingNote} />
       ) : null}
     </MarketStatusSlot>
   );

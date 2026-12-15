@@ -9,6 +9,9 @@ import type { WindowId } from "../../layout/kinds";
 import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
+import { withClosingDepth } from "../book/bookModel";
+import { closingBookNote, isAfterRegularClose } from "../book/sessionWindows";
+import { useClosingDepth } from "../book/useClosingDepth";
 import { type BookFeed, useBookFeed } from "../book/useBookFeed";
 import type { ReplayView } from "../book-replay/replay";
 import { useBookReplay, useBookReplayEnabled, useBookReplayOrderLock } from "../book-replay/useBookReplay";
@@ -59,6 +62,7 @@ export interface LadderMarket extends ResolvedLadderMarket {
   readonly symbolInfo: SymbolInfo | undefined;
   readonly info: readonly InfoLine[];
   readonly downSince: number | null;
+  readonly closingNote: string | null;
 }
 
 export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGap: boolean, windowId?: WindowId): LadderMarket {
@@ -89,13 +93,18 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const viActive = vi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveClock, viActive);
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
+  const nxtUnsupported = symbolInfo?.nxtEnabled === false;
   const downSince = useFeedDownSince(feed.connected);
   const relayHidesExtras = useKeylessRelay();
+  const hasDepth = feed.book.phase !== "empty" && feed.book.view.depthAt !== undefined;
+  const closingDepth = useClosingDepth(code, venue, nowSeconds, liveEnabled && nxtUnsupported && isAfterRegularClose(nowSeconds) && !hasDepth);
+  const book = useMemo(() => withClosingDepth(feed.book, closingDepth), [feed.book, closingDepth]);
+  const closingNote = replay.kind === "live" && book.phase !== "empty" ? closingBookNote(book.view.depthAt, nowSeconds, symbolInfo?.nxtEnabled !== false) : null;
 
   const resolved = useMemo(
     () =>
       resolveLadderMarket({
-        book: feed.book,
+        book,
         afterHours: relayHidesExtras ? null : feed.afterHours,
         lastPrice: feed.lastPrice,
         previousClose: feed.previousClose,
@@ -110,7 +119,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
         nowSeconds,
         skipSpreadGap,
       }),
-    [feed.book, feed.afterHours, relayHidesExtras, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap],
+    [book, feed.afterHours, relayHidesExtras, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap],
   );
 
   const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
@@ -131,5 +140,6 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     symbolInfo,
     info,
     downSince,
+    closingNote,
   };
 }

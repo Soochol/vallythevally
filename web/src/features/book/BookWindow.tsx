@@ -148,6 +148,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         replay={replay}
         replayEnabled={market.replayEnabled}
         liveNotice={otherLinkTickReplay ? "실시간 · 다른 연동 색에서 틱 복기 중" : null}
+        closingNote={market.closingNote}
       />
     </div>
   );
