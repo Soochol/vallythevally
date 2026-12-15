@@ -109,6 +109,22 @@ test("호가주문창 스크롤 끝에서 고정 줄에 가려진 일반 칸이 
   await pollSavedModifies(api, LOWER);
 });
 
+test("빈 일반 줄이 고정 줄 밑에 가려져 있어도 상한가 줄에 끌어 놓으면 그 가격으로 정정한다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5)]);
+  const full = snapshot(BASE);
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, { ...full, asks: full.asks.slice(0, 3), bids: full.bids.slice(0, 3) });
+  await setOrderHeight(page, "380px");
+  const ladder = page.getByTestId("order-ladder");
+  await expect.poll(() => ladder.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(24);
+  await ladder.evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2); });
+  const target = await center(limitCell(win(page), "upper", "buy"));
+  const coveredEmpty = await win(page).locator(".mw-lr[data-empty]").evaluateAll((rows, y) => rows.filter((row) => { const box = row.getBoundingClientRect(); return box.top <= y && box.bottom > y; }).length, target.y);
+  expect(coveredEmpty).toBe(1);
+  await dragChip(page, chipAt(page, "buy", 70_000), target);
+  await pollSavedModifies(api, UPPER);
+});
+
 async function pollSavedModifies(api: ReturnType<typeof tradingApi>, price: number): Promise<void> {
   await expect.poll(() => writesTo(api, "modify").map((write) => [write.body.orderNo, write.body.price])).toEqual([["0000001", price]]);
 }

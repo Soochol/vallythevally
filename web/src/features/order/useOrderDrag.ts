@@ -43,9 +43,9 @@ const grown = (box: Box, by: number): Box => ({ left: box.left - by, right: box.
 function targetAt(geometry: LadderGeometry, origin: Box | null, start: Point, { x, y }: Point): DragTarget {
   if (origin && Math.hypot(x - start.x, y - start.y) <= SLIP_RADIUS_PX) return { kind: "origin" };
   if (boxContains(geometry.bounds, x, y)) {
-    if (blockedAt(geometry, x, y)) return { kind: "origin" };
     const resolved = orderCellIn(geometry, x, y);
-    return resolved === null ? { kind: "ladder" } : { kind: "cell", ...resolved };
+    if (resolved !== null) return { kind: "cell", ...resolved };
+    return { kind: blockedAt(geometry, x, y) ? "origin" : "ladder" };
   }
   return origin && boxContains(grown(origin, ORIGIN_HALO_PX), x, y) ? { kind: "origin" } : { kind: "outside" };
 }
