@@ -157,6 +157,7 @@ test("F17: WindowFrame과 DockGroup은 sourceWindow === id인 셀프 드래그�
           pressTab: () => {},
           contextTab: () => {},
           grabbed: null,
+          sorting: null,
         }}
         maximized={false}
         onToggleMaximize={() => {}}

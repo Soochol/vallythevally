@@ -4,7 +4,7 @@ import { moveRect, resizeRect, type Guides, type ResizeHandle } from "../../layo
 import { carryMove } from "../../layout/dock/carry";
 import { canDetach, detachedRect, detachWindow, floatRects, frontFloat, LAST_DOCKED_NOTICE, moveFloat } from "../../layout/dock/floats";
 import type { DockSpace } from "../../layout/dock/geometry";
-import { groupOfWindow } from "../../layout/dock/tree";
+import { findGroup, groupOfWindow } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import type { DockPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
@@ -12,8 +12,11 @@ import { touchWindow } from "../../stores/activeWindow";
 import { useSelectionStore } from "../../stores/selection";
 import { ladderDensity, useUiStore } from "../../stores/ui";
 import { commandAt, evaluateView, type DockCommand, type DockPlan } from "./dockCommands";
+import { reducesMotion } from "../../lib/motion";
 import { closeWindow } from "./manage";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
+import { dropAt, evaluateStrip, type StripDrop, type StripGrab } from "./tabStrip";
+import { contentX, readStripView, stripUnder, TAB_SCROLL_SELECTOR } from "./tabStripDom";
 import type { FrameBindings } from "./WindowFrame";
 import {
   applyArrowGeometry,
@@ -31,11 +34,27 @@ import {
 export type TabMenu = { window: WindowId; x: number; y: number };
 type Operation = { kind: "tab" } | { kind: "float-move"; rect: Rect } | { kind: "float-resize"; rect: Rect; handle: ResizeHandle };
 type ActiveDrag = { window: WindowId; operation: Operation };
-type Start = { pointer: number; window: WindowState; operation: Operation; point: Point; area: Area; dock: DockPlacement; saved: DockPlacement; expected: DockPlacement | null; session: number; topology: string; capture: HTMLElement };
-export type TabGrab = { window: WindowId; point: Point };
-type Outcome = { draft: DockPlacement; next: DockPlacement; preview: DockPlan; guides: Guides; atMinimum: boolean; grab: TabGrab | null };
+type Start = { pointer: number; window: WindowState; operation: Operation; point: Point; area: Area; dock: DockPlacement; saved: DockPlacement; expected: DockPlacement | null; session: number; topology: string; capture: HTMLElement; grip: number; tabWidth: number };
+export type TabGrab = { window: WindowId; point: Point; detachHint: boolean };
+export type StripLanding = { kind: "strip"; group: string; own: boolean; window: WindowId; width: number; label: string; refusal: string | null; drop: StripDrop };
+type Landing = { kind: "none" } | StripLanding | { kind: "area"; plan: Exclude<DockPlan, { kind: "unchanged" }> };
+type Outcome = { draft: DockPlacement; next: DockPlacement; landing: Landing; guides: Guides; atMinimum: boolean; grab: TabGrab | null };
+const NO_LANDING: Landing = { kind: "none" };
+const STRIP_SCROLL_SPEED = 600;
+const TAB_GLIDE_MS = 120;
+const FOLDED_ORDER_REASON = "자리가 좁아 접혀 들어온 탭과는 순서를 바꿀 수 없습니다";
 export const floatPanelId = (id: WindowId) => `float-panel-${id}`;
 export const focusTab = (id: WindowId) => requestAnimationFrame(() => focusWithoutActivation(document.getElementById(`window-tab-${id}`) ?? document.querySelector<HTMLElement>(`[data-window-header="${id}"]`)));
+
+function glideToPlace(window: WindowId, from: number) {
+  requestAnimationFrame(() => {
+    const tab = document.querySelector<HTMLElement>(`[data-tab-window="${window}"]`);
+    if (!tab || reducesMotion()) return;
+    const distance = from - tab.getBoundingClientRect().left;
+    if (Math.abs(distance) < 1) return;
+    tab.animate({ transform: [`translateX(${distance}px)`, "translateX(0)"] }, { duration: TAB_GLIDE_MS, easing: getComputedStyle(tab).getPropertyValue("--ease") });
+  });
+}
 
 function choose(id: WindowId) {
   touchWindow(id);
@@ -54,6 +73,8 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [menu, setMenu] = useState<TabMenu | null>(null);
   const dragging = activeDrag !== null;
+  const scrollGroup = outcome?.landing.kind === "strip" ? outcome.landing.group : null;
+  const scrollDirection = outcome?.landing.kind === "strip" ? outcome.landing.drop.scroll : 0;
   const dragCursor: GestureCursor | null = activeDrag
     ? activeDrag.operation.kind === "float-resize"
       ? RESIZE_CURSOR[activeDrag.operation.handle]
@@ -83,27 +104,40 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const room = current.current.space!;
     const area = start.operation.kind === "tab" ? workArea(root.current!.clientWidth, root.current!.clientHeight)! : start.area;
     const currentRoom = start.operation.kind === "tab" ? { ...room, area } : room;
-    const idle: Outcome = { draft: start.dock, next: start.saved, preview: { kind: "unchanged" }, guides: NO_GUIDES, atMinimum: false, grab: start.operation.kind === "tab" ? { window: start.window.id, point } : null };
-    if (start.operation.kind === "tab" && shift) {
-      const bounds = root.current!.getBoundingClientRect();
-      const rect = detachedRect(start.dock, start.window.id, currentRoom, area, { x: point.x - bounds.left, y: point.y - bounds.top })!;
-      const next = detachWindow(start.dock, start.window.id, rect);
-      return next === start.dock ? { ...idle, preview: { kind: "blocked", rect: toPx(rect, area), label: LAST_DOCKED_NOTICE } } : { ...idle, next: carryMove(start.saved, start.dock, next, start.window.id), preview: { kind: "change", dock: next, rect: toPx(rect, area), label: "띄우기" } };
-    }
-    let moved = idle;
+    const idle: Outcome = { draft: start.dock, next: start.saved, landing: NO_LANDING, guides: NO_GUIDES, atMinimum: false, grab: start.operation.kind === "tab" ? { window: start.window.id, point, detachHint: false } : null };
     if (start.operation.kind !== "tab") {
       const boxes = floatRects(start.dock, room.windows, start.area);
       const others = start.dock.floats.filter((float) => float.window !== start.window.id).map((float) => boxes[float.window]!);
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
       const result = start.operation.kind === "float-move" ? { ...moveRect(start.operation.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.operation.rect, start.operation.handle, offset, minWindowSize(start.window.kind, ladderDensity()), others, start.area);
       const next = moveFloat(frontFloat(start.dock, start.window.id), start.window.id, toRatio(result.rect, start.area));
-      moved = { ...idle, draft: next, next: carryMove(start.saved, start.dock, next, start.window.id), guides: result.guides, atMinimum: result.atMinimum };
-      if (shift || start.operation.kind === "float-resize") return moved;
+      return { ...idle, draft: next, next: carryMove(start.saved, start.dock, next, start.window.id), guides: result.guides, atMinimum: result.atMinimum };
     }
-    const command = commandAt(root.current!, start.dock, start.window.id, point, currentRoom, start.point);
+    if (shift) {
+      const bounds = root.current!.getBoundingClientRect();
+      const rect = detachedRect(start.dock, start.window.id, currentRoom, area, { x: point.x - bounds.left, y: point.y - bounds.top })!;
+      const next = detachWindow(start.dock, start.window.id, rect);
+      return next === start.dock ? { ...idle, landing: { kind: "area", plan: { kind: "blocked", rect: toPx(rect, area), label: LAST_DOCKED_NOTICE } } } : { ...idle, next: carryMove(start.saved, start.dock, next, start.window.id), landing: { kind: "area", plan: { kind: "change", dock: next, rect: toPx(rect, area), label: "띄우기" } } };
+    }
+    const source = groupOfWindow(start.dock.root, start.window.id);
+    const strip = stripUnder(root.current!, point);
+    const target = strip && findGroup(start.dock.root, strip.group);
+    if (strip && target && source) {
+      const own = target.id === source.id;
+      const view = readStripView(strip.scroller);
+      const grab: StripGrab = { window: start.window.id, width: start.tabWidth, pointer: contentX(strip.scroller, point.x), grip: start.grip };
+      const dropped = evaluateStrip(view, grab);
+      const planned = evaluateView({ saved: start.saved, drawn: start.dock }, { kind: "tab", window: start.window.id, group: target.id, at: dropped.at }, currentRoom);
+      const changes = planned.plan.kind === "change";
+      const from = source.tabs.indexOf(start.window.id);
+      const drop = own && !changes ? dropAt(view, grab, from) : dropped;
+      const refusal = own && !changes && dropped.at !== from ? FOLDED_ORDER_REASON : null;
+      return { ...idle, next: changes ? planned.next : start.saved, landing: { kind: "strip", group: target.id, own, window: start.window.id, width: start.tabWidth, label: refusal ?? (own ? "탭 순서 바꾸기" : "이 묶음에 탭으로 넣기"), refusal, drop }, grab: own ? null : idle.grab };
+    }
+    const command = commandAt(root.current!, start.dock, start.window.id, point, currentRoom);
     const planned = command ? evaluateView({ saved: start.saved, drawn: start.dock }, command, currentRoom) : null;
-    const preview = planned?.plan ?? idle.preview;
-    return { ...moved, preview, next: preview.kind === "change" && planned ? planned.next : preview.kind === "blocked" ? start.saved : moved.next };
+    const landing: Landing = planned && planned.plan.kind !== "unchanged" ? { kind: "area", plan: planned.plan } : NO_LANDING;
+    return { ...idle, landing, next: planned?.plan.kind === "change" ? planned.next : idle.next, grab: { window: start.window.id, point, detachHint: canDetach(start.dock, start.window.id) } };
   };
 
   const gesture = usePointerGesture<Start>({
@@ -121,6 +155,8 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       setMenu(null);
     },
     onFinish(start, reason) {
+      const lifted = document.querySelector<HTMLElement>("[data-lifted]");
+      if (lifted) glideToPlace(start.window.id, lifted.getBoundingClientRect().left);
       setOutcome(null);
       setActiveDrag(null);
       if (reason === "cancel") focusTab(start.window.id);
@@ -129,7 +165,8 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       if (!accepted) return;
       const result = wasDragging ? evaluate(start, point, shift) : null;
       if (result) {
-        if (result.preview.kind === "blocked") useSelectionStore.getState().showToast(result.preview.label, { tone: "warning" });
+        if (result.landing.kind === "area" && result.landing.plan.kind === "blocked") useSelectionStore.getState().showToast(result.landing.plan.label, { tone: "warning" });
+        if (result.landing.kind === "strip" && result.landing.refusal) useSelectionStore.getState().showToast(result.landing.refusal, { tone: "warning" });
         if (result.next !== start.saved) useLayoutStore.getState().commitDock({ session: start.session, expected: start.expected, next: result.next });
         if (result.atMinimum) minimumWindowNotice(start.window);
         if (start.operation.kind !== "tab" || result.next !== start.saved) choose(start.window.id);
@@ -154,6 +191,24 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
   };
 
   useEffect(() => {
+    if (scrollDirection === 0 || scrollGroup === null) return;
+    const scroller = document.querySelector<HTMLElement>(`[data-dock-group="${scrollGroup}"] ${TAB_SCROLL_SELECTOR}`);
+    if (!scroller) return;
+    let frame = 0;
+    let last: number | null = null;
+    const tick = (now: number) => {
+      const active = gesture.current();
+      if (active.kind !== "dragging") return;
+      scroller.scrollLeft += scrollDirection * STRIP_SCROLL_SPEED * ((now - (last ?? now)) / 1000);
+      last = now;
+      setOutcome(evaluate(active.start, active.point, active.shift));
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [scrollDirection, scrollGroup]);
+
+  useEffect(() => {
     const active = gesture.current();
     if (active.kind !== "idle" && !valid(active.start)) gesture.cancel();
     else if (active.kind === "dragging" && active.start.operation.kind === "tab") setOutcome(evaluate(active.start, active.point, active.shift));
@@ -167,10 +222,11 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const state = useLayoutStore.getState();
     if (!area || (state.layout.placement.dock !== null && state.layout.placement.dock !== saved)) return;
     const capture = operation.kind === "tab" ? root.current! : event.currentTarget;
-    const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, dock, saved, expected: state.layout.placement.dock, area, session: state.session, topology: topologyOf(state.layout.windows), capture };
+    const tab = operation.kind === "tab" ? event.currentTarget.parentElement : null;
+    const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, dock, saved, expected: state.layout.placement.dock, area, session: state.session, topology: topologyOf(state.layout.windows), capture, grip: tab ? event.clientX - tab.getBoundingClientRect().left : 0, tabWidth: tab?.offsetWidth ?? 0 };
     focusWithoutActivation(event.currentTarget);
     gesture.begin(start);
-    if (operation.kind !== "tab") { choose(window.id); setOutcome({ draft: frontFloat(dock, window.id), next: saved, preview: { kind: "unchanged" }, guides: NO_GUIDES, atMinimum: false, grab: null }); }
+    if (operation.kind !== "tab") { choose(window.id); setOutcome({ draft: frontFloat(dock, window.id), next: saved, landing: NO_LANDING, guides: NO_GUIDES, atMinimum: false, grab: null }); }
   };
   const openMenu = (window: WindowId, x: number, y: number) => {
     focusWithoutActivation(document.getElementById(`window-tab-${window}`));
@@ -194,6 +250,10 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     if (!enabled || !space || !area || (state.layout.placement.dock !== null && state.layout.placement.dock !== saved)) return;
     const rect = detachedRect(dock, window, space, area);
     if (rect && state.commitDock({ session: state.session, expected: state.layout.placement.dock, next: detachWindow(saved, window, rect) })) { choose(window); focusTab(window); }
+  };
+  const duplicate = (window: WindowId) => {
+    const copy = useLayoutStore.getState().duplicateWindow(window);
+    if (copy) { choose(copy); focusTab(copy); }
   };
   const lostCapture = (event: PointerEvent<HTMLElement>) => gesture.lostCapture(event.pointerId);
   const floatBindings = (window: WindowState): FrameBindings => {
@@ -236,7 +296,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       resize: (handle) => (event) => { if (rect) press(event, window, { kind: "float-resize", rect, handle }); },
     };
   };
-  return { grab: outcome?.grab ?? null, grabbed: outcome?.grab?.window ?? null, shown: outcome?.draft ?? dock, guides: outcome?.guides ?? NO_GUIDES, dragging, dragCursor, activeResize, preview: outcome?.preview ?? null, menu, setMenu, execute, detach, canDetach: (window: WindowId) => canDetach(dock, window), plan: (command: DockCommand): DockPlan => (space ? evaluateView({ saved, drawn: dock }, command, space).plan : { kind: "unchanged" }), floatBindings, pressTab: (event: PointerEvent<HTMLButtonElement>, id: WindowId) => { const window = windows.find((window) => window.id === id); if (window) press(event, window, { kind: "tab" }); }, contextTab, keyTab, selectTab, lostCapture };
+  return { grab: outcome?.grab ?? null, grabbed: outcome?.grab?.window ?? null, shown: outcome?.draft ?? dock, guides: outcome?.guides ?? NO_GUIDES, dragging, dragCursor, activeResize, preview: outcome?.landing.kind === "area" ? outcome.landing.plan : null, sorting: outcome?.landing.kind === "strip" ? outcome.landing : null, landingLabel: outcome?.landing.kind === "area" ? outcome.landing.plan.label : outcome?.landing.kind === "strip" ? outcome.landing.label : "", menu, setMenu, detach, duplicate, canDetach: (window: WindowId) => canDetach(dock, window), floatBindings, pressTab: (event: PointerEvent<HTMLButtonElement>, id: WindowId) => { const window = windows.find((window) => window.id === id); if (window) press(event, window, { kind: "tab" }); }, contextTab, keyTab, selectTab, lostCapture };
 }
 
 export type DockInteraction = ReturnType<typeof useDockInteraction>;

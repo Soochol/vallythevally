@@ -575,16 +575,75 @@ test("복제는 창별 상태(목록, 조건식, 고정 종목)도 옮기고 복
   expect(find("watchlist")).toMatchObject({ list: "L-등락" });
 });
 
-test("복제는 차트와 지표와 없는 창과 떠 있는 창에서는 아무것도 하지 않는다", () => {
-  state().showWindow("indicators");
+test("복제는 없는 창과 떠 있는 창에서는 아무것도 하지 않는다", () => {
   const before = arrangement();
-  expect(state().duplicateWindow(firstChart().id)).toBeNull();
-  expect(state().duplicateWindow(windowId("indicators"))).toBeNull();
   expect(state().duplicateWindow(windowId("nope"))).toBeNull();
   expect(arrangement()).toEqual(before);
   const dock = fittedDock(state().layout);
   state().setDock(detachWindow(dock, windowId("watchlist"), { x: 10, y: 10, w: 300, h: 300 }));
   expect(state().duplicateWindow(windowId("watchlist"))).toBeNull();
+});
+
+const tabsOfChartGroup = (id: WindowId) => groupOfWindow(state().layout.placement.dock!.root, id)!;
+
+test("차트 복제는 종목·봉 주기·차트 설정·연동 색을 옮긴 새 차트를 그 탭 바로 오른쪽에 놓고 고르며 한 번 되돌리면 사라진다", () => {
+  const settings = { ...SAVED_CHART_BASE_SETTINGS, style: "line" as const };
+  const source = { ...chart("src", "b", "000660", "W"), chartSettings: settings, settingsByPeriod: { W: extractPeriodSettings(settings) } } satisfies ChartWindowState;
+  const layout = structuredClone(DEFAULT_LAYOUT);
+  layout.windows = [source, ...layout.windows.filter((w) => w.kind !== "chart")];
+  layout.placement = { v: 1, dock: null, canvas: null };
+  useLayoutStore.setState({ layout });
+  state().openWindow("trades", groupOfWindow(fittedDock(state().layout).root, windowId("src"))!.id);
+  const group = () => tabsOfChartGroup(windowId("src"));
+  const stepsBefore = state().steps.length;
+  const copyId = state().duplicateWindow(windowId("src"))!;
+  const copy = chartWindow(state().layout, copyId);
+  expect(copyId).not.toBe("src");
+  expect(copy).toEqual({ ...source, id: copyId });
+  expect(copy.chartSettings).toEqual(settings);
+  expect(group().tabs.slice(group().tabs.indexOf(windowId("src")), group().tabs.indexOf(windowId("src")) + 2)).toEqual(["src", copyId]);
+  expect(group().active).toBe(copyId);
+  expect(state().steps).toHaveLength(stepsBefore + 1);
+  state().undoArrangement();
+  expect(state().layout.windows.some((w) => w.id === copyId)).toBe(false);
+  expect(group().tabs).not.toContain(copyId);
+});
+
+test("잠긴 차트의 복제본은 잠기고 잠기지 않은 차트의 복제본은 잠기지 않는다", () => {
+  const source = firstChart().id;
+  expect(state().duplicateWindow(source)).not.toBeNull();
+  expect(state().lockedWindows).toEqual([]);
+  useLayoutStore.setState({ lockedWindows: [source] });
+  const locked = state().duplicateWindow(source)!;
+  expect(state().lockedWindows).toEqual([source, locked]);
+});
+
+test("차트가 8개이면 복제는 거절하고 아무것도 바꾸지 않는다", () => {
+  while (chartWindows(state().layout).length < 8) expect(state().addChart(firstChart().id, room)).not.toBeNull();
+  const before = arrangement();
+  expect(state().duplicateWindow(firstChart().id)).toBeNull();
+  expect(arrangement()).toEqual(before);
+});
+
+test("창이 50개이면 차트 복제는 거절하고 아무것도 바꾸지 않는다", () => {
+  fillWithTrades();
+  const before = arrangement();
+  expect(state().duplicateWindow(firstChart().id)).toBeNull();
+  expect(arrangement()).toEqual(before);
+});
+
+test("지표는 하나만 둘 수 있어 복제를 거절한다", () => {
+  state().showWindow("indicators");
+  const before = arrangement();
+  expect(state().duplicateWindow(windowId("indicators"))).toBeNull();
+  expect(arrangement()).toEqual(before);
+});
+
+test("계좌 모아보기는 하나만 둘 수 있어 복제를 거절한다", () => {
+  state().showWindow("portfolio");
+  const before = arrangement();
+  expect(state().duplicateWindow(windowId("portfolio"))).toBeNull();
+  expect(arrangement()).toEqual(before);
 });
 
 test("같은 종류가 둘 이상인 창 이름에는 차트를 포함해 창 목록 순서의 번호가 붙는다", () => {

@@ -37,6 +37,7 @@ import { fitDock, type WindowList } from "../layout/dock/fit";
 import type { Size } from "../layout/dock/geometry";
 import { placeBeside } from "../layout/dock/split";
 import { findGroup, groupOfWindow, putTab, selectTab } from "../layout/dock/tree";
+import { duplicateRefusal } from "../layout/duplicate";
 import { canCreateWindow, isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowRef } from "../layout/kinds";
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
@@ -411,16 +412,16 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       return id;
     },
     duplicateWindow: (window) => {
-      const { layout } = get();
+      const { layout, lockedWindows } = get();
       const source = layout.windows.find((w) => w.id === window);
-      if (!source || source.kind === "chart" || !canCreateWindow(source.kind) || canvasActive() || layout.windows.length >= MAX_WINDOWS) return null;
-      if (layout.windows.filter((w) => w.kind === source.kind).length >= WINDOW_KINDS[source.kind].maxCount) return null;
+      if (!source || !canCreateWindow(source.kind) || canvasActive() || duplicateRefusal(layout.windows, source)) return null;
       const dock = fittedDock(layout);
       const group = groupOfWindow(dock.root, window);
       if (!group) return null;
-      const id = freeWindowId(layout.windows, source.kind);
+      const id = source.kind === "chart" ? freeChartId(layout.windows) : freeWindowId(layout.windows, source.kind);
       arrangeDock([...layout.windows, { ...source, id }], putTab(dock, id, group.id, group.tabs.indexOf(window) + 1));
-      reclaimWindowId(layout.id, id);
+      if (source.kind !== "chart") reclaimWindowId(layout.id, id);
+      else if (lockedWindows.includes(window)) set((s) => ({ lockedWindows: [...s.lockedWindows, id] }));
       return id;
     },
     addChart: (from, room, targetGroup, options) => {

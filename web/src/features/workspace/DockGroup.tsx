@@ -137,7 +137,7 @@ const TAB_KEYS: Record<string, (index: number, count: number) => number> = {
   End: (_index, count) => count - 1,
 };
 
-export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: Pick<DockInteraction, "selectTab" | "keyTab" | "pressTab" | "contextTab" | "grabbed">; maximized: boolean; onToggleMaximize(): void }) {
+export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: Pick<DockInteraction, "selectTab" | "keyTab" | "pressTab" | "contextTab" | "grabbed" | "sorting">; maximized: boolean; onToggleMaximize(): void }) {
   const groupWindows = useLayoutStore(
     useShallow((s) => group.tabs.map((tab) => s.layout.windows.find((w) => w.id === tab) ?? null)),
   );
@@ -148,7 +148,11 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   const strip = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const stripOverflow = useStripOverflow(strip, group.tabs.join(" "));
+  const sorting = interaction.sorting?.group === group.id ? interaction.sorting : null;
+  const sortingNow = useRef(false);
+  sortingNow.current = sorting !== null;
   useLayoutEffect(() => {
+    if (sortingNow.current) return;
     const selected = strip.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]');
     if (selected) revealTab(selected);
   }, [group.active, group.tabs.length, stripOverflow.overflowing]);
@@ -204,15 +208,18 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
       <div className="dock-tabs" onDoubleClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest("button, .link-dot, [popover]")) onToggleMaximize(); }}>
         <div className="dock-tabs-lead">
           <div className="dock-tab-viewport" data-hidden-before={stripOverflow.hiddenBefore ? "" : undefined} data-hidden-after={stripOverflow.hiddenAfter ? "" : undefined}>
-            <div ref={strip} role="tablist" aria-label={`창 묶음 ${number}`} className="dock-tab-scroll">
+            <div ref={strip} role="tablist" aria-label={`창 묶음 ${number}`} className="dock-tab-scroll" data-tab-scroll="" data-sorting={sorting ? "" : undefined}>
+              {sorting && <span aria-hidden="true" data-tab-slot="" className="dock-tab-slot" style={{ width: sorting.drop.slot.width, transform: `translateX(${sorting.drop.slot.left}px)` }} />}
               {group.tabs.map((tab, tabIndex) => {
                 const window = groupWindows[tabIndex] ?? null;
                 if (!window) return null;
                 const selected = tab === group.active;
                 const canDropTab = isSymbolDropKind(window.kind);
+                const lifted = sorting !== null && sorting.own && sorting.window === tab;
+                const offset = sorting && (lifted ? sorting.drop.lift : sorting.drop.shifts.get(tab));
                 const tabDropActive = dragPayload !== null && dragPayload.sourceWindow !== tab && dragTarget?.surface === "tab" && dragTarget.windowId === tab;
                 return (
-                  <span key={tab} className="dock-tab-group" data-selected={selected ? "" : undefined} data-active-cell={tab === activeCell ? "" : undefined} data-grabbed={tab === interaction.grabbed ? "" : undefined}
+                  <span key={tab} className="dock-tab-group" data-tab-window={tab} data-lifted={lifted ? "" : undefined} style={offset === null || offset === undefined ? undefined : { transform: `translateX(${offset}px)` }} data-selected={selected ? "" : undefined} data-active-cell={tab === activeCell ? "" : undefined} data-grabbed={tab === interaction.grabbed ? "" : undefined}
                     data-symbol-drop-target={tabDropActive ? "" : undefined}
                     onDragOver={canDropTab ? (event) => {
                       if (!canDropDraggedSymbol(event.dataTransfer, tab)) return;
@@ -245,6 +252,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
                   </span>
                 );
               })}
+              {sorting && !sorting.own && <span aria-hidden="true" data-tab-tail="" className="dock-tab-tail" style={{ width: sorting.width }} />}
             </div>
           </div>
           <AddWindowMenu targetGroup={group.id} />
