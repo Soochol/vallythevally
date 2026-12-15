@@ -21,7 +21,7 @@ import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { useFeedDownSince } from "../market-window/feedStatus";
-import { recordFeedGap } from "../../feed/lossGate";
+import { type FeedGapCause, recordFeedGap } from "../../feed/lossGate";
 import { priceTone } from "../market-window/PriceLadder";
 import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
@@ -76,8 +76,8 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
     }
     let sawRow = false;
     const gaps = {
-      open: (at: number) => {
-        if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at }));
+      open: (at: number, cause: FeedGapCause) => {
+        if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at, cause }));
       },
     };
     const stopWatch = marketSocket.watch((connection) => setSocketOpen(connection.socket === "open"));
@@ -190,7 +190,7 @@ const Table = memo(function Table({
         <div ref={windowed.list} className="pg-rows" style={windowed.spacing}>
           {visible.slice(windowed.range.start, windowed.range.end).map((line) =>
             line.kind === "gap" ? (
-              <div key={line.key} className="pg-gap" role="row" data-testid="program-gap" title={`${line.time} 끊김 · 연결이 끊겼다 이어진 사이는 비어 있습니다`}>
+              <div key={line.key} className="pg-gap" role="row" data-testid="program-gap" data-cause={line.cause} title={`${line.time} 끊김 · 연결이 끊겼다 이어진 사이는 비어 있습니다`}>
                 <span className="pg-gap-label">{line.time} 끊김<span className="pg-gap-detail"> · 이 사이 비어 있음</span></span>
               </div>
             ) : (

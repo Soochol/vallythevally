@@ -174,8 +174,8 @@ describe("허브 경로", () => {
     expect(got).toEqual([
       { type: "feed_subscribed", sub: "hub1", kind: "trades" },
       { type: "feed_trades", sub: "hub1", seq: 2, trades: [legacyTrade(print(70_002, "buy"), "krx")] },
-      { type: "feed_link", sub: "hub1", live: false, at: 5 },
-      { type: "resync" },
+      { type: "feed_link", sub: "hub1", live: false, at: 5, cause: "source_interrupted" },
+      { type: "resync", cause: "snapshot_resync" },
       { type: "sub_error", sub: "hub1", code: "realtime_limit" },
     ]);
     stop();
@@ -227,7 +227,7 @@ describe("허브 경로", () => {
       { type: "feed_subscribed", sub: "p1", kind: "program" },
       { type: "feed_program", sub: "p1", row: legacyProgramRow(row(11, 7)) },
       { type: "feed_program", sub: "p1", row: legacyProgramRow(row(12, 9)) },
-      { type: "resync" },
+      { type: "resync", cause: "snapshot_resync" },
       { type: "sub_error", sub: "p1", code: "bad_request" },
     ]);
     stop();
@@ -290,9 +290,35 @@ describe("허브 경로", () => {
     sub.handler({ type: "link", stream: TRADES, live: false, atMs: 12_900, reason: "connection_limit" });
     sub.handler({ type: "subscribed", stream: TRADES });
     expect(got).toEqual([
-      { type: "feed_link", sub: "c1", live: false, at: 12, reason: "connection_limit" },
+      { type: "feed_link", sub: "c1", live: false, at: 12, reason: "connection_limit", cause: "source_interrupted" },
       { type: "feed_subscribed", sub: "c1", kind: "trades" },
-      { type: "resync" },
+      { type: "resync", cause: "source_interrupted" },
+    ]);
+  });
+
+  test("link cause는 feed_link와 재구독 resync에 그대로 이어지고 스냅샷 재동기화는 snapshot_resync를 낸다", () => {
+    const { feed, subs } = fakeFeed();
+    const got: FeedEvent[] = [];
+    hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "trades", venue: "krx" }, "cause1", (event) => got.push(event));
+    const sub = subs[0]!;
+    const frame = (kind: "snapshot" | "delta", sequence: number) =>
+      sub.handler({ type: "frame", stream: TRADES, frame: { kind, venue: "krx", symbol: 1, sequence, body: { channel: "trades", data: [print(70_000 + sequence, "buy")] } } });
+    sub.handler({ type: "subscribed", stream: TRADES });
+    frame("snapshot", 1);
+    sub.handler({ type: "link", stream: TRADES, live: false, atMs: 10_000, cause: "socket_close" });
+    sub.handler({ type: "subscribed", stream: TRADES });
+    frame("snapshot", 2);
+    sub.handler({ type: "link", stream: TRADES, live: false, atMs: 11_000, cause: "source_interrupted" });
+    sub.handler({ type: "link", stream: TRADES, live: true, atMs: 12_000 });
+    frame("snapshot", 3);
+    expect(got).toEqual([
+      { type: "feed_subscribed", sub: "cause1", kind: "trades" },
+      { type: "feed_link", sub: "cause1", live: false, at: 10, cause: "socket_close" },
+      { type: "feed_subscribed", sub: "cause1", kind: "trades" },
+      { type: "resync", cause: "socket_close" },
+      { type: "feed_link", sub: "cause1", live: false, at: 11, cause: "source_interrupted" },
+      { type: "feed_link", sub: "cause1", live: true, at: 12 },
+      { type: "resync", cause: "snapshot_resync" },
     ]);
   });
 });

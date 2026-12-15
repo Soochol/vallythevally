@@ -126,8 +126,10 @@ test("끊김과 이어짐은 목록에 구분 줄 하나로 보이고 최소 금
   scenario.live.emit({ type: "feed_link", sub, live: false, at: at("10:00:10") });
   await expect(page.getByTestId("trade-gap")).toHaveCount(1);
   await expect(page.getByTestId("trade-gap")).toContainText("끊김 10:00:10");
+  await expect(page.getByTestId("trade-gap")).toHaveAttribute("data-cause", "source_interrupted");
   scenario.live.emit({ type: "feed_link", sub, live: true, at: at("10:00:40") });
   await expect(page.getByTestId("trade-gap")).toHaveText("끊김 10:00:10 → 이어짐 10:00:40");
+  await expect(page.getByTestId("trade-gap")).toHaveAttribute("data-cause", "source_interrupted");
   await expect(page.getByTestId("trade-gap")).toHaveCount(1);
 
   await page.getByTestId("trades-settings-button").click();

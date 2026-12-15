@@ -1,5 +1,6 @@
 import type { FeedProgramRow } from "../../api/generated/FeedProgramRow";
 import type { ProgramTradePoint } from "../../api/generated/ProgramTradePoint";
+import type { FeedGapCause } from "../../feed/protocol";
 import { formatKstClockSeconds } from "../../lib/time";
 
 const WON_PER_MILLION_WON = 1_000_000;
@@ -30,7 +31,9 @@ export interface ProgramRow {
   readonly sellQty: number;
 }
 
-export type ProgramLine = { readonly kind: "row"; readonly row: ProgramRow } | { readonly kind: "gap"; readonly key: string; readonly time: string };
+export type ProgramLine =
+  | { readonly kind: "row"; readonly row: ProgramRow }
+  | { readonly kind: "gap"; readonly key: string; readonly time: string; readonly cause?: FeedGapCause };
 
 export function liveRow(row: FeedProgramRow, sequence: number): ProgramRow {
   return {
@@ -140,7 +143,9 @@ export function isHistoryFresherThanLive(
   return history.at(-1)!.time > live.latest.time;
 }
 
-export type ProgramLiveAction = { readonly type: "row"; readonly row: FeedProgramRow } | { readonly type: "gap"; readonly at: number };
+export type ProgramLiveAction =
+  | { readonly type: "row"; readonly row: FeedProgramRow }
+  | { readonly type: "gap"; readonly at: number; readonly cause?: FeedGapCause };
 
 function downsampleMinMax(values: readonly number[], maxPoints: number): number[] {
   const n = values.length;
@@ -172,7 +177,9 @@ function downsampleMinMax(values: readonly number[], maxPoints: number): number[
 export function reduceProgramLive(state: ProgramLiveState, action: ProgramLiveAction): ProgramLiveState {
   if (action.type === "gap") {
     if (state.lines.at(-1)?.kind === "gap") return state;
-    const gap: ProgramLine = { kind: "gap", key: `gap-${state.sequence}`, time: formatKstClockSeconds(action.at) };
+    const gap: ProgramLine = action.cause === undefined
+      ? { kind: "gap", key: `gap-${state.sequence}`, time: formatKstClockSeconds(action.at) }
+      : { kind: "gap", key: `gap-${state.sequence}`, time: formatKstClockSeconds(action.at), cause: action.cause };
     const overflowed = state.lines.length >= MAX_LIVE_PROGRAM_LINES;
     const nextLines = overflowed
       ? [...state.lines.slice(-(MAX_LIVE_PROGRAM_LINES - 1)), gap]

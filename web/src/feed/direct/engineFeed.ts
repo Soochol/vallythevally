@@ -119,7 +119,7 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
     stream.cache = null;
     stream.producer?.close();
     stream.producer = null;
-    this.broadcast(stream, { type: "link", stream: stream.ref, live: false, atMs: this.deps.now() });
+    this.broadcast(stream, { type: "link", stream: stream.ref, live: false, atMs: this.deps.now(), cause: "source_interrupted" });
   }
 
   private catchUp(stream: Stream, handler: (event: HubEvent) => void): void {

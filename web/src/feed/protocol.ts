@@ -20,11 +20,13 @@ export type HubFrameKind = FrameKind | "cache";
 
 export type HubFrame = Omit<FeedFrame, "kind"> & { readonly kind: HubFrameKind };
 
+export type FeedGapCause = "socket_close" | "source_interrupted" | "snapshot_resync";
+
 export type HubEvent =
   | { readonly type: "subscribed"; readonly stream: StreamRef }
   | { readonly type: "frame"; readonly stream: StreamRef; readonly frame: HubFrame }
   | { readonly type: "rejected"; readonly stream: StreamRef; readonly reason: FeedRejectReason }
-  | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number; readonly reason?: FeedCloseReason };
+  | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number; readonly reason?: FeedCloseReason; readonly cause?: FeedGapCause };
 
 export type TabMessage =
   | { readonly type: "state"; readonly visible: boolean; readonly wants: readonly StreamRef[] }

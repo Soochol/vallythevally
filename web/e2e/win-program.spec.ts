@@ -106,6 +106,7 @@ test("연결이 끊겼다 이어지면 실시간 행 사이에 끊김 줄이 생
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:03:00", 20, 8, 200) }));
   await expect(page.getByTestId("program-gap")).toHaveCount(1);
   await expect(page.getByTestId("program-gap")).toContainText("09:02:00");
+  await expect(page.getByTestId("program-gap")).toHaveAttribute("data-cause", "source_interrupted");
   await expect(rowsOf(page)).toHaveCount(3);
 });
 

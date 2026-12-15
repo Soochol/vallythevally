@@ -8,7 +8,7 @@ import { getJson } from "../../api/http";
 import type { MarketSocketLike } from "../../feed/marketSocket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useFeedDownSince } from "../market-window/feedStatus";
-import { recordFeedGap } from "../../feed/lossGate";
+import { type FeedGapCause, recordFeedGap } from "../../feed/lossGate";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "../../feed/tradeTape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
@@ -99,7 +99,7 @@ export function useTradeTape(
       setDownReason(null);
     }
     const gaps = {
-      open: (at: number) => dispatch({ type: "link", live: false, at }),
+      open: (at: number, cause: FeedGapCause) => dispatch({ type: "link", live: false, at, cause }),
       close: (at: number) => dispatch({ type: "link", live: true, at }),
     };
     const stopWatch = socket.watch?.((connection) => setSocketOpen(connection.socket === "open"));
