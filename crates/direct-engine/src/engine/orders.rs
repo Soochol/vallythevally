@@ -325,10 +325,12 @@ impl Engine {
     }
 
     fn on_order_accepted(&mut self, now_ms: i64, sent: Outbound, order_no: OrderNo, out: &mut Vec<Output>) {
-        if matches!(sent.api, OutboundApi::Kis(KisTradingApiId::CreditBuy | KisTradingApiId::CreditSell))
+        if !sent.revoked
+            && matches!(sent.api, OutboundApi::Kis(KisTradingApiId::CreditBuy | KisTradingApiId::CreditSell))
             && let Some(entry) = self.keys.get_mut(&sent.key)
         {
             entry.kis_credit_orders.insert(order_no.clone());
+            self.spoil_open_listings(sent.key, Some(&order_no));
         }
         let placed_symbol = self.book.record(&sent.idempotency).and_then(|record| match &record.command {
             OrderCommand::Place { symbol, .. } => Some(symbol.clone()),
