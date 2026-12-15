@@ -1,14 +1,10 @@
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import { PRICE_LIMIT_REFRESHES_KST } from "./serverClock";
-import { DAY_SECONDS, KST_OFFSET_SECONDS, kstIsoDate } from "../lib/kst";
+import { kstIsoDate } from "../lib/kst";
+import { secondOfKstDay } from "../lib/marketSession";
 
-export interface FundamentalsFreshness {
-  readonly epoch: string;
-  readonly limitsUsable: boolean;
-}
+const refreshesPassed = (now: UnixSeconds): number => PRICE_LIMIT_REFRESHES_KST.filter((at) => secondOfKstDay(now) >= at).length;
 
-export function fundamentalsFreshness(nowSeconds: UnixSeconds, receivedForEpoch: boolean): FundamentalsFreshness {
-  const secondOfDay = (((nowSeconds + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
-  const refreshes = PRICE_LIMIT_REFRESHES_KST.filter((at) => secondOfDay >= at).length;
-  return { epoch: `${kstIsoDate(nowSeconds)}/${refreshes}`, limitsUsable: refreshes > 0 && receivedForEpoch };
-}
+export const fundamentalsEpoch = (now: UnixSeconds): string => `${kstIsoDate(now)}/${refreshesPassed(now)}`;
+
+export const limitsUsable = (now: UnixSeconds, receivedForEpoch: boolean): boolean => receivedForEpoch && refreshesPassed(now) > 0;
