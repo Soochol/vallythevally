@@ -18,6 +18,7 @@ mod tests;
 
 pub use auth::{Access, GateCause, IssuePause, KiwoomError, Shown};
 pub use queue::{GateReport, GateView, MinuteUsage, PathGateReport, TrUsage, Usage};
+use auth::IssueRun;
 use dispatch::{queue_gone, report_counters, run, tick_upstream};
 use queue::{DedupeKey, Dispatch, Gate, Pacing, Queue, RateWindows, SendWindow};
 #[cfg(any(test, feature = "testing"))]
@@ -315,10 +316,11 @@ impl KiwoomRest {
             return Some(refusal);
         }
         self.halted().or_else(|| {
-            if !auth.needs_issue(now) {
+            let q = self.inner.lock();
+            if q.issue != IssueRun::Idle || !auth.needs_issue(now) {
                 return None;
             }
-            self.stopped(Endpoint::ISSUE)
+            q.stopped(Endpoint::ISSUE)
                 .or_else(|| Some(KiwoomError::Gated { until: auth.issue_blocked_until(now)?, cause: GateCause::IssueInterval }))
         })
     }
