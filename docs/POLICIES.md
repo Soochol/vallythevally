@@ -88,6 +88,7 @@
 
 ### 5.2 공개 모드(키 없는 사용자) 데이터 제공 & 한도
 - **전 창 열람 허용**: 키 없는 사용자도 공용 조회 풀 + 수집 파일 + 시세 허브(`WHALE:ALL` 고래 창 포함) 기반으로 차트·호가·체결·프로그램·거래원·시초 전·체결 매트릭스·관심종목 현재가·고래 창을 열람할 수 있습니다. 주문 가능 여부는 [ADR 0088](adr/0088-registered-accounts-are-always-orderable-and-the-order-switch-is-removed.md)을 따릅니다.
+- **실시간 현재가 경로**: 공개 모드 관심종목·히트맵 현재가는 되풀이 REST 조회 없이 처음 값만 `/api/quotes`로 한 번 받고(`/api/heatmap/board`도 열 때 한 번만 조회), 실시간 갱신은 직결 WS(`quote`)나 허브 WS(`quote`·`index`)로만 받습니다. 키 사용자의 직결 엔진이 끊기면 같은 줄이 허브로 넘어가고, 다시 붙으면 직결로 돌아옵니다. 실시간 자리를 받지 못한 줄은 처음 받은 값만 보이며, 키 사용자는 "실시간 자리 없음", 키 없는 사용자는 "실시간 아님"을 표시합니다([ADR 0091](adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md)).
 - **수집기·공용 자료 및 스크리너**:
   - 장중 5초 `daily-micro-live` 오버레이(`LIVE_MICRO_EVERY = 5s`)로 장중 프로그램·고래·VI 미시 열을 보강합니다.
   - 동시호가·VI 예상체결은 허브 세션 보드(`ExpectedHistoryBoard`)와 수집기 `0H` 백필(`GET /api/symbols/{code}/expected-history`)로 복원합니다(ADR 0067).

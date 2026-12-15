@@ -585,7 +585,7 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 등록 자리(200개)를 받지 못해 처음 받은 값에 머문 관심종목 줄. 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(200개)을 넘은 종목도 이렇게 보이고, 현재가를 주기적으로 조회한다. 화면에 이 문구로 보인다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+실시간 자리를 받지 못해 처음 받은 값에 머문 관심종목 줄. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(200개)을 넘은 종목, 또는 실시간 경로가 없는 종목이 되풀이 조회 없이 처음 값만 보이고 화면에 "실시간 아님"으로 표시된다. 키 사용자가 직결 자리와 허브 보충을 모두 받지 못한 줄은 "실시간 자리 없음"으로 표시한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md)).
 _Avoid_: 지연, 오래된 값, 폴링
 
 **지표 종류**:
