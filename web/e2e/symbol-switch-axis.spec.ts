@@ -106,55 +106,27 @@ async function switchSymbolRecorded(page: Page, scenario: Scenario, nextPrice: n
 
 const distinct = <T>(values: T[]): T[] => [...new Set(values)];
 
+const AXIS_WIDTH = 80;
+
 for (const axis of ["right", "left"] as const) {
-  test(`가격대가 같은 종목으로 바꾸면 지표 패널(${axis} 축)이 있어도 축 폭과 봉 자리가 내내 그대로다`, async ({ page, scenario }) => {
+  test(`종목을 바꿔도 지표 패널(${axis} 축)의 축 폭과 봉 자리가 내내 그대로다`, async ({ page, scenario }) => {
     await openFirst(page, scenario, { first: 180_000, next: 180_000 }, macdOn(axis));
     const frames = await switchSymbolRecorded(page, scenario, 180_000);
     expect(frames.some((frame) => frame.bars === 0)).toBe(true);
-    expect(distinct(frames.map((frame) => `${frame.leftWidth}/${frame.rightWidth}`))).toHaveLength(1);
+    expect(distinct(frames.map((frame) => `${frame.leftWidth}/${frame.rightWidth}`))).toEqual([`${axis === "left" ? AXIS_WIDTH : 0}/${AXIS_WIDTH}`]);
     expect(distinct(frames.filter((frame) => frame.bars > 0).map((frame) => frame.lastBarX))).toHaveLength(1);
   });
 }
 
-test("축이 더 넓어야 하는 비싼 종목으로 바꾸면 새 봉을 처음 그릴 때부터 넓은 축으로 그린다", async ({ page, scenario }) => {
-  await openFirst(page, scenario, { first: 5_000, next: 1_200_000 }, []);
-  const frames = await switchSymbolRecorded(page, scenario, 1_200_000);
-  const next = frames.slice(frames.findLastIndex((frame) => frame.bars === 0) + 1);
-  expect(next.length).toBeGreaterThan(0);
-  expect(next[0]!.rightWidth).toBeGreaterThan(frames[0]!.rightWidth);
-  expect(distinct(next.map((frame) => frame.rightWidth))).toHaveLength(1);
-  expect(distinct(next.map((frame) => frame.lastBarX))).toHaveLength(1);
-});
-
-test("지표 패널 글자가 가격보다 넓은 축을 요구해도 봉과 지표를 처음부터 같은 폭으로 함께 그린다", async ({ page, scenario }) => {
-  await openFirst(page, scenario, { first: 5_000, next: 1_200_000 }, OSCILLATORS);
-  const frames = await switchSymbolRecorded(page, scenario, 1_200_000);
-  const drawn = frames.slice(frames.findLastIndex((frame) => frame.bars === 0) + 1);
-  expect(drawn.length).toBeGreaterThan(0);
-  expect(drawn.every((frame) => frame.indicatorsDrawn)).toBe(true);
-  expect(drawn[0]!.rightWidth).toBeGreaterThan(frames[0]!.rightWidth);
-  expect(frames.filter((frame) => frame.rightWidth % 8 !== 0)).toEqual([]);
-  expect(distinct(drawn.map((frame) => frame.rightWidth))).toHaveLength(1);
-  expect(distinct(drawn.map((frame) => frame.lastBarX))).toHaveLength(1);
-});
-
-test("비싼 종목에서 싼 종목으로 바꾸면 불러오는 동안은 폭을 지키고 새 봉을 처음 그릴 때 좁은 축으로 맞춘다", async ({ page, scenario }) => {
-  await openFirst(page, scenario, { first: 1_200_000, next: 5_000 }, []);
-  const frames = await switchSymbolRecorded(page, scenario, 5_000);
-  const firstNext = frames.findLastIndex((frame) => frame.bars === 0) + 1;
-  const loading = frames.slice(0, firstNext);
-  const next = frames.slice(firstNext);
-  expect(distinct(loading.map((frame) => frame.rightWidth))).toEqual([frames[0]!.rightWidth]);
-  expect(next[0]!.rightWidth).toBe(72);
-  expect(distinct(next.map((frame) => frame.rightWidth))).toEqual([72]);
-  expect(distinct(next.map((frame) => frame.lastBarX))).toHaveLength(1);
-});
-
-test("지표 패널이 있어도 비싼 종목에서 싼 종목으로 바꾸면 봉을 처음 그릴 때 한 번에 좁은 축으로 맞춘다", async ({ page, scenario }) => {
-  await openFirst(page, scenario, { first: 1_200_000, next: 5_000 }, OSCILLATORS);
-  const frames = await switchSymbolRecorded(page, scenario, 5_000);
-  const next = frames.slice(frames.findLastIndex((frame) => frame.bars === 0) + 1);
-  expect(next[0]!.rightWidth).toBeLessThan(frames[0]!.rightWidth);
-  expect(distinct(next.map((frame) => frame.rightWidth))).toHaveLength(1);
-  expect(distinct(next.map((frame) => frame.lastBarX))).toHaveLength(1);
-});
+for (const [name, indicators] of [["지표 없이", []], ["지표 패널 넷과 함께", OSCILLATORS]] as const) {
+  for (const [first, next] of [[5_000, 1_200_000], [1_200_000, 5_000], [5_000, 12_000_000]] as const) {
+    test(`${name} ${first.toLocaleString("en-US")}원 종목에서 ${next.toLocaleString("en-US")}원 종목으로 바꿔도 경계선과 봉이 움직이지 않는다`, async ({ page, scenario }) => {
+      await openFirst(page, scenario, { first, next }, [...indicators]);
+      const frames = await switchSymbolRecorded(page, scenario, next);
+      expect(frames.some((frame) => frame.bars === 0)).toBe(true);
+      expect(distinct(frames.map((frame) => frame.rightWidth))).toEqual([AXIS_WIDTH]);
+      expect(distinct(frames.filter((frame) => frame.bars > 0).map((frame) => frame.lastBarX))).toHaveLength(1);
+      expect(frames.at(-1)!.indicatorsDrawn).toBe(true);
+    });
+  }
+}

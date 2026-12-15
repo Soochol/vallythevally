@@ -62,8 +62,8 @@ async function assertDrawing(page: Page, errors: string[]) {
   const paints = await page.evaluate(() => window.axisPaints);
   await page.setViewportSize({ width: 1439, height: 900 });
   await expect.poll(() => page.evaluate(() => window.axisPaints)).toBeGreaterThan(paints);
-  await expect.poll(() => page.evaluate(() => window.chartProbe.chart.panes().map((pane) => pane.priceScale("right").width()))).toEqual(await page.evaluate(() => window.chartProbe.chart.panes().map(() => 72)));
-  await expect.poll(() => page.evaluate(() => window.axisTexts().filter((axis) => axis.width === 72 && axis.texts.length > 0).length)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.chartProbe.chart.panes().map((pane) => pane.priceScale("right").width()))).toEqual(await page.evaluate(() => window.chartProbe.chart.panes().map(() => 80)));
+  await expect.poll(() => page.evaluate(() => window.axisTexts().filter((axis) => axis.width === 80 && axis.texts.length > 0).length)).toBeGreaterThan(0);
   await expect(chartOf(cell(page))).not.toHaveAttribute("data-bar-count", "0");
   expect(errors).toEqual([]);
 }
@@ -81,7 +81,7 @@ for (const [label, name, lines, period] of [
   ["매출액", "매출액", 1, "Y"],
 ] as const) test.describe(label, () => {
   test.use({ clockStart: period === "Y" ? "20171231120000" : "20261109100030" });
-  test(`${label} 추가 뒤 오류 없이 차트를 계속 그리고 축 폭 72px를 유지한다`, async ({ page, scenario }) => {
+  test(`${label} 추가 뒤 오류 없이 차트를 계속 그리고 축 폭 80px를 유지한다`, async ({ page, scenario }) => {
     const errors = await open(page, scenario, period);
     const before = await plotted(page);
     await addIndicator(page, label, name);
@@ -90,7 +90,7 @@ for (const [label, name, lines, period] of [
   });
 });
 
-test("비교 종목 추가 뒤 오류 없이 차트를 계속 그리고 축 폭 72px를 유지한다", async ({ page, scenario }) => {
+test("비교 종목 추가 뒤 오류 없이 차트를 계속 그리고 축 폭 80px를 유지한다", async ({ page, scenario }) => {
   const errors = await open(page, scenario);
   const before = await plotted(page);
   const dialog = await openCompare(page);
@@ -102,19 +102,19 @@ test("비교 종목 추가 뒤 오류 없이 차트를 계속 그리고 축 폭 
   await assertDrawing(page, errors);
 });
 
-const AXIS_WIDTH_STEPS = [72, 80, 88];
-const axisLabels = (page: Page, pane: number) => page.evaluate(([index, steps]) => window.axisTexts().filter((axis) => steps!.includes(axis.width as number))[index as number]?.texts.map((label) => label.text) ?? [], [pane, AXIS_WIDTH_STEPS] as const);
+const AXIS_WIDTH = 80;
+const NARROW_AXIS_WIDTH = 76;
+const axisLabels = (page: Page, pane: number) => page.evaluate(([index, width]) => window.axisTexts().filter((axis) => axis.width === width)[index]?.texts.map((label) => label.text) ?? [], [pane, AXIS_WIDTH] as const);
 
 test.describe("축 표기 규칙", () => {
-  test("100만 원대 가격축은 글자를 줄이지 않고 축 폭을 넓혀 쉼표 숫자로 보이고 축 폭 안에 든다", async ({ page, scenario }) => {
+  test("100만 원대 가격축은 글자도 축 폭도 바꾸지 않고 쉼표 숫자로 보이고 축 폭 안에 든다", async ({ page, scenario }) => {
     const errors = await open(page, scenario, "D", (daysAgo) => ({ price: 1_160_000 - daysAgo * 2000, volume: 1000000 }));
     await expect.poll(() => axisLabels(page, 0).then((labels) => labels.length)).toBeGreaterThan(2);
-    const axis = () => page.evaluate((steps) => window.axisTexts().find((candidate) => steps.includes(candidate.width)), AXIS_WIDTH_STEPS);
+    const axis = () => page.evaluate((fixed) => window.axisTexts().find((candidate) => candidate.width === fixed), AXIS_WIDTH);
     const texts = async () => (await axis())?.texts ?? [];
     await expect.poll(async () => (await texts()).every((label) => /^[\d,]+$/.test(label.text))).toBe(true);
     const labels = await texts();
     const width = (await axis())!.width;
-    expect(width).toBeGreaterThan(72);
     for (const label of labels) {
       expect(label.text).toMatch(/^\d{1,3}(,\d{3})+$/);
       expect(label.text).not.toMatch(/[만KMBT]/);
@@ -187,8 +187,7 @@ type RegressionAxes = ReturnType<Window["axisTexts"]>;
 function assertRegressionAxes(axes: RegressionAxes) {
   expect(axes.length).toBeGreaterThan(0);
   for (const axis of axes) {
-    expect(axis.width).toBeGreaterThanOrEqual(72);
-    expect(axis.width % 8).toBe(0);
+    expect([AXIS_WIDTH, NARROW_AXIS_WIDTH]).toContain(axis.width);
     const labels = axis.texts.toSorted((a, b) => a.y - b.y);
     for (const label of labels) expect(label.x + label.width).toBeLessThanOrEqual(axis.width);
     for (let i = 1; i < labels.length; i++) {

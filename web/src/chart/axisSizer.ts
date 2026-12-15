@@ -10,9 +10,8 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import type { Period } from "../api/generated/Period";
-import { isIndexCode } from "../lib/symbol";
 import { formatBarTime, formatTickMark, fromChartTime, isIntraday } from "../lib/time";
-import { AXIS_WIDTH, axisPriceFormat, priceAxisWidth, snapAxisWidth, type AxisGeometry } from "./axisFormat";
+import { AXIS_WIDTH, axisPriceFormat, NARROW_AXIS_WIDTH, type AxisGeometry } from "./axisFormat";
 import type { AxisLabelCache } from "./axisLabelCache";
 import type { CellView } from "./chartTypes";
 import type { IndicatorLayer } from "./indicators/layer";
@@ -44,18 +43,11 @@ export interface AxisSizerHost {
 export class AxisSizer {
   private readonly narrowMedia: MediaQueryList;
   narrow: boolean;
-  private rightAxisFloor = 0;
-  private leftAxisFloor = 0;
-  private axisFloorsDirty = false;
-  private refitsOnNextBars = false;
   private leftAxisVisible = false;
-  private lastAxisCeil: number | null = null;
-  private lastAxisFontSize: number | null = null;
 
   private readonly onNarrowChange = (): void => {
     this.narrow = this.narrowMedia.matches;
     this.host.markPaneLayoutDirty();
-    this.resetAxisFloors();
     this.applyAxisWidth();
     this.host.scheduleFrame();
   };
@@ -93,7 +85,7 @@ export class AxisSizer {
   priceAxisGeometry(percent = false): AxisGeometry {
     return {
       fontSize: () => this.host.chart().options().layout.fontSize,
-      width: () => this.rightAxisWidth(),
+      width: () => this.axisWidth(),
       formatted: () => this.host.axisLabels().record(this.host.main().api.getPane()),
       failed: (error) => this.host.axisLabels().failed(this.host.main().api.getPane(), error),
       toCoordinate: (value) => {
@@ -105,41 +97,8 @@ export class AxisSizer {
     };
   }
 
-  private readonly snapWidth = (width: number): number => snapAxisWidth(width, this.baseAxisWidth());
-
-  private baseAxisWidth(): number {
-    return this.narrow ? 52 : AXIS_WIDTH;
-  }
-
-  private rightAxisWidth(): number {
-    return Math.max(this.baseAxisWidth(), this.rightAxisFloor);
-  }
-
-  private leftAxisMinWidth(): number {
-    return Math.max(this.baseAxisWidth(), this.leftAxisFloor);
-  }
-
-  resetAxisFloors(): void {
-    this.rightAxisFloor = 0;
-    this.leftAxisFloor = 0;
-    this.axisFloorsDirty = true;
-    this.refitsOnNextBars = false;
-    this.lastAxisCeil = null;
-    this.lastAxisFontSize = null;
-  }
-
-  get awaitsBars(): boolean {
-    return this.refitsOnNextBars;
-  }
-
-  refitOnNextBars(): void {
-    this.refitsOnNextBars = true;
-  }
-
-  barsDrawn(indicatorsSettled: boolean): void {
-    if (!this.refitsOnNextBars) return;
-    this.refitsOnNextBars = false;
-    if (indicatorsSettled) this.resetAxisFloors();
+  private axisWidth(): number {
+    return this.narrow ? NARROW_AXIS_WIDTH : AXIS_WIDTH;
   }
 
   leftAxisWidth(): number {
@@ -149,21 +108,19 @@ export class AxisSizer {
     } catch {
       this.host.markPaneLayoutDirty();
       this.host.scheduleFrame();
-      return this.leftAxisMinWidth();
+      return this.axisWidth();
     }
   }
 
   applyAxisWidth(): void {
     const chart = this.host.chart();
-    const rightWidth = this.rightAxisWidth();
-    const rightChanged = chart.options().rightPriceScale.minimumWidth !== rightWidth;
-    const leftChanged = this.leftAxisVisible && chart.options().leftPriceScale.minimumWidth !== this.leftAxisMinWidth();
-    if (!rightChanged && !leftChanged) return;
+    const fixedWidth = this.axisWidth();
+    if (chart.options().rightPriceScale.fixedWidth === fixedWidth) return;
     this.host.markPaneLayoutDirty();
     const keepInitial = this.host.initialRangeHeld();
     this.host.withDataGuard(() => {
-      if (rightChanged) chart.priceScale("right").applyOptions({ minimumWidth: rightWidth });
-      if (leftChanged) this.syncLeftPriceScale();
+      chart.priceScale("right").applyOptions({ fixedWidth });
+      this.syncLeftPriceScale();
       if (keepInitial) this.host.refitInitialRange();
     });
   }
@@ -172,10 +129,9 @@ export class AxisSizer {
     const visible = this.host.indicators().usesLeftAxis();
     const changed = visible !== this.leftAxisVisible;
     this.leftAxisVisible = visible;
-    if (!visible) this.leftAxisFloor = 0;
     const options = {
       visible,
-      minimumWidth: this.leftAxisMinWidth(),
+      fixedWidth: this.axisWidth(),
       alignLabels: true,
       entireTextOnly: true,
       borderColor: this.host.tokens().line,
@@ -216,8 +172,8 @@ export class AxisSizer {
         horzLines: { visible: view?.settings.showHorzGrid ?? true, color: t.gridH },
       },
       crosshair: { mode: CrosshairMode.Normal, vertLine: crossLine, horzLine: crossLine },
-      leftPriceScale: { visible: this.leftAxisVisible, minimumWidth: this.leftAxisMinWidth(), snapWidth: this.snapWidth, alignLabels: true, entireTextOnly: true, borderColor: t.line },
-      rightPriceScale: { minimumWidth: this.rightAxisWidth(), snapWidth: this.snapWidth, alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN } },
+      leftPriceScale: { visible: this.leftAxisVisible, fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line },
+      rightPriceScale: { fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN } },
       timeScale: {
         borderColor: t.line,
         ...(includeRightOffset ? { rightOffset: this.rightOffset() } : {}),
@@ -232,50 +188,6 @@ export class AxisSizer {
         timeFormatter: (time: Time) => formatBarTime(fromChartTime(time as UTCTimestamp), period),
       },
     };
-  }
-
-  fitAxisWidth(): void {
-    const base = this.baseAxisWidth();
-    const resetting = this.axisFloorsDirty;
-    this.axisFloorsDirty = false;
-    let nextRight = Math.max(base, this.rightAxisFloor);
-    const chart = this.host.chart();
-    if (!resetting) {
-      const actualRight = chart.priceScale("right").width();
-      if (actualRight > nextRight) nextRight = this.snapWidth(actualRight);
-    }
-
-    const view = this.host.view();
-    const range = view && shownScale(view.settings) !== "percent" ? this.host.main().api.priceScale().getVisibleRange() : null;
-    const maxPrice = range ? Math.max(Math.abs(range.from), Math.abs(range.to)) : Number.NaN;
-    if (Number.isFinite(maxPrice)) {
-      const ceil = Math.ceil(maxPrice);
-      const fontSize = this.host.tokens().fontSize;
-      if (ceil !== this.lastAxisCeil || fontSize !== this.lastAxisFontSize) {
-        this.lastAxisCeil = ceil;
-        this.lastAxisFontSize = fontSize;
-        const priceNeeded = priceAxisWidth(maxPrice, fontSize, view !== null && isIndexCode(view.symbol));
-        if (!this.narrow || priceNeeded > AXIS_WIDTH) {
-          nextRight = Math.max(nextRight, priceNeeded);
-        }
-      }
-    } else {
-      this.lastAxisCeil = null;
-    }
-
-    if (nextRight > this.rightAxisFloor) this.rightAxisFloor = nextRight;
-
-    if (this.leftAxisVisible) {
-      let nextLeft = Math.max(base, this.leftAxisFloor);
-      if (!resetting) {
-        const actualLeft = this.leftAxisWidth();
-        if (actualLeft > nextLeft) nextLeft = this.snapWidth(actualLeft);
-      }
-      if (nextLeft > this.leftAxisFloor) this.leftAxisFloor = nextLeft;
-    }
-
-    this.applyAxisWidth();
-    if (resetting) this.host.scheduleFrame();
   }
 
   plotLeftOffset(): number {
