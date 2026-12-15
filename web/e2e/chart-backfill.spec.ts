@@ -84,6 +84,7 @@ test("줌아웃하면 비는 만큼 과거 봉을 이어 받아 왼쪽 빈 곳�
   const olderLimits = serve(scenario, history(6000));
   await open(page, FIRST_PAGE);
   await zoomOutTo(page, ZOOMED_BARS);
+  await expect.poll(() => olderLimits.length).toBeGreaterThan(0);
   await expect.poll(() => spareScreens(page)).toBeGreaterThanOrEqual(1);
   await expect(page.getByText(LOADING)).toHaveCount(0);
   await expect
