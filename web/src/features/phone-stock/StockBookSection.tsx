@@ -12,11 +12,12 @@ import { useVenue } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { type BookView, stripTotals } from "../book/bookModel";
 import { useBookFeed } from "../book/useBookFeed";
+import { useClosingBook } from "../book/useClosingDepth";
 import { useBookReplay, useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { resolveLadderMarket } from "../market-window/ladderMarket";
-import { MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
+import { ClosingBookNote, MarketStatusLine, MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
 import { useShownVenue } from "../market-window/useShownVenue";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -110,9 +111,19 @@ function StockBookContent({
   const viActive = krxVi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveBookEnabled || replay.kind === "past", liveBookEnabled && viActive);
   const nxtEnabled = info?.nxtEnabled === true;
+  const { book, closingNote } = useClosingBook({
+    code,
+    venue,
+    book: feed.book,
+    closingDepth: feed.closingDepth,
+    nowSeconds,
+    nxtEnabled: info?.nxtEnabled,
+    fetchEnabled: liveBookEnabled,
+    showNote: replay.kind === "live",
+  });
   const fundamentals = useFundamentals(code).data;
   const market = resolveLadderMarket({
-    book: feed.book,
+    book,
     afterHours: feed.afterHours,
     lastPrice: feed.lastPrice,
     previousClose: feed.previousClose,
@@ -161,9 +172,18 @@ function StockBookContent({
         auctionState={auctionState}
       />
 
-      {replayEnabled && (
+      {(replayEnabled || closingNote !== null) && (
         <MarketStatusSlot testId="phone-book-status-slot">
-          <ReplayStatusLine view={replay} subject="호가" showVenueBadge />
+          {replayEnabled ? (
+            <ReplayStatusLine
+              view={replay}
+              subject="호가"
+              showVenueBadge
+              trailing={closingNote === null ? null : <ClosingBookNote text={closingNote} />}
+            />
+          ) : (
+            <MarketStatusLine testId="closing-book" tone="info" text={closingNote} />
+          )}
         </MarketStatusSlot>
       )}
     </div>

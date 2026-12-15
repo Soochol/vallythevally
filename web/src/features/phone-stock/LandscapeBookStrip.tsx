@@ -1,8 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { useSymbolInfo } from "../../api/queries";
+import { useMarketSessionSeconds } from "../../api/serverClock";
 import { direction, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
+import { InfoIcon } from "../../ui/icons";
 import { useBookFeed } from "../book/useBookFeed";
+import { useClosingBook } from "../book/useClosingDepth";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { useShownVenue } from "../market-window/useShownVenue";
@@ -29,6 +33,18 @@ export function LandscapeBookStrip({
   const venue = useShownVenue(code);
   const enabled = !isIndex && liveActive && beforeConnect === null;
   const feed = useBookFeed(code, venue, null, enabled);
+  const info = useSymbolInfo(code).data;
+  const nowSeconds = useMarketSessionSeconds(enabled, false);
+  const { book, closingNote } = useClosingBook({
+    code,
+    venue,
+    book: feed.book,
+    closingDepth: feed.closingDepth,
+    nowSeconds,
+    nxtEnabled: info?.nxtEnabled,
+    fetchEnabled: enabled,
+    showNote: true,
+  });
 
   if (isIndex || beforeConnect !== null) {
     return (
@@ -42,7 +58,7 @@ export function LandscapeBookStrip({
     );
   }
 
-  const view = feed.book.phase === "empty" ? null : feed.book.view;
+  const view = book.phase === "empty" ? null : book.view;
   if (view === null) {
     return (
       <aside
@@ -69,6 +85,12 @@ export function LandscapeBookStrip({
       data-testid="phone-stock-landscape-book"
       className="phone-stock-land-book num"
     >
+      {closingNote !== null && (
+        <div className="phone-stock-land-book-note" role="status" data-testid="phone-land-closing-book">
+          <InfoIcon size={12} />
+          <span>{closingNote}</span>
+        </div>
+      )}
       <div className="phone-stock-land-book-list">
         {asks.map((level) => (
           <StripRow
