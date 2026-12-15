@@ -15,6 +15,7 @@ const TAG_BOOK = 1;
 const TAG_PROGRAM = 2;
 const TAG_BROKERS = 3;
 const TAG_QUOTE = 4;
+const TAG_INDEX = 5;
 
 const MAX_U16 = 0xffff;
 
@@ -30,6 +31,7 @@ const TRADE_FLAGS_MASK = 0x03;
 const BOOK_LEVEL_BYTES = 12;
 const PROGRAM_ROW_BYTES = 77;
 const QUOTE_STATE_BYTES = 45;
+const INDEX_STATE_BYTES = 25;
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -84,6 +86,12 @@ class WireReader {
 
   u32(): number {
     const value = this.view.getUint32(this.at, true);
+    this.at += 4;
+    return value;
+  }
+
+  i32(): number {
+    const value = this.view.getInt32(this.at, true);
     this.at += 4;
     return value;
   }
@@ -189,6 +197,15 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
         if (VENUES[venue] === undefined) return null;
         r.at += QUOTE_STATE_BYTES - 1;
         coalesceKey = `quote|${symbol}|${venue}`;
+        break;
+      }
+      case TAG_INDEX: {
+        if (!r.has(INDEX_STATE_BYTES)) return null;
+        r.at += 12;
+        const hasChange = r.u8();
+        if (hasChange > 1) return null;
+        r.at += 12;
+        coalesceKey = `index|${symbol}`;
         break;
       }
       default:
@@ -372,6 +389,21 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
         const volume = r.f64();
         const tradedWon = r.f64();
         out[i] = { type: "quote", symbol, venue, state: { atMs, price, previousClose, open, high, low, volume, tradedWon } };
+        break;
+      }
+      case TAG_INDEX: {
+        if (!r.has(INDEX_STATE_BYTES)) return null;
+        const atMs = r.f64();
+        const levelCenti = r.u32();
+        const hasChange = r.u8();
+        if (hasChange > 1) return null;
+        const rawChange = r.i32();
+        const cumulativeVolume = r.f64();
+        out[i] = {
+          type: "index",
+          symbol,
+          state: { atMs, levelCenti, changeCenti: hasChange === 1 ? rawChange : null, cumulativeVolume },
+        };
         break;
       }
       default:

@@ -165,7 +165,7 @@ describe("주식 현재가 변환", () => {
 });
 
 describe("허브 관심종목 경로", () => {
-  test("지수는 index 채널, 통합 주식은 quote 채널로 구독하고 비통합 거래소 주식은 watch_limited로 알린다", () => {
+  test("지수는 index 채널, 주식은 선택한 거래소의 quote 채널로 구독하고 전환 시 이전 거래소 프레임은 버린다", () => {
     const { feed, subs } = fakeFeed();
     const emitted: QuoteEvent[] = [];
     const route = publicWatchRoute({ hub: feed, direct: null });
@@ -196,7 +196,19 @@ describe("허브 관심종목 경로", () => {
     expect(subs[1]!.live).toBe(true);
     expect(subs[2]!.live).toBe(false);
     expect(subs[3]!.live).toBe(false);
+    expect(subs[4]!.ref).toEqual({ channel: "quote", venue: "krx", symbol: "005930" });
+    expect(subs[4]!.live).toBe(true);
 
+    samsung.handler({
+      type: "frame",
+      stream: samsung.ref,
+      frame: { kind: "delta", venue: "combined", symbol: 1, sequence: 2, body: { channel: "quote", data: sampleQuoteState({ atMs: 1_795_000_002_500, price: 79_900 }) } },
+    });
+    subs[4]!.handler({
+      type: "frame",
+      stream: subs[4]!.ref,
+      frame: { kind: "snapshot", venue: "krx", symbol: 1, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ atMs: 1_795_000_002_900, price: 71_300, volume: 0, tradedWon: 0 }) } },
+    });
     kospi.handler({
       type: "frame",
       stream: kospi.ref,
@@ -214,7 +226,11 @@ describe("허브 관심종목 경로", () => {
         venue: "combined",
         quotes: [{ symbol: "005930", price: 71_500, change: 1_500, changeRate: (1_500 / 70_000) * 100, volume: 1_234_567, t: 1_795_000_002, source: "realtime", venue: "combined" }],
       },
-      { type: "watch_limited", symbols: ["005930"] },
+      {
+        type: "quotes",
+        venue: "krx",
+        quotes: [{ symbol: "005930", price: 71_300, change: 1_300, changeRate: (1_300 / 70_000) * 100, volume: 0, t: 1_795_000_002, source: "realtime", venue: "krx" }],
+      },
       {
         type: "quotes",
         venue: "krx",
@@ -223,7 +239,7 @@ describe("허브 관심종목 경로", () => {
     ]);
 
     route.watch(["IDX:001"], "nxt", (event) => emitted.push(event));
-    expect(emitted.at(-1)).toEqual({ type: "watch_limited", symbols: [] });
+    expect(subs[4]!.live).toBe(false);
     route.watch([], "nxt", (event) => emitted.push(event));
     expect(subs[1]!.live).toBe(false);
   });
@@ -468,7 +484,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     ]);
   });
 
-  test("비통합 거래소로 바꾸면 직결 wants와 presence 구독을 모두 정리한다", () => {
+  test("거래소를 바꿔도 직결 wants와 presence 구독을 유지하며 새 거래소 quote로 겹쳐 전환한다", () => {
     const hub = fakeFeed();
     const direct = fakeDirect(["005930"]);
     const emitted: QuoteEvent[] = [];
@@ -481,10 +497,13 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
 
     route.watch(["005930"], "krx", (event) => emitted.push(event));
     direct.flushWants();
-    expect(direct.sentWants.at(-1)).toEqual([]);
-    expect(direct.listeners.size).toBe(0);
+    expect(direct.engine.wants.list()).toEqual(["005930"]);
+    expect(direct.sentWants).toEqual([["005930"]]);
+    expect(direct.listeners.size).toBe(1);
     expect(direct.subs[0]!.live).toBe(false);
-    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["005930"] }]);
+    expect(direct.subs[1]!.ref).toEqual({ channel: "quote", venue: "krx", symbol: "005930" });
+    expect(direct.subs[1]!.live).toBe(true);
+    expect(emitted).toEqual([]);
   });
 
   test("키 사용자가 창 10개·관심 150개·조건검색 50개를 열면 SeatWants는 창→관심→조건검색 순이고, 좌석 198개 밖 조건검색 12개만 watch_limited가 된다", () => {
@@ -617,7 +636,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     direct.subs[0]!.handler({
       type: "frame",
       stream: direct.subs[0]!.ref,
-      frame: { kind: "snapshot", venue: "krx", symbol: 0, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ price: 71_400, volume: 0, tradedWon: 0 }) } },
+      frame: { kind: "snapshot", venue: "krx", symbol: 0, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ atMs: 1_795_000_001_000, price: 71_400, volume: 0, tradedWon: 0 }) } },
     });
     expect(emitted.at(-1)).toEqual({
       type: "quotes",
@@ -669,5 +688,29 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
       frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "index", data: { atMs: 1_795_000_002_000, levelCenti: 266_000, changeCenti: 2_218, cumulativeVolume: 260_000 } } },
     });
     expect(fallbackEmitted.at(-1)).toMatchObject({ type: "quotes", venue: "krx", quotes: [{ symbol: "IDX:001", price: 2660 }] });
+  });
+
+  test("허브가 subscribe 중 동기 거절해도 직결 index 구독 핸들을 덮어쓰지 않고 정리 시 직결까지 닫는다", () => {
+    let hubStopped = false;
+    const syncRejectHub: Pick<HubFeed, "subscribe"> = {
+      subscribe: (ref, handler) => {
+        handler({ type: "rejected", stream: ref, reason: "subscription_limit" });
+        return () => {
+          hubStopped = true;
+        };
+      },
+    };
+    const direct = fakeDirect(["IDX:001"]);
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: syncRejectHub, direct: direct.engine, deps: direct.clock.deps });
+
+    route.watch(["IDX:001"], "nxt", (event) => emitted.push(event));
+    expect(hubStopped).toBe(true);
+    expect(direct.subs.map((s) => s.ref)).toEqual([{ channel: "index", venue: "combined", symbol: "IDX:001" }]);
+    expect(direct.subs[0]!.live).toBe(true);
+    expect(emitted.filter((e) => e.type === "watch_limited")).toEqual([]);
+
+    route.stop();
+    expect(direct.subs[0]!.live).toBe(false);
   });
 });

@@ -52,12 +52,16 @@ function union(lists: Iterable<readonly SymbolCode[]>): SymbolCode[] {
 
 const sameOrder = (a: readonly SymbolCode[], b: readonly SymbolCode[]) => a.length === b.length && a.every((c, i) => c === b[i]);
 
+const preservesDayVolume = (quote: Quote): boolean =>
+  quote.source === "expected" || ((quote.venue === "krx" || quote.venue === "nxt") && quote.volume === 0);
+
 function mergeRealtimeQuote(incoming: Quote, previous: Quote | undefined): Quote {
   if (!previous) return incoming;
-  const volume = incoming.source === "expected" ? (previous.volume > 0 ? previous.volume : incoming.volume) : incoming.volume;
+  const preserveVolume = preservesDayVolume(incoming);
+  const volume = preserveVolume ? (previous.volume > 0 ? previous.volume : incoming.volume) : incoming.volume;
   let tradedMillionWon = incoming.tradedMillionWon;
   if (tradedMillionWon === undefined && previous.tradedMillionWon !== undefined) {
-    const deltaVolume = incoming.source === "expected" ? 0 : Math.max(0, incoming.volume - previous.volume);
+    const deltaVolume = preserveVolume ? 0 : Math.max(0, incoming.volume - previous.volume);
     tradedMillionWon = Math.round(previous.tradedMillionWon + (deltaVolume * incoming.price) / 1_000_000);
   }
   if (volume === incoming.volume && tradedMillionWon === incoming.tradedMillionWon) return incoming;
@@ -65,10 +69,11 @@ function mergeRealtimeQuote(incoming: Quote, previous: Quote | undefined): Quote
 }
 
 function backfillFromPolled(existing: Quote, polled: Quote): Quote {
-  const volume = existing.source === "expected" && existing.volume === 0 && polled.volume > 0 ? polled.volume : existing.volume;
+  const preserveVolume = preservesDayVolume(existing);
+  const volume = preserveVolume && existing.volume === 0 && polled.volume > 0 ? polled.volume : existing.volume;
   let tradedMillionWon = existing.tradedMillionWon;
   if (tradedMillionWon === undefined && polled.tradedMillionWon !== undefined) {
-    const deltaVolume = existing.source === "expected" ? 0 : Math.max(0, existing.volume - polled.volume);
+    const deltaVolume = preserveVolume ? 0 : Math.max(0, existing.volume - polled.volume);
     tradedMillionWon = Math.round(polled.tradedMillionWon + (deltaVolume * existing.price) / 1_000_000);
   }
   if (volume === existing.volume && tradedMillionWon === existing.tradedMillionWon) return existing;
@@ -320,7 +325,7 @@ export class QuoteBook {
   private needsBackfill(code: SymbolCode): boolean {
     const q = this.get(code).quote;
     if (q === undefined) return false;
-    if (q.source === "expected" && q.volume === 0) return true;
+    if (preservesDayVolume(q) && q.volume === 0) return true;
     return q.tradedMillionWon === undefined && !isIndexCode(code);
   }
 

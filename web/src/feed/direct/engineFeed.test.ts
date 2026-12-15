@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { BookState } from "../../api/generated/contract/BookState";
+import type { IndexState } from "../../api/generated/contract/IndexState";
 import type { QuoteState } from "../../api/generated/contract/QuoteState";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
 import type { FeedEvent, SubEvent } from "../marketSocket";
@@ -87,9 +88,63 @@ describe("엔진 피드", () => {
     ]);
   });
 
+  test("quote 채널은 거래소별(combined·krx·nxt)로 독립 라우팅되고 frame.venue와 캐시를 유지한다", async () => {
+    const { feed } = rig();
+    const krxRef: StreamRef = { channel: "quote", venue: "krx", symbol: "005930" };
+    const nxtRef: StreamRef = { channel: "quote", venue: "nxt", symbol: "005930" };
+    expect(engineCarries(krxRef)).toBe(true);
+    expect(engineCarries(nxtRef)).toBe(true);
+    const krxSub = collect(feed, krxRef);
+    const nxtSub = collect(feed, nxtRef);
+    feed.setSeats(new Set(["005930"]), true);
+    const krxQuote = quote(MIN, 70_400);
+    const nxtQuote = quote(MIN + 500, 70_600);
+    feed.receiveMarket([
+      { type: "quote", symbol: "005930", venue: "krx", state: krxQuote },
+      { type: "quote", symbol: "005930", venue: "nxt", state: nxtQuote },
+    ]);
+    expect(krxSub.events).toEqual([
+      { type: "subscribed", stream: krxRef },
+      { type: "frame", stream: krxRef, frame: { kind: "snapshot", venue: "krx", symbol: 0, sequence: 1, body: { channel: "quote", data: krxQuote } } },
+    ]);
+    expect(nxtSub.events).toEqual([
+      { type: "subscribed", stream: nxtRef },
+      { type: "frame", stream: nxtRef, frame: { kind: "snapshot", venue: "nxt", symbol: 0, sequence: 1, body: { channel: "quote", data: nxtQuote } } },
+    ]);
+    const krxSecond = collect(feed, krxRef);
+    await flush();
+    expect(krxSecond.events).toEqual([
+      { type: "subscribed", stream: krxRef },
+      { type: "frame", stream: krxRef, frame: { kind: "cache", venue: "krx", symbol: 0, sequence: 1, body: { channel: "quote", data: krxQuote } } },
+    ]);
+  });
+
+  test("index 채널은 combined에서 IndexState를 snapshot·delta·cache로 전달한다", async () => {
+    const { feed } = rig();
+    const ref: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
+    expect(engineCarries(ref)).toBe(true);
+    const first = collect(feed, ref);
+    feed.setSeats(new Set(["IDX:001"]), true);
+    const i1: IndexState = { atMs: MIN, levelCenti: 254_321, changeCenti: 1_234, cumulativeVolume: 100_000 };
+    const i2: IndexState = { atMs: MIN + 1_000, levelCenti: 254_500, changeCenti: null, cumulativeVolume: 120_000 };
+    feed.receiveMarket([{ type: "index", symbol: "IDX:001", state: i1 }]);
+    feed.receiveMarket([{ type: "index", symbol: "IDX:001", state: i2 }]);
+    expect(first.events).toEqual([
+      { type: "subscribed", stream: ref },
+      { type: "frame", stream: ref, frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "index", data: i1 } } },
+      { type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 2, body: { channel: "index", data: i2 } } },
+    ]);
+    const second = collect(feed, ref);
+    await flush();
+    expect(second.events).toEqual([
+      { type: "subscribed", stream: ref },
+      { type: "frame", stream: ref, frame: { kind: "cache", venue: "combined", symbol: 0, sequence: 2, body: { channel: "index", data: { ...i2, changeCenti: 1_413 } } } },
+    ]);
+  });
+
   test("싣지 않는 채널과 거래소별 흐름은 unsupported_stream으로 거절한다", async () => {
     const { feed } = rig();
-    for (const ref of [{ channel: "index", venue: "combined" }, { channel: "after_hours", venue: "combined" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "book", venue: "nxt" }, { channel: "trades", venue: "krx" }, { channel: "quote", venue: "krx" }, { channel: "quote", venue: "nxt" }] as const) {
+    for (const ref of [{ channel: "index", venue: "krx" }, { channel: "index", venue: "nxt" }, { channel: "after_hours", venue: "combined" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "book", venue: "nxt" }, { channel: "trades", venue: "krx" }] as const) {
       const got = collect(feed, { ...ref, symbol: "005930" });
       await flush();
       expect(got.events, `${ref.channel}|${ref.venue}`).toEqual([{ type: "rejected", stream: { ...ref, symbol: "005930" }, reason: "unsupported_stream" }]);
