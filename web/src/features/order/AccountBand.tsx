@@ -16,7 +16,7 @@ import { Popover } from "../../ui/Popover";
 import { Badge } from "../ui/Badge";
 import { keyNewestFirstFills, newestFirst } from "./accountLists";
 import { AccountLabel } from "./AccountPicker";
-import { formatFillTime } from "./holdingSummary";
+import { formatFillTime, holdingsForFunding } from "./holdingSummary";
 import { HoldingRow } from "./HoldingRow";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import type { OrderAccountChoice } from "./orderAccount";
@@ -166,7 +166,7 @@ export const AccountBand = memo(function AccountBand({
       setAnchorReady((n) => n + 1);
     }
   }, [panel]);
-  const activeHoldings = (funding === "credit" ? balance?.creditHoldings : balance?.holdings) ?? [];
+  const activeHoldings = holdingsForFunding(balance, funding);
   const counts: Record<AccountPanelKind, number> = { open: openOrders.length, holdings: activeHoldings.length, fills: executions.length };
   const activeAnchor = panel === null ? null : (tabButtons.current[panel] ?? opener.current);
   const listWindow = listWindowOf(activeAnchor);

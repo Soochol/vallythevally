@@ -1,3 +1,5 @@
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
+import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -11,6 +13,11 @@ import { groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 
 export type ProfitUnit = "won" | "percent";
+
+const NO_HOLDINGS: readonly TradingHolding[] = [];
+
+export const holdingsForFunding = (balance: TradingBalance | null, funding: OrderFunding): readonly TradingHolding[] =>
+  funding === "credit" ? (balance?.creditHoldings ?? NO_HOLDINGS) : (balance?.holdings ?? NO_HOLDINGS);
 
 export const holdingOf = (holdings: readonly TradingHolding[], code: string): TradingHolding | null => holdings.find((h) => h.code === code && h.quantity > 0) ?? null;
 

@@ -322,7 +322,7 @@ pub struct BuyingPower {
 
 impl BuyingPower {
     pub fn includes_margin(&self) -> bool {
-        self.margin_won.is_some() && self.account_rate_centi.is_none_or(|rate| rate < 10_000)
+        self.margin_won.is_some() && self.margin_quantity.is_some() && self.account_rate_centi.is_none_or(|rate| rate < 10_000)
     }
 
     pub fn cash_limit_won(&self) -> u64 {

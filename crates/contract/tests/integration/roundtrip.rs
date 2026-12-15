@@ -811,6 +811,10 @@ fn buying_power_cash_limit_reflects_margin_and_credit_power_round_trips() {
     assert!(!no_margin.includes_margin());
     assert_eq!((no_margin.cash_limit_won(), no_margin.cash_limit_quantity()), (1_000_000, 10));
 
+    let no_margin_qty = BuyingPower { margin_quantity: None, ..base };
+    assert!(!no_margin_qty.includes_margin());
+    assert_eq!((no_margin_qty.cash_limit_won(), no_margin_qty.cash_limit_quantity()), (1_000_000, 10));
+
     let kis_margin = BuyingPower { account_rate_centi: None, ..base };
     assert!(kis_margin.includes_margin());
     assert_eq!((kis_margin.cash_limit_won(), kis_margin.cash_limit_quantity()), (2_500_000, 25));

@@ -5,7 +5,6 @@ import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
-import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../session/system";
 import { useOutagePausedInterval } from "../status/useOutagePause";
@@ -22,7 +21,7 @@ import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import { detailOf, noticesOf } from "./orderLive";
 import { accountQueryKey, balanceQueryKey, commandsQueryKey, creditOrderableAccountQueryKey, executionsQueryKey, openOrdersQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
-import { holdingOf } from "./holdingSummary";
+import { holdingOf, holdingsForFunding } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
 import { useAccountUpdates } from "../../orders/useAccountUpdates";
 import { useLiveGate } from "../workspace/windowVisibility";
@@ -108,14 +107,9 @@ const NONE: readonly never[] = [];
 
 const CREDIT_UNSUPPORTED_TEXT = "이 계좌는 신용 주문을 지원하지 않습니다";
 
-function activeHoldingsOf(balance: TradingBalance | null, funding: OrderFunding): readonly TradingHolding[] {
-  if (balance === null) return NONE;
-  return funding === "credit" ? balance.creditHoldings : balance.holdings;
-}
-
 function sellableQuantityOf(balance: TradingBalance | null, code: string, funding: OrderFunding): number | null {
   if (balance === null) return null;
-  return holdingOf(activeHoldingsOf(balance, funding), code)?.sellableQuantity ?? 0;
+  return holdingOf(holdingsForFunding(balance, funding), code)?.sellableQuantity ?? 0;
 }
 
 export function useOrderData(
@@ -195,13 +189,16 @@ export function useOrderData(
     if (creditBuyable.data !== undefined) return { kind: "ready", data: creditBuyable.data };
     return { kind: "loading" };
   }, [creditSupported, creditBuyable.isError, creditBuyable.error, creditBuyable.data]);
-  const capacity = useMemo(
-    () => ({
+  const capacity = useMemo<Capacity>(() => {
+    const cashBuying = buyingPowerOf("cash", buyable.data ?? null, credit, includeMarginInBuyRatio);
+    const creditBuying = buyingPowerOf("credit", buyable.data ?? null, credit, includeMarginInBuyRatio);
+    return {
       sellableQuantity: sellableQuantityOf(balance, code, funding),
-      buying: buyingPowerOf(funding, buyable.data ?? null, credit, includeMarginInBuyRatio),
-    }),
-    [balance, buyable.data, code, credit, funding, includeMarginInBuyRatio],
-  );
+      buying: funding === "credit" ? creditBuying : cashBuying,
+      cashBuying,
+      creditBuying,
+    };
+  }, [balance, buyable.data, code, credit, funding, includeMarginInBuyRatio]);
 
   const problem: OrderDataProblem | null = (() => {
     if (!open) return null;

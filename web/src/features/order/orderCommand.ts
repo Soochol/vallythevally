@@ -14,7 +14,7 @@ import { withDirectionJosa } from "./josa";
 import { accountNumberText, type CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend } from "../../orders/order/orderCapabilities";
 import {
-  amendAllBuyProblem,
+  amendBuyProblem,
   buyBlock,
   buyRatioLabel,
   type BuyRatioPercent,
@@ -23,7 +23,6 @@ import {
   type DragOutcome,
   type DragSource,
   marginOf,
-  modifyBuyProblem,
   needsHighValueConfirm,
   orderAmount,
   orderQuantityForPrice,
@@ -205,7 +204,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const totalOpen = orders.reduce((sum, order) => sum + order.openQuantity, 0);
-      const problem = side === "buy" ? modifyBuyProblem(price, to, totalOpen, ctx.capacity.buying) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, ctx.capacity) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -247,7 +246,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const { orders } = plan;
-      const problem = side === "buy" ? amendAllBuyProblem(orders, to, ctx.capacity.buying) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, ctx.capacity) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;

@@ -31,7 +31,7 @@ export interface HostDeps {
 }
 
 const SOCKET_OPEN = 1;
-const ORDER_PATH = "/api/dostk/ordr";
+const KIWOOM_ORDER_PATHS: ReadonlySet<string> = new Set(["/api/dostk/ordr", "/api/dostk/crdordr"]);
 
 function failed(stage: EngineFailStage, timedOut: boolean): EngineHttpResult {
   return { type: "failed", stage, timedOut };
@@ -234,7 +234,7 @@ export class EngineHost {
       }
       body = call.body;
     }
-    const orderPath = isKis ? isKisOrderPath(call.path) : call.path === ORDER_PATH;
+    const orderPath = isKis ? isKisOrderPath(call.path) : KIWOOM_ORDER_PATHS.has(call.path);
     const abort = new AbortController();
     let timedOut = false;
     const timer = this.deps.setTimer(() => {

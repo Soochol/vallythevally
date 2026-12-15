@@ -1,4 +1,5 @@
 use broker_core::account::kst_day_text;
+use broker_core::judge::{ABSENT_RECHECK_MS, PROBE_RETRY_MS};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
@@ -800,4 +801,37 @@ fn kis_credit_buying_power_parses_limit_and_propagates_rejection_message() {
     let rejected = r#"{"rt_cd":"1","msg_cd":"APBK0919","msg1":"신용약정 미등록 계좌입니다"}"#;
     let out2 = rig.reply(calls(&asked2)[0].id, answer(rejected));
     assert_eq!(query_events(&out2, 2), vec![(refused(GatewayErrorCode::BusinessRejected), Some("신용약정 미등록 계좌입니다".to_owned()))]);
+}
+
+#[test]
+fn split_credit_sell_unknown_hands_to_user_immediately_and_never_auto_resolves_as_not_placed() {
+    let mut rig = Rig::kis();
+    let holdings = kis_balance_body(&[
+        kis_credit_row("005930", 40, "20261201"),
+        kis_credit_row("005930", 30, "20261203"),
+        kis_credit_row("005930", 30, "20261205"),
+    ]);
+    let key = idem("s-split-manual");
+    let started = rig.order("s-split-manual", place(kis_target(), samsung(), OrderSide::Sell, 71_000, 90, OrderFunding::Credit));
+    let leg1 = rig.reply(calls(&started)[0].id, answer(&holdings));
+    let leg2 = rig.reply(calls(&leg1)[0].id, kis_ack("0004301"));
+    let out = rig.reply(calls(&leg2)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    assert!(calls(&out).is_empty());
+    assert!(events(&out).iter().any(|event| *event == &EngineEvent::OrderUnresolved { key: key.clone() }));
+    assert!(events(&out).iter().any(|event| *event == &EngineEvent::OrderManual { key: key.clone() }));
+    assert_eq!(results(&out, &key), vec![unknown_outcome()]);
+
+    for step in [ABSENT_RECHECK_MS, PROBE_RETRY_MS, ABSENT_RECHECK_MS + PROBE_RETRY_MS, 60_000] {
+        rig.now += step;
+        let ticked = rig.engine.step(rig.now, Input::Tick);
+        assert!(calls(&ticked).is_empty());
+        assert!(!events(&ticked).iter().any(|event| matches!(event, EngineEvent::OrderResolved { .. })));
+    }
+
+    let fenced = rig.order("s-after-split-unk", place(kis_target(), samsung(), OrderSide::Buy, 70_000, 1, OrderFunding::Cash));
+    assert!(calls(&fenced).is_empty());
+    assert_eq!(
+        results(&fenced, &idem("s-after-split-unk")),
+        vec![GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, retry_at_ms: None, manual_action_required: true } }],
+    );
 }

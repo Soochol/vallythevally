@@ -5,6 +5,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import { invalidateOrdersOnStaleError } from "../../session/system";
 import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
+import { holdingsForFunding } from "./holdingSummary";
 import { noticesOf } from "./orderLive";
 import { isRetryingRateLimit, ORDER_READ_RETRY } from "./orderRefresh";
 import { balanceQueryKey } from "./orderQueryKeys";
@@ -97,7 +98,7 @@ export function useAccountBalance(account: string | null, enabled: boolean, fund
     return hubOf(client).acquire(account);
   }, [client, enabled, account]);
 
-  const activeHoldings = funding === "credit" ? (balance.data?.creditHoldings ?? []) : (balance.data?.holdings ?? []);
+  const activeHoldings = holdingsForFunding(balance.data ?? null, funding);
   const codesKey = live ? activeHoldings.map((holding) => holding.code).join("\0") : "";
   useEffect(() => {
     if (codesKey === "") return;

@@ -150,14 +150,21 @@ export interface FundingStore {
   subscribe(listener: () => void): () => void;
 }
 
-export function memoryFunding(): FundingStore {
-  const map = new Map<string, OrderFunding>();
+const FUNDING_KEY = "tikk-gw-funding:";
+
+function createFundingStore(
+  storage?: { load(ref: string): OrderFunding | null; save(ref: string, funding: OrderFunding): void },
+): FundingStore {
+  const fallback = new Map<string, OrderFunding>();
   const listeners = new Set<() => void>();
+  const load = (ref: string): OrderFunding => storage?.load(ref) ?? fallback.get(ref) ?? "cash";
   return {
-    load: (ref) => map.get(ref) ?? "cash",
+    load,
     save: (ref, funding) => {
-      if ((map.get(ref) ?? "cash") === funding) return;
-      map.set(ref, funding);
+      const prev = load(ref);
+      fallback.set(ref, funding);
+      storage?.save(ref, funding);
+      if (prev === funding) return;
       for (const listener of [...listeners]) listener();
     },
     subscribe: (listener) => {
@@ -167,40 +174,26 @@ export function memoryFunding(): FundingStore {
   };
 }
 
-const FUNDING_KEY = "tikk-gw-funding:";
+export const memoryFunding = (): FundingStore => createFundingStore();
 
-export function browserFunding(): FundingStore {
-  const fallback = memoryFunding();
-  const listeners = new Set<() => void>();
-  const notify = () => {
-    for (const listener of [...listeners]) listener();
-  };
-  const load = (ref: string): OrderFunding => {
-    try {
-      return localStorage.getItem(FUNDING_KEY + ref) === "credit" ? "credit" : "cash";
-    } catch {
-      return fallback.load(ref);
-    }
-  };
-  return {
-    load,
+export const browserFunding = (): FundingStore =>
+  createFundingStore({
+    load: (ref) => {
+      try {
+        const stored = localStorage.getItem(FUNDING_KEY + ref);
+        return stored === null ? null : stored === "credit" ? "credit" : "cash";
+      } catch {
+        return null;
+      }
+    },
     save: (ref, funding) => {
-      const prev = load(ref);
-      fallback.save(ref, funding);
       try {
         localStorage.setItem(FUNDING_KEY + ref, funding);
       } catch {
-        if (prev !== funding) notify();
         return;
       }
-      if (prev !== funding) notify();
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-  };
-}
+  });
 
 export interface OrdersDeps {
   readonly gateway: OrderCaller;
@@ -666,16 +659,16 @@ export class DirectOrders {
     return this.resolveUnresolved(key, null);
   }
 
-  private remember(command: NotedCommand): OrderCommand {
+  private remember(command: NotedCommand): NotedCommand {
     const list = this.deps.commands.load(command.accountRef);
     const next = [command, ...list.filter((item) => item.commandId !== command.commandId)].slice(0, MAX_COMMANDS);
     this.deps.commands.save(command.accountRef, next);
     return command;
   }
 
-  private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, handOver?: PlaceHandOver): Promise<OrderCommand> {
+  private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, handOver?: PlaceHandOver): Promise<NotedCommand> {
     const at = Math.floor(this.deps.now() / 1000);
-    const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): OrderCommand => {
+    const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): NotedCommand => {
       if (state === "unknown" && command.type === "place" && this.engineRoute(target)) this.deps.fence?.ask(commandId);
       return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at, ...(note === undefined ? {} : { note }) });
     };
@@ -711,12 +704,12 @@ export class DirectOrders {
     return record("rejected", rejectReasonOf(outcome.error), null, note);
   }
 
-  private rejectNow(commandId: string, target: BrokerAccountRef, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, reason: OrderRejectReason): OrderCommand {
+  private rejectNow(commandId: string, target: BrokerAccountRef, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, reason: OrderRejectReason): NotedCommand {
     const at = Math.floor(this.deps.now() / 1000);
     return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state: "rejected", reason, orderNo: null, reconciled: false, createdAt: at, updatedAt: at });
   }
 
-  async place(input: OrderPlaceInput, handOver?: PlaceHandOver): Promise<OrderCommand> {
+  async place(input: OrderPlaceInput, handOver?: PlaceHandOver): Promise<NotedCommand> {
     const target = await this.target(input.account);
     const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: input.orderType === "limit" || input.orderType === undefined ? input.price ?? null : null, targetOrderNo: null } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
@@ -736,7 +729,7 @@ export class DirectOrders {
     return (await this.fetchOpen(target)).find((order) => order.orderNo === orderNo) ?? null;
   }
 
-  async modify(input: OrderModifyInput): Promise<OrderCommand> {
+  async modify(input: OrderModifyInput): Promise<NotedCommand> {
     const target = await this.target(input.account);
     const order = await this.openOrder(target, input.orderNo);
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
@@ -745,7 +738,7 @@ export class DirectOrders {
     return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base);
   }
 
-  async cancel(input: OrderCancelInput): Promise<OrderCommand> {
+  async cancel(input: OrderCancelInput): Promise<NotedCommand> {
     const target = await this.target(input.account);
     const order = await this.openOrder(target, input.orderNo);
     if (!order) return this.rejectNow(input.commandId, target, { kind: "cancel", code: null, venue: null, quantity: null, price: null, targetOrderNo: input.orderNo }, "order_not_found");
@@ -759,7 +752,7 @@ export class DirectOrders {
     return { accountRef: ref, blocked: this.blocked(ref, null), commands: [command], alreadyDone: await this.goneAmongRejected(target, [command]) };
   }
 
-  private cancelListed(commandId: string, target: BrokerAccountRef, order: Pick<OpenOrder, "symbol" | "orderNo" | "remainingQuantity">): Promise<OrderCommand> {
+  private cancelListed(commandId: string, target: BrokerAccountRef, order: Pick<OpenOrder, "symbol" | "orderNo" | "remainingQuantity">): Promise<NotedCommand> {
     const base = { kind: "cancel", code: order.symbol, venue: null, quantity: order.remainingQuantity, price: null, targetOrderNo: order.orderNo } as const;
     return this.send(commandId, target, { type: "cancel", target, symbol: order.symbol, originalOrderNo: order.orderNo }, base);
   }

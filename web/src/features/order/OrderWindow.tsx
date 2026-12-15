@@ -27,7 +27,7 @@ import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
-import { atLivePrice, averageRowPrice, holdingOf, type ProfitUnit, remainingToSell, sellOrderQuantity, toggledUnit } from "./holdingSummary";
+import { atLivePrice, averageRowPrice, holdingOf, holdingsForFunding, type ProfitUnit, remainingToSell, sellOrderQuantity, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../../ui/icons";
 import { HoldingSummary } from "./HoldingSummary";
 import { accountNumberText, FALLBACK_NOTICE, type OrderAccountChoice } from "./orderAccount";
@@ -199,7 +199,7 @@ function OrderBody({
     if (!replayLocked && writes.status?.text === REPLAY_LOCKED_TEXT) writes.dismiss();
   }, [replayLocked, writes.status?.text, writes.dismiss]);
 
-  const activeHoldings = funding === "credit" ? (data.balance?.creditHoldings ?? []) : (data.balance?.holdings ?? []);
+  const activeHoldings = holdingsForFunding(data.balance, funding);
   const holding = useMemo(() => atLivePrice(holdingOf(activeHoldings, code), feed.lastPrice), [activeHoldings, code, feed.lastPrice]);
   const engineChecks = useEngineRoute(accountRef);
   const writable = access.open && (engineChecks || (!data.blocked && writes.status?.unknown !== true));

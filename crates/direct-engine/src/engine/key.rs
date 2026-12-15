@@ -113,6 +113,15 @@ impl Entry {
         }
     }
 
+    pub(super) fn reset_authed_state(&mut self) {
+        self.market.reset();
+        self.origins = OriginShelf::default();
+        self.invalidate_buying_power(None);
+        self.kis_credit_orders.clear();
+        self.kis_approval = None;
+        self.kis_cipher = None;
+    }
+
     pub(super) fn socket_is_live(&self) -> bool {
         matches!(self.phase, KeyPhase::Authed { socket: SocketPhase::Live, .. })
     }
@@ -294,14 +303,11 @@ impl Engine {
                 if !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. }) {
                     out.push(Output::WsClose { key: id });
                 }
-                entry.market.reset();
-                entry.origins = OriginShelf::default();
-                entry.kis_approval = None;
-                entry.kis_cipher = None;
+                entry.reset_authed_state();
             }
         }
-        entry.buying_powers.clear();
-        entry.credit_buying_powers.clear();
+        entry.invalidate_buying_power(None);
+        entry.kis_credit_orders.clear();
     }
 
     pub(super) fn drain_queues(&mut self, now_ms: i64, scope: Drain, code: GatewayErrorCode, out: &mut Vec<Output>) {
@@ -507,14 +513,9 @@ impl Engine {
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
-            out.push(Output::WsClose { key: id });
-            entry.market.reset();
-            entry.origins = OriginShelf::default();
-            entry.buying_powers.clear();
-            entry.credit_buying_powers.clear();
-            entry.kis_approval = None;
-            entry.kis_cipher = None;
             *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
+            out.push(Output::WsClose { key: id });
+            entry.reset_authed_state();
             out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
         }
     }
@@ -553,16 +554,11 @@ impl Engine {
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
-            entry.market.reset();
-            entry.origins = OriginShelf::default();
-            entry.buying_powers.clear();
-            entry.credit_buying_powers.clear();
-            entry.kis_approval = None;
-            entry.kis_cipher = None;
             if usable {
                 *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
             }
+            entry.reset_authed_state();
         }
     }
 

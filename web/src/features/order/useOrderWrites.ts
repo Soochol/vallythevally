@@ -375,7 +375,7 @@ export function useOrderWrites(
     const action = placeAction(code, r.side, r.price, r.quantity, venue);
     let flight: PlaceFlight | null = null;
     const sweepOf = (): CancelSweep | null => flight?.sweep ?? null;
-    enqueue<OrderCommand>({
+    enqueue<NotedCommand>({
       action,
       sweepNow: sweepOf,
       symbolCode: code,
@@ -397,7 +397,7 @@ export function useOrderWrites(
         const sweep = sweepOf();
         if (sweep !== null && (command.state !== "rejected" || neverLeft(command))) return sweep.status();
         const orderNo = acceptedOrderNo(command);
-        const noted = (command as NotedCommand).note !== undefined;
+        const noted = command.note !== undefined;
         const filled = orderNo === null || accountRef === null || (r.margin ?? 0) > 0 || noted ? null : noticesOf(queryClient).fillSeen(accountRef, orderNo);
         return filled === null ? withMargin(statusOfCommand(command), r.margin ?? 0) : statusOfFill(filled);
       },

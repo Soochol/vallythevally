@@ -9,8 +9,8 @@ export const FUNDING_LABEL: Readonly<Record<OrderFunding, string>> = { cash: "�
 
 export const marginLocked = (accountRate: number | null): boolean => accountRate !== null && accountRate >= 100;
 
-export const cashIncludesMargin = (orderable: Pick<TradingOrderable, "marginAmount" | "accountRate">): boolean =>
-  orderable.marginAmount !== null && !marginLocked(orderable.accountRate);
+export const cashIncludesMargin = (orderable: Pick<TradingOrderable, "marginAmount" | "marginQuantity" | "accountRate">): boolean =>
+  orderable.marginAmount !== null && orderable.marginQuantity !== null && !marginLocked(orderable.accountRate);
 
 export const buyableName = (funding: OrderFunding | null): string =>
   funding === null ? "매수 가능" : `매수 가능 · ${FUNDING_LABEL[funding]}`;

@@ -29,6 +29,7 @@ use super::credit_sell::CreditSellRequest;
 use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, served_from};
 use super::key::{AccountPhase, Entry, KeyPhase};
 use super::lifecycle::Rejection;
+use super::orders::CREDIT_INELIGIBLE_TEXT;
 use super::origin::Sharers;
 use super::view::failed;
 use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
@@ -428,12 +429,16 @@ impl Engine {
                 }
                 if broker == Broker::Kis
                     && let Some(GatewayReply::OpenOrders { items }) = &mut reply
-                    && let Some(entry) = self.keys.get(&key)
+                    && let Some(entry) = self.keys.get_mut(&key)
                 {
                     for order in items.iter_mut() {
                         if entry.kis_credit_orders.contains(&order.order_no) {
                             order.credit = true;
                         }
+                    }
+                    if !revoked {
+                        let open_nos: HashSet<&OrderNo> = items.iter().map(|order| &order.order_no).collect();
+                        entry.kis_credit_orders.retain(|order_no| open_nos.contains(order_no));
                     }
                 }
                 if !revoked
@@ -472,6 +477,9 @@ impl Engine {
                 }
             }
             Purpose::CreditEligible { request, symbol, mut power } => {
+                if revoked {
+                    return out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(GatewayErrorCode::NotConnected), text: None }));
+                }
                 let parsed = pages::<KiwoomCreditEligiblePage>(&bodies).and_then(|pages| pages.first().map(kiwoom_credit_eligible));
                 match parsed {
                     Some((eligible, reason)) => {
@@ -479,11 +487,9 @@ impl Engine {
                             power.eligible = false;
                             power.amount_won = 0;
                             power.quantity = 0;
-                            power.reason = reason.or_else(|| Some("이 종목은 신용으로 살 수 없습니다".to_owned()));
+                            power.reason = reason.or_else(|| Some(CREDIT_INELIGIBLE_TEXT.to_owned()));
                         }
-                        if !revoked
-                            && let Some(entry) = self.keys.get_mut(&key)
-                        {
+                        if let Some(entry) = self.keys.get_mut(&key) {
                             entry.credit_buying_powers.insert(symbol, power.clone());
                         }
                         answer_query(request, Some(GatewayReply::CreditBuyingPower { power }), out);

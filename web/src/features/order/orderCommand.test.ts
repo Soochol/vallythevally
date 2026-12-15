@@ -294,6 +294,49 @@ describe("합계 칸 전체 정정", () => {
     expect(sink.amendAll).not.toHaveBeenCalled();
     expect(vi.mocked(sink.say).mock.calls[0]?.[0].text).toContain("정정으로 늘어난 1,600원");
   });
+
+  it("정정 한도는 현재 선택한 구분이 아니라 각 주문의 현금·신용 구분으로 검사한다", () => {
+    const creditIneligible = {
+      funding: "credit" as const,
+      amount: 0,
+      ratioAmount: 0,
+      cashAmount: 0,
+      creditEligible: false,
+      creditUnavailableReason: "신용 불가 종목",
+    };
+    const cash = cashBuying(10_000_000);
+    const { sink: cashSink } = makeSink();
+    const cashCmds = createOrderCommands(
+      () => makeContext({ funding: "credit", groups: RESTING, capacity: { sellableQuantity: 0, buying: creditIneligible, cashBuying: cash, creditBuying: creditIneligible } }),
+      cashSink,
+    );
+    cashCmds.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 70_100);
+    expect(cashSink.modifyAll).toHaveBeenCalledWith([SAMPLE_ORDER], 70_100);
+    cashCmds.amendSide("buy", 70_100);
+    expect(cashSink.amendAll).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 70_100, orders: [SAMPLE_ORDER, SECOND_ORDER] }));
+
+    const creditOrder: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "ORD-CR", credit: true };
+    const creditGroups = new Map([["buy:70000", groupOf(creditOrder)]]);
+    const tightCredit = {
+      funding: "credit" as const,
+      amount: 500,
+      ratioAmount: 500,
+      cashAmount: 0,
+      creditEligible: true,
+      creditUnavailableReason: null,
+    };
+    const { sink: creditSink } = makeSink();
+    const creditCmds = createOrderCommands(
+      () => makeContext({ funding: "cash", groups: creditGroups, capacity: { sellableQuantity: 0, buying: cash, cashBuying: cash, creditBuying: tightCredit } }),
+      creditSink,
+    );
+    creditCmds.modifyOrders("buy", 70_000, [creditOrder], 70_100);
+    expect(creditSink.modifyAll).not.toHaveBeenCalled();
+    expect(vi.mocked(creditSink.say).mock.calls[0]?.[0].text).toContain("신용 한도 500원을 넘습니다");
+    creditCmds.amendSide("buy", 70_100);
+    expect(creditSink.amendAll).not.toHaveBeenCalled();
+    expect(vi.mocked(creditSink.say).mock.calls[1]?.[0].text).toContain("신용 한도 500원을 넘습니다");
+  });
 });
 
 describe("주문 확인 설정", () => {

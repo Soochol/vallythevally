@@ -35,9 +35,10 @@ test("증거금률 100%거나 미수 한도가 없으면 현금 카드는 미수
   const locked = fundsView({ ...orderable, amount: 1_000_000, quantity: 14, accountRate: 100 }, readyCredit);
   expect(locked.cards[0]).toMatchObject({ tag: "미수 없음", amount: "1,000,000원", quantity: "14주" });
   expect(locked.noMarginAmount).toBeNull();
-  expect(cashIncludesMargin({ marginAmount: 3_000_000, accountRate: 100 })).toBe(false);
-  expect(cashIncludesMargin({ marginAmount: null, accountRate: 40 })).toBe(false);
-  expect(cashIncludesMargin({ marginAmount: 3_000_000, accountRate: null })).toBe(true);
+  expect(cashIncludesMargin({ marginAmount: 3_000_000, marginQuantity: 42, accountRate: 100 })).toBe(false);
+  expect(cashIncludesMargin({ marginAmount: null, marginQuantity: 42, accountRate: 40 })).toBe(false);
+  expect(cashIncludesMargin({ marginAmount: 3_000_000, marginQuantity: null, accountRate: 40 })).toBe(false);
+  expect(cashIncludesMargin({ marginAmount: 3_000_000, marginQuantity: 42, accountRate: null })).toBe(true);
 });
 
 test("신용 상태별 카드 모양을 확인 중·사용 불가·불가 종목·융자(보증금률 없음)로 만든다", () => {

@@ -237,6 +237,17 @@ export interface BuyingPower {
 export interface Capacity {
   readonly sellableQuantity: number | null;
   readonly buying: BuyingPower | null;
+  readonly cashBuying?: BuyingPower | null;
+  readonly creditBuying?: BuyingPower | null;
+}
+
+export function buyingForOrder(capacity: Capacity, credit: boolean): BuyingPower | null {
+  if (credit) {
+    if (capacity.creditBuying !== undefined) return capacity.creditBuying;
+    return capacity.buying?.funding === "credit" ? capacity.buying : null;
+  }
+  if (capacity.cashBuying !== undefined) return capacity.cashBuying;
+  return capacity.buying?.funding === "cash" ? capacity.buying : null;
 }
 
 export function buyingPowerOf(
@@ -379,6 +390,15 @@ export const modifyBuyProblem = (fromPrice: number, toPrice: number, openQuantit
 
 export const amendAllBuyProblem = (orders: readonly TradingOpenOrder[], toPrice: number, buying: BuyingPower | null): string | null =>
   addedAmountProblem(orders.reduce((sum, order) => sum + Math.max(0, toPrice - order.price) * order.openQuantity, 0), buying);
+
+export function amendBuyProblem(orders: readonly TradingOpenOrder[], toPrice: number, capacity: Capacity): string | null {
+  const cashOrders = orders.filter((order) => !order.credit);
+  const creditOrders = orders.filter((order) => order.credit);
+  return (
+    amendAllBuyProblem(cashOrders, toPrice, buyingForOrder(capacity, false)) ??
+    amendAllBuyProblem(creditOrders, toPrice, buyingForOrder(capacity, true))
+  );
+}
 
 export function capacityProblem(side: OrderSide, quantity: number, capacity: Capacity): string | null {
   if (!(quantity > 0)) return "수량을 입력하세요";

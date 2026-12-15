@@ -64,6 +64,16 @@ impl SplitState {
     pub(super) fn has_progress(&self) -> bool {
         self.any_sent || self.accepted_qty > 0
     }
+
+    fn abort_remaining(&mut self, fallback_refusal: Option<&str>) {
+        self.rejected_qty = self.rejected_qty.saturating_add(self.current_qty).saturating_add(self.remaining_qty());
+        self.remaining.clear();
+        if self.last_refusal.is_none()
+            && let Some(text) = fallback_refusal
+        {
+            self.last_refusal = Some(text.to_owned());
+        }
+    }
 }
 
 pub(super) struct BrokerRejection {
@@ -73,7 +83,6 @@ pub(super) struct BrokerRejection {
 }
 
 pub(super) enum CreditSellMode {
-    Single,
     KiwoomCombined { spec: CreditSellSpec, fallback_legs: Vec<CreditSellLeg> },
     Split(SplitState),
 }
@@ -181,7 +190,7 @@ impl Engine {
         };
         match plan {
             CreditSellPlan::Single(leg) => match single_leg_call(&spec, &leg) {
-                Ok((api, body)) => self.send_order(now_ms, Outbound { idempotency, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false, original: None, credit_sell: Some(Box::new(CreditSellMode::Single)) }, out),
+                Ok((api, body)) => self.send_order(now_ms, Outbound { idempotency, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false, original: None, credit_sell: None }, out),
                 Err(code) => self.unsent(idempotency, code, out),
             },
             CreditSellPlan::KiwoomCombined { fallback_legs } => {
@@ -235,7 +244,7 @@ impl Engine {
             ),
             Err(code) => {
                 if split.accepted_qty > 0 {
-                    split.rejected_qty = split.rejected_qty.saturating_add(split.current_qty).saturating_add(split.remaining_qty());
+                    split.abort_remaining(None);
                     self.finish_split(idempotency, split, out);
                 } else {
                     self.unsent(idempotency, code, out);
@@ -246,7 +255,7 @@ impl Engine {
 
     pub(super) fn credit_sell_accepted(&mut self, now_ms: i64, owner: KeyId, idempotency: IdempotencyKey, order_no: OrderNo, mode: CreditSellMode, out: &mut Vec<Output>) {
         match mode {
-            CreditSellMode::Single | CreditSellMode::KiwoomCombined { .. } => {
+            CreditSellMode::KiwoomCombined { .. } => {
                 self.settle(&idempotency, GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no, duplicate: false } }, out);
             }
             CreditSellMode::Split(mut split) => {
@@ -268,20 +277,11 @@ impl Engine {
     pub(super) fn credit_sell_rejected(&mut self, now_ms: i64, owner: KeyId, idempotency: IdempotencyKey, rejection: BrokerRejection, mode: CreditSellMode, out: &mut Vec<Output>) {
         let BrokerRejection { code, reason, clear_business } = rejection;
         match mode {
-            CreditSellMode::Single => {
-                if let Some(text) = reason {
-                    out.push(Output::Event(EngineEvent::OrderRefusal { key: idempotency.clone(), text }));
-                }
-                self.settle(&idempotency, failed(code), out);
-            }
             CreditSellMode::KiwoomCombined { spec, fallback_legs } => {
                 if clear_business {
                     self.start_split(now_ms, owner, CreditSellRequest { idempotency, spec }, fallback_legs, true, out);
                 } else {
-                    if let Some(text) = reason {
-                        out.push(Output::Event(EngineEvent::OrderRefusal { key: idempotency.clone(), text }));
-                    }
-                    self.settle(&idempotency, failed(code), out);
+                    self.settle_rejected(&idempotency, code, reason, out);
                 }
             }
             CreditSellMode::Split(mut split) => {
@@ -297,58 +297,33 @@ impl Engine {
                         self.send_next_split_leg(now_ms, owner, idempotency, split, out);
                     }
                 } else if split.accepted_qty > 0 {
-                    split.rejected_qty = split.rejected_qty.saturating_add(split.current_qty).saturating_add(split.remaining_qty());
                     if reason.is_some() {
                         split.last_refusal = reason;
                     }
+                    split.abort_remaining(None);
                     self.finish_split(idempotency, split, out);
                 } else {
-                    if let Some(text) = reason {
-                        out.push(Output::Event(EngineEvent::OrderRefusal { key: idempotency.clone(), text }));
-                    }
-                    self.settle(&idempotency, failed(code), out);
-                }
-            }
-        }
-    }
-
-    pub(super) fn credit_sell_connect_failed(&mut self, idempotency: IdempotencyKey, mode: CreditSellMode, out: &mut Vec<Output>) {
-        match mode {
-            CreditSellMode::Single | CreditSellMode::KiwoomCombined { .. } => {
-                self.unsent(idempotency, GatewayErrorCode::BrokerUnavailable, out);
-            }
-            CreditSellMode::Split(mut split) => {
-                if !split.has_progress() {
-                    self.unsent(idempotency, GatewayErrorCode::BrokerUnavailable, out);
-                } else if split.accepted_qty > 0 {
-                    split.rejected_qty = split.rejected_qty.saturating_add(split.current_qty).saturating_add(split.remaining_qty());
-                    split.last_refusal = Some("연결 실패".to_owned());
-                    self.finish_split(idempotency, split, out);
-                } else if split.rejected_qty > 0 {
-                    split.rejected_qty = split.rejected_qty.saturating_add(split.current_qty).saturating_add(split.remaining_qty());
-                    if split.last_refusal.is_none() {
-                        split.last_refusal = Some("연결 실패".to_owned());
-                    }
-                    self.finish_split(idempotency, split, out);
-                } else {
-                    self.settle(&idempotency, failed(GatewayErrorCode::BrokerUnavailable), out);
+                    self.settle_rejected(&idempotency, code, reason, out);
                 }
             }
         }
     }
 
     pub(super) fn credit_sell_unknown(&mut self, now_ms: i64, mut sent: Outbound, cause: OrderUnknownCause, out: &mut Vec<Output>) {
+        let mut manual = false;
         if let Some(mode) = sent.credit_sell.take()
             && let CreditSellMode::Split(split) = *mode
-            && split.accepted_qty > 0
         {
-            let remaining_qty = split.current_qty.saturating_add(split.remaining_qty());
-            out.push(Output::Event(EngineEvent::OrderRefusal {
-                key: sent.idempotency.clone(),
-                text: format!("신용 매도 결과 미확인 · 접수 {}주, 미확인 {remaining_qty}주", split.accepted_qty),
-            }));
+            manual = true;
+            if split.accepted_qty > 0 {
+                let remaining_qty = split.current_qty.saturating_add(split.remaining_qty());
+                out.push(Output::Event(EngineEvent::OrderRefusal {
+                    key: sent.idempotency.clone(),
+                    text: format!("신용 매도 결과 미확인 · 접수 {}주, 미확인 {remaining_qty}주", split.accepted_qty),
+                }));
+            }
         }
-        self.unknown(now_ms, sent, cause, out);
+        self.unknown(now_ms, sent, cause, manual, out);
     }
 
     pub(super) fn credit_sell_auth_rejected(&mut self, now_ms: i64, mut sent: Outbound, rejection: Rejection, out: &mut Vec<Output>) {
@@ -359,7 +334,7 @@ impl Engine {
             && let CreditSellMode::Split(mut split) = *mode
             && split.accepted_qty > 0
         {
-            split.rejected_qty = split.rejected_qty.saturating_add(split.current_qty).saturating_add(split.remaining_qty());
+            split.abort_remaining(None);
             return self.finish_split(sent.idempotency, split, out);
         }
         self.settle(&sent.idempotency, failed(rejection.error_code()), out);
@@ -367,12 +342,17 @@ impl Engine {
 
     pub(super) fn credit_sell_disconnected(&mut self, idempotency: IdempotencyKey, code: GatewayErrorCode, mode: CreditSellMode, out: &mut Vec<Output>) {
         match mode {
-            CreditSellMode::Split(mut split) if split.accepted_qty > 0 => {
-                split.rejected_qty = split.rejected_qty.saturating_add(split.current_qty).saturating_add(split.remaining_qty());
-                split.last_refusal = Some("연결 실패".to_owned());
-                self.finish_split(idempotency, split, out);
+            CreditSellMode::KiwoomCombined { .. } => self.unsent(idempotency, code, out),
+            CreditSellMode::Split(mut split) => {
+                if !split.has_progress() {
+                    self.unsent(idempotency, code, out);
+                } else if split.accepted_qty > 0 || split.rejected_qty > 0 {
+                    split.abort_remaining(Some("연결 실패"));
+                    self.finish_split(idempotency, split, out);
+                } else {
+                    self.settle(&idempotency, failed(code), out);
+                }
             }
-            _ => self.unsent(idempotency, code, out),
         }
     }
 
@@ -384,10 +364,7 @@ impl Engine {
                 self.settle(&idempotency, failed(GatewayErrorCode::BusinessRejected), out);
             }
         } else if split.accepted_qty == 0 {
-            if let Some(text) = split.last_refusal {
-                out.push(Output::Event(EngineEvent::OrderRefusal { key: idempotency.clone(), text }));
-            }
-            self.settle(&idempotency, failed(GatewayErrorCode::BusinessRejected), out);
+            self.settle_rejected(&idempotency, GatewayErrorCode::BusinessRejected, split.last_refusal, out);
         } else if let Some(order_no) = split.first_order_no {
             let text = partial_refusal_text(split.accepted_qty, split.rejected_qty, split.last_refusal.as_deref());
             out.push(Output::Event(EngineEvent::OrderRefusal { key: idempotency.clone(), text }));

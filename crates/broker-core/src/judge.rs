@@ -149,7 +149,7 @@ mod tests {
         let none = HashSet::new();
         let cash = place(OrderVenue::Krx, LIMIT, 3);
         let credit_open = OpenOrder { credit: true, ..open("10", LIMIT, 3, SENT) };
-        assert_eq!(judge(&cash, SENT, &none, &[credit_open.clone()], &[]), Verdict::Absent);
+        assert_eq!(judge(&cash, SENT, &none, std::slice::from_ref(&credit_open), &[]), Verdict::Absent);
         let credit_cmd = OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kis, broker_account: BrokerAccountNo::parse("1234567801").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: LIMIT, quantity: 3, funding: OrderFunding::Credit };
         assert_eq!(judge(&credit_cmd, SENT, &none, &[credit_open], &[]), Verdict::Found(OrderNo::parse("10").unwrap()));
         assert_eq!(judge(&credit_cmd, SENT, &none, &[open("11", LIMIT, 3, SENT)], &[]), Verdict::Found(OrderNo::parse("11").unwrap()));
