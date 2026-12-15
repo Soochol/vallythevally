@@ -175,9 +175,11 @@ export function acceptLive(state: BookState, book: FeedBook): BookState {
 
 const BEST_FIRST: Record<"ask" | "bid", (a: number, b: number) => number> = { ask: (a, b) => a - b, bid: (a, b) => b - a };
 
+const hasPointQuantity = ([price, quantity]: readonly [number, number]): boolean => price > 0 && quantity > 0;
+
 function depthLevels(side: "ask" | "bid", raw: readonly (readonly [number, number])[]): BookLevel[] {
   return raw
-    .filter(([price, quantity]) => price > 0 && quantity > 0)
+    .filter(hasPointQuantity)
     .map(([price, quantity]) => ({ price, quantity, change: 0 }))
     .sort((a, b) => BEST_FIRST[side](a.price, b.price));
 }
@@ -185,7 +187,7 @@ function depthLevels(side: "ask" | "bid", raw: readonly (readonly [number, numbe
 export function lastDepthUntil(points: readonly QuoteDepthPoint[], until: UnixSeconds): QuoteDepthPoint | null {
   let last: QuoteDepthPoint | null = null;
   for (const point of points) {
-    const withDepth = point.asks.some(([, quantity]) => quantity > 0) || point.bids.some(([, quantity]) => quantity > 0);
+    const withDepth = point.asks.some(hasPointQuantity) || point.bids.some(hasPointQuantity);
     if (withDepth && point.t <= until && (last === null || point.t > last.t)) last = point;
   }
   return last;
