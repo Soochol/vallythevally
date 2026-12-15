@@ -1,13 +1,12 @@
 import { useRef, useState } from "react";
 import { readDirectEnabled } from "../../feed/direct/config";
-import { useDirectUsable, useKeyPresenceStore } from "../../stores/keyPresence";
+import { countsAsSeatKey, useDirectUsable, useKeyPresenceStore } from "../../stores/keyPresence";
 import { Popover } from "../../ui/Popover";
 import { STATUS_BUTTON } from "../status/statusButton";
 import { openSystemSettings } from "../system-settings/open";
 import { IP_CARD_TITLE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, seatChipText, seatOverflowText, seatUsageText } from "../../vault-client/directFeedCopy";
 import { useIpRegistrationNeeded } from "./DirectIpCard";
 import { useIpDialog } from "./ipDialog";
-import { countsAsSeatKey } from "../../vault-client/keyStates";
 
 export function DirectSeatChip() {
   const enabled = readDirectEnabled();

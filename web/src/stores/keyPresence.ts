@@ -144,18 +144,27 @@ const withoutKey = <T,>(record: Readonly<Record<string, T>>, key: string): Recor
   return next;
 };
 
-const keyDirectReady = (key: Pick<PresenceKey, "owner" | "view"> & Partial<Pick<PresenceKey, "disabled">>): boolean =>
-  key.disabled !== true && key.owner === "owned" && key.view?.type === "ready";
+const SEAT_BROKER: Readonly<Record<PresenceKey["broker"], boolean>> = {
+  kiwoom: true,
+  kis: false,
+};
 
-const keySeatReady = (key: Pick<PresenceKey, "broker" | "owner" | "view"> & Partial<Pick<PresenceKey, "disabled">>): boolean =>
-  key.broker === "kiwoom" && keyDirectReady(key);
+export const countsAsSeatKey = (key: Pick<PresenceKey, "broker" | "owner" | "disabled">): boolean =>
+  SEAT_BROKER[key.broker] && key.owner === "owned" && !key.disabled;
+
+const isOwnedReadyKey = (key: Pick<PresenceKey, "owner" | "view" | "disabled">): boolean =>
+  !key.disabled && key.owner === "owned" && key.view?.type === "ready";
+
+const keySeatReady = (key: Pick<PresenceKey, "broker" | "owner" | "view" | "disabled">): boolean =>
+  SEAT_BROKER[key.broker] && isOwnedReadyKey(key);
+
+const isPoolRunning = (state: Pick<KeyPresenceState, "engine" | "pool">): boolean =>
+  state.engine === "ready" && (state.pool === null || state.pool.type === "running");
 
 const sessionLive = (session: BrokerSessionState | undefined): boolean => session === undefined || session === "connected";
 
 export const usableDirectKeyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
-  state.engine === "ready" && (state.pool === null || state.pool.type === "running")
-    ? state.keys.filter(keySeatReady).length
-    : 0;
+  isPoolRunning(state) ? state.keys.filter(keySeatReady).length : 0;
 
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   usableDirectKeyCount(state) > 0;
@@ -177,23 +186,21 @@ export function useWatchlistSymbolCap(): number | null {
 }
 
 export const directKiwoomUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
-  state.engine === "ready" &&
-  (state.pool === null || state.pool.type === "running") &&
-  state.keys.some((key) => key.broker === "kiwoom" && key.owner === "owned" && key.view?.type === "ready");
+  isPoolRunning(state) && state.keys.some((key) => key.broker === "kiwoom" && isOwnedReadyKey(key));
 
 export function seatDirectLive(
   state: Pick<KeyPresenceState, "engine" | "pool" | "keys" | "seats" | "sessions">,
   symbol: string,
 ): boolean {
-  if (!directUsable(state)) return false;
+  if (!isPoolRunning(state)) return false;
   const keyId = state.seats.get(symbol);
   if (keyId === undefined) return false;
   const key = state.keys.find((candidate) => candidate.id === keyId);
-  return key !== undefined && keyDirectReady(key) && sessionLive(state.sessions[keyId]);
+  return key !== undefined && keySeatReady(key) && sessionLive(state.sessions[keyId]);
 }
 
 export function liveDirectSeats(state: Pick<KeyPresenceState, "keys" | "seats" | "sessions">): Set<string> {
-  const readyKeys = new Set(state.keys.filter(keyDirectReady).map((key) => key.id));
+  const readyKeys = new Set(state.keys.filter(keySeatReady).map((key) => key.id));
   const live = new Set<string>();
   for (const [symbol, keyId] of state.seats) {
     if (readyKeys.has(keyId) && sessionLive(state.sessions[keyId])) live.add(symbol);

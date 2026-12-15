@@ -31,5 +31,3 @@ const STATE_OF_CONDITION: Readonly<Record<KeyCondition, DirectKeyState>> = {
 };
 
 export const stateOfKey = (key: PresenceKey): DirectKeyState => STATE_OF_CONDITION[conditionOfKey(key)];
-
-export const countsAsSeatKey = (key: PresenceKey): boolean => key.owner === "owned" && !key.disabled;

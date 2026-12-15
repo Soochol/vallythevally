@@ -76,3 +76,32 @@ test("직결을 쓸 수 없거나 meta가 꺼져 있으면 아무것도 그리�
   const { container } = renderWithProviders(<DirectSeatChip />);
   expect(container.textContent).toBe("");
 });
+
+test("데스크톱에서 한투 키만 ready이면 칩을 그리지 않고, 키움 1개와 한투 1개이면 198×1만 보인다", () => {
+  const prevTauri = (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true, writable: true });
+  try {
+    state().setEngine("ready");
+    state().receiveKeys([{ id: A, broker: "kis", alias: "한투" }]);
+    state().receiveEvent({ type: "key", key: A, view: { type: "ready" } });
+    state().setOwner(A, "owned");
+    const kisOnly = renderWithProviders(<DirectSeatChip />);
+    expect(screen.queryByTestId("direct-seat-chip")).toBeNull();
+    kisOnly.unmount();
+
+    state().receiveKeys([
+      { id: A, broker: "kis", alias: "한투" },
+      { id: B, broker: "kiwoom", alias: "키움" },
+    ]);
+    state().receiveEvent({ type: "key", key: B, view: { type: "ready" } });
+    state().setOwner(B, "owned");
+    act(() => state().receiveEvent(seats([["005930", B]])));
+    renderWithProviders(<DirectSeatChip />);
+    expect(screen.getByTestId("direct-seat-chip").textContent).toBe("실시간 · 계좌 1개 · 198×1");
+    fireEvent.click(screen.getByTestId("direct-seat-chip"));
+    expect(screen.getByTestId("direct-seat-usage").textContent).toBe("자리 1 / 198");
+  } finally {
+    if (prevTauri === undefined) Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    else Object.defineProperty(window, "__TAURI_INTERNALS__", { value: prevTauri, configurable: true, writable: true });
+  }
+});

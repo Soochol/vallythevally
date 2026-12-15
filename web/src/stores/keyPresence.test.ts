@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { countsAsSeatKey } from "../vault-client/keyStates";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
-import { accountSignatureOf, directUsable, hasDirectAccount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
+import { accountSignatureOf, countsAsSeatKey, directUsable, hasDirectAccount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
@@ -387,13 +386,16 @@ describe("키 보유 스토어", () => {
     expect(watchlistSymbolCap(state(), true)).toBe(396);
   });
 
-  test("실시간 자리가 없는 한투 키는 usableDirectKeyCount와 watchlistSymbolCap에 포함하지 않는다", () => {
+  test("실시간 자리가 없는 한투 키는 directUsable·countsAsSeatKey·상한에 포함하지 않는다", () => {
     state().setEngine("ready");
     state().receiveKeys([{ id: A, broker: "kis", alias: "한투" }]);
     state().receiveEvent(view(A, "ready"));
     state().setOwner(A, "owned");
+    expect(directUsable(state())).toBe(false);
     expect(usableDirectKeyCount(state())).toBe(0);
     expect(watchlistSymbolCap(state(), true)).toBeNull();
+    expect(countsAsSeatKey(state().keys[0]!)).toBe(false);
+    expect(state().keys.filter(countsAsSeatKey)).toHaveLength(0);
 
     state().receiveKeys([
       { id: A, broker: "kis", alias: "한투" },
@@ -401,7 +403,25 @@ describe("키 보유 스토어", () => {
     ]);
     state().receiveEvent(view(B, "ready"));
     state().setOwner(B, "owned");
+    expect(directUsable(state())).toBe(true);
     expect(usableDirectKeyCount(state())).toBe(1);
     expect(watchlistSymbolCap(state(), true)).toBe(198);
+    expect(state().keys.filter(countsAsSeatKey).map((key) => key.id)).toEqual([B]);
+  });
+
+  test("seatDirectLive와 liveDirectSeats는 한투 키가 자리에 들어 있어도 직결로 보지 않는다", () => {
+    state().setEngine("ready");
+    state().receiveKeys([
+      { id: A, broker: "kis", alias: "한투" },
+      { id: B, broker: "kiwoom", alias: "키움" },
+    ]);
+    state().receiveEvent(view(A, "ready"));
+    state().receiveEvent(view(B, "ready"));
+    state().setOwner(A, "owned");
+    state().setOwner(B, "owned");
+    state().receiveEvent(seats([["005930", A], ["000660", B]]));
+    expect(seatDirectLive(state(), "005930")).toBe(false);
+    expect(seatDirectLive(state(), "000660")).toBe(true);
+    expect([...liveDirectSeats(state())]).toEqual(["000660"]);
   });
 });
