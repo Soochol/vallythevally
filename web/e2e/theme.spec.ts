@@ -27,7 +27,7 @@ test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페
   await expect(root(page)).toHaveAttribute("data-theme", "dark");
 
   await openSystemSettings(page);
-  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await dialog(page).getByRole("tab", { name: /^화면/ }).click();
   await expect(dialog(page).getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio")).toHaveText(["다크", "화이트"]);
   await expect(dialog(page).getByRole("radiogroup", { name: "스타일", exact: true })).toHaveCount(0);
 

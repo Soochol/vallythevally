@@ -322,12 +322,11 @@ test("키 사용자의 관심종목 한도는 198×쓸 수 있는 키 수이며 
 
   await openSystemSettings(page);
   await expect(page.getByTestId("direct-keys")).toBeVisible();
-  await page.getByRole("button", { name: `${KEY_TWO.label} 더 보기` }).click();
-  const disableSwitch = page.getByRole("switch", { name: "이 키 쓰지 않기" });
-  await expect(disableSwitch).toHaveAttribute("aria-checked", "false");
-  await disableSwitch.click();
+  const useSwitch = page.getByRole("switch", { name: `${KEY_TWO.label} 이 기기에서 쓰기` });
+  await expect(useSwitch).toHaveAttribute("aria-checked", "true");
+  await useSwitch.click();
+  await expect(useSwitch).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("direct-key-state").filter({ hasText: "쓰지 않음" })).toBeVisible();
-  await page.keyboard.press("Escape");
   const settings = page.getByRole("dialog", { name: "시스템 설정" });
   await settings.getByRole("button", { name: "닫기" }).click();
   await expect(settings).toHaveCount(0);

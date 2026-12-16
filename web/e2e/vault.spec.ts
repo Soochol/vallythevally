@@ -104,9 +104,8 @@ async function saveKey(page: Page, label: string, appKey = APP_KEY, secret = SEC
 }
 
 async function openSyncDialog(page: Page) {
-  await page.getByRole("button", { name: "증권사 · 계좌 더 보기" }).click();
-  await page.getByRole("menuitem", { name: "다른 기기에서도 쓰기" }).click();
-  await expect(page.getByRole("heading", { name: "다른 기기에서도 쓰기" })).toBeVisible();
+  await page.getByTestId("direct-head-actions").getByRole("button", { name: "다른 기기에서도 쓰기" }).click();
+  await expect(page.getByRole("heading", { name: "다른 기기에서도 쓰기", level: 2 })).toBeVisible();
 }
 
 async function iframeMetrics(page: Page) {
@@ -199,10 +198,8 @@ test("금고에서 키를 지워도 모으기 임대 칸은 없고 빈 연결 �
   await startDirectSettings(page);
   await saveKey(page, "주계좌");
   await expect(page.getByTestId("accumulate-lease")).toHaveCount(0);
-  await page.getByRole("button", { name: "주계좌 더 보기" }).click();
-  await page.getByRole("menuitem", { name: "키 교체 · 삭제" }).click();
+  await page.getByRole("button", { name: "주계좌 키 교체 · 삭제" }).click();
   await clickVaultButton(page, "keys", "삭제", { waitHidden: true });
-  await page.getByRole("dialog", { name: "키 교체 · 삭제" }).getByRole("button", { name: "닫기" }).click();
   await expect(page.getByRole("button", { name: "계좌 연결" })).toBeVisible();
   expect(gateway.gatewayRequests).toEqual([]);
 });
@@ -265,8 +262,7 @@ test("다른 창에서 마지막 키가 지워지면 동기화 대화상자가 �
 
   const other = await context.newPage();
   await startDirectSettings(other);
-  await other.getByRole("button", { name: "주계좌 더 보기" }).click();
-  await other.getByRole("menuitem", { name: "키 교체 · 삭제" }).click();
+  await other.getByRole("button", { name: "주계좌 키 교체 · 삭제" }).click();
   await clickVaultButton(other, "keys", "삭제", { waitHidden: true });
   await expect(vault(other).getByRole("button", { name: "삭제" })).toHaveCount(0);
   await other.close();

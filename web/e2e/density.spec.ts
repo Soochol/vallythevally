@@ -47,7 +47,7 @@ async function open(page: Page) {
 
 async function openSettings(page: Page) {
   await openSystemSettings(page);
-  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await dialog(page).getByRole("tab", { name: /^화면/ }).click();
 }
 
 const densitySlider = (page: Page) => dialog(page).getByRole("slider", { name: "목록 밀도", exact: true });

@@ -15,7 +15,7 @@ const rowFontSize = (page: Page) => ladderRows(page).first().evaluate((row) => p
 
 async function pickGlobalDensity(page: Page, target: Density) {
   await openSystemSettings(page);
-  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await dialog(page).getByRole("tab", { name: /^화면/ }).click();
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep(target)));
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
@@ -122,7 +122,7 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   await expect.poll(() => rowHeight(page)).toBe(21);
 
   await openSystemSettings(page);
-  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await dialog(page).getByRole("tab", { name: /^화면/ }).click();
   const ladder = dialog(page).getByTestId("density-ladder");
   await expect(ladder.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(ladder).toContainText("목록 밀도(촘촘)를 따라 21px 줄 · 글자 13px입니다");

@@ -233,7 +233,7 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
 
   await openSystemSettings(page);
   const dialog = settingsDialog(page);
-  await dialog.getByRole("tab", { name: /^일반/ }).click();
+  await dialog.getByRole("tab", { name: /^화면/ }).click();
   const slider = dialog.getByRole("slider", { name: "목록 밀도", exact: true });
   const navTab = dialog.locator('nav [role="tab"]').first();
   const tabByDensity: Record<string, { height: number; fontSize: number }> = {};
@@ -393,7 +393,7 @@ test("최대 밀집에서 계정 메뉴와 시스템 설정(일반·단축키)�
   await page.keyboard.press("Escape");
 
   await openSystemSettings(page);
-  await settingsDialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await settingsDialog(page).getByRole("tab", { name: /^화면/ }).click();
   await checkMicroFloors(settingsDialog(page));
   await settingsDialog(page).getByRole("tab", { name: /^단축키/ }).click();
   await checkMicroFloors(settingsDialog(page));

@@ -296,7 +296,7 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 6개를 
   await openSystemSettings(page);
   const dlg = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole("tab", { name: /^일반/ })).toHaveAttribute("aria-selected", "true");
+  await expect(dlg.getByRole("tab", { name: /^화면/ })).toHaveAttribute("aria-selected", "true");
 
   const themeSection = dlg.getByRole("region", { name: "화면 색상" });
   await themeSection.getByRole("radio", { name: "화이트" }).click();

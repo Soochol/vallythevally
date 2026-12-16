@@ -61,7 +61,7 @@ async function open(page: Page) {
 
 async function openSettings(page: Page) {
   await openSystemSettings(page);
-  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await dialog(page).getByRole("tab", { name: /^화면/ }).click();
 }
 
 const shownDensity = async (page: Page) => densityFromStep(Number(await densitySlider(page).inputValue()));

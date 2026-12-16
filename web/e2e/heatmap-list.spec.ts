@@ -317,7 +317,7 @@ test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 
 
   await openSystemSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  await settings.getByRole("tab", { name: /^일반/ }).click();
+  await settings.getByRole("tab", { name: /^화면/ }).click();
   const slider = settings.getByRole("slider", { name: "목록 밀도", exact: true });
 
   await slider.fill(String(densityStep("normal")));

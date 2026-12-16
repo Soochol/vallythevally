@@ -350,7 +350,7 @@ test.describe("휴대폰", () => {
     await page.locator("[data-phone-pane='me']").getByRole("button", { name: "설정", exact: true }).click();
     const dialog = settingsDialog(page);
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("tab", { name: "일반", exact: true }).click();
+    await dialog.getByRole("tab", { name: "화면", exact: true }).click();
     await shot(page, "e07-phone-settings");
   });
 });

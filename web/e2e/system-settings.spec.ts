@@ -55,8 +55,8 @@ test("방향키와 Home·End로 메뉴를 옮기고 준비 중 메뉴는 고를 
   await expect(menu(page, "알림 · 텔레그램")).toContainText("준비 중");
   await expect(menu(page, "증권사 · 계좌")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(menu(page, "일반")).toBeFocused();
-  await expect(menu(page, "일반")).toHaveAttribute("aria-selected", "true");
+  await expect(menu(page, "화면")).toBeFocused();
+  await expect(menu(page, "화면")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowDown");
   await expect(menu(page, "단축키")).toBeFocused();
   await page.keyboard.press("ArrowDown");
@@ -67,11 +67,11 @@ test("방향키와 Home·End로 메뉴를 옮기고 준비 중 메뉴는 고를 
   await expect(menu(page, "증권사 · 계좌")).toBeFocused();
 });
 
-test("일반·데이터·정보는 서버 설정 값을 읽기 전용으로 보인다", async ({ page }) => {
+test("화면·데이터·정보는 서버 설정 값을 읽기 전용으로 보인다", async ({ page }) => {
   await openDesktop(page);
   await openSystemSettings(page);
   const panel = dialog(page).getByRole("tabpanel");
-  await menu(page, "일반").click();
+  await menu(page, "화면").click();
   await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.bind);
   await expect(panel).toContainText("증권사 서버");
   await expect(panel).not.toContainText(/키움|kiwoom/i);
@@ -140,13 +140,13 @@ test("연결 상태 메시지가 오면 상태 점과 문장이 바뀐다", asyn
 test("열린 채 창이 좁아져도 초점이 창 안에 남고 내용 칸에 이름이 있다", async ({ page }) => {
   await openDesktop(page);
   await openSystemSettings(page);
-  await menu(page, "일반").click();
-  await expect(menu(page, "일반")).toBeFocused();
+  await menu(page, "화면").click();
+  await expect(menu(page, "화면")).toBeFocused();
   await page.setViewportSize({ width: 360, height: 800 });
-  await expect(dialog(page).getByRole("heading", { name: "일반" })).toBeFocused();
-  await expect(dialog(page).getByRole("tabpanel", { name: "일반" })).toBeVisible();
+  await expect(dialog(page).getByRole("heading", { name: "화면", exact: true })).toBeFocused();
+  await expect(dialog(page).getByRole("tabpanel", { name: "화면" })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(menu(page, "일반")).toBeFocused();
+  await expect(menu(page, "화면")).toBeFocused();
 });
 
 test("위 막대는 좁은 데스크톱 폭에서도 가로로 스크롤되지 않는다", async ({ page }) => {
@@ -167,7 +167,7 @@ test("1440×900 화면", async ({ page }) => {
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(path.resolve("../target/ux-screens"), { recursive: true }); await page.screenshot({ path: path.resolve("../target/ux-screens/system-settings-1440x900.png") }); }
   const box = await dialog(page).boundingBox();
   expect(Math.round(box!.width)).toBe(940);
-  expect(Math.round(box!.height)).toBe(680);
+  expect(Math.round(box!.height)).toBe(584);
   expect(Math.round((await menu(page, "증권사 · 계좌").boundingBox())!.width)).toBeLessThanOrEqual(208);
 });
 
@@ -181,21 +181,21 @@ test.describe("360px 폭", () => {
     await expect(dialog(page)).toBeVisible();
     await dialog(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();
     await expect(dialog(page).getByRole("tabpanel")).toHaveCount(0);
-    await expect(menu(page, "일반")).toBeVisible();
-    expect((await menu(page, "일반").boundingBox())!.height).toBe(48);
+    await expect(menu(page, "화면")).toBeVisible();
+    expect((await menu(page, "화면").boundingBox())!.height).toBe(48);
     await noHorizontalScroll(page);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(path.resolve("../target/ux-screens"), { recursive: true }); await page.screenshot({ path: path.resolve("../target/ux-screens/system-settings-360x800-list.png") }); }
 
-    await menu(page, "일반").click();
+    await menu(page, "화면").click();
     const panel = dialog(page).getByRole("tabpanel");
     await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.bind);
-    await expect(menu(page, "일반")).toHaveCount(0);
-    await expect(panel.getByRole("heading", { name: "일반" })).toBeFocused();
+    await expect(menu(page, "화면")).toHaveCount(0);
+    await expect(panel.getByRole("heading", { name: "화면", exact: true })).toBeFocused();
     await noHorizontalScroll(page);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: path.resolve("../target/ux-screens/system-settings-360x800-content.png") });
 
     await dialog(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();
-    await expect(menu(page, "일반")).toBeFocused();
+    await expect(menu(page, "화면")).toBeFocused();
     await expect(dialog(page).getByRole("tabpanel")).toHaveCount(0);
     await noHorizontalScroll(page);
   });

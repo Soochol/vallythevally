@@ -788,7 +788,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
 
   await openSystemSettings(page);
   const sysDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  await sysDialog.getByRole("tab", { name: /^일반/ }).click();
+  await sysDialog.getByRole("tab", { name: /^화면/ }).click();
   await sysDialog.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "화이트", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.keyboard.press("Escape");
@@ -804,7 +804,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await page.keyboard.press("Escape");
 
   await openSystemSettings(page);
-  await sysDialog.getByRole("tab", { name: /^일반/ }).click();
+  await sysDialog.getByRole("tab", { name: /^화면/ }).click();
   await sysDialog.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "다크", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect.poll(async () => (await legendContrast()).fg).toBe("rgb(246, 227, 160)");
