@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, vi } from "vitest";
+import type { DeepPartial, ChartOptions, IPanePrimitive, Time } from "lightweight-charts";
 import type { BarsQuery, JumpQuery } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
@@ -31,6 +32,8 @@ export const mockChartState = {
   chartElement: null as HTMLElement | null,
   mainSetDataCount: 0,
   mainUpdateCount: 0,
+  panePrimitives: [] as IPanePrimitive<Time>[],
+  vertGridColor: undefined as string | undefined,
   reset() {
     this.times = [];
     this.range = null;
@@ -38,13 +41,18 @@ export const mockChartState = {
     this.chartElement = null;
     this.mainSetDataCount = 0;
     this.mainUpdateCount = 0;
+    this.panePrimitives = [];
+    this.vertGridColor = undefined;
   },
 };
 
 export function createMockLightweightCharts(actual: typeof import("lightweight-charts")) {
   return {
     ...actual,
-    createChart: (el: HTMLElement) => {
+    createChart: (el: HTMLElement, initialOptions?: DeepPartial<ChartOptions>) => {
+      if (typeof initialOptions?.grid?.vertLines?.color === "string") {
+        mockChartState.vertGridColor = initialOptions.grid.vertLines.color;
+      }
       const chartEl = document.createElement("div");
       el.append(chartEl);
       mockChartState.chartElement = chartEl;
@@ -67,7 +75,9 @@ export function createMockLightweightCharts(actual: typeof import("lightweight-c
         setPreserveEmptyPane: () => {},
         setStretchFactor: () => {},
         getSeries: () => [],
-        attachPrimitive: () => {},
+        attachPrimitive: (primitive: IPanePrimitive<Time>) => {
+          mockChartState.panePrimitives.push(primitive);
+        },
         detachPrimitive: () => {},
         getHeight: () => 400,
         getHTMLElement: () => el,
@@ -125,7 +135,9 @@ export function createMockLightweightCharts(actual: typeof import("lightweight-c
         priceToCoordinate: () => 100,
         createPriceLine: () => ({}),
         removePriceLine: () => {},
-        attachPrimitive: () => {},
+        attachPrimitive: (primitive: IPanePrimitive<Time>) => {
+          mockChartState.panePrimitives.push(primitive);
+        },
         detachPrimitive: () => {},
         seriesOrder: () => 0,
         setSeriesOrder: () => {},
@@ -136,7 +148,12 @@ export function createMockLightweightCharts(actual: typeof import("lightweight-c
         addSeries: (def: unknown) => makeSeries(def === actual.CandlestickSeries),
         addCustomSeries: () => makeSeries(false),
         removeSeries: () => {},
-        applyOptions: (next: Partial<typeof chartOptions>) => { chartOptions = { ...chartOptions, ...next }; },
+        applyOptions: (next: Partial<typeof chartOptions> & DeepPartial<ChartOptions>) => {
+          chartOptions = { ...chartOptions, ...next };
+          if (typeof next.grid?.vertLines?.color === "string") {
+            mockChartState.vertGridColor = next.grid.vertLines.color;
+          }
+        },
         options: () => chartOptions,
         priceScale: () => priceScale,
         timeScale: () => timeScale,
