@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { cell, chartOf, expect, saveChartShare, SEARCH_BUTTON_TITLE, test, type Scenario, pollSaved } from "./harness";
+import { cell, chartOf, expect, pickChartPeriod, saveChartShare, SEARCH_BUTTON_TITLE, test, type Scenario, pollSaved } from "./harness";
 import { bodyAlong, chartPoint, drawings, expandDock, mirror, open, pickTool, settledMirror, showOnAllPeriods } from "./drawing-probe";
 import { TOOLS, toolsByGroup } from "../src/chart/drawings/tools";
 import type { Tool } from "../src/chart/drawings/toolSpec";
@@ -399,7 +399,7 @@ test.describe("봉을 읽는 도구", () => {
   }
 
   async function choosePeriod(page: Page, label: string) {
-    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: label, exact: true }).click();
+    await pickChartPeriod(page, label);
     await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   }

@@ -1,7 +1,7 @@
 import { selectMinute } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import type { SeriesKey } from "../src/api/bars";
-import { cell, chartOf, expect, test, pickDesktopVenue, expectDesktopVenue, pollSaved } from "./harness";
+import { cell, chartOf, chartPeriods, expect, test, pickDesktopVenue, expectDesktopVenue, pollSaved } from "./harness";
 
 function recordBarRequests(page: Page): SeriesKey[] {
   const seen: SeriesKey[] = [];
@@ -43,8 +43,7 @@ test.describe("데스크톱", () => {
   test("거래소와 봉 주기를 바꾸면 칸이 그 봉을 그린다", async ({ page }) => {
     const expectCellShows = watchCell(page, "005930");
     await page.goto("/?symbol=005930");
-    const toolbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
-    const periods = toolbar.getByRole("group", { name: "봉 주기" });
+    const periods = chartPeriods(page);
     await expectCellShows("삼성전자 통합 일", "combined", "D");
 
     await pickDesktopVenue(page, "KRX");

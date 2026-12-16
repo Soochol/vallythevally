@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
-import { cell, expect, test, pollSaved } from "./harness";
+import { cell, chartPeriods, expect, test, pollSaved } from "./harness";
 import { expandDock } from "./drawing-probe";
 
 test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지막 분봉 복원을 지원한다", async ({ scenario, page }) => {
@@ -36,7 +36,8 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const minutes = page.getByRole("button", { name: "분봉", exact: true });
+  const periods = chartPeriods(page);
+  const minutes = periods.getByRole("button", { name: "분봉", exact: true });
   await minutes.click();
   await expect(minutes).toHaveAttribute("aria-pressed", "true");
   await minutes.click();
@@ -46,12 +47,13 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await expect(cell(page)).toHaveAttribute("aria-label", /30분/);
   await minutes.click(); await page.keyboard.press("Digit5");
   await expect(cell(page)).toHaveAttribute("aria-label", /5분/);
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "일", exact: true }).click();
+  await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
   await pollSaved(async () => scenario.documents.uiState().lastMinute).toBe("5m");
   await page.reload();
-  await expect(minutes).toHaveText("5분");
+  await expect(minutes).toHaveText("분");
   await minutes.click();
+  await expect(minutes).toHaveText("5분");
   await expect(cell(page)).toHaveAttribute("aria-label", /5분/);
   await expandDock(page);
   const magnet = page.getByRole("button", { name: "자석", exact: true });

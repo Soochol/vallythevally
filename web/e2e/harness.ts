@@ -2,6 +2,7 @@ import { test as base, expect, type Locator, type Page, type Request } from "@pl
 import type { Fundamentals } from "../src/api/generated/Fundamentals";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { DEFAULT_LAYOUT_ID, Scenario } from "./fixtures/scenario";
+import { selectMinute } from "./select-option";
 export { DEFAULT_LAYOUT_ID, firstChart, withFirstChart, type Scenario } from "./fixtures/scenario";
 
 function envNumberAtLeast(name: string, minimum: number): number | null {
@@ -226,6 +227,27 @@ export const pollSaved = <T>(generator: () => T | Promise<T>, options: { message
 export const SEARCH_BUTTON_TITLE = "종목 검색 (/)";
 
 export const cell = (page: Page, n = 1): Locator => page.getByRole("region", { name: new RegExp(`^칸 ${n}: `) });
+
+export const chartFrame = (page: Page, n = 1): Locator =>
+  page.locator(".dock-group, .window-frame").filter({ has: cell(page, n) }).first();
+
+export const chartPeriods = (page: Page, n = 1): Locator =>
+  chartFrame(page, n).getByRole("group", { name: "봉 주기", exact: true });
+
+export async function pickChartPeriod(page: Page, label: string, n = 1): Promise<void> {
+  const group = chartPeriods(page, n);
+  await expect(group).toBeVisible();
+  if ((await group.getAttribute("data-compact")) !== null) {
+    await group.locator("button").first().click();
+    await page.getByRole("menu", { name: "봉 주기", exact: true }).getByRole("menuitemradio", { name: label, exact: true }).click();
+    return;
+  }
+  if (/^\d+분$/.test(label)) {
+    await selectMinute(group.getByRole("button", { name: "분봉", exact: true }), { label });
+  } else {
+    await group.getByRole("button", { name: label, exact: true }).click();
+  }
+}
 
 export const canvasWindow = (page: Page, id: string): Locator => page.locator(`[data-canvas-window="${id}"]`);
 

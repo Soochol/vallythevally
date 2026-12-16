@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, activateWindow, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeaderById } from "./harness";
+import { type Scenario, activateWindow, canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeaderById } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -103,9 +103,11 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   const first = cell(page, 1);
   const second = cell(page, 2);
   const topbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
-  const periods = topbar.getByRole("group", { name: "봉 주기" });
+  const firstPeriods = chartPeriods(page, 1);
+  const secondPeriods = chartPeriods(page, 2);
   const toolbar = page.getByRole("navigation", { name: "드로잉 도구" });
   await expect(second).toHaveAttribute("aria-busy", "false");
+  await expect(topbar.getByRole("group", { name: "봉 주기" })).toHaveCount(0);
   await expect(currentSymbol(topbar)).toContainText("삼성전자");
   const railBox = await boxOf(toolbar);
   const workspaceBox = await boxOf(page.getByRole("main", { name: "작업 영역" }));
@@ -124,7 +126,8 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   const area = await boxOf(second);
   await page.mouse.click(area.x + area.width / 2, area.y + area.height / 2);
   await expect(currentSymbol(topbar)).toContainText("SK하이닉스");
-  await expect(periods.getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(firstPeriods.getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(secondPeriods.getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(canvasWindow(page, "cell-1")).toHaveAttribute("data-active-cell", "");
   await expect(canvasWindow(page, "cell-0")).not.toHaveAttribute("data-active-cell", "");
   await countDrawings(await boxOf(second));
@@ -154,9 +157,11 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   await windowHeaderById(page, "cell-1").locator(".window-title").click();
   await expect(currentSymbol(topbar)).toContainText("SK하이닉스");
 
-  await periods.getByRole("button", { name: "월", exact: true }).click();
+  await secondPeriods.getByRole("button", { name: "월", exact: true }).click();
   await expect(second).toHaveAttribute("aria-label", /SK하이닉스.* 월$/);
   await expect(first).toHaveAttribute("aria-label", /삼성전자.* 일$/);
+  await expect(secondPeriods.getByRole("button", { name: "월", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(firstPeriods.getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await activateWindow(page, "관심종목");
   await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="000810"] [data-main]').click();

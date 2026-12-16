@@ -6,9 +6,8 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
 import { chartPoint, drawings, expandDock, mirror, open, pickTool } from "./drawing-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { addInput, closeAdd, kindOption, openAdd, openPanelPlace, switchOn } from "./indicator-ui";
-import { selectMinute } from "./select-option";
 
 async function chooseMore(page: Page, rail: Locator, name: string) {
   await rail.getByRole("button", { name: "드로잉 도구 더 보기", exact: true }).click();
@@ -686,12 +685,11 @@ test("총잔량 드로잉은 분봉에서 보이고 일봉으로 바꾸면 빠�
     return item?.panel === "qt" && item.pane === 1;
   }).toBe(true);
 
-  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await mirror(page)).some((d) => d.id === qtDrawingId)).toBe(false);
 
-  await selectMinute(periods.getByRole("button", { name: "분봉", exact: true }), "5m");
+  await pickChartPeriod(page, "5분");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => {
     const item = (await mirror(page)).find((d) => d.id === qtDrawingId);

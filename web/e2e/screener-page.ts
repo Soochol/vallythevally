@@ -1,6 +1,5 @@
-import { selectMinute } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
-import { activateWindow, cell, chartOf, expect, pickDesktopVenue, type VenueName } from "./harness";
+import { activateWindow, cell, chartOf, expect, pickChartPeriod, pickDesktopVenue, type VenueName } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
 export const panel = (page: Page) => page.getByRole("complementary", { name: "스크리너" });
@@ -11,9 +10,8 @@ export const results = (page: Page) => panel(page).getByRole("region", { name: "
 export const rows = (page: Page) => results(page).locator("tr[data-code], tr[data-row]");
 export const rowOf = (page: Page, code: string) => results(page).locator(`tr[data-code="${code}"], tr[data-row="${code}"]`);
 export const editor = (page: Page, title: string) => page.getByRole("region", { name: "조건식 편집", exact: true }).or(page.getByRole("dialog", { name: title }));
-const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 export const pickVenue = (page: Page, venue: VenueName) => pickDesktopVenue(page, venue);
-export const pickPeriod = (page: Page, period: string) => /^\d+분$/.test(period) ? selectMinute(toolbar(page).getByRole("button", { name: "분봉" }), { label: period }) : toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: period, exact: true }).click();
+export const pickPeriod = (page: Page, period: string) => pickChartPeriod(page, period);
 
 export async function sortResults(page: Page, label: string) {
   await panel(page).getByRole("button", { name: /^정렬: / }).click();

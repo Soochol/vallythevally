@@ -1,9 +1,8 @@
-import { selectMinute } from "./select-option";
 import { closeChartSettings, openChartSettings } from "./chart-settings-menu";
 import { showOnAllPeriods } from "./drawing-probe";
 import type { Page } from "@playwright/test";
 import type { Drawing } from "../src/api/generated/Drawing";
-import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, expect, pickChartPeriod, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -75,12 +74,12 @@ test("drawings survive realtime updates, series replacement, resync and controll
   await pushPrice(scenario, page, 202_000, "100002");
   await expectDrawing();
 
-  await selectMinute(page.getByRole("button", { name: "분봉" }), "1m");
+  await pickChartPeriod(page, "1분");
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 1분");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pushPrice(scenario, page, 203_000, "100003");
   await expectDrawing("beforeFirstBar");
-  await page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "일", exact: true }).click();
+  await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expectDrawing();

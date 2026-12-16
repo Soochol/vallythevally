@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test } from "./harness";
 import { chartPoint, drawingDock, expandDock, settledMirror } from "./drawing-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -164,7 +164,7 @@ test("칸 1의 봉 주기를 바꿔도 칸 2의 선택과 스타일 막대는 �
   const at = await chartPoint(page, 0.9, 0.1, 1);
   await page.mouse.click(at.x, at.y);
   await expect(activeGroup(page, 1)).toHaveAttribute("data-active-cell", "");
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "월", exact: true }).click();
+  await pickChartPeriod(page, "월", 1);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /월/);
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await expect.poll(async () => (await settledMirror(page, 2)).map((m) => m.selected)).toEqual([true]);

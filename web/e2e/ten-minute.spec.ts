@@ -5,7 +5,7 @@ import type { SeriesKey } from "../src/api/bars";
 import type { Drawing } from "../src/api/generated/Drawing";
 import type { Layout } from "../src/api/generated/Layout";
 import { openChartSettings } from "./chart-settings-menu";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 import { foldedMenuItems, settledMirror } from "./drawing-probe";
 
 const TEN_MINUTES = 600;
@@ -66,10 +66,9 @@ test.describe("데스크톱", () => {
   test("분봉 메뉴에서 10분을 골라 거래소마다 10분봉을 그리고, [ ]로 이웃 봉 주기로 옮긴다", async ({ page }) => {
     const requested = recordBarRequests(page);
     await page.goto("/?symbol=005930");
-    const toolbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
-    const periods = toolbar.getByRole("group", { name: "봉 주기" });
+    const periods = chartPeriods(page);
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
-    await expect(periods.getByRole("button")).toHaveText(["3분", "일", "주", "월", "분기", "연"]);
+    await expect(periods.getByRole("button")).toHaveText(["분", "일", "주", "월", "분기", "연"]);
 
     await choose(periods, "10분");
     await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
@@ -95,7 +94,7 @@ test.describe("데스크톱", () => {
       const toolbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
       await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
 
-      await choose(toolbar.getByRole("group", { name: "봉 주기" }), "10분");
+      await choose(chartPeriods(page), "10분");
       await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
       expect(await toolbarLayout(page)).toEqual({ wrapped: [], pageOverflow: 0, toolbarOverflow: 0 });
 
@@ -114,14 +113,14 @@ test.describe("데스크톱", () => {
     const requested = recordBarRequests(page);
     await page.goto("/?symbol=IDX:001&period=10m");
     await expectTenMinuteBars(page, requested, "코스피 10분", { symbol: "IDX:001", venue: null, period: "10m" });
-    const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
+    const periods = chartPeriods(page);
     await expect(periods.getByRole("button", { name: "분봉", exact: true })).toHaveAttribute("data-value", "10m");
   });
 
   test("10분봉을 고른 레이아웃은 새로고침 뒤에도 10분봉을 다시 받는다", async ({ scenario, page }) => {
     const requested = recordBarRequests(page);
     await page.goto("/?symbol=005930");
-    const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
+    const periods = chartPeriods(page);
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
     const saved = layoutSaved(page, { venue: "combined", period: "10m" });
     await choose(periods, "10분");
@@ -251,7 +250,7 @@ test.describe("분석 도구", () => {
     await page.goto("/?symbol=IDX:001&period=10m");
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 코스피 10분");
     await expect.poll(shown).toBe(1);
-    const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
+    const periods = chartPeriods(page);
     const pick = async (item: string) => {
       const line = (await settledMirror(page))[0]!.points[0]!;
       const box = (await chartOf(cell(page)).boundingBox())!;

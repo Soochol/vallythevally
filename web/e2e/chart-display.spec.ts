@@ -4,7 +4,7 @@ import { chartDisplayBars, chartDisplayOptions, seedChartDisplay } from "./chart
 import type { Page } from "@playwright/test";
 import { installAxisProbe } from "./axis-probe";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, expect, pollSaved } from "./harness";
+import { cell, chartOf, expect, pickChartPeriod, pollSaved } from "./harness";
 import { financialTest as test } from "./financial-update-helpers";
 
 const SCREENS = path.resolve(import.meta.dirname, "../../target/ux-screens");
@@ -120,8 +120,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain("−48.1조");
     for (const period of ["Y", "Q"] as const) {
       if (period === "Q") {
-        const periods = viewport.width < 768 ? page.getByRole("navigation", { name: "봉 주기" }) : page.getByRole("group", { name: "봉 주기" });
-        await periods.getByRole("button", { name: "분기", exact: true }).click();
+        if (viewport.width < 768) {
+          await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "분기", exact: true }).click();
+        } else {
+          await pickChartPeriod(page, "분기");
+        }
         await expect(cell(page)).toHaveAttribute("aria-label", /분기$/);
         await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       }
@@ -165,7 +168,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
         expect(box!.x + box!.width).toBeLessThanOrEqual(chartBox!.x + chartBox!.width - right);
       }
     } else {
-      await page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "연", exact: true }).click();
+      await pickChartPeriod(page, "연");
     }
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     if (viewport.width < 768) await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);
