@@ -24,6 +24,7 @@ import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
+import { ChartReplayFills } from "../tick-replay/ChartReplayFills";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AxisMode } from "./AxisMode";
 import { ChartCellOverlays } from "./ChartCellOverlays";
@@ -210,6 +211,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <DrawingOverlay cellId={cellId} />
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
+      {symbolAnchor && <ChartReplayFills ctl={ctl} cellId={cellId} symbol={cell.symbol} period={cell.period} />}
       <ChartCellOverlays
         venueAnchor={venueAnchor}
         venue={venue}
