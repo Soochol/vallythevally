@@ -12,6 +12,7 @@ import type { KiwoomLinkStatus } from "../api/generated/KiwoomLinkStatus";
 import type { MarketSourceStatus } from "../api/generated/MarketSourceStatus";
 import type { ServerMessage } from "../api/generated/ServerMessage";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { RealtimeState } from "../api/generated/RealtimeState";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { Venue } from "../api/generated/Venue";
 
@@ -181,6 +182,11 @@ export class MarketSocket implements MarketSocketLike {
     if (this.whaleHandlers.size > 0 && this.whaleRoute === null) {
       this.emitWhale({ type: "whale_unavailable", reason: this.whaleUnavailableReason });
     }
+  }
+
+  reportRealtime(realtime: RealtimeState, since: UnixSeconds): void {
+    if (!this.socketless || this.connection.socket !== "open" || this.connection.status.realtime === realtime) return;
+    this.setConnection({ socket: "open", status: { ...this.connection.status, realtime, since } });
   }
 
   subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void {

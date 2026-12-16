@@ -1,6 +1,6 @@
 import type { FeedChannel } from "../api/generated/contract/FeedChannel";
 import { nextFeedCache, QUOTE_TIER_PRIORITY, StreamCache } from "./hub";
-import { keptWhileHidden, type HubEvent, type HubFrame, type QuoteTier, type StreamId, type StreamRef, type SubscribeOptions, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { keptWhileHidden, type HubEvent, type HubFrame, type HubLinkState, type QuoteTier, type StreamId, type StreamRef, type SubscribeOptions, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface WorkerLink {
   post(message: TabMessage): void;
@@ -43,8 +43,8 @@ const ACCUMULATED_CHANNELS: ReadonlySet<FeedChannel> = new Set<FeedChannel>(["tr
 
 export class HubFeed {
   private readonly wants = new Map<StreamId, Want>();
-  private readonly socketWatchers = new Set<(open: boolean) => void>();
-  private socketOpen = false;
+  private readonly linkWatchers = new Set<(state: HubLinkState) => void>();
+  private linkState: HubLinkState = "pending";
   private gone = false;
   private pending: Promise<void> | null = null;
   private batchDepth = 0;
@@ -129,10 +129,10 @@ export class HubFeed {
     };
   }
 
-  watchSocket(listener: (open: boolean) => void): () => void {
-    this.socketWatchers.add(listener);
-    listener(this.socketOpen);
-    return () => this.socketWatchers.delete(listener);
+  watchLink(listener: (state: HubLinkState) => void): () => void {
+    this.linkWatchers.add(listener);
+    listener(this.linkState);
+    return () => this.linkWatchers.delete(listener);
   }
 
   private replay(want: Want, handler: (event: HubEvent) => void): void {
@@ -222,16 +222,16 @@ export class HubFeed {
         });
         return;
       case "socket":
-        if (!message.open) {
+        if (message.state !== "open") {
           for (const want of this.wants.values()) {
             want.subscribed = false;
             want.snapshot = null;
             want.cache = null;
           }
         }
-        if (this.socketOpen === message.open) return;
-        this.socketOpen = message.open;
-        for (const listener of this.socketWatchers) listener(message.open);
+        if (this.linkState === message.state) return;
+        this.linkState = message.state;
+        for (const listener of this.linkWatchers) listener(message.state);
         return;
     }
   }

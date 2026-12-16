@@ -45,10 +45,12 @@ export interface TicketReply {
   readonly ticket: string;
 }
 
+export type HubLinkState = "pending" | "open" | "lost";
+
 export type WorkerMessage =
   | { readonly type: "event"; readonly event: HubEvent }
   | { readonly type: "need_ticket" }
-  | { readonly type: "socket"; readonly open: boolean };
+  | { readonly type: "socket"; readonly state: HubLinkState };
 
 export const TAB_HEARTBEAT_MS = 10_000;
 export const TAB_SILENCE_MS = 35_000;

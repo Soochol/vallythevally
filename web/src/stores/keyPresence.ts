@@ -199,6 +199,9 @@ export function seatDirectLive(
   return key !== undefined && keySeatReady(key) && sessionLive(state.sessions[keyId]);
 }
 
+export const directFeedLive = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys" | "sessions">): boolean =>
+  isPoolRunning(state) && state.keys.some((key) => keySeatReady(key) && sessionLive(state.sessions[key.id]));
+
 export function liveDirectSeats(state: Pick<KeyPresenceState, "keys" | "seats" | "sessions">): Set<string> {
   const readyKeys = new Set(state.keys.filter(keySeatReady).map((key) => key.id));
   const live = new Set<string>();

@@ -112,6 +112,7 @@ describe("엔진 포트 켜고 끄기", () => {
         hubSubs.push(`${ref.channel}|${ref.venue}|${ref.symbol}`);
         return () => {};
       }),
+      watchLink: vi.fn(() => () => {}),
     };
     const readFeedHubUrl = vi.fn(() => "wss://rt.example.test/v1/feed");
     const startHubFeed = vi.fn(() => hubFeed);
