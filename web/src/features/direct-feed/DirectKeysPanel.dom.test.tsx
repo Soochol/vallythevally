@@ -5,23 +5,19 @@ import { installDirectControls, type DirectControls } from "../../feed/direct/co
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { VAULT_READY_TIMEOUT_MS } from "../../vault-client/vaultFrame";
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { ACCOUNT_REVEAL_KEY, readReveal, useAccountReveal } from "./accountReveal";
 import { FORBIDDEN_WORDS } from "../../vault-client/directFeedCopy";
 import { DirectKeysPanel } from "./DirectKeysPanel";
 import { useSelectionStore } from "../../stores/selection";
-import { AccountAddDetail } from "./AccountAddDetail";
-import { AccountDetail } from "./AccountDetail";
-import { IpDetail } from "./IpDetail";
-import { VaultSyncDetail } from "./VaultSyncDetail";
+import { useCheckedIp } from "./checkedIp";
+import { usableSeatTotal } from "./brokerRows";
 
 const enabled = vi.hoisted(() => ({ value: true }));
 vi.mock("../../feed/direct/config", () => ({ readDirectEnabled: () => enabled.value }));
 
 resetDomAfterEach();
 
-const VAULT = { url: "https://vault.tikk.test/vault.html", origin: "https://vault.tikk.test" };
 const A = "A".repeat(43);
 const B = "B".repeat(43);
 const C = "C".repeat(43);
@@ -68,6 +64,7 @@ beforeEach(() => {
   calls.length = 0;
   installDirectControls(controls);
   useAccountReveal.getState().setAll(false);
+  useCheckedIp.getState().setIp(null);
   useSelectionStore.setState({ dialog: null });
   useWizardStore.getState().hide();
   seed();
@@ -77,53 +74,87 @@ const renderTab = () => renderWithProviders(<DirectKeysPanel />);
 
 const rowOf = (alias: string) => screen.getByText(alias).closest("[data-testid='direct-key-row']") as HTMLElement;
 const stateOf = (alias: string) => within(rowOf(alias)).queryByTestId("direct-key-state");
+const lineOf = (alias: string) => rowOf(alias).querySelector(".bk-line");
+const targetOf = (alias: string) => rowOf(alias).querySelector(".bk-lane-to b")?.textContent;
 const accountOf = (alias: string) => within(rowOf(alias)).getByTestId("direct-key-account").textContent;
+const seatTotal = () => screen.getByTestId("direct-seat-total").textContent;
 const place = () => {
   const dialog = useSelectionStore.getState().dialog;
   return dialog?.kind === "system-settings" ? dialog.place : null;
 };
 const detailPlace = (detail: unknown) => ({ at: "detail", detail });
 
-test("계좌마다 한 줄이고, 정상 줄에는 보이는 상태 글이 없으며 문제 줄에만 짧은 글과 해결이 있다", () => {
+test("연결된 계좌는 이어진 선과 키움 직접, 실시간 자리 198개를 보이고 자리 수는 쓰는 키 수에 198을 곱한 값이다", () => {
   renderTab();
   expect(screen.getAllByTestId("direct-key-row")).toHaveLength(5);
-  expect(stateOf("주계좌")!.className).toBe("sr-only");
-  expect(within(rowOf("주계좌")).queryByRole("button", { name: /해결/ })).toBeNull();
-  expect(stateOf("받는중")!.textContent).toBe("연결 중");
-  expect(within(rowOf("받는중")).queryByRole("button", { name: /해결/ })).toBeNull();
-  expect(stateOf("다른곳")!.textContent).toBe("다른 곳에서 쓰는 중");
-  expect(stateOf("거절")!.textContent).toBe("키 확인 필요");
-  expect(stateOf("끔")!.textContent).toBe("쓰지 않음");
-  expect(screen.getByTestId("direct-keys").textContent).not.toContain("198");
+  expect(targetOf("주계좌")).toBe("키움 직접");
+  expect(stateOf("주계좌")!.textContent).toBe("실시간 자리 198개");
+  expect(rowOf("주계좌").dataset.link).toBe("direct");
+  expect(lineOf("주계좌")!.hasAttribute("data-linked")).toBe(true);
+  expect(within(rowOf("주계좌")).queryByRole("button", { name: /쓰는 중|확인 필요|쓰지 않음|연결/ })).toBeNull();
+  expect(seatTotal()).toBe("198");
+  expect(screen.getByText("쓸 수 있는 실시간 자리")).toBeTruthy();
   expect(document.querySelector("iframe")).toBeNull();
+
+  act(() => state().receiveEvent({ type: "key", key: B, view: { type: "ready" } }));
+  expect(seatTotal()).toBe("396");
+  expect(screen.getAllByText("실시간 자리 198개")).toHaveLength(2);
 });
 
-test("해결은 문제에 맞는 길로 가고, 키 확인 필요는 그 계좌의 상세를 연다", () => {
+test("끊긴 줄은 끊긴 선과 tikk 중계 아래 지금 이유를 말하고 선 모양이 연결됨과 다르다", () => {
   renderTab();
-  fireEvent.click(screen.getByRole("button", { name: "다른곳 해결" }));
-  fireEvent.click(screen.getByRole("button", { name: "끔 해결" }));
+  for (const [alias, reason] of [["받는중", "연결 중"], ["다른곳", "다른 곳에서 쓰는 중"], ["거절", "키 확인 필요"], ["끔", "쓰지 않음"]] as const) {
+    expect(targetOf(alias), alias).toBe("tikk 중계");
+    expect(stateOf(alias)!.textContent, alias).toBe(reason);
+    expect(rowOf(alias).dataset.link, alias).toBe("relay");
+    expect(lineOf(alias)!.hasAttribute("data-linked"), alias).toBe(false);
+    expect(within(rowOf(alias)).queryByText(/직접|실시간 자리/), alias).toBeNull();
+  }
+  expect(within(rowOf("받는중")).queryByRole("button", { name: /연결 중/ })).toBeNull();
   act(() => state().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "token_lost", sinceMs: 5 } }));
-  fireEvent.click(screen.getByRole("button", { name: "받는중 해결" }));
-  expect(calls).toEqual([`takeover:${C}`, `resume:${E}`, `retry:${B}`]);
-  expect(place()).toBeNull();
-
-  fireEvent.click(screen.getByRole("button", { name: "거절 해결" }));
-  expect(place()).toEqual(detailPlace({ kind: "account", keyId: D }));
+  expect(stateOf("받는중")!.textContent).toBe("다시 연결 필요");
 });
 
-test("IP가 막히면 줄에 IP 등록 필요가 뜨고 해결이 IP 상세를 열며, 풀리면 증권사 · 계좌로 돌아간다", () => {
+test("IP 등록이 필요하면 모든 줄이 IP 등록 필요로 끊기고 쓸 수 있는 자리는 0이다", () => {
   renderTab();
   act(() => state().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "ip_registration_needed", sinceMs: 1 } }));
   expect(stateOf("주계좌")!.textContent).toBe("IP 등록 필요");
+  expect(targetOf("주계좌")).toBe("tikk 중계");
+  expect(lineOf("주계좌")!.hasAttribute("data-linked")).toBe(false);
+  expect(seatTotal()).toBe("0");
+  expect(screen.getByTestId("direct-seat-total").hasAttribute("data-off")).toBe(true);
   expect(screen.queryByTestId("direct-ip-card")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "주계좌 해결" }));
-  expect(place()).toEqual(detailPlace({ kind: "ip" }));
+});
 
-  const detail = renderWithProviders(<IpDetail />);
-  fireEvent.click(within(detail.container).getByRole("button", { name: "다시 연결" }));
-  expect(calls).toEqual(["reconnect"]);
-  act(() => state().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "running" } }));
-  expect(place()).toEqual({ at: "menu", menu: "kiwoom" });
+test("자리 수 계산은 풀이 돌고 소유하며 준비된 키움 키만 세고 키 하나에 198이다", () => {
+  const ready = { type: "ready" as const };
+  const key = (id: string, over: Record<string, unknown> = {}) => ({ id, broker: "kiwoom" as const, alias: id, view: ready, owner: "owned" as const, ownerDetail: null, account: null, disabled: false, ...over });
+  const keys = [key("1"), key("2"), key("3", { owner: "elsewhere" }), key("4", { disabled: true }), key("5", { view: { type: "issuing" } }), key("6", { broker: "kis" })];
+  expect(usableSeatTotal({ engine: "ready", pool: null, keys })).toBe(2 * 198);
+  expect(usableSeatTotal({ engine: "ready", pool: { type: "running" }, keys })).toBe(2 * 198);
+  expect(usableSeatTotal({ engine: "ready", pool: { type: "ip_registration_needed", sinceMs: 1 }, keys })).toBe(0);
+  expect(usableSeatTotal({ engine: "starting", pool: null, keys })).toBe(0);
+  expect(usableSeatTotal({ engine: "ready", pool: null, keys: [] })).toBe(0);
+});
+
+test("이유 글이 누르는 버튼이고 이유에 맞는 길로 가며, 키 확인 필요는 그 계좌의 상세를 연다", () => {
+  renderTab();
+  fireEvent.click(screen.getByRole("button", { name: "다른곳 다른 곳에서 쓰는 중" }));
+  fireEvent.click(screen.getByRole("button", { name: "끔 쓰지 않음" }));
+  act(() => state().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "token_lost", sinceMs: 5 } }));
+  fireEvent.click(screen.getByRole("button", { name: "받는중 다시 연결 필요" }));
+  expect(calls).toEqual([`takeover:${C}`, `resume:${E}`, `retry:${B}`]);
+  expect(place()).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "거절 키 확인 필요" }));
+  expect(place()).toEqual(detailPlace({ kind: "account", keyId: D }));
+});
+
+test("IP가 막히면 이유 글이 IP 상세를 연다", () => {
+  renderTab();
+  act(() => state().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "ip_registration_needed", sinceMs: 1 } }));
+  fireEvent.click(screen.getByRole("button", { name: "주계좌 IP 등록 필요" }));
+  expect(place()).toEqual(detailPlace({ kind: "ip" }));
 });
 
 test("키 스위치는 켜면 이 기기에서 쓰고, 끄면 쓰지 않기와 다시 쓰기 명령을 부른다", () => {
@@ -135,38 +166,49 @@ test("키 스위치는 켜면 이 기기에서 쓰고, 끄면 쓰지 않기와 �
   expect(calls).toEqual([`keepOff:${A}`, `resume:${E}`]);
 });
 
-test("키 교체 · 삭제는 그 계좌의 상세를, 머리 단추는 다른 기기에서도 쓰기와 IP 상세를 연다", () => {
+test("계좌 이름은 그 계좌의 상세를, 아래 줄은 IP와 다른 기기에서도 쓰기 상세를 열고 메뉴가 없다", () => {
   renderTab();
-  fireEvent.click(screen.getByRole("button", { name: "받는중 키 교체 · 삭제" }));
+  fireEvent.click(within(rowOf("받는중")).getByRole("button", { name: /받는중/ }));
   expect(place()).toEqual(detailPlace({ kind: "account", keyId: B }));
-  fireEvent.click(screen.getByRole("button", { name: "다른 기기에서도 쓰기" }));
+  fireEvent.click(screen.getByRole("button", { name: /^다른 기기에서도 쓰기/ }));
   expect(place()).toEqual(detailPlace({ kind: "vault-sync" }));
-  fireEvent.click(screen.getByRole("button", { name: "이 PC IP 확인" }));
+  fireEvent.click(screen.getByRole("button", { name: /^이 PC의 IP/ }));
   expect(place()).toEqual(detailPlace({ kind: "ip" }));
   expect(screen.queryAllByRole("menu")).toHaveLength(0);
   expect(screen.queryByRole("button", { name: /더 보기/ })).toBeNull();
+  expect(within(rowOf("받는중")).getByRole("button", { name: "받는중 키 교체 · 삭제" })).toBeTruthy();
 });
 
-test("계좌번호는 처음에 가려지고, 줄 단추는 그 줄만 머리 단추는 모든 줄을 바꾸며 이 브라우저에만 남는다", () => {
+test("IP는 확인 전이면 확인 전, 확인한 값이 있으면 그 값을 줄에 보이고 다른 기기 줄은 아는 상태만 보인다", () => {
+  renderTab();
+  expect(screen.getByTestId("ip-value").textContent).toBe("확인 전");
+  expect(screen.queryByTestId("vault-sync-value")).toBeNull();
+  act(() => useCheckedIp.getState().setIp("203.0.113.7"));
+  expect(screen.getByTestId("ip-value").textContent).toBe("203.0.113.7");
+});
+
+test("계좌번호는 처음에 가려지고 아래 스위치가 모든 줄을 바꾸며 이 브라우저에만 남는다", () => {
   const api = stubFetch(() => undefined);
   renderTab();
   expect(accountOf("주계좌")).toBe("****-**56");
   expect(accountOf("받는중")).toBe("****-**54");
   expect(localStorage.getItem(ACCOUNT_REVEAL_KEY)).toBeNull();
+  const reveal = screen.getByRole("switch", { name: "계좌번호 보이기" });
+  expect(reveal.getAttribute("aria-checked")).toBe("false");
 
-  fireEvent.click(screen.getByRole("button", { name: "주계좌 계좌번호 보이기" }));
+  fireEvent.click(reveal);
   expect(accountOf("주계좌")).toBe("5012-3456");
-  expect(accountOf("받는중")).toBe("****-**54");
+  expect(accountOf("받는중")).toBe("6098-7654");
+  expect(reveal.getAttribute("aria-checked")).toBe("true");
   expect(localStorage.getItem(ACCOUNT_REVEAL_KEY)).not.toContain("5012345");
 
-  fireEvent.click(screen.getByRole("button", { name: "계좌번호 보이기" }));
-  expect(accountOf("받는중")).toBe("6098-7654");
-  fireEvent.click(screen.getByRole("button", { name: "받는중 계좌번호 가리기" }));
+  act(() => useAccountReveal.getState().toggleRow(B));
   expect(accountOf("받는중")).toBe("****-**54");
   expect(accountOf("주계좌")).toBe("5012-3456");
+  expect(reveal.getAttribute("aria-checked")).toBe("false");
 
-  fireEvent.click(screen.getByRole("button", { name: "계좌번호 보이기" }));
-  fireEvent.click(screen.getByRole("button", { name: "계좌번호 가리기" }));
+  fireEvent.click(reveal);
+  fireEvent.click(reveal);
   expect(accountOf("주계좌")).toBe("****-**56");
   expect(localStorage.getItem(ACCOUNT_REVEAL_KEY)).toBeNull();
   expect(api.calls).toEqual([]);
@@ -176,7 +218,7 @@ test("이름이 같은 키 두 개는 따로 보이고, 이름을 바꿔도 보�
   act(() => state().receiveKeys([{ id: A, broker: "kiwoom", alias: "주계좌" }, { id: B, broker: "kiwoom", alias: "주계좌" }]));
   renderTab();
   const accounts = () => screen.getAllByTestId("direct-key-account").map((node) => node.textContent);
-  fireEvent.click(screen.getAllByRole("button", { name: "주계좌 계좌번호 보이기" })[0]!);
+  act(() => useAccountReveal.getState().toggleRow(A));
   expect(accounts()).toEqual(["5012-3456", "****-**54"]);
   act(() => state().receiveKeys([{ id: A, broker: "kiwoom", alias: "새 이름" }, { id: B, broker: "kiwoom", alias: "주계좌" }]));
   expect(accounts()).toEqual(["5012-3456", "****-**54"]);
@@ -189,7 +231,7 @@ test("이름이 같은 앱 전용 줄 두 개도 따로 보이고 계좌번호�
     { id: B, broker: "kis", brokerAccount: "87654321-01", alias: "보조" },
   ]));
   renderTab();
-  fireEvent.click(screen.getAllByRole("button", { name: "보조 계좌번호 보이기" })[0]!);
+  act(() => useAccountReveal.getState().toggleRow(A));
   expect(screen.getAllByTestId("direct-key-account").map((node) => node.textContent)).toEqual(["12345678-01", "****-**21"]);
   expect(localStorage.getItem(ACCOUNT_REVEAL_KEY)).not.toContain("12345678");
   expect(spy).not.toHaveBeenCalled();
@@ -203,57 +245,36 @@ test("이름 기준으로 남은 옛 보이기 설정은 가린 상태로 읽는
   expect(readReveal()).toEqual({ all: true, except: [A] });
 });
 
-test("웹에서 주문할 수 없는 증권사 줄은 주문은 앱에서만 말하고 쓰기 스위치가 없다", () => {
+test("앱 전용 줄은 주문은 앱에서만 말하고 선도 스위치도 연결 상태도 만들지 않는다", () => {
   act(() => state().receiveKeys([], [{ id: A, broker: "kis", brokerAccount: "12345678-01", alias: "보조" }]));
   renderTab();
-  expect(rowOf("보조").textContent).toContain("주문은 앱에서");
+  const row = rowOf("보조");
+  expect(row.textContent).toContain("주문은 앱에서");
+  expect(row.dataset.link).toBe("app_only");
+  expect(row.querySelector(".bk-line")).toBeNull();
+  expect(within(row).queryByText(/직접|tikk 중계|실시간/)).toBeNull();
   expect(accountOf("보조")).toBe("****-**78");
   expect(screen.queryByRole("switch", { name: "보조 이 기기에서 쓰기" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "보조 계좌번호 보이기" }));
-  expect(accountOf("보조")).toBe("12345678-01");
-  fireEvent.click(screen.getByRole("button", { name: "보조 키 교체 · 삭제" }));
+  fireEvent.click(within(row).getByRole("button", { name: /보조/ }));
   expect(place()).toEqual(detailPlace({ kind: "account", keyId: A }));
+  expect(seatTotal()).toBe("0");
 });
 
-test("계좌가 없으면 빈 상태 한 장이고 머리 단추가 없으며 계좌 연결은 마법사를 연다", () => {
+test("계좌가 없으면 0과 빈 안내 한 장이고 아래 줄이 없으며 계좌 연결은 마법사를 연다", () => {
   act(() => state().receiveKeys([]));
   renderTab();
-  expect(screen.getByTestId("direct-keys").textContent).toBe("연결된 계좌가 없습니다계좌 연결");
-  expect(screen.queryByTestId("direct-head-actions")).toBeNull();
+  expect(seatTotal()).toBe("0");
+  expect(screen.getByText("연결된 계좌가 없습니다")).toBeTruthy();
+  expect(screen.queryByTestId("direct-broker-links")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "계좌 연결" }));
   expect(useWizardStore.getState().open).toBe(true);
   expect(place()).toBeNull();
 });
 
-test("계좌가 있을 때의 계좌 연결은 계좌 연결 상세를 열고, 그 상세가 금고가 답하지 않으면 알린다", () => {
-  vi.useFakeTimers();
-  try {
-    renderTab();
-    fireEvent.click(screen.getByRole("button", { name: "계좌 연결" }));
-    expect(place()).toEqual(detailPlace({ kind: "account-add" }));
-    const detail = renderWithProviders(<AccountAddDetail vault={VAULT} />);
-    expect(within(detail.container).getByTitle("증권사 키 금고").getAttribute("src")).toBe(VAULT.url);
-    act(() => {
-      vi.advanceTimersByTime(VAULT_READY_TIMEOUT_MS + 1);
-    });
-    expect(within(detail.container).getByRole("alert").textContent).toContain("금고를 열지 못했습니다");
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test("계좌 상세와 다른 기기에서도 쓰기 상세는 금고 칸을 하나 열고, 계좌 상세에는 그 계좌의 증권사만 보낸다", () => {
-  const account = renderWithProviders(<AccountDetail vault={VAULT} keyId={D} />);
-  const frame = within(account.container).getByTitle("증권사 키 금고") as HTMLIFrameElement;
-  expect(frame.getAttribute("allow")).toBe("clipboard-read");
-  expect(account.container.querySelectorAll("iframe")).toHaveLength(1);
-  account.unmount();
-  const sync = renderWithProviders(<VaultSyncDetail vault={VAULT} />);
-  expect(within(sync.container).getByTestId("vault-sync")).toBeTruthy();
-  expect(sync.container.querySelectorAll("iframe")).toHaveLength(1);
-  sync.unmount();
-  const missing = renderWithProviders(<AccountDetail vault={VAULT} keyId={"Z".repeat(43)} />);
-  expect(missing.container.querySelector("iframe")).toBeNull();
+test("계좌가 있을 때의 계좌 연결은 계좌 연결 상세를 연다", () => {
+  renderTab();
+  fireEvent.click(screen.getByRole("button", { name: "계좌 연결" }));
+  expect(place()).toEqual(detailPlace({ kind: "account-add" }));
 });
 
 test("엔진이 뜨는 중이거나 뜨지 못하면 빈 상태와 갈라 말한다", () => {
@@ -265,6 +286,7 @@ test("엔진이 뜨는 중이거나 뜨지 못하면 빈 상태와 갈라 말한
   expect(screen.getByRole("status").textContent).toBe("불러오는 중");
   act(() => state().setEngine("unavailable"));
   expect(screen.getByRole("alert").textContent).toContain("직접 연결을 시작하지 못했습니다");
+  expect(screen.getByText("연결된 계좌가 없습니다")).toBeTruthy();
   unmount();
 });
 

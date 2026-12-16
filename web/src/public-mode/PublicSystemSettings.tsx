@@ -17,6 +17,7 @@ import { useAccountStore } from "../stores/account";
 import { useSelectionStore } from "../stores/selection";
 import { DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
 import { readDirectEnabled } from "../feed/direct/config";
+import { usePublicQuoteLink } from "../features/account-menu/publicQuoteLink";
 import { readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
 
@@ -76,12 +77,14 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const collector = collectorAllowed(useCollectorAccess());
+  const quoteTone = usePublicQuoteLink()?.tone ?? "gray";
   const menus = MENUS.filter((m) => (m.id !== "data" || signedIn) && (m.id !== "collector" || collector) && (m.id !== "kiwoom" || (vault !== null && readDirectEnabled())));
   return (
     <SettingsShell
       place={place}
       firstMenu={shortcutMenu(true)}
       menus={menus}
+      menuMark={(id) => (id === "kiwoom" ? <span aria-hidden="true" className="conn-dot" data-tone={quoteTone} /> : null)}
       renderMenu={(id) =>
         renderMenuContent(id, vault, desktop, () => {
           close();
