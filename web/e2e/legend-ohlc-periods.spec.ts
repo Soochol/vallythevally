@@ -120,6 +120,51 @@ test("일봉에서 켠 봉 값 등락률이 분봉과 주봉 전환 후에도 �
   }
 });
 
+for (const showLegend of [true, false]) {
+  test(`범례 ${showLegend ? "켬" : "끔"}: 봉 값 등락률은 차트에 마우스를 올린 동안에만 보이고 봉 값과 가격 패널 위 여백은 그대로다`, async ({ page, scenario }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const bars = makeSeries("D", 60);
+    replySeries(scenario, "D", bars);
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    scenario.documents.saveLayout({
+      ...layout,
+      revision: layout.revision + 1,
+      windows: withFirstChart(layout, {
+        symbol: "005930",
+        venue: "combined",
+        period: "D",
+        chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40, showLegend, showOhlcChange: true },
+      }),
+    });
+    await page.addInitScript(installChartProbe);
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expectOhlcMatches(page, bars.at(-1)!, bars.at(-2)!);
+
+    const changes = ohlcSpans(page).locator("span");
+    const topMargin = () => page.evaluate(() => window.chartProbe.chart.priceScale("right").options().scaleMargins.top);
+    const expectChangesHidden = async () => {
+      await expect(changes).toHaveCount(4);
+      for (const change of await changes.all()) await expect(change).toBeHidden();
+      for (const value of await ohlcSpans(page).all()) await expect(value).toBeVisible();
+    };
+
+    await page.mouse.move(0, 0);
+    await expectChangesHidden();
+    const margin = await topMargin();
+
+    const hovered = bars.length - 10;
+    await hoverBar(page, hovered);
+    for (const change of await changes.all()) await expect(change).toBeVisible();
+    await expectOhlcMatches(page, bars[hovered]!, bars[hovered - 1]!);
+    expect(await topMargin()).toBe(margin);
+
+    await page.mouse.move(0, 0);
+    await expectChangesHidden();
+    expect(await topMargin()).toBe(margin);
+  });
+}
+
 test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 등락률이 유지되고 구버전 byPeriod에 덮이지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const dailyBars = makeSeries("D", 40);
@@ -209,4 +254,5 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(ohlc(page)).toBeVisible();
   await expectOhlcMatches(page, min5Bars.at(-1)!, min5Bars.at(-2)!);
+  for (const change of await ohlcSpans(page).locator("span").all()) await expect(change).toBeVisible();
 });

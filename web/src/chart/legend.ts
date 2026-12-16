@@ -125,6 +125,7 @@ function createOhlcCell([label, value, change]: LegendParts["cells"][number], wi
   const changeClass = change ? DIR_CLASS[change.dir] : "";
   const changeText = change ? `(${change.text})` : "";
   const changeEl = el("span", changeClass, changeText);
+  changeEl.dataset.chartHoverHide = "";
   root.append(name, valueNode);
   if (changeShown) root.append(spaceNode, changeEl);
   return { root, name, valueNode, spaceNode, change: changeEl, label, value, changeText, changeClass, changeShown };
