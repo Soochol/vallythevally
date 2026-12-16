@@ -1,20 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { direction as toneOf, formatPercent, formatPrice, formatVolume } from "../../lib/format";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
-import { formatCountdown, type ViExpectedPoint, type ViViewState } from "../../stores/viSession";
+import type { ViExpectedPoint, ViViewState } from "../../stores/viSession";
 import { ExpectedInlineSpark } from "../expected-history/ExpectedChart";
 import { ExpectedHistoryPanel } from "../expected-history/ExpectedHistoryPanel";
-import {
-  expectedMarketLabel,
-  latestExpectedOf,
-  resolveActiveExpectedSession,
-  resolveExpectedTimer,
-  resolveViTimer,
-  spokenCountdown,
-  trapAlertLabel,
-  viDirectionBadgeLabel,
-  viDirectionTinyLabel,
-} from "../expected-history/model";
+import { latestExpectedOf, resolveActiveExpectedSession, resolveExpectedTimer, trapAlertLabel } from "../expected-history/model";
 import type { ExpectedEndedControl, ExpectedHeaderPanelControl } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { CloseIcon } from "../../ui/icons";
@@ -80,57 +70,6 @@ function ExplorerTrailButton({ explorerOn, explorerUnavailable, explorerTitle, o
       <i>전체호가</i>
     </button>
   );
-}
-
-export function ExpectedReplayChip({
-  viState,
-  auctionState,
-}: {
-  readonly viState: ViViewState;
-  readonly auctionState: CallAuctionViewState;
-}) {
-  if (viState.kind === "active") {
-    const dir = viState.trigger.direction ?? "unknown";
-    const fullLabel = `${viDirectionBadgeLabel(viState.trigger.direction)} · ${expectedMarketLabel(viState.trigger.market)}`;
-    const tone = dir === "up" ? "up" : dir === "down" ? "down" : "warning";
-    const timer = resolveViTimer(viState.elapsedSec, viState.remainingSec);
-    return (
-      <span
-        className="od-replay-chip"
-        data-testid="order-replay-auction-chip"
-        data-tone={tone}
-        aria-label={`${fullLabel} ${timer.spoken}`}
-      >
-        <span className="od-xbar-lbl-full">{viDirectionBadgeLabel(viState.trigger.direction)}</span>
-        <span className="od-xbar-lbl-short">{viDirectionTinyLabel(viState.trigger.direction)}</span>
-        <span
-          className="od-xbar-timer"
-          data-late={timer.late ? "" : undefined}
-          data-overtime={timer.overtime ? "" : undefined}
-        >
-          {timer.shortText}
-        </span>
-      </span>
-    );
-  }
-  if (auctionState.kind === "active") {
-    const { auction, remainingSec } = auctionState;
-    return (
-      <span
-        className="od-replay-chip"
-        data-testid="order-replay-auction-chip"
-        data-tone="warning"
-        aria-label={`${auction.fullLabel} 남은 시간 ${spokenCountdown(remainingSec)}`}
-      >
-        <span className="od-xbar-lbl-full">{auction.shortLabel}</span>
-        <span className="od-xbar-lbl-short">{auction.tinyLabel}</span>
-        <span className="od-xbar-timer" data-late={remainingSec <= 15 ? "" : undefined}>
-          {formatCountdown(remainingSec)}
-        </span>
-      </span>
-    );
-  }
-  return null;
 }
 
 export function ExpectedEndedChip({

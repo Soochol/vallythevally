@@ -74,39 +74,43 @@ export function ReplayStatusLine({
   view,
   subject = "호가",
   showVenueBadge = true,
+  showTime = true,
   trailing,
 }: {
   readonly view: ReplayStripView;
   readonly subject?: string;
   readonly showVenueBadge?: boolean;
+  readonly showTime?: boolean;
   readonly trailing?: ReactNode;
 }) {
   const appVenue = useVenue();
   if (view.kind === "past") {
     const isArchive = view.venueScope === "krx_archive";
+    const badge = isArchive ? (
+      <span className="mw-replay-archive" data-testid="replay-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
+        KRX 단독
+      </span>
+    ) : showVenueBadge && appVenue !== "combined" ? (
+      <span className="mw-integrated mw-replay-venue" data-testid="replay-venue" title={REPLAY_VENUE_TITLE}>
+        통합
+      </span>
+    ) : null;
+    if (!showTime && badge === null && trailing == null) return null;
     return (
       <MarketStatusLine
         testId="replay-strip"
         kind="past"
         tone="replay"
         venueScope={isArchive ? "krx_archive" : undefined}
-        text={`수집 ${subject} · ${formatReplayAt(view.at)}`}
+        text={showTime ? `수집 ${subject} · ${formatReplayAt(view.at)}` : null}
       >
-        {isArchive ? (
-          <span className="mw-replay-archive" data-testid="replay-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
-            KRX 단독
-          </span>
-        ) : showVenueBadge && appVenue !== "combined" ? (
-          <span className="mw-integrated mw-replay-venue" data-testid="replay-venue" title={REPLAY_VENUE_TITLE}>
-            통합
-          </span>
-        ) : null}
+        {badge}
         {trailing}
       </MarketStatusLine>
     );
   }
   if (view.kind === "none") {
-    return <MarketStatusLine testId="replay-strip" kind="none" tone="warn" text={view.reason} />;
+    return showTime ? <MarketStatusLine testId="replay-strip" kind="none" tone="warn" text={view.reason} /> : null;
   }
   const liveText = subject === "호가" ? REPLAY_LIVE_TEXT : `실시간 · 차트를 가리키면 그 시각 ${subject}`;
   return <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveText}>{trailing}</MarketStatusLine>;
@@ -124,6 +128,7 @@ interface ReplayOrClosingLineProps {
   readonly replay: ReplayStripView | null;
   readonly subject?: string;
   readonly showVenueBadge?: boolean;
+  readonly showTime?: boolean;
   readonly closingNote?: string | null;
   readonly replayTrailing?: ReactNode;
 }
@@ -132,6 +137,7 @@ export function ReplayOrClosingLine({
   replay,
   subject = "호가",
   showVenueBadge = true,
+  showTime = true,
   closingNote = null,
   replayTrailing,
 }: ReplayOrClosingLineProps) {
@@ -146,7 +152,7 @@ export function ReplayOrClosingLine({
       ) : (
         note ?? replayTrailing
       );
-    return <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} trailing={content} />;
+    return <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} showTime={showTime} trailing={content} />;
   }
   if (closingNote !== null) {
     return <MarketStatusLine testId="closing-book" tone="info" text={closingNote} />;
@@ -161,6 +167,7 @@ interface MarketFeedStatusBarProps {
   readonly replay: ReplayStripView;
   readonly replayEnabled: boolean;
   readonly showVenueBadge?: boolean;
+  readonly showReplayTime?: boolean;
   readonly liveNotice?: string | null;
   readonly closingNote?: string | null;
   readonly feedClosed?: boolean;
@@ -173,6 +180,7 @@ export function MarketFeedStatusBar({
   replay,
   replayEnabled,
   showVenueBadge = false,
+  showReplayTime = true,
   liveNotice = null,
   closingNote = null,
   feedClosed = false,
@@ -194,6 +202,7 @@ export function MarketFeedStatusBar({
           replay={replayEnabled ? replay : null}
           subject={subject}
           showVenueBadge={showVenueBadge}
+          showTime={showReplayTime}
           closingNote={closingNote}
         />
       )}
@@ -219,6 +228,7 @@ export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null, 
       replay={replay}
       replayEnabled={replayEnabled}
       showVenueBadge
+      showReplayTime={false}
       liveNotice={liveNotice}
       closingNote={closingNote}
       feedClosed={feedClosed}

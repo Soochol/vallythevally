@@ -93,7 +93,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const venue = useShownVenue(code);
   const replayEnabled = useBookReplayEnabled(code, windowId);
   const replayOrderLock = useBookReplayOrderLock(code, windowId);
-  const replay = useBookReplay(code, windowId);
+  const replay = useBookReplay(code, windowId, true);
   const liveEnabled = windowVisible && replay.kind === "live";
   const { state: tapeState, dispatch: tapeDispatch } = useTradeTape(marketSocket, code, venue, HISTORY_PAGES, liveEnabled);
   const shownVenue = tapeState.historyVenue ?? venue;

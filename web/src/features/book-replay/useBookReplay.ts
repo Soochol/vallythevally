@@ -28,7 +28,7 @@ export function useBookReplayOrderLock(code?: SymbolCode, windowId?: WindowId): 
   return bookLock || tickMatch !== null;
 }
 
-export function useBookReplay(code: SymbolCode, windowId?: WindowId): ReplayView {
+export function useBookReplay(code: SymbolCode, windowId?: WindowId, dayPricesFromMeta = false): ReplayView {
   const tickMatch = useTickReplayMatch(windowId, code);
   const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null);
   const cursor = useWorkspaceReplayCursor(code, windowId);
@@ -36,7 +36,7 @@ export function useBookReplay(code: SymbolCode, windowId?: WindowId): ReplayView
 
   const query = useBookReplayDay(code, pointed?.date ?? null, { enabled: pointed !== null });
   const days = useBookReplayDays(code, pointed !== null).data?.days;
-  const meta = useBookReplayMeta(code, pointed?.date ?? null, { enabled: pointed !== null, isToday: pointed?.isToday }).data ?? null;
+  const meta = useBookReplayMeta(code, pointed?.date ?? null, { enabled: dayPricesFromMeta && pointed !== null, isToday: pointed?.isToday }).data ?? null;
 
   useTodayReplayRefetch(pointed, query, (data, currentPointed, nowSec, updatedAtMs, nowMs, intervalMs) =>
     todayRefreshDelayMs(data, currentPointed.bar, nowSec, updatedAtMs, nowMs, intervalMs),

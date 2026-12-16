@@ -15,7 +15,7 @@ export const MARGIN_SETTLEMENT_TEXT = "결제일(D+2)까지 입금";
 export const MOCK_KRX_ONLY_TEXT = "모의투자는 KRX 주문만 됩니다";
 
 export const REPLAY_LOCKED_TEXT = "호가 복기를 해제해야 주문이 들어갑니다";
-export const REPLAY_UNLOCK_LABEL = "호가 복기 해제";
+export const REPLAY_UNLOCK_LABEL = "실시간 복귀";
 
 export const statusOfReplayLocked = (onUnlock: () => void): OrderStatus => ({
   tone: "error",
