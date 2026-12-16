@@ -15,12 +15,12 @@ import { exitOrderLock } from "../book-replay/useBookReplay";
 import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { ACCOUNT, BASE, defaultOrdersStatus, setupOrderEnv } from "../order/orderTestHarness";
-import type { FillAccount, ReplayMoment } from "./useReplayFills";
+import type { FillAccount, HeldNow, ReplayMoment } from "./useReplayFills";
 
 const replay = vi.hoisted(() => ({
   fills: [] as readonly ReplayFill[],
   holding: null as ReplayHolding | null,
-  holdingCalls: [] as { moment: ReplayMoment | null; account: FillAccount | null; quantityNow: number | null }[],
+  holdingCalls: [] as { moment: ReplayMoment | null; account: FillAccount | null; heldNow: HeldNow }[],
   dayCalls: [] as { date: string | null; account: FillAccount | null }[],
 }));
 
@@ -30,9 +30,9 @@ vi.mock("../order/useOrderAccount", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../order/useOrderAccount")>();
   return {
     ...actual,
-    useOrderAccount: () => {
+    useOrderWindowAccount: () => {
       accountReads.count += 1;
-      return actual.useOrderAccount();
+      return actual.useOrderWindowAccount();
     },
   };
 });
@@ -42,8 +42,8 @@ vi.mock("./useReplayFills", () => ({
     replay.dayCalls.push({ date, account });
     return { fills: date === null || account === null ? [] : replay.fills, clock: account === null ? "fill" : fillClockOf(account.broker) };
   },
-  useReplayHolding: (_code: SymbolCode, moment: ReplayMoment | null, account: FillAccount | null, quantityNow: number | null): ReplayHolding | null => {
-    replay.holdingCalls.push({ moment, account, quantityNow });
+  useReplayHolding: (_code: SymbolCode, moment: ReplayMoment | null, account: FillAccount | null, heldNow: HeldNow): ReplayHolding | null => {
+    replay.holdingCalls.push({ moment, account, heldNow });
     return moment === null ? null : replay.holding;
   },
 }));
@@ -249,7 +249,7 @@ test("보유 줄은 당시 값과 당시 표시이고 주문 쪽 값은 지금 �
   expect((within(orderWindow()).getByTestId("summary-quantity") as HTMLButtonElement).disabled).toBe(true);
   expect(within(orderWindow()).getByTestId("summary-buyable").contains(within(orderWindow()).getByTestId("summary-now-badge"))).toBe(true);
   const last = replay.holdingCalls.at(-1)!;
-  expect(last.quantityNow).toBe(20);
+  expect(last.heldNow).toMatchObject({ kind: "held", quantity: 20 });
   expect(last.account).toEqual({ ref: ACCOUNT, broker: "kiwoom" });
   expect(last.moment).toEqual({ date: "20261109", today: "20261109", secondOfDay: secondOf("09:04:59") });
 

@@ -13,7 +13,7 @@ import * as publicHistory from "../../journal/publicHistory";
 import * as ordersStart from "../../orders/start";
 import { createTestQueryClient } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { type FillAccount, type ReplayMoment, useReplayDayFills, useReplayHolding } from "./useReplayFills";
+import { type FillAccount, type HeldNow, type ReplayMoment, useReplayDayFills, useReplayHolding } from "./useReplayFills";
 
 resetDomAfterEach();
 
@@ -65,6 +65,9 @@ const withClient = (client: QueryClient) =>
   function Wrapper({ children }: { readonly children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   };
+
+const WAITING: HeldNow = { kind: "loading" };
+const held = (quantity: number, updatedAt = 1): HeldNow => ({ kind: "held", quantity, updatedAt });
 
 const moment = (secondOfDay: number, date = DAY): ReplayMoment => ({ date, today: TODAY, secondOfDay });
 const at = (hour: number, minute = 0): number => hour * 3600 + minute * 60;
@@ -156,16 +159,16 @@ describe("useReplayHolding", () => {
 
   test("복기를 끄면 null이고, 수량이 오기 전에는 loading이다", async () => {
     installWorld({ days: WORLD });
-    const off = renderHook(() => useReplayHolding(CODE, null, ACCOUNT, 10), { wrapper: wrapperFor(createTestQueryClient()) });
+    const off = renderHook(() => useReplayHolding(CODE, null, ACCOUNT, held(10)), { wrapper: wrapperFor(createTestQueryClient()) });
     expect(off.result.current).toBeNull();
-    const waiting = renderHook(() => useReplayHolding(CODE, moment(at(9)), ACCOUNT, null), { wrapper: wrapperFor(createTestQueryClient()) });
+    const waiting = renderHook(() => useReplayHolding(CODE, moment(at(9)), ACCOUNT, WAITING), { wrapper: wrapperFor(createTestQueryClient()) });
     expect(waiting.result.current).toEqual({ kind: "loading" });
   });
 
   test("그날 전부터 든 수량에 그 시각까지의 체결을 얹어 평단가를 낸다", async () => {
     installWorld({ days: WORLD });
     let second = at(8, 59);
-    const { result, rerender } = renderHook(() => useReplayHolding(CODE, moment(second), ACCOUNT, 10), { wrapper: wrapperFor(createTestQueryClient()) });
+    const { result, rerender } = renderHook(() => useReplayHolding(CODE, moment(second), ACCOUNT, held(10)), { wrapper: wrapperFor(createTestQueryClient()) });
     await waitFor(() => expect(result.current).toEqual({ kind: "known", position: { quantity: 5, averagePrice: 100 } }));
     const before = result.current;
 
@@ -185,8 +188,8 @@ describe("useReplayHolding", () => {
   test("두 종목을 동시에 추적해도 같은 날을 두 번 묻지 않는다", async () => {
     const world = installWorld({ days: WORLD });
     const client = createTestQueryClient();
-    const first = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, 10), { wrapper: wrapperFor(client) });
-    const second = renderHook(() => useReplayHolding(OTHER, moment(at(10)), ACCOUNT, 3), { wrapper: wrapperFor(client) });
+    const first = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, held(10)), { wrapper: wrapperFor(client) });
+    const second = renderHook(() => useReplayHolding(OTHER, moment(at(10)), ACCOUNT, held(3)), { wrapper: wrapperFor(client) });
     await waitFor(() => {
       expect(first.result.current).toEqual({ kind: "known", position: { quantity: 10, averagePrice: 150 } });
       expect(second.result.current).toEqual({ kind: "known", position: { quantity: 3, averagePrice: 50 } });
@@ -197,13 +200,13 @@ describe("useReplayHolding", () => {
 
   test("이력 조회가 실패하면 알 수 없음이다", async () => {
     installWorld({ history: async () => Promise.reject(new Error("끊김")) });
-    const { result } = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, 10), { wrapper: wrapperFor(createTestQueryClient()) });
+    const { result } = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, held(10)), { wrapper: wrapperFor(createTestQueryClient()) });
     await waitFor(() => expect(result.current).toEqual({ kind: "unknown", reason: "history_failed" }));
   });
 
   test("이력이 오지 않는 동안에는 loading으로 남는다", async () => {
     installWorld({ history: () => new Promise(() => undefined) });
-    const { result } = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, 10), { wrapper: wrapperFor(createTestQueryClient()) });
+    const { result } = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, held(10)), { wrapper: wrapperFor(createTestQueryClient()) });
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(result.current).toEqual({ kind: "loading" });
   });
@@ -215,13 +218,13 @@ describe("useReplayHolding", () => {
         past: { kind: "refused_day", day: to },
       }),
     });
-    const { result } = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, 10), { wrapper: wrapperFor(createTestQueryClient()) });
+    const { result } = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, held(10)), { wrapper: wrapperFor(createTestQueryClient()) });
     await waitFor(() => expect(result.current).toEqual({ kind: "unknown", reason: "history_cut" }));
   });
 
   test("오늘을 복기하면 지금 수량에서 오늘 순매수를 빼 오늘 시작 수량을 얻는다", async () => {
     installWorld({ days: { "2026-12-16": [trade(CODE, "buy", 10, 90, "09:00:00")] }, today: [trade(CODE, "buy", 5, 100, "09:00:00")] });
-    const { result } = renderHook(() => useReplayHolding(CODE, { date: TODAY, today: TODAY, secondOfDay: at(10) }, ACCOUNT, 15), { wrapper: wrapperFor(createTestQueryClient()) });
+    const { result } = renderHook(() => useReplayHolding(CODE, { date: TODAY, today: TODAY, secondOfDay: at(10) }, ACCOUNT, held(15)), { wrapper: wrapperFor(createTestQueryClient()) });
     await waitFor(() => expect(result.current?.kind).toBe("known"));
     const position = result.current as { kind: "known"; position: { quantity: number; averagePrice: number } };
     expect(position.position.quantity).toBe(15);
@@ -232,7 +235,7 @@ describe("useReplayHolding", () => {
     const world = installWorld({ days: { "2026-12-16": [trade(CODE, "buy", 10, 90, "09:00:00")] }, today: [trade(CODE, "buy", 10, 110, "09:00:00")] });
     const client = createTestQueryClient();
     const today: ReplayMoment = { date: TODAY, today: TODAY, secondOfDay: at(10) };
-    const { result } = renderHook(() => ({ holding: useReplayHolding(CODE, today, ACCOUNT, 20), day: useReplayDayFills(CODE, TODAY, ACCOUNT) }), { wrapper: wrapperFor(client) });
+    const { result } = renderHook(() => ({ holding: useReplayHolding(CODE, today, ACCOUNT, held(20)), day: useReplayDayFills(CODE, TODAY, ACCOUNT) }), { wrapper: wrapperFor(client) });
     const known = { kind: "known", position: { quantity: 20, averagePrice: 100 } };
     await waitFor(() => expect(result.current.holding).toEqual(known));
 
@@ -246,11 +249,31 @@ describe("useReplayHolding", () => {
   test("다른 날로 옮기면 앞 날 결과를 붙들지 않는다", async () => {
     installWorld({ days: WORLD });
     let date = DAY;
-    const { result, rerender } = renderHook(() => useReplayHolding(CODE, moment(at(10), date), ACCOUNT, 10), { wrapper: wrapperFor(createTestQueryClient()) });
+    const { result, rerender } = renderHook(() => useReplayHolding(CODE, moment(at(10), date), ACCOUNT, held(10)), { wrapper: wrapperFor(createTestQueryClient()) });
     await waitFor(() => expect(result.current).toEqual({ kind: "known", position: { quantity: 10, averagePrice: 150 } }));
     date = "20261211";
     rerender();
     expect(result.current).toEqual({ kind: "loading" });
     await waitFor(() => expect(result.current).toEqual({ kind: "known", position: { quantity: 5, averagePrice: 100 } }));
+  });
+});
+
+describe("복기 중에 그 종목이 체결될 때", () => {
+  const HELD_SINCE = { "2026-12-14": [trade(CODE, "buy", 10, 100, "09:00:00")] };
+  const known = { kind: "known", position: { quantity: 10, averagePrice: 100 } };
+
+  test("잔고가 먼저 바뀌고 오늘 체결 목록이 아직이면 앞서 확정한 당시 보유를 그대로 보인다", async () => {
+    installWorld({ days: HELD_SINCE });
+    const { result, rerender } = renderHook(({ now }: { now: HeldNow }) => useReplayHolding(CODE, moment(at(10)), ACCOUNT, now), { wrapper: withClient(createTestQueryClient()), initialProps: { now: held(10) } });
+    await waitFor(() => expect(result.current).toMatchObject(known));
+    rerender({ now: held(0, Date.now() + 1_000) });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(result.current).toMatchObject(known);
+  });
+
+  test("잔고를 받지 못하면 받는 중이 아니라 알 수 없음이다", () => {
+    installWorld({ days: HELD_SINCE });
+    const { result } = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, { kind: "failed" }), { wrapper: withClient(createTestQueryClient()) });
+    expect(result.current).toEqual({ kind: "unknown", reason: "balance_failed" });
   });
 });

@@ -29,7 +29,7 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ColHead } from "../ui/ColHead";
 import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
-import { useOrderAccount } from "../order/useOrderAccount";
+import { useOrderWindowAccount } from "../order/useOrderAccount";
 import { useFillAccount } from "../replay-fills/useFillAccount";
 import { useLadderFills, useReplayMoment } from "../replay-fills/useLadderFills";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
@@ -43,7 +43,7 @@ type PastPriceLadderProps = Omit<ComponentProps<typeof PriceLadder>, "fills"> & 
 
 function PastPriceLadder({ id, code, tickRule, ...ladder }: PastPriceLadderProps) {
   const moment = useReplayMoment(useWorkspaceReplayCursor(code, id));
-  const account = useFillAccount(useOrderAccount().current);
+  const account = useFillAccount(useOrderWindowAccount().current);
   const fills = useLadderFills(code, moment, account, tickRule);
   return <PriceLadder {...ladder} fills={fills} />;
 }

@@ -8,6 +8,7 @@ import { inLane } from "../../journal/historyLane";
 import { normalizeDay } from "../../journal/historyPlan";
 import { traceOpeningPosition } from "../../journal/openingPosition";
 import { type FillClock, fillClockOf, fillsOfSymbol, fillsThrough, positionAfter, type ReplayFill, type ReplayHolding } from "../../journal/replayFills";
+import { settleTodayOpen, type TodayOpen } from "../../journal/todayOpen";
 import { fetchTradingExecutionHistory, tradingExecutionHistoryQuery } from "../../journal/tradingApi";
 import { kstDateOf } from "../../lib/time";
 import { isIndexCode } from "../../lib/symbol";
@@ -26,6 +27,10 @@ export interface ReplayMoment {
   readonly secondOfDay: number;
 }
 
+export type HeldNow =
+  | { readonly kind: "loading" | "failed" }
+  | { readonly kind: "held"; readonly quantity: number; readonly updatedAt: number };
+
 export interface ReplayDayFills {
   readonly fills: readonly ReplayFill[];
   readonly clock: FillClock;
@@ -35,6 +40,7 @@ const NO_FILLS: readonly ReplayFill[] = [];
 const NO_EXECUTIONS: readonly TradingExecution[] = [];
 const LOADING: ReplayHolding = { kind: "loading" };
 const HISTORY_FAILED: ReplayHolding = { kind: "unknown", reason: "history_failed" };
+const BALANCE_FAILED: ReplayHolding = { kind: "unknown", reason: "balance_failed" };
 const HISTORY_CUT: ReplayHolding = { kind: "unknown", reason: "history_cut" };
 
 type DayExecutions =
@@ -108,7 +114,15 @@ function netBought(fills: readonly ReplayFill[]): number {
   return fills.reduce((net, fill) => net + (fill.side === "buy" ? fill.quantity : -fill.quantity), 0);
 }
 
-export function useReplayHolding(code: SymbolCode, moment: ReplayMoment | null, account: FillAccount | null, quantityNow: number | null): ReplayHolding | null {
+function useTodayOpen(code: SymbolCode, ref: string, heldNow: HeldNow, fills: readonly ReplayFill[] | null, fillsAt: number): number | null {
+  const today = useTodayKst();
+  const settled = useRef<TodayOpen | null>(null);
+  if (heldNow.kind !== "held" || fills === null) return null;
+  settled.current = settleTodayOpen(settled.current, { scope: `${ref}|${code}|${today}`, quantity: heldNow.quantity - netBought(fills), balanceAt: heldNow.updatedAt, fillsAt });
+  return settled.current.quantity;
+}
+
+export function useReplayHolding(code: SymbolCode, moment: ReplayMoment | null, account: FillAccount | null, heldNow: HeldNow): ReplayHolding | null {
   const askable = useAskable(code, account) && moment !== null;
   const date = moment?.date ?? null;
   const today = moment?.today ?? "";
@@ -117,8 +131,8 @@ export function useReplayHolding(code: SymbolCode, moment: ReplayMoment | null, 
   const todayQuery = useTodayExecutions(account, askable);
   const todayExecutions = todayQuery.data?.executions;
   const todayFills = useMemo(() => (todayExecutions === undefined ? null : fillsOfSymbol(todayExecutions, code)), [todayExecutions, code]);
-  const quantityAtTodayOpen = quantityNow === null || todayFills === null ? null : quantityNow - netBought(todayFills);
   const ref = account?.ref ?? "";
+  const quantityAtTodayOpen = useTodayOpen(code, ref, heldNow, todayFills, todayQuery.dataUpdatedAt);
   const trace = useQuery({
     queryKey: ["trading-opening", ref, code, date, today, quantityAtTodayOpen],
     queryFn: ({ signal }) =>
@@ -142,7 +156,8 @@ export function useReplayHolding(code: SymbolCode, moment: ReplayMoment | null, 
 
   const base = ((): ReplayHolding | null => {
     if (!askable) return null;
-    if (quantityNow === null) return LOADING;
+    if (heldNow.kind === "failed") return BALANCE_FAILED;
+    if (heldNow.kind === "loading") return LOADING;
     if (day.status === "failed" || todayQuery.isLoadingError || trace.isLoadingError) return HISTORY_FAILED;
     if (day.status === "cut") return HISTORY_CUT;
     if (day.status === "loading" || todayFills === null || trace.data === undefined) return LOADING;

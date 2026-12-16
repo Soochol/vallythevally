@@ -13,6 +13,8 @@ import { secondOfDay } from "../../feed/tradeTape";
 import type { Position, ReplayHolding, UnknownPositionReason } from "../../journal/replayFills";
 import { groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
+import type { HeldNow } from "../replay-fills/useReplayFills";
+import type { AccountBalanceState } from "./useAccountBalance";
 
 export type ProfitUnit = "won" | "percent";
 
@@ -116,6 +118,7 @@ export const THEN_UNKNOWN_TEXT = "당시 평단가를 알 수 없음";
 export const THEN_LOADING_TITLE = "체결 이력을 받는 중";
 
 export const UNKNOWN_REASON_TEXT: Readonly<Record<UnknownPositionReason, string>> = {
+  balance_failed: "지금 보유 수량을 받지 못해 당시 평단가를 확정할 수 없습니다",
   history_cut: "조회할 수 있는 체결 이력이 모자라 당시 평단가를 확정할 수 없습니다",
   history_failed: "체결 이력을 받지 못해 당시 평단가를 확정할 수 없습니다",
   quantity_mismatch: "체결 이력과 지금 보유 수량이 맞지 않아 당시 평단가를 확정할 수 없습니다",
@@ -160,6 +163,12 @@ export function quantityNowOf(balance: TradingBalance | null, code: string): num
     for (const held of holdingsForFunding(balance, funding)) if (held.code === code) quantity += held.quantity;
   }
   return quantity;
+}
+
+export function heldNowOf({ data, isError, updatedAt }: Pick<AccountBalanceState, "data" | "isError" | "updatedAt">, readable: boolean, code: string): HeldNow {
+  const quantity = quantityNowOf(data, code);
+  if (quantity !== null) return { kind: "held", quantity, updatedAt };
+  return { kind: isError || !readable ? "failed" : "loading" };
 }
 
 export const thenAveragePrice = (holding: ReplayHolding | null, rowPrices: readonly (number | null)[]): number | null =>

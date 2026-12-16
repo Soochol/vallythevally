@@ -37,7 +37,7 @@ vi.mock("../replay-fills/useReplayFills", () => ({
 }));
 
 vi.mock("../order/useOrderAccount", () => ({
-  useOrderAccount: () => {
+  useOrderWindowAccount: () => {
     mocks.orderAccount();
     return { accounts: [], current: { ref: mocks.account.ref, broker: mocks.account.broker }, fallback: "none" };
   },

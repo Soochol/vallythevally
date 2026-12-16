@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { ReplayHolding } from "../../journal/replayFills";
-import { type HoldingView, profitFiguresAt, quantityNowOf, THEN_LOADING_TITLE, THEN_UNKNOWN_TEXT, thenAveragePrice, thenCells, UNKNOWN_REASON_TEXT } from "./holdingSummary";
+import { heldNowOf, type HoldingView, profitFiguresAt, quantityNowOf, THEN_LOADING_TITLE, THEN_UNKNOWN_TEXT, thenAveragePrice, thenCells, UNKNOWN_REASON_TEXT } from "./holdingSummary";
 
 const known = (quantity: number, averagePrice: number): ReplayHolding => ({ kind: "known", position: { quantity, averagePrice } });
 const thenView = (holding: ReplayHolding | null, price: number | null): Extract<HoldingView, { kind: "then" }> => ({ kind: "then", holding, price });
@@ -28,7 +28,7 @@ describe("당시 보유 표시값", () => {
   });
 
   it("확정할 수 없으면 값 대신 알 수 없음 문구를 보이고 title에 이유를 적으며 지금 평단가로 대신하지 않는다", () => {
-    for (const reason of ["history_cut", "history_failed", "quantity_mismatch"] as const) {
+    for (const reason of ["balance_failed", "history_cut", "history_failed", "quantity_mismatch"] as const) {
       const cells = thenCells(thenView({ kind: "unknown", reason }, 190_000), "won");
       expect(cells).toMatchObject({ unknownText: THEN_UNKNOWN_TEXT, title: UNKNOWN_REASON_TEXT[reason], quantity: "-", average: "-" });
     }
@@ -53,6 +53,14 @@ describe("지금 수량", () => {
     expect(quantityNowOf(balance([holding("005930", 7), holding("000660", 3)], [holding("005930", 5)]), "005930")).toBe(12);
     expect(quantityNowOf(balance([holding("000660", 3)], []), "005930")).toBe(0);
     expect(quantityNowOf(null, "005930")).toBeNull();
+  });
+
+  it("잔고가 없으면 조회 실패와 계좌 닫힘은 실패, 그 밖에는 받는 중이고, 받은 잔고가 있으면 재조회가 실패해도 그 값을 쓴다", () => {
+    const state = (data: TradingBalance | null, isError: boolean) => ({ data, isError, updatedAt: 5 });
+    expect(heldNowOf(state(null, false), true, "005930")).toEqual({ kind: "loading" });
+    expect(heldNowOf(state(null, true), true, "005930")).toEqual({ kind: "failed" });
+    expect(heldNowOf(state(null, false), false, "005930")).toEqual({ kind: "failed" });
+    expect(heldNowOf(state(balance([holding("005930", 7)], []), true), false, "005930")).toEqual({ kind: "held", quantity: 7, updatedAt: 5 });
   });
 });
 

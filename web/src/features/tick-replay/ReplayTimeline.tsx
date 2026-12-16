@@ -8,7 +8,7 @@ import {
 } from "react";
 import { fillsThrough } from "../../journal/replayFills";
 import { formatReplayClock } from "../../replay/replayModel";
-import { useOrderAccount } from "../order/useOrderAccount";
+import { useOrderWindowAccount } from "../order/useOrderAccount";
 import { useFillAccount } from "../replay-fills/useFillAccount";
 import { useReplayDayFills } from "../replay-fills/useReplayFills";
 import { ReplayFillDots } from "./ReplayFillDots";
@@ -43,7 +43,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
     [day.meta, range, tick, tick ? currentMinute : null],
   );
   const gaps = useMemo(() => gapRanges(day.meta), [day.meta]);
-  const account = useFillAccount(useOrderAccount().current, day.date !== null);
+  const account = useFillAccount(useOrderWindowAccount().current, day.date !== null);
   const dayFills = useReplayDayFills(model.replay.symbol, day.date, account);
   const dotSecond = tick ? currentSec : null;
   const dotCount = dotSecond === null ? dayFills.fills.length : fillsThrough(dayFills.fills, dotSecond).length;

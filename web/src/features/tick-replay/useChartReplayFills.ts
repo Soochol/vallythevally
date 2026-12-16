@@ -8,7 +8,7 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { kstMidnightUnix } from "../../replay/replayModel";
 import { PHONE_SCOPE_KEY } from "../../stores/replay";
-import { useOrderAccount } from "../order/useOrderAccount";
+import { useOrderWindowAccount } from "../order/useOrderAccount";
 import { useFillAccount } from "../replay-fills/useFillAccount";
 import { useReplayDayFills } from "../replay-fills/useReplayFills";
 import { useWindowReplay } from "./scope";
@@ -25,7 +25,7 @@ export function useChartReplayFills(
   const shown = key !== null && key !== PHONE_SCOPE_KEY && isMinutePeriod(period) && !isIndexCode(symbol);
   const date = useReplayDay(shown ? key : null).date;
   const activeDate = shown ? date : null;
-  const account = useFillAccount(useOrderAccount().current, activeDate !== null);
+  const account = useFillAccount(useOrderWindowAccount().current, activeDate !== null);
   const { fills } = useReplayDayFills(symbol, activeDate, account);
   const phase = replay?.phase ?? null;
   const tickSecond = phase !== null && phase.kind === "tick" ? phase.control.activeSecond : null;

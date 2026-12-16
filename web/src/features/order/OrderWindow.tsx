@@ -31,7 +31,7 @@ import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
-import { atLivePrice, averageRowPrice, type HoldingView, holdingOf, holdingsForFunding, type ProfitUnit, quantityNowOf, remainingToSell, sellOrderQuantity, thenAveragePrice, toggledUnit } from "./holdingSummary";
+import { atLivePrice, averageRowPrice, heldNowOf, type HoldingView, holdingOf, holdingsForFunding, type ProfitUnit, remainingToSell, sellOrderQuantity, thenAveragePrice, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../../ui/icons";
 import { HoldingSummary } from "./HoldingSummary";
 import { accountNumberText, FALLBACK_NOTICE, type OrderAccountChoice } from "./orderAccount";
@@ -190,7 +190,7 @@ function OrderBody({
   const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding, settings.includeMarginInBuyRatio);
   const replayMoment = useReplayMoment(useWorkspaceReplayCursor(code, id));
   const fillAccount = useFillAccount(choice.current);
-  const thenHolding = useReplayHolding(code, replayViewingPast ? replayMoment : null, fillAccount, quantityNowOf(data.balance, code));
+  const thenHolding = useReplayHolding(code, replayViewingPast ? replayMoment : null, fillAccount, heldNowOf(balance, choice.current === null || access.open, code));
   const ladderFills = useLadderFills(code, replay.kind === "past" ? replayMoment : null, fillAccount, tickRule);
   const fellBack = choice.fallback !== "none";
   useEffect(() => {

@@ -23,7 +23,7 @@ export interface Position {
   readonly averagePrice: number;
 }
 
-export type UnknownPositionReason = "history_cut" | "history_failed" | "quantity_mismatch";
+export type UnknownPositionReason = "balance_failed" | "history_cut" | "history_failed" | "quantity_mismatch";
 
 export type PositionState =
   | { readonly kind: "known"; readonly position: Position | null }

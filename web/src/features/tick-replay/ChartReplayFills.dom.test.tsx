@@ -20,7 +20,7 @@ vi.mock("../replay-fills/useReplayFills", () => ({
 }));
 
 vi.mock("../order/useOrderAccount", () => ({
-  useOrderAccount: () => ({ accounts: [], current: { ref: "acct-1", broker: "kiwoom" }, fallback: "none" }),
+  useOrderWindowAccount: () => ({ accounts: [], current: { ref: "acct-1", broker: "kiwoom" }, fallback: "none" }),
 }));
 
 const SYMBOL = "005930";
