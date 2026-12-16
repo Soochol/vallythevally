@@ -1,16 +1,25 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_KEYS } from "../../lib/hotkeys";
-import { groupedRows, keyPieces, lockedKeyPieces, lockedReason } from "./hotkeysView";
+import { actualKeys, DEFAULT_KEYS } from "../../lib/hotkeys";
+import { changedActions, groupViews, keylessCount, keyPieces, lockedKeyPieces, lockedReason, NO_FOLD_STATE } from "./hotkeysView";
 
-const names = (query: string) => groupedRows(DEFAULT_KEYS, query).flatMap((g) => g.actions.map((a) => a.name));
+const names = (query: string) => groupViews(DEFAULT_KEYS, query).flatMap((g) => g.shown.map((a) => a.name));
+const shownIds = (keys = DEFAULT_KEYS, fold = NO_FOLD_STATE, group = "period") =>
+  groupViews(keys, "", fold)
+    .find((g) => g.group === group)!
+    .shown.map((a) => a.id);
 
 describe("단축키 찾기", () => {
   test("비어 있으면 묶음 다섯이 순서대로 모두 나온다", () => {
-    expect(groupedRows(DEFAULT_KEYS, "").map((g) => g.label)).toEqual(["일반", "봉 주기", "차트", "드로잉", "드로잉 도구"]);
+    expect(groupViews(DEFAULT_KEYS, "").map((g) => g.label)).toEqual(["일반", "봉 주기", "차트", "드로잉", "드로잉 도구"]);
   });
 
   test("Alt+S는 차트 이미지 내려받기만 남긴다", () => {
     expect(names("Alt+S")).toEqual(["차트 이미지 내려받기"]);
+  });
+
+  test("키는 + 나 공백으로 적어도 같다", () => {
+    expect(names("Alt S")).toEqual(["차트 이미지 내려받기"]);
+    expect(names("altg")).toEqual(["바로가기"]);
   });
 
   test("동작 이름 일부와 공백·대소문자를 가리지 않는다", () => {
@@ -19,7 +28,62 @@ describe("단축키 찾기", () => {
   });
 
   test("맞는 줄이 없으면 묶음도 나오지 않는다", () => {
-    expect(groupedRows(DEFAULT_KEYS, "zzzz")).toEqual([]);
+    expect(groupViews(DEFAULT_KEYS, "zzzz")).toEqual([]);
+  });
+
+  test("찾을 때는 키가 없는 동작도 나오고 접는 단추는 없다", () => {
+    expect(names("10분")).toEqual(["10분"]);
+    expect(groupViews(DEFAULT_KEYS, "분").every((g) => !g.foldable)).toBe(true);
+  });
+});
+
+describe("키가 없는 동작 접기", () => {
+  test("처음에는 키가 있는 동작만 보이고 없는 수를 센다", () => {
+    const period = groupViews(DEFAULT_KEYS, "").find((g) => g.group === "period")!;
+    expect(period.shown.every((a) => (DEFAULT_KEYS[a.id] ?? []).length > 0)).toBe(true);
+    expect(period.hiddenKeyless).toBe(keylessCount(DEFAULT_KEYS, "period"));
+    expect(period.hiddenKeyless).toBeGreaterThan(0);
+    expect(period.foldable).toBe(true);
+  });
+
+  test("펼치면 모두 보이고 접는 단추는 그대로 남는다", () => {
+    const opened = { opened: new Set(["period" as const]), pinned: new Set<string>() };
+    const period = groupViews(DEFAULT_KEYS, "", opened).find((g) => g.group === "period")!;
+    expect(period.hiddenKeyless).toBe(0);
+    expect(period.foldable).toBe(true);
+    expect(shownIds(DEFAULT_KEYS, opened)).toContain("period:10m");
+  });
+
+  test("고정한 줄은 접힌 채로도 키가 없어도 보인다", () => {
+    const pinned = { opened: new Set<never>(), pinned: new Set(["period:10m"]) };
+    expect(shownIds(DEFAULT_KEYS, pinned)).toContain("period:10m");
+    expect(shownIds()).not.toContain("period:10m");
+  });
+
+  test("키를 모두 뺀 동작은 고정하지 않으면 접힌다", () => {
+    const stripped = actualKeys({ search: [] });
+    expect(shownIds(stripped, NO_FOLD_STATE, "general")).not.toContain("search");
+    expect(shownIds(stripped, { opened: new Set(), pinned: new Set(["search"]) }, "general")).toContain("search");
+  });
+
+  test("접을 것이 없는 묶음에는 단추가 없다", () => {
+    const keys = actualKeys(Object.fromEntries(groupViews(DEFAULT_KEYS, "").find((g) => g.group === "general")!.shown.map((a) => [a.id, a.defaults])));
+    expect(groupViews(keys, "").find((g) => g.group === "general")!.foldable).toBe(false);
+  });
+});
+
+describe("바꾼 키 목록", () => {
+  test("바꾼 동작마다 지금 키와 처음 키를 보인다", () => {
+    const overrides = { "period:D": ["KeyD", "KeyQ"], search: [] };
+    const list = changedActions(overrides, actualKeys(overrides));
+    expect(list.map((c) => [c.action.id, c.now, c.initial])).toEqual([
+      ["search", "없음", "/"],
+      ["period:D", "D, Q", "D"],
+    ]);
+  });
+
+  test("바꾼 것이 없으면 비어 있다", () => {
+    expect(changedActions({}, DEFAULT_KEYS)).toEqual([]);
   });
 });
 

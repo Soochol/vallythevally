@@ -1,29 +1,36 @@
 import { Fragment, useEffect, useId, useState } from "react";
-import { addKey, type HotkeyActionDef, keyLabel, keyOf, moveKey, removeKey, resetAction, resetAllActions } from "../../lib/hotkeys";
+import { addKey, type HotkeyGroup, hotkeyAction, keyLabel, keyOf, moveKey, removeKey, resetAction, resetAllActions } from "../../lib/hotkeys";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useActionKeys, useUiStore } from "../../stores/ui";
-import { CloseIcon, WarningIcon } from "../../ui/icons";
-import { Badge } from "../ui/Badge";
-import { Kbd } from "../ui/Kbd";
+import { ChevronIcon } from "../../ui/icons";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { HotkeyActionRow, type HotkeyNotice } from "./HotkeyActionRow";
+import { HotkeyKeyboard } from "./HotkeyKeyboard";
+import { HotkeyKeyPieces } from "./HotkeyKeyPieces";
 import { useHotkeyRecording } from "./hotkeyRecording";
-import { groupedRows, keyPieces, LOCKED_KEY_ROWS, lockedKeyPieces, lockedReason } from "./hotkeysView";
+import { changedActions, type FoldState, groupViews, keylessCount, LOCKED_KEY_ROWS, lockedKeyPieces, lockedReason } from "./hotkeysView";
 import "./hotkeys-tab.css";
-
-type Notice =
-  | { actionId: string; kind: "taken"; key: string; by: HotkeyActionDef }
-  | { actionId: string; kind: "locked" | "owned"; key: string };
 
 const MODIFIER_ONLY = /^(Control|Alt|Shift|Meta)(Left|Right)$/;
 
-function Pieces({ pieces }: { pieces: readonly string[] }) {
+const noticeText = (n: HotkeyNotice): string => {
+  if (n.kind === "taken") return `${keyLabel(n.key)}는 "${n.by.name}"에 쓰고 있습니다. 이 동작으로 옮길까요?`;
+  if (n.kind === "locked") return `${keyLabel(n.key)}는 바꿀 수 없는 키입니다. ${lockedReason(n.key)}`.trim();
+  return "이미 이 동작의 키입니다";
+};
+
+const withToggled = <T,>(set: ReadonlySet<T>, value: T): Set<T> => {
+  const next = new Set(set);
+  if (!next.delete(value)) next.add(value);
+  return next;
+};
+
+function FoldToggle({ open, label, onClick }: { open: boolean; label: string; onClick(): void }) {
   return (
-    <>
-      {pieces.map((piece, index) => (
-        <Fragment key={index}>
-          {index > 0 && <span aria-hidden="true" className="text-text-3">+</span>}
-          <Kbd>{piece}</Kbd>
-        </Fragment>
-      ))}
-    </>
+    <button type="button" className="hk-more" aria-expanded={open} onClick={onClick}>
+      <span className={open ? "rotate-180" : undefined}><ChevronIcon size={14} /></span>
+      {open ? "접기" : label}
+    </button>
   );
 }
 
@@ -31,15 +38,19 @@ export function HotkeysMenuContent() {
   const hotkeys = useUiStore((s) => s.prefs.hotkeys);
   const setHotkeys = useUiStore((s) => s.setHotkeys);
   const keys = useActionKeys();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const recordingId = useHotkeyRecording((s) => s.actionId);
   const startRecording = useHotkeyRecording((s) => s.start);
   const stopRecording = useHotkeyRecording((s) => s.stop);
   const [query, setQuery] = useState("");
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<HotkeyNotice | null>(null);
   const [confirmingAll, setConfirmingAll] = useState(false);
+  const [fold, setFold] = useState<FoldState>({ opened: new Set(), pinned: new Set() });
+  const [lockedOpen, setLockedOpen] = useState(false);
   const searchId = useId();
-  const groups = groupedRows(keys, query);
-  const changedCount = Object.keys(hotkeys).length;
+  const groups = groupViews(keys, query, fold);
+  const changed = changedActions(hotkeys, keys);
+  const searching = query.trim() !== "";
 
   useEffect(() => {
     if (recordingId === null) return;
@@ -64,109 +75,111 @@ export function HotkeysMenuContent() {
 
   useEffect(() => stopRecording, [stopRecording]);
 
+  const pin = (...ids: string[]) => setFold((prev) => ({ ...prev, pinned: new Set([...prev.pinned, ...ids]) }));
+
+  const toggleFold = (group: HotkeyGroup) =>
+    setFold((prev) => ({
+      opened: withToggled(prev.opened, group),
+      pinned: prev.opened.has(group) ? new Set([...prev.pinned].filter((id) => id === recordingId || id === notice?.actionId || hotkeyAction(id)?.group !== group)) : prev.pinned,
+    }));
+
   const record = (actionId: string) => {
     setNotice(null);
-    setConfirmingAll(false);
+    pin(actionId);
     if (recordingId === actionId) stopRecording();
     else startRecording(actionId);
   };
 
-  const noticeText = (n: Notice) => {
-    if (n.kind === "taken") return `${keyLabel(n.key)}는 "${n.by.name}"에 쓰고 있습니다. 이 동작으로 옮길까요?`;
-    if (n.kind === "locked") return `${keyLabel(n.key)}는 바꿀 수 없는 키입니다. ${lockedReason(n.key)}`.trim();
-    return "이미 이 동작의 키입니다";
+  const remove = (actionId: string, key: string) => {
+    setNotice(null);
+    pin(actionId);
+    setHotkeys(removeKey(hotkeys, actionId, key));
+  };
+
+  const confirmReset = () => {
+    setHotkeys(resetAllActions());
+    setNotice(null);
+    setConfirmingAll(false);
   };
 
   return (
     <div className="sys-stack min-w-0">
-      <div className="sys-sticky-head sticky top-0 z-[var(--z-sticky)] flex flex-wrap items-center gap-2 bg-[var(--overlay)] pb-2 pt-1">
-        <input
-          id={searchId}
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="단축키 찾기"
-          placeholder="동작 이름이나 키로 찾기"
-          className="ui-field min-w-0 flex-1 basis-48"
-        />
-        <button type="button" className="btn" disabled={changedCount === 0} onClick={() => { stopRecording(); setNotice(null); setConfirmingAll(true); }}>모두 기본값으로</button>
+      {desktop && <HotkeyKeyboard keys={keys} recording={recordingId !== null} />}
+      <div className="hk-tools">
+        <input id={searchId} type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="단축키 찾기" placeholder="동작이나 키로 찾기  예: 달력, Alt G" className="ui-field min-w-0 flex-1 basis-48" />
+        <button type="button" className="btn-ghost" disabled={changed.length === 0} onClick={() => { stopRecording(); setNotice(null); setConfirmingAll(true); }}>모두 처음 값으로</button>
       </div>
-      {confirmingAll && (
-        <div role="group" aria-label="기본값 확인" className="text-m flex flex-wrap items-center gap-2 rounded-m bg-raised px-3 py-2">
-          <span className="min-w-0 flex-1">바꾼 키를 모두 되돌릴까요?</span>
-          <button type="button" className="btn" onClick={() => setConfirmingAll(false)}>취소</button>
-          <button type="button" className="btn-danger" onClick={() => { setHotkeys(resetAllActions()); setConfirmingAll(false); }}>되돌리기</button>
-        </div>
+      {groups.length === 0 && <p className="text-m text-text-2">‘{query.trim()}’에 맞는 단축키가 없습니다</p>}
+      {groups.map(({ group, label, shown, hiddenKeyless, foldable }) => {
+        const opened = fold.opened.has(group);
+        return (
+          <section key={group} aria-label={label} className="hk-group">
+            <h3 className="hk-group-title">{label}</h3>
+            <ul className="hk-rows">
+              {shown.map((a) => {
+                const rowNotice = notice?.actionId === a.id ? notice : null;
+                return (
+                  <HotkeyActionRow
+                    key={a.id}
+                    action={a}
+                    keys={keys[a.id] ?? []}
+                    changed={hotkeys[a.id] !== undefined}
+                    recording={recordingId === a.id}
+                    notice={rowNotice}
+                    noticeText={rowNotice ? noticeText(rowNotice) : ""}
+                    onRecord={() => record(a.id)}
+                    onRemove={(key) => remove(a.id, key)}
+                    onReset={() => { setNotice(null); setHotkeys(resetAction(hotkeys, a.id)); }}
+                    onKeep={() => setNotice(null)}
+                    onMove={() => {
+                      if (rowNotice?.kind !== "taken") return;
+                      pin(rowNotice.by.id);
+                      setHotkeys(moveKey(hotkeys, a.id, rowNotice.key));
+                      setNotice(null);
+                    }}
+                  />
+                );
+              })}
+            </ul>
+            {foldable && !searching && <FoldToggle open={opened} label={`키가 없는 동작 ${hiddenKeyless || keylessCount(keys, group)}개`} onClick={() => toggleFold(group)} />}
+          </section>
+        );
+      })}
+      {!searching && (
+        <section aria-label="바꿀 수 없는 키" className="hk-group">
+          <h3 className="hk-group-title">바꿀 수 없는 키</h3>
+          <FoldToggle open={lockedOpen} label={`${LOCKED_KEY_ROWS.length}개 보기`} onClick={() => setLockedOpen(!lockedOpen)} />
+          {lockedOpen && (
+            <dl className="hk-locked">
+              {LOCKED_KEY_ROWS.map(([keysText, what]) => (
+                <div key={keysText} className="contents">
+                  <dt className="flex min-w-0 flex-wrap items-center gap-1">
+                    {lockedKeyPieces(keysText).map((pieces, index) => (
+                      <Fragment key={index}>
+                        {index > 0 && <span aria-hidden="true" className="text-text-3">·</span>}
+                        <HotkeyKeyPieces pieces={pieces} />
+                      </Fragment>
+                    ))}
+                  </dt>
+                  <dd className="min-w-0 text-text-2">{what}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
       )}
-      {groups.length === 0 && <p className="text-m text-text-2">맞는 단축키가 없습니다</p>}
-      {groups.map(({ group, label, actions }) => (
-        <section key={group} aria-label={label} className="flex min-w-0 flex-col">
-          <h3 className="text-s pb-1 font-semibold text-text-2">{label}</h3>
-          <ul className="flex flex-col">
-            {actions.map((a) => {
-              const own = keys[a.id] ?? [];
-              const changed = hotkeys[a.id] !== undefined;
-              const recording = recordingId === a.id;
-              const rowNotice = notice?.actionId === a.id ? notice : null;
-              return (
-                <li key={a.id} data-action={a.id} data-recording={recording || undefined} className="flex min-w-0 flex-col gap-1 rounded-m border-t border-line px-2 py-1 first:border-t-0 data-[recording]:bg-accent-soft">
-                  <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="text-m flex min-w-0 basis-40 items-center gap-2 text-text">
-                      <span className="min-w-0 truncate">{a.name}</span>
-                      {a.desktopOnly && <Badge>데스크톱</Badge>}
-                      {changed && <Badge tone="accent">바꿈</Badge>}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                      {own.length === 0 && <span className="text-s text-text-3">없음</span>}
-                      {own.map((key) => (
-                        <span key={key} className="ui-chip sys-keychip">
-                          <Pieces pieces={keyPieces(key)} />
-                          <button type="button" className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)]" aria-label={`${a.name}에서 ${keyLabel(key)} 빼기`} onClick={() => { setNotice(null); setHotkeys(removeKey(hotkeys, a.id, key)); }}><CloseIcon size={12} /></button>
-                        </span>
-                      ))}
-                      <button type="button" className="ui-chip sys-keychip sys-keychip-add" aria-label={`${a.name}에 키 더하기`} aria-pressed={recording} onClick={() => record(a.id)}>
-                        {recording ? "키를 누르세요 · Esc 취소" : "+ 키"}
-                      </button>
-                    </span>
-                    {changed && <button type="button" className="btn btn-sm" onClick={() => { setNotice(null); setHotkeys(resetAction(hotkeys, a.id)); }}>기본값</button>}
-                  </div>
-                  {rowNotice && (
-                    <div role="status" data-tone="warning" className="ui-notice mb-1">
-                      <WarningIcon />
-                      <span className="ui-notice-text">{noticeText(rowNotice)}</span>
-                      {rowNotice.kind === "taken" && (
-                        <>
-                          <button type="button" className="btn btn-sm" onClick={() => setNotice(null)}>취소</button>
-                          <button type="button" className="btn-primary btn-sm" onClick={() => { setHotkeys(moveKey(hotkeys, a.id, rowNotice.key)); setNotice(null); }}>옮기기</button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-      {query.trim() === "" && (
-        <section aria-label="바꿀 수 없는 키" className="flex min-w-0 flex-col">
-          <h3 className="text-s pb-1 font-semibold text-text-2">바꿀 수 없는 키</h3>
-          <dl className="text-m grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 max-md:grid-cols-1">
-            {LOCKED_KEY_ROWS.map(([keysText, what]) => (
-              <div key={keysText} className="contents">
-                <dt className="flex min-w-0 flex-wrap items-center gap-1">
-                  {lockedKeyPieces(keysText).map((pieces, index) => (
-                    <Fragment key={index}>
-                      {index > 0 && <span aria-hidden="true" className="text-text-3">·</span>}
-                      <Pieces pieces={pieces} />
-                    </Fragment>
-                  ))}
-                </dt>
-                <dd className="min-w-0 text-text-2 max-md:mb-1">{what}</dd>
-              </div>
+      {confirmingAll && (
+        <ConfirmDialog title="단축키를 모두 처음 값으로 되돌릴까요?" confirmLabel="되돌리기" tone="primary" onConfirm={confirmReset} onCancel={() => setConfirmingAll(false)}>
+          <p>바꾼 키 {changed.length}개가 처음 값으로 돌아갑니다.</p>
+          <ul className="hk-changes">
+            {changed.map(({ action, now, initial }) => (
+              <li key={action.id}>
+                <span>{action.name}</span>
+                <span className="text-text-2">{now} → {initial}</span>
+              </li>
             ))}
-          </dl>
-        </section>
+          </ul>
+        </ConfirmDialog>
       )}
     </div>
   );
