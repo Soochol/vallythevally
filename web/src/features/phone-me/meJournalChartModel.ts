@@ -1,5 +1,6 @@
 import type { BarFillCluster } from "../journal-page/journalChartOverlay";
-import { dayShortLabel, formatMinutes, parseTimeToSeconds } from "../journal-page/journalEngine";
+import { parseTimeToSeconds } from "../../journal/timeOfDay";
+import { dayShortLabel, formatMinutes } from "../journal-page/journalEngine";
 import type { JournalBar, JournalFill, JournalTf } from "../journal-page/journalTypes";
 
 export interface PickedFillsSheetModel {

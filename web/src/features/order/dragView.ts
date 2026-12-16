@@ -1,6 +1,7 @@
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { formatPrice } from "../../lib/format";
-import { dragOrderCount, dragQuantity, dragSide, type DragSource, type DragTarget, judgeDrag, movingGroups, orderCountOf, SIDE_LABEL } from "./orderRules";
+import { dragOrderCount, dragQuantity, dragSide, type DragSource, type DragTarget, judgeDrag, movingGroups, orderCountOf } from "./orderRules";
+import { SIDE_LABEL } from "../../lib/orderSide";
 
 export interface DragView {
   readonly source: DragSource;

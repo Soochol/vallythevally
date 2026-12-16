@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ORDER_NO_MAX_LENGTH } from "../../api/generated/orderNoLimit";
 import { formatPrice } from "../../lib/format";
-import { SIDE_LABEL } from "./orderRules";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import type { UnresolvedLine, UnresolvedStage } from "../../orders/order/unresolved";
 import {
   acceptedText,

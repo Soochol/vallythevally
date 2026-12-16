@@ -6,7 +6,7 @@ import { useStoreValue, type ValueStore } from "../../lib/valueStore";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViViewState } from "../../stores/viSession";
 import { ColHead } from "../ui/ColHead";
-import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } from "../market-window/ladder";
+import { buildLadderRows, chipVisible, type LadderQuotes, type LadderRow, maxBookQuantity, repeatedPrices } from "../market-window/ladder";
 import type { LadderBounds } from "../market-window/ladderMarket";
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
 import { formatShares } from "../market-window/format";
@@ -15,7 +15,8 @@ import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpected
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { ReplayHeadTime, type ReplayHeadTimeView } from "../market-window/ReplayHead";
-import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
+import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText } from "./orderRules";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT } from "./statusText";
 import { findCenterPriceIndex, LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";
@@ -23,6 +24,8 @@ import { useFilledGhosts } from "./useFilledGhosts";
 import { departureOf, dropQuantityAt, dropText } from "./dragView";
 import { resolveOrderCellAt } from "./nearestCell";
 import type { OrderDrag } from "./useOrderDrag";
+import { FillMark } from "../replay-fills/FillMark";
+import { fillQuantityAt, type LadderFills } from "../replay-fills/rowFills";
 
 export interface HoverCell {
   readonly side: OrderSide;
@@ -69,6 +72,8 @@ interface Props {
   readonly hoveredPrice?: ValueStore<number | null>;
   readonly actions: LadderActions;
   readonly averagePrice: number | null;
+  readonly averageLabel?: string;
+  readonly fills?: LadderFills | null;
   readonly dayPrices?: DayPrices | null;
   readonly limits?: LadderBounds | null;
   readonly limitRows?: boolean;
@@ -92,20 +97,6 @@ type MenuState = { readonly x: number; readonly y: number; readonly group: Price
 
 const SIDE_OF_SLOT: Readonly<Record<"left" | "right", OrderSide>> = { left: "sell", right: "buy" };
 
-function repeatedPrices(rows: readonly LadderRow[]): ReadonlySet<number> | null {
-  let repeated: Set<number> | null = null;
-  for (const row of rows) {
-    if (row.repeat && row.price !== null) {
-      repeated ??= new Set();
-      repeated.add(row.price);
-    }
-  }
-  return repeated;
-}
-
-const chipVisible = (side: OrderSide, row: LadderRow, repeated: ReadonlySet<number> | null): boolean =>
-  row.price === null || repeated === null || !repeated.has(row.price) ? true : side === "buy" ? row.repeat : !row.repeat;
-
 interface CellApi {
   readonly hover: ValueStore<HoverCell | null>;
   readonly hoveredPrice?: ValueStore<number | null>;
@@ -126,6 +117,8 @@ interface CellProps {
   readonly buyRatio: BuyRatioPercent | null;
   readonly buying: BuyingPower | null;
   readonly fill: FillView | undefined;
+  readonly fillQuantity: number;
+  readonly fillNote: string | null;
   readonly api: CellApi;
 }
 
@@ -303,7 +296,7 @@ function openChipMenuAt(element: HTMLButtonElement, group: PriceGroup, openMenu:
   openMenu({ x: rect.left + rect.width / 2, y: rect.bottom, group });
 }
 
-const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable, replayLocked, previewQuantity, buyRatio, buying, fill, api }: CellProps) {
+const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable, replayLocked, previewQuantity, buyRatio, buying, fill, fillQuantity, fillNote, api }: CellProps) {
   const settled = useSettled(group?.pending, group !== undefined);
   const canEdit = writable && !replayLocked;
   const hovered = useStoreValue(api.hover, (cell) => cell !== null && cell.side === side && cell.rowKey === rowKey);
@@ -367,13 +360,15 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
             onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!group.pending) api.openMenu({ x: e.clientX, y: e.clientY, group }); }}>
             {group.quantity.toLocaleString("ko-KR")}{typeof departure === "number" && ` → ${departure.toLocaleString("ko-KR")}`}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}{settled && <span className="od-chip-check" aria-hidden="true">✓</span>}
           </button>
-        : showsPreview && <span className="od-preview" data-testid="order-preview" data-over={previewTone === "over" ? "" : undefined} data-margin={previewTone === "margin" ? "" : undefined}>{previewText(side, cellQuantity)}</span>}
+        : showsPreview
+          ? <span className="od-preview" data-testid="order-preview" data-over={previewTone === "over" ? "" : undefined} data-margin={previewTone === "margin" ? "" : undefined}>{previewText(side, cellQuantity)}</span>
+          : fillQuantity > 0 && <FillMark side={side} price={price} quantity={fillQuantity} note={fillNote} />}
       {dropLabel !== null && <span className="od-drop" data-testid="order-drop" aria-hidden="true">{dropLabel}</span>}
     </div>
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -489,7 +484,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     const ghost = !replayLocked && live === undefined && chipVisible(side, row, repeated) ? filledGhosts.get(key) : undefined;
     const group = live ?? ghost;
     const fill = group === undefined ? undefined : fillViewOf(group, ghost !== undefined);
-    return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} fill={fill} api={api} />;
+    return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} fill={fill} fillQuantity={fillQuantityAt(fills, side, row, repeated)} fillNote={fills?.note ?? null} api={api} />;
   };
   const slots = { left: cell("left"), right: cell("right") };
 
@@ -521,7 +516,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
         maxBookQuantity(explorerSource.quotes),
       )
     : rows;
-  const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: "평단가" }} dayPrices={dayPrices} limits={limits} limitRows={limitRows && !exploring} limitRowBounds={limitRowBounds} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} />;
+  const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: averageLabel }} dayPrices={dayPrices} limits={limits} limitRows={limitRows && !exploring} limitRowBounds={limitRowBounds} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} />;
 
   const explorerControl: OrderExplorerControl = { explorerOn: exploring, explorerUnavailable, explorerTitle, onToggleExplorer };
   const expectedPanel = useExpectedPanel({

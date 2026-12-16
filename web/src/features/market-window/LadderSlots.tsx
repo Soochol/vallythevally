@@ -3,6 +3,7 @@ import { formatPrice } from "../../lib/format";
 import { formatStrength } from "./format";
 import type { InfoPager, LadderTrades } from "./useLadderMarket";
 import { priceTone } from "./PriceLadder";
+import { boxFillStyle, NO_FILL_SELLS } from "../replay-fills/rowFills";
 import { isTradeHighlighted } from "../../layout/windows/tradeHighlight";
 import type { TradeRow } from "../../feed/tradeTape";
 import { INFO_TABS, type InfoKey, type InfoLine, type InfoPage, otherInfoPage } from "./quoteInfo";
@@ -135,14 +136,16 @@ const BoxTrade = memo(function BoxTrade({
   row,
   previousClose,
   thresholdWon,
+  fillSell = 0,
 }: {
   row: TradeRow;
   previousClose: number | null;
   thresholdWon: number | null;
+  fillSell?: number;
 }) {
   const highlighted = isTradeHighlighted(row, thresholdWon);
   return (
-    <div className="mw-slot mw-trade" data-testid="ladder-trade" data-side={row.side} data-hl={highlighted ? "" : undefined} data-price={row.price}>
+    <div className="mw-slot mw-trade" data-testid="ladder-trade" data-side={row.side} data-hl={highlighted ? "" : undefined} data-price={row.price} data-beside-fill={fillSell > 0 ? "" : undefined} style={boxFillStyle(fillSell)}>
       <span className="mw-trade-price" data-tone={priceTone(row.price, previousClose)}>{formatPrice(row.price, false)}</span>
       <span className="mw-trade-qty">{formatPrice(row.quantity, false)}</span>
     </div>
@@ -193,20 +196,23 @@ const ReplayTradeBox = memo(function ReplayTradeBox({
   trades,
   previousClose,
   thresholdWon,
+  fillSells,
 }: {
   readonly trades: readonly TradeRow[];
   readonly previousClose: number | null;
   readonly thresholdWon: number | null;
+  readonly fillSells: readonly number[];
 }) {
+  const besideFills = fillSells.some((quantity) => quantity > 0) ? trades.slice(0, fillSells.length) : trades;
   return (
     <div className="mw-tbox">
       <div className="mw-tscroll" data-testid="ladder-trades">
-        {trades.map((row, index) => <BoxTrade key={index} row={row} previousClose={previousClose} thresholdWon={thresholdWon} />)}
+        {besideFills.map((row, index) => <BoxTrade key={index} row={row} previousClose={previousClose} thresholdWon={thresholdWon} fillSell={fillSells[index] ?? 0} />)}
       </div>
     </div>
   );
-});
+}, (a, b) => a.trades === b.trades && a.previousClose === b.previousClose && a.thresholdWon === b.thresholdWon && a.fillSells.length === b.fillSells.length && a.fillSells.every((quantity, index) => quantity === b.fillSells[index]));
 
-export const replayTradeSlot = (trades: readonly TradeRow[], previousClose: number | null, thresholdWon: number | null) => (): ReactNode => (
-  <ReplayTradeBox trades={trades} previousClose={previousClose} thresholdWon={thresholdWon} />
+export const replayTradeSlot = (trades: readonly TradeRow[], previousClose: number | null, thresholdWon: number | null) => (_rowCount?: number, fillSells: readonly number[] = NO_FILL_SELLS): ReactNode => (
+  <ReplayTradeBox trades={trades} previousClose={previousClose} thresholdWon={thresholdWon} fillSells={fillSells} />
 );

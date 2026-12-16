@@ -5,13 +5,16 @@ import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { isMarketOpen } from "../../lib/time";
-import { formatPercent, MINUS } from "../../lib/format";
+import { formatPercent, formatPrice, MINUS } from "../../lib/format";
 import { isAfterMarketUnsupported } from "../../lib/marketSession";
 import type { WatchQuote } from "../../stores/quoteBook";
-import { formatWon } from "../market-window/format";
+import { formatQuantity, formatWon } from "../market-window/format";
 import { secondOfDay } from "../../feed/tradeTape";
+import type { Position, ReplayHolding, UnknownPositionReason } from "../../journal/replayFills";
 import { groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
+import type { HeldNow } from "../replay-fills/useReplayFills";
+import type { AccountBalanceState } from "./useAccountBalance";
 
 export type ProfitUnit = "won" | "percent";
 
@@ -69,10 +72,19 @@ export interface ProfitDisplay {
   readonly alternate: string;
 }
 
+export interface ProfitFigures {
+  readonly won: number;
+  readonly rateCenti: number | null;
+}
+
+function profitFiguresText({ won, rateCenti }: ProfitFigures, unit: ProfitUnit): string {
+  if (unit === "percent") return rateCenti === null ? "-" : formatPercent(rateCenti / 100);
+  return signedWonText(won);
+}
+
 export function profitText(holding: TradingHolding | null, unit: ProfitUnit): string {
   if (holding === null) return "-";
-  if (unit === "percent") return holding.profitRateCenti === null ? "-" : formatPercent(holding.profitRateCenti / 100);
-  return signedWonText(holding.evaluationProfit);
+  return profitFiguresText({ won: holding.evaluationProfit, rateCenti: holding.profitRateCenti }, unit);
 }
 
 export const toggledUnit = (unit: ProfitUnit): ProfitUnit => (unit === "won" ? "percent" : "won");
@@ -81,6 +93,86 @@ export const profitDisplay = (holding: TradingHolding | null, unit: ProfitUnit):
   current: profitText(holding, unit),
   alternate: profitText(holding, toggledUnit(unit)),
 });
+
+export function profitFiguresAt(position: Position, price: number | null): ProfitFigures | null {
+  if (price === null) return null;
+  const won = Math.round((price - position.averagePrice) * position.quantity);
+  const cost = position.averagePrice * position.quantity;
+  return { won, rateCenti: cost > 0 ? Math.round((won * 10_000) / cost) : null };
+}
+
+const figuresDisplay = (figures: ProfitFigures | null, unit: ProfitUnit): ProfitDisplay => ({
+  current: figures === null ? "-" : profitFiguresText(figures, unit),
+  alternate: figures === null ? "-" : profitFiguresText(figures, toggledUnit(unit)),
+});
+
+export type HoldingView =
+  | { readonly kind: "live" }
+  | { readonly kind: "now_during_replay" }
+  | { readonly kind: "then"; readonly holding: ReplayHolding | null; readonly price: number | null };
+
+export type ThenView = Extract<HoldingView, { readonly kind: "then" }>;
+
+export const THEN_UNKNOWN_TEXT = "당시 평단가를 알 수 없음";
+
+export const THEN_LOADING_TITLE = "체결 이력을 받는 중";
+
+export const UNKNOWN_REASON_TEXT: Readonly<Record<UnknownPositionReason, string>> = {
+  balance_failed: "지금 보유 수량을 받지 못해 당시 평단가를 확정할 수 없습니다",
+  history_cut: "조회할 수 있는 체결 이력이 모자라 당시 평단가를 확정할 수 없습니다",
+  history_failed: "체결 이력을 받지 못해 당시 평단가를 확정할 수 없습니다",
+  quantity_mismatch: "체결 이력과 지금 보유 수량이 맞지 않아 당시 평단가를 확정할 수 없습니다",
+};
+
+export interface HoldingCells {
+  readonly quantity: string;
+  readonly average: string;
+  readonly profit: ProfitDisplay;
+  readonly tone: "up" | "down" | undefined;
+  readonly title: string | undefined;
+  readonly unknownText: string | null;
+}
+
+const NO_CELLS: HoldingCells = { quantity: "-", average: "-", profit: { current: "-", alternate: "-" }, tone: undefined, title: undefined, unknownText: null };
+
+export function thenPosition(holding: ReplayHolding | null): Position | null {
+  return holding !== null && holding.kind === "known" ? holding.position : null;
+}
+
+export function thenCells({ holding, price }: ThenView, unit: ProfitUnit): HoldingCells {
+  if (holding === null) return NO_CELLS;
+  if (holding.kind === "loading") return { ...NO_CELLS, title: THEN_LOADING_TITLE };
+  if (holding.kind === "unknown") return { ...NO_CELLS, title: UNKNOWN_REASON_TEXT[holding.reason], unknownText: THEN_UNKNOWN_TEXT };
+  const { position } = holding;
+  if (position === null) return NO_CELLS;
+  const figures = profitFiguresAt(position, price);
+  return {
+    quantity: formatQuantity(position.quantity),
+    average: formatPrice(position.averagePrice, false),
+    profit: figuresDisplay(figures, unit),
+    tone: figures === null ? undefined : profitTone(figures.won),
+    title: `매입총금액 ${formatWon(Math.round(position.averagePrice * position.quantity))}`,
+    unknownText: null,
+  };
+}
+
+export function quantityNowOf(balance: TradingBalance | null, code: string): number | null {
+  if (balance === null) return null;
+  let quantity = 0;
+  for (const funding of ["cash", "credit"] as const) {
+    for (const held of holdingsForFunding(balance, funding)) if (held.code === code) quantity += held.quantity;
+  }
+  return quantity;
+}
+
+export function heldNowOf({ data, isError, updatedAt }: Pick<AccountBalanceState, "data" | "isError" | "updatedAt">, readable: boolean, code: string): HeldNow {
+  const quantity = quantityNowOf(data, code);
+  if (quantity !== null) return { kind: "held", quantity, updatedAt };
+  return { kind: isError || !readable ? "failed" : "loading" };
+}
+
+export const thenAveragePrice = (holding: ReplayHolding | null, rowPrices: readonly (number | null)[]): number | null =>
+  averageRowPrice(rowPrices, thenPosition(holding)?.averagePrice ?? null);
 
 export const ALL_SELLING_TEXT = "모두 매도 주문 중입니다";
 

@@ -1,3 +1,4 @@
+import type { OrderSide } from "../../api/generated/OrderSide";
 import { stepPrice, type PriceBounds, type TickRule, withinBounds } from "../../lib/tick";
 
 export const LADDER_ROWS = 20;
@@ -292,6 +293,20 @@ export function withVisibleRepeats(rows: readonly LadderRow[], lastPrice: number
     return row.repeat === repeat && row.current === current ? row : { ...row, repeat, current };
   });
 }
+
+export function repeatedPrices(rows: readonly LadderRow[]): ReadonlySet<number> | null {
+  let repeated: Set<number> | null = null;
+  for (const row of rows) {
+    if (row.repeat && row.price !== null) {
+      repeated ??= new Set();
+      repeated.add(row.price);
+    }
+  }
+  return repeated;
+}
+
+export const chipVisible = (side: OrderSide, row: LadderRow, repeated: ReadonlySet<number> | null): boolean =>
+  row.price === null || repeated === null || !repeated.has(row.price) ? true : side === "buy" ? row.repeat : !row.repeat;
 
 export interface RatioSplit {
   readonly buy: number;

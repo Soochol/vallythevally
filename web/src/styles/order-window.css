@@ -585,3 +585,17 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .od-qty-input { font-size:var(--fs-l); }
 }
+
+.od-cell .fill-mark { cursor:default; }
+.od-cell[data-disabled] .fill-mark { cursor:default; }
+.od-cell[data-disabled] .fill-mark[data-side=buy] { color:var(--up); }
+.od-cell[data-disabled] .fill-mark[data-side=sell] { color:var(--down); }
+.od-cell[data-disabled] .fill-mark * { color:inherit; cursor:inherit; }
+.od-cell > .fill-mark[data-side] { width:100%; justify-content:center; }
+.od-then-unknown b { color:var(--text-2); font-weight:500; }
+.od-then-unknown b > i { font-style:normal; }
+@container od-summary (width < 360px) {
+  .od-then-unknown b > i { display:none; }
+  .od-then-unknown b::before { content:attr(data-short); }
+}
+.od-buyable-chip > .od-now-badge { margin-right:var(--s0); }

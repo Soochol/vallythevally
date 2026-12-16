@@ -1,5 +1,6 @@
-import { useMemo, useRef } from "react";
+import { type ComponentProps, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { TickRule } from "../../lib/tick";
 import type { WindowId } from "../../layout/kinds";
 import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
@@ -27,12 +28,25 @@ import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "..
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ColHead } from "../ui/ColHead";
 import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
+import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
+import { useOrderWindowAccount } from "../order/useOrderAccount";
+import { useFillAccount } from "../replay-fills/useFillAccount";
+import { useLadderFills, useReplayMoment } from "../replay-fills/useLadderFills";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
 import { useRowsPerSide, visibleLadderRows } from "./useRowsPerSide";
 
 const EMPTY_ROWS: readonly LadderRow[] = [];
+
+type PastPriceLadderProps = Omit<ComponentProps<typeof PriceLadder>, "fills"> & { id: WindowId; code: SymbolCode; tickRule: TickRule };
+
+function PastPriceLadder({ id, code, tickRule, ...ladder }: PastPriceLadderProps) {
+  const moment = useReplayMoment(useWorkspaceReplayCursor(code, id));
+  const account = useFillAccount(useOrderWindowAccount().current);
+  const fills = useLadderFills(code, moment, account, tickRule);
+  return <PriceLadder {...ladder} fills={fills} />;
+}
 
 function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: InfoPager }) {
   const windowVisible = useWindowVisible();
@@ -91,7 +105,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       const ref = market.replayRef!;
       const rows = rowsPerSide >= ROWS_ABOVE_BASE ? market.pastRows : withVisibleRepeats(visibleLadderRows(market.pastRows, rowsPerSide), replay.lastPrice);
       const infoLines = placeInfoItems(rows, replayInfoItems({ previousClose: ref.previousClose, dayPrices: replay.dayPrices }, pager.flipped), []);
-      return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} limits={ref.bounds} limitRows rateShown={rate} expectedPrice={null} rowSlots={{ infoCard: replayInfoSlot(infoLines, pager), bottomLeft: replayTradeSlot(replay.trades, ref.previousClose, highlightThreshold) }} />;
+      return <PastPriceLadder id={id} code={code} tickRule={market.tickRule} rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} limits={ref.bounds} limitRows rateShown={rate} expectedPrice={null} rowSlots={{ infoCard: replayInfoSlot(infoLines, pager), infoLineCount: infoLines.length, bottomLeft: replayTradeSlot(replay.trades, ref.previousClose, highlightThreshold) }} />;
     }
     if (liveView === null || market.liveQuotes === null) return feed.snapshotFailed ? <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} /> : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
     const infoSlots = placeInfoItems(liveRows, market.info, expectedItemsOnPage(pager.page, market.expected, feed.previousClose, pager.flipped));

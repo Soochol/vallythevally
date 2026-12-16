@@ -4,7 +4,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { formatPrice } from "../../lib/format";
 import type { Settlement } from "./commandLedger";
-import { SIDE_LABEL } from "./orderRules";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import type { NotedCommand } from "../../orders/order/notedCommand";
 import { isUnanswered, type OrderStatus, REJECT_TEXT, RETRY_LABEL } from "./statusText";
 

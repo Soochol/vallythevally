@@ -28,7 +28,7 @@ export interface PickableOrderAccount {
   readonly pick: (accountRef: string) => void;
 }
 
-type FallbackHold = "follow" | "ignore";
+type FallbackHold = "follow" | "observe" | "ignore";
 
 function useOrderAccountChoice(fallbackHold: FallbackHold): OrderAccountChoice {
   const orders = useOrdersStatus();
@@ -41,7 +41,7 @@ function useOrderAccountChoice(fallbackHold: FallbackHold): OrderAccountChoice {
   const settling = direct && saved !== null && (presenceSettling || orders.isFetching || (presenceHoldsSaved && !ordersListSaved));
   const overdue = useOverdue(settling, ACCOUNT_SETTLE_LIMIT_MS);
   const heldFallbackFor = useOrderAccountHold((state) => state.heldFallbackFor);
-  const keepsFallback = fallbackHold === "follow" && saved !== null && heldFallbackFor === saved && (settling || savedPickable);
+  const keepsFallback = fallbackHold !== "ignore" && saved !== null && heldFallbackFor === saved && (settling || savedPickable);
   const settle: AccountSettle = keepsFallback ? "keepFallback" : !settling ? "settled" : overdue ? "overdue" : "settling";
   const choice = useMemo(() => chooseAccount(orders.data, saved, settle), [orders.data, saved, settle]);
   const gaveUpWaiting = fallbackHold === "follow" && settle === "overdue" && choice.fallback === "keepSaved";
@@ -60,5 +60,7 @@ export function usePickableOrderAccount(): PickableOrderAccount {
   }, []);
   return useMemo(() => ({ choice, pick }), [choice, pick]);
 }
+
+export const useOrderWindowAccount = (): OrderAccountChoice => useOrderAccountChoice("observe");
 
 export const useOrderAccount = (): OrderAccountChoice => useOrderAccountChoice("ignore");

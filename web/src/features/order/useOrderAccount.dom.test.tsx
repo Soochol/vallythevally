@@ -10,7 +10,8 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useUiStore } from "../../stores/ui";
 import { createTestQueryClient } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { ACCOUNT_SETTLE_LIMIT_MS, useOrderAccount, usePickableOrderAccount } from "./useOrderAccount";
+import { useOrderAccountHold } from "./orderAccountHold";
+import { ACCOUNT_SETTLE_LIMIT_MS, useOrderAccount, useOrderWindowAccount, usePickableOrderAccount } from "./useOrderAccount";
 
 const runtime = vi.hoisted(() => ({ direct: true, accounts: [] as OrdersAccount[] }));
 vi.mock("../../orders/start", () => ({
@@ -195,6 +196,27 @@ describe("주문창 계좌 확정 대기", () => {
     expect(second.hook.result.current.choice).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
     first.client.clear();
     second.client.clear();
+  });
+
+  test("복기 체결을 보이는 창은 호가주문창이 돌아간 계좌를 따라가고 스스로 돌아가기를 정하지 않는다", async () => {
+    engineStartingWithTwoKeys();
+    const alone = await renderInClient(useOrderWindowAccount);
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
+    lateAccountB();
+    await flush();
+    expect(alone.hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    alone.client.clear();
+
+    saveAccount(REF_B);
+    runtime.accounts = [accountA];
+    useOrderAccountHold.getState().hold(REF_B);
+    lateAccountB();
+    const orderWindow = await renderWindowChoice();
+    const viewer = await renderInClient(useOrderWindowAccount);
+    expect(orderWindow.hook.result.current.current?.ref).toBe(REF_A);
+    expect(viewer.hook.result.current.current?.ref).toBe(REF_A);
+    orderWindow.client.clear();
+    viewer.client.clear();
   });
 
   test("조회 화면은 호가주문창이 돌아간 계좌를 지켜도 한도 뒤 늦게 온 고른 계좌를 바로 쓴다", async () => {

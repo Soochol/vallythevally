@@ -129,3 +129,14 @@ test("사다리 실시간·복기 체결 행은 기준 금액 이상이면 data-
   expect(renderBox(rows, 100_000, null)).not.toContain("data-hl");
   expect(renderToStaticMarkup(replayTradeSlot(rows, 100_000, null)() as never)).not.toContain("data-hl");
 });
+
+test("복기 체결 목록은 매도 표시 옆 행만 자리를 내주고, 표시가 있으면 호가 줄 수만큼만 보인다", () => {
+  const rows = Array.from({ length: 12 }, (_, index) => trade(70_000 + index, "buy", `t${index}`));
+  const render = (fillSells: readonly number[]) => renderToStaticMarkup(replayTradeSlot(rows, 70_000, null)(10, fillSells) as never);
+  const beside = render([0, 5, 0, 0, 0, 0, 0, 0, 0, 0]);
+  expect([...beside.matchAll(/data-price="(\d+)" data-beside-fill=""/g)].map((match) => match[1])).toEqual(["70001"]);
+  expect(beside.match(/class="mw-trade-price"/g)).toHaveLength(10);
+  const plain = render([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  expect(plain).not.toContain("data-beside-fill");
+  expect(plain.match(/class="mw-trade-price"/g)).toHaveLength(12);
+});

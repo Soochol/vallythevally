@@ -53,7 +53,7 @@ test("복기 중인 그룹의 호가주문창은 클릭·키보드로 주문 요
   await saveShot(page, "group-replay-6-order-lock-off");
 });
 
-test("복기 중인 그룹의 호가주문창은 미체결 칩과 평단가 점을 숨기고 끄면 돌아오며 다른 그룹 창에는 그대로 있다", async ({ page, scenario }) => {
+test("복기 중인 그룹의 호가주문창은 미체결 칩과 지금 평단가 점을 숨기고 끄면 돌아오며 다른 그룹 창에는 그대로 있다", async ({ page, scenario }) => {
   await openPlan(page, scenario);
   const orderA = orderOf(page, "order-a");
   const orderB = orderOf(page, "order-b");
@@ -73,6 +73,8 @@ test("복기 중인 그룹의 호가주문창은 미체결 칩과 평단가 점�
   await expect(orderA.locator(".mw-lr").filter({ hasText: GROUP_A.averagePrice.toLocaleString("ko-KR") })).toHaveCount(1);
   await expect(chipA).toHaveCount(0);
   await expect(markA).toHaveCount(0);
+  await expect(orderA.getByTestId("summary-then-badge")).toHaveText("당시");
+  await expect(orderA.getByTestId("summary-average")).not.toContainText(GROUP_A.averagePrice.toLocaleString("ko-KR"));
   await expect(chipB).toHaveCount(1);
   await expect(chipB).toHaveAttribute("data-price", String(GROUP_B.openOrderPrice));
   await expect(markB).toHaveCount(1);

@@ -4,7 +4,8 @@ import { formatPrice } from "../../lib/format";
 import { useStoreValue } from "../../lib/valueStore";
 import { formatShares } from "../market-window/format";
 import { OrderList, type OrderListItem } from "./OrderList";
-import { type PriceGroup, type PriceKey, SIDE_LABEL, sideTotal } from "./orderRules";
+import { SIDE_LABEL } from "../../lib/orderSide";
+import { type PriceGroup, type PriceKey, sideTotal } from "./orderRules";
 import type { OrderDrag } from "./useOrderDrag";
 
 const COMPACT_FROM = 10_000;

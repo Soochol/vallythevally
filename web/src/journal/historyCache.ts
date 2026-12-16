@@ -1,8 +1,8 @@
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
+import { MAX_CACHED_DAYS_PER_ACCOUNT } from "./historyPlan";
 
-export const MAX_CACHED_DAYS_PER_ACCOUNT = 400;
 export const ANONYMOUS_ACCOUNT_BUCKET = "anonymous";
 
 export interface ConfirmedDayBatchEntry {
