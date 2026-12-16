@@ -347,7 +347,7 @@ test.describe("호가 복기 주문 추가", () => {
   test("새로고침하면 호가 복기와 주문 잠금이 꺼지고 접근 확인 전에도 주문이 정상으로 들어간다", async ({ page, scenario }) => {
     const api = await openReady(page, scenario);
     await expect(win(page)).toHaveAttribute("data-replay-locked", "");
-    expect(scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>).not.toMatchObject({ bookReplay: true });
+    expect(scenario.documents.uiPrefs().bookReplay).not.toBe(true);
 
     const heldAccess = scenario.hold("/api/book-replay/access");
     await page.reload();
