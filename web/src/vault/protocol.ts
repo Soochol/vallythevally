@@ -24,7 +24,8 @@ export type DirectVaultCommand =
   | { readonly type: "sync_open"; readonly id: number; readonly blob: VaultBlob }
   | { readonly type: "engine_hello"; readonly id: number; readonly version: number; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace }
   | { readonly type: "shell_bridge"; readonly id: number; readonly port: number; readonly ticket: string }
-  | { readonly type: "public_ip"; readonly id: number };
+  | { readonly type: "public_ip"; readonly id: number }
+  | { readonly type: "clear_keys"; readonly id: number };
 
 export type VaultCommand = DirectVaultCommand;
 
@@ -50,7 +51,7 @@ export interface EngineKeyListing {
   readonly disabled?: boolean;
 }
 
-export const DIRECT_VAULT_COMMANDS: readonly DirectVaultCommand["type"][] = ["disconnect", "lock", "status", "view", "sync_seal", "sync_open", "engine_hello", "shell_bridge", "public_ip"];
+export const DIRECT_VAULT_COMMANDS: readonly DirectVaultCommand["type"][] = ["disconnect", "lock", "status", "view", "sync_seal", "sync_open", "engine_hello", "shell_bridge", "public_ip", "clear_keys"];
 export const MAX_SYNC_CIPHERTEXT_CHARS = 12 * 1024;
 
 export interface VaultStatus {
@@ -80,6 +81,7 @@ export type VaultFailure =
   | "cell_full"
   | "rejected"
   | "ip_check_failed"
+  | "storage_failed"
   | "unsupported"
   | "unknown_command";
 
@@ -273,6 +275,6 @@ export function parseCommand(data: unknown): DirectVaultCommand | { readonly typ
     const parsed = parseKisBridgeConfig({ port, ticket });
     return parsed ? { type, id, port: parsed.port, ticket: parsed.ticket } : { type: "unknown", id };
   }
-  if (type === "disconnect" || type === "lock" || type === "status" || type === "public_ip") return { type, id };
+  if (type === "disconnect" || type === "lock" || type === "status" || type === "public_ip" || type === "clear_keys") return { type, id };
   return { type: "unknown", id };
 }

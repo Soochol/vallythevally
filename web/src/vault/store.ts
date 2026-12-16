@@ -102,6 +102,7 @@ export class AccountVaultStore {
     readonly account: VaultAccountId,
     private readonly readRaw: (id: ScopedRecordId) => Promise<unknown | undefined>,
     private readonly writeScoped: <T>(id: ScopedRecordId, account: VaultAccountId, value: T) => Promise<void>,
+    private readonly clearScopedKeys: (account: VaultAccountId) => Promise<void>,
     private readonly removeKey: (id: string) => Promise<void>,
   ) {}
 
@@ -125,6 +126,10 @@ export class AccountVaultStore {
 
   saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void> {
     return this.writeScoped("engineDisabledKeys", this.account, fingerprints);
+  }
+
+  clearKeys(): Promise<void> {
+    return this.clearScopedKeys(this.account);
   }
 
   accumulateState(): Promise<unknown | null> {
@@ -198,6 +203,7 @@ export class VaultStore {
       account,
       (id) => this.loadRaw(id),
       (id, targetAccount, value) => this.saveScoped(id, targetAccount, value),
+      (targetAccount) => this.clearAccountKeys(targetAccount),
       (id) => this.removeRaw(id),
     );
   }
@@ -249,6 +255,27 @@ export class VaultStore {
       const wrapped: AccountScopedRecord<T> = { kind: "account_scoped", version: 1, accounts };
       const sealed = await this.seal(wrapped);
       await this.writeSealedBatch([{ id, sealed }]);
+    });
+  }
+
+  private clearAccountKeys(account: VaultAccountId): Promise<void> {
+    return withStoreLock(async () => {
+      const keyRecordIds: readonly ScopedRecordId[] = ["keys", "engineDisabledKeys"];
+      const sealedEntries = await this.readSealedMany(keyRecordIds);
+      const updated: { readonly id: ScopedRecordId; readonly sealed: Sealed }[] = [];
+      for (const id of keyRecordIds) {
+        const sealed = sealedEntries.get(id);
+        if (sealed === undefined) continue;
+        const parsed = await this.unseal(sealed);
+        if (!isAccountScopedRecord<unknown>(parsed) || !hasOwnAccount(parsed.accounts, account)) continue;
+        const accounts = cloneAccounts(parsed.accounts);
+        delete accounts[account];
+        const wrapped: AccountScopedRecord<unknown> = { kind: "account_scoped", version: 1, accounts };
+        updated.push({ id, sealed: await this.seal(wrapped) });
+      }
+      if (updated.length > 0) {
+        await this.writeSealedBatch(updated);
+      }
     });
   }
 

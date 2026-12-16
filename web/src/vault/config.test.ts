@@ -40,7 +40,7 @@ describe("금고 설정", () => {
 
 describe("금고 메시지", () => {
   test("직결 명령만 받고 게이트웨이 connect·lease와 키 노출 명령은 unknown으로 돌려준다", () => {
-    expect([...DIRECT_VAULT_COMMANDS].sort()).toEqual(["disconnect", "engine_hello", "lock", "public_ip", "shell_bridge", "status", "sync_open", "sync_seal", "view"]);
+    expect([...DIRECT_VAULT_COMMANDS].sort()).toEqual(["clear_keys", "disconnect", "engine_hello", "lock", "public_ip", "shell_bridge", "status", "sync_open", "sync_seal", "view"]);
     expect(parseCommand({ type: "view", id: 10, view: "keys" })).toEqual({ type: "view", id: 10, view: "keys" });
     expect(parseCommand({ type: "view", id: 11, view: "sync" })).toEqual({ type: "view", id: 11, view: "sync" });
     expect(parseCommand({ type: "view", id: 12, view: "list" })).toEqual({ type: "view", id: 12, view: "list" });
@@ -52,6 +52,7 @@ describe("금고 메시지", () => {
     expect(parseCommand({ type: "connect", id: 20, ticket: "t" })).toEqual({ type: "unknown", id: 20 });
     expect(parseCommand({ type: "lease", id: 21, ticket: "t", expiresAt: 5, orderAllowed: true })).toEqual({ type: "unknown", id: 21 });
     expect(parseCommand({ type: "status", id: 22 })).toEqual({ type: "status", id: 22 });
+    expect(parseCommand({ type: "clear_keys", id: 23 })).toEqual({ type: "clear_keys", id: 23 });
     for (const type of ["export", "keys", "tokens", "get", "read", "dump"]) expect(parseCommand({ type, id: 1 })).toEqual({ type: "unknown", id: 1 });
     expect(parseCommand({ type: "status" })).toBeNull();
     expect(parseCommand("status")).toBeNull();

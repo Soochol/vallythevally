@@ -291,6 +291,24 @@ export class Vault {
         const ip = await checkPublicIp({ fetch: (url, init) => fetch(url, init), signal: () => AbortSignal.timeout(8_000) });
         return ip ? this.reply({ type: "public_ip", id: command.id, ip }) : this.reply({ type: "failed", id: command.id, code: "ip_check_failed", status: this.status() });
       }
+      case "clear_keys": {
+        const account = await this.resolveActiveAccount();
+        if (account === null) {
+          this.clearRenderedKeys();
+          return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
+        }
+        try {
+          const scoped = await this.store.forAccount(account);
+          await scoped.clearKeys();
+          await this.refresh();
+        } catch {
+          return this.reply({ type: "failed", id: command.id, code: "storage_failed", status: this.status() });
+        }
+        this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
+        this.engineClient?.lock();
+        this.postVaultBroadcast({ type: "lock" });
+        return this.reply({ type: "result", id: command.id, status: this.status() });
+      }
       case "unknown":
         return this.reply({ type: "failed", id: command.id, code: "unknown_command", status: this.status() });
     }

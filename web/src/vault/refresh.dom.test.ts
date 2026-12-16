@@ -20,9 +20,9 @@ const keyOf = (appKey: string, label = "주계좌"): StoredKey => ({
   appSecret: `secret-${appKey}`,
 });
 
-const scopedStoreOf = (scoped: Pick<AccountVaultStore, "keys" | "saveKeys">): VaultStore =>
+const scopedStoreOf = (scoped: Pick<AccountVaultStore, "keys" | "saveKeys"> & Partial<Pick<AccountVaultStore, "clearKeys">>): VaultStore =>
   ({
-    forAccount: async (account: VaultAccountId) => ({ account, ...scoped }) as unknown as AccountVaultStore,
+    forAccount: async (account: VaultAccountId) => ({ account, clearKeys: async () => {}, ...scoped }) as unknown as AccountVaultStore,
   }) as unknown as VaultStore;
 
 installDomShims();
@@ -236,5 +236,86 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
     expect(byAccount.get(accountB)).toHaveLength(1);
     expect(root.textContent).toContain("계정B키");
     expect(root.textContent).not.toContain("계정A키");
+  });
+
+  it("clear_keys는 현재 계정 키를 지우고 key_removed·lock 방송과 keys 0 result로 답한다", async () => {
+    let keys: StoredKey[] = [keyOf("K1111111", "주계좌")];
+    const broadcasts: unknown[] = [];
+    class FakeChannel {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      postMessage(message: unknown) {
+        broadcasts.push(message);
+      }
+      close() {}
+    }
+    vi.stubGlobal("BroadcastChannel", FakeChannel);
+    try {
+      const store = scopedStoreOf({
+        keys: async () => [...keys],
+        saveKeys: async (next: readonly StoredKey[]) => {
+          keys = [...next];
+        },
+        clearKeys: async () => {
+          keys = [];
+        },
+      });
+      const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+      const root = document.createElement("div");
+      const vault = new Vault(configOf(), store, root, true, async () => ACCOUNT_A);
+      await vault.start();
+      broadcasts.length = 0;
+      postMessage.mockClear();
+
+      window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "clear_keys", id: 41 } }));
+      await vi.waitFor(() => {
+        expect(postMessage).toHaveBeenCalledWith(
+          { type: "result", id: 41, status: { keys: 0, brokers: [], connected: false } },
+          window.location.origin,
+          undefined,
+        );
+      });
+
+      expect(keys).toEqual([]);
+      expect(broadcasts).toContainEqual({ type: "changed", reason: "key_removed", account: ACCOUNT_A });
+      expect(broadcasts).toContainEqual({ type: "lock" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("clear_keys는 세션 미확인 시 not_signed_in, 저장소 오류 시 storage_failed로 답한다", async () => {
+    const clearKeys = vi.fn(async () => {
+      throw new Error("idb boom");
+    });
+    const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    const signedOutRoot = document.createElement("div");
+    const signedOutVault = new Vault(configOf(), scopedStoreOf({ keys: async () => [keyOf("K1")], saveKeys: async () => {}, clearKeys }), signedOutRoot, true, async () => null);
+    await signedOutVault.start();
+    postMessage.mockClear();
+
+    window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "clear_keys", id: 42 } }));
+    await vi.waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: "failed", id: 42, code: "not_signed_in", status: { keys: 0, brokers: [], connected: false } },
+        window.location.origin,
+        undefined,
+      );
+    });
+    expect(clearKeys).not.toHaveBeenCalled();
+
+    const failingRoot = document.createElement("div");
+    const failingVault = new Vault(configOf(), scopedStoreOf({ keys: async () => [keyOf("K2")], saveKeys: async () => {}, clearKeys }), failingRoot, true, async () => ACCOUNT_A);
+    await failingVault.start();
+    postMessage.mockClear();
+
+    window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "clear_keys", id: 43 } }));
+    await vi.waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: "failed", id: 43, code: "storage_failed", status: { keys: 1, brokers: [], connected: false } },
+        window.location.origin,
+        undefined,
+      );
+    });
+    expect(clearKeys).toHaveBeenCalledTimes(1);
   });
 });
