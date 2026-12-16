@@ -6,6 +6,7 @@ import type { Venue } from "../../api/generated/Venue";
 import { useFundamentalsWithFreshness, useSymbolInfo } from "../../api/queries";
 import { daySummaryQuery } from "../../api/userData";
 import type { WindowId } from "../../layout/kinds";
+import { isBeforeRegularOpen, isKrxOnly } from "../../lib/krxOpening";
 import { isSymbolRegularClosed } from "../../lib/marketSession";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
@@ -28,6 +29,7 @@ import { useShownVenue } from "./useShownVenue";
 import { useViInfo } from "./useViInfo";
 
 const HISTORY_PAGES = 1;
+const NO_DAY_PRICES = { open: null, high: null, low: null } as const;
 const NO_LIMIT_ROW_BOUNDS: LadderBounds = { lower: null, upper: null };
 
 export interface InfoPager {
@@ -58,6 +60,7 @@ export interface LadderTrades {
 export interface LadderMarket extends ResolvedLadderMarket {
   readonly venue: Venue;
   readonly trades: LadderTrades;
+  readonly pricesWithheld: boolean;
   readonly feed: BookFeed;
   readonly replayEnabled: boolean;
   readonly replay: ReplayView;
@@ -102,7 +105,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
   const downSince = useFeedDownSince(feed.connected);
   const relayHidesExtras = useKeylessRelay();
-  const { book, closingNote } = useClosingBook({
+  const { book, closingNote, awaitingOpening } = useClosingBook({
     code,
     venue,
     feed,
@@ -128,15 +131,17 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
         nxtEnabled,
         nowSeconds,
         skipSpreadGap,
+        awaitingOpening,
       }),
-    [book, feed.afterHours, relayHidesExtras, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap],
+    [book, feed.afterHours, relayHidesExtras, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap, awaitingOpening],
   );
 
+  const pricesWithheld = replay.kind === "live" && (awaitingOpening || (isKrxOnly(code, symbolInfo) && isBeforeRegularOpen(nowSeconds, closedToday)));
   const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
   const krxClose = useKrxClose(code, summary?.t ?? null, nowSeconds, windowVisible && replay.kind === "live");
   const info = quoteInfoItems(
     pager.page,
-    { price: feed.lastPrice ?? summary?.price ?? null, previousClose: feed.previousClose, summary, fundamentals: fundamentals ?? null, sameTimeRatio: trades.sameTimeRatio, vi: viInfo, krxClose },
+    { price: pricesWithheld ? null : feed.lastPrice ?? summary?.price ?? null, previousClose: feed.previousClose, summary: pricesWithheld && summary !== null ? { ...summary, ...NO_DAY_PRICES } : summary, fundamentals: fundamentals ?? null, sameTimeRatio: trades.sameTimeRatio, vi: viInfo, krxClose },
     pager.flipped,
   );
 
@@ -145,7 +150,8 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     expected: relayHidesExtras ? null : resolved.expected,
     venue,
     trades,
-    feed,
+    pricesWithheld,
+    feed: pricesWithheld ? { ...feed, dayPrices: NO_DAY_PRICES } : feed,
     replayEnabled,
     replay,
     symbolInfo,

@@ -2,7 +2,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { installDirectControls, type DirectControls } from "../../feed/direct/controls";
-import { lightMode } from "../../feed/direct/lightMode";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -65,7 +64,6 @@ beforeEach(() => {
   enabled.value = true;
   calls.length = 0;
   installDirectControls(controls);
-  lightMode.set(false);
   useAccountReveal.getState().setAll(false);
   useIpDialog.getState().hide();
   useWizardStore.getState().hide();
@@ -212,16 +210,6 @@ test("웹에서 주문할 수 없는 증권사 줄은 주문은 앱에서만 말
   expect(screen.queryByRole("switch", { name: "이 키 쓰지 않기" })).toBeNull();
   choose("계좌번호 보이기");
   expect(accountOf("보조")).toBe("12345678-01");
-});
-
-test("탭 머리의 가벼운 모드는 기본 꺼짐이고 켜면 기기 설정이 바뀐다", () => {
-  renderTab();
-  openMenu("증권사 · 계좌 더 보기");
-  const light = screen.getByTestId("direct-light-mode-switch");
-  expect(light.getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(light);
-  expect(lightMode.on()).toBe(true);
-  expect(light.getAttribute("aria-checked")).toBe("true");
 });
 
 test("계좌가 없으면 빈 상태 한 장이고 탭 머리 메뉴가 없으며 계좌 연결은 마법사를 연다", () => {

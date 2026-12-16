@@ -24,6 +24,7 @@ import { useServerModeStore } from "../api/serverMode";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { useAccountStore } from "./account";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
+import { OpeningExpectedBook } from "./openingExpected";
 import { QuoteBook } from "./quoteBook";
 import { useUiStore } from "./ui";
 import { ExpectedHistoryStore } from "./expectedHistory";
@@ -159,6 +160,7 @@ export function startRealtime(mode: ServerModeKind): void {
 }
 
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages, now: () => serverNow(useServerClock.getState().serverTimeOrigin) });
+export const openingExpected = new OpeningExpectedBook(() => directRuntime?.engine.feed ?? null);
 export const viBook = new ViBook(marketSocket);
 export const expectedHistoryStore = new ExpectedHistoryStore(marketSocket, viBook);
 export const whaleBook = new WhaleBook(marketSocket);

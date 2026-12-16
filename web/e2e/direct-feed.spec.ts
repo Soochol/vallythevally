@@ -240,6 +240,38 @@ test("키 사용자의 직결 자리를 넘친 종목을 허브도 거절하면 
   await expect(seatedRow.getByTestId("not-realtime-badge")).toHaveCount(0);
 });
 
+test("재접속 중인 관심종목은 실시간 아님이고 직결이 다시 붙으면 체결이 없어도 배지와 경고 점이 사라진다", async ({ page, context, scenario, kiwoom, hub }) => {
+  hub.rejects.set(CODE, "not_collected");
+  await showDirectMeta(context);
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
+  scenario.on((url) => url.pathname === "/api/quotes", () => ({
+    body: [{ symbol: CODE, price: 70_000, change: 0, changeRate: 0, volume: 1_000_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: "combined" }],
+  }));
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+
+  const row = page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${CODE}"]`);
+  const badge = row.getByTestId("not-realtime-badge");
+  const warningDot = row.locator(".bg-warning");
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect(row).toContainText("70,000");
+  await expect(badge).toHaveCount(0);
+
+  kiwoom.onWsMessage = (message) => {
+    if (message.trnm === "LOGIN") for (const socket of kiwoom.liveSockets()) socket.close();
+  };
+  for (const socket of kiwoom.liveSockets()) socket.close();
+  await expect(badge).toContainText("실시간 아님");
+  await expect(warningDot).toHaveCount(1);
+  await expect(page.getByTestId("direct-seat-warning")).toHaveCount(0);
+
+  kiwoom.onWsMessage = undefined;
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE), { timeout: 30_000 }).toBe(true);
+  await expect(badge).toHaveCount(0);
+  await expect(warningDot).toHaveCount(0);
+  await expect(row).toContainText("70,000");
+});
+
 test("키움 WebSocket이 직접 끊기면 8050 없이도 관심종목이 허브 quote로 넘어가고 재연결되면 직결로 돌아온다", async ({ page, context, scenario, kiwoom, hub }) => {
   await showDirectMeta(context);
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });

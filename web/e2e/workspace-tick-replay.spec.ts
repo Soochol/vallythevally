@@ -1315,13 +1315,15 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
   const openSubs = (kind: "book" | "trades") => {
     const open = new Set<string>();
     for (const message of scenario.live.messages) {
-      if (message.type === "subscribe_feed" && message.kind === kind) open.add(message.sub);
+      if (message.type === "subscribe_feed" && message.kind === kind && message.venue === "krx") open.add(message.sub);
       if (message.type === "unsubscribe") open.delete(message.sub);
     }
     return [...open];
   };
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await pickDesktopVenue(page, "KRX");
+  await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
   await replayToggle(page).click();
 
   await hoverBar(page, at(MIDNIGHT, 9, 2));

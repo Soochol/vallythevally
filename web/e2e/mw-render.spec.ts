@@ -3,7 +3,7 @@ import type { ClientMessage } from "../src/api/generated/ClientMessage";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved } from "./harness";
 import { BASE, CODE, cellAt, openOrderWindow, ordersOn, test, tradingApi } from "./order-window";
 import { RenderProbe } from "./render-probe";
 
@@ -19,8 +19,8 @@ const WATCHED = {
 };
 
 type FeedRequest = Extract<ClientMessage, { type: "subscribe_feed" }>;
-const feedSub = (scenario: Scenario, kind: FeedRequest["kind"]): string | undefined =>
-  scenario.live.messages.filter((m): m is FeedRequest => m.type === "subscribe_feed" && m.kind === kind && m.symbol === CODE).at(-1)?.sub;
+const feedSub = (scenario: Scenario, kind: FeedRequest["kind"], venue?: FeedRequest["venue"]): string | undefined =>
+  scenario.live.messages.filter((m): m is FeedRequest => m.type === "subscribe_feed" && m.kind === kind && m.symbol === CODE && (venue === undefined || m.venue === venue)).at(-1)?.sub;
 
 class Book {
   private readonly asks = Array.from({ length: LEVELS }, (_, i) => 10 + i);
@@ -61,8 +61,9 @@ async function openLiveOrderWindow(page: Page, scenario: Scenario): Promise<{ pr
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await pollSaved(() => feedSub(scenario, "book")).toBeDefined();
-  const sub = feedSub(scenario, "book")!;
+  await pickDesktopVenue(page, "KRX");
+  await pollSaved(() => feedSub(scenario, "book", "krx")).toBeDefined();
+  const sub = feedSub(scenario, "book", "krx")!;
   const book = new Book();
   scenario.live.emit({ type: "feed_book", sub, book: book.frame() });
   await expect(askQuantity(page, 0)).toHaveText("10");

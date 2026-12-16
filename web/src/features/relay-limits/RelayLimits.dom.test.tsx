@@ -5,6 +5,7 @@ import { symbolInfoQuery } from "../../api/queries";
 import { useServerClock } from "../../api/serverClock";
 import { useServerModeStore } from "../../api/serverMode";
 import type { WatchQuote } from "../../stores/quoteBook";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
@@ -39,6 +40,7 @@ beforeEach(() => {
   useServerClock.setState({ serverTimeOrigin: null });
   useServerModeStore.setState({ kind: "public", marketClosedToday: null });
   useRelayLimitsStore.setState({ reasons: {} });
+  useKeyPresenceStore.setState({ overflow: new Set() });
   useWizardStore.setState({ open: false });
 });
 
@@ -78,9 +80,29 @@ test("키 사용자에게는 제한 없는 종목에 칩·배지·창 머리 문
   expect(screen.queryByTestId("relay-limit-notice")).toBeNull();
 });
 
+test("키 사용자의 멈춘 줄은 직결 자리를 넘친 종목만 실시간 자리 없음이고 나머지는 실시간 아님이다", () => {
+  harnessState.keyless = false;
+  harnessState.directUsable = true;
+  useKeyPresenceStore.setState({ overflow: new Set(["000660"]) });
+  useRelayLimitsStore.setState({ reasons: { "000660": "not_collected", "069500": "not_collected" } });
+  for (const code of ["000660", "069500"]) harnessState.quotes.set(code, { quote: undefined, limited: true, stale: true });
+  renderWithProviders(
+    <>
+      <NotRealtimeBadge code="000660" />
+      <NotRealtimeBadge code="069500" />
+    </>,
+  );
+  const [overflowed, reconnecting] = screen.getAllByTestId("not-realtime-badge");
+  expect(overflowed!.textContent).toBe("실시간 자리 없음");
+  expect(reconnecting!.textContent).toBe("실시간 아님");
+  expect(reconnecting!.getAttribute("title")).toBe("실시간 아님 · 처음 받은 값만 보입니다");
+  expect(reconnecting!.getAttribute("data-reason")).toBeNull();
+});
+
 test("키 사용자의 실시간 자리 없는 종목에는 실시간 자리 없음 배지가 보이고 data-reason은 비운다", () => {
   harnessState.keyless = false;
   harnessState.directUsable = true;
+  useKeyPresenceStore.setState({ overflow: new Set(["000660"]) });
   useRelayLimitsStore.setState({ reasons: { "000660": "not_collected" } });
   harnessState.quotes.set("000660", { quote: undefined, limited: true, stale: true });
   renderWithProviders(
@@ -152,6 +174,7 @@ test("NotRealtimeBadge와 QuoteCells는 키 없음·키 있음 제한 판정과 
 
   harnessState.keyless = false;
   harnessState.directUsable = true;
+  useKeyPresenceStore.setState({ overflow: new Set(["005930"]) });
   harnessState.quotes.set("005930", {
     quote: { symbol: "005930", price: 70_000, change: 1_000, changeRate: 1.45, volume: 100, t: 1_795_000_000, source: "polled", venue: "combined" },
     limited: true,
@@ -195,6 +218,7 @@ function renderEtfWatchRow(isoKst: string) {
   harnessState.directUsable = true;
   useServerModeStore.setState({ kind: "public", marketClosedToday: false });
   useRelayLimitsStore.setState({ reasons: { "069500": "not_collected" } });
+  useKeyPresenceStore.setState({ overflow: new Set(["069500"]) });
   harnessState.quotes.set("069500", {
     quote: {
       symbol: "069500",

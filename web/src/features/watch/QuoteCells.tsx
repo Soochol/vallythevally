@@ -16,6 +16,7 @@ import { isMicroWatchColumn, type WatchColumn } from "../../lib/watchlist";
 import { useWatchMicro, type WatchMicroEntry } from "../../stores/watchMicro";
 import { DIRECTION_TEXT, RateBadge } from "../list/listRow";
 import { useWatchRowLimit } from "../relay-limits/useWatchRowLimit";
+import { useOpeningQuote } from "./useOpeningQuote";
 
 export const quoteCellIds = (base: string, columns: readonly WatchColumn[]) => ({
   name: `${base}-name`,
@@ -70,6 +71,8 @@ function useTickFlash(code: SymbolCode, price: number | undefined) {
   return element;
 }
 
+const PRICE_COLUMNS: ReadonlySet<WatchColumn> = new Set(["price", "change", "changeRate"]);
+
 const MISSING = <span aria-hidden="true">—</span>;
 
 interface QuoteCellsProps {
@@ -80,18 +83,19 @@ interface QuoteCellsProps {
 
 export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
   const { quote, limited, label: limitedLabel } = useWatchRowLimit(code);
+  const priced = useOpeningQuote(code, quote);
   const needsMicro = columns.some(isMicroWatchColumn);
   const micro = useWatchMicro(code, needsMicro);
   const isIndex = isIndexCode(code);
-  const isExpected = quote?.source === "expected";
-  const rowDirection = quote ? direction(quote.change) : "flat";
+  const isExpected = priced?.source === "expected";
+  const rowDirection = priced ? direction(priced.change) : "flat";
   const directionOnPrice = !limited && !columns.includes("changeRate") && !columns.includes("change");
-  const priceTick = useTickFlash(code, quote?.price);
+  const priceTick = useTickFlash(code, priced?.price);
 
   return (
     <>
       {columns.map((column) => {
-        const value = cellText(column, quote, micro, isIndex);
+        const value = cellText(column, PRICE_COLUMNS.has(column) ? priced : quote, micro, isIndex);
         if (column === "price")
           return (
             <span key={column} ref={priceTick} data-cell={column} className="tick-flash flex min-w-0 flex-col items-end justify-center text-row font-[500] leading-none">

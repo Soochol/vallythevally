@@ -7,7 +7,6 @@ import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
 import { createDirectControls, installDirectControls } from "./direct/controls";
-import { lightAwarePresence, lightMode } from "./direct/lightMode";
 import { browserKeyOwnerDeps, KeyOwnerCoordinator } from "./direct/keyOwner";
 import { DirectMarketClient } from "./direct/marketClient";
 import { serverPastBars } from "./direct/pastBars";
@@ -82,8 +81,6 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     if (document.visibilityState === "visible") void ledger?.refresh();
   };
   const wants = new SeatWants((symbols, hiddenSymbols) => port.setWants(symbols, hiddenSymbols), browserSeatWantsDeps);
-  wants.suspend(lightMode.on());
-  lightMode.subscribe(() => wants.suspend(lightMode.on()));
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger?.versionHeard(version), () => void ledger?.refresh());
   const controls = createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
   let marketClient: DirectMarketClient | null = null;
@@ -138,7 +135,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   return {
     engine: {
       feed,
-      presence: lightAwarePresence({ direct: (symbol) => seatDirectLive(presence.getState(), symbol), subscribe: (listener) => presence.subscribe(listener) }, lightMode),
+      presence: { direct: (symbol) => seatDirectLive(presence.getState(), symbol), subscribe: (listener) => presence.subscribe(listener) },
       wants,
     },
     start: () => {

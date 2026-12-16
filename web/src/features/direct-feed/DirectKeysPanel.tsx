@@ -72,7 +72,6 @@ function AccountRow({ row, open }: { row: BrokerRow; open(request: VaultDialogRe
       )}
       <MoreMenu
         label={rowMenuLabel(row.alias)}
-        switchesFirst
         switches={keyId === null ? [] : [{ label: KEY_SWITCH_LABEL, checked: row.disabled, onChange: (next) => (next ? installedDirectControls()?.keepOff(keyId) : installedDirectControls()?.resume(keyId)) }]}
         actions={[
           { label: KEY_MANAGE_ACTION, onSelect: manageKey },

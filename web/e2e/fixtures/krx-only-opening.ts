@@ -1,0 +1,191 @@
+import type { Locator, Page } from "@playwright/test";
+import type { OrderBook } from "../../src/api/generated/OrderBook";
+import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "../harness";
+import { ACCOUNT_NUMBER, CHART_SETTINGS, kstMs, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, todayKst } from "./direct-app";
+import type { FakeFeedHub } from "./feed-hub";
+import { BALANCE_PAGE, BUYING_POWER, FUNDS, NO_FILLS, OPEN_PAGE, type SyntheticKiwoom } from "./kiwoom-direct/synthetic";
+import { KEY_ONE } from "./vault-engine";
+
+export const ETF = "069500";
+export const DAY_MS = 86_400_000;
+const LAST_PRICE = 35_400;
+const TICK = 5;
+const LEVELS = 10;
+
+export const todayStamp = (clock: string): string => `${todayKst()}${clock}`.replace(/[-:]/g, "");
+
+const closingLevels = (from: number, step: number) => Array.from({ length: LEVELS }, (_, depth) => ({ price: from + step * depth, quantity: 100 * (depth + 1) }));
+
+const YESTERDAY_BOOK: OrderBook = {
+  symbol: ETF,
+  asks: closingLevels(LAST_PRICE + TICK, TICK),
+  bids: closingLevels(LAST_PRICE, -TICK),
+  totalAskQuantity: 5_500,
+  totalBidQuantity: 5_500,
+  afterHoursAskQuantity: null,
+  afterHoursBidQuantity: null,
+  bookTime: "15:30:00",
+  expected: null,
+};
+
+export interface OpeningApp {
+  readonly page: Page;
+  readonly kiwoom: SyntheticKiwoom;
+  readonly row: Locator;
+  readonly book: Locator;
+  readonly order: Locator;
+}
+
+export interface OpeningRig {
+  readonly page: Page;
+  readonly scenario: Scenario;
+  readonly kiwoom: SyntheticKiwoom;
+  readonly hub: FakeFeedHub;
+}
+
+export interface OpeningOptions {
+  readonly nxtEnabled?: boolean;
+  readonly lastTradeMs?: number;
+}
+
+function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = kstMs("15:30:00") - DAY_MS }: OpeningOptions): void {
+  const lastTradeAt = lastTradeMs / 1000;
+  hub.rejects.set(ETF, "not_collected");
+  kiwoom.accounts[KEY_ONE.appKey] = ACCOUNT_NUMBER;
+  kiwoom.apiAnswer = (request) => {
+    if (request.apiId === "kt00018") return { body: BALANCE_PAGE };
+    if (request.apiId === "ka10075") return { body: OPEN_PAGE([]) };
+    if (request.apiId === "kt00011") return { body: BUYING_POWER };
+    if (request.apiId === "kt00001") return { body: FUNDS };
+    if (request.apiId === "kt00007") return { body: NO_FILLS };
+    return undefined;
+  };
+  scenario.on("/api/server-mode", () => ({ body: { mode: "public", marketClosedToday: false } }));
+  const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const watchlist = saved.windows.find((window) => window.kind === "watchlist");
+  if (!watchlist) throw new Error("기본 레이아웃에 관심종목 창이 없다");
+  const group = (id: string) => ({ kind: "group", id: `g-${id}`, tabs: [id], active: id });
+  const split = (ratio: number, first: object, second: object) => ({ kind: "split", dir: "row", ratio, first, second });
+  scenario.documents.saveLayout({
+    ...saved,
+    windows: [
+      { id: "cell-0", link: null, kind: "chart", symbol: ETF, venue: "combined", period: "D", chartSettings: CHART_SETTINGS },
+      { id: "book", link: null, kind: "book", symbol: ETF },
+      { id: "order", link: null, kind: "order", venue: "combined", symbol: ETF },
+      watchlist,
+    ],
+    placement: { v: 1, dock: { root: split(0.2, group("cell-0"), split(0.3, group("book"), split(0.5, group("order"), group(watchlist.id)))), floats: [] }, canvas: null },
+    revision: saved.revision + 1,
+  });
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "change", "changeRate", "volume", "tradedValue"], revision: ui.revision + 1 });
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [ETF] }] });
+  scenario.reply(`/api/symbols/${ETF}`, { body: { code: ETF, name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled } });
+  scenario.on(
+    (url) => url.pathname === "/api/quotes",
+    (request) => {
+      const query = new URL(request.url()).searchParams;
+      const symbols = (query.get("symbols") ?? "").split(",").filter(Boolean);
+      return { body: symbols.map((symbol) => ({ symbol, price: LAST_PRICE, change: 400, changeRate: 1.14, volume: 2_500_000, tradedMillionWon: 88_500, t: lastTradeAt, source: "polled", venue: query.get("venue") ?? "combined" })) };
+    },
+  );
+  scenario.reply((url) => url.pathname === `/api/symbols/${ETF}/day-summary`, {
+    body: { symbol: ETF, venue: "combined", price: LAST_PRICE, previousClose: 35_000, open: 35_050, high: 35_500, low: 34_950, volume: 2_500_000, tradeValueWon: 88_500_000_000, t: lastTradeAt },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${ETF}/trades`, { body: { symbol: ETF, venue: "combined", trades: [], skippedRows: 0 } });
+  scenario.reply(`/api/symbols/${ETF}/fundamentals`, {
+    body: { symbol: ETF, upperLimit: 46_020, lowerLimit: 24_780, marketCap: null, listedShares: null, per: null, pbr: null, roe: null, eps: null, bps: null, foreignExhaustionRate: null, high52w: null, low52w: null },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${ETF}/order-book`, { body: YESTERDAY_BOOK });
+  scenario.reply((url) => url.pathname === `/api/symbols/${ETF}/quote-depth`, { body: { available: false, venue: "combined", source: "close", days: [], points: [] } });
+  scenario.on(
+    (url) => url.pathname === "/api/bars",
+    (request) => {
+      const query = new URL(request.url()).searchParams;
+      const bars = [3, 4, 5, 6].map((day) => ({ t: Date.parse(`2026-11-0${day}T00:00:00+09:00`) / 1000, o: 35_000, h: 35_500, l: 34_900, c: LAST_PRICE, v: 1_000 }));
+      return { body: { symbol: query.get("symbol") ?? ETF, venue: query.get("venue") ?? "combined", period: query.get("period") ?? "D", bars, current: null, nextBefore: null, seq: null } };
+    },
+  );
+}
+
+export async function openOpening(rig: OpeningRig, options: OpeningOptions = {}): Promise<OpeningApp> {
+  const { page, kiwoom } = rig;
+  prepare(rig, options);
+  await showDirectMeta(page.context());
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await activateWindow(page, /^10호가/);
+  const app: OpeningApp = {
+    page,
+    kiwoom,
+    row: page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${ETF}"]`),
+    book: page.getByTestId("book-window"),
+    order: page.getByTestId("order-window"),
+  };
+  await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
+  await expect(app.row.locator('[data-cell="volume"]')).toHaveText("250만");
+  for (const ladder of ladders(app)) await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
+  return app;
+}
+
+const ladders = (app: OpeningApp): Locator[] => [app.book, app.order].map((window) => window.getByTestId("price-ladder"));
+
+export async function expectPriceCells(app: OpeningApp, cells: { readonly price: string; readonly change: string; readonly changeRate: string }): Promise<void> {
+  await expect(app.row.locator('[data-cell="price"]')).toHaveText(cells.price);
+  await expect(app.row.locator('[data-cell="change"]')).toHaveText(cells.change);
+  await expect(app.row.locator('[data-cell="changeRate"]')).toContainText(cells.changeRate);
+}
+
+export const expectBlankPriceCells = (app: OpeningApp): Promise<void> => expectPriceCells(app, { price: "—", change: "—", changeRate: "—" });
+
+export async function expectDayPrices(app: OpeningApp, head: string, open: string): Promise<void> {
+  await expect(app.book.getByTestId("market-symbol-price")).toHaveText(head);
+  for (const window of [app.book, app.order]) {
+    const info = (label: string): Locator => window.locator(`[data-testid="ladder-info"][data-label="${label}"] b`);
+    await expect(info("시가")).toHaveText(open);
+    await expect(info("기준가")).toHaveText("35,000");
+    await expect(info("거래량")).toHaveText("250만");
+    await expect(info("거래대금")).toHaveText("885억");
+  }
+}
+
+export async function expectBlankLadders(app: OpeningApp): Promise<void> {
+  await expectDayPrices(app, "-", "-");
+  for (const ladder of ladders(app)) {
+    await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
+    await expect(ladder.locator(".mw-lr[data-price]")).toHaveCount(0);
+    await expect(ladder.locator(".mw-lr .mw-qty-value")).toHaveCount(0);
+  }
+}
+
+export async function expectFilledLadders(app: OpeningApp, bestAsk: number, bestBid: number): Promise<void> {
+  for (const ladder of ladders(app)) {
+    await expect(ladder.locator(".mw-lr .mw-qty-value")).toHaveCount(LEVELS * 2);
+    await expect(ladder.locator(`.mw-lr[data-price="${bestAsk}"] .mw-qty[data-side="ask"] .mw-qty-value`)).toHaveText("100");
+    await expect(ladder.locator(`.mw-lr[data-price="${bestBid}"] .mw-qty[data-side="bid"] .mw-qty-value`)).toHaveText("100");
+  }
+}
+
+export function sendBook(app: OpeningApp, clock: string, bestBid: number, expected: number | null): void {
+  const values: Record<string, string> = { "21": clock.replaceAll(":", ""), "121": "5500", "125": "5500" };
+  if (expected !== null) Object.assign(values, { "23": String(expected), "24": "1200" });
+  for (let depth = 0; depth < LEVELS; depth += 1) {
+    values[String(41 + depth)] = `+${bestBid + TICK * (depth + 1)}`;
+    values[String(51 + depth)] = `+${bestBid - TICK * depth}`;
+    values[String(61 + depth)] = String(100 * (depth + 1));
+    values[String(71 + depth)] = String(100 * (depth + 1));
+  }
+  sendTo(app.kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${ETF}_AL`, values }] }));
+}
+
+export function sendTrade(app: OpeningApp, clock: string, price: number, dayVolume: number): void {
+  const values = { "20": clock.replaceAll(":", ""), "10": `+${price}`, "11": String(price - LAST_PRICE), "13": String(dayVolume), "15": "+10", "9081": "KRX" };
+  sendTo(app.kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${ETF}_AL`, values }] }));
+}
+
+export async function captureOpening(app: OpeningApp, name: string): Promise<void> {
+  const folder = process.env.VALLY_E2E_SHOTS;
+  if (folder) await app.page.screenshot({ path: `${folder}/${name}.png` });
+}
