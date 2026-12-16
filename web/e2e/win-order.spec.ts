@@ -499,22 +499,21 @@ test("답을 못 받은 신규를 다시 보내는 동안 또 누른 신규는 �
   expect(fresh).not.toBe(first);
 });
 
-const DIRECT_DAY_SUMMARY_REFRESH_MS = 60_000;
 const daySummaryRequests = (scenario: Scenario, symbol: string) => scenario.requests.filter((r) => new URL(r.url()).pathname === `/api/symbols/${symbol}/day-summary`).length;
 const quotesRequests = (scenario: Scenario, symbol: string) => scenario.requests.filter((r) => {
   const url = new URL(r.url());
   return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes(symbol);
 }).length;
 
-test("종목을 바꾸면 호가주문창의 당일 요약 조회는 한 번이고 /api/quotes는 부르지 않는다", async ({ page, scenario }) => {
+test("종목을 바꾸면 호가주문창의 당일 요약 조회는 실시간이 이어지는 1분 동안 한 번이고 /api/quotes는 부르지 않는다", async ({ page, scenario }) => {
   await page.clock.install({ time: new Date("2026-11-18T10:00:00+09:00") });
   await openOrderWindow(page, scenario, true);
   await cell(page, 2).click();
   await expect(win(page)).toHaveAttribute("data-symbol", "000660");
   await pollSaved(() => daySummaryRequests(scenario, "000660")).toBe(1);
   expect(quotesRequests(scenario, "000660")).toBe(0);
-  await page.clock.fastForward(DIRECT_DAY_SUMMARY_REFRESH_MS);
-  await pollSaved(() => daySummaryRequests(scenario, "000660")).toBe(2);
+  await page.clock.runFor(60_000);
+  expect(daySummaryRequests(scenario, "000660")).toBe(1);
   expect(quotesRequests(scenario, "000660")).toBe(0);
 });
 

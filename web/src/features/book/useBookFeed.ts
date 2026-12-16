@@ -8,8 +8,8 @@ import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
-import { daySummaryQuery } from "../../api/userData";
 import { useFrameFold } from "../../lib/useFrameFold";
+import { useDaySummary } from "../../stores/daySummary";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../../feed/tradeTape";
@@ -146,10 +146,10 @@ export function useBookFeed(
     });
   }, [code, venue, enabled, resumeEpoch, snapshot.data, snapshot.dataUpdatedAt, snapshot.isError, snapshot.errorUpdatedAt, commit]);
 
-  const summary = useQuery({ ...daySummaryQuery(code, venue), enabled: enabled && options?.summary !== false });
-  const open = summary.data?.open ?? null;
-  const high = summary.data?.high ?? null;
-  const low = summary.data?.low ?? null;
+  const summary = useDaySummary(code, venue, enabled && options?.summary !== false);
+  const open = summary?.open ?? null;
+  const high = summary?.high ?? null;
+  const low = summary?.low ?? null;
   const dayPrices = useMemo<DayPrices>(() => ({ open, high, low }), [open, high, low]);
 
   const matched = sameTarget(live, code, venue);
@@ -165,7 +165,7 @@ export function useBookFeed(
   const downReason = linkLive ? null : live.downReason;
   const rejected = matched ? live.rejected : null;
   const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
-  const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;
+  const quoted = summary?.price != null && summary.t != null ? { price: summary.price, t: summary.t } : null;
   const latest = laterPrice(lastTrade, quoted);
   return {
     book,
@@ -173,7 +173,7 @@ export function useBookFeed(
     afterHours,
     lastPrice: latest?.price ?? null,
     lastPriceAt: latest?.t ?? null,
-    previousClose: summary.data?.previousClose ?? null,
+    previousClose: summary?.previousClose ?? null,
     dayPrices,
     connected,
     downReason,

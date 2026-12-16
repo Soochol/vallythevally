@@ -188,6 +188,22 @@ for (const { label, exchange, other } of [{ label: "KRX", exchange: "KRX", other
   });
 }
 
+test("10호가창의 당일 요약은 직결 체결로 바로 바뀌고 허브 시세를 쓰지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
+  await showDirectMeta(context);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, true);
+  const info = (label: string) => page.getByTestId("ladder-info").and(page.locator(`[data-label="${label}"]`)).locator("b");
+  await expect(info("거래량")).toHaveText("123만");
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect.poll(() => hubStreams(hub).includes(`quote|combined|${CODE}`)).toBe(false);
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 72_500, { "20": "100005", "11": "+2500", "13": "4560000", "14": "320000", "16": "+70300", "17": "+72700", "18": "-69800" }));
+  await expect(info("시가")).toHaveText("70,300");
+  await expect(info("고가")).toHaveText("72,700");
+  await expect(info("저가")).toHaveText("69,800");
+  await expect(info("거래량")).toHaveText("456만");
+  await expect(info("거래대금")).toHaveText("3,200억");
+});
+
 test("60분 차트는 구간 도중에 열려도 직결 체결마다 마지막 봉이 현재가를 따라간다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "60m" }, bars: { history: 30, current: { o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 1_000 }, asOfClock: "09:30:10" } });

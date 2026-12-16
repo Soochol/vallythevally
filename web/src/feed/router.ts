@@ -1,7 +1,6 @@
 import type { FeedRequest, FeedEvent, SubEvent } from "./marketSocket";
 import type { SeriesKey } from "../api/bars";
 import { serverNow, useServerClock } from "../api/serverClock";
-import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
 import { type BarRoute, FeedContinuity, type FeedRoute, hubBarRoute, hubFeedRoute } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
@@ -50,11 +49,6 @@ interface EventKinds<Event> {
   gapAfterSwitch?(shown: Event | null, next: Event, openedAtMs: number): Event | null;
 }
 
-interface Tap<Event> {
-  event(event: Event): void;
-  close(): void;
-}
-
 interface Handle<Event> {
   readonly which: "direct" | "fallback";
   readonly buffer: Event[];
@@ -75,7 +69,6 @@ interface Switching<Request, Event> {
   readonly priority: WantPriority;
   readonly keepHidden?: boolean;
   readonly handler: (event: Event) => void;
-  readonly directTap?: () => Tap<Event>;
 }
 
 function switching<Request, Event>(o: Switching<Request, Event>): () => void {
@@ -96,15 +89,6 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   let pending: Handle<Event> | null = null;
   let handoverTimer: unknown = null;
   let evalTimer: unknown = null;
-  let tap: Tap<Event> | null = null;
-
-  const retap = (): void => {
-    if (!closed && active.which === "direct") tap ??= o.directTap?.() ?? null;
-    else {
-      tap?.close();
-      tap = null;
-    }
-  };
 
   const openedAtMs = deps.now();
   let lastShown: Event | null = null;
@@ -137,7 +121,6 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     } else if (kinds.rejected(event)) {
       reportedRejected = true;
     }
-    tap?.event(event);
     show(event);
   };
 
@@ -197,7 +180,6 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     justSwitched = true;
     active = next;
     pending = null;
-    retap();
     previous.stop();
     if (next.buffer.length === 0 && previous.lost !== null) deliver(previous.lost);
     for (const event of next.buffer.splice(0)) deliver(event);
@@ -233,13 +215,11 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const first = wantDirect() ? "direct" : "fallback";
   if (first === "direct") lastUpgradeAt = deps.now();
   open(first);
-  retap();
   const stopPresence = o.engine.presence.subscribe(evaluate);
 
   return () => {
     if (closed) return;
     closed = true;
-    retap();
     stopPresence();
     releaseWant();
     if (handoverTimer !== null) deps.clearTimer(handoverTimer);
@@ -328,19 +308,6 @@ const feedPriority = (request: FeedRequest): WantPriority => {
   return WANT_PRIORITY.other;
 };
 
-function dayTapeOf(request: FeedRequest): (() => Tap<FeedEvent>) | undefined {
-  if (request.kind !== "trades" || (request.venue ?? "combined") !== "combined") return undefined;
-  return () => {
-    const tape = openDirectDayTape(request.symbol);
-    return {
-      event: (event) => {
-        if (event.type === "feed_trades") tape.add(event.trades);
-      },
-      close: () => tape.close(),
-    };
-  };
-}
-
 export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps: RouterDeps = browserRouterDeps): FeedRoute {
   const direct = hubFeedRoute(engine.feed);
   return {
@@ -348,7 +315,7 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
     subscribe: (request, sub, handler) => {
       const continuity = new FeedContinuity(deps.now());
       const continued = (route: FeedRoute): Source<FeedRequest, FeedEvent> => ({ subscribe: (wanted, id, receive) => route.subscribe(wanted, id, receive, continuity) });
-      return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct: continued(direct), fallback: continued(fallback), kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler, directTap: dayTapeOf(request) });
+      return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct: continued(direct), fallback: continued(fallback), kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler });
     },
   };
 }

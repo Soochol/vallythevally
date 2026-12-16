@@ -414,6 +414,24 @@ test.describe("확장 실시간 채널", () => {
     });
   }
 
+  test("공개 모드에서 키 없는 사용자의 10호가창 당일 요약은 허브 quote로 바로 바뀌고 조회는 처음 한 번뿐이다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    marketWindows(scenario);
+    await showTab(page, /^10호가/, "book-window");
+    const info = (label: string) => page.getByTestId("ladder-info").and(page.locator(`[data-label="${label}"]`)).locator("b");
+    await expect(info("거래량")).toHaveText("123만");
+    await expect.poll(() => subscribes(hub, QUOTE).length).toBe(1);
+    const asked = () => scenario.requests.filter((request) => new URL(request.url()).pathname === `/api/symbols/${CODE}/day-summary`).length;
+    const before = asked();
+    hub.push(QUOTE, { channel: "quote", data: { atMs: at("10:00:05"), price: 72_500, previousClose: 70_000, open: 70_300, high: 72_700, low: 69_800, volume: 4_560_000, tradedWon: 320_000_000_000 } });
+    await expect(info("시가")).toHaveText("70,300");
+    await expect(info("고가")).toHaveText("72,700");
+    await expect(info("저가")).toHaveText("69,800");
+    await expect(info("거래량")).toHaveText("456만");
+    await expect(info("거래대금")).toHaveText("3,200억");
+    expect(asked()).toBe(before);
+  });
+
   test("공개 모드에서 키 없는 사용자의 주식 관심종목은 허브 quote 채널로 갱신되고 /api/quotes는 처음 한 번만 부른다", async ({ page, scenario, hub }) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });

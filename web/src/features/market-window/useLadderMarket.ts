@@ -1,14 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Venue } from "../../api/generated/Venue";
 import { useFundamentalsWithFreshness, useSymbolInfo } from "../../api/queries";
-import { daySummaryQuery } from "../../api/userData";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { isBeforeRegularOpen, isKrxOnly } from "../../lib/krxOpening";
 import { isSymbolRegularClosed } from "../../lib/marketSession";
+import { useDaySummary } from "../../stores/daySummary";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
@@ -110,7 +109,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const { query: fundamentalsQuery, limitsUsable } = useFundamentalsWithFreshness(code);
   const fundamentals = fundamentalsQuery.data;
   const symbolInfo = useSymbolInfo(code).data;
-  const summary = useQuery({ ...daySummaryQuery(code, venue), enabled: windowVisible }).data ?? null;
+  const summary = useDaySummary(code, venue, windowVisible) ?? null;
 
   const vi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");

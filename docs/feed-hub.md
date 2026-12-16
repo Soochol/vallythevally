@@ -149,6 +149,10 @@
   - `MarketSocket.routeFeeds`와 `MarketSocket.routeBars`는 `feedRouteWithFallback`·`barRouteWithFallback`으로 감싸 허브가 켜져 있으면 허브 경로(`trades`·`book`·`after_hours`·`program`·`brokers`·`bars`)를 쓰고, 꺼져 있으면 REST 폴링으로 떨어진다.
   - `MarketSocket.routeVi`에 `hubViRoute`(`web/src/feed/vi.ts`)를 꽂아 `vi|combined|VI:ALL`을 구독하고 `reset=1`은 `vi_snapshot`, `reset=0`은 `vi_update`로 바꿔 `ViBook`에 전달한다. 로컬 모드는 기존 `/api/ws` VI를 그대로 써서 두 원천이 겹치지 않는다.
   - `MarketSocket.routeWatch`에 `publicWatchRoute`(`web/src/feed/quotes.ts`)를 꽂는다. 지수(`IDX:*`)는 `index`(통합) 채널로, 주식은 선택한 거래소(`combined`·`krx`·`nxt`)의 `quote` 채널로 받아 실시간 `quotes` 이벤트를 낸다. 둘 다 직결 엔진(`EngineFeed`) 자리가 있으면 직결에서, 없거나 직결이 끊겨 있으면 허브에서 받는다. 직결 자리와 허브 몫을 모두 받지 못한 줄만 `watch_limited`로 표시해 되풀이 REST 조회 없이 처음 받은 값만 유지한다.
+  - 종목 당일 요약(시가·고가·저가·거래량·거래대금)의 통합 보기는 `useDaySummary`(`web/src/stores/daySummary.ts`)가 처음 한 번 조회한 값에 통합 `quote`를 얹는다. 실시간은 직결 자리가 있으면 직결, 없으면 허브다. 같은 종목을 보는 창들은 구독 하나를 나눈다.
+    - 시각이 늦은 쪽을 보이고, 같은 초면 누적 거래량이 많은 쪽을 보인다. `quote`의 0은 모르는 값이라 같은 날 조회 값으로 채우고, 날이 다르면 비운다.
+    - 실시간이 이어지면 KST 자정까지 다시 조회하지 않는다. 오늘 체결이 아직 없으면 1분, 끊기거나 거절되면 5초마다 조회한다.
+    - KRX·NXT `quote`에는 시가·고가·저가·거래량이 없어서 거래소별 보기는 5초마다 조회한다. 로컬 모드도 5초마다 조회한다.
 - **차트 봉**: `MarketSocket.routeBars`에 허브 봉 경로를 꽂으면 통합 거래소의 분 주기(1·3·5·10·15·30·60분)와 일·주·월·분기·년 차트 봉 구독이 허브 분봉으로 간다. 거래소별(KRX·NXT) 차트는 로컬 모드에서는 `/api/ws`, 공개 모드에서는 허브의 그 거래소 분봉으로 간다. 거래소를 알 수 없는 체결은 통합 봉에만 든다.
   - 공개 모드의 거래소별 차트는 `hubBarsOrPolling`(`web/src/feed/router.ts`)이 허브 봉과 REST 주기 조회(분봉 5초, 일봉류 30초)를 오간다. 허브가 거절하거나 끊기거나 5초 안에 답하지 않으면 조회로 가고, 다시 이어지면 허브로 돌아온다. 통합 차트는 조회로 넘어가지 않고 마지막 봉을 지킨다.
   - 같은 종목의 칸들은 분봉 저장소 하나와 허브 구독 하나를 나눈다. 새 칸은 쌓인 분봉으로 시작하고, 마지막 칸이 닫히면 구독을 내린다.
