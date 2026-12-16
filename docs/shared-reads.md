@@ -84,6 +84,7 @@
 | 경로 | 읽는 자료 |
 |---|---|
 | `GET /api/symbols?q=&market=&kind=`, `GET /api/symbols/{code}` | 종목 사전 |
+| `GET /api/symbol-logos?symbols=` | 공용 자료의 로고 파일([종목 로고](symbol-logos.md)) |
 | `POST /api/rankings` | 순위 판. 수집기가 미리 만든 조건과 쪽 수만 답하고 나머지는 `404 not_prepared`다. 본문 상한 4 KiB |
 | `GET /api/market-overview/{index,sectors,flow,turnover,streaks}` | 시장 개요 판 |
 | `GET /api/market-overview/themes`, `GET /api/market-overview/vi` | 장중 테마, VI 발동 판(오늘 관측일만) |

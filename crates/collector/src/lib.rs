@@ -10,6 +10,7 @@ pub mod fs_util;
 pub mod history;
 pub mod keys;
 pub mod kst;
+pub mod logo;
 pub mod parse;
 pub mod plan;
 pub mod probe_tr;

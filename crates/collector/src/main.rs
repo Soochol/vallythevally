@@ -1,11 +1,11 @@
 use std::process::ExitCode;
 
-use collector::{alert, build, collect, etf, finalize, financials, history, probe_tr, query, quotes, screener, serve, shared, supervise, verify, warm};
+use collector::{alert, build, collect, etf, finalize, financials, history, logo, probe_tr, query, quotes, screener, serve, shared, supervise, verify, warm};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let Some((command, rest)) = arguments.split_first() else {
-        eprintln!("사용법: collector <collect|build|verify|serve|finalize|quotes|financials|etf|alert|history|screener|supervise|shared|query|status|restart-window|shared-check|probe-tr|warm> [--data <폴더>] ...");
+        eprintln!("사용법: collector <collect|build|verify|serve|finalize|quotes|financials|etf|logo|alert|history|screener|supervise|shared|query|status|restart-window|shared-check|probe-tr|warm> [--data <폴더>] ...");
         return ExitCode::from(2);
     };
     match command.as_str() {
@@ -18,6 +18,7 @@ fn main() -> ExitCode {
         "quotes" => quotes::run(rest),
         "financials" => financials::run(rest),
         "etf" => etf::run(rest),
+        "logo" => logo::run(rest),
         "alert" => alert::run(rest),
         "history" => history::run(rest),
         "screener" => screener::run(rest),

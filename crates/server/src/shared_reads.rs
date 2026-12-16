@@ -179,6 +179,7 @@ pub fn shared_screener(store: ScreenerStore, symbols: std::sync::Arc<crate::symb
 }
 
 pub use crate::etf::{EtfBook, EtfHost, routes_for as etf_routes};
+pub use crate::symbol_logos::shown_logos;
 pub use crate::heatmap_board::board_from as heatmap_board;
 pub use crate::heatmap_flow::flow_from as heatmap_flow;
 pub use crate::kiwoom_themes::CatalogStore;
