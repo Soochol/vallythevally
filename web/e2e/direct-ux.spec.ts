@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { bookFrame, IP_REJECTED, TOKEN_OK } from "./fixtures/kiwoom-direct/synthetic";
-import { CODE, hubStreams, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { bookFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
+import { CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
@@ -8,6 +8,7 @@ import { openPhoneMoreItem } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const BOOK_KEY = `book|combined|${CODE}`;
+const ETF = "069500";
 const FORBIDDEN = /키움|한투|8005|8050|1904|점검|장애/;
 const SINCE_MS = Date.parse("2026-12-06T10:05:00+09:00");
 
@@ -146,26 +147,43 @@ test("자리보다 많은 종목을 원하면 칩에 경고 점이 찍히고 작
   expect(await popover.innerText()).not.toMatch(FORBIDDEN);
 });
 
-test("가벼운 모드를 켜면 직결 구독이 풀리고 허브를 쓰며, 끄면 직결로 돌아온다", async ({ page, context, scenario, kiwoom, hub }) => {
+test("전에 중계 우선을 켜 둔 브라우저도 허브가 거절한 ETF를 직결 체결로 받고 배지가 없으며 자리 수가 등록 종목 수와 같다", async ({ page, context, scenario, kiwoom, hub }) => {
+  hub.rejects.set(ETF, "not_collected");
+  await showDirectMeta(context);
+  await context.addInitScript(() => localStorage.setItem("tikk.directLight", "on"));
+  scenario.reply(`/api/symbols/${ETF}`, { body: { code: ETF, name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled: false } });
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [ETF, CODE, OTHER] }] });
+  scenario.on((url) => url.pathname === "/api/quotes", (request) => ({
+    body: (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean).map((symbol) => ({
+      symbol, price: symbol === ETF ? 35_400 : 70_000, change: 0, changeRate: 0, volume: 1_000_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: "combined",
+    })),
+  }));
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+
+  const row = page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${ETF}"]`);
+  await expect(row).toContainText("35,400");
+  await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(ETF, 35_650, { "11": "+650", "13": "1200000" }));
+  await expect(row).toContainText("35,650");
+  await expect(row.getByTestId("not-realtime-badge")).toHaveCount(0);
+  await expect(row.locator(".bg-warning")).toHaveCount(0);
+
+  await page.getByTestId("direct-seat-chip").click();
+  await expect(page.getByTestId("direct-seat-usage")).toContainText(`자리 ${registeredSymbols(kiwoom).size} / 198`);
+  expect(registeredSymbols(kiwoom)).toEqual(new Set([ETF, CODE, OTHER]));
+  await expect(page.getByTestId("direct-seat-warning")).toHaveCount(0);
+});
+
+test("증권사 머리 메뉴에는 동작만 있고 스위치가 없다", async ({ page, context, scenario }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
-  await openWithKey(page);
-  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
-  await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
-
+  await openWithKey(page, false);
   await openKeySettings(page);
   await headMenu(page).click();
-  const light = page.getByTestId("direct-light-mode-switch");
-  await expect(light).toHaveAttribute("aria-checked", "false");
-  await light.click();
-  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(false);
-  await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(true);
-  expect(await page.evaluate(() => localStorage.getItem("tikk.directLight"))).toBe("on");
-
-  await light.click();
-  await expect.poll(() => registeredSymbols(kiwoom).has(CODE), { timeout: 20_000 }).toBe(true);
-  await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
-  expect(await page.evaluate(() => localStorage.getItem("tikk.directLight"))).toBeNull();
+  const menu = page.getByRole("menu", { name: "증권사 · 계좌 더 보기" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["다른 기기에서도 쓰기", "이 PC IP 확인", "계좌번호 보이기"]);
+  await expect(menu.getByRole("switch")).toHaveCount(0);
 });
 
 const keyCard = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" }).getByRole("region", { name: "시세 연결" });
@@ -211,7 +229,7 @@ test("meta tikk-direct가 없으면 새 화면이 하나도 없다", async ({ pa
   await openWithKey(page, false);
   await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
-  for (const id of ["key-owner-dialog", "direct-keys", "direct-light-mode-switch", "direct-ip-card", "direct-ip-chip", "direct-seat-chip"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  for (const id of ["key-owner-dialog", "direct-keys", "direct-ip-card", "direct-ip-chip", "direct-seat-chip"]) await expect(page.getByTestId(id)).toHaveCount(0);
   expect(owners.calls).toEqual([]);
 });
 
