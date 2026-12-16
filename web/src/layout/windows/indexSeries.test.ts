@@ -41,8 +41,11 @@ test("보기 설정은 기본값과 같은 항목을 생략 정규화하고 사�
 
 test("잘못된 색 토큰이나 굵기는 뷰 타입 가드가 거절한다", () => {
   expect(isIndexIntradayView({ styles: { kospi: { color: "ind-12", width: 4 } } })).toBe(true);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "ind-13", width: 2 } } })).toBe(true);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "ind-24", width: 4 } } })).toBe(true);
   expect(isIndexIntradayView({ styles: { kospi: { color: "#12abEF", width: 1 } } })).toBe(true);
-  expect(isIndexIntradayView({ styles: { kospi: { color: "ind-13" } } })).toBe(false);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "ind-0" } } })).toBe(false);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "ind-25" } } })).toBe(false);
   expect(isIndexIntradayView({ styles: { kospi: { color: "red" } } })).toBe(false);
   expect(isIndexIntradayView({ styles: { kospi: { width: 5 } } })).toBe(false);
   expect(isIndexIntradayView({ styles: { kospi: { width: 0 } } })).toBe(false);

@@ -46,10 +46,19 @@ test("안 쓴 첫 색, 선이 늘어나면 대표 색에서 이어 칠한다", (
   expect(firstUnusedColor(["ind-1", "ind-3"])).toBe("ind-2");
   expect(firstUnusedColor(["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"])).toBe("ind-6");
   expect(firstUnusedColor(["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8"])).toBe("ind-9");
-  expect(firstUnusedColor(["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8", "ind-9", "ind-10", "ind-11", "ind-12"])).toBe("#FFA3AB");
+  expect(firstUnusedColor(["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8", "ind-9", "ind-10", "ind-11", "ind-12"])).toBe("ind-13");
+  expect(
+    firstUnusedColor([
+      "ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8", "ind-9", "ind-10", "ind-11", "ind-12",
+      "ind-13", "ind-14", "ind-15", "ind-16", "ind-17", "ind-18", "ind-19", "ind-20", "ind-21", "ind-22", "ind-23", "ind-24",
+    ]),
+  ).toBe("#FFA3AB");
   const rsi = { kind: "rsi", period: 14, signal: 9 } as const;
   expect(lineColor(rsi, ["ind-12"], 1)).toBe("ind-1");
   expect(colorsFrom({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-10")).toEqual(["ind-10", "ind-11", "ind-12", "ind-1", "ind-2"]);
+  expect(lineColor(rsi, ["ind-24"], 1)).toBe("ind-13");
+  expect(colorsFrom({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-22")).toEqual(["ind-22", "ind-23", "ind-24", "ind-13", "ind-14"]);
+  expect(colorsFrom({ kind: "volume", maPeriod: 20 }, "ind-13")).toEqual(["ind-24", "ind-13"]);
 });
 
 test("총잔량은 호가지표이고 선 둘을 아래 패널에 그린다", () => {

@@ -37,20 +37,22 @@ test("접힌 색 표는 테마 줄과 지금 색만 보이고 펼치면 색상�
   for (const shown of ['aria-label="색상표"', "최근 쓴 색상", "직접 고르기"]) expect(open).toContain(shown);
 });
 
-test("테마 색 12개는 color-table-swatches 안에 모두 그려지고 고른 토큰만 aria-pressed=true가 된다", () => {
+test("테마 색 24개는 color-table-swatches 안에 모두 그려지고 고른 토큰만 aria-pressed=true가 된다", () => {
   const palette = [
     "#E3BE76", "#B9A6FF", "#73D0BD", "#F49C73", "#A8B693", "#6EC7F2",
     "#F095C8", "#D8DFE8", "#00A3B4", "#DC62F2", "#7EE048", "#4D8EFF",
+    "#987949", "#E24701", "#7D77AA", "#AD7280", "#E6229C", "#518C00",
+    "#058E6D", "#FFBCBC", "#F2D1FF", "#8661FF", "#FF1F6C", "#FE0132",
   ] as const;
   const swatches: ThemeSwatch<IndicatorToken>[] = INDICATOR_COLORS.map((value, i) => ({
     name: `테마 ${i + 1}`,
     value,
     css: palette[i]!,
   }));
-  const html = renderToStaticMarkup(createElement(ColorTable<IndicatorToken>, { label: "선 색", value: "ind-12", theme: swatches, onChange: () => {} }));
+  const html = renderToStaticMarkup(createElement(ColorTable<IndicatorToken>, { label: "선 색", value: "ind-24", theme: swatches, onChange: () => {} }));
   const wrapper = html.match(/<div class="color-table-swatches">(.*?)<\/div>/)?.[1];
   expect(wrapper).toBeDefined();
   const labels = [...wrapper!.matchAll(/aria-label="([^"]+)" aria-pressed="(true|false)"/g)].map((match) => [match[1], match[2]]);
-  expect(labels).toHaveLength(12);
-  expect(labels).toEqual(swatches.map((swatch) => [`${swatch.name} ${swatch.css}`, swatch.value === "ind-12" ? "true" : "false"]));
+  expect(labels).toHaveLength(24);
+  expect(labels).toEqual(swatches.map((swatch) => [`${swatch.name} ${swatch.css}`, swatch.value === "ind-24" ? "true" : "false"]));
 });
