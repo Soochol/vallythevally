@@ -1,12 +1,7 @@
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { BrokerExecutionHistory, BrokerPast } from "../api/executionHistory";
 import { isConfirmedDay, type ConfirmedDayBatchEntry, type JournalHistoryStore } from "./historyCache";
-import { enumerateDays } from "./historyPlan";
-
-export function normalizeDay(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  return digits.length === 8 ? `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}` : raw;
-}
+import { enumerateDays, normalizeDay } from "./historyPlan";
 
 function isServedUnder(past: BrokerPast, day: string): boolean {
   switch (past.kind) {

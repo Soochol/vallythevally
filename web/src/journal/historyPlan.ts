@@ -1,8 +1,15 @@
 const DAY_MS = 86_400_000;
 
+export const MAX_CACHED_DAYS_PER_ACCOUNT = 400;
+
 export interface HistoryPiece {
   readonly covered: readonly [string, string];
   readonly ask: readonly [string, string] | null;
+}
+
+export function normalizeDay(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 8 ? `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}` : raw;
 }
 
 export function addDays(day: string, delta: number): string {

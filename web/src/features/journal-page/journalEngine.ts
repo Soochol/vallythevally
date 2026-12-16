@@ -1,4 +1,5 @@
 import type { Venue } from "../../api/generated/Venue";
+import { parseTimeToSeconds } from "../../journal/timeOfDay";
 import { matchesPattern, parsePatternFilter, patternFilterLabel, type PatternIndex } from "./journalPatternConditions";
 import {
   HOLD_LABELS,
@@ -101,23 +102,6 @@ export function tradingDaysBetween(d0: string, d1: string): number {
     if (dow >= 1 && dow <= 5) count += 1;
   }
   return count;
-}
-
-export function parseTimeToSeconds(raw: string): number {
-  const clean = raw.replace(/\D/g, "");
-  if (clean.length >= 6) {
-    const h = Number(clean.slice(0, 2));
-    const m = Number(clean.slice(2, 4));
-    const s = Number(clean.slice(4, 6));
-    if (Number.isFinite(h) && Number.isFinite(m) && Number.isFinite(s)) return h * 3600 + m * 60 + s;
-  }
-  if (clean.length >= 4) {
-    const h = Number(clean.slice(0, 2));
-    const m = Number(clean.slice(2, 4));
-    if (Number.isFinite(h) && Number.isFinite(m)) return h * 3600 + m * 60;
-  }
-  const parts = raw.split(":").map(Number);
-  return (parts[0] ?? 9) * 3600 + (parts[1] ?? 0) * 60 + (parts[2] ?? 0);
 }
 
 export function parseTimeToMinutes(raw: string): number {
