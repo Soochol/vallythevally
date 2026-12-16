@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { BarsQuery } from "../../api/bars";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import {
+  MINUTE_SEED_BARS,
   MINUTE_SEED_DEFER_MS,
   MINUTE_SEED_MAX_DEFER_MS,
   MINUTE_SEED_REUSE_MS,
@@ -14,7 +15,7 @@ const NOW = 1_794_182_400_000;
 const bar = { t: NOW / 1000, o: 100, h: 110, l: 95, c: 105, v: 7 };
 const page = (period: BarsQuery["period"], asOf?: number): BarsPage => ({ symbol: "005930", venue: "combined", period, bars: [], current: bar, nextBefore: null, seq: null, ...(asOf === undefined ? {} : { asOf }) });
 const main = (period: BarsQuery["period"], symbol = "005930"): BarsQuery => ({ symbol, venue: "combined", period });
-const seedOf = (period: BarsQuery["period"], symbol = "005930"): BarsQuery => ({ ...main(period, symbol), limit: 1 });
+const seedOf = (period: BarsQuery["period"], symbol = "005930"): BarsQuery => ({ ...main(period, symbol), limit: period === "1m" ? MINUTE_SEED_BARS : 1 });
 const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };

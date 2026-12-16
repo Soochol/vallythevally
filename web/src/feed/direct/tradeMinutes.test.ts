@@ -38,7 +38,7 @@ function rig(answer: (() => Promise<BarsPage>) | null = null) {
 describe("체결로 만드는 진행 중 1분봉", () => {
   test("씨앗이 있으면 그 분을 바탕으로 두고 coveredFromMs는 그 분의 시작이다", async () => {
     const r = rig(() => Promise.resolve(page({ t: MIN / 1000, o: 100, h: 110, l: 95, c: 105, v: 1_000 }, MIN / 1000 + 10)));
-    expect(r.queries).toEqual([{ symbol: "005930", venue: "combined", period: "1m", limit: 1 }]);
+    expect(r.queries).toEqual([{ symbol: "005930", venue: "combined", period: "1m", limit: 60 }]);
     await flush();
     expect(r.frames).toEqual([{ kind: "snapshot", data: { coveredFromMs: MIN, bars: [{ startMs: MIN, open: 100, high: 110, low: 95, close: 105, volume: 1_000 }] } }]);
     r.minutes.push([print(MIN + 10_000, 120, 5), print(MIN + 10_001, 90, 2), print(MIN + 20_000, 101, 3)]);
@@ -90,6 +90,23 @@ describe("체결로 만드는 진행 중 1분봉", () => {
     await flush();
     r.minutes.push([print(MIN - 1_000, 999)]);
     expect(r.frames).toHaveLength(1);
+  });
+
+  test("같은 시간대의 확정 1분봉도 씨앗으로 싣고 그 시간대의 시작부터 덮은 것으로 알린다", async () => {
+    const hour = MIN - (MIN % 3_600_000);
+    const closed = (t: number) => ({ t: t / 1000, o: 100, h: 100, l: 100, c: 100, v: 1 });
+    const r = rig(() => Promise.resolve({ ...page(closed(MIN), MIN / 1000 + 10), bars: [closed(hour - MINUTE_MS), closed(hour), closed(MIN - MINUTE_MS)] }));
+    await flush();
+    expect(r.frames[0]!.data.coveredFromMs).toBe(hour);
+    expect(r.frames[0]!.data.bars.map((bar) => bar.startMs)).toEqual([hour, MIN - MINUTE_MS, MIN]);
+  });
+
+  test("저장 자료로 받은 봉은 씨앗으로 쓰지 않는다", async () => {
+    const saved = { t: MIN / 1000 - 60, o: 100, h: 100, l: 100, c: 100, v: 1 };
+    const r = rig(() => Promise.resolve({ ...page(null), bars: [saved], source: "saved" }));
+    await flush();
+    r.minutes.push([print(MIN + 30_000, 101)]);
+    expect(r.frames).toEqual([{ kind: "snapshot", data: { coveredFromMs: MIN + MINUTE_MS, bars: [{ startMs: MIN, open: 101, high: 101, low: 101, close: 101, volume: 1 }] } }]);
   });
 
   test("씨앗 응답을 기다리는 동안의 체결은 모았다가 첫 snapshot에 함께 낸다", async () => {

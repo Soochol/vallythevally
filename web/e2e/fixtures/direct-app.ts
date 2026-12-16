@@ -395,7 +395,7 @@ export const sendTo = (kiwoom: SyntheticKiwoom, appKey: string, text: string): S
 };
 
 export interface MarketLayout {
-  readonly chart: { readonly symbol: string; readonly period: "D" | "1m" };
+  readonly chart: { readonly symbol: string; readonly period: "D" | "1m" | "60m" };
   readonly bars?: { readonly history: number; readonly current?: { o: number; h: number; l: number; c: number; v: number }; readonly asOfClock?: string };
 }
 
@@ -423,6 +423,12 @@ export function marketLayout(scenario: Scenario, layout: MarketLayout): void {
       const current = layout.bars?.current ? { t: start / 1000, ...layout.bars.current } : null;
       const asOf = layout.bars?.asOfClock ? kstMs(layout.bars.asOfClock) / 1000 : undefined;
       return { body: { symbol, venue: "combined", period, bars: history, current, nextBefore: null, seq: null, ...(asOf === undefined ? {} : { asOf }) } };
+    }
+    if (period === "60m") {
+      const start = kstMs("09:00:00") / 1000;
+      const bar = { o: 70_000, h: 70_200, l: 69_900, c: 70_100 };
+      const { history = 5, current: minute } = layout.bars ?? {};
+      return { body: { symbol, venue: "combined", period, bars: [{ t: start - 3_600, ...bar, v: 6_000 }], current: { t: start, ...bar, v: history * 100 + (minute?.v ?? 0) }, nextBefore: null, seq: null } };
     }
     const day = (offset: number) => Date.parse(`2026-11-0${offset}T00:00:00+09:00`) / 1000;
     return { body: { symbol, venue: "combined", period, bars: [3, 4, 5, 6].map((d) => ({ t: day(d), o: 70_000, h: 70_500, l: 69_500, c: 70_000, v: 1_000 })), current: null, nextBefore: null, seq: null } };

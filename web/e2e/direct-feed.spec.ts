@@ -117,6 +117,25 @@ test("1분 차트는 씨앗 봉 위에 직결 체결로 고가·거래량을 바
   await expect(chart).toHaveAttribute("data-bar-count", "7");
 });
 
+test("60분 차트는 구간 도중에 열려도 직결 체결마다 마지막 봉이 현재가를 따라간다", async ({ page, context, scenario, kiwoom }) => {
+  await showDirectMeta(context);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "60m" }, bars: { history: 30, current: { o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 1_000 }, asOfClock: "09:30:10" } });
+  await openWithKey(page, false);
+  const chart = cell(page).locator("[data-bar-count]");
+  await expect(chart).toHaveAttribute("data-bar-count", "2");
+  await expect(chart).toHaveAttribute("data-last-volume", "4000");
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+
+  sendTo(kiwoom, KEY_ONE.appKey, timedTrade(CODE, 71_500, "09:30:40", 3));
+  await expect(chart).toHaveAttribute("data-last-close", "71500");
+  await expect(chart).toHaveAttribute("data-last-volume", "4003");
+  sendTo(kiwoom, KEY_ONE.appKey, timedTrade(CODE, 70_500, "09:31:05", 4));
+  await expect(chart).toHaveAttribute("data-last-close", "70500");
+  await expect(chart).toHaveAttribute("data-last-volume", "4007");
+  await expect(chart).toHaveAttribute("data-last-bar-t", String(kstMs("09:00:00") / 1000));
+  await expect(chart).toHaveAttribute("data-bar-count", "2");
+});
+
 test("meta tikk-direct가 없으면 숨은 금고 창도 claim도 토큰도 없고 호가는 허브에서 온다", async ({ page, scenario, kiwoom, hub, owners }) => {
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page, true);
