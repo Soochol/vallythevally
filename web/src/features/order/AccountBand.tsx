@@ -17,7 +17,7 @@ import { Badge } from "../ui/Badge";
 import { keyNewestFirstFills, newestFirst } from "./accountLists";
 import { AccountLabel } from "./AccountPicker";
 import { formatFillTime, holdingsForFunding } from "./holdingSummary";
-import { HoldingRow } from "./HoldingRow";
+import { HoldingsPanel } from "./HoldingsPanel";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import type { OrderAccountChoice } from "./orderAccount";
 import { orderSideLabel, SIDE_LABEL } from "./orderRules";
@@ -53,11 +53,10 @@ interface Props {
   readonly trailing?: ReactNode;
 }
 
-type RowsKind = "open" | "holdings" | "fills";
+type RowsKind = "open" | "fills";
 
 const HEADS: Readonly<Record<RowsKind, readonly string[]>> = {
   open: ["시각", "방향", "종목", "수량", "가격", ""],
-  holdings: ["종목", "수량", "평단", "평가손익"],
   fills: ["시각", "방향", "종목", "수량", "가격"],
 };
 
@@ -80,20 +79,6 @@ function OpenPanel({ orders, writable, cancelDisabledTitle, onCancel, goTo }: { 
             <b className="od-figure">{formatPrice(order.price, false)}원</b>
             <button type="button" className="od-row-cancel" disabled={!writable} title={!writable ? cancelDisabledTitle : undefined} onClick={() => onCancel(order.orderNo)}>취소</button>
           </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function HoldingsPanel({ holdings, activeHolding, goTo }: { holdings: readonly TradingHolding[]; activeHolding: TradingHolding | null; goTo: GoToSymbol }) {
-  if (holdings.length === 0) return <p className="od-list-empty">보유종목이 없습니다</p>;
-  return (
-    <>
-      <RowsHead kind="holdings" />
-      <ul className="od-rows" data-kind="holdings" data-testid="account-holdings">
-        {holdings.map((holding) => (
-          <HoldingRow key={holding.code} holding={holding} fixed={activeHolding?.code === holding.code ? activeHolding : null} goTo={goTo} />
         ))}
       </ul>
     </>
@@ -237,7 +222,7 @@ export const AccountBand = memo(function AccountBand({
           data-panel={panel}
         >
           {panel === "open" && <OpenPanel orders={openOrders} writable={writable} cancelDisabledTitle={cancelDisabledTitle} onCancel={onCancel} goTo={goTo} />}
-          {panel === "holdings" && <HoldingsPanel holdings={activeHoldings} activeHolding={holding} goTo={goTo} />}
+          {panel === "holdings" && <HoldingsPanel key={funding} balance={balance} funding={funding} symbolCode={symbolCode} activeHolding={holding} goTo={goTo} />}
           {panel === "fills" && <FillsPanel executions={executions} goTo={goTo} />}
         </Popover>
       )}

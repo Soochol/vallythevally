@@ -1908,3 +1908,130 @@ test("100만원대 고가 ETF 전체 호가는 5원 틱 전 구간을 가상화�
   await scrollLadder(page, 0);
   await expect(cellAt(page, "sell", 1_300_000)).toBeVisible();
 });
+
+test("280px 호가주문 창 보유종목 팝오버는 40px 두 줄 행으로 삼성전자·SK하이닉스·신용 수량을 잘림과 가로 스크롤 없이 보이고 현재 종목을 면과 굵기로 구분한다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.holdings = [
+    HOLDING,
+    { code: "000660", name: "SK하이닉스", quantity: 10, sellableQuantity: 10, averagePrice: 180_000, currentPrice: 185_000, evaluationProfit: 50_000, profitRateCenti: 278 },
+  ];
+  api.creditHoldings = [
+    { code: CODE, name: "삼성전자", quantity: 30, sellableQuantity: 30, averagePrice: 71_700, currentPrice: BASE, evaluationProfit: -51_000, profitRateCenti: -237 },
+  ];
+  nxtTraded(scenario, true);
+  pinQuote(scenario, CODE, BASE);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: askAtLastSnapshot() });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "order", link: null, kind: "order", venue: "krx" },
+  ];
+  const canvas = { rects: { "cell-0": { x: 0.7, y: 0, w: 0.3, h: 0.3 }, order: { x: 0.01, y: 0.01, w: 0.05, h: 0.9 } }, order: ["cell-0", "order"] };
+  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), density: "compact", placementMode: "canvas" });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("summary-quantity")).toContainText("120");
+  expect(Math.round((await page.locator('[data-canvas-window="order"]').boundingBox())!.width)).toBe(280);
+
+  await page.getByTestId("account-tab-holdings").click();
+  const panel = page.getByTestId("account-panel");
+  await expect(panel).toBeVisible();
+  const list = page.getByTestId("account-holdings");
+  const rows = page.getByTestId("account-holding");
+  await expect(rows).toHaveCount(2);
+
+  const panelBox = (await panel.boundingBox())!;
+  const windowBox = (await win(page).boundingBox())!;
+  expect(panelBox.width).toBeLessThanOrEqual(360);
+  expect(panelBox.x).toBeGreaterThanOrEqual(windowBox.x);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(windowBox.x + windowBox.width);
+
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  const samsungRow = rows.filter({ hasText: "삼성전자" });
+  const hynixRow = rows.filter({ hasText: "SK하이닉스" });
+  await expect(samsungRow).toHaveAttribute("data-current", "");
+  await expect(hynixRow).not.toHaveAttribute("data-current", /.*/);
+  await expect(samsungRow).toHaveAttribute("title", /삼성전자.*120주.*70,040원.*신용 30주/);
+
+  expect(Math.round((await samsungRow.boundingBox())!.height)).toBe(40);
+  expect(Math.round((await hynixRow.boundingBox())!.height)).toBe(40);
+
+  for (const name of ["삼성전자로 이동", "SK하이닉스로 이동"]) {
+    const button = panel.getByRole("button", { name });
+    expect(await button.evaluate((el) => el.scrollWidth <= el.clientWidth), name).toBe(true);
+  }
+
+  const counterpart = samsungRow.locator(".od-h-other");
+  await expect(counterpart).toHaveText(/신용 30/);
+  const counterpartFit = await samsungRow.evaluate((row) => {
+    const meta = row.querySelector<HTMLElement>(".od-h-meta")!;
+    const other = row.querySelector<HTMLElement>(".od-h-other")!;
+    const metaBox = meta.getBoundingClientRect();
+    const otherBox = other.getBoundingClientRect();
+    return { whole: other.scrollWidth <= other.clientWidth, inside: otherBox.right <= metaBox.right + 1 };
+  });
+  expect(counterpartFit).toEqual({ whole: true, inside: true });
+
+  const rowStyles = await rows.evaluateAll((items) => items.map((item) => ({
+    code: item.getAttribute("data-code"),
+    background: getComputedStyle(item).backgroundColor,
+    symbolWeight: getComputedStyle(item.querySelector(".od-symbol")!).fontWeight,
+  })));
+  const currentStyle = rowStyles.find((s) => s.code === CODE)!;
+  const otherStyle = rowStyles.find((s) => s.code === "000660")!;
+  expect(currentStyle.background).not.toBe(otherStyle.background);
+  expect(currentStyle.symbolWeight).toBe("600");
+  expect(otherStyle.symbolWeight).toBe("400");
+});
+
+test("종목이 많을 때 보유종목 팝오버는 360px로 제한되고 미체결·내 체결 팝오버는 240px로 제한된다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const manyOpen = Array.from({ length: 12 }, (_, index) => openOrder(`00001${String(index).padStart(2, "0")}`, "buy", 70_000 - index * 100, 5));
+  const api = tradingApi(scenario, manyOpen);
+  api.holdings = Array.from({ length: 12 }, (_, index) => ({
+    code: String(100000 + index),
+    name: `테스트종목${index + 1}`,
+    quantity: 10 + index,
+    sellableQuantity: 10 + index,
+    averagePrice: 50_000 + index * 1_000,
+    currentPrice: 51_000 + index * 1_000,
+    evaluationProfit: (10 + index) * 1_000,
+    profitRateCenti: 200,
+  }));
+  api.executions = Array.from({ length: 12 }, (_, index) => ({
+    ...FILL,
+    orderNo: `00002${String(index).padStart(2, "0")}`,
+    time: `0930${String(10 + index).padStart(2, "0")}`,
+  }));
+  await openOrderWindow(page, scenario);
+
+  const panel = page.getByTestId("account-panel");
+  const windowBox = (await win(page).boundingBox())!;
+
+  await page.getByTestId("account-tab-holdings").click();
+  await expect(panel).toBeVisible();
+  await expect(page.getByTestId("account-holding")).toHaveCount(12);
+  const holdingsBox = (await panel.boundingBox())!;
+  expect(holdingsBox.width).toBeLessThanOrEqual(360);
+  expect(holdingsBox.height).toBeGreaterThan(240);
+  expect(holdingsBox.height).toBeLessThanOrEqual(360);
+  expect(holdingsBox.x).toBeGreaterThanOrEqual(windowBox.x);
+  expect(holdingsBox.x + holdingsBox.width).toBeLessThanOrEqual(windowBox.x + windowBox.width);
+
+  await page.getByTestId("account-tab-open").click();
+  await expect(panel).toHaveAttribute("data-panel", "open");
+  await expect(page.getByTestId("account-open-order")).toHaveCount(12);
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(240);
+
+  await page.getByTestId("account-tab-fills").click();
+  await expect(panel).toHaveAttribute("data-panel", "fills");
+  await expect(page.getByTestId("account-fill")).toHaveCount(12);
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(240);
+});
