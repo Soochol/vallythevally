@@ -159,9 +159,9 @@ test.describe("390×844 폰 셸", () => {
     await openPhoneWithMicro(page, "/?tab=me");
     await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
 
-    await openPhoneMoreItem(page, "일반 · 화면 설정");
+    await openPhoneMoreItem(page, "화면 설정");
     await expect(settingsDialog(page)).toBeVisible();
-    const resetBtn = settingsDialog(page).getByRole("button", { name: "기본값", exact: true });
+    const resetBtn = settingsDialog(page).getByRole("button", { name: "처음 값", exact: true });
     await expect(resetBtn).toBeEnabled();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
@@ -240,9 +240,9 @@ test.describe("390×844 폰 셸", () => {
     await expect(screenDialog).toBeVisible();
     await screenDialog.getByRole("button", { name: "삭제", exact: true }).click();
 
-    const confirmDialog = page.getByRole("dialog").last();
+    const confirmDialog = page.getByRole("alertdialog");
     await expect(confirmDialog).toBeVisible();
-    const confirmBtnHeights = await confirmDialog.locator(".ui-dialog-foot button").evaluateAll((buttons) =>
+    const confirmBtnHeights = await confirmDialog.getByRole("button").evaluateAll((buttons) =>
       buttons.map((button) => Math.round(button.getBoundingClientRect().height)),
     );
     expect(confirmBtnHeights.length).toBeGreaterThanOrEqual(2);
@@ -285,12 +285,12 @@ test.describe("390×844 폰 셸", () => {
 test.describe("844×390 가로 폰 셸", () => {
   test.use(PHONE_LANDSCAPE);
 
-  test("가로 폰 단축키 탭에서 .sys-sticky-head가 가로로 넘치지 않는다", async ({ scenario, page }) => {
+  test("가로 폰 단축키 탭에서 찾기 줄이 가로로 넘치지 않는다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openAccountSettings(page);
     await settingsDialog(page).getByRole("button", { name: "시스템 설정 목록으로", exact: true }).click();
     await settingsDialog(page).getByRole("tab", { name: /^단축키/ }).click();
-    await expect(settingsDialog(page).locator(".sys-sticky-head")).toBeVisible();
+    await expect(settingsDialog(page).getByRole("searchbox", { name: "단축키 찾기" })).toBeVisible();
 
     const scrollCheck = await settingsDialog(page).locator(".sys-body").evaluate((el) => ({
       scrollWidth: el.scrollWidth,

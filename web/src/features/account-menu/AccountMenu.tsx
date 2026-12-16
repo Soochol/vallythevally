@@ -1,10 +1,9 @@
-import { type KeyboardEvent, type MutableRefObject, type RefObject, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { chooseThemeMode, type ThemeMode } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { useSelectionStore } from "../../stores/selection";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
 import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
-import { useIpDialog } from "../direct-feed/ipDialog";
 import { ExternalLinkIcon, GearIcon, InfoIcon, KeyboardIcon, MoonIcon, SunIcon, UserIcon, WalletIcon } from "../../ui/icons";
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { openSystemSettings } from "../system-settings/open";
@@ -47,10 +46,9 @@ interface Props {
   panel?: RefObject<HTMLElement | null>;
   showReplay?: boolean;
   sheet?: boolean;
-  escapeRef?: MutableRefObject<(() => boolean) | null>;
 }
 
-export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false, escapeRef }: Props) {
+export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false }: Props) {
   const mode = useThemeMode();
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutBusy = useRef(false);
@@ -69,11 +67,6 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   };
 
   useEffect(() => {
-    if (escapeRef) escapeRef.current = confirmingLogout ? () => { cancelConfirm(); return true; } : null;
-    return () => { if (escapeRef) escapeRef.current = null; };
-  }, [escapeRef, confirmingLogout]);
-
-  useEffect(() => {
     if (confirmingLogout || !focusBack.current) return;
     focusBack.current = false;
     logoutItem.current?.focus({ preventScroll: true });
@@ -84,23 +77,9 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   const startKeyAction = () => {
     if (key.action === "start_wizard") run(() => useWizardStore.getState().show());
     else run(() => {
-      if (ipNeeded) useIpDialog.getState().show();
-      openSystemSettings("kiwoom");
+      openSystemSettings(ipNeeded ? { kind: "ip" } : "kiwoom");
     });
   };
-
-  if (confirmingLogout) {
-    return (
-      <div className="acct-body" data-sheet={sheet ? "" : undefined}>
-        <LogoutConfirm
-          storage={key.storage}
-          onCancel={cancelConfirm}
-          onDone={onDone}
-          onBusyChange={(busy) => { logoutBusy.current = busy; }}
-        />
-      </div>
-    );
-  }
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -108,6 +87,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   };
 
   return (
+    <>
     <div className="acct-body" data-sheet={sheet ? "" : undefined} onKeyDown={onKeyDown}>
       <div className="acct-head">
         <AccountAvatar mark={view.trigger.mark} size={28} badge />
@@ -173,5 +153,14 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
         <a role={itemRole} href={ATTRIBUTION_URL} target="_blank" rel="noopener" className="acct-credit">Charts by TradingView</a>
       )}
     </div>
+    {confirmingLogout && (
+      <LogoutConfirm
+        storage={key.storage}
+        onCancel={cancelConfirm}
+        onDone={onDone}
+        onBusyChange={(busy) => { logoutBusy.current = busy; }}
+      />
+    )}
+    </>
   );
 }

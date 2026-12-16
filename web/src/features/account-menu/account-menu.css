@@ -47,15 +47,11 @@
 .acct-credit { display: inline-flex; align-self: flex-start; align-items: center; min-height: var(--ctl-s); padding: 0 var(--ctrl-pad-x); border-radius: var(--r-s); color: var(--text-3); font-size: var(--fs-xs); text-decoration: none; }
 .acct-credit:hover, .acct-credit:focus-visible { color: var(--text); outline: none; background: var(--hover); }
 
-.acct-confirm { display: flex; flex-direction: column; gap: var(--ctrl-gap); padding: var(--ctrl-pad-x); white-space: normal; }
-.acct-confirm.sys-card { padding: var(--sys-card-pad, var(--s4)); }
-.acct-confirm p { margin: 0; }
 .acct-confirm-notices { display: flex; flex-direction: column; gap: var(--s2); }
 .acct-confirm-toggle { display: flex; flex-direction: column; padding-top: var(--s1); border-top: 1px solid var(--line-subtle); }
 .acct-confirm-toggle .ui-switch { font-size: var(--ctrl-fs-b); }
-.acct-confirm-actions { display: flex; justify-content: flex-end; gap: var(--size-8); }
 
 @media (width < 52rem) { .desktop-topbar .acct-menu-anchor { margin-inline-start: 0; } }
 
 .acct-sheet-part { padding: var(--size-8) var(--size-12); border-bottom: 1px solid var(--line); }
-.acct-body[data-sheet] .acct-item, .acct-body[data-sheet] .acct-theme-item, .acct-body[data-sheet] .acct-key-action, .acct-body[data-sheet] .acct-confirm .btn, .acct-body[data-sheet] .acct-confirm .btn-danger, .acct-body[data-sheet] .acct-confirm .ui-switch { min-height: var(--touch-min); }
+.acct-body[data-sheet] .acct-item, .acct-body[data-sheet] .acct-theme-item, .acct-body[data-sheet] .acct-key-action { min-height: var(--touch-min); }

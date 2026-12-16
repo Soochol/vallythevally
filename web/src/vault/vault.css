@@ -1,18 +1,24 @@
 @import "../styles/tokens.css";
 
 :root {
-  color-scheme: dark;
   font-family: var(--font-sans);
   font-size: var(--fs-m);
+}
+html {
+  overflow: hidden;
 }
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  padding: var(--s3);
-  background: var(--surface);
+  background: var(--bg);
   color: var(--text);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+#vault {
+  display: flow-root;
 }
 h1,
 h2 {
@@ -125,15 +131,47 @@ button:disabled {
   color: var(--text-3);
   cursor: not-allowed;
 }
+.vault-btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  font-weight: 600;
+}
 .vault-btn-sm {
   min-height: var(--ctl-m);
   padding: 0 var(--s2);
   font-size: var(--fs-s);
 }
-.vault-actions {
+.vault-actions,
+.vault-form-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2);
+}
+.vault-form-actions {
+  justify-content: flex-end;
+}
+[data-view="key"] .vault-keys {
+  margin: 0;
+}
+[data-view="key"] .vault-keys li {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-bottom: 0;
+}
+[data-view="key"] .vault-form {
+  margin-top: var(--s3);
+}
+@media (min-width: 560px) {
+  [data-view="add"] .vault-form,
+  [data-view="key"] .vault-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s3) var(--s4);
+  }
+  [data-view="add"] .vault-form-actions,
+  [data-view="key"] .vault-form-actions {
+    grid-column: 1 / -1;
+  }
 }
 .vault-hint-row {
   display: flex;
@@ -185,7 +223,8 @@ button:disabled {
 .vault-field[hidden] {
   display: none;
 }
-[data-view="keys"] .vault-field-list-only {
+[data-view="keys"] .vault-field-list-only,
+[data-view="key"] .vault-field-list-only {
   display: none;
 }
 .vault-broker-note {
@@ -194,10 +233,13 @@ button:disabled {
   font-size: var(--fs-b);
 }
 .vault-broker-note:empty,
-[data-view="list"] .vault-broker-note {
+[data-view="list"] .vault-broker-note,
+[data-view="add"] .vault-broker-note,
+[data-view="key"] .vault-broker-note {
   display: none;
 }
-[data-view="keys"] input {
+[data-view="keys"] input,
+[data-view="key"] input {
   font-size: var(--fs-m);
 }
 [data-view="sync"] .vault-sync,
@@ -212,6 +254,7 @@ button:disabled {
   button,
   .vault-btn,
   .vault-btn-primary,
+  .vault-btn-danger,
   .vault-btn-sm,
   .vault-reset-link {
     min-height: var(--touch-min);

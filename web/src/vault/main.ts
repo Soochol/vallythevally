@@ -8,15 +8,38 @@ import { parseVaultBroadcast, VAULT_CHANGED_CHANNEL, type VaultBroadcastMessage 
 import { kisBridgeProbeUrl, type KisBridgeConfig } from "./engine/kisBridge";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
-import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
-import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
+import { ENGINE_VERSION, parseCommand, VAULT_MAX_HEIGHT_PX, type DirectVaultCommand, type VaultBroker, type VaultReply, type VaultStatus, type VaultTheme, type VaultViewMode } from "./protocol";
+import { type AccountVaultStore, HTS_ID_MAX, keyFingerprint, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
+import { toBase64url } from "./bytes";
 
 const PASTE_BLOCKED_NOTICE = "붙여넣기가 막혀 있습니다. 칸을 누르고 Ctrl+V(⌘V)로 붙여 넣으세요.";
 const LABEL_MAX = 20;
 const MAX_KEYS = 10;
 
+const KEY_NOT_FOUND = "키를 찾을 수 없습니다.";
+
 type FormIntent = "append" | "replace" | null;
+
+type VaultScreen = VaultViewMode | "add" | "key";
+
+interface KeyRow {
+  readonly id: string;
+  readonly broker: VaultBroker;
+  readonly label: string;
+  readonly mask: string;
+  readonly htsId: string;
+  readonly accountNo: string;
+}
+
+const keyIdOf = async (key: Pick<StoredKey, "broker" | "appKey">): Promise<string> => toBase64url(await keyFingerprint(key));
+
+function keyProblem(key: StoredKey): string | null {
+  if (key.label.length > LABEL_MAX || !key.appKey || !key.appSecret) return "키 이름(20자 이하), 앱키, 시크릿을 모두 넣어 주세요.";
+  if (!validHtsId(key.broker, key.htsId ?? "")) return "HTS ID는 입력 칸이 있는 증권사에만, 영문·숫자 16자 이하로 넣어 주세요.";
+  if (!validAccountNo(key.broker, key.accountNo ?? "")) return "계좌번호는 입력 칸이 있는 증권사에만, 숫자 8자리-2자리로 넣어 주세요.";
+  return null;
+}
 
 type PasswordResult = { readonly kind: "value"; readonly password: string } | { readonly kind: "cancelled" } | { readonly kind: "reset" };
 
@@ -42,7 +65,12 @@ export class Vault {
   private activeAccount: VaultAccountId | null = null;
   private accountResolved = false;
   private formIntent: FormIntent = null;
-  private viewMode: VaultViewMode = "list";
+  private viewMode: VaultScreen = "list";
+  private keyId: string | null = null;
+  private keyRows: readonly KeyRow[] = [];
+  private shownAccount: VaultAccountId | null = null;
+  private lastHeight = 0;
+  private heightObserver: ResizeObserver | null = null;
   private listSignature: string | null = null;
   private refreshQueue: Promise<void> = Promise.resolve();
   private keysBroker: VaultBroker = BROKERS_IN_ORDER[0]!;
@@ -52,6 +80,7 @@ export class Vault {
   private readonly list = element("ul", { className: "vault-keys" });
   private readonly formWrap = element("div", { className: "vault-form-wrap" });
   private form: HTMLFormElement | null = null;
+  private readonly cancelReplace = element("button", { type: "button", className: "vault-btn", onclick: () => this.closeForm() }, "취소");
   private readonly addMore = element("button", { type: "button", className: "vault-btn", onclick: () => this.openForm("append") }, "키 하나 더 추가");
   private readonly replaceKey = element("button", { type: "button", className: "vault-btn", onclick: () => this.openForm("replace") }, "키 교체");
   private readonly savedActions = element("div", { className: "vault-actions", hidden: true }, this.addMore, this.replaceKey);
@@ -89,7 +118,7 @@ export class Vault {
         }
         void this.refresh(false).then(() => {
           if (this.activeAccount === signal.account) {
-            this.reply({ type: "changed", reason: signal.reason, status: this.status() });
+            this.reply({ type: "changed", reason: signal.reason, status: this.status(), elsewhere: true });
           }
         });
       };
@@ -98,22 +127,43 @@ export class Vault {
       this.engineClient?.bye();
       this.vaultChannel?.close();
     });
+    this.root.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.isComposing) this.reply({ type: "escape" });
+    });
+    this.watchHeight();
     this.reply({ type: "ready", status: this.status() });
   }
 
-  private setView(view: VaultViewMode, broker?: VaultBroker): void {
+  private watchHeight(): void {
+    if (typeof ResizeObserver !== "function") return;
+    this.heightObserver = new ResizeObserver(() => this.reportHeight());
+    this.heightObserver.observe(this.root);
+  }
+
+  private reportHeight(): void {
+    const px = Math.min(Math.ceil(this.root.getBoundingClientRect().height), VAULT_MAX_HEIGHT_PX);
+    if (px === 0 || px === this.lastHeight) return;
+    this.lastHeight = px;
+    this.reply({ type: "height", px });
+  }
+
+  private setTheme(theme: VaultTheme): void {
+    document.documentElement.dataset.theme = theme;
+  }
+
+  private setView(view: VaultScreen, broker?: VaultBroker, keyId: string | null = null): void {
     this.cancelPrompt?.();
     this.viewMode = view;
+    this.keyId = keyId;
     if (broker) this.keysBroker = broker;
     this.formIntent = null;
     this.syncBrokerFields();
     this.root.dataset.view = view;
     const isList = view === "list";
-    const isSync = view === "sync";
     this.heading.hidden = this.manageMode || !isList;
     this.lead.hidden = this.manageMode || !isList;
-    this.formWrap.hidden = this.manageMode || isSync;
-    this.updateListVisibility();
+    this.formWrap.hidden = this.manageMode || view === "sync";
+    this.renderList();
     this.updateFormFold();
   }
 
@@ -121,25 +171,50 @@ export class Vault {
     return this.storedBrokers.filter((broker) => broker === this.keysBroker).length;
   }
 
+  private keyRow(): KeyRow | undefined {
+    return this.keyRows.find((row) => row.id === this.keyId);
+  }
+
   private updateFormFold(): void {
     if (!this.form) return;
     const stored = this.sameBrokerStored();
+    const single = this.viewMode === "key";
     const folded = this.viewMode === "keys" && stored > 0 && this.formIntent === null;
-    this.form.hidden = folded;
-    this.savedActions.hidden = !folded;
+    this.form.hidden = single ? this.formIntent !== "replace" || this.keyRow() === undefined : folded;
+    this.savedActions.hidden = single || !folded;
     this.replaceKey.hidden = stored !== 1;
+    this.cancelReplace.hidden = !single;
   }
 
   private openForm(intent: FormIntent): void {
     this.formIntent = intent;
     this.note.textContent = "";
+    const row = this.viewMode === "key" ? this.keyRow() : undefined;
+    if (row) {
+      this.keysBroker = row.broker;
+      this.form?.reset();
+      this.setField("htsId", row.htsId);
+      this.setField("accountNo", row.accountNo);
+    }
     this.syncBrokerFields();
     this.updateFormFold();
     this.form?.querySelector<HTMLInputElement>('input[name="appKey"]')?.focus();
   }
 
+  private closeForm(): void {
+    this.formIntent = null;
+    this.form?.reset();
+    this.updateFormFold();
+  }
+
+  private setField(name: string, value: string): void {
+    const input = this.form?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+    if (input) input.value = value;
+  }
+
   private updateListVisibility(): void {
-    this.list.hidden = this.viewMode === "sync" || this.keyCount === 0;
+    const hidden = this.viewMode === "sync" || this.viewMode === "add" || (this.viewMode !== "key" && this.keyCount === 0);
+    this.list.hidden = hidden;
   }
 
   private status(): VaultStatus {
@@ -147,6 +222,11 @@ export class Vault {
   }
 
   private reply(message: VaultReply, transfer?: Transferable[]): void {
+    if (message.type !== "height") {
+      this.reportHeight();
+      this.heightObserver?.unobserve(this.root);
+      this.heightObserver?.observe(this.root);
+    }
     window.parent.postMessage(message, this.config.appOrigin, transfer);
   }
 
@@ -174,6 +254,7 @@ export class Vault {
   private clearRenderedKeys(): void {
     this.keyCount = 0;
     this.storedBrokers = [];
+    this.keyRows = [];
     this.listSignature = null;
     this.list.replaceChildren();
     this.updateListVisibility();
@@ -190,7 +271,10 @@ export class Vault {
   private async handleCommon(command: DirectVaultCommand | { readonly type: "unknown"; readonly id: number }): Promise<void> {
     switch (command.type) {
       case "view": {
-        this.setView(command.view, command.broker);
+        if (command.theme) this.setTheme(command.theme);
+        const broker = "broker" in command ? command.broker : undefined;
+        const keyId = "key" in command ? command.key : null;
+        if (command.view !== this.viewMode || keyId !== this.keyId || (broker !== undefined && broker !== this.keysBroker)) this.setView(command.view, broker, keyId);
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "sync_seal": {
@@ -385,31 +469,78 @@ export class Vault {
       }
       const scoped = await this.store.forAccount(account);
       const keys = await scoped.keys();
+      const ids = await Promise.all(keys.map(keyIdOf));
       this.keyCount = keys.length;
       this.storedBrokers = keys.map((key) => key.broker);
-      const signature = JSON.stringify([account, keys.map((key) => [key.broker, key.label, key.appKey])]);
-      if (signature !== this.listSignature) {
-        this.listSignature = signature;
-        this.list.replaceChildren(
-          ...keys.map((key) =>
-            element(
-              "li",
-              {},
-              element("span", { className: "vault-key-label" }, `${BROKER_GUIDE[key.broker].shortName} · ${key.label}`),
-              element("span", { className: "vault-key-mask" }, `${key.appKey.slice(0, 4)}••••`),
-              element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(account, key.broker, key.appKey) }, "삭제"),
-            ),
-          ),
-        );
-      }
-      this.updateListVisibility();
+      this.shownAccount = account;
+      this.keyRows = keys.map((key, index) => ({
+        id: ids[index]!,
+        broker: key.broker,
+        label: key.label,
+        mask: `${key.appKey.slice(0, 4)}••••`,
+        htsId: key.htsId ?? "",
+        accountNo: key.accountNo ?? "",
+      }));
+      this.renderList();
       this.updateFormFold();
     });
     this.refreshQueue = next.catch(() => {});
     return next;
   }
 
-  private async remove(expectedAccount: VaultAccountId, broker: VaultBroker, appKey: string): Promise<void> {
+  private renderList(): void {
+    const single = this.viewMode === "key";
+    const rows = single ? this.keyRows.filter((row) => row.id === this.keyId) : this.viewMode === "add" ? [] : this.keyRows;
+    const signature = JSON.stringify([this.shownAccount, this.viewMode, rows.map((row) => [row.id, row.label])]);
+    if (signature !== this.listSignature) {
+      this.listSignature = signature;
+      const account = this.shownAccount;
+      const items = single && rows.length === 0 ? [element("li", { role: "status" }, KEY_NOT_FOUND)] : rows.map((row) => (single ? this.singleKeyItem(account, row) : this.keyItem(account, row)));
+      this.list.replaceChildren(...items);
+    }
+    this.updateListVisibility();
+  }
+
+  private keyItem(account: VaultAccountId | null, row: KeyRow): HTMLLIElement {
+    return element(
+      "li",
+      {},
+      element("span", { className: "vault-key-label" }, `${BROKER_GUIDE[row.broker].shortName} · ${row.label}`),
+      element("span", { className: "vault-key-mask" }, row.mask),
+      element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(account, row.id) }, "삭제"),
+    );
+  }
+
+  private singleKeyItem(account: VaultAccountId | null, row: KeyRow): HTMLLIElement {
+    return element(
+      "li",
+      {},
+      element("span", { className: "vault-key-label" }, "앱키 ", element("span", { className: "vault-key-mask" }, row.mask)),
+      element(
+        "div",
+        { className: "vault-actions" },
+        element("button", { type: "button", className: "vault-btn vault-btn-sm", onclick: () => this.openForm("replace") }, "새 키로 바꾸기"),
+        element("button", { type: "button", className: "vault-btn-danger vault-btn-sm", onclick: () => void this.remove(account, row.id) }, "키 삭제"),
+      ),
+    );
+  }
+
+  private async readKeys(scoped: AccountVaultStore): Promise<{ readonly keys: StoredKey[]; readonly ids: string[] }> {
+    const keys = await scoped.keys();
+    return { keys, ids: await Promise.all(keys.map(keyIdOf)) };
+  }
+
+  private async carryDisabledMark(scoped: AccountVaultStore, from: string, to: string): Promise<void> {
+    const disabled = await scoped.engineDisabledKeys();
+    if (disabled.includes(from)) await scoped.saveEngineDisabledKeys([...disabled, to]);
+  }
+
+  private async dropDisabledMark(scoped: AccountVaultStore, id: string): Promise<void> {
+    const disabled = await scoped.engineDisabledKeys();
+    if (disabled.includes(id)) await scoped.saveEngineDisabledKeys(disabled.filter((marked) => marked !== id));
+  }
+
+  private async remove(expectedAccount: VaultAccountId | null, id: string): Promise<void> {
     const account = await this.resolveActiveAccount();
     if (account === null) {
       this.clearRenderedKeys();
@@ -422,9 +553,14 @@ export class Vault {
       return;
     }
     const scoped = await this.store.forAccount(account);
-    const keys = await scoped.keys();
-    const nextKeys = keys.filter((stored) => !(stored.broker === broker && stored.appKey === appKey));
-    await scoped.saveKeys(nextKeys);
+    const { keys, ids } = await this.readKeys(scoped);
+    if (!ids.includes(id)) {
+      await this.refresh();
+      this.note.textContent = KEY_NOT_FOUND;
+      return;
+    }
+    await scoped.saveKeys(keys.filter((_, index) => ids[index] !== id));
+    await this.dropDisabledMark(scoped, id);
     await this.refresh();
     this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
     this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
@@ -549,12 +685,13 @@ export class Vault {
     const appSecretField = element("div", { className: "vault-field" }, element("label", {}, "시크릿", element("div", { className: "vault-input-row" }, appSecret, peekSecret, pasteSecret)), appSecretHint);
     const htsField = element("label", { className: "vault-field" }, "HTS ID(체결통보용, 선택)", htsId);
     const accountField = element("label", { className: "vault-field" }, "계좌번호(8-2자리)", accountNo);
-    const activeBroker = (): VaultBroker => (this.viewMode === "keys" ? this.keysBroker : isBroker(broker.value) ? broker.value : this.keysBroker);
+    const activeBroker = (): VaultBroker => (this.viewMode === "keys" || this.viewMode === "key" ? this.keysBroker : isBroker(broker.value) ? broker.value : this.keysBroker);
     this.syncBrokerFields = () => {
       const active = activeBroker();
       htsField.hidden = !takesKeyField(active, "hts_id");
       accountField.hidden = !takesKeyField(active, "account_no");
-      label.placeholder = `${BROKER_GUIDE[active].keyLabelPrefix} 1 (비우면 자동 지정)`;
+      const keptLabel = this.viewMode === "key" ? this.keyRow()?.label : undefined;
+      label.placeholder = keptLabel === undefined ? `${BROKER_GUIDE[active].keyLabelPrefix} 1 (비우면 자동 지정)` : `비우면 지금 이름(${keptLabel}) 유지`;
       brokerNote.textContent = `${BROKER_GUIDE[active].name} 키를 ${this.formIntent === "replace" ? "새 값으로 바꿉니다" : "넣습니다"}.`;
     };
     broker.addEventListener("change", () => this.syncBrokerFields());
@@ -569,7 +706,7 @@ export class Vault {
       appSecretField,
       htsField,
       accountField,
-      element("button", { type: "submit", className: "vault-btn-primary" }, "키 저장"),
+      element("div", { className: "vault-form-actions" }, this.cancelReplace, element("button", { type: "submit", className: "vault-btn-primary" }, "키 저장")),
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -590,7 +727,7 @@ export class Vault {
       appSecretTrimmed = false;
       blockedPaste = null;
       updateHints();
-      void this.add(key).then(() => form.reset());
+      void (this.viewMode === "key" ? this.replace(key) : this.add(key).then(() => form.reset()));
     });
     this.form = form;
     this.syncBrokerFields();
@@ -609,16 +746,9 @@ export class Vault {
     const keys = await scoped.keys();
     const label = key.label || defaultVaultKeyLabel(keys.map((stored) => stored.label), key.broker);
     const normalized: StoredKey = { ...key, label };
-    if (normalized.label.length > LABEL_MAX || !normalized.appKey || !normalized.appSecret) {
-      this.note.textContent = "키 이름(20자 이하), 앱키, 시크릿을 모두 넣어 주세요.";
-      return;
-    }
-    if (!validHtsId(normalized.broker, normalized.htsId ?? "")) {
-      this.note.textContent = "HTS ID는 입력 칸이 있는 증권사에만, 영문·숫자 16자 이하로 넣어 주세요.";
-      return;
-    }
-    if (!validAccountNo(normalized.broker, normalized.accountNo ?? "")) {
-      this.note.textContent = "계좌번호는 입력 칸이 있는 증권사에만, 숫자 8자리-2자리로 넣어 주세요.";
+    const problem = keyProblem(normalized);
+    if (problem !== null) {
+      this.note.textContent = problem;
       return;
     }
     if (keys.length >= MAX_KEYS) {
@@ -636,6 +766,55 @@ export class Vault {
     await this.refresh();
     this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
     this.note.textContent = "키를 저장했습니다.";
+    this.reply({ type: "changed", reason: "key_saved", status: this.status() });
+  }
+
+  private async replace(draft: StoredKey): Promise<void> {
+    const expectedAccount = this.shownAccount;
+    const targetId = this.keyId;
+    const account = await this.resolveActiveAccount();
+    if (account === null) {
+      this.clearRenderedKeys();
+      this.note.textContent = "로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다.";
+      return;
+    }
+    if (account !== expectedAccount || targetId === null) {
+      await this.refresh();
+      this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
+      return;
+    }
+    const scoped = await this.store.forAccount(account);
+    const { keys, ids } = await this.readKeys(scoped);
+    const index = ids.indexOf(targetId);
+    if (index < 0) {
+      await this.refresh();
+      this.note.textContent = KEY_NOT_FOUND;
+      return;
+    }
+    const current = keys[index]!;
+    const replacement: StoredKey = { ...draft, broker: current.broker, label: draft.label || current.label };
+    const problem = keyProblem(replacement);
+    if (problem !== null) {
+      this.note.textContent = problem;
+      return;
+    }
+    const replacementId = await keyIdOf(replacement);
+    if (ids.some((id, other) => other !== index && id === replacementId)) {
+      this.note.textContent = "이미 저장된 다른 키와 같은 앱키입니다. 저장하지 않았습니다.";
+      return;
+    }
+    if (replacementId !== targetId) await this.carryDisabledMark(scoped, targetId, replacementId);
+    await scoped.saveKeys(keys.map((stored, position) => (position === index ? replacement : stored)));
+    if (replacementId !== targetId) await this.dropDisabledMark(scoped, targetId);
+    const stillShown = this.viewMode === "key" && this.keyId === targetId;
+    if (stillShown) {
+      this.keyId = replacementId;
+      this.formIntent = null;
+      this.syncBrokerFields();
+    }
+    await this.refresh();
+    this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
+    if (stillShown) this.note.textContent = "키를 바꿨습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
   }
 }

@@ -47,13 +47,13 @@ async function open(page: Page) {
 
 async function openSettings(page: Page) {
   await openSystemSettings(page);
-  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await dialog(page).getByRole("tab", { name: /^화면/ }).click();
 }
 
 const densitySlider = (page: Page) => dialog(page).getByRole("slider", { name: "목록 밀도", exact: true });
 const densityReadout = (page: Page) => dialog(page).getByTestId("density-readout");
 const densityTicks = (page: Page) => dialog(page).getByTestId("density-ticks").locator("> *");
-const densityReset = (page: Page) => dialog(page).getByRole("button", { name: "기본값", exact: true });
+const densityReset = (page: Page) => dialog(page).getByRole("button", { name: "처음 값", exact: true });
 
 async function setDensity(page: Page, target: Density) {
   await densitySlider(page).fill(String(densityStep(target)));
@@ -84,9 +84,9 @@ test("저장된 값이 없는 처음에는 촘촘 46px 두 줄 행이고 일반 
   await expect(densitySlider(page)).toHaveValue("3");
   await expect(densityTicks(page)).toHaveCount(7);
   await expect(densityReadout(page)).toContainText("촘촘");
-  await expect(densityReadout(page)).toContainText("목록 26px · 체결·호가 21px · 글자 13px");
-  await expect(dialog(page).getByTestId("density-preview")).toBeVisible();
-  await expect(densityReset(page)).toBeDisabled();
+  await expect(densitySlider(page)).toHaveAttribute("aria-valuetext", "촘촘 · 목록 26px · 체결·호가 21px · 글자 13px");
+  await expect(dialog(page).getByTestId("screen-specimen")).toBeVisible();
+  await expect(densityReset(page)).toHaveCount(0);
   const zoomRegion = dialog(page).getByRole("region", { name: "화면 배율" });
   await expect(zoomRegion).toBeVisible();
   await expect(zoomRegion).toContainText("전체 크기는 확대/축소로 바꿉니다. 목록 밀도와 곱해집니다");
@@ -102,8 +102,8 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
   await expect(dialog(page)).toBeVisible();
   await expect(root(page)).toHaveAttribute("data-density", "micro");
   await expect(densityReadout(page)).toContainText("최대 밀집");
-  await expect(densityReadout(page)).toContainText("목록 20px · 체결·호가 16px · 글자 11px");
-  await expect(densityReset(page)).toBeEnabled();
+  await expect(densitySlider(page)).toHaveAttribute("aria-valuetext", "최대 밀집 · 목록 20px · 체결·호가 16px · 글자 11px");
+  await expect(densityReset(page)).toBeVisible();
   await expect.poll(() => rowHeight(page)).toBe(40);
   await expect.poll(() => rowNameFontSize(page)).toBe(11);
   expect(await visibleRows(page)).toBeGreaterThan(compactRows);
@@ -131,7 +131,7 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
   await setDensity(page, "max");
   await expect(root(page)).toHaveAttribute("data-density", "max");
   await expect(densityReadout(page)).toContainText("최대 여유");
-  await expect(densityReadout(page)).toContainText("목록 44px · 체결·호가 32px · 글자 14px");
+  await expect(densitySlider(page)).toHaveAttribute("aria-valuetext", "최대 여유 · 목록 44px · 체결·호가 32px · 글자 14px");
   await expect.poll(() => rowHeight(page)).toBe(64);
   await expect.poll(() => rowNameFontSize(page)).toBe(14);
   expect(await visibleRows(page)).toBeLessThan(compactRows);
@@ -163,7 +163,7 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
   await densityReset(page).click();
   await expect(root(page)).toHaveAttribute("data-density", "compact");
   await expect(densitySlider(page)).toHaveValue("3");
-  await expect(densityReset(page)).toBeDisabled();
+  await expect(densityReset(page)).toHaveCount(0);
   await expect.poll(() => tradeRowHeight(page)).toBe(21);
   await expect.poll(() => tradeRowFontSize(page)).toBe(13);
 });
@@ -298,7 +298,7 @@ test.describe("360px 모바일 폭", () => {
     seed(scenario);
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "일반 · 화면 설정");
+    await openPhoneMoreItem(page, "화면 설정");
     await expect(densitySlider(page)).toBeVisible();
     await expect(densityReadout(page)).toBeVisible();
     await setDensity(page, "max");

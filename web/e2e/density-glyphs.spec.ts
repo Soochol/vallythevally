@@ -13,7 +13,7 @@ const watchHeadTemplate = (page: Page) =>
 
 async function pickDensity(page: Page, target: Density) {
   await openSystemSettings(page);
-  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await dialog(page).getByRole("tab", { name: /^화면/ }).click();
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep(target)));
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);

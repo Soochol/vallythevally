@@ -199,7 +199,7 @@ test("공개 시스템 설정 일반 탭의 화면 안내 다시 보기는 설�
     return { body: {} };
   });
   useUiStore.getState().load(DEFAULT_UI_PREFS, { coach: "done" });
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "general" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "general" } } });
 
   const { client } = renderWithProviders(
     <>
@@ -224,7 +224,7 @@ test("워크스페이스 밖 페이지의 시스템 설정에서 화면 안내 �
     return { body: {} };
   });
   useUiStore.getState().load(DEFAULT_UI_PREFS, { coach: "done" });
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "general" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "general" } } });
 
   function RoutedHost() {
     const { pathname } = useLocation();

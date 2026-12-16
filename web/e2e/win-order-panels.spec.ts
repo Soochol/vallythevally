@@ -1826,8 +1826,7 @@ test("고른 계좌가 없어지면 시세 키 계좌로 돌아가고 상태줄�
 
   await openSystemSettings(page);
   const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  await dialog.getByRole("button", { name: "위탁 2 더 보기" }).click();
-  await page.getByRole("switch", { name: "이 키 쓰지 않기" }).click();
+  await dialog.getByRole("switch", { name: "위탁 2 이 기기에서 쓰기" }).click();
 
   await expect(page.getByTestId("account-label")).toHaveText("****-**01");
   await expect(accountButton(page)).toHaveCount(0);

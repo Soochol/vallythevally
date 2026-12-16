@@ -76,7 +76,7 @@ test("↑↓로 항목 사이를 옮기고 Esc는 단추로 초점을 돌린다"
 test("로그아웃은 한 단계 확인을 거치고 취소하면 메뉴로 돌아온다", () => {
   openMenu();
   fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-  const confirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  const confirm = screen.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   expect(confirm.textContent).toContain("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
   expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
   fireEvent.click(screen.getByRole("button", { name: "취소" }));
@@ -154,7 +154,7 @@ test("계정 상태를 모르면 설정 전용 메뉴가 나온다", () => {
 
 test("설정 단축키 힌트는 실제 바인딩에서 나온다", () => {
   openMenu();
-  expect(screen.getByRole("menuitem", { name: /일반 · 화면 설정/ }).querySelector("kbd")?.textContent).toBe("Alt+,");
+  expect(screen.getByRole("menuitem", { name: /화면 설정/ }).querySelector("kbd")?.textContent).toBe("Alt+,");
   expect(screen.getByRole("menuitem", { name: /증권사 · 계좌/ }).querySelector("kbd")).toBeNull();
 });
 
@@ -250,13 +250,15 @@ test("LogoutConfirm: 키가 있으면 키 삭제 토글이 기본 꺼짐으로 �
   );
   const toggle = screen.getByRole("switch", { name: "이 기기에서 키도 지우기" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByRole("button", { name: "로그아웃" }).className).toContain("btn-primary");
   expect(screen.getByRole("alertdialog").textContent).toContain("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
 
   fireEvent.click(toggle);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(screen.getByRole("alertdialog").textContent).toContain("이 계정의 증권사 키를 이 기기에서 지웁니다");
+  expect(screen.getByRole("button", { name: "키 지우고 로그아웃" }).className).toContain("btn-danger");
 
-  fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
+  fireEvent.click(screen.getByRole("button", { name: "키 지우고 로그아웃" }));
   await waitFor(() => expect(logout).toHaveBeenCalledWith({ clearDeviceKeys: true }));
 });
 
@@ -376,11 +378,11 @@ test("LogoutConfirm: 키 삭제 실패 시 대화상자를 유지하고 실패 �
     />,
   );
   fireEvent.click(screen.getByRole("switch", { name: "이 기기에서 키도 지우기" }));
-  fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
+  fireEvent.click(screen.getByRole("button", { name: "키 지우고 로그아웃" }));
 
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toBe("브라우저 금고에서 키를 지우지 못했습니다.");
-  expect(screen.getByRole("alertdialog", { name: "로그아웃 확인" })).toBeTruthy();
+  expect(screen.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" })).toBeTruthy();
   expect(onDone).not.toHaveBeenCalled();
   expect(useAccountStore.getState().status).toEqual(SIGNED_IN);
 });
@@ -399,7 +401,7 @@ test("LogoutConfirm: 로그아웃 진행 중 Esc를 눌러도 확인 창이 닫�
   fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
   fireEvent.keyDown(window, { key: "Escape" });
   expect(onCancel).not.toHaveBeenCalled();
-  expect(screen.getByRole("alertdialog", { name: "로그아웃 확인" })).toBeTruthy();
+  expect(screen.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" })).toBeTruthy();
 
   await act(async () => {
     releaseLogout();

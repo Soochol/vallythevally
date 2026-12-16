@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, kstMs, marketLayout, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
-import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, leaveSavedKeyStep, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
@@ -172,10 +172,11 @@ function suite(withGateway: boolean): void {
       await expect(chip).toHaveText("이 PC에서는 직접 연결할 수 없습니다");
       await chip.click();
       const card = page.getByTestId("direct-ip-card");
-      await card.getByRole("button", { name: "IP 확인" }).click();
-      await expect(card).toContainText("203.0.113.7");
+      const detail = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+      await detail.getByRole("button", { name: "IP 확인" }).click();
+      await expect(detail.getByTestId("ip-value")).toHaveText("203.0.113.7");
       kiwoom.tokenBody = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
-      await card.getByRole("button", { name: "다시 연결" }).click();
+      await detail.getByRole("button", { name: "다시 연결" }).click();
       await expect(card).toHaveCount(0);
       await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
       sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
@@ -223,8 +224,7 @@ function suite(withGateway: boolean): void {
       await frame.getByRole("textbox", { name: "앱키" }).fill(KEY_ONE.appKey);
       await frame.getByLabel("시크릿").fill(KEY_ONE.appSecret);
       await clickVaultButton(wizard, "keys", "키 저장");
-      await expect(wizard.getByRole("button", { name: "다음" })).toBeEnabled();
-      await wizard.getByRole("button", { name: "다음" }).click();
+      await leaveSavedKeyStep(wizard);
 
       await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
       expect(await wizard.innerText()).not.toContain("게이트웨이");

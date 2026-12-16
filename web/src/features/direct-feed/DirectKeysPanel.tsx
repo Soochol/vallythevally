@@ -1,121 +1,127 @@
-import { useState } from "react";
-import { installedDirectControls } from "../../feed/direct/controls";
 import { readDirectEnabled } from "../../feed/direct/config";
-import { BROKER_GUIDE } from "../../lib/brokerGuides";
+import { detailOpenerKey } from "../../lib/settingsPlace";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
-import type { VaultLocation } from "../../vault-client/config";
-import { PlusIcon } from "../../ui/icons";
-import { EmptyState } from "../overlay/State";
+import { ChevronIcon, PlusIcon } from "../../ui/icons";
+import { Notice } from "../ui/Notice";
+import { Switch } from "../ui/Switch";
 import { openKeyWizard } from "../../stores/setupWizardOpen";
-import { fullAccount, maskedAccount } from "./accountNumber";
+import { openSystemSettings } from "../system-settings/open";
+import "../../vault-client/broker-figures.css";
+import { AccountLane, openIpDetail } from "./AccountLane";
 import { isRevealed, useAccountReveal } from "./accountReveal";
-import { type BrokerRow, type RowFix, useBrokerRows } from "./brokerRows";
+import { type BrokerRow, useBrokerRows, useSeatTotal } from "./brokerRows";
+import { useCheckedIp } from "./checkedIp";
+import { useSyncSavedVersion } from "./useSyncSaved";
 import {
-  ACCOUNT_HIDE_ACTION,
   ACCOUNT_SHOW_ACTION,
-  APP_ORDER_TEXT,
   CONNECT_ACCOUNT_ACTION,
   ENGINE_UNAVAILABLE_TEXT,
-  FIX_ACTION,
-  KEY_MANAGE_ACTION,
-  KEY_SWITCH_LABEL,
+  IP_DETAIL_TITLE,
+  IP_LINK_HINT,
+  IP_UNCHECKED_TEXT,
   KEYS_TITLE,
   LOADING_TEXT,
   NO_ACCOUNT_TITLE,
-  ROW_OK_TEXT,
-  rowMenuLabel,
+  SEATS_FIGURE_HINT,
+  SEATS_FIGURE_TITLE,
+  SYNC_ACTION,
+  SYNC_LINK_HINT,
+  SYNC_SAVED_TEXT,
 } from "../../vault-client/directFeedCopy";
-import { useIpDialog } from "./ipDialog";
-import { MoreMenu } from "./MoreMenu";
-import { VaultDialog, type VaultDialogRequest } from "./VaultDialog";
 
-function AccountRow({ row, open }: { row: BrokerRow; open(request: VaultDialogRequest): void }) {
-  const shown = useAccountReveal((state) => isRevealed(state, row.rowId));
-  const toggleRow = useAccountReveal((state) => state.toggleRow);
-  const showIp = useIpDialog((state) => state.show);
-  const { keyId, problem } = row;
-  const manageKey = () => open({ kind: "key", broker: row.broker });
-  const fixes: Readonly<Record<RowFix, () => void>> = {
-    resume: () => keyId !== null && installedDirectControls()?.resume(keyId),
-    takeover: () => keyId !== null && installedDirectControls()?.takeover(keyId),
-    retry: () => keyId !== null && installedDirectControls()?.retry(keyId),
-    ip: showIp,
-    key: manageKey,
-  };
-  const fix = problem?.fix ?? null;
-  const tone = problem === null ? (row.state === "app_only" ? undefined : "mint") : row.disabled || fix === null ? undefined : "amber";
+function LinkRow({ opener, title, hint, value, onOpen }: { opener: string; title: string; hint: string; value: string | null; onOpen(): void }) {
   return (
-    <li className="flex min-h-11 items-center gap-2 border-b border-line py-1" data-testid="direct-key-row" data-state={row.state}>
-      <span aria-hidden="true" className="conn-dot" data-tone={tone} />
-      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
-        <span className="text-s text-text-3">{BROKER_GUIDE[row.broker].shortName}</span>
-        <span className="min-w-0 truncate text-m font-semibold">{row.alias}</span>
-        {row.account !== null && (
-          <span className="select-text font-mono text-s text-text-2" data-testid="direct-key-account">
-            {shown ? fullAccount(row.broker, row.account) : maskedAccount(row.account)}
-          </span>
-        )}
-        {row.appOrderOnly && <span className="text-s text-text-3">{APP_ORDER_TEXT}</span>}
-        {problem !== null ? (
-          <span className="text-s text-warning" data-testid="direct-key-state">
-            {problem.text}
-          </span>
-        ) : (
-          row.state === "active" && <span className="sr-only" data-testid="direct-key-state">{ROW_OK_TEXT}</span>
-        )}
+    <button type="button" className="bk-row bk-link" data-opens={opener} onClick={onOpen}>
+      <span className="bk-row-text">
+        <b>{title}</b>
+        <small>{hint}</small>
       </span>
-      {fix !== null && (
-        <button type="button" className="btn btn-sm flex-none phone:min-h-11" aria-label={`${row.alias} ${FIX_ACTION}`} onClick={fixes[fix]}>
-          {FIX_ACTION}
-        </button>
-      )}
-      <MoreMenu
-        label={rowMenuLabel(row.alias)}
-        switches={keyId === null ? [] : [{ label: KEY_SWITCH_LABEL, checked: row.disabled, onChange: (next) => (next ? installedDirectControls()?.keepOff(keyId) : installedDirectControls()?.resume(keyId)) }]}
-        actions={[
-          { label: KEY_MANAGE_ACTION, onSelect: manageKey },
-          ...(row.account === null ? [] : [{ label: shown ? ACCOUNT_HIDE_ACTION : ACCOUNT_SHOW_ACTION, onSelect: () => toggleRow(row.rowId) }]),
-        ]}
-      />
-    </li>
+      <span className="bk-row-value">
+        {value !== null && <span data-testid={`${opener}-value`}>{value}</span>}
+        <span aria-hidden="true" className="bk-chev">
+          <ChevronIcon size={16} />
+        </span>
+      </span>
+    </button>
   );
 }
 
-export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
+function BrokerLinks({ rows }: { rows: readonly BrokerRow[] }) {
+  const reveal = useAccountReveal();
+  const ip = useCheckedIp((state) => state.ip);
+  const savedVersion = useSyncSavedVersion();
+  const allShown = rows.every((row) => isRevealed(reveal, row.rowId));
+  return (
+    <div className="bk-rows" data-testid="direct-broker-links">
+      <LinkRow opener="ip" title={IP_DETAIL_TITLE} hint={IP_LINK_HINT} value={ip ?? IP_UNCHECKED_TEXT} onOpen={openIpDetail} />
+      <LinkRow opener="vault-sync" title={SYNC_ACTION} hint={SYNC_LINK_HINT} value={savedVersion === null ? null : SYNC_SAVED_TEXT} onOpen={() => openSystemSettings({ kind: "vault-sync" })} />
+      <Switch className="bk-row" label={ACCOUNT_SHOW_ACTION} checked={allShown} onChange={reveal.setAll} />
+    </div>
+  );
+}
+
+function SeatsHead({ total, action }: { total: number; action: { label: string; onClick(): void; opener?: string } | null }) {
+  return (
+    <div className="bk-lanes-top">
+      <span className="bk-num" data-off={total === 0 ? "" : undefined} data-testid="direct-seat-total">
+        {total}
+      </span>
+      <span className="bk-lanes-title">
+        <b>{SEATS_FIGURE_TITLE}</b>
+        <small>{SEATS_FIGURE_HINT}</small>
+      </span>
+      {action !== null && (
+        <button type="button" className="btn-primary bk-lanes-add" data-opens={action.opener} onClick={action.onClick}>
+          <PlusIcon />
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function DirectKeysPanel() {
   const enabled = readDirectEnabled();
   const rows = useBrokerRows();
+  const total = useSeatTotal();
   const engine = useKeyPresenceStore((state) => state.engine);
   const closeDialog = useSelectionStore((state) => state.closeDialog);
-  const [request, setRequest] = useState<VaultDialogRequest | null>(null);
   if (!enabled) return null;
 
   const launchWizard = () => {
     closeDialog();
     openKeyWizard();
   };
+  const connect = { label: CONNECT_ACCOUNT_ACTION, onClick: () => openSystemSettings({ kind: "account-add" }), opener: detailOpenerKey({ kind: "account-add" }) };
 
   return (
-    <section aria-label={KEYS_TITLE} className="flex flex-col" data-testid="direct-keys">
-      {engine === "unavailable" && <p role="alert" className="text-m text-danger">{ENGINE_UNAVAILABLE_TEXT}</p>}
+    <section aria-label={KEYS_TITLE} className="bk-stack" data-testid="direct-keys">
+      {engine === "unavailable" && <Notice tone="danger">{ENGINE_UNAVAILABLE_TEXT}</Notice>}
       {rows.length > 0 ? (
         <>
-          <ul className="flex flex-col">
-            {rows.map((row) => (
-              <AccountRow key={row.rowId} row={row} open={setRequest} />
-            ))}
-          </ul>
-          <button type="button" className="btn-ghost mt-1 flex min-h-11 items-center gap-1 self-start" onClick={() => setRequest({ kind: "add" })}>
-            <PlusIcon />
-            {CONNECT_ACCOUNT_ACTION}
-          </button>
+          <div className="bk-fig bk-lanes">
+            <SeatsHead total={total} action={connect} />
+            <ul className="bk-lane-list">
+              {rows.map((row) => (
+                <AccountLane key={row.rowId} row={row} />
+              ))}
+            </ul>
+          </div>
+          <BrokerLinks rows={rows} />
         </>
       ) : engine === "starting" ? (
-        <p role="status" className="text-m text-text-3">{LOADING_TEXT}</p>
+        <div className="bk-fig bk-lanes">
+          <p role="status" className="bk-lanes-top text-m text-text-3">
+            {LOADING_TEXT}
+          </p>
+        </div>
       ) : (
-        <EmptyState title={NO_ACCOUNT_TITLE} action={CONNECT_ACCOUNT_ACTION} onAction={launchWizard} />
+        <div className="bk-fig bk-lanes">
+          <SeatsHead total={0} action={{ label: CONNECT_ACCOUNT_ACTION, onClick: launchWizard }} />
+          <p className="bk-lanes-empty text-m text-text-2">{NO_ACCOUNT_TITLE}</p>
+        </div>
       )}
-      {request !== null && <VaultDialog vault={vault} request={request} onClose={() => setRequest(null)} />}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import type { VaultCommand, VaultReply, VaultStatus } from "../vault/protocol";
+import { isVaultHeight, type VaultCommand, type VaultReply, type VaultStatus, type VaultTheme } from "../vault/protocol";
 
 type Answer = Extract<VaultReply, { type: "result" | "failed" | "sync_sealed" }>;
 
@@ -6,18 +6,28 @@ type IpAnswer = Extract<VaultReply, { type: "public_ip" | "failed" }>;
 
 type Pending = (reply: VaultReply) => void;
 
+type KeyChangeWatcher = (status: VaultStatus, elsewhere: boolean) => void;
+
+type RequestCommand = Exclude<VaultCommand, { type: "public_ip" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never;
+
+type ViewRequest = Extract<RequestCommand, { type: "view" }>;
+
 export interface VaultWindow {
   postMessage(message: unknown, targetOrigin: string): void;
 }
 
 export class VaultClient {
   private next = 1;
+  private theme: VaultTheme | null = null;
+  private lastView: ViewRequest | null = null;
   private readonly pending = new Map<number, Pending>();
   private readonly readyWatchers = new Set<(status: VaultStatus) => void>();
-  private readonly keyRemovedWatchers = new Set<(status: VaultStatus) => void>();
-  private readonly keySavedWatchers = new Set<(status: VaultStatus) => void>();
+  private readonly keyRemovedWatchers = new Set<KeyChangeWatcher>();
+  private readonly keySavedWatchers = new Set<KeyChangeWatcher>();
   private readonly unavailableWatchers = new Set<() => void>();
   private readonly promptWatchers = new Set<(open: boolean) => void>();
+  private readonly escapeWatchers = new Set<() => void>();
+  private readonly heightWatchers = new Set<(px: number) => void>();
 
   constructor(
     private readonly target: () => VaultWindow | null,
@@ -39,7 +49,17 @@ export class VaultClient {
     }
     if (reply.type === "changed") {
       const watchers = reply.reason === "key_saved" ? this.keySavedWatchers : this.keyRemovedWatchers;
-      for (const watcher of watchers) watcher(reply.status);
+      for (const watcher of watchers) watcher(reply.status, reply.elsewhere === true);
+      return;
+    }
+    if (reply.type === "height") {
+      if (isVaultHeight(reply.px)) {
+        for (const watcher of this.heightWatchers) watcher(reply.px);
+      }
+      return;
+    }
+    if (reply.type === "escape") {
+      for (const watcher of this.escapeWatchers) watcher();
       return;
     }
     if (reply.type === "prompt") {
@@ -55,12 +75,12 @@ export class VaultClient {
     pending(reply);
   }
 
-  onKeyRemoved(watcher: (status: VaultStatus) => void): () => void {
+  onKeyRemoved(watcher: KeyChangeWatcher): () => void {
     this.keyRemovedWatchers.add(watcher);
     return () => this.keyRemovedWatchers.delete(watcher);
   }
 
-  onKeySaved(watcher: (status: VaultStatus) => void): () => void {
+  onKeySaved(watcher: KeyChangeWatcher): () => void {
     this.keySavedWatchers.add(watcher);
     return () => this.keySavedWatchers.delete(watcher);
   }
@@ -80,8 +100,26 @@ export class VaultClient {
     return () => this.promptWatchers.delete(watcher);
   }
 
-  request(command: Exclude<VaultCommand, { type: "public_ip" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
-    return this.send(command) as Promise<Answer>;
+  onEscape(watcher: () => void): () => void {
+    this.escapeWatchers.add(watcher);
+    return () => this.escapeWatchers.delete(watcher);
+  }
+
+  onHeight(watcher: (px: number) => void): () => void {
+    this.heightWatchers.add(watcher);
+    return () => this.heightWatchers.delete(watcher);
+  }
+
+  setTheme(theme: VaultTheme): void {
+    if (theme === this.theme) return;
+    this.theme = theme;
+    if (this.lastView) void this.request(this.lastView).catch(() => undefined);
+  }
+
+  request(command: RequestCommand): Promise<Answer> {
+    if (command.type !== "view") return this.send(command) as Promise<Answer>;
+    this.lastView = command;
+    return this.send(this.theme ? { ...command, theme: this.theme } : command) as Promise<Answer>;
   }
 
   requestPublicIp(): Promise<IpAnswer> {

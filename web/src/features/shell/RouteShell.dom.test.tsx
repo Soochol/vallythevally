@@ -13,7 +13,6 @@ import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { useIpDialog } from "../direct-feed/ipDialog";
 import { LandingBar } from "../landing/LandingBar";
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { RouteShell } from "./RouteShell";
@@ -74,23 +73,16 @@ beforeEach(() => {
   usePersistStore.setState({ phase: { kind: "restoring" } });
   useSelectionStore.setState({ dialog: null, toast: null });
   useWizardStore.setState({ open: false });
-  useIpDialog.getState().hide();
 });
 
 resetDomAfterEach();
 
-test("시스템 설정 청크가 IP 창보다 늦게 열려도 IP 창이 설정 창 위에 겹치고 포커스를 지킨다", async () => {
+test("시스템 설정 청크가 늦게 와도 IP 상세는 설정 창 하나 안에 열리고 초점은 제목에 둔다", async () => {
   stubWizardEndpoints();
   let releaseSettings!: () => void;
   settingsGate.wait = new Promise<void>((resolve) => {
     releaseSettings = resolve;
   });
-  const shown: string[] = [];
-  const baseShowPopover = HTMLElement.prototype.showPopover;
-  HTMLElement.prototype.showPopover = function () {
-    baseShowPopover.call(this);
-    shown.push(this.querySelector("h2")?.textContent ?? "");
-  };
   try {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
@@ -105,11 +97,9 @@ test("시스템 설정 청크가 IP 창보다 늦게 열려도 IP 창이 설정 
     );
 
     await act(async () => {
-      useIpDialog.getState().show();
-      useSelectionStore.getState().openSystemSettings("kiwoom");
+      useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "ip" } });
     });
-    expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
-    expect(screen.queryByRole("dialog", { name: "이 PC IP 확인" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     settingsGate.wait = null;
     await act(async () => {
@@ -117,26 +107,19 @@ test("시스템 설정 청크가 IP 창보다 늦게 열려도 IP 창이 설정 
     });
 
     const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" });
-    const ipDialog = await screen.findByRole("dialog", { name: "이 PC IP 확인" });
+    const title = await within(settingsDialog).findByRole("heading", { name: "이 PC의 IP" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(settingsDialog.parentElement!.hasAttribute("data-nested")).toBe(false);
-    expect(ipDialog.parentElement!.hasAttribute("data-nested")).toBe(true);
-    expect(shown).toEqual(["시스템 설정", "이 PC IP 확인"]);
-    expect(settingsDialog.contains(document.activeElement)).toBe(false);
-    expect(ipDialog.contains(document.activeElement)).toBe(true);
-
-    fireEvent.click(within(ipDialog).getByRole("button", { name: "닫기" }));
-    expect(screen.queryByRole("dialog", { name: "이 PC IP 확인" })).toBeNull();
-    expect(settingsDialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(title);
     queryClient.clear();
   } finally {
     settingsGate.wait = null;
-    HTMLElement.prototype.showPopover = baseShowPopover;
   }
 });
 
 test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활성이고 RouteShell이 시스템 설정 창을 열지 않는다", async () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: null } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "home" } } });
   const ref = createRef<HTMLButtonElement>();
   const wrap = (overlaysEnabled: boolean, restoring: boolean) => (
     <QueryClientProvider client={queryClient}>
@@ -233,7 +216,7 @@ test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마�
   queryClient.clear();
 });
 
-test("IP 창은 설정 창 없이도 뜨고, 설정 창과 함께 열면 그 위에 겹치며, 닫으면 다시 저절로 뜨지 않는다", async () => {
+test("IP 상세를 닫으면 다시 저절로 뜨지 않는다", async () => {
   stubWizardEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
@@ -246,27 +229,14 @@ test("IP 창은 설정 창 없이도 뜨고, 설정 창과 함께 열면 그 위
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  const ipDialog = () => screen.queryByRole("dialog", { name: "이 PC IP 확인" });
 
-  act(() => useIpDialog.getState().show());
-  await screen.findByRole("dialog", { name: "이 PC IP 확인" });
-  expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
-  act(() => useIpDialog.getState().hide());
-
-  act(() => {
-    useIpDialog.getState().show();
-    useSelectionStore.getState().openSystemSettings("kiwoom");
-  });
+  act(() => useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "ip" } }));
   const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" });
-  const nestedIpDialog = await screen.findByRole("dialog", { name: "이 PC IP 확인" });
-  expect(nestedIpDialog.parentElement!.hasAttribute("data-nested")).toBe(true);
-  expect(settingsDialog.contains(document.activeElement)).toBe(false);
-  expect(nestedIpDialog.contains(document.activeElement)).toBe(true);
-  fireEvent.click(within(nestedIpDialog).getByRole("button", { name: "닫기" }));
-  expect(ipDialog()).toBeNull();
-  expect(settingsDialog.contains(document.activeElement)).toBe(true);
-  act(() => useSelectionStore.getState().closeDialog());
-  act(() => useSelectionStore.getState().openSystemSettings("kiwoom"));
-  expect(ipDialog()).toBeNull();
+  expect(within(settingsDialog).getByRole("heading", { name: "이 PC의 IP" })).toBeTruthy();
+  fireEvent.click(within(settingsDialog).getAllByRole("button", { name: "닫기" }).at(-1)!);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  act(() => useSelectionStore.getState().openSystemSettings({ at: "menu", menu: "kiwoom" }));
+  const reopened = await screen.findByRole("dialog", { name: "시스템 설정" });
+  expect(within(reopened).queryByRole("heading", { name: "이 PC의 IP" })).toBeNull();
   queryClient.clear();
 });

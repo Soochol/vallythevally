@@ -170,7 +170,7 @@ test("랜딩 오른쪽 위 설정 메뉴에서 단축키와 시스템 설정이 
   await expect(hotkeys).toHaveCount(0);
 
   await avatar.click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "일반 · 화면 설정" }).click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "화면 설정" }).click();
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(settings).toBeVisible();
   await page.keyboard.press("Escape");
@@ -335,7 +335,7 @@ test("레일 버튼과 계정 메뉴와 시스템 설정의 색상 모드가 서
   await page.keyboard.press("Escape");
 
   await openSystemSettings(page);
-  await settings.getByRole("tab", { name: /^일반/ }).click();
+  await settings.getByRole("tab", { name: /^화면/ }).click();
   await expect(setting("다크")).toHaveAttribute("aria-checked", "true");
   await setting("화이트").click();
   await expect(rail(page).locator(".page-rail-theme")).toHaveText("다크");
@@ -347,7 +347,7 @@ test("레일 버튼과 계정 메뉴와 시스템 설정의 색상 모드가 서
   await page.keyboard.press("Escape");
   await themeToggle(page).click();
   await openSystemSettings(page);
-  await settings.getByRole("tab", { name: /^일반/ }).click();
+  await settings.getByRole("tab", { name: /^화면/ }).click();
   await expect(setting("다크")).toHaveAttribute("aria-checked", "true");
 });
 

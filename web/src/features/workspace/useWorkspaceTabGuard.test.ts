@@ -167,7 +167,7 @@ test("실제 스토어 상태와 대화상자 조상·휴대폰 폭에서 sceneO
   const button = new FakeElement();
   expect(shouldBlockWorkspaceTab(press("Tab"), workspaceTabScene({ target: button as unknown as EventTarget }))).toBe(true);
 
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "kiwoom" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "kiwoom" } } });
   expect(shouldBlockWorkspaceTab(press("Tab"), workspaceTabScene({ target: button as unknown as EventTarget }))).toBe(false);
   useSelectionStore.setState({ dialog: null });
 

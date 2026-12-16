@@ -4,7 +4,7 @@ export type MenuGroup = (typeof MENU_GROUPS)[number];
 
 export const SYSTEM_MENUS = [
   { id: "kiwoom", label: "증권사 · 계좌", ready: true, group: "연결" },
-  { id: "general", label: "일반", ready: true, group: "화면" },
+  { id: "general", label: "화면", ready: true, group: "화면" },
   { id: "hotkeys", label: "단축키", ready: true, group: "화면" },
   { id: "data", label: "데이터 · 저장소", ready: true, group: "서버·계정" },
   { id: "collector", label: "수집 현황판", ready: true, group: "서버·계정" },
@@ -22,8 +22,8 @@ export const FIRST_MENU: SystemMenuId = "kiwoom";
 
 export const shortcutMenu = (publicMode: boolean): SystemMenuId => (publicMode ? "general" : FIRST_MENU);
 
-export function menuAfterKey(current: SystemMenuId, key: string, menus: readonly SystemMenu[] = visibleMenus(false)): SystemMenuId | null {
-  const selectable = menus.filter((m) => m.ready).map((m) => m.id as SystemMenuId);
+export function menuAfterKey(current: SystemMenuId, key: string, menus: readonly { readonly id: SystemMenuId; readonly ready: boolean }[] = visibleMenus(false)): SystemMenuId | null {
+  const selectable = menus.filter((m) => m.ready).map((m) => m.id);
   const at = selectable.indexOf(current);
   switch (key) {
     case "ArrowDown":

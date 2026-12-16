@@ -126,7 +126,7 @@ test.describe("이 PC 설정", () => {
     await expect(accounts(page)).toContainText("키를 더하려면 계좌를 더하고 그 계좌의 키를 등록하세요");
     await expandKey(page, "주계좌");
     await accounts(page).getByRole("button", { name: "이 키 쓰지 않기" }).click();
-    await page.getByRole("dialog", { name: "‘주계좌’ 키를 이 PC에서 쓰지 않습니다" }).getByRole("button", { name: "쓰지 않기" }).click();
+    await page.getByRole("alertdialog", { name: "‘주계좌’ 키를 이 PC에서 쓰지 않습니다" }).getByRole("button", { name: "쓰지 않기" }).click();
     await expect(panel(page).getByTestId("market-key-line")).toContainText("보조");
     await expect(keyRows(page).filter({ hasText: "주계좌" })).toContainText("이 PC에서 쓰지 않음");
     expect(disabledCalls).toEqual([{ disabled: true }]);

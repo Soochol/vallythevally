@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { DialogFrame } from "../../ui/DialogParts";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 interface Request { text: string; detail: readonly string[]; action: string; danger: boolean; complete(confirmed: boolean): void }
 interface ConfirmOptions { action?: string; danger?: boolean; detail?: readonly string[] }
 const useConfirmation = create<{ request: Request | null }>(() => ({ request: null }));
@@ -11,9 +11,7 @@ export function ConfirmHost() {
   const request = useConfirmation((s) => s.request);
   if (!request) return null;
   const close = (confirmed: boolean) => { useConfirmation.setState({ request: null }); request.complete(confirmed); };
-  return <DialogFrame labelledBy="confirm-title" width="w-[min(420px,calc(100vw-32px))]" size="compact" onClose={() => close(false)}>
-    <div className="ui-dialog-head"><h2 id="confirm-title">{request.text}</h2></div>
+  return <ConfirmDialog title={request.text} confirmLabel={request.action} tone={request.danger ? "danger" : "primary"} onConfirm={() => close(true)} onCancel={() => close(false)}>
     {request.detail.length > 0 && <ul className="ui-confirm-detail">{request.detail.map((line, index) => <li key={index}>{line}</li>)}</ul>}
-    <div className="ui-dialog-foot justify-end"><button autoFocus type="button" className="btn" onClick={() => close(false)}>취소</button><button type="button" className={request.danger ? "btn-danger" : "btn-primary"} onClick={() => close(true)}>{request.action}</button></div>
-  </DialogFrame>;
+  </ConfirmDialog>;
 }

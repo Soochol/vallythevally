@@ -106,7 +106,7 @@ function PublicVaultWizard({
     };
   }, []);
 
-  const { frameRef, client, status: vaultStatus, setStatus: setVaultStatus, promptOpen } = useVaultFrame(vault.origin, {
+  const { frameRef, client, status: vaultStatus, setStatus: setVaultStatus, promptOpen, heightPx } = useVaultFrame(vault.origin, {
     onReady: (status) => {
       if (initialized.current) return;
       initialized.current = true;
@@ -373,7 +373,7 @@ function PublicVaultWizard({
         )}
 
         <SecureKeyFrame origin={vault.origin} place={place} visible={showVaultFrame} below={step === "connect"}>
-          <VaultFrame frameRef={frameRef} src={vault.url} className="h-96 w-full rounded-s bg-surface phone:h-[27rem]" />
+          <VaultFrame frameRef={frameRef} src={vault.url} heightPx={heightPx} />
         </SecureKeyFrame>
 
         {step === "connect" && (

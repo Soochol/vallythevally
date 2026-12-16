@@ -102,11 +102,11 @@ test("공개 모드 시스템 설정 대화상자는 수집 현황판 메뉴를 
   await page.goto("/");
 
   await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /일반 · 화면 설정/ }).click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /화면 설정/ }).click();
 
   const dialog = page.getByRole("dialog", { name: "시스템 설정" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("tab", { name: "일반" })).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: "화면" })).toBeVisible();
   await expect(dialog.getByRole("tab", { name: "수집 현황판" })).toHaveCount(0);
   expect(scenario.requests.filter((req) => new URL(req.url()).pathname === "/api/collector/access")).toEqual([]);
 });

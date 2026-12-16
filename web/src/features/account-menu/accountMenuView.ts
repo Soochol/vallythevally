@@ -53,7 +53,7 @@ export interface AccountMenuInput {
 const ITEMS: Record<AccountMenuItemId, AccountMenuItem> = {
   account: { id: "account", label: "계정 설정", menu: "account", hint: null },
   kiwoom: { id: "kiwoom", label: "증권사 · 계좌", menu: "kiwoom", hint: null },
-  general: { id: "general", label: "일반 · 화면 설정", menu: "general", hint: null },
+  general: { id: "general", label: "화면 설정", menu: "general", hint: null },
 };
 
 const withSettingsKey = (items: readonly AccountMenuItem[], settingsKey: string | null, publicMode: boolean): readonly AccountMenuItem[] =>

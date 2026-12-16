@@ -50,8 +50,8 @@ export function DensitySlider({ label, value, valueText, marked, ticksTestId, on
         />
       </div>
       <div className="ui-density-ends" aria-hidden="true">
-        <span>촘촘</span>
-        <span>여유</span>
+        <span>최대 밀집</span>
+        <span>최대 여유</span>
       </div>
     </div>
   );

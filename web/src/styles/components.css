@@ -119,7 +119,11 @@
   .ui-toast-text { flex:1; min-width:0; overflow-wrap:anywhere; }
   .ui-toast .ui-toast-close { flex:none; width:var(--ctl-s); height:var(--ctl-s); }
 
-  .ui-confirm-detail { display:grid; gap:var(--size-4); margin:0; padding:0 var(--size-16) var(--size-8) var(--size-32); list-style:disc; color:var(--text-2); font-size:var(--fs-b); }
+  .ui-confirm { display:flex; flex-direction:column; min-height:0; overflow-y:auto; gap:var(--s3); padding:var(--s5); font-size:var(--fs-b); word-break:keep-all; overflow-wrap:break-word; }
+  .ui-confirm-title { margin:0; font-size:var(--fs-h); font-weight:600; line-height:1.3; }
+  .ui-confirm-body { display:flex; flex-direction:column; gap:var(--s3); color:var(--text-2); }
+  .ui-confirm-actions { display:flex; align-items:center; justify-content:flex-end; gap:var(--s2); }
+  .ui-confirm-detail { display:grid; gap:var(--s0); margin:0; padding:0 0 0 var(--s5); list-style:disc; color:var(--text-2); font-size:var(--fs-b); }
 
   .ui-live-status { display:flex; flex:0 1 auto; align-items:center; justify-content:flex-end; gap:var(--size-6); min-width:0; overflow:hidden; font-size:var(--fs-s); color:var(--text-3); font-variant-numeric:tabular-nums; white-space:nowrap; }
   .ui-live-dot { flex:none; width:var(--size-8); height:var(--size-8); border-radius:var(--r-pill); background:var(--text-3); }
