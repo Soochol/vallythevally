@@ -6,6 +6,8 @@ type IpAnswer = Extract<VaultReply, { type: "public_ip" | "failed" }>;
 
 type Pending = (reply: VaultReply) => void;
 
+type KeyChangeWatcher = (status: VaultStatus, elsewhere: boolean) => void;
+
 type RequestCommand = Exclude<VaultCommand, { type: "public_ip" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never;
 
 type ViewRequest = Extract<RequestCommand, { type: "view" }>;
@@ -20,8 +22,8 @@ export class VaultClient {
   private lastView: ViewRequest | null = null;
   private readonly pending = new Map<number, Pending>();
   private readonly readyWatchers = new Set<(status: VaultStatus) => void>();
-  private readonly keyRemovedWatchers = new Set<(status: VaultStatus) => void>();
-  private readonly keySavedWatchers = new Set<(status: VaultStatus) => void>();
+  private readonly keyRemovedWatchers = new Set<KeyChangeWatcher>();
+  private readonly keySavedWatchers = new Set<KeyChangeWatcher>();
   private readonly unavailableWatchers = new Set<() => void>();
   private readonly promptWatchers = new Set<(open: boolean) => void>();
   private readonly heightWatchers = new Set<(px: number) => void>();
@@ -46,7 +48,7 @@ export class VaultClient {
     }
     if (reply.type === "changed") {
       const watchers = reply.reason === "key_saved" ? this.keySavedWatchers : this.keyRemovedWatchers;
-      for (const watcher of watchers) watcher(reply.status);
+      for (const watcher of watchers) watcher(reply.status, reply.elsewhere === true);
       return;
     }
     if (reply.type === "height") {
@@ -68,12 +70,12 @@ export class VaultClient {
     pending(reply);
   }
 
-  onKeyRemoved(watcher: (status: VaultStatus) => void): () => void {
+  onKeyRemoved(watcher: KeyChangeWatcher): () => void {
     this.keyRemovedWatchers.add(watcher);
     return () => this.keyRemovedWatchers.delete(watcher);
   }
 
-  onKeySaved(watcher: (status: VaultStatus) => void): () => void {
+  onKeySaved(watcher: KeyChangeWatcher): () => void {
     this.keySavedWatchers.add(watcher);
     return () => this.keySavedWatchers.delete(watcher);
   }

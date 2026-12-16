@@ -21,17 +21,17 @@ test("금고 응답은 금고 출처와 그 창에서 온 것만 받는다", asy
   expect(ready).toEqual([STATUS]);
 });
 
-test("changed 이벤트는 reason에 따라 key_saved와 key_removed 구독자를 갈라 부른다", () => {
+test("changed 이벤트는 reason에 따라 key_saved와 key_removed 구독자를 갈라 부르고 다른 곳에서 바뀐 것인지 알린다", () => {
   const vault: VaultWindow = { postMessage: () => {} };
   const client = new VaultClient(() => vault, ORIGIN);
-  const saved: number[] = [];
-  const removed: number[] = [];
-  client.onKeySaved((status) => saved.push(status.keys));
-  client.onKeyRemoved((status) => removed.push(status.keys));
+  const saved: unknown[] = [];
+  const removed: unknown[] = [];
+  client.onKeySaved((status, elsewhere) => saved.push([status.keys, elsewhere]));
+  client.onKeyRemoved((status, elsewhere) => removed.push([status.keys, elsewhere]));
   client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "changed", reason: "key_saved", status: { ...STATUS, keys: 2 } } });
-  client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "changed", reason: "key_removed", status: { ...STATUS, keys: 1 } } });
-  expect(saved).toEqual([2]);
-  expect(removed).toEqual([1]);
+  client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "changed", reason: "key_removed", status: { ...STATUS, keys: 1 }, elsewhere: true } });
+  expect(saved).toEqual([[2, false]]);
+  expect(removed).toEqual([[1, true]]);
 });
 
 test("금고 주소는 https이거나 loopback의 http만 받는다", () => {

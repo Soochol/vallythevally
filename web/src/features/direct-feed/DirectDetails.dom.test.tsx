@@ -146,6 +146,20 @@ test("계좌 상세는 금고에 그 키 하나만 부탁하고, 바꾸거나 �
   }
 });
 
+test("상세를 보는 동안 다른 탭이 키를 바꾸거나 지워도 화면을 닫거나 이 화면의 결과로 알리지 않는다", () => {
+  for (const detail of [{ kind: "account-add" }, { kind: "account", keyId: A }] as const) {
+    const opened = { at: "detail", detail } as const;
+    useSelectionStore.setState({ dialog: { kind: "system-settings", place: opened }, toasts: [], toast: null });
+    const view = renderWithProviders(detail.kind === "account" ? <AccountDetail vault={VAULT} keyId={A} /> : <AccountAddDetail vault={VAULT} />);
+    const vault = attachFakeVault(view.container);
+    vault.deliver({ type: "ready", status: STATUS });
+    for (const reason of ["key_saved", "key_removed"] as const) vault.deliver({ type: "changed", reason, status: STATUS, elsewhere: true });
+    expect(place()).toEqual(opened);
+    expect(useSelectionStore.getState().toasts).toEqual([]);
+    view.unmount();
+  }
+});
+
 test("계좌 상세를 보는 동안 다른 곳에서 그 키가 사라지면 빈 화면 대신 증권사 · 계좌로 돌아간다", () => {
   renderWithProviders(<AccountDetail vault={VAULT} keyId={A} />);
   act(() => state().receiveKeys([{ id: A, broker: "kiwoom", alias: "주계좌" }]));

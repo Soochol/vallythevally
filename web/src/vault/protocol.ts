@@ -103,7 +103,7 @@ export type VaultChangeReason = "key_removed" | "key_saved";
 
 export type VaultReply =
   | { readonly type: "ready"; readonly status: VaultStatus }
-  | { readonly type: "changed"; readonly reason: VaultChangeReason; readonly status: VaultStatus }
+  | { readonly type: "changed"; readonly reason: VaultChangeReason; readonly status: VaultStatus; readonly elsewhere?: true }
   | { readonly type: "prompt"; readonly open: boolean }
   | { readonly type: "height"; readonly px: number }
   | { readonly type: "unavailable" }

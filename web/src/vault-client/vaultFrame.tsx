@@ -37,13 +37,13 @@ export function useVaultFrame(origin: string, events: VaultFrameEvents = {}) {
         latest.current.onReady?.(next);
       }),
       client.onUnavailable(() => setUnavailable(true)),
-      client.onKeySaved((next) => {
+      client.onKeySaved((next, elsewhere) => {
         setStatus(next);
-        latest.current.onKeySaved?.(next);
+        if (!elsewhere) latest.current.onKeySaved?.(next);
       }),
-      client.onKeyRemoved((next) => {
+      client.onKeyRemoved((next, elsewhere) => {
         setStatus(next);
-        latest.current.onKeyRemoved?.(next);
+        if (!elsewhere) latest.current.onKeyRemoved?.(next);
       }),
       client.onPrompt(setPromptOpen),
       client.onHeight((px) => setHeightPx(px > 0 ? px : null)),

@@ -240,9 +240,9 @@ test.describe("390×844 폰 셸", () => {
     await expect(screenDialog).toBeVisible();
     await screenDialog.getByRole("button", { name: "삭제", exact: true }).click();
 
-    const confirmDialog = page.getByRole("dialog").last();
+    const confirmDialog = page.getByRole("alertdialog");
     await expect(confirmDialog).toBeVisible();
-    const confirmBtnHeights = await confirmDialog.locator(".ui-dialog-foot button").evaluateAll((buttons) =>
+    const confirmBtnHeights = await confirmDialog.getByRole("button").evaluateAll((buttons) =>
       buttons.map((button) => Math.round(button.getBoundingClientRect().height)),
     );
     expect(confirmBtnHeights.length).toBeGreaterThanOrEqual(2);

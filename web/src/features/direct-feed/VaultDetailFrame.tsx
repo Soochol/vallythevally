@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { type FocusEvent, useEffect, useMemo } from "react";
 import { browserDeviceSigner } from "../../feed/ticket";
 import { isDesktopApp } from "../../shell";
 import type { VaultLocation } from "../../vault-client/config";
@@ -27,6 +27,11 @@ export function VaultDetailFrame({ vault, view, onKeySaved, onKeyRemoved }: Vaul
     void client.request(request).catch(() => undefined);
   }, [keyId, client, ready, view.kind]);
 
+  const keepFocusInDialog = (event: FocusEvent<HTMLElement>) => {
+    if (event.relatedTarget === null) event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
+    else frameRef.current?.focus();
+  };
+
   const frameShown = view.kind !== "sync" || promptOpen || failed;
   return (
     <div className="flex min-h-0 flex-col gap-3">
@@ -35,6 +40,7 @@ export function VaultDetailFrame({ vault, view, onKeySaved, onKeyRemoved }: Vaul
       <SecureKeyFrame origin={vault.origin} place={isDesktopApp() ? "이 앱" : "이 브라우저"} visible={frameShown} below={false}>
         <VaultFrame frameRef={frameRef} src={vault.url} heightPx={heightPx} />
       </SecureKeyFrame>
+      {frameShown && <span tabIndex={0} className="sr-only" onFocus={keepFocusInDialog} />}
     </div>
   );
 }

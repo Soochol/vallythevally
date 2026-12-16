@@ -70,6 +70,25 @@ test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("금고 칸의 마지막 단추에서 Tab을 눌러도 초점은 설정 창 안에 남는다", async ({ page, context, gateway, scenario }) => {
+  await showDirectMeta(context, gateway);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await seedVaultKeys(page, [KEY_ONE]);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await openSystemSettings(page);
+  await page.getByRole("button", { name: "계좌 연결" }).click();
+  const frame = await waitVaultFrame(dialog(page), "add");
+  await frame.getByRole("button", { name: "키 저장" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(dialog(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog(page).locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog(page).locator("iframe")).toBeFocused();
+});
+
 test("셋업 가져오기 상세는 파일을 고르면 열리고 데이터 메뉴로 돌아온다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/");

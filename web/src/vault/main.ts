@@ -117,7 +117,7 @@ export class Vault {
         }
         void this.refresh(false).then(() => {
           if (this.activeAccount === signal.account) {
-            this.reply({ type: "changed", reason: signal.reason, status: this.status() });
+            this.reply({ type: "changed", reason: signal.reason, status: this.status(), elsewhere: true });
           }
         });
       };
