@@ -8,7 +8,6 @@ import type { HubFeed } from "./client";
 import type { BarRoute, FeedRoute } from "./hubRoutes";
 import type { HubEvent, StreamRef, SubscribeOptions } from "./protocol";
 import { directBarRoute, directFeedRoute, directQuoteSource, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
-import { createLightMode, lightAwarePresence } from "./direct/lightMode";
 import { SeatWants, WANT_PRIORITY } from "./seats";
 import { EngineFeed } from "./direct/engineFeed";
 
@@ -390,30 +389,6 @@ describe("직결로 받는 종목의 당일요약", () => {
     r.clock.advance(UPGRADE_HYSTERESIS_MS);
     r.clock.advance(HANDOVER_MAX_MS);
     expect(refreshMs(summaryOf(symbol))).toBe(DAY_SUMMARY_DIRECT_REFRESH_MS);
-  });
-});
-
-describe("가벼운 모드", () => {
-  const memory = () => {
-    const values = new Map<string, string>();
-    return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value), removeItem: (key: string) => void values.delete(key) };
-  };
-
-  test("켜면 직결을 끊고 대체로 가며, 끄면 5초 히스테리시스 뒤 직결로 돌아온다", () => {
-    const r = rig();
-    const light = createLightMode(memory());
-    const engine: DirectEngine = { ...r.engine, presence: lightAwarePresence(r.presence, light) };
-    r.presence.set(["005930"]);
-    const route = directFeedRoute(engine, { handles: () => true, subscribe: (request, _sub, handler) => { const sub = { request, handler, stopped: false }; r.fallbackFeeds.push(sub); return () => (sub.stopped = true); } }, r.clock.deps);
-    route.subscribe({ symbol: "005930", kind: "book" }, "s1", () => undefined);
-    expect(r.engineSubs).toHaveLength(2);
-    light.set(true);
-    expect(r.fallbackFeeds).toHaveLength(1);
-    r.clock.advance(HANDOVER_MAX_MS);
-    expect(r.engineSubs.every((sub) => sub.stopped)).toBe(true);
-    light.set(false);
-    r.clock.advance(UPGRADE_HYSTERESIS_MS);
-    expect(r.engineSubs.filter((sub) => !sub.stopped).length).toBeGreaterThan(0);
   });
 });
 

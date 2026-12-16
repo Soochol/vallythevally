@@ -499,6 +499,7 @@ test("답을 못 받은 신규를 다시 보내는 동안 또 누른 신규는 �
   expect(fresh).not.toBe(first);
 });
 
+const DIRECT_DAY_SUMMARY_REFRESH_MS = 60_000;
 const daySummaryRequests = (scenario: Scenario, symbol: string) => scenario.requests.filter((r) => new URL(r.url()).pathname === `/api/symbols/${symbol}/day-summary`).length;
 const quotesRequests = (scenario: Scenario, symbol: string) => scenario.requests.filter((r) => {
   const url = new URL(r.url());
@@ -512,7 +513,7 @@ test("종목을 바꾸면 호가주문창의 당일 요약 조회는 한 번이�
   await expect(win(page)).toHaveAttribute("data-symbol", "000660");
   await pollSaved(() => daySummaryRequests(scenario, "000660")).toBe(1);
   expect(quotesRequests(scenario, "000660")).toBe(0);
-  await page.clock.fastForward(5_000);
+  await page.clock.fastForward(DIRECT_DAY_SUMMARY_REFRESH_MS);
   await pollSaved(() => daySummaryRequests(scenario, "000660")).toBe(2);
   expect(quotesRequests(scenario, "000660")).toBe(0);
 });

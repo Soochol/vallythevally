@@ -68,6 +68,8 @@ async function readVaultAsset(file: string): Promise<Buffer> {
   return body;
 }
 
+const shiftedClockScript = (offsetMs: number): string => `{ const realNow = Date.now.bind(Date); Date.now = () => realNow() + (${offsetMs}); }\n`;
+
 export interface BrokerEndpoints {
   readonly restUrl: string;
   readonly wsUrl: string;
@@ -89,6 +91,7 @@ export class SyntheticGateway {
   readonly gatewayRequests: string[] = [];
   direct = true;
   brokerEndpoints: BrokerEndpoints | null = null;
+  engineClockOffsetMs = 0;
   readonly sessionOrigins: (string | undefined)[] = [];
   readonly blobRequests: { method: string; body: string }[] = [];
   blob: { blob: { version: number }; updatedAtMs: number } | null = null;
@@ -153,7 +156,10 @@ export class SyntheticGateway {
       pathname === "/vault.html"
         ? { ...cacheHeaders, "content-security-policy": csp, "origin-agent-cluster": "?1" }
         : { ...cacheHeaders, "content-security-policy": vaultWorkerContentSecurityPolicy(this.appOrigin, workerSources, variant) };
-    return route.fulfill({ status: 200, body: await readVaultAsset(file), contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
+    const asset = await readVaultAsset(file);
+    const shiftsClock = this.engineClockOffsetMs !== 0 && pathname.startsWith("/assets/worker-");
+    const body = shiftsClock ? Buffer.concat([Buffer.from(shiftedClockScript(this.engineClockOffsetMs)), asset]) : asset;
+    return route.fulfill({ status: 200, body, contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
   }
 
   otherDeviceDownloadAtMs: number | null = null;

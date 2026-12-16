@@ -1,7 +1,7 @@
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { usePublicMode } from "../../api/serverMode";
-import { useDirectUsable } from "../../stores/keyPresence";
+import { useDirectUsable, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { type RelayLimitReason, useRelayLimit } from "../../stores/relayLimits";
 import { useWatchQuote } from "../../stores/watchQuote";
@@ -28,10 +28,11 @@ export function useWatchRowLimit(code: SymbolCode): WatchRowLimit {
   const seatLimited = bookLimited || capLimited || (keyless && reason !== null);
   const regularClosed = useSymbolRegularClosed(seatLimited ? code : null);
   const limited = seatLimited && !regularClosed;
-  const directLimited = publicMode && directUsable;
-  const label = directLimited ? NO_REALTIME_SEAT_TEXT : NOT_REALTIME_TEXT;
-  const line = directLimited ? NO_REALTIME_SEAT_LINE : notRealtimeLine(reason);
+  const usesDirect = publicMode && directUsable;
+  const seatOverflowed = useKeyPresenceStore((state) => state.overflow.has(code)) && usesDirect;
+  const relayReason = usesDirect ? null : reason;
+  const label = seatOverflowed ? NO_REALTIME_SEAT_TEXT : NOT_REALTIME_TEXT;
+  const line = seatOverflowed ? NO_REALTIME_SEAT_LINE : notRealtimeLine(relayReason);
   const showBadge = publicMode && limited;
-  const badgeReason = directLimited ? undefined : (reason ?? undefined);
-  return { quote, limited, showBadge, label, line, badgeReason };
+  return { quote, limited, showBadge, label, line, badgeReason: relayReason ?? undefined };
 }

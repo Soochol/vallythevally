@@ -9,7 +9,6 @@ export interface MoreSwitch {
   readonly label: string;
   readonly checked: boolean;
   onChange(checked: boolean): void;
-  readonly testId?: string;
 }
 
 export interface MoreAction {
@@ -19,14 +18,14 @@ export interface MoreAction {
 
 const MENU_TEXT_INSET = "pl-[calc(var(--ctrl-pad-x)+var(--s4)+var(--ctrl-gap))] pr-[var(--ctrl-pad-x)]";
 
-export function MoreMenu({ label, switches = [], switchesFirst = false, actions }: { label: string; switches?: readonly MoreSwitch[]; switchesFirst?: boolean; actions: readonly MoreAction[] }) {
+export function MoreMenu({ label, switches = [], actions }: { label: string; switches?: readonly MoreSwitch[]; actions: readonly MoreAction[] }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const phone = useMediaQuery(PHONE_QUERY);
   const close = () => setOpen(false);
   const toggles = switches.map((entry) => (
-    <Switch key={entry.label} className={`min-h-[var(--ctrl-row)] phone:min-h-11 ${phone ? "px-[var(--ctrl-pad-x)]" : MENU_TEXT_INSET}`} label={entry.label} checked={entry.checked} onChange={entry.onChange} testId={entry.testId} />
+    <Switch key={entry.label} className={`min-h-[var(--ctrl-row)] phone:min-h-11 ${phone ? "px-[var(--ctrl-pad-x)]" : MENU_TEXT_INSET}`} label={entry.label} checked={entry.checked} onChange={entry.onChange} />
   ));
   const buttons = actions.map((action) => (
     <button key={action.label} type="button" className="ui-menu-item min-h-11" onClick={() => { close(); action.onSelect(); }}>
@@ -39,9 +38,7 @@ export function MoreMenu({ label, switches = [], switchesFirst = false, actions 
         <MoreIcon />
       </button>
       {open && !phone && (
-        <Menu label={label} root={trigger} onClose={close} header={switchesFirst ? toggles : undefined} items={actions.map((action) => ({ kind: "action", label: action.label, onSelect: action.onSelect }))}>
-          {switchesFirst ? null : toggles}
-        </Menu>
+        <Menu label={label} root={trigger} onClose={close} header={toggles} items={actions.map((action) => ({ kind: "action", label: action.label, onSelect: action.onSelect }))} />
       )}
       {open && phone && (
         <DialogFrame labelledBy={titleId} size="compact" solid width="w-full" onClose={close}>
@@ -49,8 +46,8 @@ export function MoreMenu({ label, switches = [], switchesFirst = false, actions 
             <h2 id={titleId}>{label}</h2>
           </div>
           <div className="flex flex-col gap-1 px-[var(--ui-dlg-pad)] pb-[var(--ui-dlg-pad)]">
-            {switchesFirst ? toggles : buttons}
-            {switchesFirst ? buttons : toggles}
+            {toggles}
+            {buttons}
           </div>
         </DialogFrame>
       )}
