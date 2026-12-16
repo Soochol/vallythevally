@@ -708,7 +708,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
                     data-watch-page={pageIndex}
                     data-visible-page={isVisiblePage ? "true" : undefined}
                     style={{ height: flowPlan.pageHeight }}
-                    className={`flex flex-none ${drag.active ? "" : "snap-start"} ${!isLastPage ? "border-b border-dashed border-line" : ""}`}
+                    className={`flex flex-none ${drag.active ? "" : "snap-start"} ${!isLastPage ? "border-b border-line-subtle" : ""}`}
                   >
                     {page.columns.map((cells, colIndex) => {
                       const tailKey = `${pageIndex}:${colIndex}`;
@@ -720,7 +720,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
                           key={colIndex}
                           data-watch-column={isVisiblePage ? colIndex : undefined}
                           data-watch-flow-column={colIndex}
-                          className={`flex min-w-0 flex-1 flex-col ${colIndex > 0 ? "border-l border-line" : ""}`}
+                          className={`flex min-w-0 flex-1 flex-col ${colIndex > 0 ? "border-l border-line-subtle" : ""}`}
                         >
                           {renderFlowColumnCells(cells, pageIndex, colIndex)}
                           {showTail && (

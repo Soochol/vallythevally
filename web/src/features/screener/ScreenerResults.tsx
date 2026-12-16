@@ -586,7 +586,7 @@ function ResultList({
         </div>
       )}
       {rows.length > 0 && (
-        <div className="flex min-h-[calc(var(--ctl-s)+4px)] flex-none items-center gap-[var(--ctrl-gap-s)] border-t border-line-subtle bg-bg px-[var(--win-pad-xs)] phone:h-auto phone:py-1">
+        <div className="flex min-h-[calc(var(--ctl-s)+4px)] flex-none items-center gap-[var(--ctrl-gap-s)] border-t border-line-subtle bg-surface px-[var(--win-pad-xs)] phone:h-auto phone:py-1">
           <label className="relative flex min-w-0 flex-1 items-center">
             <span className="pointer-events-none absolute left-2 text-text-3"><SearchIcon size={12} /></span>
             <input
