@@ -52,6 +52,7 @@ async function open(page: Page, scenario: Scenario, density: string) {
   const checkpoint = (minute: number) => ({ minute, open: null, high: null, low: null, close: null, volume: 0, cumVol: 0, cumVal: 0, cumBuyQty: 0, cumSellQty: 0, dayOpen: 70_000, dayHigh: 70_900, dayLow: 69_500, totalAsk: null, totalBid: null, programNetQty: null, programNetAmtMillion: null, singlePrice: false });
   scenario.reply((url) => url.pathname === "/api/bars", { body: { symbol: CODE, venue: "combined", period: "5m", bars: BARS, current: null, nextBefore: at(8, 25), seq: null } });
   scenario.reply("/api/book-replay/access", { body: { available: true } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/days`, { body: { symbol: CODE, days: [DAY.date] } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: DAY });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/meta`, { body: { symbol: CODE, date: "20261123", coverage: "collected", resolution: "minute", spanMinutes: 1, previousClose: 70_000, covered: DAY.covered, gapsMs: [], spans: [], minutes: [checkpoint(540), checkpoint(541)] } });
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, (windows) => [
