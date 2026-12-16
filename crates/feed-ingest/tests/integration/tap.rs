@@ -284,7 +284,7 @@ async fn a_demand_that_arrives_while_a_key_is_down_is_announced_at_once() {
 async fn demand_the_collector_does_not_carry_is_interrupted_and_leaving_demand_restores_the_hubs_memory() {
     let mut tap = start("extra", plan(&[("live-1", &["005930"])]));
     let (_listener, _stream) = tap.up("live-1").await;
-    let after_hours = DemandKey { symbol: code("005930"), channel: FeedChannel::AfterHours, venue: FeedVenue::Combined };
+    let after_hours = DemandKey { symbol: code("005930"), channel: FeedChannel::Whales, venue: FeedVenue::Combined };
     let uncollected = trades("035420");
     tap.demand(&[after_hours.clone(), uncollected.clone()]).await;
     let mut seen = BTreeSet::new();

@@ -144,12 +144,12 @@ fn symbols_are_registered_per_key_with_four_types_only_after_the_account_registr
     let second = rig.frame(2, REG_OK);
     let mut got = all_registered(&first, &[1, 2]);
     got.extend(all_registered(&second, &[1, 2]));
-    assert_eq!(got.len(), 8, "{got:?}");
+    assert_eq!(got.len(), 10, "{got:?}");
     for code in ["005930_AL", "000660_AL"] {
         let owners: std::collections::BTreeSet<u8> = got.iter().filter(|(_, _, item)| item == code).map(|(key, _, _)| *key).collect();
         let kinds: std::collections::BTreeSet<&str> = got.iter().filter(|(_, _, item)| item == code).map(|(_, kind, _)| kind.as_str()).collect();
         assert_eq!(owners.len(), 1, "{code}는 한 키만 받는다");
-        assert_eq!(kinds, ["0B", "0D", "0F", "0w"].into());
+        assert_eq!(kinds, ["0B", "0D", "0E", "0F", "0w"].into());
     }
 }
 
@@ -163,19 +163,19 @@ fn registrations_go_one_message_at_a_time_in_batches_of_fifty_and_removals_come_
     assert_eq!(sizes(&first), [50]);
     assert!(sizes(&rig.want(&symbols)).is_empty(), "응답 전에는 다음 글을 보내지 않는다");
     assert_eq!(sizes(&rig.frame(1, REG_OK)), [50]);
-    assert_eq!(sizes(&rig.frame(1, REG_OK)), [20]);
+    assert_eq!(sizes(&rig.frame(1, REG_OK)), [50]);
     assert!(sizes(&rig.frame(1, REG_OK)).is_empty());
     let moved = rig.want(&[31]);
     let removal = market_sends(&moved, 1);
     assert_eq!((removal[0]["trnm"].as_str(), removal[0]["data"][0]["type"][0].as_str()), (Some("REMOVE"), Some("0B")), "해지가 먼저다");
     assert_eq!(removal[0]["data"][0]["item"].as_array().unwrap().len(), 30);
-    for _ in 0..3 {
+    for _ in 0..4 {
         rig.frame(1, REMOVE_OK);
     }
     let added = rig.frame(1, REMOVE_OK);
     let reg = market_sends(&added, 1);
     assert_eq!(reg[0]["trnm"], "REG");
-    assert_eq!(registered(&reg[0]).len(), 4);
+    assert_eq!(registered(&reg[0]).len(), 5);
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn a_reopened_socket_registers_everything_again_after_the_account_registration()
     let logged_in = rig.frame(1, LOGIN_OK);
     assert!(market_sends(&logged_in, 1).is_empty());
     let live = rig.frame(1, REG_OK);
-    assert_eq!(all_registered(&live, &[1]).len(), 4);
+    assert_eq!(all_registered(&live, &[1]).len(), 5);
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn a_disabled_key_closes_its_socket_and_its_symbols_are_registered_on_the_other_
     rig.live(2);
     let wanted = rig.want(&[1, 2, 3]);
     let initial = all_registered(&wanted, &[1, 2]);
-    assert_eq!(initial.len(), 12, "{initial:?}");
+    assert_eq!(initial.len(), 15, "{initial:?}");
     rig.frame(1, REG_OK);
     rig.frame(2, REG_OK);
     let disabled = rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: true });
@@ -232,7 +232,7 @@ fn a_disabled_key_closes_its_socket_and_its_symbols_are_registered_on_the_other_
     assert!(market_sends(&disabled, 1).is_empty());
     let moved = all_registered(&disabled, &[2]);
     let moved_items: std::collections::BTreeSet<&str> = moved.iter().map(|(_, _, item)| item.as_str()).collect();
-    assert_eq!((moved.len(), moved_items), (8, ["000001_AL", "000003_AL"].into()));
+    assert_eq!((moved.len(), moved_items), (10, ["000001_AL", "000003_AL"].into()));
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn an_ip_rejection_closes_every_socket_without_a_removal_and_a_reconnect_registe
         rig.frame(n, LOGIN_OK);
         total.extend(all_registered(&rig.frame(n, REG_OK), &[n]));
     }
-    assert_eq!(total.len(), 8, "{total:?}");
+    assert_eq!(total.len(), 10, "{total:?}");
 }
 
 #[test]

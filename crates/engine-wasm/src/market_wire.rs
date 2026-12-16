@@ -8,6 +8,7 @@ const TAG_PROGRAM: u8 = 2;
 const TAG_BROKERS: u8 = 3;
 const TAG_QUOTE: u8 = 4;
 const TAG_INDEX: u8 = 5;
+const TAG_AFTER_HOURS: u8 = 6;
 
 pub struct EncodedBatch {
     pub bytes: Option<Vec<u8>>,
@@ -160,10 +161,15 @@ impl BatchEncoder {
                 self.bytes.extend_from_slice(&(state.cumulative_volume as f64).to_le_bytes());
                 Ok(())
             }
-            MarketData::Bars { .. }
-            | MarketData::AfterHours { .. }
-            | MarketData::Vi { .. }
-            | MarketData::Whales { .. } => Err(()),
+            MarketData::AfterHours { symbol, state } => {
+                self.bytes.push(TAG_AFTER_HOURS);
+                push_short_string(&mut self.bytes, symbol.as_str())?;
+                self.bytes.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+                self.bytes.extend_from_slice(&(state.total_ask as f64).to_le_bytes());
+                self.bytes.extend_from_slice(&(state.total_bid as f64).to_le_bytes());
+                Ok(())
+            }
+            MarketData::Bars { .. } | MarketData::Vi { .. } | MarketData::Whales { .. } => Err(()),
         }
     }
 }
@@ -198,10 +204,7 @@ mod tests {
     #[test]
     fn mixed_wire_and_unsupported_items_skip_only_unsupported_ones() {
         let mut enc = BatchEncoder::new();
-        enc.push(&MarketData::AfterHours {
-            symbol: SymbolCode::parse("005930").unwrap(),
-            state: AfterHoursState { at_ms: 1, total_ask: 10, total_bid: 20 },
-        });
+        enc.push(&MarketData::Vi { reset: true, rows: Vec::new() });
         enc.push(&MarketData::Trades {
             symbol: SymbolCode::parse("005930").unwrap(),
             venue: FeedVenue::Combined,
@@ -217,10 +220,7 @@ mod tests {
     #[test]
     fn only_unsupported_items_produce_no_bytes() {
         let mut enc = BatchEncoder::new();
-        enc.push(&MarketData::AfterHours {
-            symbol: SymbolCode::parse("005930").unwrap(),
-            state: AfterHoursState { at_ms: 1, total_ask: 10, total_bid: 20 },
-        });
+        enc.push(&MarketData::Vi { reset: true, rows: Vec::new() });
         let batch = enc.finish();
         assert_eq!(batch.skipped, 1);
         assert!(batch.bytes.is_none());
@@ -279,6 +279,22 @@ mod tests {
         expected.extend_from_slice(&state.low.to_le_bytes());
         expected.extend_from_slice(&(state.volume as f64).to_le_bytes());
         expected.extend_from_slice(&(state.traded_won as f64).to_le_bytes());
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn after_hours_item_encodes_with_tag_and_three_numbers() {
+        let mut enc = BatchEncoder::new();
+        let state = AfterHoursState { at_ms: 1_762_650_000_000, total_ask: 13_770, total_bid: 0 };
+        enc.push(&MarketData::AfterHours { symbol: SymbolCode::parse("005930").unwrap(), state });
+        let batch = enc.finish();
+        assert_eq!(batch.skipped, 0);
+        let bytes = batch.bytes.expect("시간외 잔량 항목은 인코딩된다");
+        let mut expected = vec![MARKET_WIRE_VERSION, 1, 0, TAG_AFTER_HOURS, 6];
+        expected.extend_from_slice(b"005930");
+        expected.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+        expected.extend_from_slice(&(state.total_ask as f64).to_le_bytes());
+        expected.extend_from_slice(&(state.total_bid as f64).to_le_bytes());
         assert_eq!(bytes, expected);
     }
 

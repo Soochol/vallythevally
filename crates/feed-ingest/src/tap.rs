@@ -76,6 +76,7 @@ struct StockWants {
     book: bool,
     program: bool,
     brokers: bool,
+    after_hours: bool,
 }
 
 impl StockWants {
@@ -101,9 +102,9 @@ struct Wanted {
 
 fn tap_serves(demand: &DemandKey) -> bool {
     match demand.channel {
-        FeedChannel::Trades | FeedChannel::Quote | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi => true,
+        FeedChannel::Trades | FeedChannel::Quote | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi | FeedChannel::AfterHours => true,
         FeedChannel::Book => demand.venue == FeedVenue::Combined,
-        FeedChannel::AfterHours | FeedChannel::Whales => false,
+        FeedChannel::Whales => false,
     }
 }
 
@@ -127,6 +128,7 @@ impl Wanted {
                         FeedChannel::Book => stock.book = true,
                         FeedChannel::Program => stock.program = true,
                         FeedChannel::Brokers => stock.brokers = true,
+                        FeedChannel::AfterHours => stock.after_hours = true,
                         _ => {}
                     }
                 }
@@ -143,6 +145,7 @@ impl Wanted {
             "0H" => stock(|wants| wants.book || wants.trades),
             "0w" => stock(|wants| wants.program),
             "0F" => stock(|wants| wants.brokers),
+            "0E" => stock(|wants| wants.after_hours),
             "0J" => self.indexes.contains(item),
             "1h" => self.vi,
             _ => false,
@@ -407,6 +410,7 @@ impl Interpreter {
                 Ok(RealItem::Book(book)) => StreamEvent::Book { book, received_at: at },
                 Ok(RealItem::Program(row)) => StreamEvent::Program { row, received_at: at },
                 Ok(RealItem::Broker(snapshot)) => StreamEvent::Broker { snapshot, received_at: at },
+                Ok(RealItem::AfterHours(totals)) => StreamEvent::AfterHours { totals, received_at: at },
                 Ok(RealItem::Vi(alert)) => StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: at },
                 Ok(_) => continue,
                 Err(error) => {

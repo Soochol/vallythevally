@@ -256,7 +256,7 @@ impl RealType {
 
 pub type Registrations = BTreeSet<(RealType, Symbol)>;
 
-pub const MARKET_TYPES: [RealType; 5] = [RealType::Trade, RealType::Index, RealType::Book, RealType::Program, RealType::Broker];
+pub const MARKET_TYPES: [RealType; 6] = [RealType::Trade, RealType::Index, RealType::Book, RealType::Program, RealType::Broker, RealType::AfterHours];
 
 pub const REG_BATCH: usize = 50;
 

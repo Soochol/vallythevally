@@ -38,6 +38,7 @@ fn stream_event(item: &RealItem) -> StreamEvent {
         RealItem::Book(book) => StreamEvent::Book { book: book.clone(), received_at: received_at() },
         RealItem::Program(row) => StreamEvent::Program { row: *row, received_at: received_at() },
         RealItem::Broker(snapshot) => StreamEvent::Broker { snapshot: snapshot.clone(), received_at: received_at() },
+        RealItem::AfterHours(totals) => StreamEvent::AfterHours { totals: totals.clone(), received_at: received_at() },
         other => panic!("{other:?}"),
     }
 }
@@ -67,6 +68,7 @@ fn the_same_raw_frames_become_the_same_market_data_as_the_relay_ingest() {
         real_frame("0B", "000660_AL", json!({"20": "093001", "10": "130000", "15": "7", "13": "7", "9081": "1", "11": "0"})),
         real_frame("0D", "005930_AL", book_values()),
         real_frame("0w", "005930_AL", json!({"20": "093002", "10": "+71200", "202": "100", "204": "7", "206": "300", "208": "21", "210": "200", "211": "-5", "212": "14", "213": "-1"})),
+        real_frame("0E", "005930_AL", json!({"21": "083512", "131": "13770", "135": "0"})),
         real_frame(
             "0F",
             "005930_AL",

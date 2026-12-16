@@ -1,12 +1,12 @@
 use contract::SymbolCode;
 use contract::feed::{
-    BookLevel as FeedBookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, QuoteState, TradePrint,
+    AfterHoursState, BookLevel as FeedBookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, QuoteState, TradePrint,
     TradeSide as FeedTradeSide, ViDirection as FeedViDirection, ViMarket as FeedViMarket, ViRow,
 };
 use contract::ingest::MarketData;
 use domain::{IndexCode, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
 
-use super::{BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, Exchange, RealItem, RealProgramTrade, RealTick, TradeSide, ViAlert, ViDirection, ViMarket};
+use super::{AfterHoursTotals, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, Exchange, RealItem, RealProgramTrade, RealTick, TradeSide, ViAlert, ViDirection, ViMarket};
 
 fn at_ms(received_at: KstTime, hhmmss: TimeOfDay) -> i64 {
     KstTime::from_kst_civil(received_at.kst_date(), hhmmss).unix().saturating_mul(1000)
@@ -88,6 +88,12 @@ fn index_data(index: IndexCode, hhmmss: TimeOfDay, price: Price, cumulative: u64
         cumulative_volume: cumulative,
     };
     Some(MarketData::Index { symbol: symbol_code(Symbol::Index(index))?, state })
+}
+
+fn after_hours_data(totals: &AfterHoursTotals, received_at: KstTime) -> Option<MarketData> {
+    let Symbol::Stock(_) = totals.symbol else { return None };
+    let state = AfterHoursState { at_ms: at_ms(received_at, totals.hhmmss), total_ask: totals.total_ask_qty.0, total_bid: totals.total_bid_qty.0 };
+    Some(MarketData::AfterHours { symbol: symbol_code(totals.symbol)?, state })
 }
 
 fn vi_data(alert: &ViAlert, received_at: KstTime) -> MarketData {
@@ -197,6 +203,7 @@ pub fn to_market_data(item: &RealItem, received_at: KstTime) -> Vec<MarketData> 
         RealItem::Book(book) => book_data(book, received_at),
         RealItem::Program(row) => program_data(row, received_at),
         RealItem::Broker(snapshot) => brokers_data(snapshot, received_at),
+        RealItem::AfterHours(totals) => after_hours_data(totals, received_at),
         RealItem::Index { index, hhmmss, price, cumulative, change_centi } => index_data(*index, *hhmmss, *price, *cumulative, *change_centi, received_at),
         RealItem::Vi(alert) => Some(vi_data(alert, received_at)),
         _ => None,
