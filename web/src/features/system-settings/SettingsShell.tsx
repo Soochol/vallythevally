@@ -137,8 +137,10 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, headExtra, re
                       className="sys-nav-tab"
                     >
                       <span aria-hidden="true" className="flex-none">{m.icon}</span>
-                      <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                      {!m.ready && <span className="text-xs flex-none">준비 중</span>}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{m.label}</span>
+                        {!m.ready && <span className="text-xs block">준비 중</span>}
+                      </span>
                       {menuMark?.(m.id)}
                     </button>
                   ))}
@@ -158,7 +160,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, headExtra, re
           >
             <header className="sys-head">
               {showBack && (
-                <button type="button" className={detail !== null ? "sys-back" : "icon-btn !h-11 !w-11 flex-none"} aria-label={backLabel} onClick={() => open(above!)}>
+                <button type="button" className={desktop ? "sys-back" : "icon-btn !h-11 !w-11 flex-none"} aria-label={backLabel} onClick={() => open(above!)}>
                   <span className="rotate-90"><ChevronIcon size={18} /></span>
                   {detail !== null && desktop && <span aria-hidden="true">{current.label}</span>}
                 </button>

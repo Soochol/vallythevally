@@ -12,6 +12,8 @@
     --sys-stack-gap: var(--ctrl-dlg-pad);
     --sys-tile-py: var(--ctrl-gap);
     font-size: var(--ctrl-fs-m);
+    word-break: keep-all;
+    overflow-wrap: break-word;
   }
   .sys-window { width: min(940px, calc(100vw - 48px)); height: min(584px, calc(100dvh - 48px)); }
   .sys-nav { display: flex; flex-direction: column; width: 184px; flex: none; padding: var(--s3); overflow-y: auto; }
