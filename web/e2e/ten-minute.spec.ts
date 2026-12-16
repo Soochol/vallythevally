@@ -6,7 +6,7 @@ import type { Drawing } from "../src/api/generated/Drawing";
 import type { Layout } from "../src/api/generated/Layout";
 import { openChartSettings } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
-import { foldedMenuItems, mirror } from "./drawing-probe";
+import { foldedMenuItems, settledMirror } from "./drawing-probe";
 
 const TEN_MINUTES = 600;
 
@@ -253,7 +253,7 @@ test.describe("분석 도구", () => {
     await expect.poll(shown).toBe(1);
     const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
     const pick = async (item: string) => {
-      const line = (await mirror(page))[0]!.points[0]!;
+      const line = (await settledMirror(page))[0]!.points[0]!;
       const box = (await chartOf(cell(page)).boundingBox())!;
       await page.mouse.click(box.x + box.width / 2, box.y + line.y);
       await page.getByRole("button", { name: "드로잉 더 보기" }).click();
