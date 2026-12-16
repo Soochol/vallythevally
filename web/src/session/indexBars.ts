@@ -12,7 +12,7 @@ import { isIndexCode } from "../lib/symbol";
 import { isRegularHours } from "../lib/time";
 import { barPollMs, browserPollDeps, latestBarsPath, type PollDeps, PUBLIC_MINUTE_BAR_POLL_MS, type RestPoll, sameBar, startRestPoll } from "./restFeeds";
 
-export const INDEX_LIVE_QUIET_MS = 10_000;
+export const INDEX_LIVE_QUIET_MS = 25_000;
 export const INDEX_CHECK_SPREAD_MS = 3_000;
 export const REST_BAR_LAG_MS = 10_000;
 export const REST_BAR_CLOSE_MS = 3_000;

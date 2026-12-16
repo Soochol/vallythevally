@@ -9,6 +9,7 @@ import type { HubEvent, StreamRef } from "../feed/protocol";
 import { IndexBarEvents, INDEX_CHECK_SPREAD_MS, indexBarRoute, type LiveIndexSource, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS } from "./indexBars";
 import { PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, type PollDeps, restBarRoute } from "./restFeeds";
 
+const KIWOOM_SLOWEST_TICK_MS = 10_803;
 const KOSPI = "IDX:001" as SymbolCode;
 const INDEX_REF: StreamRef = { channel: "index", venue: "combined", symbol: KOSPI };
 const kst = (time: string, day = "2026-11-09"): number => Date.parse(`${day}T${time}+09:00`);
@@ -95,6 +96,13 @@ function harness(period: Period, startMs: number, answer: (nowMs: number) => Bar
     traded = cumulativeVolume;
     emit({ type: "frame", stream: INDEX_REF, frame: { kind: "delta", venue: "combined", symbol: KOSPI, seq: 1, epoch: 1, body: { channel: "index", data: { atMs, levelCenti: Math.round(level * 100), changeCenti: 0, cumulativeVolume } } } as never });
   };
+  const tickEvery = async (stepMs: number, untilMs: number, level: (atMs: number) => number) => {
+    while (nowMs + stepMs <= untilMs) {
+      await advanceTo(nowMs + stepMs);
+      push(level(nowMs));
+    }
+    await advanceTo(untilMs);
+  };
   return {
     asked,
     events,
@@ -111,12 +119,8 @@ function harness(period: Period, startMs: number, answer: (nowMs: number) => Bar
     holdReplies,
     release: () => release(),
     last: () => events.at(-1),
-    tickEverySecond: async (untilMs: number, level: (atMs: number) => number) => {
-      while (nowMs + 1_000 <= untilMs) {
-        await advanceTo(nowMs + 1_000);
-        push(level(nowMs));
-      }
-    },
+    tickEvery,
+    tickEverySecond: (untilMs: number, level: (atMs: number) => number) => tickEvery(1_000, untilMs, level),
   };
 }
 
@@ -172,7 +176,7 @@ describe("지수 실시간 봉", () => {
     expect(h.events).toHaveLength(before);
     h.push(2_521, kst("09:00:01", "2026-11-10"));
     expect(h.events.slice(before).map((event) => event.type)).toEqual(["confirmed", "bar"]);
-    expect(h.last()).toMatchObject({ bar: bar(sec("00:00:00", "2026-11-10"), [2_521, 2_521, 2_521, 2_521], 0) });
+    expect(h.last()).toMatchObject({ bar: bar(sec("00:00:00", "2026-11-10"), [2_521, 2_521, 2_521, 2_521], 1) });
   });
 });
 
@@ -185,7 +189,7 @@ describe("조회와 실시간 맞추기", () => {
     await settle();
     h.push(2_500.5);
     const release = h.holdReplies();
-    await h.advanceTo(kst("10:00:15"));
+    await h.advanceTo(kst("10:00:30"));
     expect(h.asked).toHaveLength(2);
     h.push(2_502);
     release();
@@ -198,7 +202,7 @@ describe("조회와 실시간 맞추기", () => {
     const h = harness("1m", kst("10:00:05"), () => replies.shift()!);
     await settle();
     h.push(2_530);
-    await h.advanceTo(kst("10:00:15"));
+    await h.advanceTo(kst("10:00:30"));
     expect(h.last()).toMatchObject({ type: "bar", bar: bar(t, [2_500, 2_504, 2_499, 2_503], 90) });
   });
 
@@ -211,7 +215,7 @@ describe("조회와 실시간 맞추기", () => {
     h.push(2_510);
     const before = h.events.length;
     const asked = h.asked.length;
-    await h.advanceTo(kst("10:01:10"));
+    await h.advanceTo(kst("10:01:16"));
     expect(h.asked.length).toBeGreaterThan(asked);
     expect(h.events).toHaveLength(before);
   });
@@ -379,7 +383,7 @@ describe("지수 봉 조회 주기", () => {
     });
     await settle();
     h.push(2_500);
-    await h.tickEverySecond(startMs + minutes * 60_000, () => 2_500);
+    await h.tickEvery(KIWOOM_SLOWEST_TICK_MS, startMs + minutes * 60_000, () => 2_500);
     const closes = Array.from({ length: minutes / barMinutes }, (_, index) => kst("10:00:00") + (index + 1) * bucketMs);
     expect(h.asked).toEqual([startMs, ...closes.map((at) => at + CHECK_MS)]);
     expect(h.events.filter((event) => event.type === "reload")).toEqual([]);
@@ -389,7 +393,7 @@ describe("지수 봉 조회 주기", () => {
     const h = harness(period, kst("10:00:00"), () => page([], bar(sec("00:00:00", day), [2_500, 2_500, 2_500, 2_500], 1)));
     await settle();
     h.push(2_500);
-    await h.tickEverySecond(kst("11:00:00"), () => 2_500);
+    await h.tickEvery(KIWOOM_SLOWEST_TICK_MS, kst("11:00:00"), () => 2_500);
     expect(h.asked).toEqual([kst("10:00:00")]);
   });
 
@@ -438,7 +442,7 @@ describe("지수 봉 조회 주기", () => {
     await settle();
     h.push(2_500);
     await h.advanceTo(kst("10:01:00"));
-    expect(h.asked.map((at) => (at - kst("10:00:00")) / 1_000)).toEqual([0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]);
+    expect(h.asked.map((at) => (at - kst("10:00:00")) / 1_000)).toEqual([0, 25, 30, 35, 40, 45, 50, 55, 60]);
   });
 
   test("가려졌다 돌아와 실시간이 이어지면 5초 안에 한 번만 조회해 현재 봉을 맞춘다", async () => {
