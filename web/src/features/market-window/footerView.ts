@@ -3,7 +3,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { AFTER_HOURS_SESSION_LABEL, type ShownAfterHours } from "../book/afterHoursSlot";
 import { type StripTotals, stripTotals } from "../book/bookModel";
-import type { AfterHoursTotals } from "../book/sessionWindows";
+import { type AfterHoursTotals, tradesAlongsideNxt } from "../book/sessionWindows";
 import type { ReplayView } from "../book-replay/replay";
 import { formatQuantity } from "./format";
 
@@ -28,7 +28,7 @@ export function footerViewOf({ replayKind, replayAt, venue, nxtEnabled, shown, c
   if (replayKind === "past" && replayAt !== null) return { kind: "replay", at: replayAt };
   if (replayKind !== "live" || venue === "nxt") return { kind: "fixedClock" };
   const session = shown.slot.session;
-  const showsAfterHoursByDefault = shown.live && nxtEnabled !== null && !(venue === "combined" && nxtEnabled);
+  const showsAfterHoursByDefault = shown.live && nxtEnabled !== null && !tradesAlongsideNxt(venue, nxtEnabled);
   const wanted = choice ?? (showsAfterHoursByDefault ? "afterHours" : "clock");
   return wanted === "afterHours" ? { kind: "afterHours", session } : { kind: "clock", session };
 }

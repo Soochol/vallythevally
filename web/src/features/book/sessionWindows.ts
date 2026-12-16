@@ -91,8 +91,10 @@ export function visibleExpected(
   return nowAuction !== null && frameAuction.kind === nowAuction.kind ? expected : null;
 }
 
-export function visibleAfterHours(totals: AfterHoursTotals | null, now: UnixSeconds, venue: Venue = "combined", nxtEnabled = false): AfterHoursTotals | null {
-  if (totals === null || venue === "nxt" || (venue === "combined" && nxtEnabled) || kstDay(totals.t) !== kstDay(now)) return null;
+export const tradesAlongsideNxt = (venue: Venue, nxtEnabled: boolean | null): boolean => venue === "nxt" || (venue === "combined" && nxtEnabled === true);
+
+export function visibleAfterHours(totals: AfterHoursTotals | null, now: UnixSeconds, venue: Venue, nxtEnabled: boolean): AfterHoursTotals | null {
+  if (totals === null || tradesAlongsideNxt(venue, nxtEnabled) || kstDay(totals.t) !== kstDay(now)) return null;
   const session = afterHoursSessionAt(totals.t);
   return session !== null && session === afterHoursSessionAt(now) ? totals : null;
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { afterHoursSessionAt, CLOSING_BOOK_NOTE, closingBookNote, isNxtAfterAuction, visibleAfterHours, visibleExpected } from "./sessionWindows";
+import { afterHoursSessionAt, CLOSING_BOOK_NOTE, closingBookNote, isNxtAfterAuction, tradesAlongsideNxt, visibleAfterHours, visibleExpected } from "./sessionWindows";
 
 const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const WEDNESDAY = "2026-11-18";
@@ -61,39 +61,39 @@ const totalsAt = (date: string, clock: string) => ({ t: at(date, clock), askQty:
 
 test("장전 시간외 종가 08:35에 값의 시각과 지금이 모두 안에 있으면 보인다", () => {
   const totals = totalsAt(WEDNESDAY, "08:35:00");
-  expect(visibleAfterHours(totals, totals.t)).toEqual(totals);
+  expect(visibleAfterHours(totals, totals.t, "combined", false)).toEqual(totals);
 });
 
 test("시간외 잔량 08:40:00은 지금 08:40:30에 보인다", () => {
   const totals = totalsAt(WEDNESDAY, "08:40:00");
-  expect(visibleAfterHours(totals, at(WEDNESDAY, "08:40:30"))).toEqual(totals);
+  expect(visibleAfterHours(totals, at(WEDNESDAY, "08:40:30"), "combined", false)).toEqual(totals);
 });
 
 test("시간외 잔량 08:40:00은 지금 08:41:00에 보이지 않는다", () => {
-  expect(visibleAfterHours(totalsAt(WEDNESDAY, "08:40:00"), at(WEDNESDAY, "08:41:00"))).toBeNull();
+  expect(visibleAfterHours(totalsAt(WEDNESDAY, "08:40:00"), at(WEDNESDAY, "08:41:00"), "combined", false)).toBeNull();
 });
 
 test("시간외 잔량 08:29:59는 보이지 않는다", () => {
   const totals = totalsAt(WEDNESDAY, "08:29:59");
-  expect(visibleAfterHours(totals, totals.t)).toBeNull();
+  expect(visibleAfterHours(totals, totals.t, "combined", false)).toBeNull();
 });
 
 test("장후 시간외 종가 15:45에는 보인다", () => {
   const totals = totalsAt(WEDNESDAY, "15:45:00");
-  expect(visibleAfterHours(totals, totals.t)).toEqual(totals);
+  expect(visibleAfterHours(totals, totals.t, "combined", false)).toEqual(totals);
 });
 
 test("장전 시간외 잔량은 장후 시간외 종가의 지금에는 보이지 않는다", () => {
-  expect(visibleAfterHours(totalsAt(WEDNESDAY, "08:35:00"), at(WEDNESDAY, "15:45:00"))).toBeNull();
+  expect(visibleAfterHours(totalsAt(WEDNESDAY, "08:35:00"), at(WEDNESDAY, "15:45:00"), "combined", false)).toBeNull();
 });
 
 test("토요일 08:35는 시간외 잔량이 보이지 않는다", () => {
   const totals = totalsAt(SATURDAY, "08:35:00");
-  expect(visibleAfterHours(totals, totals.t)).toBeNull();
+  expect(visibleAfterHours(totals, totals.t, "combined", false)).toBeNull();
 });
 
 test("시간외 잔량이 없으면 보이지 않는다", () => {
-  expect(visibleAfterHours(null, at(WEDNESDAY, "08:35:00"))).toBeNull();
+  expect(visibleAfterHours(null, at(WEDNESDAY, "08:35:00"), "combined", false)).toBeNull();
 });
 
 test("NXT 애프터마켓 동시호가 15:30~15:40은 NXT 가능 종목의 nxt·combined에서만 예상체결이 보인다", () => {
@@ -117,8 +117,8 @@ test("NXT 단독 거래소에서는 KRX 동시호가와 KRX 시간외 종가 잔
   const close = at(WEDNESDAY, "15:25:00");
   expect(visibleExpected(open, open, EXPECTED, null, "nxt", true)).toBeNull();
   expect(visibleExpected(close, close, EXPECTED, null, "nxt", true)).toBeNull();
-  expect(visibleAfterHours(totalsAt(WEDNESDAY, "08:35:00"), at(WEDNESDAY, "08:35:00"), "nxt")).toBeNull();
-  expect(visibleAfterHours(totalsAt(WEDNESDAY, "15:45:00"), at(WEDNESDAY, "15:45:00"), "nxt")).toBeNull();
+  expect(visibleAfterHours(totalsAt(WEDNESDAY, "08:35:00"), at(WEDNESDAY, "08:35:00"), "nxt", false)).toBeNull();
+  expect(visibleAfterHours(totalsAt(WEDNESDAY, "15:45:00"), at(WEDNESDAY, "15:45:00"), "nxt", false)).toBeNull();
 });
 
 test("NXT 가능 종목의 통합 거래소에서는 NXT 프리·애프터마켓과 겹치는 KRX 시간외 종가 잔량이 보이지 않고, KRX 단독·NXT 불가 종목에서는 보인다", () => {
@@ -130,6 +130,15 @@ test("NXT 가능 종목의 통합 거래소에서는 NXT 프리·애프터마켓
   expect(visibleAfterHours(after, after.t, "krx", true)).toEqual(after);
   expect(visibleAfterHours(pre, pre.t, "combined", false)).toEqual(pre);
   expect(visibleAfterHours(after, after.t, "combined", false)).toEqual(after);
+});
+
+test("NXT와 같이 거래되는 보기는 NXT 거래소와, NXT 가능 종목의 통합 보기다", () => {
+  expect(tradesAlongsideNxt("nxt", false)).toBe(true);
+  expect(tradesAlongsideNxt("nxt", null)).toBe(true);
+  expect(tradesAlongsideNxt("combined", true)).toBe(true);
+  expect(tradesAlongsideNxt("combined", false)).toBe(false);
+  expect(tradesAlongsideNxt("combined", null)).toBe(false);
+  expect(tradesAlongsideNxt("krx", true)).toBe(false);
 });
 
 test("마감 호가 표시는 NXT 미지원 종목에서 같은 날 15:30 뒤에 15:30 분의 호가일 때만 나온다", () => {
@@ -153,8 +162,8 @@ test.each([
 });
 
 test.each(["08:35:00", "15:45:00"])("전날 %s의 시간외 종가 잔량은 다음 날 같은 시각에 보이지 않는다", (clock) => {
-  expect(visibleAfterHours(totalsAt("2026-11-18", clock), at("2026-11-19", clock))).toBeNull();
-  expect(visibleAfterHours(totalsAt("2026-11-19", clock), at("2026-11-19", clock))).not.toBeNull();
+  expect(visibleAfterHours(totalsAt("2026-11-18", clock), at("2026-11-19", clock), "combined", false)).toBeNull();
+  expect(visibleAfterHours(totalsAt("2026-11-19", clock), at("2026-11-19", clock), "combined", false)).not.toBeNull();
 });
 
 test.each([
