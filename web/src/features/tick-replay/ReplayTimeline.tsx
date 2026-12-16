@@ -6,8 +6,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { fillsThrough } from "../../journal/replayFills";
 import { formatReplayClock } from "../../replay/replayModel";
+import { useReplayDayFills } from "../replay-fills/useReplayFills";
+import { ReplayFillDots } from "./ReplayFillDots";
+import { fillDots } from "./replayFillDots";
 import { gapRanges, ratioAtSec, replayGapAt, secAtRatio, volumeMinutes } from "./replayTimeline";
+import { useFillAccount } from "./useChartReplayFills";
 import type { ChartReplayModel } from "./useChartReplayModel";
 
 const TICK_ARROW_SEC = 10;
@@ -37,6 +42,14 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
     [day.meta, range, tick, tick ? currentMinute : null],
   );
   const gaps = useMemo(() => gapRanges(day.meta), [day.meta]);
+  const account = useFillAccount(day.date !== null);
+  const dayFills = useReplayDayFills(model.replay.symbol, day.date, account);
+  const dotSecond = tick ? currentSec : null;
+  const dotCount = dotSecond === null ? dayFills.fills.length : fillsThrough(dayFills.fills, dotSecond).length;
+  const dots = useMemo(
+    () => fillDots(dotSecond === null ? dayFills.fills : fillsThrough(dayFills.fills, dotSecond), range, dayFills.clock),
+    [dayFills.fills, dayFills.clock, range, dotSecond === null, dotCount],
+  );
   const maxVolume = useMemo(() => minutes.reduce((max, point) => Math.max(max, point.volume), 0), [minutes]);
 
   const bars = useMemo(
@@ -135,51 +148,54 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
         : formatReplayClock(hoverSec, false).slice(0, 5);
 
   return (
-    <div
-      ref={rootRef}
-      className="chart-replay-timeline"
-      role="slider"
-      tabIndex={0}
-      aria-label="재생 시각"
-      aria-valuemin={Math.round(range.startSec)}
-      aria-valuemax={Math.round(range.endSec)}
-      aria-valuenow={currentSec === null ? Math.round(range.startSec) : Math.round(currentSec)}
-      aria-valuetext={currentSec === null ? undefined : formatReplayClock(currentSec, false)}
-      data-testid="tick-replay-scrubber"
-      onPointerDown={onPointerDown}
-      onMouseDown={(event) => event.preventDefault()}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onPointerLeave={() => setHover(null)}
-      onKeyDown={onKeyDown}
-    >
-      <svg
-        className="chart-replay-volume"
-        viewBox={`0 0 ${minuteCount} 100`}
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        data-testid="chart-replay-volume"
+    <div className="chart-replay-timeline-wrap">
+      <div
+        ref={rootRef}
+        className="chart-replay-timeline"
+        role="slider"
+        tabIndex={0}
+        aria-label="재생 시각"
+        aria-valuemin={Math.round(range.startSec)}
+        aria-valuemax={Math.round(range.endSec)}
+        aria-valuenow={currentSec === null ? Math.round(range.startSec) : Math.round(currentSec)}
+        aria-valuetext={currentSec === null ? undefined : formatReplayClock(currentSec, false)}
+        data-testid="tick-replay-scrubber"
+        onPointerDown={onPointerDown}
+        onMouseDown={(event) => event.preventDefault()}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onPointerLeave={() => setHover(null)}
+        onKeyDown={onKeyDown}
       >
-        {bars}
-      </svg>
-      {gaps.map((gap) => (
-        <div
-          key={gap.startSec}
-          className="chart-replay-gap"
-          data-testid="chart-replay-gap"
-          style={{
-            left: percent(ratioAtSec(gap.startSec, range)),
-            width: percent(ratioAtSec(gap.endSec, range) - ratioAtSec(gap.startSec, range)),
-          }}
-        />
-      ))}
-      <div ref={headRef} className="chart-replay-head" data-testid="chart-replay-head" hidden={currentSec === null} />
-      {hover !== null && (
-        <div className="chart-replay-tip" data-testid="chart-replay-tip" style={{ left: percent(hover.ratio) }}>
-          {tipText}
-        </div>
-      )}
+        <svg
+          className="chart-replay-volume"
+          viewBox={`0 0 ${minuteCount} 100`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          data-testid="chart-replay-volume"
+        >
+          {bars}
+        </svg>
+        {gaps.map((gap) => (
+          <div
+            key={gap.startSec}
+            className="chart-replay-gap"
+            data-testid="chart-replay-gap"
+            style={{
+              left: percent(ratioAtSec(gap.startSec, range)),
+              width: percent(ratioAtSec(gap.endSec, range) - ratioAtSec(gap.startSec, range)),
+            }}
+          />
+        ))}
+        <div ref={headRef} className="chart-replay-head" data-testid="chart-replay-head" hidden={currentSec === null} />
+        {hover !== null && (
+          <div className="chart-replay-tip" data-testid="chart-replay-tip" style={{ left: percent(hover.ratio) }}>
+            {tipText}
+          </div>
+        )}
+      </div>
+      {dots.length > 0 && <ReplayFillDots dots={dots} range={range} onPick={model.pick} />}
     </div>
   );
 }

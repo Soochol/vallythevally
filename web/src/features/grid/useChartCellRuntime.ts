@@ -23,6 +23,7 @@ import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { NOT_CONNECTED_FALLBACK, useBeforeConnect } from "../status/beforeConnect";
 import { openSystemSettings } from "../system-settings/open";
 import { useExploreReplayKey, useTickReplayMatch } from "../tick-replay/scope";
+import { useChartReplayFills } from "../tick-replay/useChartReplayFills";
 import { autoReloadDelayMs, type CellAction, cellErrorView, keptBarsView, olderErrorView, retryWaitMs } from "./cellError";
 
 export const MAX_AUTO_RELOADS = 1;
@@ -78,6 +79,7 @@ export function useChartCellRuntime({
   const theme = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const tickReplay = useTickReplayMatch(cellId, symbol);
   const exploreKey = useExploreReplayKey(cellId, symbol);
+  useChartReplayFills(ctl, cellId, symbol, period);
 
   useEffect(() => {
     const section = sectionEl.current;

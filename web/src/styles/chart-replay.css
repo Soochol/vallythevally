@@ -15,12 +15,20 @@
 .chart-replay-hint { min-width:0; overflow:hidden; text-overflow:ellipsis; font-family:var(--font-sans); font-size:var(--fs-xs); font-weight:500; color:var(--text-3); }
 .chart-replay-jump { position:absolute; inset:0; width:100%; height:100%; padding:0; border:1px solid var(--accent); border-radius:var(--r-s); background:var(--surface); color:var(--text); font:inherit; text-align:center; outline:none; }
 .chart-replay-archive { flex:none; font-size:var(--fs-xs); font-weight:600; color:var(--warning); white-space:nowrap; }
-.chart-replay-timeline { position:relative; flex:1 1 0; min-width:0; height:var(--ctl-m); border-radius:var(--r-s); background:var(--raised); cursor:pointer; touch-action:none; }
+.chart-replay-timeline-wrap { position:relative; flex:1 1 0; min-width:0; height:var(--ctl-m); }
+.chart-replay-timeline { position:relative; width:100%; height:100%; border-radius:var(--r-s); background:var(--raised); cursor:pointer; touch-action:none; }
 .chart-replay-timeline:focus-visible { outline:none; box-shadow:var(--ring-focus); }
 .chart-replay-volume { position:absolute; inset:0; width:100%; height:100%; }
 .chart-replay-volume rect { fill:color-mix(in srgb, var(--text-3) 55%, transparent); }
 .chart-replay-volume rect[data-done="true"] { fill:var(--accent); }
 .chart-replay-gap { position:absolute; top:0; bottom:0; pointer-events:none; background:repeating-linear-gradient(135deg, color-mix(in srgb, var(--warning) 70%, transparent) 0 1px, transparent 1px 4px); }
 .chart-replay-head { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--accent); pointer-events:none; }
+.chart-replay-fills { position:absolute; inset:0; pointer-events:none; }
+.chart-replay-fill-dot { position:absolute; top:0; bottom:0; width:var(--s4); transform:translateX(-50%); display:flex; align-items:center; justify-content:center; padding:0; border:0; background:none; cursor:pointer; pointer-events:auto; }
+.chart-replay-fill-dot:focus-visible { outline:none; }
+.chart-replay-fill-dot:focus-visible .chart-replay-fill-mark { box-shadow:var(--ring-focus); }
+.chart-replay-fill-mark { flex:none; width:var(--s2); height:var(--s2); border:1px solid var(--surface); border-radius:var(--r-round); background:var(--up); }
+.chart-replay-fill-dot[data-sides="sell"] .chart-replay-fill-mark { background:var(--down); }
+.chart-replay-fill-dot[data-sides="both"] .chart-replay-fill-mark { background:linear-gradient(90deg, var(--up) 50%, var(--down) 50%); }
 .chart-replay-tip { position:absolute; bottom:calc(100% + var(--s0)); transform:translateX(-50%); padding:0 var(--s1); border-radius:var(--r-s); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-xs); white-space:nowrap; pointer-events:none; z-index:var(--z-pop); }
 @media (prefers-reduced-motion: reduce) { .chart-replay-btn { transition:none; } }
