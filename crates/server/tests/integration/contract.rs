@@ -398,6 +398,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<SymbolCode>(),
         generated::<SymbolInfo>(),
         generated::<SymbolKind>(),
+        generated::<SymbolLogo>(),
         generated::<SystemSettings>(),
         generated::<UiState>(),
         generated::<UndatedRow>(),
