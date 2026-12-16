@@ -8,7 +8,7 @@ import { VAULT_ORIGIN } from "./vault";
 export const ENGINE_VERSION = 4;
 export const KEY_ONE = { label: "주계좌", appKey: "SYNTH-APPKEY-engine-one", appSecret: "SYNTH-SECRET-engine-one" };
 export const KEY_TWO = { label: "보조계좌", appKey: "SYNTH-APPKEY-engine-two", appSecret: "SYNTH-SECRET-engine-two" };
-export const MARKET_TYPES = ["0B", "0D", "0w", "0F"];
+export const MARKET_TYPES = ["0B", "0D", "0w", "0F", "0E"];
 
 export type Reply = { type: string; [field: string]: unknown };
 
