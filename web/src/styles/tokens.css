@@ -1,4 +1,4 @@
-:root {
+:root, [data-theme="dark"] {
   --font-sans: "Pretendard Variable", Pretendard, "Noto Sans CJK KR", "Apple SD Gothic Neo", system-ui, sans-serif;
   --font-num: var(--font-sans); --num-features: "tnum" 1, "case" 1;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Noto Sans Mono CJK KR", monospace;

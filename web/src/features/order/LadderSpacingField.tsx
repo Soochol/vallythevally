@@ -11,7 +11,7 @@ interface Props {
   readonly onChange: (value: LadderSpacing) => void;
 }
 
-const ladderMetrics = (density: Density): string => {
+export const ladderMetrics = (density: Density): string => {
   const spec = densitySpec(density);
   return `${spec.ladderRowPx}px 줄 · 글자 ${spec.rowFontPx}px`;
 };
