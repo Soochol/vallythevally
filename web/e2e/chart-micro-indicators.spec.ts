@@ -4,7 +4,7 @@ import type { TickCvdPage } from "../src/api/generated/TickCvdPage";
 import { kstDateOf } from "../src/chart/barJump";
 import { MAX_RANGE_DAYS } from "../src/chart/quotes/coverage";
 import { formatBarTime, toChartTime } from "../src/lib/time";
-import { installChartProbe } from "./chart-probe";
+import { installChartProbe, nextChartFrame } from "./chart-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { openAdd } from "./indicator-ui";
 import { selectMinute } from "./select-option";
@@ -538,6 +538,7 @@ test("과거 보기 진입 시 실시간 0B·0w 구독을 해제하고 오늘 �
     const index = count - 1 - back;
     probe?.chart.timeScale().setVisibleLogicalRange({ from: index - 49, to: index });
   }, { back: 8 });
+  await nextChartFrame(page);
 
   const clickedBar = dailyBars.at(-1 - 8)!;
   const clickPt = await page.evaluate(({ time }) => {
