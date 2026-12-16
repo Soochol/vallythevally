@@ -128,6 +128,20 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-pressed")).toBe("false");
   });
 
+  test("마우스로 누르면 포커스를 놓아 이어지는 Space·화살표가 복기 키 처리로 가고 키보드로 누르면 포커스를 둔다", async () => {
+    seedMinuteCharts();
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />);
+    const toggle = await screen.findByTestId("chart-replay-toggle");
+    toggle.focus();
+    fireEvent.click(toggle, { detail: 1 });
+    expect(document.activeElement).not.toBe(toggle);
+
+    const again = screen.getByTestId("chart-replay-toggle");
+    again.focus();
+    fireEvent.click(again, { detail: 0 });
+    expect(document.activeElement).toBe(screen.getByTestId("chart-replay-toggle"));
+  });
+
   test("같은 그룹의 다른 차트에 막대가 있으면 눌러서 이 차트로 옮긴다", async () => {
     seedMinuteCharts();
     useReplayStore.getState().open("link:a", SECOND, "005930");

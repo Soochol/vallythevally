@@ -62,7 +62,10 @@ function ChartReplayToggle({ cellId, variant }: { cellId: WindowId; variant: "do
       aria-pressed={barHere}
       title={title}
       onPointerDown={(event) => event.stopPropagation()}
-      onClick={toggle}
+      onClick={(event) => {
+        toggle();
+        if (event.detail > 0) event.currentTarget.blur();
+      }}
     >
       <ClockIcon size={14} />
     </button>
