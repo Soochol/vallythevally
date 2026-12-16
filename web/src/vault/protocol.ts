@@ -28,7 +28,7 @@ export type DirectVaultCommand =
 
 export type VaultCommand = DirectVaultCommand;
 
-export const ENGINE_VERSION = 4;
+export const ENGINE_VERSION = 5;
 export const ENGINE_MAX_SYMBOLS = 1000;
 const ENGINE_SYMBOL = /^[A-Z0-9:]{1,12}$/;
 export const ENGINE_KEY_ID = /^[A-Za-z0-9_-]{43}$/;

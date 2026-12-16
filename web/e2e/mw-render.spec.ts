@@ -97,8 +97,10 @@ test("같은 프레임 안에 호가 프레임 다섯 개가 오면 첫 것은 �
   await probe.holdFrames();
   await probe.reset();
   const before = await probe.messages();
-  for (let level = 0; level < 5; level++) scenario.live.emit({ type: "feed_book", sub, book: book.setAsk(level, 14 + level).frame() });
-  await expect.poll(() => probe.messages(), { intervals: [10] }).toBeGreaterThanOrEqual(before + 5);
+  for (let level = 0; level < 5; level++) {
+    scenario.live.emit({ type: "feed_book", sub, book: book.setAsk(level, 14 + level).frame() });
+    await expect.poll(() => probe.messages(), { intervals: [10] }).toBeGreaterThanOrEqual(before + level + 1);
+  }
   await expect(askQuantity(page, 0)).toHaveText("14");
   await expect(askQuantity(page, 1)).toHaveText("11");
   expect((await probe.counts()).ladder).toBe(1);

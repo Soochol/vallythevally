@@ -1320,25 +1320,7 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
     }
     return [...open];
   };
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await pickDesktopVenue(page, "KRX");
-  await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
-  await replayToggle(page).click();
-
-  await hoverBar(page, at(MIDNIGHT, 9, 2));
-  for (const win of windows) await expect(win).toHaveAttribute("data-replay", "past");
-  await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText("3,500");
-  await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText("3,500");
-  await pollSaved(() => openSubs("book")).toHaveLength(0);
-  await pollSaved(() => openSubs("trades")).toHaveLength(0);
-
-  await hoverAfterLastBar(page);
-  for (const win of windows) await expect(win).not.toHaveAttribute("data-replay");
-  await expect(orderWin(page)).toHaveAttribute("data-replay-locked", "");
-  await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
-  await pollSaved(() => openSubs("trades").length).toBeGreaterThan(0);
-  for (const totalAskQty of [7_700, 8_800]) {
+  const emitLiveBook = (totalAskQty: number) => {
     for (const sub of openSubs("book")) {
       scenario.live.emit({
         type: "feed_book",
@@ -1353,6 +1335,30 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
         },
       });
     }
+  };
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await pickDesktopVenue(page, "KRX");
+  await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
+  await replayToggle(page).click();
+
+  await hoverBar(page, at(MIDNIGHT, 9, 2));
+  for (const win of windows) await expect(win).toHaveAttribute("data-replay", "past");
+  await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText("3,500");
+  await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText("3,500");
+  await pollSaved(() => openSubs("trades")).toHaveLength(0);
+  emitLiveBook(9_900);
+  await fixedWait(page, 300, "복기 중에는 실시간 호가가 와도 수집 자료가 바뀌지 않음을 본다");
+  await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText("3,500");
+  await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText("3,500");
+
+  await hoverAfterLastBar(page);
+  for (const win of windows) await expect(win).not.toHaveAttribute("data-replay");
+  await expect(orderWin(page)).toHaveAttribute("data-replay-locked", "");
+  await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
+  await pollSaved(() => openSubs("trades").length).toBeGreaterThan(0);
+  for (const totalAskQty of [7_700, 8_800]) {
+    emitLiveBook(totalAskQty);
     await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText(totalAskQty.toLocaleString("en-US"));
     await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText(totalAskQty.toLocaleString("en-US"));
   }
