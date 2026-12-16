@@ -110,29 +110,21 @@ python3 scripts/dev.py cargo test -p server --test integration -- --ignored sect
 
 ## 배포용 빌드
 
-배포용 서버는 일반 Cargo의 기본 `bundled-duckdb` 기능으로 빌드한 `target/release/vally-server`를 사용한다. 개발 명령의 `target/dev/bin`과 공유 캐시는 개발·시험용이다. release 컴파일도 저장소 공통 잠금과 작업 수 4를 따른다.
+실서버에는 일반 Cargo의 기본 `bundled-duckdb` 기능으로 빌드한 `target/release`의 `tikk-api`·`feed-hub`·`collector`를 쓴다. 개발 명령의 `target/dev/bin`과 공유 캐시는 개발·시험용이다. release 컴파일도 저장소 공통 잠금과 작업 수 4를 따른다.
 
 ```sh
-flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" env CARGO_BUILD_JOBS=4 cargo build --locked --release -p server
+flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" env CARGO_BUILD_JOBS=4 cargo build --locked --release -p server -p api -p feed-hub
 ```
+
+`deploy/multiuser-build`가 이 명령을 부른다. `api`가 `server` 크레이트를 기본 기능 없이 쓰므로 `-p server`를 같은 빌드에 넣어 내장 DuckDB 기능을 합친다. 수집기는 `deploy/collector-build`가 `-p collector`로 빌드한다.
 
 DuckDB는 release 바이너리에 포함되므로 개발 캐시나 별도 `libduckdb.so`를 배포할 필요가 없다. 실제 배포 직전에 release 빌드를 검증한다. 키움 프로토콜·서비스 동작은 합성 transport와 loopback 어댑터 시험으로 확인하며 실제 키움 인증을 배포 시험에 사용하지 않는다.
 
 ### 상시 운영
 
-실계좌 앱 서버는 systemd 사용자 서비스 [`vally-server.service`](../deploy/systemd/vally-server.service)로 돈다. 개발 폴더가 아니라 배포 전용 clone `~/apps/vallythevally`의 release 빌드와 `web/dist`를 쓴다. 배포 전용 clone은 배포만 바꾼다.
+실서버는 서버 PC의 `tikk.trading` 정문(`tikk-api`, `tikk-feed`)과 수집기다. 개발 폴더가 아니라 배포 전용 clone `~/apps/vallythevally`의 release 빌드와 `web/dist`를 쓴다. 배포 전용 clone은 배포만 바꾼다. 유닛, 자료 위치, 백업은 [서버 PC 실서버 운영](server-operations.md)과 [여러 사용자 서비스 배포](multiuser-deploy.md)에 있다. `vally-server`는 개발과 프리뷰에만 쓴다([개발·프리뷰 서버 운영](dev-preview-operations.md)).
 
-| 자리 | 경로 |
-|---|---|
-| 설정과 비밀값 | `~/.config/vally/server.env`(권한 600). 유닛의 `VALLY_ENV_FILE`이 가리킨다 |
-| 사용자 DB, 스크리너 저장소, 재무 DB | `~/vally-data/server/`. 유닛의 `Environment=`가 절대 경로로 정한다 |
-| 백업 | `~/vally-data/backups/`. 배포마다 `vally.db`를 SQLite backup API로 떠서 최근 30개를 남긴다. 재무 DB와 스크리너 저장소는 다시 만들 수 있어 백업하지 않는다 |
-
-설치는 유닛을 `~/.config/systemd/user/`에 복사하고 `systemctl --user daemon-reload` 뒤 `systemctl --user enable --now vally-server.service`다. 로그는 `journalctl --user -u vally-server.service`로 본다.
-
-새 버전은 개발 PC에서 `python3 scripts/deploy.py`로 올린다(먼저 `--dry-run`). 조건은 PR CI 초록과 같은 커밋의 전체 e2e 통과이고, 단계 스크립트는 저장소의 `deploy/`(`multiuser-build`, `web-build`, `backup`, `multiuser-install`, 수집기용 `collector-build`·`collector-install`·`collector-restart`)에 있다. 순서와 설정은 [서버 PC 실서버 운영](server-operations.md#배포)에 있다. `deploy/collector-install`은 전제 조건이 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)을 아직 설치되지 않았어도 배포로 첫 설치하고(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛰며, `vally-financials.service`·`vally-screener.service`는 이미 설치된 경우만 갱신하고, `vally-server.service`는 `deploy/server-install`이 맡아 건드리지 않는다), 승격 시 `systemctl --user daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛을 `systemctl --user enable`한다(수집 시간 안에는 `.next`에 두었다가 마감 뒤 `collector-restart`가 승격·활성화한다). 새로 활성화된 보조 유닛(`vally-history.service` 등)은 `collector-restart`가 `vally-collector.service` 재시작 확인 직후 `systemctl --user start`로 함께 기동한다. 환경 변수와 설정 예는 [서버 PC 실서버 운영](server-operations.md#배포)에 있다. 개발 폴더에서 실계좌 `.env`로 서버를 따로 띄우거나 `vally-server` 프로세스를 이름으로 끄지 않는다. 상대 경로 기본값 때문에 개발 폴더의 `data/`에 빈 DB가 생기고, 서비스의 서버도 함께 꺼진다. 개발 중 확인은 목업 서버(`127.0.0.1:8081`, `data/mock`)로 한다.
-
-실서버를 Tailscale 망의 서버 PC에서 돌리는 구성의 준비·이전·배포·되돌리기는 [서버 PC 실서버 운영](server-operations.md)에 있다.
+새 버전은 개발 PC에서 `python3 scripts/deploy.py`로 올린다(먼저 `--dry-run`). 조건은 PR CI 초록과 같은 커밋의 전체 e2e 통과이고, 단계 스크립트는 저장소의 `deploy/`(`multiuser-build`, `web-build`, `backup`, `multiuser-install`, 수집기용 `collector-build`·`collector-install`·`collector-restart`)에 있다. 순서와 설정은 [서버 PC 실서버 운영](server-operations.md#배포)에 있다. `deploy/collector-install`은 전제 조건이 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)을 아직 설치되지 않았어도 배포로 첫 설치하고(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛰며, `vally-financials.service`·`vally-screener.service`는 이미 설치된 경우만 갱신한다), 승격 시 `systemctl --user daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛을 `systemctl --user enable`한다(수집 시간 안에는 `.next`에 두었다가 마감 뒤 `collector-restart`가 승격·활성화한다). 새로 활성화된 보조 유닛(`vally-history.service` 등)은 `collector-restart`가 `vally-collector.service` 재시작 확인 직후 `systemctl --user start`로 함께 기동한다. 개발 폴더에서 실계좌 `.env`로 `vally-server`를 띄우지 않는다. `vally-server` 프로세스를 이름으로 끄지 않는다. 함께 떠 있는 다른 개발 서버도 꺼진다. 개발 중 확인은 목업 서버(`127.0.0.1:8081`, `data/mock`)로 한다.
 
 ## 공유 범위와 무효화
 

@@ -1,6 +1,6 @@
 # 시세 허브(feed-hub)
 
-멀티유저 구조의 공용 시세 평면에서 사용자 WSS를 받는 서비스다. 코드는 `crates/feed-hub`, 계약 타입은 `crates/contract/src/feed.rs`다. 비밀값이 없고, 입장권은 `api`의 공개키로만 검증한다.
+멀티유저 구조의 공용 시세 평면에서 사용자 WSS를 받는 서비스다. 코드는 `crates/feed-hub`, 계약 타입은 `crates/contract/src/feed/`다. 비밀값이 없고, 입장권은 `api`의 공개키로만 검증한다.
 
 ## 실행
 
@@ -125,19 +125,30 @@
 
 ## 웹 연결 워커
 
-웹 쪽 코드는 `web/src/feed/`다. 기본은 꺼져 있고, 문서 `<head>`에 `<meta name="tikk-rt-feed" content="wss://rt.tikk.trading/v1/feed">`가 있을 때만 켠다. 주소는 `wss:`이거나 loopback의 `ws:`여야 하고 쿼리가 없어야 한다. 꺼져 있으면 모든 창이 지금처럼 `/api/ws`를 쓴다.
+웹 쪽 코드는 `web/src/feed/`다. 기본은 꺼져 있고, 문서 `<head>`에 `<meta name="tikk-rt-feed" content="wss://rt.tikk.trading/v1/feed">`가 있을 때만 켠다. 주소는 `wss:`이거나 loopback의 `ws:`여야 하고 쿼리가 없어야 한다. 구독이 가는 곳은 모드마다 다르다. 로컬 모드는 개발·프리뷰의 `vally-server`이고 공개 모드는 `tikk.trading` 정문이다. 공개 모드에는 `/api/ws`가 없다.
+
+| 구독 | 로컬 모드, 허브 꺼짐 | 로컬 모드, 허브 켜짐 | 공개 모드(직결 자리가 없을 때) |
+|---|---|---|---|
+| 체결·호가·프로그램·거래원 | `/api/ws` | 허브 | 허브. 허브가 꺼져 있으면 REST 주기 조회 |
+| 통합 차트 봉 | `/api/ws` | 허브 | 허브. 허브가 꺼져 있으면 REST 주기 조회 |
+| 거래소별·지수 차트 봉 | `/api/ws` | `/api/ws` | REST 주기 조회 |
+| 관심종목 시세와 지수 | `/api/ws` | `/api/ws` | 허브 |
+| VI·고래 | `/api/ws` | `/api/ws` | 허브(로그인한 계정만) |
+| 미시 지표 | `/api/ws` | `/api/ws` | 실시간 구독 없음 |
+
+공개 모드에서 직결 자리가 있는 종목은 직결을 먼저 쓰고, 자리가 없거나 끊기면 위 표대로 간다.
 
 - **탭 수와 무관하게 WSS 1개**: 탭마다 같은 이름(`tikk-feed`)의 `SharedWorker`에 붙고, 워커 하나가 허브 연결 하나를 쥔다. `SharedWorker`가 없는 브라우저는 탭 안에서 같은 코드를 돌린다(탭마다 1개).
 - **구독 합치기**: 탭은 자기 창들이 원하는 스트림 집합과 보임 여부를 통째로(`state`) 워커에 보낸다. 워커는 보이는 탭이 하나라도 원하는 스트림과 가려진 탭이 이어 두는 스트림만 허브에 구독하고, 마지막 탭이 빠지면 구독을 내린다. 늦게 붙은 탭은 구독을 다시 보내지 않고 워커가 쌓아 둔 최신 상태(체결·프로그램은 최근 500건, VI는 그날 전체 행)를 스냅샷으로 받는다.
 - **가려진 창**: `visibilitychange`로 가려지면 쌓이는 채널(`trades`·`program`·`brokers`·`bars`, `BACKGROUND_CHANNELS`)의 구독은 이어 두고 나머지 구독만 뺀다. 200종목 몫에서는 가린 탭의 종목이 보이는 탭의 종목보다 뒤에 선다. 뒤로 가기 캐시로 들어가면(`pagehide`) 탭을 뗀다. 다시 보이면 워커가 마지막 순번과 `epoch`로 이어 받는다. 창을 닫아 스트림을 원하지 않게 되면 순번을 버리므로, 나중에 새로 연 창은 이어 받지 않고 스냅샷부터 받는다(새 창은 REST로 당일 체결을 따로 받는다). 다시 구독한 뒤 늦게 도착한, 이미 받은 순번 이하의 델타는 버린다. 탭은 보일 때도 가려졌을 때도 10초마다 상태를 다시 보내고, 35초 동안 소식이 없는 탭은 워커가 정리한다.
 - **입장권**: 워커는 허브에 붙을 때마다 보이는 탭 하나에 입장권을 묻는다. 탭은 브라우저가 꺼낼 수 없는 ECDSA P-256 키(IndexedDB, `extractable: false`)로 `POST /v1/tickets`에 서명하고, 세션에 키가 없으면(`device_key_required`) `POST /v1/device-key`로 묶은 뒤 다시 받는다. 입장권 요청이 탭에 있는 까닭은 `SharedWorker`의 요청이 페이지 요청과 달리 다뤄지기 때문이다(e2e의 요청 가로채기도 워커 요청을 보지 못한다).
 - **끊김**: 연결이 끊기면 창에 끊김(`feed_link`)을 알리고 1·2·5·10초로 물러섰다가 새 입장권으로 다시 붙는다. `4029 connection_limit` 닫힘(또는 `closing` 제어 메시지의 `connection_limit`)으로 끊기면 빠른 재접속을 멈추고 60초 간격으로만 다시 시도하며, 창에는 `feed_link.reason = "connection_limit"`을 전달해 동시 연결 상한 초과와 60초 재시도 안내를 상태바에 표시한다. 백오프 중에 새로 붙은 탭에도 같은 `connection_limit` 끊김을 바로 알린다. 다시 구독되면 창에 빈틈(`resync`)을 한 번 알린다. 돌아온 탭에는 지금 연결 상태를 다시 알린다. 워커는 탭에 연결 상태를 `pending`(아직 붙는 중이거나 원하는 시세가 없음)·`open`·`lost`(붙지 못했거나 끊겨 다시 붙는 중)로 알리고, 공개 모드는 허브가 `lost`이면서 살아 있는 직결 키도 없을 때만 전역 연결 상태(`useRealtimeStore`)를 `reconnecting`으로 둔다.
-- **기존 창과의 연결**: `MarketSocket.routeFeeds`에 `hubFeedRoute`(`web/src/feed/hubRoutes.ts`)를 꽂으면 체결(`trades`), 호가(`book`), 프로그램(`program`, 통합), 거래원(`brokers`, 통합) 구독이 허브로 가고, 미시 지표 등 나머지 구독은 `/api/ws`에 남는다. 거래소가 `nxt`가 아닌 `book` 구독은 시간외(`after_hours`, 통합) 스트림을 함께 구독해 `feed_after_hours`로 낸다. 허브 프레임은 기존 창이 쓰던 `feed_trades`·`feed_book`·`feed_after_hours`·`feed_program`(시각은 초, 금액은 백만 원)·`feed_brokers` 모양으로 바꾼다(체결 시각은 초, 매도 수량은 음수). 첫 체결·프로그램 스냅샷은 REST 당일 이력과 겹치므로 넘기지 않고, 이어 받기에 실패해 다시 온 스냅샷은 빈틈(`resync`)으로 알린다. 허브로 간 구독도 `onFeedTap`·`hasFeedSub`에 그대로 잡혀 체결음과 미시 지표 대체 경로가 같이 돈다. 호가의 예상 체결가(`expected`)와 체결의 거래소(`venue`)도 허브 값을 그대로 옮긴다. 체결 거래소를 모르면 스트림의 거래소를 쓴다(통합이면 `null`).
+- **기존 창과의 연결**: `MarketSocket.routeFeeds`에 `hubFeedRoute`(`web/src/feed/hubRoutes.ts`)를 꽂으면 체결(`trades`), 호가(`book`), 프로그램(`program`, 통합), 거래원(`brokers`, 통합) 구독이 허브로 가고, 로컬 모드에서 미시 지표 등 나머지 구독은 `/api/ws`에 남는다. 거래소가 `nxt`가 아닌 `book` 구독은 시간외(`after_hours`, 통합) 스트림을 함께 구독해 `feed_after_hours`로 낸다. 허브 프레임은 기존 창이 쓰던 `feed_trades`·`feed_book`·`feed_after_hours`·`feed_program`(시각은 초, 금액은 백만 원)·`feed_brokers` 모양으로 바꾼다(체결 시각은 초, 매도 수량은 음수). 첫 체결·프로그램 스냅샷은 REST 당일 이력과 겹치므로 넘기지 않고, 이어 받기에 실패해 다시 온 스냅샷은 빈틈(`resync`)으로 알린다. 허브로 간 구독도 `onFeedTap`·`hasFeedSub`에 그대로 잡혀 체결음과 미시 지표 대체 경로가 같이 돈다. 호가의 예상 체결가(`expected`)와 체결의 거래소(`venue`)도 허브 값을 그대로 옮긴다. 체결 거래소를 모르면 스트림의 거래소를 쓴다(통합이면 `null`).
 - **공개 모드 경로**: 공개 모드(`startRealtime("public")`)는 `/api/ws`가 없으므로 허브가 켜져 있을 때 시세·봉·VI·지수를 허브로 잇는다.
   - `MarketSocket.routeFeeds`와 `MarketSocket.routeBars`는 `feedRouteWithFallback`·`barRouteWithFallback`으로 감싸 허브가 켜져 있으면 허브 경로(`trades`·`book`·`after_hours`·`program`·`brokers`·`bars`)를 쓰고, 꺼져 있으면 REST 폴링으로 떨어진다.
   - `MarketSocket.routeVi`에 `hubViRoute`(`web/src/feed/vi.ts`)를 꽂아 `vi|combined|VI:ALL`을 구독하고 `reset=1`은 `vi_snapshot`, `reset=0`은 `vi_update`로 바꿔 `ViBook`에 전달한다. 로컬 모드는 기존 `/api/ws` VI를 그대로 써서 두 원천이 겹치지 않는다.
   - `MarketSocket.routeWatch`에 `publicWatchRoute`(`web/src/feed/quotes.ts`)를 꽂는다. 지수(`IDX:*`)는 `index`(통합) 채널로, 주식은 선택한 거래소(`combined`·`krx`·`nxt`)의 `quote` 채널로 받아 실시간 `quotes` 이벤트를 낸다. 둘 다 직결 엔진(`EngineFeed`) 자리가 있으면 직결에서, 없거나 직결이 끊겨 있으면 허브에서 받는다. 직결 자리와 허브 몫을 모두 받지 못한 줄만 `watch_limited`로 표시해 되풀이 REST 조회 없이 처음 받은 값만 유지한다.
-- **차트 봉**: `MarketSocket.routeBars`에 허브 봉 경로를 꽂으면 통합 거래소의 분 주기(1·3·5·10·15·30·60분)와 일·주·월·분기·년 차트 봉 구독이 허브 분봉으로 간다. 거래소별 차트는 `/api/ws`에 남는다. 한투로 수집하면 거래소별 체결이 없어서다.
+- **차트 봉**: `MarketSocket.routeBars`에 허브 봉 경로를 꽂으면 통합 거래소의 분 주기(1·3·5·10·15·30·60분)와 일·주·월·분기·년 차트 봉 구독이 허브 분봉으로 간다. 거래소별 차트는 로컬 모드에서는 `/api/ws`, 공개 모드에서는 REST 주기 조회로 간다. 한투로 수집하면 거래소별 체결이 없어서다.
   - 같은 종목의 칸들은 분봉 저장소 하나와 허브 구독 하나를 나눈다. 새 칸은 쌓인 분봉으로 시작하고, 마지막 칸이 닫히면 구독을 내린다.
   - 웹이 분봉을 그 주기의 구간(KST 자정 기준)으로 합친다. 구간의 앞부분까지 알 때만 `bar`를 보내고, 구간이 넘어가면 앞 구간을 `confirmed`로 보낸다. 체결이 없던 구간을 건너뛰어도 앞 구간을 확정한다.
   - 구간이 받기 시작 시각보다 먼저 시작했으면 같은 주기의 진행 중 봉을 씨앗으로 삼아 그 뒤 체결을 더한다. 차트가 방금 받은 봉을 다시 쓰고, 없을 때만 `GET /api/bars?limit=1`을 한 번 부른다. 요청 전까지 받은 거래량은 씨앗에 이미 든 것으로 보고 다시 더하지 않는다(씨앗이 받기 시작보다 이르면 모두 더한다). 10초가 지나거나 저장 자료(`source: saved`)면 실패로 보고 30초 뒤 다시 받는다.
@@ -163,5 +174,5 @@
 
 ### 시험
 
-- 단위 시험: `web/src/feed/*.test.ts`. 이진 프레임은 `web/src/feed/frames.fixture.json`을 Rust(`crates/contract/tests/feed_fixture.rs`)와 TS가 함께 읽어 같은 바이트인지 본다.
+- 단위 시험: `web/src/feed/*.test.ts`. 이진 프레임은 `web/src/feed/frames.fixture.json`을 Rust(`crates/contract/tests/integration/feed_fixture.rs`)와 TS가 함께 읽어 같은 바이트인지 본다.
 - e2e: `web/e2e/feed-hub.spec.ts`. 워커의 WebSocket은 Playwright가 가로채지 못하므로 시험 프로세스가 loopback에 합성 허브(`web/e2e/fixtures/feed-hub.ts`)를 띄우고, 입장권 경로는 페이지 요청이라 가로채서 기기 서명을 실제로 검증한다. 가려짐은 `document.visibilityState`를 바꾸고 `visibilitychange`를 보내 만든다.
