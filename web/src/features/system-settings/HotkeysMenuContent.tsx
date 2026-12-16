@@ -6,6 +6,7 @@ import { Badge } from "../ui/Badge";
 import { Kbd } from "../ui/Kbd";
 import { useHotkeyRecording } from "./hotkeyRecording";
 import { groupedRows, keyPieces, LOCKED_KEY_ROWS, lockedKeyPieces, lockedReason } from "./hotkeysView";
+import "./hotkeys-tab.css";
 
 type Notice =
   | { actionId: string; kind: "taken"; key: string; by: HotkeyActionDef }

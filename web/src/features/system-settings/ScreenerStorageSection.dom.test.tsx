@@ -217,7 +217,7 @@ test("시스템 설정 데이터 · 저장소 탭에 KRX 일봉 저장소와 읽
     if (pathname === "/api/collector/status") return { status: 403, body: {} };
     return { body: {} };
   });
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "data" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "data" } } });
 
   const { client } = renderWithProviders(<SystemSettingsDialog />);
   const panel = screen.getByRole("tabpanel");

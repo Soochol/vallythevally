@@ -1,13 +1,15 @@
-import { useState } from "react";
 import { installedDirectControls } from "../../feed/direct/controls";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { detailOpenerKey } from "../../lib/settingsPlace";
 import { useSelectionStore } from "../../stores/selection";
-import type { VaultLocation } from "../../vault-client/config";
 import { PlusIcon } from "../../ui/icons";
 import { EmptyState } from "../overlay/State";
 import { openKeyWizard } from "../../stores/setupWizardOpen";
+import { openSystemSettings } from "../system-settings/open";
+import { Switch } from "../ui/Switch";
+import "../system-settings/broker-tab.css";
 import { fullAccount, maskedAccount } from "./accountNumber";
 import { isRevealed, useAccountReveal } from "./accountReveal";
 import { type BrokerRow, type RowFix, useBrokerRows } from "./brokerRows";
@@ -19,34 +21,34 @@ import {
   ENGINE_UNAVAILABLE_TEXT,
   FIX_ACTION,
   KEY_MANAGE_ACTION,
-  KEY_SWITCH_LABEL,
+  IP_MENU_ACTION,
+  KEY_USE_SWITCH_LABEL,
   KEYS_TITLE,
   LOADING_TEXT,
   NO_ACCOUNT_TITLE,
   ROW_OK_TEXT,
-  rowMenuLabel,
+  SYNC_ACTION,
 } from "../../vault-client/directFeedCopy";
-import { useIpDialog } from "./ipDialog";
-import { MoreMenu } from "./MoreMenu";
-import { VaultDialog, type VaultDialogRequest } from "./VaultDialog";
 
-function AccountRow({ row, open }: { row: BrokerRow; open(request: VaultDialogRequest): void }) {
+const openAccount = (keyId: string) => openSystemSettings({ kind: "account", keyId });
+const openIp = () => openSystemSettings({ kind: "ip" });
+
+function AccountRow({ row }: { row: BrokerRow }) {
   const shown = useAccountReveal((state) => isRevealed(state, row.rowId));
   const toggleRow = useAccountReveal((state) => state.toggleRow);
-  const showIp = useIpDialog((state) => state.show);
   const { keyId, problem } = row;
-  const manageKey = () => open({ kind: "key", broker: row.broker });
+  const manageKey = () => openAccount(row.rowId);
   const fixes: Readonly<Record<RowFix, () => void>> = {
     resume: () => keyId !== null && installedDirectControls()?.resume(keyId),
     takeover: () => keyId !== null && installedDirectControls()?.takeover(keyId),
     retry: () => keyId !== null && installedDirectControls()?.retry(keyId),
-    ip: showIp,
+    ip: openIp,
     key: manageKey,
   };
   const fix = problem?.fix ?? null;
   const tone = problem === null ? (row.state === "app_only" ? undefined : "mint") : row.disabled || fix === null ? undefined : "amber";
   return (
-    <li className="flex min-h-11 items-center gap-2 border-b border-line py-1" data-testid="direct-key-row" data-state={row.state}>
+    <li className="flex min-h-11 flex-wrap items-center gap-2 border-b border-line py-1" data-testid="direct-key-row" data-state={row.state}>
       <span aria-hidden="true" className="conn-dot" data-tone={tone} />
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
         <span className="text-s text-text-3">{BROKER_GUIDE[row.broker].shortName}</span>
@@ -70,24 +72,50 @@ function AccountRow({ row, open }: { row: BrokerRow; open(request: VaultDialogRe
           {FIX_ACTION}
         </button>
       )}
-      <MoreMenu
-        label={rowMenuLabel(row.alias)}
-        switches={keyId === null ? [] : [{ label: KEY_SWITCH_LABEL, checked: row.disabled, onChange: (next) => (next ? installedDirectControls()?.keepOff(keyId) : installedDirectControls()?.resume(keyId)) }]}
-        actions={[
-          { label: KEY_MANAGE_ACTION, onSelect: manageKey },
-          ...(row.account === null ? [] : [{ label: shown ? ACCOUNT_HIDE_ACTION : ACCOUNT_SHOW_ACTION, onSelect: () => toggleRow(row.rowId) }]),
-        ]}
-      />
+      {keyId !== null && (
+        <Switch
+          className="flex-none phone:min-h-11"
+          label={KEY_USE_SWITCH_LABEL}
+          ariaLabel={`${row.alias} ${KEY_USE_SWITCH_LABEL}`}
+          checked={!row.disabled}
+          onChange={(next) => (next ? installedDirectControls()?.resume(keyId) : installedDirectControls()?.keepOff(keyId))}
+        />
+      )}
+      {row.account !== null && (
+        <button type="button" className="btn btn-sm flex-none phone:min-h-11" aria-label={`${row.alias} ${shown ? ACCOUNT_HIDE_ACTION : ACCOUNT_SHOW_ACTION}`} onClick={() => toggleRow(row.rowId)}>
+          {shown ? ACCOUNT_HIDE_ACTION : ACCOUNT_SHOW_ACTION}
+        </button>
+      )}
+      <button type="button" className="btn btn-sm flex-none phone:min-h-11" aria-label={`${row.alias} ${KEY_MANAGE_ACTION}`} data-opens={detailOpenerKey({ kind: "account", keyId: row.rowId })} onClick={manageKey}>
+        {KEY_MANAGE_ACTION}
+      </button>
     </li>
   );
 }
 
-export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
+function HeadActions({ rows }: { rows: readonly BrokerRow[] }) {
+  const reveal = useAccountReveal();
+  const allShown = rows.every((row) => isRevealed(reveal, row.rowId));
+  return (
+    <div className="flex flex-wrap items-center gap-2 pb-2" data-testid="direct-head-actions">
+      <button type="button" className="btn btn-sm phone:min-h-11" data-opens={detailOpenerKey({ kind: "vault-sync" })} onClick={() => openSystemSettings({ kind: "vault-sync" })}>
+        {SYNC_ACTION}
+      </button>
+      <button type="button" className="btn btn-sm phone:min-h-11" data-opens={detailOpenerKey({ kind: "ip" })} onClick={openIp}>
+        {IP_MENU_ACTION}
+      </button>
+      <button type="button" className="btn btn-sm phone:min-h-11" onClick={() => reveal.setAll(!allShown)}>
+        {allShown ? ACCOUNT_HIDE_ACTION : ACCOUNT_SHOW_ACTION}
+      </button>
+    </div>
+  );
+}
+
+export function DirectKeysPanel() {
   const enabled = readDirectEnabled();
   const rows = useBrokerRows();
   const engine = useKeyPresenceStore((state) => state.engine);
   const closeDialog = useSelectionStore((state) => state.closeDialog);
-  const [request, setRequest] = useState<VaultDialogRequest | null>(null);
   if (!enabled) return null;
 
   const launchWizard = () => {
@@ -100,12 +128,13 @@ export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
       {engine === "unavailable" && <p role="alert" className="text-m text-danger">{ENGINE_UNAVAILABLE_TEXT}</p>}
       {rows.length > 0 ? (
         <>
+          <HeadActions rows={rows} />
           <ul className="flex flex-col">
             {rows.map((row) => (
-              <AccountRow key={row.rowId} row={row} open={setRequest} />
+              <AccountRow key={row.rowId} row={row} />
             ))}
           </ul>
-          <button type="button" className="btn-ghost mt-1 flex min-h-11 items-center gap-1 self-start" onClick={() => setRequest({ kind: "add" })}>
+          <button type="button" className="btn-ghost mt-1 flex min-h-11 items-center gap-1 self-start" data-opens={detailOpenerKey({ kind: "account-add" })} onClick={() => openSystemSettings({ kind: "account-add" })}>
             <PlusIcon />
             {CONNECT_ACCOUNT_ACTION}
           </button>
@@ -115,7 +144,6 @@ export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
       ) : (
         <EmptyState title={NO_ACCOUNT_TITLE} action={CONNECT_ACCOUNT_ACTION} onAction={launchWizard} />
       )}
-      {request !== null && <VaultDialog vault={vault} request={request} onClose={() => setRequest(null)} />}
     </section>
   );
 }

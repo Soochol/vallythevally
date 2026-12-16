@@ -6,7 +6,6 @@ import { STATUS_BUTTON } from "../status/statusButton";
 import { openSystemSettings } from "../system-settings/open";
 import { IP_CARD_TITLE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, seatChipText, seatOverflowText, seatUsageText } from "../../vault-client/directFeedCopy";
 import { useIpRegistrationNeeded } from "./DirectIpCard";
-import { useIpDialog } from "./ipDialog";
 
 export function DirectSeatChip() {
   const enabled = readDirectEnabled();
@@ -20,7 +19,7 @@ export function DirectSeatChip() {
   if (!enabled) return null;
   if (ipNeeded) {
     return (
-      <button type="button" data-testid="direct-ip-chip" className={`${STATUS_BUTTON} min-w-0 text-warning`} onClick={() => { useIpDialog.getState().show(); openSystemSettings("kiwoom"); }}>
+      <button type="button" data-testid="direct-ip-chip" className={`${STATUS_BUTTON} min-w-0 text-warning`} onClick={() => openSystemSettings({ kind: "ip" })}>
         <span className="min-w-0 truncate">{IP_CARD_TITLE}</span>
       </button>
     );

@@ -28,7 +28,7 @@ function HotkeySheetBody() {
           <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="동작이나 키로 찾기" aria-label="단축키 찾기" autoComplete="off" spellCheck={false}
             className="min-h-[var(--ctl-s)] min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3" />
         </label>
-        <button type="button" className="btn" onClick={() => openSystemSettings("hotkeys")}>바꾸기</button>
+        <button type="button" className="btn" onClick={() => openSystemSettings({ at: "menu", menu: "hotkeys" })}>바꾸기</button>
         <button type="button" aria-label="단축키 판 닫기" className="icon-btn phone:h-11 phone:w-11" onClick={close}><CloseIcon /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">

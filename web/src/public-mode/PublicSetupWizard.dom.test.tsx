@@ -299,12 +299,12 @@ test("되살리기 성공 뒤에는 키 입력으로 돌아갔다 와도 완료�
 
 test("SyncResetDialog에서 Escape를 누르면 부모 PublicSystemSettings가 아니라 SyncResetDialog만 닫힌다", () => {
   stubFetch(() => ({ body: {} }));
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "account" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "account" } } });
   function Host() {
     const [resetOpen, setResetOpen] = useState(true);
     return (
       <>
-        <PublicSystemSettings menu="account" />
+        <PublicSystemSettings place={{ at: "menu", menu: "account" }} />
         <SyncResetDialog open={resetOpen} busy={false} error="오류 테스트" onCancel={() => setResetOpen(false)} onConfirm={() => {}} />
       </>
     );
@@ -315,7 +315,7 @@ test("SyncResetDialog에서 Escape를 누르면 부모 PublicSystemSettings가 �
   expect(resetDialog.textContent).toContain("오류 테스트");
   fireEvent.keyDown(resetDialog, { key: "Escape" });
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", menu: "account" });
+  expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", place: { at: "menu", menu: "account" } });
   expect(screen.getByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
   client.clear();
 });

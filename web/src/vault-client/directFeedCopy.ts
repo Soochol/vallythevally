@@ -32,7 +32,7 @@ export const KEY_STATE_TEXT = {
   reconnect: "다시 연결 필요",
   off: "이 기기에서 쓰지 않음",
 } as const;
-export const KEY_SWITCH_LABEL = "이 키 쓰지 않기";
+export const KEY_USE_SWITCH_LABEL = "이 기기에서 쓰기";
 
 export const NO_ACCOUNT_TITLE = "연결된 계좌가 없습니다";
 export const CONNECT_ACCOUNT_ACTION = "계좌 연결";
@@ -52,11 +52,10 @@ export const ROW_PROBLEM_TEXT = {
 export const KEY_MANAGE_ACTION = "키 교체 · 삭제";
 export const ACCOUNT_SHOW_ACTION = "계좌번호 보이기";
 export const ACCOUNT_HIDE_ACTION = "계좌번호 가리기";
-export const HEAD_MENU_LABEL = "증권사 · 계좌 더 보기";
 export const SYNC_ACTION = "다른 기기에서도 쓰기";
 export const IP_MENU_ACTION = "이 PC IP 확인";
+export const IP_DETAIL_TITLE = "이 PC의 IP";
 export const CLOSE_ACTION = "닫기";
-export const rowMenuLabel = (alias: string): string => `${alias} 더 보기`;
 
 export const seatTotal = (keys: number): number => SEATS_PER_KEY * keys;
 export const seatChipText = (keys: number): string => `실시간 · 계좌 ${keys}개 · ${SEATS_PER_KEY}×${keys}`;
@@ -95,9 +94,9 @@ export function ownerText(owner: KeyOwner, detail: OwnerDetail | null): string {
 export const DIRECT_TEXTS: readonly string[] = [
   OWNER_TITLE, OWNER_GENERIC_TEXT, OWNER_TAKEN_OVER_TEXT, OWNER_TAKEOVER_ACTION, OWNER_KEEP_OFF_ACTION, OWNER_CLOSE_ACTION, OWNER_LATER_HINT,
   IP_CARD_TITLE, IP_CARD_TEXT, IP_GUIDE_TEXT, IP_CHECK_NOTICE, IP_CHECK_ACTION, IP_CHECK_FAILED_TEXT, IP_RECONNECT_ACTION,
-  SEAT_OVERFLOW_ADVICE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_SWITCH_LABEL,
+  SEAT_OVERFLOW_ADVICE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_USE_SWITCH_LABEL,
   NO_ACCOUNT_TITLE, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, FIX_ACTION, APP_ORDER_TEXT, ROW_OK_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
-  KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, HEAD_MENU_LABEL, SYNC_ACTION, IP_MENU_ACTION, CLOSE_ACTION,
+  KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, SYNC_ACTION, IP_MENU_ACTION, IP_DETAIL_TITLE, CLOSE_ACTION,
   seatChipText(2), seatOverflowText(2), seatUsageText(3, 2, 1),
   watchlistCapToast(SEATS_PER_KEY),
   watchlistOverCapNotice(SEATS_PER_KEY),

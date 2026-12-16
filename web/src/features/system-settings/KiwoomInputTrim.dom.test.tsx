@@ -94,7 +94,7 @@ test("SecretField 붙여넣기 및 blur 시 앞뒤 공백을 잘라내고 안내
     return { body: {} };
   });
 
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "kiwoom" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "kiwoom" } } });
   const { client } = renderWithProviders(<SystemSettingsDialog />);
 
   fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));

@@ -91,7 +91,7 @@ test("시스템 설정에서 바꾼 키가 판에 보이고 바꾸기는 단축�
   expect([...line!.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(["Alt", "Q"]);
   fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
   expect(sheet()).toBeNull();
-  expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", menu: "hotkeys" });
+  expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", place: { at: "menu", menu: "hotkeys" } });
 });
 
 test("레일에는 단축키 단추가 없고 계정 메뉴의 단축키가 판을 연다", () => {

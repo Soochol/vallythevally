@@ -1,0 +1,5 @@
+@layer components {
+  .sys-sticky-head { margin-inline: calc(-1 * var(--sys-body-px)); padding-inline: var(--sys-body-px); }
+  .sys-dialog .sys-keychip { gap: var(--s1); padding: 0 var(--s1) 0 var(--s2); color: var(--text); }
+  .sys-dialog .sys-keychip-add { min-width: var(--ctl-s); padding-right: var(--s2); color: var(--text-2); }
+}

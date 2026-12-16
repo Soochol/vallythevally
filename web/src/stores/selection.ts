@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { IndicatorKind } from "../chart/indicators/kinds";
 import type { WindowId } from "../layout/kinds";
-import type { SystemMenuId } from "../lib/settingsMenus";
+import type { SettingsPlace } from "../lib/settingsPlace";
 import { onWindowTouch } from "./activeWindow";
 import { type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, type EditableLayout, useLayoutStore } from "./layout";
 import { useUiStore } from "./ui";
@@ -42,7 +42,7 @@ export type Dialog =
   | { kind: "search"; purpose: "tape-cell"; target: TapeCellTarget }
   | { kind: "screen"; window: WindowId | null }
   | { kind: "hotkey-sheet" }
-  | { kind: "system-settings"; menu: SystemMenuId | null };
+  | { kind: "system-settings"; place: SettingsPlace };
 export type SearchDialogState = Extract<Dialog, { kind: "search" }>;
 export type ChartPop =
   | { kind: "indicator"; cellId: WindowId; indicatorId: string; field: string | null; anchor: HTMLElement }
@@ -54,7 +54,6 @@ interface SelectionState {
   activeCell: WindowId;
   hoveredCell: WindowId | null;
   dialog: null | Dialog;
-  systemSettingsMounted: boolean;
   chartPop: ChartPop | null;
   chartRightPanels: Readonly<Partial<Record<WindowId, ChartRightPanelState>>>;
   toast: ToastEntry | null;
@@ -77,8 +76,7 @@ interface SelectionState {
   closeChartRightPanel(cellId: WindowId): void;
   openScreenEditor(window: WindowId | null): void;
   openHotkeySheet(): void;
-  openSystemSettings(menu: SystemMenuId | null): void;
-  setSystemSettingsMounted(mounted: boolean): void;
+  openSystemSettings(place: SettingsPlace): void;
   closeDialog(): void;
   showToast(text: string, options?: ToastUndo | ToastOptions): void;
   clearToast(id: number): void;
@@ -91,7 +89,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   activeCell: chartWindows(DEFAULT_LAYOUT)[0]!.id,
   hoveredCell: null,
   dialog: null,
-  systemSettingsMounted: false,
   chartPop: null,
   chartRightPanels: {},
   toast: null,
@@ -207,8 +204,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   }),
   openScreenEditor: (window) => set({ dialog: { kind: "screen", window } }),
   openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),
-  openSystemSettings: (menu) => set({ dialog: { kind: "system-settings", menu } }),
-  setSystemSettingsMounted: (systemSettingsMounted) => set((s) => (s.systemSettingsMounted === systemSettingsMounted ? s : { systemSettingsMounted })),
+  openSystemSettings: (place) => set({ dialog: { kind: "system-settings", place } }),
   closeDialog: () => set({ dialog: null }),
   showToast: (text, options = {}) => set((s) => {
     const { tone = "info", undo } = isUndo(options) ? { undo: options } : options;

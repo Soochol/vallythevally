@@ -199,7 +199,7 @@ function setupApi(overrides: {
 }
 
 function renderSettings(menu: "kiwoom" | "general" | "data" | "about" = "kiwoom") {
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu } } });
   return renderWithProviders(
     <>
       <SystemSettingsDialog />
@@ -391,7 +391,7 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑 및 시�
 
   fireEvent.click(within(accounts).getByRole("button", { name: /주계좌/ }));
   fireEvent.click(within(accounts).getAllByRole("button", { name: "지우기" })[0]!);
-  const confirmRemove = await screen.findByRole("dialog", { name: "‘주계좌’ 키를 지웁니다" });
+  const confirmRemove = await screen.findByRole("alertdialog", { name: "‘주계좌’ 키를 지웁니다" });
   expect(within(confirmRemove).getByRole("list").textContent).toContain("시세 키입니다");
   fireEvent.click(within(confirmRemove).getByRole("button", { name: "취소" }));
   expect(deleteCalls).toHaveLength(0);
@@ -411,11 +411,11 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑 및 시�
   expect(within(accounts).getByText("키를 더하려면 계좌를 더하고 그 계좌의 키를 등록하세요")).toBeTruthy();
 
   fireEvent.click(within(accounts).getByRole("button", { name: "이 키 쓰지 않기" }));
-  const confirmDisable = await screen.findByRole("dialog", { name: "‘이름바꿈’ 키를 이 PC에서 쓰지 않습니다" });
+  const confirmDisable = await screen.findByRole("alertdialog", { name: "‘이름바꿈’ 키를 이 PC에서 쓰지 않습니다" });
   fireEvent.click(within(confirmDisable).getByRole("button", { name: "취소" }));
   expect(disableCalls).toHaveLength(0);
   fireEvent.click(within(accounts).getByRole("button", { name: "이 키 쓰지 않기" }));
-  fireEvent.click(within(await screen.findByRole("dialog", { name: "‘이름바꿈’ 키를 이 PC에서 쓰지 않습니다" })).getByRole("button", { name: "쓰지 않기" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog", { name: "‘이름바꿈’ 키를 이 PC에서 쓰지 않습니다" })).getByRole("button", { name: "쓰지 않기" }));
   await waitFor(() => expect(disableCalls).toEqual([{ disabled: true }]));
   expect(await within(accounts).findByRole("button", { name: "이 키 다시 쓰기" })).toBeTruthy();
   expect(within(accounts).getAllByText("쓰지 않음").length).toBeGreaterThanOrEqual(1);
@@ -552,7 +552,7 @@ test("목록 폴링 지연 시 삭제·추가 상태 유지, 키 수정·재연�
 
   fireEvent.click(within(accounts).getByRole("button", { name: /주계좌/ }));
   fireEvent.click(within(accounts).getByRole("button", { name: "지우기" }));
-  fireEvent.click((await screen.findByRole("dialog", { name: /주계좌/ })).querySelector("button.btn-danger")!);
+  fireEvent.click((await screen.findByRole("alertdialog", { name: /주계좌/ })).querySelector("button.btn-danger")!);
   await waitFor(() => expect(within(accounts).getAllByRole("listitem")).toHaveLength(1));
 
   releaseStaleGet?.({ body: initialList });
@@ -614,7 +614,7 @@ test("호출 한도 카드, 읽기 전용 일반/데이터/정보 탭, 네이티
   observer.disconnect();
   expect(mutations).toBe(0);
 
-  fireEvent.click(screen.getByRole("tab", { name: "일반" }));
+  fireEvent.click(screen.getByRole("tab", { name: "화면" }));
   expect(await screen.findByRole("region", { name: "일반 설정" })).toBeTruthy();
   expect(container.querySelectorAll("select")).toHaveLength(0);
   fireEvent.click(screen.getByRole("tab", { name: "데이터 · 저장소" }));

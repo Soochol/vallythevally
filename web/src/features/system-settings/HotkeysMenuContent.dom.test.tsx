@@ -20,7 +20,7 @@ function mountHotkeys() {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
     return { body: {} };
   });
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "hotkeys" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "hotkeys" } } });
   return renderWithProviders(<SystemSettingsDialog />, { withToast: false });
 }
 
@@ -54,10 +54,10 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("단축키 탭은 일반 다음에 있고 기본 키, 없음, 바꿀 수 없는 키 묶음을 보인다", () => {
+test("단축키 탭은 화면 다음에 있고 기본 키, 없음, 바꿀 수 없는 키 묶음을 보인다", () => {
   const { client } = mountHotkeys();
   const tabs = within(dialog()).getAllByRole("tab").map((t) => t.textContent?.trim() ?? "");
-  expect(tabs.indexOf("단축키")).toBe(tabs.indexOf("일반") + 1);
+  expect(tabs.indexOf("단축키")).toBe(tabs.indexOf("화면") + 1);
   const p = panelWithContainer();
   expect(p.row("period:D").el.textContent).toContain("D");
   expect(p.row("search").el.textContent).toContain("/");

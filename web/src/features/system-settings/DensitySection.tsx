@@ -3,6 +3,7 @@ import { chooseDensity, DEFAULT_DENSITY, densitySpec } from "../../persist/densi
 import { useDensity, useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
 import { LadderSpacingField } from "../order/LadderSpacingField";
 import { DensitySlider } from "../ui/DensitySlider";
+import "./screen-tab.css";
 
 type DensityPreviewStyle = CSSProperties & {
   readonly "--preview-ladder-h": string;

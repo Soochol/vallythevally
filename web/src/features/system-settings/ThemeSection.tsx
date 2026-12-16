@@ -1,6 +1,7 @@
 import { chooseThemeMode, THEME_MODE_OPTIONS } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { Segmented } from "../ui/Segmented";
+import "./screen-tab.css";
 
 export function ThemeSection() {
   const mode = useThemeMode();
