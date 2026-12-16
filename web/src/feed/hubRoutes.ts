@@ -324,14 +324,29 @@ export function hubFeedRoute(hubFeed: Pick<HubFeed, "subscribe">): FeedRoute {
       const events = new LegacyFeedEvents(sub, request, handler);
       const venue = hubStreamVenue(request);
       const stopPrimary = feed.subscribe({ channel: request.kind, venue, symbol: request.symbol }, (event) => events.receive(event));
-      if (request.kind !== "book" || venue === "nxt") return stopPrimary;
-      const stopAfterHours = feed.subscribe({ channel: "after_hours", venue: "combined", symbol: request.symbol }, (event) => {
+      if (request.kind !== "book" || venue === "nxt" || request.afterHoursElsewhere === true) return stopPrimary;
+      const stopAfterHours = subscribeAfterHours(feed, request.symbol, (event) => {
         if (event.type === "frame" && event.frame.body.channel === "after_hours") events.receive(event);
       });
       return () => {
         stopPrimary();
         stopAfterHours();
       };
+    },
+  };
+}
+
+const subscribeAfterHours = (feed: Pick<HubFeed, "subscribe">, symbol: FeedRequest["symbol"], handler: (event: HubEvent) => void): (() => void) =>
+  feed.subscribe({ channel: "after_hours", venue: "combined", symbol }, handler);
+
+export function hubAfterHoursRoute(hubFeed: Pick<HubFeed, "subscribe">): FeedRoute {
+  const feed = reportRelayLimits(hubFeed);
+  return {
+    handles: (request) => request.kind === "book",
+    subscribe: (request, sub, handler) => {
+      if (!isHubKind(request)) throw new Error(`시세 허브는 ${request.kind}의 시간외를 싣지 않는다`);
+      const events = new LegacyFeedEvents(sub, request, handler);
+      return subscribeAfterHours(feed, request.symbol, (event) => events.receive(event));
     },
   };
 }
