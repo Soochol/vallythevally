@@ -158,6 +158,19 @@ describe("차트의 복기 체결 표시", () => {
     expect(lastCall()[2]).toBeNull();
   });
 
+  test("한투 계좌의 체결에는 주문 시각 기준이라는 설명을 함께 넘기고 키움 계좌에는 넘기지 않는다", async () => {
+    useReplayStore.getState().point(KEY, { symbol: SYMBOL, bar: barInterval(DAY_START + sec(9, 3), "1m"), close: null });
+    mocks.clock = "order";
+    const kis = mount();
+    await waitFor(() => expect(kis.attachedSet()?.note).toBe("주문 시각 기준"));
+    kis.view.unmount();
+
+    mocks.clock = "fill";
+    const kiwoom = mount();
+    await waitFor(() => expect(kiwoom.attachedSet()).not.toBeNull());
+    expect(kiwoom.attachedSet()?.note).toBeNull();
+  });
+
   test("틱 재생 중에는 현재 초까지의 체결만 넘기고 지나간 체결 수가 같으면 같은 참조를 쓴다", async () => {
     const setSecond = startTick(sec(9, 5));
     const { attach, attachedSet } = mount();

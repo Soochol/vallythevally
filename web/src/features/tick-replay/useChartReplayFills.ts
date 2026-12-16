@@ -3,7 +3,7 @@ import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { ChartController } from "../../chart/ChartController";
 import { FillMarkSource, fillMarksExtension } from "../../chart/fillMarks";
-import { fillsThrough } from "../../journal/replayFills";
+import { FILL_CLOCK_NOTE, fillsThrough } from "../../journal/replayFills";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { kstMidnightUnix } from "../../replay/replayModel";
@@ -26,7 +26,7 @@ export function useChartReplayFills(
   const date = useReplayDay(shown ? key : null).date;
   const activeDate = shown ? date : null;
   const account = useFillAccount(useOrderWindowAccount().current, activeDate !== null);
-  const { fills } = useReplayDayFills(symbol, activeDate, account);
+  const { fills, clock } = useReplayDayFills(symbol, activeDate, account);
   const phase = replay?.phase ?? null;
   const tickSecond = phase !== null && phase.kind === "tick" ? phase.control.activeSecond : null;
   const passed = tickSecond === null ? fills.length : fillsThrough(fills, tickSecond).length;
@@ -36,8 +36,9 @@ export function useChartReplayFills(
     return {
       dayStartUnix: kstMidnightUnix(activeDate),
       fills: tickSecond === null ? fills : fillsThrough(fills, tickSecond),
+      note: FILL_CLOCK_NOTE[clock],
     };
-  }, [activeDate, fills, tickSecond === null, passed]);
+  }, [activeDate, fills, clock, tickSecond === null, passed]);
 
   const source = useRef<FillMarkSource | null>(null);
   source.current ??= new FillMarkSource();

@@ -16,6 +16,7 @@ type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 export interface FillMarkSet {
   readonly dayStartUnix: UnixSeconds;
   readonly fills: readonly ReplayFill[];
+  readonly note?: string | null;
 }
 
 export interface FillMark {
@@ -32,6 +33,7 @@ const ARROW_GAP = 4;
 const TEXT_GAP = 2;
 const TEXT_MARGIN = 3;
 const TEXT_HALO_WIDTH = 3;
+const NOTE_INSET = 8;
 
 export function barSeconds(period: Period): number | null {
   return isMinutePeriod(period) ? Number.parseInt(period, 10) * 60 : null;
@@ -116,6 +118,7 @@ interface Palette {
   readonly buy: string;
   readonly sell: string;
   readonly halo: string;
+  readonly note: string;
   readonly font: string;
 }
 
@@ -127,7 +130,7 @@ class MarkPrimitive implements ISeriesPrimitive<Time> {
     renderer: (): IPrimitivePaneRenderer => ({ draw: (target) => this.draw(target) }),
   }];
 
-  constructor(private readonly place: () => readonly Placed[], private readonly palette: () => Palette) {}
+  constructor(private readonly place: () => readonly Placed[], private readonly note: () => string | null, private readonly palette: () => Palette) {}
 
   attached({ requestUpdate }: { requestUpdate: () => void }): void {
     this.requestUpdate = requestUpdate;
@@ -157,10 +160,18 @@ class MarkPrimitive implements ISeriesPrimitive<Time> {
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       context.save();
       context.font = palette.font;
-      context.textAlign = "center";
       context.lineJoin = "round";
       context.lineWidth = TEXT_HALO_WIDTH;
       context.strokeStyle = palette.halo;
+      const note = this.note();
+      if (note !== null) {
+        context.textAlign = "left";
+        context.textBaseline = "bottom";
+        context.fillStyle = palette.note;
+        context.strokeText(note, NOTE_INSET, mediaSize.height - NOTE_INSET);
+        context.fillText(note, NOTE_INSET, mediaSize.height - NOTE_INSET);
+      }
+      context.textAlign = "center";
       const widths = placed.map((mark) => context.measureText(mark.text).width);
       const legible = new Array<boolean>(placed.length).fill(true);
       for (const side of ["buy", "sell"] as const) {
@@ -201,7 +212,7 @@ export class FillMarks implements ChartExtension {
   private cache: { bars: readonly Bar[]; length: number; firstT: UnixSeconds | null; lastT: UnixSeconds | null; period: Period; set: FillMarkSet | null; marks: readonly FillMark[] } | null = null;
 
   constructor(private readonly host: ChartHost, private readonly source: FillMarkSource) {
-    this.primitive = new MarkPrimitive(() => this.place(), () => this.paletteNow());
+    this.primitive = new MarkPrimitive(() => this.place(), () => this.note(), () => this.paletteNow());
     this.stopSource = source.subscribe(() => this.sync());
     this.stopTheme = subscribeTheme(() => {
       this.palette = null;
@@ -258,9 +269,14 @@ export class FillMarks implements ChartExtension {
   private paletteNow(): Palette {
     if (this.palette === null) {
       const tokens = readThemeTokens(this.host.el);
-      this.palette = { buy: tokens.up, sell: tokens.down, halo: tokens.chartBg, font: `${tokens.fontSize}px ${tokens.fontFamily}` };
+      this.palette = { buy: tokens.up, sell: tokens.down, halo: tokens.chartBg, note: tokens.text2, font: `${tokens.fontSize}px ${tokens.fontFamily}` };
     }
     return this.palette;
+  }
+
+  private note(): string | null {
+    const note = this.source.get()?.note ?? null;
+    return note === null ? null : `체결 표시는 ${note}`;
   }
 
   private place(): readonly Placed[] {

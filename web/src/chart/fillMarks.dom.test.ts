@@ -181,6 +181,30 @@ describe("체결 표시 확장", () => {
     expect(el.dataset.fillMarks).toBeUndefined();
   });
 
+  test("한투 계좌의 체결이면 가격 칸 왼쪽 아래에 주문 시각 기준임을 적고 키움 계좌면 적지 않는다", () => {
+    const { host, first } = makeHost(bars(3), 60);
+    const source = new FillMarkSource();
+    const fills = [fill("buy", 5, sec(9, 1))];
+    source.set({ dayStartUnix: DAY_START, fills, note: "주문 시각 기준" });
+    new FillMarks(host, source);
+    expect(draw(first.state.primitive!).texts.map((text) => [text.text, text.x, text.y])).toContainEqual(["체결 표시는 주문 시각 기준", 8, 392]);
+
+    source.set({ dayStartUnix: DAY_START, fills, note: null });
+    expect(draw(first.state.primitive!).texts.map((text) => text.text)).toEqual(["매수 5"]);
+  });
+
+  test("해제한 뒤에는 체결이나 테마가 바뀌어도 다시 그리지 않는다", () => {
+    const { host, el, first } = makeHost(bars(3), 60);
+    const source = new FillMarkSource();
+    const extension = new FillMarks(host, source);
+    extension.dispose();
+    first.state.requestUpdate.mockClear();
+    source.set({ dayStartUnix: DAY_START, fills: [fill("buy", 5, sec(9, 1))] });
+    applyTheme(parseTheme("light"));
+    expect(first.state.requestUpdate).not.toHaveBeenCalled();
+    expect(el.dataset.fillMarks).toBeUndefined();
+  });
+
   test("테마가 바뀌면 --up·--down 색으로 다시 칠한다", () => {
     const { host, first, el: root } = makeHost(bars(3), 60);
     const source = new FillMarkSource();

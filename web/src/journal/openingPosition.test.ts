@@ -100,6 +100,11 @@ describe("traceOpeningPosition", () => {
     expect(await result).toEqual({ kind: "unknown", reason: "history_cut" });
   });
 
+  test("복기하는 날이 잘린 경계보다 앞이면 그 뒤로 보유가 0이어도 보유 없음으로 두지 않는다", async () => {
+    const { result } = trace({ cutBefore: "2026-12-12" }, "20261210", 0);
+    expect(await result).toEqual({ kind: "unknown", reason: "history_cut" });
+  });
+
   test("잘린 경계 안에서 0을 찾으면 확정한다", async () => {
     const { result } = trace({ days: { "2026-12-14": [trade("buy", 10, 100)] }, cutBefore: "2026-12-12" }, "20261215", 10);
     expect(await result).toEqual({ kind: "known", position: { quantity: 10, averagePrice: 100 } });
