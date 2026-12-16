@@ -1,3 +1,4 @@
+import type { SeriesKey } from "../api/bars";
 import { describe, expect, test, vi } from "vitest";
 import type { FeedEvent, SubEvent } from "./marketSocket";
 import type { MinuteBar } from "../api/generated/contract/MinuteBar";
@@ -5,7 +6,7 @@ import type { Bar } from "../api/generated/Bar";
 import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerState } from "../features/brokers/model";
 import type { HubFeed } from "./client";
 import { createConnectedFeedHarness } from "./feedTestHarness";
-import { hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, recoverAppendSnapshot, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
+import { combinedBarsOnly, hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, recoverAppendSnapshot, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
 import { RECONNECT_DELAYS_MS, type HubEvent, type StreamRef } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "krx", symbol: "005930" };
@@ -332,7 +333,7 @@ describe("호가의 예상 체결가", () => {
 const BASE = Date.UTC(2026, 11, 1, 0, 0, 0);
 const minute = (n: number, close: number, volume = 1, open = close): MinuteBar => ({ startMs: BASE + n * 60_000, open, high: Math.max(open, close), low: Math.min(open, close), close, volume });
 
-function barHarness(period: "1m" | "5m" | "D", venue: "combined" | "krx" | null = "combined") {
+function barHarness(period: "1m" | "5m" | "D", venue: SeriesKey["venue"] = "combined") {
   const { feed, subs } = fakeFeed();
   const got: SubEvent[] = [];
   const route = hubBarRoute(feed);
@@ -347,12 +348,19 @@ function barHarness(period: "1m" | "5m" | "D", venue: "combined" | "krx" | null 
 const at = (minuteIndex: number) => (BASE + minuteIndex * 60_000) / 1000;
 
 describe("허브 분봉으로 차트 봉 만들기", () => {
-  test("통합 분·일 이상 주기를 허브로 받고 거래소별, 지수는 기존 소켓에 둔다", () => {
+  test("통합·KRX·NXT의 분·일 이상 주기를 허브로 받고 지수는 맡지 않는다", () => {
     expect(barHarness("5m").handled).toBe(true);
     expect(barHarness("D").handled).toBe(true);
-    expect(barHarness("1m", "krx").handled).toBe(false);
+    expect(barHarness("1m", "krx").handled).toBe(true);
+    expect(barHarness("D", "nxt").handled).toBe(true);
+    expect(barHarness("1m", "nxt").subs[0]!.ref).toEqual({ channel: "bars", venue: "nxt", symbol: "005930" });
     expect(barHarness("1m", null).handled).toBe(false);
     expect(barHarness("5m").subs[0]!.ref).toEqual({ channel: "bars", venue: "combined", symbol: "005930" });
+  });
+
+  test("로컬 모드 경로는 통합 봉만 맡는다", () => {
+    const local = combinedBarsOnly({ handles: () => true, subscribe: () => () => {} });
+    expect((["combined", "krx", "nxt", null] as const).map((venue) => local.handles({ symbol: "005930", venue, period: "1m" }))).toEqual([true, false, false, false]);
   });
 
   test("받기 시작한 뒤에 열린 구간만 봉으로 보내고, 구간이 넘어가면 확정한다", () => {

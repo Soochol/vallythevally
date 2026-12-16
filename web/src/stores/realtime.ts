@@ -8,8 +8,8 @@ import { readFeedHubUrl } from "../feed/config";
 import { browserFeedLossDeps, type FeedLossDeps } from "../feed/lossGate";
 import { readDirectEnabled } from "../feed/direct/config";
 import { serverPastBars, shareMainLoadsWithSeeds } from "../feed/direct/pastBars";
-import { directBarRoute, directFeedRoute, directQuoteSource } from "../feed/router";
-import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/hubRoutes";
+import { directBarRoute, directFeedRoute, directQuoteSource, hubBarsOrPolling } from "../feed/router";
+import { type BarRoute, combinedBarsOnly, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/hubRoutes";
 import { publicWatchRoute } from "../feed/quotes";
 import { startEnginePort, startHubFeed, type DirectRuntime } from "../feed/start";
 import { hubViRoute } from "../feed/vi";
@@ -51,7 +51,8 @@ export const marketSocket = new MarketSocket({ feedLoss: feedLossDeps, url: () =
 const feedHubUrl = readFeedHubUrl();
 const hubFeed = feedHubUrl ? startHubFeed(feedHubUrl) : null;
 const hubFeeds = hubFeed ? hubFeedRoute(hubFeed) : null;
-const hubBars = hubFeed ? hubBarRoute(hubFeed) : null;
+const hubVenueBars = hubFeed ? hubBarRoute(hubFeed) : null;
+const hubBars = hubVenueBars && combinedBarsOnly(hubVenueBars);
 if (hubBars) shareMainLoadsWithSeeds();
 marketSocket.routeFeeds(hubFeeds);
 marketSocket.routeBars(hubBars);
@@ -142,7 +143,9 @@ export function installPublicMarketRoutes(
 export function publicBarFallback(hubRoute: BarRoute | null, hub: Pick<HubFeed, "subscribe"> | null, direct: DirectEngine | null): BarRoute {
   const rest = restBarRoute();
   const index = direct !== null ? directQuoteSource(direct, hub) : hub && { subscribe: (ref: StreamRef, handler: (event: HubEvent) => void) => hub.subscribe(ref, handler) };
-  return barRouteWithFallback(hubRoute, index === null ? rest : indexBarRoute(index, rest));
+  const polling = index === null ? rest : indexBarRoute(index, rest);
+  if (hubRoute === null || hub === null) return polling;
+  return barRouteWithFallback(combinedBarsOnly(hubRoute), barRouteWithFallback(hubBarsOrPolling(hub, hubRoute, rest), polling));
 }
 
 export function bindEnginePort(runtime: Pick<DirectRuntime, "start" | "stop">, account: AccountStatusSource): () => void {
@@ -193,7 +196,7 @@ export function startRealtime(mode: ServerModeKind): void {
   const direct = vault !== null ? directRuntime : null;
   installPublicMarketRoutes(
     marketSocket,
-    { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: publicBarFallback(hubBars, hubFeed, direct?.engine ?? null), hub: hubFeed },
+    { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: publicBarFallback(hubVenueBars, hubFeed, direct?.engine ?? null), hub: hubFeed },
     direct?.engine ?? null,
   );
   if (direct) stopEnginePortGate = bindEnginePort(direct, useAccountStore);

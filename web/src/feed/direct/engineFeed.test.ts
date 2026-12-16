@@ -218,6 +218,32 @@ describe("엔진 피드", () => {
     expect(viaEngine.map((event) => event.type)).toEqual(["feed_subscribed", "feed_trades", "feed_trades"]);
   });
 
+  test.each(["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M", "Q", "Y"] as const)("%s: 거래소별 봉에는 그 거래소 체결만, 통합 봉에는 모든 체결이 들어간다", async (period) => {
+    const past: PastBars = (q) => Promise.resolve({ ...page(null), venue: q.venue, period });
+    const { feed } = rig();
+    const route = hubBarRoute(feed, pastSeed(past), () => MIN, past);
+    const last = new Map<string, SubEvent>();
+    for (const venue of ["combined", "krx", "nxt"] as const) {
+      route.subscribe({ symbol: "005930", venue, period }, venue, (event) => {
+        if (event.type !== "resync") last.set(venue, event);
+      });
+    }
+    feed.setSeats(new Set(["005930"]), true);
+    await flush();
+    const on = (venue: TradePrint["venue"], afterMs: number, price: number): TradePrint => ({ ...print(MIN + afterMs, price), venue });
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [on("krx", 1_000, 100), on("nxt", 1_000, 200), on("unknown", 1_000, 300)] }]);
+    await flush();
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [on("nxt", 2_000, 210), on("krx", 3_000, 90), on("unknown", 4_000, 400)] }]);
+    await flush();
+    const shown = (venue: string) => {
+      const event = last.get(venue);
+      return event?.type === "bar" || event?.type === "confirmed" ? event.bar : event?.type === "subscribed" ? event.current : null;
+    };
+    expect(shown("krx")).toMatchObject({ o: 100, h: 100, l: 90, c: 90, v: 6 });
+    expect(shown("nxt")).toMatchObject({ o: 200, h: 210, l: 200, c: 210, v: 6 });
+    expect(shown("combined")).toMatchObject({ o: 100, h: 400, l: 90, c: 400, v: 18 });
+  });
+
   test("hubBarRoute에 꽂으면 진행 중 분봉이 허브처럼 subscribed·bar·confirmed로 나온다", async () => {
     const past: PastBars = () => Promise.resolve(page({ t: MIN / 1000, o: 100, h: 110, l: 95, c: 105, v: 1_000 }));
     const { feed } = rig();

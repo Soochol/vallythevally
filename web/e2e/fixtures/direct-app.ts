@@ -435,16 +435,16 @@ export function marketLayout(scenario: Scenario, layout: MarketLayout): void {
       const start = kstMs("09:30:00");
       const history = Array.from({ length: layout.bars?.history ?? 5 }, (_, i) => ({ t: (start - (i + 1) * 60_000) / 1000, o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 100 })).reverse();
       const current = layout.bars?.current ? { t: start / 1000, ...layout.bars.current } : null;
-      return { body: { symbol, venue: "combined", period, bars: history, current, nextBefore: null, seq: null, ...asOf } };
+      return { body: { symbol, venue: query.get("venue") ?? "combined", period, bars: history, current, nextBefore: null, seq: null, ...asOf } };
     }
     if (period === "60m") {
       const start = kstMs("09:00:00") / 1000;
       const bar = { o: 70_000, h: 70_200, l: 69_900, c: 70_100 };
       const { history = 5, current: minute } = layout.bars ?? {};
-      return { body: { symbol, venue: "combined", period, bars: [{ t: start - 3_600, ...bar, v: 6_000 }], current: { t: start, ...bar, v: history * 100 + (minute?.v ?? 0) }, nextBefore: null, seq: null, ...asOf } };
+      return { body: { symbol, venue: query.get("venue") ?? "combined", period, bars: [{ t: start - 3_600, ...bar, v: 6_000 }], current: { t: start, ...bar, v: history * 100 + (minute?.v ?? 0) }, nextBefore: null, seq: null, ...asOf } };
     }
     const day = (offset: number) => Date.parse(`2026-11-0${offset}T00:00:00+09:00`) / 1000;
-    return { body: { symbol, venue: "combined", period, bars: [3, 4, 5, 6].map((d) => ({ t: day(d), o: 70_000, h: 70_500, l: 69_500, c: 70_000, v: 1_000 })), current: null, nextBefore: null, seq: null } };
+    return { body: { symbol, venue: query.get("venue") ?? "combined", period, bars: [3, 4, 5, 6].map((d) => ({ t: day(d), o: 70_000, h: 70_500, l: 69_500, c: 70_000, v: 1_000 })), current: null, nextBefore: null, seq: null } };
   });
 }
 
