@@ -62,6 +62,23 @@ describe("afterHoursCache", () => {
     expect(readAfterHours("069500", "pre")).toEqual({ t: at("2026-11-18", "08:40:50"), askQty: 0, bidQty: 0 });
   });
 
+  it("같은 초에 잔량이 다른 값이 오면 나중에 받은 값이 새로 읽어도 남는다", () => {
+    const t = at("2026-11-18", "08:40:30");
+    recordAfterHours("069500", { t, askQty: 100, bidQty: 5 });
+    recordAfterHours("069500", { t, askQty: 90, bidQty: 6 });
+    clearMemoryOnly();
+    expect(readAfterHours("069500", "pre")).toEqual({ t, askQty: 90, bidQty: 6 });
+  });
+
+  it("다른 탭이 더 늦은 값을 저장했으면 그 값이 남는다", () => {
+    recordAfterHours("069500", { t: at("2026-11-18", "08:36:00"), askQty: 1, bidQty: 1 });
+    const later = { t: at("2026-11-18", "08:40:30"), askQty: 100, bidQty: 5 };
+    backing.store.set("tikk.afterHours.v1", JSON.stringify({ "069500": { pre: later } }));
+    recordAfterHours("069500", { t: at("2026-11-18", "08:38:00"), askQty: 2, bidQty: 2 });
+    clearMemoryOnly();
+    expect(readAfterHours("069500", "pre")).toEqual(later);
+  });
+
   it("시간외 구간 밖 시각은 적지 않는다", () => {
     recordAfterHours("069500", { t: at("2026-11-18", "10:00:00"), askQty: 1, bidQty: 1 });
     expect(readAfterHours("069500", "pre")).toBeNull();

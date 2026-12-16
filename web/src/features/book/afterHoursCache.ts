@@ -85,10 +85,7 @@ export function recordAfterHours(code: SymbolCode, totals: AfterHoursTotals): vo
   absorbStorage();
   const existing = memory.get(code);
   const previous = existing?.[session];
-  if (previous !== undefined && previous.t >= totals.t) {
-    writeStorage();
-    return;
-  }
+  if (previous !== undefined && previous.t > totals.t) return;
   memory.delete(code);
   memory.set(code, { ...existing, [session]: { t: totals.t, askQty: totals.askQty, bidQty: totals.bidQty } });
   while (memory.size > MAX_ENTRIES) {
