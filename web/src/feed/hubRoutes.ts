@@ -417,6 +417,49 @@ export type MinuteChange = "data" | "restart";
 
 const MINUTES_KEPT = 120;
 
+class BarSubDelivery {
+  private opened = false;
+  private needSubscribed = true;
+
+  constructor(
+    private readonly sub: string,
+    private readonly deliver: (event: SubEvent) => void,
+  ) {}
+
+  get isOpened(): boolean {
+    return this.opened;
+  }
+
+  subscribed(): void {
+    if (!this.needSubscribed) return;
+    this.needSubscribed = false;
+    this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current: null });
+  }
+
+  rejected(reason: FeedRejectReason): void {
+    this.needSubscribed = true;
+    this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(reason) });
+  }
+
+  open(current: Bar | null): void {
+    const sendSubscribed = this.needSubscribed;
+    this.opened = true;
+    this.needSubscribed = false;
+    if (sendSubscribed) {
+      this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current });
+      return;
+    }
+    if (current !== null) this.deliver({ type: "bar", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar: current });
+  }
+
+  restart(): void {
+    if (!this.opened) return;
+    this.opened = false;
+    this.needSubscribed = true;
+    this.deliver({ type: "resync" });
+  }
+}
+
 interface MinuteSeed {
   readonly bucketMs: number;
   readonly bar: Bar | null;
@@ -431,7 +474,7 @@ function addLive(seed: MinuteSeed, live: Bar | null): Bar | null {
 
 export class HubBarEvents {
   private bucketMs: number | null = null;
-  private subscribed = false;
+  private readonly delivery: BarSubDelivery;
   private seed: MinuteSeed | null = null;
   private inFlight: AbortController | null = null;
   private retryAtMs = 0;
@@ -443,7 +486,13 @@ export class HubBarEvents {
     private readonly deliver: (event: SubEvent) => void,
     private readonly past: PastBars,
     private readonly now: () => number,
-  ) {}
+  ) {
+    this.delivery = new BarSubDelivery(sub, deliver);
+  }
+
+  subscribed(): void {
+    this.delivery.subscribed();
+  }
 
   close(): void {
     const abort = this.inFlight;
@@ -452,7 +501,7 @@ export class HubBarEvents {
   }
 
   rejected(reason: FeedRejectReason): void {
-    this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(reason) });
+    this.delivery.rejected(reason);
   }
 
   update(store: MinuteStore, change: MinuteChange): void {
@@ -501,11 +550,11 @@ export class HubBarEvents {
   }
 
   private advance(store: MinuteStore, change: MinuteChange): void {
-    if (change === "restart" && this.subscribed) this.restart();
+    if (change === "restart" && this.delivery.isOpened) this.restart();
     const latest = store.latest();
     if (latest === null) return;
     const bucketMs = bucketOf(latest, this.periodMinutes);
-    if (!this.subscribed) return this.open(store, bucketMs);
+    if (!this.delivery.isOpened) return this.open(store, bucketMs);
     const previous = this.bucketMs;
     if (previous !== null && previous < bucketMs) {
       if (!this.knows(store, previous)) {
@@ -522,16 +571,14 @@ export class HubBarEvents {
   }
 
   private restart(): void {
-    this.subscribed = false;
+    this.delivery.restart();
     this.bucketMs = null;
-    this.deliver({ type: "resync" });
   }
 
   private open(store: MinuteStore, bucketMs: number): void {
-    this.subscribed = true;
     this.bucketMs = bucketMs;
     const current = this.knows(store, bucketMs) ? this.barOf(store, bucketMs) : null;
-    this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current });
+    this.delivery.open(current);
   }
 }
 
@@ -672,7 +719,7 @@ export class HubPeriodEvents {
   private foldedSeed: Seed | null = null;
   private fetching = false;
   private retryAtMs = 0;
-  private subscribed = false;
+  private readonly delivery: BarSubDelivery;
   private closed = false;
   private sent: Bar | null = null;
   private store: MinuteStore | null = null;
@@ -690,10 +737,16 @@ export class HubPeriodEvents {
     private readonly deliver: (event: SubEvent) => void,
     private readonly seeds: SharedSeed,
     private readonly now: () => number,
-  ) {}
+  ) {
+    this.delivery = new BarSubDelivery(sub, deliver);
+  }
+
+  subscribed(): void {
+    this.delivery.subscribed();
+  }
 
   rejected(reason: FeedRejectReason): void {
-    this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(reason) });
+    this.delivery.rejected(reason);
   }
 
   close(): void {
@@ -746,10 +799,9 @@ export class HubPeriodEvents {
       }
     }
     const bar = combinePeriodBar(this.key.period, this.seed!, this.closedMinutes, this.tail);
-    if (!this.subscribed) {
-      this.subscribed = true;
+    if (!this.delivery.isOpened) {
       this.sent = bar;
-      this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current: bar });
+      this.delivery.open(bar);
       return;
     }
     if (bar && !sameBar(bar, this.sent)) {
@@ -815,8 +867,7 @@ export class HubPeriodEvents {
   }
 
   private restart(): void {
-    if (this.subscribed) this.deliver({ type: "resync" });
-    this.subscribed = false;
+    this.delivery.restart();
     this.seed = null;
     this.foldedSeed = null;
     this.sent = null;
@@ -864,6 +915,7 @@ export class HubPeriodEvents {
 }
 
 interface BarView {
+  subscribed(): void;
   update(store: MinuteStore, change: MinuteChange, incomingBars?: readonly MinuteBar[], evictedBars?: readonly MinuteBar[]): void;
   rejected(reason: FeedRejectReason): void;
   close?(): void;
@@ -872,7 +924,8 @@ interface BarView {
 interface SharedMinutes {
   readonly store: MinuteStore;
   readonly views: Set<BarView>;
-  readonly stop: () => void;
+  subscribed: boolean;
+  stop: () => void;
 }
 
 export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now, past: PastBars = serverPastBars): BarRoute {
@@ -890,19 +943,34 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
       if (!entry) {
         const store = new MinuteStore();
         const views = new Set<BarView>();
-        const stop = feed.subscribe(ref, (event) => {
-          if (event.type === "rejected") for (const view of [...views]) view.rejected(event.reason);
+        const created: SharedMinutes = { store, views, subscribed: false, stop: () => {} };
+        shared.set(id, created);
+        created.stop = feed.subscribe(ref, (event) => {
+          if (event.type === "subscribed") {
+            created.subscribed = true;
+            for (const view of [...views]) view.subscribed();
+            return;
+          }
+          if (event.type === "rejected") {
+            created.subscribed = false;
+            for (const view of [...views]) view.rejected(event.reason);
+            return;
+          }
+          if (event.type === "link") {
+            created.subscribed = event.live;
+            return;
+          }
           if (event.type !== "frame" || event.frame.body.channel !== "bars") return;
           const { change, evicted } = store.apply(event.frame.kind, event.frame.body.data);
           for (const view of [...views]) view.update(store, change, event.frame.body.data.bars, evicted);
         });
-        entry = { store, views, stop };
-        shared.set(id, entry);
+        entry = created;
       }
       const period = key.period;
       const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, seeds, now) : new HubBarEvents(sub, key, minutes ?? 1, handler, past, now);
       entry.views.add(view);
       view.update(entry.store, "data");
+      if (entry.subscribed) view.subscribed();
       const owner = entry;
       return () => {
         view.close?.();

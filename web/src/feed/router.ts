@@ -33,12 +33,18 @@ interface Source<Request, Event> {
   subscribe(request: Request, sub: string, handler: (event: Event) => void): () => void;
 }
 
+interface ReportedLoss {
+  readonly down: boolean;
+  readonly rejected: boolean;
+}
+
 interface EventKinds<Event> {
   subscribed(event: Event): boolean;
   link(event: Event): boolean;
-  lost(event: Event): boolean;
-  content(event: Event): boolean;
-  again(event: Event, reportedLost: boolean, nowMs: number): Event | null;
+  linkDown(event: Event): boolean;
+  rejected(event: Event): boolean;
+  data(event: Event): boolean;
+  again(event: Event, lost: ReportedLoss, nowMs: number): readonly Event[];
 }
 
 interface Tap<Event> {
@@ -71,6 +77,7 @@ interface Switching<Request, Event> {
 
 function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const { kinds, deps } = o;
+  const isLost = (event: Event): boolean => kinds.linkDown(event) || kinds.rejected(event);
   const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority, o.keepHidden ? { keepHidden: true } : undefined) : () => {};
   let awaitingDirectDrop = false;
   const markDirectLost = (): void => {
@@ -79,7 +86,8 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const wantDirect = (): boolean => o.carries && !awaitingDirectDrop && o.engine.presence.direct(o.symbol);
   let closed = false;
   let delivered = false;
-  let reportedLost = false;
+  let reportedDown = false;
+  let reportedRejected = false;
   let lastUpgradeAt = Number.NEGATIVE_INFINITY;
   let active: Handle<Event>;
   let pending: Handle<Event> | null = null;
@@ -97,13 +105,21 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
 
   const deliver = (event: Event): void => {
     if (kinds.subscribed(event) && delivered) {
-      const again = kinds.again(event, reportedLost, deps.now());
-      reportedLost = false;
-      if (again !== null) o.handler(again);
+      const again = kinds.again(event, { down: reportedDown, rejected: reportedRejected }, deps.now());
+      reportedDown = false;
+      reportedRejected = false;
+      for (const next of again) o.handler(next);
       return;
     }
-    if (kinds.subscribed(event)) delivered = true;
-    if (kinds.subscribed(event) || kinds.link(event) || kinds.lost(event)) reportedLost = kinds.lost(event);
+    if (kinds.subscribed(event)) {
+      delivered = true;
+      reportedDown = false;
+      reportedRejected = false;
+    } else if (kinds.link(event)) {
+      reportedDown = kinds.linkDown(event);
+    } else if (kinds.rejected(event)) {
+      reportedRejected = true;
+    }
     tap?.event(event);
     o.handler(event);
   };
@@ -115,7 +131,8 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     const stale = pending;
     pending = null;
     stale.stop();
-    if (!reportedLost && active.lost !== null) deliver(active.lost);
+    const alreadyReported = active.lost !== null && (kinds.rejected(active.lost) ? reportedRejected : reportedDown);
+    if (!alreadyReported && active.lost !== null) deliver(active.lost);
   };
 
   const open = (which: "direct" | "fallback"): Handle<Event> => {
@@ -129,25 +146,29 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
 
   const onEvent = (handle: Handle<Event>, event: Event): void => {
     if (closed) return;
-    if (kinds.lost(event)) handle.lost = event;
-    else if (kinds.subscribed(event) || kinds.link(event) || kinds.content(event)) handle.lost = null;
+    if (isLost(event)) handle.lost = event;
+    else if (kinds.subscribed(event) || kinds.link(event) || kinds.data(event)) handle.lost = null;
     if (handle === active) {
-      if (kinds.lost(event)) {
+      if (isLost(event)) {
         if (handle.which === "direct") markDirectLost();
         evaluate();
       }
       if (handle !== active) return;
-      if (pending !== null && (kinds.link(event) || kinds.subscribed(event) || kinds.lost(event))) return;
+      if (pending !== null && isLost(event) && pending.buffer.some(kinds.subscribed)) {
+        handover();
+        return;
+      }
+      if (pending !== null && (kinds.link(event) || kinds.subscribed(event) || isLost(event))) return;
       return deliver(event);
     }
     if (handle !== pending) return;
-    if (handle.which === "direct" && kinds.lost(event)) {
+    if (handle.which === "direct" && isLost(event)) {
       markDirectLost();
       cancelPending();
       return;
     }
     handle.buffer.push(event);
-    if (kinds.content(event) || (active.lost !== null && kinds.subscribed(event))) handover();
+    if (kinds.data(event) || kinds.rejected(event) || (active.lost !== null && kinds.subscribed(event))) handover();
   };
 
   const handover = (): void => {
@@ -213,25 +234,38 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
 const feedKinds: EventKinds<FeedEvent> = {
   subscribed: (event) => event.type === "feed_subscribed",
   link: (event) => event.type === "feed_link",
-  lost: (event) => event.type === "feed_link" && !event.live,
-  content: (event) => event.type.startsWith("feed_") && event.type !== "feed_subscribed" && event.type !== "feed_link",
-  again: (event, reportedLost, nowMs) => (reportedLost && event.type === "feed_subscribed" ? { type: "feed_link", sub: event.sub, live: true, at: Math.floor(nowMs / 1000) } : null),
+  linkDown: (event) => event.type === "feed_link" && !event.live,
+  rejected: (event) => event.type === "sub_error",
+  data: (event) => event.type.startsWith("feed_") && event.type !== "feed_subscribed" && event.type !== "feed_link",
+  again: (event, lost, nowMs) => {
+    if (event.type !== "feed_subscribed") return [];
+    const next: FeedEvent[] = [];
+    if (lost.rejected) next.push(event);
+    if (lost.down) next.push({ type: "feed_link", sub: event.sub, live: true, at: Math.floor(nowMs / 1000) });
+    return next;
+  },
 };
 
 const barKinds: EventKinds<SubEvent> = {
   subscribed: (event) => event.type === "subscribed",
   link: () => false,
-  lost: () => false,
-  content: (event) => event.type === "bar" || event.type === "confirmed" || event.type === "subscribed",
-  again: (event) => (event.type === "subscribed" && event.current !== null ? { type: "bar", sub: event.sub, seq: event.seq, bar: event.current } : null),
+  linkDown: () => false,
+  rejected: (event) => event.type === "sub_error",
+  data: (event) => event.type === "bar" || event.type === "confirmed" || (event.type === "subscribed" && event.current !== null),
+  again: (event, lost) => {
+    if (event.type !== "subscribed") return [];
+    if (lost.rejected || lost.down) return [event];
+    return event.current !== null ? [{ type: "bar", sub: event.sub, seq: event.seq, bar: event.current }] : [];
+  },
 };
 
 const quoteKinds: EventKinds<HubEvent> = {
   subscribed: (event) => event.type === "subscribed",
   link: (event) => event.type === "link",
-  lost: (event) => (event.type === "link" && !event.live) || event.type === "rejected",
-  content: (event) => event.type === "frame" || event.type === "rejected",
-  again: (event, reportedLost) => (reportedLost && event.type === "subscribed" ? event : null),
+  linkDown: (event) => event.type === "link" && !event.live,
+  rejected: (event) => event.type === "rejected",
+  data: (event) => event.type === "frame",
+  again: (event, lost) => ((lost.down || lost.rejected) && event.type === "subscribed" ? [event] : []),
 };
 
 const hubSource = (feed: Pick<HubFeed, "subscribe">, options?: SubscribeOptions): Source<StreamRef, HubEvent> => ({

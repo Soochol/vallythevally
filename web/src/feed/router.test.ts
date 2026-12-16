@@ -5,7 +5,7 @@ import type { SeriesKey } from "../api/bars";
 import type { SymbolDaySummary } from "../api/generated/SymbolDaySummary";
 import { daySummaryQuery, DAY_SUMMARY_DIRECT_REFRESH_MS, DAY_SUMMARY_REFRESH_MS, withDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
-import type { BarRoute, FeedRoute } from "./hubRoutes";
+import { UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "./hubRoutes";
 import type { HubEvent, StreamRef, SubscribeOptions } from "./protocol";
 import { directBarRoute, directFeedRoute, directQuoteSource, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
 import { SeatWants, WANT_PRIORITY } from "./seats";
@@ -301,6 +301,90 @@ describe("직결 라우터(원천 교대와 끊김 상태)", () => {
     r.clock.advance(HANDOVER_MAX_MS);
     expect(links(r.delivered).at(-1)).toBe(false);
   });
+
+  test("대체가 realtime_limit로 거절한 뒤 직결이 호가 프레임 없이 subscribed만 보내면 2초를 기다리지 않고 바로 갈아타고 feed_subscribed를 전달한다", () => {
+    const r = rig();
+    r.open();
+    r.fallbackFeeds[0]!.handler({ type: "sub_error", sub: "s1", code: "realtime_limit" });
+    expect(r.delivered).toEqual([{ type: "sub_error", sub: "s1", code: "realtime_limit" }]);
+    r.presence.set(["005930"]);
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    expect(r.fallbackFeeds[0]!.stopped).toBe(true);
+    expect(r.delivered).toEqual([
+      { type: "sub_error", sub: "s1", code: "realtime_limit" },
+      { type: "feed_subscribed", sub: "s1", kind: "book" },
+    ]);
+  });
+
+  test("이미 구독된 뒤 직결 자리를 잃고 대체가 realtime_limit로 거절했다가 직결 자리를 되찾으면 프레임 없이도 feed_subscribed로 복구한다", () => {
+    const r = rig();
+    r.presence.set(["005930"]);
+    r.open();
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    r.presence.set([]);
+    r.fallbackFeeds[0]!.handler({ type: "sub_error", sub: "s1", code: "realtime_limit" });
+    r.clock.advance(HANDOVER_MAX_MS);
+    expect(r.delivered.at(-1)).toEqual({ type: "sub_error", sub: "s1", code: "realtime_limit" });
+    const directBefore = r.engineSubs.length;
+    r.presence.set(["005930"]);
+    r.clock.advance(UPGRADE_HYSTERESIS_MS - HANDOVER_MAX_MS);
+    expect(r.engineSubs.length).toBeGreaterThan(directBefore);
+    r.engineSubs[directBefore]!.handler({ type: "subscribed", stream: BOOK });
+    expect(r.fallbackFeeds[0]!.stopped).toBe(true);
+    expect(r.delivered).toEqual([
+      { type: "feed_subscribed", sub: "s1", kind: "book" },
+      { type: "sub_error", sub: "s1", code: "realtime_limit" },
+      { type: "feed_subscribed", sub: "s1", kind: "book" },
+    ]);
+  });
+
+  test("직결 승격 대기 중 subscribed가 버퍼된 상태에서 대체가 sub_error를 보내면 오류를 숨기고 바로 feed_subscribed로 갈아탄다", () => {
+    const r = rig();
+    r.open();
+    r.presence.set(["005930"]);
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    expect(r.fallbackFeeds[0]!.stopped).toBe(false);
+    expect(r.delivered).toEqual([]);
+    r.fallbackFeeds[0]!.handler({ type: "sub_error", sub: "s1", code: "realtime_limit" });
+    expect(r.fallbackFeeds[0]!.stopped).toBe(true);
+    expect(r.delivered).toEqual([{ type: "feed_subscribed", sub: "s1", kind: "book" }]);
+  });
+
+  test("sub_error 뒤 feed_link(live: false)를 겪은 상태에서 직결이 subscribed를 보내면 feed_subscribed와 feed_link(live: true)를 모두 전달한다", () => {
+    const r = rig();
+    r.open();
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    r.fallbackFeeds[0]!.handler({ type: "sub_error", sub: "s1", code: "realtime_limit" });
+    r.fallbackFeeds[0]!.handler(fallbackLink(false));
+    r.presence.set(["005930"]);
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    expect(r.fallbackFeeds[0]!.stopped).toBe(true);
+    expect(r.delivered).toEqual([
+      fallbackSubscribed,
+      { type: "sub_error", sub: "s1", code: "realtime_limit" },
+      fallbackLink(false),
+      { type: "feed_subscribed", sub: "s1", kind: "book" },
+      { type: "feed_link", sub: "s1", live: true, at: Math.floor(r.clock.now / 1000) },
+    ]);
+  });
+
+  test("feed_link(live: false) 뒤 sub_error를 겪은 상태에서 직결이 subscribed를 보내면 feed_subscribed와 feed_link(live: true)를 모두 전달한다", () => {
+    const r = rig();
+    r.open();
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    r.fallbackFeeds[0]!.handler(fallbackLink(false));
+    r.fallbackFeeds[0]!.handler({ type: "sub_error", sub: "s1", code: "realtime_limit" });
+    r.presence.set(["005930"]);
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    expect(r.fallbackFeeds[0]!.stopped).toBe(true);
+    expect(r.delivered).toEqual([
+      fallbackSubscribed,
+      fallbackLink(false),
+      { type: "sub_error", sub: "s1", code: "realtime_limit" },
+      { type: "feed_subscribed", sub: "s1", kind: "book" },
+      { type: "feed_link", sub: "s1", live: true, at: Math.floor(r.clock.now / 1000) },
+    ]);
+  });
 });
 
 describe("직결 라우터(분봉)", () => {
@@ -329,6 +413,49 @@ describe("직결 라우터(분봉)", () => {
     expect(got.map((event) => event.type)).toEqual(["subscribed", "bar"]);
     expect(got[1]).toMatchObject({ bar: { t: 120, c: 9 } });
     expect(r.fallbackBars[0]!.stopped).toBe(true);
+  });
+
+  test("대체가 realtime_limit로 거절한 뒤 직결이 봉 프레임 없이 subscribed만 보내면 2초를 기다리지 않고 바로 갈아타고 subscribed를 전달한다", () => {
+    for (const period of ["1m", "D"] as const) {
+      const r = rig();
+      const emptyPast = () => Promise.resolve({ symbol: "005930", venue: "combined" as const, period, bars: [], current: null, nextBefore: null, seq: null });
+      const route = directBarRoute(r.engine, r.fallbackBar, emptyPast, r.clock.deps);
+      const got: SubEvent[] = [];
+      route.subscribe(key(period), "b1", (event) => got.push(event));
+      r.fallbackBars[0]!.handler({ type: "sub_error", sub: "b1", code: "realtime_limit" });
+      expect(got).toEqual([{ type: "sub_error", sub: "b1", code: "realtime_limit" }]);
+      r.presence.set(["005930"]);
+      r.engineSubs[0]!.handler({ type: "subscribed", stream: BARS });
+      expect(r.fallbackBars[0]!.stopped).toBe(true);
+      expect(got).toEqual([
+        { type: "sub_error", sub: "b1", code: "realtime_limit" },
+        { type: "subscribed", sub: "b1", seq: UNSEQUENCED_HUB_BAR, current: null },
+      ]);
+    }
+  });
+
+  test("이미 구독된 뒤 직결 자리를 잃고 대체가 realtime_limit로 거절했다가 직결 자리를 되찾으면 봉 프레임 없이도 subscribed로 복구한다", () => {
+    for (const period of ["1m", "D"] as const) {
+      const r = rig();
+      const emptyPast = () => Promise.resolve({ symbol: "005930", venue: "combined" as const, period, bars: [], current: null, nextBefore: null, seq: null });
+      const route = directBarRoute(r.engine, r.fallbackBar, emptyPast, r.clock.deps);
+      const got: SubEvent[] = [];
+      r.presence.set(["005930"]);
+      route.subscribe(key(period), "b1", (event) => got.push(event));
+      r.engineSubs[0]!.handler({ type: "subscribed", stream: BARS });
+      r.presence.set([]);
+      r.fallbackBars[0]!.handler({ type: "sub_error", sub: "b1", code: "realtime_limit" });
+      r.clock.advance(HANDOVER_MAX_MS);
+      r.presence.set(["005930"]);
+      r.clock.advance(UPGRADE_HYSTERESIS_MS - HANDOVER_MAX_MS);
+      r.engineSubs[1]!.handler({ type: "subscribed", stream: BARS });
+      expect(r.fallbackBars[0]!.stopped).toBe(true);
+      expect(got).toEqual([
+        { type: "subscribed", sub: "b1", seq: UNSEQUENCED_HUB_BAR, current: null },
+        { type: "sub_error", sub: "b1", code: "realtime_limit" },
+        { type: "subscribed", sub: "b1", seq: UNSEQUENCED_HUB_BAR, current: null },
+      ]);
+    }
   });
 });
 

@@ -933,3 +933,83 @@ describe("허브 분봉 증분 접기 성능·정확성", () => {
     stop();
   });
 });
+
+describe("허브 봉 빈 구독 확인", () => {
+  test("분봉과 일봉 모두 봉 프레임이 없어도 허브 subscribed를 받으면 즉시 current: null subscribed를 낸다", () => {
+    for (const period of ["1m", "D"] as const) {
+      const { feed, subs } = fakeFeed();
+      const got: SubEvent[] = [];
+      let seedCalls = 0;
+      const route = hubBarRoute(
+        feed,
+        async () => {
+          seedCalls += 1;
+          return null;
+        },
+        () => BASE,
+      );
+      route.subscribe({ symbol: "005930", venue: "combined", period }, "s1", (event) => got.push(event));
+      subs[0]!.handler({ type: "subscribed", stream: subs[0]!.ref });
+      expect(got).toEqual([{ type: "subscribed", sub: "s1", seq: UNSEQUENCED_HUB_BAR, current: null }]);
+      expect(seedCalls).toBe(0);
+    }
+  });
+
+  test("이미 구독 확인된 빈 SharedMinutes에 합류하는 두 번째 차트도 즉시 subscribed를 받는다", () => {
+    const { feed, subs } = fakeFeed();
+    const first: SubEvent[] = [];
+    const secondMinute: SubEvent[] = [];
+    const secondDay: SubEvent[] = [];
+    const route = hubBarRoute(feed, async () => null, () => BASE);
+    route.subscribe({ symbol: "005930", venue: "combined", period: "1m" }, "s1", (event) => first.push(event));
+    subs[0]!.handler({ type: "subscribed", stream: subs[0]!.ref });
+    route.subscribe({ symbol: "005930", venue: "combined", period: "5m" }, "s2", (event) => secondMinute.push(event));
+    route.subscribe({ symbol: "005930", venue: "combined", period: "D" }, "s3", (event) => secondDay.push(event));
+    expect(subs).toHaveLength(1);
+    expect(secondMinute).toEqual([{ type: "subscribed", sub: "s2", seq: UNSEQUENCED_HUB_BAR, current: null }]);
+    expect(secondDay).toEqual([{ type: "subscribed", sub: "s3", seq: UNSEQUENCED_HUB_BAR, current: null }]);
+  });
+
+  test("프레임 없이 subscribed를 받은 뒤 첫 봉 스냅샷이 도착하면 중복 subscribed나 resync 없이 bar만 전달한다", async () => {
+    const minuteRig = barHarness("1m");
+    minuteRig.subs[0]!.handler({ type: "subscribed", stream: minuteRig.subs[0]!.ref });
+    minuteRig.push("snapshot", BASE, [minute(0, 70_000, 3)]);
+    expect(minuteRig.got).toEqual([
+      { type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: null },
+      { type: "bar", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: { t: at(0), o: 70_000, h: 70_000, l: 70_000, c: 70_000, v: 3 } },
+    ]);
+
+    const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_000, v: 1_000 };
+    const { feed, subs } = fakeFeed();
+    const dayGot: SubEvent[] = [];
+    const dayRoute = hubBarRoute(feed, async () => seed, () => BASE);
+    dayRoute.subscribe({ symbol: "005930", venue: "combined", period: "D" }, "d1", (event) => dayGot.push(event));
+    subs[0]!.handler({ type: "subscribed", stream: subs[0]!.ref });
+    subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: BASE, bars: [minute(0, 70_100, 5)] } } } });
+    await flush();
+    expect(dayGot).toEqual([
+      { type: "subscribed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, current: null },
+      { type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_100, v: 1_005 } },
+    ]);
+  });
+
+  test("rejected로 sub_error를 낸 뒤 다시 subscribed가 오면 current: null subscribed를 다시 전달한다", async () => {
+    for (const period of ["1m", "D"] as const) {
+      const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_000, v: 1_000 };
+      const { feed, subs } = fakeFeed();
+      const got: SubEvent[] = [];
+      const route = hubBarRoute(feed, async () => seed, () => BASE);
+      route.subscribe({ symbol: "005930", venue: "combined", period }, "r1", (event) => got.push(event));
+      const sub = subs[0]!;
+      sub.handler({ type: "rejected", stream: sub.ref, reason: "subscription_limit" });
+      sub.handler({ type: "subscribed", stream: sub.ref });
+      sub.handler({ type: "frame", stream: sub.ref, frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: BASE, bars: [minute(0, 70_100, 5)] } } } });
+      await flush();
+      sub.handler({ type: "rejected", stream: sub.ref, reason: "subscription_limit" });
+      sub.handler({ type: "subscribed", stream: sub.ref });
+      expect(got.map((event) => event.type)).toEqual(["sub_error", "subscribed", "bar", "sub_error", "subscribed"]);
+      expect(got[1]).toEqual({ type: "subscribed", sub: "r1", seq: UNSEQUENCED_HUB_BAR, current: null });
+      expect(got[4]).toEqual({ type: "subscribed", sub: "r1", seq: UNSEQUENCED_HUB_BAR, current: null });
+    }
+  });
+});
