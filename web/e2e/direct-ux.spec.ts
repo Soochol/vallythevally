@@ -30,8 +30,9 @@ async function openKeySettings(page: Page) {
 
 const rowOf = (page: Page) => page.getByTestId("direct-key-row");
 const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
-const headAction = (page: Page, name: string) => page.getByTestId("direct-head-actions").getByRole("button", { name });
+const brokerLink = (page: Page, name: RegExp) => page.getByTestId("direct-broker-links").getByRole("button", { name });
 const rowManage = (page: Page, alias: string) => page.getByRole("button", { name: `${alias} 키 교체 · 삭제` });
+const revealSwitch = (page: Page) => page.getByRole("switch", { name: "계좌번호 보이기" });
 const useSwitch = (page: Page, alias: string) => page.getByRole("switch", { name: `${alias} 이 기기에서 쓰기` });
 const takeovers = (owners: { of(path: "claim"): { body: Record<string, unknown> }[] }) => owners.of("claim").filter((call) => call.body.takeover === true);
 
@@ -89,9 +90,9 @@ test("대화에서 이 기기는 이 키 쓰지 않기를 고르면 토큰을 �
   await useSwitch(page, KEY_ONE.label).click();
   await expect.poll(() => owners.of("claim").length).toBeGreaterThan(claimsBefore);
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
-  await expect(page.getByTestId("direct-key-state")).toHaveText("연결됨");
   await expect(rowOf(page)).toHaveAttribute("data-state", "active");
-  await expect(page.getByTestId("direct-keys")).not.toContainText("198");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 자리 198개");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
 });
 
 test("발급이 막히면 안내 칩과 IP 카드가 뜨고, IP 확인 뒤 다시 연결해 발급이 되면 카드가 사라지고 직결이 돌아온다", async ({ page, context, scenario, kiwoom }) => {
@@ -109,19 +110,23 @@ test("발급이 막히면 안내 칩과 IP 카드가 뜨고, IP 확인 뒤 다�
   await expect(chip).toHaveText("이 PC에서는 직접 연결할 수 없습니다");
   await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
   await chip.click();
+  const detail = settingsDialog(page);
   const card = page.getByTestId("direct-ip-card");
+  await expect(detail.getByRole("heading", { name: "이 PC의 IP", level: 2 })).toBeVisible();
   await expect(card).toContainText("이 PC의 IP를 등록하면 모든 키에 적용됩니다");
-  await expect(card).toContainText("외부 확인 서비스를 부릅니다");
+  await expect(detail.getByTestId("ip-value")).toHaveText("확인 전");
+  await expect(detail).toContainText("외부 확인 서비스를 부릅니다");
   expect(asked).toEqual([]);
   expect(await card.innerText()).not.toMatch(FORBIDDEN);
 
-  await card.getByRole("button", { name: "IP 확인" }).click();
-  await expect(card).toContainText("203.0.113.7");
+  await detail.getByRole("button", { name: "IP 확인" }).click();
+  await expect(detail.getByTestId("ip-value")).toHaveText("203.0.113.7");
   expect(asked).toEqual(["https://api.ipify.org/"]);
 
   kiwoom.tokenBody = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
-  await card.getByRole("button", { name: "다시 연결" }).click();
+  await detail.getByRole("button", { name: "다시 연결" }).click();
   await expect(card).toHaveCount(0);
+  await expect(detail.getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
   await expect(page.getByTestId("direct-ip-chip")).toHaveCount(0);
   sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
@@ -175,15 +180,62 @@ test("전에 중계 우선을 켜 둔 브라우저도 허브가 거절한 ETF를
   await expect(page.getByTestId("direct-seat-warning")).toHaveCount(0);
 });
 
-test("증권사 머리에는 동작이 단추로 바로 보이고 스위치가 없다", async ({ page, context, scenario }) => {
+test("증권사 · 계좌에는 메뉴가 없고 다섯 동작이 줄과 스위치로 바로 보인다", async ({ page, context, scenario }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page, false);
   await openKeySettings(page);
-  const head = page.getByTestId("direct-head-actions");
-  await expect(head.getByRole("button")).toHaveText(["다른 기기에서도 쓰기", "이 PC IP 확인", "계좌번호 보이기"]);
-  await expect(head.getByRole("switch")).toHaveCount(0);
+  const links = page.getByTestId("direct-broker-links");
+  await expect(links.getByRole("button")).toHaveText([/^이 PC의 IP/, /^다른 기기에서도 쓰기/]);
+  await expect(links.getByRole("switch")).toHaveText("계좌번호 보이기");
+  await expect(useSwitch(page, KEY_ONE.label)).toBeVisible();
+  await expect(rowManage(page, KEY_ONE.label)).toBeVisible();
   await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByTestId("direct-keys").getByRole("button", { name: /더 보기/ })).toHaveCount(0);
+});
+
+test("키 스위치를 끄면 끊긴 선과 tikk 중계와 쓰지 않음이 보이고 자리 수가 0이 되며, 켜면 이어진 선과 직접으로 돌아온다", async ({ page, context, scenario, kiwoom, owners }) => {
+  await showDirectMeta(context);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+  await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
+  await openKeySettings(page);
+  const row = rowOf(page);
+  await expect(row).toHaveAttribute("data-link", "direct");
+  await expect(row).toContainText("키움 직접");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 자리 198개");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
+  await expect(row.locator(".bk-line")).toHaveAttribute("data-linked", "");
+
+  await useSwitch(page, KEY_ONE.label).click();
+  await expect(row).toHaveAttribute("data-link", "relay");
+  await expect(row).toContainText("tikk 중계");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("쓰지 않음");
+  await expect(row.locator(".bk-line")).not.toHaveAttribute("data-linked", "");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("0");
+  await expect.poll(() => owners.of("release").length).toBeGreaterThan(0);
+
+  owners.answers.claim = { status: 200, body: { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 } };
+  await page.getByRole("button", { name: `${KEY_ONE.label} 쓰지 않음` }).click();
+  await expect(row).toHaveAttribute("data-link", "direct");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
+});
+
+test("이 PC의 IP 줄은 확인 전을 보이고, 상세에서 확인하면 그 값이 줄에 남는다", async ({ page, context, scenario }) => {
+  await showDirectMeta(context);
+  await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+  await openKeySettings(page);
+  const ipLink = brokerLink(page, /^이 PC의 IP/);
+  await expect(ipLink).toContainText("확인 전");
+  await ipLink.click();
+  await expect(settingsDialog(page).getByRole("heading", { name: "이 PC의 IP", level: 2 })).toBeVisible();
+  await settingsDialog(page).getByRole("button", { name: "IP 확인" }).click();
+  await expect(settingsDialog(page).getByTestId("ip-value")).toHaveText("203.0.113.7");
+  await page.keyboard.press("Escape");
+  await expect(brokerLink(page, /^이 PC의 IP/)).toContainText("203.0.113.7");
+  await expect(brokerLink(page, /^이 PC의 IP/)).toBeFocused();
 });
 
 const keyCard = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" }).getByRole("region", { name: "시세 연결" });
@@ -289,11 +341,10 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 직결 
   const dialog = settingsDialog(page);
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(dialog.getByRole("heading", { name: KEY_TWO.label, level: 2 })).toBeVisible();
-  const manage = await waitVaultFrame(dialog, "keys");
-  await expect(manage.getByRole("button", { name: "삭제" })).toHaveCount(2);
-  await expect(manage.getByRole("button", { name: "키 하나 더 추가" })).toBeVisible();
+  await waitVaultFrame(dialog, "keys");
   await clickVaultButton(dialog, "keys", "삭제", { pick: "last" });
   await expect(dialog.getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "키를 삭제했습니다" })).toBeVisible();
   await expect(rowOf(page)).toHaveCount(1);
   await dialog.getByRole("button", { name: "닫기" }).click();
   await expect(chip).toHaveText("실시간 · 계좌 1개 · 198×1");
@@ -311,17 +362,19 @@ test("설정 탭은 계좌마다 한 줄이고, 계좌번호 보이기는 새로
   const account = page.getByTestId("direct-key-account");
   await expect(account).toHaveText("****-**56");
   const settings = page.getByRole("dialog", { name: "시스템 설정" });
-  await expect(settings.getByRole("tabpanel")).not.toContainText(/198|서버 저장|마법사/);
+  await expect(settings.getByRole("tabpanel")).not.toContainText(/서버 저장|마법사/);
   await expect(page.locator('iframe[title="증권사 키 금고"]')).toHaveCount(0);
 
-  await headAction(page, "계좌번호 보이기").click();
+  await expect(revealSwitch(page)).toHaveAttribute("aria-checked", "false");
+  await revealSwitch(page).click();
+  await expect(revealSwitch(page)).toHaveAttribute("aria-checked", "true");
   await expect(account).toHaveText("5012-3456");
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openKeySettings(page);
   await expect(account).toHaveText("5012-3456");
-  await page.getByRole("button", { name: `${KEY_ONE.label} 계좌번호 가리기` }).click();
+  await revealSwitch(page).click();
   await expect(account).toHaveText("****-**56");
 });
 
@@ -333,13 +386,13 @@ test("IP가 막힌 계좌 줄은 IP 등록 필요와 해결만 말하고, 해결
   await openKeySettings(page);
   await expect(page.getByTestId("direct-key-state")).toHaveText("IP 등록 필요");
   await expect(page.getByTestId("direct-ip-card")).toHaveCount(0);
-  await page.getByRole("button", { name: `${KEY_ONE.label} 해결` }).click();
+  await page.getByRole("button", { name: `${KEY_ONE.label} IP 등록 필요` }).click();
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(settingsDialog(page).getByRole("heading", { name: "이 PC의 IP", level: 2 })).toBeVisible();
   await expect(settingsDialog(page).getByTestId("direct-ip-card")).toBeVisible();
 });
 
-test("휴대폰에서는 스위치와 키 교체 · 삭제가 줄에 바로 있고 계좌 줄이 가로로 넘치지 않는다", async ({ page, context, scenario, kiwoom }) => {
+test("휴대폰에서는 스위치와 계좌 이름이 줄에 바로 있고 줄과 링크가 44px 이상이며 가로로 넘치지 않는다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [KEY_ONE]);
@@ -349,21 +402,22 @@ test("휴대폰에서는 스위치와 키 교체 · 삭제가 줄에 바로 있�
   await openPhoneMoreItem(page, "증권사 · 계좌");
   await expect(rowOf(page)).toHaveCount(1);
   expect(await page.getByTestId("direct-keys").evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  expect(await settingsDialog(page).evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
 
-  for (const target of [rowManage(page, KEY_ONE.label), useSwitch(page, KEY_ONE.label)]) {
+  for (const target of [rowManage(page, KEY_ONE.label), useSwitch(page, KEY_ONE.label), revealSwitch(page), brokerLink(page, /^이 PC의 IP/), brokerLink(page, /^다른 기기에서도 쓰기/), page.getByRole("button", { name: "계좌 연결" })]) {
     const box = (await target.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
   await expect(page.getByRole("menu")).toHaveCount(0);
 });
 
-test("설정 탭 머리의 다른 기기에서도 쓰기는 창에서 금고 비밀번호를 받아 암호화해 올린다", async ({ page, context, gateway, scenario, kiwoom }) => {
+test("설정 탭의 다른 기기에서도 쓰기 줄은 창에서 금고 비밀번호를 받아 암호화해 올린다", async ({ page, context, gateway, scenario, kiwoom }) => {
   await showDirectMeta(context, gateway);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page, false);
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
   await openKeySettings(page);
-  await headAction(page, "다른 기기에서도 쓰기").click();
+  await brokerLink(page, /^다른 기기에서도 쓰기/).click();
   const dialog = settingsDialog(page);
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(dialog.getByRole("heading", { name: "다른 기기에서도 쓰기", level: 2 })).toBeVisible();
