@@ -33,12 +33,28 @@ export function parseConfig(value: unknown): VaultConfig | null {
   };
 }
 
-export async function sessionAccount(config: Pick<VaultConfig, "appOrigin">, fetcher: typeof fetch): Promise<string | null> {
+export type VaultAccountId = string & { readonly __brand: "VaultAccountId" };
+
+function isVaultAccountId(value: string): value is VaultAccountId {
+  return value.length > 0 && value.trim() === value;
+}
+
+export function parseVaultAccountId(value: unknown): VaultAccountId | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return isVaultAccountId(trimmed) ? trimmed : null;
+}
+
+export async function sessionAccount(config: Pick<VaultConfig, "appOrigin">, fetcher: typeof fetch): Promise<VaultAccountId | null> {
   try {
-    const response = await fetcher(`${config.appOrigin}/v1/session`, { credentials: "include", headers: { Accept: "application/json" } });
+    const response = await fetcher(`${config.appOrigin}/v1/session`, {
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
     if (!response.ok) return null;
     const view = (await response.json()) as { account?: unknown };
-    return typeof view.account === "string" ? view.account : null;
+    return parseVaultAccountId(view.account);
   } catch {
     return null;
   }

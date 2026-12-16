@@ -9,6 +9,7 @@ import { closedResultOf, createOrderFence, holdsOrders, linesOf, RECHECK_MS, set
 import { DirectOrders, memoryCommands, NOT_PLACED_TEXT, type CommandStore } from "../../orders/orders";
 import { EngineCaller, EngineTransport, type EngineChannel } from "../../orders/transport";
 import { watchLedger, type LedgerWatch } from "../../orders/unresolvedWatch";
+import { parseVaultAccountId } from "../config";
 import type { StoredKey } from "../store";
 import { EngineHost, type HostDeps } from "./host";
 import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
@@ -703,7 +704,7 @@ export class CrossRun {
   }
 
   private attach(tab: Tab): void {
-    void this.service.receiveControl(this.control, { type: "attach_app", endpoints: ENDPOINTS, auditOrigin: "https://app.synthetic.test" }, tab.port);
+    void this.service.receiveControl(this.control, { type: "attach_app", account: parseVaultAccountId("acct-cross")!, endpoints: ENDPOINTS, auditOrigin: "https://app.synthetic.test" }, tab.port);
   }
 
   async start(): Promise<void> {
@@ -810,7 +811,7 @@ export class CrossRun {
 
   lockVault(): void {
     this.locked = true;
-    this.vaultSignal("lock");
+    this.vaultSignal({ type: "lock" });
   }
 
   private restartWorker(): void {

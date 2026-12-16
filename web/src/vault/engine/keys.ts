@@ -1,12 +1,34 @@
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import { toBase64url } from "../bytes";
 import { isBroker, isBrokerAccount } from "../brokerKeys";
+import { parseVaultAccountId, type VaultAccountId } from "../config";
 import type { EngineKeyListing, VaultBroker, VaultChangeReason } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
 
 export const VAULT_CHANGED_CHANNEL = "tikk-vault-changed";
 
-export const vaultChangeOf = (data: unknown): VaultChangeReason | null => (data === "key_saved" || data === "key_removed" ? data : null);
+export type VaultBroadcastMessage =
+  | { readonly type: "changed"; readonly reason: VaultChangeReason; readonly account: VaultAccountId }
+  | { readonly type: "account"; readonly account: VaultAccountId | null }
+  | { readonly type: "lock" };
+
+export function parseVaultBroadcast(data: unknown): VaultBroadcastMessage | null {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return null;
+  const record = data as Record<string, unknown>;
+  if (record.type === "lock") return { type: "lock" };
+  if (record.type === "account") {
+    if (record.account === null) return { type: "account", account: null };
+    const account = parseVaultAccountId(record.account);
+    return account === null ? null : { type: "account", account };
+  }
+  if (record.type === "changed") {
+    const reason = record.reason;
+    if (reason !== "key_saved" && reason !== "key_removed") return null;
+    const account = parseVaultAccountId(record.account);
+    return account === null ? null : { type: "changed", reason, account };
+  }
+  return null;
+}
 
 export interface EngineWorkerKey {
   readonly id: string;

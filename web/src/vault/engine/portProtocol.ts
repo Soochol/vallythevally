@@ -3,6 +3,7 @@ import type { Period } from "../../api/generated/Period";
 import type { Venue } from "../../api/generated/Venue";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
+import type { VaultAccountId } from "../config";
 import {
   parseAccountQuery,
   parseAccountTarget,
@@ -42,7 +43,7 @@ export interface OrderTiming {
 }
 
 export type ControlToWorker =
-  | { readonly type: "attach_app"; readonly endpoints: EngineEndpoints; readonly auditOrigin: string; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace; readonly kisBridge?: KisBridgeConfig; readonly tabLock?: string }
+  | { readonly type: "attach_app"; readonly account: VaultAccountId; readonly endpoints: EngineEndpoints; readonly auditOrigin: string; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace; readonly kisBridge?: KisBridgeConfig; readonly tabLock?: string }
   | { readonly type: "shell_bridge"; readonly bridge: KisBridgeConfig }
   | { readonly type: "module"; readonly bytes: ArrayBuffer }
   | { readonly type: "module_failed" }

@@ -584,4 +584,112 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
     rig.bridge.stop();
     rig.scheduler.dispose();
   });
+
+  test("계정 전환 시 createAccumulateHook.onAccountReset이 이전 스케줄러를 폐기해 지연 저장을 차단하고 새 계정용 인스턴스를 만든다", async () => {
+    let persisted: unknown = {
+      version: 1,
+      settings: { paused: false, dailyLimitWon: 300_000 },
+      tradingDay: "20270118",
+      todayLiveSpentWon: 142_000,
+      pendingOrders: [],
+      unresolvedOrders: [],
+      pendingRecords: [],
+    };
+    const wasmBytes = readFileSync(new URL("../wasm/accumulate/accumulate_bg.wasm", import.meta.url));
+    const saved: unknown[] = [];
+    const broadcasts: unknown[] = [];
+    const slowLoad = { release: null as ((value: unknown) => void) | null };
+    let holdFirstLoad = false;
+    const timers = new Set<number>();
+    let nextTimer = 1;
+    const host: AccumulateHost = {
+      auditOrigin: "https://tikk.test",
+      place: () => "app",
+      now: () => KST_2027_01_18_10_00,
+      setTimer: () => {
+        const id = nextTimer++;
+        timers.add(id);
+        return id;
+      },
+      clearTimer: (id) => {
+        timers.delete(id as number);
+      },
+      keys: () => [],
+      accountOf: () => null,
+      isKeyOwned: () => false,
+      isKeyOwnershipPending: () => false,
+      isKeyAccountPending: () => false,
+      loadState: () => {
+        if (holdFirstLoad) {
+          holdFirstLoad = false;
+          return new Promise<unknown>((resolve) => {
+            slowLoad.release = resolve;
+          });
+        }
+        return Promise.resolve(persisted);
+      },
+      saveState: async (state) => {
+        saved.push(state);
+        persisted = state;
+      },
+      query: async () => ({ status: "err", error: { code: "not_connected", manualActionRequired: false } }),
+      placeOrder: async (order) => ({ key: order.idempotencyKey, outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } }),
+      broadcast: (event) => broadcasts.push(event),
+      loadWasm: async () => wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength),
+    };
+
+    const hook = createAccumulateHook(host);
+    hook.onReady?.();
+    await vi.waitFor(() =>
+      expect(broadcasts.some((event) => (event as { snapshot?: { dailyLimitWon?: number } }).snapshot?.dailyLimitWon === 300_000)).toBe(true),
+    );
+
+    const accountBState = {
+      version: 1,
+      settings: { paused: true, dailyLimitWon: 800_000 },
+      tradingDay: "20270118",
+      todayLiveSpentWon: 0,
+      pendingOrders: [],
+      unresolvedOrders: [],
+      pendingRecords: [],
+    };
+    persisted = accountBState;
+    saved.length = 0;
+    broadcasts.length = 0;
+
+    hook.onAccountReset?.();
+    expect(timers.size).toBe(0);
+    expect(broadcasts.at(-1)).toEqual({
+      kind: "snapshot",
+      snapshot: {
+        active: false,
+        paused: false,
+        dailyLimitWon: 1_000_000,
+        ruleCount: 0,
+        todaySpentWon: 0,
+        nextWakeMs: null,
+        nextRuns: [],
+        pendingCount: 0,
+      },
+    });
+
+    hook.onReady?.();
+    await vi.waitFor(() =>
+      expect(broadcasts.some((event) => (event as { snapshot?: { dailyLimitWon?: number; paused?: boolean } }).snapshot?.dailyLimitWon === 800_000)).toBe(true),
+    );
+    const latestB = broadcasts.at(-1) as { snapshot: { paused: boolean; dailyLimitWon: number; todaySpentWon: number; pendingCount: number } };
+    expect(latestB.snapshot).toMatchObject({ paused: true, dailyLimitWon: 800_000, todaySpentWon: 0, pendingCount: 0 });
+    expect(saved).toEqual([]);
+
+    holdFirstLoad = true;
+    hook.onAccountReset?.();
+    const pendingSet = hook.onMessage?.("set_settings", { paused: false, dailyLimitWon: 250_000 });
+    await flush();
+    hook.onAccountReset?.();
+    slowLoad.release?.(accountBState);
+    await expect(pendingSet).rejects.toThrow("accumulate state unavailable");
+    expect(saved).toEqual([]);
+
+    hook.dispose?.();
+  });
 });

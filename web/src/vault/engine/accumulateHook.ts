@@ -32,6 +32,7 @@ export interface AccumulateHost {
 export interface AccumulateHook {
   onReady?(): void;
   onLocked?(): void;
+  onAccountReset?(): void;
   onKeysChanged?(keys: readonly EngineKeyListing[]): void;
   onKeyOwnerChanged?(id: string, owned: boolean): void;
   onOrderEvent?(event: DeskEvent): void;

@@ -346,6 +346,14 @@ async function installSurrogateSite(
         body: SURROGATE_HOST_HTML(vaultUrl),
       });
     }
+    if (url.pathname === "/v1/session") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "access-control-allow-origin": VAULT_ORIGIN, "access-control-allow-credentials": "true", vary: "Origin" },
+        body: JSON.stringify({ account: "surrogate-account-1", provider: "google", createdAt: 1, deviceKeyBound: true }),
+      });
+    }
     if (url.pathname === "/v1/orders/ledger") {
       return route.fulfill({
         status: 200,

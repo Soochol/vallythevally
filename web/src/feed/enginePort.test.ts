@@ -380,6 +380,15 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     mismatch.advance(60_000);
     expect(mismatch.port.state).toBe("unavailable");
     expect(mismatch.framePosted).toHaveLength(1);
+
+    const noSession = new Rig();
+    noSession.port.start();
+    noSession.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    noSession.fromVault({ type: "engine_unavailable", reason: "session_unavailable" });
+    expect(noSession.port.state).toBe("unavailable");
+    noSession.advance(60_000);
+    expect(noSession.port.state).toBe("unavailable");
+    expect(noSession.framePosted).toHaveLength(1);
   });
 
   test("B3: startEnginePort는 stop() 뒤 start()를 다시 부르면 caller·controls·ledger 감시와 가시성 리스너를 모두 되살린다", () => {

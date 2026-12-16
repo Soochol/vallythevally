@@ -217,7 +217,7 @@ export class AccumulateScheduler implements AccumulateHook {
         return this.snapshot();
       }
       case "set_settings": {
-        if (!(await this.ensureStateLoaded())) throw new Error("accumulate state unavailable");
+        if (!(await this.ensureStateLoaded()) || this.disposed) throw new Error("accumulate state unavailable");
         if (isRecord(payload)) {
           const paused = typeof payload.paused === "boolean" ? payload.paused : this.settings.paused;
           const dailyLimitWon =
@@ -276,11 +276,14 @@ export class AccumulateScheduler implements AccumulateHook {
   }
 
   private ensureStateLoaded(): Promise<boolean> {
+    if (this.disposed) return Promise.resolve(false);
     if (this.stateLoaded) return Promise.resolve(true);
-    this.stateLoading ??= this.host
+    if (this.stateLoading !== null) return this.stateLoading;
+    const loading = this.host
       .loadState()
       .then(
         (raw) => {
+          if (this.disposed) return false;
           this.restore(parsePersistedState(raw));
           this.stateLoaded = true;
           return true;
@@ -288,9 +291,10 @@ export class AccumulateScheduler implements AccumulateHook {
         () => false,
       )
       .finally(() => {
-        this.stateLoading = null;
+        if (this.stateLoading === loading) this.stateLoading = null;
       });
-    return this.stateLoading;
+    this.stateLoading = loading;
+    return loading;
   }
 
   private restore(persisted: PersistedAccumulateState | null): void {
@@ -315,7 +319,7 @@ export class AccumulateScheduler implements AccumulateHook {
   }
 
   private async persistState(): Promise<boolean> {
-    if (!this.stateLoaded) return false;
+    if (this.disposed || !this.stateLoaded) return false;
     try {
       await this.host.saveState({
         version: 1,
@@ -350,6 +354,7 @@ export class AccumulateScheduler implements AccumulateHook {
   }
 
   private emit(event: AccumulateWorkerEvent): void {
+    if (this.disposed) return;
     this.host.broadcast(event);
   }
 
@@ -629,6 +634,7 @@ export class AccumulateScheduler implements AccumulateHook {
   private async claimAndPlace(rule: SignedAccumulateRule["rule"], tradingDay: string, decision: PlaceOrderDecision, signedOrder: SignedOrder): Promise<RuleOutcome> {
     const key = runKey(rule.id, tradingDay);
     const claim = await this.api.claim(rule.id, tradingDay, decision.plan);
+    if (this.disposed) return "done";
     if (claim.kind === "conflict") {
       this.claimedToday.add(key);
       return "done";
@@ -652,6 +658,7 @@ export class AccumulateScheduler implements AccumulateHook {
     };
     this.unresolvedOrders.set(inFlight.idempotencyKey, inFlight);
     const saved = await this.persistState();
+    if (this.disposed) return "done";
     if (!saved || !stillPlaceable()) {
       this.unresolvedOrders.delete(inFlight.idempotencyKey);
       await this.persistState();
@@ -661,6 +668,7 @@ export class AccumulateScheduler implements AccumulateHook {
 
     this.claimedToday.add(key);
     const placed = await this.host.placeOrder(signedOrder);
+    if (this.disposed) return "done";
     await this.settlePlacement(inFlight, placed.outcome);
     return "done";
   }
@@ -697,6 +705,7 @@ export class AccumulateScheduler implements AccumulateHook {
 
   private async reconcilePending(finalizeEod: boolean): Promise<void> {
     const fills = await readFills(this.host.query, this.pendingOrders.values());
+    if (this.disposed) return;
     if (fills.failed) this.fillsBackoff.fail(this.host.now());
     else this.fillsBackoff.reset();
     const settled = settlePendingOrders(this.core, this.pendingOrders, fills, finalizeEod);
@@ -707,7 +716,7 @@ export class AccumulateScheduler implements AccumulateHook {
 
   private async loadRuns(): Promise<void> {
     const rows = await this.api.runs();
-    if (rows === null) return;
+    if (rows === null || this.disposed) return;
     for (const row of rows) this.recordedRuns.set(runKey(row.ruleId, row.runDate), row);
     this.runsLoaded = true;
   }
@@ -735,9 +744,11 @@ export class AccumulateScheduler implements AccumulateHook {
   }
 
   private async deliverRecord(key: string): Promise<void> {
+    if (this.disposed) return;
     const queued = this.pendingRecords.get(key);
     if (!queued) return;
     const result = await this.api.record(queued);
+    if (this.disposed) return;
     const refusedForGood = result.kind === "rejected" && queued.reply.type === "skipped";
     if (result.kind === "recorded") {
       this.recordedRuns.set(key, result.record);
