@@ -28,6 +28,7 @@ import {
   frameIndexAt,
   stepTickSec,
 } from "./replayModel";
+import { cancelFrameTurn, type FrameTurn, requestFrameTurn } from "./frameTurns";
 import { HogaSpanLoader, type SpanBufferFetcher } from "./spanLoader";
 
 export const TIME_REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 5, 10, 20] as const;
@@ -474,7 +475,7 @@ export class ReplayEngine {
   private hitRow: { readonly price: number; readonly side: "buy" | "sell"; readonly untilMs: number } | null = null;
   private skipNotice: { readonly skippedMs: number; readonly untilMs: number } | null = null;
 
-  private rafId = 0;
+  private frameTurn: FrameTurn | null = null;
   private lastRafMs = 0;
   private disposed = false;
   private cachedFrame: ReplayEngineFrame;
@@ -1189,25 +1190,25 @@ export class ReplayEngine {
   }
 
   private startLoop(): void {
-    if (this.rafId !== 0 || typeof requestAnimationFrame === "undefined") return;
-    const tick = (now: number) => {
+    if (this.frameTurn !== null || typeof requestAnimationFrame === "undefined") return;
+    const turn: FrameTurn = (now, sharers) => {
       if (this.disposed || !this.playing) {
-        this.rafId = 0;
+        this.frameTurn = null;
         return;
       }
-      const dtMs = this.lastRafMs === 0 ? 16 : Math.min(MAX_FRAME_DT_MS, Math.max(0, now - this.lastRafMs));
+      const dtMs = this.lastRafMs === 0 ? 16 : Math.min(MAX_FRAME_DT_MS * sharers, Math.max(0, now - this.lastRafMs));
       this.lastRafMs = now;
       this.onAnimationTick(dtMs, now);
-      this.rafId = requestAnimationFrame(tick);
+      if (this.frameTurn === turn) requestFrameTurn(turn);
     };
-    this.rafId = requestAnimationFrame(tick);
+    this.frameTurn = turn;
+    requestFrameTurn(turn);
   }
 
   private stopLoop(): void {
-    if (this.rafId !== 0 && typeof cancelAnimationFrame !== "undefined") {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = 0;
-    }
+    if (this.frameTurn === null) return;
+    cancelFrameTurn(this.frameTurn);
+    this.frameTurn = null;
   }
 
   private onAnimationTick(dtMs: number, perfNow: number): void {

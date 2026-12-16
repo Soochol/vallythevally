@@ -25,6 +25,7 @@ interface Run {
   readonly taskSec: number;
   readonly scriptSec: number;
   readonly layoutSec: number;
+  readonly frames: number;
 }
 
 interface MainThreadMetrics { readonly taskSec: number; readonly scriptSec: number; readonly layoutSec: number }
@@ -45,8 +46,17 @@ async function installLongTaskObserver(page: Page): Promise<void> {
       for (const entry of list.getEntries()) store.__longTasks.push({ start: entry.startTime, duration: entry.duration });
     });
     store.__longTaskObserver.observe({ type: "longtask" });
+    const counter = window as unknown as { __frames: number };
+    counter.__frames = 0;
+    const count = () => {
+      counter.__frames += 1;
+      requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
   });
 }
+
+const framesOf = (page: Page) => page.evaluate(() => (window as unknown as { __frames: number }).__frames);
 
 const replayCells = (groups: 1 | 2) => (groups === 1 ? ["cell-0"] : ["cell-0", "cell-1"]);
 
@@ -59,11 +69,13 @@ async function measureRun(page: Page, cdp: CDPSession, groups: 1 | 2): Promise<R
   await fixedWait(page, WARMUP_MS, "10배속 재생이 자리 잡도록 데우는 시간");
   const before = await Promise.all(cells.map((id) => secondOf(clockOf(page, id))));
   const metricsBefore = await mainThreadMetrics(cdp);
+  const framesBefore = await framesOf(page);
   const windowStart = await page.evaluate(() => performance.now());
   await fixedWait(page, MEASURE_MS, "10배속 재생 10초 동안 긴 작업을 모으는 측정 구간");
   const after = await Promise.all(cells.map((id) => secondOf(clockOf(page, id))));
   const windowEnd = await page.evaluate(() => performance.now());
   const metricsAfter = await mainThreadMetrics(cdp);
+  const frames = await framesOf(page) - framesBefore;
   const tasks = await page.evaluate(() => {
     const store = window as unknown as { __longTasks: LongTaskRecord[]; __longTaskObserver: PerformanceObserver };
     for (const entry of store.__longTaskObserver.takeRecords()) store.__longTasks.push({ start: entry.startTime, duration: (entry as PerformanceEntry).duration });
@@ -83,10 +95,11 @@ async function measureRun(page: Page, cdp: CDPSession, groups: 1 | 2): Promise<R
     taskSec: metricsAfter.taskSec - metricsBefore.taskSec,
     scriptSec: metricsAfter.scriptSec - metricsBefore.scriptSec,
     layoutSec: metricsAfter.layoutSec - metricsBefore.layoutSec,
+    frames,
   };
 }
 
-const describeRun = (run: Run) => `${run.groups}그룹: 50ms 초과 긴 작업 ${run.count}건, 합 ${run.sumMs.toFixed(0)}ms (차단 시간 ${run.blockingMs.toFixed(0)}ms), 재생 시각 진행 ${run.advanced.join("/")}초, 주 스레드 작업 ${run.taskSec.toFixed(2)}s (스크립트 ${run.scriptSec.toFixed(2)}s, 배치 ${run.layoutSec.toFixed(2)}s)`;
+const describeRun = (run: Run) => `${run.groups}그룹: 50ms 초과 긴 작업 ${run.count}건, 합 ${run.sumMs.toFixed(0)}ms (차단 시간 ${run.blockingMs.toFixed(0)}ms), 재생 시각 진행 ${run.advanced.join("/")}초, 주 스레드 작업 ${run.taskSec.toFixed(2)}s (스크립트 ${run.scriptSec.toFixed(2)}s, 배치 ${run.layoutSec.toFixed(2)}s), 프레임 ${run.frames}개 (프레임당 작업 ${(run.taskSec * 1_000 / run.frames).toFixed(1)}ms)`;
 
 test("두 그룹을 동시에 10배속으로 재생해도 50ms 넘는 긴 작업의 합이 한 그룹만 재생할 때의 2배 이하다 @measure", async ({ page, scenario }) => {
   await installLongTaskObserver(page);
