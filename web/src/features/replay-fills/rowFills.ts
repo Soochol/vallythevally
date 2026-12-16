@@ -1,10 +1,10 @@
 import type { CSSProperties } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { type FillClock, FILL_CLOCK_NOTE, type FillTotal, type ReplayFill } from "../../journal/replayFills";
+import { type FillClock, FILL_CLOCK_NOTE, fillTotals, type ReplayFill } from "../../journal/replayFills";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import { type TickRule, tickSize } from "../../lib/tick";
 import { chipVisible, type LadderRow } from "../market-window/ladder";
 import { formatQuantity } from "../market-window/format";
-import { SIDE_LABEL } from "../order/orderRules";
 
 export interface SideQuantities {
   readonly buy: number;
@@ -23,19 +23,9 @@ export function snapToTick(price: number, rule: TickRule): number {
   return Math.round(price / tick) * tick;
 }
 
-function sumTotals(fills: readonly ReplayFill[]): readonly FillTotal[] {
-  const totals = new Map<string, FillTotal>();
-  for (const { side, price, quantity } of fills) {
-    const key = `${side}:${price}`;
-    const total = totals.get(key);
-    totals.set(key, { side, price, quantity: (total?.quantity ?? 0) + quantity });
-  }
-  return [...totals.values()];
-}
-
 export function ladderFillsOf(fills: readonly ReplayFill[], clock: FillClock, rule: TickRule): LadderFills | null {
   const byPrice = new Map<number, SideQuantities>();
-  for (const { side, price, quantity } of sumTotals(fills)) {
+  for (const { side, price, quantity } of fillTotals(fills)) {
     const snapped = snapToTick(price, rule);
     const held = byPrice.get(snapped) ?? NO_QUANTITIES;
     byPrice.set(snapped, side === "buy" ? { ...held, buy: held.buy + quantity } : { ...held, sell: held.sell + quantity });

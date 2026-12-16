@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { formatQuantity } from "../market-window/format";
-import { SIDE_LABEL } from "../order/orderRules";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import { compactQuantity, fillTitle } from "./rowFills";
 
 const SHORT_SIDE: Readonly<Record<OrderSide, string>> = { buy: "수", sell: "도" };

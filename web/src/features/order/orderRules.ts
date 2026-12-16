@@ -2,6 +2,7 @@ import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import type { CreditFundsState } from "../../orders/order/funds";
 import type { PendingState, PendingWrite } from "./pendingWrites";
 
@@ -10,8 +11,6 @@ export const HIGH_VALUE_WON = 100_000_000;
 export const orderAmount = (price: number, quantity: number): number => price * quantity;
 
 export const needsHighValueConfirm = (price: number, quantity: number): boolean => orderAmount(price, quantity) >= HIGH_VALUE_WON;
-
-export const SIDE_LABEL: Readonly<Record<OrderSide, string>> = { buy: "매수", sell: "매도" };
 
 export const orderSideLabel = (side: OrderSide, credit = false): string => (credit ? `신용 ${SIDE_LABEL[side]}` : SIDE_LABEL[side]);
 

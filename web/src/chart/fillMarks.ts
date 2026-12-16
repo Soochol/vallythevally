@@ -4,6 +4,7 @@ import type { OrderSide } from "../api/generated/OrderSide";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { ReplayFill } from "../journal/replayFills";
+import { SIDE_LABEL } from "../lib/orderSide";
 import { isMinutePeriod } from "../lib/symbol";
 import { toChartTime } from "../lib/time";
 import { subscribeTheme } from "../persist/theme";
@@ -23,8 +24,6 @@ export interface FillMark {
   readonly side: OrderSide;
   readonly quantity: number;
 }
-
-export const FILL_MARK_SIDE_LABEL: Readonly<Record<OrderSide, string>> = { buy: "매수", sell: "매도" };
 
 const NO_MARKS: readonly FillMark[] = [];
 const ARROW_HALF_WIDTH = 4;
@@ -271,7 +270,7 @@ export class FillMarks implements ChartExtension {
       const x = scale.timeToCoordinate(toChartTime(bar.t));
       const y = series.priceToCoordinate(mark.side === "buy" ? bar.l : bar.h);
       if (x === null || y === null) continue;
-      placed.push({ x, y, side: mark.side, text: `${FILL_MARK_SIDE_LABEL[mark.side]} ${mark.quantity.toLocaleString("ko-KR")}` });
+      placed.push({ x, y, side: mark.side, text: `${SIDE_LABEL[mark.side]} ${mark.quantity.toLocaleString("ko-KR")}` });
     }
     return placed;
   }
