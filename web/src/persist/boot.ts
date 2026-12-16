@@ -2,7 +2,6 @@ import { ApiRequestError, sendJson } from "../api/http";
 import { fetchLayout, layoutPath, fetchLayouts, fetchOtherLayoutWindows, fetchUiState, fetchWatchlists } from "../api/userData";
 import { MAX_WATCH_GROUPS } from "../lib/watchlist";
 import { followLastMinute } from "../stores/lastMinute";
-import { resetChartHover } from "../stores/chartHover";
 import { chartWindows, useLayoutStore } from "../stores/layout";
 import { SAVE_TARGETS, usePersistStore } from "../stores/persist";
 import { useSelectionStore } from "../stores/selection";
@@ -57,7 +56,6 @@ export async function boot() {
     if (suspended) return;
     useLayoutStore.getState().load(restored.layout);
     useSelectionStore.setState({ activeCell: chartWindows(restored.layout)[0]!.id, hoveredCell: null });
-    resetChartHover();
     useUiStore.getState().load(restored.ui.prefs, restored.ui.extra);
     useWatchlistStore.getState().load(restored.watchlists);
     for (const notice of restored.watchlistNotices) {

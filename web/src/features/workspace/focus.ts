@@ -6,8 +6,9 @@ export function revealTab(target: HTMLElement) {
   if (target.getAttribute("role") !== "tab") return;
   const strip = target.closest<HTMLElement>('[role="tablist"]');
   if (!strip) return;
-  const tab = target.getBoundingClientRect(), area = strip.getBoundingClientRect();
-  if (tab.left < area.left) strip.scrollLeft += tab.left - area.left;
+  const item = target.closest<HTMLElement>(".dock-tab-group") ?? target;
+  const tab = item.getBoundingClientRect(), area = strip.getBoundingClientRect();
+  if (tab.left < area.left || tab.width >= area.width) strip.scrollLeft += tab.left - area.left;
   else if (tab.right > area.right) strip.scrollLeft += tab.right - area.right;
 }
 

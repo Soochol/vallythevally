@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test } from "vitest";
 import { windowId } from "../../layout/kinds";
@@ -61,49 +61,30 @@ resetDomAfterEach();
 
 const periodOf = (id: typeof CELL_1) => chartWindow(useLayoutStore.getState().layout, id).period;
 
-test("호버 차트가 상단 바 봉 주기와 단축키 대상이 되고 비차트 창 터치 시 활성 차트로 돌아온다", () => {
+test("상단 바에는 봉 주기가 없고 거래소는 유지되며 단축키는 호버 차트를 가리키다 비차트 창 터치 시 활성 차트로 돌아온다", () => {
   renderHarness();
-  const periodGroup = screen.getByRole("group", { name: "봉 주기" });
+  expect(screen.queryByRole("group", { name: "봉 주기" })).toBeNull();
   expect(screen.queryByRole("group", { name: "차트 개별 설정" })).toBeNull();
-  const minuteBtn = within(periodGroup).getByRole("button", { name: "분봉" });
-  const dayBtn = within(periodGroup).getByRole("button", { name: "일" });
-  const weekBtn = within(periodGroup).getByRole("button", { name: "주" });
-  const monthBtn = within(periodGroup).getByRole("button", { name: "월" });
-
-  expect(dayBtn.getAttribute("aria-pressed")).toBe("true");
-  expect(minuteBtn.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByText("거래소")).toBeTruthy();
 
   act(() => useSelectionStore.getState().setHoveredCell(CELL_2));
-
-  expect(minuteBtn.getAttribute("aria-pressed")).toBe("true");
-  expect(minuteBtn.getAttribute("data-value")).toBe("15m");
-  expect(dayBtn.getAttribute("aria-pressed")).toBe("false");
   expect(screen.getByRole("button", { name: "종목·지표·명령 찾기" }).textContent).toContain("005930");
 
-  fireEvent.click(weekBtn);
-  expect(periodOf(CELL_2)).toBe("W");
+  fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
+  expect(periodOf(CELL_2)).toBe("30m");
   expect(periodOf(CELL_1)).toBe("D");
   expect(useSelectionStore.getState().activeCell).toBe(CELL_1);
-  expect(weekBtn.getAttribute("aria-pressed")).toBe("true");
-
-  fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
-  expect(periodOf(CELL_2)).toBe("M");
-  expect(periodOf(CELL_1)).toBe("D");
-  expect(monthBtn.getAttribute("aria-pressed")).toBe("true");
 
   fireEvent.keyDown(window, { key: "[", code: "BracketLeft" });
-  expect(periodOf(CELL_2)).toBe("W");
+  expect(periodOf(CELL_2)).toBe("15m");
   expect(periodOf(CELL_1)).toBe("D");
 
   fireEvent.keyDown(window, { key: "5", code: "Digit5" });
   expect(periodOf(CELL_2)).toBe("5m");
   expect(periodOf(CELL_1)).toBe("D");
-  expect(minuteBtn.getAttribute("data-value")).toBe("5m");
 
   act(() => touchWindow(WATCHLIST));
   expect(useSelectionStore.getState().hoveredCell).toBeNull();
-  expect(dayBtn.getAttribute("aria-pressed")).toBe("true");
-  expect(minuteBtn.getAttribute("aria-pressed")).toBe("false");
 
   fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
   expect(periodOf(CELL_1)).toBe("W");

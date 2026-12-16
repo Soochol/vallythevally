@@ -543,7 +543,6 @@ export class ChartController {
     this.legend.setHead({
       name: next.info?.name ?? next.symbol,
       sub: symbolSub(next.symbol, next.info),
-      period: PERIOD_LABEL[next.period],
       regularHoursOnly: next.settings.regularHoursOnly && isIntraday(next.period),
     });
 

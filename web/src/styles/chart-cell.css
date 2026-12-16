@@ -231,7 +231,7 @@
   min-width: var(--touch-min);
   padding: 0 var(--s3);
 }
-@container (width < 360px) {
+@container (width < 480px) {
   :is(.window-head, .dock-tabs) .chart-jump-date-full,
   :is(.window-head, .dock-tabs) .chart-jump-date-dow,
   :is(.window-head, .dock-tabs) .chart-jump-pill-viewing,
@@ -596,7 +596,7 @@
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend [data-price-row]>span.self-center { line-height:14px; }
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend [data-ohlc] { font-size:var(--fs-xs); line-height:14px; }
   [data-legend-tier=minimal] .chart-legend:not([data-pointed],[data-bare]) [data-ohlc-line] { display:none; }
-  [data-legend-tier=minimal] .chart-legend:not([data-bare])>[data-legend-head]>:is([data-legend-sub],[data-legend-period]) { display:none; }
+  [data-legend-tier=minimal] .chart-legend:not([data-bare])>[data-legend-head]>[data-legend-sub] { display:none; }
   [data-legend-tier=minimal] .chart-legend [data-price-row]>span:nth-child(2) { display:none !important; }
   [data-legend-tier=compact] .chart-legend [data-indicator-row] { position:relative; }
   [data-indicator-row] { min-height:18px; }
