@@ -21,7 +21,6 @@ interface Props {
   rows: readonly RankingRow[];
   activeRow: RankingActiveRowStore;
   onChoose(row: RankingRow): void;
-  onOpenInCell(row: RankingRow): void;
   onNearEnd(): void;
   scroller: React.RefObject<HTMLDivElement | null>;
 }
@@ -86,7 +85,7 @@ function RankingTableRowFrame({ windowId, row, columns, hidden, activeRow, onCho
 
 const RankingTableRow = memo(RankingTableRowFrame);
 
-export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoose, onOpenInCell, onNearEnd, scroller }: Props) {
+export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoose, onNearEnd, scroller }: Props) {
   const density = useDensity();
   const { winPadXPx, winPadXsPx } = densitySpec(density);
   const all = useMemo(() => columnsFor(ranking), [ranking]);
@@ -185,7 +184,6 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
           menu={menu}
           root={table}
           focusTarget={menuFocusRef}
-          onOpen={() => onOpenInCell(menuRow)}
           onWatchlists={() => {
             menuFocusRef.current = findRankingRowElement(table.current, menu.code) ?? scroller.current;
             setMenu({ ...menu, kind: "watchlists" });

@@ -153,9 +153,6 @@ function RankingTableKeysHarness({
   const choose = useCallback((row: RankingRow) => {
     activeRow.commit(queryClient, row, UNLISTED_NOTICE);
   }, [queryClient, activeRow]);
-  const openInCell = useCallback((row: RankingRow) => {
-    activeRow.openInCell(queryClient, row, UNLISTED_NOTICE);
-  }, [queryClient, activeRow]);
   if (ranking === null) return null;
   return (
     <RankingTable
@@ -163,7 +160,6 @@ function RankingTableKeysHarness({
       rows={rows}
       activeRow={activeRow}
       onChoose={choose}
-      onOpenInCell={openInCell}
       onNearEnd={() => {}}
       scroller={scroller}
     />

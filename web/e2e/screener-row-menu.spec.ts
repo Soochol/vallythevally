@@ -37,22 +37,16 @@ test.beforeEach(async ({ scenario, screener, page }) => {
 
 const openMenu = (page: Page, code: string) => rowOf(page, code).getByRole("button").click({ button: "right" });
 
-test("우클릭은 머리와 네 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 이 칸에 열기는 활성 칸의 종목을 바꾸고, 관심종목에 넣기는 그룹 체크리스트 피커로 바뀐다", async ({ scenario, page }) => {
+test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 관심종목에 넣기는 그룹 체크리스트 피커로 바뀐다", async ({ scenario, page }) => {
   const label = await cell(page).getAttribute("aria-label");
   await openMenu(page, second!.symbol);
   await expect(menu(page)).toBeVisible();
   await expect(menu(page)).toContainText(`${second!.name} ${second!.symbol}`);
-  await expect(menu(page).getByRole("menuitem")).toHaveText([/^이 칸에 열기/, /^비교에 추가/, /^관심종목에 넣기/, /^종목코드 복사/]);
-  await expect(menu(page).getByRole("menuitem", { name: /^이 칸에 열기/ })).toContainText("↵");
-  await expect(menu(page).getByRole("menuitem", { name: /^비교에 추가/ })).toContainText("Shift+↵");
+  await expect(menu(page).getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^종목코드 복사/]);
   expect(await cell(page).getAttribute("aria-label")).toBe(label);
   await expect(rowOf(page, second!.symbol).getByRole("button")).not.toHaveAttribute("aria-current", "true");
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
-
-  await openMenu(page, second!.symbol);
-  await menu(page).getByRole("menuitem", { name: /^이 칸에 열기/ }).click();
-  await expect(cell(page)).toHaveAttribute("aria-label", `칸 1: ${second!.name} 통합 일`);
 
   await openMenu(page, first!.symbol);
   await menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ }).click();
@@ -78,13 +72,12 @@ test("우클릭은 머리와 네 항목의 메뉴를 열고 칸의 종목을 바
   await expect(listMenu(page)).toHaveCount(0);
 });
 
-test("비교에 추가는 활성 칸에 비교 종목을 넣고 알리며 이미 있으면 거절한다", async ({ scenario, page }) => {
-  await openMenu(page, second!.symbol);
-  await menu(page).getByRole("menuitem", { name: /^비교에 추가/ }).click();
+test("Shift+↵는 활성 칸에 비교 종목을 넣고 알리며 이미 있으면 거절한다", async ({ scenario, page }) => {
+  const button = rowOf(page, second!.symbol).getByRole("button");
+  await button.press("Shift+Enter");
   await expect(toast(page)).toContainText(`비교에 추가했습니다: ${second!.name}`);
   await pollSaved(() => compareOf(scenario)).toEqual([second!.symbol]);
-  await openMenu(page, second!.symbol);
-  await menu(page).getByRole("menuitem", { name: /^비교에 추가/ }).click();
+  await button.press("Shift+Enter");
   await expect(toast(page)).toContainText("이미 비교에 있습니다");
 });
 

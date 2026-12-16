@@ -66,7 +66,6 @@ function renderTable(options: { selected?: string | null; keyboardFocus?: Keyboa
         sort={DEFAULT_SORT}
         onSort={vi.fn()}
         onSelect={onSelect}
-        onOpenInCell={vi.fn()}
       />
     </div>,
   );
@@ -105,7 +104,6 @@ test("데스크톱 결과 행은 종목 드래그 payload를 설정하고 드래
       sort={DEFAULT_SORT}
       onSort={vi.fn()}
       onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
     />,
   );
   const row = document.querySelector<HTMLTableRowElement>('tr[data-code="000660"]')!;
@@ -197,7 +195,6 @@ test("키보드 이동 요청은 해당 행 버튼으로 초점을 옮기고 마
           sort={DEFAULT_SORT}
           onSort={vi.fn()}
           onSelect={onSelect}
-          onOpenInCell={vi.fn()}
         />
       </div>
     );
@@ -225,7 +222,6 @@ test("고른 줄은 data-active를 가져 흐린 글자를 --text-2로 올리는
       sort={DEFAULT_SORT}
       onSort={vi.fn()}
       onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
     />,
   );
   const activeRow = document.querySelector('tr[data-code="005930"]')!;
@@ -265,7 +261,6 @@ test("프로그램·고래 순매수 큰 값은 조·억 축약 표기로 그리
       sort={DEFAULT_SORT}
       onSort={vi.fn()}
       onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
     />,
   );
   const programCell = screen.getByTitle("+1,234,567백만");
@@ -298,7 +293,6 @@ test("일반 조건식은 미시 값이 있어도 미시 열을 자동 표시하
       sort={DEFAULT_SORT}
       onSort={vi.fn()}
       onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
     />,
   );
   expect(screen.queryByRole("columnheader", { name: "프로그램" })).toBeNull();
@@ -314,7 +308,6 @@ test("일반 조건식은 미시 값이 있어도 미시 열을 자동 표시하
       sort={DEFAULT_SORT}
       onSort={vi.fn()}
       onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
     />,
   );
   expect(screen.getByRole("columnheader", { name: "프로그램" })).toBeTruthy();
@@ -338,7 +331,6 @@ test("결과 500줄을 가상화하고 부모 상태 폴링·차트 셀 변경 �
     const [statusTick, setStatusTick] = useState(0);
     const onSort = useCallback(() => {}, []);
     const onSelect = useCallback(() => {}, []);
-    const onOpenInCell = useCallback(() => {}, []);
     return (
       <div>
         <button type="button" onClick={() => setStatusTick((n) => n + 1)}>
@@ -352,7 +344,6 @@ test("결과 500줄을 가상화하고 부모 상태 폴링·차트 셀 변경 �
           sort={DEFAULT_SORT}
           onSort={onSort}
           onSelect={onSelect}
-          onOpenInCell={onOpenInCell}
         />
       </div>
     );
@@ -405,7 +396,6 @@ test("전년도 60분봉 기준 봉 시각은 충분한 열 폭과 말줄임·�
       sort={DEFAULT_SORT}
       onSort={vi.fn()}
       onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
     />,
   );
   const cols = document.querySelectorAll("colgroup col");
@@ -454,7 +444,6 @@ test("신규 진입 종목은 기본 정렬에서 최신 진입순으로 맨 위
           onPurgeExited={diff.purgeExited}
           onSort={setSort}
           onSelect={vi.fn()}
-          onOpenInCell={vi.fn()}
         />
       </div>
     );
@@ -510,7 +499,6 @@ test("이탈 종목은 표 안에 어둡게 남고 재부합 시 복귀하며 �
           onPurgeExited={diff.purgeExited}
           onSort={vi.fn()}
           onSelect={vi.fn()}
-          onOpenInCell={vi.fn()}
         />
       </div>
     );
@@ -581,7 +569,6 @@ test("갱신 중 위쪽에 새 행이 들어와도 선택·키보드 포커스�
             sort={DEFAULT_SORT}
             onSort={vi.fn()}
             onSelect={vi.fn()}
-            onOpenInCell={vi.fn()}
           />
         </div>
       </div>
@@ -730,7 +717,7 @@ function renderResultTable(table: TableKind, rows: readonly ScreenerRow[]) {
     );
   }
   return renderWithProviders(
-    <ResultTable screen={SCREEN} asOf="2026-11-12" rows={rows} selected={null} sort={DEFAULT_SORT} onSort={vi.fn()} onSelect={vi.fn()} onOpenInCell={vi.fn()} />,
+    <ResultTable screen={SCREEN} asOf="2026-11-12" rows={rows} selected={null} sort={DEFAULT_SORT} onSort={vi.fn()} onSelect={vi.fn()} />,
   );
 }
 

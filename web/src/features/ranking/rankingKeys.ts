@@ -25,7 +25,6 @@ export interface RankingActiveRowStore {
   clearPreview(): void;
   reset(): void;
   commit(queryClient: QueryClient, row: RankingRow, unlistedNotice: string): void;
-  openInCell(queryClient: QueryClient, row: RankingRow, unlistedNotice: string): void;
   connect(): () => void;
 }
 
@@ -148,27 +147,6 @@ export function createRankingActiveRowStore(sender: WindowId): RankingActiveRowS
       syncExternal();
     },
     commit,
-    openInCell: (queryClient, row, unlistedNotice) => {
-      if (!row.listed) {
-        commit(queryClient, row, unlistedNotice);
-        return;
-      }
-      const layoutStore = useLayoutStore.getState();
-      const external = readExternalState(sender);
-      if (external.link === null) {
-        previewCode = null;
-        lastLink = external.link;
-        lastWatched = external.watched;
-        localSelection = row.code;
-        const cellId = useSelectionStore.getState().activeCell;
-        const info = queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(row.code).queryKey);
-        const { notice } = layoutStore.setSymbol(cellId, info ?? { code: row.code, name: row.name });
-        recompute();
-        if (notice) useSelectionStore.getState().showToast(notice);
-        return;
-      }
-      commit(queryClient, row, unlistedNotice);
-    },
     connect: () => {
       syncExternal();
       const stopLayout = useLayoutStore.subscribe(syncExternal);

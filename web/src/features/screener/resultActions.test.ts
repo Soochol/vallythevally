@@ -78,7 +78,7 @@ test("연동 색이 켜진 스크리너 창은 그 색의 차트로 결과를 �
   expect(cell()).toMatchObject({ symbol: "000660", period: "W" });
 });
 
-test("연동이 꺼진 스크리너 창에서 이 칸에 열기는 활성 칸 차트의 종목을 바꾼다", async () => {
+test("연동이 꺼진 창에서 openResultInCell은 활성 칸 차트의 종목을 바꾼다", async () => {
   const query = client();
   query.setQueryData(["symbol", "000660"], symbol("000660"));
   const screener = useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")!.id;

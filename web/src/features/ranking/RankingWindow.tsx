@@ -81,9 +81,6 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
   const choose = useCallback((row: RankingRow) => {
     activeRow.commit(queryClient, row, UNLISTED_NOTICE);
   }, [queryClient, activeRow]);
-  const openInCell = useCallback((row: RankingRow) => {
-    activeRow.openInCell(queryClient, row, UNLISTED_NOTICE);
-  }, [queryClient, activeRow]);
   const { page } = feed;
   const mark = page === null ? null : feedMarkOf(source, page.source);
   const sourceLabel = [mark === null ? null : neutralBrokerName(mark), "venue" in ranking ? VENUE_LABEL[ranking.venue] : null].filter((part) => part !== null).join(" · ");
@@ -125,7 +122,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
         ) : page.rows.length === 0 ? (
           <EmptyState title="순위가 비어 있습니다" />
         ) : (
-          <RankingTable windowId={id} ranking={ranking} rows={page.rows} activeRow={activeRow} onChoose={choose} onOpenInCell={openInCell} onNearEnd={feed.more} scroller={scroller} />
+          <RankingTable windowId={id} ranking={ranking} rows={page.rows} activeRow={activeRow} onChoose={choose} onNearEnd={feed.more} scroller={scroller} />
         )}
       </div>
       {feedActive && page !== null && (

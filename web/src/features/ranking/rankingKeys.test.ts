@@ -240,7 +240,7 @@ test("연동 색에 따라가는 창이 없으면 차트를 바꾸지 않고 창
   stopConnect();
 });
 
-test("미연결 순위 창은 차트를 바꾸지 않고 창 안 선택을 옮기며 이 칸에 열기만 차트를 바꾼다", () => {
+test("미연결 순위 창은 차트를 바꾸지 않고 창 안 선택만 옮긴다", () => {
   const { cell, ranking } = setupLayoutWithRanking(null);
   const queryClient = new QueryClient();
   const activeRow = createRankingActiveRowStore(ranking);
@@ -257,10 +257,6 @@ test("미연결 순위 창은 차트를 바꾸지 않고 창 안 선택을 옮�
   activeRow.commit(queryClient, second!, UNLISTED_NOTICE);
   expect(chartWindow(useLayoutStore.getState().layout, cell).symbol).toBe("005930");
   expect(activeRow.get()).toBe("000660");
-
-  activeRow.openInCell(queryClient, SAMPLE_ROWS[2]!, UNLISTED_NOTICE);
-  expect(chartWindow(useLayoutStore.getState().layout, cell).symbol).toBe("035420");
-  expect(activeRow.get()).toBe("035420");
 
   stopConnect();
 });
