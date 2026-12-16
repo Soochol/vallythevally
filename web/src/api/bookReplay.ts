@@ -38,15 +38,6 @@ export function useBookReplayAvailable(enabled: boolean): boolean {
   return enabled && data === true;
 }
 
-export function useBookReplayLockAvailable(enabled: boolean): boolean {
-  const { data } = useQuery({
-    ...accessQueryOptions(enabled),
-    select: (access) => access.available,
-    notifyOnChangeProps: ["data"],
-  });
-  return enabled && data !== false;
-}
-
 export const bookReplayAvailable = (access: ReturnType<typeof useBookReplayAccess>): boolean => access.data?.available === true;
 
 export function useBookReplayDay(

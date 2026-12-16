@@ -1,13 +1,23 @@
 import { useEffect, useState } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { isIntraday } from "../../lib/time";
 import type { WindowId } from "../../layout/kinds";
+import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
+import { isIntraday } from "../../lib/time";
 import type { ShownVenue } from "../../lib/venue";
-import { chartWindows, type EditableLayout, type GroupSymbols, useLayoutStore } from "../../stores/layout";
-import { type ActiveTickReplayState, type TickReplayTarget, useTickReplayStore } from "../../stores/tickReplay";
 import type { ReplayEngine, ReplayEngineFrame } from "../../replay/replayEngine";
-import { getWorkspaceSurface } from "../surface/workspaceSurface";
+import type { EditableLayout, GroupSymbols } from "../../stores/layout";
+import { useLayoutStore } from "../../stores/layout";
+import {
+  type ActiveTickReplayState,
+  type GroupReplay,
+  PHONE_SCOPE_KEY,
+  type ReplayMap,
+  type ReplayScopeKey,
+  useReplayStore,
+} from "../../stores/replay";
+import type { ReplayChartCandidate } from "../surface/workspaceSurface";
+import { useIsPhoneSurface } from "../surface/surfacePort";
 
 export function preservesTickReplay(
   prev: { readonly symbol: SymbolCode; readonly venue: ShownVenue | null } | null,
@@ -16,73 +26,150 @@ export function preservesTickReplay(
   return prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && isIntraday(next.period);
 }
 
-export function matchesTickReplayWindow(
-  layout: EditableLayout,
-  windowId: WindowId | undefined,
-  code: SymbolCode,
-  target: TickReplayTarget,
-): boolean {
-  if (code !== target.symbol) return false;
-  if (windowId !== undefined && windowId === target.cellId) return true;
-  if (target.link === null) return true;
-  if (windowId === undefined) return false;
+function linkOfWindow(layout: EditableLayout, windowId: WindowId) {
   const win = layout.windows.find((w) => w.id === windowId);
-  return win !== undefined && (win.id === target.cellId || win.link === target.link);
+  return win === undefined ? undefined : win.link;
 }
 
-export function isOtherLinkTickReplay(
-  layout: EditableLayout,
-  windowId: WindowId | undefined,
-  code: SymbolCode,
-  target: TickReplayTarget,
-): boolean {
-  if (code !== target.symbol || target.link === null || windowId === undefined) return false;
-  const win = layout.windows.find((w) => w.id === windowId);
-  return win !== undefined && win.id !== target.cellId && win.link !== target.link;
+export function scopeKeyOfChart(layout: EditableLayout, cellId: WindowId, phone = false): ReplayScopeKey {
+  if (phone) return PHONE_SCOPE_KEY;
+  const link = linkOfWindow(layout, cellId) ?? null;
+  return link !== null ? `link:${link}` : `cell:${cellId}`;
 }
 
-export function shouldStopTickReplayOnLayout(
+function followsSymbol(replays: ReplayMap, key: ReplayScopeKey, code: SymbolCode): boolean {
+  return replays.get(key)?.symbol === code;
+}
+
+function resolveUnlinkedKey(replays: ReplayMap, windowId: WindowId, code: SymbolCode): ReplayScopeKey | null {
+  const ownKey: ReplayScopeKey = `cell:${windowId}`;
+  if (followsSymbol(replays, ownKey, code)) return ownKey;
+  let latest: GroupReplay | null = null;
+  for (const replay of replays.values()) {
+    if (!replay.key.startsWith("cell:") || replay.symbol !== code) continue;
+    if (latest === null || replay.touched > latest.touched) latest = replay;
+  }
+  return latest?.key ?? null;
+}
+
+export function resolveReplayKey(
   layout: EditableLayout,
+  replays: ReplayMap,
+  windowId: WindowId | undefined,
+  code: SymbolCode,
+  phone = false,
+): ReplayScopeKey | null {
+  if (phone) return followsSymbol(replays, PHONE_SCOPE_KEY, code) ? PHONE_SCOPE_KEY : null;
+  if (windowId === undefined) return null;
+  const win = layout.windows.find((w) => w.id === windowId);
+  if (win === undefined) return null;
+  if (win.link !== null) {
+    const key: ReplayScopeKey = `link:${win.link}`;
+    return followsSymbol(replays, key, code) ? key : null;
+  }
+  return resolveUnlinkedKey(replays, windowId, code);
+}
+
+export function resolveOrderLockKey(
+  layout: EditableLayout,
+  replays: ReplayMap,
+  windowId: WindowId | undefined,
+  code: SymbolCode | undefined,
+  phone = false,
+): ReplayScopeKey | null {
+  if (phone) return replays.has(PHONE_SCOPE_KEY) ? PHONE_SCOPE_KEY : null;
+  if (windowId === undefined) return null;
+  const win = layout.windows.find((w) => w.id === windowId);
+  if (win === undefined) return null;
+  if (win.link !== null) {
+    const key: ReplayScopeKey = `link:${win.link}`;
+    return replays.has(key) ? key : null;
+  }
+  return code === undefined ? null : resolveUnlinkedKey(replays, windowId, code);
+}
+
+export type ReplayLifetimeAction =
+  | { readonly kind: "keep" }
+  | { readonly kind: "close" }
+  | { readonly kind: "moveBar"; readonly cellId: WindowId }
+  | { readonly kind: "changeSymbol"; readonly symbol: SymbolCode };
+
+const KEEP: ReplayLifetimeAction = { kind: "keep" };
+const CLOSE: ReplayLifetimeAction = { kind: "close" };
+
+function symbolChangeAction(replay: GroupReplay, symbol: SymbolCode): ReplayLifetimeAction {
+  return replay.phase.kind === "tick" ? CLOSE : { kind: "changeSymbol", symbol };
+}
+
+export function planPhoneReplayLifetime(replay: GroupReplay, chart: ReplayChartCandidate | null): ReplayLifetimeAction {
+  if (chart === null || chart.id !== replay.barCellId) return CLOSE;
+  return chart.symbol === replay.symbol ? KEEP : symbolChangeAction(replay, chart.symbol);
+}
+
+export function planReplayLifetime(
+  replay: GroupReplay,
+  charts: readonly ReplayChartCandidate[],
   groupSymbols: GroupSymbols,
-  target: TickReplayTarget,
-): boolean {
-  const surface = getWorkspaceSurface();
-  if (surface.kind === "phone") {
-    const phoneChart = surface.chart(target.cellId);
-    return phoneChart === null || phoneChart.symbol !== target.symbol;
+): ReplayLifetimeAction {
+  const link = replay.key.startsWith("link:") ? replay.key.slice("link:".length) : null;
+  const belongs = (chart: ReplayChartCandidate): boolean =>
+    chart.link !== null ? replay.key === `link:${chart.link}` : replay.key === `cell:${chart.id}`;
+  const eligible = (chart: ReplayChartCandidate): boolean =>
+    belongs(chart) && isMinutePeriod(chart.period) && !isIndexCode(chart.symbol);
+
+  const bar = charts.find((chart) => chart.id === replay.barCellId);
+  if (bar === undefined || !eligible(bar)) {
+    const next = charts.find((chart) => eligible(chart) && chart.symbol === replay.symbol);
+    return next === undefined ? CLOSE : { kind: "moveBar", cellId: next.id };
   }
-  const charts = chartWindows(layout);
-  const sourceChart = charts.find((w) => w.id === target.cellId);
-  if (!sourceChart || sourceChart.symbol !== target.symbol) return true;
-  if (target.link !== null) {
-    const groupSymbol = groupSymbols[target.link];
-    if (groupSymbol !== undefined && groupSymbol !== target.symbol) return true;
-    for (const chart of charts) {
-      if (chart.link === target.link && chart.symbol !== target.symbol) return true;
-    }
-  }
-  return false;
+  const groupSymbol = link === null ? undefined : groupSymbols[link as keyof GroupSymbols];
+  const symbol = groupSymbol ?? bar.symbol;
+  if (bar.symbol !== replay.symbol || symbol !== replay.symbol) return symbolChangeAction(replay, symbol);
+  return KEEP;
+}
+
+function lookup(replays: ReplayMap, key: ReplayScopeKey | null): GroupReplay | null {
+  return key === null ? null : (replays.get(key) ?? null);
+}
+
+export function useWindowReplayKey(windowId: WindowId | undefined, code: SymbolCode | undefined): ReplayScopeKey | null {
+  const layout = useLayoutStore((s) => s.layout);
+  const phone = useIsPhoneSurface();
+  return useReplayStore((s) => (code === undefined ? null : resolveReplayKey(layout, s.replays, windowId, code, phone)));
+}
+
+export function useWindowReplay(windowId: WindowId | undefined, code: SymbolCode | undefined): GroupReplay | null {
+  const key = useWindowReplayKey(windowId, code);
+  return useReplayStore((s) => lookup(s.replays, key));
+}
+
+export function useExploreReplayKey(windowId: WindowId | undefined, code: SymbolCode | undefined): ReplayScopeKey | null {
+  const key = useWindowReplayKey(windowId, code);
+  const exploring = useReplayStore((s) => key !== null && s.replays.get(key)?.phase.kind === "explore");
+  return exploring ? key : null;
 }
 
 export function useTickReplayMatch(
   windowId: WindowId | undefined,
   code: SymbolCode | undefined,
 ): ActiveTickReplayState | null {
-  const state = useTickReplayStore((s) => s.state);
-  const matched = useLayoutStore((s) =>
-    state.kind === "active" && code !== undefined && matchesTickReplayWindow(s.layout, windowId, code, state.target),
-  );
-  return state.kind === "active" && matched ? state : null;
+  const replay = useWindowReplay(windowId, code);
+  return replay !== null && replay.phase.kind === "tick" ? replay.phase : null;
 }
 
 export function useOtherLinkTickReplay(
   windowId: WindowId | undefined,
   code: SymbolCode | undefined,
 ): boolean {
-  const state = useTickReplayStore((s) => s.state);
-  return useLayoutStore((s) =>
-    state.kind === "active" && code !== undefined && isOtherLinkTickReplay(s.layout, windowId, code, state.target),
-  );
+  const layout = useLayoutStore((s) => s.layout);
+  const phone = useIsPhoneSurface();
+  return useReplayStore((s) => {
+    if (code === undefined || resolveReplayKey(layout, s.replays, windowId, code, phone) !== null) return false;
+    for (const replay of s.replays.values()) {
+      if (replay.phase.kind === "tick" && replay.symbol === code) return true;
+    }
+    return false;
+  });
 }
 
 export function useTickReplayFrame(engine: ReplayEngine | null): ReplayEngineFrame | null {
