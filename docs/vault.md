@@ -14,8 +14,8 @@
 - 앱 화면과 금고는 `postMessage`로만 말한다.
   - 금고는 설정의 앱 출처에서, 그리고 부모 창에서 온 메시지만 받는다. 답은 그 출처로만 보낸다.
   - 앱 화면은 금고 출처의 그 iframe에서 온 답만 받는다.
-- 금고 명령은 `disconnect`, `lock`, `status`, `view`, `sync_seal`, `sync_open`과 엔진 쪽 `engine_hello`·`shell_bridge`·`public_ip`다. 직결 모드(`direct: true`)에서 `connect`·`lease`는 `unknown_command`다. `view { view: "list" | "keys" | "sync", broker? }`는 키 등록 마법사와 관리 화면에 맞춰 금고 iframe 안의 표시를 바꾼다. `keys` 보기의 `broker`(프로필에 있는 증권사만, 아니면 `unknown_command`)는 그 보기에서 쓸 증권사이고, 증권사 고르기 칸은 목록 보기에만 있다. 답은 키 수, 증권사, 연결 여부와 `sync_seal`의 암호문 묶음뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
-- 키를 저장하면 `changed`(`key_saved`)를, 지우면 `changed`(`key_removed`)를 요청 없이 보낸다.
+- 금고 명령은 `disconnect`, `lock`, `status`, `view`, `sync_seal`, `sync_open`과 엔진 쪽 `engine_hello`·`shell_bridge`·`public_ip`다. 직결 모드(`direct: true`)에서 `connect`·`lease`는 `unknown_command`다. `view { view: "list" | "keys" | "sync" | "add" | "key", broker?, key?, theme? }`는 키 등록 마법사와 설정 창의 상세에 맞춰 금고 iframe 안의 표시를 바꾼다. `add`는 새 키 폼만, `key`는 `key`(키 지문)로 고른 키 하나만 보이고 그 키만 바꾸거나 지운다. `theme`(`dark`·`light`)은 금고 문서의 색상 모드를 앱과 맞춘다. `keys` 보기의 `broker`(프로필에 있는 증권사만, 아니면 `unknown_command`)는 그 보기에서 쓸 증권사이고, 증권사 고르기 칸은 목록 보기에만 있다. 답은 키 수, 증권사, 연결 여부와 `sync_seal`의 암호문 묶음뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+- 키를 저장하면 `changed`(`key_saved`)를, 지우면 `changed`(`key_removed`)를 요청 없이 보낸다. 내용 상자의 높이가 바뀌면 `height { px }`(0~4000 정수)를 보내고 앱은 iframe 높이를 그 값에 맞춘다.
 - 키 입력 폼은 순수 함수 `web/src/lib/keyShape.ts`로 앞뒤 공백 정리, `appkey:`·`secretkey=` 이름표 떼기 제안, 한글·가운데 공백·따옴표·앱키/시크릿 동일·16자 미만 경고를 보인다. 경고는 저장을 막지 않는다. 키 이름을 비우면 기본 별칭(`키움 1`, `한투 1` 등)을 붙인다.
 - 사용자에게 보이는 실패 문구는 증권사 이름과 점검·장애 표현 없이 "증권사가 …" 중립 문구만 쓴다.
 

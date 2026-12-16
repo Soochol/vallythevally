@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { marketLayout, seedVaultKeys, showDirectMeta, test, CODE, PUBLIC_SESSION } from "./fixtures/direct-app";
+import { waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
 import { openSystemSettings } from "./system-menu";

@@ -110,7 +110,7 @@ test("계좌 연결은 금고에 새 키 폼만 부탁하고, 저장되면 증�
   const detail = renderWithProviders(<AccountAddDetail vault={VAULT} />);
   const vault = attachFakeVault(detail.container);
   vault.deliver({ type: "ready", status: STATUS });
-  expect(vault.sent.map(({ id: _id, ...command }) => command)).toEqual([{ type: "view", view: "add" }]);
+  expect(vault.sent.map(({ id: _id, ...command }) => command)).toEqual([{ type: "view", view: "add", theme: "dark" }]);
   vault.deliver({ type: "changed", reason: "key_saved", status: STATUS });
   expect(place()).toEqual({ at: "menu", menu: "kiwoom" });
   expect(useSelectionStore.getState().toasts.map((toast) => toast.text)).toEqual(["계좌를 연결했습니다"]);
@@ -138,7 +138,7 @@ test("계좌 상세는 금고에 그 키 하나만 부탁하고, 바꾸거나 �
     const detail = renderWithProviders(<AccountDetail vault={VAULT} keyId={A} />);
     const vault = attachFakeVault(detail.container);
     vault.deliver({ type: "ready", status: STATUS });
-    expect(vault.sent.map(({ id: _id, ...command }) => command)).toEqual([{ type: "view", view: "key", key: A }]);
+    expect(vault.sent.map(({ id: _id, ...command }) => command)).toEqual([{ type: "view", view: "key", key: A, theme: "dark" }]);
     vault.deliver({ type: "changed", reason, status: STATUS });
     expect(place()).toEqual({ at: "menu", menu: "kiwoom" });
     expect(useSelectionStore.getState().toasts.map((entry) => entry.text)).toEqual([toast]);
