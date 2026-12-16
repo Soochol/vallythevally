@@ -94,6 +94,11 @@ export class AccumulateHostAdapter {
     this.accumulate?.onLocked?.();
   }
 
+  onAccountReset(): void {
+    this.internalTargets.clear();
+    this.accumulate?.onAccountReset?.();
+  }
+
   async handleMessage(port: AppPort, id: number, action: string, payload: unknown): Promise<void> {
     const handler = this.accumulate?.onMessage;
     if (!handler) {

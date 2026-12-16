@@ -334,7 +334,10 @@ export class EnginePort {
       }
       case "engine_unavailable": {
         const reason = (reply as { reason?: unknown }).reason;
-        const cause: UnavailableCause = reason === "other_engine" || reason === "load_failed" || reason === "version" || reason === "no_shared_worker" ? reason : "protocol";
+        const cause: UnavailableCause =
+          reason === "other_engine" || reason === "load_failed" || reason === "version" || reason === "no_shared_worker" || reason === "session_unavailable"
+            ? reason
+            : "protocol";
         return this.unavailable(cause);
       }
     }

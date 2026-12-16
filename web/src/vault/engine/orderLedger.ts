@@ -81,4 +81,8 @@ export class OrderLedgerCache {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+
+  reset(): void {
+    this.held = null;
+  }
 }

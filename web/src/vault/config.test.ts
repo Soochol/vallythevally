@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { parseConfig, sessionAccount } from "./config";
+import { parseConfig, parseVaultAccountId, sessionAccount } from "./config";
 import { DIRECT_VAULT_COMMANDS, parseCommand } from "./protocol";
 import { validAccountNo, validHtsId, VaultStore } from "./store";
 
@@ -18,9 +18,21 @@ describe("금고 설정", () => {
     expect(parseConfig(null)).toBeNull();
   });
 
-  test("세션 계정을 조회하고 실패 시 null을 돌려준다", async () => {
+  test("세션 계정을 cache no-store로 조회해 브랜드 ID로 검증하고 실패 시 null을 돌려준다", async () => {
+    expect(parseVaultAccountId(" acct-1 ")).toBe("acct-1");
+    expect(parseVaultAccountId("")).toBeNull();
+    expect(parseVaultAccountId("   ")).toBeNull();
+    expect(parseVaultAccountId(123)).toBeNull();
+
     const okFetch = vi.fn(async () => new Response(JSON.stringify({ account: "acct-1" }), { status: 200 }));
     expect(await sessionAccount({ appOrigin: "https://tikk.trading" }, okFetch as unknown as typeof fetch)).toBe("acct-1");
+    expect(okFetch).toHaveBeenCalledWith("https://tikk.trading/v1/session", {
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    const blankFetch = vi.fn(async () => new Response(JSON.stringify({ account: "   " }), { status: 200 }));
+    expect(await sessionAccount({ appOrigin: "https://tikk.trading" }, blankFetch as unknown as typeof fetch)).toBeNull();
     const errFetch = vi.fn(async () => new Response(null, { status: 401 }));
     expect(await sessionAccount({ appOrigin: "https://tikk.trading" }, errFetch as unknown as typeof fetch)).toBeNull();
   });

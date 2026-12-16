@@ -6,20 +6,24 @@ import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerVi
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import { ORDER_UNSENT_TEXT } from "../../features/order/unresolvedText";
 import { toBase64url } from "../bytes";
+import { parseVaultAccountId, type VaultAccountId } from "../config";
 import { ENGINE_VERSION } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
+import type { PersistedAccumulateState } from "../../accumulate-engine/persistedState";
 import { MARKET_COALESCE_MS, type BatcherTiming } from "./batcher";
 import { decodeMarketBatch } from "./marketWire";
 import { encodeMarketBatch } from "./marketWireEncode.testkit";
 import type { IntentVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
 import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtocol";
-import { EngineService, type AppPort, type ControlPort, type EngineStartHooks, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
+import { EngineService, type AppPort, type ControlPort, type EngineStartHooks, type RunningEngine, type ServiceDeps, type VaultSignal, type WorkerStore } from "./service";
 import { FakeClock } from "./testkit";
 import type { EngineCommandWire, EngineEvent, EngineMarketData } from "./types";
 
 const ENDPOINTS = { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test/socket" };
 const AUDIT_ORIGIN = "https://app.synthetic.test";
+const ACCOUNT_A = parseVaultAccountId("acct-A")!;
+const ACCOUNT_B = parseVaultAccountId("acct-B")!;
 const STORED_A: StoredKey = { broker: "kiwoom", label: "주", appKey: "SYNTH-APPKEY-A", appSecret: "SYNTH-SECRET-A" };
 const STORED_B: StoredKey = { broker: "kiwoom", label: "보조", appKey: "SYNTH-APPKEY-B", appSecret: "SYNTH-SECRET-B" };
 const TARGET = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
@@ -52,12 +56,18 @@ class FakeAppPort implements AppPort {
 class MemoryStore implements WorkerStore {
   storedKeys: StoredKey[] = [];
   disabled: string[] = [];
+  persistedAccumulate: unknown | null = null;
   journalDrops = 0;
   switchDrops = 0;
   keys = () => Promise.resolve([...this.storedKeys]);
   engineDisabledKeys = () => Promise.resolve([...this.disabled]);
   saveEngineDisabledKeys = (fingerprints: readonly string[]) => {
     this.disabled = [...fingerprints];
+    return Promise.resolve();
+  };
+  accumulateState = () => Promise.resolve(this.persistedAccumulate);
+  saveAccumulateState = (state: PersistedAccumulateState) => {
+    this.persistedAccumulate = state;
     return Promise.resolve();
   };
   dropOrderJournal = () => {
@@ -97,7 +107,16 @@ class FakeAudit extends FakeLedgerServer {
   }
 }
 
-function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: number; engineGate?: Promise<void>; keys?: StoredKey[]; disabled?: string[] } = {}) {
+function rig(options: {
+  owns?: boolean;
+  failLoad?: boolean;
+  failStoreTimes?: number;
+  engineGate?: Promise<void>;
+  keys?: StoredKey[];
+  disabled?: string[];
+  storesByAccount?: ReadonlyMap<VaultAccountId, MemoryStore>;
+  accumulate?: ServiceDeps["accumulate"];
+} = {}) {
   const clock = new FakeClock();
   const store = new MemoryStore();
   store.storedKeys = [...(options.keys ?? [])];
@@ -118,11 +137,13 @@ function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: num
     ownEngine: () => Promise.resolve(options.owns ?? true),
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
-    openStore: () => {
+    openStore: (account) => {
       storeOpens += 1;
-      return storeOpens <= (options.failStoreTimes ?? 0) ? Promise.reject(new Error("store")) : Promise.resolve(store);
+      if (storeOpens <= (options.failStoreTimes ?? 0)) return Promise.reject(new Error("store"));
+      return Promise.resolve(options.storesByAccount?.get(account) ?? store);
     },
     createAudit: () => audit,
+    accumulate: options.accumulate,
     watchTab: (lockName, onGone) => {
       const entry = { onGone, cancelled: false };
       tabWatchers.set(lockName, entry);
@@ -152,10 +173,18 @@ function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: num
   });
   const sendControl = (control: FakeControl, message: ControlToWorker, app?: FakeAppPort) => service.receiveControl(control, message, app);
   const sendApp = (port: FakeAppPort, raw: unknown) => service.receiveApp(port, raw);
-  const attach = async (control: FakeControl, app: FakeAppPort, extra: { claimFirst?: boolean; measure?: boolean; tabLock?: string } = {}) => {
-    await sendControl(control, { type: "attach_app", endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN, ...extra }, app);
+  const attach = async (
+    control: FakeControl,
+    app: FakeAppPort,
+    extra: { account?: VaultAccountId; claimFirst?: boolean; measure?: boolean; tabLock?: string } = {},
+  ) => {
+    const { account = ACCOUNT_A, ...rest } = extra;
+    await sendControl(control, { type: "attach_app", account, endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN, ...rest }, app);
   };
-  const start = async (app: FakeAppPort, extra: { claimFirst?: boolean; measure?: boolean; tabLock?: string } = {}) => {
+  const start = async (
+    app: FakeAppPort,
+    extra: { account?: VaultAccountId; claimFirst?: boolean; measure?: boolean; tabLock?: string } = {},
+  ) => {
     const control = new FakeControl();
     await attach(control, app, extra);
     await sendControl(control, { type: "module", bytes: new ArrayBuffer(8) });
@@ -264,7 +293,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(r.commands.some((command) => command.type === "place_order")).toBe(true);
     expect(await r.beforeOrderSend(KEY_ORDER)).toBe(true);
     expect(r.audit.rows.get(KEY_ORDER)?.sendStartedAtMs).toBeDefined();
-    await r.vaultSignal("lock");
+    await r.vaultSignal({ type: "lock" });
     expect(a.got).toContainEqual({ type: "order_result", id: 10, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } } });
   });
 
@@ -317,12 +346,12 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.start(a);
     await r.attach(new FakeControl(), b);
     r.store.storedKeys = [STORED_A, STORED_B];
-    await r.vaultSignal("changed");
+    await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_A });
     const lastA = a.got.filter((message) => message.type === "keys").at(-1) as Extract<WorkerToApp, { type: "keys" }>;
     const lastB = b.got.filter((message) => message.type === "keys").at(-1) as Extract<WorkerToApp, { type: "keys" }>;
     expect(lastA.keys.map((key) => key.alias)).toEqual(["주", "보조"]);
     expect(lastB.keys.map((key) => key.alias)).toEqual(["주", "보조"]);
-    await r.vaultSignal("lock");
+    await r.vaultSignal({ type: "lock" });
     expect(a.got).toContainEqual({ type: "locked" });
     expect(b.got).toContainEqual({ type: "locked" });
   });
@@ -490,14 +519,14 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     r.commands.length = 0;
     const fixed: StoredKey = { ...STORED_A, label: "주2", appSecret: "SYNTH-SECRET-A2" };
     r.store.storedKeys = [fixed];
-    await r.vaultSignal("changed");
+    await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_A });
     expect(r.commands).toEqual([
       { type: "remove_key", id },
       { type: "set_key_disabled", id, disabled: false },
       { type: "add_key", id, key: fixed },
     ]);
     r.commands.length = 0;
-    await r.vaultSignal("changed");
+    await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_A });
     expect(r.commands).toEqual([]);
   });
 
@@ -786,7 +815,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
 
     const first = new FakeAppPort();
     const control1 = new FakeControl();
-    await service.receiveControl(control1, { type: "attach_app", endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN }, first);
+    await service.receiveControl(control1, { type: "attach_app", account: ACCOUNT_A, endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN }, first);
     expect(first.got).toContainEqual({ type: "unavailable", reason: "other_engine" });
     expect(control1.got).toEqual([]);
 
@@ -796,10 +825,142 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
 
     const second = new FakeAppPort();
     const control2 = new FakeControl();
-    await service.receiveControl(control2, { type: "attach_app", endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN }, second);
+    await service.receiveControl(control2, { type: "attach_app", account: ACCOUNT_A, endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN }, second);
     expect(control2.got).toEqual([{ type: "need_module" }]);
     await service.receiveControl(control2, { type: "module", bytes: new ArrayBuffer(8) });
     await flushMicrotasks();
     expect(second.types()).toContain("ready");
+  });
+
+  test("계정이 A에서 B로 바뀌면 A 키를 제거하고 A 포트를 분리하며 데스크·모으기 상태를 초기화한 뒤 B 저장소만 읽는다", async () => {
+    const storeA = new MemoryStore();
+    storeA.storedKeys = [STORED_A];
+    storeA.persistedAccumulate = { version: 1, settings: { paused: true, dailyLimitWon: 111_000 }, tradingDay: "20270118", todayLiveSpentWon: 50_000, pendingOrders: [], unresolvedOrders: [], pendingRecords: [] };
+    const storeB = new MemoryStore();
+    storeB.storedKeys = [STORED_B];
+    storeB.disabled = [await idOf(STORED_B)];
+    storeB.persistedAccumulate = { version: 1, settings: { paused: false, dailyLimitWon: 999_000 }, tradingDay: "20270119", todayLiveSpentWon: 0, pendingOrders: [], unresolvedOrders: [], pendingRecords: [] };
+
+    let accountResets = 0;
+    const loadedStates: unknown[] = [];
+    const r = rig({
+      storesByAccount: new Map([
+        [ACCOUNT_A, storeA],
+        [ACCOUNT_B, storeB],
+      ]),
+      accumulate: (host) => ({
+        onReady: () => {
+          void host.loadState().then((state) => loadedStates.push(state));
+        },
+        onAccountReset: () => {
+          accountResets += 1;
+        },
+      }),
+    });
+
+    const portA = new FakeAppPort();
+    await r.start(portA, { account: ACCOUNT_A });
+    await settle();
+    expect(loadedStates).toEqual([storeA.persistedAccumulate]);
+
+    r.audit.openUnknown(KEY_ORDER, PLACE);
+    await r.sendApp(portA, { type: "order_ledger_heard", version: r.audit.version });
+    await settle();
+    expect(portA.got.some((msg) => msg.type === "order_event" && msg.event.type === "order_ledger")).toBe(true);
+
+    const idA = await idOf(STORED_A);
+    const idB = await idOf(STORED_B);
+    r.commands.length = 0;
+    const portACountBeforeSwitch = portA.got.length;
+
+    const portB = new FakeAppPort();
+    await r.attach(new FakeControl(), portB, { account: ACCOUNT_B });
+    await settle();
+
+    expect(accountResets).toBe(1);
+    expect(r.commands).toContainEqual({ type: "remove_key", id: idA });
+    expect(r.commands).toContainEqual({ type: "set_key_disabled", id: idB, disabled: true });
+    expect(r.commands).toContainEqual({ type: "add_key", id: idB, key: STORED_B });
+
+    const portAAfterSwitch = portA.got.slice(portACountBeforeSwitch);
+    expect(portAAfterSwitch).toEqual([{ type: "locked" }]);
+
+    const readyAtB = portB.types().indexOf("ready");
+    expect(readyAtB).toBeGreaterThanOrEqual(0);
+    const replayedB = portB.got.slice(readyAtB).find((msg) => msg.type === "keys") as Extract<WorkerToApp, { type: "keys" }>;
+    expect(replayedB.keys).toEqual([{ id: idB, broker: "kiwoom", alias: "보조", disabled: true }]);
+    expect(loadedStates.at(-1)).toEqual(storeB.persistedAccumulate);
+
+    const portALenAfterSwitch = portA.got.length;
+    await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_B });
+    expect(portA.got.length).toBe(portALenAfterSwitch);
+  });
+
+  test("account null 또는 다른 계정의 changed 방송이 오면 즉시 잠그고 포트를 분리한다", async () => {
+    let accountResets = 0;
+    const r = rig({
+      keys: [STORED_A],
+      accumulate: () => ({
+        onAccountReset: () => {
+          accountResets += 1;
+        },
+      }),
+    });
+    const portA = new FakeAppPort();
+    await r.start(portA, { account: ACCOUNT_A });
+    await settle();
+    const idA = await idOf(STORED_A);
+    r.commands.length = 0;
+
+    await r.vaultSignal({ type: "account", account: null });
+    expect(accountResets).toBe(1);
+    expect(r.commands).toContainEqual({ type: "remove_key", id: idA });
+    expect(portA.got.at(-1)).toEqual({ type: "locked" });
+
+    const lenAfterNull = portA.got.length;
+    await r.sendApp(portA, { type: "order", id: 9, order: signed() });
+    expect(portA.got.length).toBe(lenAfterNull);
+
+    const portA2 = new FakeAppPort();
+    await r.attach(new FakeControl(), portA2, { account: ACCOUNT_A });
+    await settle();
+    await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_B });
+    expect(accountResets).toBe(2);
+    expect(portA2.got.at(-1)).toEqual({ type: "locked" });
+  });
+
+  test("계정 전환 뒤 이전 계정 주문의 지연 WASM 결과는 감사 보고나 새 계정 방송 없이 무시된다", async () => {
+    const storeA = new MemoryStore();
+    storeA.storedKeys = [STORED_A];
+    const storeB = new MemoryStore();
+    storeB.storedKeys = [STORED_B];
+    const r = rig({
+      storesByAccount: new Map([
+        [ACCOUNT_A, storeA],
+        [ACCOUNT_B, storeB],
+      ]),
+    });
+
+    const portA = new FakeAppPort();
+    await r.start(portA, { account: ACCOUNT_A });
+    await r.sendApp(portA, { type: "order", id: 1, order: signed(KEY_ORDER) });
+    await settle();
+
+    r.commands.length = 0;
+    const resultsBefore = r.audit.results.length;
+
+    const portB = new FakeAppPort();
+    await r.attach(new FakeControl(), portB, { account: ACCOUNT_B });
+    await settle();
+
+    expect(r.commands).toContainEqual({ type: "sync_orders", orders: [], claimed: [], announce: false });
+    const portBEventsBefore = portB.got.length;
+
+    r.emit({ type: "order_result", key: KEY_ORDER, outcome: accepted("0009999") } as EngineEvent);
+    r.emit({ type: "order_resolved", key: KEY_ORDER, orderNo: "0009999", by: "probe" } as EngineEvent);
+    await flushMicrotasks();
+
+    expect(r.audit.results.length).toBe(resultsBefore);
+    expect(portB.got.slice(portBEventsBefore)).toEqual([]);
   });
 });

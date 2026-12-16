@@ -2,7 +2,7 @@ import init, { EngineHandle } from "../../wasm/engine/engine.js";
 import { VaultStore } from "../store";
 import { resolveAccumulateHook, type AccumulateRegistrationModule } from "./accumulateHook";
 import { EngineHost } from "./host";
-import { VAULT_CHANGED_CHANNEL } from "./keys";
+import { parseVaultBroadcast, VAULT_CHANGED_CHANNEL } from "./keys";
 import { workerOrderAudit } from "./orderBatch";
 import type { ControlToWorker } from "./portProtocol";
 import { checkPublicIp } from "./publicIp";
@@ -47,8 +47,23 @@ function watchTab(lockName: string, onGone: () => void): () => void {
 function onVaultChange(onSignal: (signal: VaultSignal) => void): () => void {
   if (typeof BroadcastChannel !== "function") return () => undefined;
   const channel = new BroadcastChannel(VAULT_CHANGED_CHANNEL);
-  channel.onmessage = (event) => onSignal(event.data === "lock" ? "lock" : "changed");
+  channel.onmessage = (event) => {
+    const parsed = parseVaultBroadcast(event.data);
+    if (parsed !== null) onSignal(parsed);
+  };
   return () => channel.close();
+}
+
+let baseStorePromise: Promise<VaultStore> | null = null;
+
+function openBaseStore(): Promise<VaultStore> {
+  if (baseStorePromise) return baseStorePromise;
+  const opening = VaultStore.open();
+  baseStorePromise = opening;
+  opening.catch(() => {
+    if (baseStorePromise === opening) baseStorePromise = null;
+  });
+  return opening;
 }
 
 const accumulateModules = import.meta.glob<AccumulateRegistrationModule>("../../accumulate-engine/register.ts", { eager: true });
@@ -60,7 +75,7 @@ const service = new EngineService({
   waitEngineOwnership,
   setTimer: (run, ms) => setTimeout(run, ms),
   clearTimer: (handle) => clearTimeout(handle as number),
-  openStore: () => VaultStore.open(),
+  openStore: async (account) => (await openBaseStore()).forAccount(account),
   createAudit: (auditOrigin) =>
     workerOrderAudit({
       baseUrl: auditOrigin,

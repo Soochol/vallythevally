@@ -1,14 +1,14 @@
 import "./vault.css";
-import { parseConfig, sessionAccount, type VaultConfig } from "./config";
+import { parseConfig, sessionAccount, type VaultAccountId, type VaultConfig } from "./config";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
 import type { EngineClient } from "./engine/client";
-import { VAULT_CHANGED_CHANNEL, vaultChangeOf } from "./engine/keys";
+import { parseVaultBroadcast, VAULT_CHANGED_CHANNEL, type VaultBroadcastMessage } from "./engine/keys";
 import { kisBridgeProbeUrl, type KisBridgeConfig } from "./engine/kisBridge";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
-import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultChangeReason, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
+import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
@@ -39,6 +39,8 @@ async function loadConfig(): Promise<VaultConfig | null> {
 export class Vault {
   private keyCount = 0;
   private storedBrokers: VaultBroker[] = [];
+  private activeAccount: VaultAccountId | null = null;
+  private accountResolved = false;
   private formIntent: FormIntent = null;
   private viewMode: VaultViewMode = "list";
   private listSignature: string | null = null;
@@ -66,18 +68,30 @@ export class Vault {
     private readonly store: VaultStore,
     private readonly root: HTMLElement,
     private readonly manageMode = false,
+    private readonly resolveAccount: () => Promise<VaultAccountId | null> = () => sessionAccount(this.config, fetch),
   ) {}
 
   async start(): Promise<void> {
     this.render();
     this.setView("list");
-    await this.refresh();
-    window.addEventListener("message", (event) => void this.onMessage(event));
+    const initial = this.refresh();
+    window.addEventListener("message", (event) => {
+      void initial.finally(() => this.onMessage(event));
+    });
+    await initial;
     if (this.vaultChannel) {
       this.vaultChannel.onmessage = (event) => {
-        const reason = vaultChangeOf(event.data);
-        if (reason === null) return;
-        void this.refresh().then(() => this.reply({ type: "changed", reason, status: this.status() }));
+        const signal = parseVaultBroadcast(event.data);
+        if (signal === null || signal.type === "lock") return;
+        if (signal.type === "account") {
+          void this.refresh(false);
+          return;
+        }
+        void this.refresh(false).then(() => {
+          if (this.activeAccount === signal.account) {
+            this.reply({ type: "changed", reason: signal.reason, status: this.status() });
+          }
+        });
       };
     }
     window.addEventListener("pagehide", () => {
@@ -144,8 +158,26 @@ export class Vault {
     return this.engineClient;
   }
 
-  private notifyVaultChanged(reason: VaultChangeReason): void {
-    this.vaultChannel?.postMessage(reason);
+  private postVaultBroadcast(message: VaultBroadcastMessage): void {
+    this.vaultChannel?.postMessage(message);
+  }
+
+  private async resolveActiveAccount(broadcast = true): Promise<VaultAccountId | null> {
+    const account = await this.resolveAccount();
+    const shouldBroadcast = broadcast && (!this.accountResolved || account !== this.activeAccount || account === null);
+    this.accountResolved = true;
+    this.activeAccount = account;
+    if (shouldBroadcast) this.postVaultBroadcast({ type: "account", account });
+    return account;
+  }
+
+  private clearRenderedKeys(): void {
+    this.keyCount = 0;
+    this.storedBrokers = [];
+    this.listSignature = null;
+    this.list.replaceChildren();
+    this.updateListVisibility();
+    this.updateFormFold();
   }
 
   private async onMessage(event: MessageEvent): Promise<void> {
@@ -162,12 +194,22 @@ export class Vault {
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "sync_seal": {
-        if ((await this.store.keys()).length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
-        const account = await sessionAccount(this.config, fetch);
-        if (account === null) return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
+        const account = await this.resolveActiveAccount();
+        if (account === null) {
+          this.clearRenderedKeys();
+          return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
+        }
+        const scoped = await this.store.forAccount(account);
+        if ((await scoped.keys()).length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
         const answer = await this.askPassword("seal", account);
         if (answer.kind !== "value") return this.reply({ type: "failed", id: command.id, code: "cancelled", status: this.status() });
-        const keys = await this.store.keys();
+        const current = await this.resolveActiveAccount();
+        if (current === null) {
+          this.clearRenderedKeys();
+          return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
+        }
+        if (current !== account) return this.reply({ type: "failed", id: command.id, code: "account_mismatch", status: this.status() });
+        const keys = await scoped.keys();
         if (keys.length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
         this.note.textContent = "키 목록을 암호화하는 중입니다.";
         const blob = await sealKeys(keys, answer.password, account, command.version);
@@ -175,25 +217,35 @@ export class Vault {
         return this.reply({ type: "sync_sealed", id: command.id, blob, status: this.status() });
       }
       case "sync_open": {
-        const account = await sessionAccount(this.config, fetch);
-        if (account === null) return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
+        const account = await this.resolveActiveAccount();
+        if (account === null) {
+          this.clearRenderedKeys();
+          return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
+        }
         const answer = await this.askPassword("open", account);
         if (answer.kind === "reset") {
           this.note.textContent = "서버 저장 초기화를 요청했습니다.";
           return this.reply({ type: "failed", id: command.id, code: "reset_requested", status: this.status() });
         }
         if (answer.kind !== "value") return this.reply({ type: "failed", id: command.id, code: "cancelled", status: this.status() });
+        const current = await this.resolveActiveAccount();
+        if (current === null) {
+          this.clearRenderedKeys();
+          return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
+        }
+        if (current !== account) return this.reply({ type: "failed", id: command.id, code: "account_mismatch", status: this.status() });
         this.note.textContent = "암호문을 푸는 중입니다.";
         const opened = await openKeys(command.blob, answer.password, account);
         if (!opened.ok) {
           this.note.textContent = opened.code === "wrong_password" ? "비밀번호가 맞지 않습니다. 비밀번호를 잊었다면 서버 저장 초기화를 진행하세요." : "이 암호문은 풀 수 없습니다.";
           return this.reply({ type: "failed", id: command.id, code: opened.code, status: this.status() });
         }
-        const stored = await this.store.keys();
+        const scoped = await this.store.forAccount(account);
+        const stored = await scoped.keys();
         const restored = new Set(opened.keys.map((key) => `${key.broker}|${key.appKey}`));
-        await this.store.saveKeys([...stored.filter((key) => !restored.has(`${key.broker}|${key.appKey}`)), ...opened.keys].slice(-MAX_KEYS));
+        await scoped.saveKeys([...stored.filter((key) => !restored.has(`${key.broker}|${key.appKey}`)), ...opened.keys].slice(-MAX_KEYS));
         await this.refresh();
-        this.notifyVaultChanged("key_saved");
+        this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
         this.note.textContent = `키 ${opened.keys.length}개를 이 기기 금고에 되살렸습니다.`;
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
@@ -203,7 +255,7 @@ export class Vault {
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "lock":
         this.engineClient?.lock();
-        this.vaultChannel?.postMessage("lock");
+        this.postVaultBroadcast({ type: "lock" });
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "shell_bridge": {
         const bridge: KisBridgeConfig = { port: command.port, ticket: command.ticket };
@@ -224,8 +276,15 @@ export class Vault {
       }
       case "engine_hello": {
         if (command.version !== ENGINE_VERSION) return this.reply({ type: "engine_unavailable", reason: "version" });
+        const account = await this.resolveActiveAccount();
+        if (account === null) {
+          this.clearRenderedKeys();
+          this.engineClient?.lock();
+          this.postVaultBroadcast({ type: "lock" });
+          return this.reply({ type: "engine_unavailable", reason: "session_unavailable" });
+        }
         if (this.bridgeProbe !== null) await this.bridgeProbe;
-        this.engine().hello(command.claimFirst === true, command.measure === true, command.place, this.kisBridge);
+        this.engine().hello(account, command.claimFirst === true, command.measure === true, command.place, this.kisBridge);
         return;
       }
       case "public_ip": {
@@ -299,22 +358,28 @@ export class Vault {
     });
   }
 
-  private refresh(): Promise<void> {
+  private refresh(broadcast = true): Promise<void> {
     const next = this.refreshQueue.then(async () => {
-      const keys = await this.store.keys();
+      const account = await this.resolveActiveAccount(broadcast);
+      if (account === null) {
+        this.clearRenderedKeys();
+        return;
+      }
+      const scoped = await this.store.forAccount(account);
+      const keys = await scoped.keys();
       this.keyCount = keys.length;
       this.storedBrokers = keys.map((key) => key.broker);
-      const signature = JSON.stringify(keys.map((key) => [key.broker, key.label, key.appKey]));
+      const signature = JSON.stringify([account, keys.map((key) => [key.broker, key.label, key.appKey])]);
       if (signature !== this.listSignature) {
         this.listSignature = signature;
         this.list.replaceChildren(
-          ...keys.map((key, index) =>
+          ...keys.map((key) =>
             element(
               "li",
               {},
               element("span", { className: "vault-key-label" }, `${BROKER_GUIDE[key.broker].shortName} · ${key.label}`),
               element("span", { className: "vault-key-mask" }, `${key.appKey.slice(0, 4)}••••`),
-              element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(index) }, "삭제"),
+              element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(account, key.broker, key.appKey) }, "삭제"),
             ),
           ),
         );
@@ -326,12 +391,24 @@ export class Vault {
     return next;
   }
 
-  private async remove(index: number): Promise<void> {
-    const keys = await this.store.keys();
-    keys.splice(index, 1);
-    await this.store.saveKeys(keys);
+  private async remove(expectedAccount: VaultAccountId, broker: VaultBroker, appKey: string): Promise<void> {
+    const account = await this.resolveActiveAccount();
+    if (account === null) {
+      this.clearRenderedKeys();
+      this.note.textContent = "로그인 상태를 확인할 수 없어 키를 삭제할 수 없습니다.";
+      return;
+    }
+    if (account !== expectedAccount) {
+      await this.refresh();
+      this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
+      return;
+    }
+    const scoped = await this.store.forAccount(account);
+    const keys = await scoped.keys();
+    const nextKeys = keys.filter((stored) => !(stored.broker === broker && stored.appKey === appKey));
+    await scoped.saveKeys(nextKeys);
     await this.refresh();
-    this.notifyVaultChanged("key_removed");
+    this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
     this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
@@ -504,7 +581,14 @@ export class Vault {
   }
 
   private async add(key: StoredKey): Promise<void> {
-    const keys = await this.store.keys();
+    const account = await this.resolveActiveAccount();
+    if (account === null) {
+      this.clearRenderedKeys();
+      this.note.textContent = "로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다.";
+      return;
+    }
+    const scoped = await this.store.forAccount(account);
+    const keys = await scoped.keys();
     const label = key.label || defaultVaultKeyLabel(keys.map((stored) => stored.label), key.broker);
     const normalized: StoredKey = { ...key, label };
     if (normalized.label.length > LABEL_MAX || !normalized.appKey || !normalized.appSecret) {
@@ -528,11 +612,11 @@ export class Vault {
       this.viewMode === "keys" && this.formIntent === "replace" && sameBrokerCount === 1
         ? keys.filter((stored) => stored.broker !== normalized.broker)
         : keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey));
-    await this.store.saveKeys([...remaining, normalized]);
+    await scoped.saveKeys([...remaining, normalized]);
     this.formIntent = null;
     this.syncBrokerFields();
     await this.refresh();
-    this.notifyVaultChanged("key_saved");
+    this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
     this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
   }

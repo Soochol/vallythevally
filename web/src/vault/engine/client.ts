@@ -1,3 +1,4 @@
+import type { VaultAccountId } from "../config";
 import type { EnginePlace, EngineUnavailableReason } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
 import type { KisBridgeConfig } from "./kisBridge";
@@ -45,7 +46,7 @@ export class EngineClient {
     private readonly sink: EngineClientSink,
   ) {}
 
-  hello(claimFirst = false, measure = false, place?: EnginePlace, kisBridge?: KisBridgeConfig | null): void {
+  hello(account: VaultAccountId, claimFirst = false, measure = false, place?: EnginePlace, kisBridge?: KisBridgeConfig | null): void {
     if (!this.deps.openPort) return this.sink.unavailable("no_shared_worker");
     if (!this.control) {
       const port = this.deps.openPort();
@@ -59,6 +60,7 @@ export class EngineClient {
       this.control.postMessage(
         {
           type: "attach_app",
+          account,
           endpoints: this.deps.endpoints,
           auditOrigin: this.deps.auditOrigin,
           ...(claimFirst ? { claimFirst } : {}),
