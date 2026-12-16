@@ -53,6 +53,14 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
       },
     );
     scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/after-hours$/.test(url.pathname),
+      (request) => {
+        const url = new URL(request.url());
+        const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        return { body: { symbol, date: url.searchParams.get("date") ?? "", session: url.searchParams.get("session") ?? "pre", totals: null } };
+      },
+    );
+    scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/micro-events$/.test(url.pathname),
       (request) => {
         const url = new URL(request.url());

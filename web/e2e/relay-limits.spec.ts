@@ -153,7 +153,7 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
   test.describe("장외 시간", () => {
     test.use({ clockStart: "20261109154500" });
 
-    test("시간외 잔량 칸은 키 없는 사용자에게 보이지 않는다", async ({ page, scenario, hub }) => {
+    test("시간외 잔량은 키 없는 사용자에게도 보인다", async ({ page, scenario, hub }) => {
       scenario.publicMode.enable(PUBLIC_SESSION);
       const state = scenario.documents.uiState();
       scenario.documents.saveUiState({ ...state, venue: "krx", revision: state.revision + 1 });
@@ -164,8 +164,9 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
 
       hub.push({ channel: "after_hours", venue: "combined", symbol: CODE }, { channel: "after_hours", data: { atMs: at("15:45:00"), totalAsk: 12_340, totalBid: 56_780 } });
       await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText("통합 호가만 실시간입니다");
-      await expect(page.getByTestId("book-total-ask")).toHaveAttribute("data-source", "regular");
-      await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
+      await expect(page.getByTestId("book-total-ask")).toHaveAttribute("data-source", "after-hours");
+      await expect(page.getByTestId("book-total-ask")).toHaveText("12,340");
+      await expect(page.getByTestId("book-total-bid")).toHaveText("56,780");
     });
   });
 });

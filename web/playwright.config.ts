@@ -4,6 +4,7 @@ import { BROKER_BROWSER_ARGS } from "./e2e/fixtures/broker-args";
 const origin = process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`;
 const BROKER_SPECS = [
   "**/account-band.spec.ts",
+  "**/after-hours-totals.spec.ts",
   "**/book-replay-order.spec.ts",
   "**/call-auction-head.spec.ts",
   "**/crossed-book.spec.ts",

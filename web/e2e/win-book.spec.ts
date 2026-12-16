@@ -1221,9 +1221,9 @@ test.describe("시간외 종가 잔량", () => {
       const bookSub = await subOf(scenario, "book");
       scenario.live.emit({ type: "feed_after_hours", sub: bookSub, totals: afterHours(scenario, 13_770, 0) });
       await expect(page.getByTestId("book-total-ask")).toHaveAttribute("data-source", "after-hours");
-      await expect(page.getByTestId("book-total-ask")).toContainText("시간외");
-      await expect(page.getByTestId("book-total-ask")).toContainText("13,770");
-      await expect(page.getByTestId("book-total-bid")).toContainText("0");
+      await expect(page.getByTestId("footer-clock")).toHaveText("장전 시간외");
+      await expect(page.getByTestId("book-total-ask")).toHaveText("13,770");
+      await expect(page.getByTestId("book-total-bid")).toHaveText("0");
       await expect(book(page).getByText("호가를 불러오지 못했습니다")).toBeVisible();
     });
 
@@ -1244,16 +1244,21 @@ test.describe("시간외 종가 잔량", () => {
       await open(page, scenario, 70000);
       const bookSub = await subOf(scenario, "book");
       scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([[70100, 50]], [[70000, 80]], [90, 140]), t: scenario.now / 1000 } });
-      await expect(page.getByTestId("book-total-ask")).toHaveText("90");
+      await expect(page.getByTestId("footer-clock")).toHaveText("장전 시간외");
+      await expect(page.getByTestId("book-total-ask")).toHaveText("-");
       const before = (await strip(page).boundingBox())!;
       scenario.live.emit({ type: "feed_after_hours", sub: bookSub, totals: afterHours(scenario, 13_770, 0) });
       await expect(page.getByTestId("book-total-ask")).toHaveAttribute("data-source", "after-hours");
-      await expect(page.getByTestId("book-total-ask")).toContainText("13,770");
+      await expect(page.getByTestId("book-total-ask")).toHaveText("13,770");
       await expect(page.getByTestId("book-total-ask")).toHaveAttribute("title", /정규 총잔량 매도 90 · 매수 140/);
       await expect(book(page).locator(".mw-ratio")).toHaveCount(0);
       await expect(book(page).getByTestId("book-total-ratio")).toHaveCount(0);
       const after = (await strip(page).boundingBox())!;
       expect(after.height).toBe(before.height);
+      await page.getByTestId("footer-clock").click();
+      await expect(page.getByTestId("book-total-ask")).toHaveAttribute("data-source", "regular");
+      await expect(page.getByTestId("book-total-ask")).toHaveText("90");
+      expect((await strip(page).boundingBox())!.height).toBe(before.height);
     });
   });
 

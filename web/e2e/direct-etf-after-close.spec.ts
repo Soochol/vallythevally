@@ -213,6 +213,9 @@ async function expectClosingBook(book: Locator, options?: { readonly expectNote?
   for (const price of ["35,410", "35,405", "35,400", "35,395"]) {
     await expect(ladder).toContainText(price);
   }
+  const clock = book.getByTestId("footer-clock");
+  if ((await clock.getAttribute("data-view")) === "after-hours") await clock.click();
+  await expect(clock).toHaveAttribute("data-view", "clock");
   await expect(book.getByTestId("book-total-ask")).toHaveText("900");
   await expect(book.getByTestId("book-total-bid")).toHaveText("900");
   if (options?.expectNote !== false) {

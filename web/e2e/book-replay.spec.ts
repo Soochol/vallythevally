@@ -173,6 +173,9 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("71,200");
   await expect(bookWindow(page).getByTestId("book-total-ask")).toHaveText("1,200");
   await expect(bookWindow(page).getByTestId("book-total-bid")).toHaveText("2,400");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("aria-label", /^재생 시각 09:04:59/);
+  await expect(bookWindow(page).getByRole("button", { name: /시간외|정규장/ })).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("ladder-info-card")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("ladder-strength")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("ladder-trade")).toHaveCount(2);
