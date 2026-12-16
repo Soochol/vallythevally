@@ -102,6 +102,8 @@ function isOlderThanHeld(h: History, b: Bar): boolean {
   return newest !== null && b.t < newest;
 }
 
+const isNewestClosed = (h: History, b: Bar): boolean => h.bars[h.bars.length - 1]?.t === b.t;
+
 function replaceLast(bars: Bar[], b: Bar): Bar[] {
   const next = bars.slice();
   next[next.length - 1] = b;
@@ -390,7 +392,7 @@ export class BarFeed {
       case "bar":
         return this.applyLive(h, m.bar);
       case "confirmed": {
-        if (isOlderThanHeld(h, m.bar)) return;
+        if (isOlderThanHeld(h, m.bar) && !isNewestClosed(h, m.bar)) return;
         this.history = withConfirmed(h, m.bar);
         return this.listener.confirmed(this.history, m.bar);
       }

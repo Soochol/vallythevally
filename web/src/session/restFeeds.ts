@@ -43,7 +43,7 @@ export const browserPollDeps: PollDeps = {
 export interface PollSpec<T> {
   readonly path: () => string;
   readonly intervalMs: number;
-  readonly paceMs?: () => number;
+  readonly nextAskMs?: (sinceMs: number) => number;
   readonly shareKey?: string;
   readonly receive: (reply: T, askedAtMs: number, replayed: boolean) => void;
   readonly stop: (code: SubErrorCode) => void;
@@ -93,21 +93,26 @@ function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void
   let failures = cooldown?.failures ?? 0;
   let timer: unknown = null;
   let abort: AbortController | null = null;
-  let waitingSinceMs = 0;
-  const paceMs = () => Math.min(...[...shared.members].map((member) => member.paceMs?.() ?? member.intervalMs));
-  const schedule = (delayMs: number) => {
+  let waitingSinceMs: number | null = null;
+  const nextAskMs = (sinceMs: number) => Math.min(...[...shared.members].map((member) => member.nextAskMs?.(sinceMs) ?? sinceMs + member.intervalMs));
+  const waitUntil = (askMs: number) => {
+    if (timer !== null) deps.clear(timer);
+    timer = Number.isFinite(askMs) ? deps.set(() => void poll(), Math.max(0, askMs - deps.nowMs())) : null;
+  };
+  const schedule = (askMs: (nowMs: number) => number) => {
     if (closed) return;
     waitingSinceMs = deps.nowMs();
-    timer = deps.set(() => void poll(), delayMs);
+    waitUntil(askMs(waitingSinceMs));
   };
   const poll = async (): Promise<void> => {
     timer = null;
+    waitingSinceMs = null;
     if (closed) return;
-    if (attempted && deps.hidden()) return schedule(Math.max(first.intervalMs, paceMs()));
+    if (attempted && deps.hidden()) return schedule((nowMs) => Math.max(nowMs + first.intervalMs, nextAskMs(nowMs)));
     attempted = true;
     abort = new AbortController();
     const askedAtMs = deps.nowMs();
-    let retryMs: number | null = null;
+    let retryAtMs: number | null = null;
     try {
       const reply = await deps.getJson<unknown>(first.path(), abort.signal);
       if (closed) return;
@@ -134,17 +139,15 @@ function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void
         for (const member of [...shared.members]) member.link?.(false, nowSeconds(deps));
       }
       const retryAt = error instanceof ApiRequestError ? error.retryAt : null;
-      retryMs = retryDelayMs(failures, retryAt, deps.nowMs(), random);
-      remember({ failures, untilMs: deps.nowMs() + retryMs });
+      retryAtMs = deps.nowMs() + retryDelayMs(failures, retryAt, deps.nowMs(), random);
+      remember({ failures, untilMs: retryAtMs });
     }
     abort = null;
-    if (!closed) schedule(retryMs ?? paceMs());
+    schedule((nowMs) => retryAtMs ?? nextAskMs(nowMs));
   };
   shared.repace = () => {
-    if (closed || timer === null || failures > 0) return;
-    deps.clear(timer);
-    const sinceMs = waitingSinceMs;
-    timer = deps.set(() => void poll(), Math.max(0, sinceMs + paceMs() - deps.nowMs()));
+    if (closed || waitingSinceMs === null || failures > 0) return;
+    waitUntil(nextAskMs(waitingSinceMs));
   };
   shared.close = () => {
     closed = true;
@@ -154,14 +157,13 @@ function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void
     timer = null;
   };
   shared.members.add(first);
-  const waitMs = cooldown === null ? 0 : cooldown.untilMs - deps.nowMs();
-  if (waitMs > 0) {
+  if (cooldown !== null && cooldown.untilMs > deps.nowMs()) {
     shared.down = true;
     attempted = true;
     queueMicrotask(() => {
       if (!closed && shared.members.has(first)) first.link?.(false, nowSeconds(deps));
     });
-    schedule(waitMs);
+    schedule(() => cooldown.untilMs);
   } else {
     void poll();
   }
