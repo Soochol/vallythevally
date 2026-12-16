@@ -1,6 +1,19 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef } from "react";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import type { Broker } from "../../api/generated/Broker";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { type FillClock, fillClockOf, type ReplayFill, type ReplayHolding } from "../../journal/replayFills";
+import type { TradingExecution } from "../../api/generated/TradingExecution";
+import { inLane } from "../../journal/historyLane";
+import { normalizeDay } from "../../journal/historyPlan";
+import { traceOpeningPosition } from "../../journal/openingPosition";
+import { type FillClock, fillClockOf, fillsOfSymbol, fillsThrough, positionAfter, type ReplayFill, type ReplayHolding } from "../../journal/replayFills";
+import { fetchTradingExecutionHistory, tradingExecutionHistoryQuery } from "../../journal/tradingApi";
+import { kstDateOf } from "../../lib/time";
+import { isIndexCode } from "../../lib/symbol";
+import { ordersRuntime } from "../../orders/start";
+import { orderExecutionsQuery } from "../order/orderExecutionsQuery";
+import { useIsPhoneSurface } from "../surface/surfacePort";
 
 export interface FillAccount {
   readonly ref: string;
@@ -19,11 +32,125 @@ export interface ReplayDayFills {
 }
 
 const NO_FILLS: readonly ReplayFill[] = [];
+const NO_EXECUTIONS: readonly TradingExecution[] = [];
+const LOADING: ReplayHolding = { kind: "loading" };
+const HISTORY_FAILED: ReplayHolding = { kind: "unknown", reason: "history_failed" };
+const HISTORY_CUT: ReplayHolding = { kind: "unknown", reason: "history_cut" };
 
-export function useReplayDayFills(_code: SymbolCode, _date: string | null, account: FillAccount | null): ReplayDayFills {
-  return { fills: NO_FILLS, clock: account === null ? "fill" : fillClockOf(account.broker) };
+type DayExecutions =
+  | { readonly status: "loading" | "failed" | "cut" }
+  | { readonly status: "ready"; readonly executions: readonly TradingExecution[] };
+
+const DAY_LOADING: DayExecutions = { status: "loading" };
+const DAY_FAILED: DayExecutions = { status: "failed" };
+const DAY_CUT: DayExecutions = { status: "cut" };
+
+function useAskable(code: SymbolCode, account: FillAccount | null): boolean {
+  const phone = useIsPhoneSurface();
+  return !phone && account !== null && ordersRuntime() !== null && !isIndexCode(code);
 }
 
-export function useReplayHolding(_code: SymbolCode, moment: ReplayMoment | null, _account: FillAccount | null, _quantityNow: number | null): ReplayHolding | null {
-  return moment === null ? null : { kind: "loading" };
+function useTodayKst(): string {
+  const origin = useServerClock((state) => state.serverTimeOrigin);
+  return kstDateOf(Math.floor(serverNow(origin) / 1000));
+}
+
+function sameFills(a: readonly ReplayFill[], b: readonly ReplayFill[]): boolean {
+  return a === b || (a.length === b.length && a.every((fill, i) => fill.side === b[i]!.side && fill.price === b[i]!.price && fill.quantity === b[i]!.quantity && fill.secondOfDay === b[i]!.secondOfDay));
+}
+
+function useStableFills(next: readonly ReplayFill[]): readonly ReplayFill[] {
+  const kept = useRef(NO_FILLS);
+  if (!sameFills(kept.current, next)) kept.current = next;
+  return kept.current;
+}
+
+function useTodayExecutions(account: FillAccount | null, enabled: boolean) {
+  const client = useQueryClient();
+  return useQuery({ ...orderExecutionsQuery(client, account?.ref ?? null), enabled });
+}
+
+function useDayExecutions(date: string | null, today: string, account: FillAccount | null, enabled: boolean): DayExecutions {
+  const day = date === null ? "" : normalizeDay(date);
+  const isToday = date !== null && day === normalizeDay(today);
+  const todayQuery = useTodayExecutions(account, enabled && isToday);
+  const pastQuery = useQuery(tradingExecutionHistoryQuery(account?.ref ?? null, [day, day], enabled && date !== null && !isToday));
+  const failed = isToday ? todayQuery.isError : pastQuery.isError;
+  const past = pastQuery.data;
+  const todayExecutions = todayQuery.data?.executions;
+  return useMemo((): DayExecutions => {
+    if (!enabled || date === null) return DAY_LOADING;
+    if (failed) return DAY_FAILED;
+    if (isToday) return todayExecutions === undefined ? DAY_LOADING : { status: "ready", executions: todayExecutions };
+    if (past === undefined) return DAY_LOADING;
+    if (past.past.kind === "cut") return DAY_CUT;
+    const found = past.history.days.find((entry) => normalizeDay(entry.day) === day);
+    return { status: "ready", executions: found?.executions ?? NO_EXECUTIONS };
+  }, [enabled, date, day, isToday, failed, todayExecutions, past]);
+}
+
+function useFillsOf(day: DayExecutions, code: SymbolCode): readonly ReplayFill[] {
+  const executions = day.status === "ready" ? day.executions : undefined;
+  const fills = useMemo(() => (executions === undefined ? NO_FILLS : fillsOfSymbol(executions, code)), [executions, code]);
+  return useStableFills(fills);
+}
+
+export function useReplayDayFills(code: SymbolCode, date: string | null, account: FillAccount | null): ReplayDayFills {
+  const askable = useAskable(code, account);
+  const today = useTodayKst();
+  const day = useDayExecutions(date, today, account, askable && date !== null);
+  const fills = useFillsOf(day, code);
+  const clock = account === null ? "fill" : fillClockOf(account.broker);
+  return useMemo(() => ({ fills, clock }), [fills, clock]);
+}
+
+function netBought(fills: readonly ReplayFill[]): number {
+  return fills.reduce((net, fill) => net + (fill.side === "buy" ? fill.quantity : -fill.quantity), 0);
+}
+
+export function useReplayHolding(code: SymbolCode, moment: ReplayMoment | null, account: FillAccount | null, quantityNow: number | null): ReplayHolding | null {
+  const askable = useAskable(code, account) && moment !== null;
+  const date = moment?.date ?? null;
+  const today = moment?.today ?? "";
+  const day = useDayExecutions(date, today, account, askable);
+  const dayFills = useFillsOf(day, code);
+  const todayQuery = useTodayExecutions(account, askable);
+  const todayExecutions = todayQuery.data?.executions;
+  const todayFills = useMemo(() => (todayExecutions === undefined ? null : fillsOfSymbol(todayExecutions, code)), [todayExecutions, code]);
+  const quantityAtTodayOpen = quantityNow === null || todayFills === null ? null : quantityNow - netBought(todayFills);
+  const ref = account?.ref ?? "";
+  const trace = useQuery({
+    queryKey: ["trading-opening", ref, code, date, today, quantityAtTodayOpen],
+    queryFn: ({ signal }) =>
+      traceOpeningPosition({
+        code,
+        day: date!,
+        today,
+        quantityAtTodayOpen: quantityAtTodayOpen!,
+        fetchDays: (from, to) => inLane(ref, signal, () => fetchTradingExecutionHistory(ref, [from, to], signal)),
+        signal,
+      }),
+    enabled: askable && day.status === "ready" && quantityAtTodayOpen !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 10 * 60 * 1000,
+    retry: false,
+    placeholderData: (previous, previousQuery) => {
+      const key = previousQuery?.queryKey;
+      return key !== undefined && key[1] === ref && key[2] === code && key[3] === date ? previous : undefined;
+    },
+  });
+
+  const base = ((): ReplayHolding | null => {
+    if (!askable) return null;
+    if (quantityNow === null) return LOADING;
+    if (day.status === "failed" || todayQuery.isError || trace.isError) return HISTORY_FAILED;
+    if (day.status === "cut") return HISTORY_CUT;
+    if (day.status === "loading" || todayFills === null || trace.data === undefined) return LOADING;
+    return trace.data;
+  })();
+  const through = fillsThrough(dayFills, moment?.secondOfDay ?? 0).length;
+  return useMemo(() => {
+    if (base === null || base.kind !== "known") return base;
+    return positionAfter(base, dayFills.slice(0, through));
+  }, [base, dayFills, through]);
 }

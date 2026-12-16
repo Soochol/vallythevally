@@ -6,7 +6,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
-import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../session/system";
+import { KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../session/system";
 import { useOutagePausedInterval } from "../status/useOutagePause";
 import { accountNeedsReconnect, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
@@ -14,19 +14,17 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { CreditFundsState } from "../../orders/order/funds";
 import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
 import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from "./orderRules";
-import { observeOrderExecutions } from "../../stores/orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
-import { fetchCommands, fetchCreditOrderable, fetchExecutions, fetchOpenOrders, fetchOrderable, getOrderFunding, subscribeOrderFunding } from "./orderApi";
+import { fetchCommands, fetchCreditOrderable, fetchOpenOrders, fetchOrderable, getOrderFunding, subscribeOrderFunding } from "./orderApi";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import { detailOf, noticesOf } from "./orderLive";
 import { accountQueryKey, balanceQueryKey, commandsQueryKey, creditOrderableAccountQueryKey, executionsQueryKey, openOrdersQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
+import { guardOrderRead, ORDER_POLL_MS as POLL_MS, orderExecutionsQuery } from "./orderExecutionsQuery";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
 import { holdingOf, holdingsForFunding } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
 import { useAccountUpdates } from "../../orders/useAccountUpdates";
 import { useLiveGate } from "../workspace/windowVisibility";
-
-const POLL_MS = 5000;
 
 export interface OrderAccess {
   readonly open: boolean;
@@ -135,26 +133,10 @@ export function useOrderData(
     noticesOf(client).hear(account, detail, { open: openOrdersQueryKey(account), balance: balanceQueryKey(account) });
     refreshAfterQuiet(client, account);
   });
-  const guardOrders = <T,>(run: () => Promise<T>): Promise<T> =>
-    run().catch((error: unknown) => {
-      invalidateOrdersOnStaleError(client, error);
-      throw error;
-    });
+  const guardOrders = <T,>(run: () => Promise<T>): Promise<T> => guardOrderRead(client, run);
   const openOrders = useQuery({ queryKey: openOrdersQueryKey(account), queryFn: ({ signal }) => guardOrders(() => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: live, refetchInterval: live ? pollMs : false, staleTime: 0, ...ORDER_READ_RETRY });
   const commands = useQuery({ queryKey: commandsQueryKey(account), queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: live, refetchInterval: live ? pollMs : false, staleTime: 0, ...ORDER_READ_RETRY });
-  const executions = useQuery({
-    queryKey: executionsQueryKey(account),
-    queryFn: ({ signal }) =>
-      guardOrders(async () => {
-        const data = await fetchExecutions(account, signal);
-        observeOrderExecutions(client, data);
-        return data;
-      }),
-    enabled: live,
-    refetchInterval: live ? slowPollMs : false,
-    staleTime: POLL_MS,
-    ...ORDER_READ_RETRY,
-  });
+  const executions = useQuery({ ...orderExecutionsQuery(client, account), enabled: live, refetchInterval: live ? slowPollMs : false });
   const orderableEnabled = live && referencePrice !== null;
   const buyable = useQuery({ queryKey: [...orderableAccountQueryKey(account), code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: live ? slowPollMs : false, staleTime: POLL_MS, ...ORDER_READ_RETRY });
   const creditOrderableEnabled = orderableEnabled && creditSupported;
