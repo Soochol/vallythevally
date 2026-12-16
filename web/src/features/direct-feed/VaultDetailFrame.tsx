@@ -1,5 +1,4 @@
 import { useEffect, useMemo } from "react";
-import type { Broker } from "../../api/generated/contract/Broker";
 import { browserDeviceSigner } from "../../feed/ticket";
 import { isDesktopApp } from "../../shell";
 import type { VaultLocation } from "../../vault-client/config";
@@ -7,25 +6,26 @@ import { useVaultFrame, VAULT_UNAVAILABLE_TEXT, VaultFrame } from "../../vault-c
 import { VaultSyncControls } from "../../vault-client/VaultSyncControls";
 import { SecureKeyFrame } from "../key-wizard/SecureKeyFrame";
 
-export type VaultDetailView = { readonly kind: "add" } | { readonly kind: "keys"; readonly broker: Broker } | { readonly kind: "sync" };
+export type VaultDetailView = { readonly kind: "add" } | { readonly kind: "key"; readonly key: string } | { readonly kind: "sync" };
 
 interface VaultDetailFrameProps {
   readonly vault: VaultLocation;
   readonly view: VaultDetailView;
-  readonly onKeyChanged?: () => void;
+  readonly onKeySaved?: () => void;
+  readonly onKeyRemoved?: () => void;
 }
 
-export function VaultDetailFrame({ vault, view, onKeyChanged }: VaultDetailFrameProps) {
-  const { frameRef, client, status, setStatus, failed, promptOpen } = useVaultFrame(vault.origin, { onKeySaved: onKeyChanged, onKeyRemoved: onKeyChanged });
+export function VaultDetailFrame({ vault, view, onKeySaved, onKeyRemoved }: VaultDetailFrameProps) {
+  const { frameRef, client, status, setStatus, failed, promptOpen } = useVaultFrame(vault.origin, { onKeySaved, onKeyRemoved });
   const signer = useMemo(() => browserDeviceSigner(), []);
   const ready = status !== null;
-  const broker = view.kind === "keys" ? view.broker : null;
+  const keyId = view.kind === "key" ? view.key : null;
 
   useEffect(() => {
     if (!ready) return;
-    if (broker !== null) void client.request({ type: "view", view: "keys", broker }).catch(() => undefined);
-    else if (view.kind === "sync") void client.request({ type: "view", view: "sync" }).catch(() => undefined);
-  }, [broker, client, ready, view.kind]);
+    const request = keyId !== null ? ({ type: "view", view: "key", key: keyId } as const) : view.kind === "sync" ? ({ type: "view", view: "sync" } as const) : ({ type: "view", view: "add" } as const);
+    void client.request(request).catch(() => undefined);
+  }, [keyId, client, ready, view.kind]);
 
   const frameShown = view.kind !== "sync" || promptOpen || failed;
   return (
