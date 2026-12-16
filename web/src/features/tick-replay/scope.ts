@@ -172,7 +172,10 @@ export function useOtherLinkTickReplay(
   });
 }
 
-export function useTickReplayFrame(engine: ReplayEngine | null): ReplayEngineFrame | null {
+export function useTickReplayFrame(
+  engine: ReplayEngine | null,
+  sameFrame: (a: ReplayEngineFrame, b: ReplayEngineFrame) => boolean,
+): ReplayEngineFrame | null {
   const [frame, setFrame] = useState<ReplayEngineFrame | null>(() => (engine ? engine.getFrame() : null));
 
   useEffect(() => {
@@ -180,10 +183,13 @@ export function useTickReplayFrame(engine: ReplayEngine | null): ReplayEngineFra
       setFrame(null);
       return;
     }
+    let shown: ReplayEngineFrame | null = null;
     return engine.subscribeFrame((next) => {
+      if (shown !== null && sameFrame(shown, next)) return;
+      shown = next;
       setFrame(next);
     });
-  }, [engine]);
+  }, [engine, sameFrame]);
 
   return engine ? frame ?? engine.getFrame() : null;
 }

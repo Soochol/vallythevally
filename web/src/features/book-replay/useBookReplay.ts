@@ -4,7 +4,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { type ReplayScopeKey, useReplayStore } from "../../stores/replay";
-import { projectTickReplayBook } from "../tick-replay/projections";
+import { projectTickReplayBook, sameBookFrame } from "../tick-replay/projections";
 import { resolveOrderLockKey, useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { isPhoneSurface, useIsPhoneSurface } from "../surface/surfacePort";
 import { REPLAY_REASON, replayView, todayRefreshDelayMs, type ReplayView } from "./replay";
@@ -37,7 +37,7 @@ export function exitOrderLock(code: SymbolCode, windowId: WindowId): void {
 
 export function useBookReplay(code: SymbolCode, windowId?: WindowId, dayPricesFromMeta = false): ReplayView {
   const tickMatch = useTickReplayMatch(windowId, code);
-  const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null);
+  const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null, sameBookFrame);
   const cursor = useWorkspaceReplayCursor(code, windowId);
   const pointed = tickMatch === null && cursor.kind === "pointed" ? cursor : null;
 

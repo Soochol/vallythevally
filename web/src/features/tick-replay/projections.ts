@@ -13,6 +13,31 @@ import type { TradeRow } from "../../feed/tradeTape";
 
 const MAX_BOOK_REPLAY_TRADES = 10;
 
+const sameMoment = (a: ReplayEngineFrame, b: ReplayEngineFrame): boolean =>
+  Math.floor(a.cursorMs / 1_000) === Math.floor(b.cursorMs / 1_000) && a.buffering === b.buffering && a.inGap === b.inGap;
+
+export const sameBookFrame = (a: ReplayEngineFrame, b: ReplayEngineFrame): boolean =>
+  sameMoment(a, b)
+  && a.ladder === b.ladder
+  && a.price === b.price
+  && a.dayOpen === b.dayOpen
+  && a.dayHigh === b.dayHigh
+  && a.dayLow === b.dayLow
+  && a.tradesVersion === b.tradesVersion;
+
+export const sameTradesFrame = (a: ReplayEngineFrame, b: ReplayEngineFrame): boolean =>
+  sameMoment(a, b) && a.tradesVersion === b.tradesVersion && a.cumVol === b.cumVol && a.strength === b.strength;
+
+export const sameProgramFrame = (a: ReplayEngineFrame, b: ReplayEngineFrame): boolean =>
+  sameMoment(a, b)
+  && a.price === b.price
+  && a.recentProgramRows === b.recentProgramRows
+  && a.programTrend === b.programTrend
+  && a.programNetQty === b.programNetQty
+  && a.programNetAmtMillion === b.programNetAmtMillion
+  && a.programBuyQty === b.programBuyQty
+  && a.programSellQty === b.programSellQty;
+
 type UnavailableReplay = {
   readonly kind: "none";
   readonly reason: string;

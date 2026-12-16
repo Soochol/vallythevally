@@ -4,7 +4,7 @@ import { REPLAY_REASON } from "../book-replay/replay";
 import { tickScrubOverlayFor } from "../book-replay/replayControls";
 import type { ReplayEngineFrame } from "../../replay/replayEngine";
 import { kstMidnightUnix, type ReplaySession } from "../../replay/replayModel";
-import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades } from "./projections";
+import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades, sameBookFrame, sameProgramFrame, sameTradesFrame } from "./projections";
 
 const DATE = "20261125";
 const DAY_START = kstMidnightUnix(DATE);
@@ -133,6 +133,42 @@ function makeFrame(overrides: Partial<ReplayEngineFrame> = {}): ReplayEngineFram
     ...overrides,
   };
 }
+
+describe("창이 다시 그려야 하는 프레임", () => {
+  const frame = makeFrame();
+  const changes: Partial<ReplayEngineFrame>[] = [
+    { cursorMs: frame.cursorMs + 1_000 },
+    { buffering: true },
+    { inGap: true },
+    { price: 71_000 },
+    { dayOpen: 70_900 },
+    { dayHigh: 71_300 },
+    { dayLow: 70_800 },
+    { cumVol: 901 },
+    { strength: 181 },
+    { ladder: { ...frame.ladder, totalAsk: 1 } },
+    { recentTrades: [], tradesVersion: 2 },
+    { recentProgramRows: [] },
+    { programTrend: [1] },
+    { programNetQty: 1 },
+    { programNetAmtMillion: 1 },
+    { programBuyQty: 1 },
+    { programSellQty: 1 },
+  ];
+  const active = makeActive();
+
+  test.each([
+    ["호가", sameBookFrame, (next: ReplayEngineFrame) => projectTickReplayBook(active, next)],
+    ["체결", sameTradesFrame, (next: ReplayEngineFrame) => projectTickReplayTrades(active, next, 0)],
+    ["프로그램", sameProgramFrame, (next: ReplayEngineFrame) => projectTickReplayProgram(active, next)],
+  ] as const)("%s 창은 보이는 값이 바뀌면 그리고 같은 초의 커서 이동만으로는 그리지 않는다", (_name, same, project) => {
+    expect(same(frame, { ...frame, cursorMs: frame.cursorMs + 16 })).toBe(true);
+    for (const change of changes) {
+      const next = { ...frame, ...change };
+      if (JSON.stringify(project(next)) !== JSON.stringify(project(frame))) expect(same(frame, next), JSON.stringify(Object.keys(change))).toBe(false);
+    }
+  });
+});
 
 describe("tick-replay projections", () => {
   test("projects book levels sorted ascending asks and descending bids with deltas and archive scope", () => {

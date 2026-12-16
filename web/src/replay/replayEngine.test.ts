@@ -146,6 +146,31 @@ describe("ReplayEngine", () => {
     engine.dispose();
   });
 
+  it("새 이벤트가 없는 프레임은 같은 사다리·프로그램 줄을 그대로 내고 새 호가에서만 바꾼다", async () => {
+    const { session, meta, spanBuf } = makeFixture();
+    const engine = new ReplayEngine({
+      code: "005930",
+      session,
+      meta,
+      spanFetcher: async () => spanBuf.slice(0),
+      nowPerf: () => 1_000,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    engine.setPlaying(true);
+    engine.stepFrameForTest(300);
+    const first = engine.getFrame();
+    engine.stepFrameForTest(20);
+    const quiet = engine.getFrame();
+    expect(quiet.cursorMs).toBeGreaterThan(first.cursorMs);
+    expect(quiet.ladder).toBe(first.ladder);
+    expect(quiet.recentProgramRows).toBe(first.recentProgramRows);
+    engine.stepFrameForTest(330);
+    expect(engine.getFrame().ladder).not.toBe(first.ladder);
+    expect(engine.getFrame().ladder.totalAsk).toBe(2_850);
+
+    engine.dispose();
+  });
+
   it("틱 단위 모드에서 체결만 필터·1틱 전진/후진 시 호가 사다리가 함께 동기화된다", async () => {
     const { session, meta, spanBuf } = makeFixture();
     const engine = new ReplayEngine({
