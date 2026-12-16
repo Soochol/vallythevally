@@ -281,7 +281,7 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
 
 export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: PastBars = serverPastBars, deps: RouterDeps = browserRouterDeps): BarRoute {
   shareMainLoadsWithSeeds();
-  const direct = hubBarRoute(engine.feed, pastSeed(past), deps.now);
+  const direct = hubBarRoute(engine.feed, pastSeed(past), deps.now, past);
   const carries = (key: SeriesKey): boolean => key.venue === "combined" && (periodMinutes(key.period) !== null || isDayPeriod(key.period));
   return {
     handles: () => true,

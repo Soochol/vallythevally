@@ -17,6 +17,9 @@ import type { MinuteBars } from "../api/generated/contract/MinuteBars";
 import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { TradePrint } from "../api/generated/contract/TradePrint";
 import { fetchBarsPage, type SeriesKey } from "../api/bars";
+import type { BarsPage } from "../api/generated/BarsPage";
+import { originOf } from "../api/savedSource";
+import { type PastBars, serverPastBars } from "./direct/pastBars";
 import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { RingCache } from "./hub";
@@ -414,21 +417,90 @@ export type MinuteChange = "data" | "restart";
 
 const MINUTES_KEPT = 120;
 
+interface MinuteSeed {
+  readonly bucketMs: number;
+  readonly bar: Bar | null;
+  readonly countedVolume: number;
+}
+
+function addLive(seed: MinuteSeed, live: Bar | null): Bar | null {
+  const base = seed.bar;
+  if (base === null || live === null) return base ?? live;
+  return { t: base.t, o: base.o, h: Math.max(base.h, live.h), l: Math.min(base.l, live.l), c: live.c, v: base.v + Math.max(0, live.v - seed.countedVolume) };
+}
+
 export class HubBarEvents {
   private bucketMs: number | null = null;
   private subscribed = false;
+  private seed: MinuteSeed | null = null;
+  private inFlight: AbortController | null = null;
+  private retryAtMs = 0;
 
   constructor(
     private readonly sub: string,
+    private readonly key: SeriesKey,
     private readonly periodMinutes: number,
     private readonly deliver: (event: SubEvent) => void,
+    private readonly past: PastBars,
+    private readonly now: () => number,
   ) {}
+
+  close(): void {
+    const abort = this.inFlight;
+    this.inFlight = null;
+    abort?.abort(new Error("칸이 닫혔다"));
+  }
 
   rejected(reason: FeedRejectReason): void {
     this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(reason) });
   }
 
   update(store: MinuteStore, change: MinuteChange): void {
+    if (change === "restart") {
+      this.close();
+      this.seed = null;
+    }
+    this.advance(store, change);
+    this.requestSeed(store);
+  }
+
+  private knows(store: MinuteStore, bucketMs: number): boolean {
+    return store.complete(bucketMs) || this.seed?.bucketMs === bucketMs;
+  }
+
+  private barOf(store: MinuteStore, bucketMs: number): Bar | null {
+    const live = store.bar(bucketMs, this.periodMinutes);
+    return !store.complete(bucketMs) && this.seed?.bucketMs === bucketMs ? addLive(this.seed, live) : live;
+  }
+
+  private requestSeed(store: MinuteStore): void {
+    const { bucketMs } = this;
+    const { coveredFromMs } = store;
+    if (bucketMs === null || coveredFromMs === null || this.knows(store, bucketMs) || this.inFlight !== null || this.now() < this.retryAtMs) return;
+    const seenVolume = store.bar(bucketMs, this.periodMinutes)?.v ?? 0;
+    const abort = new AbortController();
+    this.inFlight = abort;
+    const settle = (page: BarsPage | null): void => {
+      clearTimeout(timer);
+      if (this.inFlight !== abort) return;
+      this.inFlight = null;
+      if (page === null || originOf(page) === "saved") {
+        this.retryAtMs = this.now() + SEED_RETRY_MS;
+        return;
+      }
+      const bar = [page.current, page.bars.at(-1)].find((held) => held != null && held.t * 1000 === bucketMs) ?? null;
+      const asOfMs = page.asOf == null ? this.now() : page.asOf * 1000;
+      this.seed = { bucketMs, bar, countedVolume: asOfMs < coveredFromMs ? 0 : seenVolume };
+      this.update(store, "data");
+    };
+    const timer = setTimeout(() => {
+      settle(null);
+      abort.abort(new Error("봉 씨앗 요청 시간 초과"));
+    }, SEED_TIMEOUT_MS);
+    this.past({ ...this.key, limit: 1 }, abort.signal).then(settle, () => settle(null));
+  }
+
+  private advance(store: MinuteStore, change: MinuteChange): void {
     if (change === "restart" && this.subscribed) this.restart();
     const latest = store.latest();
     if (latest === null) return;
@@ -436,16 +508,16 @@ export class HubBarEvents {
     if (!this.subscribed) return this.open(store, bucketMs);
     const previous = this.bucketMs;
     if (previous !== null && previous < bucketMs) {
-      if (!store.complete(previous)) {
+      if (!this.knows(store, previous)) {
         this.restart();
         return this.open(store, bucketMs);
       }
-      const closed = store.bar(previous, this.periodMinutes);
+      const closed = this.barOf(store, previous);
       if (closed) this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar: closed });
     }
     this.bucketMs = bucketMs;
-    if (!store.complete(bucketMs)) return;
-    const bar = store.bar(bucketMs, this.periodMinutes);
+    if (!this.knows(store, bucketMs)) return;
+    const bar = this.barOf(store, bucketMs);
     if (bar) this.deliver({ type: "bar", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
   }
 
@@ -458,7 +530,7 @@ export class HubBarEvents {
   private open(store: MinuteStore, bucketMs: number): void {
     this.subscribed = true;
     this.bucketMs = bucketMs;
-    const current = store.complete(bucketMs) ? store.bar(bucketMs, this.periodMinutes) : null;
+    const current = this.knows(store, bucketMs) ? this.barOf(store, bucketMs) : null;
     this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current });
   }
 }
@@ -803,7 +875,7 @@ interface SharedMinutes {
   readonly stop: () => void;
 }
 
-export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now): BarRoute {
+export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now, past: PastBars = serverPastBars): BarRoute {
   const feed = reportRelayLimits(hubFeed);
   const shared = new Map<string, SharedMinutes>();
   const seeds = sharedSeeds(fetchSeed);
@@ -828,7 +900,7 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
         shared.set(id, entry);
       }
       const period = key.period;
-      const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, seeds, now) : new HubBarEvents(sub, minutes ?? 1, handler);
+      const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, seeds, now) : new HubBarEvents(sub, key, minutes ?? 1, handler, past, now);
       entry.views.add(view);
       view.update(entry.store, "data");
       const owner = entry;

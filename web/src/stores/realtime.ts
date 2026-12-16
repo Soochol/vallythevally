@@ -7,7 +7,7 @@ import { serverMarketClosedNow } from "./marketClosed";
 import { readFeedHubUrl } from "../feed/config";
 import { browserFeedLossDeps, type FeedLossDeps } from "../feed/lossGate";
 import { readDirectEnabled } from "../feed/direct/config";
-import { serverPastBars } from "../feed/direct/pastBars";
+import { serverPastBars, shareMainLoadsWithSeeds } from "../feed/direct/pastBars";
 import { directBarRoute, directFeedRoute } from "../feed/router";
 import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/hubRoutes";
 import { publicWatchRoute } from "../feed/quotes";
@@ -48,6 +48,7 @@ const feedHubUrl = readFeedHubUrl();
 const hubFeed = feedHubUrl ? startHubFeed(feedHubUrl) : null;
 const hubFeeds = hubFeed ? hubFeedRoute(hubFeed) : null;
 const hubBars = hubFeed ? hubBarRoute(hubFeed) : null;
+if (hubBars) shareMainLoadsWithSeeds();
 marketSocket.routeFeeds(hubFeeds);
 marketSocket.routeBars(hubBars);
 

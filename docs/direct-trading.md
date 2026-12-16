@@ -54,10 +54,8 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 직결 체결로 1분봉을 만든다(`web/src/feed/direct/tradeMinutes.ts`).
 
-- 씨앗은 `PastBars`로 한 번 받은 최근 1분봉(`limit:60`과 진행 중 봉) 가운데 지금 시간대(가장 긴 분 주기인 60분 구간)의 것이다. 3~60분봉이 구간 도중에 열려도 앞부분을 알아야 진행 중 봉을 바로 움직일 수 있어서다. 10초 안에 못 받거나 저장 자료(`source: saved`)면 씨앗 없이 간다.
-- 씨앗이 있으면 씨앗이 덮은 시각(`asOf`) 이전 체결은 버리고 그 시간대의 시작(받은 봉이 거기까지 닿지 않으면 가장 이른 봉)부터 `coveredFromMs`로 알린다. 이번 분 체결이 아직 없어 진행 중 봉이 없으면 마지막 확정 봉 다음 분부터 체결을 더한다. 겹치는 구간은 버려서 이중 계산을 피한다.
-- 씨앗이 없으면 첫 체결의 다음 분부터를 덮은 것으로 알리고, 첫 부분 분봉도 내보낸다. 그 앞 구간은 모른다.
-- 씨앗을 기다리는 동안 체결은 쌓아 둔다. 처음에는 `snapshot`, 이후는 바뀐 분만 `delta`로 보낸다.
+- 과거 봉을 따로 받지 않고 체결만 쌓는다. `coveredFromMs`는 허브와 같이 첫 체결 시각에 1ms를 더한 값이고, 첫 부분 분봉도 내보낸다. 구간 앞부분은 차트 봉 경로가 그 주기의 봉으로 채운다([feed-hub.md](feed-hub.md)의 "차트 봉").
+- 처음에는 `snapshot`, 이후는 바뀐 분만 `delta`로 보낸다.
 - 같은 분에 늦게 온 체결은 고가·저가·거래량에는 반영하고 종가는 더 새 체결일 때만 바꾼다.
 - 120분까지 들고 있는다.
 
@@ -74,7 +72,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 ## 과거 자료 이음매
 
-`web/src/feed/direct/pastBars.ts`의 `PastBars`가 진행 중 1분봉 씨앗과 과거 분봉을 받는 유일한 길이다. `serverPastBars`는 `fetchBarsPage`를 감싸 `MINUTE_SEED_DEFER_MS = 1000` 동안 본 차트 조회와 씨앗을 합친다. 직결 키움 키가 준비돼 있으면 `fetchBarsPage`가 `http.ts`의 `DirectMarketClient`를 거쳐 직결 엔진으로 나가고, 안 되면 정문 `/api/bars`로 폴백한다. 엔진 피드와 라우터는 `PastBars` 밖의 사정을 모른다.
+`web/src/feed/direct/pastBars.ts`의 `PastBars`가 진행 중 봉 씨앗(차트와 같은 주기, `limit:1`)을 받는 유일한 길이다. `serverPastBars`는 `fetchBarsPage`를 감싸 차트가 방금 받은 같은 주기의 봉(1분봉 3초, 그 밖 10초 안)을 씨앗으로 다시 쓴다. 1분봉은 쓸 것이 없으면 `MINUTE_SEED_DEFER_MS = 1000` 동안 본 차트 조회를 기다린다. 직결 키움 키가 준비돼 있으면 `fetchBarsPage`가 `http.ts`의 `DirectMarketClient`를 거쳐 직결 엔진으로 나가고, 안 되면 정문 `/api/bars`로 폴백한다. 라우터는 `PastBars` 밖의 사정을 모른다.
 
 ## 주문 길
 
