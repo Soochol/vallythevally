@@ -21,10 +21,17 @@ const TICK_SHIFT_ARROW_SEC = 60;
 const EXPLORE_ARROW_SEC = 60;
 const EXPLORE_SHIFT_ARROW_SEC = 600;
 
+const DOT_DRAG_PX = 4;
+
 const percent = (ratio: number): string => `${(ratio * 100).toFixed(3)}%`;
 
 interface Hover {
   readonly ratio: number;
+}
+
+interface GrabbedDot {
+  readonly second: number;
+  readonly clientX: number;
 }
 
 export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) {
@@ -32,6 +39,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
   const rootRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  const grabbedDotRef = useRef<GrabbedDot | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
   const tick = mode === "tick";
   const currentMinute = currentSec === null ? null : Math.floor(currentSec / 60);
@@ -107,15 +115,33 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
     model.pickRatio(ratioOf(event));
   };
 
+  const grabDot = (event: ReactPointerEvent<HTMLButtonElement>, second: number) => {
+    if (event.button !== 0) return;
+    draggingRef.current = true;
+    grabbedDotRef.current = { second, clientX: event.clientX };
+    rootRef.current?.setPointerCapture?.(event.pointerId);
+  };
+
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const ratio = ratioOf(event);
     setHover({ ratio });
+    if (grabbedDotRef.current !== null) {
+      if (Math.abs(event.clientX - grabbedDotRef.current.clientX) < DOT_DRAG_PX) return;
+      grabbedDotRef.current = null;
+    }
     if (draggingRef.current) model.pickRatio(ratio);
   };
 
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     draggingRef.current = false;
+    grabbedDotRef.current = null;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
+  };
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const dot = grabbedDotRef.current;
+    endDrag(event);
+    if (dot !== null) model.pick(dot.second);
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -165,7 +191,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
         onMouseDown={(event) => event.preventDefault()}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerCancel={endDrag}
         onPointerLeave={() => setHover(null)}
         onKeyDown={onKeyDown}
       >
@@ -196,7 +222,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
           </div>
         )}
       </div>
-      {dots.length > 0 && <ReplayFillDots dots={dots} range={range} onPick={model.pick} />}
+      {dots.length > 0 && <ReplayFillDots dots={dots} range={range} onPick={model.pick} onGrab={grabDot} />}
     </div>
   );
 }

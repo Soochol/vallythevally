@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { type FillDot, dotHitWidths } from "./replayFillDots";
 import { ratioAtSec, type SecondRange } from "./replayTimeline";
 
@@ -6,10 +6,12 @@ export function ReplayFillDots({
   dots,
   range,
   onPick,
+  onGrab,
 }: {
   readonly dots: readonly FillDot[];
   readonly range: SecondRange;
   readonly onPick: (second: number) => void;
+  readonly onGrab: (event: ReactPointerEvent<HTMLButtonElement>, second: number) => void;
 }) {
   const layerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -41,6 +43,7 @@ export function ReplayFillDots({
           title={dot.label}
           aria-label={dot.label}
           style={{ left: `${(ratios[index]! * 100).toFixed(3)}%`, width: hits === null ? undefined : hits[index] }}
+          onPointerDown={(event) => onGrab(event, dot.second)}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onPick(dot.second)}
         >

@@ -1,6 +1,7 @@
 export interface FillMarkJudgement {
   readonly marks: number;
   readonly obstacles: number;
+  readonly tradePrices: number;
   readonly full: number;
   readonly short: number;
   readonly solo: number;
@@ -84,5 +85,5 @@ export function judgeFillMarks(root: Element): FillMarkJudgement {
   const clippedValues = [...root.querySelectorAll<HTMLElement>(".mw-qty-value, .mw-trade-qty, .mw-card-row b")]
     .filter((el) => el.getBoundingClientRect().width > 0 && (shownFraction(el) < 0.98 || el.scrollWidth > el.clientWidth + 0.5))
     .map((el) => `${el.className} ${el.textContent}`);
-  return { marks: marks.length, obstacles: obstacles.length, ...counts, hidden, partial, overlaps, clippedValues };
+  return { marks: marks.length, obstacles: obstacles.length, tradePrices: [...root.querySelectorAll(".mw-trade-price")].filter((el) => shownFraction(el) >= 0.98).length, ...counts, hidden, partial, overlaps, clippedValues };
 }

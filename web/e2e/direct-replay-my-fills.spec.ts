@@ -341,3 +341,34 @@ for (const { width, quantityHidden } of [{ width: 320, quantityHidden: 4 }, { wi
     await saveShot(page, `replay-my-fills-9-${width}`);
   });
 }
+
+test("기본 폭 10호가창의 체결 목록은 매도 표시가 있는 줄만 자리를 내주고 나머지 줄의 가격을 그대로 보인다", async ({ page, scenario }) => {
+  const held = holdExecutionDay(scenario, DATE);
+  await openFills(page, scenario, { plan: narrowPlan(320), history: { [TODAY]: BOUGHT_TODAY, [DATE]: [hynix("0000501", "sell", 5, 190_000, "090110")] } });
+  await openExplore(page, CHART);
+  await pointMinute(page, 9, 6);
+  await held.received;
+  const book = bookOf(page, "book-b");
+  await expect(book.locator(".mw-lr")).toHaveCount(20);
+  const before = (await book.evaluate(judgeFillMarks)).tradePrices;
+  expect(before).toBe(10);
+  held.release();
+  await expect(book.getByTestId("ladder-fill")).toHaveCount(1);
+  await saveShot(page, "replay-my-fills-10-one-sell-320");
+  expect(await book.evaluate(judgeFillMarks)).toMatchObject({ solo: 0, tradePrices: before - 1, hidden: [], partial: [], overlaps: [], clippedValues: [] });
+});
+
+test("체결 점 위에서 눌러 끌면 그 점이 아니라 끈 자리의 시각으로 간다", async ({ page, scenario }) => {
+  await openFills(page, scenario, { plan: WIDE_CHART });
+  await openExplore(page, CHART);
+  await pointMinute(page, 9, 3);
+  const dot = frame(page, CHART).locator(`[data-testid="replay-fill-dot"][data-second="${secOfDay(9, 4, 10)}"]`);
+  const from = (await dot.boundingBox())!;
+  const track = (await frame(page, CHART).getByTestId("tick-replay-scrubber").boundingBox())!;
+  const y = from.y + from.height / 2;
+  await page.mouse.move(from.x + from.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(track.x + 1, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(clockOf(page, CHART)).toHaveAttribute("data-second", String(secOfDay(9, 0, 59)));
+});

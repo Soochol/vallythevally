@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { type FillClock, FILL_CLOCK_NOTE, fillTotals, type ReplayFill } from "../../journal/replayFills";
 import { SIDE_LABEL } from "../../lib/orderSide";
@@ -72,4 +73,9 @@ export function fillMarkWidths(quantities: readonly number[]): FillMarkWidths | 
   const shortEm = Math.round((SHORT_SIDE_EM + widest * DIGIT_EM + GUTTER_PAD_EM) * 100) / 100;
   const widthOf = (em: number) => `calc(var(--mw-card-fs, var(--fs-xs)) * ${em})`;
   return { full: widthOf(Math.round((shortEm + LEAD_EM) * 100) / 100), short: widthOf(shortEm) };
+}
+
+export function boxFillStyle(quantity: number): CSSProperties | undefined {
+  const widths = fillMarkWidths([quantity]);
+  return widths === null ? undefined : ({ "--fill-box-full": widths.full, "--fill-box-short": widths.short } as CSSProperties);
 }

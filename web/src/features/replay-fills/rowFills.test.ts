@@ -140,15 +140,17 @@ describe("10호가창 체결 표시", () => {
     expect(marks(markup(null))).toEqual([]);
   });
 
-  test("체결 목록 구역에 매도 표시가 있을 때만 목록에, 정보 카드 구역에 매수 표시가 있을 때만 카드에 여백이 생긴다", () => {
+  test("체결 목록은 매도 표시가 있는 줄만, 정보 카드는 구역에 매수 표시가 있을 때만 자리를 내준다", () => {
     const plain = markup(ladderFillsOf([fill("sell", 70_300, 7), fill("buy", 70_000, 5)], "fill", "stock"), slots);
     expect(plain).not.toContain("data-fill-gutter");
-    const boxZone = markup(ladderFillsOf([fill("sell", 70_000, 7)], "fill", "stock"), slots);
-    expect(boxZone).toMatch(/class="mw-box" data-fill-gutter=""/);
+    const sells: (readonly number[])[] = [];
+    const boxZone = markup(ladderFillsOf([fill("sell", 70_000, 7)], "fill", "stock"), { ...slots, bottomLeft: (_rowCount, fillSells) => { sells.push(fillSells); return null; } });
+    expect(sells).toEqual([[7, 0, 0, 0, 0, 0, 0, 0, 0, 0]]);
+    expect(boxZone.match(/--fill-box-full/g)).toHaveLength(1);
     expect(boxZone).not.toMatch(/class="mw-info-cell" data-fill-gutter/);
     const cardZone = markup(ladderFillsOf([fill("buy", 70_600, 12_345)], "fill", "stock"), slots);
     expect(cardZone).toMatch(/class="mw-info-cell" data-fill-gutter=""/);
-    expect(cardZone).not.toMatch(/class="mw-box" data-fill-gutter/);
+    expect(cardZone).not.toContain("--fill-box-full");
   });
 
   test("여백 폭은 구역 안 가장 긴 수량에 맞고 수량이 길수록 넓다", () => {
@@ -173,7 +175,7 @@ describe("10호가창 체결 표시", () => {
     expect(html.match(/data-fill-zone="card"/g)).toHaveLength(10);
     const withFourLines = markup(ladderFillsOf([fill("sell", 70_000, 7), fill("buy", 70_600, 12_345)], "fill", "stock"), { ...slots, infoLineCount: 4 });
     expect(withFourLines.match(/data-fill-zone="card"/g)).toHaveLength(4);
-    expect(html).toMatch(/class="mw-ladder"[^>]*style="[^"]*--fill-box-full:calc\([^"]*--fill-box-short:calc\([^"]*--fill-card-full:calc\([^"]*--fill-card-short:calc\(/);
+    expect(html).toMatch(/class="mw-ladder"[^>]*style="[^"]*--fill-card-full:calc\([^"]*--fill-card-short:calc\(/);
     expect(markup(ladderFillsOf([fill("sell", 70_000, 7)], "fill", "stock"))).not.toContain("data-fill-zone");
   });
 

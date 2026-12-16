@@ -7,12 +7,13 @@ import { type BookLevel, type LadderRow, type LimitKind, limitRowsOf, repeatedPr
 import { markRapidSlide, replayChangeFade, replayGlow } from "./flash";
 import { infoCardRows } from "./quoteInfo";
 import { FillMark } from "../replay-fills/FillMark";
-import { type FillMarkWidths, fillMarkWidths, fillQuantityAt, type LadderFills } from "../replay-fills/rowFills";
+import { boxFillStyle, type FillMarkWidths, fillMarkWidths, fillQuantityAt, type LadderFills } from "../replay-fills/rowFills";
 
 type FillZone = "box" | "card";
 
-const zoneWidthStyle = (box: FillMarkWidths | null, card: FillMarkWidths | null) =>
-  ({ "--fill-box-full": box?.full, "--fill-box-short": box?.short, "--fill-card-full": card?.full, "--fill-card-short": card?.short }) as CSSProperties;
+const NO_FILL_SELLS: readonly number[] = [];
+
+const cardWidthStyle = (card: FillMarkWidths) => ({ "--fill-card-full": card.full, "--fill-card-short": card.short }) as CSSProperties;
 
 export interface LadderSlots {
   readonly left?: (row: LadderRow) => ReactNode;
@@ -22,7 +23,7 @@ export interface LadderSlots {
 export interface LadderRowSlots {
   readonly infoCard?: (rowCount: number) => ReactNode;
   readonly infoLineCount?: number;
-  readonly bottomLeft?: (rowCount: number) => ReactNode;
+  readonly bottomLeft?: (rowCount: number, fillSells: readonly number[]) => ReactNode;
 }
 
 export interface LadderMark {
@@ -225,7 +226,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       data-fill-sell={fillSell > 0 ? "" : undefined}
       data-fill-buy={fillBuy > 0 ? "" : undefined}
       data-fill-zone={fillZone ?? undefined}
-      style={{ gridTemplateColumns: columns }}
+      style={{ gridTemplateColumns: columns, ...(fillZone === "box" ? boxFillStyle(fillSell) : undefined) }}
       onPointerEnter={price !== null && onRowPointerEnter ? () => onRowPointerEnter(price) : undefined}
       onPointerLeave={price !== null && onRowPointerLeave ? () => onRowPointerLeave(price) : undefined}
     >
@@ -251,11 +252,11 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
   const fixed = limitRows ? limitRowsOf(rows, limitRowBounds, previousClose) : null;
   const repeated = fills === null ? null : repeatedPrices(rows);
   const lineFills = fills === null ? null : rows.map((row) => ({ buy: fillQuantityAt(fills, "buy", row, repeated), sell: fillQuantityAt(fills, "sell", row, repeated) }));
-  const boxWidths = lineFills === null || !rowSlots?.bottomLeft ? null : fillMarkWidths(lineFills.slice(boxStart).map((line) => line.sell));
+  const boxSells = lineFills === null ? NO_FILL_SELLS : lineFills.slice(boxStart).map((line) => line.sell);
   const cardLines = rowSlots?.infoCard ? Math.min(cardRows, rowSlots.infoLineCount ?? cardRows) : 0;
   const cardWidths = lineFills === null ? null : fillMarkWidths(lineFills.slice(0, cardLines).map((line) => line.buy));
   const zoneOf = (index: number): FillZone | null => (lineFills === null ? null : rowSlots?.bottomLeft && index >= boxStart ? "box" : index < cardLines ? "card" : null);
-  const gutterStyle = boxWidths === null && cardWidths === null ? undefined : zoneWidthStyle(boxWidths, cardWidths);
+  const gutterStyle = cardWidths === null ? undefined : cardWidthStyle(cardWidths);
   const fillNote = fills?.note ?? null;
   const fixedLine = (kind: LimitKind, row: LadderRow) => (
     <LadderLine key={row.key} row={row} side={kind === "upper" ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown} markTitle={null} dayTags=""
@@ -294,7 +295,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
       )}
       {boxRows > 0 && rowSlots?.bottomLeft && (
         <div className="mw-box-layer" data-testid="ladder-box-layer" style={{ gridTemplateColumns: columns, top: `calc(var(--s1) + var(--mw-lead-h, 0px) + ${boxStart} * var(--mw-row-h, 24px))`, height: `calc(${boxRows} * var(--mw-row-h, 24px))` }}>
-          <div className="mw-box" data-fill-gutter={boxWidths === null ? undefined : ""} style={slots?.left ? { gridColumn: 2 } : undefined}>{rowSlots.bottomLeft(boxRows)}</div>
+          <div className="mw-box" style={slots?.left ? { gridColumn: 2 } : undefined}>{rowSlots.bottomLeft(boxRows, boxSells)}</div>
         </div>
       )}
     </div>
