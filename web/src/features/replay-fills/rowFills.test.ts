@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import type { ReplayFill } from "../../journal/replayFills";
 import { type BookLevel, buildDefaultLadder, buildLadder, LADDER_ROWS, type LadderRow, ROWS_ABOVE_BASE, repeatedPrices } from "../market-window/ladder";
 import { type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
-import { compactQuantity, fillGutterStyle, fillQuantityAt, fillTitle, ladderFillsOf, sameLadderFills, snapToTick } from "./rowFills";
+import { fillGutterWidth, fillQuantityAt, fillTitle, ladderFillsOf, sameLadderFills, snapToTick } from "./rowFills";
 
 const fill = (side: "buy" | "sell", price: number, quantity: number, secondOfDay = 33_000): ReplayFill => ({ side, price, quantity, secondOfDay });
 
@@ -44,10 +44,6 @@ describe("체결 합산", () => {
     expect(sameLadderFills(a, ladderFillsOf([fill("buy", 70_000, 3), fill("sell", 70_100, 1)], "order", "stock"))).toBe(false);
     expect(sameLadderFills(null, null)).toBe(true);
     expect(sameLadderFills(a, null)).toBe(false);
-  });
-
-  test("호가주문창의 좁은 칸에서는 만 단위 이상 수량을 만 단위로 줄여 쓴다", () => {
-    expect([compactQuantity(9_999), compactQuantity(10_000), compactQuantity(12_345), compactQuantity(123_456)]).toEqual([null, "1만", "1.2만", "12.3만"]);
   });
 
   test("표시 문구는 방향과 수량이고 한투면 끝에 주문 시각 기준이 붙는다", () => {
@@ -94,6 +90,34 @@ const markup = (fills: ReturnType<typeof ladderFillsOf>, rowSlots?: LadderRowSlo
   renderToStaticMarkup(createElement(PriceLadder, { rows: slotRows, previousClose: 70_000, fills, rowSlots }));
 const marks = (html: string) => [...html.matchAll(/<span class="fill-mark" role="img" data-testid="ladder-fill" data-side="(\w+)" data-price="(\d+)" data-quantity="(\d+)"[^>]*title="([^"]*)"/g)].map((m) => ({ side: m[1], price: Number(m[2]), quantity: Number(m[3]), title: m[4] }));
 
+
+const fixedBounds = { lower: 49_000, upper: 91_000 };
+const fixedMarkup = (fills: ReturnType<typeof ladderFillsOf>) =>
+  renderToStaticMarkup(createElement(PriceLadder, { rows: slotRows, previousClose: 70_000, fills, limitRows: true, limitRowBounds: fixedBounds }));
+const fixedRow = (html: string, kind: "upper" | "lower") => {
+  const start = html.indexOf(`<div class="mw-limit" data-limit-row="${kind}"`);
+  const next = html.slice(start + 1).search(/<div class="mw-(lr|limit|current-layer)/);
+  return html.slice(start, next < 0 ? undefined : start + 1 + next);
+};
+
+describe("고정 상·하한가 줄 체결 표시", () => {
+  test("상한가 줄에는 그 가격의 매수·매도가, 하한가 줄에는 그 가격의 체결이 붙는다", () => {
+    const html = fixedMarkup(ladderFillsOf([fill("buy", 91_000, 5), fill("sell", 91_000, 2), fill("sell", 49_000, 7)], "fill", "stock"));
+    expect(marks(fixedRow(html, "upper"))).toEqual([
+      { side: "sell", price: 91_000, quantity: 2, title: "매도 2" },
+      { side: "buy", price: 91_000, quantity: 5, title: "매수 5" },
+    ]);
+    expect(marks(fixedRow(html, "lower"))).toEqual([{ side: "sell", price: 49_000, quantity: 7, title: "매도 7" }]);
+    expect(marks(html)).toHaveLength(3);
+  });
+
+  test("상·하한가 줄 가격이 아닌 체결은 고정 줄에 붙지 않는다", () => {
+    const html = fixedMarkup(ladderFillsOf([fill("buy", 70_000, 5)], "fill", "stock"));
+    expect(marks(fixedRow(html, "upper"))).toEqual([]);
+    expect(marks(fixedRow(html, "lower"))).toEqual([]);
+  });
+});
+
 describe("10호가창 체결 표시", () => {
   test("매수와 매도가 각자의 호가 줄에 방향·가격·수량과 함께 나타난다", () => {
     const html = markup(ladderFillsOf([fill("buy", 70_000, 5), fill("sell", 70_300, 7)], "fill", "stock"));
@@ -128,13 +152,26 @@ describe("10호가창 체결 표시", () => {
   });
 
   test("여백 폭은 구역 안 가장 긴 수량에 맞고 수량이 길수록 넓다", () => {
-    expect(fillGutterStyle([0, 0])).toBeNull();
-    const short = fillGutterStyle([5]) as Record<string, string>;
-    const long = fillGutterStyle([5, 1_234_567]) as Record<string, string>;
-    expect(short["--fill-gutter"]).toMatch(/^calc\(var\(--mw-card-fs, var\(--fs-xs\)\) \* [\d.]+\)$/);
+    expect(fillGutterWidth([0, 0])).toBeNull();
+    const short = fillGutterWidth([5])!;
+    const long = fillGutterWidth([5, 1_234_567])!;
+    expect(short).toMatch(/^calc\(var\(--mw-card-fs, var\(--fs-xs\)\) \* [\d.]+\)$/);
     const em = (value: string) => Number(value.match(/\* ([\d.]+)\)$/)![1]);
-    expect(em(long["--fill-gutter"]!)).toBeGreaterThan(em(short["--fill-gutter"]!));
-    expect(em(short["--fill-gutter-short"]!)).toBeLessThan(em(short["--fill-gutter"]!));
+    expect(em(long)).toBeGreaterThan(em(short));
+  });
+
+  test("표시는 방향과 수량이 한 덩어리이고 잔량 칸 안에 놓여 잔량 숫자와 겹치지 않는다", () => {
+    const html = markup(ladderFillsOf([fill("sell", 70_300, 7), fill("buy", 70_000, 12_345)], "fill", "stock"));
+    expect(html).toMatch(/<div class="mw-qty" data-side="ask">[^]*?<span class="fill-mark"[^>]*data-side="sell"[^>]*><i class="fill-guard"><\/i><i class="fill-lead">매<\/i><span class="fill-core"><i>도<\/i> <b>7<\/b><\/span><\/span>[^]*?<span class="mw-qty-value">/);
+    expect(html).toMatch(/<span class="mw-qty-value">[^<]*<\/span><span class="fill-mark"[^>]*data-side="buy"[^>]*><i class="fill-guard"><\/i><i class="fill-lead">매<\/i><span class="fill-core"><i>수<\/i> <b>12,345<\/b>/);
+  });
+
+  test("체결 목록 구역 줄의 매도 표시와 정보 카드 구역 줄의 매수 표시만 구역 여백 안에 두도록 줄에 구역을 적는다", () => {
+    const html = markup(ladderFillsOf([fill("sell", 70_000, 7), fill("buy", 70_600, 12_345)], "fill", "stock"), slots);
+    expect(html.match(/data-fill-zone="box"/g)).toHaveLength(10);
+    expect(html.match(/data-fill-zone="card"/g)).toHaveLength(10);
+    expect(html).toMatch(/class="mw-ladder"[^>]*style="[^"]*--fill-box-gutter:calc\([^"]*--fill-card-gutter:calc\(/);
+    expect(markup(ladderFillsOf([fill("sell", 70_000, 7)], "fill", "stock"))).not.toContain("data-fill-zone");
   });
 
   test("줄 수와 줄 안의 칸 구성은 표시 유무와 상관없이 같다", () => {
@@ -142,6 +179,6 @@ describe("10호가창 체결 표시", () => {
     const without = markup(null);
     expect(withFills.match(/class="mw-lr"/g)).toHaveLength(LADDER_ROWS);
     expect(without.match(/class="mw-lr"/g)).toHaveLength(LADDER_ROWS);
-    expect(withFills.replace(/<span class="fill-mark".*?<\/b><\/span>/g, "").replace(/ data-fill-buy=""/g, "")).toBe(without);
+    expect(withFills.replace(/<span class="fill-mark".*?<\/b><\/span><\/span>/g, "").replace(/ data-fill-buy=""/g, "")).toBe(without);
   });
 });
