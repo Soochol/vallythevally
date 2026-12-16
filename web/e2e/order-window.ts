@@ -31,6 +31,7 @@ import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect } from "
 export const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 export const CODE = "005930";
 export const ACCOUNT = "synthetic-account";
+const HISTORY_LIMIT = JSON.stringify({ return_code: 20, return_msg: "[2000](500001:합성 사유)" });
 export const DIRECT_ACCOUNT_REF = `kiwoom:${ENGINE_ACCOUNT}`;
 export const DIRECT_SECOND_ACCOUNT_REF = `kiwoom:${ENGINE_ACCOUNT.slice(0, 6)}05${ENGINE_ACCOUNT.slice(8)}`;
 export const BASE = 70_000;
@@ -70,6 +71,7 @@ export interface AccountData {
   holdings: TradingHolding[];
   creditHoldings?: CreditHoldingFixture[];
   executions: TradingExecution[];
+  history?: Record<string, TradingExecution[]>;
   orderable: Partial<TradingOrderable>;
   creditOrderable?: CreditOrderableFixture;
 }
@@ -98,6 +100,9 @@ export interface Api {
   orderable: Partial<TradingOrderable>;
   creditOrderable: CreditOrderableFixture;
   executions: TradingExecution[];
+  history?: Record<string, TradingExecution[]>;
+  failingDays?: readonly string[];
+  servedFrom?: string;
   accounts: Record<string, AccountData>;
   seen: Seen[];
 }
@@ -175,6 +180,17 @@ export interface HeldOrderAction {
   reply(response: { readonly status?: number; readonly body: unknown }): void;
 }
 
+export interface HeldFillDay {
+  readonly received: Promise<void>;
+  release(): void;
+  fail(): void;
+}
+
+interface FillGate {
+  resolveReceived(): void;
+  readonly verdict: Promise<"release" | "fail">;
+}
+
 interface PendingKiwoomHold {
   resolveReceived(): void;
   readonly replyPromise: Promise<ApiAnswer>;
@@ -194,6 +210,7 @@ interface DirectRig {
   firstKeyLabel?: string;
   readonly heldWrites: Map<string, PendingKiwoomHold[]>;
   readonly heldOpenOrders: PendingKiwoomHold[];
+  readonly fillGates: Map<string, FillGate>;
   readonly lastOrderByNo: Map<string, TradingOpenOrder>;
   readonly subToStream: Map<string, StreamRef>;
   readonly recordedSubs: Set<string>;
@@ -444,6 +461,7 @@ export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
         desiredAccounts: {},
         heldWrites: new Map(),
         heldOpenOrders: [],
+        fillGates: new Map(),
         lastOrderByNo: new Map(),
         subToStream: new Map(),
         recordedSubs: new Set(),
@@ -619,6 +637,21 @@ export function holdOpenOrders(scenario: Scenario): HeldOrderAction {
   return createHold(rig.heldOpenOrders, toKiwoomOpenOrdersAnswer);
 }
 
+export function holdExecutionDay(scenario: Scenario, day: string): HeldFillDay {
+  const rig = directRigs.get(scenario);
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
+  let resolveReceived!: () => void;
+  let settle!: (verdict: "release" | "fail") => void;
+  const received = new Promise<void>((resolve) => {
+    resolveReceived = resolve;
+  });
+  const verdict = new Promise<"release" | "fail">((resolve) => {
+    settle = resolve;
+  });
+  rig.fillGates.set(day, { resolveReceived, verdict });
+  return { received, release: () => settle("release"), fail: () => settle("fail") };
+}
+
 export function holdOrderIntent(scenario: Scenario): HeldAuditCall {
   const rig = directRigs.get(scenario);
   if (!rig) throw new Error("directOrderRig가 필요합니다");
@@ -760,7 +793,17 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
     }
     if (request.apiId === "kt00007") {
       api.seen.push({ path: "/api/trading/executions", account: ref });
-      return { body: JSON.stringify({ acnt_ord_cntr_prps_dtl: data.executions.map(toKiwoomFillRow), return_code: 0, return_msg: "정상" }) };
+      const day = request.body.ord_dt ?? "";
+      const gate = rig.fillGates.get(day);
+      if (gate) {
+        gate.resolveReceived();
+        if ((await gate.verdict) === "fail") return { status: 503, body: JSON.stringify({ return_code: 1, return_msg: "합성 장애" }) };
+      }
+      if (api.failingDays?.includes(day)) return { status: 503, body: JSON.stringify({ return_code: 1, return_msg: "합성 장애" }) };
+      if (api.servedFrom !== undefined && day < api.servedFrom) return { body: HISTORY_LIMIT };
+      const dated = data.history ?? api.history;
+      const executions = dated === undefined ? data.executions : (dated[day] ?? []);
+      return { body: JSON.stringify({ acnt_ord_cntr_prps_dtl: executions.map(toKiwoomFillRow), return_code: 0, return_msg: "정상" }) };
     }
     if (request.apiId === "kt00001") {
       api.seen.push({ path: "/api/trading/funds", account: ref });

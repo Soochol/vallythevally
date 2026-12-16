@@ -338,7 +338,7 @@ export const TWO_GROUPS: Plan = {
   viewport: { width: 2200, height: 1500 },
 };
 
-export async function openPlan(page: Page, scenario: Scenario, plan: Plan = TWO_GROUPS): Promise<Api> {
+export async function openPlan(page: Page, scenario: Scenario, plan: Plan = TWO_GROUPS, arrange: (api: Api) => void = () => undefined): Promise<Api> {
   await page.addInitScript(installChartProbe);
   ordersOn(scenario);
   const symbols = [GROUP_A, GROUP_B];
@@ -347,6 +347,7 @@ export async function openPlan(page: Page, scenario: Scenario, plan: Plan = TWO_
     { ...openOrder("0000002", "buy", GROUP_B.openOrderPrice, 7), code: GROUP_B.code, name: GROUP_B.name },
   ]);
   api.holdings = symbols.map((symbol) => ({ ...HELD, code: symbol.code, name: symbol.name, averagePrice: symbol.averagePrice, currentPrice: symbol.base }));
+  arrange(api);
   await seedDirectRig(page, scenario);
   const days = plan.days ?? symbols.map((symbol) => generateDay(symbol));
   for (const day of days) seedSymbolMarket(scenario, day);
