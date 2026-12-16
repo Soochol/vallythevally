@@ -14,7 +14,7 @@ import type { ViRow } from "../api/generated/contract/ViRow";
 import type { WhaleFrame } from "../api/generated/contract/WhaleFrame";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SOCKET_OPEN_WAIT_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 import { mergeWhaleFrame } from "./whale";
 
 export interface TabPort {
@@ -651,7 +651,7 @@ export class FeedHub {
   }
 
   private linkState(): HubLinkState {
-    if (this.link.kind === "socket" && this.link.open) return "open";
+    if (this.link.kind === "socket" && this.link.open && !this.lost) return "open";
     return this.lost ? "lost" : "pending";
   }
 
@@ -705,6 +705,11 @@ export class FeedHub {
       },
     });
     this.link = { kind: "socket", socket: holder.socket, open: false };
+    this.deps.later(() => {
+      if (!mine() || (this.link.kind === "socket" && this.link.open)) return;
+      holder.socket?.close();
+      this.onClose();
+    }, SOCKET_OPEN_WAIT_MS);
   }
 
   private retry(): void {
@@ -739,11 +744,14 @@ export class FeedHub {
   private onOpen(): void {
     if (this.link.kind !== "socket") return;
     this.link.open = true;
-    this.attempt = 0;
     this.closingReason = null;
-    this.lost = false;
-    this.broadcast({ type: "socket", state: "open" });
+    this.broadcast({ type: "socket", state: this.linkState() });
     for (const stream of this.streams.values()) if (stream.watchers > 0 && !stream.held) this.subscribe(stream);
+  }
+
+  private onAnswered(): void {
+    this.attempt = 0;
+    this.setLost(false);
   }
 
   private resolveCloseReason(code?: number, reason?: string): FeedCloseReason | null {
@@ -797,6 +805,7 @@ export class FeedHub {
     } catch {
       return;
     }
+    if (message.type !== "closing") this.onAnswered();
     switch (message.type) {
       case "subscribed": {
         const id = streamId(message);

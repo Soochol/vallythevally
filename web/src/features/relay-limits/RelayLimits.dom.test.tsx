@@ -72,7 +72,7 @@ test("키 사용자에게는 제한 없는 종목에 칩·배지·창 머리 문
     <>
       <RelayLimitChip />
       <NotRealtimeBadge code="005930" />
-      <RelayLimitNotice code="005930" venue="krx" />
+      <RelayLimitNotice code="005930" />
     </>,
   );
   expect(screen.queryByTestId("relay-limit-chip")).toBeNull();
@@ -144,13 +144,11 @@ test("로컬 모드에서는 제한 상태여도 공개 배지를 보이지 않�
   expect(screen.queryByTestId("not-realtime-badge")).toBeNull();
 });
 
-test("창 머리 문구는 제한 이유를 우선하고, 제한이 없으면 거래소별 호가에만 통합 안내를 보인다", () => {
-  const view = renderWithProviders(<RelayLimitNotice code="005930" venue="krx" />);
-  expect(screen.getByTestId("relay-limit-notice").textContent).toBe("통합 호가만 실시간입니다");
-  view.rerender(<RelayLimitNotice code="005930" venue="combined" />);
+test("창 머리 문구는 실시간 제한이 있을 때만 이유와 함께 보인다", () => {
+  const view = renderWithProviders(<RelayLimitNotice code="005930" />);
   expect(screen.queryByTestId("relay-limit-notice")).toBeNull();
   useRelayLimitsStore.setState({ reasons: { "005930": "not_collected" } });
-  view.rerender(<RelayLimitNotice code="005930" venue="krx" />);
+  view.rerender(<RelayLimitNotice code="005930" />);
   expect(screen.getByTestId("relay-limit-notice").textContent).toBe("실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 처음 받은 값만 보입니다");
 });
 

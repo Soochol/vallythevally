@@ -290,6 +290,20 @@ describe("허브 관심종목 경로", () => {
     expect(stock.live).toBe(false);
   });
 
+  test("더 이른 시각의 지수 값은 스냅샷으로 와도 최신 값을 되돌리지 않는다", () => {
+    const { feed, subs } = fakeFeed();
+    const emitted: QuoteEvent[] = [];
+    publicWatchRoute({ hub: feed, direct: null }).watch(["IDX:001"], "combined", (event) => emitted.push(event));
+    const kospi = subs[0]!;
+    const push = (kind: "snapshot" | "delta", clock: string, levelCenti: number, changeCenti: number | null) =>
+      kospi.handler({ type: "frame", stream: kospi.ref, frame: { kind, venue: "combined", symbol: 1, sequence: 1, body: { channel: "index", data: { atMs: Date.parse(`2026-11-09T${clock}+09:00`), levelCenti, changeCenti, cumulativeVolume: 10 } } } });
+    push("snapshot", "14:00:00", 252_000, 2_000);
+    push("snapshot", "10:00:00", 250_500, 500);
+    expect(emitted).toHaveLength(1);
+    push("delta", "14:00:01", 252_100, null);
+    expect(emitted.at(-1)).toMatchObject({ quotes: [{ price: 2521, change: 21 }] });
+  });
+
   test("무손실 숨김·복귀 뒤 캐시 하이드레이션이 와도 지수 baseCenti를 지우지 않고 후속 changeCenti:null 델타와 후발 탭을 정상 갱신한다", async () => {
     const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
     const day1 = Date.parse("2026-11-09T10:00:00+09:00");

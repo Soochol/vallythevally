@@ -37,6 +37,7 @@
 
 - `tikk-api`와 `tikk-feed`는 루프백에서만 듣고, 바깥 요청은 Caddy 입구를 거친다.
 - 증권사 키는 수집기에만 둔다. `tikk-feed`는 증권사에 접속하지 않고, 사용자 키는 서버로 오지 않는다([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+- 저장소의 `vally-collector.service`는 수집 탭과 조회 풀을 켜지 않는다. `tikk-feed`가 시세를 받고 `tikk-api`가 조회 풀에 물으려면 `systemctl --user edit vally-collector.service` 드롭인의 `ExecStart=`에 `--hub-tap <폴더>`와 `--query-pool`을 더한다([허브 탭](hoga-collector.md#허브-탭)).
 - Tailscale은 서버 관리(SSH)와 프리뷰(`8443`)에만 쓴다. Funnel(`tailscale funnel`)은 켜지 않는다. 켜면 공개 인터넷에 열린다.
 
 ## 서버 PC 준비
@@ -100,7 +101,7 @@ ssh -o BatchMode=yes <서버 PC> 'PATH="$HOME/.cargo/bin:$PATH" cargo --version'
 
 ### systemd 사용자 서비스
 
-`tikk-api`와 `tikk-feed` 유닛은 [여러 사용자 서비스 배포](multiuser-deploy.md)를 따른다. 수집기 유닛 가운데 전제 조건이 없는 것은 배포의 `collector-install`이 설치하고, 나머지는 아래 "첫 설치" 절을 따른다.
+서버 PC의 `tikk-api`·`tikk-feed`는 사용자 유닛이고 그 유닛 파일은 저장소에 없다. 저장소의 `deploy/multiuser/tikk-api.service`와 `tikk-feed@.service`는 시스템 유닛이다([여러 사용자 서비스 배포](multiuser-deploy.md)). 배포의 `multiuser-install`은 유닛을 설치하지 않고 재시작만 하므로 새 서버 PC에서는 두 유닛을 먼저 만들어 둔다. 수집기 유닛 가운데 전제 조건이 없는 것은 배포의 `collector-install`이 설치하고, 나머지는 아래 "첫 설치" 절을 따른다.
 
 사용자 서비스가 로그아웃 뒤와 재부팅 뒤에도 돌도록 linger를 켠다.
 
@@ -184,9 +185,9 @@ systemctl --user is-active vally-etf.service
 | `~/vally-data/server/screener.duckdb`, `screener-copy.duckdb` | 스크리너 저장소와 읽기 전용 사본 | `vally-screener` |
 | `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | `vally-financials` |
 | `~/vally-data/server/etf-pdf/`, `etf-shares/` | ETF 원자료 | `vally-etf` |
-| `~/vally-data/server/vally.db` | 운영에서 내린 `vally-server`의 사용자 DB. 배포의 `backup` 단계가 원본으로 읽으므로 지우면 배포가 멈춘다 | 없음 |
+| `~/vally-data/server/vally.db` | 운영에서 내린 `vally-server`의 사용자 DB. 배포의 `backup` 단계가 원본으로 읽으므로 지우면 배포가 멈춘다. 새 서버 PC에는 이 파일이 없어 첫 배포가 `backup` 단계에서 멈춘다 | 없음 |
 | `~/vally-data/backups/` | 백업 | `deploy/backup` |
-| `~/.config/vally/` | 설정과 비밀값(`collector-keys.json`, `collector-shared.json`, `opendart-key`, `krx-api-key`, `holiday-service-key`, `telegram`, `tikk-api.env`, `tikk-entry.env`) | 사람 |
+| `~/.config/vally/` | 설정과 비밀값(`collector-keys.json`, `collector-shared.json`, `opendart-key`, `krx-api-key`, `holiday-service-key`, `telegram`, `tikk-api.env`, `tikk-entry.env`, `tikk-ops.env`, `tikk-offsite`, `cloudflare-dns.env`, `warm.env`, `warm-r2`, `warm-r2-read`)과 수집 키 파일(`collector-keys.json`의 `secret_file`이 가리키는 `collect-01.env` 등) | 사람 |
 | `~/.local/state/vallythevally/collector/` | 수집기 상태 | `vally-collector` |
 
 비밀값 파일의 규칙:

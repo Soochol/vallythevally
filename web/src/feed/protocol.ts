@@ -58,6 +58,7 @@ export const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000] as const;
 export const CONNECTION_LIMIT_CLOSE_CODE = 4029;
 export const CONNECTION_LIMIT_RETRY_MS = 60_000;
 export const TICKET_WAIT_MS = 10_000;
+export const SOCKET_OPEN_WAIT_MS = 15_000;
 export const RECENT_PRINTS = 500;
 export const RECENT_PROGRAM_ROWS = 500;
 

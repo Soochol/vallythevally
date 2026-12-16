@@ -45,7 +45,7 @@ export interface PollSpec<T> {
   readonly intervalMs: number;
   readonly paceMs?: () => number;
   readonly shareKey?: string;
-  readonly receive: (reply: T, askedAtMs: number) => void;
+  readonly receive: (reply: T, askedAtMs: number, replayed: boolean) => void;
   readonly stop: (code: SubErrorCode) => void;
   readonly link?: (live: boolean, at: number) => void;
 }
@@ -118,7 +118,7 @@ function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void
         shared.down = false;
         for (const member of [...shared.members]) member.link?.(true, nowSeconds(deps));
       }
-      for (const member of [...shared.members]) member.receive(reply, askedAtMs);
+      for (const member of [...shared.members]) member.receive(reply, askedAtMs, false);
     } catch (error) {
       if (closed) return;
       const terminal = terminalError(error);
@@ -198,7 +198,7 @@ export function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): RestPoll {
     existing.members.add(member);
     queueMicrotask(() => {
       if (!joined || !existing.members.has(member)) return;
-      if (existing.last !== null) member.receive(existing.last.reply, existing.last.askedAtMs);
+      if (existing.last !== null) member.receive(existing.last.reply, existing.last.askedAtMs, true);
       if (existing.down) member.link?.(false, nowSeconds(deps));
     });
   }

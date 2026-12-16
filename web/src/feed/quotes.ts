@@ -143,11 +143,13 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
   const openIndex = (slot: IndexSlot): void => {
     let baseCenti: number | undefined;
     let baseDay: number | null = null;
+    let shownAtMs = Number.NEGATIVE_INFINITY;
 
     attachSlot(slot, { channel: "index", venue: "combined", symbol: slot.code }, (event) => {
       if (event.frame.body.channel !== "index") return;
       markLimited(slot.code, false);
       const data = event.frame.body.data;
+      if (data.atMs < shownAtMs) return;
       const day = kstDay(Math.floor(data.atMs / 1000));
       if (event.frame.kind === "snapshot" || (baseDay !== null && baseDay !== day)) {
         baseCenti = undefined;
@@ -156,6 +158,7 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       const resolvedBase = indexBaseCenti(data, baseCenti);
       if (resolvedBase === null) return;
       baseCenti = resolvedBase;
+      shownAtMs = data.atMs;
       emitQuote(indexQuote(slot.code, data, baseCenti));
     });
   };

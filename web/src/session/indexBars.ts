@@ -9,12 +9,13 @@ import type { DirectQuoteSubscribeOptions } from "../feed/router";
 import { WANT_PRIORITY } from "../feed/seats";
 import { isIndexCode } from "../lib/symbol";
 import { isRegularHours } from "../lib/time";
-import { barPollMs, browserPollDeps, latestBarsPath, type PollDeps, type RestPoll, sameBar, startRestPoll } from "./restFeeds";
+import { barPollMs, browserPollDeps, latestBarsPath, type PollDeps, PUBLIC_MINUTE_BAR_POLL_MS, type RestPoll, sameBar, startRestPoll } from "./restFeeds";
 
 export const INDEX_LIVE_POLL_MS = 30_000;
 export const INDEX_LIVE_QUIET_MS = 10_000;
 export const INDEX_REPLACE_MIN_MS = 5 * 60_000;
-export const REST_BAR_LAG_MS = 5_000;
+export const REST_BAR_LAG_MS = 10_000;
+export const REST_BAR_CLOSE_MS = 3_000;
 
 export interface IndexTick {
   readonly atMs: number;
@@ -65,7 +66,7 @@ export class IndexBarEvents {
       const passed = closed.length > 0 || (official !== null && official.t > held.t);
       if (!passed && official?.t !== held.t) return;
       if (passed) {
-        if (closed[0]?.t === held.t) for (const bar of closed) this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
+        if (closed[0]?.t === held.t) for (const bar of closed) this.confirm(bar);
         else this.refetch("gap_filled", held.t);
         this.current = null;
       }
@@ -97,6 +98,7 @@ export class IndexBarEvents {
     if (from === null) return;
     this.wrongFrom = null;
     this.refetch("replaced", from);
+    for (const bar of this.unverified.values()) this.confirm(bar);
     if (this.current !== null) this.show(this.current);
   }
 
@@ -107,17 +109,20 @@ export class IndexBarEvents {
     if (held !== null && start < held.t) return;
     if (held !== null && start === held.t) return this.show(withTicks(held, [tick]));
     if (!isRegularHours(isDayPeriod(this.key.period) ? Math.floor(tick.atMs / 1000) : start)) return;
-    if (held !== null) this.close(held, start);
+    if (held !== null) this.close(held, start, tick.atMs);
     this.ticks = this.ticks.filter((kept) => this.startOf(kept) >= start);
     this.show(flatBar(start, tick.level));
   }
 
-  private close(held: Bar, nextStart: UnixSeconds): void {
+  private close(held: Bar, nextStart: UnixSeconds, atMs: number): void {
     const minutes = periodMinutes(this.key.period);
     this.closedT = held.t;
-    if (minutes !== null && nextStart - held.t > minutes * 60) return this.refetch("gap_filled", held.t);
+    if (minutes !== null && nextStart - held.t > minutes * 60) {
+      if (atMs - nextStart * 1000 < REST_BAR_CLOSE_MS) this.wrongFrom = Math.min(this.wrongFrom ?? held.t, held.t);
+      return this.refetch("gap_filled", held.t);
+    }
     this.unverified.set(held.t, held);
-    this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar: held });
+    this.confirm(held);
   }
 
   private verify(officials: readonly Bar[]): void {
@@ -136,6 +141,10 @@ export class IndexBarEvents {
     this.deliver({ type: "reload", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, reason, from });
   }
 
+  private confirm(bar: Bar): void {
+    this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
+  }
+
   private show(bar: Bar): void {
     this.current = bar;
     this.deliver({ type: "bar", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
@@ -151,7 +160,12 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
   const events = new IndexBarEvents(sub, key, handler);
   const path = latestBarsPath(key);
   const restMs = barPollMs(key);
+  const followedAtMs = deps.nowMs();
   let heardAtMs = Number.NEGATIVE_INFINITY;
+  let heardBefore = false;
+  let liveSinceMs = followedAtMs;
+  let seenByRestMs = followedAtMs;
+  let quietTimer: unknown = null;
   let replacedAtMs = Number.NEGATIVE_INFINITY;
   let replaceTimer: unknown = null;
   let pacedLive = false;
@@ -159,9 +173,9 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
 
   const isLive = (): boolean => deps.nowMs() - heardAtMs < INDEX_LIVE_QUIET_MS;
   const paceMs = (): number => {
-    pacedLive = isLive();
+    pacedLive = isLive() && seenByRestMs >= liveSinceMs;
     if (!events.isOpened) return 0;
-    if (!pacedLive) return restMs;
+    if (!pacedLive) return isLive() ? Math.min(restMs, PUBLIC_MINUTE_BAR_POLL_MS) : restMs;
     return replaceTimer === null ? INDEX_LIVE_POLL_MS : 2 * INDEX_LIVE_POLL_MS;
   };
   const replaceLater = (): void => {
@@ -172,6 +186,20 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
       events.replace();
     }, INDEX_LIVE_POLL_MS);
   };
+  const watchQuiet = (): void => {
+    quietTimer = deps.set(() => {
+      quietTimer = null;
+      if (isLive()) watchQuiet();
+      else if (pacedLive) poll?.repace();
+    }, heardAtMs + INDEX_LIVE_QUIET_MS - deps.nowMs());
+  };
+  const heard = (): void => {
+    const nowMs = deps.nowMs();
+    if (!isLive() && (heardBefore || nowMs - seenByRestMs > restMs)) liveSinceMs = nowMs;
+    heardBefore = true;
+    heardAtMs = nowMs;
+    if (quietTimer === null) watchQuiet();
+  };
   const lost = (): void => {
     heardAtMs = Number.NEGATIVE_INFINITY;
     if (pacedLive) poll?.repace();
@@ -181,7 +209,7 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
     if (event.type === "rejected" || (event.type === "link" && !event.live)) return lost();
     if (event.type !== "frame" || event.frame.body.channel !== "index") return;
     const { atMs, levelCenti } = event.frame.body.data;
-    heardAtMs = deps.nowMs();
+    heard();
     events.tick({ atMs, level: levelCenti / 100 });
     if (!pacedLive && events.isOpened) poll?.repace();
   }, { priority: WANT_PRIORITY.bars });
@@ -189,14 +217,17 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
     unfollow();
     if (replaceTimer !== null) deps.clear(replaceTimer);
     replaceTimer = null;
+    if (quietTimer !== null) deps.clear(quietTimer);
+    quietTimer = null;
   };
   poll = startRestPoll<BarsPage>(deps, {
     path: () => path,
     shareKey: path,
     intervalMs: restMs,
     paceMs,
-    receive: (page, askedAtMs) => {
-      if (!events.isOpened && deps.nowMs() - askedAtMs > restMs) return poll?.repace();
+    receive: (page, askedAtMs, replayed) => {
+      if (replayed && deps.nowMs() - askedAtMs > restMs) return poll?.repace();
+      seenByRestMs = askedAtMs;
       events.page(page, askedAtMs);
       replaceLater();
     },

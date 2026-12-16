@@ -17,7 +17,6 @@ export const RELAY_REGISTER_ACTION = "키 등록";
 export const NOT_REALTIME_TEXT = "실시간 아님";
 export const NO_REALTIME_SEAT_TEXT = "실시간 자리 없음";
 export const NO_REALTIME_SEAT_LINE = "실시간 자리 없음 · 처음 받은 값만 보입니다";
-export const COMBINED_BOOK_ONLY_TEXT = "통합 호가만 실시간입니다";
 export const RELAY_DOWN_TEXT = "실시간 연결이 잠시 멈췄습니다. 마지막 값을 보이고 있습니다";
 
 const REASON_TEXT: Readonly<Record<RelayLimitReason, string>> = {
