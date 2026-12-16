@@ -70,7 +70,7 @@ test("종목 허브는 하단 탭 줄과 주문 단추 없이 머리·차트·�
 
   const actionBar = page.getByTestId("phone-stock-action-bar");
   await expect(actionBar).toBeVisible();
-  for (const label of ["관심", "알림 걸기", "복기", "가격 알림선"]) {
+  for (const label of ["관심", "복기", "가격 알림선"]) {
     await expect(actionBar.getByRole("button", { name: label, exact: true })).toBeVisible();
   }
 

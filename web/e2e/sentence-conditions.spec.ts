@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./screener-harness";
 import { addCondition, closeEditorWindow, conditionAction, editorWindow, expectSentence, numberToken, renameScreen, savedEditor, sentenceEditor, setNumber } from "./sentence-editor";
-import { openScreener, panel, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { openScreener, panel, updateBand, waitForUpdateToFinish } from "./screener-page";
 
 test.use({ clockStart: "20261106203000" });
 
@@ -25,7 +25,7 @@ test("문장형 숫자 팝오버를 적용한 미저장 조건식을 실행하�
   await expect(numberToken(editor, "조건 1 배수")).toHaveText("1");
   await expect(numberToken(editor, "조건 2 신고가 기간")).toHaveText("2");
   const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/screener/live");
-  await runButton(page).click();
+  await editorWindow(page).press("Control+Enter");
   const run = await response;
   expect(run.ok()).toBe(true);
   expect(run.request().postDataJSON().screen).toMatchObject({ name: "저장 전 문장 실행", conditions: [
@@ -79,8 +79,8 @@ test("모든 조건 종류의 문장 숫자 편집을 저장하고 마지막 줄
     await test.step(label, async () => {
       await addCondition(editor, label);
       if (expected.kind === "value_range") await selectOption(editor.getByRole("combobox", { name: "조건 1 값", exact: true }), "close");
-      if (expected.kind === "volume_percent") await expectSentence(editor, 1, "거래량 % 일봉 최근 1일 이내에 전일대비 거래량 200% 이상인 봉이 있다");
-      if (expected.kind === "volume_pivot_breakout") await expectSentence(editor, 1, "거래량 기준봉 고가 돌파 일봉 최근 1일 이내에 고가가 4일 신고거래량 봉 중 가장 최근 봉의 고가를 돌파한 봉이 있다");
+      if (expected.kind === "volume_percent") await expectSentence(editor, 1, "거래량 % 일봉 최근 1봉 이내에 전일대비 거래량 200% 이상인 봉이 있다");
+      if (expected.kind === "volume_pivot_breakout") await expectSentence(editor, 1, "거래량 기준봉 고가 돌파 일봉 최근 1봉 이내에 고가가 4일 신고거래량 봉 중 가장 최근 봉의 고가를 돌파한 봉이 있다");
       await setNumber(editor, `조건 1 ${field}`, value);
       await editor.getByRole("button", { name: "저장", exact: true }).click();
       await savedEditor(editor);

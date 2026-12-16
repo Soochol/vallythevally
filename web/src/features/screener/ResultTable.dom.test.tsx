@@ -428,8 +428,6 @@ test("신규 진입 종목은 기본 정렬에서 최신 진입순으로 맨 위
       scopeKey: SCREEN.id,
       rows: batches[step]!,
       sort,
-      screenId: SCREEN.id,
-      screenName: SCREEN.name,
     });
     return (
       <div>

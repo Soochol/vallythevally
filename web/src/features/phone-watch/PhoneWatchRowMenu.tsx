@@ -3,12 +3,12 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { MAX_WATCH_GROUPS, type Transfer, type WatchRowRef } from "../../lib/watchlist";
 import { quoteBook } from "../../stores/realtime";
-import { type PhoneShellTab, useSelectionStore } from "../../stores/selection";
+import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { ArrowIcon, BellIcon, ChartIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
+import { ArrowIcon, ChartIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
 import { symbolRowMenuItems } from "../list/symbolRowMenu";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { type PhoneStockContext, usePhoneShellStore } from "../phone-shell";
+import type { PhoneStockContext } from "../phone-shell";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "../watch/groupActions";
 import { removeSymbolFromWatchlist, transferWatchSymbolWithToast } from "../watch/membershipActions";
 import { removalUndo } from "../watch/removalUndo";
@@ -32,7 +32,6 @@ export interface PhoneWatchRowMenuProps {
     symbol: string,
     options?: { readonly section?: string; readonly context?: PhoneStockContext },
   ) => void;
-  readonly onOpenTab: (tab: PhoneShellTab) => void;
   readonly onMoved: (row: WatchRowRef) => void;
   readonly onNaming: GroupNaming["onNaming"];
   readonly onChangeKind: (kind: PhoneWatchRowMenuState["kind"]) => void;
@@ -68,7 +67,6 @@ export function PhoneWatchRowMenu({
   root,
   focusTarget,
   onOpenStock,
-  onOpenTab,
   onMoved,
   onNaming,
   onChangeKind,
@@ -120,11 +118,6 @@ export function PhoneWatchRowMenu({
     });
   };
 
-  const openAlert = () => {
-    usePhoneShellStore.getState().setSymbol(code);
-    onOpenTab("alerts");
-  };
-
   const move = (step: -1 | 1) => {
     useWatchlistStore.getState().moveBy(list.id, row, step);
     onMoved(row);
@@ -142,7 +135,6 @@ export function PhoneWatchRowMenu({
     return [
       common.heading,
       { kind: "action", label: "이 칸에 열기", icon: <ChartIcon />, hint: "↵", onSelect: openStock },
-      { kind: "action", label: "알림 걸기", icon: <BellIcon size={16} />, onSelect: openAlert },
       { kind: "separator" },
       { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, disabled: index <= 0, onSelect: top },
       { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index <= 0, onSelect: () => move(-1) },

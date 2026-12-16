@@ -7,19 +7,19 @@ const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.pars
 
 test.use(PHONE);
 
-test("다섯 탭을 오가고 홈 기본 진입과 알림 화면, 뒤로 가기, 탐색 두 번 검색이 동작한다", async ({ page }) => {
+test("네 탭을 오가고 홈 기본 진입과 내 것 화면, 뒤로 가기, 탐색 두 번 검색이 동작한다", async ({ page }) => {
   await page.goto("/");
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-  await expect(tabs.getByRole("button")).toHaveCount(5);
+  await expect(tabs.getByRole("button")).toHaveCount(4);
   await expect(tabs.locator("[data-phone-tab='home']")).toHaveAttribute("aria-current", "page");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.locator("[data-phone-pane='home']").getByRole("button", { name: "종목 검색", exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
-  await tabs.locator("[data-phone-tab='alerts']").click();
-  await expect(page).toHaveURL(/tab=alerts/);
-  await expect(tabs.locator("[data-phone-tab='alerts']")).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("[data-phone-pane='alerts']")).toContainText("받은 알림이 없습니다");
+  await tabs.locator("[data-phone-tab='me']").click();
+  await expect(page).toHaveURL(/tab=me/);
+  await expect(tabs.locator("[data-phone-tab='me']")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
 
   await page.goBack();
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();

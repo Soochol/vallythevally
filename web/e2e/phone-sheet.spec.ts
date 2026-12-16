@@ -127,7 +127,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "스크리너");
-    await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: "편집", exact: true }).click();
+    await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
 
     const screenDialog = page.getByRole("dialog", { name: "조건식 편집" });
     await expect(screenDialog).toBeVisible();
@@ -170,7 +170,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
 
     await page.goto("/?tab=explore");
     await openPhoneMoreItem(page, "스크리너");
-    await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: "편집", exact: true }).click();
+    await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
     const screenDialog = page.getByRole("dialog", { name: "조건식 편집" });
     await expect(screenDialog).toBeVisible();
     await expectInputsReadable(page);

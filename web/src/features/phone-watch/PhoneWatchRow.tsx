@@ -7,12 +7,11 @@ import { useSymbolInfo } from "../../api/queries";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { rowKey, type WatchRowRef } from "../../lib/watchlist";
-import { type PhoneShellTab } from "../../stores/selection";
 import { useWatchMicro } from "../../stores/watchMicro";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { BellIcon, GripIcon, MoreIcon } from "../../ui/icons";
+import { GripIcon, MoreIcon } from "../../ui/icons";
 import { DIRECTION_TEXT, listRowFill, PriceText, RateBadge, SymbolName } from "../list/listRow";
-import { type PhoneStockContext, usePhoneShellStore } from "../phone-shell";
+import type { PhoneStockContext } from "../phone-shell";
 import { ConsensusDots, type PhoneDensity, Sparkline } from "../phone-ui";
 import { useWatchRowLimit } from "../relay-limits/useWatchRowLimit";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
@@ -21,7 +20,7 @@ import { deriveWatchConsensus } from "./model";
 import { removePhoneWatchRow } from "./PhoneWatchRowMenu";
 import { usePhoneSparkline } from "./sparklineBook";
 
-const SWIPE_REVEAL_WIDTH = 136;
+const SWIPE_REVEAL_WIDTH = 68;
 const SWIPE_START_PX = 8;
 const SWIPE_OPEN_SNAP_PX = 40;
 const SWIPE_CLOSE_SNAP_PX = SWIPE_REVEAL_WIDTH - SWIPE_OPEN_SNAP_PX;
@@ -66,7 +65,6 @@ export interface PhoneWatchRowProps {
     symbol: string,
     options?: { readonly section?: string; readonly context?: PhoneStockContext },
   ) => void;
-  readonly onOpenTab: (tab: PhoneShellTab) => void;
   readonly onMoved: (row: WatchRowRef) => void;
   readonly onOpenMenu: (row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null) => void;
   readonly onPointerDragStart: (pointerId: number, clientY: number, row: WatchRowRef) => void;
@@ -97,7 +95,6 @@ function PhoneWatchRowFrame({
   dropBefore,
   dragging,
   onOpenStock,
-  onOpenTab,
   onMoved,
   onOpenMenu,
   onPointerDragStart,
@@ -264,12 +261,6 @@ function PhoneWatchRowFrame({
     });
   };
 
-  const openAlert = () => {
-    onSwipeOpen(null);
-    usePhoneShellStore.getState().setSymbol(code);
-    onOpenTab("alerts");
-  };
-
   const move = (step: -1 | 1) => {
     useWatchlistStore.getState().moveBy(list.id, row, step);
     onMoved(row);
@@ -303,16 +294,6 @@ function PhoneWatchRowFrame({
       <ViOnsetMark code={code} />
       {showSwipeActions && (
         <div className="phone-watch-swipe-actions">
-          <button
-            type="button"
-            data-swipe-alert=""
-            className="phone-watch-swipe-alert"
-            aria-label={`${name} 알림 걸기`}
-            onClick={openAlert}
-          >
-            <BellIcon size={16} />
-            <span>알림</span>
-          </button>
           <button
             type="button"
             data-swipe-remove=""

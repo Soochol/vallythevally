@@ -127,6 +127,7 @@ export interface UseScreenerLiveOptions {
 export interface ScreenerLiveHandle {
   phase: LivePhase;
   active: boolean;
+  follows(screen: Screen): boolean;
   start(screen: Screen): void;
   stop(): void;
 }
@@ -346,6 +347,8 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, jitter
     executePoll(nextScreen);
   }, [executePoll]);
 
+  const follows = useCallback((candidate: Screen) => isLiveActive(phaseRef.current) && targetRef.current?.key === screenKey(candidate), []);
+
   const screenId = screen?.id ?? null;
   const currentKey = screen ? screenKey(screen) : null;
 
@@ -420,12 +423,14 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, jitter
 
   useEffect(() => () => {
     seqRef.current += 1;
+    targetRef.current = null;
     clearScheduled();
   }, [clearScheduled]);
 
   return {
     phase,
     active: isLiveActive(phase),
+    follows,
     start,
     stop,
   };

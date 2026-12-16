@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 const SEEDED: Screen = { id: "seeded", name: "고가 60일 신고가", markets: ["kospi"], exclude: ["etf"], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] };
 
-const editButton = (page: Page) => panel(page).getByRole("button", { name: "편집", exact: true });
+const editButton = (page: Page) => panel(page).getByRole("button", { name: /^조건 \d+개 편집$/ });
 const nameField = (page: Page) => editorWindow(page).getByRole("textbox", { name: "조건식 이름", exact: true });
 const summary = (page: Page) => panel(page).locator("[data-screen-summary]");
 const resultRows = (page: Page) => panel(page).locator("tr[data-code]");
@@ -22,7 +22,7 @@ async function seed(scenario: Scenario, page: Page) {
   await expect(editButton(page)).toBeVisible();
 }
 
-test("패널은 조건 요약 줄 없이 머리만 보이고 편집 창은 패널 왼쪽에 떠서 패널을 눌러도 남으며 Esc로 닫으면 편집 버튼으로 돌아온다", async ({ scenario, page }, info) => {
+test("패널은 조건 요약 줄 없이 머리만 보이고 편집 창은 패널 왼쪽에 떠서 패널을 누르면 닫히고 Esc로 닫으면 편집 버튼으로 돌아온다", async ({ scenario, page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await seed(scenario, page);
@@ -35,7 +35,7 @@ test("패널은 조건 요약 줄 없이 머리만 보이고 편집 창은 패�
   await expect(editButton(page)).toHaveAttribute("aria-expanded", "true");
   await expect(editorWindow(page).getByRole("group", { name: "문장형 조건식" })).toBeVisible();
   await expect(nameField(page)).toHaveValue(SEEDED.name);
-  await expect(editorWindow(page).getByRole("list", { name: "조건" })).toContainText(/신고가\s*일봉\s*최근\s*20일\s*이내에\s*고가가\s*60일\s*최고인\s*봉이 있다/);
+  await expect(editorWindow(page).getByRole("list", { name: "조건" })).toContainText(/신고가\s*일봉\s*최근\s*20봉\s*이내에\s*고가가\s*60일\s*최고인\s*봉이 있다/);
   await expect(editorWindow(page).getByRole("group", { name: "대상 시장" }).getByRole("button", { name: "코스피", exact: true })).toHaveAttribute("aria-pressed", "true");
   const panelBox = (await panel(page).boundingBox())!;
   const windowBox = (await editorWindow(page).boundingBox())!;
@@ -45,6 +45,8 @@ test("패널은 조건 요약 줄 없이 머리만 보이고 편집 창은 패�
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("editor-window.png") });
 
   await panel(page).click({ position: { x: 4, y: 4 } });
+  await expect(editorWindow(page)).toHaveCount(0);
+  await editButton(page).click();
   await expect(editorWindow(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(editorWindow(page)).toHaveCount(0);
@@ -151,7 +153,7 @@ test("저장한 조건식이 없을 때 새 조건식을 누르면 편집 창이
 test.describe("자료가 있는 저장소", () => {
 
 
-  test("창을 연 채 창의 실행으로 결과를 받고 결과 행을 눌러 차트를 열어도 창이 남는다", async ({ scenario, page }, info) => {
+  test("창을 연 채 창의 실행으로 결과를 받고, 결과 행을 누르면 창이 닫히면서 차트가 열린다", async ({ scenario, page }, info) => {
     const layout = scenario.documents.layout();
     scenario.documents.saveLayout({
       ...layout,
@@ -164,21 +166,24 @@ test.describe("자료가 있는 저장소", () => {
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
     await editButton(page).click();
-    await editorWindow(page).getByRole("button", { name: "실행", exact: true }).click();
+    await editorWindow(page).press("Control+Enter");
     await expect(resultRows(page)).toHaveCount(4);
     await expect(editorWindow(page)).toBeVisible();
     const first = resultRows(page).first().getByRole("button");
     const name = await first.locator("b").innerText();
     await first.click();
+    await expect(editorWindow(page)).toHaveCount(0);
     await expect(first).toHaveAttribute("aria-current", "true");
     await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(`^칸 1: ${name}`));
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(chartOf(cell(page))).not.toHaveAttribute("data-bar-count", "0");
+    if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("editor-closed-with-results.png") });
+    await editButton(page).click();
     await expect(editorWindow(page)).toBeVisible();
-    if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("editor-with-results.png") });
-    await page.keyboard.press("Control+Enter");
-    await expect(resultRows(page)).toHaveCount(4);
-    await expect(editorWindow(page)).toBeVisible();
+    const columns = panel(page).getByRole("button", { name: "스크리너 열 설정" });
+    await columns.click();
+    await expect(editorWindow(page)).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "스크리너 열 설정" })).toBeVisible();
   });
 });
 
@@ -205,7 +210,7 @@ test("볼린저 조건 문장은 숫자에 기간과 배수 이름을 붙여 읽
   await page.goto("/?symbol=005930");
   await openScreener(page);
   await editButton(page).click();
-  await expectSentence(editorWindow(page), 1, "볼린저 밴드 일봉 최근 1일 이내에 볼린저 밴드(기간 20, 배수 2)의 상단 위로 벗어난 봉이 있다");
+  await expectSentence(editorWindow(page), 1, "볼린저 밴드 일봉 최근 1봉 이내에 볼린저 밴드(기간 20, 배수 2)의 상단 위로 벗어난 봉이 있다");
   await expect(numberToken(editorWindow(page), "조건 1 기간")).toHaveAttribute("title", "기간");
   await expect(numberToken(editorWindow(page), "조건 1 표준편차 배수")).toHaveAttribute("title", "표준편차 배수");
 });
@@ -243,7 +248,7 @@ test("문장 맨 앞 종류 낱말을 눌러 조건 종류를 바꾸고 줄 메�
   await expectKind(editorWindow(page), 1, "new_high");
   await chooseKind(editorWindow(page), 1, "rsi");
   await expectKind(editorWindow(page), 1, "rsi");
-  await expectSentence(editorWindow(page), 1, "RSI 일봉 최근 20일 이내에 RSI(14)가 범위 30 이하인 봉이 있다");
+  await expectSentence(editorWindow(page), 1, "RSI 일봉 최근 20봉 이내에 RSI(14)가 범위 30 이하인 봉이 있다");
   await editorWindow(page).getByRole("button", { name: "조건 1 메뉴", exact: true }).click();
   const menu = page.getByRole("menu", { name: "조건 1 메뉴", exact: true });
   await expect(menu.getByRole("menuitem")).toHaveText(["위로 옮기기", "아래로 옮기기", "복제", "조건 지우기"]);

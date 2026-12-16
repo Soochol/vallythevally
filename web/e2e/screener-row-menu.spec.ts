@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { allResult } from "./fixtures/screener";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./screener-harness";
-import { openScreener, panel, rowOf, rows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { openScreener, panel, rowOf, rows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 import { firstChart } from "./harness";
 
 const result = allResult();
@@ -31,7 +31,7 @@ test.beforeEach(async ({ scenario, screener, page }) => {
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
   await waitForUpdateToFinish(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page)).toHaveCount(result.rows.length);
 });
 

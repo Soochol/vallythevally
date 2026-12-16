@@ -207,7 +207,6 @@ test.describe("390×844 폰 셸", () => {
     seedScreener(scenario);
     const screener = await openPhoneScreener(page);
 
-    await screener.getByRole("button", { name: /실행/ }).click();
     const screenerColBtn = screener.getByRole("button", { name: "스크리너 열 설정", exact: true });
     await expect(screenerColBtn).toBeVisible();
     await screenerColBtn.click();
@@ -224,7 +223,7 @@ test.describe("390×844 폰 셸", () => {
     seedScreener(scenario);
     const screener = await openPhoneScreener(page);
 
-    await screener.getByRole("button", { name: "편집", exact: true }).click();
+    await screener.getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
     const screenDialog = page.getByRole("dialog", { name: "조건식 편집", exact: true });
     await expect(screenDialog).toBeVisible();
     await expectTouchTargets(page);
@@ -236,7 +235,7 @@ test.describe("390×844 폰 셸", () => {
     seedScreener(scenario);
     const screener = await openPhoneScreener(page);
 
-    await screener.getByRole("button", { name: "편집", exact: true }).click();
+    await screener.getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
     const screenDialog = page.getByRole("dialog", { name: "조건식 편집", exact: true });
     await expect(screenDialog).toBeVisible();
     await screenDialog.getByRole("button", { name: "삭제", exact: true }).click();

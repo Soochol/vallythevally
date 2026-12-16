@@ -89,19 +89,14 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
         ref={trigger}
         type="button"
         data-chart-control
-        className={`inline-flex h-[var(--ctl-s)] flex-none items-center gap-1 rounded-s px-2 text-xs font-[500] phone:h-11 phone:min-w-11 phone:justify-center phone:px-2 ${
-          open || customized
-            ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
-            : "text-text-2 hover:bg-[var(--hover)] hover:text-text"
-        }`}
-        title="스크리너 표시 열 설정"
+        className={`icon-btn flex-none phone:h-11 phone:w-11 ${open || customized ? "text-accent" : ""}`}
+        title="보일 열 고르기"
         aria-label="스크리너 열 설정"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
       >
-        <SlidersIcon size={12} />
-        <span>열</span>
+        <SlidersIcon size={14} />
       </button>
       {open && (
         <Popover

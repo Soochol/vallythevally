@@ -11,7 +11,6 @@ import {
   DEFAULT_SORT,
   EMPTY_REFETCH_STATUS,
   excludedInOrder,
-  excludedText,
   firstMinutePeriod,
   hasMinuteConditions,
   isBarCondition,
@@ -166,12 +165,6 @@ test("시장 칩은 저장 순서와 상관없이 코스피, 코스닥 순으로
   expect(marketsInOrder(["kosdaq", "kospi"])).toEqual(["kospi", "kosdaq"]);
   expect(marketsInOrder(["kosdaq"])).toEqual(["kosdaq"]);
   expect(marketsInOrder([])).toEqual([]);
-});
-
-test("빠진 종목 수는 상장 기간 부족, 이력 덜 참 순이고, 확인 안 됨은 있을 때만 붙는다", () => {
-  expect(excludedText({ listedTooShort: 14, historyShort: 1120, unconfirmed: 0 })).toBe("상장 기간 부족 14 · 이력 덜 참 1,120");
-  expect(excludedText({ listedTooShort: 0, historyShort: 0, unconfirmed: 0 })).toBe("상장 기간 부족 0 · 이력 덜 참 0");
-  expect(excludedText({ listedTooShort: 14, historyShort: 1120, unconfirmed: 1203 })).toBe("상장 기간 부족 14 · 이력 덜 참 1,120 · 확인 안 됨 1,203");
 });
 
 test("날짜는 기준과 같은 해면 연도를 빼고 요일을 붙인다", () => {
@@ -386,7 +379,6 @@ test("분봉 주기와 조건 문장·필요 봉 수·미수집 집계를 계산
   expect(conditionNeededBars({ kind: "new_high", period: "5m", recentBars: 3, field: "high", n: 60 })).toBe(62);
   expect(conditionNeededBars({ kind: "surge", period: "5m", recentBars: 1, field: "volume", n: 20, times: 3 })).toBe(21);
   expect(conditionNeededBars({ kind: "ichimoku", period: "5m", recentBars: 2, conversion: 9, base: 26, spanB: 52, displacement: 26, test: { kind: "cloud", side: "above" } })).toBe(78);
-  expect(excludedText({ listedTooShort: 1, historyShort: 2, unconfirmed: 0, minuteUncovered: 1360 })).toBe("상장 기간 부족 1 · 이력 덜 참 2 · 분봉 미수집 1,360");
   const mixed = screenOf([newHigh("D", "high", 60, 1), newHigh("15m", "close", 20, 2)]);
   expect(hasMinuteConditions(mixed)).toBe(true);
   expect(firstMinutePeriod(mixed)).toBe("15m");

@@ -16,7 +16,6 @@ import {
   phoneScreenRegistry,
   type PhoneScreenRegistry,
   type PhoneStockContext,
-  startDiscoveredObservers,
 } from "./registry";
 import { buildPhoneUrl, parsePhoneRoute, PHONE_TAB_META, PHONE_TABS, type PhoneScreenName, tabForContentPage } from "./routes";
 import { PhoneLiveProvider, usePhoneVisibility } from "./usePhoneVisibility";
@@ -65,7 +64,6 @@ export function PhoneShell({
   const location = useLocation();
   const navigate = useNavigate();
   const { visible, resumeCount } = usePhoneVisibility();
-  const unreadAlerts = usePhoneShellStore((state) => state.unreadAlerts);
   const phoneSymbol = usePhoneShellStore((state) => state.symbol);
   const lastTab = usePhoneShellStore((state) => state.lastTab);
   const screenerOpen = usePhoneShellStore((state) => state.screenerOpen);
@@ -87,13 +85,10 @@ export function PhoneShell({
     home: createRef<HTMLDivElement | null>(),
     watch: createRef<HTMLDivElement | null>(),
     explore: createRef<HTMLDivElement | null>(),
-    alerts: createRef<HTMLDivElement | null>(),
     me: createRef<HTMLDivElement | null>(),
   });
   const stockScrollRef = useRef<HTMLDivElement | null>(null);
   const flowScrollRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => startDiscoveredObservers(), []);
 
   useEffect(() => {
     if (!onWorkspace || route.kind !== "tab") return;
@@ -359,7 +354,6 @@ export function PhoneShell({
       {showBottomNav && (
         <PhoneBottomNav
           activeTab={activeNavTab}
-          unreadAlerts={unreadAlerts}
           onSelect={openTab}
           onRetap={retapTab}
         />

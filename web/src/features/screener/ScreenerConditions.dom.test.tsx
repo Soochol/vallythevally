@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { Condition } from "../../api/generated/Condition";
 import type { Screen } from "../../api/generated/Screen";
@@ -96,7 +96,7 @@ test("신고거래량·신고거래대금 조건 전환, 최근 기간 유지, 0
   const { client } = renderWithProviders(<ScreenerPanel id={null} />);
 
   await screen.findByText("주봉 신고가");
-  fireEvent.click(screen.getByRole("button", { name: "편집" }));
+  fireEvent.click(screen.getByRole("button", { name: /^조건 \d+개 편집$/ }));
   const editor = await screen.findByRole("region", { name: "조건식 편집" });
 
   fireEvent.click(within(editor).getByRole("button", { name: "조건 1 종류" }));
@@ -121,7 +121,7 @@ test("신고거래량·신고거래대금 조건 전환, 최근 기간 유지, 0
   client.clear();
 });
 
-test("프로그램 순매수와 신고가 조건식을 만들고 실행해 프로그램 열·열 설정·결과 내 검색을 검증한다", async () => {
+test("프로그램 순매수와 신고가 조건식을 만들고 실행해 프로그램 열·열 설정을 검증한다", async () => {
   const env = setupScreener([]);
   const { client } = renderWithProviders(<ScreenerPanel id={null} />);
 
@@ -142,7 +142,7 @@ test("프로그램 순매수와 신고가 조건식을 만들고 실행해 프�
   fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
   await waitFor(() => expect(env.getDoc().screens).toHaveLength(1));
 
-  fireEvent.click(within(editor).getAllByRole("button", { name: "실행" })[0]!);
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "조건 편집 창" }), { key: "Enter", ctrlKey: true });
   expect(await screen.findByText("가상교차급증")).toBeTruthy();
   expect(screen.getByText("+17.0억")).toBeTruthy();
 
@@ -151,12 +151,8 @@ test("프로그램 순매수와 신고가 조건식을 만들고 실행해 프�
   fireEvent.click(within(colDialog).getByRole("checkbox", { name: "거래대금" }));
   expect(screen.getByRole("columnheader", { name: "거래대금" })).toBeTruthy();
 
-  const filterInput = screen.getByRole("searchbox", { name: "결과 내 검색" });
-  fireEvent.change(filterInput, { target: { value: "없는종목" } });
-  expect(screen.getByText("필터 조건에 맞는 종목이 없습니다")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "필터 초기화" }));
-  expect(screen.getByText("가상교차급증")).toBeTruthy();
-  expect(env.runBodies).toHaveLength(1);
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "상승" })).toBeNull();
   client.clear();
 });
 
@@ -165,6 +161,7 @@ test("상태 조회 실패 시 오류 알림과 다시 시도 버튼을 보이�
     useServerModeStore.setState({ kind: mode });
     let failStatus = true;
     let statusCalls = 0;
+    let runCalls = 0;
     stubFetch(({ pathname }) => {
       if (pathname === "/api/screener/status") {
         statusCalls += 1;
@@ -172,6 +169,7 @@ test("상태 조회 실패 시 오류 알림과 다시 시도 버튼을 보이�
         return { body: STATUS };
       }
       if (pathname === "/api/screens") return { body: { revision: 1, screens: [WEEKLY_HIGH] } satisfies Screens };
+      if (pathname === "/api/screener/live") runCalls += 1;
       return { body: {} };
     });
 
@@ -181,14 +179,14 @@ test("상태 조회 실패 시 오류 알림과 다시 시도 버튼을 보이�
     expect(alert.textContent).toContain("저장소 점검 중");
     if (mode === "local") {
       await screen.findByText("주봉 신고가");
-      expect(screen.getByRole("button", { name: "실행" }).hasAttribute("disabled")).toBe(true);
+      expect(runCalls).toBe(0);
     }
 
     failStatus = false;
     fireEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
     await waitFor(() => expect(screen.queryByRole("alert", { name: "저장소 상태 오류" })).toBeNull());
     if (mode === "local") {
-      await waitFor(() => expect(screen.getByRole("button", { name: "실행" }).hasAttribute("disabled")).toBe(false));
+      await waitFor(() => expect(runCalls).toBe(1));
     }
     expect(statusCalls).toBeGreaterThanOrEqual(2);
     unmount();
@@ -196,7 +194,7 @@ test("상태 조회 실패 시 오류 알림과 다시 시도 버튼을 보이�
   }
 });
 
-test("공용 모드에서는 처음 받기·업데이트·전체 다시 받기 버튼이 모두 비활성화되고 update API를 호출하지 않는다", async () => {
+test("공용 모드에서는 처음 받기·업데이트 버튼이 모두 비활성화되고 update API를 호출하지 않는다", async () => {
   useServerModeStore.setState({ kind: "public" });
   let updateCalls = 0;
   let currentStatus: ScreenerStatus = { ...STATUS, lastDay: null, needDay: "2026-11-06" };
@@ -215,9 +213,6 @@ test("공용 모드에서는 처음 받기·업데이트·전체 다시 받기 �
   expect(firstFetchBtn.hasAttribute("disabled")).toBe(true);
   expect(firstFetchBtn.getAttribute("title")).toBe(PUBLIC_UPDATE_TOOLTIP);
 
-  fireEvent.click(screen.getByRole("button", { name: "스크리너 메뉴" }));
-  const fullReloadItem = await screen.findByRole("menuitem", { name: /전체 다시 받기/ });
-  expect(fullReloadItem.hasAttribute("disabled")).toBe(true);
   unmount();
   client.clear();
 
@@ -230,41 +225,66 @@ test("공용 모드에서는 처음 받기·업데이트·전체 다시 받기 �
   second.client.clear();
 });
 
-test("조건식 전환과 프리셋 적용 시 기본 주기 로컬 선택값이 이전 조건식에서 누수되지 않는다", async () => {
-  const dailyA: Screen = {
-    id: "daily-a",
-    name: "일봉 조건 A",
-    markets: [],
-    exclude: [],
-    conditions: [{ kind: "new_high", period: "D", recentBars: 1, field: "high", n: 60 }],
-  };
-  const dailyB: Screen = {
-    id: "daily-b",
-    name: "일봉 조건 B",
-    markets: [],
-    exclude: [],
-    conditions: [{ kind: "new_high", period: "D", recentBars: 1, field: "high", n: 20 }],
-  };
-  setupScreener([dailyA, dailyB]);
+test("더한 조건은 바로 앞 조건의 봉 주기를 따른다", async () => {
+  setupScreener([WEEKLY_HIGH]);
   const { client } = renderWithProviders(<ScreenerPanel id={null} />);
 
-  await screen.findByText("일봉 조건 A");
-  fireEvent.click(screen.getByRole("button", { name: "편집" }));
+  await screen.findByText("주봉 신고가");
+  fireEvent.click(screen.getByRole("button", { name: /^조건 \d+개 편집$/ }));
   const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "조건 추가" }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "조건 추가" })).getByRole("button", { name: "등락률" }));
+  expect(within(dialog).getByRole("combobox", { name: "조건 2 봉 주기" }).getAttribute("data-value")).toBe("W");
+  client.clear();
+});
 
-  fireEvent.click(within(dialog).getByRole("combobox", { name: "기본 주기" }));
-  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^5분봉/ }));
-  expect(within(dialog).getByRole("combobox", { name: "기본 주기" }).getAttribute("data-value")).toBe("5m");
+test("실행을 누르지 않아도 열 때와 조건식을 바꿀 때 찾고, 고친 조건은 편집 창을 닫으면 찾는다", async () => {
+  const daily: Screen = { ...WEEKLY_HIGH, id: "daily", name: "일봉 신고가", conditions: [{ kind: "new_high", period: "D", recentBars: 1, field: "high", n: 60 }] };
+  const env = setupScreener([WEEKLY_HIGH, daily]);
+  const { client } = renderWithProviders(<ScreenerPanel id={null} />);
+
+  await screen.findByText("가상교차급증");
+  expect(env.runBodies.map((body) => body.id)).toEqual([WEEKLY_HIGH.id]);
+  expect(screen.queryByText(/자동 갱신|초 전|장 마감/)).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
-  fireEvent.click(await screen.findByRole("menuitemradio", { name: "일봉 조건 B" }));
-  await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "기본 주기" }).getAttribute("data-value")).toBe("D"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "일봉 신고가" }));
+  await waitFor(() => expect(env.runBodies.map((body) => body.id)).toEqual([WEEKLY_HIGH.id, "daily"]));
 
-  fireEvent.click(within(dialog).getByRole("combobox", { name: "기본 주기" }));
-  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^5분봉/ }));
-  expect(within(dialog).getByRole("combobox", { name: "기본 주기" }).getAttribute("data-value")).toBe("5m");
+  fireEvent.click(screen.getByRole("button", { name: /^조건 \d+개 편집$/ }));
+  const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "코스닥" }));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  expect(env.runBodies).toHaveLength(2);
 
-  fireEvent.click(within(dialog).getByRole("button", { name: "60일 신고가" }));
-  await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "기본 주기" }).getAttribute("data-value")).toBe("D"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+  await waitFor(() => expect(env.runBodies).toHaveLength(3));
+  expect(env.runBodies[2]?.markets).toEqual(["kosdaq"]);
+  await waitFor(() => expect(screen.getByText("가상교차급증")).toBeTruthy());
+  client.clear();
+});
+
+test("편집 창을 고치지 않고 닫으면 다시 찾지 않는다", async () => {
+  const env = setupScreener([WEEKLY_HIGH]);
+  const { client } = renderWithProviders(<ScreenerPanel id={null} />);
+  await screen.findByText("가상교차급증");
+  fireEvent.click(screen.getByRole("button", { name: /^조건 \d+개 편집$/ }));
+  const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  expect(env.runBodies).toHaveLength(1);
+  client.clear();
+});
+
+test("장이 닫혀 쉬는 동안 새 자료가 들어오면 저절로 한 번 다시 찾는다", async () => {
+  const env = setupScreener([WEEKLY_HIGH]);
+  const { client } = renderWithProviders(<ScreenerPanel id={null} />);
+  await screen.findByText("가상교차급증");
+  expect(env.runBodies).toHaveLength(1);
+  act(() => useScreenerStore.getState().seeStatus({ ...STATUS, lastDay: "2026-11-09" }));
+  await waitFor(() => expect(env.runBodies).toHaveLength(2));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  expect(env.runBodies).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: /다시 실행/ })).toBeNull();
   client.clear();
 });

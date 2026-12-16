@@ -3,7 +3,7 @@ import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import { parseChartSettings } from "../src/chart/settings";
 import { readyStatus, resultRows } from "./fixtures/screener";
 import { cell, expect, test } from "./screener-harness";
-import { editor, openScreener, panel, results, rows, runButton, savedTo } from "./screener-page";
+import { editor, openScreener, panel, results, rows, savedTo, rerun } from "./screener-page";
 import { addCondition, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
 import { selectOption } from "./select-option";
 
@@ -117,7 +117,7 @@ test("호가 총잔량 조건 결과를 클릭하면 KRX 거래소와 총잔량(
   await page.goto("/");
   await openScreener(page);
 
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page)).toHaveCount(1);
   await expect(results(page).locator("[data-quote-watermark]")).toContainText("호가 기준 09:54까지");
 

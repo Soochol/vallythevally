@@ -74,6 +74,37 @@ const QUOTE_WALL_TESTS = optionsOf<QuoteWallTest>(QUOTE_WALL_TEST_LABEL, ["fresh
 const QUOTE_TOTALS_MODES = optionsOf<QuoteTotalsMode>(QUOTE_TOTALS_MODE_LABEL, ["buy_dominant", "sell_dominant", "to_buy", "to_sell"]);
 
 export const CHOICE_LABEL: Record<KindChoice, string> = { ...KIND_LABEL, volume_high: NEW_HIGH_NAME.volume, traded_value_high: NEW_HIGH_NAME.traded_value, traded_value_rank: RANK_LABEL.traded_value, volume_rank: RANK_LABEL.volume, gain_rank: RANK_LABEL.gain, loss_rank: RANK_LABEL.loss };
+export const CHOICE_HINT: Record<KindChoice, string> = {
+  traded_value_rank: "오늘 거래대금 상위",
+  volume_rank: "오늘 거래량 상위",
+  gain_rank: "오늘 많이 오른 종목",
+  loss_rank: "오늘 많이 내린 종목",
+  rank: "오늘 순위",
+  new_high: "기간 안에서 가장 높음",
+  new_low: "기간 안에서 가장 낮음",
+  value_range: "가격·거래량·거래대금의 범위",
+  change: "며칠 전보다 오르내린 폭",
+  near_extreme: "최고가·최저가에 가까움",
+  volume_high: "기간 안에서 가장 많은 거래량",
+  volume_pivot_breakout: "거래량 터진 봉의 고가를 넘음",
+  traded_value_high: "기간 안에서 가장 큰 거래대금",
+  surge: "평소 평균의 몇 배로 늘어남",
+  volume_percent: "직전 봉과 견준 거래량",
+  ma_position: "이동평균선 위 또는 아래",
+  ma_alignment: "정배열 또는 역배열",
+  ma_cross: "골든크로스 또는 데드크로스",
+  rsi: "30 아래 침체, 70 위 과열",
+  macd: "추세가 바뀌는 자리",
+  stochastic: "최근 고저 사이에서 지금 위치",
+  bollinger: "밴드를 벗어나거나 돌파",
+  ichimoku: "구름 위·아래, 전환선 교차",
+  program_net_buy: "프로그램이 사고판 금액의 차이",
+  whale_net_buy: "큰손이 사고판 금액의 차이",
+  vi_triggered: "급등락으로 거래가 멈춘 횟수",
+  quote_wall: "큰 호가에 닿거나 돌파",
+  quote_totals: "매수·매도 잔량 가운데 많은 쪽",
+  market_cap: "회사 크기",
+};
 const VALUE_FIELDS: Partial<Record<KindChoice, Options<BarField>>> = { new_high: PRICE_FIELDS, new_low: BAR_FIELDS };
 
 const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}`>, string> = {
@@ -191,7 +222,9 @@ export function NumberBox({ ui, field, value, onChange }: NumberProps) {
   const periodOptions = isMinuteOnlyKind(ui.kind)
     ? MINUTE_PERIOD_SELECT_OPTIONS
     : PERIOD_SELECT_OPTIONS;
-  return <NumberToken label={`${ui.label} ${name}`} meaning={periodic ? `${name} (${UNIT[period]} 단위 봉 개수)` : name} value={value} error={error} describedBy={error ? `${ui.base}-${field}-error` : undefined} presets={values(period)} period={periodic ? period : undefined} periodOptions={periodOptions}
+  const recent = field === "recentBars";
+  const unit = recent ? "봉" : periodic ? UNIT[period] : "";
+  return <NumberToken label={`${ui.label} ${name}`} meaning={recent ? "최근 봉 수. 1봉은 최신 봉입니다" : periodic ? `${name} (${unit} 단위 봉 개수)` : name} unit={unit} value={value} error={error} describedBy={error ? `${ui.base}-${field}-error` : undefined} presets={values(period)} period={periodic ? period : undefined} periodOptions={periodOptions}
     onChange={(next, nextPeriod) => { if (periodic && nextPeriod) ui.numberPeriod.apply(field, next, nextPeriod); else onChange(next); }} />;
 }
 

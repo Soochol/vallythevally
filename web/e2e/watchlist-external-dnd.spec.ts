@@ -6,7 +6,7 @@ import { allResult } from "./fixtures/screener";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./screener-harness";
 import { firstChart } from "./harness";
-import { rowOf as screenerRowOf, rows as screenerRows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { rowOf as screenerRowOf, rows as screenerRows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 
 const TRADE_AMOUNT: Ranking = {
   kind: "tradeAmount",
@@ -172,7 +172,7 @@ test("스크리너 결과 행의 종목명에서 관심종목 그룹과 차트�
   await page.goto("/");
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
   await waitForUpdateToFinish(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(screenerRows(page)).toHaveCount(result.rows.length);
 
   await screenerRowOf(page, second!.symbol).getByRole("button").dragTo(watchGroupHead(page, "관찰"));

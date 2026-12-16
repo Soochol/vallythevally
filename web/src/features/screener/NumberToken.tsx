@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
-import { CALENDAR_PERIODS, MINUTE_PERIODS, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
+import { CALENDAR_PERIODS, MINUTE_PERIODS, MINUTE_RETENTION, PERIOD_NAME } from "../../lib/screener";
 import { Select, type SelectOption } from "../menu/Select";
 import { Popover } from "../../ui/Popover";
 
 interface Props {
   label: string;
   meaning: string;
+  unit: string;
   value: string;
   error?: string;
   describedBy?: string;
@@ -35,7 +36,7 @@ export const PERIOD_SELECT_OPTIONS: readonly SelectOption<ScreenPeriod>[] = [
   })),
 ];
 
-export function NumberToken({ label, meaning, value, error, describedBy, presets, period, periodOptions = PERIOD_SELECT_OPTIONS, onChange }: Props) {
+export function NumberToken({ label, meaning, unit, value, error, describedBy, presets, period, periodOptions = PERIOD_SELECT_OPTIONS, onChange }: Props) {
   const token = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -65,7 +66,7 @@ export function NumberToken({ label, meaning, value, error, describedBy, presets
     <Popover anchor={input} placement="bottom" focus={false} restoreFocus={false} role="dialog" aria-label={`${label} 자주 쓰는 값`} onClose={(reason) => settle(reason === "escape" ? null : draft, reason === "escape")} className="p-2">
       <div ref={pop} className="flex flex-col gap-2">
       {period && <Select label="봉 주기" value={period} options={periodOptions} className="ui-field px-2" onChange={(next) => settle(draft, true, next)} />}
-      {presets.length > 0 && <div className="flex flex-wrap gap-1">{presets.map((preset) => <button key={preset} type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => settle(preset, true)}>{preset}{period ? UNIT[period] : ""}</button>)}</div>}
+      {presets.length > 0 && <div className="flex flex-wrap gap-1">{presets.map((preset) => <button key={preset} type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => settle(preset, true)}>{preset}{unit}</button>)}</div>}
       <p className="text-xs text-text-2">Enter 적용 · Esc 취소</p>
       </div>
     </Popover>

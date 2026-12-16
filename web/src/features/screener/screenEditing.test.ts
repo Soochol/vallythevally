@@ -87,7 +87,7 @@ function fakeRunner() {
       const next = failure;
       failure = null;
       if (next?.reject) throw new Error(next.message);
-      runs = { ...runs, [screen.id]: next ? { kind: "failed", screen, key, shown: null, error: new ApiRequestError("internal", next.message) } : { kind: "done", screen, key, result, storeVersion: 0 } };
+      runs = { ...runs, [screen.id]: next ? { kind: "failed", screen, key, shown: null, error: new ApiRequestError("internal", next.message) } : { kind: "done", screen, key, result } };
     },
   };
   return {

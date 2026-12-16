@@ -3,7 +3,7 @@ import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { readyStatus } from "./fixtures/screener";
 import { cell, expect, test, type Scenario, pollSaved } from "./screener-harness";
-import { openDataStorageSettings, openScreener, panel, results, rows, runButton, storageSection } from "./screener-page";
+import { openDataStorageSettings, openScreener, panel, results, rows, storageSection, rerun } from "./screener-page";
 
 const NOT_CONNECTED = { status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움에 연결하지 않았습니다", reason: "not_connected", retryAt: null, manualActionRequired: false } } };
 const statusBar = (page: Page) => page.locator("footer.status-bar");
@@ -70,7 +70,7 @@ test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 
   await openScreener(page);
   await expect(panel(page).getByText(/^저장된 일봉 \d\d\/\d\d까지/)).toBeVisible();
   await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
-  await runButton(page).click();
+  await rerun(page);
   await expect(results(page)).toHaveAttribute("aria-busy", "false");
   await expect(rows(page).first()).toBeVisible();
 

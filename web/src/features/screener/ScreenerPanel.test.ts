@@ -79,19 +79,19 @@ async function editorMarkup(editing: boolean, invalid = false) {
   const { entries, chosen } = screenEditing.view();
   if (!chosen) throw new Error("문장 편집기에 보일 조건식이 있어야 합니다");
   const client = new QueryClient();
-  const editor = createElement(SentenceEditor, { screenEditing, chosen, entries, blocked: false, blockedHint: true, menu: () => null, editing, onEditingChange: () => {}, onRun: () => {} });
+  const editor = createElement(SentenceEditor, { screenEditing, chosen, entries, blocked: false, blockedHint: true, panelItems: [], summary: null, tools: null, editing, onEditingChange: () => {}, onRun: () => {} });
   const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client }, editor));
   client.clear();
   return markup;
 }
 
-test("패널은 조건 요약 줄 없이 실행·편집만 보이고 문장 편집은 편집 창에서 연다", async () => {
+test("패널은 조건 요약 줄 없이 편집만 보이고 문장 편집은 편집 창에서 연다", async () => {
   const closed = await editorMarkup(false);
   expect(closed).not.toContain("data-screen-summary");
   expect(closed).not.toContain("조건 1개:");
   expect(closed).not.toContain(">저장<");
   expect(closed).toContain('aria-haspopup="dialog" aria-expanded="false"');
-  expect(closed).toContain('aria-keyshortcuts="Control+Enter Meta+Enter"');
+  expect(closed).toContain('aria-label="조건 1개 편집"');
   expect(closed).not.toContain('aria-label="문장형 조건식"');
   expect(closed).not.toContain('aria-label="조건 편집 창"');
   const open = await editorMarkup(true);
@@ -99,7 +99,6 @@ test("패널은 조건 요약 줄 없이 실행·편집만 보이고 문장 편�
   expect(open).toContain('aria-label="조건식 이름"');
   expect(open).toContain('aria-label="문장형 조건식"');
   expect(open).toContain('aria-keyshortcuts="Control+S Meta+S"');
-  expect(open).toContain("닫아도 편집 내용은 남습니다");
   expect(open).toContain('aria-haspopup="dialog" aria-expanded="true"');
   expect([...open.matchAll(/>저장</g)]).toHaveLength(1);
 });

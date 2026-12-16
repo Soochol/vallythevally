@@ -123,7 +123,6 @@ test("새 조건식은 조건 없이 열리고 마지막 줄을 빼며, 빈 조�
   fireEvent.click(await screen.findByRole("button", { name: "새 조건식" }));
   const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
   expect(within(dialog).getByText(NO_CONDITIONS)).toBeTruthy();
-  expect(dialog.textContent).toContain("모든 조건 충족 · 0/10줄");
 
   fireEvent.click(within(dialog).getByRole("button", { name: "조건 추가" }));
   const picker = await screen.findByRole("dialog", { name: "조건 추가" });
@@ -136,7 +135,6 @@ test("새 조건식은 조건 없이 열리고 마지막 줄을 빼며, 빈 조�
   fireEvent.click(within(dialog).getByRole("button", { name: "조건 1 메뉴" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "조건 지우기" }));
   expect(within(dialog).getByText(NO_CONDITIONS)).toBeTruthy();
-  expect(dialog.textContent).toContain("0/10줄");
 
   fireEvent.change(within(dialog).getByRole("textbox", { name: "조건식 이름" }), { target: { value: SCREEN_NAME } });
   await act(async () => {
@@ -152,22 +150,19 @@ test("새 조건식은 조건 없이 열리고 마지막 줄을 빼며, 빈 조�
   const panel = screen.getByRole("complementary", { name: "스크리너" });
   expect(within(panel).getByRole("button", { name: "조건식 고르기" }).textContent).toContain(SCREEN_NAME);
 
-  await act(async () => {
-    fireEvent.click(within(panel).getByRole("button", { name: "실행" }));
-  });
   await waitFor(() => {
-    expect(panel.textContent).toContain("대상 10종목 · 빠짐: 상장 기간 부족 0 · 이력 덜 참 0");
+    expect(panel.textContent).toContain("10종목");
   });
   for (const [, name] of EVERY_STOCK) {
     expect(within(panel).getByText(name)).toBeTruthy();
   }
 
-  fireEvent.click(within(panel).getByRole("button", { name: "편집" }));
+  fireEvent.click(within(panel).getByRole("button", { name: /^조건 \d+개 편집$/ }));
   const editDialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
   expect(within(editDialog).getByText(NO_CONDITIONS)).toBeTruthy();
 
   fireEvent.click(within(within(editDialog).getByRole("group", { name: "대상 시장" })).getByRole("button", { name: "코스닥" }));
-  fireEvent.click(within(editDialog).getByRole("button", { name: "상태 제외 추가" }));
+  fireEvent.click(within(editDialog).getByRole("button", { name: "제외 추가" }));
   fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "관리종목" }));
   await act(async () => {
     fireEvent.click(within(editDialog).getByRole("button", { name: "저장" }));
@@ -182,9 +177,9 @@ test("새 조건식은 조건 없이 열리고 마지막 줄을 빼며, 빈 조�
   await waitFor(() => {
     expect(within(reloadedPanel).getByRole("button", { name: "조건식 고르기" }).textContent).toContain(SCREEN_NAME);
   });
-  fireEvent.click(within(reloadedPanel).getByRole("button", { name: "편집" }));
+  fireEvent.click(within(reloadedPanel).getByRole("button", { name: /^조건 \d+개 편집$/ }));
   const reopenedDialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
   expect(within(reopenedDialog).getByText(NO_CONDITIONS)).toBeTruthy();
   expect(within(within(reopenedDialog).getByRole("group", { name: "대상 시장" })).getByRole("button", { name: "코스닥" }).getAttribute("aria-pressed")).toBe("true");
-  expect(within(within(reopenedDialog).getByRole("group", { name: "상태 제외" })).getByRole("button", { name: "관리종목 제외 해제" })).toBeTruthy();
+  expect(within(within(reopenedDialog).getByRole("group", { name: "제외" })).getByRole("button", { name: "관리종목 제외 해제" })).toBeTruthy();
 });

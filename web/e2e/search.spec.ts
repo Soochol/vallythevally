@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Locator } from "@playwright/test";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
-import { panel, rows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { panel, rows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 import { activateWindow, barTimes, canvasWindow, cell, chartOf, dragTowardPast, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 
 test("초성으로 찾은 종목을 열고 과거로 끌면 과거 봉이 앞에 붙는다", async ({ page }) => {
@@ -258,7 +258,7 @@ test.describe("검색에서 스크리너 실행", () => {
     await expect(rows(page)).toHaveCount(4);
     await expect.poll(() => rows(page).evaluateAll((elements) => elements.map((element) => element.getAttribute("data-code")))).toEqual(expectedSymbols);
     const directRun = page.waitForResponse((response) => response.url().endsWith("/api/screener/live") && response.ok());
-    await runButton(page).click();
+    await rerun(page);
     const directPayload: { result: ScreenerResult | null } = await (await directRun).json();
     expect(directPayload.result).toMatchObject({ asOf: "2026-11-06", missingSummary: 0 });
     expect(directPayload.result?.rows).toEqual(commandResult.rows);

@@ -20,7 +20,7 @@ const SLICE_SIZE = 4;
 
 const SLICES: readonly { readonly name: string; readonly screens: readonly ScreenId[] }[] = [
   { name: "종목·홈·탐색·수급", screens: ["stock", "home", "explore", "flow"] },
-  { name: "알림·내것·지표·관심종목", screens: ["alerts", "me", "indicator-add", "watchlist"] },
+  { name: "내것·지표·관심종목", screens: ["me", "indicator-add", "watchlist"] },
   { name: "관심편집·스크리너·검색·설정", screens: ["watchlist-edit", "screener", "search", "system-settings"] },
 ];
 
@@ -49,10 +49,6 @@ async function openScreen(page: Page, screen: ScreenId) {
     case "flow":
       await page.goto("/?screen=flow");
       await expect(page.locator("[data-phone-pane='flow']")).toBeVisible();
-      return;
-    case "alerts":
-      await page.goto("/?tab=alerts");
-      await expect(page.locator("[data-phone-pane='alerts']")).toBeVisible();
       return;
     case "me":
       await page.goto("/?tab=me");
@@ -97,7 +93,7 @@ async function openScreen(page: Page, screen: ScreenId) {
 
 test.use(PHONE);
 
-test("터치 대상 그룹 목록이 12개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
+test("터치 대상 그룹 목록이 11개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
   for (const slice of SLICES) {
     expect(slice.screens.length).toBeLessThanOrEqual(SLICE_SIZE);
   }
@@ -148,14 +144,14 @@ test("검색 대화상자에서 별 단추가 보이고 44px 이상이며 키보
   expect(starMetrics.opacity).toBe(1);
 });
 
-test("스크리너 빈 상태가 휴대폰 문구를 보인다", async ({ page, scenario }) => {
+test("스크리너를 열면 저절로 찾은 결과가 보이고 키보드 안내는 보이지 않는다", async ({ page, scenario }) => {
   screenerScenario(scenario, { status: readyStatus() });
   const existing = scenario.documents.screens();
   scenario.documents.saveScreens({
     revision: existing.revision + 1,
     screens: [
       {
-        id: "scr-empty-test",
+        id: "scr-auto-test",
         name: "기본 식",
         markets: ["kospi", "kosdaq"],
         exclude: [],
@@ -166,7 +162,7 @@ test("스크리너 빈 상태가 휴대폰 문구를 보인다", async ({ page, 
   await page.goto("/");
   await openPhoneMoreItem(page, "스크리너");
   const screener = page.locator("aside[aria-label='스크리너']");
-  await expect(screener).toContainText("행을 누르면 차트에서 엽니다");
+  await expect(screener.locator("[data-result-summary]")).toHaveText("4종목");
   await expect(screener).not.toContainText("↑↓");
 });
 

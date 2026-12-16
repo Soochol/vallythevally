@@ -66,11 +66,6 @@ test("관심종목 줄은 세로 스크롤을 방해하지 않고 왼쪽 밀기�
   await expect(firstRow.locator("[data-swipe-remove]")).toHaveCount(0);
 
   await dispatchPointerDrag(surface, -72, 2);
-  const alertBtn = firstRow.getByRole("button", { name: "삼성전자 알림 걸기", exact: true });
-  await expect(alertBtn).toBeVisible();
-  const alertBox = (await alertBtn.boundingBox())!;
-  expect(alertBox.width).toBeGreaterThanOrEqual(44);
-  expect(alertBox.height).toBeGreaterThanOrEqual(52);
   const removeBtn = firstRow.getByRole("button", { name: "삼성전자 빼기", exact: true });
   await expect(removeBtn).toBeVisible();
   const box = (await removeBtn.boundingBox())!;
