@@ -15,7 +15,8 @@ import { resetReplayStores, tickReplayStateOf } from "../../test/replayFixtures"
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { PlaybackMode, ReplayEngine } from "../../replay/replayEngine";
 import type { ReplaySession } from "../../replay/replayModel";
-import { registerPhoneSurface } from "../surface/surfacePort";
+import { registerPhoneChart, registerPhoneSurface } from "../surface/surfacePort";
+import { ChartReplayBar } from "./ChartReplayBar";
 import { scopeKeyOfChart } from "./scope";
 import { TickReplayHost } from "./TickReplayHost";
 
@@ -29,8 +30,16 @@ function makeFakeEngine() {
   const stepSec = vi.fn<(delta: number) => void>();
   const setMode = vi.fn<(mode: PlaybackMode) => void>();
   const dispose = vi.fn();
+  const seekSec = vi.fn<(sec: number) => void>();
+  const frame = { cursorMs: (9 * 3600 + 2 * 60) * 1_000, playing: false, buffering: false, inGap: false, singlePrice: false };
   const engine = {
     togglePlay,
+    seekSec,
+    getFrame: () => frame,
+    subscribeFrame: (listener: (f: typeof frame) => void) => {
+      listener(frame);
+      return () => {};
+    },
     stepTick,
     stepSec,
     setMode,
@@ -43,13 +52,13 @@ function makeFakeEngine() {
       loadedSpanCount: 1,
     }),
   } as unknown as ReplayEngine;
-  return { engine, togglePlay, stepTick, stepSec, setMode, dispose };
+  return { engine, togglePlay, stepTick, stepSec, setMode, dispose, seekSec };
 }
 
-function stubReplayApis() {
+function stubReplayApis(covered: [number, number][] = [[540, 545]], available = true) {
   return stubFetch((call) => {
     if (call.pathname === "/api/book-replay/access") {
-      return { body: { available: true } };
+      return { body: { available } };
     }
     if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/days`) {
       return { body: { symbol: SYMBOL, days: [DATE] } };
@@ -63,7 +72,7 @@ function stubReplayApis() {
           resolution: "tick",
           spanMinutes: 5,
           previousClose: 70_000,
-          covered: [[540, 545]],
+          covered,
           gapsMs: [],
           spans: [],
           minutes: [],
@@ -627,6 +636,135 @@ describe("TickReplayHost 그룹별 키보드 라우팅", () => {
     } finally {
       view.unmount();
       view.client.clear();
+    }
+  });
+});
+
+describe("TickReplayHost 스페이스 규칙", () => {
+  function setPausedControl(fake: ReturnType<typeof startActiveReplayWithFakeEngine>, activeSecond: number, playing: boolean) {
+    act(() => {
+      useReplayStore.getState().setControl(fake.key, fake.runId, {
+        playing,
+        buffering: false,
+        mode: { kind: "time", speed: 1, skipIdleMs: null },
+        activeSecond,
+        loadedSpanCount: 1,
+      });
+    });
+  }
+
+  async function waitForMeta(view: ReturnType<typeof renderWithProviders>) {
+    await waitFor(() => {
+      const queries = view.client.getQueryCache().getAll();
+      expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("meta"))).toBe(true);
+    });
+  }
+
+  test("틱 복기가 멈춘 채 수집 끊김 시각이면 Space가 재생을 시작하지 않고 재생 중이면 멈춘다", async () => {
+    stubReplayApis([[540, 544], [550, 560]], false);
+    const chart = prepareWorkspaceLayout();
+    const fake = startActiveReplayWithFakeEngine(chart.id);
+    setPausedControl(fake, 9 * 3600 + 7 * 60, false);
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <ChartReplayBar replayKey={fake.key} />
+        <div data-testid="canvas-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      await waitForMeta(view);
+      await waitFor(() => expect((screen.getByTestId("tick-replay-play") as HTMLButtonElement).disabled).toBe(true));
+      fireEvent.keyDown(screen.getByTestId("canvas-area"), { key: " " });
+      expect(fake.togglePlay).not.toHaveBeenCalled();
+
+      setPausedControl(fake, 9 * 3600 + 7 * 60, true);
+      fireEvent.keyDown(screen.getByTestId("canvas-area"), { key: " " });
+      expect(fake.togglePlay).toHaveBeenCalledTimes(1);
+
+      setPausedControl(fake, 9 * 3600 + 2 * 60, false);
+      fireEvent.keyDown(screen.getByTestId("canvas-area"), { key: " " });
+      expect(fake.togglePlay).toHaveBeenCalledTimes(2);
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("타임라인을 눌러도 포커스를 가져가지 않아 이어서 Space는 재생, 오른쪽 화살표는 한 틱 이동이다", async () => {
+    stubReplayApis();
+    const chart = prepareWorkspaceLayout();
+    const fake = startActiveReplayWithFakeEngine(chart.id);
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <ChartReplayBar replayKey={fake.key} />
+      </>,
+    );
+    try {
+      const timeline = await screen.findByTestId("tick-replay-scrubber");
+      timeline.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 20, width: 400, height: 20, x: 0, y: 0, toJSON: () => ({}) });
+      expect(fireEvent.pointerDown(timeline, { clientX: 100, button: 0, pointerId: 1 })).toBe(false);
+      expect(fireEvent.mouseDown(timeline, { button: 0 })).toBe(false);
+      expect(fake.seekSec).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).not.toBe(timeline);
+
+      const target = document.activeElement ?? document.body;
+      expect(fireEvent.keyDown(target, { key: " " })).toBe(false);
+      expect(fake.togglePlay).toHaveBeenCalledTimes(1);
+      expect(fireEvent.keyDown(target, { key: "ArrowRight" })).toBe(false);
+      expect(fake.stepTick).toHaveBeenCalledWith(1);
+      expect(fake.stepSec).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("휴대폰 탐색 복기의 Space는 예전 규칙대로 봉 시작에서 수집일이면 끊김과 상관없이 틱 재생을 시작한다", async () => {
+    stubReplayApis([[540, 544], [550, 560]]);
+    const phoneCell = windowId("phone-chart");
+    const unregisterSurface = registerPhoneSurface({ openStock: vi.fn(), openScreener: vi.fn() });
+    const unregisterChart = registerPhoneChart({
+      snapshot: { cellId: phoneCell, symbol: SYMBOL, period: "5m", scale: "normal" },
+      setPeriod: vi.fn(),
+      setScale: vi.fn(),
+      openIndicators: vi.fn(),
+    });
+    const barStart = Date.parse("2026-11-25T09:05:00+09:00") / 1000;
+    useReplayStore.getState().open("phone", phoneCell, SYMBOL);
+    useReplayStore.getState().point("phone", {
+      symbol: SYMBOL,
+      bar: { start: barStart, end: barStart + 300, period: "5m" },
+      close: 71_000,
+    });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div data-testid="phone-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      await waitFor(() => {
+        const queries = view.client.getQueryCache().getAll();
+        expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("days"))).toBe(true);
+      });
+      await waitFor(() => {
+        expect(fireEvent.keyDown(screen.getByTestId("phone-area"), { key: " " })).toBe(false);
+        expect(tickReplayStateOf("phone").kind).toBe("tick");
+      });
+      const state = tickReplayStateOf("phone");
+      if (state.kind === "tick") {
+        expect(state.target).toEqual({ date: DATE, start: { kind: "atSec", sec: 9 * 3600 + 5 * 60 }, autoPlay: true });
+      }
+    } finally {
+      view.unmount();
+      view.client.clear();
+      unregisterChart();
+      unregisterSurface();
     }
   });
 });

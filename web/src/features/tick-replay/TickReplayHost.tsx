@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useBookReplayAvailable } from "../../api/bookReplay";
+import { bookReplayMetaKey, useBookReplayAvailable } from "../../api/bookReplay";
+import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
 import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { resolveHistoryEdge } from "../../lib/historyEdge";
@@ -26,7 +28,9 @@ import { useReplayData } from "../replay-core/useReplayData";
 import { useIsPhoneSurface } from "../surface/surfacePort";
 import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
 import { planPhoneReplayLifetime, planReplayLifetime, scopeKeyOfChart } from "./scope";
+import { gapAt } from "./replayTimeline";
 import { useChartReplayModel } from "./useChartReplayModel";
+import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
 const OPEN_OVERLAY_SELECTOR = '[role="menu"], [role="dialog"], [role="alertdialog"]';
 const SPACE_INTERACTIVE_SELECTOR =
@@ -279,24 +283,29 @@ function PhoneExploreRestore() {
   return null;
 }
 
-function ExploreSpaceStart({
-  replayKey,
-  startRef,
-}: {
-  readonly replayKey: ReplayScopeKey;
-  readonly startRef: { current: (() => boolean) | null };
-}) {
+type SpaceStartRef = { current: (() => void) | null };
+
+function ChartSpaceAction({ replayKey, startRef }: { readonly replayKey: ReplayScopeKey; readonly startRef: SpaceStartRef }) {
   const model = useChartReplayModel(replayKey);
   const canPlay = model?.canPlay ?? false;
   const play = model?.play;
-  startRef.current = () => {
-    if (!canPlay || play === undefined) return false;
-    play();
-    return true;
+  const action = () => {
+    if (canPlay && play !== undefined) play();
   };
+  startRef.current = action;
   useEffect(() => () => {
-    startRef.current = null;
-  }, [startRef]);
+    if (startRef.current === action) startRef.current = null;
+  });
+  return null;
+}
+
+function PhoneExploreSpaceAction({ startRef }: { readonly startRef: SpaceStartRef }) {
+  const target = useExploreReplayTarget(true);
+  const action = target.startTick;
+  startRef.current = action;
+  useEffect(() => () => {
+    if (startRef.current === action) startRef.current = null;
+  });
   return null;
 }
 
@@ -306,10 +315,11 @@ function ReplayKeyboard() {
   const layout = useLayoutStore((s) => s.layout);
   const phone = useIsPhoneSurface();
   const key = scopeKeyOfChart(layout, activeCell, phone);
-  const exploring = useReplayStore((s) => s.replays.get(key)?.phase.kind === "explore");
+  const phase = useReplayStore((s) => s.replays.get(key)?.phase.kind ?? null);
+  const queryClient = useQueryClient();
   const keyRef = useRef(key);
   keyRef.current = key;
-  const exploreStartRef = useRef<(() => boolean) | null>(null);
+  const spaceStartRef: SpaceStartRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!onWorkspace) return;
@@ -324,23 +334,32 @@ function ReplayKeyboard() {
         return;
       }
       if (handleSharedReplayPrefKey(event, replayKey)) return;
-      if (replay.phase.kind === "explore") {
-        if (event.key === " ") {
-          if (isInteractiveTarget(event.target, SPACE_INTERACTIVE_SELECTOR)) return;
-          const start = exploreStartRef.current;
-          if (start === null) return;
-          event.preventDefault();
-          start();
-        }
-        return;
-      }
-      const engine = replay.phase.engine;
-      if (!engine) return;
       if (event.key === " ") {
         if (isInteractiveTarget(event.target, SPACE_INTERACTIVE_SELECTOR)) return;
+        if (replayKey === PHONE_SCOPE_KEY && replay.phase.kind === "tick") {
+          if (replay.phase.engine === null) return;
+          event.preventDefault();
+          replay.phase.engine.togglePlay();
+          return;
+        }
+        if (replay.phase.kind === "tick") {
+          const { engine, control, target } = replay.phase;
+          if (engine === null) return;
+          event.preventDefault();
+          const meta = queryClient.getQueryData<BookReplayMeta>(bookReplayMetaKey(replay.symbol, target.date));
+          if (control.playing || gapAt(meta, control.activeSecond) === null) engine.togglePlay();
+          return;
+        }
+        const act = spaceStartRef.current;
+        if (act === null) return;
         event.preventDefault();
-        engine.togglePlay();
-      } else if (event.key === "ArrowLeft") {
+        act();
+        return;
+      }
+      if (replay.phase.kind === "explore") return;
+      const engine = replay.phase.engine;
+      if (!engine) return;
+      if (event.key === "ArrowLeft") {
         if (isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return;
         event.preventDefault();
         if (event.shiftKey) engine.stepSec(-10);
@@ -356,7 +375,9 @@ function ReplayKeyboard() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onWorkspace]);
 
-  return exploring ? <ExploreSpaceStart key={key} replayKey={key} startRef={exploreStartRef} /> : null;
+  if (phase !== "explore") return null;
+  if (key === PHONE_SCOPE_KEY) return <PhoneExploreSpaceAction key={key} startRef={spaceStartRef} />;
+  return <ChartSpaceAction key={key} replayKey={key} startRef={spaceStartRef} />;
 }
 
 export function TickReplayHost() {

@@ -70,9 +70,11 @@ export function bookReplaySpanUrl(code: SymbolCode, date: string, startMinute: n
   return `/api/symbols/${encodeURIComponent(code)}/book-replay/span?date=${encodeURIComponent(date)}&startMinute=${startMinute}`;
 }
 
+export const bookReplayMetaKey = (code: SymbolCode, date: string | null) => ["book-replay", "meta", code, date] as const;
+
 export function useBookReplayMeta(code: SymbolCode, date: string | null, options: { readonly enabled: boolean; readonly isToday?: boolean }) {
   return useQuery({
-    queryKey: ["book-replay", "meta", code, date],
+    queryKey: bookReplayMetaKey(code, date),
     queryFn: ({ signal }) => getJson<BookReplayMeta>(`/api/symbols/${encodeURIComponent(code)}/book-replay/meta?date=${date}`, signal),
     enabled: options.enabled && date !== null,
     staleTime: options.isToday ? TODAY_REFETCH_MS : Infinity,

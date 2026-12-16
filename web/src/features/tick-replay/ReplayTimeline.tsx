@@ -87,9 +87,9 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
+    event.preventDefault();
     draggingRef.current = true;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    event.currentTarget.focus({ preventScroll: true });
     model.pickRatio(ratioOf(event));
   };
 
@@ -147,6 +147,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
       aria-valuetext={currentSec === null ? undefined : formatReplayClock(currentSec, false)}
       data-testid="tick-replay-scrubber"
       onPointerDown={onPointerDown}
+      onMouseDown={(event) => event.preventDefault()}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
