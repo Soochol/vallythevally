@@ -34,22 +34,36 @@ function parseSessions(raw: unknown): StoredSessions | null {
   return parsed.pre === undefined && parsed.post === undefined ? null : parsed;
 }
 
-function readStorage(): void {
-  loaded = true;
+function readStored(): Map<string, StoredSessions> {
+  const stored = new Map<string, StoredSessions>();
   const storage = deviceStorage();
-  if (storage === null) return;
+  if (storage === null) return stored;
   let parsed: unknown;
   try {
     const text = storage.getItem(STORAGE_KEY);
-    if (text === null) return;
+    if (text === null) return stored;
     parsed = JSON.parse(text);
   } catch {
-    return;
+    return stored;
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return stored;
   for (const [code, value] of Object.entries(parsed)) {
     const sessions = parseSessions(value);
-    if (sessions !== null && !memory.has(code)) memory.set(code, sessions);
+    if (sessions !== null) stored.set(code, sessions);
+  }
+  return stored;
+}
+
+function absorbStorage(): void {
+  loaded = true;
+  for (const [code, theirs] of readStored()) {
+    const merged: { -readonly [S in AfterHoursSession]?: AfterHoursTotals } = { ...memory.get(code) };
+    for (const session of SESSIONS) {
+      const candidate = theirs[session];
+      const own = merged[session];
+      if (candidate !== undefined && (own === undefined || candidate.t > own.t)) merged[session] = candidate;
+    }
+    memory.set(code, merged);
   }
 }
 
@@ -65,10 +79,16 @@ function writeStorage(): void {
 export function recordAfterHours(code: SymbolCode, totals: AfterHoursTotals): void {
   const session = afterHoursClockSession(totals.t);
   if (session === null) return;
-  if (!loaded) readStorage();
+  if (!loaded) absorbStorage();
+  const known = memory.get(code)?.[session];
+  if (known !== undefined && (known.t > totals.t || (known.t === totals.t && known.askQty === totals.askQty && known.bidQty === totals.bidQty))) return;
+  absorbStorage();
   const existing = memory.get(code);
   const previous = existing?.[session];
-  if (previous !== undefined && (previous.t > totals.t || (previous.t === totals.t && previous.askQty === totals.askQty && previous.bidQty === totals.bidQty))) return;
+  if (previous !== undefined && previous.t >= totals.t) {
+    writeStorage();
+    return;
+  }
   memory.delete(code);
   memory.set(code, { ...existing, [session]: { t: totals.t, askQty: totals.askQty, bidQty: totals.bidQty } });
   while (memory.size > MAX_ENTRIES) {
@@ -80,7 +100,7 @@ export function recordAfterHours(code: SymbolCode, totals: AfterHoursTotals): vo
 }
 
 export function readAfterHours(code: SymbolCode, session: AfterHoursSession): AfterHoursTotals | null {
-  if (!loaded) readStorage();
+  if (!loaded) absorbStorage();
   return memory.get(code)?.[session] ?? null;
 }
 

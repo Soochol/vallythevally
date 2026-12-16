@@ -81,6 +81,20 @@ describe("afterHoursCache", () => {
     expect(readAfterHours("069500", "pre")).toBeNull();
   });
 
+  it("다른 탭이 저장한 값을 덮지 않고 종목·구간마다 더 늦은 값으로 합쳐 쓴다", () => {
+    recordAfterHours("069500", { t: at("2026-11-18", "08:36:00"), askQty: 1, bidQty: 1 });
+    backing.store.set("tikk.afterHours.v1", JSON.stringify({
+      "069500": { pre: { t: at("2026-11-18", "08:40:30"), askQty: 100, bidQty: 5 } },
+      "005930": { post: { t: at("2026-11-17", "15:59:10"), askQty: 7, bidQty: 9 } },
+    }));
+    recordAfterHours("069500", { t: at("2026-11-18", "15:45:00"), askQty: 3, bidQty: 4 });
+    const written = JSON.parse(backing.store.get("tikk.afterHours.v1")!);
+    expect(Object.keys(written).sort()).toEqual(["005930", "069500"]);
+    expect(written["069500"].pre).toEqual({ t: at("2026-11-18", "08:40:30"), askQty: 100, bidQty: 5 });
+    expect(written["069500"].post).toEqual({ t: at("2026-11-18", "15:45:00"), askQty: 3, bidQty: 4 });
+    expect(readAfterHours("005930", "post")).toEqual({ t: at("2026-11-17", "15:59:10"), askQty: 7, bidQty: 9 });
+  });
+
   it("종목 수가 상한을 넘으면 가장 오래 안 쓴 종목부터 버린다", () => {
     for (let index = 0; index < 70; index++) {
       recordAfterHours(String(100_000 + index), { t: at("2026-11-18", "08:35:00"), askQty: index, bidQty: 0 });
