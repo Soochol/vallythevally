@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
@@ -236,12 +236,12 @@ test("비밀번호 오입력·취소 시 GET /v1/vault-blob을 재요청하지 �
     await waitFor(() => expect(vault.sent.filter((m) => m.type === "sync_open")).toHaveLength(2));
     vault.deliver({ type: "failed", id: vault.sent.at(-1)!.id, code: "reset_requested", status: { keys: 0, brokers: [], connected: false } });
 
-    const resetModal = await screen.findByRole("alertdialog", { name: "서버 저장을 초기화합니다" });
-    fireEvent.click(screen.getByRole("button", { name: "서버 저장 초기화" }));
+    const resetModal = await screen.findByRole("alertdialog", { name: "서버 저장을 초기화할까요?" });
+    fireEvent.click(within(resetModal).getByRole("button", { name: "초기화" }));
     await waitFor(() => expect(resetModal.textContent).toContain("다른 기기가 막 올려서 지우지 못했습니다"));
     expect(deleteVersions).toEqual([2, 5]);
 
-    fireEvent.click(screen.getByRole("button", { name: "서버 저장 초기화" }));
+    fireEvent.click(within(resetModal).getByRole("button", { name: "초기화" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(deleteVersions).toEqual([2, 5, 5]);
 
@@ -311,7 +311,7 @@ test("SyncResetDialog에서 Escape를 누르면 부모 PublicSystemSettings가 �
   }
   const { client } = renderWithProviders(<Host />);
 
-  const resetDialog = screen.getByRole("alertdialog", { name: "서버 저장을 초기화합니다" });
+  const resetDialog = screen.getByRole("alertdialog", { name: "서버 저장을 초기화할까요?" });
   expect(resetDialog.textContent).toContain("오류 테스트");
   fireEvent.keyDown(resetDialog, { key: "Escape" });
   expect(screen.queryByRole("alertdialog")).toBeNull();

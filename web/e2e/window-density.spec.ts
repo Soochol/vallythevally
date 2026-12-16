@@ -576,7 +576,7 @@ test.describe("390×844 폰 셸 세그먼트 44px 터치 타깃 회귀(F2)", () 
   test("폰 시스템 설정 화면 탭의 색상 모드 그림(다크·화이트)이 폭·높이 44px 이상이다", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "일반 · 화면 설정");
+    await openPhoneMoreItem(page, "화면 설정");
     const dlg = page.getByRole("dialog", { name: "시스템 설정" });
     await expect(dlg).toBeVisible();
     for (const name of ["다크", "화이트"]) {

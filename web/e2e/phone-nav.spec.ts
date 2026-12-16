@@ -92,7 +92,7 @@ test("공개 모드에서도 내 것 탭에 계정 카드와 설정이 있고 �
   await expect(mePane).toBeVisible();
   await expect(mePane.getByRole("region", { name: "계정" })).toBeVisible();
   await expect(mePane.getByRole("button", { name: "계정 설정", exact: true })).toBeVisible();
-  await expect(mePane.getByRole("button", { name: "일반 · 화면 설정", exact: true })).toBeVisible();
+  await expect(mePane.getByRole("button", { name: "화면 설정", exact: true })).toBeVisible();
 
   await page.goto("/?screen=stock");
   await page.getByRole("button", { name: "종목 더 보기", exact: true }).click();

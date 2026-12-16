@@ -75,7 +75,7 @@ function LadderLine({ sample, side }: { sample: LadderSample; side: "ask" | "bid
   return (
     <div className="mw-lr" data-specimen-row="ladder" data-side={side} style={{ gridTemplateColumns: LADDER_COLUMNS }}>
       {side === "ask" ? quantity : <div className="mw-qty" data-side="ask" />}
-      <span className={`text-center font-[500] ${DIRECTION_TEXT[side === "ask" ? "up" : "down"]}`}>{sample.price}</span>
+      <span className={`text-center font-[500] ${DIRECTION_TEXT.up}`}>{sample.price}</span>
       {side === "bid" ? quantity : <div className="mw-qty" data-side="bid" />}
     </div>
   );

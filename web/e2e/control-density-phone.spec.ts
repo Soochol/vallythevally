@@ -159,7 +159,7 @@ test.describe("390×844 폰 셸", () => {
     await openPhoneWithMicro(page, "/?tab=me");
     await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
 
-    await openPhoneMoreItem(page, "일반 · 화면 설정");
+    await openPhoneMoreItem(page, "화면 설정");
     await expect(settingsDialog(page)).toBeVisible();
     const resetBtn = settingsDialog(page).getByRole("button", { name: "처음 값", exact: true });
     await expect(resetBtn).toBeEnabled();

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { AccountStatus } from "../api/accountTypes";
 import { useAccountStore } from "../stores/account";
@@ -32,13 +32,14 @@ test("계정을 바꾸면 그 계정의 판 번호와 다른 기기 알림만 �
   renderWithProviders(<VaultSyncControls client={client} signer={signer} ready onStatus={() => {}} />);
   await waitFor(() => expect(screen.getByTestId("vault-sync-status").textContent).toBe("저장됨 · v3"));
   expect(screen.getByRole("button", { name: "다시 저장" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "이 기기로 불러오기" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "서버 저장 삭제" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "불러오기" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "초기화…" })).toBeTruthy();
   expect((await screen.findByTestId("vault-sync-other-device")).textContent).toContain("암호화된 키를 불러왔습니다.");
   sessionAccount = "acct-b";
   act(() => useAccountStore.setState({ status: signedIn("acct-b") }));
   await waitFor(() => expect(screen.getByRole("button", { name: "서버에 저장" }).hasAttribute("disabled")).toBe(false));
-  expect(screen.getByRole("button", { name: "저장된 키 불러오기" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "불러오기" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "초기화…" })).toBeNull();
   expect(screen.getByTestId("vault-sync-status").textContent).toBe("미사용");
   expect(screen.queryByTestId("vault-sync-other-device")).toBeNull();
   sessionAccount = null;
@@ -46,7 +47,7 @@ test("계정을 바꾸면 그 계정의 판 번호와 다른 기기 알림만 �
   await waitFor(() => expect(screen.getByRole("button", { name: "서버에 저장" }).hasAttribute("disabled")).toBe(true));
 });
 
-test("삭제가 두 번 충돌하면 최신 버전을 기억하고, 삭제한 뒤에는 다른 기기 알림을 지운다", async () => {
+test("초기화가 두 번 충돌하면 최신 버전을 기억하고, 초기화한 뒤에는 다른 기기 알림을 지운다", async () => {
   rememberVersion("acct-a", 3);
   const deletes: number[] = [];
   stubFetch((call) => {
@@ -61,8 +62,9 @@ test("삭제가 두 번 충돌하면 최신 버전을 기억하고, 삭제한 �
   });
   renderWithProviders(<VaultSyncControls client={client} signer={signer} ready onStatus={() => {}} />);
   await screen.findByTestId("vault-sync-other-device");
-  fireEvent.click(screen.getByRole("button", { name: "서버 저장 삭제" }));
-  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "초기화…" }));
+  fireEvent.click(within(screen.getByRole("alertdialog", { name: "서버 저장을 초기화할까요?" })).getByRole("button", { name: "초기화" }));
+  await within(screen.getByRole("alertdialog")).findByRole("alert");
   expect(deletes).toEqual([3, 7]);
   expect(screen.getByTestId("vault-sync-status").textContent).toBe("저장됨 · v11");
   deletes.length = 0;
@@ -74,9 +76,29 @@ test("삭제가 두 번 충돌하면 최신 버전을 기억하고, 삭제한 �
     }
     return undefined;
   });
-  fireEvent.click(screen.getByRole("button", { name: "서버 저장 삭제" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "초기화" }));
   await waitFor(() => expect(screen.getByTestId("vault-sync-status").textContent).toBe("미사용"));
-  expect(await screen.findByText("서버 저장을 삭제했습니다.")).toBeTruthy();
+  expect(await screen.findByText(/서버 저장을 초기화했습니다/)).toBeTruthy();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(deletes).toEqual([11]);
   expect(screen.queryByTestId("vault-sync-other-device")).toBeNull();
+});
+
+test("연결 그림은 저장 기록이 없으면 끊긴 선, 저장돼 있으면 이어진 선과 저장됨을 보이고 서버 저장 초기화 확인창은 사라지는 것과 남는 것을 말한다", async () => {
+  stubFetch((call) => (call.pathname === "/v1/session" ? session() : call.pathname === "/v1/audit" ? { body: { records: [], cursor: 0, more: false, headSeq: 0, headHash: "" } } : undefined));
+  const { container } = renderWithProviders(<VaultSyncControls client={client} signer={signer} ready onStatus={() => {}} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "서버에 저장" }).hasAttribute("disabled")).toBe(false));
+  expect([...container.querySelectorAll(".bk-flow-line")].map((line) => line.hasAttribute("data-linked"))).toEqual([false, false]);
+  expect(screen.getByText("저장 기록 없음")).toBeTruthy();
+  rememberVersion("acct-a", 3);
+  const again = renderWithProviders(<VaultSyncControls client={client} signer={signer} ready onStatus={() => {}} />);
+  await waitFor(() => expect(within(again.container).getByTestId("vault-sync-status").textContent).toBe("저장됨 · v3"));
+  expect([...again.container.querySelectorAll(".bk-flow-line")].map((line) => line.hasAttribute("data-linked"))).toEqual([true, true]);
+  fireEvent.click(within(again.container).getByRole("button", { name: "초기화…" }));
+  const dialog = screen.getByRole("alertdialog", { name: "서버 저장을 초기화할까요?" });
+  expect(within(dialog).getByRole("heading", { name: "사라지는 것" })).toBeTruthy();
+  expect(within(dialog).getByRole("heading", { name: "남는 것" })).toBeTruthy();
+  expect(within(dialog).getByText("되돌릴 수 없습니다.")).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 });

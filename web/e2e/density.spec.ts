@@ -298,7 +298,7 @@ test.describe("360px 모바일 폭", () => {
     seed(scenario);
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "일반 · 화면 설정");
+    await openPhoneMoreItem(page, "화면 설정");
     await expect(densitySlider(page)).toBeVisible();
     await expect(densityReadout(page)).toBeVisible();
     await setDensity(page, "max");

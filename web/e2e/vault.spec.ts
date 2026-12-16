@@ -104,7 +104,7 @@ async function saveKey(page: Page, label: string, appKey = APP_KEY, secret = SEC
 }
 
 async function openSyncDialog(page: Page) {
-  await page.getByTestId("direct-head-actions").getByRole("button", { name: "다른 기기에서도 쓰기" }).click();
+  await page.getByTestId("direct-broker-links").getByRole("button", { name: /^다른 기기에서도 쓰기/ }).click();
   await expect(page.getByRole("heading", { name: "다른 기기에서도 쓰기", level: 2 })).toBeVisible();
 }
 
@@ -234,7 +234,7 @@ test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암
   expect(everything).not.toContain(password);
   expect(gateway.blobRequests.map((request) => request.body).join("")).not.toMatch(/SYNTH-SECRET|SYNTH-APPKEY/);
 
-  await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
+  await sync.getByRole("button", { name: "불러오기", exact: true }).click();
   await expect(frame.getByRole("heading", { name: "저장된 키 불러오기" })).toBeVisible();
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(`${password}-틀림`);
   await clickVaultButton(page, "sync", "풀어서 되살리기", { waitHidden: true });
@@ -242,14 +242,15 @@ test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암
   const afterWrong = gateway.blobRequests.length;
   expect(gateway.blobRequests.at(-1)!.method).toBe("GET");
 
-  await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
+  await sync.getByRole("button", { name: "불러오기", exact: true }).click();
   await expect(frame.getByRole("heading", { name: "저장된 키 불러오기" })).toBeVisible();
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await clickVaultButton(page, "sync", "풀어서 되살리기", { waitHidden: true });
   await expect(frame.getByRole("heading", { name: "저장된 키 불러오기" })).toBeHidden();
   expect(gateway.blobRequests.slice(afterWrong).map((request) => request.method)).toEqual(["GET"]);
 
-  await sync.getByRole("button", { name: "서버 저장 삭제" }).click();
+  await sync.getByRole("button", { name: "초기화…" }).click();
+  await page.getByRole("alertdialog", { name: "서버 저장을 초기화할까요?" }).getByRole("button", { name: "초기화", exact: true }).click();
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("미사용");
   expect(gateway.blob).toBeNull();
 });
@@ -367,14 +368,14 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await clickVaultButton(page, "sync", "암호화해 올리기", { waitHidden: true });
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
 
-  await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
+  await sync.getByRole("button", { name: "불러오기", exact: true }).click();
   await expect(frame.getByRole("heading", { name: "저장된 키 불러오기" })).toBeVisible();
   await clickVaultButton(page, "sync", /서버 저장 초기화/, { waitHidden: true });
-  const resetDialog = page.getByRole("alertdialog", { name: "서버 저장을 초기화합니다" });
+  const resetDialog = page.getByRole("alertdialog", { name: "서버 저장을 초기화할까요?" });
   await expect(resetDialog).toBeVisible();
   await expect(resetDialog).toContainText("남는 것");
   await expect(resetDialog).toContainText("사라지는 것");
-  await resetDialog.getByRole("button", { name: "서버 저장 초기화" }).click();
+  await resetDialog.getByRole("button", { name: "초기화", exact: true }).click();
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("미사용");
   expect(gateway.blob).toBeNull();
 });

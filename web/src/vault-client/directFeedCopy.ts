@@ -8,9 +8,6 @@ export const OWNER_TITLE = "이 키를 어디서 쓸까요";
 export const OWNER_GENERIC_TEXT = "이 키를 다른 곳에서 쓰고 있습니다";
 export const OWNER_TAKEN_OVER_TEXT = "다른 곳에서 이 키를 가져가 이 기기에서는 쓰지 않습니다";
 export const OWNER_TAKEOVER_ACTION = "여기로 가져오기";
-export const OWNER_KEEP_OFF_ACTION = "이 기기는 이 키 쓰지 않기";
-export const OWNER_CLOSE_ACTION = "닫기";
-export const OWNER_LATER_HINT = "닫으면 이 키는 꺼진 채 실시간을 중계로 받습니다";
 
 export const IP_CARD_TITLE = "이 PC에서는 직접 연결할 수 없습니다";
 export const IP_CARD_TEXT = "이 PC에서는 직접 연결할 수 없습니다. 이 PC의 IP를 등록하면 모든 키에 적용됩니다";
@@ -38,9 +35,7 @@ export const NO_ACCOUNT_TITLE = "연결된 계좌가 없습니다";
 export const CONNECT_ACCOUNT_ACTION = "계좌 연결";
 export const LOADING_TEXT = "불러오는 중";
 export const ENGINE_UNAVAILABLE_TEXT = "이 브라우저에서 직접 연결을 시작하지 못했습니다.";
-export const FIX_ACTION = "해결";
 export const APP_ORDER_TEXT = "주문은 앱에서";
-export const ROW_OK_TEXT = "연결됨";
 export const ROW_PROBLEM_TEXT = {
   off: "쓰지 않음",
   ip: "IP 등록 필요",
@@ -53,8 +48,40 @@ export const KEY_MANAGE_ACTION = "키 교체 · 삭제";
 export const ACCOUNT_SHOW_ACTION = "계좌번호 보이기";
 export const ACCOUNT_HIDE_ACTION = "계좌번호 가리기";
 export const SYNC_ACTION = "다른 기기에서도 쓰기";
-export const IP_MENU_ACTION = "이 PC IP 확인";
 export const IP_DETAIL_TITLE = "이 PC의 IP";
+export const SEATS_FIGURE_TITLE = "쓸 수 있는 실시간 자리";
+export const SEATS_FIGURE_HINT = `키 하나에 ${SEATS_PER_KEY}개씩 늘어납니다`;
+export const LANE_RELAY_LABEL = "tikk 중계";
+export const LANE_BROWSER_LABEL = "이 브라우저";
+export const LANE_APP_LABEL = "이 앱";
+export const KEYS_SECTION_TITLE = "키";
+export const REVEAL_SHOW_ACTION = "보이기";
+export const REVEAL_HIDE_ACTION = "가리기";
+export const ACCOUNT_UNKNOWN_TEXT = "계좌번호 확인 전";
+export const IP_LINK_HINT = "증권사 포털에 등록해야 직접 연결됩니다";
+export const IP_UNCHECKED_TEXT = "확인 전";
+export const SYNC_LINK_HINT = "키를 암호화해 서버에 둡니다";
+export const SYNC_SAVED_TEXT = "저장됨";
+export const IP_FIGURE_LABEL = "이 PC의 공인 IP";
+export const IP_COPY_ACTION = "복사";
+export const IP_COPIED_TEXT = "복사됨";
+export const IP_RECHECK_ACTION = "다시 확인";
+export const IP_PORTAL_TITLE = "증권사 포털에 등록";
+export const IP_PORTAL_HINT = "허용 IP 목록에 더합니다. 다른 PC에서 쓰려면 그 PC의 IP도 더합니다";
+export const IP_RECONNECT_TITLE = "다시 연결";
+export const IP_RECONNECT_HINT = "등록한 뒤 누르면 모든 키를 다시 연결합니다";
+export const PORTAL_OPEN_ACTION = "포털 열기";
+export const ADD_STEP_ISSUE = "포털에서 앱키 발급";
+export const ADD_STEP_IP = "이 PC의 IP 등록";
+export const ADD_STEP_PASTE = "아래에 붙여넣기";
+export const KEY_REPLACED_TOAST = "키를 바꿨습니다";
+export const KEY_REMOVED_TOAST = "키를 삭제했습니다";
+export const ACCOUNT_CONNECTED_TOAST = "계좌를 연결했습니다";
+export const ipNoticeText = `${IP_CHECK_NOTICE}. 키는 보내지 않습니다`;
+export const laneDirectLabel = (brokerName: string): string => `${brokerName} 직접`;
+export const laneSeatsText = (seats: number): string => `실시간 자리 ${seats}개`;
+export const laneLimitText = (limit: number): string => `실시간 ${limit}건까지`;
+export const portalLabel = (brokerName: string, among: number): string => (among > 1 ? `${brokerName} 포털` : PORTAL_OPEN_ACTION);
 export const CLOSE_ACTION = "닫기";
 
 export const seatTotal = (keys: number): number => SEATS_PER_KEY * keys;
@@ -92,11 +119,13 @@ export function ownerText(owner: KeyOwner, detail: OwnerDetail | null): string {
 }
 
 export const DIRECT_TEXTS: readonly string[] = [
-  OWNER_TITLE, OWNER_GENERIC_TEXT, OWNER_TAKEN_OVER_TEXT, OWNER_TAKEOVER_ACTION, OWNER_KEEP_OFF_ACTION, OWNER_CLOSE_ACTION, OWNER_LATER_HINT,
-  IP_CARD_TITLE, IP_CARD_TEXT, IP_GUIDE_TEXT, IP_CHECK_NOTICE, IP_CHECK_ACTION, IP_CHECK_FAILED_TEXT, IP_RECONNECT_ACTION,
+  OWNER_TITLE, OWNER_GENERIC_TEXT, OWNER_TAKEN_OVER_TEXT, OWNER_TAKEOVER_ACTION,  IP_CARD_TITLE, IP_CARD_TEXT, IP_GUIDE_TEXT, IP_CHECK_NOTICE, IP_CHECK_ACTION, IP_CHECK_FAILED_TEXT, IP_RECONNECT_ACTION,
   SEAT_OVERFLOW_ADVICE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_USE_SWITCH_LABEL,
-  NO_ACCOUNT_TITLE, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, FIX_ACTION, APP_ORDER_TEXT, ROW_OK_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
-  KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, SYNC_ACTION, IP_MENU_ACTION, IP_DETAIL_TITLE, CLOSE_ACTION,
+  NO_ACCOUNT_TITLE, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, APP_ORDER_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
+  KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, SYNC_ACTION, IP_DETAIL_TITLE, CLOSE_ACTION,
+  SEATS_FIGURE_TITLE, SEATS_FIGURE_HINT, LANE_RELAY_LABEL, LANE_BROWSER_LABEL, LANE_APP_LABEL, KEYS_SECTION_TITLE, REVEAL_SHOW_ACTION, REVEAL_HIDE_ACTION, ACCOUNT_UNKNOWN_TEXT,
+  IP_LINK_HINT, IP_UNCHECKED_TEXT, SYNC_LINK_HINT, SYNC_SAVED_TEXT, IP_FIGURE_LABEL, IP_COPY_ACTION, IP_COPIED_TEXT, IP_RECHECK_ACTION, IP_PORTAL_TITLE, IP_PORTAL_HINT, IP_RECONNECT_TITLE, IP_RECONNECT_HINT, PORTAL_OPEN_ACTION,
+  ADD_STEP_ISSUE, ADD_STEP_IP, ADD_STEP_PASTE, KEY_REPLACED_TOAST, KEY_REMOVED_TOAST, ACCOUNT_CONNECTED_TOAST, ipNoticeText, laneSeatsText(SEATS_PER_KEY), laneLimitText(40),
   seatChipText(2), seatOverflowText(2), seatUsageText(3, 2, 1),
   watchlistCapToast(SEATS_PER_KEY),
   watchlistOverCapNotice(SEATS_PER_KEY),

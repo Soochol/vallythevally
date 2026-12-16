@@ -167,7 +167,7 @@ test("공개 모드에서는 계좌 요청이 0건이고 중립 빈 화면과 �
 
   await expect(mePane.getByRole("region", { name: "계정" })).toBeVisible();
   await expect(mePane.getByRole("button", { name: "계정 설정", exact: true })).toBeVisible();
-  await expect(mePane.getByRole("button", { name: "일반 · 화면 설정", exact: true })).toBeVisible();
+  await expect(mePane.getByRole("button", { name: "화면 설정", exact: true })).toBeVisible();
 
   const statusText = await mePane.getByTestId("phone-me-status").innerText();
   expect(statusText).not.toMatch(FORBIDDEN_CONNECTION_PATTERN);

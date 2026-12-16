@@ -1,12 +1,11 @@
 import type { Page } from "@playwright/test";
 import { marketLayout, seedVaultKeys, showDirectMeta, test, CODE, PUBLIC_SESSION } from "./fixtures/direct-app";
-import { waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
-const headAction = (page: Page, name: string) => page.getByTestId("direct-head-actions").getByRole("button", { name });
+const brokerLink = (page: Page, name: RegExp) => page.getByTestId("direct-broker-links").getByRole("button", { name });
 const backButton = (page: Page, menu: string) => dialog(page).getByRole("button", { name: `${menu}로 돌아가기` });
 
 async function expectDetail(page: Page, title: string) {
@@ -33,19 +32,19 @@ test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며
   const box = (await dialog(page).boundingBox())!;
   expect([Math.round(box.width), Math.round(box.height)]).toEqual([940, 584]);
 
-  await headAction(page, "이 PC IP 확인").click();
+  await brokerLink(page, /^이 PC의 IP/).click();
   await expectDetail(page, "이 PC의 IP");
   await expect(dialog(page).getByRole("button", { name: "IP 확인", exact: true })).toBeVisible();
   await backButton(page, "증권사 · 계좌").click();
   await expectBrokerMenu(page);
-  await expect(headAction(page, "이 PC IP 확인")).toBeFocused();
+  await expect(brokerLink(page, /^이 PC의 IP/)).toBeFocused();
 
-  await headAction(page, "다른 기기에서도 쓰기").click();
+  await brokerLink(page, /^다른 기기에서도 쓰기/).click();
   await expectDetail(page, "다른 기기에서도 쓰기");
   await expect(dialog(page).getByTestId("vault-sync")).toBeVisible();
   await page.keyboard.press("Escape");
   await expectBrokerMenu(page);
-  await expect(headAction(page, "다른 기기에서도 쓰기")).toBeFocused();
+  await expect(brokerLink(page, /^다른 기기에서도 쓰기/)).toBeFocused();
 
   const manage = page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` });
   await manage.click();
@@ -64,7 +63,7 @@ test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며
   await expect(dialog(page).getByRole("heading", { name: "계좌 연결" })).toHaveCount(0);
 
   await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
-  await headAction(page, "이 PC IP 확인").click();
+  await brokerLink(page, /^이 PC의 IP/).click();
   await expectDetail(page, "이 PC의 IP");
   await dialog(page).getByRole("button", { name: "닫기" }).first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -11,20 +11,21 @@ export type VaultDetailView = { readonly kind: "add" } | { readonly kind: "key";
 interface VaultDetailFrameProps {
   readonly vault: VaultLocation;
   readonly view: VaultDetailView;
-  readonly onKeyChanged?: () => void;
+  readonly onKeySaved?: () => void;
+  readonly onKeyRemoved?: () => void;
 }
 
-export function VaultDetailFrame({ vault, view, onKeyChanged }: VaultDetailFrameProps) {
-  const { frameRef, client, status, setStatus, failed, promptOpen, heightPx } = useVaultFrame(vault.origin, { onKeySaved: onKeyChanged, onKeyRemoved: onKeyChanged });
+export function VaultDetailFrame({ vault, view, onKeySaved, onKeyRemoved }: VaultDetailFrameProps) {
+  const { frameRef, client, status, setStatus, failed, promptOpen, heightPx } = useVaultFrame(vault.origin, { onKeySaved, onKeyRemoved });
   const signer = useMemo(() => browserDeviceSigner(), []);
   const ready = status !== null;
   const keyId = view.kind === "key" ? view.key : null;
 
   useEffect(() => {
     if (!ready) return;
-    const request = view.kind === "key" ? { type: "view" as const, view: "key" as const, key: view.key } : { type: "view" as const, view: view.kind };
+    const request = keyId !== null ? ({ type: "view", view: "key", key: keyId } as const) : view.kind === "sync" ? ({ type: "view", view: "sync" } as const) : ({ type: "view", view: "add" } as const);
     void client.request(request).catch(() => undefined);
-  }, [client, keyId, ready, view.kind]);
+  }, [keyId, client, ready, view.kind]);
 
   const frameShown = view.kind !== "sync" || promptOpen || failed;
   return (
