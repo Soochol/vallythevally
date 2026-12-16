@@ -5,7 +5,6 @@ import type { EngineMarketData } from "../../vault/engine/types";
 import type { HubFeed } from "../client";
 import { StreamCache } from "../hub";
 import { type HubEvent, type HubFrame, type StreamId, type StreamRef, streamId } from "../protocol";
-import type { PastBars } from "./pastBars";
 import { TradeMinutes } from "./tradeMinutes";
 
 export type EngineFeedChannel = "trades" | "book" | "quote" | "index" | "program" | "brokers" | "bars";
@@ -16,7 +15,6 @@ export const engineCarries = (ref: Pick<StreamRef, "channel" | "venue">): boolea
   ref.channel === "quote" || (ref.venue === "combined" && COMBINED_CHANNELS.has(ref.channel));
 
 export interface EngineFeedDeps {
-  readonly past: PastBars;
   readonly now: () => number;
 }
 
@@ -116,7 +114,7 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
     const { channel } = stream.ref;
     if (channel === "trades") this.frame(stream, "snapshot", { channel: "trades", data: [] });
     else if (channel === "program") this.frame(stream, "snapshot", { channel: "program", data: [] });
-    else if (channel === "bars") stream.producer = new TradeMinutes(stream.ref.symbol, { past: this.deps.past, now: this.deps.now, emit: (kind, data) => this.frame(stream, kind, { channel: "bars", data }) });
+    else if (channel === "bars") stream.producer = new TradeMinutes((kind, data) => this.frame(stream, kind, { channel: "bars", data }));
   }
 
   private bringDown(stream: Stream): void {

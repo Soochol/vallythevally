@@ -4,7 +4,6 @@ import type { FetchSeed } from "../hubRoutes";
 
 export type PastBars = (q: BarsQuery, signal?: AbortSignal) => Promise<BarsPage>;
 
-export const MINUTE_SEED_BARS = 60;
 export const MINUTE_SEED_REUSE_MS = 3_000;
 export const PERIOD_SEED_REUSE_MS = 10_000;
 export const MINUTE_SEED_DEFER_MS = 1_000;
@@ -30,7 +29,7 @@ interface LatestPage {
 
 const seriesId = (q: BarsQuery): string => `${q.symbol}|${q.venue}|${q.period}`;
 
-const isSeed = (q: BarsQuery): boolean => q.before === undefined && (q.limit === 1 || (q.period === "1m" && q.limit === MINUTE_SEED_BARS));
+const isSeed = (q: BarsQuery): boolean => q.limit === 1 && q.before === undefined;
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return work;

@@ -520,7 +520,6 @@ function createDirectRig() {
   const wantCommands: (readonly string[])[] = [];
 
   const feed = new EngineFeed({
-    past: async (q) => ({ symbol: q.symbol, venue: q.venue, period: q.period, bars: [], current: null, nextBefore: null, seq: null }),
     now: () => now,
   });
   const workerPort: WorkerPort = {

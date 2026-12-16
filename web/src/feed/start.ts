@@ -9,7 +9,6 @@ import { EngineFeed } from "./direct/engineFeed";
 import { createDirectControls, installDirectControls } from "./direct/controls";
 import { browserKeyOwnerDeps, KeyOwnerCoordinator } from "./direct/keyOwner";
 import { DirectMarketClient } from "./direct/marketClient";
-import { serverPastBars } from "./direct/pastBars";
 import { browserEnginePortDeps, EnginePort } from "./enginePort";
 import type { DirectEngine } from "./router";
 import { browserSeatWantsDeps, SeatWants } from "./seats";
@@ -58,7 +57,7 @@ export interface DirectRuntime {
 export function startEnginePort(vault: VaultLocation, now: () => number = Date.now): DirectRuntime {
   const presence = useKeyPresenceStore;
   const port = new EnginePort(browserEnginePortDeps(vault));
-  const feed = new EngineFeed({ past: serverPastBars, now });
+  const feed = new EngineFeed({ now });
   const transport = new EngineTransport(port, browserTransportDeps());
   const caller = new EngineCaller(transport, {
     rows: () =>

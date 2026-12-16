@@ -22,9 +22,9 @@ const flush = async () => {
 };
 const page = (current: BarsPage["current"]): BarsPage => ({ symbol: "005930", venue: "combined", period: "1m", bars: [], current, nextBefore: null, seq: null });
 
-function rig(past: PastBars = () => Promise.resolve(page(null))) {
+function rig() {
   let now = MIN;
-  const feed = new EngineFeed({ past, now: () => now });
+  const feed = new EngineFeed({ now: () => now });
   return { feed, setNow: (value: number) => (now = value) };
 }
 
@@ -207,33 +207,19 @@ describe("엔진 피드", () => {
 
   test("hubBarRoute에 꽂으면 진행 중 분봉이 허브처럼 subscribed·bar·confirmed로 나온다", async () => {
     const past: PastBars = () => Promise.resolve(page({ t: MIN / 1000, o: 100, h: 110, l: 95, c: 105, v: 1_000 }));
-    const { feed } = rig(past);
+    const { feed } = rig();
     const events: SubEvent[] = [];
-    const route = hubBarRoute(feed, pastSeed(past), () => MIN);
+    const route = hubBarRoute(feed, pastSeed(past), () => MIN, past);
     barRouteWithFallback(route, route).subscribe({ symbol: "005930", venue: "combined", period: "1m" }, "b1", (event) => events.push(event));
     await flush();
     feed.setSeats(new Set(["005930"]), true);
     await flush();
     feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN + 20_000, 120)] }]);
+    await flush();
     feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN + 60_000, 121)] }]);
     expect(events.map((event) => event.type)).toEqual(["subscribed", "bar", "confirmed", "bar"]);
-    expect(events[0]).toMatchObject({ current: { t: MIN / 1000, o: 100, h: 110, l: 95, c: 105, v: 1_000 } });
-    expect(events[1]).toMatchObject({ bar: { h: 120, c: 120, v: 1_003 } });
+    expect(events[0]).toMatchObject({ current: null });
+    expect(events[1]).toMatchObject({ bar: { t: MIN / 1000, o: 100, h: 120, l: 95, c: 120, v: 1_003 } });
     expect(events[2]).toMatchObject({ bar: { t: MIN / 1000, h: 120 } });
-  });
-
-  test("같은 종목 분봉을 두 곳이 구독해도 지난 자료는 한 번만 부른다", async () => {
-    let calls = 0;
-    const past: PastBars = () => {
-      calls += 1;
-      return Promise.resolve(page(null));
-    };
-    const { feed } = rig(past);
-    const bars: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
-    collect(feed, bars);
-    collect(feed, bars);
-    feed.setSeats(new Set(["005930"]), true);
-    await flush();
-    expect(calls).toBe(1);
   });
 });
