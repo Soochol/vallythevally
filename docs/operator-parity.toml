@@ -44,6 +44,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+path = "/api/symbols/{code}/krx-close"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 path = "/api/symbols/{code}/fundamentals"
 class = "front-door"
 where = "crates/shared-reads"
