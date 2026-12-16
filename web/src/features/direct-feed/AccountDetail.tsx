@@ -11,5 +11,5 @@ export function AccountDetail({ vault, keyId }: { vault: VaultLocation; keyId: s
   useLeaveWithoutKeys("account");
   const broker = useKeyPresenceStore((state) => state.keys.find((key) => key.id === keyId)?.broker ?? state.appOnlyAccounts.find((item) => item.id === keyId)?.broker ?? null);
   if (broker === null) return null;
-  return <VaultDetailFrame vault={vault} view={{ kind: "keys", broker }} onKeyChanged={backToBroker} />;
+  return <VaultDetailFrame vault={vault} view={{ kind: "key", key: keyId }} onKeyChanged={backToBroker} />;
 }

@@ -1,4 +1,4 @@
-import { isVaultHeight, type VaultCommand, type VaultReply, type VaultStatus } from "../vault/protocol";
+import { isVaultHeight, type VaultCommand, type VaultReply, type VaultStatus, type VaultTheme } from "../vault/protocol";
 
 type Answer = Extract<VaultReply, { type: "result" | "failed" | "sync_sealed" }>;
 
@@ -6,12 +6,18 @@ type IpAnswer = Extract<VaultReply, { type: "public_ip" | "failed" }>;
 
 type Pending = (reply: VaultReply) => void;
 
+type RequestCommand = Exclude<VaultCommand, { type: "public_ip" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never;
+
+type ViewRequest = Extract<RequestCommand, { type: "view" }>;
+
 export interface VaultWindow {
   postMessage(message: unknown, targetOrigin: string): void;
 }
 
 export class VaultClient {
   private next = 1;
+  private theme: VaultTheme | null = null;
+  private lastView: ViewRequest | null = null;
   private readonly pending = new Map<number, Pending>();
   private readonly readyWatchers = new Set<(status: VaultStatus) => void>();
   private readonly keyRemovedWatchers = new Set<(status: VaultStatus) => void>();
@@ -92,8 +98,16 @@ export class VaultClient {
     return () => this.heightWatchers.delete(watcher);
   }
 
-  request(command: Exclude<VaultCommand, { type: "public_ip" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
-    return this.send(command) as Promise<Answer>;
+  setTheme(theme: VaultTheme): void {
+    if (theme === this.theme) return;
+    this.theme = theme;
+    if (this.lastView) void this.request(this.lastView).catch(() => undefined);
+  }
+
+  request(command: RequestCommand): Promise<Answer> {
+    if (command.type !== "view") return this.send(command) as Promise<Answer>;
+    this.lastView = command;
+    return this.send(this.theme ? { ...command, theme: this.theme } : command) as Promise<Answer>;
   }
 
   requestPublicIp(): Promise<IpAnswer> {

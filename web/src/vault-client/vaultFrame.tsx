@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { useThemeMode } from "../persist/useThemeMode";
 import type { VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 
@@ -17,8 +18,12 @@ export function useVaultFrame(origin: string, events: VaultFrameEvents = {}) {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
+  const [heightPx, setHeightPx] = useState<number | null>(null);
+  const theme = useThemeMode();
   const latest = useRef(events);
   latest.current = events;
+
+  useEffect(() => client.setTheme(theme), [client, theme]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => client.receive(event);
@@ -41,6 +46,7 @@ export function useVaultFrame(origin: string, events: VaultFrameEvents = {}) {
         latest.current.onKeyRemoved?.(next);
       }),
       client.onPrompt(setPromptOpen),
+      client.onHeight((px) => setHeightPx(px > 0 ? px : null)),
     ];
     return () => {
       window.removeEventListener("message", onMessage);
@@ -49,9 +55,19 @@ export function useVaultFrame(origin: string, events: VaultFrameEvents = {}) {
     };
   }, [client]);
 
-  return { frameRef, client, status, setStatus, failed: unavailable && status === null, promptOpen };
+  return { frameRef, client, status, setStatus, failed: unavailable && status === null, promptOpen, heightPx };
 }
 
-export function VaultFrame({ frameRef, src, className, tabIndex }: { frameRef: RefObject<HTMLIFrameElement | null>; src: string; className: string; tabIndex?: number }) {
-  return <iframe ref={frameRef} title="증권사 키 금고" src={src} allow="clipboard-read" referrerPolicy="no-referrer" tabIndex={tabIndex} className={className} />;
+export function VaultFrame({ frameRef, src, heightPx, className = "" }: { frameRef: RefObject<HTMLIFrameElement | null>; src: string; heightPx: number | null; className?: string }) {
+  return (
+    <iframe
+      ref={frameRef}
+      title="증권사 키 금고"
+      src={src}
+      allow="clipboard-read"
+      referrerPolicy="no-referrer"
+      className={`block w-full ${className}`}
+      style={heightPx === null ? { height: "var(--vault-frame-min-h)" } : { height: heightPx }}
+    />
+  );
 }
