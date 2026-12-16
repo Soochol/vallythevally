@@ -6,7 +6,7 @@ import { KIS_MARKET_SOURCE, KIS_SOURCE_KIWOOM_FEED, KIWOOM_MARKET_SOURCE, MARKET
 import { anyMarketOverviewCall, marketOverviewCalls, serveMarketRankings } from "./fixtures/market-data";
 import { rankingCalls, serveRankings } from "./fixtures/ranking-data";
 import { readyStatus } from "./fixtures/screener";
-import { DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
+import { chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
 import { openDataStorageSettings, openScreener, panel as screenerPanel, results, rows as resultRows, storageSection, rerun } from "./screener-page";
 import { test as screenerTest } from "./screener-harness";
 
@@ -179,7 +179,8 @@ test("공급원 기능에 분봉이 없으면 분봉 주기 메뉴가 흐리고 
   scenario.live.marketSource = { ...KIWOOM_MARKET_SOURCE, features };
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const minute = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "분봉" });
+  const periods = chartPeriods(page);
+  const minute = periods.getByRole("button", { name: "분봉", exact: true });
   await expect(minute).toHaveAttribute("aria-disabled", "true");
   await expect(minute).toHaveAttribute("title", "이 시세 공급원은 분봉을 주지 않습니다");
   await minute.click({ force: true });
@@ -187,7 +188,7 @@ test("공급원 기능에 분봉이 없으면 분봉 주기 메뉴가 흐리고 
   await expect(menu).toContainText("이 시세 공급원은 분봉을 주지 않습니다");
   await expect(menu.getByRole("menuitemradio").first()).toHaveAttribute("aria-disabled", "true");
   await menu.getByRole("menuitemradio").first().click({ force: true });
-  await expect(page.getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(periods.getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);
   await expect(minute).not.toHaveAttribute("aria-disabled", "true");

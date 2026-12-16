@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import type { GroupNode } from "../../layout/dock/tree";
 import { windowId } from "../../layout/kinds";
 import { useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
@@ -12,6 +13,7 @@ import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ChartHeadTools } from "./ChartHeadTools";
+import { DockGroup } from "./DockGroup";
 
 const CELL = windowId("cell-0");
 const SECOND = windowId("cell-1");
@@ -90,6 +92,65 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(surface.querySelector(`[data-jump-chip="${CELL}"]`)).not.toBeNull();
     expect(screen.queryByTestId("chart-head-more")).toBeNull();
     expect(screen.getByTestId("chart-similar-select-toggle")).toBeTruthy();
+  });
+
+  test("480px에서는 봉 주기 6버튼을 펼치고 479px와 300px에서는 하나로 접되 더 보기 팝오버 안으로는 넣지 않는다", () => {
+    useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
+    const surface = document.createElement("div");
+    surface.className = "window-frame";
+    Object.defineProperty(surface, "clientWidth", { value: 480, configurable: true });
+    document.body.append(surface);
+
+    const { rerender } = renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
+    const expandedGroup = within(surface).getByRole("group", { name: "봉 주기" });
+    expect(within(expandedGroup).getAllByRole("button")).toHaveLength(6);
+
+    Object.defineProperty(surface, "clientWidth", { value: 479, configurable: true });
+    rerender(<QueryClientProvider client={createTestQueryClient()}><ChartHeadTools key="w479" cellId={CELL} variant="window" /></QueryClientProvider>);
+    const compactGroup = within(surface).getByRole("group", { name: "봉 주기" });
+    expect(within(compactGroup).getAllByRole("button")).toHaveLength(1);
+    expect(within(compactGroup).getByRole("button", { name: "봉 주기 일" })).toBeTruthy();
+
+    Object.defineProperty(surface, "clientWidth", { value: 300, configurable: true });
+    rerender(<QueryClientProvider client={createTestQueryClient()}><ChartHeadTools key="w300" cellId={CELL} variant="window" /></QueryClientProvider>);
+    expect(within(surface).getByRole("group", { name: "봉 주기" })).toBeTruthy();
+    fireEvent.click(within(surface).getByTestId("chart-head-more"));
+    const popover = screen.getByTestId("chart-head-tools");
+    expect(within(popover).queryByRole("group", { name: "봉 주기" })).toBeNull();
+  });
+
+  test("DockGroup 탭을 비차트 창으로 바꾸면 봉 주기 버튼이 사라지고 차트 탭으로 돌아오면 다시 보인다", () => {
+    const watchlistId = DEFAULT_LAYOUT.windows.find((w) => w.kind !== "chart")!.id;
+    const interaction = {
+      selectTab: () => {},
+      keyTab: () => false,
+      pressTab: () => {},
+      contextTab: () => {},
+      grabbed: null,
+      sorting: null,
+    };
+    const chartGroup: GroupNode = { kind: "group", id: "g1", tabs: [CELL, watchlistId], active: CELL };
+    const otherGroup: GroupNode = { kind: "group", id: "g1", tabs: [CELL, watchlistId], active: watchlistId };
+    const rect = { x: 0, y: 0, w: 600, h: 400 };
+
+    const { rerender } = renderTools(
+      <DockGroup group={chartGroup} rect={rect} number={1} interaction={interaction} maximized={false} onToggleMaximize={() => {}} />,
+    );
+    expect(screen.getByRole("group", { name: "봉 주기" })).toBeTruthy();
+
+    rerender(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <DockGroup group={otherGroup} rect={rect} number={1} interaction={interaction} maximized={false} onToggleMaximize={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("group", { name: "봉 주기" })).toBeNull();
+
+    rerender(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <DockGroup group={chartGroup} rect={rect} number={1} interaction={interaction} maximized={false} onToggleMaximize={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("group", { name: "봉 주기" })).toBeTruthy();
   });
 });
 

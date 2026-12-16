@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
+import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
 import { drawingDock as dock } from "./drawing-probe";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 50 };
-const periodButton = (page: Page, name: string) => page.getByRole("group", { name: "봉 주기", exact: true }).getByRole("button", { name, exact: true });
+const periodButton = (page: Page, name: string, n = 1) => chartPeriods(page, n).getByRole("button", { name, exact: true });
 const pressed = (page: Page, name: string) => expect(dock(page).getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
 
 function seed(scenario: Scenario, hotkeys: Record<string, string[]>, period: Period = "D") {
@@ -67,4 +67,50 @@ test("피보나치 팬을 Alt+P로 심으면 Alt+P가 피보나치 팬 도구를
   await cell(page).focus();
   await page.keyboard.press("Alt+KeyP");
   await pressed(page, "피보나치 팬");
+});
+
+test("둘째 차트 위에 포인터를 올리면 봉 주기 단축키가 둘째 차트만 바꾸고, 벗어나면 활성 칸을 바꾼다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "cell-1", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "W", chartSettings: SETTINGS },
+  ];
+  const canvas = {
+    rects: {
+      "cell-0": { x: 0.01, y: 0.02, w: 0.48, h: 0.88 },
+      "cell-1": { x: 0.51, y: 0.02, w: 0.48, h: 0.88 },
+    },
+    order: ["cell-0", "cell-1"],
+  };
+  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
+
+  await page.goto("/");
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await expect(periodButton(page, "일", 1)).toHaveAttribute("aria-pressed", "true");
+  await expect(periodButton(page, "주", 2)).toHaveAttribute("aria-pressed", "true");
+
+  const secondBox = (await cell(page, 2).boundingBox())!;
+  await page.mouse.move(secondBox.x + secondBox.width / 2, secondBox.y + secondBox.height / 2);
+  await page.keyboard.press("BracketRight");
+  await expect(periodButton(page, "월", 2)).toHaveAttribute("aria-pressed", "true");
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", / 월$/);
+  await expect(periodButton(page, "일", 1)).toHaveAttribute("aria-pressed", "true");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", / 일$/);
+
+  await page.keyboard.press("Digit5");
+  await expect(periodButton(page, "분봉", 2)).toHaveText("5분");
+  await expect(periodButton(page, "분봉", 2)).toHaveAttribute("aria-pressed", "true");
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", / 5분$/);
+  await expect(periodButton(page, "일", 1)).toHaveAttribute("aria-pressed", "true");
+
+  await page.mouse.move(5, 5);
+  await page.keyboard.press("BracketRight");
+  await expect(periodButton(page, "주", 1)).toHaveAttribute("aria-pressed", "true");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);
+  await expect(periodButton(page, "분봉", 2)).toHaveText("5분");
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", / 5분$/);
 });

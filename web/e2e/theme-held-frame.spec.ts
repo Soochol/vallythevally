@@ -1,8 +1,7 @@
 import { november9BarAt } from "./fixtures/frames";
-import { selectMinute } from "./select-option";
 import type { Page } from "@playwright/test";
 import { installFrameProbe } from "./frame-probe";
-import { cell, chartOf, expect, test, pollSaved } from "./harness";
+import { cell, chartOf, expect, pickChartPeriod, test, pollSaved } from "./harness";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -21,7 +20,7 @@ test("lime dark keeps main and volume coherent when a held rollover frame resume
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
-  await selectMinute(page.getByRole("button", { name: "분봉" }), "1m");
+  await pickChartPeriod(page, "1분");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const trade = async (price: number, time: string, quantity: number, timeout = 15_000) => {
     await expect(async () => {

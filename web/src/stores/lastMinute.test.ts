@@ -75,3 +75,22 @@ test("분봉 칸을 호버만 할 때는 마지막 분봉과 ui revision을 건�
   expect(lastMinute()).toBe("10m");
   expect(useUiStore.getState().revision).toBe(revisionAfterMinute);
 });
+
+test("활성도 호버도 아닌 다른 차트의 주기를 분봉으로 바꿔도 마지막 분봉을 갱신하고 활성 차트 종목 변경이 이를 덮어쓰지 않는다", () => {
+  const [first, ...others] = DEFAULT_LAYOUT.windows;
+  const second = windowId("cell-1");
+  useLayoutStore.getState().load({
+    ...DEFAULT_LAYOUT,
+    windows: [{ ...chartWindows(DEFAULT_LAYOUT)[0]!, id: first!.id, period: "3m" }, { ...chartWindows(DEFAULT_LAYOUT)[0]!, id: second, period: "D" }, ...others],
+  });
+  useSelectionStore.setState({ activeCell: CELL, hoveredCell: null });
+
+  useLayoutStore.getState().setPeriod(second, "15m");
+  expect(lastMinute()).toBe("15m");
+
+  useLayoutStore.getState().setSymbol(CELL, { code: "005930" });
+  expect(lastMinute()).toBe("15m");
+
+  useLayoutStore.getState().setPeriod(second, "W");
+  expect(lastMinute()).toBe("15m");
+});

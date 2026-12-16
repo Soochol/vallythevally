@@ -220,19 +220,19 @@ test("범례 머리줄의 정규장 배지는 setHead의 regularHoursOnly에 따
   expect(badge!.title).toBe("정규장(09:00~15:30) 봉만 표시 중 · 분봉에만 적용되며 통합·NXT 장외 봉을 숨깁니다");
   expect(badge!.hidden).toBe(true);
 
-  legend.setHead({ name: "삼성전자", sub: "005930", period: "3분", regularHoursOnly: true });
+  legend.setHead({ name: "삼성전자", sub: "005930", regularHoursOnly: true });
   expect(badge!.hidden).toBe(false);
   expect(raf).toHaveBeenCalledTimes(1);
 
-  legend.setHead({ name: "삼성전자", sub: "005930", period: "3분", regularHoursOnly: true });
+  legend.setHead({ name: "삼성전자", sub: "005930", regularHoursOnly: true });
   expect(raf).toHaveBeenCalledTimes(1);
 
-  legend.setHead({ name: "삼성전자", sub: "005930", period: "3분", regularHoursOnly: false });
+  legend.setHead({ name: "삼성전자", sub: "005930", regularHoursOnly: false });
   expect(badge!.hidden).toBe(true);
   legend.dispose();
 });
 
-test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWidth를 걸고 범례를 꺼도 종목명·주기는 유지한다", () => {
+test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWidth를 걸고 범례 머리줄에 주기 요소를 두지 않는다", () => {
   vi.stubGlobal("document", {
     createElement: (tag: string) => new FakeEl(tag),
     createTextNode: (text: string) => new FakeText(text),
@@ -252,10 +252,10 @@ test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWid
   });
   const head = (legend.root as unknown as FakeEl).children[0]!;
   const sub = head.children.find((child) => "legendSub" in child.dataset)!;
-  const period = head.children.find((child) => "legendPeriod" in child.dataset)!;
   const priceRow = head.children.find((child) => "priceRow" in child.dataset)!;
+  expect(head.children.find((child) => "legendPeriod" in child.dataset)).toBeUndefined();
 
-  legend.setHead({ name: "삼성전자", sub: "005930", period: "일" });
+  legend.setHead({ name: "삼성전자", sub: "005930" });
   legend.show({ bar: bar({}), prev: null, isCurrent: false, isIndex: false, period: "D", stalledAt: null });
 
   legend.setTopRowMaxRight(320.8);
@@ -266,7 +266,6 @@ test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWid
 
   legend.setDisplay({ showLegend: false, showOhlcChange: false });
   expect(head.hidden).toBe(false);
-  expect(period.hidden).toBe(false);
   expect(sub.hidden).toBe(true);
   expect(priceRow.hidden).toBe(true);
   expect((legend.body as unknown as FakeEl).hidden).toBe(true);
@@ -355,7 +354,7 @@ test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 
   expect(applied).toEqual(["minimal"]);
   expect(legend.symbolAnchor.dataset.chartControl).toBe("");
 
-  legend.setHead({ name: "삼성전자", sub: "005930", period: "일" });
+  legend.setHead({ name: "삼성전자", sub: "005930" });
   const editWrap = new RectFakeEl("span", 140);
   editWrap.dataset.inlineSymbolEditing = "";
   editWrap.append(new RectFakeEl("input", 140));

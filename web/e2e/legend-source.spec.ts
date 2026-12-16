@@ -5,7 +5,7 @@ import type { ChartSettings } from "../src/chart/settings";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, expect, type Scenario, test } from "./harness";
+import { cell, chartOf, chartPeriods, expect, type Scenario, test } from "./harness";
 import { installLegendSourceProbe } from "./legend-source-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -188,8 +188,8 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   const before = await page.evaluate(() => ({ counts: { ...window.legendSources.counts }, projection: window.legendSources.projections.at(-1), nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));
   expect(before.projection?.fields.find((field) => field.key === "price/0")?.alternatives).toHaveLength(count);
   expect(before.projection?.fields).toHaveLength(9);
-  expect(before.projection?.nodes).toBe(34);
-  expect(before.projection?.peakNodes).toBe(43);
+  expect(before.projection?.nodes).toBe(33);
+  expect(before.projection?.peakNodes).toBe(42);
   for (const bar of extended.slice(-Math.min(count, 20), -1)) await hover(page, bar.t);
   await frames(page, 30);
   const hovered = await page.evaluate(() => ({ counts: { ...window.legendSources.counts }, nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));
@@ -200,7 +200,7 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   const parked = await page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));
   await writeFile(testInfo.outputPath("pointer-nodes.json"), JSON.stringify({ before, hovered, parked }, null, 2));
   expect(parked.nodes).toBe(before.nodes);
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "주", exact: true }).click();
+  await chartPeriods(page).getByRole("button", { name: "주", exact: true }).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "4");
   await expect(cell(page).locator("[data-ohlc]")).toContainText("(+100.00%)");
   await frames(page, 30);

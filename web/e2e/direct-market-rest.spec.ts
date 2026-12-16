@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { IP_REJECTED, type ApiAnswer, type ApiRequest, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CHART_SETTINGS, CODE, OTHER, registeredSymbols, seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
-import { cell, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, SEARCH_BUTTON_TITLE, type Scenario } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100500" });
@@ -347,14 +347,13 @@ test("과거 분봉·일주월봉·투자자·외국인·키움 테마는 직결
   const chart = cell(page).locator("[data-bar-count]");
   await expect(chart).toHaveAttribute("data-last-close", "202000");
 
-  const periods = topbar(page).getByRole("group", { name: "봉 주기" });
-  await periods.getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주");
   await expect(chart).toHaveAttribute("data-last-close", "203000");
 
-  await periods.getByRole("button", { name: "월", exact: true }).click();
+  await pickChartPeriod(page, "월");
   await expect(chart).toHaveAttribute("data-last-close", "204000");
 
-  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await pickChartPeriod(page, "일");
   await expect(chart).toHaveAttribute("data-last-close", "202000");
 
   const dialog = await openAdd(page);

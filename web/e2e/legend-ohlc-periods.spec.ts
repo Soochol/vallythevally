@@ -5,8 +5,7 @@ import { SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../src/chart/s
 import { formatPercent, formatPrice } from "../src/lib/format";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test, withFirstChart } from "./harness";
-import { selectMinute } from "./select-option";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, type Scenario, test, withFirstChart } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -51,16 +50,12 @@ function replySeries(scenario: Scenario, period: Period, bars: Bar[]): void {
 
 const ohlc = (page: Page) => cell(page).locator("[data-ohlc]");
 const ohlcSpans = (page: Page) => ohlc(page).locator(":scope > span");
-const periodGroup = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
 
 async function choosePeriod(page: Page, label: string): Promise<void> {
-  if (/^\d+분$/.test(label)) {
-    await selectMinute(periodGroup(page).getByRole("button", { name: "분봉", exact: true }), { label });
-  } else {
-    await periodGroup(page).getByRole("button", { name: label, exact: true }).click();
-  }
+  await pickChartPeriod(page, label);
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.mouse.move(0, 0);
 }
 
 async function expectOhlcMatches(page: Page, bar: Bar, prev: Bar): Promise<void> {

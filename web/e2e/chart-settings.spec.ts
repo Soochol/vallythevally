@@ -3,8 +3,7 @@ import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } f
 import type { Bar } from "../src/api/generated/Bar";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
-import { selectMinute } from "./select-option";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 
 const RIGHT_OFFSET = 6;
@@ -24,7 +23,7 @@ const closeSettings = closeChartSettings;
 
 async function choosePeriod(page: Page, label: string) {
   await closeSettings(page);
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: label, exact: true }).click();
+  await pickChartPeriod(page, label);
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
@@ -484,7 +483,7 @@ const middle = async (locator: ReturnType<Page["locator"]>) => {
 async function expectLegendOff(page: Page) {
   const rows = legendRows(page);
   await expect(rows.name).toBeVisible();
-  await expect(cell(page).locator("[data-legend-period]")).toBeVisible();
+  await expect(cell(page).locator("[data-legend-period]")).toHaveCount(0);
   await expect(cell(page).locator("[data-legend-sub]")).toBeHidden();
   for (const row of [rows.priceRow, rows.maRow, rows.compareRow]) await expect(row).toBeHidden();
   await expect(ohlc(page)).toBeVisible();
@@ -518,7 +517,7 @@ test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남�
   await closeSettings(page);
   await expectLegendOff(page);
 
-  await selectMinute(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "분봉", exact: true }), { label: "5분" });
+  await pickChartPeriod(page, "5분");
   await expect(cell(page)).toHaveAttribute("aria-label", / 5분$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(rows.name).toBeVisible();

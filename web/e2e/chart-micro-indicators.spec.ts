@@ -5,9 +5,8 @@ import { kstDateOf } from "../src/chart/barJump";
 import { MAX_RANGE_DAYS } from "../src/chart/quotes/coverage";
 import { formatBarTime, toChartTime } from "../src/lib/time";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test } from "./harness";
 import { openAdd } from "./indicator-ui";
-import { selectMinute } from "./select-option";
 
 function rangeSpanDays(url: URL): number {
   const from = Number(url.searchParams.get("from"));
@@ -68,8 +67,7 @@ test("1분봉에서 계층별 CVD와 프로그램 수급을 추가하고 실시�
   await page.goto("/?symbol=005930&period=D");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-  await selectMinute(periods.getByRole("button", { name: "분봉", exact: true }), "1m");
+  await pickChartPeriod(page, "1분");
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 1분");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -165,8 +163,7 @@ test("수집 폴더 미설정과 일봉 전환 시 깔끔한 상태 문구를 �
   await expect(cvdRow).toHaveCount(1);
   await expect(cvdRow).toContainText("수집 폴더 미설정");
 
-  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openAdd(page);
   await dialog.getByRole("option", { name: "계층별 CVD", exact: true }).click();

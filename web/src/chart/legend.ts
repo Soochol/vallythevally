@@ -242,7 +242,6 @@ export class Legend {
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   readonly sourceAnchor = el("span", "pointer-events-auto relative inline-flex flex-none");
   private readonly closedTag = el("span", `${NEUTRAL_PILL} flex-none`, "마감");
-  private readonly period = el("span", "flex-none text-s text-text-3");
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
   private readonly notice = el("span", `${WARNING_PILL} break-keep phone:hidden`);
@@ -309,14 +308,13 @@ export class Legend {
     this.phoneMedia.addEventListener("change", this.onPhoneChange);
     this.head.dataset.legendHead = "";
     this.sub.dataset.legendSub = "";
-    this.period.dataset.legendPeriod = "";
     this.regularBadge.dataset.regularHoursBadge = "";
     this.regularBadge.title = "정규장(09:00~15:30) 봉만 표시 중 · 분봉에만 적용되며 통합·NXT 장외 봉을 숨깁니다";
     this.regularBadge.hidden = true;
     this.ohlcLine.dataset.ohlcLine = "";
     this.symbolAnchor.dataset.chartControl = "";
     this.name.append(this.nameFallback, this.symbolAnchor);
-    this.head.append(this.name, this.sub, this.venueAnchor, this.period, this.regularBadge, this.price.row, this.notice);
+    this.head.append(this.name, this.sub, this.venueAnchor, this.regularBadge, this.price.row, this.notice);
     this.name.setAttribute("role", "heading");
     this.name.setAttribute("aria-level", "2");
     this.notice.hidden = true;
@@ -377,14 +375,13 @@ export class Legend {
     if (!this.nameFallback.parentElement) this.name.prepend(this.nameFallback);
   }
 
-  setHead(h: { name: string; sub: string; period: string; regularHoursOnly?: boolean }): void {
+  setHead(h: { name: string; sub: string; regularHoursOnly?: boolean }): void {
     const regularHidden = !h.regularHoursOnly;
-    if (this.lastHeadName === h.name && this.sub.textContent === h.sub && this.period.textContent === h.period && this.regularBadge.hidden === regularHidden) return;
+    if (this.lastHeadName === h.name && this.sub.textContent === h.sub && this.regularBadge.hidden === regularHidden) return;
     this.lastHeadName = h.name;
     this.name.setAttribute("aria-label", h.name);
     this.syncNameFallback();
     this.sub.textContent = h.sub;
-    this.period.textContent = h.period;
     this.regularBadge.hidden = regularHidden;
     this.fit("content");
   }

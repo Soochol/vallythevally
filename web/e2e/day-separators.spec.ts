@@ -3,7 +3,7 @@ import type { UTCTimestamp } from "lightweight-charts";
 import type { Bar } from "../src/api/generated/Bar";
 import { type ChartSettings, SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pickChartPeriod, pollSaved } from "./harness";
 
 import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { openAdd } from "./indicator-ui";
@@ -19,7 +19,6 @@ const SEPARATED = DAY_STARTS.map((i) => [minuteBars[i - 1]!.t + KST, minuteBars[
 const INK_CHANGED = 300;
 
 const saved = (scenario: Scenario) => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings as ChartSettings;
-const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const popover = settingsPanel;
 const daySwitch = (page: Page) => popover(page).getByRole("switch", { name: "날짜 구분선" });
 
@@ -62,9 +61,9 @@ async function setSwitch(page: Page, on: boolean) {
   await waitChartWidthStable(page);
 }
 
-async function choosePeriod(page: Page, button: string, label: string) {
+async function choosePeriod(page: Page, label: string) {
   await closeChartSettings(page);
-  await toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: button, exact: true }).click();
+  await pickChartPeriod(page, label);
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await waitChartWidthStable(page);
@@ -141,14 +140,14 @@ test("분봉에서 날짜 구분선을 켜면 가격·거래량 패널의 날짜
   await expectSeparatorsOnEveryPane(page, 2);
   await pollSaved(() => saved(scenario).showDaySeparators).toBe(true);
 
-  await choosePeriod(page, "일", "일");
+  await choosePeriod(page, "일");
   const daily = await stableInk(page);
   await setSwitch(page, false);
   expect(await stableInk(page)).toEqual(daily);
   await setSwitch(page, true);
   expect(await stableInk(page)).toEqual(daily);
 
-  await choosePeriod(page, "분봉", "3분");
+  await choosePeriod(page, "3분");
   await expectSeparatorsOnEveryPane(page, 2);
 });
 

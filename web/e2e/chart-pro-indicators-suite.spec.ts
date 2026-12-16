@@ -5,7 +5,7 @@ import type { ForeignBrokerSeriesPage } from "../src/api/generated/ForeignBroker
 import type { Layout } from "../src/api/generated/Layout";
 import type { TapeVelocityPage } from "../src/api/generated/TapeVelocityPage";
 import { installChartProbe } from "./chart-probe";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario, openChart } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario, openChart } from "./harness";
 import { detailRegion, openAdd } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
@@ -164,8 +164,7 @@ test("체결강도·속도와 외국계 추정 순매수는 수집 폴더 미설
   await expect(page.locator('[data-indicator-row="tv1"]')).toContainText("수집 폴더 미설정");
   await expect(page.locator('[data-indicator-row="fb1"]')).toContainText("수집 폴더 미설정");
 
-  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -329,8 +328,7 @@ test("매물대는 가시 구간 변경에 따라 VRVP POC·VAH·VAL이 갱신�
   await expect(vpRow).toContainText(/VAH \d/);
   await expect(vpRow).toContainText(/VAL \d/);
 
-  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);

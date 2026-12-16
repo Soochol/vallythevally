@@ -4,7 +4,7 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import { type ChartSettings, SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
-import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
+import { cell, chartOf, chartPeriods, expect, pollSaved, type Scenario, test } from "./harness";
 import { installLegendSourceProbe } from "./legend-source-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -267,8 +267,9 @@ test("조회 값 제거, 과거 봉 추가, 비교 왼쪽 끝 이동, 멈춤, �
   expect(afterDisplay).toBeGreaterThan(afterStall);
 
   await settingsDialog.getByRole("button", { name: "패널 닫기", exact: true }).click();
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "주", exact: true }).click();
-  await expect(cell(page).locator("[data-legend-period]")).toHaveText("주");
+  await chartPeriods(page).getByRole("button", { name: "주", exact: true }).click();
+  await expect(cell(page)).toHaveAttribute("aria-label", / 주$/);
+  await expect(cell(page).locator("[data-legend-period]")).toHaveCount(0);
   await frames(page, 16);
   expect(await count()).toBeGreaterThan(afterDisplay);
 });

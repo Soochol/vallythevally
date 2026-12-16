@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ApiError } from "../src/api/generated/ApiError";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { type Scenario, cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { openSystemSettings } from "./system-menu";
@@ -98,7 +98,7 @@ test("끌기 안내와 닫기 단추에는 툴팁이 없고 단축키와 닫을 
   await hoverPastDelay(page, page.getByRole("button", { name: "관심종목 닫기", exact: true }));
   await expect(tip(page)).toHaveCount(0);
 
-  await hoverPastDelay(page, page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "일", exact: true }));
+  await hoverPastDelay(page, chartPeriods(page).getByRole("button", { name: "일", exact: true }));
   await expect(tip(page)).toHaveText("일D");
   await hoverPastDelay(page, page.getByRole("button", { name: "추세선", exact: true }));
   await expect(tip(page)).toContainText("추세선");

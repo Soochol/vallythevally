@@ -12,9 +12,8 @@ import {
 } from "../src/chart/settings";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, expect, saveChartShare, type Scenario, test } from "./harness";
+import { cell, chartOf, expect, pickChartPeriod, saveChartShare, type Scenario, test } from "./harness";
 import { installLegendSourceProbe } from "./legend-source-probe";
-import { selectMinute } from "./select-option";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -675,13 +674,9 @@ function replyPeriodBars(scenario: Scenario, period: Period, count: number): voi
 }
 
 async function pickToolbarPeriod(page: Page, label: string): Promise<void> {
-  const group = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-  if (/^\d+분$/.test(label)) {
-    await selectMinute(group.getByRole("button", { name: "분봉", exact: true }), { label });
-  } else {
-    await group.getByRole("button", { name: label, exact: true }).click();
-  }
+  await pickChartPeriod(page, label);
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
+  await expect(cell(page).locator("[data-legend-period]")).toHaveCount(0);
   await ready(page);
 }
 
