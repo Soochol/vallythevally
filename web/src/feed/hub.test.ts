@@ -6,7 +6,7 @@ import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { encodeFeedFrame, VI_STREAM_SYMBOL, WHALE_STREAM_SYMBOL } from "./frame";
 import { ACCOUNT_SYMBOL_QUOTA, FeedHub, RingCache, type HubSocketEvents, type TabPort } from "./hub";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage, streamId } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "krx", symbol: "005930" };
@@ -41,6 +41,9 @@ class Tab implements TabPort {
   }
   events(): HubEvent[] {
     return this.got.flatMap((m) => (m.type === "event" ? [m.event] : []));
+  }
+  links(): HubLinkState[] {
+    return this.got.flatMap((m) => (m.type === "socket" ? [m.state] : []));
   }
   ticketAsks(): number {
     return this.got.filter((m) => m.type === "need_ticket").length;
@@ -370,7 +373,7 @@ describe("끊김과 이어 받기", () => {
     socket().frame(trades(7, 70_000, "snapshot"));
     socket().on.close();
     expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
-    expect(a.got.at(-1)).toEqual({ type: "socket", open: false });
+    expect(a.got.at(-1)).toEqual({ type: "socket", state: "lost" });
     expect(a.ticketAsks()).toBe(1);
     advance(RECONNECT_DELAYS_MS[0] - 1);
     expect(a.ticketAsks()).toBe(1);
@@ -473,9 +476,37 @@ describe("끊김과 이어 받기", () => {
     advance(TAB_SILENCE_MS + 1);
     hub.sweep();
     socket().on.close();
-    expect(a.got.filter((m) => m.type === "socket").at(-1)).toEqual({ type: "socket", open: true });
+    expect(a.got.filter((m) => m.type === "socket").at(-1)).toEqual({ type: "socket", state: "open" });
     state(a, true, [TRADES]);
-    expect(a.got.filter((m) => m.type === "socket").at(-1)).toEqual({ type: "socket", open: false });
+    expect(a.got.filter((m) => m.type === "socket").at(-1)).toEqual({ type: "socket", state: "pending" });
+  });
+
+  test("첫 연결을 맺는 동안은 끊김이 아니고, 실패하면 다시 붙을 때까지 끊김이다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    expect(a.links()).toEqual(["pending"]);
+    hub.receive(a, { type: "ticket", grant: null });
+    expect(a.links()).toEqual(["pending", "lost"]);
+    advance(RECONNECT_DELAYS_MS[0]);
+    state(a, true, [TRADES]);
+    expect(a.links().at(-1)).toBe("lost");
+    openWith(a);
+    expect(a.links().at(-1)).toBe("open");
+    socket().on.close(4029, "connection_limit");
+    expect(a.links().at(-1)).toBe("lost");
+    advance(CONNECTION_LIMIT_RETRY_MS);
+    expect(a.links().at(-1)).toBe("lost");
+  });
+
+  test("끊긴 뒤 아무 창도 시세를 원하지 않으면 끊김을 거둔다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().on.close();
+    expect(a.links().at(-1)).toBe("lost");
+    state(a, true, []);
+    advance(RECONNECT_DELAYS_MS[0]);
+    expect(a.links().at(-1)).toBe("pending");
   });
 
   test("4029 connection_limit 닫힘을 받으면 사유와 함께 끊김을 알리고 60초 뒤에야 다시 시도한다", () => {

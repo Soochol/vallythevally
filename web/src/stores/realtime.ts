@@ -16,6 +16,8 @@ import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
 import type { AccountStatus } from "../api/accountTypes";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
+import type { HubLinkState } from "../feed/protocol";
 import type { HubFeed, SubscribableHub } from "../feed/client";
 import type { DirectEngine } from "../feed/router";
 import { readVaultLocation } from "../vault-client/config";
@@ -23,6 +25,7 @@ import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRout
 import { useServerModeStore } from "../api/serverMode";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { useAccountStore } from "./account";
+import { directFeedLive, useKeyPresenceStore } from "./keyPresence";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { OpeningExpectedBook } from "./openingExpected";
 import { QuoteBook } from "./quoteBook";
@@ -98,6 +101,33 @@ export function bindPublicWhaleRoute(
   });
 }
 
+type DirectFeedPresence = Parameters<typeof directFeedLive>[0];
+
+export interface DirectFeedPresenceSource {
+  getState(): DirectFeedPresence;
+  subscribe(listener: (state: DirectFeedPresence) => void): () => void;
+}
+
+export function bindPublicRealtime(
+  socket: Pick<MarketSocket, "reportRealtime">,
+  hub: Pick<HubFeed, "watchLink"> | null,
+  presence: DirectFeedPresenceSource,
+  now: () => UnixSeconds,
+): () => void {
+  if (hub === null) return () => {};
+  let hubLink: HubLinkState = "pending";
+  const report = () => socket.reportRealtime(hubLink !== "lost" || directFeedLive(presence.getState()) ? "live" : "reconnecting", now());
+  const stopPresence = presence.subscribe(report);
+  const stopHub = hub.watchLink((state) => {
+    hubLink = state;
+    report();
+  });
+  return () => {
+    stopPresence();
+    stopHub();
+  };
+}
+
 export function installPublicMarketRoutes(
   socket: Pick<MarketSocket, "routeFeeds" | "routeBars" | "routeWatch">,
   fallback: { readonly feeds: FeedRoute; readonly bars: BarRoute; readonly hub: SubscribableHub | null },
@@ -130,12 +160,17 @@ let directRuntime: DirectRuntime | null = null;
 let stopEnginePortGate: (() => void) | null = null;
 let stopPublicViGate: (() => void) | null = null;
 let stopPublicWhaleGate: (() => void) | null = null;
+let stopPublicRealtimeGate: (() => void) | null = null;
+
+const serverNowSeconds = (): UnixSeconds => Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
 
 export function startRealtime(mode: ServerModeKind): void {
   stopPublicViGate?.();
   stopPublicViGate = null;
   stopPublicWhaleGate?.();
   stopPublicWhaleGate = null;
+  stopPublicRealtimeGate?.();
+  stopPublicRealtimeGate = null;
   stopEnginePortGate?.();
   stopEnginePortGate = null;
   if (mode === "local") {
@@ -155,7 +190,8 @@ export function startRealtime(mode: ServerModeKind): void {
     direct?.engine ?? null,
   );
   if (direct) stopEnginePortGate = bindEnginePort(direct, useAccountStore);
-  marketSocket.serveWithoutSocket(Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));
+  marketSocket.serveWithoutSocket(serverNowSeconds());
+  stopPublicRealtimeGate = bindPublicRealtime(marketSocket, hubFeed, useKeyPresenceStore, serverNowSeconds);
   stopPublicViGate = bindPublicViRoute(marketSocket, hubFeed, useAccountStore);
   stopPublicWhaleGate = bindPublicWhaleRoute(marketSocket, hubFeed, useAccountStore);
 }

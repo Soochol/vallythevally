@@ -14,7 +14,7 @@ import type { ViRow } from "../api/generated/contract/ViRow";
 import type { WhaleFrame } from "../api/generated/contract/WhaleFrame";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 import { mergeWhaleFrame } from "./whale";
 
 export interface TabPort {
@@ -369,6 +369,7 @@ export class FeedHub {
   private readonly streams = new Map<StreamId, Upstream>();
   private readonly bySymbolId = new Map<string, StreamId>();
   private link: Link = { kind: "idle" };
+  private lost = false;
   private attempt = 0;
   private closingReason: FeedCloseReason | null = null;
 
@@ -502,7 +503,7 @@ export class FeedHub {
       }
     }
 
-    port.post({ type: "socket", open: this.link.kind === "socket" && this.link.open });
+    port.post({ type: "socket", state: this.linkState() });
   }
 
   private detach(port: TabPort): void {
@@ -649,8 +650,23 @@ export class FeedHub {
     return fallback;
   }
 
+  private linkState(): HubLinkState {
+    if (this.link.kind === "socket" && this.link.open) return "open";
+    return this.lost ? "lost" : "pending";
+  }
+
+  private setLost(lost: boolean): void {
+    if (this.lost === lost) return;
+    this.lost = lost;
+    this.broadcast({ type: "socket", state: this.linkState() });
+  }
+
   private ensureLink(): void {
-    if (this.link.kind !== "idle" || !this.wanted()) return;
+    if (this.link.kind !== "idle") return;
+    if (!this.wanted()) {
+      this.setLost(false);
+      return;
+    }
     const from = this.ticketSource();
     if (!from) return;
     const cancel = this.deps.later(() => {
@@ -664,8 +680,10 @@ export class FeedHub {
     if (this.link.kind !== "waiting_ticket" || this.link.from !== port) return;
     this.link.cancel();
     if (!grant || !this.wanted()) {
-      if (grant) this.link = { kind: "idle" };
-      else this.retry();
+      if (grant) {
+        this.link = { kind: "idle" };
+        this.setLost(false);
+      } else this.retry();
       return;
     }
     this.closingReason = null;
@@ -708,7 +726,8 @@ export class FeedHub {
     if (this.link.kind === "socket") this.link.socket.close();
     if (this.link.kind === "waiting_ticket" || this.link.kind === "backoff") this.link.cancel();
     this.link = { kind: "idle" };
-    if (!this.wanted()) return;
+    this.setLost(this.wanted());
+    if (!this.lost) return;
     const cancel = this.deps.later(() => {
       if (this.link.kind !== "backoff") return;
       this.link = { kind: "idle" };
@@ -722,7 +741,8 @@ export class FeedHub {
     this.link.open = true;
     this.attempt = 0;
     this.closingReason = null;
-    this.broadcast({ type: "socket", open: true });
+    this.lost = false;
+    this.broadcast({ type: "socket", state: "open" });
     for (const stream of this.streams.values()) if (stream.watchers > 0 && !stream.held) this.subscribe(stream);
   }
 
@@ -760,7 +780,8 @@ export class FeedHub {
       }
     }
     this.link = { kind: "idle" };
-    this.broadcast({ type: "socket", open: false });
+    this.lost = this.wanted();
+    this.broadcast({ type: "socket", state: this.linkState() });
     if (notifyLimit) {
       this.attempt = 0;
       this.retryAfter(CONNECTION_LIMIT_RETRY_MS, "connection_limit");

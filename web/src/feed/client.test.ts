@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { HubFeed, type PageLife, type WorkerLink } from "./client";
 import { createConnectedFeedHarness } from "./feedTestHarness";
-import type { HubEvent, StreamRef, TabMessage, WorkerMessage } from "./protocol";
+import type { HubEvent, HubLinkState, StreamRef, TabMessage, WorkerMessage } from "./protocol";
 import { streamId } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
@@ -126,11 +126,12 @@ describe("탭 쪽 시세 허브", () => {
     h.feed.subscribe(BOOK, (e) => book.push(e));
     h.send({ type: "event", event: { type: "subscribed", stream: TRADES } });
     expect([trades.length, book.length]).toEqual([1, 0]);
-    const opens: boolean[] = [];
-    h.feed.watchSocket((open) => opens.push(open));
-    h.send({ type: "socket", open: true });
-    h.send({ type: "socket", open: true });
-    expect(opens).toEqual([false, true]);
+    const links: HubLinkState[] = [];
+    h.feed.watchLink((state) => links.push(state));
+    h.send({ type: "socket", state: "open" });
+    h.send({ type: "socket", state: "open" });
+    h.send({ type: "socket", state: "lost" });
+    expect(links).toEqual(["pending", "open", "lost"]);
   });
 
   test("같은 탭에서 두 번째 창이 이미 구독 중인 스트림에 붙으면 subscribed·캐시 스냅샷·끊김 사유를 즉시 재전달한다", () => {
@@ -139,7 +140,7 @@ describe("탭 쪽 시세 허브", () => {
     const first: HubEvent[] = [];
     const second: HubEvent[] = [];
     h.feed.subscribe(AFTER, (event) => first.push(event));
-    h.send({ type: "socket", open: true });
+    h.send({ type: "socket", state: "open" });
     h.send({ type: "event", event: { type: "subscribed", stream: AFTER } });
     h.send({
       type: "event",
@@ -161,12 +162,12 @@ describe("탭 쪽 시세 허브", () => {
     ]);
 
     h.send({ type: "event", event: { type: "link", stream: AFTER, live: false, atMs: 2_000, reason: "connection_limit" } });
-    h.send({ type: "socket", open: false });
+    h.send({ type: "socket", state: "lost" });
     const third: HubEvent[] = [];
     h.feed.subscribe(AFTER, (event) => third.push(event));
     expect(third).toEqual([{ type: "link", stream: AFTER, live: false, atMs: 2_000, reason: "connection_limit" }]);
 
-    h.send({ type: "socket", open: true });
+    h.send({ type: "socket", state: "open" });
     h.send({ type: "event", event: { type: "rejected", stream: AFTER, reason: "subscription_limit" } });
     const fourth: HubEvent[] = [];
     h.feed.subscribe(AFTER, (event) => fourth.push(event));
