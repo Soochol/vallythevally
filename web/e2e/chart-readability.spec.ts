@@ -90,7 +90,7 @@ async function geometry(page: Page) {
       return {
         body: rect(body), panes, timeAxis,
         rows: { head: { box: rect(head), text: head.textContent, texts: textRects(head, "[data-price-row]") }, price: { box: rect(price), text: price.textContent, texts: textRects(price) }, ohlc: { box: rect(ohlc), text: ohlc.textContent, texts: textRects(ohlc) } },
-        volume: { box: rect(volume), text: volume.textContent, texts: textRects(volume), commands: [...volume.querySelectorAll("button[data-indicator-command]:not([hidden])")].map((button) => ({ label: button.getAttribute("aria-label"), ...rect(button) })) },
+        volume: { box: rect(volume), text: volume.textContent, texts: textRects(volume), commands: [...volume.querySelectorAll("button[data-indicator-command]:not([hidden])")].filter((button) => getComputedStyle(button).display !== "none").map((button) => ({ label: button.getAttribute("aria-label"), ...rect(button) })) },
       };
     });
   });

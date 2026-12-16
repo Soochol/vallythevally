@@ -188,6 +188,7 @@ test("범례 지표 설정 우측 패널은 넓은 차트에서 범례 줄을 �
   await page.setViewportSize({ width: 900, height: 900 });
   await expect(panel).toHaveAttribute("data-overlay", "true");
   await panel.getByRole("button", { name: "지표 보이기", exact: true }).click();
+  await row.hover();
   await expect(row.getByRole("button", { name: /숨기기/ })).toHaveCount(1);
 });
 

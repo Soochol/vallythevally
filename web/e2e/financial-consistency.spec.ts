@@ -71,6 +71,7 @@ test.describe("재무 시각과 가격 시각", () => {
     await seed(scenario, true, true); await years(scenario); await marker(scenario);
     await open(page);
     const before = await coordinates(page); expect(before.drawX).toBeCloseTo(before.candleX!, 3);
+    await row(page).hover();
     await row(page).getByRole("button", { name: / 보이기$/ }).click({ force: true });
     await pollSaved(async () => (await data(financial)).status, { timeout: 60000 }).toBe("ready");
     await expect(row(page)).toContainText("확인 완료");

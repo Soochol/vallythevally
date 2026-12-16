@@ -152,6 +152,7 @@ test("수평선 도구가 켜져도 지표 범례 버튼은 조작하고 드로�
   await stored;
   expect(await saved(scenario)).toEqual(before);
   await page.reload();
+  await row.hover();
   await expect(row.getByRole("button", { name: /보이기/ })).toHaveCount(1);
   expect(await saved(scenario)).toEqual(before);
   expect(mutations).toEqual([]);
