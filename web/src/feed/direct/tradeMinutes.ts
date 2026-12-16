@@ -1,8 +1,11 @@
+import type { Bar } from "../../api/generated/Bar";
+import type { BarsPage } from "../../api/generated/BarsPage";
 import type { FrameKind } from "../../api/generated/contract/FrameKind";
 import type { MinuteBar } from "../../api/generated/contract/MinuteBar";
 import type { MinuteBars } from "../../api/generated/contract/MinuteBars";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
-import type { PastBars } from "./pastBars";
+import { originOf } from "../../api/savedSource";
+import { MINUTE_SEED_BARS, type PastBars } from "./pastBars";
 
 export const MINUTE_MS = 60_000;
 export const SEED_TIMEOUT_MS = 10_000;
@@ -16,7 +19,11 @@ export interface TradeMinutesDeps {
   readonly clearTimer?: (handle: unknown) => void;
 }
 
+const LONGEST_BUCKET_MS = 60 * MINUTE_MS;
+
 const minuteStart = (atMs: number): number => atMs - (atMs % MINUTE_MS);
+const longestBucketStart = (atMs: number): number => atMs - (atMs % LONGEST_BUCKET_MS);
+const minuteBar = (bar: Bar): MinuteBar => ({ startMs: bar.t * 1000, open: bar.o, high: bar.h, low: bar.l, close: bar.c, volume: bar.v });
 
 export class TradeMinutes {
   private readonly minutes = new Map<number, MinuteBar>();
@@ -39,11 +46,11 @@ export class TradeMinutes {
     this.timer = setTimer(() => {
       this.timer = null;
       this.abort.abort(new Error("씨앗 요청 시간 초과"));
-      this.settle(null, null);
+      this.settle(null);
     }, SEED_TIMEOUT_MS);
-    deps.past({ symbol, venue: "combined", period: "1m", limit: 1 }, this.abort.signal).then(
-      (page) => this.settle(page.current, page.asOf ?? null),
-      () => this.settle(null, null),
+    deps.past({ symbol, venue: "combined", period: "1m", limit: MINUTE_SEED_BARS }, this.abort.signal).then(
+      (page) => this.settle(originOf(page) === "saved" ? null : page),
+      () => this.settle(null),
     );
   }
 
@@ -68,20 +75,33 @@ export class TradeMinutes {
     this.timer = null;
   }
 
-  private settle(current: { t: number; o: number; h: number; l: number; c: number; v: number } | null, asOfSeconds: number | null): void {
+  private settle(page: BarsPage | null): void {
     if (this.seeded || this.closed) return;
     this.seeded = true;
     this.clearTimer();
-    if (current !== null) {
-      const startMs = current.t * 1000;
-      this.minutes.set(startMs, { startMs, open: current.o, high: current.h, low: current.l, close: current.c, volume: current.v });
-      this.coveredFromMs = startMs;
-      this.floorMs = startMs;
-      this.seedAfterMs = (asOfSeconds ?? Math.floor(this.deps.now() / 1000)) * 1000;
-    }
+    if (page !== null) this.seed(page);
     const buffered = this.pending.splice(0);
     if (buffered.length > 0) return this.apply(buffered);
     if (this.minutes.size > 0) this.flush(new Set(this.minutes.keys()));
+  }
+
+  private seed(page: BarsPage): void {
+    const { current } = page;
+    const oldest = page.bars[0] ?? current;
+    const newestClosed = page.bars.at(-1);
+    if (!oldest) return;
+    const seededAtMs = (page.asOf ?? Math.floor(this.deps.now() / 1000)) * 1000;
+    const bucketMs = longestBucketStart(current ? current.t * 1000 : seededAtMs);
+    this.coveredFromMs = Math.max(oldest.t * 1000, bucketMs);
+    for (const bar of current ? [...page.bars, current] : page.bars) {
+      if (bar.t * 1000 >= bucketMs) this.minutes.set(bar.t * 1000, minuteBar(bar));
+    }
+    if (current) {
+      this.floorMs = current.t * 1000;
+      this.seedAfterMs = seededAtMs;
+    } else if (newestClosed) {
+      this.floorMs = newestClosed.t * 1000 + MINUTE_MS;
+    }
   }
 
   private apply(prints: readonly TradePrint[]): void {
