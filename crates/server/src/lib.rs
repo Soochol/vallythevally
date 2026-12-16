@@ -60,6 +60,7 @@ pub use broker_io::sector_taxonomy;
 pub mod setup_bundle;
 pub use shared_data;
 pub mod shared_reads;
+pub mod symbol_logos;
 pub mod symbols;
 pub mod system_routes;
 pub mod setup_documents;

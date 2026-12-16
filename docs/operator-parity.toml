@@ -34,6 +34,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+path = "/api/symbol-logos"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 path = "/api/rankings"
 class = "front-door"
 where = "crates/shared-reads"

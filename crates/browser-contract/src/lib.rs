@@ -14,6 +14,7 @@ pub mod quotes;
 pub mod rankings;
 pub mod replay;
 pub mod screener;
+pub mod symbol_logos;
 pub mod system;
 pub mod ws;
 
@@ -32,5 +33,6 @@ pub use quotes::*;
 pub use rankings::*;
 pub use replay::*;
 pub use screener::*;
+pub use symbol_logos::*;
 pub use system::*;
 pub use ws::*;

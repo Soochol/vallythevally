@@ -36,3 +36,4 @@ GET /api/bars?symbol=207940&period=1m&limit=1&venue=combined
 GET /api/bars?symbol=035420&period=1m&limit=1&venue=combined
 GET /api/bars?symbol=086520&period=1m&limit=1&venue=combined
 POST /api/rankings
+GET /api/symbol-logos?symbols=005930,000660,000810,373220

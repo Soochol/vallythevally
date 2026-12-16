@@ -2415,3 +2415,27 @@ async fn shared_reads_serves_krx_close_via_regular_close_without_minute_bars() {
     assert_eq!(h.get("/api/symbols/IDX:001/krx-close").await.1["error"]["code"], "bad_request");
     assert_eq!(broker.calls().len(), before);
 }
+
+#[tokio::test]
+async fn stored_logos_are_answered_together_and_symbols_without_one_are_left_out() {
+    let h = Harness::start();
+    let path = "/api/symbol-logos?symbols=005930,005935,000660,005930";
+    assert_eq!(h.get(path).await, (200, json!([])));
+    let files = h.shared().join("symbol-logos/files");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("005930.svg"), "<svg/>").unwrap();
+    assert_eq!(h.get(path).await, (200, json!([{"symbol": "005930", "svg": "<svg/>"}, {"symbol": "005935", "svg": "<svg/>"}])));
+    std::fs::write(h.shared().join("symbol-logos/hidden.txt"), "005930\n").unwrap();
+    assert_eq!(h.get(path).await, (200, json!([])));
+}
+
+#[tokio::test]
+async fn a_logo_request_takes_only_stock_codes_and_at_most_a_hundred() {
+    let h = Harness::start();
+    for symbols in ["..%2F..%2Fsecret", "IDX:001", "005930,", "00593"] {
+        assert_eq!(h.get(&format!("/api/symbol-logos?symbols={symbols}")).await.1["error"]["code"], "bad_request", "{symbols}");
+    }
+    let codes = |count: usize| (0..count).map(|number| format!("{number:06}")).collect::<Vec<_>>().join(",");
+    assert_eq!(h.get(&format!("/api/symbol-logos?symbols={}", codes(100))).await.0, 200);
+    assert_eq!(h.get(&format!("/api/symbol-logos?symbols={}", codes(101))).await.0, 400);
+}

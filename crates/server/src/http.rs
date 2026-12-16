@@ -175,6 +175,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::rankings::routes())
         .merge(crate::market_overview::routes())
         .merge(crate::etf::routes())
+        .merge(crate::symbol_logos::routes())
         .merge(crate::heatmap_board::routes(state.heatmap_quotes.clone()))
         .merge(crate::kiwoom_themes::routes())
         .merge(crate::heatmap_flow::routes(state.heatmap_flow.clone()))

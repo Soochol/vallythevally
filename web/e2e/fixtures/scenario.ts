@@ -407,6 +407,7 @@ export class Scenario {
       if (symbol.startsWith("IDX:")) return error(400, "bad_request", "지수에는 KRX 종가가 없습니다");
       return { body: { symbol, date: null, price: null } satisfies SymbolKrxClose };
     }
+    if (path === "/api/symbol-logos" && method === "GET") return { body: [] };
     if (path === "/api/bars" && method === "GET") {
       const symbol = url.searchParams.get("symbol") ?? "";
       const period = url.searchParams.get("period") ?? "D";
