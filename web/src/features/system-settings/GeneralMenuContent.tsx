@@ -1,16 +1,11 @@
-import { DensitySection } from "./DensitySection";
 import { OrderConfirmSection } from "./OrderConfirmSection";
 import { ReadOnlyMenuContent } from "./ReadOnlyMenuContent";
-import { ThemeSection } from "./ThemeSection";
-import { ZoomHintSection } from "./ZoomHintSection";
+import { ScreenTab } from "./ScreenTab";
 
 export function GeneralMenuContent() {
   return (
     <div className="sys-stack">
-      <ThemeSection />
-      <DensitySection />
-      <OrderConfirmSection />
-      <ZoomHintSection />
+      <ScreenTab rowsBefore={<OrderConfirmSection />} />
       <ReadOnlyMenuContent menu="general" />
     </div>
   );

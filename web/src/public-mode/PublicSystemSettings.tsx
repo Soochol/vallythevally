@@ -5,12 +5,11 @@ import { useReplayCoachTour } from "../features/coach/useReplayCoachTour";
 import { CollectorBoard } from "../features/collector-board/CollectorBoard";
 import { ChartIcon, CogIcon, DatabaseIcon, KeyboardIcon, UserIcon, WalletIcon } from "../ui/icons";
 import { SetupBundleSection } from "../features/setup-bundle/SetupBundleSection";
-import { DensitySection } from "../features/system-settings/DensitySection";
+import { CoachReplaySection } from "../features/system-settings/CoachReplaySection";
 import { HotkeysMenuContent } from "../features/system-settings/HotkeysMenuContent";
 import { SettingsDetailBody } from "../features/system-settings/SettingsDetailBody";
+import { ScreenTab } from "../features/system-settings/ScreenTab";
 import { SettingsShell, type ShellMenu } from "../features/system-settings/SettingsShell";
-import { ThemeSection } from "../features/system-settings/ThemeSection";
-import { ZoomHintSection } from "../features/system-settings/ZoomHintSection";
 import { shortcutMenu, type SystemMenuId } from "../lib/settingsMenus";
 import type { SettingsPlace } from "../lib/settingsPlace";
 import { useAccountStore } from "../stores/account";
@@ -34,26 +33,7 @@ const MENUS: readonly (ShellMenu & { readonly id: PublicMenuId })[] = [
 function renderMenuContent(id: SystemMenuId, vault: VaultLocation | null, desktop: boolean, onReplayCoach: () => void): ReactNode {
   switch (id) {
     case "general":
-      return (
-        <div className="sys-stack">
-          <ThemeSection />
-          <DensitySection />
-          <ZoomHintSection />
-          {desktop && (
-            <section aria-label="화면 안내" className="sys-section border-t border-line">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-m font-semibold text-text">화면 안내</h3>
-                  <p className="text-s mt-0.5 text-text-2">주요 기능과 레이아웃 틀·관심종목 묶음·키 연결 위치를 다시 둘러봅니다.</p>
-                </div>
-                <button type="button" className="btn flex-none" onClick={onReplayCoach}>
-                  화면 안내 다시 보기
-                </button>
-              </div>
-            </section>
-          )}
-        </div>
-      );
+      return <ScreenTab rowsAfter={desktop && <CoachReplaySection onReplay={onReplayCoach} />} />;
     case "hotkeys":
       return <HotkeysMenuContent />;
     case "data":

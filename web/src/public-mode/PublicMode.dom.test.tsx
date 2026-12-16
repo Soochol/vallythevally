@@ -103,7 +103,7 @@ test("공개 시스템 설정 일반 탭에서 색상 모드·목록 밀도를 �
   const slider = within(densitySection).getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
   fireEvent.change(slider, { target: { value: "1" } });
   expect(document.documentElement.dataset.density).toBe("micro");
-  fireEvent.click(within(densitySection).getByRole("button", { name: "기본값" }));
+  fireEvent.click(within(densitySection).getByRole("button", { name: "처음 값" }));
   expect(document.documentElement.dataset.density).toBe("compact");
 
   expect(api.calls.filter((c) => c.pathname.startsWith("/api/system/"))).toEqual([]);
