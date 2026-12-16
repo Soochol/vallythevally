@@ -22,14 +22,14 @@ import { originOf } from "../api/savedSource";
 import { type PastBars, serverPastBars } from "./direct/pastBars";
 import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
-import { RingCache } from "./hub";
+import { AppendLog, AppendReader } from "./appendLog";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
 import { RECENT_PRINTS, RECENT_PROGRAM_ROWS, type FeedGapCause, type HubEvent, type HubFrameKind, type StreamRef } from "./protocol";
 
 export interface FeedRoute {
   handles(request: FeedRequest): boolean;
-  subscribe(request: FeedRequest, sub: string, handler: (event: FeedEvent) => void): () => void;
+  subscribe(request: FeedRequest, sub: string, handler: (event: FeedEvent) => void, continuity?: FeedContinuity): () => void;
 }
 
 const seconds = (atMs: number) => Math.floor(atMs / 1000);
@@ -175,24 +175,50 @@ function sameProgramRow(a: ProgramRow, b: ProgramRow): boolean {
 
 type HubFeedKind = "trades" | "book" | "program" | "brokers";
 
+export class FeedContinuity {
+  readonly trades: AppendLog<TradePrint>;
+  readonly program: AppendLog<ProgramRow>;
+
+  constructor(openedAtMs: number) {
+    this.trades = new AppendLog(RECENT_PRINTS, sameTradePrint, openedAtMs);
+    this.program = new AppendLog(RECENT_PROGRAM_ROWS, sameProgramRow, openedAtMs);
+  }
+}
+
 export class LegacyFeedEvents {
-  private seen = false;
+  private seen: boolean;
+  private rejected = false;
   private downCause: FeedGapCause | null = null;
   private resynced = false;
   private lastBookAtMs: number | null = null;
   private lastBrokersAtMs: number | null = null;
-  private seenTrades: RingCache<TradePrint> | null = null;
-  private seenProgram: RingCache<ProgramRow> | null = null;
+  private tradesVenue: StreamRef["venue"] = "combined";
+  private sequence = 0;
+  private trades: AppendReader<TradePrint> | null = null;
+  private program: AppendReader<ProgramRow> | null = null;
 
   constructor(
     private readonly sub: string,
     private readonly request: FeedRequest & { kind: HubFeedKind },
     private readonly deliver: (event: FeedEvent) => void,
-  ) {}
+    private readonly continuity: FeedContinuity = new FeedContinuity(0),
+  ) {
+    const gap = (): void => this.reportGap();
+    if (request.kind === "trades") this.trades = new AppendReader(continuity.trades, { emit: (prints) => this.emitTrades(prints), gap });
+    if (request.kind === "program") this.program = new AppendReader(continuity.program, { emit: (rows) => this.emitProgram(rows), gap });
+    this.seen = (this.trades ?? this.program)?.isJoining ?? false;
+  }
+
+  close(): void {
+    const interrupted = this.downCause !== null || this.rejected;
+    this.trades?.close(interrupted);
+    this.program?.close(interrupted);
+  }
 
   receive(event: HubEvent): void {
     switch (event.type) {
       case "subscribed": {
+        this.rejected = false;
         this.deliver({ type: "feed_subscribed", sub: this.sub, kind: this.request.kind });
         const cause = this.downCause;
         this.resynced = cause !== null;
@@ -201,6 +227,7 @@ export class LegacyFeedEvents {
         return;
       }
       case "rejected":
+        this.rejected = true;
         return this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(event.reason) });
       case "link": {
         if (event.live) {
@@ -238,72 +265,57 @@ export class LegacyFeedEvents {
           this.lastBrokersAtMs = body.data.atMs;
           return this.deliver({ type: "feed_brokers", sub: this.sub, brokers: legacyBrokers(body.data) });
         }
-        if (body.channel === "trades") {
-          return this.receiveAppend(
-            (this.seenTrades ??= new RingCache<TradePrint>(RECENT_PRINTS)),
-            frame.kind,
-            body.data,
-            sameTradePrint,
-            RECENT_PRINTS,
-            (items) => {
-              if (items.length > 0) this.deliver({ type: "feed_trades", sub: this.sub, seq: frame.sequence, trades: items.map((print) => legacyTrade(print, event.stream.venue)) });
-            },
-          );
+        if (body.channel === "trades" && this.trades !== null) {
+          this.tradesVenue = event.stream.venue;
+          this.sequence = frame.sequence;
+          return this.receiveAppend(this.trades, this.continuity.trades, frame.kind, body.data);
         }
-        if (body.channel === "program") {
-          return this.receiveAppend(
-            (this.seenProgram ??= new RingCache<ProgramRow>(RECENT_PROGRAM_ROWS)),
-            frame.kind,
-            body.data,
-            sameProgramRow,
-            RECENT_PROGRAM_ROWS,
-            (items) => {
-              for (const row of items) this.deliver({ type: "feed_program", sub: this.sub, row: legacyProgramRow(row) });
-            },
-          );
-        }
+        if (body.channel === "program" && this.program !== null) return this.receiveAppend(this.program, this.continuity.program, frame.kind, body.data);
         return;
       }
     }
   }
 
-  private receiveAppend<T>(
-    ring: RingCache<T>,
-    kind: HubFrameKind,
-    data: readonly T[],
-    equals: (a: T, b: T) => boolean,
-    cap: number,
-    emit: (items: readonly T[]) => void,
-  ): void {
+  private emitTrades(prints: readonly TradePrint[]): void {
+    this.deliver({ type: "feed_trades", sub: this.sub, seq: this.sequence, trades: prints.map((print) => legacyTrade(print, this.tradesVenue)) });
+  }
+
+  private emitProgram(rows: readonly ProgramRow[]): void {
+    for (const row of rows) this.deliver({ type: "feed_program", sub: this.sub, row: legacyProgramRow(row) });
+  }
+
+  private reportGap(): void {
+    if (!this.resynced) this.deliver({ type: "resync", cause: "snapshot_resync" });
+    this.resynced = false;
+  }
+
+  private receiveAppend<T extends { readonly atMs: number }>(reader: AppendReader<T>, log: AppendLog<T>, kind: HubFrameKind, data: readonly T[]): void {
+    if (reader.isJoining || kind === "delta") {
+      this.seen = true;
+      reader.receive(kind, data);
+      if (kind === "delta") this.resynced = false;
+      return;
+    }
     if (kind === "cache") {
-      if (!this.seen) ring.pushMany(data);
+      if (!this.seen) log.shown.pushMany(data);
       this.seen = true;
       return;
     }
-    if (kind === "snapshot") {
-      if (!this.seen) {
-        ring.pushMany(data);
-        this.seen = true;
-        this.resynced = false;
-        return;
-      }
-      const recovery = recoverAppendSnapshot(ring.toArray(), data, equals, cap);
-      if (recovery.kind === "recovered") {
-        ring.pushMany(recovery.missing);
-        emit(recovery.missing);
-        this.resynced = false;
-        return;
-      }
-      ring.clear();
-      ring.pushMany(data);
-      if (!this.resynced) this.deliver({ type: "resync", cause: "snapshot_resync" });
+    if (!this.seen) {
+      log.shown.pushMany(data);
+      this.seen = true;
       this.resynced = false;
       return;
     }
-    this.seen = true;
-    this.resynced = false;
-    ring.pushMany(data);
-    emit(data);
+    const recovery = recoverAppendSnapshot(log.shown.toArray(), data, log.equals, log.shown.capacity);
+    if (recovery.kind === "recovered") {
+      if (recovery.missing.length > 0) reader.receive("delta", recovery.missing);
+      this.resynced = false;
+      return;
+    }
+    log.shown.clear();
+    log.shown.pushMany(data);
+    this.reportGap();
   }
 }
 
@@ -319,12 +331,17 @@ export function hubFeedRoute(hubFeed: Pick<HubFeed, "subscribe">): FeedRoute {
   const feed = reportRelayLimits(hubFeed);
   return {
     handles: isHubKind,
-    subscribe: (request, sub, handler) => {
+    subscribe: (request, sub, handler, continuity) => {
       if (!isHubKind(request)) throw new Error(`시세 허브는 ${request.kind}을 싣지 않는다`);
-      const events = new LegacyFeedEvents(sub, request, handler);
+      const events = new LegacyFeedEvents(sub, request, handler, continuity);
       const venue = hubStreamVenue(request);
       const stopPrimary = feed.subscribe({ channel: request.kind, venue, symbol: request.symbol }, (event) => events.receive(event));
-      if (request.kind !== "book" || venue === "nxt") return stopPrimary;
+      if (request.kind !== "book" || venue === "nxt") {
+        return () => {
+          stopPrimary();
+          events.close();
+        };
+      }
       const stopAfterHours = feed.subscribe({ channel: "after_hours", venue: "combined", symbol: request.symbol }, (event) => {
         if (event.type === "frame" && event.frame.body.channel === "after_hours") events.receive(event);
       });

@@ -414,37 +414,29 @@ describe("직결 라우터(원천 교대와 끊김 상태)", () => {
     ]);
   });
 
-  test("체결이 대체에서 직결로 올라갈 때 직결이 구독 확인을 보내면 체결 프레임 없이도 대체를 바로 끊어 같은 체결을 두 번 전달하지 않는다", async () => {
+  test.each([
+    ["trades", { type: "trades", symbol: "005930", venue: "combined", prints: [{ atMs: 100_000, price: 70_000, quantity: 10, side: "buy", venue: "krx" }] }, "feed_trades"],
+    ["program", { type: "program", symbol: "005930", rows: [{ atMs: 100_000, price: 70_000, sellQty: 1, sellAmountMw: 1, buyQty: 2, buyAmountMw: 2, netQty: 1, netQtyChange: 1, netAmountMw: 1, netAmountChangeMw: 1 }] }, "feed_program"],
+  ] as const)("%s가 대체에서 직결로 올라갈 때 직결의 첫 줄이 올 때까지 대체를 붙든다", async (kind, first, delivered) => {
     const r = engineRig();
-    r.open({ symbol: "005930", kind: "trades" });
-    r.fallbackFeeds[0]!.handler({ type: "feed_subscribed", sub: "s1", kind: "trades" });
+    r.open({ symbol: "005930", kind });
+    r.fallbackFeeds[0]!.handler({ type: "feed_subscribed", sub: "s1", kind });
     r.presence.set(["005930"]);
     await microtasks();
+    expect(r.fallbackFeeds[0]!.stopped).toBe(false);
+    r.feed.receiveMarket([first]);
     expect(r.fallbackFeeds[0]!.stopped).toBe(true);
-    r.fallbackFeeds[0]!.handler({
-      type: "feed_trades",
-      sub: "s1",
-      seq: 1,
-      trades: [{ t: 100, price: 70_000, qty: 10, venue: "krx", strength: null }],
-    });
-    r.feed.receiveMarket([
-      {
-        type: "trades",
-        symbol: "005930",
-        venue: "combined",
-        prints: [{ atMs: 100_000, price: 70_000, quantity: 10, side: "buy", venue: "krx" }],
-      },
-    ]);
-    expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_trades"]);
+    expect(types(r.delivered)).toEqual(["feed_subscribed", delivered]);
   });
 
-  test("체결이 직결에서 대체로 내려갈 때 대체가 구독 확인을 보내면 직결을 바로 끊어 겹치는 체결을 두 번 전달하지 않는다", () => {
+  test("체결이 직결에서 대체로 내려갈 때 직결이 끊긴 채 대체가 구독 확인을 보내면 직결을 바로 놓고 늦게 온 직결 체결은 버린다", () => {
     const r = rig();
     const tradesRef: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
     r.presence.set(["005930"]);
     r.open({ symbol: "005930", kind: "trades" });
     r.engineSubs[0]!.handler({ type: "subscribed", stream: tradesRef });
     r.presence.set([]);
+    r.engineSubs[0]!.handler({ type: "link", stream: tradesRef, live: false, atMs: r.clock.now, cause: "source_interrupted" });
     expect(r.fallbackFeeds).toHaveLength(1);
     r.fallbackFeeds[0]!.handler({ type: "feed_subscribed", sub: "s1", kind: "trades" });
     expect(r.engineSubs[0]!.stopped).toBe(true);
@@ -466,28 +458,6 @@ describe("직결 라우터(원천 교대와 끊김 상태)", () => {
       trades: [{ t: 100, price: 70_000, qty: 10, venue: "krx", strength: null }],
     });
     expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_trades"]);
-  });
-
-  test("프로그램이 대체에서 직결로 올라갈 때 직결이 구독 확인을 보내면 대체를 바로 끊어 같은 프로그램 줄을 두 번 전달하지 않는다", async () => {
-    const r = engineRig();
-    r.open({ symbol: "005930", kind: "program" });
-    r.fallbackFeeds[0]!.handler({ type: "feed_subscribed", sub: "s1", kind: "program" });
-    r.presence.set(["005930"]);
-    await microtasks();
-    expect(r.fallbackFeeds[0]!.stopped).toBe(true);
-    r.fallbackFeeds[0]!.handler({
-      type: "feed_program",
-      sub: "s1",
-      row: { t: 100, price: 70_000, sellQty: 1, sellAmount: 1, buyQty: 2, buyAmount: 2, netQty: 1, netQtyChange: 1, netAmount: 1, netAmountChange: 1 },
-    });
-    r.feed.receiveMarket([
-      {
-        type: "program",
-        symbol: "005930",
-        rows: [{ atMs: 100_000, price: 70_000, sellQty: 1, sellAmountMw: 1, buyQty: 2, buyAmountMw: 2, netQty: 1, netQtyChange: 1, netAmountMw: 1, netAmountChangeMw: 1 }],
-      },
-    ]);
-    expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_program"]);
   });
 });
 
