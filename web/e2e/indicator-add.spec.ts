@@ -203,7 +203,7 @@ test("우측 패널의 자세히에서 패널 자리 UI는 보이지 않고 합�
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
-test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 창은 --raised, 메뉴는 --overlay 면을 쓴다", async ({ page, scenario }) => {
+test("차트 설정·지표·우측 상단 메뉴·단축키 창은 --raised, 시스템 설정 창은 --surface, 메뉴는 --overlay 면을 쓴다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   const resolvedRaised = () => page.evaluate(() => {
@@ -276,7 +276,15 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
   await openSystemSettings(page);
   const system = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(system).toBeVisible();
-  expect(await bg(system)).toBe(raised);
+  const surface = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--surface)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+  expect(await bg(system)).toBe(surface);
 });
 
 const openRightPanel = async (page: Page) => {

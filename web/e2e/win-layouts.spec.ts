@@ -335,13 +335,13 @@ for (const outcome of ["취소", "거절", "성공"] as const) {
     await page.keyboard.press("ArrowUp");
     await expect(menu(page).getByRole("menuitem", { name: "지우기", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog").getByRole("button", { name: "취소", exact: true })).toBeFocused();
+    await expect(page.getByRole("alertdialog").getByRole("button", { name: "취소", exact: true })).toBeFocused();
     if (outcome === "취소") await page.keyboard.press("Escape");
     else {
       await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
     }
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
     if (outcome === "거절") await expect(page.getByRole("status").filter({ hasText: "드로잉이 있어 지울 수 없습니다" })).toBeVisible();
     await expect(trigger(page)).toHaveAccessibleName(`레이아웃: ${outcome === "성공" ? "복기" : "기본"}`);
     await expect(trigger(page)).toBeFocused();

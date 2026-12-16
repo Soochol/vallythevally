@@ -192,7 +192,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     const dialog = editor(page, "조건식 편집");
     const saved = savedTo(page, "/api/screens");
     await screenAction(dialog, "지우기");
-    const confirmation = page.getByRole("dialog", { name: `"${EDITED_NAME}" 조건식을 삭제할까요? 되돌릴 수 없습니다.` });
+    const confirmation = page.getByRole("alertdialog", { name: `"${EDITED_NAME}" 조건식을 삭제할까요? 되돌릴 수 없습니다.` });
     await expect(confirmation).toBeVisible();
     await confirmation.getByRole("button", { name: "조건식 지우기", exact: true }).click();
     await saved;
