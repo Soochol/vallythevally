@@ -122,7 +122,7 @@ impl Limits {
 
 enum Refused {
     NotFound,
-    Request { wait_ms: i64 },
+    Request { retry_at_ms: i64, wait_ms: i64 },
     LoginPage { wait_ms: i64 },
 }
 
@@ -170,7 +170,7 @@ impl Admission {
             let login = matches!(*method, Method::GET | Method::HEAD).then(|| LoginStep::of(path)).flatten();
             limits.requests.admit(address, now_ms).map_err(|wait_ms| match login {
                 Some(_) => Refused::LoginPage { wait_ms },
-                None => Refused::Request { wait_ms },
+                None => Refused::Request { retry_at_ms: now_ms + wait_ms, wait_ms },
             })?;
             if let Some(step) = login {
                 limits.login(step).admit(address, now_ms).map_err(|wait_ms| Refused::LoginPage { wait_ms })?;
@@ -199,7 +199,7 @@ pub(crate) async fn gate(State(state): Shared, request: Request, next: Next) -> 
     match state.admission.check(&state, &parts.method, parts.uri.path(), &parts.headers) {
         Ok(()) => next.run(Request::from_parts(parts, body)).await,
         Err(Refused::NotFound) => ApiError::not_found().into_response(),
-        Err(Refused::Request { wait_ms }) => state.vault_cors(&parts.headers, retry_after(ApiError::too_many_requests().into_response(), wait_ms)),
+        Err(Refused::Request { retry_at_ms, wait_ms }) => state.vault_cors(&parts.headers, retry_after(ApiError::too_many_requests_until(retry_at_ms).into_response(), wait_ms)),
         Err(Refused::LoginPage { wait_ms }) => retry_after(login_limited_page(), wait_ms),
     }
 }

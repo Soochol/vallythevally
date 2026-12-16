@@ -281,8 +281,9 @@ async fn every_request_from_one_address_shares_a_per_second_budget() {
         assert_eq!(server.visit_as("/v1/ticket-key", "2001:db8::1").await.status(), 200);
     }
     let refused = server.visit_as("/no-such-route", "2001:db8::1").await;
-    assert_eq!(refused.headers()["retry-after"], "1");
-    assert_eq!(code_of(refused).await, (429, "rate_limited".to_owned()));
+    assert_eq!((refused.status().as_u16(), refused.headers()["retry-after"].to_str().unwrap()), (429, "1"));
+    let body: Value = refused.json().await.unwrap();
+    assert_eq!(body, json!({ "code": "rate_limited", "message": "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.", "retryAt": START_MS / 1000 + 1 }));
     assert_eq!(server.visit_as("/v1/ticket-key", "203.0.113.5").await.status(), 200);
     server.clock.advance_ms(20);
     assert_eq!(server.visit_as("/v1/ticket-key", "2001:db8::1").await.status(), 200);

@@ -157,6 +157,10 @@ impl ApiError {
         Self { retry_after_secs: Some(((wait_ms + 999) / 1_000).max(1)), ..Self::too_many_requests() }
     }
 
+    pub fn too_many_requests_until(retry_at_ms: i64) -> Self {
+        Self { retry_at_secs: Some((retry_at_ms + 999).div_euclid(1000)), ..Self::too_many_requests() }
+    }
+
     pub const fn vault_reads_exhausted() -> Self {
         Self::new(StatusCode::TOO_MANY_REQUESTS, "vault_reads_exhausted", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
     }
