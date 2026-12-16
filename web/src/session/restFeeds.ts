@@ -363,6 +363,6 @@ export function barRouteWithFallback(first: BarRoute | null, fallback: BarRoute)
 export function feedRouteWithFallback(first: FeedRoute | null, fallback: FeedRoute): FeedRoute {
   return {
     handles: () => true,
-    subscribe: (request, sub, handler) => (first?.handles(request) ? first : fallback).subscribe(request, sub, handler),
+    subscribe: (request, sub, handler, continuity) => (first?.handles(request) ? first : fallback).subscribe(request, sub, handler, continuity),
   };
 }

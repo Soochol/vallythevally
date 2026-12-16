@@ -1,8 +1,9 @@
 import type { FeedRequest, FeedEvent, SubEvent } from "./marketSocket";
 import type { SeriesKey } from "../api/bars";
+import { serverNow, useServerClock } from "../api/serverClock";
 import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
-import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
+import { type BarRoute, FeedContinuity, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
 import { keptWhileHidden, type HubEvent, type QuoteTier, type StreamRef, type SubscribeOptions } from "./protocol";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
@@ -27,7 +28,7 @@ export interface RouterDeps {
   readonly clearTimer: (handle: unknown) => void;
 }
 
-export const browserRouterDeps: RouterDeps = { now: () => Date.now(), setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
+export const browserRouterDeps: RouterDeps = { now: () => serverNow(useServerClock.getState().serverTimeOrigin), setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
 
 interface Source<Request, Event> {
   subscribe(request: Request, sub: string, handler: (event: Event) => void): () => void;
@@ -60,14 +61,11 @@ interface Handle<Event> {
   stop: () => void;
 }
 
-type HandoverTrigger = "data" | "subscribed";
-
 interface Switching<Request, Event> {
   readonly request: Request;
   readonly sub: string;
   readonly symbol: string;
   readonly carries: boolean;
-  readonly handover: HandoverTrigger;
   readonly direct: Source<Request, Event>;
   readonly fallback: Source<Request, Event>;
   readonly kinds: EventKinds<Event>;
@@ -186,7 +184,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
       return;
     }
     handle.buffer.push(event);
-    if (kinds.data(event) || kinds.rejected(event) || ((o.handover === "subscribed" || active.lost !== null) && kinds.subscribed(event))) handover();
+    if (kinds.data(event) || kinds.rejected(event) || (active.lost !== null && kinds.subscribed(event))) handover();
   };
 
   const handover = (): void => {
@@ -198,8 +196,8 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     justSwitched = true;
     active = next;
     pending = null;
-    previous.stop();
     retap();
+    previous.stop();
     if (next.buffer.length === 0 && previous.lost !== null) deliver(previous.lost);
     for (const event of next.buffer.splice(0)) deliver(event);
     evaluate();
@@ -323,10 +321,6 @@ const engineCarriesFeed = (request: FeedRequest): boolean => {
   return request.kind === "trades" && (request.venue ?? "combined") === "combined";
 };
 
-const APPEND_ONLY_FEEDS: ReadonlySet<FeedRequest["kind"]> = new Set(["trades", "program"]);
-
-const feedHandover = (request: FeedRequest): HandoverTrigger => (APPEND_ONLY_FEEDS.has(request.kind) ? "subscribed" : "data");
-
 const feedPriority = (request: FeedRequest): WantPriority => {
   if (request.kind === "book") return WANT_PRIORITY.book;
   if (request.kind === "trades") return WANT_PRIORITY.trades;
@@ -350,8 +344,11 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
   const direct = hubFeedRoute(engine.feed);
   return {
     handles: () => true,
-    subscribe: (request, sub, handler) =>
-      switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), handover: feedHandover(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler, directTap: dayTapeOf(request) }),
+    subscribe: (request, sub, handler) => {
+      const continuity = new FeedContinuity(deps.now());
+      const continued = (route: FeedRoute): Source<FeedRequest, FeedEvent> => ({ subscribe: (wanted, id, receive) => route.subscribe(wanted, id, receive, continuity) });
+      return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct: continued(direct), fallback: continued(fallback), kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler, directTap: dayTapeOf(request) });
+    },
   };
 }
 
@@ -362,7 +359,7 @@ export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: P
   return {
     handles: () => true,
     subscribe: (key, sub, handler) =>
-      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), handover: "data", direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, keepHidden: keptWhileHidden("bars"), handler }),
+      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, keepHidden: keptWhileHidden("bars"), handler }),
   };
 }
 
@@ -390,7 +387,6 @@ export function directQuoteSource(
         sub: "",
         symbol: ref.symbol,
         carries: ref.channel === "quote" || (ref.channel === "index" && ref.venue === "combined"),
-        handover: "data",
         direct,
         fallback: fallbackSource,
         kinds: quoteKinds,
