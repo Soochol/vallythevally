@@ -190,7 +190,7 @@ export class Vault {
   private async handleCommon(command: DirectVaultCommand | { readonly type: "unknown"; readonly id: number }): Promise<void> {
     switch (command.type) {
       case "view": {
-        this.setView(command.view, command.broker);
+        this.setView(command.view === "add" || command.view === "key" ? "keys" : command.view, "broker" in command ? command.broker : undefined);
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "sync_seal": {

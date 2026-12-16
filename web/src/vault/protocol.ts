@@ -13,13 +13,27 @@ export type VaultBroker = Broker;
 
 export type VaultViewMode = "list" | "keys" | "sync";
 
+export type VaultTheme = "dark" | "light";
+
+export const VAULT_MAX_HEIGHT_PX = 4000;
+
+export const isVaultHeight = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= VAULT_MAX_HEIGHT_PX;
+
 export type EnginePlace = "web" | "app";
+
+interface VaultViewFields {
+  readonly type: "view";
+  readonly id: number;
+  readonly theme?: VaultTheme;
+}
 
 export type DirectVaultCommand =
   | { readonly type: "disconnect"; readonly id: number }
   | { readonly type: "lock"; readonly id: number }
   | { readonly type: "status"; readonly id: number }
-  | { readonly type: "view"; readonly id: number; readonly view: VaultViewMode; readonly broker?: VaultBroker }
+  | (VaultViewFields & { readonly view: VaultViewMode; readonly broker?: VaultBroker })
+  | (VaultViewFields & { readonly view: "add" })
+  | (VaultViewFields & { readonly view: "key"; readonly key: string })
   | { readonly type: "sync_seal"; readonly id: number; readonly version: number }
   | { readonly type: "sync_open"; readonly id: number; readonly blob: VaultBlob }
   | { readonly type: "engine_hello"; readonly id: number; readonly version: number; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace }
@@ -91,6 +105,7 @@ export type VaultReply =
   | { readonly type: "ready"; readonly status: VaultStatus }
   | { readonly type: "changed"; readonly reason: VaultChangeReason; readonly status: VaultStatus }
   | { readonly type: "prompt"; readonly open: boolean }
+  | { readonly type: "height"; readonly px: number }
   | { readonly type: "unavailable" }
   | { readonly type: "engine_port"; readonly version: number }
   | { readonly type: "engine_unavailable"; readonly reason: EngineUnavailableReason }
@@ -110,6 +125,8 @@ function isBlob(value: unknown): value is VaultBlob {
 function isViewMode(value: unknown): value is VaultViewMode {
   return value === "list" || value === "keys" || value === "sync";
 }
+
+const isVaultTheme = (value: unknown): value is VaultTheme => value === "dark" || value === "light";
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
 const ORDER_NO = new RegExp(`^[0-9]{1,${ORDER_NO_MAX_LENGTH}}$`);
@@ -233,7 +250,7 @@ export function parseEngineCommand(value: unknown): EngineAppCommand | null {
 
 export function parseCommand(data: unknown): DirectVaultCommand | { readonly type: "unknown"; readonly id: number } | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, id, ticket, version, claimFirst, measure, place, port, blob, view, broker } = data as {
+  const { type, id, ticket, version, claimFirst, measure, place, port, blob, view, broker, key, theme } = data as {
     type?: unknown;
     id?: unknown;
     ticket?: unknown;
@@ -245,11 +262,17 @@ export function parseCommand(data: unknown): DirectVaultCommand | { readonly typ
     blob?: unknown;
     view?: unknown;
     broker?: unknown;
+    key?: unknown;
+    theme?: unknown;
   };
   if (typeof id !== "number" || !Number.isSafeInteger(id)) return null;
   if (type === "view") {
-    if (!isViewMode(view) || (broker !== undefined && !isBroker(broker))) return { type: "unknown", id };
-    return broker === undefined ? { type, id, view } : { type, id, view, broker: broker as VaultBroker };
+    if (theme !== undefined && !isVaultTheme(theme)) return { type: "unknown", id };
+    const themed = theme === undefined ? {} : { theme };
+    if (view === "add") return broker === undefined && key === undefined ? { type, id, view, ...themed } : { type: "unknown", id };
+    if (view === "key") return typeof key === "string" && ENGINE_KEY_ID.test(key) && broker === undefined ? { type, id, view, key, ...themed } : { type: "unknown", id };
+    if (!isViewMode(view) || key !== undefined || (broker !== undefined && !isBroker(broker))) return { type: "unknown", id };
+    return broker === undefined ? { type, id, view, ...themed } : { type, id, view, broker: broker as VaultBroker, ...themed };
   }
   if (type === "sync_seal") return Number.isSafeInteger(version) && (version as number) >= 1 ? { type, id, version: version as number } : { type: "unknown", id };
   if (type === "sync_open") return isBlob(blob) ? { type, id, blob } : { type: "unknown", id };

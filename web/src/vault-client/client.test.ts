@@ -40,6 +40,20 @@ test("금고 주소는 https이거나 loopback의 http만 받는다", () => {
   for (const bad of [null, "", "x", "http://vault.tikk.trading/vault.html", "javascript:alert(1)"]) expect(vaultLocation(bad)).toBeNull();
 });
 
+test("height 이벤트는 신뢰 출처·창의 0~4000 정수만 전달한다", () => {
+  const vault: VaultWindow = { postMessage: () => {} };
+  const client = new VaultClient(() => vault, ORIGIN);
+  const heights: number[] = [];
+  client.onHeight((px) => heights.push(px));
+  const send = (px: unknown, origin = ORIGIN) => client.receive({ origin, source: vault as unknown as MessageEventSource, data: { type: "height", px } });
+  send(320, "https://evil.example");
+  for (const bad of [-1, 4001, 12.5, Number.NaN, Number.POSITIVE_INFINITY, "320", null, undefined]) send(bad);
+  send(0);
+  send(320);
+  send(4000);
+  expect(heights).toEqual([0, 320, 4000]);
+});
+
 test("prompt 이벤트는 신뢰 출처·창의 boolean open만 전달한다", () => {
   const vault: VaultWindow = { postMessage: () => {} };
   const client = new VaultClient(() => vault, ORIGIN);

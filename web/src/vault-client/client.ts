@@ -1,4 +1,4 @@
-import type { VaultCommand, VaultReply, VaultStatus } from "../vault/protocol";
+import { isVaultHeight, type VaultCommand, type VaultReply, type VaultStatus } from "../vault/protocol";
 
 type Answer = Extract<VaultReply, { type: "result" | "failed" | "sync_sealed" }>;
 
@@ -18,6 +18,7 @@ export class VaultClient {
   private readonly keySavedWatchers = new Set<(status: VaultStatus) => void>();
   private readonly unavailableWatchers = new Set<() => void>();
   private readonly promptWatchers = new Set<(open: boolean) => void>();
+  private readonly heightWatchers = new Set<(px: number) => void>();
 
   constructor(
     private readonly target: () => VaultWindow | null,
@@ -40,6 +41,12 @@ export class VaultClient {
     if (reply.type === "changed") {
       const watchers = reply.reason === "key_saved" ? this.keySavedWatchers : this.keyRemovedWatchers;
       for (const watcher of watchers) watcher(reply.status);
+      return;
+    }
+    if (reply.type === "height") {
+      if (isVaultHeight(reply.px)) {
+        for (const watcher of this.heightWatchers) watcher(reply.px);
+      }
       return;
     }
     if (reply.type === "prompt") {
@@ -78,6 +85,11 @@ export class VaultClient {
   onPrompt(watcher: (open: boolean) => void): () => void {
     this.promptWatchers.add(watcher);
     return () => this.promptWatchers.delete(watcher);
+  }
+
+  onHeight(watcher: (px: number) => void): () => void {
+    this.heightWatchers.add(watcher);
+    return () => this.heightWatchers.delete(watcher);
   }
 
   request(command: Exclude<VaultCommand, { type: "public_ip" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
