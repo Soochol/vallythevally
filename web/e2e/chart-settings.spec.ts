@@ -114,14 +114,15 @@ test("구역마다 그 구역의 항목이 한 열에 함께 보인다", async (
   await chooseSettingsMenu(page, "축 · 눈금");
   const axes = section(page, "축 · 눈금");
   await expect(axes.getByRole("group", { name: "가격 축" })).toBeVisible();
-  for (const name of ["가격만 축에 맞춤", "가로 격자선", "세로 격자선"]) await expect(axes.getByRole("switch", { name: new RegExp(`^${name}`) })).toBeVisible();
+  for (const name of ["가격만 축에 맞춤", "가로 격자선", "세로 격자선", "날짜 구분선"]) await expect(axes.getByRole("switch", { name: new RegExp(`^${name}`) })).toBeVisible();
   await expect(axes.getByRole("group", { name: "봉 모양" })).toHaveCount(0);
 
   await chooseSettingsMenu(page, "시간");
   const time = section(page, "시간");
   await expect(time.getByRole("group", { name: "화면에 보이는 봉" })).toBeVisible();
   await expect(time.getByRole("spinbutton", { name: "보이는 봉 수 직접 입력" })).toBeVisible();
-  for (const name of ["정규장만 보기", "날짜 구분선"]) await expect(time.getByRole("switch", { name: new RegExp(`^${name}`) })).toBeVisible();
+  await expect(time.getByRole("switch", { name: /^정규장만 보기/ })).toBeVisible();
+  await expect(time.getByRole("switch", { name: /^날짜 구분선/ })).toHaveCount(0);
   await expect(time.getByRole("group", { name: "가격 축" })).toHaveCount(0);
 });
 

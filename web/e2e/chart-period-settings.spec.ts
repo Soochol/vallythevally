@@ -95,8 +95,9 @@ async function addRsiToMinute(page: Page) {
 }
 
 async function changeMinuteTimeSettings(page: Page) {
-  await chooseSettingsMenu(page, "시간");
+  await chooseSettingsMenu(page, "축 · 눈금");
   await popover(page).getByRole("switch", { name: /^날짜 구분선/ }).click();
+  await chooseSettingsMenu(page, "시간");
   await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
   await closeSettings(page);
 }
@@ -128,8 +129,9 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await pickMinute(page, "15분");
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
   await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
-  await openChartSettings(page, "시간");
+  await openChartSettings(page, "축 · 눈금");
   await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "false");
+  await chooseSettingsMenu(page, "시간");
   await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
 
   await pickPeriod(page, "일");
@@ -178,8 +180,9 @@ test("주기 프로필별 지표와 시간 설정은 새로고침 뒤에도 일�
   await pickMinute(page, "5분");
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(0);
-  await openChartSettings(page, "시간");
+  await openChartSettings(page, "축 · 눈금");
   await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "false");
+  await chooseSettingsMenu(page, "시간");
   await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
 });
 
@@ -262,7 +265,7 @@ async function prepareMinuteLineWithMovingAverage(page: Page) {
 
   await openChartSettings(page, "봉 · 선");
   await popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
-  await chooseSettingsMenu(page, "시간");
+  await chooseSettingsMenu(page, "축 · 눈금");
   await popover(page).getByRole("switch", { name: /^날짜 구분선/ }).click();
 
   const applyAllBtn = popover(page).getByRole("button", { name: "분봉에 모두 적용", exact: true });
@@ -544,14 +547,14 @@ test("시간 탭의 주기 전환 날짜 유지 스위치는 전역으로 저장
   await expect(resetBtn).toBeDisabled();
   await pollSaved(() => (scenario.documents.uiState() as { keepDateOnPeriodChange?: unknown }).keepDateOnPeriodChange).toBe(true);
 
-  const daySepSwitch = dialog.getByRole("switch", { name: /^날짜 구분선/ });
-  await daySepSwitch.click();
-  await expect(daySepSwitch).toHaveAttribute("aria-checked", "true");
+  const regularSwitch = dialog.getByRole("switch", { name: /^정규장만 보기/ });
+  await regularSwitch.click();
+  await expect(regularSwitch).toHaveAttribute("aria-checked", "true");
   await expect(timeTab).toHaveAttribute("data-modified", "true");
   await expect(resetBtn).toBeEnabled();
 
   await resetBtn.click();
-  await expect(daySepSwitch).toHaveAttribute("aria-checked", "false");
+  await expect(regularSwitch).toHaveAttribute("aria-checked", "false");
   await expect(keepSwitch).toHaveAttribute("aria-checked", "true");
   await expect(timeTab).not.toHaveAttribute("data-modified", "true");
 
