@@ -3,7 +3,7 @@ import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
-import { type BookState, type BookView, type StripTotals, stripTotals } from "../book/bookModel";
+import { type BookState, type BookView, regularStrip, type StripTotals } from "../book/bookModel";
 import { isNxtAfterAuction, isRegularSession, visibleExpected } from "../book/sessionWindows";
 import { viForExpected } from "../../stores/expectedHistory";
 import { type ReplayReference, replayReference, type ReplayView } from "../book-replay/replay";
@@ -88,13 +88,12 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
   const expectedVi = viForExpected(venue, vi, nxtVi, nowSeconds, liveView?.t ?? null);
   const activeVi = expectedVi?.active === true ? expectedVi : null;
   const expected = replay.kind === "live" && liveView !== null ? visibleExpected(liveView.t, nowSeconds, liveView.expected, expectedVi, venue, nxtEnabled) : null;
-  const liveTotals = stripTotals(liveView && { ask: liveView.totalAsk, bid: liveView.totalBid }, null);
   const totals: StripTotals =
     replay.kind === "live"
-      ? liveTotals
+      ? regularStrip({ ask: liveView?.totalAsk ?? null, bid: liveView?.totalBid ?? null })
       : replay.kind === "past"
-        ? { ask: replay.book.totalAsk, bid: replay.book.totalBid, source: "regular", description: null }
-        : { ask: null, bid: null, source: "regular", description: null };
+        ? regularStrip({ ask: replay.book.totalAsk, bid: replay.book.totalBid })
+        : regularStrip({ ask: null, bid: null });
   const headPrice = replay.kind === "live" ? lastPrice : replay.kind === "past" ? replay.lastPrice : null;
   const headPreviousClose = replay.kind === "live" ? previousClose : replayRef?.previousClose ?? null;
 

@@ -36,8 +36,7 @@ export function footerViewOf({ replayKind, replayAt, venue, nxtEnabled, shown, c
 export function footerTotals(view: FooterView, regular: StripTotals, afterHours: AfterHoursTotals | null): StripTotals {
   if (view.kind !== "afterHours") return regular;
   if (afterHours === null) return { ask: null, bid: null, source: "afterHours", description: null };
-  const regularQuantities = regular.ask !== null && regular.bid !== null ? { ask: regular.ask, bid: regular.bid } : null;
-  return stripTotals(regularQuantities, afterHours);
+  return stripTotals(regular, afterHours);
 }
 
 export type TotalSide = "ask" | "bid";

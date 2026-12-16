@@ -309,8 +309,8 @@ export function acceptAfterHoursLive(totals: FeedAfterHoursTotals): AfterHoursSt
 }
 
 export interface RegularTotals {
-  readonly ask: number;
-  readonly bid: number;
+  readonly ask: number | null;
+  readonly bid: number | null;
 }
 
 export interface StripTotals {
@@ -320,8 +320,10 @@ export interface StripTotals {
   readonly description: string | null;
 }
 
+export const regularStrip = ({ ask, bid }: RegularTotals): StripTotals => ({ ask, bid, source: "regular", description: null });
+
 export function stripTotals(regular: RegularTotals | null, afterHours: AfterHoursTotals | null): StripTotals {
-  if (afterHours === null) return { ask: regular?.ask ?? null, bid: regular?.bid ?? null, source: "regular", description: null };
-  const regularNote = regular === null ? "" : ` · 정규 총잔량 매도 ${formatQuantity(regular.ask)} · 매수 ${formatQuantity(regular.bid)}`;
+  if (afterHours === null) return regularStrip(regular ?? { ask: null, bid: null });
+  const regularNote = regular?.ask == null || regular.bid === null ? "" : ` · 정규 총잔량 매도 ${formatQuantity(regular.ask)} · 매수 ${formatQuantity(regular.bid)}`;
   return { ask: afterHours.askQty, bid: afterHours.bidQty, source: "afterHours", description: `시간외 종가 잔량${regularNote}` };
 }

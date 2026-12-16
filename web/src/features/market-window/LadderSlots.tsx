@@ -118,7 +118,7 @@ const InfoCard = memo(function InfoCard({ lines, rows, page, select, toggle }: {
   );
 }, (a, b) => a.rows === b.rows && a.page === b.page && a.select === b.select && a.toggle === b.toggle && sameLines(a.lines, b.lines));
 
-export const infoSlot = (lines: readonly InfoLine[], pager: Pick<InfoPager, "page" | "select" | "flipped" | "toggle">) => (rowCount: number): ReactNode => (
+export const infoSlot = (lines: readonly InfoLine[], pager: InfoPager) => (rowCount: number): ReactNode => (
   <InfoCard lines={lines} rows={rowCount} page={pager.page} select={pager.select} toggle={pager.toggle} />
 );
 
