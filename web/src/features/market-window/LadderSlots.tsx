@@ -106,20 +106,24 @@ const InfoTabs = memo(function InfoTabs({
   );
 });
 
-const InfoCard = memo(function InfoCard({ lines, rows, page, select, toggle }: { lines: readonly InfoLine[]; rows: number; page: InfoPage; select: InfoPager["select"]; toggle: InfoPager["toggle"] }) {
+const InfoCard = memo(function InfoCard({ lines, rows, page, select, toggle, tabs = true }: { lines: readonly InfoLine[]; rows: number; page: InfoPage; select: InfoPager["select"]; toggle: InfoPager["toggle"]; tabs?: boolean }) {
   const idBase = useId();
   return (
     <div className="mw-card" data-testid="ladder-info-card" style={{ height: `calc(${rows} * var(--mw-row-h, 24px))` }}>
       <div id={`${idBase}-panel`} className="mw-card-panel" role="tabpanel" aria-labelledby={`${idBase}-tab-${page}`}>
         {lines.map((line, index) => <InfoRow key={index} line={line} onToggle={toggle} />)}
       </div>
-      <InfoTabs idBase={idBase} page={page} select={select} />
+      {tabs && <InfoTabs idBase={idBase} page={page} select={select} />}
     </div>
   );
-}, (a, b) => a.rows === b.rows && a.page === b.page && a.select === b.select && a.toggle === b.toggle && sameLines(a.lines, b.lines));
+}, (a, b) => a.rows === b.rows && a.page === b.page && a.tabs === b.tabs && a.select === b.select && a.toggle === b.toggle && sameLines(a.lines, b.lines));
 
 export const infoSlot = (lines: readonly InfoLine[], pager: InfoPager) => (rowCount: number): ReactNode => (
   <InfoCard lines={lines} rows={rowCount} page={pager.page} select={pager.select} toggle={pager.toggle} />
+);
+
+export const replayInfoSlot = (lines: readonly InfoLine[], pager: InfoPager) => (rowCount: number): ReactNode => (
+  <InfoCard lines={lines} rows={rowCount} page={0} select={pager.select} toggle={pager.toggle} tabs={false} />
 );
 
 type TradeBoxProps = Pick<LadderTrades, "trades" | "strength" | "hold" | "release"> & {

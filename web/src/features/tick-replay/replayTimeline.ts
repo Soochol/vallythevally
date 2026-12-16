@@ -1,14 +1,10 @@
 import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
+import type { ReplayGap } from "../book-replay/replay";
 import { PREMARKET_START_MIN, REGULAR_END_MIN, REGULAR_START_MIN } from "../../replay/replayModel";
 
 export interface SecondRange {
   readonly startSec: number;
   readonly endSec: number;
-}
-
-export interface ReplayGap {
-  readonly startMinute: number;
-  readonly endMinute: number;
 }
 
 export interface TimelineMinute {

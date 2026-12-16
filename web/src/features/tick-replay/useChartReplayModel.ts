@@ -10,10 +10,9 @@ import { isIndexCode } from "../../lib/symbol";
 import type { ReplayEngine } from "../../replay/replayEngine";
 import { kstMidnightUnix } from "../../replay/replayModel";
 import { type GroupReplay, type ReplayScopeKey, useReplayStore } from "../../stores/replay";
-import { kstDateOf } from "../book-replay/replay";
+import { kstDateOf, type ReplayGap } from "../book-replay/replay";
 import {
   gapAt,
-  type ReplayGap,
   secAtRatio,
   type SecondRange,
   timelineRange,

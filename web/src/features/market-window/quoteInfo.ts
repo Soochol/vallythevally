@@ -165,6 +165,21 @@ export function quoteInfoItems(page: InfoPage, { price, previousClose, summary, 
   ];
 }
 
+const REPLAY_INFO_KEYS: readonly InfoKey[] = ["open", "high", "low", "base"];
+
+export interface ReplayInfoInput {
+  readonly previousClose: number | null;
+  readonly dayPrices: { readonly open: number | null; readonly high: number | null; readonly low: number | null };
+}
+
+export function replayInfoItems({ previousClose, dayPrices }: ReplayInfoInput, flipped?: ReadonlySet<InfoKey>): InfoLine[] {
+  const shownFlips = new Set([...(flipped ?? [])].filter((key) => key !== "base"));
+  const summary = { ...dayPrices, volume: null, tradeValueWon: null };
+  return quoteInfoItems(0, { price: null, previousClose, summary, fundamentals: null }, shownFlips).filter(
+    (line) => line.key !== undefined && REPLAY_INFO_KEYS.includes(line.key),
+  );
+}
+
 export interface ExpectedFillInput {
   readonly price: number;
   readonly qty: number;

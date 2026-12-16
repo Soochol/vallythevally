@@ -426,6 +426,7 @@ test("useBookReplay does not poll past-day failures every TODAY_REFETCH_MS but r
   stubFetch(({ pathname, url }) => {
     if (pathname === "/api/book-replay/access") return { body: { available: true } };
     if (pathname === `/api/symbols/${CODE}/book-replay/days`) return { body: { symbol: CODE, days: ["20261120", TODAY] } };
+    if (pathname === `/api/symbols/${CODE}/book-replay/meta`) return { status: 404, body: {} };
     if (pathname === `/api/symbols/${CODE}/book-replay`) {
       const date = url.searchParams.get("date") ?? "";
       callsByDate.set(date, (callsByDate.get(date) ?? 0) + 1);
@@ -501,6 +502,7 @@ test("BookWindow renders ErrorState instead of stale pre-replay OrderBook when r
 
   stubFetch(({ pathname, url }) => {
     if (pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (pathname === `/api/symbols/${CODE}/book-replay/meta`) return { status: 404, body: {} };
     if (pathname === `/api/symbols/${CODE}/book-replay`) return { body: replayDay };
     if (pathname === `/api/symbols/${CODE}/order-book`) {
       if (failOrderBook) return { status: 500, body: { error: { code: "internal", message: "boom", reason: null, retryAt: null, manualActionRequired: false } } };
@@ -611,6 +613,7 @@ function setupOhlReplayEnv() {
   const baseFetch = globalThis.fetch;
   stubFetch((call) => {
     if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/meta`) return { status: 404, body: {} };
     if (call.pathname === `/api/symbols/${CODE}/book-replay`) return { body: OHL_REPLAY_DAY };
     if (call.pathname === `/api/symbols/${CODE}/day-summary`) {
       return {
@@ -733,6 +736,7 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
   };
   stubFetch((call) => {
     if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/meta`) return { status: 404, body: {} };
     if (call.pathname === `/api/symbols/${CODE}/book-replay`) return { body: replayDay };
     if (call.pathname === `/api/symbols/${CODE}/book-replay/trades-day`) return { body: replayTradesDay };
     return baseFetch(call.url.href, { method: call.method, headers: call.headers, body: call.rawBody ?? undefined });
