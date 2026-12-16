@@ -60,7 +60,7 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
     const [lead, name] = session.split(" ");
     const label = `${session} 종가 잔량 보는 중 · 누르면 정규장 총잔량`;
     return (
-      <button type="button" className="mw-strip-clock" aria-pressed="true" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="after-hours" data-session={view.session} onClick={onToggle}>
+      <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="after-hours" data-session={view.session} onClick={onToggle}>
         <span className="mw-strip-clock-lead">{lead} </span>
         <span>{name}</span>
       </button>
@@ -70,7 +70,7 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
   if (view.kind === "clock") {
     const label = `서버 시각 ${clock} · 누르면 ${AFTER_HOURS_SESSION_LABEL[view.session]} 종가 잔량`;
     return (
-      <button type="button" className="mw-strip-clock" aria-pressed="false" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="clock" onClick={onToggle}>
+      <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="clock" onClick={onToggle}>
         <time dateTime={dateTime}><ClockText clock={clock} /></time>
       </button>
     );

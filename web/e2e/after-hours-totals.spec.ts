@@ -113,7 +113,8 @@ for (const target of ["book", "order"] as const) {
       await open(page, scenario, target, { venue: "krx", nxtEnabled: true });
       const clock = clockOf(page, target);
       await expect(clock).toHaveText("장전 시간외");
-      await expect(clock).toHaveAttribute("aria-pressed", "true");
+      await expect(clock).toHaveAttribute("data-view", "after-hours");
+      await expect(clock).not.toHaveAttribute("aria-pressed");
       await expect(askOf(page, target)).toHaveText("-");
       await expect(ratioOf(page, target)).toHaveAttribute("data-empty", "");
 
@@ -130,7 +131,8 @@ for (const target of ["book", "order"] as const) {
       await shoot(T.root(page), `${target}-1-after-hours`);
 
       await clock.click();
-      await expect(clock).toHaveAttribute("aria-pressed", "false");
+      await expect(clock).toHaveAttribute("data-view", "clock");
+      await expect(clock).not.toHaveAttribute("aria-pressed");
       await expect(clock).toHaveText(CLOCK_TEXT);
       await expect(clock.locator("time")).toHaveCount(1);
       await expect(askOf(page, target)).toHaveText("1,000");
