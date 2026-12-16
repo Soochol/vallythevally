@@ -3,9 +3,11 @@ import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PULSE_MS } from "../../lib/motion";
 import { formatQuantity, withSign } from "./format";
 import type { LadderBounds } from "./ladderMarket";
-import { type BookLevel, type LadderRow, type LimitKind, limitRowsOf, ROWS_ABOVE_BASE } from "./ladder";
+import { type BookLevel, type LadderRow, type LimitKind, limitRowsOf, repeatedPrices, ROWS_ABOVE_BASE } from "./ladder";
 import { markRapidSlide, replayChangeFade, replayGlow } from "./flash";
 import { infoCardRows } from "./quoteInfo";
+import { FillMark } from "../replay-fills/FillMark";
+import { fillGutterStyle, fillQuantityAt, type LadderFills } from "../replay-fills/rowFills";
 
 export interface LadderSlots {
   readonly left?: (row: LadderRow) => ReactNode;
@@ -96,6 +98,7 @@ interface Props {
   readonly expectedPrice?: number | null;
   readonly firstBidIndex?: number;
   readonly rateShown?: boolean;
+  readonly fills?: LadderFills | null;
   readonly onRowPointerEnter?: (price: number) => void;
   readonly onRowPointerLeave?: (price: number) => void;
 }
@@ -190,14 +193,17 @@ interface LineProps {
   readonly expected: boolean;
   readonly left: ReactNode;
   readonly right: ReactNode;
+  readonly fillBuy: number;
+  readonly fillSell: number;
+  readonly fillNote: string | null;
   readonly onRowPointerEnter?: (price: number) => void;
   readonly onRowPointerLeave?: (price: number) => void;
 }
 
 const sameLine = (a: LineProps, b: LineProps): boolean =>
-  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.limit === b.limit && a.limitKind === b.limitKind && a.expected === b.expected && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && sameNode(a.left, b.left) && sameNode(a.right, b.right);
+  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.limit === b.limit && a.limitKind === b.limitKind && a.expected === b.expected && a.fillBuy === b.fillBuy && a.fillSell === b.fillSell && a.fillNote === b.fillNote && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && sameNode(a.left, b.left) && sameNode(a.right, b.right);
 
-const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, limit, limitKind, expected, left, right, onRowPointerEnter, onRowPointerLeave }: LineProps) {
+const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, limit, limitKind, expected, left, right, fillBuy, fillSell, fillNote, onRowPointerEnter, onRowPointerLeave }: LineProps) {
   const price = row.price;
   return (
     <div
@@ -208,6 +214,8 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       data-current={row.current ? "" : undefined}
       data-expected={expected ? "" : undefined}
       data-empty={price === null ? "" : undefined}
+      data-fill-sell={fillSell > 0 ? "" : undefined}
+      data-fill-buy={fillBuy > 0 ? "" : undefined}
       style={{ gridTemplateColumns: columns }}
       onPointerEnter={price !== null && onRowPointerEnter ? () => onRowPointerEnter(price) : undefined}
       onPointerLeave={price !== null && onRowPointerLeave ? () => onRowPointerLeave(price) : undefined}
@@ -217,6 +225,8 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTags={dayTags} limit={limit} fixedLimit={limitKind !== null} />
       {row.bid ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} /> : <div className="mw-qty" data-side="bid" />}
       {right}
+      {price !== null && fillSell > 0 && <FillMark side="sell" price={price} quantity={fillSell} note={fillNote} />}
+      {price !== null && fillBuy > 0 && <FillMark side="buy" price={price} quantity={fillBuy} note={fillNote} />}
     </div>
   );
 }, sameLine);
@@ -224,7 +234,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
 export const ladderColumns = (hasLeft: boolean, hasRight: boolean): string =>
   `${hasLeft ? "var(--od-cell-w, 64px) " : ""}minmax(0, 1fr) var(--mw-price-col, calc(84px + 48px)) minmax(0, 1fr)${hasRight ? " var(--od-cell-w, 64px)" : ""}`;
 
-export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, onRowPointerEnter, onRowPointerLeave }: Props) {
+export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, fills = null, onRowPointerEnter, onRowPointerLeave }: Props) {
   const columns = ladderColumns(slots?.left !== undefined, slots?.right !== undefined);
   const boxStart = tradeBoxStart(rows, firstBidIndex);
   const boxRows = rows.length - boxStart;
@@ -232,9 +242,14 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
   const renewed = useRenewedDayTags(dayPrices);
   const limit = limitSideOf(rows, limits);
   const fixed = limitRows ? limitRowsOf(rows, limitRowBounds, previousClose) : null;
+  const repeated = fills === null ? null : repeatedPrices(rows);
+  const lineFills = fills === null ? null : rows.map((row) => ({ buy: fillQuantityAt(fills, "buy", row, repeated), sell: fillQuantityAt(fills, "sell", row, repeated) }));
+  const boxGutter = lineFills === null || !rowSlots?.bottomLeft ? null : fillGutterStyle(lineFills.slice(boxStart).map((line) => line.sell));
+  const cardGutter = lineFills === null || !rowSlots?.infoCard ? null : fillGutterStyle(lineFills.slice(0, cardRows).map((line) => line.buy));
+  const fillNote = fills?.note ?? null;
   const fixedLine = (kind: LimitKind, row: LadderRow) => (
     <LadderLine key={row.key} row={row} side={kind === "upper" ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown} markTitle={null} dayTags=""
-      limit={kind === "upper" ? "up" : "down"} limitKind={kind} expected={false} left={slots?.left?.(row)} right={slots?.right?.(row)}
+      limit={kind === "upper" ? "up" : "down"} limitKind={kind} expected={false} left={slots?.left?.(row)} right={slots?.right?.(row)} fillBuy={0} fillSell={0} fillNote={null}
       onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} />
   );
   const currentIndex = rows.findIndex((row) => row.current);
@@ -252,6 +267,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
           dayTags={dayTagKey(row.price, row.repeat, dayPrices, renewed)}
           limit={row.current ? limit : null} limitKind={null}
           expected={expectedPrice !== null && row.price === expectedPrice && !row.repeat} left={slots?.left?.(row)} right={slots?.right?.(row)}
+          fillBuy={lineFills?.[index]?.buy ?? 0} fillSell={lineFills?.[index]?.sell ?? 0} fillNote={fillNote}
           onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} />
       ))}
       {fixed !== null && fixedLine("lower", fixed.lower)}
@@ -262,12 +278,12 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
       )}
       {cardRows > 0 && rowSlots?.infoCard && (
         <div className="mw-info-layer" data-testid="ladder-info-layer" style={{ gridTemplateColumns: columns, top: "calc(var(--s1) + var(--mw-lead-h, 0px))", height: `calc(${cardRows} * var(--mw-row-h, 24px))` }}>
-          <div className="mw-info-cell" style={{ gridColumn: slots?.left ? 4 : 3 }}>{rowSlots.infoCard(cardRows)}</div>
+          <div className="mw-info-cell" data-fill-gutter={cardGutter === null ? undefined : ""} style={{ gridColumn: slots?.left ? 4 : 3, ...cardGutter }}>{rowSlots.infoCard(cardRows)}</div>
         </div>
       )}
       {boxRows > 0 && rowSlots?.bottomLeft && (
         <div className="mw-box-layer" data-testid="ladder-box-layer" style={{ gridTemplateColumns: columns, top: `calc(var(--s1) + var(--mw-lead-h, 0px) + ${boxStart} * var(--mw-row-h, 24px))`, height: `calc(${boxRows} * var(--mw-row-h, 24px))` }}>
-          <div className="mw-box" style={slots?.left ? { gridColumn: 2 } : undefined}>{rowSlots.bottomLeft(boxRows)}</div>
+          <div className="mw-box" data-fill-gutter={boxGutter === null ? undefined : ""} style={{ ...(slots?.left ? { gridColumn: 2 } : undefined), ...boxGutter }}>{rowSlots.bottomLeft(boxRows)}</div>
         </div>
       )}
     </div>

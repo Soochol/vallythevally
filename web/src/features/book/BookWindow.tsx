@@ -27,6 +27,9 @@ import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "..
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ColHead } from "../ui/ColHead";
 import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
+import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
+import { useOrderAccount } from "../order/useOrderAccount";
+import { useFillAccount, useLadderFills, useReplayMoment } from "../replay-fills/useLadderFills";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
@@ -47,6 +50,9 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const otherLinkTickReplay = useOtherLinkTickReplay(id, code);
   const { feed, replay, footer, view, liveView, trades } = market;
   const replayActions = useWindowReplayActions(code, id);
+  const replayMoment = useReplayMoment(useWorkspaceReplayCursor(code, id));
+  const fillAccount = useFillAccount(useOrderAccount().current);
+  const fills = useLadderFills(code, replay.kind === "past" ? replayMoment : null, fillAccount, market.tickRule);
   const headTime = replayHeadTimeOf(replay);
   const limitRows = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
   const rowsPerSide = useRowsPerSide(ladderBox, rowHeightPx, limitRows ? LIMIT_ROW_COUNT : 0);
@@ -91,7 +97,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       const ref = market.replayRef!;
       const rows = rowsPerSide >= ROWS_ABOVE_BASE ? market.pastRows : withVisibleRepeats(visibleLadderRows(market.pastRows, rowsPerSide), replay.lastPrice);
       const infoLines = placeInfoItems(rows, replayInfoItems({ previousClose: ref.previousClose, dayPrices: replay.dayPrices }, pager.flipped), []);
-      return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} limits={ref.bounds} limitRows rateShown={rate} expectedPrice={null} rowSlots={{ infoCard: replayInfoSlot(infoLines, pager), bottomLeft: replayTradeSlot(replay.trades, ref.previousClose, highlightThreshold) }} />;
+      return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} limits={ref.bounds} limitRows rateShown={rate} expectedPrice={null} fills={fills} rowSlots={{ infoCard: replayInfoSlot(infoLines, pager), bottomLeft: replayTradeSlot(replay.trades, ref.previousClose, highlightThreshold) }} />;
     }
     if (liveView === null || market.liveQuotes === null) return feed.snapshotFailed ? <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} /> : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
     const infoSlots = placeInfoItems(liveRows, market.info, expectedItemsOnPage(pager.page, market.expected, feed.previousClose, pager.flipped));

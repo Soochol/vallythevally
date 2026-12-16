@@ -8,7 +8,7 @@ import { Badge } from "../ui/Badge";
 import { formatQuantity, formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
 import { buyableName, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
-import { ALL_SELLING_TEXT, costTitle, type ProfitUnit, profitDisplay, sellableFill } from "./holdingSummary";
+import { ALL_SELLING_TEXT, costTitle, type HoldingCells, type HoldingView, type ProfitUnit, profitDisplay, profitTone, sellableFill, THEN_UNKNOWN_TEXT, thenCells } from "./holdingSummary";
 
 interface Props {
   readonly id: string;
@@ -24,12 +24,16 @@ interface Props {
   readonly unit: ProfitUnit;
   readonly onUnit: () => void;
   readonly onFill: (input: string) => void;
-  readonly replayLocked?: boolean;
+  readonly view?: HoldingView;
 }
 
 const NOW_BADGE_TITLE = "복기 시각이 아니라 지금 계좌 값";
 
-export const HoldingSummary = memo(function HoldingSummary({ id, account, accountText, balance, holding, orderable, funding, credit, buyableProblem, sellOrdered, unit, onUnit, onFill, replayLocked = false }: Props) {
+const THEN_BADGE_TITLE = "복기 시각의 값";
+
+const LIVE_VIEW: HoldingView = { kind: "live" };
+
+export const HoldingSummary = memo(function HoldingSummary({ id, account, accountText, balance, holding, orderable, funding, credit, buyableProblem, sellOrdered, unit, onUnit, onFill, view = LIVE_VIEW }: Props) {
   const fill = sellableFill(holding, sellOrdered);
   const allSelling = holding !== null && sellOrdered > 0 && fill === null;
   const [funds, setFunds] = useState(false);
@@ -50,25 +54,46 @@ export const HoldingSummary = memo(function HoldingSummary({ id, account, accoun
       ? (credit.data.eligible ? credit.data.amount : 0)
       : null;
   const shownFunding = orderable === null ? null : funding;
-  const tone = holding === null ? undefined : holding.evaluationProfit > 0 ? "up" : holding.evaluationProfit < 0 ? "down" : undefined;
-  const profit = profitDisplay(holding, unit);
+  const cells: HoldingCells = view.kind === "then"
+    ? thenCells(view, unit)
+    : {
+        quantity: holding === null ? "-" : formatQuantity(holding.quantity),
+        average: holding === null ? "-" : formatPrice(holding.averagePrice, false),
+        profit: profitDisplay(holding, unit),
+        tone: holding === null ? undefined : profitTone(holding.evaluationProfit),
+        title: allSelling ? ALL_SELLING_TEXT : costTitle(holding),
+        unknownText: null,
+      };
+  const nowTag = (
+    <Badge tone="warning" size="sm" className="od-now-badge"><span data-testid="summary-now-badge" title={NOW_BADGE_TITLE}>지금</span></Badge>
+  );
   return (
     <div ref={root} id={id} className="od-summary" data-testid="order-summary">
       <div className="od-summary-holding">
-        {replayLocked && <Badge tone="warning" size="sm" className="od-now-badge"><span data-testid="summary-now-badge" title={NOW_BADGE_TITLE}>지금</span></Badge>}
-        <button type="button" className="od-kv od-held" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
-          <span className="od-kv-label">보유</span>
-          <b>{holding === null ? "-" : formatQuantity(holding.quantity)}</b>
-        </button>
-        <div className="od-kv od-average" data-testid="summary-average">
-          <span className="od-kv-label">평단</span>
-          <b title={holding === null ? undefined : formatPrice(holding.averagePrice, false)}>{holding === null ? "-" : formatPrice(holding.averagePrice, false)}</b>
-        </div>
-        <button type="button" className="od-kv" data-testid="summary-profit" data-tone={tone} onClick={onUnit}>
-          <b className="od-profit-value" data-alt={profit.alternate} title={profit.current}><span>{profit.current}</span></b>
-        </button>
+        {view.kind === "now_during_replay" && nowTag}
+        {view.kind === "then" && <Badge tone="accent" size="sm" className="od-now-badge"><span data-testid="summary-then-badge" title={THEN_BADGE_TITLE}>당시</span></Badge>}
+        {cells.unknownText !== null ? (
+          <span className="od-kv od-then-unknown" data-testid="summary-then-unknown" title={cells.title}>
+            <b data-short="평단 불명"><i>{THEN_UNKNOWN_TEXT}</i></b>
+          </span>
+        ) : (
+          <>
+            <button type="button" className="od-kv od-held" data-testid="summary-quantity" disabled={view.kind === "then" || fill === null} title={cells.title} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
+              <span className="od-kv-label">보유</span>
+              <b>{cells.quantity}</b>
+            </button>
+            <div className="od-kv od-average" data-testid="summary-average" title={view.kind === "then" ? cells.title : undefined}>
+              <span className="od-kv-label">평단</span>
+              <b title={cells.average === "-" ? undefined : cells.average}>{cells.average}</b>
+            </div>
+            <button type="button" className="od-kv" data-testid="summary-profit" data-tone={cells.tone} title={view.kind === "then" ? cells.title : undefined} onClick={onUnit}>
+              <b className="od-profit-value" data-alt={cells.profit.alternate} title={cells.profit.current}><span>{cells.profit.current}</span></b>
+            </button>
+          </>
+        )}
       </div>
       <button type="button" ref={opener} className="ui-chip od-buyable-chip" data-size="xs" data-testid="summary-buyable" data-funding={shownFunding ?? undefined} data-unpaid={orderable !== null && orderable.unpaid > 0 ? orderable.unpaid : undefined} aria-label={buyableName(shownFunding)} aria-expanded={funds} disabled={orderable === null} title={buyableProblem ?? buyableName(shownFunding)} onClick={() => setFunds((open) => !open)}>
+        {view.kind === "then" && nowTag}
         {shownFunding !== null
           ? <span className="od-funding-tag" data-testid="order-funding" data-funding={shownFunding}>{FUNDING_LABEL[shownFunding]}</span>
           : <span className="od-kv-label">매수 가능</span>}
