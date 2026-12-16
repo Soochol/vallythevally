@@ -71,7 +71,7 @@ test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("금고 칸의 마지막 단추에서 Tab을 눌러도 초점은 설정 창 안에 남는다", async ({ page, context, gateway, scenario }) => {
+test("금고 칸 안의 Esc는 한 단계 위로 가고, 마지막 단추에서 Tab을 눌러도 초점은 설정 창 안에 남는다", async ({ page, context, gateway, scenario }) => {
   await showDirectMeta(context, gateway);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [KEY_ONE]);
@@ -80,6 +80,12 @@ test("금고 칸의 마지막 단추에서 Tab을 눌러도 초점은 설정 창
   await openSystemSettings(page);
   await page.getByRole("button", { name: "계좌 연결" }).click();
   const frame = await waitVaultFrame(dialog(page), "add");
+  await frame.getByRole("textbox", { name: "앱키" }).focus();
+  await page.keyboard.press("Escape");
+  await expectBrokerMenu(page);
+
+  await page.getByRole("button", { name: "계좌 연결" }).click();
+  await waitVaultFrame(dialog(page), "add");
   await frame.getByRole("button", { name: "키 저장" }).focus();
   await page.keyboard.press("Tab");
   await expect(dialog(page)).toBeFocused();

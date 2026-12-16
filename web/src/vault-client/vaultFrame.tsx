@@ -10,6 +10,7 @@ export interface VaultFrameEvents {
   onReady?(status: VaultStatus): void;
   onKeySaved?(status: VaultStatus): void;
   onKeyRemoved?(status: VaultStatus): void;
+  onEscape?(): void;
 }
 
 export function useVaultFrame(origin: string, events: VaultFrameEvents = {}) {
@@ -45,6 +46,7 @@ export function useVaultFrame(origin: string, events: VaultFrameEvents = {}) {
         setStatus(next);
         if (!elsewhere) latest.current.onKeyRemoved?.(next);
       }),
+      client.onEscape(() => latest.current.onEscape?.()),
       client.onPrompt(setPromptOpen),
       client.onHeight((px) => setHeightPx(px > 0 ? px : null)),
     ];

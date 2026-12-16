@@ -181,6 +181,33 @@ describe("금고 화면 key", () => {
     expect(replies.ofType("changed")[0]).toMatchObject({ reason: "key_removed", status: { keys: 1 } });
   });
 
+  it("교체를 저장하는 사이 다른 키 화면으로 옮기면 그 화면을 덮지 않는다", async () => {
+    const records = recordsOf([FIRST, SECOND]);
+    const { root, replies } = await openVault(records);
+    const secondId = await idOf(SECOND);
+    await view(replies, { view: "key", key: await idOf(FIRST) });
+    replies.clear();
+
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    sendToVault({ type: "view", id: nextId++, view: "key", key: secondId });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)!.keys.map((key) => key.appKey)).toEqual(["EEEE-new-5555", SECOND.appKey]);
+    expect(root.querySelector("ul.vault-keys li")?.textContent).toContain("BBBB••••");
+    expect(root.textContent).not.toContain("키를 바꿨습니다.");
+  });
+
+  it("칸 안에서 누른 Esc를 앱에 알리고 한글 조합 중이면 알리지 않는다", async () => {
+    const { root, replies } = await openVault(recordsOf([FIRST]));
+    const input = root.querySelector('input[name="appKey"]')!;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    expect(replies.ofType("escape")).toHaveLength(0);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(replies.ofType("escape")).toEqual([{ type: "escape" }]);
+  });
+
   it("없는 지문이면 조작 없이 안내만 보인다", async () => {
     const { root, replies } = await openVault(recordsOf([FIRST]));
     await view(replies, { view: "key", key: await idOf(SECOND) });

@@ -1,4 +1,4 @@
-import { type FocusEvent, useEffect, useMemo } from "react";
+import { type FocusEvent, useEffect, useMemo, useState } from "react";
 import { browserDeviceSigner } from "../../feed/ticket";
 import { isDesktopApp } from "../../shell";
 import type { VaultLocation } from "../../vault-client/config";
@@ -16,15 +16,28 @@ interface VaultDetailFrameProps {
 }
 
 export function VaultDetailFrame({ vault, view, onKeySaved, onKeyRemoved }: VaultDetailFrameProps) {
-  const { frameRef, client, status, setStatus, failed, promptOpen, heightPx } = useVaultFrame(vault.origin, { onKeySaved, onKeyRemoved });
+  const { frameRef, client, status, setStatus, failed, promptOpen, heightPx } = useVaultFrame(vault.origin, {
+    onKeySaved,
+    onKeyRemoved,
+    onEscape: () => frameRef.current?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })),
+  });
+  const [viewShown, setViewShown] = useState(false);
   const signer = useMemo(() => browserDeviceSigner(), []);
   const ready = status !== null;
   const keyId = view.kind === "key" ? view.key : null;
 
   useEffect(() => {
     if (!ready) return;
+    let current = true;
+    setViewShown(false);
     const request = keyId !== null ? ({ type: "view", view: "key", key: keyId } as const) : view.kind === "sync" ? ({ type: "view", view: "sync" } as const) : ({ type: "view", view: "add" } as const);
-    void client.request(request).catch(() => undefined);
+    void client.request(request).then(
+      () => current && setViewShown(true),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
   }, [keyId, client, ready, view.kind]);
 
   const keepFocusInDialog = (event: FocusEvent<HTMLElement>) => {
@@ -38,7 +51,7 @@ export function VaultDetailFrame({ vault, view, onKeySaved, onKeyRemoved }: Vaul
       {failed && <p role="alert" className="text-m text-danger">{VAULT_UNAVAILABLE_TEXT}</p>}
       {view.kind === "sync" && <VaultSyncControls client={client} signer={signer} ready={ready} onStatus={setStatus} />}
       <SecureKeyFrame origin={vault.origin} place={isDesktopApp() ? "이 앱" : "이 브라우저"} visible={frameShown} below={false}>
-        <VaultFrame frameRef={frameRef} src={vault.url} heightPx={heightPx} />
+        <VaultFrame frameRef={frameRef} src={vault.url} heightPx={heightPx} className={viewShown ? "" : "invisible"} />
       </SecureKeyFrame>
       {frameShown && <span tabIndex={0} className="sr-only" onFocus={keepFocusInDialog} />}
     </div>

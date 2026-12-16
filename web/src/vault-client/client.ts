@@ -26,6 +26,7 @@ export class VaultClient {
   private readonly keySavedWatchers = new Set<KeyChangeWatcher>();
   private readonly unavailableWatchers = new Set<() => void>();
   private readonly promptWatchers = new Set<(open: boolean) => void>();
+  private readonly escapeWatchers = new Set<() => void>();
   private readonly heightWatchers = new Set<(px: number) => void>();
 
   constructor(
@@ -55,6 +56,10 @@ export class VaultClient {
       if (isVaultHeight(reply.px)) {
         for (const watcher of this.heightWatchers) watcher(reply.px);
       }
+      return;
+    }
+    if (reply.type === "escape") {
+      for (const watcher of this.escapeWatchers) watcher();
       return;
     }
     if (reply.type === "prompt") {
@@ -93,6 +98,11 @@ export class VaultClient {
   onPrompt(watcher: (open: boolean) => void): () => void {
     this.promptWatchers.add(watcher);
     return () => this.promptWatchers.delete(watcher);
+  }
+
+  onEscape(watcher: () => void): () => void {
+    this.escapeWatchers.add(watcher);
+    return () => this.escapeWatchers.delete(watcher);
   }
 
   onHeight(watcher: (px: number) => void): () => void {

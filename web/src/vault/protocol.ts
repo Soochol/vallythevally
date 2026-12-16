@@ -105,6 +105,7 @@ export type VaultReply =
   | { readonly type: "ready"; readonly status: VaultStatus }
   | { readonly type: "changed"; readonly reason: VaultChangeReason; readonly status: VaultStatus; readonly elsewhere?: true }
   | { readonly type: "prompt"; readonly open: boolean }
+  | { readonly type: "escape" }
   | { readonly type: "height"; readonly px: number }
   | { readonly type: "unavailable" }
   | { readonly type: "engine_port"; readonly version: number }

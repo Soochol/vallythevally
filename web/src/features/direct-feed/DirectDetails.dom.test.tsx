@@ -146,6 +146,17 @@ test("계좌 상세는 금고에 그 키 하나만 부탁하고, 바꾸거나 �
   }
 });
 
+test("금고가 부탁한 화면을 그렸다고 답하기 전에는 금고 칸을 보이지 않는다", async () => {
+  const view = renderWithProviders(<AccountDetail vault={VAULT} keyId={A} />);
+  const vault = attachFakeVault(view.container);
+  const iframe = view.container.querySelector("iframe")!;
+  expect(iframe.classList.contains("invisible")).toBe(true);
+  vault.deliver({ type: "ready", status: STATUS });
+  expect(iframe.classList.contains("invisible")).toBe(true);
+  vault.deliver({ type: "result", id: vault.sent.find((message) => message.type === "view")!.id, status: STATUS });
+  await waitFor(() => expect(iframe.classList.contains("invisible")).toBe(false));
+});
+
 test("상세를 보는 동안 다른 탭이 키를 바꾸거나 지워도 화면을 닫거나 이 화면의 결과로 알리지 않는다", () => {
   for (const detail of [{ kind: "account-add" }, { kind: "account", keyId: A }] as const) {
     const opened = { at: "detail", detail } as const;

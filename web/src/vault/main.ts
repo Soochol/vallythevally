@@ -126,6 +126,9 @@ export class Vault {
       this.engineClient?.bye();
       this.vaultChannel?.close();
     });
+    this.root.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.isComposing) this.reply({ type: "escape" });
+    });
     this.watchHeight();
     this.reply({ type: "ready", status: this.status() });
   }
@@ -794,12 +797,15 @@ export class Vault {
     if (replacementId !== targetId) await this.carryDisabledMark(scoped, targetId, replacementId);
     await scoped.saveKeys(keys.map((stored, position) => (position === index ? replacement : stored)));
     if (replacementId !== targetId) await this.dropDisabledMark(scoped, targetId);
-    this.keyId = replacementId;
-    this.formIntent = null;
-    this.syncBrokerFields();
+    const stillShown = this.viewMode === "key" && this.keyId === targetId;
+    if (stillShown) {
+      this.keyId = replacementId;
+      this.formIntent = null;
+      this.syncBrokerFields();
+    }
     await this.refresh();
     this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
-    this.note.textContent = "키를 바꿨습니다.";
+    if (stillShown) this.note.textContent = "키를 바꿨습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
   }
 }
