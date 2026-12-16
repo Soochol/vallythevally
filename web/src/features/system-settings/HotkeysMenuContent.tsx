@@ -106,7 +106,7 @@ export function HotkeysMenuContent() {
     <div className="sys-stack min-w-0">
       {desktop && <HotkeyKeyboard keys={keys} recording={recordingId !== null} />}
       <div className="hk-tools">
-        <input id={searchId} type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="단축키 찾기" placeholder="동작이나 키로 찾기  예: 달력, Alt G" className="ui-field min-w-0 flex-1 basis-48" />
+        <input id={searchId} type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="단축키 찾기" placeholder={desktop ? "동작이나 키로 찾기  예: 달력, Alt G" : "동작이나 키로 찾기"} className="ui-field min-w-0 flex-1 basis-48" />
         <button type="button" className="btn-ghost" disabled={changed.length === 0} onClick={() => { stopRecording(); setNotice(null); setConfirmingAll(true); }}>모두 처음 값으로</button>
       </div>
       {groups.length === 0 && <p className="text-m text-text-2">‘{query.trim()}’에 맞는 단축키가 없습니다</p>}
