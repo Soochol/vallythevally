@@ -11,6 +11,7 @@ import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { type BookView, stripTotals } from "../book/bookModel";
+import { visibleAfterHours } from "../book/sessionWindows";
 import { useBookFeed } from "../book/useBookFeed";
 import { useClosingBook } from "../book/useClosingDepth";
 import { useBookReplay, useBookReplayEnabled } from "../book-replay/useBookReplay";
@@ -122,7 +123,6 @@ function StockBookContent({
   const fundamentals = useFundamentals(code).data;
   const market = resolveLadderMarket({
     book,
-    afterHours: feed.afterHours,
     lastPrice: feed.lastPrice,
     previousClose: feed.previousClose,
     fundamentals,
@@ -137,7 +137,7 @@ function StockBookContent({
   });
 
   const { liveView, view, expected, venueVi: expectedVi, headPrice: lastPrice, headPreviousClose: previousClose } = market;
-  const afterHours = replay.kind === "live" ? feed.afterHours?.totals ?? null : null;
+  const afterHours = replay.kind === "live" ? visibleAfterHours(feed.afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled) : null;
   const viState = useViSession(code, expectedVi, expected, liveBookEnabled, liveView !== null, liveView?.t ?? null);
   const auctionState = useCallAuctionSession(
     code,

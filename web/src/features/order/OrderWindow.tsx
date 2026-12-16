@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useSymbolInfo } from "../../api/queries";
 import { ordersRuntime } from "../../orders/start";
 import type { WindowId } from "../../layout/kinds";
@@ -21,7 +20,7 @@ import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlo
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
 import { expectedItemsOnPage, placeInfoItems } from "../market-window/quoteInfo";
-import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
+import { type InfoPager, type LadderFooterModel, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { EmptyState, ErrorState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
@@ -68,11 +67,7 @@ const sameLadderPrices = (a: LadderPrices | null, b: LadderPrices | null): boole
   a === b || (a !== null && b !== null && a.sidesSplit === b.sidesSplit && a.prices.length === b.prices.length && a.prices.every((price, row) => price === b.prices[row]));
 
 interface OrderFooterProps {
-  readonly ask: number | null;
-  readonly bid: number | null;
-  readonly replayAt?: UnixSeconds | null;
-  readonly afterHours: boolean;
-  readonly description: string | null;
+  readonly footer: LadderFooterModel;
   readonly groups: ReadonlyMap<string, PriceGroup>;
   readonly writable: boolean;
   readonly replayLocked: boolean;
@@ -81,23 +76,24 @@ interface OrderFooterProps {
   readonly drag: OrderDrag;
 }
 
-const OrderFooter = memo(function OrderFooter({ ask, bid, replayAt, afterHours, description, groups, writable, replayLocked, onReplayBlocked, actions, drag }: OrderFooterProps) {
+const OrderFooter = memo(function OrderFooter({ footer, groups, writable, replayLocked, onReplayBlocked, actions, drag }: OrderFooterProps) {
   return (
     <LadderFooter
       className="od-footer"
       testId="order-totals"
-      ask={ask}
-      bid={bid}
-      replayAt={replayAt}
+      view={footer.view}
+      ask={footer.totals.ask}
+      bid={footer.totals.bid}
+      onToggle={footer.toggle}
       left={(
         <>
           <OrderTotalCell side="sell" groups={groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={onReplayBlocked} actions={actions} drag={drag} />
-          <TotalFigure testId="order-total-ask" tone="down" value={ask} afterHours={afterHours} description={description} hideAfterHoursTag />
+          <TotalFigure testId="order-total-ask" side="ask" view={footer.view} value={footer.totals.ask} description={footer.totals.description} />
         </>
       )}
       right={(
         <>
-          <TotalFigure testId="order-total-bid" tone="up" value={bid} afterHours={afterHours} description={description} hideAfterHoursTag />
+          <TotalFigure testId="order-total-bid" side="bid" view={footer.view} value={footer.totals.bid} description={footer.totals.description} />
           <OrderTotalCell side="buy" groups={groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={onReplayBlocked} actions={actions} drag={drag} />
         </>
       )}
@@ -151,7 +147,7 @@ function OrderBody({
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id);
-  const { feed, replay, replayLocked, liveView, liveQuotes, bounds, tickRule, totals, trades, symbolInfo } = market;
+  const { feed, replay, replayLocked, liveView, liveQuotes, bounds, tickRule, footer, trades, symbolInfo } = market;
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const accountRef = choice.current?.ref ?? null;
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, id, code));
@@ -368,11 +364,7 @@ function OrderBody({
         <UnresolvedOrders accountRef={accountRef} />
       </div>
       <OrderFooter
-        ask={totals.ask}
-        bid={totals.bid}
-        replayAt={replay.kind === "past" ? replay.at : null}
-        afterHours={totals.source === "afterHours"}
-        description={totals.description}
+        footer={footer}
         groups={data.groups}
         writable={writable}
         replayLocked={replayLocked}

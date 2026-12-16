@@ -998,7 +998,6 @@ describe("useExpectedSessionLatch", () => {
             expected: { price: 70_800, qty: 250 },
           },
         },
-        afterHours: null,
         lastPrice: 70_000,
         previousClose: 69_500,
         fundamentals: undefined,

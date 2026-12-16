@@ -27,7 +27,6 @@ describe("resolveLadderMarket", () => {
   it("resolves live book, regular totals, and header prices when replay is live", () => {
     const resolved = resolveLadderMarket({
       book: LIVE_BOOK,
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -49,7 +48,6 @@ describe("resolveLadderMarket", () => {
   it("locks orders immediately when replayEnabled is true even while replay view is still live", () => {
     const resolved = resolveLadderMarket({
       book: LIVE_BOOK,
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -79,7 +77,6 @@ describe("resolveLadderMarket", () => {
     };
     const resolved = resolveLadderMarket({
       book: LIVE_BOOK,
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -116,7 +113,6 @@ describe("resolveLadderMarket", () => {
     };
     const resolved = resolveLadderMarket({
       book: LIVE_BOOK,
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -137,7 +133,6 @@ describe("resolveLadderMarket", () => {
   it("returns empty view and null totals when replay has no coverage", () => {
     const resolved = resolveLadderMarket({
       book: LIVE_BOOK,
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: undefined,
@@ -167,7 +162,6 @@ describe("resolveLadderMarket", () => {
     };
     const base = {
       book: { phase: "live", view: tenLevelView } as BookState,
-      afterHours: { source: "live" as const, totals: { t: at1535, askQty: 500, bidQty: 0 } },
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -195,18 +189,16 @@ describe("resolveLadderMarket", () => {
     expect(krx.liveQuotes!.asks).toHaveLength(10);
     expect(krx.liveQuotes!.bids).toHaveLength(10);
     expect(krx.expected).toBeNull();
-    expect(krx.totals.source).toBe("afterHours");
-    expect(krx.totals.ask).toBe(500);
+    expect(krx.totals).toEqual({ ask: 1_000, bid: 2_000, source: "regular", description: null });
 
     const nonNxt = resolveLadderMarket({ ...base, venue: "combined", nxtEnabled: false });
     expect(nonNxt.liveQuotes!.asks).toHaveLength(10);
     expect(nonNxt.liveQuotes!.bids).toHaveLength(10);
     expect(nonNxt.expected).toBeNull();
-    expect(nonNxt.totals.source).toBe("afterHours");
-    expect(nonNxt.totals.ask).toBe(500);
+    expect(nonNxt.totals).toEqual({ ask: 1_000, bid: 2_000, source: "regular", description: null });
   });
 
-  it("15:52 NXT 애프터마켓 통합 뷰에서는 KRX 시간외 종가 잔량(0E) 대신 호가 총잔량을 표시한다", () => {
+  it("15:52 NXT 애프터마켓의 총잔량은 어느 보기에서나 호가 총잔량이다", () => {
     const at1552 = Date.parse("2026-11-18T15:52:00+09:00") / 1000;
     const view: BookView = {
       asks: Array.from({ length: 10 }, (_, i) => ({ price: 70_100 + 100 * i, quantity: 1_121 + i, change: 0 })),
@@ -218,7 +210,6 @@ describe("resolveLadderMarket", () => {
     };
     const base = {
       book: { phase: "live", view } as BookState,
-      afterHours: { source: "live" as const, totals: { t: at1552, askQty: 3, bidQty: 0 } },
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -234,9 +225,7 @@ describe("resolveLadderMarket", () => {
     expect(combined.totals).toEqual({ ask: 11_218, bid: 11_430, source: "regular", description: null });
 
     const krx = resolveLadderMarket({ ...base, venue: "krx", nxtEnabled: true });
-    expect(krx.totals.source).toBe("afterHours");
-    expect(krx.totals.ask).toBe(3);
-    expect(krx.totals.bid).toBe(0);
+    expect(krx.totals).toEqual({ ask: 11_218, bid: 11_430, source: "regular", description: null });
   });
 
   it("NXT VI 발동 중이면 nxt·combined에서 예상체결을 표시한다", () => {
@@ -245,7 +234,6 @@ describe("resolveLadderMarket", () => {
     const nxtVi = { symbol: "005930", market: "nxt" as const, active: true, direction: "up" as const, triggerPrice: 70_000, base: 69_500, triggeredAt: at1000, releasedAt: null };
     const base = {
       book: { phase: "live", view } as BookState,
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -289,7 +277,6 @@ describe("resolveLadderMarket", () => {
 
     const opening = resolveLadderMarket({
       book: { phase: "live", view: { ...LIVE_VIEW, t: at0855 } },
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -308,7 +295,6 @@ describe("resolveLadderMarket", () => {
 
     const closing = resolveLadderMarket({
       book: { phase: "live", view: { ...LIVE_VIEW, t: at1525 } },
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -327,7 +313,6 @@ describe("resolveLadderMarket", () => {
 
     const nxtOnly = resolveLadderMarket({
       book: { phase: "live", view: { ...LIVE_VIEW, t: at1525 } },
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
@@ -347,7 +332,6 @@ describe("resolveLadderMarket", () => {
   it("combined 보기 08:50·09:00·15:20·15:30 경계에서 nowSeconds와 liveView.t가 어긋나도 활성 NXT VI가 KRX 동시호가 프레임을 가로채지 않는다", () => {
     const at = (clock: string) => Date.parse(`2026-11-18T${clock}+09:00`) / 1000;
     const base = {
-      afterHours: null,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
