@@ -30,6 +30,7 @@ export interface LadderMarketInput {
   readonly nxtEnabled?: boolean;
   readonly nowSeconds: UnixSeconds;
   readonly skipSpreadGap: boolean;
+  readonly awaitingOpening?: boolean;
 }
 
 export interface ResolvedLadderMarket {
@@ -69,8 +70,8 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
     ? {
         asks: nxtAuctionDepth ? trimSinglePriceLevels(liveView.asks, "ask") : liveView.asks,
         bids: nxtAuctionDepth ? trimSinglePriceLevels(liveView.bids, "bid") : liveView.bids,
-        lastPrice,
-        previousClose,
+        lastPrice: input.awaitingOpening ? null : lastPrice,
+        previousClose: input.awaitingOpening ? null : previousClose,
       }
     : null;
   const pastRows: readonly LadderRow[] =

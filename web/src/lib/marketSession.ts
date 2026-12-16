@@ -18,6 +18,7 @@ export const SESSION_LABEL: Readonly<Record<MarketSession, string>> = {
 const clockSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
 export const FIRST_SESSION_SECOND = clockSec(8, 0);
+export const OPENING_AUCTION_READY_SECOND = clockSec(8, 49);
 export const REGULAR_OPEN_SECOND = clockSec(9, 0);
 export const REGULAR_CLOSE_SECOND = clockSec(15, 30);
 export const CLOSE_MINUTE_END_SECOND = clockSec(15, 31);

@@ -9,8 +9,9 @@ import { askUntilSettled, type Received, receivedAfterGiveUp, receivedFrom } fro
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { kstDay, kstIsoDate } from "../../lib/kst";
 import { CLOSE_MINUTE_BOOK_READY_SECOND } from "../../lib/marketSession";
+import { useServerMarketClosed } from "../../stores/marketClosed";
 import { fetchQuoteDepth } from "../../chart/quotes/quoteMinutes";
-import { type BookState, krxOnlyBook, lastDepthUntil, needsClosingDepth } from "./bookModel";
+import { awaitsOpeningDepth, type BookState, krxOnlyBook, lastDepthUntil, needsClosingDepth } from "./bookModel";
 import { closingBookNote, regularCloseOf } from "./sessionWindows";
 import type { BookFeed } from "./useBookFeed";
 
@@ -48,6 +49,7 @@ export interface ClosingBookInput {
 export interface ClosingBookState {
   readonly book: BookState;
   readonly closingNote: string | null;
+  readonly awaitingOpening: boolean;
 }
 
 export function useClosingBook({
@@ -59,6 +61,7 @@ export function useClosingBook({
   showNote,
 }: ClosingBookInput): ClosingBookState {
   const nowSeconds = useMarketSessionSeconds(fetchEnabled, false);
+  const closedToday = useServerMarketClosed();
   const nxtUnsupported = nxtEnabled === false;
   const servedDepth = useClosingDepth(
     code,
@@ -67,12 +70,13 @@ export function useClosingBook({
     fetchEnabled && nxtUnsupported && needsClosingDepth(feed.book, feed.closingDepth, nowSeconds),
   );
   const resolvedBook = useMemo(
-    () => (nxtUnsupported ? krxOnlyBook(feed.book, feed.closingDepth, servedDepth, nowSeconds) : feed.book),
-    [nxtUnsupported, feed.book, feed.closingDepth, servedDepth, nowSeconds],
+    () => (nxtUnsupported ? krxOnlyBook(feed.book, feed.closingDepth, servedDepth, nowSeconds, closedToday) : feed.book),
+    [nxtUnsupported, feed.book, feed.closingDepth, servedDepth, nowSeconds, closedToday],
   );
   const closingNote =
     showNote && nxtUnsupported && resolvedBook.phase !== "empty"
       ? closingBookNote(resolvedBook.view.depthAt, nowSeconds, false)
       : null;
-  return { book: resolvedBook, closingNote };
+  const awaitingOpening = nxtUnsupported && awaitsOpeningDepth(feed.book, resolvedBook, nowSeconds, closedToday);
+  return { book: resolvedBook, closingNote, awaitingOpening };
 }

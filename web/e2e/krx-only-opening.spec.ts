@@ -12,8 +12,8 @@ for (const clock of ["08:37:00", "08:45:00"]) {
     test(`${clock} KRX 전용 ETF 관심종목 줄은 현재가·전일대비·등락률을 비우고 장전 시간외 종가 체결이 와도 채우지 않는다`, async ({ page, scenario, kiwoom, hub }) => {
       const app = await openOpening({ page, scenario, kiwoom, hub });
       await expectBlankPriceCells(app);
-      sendTrade(app, "08:35:00", 35_400, 12_000);
-      await expect(app.row.locator('[data-cell="volume"]')).toHaveText("1.2만");
+      sendTrade(app, "08:35:00", 35_400, 20_000);
+      await expect(app.row.locator('[data-cell="volume"]')).toHaveText("2만");
       await expectBlankPriceCells(app);
       await captureOpening(app, `watch-${name}`);
     });

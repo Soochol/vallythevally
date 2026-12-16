@@ -1,5 +1,6 @@
 import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { Venue } from "../api/generated/Venue";
 import { nextQuoteRetryPlan, retryDelay, shouldRetry } from "../api/retry";
 import type { QuotePage } from "../api/userData";
@@ -91,6 +92,7 @@ export class QuoteBook {
   // 서버는 이 집합이 바뀔 때만 다시 보낸다. 줄이 빠졌다 들어와도 서버가 새로 알리기 전까지는 이 값이 맞다.
   private serverLimited = new Set<SymbolCode>();
   private readonly rows = new Map<SymbolCode, WatchQuote>();
+  private readonly pricedAt = new Map<SymbolCode, UnixSeconds>();
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
   private readonly primes = new Set<readonly SymbolCode[]>();
   private primeAsked = new Set<SymbolCode>();
@@ -127,7 +129,7 @@ export class QuoteBook {
     this.venue = venue;
     this.entries = new Map(this.watched.map((c) => [c, ++this.lastEntry]));
     this.primeAsked = new Set();
-    for (const code of [...this.rows.keys()]) if (this.rows.delete(code)) this.notify(code);
+    for (const code of [...this.rows.keys()]) this.drop(code);
     if (this.watched.length > 0) {
       this.deps.socket.setWatch(this.watched, venue, this.watchTiers);
       for (const code of this.watched) if (this.serverLimited.has(code)) this.setLimited(code, true);
@@ -150,14 +152,16 @@ export class QuoteBook {
     this.primeAsked = new Set();
     this.scheduled = false;
     this.live = true;
-    for (const code of [...this.rows.keys()]) {
-      if (this.rows.delete(code)) this.notify(code);
-    }
+    for (const code of [...this.rows.keys()]) this.drop(code);
     this.listeners.clear();
   }
 
   get(code: SymbolCode): WatchQuote {
     return this.rows.get(code) ?? EMPTY;
+  }
+
+  priceReceivedAt(code: SymbolCode): UnixSeconds | null {
+    return this.pricedAt.get(code) ?? null;
   }
 
   subscribe(code: SymbolCode, listener: () => void): () => void {
@@ -266,7 +270,7 @@ export class QuoteBook {
     if (!sameVenue()) return;
     for (const code of page.symbols) if (this.entries.has(code)) asked.delete(code);
     for (const q of quotes) {
-      if (this.needsPrime(q.symbol)) this.put(q.symbol, { quote: q, limited: false, stale: true });
+      if (this.needsPrime(q.symbol)) this.receive({ quote: q, limited: false, stale: true });
     }
   }
 
@@ -291,7 +295,7 @@ export class QuoteBook {
       const row = this.rows.get(code);
       if (row === undefined) continue;
       if (row.quote === undefined) {
-        if (this.rows.delete(code)) this.notify(code);
+        this.drop(code);
       } else if (row.limited || !row.stale) {
         this.put(code, { quote: row.quote, limited: false, stale: true });
       }
@@ -364,7 +368,7 @@ export class QuoteBook {
       if (!sameEntry(q.symbol)) continue;
       const row = this.get(q.symbol);
       if (this.needsQuote(q.symbol, acceptStale)) {
-        this.put(q.symbol, { quote: q, limited: row.limited, stale: !this.live || row.limited });
+        this.receive({ quote: q, limited: row.limited, stale: !this.live || row.limited });
       } else if (row.quote !== undefined) {
         const merged = backfillFromPolled(row.quote, q);
         if (merged !== row.quote) this.put(q.symbol, { quote: merged, limited: row.limited, stale: row.stale });
@@ -400,7 +404,7 @@ export class QuoteBook {
           if (!this.entries.has(q.symbol)) continue;
           const row = this.get(q.symbol);
           const quote = mergeRealtimeQuote(q, row.quote);
-          this.put(q.symbol, { quote, limited: row.limited, stale: !this.live || row.limited });
+          this.receive({ quote, limited: row.limited, stale: !this.live || row.limited });
         }
         return;
       case "watch_limited": {
@@ -436,6 +440,16 @@ export class QuoteBook {
     const row = this.get(code);
     const stale = limited ? true : row.stale;
     if (row.limited !== limited || row.stale !== stale) this.put(code, { quote: row.quote, limited, stale });
+  }
+
+  private receive(row: WatchQuote & { readonly quote: Quote }): void {
+    this.pricedAt.set(row.quote.symbol, Math.floor(this.now() / 1000));
+    this.put(row.quote.symbol, row);
+  }
+
+  private drop(code: SymbolCode): void {
+    this.pricedAt.delete(code);
+    if (this.rows.delete(code)) this.notify(code);
   }
 
   private put(code: SymbolCode, row: WatchQuote): void {
