@@ -50,14 +50,14 @@ test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며
   const manage = page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` });
   await manage.click();
   await expectDetail(page, KEY_ONE.label);
-  await waitVaultFrame(dialog(page), "keys");
+  await waitVaultFrame(dialog(page), "key");
   await page.keyboard.press("Escape");
   await expectBrokerMenu(page);
   await expect(manage).toBeFocused();
 
   await page.getByRole("button", { name: "계좌 연결" }).click();
   await expectDetail(page, "계좌 연결");
-  await waitVaultFrame(dialog(page), "list");
+  await waitVaultFrame(dialog(page), "add");
   await dialog(page).getByRole("tab", { name: /^화면/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(dialog(page).getByRole("tab", { name: /^화면/ })).toHaveAttribute("aria-selected", "true");

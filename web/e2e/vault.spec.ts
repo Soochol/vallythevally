@@ -1,9 +1,9 @@
 import type { FrameLocator, Page } from "@playwright/test";
-import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta } from "./fixtures/direct-app";
+import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, seedVaultKeys, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, expectVaultFitsContent, SyntheticGateway, VAULT_ORIGIN, vaultHeights, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
-import { cell, expect, test as base } from "./harness";
+import { cell, expect, fixedWait, test as base } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
 const SECRET = "SYNTH-SECRET-vault-e2e";
@@ -199,7 +199,7 @@ test("금고에서 키를 지워도 모으기 임대 칸은 없고 빈 연결 �
   await saveKey(page, "주계좌");
   await expect(page.getByTestId("accumulate-lease")).toHaveCount(0);
   await page.getByRole("button", { name: "주계좌 키 교체 · 삭제" }).click();
-  await clickVaultButton(page, "keys", "삭제", { waitHidden: true });
+  await clickVaultButton(page, "key", "키 삭제", { waitHidden: true });
   await expect(page.getByRole("button", { name: "계좌 연결" })).toBeVisible();
   expect(gateway.gatewayRequests).toEqual([]);
 });
@@ -218,8 +218,10 @@ test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암
   await expect(frame.getByText("비밀번호를 잊으면 서버에서도 복구할 수 없으며, 금고를 초기화하고 증권사 키를 다시 입력해야 합니다.")).toBeVisible();
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill("짧은비번");
   await frame.getByLabel("동기화 비밀번호 확인").fill("짧은비번");
+  await expectVaultFitsContent(page);
   await clickVaultButton(page, "sync", "암호화해 올리기");
   await expect(frame.getByRole("alert")).toContainText("10자");
+  await expectVaultFitsContent(page);
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
   await clickVaultButton(page, "sync", "암호화해 올리기", { waitHidden: true });
@@ -263,8 +265,8 @@ test("다른 창에서 마지막 키가 지워지면 동기화 대화상자가 �
   const other = await context.newPage();
   await startDirectSettings(other);
   await other.getByRole("button", { name: "주계좌 키 교체 · 삭제" }).click();
-  await clickVaultButton(other, "keys", "삭제", { waitHidden: true });
-  await expect(vault(other).getByRole("button", { name: "삭제" })).toHaveCount(0);
+  await clickVaultButton(other, "key", "키 삭제", { waitHidden: true });
+  await expect(vault(other).getByRole("button", { name: "키 삭제" })).toHaveCount(0);
   await other.close();
 
   await expect(page.getByTestId("vault-sync")).toHaveCount(0);
@@ -474,4 +476,112 @@ test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 
     },
   ]);
   await appPage.close();
+});
+
+const ALFA = { label: "주계좌", appKey: "ALFA-SYNTH-APPKEY-one", appSecret: "SYNTH-SECRET-alfa" };
+const BETA = { label: "보조계좌", appKey: "BETA-SYNTH-APPKEY-two", appSecret: "SYNTH-SECRET-beta" };
+const GAMA_APP_KEY = "GAMA-SYNTH-APPKEY-new";
+
+async function startWithKeys(page: Page, kiwoom: SyntheticKiwoom, keys: readonly (typeof ALFA)[]) {
+  kiwoom.accounts = { [ALFA.appKey]: ACCOUNT, [BETA.appKey]: "5000000200", [GAMA_APP_KEY]: "5000000300" };
+  await seedVaultKeys(page, keys);
+  await startDirectSettings(page);
+  for (const key of keys) await expect(page.getByRole("button", { name: `${key.label} 키 교체 · 삭제` })).toBeVisible();
+}
+
+async function openKeyDetail(page: Page, label: string) {
+  await page.getByRole("button", { name: `${label} 키 교체 · 삭제` }).click();
+  await expect(dialog(page).getByRole("heading", { name: label, level: 2 })).toBeVisible();
+  return waitVaultFrame(dialog(page), "key");
+}
+
+test("같은 증권사 키가 둘이어도 누른 키 하나만 교체하고 다른 키를 지워도 나머지는 그대로다", async ({ page, kiwoom, gateway }) => {
+  await startWithKeys(page, kiwoom, [ALFA, BETA]);
+
+  const beta = await openKeyDetail(page, BETA.label);
+  await expect(beta.getByText("BETA••••")).toBeVisible();
+  await expect(beta.getByText("ALFA")).toHaveCount(0);
+  await expect(beta.getByRole("button", { name: "삭제", exact: true })).toHaveCount(0);
+  await clickVaultButton(dialog(page), "key", "새 키로 바꾸기");
+  await expectVaultFitsContent(dialog(page));
+  await beta.getByRole("textbox", { name: "앱키" }).fill(ALFA.appKey);
+  await beta.getByLabel("시크릿").fill("SYNTH-SECRET-clash");
+  await clickVaultButton(dialog(page), "key", "키 저장");
+  await expect(beta.getByRole("status")).toContainText("같은 앱키");
+  await expectVaultFitsContent(dialog(page));
+  await beta.getByRole("textbox", { name: "앱키" }).fill(GAMA_APP_KEY);
+  await beta.getByLabel("시크릿").fill("SYNTH-SECRET-gama");
+  await clickVaultButton(dialog(page), "key", "키 저장");
+  await expect(dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ })).toHaveAttribute("aria-selected", "true");
+
+  const renamed = await openKeyDetail(page, BETA.label);
+  await expect(renamed.getByText("GAMA••••")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const alfa = await openKeyDetail(page, ALFA.label);
+  await expect(alfa.getByText("ALFA••••")).toBeVisible();
+  await clickVaultButton(dialog(page), "key", "키 삭제", { waitHidden: true });
+  await expect(page.getByRole("button", { name: `${ALFA.label} 키 교체 · 삭제` })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `${BETA.label} 키 교체 · 삭제` })).toBeVisible();
+  const remaining = await openKeyDetail(page, BETA.label);
+  await expect(remaining.getByText("GAMA••••")).toBeVisible();
+  expect(gateway.gatewayRequests).toEqual([]);
+});
+
+test("계좌 연결 화면은 새 키 폼만 보이고 기존 키와 삭제 버튼이 없으며 칸 높이는 내용에 맞고 흔들리지 않는다", async ({ page, kiwoom, gateway }) => {
+  void gateway;
+  await startWithKeys(page, kiwoom, [ALFA]);
+  await page.getByRole("button", { name: "계좌 연결" }).click();
+  const frame = await waitVaultFrame(dialog(page), "add");
+  await expect(frame.getByRole("textbox", { name: "앱키" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "키 저장" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: /삭제|키 하나 더 추가|키 교체/ })).toHaveCount(0);
+  await expect(frame.getByText("ALFA")).toHaveCount(0);
+
+  const samples: number[] = [];
+  for (let sample = 0; sample < 8; sample += 1) {
+    samples.push((await vaultHeights(dialog(page))).frame);
+    await fixedWait(page, 100, "칸 높이가 되먹여 흔들리지 않는지 일정 간격으로 표본을 잰다");
+  }
+  expect(new Set(samples).size).toBe(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectVaultFitsContent(dialog(page));
+  const phone = await frame.locator("#vault").evaluate((node) => ({
+    overflowX: node.ownerDocument.documentElement.scrollWidth - node.ownerDocument.documentElement.clientWidth,
+    buttons: [...node.querySelectorAll("button")].filter((button) => button.offsetParent !== null).map((button) => Math.round(button.getBoundingClientRect().height)),
+  }));
+  expect(phone.overflowX).toBeLessThanOrEqual(0);
+  expect(Math.min(...phone.buttons)).toBeGreaterThanOrEqual(44);
+});
+
+test("금고 칸은 앱의 색상 모드를 따라가고 모드가 바뀌면 바로 맞춘다", async ({ page, kiwoom, gateway }) => {
+  void gateway;
+  await startWithKeys(page, kiwoom, [ALFA]);
+  const frame = await openKeyDetail(page, ALFA.label);
+  const look = () =>
+    frame.locator("#vault").evaluate((node) => {
+      const root = node.ownerDocument.documentElement;
+      return { theme: root.dataset.theme, scheme: getComputedStyle(root).colorScheme, background: getComputedStyle(node.ownerDocument.body).backgroundColor };
+    });
+  const frameBackground = () => page.locator('iframe[title="증권사 키 금고"]').evaluate((node) => getComputedStyle(node.closest(".border-dashed")!).backgroundColor);
+  await expect.poll(async () => (await look()).scheme).toBe("dark");
+  expect((await look()).background).toBe(await frameBackground());
+
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "vally.theme", newValue: "editorial-light" })));
+  await expect.poll(async () => (await look()).scheme).toBe("light");
+  expect((await look()).theme).toBe("light");
+  expect((await look()).background).toBe(await frameBackground());
+  await expectVaultFitsContent(dialog(page));
+});
+
+test("마법사의 금고 칸도 색상 모드를 따라간다", async ({ page, gateway }) => {
+  void gateway;
+  await startDirectSettings(page);
+  await openWizardKeysStep(page);
+  const frame = await waitVaultFrame(page, "keys");
+  const scheme = () => frame.locator("#vault").evaluate((node) => getComputedStyle(node.ownerDocument.documentElement).colorScheme);
+  await expect.poll(scheme).toBe("dark");
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "vally.theme", newValue: "editorial-light" })));
+  await expect.poll(scheme).toBe("light");
+  await expectVaultFitsContent(page);
 });
