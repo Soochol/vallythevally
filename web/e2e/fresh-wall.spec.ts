@@ -1,6 +1,6 @@
 import type { FreshWallsPage } from "../src/api/generated/FreshWallsPage";
 import { parseChartSettings } from "../src/chart/settings";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickDesktopVenue, pollSaved, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pickDesktopVenue, pollSaved, test, type Scenario } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 const savedFreshWall = (scenario: Scenario) =>
@@ -67,8 +67,7 @@ test("새 호가 벽을 더하면 벽이 범례에 보이고 기준창을 바꾸
   await expect(wallRow).toContainText(`매도벽 ${prices} +9,000`);
   expect(requested.some((r) => r.symbol === "005930" && r.window === "20")).toBe(true);
 
-  const periods = page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
-  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(wallRow).toHaveCount(0);
 });

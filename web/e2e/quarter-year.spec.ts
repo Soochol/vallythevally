@@ -5,7 +5,7 @@ import type { Drawing } from "../src/api/generated/Drawing";
 import type { Layout } from "../src/api/generated/Layout";
 import type { Period } from "../src/api/generated/Period";
 import { installFrameProbe } from "./frame-probe";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -66,7 +66,7 @@ for (const phone of [false, true]) {
         const name = index ? "코스피" : "삼성전자 통합";
         await page.goto(`/?symbol=${symbol}`);
         await ready(page, `${name} 일`);
-        const group = phone ? page.getByRole("navigation", { name: "봉 주기" }) : page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
+        const group = phone ? page.getByRole("navigation", { name: "봉 주기" }) : chartPeriods(page);
         for (const { period, label } of PERIODS) {
           const buttonLabel = phone && label === "연" ? "년" : label;
           const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/bars" && new URL(r.url()).searchParams.get("period") === period && r.ok());
@@ -144,7 +144,7 @@ for (const { period, label } of PERIODS) {
       await expect(page.locator('[data-indicator-row="hidden-rsi"] button[title="보이기"]')).toHaveCount(1);
     };
     await verify();
-    const group = page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
+    const group = chartPeriods(page);
     await choose(group, "월");
     await ready(page, "삼성전자 통합 월");
     await expect.poll(async () => JSON.parse((await cell(page).locator(".drawing-mirror").getAttribute("data-drawings")) ?? "[]").length).toBe(0);

@@ -5,7 +5,7 @@ import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
 import { COACH_STEPS } from "../src/features/coach/tour";
 import { DEFAULT_WATCH_PACK, THEME_WATCH_PACKS } from "../src/lib/watchPacks";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
+import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
@@ -307,7 +307,7 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   await expect(tour).toHaveAttribute("data-coach-step", "replay");
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`2 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();
-  const minuteButton = (await page.getByRole("button", { name: "분봉", exact: true }).boundingBox())!;
+  const minuteButton = (await chartPeriods(page).getByRole("button", { name: "분봉", exact: true }).boundingBox())!;
   await expect.poll(async () => {
     const ring = (await tour.locator("[data-coach-ring]").boundingBox())!;
     return ring.x <= minuteButton.x && ring.x + ring.width >= minuteButton.x + minuteButton.width && ring.width < minuteButton.width * 2;

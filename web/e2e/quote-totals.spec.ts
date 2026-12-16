@@ -1,7 +1,7 @@
 import type { QuoteTotalPoint } from "../src/api/generated/QuoteTotalPoint";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { formatEokAmount, formatVolume } from "../src/lib/format";
-import { cell, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
+import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 const ASK_SHARES = 61_287;
@@ -77,7 +77,7 @@ test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 �
   await expect(totalsRow).toContainText(askDensityText);
   await expect(totalsRow).toContainText(bidDensityText);
 
-  const periods = page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
+  const periods = chartPeriods(page);
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(totalsRow).toHaveCount(0);

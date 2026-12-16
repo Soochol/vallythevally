@@ -6,7 +6,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import type { Scenario } from "./fixtures/scenario";
 import { CODE_DEFAULT_PERIOD_SETTINGS, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 const METRICS = ["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"] as const;
@@ -28,11 +28,13 @@ async function seed(scenario: Scenario, period: "Q" | "Y" = "Y", alsoPeriods: re
 }
 
 async function choosePeriod(page: Page, phone: boolean, label: string) {
-  const effectiveLabel = phone && label === "연" ? "년" : label;
-  const group = phone ? page.getByRole("navigation", { name: "봉 주기" }) : page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
-  const button = group.getByRole("button", { name: effectiveLabel, exact: true });
-  await button.scrollIntoViewIfNeeded();
-  await button.click();
+  if (phone) {
+    const button = page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: label === "연" ? "년" : label, exact: true });
+    await button.scrollIntoViewIfNeeded();
+    await button.click();
+  } else {
+    await pickChartPeriod(page, label);
+  }
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

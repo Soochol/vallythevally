@@ -1,21 +1,20 @@
 import type { Page } from "@playwright/test";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, test, withFirstChart, pickDesktopVenue, expectDesktopVenue, type Scenario } from "./harness";
+import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, firstChart, test, withFirstChart, pickDesktopVenue, expectDesktopVenue, type Scenario } from "./harness";
 
 test("바꾼 종목·거래소·봉 주기가 새로고침 뒤에도 남는다", async ({ page }) => {
   await page.goto("/?symbol=005930");
-  const toolbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
 
   await pickDesktopVenue(page, "NXT");
   const saved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/layouts/") && r.ok());
-  await toolbar.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true }).click();
+  await chartPeriods(page).getByRole("button", { name: "주", exact: true }).click();
   await saved;
   await expect(page.getByRole("contentinfo").getByText(/^저장됨$/)).toBeVisible();
 
   const expectRestored = async () => {
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 NXT 주");
     await expectDesktopVenue(page, "NXT");
-    await expect(toolbar.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(chartPeriods(page).getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
   };
   await page.reload();
   await expectRestored();

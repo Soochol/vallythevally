@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { isMinutePeriod } from "../src/lib/symbol";
 import { isVenue } from "../src/lib/venue";
-import { cell, chartOf, expect, fixedWait, test, type Scenario, pollSaved } from "./harness";
+import { cell, chartOf, expect, fixedWait, pickChartPeriod, test, type Scenario, pollSaved } from "./harness";
 import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock, drawingDock, showOnAllPeriods } from "./drawing-probe";
 
 async function dragBetween(page: Page, from: [number, number], to: [number, number]) {
@@ -118,7 +118,7 @@ async function dragHandle(page: Page, handle: { x: number; y: number }, by: { x:
 }
 
 async function choosePeriod(page: Page, label: string) {
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: label, exact: true }).click();
+  await pickChartPeriod(page, label);
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { configButton, detailRegion, openAdd, rightPanel } from "./indicator-ui";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
@@ -566,7 +566,7 @@ test("봉 주기를 바꿔 그 지표가 없는 주기 프로필로 가면 설�
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
 
-  await toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주");
   await expect(cell(page)).toHaveAttribute("aria-label", / 주$/);
   await expect(detail).toHaveCount(0);
   await expect(panelSearch(page)).toBeVisible();

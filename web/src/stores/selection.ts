@@ -256,12 +256,6 @@ export function periodTargetCellId(
   return periodTargetChart(layout, selection).id;
 }
 
-export function usePeriodTargetCellId(): WindowId {
-  const activeCell = useSelectionStore((s) => s.activeCell);
-  const hoveredCell = useSelectionStore((s) => s.hoveredCell);
-  return useLayoutStore((s) => periodTargetCellId(s.layout, { activeCell, hoveredCell }));
-}
-
 useUiStore.subscribe((state, previous) => {
   const { lists } = useWatchlistStore.getState();
   if (activeWatchlist(lists, state.prefs.activeWatchlistId).id !== activeWatchlist(lists, previous.prefs.activeWatchlistId).id) useSelectionStore.getState().setPutTarget(null);

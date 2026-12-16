@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { BrowserContext } from "@playwright/test";
 import type { LayoutInput } from "../src/api/generated/LayoutInput";
-import { cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pickChartPeriod, pollSaved } from "./harness";
 
 async function useLayoutEndpoint(context: BrowserContext, origin: string): Promise<void> {
   await context.addInitScript(origin => {
@@ -46,10 +46,9 @@ test("앞 저장이 끝나기 전에 탭을 닫아도 마지막 편집이 HTTP�
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
     await expect(page.getByRole("contentinfo")).toContainText("저장됨");
-    const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-    await periods.getByRole("button", { name: "주", exact: true }).click();
+    await pickChartPeriod(page, "주");
     await firstPut;
-    await periods.getByRole("button", { name: "월", exact: true }).click();
+    await pickChartPeriod(page, "월");
     await context.unrouteAll({ behavior: "ignoreErrors" });
     await page.close();
     await pollSaved(() => firstChart(stored).period).toBe("M");

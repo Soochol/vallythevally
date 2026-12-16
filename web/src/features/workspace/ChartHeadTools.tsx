@@ -1,7 +1,6 @@
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { isPastViewPeriod } from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
-import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
 import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
@@ -15,31 +14,35 @@ import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { scopeKeyOfChart } from "../tick-replay/scope";
 import { useSimilarWindowForCell } from "../similar/linkedSimilar";
 import { SimilarChartHeadTools } from "../similar/SimilarChartHeadTools";
+import { resolveChartHeadLayout } from "./chartHeadLayout";
 import { CellJumpCalendar, ChartJumpChip } from "./ChartJumpChip";
+import { ChartPeriodPicker } from "./ChartPeriodPicker";
 import { ChartSettingsButton } from "./ChartSettingsButton";
 
-const WINDOW_BOX = ".window-surface, .dock-group";
-
-function useNarrowWindow(probe: RefObject<HTMLElement | null>): boolean {
-  const [narrow, setNarrow] = useState(false);
+function useWindowWidth(probe: RefObject<HTMLElement | null>): number | null {
+  const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const box = probe.current?.closest<HTMLElement>(WINDOW_BOX);
+    const box =
+      probe.current?.closest<HTMLElement>(".window-frame, .dock-group")
+      ?? probe.current?.closest<HTMLElement>(".window-surface");
     if (!box) return;
-    const read = () => setNarrow(box.clientWidth < WINDOW_WIDTH_STEPS.W2);
+    const read = () => {
+      const measured = Math.round(box.getBoundingClientRect().width) || box.offsetWidth || box.clientWidth;
+      setWidth(measured > 0 ? measured : null);
+    };
     read();
     const observer = new ResizeObserver(read);
     observer.observe(box);
     return () => observer.disconnect();
   }, [probe]);
-  return narrow;
+  return width;
 }
 
-function ChartReplayToggle({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
+function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; variant: "dock" | "window"; available: boolean }) {
   const cell = useCell(cellId);
-  const available = bookReplayAvailable(useBookReplayAccess());
   const key = useLayoutStore((s) => scopeKeyOfChart(s.layout, cellId));
   const barCellId = useReplayStore((s) => s.replays.get(key)?.barCellId ?? null);
-  if (!available || !isMinutePeriod(cell.period) || isIndexCode(cell.symbol)) return null;
+  if (!available) return null;
   const barHere = barCellId === cellId;
   const toggle = () => {
     const store = useReplayStore.getState();
@@ -82,33 +85,68 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const calendarOpen = useJumpCalendarOpen(cellId);
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   const hasSimilar = useSimilarWindowForCell(cellId) !== null;
-  const narrow = useNarrowWindow(root);
+  const hasReplay = bookReplayAvailable(useBookReplayAccess()) && isMinutePeriod(cell.period) && !isIndexCode(cell.symbol);
+  const width = useWindowWidth(root);
   const [open, setOpen] = useState(false);
-  const foldAll = narrow && !pastView && (isPastViewPeriod(cell.period) || hasSimilar);
-  const foldExtras = narrow && pastView;
-  const folded = foldAll || foldExtras;
+  const layout = resolveChartHeadLayout({
+    width,
+    variant,
+    pastView,
+    hasPastViewAction: isPastViewPeriod(cell.period),
+    hasSimilar,
+    hasReplay,
+  });
+  const foldExtras = layout.tools === "more-keep-jump";
+  const folded = layout.tools !== "inline";
   if (!folded && open) setOpen(false);
   const tools = (
     <>
       <SimilarChartHeadTools cellId={cellId} />
-      <ChartReplayToggle cellId={cellId} variant={variant} />
+      <ChartReplayToggle cellId={cellId} variant={variant} available={hasReplay} />
       {!foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
       <ChartSettingsButton cellId={cellId} variant={variant} />
     </>
   );
-  if (!folded) return <span ref={root} className="head-tools">{tools}</span>;
   return (
     <span ref={root} className="head-tools">
-      {foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
-      <button ref={more} type="button" className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"} data-testid="chart-head-more" data-modified={settingsModified ? "true" : undefined} aria-label="차트 도구" title="창이 좁아 접은 차트 도구" aria-haspopup="true" aria-expanded={open || (!foldExtras && calendarOpen)} aria-controls={open ? listId : undefined} onPointerDown={(event) => event.stopPropagation()} onClick={() => (!foldExtras && calendarOpen && !open ? closeCalendar() : setOpen(!open))}>
-        <MoreIcon size={14} />
-        <span aria-hidden="true" className="dock-chart-settings-dot" />
-      </button>
-      {open ? (
-        <Popover id={listId} anchor={more} placement="bottom" role="group" aria-label="차트 도구" className="head-tools-list" data-testid="chart-head-tools" onPointerDown={(event) => event.stopPropagation()} onClose={() => setOpen(false)}>
-          {tools}
-        </Popover>
-      ) : !foldExtras && calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
+      <ChartPeriodPicker cellId={cellId} display={layout.period} />
+      {!folded ? tools : (
+        <>
+          {foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
+          <button
+            ref={more}
+            type="button"
+            className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"}
+            data-testid="chart-head-more"
+            data-modified={settingsModified ? "true" : undefined}
+            aria-label="차트 도구"
+            title="창이 좁아 접은 차트 도구"
+            aria-haspopup="true"
+            aria-expanded={open || (!foldExtras && calendarOpen)}
+            aria-controls={open ? listId : undefined}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => (!foldExtras && calendarOpen && !open ? closeCalendar() : setOpen(!open))}
+          >
+            <MoreIcon size={14} />
+            <span aria-hidden="true" className="dock-chart-settings-dot" />
+          </button>
+          {open ? (
+            <Popover
+              id={listId}
+              anchor={more}
+              placement="bottom"
+              role="group"
+              aria-label="차트 도구"
+              className="head-tools-list"
+              data-testid="chart-head-tools"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClose={() => setOpen(false)}
+            >
+              {tools}
+            </Popover>
+          ) : !foldExtras && calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
+        </>
+      )}
     </span>
   );
 }

@@ -1,5 +1,5 @@
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import { cell, chartOf, expect, type Scenario, test } from "./harness";
+import { cell, chartOf, chartPeriods, expect, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
@@ -120,9 +120,14 @@ test("폰에서 종목·주기·지표를 바꿔도 PC 작업 영역의 활성 �
   await page.setViewportSize({ width: 1440, height: 900 });
   const desktopTopbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   await expect(desktopTopbar).toBeVisible();
+  await expect(desktopTopbar.getByRole("group", { name: "봉 주기" })).toHaveCount(0);
   await expect(cell(page)).toHaveAttribute("aria-label", /코스피/);
   await expect(cell(page)).not.toHaveAttribute("aria-label", /SK하이닉스/);
   await expect(cell(page)).toHaveAttribute("aria-label", /일$/);
-  await expect(desktopTopbar.getByRole("button", { name: "분봉", exact: true })).toContainText("3분");
+  const desktopMinute = chartPeriods(page).getByRole("button", { name: "분봉", exact: true });
+  await expect(desktopMinute).toHaveText("분");
+  await desktopMinute.click();
+  await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
+  await expect(desktopMinute).toHaveText("3분");
   expect(scenario.documents.uiState().lastMinute).toBe("3m");
 });

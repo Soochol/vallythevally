@@ -1,5 +1,9 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { cell, expect, test } from "./harness";
+import { cell, chartPeriods, expect, test } from "./harness";
+
+const SCREENS = path.resolve("../target/ux-screens");
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -20,16 +24,22 @@ test("상단 바는 44px, 상태 줄은 24px이고 둘 다 선 없이 바탕 위
   expect(await paint(page.locator("footer.status-bar"))).toMatchObject({ height: 24, top: "0px" });
 });
 
-test("거래소와 봉 주기는 한 구역에 있고 고른 주기만 채운 조각이다", async ({ page }) => {
+test("상단 바에는 거래소만 있고 봉 주기는 차트 창 머리에서 고른 주기만 채운 조각이다", async ({ page }) => {
   const bar = await openWorkspace(page);
   const zone = bar.locator('[data-zone="cell"]');
   await expect(zone.getByRole("combobox", { name: "거래소" })).toBeVisible();
-  const periods = zone.getByRole("group", { name: "봉 주기" });
+  await expect(zone.getByRole("group", { name: "봉 주기" })).toHaveCount(0);
+  const periods = chartPeriods(page);
   const chosen = await paint(periods.getByRole("button", { name: "일", exact: true }));
   const other = await paint(periods.getByRole("button", { name: "주", exact: true }));
   expect(chosen.bottom).toBe("0px");
+  expect(other.background).toBe("rgba(0, 0, 0, 0)");
   expect(chosen.background).not.toBe(other.background);
   expect(chosen.height).toBe(other.height);
+  if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
+    await mkdir(SCREENS, { recursive: true });
+    await page.screenshot({ path: path.join(SCREENS, "after-topbar-1440x900.png") });
+  }
 });
 
 test("쪽 이동 막대는 선 없이 44px 항목을 쌓고 지금 쪽만 면을 가진다", async ({ page }) => {
