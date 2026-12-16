@@ -24,6 +24,19 @@ const replay = vi.hoisted(() => ({
   dayCalls: [] as { date: string | null; account: FillAccount | null }[],
 }));
 
+const accountReads = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock("../order/useOrderAccount", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../order/useOrderAccount")>();
+  return {
+    ...actual,
+    useOrderAccount: () => {
+      accountReads.count += 1;
+      return actual.useOrderAccount();
+    },
+  };
+});
+
 vi.mock("./useReplayFills", () => ({
   useReplayDayFills: (_code: SymbolCode, date: string | null, account: FillAccount | null): { fills: readonly ReplayFill[]; clock: FillClock } => {
     replay.dayCalls.push({ date, account });
@@ -44,6 +57,7 @@ afterEach(() => {
   replay.holding = null;
   replay.holdingCalls.length = 0;
   replay.dayCalls.length = 0;
+  accountReads.count = 0;
 });
 
 const CODE = "005930" as SymbolCode;
@@ -245,5 +259,49 @@ test("보유 줄은 당시 값과 당시 표시이고 주문 쪽 값은 지금 �
   await waitFor(() => expect(within(orderWindow()).queryByTestId("summary-then-badge")).toBeNull());
   expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("보유20");
   expect(within(orderWindow()).getByTestId("summary-average").textContent).toBe("평단65,000");
+  view.client.clear();
+});
+
+test("복기가 꺼진 10호가창은 주문 계좌를 구독하지 않고 복기에 들어가면 그때부터 읽는다", async () => {
+  setup();
+  replay.fills = FILLS;
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await waitFor(() => expect(bookWindow()).not.toBeNull());
+  expect(accountReads.count).toBe(0);
+  expect(replay.dayCalls).toEqual([]);
+
+  await pointAt("09:00:00");
+  await waitFor(() => expect(marksIn(bookWindow())).toHaveLength(2));
+  expect(accountReads.count).toBeGreaterThan(0);
+
+  const readsInReplay = accountReads.count;
+  await act(async () => {
+    exitOrderLock(CODE, windowId("book"));
+  });
+  await waitFor(() => expect(within(bookWindow()).queryAllByTestId("ladder-fill")).toHaveLength(0));
+  const readsAfterExit = accountReads.count;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+  });
+  expect(accountReads.count).toBe(readsAfterExit);
+  expect(readsAfterExit).toBeGreaterThanOrEqual(readsInReplay);
+  view.client.clear();
+});
+
+test("복기 공백에서는 보유 줄의 수량·평단은 당시 값이고 평가손익은 지금 시세를 쓰지 않아 줄표다", async () => {
+  setup();
+  replay.holding = { kind: "known", position: { quantity: 5, averagePrice: BASE } };
+  const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await waitFor(() => expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("보유20"));
+
+  await pointAt("09:00:00");
+  await waitFor(() => expect(within(orderWindow()).getByTestId("summary-profit").textContent).toBe("+500원"));
+
+  await pointAt("09:35:00", "1m");
+  await waitFor(() => expect(orderWindow().getAttribute("data-replay")).toBe("none"));
+  expect(within(orderWindow()).getByTestId("summary-then-badge").textContent).toBe("당시");
+  expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("보유5");
+  expect(within(orderWindow()).getByTestId("summary-average").textContent).toBe("평단70,000");
+  expect(within(orderWindow()).getByTestId("summary-profit").textContent).toBe("-");
   view.client.clear();
 });

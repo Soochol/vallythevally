@@ -15,7 +15,8 @@ import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpected
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { ReplayHeadTime, type ReplayHeadTimeView } from "../market-window/ReplayHead";
-import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
+import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText } from "./orderRules";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT } from "./statusText";
 import { findCenterPriceIndex, LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";

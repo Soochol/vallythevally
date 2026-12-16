@@ -1,5 +1,6 @@
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { FILL_CLOCK_NOTE, type FillClock, type ReplayFill } from "../../journal/replayFills";
+import { FILL_CLOCK_NOTE, type FillClock, fillTotals, type ReplayFill } from "../../journal/replayFills";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import { formatReplayClock } from "../../replay/replayModel";
 import type { SecondRange } from "./replayTimeline";
 
@@ -14,8 +15,6 @@ export interface FillDot {
 export const MAX_DOT_HIT_PX = 14;
 export const MIN_DOT_HIT_PX = 1;
 
-const SIDE_LABEL: Readonly<Record<OrderSide, string>> = { buy: "매수", sell: "매도" };
-
 export function fillDots(fills: readonly ReplayFill[], range: SecondRange, clock: FillClock): readonly FillDot[] {
   const bySecond = new Map<number, ReplayFill[]>();
   for (const fill of fills) {
@@ -29,14 +28,7 @@ export function fillDots(fills: readonly ReplayFill[], range: SecondRange, clock
   return [...bySecond.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([second, group]) => {
-      const entries = new Map<string, { side: OrderSide; price: number; quantity: number }>();
-      for (const fill of group) {
-        const key = `${fill.side}:${fill.price}`;
-        const entry = entries.get(key);
-        if (entry === undefined) entries.set(key, { side: fill.side, price: fill.price, quantity: fill.quantity });
-        else entry.quantity += fill.quantity;
-      }
-      const parts = [...entries.values()].map(
+      const parts = fillTotals(group).map(
         (entry) => `${SIDE_LABEL[entry.side]} ${entry.quantity.toLocaleString("ko-KR")} · ${entry.price.toLocaleString("ko-KR")}원`,
       );
       const hasBuy = group.some((fill) => fill.side === "buy");

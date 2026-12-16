@@ -591,12 +591,7 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-cell[data-disabled] .fill-mark[data-side=buy] { color:var(--up); }
 .od-cell[data-disabled] .fill-mark[data-side=sell] { color:var(--down); }
 .od-cell[data-disabled] .fill-mark * { color:inherit; cursor:inherit; }
-.od-cell .fill-mark[data-long] :is(.fill-mark-side, .fill-mark-quantity[data-short]) > i { display:none; }
-.od-cell .fill-mark[data-long] :is(.fill-mark-side, .fill-mark-quantity[data-short])::before { content:attr(data-short); }
-@container od (width < 410px) {
-  .od-cell .fill-mark :is(.fill-mark-side, .fill-mark-quantity[data-short]) > i { display:none; }
-  .od-cell .fill-mark :is(.fill-mark-side, .fill-mark-quantity[data-short])::before { content:attr(data-short); }
-}
+.od-cell > .fill-mark[data-side] { width:100%; justify-content:center; }
 .od-then-unknown b { color:var(--text-2); font-weight:500; }
 .od-then-unknown b > i { font-style:normal; }
 @container od-summary (width < 360px) {

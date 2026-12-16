@@ -1,10 +1,9 @@
-import type { CSSProperties } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { type FillClock, FILL_CLOCK_NOTE, type FillTotal, type ReplayFill } from "../../journal/replayFills";
+import { type FillClock, FILL_CLOCK_NOTE, fillTotals, type ReplayFill } from "../../journal/replayFills";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import { type TickRule, tickSize } from "../../lib/tick";
 import { chipVisible, type LadderRow } from "../market-window/ladder";
 import { formatQuantity } from "../market-window/format";
-import { SIDE_LABEL } from "../order/orderRules";
 
 export interface SideQuantities {
   readonly buy: number;
@@ -23,19 +22,9 @@ export function snapToTick(price: number, rule: TickRule): number {
   return Math.round(price / tick) * tick;
 }
 
-function sumTotals(fills: readonly ReplayFill[]): readonly FillTotal[] {
-  const totals = new Map<string, FillTotal>();
-  for (const { side, price, quantity } of fills) {
-    const key = `${side}:${price}`;
-    const total = totals.get(key);
-    totals.set(key, { side, price, quantity: (total?.quantity ?? 0) + quantity });
-  }
-  return [...totals.values()];
-}
-
 export function ladderFillsOf(fills: readonly ReplayFill[], clock: FillClock, rule: TickRule): LadderFills | null {
   const byPrice = new Map<number, SideQuantities>();
-  for (const { side, price, quantity } of sumTotals(fills)) {
+  for (const { side, price, quantity } of fillTotals(fills)) {
     const snapped = snapToTick(price, rule);
     const held = byPrice.get(snapped) ?? NO_QUANTITIES;
     byPrice.set(snapped, side === "buy" ? { ...held, buy: held.buy + quantity } : { ...held, sell: held.sell + quantity });
@@ -58,27 +47,29 @@ export function fillQuantityAt(fills: LadderFills | null | undefined, side: Orde
   return fills.byPrice.get(row.price)?.[side] ?? 0;
 }
 
-const MAN = 10_000;
-
-export const compactQuantity = (quantity: number): string | null => (quantity < MAN ? null : `${Math.round(quantity / (MAN / 10)) / 10}만`);
-
 export const fillTitle = (side: OrderSide, quantity: number, note: string | null): string => {
   const label = `${SIDE_LABEL[side]} ${formatQuantity(quantity)}`;
   return note === null ? label : `${label} · ${note}`;
 };
 
-const SIDE_EM = { full: 2.3, short: 1.3 } as const;
+const LEAD_EM = 1;
+
+const SHORT_SIDE_EM = 1.2;
 
 const DIGIT_EM = 0.63;
 
 const GUTTER_PAD_EM = 0.6;
 
-const emOf = (digits: number, side: number): number => Math.round((side + digits * DIGIT_EM + GUTTER_PAD_EM) * 100) / 100;
+export interface FillMarkWidths {
+  readonly full: string;
+  readonly short: string;
+}
 
-export function fillGutterStyle(quantities: readonly number[]): CSSProperties | null {
+export function fillMarkWidths(quantities: readonly number[]): FillMarkWidths | null {
   let widest = 0;
   for (const quantity of quantities) if (quantity > 0) widest = Math.max(widest, formatQuantity(quantity).length);
   if (widest === 0) return null;
-  const unit = "var(--mw-card-fs, var(--fs-xs))";
-  return { "--fill-gutter": `calc(${unit} * ${emOf(widest, SIDE_EM.full)})`, "--fill-gutter-short": `calc(${unit} * ${emOf(widest, SIDE_EM.short)})` } as CSSProperties;
+  const shortEm = Math.round((SHORT_SIDE_EM + widest * DIGIT_EM + GUTTER_PAD_EM) * 100) / 100;
+  const widthOf = (em: number) => `calc(var(--mw-card-fs, var(--fs-xs)) * ${em})`;
+  return { full: widthOf(Math.round((shortEm + LEAD_EM) * 100) / 100), short: widthOf(shortEm) };
 }

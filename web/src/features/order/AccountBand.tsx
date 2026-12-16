@@ -20,7 +20,8 @@ import { formatFillTime, holdingsForFunding } from "./holdingSummary";
 import { HoldingsPanel } from "./HoldingsPanel";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import type { OrderAccountChoice } from "./orderAccount";
-import { orderSideLabel, SIDE_LABEL } from "./orderRules";
+import { SIDE_LABEL } from "../../lib/orderSide";
+import { orderSideLabel } from "./orderRules";
 import { type GoToSymbol, SymbolName } from "./SymbolName";
 
 export type AccountPanelKind = "open" | "holdings" | "fills";

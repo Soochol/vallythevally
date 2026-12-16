@@ -368,19 +368,36 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
   .mw-px[data-limit], .mw-px-tag[data-renew] { animation:none; }
 }
 
-.fill-mark { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--s0); min-width:0; max-width:100%; overflow:hidden; font-size:var(--mw-card-fs, var(--fs-xs)); font-style:normal; font-weight:600; line-height:1; white-space:nowrap; cursor:default; user-select:none; }
+.fill-mark { box-sizing:border-box; display:flex; flex-direction:row-reverse; flex-wrap:wrap; align-content:flex-start; min-width:0; height:1.25em; overflow:hidden; font-size:var(--mw-card-fs, var(--fs-xs)); font-style:normal; font-weight:600; line-height:1.25; white-space:nowrap; cursor:default; user-select:none; }
+.fill-mark > * { flex:none; }
 .fill-mark i, .fill-mark b { font-style:normal; font-weight:inherit; }
-.fill-mark[data-side=buy] { color:var(--up); }
-.fill-mark[data-side=sell] { color:var(--down); }
-.mw-lr > .fill-mark { position:absolute; top:0; bottom:0; z-index:calc(var(--z-sticky) - 1); align-items:center; max-width:calc((100% - 2 * var(--win-pad-x) - var(--mw-price-col, 132px)) / 2); }
-.mw-lr > .fill-mark[data-side=sell] { left:calc(var(--win-pad-x) + var(--s0)); }
-.mw-lr > .fill-mark[data-side=buy] { right:calc(var(--win-pad-x) + var(--s0)); }
+.fill-mark[data-side=buy] { justify-content:flex-start; color:var(--up); }
+.fill-mark[data-side=sell] { justify-content:flex-end; color:var(--down); }
+.fill-core { order:1; flex:0 1 auto; display:flex; flex-wrap:wrap; align-content:flex-start; column-gap:var(--s0); min-width:0; height:1.25em; overflow:hidden; }
+.fill-lead { order:2; }
+.mw-qty > .fill-mark { position:relative; z-index:calc(var(--z-sticky) - 1); flex:1 1 0; }
+.mw-qty[data-side=ask] > .fill-mark { margin-right:auto; }
+.mw-qty[data-side=bid] > .fill-mark { margin-left:auto; }
+.bk-ladder .mw-ladder {
+  --fill-em:var(--mw-card-fs, var(--fs-xs));
+  --fill-solo:calc(var(--fill-em) * 1.4);
+  --fill-box-room:max(var(--fill-solo), min(max(var(--fill-box-short, 0px), min(var(--fill-box-full, 0px), calc(100% - var(--fill-em) * 7.3))), calc(100% - var(--fill-em) * 5.1)));
+  --fill-card-room:max(var(--fill-solo), min(max(var(--fill-card-short, 0px), min(var(--fill-card-full, 0px), calc(100% - var(--fill-em) * 10))), calc(100% - var(--fill-em) * 6.4)));
+}
+.bk-ladder .mw-lr[data-fill-zone=box] .fill-mark[data-side=sell] { max-width:var(--fill-box-room); }
+.bk-ladder .mw-lr[data-fill-zone=card] .fill-mark[data-side=buy] { max-width:var(--fill-card-room); }
 .mw-lr[data-fill-sell] .mw-qty[data-side=ask] .mw-qty-change, .mw-lr[data-fill-buy] .mw-qty[data-side=bid] .mw-qty-change { display:none; }
-.bk-ladder .mw-box[data-fill-gutter] { padding-left:var(--fill-gutter); background-clip:content-box; }
-.bk-ladder .mw-info-cell[data-fill-gutter] { padding-right:var(--fill-gutter); }
-@container book (width < 440px) {
-  .bk .fill-mark-side > i { display:none; }
-  .bk .fill-mark-side::before { content:attr(data-short); }
-  .bk-ladder .mw-box[data-fill-gutter] { padding-left:var(--fill-gutter-short); }
-  .bk-ladder .mw-info-cell[data-fill-gutter] { padding-right:var(--fill-gutter-short); }
+.bk-ladder .mw-box[data-fill-gutter] { padding-left:var(--fill-box-room); background-clip:content-box; }
+.bk-ladder .mw-info-cell[data-fill-gutter] { padding-right:var(--fill-card-room); }
+@container (width < 80px) {
+  .bk .mw-card-row { padding:0 var(--s0); }
+}
+@container book (width < 400px) {
+  .bk .mw-lr[data-fill-sell] .mw-qty[data-side=ask] .mw-qty-value, .bk .mw-lr[data-fill-buy] .mw-qty[data-side=bid] .mw-qty-value { font-size:var(--mw-card-fs); }
+}
+@container book (width < 320px) {
+  .bk:not([data-rate-hidden]) .bk-ladder .mw-lr[data-fill-zone=card] .fill-mark[data-side=buy] { max-width:none; }
+}
+@container book (width < 300px) {
+  .bk-ladder .mw-lr[data-fill-zone] .fill-mark[data-side] { max-width:none; }
 }

@@ -1,17 +1,10 @@
 import { useMemo, useRef } from "react";
-import type { Broker } from "../../api/generated/Broker";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { fillsThrough } from "../../journal/replayFills";
 import type { TickRule } from "../../lib/tick";
 import { type LadderFills, ladderFillsOf, sameLadderFills } from "./rowFills";
 import { type FillAccount, type ReplayMoment, useReplayDayFills } from "./useReplayFills";
-
-export function useFillAccount(current: { readonly ref: string | null; readonly broker: Broker } | null): FillAccount | null {
-  const ref = current?.ref ?? null;
-  const broker = current?.broker ?? null;
-  return useMemo(() => (ref === null || broker === null ? null : { ref, broker }), [ref, broker]);
-}
 
 export function useReplayMoment(cursor: WorkspaceReplayCursor): ReplayMoment | null {
   const pointed = cursor.kind === "pointed";
