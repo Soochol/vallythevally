@@ -143,3 +143,12 @@ test("휴대폰은 목록에서 내용으로 들어가고 상세에서 한 단�
   fireEvent.keyDown(screen.getByRole("dialog", { name: "시스템 설정" }), { key: "Escape" });
   expect(dialogPlace()).toBeNull();
 });
+
+test("키가 모두 없어지면 열려 있던 키 상세는 증권사 메뉴로 돌아온다", () => {
+  open({ at: "detail", detail: { kind: "vault-sync" } });
+  renderWithProviders(<SystemSettingsDialog />);
+  expect(dialogPlace()).toEqual({ at: "detail", detail: { kind: "vault-sync" } });
+  act(() => useKeyPresenceStore.getState().receiveKeys([]));
+  expect(dialogPlace()).toEqual({ at: "menu", menu: "kiwoom" });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+});
