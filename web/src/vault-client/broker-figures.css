@@ -64,7 +64,7 @@
     .bk-lanes-top { flex-wrap: wrap; }
     .bk-lane { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--s2); }
     .bk-lane-from { grid-column: 1; grid-row: 1; min-height: var(--touch-min); align-content: center; }
-    .bk-lane .ui-switch { grid-column: 2; grid-row: 1; }
+    .bk-lane .ui-switch { grid-column: 2; grid-row: 1; min-width: var(--touch-min); justify-content: flex-end; }
     .bk-lane .bk-line { grid-column: 1 / -1; grid-row: 2; }
     .bk-lane-to, .bk-lane[data-link="app_only"] .bk-lane-to { grid-column: 1 / -1; grid-row: 3; }
     .bk-lane[data-link="app_only"] .bk-lane-to { grid-row: 2; }

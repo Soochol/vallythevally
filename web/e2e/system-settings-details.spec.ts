@@ -115,6 +115,8 @@ test.describe("휴대폰", () => {
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
+    const keySwitch = (await page.getByRole("switch", { name: `${KEY_ONE.label} 이 기기에서 쓰기` }).boundingBox())!;
+    expect(Math.min(keySwitch.width, keySwitch.height)).toBeGreaterThanOrEqual(44);
     await expectTouchTargets(page);
     const details = [
       { title: "이 PC의 IP", opener: brokerLink(page, /^이 PC의 IP/), vaultView: null },
