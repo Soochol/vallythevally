@@ -8,11 +8,11 @@ import { direction, formatChange, formatPercent, formatPrice } from "../../lib/f
 import { isIndexCode, MARKET_LABEL, symbolSub } from "../../lib/symbol";
 import { shownVenue } from "../../lib/venue";
 import { usePublicMode } from "../../api/serverMode";
-import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
+import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useVenue } from "../../stores/ui";
 import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneReplayBar";
-import type { ReplayBarState } from "../book-replay/replayControls";
-import { type ReplayToolbarMode, useReplayToolbarMode } from "../book-replay/ReplayMorph";
+import { type ReplayBarState, type ReplayToolbarMode, usePhoneReplayToolbarMode } from "../book-replay/replayControls";
+import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
 import { ArrowLeftIcon, CameraIcon, MoreIcon, SearchIcon } from "../../ui/icons";
 import { Menu } from "../menu/Menu";
@@ -85,11 +85,14 @@ export function StockHeader({
   const connection = useConnectionView();
   const publicMode = usePublicMode();
 
-  const replayMode = useReplayToolbarMode();
-  const tickState = useTickReplayStore((s) => s.state);
-  const activeTick = tickState.kind === "active" ? tickState : null;
-  const tickSymbolInfo = useSymbolInfo(activeTick ? activeTick.target.symbol : "").data;
-  const tickSymbolName = activeTick ? (tickSymbolInfo?.name ?? activeTick.target.symbol) : "";
+  const replayMode = usePhoneReplayToolbarMode();
+  const activeTick = useReplayStore((s) => {
+    const phase = s.replays.get(PHONE_SCOPE_KEY)?.phase;
+    return phase !== undefined && phase.kind === "tick" ? phase : null;
+  });
+  const tickSymbol = useReplayStore((s) => s.replays.get(PHONE_SCOPE_KEY)?.symbol ?? "");
+  const tickSymbolInfo = useSymbolInfo(activeTick ? tickSymbol : "").data;
+  const tickSymbolName = activeTick ? (tickSymbolInfo?.name ?? tickSymbol) : "";
   const exploreActive = replayMode === "explore";
   const tickActive = replayMode === "tick" && activeTick !== null;
   const replayActive = exploreActive || tickActive;
@@ -337,8 +340,8 @@ export function StockHeader({
             <PhoneReplayBar
               state={phoneBarState}
               scrubber={tickScrubber}
-              onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
-              onExit={exitActiveReplay}
+              onSwitchToExplore={() => useReplayStore.getState().returnToExplore(PHONE_SCOPE_KEY)}
+              onExit={() => closeReplay(PHONE_SCOPE_KEY)}
             />
           </div>
         )}

@@ -13,12 +13,13 @@ import { useServerClock } from "../../api/serverClock";
 import { barInterval } from "../../chart/crosshairSync";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { marketSocket } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
 import { installMockWebSocket, renderWithProviders, stubFetch, type MockSocketController } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { installPhoneSurfaceHooks, pointForTest, resetReplayStores, unpointAllForTest } from "../../test/replayFixtures";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { StockBookSection } from "./StockBookSection";
 
@@ -264,11 +265,13 @@ function mountView(ui: ReactElement) {
 }
 
 resetDomAfterEach();
+installPhoneSurfaceHooks();
 
 afterEach(() => {
   for (const client of activeClients.splice(0)) client.clear();
   vi.useRealTimers();
-  useBookReplayStore.getState().clear();
+  unpointAllForTest();
+  resetReplayStores();
   useServerClock.setState({ serverTimeOrigin: null });
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useKiwoomLinkStore.setState({ status: null });
@@ -393,6 +396,7 @@ test("StockBookSection: 복기 실시간 모드에서는 복기 줄과 마감 �
   const env = setupPhoneBookEnv("15:40:00", { bookReplay: true });
   env.orderBook = EMPTY_BOOK;
   env.quoteDepthPoints = [depthPoint("15:29:00", 2)];
+  useReplayStore.getState().open(PHONE_SCOPE_KEY, CELL, CODE);
   mountView(
     <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(false)} liveActive depth={5} onToggleDepth={() => {}} />,
   );
@@ -402,7 +406,7 @@ test("StockBookSection: 복기 실시간 모드에서는 복기 줄과 마감 �
   expect(screen.queryByTestId("closing-book")).toBeNull();
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(kst("09:00:00"), "5m"), BASE + 100, CELL);
+    pointForTest(CODE, barInterval(kst("09:00:00"), "5m"), BASE + 100, CELL);
   });
   await waitFor(() => expect(screen.getByTestId("replay-strip").getAttribute("data-kind")).toBe("past"));
   expect(screen.queryByTestId("closing-book-note")).toBeNull();

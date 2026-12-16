@@ -4,13 +4,13 @@ import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { touchWindow } from "../../stores/activeWindow";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { chartWindow, linkedWindowSymbol, linkLabel, useLayoutStore } from "../../stores/layout";
+import { useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
 import { EmptyState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
-import { useTickReplayMatch } from "../tick-replay/scope";
+import { useWindowReplayKey } from "../tick-replay/scope";
 import { InlineSymbolInput } from "./InlineSymbolInput";
 import { linkUserText } from "../status/linkText";
 
@@ -20,10 +20,11 @@ export function useLinkedSymbol(id: WindowId): SymbolCode | null {
 }
 
 function usePastReplayActive(code: SymbolCode | null, id: WindowId): boolean {
-  const pointedSymbol = useBookReplayStore((s) => s.pointed?.symbol ?? null);
-  const tickMatch = useTickReplayMatch(id, code ?? undefined);
-  if (code === null) return false;
-  return tickMatch !== null || pointedSymbol === code;
+  const key = useWindowReplayKey(id, code ?? undefined);
+  return useReplayStore((s) => {
+    const phase = key === null ? undefined : s.replays.get(key)?.phase;
+    return phase !== undefined && (phase.kind === "tick" || phase.pointed !== null);
+  });
 }
 
 export function FeedConnectGate({ message, testId }: { message?: string | null; testId?: string }) {

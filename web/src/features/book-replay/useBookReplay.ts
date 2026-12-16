@@ -1,11 +1,12 @@
 import { useMemo } from "react";
-import { useBookReplayDay, useBookReplayDays, useBookReplayLockAvailable } from "../../api/bookReplay";
+import { useBookReplayDay, useBookReplayDays } from "../../api/bookReplay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
-import { useBookReplayPref, useUiStore } from "../../stores/ui";
+import { useLayoutStore } from "../../stores/layout";
+import { useReplayStore } from "../../stores/replay";
 import { projectTickReplayBook } from "../tick-replay/projections";
-import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
-import { clearBookReplayPointing } from "../../replay/pointScheduler";
+import { resolveOrderLockKey, useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
+import { isPhoneSurface, useIsPhoneSurface } from "../surface/surfacePort";
 import { REPLAY_REASON, replayView, todayRefreshDelayMs, type ReplayView } from "./replay";
 import { useTodayReplayRefetch } from "./useTodayReplayRefetch";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
@@ -14,16 +15,22 @@ const LIVE_VIEW: ReplayView = { kind: "live" };
 
 export { useBookReplayEnabled };
 
-export function disableBookReplay(): void {
-  useUiStore.getState().setBookReplay(false);
-  clearBookReplayPointing();
+export function useBookReplayOrderLock(code?: SymbolCode, windowId?: WindowId): boolean {
+  const layout = useLayoutStore((s) => s.layout);
+  const phone = useIsPhoneSurface();
+  return useReplayStore((s) => resolveOrderLockKey(layout, s.replays, windowId, code, phone) !== null);
 }
 
-export function useBookReplayOrderLock(code?: SymbolCode, windowId?: WindowId): boolean {
-  const pref = useBookReplayPref();
-  const bookLock = useBookReplayLockAvailable(pref);
-  const tickMatch = useTickReplayMatch(windowId, code);
-  return bookLock || tickMatch !== null;
+export function isOrderLockedNow(code: SymbolCode | undefined, windowId: WindowId | undefined): boolean {
+  return (
+    resolveOrderLockKey(
+      useLayoutStore.getState().layout,
+      useReplayStore.getState().replays,
+      windowId,
+      code,
+      isPhoneSurface(),
+    ) !== null
+  );
 }
 
 export function useBookReplay(code: SymbolCode, windowId?: WindowId): ReplayView {

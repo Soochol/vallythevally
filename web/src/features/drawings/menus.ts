@@ -14,13 +14,16 @@ import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
-import { type TickReplayStart, useTickReplayStore } from "../../stores/tickReplay";
+import { useSelectionStore } from "../../stores/selection";
+import { type TickReplayStart, useReplayStore } from "../../stores/replay";
 import { currentActionKeys, useUiStore } from "../../stores/ui";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { kstDateOf } from "../book-replay/replay";
 import { controllerFor } from "../grid/controllers";
 import { CalendarIcon, CameraIcon, ClockIcon, CopyIcon, DRAWING_ICONS, Icon, PlusIcon } from "../../ui/icons";
 import { jumpCellToDate } from "../jump/jumpDateAction";
+import { isPhoneSurface } from "../surface/surfacePort";
+import { scopeKeyOfChart } from "../tick-replay/scope";
 import { jumpToAnchor } from "../jump/jumpToBar";
 import type { MenuItem } from "../menu/Menu";
 import { formatShortDay } from "../../replay/replayModel";
@@ -65,15 +68,13 @@ function pastViewItems(
 }
 
 function startTickReplay(cellId: WindowId, symbol: SymbolCode, date: string, start: TickReplayStart): void {
-  const link = useLayoutStore.getState().layout.windows.find((w) => w.id === cellId)?.link ?? null;
-  useTickReplayStore.getState().start({
-    cellId,
-    symbol,
-    link,
-    date,
-    start,
-    autoPlay: true,
-  });
+  const key = scopeKeyOfChart(useLayoutStore.getState().layout, cellId, isPhoneSurface());
+  const store = useReplayStore.getState();
+  if (store.replays.get(key)?.symbol !== symbol) store.close(key);
+  if (useReplayStore.getState().replays.has(key)) useReplayStore.getState().moveBar(key, cellId);
+  else useReplayStore.getState().open(key, cellId, symbol);
+  useReplayStore.getState().startTick(key, { date, start, autoPlay: true });
+  useSelectionStore.getState().setActiveCell(cellId);
 }
 
 function tickReplayItems(

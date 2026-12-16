@@ -3,19 +3,19 @@ import { screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { barInterval } from "../../chart/crosshairSync";
 import { windowId } from "../../layout/kinds";
-import { useBookReplayStore } from "../../stores/bookReplay";
-import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useServerClock } from "../../api/serverClock";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { pointForTest, unpointAllForTest } from "../../test/replayFixtures";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { ProgramWindow } from "./ProgramWindow";
 
 resetDomAfterEach();
 
 afterEach(() => {
-  useBookReplayStore.getState().clear();
+  unpointAllForTest();
   useUiStore.getState().setBookReplay(false);
   useServerClock.setState({ serverTimeOrigin: null });
 });
@@ -67,7 +67,7 @@ test("순매수 수량이 양수이고 금액이 음수면 금액 표식은 down
   const cell = windowId("cell-0");
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   useLayoutStore.getState().setSymbol(cell, { code: "005930" });
-  const programId = useLayoutStore.getState().openWindow("program", undefined, { link: null })!;
+  const programId = useLayoutStore.getState().openWindow("program", undefined, { link: chartWindows(useLayoutStore.getState().layout)[0]!.link })!;
   useSelectionStore.setState({ activeCell: cell });
 
   const { client } = renderWithProviders(<ProgramWindow id={programId} />);
@@ -114,10 +114,10 @@ test("수집된 날 첫 프로그램 체결 이전과 KRX 아카이브 날은 �
   const cell = windowId("cell-0");
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   useLayoutStore.getState().setSymbol(cell, { code: "005930" });
-  const programId = useLayoutStore.getState().openWindow("program", undefined, { link: null })!;
+  const programId = useLayoutStore.getState().openWindow("program", undefined, { link: chartWindows(useLayoutStore.getState().layout)[0]!.link })!;
   useSelectionStore.setState({ activeCell: cell });
   useUiStore.getState().setBookReplay(true);
-  useBookReplayStore.getState().point("005930", bar, 70_000, cell);
+  pointForTest("005930", bar, 70_000, cell);
 
   const first = renderWithProviders(<ProgramWindow id={programId} />);
   expect(await screen.findByText("이 시각까지 프로그램 매매 자료가 없습니다")).toBeTruthy();
@@ -170,10 +170,10 @@ test("프로그램 복기는 archiveDays를 제외하고 실제 프로그램 수
   const cell = windowId("cell-0");
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   useLayoutStore.getState().setSymbol(cell, { code: "005930" });
-  const programId = useLayoutStore.getState().openWindow("program", undefined, { link: null })!;
+  const programId = useLayoutStore.getState().openWindow("program", undefined, { link: chartWindows(useLayoutStore.getState().layout)[0]!.link })!;
   useSelectionStore.setState({ activeCell: cell });
   useUiStore.getState().setBookReplay(true);
-  useBookReplayStore.getState().point("005930", bar, 70_000, cell);
+  pointForTest("005930", bar, 70_000, cell);
 
   const view = renderWithProviders(<ProgramWindow id={programId} />);
   expect(await screen.findByText("이 날짜 이전 자료는 없습니다")).toBeTruthy();

@@ -15,16 +15,14 @@ import { attachChartPageZoomGuard } from "../../chart/wheelZoomGuard";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useSymbolVi } from "../../stores/symbolVi";
-import { useTickReplayStore } from "../../stores/tickReplay";
-import { clearBookReplayPointing, replayPointScheduler } from "../../replay/pointScheduler";
-import { useBookReplayEnabled } from "../book-replay/useBookReplay";
+import { createReplayPointScheduler } from "../../replay/pointScheduler";
+import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { NOT_CONNECTED_FALLBACK, useBeforeConnect } from "../status/beforeConnect";
 import { openSystemSettings } from "../system-settings/open";
-import { useTickReplayMatch } from "../tick-replay/scope";
+import { useExploreReplayKey, useTickReplayMatch } from "../tick-replay/scope";
 import { autoReloadDelayMs, type CellAction, cellErrorView, keptBarsView, olderErrorView, retryWaitMs } from "./cellError";
 
 export const MAX_AUTO_RELOADS = 1;
@@ -78,10 +76,8 @@ export function useChartCellRuntime({
   const financial = useFinancials(symbol, request.period, request.enabled);
   const viTimes = useSymbolViTimes(symbol, venue);
   const theme = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
-  const replayEnabled = useBookReplayEnabled();
-  const tickReplayActive = useTickReplayStore((s) => s.state.kind === "active");
   const tickReplay = useTickReplayMatch(cellId, symbol);
-  const exploreMode = replayEnabled && !tickReplayActive;
+  const exploreKey = useExploreReplayKey(cellId, symbol);
 
   useEffect(() => {
     const section = sectionEl.current;
@@ -90,32 +86,33 @@ export function useChartCellRuntime({
   }, [sectionEl]);
 
   useEffect(() => {
-    if (!exploreMode) {
-      replayPointScheduler.cancel();
-      useBookReplayStore.getState().clearHovered(cellId);
-      return;
-    }
+    if (exploreKey === null || isIndexCode(symbol)) return;
+    if (!isIntraday(period) && exploreKey !== PHONE_SCOPE_KEY) return;
     const controller = ctl.current;
     if (!controller) return;
-    const stock = !isIndexCode(symbol);
+    const scheduler = createReplayPointScheduler(
+      (pointedSymbol, bar, close) => useReplayStore.getState().point(exploreKey, { symbol: pointedSymbol, bar, close }),
+      () => {
+        const phase = useReplayStore.getState().replays.get(exploreKey)?.phase;
+        return phase !== undefined && phase.kind === "explore" ? phase.pointed : null;
+      },
+    );
     const unsub = controller.subscribePointedBar((bar, close, afterLastBar) => {
       if (bar === null) {
-        if (afterLastBar && isIntraday(period)) clearBookReplayPointing();
-        else useBookReplayStore.getState().clearHovered(cellId);
+        if (afterLastBar) {
+          scheduler.cancel();
+          useReplayStore.getState().point(exploreKey, null);
+        }
         return;
       }
-      if (!isIntraday(bar.period)) {
-        useBookReplayStore.getState().clearHovered(cellId);
-      } else if (stock) {
-        useBookReplayStore.getState().setHovered({ cellId, symbol, bar, close });
-      }
-      replayPointScheduler.push(symbol, bar, close, cellId);
+      if (isIntraday(bar.period)) scheduler.push(symbol, bar, close);
+      else if (exploreKey === PHONE_SCOPE_KEY) useReplayStore.getState().point(exploreKey, null);
     });
     return () => {
       unsub();
-      useBookReplayStore.getState().clearHovered(cellId);
+      scheduler.cancel();
     };
-  }, [exploreMode, cellId, symbol, period, ctl]);
+  }, [exploreKey, symbol, period, ctl]);
 
   useEffect(() => {
     const controller = ctl.current;

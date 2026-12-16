@@ -1,5 +1,5 @@
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
-import type { ActiveTickReplayState } from "../../stores/tickReplay";
+import type { ActiveTickReplayState } from "../../stores/replay";
 import { REPLAY_REASON, type ReplayView } from "../book-replay/replay";
 import type { TradesReplayView } from "../book-replay/tradesReplay";
 import type { ProgramReplayView } from "../book-replay/useProgramReplay";

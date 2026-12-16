@@ -10,13 +10,12 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { barInterval } from "../../chart/crosshairSync";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { marketSocket } from "../../stores/realtime";
 import { useServerClock } from "../../api/serverClock";
-import { useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { attachEngineForTest, installPhoneSurfaceHooks, pointForTest, resetReplayStores, startTickForTest, unpointAllForTest } from "../../test/replayFixtures";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { encodeHogaSpan } from "../../replay/hogaDecode";
 import { ReplayEngine } from "../../replay/replayEngine";
@@ -49,10 +48,11 @@ const CONNECTED_LINK: KiwoomLinkStatus = {
 };
 
 resetDomAfterEach();
+installPhoneSurfaceHooks();
 
 afterEach(() => {
-  useBookReplayStore.getState().clear();
-  useTickReplayStore.getState().stop();
+  unpointAllForTest();
+  resetReplayStores();
   useServerClock.setState({ serverTimeOrigin: null });
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useKiwoomLinkStore.setState({ status: null });
@@ -70,7 +70,7 @@ test("F37/F42: 복기 모드에서 체결 하이라이트 기준을 minWon으로
     },
   });
   const bar = barInterval(unixKst("2026-11-09", "09:00:00"), "5m");
-  useBookReplayStore.getState().point(CODE, bar, 71_000, CELL);
+  pointForTest(CODE, bar, 71_000, CELL);
 
   const trades: BookReplayTradesDay["trades"] = [
     [secAt(9, 0, 10), 71_500, 200, 1, 1],
@@ -160,7 +160,7 @@ test("F38/F39: 날짜 이동 중 tradesLoading 구간에서 이전 행을 유지
   useKiwoomLinkStore.setState({ status: CONNECTED_LINK });
   useUiStore.setState({ prefs: { ...DEFAULT_UI_PREFS, bookReplay: true, venue: "krx" } });
   const day1Bar = barInterval(unixKst("2026-11-09", "09:05:00"), "5m");
-  useBookReplayStore.getState().point(CODE, day1Bar, 71_000, CELL);
+  pointForTest(CODE, day1Bar, 71_000, CELL);
 
   const deferred: { resolve: ((value: Response) => void) | null } = { resolve: null };
   const day1Body: BookReplayTradesDay = {
@@ -197,7 +197,7 @@ test("F38/F39: 날짜 이동 중 tradesLoading 구간에서 이전 행을 유지
 
   const day2Bar = barInterval(unixKst("2026-11-10", "09:05:00"), "5m");
   act(() => {
-    useBookReplayStore.getState().point(CODE, day2Bar, 72_000, CELL);
+    pointForTest(CODE, day2Bar, 72_000, CELL);
   });
 
   await waitFor(() => {
@@ -380,7 +380,7 @@ test("F40: StockBookSection과 StockTradesSection이 tick-replay 활성 상태�
   await new Promise((r) => setTimeout(r, 0));
   engine.seekMs(m540 + 500);
 
-  const runId = useTickReplayStore.getState().start({
+  const runId = startTickForTest({
     cellId: CELL,
     symbol: CODE,
     link: null,
@@ -388,7 +388,7 @@ test("F40: StockBookSection과 StockTradesSection이 tick-replay 활성 상태�
     start: { kind: "atSec", sec: 32_400 },
     autoPlay: false,
   });
-  useTickReplayStore.getState().attachEngine(runId, {
+  attachEngineForTest(runId, {
     session,
     engine,
     isArchive: false,
@@ -604,7 +604,7 @@ test("F4: highlightOnly ON(0건) 상태에서 복기 tradesLoading 진입 시 �
   });
 
   const dayBar = barInterval(unixKst("2026-11-09", "09:05:00"), "5m");
-  useBookReplayStore.getState().point(CODE, dayBar, 70_000, CELL);
+  pointForTest(CODE, dayBar, 70_000, CELL);
 
   await waitFor(() => {
     expect(screen.getByTestId("phone-book-status-slot").textContent).toContain("불러오는 중");

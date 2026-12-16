@@ -7,7 +7,7 @@ import type { WindowId } from "../../layout/kinds";
 import { formatPrice, MINUS } from "../../lib/format";
 import { type BrokerBoardScope, type BrokerCards, type BrokerView, useLayoutStore } from "../../stores/layout";
 import { serverNow, useServerClock } from "../../api/serverClock";
-import type { TickReplayLoadState } from "../../stores/tickReplay";
+import type { TickReplayLoadState } from "../../stores/replay";
 import { REPLAY_ARCHIVE_TITLE, ReplayStrip, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { REPLAY_REASON } from "../book-replay/replay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor, type WorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";

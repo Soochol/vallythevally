@@ -10,10 +10,10 @@ import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useLayoutStore } from "../../stores/layout";
 import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
-import { exitActiveReplay } from "../../stores/tickReplay";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
 import { useBookReplayOrderLock } from "../book-replay/useBookReplay";
+import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { resolveFeedStatus } from "../market-window/feedStatus";
 import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
@@ -56,6 +56,8 @@ import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 const EXPLORER_UNAVAILABLE = "상·하한가를 아직 받지 못했습니다";
 const DEFAULT_ORDER_QUANTITY = 10;
 const EMPTY_ROWS: readonly LadderRow[] = [];
+
+const noReplayExit = (): void => undefined;
 
 function useHeldWhile<T>(value: T, hold: boolean, same: (a: T, b: T) => boolean = Object.is): T {
   const [held, setHeld] = useState(value);
@@ -148,6 +150,7 @@ function OrderBody({
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id);
   const { feed, replay, replayLocked, liveView, liveQuotes, bounds, tickRule, footer, trades, symbolInfo } = market;
+  const exitReplay = useWindowReplayActions(code, id)?.exit ?? noReplayExit;
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const accountRef = choice.current?.ref ?? null;
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, id, code));
@@ -228,7 +231,7 @@ function OrderBody({
     writes,
     (nextQuantity, usedAt) => rememberEntry(entryKey, { quantity: nextQuantity, usedAt }),
     clearBuyRatio,
-    exitActiveReplay,
+    exitReplay,
   );
 
   const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
@@ -351,11 +354,11 @@ function OrderBody({
         onBuyRatio={setBuyRatio}
       />
       <div className="bk-ladder od-ladder-wrap" data-stale={replay.kind === "live" && !feedStatus.connected ? "" : undefined} data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-exploring={explorerOn ? "" : undefined} data-state={shownLadder ? undefined : ""}>
-        {replayLocked && (replay.kind === "none" || !shownLadder) && <OrderReplayBanner onUnlock={exitActiveReplay} />}
+        {replayLocked && (replay.kind === "none" || !shownLadder) && <OrderReplayBanner onUnlock={exitReplay} />}
         {replay.kind === "none" ? (
           <EmptyState title={replay.reason} />
         ) : shownLadder ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={commands.notifyReplayLocked} onReplayUnlock={exitActiveReplay} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} limitRows={replay.kind === "live"} limitRowBounds={market.limitRowBounds} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} explorerSource={explorerSource} explorerUnavailable={replayViewingPast || referencePrice === null || !canExplore} explorerTitle={replayViewingPast ? undefined : !canExplore ? EXPLORER_UNAVAILABLE : undefined} onToggleExplorer={toggleExplorer} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} />
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={commands.notifyReplayLocked} onReplayUnlock={exitReplay} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} limitRows={replay.kind === "live"} limitRowBounds={market.limitRowBounds} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} explorerSource={explorerSource} explorerUnavailable={replayViewingPast || referencePrice === null || !canExplore} explorerTitle={replayViewingPast ? undefined : !canExplore ? EXPLORER_UNAVAILABLE : undefined} onToggleExplorer={toggleExplorer} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} />
         ) : feed.snapshotFailed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} />
         ) : (
@@ -387,6 +390,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
   const balance = useAccountBalance(choice.current?.ref ?? null, access.open, funding);
   const symbolName = useSymbolInfo(code).data?.name ?? null;
   const replayLocked = useBookReplayOrderLock(code, id);
+  const exitReplay = useWindowReplayActions(code, id)?.exit ?? noReplayExit;
   const writes = useOrderWrites(
     choice.current,
     code,
@@ -394,7 +398,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
     id,
     {
       blocked: replayLocked,
-      onBlocked: () => statusOfReplayLocked(exitActiveReplay),
+      onBlocked: () => statusOfReplayLocked(exitReplay),
     },
     symbolName,
   );

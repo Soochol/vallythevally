@@ -6,9 +6,9 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useServerClock } from "../../api/serverClock";
-import { DEFAULT_PLAYBACK_PREFS, useTickReplayStore } from "../../stores/tickReplay";
-import { useUiStore } from "../../stores/ui";
+import { useReplayStore } from "../../stores/replay";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { resetReplayStores, startTickForTest, tickReplayStateOf } from "../../test/replayFixtures";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { BookWindow } from "../book/BookWindow";
 import { REPLAY_REASON } from "../book-replay/replay";
@@ -46,16 +46,12 @@ function collectedMeta(date: string) {
 resetDomAfterEach();
 
 beforeEach(() => {
-  useTickReplayStore.getState().stop();
-  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
-  useUiStore.getState().setBookReplay(false);
+  resetReplayStores();
   useSelectionStore.setState({ dialog: null });
 });
 
 afterEach(() => {
-  useTickReplayStore.getState().stop();
-  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
-  useUiStore.getState().setBookReplay(false);
+  resetReplayStores();
   useServerClock.setState({ serverTimeOrigin: null });
 });
 
@@ -84,7 +80,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const chart = prepareWorkspaceLayout();
     const bookId = useLayoutStore.getState().openWindow("book", undefined, { link: chart.link })!;
     useSelectionStore.setState({ activeCell: chart.id });
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -102,9 +98,9 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
 
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind).toBe("active");
-        if (state.kind !== "active") return;
+        const state = tickReplayStateOf();
+        expect(state.kind).toBe("tick");
+        if (state.kind !== "tick") return;
         expect(state.load).toEqual({
           kind: "empty",
           edge: {
@@ -155,7 +151,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const programId = useLayoutStore.getState().openWindow("program", undefined, { link: chart.link })!;
     useSelectionStore.setState({ activeCell: chart.id });
 
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -172,8 +168,8 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     );
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "empty").toBe(true);
       });
       const bookWin = screen.getByTestId("book-window");
       const programWin = screen.getByTestId("program-window");
@@ -189,7 +185,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
       beforeView.client.clear();
     }
 
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -206,8 +202,8 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     );
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "empty").toBe(true);
       });
       const bookWin = screen.getByTestId("book-window");
       const programWin = screen.getByTestId("program-window");
@@ -221,7 +217,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     }
 
     daysReply = { symbol: SYMBOL, days: ["20261102"], archiveDays: ["20261102"] };
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -238,8 +234,8 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     );
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "empty").toBe(true);
       });
       const bookWin = screen.getByTestId("book-window");
       const programWin = screen.getByTestId("program-window");
@@ -272,7 +268,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
 
     useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-26T10:00:00+09:00") - performance.now() });
     const chart = prepareWorkspaceLayout();
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -284,9 +280,9 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const view = renderWithProviders(<TickReplayHost />);
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind).toBe("active");
-        if (state.kind !== "active") return;
+        const state = tickReplayStateOf();
+        expect(state.kind).toBe("tick");
+        if (state.kind !== "tick") return;
         expect(state.load).toEqual({
           kind: "empty",
           edge: NO_SYMBOL_DATA_EDGE,
@@ -327,7 +323,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
 
     const cachedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     cachedClient.setQueryData(["book-replay", "days", SYMBOL], { symbol: SYMBOL, days: ["20261124"] });
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -338,8 +334,8 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const cachedView = renderWithProviders(<TickReplayHost />, { client: cachedClient });
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "ready").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "ready").toBe(true);
       });
       expect(requestedMetaDates).toContain(DATE);
     } finally {
@@ -347,7 +343,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
       cachedView.client.clear();
     }
 
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -358,16 +354,16 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const delayedView = renderWithProviders(<TickReplayHost />);
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "ready").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "ready").toBe(true);
       });
       await waitFor(() => expect(resolveDelayedDays).not.toBeNull());
       await act(async () => {
         resolveDelayedDays!({ body: { symbol: SYMBOL, days: ["20261124"] } });
       });
-      const state = useTickReplayStore.getState().state;
-      expect(state.kind).toBe("active");
-      if (state.kind === "active") {
+      const state = tickReplayStateOf();
+      expect(state.kind).toBe("tick");
+      if (state.kind === "tick") {
         expect(state.load).toEqual({ kind: "ready" });
       }
     } finally {
@@ -405,10 +401,10 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     });
 
     let pendingEmissions = 0;
-    const unsubPending = useTickReplayStore.subscribe(() => {
+    const unsubPending = useReplayStore.subscribe(() => {
       pendingEmissions += 1;
     });
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -419,12 +415,12 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const pendingView = renderWithProviders(<TickReplayHost />);
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "empty").toBe(true);
       });
       expect(pendingEmissions).toBeLessThanOrEqual(3);
-      const state = useTickReplayStore.getState().state;
-      expect(state.kind === "active" && state.control.buffering).toBe(false);
+      const state = tickReplayStateOf();
+      expect(state.kind === "tick" && state.control.buffering).toBe(false);
     } finally {
       unsubPending();
       pendingView.unmount();
@@ -449,10 +445,10 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     });
 
     let failedEmissions = 0;
-    const unsubFailed = useTickReplayStore.subscribe(() => {
+    const unsubFailed = useReplayStore.subscribe(() => {
       failedEmissions += 1;
     });
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -463,13 +459,13 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const failedView = renderWithProviders(<TickReplayHost />);
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "error").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "error").toBe(true);
       });
       expect(failedEmissions).toBeLessThanOrEqual(3);
-      const state = useTickReplayStore.getState().state;
-      expect(state.kind).toBe("active");
-      if (state.kind === "active") {
+      const state = tickReplayStateOf();
+      expect(state.kind).toBe("tick");
+      if (state.kind === "tick") {
         expect(state.load).toEqual({ kind: "error", message: REPLAY_REASON.failed });
         expect(state.control.buffering).toBe(false);
       }
@@ -513,7 +509,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const bookId = useLayoutStore.getState().openWindow("book", undefined, { link: chart.link })!;
     const programId = useLayoutStore.getState().openWindow("program", undefined, { link: chart.link })!;
     useSelectionStore.setState({ activeCell: chart.id });
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -531,12 +527,12 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     );
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "empty").toBe(true);
       });
-      const state = useTickReplayStore.getState().state;
-      expect(state.kind).toBe("active");
-      if (state.kind !== "active" || state.load.kind !== "empty") return;
+      const state = tickReplayStateOf();
+      expect(state.kind).toBe("tick");
+      if (state.kind !== "tick" || state.load.kind !== "empty") return;
       expect(state.load.edge).toEqual({
         kind: "missing_day",
         title: "이 날은 자료가 없습니다",
@@ -595,7 +591,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
 
     useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-26T10:00:00+09:00") - performance.now() });
     const chart = prepareWorkspaceLayout();
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -607,12 +603,12 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const view = renderWithProviders(<TickReplayHost />);
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "empty").toBe(true);
       });
-      const state = useTickReplayStore.getState().state;
-      expect(state.kind).toBe("active");
-      if (state.kind === "active") {
+      const state = tickReplayStateOf();
+      expect(state.kind).toBe("tick");
+      if (state.kind === "tick") {
         expect(state.load).toEqual({
           kind: "empty",
           edge: { kind: "missing_day", title: "이 날은 자료가 없습니다", detail: null },
@@ -625,7 +621,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     }
   });
 
-  test("F18: access 실패·비활성이나 지수 종목으로 시작해도 loading에 고정되지 않고 error·empty로 전이한다", async () => {
+  test("F18: access 실패·비활성이면 loading에 고정되지 않고 error로 전이하며 지수 차트의 복기는 수명 규칙이 닫는다", async () => {
     useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-26T10:00:00+09:00") - performance.now() });
     const chart = prepareWorkspaceLayout();
 
@@ -638,7 +634,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
       }
       return { body: {} };
     });
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -649,8 +645,8 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const accessErrView = renderWithProviders(<TickReplayHost />);
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "error").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "error").toBe(true);
       });
     } finally {
       accessErrView.unmount();
@@ -661,7 +657,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
       if (call.pathname === "/api/book-replay/access") return { body: { available: false } };
       return { body: {} };
     });
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -672,8 +668,8 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const unavailableView = renderWithProviders(<TickReplayHost />);
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "error").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "error").toBe(true);
       });
     } finally {
       unavailableView.unmount();
@@ -686,7 +682,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     });
     const indexSymbol = "IDX:001" as SymbolCode;
     useLayoutStore.getState().setSymbol(chart.id, { code: indexSymbol });
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: indexSymbol,
       link: chart.link,
@@ -697,17 +693,9 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const indexView = renderWithProviders(<TickReplayHost />);
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+        expect(tickReplayStateOf().kind).toBe("idle");
       });
-      const state = useTickReplayStore.getState().state;
-      if (state.kind === "active") {
-        expect(state.load).toEqual({
-          kind: "empty",
-          edge: NO_SYMBOL_DATA_EDGE,
-          programEdge: NO_SYMBOL_DATA_EDGE,
-        });
-      }
+      expect(useReplayStore.getState().replays.size).toBe(0);
     } finally {
       indexView.unmount();
       indexView.client.clear();
@@ -790,7 +778,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
       { updatedAt: Date.now() - 5_000 },
     );
 
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -800,14 +788,15 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     });
 
     const seenLoadKinds: string[] = [];
-    const unsubSeen = useTickReplayStore.subscribe((store) => {
-      if (store.state.kind === "active") seenLoadKinds.push(store.state.load.kind);
+    const unsubSeen = useReplayStore.subscribe(() => {
+      const state = tickReplayStateOf();
+      if (state.kind === "tick") seenLoadKinds.push(state.load.kind);
     });
     const recoveredView = renderWithProviders(<TickReplayHost />, { client: recoveredClient });
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "ready").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "ready").toBe(true);
       });
       expect(dayFetchCount).toBe(1);
       expect(seenLoadKinds).not.toContain("empty");
@@ -834,7 +823,7 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
       { updatedAt: Date.now() - 5_000 },
     );
 
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: chart.id,
       symbol: SYMBOL,
       link: chart.link,
@@ -846,8 +835,8 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     const stillEmptyView = renderWithProviders(<TickReplayHost />, { client: stillEmptyClient });
     try {
       await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+        const state = tickReplayStateOf();
+        expect(state.kind === "tick" && state.load.kind === "empty").toBe(true);
       });
       expect(dayFetchCount).toBe(1);
     } finally {

@@ -1,14 +1,11 @@
 import { describe, expect, test } from "vitest";
-import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { windowId } from "../../layout/kinds";
-import type { ActiveTickReplayState } from "../../stores/tickReplay";
+import type { ActiveTickReplayState } from "../../stores/replay";
 import { REPLAY_REASON } from "../book-replay/replay";
 import { tickScrubOverlayFor } from "../book-replay/replayControls";
 import type { ReplayEngineFrame } from "../../replay/replayEngine";
 import { kstMidnightUnix, type ReplaySession } from "../../replay/replayModel";
 import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades } from "./projections";
 
-const CODE: SymbolCode = "005930";
 const DATE = "20261125";
 const DAY_START = kstMidnightUnix(DATE);
 
@@ -30,12 +27,9 @@ const SESSION: ReplaySession = {
 
 function makeActive(overrides: Partial<ActiveTickReplayState> = {}): ActiveTickReplayState {
   return {
-    kind: "active",
+    kind: "tick",
     runId: 1,
     target: {
-      cellId: windowId("cell-0"),
-      symbol: CODE,
-      link: "a",
       date: DATE,
       start: { kind: "atSec", sec: 540 * 60 },
       autoPlay: false,
