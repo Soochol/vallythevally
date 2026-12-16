@@ -214,10 +214,12 @@ async function expectClosingBook(book: Locator, options?: { readonly expectNote?
     await expect(ladder).toContainText(price);
   }
   const clock = book.getByTestId("footer-clock");
-  if ((await clock.getAttribute("data-view")) === "after-hours") await clock.click();
-  await expect(clock).toHaveAttribute("data-view", "clock");
-  await expect(book.getByTestId("book-total-ask")).toHaveText("900");
-  await expect(book.getByTestId("book-total-bid")).toHaveText("900");
+  await expect(async () => {
+    if ((await clock.getAttribute("data-view")) === "after-hours") await clock.click();
+    await expect(clock).toHaveAttribute("data-view", "clock", { timeout: 1_000 });
+    await expect(book.getByTestId("book-total-ask")).toHaveText("900", { timeout: 1_000 });
+    await expect(book.getByTestId("book-total-bid")).toHaveText("900", { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   if (options?.expectNote !== false) {
     await expect(book.getByTestId("closing-book")).toHaveText("15:30 마감 호가");
     await expect(book.getByTestId("feed-rejected")).toHaveCount(0);

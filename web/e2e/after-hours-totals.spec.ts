@@ -4,7 +4,7 @@ import type { FeedAfterHoursTotals } from "../src/api/generated/FeedAfterHoursTo
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Venue } from "../src/api/generated/Venue";
 import { activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, type Scenario, test as plainTest } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, ordersOn, pinQuote, SETTINGS, snapshot, test as orderTest, tradingApi, win } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, ordersOn, pinQuote, seedDirectRig, SETTINGS, snapshot, test as orderTest, tradingApi, win } from "./order-window";
 
 type Target = "book" | "order";
 
@@ -149,6 +149,52 @@ for (const target of ["book", "order"] as const) {
       await page.keyboard.press("Enter");
       await expect(clock).toHaveText(CLOCK_TEXT);
       await expect(askOf(page, target)).toHaveText("1,000");
+    });
+
+    test("KRX 전용 종목을 통합 보기로 열면 시간외 시계가 기본이고 새 프레임이 올 때마다 조회 없이 값이 바뀐다", async ({ page, scenario }) => {
+      const close = afterHoursClose(scenario, () => null);
+      await open(page, scenario, target, { venue: "combined", nxtEnabled: false });
+      await expect(clockOf(page, target)).toHaveAttribute("data-view", "after-hours");
+      await expect(askOf(page, target)).toHaveText("-");
+      await pollSaved(() => close.asked().length).toBeGreaterThan(0);
+      const asked = close.asked().length;
+
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:35:10"), askQty: 13_770, bidQty: 0 });
+      await expect(askOf(page, target)).toHaveText("13,770");
+      await expect(bidOf(page, target)).toHaveText("0");
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:35:20"), askQty: 0, bidQty: 4_200 });
+      await expect(askOf(page, target)).toHaveText("0");
+      await expect(bidOf(page, target)).toHaveText("4,200");
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:35:30"), askQty: 800, bidQty: 900 });
+      await expect(askOf(page, target)).toHaveText("800");
+      await expect(bidOf(page, target)).toHaveText("900");
+      expect(close.asked().length).toBe(asked);
+    });
+
+    test("더 이른 시각의 시간외 값이 늦게 와도 화면은 이른 값으로 되돌아가지 않는다", async ({ page, scenario }) => {
+      afterHoursClose(scenario, () => null);
+      await open(page, scenario, target, { venue: "combined", nxtEnabled: true });
+      await clockOf(page, target).click();
+      await expect(clockOf(page, target)).toHaveAttribute("data-view", "after-hours");
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:35:30"), askQty: 800, bidQty: 900 });
+      await expect(askOf(page, target)).toHaveText("800");
+
+      await askOf(page, target).evaluate((el) => {
+        const seen: string[] = [];
+        Object.assign(window, { __askSeen: seen });
+        new MutationObserver(() => seen.push(el.textContent ?? "")).observe(el, { childList: true, characterData: true, subtree: true });
+      });
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:35:10"), askQty: 1, bidQty: 2 });
+      const level = { price: BASE + 100, qty: 321 };
+      for (const sub of bookSubs(scenario)) scenario.live.emit({ type: "feed_book", sub, book: { t: scenario.now / 1000, asks: [level], bids: [{ price: BASE, qty: 654 }], totalAskQty: 321, totalBidQty: 654, expected: null } });
+      await expect(T.root(page).getByTestId("price-ladder")).toContainText("321");
+      await expect(askOf(page, target)).toHaveText("800");
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:35:40"), askQty: 5, bidQty: 6 });
+      await expect(askOf(page, target)).toHaveText("5");
+      await expect(bidOf(page, target)).toHaveText("6");
+      const seen = await page.evaluate(() => (window as unknown as { __askSeen: string[] }).__askSeen);
+      expect(seen).not.toContain("1");
+      expect(seen).not.toContain("-");
     });
   });
 }
@@ -312,7 +358,7 @@ for (const target of ["book", "order"] as const) {
     const rects = { "cell-0": { x: 0, y: 0, w: 0.3, h: 0.9 }, [own.id]: { x: 0.31, y: 0, w: 0.01, h: 0.01 } };
     scenario.documents.saveLayout({ ...layout, windows: [chart, own], placement: { v: 1, dock: null, canvas: { rects, order: Object.keys(rects) } }, revision: layout.revision + 1 });
     const state = scenario.documents.uiState();
-    scenario.documents.saveUiState({ ...state, placementMode: "canvas", venue: "krx", revision: state.revision + 1 });
+    scenario.documents.saveUiState({ ...state, placementMode: "canvas", revision: state.revision + 1 });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES } });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: { ...snapshot(BASE), totalAskQuantity: BIG.regular[0], totalBidQuantity: BIG.regular[1] } });
     scenario.on((url) => url.pathname === `/api/symbols/${CODE}/trades`, () => ({ body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } }));
@@ -349,6 +395,8 @@ for (const target of ["book", "order"] as const) {
   });
 
   test.describe(`${T.title} 가장 작은 크기`, () => {
+    test.use({ clockStart: "20261118100000" });
+
     test("8자리 잔량과 함께 시계 단추가 보이고 전환해도 줄 높이와 다른 줄 위치가 같다", async ({ page, scenario }) => {
       afterHoursClose(scenario, () => null);
       scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: false } });
@@ -356,6 +404,7 @@ for (const target of ["book", "order"] as const) {
       if (target === "order") {
         ordersOn(scenario);
         tradingApi(scenario);
+        await seedDirectRig(page, scenario);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.clock.setFixedTime(new Date(scenario.now));
@@ -378,7 +427,7 @@ for (const target of ["book", "order"] as const) {
       await clock.click();
       await expect(clock).toHaveAttribute("data-view", "after-hours");
       expect(await clock.evaluate((el) => (el as HTMLElement).innerText)).toBe("시간외");
-      await emitAfterHours(scenario, { t: kstSeconds("2026-11-09", "08:40:58"), ...BIG.afterHours });
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:40:58"), ...BIG.afterHours });
       await expect(askOf(page, target)).toHaveText("98,000,000");
       await expect(bidOf(page, target)).toHaveText("87,000,000");
       expect(await footerFindings(strip)).toEqual([]);

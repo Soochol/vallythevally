@@ -22,7 +22,7 @@ import type { LadderSpacing } from "../src/layout/windows/orderSettings";
 import { densityStep } from "../src/persist/density";
 import { type HeldAuditCall, type KeyOwnerDesk, type OrderAuditDesk, seedVaultKeys as seedVaultStorage, sendTo, showDirectMeta, test as directAppTest, type VaultSeedKey } from "./fixtures/direct-app";
 import type { FakeFeedHub } from "./fixtures/feed-hub";
-import { ACK_OK, type ApiAnswer, type ApiRequest, NXT_UNORDERABLE, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
+import { ACK_OK, afterHoursFrame, type ApiAnswer, type ApiRequest, NXT_UNORDERABLE, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { daySummaryOf } from "./fixtures/scenario";
 import type { SyntheticGateway } from "./fixtures/vault";
 import { ACCOUNT as ENGINE_ACCOUNT, KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
@@ -197,6 +197,7 @@ interface DirectRig {
   readonly lastOrderByNo: Map<string, TradingOpenOrder>;
   readonly subToStream: Map<string, StreamRef>;
   readonly recordedSubs: Set<string>;
+  readonly pendingAfterHours: Map<string, string>;
   ordersEnabled: boolean;
   api: Api | null;
 }
@@ -309,6 +310,14 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
         if (!item.endsWith("_AL")) continue;
         const symbol = item.slice(0, -3);
         for (const realType of types) {
+          if (realType === "0E" && trnm === "REG") {
+            const pending = rig.pendingAfterHours.get(symbol);
+            if (pending !== undefined) {
+              rig.pendingAfterHours.delete(symbol);
+              sendTo(rig.kiwoom, KEY_ONE.appKey, pending);
+            }
+            continue;
+          }
           const kind: FeedKind | null = realType === "0D" ? "book" : realType === "0B" ? "trades" : null;
           if (!kind) continue;
           const sub = `${kind}:combined:${symbol}`;
@@ -343,6 +352,9 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
         { channel: "after_hours", venue: "combined", symbol: stream.symbol },
         { channel: "after_hours", data: { atMs: frame.totals.t * 1000, totalAsk: frame.totals.askQty, totalBid: frame.totals.bidQty } },
       );
+      const kiwoomFrame = afterHoursFrame(stream.symbol, toKstHhmmss(frame.totals.t), frame.totals.askQty, frame.totals.bidQty);
+      if (rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`0E:${stream.symbol}_AL`))) sendTo(rig.kiwoom, KEY_ONE.appKey, kiwoomFrame);
+      else rig.pendingAfterHours.set(stream.symbol, kiwoomFrame);
       return;
     }
     if (frame.type === "feed_book") {
@@ -411,6 +423,7 @@ export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
         lastOrderByNo: new Map(),
         subToStream: new Map(),
         recordedSubs: new Set(),
+        pendingAfterHours: new Map(),
         ordersEnabled: false,
         api: null,
       };
@@ -930,7 +943,7 @@ function ordersBelowCharts(windows: readonly LayoutWindow[]): DockTree {
   return right.length ? { kind: "split", dir: "row", ratio: 0.72, first: column, second: { kind: "group", id: `g${left.length + 1}`, tabs: right, active: right[0]! } } : column;
 }
 
-export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows, waitForWindow = true): Promise<void> {
+export async function seedDirectRig(page: Page, scenario: Scenario): Promise<void> {
   const rig = directRigs.get(scenario);
   if (rig) {
     const updates: { readonly key: VaultSeedKey; readonly accountNo: string }[] = [];
@@ -949,6 +962,10 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
       }, ref);
     }
   }
+}
+
+export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows, waitForWindow = true): Promise<void> {
+  await seedDirectRig(page, scenario);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -958,7 +975,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   ];
   const arranged = arrange(windows);
   scenario.documents.saveLayout({ ...layout, windows: arranged, placement: { v: 1, dock: { root: ordersBelowCharts(arranged), floats: [] }, canvas: null }, revision: layout.revision + 1 });
-  pinQuote(scenario, CODE, rig?.api?.quotePrice ?? BASE);
+  pinQuote(scenario, CODE, directRigs.get(scenario)?.api?.quotePrice ?? BASE);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: limits.upper, lowerLimit: limits.lower, ...FUNDAMENTAL_FIGURES } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, bookFails ? { status: 503, body: { error: { code: "internal", message: "호가 조회 실패", reason: null, retryAt: null, manualActionRequired: false } } } : { body: book });
   scenario.reply((url) => url.pathname === "/api/symbols/000660/order-book", { body: { ...snapshot(BASE), symbol: "000660" } });

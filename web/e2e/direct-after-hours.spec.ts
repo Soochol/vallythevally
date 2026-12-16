@@ -12,11 +12,11 @@ const ask = (page: Page) => book(page).getByTestId("book-total-ask");
 const bid = (page: Page) => book(page).getByTestId("book-total-bid");
 const clock = (page: Page) => book(page).getByTestId("footer-clock");
 
-function setUp(scenario: Scenario, venue: Venue, nxtEnabled: boolean): void {
+function setUp(scenario: Scenario, venue: Venue, nxtEnabled: boolean, kind: "common" | "etf" = "common"): void {
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   const state = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...state, venue, revision: state.revision + 1 });
-  scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled } });
+  scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind, market: "kospi", nxtEnabled } });
 }
 
 async function open(page: Page, withKey: boolean): Promise<void> {
@@ -43,6 +43,9 @@ test.describe("장전 시간외 잔량의 직결·허브 경로", () => {
     sendTo(kiwoom, KEY_ONE.appKey, afterHoursFrame(CODE, "083512", 13_770, 0));
     await expect(ask(page)).toHaveText("13,770");
     await expect(bid(page)).toHaveText("0");
+    sendTo(kiwoom, KEY_ONE.appKey, afterHoursFrame(CODE, "083520", 0, 4_200));
+    await expect(ask(page)).toHaveText("0");
+    await expect(bid(page)).toHaveText("4,200");
     expect(hubStreams(hub)).not.toContain(AFTER_HOURS_KEY);
   });
 
@@ -57,7 +60,28 @@ test.describe("장전 시간외 잔량의 직결·허브 경로", () => {
     sendTo(kiwoom, KEY_ONE.appKey, afterHoursFrame(CODE, "083512", 13_770, 0));
     await expect(ask(page)).toHaveText("13,770");
     await expect(bid(page)).toHaveText("0");
+    sendTo(kiwoom, KEY_ONE.appKey, afterHoursFrame(CODE, "083520", 0, 4_200));
+    await expect(ask(page)).toHaveText("0");
+    await expect(bid(page)).toHaveText("4,200");
     expect(hubStreams(hub)).not.toContain(AFTER_HOURS_KEY);
+  });
+
+  test("ETF가 직결로 받아 둔 시간외 값은 새로고침 뒤에도 보인다", async ({ page, context, scenario, kiwoom }) => {
+    await showDirectMeta(context);
+    setUp(scenario, "combined", false, "etf");
+    await open(page, true);
+    await expect(clock(page)).toHaveAttribute("data-view", "after-hours");
+    await expect.poll(() => directCarries(kiwoom)).toContain(`0E:${CODE}_AL`);
+    sendTo(kiwoom, KEY_ONE.appKey, afterHoursFrame(CODE, "083512", 13_770, 0));
+    await expect(ask(page)).toHaveText("13,770");
+    await expect(bid(page)).toHaveText("0");
+
+    await page.reload();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await activateWindow(page, /^10호가/);
+    await expect(clock(page)).toHaveAttribute("data-view", "after-hours");
+    await expect(ask(page)).toHaveText("13,770");
+    await expect(bid(page)).toHaveText("0");
   });
 
   test("NXT 보기는 시간외 잔량을 직결로도 허브로도 구독하지 않고 시계만 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
