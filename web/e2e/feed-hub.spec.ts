@@ -356,7 +356,7 @@ test.describe("확장 실시간 채널", () => {
     expect(scenario.live.opened).toBe(0);
   });
 
-  test("공개 모드에서 키 없는 사용자의 지수 분봉은 허브 지수 값으로 바로 바뀐다", async ({ page, scenario, hub }) => {
+  test("공개 모드에서 키 없는 사용자의 지수 분봉은 종가와 거래량이 허브 지수 값으로 바로 바뀐다", async ({ page, scenario, hub }) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     const t = (clock: string) => at(clock) / 1000;
     const bar = (clock: string) => ({ t: t(clock), o: 2_500, h: 2_501, l: 2_499, c: 2_500, v: 100 });
@@ -370,12 +370,17 @@ test.describe("확장 실시간 채널", () => {
     await expect(chart).toHaveAttribute("data-bar-count", "3");
     await expect.poll(() => subscribes(hub, INDEX).length).toBe(1);
 
-    const push = (clock: string, levelCenti: number) => hub.push(INDEX, { channel: "index", data: { atMs: at(clock), levelCenti, changeCenti: 1_000, cumulativeVolume: 456_789 } });
-    push("10:00:40", 250_321);
+    const push = (clock: string, levelCenti: number, cumulativeVolume: number) => hub.push(INDEX, { channel: "index", data: { atMs: at(clock), levelCenti, changeCenti: 1_000, cumulativeVolume } });
+    push("10:00:40", 250_321, 456_789);
     await expect(chart).toHaveAttribute("data-last-close", "2503.21");
+    await expect(chart).toHaveAttribute("data-last-volume", "100");
     await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:00:00")));
-    push("10:01:00", 250_455);
+    push("10:00:55", 250_380, 456_824);
+    await expect(chart).toHaveAttribute("data-last-close", "2503.8");
+    await expect(chart).toHaveAttribute("data-last-volume", "135");
+    push("10:01:00", 250_455, 456_831);
     await expect(chart).toHaveAttribute("data-last-close", "2504.55");
+    await expect(chart).toHaveAttribute("data-last-volume", "7");
     await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:01:00")));
     await expect(chart).toHaveAttribute("data-bar-count", "4");
     expect(scenario.live.opened).toBe(0);

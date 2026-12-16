@@ -261,6 +261,16 @@ describe("BarFeed 실시간", () => {
     expect(shown(history())).toEqual(["0:0", "60:60", "120:9"]);
   });
 
+  test("새 봉이 열린 뒤 온 바로 앞 봉의 confirmed는 그 봉만 바꾸고 현재 봉을 지킨다", async () => {
+    const { feed, calls, events, flush, history, push } = realtime();
+    feed.open(key("005930", "1m"));
+    calls[0]!.resolve(page([bar(0), bar(60)], null, bar(120, 9)));
+    await flush();
+    push({ type: "confirmed", sub: "s1", seq: 1, bar: bar(60, 7) });
+    expect(events).toEqual(["reset 2", "confirmed 60:7"]);
+    expect(shown(history())).toEqual(["0:0", "60:7", "120:9"]);
+  });
+
   test("마지막 확정 봉과 같은 t의 bar는 그 확정 봉을 바꾼다", async () => {
     const { feed, calls, flush, history, push } = realtime();
     feed.open(key("005930", "1m"));

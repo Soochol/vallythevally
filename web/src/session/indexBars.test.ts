@@ -6,7 +6,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { SeriesKey } from "../api/bars";
 import type { SubEvent } from "../feed/marketSocket";
 import type { HubEvent, StreamRef } from "../feed/protocol";
-import { IndexBarEvents, INDEX_LIVE_POLL_MS, INDEX_LIVE_QUIET_MS, INDEX_REPLACE_MIN_MS, indexBarRoute, type LiveIndexSource } from "./indexBars";
+import { IndexBarEvents, INDEX_CHECK_SPREAD_MS, indexBarRoute, type LiveIndexSource, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS } from "./indexBars";
 import { PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, type PollDeps, restBarRoute } from "./restFeeds";
 
 const KOSPI = "IDX:001" as SymbolCode;
@@ -27,7 +27,10 @@ function harness(period: Period, startMs: number, answer: (nowMs: number) => Bar
   let timers: { readonly atMs: number; readonly run: () => void }[] = [];
   const asked: number[] = [];
   const events: SubEvent[] = [];
-  let emit: ((event: HubEvent) => void) | null = null;
+  const emits = new Set<(event: HubEvent) => void>();
+  const emit = (event: HubEvent) => {
+    for (const deliver of [...emits]) deliver(event);
+  };
   let hold: Promise<void> | null = null;
   let release = () => {};
   const holdReplies = () => {
@@ -63,13 +66,19 @@ function harness(period: Period, startMs: number, answer: (nowMs: number) => Bar
   const live: LiveIndexSource = {
     subscribe: (ref, handler) => {
       expect(ref).toEqual(INDEX_REF);
-      emit = handler;
+      emits.add(handler);
       return () => {
-        emit = null;
+        emits.delete(handler);
       };
     },
   };
-  const stop = indexBarRoute(live, restBarRoute(deps), deps).subscribe(key(period), "c1", (event) => events.push(event));
+  const route = indexBarRoute(live, restBarRoute(deps), deps);
+  const stop = route.subscribe(key(period), "c1", (event) => events.push(event));
+  const openAnother = () => {
+    const seen: SubEvent[] = [];
+    route.subscribe(key(period), "c2", (event) => seen.push(event));
+    return seen;
+  };
   const advanceTo = async (untilMs: number) => {
     for (;;) {
       const next = timers.filter((timer) => timer.atMs <= untilMs).sort((a, b) => a.atMs - b.atMs)[0];
@@ -81,17 +90,21 @@ function harness(period: Period, startMs: number, answer: (nowMs: number) => Bar
     }
     nowMs = untilMs;
   };
-  const push = (level: number, atMs = nowMs) =>
-    emit?.({ type: "frame", stream: INDEX_REF, frame: { kind: "delta", venue: "combined", symbol: KOSPI, seq: 1, epoch: 1, body: { channel: "index", data: { atMs, levelCenti: Math.round(level * 100), changeCenti: 0, cumulativeVolume: 1 } } } as never });
+  let traded = 1_000;
+  const push = (level: number, atMs = nowMs, cumulativeVolume = traded + 1) => {
+    traded = cumulativeVolume;
+    emit({ type: "frame", stream: INDEX_REF, frame: { kind: "delta", venue: "combined", symbol: KOSPI, seq: 1, epoch: 1, body: { channel: "index", data: { atMs, levelCenti: Math.round(level * 100), changeCenti: 0, cumulativeVolume } } } as never });
+  };
   return {
     asked,
     events,
     stop,
+    openAnother,
     push,
     advanceTo,
     timerCount: () => timers.length,
-    followed: () => emit !== null,
-    down: () => emit?.({ type: "link", stream: INDEX_REF, live: false, atMs: nowMs }),
+    followed: () => emits.size > 0,
+    down: () => emit({ type: "link", stream: INDEX_REF, live: false, atMs: nowMs }),
     hide: (next: boolean) => {
       hidden = next;
     },
@@ -119,7 +132,7 @@ describe("지수 실시간 봉", () => {
     h.push(2_503.21);
     expect(h.last()).toMatchObject({ type: "bar", bar: bar(t, [2_500, 2_503.21, 2_499, 2_503.21], 70) });
     h.push(2_498.07);
-    expect(h.last()).toMatchObject({ type: "bar", bar: bar(t, [2_500, 2_503.21, 2_498.07, 2_498.07], 70) });
+    expect(h.last()).toMatchObject({ type: "bar", bar: bar(t, [2_500, 2_503.21, 2_498.07, 2_498.07], 71) });
     expect(h.asked).toHaveLength(1);
   });
 
@@ -135,7 +148,7 @@ describe("지수 실시간 봉", () => {
     h.push(2_505);
     expect(h.events.slice(before)).toEqual([
       { type: "confirmed", sub: "c1", seq: expect.any(Number), bar: bar(t, [2_500, 2_502, 2_499, 2_502], 70) },
-      { type: "bar", sub: "c1", seq: expect.any(Number), bar: bar(end, [2_505, 2_505, 2_505, 2_505], 0) },
+      { type: "bar", sub: "c1", seq: expect.any(Number), bar: bar(end, [2_505, 2_505, 2_505, 2_505], 1) },
     ]);
   });
 
@@ -146,7 +159,7 @@ describe("지수 실시간 봉", () => {
     await h.advanceTo(kst("10:00:01"));
     h.push(2_511);
     h.push(2_489);
-    expect(h.last()).toMatchObject({ type: "bar", bar: bar(t, [2_500, 2_511, 2_489, 2_489], 9_000) });
+    expect(h.last()).toMatchObject({ type: "bar", bar: bar(t, [2_500, 2_511, 2_489, 2_489], 9_001) });
   });
 
   test("일봉은 다음 거래일 정규장 첫 값에 앞 봉을 확정하고 새 봉을 연다", async () => {
@@ -172,7 +185,7 @@ describe("조회와 실시간 맞추기", () => {
     await settle();
     h.push(2_500.5);
     const release = h.holdReplies();
-    await h.advanceTo(kst("10:00:35"));
+    await h.advanceTo(kst("10:00:15"));
     expect(h.asked).toHaveLength(2);
     h.push(2_502);
     release();
@@ -185,7 +198,7 @@ describe("조회와 실시간 맞추기", () => {
     const h = harness("1m", kst("10:00:05"), () => replies.shift()!);
     await settle();
     h.push(2_530);
-    await h.advanceTo(kst("10:00:35"));
+    await h.advanceTo(kst("10:00:15"));
     expect(h.last()).toMatchObject({ type: "bar", bar: bar(t, [2_500, 2_504, 2_499, 2_503], 90) });
   });
 
@@ -197,17 +210,19 @@ describe("조회와 실시간 맞추기", () => {
     await h.advanceTo(kst("10:01:00"));
     h.push(2_510);
     const before = h.events.length;
-    await h.advanceTo(kst("10:01:05"));
-    expect(h.asked.length).toBeGreaterThan(1);
+    const asked = h.asked.length;
+    await h.advanceTo(kst("10:01:10"));
+    expect(h.asked.length).toBeGreaterThan(asked);
     expect(h.events).toHaveLength(before);
   });
 
   test("첫 조회 전에 온 실시간 값은 봉을 열 때 함께 반영한다", async () => {
     const h = harness("1m", kst("10:01:01"), () => page([], bar(t, [2_500, 2_501, 2_499, 2_500], 70)));
+    h.push(2_509);
     h.push(2_510);
     await settle();
     expect(h.events.map((event) => event.type)).toEqual(["subscribed", "confirmed", "bar"]);
-    expect(h.last()).toMatchObject({ bar: bar(t + 60, [2_510, 2_510, 2_510, 2_510], 0) });
+    expect(h.last()).toMatchObject({ bar: bar(t + 60, [2_510, 2_510, 2_510, 2_510], 1) });
   });
 
   test("장이 끝난 뒤 받은 옛 값이나 정규장 밖의 값은 새 봉을 만들지 않는다", async () => {
@@ -228,77 +243,177 @@ describe("조회와 실시간 맞추기", () => {
     expect(h.events.slice(before)).toMatchObject([{ type: "reload", reason: "gap_filled", from: t }, { type: "bar", bar: { t: t + 180 } }]);
   });
 
-  test("구간이 바뀌자마자 빈 구간을 다시 받으면 빠졌을 수 있는 앞 봉을 나중에 한 번 더 받게 한다", () => {
+  test("구간이 바뀌자마자 빈 구간을 다시 받으면 빠졌을 수 있는 앞 봉을 나중에 한 번 더 확인한다", () => {
     const bars = (clock: string) => {
       const opened = new IndexBarEvents("c1", key("1m"), () => {});
       opened.page(page([], bar(t, [2_500, 2_501, 2_499, 2_500], 70)), kst("10:00:30"));
-      opened.tick({ atMs: kst(clock), level: 2_510 });
+      opened.tick({ atMs: kst("10:00:31"), level: 2_500, cumulativeVolume: 10 });
+      opened.tick({ atMs: kst(clock), level: 2_510, cumulativeVolume: 20 });
       return opened;
     };
-    expect(bars("10:03:01").needsReplace).toBe(true);
-    expect(bars("10:03:20").needsReplace).toBe(false);
+    expect(bars("10:03:01").checkAtMs).toBe(kst("10:03:00") + REST_BAR_LAG_MS + REST_BAR_CLOSE_MS);
+    expect(bars("10:03:20").checkAtMs).toBeNull();
   });
 
-  test("봉을 다시 받게 한 뒤 방금 닫힌 봉을 다시 확정해 차트에서 빠지지 않게 한다", () => {
-    const events: SubEvent[] = [];
-    const bars = new IndexBarEvents("c1", key("1m"), (event) => events.push(event));
-    bars.page(page([], bar(t, [2_500, 2_501, 2_499, 2_500], 70)), kst("10:00:30"));
-    bars.tick({ atMs: kst("10:01:00"), level: 2_505 });
-    bars.page(page([bar(t, [2_500, 2_506, 2_499, 2_504], 90)], bar(t + 60, [2_505, 2_505, 2_505, 2_505], 5)), kst("10:01:30"));
-    expect(bars.needsReplace).toBe(true);
-    bars.tick({ atMs: kst("10:02:00"), level: 2_510 });
-    const before = events.length;
-    bars.replace();
-    expect(events.slice(before)).toMatchObject([
-      { type: "reload", reason: "replaced", from: t },
-      { type: "confirmed", bar: { t: t + 60 } },
-      { type: "bar", bar: { t: t + 120 } },
-    ]);
-  });
-
-  test("실시간으로 확정한 봉이 조회 값과 다르면 조회 한 번을 대신해 교체를 알리고 지금 봉을 이어 보낸다", async () => {
-    const official = (startSec: number): Bar => bar(startSec, [2_500, 2_501, 2_499, 2_500], 100);
-    const h = harness("1m", kst("10:00:10"), (nowMs) => {
+  test("닫힌 봉이 조회 값과 다르면 봉을 다시 받지 않고 그 봉만 조회 값으로 바로잡는다", async () => {
+    const official = (startSec: number): Bar => bar(startSec, [2_500, 2_506, 2_499, 2_504], 100);
+    const h = harness("1m", kst("10:00:30"), (nowMs) => {
       const current = Math.floor(nowMs / 60_000) * 60;
-      return page([official(current - 120), official(current - 60)], { ...official(current), v: 40 });
+      return page([official(current - 60)], bar(current, [2_500, 2_500, 2_500, 2_500], 5));
     });
     await settle();
     h.push(2_500);
-    await h.tickEverySecond(kst("10:10:10"), () => 2_500);
-    const reloads = h.events.flatMap((event, index) => (event.type === "reload" ? [{ event, next: h.events[index + 1] }] : []));
-    expect(reloads.length).toBeGreaterThan(0);
-    expect(reloads.length).toBeLessThanOrEqual(Math.ceil((10 * 60_000) / INDEX_REPLACE_MIN_MS) + 1);
-    for (const { event, next } of reloads) {
-      expect(event).toMatchObject({ type: "reload", reason: "replaced" });
-      expect(["confirmed", "bar"]).toContain(next?.type);
-    }
+    await h.tickEverySecond(kst("10:05:30"), () => 2_500);
+    expect(h.events.filter((event) => event.type === "reload")).toEqual([]);
+    const settled = new Map<number, Bar>();
+    for (const event of h.events) if (event.type === "confirmed") settled.set(event.bar.t, event.bar);
+    expect([...settled.values()]).toEqual([0, 1, 2, 3, 4].map((minute) => official(t + minute * 60)));
+  });
+
+  test("닫힌 봉이 조회 값과 같으면 다시 알리지 않는다", () => {
+    const events: SubEvent[] = [];
+    const bars = new IndexBarEvents("c1", key("1m"), (event) => events.push(event));
+    const closed = bar(t, [2_500, 2_501, 2_499, 2_500], 70);
+    bars.page(page([], closed), kst("10:00:50"));
+    bars.tick({ atMs: kst("10:00:59"), level: 2_500, cumulativeVolume: 10 });
+    bars.tick({ atMs: kst("10:01:00"), level: 2_505, cumulativeVolume: 15 });
+    const before = events.length;
+    bars.page(page([closed], bar(t + 60, [2_505, 2_505, 2_505, 2_505], 5)), kst("10:01:14"));
+    expect(events.slice(before).filter((event) => event.type !== "bar")).toEqual([]);
+    expect(bars.checkAtMs).toBeNull();
+  });
+
+  test("조회에 없는 봉을 실시간으로 만들었으면 봉을 다시 받아 지우고 지금 봉을 이어 보낸다", () => {
+    const events: SubEvent[] = [];
+    const bars = new IndexBarEvents("c1", key("1m"), (event) => events.push(event));
+    bars.page(page([], bar(t, [2_500, 2_501, 2_499, 2_500], 70)), kst("10:00:50"));
+    bars.tick({ atMs: kst("10:00:59"), level: 2_500, cumulativeVolume: 10 });
+    bars.tick({ atMs: kst("10:01:00"), level: 2_505, cumulativeVolume: 15 });
+    const before = events.length;
+    bars.page(page([], bar(t + 60, [2_505, 2_505, 2_505, 2_505], 5)), kst("10:01:14"));
+    expect(events.slice(before)).toMatchObject([{ type: "reload", reason: "replaced", from: t }, { type: "bar", bar: { t: t + 60 } }]);
+  });
+
+  test("거래가 없는 동시호가 동안에는 새 봉을 열지 않는다", async () => {
+    const h = harness("1m", kst("15:20:30"), () => page([bar(sec("15:20:00"), [2_500, 2_500, 2_500, 2_500], 10)], null));
+    await settle();
+    const before = h.events.length;
+    for (const clock of ["15:21:00", "15:22:00", "15:23:00"]) h.push(2_500, kst(clock), 900);
+    expect(h.events).toHaveLength(before);
+    h.push(2_503, kst("15:30:05"), 1_500);
+    expect(h.last()).toMatchObject({ type: "bar", bar: { t: sec("15:30:00"), c: 2_503 } });
+  });
+});
+
+describe("지수 봉 거래량", () => {
+  const t = sec("10:00:00");
+  const opened = (period: Period, current: Bar, askedAt: string) => {
+    const events: SubEvent[] = [];
+    const bars = new IndexBarEvents("c1", key(period), (event) => events.push(event));
+    bars.page(page([], current), kst(askedAt));
+    const volume = () => {
+      const last = events.at(-1);
+      return last?.type === "bar" ? last.bar.v : null;
+    };
+    return { bars, events, volume };
+  };
+
+  test("봉 중간에 열어도 조회한 거래량부터 누적 거래량이 늘어난 만큼 늘고, 새 봉은 0부터 센다", () => {
+    const { bars, volume } = opened("1m", bar(t, [2_500, 2_500, 2_500, 2_500], 700), "10:00:30");
+    const seen = [["10:00:31", 50_000], ["10:00:40", 50_120], ["10:00:59", 50_300], ["10:01:01", 50_340], ["10:01:05", 50_400]] as const;
+    expect(seen.map(([clock, cumulativeVolume]) => {
+      bars.tick({ atMs: kst(clock), level: 2_500, cumulativeVolume });
+      return volume();
+    })).toEqual([700, 820, 1_000, 40, 100]);
+  });
+
+  test("누적 거래량이 줄었다 다시 늘어도 봉 거래량은 줄거나 튀지 않는다", () => {
+    const { bars, volume } = opened("5m", bar(t, [2_500, 2_500, 2_500, 2_500], 700), "10:00:30");
+    expect([50_000, 50_100, 30, 60, 90].map((cumulativeVolume, index) => {
+      bars.tick({ atMs: kst("10:00:31") + index * 1_000, level: 2_500, cumulativeVolume });
+      return volume();
+    })).toEqual([700, 800, 800, 830, 860]);
+  });
+
+  test("오래 끊겼다 이어지면 그사이 거래량을 새 봉에 몰아넣지 않는다", () => {
+    const { bars, volume } = opened("1m", bar(t, [2_500, 2_500, 2_500, 2_500], 700), "10:00:10");
+    bars.tick({ atMs: kst("10:00:11"), level: 2_500, cumulativeVolume: 50_000 });
+    bars.tick({ atMs: kst("10:01:50"), level: 2_500, cumulativeVolume: 59_000 });
+    expect(volume()).toBe(0);
+  });
+
+  test.each([
+    ["일봉은 그날 누적 거래량으로 시작한다", "D", 400],
+    ["분봉은 0부터 시작한다", "1m", 0],
+  ] as const)("날이 바뀌어 누적 거래량이 처음부터 다시 세어지면 %s", (_label, period, expected) => {
+    const start = period === "D" ? sec("00:00:00") : sec("15:30:00");
+    const { bars, volume } = opened(period, bar(start, [2_500, 2_500, 2_500, 2_500], 300_000), "15:30:10");
+    bars.tick({ atMs: kst("15:30:11"), level: 2_500, cumulativeVolume: 300_000 });
+    bars.tick({ atMs: kst("09:00:01", "2026-11-10"), level: 2_510, cumulativeVolume: 400 });
+    expect(volume()).toBe(expected);
+  });
+
+  test("늦게 온 조회의 적은 거래량은 이미 보인 거래량을 줄이지 않는다", () => {
+    const { bars, volume } = opened("5m", bar(t, [2_500, 2_500, 2_500, 2_500], 700), "10:00:10");
+    bars.tick({ atMs: kst("10:00:11"), level: 2_500, cumulativeVolume: 50_000 });
+    bars.tick({ atMs: kst("10:00:20"), level: 2_500, cumulativeVolume: 50_300 });
+    bars.page(page([], bar(t, [2_500, 2_501, 2_499, 2_500], 900)), kst("10:00:21"));
+    expect(volume()).toBe(1_000);
   });
 });
 
 describe("지수 봉 조회 주기", () => {
   const steady = (nowMs: number) => page([], bar(Math.floor(nowMs / 60_000) * 60, [2_500, 2_500, 2_500, 2_500], 1));
 
-  test("실시간이 이어지는 동안 조회와 교체 알림을 합쳐도 30초에 한 번을 넘지 않는다", async () => {
-    const startMs = kst("10:00:10");
-    const h = harness("1m", startMs, (nowMs) => {
-      const current = Math.floor(nowMs / 60_000) * 60;
-      return page([bar(current - 60, [2_500, 2_500, 2_500, 2_500], 100)], bar(current, [2_500, 2_500, 2_500, 2_500], 1));
+  const CHECK_MS = REST_BAR_LAG_MS + REST_BAR_CLOSE_MS + INDEX_CHECK_SPREAD_MS / 2;
+
+  test.each([
+    ["1m", 10, 1],
+    ["60m", 120, 60],
+  ] as const)("%s: 실시간이 이어지는 %i분 동안 열 때와 봉이 닫힌 뒤에만 한 번씩 조회한다", async (period, minutes, barMinutes) => {
+    const startMs = kst("10:00:20");
+    const bucketMs = barMinutes * 60_000;
+    const h = harness(period, startMs, (nowMs) => {
+      const current = (Math.floor(nowMs / bucketMs) * bucketMs) / 1000;
+      return page([bar(current - barMinutes * 60, [2_500, 2_500, 2_500, 2_500], 100)], bar(current, [2_500, 2_500, 2_500, 2_500], 1));
     });
     await settle();
     h.push(2_500);
-    const requests = [...h.asked];
-    let seen = h.events.length;
-    for (let second = 1; second <= 900; second++) {
-      const askedBefore = h.asked.length;
-      await h.tickEverySecond(startMs + second * 1_000, () => 2_500);
-      requests.push(...h.asked.slice(askedBefore));
-      for (const event of h.events.slice(seen)) if (event.type === "reload") requests.push(startMs + second * 1_000);
-      seen = h.events.length;
-    }
-    const gaps = requests.slice(1).map((at, index) => at - requests[index]!);
-    expect(requests.length).toBeGreaterThan(20);
-    expect(h.events.some((event) => event.type === "reload")).toBe(true);
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(INDEX_LIVE_POLL_MS);
+    await h.tickEverySecond(startMs + minutes * 60_000, () => 2_500);
+    const closes = Array.from({ length: minutes / barMinutes }, (_, index) => kst("10:00:00") + (index + 1) * bucketMs);
+    expect(h.asked).toEqual([startMs, ...closes.map((at) => at + CHECK_MS)]);
+    expect(h.events.filter((event) => event.type === "reload")).toEqual([]);
+  });
+
+  test.each([["D", "2026-11-09"], ["W", "2026-11-09"], ["M", "2026-11-01"], ["Q", "2026-10-01"], ["Y", "2026-01-01"]] as const)("%s: 실시간이 이어지는 동안 처음 한 번만 조회한다", async (period, day) => {
+    const h = harness(period, kst("10:00:00"), () => page([], bar(sec("00:00:00", day), [2_500, 2_500, 2_500, 2_500], 1)));
+    await settle();
+    h.push(2_500);
+    await h.tickEverySecond(kst("11:00:00"), () => 2_500);
+    expect(h.asked).toEqual([kst("10:00:00")]);
+  });
+
+  test("조회 없이 이어지는 일봉에 차트를 하나 더 열면 새로 한 번 조회해 지금 거래량부터 보여 준다", async () => {
+    const t = sec("00:00:00");
+    const h = harness("D", kst("10:00:00"), (nowMs) => page([], bar(t, [2_500, 2_500, 2_500, 2_500], nowMs < kst("10:30:00") ? 100 : 900)));
+    await settle();
+    h.push(2_500);
+    await h.tickEverySecond(kst("10:30:00"), () => 2_500);
+    const second = h.openAnother();
+    await settle();
+    await h.advanceTo(kst("10:30:01"));
+    expect(h.asked).toEqual([kst("10:00:00"), kst("10:30:00")]);
+    expect(second).toEqual([{ type: "subscribed", sub: "c2", seq: expect.any(Number), current: bar(t, [2_500, 2_500, 2_500, 2_500], 900) }]);
+  });
+
+  test("닫힌 봉의 조회 값이 아직 없으면 나올 때까지 5초마다 다시 조회한다", async () => {
+    const t = sec("10:00:00");
+    const h = harness("1m", kst("10:00:30"), (nowMs) =>
+      nowMs < kst("10:01:24") ? page([], bar(t, [2_500, 2_500, 2_500, 2_500], 1)) : page([bar(t, [2_500, 2_500, 2_500, 2_500], 9)], bar(t + 60, [2_500, 2_500, 2_500, 2_500], 1)));
+    await settle();
+    h.push(2_500);
+    await h.tickEverySecond(kst("10:01:59"), () => 2_500);
+    expect(h.asked.slice(1).map((at) => at - kst("10:01:00"))).toEqual([CHECK_MS, CHECK_MS + 5_000, CHECK_MS + 10_000]);
   });
 
   test.each([["1m", PUBLIC_MINUTE_BAR_POLL_MS], ["D", PUBLIC_DAY_BAR_POLL_MS]] as const)("%s: 실시간이 끊기면 원래 주기의 조회로 봉이 계속 바뀐다", async (period, restMs) => {
@@ -323,11 +438,10 @@ describe("지수 봉 조회 주기", () => {
     await settle();
     h.push(2_500);
     await h.advanceTo(kst("10:01:00"));
-    expect(INDEX_LIVE_QUIET_MS).toBeLessThan(INDEX_LIVE_POLL_MS);
     expect(h.asked.map((at) => (at - kst("10:00:00")) / 1_000)).toEqual([0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]);
   });
 
-  test("가려졌다 돌아와 실시간이 이어지면 5초 안에 한 번 조회해 현재 봉을 맞추고 그 뒤 30초 주기로 바꾼다", async () => {
+  test("가려졌다 돌아와 실시간이 이어지면 5초 안에 한 번만 조회해 현재 봉을 맞춘다", async () => {
     const official = (nowMs: number) => page([], bar(Math.floor(nowMs / 3_600_000) * 3_600, [2_500, 2_600, 2_400, 2_500], Math.floor(nowMs / 1_000) % 100_000));
     const h = harness("60m", kst("10:00:00"), official);
     await settle();
@@ -341,9 +455,8 @@ describe("지수 봉 조회 주기", () => {
     await h.tickEverySecond(kst("11:20:05"), () => 2_510);
     expect(h.asked).toHaveLength(2);
     expect(h.last()).toMatchObject({ type: "bar", bar: { t: sec("11:00:00"), o: 2_500, h: 2_600, l: 2_400, c: 2_510 } });
-    const resumedAt = h.asked[1]!;
-    await h.tickEverySecond(resumedAt + 2 * INDEX_LIVE_POLL_MS + 1_000, () => 2_510);
-    expect(h.asked.slice(1).map((at) => at - resumedAt)).toEqual([0, INDEX_LIVE_POLL_MS, 2 * INDEX_LIVE_POLL_MS]);
+    await h.tickEverySecond(kst("11:59:00"), () => 2_510);
+    expect(h.asked).toHaveLength(2);
   });
 
   test("첫 조회가 5초 넘게 걸려도 그 답으로 봉을 열고 쉬지 않고 다시 조회하지 않는다", async () => {
