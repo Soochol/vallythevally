@@ -8,6 +8,7 @@ import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage"
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { resolveHistoryEdge } from "../../lib/historyEdge";
 import { isTypingTarget } from "../../lib/typingTarget";
+import { relayControl } from "../../replay/controlRelay";
 import { ReplayEngine } from "../../replay/replayEngine";
 import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
@@ -187,7 +188,7 @@ function TickRunData({
       isArchive: data.isArchive,
     });
     controlUnsubRef.current?.();
-    controlUnsubRef.current = engine.subscribeControl((control) => {
+    controlUnsubRef.current = relayControl(engine, (control) => {
       useReplayStore.getState().setControl(replayKey, runId, control);
     });
   }, [
