@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/lib/time";
 import { parsePlacement } from "../src/layout/placement";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, pickChartPeriod, expect, type Scenario, test, pollSaved } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
@@ -227,7 +227,7 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 시도로 마지
   await page.goto("/");
   await ready(page);
   const pending = scenario.hold((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT");
-  await topbar(page).getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주");
   await pollSaved(() => scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}`).length).toBeGreaterThan(0);
   await pending.received;
   const source = head(page, "watchlist");
@@ -268,10 +268,10 @@ test("다른 탭의 더 새 저장 순서는 오래된 창 편집을 덮어쓰�
   await second.clock.install({ time: new Date("2030-01-01T00:00:00+09:00") });
   await second.goto("/");
   await ready(second);
-  await topbar(second).getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(second, "주");
   await pollSaved(() => charts(scenario)[0]?.period).toBe("W");
   const stale = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && response.request().method() === "PUT" && response.status() === 409);
-  await topbar(page).getByRole("button", { name: "월", exact: true }).click();
+  await pickChartPeriod(page, "월");
   expect(await (await stale).json()).toMatchObject({ error: { code: "stale_revision" } });
   await expect(page.getByTestId("shell-banner")).toContainText("저장하지 못했습니다");
   expect(charts(scenario)[0]?.period).toBe("W");
