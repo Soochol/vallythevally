@@ -10,6 +10,7 @@
 @import "./shell.css";
 @import "./workspace.css";
 @import "./chart-cell.css";
+@import "./chart-replay.css";
 @import "./financial.css";
 @import "./market-window.css";
 @import "./order-window.css";

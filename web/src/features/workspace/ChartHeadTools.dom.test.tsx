@@ -1,13 +1,24 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { windowId } from "../../layout/kinds";
+import { useReplayStore } from "../../stores/replay";
+import { useSelectionStore } from "../../stores/selection";
+import { createTestQueryClient, stubFetch } from "../../test/domHarness";
+import { resetReplayStores } from "../../test/replayFixtures";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ChartHeadTools } from "./ChartHeadTools";
 
 const CELL = windowId("cell-0");
+const SECOND = windowId("cell-1");
+
+function renderTools(ui: ReactNode, container?: HTMLElement) {
+  return render(<QueryClientProvider client={createTestQueryClient()}>{ui}</QueryClientProvider>, container === undefined ? undefined : { container });
+}
 
 function seedChartWithSimilar() {
   const layout = structuredClone(DEFAULT_LAYOUT);
@@ -20,11 +31,17 @@ function seedChartWithSimilar() {
 
 beforeEach(() => {
   installDomShims();
+  resetReplayStores();
+  stubFetch((call) => (call.pathname === "/api/book-replay/access" ? { body: { available: true } } : { body: {} }));
   useJumpBadgeStore.setState({ byCell: {}, calendarCellId: null });
   seedChartWithSimilar();
 });
 
 resetDomAfterEach();
+
+afterEach(() => {
+  resetReplayStores();
+});
 
 describe("ChartHeadTools F11 좁은 폭 접기", () => {
   test("최소폭 280px 창에서 과거 보기 진입 시 날짜 칩만 인라인으로 남기고 보조 도구는 더 보기 팝오버에 접는다", () => {
@@ -41,7 +58,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
     document.body.append(surface);
 
-    render(<ChartHeadTools cellId={CELL} variant="window" />, { container: surface });
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
 
     expect(surface.querySelector(`[data-jump-chip="${CELL}"]`)).not.toBeNull();
     expect(screen.getByTestId("chart-head-more")).toBeTruthy();
@@ -68,10 +85,82 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     Object.defineProperty(surface, "clientWidth", { value: 420, configurable: true });
     document.body.append(surface);
 
-    render(<ChartHeadTools cellId={CELL} variant="window" />, { container: surface });
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
 
     expect(surface.querySelector(`[data-jump-chip="${CELL}"]`)).not.toBeNull();
     expect(screen.queryByTestId("chart-head-more")).toBeNull();
     expect(screen.getByTestId("chart-similar-select-toggle")).toBeTruthy();
+  });
+});
+
+describe("ChartHeadTools 호가 복기 토글", () => {
+  function seedMinuteCharts(period: "1m" | "D" = "1m") {
+    const layout = structuredClone(DEFAULT_LAYOUT);
+    const base = layout.windows.find((w) => w.id === CELL);
+    if (base === undefined || base.kind !== "chart") throw new Error("기본 차트가 필요합니다");
+    layout.windows = [
+      { ...base, link: "a" as const, period, symbol: "005930" },
+      { ...base, id: SECOND, link: "a" as const, period: "5m" as const, symbol: "005930" },
+    ];
+    useLayoutStore.setState({ layout });
+  }
+
+  test("분봉 종목 차트에만 보이고 일봉에서는 없다", async () => {
+    seedMinuteCharts("D");
+    renderTools(<ChartHeadTools cellId={CELL} variant="dock" />);
+    await waitFor(() => expect(screen.queryByTestId("chart-replay-toggle")).toBeNull());
+  });
+
+  test("누르면 이 차트에 막대를 켜고 다시 누르면 끈다", async () => {
+    seedMinuteCharts();
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />);
+    const toggle = await screen.findByTestId("chart-replay-toggle");
+    expect(toggle.getAttribute("aria-label")).toBe("호가 복기");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(toggle);
+    expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(CELL);
+    expect(useSelectionStore.getState().activeCell).toBe(CELL);
+    expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByTestId("chart-replay-toggle"));
+    expect(useReplayStore.getState().replays.size).toBe(0);
+    expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("같은 그룹의 다른 차트에 막대가 있으면 눌러서 이 차트로 옮긴다", async () => {
+    seedMinuteCharts();
+    useReplayStore.getState().open("link:a", SECOND, "005930");
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />);
+    const toggle = await screen.findByTestId("chart-replay-toggle");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(toggle);
+    expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(CELL);
+    expect(useReplayStore.getState().replays.size).toBe(1);
+  });
+
+  test("접힌 팝오버 안에서도 같은 토글이 동작한다", async () => {
+    seedMinuteCharts();
+    useJumpBadgeStore.getState().setJumpBadge(CELL, {
+      date: "2026-11-04",
+      viewingDate: "2026-11-04",
+      receiving: false,
+      unadjustedDays: [],
+      compareHidden: false,
+    });
+    const surface = document.createElement("div");
+    surface.className = "window-surface";
+    Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
+    document.body.append(surface);
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
+
+    fireEvent.click(screen.getByTestId("chart-head-more"));
+    const toggle = await waitFor(() => {
+      const found = screen.getByTestId("chart-head-tools").querySelector('[data-testid="chart-replay-toggle"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    fireEvent.click(toggle);
+    expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(CELL);
   });
 });
