@@ -931,6 +931,11 @@ export class HubPeriodEvents {
   }
 }
 
+export const combinedBarsOnly = (route: BarRoute): BarRoute => ({
+  handles: (key) => key.venue === "combined" && route.handles(key),
+  subscribe: (key, sub, handler) => route.subscribe(key, sub, handler),
+});
+
 interface BarView {
   subscribed(): void;
   update(store: MinuteStore, change: MinuteChange, incomingBars?: readonly MinuteBar[], evictedBars?: readonly MinuteBar[]): void;
@@ -950,10 +955,10 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
   const shared = new Map<string, SharedMinutes>();
   const seeds = sharedSeeds(fetchSeed);
   return {
-    handles: (key) => key.venue === "combined" && (periodMinutes(key.period) !== null || isDayPeriod(key.period)),
+    handles: (key) => key.venue !== null && (periodMinutes(key.period) !== null || isDayPeriod(key.period)),
     subscribe: (key, sub, handler) => {
       const minutes = periodMinutes(key.period);
-      if ((minutes === null && !isDayPeriod(key.period)) || key.venue !== "combined") throw new Error(`시세 허브는 ${key.venue ?? "지수"} ${key.period} 봉을 싣지 않는다`);
+      if ((minutes === null && !isDayPeriod(key.period)) || key.venue === null) throw new Error(`시세 허브는 ${key.venue ?? "지수"} ${key.period} 봉을 싣지 않는다`);
       const ref: StreamRef = { channel: "bars", venue: key.venue, symbol: key.symbol };
       const id = `${ref.venue}|${ref.symbol}`;
       let entry = shared.get(id);

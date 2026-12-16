@@ -381,6 +381,39 @@ test.describe("확장 실시간 채널", () => {
     expect(scenario.live.opened).toBe(0);
   });
 
+  for (const { label, venue } of [{ label: "KRX", venue: "krx" }, { label: "NXT", venue: "nxt" }] as const) {
+    test(`공개 모드에서 키 없는 사용자의 ${label} 분봉은 허브의 거래소별 분봉으로 바로 바뀌고 주기 조회를 하지 않는다`, async ({ page, scenario, hub }) => {
+      scenario.publicMode.enable(PUBLIC_SESSION);
+      scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true } });
+      const t = (clock: string) => at(clock) / 1000;
+      const history = Array.from({ length: 5 }, (_, i) => ({ t: t(`09:5${i}:00`), o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 100 }));
+      scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", { body: { symbol: CODE, venue, period: "1m", bars: history, current: null, nextBefore: null, seq: null } });
+      const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+      const windows: LayoutWindow[] = [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
+      scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+      const polls: string[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/bars" && url.searchParams.get("limit") === "2") polls.push(url.search);
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/");
+      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      await pickDesktopVenue(page, label);
+      const stream: StreamRef = { channel: "bars", venue, symbol: CODE };
+      await expect.poll(() => subscribes(hub, stream).length).toBe(1);
+      const chart = cell(page).locator("[data-bar-count]");
+      const minute = (clock: string, open: number, close: number, volume: number) => ({ startMs: at(clock), open, high: Math.max(open, close), low: Math.min(open, close), close, volume });
+      hub.push(stream, { channel: "bars", data: { coveredFromMs: at("09:59:30"), bars: [minute("10:00:00", 70_100, 70_300, 7)] } });
+      await expect(chart).toHaveAttribute("data-last-close", "70300");
+      await expect(chart).toHaveAttribute("data-last-volume", "7");
+      hub.push(stream, { channel: "bars", data: { coveredFromMs: at("09:59:30"), bars: [minute("10:01:00", 70_300, 70_600, 2)] } });
+      await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:01:00")));
+      await expect(chart).toHaveAttribute("data-last-close", "70600");
+      expect(polls).toEqual([]);
+    });
+  }
+
   test("공개 모드에서 키 없는 사용자의 주식 관심종목은 허브 quote 채널로 갱신되고 /api/quotes는 처음 한 번만 부른다", async ({ page, scenario, hub }) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });

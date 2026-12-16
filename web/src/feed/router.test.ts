@@ -464,15 +464,30 @@ describe("직결 라우터(원천 교대와 끊김 상태)", () => {
 describe("직결 라우터(분봉)", () => {
   const key = (period: SeriesKey["period"], venue: SeriesKey["venue"] = "combined"): SeriesKey => ({ symbol: "005930", venue, period });
 
-  test("자리가 있는 종목의 분봉은 직결로, 지수·거래소별 봉은 대체로 간다", () => {
+  test("자리가 있는 종목의 통합·KRX·NXT 봉은 자리 하나로 직결에서 받고, 지수 봉은 대체로 간다", () => {
     const r = rig();
     const route = directBarRoute(r.engine, r.fallbackBar, () => Promise.resolve({} as never), r.clock.deps);
     r.presence.set(["005930"]);
     route.subscribe(key("1m"), "b1", () => {});
     route.subscribe({ symbol: "KOSPI", venue: null, period: "1m" }, "b2", () => {});
     route.subscribe(key("1m", "krx"), "b3", () => {});
-    expect(r.engineSubs.map((sub) => sub.ref)).toEqual([BARS]);
-    expect(r.fallbackBars.map((sub) => sub.key.symbol + sub.key.venue)).toEqual(["KOSPInull", "005930krx"]);
+    route.subscribe(key("D", "nxt"), "b4", () => {});
+    expect(r.engineSubs.map((sub) => sub.ref)).toEqual([BARS, { ...BARS, venue: "krx" }, { ...BARS, venue: "nxt" }]);
+    expect(r.fallbackBars.map((sub) => sub.key.symbol + sub.key.venue)).toEqual(["KOSPInull"]);
+    r.clock.advance(1_000);
+    expect(r.sentWants.at(-1)).toEqual(["005930"]);
+  });
+
+  test("직결이 끊기면 거래소별 봉은 대체로 넘어간다", () => {
+    const r = rig();
+    const route = directBarRoute(r.engine, r.fallbackBar, () => Promise.resolve({} as never), r.clock.deps);
+    r.presence.set(["005930"]);
+    route.subscribe(key("1m", "krx"), "b1", () => {});
+    expect(r.fallbackBars).toHaveLength(0);
+    r.presence.set([]);
+    expect(r.fallbackBars.map((sub) => sub.key.venue)).toEqual(["krx"]);
+    r.fallbackBars[0]!.handler({ type: "subscribed", sub: "b1", seq: 1, current: bar(120, 7) });
+    expect(r.engineSubs[0]!.stopped).toBe(true);
   });
 
   test("갈아탈 때 두 번째 subscribed는 현재 봉을 bar로 바꿔 보낸다", () => {

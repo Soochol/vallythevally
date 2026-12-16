@@ -9,9 +9,11 @@ import { TradeMinutes } from "./tradeMinutes";
 
 export type EngineFeedChannel = "trades" | "book" | "quote" | "index" | "program" | "brokers" | "after_hours" | "bars";
 
-const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "index", "program", "brokers", "after_hours", "bars"]);
+const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "index", "program", "brokers", "after_hours"]);
 
-const VENUE_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["quote", "book"]);
+const VENUE_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["quote", "book", "bars"]);
+
+const BAR_VENUES: readonly FeedVenue[] = ["combined", "krx", "nxt"];
 
 export const engineCarries = (ref: Pick<StreamRef, "channel" | "venue">): boolean =>
   VENUE_CHANNELS.has(ref.channel) || (ref.venue === "combined" && COMBINED_CHANNELS.has(ref.channel));
@@ -73,7 +75,10 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
       switch (item.type) {
         case "trades": {
           if (item.prints.length === 0) break;
-          this.streams.get(streamId({ channel: "bars", venue: "combined", symbol: item.symbol }))?.producer?.push(item.prints);
+          for (const venue of BAR_VENUES) {
+            const producer = this.streams.get(streamId({ channel: "bars", venue, symbol: item.symbol }))?.producer;
+            producer?.push(venue === "combined" ? item.prints : item.prints.filter((print) => print.venue === venue));
+          }
           this.deliver(item.symbol, "trades", "combined", { channel: "trades", data: [...item.prints] });
           break;
         }

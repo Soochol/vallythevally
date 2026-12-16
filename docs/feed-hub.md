@@ -131,7 +131,7 @@
 |---|---|---|---|
 | 체결·호가·프로그램·거래원 | `/api/ws` | 허브 | 허브. 허브가 꺼져 있으면 REST 주기 조회 |
 | 통합 차트 봉 | `/api/ws` | 허브 | 허브. 허브가 꺼져 있으면 REST 주기 조회 |
-| 거래소별 차트 봉 | `/api/ws` | `/api/ws` | REST 주기 조회 |
+| 거래소별 차트 봉 | `/api/ws` | `/api/ws` | 허브. 허브가 꺼져 있거나 끊기거나 거절하면 REST 주기 조회 |
 | 지수 차트 봉 | `/api/ws` | `/api/ws` | REST 조회 위에 실시간 지수(`index`)를 얹는다. 실시간이 없으면 REST 주기 조회 |
 | 관심종목 시세와 지수 | `/api/ws` | `/api/ws` | 허브 |
 | VI·고래 | `/api/ws` | `/api/ws` | 허브(로그인한 계정만) |
@@ -149,7 +149,8 @@
   - `MarketSocket.routeFeeds`와 `MarketSocket.routeBars`는 `feedRouteWithFallback`·`barRouteWithFallback`으로 감싸 허브가 켜져 있으면 허브 경로(`trades`·`book`·`after_hours`·`program`·`brokers`·`bars`)를 쓰고, 꺼져 있으면 REST 폴링으로 떨어진다.
   - `MarketSocket.routeVi`에 `hubViRoute`(`web/src/feed/vi.ts`)를 꽂아 `vi|combined|VI:ALL`을 구독하고 `reset=1`은 `vi_snapshot`, `reset=0`은 `vi_update`로 바꿔 `ViBook`에 전달한다. 로컬 모드는 기존 `/api/ws` VI를 그대로 써서 두 원천이 겹치지 않는다.
   - `MarketSocket.routeWatch`에 `publicWatchRoute`(`web/src/feed/quotes.ts`)를 꽂는다. 지수(`IDX:*`)는 `index`(통합) 채널로, 주식은 선택한 거래소(`combined`·`krx`·`nxt`)의 `quote` 채널로 받아 실시간 `quotes` 이벤트를 낸다. 둘 다 직결 엔진(`EngineFeed`) 자리가 있으면 직결에서, 없거나 직결이 끊겨 있으면 허브에서 받는다. 직결 자리와 허브 몫을 모두 받지 못한 줄만 `watch_limited`로 표시해 되풀이 REST 조회 없이 처음 받은 값만 유지한다.
-- **차트 봉**: `MarketSocket.routeBars`에 허브 봉 경로를 꽂으면 통합 거래소의 분 주기(1·3·5·10·15·30·60분)와 일·주·월·분기·년 차트 봉 구독이 허브 분봉으로 간다. 거래소별 차트는 로컬 모드에서는 `/api/ws`, 공개 모드에서는 REST 주기 조회로 간다. 한투로 수집하면 거래소별 체결이 없어서다.
+- **차트 봉**: `MarketSocket.routeBars`에 허브 봉 경로를 꽂으면 통합 거래소의 분 주기(1·3·5·10·15·30·60분)와 일·주·월·분기·년 차트 봉 구독이 허브 분봉으로 간다. 거래소별(KRX·NXT) 차트는 로컬 모드에서는 `/api/ws`, 공개 모드에서는 허브의 그 거래소 분봉으로 간다. 거래소를 알 수 없는 체결은 통합 봉에만 든다.
+  - 공개 모드의 거래소별 차트는 `hubBarsOrPolling`(`web/src/feed/router.ts`)이 허브 봉과 REST 주기 조회(분봉 5초, 일봉류 30초)를 오간다. 허브가 거절하거나 끊기거나 5초 안에 답하지 않으면 조회로 가고, 다시 이어지면 허브로 돌아온다. 통합 차트는 조회로 넘어가지 않고 마지막 봉을 지킨다.
   - 같은 종목의 칸들은 분봉 저장소 하나와 허브 구독 하나를 나눈다. 새 칸은 쌓인 분봉으로 시작하고, 마지막 칸이 닫히면 구독을 내린다.
   - 웹이 분봉을 그 주기의 구간(KST 자정 기준)으로 합친다. 구간의 앞부분까지 알 때만 `bar`를 보내고, 구간이 넘어가면 앞 구간을 `confirmed`로 보낸다. 체결이 없던 구간을 건너뛰어도 앞 구간을 확정한다.
   - 구간이 받기 시작 시각보다 먼저 시작했으면 같은 주기의 진행 중 봉을 씨앗으로 삼아 그 뒤 체결을 더한다. 차트가 방금 받은 봉을 다시 쓰고, 없을 때만 `GET /api/bars?limit=1`을 한 번 부른다. 요청 전까지 받은 거래량은 씨앗에 이미 든 것으로 보고 다시 더하지 않는다(씨앗이 받기 시작보다 이르면 모두 더한다). 10초가 지나거나 저장 자료(`source: saved`)면 실패로 보고 30초 뒤 다시 받는다.

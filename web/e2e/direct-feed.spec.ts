@@ -160,6 +160,34 @@ test("1분 차트는 씨앗 봉 위에 직결 체결로 고가·거래량을 바
   await expect(chart).toHaveAttribute("data-bar-count", "7");
 });
 
+for (const { label, exchange, other } of [{ label: "KRX", exchange: "KRX", other: "NXT" }, { label: "NXT", exchange: "NXT", other: "KRX" }] as const) {
+  test(`${label} 1분 차트는 직결로 그 거래소 체결만 받아 바로 바뀌고 자리를 더 쓰지 않는다`, async ({ page, context, scenario, kiwoom }) => {
+    await showDirectMeta(context);
+    scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true } });
+    marketLayout(scenario, { chart: { symbol: CODE, period: "1m" }, bars: { history: 5, current: { o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 1_000 }, asOfClock: "09:30:10" } });
+    await openWithKey(page, false);
+    await pickDesktopVenue(page, label);
+    const chart = cell(page).locator("[data-bar-count]");
+    await expect(chart).toHaveAttribute("data-bar-count", "6");
+    await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+    const trade = (venue: string, price: number, clock: string, quantity: number) => sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, price, { "20": clock.replaceAll(":", ""), "15": `+${quantity}`, "9081": venue }));
+
+    trade(exchange, 71_300, "09:30:15", 5);
+    trade(other, 79_000, "09:30:20", 700);
+    trade(exchange, 71_500, "09:30:40", 3);
+    await expect(chart).toHaveAttribute("data-last-close", "71500");
+    await expect(chart).toHaveAttribute("data-last-volume", "1008");
+    trade(other, 79_000, "09:31:01", 700);
+    trade(exchange, 71_600, "09:31:05", 4);
+    await expect(chart).toHaveAttribute("data-last-bar-t", String(kstMs("09:31:00") / 1000));
+    await expect(chart).toHaveAttribute("data-last-close", "71600");
+    await expect(chart).toHaveAttribute("data-last-volume", "4");
+    await expect(chart).toHaveAttribute("data-bar-count", "7");
+    const registered = kiwoom.sockets.flatMap((socket) => kiwoom.registered(socket)).filter((entry) => entry.startsWith("0B:") && entry.includes(CODE));
+    expect(new Set(registered)).toEqual(new Set([`0B:${CODE}_AL`]));
+  });
+}
+
 test("60분 차트는 구간 도중에 열려도 직결 체결마다 마지막 봉이 현재가를 따라간다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "60m" }, bars: { history: 30, current: { o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 1_000 }, asOfClock: "09:30:10" } });

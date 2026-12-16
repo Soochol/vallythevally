@@ -3,13 +3,14 @@ import type { SeriesKey } from "../api/bars";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
-import { type BarRoute, FeedContinuity, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
+import { type BarRoute, FeedContinuity, type FeedRoute, hubBarRoute, hubFeedRoute } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
 import { keptWhileHidden, type HubEvent, type QuoteTier, type StreamRef, type SubscribeOptions } from "./protocol";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
 
 export const HANDOVER_MAX_MS = 2_000;
 export const UPGRADE_HYSTERESIS_MS = 5_000;
+export const HUB_BARS_WAIT_MS = 5_000;
 
 export interface PresenceView {
   direct(symbol: string): boolean;
@@ -69,7 +70,7 @@ interface Switching<Request, Event> {
   readonly direct: Source<Request, Event>;
   readonly fallback: Source<Request, Event>;
   readonly kinds: EventKinds<Event>;
-  readonly engine: DirectEngine;
+  readonly engine: { readonly presence: PresenceView; readonly wants: Pick<SeatWants, "add"> };
   readonly deps: RouterDeps;
   readonly priority: WantPriority;
   readonly keepHidden?: boolean;
@@ -355,11 +356,62 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
 export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: PastBars = serverPastBars, deps: RouterDeps = browserRouterDeps): BarRoute {
   shareMainLoadsWithSeeds();
   const direct = hubBarRoute(engine.feed, pastSeed(past), deps.now, past);
-  const carries = (key: SeriesKey): boolean => key.venue === "combined" && (periodMinutes(key.period) !== null || isDayPeriod(key.period));
   return {
     handles: () => true,
     subscribe: (key, sub, handler) =>
-      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, keepHidden: keptWhileHidden("bars"), handler }),
+      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, keepHidden: keptWhileHidden("bars"), handler }),
+  };
+}
+
+function watchHubBars(hub: Pick<HubFeed, "subscribe">, ref: StreamRef, deps: RouterDeps): PresenceView & { readonly stop: () => void } {
+  const listeners = new Set<() => void>();
+  let serving = true;
+  let waiting: unknown = null;
+  const settle = (next: boolean): void => {
+    if (waiting !== null) deps.clearTimer(waiting);
+    waiting = null;
+    if (serving === next) return;
+    serving = next;
+    for (const listener of [...listeners]) listener();
+  };
+  waiting = deps.setTimer(() => {
+    waiting = null;
+    settle(false);
+  }, HUB_BARS_WAIT_MS);
+  const unsubscribe = hub.subscribe(ref, (event) => {
+    if (event.type === "subscribed" || event.type === "frame") settle(true);
+    else if (event.type === "link") settle(event.live);
+    else settle(false);
+  });
+  return {
+    direct: () => serving,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    stop: () => {
+      unsubscribe();
+      if (waiting !== null) deps.clearTimer(waiting);
+      waiting = null;
+      listeners.clear();
+    },
+  };
+}
+
+const NO_SEATS: Pick<SeatWants, "add"> = { add: () => () => {} };
+
+export function hubBarsOrPolling(hub: Pick<HubFeed, "subscribe">, bars: BarRoute, polling: BarRoute, deps: RouterDeps = browserRouterDeps): BarRoute {
+  return {
+    handles: (key) => bars.handles(key),
+    subscribe: (key, sub, handler) => {
+      if (key.venue === null) return polling.subscribe(key, sub, handler);
+      const presence = watchHubBars(hub, { channel: "bars", venue: key.venue, symbol: key.symbol }, deps);
+      const stop = switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: true, direct: bars, fallback: polling, kinds: barKinds, engine: { presence, wants: NO_SEATS }, deps, priority: WANT_PRIORITY.bars, handler });
+      return () => {
+        stop();
+        presence.stop();
+      };
+    },
   };
 }
 
