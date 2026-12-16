@@ -367,3 +367,20 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 @media (prefers-reduced-motion: reduce) {
   .mw-px[data-limit], .mw-px-tag[data-renew] { animation:none; }
 }
+
+.fill-mark { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--s0); min-width:0; max-width:100%; overflow:hidden; font-size:var(--mw-card-fs, var(--fs-xs)); font-style:normal; font-weight:600; line-height:1; white-space:nowrap; cursor:default; user-select:none; }
+.fill-mark i, .fill-mark b { font-style:normal; font-weight:inherit; }
+.fill-mark[data-side=buy] { color:var(--up); }
+.fill-mark[data-side=sell] { color:var(--down); }
+.mw-lr > .fill-mark { position:absolute; top:0; bottom:0; z-index:3; align-items:center; max-width:calc((100% - 2 * var(--win-pad-x) - var(--mw-price-col, 132px)) / 2); }
+.mw-lr > .fill-mark[data-side=sell] { left:calc(var(--win-pad-x) + var(--s0)); }
+.mw-lr > .fill-mark[data-side=buy] { right:calc(var(--win-pad-x) + var(--s0)); }
+.mw-lr[data-fill-sell] .mw-qty[data-side=ask] .mw-qty-change, .mw-lr[data-fill-buy] .mw-qty[data-side=bid] .mw-qty-change { display:none; }
+.bk-ladder .mw-box[data-fill-gutter] { padding-left:var(--fill-gutter); background-clip:content-box; }
+.bk-ladder .mw-info-cell[data-fill-gutter] { padding-right:var(--fill-gutter); }
+@container book (width < 440px) {
+  .bk .fill-mark-side > i { display:none; }
+  .bk .fill-mark-side::before { content:attr(data-short); }
+  .bk-ladder .mw-box[data-fill-gutter] { padding-left:var(--fill-gutter-short); }
+  .bk-ladder .mw-info-cell[data-fill-gutter] { padding-right:var(--fill-gutter-short); }
+}
