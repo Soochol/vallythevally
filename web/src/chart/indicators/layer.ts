@@ -5,6 +5,7 @@ import {
   type ISeriesApi,
   LineStyle,
   type PriceFormat,
+  type PriceScaleMargins,
   PriceScaleMode,
   type SeriesType,
   type Time,
@@ -203,6 +204,7 @@ export class IndicatorLayer {
   private configs: IndicatorConfig[] = [];
   private panels: Panel[] = [];
   private panelScales = new Map<string, Map<string, ResolvedScale>>();
+  private panelTopMargins: ReadonlyMap<Panel["id"], number> = new Map();
   private gen = 0;
   private history: History | null = null;
   private display: Bar[] = [];
@@ -1542,10 +1544,7 @@ export class IndicatorLayer {
       const { series } = plot;
       // 새 pane은 차트 단위 rightPriceScale을 물려받는데, 가격 패널의 축 모드(%·로그)를 바꾸면 그 값도 바뀐다.
       if (pane > 0) {
-        const scaleMargins = id === "volume"
-          ? (mergedVolume ? { top: 0.45, bottom: 0 } : { top: 0.12, bottom: 0 })
-          : { top: 0.14, bottom: 0.08 };
-        series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins });
+        series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: this.panelScaleMargins(config, id) });
       }
       if (isVolumeOverPrice(config)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: volumeOverlayMargins(config.style) });
       if ((isVolumeOverPrice(config) || mergedVolume) && id === "volume") series.setSeriesOrder(0);
@@ -1555,6 +1554,34 @@ export class IndicatorLayer {
     });
   }
 
+  setPanelTopMargins(topMargins: ReadonlyMap<Panel["id"], number>): void {
+    const previous = this.panelTopMargins;
+    this.panelTopMargins = topMargins;
+    for (const { config, lines } of this.shown.values()) {
+      if (!topMargins.has(config.panel) && !previous.has(config.panel)) continue;
+      for (const line of lines) line.series.priceScale().applyOptions({ scaleMargins: this.panelScaleMargins(config, line.id) });
+    }
+  }
+
+  private panelScaleMargins(config: IndicatorConfig, id: LineId): PriceScaleMargins {
+    const top = this.panelTopMargins.get(config.panel);
+    if (top !== undefined) return { top, bottom: this.sharesVolumeScale(config, id) ? 0 : 0.08 };
+    if (id !== "volume") return { top: 0.14, bottom: 0.08 };
+    return { top: this.isVolumeMergedWithOther(config) ? 0.45 : 0.12, bottom: 0 };
+  }
+
+  private sharesVolumeScale(config: IndicatorConfig, id: LineId): boolean {
+    const scaleId = this.lineScaleId(config, id);
+    return this.configs.some((other) => other.panel === config.panel && other.spec.kind === "volume" && this.lineScaleId(other, "volume") === scaleId);
+  }
+
+  private lineScaleId(config: IndicatorConfig, id: LineId): string {
+    if (isVolumeOverPrice(config)) return `volume:${config.id}`;
+    if (id === "programShare" || id === "tapeStrength" || id === "flowCum") return `${id}:${config.id}`;
+    if (id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both") return `${id}:${config.id}`;
+    return this.paneOf(config) > 0 ? priceScaleIdFor(config, this.resolvedScaleOf(config).slot) : "right";
+  }
+
   private linePriceFormat(config: IndicatorConfig, id: LineId): PriceFormat {
     if (id === "programShare" || id === "tapeStrength") return axisPriceFormat("%", 0.1);
     return this.priceFormat(config);
@@ -1562,20 +1589,8 @@ export class IndicatorLayer {
 
   private addPlot(config: IndicatorConfig, id: LineId, i: number, pane: number): Plot {
     const priceFormat = this.linePriceFormat(config, id);
-    const resolvedSlot = pane > 0 ? this.resolvedScaleOf(config).slot : "right";
-    const scaleOverride = isVolumeOverPrice(config)
-      ? { priceScaleId: `volume:${config.id}` }
-      : id === "programShare"
-        ? { priceScaleId: `programShare:${config.id}` }
-        : id === "tapeStrength"
-          ? { priceScaleId: `tapeStrength:${config.id}` }
-          : id === "flowCum"
-            ? { priceScaleId: `flowCum:${config.id}` }
-            : id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both"
-              ? { priceScaleId: `foreignBrokerCum:${config.id}` }
-              : pane > 0 && resolvedSlot !== "right"
-                ? { priceScaleId: priceScaleIdFor(config, resolvedSlot) }
-                : {};
+    const scaleId = this.lineScaleId(config, id);
+    const scaleOverride = scaleId === "right" ? {} : { priceScaleId: scaleId };
     const options = { ...this.lineOptions(config, id, i), priceFormat, ...scaleOverride };
     const bar = isFinancial(config.spec) ? isFinancialBar(config.spec.kind) : isBarLine(id);
     if (!bar) return { overlay: true, series: addOverlayLine(this.host.chart, options, pane, isOverlay(config, id)) };
