@@ -520,11 +520,11 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     const fixed: StoredKey = { ...STORED_A, label: "주2", appSecret: "SYNTH-SECRET-A2" };
     r.store.storedKeys = [fixed];
     await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_A });
-    expect(r.commands).toEqual([
+    await vi.waitFor(() => expect(r.commands).toEqual([
       { type: "remove_key", id },
       { type: "set_key_disabled", id, disabled: false },
       { type: "add_key", id, key: fixed },
-    ]);
+    ]));
     r.commands.length = 0;
     await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_A });
     expect(r.commands).toEqual([]);
