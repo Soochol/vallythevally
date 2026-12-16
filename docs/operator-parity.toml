@@ -154,6 +154,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+path = "/api/symbols/{code}/after-hours"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 prefix = "/api/symbols/{code}/premarket"
 class = "front-door"
 where = "crates/shared-reads"

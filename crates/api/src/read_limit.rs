@@ -185,7 +185,7 @@ mod tests {
         for path in ["/api/bars", "/api/bars/jump", "/api/quotes", "/api/kiwoom-themes", "/api/kiwoom-themes/101", "/api/symbols/005930/trades", "/api/symbols/005930/order-book", "/api/symbols/005930/day-summary", "/api/symbols/005930/krx-close", "/api/symbols/005930/fundamentals", "/api/symbols/005930/trades/older", "/api/symbols/005930/program-trades", "/api/symbols/005930/program-series", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/investor-days", "/api/symbols/005930/foreign-holdings"] {
             assert_eq!(ReadClass::of(path), ReadClass::Operator, "{path}");
         }
-        for path in ["/api/symbols", "/api/symbols/005930", "/api/symbols/005930/quote-depth", "/api/barsx", "/api/market-overview/index", "/api/heatmap/board", "/api/symbols/005930/trades/x"] {
+        for path in ["/api/symbols", "/api/symbols/005930", "/api/symbols/005930/quote-depth", "/api/symbols/005930/after-hours", "/api/barsx", "/api/market-overview/index", "/api/heatmap/board", "/api/symbols/005930/trades/x"] {
             assert_eq!(ReadClass::of(path), ReadClass::Shared, "{path}");
         }
     }

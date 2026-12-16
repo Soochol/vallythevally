@@ -13,7 +13,7 @@ use crate::shared_data::{CollectorPaths, SYMBOL_FLOW_FOLDER, live_day_dir, live_
 
 use super::flow::{FlowCache, has_symbol_flow};
 use super::kind::{
-    Brokers, CollectedExpectedTrade, CollectedKind, CollectedProgramRow, CollectedTradeTick, CollectedViEvent, ExpectedTrades, FreshWallChanges, MicroEvents, ProgramFlow,
+    AfterHoursBook, Brokers, CollectedAfterHours, CollectedExpectedTrade, CollectedKind, CollectedProgramRow, CollectedTradeTick, CollectedViEvent, ExpectedTrades, FreshWallChanges, MicroEvents, ProgramFlow,
     TradeTicks, ViEvents,
 };
 use super::store::{PreparedDay, StoreDay, prepare_day, query_prepared_day};
@@ -182,6 +182,7 @@ pub struct Collected {
     expected: KindSource<ExpectedTrades>,
     ticks: KindSource<TradeTicks>,
     micro: KindSource<MicroEvents>,
+    after_hours: KindSource<AfterHoursBook>,
     fresh_walls: KindSource<FreshWallChanges>,
     archive_brokers: Mutex<StampLru<Arc<Vec<api::FeedBrokers>>>>,
     archive_ticks: Mutex<StampLru<Arc<Vec<CollectedTradeTick>>>>,
@@ -197,6 +198,7 @@ impl Collected {
             expected: KindSource::new(),
             ticks: KindSource::new(),
             micro: KindSource::new(),
+            after_hours: KindSource::new(),
             fresh_walls: KindSource::new(),
             archive_brokers: Mutex::new(StampLru::new()),
             archive_ticks: Mutex::new(StampLru::new()),
@@ -606,6 +608,17 @@ impl Collected {
             .expect("archive ticks cache")
             .insert(cache_key, stamp, Arc::clone(&shared));
         Ok(Ok(shared))
+    }
+
+    pub async fn after_hours_day(
+        self: &Arc<Self>,
+        paths: CollectorPaths,
+        stock: StockCode,
+        date: KstDate,
+        date_str: &str,
+        now: KstTime,
+    ) -> Result<DaySlice<CollectedAfterHours>, String> {
+        self.read_day::<AfterHoursBook>(|c| &c.after_hours, paths, DayQuery { stock, date, date_str, after: None, now }).await
     }
 
     pub async fn micro_day(

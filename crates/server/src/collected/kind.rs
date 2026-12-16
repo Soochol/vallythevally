@@ -81,6 +81,36 @@ impl CollectedKind for Brokers {
     }
 }
 
+pub struct AfterHoursBook;
+
+const AFTER_HOURS_FIDS: [u32; 3] = [21, 131, 135];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollectedAfterHours {
+    pub recv_ms: i64,
+    pub hhmmss: TimeOfDay,
+    pub total_ask_qty: u64,
+    pub total_bid_qty: u64,
+}
+
+impl CollectedKind for AfterHoursBook {
+    const TYPE_CODE: &'static str = "0E";
+    type View = CollectedAfterHours;
+
+    fn fids() -> &'static [u32] {
+        &AFTER_HOURS_FIDS
+    }
+
+    fn decode(recv_ms: i64, values: &FidValues<'_>) -> Option<Self::View> {
+        Some(CollectedAfterHours {
+            recv_ms,
+            hhmmss: parse_hhmmss(values.get(21))?,
+            total_ask_qty: parse_magnitude_or_zero(values.get(131))?,
+            total_bid_qty: parse_magnitude_or_zero(values.get(135))?,
+        })
+    }
+}
+
 pub struct ProgramFlow;
 
 const PROGRAM_FIDS: [u32; 10] = [20, 10, 202, 204, 206, 208, 210, 211, 212, 213];
