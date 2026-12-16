@@ -5,7 +5,7 @@ import type { KeyOwner } from "../../feed/direct/keyOwner";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { DialogFrame } from "../../ui/DialogParts";
 import { OWNER_TITLE, ownerText } from "../../vault-client/directFeedCopy";
-import { rovingTarget } from "../ui/roving";
+import { rovingIndex } from "../ui/roving";
 import { OWNER_CHOICES, OWNER_GROUP_LABEL, type OwnerChoiceId } from "./keyOwnerCopy";
 import "./key-owner.css";
 
@@ -70,7 +70,7 @@ export function KeyOwnerDialog() {
   const onChoiceKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     const index = OWNER_CHOICES.findIndex((option) => option.id === choice);
-    const target = rovingTarget(OWNER_CHOICES.map(() => false), index, event.key);
+    const target = rovingIndex(OWNER_CHOICES.length, index, event.key);
     if (target === null) return;
     event.preventDefault();
     (group.current?.children[target] as HTMLElement | undefined)?.focus();

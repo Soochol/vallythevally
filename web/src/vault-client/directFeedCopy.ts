@@ -70,7 +70,7 @@ export const IP_PORTAL_TITLE = "증권사 포털에 등록";
 export const IP_PORTAL_HINT = "허용 IP 목록에 더합니다. 다른 PC에서 쓰려면 그 PC의 IP도 더합니다";
 export const IP_RECONNECT_TITLE = "다시 연결";
 export const IP_RECONNECT_HINT = "등록한 뒤 누르면 모든 키를 다시 연결합니다";
-export const PORTAL_OPEN_ACTION = "포털 열기";
+const PORTAL_OPEN_ACTION = "포털 열기";
 export const ADD_STEP_ISSUE = "포털에서 앱키 발급";
 export const ADD_STEP_IP = "이 PC의 IP 등록";
 export const ADD_STEP_PASTE = "아래에 붙여넣기";
@@ -82,7 +82,6 @@ export const laneDirectLabel = (brokerName: string): string => `${brokerName} �
 export const laneSeatsText = (seats: number): string => `실시간 자리 ${seats}개`;
 export const laneLimitText = (limit: number): string => `실시간 ${limit}건까지`;
 export const portalLabel = (brokerName: string, among: number): string => (among > 1 ? `${brokerName} 포털` : PORTAL_OPEN_ACTION);
-export const CLOSE_ACTION = "닫기";
 
 export const seatTotal = (keys: number): number => SEATS_PER_KEY * keys;
 export const seatChipText = (keys: number): string => `실시간 · 계좌 ${keys}개 · ${SEATS_PER_KEY}×${keys}`;
@@ -122,7 +121,7 @@ export const DIRECT_TEXTS: readonly string[] = [
   OWNER_TITLE, OWNER_GENERIC_TEXT, OWNER_TAKEN_OVER_TEXT, OWNER_TAKEOVER_ACTION,  IP_CARD_TITLE, IP_CARD_TEXT, IP_GUIDE_TEXT, IP_CHECK_NOTICE, IP_CHECK_ACTION, IP_CHECK_FAILED_TEXT, IP_RECONNECT_ACTION,
   SEAT_OVERFLOW_ADVICE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_USE_SWITCH_LABEL,
   NO_ACCOUNT_TITLE, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, APP_ORDER_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
-  KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, SYNC_ACTION, IP_DETAIL_TITLE, CLOSE_ACTION,
+  KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, SYNC_ACTION, IP_DETAIL_TITLE,
   SEATS_FIGURE_TITLE, SEATS_FIGURE_HINT, LANE_RELAY_LABEL, LANE_BROWSER_LABEL, LANE_APP_LABEL, KEYS_SECTION_TITLE, REVEAL_SHOW_ACTION, REVEAL_HIDE_ACTION, ACCOUNT_UNKNOWN_TEXT,
   IP_LINK_HINT, IP_UNCHECKED_TEXT, SYNC_LINK_HINT, SYNC_SAVED_TEXT, IP_FIGURE_LABEL, IP_COPY_ACTION, IP_COPIED_TEXT, IP_RECHECK_ACTION, IP_PORTAL_TITLE, IP_PORTAL_HINT, IP_RECONNECT_TITLE, IP_RECONNECT_HINT, PORTAL_OPEN_ACTION,
   ADD_STEP_ISSUE, ADD_STEP_IP, ADD_STEP_PASTE, KEY_REPLACED_TOAST, KEY_REMOVED_TOAST, ACCOUNT_CONNECTED_TOAST, ipNoticeText, laneSeatsText(SEATS_PER_KEY), laneLimitText(40),

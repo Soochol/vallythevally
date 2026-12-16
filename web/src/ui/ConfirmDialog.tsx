@@ -13,7 +13,7 @@ interface ConfirmDialogProps {
   onCancel(): void;
 }
 
-export const CONFIRM_CANCEL_LABEL = "취소";
+const CONFIRM_CANCEL_LABEL = "취소";
 
 const noop = () => undefined;
 

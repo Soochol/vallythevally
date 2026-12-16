@@ -13,9 +13,9 @@ type ExportPhase =
   | { readonly kind: "exporting" }
   | { readonly kind: "exported"; readonly documentCount: number; readonly fileName: string; readonly counts: Readonly<Partial<Record<SupportedDocumentKind, number>>> };
 
-export const EXPORT_HEADLINE = "지금 셋업을 파일 하나로";
-export const EXPORT_HELP = "화면 상태와 테마도 함께 담습니다";
-export const IMPORT_HELP = "받아 둔 파일을 고르면 겹치는 항목을 먼저 보여 줍니다";
+const EXPORT_HEADLINE = "지금 셋업을 파일 하나로";
+const EXPORT_HELP = "화면 상태와 테마도 함께 담습니다";
+const IMPORT_HELP = "받아 둔 파일을 고르면 겹치는 항목을 먼저 보여 줍니다";
 
 function importRunNotice(run: ImportRun) {
   switch (run.kind) {

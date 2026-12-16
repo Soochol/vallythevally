@@ -65,7 +65,7 @@ export function HotkeyKeyboard({ keys, recording }: { keys: ActionKeys; recordin
   };
 
   return (
-    <div className="hk-map" data-testid="hotkey-keyboard">
+    <div className="hk-map">
       <div role="group" aria-label="키보드 그림" className="hk-kbd" onKeyDown={onKeyDown}>
         {KEYBOARD_ROWS.map((cells, row) => (
           <div key={row} className="hk-kr" style={{ gridTemplateColumns: `repeat(${KEYBOARD_COLUMNS}, var(--hk-half))` }}>

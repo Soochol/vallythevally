@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useRef } from "react";
+import { rovingIndex } from "../ui/roving";
 import { chooseThemeMode, THEME_MODE_OPTIONS, type ThemeMode } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
 import "./screen-tab.css";
@@ -39,8 +40,6 @@ function ThemeThumbnail({ mode }: { mode: ThemeMode }) {
   );
 }
 
-const STEP_BY_KEY: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-
 export function ThemeSection() {
   const mode = useThemeMode();
   const options = useRef<Partial<Record<ThemeMode, HTMLButtonElement | null>>>({});
@@ -50,12 +49,10 @@ export function ThemeSection() {
     options.current[next]?.focus();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    const step = STEP_BY_KEY[event.key];
-    if (step === undefined) return;
+    const index = rovingIndex(THEME_MODE_OPTIONS.length, THEME_MODE_OPTIONS.findIndex((option) => option.value === mode), event.key);
+    if (index === null) return;
     event.preventDefault();
-    const index = THEME_MODE_OPTIONS.findIndex((option) => option.value === mode);
-    const next = THEME_MODE_OPTIONS[(index + step + THEME_MODE_OPTIONS.length) % THEME_MODE_OPTIONS.length];
-    if (next !== undefined) choose(next.value);
+    choose(THEME_MODE_OPTIONS[index]!.value);
   };
 
   return (

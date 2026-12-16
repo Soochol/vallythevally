@@ -6,7 +6,7 @@ export type Modifiers = Readonly<Record<ModifierName, boolean>>;
 
 export const NO_MODIFIERS: Modifiers = { Ctrl: false, Alt: false, Shift: false };
 
-export const MODIFIER_NAMES: readonly ModifierName[] = ["Ctrl", "Alt", "Shift"];
+const MODIFIER_NAMES: readonly ModifierName[] = ["Ctrl", "Alt", "Shift"];
 
 export type KeyCell =
   | { readonly type: "key"; readonly code: string; readonly label: string; readonly span: number }

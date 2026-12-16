@@ -12,8 +12,8 @@ import { deletePublicAccount } from "../session/accountActions";
 import { useSessionProfileStore } from "../session/session";
 import "../features/system-settings/account-tab.css";
 
-export const LOGOUT_ROW_HELP = "증권사 키는 이 브라우저 금고에 남습니다";
-export const DELETE_ROW_HELP = "계정과 올려 둔 셋업을 지웁니다. 되돌릴 수 없습니다";
+const LOGOUT_ROW_HELP = "증권사 키는 이 브라우저 금고에 남습니다";
+const DELETE_ROW_HELP = "계정과 올려 둔 셋업을 지웁니다. 되돌릴 수 없습니다";
 
 export function PublicAccountMenu() {
   const status = useAccountStore((s) => s.status);

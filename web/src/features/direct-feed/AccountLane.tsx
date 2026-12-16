@@ -17,7 +17,7 @@ import { fullAccount, maskedAccount } from "./accountNumber";
 import { isRevealed, useAccountReveal } from "./accountReveal";
 import type { BrokerRow, RowFix } from "./brokerRows";
 
-export const openAccountDetail = (keyId: string) => openSystemSettings({ kind: "account", keyId });
+const openAccountDetail = (keyId: string) => openSystemSettings({ kind: "account", keyId });
 export const openIpDetail = () => openSystemSettings({ kind: "ip" });
 
 function fixOf(row: BrokerRow, fix: RowFix): () => void {

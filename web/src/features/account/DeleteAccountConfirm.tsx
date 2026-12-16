@@ -4,10 +4,10 @@ import { Field } from "../ui/Field";
 import { DELETE_PHRASE } from "./accountMenu";
 import { NAVER_UNLINK_NOTE } from "./LegalLinksSection";
 
-export const DELETE_TITLE = "계정을 삭제할까요?";
-export const DELETE_LABEL = "계정 삭제";
-export const DELETE_WARNING = "계정 서버에 있는 이 계정과 올려 둔 셋업을 지웁니다.";
-export const DELETE_IRREVERSIBLE = "되돌릴 수 없습니다.";
+const DELETE_TITLE = "계정을 삭제할까요?";
+const DELETE_LABEL = "계정 삭제";
+const DELETE_WARNING = "계정 서버에 있는 이 계정과 올려 둔 셋업을 지웁니다.";
+const DELETE_IRREVERSIBLE = "되돌릴 수 없습니다.";
 
 interface Props {
   readonly provider: AccountProvider;

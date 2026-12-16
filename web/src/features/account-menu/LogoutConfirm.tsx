@@ -8,9 +8,9 @@ import type { KeyStorage } from "./accountMenuView";
 import { logoutWarningText, useLogoutPreflight, type LogoutPreflightDeps, type OpenOrdersNotice } from "./logoutCheck";
 import "./account-menu.css";
 
-export const LOGOUT_TITLE = "이 기기에서 로그아웃할까요?";
-export const LOGOUT_LABEL = "로그아웃";
-export const LOGOUT_CLEAR_KEYS_LABEL = "키 지우고 로그아웃";
+const LOGOUT_TITLE = "이 기기에서 로그아웃할까요?";
+const LOGOUT_LABEL = "로그아웃";
+const LOGOUT_CLEAR_KEYS_LABEL = "키 지우고 로그아웃";
 
 interface Props {
   readonly storage: KeyStorage;

@@ -23,7 +23,7 @@ const POLICY_OPTIONS: readonly SegmentedOption<OverlapPolicy>[] = [
   { value: "overwrite", label: "덮어쓰기" },
 ];
 
-export const OVERWRITE_HINT = "덮어쓰기를 고른 항목만 지금 것을 바꿉니다";
+const OVERWRITE_HINT = "덮어쓰기를 고른 항목만 지금 것을 바꿉니다";
 
 type ImportPhase =
   | { readonly kind: "inspecting" }
