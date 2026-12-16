@@ -661,7 +661,7 @@ export class IndicatorLayer {
       if (survivingIds.has(config.id)) continue;
       if (specLines(config.spec).length > 0 && this.paneOf(config) < maxSurvivingPane) return false;
     }
-    for (let pane = 0; pane <= maxSurvivingPane; pane++) {
+    for (let pane = this.mainSeries ? 1 : 0; pane <= maxSurvivingPane; pane++) {
       const prevOrder = prevConfigs
         .filter((config) => survivingIds.has(config.id) && (this.shown.get(config.id)?.lines.length ?? 0) > 0 && prevPaneById.get(config.id) === pane)
         .map((config) => config.id);
@@ -990,8 +990,12 @@ export class IndicatorLayer {
     const tokens = this.host.tokens();
     let fiscalMonthShown = false;
     const panelMembers = new Map<string, IndicatorConfig[]>();
+    let priceCount = 0;
     for (const config of this.configs) {
-      if (config.panel === "price") continue;
+      if (config.panel === "price") {
+        priceCount++;
+        continue;
+      }
       const list = panelMembers.get(config.panel);
       if (list) list.push(config);
       else panelMembers.set(config.panel, [config]);
@@ -1018,7 +1022,7 @@ export class IndicatorLayer {
             axisSlot: scale!.slot,
             axisExplicit: scale!.explicit,
           };
-      const draggable = placementsOf(config.spec.kind).includes("panel");
+      const draggable = placementsOf(config.spec.kind).includes("panel") || (config.panel === "price" && priceCount >= 2);
       if (isFinancial(config.spec)) {
         const showFiscalMonth = !fiscalMonthShown;
         fiscalMonthShown = true;

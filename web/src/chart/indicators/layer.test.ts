@@ -2121,3 +2121,29 @@ test("IndicatorLayer.advance는 실시간 틱·확정·새 봉 전환에서 전�
     f.layer.dispose();
   }
 });
+
+test("가격 패널 지표는 2개 이상이거나 패널 배치가 가능할 때 끌 수 있고, 순서를 바꾸면 시리즈 재생성 없이 아래 줄이 위에 그려진다", () => {
+  const ma5: IndicatorConfig = { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } };
+  const ma20: IndicatorConfig = { id: "ma20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } };
+  const volOverPrice: IndicatorConfig = { ...VOLUME, panel: "price" };
+
+  const f = fixture("1m", [ma5], []);
+  const main = new FakeSeries();
+  f.layer.attachMainSeries(main as unknown as ISeriesApi<SeriesType, Time>);
+  expect(f.layer.rows(null).map((r) => [r.id, r.draggable])).toEqual([["ma5", false]]);
+
+  f.layer.setConfigs([volOverPrice], []);
+  expect(f.layer.rows(null).map((r) => [r.id, r.draggable])).toEqual([["volume", true]]);
+
+  f.layer.setConfigs([ma5, ma20], []);
+  expect(f.layer.rows(null).map((r) => [r.id, r.draggable])).toEqual([["ma5", true], ["ma20", true]]);
+  const [ma5Series, ma20Series] = f.active;
+  const createdBefore = f.series.length;
+  expect(ma5Series!.order).toBeLessThan(ma20Series!.order!);
+
+  f.layer.setConfigs([ma20, ma5], []);
+  expect(f.series).toHaveLength(createdBefore);
+  expect(f.active).toEqual([ma5Series, ma20Series]);
+  expect(ma20Series!.order).toBeLessThan(ma5Series!.order!);
+  f.layer.dispose();
+});

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { resolveDropTarget } from "./panelDnd";
+import { type PriceRowBox, resolveDropTarget } from "./panelDnd";
 import type { IndicatorConfig, Panel } from "./settings";
 
 const style = { colors: ["ind-1" as const], width: 1 as const };
@@ -50,4 +50,54 @@ test("가격 패널 중앙에는 거래량만 겹칠 수 있고 다른 지표는
 
 test("차트 영역 밖 좌표는 null을 돌려준다", () => {
   expect(resolveDropTarget({ x: -50, y: 350, width: 800, height: 600, draggedId: "rsi", configs: CONFIGS, panels: PANELS, panes: PANES })).toBeNull();
+});
+
+test("가격 전용 지표는 목록 안에서만 순서 변경 삽입선을 반환하고 같은 자리나 목록 밖은 null을 반환한다", () => {
+  const priceConfigs: IndicatorConfig[] = [
+    { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style },
+    { id: "ma20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style },
+    { id: "bb", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style },
+    ...CONFIGS,
+  ];
+  const priceRows: PriceRowBox[] = [
+    { id: "ma5", top: 44, bottom: 62, left: 20, width: 120 },
+    { id: "ma20", top: 64, bottom: 82, left: 20, width: 125 },
+    { id: "bb", top: 84, bottom: 102, left: 20, width: 140 },
+  ];
+
+  expect(resolveDropTarget({ x: 80, y: 50, width: 800, height: 600, draggedId: "ma5", configs: priceConfigs, panels: PANELS, panes: PANES, priceRows })).toBeNull();
+  expect(resolveDropTarget({ x: 80, y: 63, width: 800, height: 600, draggedId: "ma5", configs: priceConfigs, panels: PANELS, panes: PANES, priceRows })).toBeNull();
+
+  const between = resolveDropTarget({ x: 80, y: 80, width: 800, height: 600, draggedId: "ma5", configs: priceConfigs, panels: PANELS, panes: PANES, priceRows });
+  expect(between).toEqual({ kind: "reorder-price", place: { beforeId: "bb" }, lineY: 83, left: 20, width: 140 });
+
+  const bottom = resolveDropTarget({ x: 80, y: 100, width: 800, height: 600, draggedId: "ma5", configs: priceConfigs, panels: PANELS, panes: PANES, priceRows });
+  expect(bottom).toEqual({ kind: "reorder-price", place: { afterId: "bb" }, lineY: 103, left: 20, width: 140 });
+
+  const top = resolveDropTarget({ x: 80, y: 45, width: 800, height: 600, draggedId: "bb", configs: priceConfigs, panels: PANELS, panes: PANES, priceRows });
+  expect(top).toEqual({ kind: "reorder-price", place: { beforeId: "ma5" }, lineY: 43, left: 20, width: 140 });
+
+  expect(resolveDropTarget({ x: 80, y: 290, width: 800, height: 600, draggedId: "ma5", configs: priceConfigs, panels: PANELS, panes: PANES, priceRows })).toBeNull();
+  expect(resolveDropTarget({ x: 80, y: 350, width: 800, height: 600, draggedId: "ma5", configs: priceConfigs, panels: PANELS, panes: PANES, priceRows })).toBeNull();
+  expect(resolveDropTarget({ x: 400, y: 80, width: 800, height: 600, draggedId: "ma5", configs: priceConfigs, panels: PANELS, panes: PANES, priceRows })).toBeNull();
+});
+
+test("가격 패널에 겹친 거래량은 목록 안에서 순서 변경하고 아래쪽 가격 경계로 끌면 새 패널로 분리한다", () => {
+  const configs: IndicatorConfig[] = [
+    { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style },
+    { id: "vol", spec: { kind: "volume", maPeriod: 20 }, panel: "price", visible: true, style },
+    { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style },
+  ];
+  const panels: Panel[] = [{ id: "p-rsi", stretch: 0.25 }];
+  const panes = [{ top: 0, height: 300 }, { top: 300, height: 100 }];
+  const priceRows: PriceRowBox[] = [
+    { id: "ma5", top: 44, bottom: 62, left: 20, width: 120 },
+    { id: "vol", top: 64, bottom: 82, left: 20, width: 110 },
+  ];
+
+  const reordered = resolveDropTarget({ x: 60, y: 48, width: 800, height: 400, draggedId: "vol", configs, panels, panes, priceRows });
+  expect(reordered).toEqual({ kind: "reorder-price", place: { beforeId: "ma5" }, lineY: 43, left: 20, width: 120 });
+
+  const splitEdge = resolveDropTarget({ x: 60, y: 280, width: 800, height: 400, draggedId: "vol", configs, panels, panes, priceRows });
+  expect(splitEdge).toMatchObject({ kind: "split", insertAt: 0, lineY: 300 });
 });

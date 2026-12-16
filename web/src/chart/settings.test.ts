@@ -36,6 +36,7 @@ import {
   removeCompare,
   removeIndicator,
   reorderPanel,
+  reorderPriceIndicator,
   sameIndicatorStyle,
   samePeriodSettings,
   serializeChartSettingsBundle,
@@ -983,4 +984,36 @@ test("freshWall 설정은 display를 저장·복원하고 display가 없는 옛 
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   }
+});
+
+test("가격 패널 지표 순서 변경은 앵커 기준으로 옮기고 숨은 가격 지표와 패널 설정을 보존한다", () => {
+  const style = { colors: ["ind-1" as const], width: 1 as const };
+  const base: ChartSettings = {
+    ...SAVED_CHART_BASE_SETTINGS,
+    indicators: [
+      { id: "vol", spec: { kind: "volume", maPeriod: null }, panel: "p-vol", visible: true, style },
+      { id: "qd", spec: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.6, aboveBars: false }, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } },
+      { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style },
+      { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style },
+      { id: "ma20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style },
+      { id: "bb", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style },
+    ],
+    panels: [
+      { id: "p-vol", stretch: 0.25 },
+      { id: "p-rsi", stretch: 0.25 },
+    ],
+  };
+
+  expect(reorderPriceIndicator(base, "rsi", { beforeId: "ma5" })).toBe(base);
+  expect(reorderPriceIndicator(base, "missing", { beforeId: "ma5" })).toBe(base);
+  expect(reorderPriceIndicator(base, "ma5", { beforeId: "ma5" })).toBe(base);
+  expect(reorderPriceIndicator(base, "ma5", { beforeId: "rsi" })).toBe(base);
+  expect(reorderPriceIndicator(base, "ma20", { beforeId: "bb" })).toBe(base);
+
+  const movedToEnd = reorderPriceIndicator(base, "ma5", { afterId: "bb" });
+  expect(movedToEnd.indicators.map((i) => i.id)).toEqual(["vol", "qd", "rsi", "ma20", "bb", "ma5"]);
+  expect(movedToEnd.panels).toBe(base.panels);
+
+  const movedBeforeMa20 = reorderPriceIndicator(movedToEnd, "ma5", { beforeId: "ma20" });
+  expect(movedBeforeMa20.indicators.map((i) => i.id)).toEqual(["vol", "qd", "rsi", "ma5", "ma20", "bb"]);
 });
