@@ -61,6 +61,13 @@ export async function waitVaultFrame(target: Page | Locator, view: VaultScreen):
   return frame;
 }
 
+export async function leaveSavedKeyStep(wizard: Locator): Promise<void> {
+  const next = wizard.getByRole("button", { name: "다음" });
+  await expect(next).toBeEnabled();
+  await waitVaultFrame(wizard, "keys");
+  await next.click();
+}
+
 export async function clickVaultButton(
   target: Page | Locator,
   view: VaultScreen,

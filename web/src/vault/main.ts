@@ -69,7 +69,8 @@ export class Vault {
   private keyId: string | null = null;
   private keyRows: readonly KeyRow[] = [];
   private shownAccount: VaultAccountId | null = null;
-  private lastHeight = -1;
+  private lastHeight = 0;
+  private heightObserver: ResizeObserver | null = null;
   private listSignature: string | null = null;
   private refreshQueue: Promise<void> = Promise.resolve();
   private keysBroker: VaultBroker = BROKERS_IN_ORDER[0]!;
@@ -135,12 +136,13 @@ export class Vault {
 
   private watchHeight(): void {
     if (typeof ResizeObserver !== "function") return;
-    new ResizeObserver(() => this.reportHeight()).observe(this.root);
+    this.heightObserver = new ResizeObserver(() => this.reportHeight());
+    this.heightObserver.observe(this.root);
   }
 
   private reportHeight(): void {
     const px = Math.min(Math.ceil(this.root.getBoundingClientRect().height), VAULT_MAX_HEIGHT_PX);
-    if (px === this.lastHeight) return;
+    if (px === 0 || px === this.lastHeight) return;
     this.lastHeight = px;
     this.reply({ type: "height", px });
   }
@@ -220,6 +222,11 @@ export class Vault {
   }
 
   private reply(message: VaultReply, transfer?: Transferable[]): void {
+    if (message.type !== "height") {
+      this.reportHeight();
+      this.heightObserver?.unobserve(this.root);
+      this.heightObserver?.observe(this.root);
+    }
     window.parent.postMessage(message, this.config.appOrigin, transfer);
   }
 
@@ -268,7 +275,6 @@ export class Vault {
         const broker = "broker" in command ? command.broker : undefined;
         const keyId = "key" in command ? command.key : null;
         if (command.view !== this.viewMode || keyId !== this.keyId || (broker !== undefined && broker !== this.keysBroker)) this.setView(command.view, broker, keyId);
-        this.reportHeight();
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "sync_seal": {

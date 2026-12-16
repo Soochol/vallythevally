@@ -284,6 +284,7 @@ describe("금고 문서 색상과 높이", () => {
           observe = callback;
         }
         observe() {}
+        unobserve() {}
         disconnect() {}
       },
     );
@@ -302,5 +303,16 @@ describe("금고 문서 색상과 높이", () => {
       { type: "height", px: 321 },
       { type: "height", px: 4000 },
     ]);
+  });
+
+  it("저장을 알리기 전에 저장한 뒤의 높이를 먼저 알린다", async () => {
+    const { root, replies } = await openVault(recordsOf([]));
+    await view(replies, { view: "add" });
+    vi.spyOn(root, "getBoundingClientRect").mockImplementation(() => ({ height: root.textContent!.includes("저장했습니다") ? 124 : 300 }) as DOMRect);
+    replies.clear();
+    submitForm(root, { appKey: "AAAA-first-1111", appSecret: "secret-one" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+    const order = replies.all().map((reply) => (reply.type === "height" ? (reply as unknown as { px: number }).px : reply.type));
+    expect(order.slice(order.indexOf("changed") - 1, order.indexOf("changed") + 1)).toEqual([124, "changed"]);
   });
 });

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, kstMs, marketLayout, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
-import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, leaveSavedKeyStep, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
@@ -224,8 +224,7 @@ function suite(withGateway: boolean): void {
       await frame.getByRole("textbox", { name: "앱키" }).fill(KEY_ONE.appKey);
       await frame.getByLabel("시크릿").fill(KEY_ONE.appSecret);
       await clickVaultButton(wizard, "keys", "키 저장");
-      await expect(wizard.getByRole("button", { name: "다음" })).toBeEnabled();
-      await wizard.getByRole("button", { name: "다음" }).click();
+      await leaveSavedKeyStep(wizard);
 
       await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
       expect(await wizard.innerText()).not.toContain("게이트웨이");

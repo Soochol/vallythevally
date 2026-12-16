@@ -1,7 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, seedVaultKeys, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { clickVaultButton, expectVaultFitsContent, SyntheticGateway, VAULT_ORIGIN, vaultHeights, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, expectVaultFitsContent, leaveSavedKeyStep, SyntheticGateway, VAULT_ORIGIN, vaultHeights, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { cell, expect, fixedWait, test as base } from "./harness";
 import { openSystemSettings } from "./system-menu";
@@ -124,7 +124,7 @@ test("금고에 저장한 키는 게이트웨이 요청과 네트워크 원문 �
   await frame.getByRole("textbox", { name: "앱키" }).fill(APP_KEY);
   await frame.getByLabel("시크릿").fill(SECRET);
   await clickVaultButton(page, "keys", "키 저장");
-  await wizard.getByRole("button", { name: "다음" }).click();
+  await leaveSavedKeyStep(wizard);
   await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
   await wizard.getByRole("button", { name: "완료" }).click();
   await expect(wizard).toHaveCount(0);
@@ -274,6 +274,7 @@ test("다른 창에서 마지막 키가 지워지면 동기화 대화상자가 �
   await expect(page.getByRole("button", { name: "계좌 연결" })).toBeVisible();
 
   await openWizardKeysStep(page);
+  await waitVaultFrame(page, "keys");
   const reply = await page.evaluate(
     async ({ origin }) => {
       const iframe = document.querySelector<HTMLIFrameElement>('iframe[title="증권사 키 금고"]')!;
