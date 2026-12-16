@@ -229,7 +229,7 @@ export class EnginePort {
 
   request(message: Record<string, unknown>): number | null {
     if (message.type === "clear_keys") {
-      if (this.frame === null || this.frame.contentWindow === null || this.vaultReport.type === "silent") return null;
+      if (this.frame === null || this.frame.contentWindow === null || this.vaultReport.type !== "keys") return null;
       const id = this.nextId++;
       this.frame.contentWindow.postMessage({ ...message, id }, this.deps.vault.origin);
       return id;
@@ -377,7 +377,12 @@ export class EnginePort {
         return this.unavailable(cause);
       }
       case "locked":
+        if (this.readyTimer !== null) this.deps.clearTimer(this.readyTimer);
+        this.readyTimer = null;
+        this.clearRetryTimer();
+        this.closeWorkerPort();
         for (const sink of [...this.sinks]) sink.keys?.([], []);
+        this.setState("off");
         return;
       case "keys": {
         const keys = listingsOf(reply.keys);

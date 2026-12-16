@@ -6,17 +6,15 @@ import type { KeyOwnerCoordinator } from "./keyOwner";
 export const PUBLIC_IP_WAIT_MS = 15_000;
 export const CLEAR_KEYS_WAIT_MS = 10_000;
 
-export type ClearKeysResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string };
-
 export const CLEAR_KEYS_UNCONNECTED_REASON = "금고에 연결되지 않아 이 기기의 키를 지우지 못했습니다.";
 const CLEAR_KEYS_TIMEOUT_REASON = "금고 응답이 없어 이 기기의 키를 지우지 못했습니다.";
 const CLEAR_KEYS_NOT_SIGNED_IN_REASON = "로그인 상태를 확인하지 못해 이 기기의 키를 지우지 못했습니다.";
+const CLEAR_KEYS_ACCOUNT_MISMATCH_REASON = "로그인한 계정과 달라 이 기기의 키를 지우지 못했습니다.";
 const CLEAR_KEYS_FALLBACK_REASON = "이 기기의 키를 지우지 못했습니다.";
 
 function clearKeyFailureReason(code: unknown): string {
   if (code === "not_signed_in") return CLEAR_KEYS_NOT_SIGNED_IN_REASON;
+  if (code === "account_mismatch") return CLEAR_KEYS_ACCOUNT_MISMATCH_REASON;
   if (typeof code === "string" && Object.prototype.hasOwnProperty.call(FAILURE_TEXT, code)) {
     return FAILURE_TEXT[code as keyof typeof FAILURE_TEXT];
   }
@@ -30,7 +28,7 @@ export interface DirectControls {
   retry(id: string): void;
   reconnect(): void;
   checkIp(): Promise<string | null>;
-  clearKeys(): Promise<ClearKeysResult>;
+  clearKeys(): Promise<void>;
 }
 
 export interface ControlPort {
@@ -44,6 +42,42 @@ export interface ControlTimers {
   readonly clearTimer: (handle: unknown) => void;
 }
 
+function requestFrameReply<T>(
+  port: ControlPort,
+  timers: ControlTimers,
+  message: Record<string, unknown>,
+  waitMs: number,
+  parse: (reply: EngineReply) => { readonly done: true; readonly value: T } | { readonly done: false },
+  onUnavailable: () => T,
+  onTimeout: () => T,
+): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    let stop: (() => void) | null = null;
+    let timer: unknown = null;
+    const finish = (value: T) => {
+      if (settled) return;
+      settled = true;
+      stop?.();
+      if (timer !== null) timers.clearTimer(timer);
+      resolve(value);
+    };
+    const id = port.request(message);
+    if (id === null) {
+      resolve(onUnavailable());
+      return;
+    }
+    stop = port.subscribe({
+      reply: (reply: EngineReply) => {
+        if (reply.id !== id) return;
+        const parsed = parse(reply);
+        if (parsed.done) finish(parsed.value);
+      },
+    });
+    timer = timers.setTimer(() => finish(onTimeout()), waitMs);
+  });
+}
+
 export function createDirectControls(owner: Pick<KeyOwnerCoordinator, "takeover" | "keepOff">, port: ControlPort, timers: ControlTimers): DirectControls {
   return {
     takeover: (id) => void owner.takeover(id),
@@ -52,51 +86,35 @@ export function createDirectControls(owner: Pick<KeyOwnerCoordinator, "takeover"
     retry: (id) => port.command({ type: "retry_key", id }),
     reconnect: () => port.command({ type: "reconnect" }),
     checkIp: () =>
-      new Promise<string | null>((resolve) => {
-        let stop: (() => void) | null = null;
-        let timer: unknown = null;
-        const finish = (ip: string | null) => {
-          stop?.();
-          if (timer !== null) timers.clearTimer(timer);
-          resolve(ip);
-        };
-        const id = port.request({ type: "public_ip" });
-        if (id === null) return resolve(null);
-        stop = port.subscribe({
-          reply: (reply: EngineReply) => {
-            if (reply.id !== id) return;
-            if (reply.type === "public_ip" && typeof reply.ip === "string") finish(reply.ip);
-            else if (reply.type === "failed") finish(null);
-          },
-        });
-        timer = timers.setTimer(() => finish(null), PUBLIC_IP_WAIT_MS);
-      }),
-    clearKeys: () =>
-      new Promise<ClearKeysResult>((resolve) => {
-        let settled = false;
-        let stop: (() => void) | null = null;
-        let timer: unknown = null;
-        const finish = (result: ClearKeysResult) => {
-          if (settled) return;
-          settled = true;
-          stop?.();
-          if (timer !== null) timers.clearTimer(timer);
-          resolve(result);
-        };
-        const id = port.request({ type: "clear_keys" });
-        if (id === null) {
-          resolve({ ok: false, reason: CLEAR_KEYS_UNCONNECTED_REASON });
-          return;
-        }
-        stop = port.subscribe({
-          reply: (reply: EngineReply) => {
-            if (reply.id !== id) return;
-            if (reply.type === "result") finish({ ok: true });
-            else if (reply.type === "failed") finish({ ok: false, reason: clearKeyFailureReason(reply.code) });
-          },
-        });
-        timer = timers.setTimer(() => finish({ ok: false, reason: CLEAR_KEYS_TIMEOUT_REASON }), CLEAR_KEYS_WAIT_MS);
-      }),
+      requestFrameReply<string | null>(
+        port,
+        timers,
+        { type: "public_ip" },
+        PUBLIC_IP_WAIT_MS,
+        (reply) => {
+          if (reply.type === "public_ip" && typeof reply.ip === "string") return { done: true, value: reply.ip };
+          if (reply.type === "failed") return { done: true, value: null };
+          return { done: false };
+        },
+        () => null,
+        () => null,
+      ),
+    clearKeys: async () => {
+      const errorReason = await requestFrameReply<string | null>(
+        port,
+        timers,
+        { type: "clear_keys" },
+        CLEAR_KEYS_WAIT_MS,
+        (reply) => {
+          if (reply.type === "result") return { done: true, value: null };
+          if (reply.type === "failed") return { done: true, value: clearKeyFailureReason(reply.code) };
+          return { done: false };
+        },
+        () => CLEAR_KEYS_UNCONNECTED_REASON,
+        () => CLEAR_KEYS_TIMEOUT_REASON,
+      );
+      if (errorReason !== null) throw new Error(errorReason);
+    },
   };
 }
 

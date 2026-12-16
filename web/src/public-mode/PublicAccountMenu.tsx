@@ -18,6 +18,7 @@ export function PublicAccountMenu() {
   const profile = useSessionProfileStore();
   const command = useCommand();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [phrase, setPhrase] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export function PublicAccountMenu() {
             ref={deleteButton}
             type="button"
             className="btn text-danger"
-            disabled={command.busy}
+            disabled={command.busy || logoutBusy}
             onClick={() => {
               setLoggingOut(false);
               setDeleting(true);
@@ -83,6 +84,7 @@ export function PublicAccountMenu() {
           className="sys-card sys-flat"
           onCancel={() => setLoggingOut(false)}
           onDone={() => setLoggingOut(false)}
+          onBusyChange={setLogoutBusy}
         />
       )}
       {deleting && (

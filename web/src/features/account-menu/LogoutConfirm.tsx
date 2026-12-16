@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { logoutPublic, type LogoutOptions } from "../../session/accountActions";
+import { useLayerEscape } from "../../ui/Popover";
 import { useCommand } from "../system-settings/useCommand";
 import { Notice } from "../ui/Notice";
 import { Switch } from "../ui/Switch";
@@ -11,6 +12,7 @@ interface Props {
   readonly storage: KeyStorage;
   readonly onCancel: () => void;
   readonly onDone?: () => void;
+  readonly onBusyChange?: (busy: boolean) => void;
   readonly className?: string;
   readonly preflightDeps?: LogoutPreflightDeps;
   readonly logout?: (options: LogoutOptions) => Promise<void>;
@@ -35,15 +37,25 @@ function renderOpenOrdersNotice(notice: OpenOrdersNotice) {
   }
 }
 
-export function LogoutConfirm({ storage, onCancel, onDone, className, preflightDeps, logout = logoutPublic }: Props) {
+export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, className, preflightDeps, logout = logoutPublic }: Props) {
   const command = useCommand();
-  const preflight = useLogoutPreflight(true, preflightDeps);
+  const preflight = useLogoutPreflight(preflightDeps);
   const [clearDeviceKeys, setClearDeviceKeys] = useState(false);
   const clearKeysActive = preflight.hasDeviceKeys && clearDeviceKeys;
 
   useEffect(() => {
     if (!preflight.hasDeviceKeys) setClearDeviceKeys(false);
   }, [preflight.hasDeviceKeys]);
+
+  useEffect(() => {
+    onBusyChange?.(command.busy);
+    return () => onBusyChange?.(false);
+  }, [command.busy, onBusyChange]);
+
+  useLayerEscape(true, () => {
+    if (!command.busy) onCancel();
+    return true;
+  });
 
   const doLogout = async () => {
     const done = await command.run(() => logout({ clearDeviceKeys: clearKeysActive }));
@@ -59,12 +71,6 @@ export function LogoutConfirm({ storage, onCancel, onDone, className, preflightD
       role="alertdialog"
       aria-label="로그아웃 확인"
       className={className ? `acct-confirm ${className}` : "acct-confirm"}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          if (!command.busy) onCancel();
-        }
-      }}
     >
       <p className="text-m">{logoutWarningText(storage, clearKeysActive)}</p>
       {hasNotices && (

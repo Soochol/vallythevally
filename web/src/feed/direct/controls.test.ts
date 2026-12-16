@@ -81,41 +81,46 @@ describe("직결 조작", () => {
     expect(closed.sinks.size).toBe(0);
   });
 
-  test("clearKeys는 금고 result를 성공으로, failed·시간 초과·미연결을 사유와 함께 실패로 돌려준다", async () => {
+  test("clearKeys는 금고 result면 완료하고 failed·시간 초과·미연결이면 사유로 거부한다", async () => {
     const okRig = new Rig();
     const pendingOk = okRig.controls.clearKeys();
     expect(okRig.requests).toEqual([{ type: "clear_keys" }]);
     okRig.reply({ type: "result", id: 99 });
     okRig.reply({ type: "result", id: 7 });
-    await expect(pendingOk).resolves.toEqual({ ok: true });
+    await expect(pendingOk).resolves.toBeUndefined();
     expect(okRig.sinks.size).toBe(0);
     expect(okRig.timers.every((timer) => !timer.live)).toBe(true);
 
     const notSignedIn = new Rig();
     const pendingNotSignedIn = notSignedIn.controls.clearKeys();
     notSignedIn.reply({ type: "failed", id: 7, code: "not_signed_in" });
-    await expect(pendingNotSignedIn).resolves.toEqual({ ok: false, reason: "로그인 상태를 확인하지 못해 이 기기의 키를 지우지 못했습니다." });
+    await expect(pendingNotSignedIn).rejects.toThrow("로그인 상태를 확인하지 못해 이 기기의 키를 지우지 못했습니다.");
+
+    const accountMismatch = new Rig();
+    const pendingMismatch = accountMismatch.controls.clearKeys();
+    accountMismatch.reply({ type: "failed", id: 7, code: "account_mismatch" });
+    await expect(pendingMismatch).rejects.toThrow("로그인한 계정과 달라 이 기기의 키를 지우지 못했습니다.");
 
     const storageFailed = new Rig();
     const pendingStorage = storageFailed.controls.clearKeys();
     storageFailed.reply({ type: "failed", id: 7, code: "storage_failed" });
-    await expect(pendingStorage).resolves.toEqual({ ok: false, reason: "브라우저 금고에서 키를 지우지 못했습니다." });
+    await expect(pendingStorage).rejects.toThrow("브라우저 금고에서 키를 지우지 못했습니다.");
 
     const unknownFailed = new Rig();
     const pendingUnknown = unknownFailed.controls.clearKeys();
     unknownFailed.reply({ type: "failed", id: 7, code: "mystery_error" });
-    await expect(pendingUnknown).resolves.toEqual({ ok: false, reason: "이 기기의 키를 지우지 못했습니다." });
+    await expect(pendingUnknown).rejects.toThrow("이 기기의 키를 지우지 못했습니다.");
 
     const slow = new Rig();
     const pendingTimeout = slow.controls.clearKeys();
     expect(slow.timers[0]!.ms).toBe(CLEAR_KEYS_WAIT_MS);
     slow.timers[0]!.run();
-    await expect(pendingTimeout).resolves.toEqual({ ok: false, reason: "금고 응답이 없어 이 기기의 키를 지우지 못했습니다." });
+    await expect(pendingTimeout).rejects.toThrow("금고 응답이 없어 이 기기의 키를 지우지 못했습니다.");
     expect(slow.sinks.size).toBe(0);
 
     const closed = new Rig();
     closed.nextId = null;
-    await expect(closed.controls.clearKeys()).resolves.toEqual({ ok: false, reason: CLEAR_KEYS_UNCONNECTED_REASON });
+    await expect(closed.controls.clearKeys()).rejects.toThrow(CLEAR_KEYS_UNCONNECTED_REASON);
     expect(closed.sinks.size).toBe(0);
   });
 });

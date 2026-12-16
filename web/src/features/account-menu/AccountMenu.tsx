@@ -53,6 +53,7 @@ interface Props {
 export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false, escapeRef }: Props) {
   const mode = useThemeMode();
   const [confirmingLogout, setConfirmingLogout] = useState(false);
+  const logoutBusy = useRef(false);
   const logoutItem = useRef<HTMLButtonElement>(null);
   const focusBack = useRef(false);
   const replayCoachTour = useReplayCoachTour();
@@ -61,7 +62,11 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   const variant = VARIANTS[sheet ? "sheet" : "menu"];
   const itemRole = variant.itemRole;
 
-  const cancelConfirm = () => { focusBack.current = true; setConfirmingLogout(false); };
+  const cancelConfirm = () => {
+    if (logoutBusy.current) return;
+    focusBack.current = true;
+    setConfirmingLogout(false);
+  };
 
   useEffect(() => {
     if (escapeRef) escapeRef.current = confirmingLogout ? () => { cancelConfirm(); return true; } : null;
@@ -87,7 +92,12 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   if (confirmingLogout) {
     return (
       <div className="acct-body" data-sheet={sheet ? "" : undefined}>
-        <LogoutConfirm storage={key.storage} onCancel={cancelConfirm} onDone={onDone} />
+        <LogoutConfirm
+          storage={key.storage}
+          onCancel={cancelConfirm}
+          onDone={onDone}
+          onBusyChange={(busy) => { logoutBusy.current = busy; }}
+        />
       </div>
     );
   }

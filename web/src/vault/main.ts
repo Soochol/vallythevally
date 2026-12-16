@@ -304,9 +304,9 @@ export class Vault {
         } catch {
           return this.reply({ type: "failed", id: command.id, code: "storage_failed", status: this.status() });
         }
-        this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
         this.engineClient?.lock();
         this.postVaultBroadcast({ type: "lock" });
+        this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "unknown":

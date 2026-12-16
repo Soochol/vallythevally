@@ -2,10 +2,10 @@ import { describe, expect, test } from "vitest";
 import type { StoredRule } from "../../session/accumulate";
 import type { PresenceKey } from "../../stores/keyPresence";
 import {
-  directOpenOrderTargets,
   hasActiveLiveAccumulateRule,
   hasStoredDeviceKeys,
   logoutWarningText,
+  planDirectOpenOrders,
   summarizeOpenOrders,
 } from "./logoutCheck";
 
@@ -57,30 +57,89 @@ describe("로그아웃 사전 점검 순수 함수", () => {
     ).toBe(true);
   });
 
-  test("directOpenOrderTargets는 활성 직결 계좌만 중복 없이 추린다", () => {
-    const keys: PresenceKey[] = [
-      keyOf({ id: "A".repeat(43), broker: "kiwoom", account: "5000000100" }),
-      keyOf({ id: "B".repeat(43), broker: "kiwoom", account: "5000000100" }),
-      keyOf({ id: "C".repeat(43), broker: "kiwoom", account: "5000000200", disabled: true }),
-      keyOf({ id: "D".repeat(43), broker: "kiwoom", account: null }),
-      keyOf({ id: "E".repeat(43), broker: "kis", account: "12345678-01" }),
-    ];
-    expect(directOpenOrderTargets({ keys }, (broker) => broker === "kiwoom")).toEqual(["kiwoom:5000000100"]);
-    expect(directOpenOrderTargets({ keys }, () => true)).toEqual(["kiwoom:5000000100", "kis:12345678-01"]);
+  test("planDirectOpenOrders는 앱 전용·비활성·정착 중·차단 키를 구분해 미체결 조회 계획을 세운다", () => {
+    const appOnlyOnly = planDirectOpenOrders(
+      {
+        vault: { type: "keys", count: 1 },
+        engine: "ready",
+        keys: [],
+        appOnlyAccounts: [{ id: "K".repeat(43), broker: "kis", brokerAccount: "12345678-01", alias: "한투" }],
+      },
+      (broker) => broker === "kiwoom",
+    );
+    expect(appOnlyOnly).toEqual({ kind: "none" });
+
+    const disabledOnly = planDirectOpenOrders(
+      {
+        vault: { type: "keys", count: 1 },
+        engine: "ready",
+        keys: [keyOf({ disabled: true })],
+        appOnlyAccounts: [],
+      },
+      (broker) => broker === "kiwoom",
+    );
+    expect(disabledOnly).toEqual({ kind: "none" });
+
+    const settlingKis = planDirectOpenOrders(
+      {
+        vault: { type: "keys", count: 1 },
+        engine: "ready",
+        keys: [keyOf({ broker: "kis", account: "50112233-01", owner: "pending", view: { type: "issuing" } })],
+        appOnlyAccounts: [],
+      },
+      () => true,
+    );
+    expect(settlingKis).toEqual({ kind: "checking" });
+
+    const settlingKiwoomAccount = planDirectOpenOrders(
+      {
+        vault: { type: "keys", count: 1 },
+        engine: "ready",
+        keys: [keyOf({ broker: "kiwoom", account: null, owner: "owned", view: { type: "ready" } })],
+        appOnlyAccounts: [],
+      },
+      (broker) => broker === "kiwoom",
+    );
+    expect(settlingKiwoomAccount).toEqual({ kind: "checking" });
+
+    const readyAndBlocked = planDirectOpenOrders(
+      {
+        vault: { type: "keys", count: 2 },
+        engine: "ready",
+        keys: [
+          keyOf({ id: "A".repeat(43), account: "5000000100" }),
+          keyOf({ id: "B".repeat(43), account: "5000000200", view: { type: "blocked", reason: "token_rejected", sinceMs: 1 } }),
+        ],
+        appOnlyAccounts: [],
+      },
+      (broker) => broker === "kiwoom",
+    );
+    expect(readyAndBlocked).toEqual({ kind: "query", targets: ["kiwoom:5000000100"], hasUncheckable: true });
+
+    const unavailable = planDirectOpenOrders(
+      {
+        vault: { type: "keys", count: 1 },
+        engine: "unavailable",
+        keys: [],
+        appOnlyAccounts: [],
+      },
+      (broker) => broker === "kiwoom",
+    );
+    expect(unavailable).toEqual({ kind: "failed" });
   });
 
-  test("summarizeOpenOrders는 성공 합계와 실패 여부를 판별한다", () => {
+  test("summarizeOpenOrders는 성공 합계와 실패·미확인 계좌 여부를 판별한다", () => {
     expect(summarizeOpenOrders([{ status: "fulfilled", value: 0 }])).toEqual({ kind: "none" });
+    expect(summarizeOpenOrders([{ status: "fulfilled", value: 0 }], true)).toEqual({ kind: "failed", knownCount: 0 });
     expect(summarizeOpenOrders([{ status: "fulfilled", value: 2 }, { status: "fulfilled", value: 1 }])).toEqual({ kind: "open", count: 3 });
     expect(summarizeOpenOrders([{ status: "rejected", reason: new Error("down") }])).toEqual({ kind: "failed", knownCount: 0 });
     expect(summarizeOpenOrders([{ status: "fulfilled", value: 2 }, { status: "rejected", reason: new Error("down") }])).toEqual({ kind: "failed", knownCount: 2 });
   });
 
-  test("hasActiveLiveAccumulateRule은 일시정지·만료·빈 목록에서는 false, 유효 규칙이 있으면 true다", () => {
-    expect(hasActiveLiveAccumulateRule([], 10_000, false)).toBe(false);
-    expect(hasActiveLiveAccumulateRule([ruleOf(10_000)], 10_000, false)).toBe(false);
-    expect(hasActiveLiveAccumulateRule([ruleOf(20_000)], 10_000, true)).toBe(false);
-    expect(hasActiveLiveAccumulateRule([ruleOf(20_000)], 10_000, false)).toBe(true);
+  test("hasActiveLiveAccumulateRule은 만료·빈 목록에서는 false, 유효 규칙이 있으면 true다", () => {
+    expect(hasActiveLiveAccumulateRule([], 10_000)).toBe(false);
+    expect(hasActiveLiveAccumulateRule([ruleOf(10_000)], 10_000)).toBe(false);
+    expect(hasActiveLiveAccumulateRule([ruleOf(20_000)], 10_000)).toBe(true);
   });
 
   test("logoutWarningText는 키 삭제 여부와 보관 위치에 맞는 문구를 돌려준다", () => {

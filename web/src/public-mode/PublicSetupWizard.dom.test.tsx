@@ -384,7 +384,7 @@ test("직결 모드 마법사는 gw 입장권과 connect 명령을 보내지 않
   const reconnect = vi.fn();
   const takeover = vi.fn();
   const retry = vi.fn();
-  installDirectControls({ reconnect, takeover, retry, keepOff: vi.fn(), resume: vi.fn(), checkIp: async () => null, clearKeys: async () => ({ ok: true }) });
+  installDirectControls({ reconnect, takeover, retry, keepOff: vi.fn(), resume: vi.fn(), checkIp: async () => null, clearKeys: async () => undefined });
   const keyId = "B".repeat(43);
   useKeyPresenceStore.getState().setEngine("off");
   try {
