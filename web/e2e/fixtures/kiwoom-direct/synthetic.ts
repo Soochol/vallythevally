@@ -285,8 +285,8 @@ export class SyntheticKiwoom {
 
 export const tradeFrame = (code: string, price: number, extras: Record<string, string> = {}) => JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${code}_AL`, values: { "20": "093001", "10": `+${price}`, "15": "+7", "13": "700", "11": "0", "9081": "KRX", ...extras } }] });
 
-export const indexFrame = (code: string, level: string, change: string, volume = "250000") =>
-  JSON.stringify({ trnm: "REAL", data: [{ type: "0J", item: code.replace(/^IDX:/, ""), values: { "20": "093001", "10": level, "11": change, "12": "+0.50", "15": "+1000", "13": volume } }] });
+export const indexFrame = (code: string, level: string, change: string, volume = "250000", hhmmss = "093001") =>
+  JSON.stringify({ trnm: "REAL", data: [{ type: "0J", item: code.replace(/^IDX:/, ""), values: { "20": hhmmss, "10": level, "11": change, "12": "+0.50", "15": "+1000", "13": volume } }] });
 
 export const afterHoursFrame = (code: string, hhmmss: string, askQty: number, bidQty: number): string =>
   JSON.stringify({ trnm: "REAL", data: [{ type: "0E", item: `${code}_AL`, values: { "21": hhmmss, "131": String(askQty), "135": String(bidQty) } }] });

@@ -495,6 +495,27 @@ test.describe("지수 실시간", () => {
     expect(hubIndexes(hub)).toEqual([]);
   });
 
+  test("키 사용자의 지수 분봉은 직결 지수 값으로 바로 바뀌고 허브에는 지수를 구독하지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
+    await showDirectMeta(context);
+    const t = (clock: string) => tradingMs(clock) / 1000;
+    const bar = (clock: string) => ({ t: t(clock), o: 2_500, h: 2_501, l: 2_499, c: 2_500, v: 100 });
+    marketLayout(scenario, { chart: { symbol: "IDX:001", period: "1m" } });
+    scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "IDX:001", () => ({ body: { symbol: "IDX:001", venue: null, period: "1m", bars: [bar("09:58:00"), bar("09:59:00")], current: bar("10:00:00"), nextBefore: null, seq: null } }));
+    await openWithKey(page, false);
+    const chart = cell(page).locator("[data-bar-count]");
+    await expect(chart).toHaveAttribute("data-bar-count", "3");
+    await expect.poll(() => kiwoomRegistrations(kiwoom)).toContain("0J:001");
+    await expect.poll(() => hubIndexes(hub)).toEqual([]);
+
+    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2503.21", "+3.21", "250000", "100040"));
+    await expect(chart).toHaveAttribute("data-last-close", "2503.21");
+    await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:00:00")));
+    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2504.55", "+4.55", "250000", "100100"));
+    await expect(chart).toHaveAttribute("data-last-close", "2504.55");
+    await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:01:00")));
+    expect(hubIndexes(hub)).toEqual([]);
+  });
+
   test("직결이 끊기면 지수는 마지막 값을 지키고 허브 값으로 이어진다", async ({ page, context, scenario, kiwoom, hub }) => {
     await showDirectMeta(context);
     indexScreen(scenario);

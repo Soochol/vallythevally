@@ -354,6 +354,31 @@ test.describe("확장 실시간 채널", () => {
     expect(scenario.live.opened).toBe(0);
   });
 
+  test("공개 모드에서 키 없는 사용자의 지수 분봉은 허브 지수 값으로 바로 바뀐다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    const t = (clock: string) => at(clock) / 1000;
+    const bar = (clock: string) => ({ t: t(clock), o: 2_500, h: 2_501, l: 2_499, c: 2_500, v: 100 });
+    scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "IDX:001", () => ({ body: { symbol: "IDX:001", venue: null, period: "1m", bars: [bar("09:58:00"), bar("09:59:00")], current: bar("10:00:00"), nextBefore: null, seq: null } }));
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [{ id: "cell-0", link: null, kind: "chart", symbol: "IDX:001", venue: "combined", period: "1m", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
+    scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const chart = cell(page).locator("[data-bar-count]");
+    await expect(chart).toHaveAttribute("data-bar-count", "3");
+    await expect.poll(() => subscribes(hub, INDEX).length).toBe(1);
+
+    const push = (clock: string, levelCenti: number) => hub.push(INDEX, { channel: "index", data: { atMs: at(clock), levelCenti, changeCenti: 1_000, cumulativeVolume: 456_789 } });
+    push("10:00:40", 250_321);
+    await expect(chart).toHaveAttribute("data-last-close", "2503.21");
+    await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:00:00")));
+    push("10:01:00", 250_455);
+    await expect(chart).toHaveAttribute("data-last-close", "2504.55");
+    await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:01:00")));
+    await expect(chart).toHaveAttribute("data-bar-count", "4");
+    expect(scenario.live.opened).toBe(0);
+  });
+
   test("공개 모드에서 키 없는 사용자의 주식 관심종목은 허브 quote 채널로 갱신되고 /api/quotes는 처음 한 번만 부른다", async ({ page, scenario, hub }) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
