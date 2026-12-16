@@ -1,8 +1,27 @@
 import type { EngineAppCommand } from "../../vault/protocol";
+import { FAILURE_TEXT } from "../../vault-client/failures";
 import type { EngineReply, EngineSink } from "../enginePort";
 import type { KeyOwnerCoordinator } from "./keyOwner";
 
 export const PUBLIC_IP_WAIT_MS = 15_000;
+export const CLEAR_KEYS_WAIT_MS = 10_000;
+
+export type ClearKeysResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string };
+
+export const CLEAR_KEYS_UNCONNECTED_REASON = "금고에 연결되지 않아 이 기기의 키를 지우지 못했습니다.";
+const CLEAR_KEYS_TIMEOUT_REASON = "금고 응답이 없어 이 기기의 키를 지우지 못했습니다.";
+const CLEAR_KEYS_NOT_SIGNED_IN_REASON = "로그인 상태를 확인하지 못해 이 기기의 키를 지우지 못했습니다.";
+const CLEAR_KEYS_FALLBACK_REASON = "이 기기의 키를 지우지 못했습니다.";
+
+function clearKeyFailureReason(code: unknown): string {
+  if (code === "not_signed_in") return CLEAR_KEYS_NOT_SIGNED_IN_REASON;
+  if (typeof code === "string" && Object.prototype.hasOwnProperty.call(FAILURE_TEXT, code)) {
+    return FAILURE_TEXT[code as keyof typeof FAILURE_TEXT];
+  }
+  return CLEAR_KEYS_FALLBACK_REASON;
+}
 
 export interface DirectControls {
   takeover(id: string): void;
@@ -11,6 +30,7 @@ export interface DirectControls {
   retry(id: string): void;
   reconnect(): void;
   checkIp(): Promise<string | null>;
+  clearKeys(): Promise<ClearKeysResult>;
 }
 
 export interface ControlPort {
@@ -50,6 +70,32 @@ export function createDirectControls(owner: Pick<KeyOwnerCoordinator, "takeover"
           },
         });
         timer = timers.setTimer(() => finish(null), PUBLIC_IP_WAIT_MS);
+      }),
+    clearKeys: () =>
+      new Promise<ClearKeysResult>((resolve) => {
+        let settled = false;
+        let stop: (() => void) | null = null;
+        let timer: unknown = null;
+        const finish = (result: ClearKeysResult) => {
+          if (settled) return;
+          settled = true;
+          stop?.();
+          if (timer !== null) timers.clearTimer(timer);
+          resolve(result);
+        };
+        const id = port.request({ type: "clear_keys" });
+        if (id === null) {
+          resolve({ ok: false, reason: CLEAR_KEYS_UNCONNECTED_REASON });
+          return;
+        }
+        stop = port.subscribe({
+          reply: (reply: EngineReply) => {
+            if (reply.id !== id) return;
+            if (reply.type === "result") finish({ ok: true });
+            else if (reply.type === "failed") finish({ ok: false, reason: clearKeyFailureReason(reply.code) });
+          },
+        });
+        timer = timers.setTimer(() => finish({ ok: false, reason: CLEAR_KEYS_TIMEOUT_REASON }), CLEAR_KEYS_WAIT_MS);
       }),
   };
 }

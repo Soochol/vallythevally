@@ -26,6 +26,7 @@ const controls = () => {
     retry: () => undefined,
     reconnect: () => undefined,
     checkIp: async () => null,
+    clearKeys: async () => ({ ok: true }),
   };
   installDirectControls(value);
   return calls;

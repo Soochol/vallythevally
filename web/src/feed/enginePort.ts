@@ -56,7 +56,7 @@ export interface MeasureBuffer {
 }
 
 const WORKER_ROUTED_REPLIES: ReadonlySet<string> = new Set(["query_result", "market_query_result", "order_result", "order_event", "accumulate_result", "accumulate_event", "done", "failed"]);
-const FRAME_ROUTED_REPLIES: ReadonlySet<string> = new Set(["public_ip", "failed"]);
+const FRAME_ROUTED_REPLIES: ReadonlySet<string> = new Set(["public_ip", "result", "failed"]);
 
 export interface WorkerPort {
   postMessage(message: unknown): void;
@@ -228,6 +228,12 @@ export class EnginePort {
   }
 
   request(message: Record<string, unknown>): number | null {
+    if (message.type === "clear_keys") {
+      if (this.frame === null || this.frame.contentWindow === null || this.vaultReport.type === "silent") return null;
+      const id = this.nextId++;
+      this.frame.contentWindow.postMessage({ ...message, id }, this.deps.vault.origin);
+      return id;
+    }
     if (this.current !== "ready") return null;
     if (message.type === "public_ip") {
       if (this.frame === null) return null;
@@ -316,6 +322,7 @@ export class EnginePort {
     const reply = event.data as { type?: unknown; version?: unknown; status?: VaultStatus } | null;
     if (typeof reply !== "object" || reply === null) return;
     if (typeof reply.type === "string" && FRAME_ROUTED_REPLIES.has(reply.type)) {
+      if (reply.type === "result" && reply.status !== undefined) this.vaultStatus(reply.status);
       for (const sink of [...this.sinks]) sink.reply?.(reply as EngineReply);
       return;
     }
