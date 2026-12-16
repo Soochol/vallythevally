@@ -252,14 +252,51 @@
   .mw-head-nxt { display:none; }
 }
 .ui-popover.od-list-pop { max-height:var(--size-240); padding:var(--ctrl-gap-s) var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
+.ui-popover.od-list-pop[data-panel=holdings] { container:od-holdings / inline-size; max-height:360px; display:flex; flex-direction:column; overflow:hidden; padding:0; }
+.ui-popover.od-list-pop[data-panel=holdings] .od-list-empty { padding:var(--s3) var(--s2); }
+.od-holdings-summary { flex:none; display:flex; flex-direction:column; gap:var(--s0); padding:var(--s2); border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+.od-holdings-summary-top { display:flex; align-items:baseline; gap:var(--s2); min-width:0; }
+.od-holdings-summary-profit { font-size:var(--fs-m); font-weight:600; line-height:1.25; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.od-holdings-summary-rate { flex:none; font-size:var(--fs-s); font-weight:500; line-height:1.25; color:var(--text-3); white-space:nowrap; }
+.od-holdings-summary-profit[data-tone=up], .od-holdings-summary-rate[data-tone=up] { color:var(--up); }
+.od-holdings-summary-profit[data-tone=down], .od-holdings-summary-rate[data-tone=down] { color:var(--down); }
+.od-holdings-summary-sub { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:var(--s3); row-gap:var(--s0); font-size:var(--fs-row-sub); line-height:1.25; }
+.od-holdings-summary-item { display:inline-flex; align-items:baseline; gap:var(--s1); min-width:0; white-space:nowrap; }
+.od-holdings-summary-label { color:var(--text-3); }
+.od-holdings-summary-value { color:var(--text-2); font-weight:500; }
 .od-rows { margin:0; padding:0; list-style:none; }
 .od-rows-head, .od-rows li { display:grid; align-items:center; column-gap:var(--win-pad-xs); font-variant-numeric:tabular-nums; }
 .od-rows-head { height:var(--win-colhead-h); border-bottom:var(--size-1) solid var(--line); color:var(--text-3); font-size:var(--fs-row-sub); }
 .od-rows li { height:var(--row-h); font-size:var(--fs-row); }
 .od-rows-head[data-kind=open], .od-rows[data-kind=open] li { grid-template-columns:52px 50px minmax(0, 1fr) 40px 60px var(--size-48); }
 .od-rows-head[data-kind=fills], .od-rows[data-kind=fills] li { grid-template-columns:var(--size-54) var(--size-28) minmax(0, 1fr) var(--size-64) var(--size-72); }
-.od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { grid-template-columns:minmax(0, 1fr) var(--size-64) var(--size-72) var(--size-84); }
-.od-rows-head[data-kind=open] span:nth-child(n+4):nth-child(-n+5), .od-rows-head[data-kind=fills] span:nth-child(n+4), .od-rows-head[data-kind=holdings] span:nth-child(n+2) { text-align:right; }
+.od-rows-head[data-kind=holdings] { --colhead-bg:transparent; --colhead-line:var(--line); flex:none; padding:0 var(--s2); border-bottom:0; grid-template-columns:minmax(0, 1fr) 72px 92px; column-gap:var(--s2); }
+.od-rows-head[data-kind=holdings] > span { display:flex; align-items:center; height:100%; min-width:0; }
+.od-rows-head[data-kind=holdings] .ui-colhead-sort { width:100%; margin-inline:0; padding:0; gap:var(--s0); }
+.od-rows[data-kind=holdings] { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; padding:var(--s1); scrollbar-width:thin; }
+.od-rows[data-kind=holdings] li { box-sizing:border-box; height:calc(var(--row-h) + 14px); grid-template-columns:minmax(0, 1fr) 72px 92px; column-gap:var(--s2); padding:0 var(--s1); border-radius:var(--r-s); transition:background-color var(--dur-fast) var(--ease); }
+.od-rows[data-kind=holdings] li:hover { background:var(--hover); }
+.od-rows[data-kind=holdings] li[data-current] { background:var(--accent-soft); }
+.od-rows[data-kind=holdings] .od-symbol { font-weight:400; color:var(--text); }
+.od-rows[data-kind=holdings] li[data-current] .od-symbol { font-weight:600; }
+.od-h-main, .od-h-price, .od-h-pnl { display:flex; flex-direction:column; justify-content:center; gap:var(--s0); min-width:0; }
+.od-h-price, .od-h-pnl { align-items:flex-end; text-align:right; }
+.od-h-title { display:flex; align-items:center; gap:var(--s1); min-width:0; line-height:1.25; }
+.od-rows[data-kind=holdings] .od-h-credit { flex:none; height:var(--win-chip-h); padding:0 var(--s1); font-size:var(--fs-row-sub); }
+.od-h-meta { display:flex; align-items:baseline; min-width:0; overflow:hidden; font-size:var(--fs-row-sub); line-height:1.2; color:var(--text-3); white-space:nowrap; }
+.od-h-qty { flex:none; }
+.od-h-avg { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:pre; }
+.od-h-other { flex:none; color:var(--text-2); white-space:pre; }
+.od-h-px, .od-h-profit { font-size:var(--fs-row); font-weight:500; line-height:1.25; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.od-h-px { color:var(--text); }
+.od-h-rate { font-size:var(--fs-row-sub); line-height:1.2; color:var(--text-3); white-space:nowrap; }
+.od-h-rate[data-tone=up] { color:var(--up); }
+.od-h-rate[data-tone=down] { color:var(--down); }
+.od-holdings-other { flex:none; padding:var(--s1) var(--s2); border-top:1px solid var(--line); color:var(--text-3); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@container od-holdings (width < 300px) {
+  .od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { grid-template-columns:minmax(0, 1fr) 56px 84px; column-gap:var(--s1); }
+}
+.od-rows-head[data-kind=open] span:nth-child(n+4):nth-child(-n+5), .od-rows-head[data-kind=fills] span:nth-child(n+4) { text-align:right; }
 .od-rows .od-figure { text-align:right; }
 .od-row-cancel { justify-self:end; height:var(--ctl-s); min-width:var(--size-48); padding:0 var(--ctrl-pad-x); border:var(--size-1) solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius:var(--r-s); background:var(--danger-soft); color:var(--danger); font-size:var(--ctrl-fs-sub); font-weight:600; transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .od-row-cancel:hover:not(:disabled) { background:color-mix(in srgb, var(--danger) 24%, transparent); border-color:var(--danger); }
