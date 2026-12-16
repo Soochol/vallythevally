@@ -74,7 +74,6 @@ function readPersistedState(): PersistedPhoneState {
 }
 
 export interface PhoneShellState extends PersistedPhoneState {
-  readonly unreadAlerts: number;
   readonly stockContext: PhoneStockContext | null;
   readonly lastTab: PhoneShellTab;
   readonly screenerOpen: boolean;
@@ -82,7 +81,6 @@ export interface PhoneShellState extends PersistedPhoneState {
   setPeriod(period: Period): void;
   setLastMinute(period: MinutePeriod): void;
   setDensity(density: PhoneDensity): void;
-  setUnreadAlerts(count: number): void;
   setStockContext(context: PhoneStockContext | null): void;
   setLastTab(tab: PhoneShellTab): void;
   setScreenerOpen(open: boolean): void;
@@ -93,7 +91,6 @@ const initial = readPersistedState();
 
 export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
   ...initial,
-  unreadAlerts: 0,
   stockContext: null,
   lastTab: "home",
   screenerOpen: false,
@@ -120,7 +117,6 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
     set({ density });
     patchPhoneStateRecord({ density });
   },
-  setUnreadAlerts: (count) => set({ unreadAlerts: Math.max(0, Math.floor(count)) }),
   setStockContext: (stockContext) => set({ stockContext }),
   setLastTab: (lastTab) => set({ lastTab }),
   setScreenerOpen: (screenerOpen) => set({ screenerOpen }),

@@ -723,7 +723,7 @@ class E2ESelectorTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         (self.root / "web/e2e/fixtures").mkdir(parents=True)
-        for spec in (*e2e_select.CORE_E2E_SPECS, "e2e/win-order.spec.ts", "e2e/order-lock.spec.ts", "e2e/drawing-cells.spec.ts", "e2e/vault.spec.ts", "e2e/backtest-page.spec.ts", "e2e/phone-alerts.spec.ts"):
+        for spec in (*e2e_select.CORE_E2E_SPECS, "e2e/win-order.spec.ts", "e2e/order-lock.spec.ts", "e2e/drawing-cells.spec.ts", "e2e/vault.spec.ts", "e2e/backtest-page.spec.ts", "e2e/phone-watch.spec.ts"):
             path = self.root / "web" / spec
             path.write_text("import { test } from './fixtures/scenario';\n", encoding="utf-8")
         (self.root / "web/e2e/fixtures/scenario.ts").write_text("export {};\n", encoding="utf-8")
@@ -734,7 +734,7 @@ class E2ESelectorTests(unittest.TestCase):
             changed=[
                 "web/e2e/vault.spec.ts",
                 "web/src/features/order/OrderWindow.tsx",
-                "web/src/features/phone-alerts/AlertsView.tsx",
+                "web/src/features/phone-watch/PhoneWatchRow.tsx",
                 "crates/script/src/lib.rs",
             ],
         )
@@ -742,7 +742,7 @@ class E2ESelectorTests(unittest.TestCase):
         self.assertEqual(picked["core"], [spec for spec in e2e_select.CORE_E2E_SPECS])
         self.assertIn("e2e/win-order.spec.ts", picked["domain"])
         self.assertIn("e2e/order-lock.spec.ts", picked["domain"])
-        self.assertIn("e2e/phone-alerts.spec.ts", picked["domain"])
+        self.assertIn("e2e/phone-watch.spec.ts", picked["domain"])
         self.assertIn("e2e/backtest-page.spec.ts", picked["domain"])
         self.assertEqual(picked["specs"][0], "e2e/vault.spec.ts")
         self.assertFalse(picked["truncated"])

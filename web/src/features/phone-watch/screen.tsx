@@ -49,7 +49,7 @@ import { ColHead } from "../ui/ColHead";
 const NO_COLLAPSED: readonly string[] = [];
 
 export default function PhoneWatchScreen(props: PhoneScreenProps) {
-  const { active, liveActive, scrollRef, symbol, onOpenStock, onOpenTab, onOpenSearch } = props;
+  const { active, liveActive, scrollRef, symbol, onOpenStock, onOpenSearch } = props;
   const list = useActiveWatchlist();
   const queryClient = useQueryClient();
   const density = usePhoneShellStore((s) => s.density);
@@ -403,7 +403,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           dropBefore={dropBeforeKey === key}
           dragging={dragged !== null && dragged.code === code && dragged.groupId === section.group.id}
           onOpenStock={onOpenStock}
-          onOpenTab={onOpenTab}
           onMoved={setFocusRow}
           onOpenMenu={openRowMenu}
           onPointerDragStart={startPointerDrag}
@@ -586,7 +585,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           root={listScrollerRef}
           focusTarget={menuFocusRef}
           onOpenStock={onOpenStock}
-          onOpenTab={onOpenTab}
           onMoved={setFocusRow}
           onNaming={setNamingGroup}
           onChangeKind={(kind) => setRowMenu((prev) => (prev ? { ...prev, kind } : null))}

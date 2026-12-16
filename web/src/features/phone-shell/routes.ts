@@ -1,9 +1,9 @@
 import type { PageId } from "../page-rail/pages";
 import type { PhoneShellTab } from "../../stores/selection";
 
-export const PHONE_TABS = ["home", "watch", "explore", "alerts", "me"] as const satisfies readonly PhoneShellTab[];
+export const PHONE_TABS = ["home", "watch", "explore", "me"] as const satisfies readonly PhoneShellTab[];
 
-export const PHONE_SCREEN_NAMES = ["home", "watch", "explore", "alerts", "me", "stock", "flow"] as const;
+export const PHONE_SCREEN_NAMES = ["home", "watch", "explore", "me", "stock", "flow"] as const;
 
 export type PhoneScreenName = (typeof PHONE_SCREEN_NAMES)[number];
 
@@ -17,7 +17,6 @@ export const PHONE_TAB_META: Readonly<Record<PhoneShellTab, PhoneTabMeta>> = {
   home: { label: "홈", ariaLabel: "홈", title: "홈" },
   watch: { label: "관심", ariaLabel: "관심종목", title: "관심" },
   explore: { label: "탐색", ariaLabel: "탐색", title: "탐색" },
-  alerts: { label: "알림", ariaLabel: "알림", title: "알림" },
   me: { label: "내 것", ariaLabel: "내 것", title: "내 것" },
 };
 

@@ -317,7 +317,6 @@ test.describe("휴대폰", () => {
     ["home", "/?tab=home"],
     ["watch", "/?tab=watch"],
     ["explore", "/?tab=explore"],
-    ["alerts", "/?tab=alerts"],
     ["me", "/?tab=me"],
     ["stock", "/?screen=stock&code=005930"],
     ["flow", "/?screen=flow"],

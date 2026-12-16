@@ -520,7 +520,7 @@ button.phone-matrix-cell {
 .phone-bottom-nav {
   display: grid;
   flex: none;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   width: 100%;
   padding-bottom: var(--safe-bottom);
   background: var(--surface);
@@ -555,24 +555,7 @@ button.phone-matrix-cell {
   white-space: nowrap;
 }
 
-.phone-bottom-dot {
-  position: absolute;
-  top: 10px;
-  left: calc(50% + 7px);
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-round);
-  background: var(--danger);
-}
-
-.phone-bottom-dot[data-unread-dot="false"] {
-  display: none;
-}
-
 :is(
-  .phone-alert-card,
-  .phone-alerts-rule-item,
-  .phone-alerts-card-box,
   .phone-explore-search,
   .phone-explore-tile,
   .phone-explore-pending-banner,
@@ -637,20 +620,14 @@ button.phone-matrix-cell {
   color: var(--flat);
 }
 
-:is(.phone-alert-rate, .phone-me-rate-pill):is([data-direction="up"], [data-tone="up"]) {
+.phone-me-rate-pill:is([data-direction="up"], [data-tone="up"]) {
   background: var(--up-soft);
   color: var(--up);
 }
 
-:is(.phone-alert-rate, .phone-me-rate-pill):is([data-direction="down"], [data-tone="down"]) {
+.phone-me-rate-pill:is([data-direction="down"], [data-tone="down"]) {
   background: var(--down-soft);
   color: var(--down);
-}
-
-.phone-alert-rate[data-direction="flat"] {
-  background: var(--raised);
-  color: var(--flat);
-  font-weight: 500;
 }
 
 @media (orientation: landscape) and (height < 30rem) and (pointer: coarse) {
@@ -663,7 +640,7 @@ button.phone-matrix-cell {
   .phone-bottom-nav {
     order: -1;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: repeat(5, minmax(0, 1fr));
+    grid-template-rows: repeat(4, minmax(0, 1fr));
     width: calc(var(--phone-tab-h) + var(--safe-left));
     height: 100%;
     padding-bottom: 0;
