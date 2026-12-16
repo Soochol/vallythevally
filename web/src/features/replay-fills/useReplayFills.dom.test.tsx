@@ -228,6 +228,21 @@ describe("useReplayHolding", () => {
     expect(position.position.averagePrice).toBeCloseTo((10 * 90 + 5 * 100) / 15, 6);
   });
 
+  test("오늘 체결을 다시 받다 실패해도 이미 받은 체결과 보유를 그대로 쓴다", async () => {
+    const world = installWorld({ days: { "2026-12-16": [trade(CODE, "buy", 10, 90, "09:00:00")] }, today: [trade(CODE, "buy", 10, 110, "09:00:00")] });
+    const client = createTestQueryClient();
+    const today: ReplayMoment = { date: TODAY, today: TODAY, secondOfDay: at(10) };
+    const { result } = renderHook(() => ({ holding: useReplayHolding(CODE, today, ACCOUNT, 20), day: useReplayDayFills(CODE, TODAY, ACCOUNT) }), { wrapper: wrapperFor(client) });
+    const known = { kind: "known", position: { quantity: 20, averagePrice: 100 } };
+    await waitFor(() => expect(result.current.holding).toEqual(known));
+
+    world.todayFetch.mockRejectedValue(new Error("끊김"));
+    await client.refetchQueries({ queryKey: ["order"] });
+    await waitFor(() => expect(client.getQueryCache().findAll({ queryKey: ["order"] }).map((query) => query.state.status)).toEqual(["error"]));
+    expect(result.current.holding).toEqual(known);
+    expect(result.current.day.fills).toHaveLength(1);
+  });
+
   test("다른 날로 옮기면 앞 날 결과를 붙들지 않는다", async () => {
     installWorld({ days: WORLD });
     let date = DAY;

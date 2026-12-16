@@ -75,7 +75,7 @@ function useDayExecutions(date: string | null, today: string, account: FillAccou
   const isToday = date !== null && day === normalizeDay(today);
   const todayQuery = useTodayExecutions(account, enabled && isToday);
   const pastQuery = useQuery(tradingExecutionHistoryQuery(account?.ref ?? null, [day, day], enabled && date !== null && !isToday));
-  const failed = isToday ? todayQuery.isError : pastQuery.isError;
+  const failed = isToday ? todayQuery.isLoadingError : pastQuery.isLoadingError;
   const past = pastQuery.data;
   const todayExecutions = todayQuery.data?.executions;
   return useMemo((): DayExecutions => {
@@ -143,7 +143,7 @@ export function useReplayHolding(code: SymbolCode, moment: ReplayMoment | null, 
   const base = ((): ReplayHolding | null => {
     if (!askable) return null;
     if (quantityNow === null) return LOADING;
-    if (day.status === "failed" || todayQuery.isError || trace.isError) return HISTORY_FAILED;
+    if (day.status === "failed" || todayQuery.isLoadingError || trace.isLoadingError) return HISTORY_FAILED;
     if (day.status === "cut") return HISTORY_CUT;
     if (day.status === "loading" || todayFills === null || trace.data === undefined) return LOADING;
     return trace.data;
