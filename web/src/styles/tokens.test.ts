@@ -214,15 +214,8 @@ for (const theme of THEME_KEYS) {
     });
   });
 
-  describe(`[${theme}] 날짜 구분선 --day-separator`, () => {
+  describe(`[${theme}] 패널 구분선 --pane-line`, () => {
     const chartBg = color("--chart-bg");
-    const daySeparator = over(color("--day-separator"), chartBg);
-    const grid = over(color("--grid"), chartBg);
-    const daySeparatorContrast = contrastRatio(daySeparator, chartBg);
-
-    it("세로 격자 --grid보다 또렷해 날짜 경계를 구분할 수 있다", () => {
-      expect(daySeparatorContrast, theme).toBeGreaterThan(contrastRatio(grid, chartBg));
-    });
 
     it("pane 구분선 --pane-line 불투명도가 다크 16%, 화이트 20%다", () => {
       expect(color("--pane-line").a, theme).toBeCloseTo(theme.endsWith("-dark") ? 0.16 : 0.2, 5);
@@ -233,18 +226,6 @@ for (const theme of THEME_KEYS) {
         contrastRatio(over(color("--grid-h"), chartBg), chartBg),
       );
     });
-
-    if (theme.endsWith("-dark")) {
-      it("다크모드에서 캔들을 방해하지 않는 은은한 대비(1.3:1~1.8:1)를 유지한다", () => {
-        expect(daySeparatorContrast, theme).toBeGreaterThanOrEqual(1.3);
-        expect(daySeparatorContrast, theme).toBeLessThanOrEqual(1.8);
-        expect(daySeparatorContrast, theme).toBeLessThan(contrastRatio(color("--text-3"), chartBg));
-      });
-    } else {
-      it("라이트모드에서 4.5:1 이상 가독성을 유지한다", () => {
-        expect(daySeparatorContrast, theme).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
-      });
-    }
   });
 }
 

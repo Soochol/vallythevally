@@ -44,7 +44,6 @@ const TOKENS = {
   paneLine: "#444444",
   grid: "#222222",
   gridH: "#222222",
-  daySeparator: "#222222",
   raised: "#111111",
   onData: "#ffffff",
   accent: "#00ff00",

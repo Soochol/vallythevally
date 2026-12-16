@@ -482,7 +482,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const daySeps = new DaySeparators(chart, {
       shown: () => isIntraday(TF_TO_PERIOD[propsRef.current.tf]),
       bars: () => barsRef.current,
-      color: () => tokensRef.current.daySeparator,
+      color: () => tokensRef.current.grid,
     });
     daySepsRef.current = daySeps;
 
