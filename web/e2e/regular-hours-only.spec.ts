@@ -360,12 +360,18 @@ test("바로가기 첫 페이지가 장외 봉뿐이어도 이전 페이지에�
     return x !== null && x !== undefined;
   }, { time: toChartTime(dailyBars[idx]!.t) })).toBe(true);
 
-  const clickAt = await page.evaluate(({ time }) => {
+  const barPoint = () => page.evaluate(({ time }) => {
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
     const x = probe!.chart.timeScale().timeToCoordinate(time)!;
     const box = probe!.chart.chartElement().getBoundingClientRect();
     return { x: box.x + x, y: box.y + box.height * 0.4 };
   }, { time: toChartTime(dailyBars[idx]!.t) });
+  let clickAt = await barPoint();
+  await expect.poll(async () => {
+    const last = clickAt;
+    clickAt = await barPoint();
+    return clickAt.x === last.x && clickAt.y === last.y;
+  }).toBe(true);
 
   await page.mouse.click(clickAt.x, clickAt.y, { button: "right" });
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });

@@ -1,5 +1,5 @@
 import { postToEngine, registeredSymbols, test, tradingMs, tradingStamp } from "./fixtures/direct-app";
-import { BALANCE_HOLDING, captureOpening, DAY_MS, ETF, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
+import { BALANCE_HOLDING, captureOpening, DAY_MS, type DayPrices, ETF, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade, YESTERDAY, YESTERDAY_BEFORE_OPEN } from "./fixtures/krx-only-opening";
 import { cell, expect } from "./harness";
 
 const minutes = (count: number): number => count * 60_000;
@@ -71,7 +71,7 @@ test.describe("전날 장중부터 열어 둔 창", () => {
   test("전날 실시간 호가를 보이던 10호가창·호가주문창은 다음 거래일 08:37과 08:45에 10단을 비운다", async ({ page, scenario, kiwoom, hub }) => {
     await page.clock.install({ time: scenario.now });
     const app = await openOpening({ page, scenario, kiwoom, hub }, { lastTradeMs: tradingMs("14:29:00") });
-    sendTrade(app, "14:30:01", 35_400, 2_500_000);
+    sendTrade(app, "14:30:01", 35_400, 2_500_000, { previousClose: 35_000 });
     sendBook(app, "14:30:01", 35_400, null);
     await expectFilledLadders(app, 35_405, 35_400);
     await expect(app.row.locator('[data-cell="price"]')).toHaveText("35,400");
@@ -110,19 +110,20 @@ test.describe("당일 동시호가가 오지 않는 종목", () => {
   test("08:49 전에 온 호가로는 열리지 않고 08:50 뒤와 09:00 뒤에도 빈 채로 남는다", async ({ page, scenario, kiwoom, hub }) => {
     await page.clock.install({ time: scenario.now });
     const app = await openOpening({ page, scenario, kiwoom, hub });
+    const today: DayPrices = { open: "-", previousClose: "35,400", volume: "260만", tradedValue: "920억" };
     sendBook(app, "08:48:30", 35_700, 35_700);
     sendTrade(app, "08:39:00", 35_400, 2_600_000);
     await expect(app.row.locator('[data-cell="volume"]')).toHaveText("260만");
     await expectBlankPriceCells(app);
-    await expectBlankLadders(app);
+    await expectBlankLadders(app, today);
 
     await page.clock.fastForward(minutes(3));
     await expectBlankPriceCells(app);
-    await expectBlankLadders(app);
+    await expectBlankLadders(app, today);
 
     await page.clock.fastForward(minutes(10));
     await expectBlankPriceCells(app);
-    await expectBlankLadders(app);
+    await expectBlankLadders(app, today);
     await captureOpening(app, "no-data-0901");
   });
 });
@@ -139,13 +140,13 @@ test.describe("장전에서 정규장까지", () => {
     await expectBlankPriceCells(app);
     sendBook(app, "08:55:00", 35_700, 35_700);
     await expectPriceCells(app, { price: "35,700*", change: "+300", changeRate: "+0.85%" });
-    await expectDayPrices(app, "-", "-");
+    await expectDayPrices(app, "-", YESTERDAY_BEFORE_OPEN);
     await captureOpening(app, "flow-0855");
 
     await page.clock.fastForward(minutes(5) + 3_000);
-    sendTrade(app, "09:00:03", 35_650, 5_000);
+    sendTrade(app, "09:00:03", 35_650, 50_000, { open: 35_600 });
     await expectPriceCells(app, { price: "35,650", change: "+250", changeRate: "+0.71%" });
-    await expectDayPrices(app, "35,650", "35,050");
+    await expectDayPrices(app, "35,650", { open: "35,600", previousClose: "35,400", volume: "5만", tradedValue: "17억" });
     await captureOpening(app, "flow-0900");
   });
 
@@ -153,7 +154,7 @@ test.describe("장전에서 정규장까지", () => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, { nxtEnabled: true });
     await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
     await expectFilledLadders(app, 35_405, 35_400);
-    await expectDayPrices(app, "35,400", "35,050");
+    await expectDayPrices(app, "35,400", YESTERDAY);
     await captureOpening(app, "nxt-0837");
   });
 });

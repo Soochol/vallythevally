@@ -144,19 +144,29 @@ export async function expectPriceCells(app: OpeningApp, cells: { readonly price:
 
 export const expectBlankPriceCells = (app: OpeningApp): Promise<void> => expectPriceCells(app, { price: "—", change: "—", changeRate: "—" });
 
-export async function expectDayPrices(app: OpeningApp, head: string, open: string): Promise<void> {
+export interface DayPrices {
+  readonly open: string;
+  readonly previousClose: string;
+  readonly volume: string;
+  readonly tradedValue: string;
+}
+
+export const YESTERDAY: DayPrices = { open: "35,050", previousClose: "35,000", volume: "250만", tradedValue: "885억" };
+export const YESTERDAY_BEFORE_OPEN: DayPrices = { ...YESTERDAY, open: "-" };
+
+export async function expectDayPrices(app: OpeningApp, head: string, day: DayPrices): Promise<void> {
   await expect(app.book.getByTestId("market-symbol-price")).toHaveText(head);
   for (const window of [app.book, app.order]) {
     const info = (label: string): Locator => window.locator(`[data-testid="ladder-info"][data-label="${label}"] b`);
-    await expect(info("시가")).toHaveText(open);
-    await expect(info("기준가")).toHaveText("35,000");
-    await expect(info("거래량")).toHaveText("250만");
-    await expect(info("거래대금")).toHaveText("885억");
+    await expect(info("시가")).toHaveText(day.open);
+    await expect(info("기준가")).toHaveText(day.previousClose);
+    await expect(info("거래량")).toHaveText(day.volume);
+    await expect(info("거래대금")).toHaveText(day.tradedValue);
   }
 }
 
-export async function expectBlankLadders(app: OpeningApp): Promise<void> {
-  await expectDayPrices(app, "-", "-");
+export async function expectBlankLadders(app: OpeningApp, day: DayPrices = YESTERDAY_BEFORE_OPEN): Promise<void> {
+  await expectDayPrices(app, "-", day);
   for (const ladder of ladders(app)) {
     await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
     await expect(ladder.locator(".mw-lr[data-price]")).toHaveCount(0);
@@ -184,8 +194,14 @@ export function sendBook(app: OpeningApp, clock: string, bestBid: number, expect
   sendTo(app.kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${ETF}_AL`, values }] }));
 }
 
-export function sendTrade(app: OpeningApp, clock: string, price: number, dayVolume: number): void {
-  const values = { "20": clock.replaceAll(":", ""), "10": `+${price}`, "11": String(price - LAST_PRICE), "13": String(dayVolume), "15": "+10", "9081": "KRX" };
+export interface DayTrade {
+  readonly previousClose?: number;
+  readonly open?: number;
+}
+
+export function sendTrade(app: OpeningApp, clock: string, price: number, dayVolume: number, { previousClose = LAST_PRICE, open }: DayTrade = {}): void {
+  const values: Record<string, string> = { "20": clock.replaceAll(":", ""), "10": `+${price}`, "11": String(price - previousClose), "13": String(dayVolume), "14": String(Math.round((price * dayVolume) / 1_000_000)), "15": "+10", "9081": "KRX" };
+  if (open !== undefined) values["16"] = `+${open}`;
   sendTo(app.kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${ETF}_AL`, values }] }));
 }
 
