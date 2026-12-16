@@ -221,6 +221,44 @@ test("키 스위치를 끄면 끊긴 선과 tikk 중계와 쓰지 않음이 보�
   await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
 });
 
+test("다른 곳에서 쓰는 중이라고 적힌 줄을 누르면 takeover claim 한 번으로 이 기기가 가져와 직결로 돌아온다", async ({ page, context, scenario, kiwoom, owners }) => {
+  await showDirectMeta(context);
+  owners.answers.claim = { status: 409, body: { code: "key_in_use", place: "app", sinceMs: SINCE_MS } };
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+  await expect(page.getByTestId("key-owner-dialog")).toBeVisible();
+  await page.getByRole("alertdialog").getByRole("button", { name: "닫기" }).click();
+  await openKeySettings(page);
+  await expect(rowOf(page)).toHaveAttribute("data-link", "relay");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("0");
+  expect(kiwoom.tokenRequests).toHaveLength(0);
+  expect(takeovers(owners)).toHaveLength(0);
+
+  owners.answers.claim = { status: 200, body: { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 } };
+  await page.getByRole("button", { name: `${KEY_ONE.label} 다른 곳에서 쓰는 중` }).click();
+  await expect.poll(() => takeovers(owners).length).toBe(1);
+  await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
+  await expect(rowOf(page)).toHaveAttribute("data-link", "direct");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 자리 198개");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
+});
+
+test("키 확인 필요라고 적힌 줄을 누르면 그 계좌의 상세가 열리고 키 칸이 보인다", async ({ page, context, scenario, kiwoom }) => {
+  await showDirectMeta(context);
+  kiwoom.tokenBody = () => JSON.stringify({ return_code: 3, return_msg: "인증에 실패했습니다[8002:AppKey 인증실패]" });
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+  await expect.poll(() => kiwoom.tokenRequests.length).toBeGreaterThan(0);
+  await openKeySettings(page);
+  await expect(rowOf(page)).toHaveAttribute("data-link", "relay");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("키 확인 필요");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("0");
+  await page.getByRole("button", { name: `${KEY_ONE.label} 키 확인 필요` }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(settingsDialog(page).getByRole("heading", { name: KEY_ONE.label, level: 2 })).toBeVisible();
+  await expect(settingsDialog(page).locator('iframe[title="증권사 키 금고"]')).toBeVisible();
+});
+
 test("이 PC의 IP 줄은 확인 전을 보이고, 상세에서 확인하면 그 값이 줄에 남는다", async ({ page, context, scenario }) => {
   await showDirectMeta(context);
   await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
