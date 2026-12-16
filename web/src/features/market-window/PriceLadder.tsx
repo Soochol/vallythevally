@@ -7,11 +7,9 @@ import { type BookLevel, type LadderRow, type LimitKind, limitRowsOf, repeatedPr
 import { markRapidSlide, replayChangeFade, replayGlow } from "./flash";
 import { infoCardRows } from "./quoteInfo";
 import { FillMark } from "../replay-fills/FillMark";
-import { boxFillStyle, type FillMarkWidths, fillMarkWidths, fillQuantityAt, type LadderFills } from "../replay-fills/rowFills";
+import { boxFillStyle, type FillMarkWidths, fillMarkWidths, fillQuantityAt, type LadderFills, NO_FILL_SELLS } from "../replay-fills/rowFills";
 
 type FillZone = "box" | "card";
-
-const NO_FILL_SELLS: readonly number[] = [];
 
 const cardWidthStyle = (card: FillMarkWidths) => ({ "--fill-card-full": card.full, "--fill-card-short": card.short }) as CSSProperties;
 

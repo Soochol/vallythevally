@@ -75,6 +75,8 @@ export function fillMarkWidths(quantities: readonly number[]): FillMarkWidths | 
   return { full: widthOf(Math.round((shortEm + LEAD_EM) * 100) / 100), short: widthOf(shortEm) };
 }
 
+export const NO_FILL_SELLS: readonly number[] = [];
+
 export function boxFillStyle(quantity: number): CSSProperties | undefined {
   const widths = fillMarkWidths([quantity]);
   return widths === null ? undefined : ({ "--fill-box-full": widths.full, "--fill-box-short": widths.short } as CSSProperties);

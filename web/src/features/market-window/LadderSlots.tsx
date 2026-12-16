@@ -3,7 +3,7 @@ import { formatPrice } from "../../lib/format";
 import { formatStrength } from "./format";
 import type { InfoPager, LadderTrades } from "./useLadderMarket";
 import { priceTone } from "./PriceLadder";
-import { boxFillStyle } from "../replay-fills/rowFills";
+import { boxFillStyle, NO_FILL_SELLS } from "../replay-fills/rowFills";
 import { isTradeHighlighted } from "../../layout/windows/tradeHighlight";
 import type { TradeRow } from "../../feed/tradeTape";
 import { INFO_TABS, type InfoKey, type InfoLine, type InfoPage, otherInfoPage } from "./quoteInfo";
@@ -191,8 +191,6 @@ const TradeBox = memo(function TradeBox({ trades, strength, hold, release, previ
 export const tradeSlot = (ladderTrades: LadderTrades, previousClose: number | null, thresholdWon: number | null) => (): ReactNode => (
   <TradeBox trades={ladderTrades.trades} strength={ladderTrades.strength} hold={ladderTrades.hold} release={ladderTrades.release} previousClose={previousClose} thresholdWon={thresholdWon} />
 );
-
-const NO_FILL_SELLS: readonly number[] = [];
 
 const ReplayTradeBox = memo(function ReplayTradeBox({
   trades,
