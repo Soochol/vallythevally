@@ -618,7 +618,12 @@ impl Collected {
         date_str: &str,
         now: KstTime,
     ) -> Result<DaySlice<CollectedAfterHours>, String> {
-        self.read_day::<AfterHoursBook>(|c| &c.after_hours, paths, DayQuery { stock, date, date_str, after: None, now }).await
+        let select: fn(&Self) -> &KindSource<AfterHoursBook> = |c| &c.after_hours;
+        let stored = self.read_day::<AfterHoursBook>(select, paths.clone(), DayQuery { stock, date, date_str, after: None, now }).await?;
+        if stored.coverage == Some(api::BookReplayCoverage::DayNotCollected) && date < now.kst_date() {
+            return self.read_flow_day::<AfterHoursBook>(select, paths, DayQuery { stock, date, date_str, after: None, now }).await;
+        }
+        Ok(stored)
     }
 
     pub async fn micro_day(

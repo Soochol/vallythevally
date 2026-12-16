@@ -1467,8 +1467,12 @@ fn after_hours_flow_row(recv_s: i64, hhmmss: &str, ask: &str, bid: &str) -> shar
 }
 
 fn write_after_hours_flow(dir: &Path, rows: &[shared_data::FlowRow]) {
-    let path = shared_data::flow_path(dir, DAY, "0E", "005930", "collect-01");
-    shared_data::FlowWriter::open(&path, shared_data::FlowDescription::new("0E", "005930", DAY, "collect-01", &[21, 131, 135])).unwrap().append(rows).unwrap();
+    write_after_hours_flow_of(dir, DAY, rows);
+}
+
+fn write_after_hours_flow_of(dir: &Path, date: &str, rows: &[shared_data::FlowRow]) {
+    let path = shared_data::flow_path(dir, date, "0E", "005930", "collect-01");
+    shared_data::FlowWriter::open(&path, shared_data::FlowDescription::new("0E", "005930", date, "collect-01", &[21, 131, 135])).unwrap().append(rows).unwrap();
 }
 
 fn after_hours_store_sql(recv_s: i64, hhmmss: &str, ask: i64, bid: i64) -> String {
@@ -1537,6 +1541,19 @@ async fn keyless_users_read_the_last_after_hours_totals_of_a_closed_day_from_the
     assert_eq!((status, post["totals"].clone()), (200, json!({"t": day(15, 40, 0), "askQty": 0, "bidQty": 0})), "{post}");
     let (status, other_day) = h.get("/api/symbols/005930/after-hours?date=20261105&session=pre").await;
     assert_eq!((status, other_day["totals"].clone()), (200, json!(null)), "{other_day}");
+}
+
+#[tokio::test]
+async fn keyless_users_read_after_hours_totals_of_a_past_day_from_the_flow_until_its_store_exists() {
+    let h = Harness::with(|dir| ReadsConfig { hoga_dir: Some(dir.join("hoga")), ..config(dir) }, None);
+    write_symbols(h.shared());
+    let day = |hour, minute, second| at(CLOSED, hour, minute).unix() + second;
+    write_after_hours_flow_of(h.shared(), CLOSED, &[after_hours_flow_row(day(8, 35, 12), "083512", "13770", "5"), after_hours_flow_row(day(8, 40, 30), "084030", "12", "34")]);
+    h.refresh().await;
+    let (status, pre) = h.get(&format!("/api/symbols/005930/after-hours?date={CLOSED}&session=pre")).await;
+    assert_eq!((status, pre["totals"].clone()), (200, json!({"t": day(8, 40, 0) + 30, "askQty": 12, "bidQty": 34})), "{pre}");
+    let (status, post) = h.get(&format!("/api/symbols/005930/after-hours?date={CLOSED}&session=post")).await;
+    assert_eq!((status, post["totals"].clone()), (200, json!(null)), "{post}");
 }
 
 #[tokio::test]

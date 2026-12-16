@@ -288,7 +288,7 @@ TR 줄:
 
 ## 종목 흐름
 
-`collect` 자식이 받은 실시간 프레임 가운데 종류 표(`crates/collector/src/shared/flow/mod.rs`의 `FLOW_KINDS`)에 든 타입을 종목마다 1초 묶음으로 `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`에 덧붙인다. `--shared`가 없으면 쓰지 않는다. 종목코드는 `_AL`을 뗀 글자다. 형식과 쓰기·읽기 타입(`FlowDescription`, `FlowRow`, `FlowBlock`, `FlowWriter`, `FlowCursor`)은 `crates/shared-data/src/symbol_flow.rs`에 있다. 종목마다 파일이 나뉘므로 `DataKind`와 서버의 `SharedData` 주기 폴링에는 넣지 않는다. 서버는 거래원(`0F`) 흐름을 요청한 종목에 한해 읽어 준다([수집 거래원 API](collected-brokers-api.md)). 시간외 잔량(`0E`)은 `GET /api/symbols/{code}/after-hours?date=YYYYMMDD&session=pre|post`가 오늘은 이 흐름에서, 닫힌 날은 정리된 `store`의 `0E` 표에서 읽는다. 응답은 호가시간(FID 21)이 구간 안인 마지막 행의 매도·매수 총잔량이며, 구간은 `pre` 08:30:00~08:40:59, `post` 15:30:00~16:00:59다. 0도 값이고, 그날 그 구간의 행이 없으면 `totals`가 `null`이다(200). 지수와 잘못된 `date`·`session`은 400이다.
+`collect` 자식이 받은 실시간 프레임 가운데 종류 표(`crates/collector/src/shared/flow/mod.rs`의 `FLOW_KINDS`)에 든 타입을 종목마다 1초 묶음으로 `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`에 덧붙인다. `--shared`가 없으면 쓰지 않는다. 종목코드는 `_AL`을 뗀 글자다. 형식과 쓰기·읽기 타입(`FlowDescription`, `FlowRow`, `FlowBlock`, `FlowWriter`, `FlowCursor`)은 `crates/shared-data/src/symbol_flow.rs`에 있다. 종목마다 파일이 나뉘므로 `DataKind`와 서버의 `SharedData` 주기 폴링에는 넣지 않는다. 서버는 거래원(`0F`) 흐름을 요청한 종목에 한해 읽어 준다([수집 거래원 API](collected-brokers-api.md)). 시간외 잔량(`0E`)은 `GET /api/symbols/{code}/after-hours?date=YYYYMMDD&session=pre|post`가 오늘은 이 흐름에서, 닫힌 날은 정리된 `store`의 `0E` 표에서 읽고, 지난 날의 `store`가 아직 없으면 남아 있는 이 흐름에서 읽는다. 응답은 호가시간(FID 21)이 구간 안인 마지막 행의 매도·매수 총잔량이며, 구간은 `pre` 08:30:00~08:40:59, `post` 15:30:00~16:00:59다. 0도 값이고, 그날 그 구간의 행이 없으면 `totals`가 `null`이다(200). 지수와 잘못된 `date`·`session`은 400이다.
 
 - **경로**:
   - 흐름 파일: `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow` (`flow_path`)
