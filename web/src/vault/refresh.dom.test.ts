@@ -178,7 +178,7 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
     expect(forAccount).not.toHaveBeenCalled();
     expect(root.querySelector(".vault-note")?.textContent).toContain("로그인 상태");
 
-    await (vault as unknown as { remove(account: string, broker: string, appKey: string): Promise<void> }).remove("acct-1", "kiwoom", "K9999999");
+    await (vault as unknown as { remove(account: string, id: string): Promise<void> }).remove("acct-1", "K9999999");
     expect(forAccount).not.toHaveBeenCalled();
     expect(root.querySelector(".vault-note")?.textContent).toContain("로그인 상태");
 

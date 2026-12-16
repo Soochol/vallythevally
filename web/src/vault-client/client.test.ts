@@ -65,3 +65,30 @@ test("prompt 이벤트는 신뢰 출처·창의 boolean open만 전달한다", (
   client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "prompt", open: false } });
   expect(prompts).toEqual([true, false]);
 });
+
+test("색상 모드를 알면 view 요청에 싣고, 모드가 바뀌면 마지막 view를 새 모드로 다시 보낸다", () => {
+  const posted: unknown[] = [];
+  const vault: VaultWindow = { postMessage: (message) => posted.push(message) };
+  const client = new VaultClient(() => vault, ORIGIN);
+  void client.request({ type: "view", view: "keys", broker: "kiwoom" });
+  void client.request({ type: "status" });
+  client.setTheme("light");
+  client.setTheme("light");
+  void client.request({ type: "view", view: "key", key: "k".repeat(43) });
+  client.setTheme("dark");
+  expect(posted).toEqual([
+    { type: "view", view: "keys", broker: "kiwoom", id: 1 },
+    { type: "status", id: 2 },
+    { type: "view", view: "keys", broker: "kiwoom", theme: "light", id: 3 },
+    { type: "view", view: "key", key: "k".repeat(43), theme: "light", id: 4 },
+    { type: "view", view: "key", key: "k".repeat(43), theme: "dark", id: 5 },
+  ]);
+});
+
+test("view를 보낸 적이 없으면 모드가 바뀌어도 아무것도 보내지 않는다", () => {
+  const posted: unknown[] = [];
+  const client = new VaultClient(() => ({ postMessage: (message) => posted.push(message) }), ORIGIN);
+  client.setTheme("light");
+  client.setTheme("dark");
+  expect(posted).toEqual([]);
+});
