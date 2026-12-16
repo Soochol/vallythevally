@@ -45,6 +45,7 @@ test("시간 막대는 탐색 중에도 눌러 시각을 옮기고 730px 차트�
   await page.keyboard.press("Space");
   await expect(barOf(page, "cell-0")).toHaveAttribute("data-mode", "tick");
   await expect(playOf(page, "cell-0")).toHaveAttribute("data-playing", "true");
+  await expect.poll(() => secondOf(clockOf(page, "cell-0"))).toBeGreaterThan(secOfDay(9, 2, 59));
   await page.keyboard.press("Space");
   await expect(playOf(page, "cell-0")).toHaveAttribute("data-playing", "false");
   const paused = await secondOf(clockOf(page, "cell-0"));
