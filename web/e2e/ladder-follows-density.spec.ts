@@ -124,20 +124,21 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: /^화면/ }).click();
   const ladder = dialog(page).getByTestId("density-ladder");
-  await expect(ladder.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(ladder).toContainText("목록 밀도(촘촘)를 따라 21px 줄 · 글자 13px입니다");
-  await expect(dialog(page).getByTestId("density-readout")).toContainText("목록 26px · 체결·호가 21px · 글자 13px");
+  await expect(ladder).toContainText("밀도 따름");
+  await expect(ladder.getByRole("button", { name: "따로 정하기", exact: true })).toBeVisible();
+  await expect(dialog(page).getByTestId("screen-specimen").getByTestId("specimen-ladder-frame")).toHaveAttribute("data-ladder-density", "compact");
 
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep("micro")));
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(() => rowHeight(page)).toBe(16);
-  await expect(ladder).toContainText("목록 밀도(최대 밀집)를 따라 16px 줄 · 글자 11px입니다");
+  await expect(dialog(page).getByTestId("screen-specimen").getByTestId("specimen-ladder-frame")).toHaveAttribute("data-ladder-density", "micro");
 
-  await pickLadderSpacing(ladder, "normal");
+  await ladder.getByRole("button", { name: "따로 정하기", exact: true }).click();
+  await ladder.getByRole("slider", { name: "호가 간격 단계", exact: true }).fill(String(densityStep("normal")));
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
-  await expect(ladder).toContainText("보통 고정 · 목록 밀도와 무관하게 24px 줄 · 글자 13px입니다");
-  await expect(dialog(page).getByTestId("density-preview").locator('[data-preview-kind="ladder"]')).toHaveAttribute("data-ladder-density", "normal");
+  await expect(ladder.getByRole("slider", { name: "호가 간격 단계", exact: true })).toHaveAttribute("aria-valuetext", "보통 · 24px 줄 · 글자 13px");
+  await expect(dialog(page).getByTestId("screen-specimen").getByTestId("specimen-ladder-frame")).toHaveAttribute("data-ladder-density", "normal");
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "normal" });
   await page.keyboard.press("Escape");
 
