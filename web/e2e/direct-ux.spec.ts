@@ -68,14 +68,15 @@ test("같은 계정의 앱이 쥔 키는 대화에서 가져오면 takeover clai
   await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
 });
 
-test("대화에서 이 기기는 이 키 쓰지 않기를 고르면 토큰을 받지 않고, 키 목록에서 끄면 다시 claim해 토큰을 받는다", async ({ page, context, scenario, kiwoom, owners }) => {
+test("대화에서 이 기기에서는 쓰지 않기를 고르면 토큰을 받지 않고, 키 목록에서 끄면 다시 claim해 토큰을 받는다", async ({ page, context, scenario, kiwoom, owners }) => {
   await showDirectMeta(context);
   owners.answers.claim = { status: 409, body: { code: "key_in_use", place: "web", sinceMs: SINCE_MS } };
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page, false);
 
   await expect(page.getByTestId("key-owner-dialog")).toContainText("다른 브라우저");
-  await page.getByRole("button", { name: "이 기기는 이 키 쓰지 않기" }).click();
+  await page.getByRole("radio", { name: "이 기기에서는 쓰지 않기" }).click();
+  await page.getByRole("button", { name: "이 기기에서는 쓰지 않기" }).click();
   await expect(page.getByTestId("key-owner-dialog")).toHaveCount(0);
   expect(kiwoom.tokenRequests).toHaveLength(0);
 
@@ -240,7 +241,8 @@ test("새 화면의 글에는 증권사 이름·코드·점검·장애 표현이
   await openWithKey(page, false);
   await expect(page.getByTestId("key-owner-dialog")).toBeVisible();
   expect(await textsOf(page, ["key-owner-dialog"])).not.toMatch(FORBIDDEN);
-  await page.getByRole("alertdialog").getByRole("button", { name: "닫기" }).click();
+  await page.getByRole("radio", { name: "지금은 그대로 두기" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "지금은 그대로 두기" }).click();
   await openKeySettings(page);
   const panel = await page.getByTestId("direct-keys").evaluate((node) => Array.from(node.querySelectorAll("*")).filter((child) => child.children.length === 0 && !child.closest("[data-testid='direct-key-row']")).map((child) => child.textContent ?? "").join("\n"));
   expect(panel).not.toMatch(FORBIDDEN);

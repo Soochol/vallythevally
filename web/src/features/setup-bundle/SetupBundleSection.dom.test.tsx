@@ -39,8 +39,8 @@ test("로그인 상태의 공개 시스템 설정에는 데이터 메뉴가 보�
   const dataTab = screen.getByRole("tab", { name: "데이터" });
   expect(dataTab).toBeTruthy();
   fireEvent.click(dataTab);
-  expect(screen.getByRole("button", { name: "셋업 내보내기" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "셋업 가져오기" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "파일 받기" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "파일 고르기" })).toBeTruthy();
   signedInView.unmount();
   signedInView.client.clear();
 
@@ -57,7 +57,7 @@ test("내보내기 파일명은 벽시계가 아니라 서버 시각의 KST이�
   useServerClock.setState({ serverTimeOrigin: Date.UTC(2028, 4, 3, 23, 0, 55) - performance.now() });
 
   renderWithProviders(<SetupBundleSection />);
-  fireEvent.click(screen.getByRole("button", { name: "셋업 내보내기" }));
+  fireEvent.click(screen.getByRole("button", { name: "파일 받기" }));
 
   const shown = await screen.findByText(/vally-setup-.*\.json/);
   expect(shown.textContent).toContain("vally-setup-2028-05-04_08-00-55.json");

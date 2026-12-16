@@ -3,6 +3,7 @@ import type { Broker } from "../api/generated/Broker";
 import type { KiwoomLinkProblem } from "../api/generated/KiwoomLinkProblem";
 import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import * as accumulateModel from "../features/accumulate-page/accumulateModel";
+import * as keyOwnerCopy from "../features/direct-feed/keyOwnerCopy";
 import * as directFeedCopy from "../vault-client/directFeedCopy";
 import * as todayOnlyNotice from "../features/journal-page/TodayOnlyNotice";
 import * as orderAccount from "../features/order/orderAccount";
@@ -51,6 +52,7 @@ const EXPORTED_TEXT_ARRAY_MODULE_PATHS = Object.entries(ALL_RAW_SOURCES)
 
 const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "/src/vault-client/directFeedCopy.ts": directFeedCopy,
+  "/src/features/direct-feed/keyOwnerCopy.ts": keyOwnerCopy,
   "/src/features/order/unresolvedText.ts": unresolvedText,
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
   "/src/features/order/orderAccount.ts": orderAccount,

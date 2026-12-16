@@ -284,7 +284,7 @@ test("셋업 묶음: 계정 A 내보내기 뒤 계정 B 새 컨텍스트에서 �
   await dlgA.getByRole("tab", { name: "데이터" }).click();
 
   const downloadPromise = page.waitForEvent("download");
-  await dlgA.getByRole("button", { name: "셋업 내보내기" }).click();
+  await dlgA.getByRole("button", { name: "파일 받기" }).click();
   const download = await downloadPromise;
   const bundlePath = await download.path();
   if (bundlePath === null) throw new Error("셋업 묶음 다운로드 경로가 비어 있습니다");
@@ -330,7 +330,7 @@ test("셋업 묶음: 계정 A 내보내기 뒤 계정 B 새 컨텍스트에서 �
       await overwriteRadios.nth(index).click();
     }
 
-    await preview.getByRole("button", { name: "가져오기 실행" }).click();
+    await dlgB.getByRole("button", { name: "가져오기", exact: true }).click();
     const result = dlgB.getByTestId("setup-bundle-result");
     await expect(result).toBeVisible();
 

@@ -1,10 +1,13 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { installedDirectControls } from "../../feed/direct/controls";
 import { readDirectEnabled } from "../../feed/direct/config";
 import type { KeyOwner } from "../../feed/direct/keyOwner";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { DialogFrame } from "../../ui/DialogParts";
-import { OWNER_CLOSE_ACTION, OWNER_KEEP_OFF_ACTION, OWNER_LATER_HINT, OWNER_TAKEOVER_ACTION, OWNER_TITLE, ownerText } from "../../vault-client/directFeedCopy";
+import { OWNER_TITLE, ownerText } from "../../vault-client/directFeedCopy";
+import { rovingTarget } from "../ui/roving";
+import { OWNER_CHOICES, OWNER_GROUP_LABEL, type OwnerChoiceId } from "./keyOwnerCopy";
+import "./key-owner.css";
 
 export const ASKED_STORAGE = "tikk.keyOwnerAsked";
 
@@ -34,6 +37,8 @@ export function KeyOwnerDialog() {
   const seen = useRef(new Map<string, KeyOwner>());
   const asked = useRef<Set<string> | null>(null);
   const titleId = useId();
+  const group = useRef<HTMLDivElement>(null);
+  const [chosen, setChosen] = useState<{ readonly keyId: string; readonly choice: OwnerChoiceId } | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -54,35 +59,53 @@ export function KeyOwnerDialog() {
   if (!enabled) return null;
   const current = queue.map((id) => keys.find((key) => key.id === id)).find((key) => key !== undefined && blocked(key.owner));
   if (!current) return null;
+  const choice = chosen?.keyId === current.id ? chosen.choice : OWNER_CHOICES[0]!.id;
+  const picked = OWNER_CHOICES.find((option) => option.id === choice)!;
   const dismiss = () => setQueue((rest) => rest.filter((id) => id !== current.id));
-  const act = (run: (id: string) => void) => () => {
-    run(current.id);
+  const apply = () => {
+    if (choice === "takeover") installedDirectControls()?.takeover(current.id);
+    if (choice === "keepOff") installedDirectControls()?.keepOff(current.id);
     dismiss();
+  };
+  const onChoiceKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    const index = OWNER_CHOICES.findIndex((option) => option.id === choice);
+    const target = rovingTarget(OWNER_CHOICES.map(() => false), index, event.key);
+    if (target === null) return;
+    event.preventDefault();
+    (group.current?.children[target] as HTMLElement | undefined)?.focus();
+    setChosen({ keyId: current.id, choice: OWNER_CHOICES[target]!.id });
   };
 
   return (
-    <DialogFrame role="alertdialog" labelledBy={titleId} width="w-[min(460px,calc(100vw-32px))]" size="compact" onClose={dismiss}>
-      <div className="ui-dialog-head">
-        <h2 id={titleId} className="text-l font-semibold text-text">
-          {OWNER_TITLE}
-        </h2>
-      </div>
-      <div className="flex flex-col gap-2 px-4 py-4" data-testid="key-owner-dialog">
-        <p className="text-s text-text-3">{current.alias}</p>
-        <p className="text-m text-text">{ownerText(current.owner, current.ownerDetail)}</p>
-        <p className="text-s text-text-2">{OWNER_LATER_HINT}</p>
-      </div>
-      <div className="ui-dialog-foot flex flex-wrap items-center gap-2">
-        <button type="button" className="btn" onClick={dismiss}>
-          {OWNER_CLOSE_ACTION}
-        </button>
-        <span className="flex-1" />
-        <button type="button" className="btn" onClick={act((id) => installedDirectControls()?.keepOff(id))}>
-          {OWNER_KEEP_OFF_ACTION}
-        </button>
-        <button autoFocus type="button" className="btn-primary" onClick={act((id) => installedDirectControls()?.takeover(id))}>
-          {OWNER_TAKEOVER_ACTION}
-        </button>
+    <DialogFrame key={current.id} role="alertdialog" labelledBy={titleId} width="w-[min(420px,calc(100vw-32px))]" size="compact" onClose={dismiss}>
+      <div className="ui-confirm" data-testid="key-owner-dialog">
+        <h2 id={titleId} className="ui-confirm-title">{OWNER_TITLE}</h2>
+        <div className="ui-confirm-body">
+          <p className="owner-alias">{current.alias}</p>
+          <p>{ownerText(current.owner, current.ownerDetail)}</p>
+          <div ref={group} role="radiogroup" aria-label={OWNER_GROUP_LABEL} className="owner-pick" onKeyDown={onChoiceKeyDown}>
+            {OWNER_CHOICES.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={option.id === choice}
+                aria-labelledby={`${titleId}-${option.id}`}
+                aria-describedby={`${titleId}-${option.id}-effect`}
+                tabIndex={option.id === choice ? 0 : -1}
+                className="owner-choice"
+                onClick={() => setChosen({ keyId: current.id, choice: option.id })}
+              >
+                <b id={`${titleId}-${option.id}`}>{option.label}</b>
+                <small id={`${titleId}-${option.id}-effect`}>{option.effect}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="ui-confirm-actions">
+          <button type="button" className="btn-primary" onClick={apply}>{picked.label}</button>
+        </div>
       </div>
     </DialogFrame>
   );

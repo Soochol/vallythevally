@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { logoutPublic, type LogoutOptions } from "../../session/accountActions";
-import { useLayerEscape } from "../../ui/Popover";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { useCommand } from "../system-settings/useCommand";
 import { Notice } from "../ui/Notice";
 import { Switch } from "../ui/Switch";
@@ -8,12 +8,15 @@ import type { KeyStorage } from "./accountMenuView";
 import { logoutWarningText, useLogoutPreflight, type LogoutPreflightDeps, type OpenOrdersNotice } from "./logoutCheck";
 import "./account-menu.css";
 
+export const LOGOUT_TITLE = "이 기기에서 로그아웃할까요?";
+export const LOGOUT_LABEL = "로그아웃";
+export const LOGOUT_CLEAR_KEYS_LABEL = "키 지우고 로그아웃";
+
 interface Props {
   readonly storage: KeyStorage;
   readonly onCancel: () => void;
   readonly onDone?: () => void;
   readonly onBusyChange?: (busy: boolean) => void;
-  readonly className?: string;
   readonly preflightDeps?: LogoutPreflightDeps;
   readonly logout?: (options: LogoutOptions) => Promise<void>;
 }
@@ -37,7 +40,7 @@ function renderOpenOrdersNotice(notice: OpenOrdersNotice) {
   }
 }
 
-export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, className, preflightDeps, logout = logoutPublic }: Props) {
+export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, preflightDeps, logout = logoutPublic }: Props) {
   const command = useCommand();
   const preflight = useLogoutPreflight(preflightDeps);
   const [clearDeviceKeys, setClearDeviceKeys] = useState(false);
@@ -52,11 +55,6 @@ export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, classNa
     return () => onBusyChange?.(false);
   }, [command.busy, onBusyChange]);
 
-  useLayerEscape(true, () => {
-    if (!command.busy) onCancel();
-    return true;
-  });
-
   const doLogout = async () => {
     const done = await command.run(() => logout({ clearDeviceKeys: clearKeysActive }));
     if (done) onDone?.();
@@ -67,12 +65,16 @@ export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, classNa
   const hasNotices = openOrdersNotice !== null || showAccumulateNotice;
 
   return (
-    <section
-      role="alertdialog"
-      aria-label="로그아웃 확인"
-      className={className ? `acct-confirm ${className}` : "acct-confirm"}
+    <ConfirmDialog
+      title={LOGOUT_TITLE}
+      confirmLabel={clearKeysActive ? LOGOUT_CLEAR_KEYS_LABEL : LOGOUT_LABEL}
+      tone={clearKeysActive ? "danger" : "primary"}
+      busy={command.busy}
+      error={command.error}
+      onConfirm={() => void doLogout()}
+      onCancel={onCancel}
     >
-      <p className="text-m">{logoutWarningText(storage, clearKeysActive)}</p>
+      <p>{logoutWarningText(storage, clearKeysActive)}</p>
       {hasNotices && (
         <div className="acct-confirm-notices">
           {openOrdersNotice}
@@ -81,19 +83,9 @@ export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, classNa
       )}
       {preflight.hasDeviceKeys && (
         <div className="acct-confirm-toggle">
-          <Switch
-            checked={clearKeysActive}
-            onChange={setClearDeviceKeys}
-            disabled={command.busy}
-            label="이 기기에서 키도 지우기"
-          />
+          <Switch checked={clearKeysActive} onChange={setClearDeviceKeys} disabled={command.busy} label="이 기기에서 키도 지우기" />
         </div>
       )}
-      {command.error && <p role="alert" className="text-m text-danger">{command.error}</p>}
-      <div className="acct-confirm-actions">
-        <button type="button" className="btn" autoFocus disabled={command.busy} onClick={onCancel}>취소</button>
-        <button type="button" className="btn-danger" disabled={command.busy} onClick={() => void doLogout()}>로그아웃</button>
-      </div>
-    </section>
+    </ConfirmDialog>
   );
 }

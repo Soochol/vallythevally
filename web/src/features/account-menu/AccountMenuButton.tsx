@@ -10,7 +10,6 @@ export function AccountMenuButton({ disabled = false }: { disabled?: boolean } =
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const escapeFirst = useRef<(() => boolean) | null>(null);
   const unavailable = disabled || view === null;
   useEffect(() => {
     if (unavailable) setOpen(false);
@@ -18,7 +17,7 @@ export function AccountMenuButton({ disabled = false }: { disabled?: boolean } =
   if (view === null) return null;
   const menuOpen = open && !disabled;
   const closeOnTabOut = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab" || !(event.target instanceof Element) || event.target.closest(".acct-confirm") !== null) return;
+    if (event.key !== "Tab" || !(event.target instanceof Element) || event.target.closest('[role="alertdialog"]') !== null) return;
     setOpen(false);
   };
   return (
@@ -47,9 +46,9 @@ export function AccountMenuButton({ disabled = false }: { disabled?: boolean } =
           aria-label="계정 메뉴"
           className="acct-pop"
           onKeyDown={closeOnTabOut}
-          onClose={(reason) => { if (reason === "escape" && escapeFirst.current?.()) return; setOpen(false); }}
+          onClose={() => setOpen(false)}
         >
-          <AccountMenuBody view={view} panel={panel} escapeRef={escapeFirst} onDone={() => setOpen(false)} />
+          <AccountMenuBody view={view} panel={panel} onDone={() => setOpen(false)} />
         </Popover>
       )}
     </div>

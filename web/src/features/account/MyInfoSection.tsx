@@ -3,21 +3,22 @@ import type { AccountProvider } from "../../api/accountTypes";
 import { MAX_DISPLAY_NAME } from "../../persist/profile";
 import type { SessionProfile } from "../../session/session";
 import { useUiStore } from "../../stores/ui";
+import { UserIcon } from "../../ui/icons";
 import { useLayerEscape } from "../../ui/Popover";
+import { formatSignedInAt } from "./accountMenu";
 import { NO_NICKNAME_TEXT, nicknameDraftToSave, nicknameView } from "./nicknameView";
 import { PROVIDER_NAME } from "./provider";
 import { useReturnFocus } from "./useReturnFocus";
 
 export { NO_NICKNAME_TEXT };
 
-const ACTION_TOUCH = "phone:h-auto phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)]";
-
 interface Props {
   provider: AccountProvider;
   profile: SessionProfile | null;
+  signedInAt?: number;
 }
 
-export function MyInfoSection({ provider, profile }: Props) {
+export function MyInfoSection({ provider, profile, signedInAt }: Props) {
   const customName = useUiStore((s) => s.prefs.profile.displayName);
   const setDisplayName = useUiStore((s) => s.setDisplayName);
   const view = nicknameView({ provider, customName, providerNickname: profile?.nickname ?? null });
@@ -75,62 +76,55 @@ export function MyInfoSection({ provider, profile }: Props) {
     }
   };
 
+  const signInLine = signedInAt === undefined ? `${PROVIDER_NAME[provider]}로 로그인` : `${PROVIDER_NAME[provider]}로 로그인, ${formatSignedInAt(signedInAt)}`;
+
   return (
-    <section aria-label="내 정보" className="sys-card sys-flat">
-      <h3 className="text-m font-semibold">내 정보</h3>
-      <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
-        <dt className="text-text-2">닉네임</dt>
-        <dd className="min-w-0 max-md:mb-2">
-          {editing ? (
-            <form noValidate className="flex flex-col gap-2" onSubmit={save} onKeyDown={onFormKeyDown}>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  aria-label="닉네임"
-                  aria-describedby={tooLong ? `${hintId} ${errorId}` : hintId}
-                  aria-invalid={tooLong ? true : undefined}
-                  className="ui-field min-w-0 flex-1 phone:min-h-[var(--touch-min)]"
-                  value={draft}
-                  autoFocus
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => setDraft(event.target.value)}
-                />
-                <button type="submit" className={`btn-primary btn-sm ${ACTION_TOUCH}`}>저장</button>
-                <button type="button" className={`btn btn-sm ${ACTION_TOUCH}`} onClick={cancelEdit}>취소</button>
-              </div>
-              <p id={hintId} className="text-s text-text-2">최대 {MAX_DISPLAY_NAME}자 · 비우고 저장하면 직접 정한 이름이 지워집니다</p>
-              {tooLong && (
-                <p id={errorId} role="alert" className="text-s text-danger">
-                  직접 정하는 닉네임은 최대 {tooLong.max}자까지입니다 (현재 {tooLong.length}자)
-                </p>
-              )}
-            </form>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={view.kind === "empty" ? "text-text-2 break-words" : "min-w-0 break-words"}>{view.display}</span>
-                <button ref={editButton} type="button" className={`btn-ghost btn-sm ${ACTION_TOUCH}`} onClick={startEdit}>{view.actionLabel}</button>
-              </div>
-              {view.kind === "custom_over_provider" && (
-                <div className="text-s mt-1 flex flex-wrap items-center gap-2 text-text-2">
-                  <span className="min-w-0 break-words">{view.providerNote.text}</span>
-                  <button type="button" className={`btn-ghost btn-sm ${ACTION_TOUCH}`} onClick={revert}>{view.providerNote.revertLabel}</button>
-                </div>
-              )}
-            </>
+    <section aria-label="내 정보" className="acct-who">
+      <span aria-hidden="true" className="acct-who-face"><UserIcon size={28} /></span>
+      {editing ? (
+        <form noValidate className="acct-who-form" onSubmit={save} onKeyDown={onFormKeyDown}>
+          <div className="acct-who-edit">
+            <input
+              ref={inputRef}
+              type="text"
+              aria-label="닉네임"
+              aria-describedby={tooLong ? `${hintId} ${errorId}` : hintId}
+              aria-invalid={tooLong ? true : undefined}
+              className="ui-field"
+              value={draft}
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <button type="submit" className="btn-primary">저장</button>
+            <button type="button" className="btn" onClick={cancelEdit}>취소</button>
+          </div>
+          <p id={hintId} className="acct-who-sub">최대 {MAX_DISPLAY_NAME}자 · 비우고 저장하면 직접 정한 이름이 지워집니다</p>
+          {tooLong && (
+            <p id={errorId} role="alert" className="acct-who-error">
+              직접 정하는 닉네임은 최대 {tooLong.max}자까지입니다 (현재 {tooLong.length}자)
+            </p>
           )}
-        </dd>
-        {profile !== null && profile.email !== null && (
-          <>
-            <dt className="text-text-2">이메일</dt>
-            <dd className="min-w-0 break-all max-md:mb-2">{profile.email}</dd>
-          </>
-        )}
-        <dt className="text-text-2">로그인 제공자</dt>
-        <dd className="max-md:mb-2">{PROVIDER_NAME[provider]}</dd>
-      </dl>
+        </form>
+      ) : (
+        <>
+          <div className="acct-who-text">
+            <b>{view.display}</b>
+            <small>{signInLine}</small>
+            {profile?.email != null && <small className="acct-who-email">{profile.email}</small>}
+            {view.kind === "custom_over_provider" && (
+              <small className="acct-who-note">
+                <span>{view.providerNote.text}</span>
+                <button type="button" className="btn-ghost btn-sm" onClick={revert}>{view.providerNote.revertLabel}</button>
+              </small>
+            )}
+          </div>
+          <button ref={editButton} type="button" className="btn" onClick={startEdit}>
+            닉네임 {view.actionLabel}
+          </button>
+        </>
+      )}
     </section>
   );
 }

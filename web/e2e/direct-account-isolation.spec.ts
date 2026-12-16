@@ -36,7 +36,7 @@ async function routeSessionAccount(
 async function logoutViaMenu(page: Page): Promise<void> {
   await accountMenuButton(page).click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "로그아웃" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "로그아웃 확인" });
+  const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "로그아웃" }).click();
   await expect(page.getByTestId("landing")).toBeVisible();

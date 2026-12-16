@@ -119,17 +119,20 @@ test("공개 계정 메뉴에서 로그아웃 POST 및 확인 입력 후 계정 
   });
 
   const { client } = renderWithProviders(<PublicSystemSettings place={{ at: "menu", menu: "account" }} />);
-  expect(screen.getByText("Google")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "내 정보" }).textContent).toContain("Google로 로그인");
   expect(screen.getByRole("link", { name: "이용약관" }).getAttribute("href")).toBe("/terms.html");
   expect(screen.getByRole("link", { name: "개인정보처리방침" }).getAttribute("href")).toBe("/privacy.html");
 
-  fireEvent.click(screen.getByRole("button", { name: "계정 삭제" }));
-  const confirm = screen.getByRole("region", { name: "계정 삭제" });
+  fireEvent.click(screen.getByRole("button", { name: "계정 삭제…" }));
+  const confirm = screen.getByRole("alertdialog", { name: "계정을 삭제할까요?" });
   expect(confirm.textContent).toContain("계정 서버에 있는 이 계정과 올려 둔 셋업을 지웁니다");
   expect(api.callsTo("DELETE", "/v1/account")).toHaveLength(0);
+  const deleteButton = within(confirm).getByRole<HTMLButtonElement>("button", { name: "계정 삭제" });
+  expect(deleteButton.disabled).toBe(true);
 
   fireEvent.change(confirm.querySelector("input")!, { target: { value: "계정 삭제" } });
-  fireEvent.click(screen.getByRole("button", { name: "계정 삭제 실행" }));
+  expect(deleteButton.disabled).toBe(false);
+  fireEvent.click(deleteButton);
   await waitFor(() => expect(api.callsTo("DELETE", "/v1/account")).toHaveLength(1));
   expect(api.callsTo("DELETE", "/v1/account")[0]!.headers.get("content-type")).toContain("application/json");
   expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
@@ -144,12 +147,36 @@ test("공개 계정 메뉴에서 로그아웃 POST 및 확인 입력 후 계정 
     },
   });
   fireEvent.click(await screen.findByRole("button", { name: "로그아웃" }));
-  const logoutConfirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  const logoutConfirm = screen.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   expect(api.callsTo("POST", "/v1/session/logout")).toHaveLength(0);
   fireEvent.click(within(logoutConfirm).getByRole("button", { name: "로그아웃" }));
   await waitFor(() => expect(api.callsTo("POST", "/v1/session/logout")).toHaveLength(1));
   expect(api.callsTo("POST", "/v1/session/logout")[0]!.headers.get("content-type")).toContain("application/json");
   expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
+  client.clear();
+});
+
+test("로그아웃·계정 삭제 확인창을 열고 닫아도 뒤의 두 단추는 같은 자리에 그대로 있다", () => {
+  stubFetch(() => ({ body: {} }));
+  const { client } = renderWithProviders(<PublicSystemSettings place={{ at: "menu", menu: "account" }} />);
+  const logout = screen.getByRole("button", { name: "로그아웃" });
+  const remove = screen.getByRole("button", { name: "계정 삭제…" });
+
+  fireEvent.click(logout);
+  expect(screen.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" })).toBeTruthy();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(logout.isConnected && remove.isConnected).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "취소" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "로그아웃" })).toBe(logout);
+  expect(document.activeElement).toBe(logout);
+
+  fireEvent.click(remove);
+  expect(screen.getByRole("alertdialog", { name: "계정을 삭제할까요?" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "취소" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "계정 삭제…" })).toBe(remove);
+  expect(document.activeElement).toBe(remove);
   client.clear();
 });
 
