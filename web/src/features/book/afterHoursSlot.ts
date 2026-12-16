@@ -3,7 +3,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDay, kstIsoDateOf } from "../../lib/kst";
 import { secondOfKstDay } from "../../lib/marketSession";
 import { type AfterHoursState } from "./bookModel";
-import { type AfterHoursTotals, AFTER_HOURS_CLOSES, afterHoursSessionAt } from "./sessionWindows";
+import { type AfterHoursTotals, AFTER_HOURS_CLOSES, afterHoursClockSession } from "./sessionWindows";
 
 export interface AfterHoursSlot {
   readonly session: AfterHoursSession;
@@ -31,7 +31,7 @@ export const AFTER_HOURS_SESSION_LABEL: Readonly<Record<AfterHoursSession, strin
 export const slotDate = (slot: AfterHoursSlot): string => kstIsoDateOf(slot.day).replaceAll("-", "");
 
 export function slotOfTime(time: UnixSeconds): AfterHoursSlot | null {
-  const session = afterHoursSessionAt(time);
+  const session = afterHoursClockSession(time);
   return session === null ? null : { session, day: kstDay(time) };
 }
 

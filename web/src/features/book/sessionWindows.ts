@@ -40,13 +40,14 @@ function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number
   return index < 0 ? null : index;
 }
 
-export function afterHoursSessionAt(time: UnixSeconds): AfterHoursSession | null {
-  if (!isMarketOpen(time)) return null;
+export function afterHoursClockSession(time: UnixSeconds): AfterHoursSession | null {
   const second = secondOfDay(time);
   if (second >= AFTER_HOURS_CLOSES.pre.from && second < AFTER_HOURS_CLOSES.pre.until) return "pre";
   if (second >= AFTER_HOURS_CLOSES.post.from && second < AFTER_HOURS_CLOSES.post.until) return "post";
   return null;
 }
+
+export const afterHoursSessionAt = (time: UnixSeconds): AfterHoursSession | null => (isMarketOpen(time) ? afterHoursClockSession(time) : null);
 
 export const CLOSING_BOOK_NOTE = "15:30 마감 호가";
 

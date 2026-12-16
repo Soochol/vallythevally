@@ -47,6 +47,13 @@ describe("afterHoursCache", () => {
     expect(readAfterHours("005930", "pre")).toBeNull();
   });
 
+  it("휴일 개장일이 주말이어도 그날 구간 안의 값은 저장된다", () => {
+    const saturday = { t: at("2026-11-21", "08:36:00"), askQty: 4, bidQty: 5 };
+    recordAfterHours("069500", saturday);
+    clearMemoryOnly();
+    expect(readAfterHours("069500", "pre")).toEqual(saturday);
+  });
+
   it("더 이른 값으로 덮지 않고 0 대 0도 적는다", () => {
     recordAfterHours("069500", { t: at("2026-11-18", "08:40:30"), askQty: 100, bidQty: 5 });
     recordAfterHours("069500", { t: at("2026-11-18", "08:35:00"), askQty: 1, bidQty: 1 });

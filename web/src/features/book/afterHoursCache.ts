@@ -1,7 +1,7 @@
 import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { deviceStorage } from "../../lib/deviceStorage";
-import { type AfterHoursTotals, afterHoursSessionAt } from "./sessionWindows";
+import { type AfterHoursTotals, afterHoursClockSession } from "./sessionWindows";
 
 const STORAGE_KEY = "tikk.afterHours.v1";
 const MAX_ENTRIES = 64;
@@ -21,7 +21,7 @@ function parseTotals(raw: unknown, session: AfterHoursSession): AfterHoursTotals
   const askQty = Reflect.get(raw, "askQty");
   const bidQty = Reflect.get(raw, "bidQty");
   if (!isCount(t) || !isCount(askQty) || !isCount(bidQty)) return null;
-  return afterHoursSessionAt(t) === session ? { t, askQty, bidQty } : null;
+  return afterHoursClockSession(t) === session ? { t, askQty, bidQty } : null;
 }
 
 function parseSessions(raw: unknown): StoredSessions | null {
@@ -63,7 +63,7 @@ function writeStorage(): void {
 }
 
 export function recordAfterHours(code: SymbolCode, totals: AfterHoursTotals): void {
-  const session = afterHoursSessionAt(totals.t);
+  const session = afterHoursClockSession(totals.t);
   if (session === null) return;
   if (!loaded) readStorage();
   const existing = memory.get(code);

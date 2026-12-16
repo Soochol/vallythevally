@@ -82,6 +82,14 @@ describe("afterHoursValue", () => {
     expect(afterHoursValue(pre, { ...none, stored: { t: at("2026-11-18", "10:00:00"), askQty: 1, bidQty: 2 } })).toBeNull();
   });
 
+  it("휴일 개장일이 주말이어도 그날 구간 안의 값은 후보다", () => {
+    const saturdayPre = { slot: slot("pre", "2026-11-21"), live: true };
+    const totals = { t: at("2026-11-21", "08:36:00"), askQty: 4, bidQty: 5 };
+    expect(afterHoursValue(saturdayPre, { feed: live(totals.t, 4, 5), stored: null, served: null })).toEqual(totals);
+    expect(afterHoursValue(saturdayPre, { ...none, stored: totals })).toEqual(totals);
+    expect(afterHoursValue(saturdayPre, { ...none, served: totals })).toEqual(totals);
+  });
+
   it("조회 스냅샷 값은 진행 중인 구간에서 다른 후보가 없을 때만 쓴다", () => {
     const state = snapshot(at("2026-11-18", "08:35:00"), 5_000, 0);
     expect(afterHoursValue(preLive, { ...none, feed: state })).toEqual(state.totals);

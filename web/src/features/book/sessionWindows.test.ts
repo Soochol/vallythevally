@@ -179,6 +179,11 @@ test.each([
   expect(afterHoursSessionAt(at(WEDNESDAY, clock))).toBe(session);
 });
 
+test("주말에는 휴대폰 시간외 잔량이 보이지 않는다", () => {
+  const saturday = totalsAt(SATURDAY, "08:35:00");
+  expect(visibleAfterHours(saturday, saturday.t, "combined", false)).toBeNull();
+});
+
 test("주말에는 시간외 구간이 없다", () => {
   expect(afterHoursSessionAt(at(SATURDAY, "08:35:00"))).toBeNull();
 });
