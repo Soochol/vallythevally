@@ -232,6 +232,22 @@ function collapseMinuteWindows(minutes: readonly number[]): ReplayWindow[] {
   return windows;
 }
 
+function withMeasuredGaps(minuteWindows: readonly ReplayWindow[], gapsMs: readonly (readonly [number, number])[]): ReplayWindow[] {
+  const sorted = [...minuteWindows, ...gapsMs.map(([from, to]) => ({ startSec: from / 1_000, endSec: to / 1_000 }))]
+    .filter((window) => window.endSec > window.startSec)
+    .sort((a, b) => a.startSec - b.startSec);
+  const merged: ReplayWindow[] = [];
+  for (const window of sorted) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && window.startSec <= last.endSec) {
+      merged[merged.length - 1] = { startSec: last.startSec, endSec: Math.max(last.endSec, window.endSec) };
+    } else {
+      merged.push(window);
+    }
+  }
+  return merged;
+}
+
 export interface BuildSessionInput {
   readonly day: BookReplayDay;
   readonly bars1m: readonly Bar[];
@@ -690,7 +706,7 @@ export function buildReplaySessionFromMeta(input: BuildSessionFromMetaInput): Re
     frames: [],
     minutes,
     spans: meta.spans,
-    gapWindows: collapseMinuteWindows(gapMinutes),
+    gapWindows: withMeasuredGaps(collapseMinuteWindows(gapMinutes), meta.gapsMs),
     singlePriceWindows: collapseMinuteWindows(singlePriceMinutes),
   };
 }

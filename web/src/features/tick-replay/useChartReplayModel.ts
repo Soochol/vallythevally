@@ -12,7 +12,7 @@ import { kstMidnightUnix } from "../../replay/replayModel";
 import { type GroupReplay, type ReplayScopeKey, useReplayStore } from "../../stores/replay";
 import { kstDateOf, type ReplayGap } from "../book-replay/replay";
 import {
-  gapAt,
+  replayGapAt,
   secAtRatio,
   type SecondRange,
   timelineRange,
@@ -80,7 +80,7 @@ export interface ChartReplayModel {
   pickRatio(ratio: number): void;
 }
 
-const EXPLORE_HINT = "봉이나 막대를 누르세요";
+const EXPLORE_HINT = "시각을 고르세요";
 
 export function useChartReplayModel(key: ReplayScopeKey): ChartReplayModel | null {
   const replay = useReplayStore((s) => s.replays.get(key) ?? null);
@@ -102,7 +102,7 @@ export function useChartReplayModel(key: ReplayScopeKey): ChartReplayModel | nul
     : pointed !== null
       ? pointed.bar.end - 1 - day.dayStartUnix
       : null;
-  const gap = currentSec === null ? null : gapAt(day.meta, currentSec);
+  const gap = currentSec === null ? null : replayGapAt(day.meta, currentSec, tick !== null);
   const playing = tick?.control.playing ?? false;
   const dayStartUnix = day.dayStartUnix;
   const date = day.date;

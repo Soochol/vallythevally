@@ -321,6 +321,37 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     view.client.clear();
   });
 
+  test("ExploreReplayHost는 재생할 수 없는 끊긴 시각에서는 Space를 삼키지 않는다", async () => {
+    stubReplayApis([[540, 544], [550, 560]]);
+    const chart = prepareWorkspaceLayout();
+    const key = keyOfCell(chart.id);
+    useReplayStore.getState().open(key, chart.id, SYMBOL);
+    const gapBarStart = BAR_START + 5 * 60;
+    useReplayStore.getState().point(key, {
+      symbol: SYMBOL,
+      bar: { start: gapBarStart, end: gapBarStart + 60, period: "1m" },
+      close: 71_000,
+    });
+    useSelectionStore.setState({ activeCell: chart.id });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div role="toolbar" data-testid="explore-toolbar" tabIndex={-1} />
+      </>,
+    );
+    await waitFor(() => {
+      const queries = view.client.getQueryCache().getAll();
+      expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("meta"))).toBe(true);
+    });
+
+    expect(fireEvent.keyDown(screen.getByTestId("explore-toolbar"), { key: " " })).toBe(true);
+    expect(tickReplayStateOf().kind).toBe("idle");
+
+    view.unmount();
+    view.client.clear();
+  });
+
   test("M과 위·아래 화살표는 탐색·틱 복기 모두에서 방식과 배속을 바꾸고 window 버블 단축키보다 먼저 처리된다", async () => {
     stubReplayApis();
     const chart = prepareWorkspaceLayout();

@@ -319,6 +319,16 @@ describe("tick-replay projections", () => {
     });
   });
 
+  test("tick 1분이 안 되는 끊김도 그 분을 끊긴 구간으로 준다", () => {
+    const shortGapSession: ReplaySession = { ...SESSION, gapWindows: [{ startSec: 570 * 60 + 10, endSec: 570 * 60 + 40 }] };
+    const gapSecond = 570 * 60 + 20;
+    const view = projectTickReplayBook(
+      makeActive({ session: shortGapSession, control: { ...makeActive().control, activeSecond: gapSecond } }),
+      makeFrame({ inGap: true, cursorMs: gapSecond * 1_000 }),
+    );
+    expect(view).toMatchObject({ kind: "none", reason: REPLAY_REASON.gap, gap: { startMinute: 570, endMinute: 570 } });
+  });
+
   test("tick 끊김 창을 모르면 끊긴 구간 범위 없이 시각만 준다", () => {
     const view = projectTickReplayBook(makeActive(), makeFrame({ inGap: true }));
     expect(view).toEqual({ kind: "none", reason: REPLAY_REASON.gap, at: DAY_START + 540 * 60 + 10 });

@@ -68,7 +68,7 @@ test("차트 머리 버튼이 36px 막대를 켜고 탐색·틱 재생·배속 �
   const bar = chartReplayBar(page);
   await expect(bar).toHaveAttribute("data-mode", "explore");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("chart-replay-hint")).toHaveText("봉이나 막대를 누르세요");
+  await expect(page.getByTestId("chart-replay-hint")).toHaveText("시각을 고르세요");
   await expect(bar.getByTestId("tick-replay-play")).toBeDisabled();
   await expect(bar.getByTestId("tick-replay-step-prev")).toBeDisabled();
   await expect(bar.getByTestId("tick-replay-step-next")).toBeDisabled();

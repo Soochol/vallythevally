@@ -1173,7 +1173,7 @@ test("통합 복기 탐색 중 막대의 높이·재생 버튼 위치·시각 �
   await replayToggle(page).click();
   await expect(bar).toHaveAttribute("data-mode", "explore");
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("chart-replay-hint")).toHaveText("봉이나 막대를 누르세요");
+  await expect(page.getByTestId("chart-replay-hint")).toHaveText("시각을 고르세요");
   await expect(playBtn).toBeDisabled();
   await expect(bar.getByTestId("tick-replay-step-prev")).toBeDisabled();
   await expect(bar.getByTestId("tick-replay-step-next")).toBeDisabled();

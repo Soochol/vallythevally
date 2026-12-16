@@ -55,7 +55,7 @@ function cursorAt(active: ActiveTickReplayState, frame: ReplayEngineFrame | null
 function gapAround(session: ReplaySession | null, second: number): ReplayGap | undefined {
   const window = session?.gapWindows.find((candidate) => second >= candidate.startSec && second < candidate.endSec);
   if (window === undefined) return undefined;
-  return { startMinute: window.startSec / SECONDS_PER_MINUTE, endMinute: window.endSec / SECONDS_PER_MINUTE - 1 };
+  return { startMinute: Math.floor(window.startSec / SECONDS_PER_MINUTE), endMinute: Math.ceil(window.endSec / SECONDS_PER_MINUTE) - 1 };
 }
 
 function timedNone(unavailable: UnavailableReplay, active: ActiveTickReplayState, frame: ReplayEngineFrame | null): ReplayView {

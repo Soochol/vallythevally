@@ -29,7 +29,7 @@ import { useReplayData } from "../replay-core/useReplayData";
 import { useIsPhoneSurface } from "../surface/surfacePort";
 import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
 import { planPhoneReplayLifetime, planReplayLifetime, scopeKeyOfChart } from "./scope";
-import { gapAt } from "./replayTimeline";
+import { replayGapAt } from "./replayTimeline";
 import { useChartReplayModel } from "./useChartReplayModel";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
@@ -290,9 +290,7 @@ function ChartSpaceAction({ replayKey, startRef }: { readonly replayKey: ReplayS
   const model = useChartReplayModel(replayKey);
   const canPlay = model?.canPlay ?? false;
   const play = model?.play;
-  const action = () => {
-    if (canPlay && play !== undefined) play();
-  };
+  const action = canPlay && play !== undefined ? play : null;
   startRef.current = action;
   useEffect(() => () => {
     if (startRef.current === action) startRef.current = null;
@@ -348,7 +346,7 @@ function ReplayKeyboard() {
           if (engine === null) return;
           event.preventDefault();
           const meta = queryClient.getQueryData<BookReplayMeta>(bookReplayMetaKey(replay.symbol, target.date));
-          if (control.playing || gapAt(meta, control.activeSecond) === null) engine.togglePlay();
+          if (control.playing || replayGapAt(meta, control.activeSecond, true) === null) engine.togglePlay();
           return;
         }
         const act = spaceStartRef.current;

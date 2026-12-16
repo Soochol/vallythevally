@@ -135,6 +135,25 @@ describe("replayModel", () => {
     expect(formatReplayClock(32_410.5, true)).toBe("09:00:10.500");
   });
 
+  it("1분이 안 되는 수집 끊김도 세션 끊김 창에 들어가고 분 단위 끊김과 이어지면 합쳐진다", () => {
+    const meta: BookReplayMeta = {
+      symbol: "005930",
+      date: DATE,
+      coverage: "collected",
+      resolution: "tick",
+      spanMinutes: 5,
+      covered: [[540, 541], [543, 560]],
+      gapsMs: [[(550 * 60 + 10) * 1_000, (550 * 60 + 40) * 1_000], [(541 * 60 + 50) * 1_000, (542 * 60 + 30) * 1_000]],
+      spans: [],
+      minutes: [],
+    };
+    const session = buildReplaySessionFromMeta({ meta, bars1m: [], quoteTotals: [], programPoints: [], previousClose: 70_000, symbolKind: "common" });
+    expect(session.gapWindows).toEqual([
+      { startSec: 541 * 60 + 50, endSec: 543 * 60 },
+      { startSec: 550 * 60 + 10, endSec: 550 * 60 + 40 },
+    ]);
+  });
+
   it("NXT 08:00~20:00 및 장전 스팬을 세션 범위로 반영하고 데이터가 없으면 08:00으로 폴백한다", () => {
     const nxtMeta: BookReplayMeta = {
       symbol: "005930",

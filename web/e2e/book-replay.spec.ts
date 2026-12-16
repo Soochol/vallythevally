@@ -161,7 +161,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await replayToggle(page).click();
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(exploreToolbar(page)).toHaveAttribute("data-mode", "explore");
-  await expect(page.getByTestId("chart-replay-hint")).toHaveText("봉이나 막대를 누르세요");
+  await expect(page.getByTestId("chart-replay-hint")).toHaveText("시각을 고르세요");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
   expect(replayRequests).toBe(0);

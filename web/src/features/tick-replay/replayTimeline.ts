@@ -1,5 +1,5 @@
 import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
-import type { ReplayGap } from "../book-replay/replay";
+import { type ReplayGap, uncoveredGapAt } from "../book-replay/replay";
 import { PREMARKET_START_MIN, REGULAR_END_MIN, REGULAR_START_MIN } from "../../replay/replayModel";
 
 export interface SecondRange {
@@ -55,13 +55,18 @@ export function gapRanges(meta: ReplayMetaShape | undefined): readonly SecondRan
   return merged;
 }
 
+function gapRangeAt(ranges: readonly SecondRange[], sec: number): SecondRange | null {
+  return ranges.find((range) => sec >= range.startSec && sec < range.endSec) ?? null;
+}
+
 export function gapAt(meta: ReplayMetaShape | undefined, sec: number): ReplayGap | null {
-  for (const range of gapRanges(meta)) {
-    if (sec >= range.startSec && sec < range.endSec) {
-      return { startMinute: Math.floor(range.startSec / 60), endMinute: Math.ceil(range.endSec / 60) - 1 };
-    }
-  }
-  return null;
+  const range = gapRangeAt(gapRanges(meta), sec);
+  return range === null ? null : { startMinute: Math.floor(range.startSec / 60), endMinute: Math.ceil(range.endSec / 60) - 1 };
+}
+
+export function replayGapAt(meta: ReplayMetaShape | undefined, sec: number, tick: boolean): ReplayGap | null {
+  if (tick) return gapAt(meta, sec);
+  return meta === undefined ? null : uncoveredGapAt(meta.covered, Math.floor(sec / 60));
 }
 
 export function volumeMinutes(meta: ReplayMetaShape | undefined, range: SecondRange, throughSec: number | null): readonly TimelineMinute[] {

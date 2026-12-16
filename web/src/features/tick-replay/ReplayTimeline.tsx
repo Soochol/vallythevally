@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { formatReplayClock } from "../../replay/replayModel";
-import { gapRanges, ratioAtSec, secAtRatio, volumeMinutes } from "./replayTimeline";
+import { gapRanges, ratioAtSec, replayGapAt, secAtRatio, volumeMinutes } from "./replayTimeline";
 import type { ChartReplayModel } from "./useChartReplayModel";
 
 const TICK_ARROW_SEC = 10;
@@ -122,7 +122,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
 
   const hoverSec = hover === null ? null : secAtRatio(hover.ratio, range);
   const hoverMinute = hoverSec === null ? null : Math.floor(hoverSec / 60);
-  const hoverGap = hoverSec === null ? null : gaps.find((gap) => hoverSec >= gap.startSec && hoverSec < gap.endSec) ?? null;
+  const hoverGap = hoverSec === null ? null : replayGapAt(day.meta, hoverSec, tick);
   const hoverVolume = hoverMinute === null || hoverGap !== null
     ? null
     : minutes.find((point) => point.minute === hoverMinute)?.volume ?? null;
