@@ -8,7 +8,7 @@ import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 import type { SubscribableHub } from "./client";
 import { indexBaseCenti } from "./hub";
-import type { HubEvent, QuoteTier } from "./protocol";
+import type { HubEvent, QuoteTier, StreamRef } from "./protocol";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { browserRouterDeps, directQuoteSource, type DirectEngine, type RouterDeps } from "./router";
 import { WANT_PRIORITY } from "./seats";
@@ -71,7 +71,6 @@ type WatchSlot = IndexSlot | StockSlot;
 export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: PublicWatchRouteOptions): WatchRoute {
   const reportedHub = hub === null ? null : reportRelayLimits(hub);
   const directSource = direct !== null ? directQuoteSource(direct, reportedHub, deps) : null;
-  const directIndexSource = direct !== null ? directQuoteSource(direct, null, deps) : null;
   const slots = new Map<SymbolCode, WatchSlot>();
   const limitedSet = new Set<SymbolCode>();
   let currentVenue: Venue = "combined";
@@ -107,25 +106,31 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     }
   };
 
-  const attachSlot = (
-    slot: WatchSlot,
-    open: (handler: (event: HubEvent) => void) => (() => void) | null,
-    onFrame: (event: Extract<HubEvent, { type: "frame" }>) => void,
-  ): void => {
+  const subscribe = (ref: StreamRef, handler: (event: HubEvent) => void, tier?: QuoteTier): (() => void) | null => {
+    const options = tier === undefined ? undefined : { tier };
+    if (directSource !== null && tier !== "heatmap") return directSource.subscribe(ref, handler, { ...options, priority: WANT_PRIORITY.watch });
+    return reportedHub === null ? null : reportedHub.subscribe(ref, handler, options);
+  };
+
+  const attachSlot = (slot: WatchSlot, ref: StreamRef, onFrame: (event: Extract<HubEvent, { type: "frame" }>) => void, tier?: QuoteTier): void => {
     let syncRejected = false;
     let inSubscribe = true;
-    const stop = open((event) => {
-      if (event.type === "rejected") {
-        if (inSubscribe) syncRejected = true;
-        markLimited(slot.code, true);
-        return;
-      }
-      if (event.type === "subscribed") {
-        markLimited(slot.code, false);
-        return;
-      }
-      if (event.type === "frame") onFrame(event);
-    });
+    const stop = subscribe(
+      ref,
+      (event) => {
+        if (event.type === "rejected") {
+          if (inSubscribe) syncRejected = true;
+          markLimited(slot.code, true);
+          return;
+        }
+        if (event.type === "subscribed") {
+          markLimited(slot.code, false);
+          return;
+        }
+        if (event.type === "frame") onFrame(event);
+      },
+      tier,
+    );
     inSubscribe = false;
     if (stop === null) {
       markLimited(slot.code, true);
@@ -136,11 +141,10 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
   };
 
   const openIndex = (slot: IndexSlot): void => {
-    const ref = { channel: "index" as const, venue: "combined" as const, symbol: slot.code };
     let baseCenti: number | undefined;
     let baseDay: number | null = null;
 
-    const handleFrame = (event: Extract<HubEvent, { type: "frame" }>): void => {
+    attachSlot(slot, { channel: "index", venue: "combined", symbol: slot.code }, (event) => {
       if (event.frame.body.channel !== "index") return;
       markLimited(slot.code, false);
       const data = event.frame.body.data;
@@ -153,79 +157,21 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       if (resolvedBase === null) return;
       baseCenti = resolvedBase;
       emitQuote(indexQuote(slot.code, data, baseCenti));
-    };
-
-    const openDirectIndex = (): void =>
-      attachSlot(
-        slot,
-        (handler) => (directIndexSource === null ? null : directIndexSource.subscribe(ref, handler, { priority: WANT_PRIORITY.watch })),
-        handleFrame,
-      );
-
-    if (reportedHub === null) {
-      openDirectIndex();
-      return;
-    }
-
-    let hubStop: (() => void) | null = null;
-    let hubClosed = false;
-    let fellBack = false;
-    const stopHub = (): void => {
-      if (hubClosed) return;
-      hubClosed = true;
-      hubStop?.();
-      hubStop = null;
-    };
-
-    hubStop = reportedHub.subscribe(ref, (event) => {
-      if (hubClosed) return;
-      if (event.type === "rejected") {
-        if (directIndexSource !== null) {
-          fellBack = true;
-          stopHub();
-          openDirectIndex();
-          return;
-        }
-        markLimited(slot.code, true);
-        return;
-      }
-      if (event.type === "subscribed") {
-        markLimited(slot.code, false);
-        return;
-      }
-      if (event.type === "frame") handleFrame(event);
     });
-
-    if (fellBack) {
-      hubStop();
-      hubStop = null;
-      return;
-    }
-    slot.stop = stopHub;
-  };
-
-  const subscribeStock = (slot: StockSlot, handler: (event: HubEvent) => void): (() => void) | null => {
-    const ref = { channel: "quote" as const, venue: slot.venue, symbol: slot.code };
-    if (slot.tier === "heatmap") {
-      return reportedHub === null ? null : reportedHub.subscribe(ref, handler, { tier: "heatmap" });
-    }
-    if (directSource !== null) {
-      return directSource.subscribe(ref, handler, { priority: WANT_PRIORITY.watch, tier: slot.tier });
-    }
-    return reportedHub === null ? null : reportedHub.subscribe(ref, handler, { tier: slot.tier });
   };
 
   const openStock = (slot: StockSlot): void => {
     const subscribedVenue = slot.venue;
     attachSlot(
       slot,
-      (handler) => subscribeStock(slot, handler),
+      { channel: "quote", venue: subscribedVenue, symbol: slot.code },
       (event) => {
         if (event.frame.body.channel !== "quote") return;
         if (event.frame.venue !== subscribedVenue || event.frame.venue !== currentVenue) return;
         markLimited(slot.code, false);
         emitQuote(stockQuote(slot.code, event.frame.body.data, event.frame.venue), event.frame.venue);
       },
+      slot.tier,
     );
   };
 
