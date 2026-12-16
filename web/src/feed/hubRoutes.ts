@@ -364,7 +364,7 @@ const MINUTE_PERIODS: Readonly<Partial<Record<Period, number>>> = { "1m": 1, "3m
 
 export const periodMinutes = (period: Period): number | null => MINUTE_PERIODS[period] ?? null;
 
-const bucketOf = (startMs: number, minutes: number): number => startMs - (startMs % (minutes * 60_000));
+export const bucketOf = (startMs: number, minutes: number): number => startMs - (startMs % (minutes * 60_000));
 
 export interface MinuteApplyResult {
   readonly change: MinuteChange;
