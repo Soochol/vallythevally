@@ -1,4 +1,5 @@
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
+import type { Quote } from "../../api/generated/Quote";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
@@ -37,17 +38,26 @@ export function atLivePrice(holding: TradingHolding | null, lastPrice: number | 
   };
 }
 
-function liveWatchPrice(watch: WatchQuote): number | null {
+export function liveWatchQuote(watch: WatchQuote): Quote | null {
   if (watch.limited || watch.stale || watch.quote === undefined || watch.quote.source === "expected") return null;
-  return watch.quote.price;
+  return watch.quote;
 }
 
 export function atWatchQuote(holding: TradingHolding, watch: WatchQuote): TradingHolding {
-  return atLivePrice(holding, liveWatchPrice(watch)) ?? holding;
+  const quote = liveWatchQuote(watch);
+  return atLivePrice(holding, quote === null ? null : quote.price) ?? holding;
 }
 
 export function profitTone(profit: number): "up" | "down" | undefined {
   return profit > 0 ? "up" : profit < 0 ? "down" : undefined;
+}
+
+export function percentTone(pct: number | null): "up" | "down" | undefined {
+  return pct === null ? undefined : profitTone(Math.round(pct * 100));
+}
+
+export function percentText(pct: number | null): string {
+  return pct === null ? "-" : formatPercent(pct);
 }
 
 export function signedWonText(won: number): string {
