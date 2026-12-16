@@ -561,7 +561,15 @@ fn program_and_brokers_are_stock_rows_and_other_items_make_nothing() {
     assert_eq!((state.sells.len(), state.sells[0].code.as_str(), state.foreign_net, state.foreign_change), (1, "001", Some(1_200), Some(-3)));
     assert_eq!(state.at_ms, received.unix() * 1000);
     assert!(to_market_data(&RealItem::AuctionOnly, received).is_empty());
-    assert!(to_market_data(&one("0E", "005930_AL", json!({"21": "093001"})).unwrap(), received).is_empty());
+}
+
+#[test]
+fn an_after_hours_item_becomes_the_totals_stamped_with_its_own_quote_time() {
+    let received = at("20261204", 8, 35, 14);
+    let item = one("0E", "005930_AL", json!({"21": "083512", "131": "13770", "135": "0"})).unwrap();
+    let data = to_market_data(&item, received);
+    let [MarketData::AfterHours { symbol, state }] = data.as_slice() else { panic!("{data:?}") };
+    assert_eq!((symbol.as_str(), state.at_ms, state.total_ask, state.total_bid), ("005930", at("20261204", 8, 35, 12).unix() * 1000, 13_770, 0));
 }
 
 #[test]

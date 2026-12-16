@@ -193,7 +193,7 @@
   .od-preset { flex:1 1 auto; min-width:0; padding:0 var(--size-2); }
   .od-footer .mw-footer-side { gap:var(--size-3); }
   .od-footer .mw-footer-side b { font-size:var(--fs-xs); }
-  .od-footer .mw-strip-clock { display:none; }
+  .od-footer :is(.mw-strip-clock-lead, .mw-strip-clock-sec) { display:none; }
 }
 @container od (width < 320px) {
   .od-qty-input { min-width:var(--size-42); max-width:var(--size-54); }

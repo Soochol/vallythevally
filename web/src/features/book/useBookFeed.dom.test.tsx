@@ -421,9 +421,9 @@ test("useBookFeed는 한가할 때 첫 호가를 rAF 대기 없이 반영하고 
 });
 
 test.each([
-  ["feed_book", (sub: string) => ({ type: "feed_book" as const, sub, book: makeLive(70_000, 145, 245, 10) })],
-  ["feed_after_hours", (sub: string) => ({ type: "feed_after_hours" as const, sub, totals: { t: 11, askQty: 40, bidQty: 50 } })],
-])("원천 교대 중 끊김 뒤에 %s가 다시 오면 연결됨으로 되돌린다", async (_type, resumed) => {
+  ["feed_book", (sub: string) => ({ type: "feed_book" as const, sub, book: makeLive(70_000, 145, 245, 10) }), true],
+  ["feed_after_hours", (sub: string) => ({ type: "feed_after_hours" as const, sub, totals: { t: 11, askQty: 40, bidQty: 50 } }), false],
+])("원천 교대 중 끊김 뒤 %s 프레임이 오면 연결 표시가 호가 프레임만 복귀시킨다", async (_type, resumed, reconnects) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
   const socket = installMockWebSocket(marketSocket);
@@ -453,7 +453,8 @@ test.each([
     socket.emit(resumed(sub));
     await flushFrame();
   });
-  expect(latest.connected).toBe(true);
+  expect(latest.connected).toBe(reconnects);
+  if (!reconnects) expect(latest.afterHours?.totals).toEqual({ t: 11, askQty: 40, bidQty: 50 });
 
   unmount();
   client.clear();

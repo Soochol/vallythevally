@@ -1462,6 +1462,116 @@ async fn keyless_users_read_the_hoga_store_and_the_hoga_archive() {
     assert_eq!(h.get("/api/book-replay/access").await.1["available"], true);
 }
 
+fn after_hours_flow_row(recv_s: i64, hhmmss: &str, ask: &str, bid: &str) -> shared_data::FlowRow {
+    shared_data::FlowRow { recv_ms: recv_s * 1000 + 250, values: vec![Some(hhmmss.to_owned()), Some(ask.to_owned()), Some(bid.to_owned())] }
+}
+
+fn write_after_hours_flow(dir: &Path, rows: &[shared_data::FlowRow]) {
+    write_after_hours_flow_of(dir, DAY, rows);
+}
+
+fn write_after_hours_flow_of(dir: &Path, date: &str, rows: &[shared_data::FlowRow]) {
+    let path = shared_data::flow_path(dir, date, "0E", "005930", "collect-01");
+    shared_data::FlowWriter::open(&path, shared_data::FlowDescription::new("0E", "005930", date, "collect-01", &[21, 131, 135])).unwrap().append(rows).unwrap();
+}
+
+fn after_hours_store_sql(recv_s: i64, hhmmss: &str, ask: i64, bid: i64) -> String {
+    format!("SELECT '005930_AL' AS symbol, {}::BIGINT AS recv_ms, '{hhmmss}' AS f21, {ask}::BIGINT AS f131, {bid}::BIGINT AS f135", recv_s * 1000 + 250)
+}
+
+fn write_after_hours_store(hoga: &Path, rows: &[String]) {
+    let folder = hoga.join("store").join(CLOSED);
+    let parquet = folder.join("0E").join("056.parquet");
+    std::fs::create_dir_all(parquet.parent().unwrap()).unwrap();
+    duckdb::Connection::open_in_memory().unwrap().execute_batch(&format!("SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)", rows.join(" UNION ALL "), parquet.display())).unwrap();
+    let complete = json!({
+        "format_version": 1,
+        "verify": {"passed": true, "buckets": 64},
+        "raw_files": {"collect-01/0900-000.jsonl.zst": 10},
+        "stocks": [{"code": "005930", "key": "collect-01", "registered": true, "received": true, "gaps": [], "handoff": null}],
+    });
+    std::fs::write(folder.join("complete.json"), complete.to_string()).unwrap();
+}
+
+#[tokio::test]
+async fn keyless_users_read_the_last_after_hours_totals_of_today_from_the_shared_folder() {
+    let h = Harness::start();
+    write_symbols(h.shared());
+    let day = |hour, minute, second| at(DAY, hour, minute).unix() + second;
+    write_after_hours_flow(
+        h.shared(),
+        &[
+            after_hours_flow_row(day(8, 29, 59), "082959", "9", "9"),
+            after_hours_flow_row(day(8, 35, 12), "083512", "13770", "0"),
+            after_hours_flow_row(day(8, 40, 59), "084059", "40", "0"),
+            after_hours_flow_row(day(8, 41, 0), "084100", "77", "77"),
+            after_hours_flow_row(day(15, 30, 5), "153005", "500", "600"),
+            after_hours_flow_row(day(15, 59, 0), "155900", "0", "0"),
+        ],
+    );
+    h.refresh().await;
+    let (status, pre) = h.get(&format!("/api/symbols/005930/after-hours?date={DAY}&session=pre")).await;
+    assert_eq!(status, 200, "{pre}");
+    assert_eq!(pre, json!({"symbol": "005930", "date": DAY, "session": "pre", "totals": {"t": day(8, 40, 0) + 59, "askQty": 40, "bidQty": 0}}));
+    let (status, post) = h.get(&format!("/api/symbols/005930/after-hours?date={DAY}&session=post")).await;
+    assert_eq!(status, 200, "{post}");
+    assert_eq!(post["totals"], json!({"t": day(15, 59, 0), "askQty": 0, "bidQty": 0}), "마지막이 0/0이어도 값이다");
+    let (status, none) = h.get(&format!("/api/symbols/000660/after-hours?date={DAY}&session=pre")).await;
+    assert_eq!((status, none["totals"].clone()), (200, json!(null)), "{none}");
+}
+
+#[tokio::test]
+async fn keyless_users_read_the_last_after_hours_totals_of_a_closed_day_from_the_hoga_store() {
+    let h = Harness::with(|dir| ReadsConfig { hoga_dir: Some(dir.join("hoga")), ..config(dir) }, None);
+    write_symbols(h.shared());
+    let day = |hour, minute, second| at(CLOSED, hour, minute).unix() + second;
+    write_after_hours_store(
+        &h.shared().join("hoga"),
+        &[
+            after_hours_store_sql(day(8, 35, 12), "083512", 13_770, 5),
+            after_hours_store_sql(day(8, 40, 30), "084030", 12, 34),
+            after_hours_store_sql(day(15, 40, 0), "154000", 0, 0),
+        ],
+    );
+    h.refresh().await;
+    let (status, pre) = h.get(&format!("/api/symbols/005930/after-hours?date={CLOSED}&session=pre")).await;
+    assert_eq!(status, 200, "{pre}");
+    assert_eq!(pre["totals"], json!({"t": day(8, 40, 0) + 30, "askQty": 12, "bidQty": 34}));
+    let (status, post) = h.get(&format!("/api/symbols/005930/after-hours?date={CLOSED}&session=post")).await;
+    assert_eq!((status, post["totals"].clone()), (200, json!({"t": day(15, 40, 0), "askQty": 0, "bidQty": 0})), "{post}");
+    let (status, other_day) = h.get("/api/symbols/005930/after-hours?date=20261105&session=pre").await;
+    assert_eq!((status, other_day["totals"].clone()), (200, json!(null)), "{other_day}");
+}
+
+#[tokio::test]
+async fn keyless_users_read_after_hours_totals_of_a_past_day_from_the_flow_until_its_store_exists() {
+    let h = Harness::with(|dir| ReadsConfig { hoga_dir: Some(dir.join("hoga")), ..config(dir) }, None);
+    write_symbols(h.shared());
+    let day = |hour, minute, second| at(CLOSED, hour, minute).unix() + second;
+    write_after_hours_flow_of(h.shared(), CLOSED, &[after_hours_flow_row(day(8, 35, 12), "083512", "13770", "5"), after_hours_flow_row(day(8, 40, 30), "084030", "12", "34")]);
+    h.refresh().await;
+    let (status, pre) = h.get(&format!("/api/symbols/005930/after-hours?date={CLOSED}&session=pre")).await;
+    assert_eq!((status, pre["totals"].clone()), (200, json!({"t": day(8, 40, 0) + 30, "askQty": 12, "bidQty": 34})), "{pre}");
+    let (status, post) = h.get(&format!("/api/symbols/005930/after-hours?date={CLOSED}&session=post")).await;
+    assert_eq!((status, post["totals"].clone()), (200, json!(null)), "{post}");
+}
+
+#[tokio::test]
+async fn the_after_hours_route_refuses_indexes_and_malformed_queries() {
+    let h = Harness::start();
+    write_symbols(h.shared());
+    h.refresh().await;
+    for path in [
+        format!("/api/symbols/IDX:001/after-hours?date={DAY}&session=pre"),
+        "/api/symbols/005930/after-hours?date=2026-11-09&session=pre".to_owned(),
+        "/api/symbols/005930/after-hours?session=pre".to_owned(),
+        format!("/api/symbols/005930/after-hours?date={DAY}&session=lunch"),
+        format!("/api/symbols/005930/after-hours?date={DAY}"),
+    ] {
+        assert_eq!(h.get(&path).await.0, 400, "{path}");
+    }
+}
+
 fn write_archive_snapshots(archive: &Path, date: &str, code: &str, ask_qty: i64) {
     let dir = archive.join(date).join(code).join("hogaplay");
     std::fs::create_dir_all(&dir).unwrap();

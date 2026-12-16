@@ -98,7 +98,7 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await expect.poll(() => hostSize(page, "book")).toEqual({ w: 218, h: 198 });
   expect(await shown(book.locator(".mw-box-layer"))).toBe(0);
   expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
-  expect(await shown(book.locator(".mw-strip-name"))).toBe(0);
+  expect(await shown(book.getByTestId("footer-clock"))).toBe(1);
   await expect(book.getByTestId("book-column-head")).toBeVisible();
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   expect(await shown(book.locator(".mw-lr[data-side=ask]:not([data-empty])"))).toBeGreaterThanOrEqual(2);

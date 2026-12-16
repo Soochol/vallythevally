@@ -7,9 +7,9 @@ import { StreamCache } from "../hub";
 import { type HubEvent, type HubFrame, type StreamId, type StreamRef, streamId } from "../protocol";
 import { TradeMinutes } from "./tradeMinutes";
 
-export type EngineFeedChannel = "trades" | "book" | "quote" | "index" | "program" | "brokers" | "bars";
+export type EngineFeedChannel = "trades" | "book" | "quote" | "index" | "program" | "brokers" | "after_hours" | "bars";
 
-const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "book", "index", "program", "brokers", "bars"]);
+const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "book", "index", "program", "brokers", "after_hours", "bars"]);
 
 export const engineCarries = (ref: Pick<StreamRef, "channel" | "venue">): boolean =>
   ref.channel === "quote" || (ref.venue === "combined" && COMBINED_CHANNELS.has(ref.channel));
@@ -89,6 +89,9 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
           break;
         case "brokers":
           this.deliver(item.symbol, "brokers", "combined", { channel: "brokers", data: item.state });
+          break;
+        case "after_hours":
+          this.deliver(item.symbol, "after_hours", "combined", { channel: "after_hours", data: item.state });
           break;
       }
     }

@@ -98,7 +98,7 @@ export function useBookFeed(
         const book = acceptLive(linked.book, m.book);
         return book === linked.book ? linked : { ...linked, book, closingDepth: keepClosingDepth(linked.closingDepth, book) };
       });
-      else if (m.type === "feed_after_hours") update((state) => ({ ...heard(state), afterHours: acceptAfterHoursLive(m.totals) }));
+      else if (m.type === "feed_after_hours") update((state) => ({ ...state, afterHours: acceptAfterHoursLive(m.totals) }));
       else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.downReason === null && state.rejected === null ? state : { ...state, linkLive: true, downReason: null, rejected: null }));
       else if (m.type === "feed_link") update((state) => {
         const linkLive = m.link !== "lost";

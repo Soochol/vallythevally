@@ -604,6 +604,7 @@ impl CollectedReads {
     fn file_routes(&self) -> axum::Router<std::sync::Arc<CollectedReads>> {
         axum::Router::new()
             .merge(crate::brokers::routes_for())
+            .merge(crate::after_hours::routes_for())
             .merge(crate::book_replay::routes_for())
             .merge(crate::micro_events::routes_for())
             .merge(crate::fresh_walls::routes_for())

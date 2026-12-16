@@ -16,7 +16,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 2. 허브 보충: 자리가 없는 종목, 직결이 내려간 동안, 엔진이 싣지 않는 채널.
 3. 실시간 아님: 허브가 `not_collected`·`subscription_limit`으로 거절하면 REST 조회와 relayux 배지.
 
-엔진이 싣는 것은 통합(`combined`) 거래소의 체결·호가·프로그램·거래원·분봉이다. 그 밖의 구독은 엔진 피드가 `unsupported_stream`으로 거절하고 허브로 간다. 코드는 `web/src/feed/router.ts`(`directFeedRoute`, `directBarRoute`)다.
+엔진이 싣는 것은 통합(`combined`) 거래소의 체결·호가·시간외 잔량(`after_hours`)·프로그램·거래원·분봉이다. 그 밖의 구독은 엔진 피드가 `unsupported_stream`으로 거절하고 허브로 간다. 코드는 `web/src/feed/router.ts`(`directFeedRoute`, `directBarRoute`)다.
 
 ## 자리와 우선순위
 
@@ -128,7 +128,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 ## 알려진 한계
 
-- 직결 호가의 시간외(`after_hours`) 채널은 엔진이 싣지 않아서 허브에서 받는다.
+- KRX 호가는 엔진이 싣지 않아 허브로 간다. 시간외 잔량은 호가 구독의 거래소와 관계없이 통합 스트림 하나라서, KRX 보기에서도 자리가 있으면 직결로 받고 자리가 없거나 직결이 없으면 허브로 받는다. NXT 보기는 시간외를 구독하지 않는다. 시간외 스트림의 끊김·거절은 호가의 연결 상태를 바꾸지 않는다.
 - 엔진 피드는 체결·프로그램 구독의 첫 스냅샷을 비워서 보낸다. 직결로 바뀐 시점 이전의 체결은 허브·REST가 채운다.
 - 금고가 잠기면 키 목록이 비고 직결은 못 쓴다고 보며 허브로 간다.
 - 지수와 VI는 엔진이 싣지 않아 허브에서 받는다.

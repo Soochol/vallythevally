@@ -1,3 +1,4 @@
+import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
@@ -12,7 +13,7 @@ export interface ExpectedFill {
   readonly qty: number;
 }
 
-interface SecondRange {
+export interface SecondRange {
   readonly from: number;
   readonly until: number;
 }
@@ -27,10 +28,10 @@ const REGULAR_SESSION: readonly SecondRange[] = [
   { from: clockSec(9, 0), until: clockSec(15, 20) },
 ];
 
-const AFTER_HOURS_CLOSES: readonly SecondRange[] = [
-  { from: clockSec(8, 30), until: clockSec(8, 41) },
-  { from: clockSec(15, 30), until: clockSec(16, 1) },
-];
+export const AFTER_HOURS_CLOSES: Readonly<Record<AfterHoursSession, SecondRange>> = {
+  pre: { from: clockSec(8, 30), until: clockSec(8, 41) },
+  post: { from: clockSec(15, 30), until: clockSec(16, 1) },
+};
 
 function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number | null {
   if (!isMarketOpen(time)) return null;
@@ -38,6 +39,15 @@ function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number
   const index = ranges.findIndex((range) => second >= range.from && second < range.until);
   return index < 0 ? null : index;
 }
+
+export function afterHoursClockSession(time: UnixSeconds): AfterHoursSession | null {
+  const second = secondOfDay(time);
+  if (second >= AFTER_HOURS_CLOSES.pre.from && second < AFTER_HOURS_CLOSES.pre.until) return "pre";
+  if (second >= AFTER_HOURS_CLOSES.post.from && second < AFTER_HOURS_CLOSES.post.until) return "post";
+  return null;
+}
+
+export const afterHoursSessionAt = (time: UnixSeconds): AfterHoursSession | null => (isMarketOpen(time) ? afterHoursClockSession(time) : null);
 
 export const CLOSING_BOOK_NOTE = "15:30 마감 호가";
 
@@ -82,8 +92,10 @@ export function visibleExpected(
   return nowAuction !== null && frameAuction.kind === nowAuction.kind ? expected : null;
 }
 
-export function visibleAfterHours(totals: AfterHoursTotals | null, now: UnixSeconds, venue: Venue = "combined", nxtEnabled = false): AfterHoursTotals | null {
-  if (totals === null || venue === "nxt" || (venue === "combined" && nxtEnabled) || kstDay(totals.t) !== kstDay(now)) return null;
-  const window = rangeIndexOf(AFTER_HOURS_CLOSES, totals.t);
-  return window !== null && window === rangeIndexOf(AFTER_HOURS_CLOSES, now) ? totals : null;
+export const tradesAlongsideNxt = (venue: Venue, nxtEnabled: boolean | null): boolean => venue === "nxt" || (venue === "combined" && nxtEnabled === true);
+
+export function visibleAfterHours(totals: AfterHoursTotals | null, now: UnixSeconds, venue: Venue, nxtEnabled: boolean): AfterHoursTotals | null {
+  if (totals === null || tradesAlongsideNxt(venue, nxtEnabled) || kstDay(totals.t) !== kstDay(now)) return null;
+  const session = afterHoursSessionAt(totals.t);
+  return session !== null && session === afterHoursSessionAt(now) ? totals : null;
 }

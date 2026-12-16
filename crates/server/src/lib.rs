@@ -44,6 +44,7 @@ pub mod market;
 pub mod market_source;
 pub mod market_overview;
 pub mod micro_events;
+pub mod after_hours;
 pub mod fresh_walls;
 pub mod micro_series;
 pub mod pattern_run;

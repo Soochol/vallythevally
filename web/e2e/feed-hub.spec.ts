@@ -268,6 +268,28 @@ test.describe("확장 실시간 채널", () => {
       await expect(page.getByTestId("book-total-bid")).toHaveAttribute("data-source", "after-hours");
       await expect(page.getByTestId("book-total-bid")).toContainText("56,780");
     });
+
+    test("허브로 새 잔량이 오면 조회 없이 값이 바뀌고 시계를 누르면 정규 총잔량이 된다", async ({ page, scenario, hub }) => {
+      const state = scenario.documents.uiState();
+      scenario.documents.saveUiState({ ...state, venue: "krx", revision: state.revision + 1 });
+      marketWindows(scenario);
+      await page.clock.setFixedTime(new Date(scenario.now));
+      await showTab(page, /^10호가/, "book-window");
+      await expect.poll(() => subscribes(hub, AFTER_HOURS).length).toBe(1);
+      const askedAfterHours = () => scenario.requests.filter((request) => new URL(request.url()).pathname.endsWith("/after-hours")).length;
+
+      hub.push(AFTER_HOURS, { channel: "after_hours", data: { atMs: at("15:45:00"), totalAsk: 12_340, totalBid: 56_780 } });
+      await expect(page.getByTestId("book-total-ask")).toHaveText("12,340");
+      const asked = askedAfterHours();
+      hub.push(AFTER_HOURS, { channel: "after_hours", data: { atMs: at("15:46:00"), totalAsk: 0, totalBid: 56_700 } });
+      await expect(page.getByTestId("book-total-ask")).toHaveText("0");
+      await expect(page.getByTestId("book-total-bid")).toHaveText("56,700");
+      expect(askedAfterHours()).toBe(asked);
+
+      await page.getByTestId("footer-clock").click();
+      await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
+      await expect(page.getByTestId("book-total-bid")).toHaveText("3,000");
+    });
   });
 
   test("공개 모드에서 허브 VI와 지수 시세가 관심종목에 실시간 반영된다", async ({ page, scenario, hub }) => {

@@ -16,6 +16,7 @@ const TAG_PROGRAM = 2;
 const TAG_BROKERS = 3;
 const TAG_QUOTE = 4;
 const TAG_INDEX = 5;
+const TAG_AFTER_HOURS = 6;
 
 const MAX_U16 = 0xffff;
 
@@ -32,6 +33,7 @@ const BOOK_LEVEL_BYTES = 12;
 const PROGRAM_ROW_BYTES = 77;
 const QUOTE_STATE_BYTES = 45;
 const INDEX_STATE_BYTES = 25;
+const AFTER_HOURS_STATE_BYTES = 24;
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -206,6 +208,12 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
         if (hasChange > 1) return null;
         r.at += 12;
         coalesceKey = `index|${symbol}`;
+        break;
+      }
+      case TAG_AFTER_HOURS: {
+        if (!r.has(AFTER_HOURS_STATE_BYTES)) return null;
+        r.at += AFTER_HOURS_STATE_BYTES;
+        coalesceKey = `after_hours|${symbol}`;
         break;
       }
       default:
@@ -404,6 +412,14 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
           symbol,
           state: { atMs, levelCenti, changeCenti: hasChange === 1 ? rawChange : null, cumulativeVolume },
         };
+        break;
+      }
+      case TAG_AFTER_HOURS: {
+        if (!r.has(AFTER_HOURS_STATE_BYTES)) return null;
+        const atMs = r.f64();
+        const totalAsk = r.f64();
+        const totalBid = r.f64();
+        out[i] = { type: "after_hours", symbol, state: { atMs, totalAsk, totalBid } };
         break;
       }
       default:

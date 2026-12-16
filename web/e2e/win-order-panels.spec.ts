@@ -1392,7 +1392,7 @@ test.describe("수요일 08:35 시간외 종가 잔량", () => {
     await page.clock.setFixedTime(new Date(scenario.now));
   });
 
-  test("호가주문창 총잔량 띠는 시간외 잔량이어도 시간외 글자 없이 숫자만 보인다", async ({ page, scenario }) => {
+  test("호가주문창 총잔량 띠는 진행 중인 시간외 잔량을 먼저 보이고 시계를 누르면 정규 총잔량으로 바뀐다", async ({ page, scenario }) => {
     ordersOn(scenario);
     tradingApi(scenario);
     await openOrderWindow(page, scenario);
@@ -1402,13 +1402,17 @@ test.describe("수요일 08:35 시간외 종가 잔량", () => {
       sub = message?.type === "subscribe_feed" ? message.sub : "";
       return sub;
     }).not.toBe("");
-    await expect(page.getByTestId("order-total-ask")).toHaveAttribute("data-source", "regular");
-    scenario.live.emit({ type: "feed_after_hours", sub, totals: { t: scenario.now / 1000, askQty: 13_770, bidQty: 0 } });
+    await expect(page.getByTestId("footer-clock")).toHaveText("장전 시간외");
     await expect(page.getByTestId("order-total-ask")).toHaveAttribute("data-source", "after-hours");
+    await expect(page.getByTestId("order-total-ask")).toHaveText("-");
+    scenario.live.emit({ type: "feed_after_hours", sub, totals: { t: scenario.now / 1000, askQty: 13_770, bidQty: 0 } });
     await expect(page.getByTestId("order-total-ask")).toHaveText("13,770");
     await expect(page.getByTestId("order-total-bid")).toHaveAttribute("data-source", "after-hours");
     await expect(page.getByTestId("order-total-bid")).toHaveText("0");
-    await expect(page.getByTestId("order-total-ask").locator("..")).not.toContainText("시간외");
+    await expect(page.getByTestId("order-total-ask").locator("..")).not.toContainText("매도");
+    await page.getByTestId("footer-clock").click();
+    await expect(page.getByTestId("order-total-ask")).toHaveAttribute("data-source", "regular");
+    await expect(page.getByTestId("footer-clock")).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
   });
 });
 

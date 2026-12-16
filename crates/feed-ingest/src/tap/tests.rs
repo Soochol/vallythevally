@@ -79,12 +79,32 @@ fn a_frame_for_nothing_demanded_is_not_interpreted_at_all() {
 
 #[test]
 fn channels_the_collector_does_not_carry_are_not_served() {
-    assert!(!tap_serves(&demand("005930", FeedChannel::AfterHours)));
+    assert!(!tap_serves(&demand("005930", FeedChannel::Whales)));
+    assert!(tap_serves(&demand("005930", FeedChannel::AfterHours)));
     assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Book, venue: FeedVenue::Krx }));
     assert!(tap_serves(&demand("005930", FeedChannel::Quote)));
     assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Krx }));
     assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Nxt }));
     assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Nxt }));
+}
+
+#[test]
+fn an_after_hours_demand_turns_a_0e_frame_into_after_hours_market_data() {
+    let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::AfterHours)]));
+    let frame = serde_json::json!({
+        "trnm": "REAL",
+        "data": [
+            {"type": "0E", "item": "005930_AL", "values": {"21": "083512", "131": "13770", "135": "0"}},
+            {"type": "0E", "item": "000660_AL", "values": {"21": "083512", "131": "1", "135": "1"}}
+        ]
+    })
+    .to_string();
+    let mut interpreter = Interpreter::new();
+    let out = interpreter.frame(&frame, &wanted, 1_796_000_000_000);
+    assert_eq!(out.len(), 1, "{out:?}");
+    let MarketData::AfterHours { symbol, state } = &out[0] else { panic!("{out:?}") };
+    assert_eq!((symbol.as_str(), state.total_ask, state.total_bid), ("005930", 13_770, 0));
+    assert!(Interpreter::new().frame(&frame, &Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades)])), 1_796_000_000_000).is_empty());
 }
 
 #[test]

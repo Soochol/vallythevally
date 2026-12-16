@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use contract::{Broker, SymbolCode};
 use contract::feed::{
-    AfterHoursState, BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, IndexState, MinuteBar,
+    BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, IndexState, MinuteBar,
     MinuteBars, TradePrint, is_supported_stream,
 };
 use contract::ingest::{DemandKey, MarketData};
@@ -238,16 +238,7 @@ impl Normalizer {
                 out
             }
             StreamEvent::AfterHours { totals, received_at } => {
-                if matches!(totals.symbol, Symbol::Stock(_))
-                    && let Some(symbol) = code(totals.symbol)
-                {
-                    let state = AfterHoursState {
-                        at_ms: at_ms(received_at, totals.hhmmss),
-                        total_ask: totals.total_ask_qty.0,
-                        total_bid: totals.total_bid_qty.0,
-                    };
-                    out.push(SessionEvent::Data(MarketData::AfterHours { symbol, state }));
-                }
+                out.extend(to_market_data(&RealItem::AfterHours(totals), received_at).into_iter().map(SessionEvent::Data));
                 out
             }
             StreamEvent::Vi { signal, received_at } => {

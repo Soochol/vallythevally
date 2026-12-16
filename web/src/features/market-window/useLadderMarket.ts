@@ -6,13 +6,18 @@ import type { Venue } from "../../api/generated/Venue";
 import { useFundamentalsWithFreshness, useSymbolInfo } from "../../api/queries";
 import { daySummaryQuery } from "../../api/userData";
 import type { WindowId } from "../../layout/kinds";
+import { isIndexCode } from "../../lib/symbol";
 import { isBeforeRegularOpen, isKrxOnly } from "../../lib/krxOpening";
 import { isSymbolRegularClosed } from "../../lib/marketSession";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
+import { shownAfterHours } from "../book/afterHoursSlot";
+import type { StripTotals } from "../book/bookModel";
+import { useAfterHoursTotals } from "../book/useAfterHoursTotals";
 import { useClosingBook } from "../book/useClosingDepth";
+import { useTradingCalendar } from "../book/useTradingCalendar";
 import { type BookFeed, useBookFeed } from "../book/useBookFeed";
 import type { ReplayView } from "../book-replay/replay";
 import { useBookReplay, useBookReplayEnabled, useBookReplayOrderLock } from "../book-replay/useBookReplay";
@@ -21,6 +26,7 @@ import { useTradeTape } from "../trades/useTradeTape";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
 import { useFeedDownSince } from "./feedStatus";
+import { type FooterView, footerTotals, footerViewOf, type TotalsChoice } from "./footerView";
 import { type LadderBounds, type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 import { useKrxClose } from "./useKrxClose";
@@ -37,15 +43,24 @@ export interface InfoPager {
   readonly select: (page: InfoPage) => void;
   readonly flipped: ReadonlySet<InfoKey>;
   readonly toggle: (key: InfoKey) => void;
+  readonly totalsChoice: TotalsChoice | null;
+  readonly chooseTotals: (choice: TotalsChoice) => void;
 }
 
 export function useInfoPager(): InfoPager {
   const [page, setPage] = useState<InfoPage>(0);
   const [flipped, setFlipped] = useState<ReadonlySet<InfoKey>>(() => new Set());
+  const [totalsChoice, chooseTotals] = useState<TotalsChoice | null>(null);
   const toggle = useCallback((key: InfoKey) => {
     setFlipped((previous) => toggleInfoKey(previous, key));
   }, []);
-  return { page, select: setPage, flipped, toggle };
+  return { page, select: setPage, flipped, toggle, totalsChoice, chooseTotals };
+}
+
+export interface LadderFooterModel {
+  readonly view: FooterView;
+  readonly totals: StripTotals;
+  readonly toggle: () => void;
 }
 
 export interface LadderTrades {
@@ -70,6 +85,7 @@ export interface LadderMarket extends ResolvedLadderMarket {
   readonly downSince: number | null;
   readonly closingNote: string | null;
   readonly feedClosed: boolean;
+  readonly footer: LadderFooterModel;
 }
 
 export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGap: boolean, windowId?: WindowId): LadderMarket {
@@ -118,7 +134,6 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     () =>
       resolveLadderMarket({
         book,
-        afterHours: relayHidesExtras ? null : feed.afterHours,
         lastPrice: feed.lastPrice,
         previousClose: feed.previousClose,
         fundamentals,
@@ -133,8 +148,23 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
         skipSpreadGap,
         awaitingOpening,
       }),
-    [book, feed.afterHours, relayHidesExtras, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap, awaitingOpening],
+    [book, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap, awaitingOpening],
   );
+
+  const calendar = useTradingCalendar();
+  const current = shownAfterHours(nowSeconds, calendar);
+  const shown = useMemo(() => ({ slot: { session: current.slot.session, day: current.slot.day }, live: current.live }), [current.slot.session, current.slot.day, current.live]);
+  const nxtEnabledKnown = symbolInfo === undefined ? null : nxtEnabled;
+  const replayAt = replay.kind === "past" ? replay.at : null;
+  const footerView = useMemo(
+    () => footerViewOf({ replayKind: replay.kind, replayAt, venue, nxtEnabled: nxtEnabledKnown, shown, choice: pager.totalsChoice }),
+    [replay.kind, replayAt, venue, nxtEnabledKnown, shown, pager.totalsChoice],
+  );
+  const afterHoursTotals = useAfterHoursTotals({ code, shown, feed: feed.afterHours, asking: footerView.kind === "afterHours" && liveEnabled && !isIndexCode(code) });
+  const { chooseTotals } = pager;
+  const toggleTotals = useCallback(() => chooseTotals(footerView.kind === "afterHours" ? "clock" : "afterHours"), [chooseTotals, footerView.kind]);
+  const footerStrip = useMemo(() => footerTotals(footerView, resolved.totals, afterHoursTotals), [footerView, resolved.totals, afterHoursTotals]);
+  const footer = useMemo<LadderFooterModel>(() => ({ view: footerView, totals: footerStrip, toggle: toggleTotals }), [footerView, footerStrip, toggleTotals]);
 
   const pricesWithheld = replay.kind === "live" && (awaitingOpening || (isKrxOnly(code, symbolInfo) && isBeforeRegularOpen(nowSeconds, closedToday)));
   const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
@@ -160,5 +190,6 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     downSince,
     closingNote,
     feedClosed,
+    footer,
   };
 }

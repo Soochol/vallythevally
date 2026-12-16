@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useServerSeconds } from "../../api/serverClock";
 import { formatKstClockSeconds } from "../../lib/time";
 import { NXT_UNAVAILABLE } from "../../lib/venue";
 import { useVenue } from "../../stores/ui";
 import { useLiveGate } from "../workspace/windowVisibility";
+import { AFTER_HOURS_SESSION_LABEL } from "../book/afterHoursSlot";
 import { formatQuantity } from "./format";
+import { type FooterView, type TotalSide, totalLabel } from "./footerView";
 import { ratioSplit } from "./ladder";
 import type { WindowId, WindowKind } from "../../layout/kinds";
 import { useLinkedSymbol } from "./MarketWindowGate";
@@ -21,46 +22,84 @@ function formatTotalRatio(ask: number | null, bid: number | null): string {
 }
 
 export function FooterRatioBar({ ask, bid }: { ask: number | null; bid: number | null }) {
-  const total = (ask ?? 0) + (bid ?? 0);
-  const split = ask !== null && bid !== null && total > 0 ? ratioSplit(bid, ask) : { buy: 50, sell: 50 };
+  const split = ask !== null && bid !== null && ask + bid > 0 ? ratioSplit(bid, ask) : null;
   return (
-    <div className="mw-strip-ratio" aria-hidden="true">
-      <i className="mw-strip-ratio-ask" style={{ width: `${split.sell}%` }} />
-      <i className="mw-strip-ratio-bid" style={{ width: `${split.buy}%` }} />
+    <div className="mw-strip-ratio" data-empty={split === null ? "" : undefined} aria-hidden="true">
+      {split !== null && <i className="mw-strip-ratio-ask" style={{ width: `${split.sell}%` }} />}
+      {split !== null && <i className="mw-strip-ratio-bid" style={{ width: `${split.buy}%` }} />}
     </div>
   );
 }
 
-export function FooterClock({ ask, bid, replayAt }: { ask: number | null; bid: number | null; replayAt?: UnixSeconds | null }) {
-  const liveSec = useServerSeconds(useLiveGate(replayAt === undefined || replayAt === null));
-  const nowSec = replayAt ?? liveSec;
+const MINUTE_TEXT_LENGTH = "HH:MM".length;
+
+function ClockText({ clock }: { clock: string }) {
+  return (
+    <>
+      <span>{clock.slice(0, MINUTE_TEXT_LENGTH)}</span>
+      <span className="mw-strip-clock-sec">{clock.slice(MINUTE_TEXT_LENGTH)}</span>
+    </>
+  );
+}
+
+interface FooterClockProps {
+  readonly view: FooterView;
+  readonly ask: number | null;
+  readonly bid: number | null;
+  readonly onToggle: () => void;
+}
+
+export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
+  const liveSec = useServerSeconds(useLiveGate(view.kind !== "replay"));
+  const nowSec = view.kind === "replay" ? view.at : liveSec;
   const clock = formatKstClockSeconds(nowSec);
   const ratio = formatTotalRatio(ask, bid);
-  const label = replayAt != null ? `재생 시각 ${clock}` : `서버 시각 ${clock}`;
-  const title = ratio === "-" ? label : `${label} · 매도/매수 잔량 ${ratio}`;
+  const withRatio = (label: string): string => (ratio === "-" ? label : `${label} · 매도/매수 잔량 ${ratio}`);
+  if (view.kind === "afterHours") {
+    const session = AFTER_HOURS_SESSION_LABEL[view.session];
+    const [lead, name] = session.split(" ");
+    const label = `${session} 종가 잔량 보는 중 · 누르면 정규장 총잔량`;
+    return (
+      <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="after-hours" data-session={view.session} onClick={onToggle}>
+        <span className="mw-strip-clock-lead">{lead} </span>
+        <span>{name}</span>
+      </button>
+    );
+  }
+  const dateTime = new Date(nowSec * 1000).toISOString();
+  if (view.kind === "clock") {
+    const label = `서버 시각 ${clock} · 누르면 ${AFTER_HOURS_SESSION_LABEL[view.session]} 종가 잔량`;
+    return (
+      <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="clock" onClick={onToggle}>
+        <time dateTime={dateTime}><ClockText clock={clock} /></time>
+      </button>
+    );
+  }
+  const label = view.kind === "replay" ? `재생 시각 ${clock}` : `서버 시각 ${clock}`;
   return (
-    <time className="mw-strip-clock" dateTime={new Date(nowSec * 1000).toISOString()} title={title} aria-label={title} data-testid="footer-clock">
-      {clock}
+    <time className="mw-strip-clock" dateTime={dateTime} title={withRatio(label)} aria-label={withRatio(label)} data-testid="footer-clock" data-view={view.kind === "replay" ? "replay" : "clock"}>
+      <ClockText clock={clock} />
     </time>
   );
 }
 
 interface LadderFooterProps {
+  readonly view: FooterView;
   readonly ask: number | null;
   readonly bid: number | null;
-  readonly replayAt?: UnixSeconds | null;
+  readonly onToggle: () => void;
   readonly left: ReactNode;
   readonly right: ReactNode;
   readonly className?: string;
   readonly testId?: string;
 }
 
-export function LadderFooter({ ask, bid, replayAt, left, right, className, testId }: LadderFooterProps) {
+export function LadderFooter({ view, ask, bid, onToggle, left, right, className, testId }: LadderFooterProps) {
   return (
     <div className={className ? `mw-footer ${className}` : "mw-footer"} data-testid={testId}>
       <FooterRatioBar ask={ask} bid={bid} />
       <div className="mw-footer-side">{left}</div>
-      <FooterClock ask={ask} bid={bid} replayAt={replayAt} />
+      <FooterClock view={view} ask={ask} bid={bid} onToggle={onToggle} />
       <div className="mw-footer-side">{right}</div>
     </div>
   );
@@ -73,10 +112,24 @@ export function RatioBar({ buy, sell, sellFirst, label }: { buy: number; sell: n
   return <div className="mw-ratio" role="img" aria-label={label} title={label}>{sellFirst ? [sellPart, buyPart] : [buyPart, sellPart]}</div>;
 }
 
-export function TotalFigure({ testId, tone, value, afterHours, description, hideAfterHoursTag }: { testId: string; tone: "up" | "down"; value: number | null; afterHours: boolean; description: string | null; hideAfterHoursTag?: boolean }) {
+interface TotalFigureProps {
+  readonly testId: string;
+  readonly side: TotalSide;
+  readonly view: FooterView;
+  readonly value: number | null;
+  readonly description: string | null;
+}
+
+export function TotalFigure({ testId, side, view, value, description }: TotalFigureProps) {
   return (
-    <b data-testid={testId} className={tone === "up" ? "mw-up" : "mw-down"} data-source={afterHours ? "after-hours" : "regular"} title={description ?? (value === null ? undefined : formatQuantity(value))}>
-      {afterHours && !hideAfterHoursTag && <small className="mw-total-tag">시간외</small>}
+    <b
+      role="img"
+      aria-label={totalLabel(side, view, value)}
+      data-testid={testId}
+      className={side === "ask" ? "mw-down" : "mw-up"}
+      data-source={view.kind === "afterHours" ? "after-hours" : "regular"}
+      title={description ?? (value === null ? undefined : formatQuantity(value))}
+    >
       {value === null ? "-" : formatQuantity(value)}
     </b>
   );

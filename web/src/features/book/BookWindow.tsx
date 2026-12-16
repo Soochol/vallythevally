@@ -43,11 +43,10 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
   const otherLinkTickReplay = useOtherLinkTickReplay(id, code);
-  const { feed, replay, totals, view, liveView, trades } = market;
+  const { feed, replay, footer, view, liveView, trades } = market;
   const limitRows = replay.kind === "live" && liveView !== null && market.liveQuotes !== null;
   const rowsPerSide = useRowsPerSide(ladderBox, rowHeightPx, limitRows ? LIMIT_ROW_COUNT : 0);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
-  const afterHours = totals.source === "afterHours";
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
   const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
   const auctionState = useCallAuctionSession(code, market.venue, market.symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
@@ -129,21 +128,12 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       <LadderFooter
         className="mw-strip"
         testId="book-totals"
-        ask={totals.ask}
-        bid={totals.bid}
-        replayAt={replay.kind === "past" ? replay.at : null}
-        left={(
-          <>
-            <span className="mw-strip-name">매도</span>
-            <TotalFigure testId="book-total-ask" tone="down" value={totals.ask} afterHours={afterHours} description={totals.description} />
-          </>
-        )}
-        right={(
-          <>
-            <TotalFigure testId="book-total-bid" tone="up" value={totals.bid} afterHours={afterHours} description={totals.description} />
-            <span className="mw-strip-name">매수</span>
-          </>
-        )}
+        view={footer.view}
+        ask={footer.totals.ask}
+        bid={footer.totals.bid}
+        onToggle={footer.toggle}
+        left={<TotalFigure testId="book-total-ask" side="ask" view={footer.view} value={footer.totals.ask} description={footer.totals.description} />}
+        right={<TotalFigure testId="book-total-bid" side="bid" view={footer.view} value={footer.totals.bid} description={footer.totals.description} />}
       />
       <BookStatusBar
         feed={feedStatus}

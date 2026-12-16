@@ -380,6 +380,8 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<FeedExpected>(),
         generated::<FeedBook>(),
         generated::<FeedAfterHoursTotals>(),
+        generated::<AfterHoursSession>(),
+        generated::<AfterHoursClose>(),
         generated::<FeedProgramRow>(),
         generated::<FeedBroker>(),
         generated::<FeedBrokers>(),

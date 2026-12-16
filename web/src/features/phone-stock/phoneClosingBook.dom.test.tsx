@@ -206,6 +206,15 @@ async function emitBook(env: PhoneBookEnv, book: ReturnType<typeof depthFrame>) 
   });
 }
 
+async function emitAfterHoursTotals(env: PhoneBookEnv, clock: string, askQty: number, bidQty: number) {
+  await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+  await act(async () => {
+    for (const sub of env.socket.subsOf("book", CODE)) env.socket.emit({ type: "feed_after_hours", sub, totals: { t: kst(clock), askQty, bidQty } });
+  });
+}
+
+const portraitTotal = (label: "매도 총잔량" | "매수 총잔량"): string | null => screen.getByText(label).nextElementSibling?.textContent ?? null;
+
 const portraitQuantities = (): string[] =>
   [...screen.getByTestId("phone-book-ladder").querySelectorAll(".phone-stock-book-qty")].map((el) => el.textContent ?? "");
 
@@ -265,6 +274,27 @@ afterEach(() => {
   useKiwoomLinkStore.setState({ status: null });
   marketSocket.stop();
   vi.restoreAllMocks();
+});
+
+test("StockBookSection: 장전 시간외에 받은 값은 정규장 시간에 정규 총잔량을 덮지 않는다", async () => {
+  const env = setupPhoneBookEnv("10:00:00");
+  mountView(SURFACES[0]!.element(false));
+  await screen.findByTestId("phone-book-ladder");
+  await emitBook(env, depthFrame("10:00:00", 1));
+  await waitFor(() => expect(portraitTotal("매도 총잔량")).toBe("900"));
+  await emitAfterHoursTotals(env, "08:40:58", 13_770, 0);
+  expect(portraitTotal("매도 총잔량")).toBe("900");
+  expect(portraitTotal("매수 총잔량")).toBe("900");
+});
+
+test("StockBookSection: 장후 시간외 구간 안에 받은 값은 시간외 잔량으로 보인다", async () => {
+  const env = setupPhoneBookEnv("15:45:00");
+  mountView(SURFACES[0]!.element(false));
+  await screen.findByTestId("phone-book-ladder");
+  await emitBook(env, depthFrame("15:44:58", 1));
+  await emitAfterHoursTotals(env, "15:44:59", 13_770, 0);
+  await waitFor(() => expect(portraitTotal("매도 총잔량")).toBe("13,770"));
+  expect(portraitTotal("매수 총잔량")).toBe("0");
 });
 
 for (const surface of SURFACES) {
