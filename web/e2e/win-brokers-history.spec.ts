@@ -7,6 +7,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
+import { chartReplayBar, chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowHeader } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 40 };
@@ -24,8 +25,9 @@ const FLOW = day({ source: "flow", snapshots: [kiwoom(at("08:10:00"), 10), kiwoo
 
 const window_ = (page: Page) => page.getByTestId("brokers-window");
 const card = (page: Page, name: string) => window_(page).getByTestId("broker-card").and(page.locator(`[data-broker="${name}"]`));
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
-const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
+const replayToggle = chartReplayToggle;
+const exploreToolbar = chartReplayBar;
+const collectedPast = (date: string) => ({ symbol: "005930", date, coverage: "collected" as const, previousClose: null, covered: [[540, 930]] as [number, number][], books: [], trades: [] });
 const brokerFeeds = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "brokers");
 
 async function barCoordinate(page: Page, time: number): Promise<{ x: number; y: number }> {
@@ -128,7 +130,7 @@ test("수집 자료가 없으면 실시간을 구독한다", async ({ page, scen
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+300");
 });
 
-test("날짜 이동과 동기화 버튼이 없고 상단 호가 복기로 분봉 날짜·시각을 연동하며 차트를 벗어나도 유지한다", async ({ page, scenario }) => {
+test("날짜 이동과 동기화 버튼이 없고 차트의 호가 복기 막대로 분봉 날짜·시각을 연동하며 차트를 벗어나도 유지한다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   const bars5m: Bar[] = [
     { t: at("09:25:00", "2026-11-06"), o: 70_000, h: 70_300, l: 69_900, c: 70_200, v: 100 },
@@ -145,7 +147,7 @@ test("날짜 이동과 동기화 버튼이 없고 상단 호가 복기로 분봉
     snapshots: [kiwoom(at("09:30:00", "2026-11-06"), 5_000), kiwoom(at("15:20:00", "2026-11-06"), 8_000)],
   });
   const counts = { past: 0, jump: 0 };
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, "005930", [collectedPast(PAST)]);
   scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", (request) => {
     const query = new URL(request.url()).searchParams;
     if (query.get("date") === PAST) {
@@ -214,7 +216,7 @@ test("호가 복기에서 미수집 과거일은 안내를 보이고 수집일 �
     snapshots: [kiwoom(at("09:30:00", "2026-11-06"), 5_000), kiwoom(at("15:20:00", "2026-11-06"), 8_000)],
   });
   const counts = { past: 0, uncollected: 0 };
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, "005930", [collectedPast(PAST)]);
   scenario.on(
     (url) => url.pathname === "/api/symbols/005930/brokers/days",
     () => ({ body: { symbol: "005930", days: [PAST, TODAY] } }),
@@ -311,7 +313,7 @@ test("당일 자료가 없으면 직전 마감일을 배지와 함께 바로 보
   await expect(window_(page).getByTestId("brokers-fallback-date")).toHaveCount(0);
 });
 
-test("KRX 단독 아카이브 거래원 응답은 호가 복기 띠와 헤더에 KRX 단독 배지를 보인다", async ({ page, scenario }) => {
+test("KRX 단독 아카이브 거래원 응답은 호가 복기 상태 줄과 헤더에 KRX 단독 배지를 보인다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   const bars5m: Bar[] = [
     { t: at("09:30:00", "2026-11-06"), o: 70_000, h: 70_600, l: 69_900, c: 70_500, v: 500 },
@@ -325,7 +327,7 @@ test("KRX 단독 아카이브 거래원 응답은 호가 복기 띠와 헤더에
     cursor: "s:1:1",
     snapshots: [kiwoom(at("09:30:00", "2026-11-06"), 5_000)],
   });
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, "005930", [collectedPast(PAST)]);
   scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", (request) => {
     const query = new URL(request.url()).searchParams;
     if (query.get("date") === PAST) return { body: archived };

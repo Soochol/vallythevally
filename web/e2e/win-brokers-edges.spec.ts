@@ -5,6 +5,7 @@ import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
+import { chartReplayBar, chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test, windowHeader } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -92,7 +93,7 @@ test("과거일을 보고 돌아온 실시간 궤적은 끊긴다", async ({ pag
     { t: at("09:25:00", "2026-11-09"), o: 71_000, h: 71_500, l: 70_900, c: 71_400, v: 700 },
   ];
   const past = day({ date: PAST, source: "store", live: false, cursor: "s:1:1", snapshots: [kiwoom(at("09:30:00", "2026-11-06"), 500)] });
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, "005930", [{ symbol: "005930", date: PAST, coverage: "collected", previousClose: null, covered: [[540, 930]], books: [], trades: [] }]);
   scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "5m", {
     body: { symbol: "005930", venue: "combined", period: "5m", bars: bars5m, current: null, nextBefore: null, seq: null },
   });
@@ -129,8 +130,7 @@ test("과거일을 보고 돌아온 실시간 궤적은 끊긴다", async ({ pag
   scenario.live.emit({ type: "feed_brokers", sub: firstSub.sub, brokers: kiwoom(at("09:31:00"), 250) });
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+250");
 
-  const replayToggle = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
-  await replayToggle.click();
+  await chartReplayToggle(page).click();
   const pastPos = await page.evaluate(
     (chartTime) => {
       const probe = window.chartProbe;
@@ -145,7 +145,7 @@ test("과거일을 보고 돌아온 실시간 궤적은 끊긴다", async ({ pag
   await page.mouse.move(pastPos.x, pastPos.y);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+500");
 
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" }).getByTestId("explore-replay-exit").click();
+  await chartReplayBar(page).getByTestId("explore-replay-exit").click();
   await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "brokers").length).toBe(2);
   const secondSub = scenario.live.messages.findLast((m) => m.type === "subscribe_feed" && m.kind === "brokers");
   if (secondSub?.type !== "subscribe_feed") throw new Error("재구독이 없습니다");
