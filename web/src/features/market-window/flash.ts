@@ -1,32 +1,49 @@
-import { FLASH, reducesMotion, shouldReplay } from "../../lib/motion";
+import { BAR_SLIDE_MS, FLASH, reducesMotion, shouldReplay } from "../../lib/motion";
 
-const CHANGE_FADE: Keyframe[] = [
-  { opacity: 1, offset: 0, easing: "ease-out" },
-  { opacity: 1, offset: 0.7, easing: "ease-out" },
-  { opacity: 0, offset: 1 },
-];
-const CHANGE_FADE_MS = FLASH.note;
-const GLOW_FADE: Keyframe[] = [{ opacity: 1, easing: "ease-out" }, { opacity: 0 }];
+const CHANGE_FADE_MS = FLASH.note * 0.3;
+const CHANGE_HOLD_MS = FLASH.note - CHANGE_FADE_MS;
+const CHANGE_FADE: Keyframe[] = [{ opacity: 1, easing: "ease-out" }, { opacity: 0 }];
 const GLOW_FADE_MS = FLASH.tick;
+const GLOW_FADE: Keyframe[] = [
+  { backgroundColor: "color-mix(in srgb, var(--text) 15%, transparent)", easing: "ease-out" },
+  { backgroundColor: "transparent" },
+];
 
+const lastSlideAt = new WeakMap<Element, number>();
 const lastReplayAt = new WeakMap<Element, number>();
+const running = new WeakMap<Element, Animation>();
+const pendingFade = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 
-function replay(element: Element | null, frames: Keyframe[], duration: number, playsWhenReduced: boolean, hideOnFinish: boolean): void {
-  if (element === null || typeof element.animate !== "function" || (reducesMotion() && !playsWhenReduced)) return;
+function restarts(element: Element): boolean {
   const now = performance.now();
-  if (!shouldReplay(lastReplayAt.get(element) ?? null, now)) return;
+  if (!shouldReplay(lastReplayAt.get(element) ?? null, now)) return false;
   lastReplayAt.set(element, now);
-  element.getAnimations().forEach((animation) => animation.cancel());
-  const styled = hideOnFinish && element instanceof HTMLElement ? element : null;
-  if (styled) styled.style.opacity = "";
-  const animation = element.animate(frames, { duration });
-  if (styled) {
-    animation.onfinish = () => {
-      styled.style.opacity = "0";
-    };
-  }
+  running.get(element)?.cancel();
+  return true;
 }
 
-export const replayChangeFade = (element: Element | null): void => replay(element, CHANGE_FADE, CHANGE_FADE_MS, true, true);
+export function replayChangeFade(element: HTMLElement | null): void {
+  if (element === null || typeof element.animate !== "function" || !restarts(element)) return;
+  clearTimeout(pendingFade.get(element));
+  element.style.opacity = "";
+  pendingFade.set(element, setTimeout(() => {
+    if (!element.isConnected) return;
+    const animation = element.animate(CHANGE_FADE, { duration: CHANGE_FADE_MS });
+    running.set(element, animation);
+    animation.onfinish = () => {
+      element.style.opacity = "0";
+    };
+  }, CHANGE_HOLD_MS));
+}
 
-export const replayGlow = (element: Element | null): void => replay(element, GLOW_FADE, GLOW_FADE_MS, false, false);
+export function replayGlow(element: Element | null): void {
+  if (element === null || typeof element.animate !== "function" || reducesMotion() || !restarts(element)) return;
+  running.set(element, element.animate(GLOW_FADE, { duration: GLOW_FADE_MS }));
+}
+
+export function markRapidSlide(bar: HTMLElement | null): void {
+  if (bar === null) return;
+  const now = performance.now();
+  bar.toggleAttribute("data-rapid", now - (lastSlideAt.get(bar) ?? -Infinity) < BAR_SLIDE_MS);
+  lastSlideAt.set(bar, now);
+}
