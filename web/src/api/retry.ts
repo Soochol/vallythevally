@@ -1,5 +1,6 @@
 import type { ApiErrorReason } from "./generated/ApiErrorReason";
 import { ApiRequestError } from "./http";
+import { serverNow, useServerClock } from "./serverClock";
 
 const MAX_AUTO_WAIT_MS = 60_000;
 const MAX_AUTO_RETRIES = 2;
@@ -35,19 +36,21 @@ export interface QuoteRetryPlan {
   readonly emptyOnly: boolean;
 }
 
+const currentNowMs = () => serverNow(useServerClock.getState().serverTimeOrigin);
+
 function autoWaitMs(error: unknown, attempt: number, now: number): number | null {
   if (!(error instanceof ApiRequestError)) return null;
   if (error.code === "network") return NETWORK_BACKOFF_MS * 2 ** attempt;
   if (error.manualActionRequired || error.retryAt === null) return null;
-  const wait = Math.max(0, error.retryAt * 1000 - now);
+  const wait = Math.max(0, Math.ceil(error.retryAt * 1000 - now));
   return wait <= MAX_AUTO_WAIT_MS ? wait : null;
 }
 
-export function shouldRetry(failureCount: number, error: unknown, now = Date.now()): boolean {
+export function shouldRetry(failureCount: number, error: unknown, now = currentNowMs()): boolean {
   return failureCount < MAX_AUTO_RETRIES && autoWaitMs(error, failureCount, now) !== null;
 }
 
-export function retryDelay(failureCount: number, error: unknown, now = Date.now(), random: () => number = Math.random): number {
+export function retryDelay(failureCount: number, error: unknown, now = currentNowMs(), random: () => number = Math.random): number {
   const wait = autoWaitMs(error, failureCount, now);
   if (wait === null) return 0;
   const scheduledByServer = error instanceof ApiRequestError && error.code !== "network";
@@ -64,7 +67,7 @@ function isRecoverableQuoteError(error: unknown): error is ApiRequestError {
 export function nextQuoteRetryPlan(
   attempts: number,
   error: unknown,
-  now = Date.now(),
+  now = currentNowMs(),
   inRecovery = false,
   random: () => number = Math.random,
 ): QuoteRetryPlan | null {

@@ -1,6 +1,12 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ApiRequestError } from "./http";
 import { RETRY_JITTER_MS, nextQuoteRetryPlan, retryDelay, shouldRetry } from "./retry";
+import { useServerClock } from "./serverClock";
+
+afterEach(() => {
+  vi.useRealTimers();
+  useServerClock.setState({ serverTimeOrigin: null });
+});
 
 const NOW = 1_794_182_400_000;
 const at = (secondsFromNow: number) => NOW / 1000 + secondsFromNow;
@@ -72,4 +78,12 @@ test("빈 줄 복구 계획은 manualActionRequired, 인증·영구 코드, 영�
   for (const reason of ["auth_blocked", "business_rejected", "invalid_request", "not_configured", "symbol_mismatch", "token_file", "token_invalid", "unsupported", "unsupported_by_source"] as const) {
     expect(nextQuoteRetryPlan(0, kiwoom({ reason, retryAt: null, manualActionRequired: false }), NOW)).toBeNull();
   }
+});
+
+test("시각을 주지 않으면 PC 시계가 빨라도 서버 시계로 retryAt까지 기다린다", () => {
+  vi.useFakeTimers({ now: NOW + 5_000 });
+  useServerClock.setState({ serverTimeOrigin: NOW - performance.now() });
+  const gated = kiwoom({ reason: "rate_limited", retryAt: at(1), manualActionRequired: false });
+  expect(retryDelay(0, gated, undefined, () => 0)).toBe(1_000);
+  expect(nextQuoteRetryPlan(0, gated, undefined, false, () => 0)).toEqual({ delayMs: 1_000, emptyOnly: false });
 });
