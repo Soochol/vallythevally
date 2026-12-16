@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { RankingFigures } from "../../api/generated/RankingFigures";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import { columnsFor, fitRankingColumns, placesOf, rankingFixedWidth } from "./rankingColumns";
+import { columnsFor, placesOf, rankingLine, fitRankingParts, type RankingPart } from "./rankingColumns";
 import { startRanking } from "./rankingChoices";
 import { RANKING_KINDS } from "../../layout/windows/rankingKinds";
 
@@ -65,34 +65,51 @@ test("순위 변동은 올랐으면 ▲n, 내렸으면 ▼n, 같으면 –이고
   expect(placesOf(row({ kind: "turnover", turnoverRate: 1, volume: 1 }))).toBeNull();
 });
 
-const fitted = (kind: Parameters<typeof startRanking>[0], width: number) => fitRankingColumns(kind, columnsFor(startRanking(kind, common)), width).map((c) => c.key);
+const lineOf = (kind: Parameters<typeof startRanking>[0]) => {
+  const { price, rate, change, basis } = rankingLine(startRanking(kind, common));
+  return [price, rate, change, basis].map((column) => column?.label ?? null);
+};
 
-test("창 폭 358px의 거래대금 순위는 거래대금과 등락률을 남기고 현재가와 거래량을 뺀다", () => {
-  expect(fitted("tradeAmount", 358)).toEqual(["changeRate", "tradeAmount"]);
+test("순위 행은 현재가와 등락률을 오른쪽에, 그 순위의 기준값을 종목명 아래에 둔다", () => {
+  expect(lineOf("tradeAmount")).toEqual(["현재가", "등락률", null, "거래대금"]);
+  expect(lineOf("tradeVolume")).toEqual(["현재가", "등락률", null, "거래량"]);
+  expect(lineOf("turnover")).toEqual(["현재가", "등락률", null, "회전율"]);
+  expect(lineOf("volumeSurge")).toEqual(["현재가", "등락률", null, "급증률"]);
+  expect(lineOf("investorNetBuy")).toEqual(["현재가", "등락률", null, "순매수"]);
+  expect(lineOf("program")).toEqual(["현재가", "등락률", null, "순매수"]);
+  expect(lineOf("creditRatio")).toEqual(["현재가", "등락률", null, "신용비율"]);
 });
 
-test("창 폭 242px에서도 그 순위의 값 열 하나는 남는다", () => {
-  expect(fitted("tradeAmount", 242)).toEqual(["tradeAmount"]);
-  expect(fitted("foreignStreak", 242)).toEqual(["netTotal"]);
-  expect(fitted("gainers", 242)).toEqual(["changeRate"]);
+test("기준이 등락률인 순위는 종목명 아래를 비우고, 등락률이 없는 순위는 현재가만 오른쪽에 둔다", () => {
+  expect(lineOf("gainers")).toEqual(["현재가", "등락률", "전일대비", null]);
+  expect(lineOf("losers")).toEqual(lineOf("gainers"));
+  expect(lineOf("expected")).toEqual(["예상체결가", "예상 등락률", null, null]);
+  expect(lineOf("mostViewed")).toEqual(["기준 시점 가격", "기준가 대비", null, null]);
+  expect(lineOf("foreignStreak")).toEqual(["현재가", null, null, "합계"]);
+  expect(lineOf("bidAskBalance")).toEqual(["현재가", null, null, "순매수잔량"]);
 });
 
-test("넓어질수록 그 순위의 값, 등락률, 현재가, 나머지 차례로 열이 늘고 열 차례는 지킨다", () => {
-  const widths = [242, 358, 440, 520, 600].map((w) => fitted("tradeAmount", w));
-  expect(widths).toEqual([["tradeAmount"], ["changeRate", "tradeAmount"], ["price", "changeRate", "tradeAmount"], ["price", "changeRate", "tradeAmount", "volume"], ["price", "changeRate", "tradeAmount", "volume"]]);
-});
-
-test("13종 순위 모두 358px에서 남은 열과 번호·이름 칸이 창 폭을 넘지 않는다", () => {
+test("13종 순위 모두 행에 못 싣는 값은 빠짐없이 나머지로 남는다", () => {
   for (const kind of RANKING_KINDS) {
-    const columns = fitRankingColumns(kind, columnsFor(startRanking(kind, common)), 358);
-    expect(columns.length).toBeGreaterThan(0);
-    const used = rankingFixedWidth + columns.reduce((sum, c) => sum + 8 + c.width, 0);
-    expect(used + 64).toBeLessThanOrEqual(358);
+    const ranking = startRanking(kind, common);
+    const { price, rate, change, basis, rest } = rankingLine(ranking);
+    const keys = [price, rate, change, basis, ...rest].flatMap((column) => (column ? [column.key] : []));
+    expect(keys.toSorted()).toEqual(columnsFor(ranking).map((column) => column.key).toSorted());
   }
 });
 
-test("열 폭은 현재가 76, 등락률 64, 그 밖 72px이다", () => {
-  const widths = (kind: Parameters<typeof startRanking>[0]) => columnsFor(startRanking(kind, common)).map((c) => [c.key, c.width]);
-  expect(widths("tradeAmount")).toEqual([["price", 76], ["changeRate", 64], ["tradeAmount", 72], ["volume", 72]]);
-  expect(widths("mostViewed")).toEqual([["referencePrice", 76], ["changeFromReferenceRate", 64]]);
+const ALL_PARTS: readonly RankingPart[] = ["mark", "rank", "quote", "change"];
+
+test("순위 행은 좁아질수록 등락 금액, 글자 원, 순위 번호, 현재가 차례로 빼고 종목명 64px을 지킨다", () => {
+  expect(fitRankingParts(ALL_PARTS, 370)).toEqual(["mark", "rank", "quote", "change"]);
+  expect(fitRankingParts(ALL_PARTS, 369)).toEqual(["mark", "rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 248)).toEqual(["mark", "rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 247)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 209)).toEqual(["quote"]);
+  expect(fitRankingParts(ALL_PARTS, 171)).toEqual([]);
+});
+
+test("밀도의 좌우 여백이 넓으면 그만큼 일찍 뺀다", () => {
+  expect(fitRankingParts(ALL_PARTS, 381, 18)).toEqual(["mark", "rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 382, 18)).toEqual(["mark", "rank", "quote", "change"]);
 });

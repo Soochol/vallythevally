@@ -75,11 +75,11 @@ const visibleRows = (page: Page) =>
 
 const heights = (page: Page) => Promise.all(frames(page).map((frame) => frame.evaluate((el) => el.getBoundingClientRect().height)));
 
-test("저장된 값이 없는 처음에는 촘촘 26px 줄이고 일반 메뉴에 7단계 밀도 슬라이더와 화면 배율 안내가 보인다", async ({ scenario, page }) => {
+test("저장된 값이 없는 처음에는 촘촘 46px 두 줄 행이고 일반 메뉴에 7단계 밀도 슬라이더와 화면 배율 안내가 보인다", async ({ scenario, page }) => {
   seed(scenario);
   await open(page);
   await expect(root(page)).toHaveAttribute("data-density", "compact");
-  await expect.poll(() => rowHeight(page)).toBe(26);
+  await expect.poll(() => rowHeight(page)).toBe(46);
   await openSettings(page);
   await expect(densitySlider(page)).toHaveValue("3");
   await expect(densityTicks(page)).toHaveCount(7);
@@ -104,35 +104,35 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
   await expect(densityReadout(page)).toContainText("최대 밀집");
   await expect(densityReadout(page)).toContainText("목록 20px · 체결·호가 16px · 글자 11px");
   await expect(densityReset(page)).toBeEnabled();
-  await expect.poll(() => rowHeight(page)).toBe(20);
+  await expect.poll(() => rowHeight(page)).toBe(40);
   await expect.poll(() => rowNameFontSize(page)).toBe(11);
   expect(await visibleRows(page)).toBeGreaterThan(compactRows);
 
   await setDensity(page, "ultra");
   await expect(root(page)).toHaveAttribute("data-density", "ultra");
-  await expect.poll(() => rowHeight(page)).toBe(24);
+  await expect.poll(() => rowHeight(page)).toBe(44);
   await expect.poll(() => rowNameFontSize(page)).toBe(12);
 
   await setDensity(page, "normal");
   await expect(root(page)).toHaveAttribute("data-density", "normal");
-  await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowHeight(page)).toBe(52);
   await expect.poll(() => rowNameFontSize(page)).toBe(13);
 
   await setDensity(page, "spacious");
   await expect(root(page)).toHaveAttribute("data-density", "spacious");
-  await expect.poll(() => rowHeight(page)).toBe(36);
+  await expect.poll(() => rowHeight(page)).toBe(56);
   await expect.poll(() => rowNameFontSize(page)).toBe(14);
 
   await setDensity(page, "relaxed");
   await expect(root(page)).toHaveAttribute("data-density", "relaxed");
-  await expect.poll(() => rowHeight(page)).toBe(40);
+  await expect.poll(() => rowHeight(page)).toBe(60);
   await expect.poll(() => rowNameFontSize(page)).toBe(14);
 
   await setDensity(page, "max");
   await expect(root(page)).toHaveAttribute("data-density", "max");
   await expect(densityReadout(page)).toContainText("최대 여유");
   await expect(densityReadout(page)).toContainText("목록 44px · 체결·호가 32px · 글자 14px");
-  await expect.poll(() => rowHeight(page)).toBe(44);
+  await expect.poll(() => rowHeight(page)).toBe(64);
   await expect.poll(() => rowNameFontSize(page)).toBe(14);
   expect(await visibleRows(page)).toBeLessThan(compactRows);
 
@@ -192,24 +192,24 @@ test("키보드 방향키와 Home·End로 슬라이더 단계를 이동할 수 �
   await expect(root(page)).toHaveAttribute("data-density", "ultra");
 });
 
-test("이전 localStorage 값 default를 보통 32px로 읽고 최대 여유로 바꾼 뒤 새로 고침해도 44px이 유지된다", async ({ scenario, page }) => {
+test("이전 localStorage 값 default를 보통 52px로 읽고 최대 여유로 바꾼 뒤 새로 고침해도 64px이 유지된다", async ({ scenario, page }) => {
   seed(scenario);
   await page.addInitScript((key) => {
     if (localStorage.getItem(key) === null) localStorage.setItem(key, "default");
   }, DENSITY_STORAGE_KEY);
   await open(page);
   await expect(root(page)).toHaveAttribute("data-density", "normal");
-  await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowHeight(page)).toBe(52);
 
   await openSettings(page);
   await expect(densitySlider(page)).toHaveValue("4");
   await setDensity(page, "max");
-  await expect.poll(() => rowHeight(page)).toBe(44);
+  await expect.poll(() => rowHeight(page)).toBe(64);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(root(page)).toHaveAttribute("data-density", "max");
-  await expect.poll(() => rowHeight(page)).toBe(44);
+  await expect.poll(() => rowHeight(page)).toBe(64);
   await openSettings(page);
   await expect(densitySlider(page)).toHaveValue("7");
 });
@@ -217,18 +217,18 @@ test("이전 localStorage 값 default를 보통 32px로 읽고 최대 여유로 
 test("최대 밀집과 최대 여유에서도 위 막대와 탭 줄과 상태 줄의 높이는 그대로다", async ({ scenario, page }) => {
   seed(scenario);
   await open(page);
-  await expect.poll(() => rowHeight(page)).toBe(26);
+  await expect.poll(() => rowHeight(page)).toBe(46);
   const compact = await heights(page);
   await openSettings(page);
   await setDensity(page, "max");
-  await expect.poll(() => rowHeight(page)).toBe(44);
+  await expect.poll(() => rowHeight(page)).toBe(64);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   expect(await heights(page)).toEqual(compact);
 
   await openSettings(page);
   await setDensity(page, "micro");
-  await expect.poll(() => rowHeight(page)).toBe(20);
+  await expect.poll(() => rowHeight(page)).toBe(40);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   expect(await heights(page)).toEqual(compact);
@@ -239,7 +239,7 @@ test("최대 밀집에서 보이는 모든 글자가 11px 이상이다", async (
   await open(page);
   await openSettings(page);
   await setDensity(page, "micro");
-  await expect.poll(() => rowHeight(page)).toBe(20);
+  await expect.poll(() => rowHeight(page)).toBe(40);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   const small = await page.evaluate(() => {
@@ -261,20 +261,20 @@ test("다른 브라우저 문맥은 보통을 고른 문맥이 있어도 촘촘�
   await open(page);
   await openSettings(page);
   await setDensity(page, "normal");
-  await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowHeight(page)).toBe(52);
   const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     await scenario.install(fresh);
     const other = await fresh.newPage();
     await open(other);
     await expect(root(other)).toHaveAttribute("data-density", "compact");
-    await expect.poll(() => rowHeight(other)).toBe(26);
+    await expect.poll(() => rowHeight(other)).toBe(46);
   } finally {
     await fresh.close();
   }
 });
 
-test("저장소를 쓸 수 없어도 촘촘 28px로 그리고 오류 화면이 뜨지 않는다", async ({ scenario, page }) => {
+test("저장소를 쓸 수 없어도 촘촘 46px로 그리고 오류 화면이 뜨지 않는다", async ({ scenario, page }) => {
   seed(scenario);
   await page.addInitScript(() => {
     Object.defineProperty(window, "localStorage", { get() { throw new DOMException("denied", "SecurityError"); } });
@@ -283,11 +283,11 @@ test("저장소를 쓸 수 없어도 촘촘 28px로 그리고 오류 화면이 �
   page.on("pageerror", (error) => errors.push(error.message));
   await open(page);
   await expect(root(page)).toHaveAttribute("data-density", "compact");
-  await expect.poll(() => rowHeight(page)).toBe(26);
+  await expect.poll(() => rowHeight(page)).toBe(46);
   await expect(cell(page)).toBeVisible();
   await openSettings(page);
   await setDensity(page, "normal");
-  await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowHeight(page)).toBe(52);
   expect(errors).toEqual([]);
 });
 

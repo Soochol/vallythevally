@@ -146,7 +146,7 @@ test.describe("관심종목 다열 흐름", () => {
     expect(await panel(page).locator('[data-watch-column="1"] li[data-code]').count()).toBeGreaterThan(0);
   });
 
-  test("고정 3열을 고른 뒤 창 폭을 500px로 줄이면 2열로 축소되고 메뉴에 좁아서 2열 힌트를 보인다", async ({ page, scenario }) => {
+  test("고정 3열을 고른 뒤 창 폭을 560px로 줄이면 2열로 축소되고 메뉴에 좁아서 2열 힌트를 보인다", async ({ page, scenario }) => {
     const codes = makeCodes(12);
     stubSyntheticSymbols(scenario, codes);
     seedWatchlist(scenario, codes);
@@ -158,7 +158,7 @@ test.describe("관심종목 다열 흐름", () => {
     await chooseColumns(page, "3열");
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(3);
 
-    await setWatchPanelSize(page, 500, 760);
+    await setWatchPanelSize(page, 560, 760);
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
 
     await listMenuButton(page).click();
@@ -167,7 +167,7 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(threeColItem).toContainText("좁아서 2열");
   });
 
-  test("4열에서 열 하나의 폭에 따라 거래대금 컬럼이 표시되거나 숨겨지고 메뉴에 창이 좁아 숨김이 표시된다", async ({ page, scenario }) => {
+  test("4열에서 열 하나의 폭에 따라 프로그램 컬럼이 표시되거나 숨겨지고 메뉴에 창이 좁아 숨김이 표시된다", async ({ page, scenario }) => {
     const codes = makeCodes(12);
     stubSyntheticSymbols(scenario, codes);
     seedWatchlist(scenario, codes);
@@ -180,20 +180,20 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
 
     await listMenuButton(page).click();
-    await listMenu(page).getByRole("menuitemcheckbox", { name: /^거래대금/ }).click();
+    await listMenu(page).getByRole("menuitemcheckbox", { name: /^프로그램/ }).click();
     await page.keyboard.press("Escape");
 
-    await expect(panel(page).locator("[data-watch-column-head='0']")).toContainText("거래대금");
-    await expect(panel(page).locator("[data-watch-column-head='3']")).toContainText("거래대금");
+    await expect(panel(page).locator("[data-watch-column-head='0']")).toContainText("프로그램");
+    await expect(panel(page).locator("[data-watch-column-head='3']")).toContainText("프로그램");
 
     await setWatchPanelSize(page, 1160, 760);
-    await expect(panel(page).locator("[data-watch-column-head='0']")).not.toContainText("거래대금");
+    await expect(panel(page).locator("[data-watch-column-head='0']")).toHaveCount(0);
 
     await listMenuButton(page).click();
-    await expect(listMenu(page).getByRole("menuitemcheckbox", { name: /^거래대금/ })).toContainText("창이 좁아 숨김");
+    await expect(listMenu(page).getByRole("menuitemcheckbox", { name: /^프로그램/ })).toContainText("창이 좁아 숨김");
   });
 
-  test("60종목 4열 흐름에서 열당 K칸씩 채워 24번째 종목이 2열 첫 줄에 오고 그룹 머리가 열 끝에 홀로 남지 않는다", async ({ page, scenario }) => {
+  test("60종목 4열 흐름에서 열당 K칸씩 채워 15번째 종목이 2열 첫 줄에 오고 그룹 머리가 열 끝에 홀로 남지 않는다", async ({ page, scenario }) => {
     const codes = makeCodes(60);
     stubSyntheticSymbols(scenario, codes);
     seedWatchlist(scenario, codes);
@@ -213,11 +213,11 @@ test.describe("관심종목 다열 흐름", () => {
       .first()
       .getAttribute("data-code");
 
-    expect(col0Codes).toHaveLength(23);
-    expect(col1FirstCode).toBe(codes[23]);
+    expect(col0Codes).toHaveLength(14);
+    expect(col1FirstCode).toBe(codes[14]);
 
-    const g1Codes = codes.slice(0, 21);
-    const g2Codes = codes.slice(21, 25);
+    const g1Codes = codes.slice(0, 12);
+    const g2Codes = codes.slice(12, 16);
     const currentLists = scenario.documents.watchlists();
     scenario.documents.saveWatchlists({
       revision: currentLists.revision + 1,
@@ -246,7 +246,7 @@ test.describe("관심종목 다열 흐름", () => {
   });
 
   test("다열 흐름에서 좌우 키는 같은 높이 옆 열로 이동하고 끝 열에서는 멈춘다", async ({ page, scenario }) => {
-    const codes = makeCodes(60);
+    const codes = makeCodes(40);
     stubSyntheticSymbols(scenario, codes);
     seedWatchlist(scenario, codes, [], null);
 
@@ -258,7 +258,7 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
 
     const rowsPerCol = await panel(page).locator('[data-watch-column="0"] li[data-code]').count();
-    expect(rowsPerCol).toBe(23);
+    expect(rowsPerCol).toBe(14);
 
     await row(page, codes[4]!).locator("[data-main]").click();
     await expect(row(page, codes[4]!).locator("[data-main]")).toHaveAttribute("aria-current", "true");
@@ -291,7 +291,7 @@ test.describe("관심종목 다열 흐름", () => {
     await page.goto("/");
     await expect(row(page, g1[0]!)).toBeVisible();
 
-    await setWatchPanelSize(page, 1000, 290);
+    await setWatchPanelSize(page, 1000, 420);
     await chooseColumns(page, "3열");
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(3);
     await expect(panel(page).locator(`[data-watch-column="0"] li[data-code="${g1[0]}"]`)).toBeVisible();
@@ -404,11 +404,12 @@ test.describe("관심종목 다열 흐름", () => {
     const codes = makeCodes(140);
     stubSyntheticSymbols(scenario, codes);
     seedWatchlist(scenario, codes);
+    await page.setViewportSize({ width: 1600, height: 1680 });
 
     await page.goto("/");
     await expect(row(page, codes[0]!)).toBeVisible();
 
-    await setWatchPanelSize(page, 1200, 880);
+    await setWatchPanelSize(page, 1200, 1580);
     await chooseColumns(page, "4열");
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
 
@@ -451,7 +452,7 @@ test.describe("관심종목 다열 흐름", () => {
     }));
     expect(narrowOverflow.scrollW).toBeLessThanOrEqual(narrowOverflow.clientW);
 
-    await setWatchPanelSize(page, 480, 760);
+    await setWatchPanelSize(page, 600, 760);
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
     const twoColOverflow = await panel(page).locator('[data-watch-column="0"]').evaluate((col) => {
       const btn = col.querySelector<HTMLElement>("li[data-code] button[data-main]")!;
@@ -462,14 +463,14 @@ test.describe("관심종목 다열 흐름", () => {
     await chooseColumns(page, "자동");
     await setWatchPanelSize(page, 572, 760);
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
-    await expect(panel(page).locator("[data-list-head]")).toContainText("등락률");
+    await expect(row(page, codes[0]!).locator('[data-cell="changeRate"]')).toBeVisible();
 
     await setWatchPanelSize(page, 640, 760);
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
-    await expect(panel(page).locator("[data-watch-column-head='0']")).toContainText("등락률");
+    await expect(row(page, codes[0]!).locator('[data-cell="changeRate"]')).toBeVisible();
   });
 
-  test("그룹이 2개 이상인 micro·ultra 밀도에서도 왼쪽 그룹 들여쓰기를 반영해 가로 넘침이 없다", async ({ page, scenario }) => {
+  test("그룹이 2개 이상인 micro·ultra 밀도에서도 가로 넘침이 없다", async ({ page, scenario }) => {
     const codes = makeCodes(12);
     stubSyntheticSymbols(scenario, codes);
     seedWatchlist(scenario, codes, [
@@ -490,7 +491,7 @@ test.describe("관심종목 다열 흐름", () => {
     }));
     expect(microFixedOverflow.scrollW).toBeLessThanOrEqual(microFixedOverflow.clientW);
 
-    await setWatchPanelSize(page, 430, 760);
+    await setWatchPanelSize(page, 480, 760);
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
     const microTwoOverflow = await panel(page).locator('[data-watch-column="0"]').evaluate((col) => {
       const btn = col.querySelector<HTMLElement>("li[data-code] button[data-main]")!;

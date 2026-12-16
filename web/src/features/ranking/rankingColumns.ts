@@ -1,8 +1,7 @@
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingFigures } from "../../api/generated/RankingFigures";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import { fitByPriority } from "../list/fitByPriority";
-import { LIST_COLUMN_GAP, LIST_EDGE, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
+import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_NAME_COMFORT, LIST_PRICE_WIDTH, LIST_QUOTE_WIDTH } from "../list/listRow";
 import {
   type Cell,
   DASH,
@@ -20,30 +19,22 @@ import {
 export interface Column {
   key: string;
   label: string;
-  width: number;
   rate: boolean;
   cell(row: RankingRow): Cell;
 }
 
-const PRICE_WIDTH = LIST_PRICE_WIDTH;
-const RATE_WIDTH = LIST_RATE_WIDTH;
-const FIGURE_WIDTH = 72;
-export const RANK_WIDTH = 56;
-const PADDING_X = 24;
-const NAME_MIN = 96;
-const NAME_FLOOR = 64;
+export const RANK_WIDTH = 30;
 
 type FiguresOf<K extends RankingFigures["kind"]> = Extract<RankingFigures, { kind: K }>;
 
-type Shape = "price" | "rate" | "figure";
-const WIDTH: Record<Shape, number> = { price: PRICE_WIDTH, rate: RATE_WIDTH, figure: FIGURE_WIDTH };
+type Shape = "rate" | "figure";
 
 function figure<K extends RankingFigures["kind"]>(kind: K, key: string, label: string, cell: (figures: FiguresOf<K>) => Cell, shape: Shape = "figure"): Column {
-  return { key, label, width: WIDTH[shape], rate: shape === "rate", cell: (row) => (row.figures.kind === kind ? cell(row.figures as FiguresOf<K>) : DASH) };
+  return { key, label, rate: shape === "rate", cell: (row) => (row.figures.kind === kind ? cell(row.figures as FiguresOf<K>) : DASH) };
 }
 
-const PRICE: Column = { key: "price", label: "현재가", width: PRICE_WIDTH, rate: false, cell: (row) => priceCell(row.price) };
-const RATE: Column = { key: "changeRate", label: "등락률", width: RATE_WIDTH, rate: true, cell: (row) => rateCell(row.changeRate) };
+const PRICE: Column = { key: "price", label: "현재가", rate: false, cell: (row) => priceCell(row.price) };
+const RATE: Column = { key: "changeRate", label: "등락률", rate: true, cell: (row) => rateCell(row.changeRate) };
 
 const NET_AMOUNTS = [
   figure("netAmounts", "net", "순매수", (f) => signedEokCell(f.net)),
@@ -82,7 +73,7 @@ export function columnsFor(ranking: Ranking): readonly Column[] {
       return [PRICE, RATE, figure("movers", "priceChange", "전일대비", (f) => signedWonCell(f.priceChange)), figure("movers", "volume", "거래량", (f) => sharesCell(f.volume))];
     case "expected":
       return [
-        figure("expected", "expectedPrice", "예상체결가", (f) => priceCell(f.expectedPrice), "price"),
+        figure("expected", "expectedPrice", "예상체결가", (f) => priceCell(f.expectedPrice)),
         figure("expected", "expectedChangeRate", "예상 등락률", (f) => rateCell(f.expectedChangeRate), "rate"),
         figure("expected", "expectedVolume", "예상체결량", (f) => sharesCell(f.expectedVolume)),
       ];
@@ -111,7 +102,7 @@ export function columnsFor(ranking: Ranking): readonly Column[] {
       return [PRICE, RATE, figure("creditRatio", "creditRatio", "신용비율", (f) => percentCell(f.creditRatio)), figure("creditRatio", "volume", "거래량", (f) => sharesCell(f.volume))];
     case "mostViewed":
       return [
-        figure("mostViewed", "referencePrice", "기준 시점 가격", (f) => priceCell(f.referencePrice), "price"),
+        figure("mostViewed", "referencePrice", "기준 시점 가격", (f) => priceCell(f.referencePrice)),
         figure("mostViewed", "changeFromReferenceRate", "기준가 대비", (f) => rateCell(f.changeFromReferenceRate), "rate"),
       ];
   }
@@ -138,24 +129,46 @@ const PRIMARY: Readonly<Record<Ranking["kind"], string>> = Object.freeze({
   mostViewed: "changeFromReferenceRate",
 });
 
-function keepOrder(kind: Ranking["kind"], columns: readonly Column[]): readonly Column[] {
-  const primary = PRIMARY[kind];
-  const rank = (column: Column) => (column.key === primary ? 0 : column.key === "changeRate" || column.rate ? 1 : column.key === "price" ? 2 : 3);
-  return [...columns].sort((a, b) => rank(a) - rank(b) || columns.indexOf(a) - columns.indexOf(b));
+const CHANGE_KEY = "priceChange";
+
+export interface RankingLine {
+  readonly price: Column;
+  readonly rate: Column | null;
+  readonly change: Column | null;
+  readonly basis: Column | null;
+  readonly rest: readonly Column[];
 }
 
-export const rankingFixedWidth = PADDING_X + RANK_WIDTH + LIST_COLUMN_GAP;
+export function rankingLine(ranking: Ranking): RankingLine {
+  const [price, ...others] = columnsFor(ranking) as readonly [Column, ...Column[]];
+  const rate = others.find((column) => column.rate) ?? null;
+  const change = others.find((column) => column.key === CHANGE_KEY) ?? null;
+  const basis = others.find((column) => column !== rate && column.key === PRIMARY[ranking.kind]) ?? null;
+  return { price, rate, change, basis, rest: others.filter((column) => column !== rate && column !== change && column !== basis) };
+}
 
-const widthOf = (columns: readonly Column[], gapPx: number) => columns.reduce((sum, c) => sum + gapPx + c.width, 0);
+export const rankingQuoteWidth = (withChange: boolean): number => (withChange ? LIST_QUOTE_WIDTH : LIST_PRICE_WIDTH);
 
-export function fitRankingColumns(
-  kind: Ranking["kind"],
-  columns: readonly Column[],
-  width: number,
-  edgePx = LIST_EDGE,
-  gapPx = LIST_COLUMN_GAP,
-): readonly Column[] {
-  const fixedWidth = edgePx * 2 + RANK_WIDTH + gapPx;
-  const nameRoom = (kept: readonly Column[]) => width - fixedWidth - widthOf(kept, gapPx);
-  return fitByPriority(columns, { keepOrder: keepOrder(kind, columns), fits: (kept) => nameRoom(kept) >= (kept.length === 1 ? NAME_FLOOR : NAME_MIN) });
+export type RankingPart = "mark" | "rank" | "quote" | "change";
+
+const NAME_FLOOR = 64;
+const DROP_ORDER: readonly RankingPart[] = ["change", "mark", "rank", "quote"];
+
+function rankingRowWidth(parts: readonly RankingPart[], edgePx: number): number {
+  const withChange = parts.includes("change");
+  const sides = [
+    ...(parts.includes("mark") ? [LIST_MARK_WIDTH] : []),
+    ...(parts.includes("rank") ? [RANK_WIDTH] : []),
+    ...(parts.includes("quote") ? [rankingQuoteWidth(withChange)] : []),
+  ];
+  return edgePx * 2 + (withChange ? LIST_NAME_COMFORT : NAME_FLOOR) + sides.reduce((sum, width) => sum + width + LIST_COLUMN_GAP, 0);
+}
+
+export function fitRankingParts(chosen: readonly RankingPart[], width: number, edgePx = LIST_EDGE): readonly RankingPart[] {
+  let kept = chosen;
+  for (const part of DROP_ORDER) {
+    if (rankingRowWidth(kept, edgePx) <= width) return kept;
+    kept = kept.filter((candidate) => candidate !== part);
+  }
+  return kept;
 }

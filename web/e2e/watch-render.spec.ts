@@ -218,6 +218,8 @@ test("줄이 넘쳐 스크롤이 생긴 목록에서 열 머리 칸과 첫 줄 �
     return { body: { code, name: `합성${code}`, kind: "common", market: "kospi", nxtEnabled: false } };
   });
   scenario.reply("/api/quotes", { body: many.slice(0, 40).map((code, i) => quote(code, 10_000 + i * 100)) });
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -225,9 +227,10 @@ test("줄이 넘쳐 스크롤이 생긴 목록에서 열 머리 칸과 첫 줄 �
 
   await panel(page).evaluate((aside) => {
     const target = aside as HTMLElement;
-    target.style.width = "300px";
-    target.style.maxWidth = "300px";
+    target.style.width = "340px";
+    target.style.maxWidth = "340px";
   });
+  await expect(panel(page).locator("[data-list-head]")).toBeVisible();
 
   const alignment = await panel(page).evaluate((aside) => {
     const head = aside.querySelector<HTMLElement>('[aria-hidden="true"].grid')!;

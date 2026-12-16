@@ -35,6 +35,7 @@ import { type ResultTableDiff, useResultDiff } from "./resultDiff";
 import { nextResult, resultKeyAction } from "./results";
 import type { KeyboardFocusRequest } from "./ResultTable";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
+import { ResultSortMenu } from "./ResultSortMenu";
 import { ResultSummary } from "./ResultSummary";
 import { ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { useResultColumns } from "./useResultColumns";
@@ -247,9 +248,17 @@ export function ScreenerPanel({
   ];
   const panelItems: MenuItem[] = viewItems.length > 0 ? [{ kind: "separator" }, ...viewItems] : [];
   const panel = useRef<HTMLElement>(null);
-  const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, surface ? surface.fitColumns : true);
+  const pairRows = surface?.renderTable === undefined;
+  const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, { fitToWidth: surface ? surface.fitColumns : true, pairRows });
+  const setSort = useScreenerStore((s) => s.setSort);
+  const minuteResult = result?.minuteBasis !== undefined || minute;
   const summary = <ResultSummary result={result} status={status} diff={tableDiff} filtered={onlyBothBuy ? { shown: filteredRows.length, total: rows.length } : null} />;
-  const tools = screen && rows.length > 0 && <ScreenerColumnPicker conditions={screen.conditions} hidden={columns.hidden} minute={result?.minuteBasis !== undefined || minute} />;
+  const tools = screen && rows.length > 0 && (
+    <>
+      {pairRows && <ResultSortMenu sort={sort} extra={[...columns.shown, ...columns.hidden]} minute={minuteResult} onSort={setSort} />}
+      <ScreenerColumnPicker conditions={screen.conditions} hidden={columns.hidden} minute={minuteResult} pairRows={pairRows} />
+    </>
+  );
   const draftOpen = editing || dialogOpen;
   const autoRunKey = chosen && chosen.runnable.ok && !chosen.saving && !runBlocked && !(draftOpen && isDirty) ? screenKey(chosen.screen) : null;
   const autoRun = useRef(startLive);

@@ -10,7 +10,7 @@ import { DeleteGroupDialog } from "./DeleteGroupDialog";
 import { type GroupNaming, setCollapsed } from "./groupActions";
 
 const GROUP_HEAD = "sticky top-0 z-[var(--z-sticky)] flex h-[var(--row-h)] items-center gap-[var(--win-gap)] border-t border-[var(--line-subtle)] pl-1 pr-1 text-row-sub font-[600] text-text-2 phone:h-11 phone:pl-3";
-const FLOW_GROUP_HEAD = "flex h-[var(--row-h)] flex-none items-center gap-[var(--win-gap)] border-t border-[var(--line-subtle)] pl-1 pr-1 text-row-sub font-[600] text-text-2";
+const FLOW_GROUP_HEAD = "flex h-[var(--row-pair-h)] flex-none items-center gap-[var(--win-gap)] border-t border-[var(--line-subtle)] pl-1 pr-1 text-row-sub font-[600] text-text-2";
 type HeadDropState = "idle" | "accept" | "refuse";
 const HEAD_FILL: Record<HeadDropState, string> = {
   idle: "bg-surface",

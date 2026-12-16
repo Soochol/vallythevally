@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { allResult } from "./fixtures/screener";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./screener-harness";
-import { openScreener, panel, rowOf, rows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
+import { openScreener, panel, rowOf, rows, updateBand, waitForUpdateToFinish, rerun, sortResults } from "./screener-page";
 import { firstChart } from "./harness";
 
 const result = allResult();
@@ -108,10 +108,10 @@ test("아래 가장자리의 줄에서 열어도 메뉴가 화면 안에 있다"
 
 test("결과 표 정렬과 키보드 이동, 행에서 Enter로 칸 열기를 연결한다", async ({ page }) => {
   for (const descending of [true, false]) {
-    await panel(page).getByRole("button", { name: "현재가 순으로 정렬", exact: true }).click();
-    await expect(panel(page).getByRole("columnheader", { name: "현재가 순으로 정렬", exact: true })).toHaveAttribute("aria-sort", descending ? "descending" : "ascending");
+    await sortResults(page, "현재가");
+    await expect(panel(page).getByRole("columnheader", { name: "현재가", exact: true })).toHaveAttribute("aria-sort", descending ? "descending" : "ascending");
     const prices = result.rows.map((r) => r.close).sort((a, b) => descending ? b - a : a - b);
-    await expect.poll(() => rows(page).evaluateAll((items) => items.map((r) => Number(r.children[1]?.childNodes[0]?.textContent?.replaceAll(",", ""))))).toEqual(prices);
+    await expect.poll(() => rows(page).evaluateAll((items) => items.map((r) => Number(r.querySelector('[data-cell="close"]')?.textContent?.replaceAll(/[^0-9]/g, ""))))).toEqual(prices);
   }
   await rows(page).first().getByRole("button").click();
   const nextCode = await rows(page).nth(1).getAttribute("data-code");

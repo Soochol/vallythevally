@@ -19,14 +19,14 @@ test("값 바뀜 강조는 직전 값과 비교한 방향을 칸 배경 깜빡�
   putWatchlist(scenario);
   await page.goto("/?symbol=005930");
   const button = row(page, "005930").locator("[data-main]");
-  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96%");
+  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(51_500, 500, 0.98)] });
-  await expect(button).toHaveAccessibleName("삼성전자 51,500 +0.98%");
+  await expect(button).toHaveAccessibleName("삼성전자 51,500 +500 +0.98%");
   await expect(priceCell(page)).toHaveAttribute("data-flash", "up");
   await fixedWait(page, 300, "250ms 재생 보호 간격이 지나기");
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(49_800, -1200, -2.35)] });
-  await expect(button).toHaveAccessibleName("삼성전자 49,800 −2.35%");
+  await expect(button).toHaveAccessibleName("삼성전자 49,800 −1,200 −2.35%");
   await expect(priceCell(page)).toHaveAttribute("data-flash", "down");
 });
 
@@ -34,12 +34,12 @@ test("연속 시세 틱이 끝나면 강조가 풀리고 현재가가 비지 않
   putWatchlist(scenario);
   await page.goto("/?symbol=005930");
   const button = row(page, "005930").locator("[data-main]");
-  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96%");
+  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);
   for (const next of [quote(50_200, -800, -1.57), quote(50_100, -900, -1.76), quote(50_500, -500, -0.98), quote(50_900, -100, -0.2)]) {
     scenario.live.emit({ type: "quotes", venue: "combined", quotes: [next] });
   }
-  await expect(button).toHaveAccessibleName("삼성전자 50,900 −0.20%");
+  await expect(button).toHaveAccessibleName("삼성전자 50,900 −100 −0.20%");
   const priceText = priceCell(page).locator("> span");
   await expect(priceText).toContainText("50,900");
   await expect.poll(async () => priceCell(page).evaluate((el) => el.getAnimations().length)).toBe(0);

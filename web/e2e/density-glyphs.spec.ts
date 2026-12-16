@@ -22,17 +22,18 @@ async function pickDensity(page: Page, target: Density) {
 test("관심종목 열 폭은 목록 밀도의 행 글자가 13px보다 크면 늘고 작아도 줄지 않는다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "all", name: "기본", symbols: ["005930", "000660"] }] });
   const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate"], revision: ui.revision + 1 });
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("complementary", { name: "관심종목" }).evaluate((el) => { el.style.flex = "none"; el.style.width = "390px"; });
 
-  await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(96px, 220px) 76px 64px");
+  await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 64px 76px");
 
   await pickDensity(page, "max");
-  await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(104px, 237px) 82px 69px");
+  await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 69px 82px");
 
   await pickDensity(page, "micro");
-  await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(96px, 220px) 76px 64px");
+  await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 64px 76px");
 });
 
 test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글자를 따른다", async ({ page, scenario }) => {

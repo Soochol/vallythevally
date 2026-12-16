@@ -465,21 +465,16 @@ test("휴대폰의 중복 소속 삭제 버튼은 선택한 그룹만 빼고 마
   await expect(toast(page)).toContainText("관심종목에서 뺐습니다: 에코프로");
 });
 
-test("그룹 머리 이름은 굵기 600이고 그룹 안 종목 이름은 그룹 이름에 맞춰 들여쓴다", async ({ scenario, page }) => {
+test("그룹 머리 이름은 굵기 600이고 그룹 안 종목 줄은 들여쓰지 않고 창 여백에서 시작한다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "g1", name: "반도체", symbols: ["005930", "000660"] },
     { id: "g2", name: "2차전지", symbols: ["086520"] },
   ]);
   await open(page);
   const groupName = groupHead(page, "반도체").locator("span.truncate");
-  const stockName = row(page, "005930").locator("b");
   expect(await groupName.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("600");
-  const left = async (locator: typeof groupName) => (await locator.evaluate((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    return range.getBoundingClientRect().left;
-  }));
-  expect(Math.abs(await left(stockName) - await left(groupName))).toBeLessThanOrEqual(2);
+  const indent = await row(page, "005930").evaluate((el) => el.querySelector(".symbol-mark")!.getBoundingClientRect().left - el.getBoundingClientRect().left);
+  expect(Math.round(indent)).toBe(12);
 });
 
 const headBox = (page: Page, name: string) => groupHead(page, name).locator("xpath=..");

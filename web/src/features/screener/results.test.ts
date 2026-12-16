@@ -54,11 +54,11 @@ test("Ctrl+Enter는 실행, ↑↓는 이동이고 Enter 단독·다른 조합�
   }
 });
 
-test("결과 표는 세 열과 정렬·선택 상태, 오래된 일봉·잠정 정보를 읽을 수 있게 표시한다", () => {
-  const html = renderToStaticMarkup(createElement(ResultTable, { screen, rows, asOf: "2026-11-12", selected: "000660", sort: nextSort(DEFAULT_SORT, "close"), onSort: () => {}, onSelect: () => {} }));
-  expect(html.match(/scope="col"/g)).toHaveLength(3);
+test("결과 표는 켠 열이 없으면 열 머리를 감추고 정렬·선택 상태, 오래된 일봉·잠정 정보를 읽을 수 있게 표시한다", () => {
+  const html = renderToStaticMarkup(createElement(ResultTable, { screen, rows, asOf: "2026-11-12", selected: "000660", sort: nextSort(DEFAULT_SORT, "close"), onSelect: () => {} }));
+  expect(html.match(/scope="col"/g)).toHaveLength(2);
   expect(html).toContain('aria-sort="descending"');
-  expect(html).toContain('aria-label="현재가 순으로 정렬"');
+  expect(html).toContain('<tr class="sr-only">');
   expect(html).not.toContain("충족일");
   expect(html).not.toContain("첫 봉 조건 일치");
   expect(html).toContain('aria-selected="true"');
@@ -92,13 +92,12 @@ test("미시 조건이 있으면 프로그램·고래·VI 열을 자동 표시�
   expect([...autoScreenerColumns(screen.conditions)]).toEqual([]);
   expect([...autoScreenerColumns(microScreen.conditions)]).toEqual(["programNetMillionWon", "whaleNetMillionWon", "viCount"]);
   expect(activeScreenerColumns(screen.conditions, ["programNetMillionWon"], [])).toEqual(["programNetMillionWon"]);
-  const plainHtml = renderToStaticMarkup(createElement(ResultTable, { screen, rows: microRows, asOf: "2026-11-12", selected: "005930", sort: DEFAULT_SORT, onSort: () => {}, onSelect: () => {} }));
-  expect(plainHtml.match(/scope="col"/g)).toHaveLength(3);
-  const html = renderToStaticMarkup(createElement(ResultTable, { screen: microScreen, rows: microRows, asOf: "2026-11-12", selected: "005930", sort: nextSort(DEFAULT_SORT, "programNetMillionWon"), onSort: () => {}, onSelect: () => {} }));
-  expect(html.match(/scope="col"/g)).toHaveLength(6);
-  expect(html).toContain('aria-label="프로그램 순으로 정렬"');
-  expect(html).toContain('aria-label="고래 순으로 정렬"');
-  expect(html).toContain('aria-label="VI 순으로 정렬"');
+  const plainHtml = renderToStaticMarkup(createElement(ResultTable, { screen, rows: microRows, asOf: "2026-11-12", selected: "005930", sort: DEFAULT_SORT, onSelect: () => {} }));
+  expect(plainHtml.match(/scope="col"/g)).toHaveLength(2);
+  const html = renderToStaticMarkup(createElement(ResultTable, { screen: microScreen, rows: microRows, asOf: "2026-11-12", selected: "005930", sort: nextSort(DEFAULT_SORT, "programNetMillionWon"), onSelect: () => {} }));
+  expect(html.match(/scope="col"/g)).toHaveLength(5);
+  expect(html).not.toContain('<tr class="sr-only">');
+  for (const label of ["프로그램", "고래", "VI"]) expect(html).toContain(`>${label}</th>`);
   expect(html).toContain("+13.0억");
   expect(html).toContain("−2.5억");
   expect(html).toContain('title="+1,300백만"');
@@ -146,17 +145,17 @@ test("순위 조건이 있으면 그 순위 열만 자동으로 나오고 숨길
   expect(activeScreenerColumns([{ kind: "rank", by: "gain", within: 5 }, { kind: "program_net_buy", days: 2, minMillionWon: 1, maxMillionWon: null }], ["tradedMillionWon"], [])).toEqual(["rankGain", "tradedMillionWon", "programNetMillionWon"]);
 });
 
-test("결과 표는 순위 열을 '2위' 꼴로 보이고 순위가 없는 칸은 줄표이며 머리를 눌러 정렬한다", () => {
-  const html = renderToStaticMarkup(createElement(ResultTable, { screen: rankScreen, rows: rankRows, asOf: "2026-11-12", selected: null, sort: nextSort(DEFAULT_SORT, "rankTradedValue"), onSort: () => {}, onSelect: () => {} }));
-  expect(html.match(/scope="col"/g)).toHaveLength(5);
-  expect(html).toContain('aria-label="거래대금 순위 순으로 정렬"');
-  expect(html).toContain('aria-label="하락률 순위 순으로 정렬"');
+test("결과 표는 순위 열을 '2위' 꼴로 보이고 순위가 없는 칸은 줄표이며 정렬 중인 열 머리에 방향을 알린다", () => {
+  const html = renderToStaticMarkup(createElement(ResultTable, { screen: rankScreen, rows: rankRows, asOf: "2026-11-12", selected: null, sort: nextSort(DEFAULT_SORT, "rankTradedValue"), onSelect: () => {} }));
+  expect(html.match(/scope="col"/g)).toHaveLength(4);
+  expect(html).toContain(">거래대금 순위</th>");
+  expect(html).toContain(">하락률 순위</th>");
   expect(html).toContain('aria-sort="ascending"');
   expect(html).toContain(">2위<");
   expect(html).toContain(">15위<");
   expect(html).toContain(">1,234위<");
   expect(html).not.toContain("상승률 순위");
-  const plain = renderToStaticMarkup(createElement(ResultTable, { screen, rows: rankRows, asOf: "2026-11-12", selected: null, sort: DEFAULT_SORT, onSort: () => {}, onSelect: () => {} }));
-  expect(plain.match(/scope="col"/g)).toHaveLength(3);
+  const plain = renderToStaticMarkup(createElement(ResultTable, { screen, rows: rankRows, asOf: "2026-11-12", selected: null, sort: DEFAULT_SORT, onSelect: () => {} }));
+  expect(plain.match(/scope="col"/g)).toHaveLength(2);
   expect(plain).not.toContain("위<");
 });

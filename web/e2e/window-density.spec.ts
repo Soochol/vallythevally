@@ -78,7 +78,7 @@ const SCREENER_TEST_SCREEN: Screen = {
   name: "밀도 정렬 시험",
   markets: [],
   exclude: [],
-  conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }],
+  conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }, { kind: "rank", by: "traded_value", within: 20 }],
 };
 
 function brokerDay(patch: Partial<BrokerDay>): BrokerDay {
@@ -345,14 +345,14 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
   await activateWindowById(page, "ranking");
   const rkWin = page.getByTestId("ranking-window");
   await expect(rkWin.getByTestId("ranking-row").first()).toBeVisible();
-  const rkHeadH: number[] = [];
+  const rkRowH: number[] = [];
   const rkKindH: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
-    rkHeadH.push((await metricsOf(rkWin.locator("thead th").first())).height);
+    rkRowH.push((await metricsOf(rkWin.getByTestId("ranking-row").first())).height);
     rkKindH.push((await metricsOf(rkWin.locator(".rk-kind").first())).height);
   }
-  expect(rkHeadH).toEqual([20, 21, 22, 26, 28, 30, 32]);
+  expect(rkRowH).toEqual([40, 44, 46, 52, 56, 60, 64]);
   expect(rkKindH).toEqual([24, 24, 24, 24, 24, 24, 24]);
 
   const rkLastContentWidth: number[] = [];
@@ -498,6 +498,8 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
     { id: "order", link: "a", kind: "order", venue: "combined" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -524,11 +526,13 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   const scrAside = page.locator("aside[aria-label='스크리너']");
   await expect(scrAside).toBeVisible();
   await expect(scrAside.locator("tbody tr[data-code]").first()).toBeVisible();
+  await scrAside.evaluate((el) => { el.style.flex = "none"; el.style.width = "480px"; });
+  await expect(scrAside.getByRole("columnheader", { name: "거래대금 순위" })).toBeVisible();
   const scrHeadH: number[] = [];
   for (const density of SAMPLE_DENSITIES) {
     await applyDensity(page, density);
     const thFirst = await metricsOf(scrAside.locator("thead th").first());
-    const tdFirst = await metricsOf(scrAside.locator("tbody tr[data-code] td").first());
+    const tdFirst = await metricsOf(scrAside.locator("tbody tr[data-code]").first().locator("td").nth(1));
     const thLast = await metricsOf(scrAside.locator("thead th").last());
     const tdLast = await metricsOf(scrAside.locator("tbody tr[data-code] td").last());
     scrHeadH.push(thFirst.height);
@@ -540,6 +544,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   await applyDensity(page, "compact");
   await activateWindowById(page, "watchlist");
   const watchAside = page.getByRole("complementary", { name: "관심종목" });
+  await watchAside.evaluate((el) => { el.style.flex = "none"; el.style.width = "400px"; });
   const singleHead = watchAside.locator("[data-list-head]").first();
   await expect(singleHead).toBeVisible();
   for (const density of SAMPLE_DENSITIES) {
@@ -550,6 +555,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
     expect(headMetrics.paddingRight).toBe(rowMetrics.paddingRight);
   }
   await applyDensity(page, "compact");
+  await watchAside.evaluate((el) => { el.style.flex = ""; el.style.width = ""; });
   await page.getByRole("button", { name: "관심종목 크게 보기", exact: true }).click();
   await expect(watchAside.locator("[data-watch-column-head]").first()).toBeVisible();
   const watchPadDiffs: number[] = [];
