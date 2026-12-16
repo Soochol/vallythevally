@@ -42,7 +42,7 @@ async function routeSessionAccount(
 async function openLogoutConfirm(page: Page) {
   await accountMenuButton(page).click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "로그아웃" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "로그아웃 확인" });
+  const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   return confirm;
 }
@@ -101,7 +101,7 @@ test("키 유무에 따라 키 삭제 토글이 숨겨지거나 꺼짐으로 보
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await settings.getByRole("tab", { name: "계정" }).click();
   await settings.getByRole("button", { name: "로그아웃", exact: true }).click();
-  const settingsConfirm = settings.getByRole("alertdialog", { name: "로그아웃 확인" });
+  const settingsConfirm = settings.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(settingsConfirm).toBeVisible();
   await expect(settingsConfirm.getByRole("switch", { name: "이 기기에서 키도 지우기" })).toHaveAttribute("aria-checked", "false");
   await settingsConfirm.getByRole("button", { name: "취소" }).click();
@@ -158,7 +158,7 @@ test("키 삭제 토글을 켜고 로그아웃하면 현재 계정 키만 지워
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(confirm).toContainText("다른 계정 키와 서버 동기화 묶음은 남습니다.");
 
-  await confirm.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await confirm.getByRole("button", { name: "키 지우고 로그아웃", exact: true }).click();
   await expect(page.getByTestId("landing")).toBeVisible();
   expect(gateway.blob).not.toBeNull();
   expect(gateway.blobRequests.filter((req) => req.method === "DELETE")).toHaveLength(0);
@@ -218,7 +218,7 @@ test("키 삭제가 실패하면 로그아웃하지 않고 로그인 상태를 �
   const confirm = await openLogoutConfirm(page);
   await confirm.getByRole("switch", { name: "이 기기에서 키도 지우기" }).click();
   failVaultSession = true;
-  await confirm.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await confirm.getByRole("button", { name: "키 지우고 로그아웃", exact: true }).click();
 
   const alert = confirm.getByRole("alert");
   await expect(alert).toBeVisible();
@@ -313,7 +313,7 @@ test.describe("휴대폰 폭", () => {
     await expect(mePane).toBeVisible();
     await mePane.getByRole("button", { name: "로그아웃", exact: true }).click();
 
-    const confirm = mePane.getByRole("alertdialog", { name: "로그아웃 확인" });
+    const confirm = mePane.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
     await expect(confirm).toBeVisible();
     await expect(confirm).toContainText("미체결 주문 1건이 있습니다. 로그아웃해도 주문은 취소되지 않습니다.");
     const toggle = confirm.getByRole("switch", { name: "이 기기에서 키도 지우기" });

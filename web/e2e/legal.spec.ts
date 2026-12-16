@@ -196,11 +196,11 @@ test("공개 계정 메뉴에 약관·방침 링크와 네이버 연동 해제 �
   await expect(legalSection.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
   await expect(legalSection.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
 
-  await settings.getByRole("button", { name: "계정 삭제" }).click();
-  const deleteRegion = settings.getByRole("region", { name: "계정 삭제" });
+  await settings.getByRole("button", { name: "계정 삭제…" }).click();
+  const deleteRegion = settings.getByRole("alertdialog", { name: "계정을 삭제할까요?" });
   await expect(deleteRegion).toContainText("네이버 계정 설정에서 직접 해제할 수 있습니다");
   await deleteRegion.getByRole("textbox").fill("계정 삭제");
-  await deleteRegion.getByRole("button", { name: "계정 삭제 실행" }).click();
+  await deleteRegion.getByRole("button", { name: "계정 삭제", exact: true }).click();
   await expect(deleteRegion.getByRole("alert")).toHaveText(RATE_LIMITED_COPY);
   await shot(page, "legal-account-1440.png");
 

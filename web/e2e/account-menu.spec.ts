@@ -44,14 +44,14 @@ test("메뉴 안에서 테마를 바꾸고 로그아웃 확인에서 취소하�
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
   await menu(page).getByRole("menuitem", { name: "로그아웃" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "로그아웃 확인" });
+  const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   await expect(confirm).toContainText("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
   await confirm.getByRole("button", { name: "취소" }).click();
   await expect(menu(page).getByRole("menuitem", { name: "로그아웃" })).toBeVisible();
 
   await menu(page).getByRole("menuitem", { name: "로그아웃" }).click();
-  await page.getByRole("alertdialog", { name: "로그아웃 확인" }).getByRole("button", { name: "로그아웃", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" }).getByRole("button", { name: "로그아웃", exact: true }).click();
   await expect(page.getByTestId("landing")).toBeVisible();
 });
 
@@ -62,11 +62,11 @@ test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌�
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
   await expect(myInfo(page)).toBeVisible();
-  await myInfo(page).getByRole("button", { name: "정하기" }).click();
+  await myInfo(page).getByRole("button", { name: "닉네임 정하기" }).click();
   await myInfo(page).getByRole("textbox", { name: "닉네임" }).fill("수진");
   await myInfo(page).getByRole("button", { name: "저장" }).click();
   await expect(myInfo(page).getByText("수진", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByRole("button", { name: "바꾸기" })).toBeVisible();
+  await expect(myInfo(page).getByRole("button", { name: "닉네임 바꾸기" })).toBeVisible();
   await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("수");
   await expect(avatar(page)).toHaveAccessibleName(/수진 계정 메뉴/);
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { profile?: { displayName: string | null } } | undefined)?.profile?.displayName).toBe("수진");
@@ -131,7 +131,7 @@ test("네이버 로그인의 닉네임이 계정 표시에 쓰이고 계정 설�
   await expect(myInfo(page)).toBeVisible();
   await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
   await expect(myInfo(page).getByText("star@example.test", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("네이버로 로그인")).toBeVisible();
 });
 
 test("닉네임과 이메일을 받지 못한 계정은 닉네임 없음으로 보이고 이메일 줄이 없다", async ({ page, scenario }) => {
@@ -142,10 +142,10 @@ test("닉네임과 이메일을 받지 못한 계정은 닉네임 없음으로 �
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
   await expect(myInfo(page).getByText("닉네임 없음", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByRole("button", { name: "정하기" })).toBeVisible();
-  await expect(myInfo(page).getByText("이메일", { exact: true })).toHaveCount(0);
+  await expect(myInfo(page).getByRole("button", { name: "닉네임 정하기" })).toBeVisible();
+  await expect(myInfo(page).locator(".acct-who-email")).toHaveCount(0);
   await expect(settings(page).getByRole("textbox")).toHaveCount(0);
-  await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("네이버로 로그인")).toBeVisible();
 });
 
 test("Google 로그인의 이름이 계정 표시에 쓰이고 계정 설정의 내 정보에 닉네임·이메일·로그인 제공자가 보인다", async ({ page, scenario }) => {
@@ -161,7 +161,7 @@ test("Google 로그인의 이름이 계정 표시에 쓰이고 계정 설정의 
   await expect(myInfo(page)).toBeVisible();
   await expect(myInfo(page).getByText("하늘", { exact: true })).toBeVisible();
   await expect(myInfo(page).getByText("sky@example.test", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("Google", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("Google로 로그인")).toBeVisible();
 });
 
 test("Google 로그인에서 이름과 이메일을 받지 못한 계정은 닉네임 없음으로 보이고 이메일 줄이 없다", async ({ page, scenario }) => {
@@ -172,8 +172,8 @@ test("Google 로그인에서 이름과 이메일을 받지 못한 계정은 닉�
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
   await expect(myInfo(page).getByText("닉네임 없음", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("이메일", { exact: true })).toHaveCount(0);
-  await expect(myInfo(page).getByText("Google", { exact: true })).toBeVisible();
+  await expect(myInfo(page).locator(".acct-who-email")).toHaveCount(0);
+  await expect(myInfo(page).getByText("Google로 로그인")).toBeVisible();
 });
 
 test("네이버 닉네임을 직접 바꿨다가 되돌리면 아바타와 저장 상태가 함께 따라간다", async ({ page, scenario }) => {
@@ -183,7 +183,7 @@ test("네이버 닉네임을 직접 바꿨다가 되돌리면 아바타와 저�
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
   await expect(myInfo(page)).toBeVisible();
-  await myInfo(page).getByRole("button", { name: "바꾸기" }).click();
+  await myInfo(page).getByRole("button", { name: "닉네임 바꾸기" }).click();
   await myInfo(page).getByRole("textbox", { name: "닉네임" }).fill("수진");
   await myInfo(page).getByRole("button", { name: "저장" }).click();
   await expect(myInfo(page).getByText("수진", { exact: true })).toBeVisible();
@@ -208,7 +208,7 @@ test("설정 창에서 닉네임을 고치는 중 Esc는 편집만 취소하고 
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
   await expect(myInfo(page)).toBeVisible();
 
-  await myInfo(page).getByRole("button", { name: "바꾸기" }).click();
+  await myInfo(page).getByRole("button", { name: "닉네임 바꾸기" }).click();
   const input = myInfo(page).getByRole("textbox", { name: "닉네임" });
   await input.fill("임시");
   await expect(input).toBeFocused();
@@ -217,7 +217,7 @@ test("설정 창에서 닉네임을 고치는 중 Esc는 편집만 취소하고 
   await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
   await expect(settings(page)).toBeVisible();
 
-  await myInfo(page).getByRole("button", { name: "바꾸기" }).click();
+  await myInfo(page).getByRole("button", { name: "닉네임 바꾸기" }).click();
   const cancelButton = myInfo(page).getByRole("button", { name: "취소" });
   await cancelButton.focus();
   await expect(cancelButton).toBeFocused();
@@ -243,9 +243,9 @@ test.describe("휴대폰 폭", () => {
     await mePane.getByRole("button", { name: "계정 설정", exact: true }).click();
     await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
     await expect(myInfo(page).getByText("star@example.test", { exact: true })).toBeVisible();
-    await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
+    await expect(myInfo(page).getByText("네이버로 로그인")).toBeVisible();
 
-    const changeButton = myInfo(page).getByRole("button", { name: "바꾸기" });
+    const changeButton = myInfo(page).getByRole("button", { name: "닉네임 바꾸기" });
     expect((await changeButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
     await changeButton.click();
