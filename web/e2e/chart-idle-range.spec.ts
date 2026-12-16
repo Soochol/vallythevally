@@ -372,22 +372,42 @@ const hubTest = test.extend<{ hub: FakeFeedHub }>({
 const HUB_BARS: StreamRef = { channel: "bars", venue: "combined", symbol: SYMBOL };
 const HIDDEN_MS = 50_000;
 
+async function openHubChart(page: Page, scenario: Scenario, hub: FakeFeedHub, period: "1m" | "D") {
+  const sent = (type: "subscribe" | "unsubscribe") => hub.messages().filter((m) => m.type === type && m.channel === "bars" && m.symbol === SYMBOL).length;
+  await openIdle(page, scenario, { period, visibleBars: null, open: "layout" }, { subscribed: () => sent("subscribe") > 0 });
+  const chart = chartOf(cell(page));
+  const pushClose = (close: number) => hub.push(HUB_BARS, { channel: "bars", data: { coveredFromMs: (NOW - MINUTE) * 1000, bars: [{ startMs: NOW * 1000, open: close, high: close, low: close, close, volume: 1 }] } });
+  pushClose(995_100);
+  await expect(chart).toHaveAttribute("data-last-close", "995100");
+  const placed = await place(page, PLACEMENTS["moved to the past"]!);
+  return { sent, chart, pushClose, placed };
+}
+
 for (const period of ["1m", "D"] as const) {
-  hubTest("tab hidden until the hub drops its " + period + " bars, then shown, keeps the visible range", async ({ page, scenario, hub }) => {
-    const sent = (type: "subscribe" | "unsubscribe") => hub.messages().filter((m) => m.type === type && m.channel === "bars" && m.symbol === SYMBOL).length;
-    await openIdle(page, scenario, { period, visibleBars: null, open: "layout" }, { subscribed: () => sent("subscribe") > 0 });
-    const chart = chartOf(cell(page));
-    const pushMinute = (minute: number, close: number) => hub.push(HUB_BARS, { channel: "bars", data: { coveredFromMs: (NOW - MINUTE) * 1000, bars: [{ startMs: (NOW + minute * MINUTE) * 1000, open: close, high: close, low: close, close, volume: 1 }] } });
-    pushMinute(0, 995_100);
-    await expect(chart).toHaveAttribute("data-last-close", "995100");
-    const placed = await place(page, PLACEMENTS["moved to the past"]!);
+  hubTest("tab hidden and shown keeps its " + period + " bars subscribed and the visible range", async ({ page, scenario, hub }) => {
+    const { sent, chart, pushClose, placed } = await openHubChart(page, scenario, hub, period);
 
     await setVisible(page, false);
-    await expect.poll(() => sent("unsubscribe")).toBe(1);
     await page.clock.fastForward(HIDDEN_MS);
-    hub.epoch += 1;
-    pushMinute(0, 995_200);
+    pushClose(995_200);
+    await setVisible(page, true);
+    await expect(chart).toHaveAttribute("data-last-close", "995200");
+    expect(sent("subscribe")).toBe(1);
+    expect(sent("unsubscribe")).toBe(0);
+    await page.clock.fastForward(TICK_STEP_MS);
+    await settled(page);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(placed));
+  });
+
+  hubTest("tab hidden while the hub connection drops its " + period + " bars, then shown, keeps the visible range", async ({ page, scenario, hub }) => {
+    const { chart, pushClose, placed } = await openHubChart(page, scenario, hub, period);
+
+    await setVisible(page, false);
+    await page.clock.fastForward(HIDDEN_MS);
     const latest = latestPage(page, SYMBOL);
+    hub.epoch += 1;
+    for (const connection of hub.open()) connection.close(1012, "restart");
+    pushClose(995_200);
     await setVisible(page, true);
     await latest;
     await expect(chart).toHaveAttribute("data-last-close", "995200");

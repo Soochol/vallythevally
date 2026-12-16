@@ -772,7 +772,7 @@ describe("동일 epoch 캐시 하이드레이션과 서버 스냅샷 분리", ()
     expect(brokerState.grid.gapBefore).toEqual([false, true]);
   });
 
-  test("멀티탭에서 Tab A가 숨겨진 동안 Tab B가 델타를 받으면 복귀 시 bars는 resync를 내고 trades·program은 끊김 없이 델타를 이어 받는다", async () => {
+  test("멀티탭에서 Tab A가 숨겨진 동안 Tab B가 델타를 받으면 bars·trades·program 모두 끊김 없이 델타를 이어 받는다", async () => {
     const TRADE_REF: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
     const PROGRAM_REF: StreamRef = { channel: "program", venue: "combined", symbol: "005930" };
     const BARS_REF: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
@@ -824,7 +824,8 @@ describe("동일 epoch 캐시 하이드레이션과 서버 스냅샷 분리", ()
     expect(programEventsA.filter((event) => event.type === "resync")).toHaveLength(0);
     expect(tradeEventsA.filter((event) => event.type === "feed_trades").flatMap((event) => event.trades.map((t) => t.price))).toEqual([70_100]);
     expect(programEventsA.filter((event) => event.type === "feed_program").map((event) => event.row.t)).toEqual([11]);
-    expect(barEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
+    expect(barEventsA.filter((event) => event.type === "resync")).toHaveLength(0);
+    expect(barEventsA.filter((event) => event.type === "confirmed")).toHaveLength(1);
   });
 
   test("recoverAppendSnapshot은 빈 초기·접미 접두 겹침·내부 포함은 누락분만 돌려주고 겹침이 없거나 용량 이상이면 gap을 낸다", () => {

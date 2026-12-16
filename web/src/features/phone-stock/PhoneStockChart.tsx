@@ -70,7 +70,7 @@ export function createGatedChartSocket(base: MarketSocketLike, initial: ChartGat
   };
 
   const socket: MarketSocketLike = {
-    subscribe: (key, handler) => track("live", () => base.subscribe(key, handler)),
+    subscribe: (key, handler) => track("active", () => base.subscribe(key, handler)),
     subscribeFeed: (request, handler) =>
       track(keptWhileHidden(request.kind) ? "active" : "live", () => base.subscribeFeed(request, handler)),
     watch: (listener) => base.watch(listener),
