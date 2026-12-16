@@ -3,7 +3,7 @@ import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternMatchItem } from "../src/api/generated/PatternMatchItem";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
-import { DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
+import { activateWindow, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, test, withFirstChart, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -135,7 +135,7 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await page.keyboard.press("b");
   await expect(page.getByTestId("similar-nav-star")).toHaveAttribute("aria-pressed", "true");
 
-  await page.getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주");
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "free");
   await expect(page.getByTestId("similar-nav-resume")).toContainText("2/8로 돌아가기");
   await expect(page.getByTestId("similar-case-band")).toHaveCount(0);
@@ -151,9 +151,10 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await expect(page.getByTestId("similar-ref-box")).toBeVisible();
   expect(searchCount).toBe(1);
 
+  await activateWindow(page, "유사 패턴");
   await page.locator('[data-case-key="000660@2026-09-11"]').click();
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "case");
-  await page.getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주");
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "free");
   await page.getByTestId("similar-nav-dismiss").click();
   await expect(page.getByTestId("similar-nav-bar")).toHaveCount(0);
