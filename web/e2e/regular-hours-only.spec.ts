@@ -6,7 +6,7 @@ import type { TickCvdPage } from "../src/api/generated/TickCvdPage";
 import { KINDS } from "../src/chart/indicators/kinds";
 import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import { toChartTime } from "../src/lib/time";
-import { installChartProbe } from "./chart-probe";
+import { installChartProbe, nextChartFrame } from "./chart-probe";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
 
@@ -354,11 +354,7 @@ test("바로가기 첫 페이지가 장외 봉뿐이어도 이전 페이지에�
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
     probe?.chart.timeScale().setVisibleLogicalRange({ from: index - 49, to: index });
   }, { index: idx });
-  await expect.poll(() => page.evaluate(({ time }) => {
-    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
-    const x = probe?.chart.timeScale().timeToCoordinate(time);
-    return x !== null && x !== undefined;
-  }, { time: toChartTime(dailyBars[idx]!.t) })).toBe(true);
+  await nextChartFrame(page);
 
   const barPoint = () => page.evaluate(({ time }) => {
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
