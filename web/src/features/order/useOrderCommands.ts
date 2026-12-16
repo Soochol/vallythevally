@@ -15,6 +15,7 @@ export function useOrderCommands(
   onRememberEntry: (quantity: number, usedAt: number) => void,
   onClearBuyRatio: () => void,
   onDisableBookReplay: () => void,
+  isReplayLockedNow: () => boolean,
 ): BoundOrderCommands {
   const [confirm, setConfirm] = useState<OrderConfirmRequest | null>(null);
   const contextRef = useRef(context);
@@ -27,6 +28,8 @@ export function useOrderCommands(
   clearBuyRatioRef.current = onClearBuyRatio;
   const disableBookReplayRef = useRef(onDisableBookReplay);
   disableBookReplayRef.current = onDisableBookReplay;
+  const replayLockedNowRef = useRef(isReplayLockedNow);
+  replayLockedNowRef.current = isReplayLockedNow;
 
   const commands = useMemo(
     () =>
@@ -43,7 +46,7 @@ export function useOrderCommands(
         disableBookReplay: () => disableBookReplayRef.current(),
         readPending: () => pendingWrites.snapshot(),
         nowMs: () => Date.now(),
-      }),
+      }, () => replayLockedNowRef.current()),
     [],
   );
 
