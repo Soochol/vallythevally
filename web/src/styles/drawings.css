@@ -56,7 +56,7 @@
 .draw-fav-bar[data-vertical] .draw-fav-grip { width:var(--ctl-s); height:16px; }
 .draw-fav-grip:hover { color:var(--text); background:var(--hover); }
 .draw-fav-grip:active { cursor:grabbing; }
-.draw-fav-btn { display:grid; place-items:center; width:var(--ctl-m); height:26px; border-radius:var(--r-s); color:var(--text-2); cursor:pointer; transition:background var(--dur-fast), color var(--dur-fast); }
+.draw-fav-btn { display:grid; place-items:center; width:var(--ctl-m); height:var(--ctl-m); border-radius:var(--r-s); color:var(--text-2); cursor:pointer; transition:background var(--dur-fast), color var(--dur-fast); }
 .draw-fav-btn:hover { background:var(--hover); color:var(--text); }
 .draw-fav-btn[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }
 .draw-fav-sep { width:1px; height:16px; background:var(--line); margin:0 var(--s0); }
