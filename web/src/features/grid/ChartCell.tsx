@@ -108,6 +108,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       },
       onIndicatorMerge: (indicatorId, targetPanelId) => useLayoutStore.getState().mergeIndicatorIntoPanel(cellIdRef.current, indicatorId, targetPanelId),
       onIndicatorSplit: (indicatorId, insertAt) => useLayoutStore.getState().splitIndicatorToNewPanel(cellIdRef.current, indicatorId, insertAt),
+      onPriceIndicatorReorder: (indicatorId, place) => useLayoutStore.getState().reorderPriceIndicator(cellIdRef.current, indicatorId, place),
       onPanelStretch: (stretches) => useLayoutStore.getState().setPanelStretches(cellIdRef.current, stretches),
       onCompareRemove: (code) => useLayoutStore.getState().removeCompare(cellIdRef.current, code),
       onCorner: setCorner,

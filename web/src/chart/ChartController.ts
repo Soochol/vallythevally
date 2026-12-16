@@ -119,6 +119,7 @@ export class ChartController {
   private readonly drawingTargetListeners = new Set<() => void>();
   private pointerOwnsCrosshair = false;
   private elVisible = false;
+  private hovered = false;
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
   get sourceAnchor(): HTMLElement { return this.legend.sourceAnchor; }
@@ -163,6 +164,7 @@ export class ChartController {
 
   constructor(el: HTMLElement, deps: ControllerDeps) {
     this.el = el;
+    this.el.dataset.chartHover = "false";
     this.onCorner = deps.onCorner;
     this.tokens = deps.tokens;
     this.onStatus = deps.onStatus;
@@ -320,8 +322,9 @@ export class ChartController {
     this.chart.panes()[0]?.setPreserveEmptyPane(true);
     this.main = addMainSeries(this.chart, "candle", this.tokens, false, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
     this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.bars, period: () => this.period() });
-    el.addEventListener("pointerenter", this.refreshVisibility);
-    el.addEventListener("pointerleave", this.clearPointedBar);
+    el.addEventListener("pointerenter", this.onPointerEnter);
+    el.addEventListener("pointermove", this.onPointerMove, { passive: true });
+    el.addEventListener("pointerleave", this.onPointerLeave);
     this.legend = new Legend(el, {
       projectRows: (tier) => [this.indicatorLegend.projection(tier), this.compareLegend.projection()],
       readViewport: () => ({
@@ -373,7 +376,14 @@ export class ChartController {
     this.microFeeds = new ChartMicroFeeds(deps.socket, this.indicators, () => this.disposed);
     this.indicatorLegend = new IndicatorLegend(
       el,
-      (id, command, anchor, field) => deps.onIndicatorCommand?.(id, command, anchor, field),
+      (id, command, anchor, field) => {
+        if (command === "moveUp" || command === "moveDown") {
+          const place = this.indicatorLegend.reorderPlaceForStep(id, command === "moveUp" ? -1 : 1);
+          if (place) deps.onPriceIndicatorReorder?.(id, place);
+          return;
+        }
+        deps.onIndicatorCommand?.(id, command, anchor, field);
+      },
       () => this.legend.fit("content"),
       deps.cellId,
     );
@@ -409,8 +419,10 @@ export class ChartController {
       panels: () => this.view ? chartPanels(this.view.settings, this.period(), !isIndexCode(this.view.symbol)) : [],
       configs: () => this.view ? chartIndicators(this.view.settings, this.period(), !isIndexCode(this.view.symbol)) : [],
       tokens: () => this.tokens,
+      priceRows: () => this.indicatorLegend.priceRowBoxes(el.getBoundingClientRect()),
       onMerge: (indicatorId, targetPanelId) => deps.onIndicatorMerge?.(indicatorId, targetPanelId),
       onSplit: (indicatorId, insertAt) => deps.onIndicatorSplit?.(indicatorId, insertAt),
+      onReorderPrice: (indicatorId, place) => deps.onPriceIndicatorReorder?.(indicatorId, place),
     });
     const fetchLatest = deps.fetchPage ?? fetchBarsPage;
     const fetchFirstFitting: FetchPage = (q, signal) => fetchLatest(this.withFirstPageLimit(q), signal);
@@ -685,9 +697,32 @@ export class ChartController {
     return lastX !== null && x > lastX;
   }
 
+  private setHovered(hovered: boolean): void {
+    if (this.hovered === hovered) return;
+    this.hovered = hovered;
+    this.el.dataset.chartHover = hovered ? "true" : "false";
+  }
+
+  private readonly onPointerEnter = (event: PointerEvent): void => {
+    if (event.pointerType !== "touch") this.setHovered(true);
+    this.refreshVisibility();
+  };
+
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    if (!this.hovered && event.pointerType !== "touch") this.setHovered(true);
+  };
+
+  private readonly onPointerLeave = (): void => {
+    this.setHovered(false);
+    this.clearPointedBar();
+  };
+
   private readonly refreshVisibility = (): void => {
     this.elVisible = crosshairVisible(this.el);
-    if (!this.elVisible) this.clearPointedBar();
+    if (!this.elVisible) {
+      this.setHovered(false);
+      this.clearPointedBar();
+    }
   };
 
   private readonly clearPointedBar = (): void => {
@@ -794,8 +829,9 @@ export class ChartController {
     this.viewport.dispose();
     this.clearPointedBar();
     this.pointedListeners.clear();
-    this.el.removeEventListener("pointerenter", this.refreshVisibility);
-    this.el.removeEventListener("pointerleave", this.clearPointedBar);
+    this.el.removeEventListener("pointerenter", this.onPointerEnter);
+    this.el.removeEventListener("pointermove", this.onPointerMove);
+    this.el.removeEventListener("pointerleave", this.onPointerLeave);
     this.crosshairMarker.dispose();
     this.chart.chartElement().removeEventListener("wheel", this.onWheel, true);
     for (const type of USER_MOVE_STARTS) this.chart.chartElement().removeEventListener(type, this.startUserMove, true);
@@ -1171,6 +1207,7 @@ export class ChartController {
   }
 
   setActive(active: boolean, microFeedsActive = active): void {
+    if (!active) this.setHovered(false);
     this.refreshVisibility();
     const renderChanged = this.legendScheduler.isActive() !== active;
     const microChanged = this.microFeedsActive !== microFeedsActive;
