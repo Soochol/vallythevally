@@ -2,8 +2,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { barInterval, type BarInterval } from "../chart/crosshairSync";
 import { windowId } from "../layout/kinds";
-import { type PointedReplay, useBookReplayStore } from "../stores/bookReplay";
-import { createReplayPointScheduler, type PointSchedulerTimers, clearBookReplayPointing, replayPointScheduler } from "./pointScheduler";
+import { type PointedReplay, type ReplayScopeKey, useReplayStore } from "../stores/replay";
+import { createReplayPointScheduler, type PointSchedulerTimers } from "./pointScheduler";
 
 const NINE = Date.UTC(2026, 10, 23, 0, 0, 0) / 1000;
 const barAt = (minuteOffset: number): BarInterval => barInterval(NINE + minuteOffset * 60, "1m");
@@ -136,47 +136,53 @@ describe("createReplayPointScheduler", () => {
   });
 });
 
-describe("replayPointScheduler store subscription", () => {
+describe("차트마다 따로 두는 포인터 스케줄러", () => {
+  const GROUP_A: ReplayScopeKey = "link:a";
+  const GROUP_B: ReplayScopeKey = "link:b";
+
+  function schedulerFor(key: ReplayScopeKey) {
+    return createReplayPointScheduler(
+      (symbol, bar, close) => useReplayStore.getState().point(key, { symbol, bar, close }),
+      () => {
+        const phase = useReplayStore.getState().replays.get(key)?.phase;
+        return phase !== undefined && phase.kind === "explore" ? phase.pointed : null;
+      },
+    );
+  }
+
+  const pointedOf = (key: ReplayScopeKey) => {
+    const phase = useReplayStore.getState().replays.get(key)?.phase;
+    return phase !== undefined && phase.kind === "explore" ? phase.pointed : null;
+  };
+
   afterEach(() => {
-    replayPointScheduler.cancel();
-    useBookReplayStore.getState().clear();
+    useReplayStore.getState().closeAll();
     vi.useRealTimers();
   });
 
-  test("does not cancel a pending first-frame commit when setHovered or clearHovered fires while pointed is null", () => {
+  test("두 차트의 포인터는 서로의 대기 중 커밋을 지우지 않고 각자의 그룹에만 쓴다", () => {
     vi.useFakeTimers();
-    const cellA = windowId("cell-0");
-    useBookReplayStore.getState().clear();
-    expect(useBookReplayStore.getState().pointed).toBeNull();
+    useReplayStore.getState().open(GROUP_A, windowId("cell-a"), "005930");
+    useReplayStore.getState().open(GROUP_B, windowId("cell-b"), "000660");
+    const first = schedulerFor(GROUP_A);
+    const second = schedulerFor(GROUP_B);
 
-    replayPointScheduler.push("005930", barAt(0), 71_200, cellA);
-    useBookReplayStore.getState().setHovered({ cellId: cellA, symbol: "005930", bar: barAt(1), close: 71_300 });
-    replayPointScheduler.push("005930", barAt(1), 71_300, cellA);
-    useBookReplayStore.getState().clearHovered(cellA);
-    expect(useBookReplayStore.getState().pointed).toBeNull();
-
-    vi.advanceTimersByTime(32);
-    expect(useBookReplayStore.getState().pointed).toEqual({
-      symbol: "005930",
-      bar: barAt(1),
-      close: 71_300,
-    });
-    expect(useBookReplayStore.getState().pointedCellId).toBe(cellA);
-
-    replayPointScheduler.push("005930", barAt(2), 71_400, cellA);
-    useBookReplayStore.getState().clear();
+    first.push("005930", barAt(1), 71_000);
+    second.push("000660", barAt(2), 190_000);
+    second.cancel();
     vi.advanceTimersByTime(100);
-    expect(useBookReplayStore.getState().pointed).toBeNull();
+
+    expect(pointedOf(GROUP_A)).toEqual({ symbol: "005930", bar: barAt(1), close: 71_000 });
+    expect(pointedOf(GROUP_B)).toBeNull();
   });
 
-  test("첫 커밋 전에 clearBookReplayPointing을 부르면 대기 중인 push가 커밋되지 않는다", () => {
+  test("cancel하면 대기 중인 push가 커밋되지 않는다", () => {
     vi.useFakeTimers();
-    useBookReplayStore.getState().clear();
-    replayPointScheduler.push("005930", barAt(0), 71_200, windowId("cell-0"));
-
-    clearBookReplayPointing();
+    useReplayStore.getState().open(GROUP_A, windowId("cell-a"), "005930");
+    const scheduler = schedulerFor(GROUP_A);
+    scheduler.push("005930", barAt(0), 71_200);
+    scheduler.cancel();
     vi.advanceTimersByTime(200);
-
-    expect(useBookReplayStore.getState().pointed).toBeNull();
+    expect(pointedOf(GROUP_A)).toBeNull();
   });
 });

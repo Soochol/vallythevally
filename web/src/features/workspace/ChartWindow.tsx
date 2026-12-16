@@ -5,10 +5,22 @@ import { hoverChartLeave, hoverChartMove } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { ChartCell } from "../grid/ChartCell";
 import { CHART_RIGHT_PANEL_DOCK_MIN_WIDTH, ChartRightPanel } from "../indicator-command/ChartRightPanel";
+import { PHONE_SCOPE_KEY, type ReplayScopeKey, useReplayStore } from "../../stores/replay";
 import { hasBlockingLayer } from "../../ui/topLayer";
+import { ChartReplayBar } from "../tick-replay/ChartReplayBar";
 import { useWindowVisible } from "./windowVisibility";
 
+function useReplayBarKey(cellId: WindowId): ReplayScopeKey | null {
+  return useReplayStore((s) => {
+    for (const replay of s.replays.values()) {
+      if (replay.barCellId === cellId && replay.key !== PHONE_SCOPE_KEY) return replay.key;
+    }
+    return null;
+  });
+}
+
 export function ChartWindow({ id }: { id: WindowId }) {
+  const replayBarKey = useReplayBarKey(id);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
   const visible = useWindowVisible();
   const panelOpen = useSelectionStore((s) => s.chartRightPanels[id] !== undefined);
@@ -51,16 +63,21 @@ export function ChartWindow({ id }: { id: WindowId }) {
 
   return (
     <div
-      ref={hostRef}
-      data-chart-overlay-host
-      className="relative flex min-h-0 min-w-0 flex-1"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
       onPointerDownCapture={choose}
       onFocusCapture={choose}
-      onPointerMoveCapture={hover}
-      onPointerLeave={leave}
     >
-      <ChartCell cellId={id} status={status} onStatus={setStatus} />
-      <ChartRightPanel cellId={id} overlay={panelOverlay} />
+      <div
+        ref={hostRef}
+        data-chart-overlay-host
+        className="relative flex min-h-0 min-w-0 flex-1"
+        onPointerMoveCapture={hover}
+        onPointerLeave={leave}
+      >
+        <ChartCell cellId={id} status={status} onStatus={setStatus} />
+        <ChartRightPanel cellId={id} overlay={panelOverlay} />
+      </div>
+      {replayBarKey !== null && <ChartReplayBar replayKey={replayBarKey} />}
     </div>
   );
 }

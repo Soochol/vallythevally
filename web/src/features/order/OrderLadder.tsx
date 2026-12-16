@@ -1,11 +1,10 @@
-import { type CSSProperties, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
 import { useStoreValue, type ValueStore } from "../../lib/valueStore";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViViewState } from "../../stores/viSession";
-import { ClockIcon } from "../../ui/icons";
 import { ColHead } from "../ui/ColHead";
 import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } from "../market-window/ladder";
 import type { LadderBounds } from "../market-window/ladderMarket";
@@ -14,9 +13,10 @@ import { formatShares } from "../market-window/format";
 import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
 import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpectedPanel } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
-import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
+import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar, type OrderExplorerControl } from "./ExpectedHeaderBar";
+import { ReplayHeadTime, type ReplayHeadTimeView } from "../market-window/ReplayHead";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
-import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
+import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT } from "./statusText";
 import { findCenterPriceIndex, LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";
 import { useFilledGhosts } from "./useFilledGhosts";
@@ -36,6 +36,13 @@ export interface LadderActions {
   cancelGroups(keys: readonly PriceKey[]): void;
 }
 
+export interface LadderScrollMemory {
+  top: number | null;
+  restore: boolean;
+}
+
+export const emptyScrollMemory = (): LadderScrollMemory => ({ top: null, restore: false });
+
 export interface ExplorerSource {
   readonly prices: readonly number[];
   readonly quotes: LadderQuotes;
@@ -53,7 +60,8 @@ interface Props {
   readonly writable: boolean;
   readonly replayLocked?: boolean;
   readonly onReplayBlocked?: () => void;
-  readonly onReplayUnlock?: () => void;
+  readonly replayTime?: ReplayHeadTimeView | null;
+  readonly scrollMemory?: MutableRefObject<LadderScrollMemory>;
   readonly previewQuantity: number;
   readonly buyRatio?: BuyRatioPercent | null;
   readonly buying: BuyingPower | null;
@@ -154,43 +162,27 @@ function useSettled(pending: PriceGroup["pending"], present: boolean): boolean {
 }
 
 type LadderHeadSlot =
-  | { readonly kind: "replay"; readonly onUnlock: () => void; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
   | { readonly kind: "expected"; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
   | { readonly kind: "ended"; readonly ended: EndedSessionSnapshot }
-  | { readonly kind: "columns"; readonly endedChip: EndedSessionSnapshot | null };
+  | { readonly kind: "columns"; readonly endedChip: EndedSessionSnapshot | null; readonly replayTime: ReplayHeadTimeView | null };
 
 function resolveHeadSlot({
-  replayLocked,
-  onReplayUnlock,
+  replayTime,
   viState,
   auctionState,
   endedHold,
   endedChip,
 }: {
-  readonly replayLocked: boolean;
-  readonly onReplayUnlock: (() => void) | undefined;
+  readonly replayTime: ReplayHeadTimeView | null;
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
   readonly endedHold: EndedSessionSnapshot | null;
   readonly endedChip: EndedSessionSnapshot | null;
 }): LadderHeadSlot {
-  if (replayLocked && onReplayUnlock) return { kind: "replay", onUnlock: onReplayUnlock, viState, auctionState };
+  if (replayTime !== null) return { kind: "columns", endedChip: null, replayTime };
   if (viState.kind === "active" || auctionState.kind === "active") return { kind: "expected", viState, auctionState };
   if (endedHold !== null) return { kind: "ended", ended: endedHold };
-  return { kind: "columns", endedChip };
-}
-
-export function OrderReplayBanner({ onUnlock, chip }: { readonly onUnlock: () => void; readonly chip?: ReactNode }) {
-  return (
-    <div className="od-colhead od-replay-banner" role="status" data-testid="order-replay-banner">
-      <span className="od-replay-banner-icon" aria-hidden="true"><ClockIcon size={14} /></span>
-      <span className="od-replay-banner-text" data-short="복기 잠금"><i>호가 복기 중 · 주문 잠금</i></span>
-      {chip}
-      <button type="button" className="od-replay-unlock" data-testid="order-replay-unlock" data-short="해제" onClick={onUnlock}>
-        <i>{REPLAY_UNLOCK_LABEL}</i>
-      </button>
-    </div>
-  );
+  return { kind: "columns", endedChip, replayTime: null };
 }
 
 const LadderHead = memo(function LadderHead({
@@ -201,7 +193,9 @@ const LadderHead = memo(function LadderHead({
   endedChip,
   endedExpanded,
   onToggleEnded,
+  replayTime,
 }: OrderExplorerControl & {
+  readonly replayTime: ReplayHeadTimeView | null;
   readonly endedChip: EndedSessionSnapshot | null;
   readonly endedExpanded: boolean;
   readonly onToggleEnded: () => void;
@@ -210,7 +204,9 @@ const LadderHead = memo(function LadderHead({
     <ColHead className="od-colhead" role="row" data-testid="order-colhead" style={{ gridTemplateColumns: HEAD_COLUMNS }}>
       <span role="columnheader" data-short="매도"><i>매도주문</i></span>
       <span role="columnheader" data-short="잔량"><i>매도잔량</i></span>
-      {endedChip !== null ? (
+      {replayTime !== null ? (
+        <ReplayHeadTime {...replayTime} />
+      ) : endedChip !== null ? (
         <div className="od-colhead-center">
           <button type="button" className="od-colhead-explorer" data-testid="order-explorer" aria-pressed={explorerOn} disabled={explorerUnavailable} title={explorerTitle} data-short="전체" onClick={onToggleExplorer}><i>전체호가</i></button>
           <ExpectedEndedChip ended={endedChip} expanded={endedExpanded} onToggle={onToggleEnded} />
@@ -238,15 +234,6 @@ function OrderLadderHead({
   readonly endedControl: ExpectedEndedControl;
 }) {
   switch (slot.kind) {
-    case "replay": {
-      const hasExpected = slot.viState.kind === "active" || slot.auctionState.kind === "active";
-      return (
-        <OrderReplayBanner
-          onUnlock={slot.onUnlock}
-          chip={hasExpected ? <ExpectedReplayChip viState={slot.viState} auctionState={slot.auctionState} /> : undefined}
-        />
-      );
-    }
     case "expected":
       return (
         <ExpectedHeaderBar
@@ -283,6 +270,7 @@ function OrderLadderHead({
           endedChip={slot.endedChip}
           endedExpanded={endedControl.expanded}
           onToggleEnded={endedControl.onToggle}
+          replayTime={slot.replayTime}
         />
       );
     default: {
@@ -291,6 +279,14 @@ function OrderLadderHead({
     }
   }
 }
+
+const NOOP = (): void => undefined;
+
+export function OrderReplayHead({ replayTime }: { readonly replayTime: ReplayHeadTimeView }) {
+  return <LadderHead explorerOn={false} explorerUnavailable explorerTitle={undefined} onToggleExplorer={NOOP} endedChip={null} endedExpanded={false} onToggleEnded={NOOP} replayTime={replayTime} />;
+}
+
+const EMPTY_GROUPS: ReadonlyMap<string, PriceGroup> = new Map();
 
 const centerRowOffset = (element: HTMLElement, fallbackToBid: boolean): number | null => {
   const row = element.querySelector<HTMLElement>(".mw-lr[data-current]") ?? (fallbackToBid ? element.querySelector<HTMLElement>('.mw-lr[data-side="bid"]') : null);
@@ -377,7 +373,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -427,6 +423,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   const hasCurrent = !exploring && rows.some((row) => row.current);
   const hasPricedRows = !exploring && rows.some((row) => row.price !== null);
   const placed = useRef<number | null>(null);
+  const restoredScroll = useRef(scrollMemory !== undefined && scrollMemory.current.restore ? scrollMemory.current.top : null);
   const wasExploring = useRef(exploring);
   const centerCurrentRow = useCallback((fallbackToBid: boolean) => {
     const element = ladder.current;
@@ -438,7 +435,30 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     }
     element.scrollTop = top;
     placed.current = element.scrollTop;
-  }, [ladder]);
+    if (scrollMemory) scrollMemory.current.top = element.scrollTop;
+  }, [ladder, scrollMemory]);
+
+  const wasReplayLocked = useRef(replayLocked);
+  useLayoutEffect(() => {
+    const ended = wasReplayLocked.current && !replayLocked;
+    wasReplayLocked.current = replayLocked;
+    const element = ladder.current;
+    const memory = scrollMemory?.current;
+    if (!ended || exploring || element === null || memory === undefined || memory.top === null) return;
+    element.scrollTop = memory.top;
+    placed.current = element.scrollTop;
+    memory.restore = false;
+  }, [replayLocked]);
+
+  useLayoutEffect(() => {
+    const element = ladder.current;
+    const remembered = restoredScroll.current;
+    if (element === null || remembered === null || exploring || !hasPricedRows) return;
+    restoredScroll.current = null;
+    element.scrollTop = remembered;
+    placed.current = element.scrollTop;
+    if (scrollMemory && !replayLocked) scrollMemory.current.restore = false;
+  }, [ladder, exploring, hasPricedRows]);
 
   useLayoutEffect(() => {
     const element = ladder.current;
@@ -455,30 +475,32 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   const onLadderScroll = () => {
     if (placed.current === null || ladder.current?.scrollTop !== placed.current) placed.current = -1;
     if (exploring) measureRange();
+    else if (scrollMemory && ladder.current) scrollMemory.current.top = ladder.current.scrollTop;
   };
 
   const filledGhosts = useFilledGhosts(groups);
+  const shownGroups = replayLocked ? EMPTY_GROUPS : groups;
   const repeated = exploring ? null : repeatedPrices(rows);
   const cell = (slot: "left" | "right") => (row: LadderRow): ReactNode => {
     const side = SIDE_OF_SLOT[slot];
     if (row.price === null) return <div className="od-cell" data-empty="" data-side={side} />;
     const key = groupKey(side, row.price);
-    const live = chipVisible(side, row, repeated) ? groups.get(key) : undefined;
-    const ghost = live === undefined && chipVisible(side, row, repeated) ? filledGhosts.get(key) : undefined;
+    const live = chipVisible(side, row, repeated) ? shownGroups.get(key) : undefined;
+    const ghost = !replayLocked && live === undefined && chipVisible(side, row, repeated) ? filledGhosts.get(key) : undefined;
     const group = live ?? ghost;
     const fill = group === undefined ? undefined : fillViewOf(group, ghost !== undefined);
     return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} fill={fill} api={api} />;
   };
   const slots = { left: cell("left"), right: cell("right") };
 
-  const all = [...groups.values()].filter((group) => !group.pending || group.pending === "sending");
+  const all = [...shownGroups.values()].filter((group) => !group.pending || group.pending === "sending");
   const disabledTitle = replayLocked ? REPLAY_LOCKED_TEXT : undefined;
   const blockedDrag = writable && replayLocked ? onReplayBlocked : undefined;
   const items = (state: MenuState): OrderListItem[] => {
     const { group } = state;
     if (group) {
       const keys = [group];
-      const orders = groups.get(groupKey(group.side, group.price))?.orders ?? [];
+      const orders = shownGroups.get(groupKey(group.side, group.price))?.orders ?? [];
       return [
         { kind: "heading", label: `${formatPrice(group.price, false)}원 ${SIDE_LABEL[group.side]} 주문` },
         ...orders.map((order): OrderListItem => ({ kind: "order", label: `${order.credit ? "신용 " : ""}${order.openQuantity.toLocaleString("ko-KR")}`, order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
@@ -511,14 +533,13 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     rows,
     rowHeightPx,
     headSelector: ".od-colhead",
-    enabled: !replayLocked && !exploring,
+    enabled: replayTime === null && !exploring,
     lastPrice,
     lastPriceAt,
     previousClose,
   });
   const headSlot = resolveHeadSlot({
-    replayLocked,
-    onReplayUnlock,
+    replayTime,
     viState,
     auctionState,
     endedHold: expectedPanel.latch.phase === "ended_hold" ? expectedPanel.latch.ended : null,

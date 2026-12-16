@@ -126,7 +126,7 @@ export interface PlaceRequest {
 }
 
 export interface OrderWriteGuard {
-  readonly blocked: boolean;
+  readonly isBlocked: () => boolean;
   readonly onBlocked: () => OrderStatus;
 }
 
@@ -246,7 +246,7 @@ export function useOrderWrites(
       refuse({ tone: "error", text: ORDER_LOCK_TEXT });
       return null;
     }
-    if (guardRef.current?.blocked) {
+    if (guardRef.current?.isBlocked()) {
       refuse(guardRef.current.onBlocked());
       return null;
     }
@@ -271,7 +271,7 @@ export function useOrderWrites(
       for (const done of releases) done();
     };
     lanes.run(plan.lanes ?? [], async () => {
-      if (guardRef.current?.blocked) {
+      if (guardRef.current?.isBlocked()) {
         release();
         unmark();
         if (coalesced) orderLedger.settle(ledgerKey, "answered");
@@ -477,7 +477,7 @@ export function useOrderWrites(
           return issued.send ? { commandId: issued.id, settle: (settlement) => orderLedger.settle(key, settlement) } : null;
         },
         amend: (order, commandId) => modifyOrder({ ...accountField(accountRef), commandId, orderNo: order.orderNo, price: batch.price, confirmHighValue: needsHighValueConfirm(batch.price, order.openQuantity) }),
-        refusal: () => (guardRef.current?.blocked ? guardRef.current.onBlocked().text : null),
+        refusal: () => (guardRef.current?.isBlocked() ? guardRef.current.onBlocked().text : null),
         settled: (outcome, done) => {
           pendingWrites.resolve(amendKey(outcome.order.orderNo), draftsOf(outcome));
           report(statusOfAmendingAll(batch, done));
@@ -575,7 +575,7 @@ export function useOrderWrites(
   }, [code, symbolName, enqueue, accountRef, holdKeyOf, windowId, writeScope, queryClient]);
 
   const cancelPrices = useCallback((targets: readonly PriceGroup[]) => {
-    const flying = guardRef.current?.blocked ? [] : placeFlights.unswept(accountRef, code, targets);
+    const flying = guardRef.current?.isBlocked() ? [] : placeFlights.unswept(accountRef, code, targets);
     const route = cancelRoute();
     const sweep = flying.length === 0 ? null : createCancelSweep(newIdFor("batch|"), retryLabelOf(accountText), (renewed) => {
       followSweep(renewed);
@@ -587,7 +587,7 @@ export function useOrderWrites(
     }
     if (route !== null) cancelAsBatch(targets, sweep, route.cancelPrices);
     if (sweep === null) {
-      if (guardRef.current?.blocked) say(guardRef.current.onBlocked());
+      if (guardRef.current?.isBlocked()) say(guardRef.current.onBlocked());
       return;
     }
     for (const flight of flying) flight.ask(sweep);

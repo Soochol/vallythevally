@@ -4,7 +4,7 @@ import { PULSE_MS } from "../../lib/motion";
 import { formatQuantity, withSign } from "./format";
 import type { LadderBounds } from "./ladderMarket";
 import { type BookLevel, type LadderRow, type LimitKind, limitRowsOf, ROWS_ABOVE_BASE } from "./ladder";
-import { replayChangeFade, replayGlow } from "./flash";
+import { markRapidSlide, replayChangeFade, replayGlow } from "./flash";
 import { infoCardRows } from "./quoteInfo";
 
 export interface LadderSlots {
@@ -110,6 +110,8 @@ const Quantity = memo(function Quantity({ side, quantity, change, ratio }: { sid
   const flash = flashOf(change);
   const changeText = useRef<HTMLSpanElement>(null);
   const glow = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => markRapidSlide(bar.current), [ratio]);
   useLayoutEffect(() => {
     if (flash === undefined) return;
     replayChangeFade(changeText.current);
@@ -119,7 +121,7 @@ const Quantity = memo(function Quantity({ side, quantity, change, ratio }: { sid
   const changed = flash && <span key="change" ref={changeText} className="mw-qty-change" data-flash={flash}>{withSign(change, formatQuantity(Math.abs(change)))}</span>;
   return (
     <div className="mw-qty" data-side={side}>
-      <i className="mw-qty-bar" style={{ transform: `scaleX(${ratio})` }}>
+      <i ref={bar} className="mw-qty-bar" style={{ transform: `scaleX(${ratio})` }}>
         {flash && <b ref={glow} className="mw-qty-glow" data-flash={flash} />}
       </i>
       {side === "ask" ? [changed, value] : [value, changed]}

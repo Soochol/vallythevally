@@ -181,8 +181,6 @@ registerWindowReclaim<OrderEntries>({
 
 export const useVenue = (): Venue => useUiStore((s) => s.prefs.venue);
 
-export const useBookReplayPref = (): boolean => useUiStore((s) => s.prefs.bookReplay);
-
 export const useBrokerPrefs = (): BrokerPrefs => useUiStore((s) => s.prefs.brokers);
 
 export const useTheme = (): Theme => useUiStore((s) => s.prefs.theme);

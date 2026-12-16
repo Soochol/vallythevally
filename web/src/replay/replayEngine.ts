@@ -28,6 +28,7 @@ import {
   frameIndexAt,
   stepTickSec,
 } from "./replayModel";
+import { cancelFrameTurn, type FrameTurn, requestFrameTurn } from "./frameTurns";
 import { HogaSpanLoader, type SpanBufferFetcher } from "./spanLoader";
 
 export const TIME_REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 5, 10, 20] as const;
@@ -375,6 +376,8 @@ function buildLadderFromBooks(
   };
 }
 
+type LadderInputs = Parameters<typeof buildLadderFromBooks>;
+
 function spanMatchesFilter(kind: number, filter: TickEventFilter): boolean {
   if (filter === "all") return kind === EVENT_KIND_BOOK || kind === EVENT_KIND_TRADE;
   if (filter === "trade") return kind === EVENT_KIND_TRADE;
@@ -439,8 +442,10 @@ export class ReplayEngine {
   private programSellQty: number | null = null;
   private programNetQty: number | null = null;
   private programNetAmtMillion: number | null = null;
-  private recentProgramRows: EngineProgramRow[] = [];
-  private programTrend: number[] = [];
+  private recentProgramRows: readonly EngineProgramRow[] = [];
+  private programTrend: readonly number[] = [];
+  private ladder: ReplayLadderSnapshot | null = null;
+  private ladderInputs: LadderInputs | null = null;
   private formingBar: FormingBar | null = null;
   private allTrades: EngineTickTrade[] = [];
   private filteredTrades: EngineTickTrade[] = [];
@@ -470,7 +475,7 @@ export class ReplayEngine {
   private hitRow: { readonly price: number; readonly side: "buy" | "sell"; readonly untilMs: number } | null = null;
   private skipNotice: { readonly skippedMs: number; readonly untilMs: number } | null = null;
 
-  private rafId = 0;
+  private frameTurn: FrameTurn | null = null;
   private lastRafMs = 0;
   private disposed = false;
   private cachedFrame: ReplayEngineFrame;
@@ -1185,25 +1190,25 @@ export class ReplayEngine {
   }
 
   private startLoop(): void {
-    if (this.rafId !== 0 || typeof requestAnimationFrame === "undefined") return;
-    const tick = (now: number) => {
+    if (this.frameTurn !== null || typeof requestAnimationFrame === "undefined") return;
+    const turn: FrameTurn = (now, sharers) => {
       if (this.disposed || !this.playing) {
-        this.rafId = 0;
+        this.frameTurn = null;
         return;
       }
-      const dtMs = this.lastRafMs === 0 ? 16 : Math.min(MAX_FRAME_DT_MS, Math.max(0, now - this.lastRafMs));
+      const dtMs = this.lastRafMs === 0 ? 16 : Math.min(MAX_FRAME_DT_MS * sharers, Math.max(0, now - this.lastRafMs));
       this.lastRafMs = now;
       this.onAnimationTick(dtMs, now);
-      this.rafId = requestAnimationFrame(tick);
+      if (this.frameTurn === turn) requestFrameTurn(turn);
     };
-    this.rafId = requestAnimationFrame(tick);
+    this.frameTurn = turn;
+    requestFrameTurn(turn);
   }
 
   private stopLoop(): void {
-    if (this.rafId !== 0 && typeof cancelAnimationFrame !== "undefined") {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = 0;
-    }
+    if (this.frameTurn === null) return;
+    cancelFrameTurn(this.frameTurn);
+    this.frameTurn = null;
   }
 
   private onAnimationTick(dtMs: number, perfNow: number): void {
@@ -1540,10 +1545,9 @@ export class ReplayEngine {
         this.programSellQty = prog.sellQty;
         this.programNetQty = prog.netQty;
         this.programNetAmtMillion = prog.netAmtMillion;
-        this.programTrend.push(prog.netQty);
-        if (this.programTrend.length > MAX_PROGRAM_TREND) this.programTrend.shift();
+        this.programTrend = [...this.programTrend, prog.netQty].slice(-MAX_PROGRAM_TREND);
         if (netQtyChange !== 0) {
-          this.recentProgramRows.unshift({
+          const row: EngineProgramRow = {
             key: `p-${spanStart}-${evRow}`,
             recvMs: prog.recvMs,
             time: formatReplayClock(prog.recvMs / 1000, false),
@@ -1553,10 +1557,8 @@ export class ReplayEngine {
             netQty: prog.netQty,
             netQtyChange,
             netAmountMillionWon: prog.netAmtMillion,
-          });
-          if (this.recentProgramRows.length > MAX_RECENT_PROGRAM_ROWS) {
-            this.recentProgramRows.length = MAX_RECENT_PROGRAM_ROWS;
-          }
+          };
+          this.recentProgramRows = [row, ...this.recentProgramRows].slice(0, MAX_RECENT_PROGRAM_ROWS);
         }
       }
     }
@@ -1988,7 +1990,7 @@ export class ReplayEngine {
       : this.deltaMode === "min"
         ? this.minuteStartBook
         : null;
-    const ladder = buildLadderFromBooks(
+    const ladder = this.ladderOf([
       this.currentBook,
       refBook,
       this.deltaMode,
@@ -2001,7 +2003,7 @@ export class ReplayEngine {
       this.session.previousClose,
       this.session.tickStepOf,
       this.hitRow?.side ?? null,
-    );
+    ]);
 
     const tradesBackfilling = this.tapeMinWon > 0
       ? this.filterBackfillInFlight.size > 0 || this.filterBackfillQueue.length > 0
@@ -2034,8 +2036,8 @@ export class ReplayEngine {
       programSellQty: this.programSellQty,
       programNetQty: this.programNetQty,
       programNetAmtMillion: this.programNetAmtMillion,
-      recentProgramRows: [...this.recentProgramRows],
-      programTrend: [...this.programTrend],
+      recentProgramRows: this.recentProgramRows,
+      programTrend: this.programTrend,
       inGap,
       singlePrice,
       formingBar: this.formingBar,
@@ -2059,6 +2061,14 @@ export class ReplayEngine {
       skipNotice: this.skipNotice,
       loadedSpans,
     };
+  }
+
+  private ladderOf(inputs: LadderInputs): ReplayLadderSnapshot {
+    const previous = this.ladderInputs;
+    if (this.ladder !== null && previous !== null && inputs.every((input, index) => input === previous[index])) return this.ladder;
+    this.ladderInputs = inputs;
+    this.ladder = buildLadderFromBooks(...inputs);
+    return this.ladder;
   }
 
   private emitFrame(): void {

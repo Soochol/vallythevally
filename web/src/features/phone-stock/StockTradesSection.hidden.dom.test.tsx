@@ -15,12 +15,11 @@ import { FeedHub, type HubSocketEvents, type TabPort } from "../../feed/hub";
 import { hubFeedRoute } from "../../feed/hubRoutes";
 import { RECENT_PRINTS, TAB_HEARTBEAT_MS, type WorkerMessage } from "../../feed/protocol";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { marketSocket } from "../../stores/realtime";
-import { useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { installPhoneSurfaceHooks, resetReplayStores, unpointAllForTest } from "../../test/replayFixtures";
 import { createScreenRegistry, PhoneShell, usePhoneShellStore } from "../phone-shell";
 
 vi.mock("./PhoneStockChart", async (importOriginal) => {
@@ -231,11 +230,12 @@ beforeEach(() => {
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useKiwoomLinkStore.setState({ status: CONNECTED_LINK });
   usePhoneShellStore.setState({ symbol: SYMBOL });
-  useBookReplayStore.getState().clear();
-  useTickReplayStore.getState().stop();
+  unpointAllForTest();
+  resetReplayStores();
 });
 
 resetDomAfterEach();
+installPhoneSurfaceHooks();
 
 afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()!();

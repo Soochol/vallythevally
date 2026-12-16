@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { createOrderCommands, type OrderCommandContext, type OrderCommands } from "./orderCommand";
 import { pendingWrites } from "./pendingWrites";
@@ -15,6 +15,7 @@ export function useOrderCommands(
   onRememberEntry: (quantity: number, usedAt: number) => void,
   onClearBuyRatio: () => void,
   onDisableBookReplay: () => void,
+  isReplayLockedNow: () => boolean,
 ): BoundOrderCommands {
   const [confirm, setConfirm] = useState<OrderConfirmRequest | null>(null);
   const contextRef = useRef(context);
@@ -27,6 +28,8 @@ export function useOrderCommands(
   clearBuyRatioRef.current = onClearBuyRatio;
   const disableBookReplayRef = useRef(onDisableBookReplay);
   disableBookReplayRef.current = onDisableBookReplay;
+  const replayLockedNowRef = useRef(isReplayLockedNow);
+  replayLockedNowRef.current = isReplayLockedNow;
 
   const commands = useMemo(
     () =>
@@ -43,9 +46,14 @@ export function useOrderCommands(
         disableBookReplay: () => disableBookReplayRef.current(),
         readPending: () => pendingWrites.snapshot(),
         nowMs: () => Date.now(),
-      }),
+      }, () => replayLockedNowRef.current()),
     [],
   );
+
+  const replayLocked = context.replayLocked;
+  useEffect(() => {
+    if (replayLocked) setConfirm(null);
+  }, [replayLocked]);
 
   const clearConfirm = useCallback(() => setConfirm(null), []);
   return useMemo(() => ({ ...commands, confirm, clearConfirm }), [commands, confirm, clearConfirm]);

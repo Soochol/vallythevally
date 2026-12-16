@@ -16,3 +16,18 @@ test.each([
   expect(button.getAttribute("aria-label")).toMatch(name);
   expect(button.hasAttribute("aria-pressed")).toBe(false);
 });
+
+test.each([
+  [1_050, 1_000, "매도/매수 1.05"],
+  [90, 140, "매도/매수 0.64"],
+  [null, 140, ""],
+  [90, null, ""],
+  [90, 0, ""],
+] as const)("복기 보기는 시계 대신 매도/매수 비를 가운데에 보인다 (%s/%s)", (ask, bid, text) => {
+  installDomShims();
+  render(<FooterClock view={{ kind: "replay", at: 1_800_000_000 }} ask={ask} bid={bid} onToggle={() => {}} />);
+  expect(screen.queryByTestId("footer-clock")).toBeNull();
+  const ratio = screen.getByTestId("footer-ratio");
+  expect(ratio.textContent).toBe(text);
+  expect(ratio.getAttribute("data-view")).toBe("replay");
+});

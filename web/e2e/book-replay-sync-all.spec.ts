@@ -13,6 +13,7 @@ import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { daySummaryOf } from "./fixtures/scenario";
 import { cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, type Scenario, test } from "./harness";
+import { chartReplayBar, chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
 
 test.use({ clockStart: "20261123093200" });
@@ -147,7 +148,7 @@ function seedFourWindowLayout(scenario: Scenario) {
 }
 
 function seedBaseMarket(scenario: Scenario, options?: { readonly replayBrokers?: BrokerDay }) {
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, CODE, [REPLAY_BOOK_DAY]);
   scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "5m", {
     body: { symbol: CODE, venue: "combined", period: "5m", bars: BARS_5M, current: null, nextBefore: at(8, 25), seq: null },
   });
@@ -250,8 +251,8 @@ async function hoverBar(page: Page, time: number) {
   await frames(page);
 }
 
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
-const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
+const replayToggle = chartReplayToggle;
+const exploreToolbar = chartReplayBar;
 const bookWin = (page: Page) => page.getByTestId("book-window");
 const tradesWin = (page: Page) => page.getByTestId("trades-window");
 const programWin = (page: Page) => page.getByTestId("program-window");
@@ -282,7 +283,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   await pollSaved(() => activeFeedSubs(scenario, "brokers").length).toBeGreaterThan(0);
 
   await replayToggle(page).click();
-  await expect(bookWin(page).getByTestId("replay-strip")).toHaveText("실시간 · 차트를 가리키면 그 시각 호가");
+  await expect(exploreToolbar(page)).toHaveAttribute("data-mode", "explore");
   await expect(tradesWin(page).getByTestId("replay-strip")).toHaveText("실시간 · 차트를 가리키면 그 시각 체결");
   await expect(programWin(page).getByTestId("replay-strip")).toHaveText("실시간 · 차트를 가리키면 그 시각 프로그램");
   await expect(brokersWin(page).getByTestId("replay-strip")).toHaveText("실시간 · 차트를 가리키면 그 시각 거래원");
@@ -290,8 +291,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   await hoverBar(page, at(9, 0));
 
   await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
-  await expect(bookWin(page).getByTestId("replay-strip")).toContainText("수집 호가 · 11/23 09:04:59");
-  await expect(bookWin(page).getByTestId("replay-strip")).toHaveClass(/mw-status/);
+  await expect(bookWin(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
   await expect(bookWin(page).getByTestId("price-ladder")).toContainText("71,200");
 
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
@@ -468,6 +468,9 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
       },
     };
   });
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/book-replay/days`, () => ({
+    body: { symbol: CODE, days: uncollectedState.active ? [] : [DATE] },
+  }));
   scenario.on((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, () => ({
     body: uncollectedState.active
       ? { symbol: CODE, date: DATE, coverage: "symbol_not_collected", previousClose: null, covered: [], books: [], trades: [] }
@@ -491,6 +494,9 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
   await hoverBar(page, at(9, 30));
   for (const win of [bookWin(page), tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win).toHaveAttribute("data-replay", "none");
+  }
+  await expect(bookWin(page).locator(".ui-state-title")).toHaveText("아직 진행 중인 봉입니다");
+  for (const win of [tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win.getByTestId("replay-strip")).toHaveText("아직 진행 중인 봉입니다");
   }
   await pollSaved(() => activeFeedSubs(scenario, "book")).toHaveLength(0);
@@ -501,6 +507,10 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
   await hoverBar(page, at(9, 20));
   for (const win of [bookWin(page), tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win).toHaveAttribute("data-replay", "none");
+  }
+  await expect(bookWin(page).locator(".ui-state-title")).toHaveText("호가 수집이 끊긴 구간입니다");
+  await expect(bookWin(page).getByTestId("replay-head-time")).toHaveAttribute("data-gap", "");
+  for (const win of [tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win.getByTestId("replay-strip")).toHaveText("수집이 끊긴 시각입니다");
   }
   await expect(brokersWin(page).getByTestId("broker-card")).toHaveCount(0);
@@ -509,9 +519,14 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
   uncollectedState.active = true;
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await replayToggle(page).click();
   await hoverBar(page, at(9, 0));
   for (const win of [bookWin(page), tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win).toHaveAttribute("data-replay", "none");
+  }
+  await expect(bookWin(page).locator(".ui-state-title")).toHaveText("이 종목은 자료가 없습니다");
+  for (const win of [tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win.getByTestId("replay-strip")).toHaveText("이 종목은 자료가 없습니다");
   }
   await pollSaved(() => activeFeedSubs(scenario, "book")).toHaveLength(0);
@@ -555,6 +570,8 @@ test("복기 중 체결창 최소 금액 필터와 거래소 전환이 하루치
   await page.keyboard.press("Escape");
 
   await pickDesktopVenue(page, "KRX");
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await replayToggle(page).click();
   await hoverBar(page, at(9, 0));
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(2);
@@ -562,6 +579,8 @@ test("복기 중 체결창 최소 금액 필터와 거래소 전환이 하루치
   await pollSaved(() => activeFeedSubs(scenario, "trades")).toHaveLength(0);
 
   await pickDesktopVenue(page, "NXT");
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await replayToggle(page).click();
   await hoverBar(page, at(9, 0));
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
   await expect(tradesWin(page).getByTestId("trade-integrated-only")).toHaveText("통합 기준");
@@ -586,9 +605,9 @@ test("과거일 복기에서 체결창과 프로그램 체결창이 수집 기�
   scenario.reply((url) => url.pathname === "/api/bars", {
     body: { symbol: CODE, venue: "combined", period: "5m", bars: prevBars, current: null, nextBefore: prevAt(8, 25), seq: null },
   });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
-    body: { ...REPLAY_BOOK_DAY, date: "20261122", previousClose: 120_000 },
-  });
+  const prevReplayDay = { ...REPLAY_BOOK_DAY, date: "20261122", previousClose: 120_000 };
+  seedBookReplay(scenario, CODE, [prevReplayDay]);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: prevReplayDay });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, {
     body: {
       ...REPLAY_TRADES_DAY,
@@ -667,9 +686,11 @@ test("첫 수집일 이전 봉을 가리키면 호가·체결·프로그램·거
   await replayToggle(page).click();
   await hoverBar(page, prevAt(9, 0));
 
+  for (const win of [tradesWin(page), programWin(page), brokersWin(page)]) {
+    await expect(win.getByTestId("replay-strip")).toHaveText("이 날짜 이전 자료는 없습니다 · 11/23부터 있습니다");
+  }
   for (const win of [bookWin(page), tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win).toHaveAttribute("data-replay", "none");
-    await expect(win.getByTestId("replay-strip")).toHaveText("이 날짜 이전 자료는 없습니다 · 11/23부터 있습니다");
     await expect(win.locator(".ui-state-title")).toHaveText("이 날짜 이전 자료는 없습니다");
     await expect(win.locator(".ui-state-body")).toHaveText("11/23부터 있습니다");
   }

@@ -6,7 +6,7 @@ import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
 import { buildDefaultLadder, type LadderRow, LIMIT_ROW_COUNT, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
-import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
+import { infoSlot, replayInfoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { MarketHead } from "../market-window/MarketHead";
 import { resolveFeedStatus } from "../market-window/feedStatus";
 import { BookStatusBar } from "../market-window/MarketStatusBar";
@@ -14,7 +14,8 @@ import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
 import { ladderColumns, PriceLadder } from "../market-window/PriceLadder";
-import { expectedItemsOnPage, placeInfoItems } from "../market-window/quoteInfo";
+import { expectedItemsOnPage, placeInfoItems, replayInfoItems } from "../market-window/quoteInfo";
+import { isReplayGap, ReplayGapEmpty, ReplayHeadTime, type ReplayHeadTimeView, replayHeadTimeOf } from "../market-window/ReplayHead";
 import { SymbolHead } from "../market-window/SymbolHead";
 import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
@@ -25,6 +26,7 @@ import { ladderRowHeightPx } from "../../layout/windows/orderSettings";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ColHead } from "../ui/ColHead";
+import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
@@ -44,7 +46,9 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
   const otherLinkTickReplay = useOtherLinkTickReplay(id, code);
   const { feed, replay, footer, view, liveView, trades } = market;
-  const limitRows = replay.kind === "live" && liveView !== null && market.liveQuotes !== null;
+  const replayActions = useWindowReplayActions(code, id);
+  const headTime = replayHeadTimeOf(replay);
+  const limitRows = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
   const rowsPerSide = useRowsPerSide(ladderBox, rowHeightPx, limitRows ? LIMIT_ROW_COUNT : 0);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
@@ -80,12 +84,14 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
 
   const ladder = (() => {
     if (replay.kind === "none") {
+      if (isReplayGap(replay)) return <ReplayGapEmpty at={replay.at} gap={replay.gap} actions={replayActions} />;
       return replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />;
     }
     if (replay.kind === "past") {
       const ref = market.replayRef!;
       const rows = rowsPerSide >= ROWS_ABOVE_BASE ? market.pastRows : withVisibleRepeats(visibleLadderRows(market.pastRows, rowsPerSide), replay.lastPrice);
-      return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} limits={ref.bounds} rateShown={rate} expectedPrice={null} rowSlots={{ bottomLeft: replayTradeSlot(replay.trades, ref.previousClose, highlightThreshold) }} />;
+      const infoLines = placeInfoItems(rows, replayInfoItems({ previousClose: ref.previousClose, dayPrices: replay.dayPrices }, pager.flipped), []);
+      return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} limits={ref.bounds} limitRows rateShown={rate} expectedPrice={null} rowSlots={{ infoCard: replayInfoSlot(infoLines, pager), bottomLeft: replayTradeSlot(replay.trades, ref.previousClose, highlightThreshold) }} />;
     }
     if (liveView === null || market.liveQuotes === null) return feed.snapshotFailed ? <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} /> : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
     const infoSlots = placeInfoItems(liveRows, market.info, expectedItemsOnPage(pager.page, market.expected, feed.previousClose, pager.flipped));
@@ -100,12 +106,13 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       )}
       <RelayLimitNotice code={code} />
-      {view !== null && (expectedBarActive ? (
+      {(view !== null || headTime !== null) && (expectedBarActive ? (
         <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} panelControl={expectedPanel.headerControl} variant="book" />
       ) : expectedPanel.latch.phase === "ended_hold" ? (
         <ExpectedEndedHeaderBar ended={expectedPanel.latch.ended} control={expectedPanel.endedControl} variant="book" />
       ) : (
         <BookColumnHead
+          replayTime={headTime}
           endedChip={expectedPanel.latch.phase === "ended_chip" ? expectedPanel.latch.ended : null}
           endedExpanded={expectedPanel.endedControl.expanded}
           onToggleEnded={expectedPanel.endedControl.onToggle}
@@ -150,10 +157,12 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
 const BOOK_COLUMNS = ladderColumns(false, false);
 
 function BookColumnHead({
+  replayTime,
   endedChip,
   endedExpanded,
   onToggleEnded,
 }: {
+  readonly replayTime: ReplayHeadTimeView | null;
   readonly endedChip: EndedSessionSnapshot | null;
   readonly endedExpanded: boolean;
   readonly onToggleEnded: () => void;
@@ -161,7 +170,9 @@ function BookColumnHead({
   return (
     <ColHead className="mw-lhead" role="row" data-testid="book-column-head" style={{ gridTemplateColumns: BOOK_COLUMNS }}>
       <span role="columnheader">매도잔량</span>
-      {endedChip !== null ? (
+      {replayTime !== null ? (
+        <ReplayHeadTime {...replayTime} />
+      ) : endedChip !== null ? (
         <div className="mw-lhead-center" role="columnheader">
           <span>호가</span>
           <ExpectedEndedChip ended={endedChip} expanded={endedExpanded} onToggle={onToggleEnded} />

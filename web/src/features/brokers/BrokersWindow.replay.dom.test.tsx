@@ -7,14 +7,13 @@ import { barInterval } from "../../chart/crosshairSync";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useServerClock } from "../../api/serverClock";
-import { DEFAULT_PLAYBACK_PREFS, useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { installMockWebSocket, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { attachEngineForTest, pointForTest, resetReplayStores, setLoadForTest, startTickForTest, unpointAllForTest } from "../../test/replayFixtures";
 import { REPLAY_REASON } from "../book-replay/replay";
 import type { ReplayEngine } from "../../replay/replayEngine";
 import type { ReplaySession } from "../../replay/replayModel";
@@ -61,7 +60,7 @@ function sampleSnapshot(isoDate: string, clock = "09:04:00") {
 }
 
 function attachFakeArchiveTickReplay(date: string) {
-  const runId = useTickReplayStore.getState().start({
+  const runId = startTickForTest({
     cellId: windowId("cell-0"),
     symbol: CODE,
     link: "a",
@@ -82,7 +81,7 @@ function attachFakeArchiveTickReplay(date: string) {
       loadedSpanCount: 1,
     }),
   } as unknown as ReplayEngine;
-  useTickReplayStore.getState().attachEngine(runId, {
+  attachEngineForTest(runId, {
     session: { date, dayStartUnix: unixKst("2026-11-20", "00:00:00") } as unknown as ReplaySession,
     engine: fakeEngine,
     isArchive: true,
@@ -92,9 +91,8 @@ function attachFakeArchiveTickReplay(date: string) {
 
 afterEach(() => {
   vi.useRealTimers();
-  useBookReplayStore.getState().clear();
-  useTickReplayStore.getState().stop();
-  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
+  unpointAllForTest();
+  resetReplayStores();
   useServerClock.setState({ serverTimeOrigin: null });
   marketSocket.stop();
 });
@@ -149,14 +147,14 @@ test("BrokersWindow shows loading across past-day switches, hides cards with Emp
     return { body: {} };
   });
 
-  useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
+  pointForTest(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
   const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
 
   await waitFor(() => expect(screen.getByTestId("brokers-window").getAttribute("data-replay")).toBe("past"));
   expect(screen.getAllByTestId("broker-card").length).toBeGreaterThan(0);
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:20:00"), "5m"), 71_300);
+    pointForTest(CODE, barInterval(unixKst("2026-11-20", "09:20:00"), "5m"), 71_300);
   });
   await waitFor(() => expect(screen.getByTestId("brokers-window").getAttribute("data-replay")).toBe("none"));
   expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.gap);
@@ -164,7 +162,7 @@ test("BrokersWindow shows loading across past-day switches, hides cards with Emp
   expect(screen.getAllByText(REPLAY_REASON.gap).length).toBeGreaterThanOrEqual(2);
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-19", "09:00:00"), "5m"), 70_900);
+    pointForTest(CODE, barInterval(unixKst("2026-11-19", "09:00:00"), "5m"), 70_900);
   });
   await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.loading));
   expect(screen.getByRole("status", { name: "거래원 불러오는 중" })).toBeTruthy();
@@ -195,7 +193,7 @@ test("BrokersWindow shows loading across past-day switches, hides cards with Emp
   expect(screen.getAllByText(REPLAY_REASON.symbolNotCollected).length).toBeGreaterThanOrEqual(2);
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-18", "09:00:00"), "5m"), 70_500);
+    pointForTest(CODE, barInterval(unixKst("2026-11-18", "09:00:00"), "5m"), 70_500);
     vi.advanceTimersByTime(150);
   });
   await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.dayNotCollected));
@@ -231,7 +229,7 @@ test("BrokersWindow renders TickReplay empty and error states in the body matchi
     return { body: {} };
   });
 
-  const runId = useTickReplayStore.getState().start({
+  const runId = startTickForTest({
     cellId: windowId("cell-0"),
     symbol: CODE,
     link: "a",
@@ -249,7 +247,7 @@ test("BrokersWindow renders TickReplay empty and error states in the body matchi
     detail: "11/21부터 있습니다",
   };
   await act(async () => {
-    useTickReplayStore.getState().setLoad(runId, {
+    setLoadForTest(runId, {
       kind: "empty",
       edge: tickEdge,
       programEdge: tickEdge,
@@ -266,7 +264,7 @@ test("BrokersWindow renders TickReplay empty and error states in the body matchi
   expect(screen.getByTestId("brokers-price").textContent).toBe("-");
 
   await act(async () => {
-    useTickReplayStore.getState().setLoad(runId, {
+    setLoadForTest(runId, {
       kind: "error",
       message: REPLAY_REASON.failed,
     });
@@ -309,7 +307,7 @@ test("BrokersWindow drops past strip to none when grid.times is empty despite so
     return { body: {} };
   });
 
-  useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
+  pointForTest(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
   const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
 
   const brokersWin = screen.getByTestId("brokers-window");
@@ -323,7 +321,7 @@ test("BrokersWindow drops past strip to none when grid.times is empty despite so
   expect(screen.getByTestId("brokers-price").textContent).toBe("-");
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-23", "09:00:00"), "5m"), 71_500);
+    pointForTest(CODE, barInterval(unixKst("2026-11-23", "09:00:00"), "5m"), 71_500);
   });
 
   await waitFor(() => {
@@ -366,7 +364,7 @@ test("BrokersWindow prioritizes gap over empty snapshots for both past day and t
     return { body: {} };
   });
 
-  useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
+  pointForTest(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
   const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
 
   const brokersWin = screen.getByTestId("brokers-window");
@@ -379,7 +377,7 @@ test("BrokersWindow prioritizes gap over empty snapshots for both past day and t
   expect(screen.getByTestId("brokers-price").textContent).toBe("-");
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-23", "09:00:00"), "5m"), 71_500);
+    pointForTest(CODE, barInterval(unixKst("2026-11-23", "09:00:00"), "5m"), 71_500);
   });
 
   await waitFor(() => {
@@ -445,7 +443,7 @@ test("BrokersWindow hides KRX 단독 badge and header time/price whenever strip 
     return { body: {} };
   });
 
-  useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-18", "09:00:00"), "5m"), 70_500);
+  pointForTest(CODE, barInterval(unixKst("2026-11-18", "09:00:00"), "5m"), 70_500);
   const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
   const brokersWin = screen.getByTestId("brokers-window");
 
@@ -455,7 +453,7 @@ test("BrokersWindow hides KRX 단독 badge and header time/price whenever strip 
   expect(screen.getByTestId("brokers-price").textContent).toBe("-");
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
+    pointForTest(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
     vi.advanceTimersByTime(150);
   });
   await waitFor(() => expect(brokersWin.getAttribute("data-replay")).toBe("past"));
@@ -464,7 +462,7 @@ test("BrokersWindow hides KRX 단독 badge and header time/price whenever strip 
   expect(screen.getByTestId("brokers-price").textContent).toBe("71,200");
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-19", "09:00:00"), "5m"), 70_900);
+    pointForTest(CODE, barInterval(unixKst("2026-11-19", "09:00:00"), "5m"), 70_900);
     vi.advanceTimersByTime(150);
   });
   await waitFor(() => expect(resolveNormalDay).not.toBeNull());
@@ -548,7 +546,7 @@ test("F14: BrokersWindow skips /brokers/days request while tickLoadOverride is e
     return { body: {} };
   });
 
-  const runId = useTickReplayStore.getState().start({
+  const runId = startTickForTest({
     cellId: windowId("cell-0"),
     symbol: CODE,
     link: "a",
@@ -561,14 +559,14 @@ test("F14: BrokersWindow skips /brokers/days request while tickLoadOverride is e
     title: "이 날은 자료가 없습니다" as const,
     detail: null,
   };
-  useTickReplayStore.getState().setLoad(runId, { kind: "empty", edge: tickEdge, programEdge: tickEdge });
+  setLoadForTest(runId, { kind: "empty", edge: tickEdge, programEdge: tickEdge });
 
   const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
   await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe("이 날은 자료가 없습니다"));
   expect(brokerDaysCalls).toBe(0);
 
   await act(async () => {
-    useTickReplayStore.getState().setLoad(runId, { kind: "error", message: REPLAY_REASON.failed });
+    setLoadForTest(runId, { kind: "error", message: REPLAY_REASON.failed });
   });
   await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.failed));
   expect(brokerDaysCalls).toBe(0);

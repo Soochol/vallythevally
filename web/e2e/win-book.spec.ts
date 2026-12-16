@@ -507,6 +507,10 @@ test("첫 실시간 호가가 스냅샷을 대신하고 체결이 현재가 행�
   expect(bidCell.x + bidCell.width - (bidChange.x + bidChange.width)).toBeLessThanOrEqual(6);
   await expect(ladderRows(page).locator(".mw-qty-value").filter({ hasText: "주" })).toHaveCount(0);
   const glowAlpha = await ask.locator(".mw-qty-glow").evaluate((glow) => {
+    const [brightest] = glow.getAnimations();
+    if (brightest === undefined) throw new Error("번쩍임이 돌고 있지 않다");
+    brightest.pause();
+    brightest.currentTime = 0;
     const color = getComputedStyle(glow).backgroundColor;
     const slash = color.match(/\/\s*([\d.]+)\s*\)/);
     if (slash) return Number(slash[1]);

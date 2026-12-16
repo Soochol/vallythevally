@@ -93,7 +93,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const venue = useShownVenue(code);
   const replayEnabled = useBookReplayEnabled(code, windowId);
   const replayOrderLock = useBookReplayOrderLock(code, windowId);
-  const replay = useBookReplay(code, windowId);
+  const replay = useBookReplay(code, windowId, true);
   const liveEnabled = windowVisible && replay.kind === "live";
   const { state: tapeState, dispatch: tapeDispatch } = useTradeTape(marketSocket, code, venue, HISTORY_PAGES, liveEnabled);
   const shownVenue = tapeState.historyVenue ?? venue;
@@ -154,7 +154,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const current = shownAfterHours(nowSeconds, calendar);
   const shown = useMemo(() => ({ slot: { session: current.slot.session, day: current.slot.day }, live: current.live }), [current.slot.session, current.slot.day, current.live]);
   const nxtEnabledKnown = symbolInfo === undefined ? null : nxtEnabled;
-  const replayAt = replay.kind === "past" ? replay.at : null;
+  const replayAt = replay.kind === "live" ? null : replay.at;
   const footerView = useMemo(
     () => footerViewOf({ replayKind: replay.kind, replayAt, venue, nxtEnabled: nxtEnabledKnown, shown, choice: pager.totalsChoice }),
     [replay.kind, replayAt, venue, nxtEnabledKnown, shown, pager.totalsChoice],

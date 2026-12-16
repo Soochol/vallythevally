@@ -1,11 +1,14 @@
+import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
 import {
   type ActiveTickReplayState,
   canStepPlaybackSpeed,
+  DEFAULT_PLAYBACK_PREFS,
+  PHONE_SCOPE_KEY,
   playbackModeFromPrefs,
   type ReplayPlaybackPrefs,
-  syncPrefsFromMode,
-  useTickReplayStore,
-} from "../../stores/tickReplay";
+  type ReplayScopeKey,
+  useReplayStore,
+} from "../../stores/replay";
 import { formatHistoryEdgeLine } from "../../lib/historyEdge";
 import type { PlaybackMode, TickEventFilter } from "../../replay/replayEngine";
 import { REGULAR_END_MIN, REGULAR_START_MIN } from "../../replay/replayModel";
@@ -118,10 +121,21 @@ export function scrubOverlayFor(state: ReplayBarState, ended: boolean): ScrubOve
   return tickScrubOverlayFor(state.active, ended);
 }
 
-export function usePlaybackControls(active: ActiveTickReplayState | null) {
-  const storePrefs = useTickReplayStore((s) => s.playbackPrefs);
-  const prefs = active !== null ? syncPrefsFromMode(storePrefs, active.control.mode) : storePrefs;
-  const mode = active !== null ? active.control.mode : playbackModeFromPrefs(prefs);
+export type ReplayToolbarMode = "idle" | "explore" | "tick";
+
+export function usePhoneReplayToolbarMode(): ReplayToolbarMode | null {
+  const access = useBookReplayAccess();
+  const phase = useReplayStore((s) => s.replays.get(PHONE_SCOPE_KEY)?.phase.kind ?? null);
+  if (!bookReplayAvailable(access)) return null;
+  return phase ?? "idle";
+}
+
+export function usePlaybackControls(key: ReplayScopeKey) {
+  const prefs = useReplayStore((s) => s.replays.get(key)?.prefs ?? s.lastPrefs ?? DEFAULT_PLAYBACK_PREFS);
+  const mode = useReplayStore((s) => {
+    const phase = s.replays.get(key)?.phase;
+    return phase !== undefined && phase.kind === "tick" ? phase.control.mode : null;
+  }) ?? playbackModeFromPrefs(prefs);
   return {
     prefs,
     mode,

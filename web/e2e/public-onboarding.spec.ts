@@ -307,6 +307,11 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   await expect(tour).toHaveAttribute("data-coach-step", "replay");
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`2 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+  const minuteButton = (await page.getByRole("button", { name: "분봉", exact: true }).boundingBox())!;
+  await expect.poll(async () => {
+    const ring = (await tour.locator("[data-coach-ring]").boundingBox())!;
+    return ring.x <= minuteButton.x && ring.x + ring.width >= minuteButton.x + minuteButton.width && ring.width < minuteButton.width * 2;
+  }).toBe(true);
 
   await tour.locator("[data-coach-shield]").click();
   await expect(tour).toHaveAttribute("data-coach-step", "legend");

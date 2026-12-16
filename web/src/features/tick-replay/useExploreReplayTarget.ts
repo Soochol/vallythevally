@@ -2,9 +2,7 @@ import { useCallback } from "react";
 import { useBookReplayDays } from "../../api/bookReplay";
 import { useSymbolInfo } from "../../api/queries";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
-import { useBookReplayStore } from "../../stores/bookReplay";
-import { useSelectionStore } from "../../stores/selection";
-import { useTickReplayStore } from "../../stores/tickReplay";
+import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { kstDateOf } from "../book-replay/replay";
 import { formatShortDay } from "../../replay/replayModel";
 import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
@@ -21,25 +19,16 @@ export interface ExploreReplayTarget {
 }
 
 export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
-  const hovered = useBookReplayStore((s) => s.hovered);
-  const pointed = useBookReplayStore((s) => s.pointed);
-  const pointedCellId = useBookReplayStore((s) => s.pointedCellId);
-  const activeCell = useSelectionStore((s) => s.activeCell);
+  const pointed = useReplayStore((s) => {
+    const phase = s.replays.get(PHONE_SCOPE_KEY)?.phase;
+    return phase !== undefined && phase.kind === "explore" ? phase.pointed : null;
+  });
   const charts = useWorkspaceReplayCharts();
-  const sourcePoint = enabled
-    ? hovered !== null
-      ? { cellId: hovered.cellId, symbol: hovered.symbol, bar: hovered.bar }
-      : pointed !== null
-        ? { cellId: pointedCellId, symbol: pointed.symbol, bar: pointed.bar }
-        : null
-    : null;
+  const sourcePoint = enabled && pointed !== null ? { symbol: pointed.symbol, bar: pointed.bar } : null;
 
   const targetChart = sourcePoint === null
     ? null
-    : charts.find((c) => c.id === sourcePoint.cellId && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-      ?? charts.find((c) => c.id === activeCell && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-      ?? charts.find((c) => c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-      ?? null;
+    : charts.find((c) => c.symbol === sourcePoint.symbol && isMinutePeriod(c.period)) ?? null;
 
   const symbol = sourcePoint?.symbol ?? null;
   const stockSymbol = symbol !== null && !isIndexCode(symbol) ? symbol : null;
@@ -58,16 +47,13 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
         : "수집 데이터 없음";
 
   const startTick = useCallback(() => {
-    if (!canStartTick || sourcePoint === null || targetChart === null || targetDate === null) return;
-    useTickReplayStore.getState().start({
-      cellId: targetChart.id,
-      symbol: sourcePoint.symbol,
-      link: targetChart.link,
+    if (!canStartTick || sourcePoint === null || targetDate === null) return;
+    useReplayStore.getState().startTick(PHONE_SCOPE_KEY, {
       date: targetDate,
       start: { kind: "atSec", sec: secondOfDay(sourcePoint.bar.start) },
       autoPlay: true,
     });
-  }, [canStartTick, sourcePoint, targetChart, targetDate]);
+  }, [canStartTick, sourcePoint, targetDate]);
 
   const symbolName = symbol !== null ? (symbolInfo?.name ?? symbol) : null;
   const barSec = sourcePoint !== null ? secondOfDay(sourcePoint.bar.start) : null;

@@ -2,6 +2,8 @@ export const FLASH = { tick: 420, row: 900, note: 1400 } as const;
 
 export const PULSE_MS = 600;
 
+export const BAR_SLIDE_MS = 120;
+
 export const REPLAY_GUARD_MS = 250;
 
 export const BUSY_WINDOW_PER_SECOND = 8;

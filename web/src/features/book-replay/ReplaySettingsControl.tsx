@@ -1,5 +1,5 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useLayoutEffect, useRef, useState } from "react";
-import { type ActiveTickReplayState, useTickReplayStore } from "../../stores/tickReplay";
+import { type ReplayScopeKey, useReplayStore } from "../../stores/replay";
 import { ChevronIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import {
@@ -23,12 +23,12 @@ const PLAYBACK_KIND_OPTIONS: readonly SegmentedOption<PlaybackMode["kind"]>[] = 
 ];
 
 export interface ReplaySettingsControlProps {
-  readonly active: ActiveTickReplayState | null;
-  readonly open: boolean;
+  readonly replayKey: ReplayScopeKey;
+  readonly open?: boolean;
 }
 
-export function ReplaySettingsControl({ active, open }: ReplaySettingsControlProps) {
-  const { prefs, mode } = usePlaybackControls(active);
+export function ReplaySettingsControl({ replayKey, open = true }: ReplaySettingsControlProps) {
+  const { prefs, mode } = usePlaybackControls(replayKey);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prevOpen, setPrevOpen] = useState(open);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -44,7 +44,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
   }
 
   useWheelStep(triggerRef, (delta) => {
-    useTickReplayStore.getState().stepPlaybackSpeed(delta);
+    useReplayStore.getState().stepPlaybackSpeed(replayKey, delta);
   });
 
   const popoverOpen = open && settingsOpen;
@@ -61,7 +61,6 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
     target.focus({ preventScroll: true });
   }, [popoverOpen, prefs.kind]);
   const label = speedChipLabel(mode);
-  const engine = active?.engine ?? null;
   const hasActiveOption = hasActiveReplayOption(prefs);
 
   const onPopoverKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -77,7 +76,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
     }
     if (event.code === "KeyM" || event.key === "m" || event.key === "M") {
       event.preventDefault();
-      useTickReplayStore.getState().togglePlaybackKind();
+      useReplayStore.getState().togglePlaybackKind(replayKey);
     }
   };
 
@@ -123,7 +122,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
                 label="재생 방식"
                 options={PLAYBACK_KIND_OPTIONS}
                 value={prefs.kind}
-                onChange={(kind) => useTickReplayStore.getState().setPlaybackKind(kind)}
+                onChange={(kind) => useReplayStore.getState().setPlaybackKind(replayKey, kind)}
                 size="sm"
                 variant="boxed"
                 className="replay-pop-seg"
@@ -144,7 +143,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
                     size="xs"
                     pressed={prefs.timeSpeed === speed}
                     className="replay-pop-speed-chip"
-                    onPressedChange={() => useTickReplayStore.getState().setTimeSpeed(speed)}
+                    onPressedChange={() => useReplayStore.getState().setTimeSpeed(replayKey, speed)}
                   >
                     {`${speed}x`}
                   </Chip>
@@ -155,7 +154,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
                     size="xs"
                     pressed={prefs.tickRateHz === rate}
                     className="replay-pop-speed-chip"
-                    onPressedChange={() => useTickReplayStore.getState().setTickRate(rate)}
+                    onPressedChange={() => useReplayStore.getState().setTickRate(replayKey, rate)}
                   >
                     {`${rate}틱/s`}
                   </Chip>
@@ -172,7 +171,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
                 pressed={prefs.skipIdleMs !== null}
                 data-testid="tick-replay-skip-idle"
                 className="replay-pop-toggle"
-                onPressedChange={() => useTickReplayStore.getState().toggleSkipIdle()}
+                onPressedChange={() => useReplayStore.getState().toggleSkipIdle(replayKey)}
               >
                 <span>빈 구간 건너뛰기 (2초+)</span>
                 <span>{prefs.skipIdleMs !== null ? "켬" : "끔"}</span>
@@ -188,7 +187,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
                   label="틱 필터"
                   options={TICK_FILTER_OPTIONS}
                   value={prefs.tickFilter}
-                  onChange={(filter) => useTickReplayStore.getState().setTickFilter(filter)}
+                  onChange={(filter) => useReplayStore.getState().setTickFilter(replayKey, filter)}
                   size="sm"
                   variant="boxed"
                   className="replay-pop-seg"
@@ -196,34 +195,6 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
               </div>
             </div>
           )}
-
-          <div className="replay-pop-sec">
-            <div className="replay-pop-head">
-              <span>틱 한 칸 이동</span>
-            </div>
-            <div className="replay-pop-steps">
-              <button
-                type="button"
-                className="ui-chip replay-pop-step-btn"
-                data-size="xs"
-                data-testid="tick-replay-pop-step-prev"
-                disabled={engine === null}
-                onClick={() => engine?.stepTick(-1)}
-              >
-                ‹ 이전 틱
-              </button>
-              <button
-                type="button"
-                className="ui-chip replay-pop-step-btn"
-                data-size="xs"
-                data-testid="tick-replay-pop-step-next"
-                disabled={engine === null}
-                onClick={() => engine?.stepTick(1)}
-              >
-                다음 틱 ›
-              </button>
-            </div>
-          </div>
 
           <div className="replay-pop-keys">
             <span><kbd>Esc</kbd> 팝오버 닫기</span>
