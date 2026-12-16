@@ -71,6 +71,7 @@ interface RowEls {
   lastPaneHeight: number | null;
   lastLeftAxisWidth: number;
   lastTop: string;
+  lastBottomInPane: number;
   lastPanelLayoutKey: string;
   labelsDirty: boolean;
 }
@@ -115,6 +116,8 @@ function labelButton(button: HTMLButtonElement, label: string) {
 
 export interface PaneBounds { readonly top: number; readonly height: number }
 
+export interface PanelLegendExtent { readonly bottom: number; readonly paneHeight: number }
+
 type RowKey = "panel" | "price";
 
 function foldButton(): HTMLButtonElement {
@@ -132,6 +135,7 @@ export class IndicatorLegend {
   private readonly rowsBox = el("div", ROWS_BOX);
   private readonly fold = foldButton();
   private readonly rows = new Map<string, RowEls>();
+  private panelExtents: ReadonlyMap<string, PanelLegendExtent> = new Map();
   private tier: LegendTier = "compact";
   private open = false;
   private pendingExpand = false;
@@ -265,6 +269,10 @@ export class IndicatorLegend {
     if (caret && caret.textContent !== nextCaret) caret.textContent = nextCaret;
   }
 
+  openPanelExtents(): ReadonlyMap<string, PanelLegendExtent> {
+    return this.panelExtents;
+  }
+
   private priceRowsChanged(rows: readonly IndicatorRow[]): boolean {
     let index = 0;
     for (const row of rows) {
@@ -284,7 +292,7 @@ export class IndicatorLegend {
       this.syncFold();
     }
     const seen = new Set<string>();
-    const panelGroups = new Map<number, { elements: RowEls; paneTop: number; paneHeight: number; layoutKey: string; slotIndex: number; collapsed: boolean }[]>();
+    const panelGroups = new Map<number, { elements: RowEls; panelId: string | undefined; paneTop: number; paneHeight: number; layoutKey: string; slotIndex: number; collapsed: boolean }[]>();
     const dirtyPanels = new Set<number>();
     const baseLeft = leftAxisWidth > 0 ? leftAxisWidth + 8 : 8;
     for (const row of rows) {
@@ -310,7 +318,7 @@ export class IndicatorLegend {
           const memberCount = row.panel.memberCount ?? 1;
           const collapsed = row.panel.collapsed === true;
           const layoutKey = `${r.lastCollapsed}:${r.lastHasDetail}:${slotIndex}:${memberCount}:${collapsed ? `${r.lastState}:${r.lastName}` : ""}`;
-          const entry = { elements: r, paneTop, paneHeight, layoutKey, slotIndex, collapsed };
+          const entry = { elements: r, panelId: row.panel.panelId, paneTop, paneHeight, layoutKey, slotIndex, collapsed };
           const list = panelGroups.get(row.panel.index);
           if (list) list.push(entry);
           else panelGroups.set(row.panel.index, [entry]);
@@ -365,6 +373,7 @@ export class IndicatorLegend {
           elements.lastPaneTop = paneTop;
           elements.lastPaneHeight = paneHeight;
           elements.lastLeftAxisWidth = leftAxisWidth;
+          elements.lastBottomInPane = topPx + marginTop - paneTop + height;
           elements.lastPanelLayoutKey = layoutKey;
           if (elements.lastTop !== top) {
             elements.lastTop = top;
@@ -378,6 +387,15 @@ export class IndicatorLegend {
           stackX += width + 4;
         }
       }
+    }
+    if (panes !== null) {
+      const extents = new Map<string, PanelLegendExtent>();
+      for (const group of panelGroups.values()) {
+        const { panelId, paneHeight, collapsed } = group[0]!;
+        if (panelId === undefined || collapsed) continue;
+        extents.set(panelId, { bottom: Math.max(...group.map(({ elements }) => elements.lastBottomInPane)), paneHeight });
+      }
+      this.panelExtents = extents;
     }
     if (focused instanceof HTMLElement && focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true });
   }
@@ -555,7 +573,7 @@ export class IndicatorLegend {
       lastDetailStatus: "", lastDetailSummary: "", lastBadge: "",
       lastDraggable: null, lastMemberCount: 1, lastSlotIndex: 0, lastAxisSlot: null, lastAxisExplicit: null, lastPanelId: "",
       lastMaxWidth: "", lastLeft: "",
-      lastPaneTop: null, lastPaneHeight: null, lastLeftAxisWidth: -1, lastTop: "", lastPanelLayoutKey: "", labelsDirty: true,
+      lastPaneTop: null, lastPaneHeight: null, lastLeftAxisWidth: -1, lastTop: "", lastBottomInPane: 0, lastPanelLayoutKey: "", labelsDirty: true,
     };
     if (interactive) {
       name.addEventListener("click", () => this.onCommand(id, row.lastCollapsed === true ? "collapse" : "edit", name));

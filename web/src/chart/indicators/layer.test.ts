@@ -523,6 +523,29 @@ test("기본 거래량은 숨긴 동안 비우고 다시 표시할 때 최신 �
   expect(f.active.every(s => s.options.some(o => "visible" in o && o.visible === true))).toBe(true);
 });
 
+test("범례에서 잰 위 여백은 한 패널의 모든 축에 같이 들어가고 거래량이 쓰는 축만 바닥 여백이 0이다", () => {
+  const volume: IndicatorConfig = { ...VOLUME, spec: { kind: "volume", maPeriod: 20 } };
+  const rsi: IndicatorConfig = { ...RSI, panel: "p" };
+  const f = fixture("1m", [volume, rsi], VOLUME_PANELS);
+  const margins = () => f.active.map((s) => s.scaleOptions.at(-1));
+  f.layer.setPanelTopMargins(new Map([["p", 0.24]]));
+  expect(margins()).toEqual([
+    { scaleMargins: { top: 0.24, bottom: 0 } },
+    { scaleMargins: { top: 0.24, bottom: 0 } },
+    { scaleMargins: { top: 0.24, bottom: 0.08 } },
+  ]);
+
+  f.layer.setConfigs([volume, { ...rsi, spec: { kind: "rsi", period: 9, signal: null } }], VOLUME_PANELS);
+  expect(f.active.at(-1)!.scaleOptions).toEqual([{ mode: 0, scaleMargins: { top: 0.24, bottom: 0.08 } }]);
+});
+
+test("잰 범례가 없으면 지표 패널 축 여백을 건드리지 않는다", () => {
+  const f = fixture("1m", [VOLUME], VOLUME_PANELS);
+  const before = f.active[0]!.scaleOptions.length;
+  f.layer.setPanelTopMargins(new Map());
+  expect(f.active[0]!.scaleOptions).toHaveLength(before);
+});
+
 const optionOf = (s: FakeSeries, key: string): unknown => s.options.findLast((o) => key in o)?.[key as keyof object];
 
 test("가격 패널에 겹친 거래량은 0번 pane의 자기 축 아래 20%에 막대를 봉 뒤로 그리고 이동평균선도 그 축을 쓴다", () => {

@@ -15,6 +15,7 @@ import { AXIS_WIDTH, axisPriceFormat, NARROW_AXIS_WIDTH, type AxisGeometry } fro
 import type { AxisLabelCache } from "./axisLabelCache";
 import type { CellView } from "./chartTypes";
 import type { IndicatorLayer } from "./indicators/layer";
+import type { PanelLegendExtent } from "./indicators/legendRows";
 import type { ChartViewport } from "./chartViewport";
 import { RIGHT_OFFSET } from "./initialRange";
 import type { LastPriceHost } from "./lastPriceTag";
@@ -26,11 +27,17 @@ const PRICE_TOP_MARGIN = 0.08;
 const PRICE_TOP_MARGIN_MAX = 0.25;
 const PRICE_BOTTOM_MARGIN = 0.08;
 const OHLC_CANDLE_GAP = 4;
+const PANEL_LEGEND_GAP = 4;
+const PANEL_TOP_MARGIN_MAX = 0.5;
 
 export function priceTopMargin(ohlcBottom: number | null, paneHeight: number): number {
   if (ohlcBottom === null || !(paneHeight > 0)) return PRICE_TOP_MARGIN;
   const wanted = (ohlcBottom + OHLC_CANDLE_GAP) / paneHeight;
   return Math.min(Math.max(wanted, 0), PRICE_TOP_MARGIN_MAX);
+}
+
+export function panelTopMargin({ bottom, paneHeight }: PanelLegendExtent): number {
+  return Math.min((bottom + PANEL_LEGEND_GAP) / paneHeight, PANEL_TOP_MARGIN_MAX);
 }
 
 export interface AxisSizerHost {
@@ -136,6 +143,16 @@ export class AxisSizer {
     if (next === this.topMargin) return;
     this.topMargin = next;
     this.host.chart().priceScale("right").applyOptions({ scaleMargins: { top: next, bottom: PRICE_BOTTOM_MARGIN } });
+  }
+
+  syncPanelTopMargins(extents: ReadonlyMap<string, PanelLegendExtent>): void {
+    const topMargins = new Map<string, number>();
+    if (!this.narrow) {
+      for (const [panelId, extent] of extents) {
+        if (extent.paneHeight > 0) topMargins.set(panelId, panelTopMargin(extent));
+      }
+    }
+    this.host.indicators().setPanelTopMargins(topMargins);
   }
 
   syncLeftPriceScale(): void {

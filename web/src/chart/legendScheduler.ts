@@ -291,6 +291,7 @@ export class LegendScheduler {
       this.indicatorRowsDirty = false;
       this.lastIndicatorRowTime = rowTime;
       indicatorLegend.render(indicators.rows(rowTime), paneLayout.panes, paneLayout.axisWidth, paneLayout.leftAxisWidth);
+      this.host.axisSizer().syncPanelTopMargins(indicatorLegend.openPanelExtents());
     } else if (this.indicatorRowsDirty || rowTime !== this.lastIndicatorRowTime) {
       this.indicatorRowsDirty = false;
       this.lastIndicatorRowTime = rowTime;

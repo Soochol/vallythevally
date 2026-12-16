@@ -112,6 +112,12 @@ test("합쳐진 패널의 지표 줄은 서로 겹치지 않게 세로로 쌓고
   expect(second?.style.top).toBe("326px");
   expect(first?.style.left).toBe("68px");
   expect(second?.style.left).toBe("68px");
+  expect([...legend.openPanelExtents()]).toEqual([["p1", { bottom: 46, paneHeight: 140 }]]);
+  legend.render(mergedRows, null);
+  expect([...legend.openPanelExtents()]).toEqual([["p1", { bottom: 46, paneHeight: 140 }]]);
+  const collapsedRows = mergedRows.map((row) => ({ ...row, panel: row.panel && { ...row.panel, collapsed: true } }));
+  legend.render(collapsedRows, [{ top: 0, height: 410 }, { top: 410, height: 30 }], 72, 60);
+  expect([...legend.openPanelExtents()]).toEqual([]);
 });
 
 test("접힌 합친 패널의 첫 지표 상태가 숨김으로 바뀌면 옆 지표의 가로 위치를 다시 잰다", () => {
