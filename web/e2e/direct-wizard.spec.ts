@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, leaveSavedKeyStep, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { cell, expect, test as base } from "./harness";
 import { openPhoneMoreItem, PHONE } from "./phone";
@@ -105,7 +105,7 @@ test("마법사는 증권사·준비·키 입력·연결 네 단계이고, 로�
   await toKeyStep(wizard);
   await expect(wizard).toContainText("포털의 앱 관리에서 복사한 값을 그대로 붙여 넣으세요.");
   await saveKey(page, APP_KEY);
-  await wizard.getByRole("button", { name: "다음" }).click();
+  await leaveSavedKeyStep(wizard);
   await expect(steps.nth(3)).toHaveAttribute("aria-current", "step");
   await expect(wizard.getByRole("button", { name: "주문 서버에 연결" })).toHaveCount(0);
   await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
@@ -118,7 +118,7 @@ test("연결한 뒤의 다른 기기에서도 쓰기는 보안 칸에 비밀번�
   const wizard = await openWizard(page);
   await toKeyStep(wizard);
   await saveKey(page, APP_KEY);
-  await wizard.getByRole("button", { name: "다음" }).click();
+  await leaveSavedKeyStep(wizard);
   await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
   await expect(wizard.getByTestId("vault-sync")).toHaveCount(0);
 

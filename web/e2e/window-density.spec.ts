@@ -573,16 +573,18 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
 test.describe("390×844 폰 셸 세그먼트 44px 터치 타깃 회귀(F2)", () => {
   test.use(PHONE);
 
-  test("폰 시스템 설정 일반 탭의 테마 세그먼트(다크 포함)가 폭·높이 44px 이상이다", async ({ page }) => {
+  test("폰 시스템 설정 화면 탭의 색상 모드 그림(다크·화이트)이 폭·높이 44px 이상이다", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "일반 · 화면 설정");
+    await openPhoneMoreItem(page, "화면 설정");
     const dlg = page.getByRole("dialog", { name: "시스템 설정" });
     await expect(dlg).toBeVisible();
-    const darkSeg = dlg.locator(".ui-seg .ui-seg-item", { hasText: "다크" }).first();
-    await expect(darkSeg).toBeVisible();
-    const box = await metricsOf(darkSeg);
-    expect(box.width).toBeGreaterThanOrEqual(44);
-    expect(box.height).toBeGreaterThanOrEqual(44);
+    for (const name of ["다크", "화이트"]) {
+      const option = dlg.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name, exact: true });
+      await expect(option).toBeVisible();
+      const box = await metricsOf(option);
+      expect(box.width, name).toBeGreaterThanOrEqual(44);
+      expect(box.height, name).toBeGreaterThanOrEqual(44);
+    }
   });
 });

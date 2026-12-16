@@ -5,7 +5,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { windowId } from "../src/layout/kinds";
 import { parsePlacement } from "../src/layout/placement";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, reloadChart, type Scenario, test } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pickChartPeriod, pollSaved, reloadChart, type Scenario, test } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
@@ -246,7 +246,7 @@ test("뒤 차트를 Enter로 크게 보면 활성 칸이 따라가고 도구 막
   await expect(frame(page, "cell-0")).toHaveAttribute("data-active-cell", "");
   await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toBeVisible();
   await expect(frame(page, "cell-0").getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
-  await page.getByRole("group", { name: "봉 주기", exact: true }).getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주", 1);
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((window) => window.id === "cell-0")).toMatchObject({ period: "W" });
   expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((window) => window.id === "cell-1")).toMatchObject({ period: "D" });
   await expect(frame(page, "cell-0")).toHaveAttribute("data-maximized", "");

@@ -10,7 +10,7 @@ import { toChartTime } from "../src/lib/time";
 import { type ChartSettings, extractPeriodSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved } from "./harness";
 import { expandDock } from "./drawing-probe";
 
 const kst = (date: string) => Date.parse(`${date}T00:00:00+09:00`) / 1000;
@@ -218,8 +218,7 @@ test.describe("같은 재무 키의 응답 순서", () => {
     await expect(row(page)).toContainText("확인 완료");
     await expect.poll(() => series(page)).not.toEqual([]);
     const annual = await series(page);
-    const periods = page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
-    await periods.getByRole("button", { name: "분기", exact: true }).click();
+    await pickChartPeriod(page, "분기");
     await expect(row(page)).toContainText("확인 완료");
     await expect.poll(() => series(page)).not.toEqual(annual);
     const quarter = await series(page);
@@ -233,11 +232,11 @@ test.describe("같은 재무 키의 응답 순서", () => {
     expect((await krxBars).ok()).toBe(true);
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect.poll(() => series(page)).toEqual(quarter);
-    await periods.getByRole("button", { name: "일", exact: true }).click();
+    await pickChartPeriod(page, "일");
     await expect(row(page)).toHaveCount(0);
     await page.clock.fastForward(1500);
     expect(requests).toEqual([]);
-    await periods.getByRole("button", { name: "연", exact: true }).click();
+    await pickChartPeriod(page, "연");
     await expect(row(page)).toContainText("확인 완료");
     await expect.poll(() => series(page)).toEqual(annual);
     await writeFile(info.outputPath("period-switch.json"), JSON.stringify({ annual, quarter, requests }, null, 2));

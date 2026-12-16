@@ -1,10 +1,9 @@
 import { november9BarAt } from "./fixtures/frames";
-import { selectMinute } from "./select-option";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import type { Page } from "@playwright/test";
 import type { Drawing } from "../src/api/generated/Drawing";
 import { installFrameProbe } from "./frame-probe";
-import { type Scenario, cell, chartOf, expect, test, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, expect, pickChartPeriod, test, pollSaved } from "./harness";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -44,7 +43,7 @@ test("replacement consumes queued rollover in both real series and retains newer
   await page.mouse.up();
   await pollSaved(() => savedDrawings(scenario)).toHaveLength(1);
   const saved = (await savedDrawings(scenario))[0]!;
-  await selectMinute(page.getByRole("button", { name: "분봉" }), "1m");
+  await pickChartPeriod(page, "1분");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const trade = async (price: number, time: string, _quantity: number) => {
     const volume = price === 201_000 ? 1 : price === 202_000 ? 3 : price === 203_000 ? 3 : price === 204_000 ? 7 : price === 205_000 ? 12 : price === 206_000 ? 6 : 13;
@@ -112,7 +111,7 @@ test("replacement consumes queued rollover in both real series and retains newer
   expect((await savedDrawings(scenario))[0]!.points).toEqual(saved.points);
   await page.keyboard.press("Escape");
   await expect(styleButton(page, "라인")).toBeHidden();
-  await page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "일", exact: true }).click();
+  await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => JSON.parse(await chart.locator(".drawing-mirror").getAttribute("data-drawings") ?? "[]")).toEqual([
     expect.objectContaining({ id: saved.id, points: [expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }), expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) })] }),

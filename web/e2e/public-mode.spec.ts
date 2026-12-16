@@ -7,7 +7,7 @@ import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { answer } from "./fixtures/backtest-data";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, leaveSavedKeyStep, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { openSystemSettings } from "./system-menu";
 
@@ -211,8 +211,7 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
     await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-01");
     await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-01");
     await clickVaultButton(page, "keys", "키 저장");
-    await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
-    await dlg.getByRole("button", { name: "다음" }).click();
+    await leaveSavedKeyStep(dlg);
 
     await expect(dlg.getByRole("button", { name: "완료" })).toBeVisible();
     expect(await dlg.innerText()).not.toContain("게이트웨이");
@@ -268,7 +267,7 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
     await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-02");
     await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-02");
     await clickVaultButton(page, "keys", "키 저장");
-    await dlg.getByRole("button", { name: "다음" }).click();
+    await leaveSavedKeyStep(dlg);
 
     await expect(dlg.getByRole("button", { name: "완료" })).toBeVisible();
     expect(gateway.gatewayRequests).toEqual([]);
@@ -296,7 +295,7 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 6개를 
   await openSystemSettings(page);
   const dlg = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole("tab", { name: /^일반/ })).toHaveAttribute("aria-selected", "true");
+  await expect(dlg.getByRole("tab", { name: /^화면/ })).toHaveAttribute("aria-selected", "true");
 
   const themeSection = dlg.getByRole("region", { name: "화면 색상" });
   await themeSection.getByRole("radio", { name: "화이트" }).click();

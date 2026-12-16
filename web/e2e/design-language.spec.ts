@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { THEME_KEYS } from "../src/persist/theme";
 import { contrastOf, inkAndFill } from "./contrast";
 import { serveMarketRankings } from "./fixtures/market-data";
-import { cell, expect, test } from "./harness";
+import { cell, chartPeriods, expect, test } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -52,11 +52,11 @@ async function expectFaceSelected(page: Page, selected: Locator, other: Locator,
 const useTheme = (page: Page, themeKey: string) => page.addInitScript((key) => localStorage.setItem("vally.theme", key), themeKey);
 
 for (const themeKey of THEME_KEYS) {
-  test(`${themeKey}: 위 막대 봉 주기의 고른 조각은 고리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
+  test(`${themeKey}: 차트 창 머리 봉 주기의 고른 조각은 고리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
     await useTheme(page, themeKey);
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    const periods = page.getByRole("group", { name: "봉 주기" });
+    const periods = chartPeriods(page);
     await expectFaceSelected(page, periods.locator("[aria-pressed='true']").first(), periods.locator("[aria-pressed='false']").first(), `${themeKey} 봉 주기`);
   });
 

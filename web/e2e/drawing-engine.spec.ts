@@ -1,5 +1,5 @@
-import { selectOption, selectMinute } from "./select-option";
-import { test, expect, cell, chartOf, pollSaved } from "./harness";
+import { selectOption } from "./select-option";
+import { test, expect, cell, chartOf, pickChartPeriod, pollSaved } from "./harness";
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { DrawingBody } from "../src/chart/drawings/types";
@@ -93,7 +93,7 @@ test("drawing engine: daily anchors keep their time and price on 60-minute bars"
   await page.mouse.move(r.x + r.width * 0.55, r.y + r.height * 0.6, { steps: 12 }); await page.mouse.up();
   await expect.poll(async () => (await mirror(page))[0]!.points[0]!.x).toBeGreaterThan(xBeforePan + 50);
   expect((await drawings(scenario))[0]!.points).toEqual(saved.points);
-  await selectMinute(page.getByRole("button", { name: "분봉" }), "60m");
+  await pickChartPeriod(page, "60분");
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 코스피 60분");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "3600");
   await expect.poll(async () => (await mirror(page))[0]?.points.every((p) => p !== null)).toBe(true);

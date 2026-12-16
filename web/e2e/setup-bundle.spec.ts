@@ -48,7 +48,7 @@ test("공개 모드에서 계정 A 셋업을 내보내 계정 B로 가져오면 
   await dlg.getByRole("tab", { name: "데이터" }).click();
 
   const downloadPromise = page.waitForEvent("download");
-  await dlg.getByRole("button", { name: "셋업 내보내기" }).click();
+  await dlg.getByRole("button", { name: "파일 받기" }).click();
   const download = await downloadPromise;
   const bundlePath = await download.path();
   expect(bundlePath).not.toBeNull();
@@ -94,22 +94,22 @@ test("공개 모드에서 계정 A 셋업을 내보내 계정 B로 가져오면 
   const preview = dlgB.getByTestId("setup-bundle-preview");
   await expect(preview).toBeVisible();
   const watchlistsRow = preview.locator('[data-bundle-kind="watchlists"]');
-  await expect(watchlistsRow).toContainText("겹치는 항목 1건");
+  await expect(watchlistsRow.locator("td").nth(2)).toHaveText("1");
   await expect(watchlistsRow.getByRole("radio", { name: "건너뛰기" })).toHaveAttribute("aria-checked", "true");
   await watchlistsRow.getByRole("radio", { name: "덮어쓰기" }).click();
 
   const layoutsRow = preview.locator('[data-bundle-kind="layouts"]');
-  await expect(layoutsRow).toContainText("겹치는 항목 1건");
+  await expect(layoutsRow.locator("td").nth(2)).toHaveText("1");
   await expect(layoutsRow.getByRole("radio", { name: "건너뛰기" })).toHaveAttribute("aria-checked", "true");
 
-  await preview.getByRole("button", { name: "가져오기 실행" }).click();
+  await dlgB.getByRole("button", { name: "가져오기", exact: true }).click();
   const result = dlgB.getByTestId("setup-bundle-result");
   await expect(result).toBeVisible();
   await expect(result.locator('[data-result-kind="watchlists"]')).toContainText("1");
   await expect(result.locator('[data-result-kind="drawings"]')).toContainText("1");
 
   const verifyDownloadPromise = page.waitForEvent("download");
-  await result.getByRole("button", { name: "대조 JSON 내려받기" }).click();
+  await dlgB.getByRole("button", { name: "대조 JSON 내려받기" }).click();
   const verifyDownload = await verifyDownloadPromise;
   const verifyPath = await verifyDownload.path();
   const verifyJson = JSON.parse(await readFile(verifyPath!, "utf8")) as { version: number; documents: { kind: string; id: string; sha256: string }[] };
@@ -164,10 +164,10 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
 
   const preview = dlg.getByTestId("setup-bundle-preview");
   await expect(preview.getByTestId("setup-bundle-desktop-only")).toContainText("이 화면에서는 가져오지 않습니다. 데스크톱 앱에서 가져오세요");
-  await expect(preview.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+  await expect(dlg.getByRole("button", { name: "가져오기", exact: true })).toBeDisabled();
   expect(documentPuts()).toEqual(bootPuts);
 
-  await preview.getByRole("button", { name: "취소" }).click();
+  await dlg.getByRole("button", { name: "취소", exact: true }).click();
 
   const overlapBundle = {
     version: 1,
@@ -184,7 +184,7 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
   const preview2 = dlg.getByTestId("setup-bundle-preview");
   const wlRow = preview2.locator('[data-bundle-kind="watchlists"]');
   await expect(wlRow.getByRole("radio", { name: "건너뛰기" })).toHaveAttribute("aria-checked", "true");
-  await preview2.getByRole("button", { name: "가져오기 실행" }).click();
+  await dlg.getByRole("button", { name: "가져오기", exact: true }).click();
 
   const result = dlg.getByTestId("setup-bundle-result");
   await expect(result.locator('[data-result-kind="watchlists"]')).toContainText("1");
@@ -230,7 +230,7 @@ test("진입 맥락 묶음 가져오기 시 금지 시세 칸을 제외하고 �
 
   const preview = dlg.getByTestId("setup-bundle-preview");
   await expect(preview.getByTestId("setup-bundle-journal-recompute")).toContainText("시세 값은 다시 계산됩니다");
-  await preview.getByRole("button", { name: "가져오기 실행" }).click();
+  await dlg.getByRole("button", { name: "가져오기", exact: true }).click();
   await expect(dlg.getByTestId("setup-bundle-result").locator('[data-result-kind="journal"]')).toContainText("1");
 
   expect(scenario.publicMode.documents.body("journal", "2026-11")).toEqual({

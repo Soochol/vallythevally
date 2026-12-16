@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { cell, expect, test } from "./harness";
+import { cell, chartPeriods, expect, test } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -11,7 +11,7 @@ async function open(page: Page) {
 }
 
 const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
-const dayButton = (page: Page) => page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "일", exact: true });
+const dayButton = (page: Page) => chartPeriods(page).getByRole("button", { name: "일", exact: true });
 
 test("툴팁이 닫힌 직후 옆 단추로 옮기면 80ms 만에 뜨고 쉬었다 오르면 다시 400ms를 기다린다", async ({ page }) => {
   await page.clock.install();

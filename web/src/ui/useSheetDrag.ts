@@ -25,7 +25,7 @@ function hasScrolledAncestor(target: Element, boundary: HTMLElement): boolean {
 
 function resolveDragZone(target: EventTarget | null, panel: HTMLElement): DragZone | null {
   if (!(target instanceof Element) || !panel.contains(target)) return null;
-  if (target.closest("[role='dialog']") !== panel) return null;
+  if (target.closest("[role='dialog'], [role='alertdialog']") !== panel) return null;
   if (target.closest("[data-sheet-handle]") !== null) return "handle";
   if (target.closest(INTERACTIVE_TARGET) !== null) return null;
   if (target.closest(".ui-dialog-head, [data-sheet-header]") !== null) return "header";

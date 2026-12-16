@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Venue } from "../src/api/generated/Venue";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pickDesktopVenue, desktopVenueCombo, expectDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pickDesktopVenue, desktopVenueCombo, expectDesktopVenue, pollSaved } from "./harness";
 
 const SETTINGS = { v: 2, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const LEGEND_OFF = { ...SETTINGS, showLegend: false };
@@ -53,20 +53,16 @@ test.describe("데스크톱", () => {
   });
 
   for (const width of [1440, 1180]) {
-    test(`위 막대의 거래소 묶음은 분봉 버튼 바로 왼쪽에 있다 (${width}px)`, async ({ page }) => {
+    test(`위 막대의 거래소 묶음은 검색 칸 왼쪽 구역에 있고 봉 주기는 없다 (${width}px)`, async ({ page }) => {
       await page.setViewportSize({ width, height: 860 });
       await page.goto("/");
       const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
-      const venue = await bar.locator(".venue-picker").boundingBox();
-      const minute = await bar.getByRole("button", { name: "분봉" }).boundingBox();
+      const zone = bar.locator('[data-zone="cell"]');
+      await expect(zone.locator(".venue-picker")).toBeVisible();
+      await expect(bar.getByRole("group", { name: "봉 주기" })).toHaveCount(0);
+      const venue = await zone.locator(".venue-picker").boundingBox();
       const search = await bar.getByRole("button", { name: "종목·지표·명령 찾기" }).boundingBox();
-      expect(venue!.x + venue!.width).toBeLessThanOrEqual(minute!.x);
-      expect(minute!.x - (venue!.x + venue!.width)).toBeLessThanOrEqual(16);
       expect(search!.x).toBeGreaterThan(venue!.x + venue!.width);
-      const between = await bar.getByRole("button").evaluateAll((buttons, edges) =>
-        buttons.filter((b) => { const r = b.getBoundingClientRect(); return r.left >= edges.left && r.right <= edges.right; }).length,
-        { left: venue!.x + venue!.width, right: minute!.x });
-      expect(between).toBe(0);
     });
   }
 
@@ -182,7 +178,7 @@ test.describe("데스크톱", () => {
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await drawn(cell(page, 2), /^칸 2: SK하이닉스 통합 일$/);
     await expectDesktopVenue(page, "통합");
-    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true }).click();
+    await chartPeriods(page).getByRole("button", { name: "주", exact: true }).click();
     await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "chart").map((w) => w.kind === "chart" ? w.venue : undefined)).toEqual(["combined", "combined", null]);
   });
 

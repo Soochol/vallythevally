@@ -36,7 +36,7 @@ async function routeSessionAccount(
 async function logoutViaMenu(page: Page): Promise<void> {
   await accountMenuButton(page).click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "로그아웃" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "로그아웃 확인" });
+  const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "로그아웃" }).click();
   await expect(page.getByTestId("landing")).toBeVisible();
@@ -96,7 +96,7 @@ test("계정 A가 저장한 키는 로그아웃 뒤 로그인한 계정 B에서 
   const tabAfter = page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: /^증권사 · 계좌/ });
   if ((await tabAfter.getAttribute("aria-selected")) !== "true") await tabAfter.click();
   await expect(page.getByTestId("direct-key-row")).toHaveCount(1);
-  await expect(page.getByTestId("direct-key-state")).toHaveText("연결됨");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 자리 198개");
 });
 
 test("옛 비격리 금고 키는 첫 로그인 계정 A로 옮겨지고 계정 B에는 보이지 않으며 A로 돌아오면 그대로 연결된다", async ({ page, context, scenario, kiwoom, owners, audits }) => {

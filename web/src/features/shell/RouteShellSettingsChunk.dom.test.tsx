@@ -6,8 +6,6 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
-type SettingsChunk = "never" | "fails";
-
 const LAZY_DIALOG_WAIT_MS = 10_000;
 const LAZY_DIALOG_TEST_TIMEOUT_MS = 25_000;
 vi.setConfig({ testTimeout: LAZY_DIALOG_TEST_TIMEOUT_MS });
@@ -21,15 +19,14 @@ afterAll(() => {
   configure({ asyncUtilTimeout: defaultAsyncUtilTimeout });
 });
 
-async function renderShell(outcome: SettingsChunk) {
+async function renderShell() {
   vi.resetModules();
-  vi.doMock("../system-settings/SystemSettingsDialog", () => (outcome === "fails" ? Promise.reject(new Error("설정 청크를 받지 못함")) : new Promise<never>(() => {})));
-  const [{ RouteShell }, { ShellErrorBoundary, SHELL_ERROR_TITLE }, { useAccountStore }, { useSelectionStore }, { useIpDialog }] = await Promise.all([
+  vi.doMock("../system-settings/SystemSettingsDialog", () => Promise.reject(new Error("설정 청크를 받지 못함")));
+  const [{ RouteShell }, { ShellErrorBoundary, SHELL_ERROR_TITLE }, { useAccountStore }, { useSelectionStore }] = await Promise.all([
     import("./RouteShell"),
     import("./ShellErrorBoundary"),
     import("../../stores/account"),
     import("../../stores/selection"),
-    import("../direct-feed/ipDialog"),
   ]);
   useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -44,7 +41,7 @@ async function renderShell(outcome: SettingsChunk) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { useSelectionStore, useIpDialog, SHELL_ERROR_TITLE };
+  return { useSelectionStore, SHELL_ERROR_TITLE };
 }
 
 beforeEach(() => {
@@ -57,34 +54,12 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("설정 창을 함께 열지 않으면 IP 창은 설정 청크를 기다리지 않고 열린다", async () => {
-  const shell = await renderShell("never");
-  await act(async () => {
-    shell.useIpDialog.getState().show();
-  });
-  expect(await screen.findByRole("dialog", { name: "이 PC IP 확인" })).toBeTruthy();
-});
-
-test("설정 청크가 끝나지 않는 동안 설정 창을 닫으면 기다리던 IP 창이 열린다", async () => {
-  const shell = await renderShell("never");
-  await act(async () => {
-    shell.useIpDialog.getState().show();
-    shell.useSelectionStore.getState().openSystemSettings("kiwoom");
-  });
-  expect(screen.queryByRole("dialog", { name: "이 PC IP 확인" })).toBeNull();
-  await act(async () => {
-    shell.useSelectionStore.getState().closeDialog();
-  });
-  expect(await screen.findByRole("dialog", { name: "이 PC IP 확인" })).toBeTruthy();
-});
-
-test("설정 청크를 받지 못하면 IP 창을 숨긴 채 기다리지 않고 셸 오류 화면에서 다시 불러오게 한다", async () => {
+test("설정 청크를 받지 못하면 IP 상세도 기다리지 않고 셸 오류 화면에서 다시 불러오게 한다", async () => {
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    const shell = await renderShell("fails");
+    const shell = await renderShell();
     await act(async () => {
-      shell.useIpDialog.getState().show();
-      shell.useSelectionStore.getState().openSystemSettings("kiwoom");
+      shell.useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "ip" } });
     });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(shell.SHELL_ERROR_TITLE));
     expect(screen.getByRole("button", { name: "다시 불러오기" })).toBeTruthy();

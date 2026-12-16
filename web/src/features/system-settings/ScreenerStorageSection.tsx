@@ -20,6 +20,7 @@ import { ErrorState, Skeleton } from "../overlay/State";
 import { showUpdateCommandError, STATUS_POLL_MS, useAutoRetryClock, useStoreStatus, useUpdateRetry } from "../screener/useScreenerStatusHooks";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
+import "./data-tab.css";
 
 const count = (n: number) => n.toLocaleString("ko-KR");
 const FULL_RELOAD_CONFIRM =

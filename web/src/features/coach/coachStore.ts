@@ -26,7 +26,7 @@ function runCoachEffects(effects: readonly CoachEffect[]): void {
     if (effect.kind === "persist_done") {
       markCoachDone();
     } else if (effect.kind === "open_kiwoom") {
-      useSelectionStore.getState().openSystemSettings("kiwoom");
+      useSelectionStore.getState().openSystemSettings({ at: "menu", menu: "kiwoom" });
     }
   }
 }

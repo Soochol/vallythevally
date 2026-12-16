@@ -1,11 +1,10 @@
 import type { Page } from "@playwright/test";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
-import { cell, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { cell, chartPeriods, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
-const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const chartMenu = (page: Page) => page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
 const drawings = (page: Page) => cell(page).locator("[data-drawings]").evaluate((node) => JSON.parse((node as HTMLElement).dataset.drawings ?? "[]") as { tool: string }[]);
 
@@ -104,12 +103,14 @@ test("활성 관심종목에 그룹이 2개 이상이면 차트 우클릭 관심
 
 test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 다시 누르면 단축키를 적은 세로 목록을 연다", async ({ scenario, page }, info) => {
   await open(page);
-  const minutes = toolbar(page).getByRole("button", { name: "분봉", exact: true });
+  const periods = chartPeriods(page);
+  const minutes = periods.getByRole("button", { name: "분봉", exact: true });
   const menu = page.getByRole("menu", { name: "분봉", exact: true });
-  await expect(minutes).toHaveText("3분");
+  await expect(minutes).toHaveText("분");
   await expect(minutes).toHaveAttribute("aria-pressed", "false");
   await minutes.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
+  await expect(minutes).toHaveText("3분");
   await expect(minutes).toHaveAttribute("aria-pressed", "true");
   await expect(menu).toBeHidden();
 
@@ -130,24 +131,28 @@ test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 �
   await menu.getByRole("menuitemradio", { name: "10분", exact: true }).click();
   await expect(menu).toBeHidden();
   await expect(cell(page)).toHaveAttribute("aria-label", / 10분$/);
-
-  await toolbar(page).getByRole("button", { name: "일", exact: true }).click();
   await expect(minutes).toHaveText("10분");
+
+  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await expect(minutes).toHaveText("분");
   await expect(minutes).toHaveAttribute("aria-pressed", "false");
   await minutes.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 10분$/);
+  await expect(minutes).toHaveText("10분");
   await expect(menu).toBeHidden();
 
   await page.keyboard.press("Shift+Digit6");
   await expect(cell(page)).toHaveAttribute("aria-label", / 60분$/);
+  await expect(minutes).toHaveText("60분");
   await page.keyboard.press("KeyD");
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
-  await expect(minutes).toHaveText("60분");
+  await expect(minutes).toHaveText("분");
   await pollSaved(async () => scenario.documents.uiState().lastMinute).toBe("60m");
   await page.reload();
-  await expect(minutes).toHaveText("60분");
+  await expect(minutes).toHaveText("분");
   await minutes.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 60분$/);
+  await expect(minutes).toHaveText("60분");
 });
 
 test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활성 칸의 분봉을 마지막 분봉으로 저장한다", async ({ scenario, page }) => {
@@ -157,17 +162,21 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "10m" }) });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const minutes = toolbar(page).getByRole("button", { name: "분봉", exact: true });
-  await expect(toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button")).toHaveText(["10분", "일", "주", "월", "분기", "연"]);
+  const periods = chartPeriods(page);
+  const minutes = periods.getByRole("button", { name: "분봉", exact: true });
+  await expect(periods.getByRole("button")).toHaveText(["10분", "일", "주", "월", "분기", "연"]);
   await expect(minutes).toHaveAttribute("aria-pressed", "true");
   await pollSaved(async () => scenario.documents.uiState().lastMinute).toBe("10m");
   expect(scenario.documents.uiState()).not.toHaveProperty("pinnedMinutes");
-  await toolbar(page).getByRole("button", { name: "일", exact: true }).click();
+  await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
   await pollSaved(async () => firstChart(scenario.documents.layout()).period).toBe("D");
   await page.reload();
-  await expect(minutes).toHaveText("10분");
+  await expect(minutes).toHaveText("분");
   await expect(minutes).toHaveAttribute("aria-pressed", "false");
+  await minutes.click();
+  await expect(cell(page)).toHaveAttribute("aria-label", / 10분$/);
+  await expect(minutes).toHaveText("10분");
 });
 
 test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두고 바로 적용하며 숨기고 지운다", async ({ scenario, page }, info) => {

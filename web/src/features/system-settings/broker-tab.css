@@ -1,0 +1,6 @@
+@layer components {
+  .sys-confirm-row { min-height: var(--ctrl-row); }
+  @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+    .sys-confirm-row { min-height: var(--touch-min); padding-inline-start: calc((var(--touch-min) - var(--s4)) / 2); }
+  }
+}

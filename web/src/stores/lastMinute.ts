@@ -14,15 +14,19 @@ export function followLastMinute(): () => void {
   };
   rememberActive();
   const stopLayout = useLayoutStore.subscribe((s, prev) => {
-    if (s.layout === prev.layout) return;
-    const { hoveredCell } = useSelectionStore.getState();
-    if (hoveredCell === null) {
+    if (s.session !== prev.session) {
       rememberActive();
       return;
     }
-    const before = chartWindows(prev.layout).find((c) => c.id === hoveredCell);
-    const after = chartWindows(s.layout).find((c) => c.id === hoveredCell);
-    if (before && after && before.period !== after.period) rememberPeriod(after.period);
+    if (s.layout.windows === prev.layout.windows) return;
+    const beforeById = new Map(chartWindows(prev.layout).map((c) => [c.id, c.period]));
+    for (const after of chartWindows(s.layout)) {
+      const before = beforeById.get(after.id);
+      if (before !== undefined && before !== after.period) {
+        rememberPeriod(after.period);
+        return;
+      }
+    }
   });
   const stopSelection = useSelectionStore.subscribe((s, prev) => s.activeCell !== prev.activeCell && rememberActive());
   return () => {

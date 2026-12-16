@@ -123,7 +123,7 @@ resetDomAfterEach();
 
 test("권한이 허용이면 메뉴 항목이 보이고 현황판에 모든 구역이 보인다", async () => {
   serveCollector("allowed");
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "collector" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "collector" } } });
   const { client } = renderWithProviders(<SystemSettingsDialog />);
 
   const panel = screen.getByRole("tabpanel");
@@ -155,16 +155,16 @@ test("권한이 허용이면 메뉴 항목이 보이고 현황판에 모든 구�
 
 test("권한이 꺼짐·없음이면 메뉴 항목이 없고 다시 열면 바뀐 권한을 따른다", async () => {
   const api = serveCollector("off");
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "general" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "general" } } });
   const offView = renderWithProviders(<SystemSettingsDialog />);
-  await screen.findByRole("tab", { name: "일반" });
+  await screen.findByRole("tab", { name: "화면" });
   expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();
   offView.client.clear();
   offView.unmount();
 
   api.setAccess("denied");
   const deniedView = renderWithProviders(<SystemSettingsDialog />);
-  await screen.findByRole("tab", { name: "일반" });
+  await screen.findByRole("tab", { name: "화면" });
   expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();
   deniedView.client.clear();
   deniedView.unmount();
@@ -264,7 +264,7 @@ test("커버리지 실패, 모르는 판단 값, 범위 밖 received_at 및 오�
   try {
     const broken = { ...STATUS, keys: null } as unknown as CollectorStatus;
     const api = serveCollector("allowed", statusPage("healthy", broken));
-    useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "collector" } });
+    useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "collector" } } });
     const recovered = renderWithProviders(<SystemSettingsDialog />);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("수집 현황판을 그리지 못했습니다"));
 
@@ -311,7 +311,7 @@ test("공개 모드에서는 /v1/ops/collector/*를 호출하고 설정 대화�
   board.client.clear();
   board.unmount();
 
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "general" } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "general" } } });
   const settings = renderWithProviders(<SystemSettingsDialog />);
   await screen.findByRole("tab", { name: "계정" });
   expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();

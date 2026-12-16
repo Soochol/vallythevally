@@ -7,6 +7,8 @@ export const WRITE_INTERVAL_MS = 200;
 export const MAX_RETRY_ATTEMPTS = 5;
 
 export const DESKTOP_ONLY_MESSAGE = "이 화면에서는 가져오지 않습니다. 데스크톱 앱에서 가져오세요";
+export const BUNDLE_IMPORT_TITLE = "셋업 가져오기";
+
 export const MARKET_VALUES_RECOMPUTED_MESSAGE = "시세 값은 다시 계산됩니다";
 
 export type SupportedDocumentKind = Exclude<DocumentKind, "accumulate_rules">;

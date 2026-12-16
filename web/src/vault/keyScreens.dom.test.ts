@@ -1,0 +1,318 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installDomShims, resetDomAfterEach } from "../test/domSetup";
+import type { VaultAccountId } from "./config";
+import { Vault } from "./main";
+import { ACCOUNT_A, ACCOUNT_B, buttonNamed, type FakeAccountRecords, fakeVaultStore, idOf, keyOf, sendToVault, spyOnVaultReplies, submitForm, vaultConfig } from "./vaultFake.testkit";
+
+installDomShims();
+resetDomAfterEach();
+
+const listeners: Parameters<typeof window.addEventListener>[] = [];
+
+beforeEach(() => {
+  const add = window.addEventListener.bind(window);
+  vi.spyOn(window, "addEventListener").mockImplementation((...listener: Parameters<typeof window.addEventListener>) => {
+    listeners.push(listener);
+    add(...listener);
+  });
+});
+
+afterEach(() => {
+  window.dispatchEvent(new Event("pagehide"));
+  for (const [type, listener] of listeners.splice(0)) window.removeEventListener(type, listener);
+  vi.restoreAllMocks();
+  delete document.documentElement.dataset.theme;
+});
+
+const FIRST = keyOf("AAAA-first-1111", "첫째", { accountNo: "12345678-01" });
+const SECOND = keyOf("BBBB-second-2222", "둘째");
+
+async function openVault(records: Map<string, FakeAccountRecords>, account: () => VaultAccountId = () => ACCOUNT_A) {
+  const replies = spyOnVaultReplies();
+  const root = document.createElement("div");
+  const vault = new Vault(vaultConfig(), fakeVaultStore(records), root, false, async () => account());
+  await vault.start();
+  return { root, vault, replies };
+}
+
+let nextId = 100;
+async function view(replies: ReturnType<typeof spyOnVaultReplies>, command: Record<string, unknown>): Promise<number> {
+  const id = nextId++;
+  sendToVault({ type: "view", id, ...command });
+  await vi.waitFor(() => expect(replies.all().some((reply) => reply.type === "result" && reply.id === id)).toBe(true));
+  return id;
+}
+
+const recordsOf = (keys: ReturnType<typeof keyOf>[], disabled: string[] = []) => new Map([[ACCOUNT_A as string, { keys, disabled }]]);
+
+describe("금고 화면 add", () => {
+  it("새 키 폼만 보이고 기존 키 목록과 삭제 버튼은 없다", async () => {
+    const { root, replies } = await openVault(recordsOf([FIRST]));
+    await view(replies, { view: "add" });
+
+    expect(root.dataset.view).toBe("add");
+    expect((root.querySelector("ul.vault-keys") as HTMLElement).hidden).toBe(true);
+    expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(false);
+    expect(buttonNamed(root, "삭제")).toBeUndefined();
+    expect(buttonNamed(root, "키 하나 더 추가")).toBeUndefined();
+    expect(root.querySelector('select[name="broker"]')).not.toBeNull();
+  });
+
+  it("저장하면 키를 더하고 key_saved로 알린다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "add" });
+    replies.clear();
+
+    submitForm(root, { label: "", appKey: "CCCC-third-3333", appSecret: "secret-3" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)!.keys.map((key) => key.appKey)).toEqual([FIRST.appKey, "CCCC-third-3333"]);
+    expect(replies.ofType("changed")[0]).toMatchObject({ reason: "key_saved" });
+  });
+});
+
+describe("금고 화면 key", () => {
+  it("같은 증권사 키가 둘이어도 지문이 같은 키 하나만 앱키 앞 4자리와 두 조작으로 보인다", async () => {
+    const { root, replies } = await openVault(recordsOf([FIRST, SECOND]));
+    await view(replies, { view: "key", key: await idOf(SECOND) });
+
+    expect(root.dataset.view).toBe("key");
+    const rows = root.querySelectorAll("ul.vault-keys li");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain("BBBB••••");
+    expect(root.textContent).not.toContain("AAAA");
+    expect(root.textContent).not.toContain("second-2222");
+    expect(buttonNamed(root, "새 키로 바꾸기")).toBeDefined();
+    expect(buttonNamed(root, "키 삭제")).toBeDefined();
+    expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("새 키로 바꾸기는 폼을 펼치고 취소로 접는다. 이름 칸은 지금 이름을 안내하고 계좌번호는 채워 둔다", async () => {
+    const { root, replies } = await openVault(recordsOf([FIRST, SECOND]));
+    await view(replies, { view: "key", key: await idOf(FIRST) });
+
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+    const form = root.querySelector("form.vault-form") as HTMLFormElement;
+    expect(form.hidden).toBe(false);
+    expect((form.querySelector('[name="label"]') as HTMLInputElement).placeholder).toContain("첫째");
+    expect((form.querySelector('[name="accountNo"]') as HTMLInputElement).value).toBe("12345678-01");
+
+    buttonNamed(root, "취소")!.click();
+    expect(form.hidden).toBe(true);
+  });
+
+  it("교체는 그 자리의 키만 바꾸고 다른 키의 순서와 값은 그대로이며 이름을 비우면 지금 이름을 쓴다", async () => {
+    const records = recordsOf([FIRST, SECOND, keyOf("DDDD-fourth-4444", "넷째")]);
+    const { root, replies } = await openVault(records);
+    const secondId = await idOf(SECOND);
+    await view(replies, { view: "key", key: secondId });
+    replies.clear();
+
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+    submitForm(root, { label: "", appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    const saved = records.get(ACCOUNT_A)!.keys;
+    expect(saved).toHaveLength(3);
+    expect(saved[0]).toEqual(FIRST);
+    expect(saved[1]).toEqual({ broker: "kiwoom", label: "둘째", appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    expect(saved[2]!.label).toBe("넷째");
+    expect(replies.ofType("changed")[0]).toMatchObject({ reason: "key_saved" });
+    await vi.waitFor(() => expect(root.querySelector("ul.vault-keys li")?.textContent).toContain("EEEE••••"));
+  });
+
+  it("쓰지 않던 키를 교체하면 새 키도 쓰지 않음으로 남고 다른 키의 표시는 그대로다", async () => {
+    const firstId = await idOf(FIRST);
+    const secondId = await idOf(SECOND);
+    const records = recordsOf([FIRST, SECOND], [firstId, secondId]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "key", key: secondId });
+
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)!.disabled).toEqual([firstId, await idOf({ broker: "kiwoom", appKey: "EEEE-new-5555" })]);
+  });
+
+  it("같은 앱키로 시크릿만 바꾸면 쓰지 않음 표시를 지우지 않는다", async () => {
+    const secondId = await idOf(SECOND);
+    const records = recordsOf([FIRST, SECOND], [secondId]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "key", key: secondId });
+
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+    submitForm(root, { appKey: SECOND.appKey, appSecret: "secret-rotated" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)!.keys[1]!.appSecret).toBe("secret-rotated");
+    expect(records.get(ACCOUNT_A)!.disabled).toEqual([secondId]);
+  });
+
+  it("새 앱키가 다른 키와 같으면 저장하지 않고 이유를 보인다", async () => {
+    const records = recordsOf([FIRST, SECOND]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "key", key: await idOf(SECOND) });
+    replies.clear();
+
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+    submitForm(root, { appKey: FIRST.appKey, appSecret: "secret-x" });
+    await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("같은 앱키"));
+
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST, SECOND]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("삭제는 지문이 같은 키만 지우고 그 키의 쓰지 않음 표시만 걷는다", async () => {
+    const firstId = await idOf(FIRST);
+    const secondId = await idOf(SECOND);
+    const records = recordsOf([FIRST, SECOND], [firstId, secondId]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "key", key: firstId });
+    replies.clear();
+
+    buttonNamed(root, "키 삭제")!.click();
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([SECOND]);
+    expect(records.get(ACCOUNT_A)!.disabled).toEqual([secondId]);
+    expect(replies.ofType("changed")[0]).toMatchObject({ reason: "key_removed", status: { keys: 1 } });
+  });
+
+  it("교체를 저장하는 사이 다른 키 화면으로 옮기면 그 화면을 덮지 않는다", async () => {
+    const records = recordsOf([FIRST, SECOND]);
+    const { root, replies } = await openVault(records);
+    const secondId = await idOf(SECOND);
+    await view(replies, { view: "key", key: await idOf(FIRST) });
+    replies.clear();
+
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    sendToVault({ type: "view", id: nextId++, view: "key", key: secondId });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)!.keys.map((key) => key.appKey)).toEqual(["EEEE-new-5555", SECOND.appKey]);
+    expect(root.querySelector("ul.vault-keys li")?.textContent).toContain("BBBB••••");
+    expect(root.textContent).not.toContain("키를 바꿨습니다.");
+  });
+
+  it("칸 안에서 누른 Esc를 앱에 알리고 한글 조합 중이면 알리지 않는다", async () => {
+    const { root, replies } = await openVault(recordsOf([FIRST]));
+    const input = root.querySelector('input[name="appKey"]')!;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    expect(replies.ofType("escape")).toHaveLength(0);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(replies.ofType("escape")).toEqual([{ type: "escape" }]);
+  });
+
+  it("없는 지문이면 조작 없이 안내만 보인다", async () => {
+    const { root, replies } = await openVault(recordsOf([FIRST]));
+    await view(replies, { view: "key", key: await idOf(SECOND) });
+
+    expect(root.querySelector("ul.vault-keys")?.textContent).toBe("키를 찾을 수 없습니다.");
+    expect(buttonNamed(root, "새 키로 바꾸기")).toBeUndefined();
+    expect(buttonNamed(root, "키 삭제")).toBeUndefined();
+    expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("다른 탭이 키를 바꾸면 다시 그려 안내로 바뀌고 펼친 폼은 접힌다", async () => {
+    const records = recordsOf([FIRST, SECOND]);
+    const { root, vault, replies } = await openVault(records);
+    await view(replies, { view: "key", key: await idOf(SECOND) });
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+
+    records.get(ACCOUNT_A)!.keys = [FIRST];
+    await (vault as unknown as { refresh(broadcast: boolean): Promise<void> }).refresh(false);
+
+    expect(root.querySelector("ul.vault-keys")?.textContent).toBe("키를 찾을 수 없습니다.");
+    expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("보는 동안 계정이 바뀌면 교체와 삭제는 하지 않고 새 계정의 목록을 다시 그린다", async () => {
+    const records = new Map<string, FakeAccountRecords>([
+      [ACCOUNT_A, { keys: [FIRST, SECOND], disabled: [] }],
+      [ACCOUNT_B, { keys: [FIRST], disabled: [] }],
+    ]);
+    let account = ACCOUNT_A;
+    const { root, replies } = await openVault(records, () => account);
+    await view(replies, { view: "key", key: await idOf(FIRST) });
+    replies.clear();
+
+    account = ACCOUNT_B;
+    buttonNamed(root, "키 삭제")!.click();
+    await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("계정이 바뀌어"));
+
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST, SECOND]);
+    expect(records.get(ACCOUNT_B)!.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("같은 화면을 다시 받아도 펼친 폼을 접지 않고, 다른 키 지문이면 화면을 바꾼다", async () => {
+    const { root, replies } = await openVault(recordsOf([FIRST, SECOND]));
+    const firstId = await idOf(FIRST);
+    await view(replies, { view: "key", key: firstId });
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+
+    await view(replies, { view: "key", key: firstId, theme: "light" });
+    expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(false);
+
+    await view(replies, { view: "key", key: await idOf(SECOND) });
+    expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(true);
+    expect(root.querySelector("ul.vault-keys li")?.textContent).toContain("BBBB••••");
+  });
+});
+
+describe("금고 문서 색상과 높이", () => {
+  it("view의 theme을 받으면 문서의 data-theme을 맞춘다", async () => {
+    const { replies } = await openVault(recordsOf([]));
+    await view(replies, { view: "list", theme: "light" });
+    expect(document.documentElement.dataset.theme).toBe("light");
+    await view(replies, { view: "list", theme: "dark" });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("내용 상자를 잰 올림 정수를 바뀔 때만 알리고 4000을 넘기지 않는다", async () => {
+    let observe: () => void = () => {};
+    let measured = 0;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observe = callback;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const replies = spyOnVaultReplies();
+    const root = document.createElement("div");
+    vi.spyOn(root, "getBoundingClientRect").mockImplementation(() => ({ height: measured }) as DOMRect);
+    await new Vault(vaultConfig(), fakeVaultStore(recordsOf([])), root, false, async () => ACCOUNT_A).start();
+    replies.clear();
+
+    for (const next of [320.2, 320.2, 321, 9000]) {
+      measured = next;
+      observe();
+    }
+
+    expect(replies.ofType("height")).toEqual([
+      { type: "height", px: 321 },
+      { type: "height", px: 4000 },
+    ]);
+  });
+
+  it("저장을 알리기 전에 저장한 뒤의 높이를 먼저 알린다", async () => {
+    const { root, replies } = await openVault(recordsOf([]));
+    await view(replies, { view: "add" });
+    vi.spyOn(root, "getBoundingClientRect").mockImplementation(() => ({ height: root.textContent!.includes("저장했습니다") ? 124 : 300 }) as DOMRect);
+    replies.clear();
+    submitForm(root, { appKey: "AAAA-first-1111", appSecret: "secret-one" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+    const order = replies.all().map((reply) => (reply.type === "height" ? (reply as unknown as { px: number }).px : reply.type));
+    expect(order.slice(order.indexOf("changed") - 1, order.indexOf("changed") + 1)).toEqual([124, "changed"]);
+  });
+});

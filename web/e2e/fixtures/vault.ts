@@ -15,12 +15,41 @@ export interface ClickVaultButtonOptions {
   readonly waitHidden?: boolean;
 }
 
-export async function waitVaultFrame(target: Page | Locator, view: VaultViewMode): Promise<FrameLocator> {
+export type VaultScreen = VaultViewMode | "add" | "key";
+
+export interface VaultHeights {
+  readonly frame: number;
+  readonly content: number;
+  readonly scrollable: number;
+}
+
+export async function vaultHeights(target: Page | Locator): Promise<VaultHeights> {
+  const iframe = target.locator(VAULT_FRAME_SELECTOR);
+  const [frame, inner] = await Promise.all([
+    iframe.evaluate((node) => node.getBoundingClientRect().height),
+    iframe.contentFrame().locator("#vault").evaluate((node) => ({
+      content: Math.ceil(node.getBoundingClientRect().height),
+      scrollable: node.ownerDocument.documentElement.scrollHeight - node.ownerDocument.documentElement.clientHeight,
+    })),
+  ]);
+  return { frame, ...inner };
+}
+
+export async function expectVaultFitsContent(target: Page | Locator): Promise<void> {
+  await expect
+    .poll(async () => {
+      const { frame, content, scrollable } = await vaultHeights(target);
+      return content > 0 && scrollable === 0 && Math.abs(frame - content) < 1;
+    })
+    .toBe(true);
+}
+
+export async function waitVaultFrame(target: Page | Locator, view: VaultScreen): Promise<FrameLocator> {
   const iframe = target.locator(VAULT_FRAME_SELECTOR);
   await expect(iframe).toBeVisible();
-  await expect.poll(() => iframe.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(280);
   const frame = iframe.contentFrame();
   await expect(frame.locator("#vault")).toHaveAttribute("data-view", view);
+  await expectVaultFitsContent(target);
   await iframe.evaluate(
     (node) =>
       new Promise<void>((resolve) => {
@@ -32,9 +61,16 @@ export async function waitVaultFrame(target: Page | Locator, view: VaultViewMode
   return frame;
 }
 
+export async function leaveSavedKeyStep(wizard: Locator): Promise<void> {
+  const next = wizard.getByRole("button", { name: "다음" });
+  await expect(next).toBeEnabled();
+  await waitVaultFrame(wizard, "keys");
+  await next.click();
+}
+
 export async function clickVaultButton(
   target: Page | Locator,
-  view: VaultViewMode,
+  view: VaultScreen,
   name: string | RegExp,
   options: ClickVaultButtonOptions = {},
 ): Promise<FrameLocator> {

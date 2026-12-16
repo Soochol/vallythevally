@@ -1,17 +1,17 @@
 import type { Page } from "@playwright/test";
 import type { Period } from "../src/api/generated/Period";
 import { CALENDAR_PERIODS, isMinutePeriod, PERIOD_LABEL } from "../src/lib/symbol";
-import { type Scenario, cell, expect, pollSaved, test } from "./harness";
+import { type Scenario, cell, chartPeriods, expect, pollSaved, test } from "./harness";
 import { chartPoint, drawings, foldedMenuItems, mirror, open, showOnAllPeriods } from "./drawing-probe";
 import { selectMinute } from "./select-option";
 
 const DAILY_AND_UP: Period[] = [...CALENDAR_PERIODS];
 
-const periodGroup = (page: Page) => page.getByRole("group", { name: "봉 주기" });
+const periodGroup = (page: Page) => chartPeriods(page);
 
 async function goTo(page: Page, period: Period) {
   if (isMinutePeriod(period)) {
-    const minutes = periodGroup(page).getByRole("button", { name: "분봉" });
+    const minutes = periodGroup(page).getByRole("button", { name: "분봉", exact: true });
     await selectMinute(minutes, period);
     await expect(minutes).toHaveAttribute("data-value", period);
   } else {

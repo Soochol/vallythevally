@@ -8,7 +8,7 @@ import { maintenanceReply } from "./fixtures/kiwoom-outage";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { activateWindowById, canvasWindow, cell, desktopVenueCombo, expect, test, windowHeaderById, type Scenario } from "./harness";
+import { activateWindowById, canvasWindow, cell, chartPeriods, desktopVenueCombo, expect, test, windowHeaderById, type Scenario } from "./harness";
 import { openOrder, openOrderWindow, ordersOn, test as directTest, tradingApi, win } from "./order-window";
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
@@ -271,7 +271,7 @@ for (const [name, trigger, opened] of CHART_POPUPS) {
 
 test("e01-minute 팝오버 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
-  const minutes = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "분봉", exact: true });
+  const minutes = chartPeriods(page).getByRole("button", { name: "분봉", exact: true });
   if ((await minutes.getAttribute("aria-pressed")) !== "true") await minutes.click();
   await expect(minutes).toHaveAttribute("aria-pressed", "true");
   await chartReady(page);
@@ -350,7 +350,7 @@ test.describe("휴대폰", () => {
     await page.locator("[data-phone-pane='me']").getByRole("button", { name: "설정", exact: true }).click();
     const dialog = settingsDialog(page);
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("tab", { name: "일반", exact: true }).click();
+    await dialog.getByRole("tab", { name: "화면", exact: true }).click();
     await shot(page, "e07-phone-settings");
   });
 });

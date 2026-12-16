@@ -7,9 +7,8 @@ import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import { kstDateOf } from "../src/chart/barJump";
 import { extractPeriodSettings, parseChartSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pollSaved, test, withFirstChart } from "./harness";
 import { openAdd } from "./indicator-ui";
-import { selectMinute } from "./select-option";
 
 function investorRow(day: KstDate, foreign: number, institution: number): InvestorNetSharesDay {
   return {
@@ -184,8 +183,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true }).click();
   await panel.getByRole("button", { name: "패널 닫기" }).click();
 
-  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-  await periods.getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const weeklyDialog = await openAdd(page);
@@ -257,8 +255,7 @@ test("분봉으로 전환하면 외국인·기관은 설정을 보존한 채 안
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
-  await selectMinute(periods.getByRole("button", { name: "분봉", exact: true }), "5m");
+  await pickChartPeriod(page, "5분");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const foreignRow = cell(page).locator('[data-indicator-row="foreign-1"]');

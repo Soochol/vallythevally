@@ -1,12 +1,10 @@
 import { BrandLink } from "../page-rail/BrandLink";
-import { MinuteMenu } from "./MinuteMenu";
 import { MockBadge } from "./MockBadge";
-import { keyCapsLabel, keyTitle, periodActionId, searchTitle } from "../../lib/hotkeys";
+import { keyCapsLabel, searchTitle } from "../../lib/hotkeys";
 import { useSymbolInfo } from "../../api/queries";
-import { PERIOD_LABEL, PERIODS, symbolSub } from "../../lib/symbol";
-import { hoverTopbarEnter } from "../../stores/chartHover";
-import { useCell, useLayoutStore } from "../../stores/layout";
-import { usePeriodTargetCellId, useSelectionStore } from "../../stores/selection";
+import { symbolSub } from "../../lib/symbol";
+import { useCell } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { SearchIcon } from "../../ui/icons";
 import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
@@ -18,13 +16,10 @@ import { TopbarClock } from "./TopbarClock";
 
 export function Topbar() {
   const cellId = useSelectionStore((s) => s.activeCell);
-  const periodCellId = usePeriodTargetCellId();
   const openSearch = useSelectionStore((s) => s.openSearch);
   const cell = useCell(cellId);
-  const periodCell = useCell(periodCellId);
   const info = useSymbolInfo(cell.symbol).data;
   const name = info?.name ?? cell.symbol;
-  const { setPeriod } = useLayoutStore.getState();
   const keys = useActionKeys();
 
   return (
@@ -32,7 +27,6 @@ export function Topbar() {
       role="toolbar"
       aria-label="차트 도구 막대"
       className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden"
-      onPointerEnter={(event) => { if (event.pointerType !== "touch") hoverTopbarEnter(event.clientY); }}
     >
       <div className="topbar-zone" data-zone="app">
         <BrandLink />
@@ -40,13 +34,6 @@ export function Topbar() {
       </div>
       <div className="topbar-zone" data-zone="cell">
         <VenuePicker variant="desktop" />
-        <div role="group" aria-label="봉 주기" className="ui-seg">
-          <MinuteMenu value={periodCell.period} onChange={(period) => setPeriod(periodCellId, period)} />
-          {PERIODS.filter((p) => !p.endsWith("m")).map((p) => (
-            <button key={p} type="button" className="ui-seg-item" aria-pressed={periodCell.period === p}
-              title={keyTitle(PERIOD_LABEL[p], keys, periodActionId(p))} onClick={() => setPeriod(periodCellId, p)}>{PERIOD_LABEL[p]}</button>
-          ))}
-        </div>
       </div>
       <div className="topbar-search-slot">
         <button

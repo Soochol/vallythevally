@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from "@playwright/test";
-import { cell, expect, test } from "./harness";
+import { cell, chartPeriods, expect, test } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -62,7 +62,7 @@ test("글자와 같은 title은 툴팁도 접근 가능한 설명도 만들지 �
   await page.clock.install();
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
-  const quarter = page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "분기", exact: true });
+  const quarter = chartPeriods(page).getByRole("button", { name: "분기", exact: true });
   const tip = page.getByRole("tooltip");
   await expect(quarter).toHaveAttribute("title", "분기");
   expect(await description("button", "분기")).toBe("");

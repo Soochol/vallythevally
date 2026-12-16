@@ -118,7 +118,7 @@ function applyBlock(css: string, selector: string, properties: Map<string, strin
 
 export function parseThemeProperties(css: string, theme: ThemeKey | Theme): Map<string, string> {
   const resolved = typeof theme === "string" ? themeFromKey(theme) : theme;
-  const rootMatch = /:root\s*\{([^}]*)\}/.exec(css);
+  const rootMatch = /:root(?:\s*,\s*\[data-theme="dark"\])?\s*\{([^}]*)\}/.exec(css);
   const properties = parseCustomProperties(rootMatch?.[1] ?? css);
   if (resolved.mode === "light") applyBlock(css, '[data-theme="light"]', properties);
   return properties;

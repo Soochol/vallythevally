@@ -135,7 +135,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
 
     const nestedBackdrop = page.locator(".ui-dialog-backdrop[data-nested]");
     await expect(nestedBackdrop).toBeVisible();
-    const innerDialog = nestedBackdrop.locator("[role='dialog']");
+    const innerDialog = nestedBackdrop.locator("[role='alertdialog']");
     const innerHandle = innerDialog.locator("[data-sheet-handle]");
     await expect(innerHandle).toBeVisible();
 

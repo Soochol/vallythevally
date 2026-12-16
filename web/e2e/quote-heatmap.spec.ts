@@ -3,7 +3,7 @@ import type { QuoteDepthPage } from "../src/api/generated/QuoteDepthPage";
 import type { QuoteDepthSource } from "../src/api/generated/QuoteDepthSource";
 import { formatPrice, formatVolume } from "../src/lib/format";
 import { closeChartSettings, openChartSettings } from "./chart-settings-menu";
-import { cell, expect, test } from "./harness";
+import { cell, chartPeriods, expect, test } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 async function countHeatmapPixels(page: Page): Promise<{ ask: number; bid: number }> {
@@ -123,7 +123,7 @@ test("히트맵을 더하면 값이 보이고 기준을 바꾸면 그 기준으�
   await expect(heatRow).toContainText(`${formatPrice(lastBar.c - 100, false)} ${formatVolume(5_432)}`);
   expect(requested.some((r) => r.symbol === "005930" && r.period === "5m" && r.source === "close")).toBe(true);
 
-  const periods = page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
+  const periods = chartPeriods(page);
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(heatRow).toHaveCount(0);

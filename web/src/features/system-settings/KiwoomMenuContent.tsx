@@ -14,6 +14,7 @@ import { MarketKeyLine } from "./MarketKeyLine";
 import { feedLine, KEY_LIST_REFRESH_MS, marketKeyOf } from "./kiwoomKeys";
 import { useKiwoomPanel } from "./useKiwoomPanel";
 import { useMarketPanel } from "./useMarketPanel";
+import "./broker-tab.css";
 
 export function KiwoomMenuContent() {
   const account = useAccountStore((s) => s.status);

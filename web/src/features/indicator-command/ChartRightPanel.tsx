@@ -26,6 +26,7 @@ function shouldKeepChartRightPanelOpen(cellId: WindowId, target: Node): boolean 
   const element = target instanceof Element ? target : target.parentElement;
   if (element === null) return false;
   if (element.closest(`[data-chart-panel-toggle="${CSS.escape(cellId)}"]`) !== null) return true;
+  if (element.closest(`[data-chart-period-cell="${CSS.escape(cellId)}"]`) !== null) return true;
   if (element.closest(".desktop-topbar") !== null) return true;
   if (element.closest("[data-layer-passthrough]") !== null) return true;
   return element.closest(`[data-cell="${CSS.escape(cellId)}"]`) !== null

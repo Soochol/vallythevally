@@ -1,7 +1,6 @@
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CellStatus } from "../../chart/ChartController";
 import type { WindowId } from "../../layout/kinds";
-import { hoverChartLeave, hoverChartMove } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { ChartCell } from "../grid/ChartCell";
 import { CHART_RIGHT_PANEL_DOCK_MIN_WIDTH, ChartRightPanel } from "../indicator-command/ChartRightPanel";
@@ -30,22 +29,18 @@ export function ChartWindow({ id }: { id: WindowId }) {
   const hover = (event: PointerEvent<HTMLDivElement>) => {
     if (!visible || event.pointerType === "touch" || event.buttons !== 0 || hasBlockingLayer()) return;
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-    hoverChartMove(id, event.clientY);
+    useSelectionStore.getState().setHoveredCell(id);
   };
   const leave = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "touch") return;
-    hoverChartLeave(id);
+    useSelectionStore.getState().clearHoveredCell(id);
   };
 
   useEffect(() => {
-    if (!visible) {
-      hoverChartLeave(id);
-      useSelectionStore.getState().clearHoveredCell(id);
-    }
+    if (!visible) useSelectionStore.getState().clearHoveredCell(id);
   }, [id, visible]);
 
   useEffect(() => () => {
-    hoverChartLeave(id);
     useSelectionStore.getState().clearHoveredCell(id);
   }, [id]);
 
