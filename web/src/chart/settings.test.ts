@@ -491,7 +491,7 @@ test("사용자 지정 선 색과 굵기 5는 저장한 차트 설정에서 손�
   expect(parseChartSettings(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
 });
 
-test("기존 ind-1~8, 새 ind-9~12, 의미 토큰 up·down, 커스텀 HEX 색은 그대로 복원하고 모르는 색 항목은 그 슬롯만 기본값으로 복구한다", () => {
+test("기존 ind-1~12, 새 ind-13~24, 의미 토큰 up·down, 커스텀 HEX 색은 그대로 복원하고 모르는 색 항목은 그 슬롯만 기본값으로 복구한다", () => {
   const colors: readonly IndicatorColor[] = [...INDICATOR_COLORS, ...SEMANTIC_COLORS, normalizeHex("#4D8EFF")!];
   const saved: ChartSettings = {
     ...SAVED_CHART_BASE_SETTINGS,
@@ -506,7 +506,9 @@ test("기존 ind-1~8, 새 ind-9~12, 의미 토큰 up·down, 커스텀 HEX 색은
   };
   expect(parseChartSettings(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
 
-  const recovered = parseChartSettings(ind({ style: { colors: ["ind-13"], width: 1 } }));
+  const recoveredZero = parseChartSettings(ind({ style: { colors: ["ind-0"], width: 1 } }));
+  expect(recoveredZero.indicators[0]!.style.colors).toEqual(["ind-1"]);
+  const recovered = parseChartSettings(ind({ style: { colors: ["ind-25"], width: 1 } }));
   expect(recovered.indicators).toHaveLength(2);
   expect(recovered.indicators[0]!.style.colors).toEqual(["ind-1"]);
   const recoveredShortHex = parseChartSettings(ind({ style: { colors: ["#fff"], width: 1 } }));

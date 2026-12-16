@@ -364,19 +364,26 @@ test("범례 설정 패널에서 테마 색을 고르면 토큰을, 색상표의
   };
 
   const first = await openMaStyle("이동평균 단순 9", 9);
+  await expect(first.theme.getByRole("button")).toHaveCount(24);
+  for (let i = 1; i <= 24; i += 1) {
+    await expect(first.theme.getByRole("button", { name: new RegExp(`^테마 ${i} `) })).toBeVisible();
+  }
   await expect(first.theme.getByRole("button", { name: /^테마 5 / })).toHaveAttribute("aria-pressed", "true");
-  await first.theme.getByRole("button", { name: /^테마 4 / }).click();
-  await expect(first.theme.getByRole("button", { name: /^테마 4 / })).toHaveAttribute("aria-pressed", "true");
-  await pollSaved(saved).toEqual([...baseMaColors, ["ind-4"], ["ind-6"]]);
+  await first.theme.getByRole("button", { name: /^테마 24 / }).click();
+  await expect(first.theme.getByRole("button", { name: /^테마 24 / })).toHaveAttribute("aria-pressed", "true");
+  await pollSaved(saved).toEqual([...baseMaColors, ["ind-24"], ["ind-6"]]);
 
   const second = await openMaStyle("이동평균 단순 11", 11);
   await second.table.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
   await expect(second.table.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(second.theme.getByRole("button", { pressed: true })).toHaveCount(0);
-  await pollSaved(saved).toEqual([...baseMaColors, ["ind-4"], ["#4A7FE0"]]);
+  await pollSaved(saved).toEqual([...baseMaColors, ["ind-24"], ["#4A7FE0"]]);
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const again = await openMaStyle("이동평균 단순 9", 9);
-  await expect(again.theme.getByRole("button", { name: /^테마 4 / })).toHaveAttribute("aria-pressed", "true");
+  await expect(again.theme.getByRole("button", { name: /^테마 24 / })).toHaveAttribute("aria-pressed", "true");
   await again.table.getByRole("button", { name: "청록 #5FCDB8", exact: true }).click();
   await pollSaved(saved).toEqual([...baseMaColors, ["#5FCDB8"], ["#4A7FE0"]]);
 

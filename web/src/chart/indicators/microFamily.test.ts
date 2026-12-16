@@ -44,7 +44,12 @@ const TOKENS = {
   seriesFill: "#ffffff",
   fontFamily: "sans-serif",
   fontSize: 12,
-  ind: { "ind-1": "#111111", "ind-2": "#222222", "ind-3": "#333333", "ind-4": "#444444", "ind-5": "#555555", "ind-6": "#666666", "ind-7": "#777777", "ind-8": "#888888", "ind-9": "#999999", "ind-10": "#AAAAAA", "ind-11": "#BBBBBB", "ind-12": "#CCCCCC" },
+  ind: {
+    "ind-1": "#111111", "ind-2": "#222222", "ind-3": "#333333", "ind-4": "#444444", "ind-5": "#555555", "ind-6": "#666666",
+    "ind-7": "#777777", "ind-8": "#888888", "ind-9": "#999999", "ind-10": "#AAAAAA", "ind-11": "#BBBBBB", "ind-12": "#CCCCCC",
+    "ind-13": "#987949", "ind-14": "#E24701", "ind-15": "#7D77AA", "ind-16": "#AD7280", "ind-17": "#E6229C", "ind-18": "#518C00",
+    "ind-19": "#058E6D", "ind-20": "#FFBCBC", "ind-21": "#F2D1FF", "ind-22": "#8661FF", "ind-23": "#FF1F6C", "ind-24": "#FE0132",
+  },
   cmp: { 1: "#111111", 2: "#222222", 3: "#333333" },
 } satisfies ThemeTokens;
 

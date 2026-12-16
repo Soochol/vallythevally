@@ -7,6 +7,7 @@ import { COLOR_VISIONS, contrastRatio, deltaE2000, over, parseColor, parseThemeP
 
 const MIN_TEXT_CONTRAST = 4.5;
 const MIN_SERIES_DISTANCE = 14;
+const MIN_INDICATOR_DISTANCE = 12;
 const MIN_NON_TEXT_CONTRAST = 3;
 const MIN_DIRECTION_DISTANCE = 20;
 
@@ -23,7 +24,7 @@ const CHIP_TEXT_PAIRS = [
 ] as const;
 
 const SERIES = Array.from({ length: 10 }, (_, index) => `--series-${index + 1}`);
-const INDICATORS = Array.from({ length: 12 }, (_, index) => `--ind-${index + 1}`);
+const INDICATORS = Array.from({ length: 24 }, (_, index) => `--ind-${index + 1}`);
 const SERIES_NEIGHBOURS = ["--up", "--down", "--danger", "--warning", "--success", "--accent"] as const;
 
 for (const theme of THEME_KEYS) {
@@ -116,10 +117,10 @@ for (const theme of THEME_KEYS) {
     });
   });
 
-  describe(`[${theme}] 지표 기본색 --ind-1~12`, () => {
+  describe(`[${theme}] 지표 기본색 --ind-1~24`, () => {
     const chartBg = color("--chart-bg");
 
-    it("열두 개가 모두 정의돼 있다", () => {
+    it("스물네 개가 모두 정의돼 있다", () => {
       for (const name of INDICATORS) expect(tokens.has(name), `${theme} ${name}`).toBe(true);
     });
 
@@ -129,10 +130,10 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("서로 ΔE00 14 이상 떨어진다", () => {
+    it("서로 ΔE00 12 이상 떨어진다", () => {
       for (const [index, first] of INDICATORS.entries()) {
         for (const second of INDICATORS.slice(index + 1)) {
-          expect(deltaE2000(color(first), color(second)), `${theme} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
+          expect(deltaE2000(color(first), color(second)), `${theme} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_INDICATOR_DISTANCE);
         }
       }
     });

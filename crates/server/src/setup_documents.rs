@@ -628,11 +628,13 @@ mod tests {
             serde_json::json!({"id": "w1", "link": null, "kind": "index_intraday", "series": []})
         );
 
-        for color in ["ind-1", "ind-12", "#000000", "#ff6b78", "#ABCDEF"] {
+        let mut valid_colors: Vec<String> = (1..=24).map(|n| format!("ind-{n}")).collect();
+        valid_colors.extend(["#000000", "#ff6b78", "#ABCDEF"].map(String::from));
+        for color in valid_colors {
             let mut styles = std::collections::BTreeMap::new();
             styles.insert(
                 api::IndexSeries::Kospi200,
-                api::IndexSeriesStyle { color: Some(color.into()), width: Some(4) },
+                api::IndexSeriesStyle { color: Some(color.clone()), width: Some(4) },
             );
             let content = WindowContent::IndexIntraday {
                 series: None,
@@ -641,7 +643,7 @@ mod tests {
             assert!(check_layout("L1", &make_layout(content)).is_ok(), "{color}");
         }
 
-        for bad_color in ["", "ind-0", "ind-13", "up", "down", "#fff", "#GGGGGG", "ff6b78", "red"] {
+        for bad_color in ["", "ind-0", "ind-01", "ind-25", "up", "down", "#fff", "#GGGGGG", "ff6b78", "red"] {
             let mut styles = std::collections::BTreeMap::new();
             styles.insert(
                 api::IndexSeries::Kospi,

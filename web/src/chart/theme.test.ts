@@ -8,7 +8,12 @@ function makeTokens(
   chartBg: string,
   ind1: string,
   ind6: string,
-  extra: Pick<ThemeTokens["ind"], "ind-9" | "ind-10" | "ind-11" | "ind-12">,
+  extra: Pick<
+    ThemeTokens["ind"],
+    | "ind-9" | "ind-10" | "ind-11" | "ind-12"
+    | "ind-13" | "ind-14" | "ind-15" | "ind-16" | "ind-17" | "ind-18"
+    | "ind-19" | "ind-20" | "ind-21" | "ind-22" | "ind-23" | "ind-24"
+  >,
 ): ThemeTokens {
   return {
     chartBg,
@@ -52,12 +57,36 @@ describe("indicatorColorValue", () => {
     "ind-10": "#DC62F2",
     "ind-11": "#7EE048",
     "ind-12": "#4D8EFF",
+    "ind-13": "#987949",
+    "ind-14": "#E24701",
+    "ind-15": "#7D77AA",
+    "ind-16": "#AD7280",
+    "ind-17": "#E6229C",
+    "ind-18": "#518C00",
+    "ind-19": "#058E6D",
+    "ind-20": "#FFBCBC",
+    "ind-21": "#F2D1FF",
+    "ind-22": "#8661FF",
+    "ind-23": "#FF1F6C",
+    "ind-24": "#FE0132",
   });
   const light = makeTokens("#FFFFFF", "#8C6214", "#0D6494", {
     "ind-9": "#047B8B",
     "ind-10": "#AD14D6",
     "ind-11": "#1C7E12",
     "ind-12": "#3452F9",
+    "ind-13": "#4A3E13",
+    "ind-14": "#642B00",
+    "ind-15": "#7A6597",
+    "ind-16": "#6B3638",
+    "ind-17": "#553156",
+    "ind-18": "#727400",
+    "ind-19": "#00461A",
+    "ind-20": "#985C64",
+    "ind-21": "#7F0086",
+    "ind-22": "#0000FD",
+    "ind-23": "#DB005F",
+    "ind-24": "#7E0007",
   });
 
   it("테마 토큰은 현재 테마의 시맨틱 팔레트 값을 그대로 반환한다", () => {
@@ -73,6 +102,10 @@ describe("indicatorColorValue", () => {
     expect(indicatorColorValue(light, "ind-11")).toBe("#1C7E12");
     expect(indicatorColorValue(dark, "ind-12")).toBe("#4D8EFF");
     expect(indicatorColorValue(light, "ind-12")).toBe("#3452F9");
+    expect(indicatorColorValue(dark, "ind-13")).toBe("#987949");
+    expect(indicatorColorValue(light, "ind-13")).toBe("#4A3E13");
+    expect(indicatorColorValue(dark, "ind-24")).toBe("#FE0132");
+    expect(indicatorColorValue(light, "ind-24")).toBe("#7E0007");
     expect(indicatorColorValue(dark, "up")).toBe(dark.up);
     expect(indicatorColorValue(dark, "down")).toBe(dark.down);
     expect(indicatorColorValue(light, "up")).toBe(light.up);

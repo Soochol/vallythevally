@@ -161,7 +161,12 @@ export type SpecOf<K extends IndicatorKind> = Extract<IndicatorSpec, { kind: K }
 export type Placement = "price" | "panel";
 export type Validate = (spec: IndicatorSpec) => SpecValidation;
 
-export const INDICATOR_COLORS = ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8", "ind-9", "ind-10", "ind-11", "ind-12"] as const;
+export const INDICATOR_COLORS = [
+  "ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6",
+  "ind-7", "ind-8", "ind-9", "ind-10", "ind-11", "ind-12",
+  "ind-13", "ind-14", "ind-15", "ind-16", "ind-17", "ind-18",
+  "ind-19", "ind-20", "ind-21", "ind-22", "ind-23", "ind-24",
+] as const;
 export const SEMANTIC_COLORS = ["up", "down"] as const;
 export type IndicatorToken = (typeof INDICATOR_COLORS)[number];
 export type SemanticColorToken = (typeof SEMANTIC_COLORS)[number];
@@ -567,8 +572,10 @@ export function colorLine(spec: IndicatorSpec): number | null {
   return i < 0 ? null : i;
 }
 
-const wrap = (i: number): IndicatorToken =>
-  INDICATOR_COLORS[((i % INDICATOR_COLORS.length) + INDICATOR_COLORS.length) % INDICATOR_COLORS.length]!;
+const INDICATOR_GROUP_SIZE = 12;
+
+const wrap = (i: number, groupOffset = 0): IndicatorToken =>
+  INDICATOR_COLORS[groupOffset + (((i % INDICATOR_GROUP_SIZE) + INDICATOR_GROUP_SIZE) % INDICATOR_GROUP_SIZE)]!;
 
 export function partsOf(spec: IndicatorSpec): readonly ColorPart[] {
   const declared = KINDS[spec.kind].parts;
@@ -603,7 +610,9 @@ function derivedSlotColor(base: IndicatorColor, slot: number, primarySlot: numbe
     if (slot === primarySlot + 1) return other;
     return wrap(offset + slot - primarySlot - 2);
   }
-  return wrap(INDICATOR_COLORS.indexOf(base) + slot - primarySlot);
+  const baseIndex = INDICATOR_COLORS.indexOf(base);
+  const groupOffset = baseIndex >= INDICATOR_GROUP_SIZE ? INDICATOR_GROUP_SIZE : 0;
+  return wrap(baseIndex - groupOffset + slot - primarySlot, groupOffset);
 }
 
 export function partColor(spec: IndicatorSpec, colors: readonly IndicatorColor[], partId: ColorPartId): IndicatorColor {
