@@ -144,7 +144,7 @@ describe("엔진 피드", () => {
 
   test("싣지 않는 채널과 거래소별 흐름은 unsupported_stream으로 거절한다", async () => {
     const { feed } = rig();
-    for (const ref of [{ channel: "index", venue: "krx" }, { channel: "index", venue: "nxt" }, { channel: "after_hours", venue: "combined" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "book", venue: "nxt" }, { channel: "trades", venue: "krx" }] as const) {
+    for (const ref of [{ channel: "index", venue: "krx" }, { channel: "index", venue: "nxt" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "book", venue: "nxt" }, { channel: "trades", venue: "krx" }] as const) {
       const got = collect(feed, { ...ref, symbol: "005930" });
       await flush();
       expect(got.events, `${ref.channel}|${ref.venue}`).toEqual([{ type: "rejected", stream: { ...ref, symbol: "005930" }, reason: "unsupported_stream" }]);

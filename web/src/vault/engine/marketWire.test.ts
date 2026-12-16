@@ -91,6 +91,11 @@ describe("직결 시세 이진 전송 코덱", () => {
         state: { atMs: 1_762_650_000_999, levelCenti: 254_400, changeCenti: null, cumulativeVolume: 456_790_000 },
       },
       {
+        type: "after_hours",
+        symbol: "005930",
+        state: { atMs: 1_762_650_000_000, totalAsk: 13_770, totalBid: 0 },
+      },
+      {
         type: "book",
         symbol: "한글종목",
         venue: "combined",
@@ -180,6 +185,10 @@ describe("직결 시세 이진 전송 코덱", () => {
     badHasChange[3 + 1 + 1 + "IDX:001".length + 12] = 2;
     expect(decodeMarketBatch(badHasChange.buffer)).toBeNull();
     expect(skimMarketBatch(badHasChange)).toBeNull();
+
+    const afterHoursBytes = new Uint8Array(encodeMarketBatch([{ type: "after_hours", symbol: "005930", state: { atMs: 1, totalAsk: 10, totalBid: 20 } }]));
+    expect(decodeMarketBatch(afterHoursBytes.slice(0, afterHoursBytes.length - 1).buffer)).toBeNull();
+    expect(skimMarketBatch(afterHoursBytes.subarray(0, afterHoursBytes.length - 1))).toBeNull();
   });
 
   test("skimMarketBatch와 joinMarketItems는 항목 바이트만 훑어 부분집합·오프셋 0 아님·잘린 입력을 다룬다", () => {
@@ -189,6 +198,7 @@ describe("직결 시세 이진 전송 코덱", () => {
       { type: "index", symbol: "IDX:001", state: { atMs: 18, levelCenti: 254_321, changeCenti: -1_234, cumulativeVolume: 456_789 } },
       { type: "trades", symbol: "000660", venue: "krx", prints: [{ atMs: 20, price: 200_000, quantity: 2, side: "buy", venue: "krx", strengthCenti: 11_234, sameTimeRatioCenti: 9_395 }] },
       { type: "program", symbol: "005930", rows: [{ atMs: 30, price: null, sellQty: 1, sellAmountMw: 1, buyQty: 2, buyAmountMw: 2, netQty: 1, netQtyChange: 0, netAmountMw: 1, netAmountChangeMw: 0 }] },
+      { type: "after_hours", symbol: "005930", state: { atMs: 50, totalAsk: 10, totalBid: 20 } },
       { type: "brokers", symbol: "000660", state: { atMs: 40, sells: [{ code: "001", name: "한국", cumulativeQty: 10, changeQty: 1 }], buys: [], foreignNet: -5, foreignChange: null } },
     ];
     const raw = new Uint8Array(encodeMarketBatch(batch));
@@ -205,12 +215,13 @@ describe("직결 시세 이진 전송 코덱", () => {
       ["IDX:001", "index|IDX:001"],
       ["000660", null],
       ["005930", null],
+      ["005930", "after_hours|005930"],
       ["000660", null],
     ]);
     expect(new Uint8Array(joinMarketItems(refs!))).toEqual(raw);
 
     const subset = refs!.filter((item) => item.symbol === "005930");
-    expect(decodeMarketBatch(joinMarketItems(subset))).toEqual([batch[0], batch[1], batch[4]]);
+    expect(decodeMarketBatch(joinMarketItems(subset))).toEqual([batch[0], batch[1], batch[4], batch[5]]);
 
     expect(skimMarketBatch(raw.subarray(0, raw.byteLength - 1))).toBeNull();
     const extra = new Uint8Array(raw.byteLength + 1);

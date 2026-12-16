@@ -1,6 +1,7 @@
 import type { EngineMarketQuery } from "../../api/directMarketRoute";
 import type { OrderDiagnostic } from "../../api/generated/contract/OrderDiagnostic";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
+import type { AfterHoursState } from "../../api/generated/contract/AfterHoursState";
 import type { BookState } from "../../api/generated/contract/BookState";
 import type { BrokerSessionState } from "../../api/generated/contract/BrokerSessionState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
@@ -22,7 +23,8 @@ export type EngineMarketData =
   | { readonly type: "quote"; readonly symbol: string; readonly venue: FeedVenue; readonly state: QuoteState }
   | { readonly type: "index"; readonly symbol: string; readonly state: IndexState }
   | { readonly type: "program"; readonly symbol: string; readonly rows: readonly ProgramRow[] }
-  | { readonly type: "brokers"; readonly symbol: string; readonly state: BrokersState };
+  | { readonly type: "brokers"; readonly symbol: string; readonly state: BrokersState }
+  | { readonly type: "after_hours"; readonly symbol: string; readonly state: AfterHoursState };
 
 export type EngineKeyView =
   | { readonly type: "issuing" | "ready" | "disabled" | "waiting" | "unsupported" }
