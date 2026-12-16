@@ -16,6 +16,9 @@ function isSettled(received: Received<AfterHoursClose>, slot: AfterHoursSlot, li
   return receivedFrom(received.receivedAt, slot.day, AFTER_HOURS_CLOSES[slot.session].until + SETTLE_GRACE_SECONDS);
 }
 
+const askedSameClose = (key: readonly unknown[], code: SymbolCode, date: string, session: AfterHoursSlot["session"]): boolean =>
+  key[1] === code && key[2] === date && key[3] === session;
+
 const afterHoursCloseQuery = (code: SymbolCode, slot: AfterHoursSlot, live: boolean) => {
   const date = slotDate(slot);
   return {
@@ -24,6 +27,8 @@ const afterHoursCloseQuery = (code: SymbolCode, slot: AfterHoursSlot, live: bool
       (signal) => getJson<AfterHoursClose>(`/api/symbols/${encodeURIComponent(code)}/after-hours?date=${date}&session=${slot.session}`, signal),
       (received) => isSettled(received, slot, live),
     ),
+    placeholderData: (previous: Received<AfterHoursClose> | undefined, previousQuery: { readonly queryKey: readonly unknown[] } | undefined) =>
+      previousQuery !== undefined && askedSameClose(previousQuery.queryKey, code, date, slot.session) ? previous : undefined,
     select: (received: Received<AfterHoursClose>): AfterHoursTotals | null => received.data.totals,
   };
 };
