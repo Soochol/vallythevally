@@ -58,7 +58,7 @@ async function showTab(page: Page, name: RegExp, testId: string) {
   await expect(page.getByTestId(testId)).toBeVisible();
 }
 
-const subscribes = (hub: FakeFeedHub, stream: StreamRef) => hub.messages().filter((m) => m.type === "subscribe" && m.channel === stream.channel && m.symbol === stream.symbol);
+const subscribes = (hub: FakeFeedHub, stream: StreamRef) => hub.messages().filter((m) => m.type === "subscribe" && m.channel === stream.channel && m.venue === stream.venue && m.symbol === stream.symbol);
 const chip = (page: Page) => page.getByTestId("relay-limit-chip");
 
 test.describe("키 없는 사용자의 실시간 한도 화면", () => {
@@ -131,15 +131,21 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     await expect(page.getByTestId("relay-limit-notice")).toHaveCount(0);
   });
 
-  test("거래소별 호가를 고르면 통합 호가만 실시간이라고 알린다", async ({ page, scenario, hub }) => {
+  test("거래소별 호가도 실시간이므로 제한 안내를 보이지 않는다", async ({ page, scenario, hub }) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     marketWindows(scenario);
+    scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true } });
     await showTab(page, /^10호가/, "book-window");
     await expect.poll(() => subscribes(hub, BOOK).length).toBe(1);
     await expect(page.getByTestId("relay-limit-notice")).toHaveCount(0);
 
-    await pickDesktopVenue(page, "KRX");
-    await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText("통합 호가만 실시간입니다");
+    for (const [label, venue] of [["KRX", "krx"], ["NXT", "nxt"]] as const) {
+      await pickDesktopVenue(page, label);
+      await expect.poll(() => subscribes(hub, { ...BOOK, venue }).length).toBe(1);
+      hub.push({ ...BOOK, venue }, { channel: "book", data: { atMs: at("10:00:05"), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: venue === "krx" ? 4_321 : 1_234, totalBidQuantity: 8_765, expected: null } });
+      await expect(page.getByTestId("book-total-ask")).toHaveText(venue === "krx" ? "4,321" : "1,234");
+      await expect(page.getByTestId("relay-limit-notice")).toHaveCount(0);
+    }
   });
 
   test("허브가 4029로 연결을 닫으면 상한 안내를 그대로 보인다", async ({ page, context, scenario, hub }) => {
@@ -163,8 +169,8 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
       await expect.poll(() => subscribes(hub, { ...BOOK, venue: "krx" }).length).toBe(1);
 
       hub.push({ channel: "after_hours", venue: "combined", symbol: CODE }, { channel: "after_hours", data: { atMs: at("15:45:00"), totalAsk: 12_340, totalBid: 56_780 } });
-      await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText("통합 호가만 실시간입니다");
       await expect(page.getByTestId("book-total-ask")).toHaveAttribute("data-source", "after-hours");
+      await expect(page.getByTestId("relay-limit-notice")).toHaveCount(0);
       await expect(page.getByTestId("book-total-ask")).toHaveText("12,340");
       await expect(page.getByTestId("book-total-bid")).toHaveText("56,780");
     });

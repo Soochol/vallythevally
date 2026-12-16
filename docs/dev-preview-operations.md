@@ -108,7 +108,7 @@ scripts/dev-preview.sh --host <서버 PC> --stop
 
 1. 환경 변수 초기화와 `VALLY_KIWOOM_ENV=mock` 고정. `scripts/dev.py serve`는 부모 셸의 모든 `VALLY_*` 변수와 `OPENDART_API_KEY`를 지우고 `VALLY_KIWOOM_ENV=mock`을 강제한다. `deploy/systemd/vally-dev.service`도 `VALLY_KIWOOM_ENV=mock`을 고정한다.
 2. 실서버 비밀과 알림 미연결. `deploy/systemd/vally-dev.service`는 `VALLY_ENV_FILE`, `VALLY_COLLECTOR_SOCKET`, `VALLY_COLLECTOR_TELEGRAM`을 넣지 않는다.
-3. 상태와 DB 경로 분리. 프리뷰는 `~/vally-data/dev/vally.db`, `%t/vallythevally/dev/server.lock`, `~/.local/state/vallythevally/dev/token.json`, `kiwoom-key.json`을 쓰고, 로컬 개발은 `dev-local` 폴더를 쓴다. 실서버 비밀값과 DB 파일을 덮지 않는다. 재무 DB와 공용 자료만 읽는다.
+3. 상태와 DB 경로 분리. 프리뷰는 `~/vally-data/dev/vally.db`, `%t/vallythevally/dev/server.lock`, `~/.local/state/vallythevally/dev/token.json`, `kiwoom-key.json`을 쓰고, 로컬 개발은 `dev-local` 폴더를 쓴다. 실서버 비밀값과 DB 파일을 덮지 않는다. 프리뷰는 실서버의 재무 DB와 수집 저장소(`VALLY_HOGA_DATA_DIR`, 공용 자료 포함)를 읽고, 스크리너는 실서버 `screener.duckdb`를 프리뷰 폴더로 복사한 사본을 쓴다.
 4. 배포 스크립트 이름·포트 거부 가드. `scripts/dev-preview.sh`는 `VALLY_PREVIEW_SERVICE=vally-server.service`, `VALLY_PREVIEW_PORT=8080`, `VALLY_PREVIEW_HTTPS_PORT=443`이 들어오면 SSH 실행 전에 종료 코드 2로 거부한다.
 5. 기동 직후 모의 투자구분 검증. `scripts/dev-preview.sh`는 재시작 뒤 `http://127.0.0.1:8082/api/system/kiwoom` 응답에 `"environment":"mock"`이 없으면 서비스를 즉시 중지하고 실패한다.
 

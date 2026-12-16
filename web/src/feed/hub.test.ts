@@ -6,7 +6,7 @@ import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { encodeFeedFrame, VI_STREAM_SYMBOL, WHALE_STREAM_SYMBOL } from "./frame";
 import { ACCOUNT_SYMBOL_QUOTA, FeedHub, RingCache, type HubSocketEvents, type TabPort } from "./hub";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SOCKET_OPEN_WAIT_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage, streamId } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "krx", symbol: "005930" };
@@ -491,6 +491,7 @@ describe("끊김과 이어 받기", () => {
     state(a, true, [TRADES]);
     expect(a.links().at(-1)).toBe("lost");
     openWith(a);
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
     expect(a.links().at(-1)).toBe("open");
     socket().on.close(4029, "connection_limit");
     expect(a.links().at(-1)).toBe("lost");
@@ -507,6 +508,43 @@ describe("끊김과 이어 받기", () => {
     state(a, true, []);
     advance(RECONNECT_DELAYS_MS[0]);
     expect(a.links().at(-1)).toBe("pending");
+  });
+
+  test("열리지 않는 소켓은 기다리다 닫고 다시 붙는다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    grant(a);
+    const stuck = socket();
+    advance(SOCKET_OPEN_WAIT_MS - 1);
+    expect(a.links().at(-1)).toBe("pending");
+    advance(1);
+    expect(stuck.closed).toBe(true);
+    expect(a.links().at(-1)).toBe("lost");
+    advance(RECONNECT_DELAYS_MS[0]);
+    expect(a.ticketAsks()).toBe(2);
+    openWith(a);
+    advance(SOCKET_OPEN_WAIT_MS);
+    expect(socket().closed).toBe(false);
+  });
+
+  test("끊긴 뒤 다시 연 소켓은 서버의 첫 응답이 올 때까지 실시간으로 치지 않는다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    for (let round = 0; round < 3; round++) {
+      advance(CONNECTION_LIMIT_RETRY_MS);
+      openWith(a);
+      socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    }
+    expect(a.links().slice(a.links().indexOf("lost"))).not.toContain("open");
+
+    advance(CONNECTION_LIMIT_RETRY_MS);
+    openWith(a);
+    expect(a.links().at(-1)).toBe("lost");
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    expect(a.links().at(-1)).toBe("open");
   });
 
   test("4029 connection_limit 닫힘을 받으면 사유와 함께 끊김을 알리고 60초 뒤에야 다시 시도한다", () => {

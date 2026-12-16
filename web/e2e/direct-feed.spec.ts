@@ -76,6 +76,9 @@ test("KRX·NXT 호가도 통합 등록 하나로 직결에서 받고, 잔량이 
   await expect(ask).toHaveText("510");
   await expect(bid).toHaveText("520");
   await expect(book.getByTestId("price-ladder")).toContainText("51");
+  send({ ask: 41, bid: 42 }, { ask: 61, bid: 62 });
+  await expect(ask).toHaveText("610");
+  await expect(bid).toHaveText("620");
   send({ ask: 0, bid: 0 }, { ask: 0, bid: 0 });
   await expect(ask).toHaveText("0");
   await expect(book.getByTestId("feed-rejected")).toHaveCount(0);

@@ -26,7 +26,7 @@ if [ ! -f "$source" ]; then
 fi
 
 if [ ! -e "$target" ] && [ ! -L "$target" ]; then
-    echo "설치 안 됨, 건너뜀: $target (처음 설치는 docs/server-operations.md의 systemd 사용자 서비스 절)"
+    echo "설치 안 됨, 건너뜀: $target (vally-server는 개발과 프리뷰에만 쓴다. docs/dev-preview-operations.md)"
     exit 0
 fi
 

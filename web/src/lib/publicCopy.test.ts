@@ -239,7 +239,6 @@ describe("공개 화면 문구 전체 검사", () => {
           relayLimitsCopy.NOT_REALTIME_TEXT,
           relayLimitsCopy.NO_REALTIME_SEAT_TEXT,
           relayLimitsCopy.NO_REALTIME_SEAT_LINE,
-          relayLimitsCopy.COMBINED_BOOK_ONLY_TEXT,
           relayLimitsCopy.RELAY_DOWN_TEXT,
           relayLimitsCopy.notRealtimeLine(null),
           relayLimitsCopy.notRealtimeLine("not_collected"),

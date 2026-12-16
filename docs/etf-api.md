@@ -52,7 +52,7 @@ ETF 페이지가 읽는 서버 경로다. 지금은 서버 실행 파일에 포�
 
 ## 일별 구성내역 수집
 
-ETF 원자료(구성내역 PDF와 상장좌수)를 쓰는 주체는 둘 가운데 하나를 고른다. 개발 PC의 `vally-server`는 기본값(`VALLY_ETF_COLLECT=on`)으로 직접 모으고, 서버 PC에서는 수집기의 별도 유닛 `vally-etf.service`(`collector etf run`)가 같은 폴더에 같은 형식으로 쓴다([ETF 유닛 첫 설치](server-operations.md#etf-유닛-첫-설치)). `tikk-api`는 어느 쪽이 쓰든 `TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`을 30분마다 읽기만 한다. 두 프로세스가 같은 폴더에 동시에 쓰지 않도록, `vally-etf.service`가 쓰는 폴더를 보는 `vally-server`에는 `VALLY_ETF_COLLECT=off`를 먼저 적용한다.
+ETF 원자료(구성내역 PDF와 상장좌수)를 쓰는 주체는 둘 가운데 하나를 고른다. 개발 PC와 서버 PC 프리뷰(`vally-dev.service`)의 `vally-server`는 기본값(`VALLY_ETF_COLLECT=on`)으로 직접 모으고(프리뷰의 구성내역은 `~/vally-data/dev/etf-pdf`), 서버 PC 운영에서는 수집기의 별도 유닛 `vally-etf.service`(`collector etf run`)가 같은 폴더에 같은 형식으로 쓴다([ETF 유닛 첫 설치](server-operations.md#etf-유닛-첫-설치)). `tikk-api`는 어느 쪽이 쓰든 `TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`을 30분마다 읽기만 한다. 두 프로세스가 같은 폴더에 동시에 쓰지 않도록, `vally-etf.service`가 쓰는 폴더를 보는 `vally-server`에는 `VALLY_ETF_COLLECT=off`를 먼저 적용한다.
 
 - **수집기 실행**: `collector etf run --pdf-dir <PDF 폴더> --shares-dir <좌수 폴더> [--data <수집 데이터 폴더>] [--shared <공용 자료 폴더>] [--krx-key <거래소 자료 키 파일>] [--backfill-days <일수>]`. 종목 사전은 수집기 공용 자료 `symbols`에서 읽고, 거래소 자료 키는 권한 600 파일로만 받는다. 구성내역은 장 마감 뒤(16:00 KST), 좌수는 장 마감 뒤 슬롯(19:10·20:30 KST와 장 전 08:15 KST)에 모으며 장중에는 시작하지 않는다. 모든 쓰기는 같은 폴더의 임시 파일(`.이름.tmp-<pid>`)에 기록하고 `fsync`한 뒤 원자적으로 이름을 바꾼다.
 

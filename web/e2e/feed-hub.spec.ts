@@ -116,8 +116,10 @@ test("KRX·NXT 호가 창도 허브의 거래소별 호가를 그린다", async 
     await pickDesktopVenue(page, step.label);
     const stream: StreamRef = { channel: "book", venue: step.venue, symbol: CODE };
     await expect.poll(() => subscribes(hub, stream).length).toBe(1);
-    hub.push(stream, { channel: "book", data: { atMs: at("10:00:05"), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: step.ask, totalBidQuantity: 8_765, expected: null } });
-    await expect(book.getByTestId("book-total-ask")).toHaveText(step.ask.toLocaleString("en-US"));
+    for (const [second, ask] of [["05", step.ask], ["06", step.ask + 111]] as const) {
+      hub.push(stream, { channel: "book", data: { atMs: at(`10:00:${second}`), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: ask, totalBidQuantity: 8_765, expected: null } });
+      await expect(book.getByTestId("book-total-ask")).toHaveText(ask.toLocaleString("en-US"));
+    }
     await expect(book.getByTestId("feed-down")).toHaveCount(0);
   }
 });
