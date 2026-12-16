@@ -123,7 +123,7 @@ describe("금고 화면 key", () => {
     await vi.waitFor(() => expect(root.querySelector("ul.vault-keys li")?.textContent).toContain("EEEE••••"));
   });
 
-  it("교체하면 옛 키의 쓰지 않음 표시는 지우고 다른 키의 표시는 남긴다", async () => {
+  it("쓰지 않던 키를 교체하면 새 키도 쓰지 않음으로 남고 다른 키의 표시는 그대로다", async () => {
     const firstId = await idOf(FIRST);
     const secondId = await idOf(SECOND);
     const records = recordsOf([FIRST, SECOND], [firstId, secondId]);
@@ -134,7 +134,7 @@ describe("금고 화면 key", () => {
     submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
     await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
 
-    expect(records.get(ACCOUNT_A)!.disabled).toEqual([firstId]);
+    expect(records.get(ACCOUNT_A)!.disabled).toEqual([firstId, await idOf({ broker: "kiwoom", appKey: "EEEE-new-5555" })]);
   });
 
   it("같은 앱키로 시크릿만 바꾸면 쓰지 않음 표시를 지우지 않는다", async () => {

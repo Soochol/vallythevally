@@ -518,6 +518,11 @@ export class Vault {
     return { keys, ids: await Promise.all(keys.map(keyIdOf)) };
   }
 
+  private async carryDisabledMark(scoped: AccountVaultStore, from: string, to: string): Promise<void> {
+    const disabled = await scoped.engineDisabledKeys();
+    if (disabled.includes(from)) await scoped.saveEngineDisabledKeys([...disabled, to]);
+  }
+
   private async dropDisabledMark(scoped: AccountVaultStore, id: string): Promise<void> {
     const disabled = await scoped.engineDisabledKeys();
     if (disabled.includes(id)) await scoped.saveEngineDisabledKeys(disabled.filter((marked) => marked !== id));
@@ -786,6 +791,7 @@ export class Vault {
       this.note.textContent = "이미 저장된 다른 키와 같은 앱키입니다. 저장하지 않았습니다.";
       return;
     }
+    if (replacementId !== targetId) await this.carryDisabledMark(scoped, targetId, replacementId);
     await scoped.saveKeys(keys.map((stored, position) => (position === index ? replacement : stored)));
     if (replacementId !== targetId) await this.dropDisabledMark(scoped, targetId);
     this.keyId = replacementId;
