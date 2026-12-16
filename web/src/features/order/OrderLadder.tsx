@@ -1,4 +1,4 @@
-import { type CSSProperties, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
@@ -36,6 +36,13 @@ export interface LadderActions {
   cancelGroups(keys: readonly PriceKey[]): void;
 }
 
+export interface LadderScrollMemory {
+  top: number | null;
+  restore: boolean;
+}
+
+export const emptyScrollMemory = (): LadderScrollMemory => ({ top: null, restore: false });
+
 export interface ExplorerSource {
   readonly prices: readonly number[];
   readonly quotes: LadderQuotes;
@@ -54,6 +61,7 @@ interface Props {
   readonly replayLocked?: boolean;
   readonly onReplayBlocked?: () => void;
   readonly replayTime?: ReplayHeadTimeView | null;
+  readonly scrollMemory?: MutableRefObject<LadderScrollMemory>;
   readonly previewQuantity: number;
   readonly buyRatio?: BuyRatioPercent | null;
   readonly buying: BuyingPower | null;
@@ -365,7 +373,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, replayTime = null, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -415,6 +423,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   const hasCurrent = !exploring && rows.some((row) => row.current);
   const hasPricedRows = !exploring && rows.some((row) => row.price !== null);
   const placed = useRef<number | null>(null);
+  const restoredScroll = useRef(scrollMemory !== undefined && scrollMemory.current.restore ? scrollMemory.current.top : null);
   const wasExploring = useRef(exploring);
   const centerCurrentRow = useCallback((fallbackToBid: boolean) => {
     const element = ladder.current;
@@ -426,7 +435,30 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     }
     element.scrollTop = top;
     placed.current = element.scrollTop;
-  }, [ladder]);
+    if (scrollMemory) scrollMemory.current.top = element.scrollTop;
+  }, [ladder, scrollMemory]);
+
+  const wasReplayLocked = useRef(replayLocked);
+  useLayoutEffect(() => {
+    const ended = wasReplayLocked.current && !replayLocked;
+    wasReplayLocked.current = replayLocked;
+    const element = ladder.current;
+    const memory = scrollMemory?.current;
+    if (!ended || exploring || element === null || memory === undefined || memory.top === null) return;
+    element.scrollTop = memory.top;
+    placed.current = element.scrollTop;
+    memory.restore = false;
+  }, [replayLocked]);
+
+  useLayoutEffect(() => {
+    const element = ladder.current;
+    const remembered = restoredScroll.current;
+    if (element === null || remembered === null || exploring || !hasPricedRows) return;
+    restoredScroll.current = null;
+    element.scrollTop = remembered;
+    placed.current = element.scrollTop;
+    if (scrollMemory && !replayLocked) scrollMemory.current.restore = false;
+  }, [ladder, exploring, hasPricedRows]);
 
   useLayoutEffect(() => {
     const element = ladder.current;
@@ -443,6 +475,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   const onLadderScroll = () => {
     if (placed.current === null || ladder.current?.scrollTop !== placed.current) placed.current = -1;
     if (exploring) measureRange();
+    else if (scrollMemory && ladder.current) scrollMemory.current.top = ladder.current.scrollTop;
   };
 
   const filledGhosts = useFilledGhosts(groups);
