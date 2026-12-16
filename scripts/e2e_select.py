@@ -25,7 +25,7 @@ FEATURE_SPEC_PREFIXES = {
     "accumulate-page": ("accumulate-",),
     "backtest-page": ("backtest-",),
     "book": ("win-book", "crossed-book", "crossed-chips", "ladder-", "motion-ladder"),
-    "book-replay": ("book-replay", "phone-replay", "chart-replay-bar"),
+    "book-replay": ("book-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window"),
     "brokers": ("win-brokers",),
     "chart-settings": ("chart-settings", "chart-period-settings", "chart-display", "chart-day-cutoff", "sync-settings"),
     "coach": ("onboarding",),
@@ -66,7 +66,7 @@ FEATURE_SPEC_PREFIXES = {
     "program": ("win-program",),
     "ranking": ("win-ranking",),
     "relay-limits": ("relay-limits",),
-    "replay-core": ("book-replay", "tick-replay", "workspace-tick-replay", "phone-replay", "chart-replay-bar"),
+    "replay-core": ("book-replay", "tick-replay", "workspace-tick-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window"),
     "screen-dialog": ("screener", "sentence-conditions"),
     "screener": ("screener", "feedback-screener", "sentence-conditions"),
     "search": ("search", "inline-symbol-input"),
@@ -82,7 +82,7 @@ FEATURE_SPEC_PREFIXES = {
     "tab-title": ("tab-focus",),
     "tape-matrix": ("tape-matrix",),
     "themes": ("theme", "heatmap-themes"),
-    "tick-replay": ("tick-replay", "workspace-tick-replay", "phone-replay", "chart-replay-bar"),
+    "tick-replay": ("tick-replay", "workspace-tick-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window"),
     "toast": ("feedback-toast",),
     "topbar": ("topbar-", "venue-global"),
     "trades": ("win-trades", "motion-tick"),
@@ -240,6 +240,8 @@ def domain_prefixes_for(path):
             return ("public-", "phone-", "landing", "similar-public")
         if area == "feed":
             return ("feed-", "direct-feed", "realtime")
+        if area == "replay":
+            return ("book-replay", "tick-replay", "workspace-tick-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window")
         if area == "layout":
             return ("win-canvas", "win-layouts", "pane-merge-dnd")
         if area == "persist":
