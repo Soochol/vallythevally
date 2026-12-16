@@ -285,12 +285,12 @@ test.describe("390×844 폰 셸", () => {
 test.describe("844×390 가로 폰 셸", () => {
   test.use(PHONE_LANDSCAPE);
 
-  test("가로 폰 단축키 탭에서 .sys-sticky-head가 가로로 넘치지 않는다", async ({ scenario, page }) => {
+  test("가로 폰 단축키 탭에서 찾기 줄이 가로로 넘치지 않는다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openAccountSettings(page);
     await settingsDialog(page).getByRole("button", { name: "시스템 설정 목록으로", exact: true }).click();
     await settingsDialog(page).getByRole("tab", { name: /^단축키/ }).click();
-    await expect(settingsDialog(page).locator(".sys-sticky-head")).toBeVisible();
+    await expect(settingsDialog(page).getByRole("searchbox", { name: "단축키 찾기" })).toBeVisible();
 
     const scrollCheck = await settingsDialog(page).locator(".sys-body").evaluate((el) => ({
       scrollWidth: el.scrollWidth,

@@ -228,7 +228,8 @@ test("다른 곳에서 쓰는 중이라고 적힌 줄을 누르면 takeover clai
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page, false);
   await expect(page.getByTestId("key-owner-dialog")).toBeVisible();
-  await page.getByRole("alertdialog").getByRole("button", { name: "닫기" }).click();
+  await page.getByRole("radio", { name: "지금은 그대로 두기" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "지금은 그대로 두기" }).click();
   await openKeySettings(page);
   await expect(rowOf(page)).toHaveAttribute("data-link", "relay");
   await expect(page.getByTestId("direct-seat-total")).toHaveText("0");

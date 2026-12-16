@@ -191,7 +191,7 @@ directTest("금고 칸이 있는 설정 상세는 앱과 금고 정책 위반 �
   await dialog.getByRole("button", { name: "계좌 연결" }).click();
   await waitVaultFrame(dialog, "add");
   await dialog.getByRole("button", { name: "증권사 · 계좌로 돌아가기" }).click();
-  await page.getByTestId("direct-head-actions").getByRole("button", { name: "다른 기기에서도 쓰기" }).click();
+  await page.getByTestId("direct-broker-links").getByRole("button", { name: /^다른 기기에서도 쓰기/ }).click();
   await dialog.getByRole("button", { name: "서버에 저장" }).click();
   await waitVaultFrame(dialog, "sync");
   await expectVaultFitsContent(dialog);

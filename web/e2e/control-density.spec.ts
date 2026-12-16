@@ -227,7 +227,7 @@ test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 
   }
 });
 
-test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카드 대칭 패딩·단축키 칩 비대칭 패딩·고정 헤더 정렬을 유지한다", async ({ scenario, page }) => {
+test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카드 대칭 패딩·단축키 키 빼기 단추 크기·가로 넘침 없음을 유지한다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -270,9 +270,8 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
   await applyDensityAttr(page, "compact");
   const groupH3 = await boxMetrics(dialog.locator("section[aria-label] h3").first());
   expect(groupH3.fontSize).toBe(12);
-  const keyChip = await boxMetrics(dialog.locator(".sys-keychip:not(.sys-keychip-add)").first());
-  expect(keyChip.paddingLeft).toBe(8);
-  expect(keyChip.paddingRight).toBe(4);
+  const removeKey = await boxMetrics(dialog.locator(".hk-key-remove").first());
+  expect([removeKey.width, removeKey.height]).toEqual([24, 24]);
 });
 
 test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", async ({ scenario, page }) => {
