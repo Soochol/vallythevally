@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { BALANCE_PAGE, BUYING_POWER, FUNDS, NO_FILLS, OPEN_PAGE, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { ACCOUNT_NUMBER, CHART_SETTINGS, CODE, hubStreams, kstMs, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, todayKst } from "./fixtures/direct-app";
+import { ACCOUNT_NUMBER, CHART_SETTINGS, CODE, hubStreams, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, type Scenario } from "./harness";
 
@@ -20,8 +20,6 @@ const FUNDAMENTAL_FIGURES = {
   high52w: null,
   low52w: null,
 } as const;
-
-const todayStamp = (hhmmss: string): string => `${todayKst().replaceAll("-", "")}${hhmmss}`;
 
 function keepDirectWsClosed(kiwoom: SyntheticKiwoom): void {
   kiwoom.onWsMessage = (message) => {
@@ -124,7 +122,7 @@ function setupEtfScenario(
                 change: 400,
                 changeRate: 1.14,
                 volume: 2_500_000,
-                t: kstMs("15:30:00") / 1000,
+                t: tradingMs("15:30:00") / 1000,
                 source: "polled",
                 venue,
               }
@@ -134,7 +132,7 @@ function setupEtfScenario(
                 change: 0,
                 changeRate: 0,
                 volume: 1_000_000,
-                t: kstMs("15:30:00") / 1000,
+                t: tradingMs("15:30:00") / 1000,
                 source: "polled",
                 venue,
               },
@@ -157,7 +155,7 @@ function setupEtfScenario(
           low: 34_950,
           volume: 2_500_000,
           tradeValueWon: 88_500_000_000,
-          t: kstMs("15:30:00") / 1000,
+          t: tradingMs("15:30:00") / 1000,
         },
       };
     },
@@ -228,7 +226,7 @@ async function expectClosingBook(book: Locator, options?: { readonly expectNote?
 }
 
 test.describe("장 마감 뒤 ETF 시세·호가 표시", () => {
-  test.use({ clockStart: todayStamp("163000") });
+  test.use({ clockStart: tradingStamp("16:30:00") });
 
   test("통합·KRX·NXT 어느 거래소를 골라도 관심종목 ETF 줄에 자리 없음 배지와 경고 점이 없고 마감 가격·등락률이 평소 색으로 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
     hub.rejects.set(ETF, "not_collected");
@@ -360,7 +358,7 @@ test.describe("장 마감 뒤 ETF 시세·호가 표시", () => {
 });
 
 test.describe("장중 열어 둔 ETF 호가창의 마감 전환", () => {
-  test.use({ clockStart: todayStamp("152957") });
+  test.use({ clockStart: tradingStamp("15:29:57") });
 
   test("열어 둔 ETF 호가창은 15:30 뒤 잔량 0 호가와 직결 끊김이 와도 마감 호가의 가격과 잔량을 유지하고, 같은 날 새로 연 호가창도 이를 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
     hub.rejects.set(ETF, "not_collected");

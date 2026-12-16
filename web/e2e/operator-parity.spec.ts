@@ -49,7 +49,8 @@ test("백테스트: 전략 실행 결과 표시 및 금지어 없음", async ({ 
 });
 
 directTest("매매 복기: 직결 지난 날 체결·포렌식·메모 저장과 새로고침 유지 및 금지어 없음", async ({ page, context, scenario, kiwoom, gateway }) => {
-  const day = createJournalSampleDay();
+  await page.clock.setSystemTime(scenario.now);
+  const day = createJournalSampleDay(scenario.now);
   await overlayOperatorDirectSession(context, APP_ORIGIN, gateway);
   await showDirectMeta(context, gateway);
   kiwoom.apiAnswer = kiwoomFillsOf(day.fillDays);

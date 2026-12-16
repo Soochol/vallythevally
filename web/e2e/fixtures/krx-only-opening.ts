@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { OrderBook } from "../../src/api/generated/OrderBook";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "../harness";
-import { ACCOUNT_NUMBER, CHART_SETTINGS, kstMs, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, todayKst } from "./direct-app";
+import { ACCOUNT_NUMBER, CHART_SETTINGS, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, tradingMs } from "./direct-app";
 import type { FakeFeedHub } from "./feed-hub";
 import { BALANCE_PAGE, BUYING_POWER, FUNDS, NO_FILLS, OPEN_PAGE, type SyntheticKiwoom } from "./kiwoom-direct/synthetic";
 import { KEY_ONE } from "./vault-engine";
@@ -12,8 +12,6 @@ export const DAY_MS = 86_400_000;
 const LAST_PRICE = 35_400;
 const TICK = 5;
 const LEVELS = 10;
-
-export const todayStamp = (clock: string): string => `${todayKst()}${clock}`.replace(/[-:]/g, "");
 
 const closingLevels = (from: number, step: number) => Array.from({ length: LEVELS }, (_, depth) => ({ price: from + step * depth, quantity: 100 * (depth + 1) }));
 
@@ -50,7 +48,7 @@ export interface OpeningOptions {
   readonly keyless?: boolean;
 }
 
-function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = kstMs("15:30:00") - DAY_MS }: OpeningOptions): void {
+function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS }: OpeningOptions): void {
   const lastTradeAt = lastTradeMs / 1000;
   hub.rejects.set(ETF, "not_collected");
   kiwoom.accounts[KEY_ONE.appKey] = ACCOUNT_NUMBER;
