@@ -70,7 +70,7 @@
   gap: var(--win-gap);
   padding: var(--win-gap) var(--win-pad-xs);
   border-bottom: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--surface);
   flex-shrink: 0;
 }
 
