@@ -45,11 +45,11 @@ function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSet
     return settings.scale !== defaults.scale
       || settings.scalePriceOnly !== defaults.scalePriceOnly
       || settings.showHorzGrid !== defaults.showHorzGrid
-      || settings.showVertGrid !== defaults.showVertGrid;
+      || settings.showVertGrid !== defaults.showVertGrid
+      || settings.showDaySeparators !== defaults.showDaySeparators;
   }
   return settings.visibleBars !== defaults.visibleBars
-    || settings.regularHoursOnly !== defaults.regularHoursOnly
-    || settings.showDaySeparators !== defaults.showDaySeparators;
+    || settings.regularHoursOnly !== defaults.regularHoursOnly;
 }
 
 function useDefaultPeriodSettings(period: Period): PeriodChartSettings {
@@ -150,6 +150,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
           <div className="cs-divider" />
           <SettingSwitch label="가로 격자선" detail="가격 축 눈금에 맞춰 가로선을 표시" checked={settings.showHorzGrid} onChange={(on) => setShowHorzGrid(cellId, on)} />
           <SettingSwitch label="세로 격자선" detail="시간 축 눈금에 맞춰 세로선을 표시" checked={settings.showVertGrid} onChange={(on) => setShowVertGrid(cellId, on)} />
+          <SettingSwitch label="날짜 구분선" detail="분봉에서 날짜가 바뀌는 자리에 세로선" checked={settings.showDaySeparators} onChange={(on) => setShowDaySeparators(cellId, on)} />
         </div>
       );
     }
@@ -168,7 +169,6 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         <p className="cs-note">자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤</p>
         <div className="cs-divider" />
         <SettingSwitch label="정규장만 보기" detail="분봉에만 적용 · 통합·NXT도 09:00~15:30 봉만 표시" checked={settings.regularHoursOnly} onChange={(on) => setRegularHoursOnly(cellId, on)} />
-        <SettingSwitch label="날짜 구분선" detail="분봉에서 날짜가 바뀌는 자리에 세로선" checked={settings.showDaySeparators} onChange={(on) => setShowDaySeparators(cellId, on)} />
         <div className="cs-divider" />
         <SettingSwitch
           label="주기를 바꿔도 보던 날짜 유지"

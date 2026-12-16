@@ -54,7 +54,7 @@ async function open(page: Page) {
 }
 
 async function setSwitch(page: Page, on: boolean) {
-  await openChartSettings(page, "시간");
+  await openChartSettings(page, "축 · 눈금");
   if (await daySwitch(page).getAttribute("aria-checked") !== String(on)) await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", String(on));
   await closeChartSettings(page);
@@ -160,7 +160,7 @@ test("새로고침 뒤에도 날짜 구분선 스위치가 켜져 있고 구분�
   await page.reload();
   await waitChartReady(page);
   await setSwitch(page, true);
-  await openChartSettings(page, "시간");
+  await openChartSettings(page, "축 · 눈금");
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", "true");
   await closeChartSettings(page);
   await waitChartWidthStable(page);
@@ -185,7 +185,7 @@ test("1024x768에서 날짜 구분선 스위치를 포함한 차트 설정 창�
   openMinute(scenario);
   await page.setViewportSize({ width: 1024, height: 768 });
   await open(page);
-  await openChartSettings(page, "시간");
+  await openChartSettings(page, "축 · 눈금");
   if (await daySwitch(page).getAttribute("aria-checked") !== "true") await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("title", "분봉에서 날짜가 바뀌는 자리에 세로선");
   for (const menu of ["봉 · 선", "축 · 눈금", "시간"] as const) {

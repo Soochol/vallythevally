@@ -11,8 +11,6 @@ export interface DaySeparatorSource {
   color(): string;
 }
 
-const DASH_PX = [1, 3];
-
 export class DaySeparators {
   private readonly attached = new Map<IPaneApi<Time>, PaneSeparators>();
   private starts: { bars: TimedBars; length: number; firstT: UnixSeconds | null; lastT: UnixSeconds | null; indices: number[] } = {
@@ -101,12 +99,11 @@ class PaneSeparators implements IPanePrimitive<Time> {
 
 function drawSeparators(target: Target, xs: readonly number[], color: string): void {
   if (xs.length === 0) return;
-  target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
+  target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio }) => {
     const width = Math.max(1, Math.floor(horizontalPixelRatio));
     context.save();
     context.strokeStyle = color;
     context.lineWidth = width;
-    context.setLineDash(DASH_PX.map((px) => px * verticalPixelRatio));
     context.beginPath();
     for (const x of xs) {
       const at = Math.round(x * horizontalPixelRatio) + (width % 2) / 2;

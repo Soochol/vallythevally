@@ -78,8 +78,8 @@ function drawAttachedSeparators(pixelRatio = 1) {
   return { strokeStyles, dashes, strokeCalls };
 }
 
-describe("날짜 구분선 색상 통일", () => {
-  test("다크·화이트 두 테마에서 날짜 구분선을 그리는 색이 세로 격자선 색(--grid)과 같다", async () => {
+describe("날짜 구분선 모양 통일", () => {
+  test("다크·화이트 두 테마에서 날짜 구분선을 세로 격자선과 같은 색(--grid)의 실선으로 긋는다", async () => {
     const intradayBars = [
       minBar("2026-11-05T15:20:00"),
       minBar("2026-11-05T15:25:00"),
@@ -105,7 +105,7 @@ describe("날짜 구분선 색상 통일", () => {
       expect(drawn.strokeStyles, theme).toEqual([expectedGrid]);
       expect(mockChartState.vertGridColor, theme).toBe(expectedGrid);
       expect(drawn.strokeStyles[0], theme).toBe(mockChartState.vertGridColor);
-      expect(drawn.dashes, theme).toEqual([[2, 6]]);
+      expect(drawn.dashes.filter((segments) => segments.length > 0), theme).toEqual([]);
     }
 
     h.controller.apply(h.view("5m", {}, { showDaySeparators: false }));
