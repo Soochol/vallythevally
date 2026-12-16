@@ -5,14 +5,13 @@ import type { Screen } from "../src/api/generated/Screen";
 import { openPhoneMoreItem } from "./phone";
 import { cell, chartOf, expect, test } from "./screener-harness";
 import { closeEditorWindow, expandEditor, renameScreen, sentenceEditor } from "./sentence-editor";
-import { openResultDetails, openScreener, panel, results, rowOf, rows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { openScreener, panel, resultSummary, results, rowOf, rows, updateBand, waitForUpdateToFinish, rerun, screenChooser, editButton } from "./screener-page";
 
 
 const screen: Screen = {
   id: "height", name: "세 조건 결과 보존", markets: [], exclude: [],
   conditions: (["close", "high", "volume"] as const).map((field) => ({ kind: "new_high", period: "D", field, n: 1, recentBars: 1 })),
 };
-const metadata = (page: Page) => results(page).getByLabel("결과 자료");
 
 async function openPanel(page: Page, width: number) {
   if (width < 768) {
@@ -97,25 +96,24 @@ for (const { width, height } of surfaces) {
     await openPanel(page, width!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
-    await runButton(page).click();
+    await rerun(page);
     await expect(rows(page)).toHaveCount(10);
-    await openResultDetails(page);
-    const original = await metadata(page).textContent();
+    const original = await resultSummary(page).textContent();
     const first = rowOf(page, "110010");
     const last = rowOf(page, "110040");
     const success = await rowGeometry(first);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("success.png"), fullPage: true });
     const held = scenario.hold("/api/screener/live");
-    await runButton(page).click();
-    await runButton(page).click();
+    await rerun(page);
     await held.received;
     await expect(results(page)).toHaveAttribute("aria-busy", "true");
-    await expect(metadata(page)).toHaveText(original!);
+    await expect(resultSummary(page)).toHaveText(original!);
     const running = await rowGeometry(first);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("running.png"), fullPage: true });
+    screener.failRun();
     held.reply({ status: 503, body: runError() });
     await expect(panel(page).getByRole("alert")).toContainText("이전 결과를 그대로 보입니다");
-    await expect(metadata(page)).toHaveText(original!);
+    await expect(resultSummary(page)).toHaveText(original!);
     const failed = await rowGeometry(first);
     await writeFile(info.outputPath("geometry.json"), JSON.stringify({ width, height, success, running, failed }, null, 2));
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("failed.png"), fullPage: true });
@@ -129,7 +127,7 @@ for (const { width, height } of surfaces) {
     await last.getByRole("button").click();
     await expectChart(page, "가상정지");
     if (width! < 768) await openPanel(page, width!);
-    await expect(metadata(page)).toHaveText(original!);
+    await expect(resultSummary(page)).toHaveText(original!);
     await expect(panel(page).getByRole("alert")).toContainText("실행하지 못했습니다");
     await page.keyboard.press("ArrowUp");
     await expectChart(page, "가상신규");
@@ -141,10 +139,9 @@ for (const { width, height } of surfaces) {
     await writeFile(info.outputPath("keyboard-geometry.json"), JSON.stringify(keyboardGeometry, null, 2));
     if (width >= 768) expect((await page.getByRole("toolbar", { name: "차트 도구 막대" }).boundingBox())?.y).toBeCloseTo(6, 0);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("keyboard-selection.png"), fullPage: true });
-    await openResultDetails(page);
-    await metadata(page).scrollIntoViewIfNeeded();
-    await expect(metadata(page)).toBeInViewport();
-    await expect(metadata(page)).toHaveText(original!);
+    await resultSummary(page).scrollIntoViewIfNeeded();
+    await expect(resultSummary(page)).toBeInViewport();
+    await expect(resultSummary(page)).toHaveText(original!);
     await panel(page).getByRole("alert").scrollIntoViewIfNeeded();
     await expect(panel(page).getByRole("alert")).toBeInViewport();
     if (width >= 768) {
@@ -153,19 +150,16 @@ for (const { width, height } of surfaces) {
       await expect(panel(page).getByRole("list", { name: "조건", exact: true }).getByRole("listitem")).toHaveCount(3);
       await closeEditorWindow(page);
     } else {
-      await panel(page).getByRole("button", { name: "편집", exact: true }).click();
+      await panel(page).getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
       const phoneEditor = page.getByRole("dialog", { name: "조건식 편집", exact: true });
       await expect(phoneEditor.getByRole("list", { name: "조건", exact: true }).getByRole("listitem")).toHaveCount(3);
       await phoneEditor.getByRole("button", { name: "닫기", exact: true }).click();
       await expect(phoneEditor).toBeHidden();
     }
-    const menuToggle = panel(page).getByRole("button", { name: "스크리너 메뉴", exact: true });
-    await menuToggle.click();
-    await expect(page.getByRole("menu", { name: "스크리너 메뉴" }).getByRole("menuitemcheckbox", { name: "새 종목 알림" })).toBeEnabled();
-    await page.keyboard.press("Escape");
-    await expect(menuToggle).toBeFocused();
-    await runButton(page).scrollIntoViewIfNeeded();
-    await expect(runButton(page)).toBeInViewport();
+    for (const button of [editButton(page), panel(page).getByRole("button", { name: "스크리너 열 설정", exact: true })]) {
+      await button.scrollIntoViewIfNeeded();
+      await expect(button).toBeInViewport();
+    }
     await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
     const priceSortBtn = width < 768
       ? results(page).getByRole("button", { name: "현재가", exact: true })
@@ -180,10 +174,7 @@ for (const { width, height } of surfaces) {
     scenario.reply("/api/screener/live", {
       body: { token: "0000000000000002.0000000000000002", cadence: "closed", nextCheckAt: null, result: currentResult() },
     });
-    if ((await runButton(page).getAttribute("aria-pressed")) === "true") {
-      await runButton(page).click();
-    }
-    await runButton(page).click();
+    await rerun(page);
     await expect(results(page)).toHaveAttribute("aria-busy", "false");
     await expect(panel(page).getByRole("alert")).toHaveCount(0);
     expectWholeRow(await rowGeometry(first));
@@ -207,20 +198,16 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
     await openPanel(page, width!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
-    await runButton(page).click();
+    await rerun(page);
     await expect(rows(page)).toHaveCount(10);
-    await openResultDetails(page);
-    const original = await metadata(page).textContent();
+    const original = await resultSummary(page).textContent();
     const message = `${runError().error.message} ${"자료를 수집하지 못했습니다. 원인을 확인한 뒤 다시 실행해 주세요. ".repeat(18)}오류 설명 끝`;
     screener.failRun(runError(message));
-    if ((await runButton(page).getAttribute("aria-pressed")) === "true") {
-      await runButton(page).click();
-    }
-    await runButton(page).click();
+    await rerun(page);
     const alert = panel(page).getByRole("alert");
     await expect(alert).toContainText("오류 설명 끝");
     await expect(alert).toContainText("이전 결과를 그대로 보입니다");
-    await expect(metadata(page)).toHaveText(original!);
+    await expect(resultSummary(page)).toHaveText(original!);
     await alert.evaluate((e) => e.scrollIntoView({ block: "start" }));
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("long-error-start.png"), fullPage: true });
     await alert.evaluate((e) => e.scrollIntoView({ block: "end" }));
@@ -233,7 +220,7 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
     await first.getByRole("button").click();
     await expectChart(page, "가상전자");
     if (width! < 768) await openPanel(page, width!);
-    await expect(metadata(page)).toHaveText(original!);
+    await expect(resultSummary(page)).toHaveText(original!);
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
   });
 }
@@ -257,7 +244,7 @@ async function runReady(page: Page, scenario: { documents: { saveScreens(value: 
   screener.showResult(manyRows());
   await page.goto("/");
   await openScreener(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(rowOf(page, "110200")).toBeVisible();
   await expect(results(page)).toHaveAttribute("aria-busy", "false");
 }
@@ -305,24 +292,24 @@ test("최소 창 높이(내용 206px)에서도 결과 줄이 1줄 이상 온전�
   expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(1);
 });
 
-test("창의 … 메뉴는 하나이고 조건식 일과 전체 다시 받기를 함께 담으며, 저장은 바뀐 것이 있을 때만 보인다", async ({ scenario, screener, page }) => {
+test("머리 한 줄에 조건식 이름·종목 수·조건 고치기·열이 있고 나머지 일은 이름 메뉴에 담으며, 저장은 바뀐 것이 있을 때만 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
-  await expect(panel(page).getByRole("button", { name: /메뉴$/ })).toHaveCount(1);
+  await expect(sentenceEditor(page).getByRole("button")).toHaveCount(3);
   const head = sentenceEditor(page);
   await expect(head.getByRole("button", { name: "저장", exact: true })).toHaveCount(0);
-  await head.getByRole("button", { name: "스크리너 메뉴", exact: true }).click();
-  const menu = page.getByRole("menu", { name: "스크리너 메뉴", exact: true });
+  await screenChooser(page).click();
+  const menu = page.getByRole("menu", { name: "조건식 고르기", exact: true });
   await expect(menu.getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "전체 다시 받기…", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText(["새 조건식", "이름 바꾸기", "복제", "지우기"]);
   await expect(menu.getByRole("menuitem", { name: "저장", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await renameScreen(head, "이름 바꾼 조건식");
   const save = head.getByRole("button", { name: "저장", exact: true });
   await expect(save).toBeVisible();
   await expect(save).toHaveCSS("border-top-style", "solid");
-  const [saveBox, runBox] = [(await save.boundingBox())!, (await runButton(page).boundingBox())!];
-  expect(saveBox.x + saveBox.width).toBeLessThan(runBox.x);
+  const [saveBox, editBox] = [(await save.boundingBox())!, (await editButton(page).boundingBox())!];
+  expect(saveBox.x + saveBox.width).toBeLessThan(editBox.x);
 });
 
 test("잠정 값이 있는 줄과 없는 줄의 현재가 숫자 끝이 같다", async ({ scenario, screener, page }) => {
@@ -334,7 +321,7 @@ test("잠정 값이 있는 줄과 없는 줄의 현재가 숫자 끝이 같다",
     range.selectNodeContents(text);
     return range.getBoundingClientRect().right;
   });
-  await expect(rowOf(page, "110201").getByLabel("잠정", { exact: true })).toBeVisible();
+  await expect(rowOf(page, "110201").locator('[title*="당일 요약 잠정"]')).toBeVisible();
   expect(await numberEnd("110201")).toBeCloseTo(await numberEnd("110200"), 1);
   expect(await numberEnd("110201")).toBeCloseTo(await numberEnd("110202"), 1);
 });
@@ -367,8 +354,7 @@ test("실행이 실패해도 이전 결과 줄이 남고 다시 시도는 테두
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
   screener.failRun(runError("키움이 응답하지 않습니다", null));
-  await runButton(page).click();
-  await runButton(page).click();
+  await rerun(page);
   const alert = panel(page).getByRole("alert");
   await expect(alert).toContainText("실행하지 못했습니다: 잠시 뒤 다시 시도하세요");
   await expect(alert).toContainText("이전 결과를 그대로 보입니다");

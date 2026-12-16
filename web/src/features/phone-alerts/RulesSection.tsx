@@ -1,7 +1,6 @@
 import { useScreens } from "../../api/screener";
 import { type ScreenRun, useScreenerStore } from "../../stores/screener";
 import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
-import { useEntryAlertPrefs, useEntryNotificationAccess } from "../screener/entryAlert";
 import { Switch } from "../ui/Switch";
 import { formatMinuteToTimeInput, parseTimeInputToMinute } from "./alertDomain";
 import { usePhoneAlertsStore } from "./alertStore";
@@ -19,30 +18,8 @@ export function RulesSection() {
   const quietHours = usePhoneAlertsStore((state) => state.quietHours);
   const setScreenRuleEnabled = usePhoneAlertsStore((state) => state.setScreenRuleEnabled);
   const setQuietHours = usePhoneAlertsStore((state) => state.setQuietHours);
-  const { prefs, setSound, setBrowser } = useEntryAlertPrefs();
-  const { access, requestPermission } = useEntryNotificationAccess();
 
   const screens = screensQuery.data?.screens ?? [];
-  const browserBlocked = access === "denied" || access === "unsupported";
-  const browserChecked = prefs.browser && access === "granted";
-
-  const handleBrowserToggle = (next: boolean) => {
-    if (!next) {
-      setBrowser(false);
-      return;
-    }
-    if (browserBlocked) {
-      setBrowser(false);
-      return;
-    }
-    if (access === "granted") {
-      setBrowser(true);
-      return;
-    }
-    void requestPermission().then((resolved) => {
-      setBrowser(resolved === "granted");
-    });
-  };
 
   return (
     <div className="phone-alerts-rules">
@@ -89,33 +66,6 @@ export function RulesSection() {
             })}
           </ul>
         )}
-      </section>
-
-      <section className="phone-alerts-group" aria-labelledby="phone-alerts-delivery-heading">
-        <h2 id="phone-alerts-delivery-heading" className="phone-alerts-section-title">
-          진입 알림 방식
-        </h2>
-        <div className="phone-alerts-card-box">
-          <Switch
-            checked={prefs.sound}
-            onChange={setSound}
-            className="phone-alerts-switch"
-            label="알림 소리"
-          />
-          <Switch
-            checked={browserChecked}
-            onChange={handleBrowserToggle}
-            disabled={browserBlocked}
-            className="phone-alerts-switch"
-            label="브라우저 알림"
-          />
-          {access === "denied" && (
-            <p className="phone-alerts-note">브라우저 설정에서 알림 권한이 차단되어 있습니다.</p>
-          )}
-          {access === "unsupported" && (
-            <p className="phone-alerts-note">이 브라우저에서는 시스템 알림을 지원하지 않습니다.</p>
-          )}
-        </div>
       </section>
 
       <section className="phone-alerts-group" aria-labelledby="phone-alerts-quiet-heading">

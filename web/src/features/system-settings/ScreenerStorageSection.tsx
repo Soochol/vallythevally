@@ -15,12 +15,15 @@ import {
 import { usePublicMode } from "../../api/serverMode";
 import { useScreenerStore } from "../../stores/screener";
 import { SpinnerIcon } from "../../ui/icons";
+import { confirmAction } from "../overlay/Confirm";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { showUpdateCommandError, STATUS_POLL_MS, useAutoRetryClock, useStoreStatus, useUpdateRetry } from "../screener/useScreenerStatusHooks";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
 
 const count = (n: number) => n.toLocaleString("ko-KR");
+const FULL_RELOAD_CONFIRM =
+  "모든 종목의 전체 이력을 처음부터 다시 받습니다. 2시간 가까이 걸릴 수 있고, 최근 관측일을 채우는 동안에는 스크리너가 찾지 않습니다. 받는 동안에도 차트는 그대로 쓸 수 있습니다.";
 
 export function ScreenerStorageSection() {
   const statusQuery = useStoreStatus(STATUS_POLL_MS);
@@ -90,6 +93,9 @@ export function ScreenerStorageSection() {
         ? `불일치 지속 ${count(mismatchCount)}종목`
         : null;
 
+  const reloadAll = async () => {
+    if (await confirmAction(FULL_RELOAD_CONFIRM, { action: "전체 다시 받기" })) void start(true).catch(showUpdateCommandError);
+  };
   const showDisabledNotice = !updating && disabledNotice !== null && !(stopped && retry?.kind === "operator");
 
   return (
@@ -125,16 +131,23 @@ export function ScreenerStorageSection() {
             </button>
           ) : null
         ) : (
-          <button
-            type="button"
-            className={`${today || pendingRefetch || missingDay || status.lastDay === null ? "btn-primary" : "btn"} flex-none`}
-            disabled={cannotUpdate}
-            title={refreshTitle}
-            aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined}
-            onClick={() => void start(false).catch(showUpdateCommandError)}
-          >
-            {offline ? "연결 뒤" : "업데이트"}
-          </button>
+          <div className="flex flex-none items-center gap-2">
+            {status.writer === undefined && status.lastDay !== null && (
+              <button type="button" className="btn-ghost" disabled={cannotUpdate} title={refreshTitle} onClick={() => void reloadAll()}>
+                전체 다시 받기…
+              </button>
+            )}
+            <button
+              type="button"
+              className={`${today || pendingRefetch || missingDay || status.lastDay === null ? "btn-primary" : "btn"} flex-none`}
+              disabled={cannotUpdate}
+              title={refreshTitle}
+              aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined}
+              onClick={() => void start(false).catch(showUpdateCommandError)}
+            >
+              {offline ? "연결 뒤" : "업데이트"}
+            </button>
+          </div>
         )}
       </div>
 

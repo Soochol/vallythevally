@@ -3,7 +3,6 @@ export const DATA_CADENCE_SECONDS = {
   heatmapBoard: 30,
   heatmapFlow: 60,
   marketOverview: 60,
-  screener: 30,
   themes: 45,
 } as const;
 

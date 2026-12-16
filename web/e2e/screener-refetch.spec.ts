@@ -3,7 +3,7 @@ import type { ScreenerStatus } from "../src/api/generated/ScreenerStatus";
 import { EMPTY_REFETCH_STATUS } from "../src/lib/screener";
 import { highResult, readyStatus, resultRows } from "./fixtures/screener";
 import { expect, test } from "./screener-harness";
-import { openDataStorageSettings, openScreener, panel, results, rows, runButton, storageSection, systemSettingsDialog, updateBand } from "./screener-page";
+import { openDataStorageSettings, openScreener, panel, results, rows, storageSection, systemSettingsDialog, updateBand, rerun } from "./screener-page";
 
 const SCREEN: Screen = {
   id: "refetch-e2e",
@@ -53,13 +53,10 @@ test("수정주가 감지 시 refetch_started 안내와 Refetch 진행 바가 �
 
   await page.goto("/");
   await openScreener(page);
-  await expect(runButton(page)).toBeEnabled();
 
-  await runButton(page).click();
   await expect(updateBand(page)).toContainText("자동 · 수정 이력 다시 받기");
   await expect(panel(page)).toContainText("수정 이력 업데이트를 자동으로 시작했습니다");
   await expect(panel(page)).not.toContainText("수집 중 자료가 바뀌었습니다");
-  await expect(runButton(page)).toHaveAccessibleName("중지");
 
   phase = "recovered";
   await expect(updateBand(page)).toBeHidden();
@@ -102,7 +99,7 @@ test("재조회 후 불일치 지속 종목은 비차단 Amber 스트립으로 �
   await page.keyboard.press("Escape");
   await expect(systemSettingsDialog(page)).toBeHidden();
 
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page)).toHaveCount(2);
   const strip = results(page).locator("[data-refetch-mismatch]");
   await expect(strip).toBeVisible();
@@ -129,11 +126,11 @@ test("대량 감지로 자동 업데이트가 억제된 경우 UpdateBand와 경
   await openScreener(page);
   await expect(updateBand(page)).toContainText("수정 이력 확인이 필요합니다 (25종목)");
   await expect(updateBand(page)).toContainText("20종목을 넘어 자동 업데이트를 건너뛰었습니다");
-  await expect(runButton(page)).toBeDisabled();
+  await expect(panel(page).getByText("자료가 준비되면 저절로 찾습니다")).toBeVisible();
 
   await updateBand(page).getByRole("button", { name: "지금 업데이트" }).click();
   await expect(updateBand(page)).toBeHidden();
-  await expect(runButton(page)).toBeEnabled();
-  await runButton(page).click();
+  await expect(results(page)).toBeVisible();
+  await rerun(page);
   await expect(rows(page)).toHaveCount(highResult().rows.length);
 });

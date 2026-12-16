@@ -10,7 +10,7 @@ import { type HeatmapTable, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { readyStatus, resultRows, screenerScenario } from "./fixtures/screener";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
-import { panel as screenerPanel, results as screenerResults, rowOf as screenerRowOf, rows as screenerRows, runButton as screenerRunButton } from "./screener-page";
+import { panel as screenerPanel, results as screenerResults, rowOf as screenerRowOf, rows as screenerRows, rerun as rerunScreener } from "./screener-page";
 import { openSystemSettings } from "./system-menu";
 
 const NON_QUOTA_CHANNELS = new Set(["index", "vi", "whales"]);
@@ -176,7 +176,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(watchPanel(page).locator("[data-watch-drop-area]")).toHaveAttribute("data-watch-columns", "4");
 
-  await screenerRunButton(page).click();
+  await rerunScreener(page);
   await expect(screenerRows(page).first()).toBeVisible();
 
   const tabOneExpected = [CODE, ...watchCodes];
@@ -401,7 +401,7 @@ test("키 없는 사용자의 스크리너 결과 60개는 끝까지 스크롤�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => activeHubStockSymbols(hub).has(CODE)).toBe(true);
 
-  await screenerRunButton(page).click();
+  await rerunScreener(page);
   await expect(screenerRows(page).first()).toBeVisible();
   expect(screenerCodes.filter((code) => activeHubStockSymbols(hub).has(code))).toEqual([]);
 
@@ -425,7 +425,7 @@ test("키 사용자의 스크리너 결과 60개는 끝까지 스크롤해도 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
 
-  await screenerRunButton(page).click();
+  await rerunScreener(page);
   await expect(screenerRows(page).first()).toBeVisible();
   await scrollScreenerResultsToEnd(page);
   await expect(screenerRowOf(page, lastCode)).toBeVisible();

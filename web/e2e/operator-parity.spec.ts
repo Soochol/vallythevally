@@ -26,7 +26,7 @@ import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, chartOf, expect, pollSaved, test } from "./harness";
 import { BASE, cellAt, openOrderWindow, status as orderStatus, win as orderWin } from "./order-window";
-import { openScreener, rows as screenerRows, runButton } from "./screener-page";
+import { openScreener, rows as screenerRows, rerun } from "./screener-page";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261118093012" });
@@ -173,7 +173,7 @@ test("스크리너: 저장 조건식 실행 시 결과 행이 표시되고 금�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openScreener(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(screenerRows(page)).toHaveCount(expectedResult.rows.length);
   await expect(screenerRows(page).first()).toBeVisible();
   await assertNoForbiddenCopy(page);

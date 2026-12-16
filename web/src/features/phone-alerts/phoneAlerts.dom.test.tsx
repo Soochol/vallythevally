@@ -13,7 +13,6 @@ import { useServerClock } from "../../api/serverClock";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
-import { ENTRY_ALERT_STORAGE_KEY } from "../screener/entryAlert";
 import {
   ALERT_HISTORY_STORAGE_KEY,
   ALERT_SETTINGS_STORAGE_KEY,
@@ -268,37 +267,6 @@ describe("PhoneAlertsScreen DOM 동작", () => {
     expect(quietRecord).toHaveLength(1);
     expect(quietRecord[0]?.quiet).toBe(true);
     expect(window.localStorage.getItem(ALERT_HISTORY_STORAGE_KEY)).toContain("000660");
-  });
-
-  it("브라우저 알림 권한은 탭 방문만으로 묻지 않고 사용자가 스위치를 누를 때만 요청한다", async () => {
-    let permission: NotificationPermission = "default";
-    const requestPermission = vi.fn(async (): Promise<NotificationPermission> => {
-      permission = "granted";
-      return "granted";
-    });
-    class FakeNotification {
-      static get permission(): NotificationPermission {
-        return permission;
-      }
-      static requestPermission = requestPermission;
-    }
-    vi.stubGlobal("Notification", FakeNotification);
-
-    renderAlertsScreen({ section: "inbox" });
-    expect(requestPermission).toHaveBeenCalledTimes(0);
-
-    fireEvent.click(screen.getByRole("tab", { name: /내 규칙/ }));
-    expect(requestPermission).toHaveBeenCalledTimes(0);
-
-    const browserSwitch = screen.getByRole("switch", { name: "브라우저 알림" });
-    expect(browserSwitch.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(browserSwitch);
-
-    await waitFor(() => {
-      expect(requestPermission).toHaveBeenCalledTimes(1);
-      expect(browserSwitch.getAttribute("aria-checked")).toBe("true");
-    });
-    expect(window.localStorage.getItem(ENTRY_ALERT_STORAGE_KEY)).toContain('"browser":true');
   });
 
   it("100건 이력에서도 VirtualList가 30줄 이하만 그리고 marketSocket 구독은 0이다", () => {

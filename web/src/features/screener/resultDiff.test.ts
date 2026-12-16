@@ -6,6 +6,7 @@ import {
   createResultDiffState,
   earliestEnteredExpiryMs,
   expireResultDiff,
+  formatEntryAnnouncement,
   isDefaultResultSort,
   orderTrackedRows,
   purgeExited,
@@ -25,6 +26,13 @@ function row(symbol: string, name: string, patch: Partial<ScreenerRow> = {}): Sc
 }
 
 describe("resultDiff 상태 전이와 정렬", () => {
+  test("신규 진입 안내 문구는 한 종목이면 이름을, 여럿이면 종목 수를 적는다", () => {
+    const rows = [row("005930", "삼성전자"), row("000660", "SK하이닉스"), row("035420", "NAVER")];
+    expect(formatEntryAnnouncement([])).toBe("");
+    expect(formatEntryAnnouncement(rows.slice(0, 1))).toBe("신규 진입 1종목 · 삼성전자");
+    expect(formatEntryAnnouncement(rows)).toBe("신규 진입 3종목");
+  });
+
   test("첫 실행 기준선은 모든 종목을 정상 상태로 두고 신규·이탈을 0건으로 기록한다", () => {
     const initial = createResultDiffState("screen-1");
     const baseline = applyResultSnapshot(

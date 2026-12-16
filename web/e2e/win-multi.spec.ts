@@ -355,10 +355,6 @@ async function chooseScreen(page: Page, panel: Locator, name: string) {
   await expect(screenChooser(panel)).toHaveText(name);
 }
 
-async function runIn(panel: Locator) {
-  await panel.getByRole("button", { name: "실행", exact: true }).click();
-}
-
 function seedScreenerWindows(scenario: Scenario, windows: LayoutWindow[] = SCREENER_WINDOWS, mode: "dock" | "canvas" = "canvas") {
   const ran: string[] = [];
   scenario.documents.saveScreens({ screens: [SCREEN_A, SCREEN_B], revision: 1 });
@@ -380,7 +376,7 @@ function seedScreenerWindows(scenario: Scenario, windows: LayoutWindow[] = SCREE
   return ran;
 }
 
-test("스크리너 창 둘에서 각자 다른 조건식을 고르고 실행하면 결과가 각자 다르고 창마다 고른 조건식이 저장되며 새로 고쳐도 그대로다", async ({ page, scenario }) => {
+test("스크리너 창 둘에서 각자 다른 조건식을 고르면 저절로 찾아 결과가 각자 다르고 창마다 고른 조건식이 저장되며 새로 고쳐도 그대로다", async ({ page, scenario }) => {
   seedScreenerWindows(scenario);
   await open(page);
   const panels = screenerPanels(page);
@@ -390,8 +386,6 @@ test("스크리너 창 둘에서 각자 다른 조건식을 고르고 실행하�
 
   await chooseScreen(page, panels.nth(1), SCREEN_B.name);
   await expect(screenChooser(panels.nth(0))).toHaveText(SCREEN_A.name);
-  await runIn(panels.nth(0));
-  await runIn(panels.nth(1));
   await expect(screenerRows(panels.nth(0))).toHaveCount(1);
   await expect(screenerRows(panels.nth(1))).toHaveCount(2);
   await expect(screenerRows(panels.nth(0)).first()).toHaveAttribute("data-code", "110030");
@@ -411,7 +405,7 @@ test("둘째 스크리너 창에서 편집 창을 열면 둘째 창의 조건식
   seedScreenerWindows(scenario, [{ id: "screener", link: null, kind: "screener", screen: SCREEN_A.id }, { id: "screener-2", link: null, kind: "screener", screen: SCREEN_B.id }]);
   await open(page);
   const panels = screenerPanels(page);
-  await panels.nth(1).getByRole("button", { name: "편집", exact: true }).click();
+  await panels.nth(1).getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
   await expect(page.getByRole("dialog", { name: "조건 편집 창", exact: true }).getByRole("textbox", { name: "조건식 이름", exact: true })).toHaveValue(SCREEN_B.name);
   await expect(screenChooser(panels.nth(0))).toHaveText(SCREEN_A.name);
 });
@@ -429,6 +423,9 @@ test("Ctrl+Enter는 마지막으로 만진 스크리너 창의 조건식을 실�
   await open(page);
   const panels = screenerPanels(page);
   await chooseScreen(page, panels.nth(1), SCREEN_B.name);
+  await expect(screenerRows(panels.nth(0))).toHaveCount(1);
+  await expect(screenerRows(panels.nth(1))).toHaveCount(2);
+  ran.length = 0;
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => ran).toEqual([SCREEN_B.id]);
   await screenChooser(panels.nth(0)).click();

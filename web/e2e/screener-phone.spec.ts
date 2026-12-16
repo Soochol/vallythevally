@@ -4,7 +4,7 @@ import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import type { Screens } from "../src/api/generated/Screens";
 import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
-import { openScreener, panel, results, rows, runButton, savedTo, screenChooser } from "./screener-page";
+import { openScreener, panel, results, rows, savedTo, screenChooser, rerun, resultSummary } from "./screener-page";
 import { allResult, readyStatus } from "./fixtures/screener";
 import { addCondition, expectSentence, fillNumber, renameScreen, sentenceEditor } from "./sentence-editor";
 
@@ -39,7 +39,7 @@ async function startPhone(scenario: Scenario, page: Page, screens: Screen[]) {
 }
 
 async function editChosen(page: Page, title = "조건식 편집") {
-  await panel(page).getByRole("button", { name: "편집", exact: true }).click();
+  await panel(page).getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
   const dialog = dialogOf(page, title);
   await expect(dialog).toBeVisible();
   return dialog;
@@ -198,13 +198,12 @@ test("휴대폰에서 지우면 다음 조건식을 고르고 지운 식의 초�
 test("휴대폰 머리줄은 실행할 수 있으면 안내가 없고 막히면 그 이유를 보인다", async ({ scenario, screener, page }) => {
   screener.showStatus(readyStatus());
   await startPhone(scenario, page, [screenOf("a", "첫째")]);
-  await expect(runButton(page)).toBeEnabled();
+  await expect(results(page)).toBeVisible();
   await expect(panel(page).getByText("수집합니다")).toHaveCount(0);
 
   screener.showStatus({ ...readyStatus(), lastDay: "2026-11-05", needDay: "2026-11-06" });
   await page.reload();
   await openPhone(page);
-  await expect(runButton(page)).toBeDisabled();
   await expect(panel(page).getByText("자료가 모자라 실행할 수 없습니다", { exact: true })).toBeVisible();
 });
 
@@ -260,7 +259,7 @@ test("휴대폰 대화상자의 조건은 문장 한 줄로 120px 안에 들고 
   await expect(line).toHaveCount(1);
   expect((await line.boundingBox())!.height).toBeLessThanOrEqual(120);
   expect((await dialog.getByRole("button", { name: "조건 1 신고가 기간", exact: true }).boundingBox())!.height).toBe(44);
-  await expect(dialog.getByText("최근 기간은 마지막 봉을 포함한 실제 봉 개수입니다", { exact: false })).toHaveCount(1);
+  await expect(dialog.getByText("1봉은 최신 봉입니다", { exact: false })).toHaveCount(1);
   const name = (await dialog.getByText("이름", { exact: true }).boundingBox())!;
   const field = (await nameField(dialog).boundingBox())!;
   expect(field.y).toBeGreaterThan(name.y + name.height - 1);
@@ -272,8 +271,7 @@ test("휴대폰 결과 줄은 48px 이상이고 실행 버튼에 키 안내가 �
   screener.showStatus(readyStatus());
   screener.showResult(allResult());
   await startPhone(scenario, page, [{ id: "r", name: "결과", markets: [], exclude: [], conditions: [] }]);
-  await expect(runButton(page).locator("kbd")).toBeHidden();
-  await runButton(page).click();
+  await rerun(page);
   await expect(phoneRows(page).first()).toBeVisible();
   expect((await phoneRows(page).first().boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await phoneRows(page).nth(0).getByRole("button").focus();
@@ -309,7 +307,7 @@ test("휴대폰 스크리너 결과는 열을 숨기지 않고 첫 열 고정 �
     ],
   };
   await startPhone(scenario, page, [microScreen]);
-  await runButton(page).click();
+  await rerun(page);
 
   const tableHost = results(page).locator("[data-phone-screener-table='true']");
   await expect(tableHost).toBeVisible();
@@ -373,7 +371,7 @@ test("긴 스크리너 결과는 폰에서 30줄 안쪽으로만 그리고 PC �
   screener.showStatus(readyStatus());
   screener.showResult({ ...base, rows: manyRows });
   await startPhone(scenario, page, [screenOf("many", "긴 결과 식")]);
-  await runButton(page).click();
+  await rerun(page);
 
   const tableHost = results(page).locator("[data-phone-screener-table='true']");
   await expect(tableHost).toBeVisible();
@@ -399,13 +397,15 @@ test("긴 스크리너 결과는 폰에서 30줄 안쪽으로만 그리고 PC �
   await expect(results(page).locator("[data-phone-screener-table='true']")).toHaveCount(0);
 });
 
-test("60행 스크롤 뒤 필터로 2행으로 줄였다가 해제하고 다시 스크롤해도 행이 정상 갱신된다", async ({ scenario, screener, page }) => {
+test("60행 스크롤 뒤 양매수로 2행으로 줄였다가 해제하고 다시 스크롤해도 행이 정상 갱신된다", async ({ scenario, screener, page }) => {
   const base = allResult();
   const manyRows = Array.from({ length: 60 }, (_, index) => ({
     symbol: String(200_000 + index),
     name: `테스트종목 ${index + 1}`,
     close: 50_000 + index * 100,
     changeRate: index < 2 ? 2.5 - index * 0.5 : -0.5 - index * 0.05,
+    programNetMillionWon: index < 2 ? 100 : -100,
+    whaleNetMillionWon: 100,
     matchedDate: base.asOf,
     latestBarDate: base.asOf,
     provisional: false,
@@ -413,10 +413,14 @@ test("60행 스크롤 뒤 필터로 2행으로 줄였다가 해제하고 다시 
   screener.showStatus(readyStatus());
   screener.showResult({ ...base, rows: manyRows });
   await startPhone(scenario, page, [screenOf("many-filter", "필터 스크롤 식")]);
-  await runButton(page).click();
+  await rerun(page);
 
   const tableHost = results(page).locator("[data-phone-screener-table='true']");
-  const risingButton = panel(page).getByRole("button", { name: "상승", exact: true });
+  const toggleBothBuy = async () => {
+    await screenChooser(page).click();
+    await page.getByRole("menuitemcheckbox", { name: "양매수만 보기", exact: true }).click();
+    await page.keyboard.press("Escape");
+  };
   await expect(tableHost).toBeVisible();
   await expect(phoneRows(page).first()).toBeVisible();
 
@@ -427,14 +431,14 @@ test("60행 스크롤 뒤 필터로 2행으로 줄였다가 해제하고 다시 
   });
   await expect(tableHost.locator('tr[data-row="200045"]')).toBeVisible();
 
-  await risingButton.click();
-  await expect(risingButton).toHaveAttribute("aria-pressed", "true");
+  await toggleBothBuy();
+  await expect(resultSummary(page)).toHaveText("2 / 60종목");
   await expect(phoneRows(page)).toHaveCount(2);
   await expect(tableHost.locator('tr[data-row="200000"]')).toBeVisible();
   await expect(tableHost.locator('tr[data-row="200001"]')).toBeVisible();
 
-  await risingButton.click();
-  await expect(risingButton).toHaveAttribute("aria-pressed", "false");
+  await toggleBothBuy();
+  await expect(resultSummary(page)).toHaveText("60종목");
   await expect(tableHost.locator('tr[data-row="200000"]')).toBeVisible();
 
   await tableHost.evaluate((root) => {
@@ -464,7 +468,7 @@ test("휴대폰에서 순위 조건을 더하고 숫자를 바꾸면 저장하�
   await saved;
   await expect(dialog).toBeHidden();
   expect((await stored(scenario)).screens[0]!.conditions).toEqual([{ kind: "rank", by: "gain", within: 100 }]);
-  await runButton(page).click();
+  await rerun(page);
   await expect(phoneRows(page).first()).toBeVisible();
   await expect(results(page).getByRole("columnheader", { name: /상승률 순위/ })).toBeVisible();
   await expect(phoneRows(page).first()).toContainText("2위");

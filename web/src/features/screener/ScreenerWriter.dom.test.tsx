@@ -45,7 +45,7 @@ const BASE_COPY_STATUS: ScreenerStatus = {
   writer: { state: "ready", at: 1_762_420_000 },
 };
 
-function stubApi(getStatus: () => ScreenerStatus, onRun?: () => Response) {
+function stubApi(getStatus: () => ScreenerStatus, onRun: () => Response | Promise<Response> = () => new Promise(() => {})) {
   const updateCalls: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -61,7 +61,7 @@ function stubApi(getStatus: () => ScreenerStatus, onRun?: () => Response) {
         updateCalls.push(url.pathname);
         return new Response("{}", { status: 409 });
       }
-      if ((url.pathname === "/api/screener/run" || url.pathname === "/api/screener/live") && onRun) {
+      if (url.pathname === "/api/screener/run" || url.pathname === "/api/screener/live") {
         return onRun();
       }
       return new Response("{}", { status: 404 });
@@ -93,22 +93,19 @@ resetDomAfterEach();
 
 const writerState = () => document.querySelector("[data-writer-state]");
 
-test("사본 모드에서 자료가 정상이면 수집기 줄이 없고 메뉴에는 네 항목만 있다", async () => {
+test("사본 모드에서 자료가 정상이면 수집기 줄이 없고 이름 메뉴에는 조건식 일만 있다", async () => {
   const updateCalls = stubApi(() => BASE_COPY_STATUS);
   const client = mountPanel();
 
-  const runBtn = await screen.findByRole("button", { name: "실행" });
-  await waitFor(() => expect(runBtn.hasAttribute("disabled")).toBe(false));
+  await screen.findByRole("button", { name: "조건식 고르기" });
+  await waitFor(() => expect(screen.queryByText("자료가 준비되면 저절로 찾습니다")).toBeNull());
   expect(writerState()).toBeNull();
   expect(screen.queryByLabelText("업데이트")).toBeNull();
   expect(screen.queryByRole("button", { name: /^(업데이트|지금 업데이트|처음 받기|취소|다시 시도)$/ })).toBeNull();
 
-  fireEvent.click(screen.getByRole("button", { name: "스크리너 메뉴" }));
-  const menu = await screen.findByRole("menu", { name: "스크리너 메뉴" });
-  expect([...menu.querySelectorAll("[data-menu-label]")].map((label) => label.textContent)).toEqual(["새 종목 알림", "이름 바꾸기", "복제", "지우기"]);
   fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
   const chooser = await screen.findByRole("menu", { name: "조건식 고르기" });
-  expect([...chooser.querySelectorAll("[data-menu-label]")].map((label) => label.textContent)).toEqual(["60일 신고가", "새 조건식"]);
+  expect([...chooser.querySelectorAll("[data-menu-label]")].map((label) => label.textContent)).toEqual(["60일 신고가", "새 조건식", "이름 바꾸기", "복제", "지우기"]);
   expect(updateCalls).toEqual([]);
   client.clear();
 });
@@ -148,10 +145,6 @@ test("사본 모드에서 refetch_required 실패가 나와도 지금 업데이�
       ),
   );
   const client = mountPanel();
-  const runBtn = await screen.findByRole("button", { name: "실행" });
-  await waitFor(() => expect(runBtn.hasAttribute("disabled")).toBe(false));
-  fireEvent.click(runBtn);
-
   await screen.findByText("확정 이력 확인이 필요합니다");
   expect(screen.queryByRole("button", { name: "지금 업데이트" })).toBeNull();
   expect(updateCalls).toEqual([]);

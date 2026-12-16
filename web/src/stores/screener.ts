@@ -1,27 +1,19 @@
 import { create } from "zustand";
-import type { KstDate } from "../api/generated/KstDate";
 import type { Screen } from "../api/generated/Screen";
 import type { ScreenerResult } from "../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
-import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import { runScreen } from "../api/screener";
-import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type MinuteScreenPeriod, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
+import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
 
 interface CompletedRun {
   result: ScreenerResult;
-  storeVersion: number;
 }
 
 export type ScreenRun =
   | { kind: "running"; screen: Screen; key: string; shown: CompletedRun | null }
   | ({ kind: "done"; screen: Screen; key: string } & CompletedRun)
   | { kind: "failed"; screen: Screen; key: string; shown: CompletedRun | null; error: ApiRequestError };
-
-export type Rerun =
-  | { kind: "new_day"; day: KstDate }
-  | { kind: "store_changed" }
-  | { kind: "minute_confirmed"; period: MinuteScreenPeriod; barStart: UnixSeconds };
 
 interface SeenStore {
   contents: string;
@@ -85,13 +77,6 @@ export function shownResult(run: ScreenRun | null): ScreenerResult | null {
   return completedRun(run)?.result ?? null;
 }
 
-export function rerunReason(run: ScreenRun | null, storeVersion: number, status: ScreenerStatus | undefined): Rerun | null {
-  const completed = completedRun(run);
-  if (completed === null || status === undefined) return null;
-  if (status.lastDay !== null && status.lastDay > completed.result.asOf) return { kind: "new_day", day: status.lastDay };
-  return completed.storeVersion === storeVersion ? null : { kind: "store_changed" };
-}
-
 const seenOf = ({ lastDay, fullHistory, unconfirmed, refetch }: ScreenerStatus, updating: boolean): SeenStore => ({
   contents: `${lastDay}|${fullHistory.done}|${fullHistory.total}|${unconfirmed}|${refetch.pendingCount}|${refetch.fullRefetchPending ? 1 : 0}|${refetch.persistentMismatchCount}`,
   updating,
@@ -139,6 +124,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       set((s) => {
         const existing = matching(s.runs[snapshot.id], key);
         if (existing?.kind === "done") return s;
+        if (existing?.kind === "failed") return { autoRerunScreenId: null, autoRerunTarget: null };
         return {
           runs: { ...s.runs, [snapshot.id]: { kind: "running", screen: snapshot, key, shown: completedRun(existing) } },
           autoRerunScreenId: null,
@@ -150,7 +136,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       const snapshot = structuredClone(screen);
       const key = screenKey(snapshot);
       set((s) => ({
-        runs: { ...s.runs, [snapshot.id]: { kind: "done", screen: snapshot, key, result, storeVersion: s.storeVersion } },
+        runs: { ...s.runs, [snapshot.id]: { kind: "done", screen: snapshot, key, result } },
         autoRerunScreenId: s.autoRerunScreenId === snapshot.id ? null : s.autoRerunScreenId,
         autoRerunTarget: s.autoRerunScreenId === snapshot.id ? null : s.autoRerunTarget,
       }));
@@ -181,12 +167,11 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     run: async (screen) => {
       const snapshot = structuredClone(screen);
       const key = screenKey(snapshot);
-      const storeVersion = get().storeVersion;
       const pending: ScreenRun = { kind: "running", screen: snapshot, key, shown: completedRun(matching(get().runs[snapshot.id], key)) };
       set((s) => ({ runs: { ...s.runs, [snapshot.id]: pending }, autoRerunScreenId: null, autoRerunTarget: null }));
       try {
         const result = await runScreen(snapshot);
-        if (get().runs[snapshot.id] === pending) record({ kind: "done", screen: snapshot, key, result, storeVersion });
+        if (get().runs[snapshot.id] === pending) record({ kind: "done", screen: snapshot, key, result });
       } catch (e) {
         const error = asApiError(e);
         if (get().runs[snapshot.id] === pending) {

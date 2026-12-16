@@ -6,7 +6,7 @@ import type { ScreenerLiveRequest } from "../src/api/generated/ScreenerLiveReque
 import { readyStatus, resultRows } from "./fixtures/screener";
 import { addCondition, expandEditor, savedEditor } from "./sentence-editor";
 import { type Scenario, expect, pollSaved, test } from "./screener-harness";
-import { openScreener, panel, results, rowOf, rows, runButton, savedTo } from "./screener-page";
+import { openScreener, panel, results, rowOf, rows, savedTo, rerun } from "./screener-page";
 
 const SCREEN: Screen = {
   id: "live-screen",
@@ -34,14 +34,13 @@ async function setupLive(scenario: Scenario, screener: { showStatus(s: ReturnTyp
   scenario.documents.saveScreens({ screens: [SCREEN], revision: 1 });
   await page.goto("/");
   await openScreener(page);
-  await expect(runButton(page)).toBeEnabled();
+  await expect(results(page)).toBeVisible();
 }
 
 test.describe("장중 자동 갱신", () => {
   test.use({ clockStart: "20261109100000" });
 
-  test("실행 토글은 중지 단추와 상태 글자를 유지하며 nextCheckAt에 따라 자동 갱신하고 중지 시 결과를 유지한다", async ({ scenario, screener, page }) => {
-    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
+  test("화면을 열면 저절로 찾고 nextCheckAt에 따라 갱신하며, 갱신 상태 글자와 중지 단추 없이 Ctrl+Enter를 누르면 바로 다시 찾는다", async ({ scenario, screener, page }) => {
     const requests: ScreenerLiveRequest[] = [];
     const withQuote = (result: ScreenerResult, code: string, close: number, changeRate: number): ScreenerResult => ({
       ...result,
@@ -88,15 +87,13 @@ test.describe("장중 자동 갱신", () => {
       };
     });
 
-    await runButton(page).click();
+    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     await expect(rows(page)).toHaveCount(2);
     await expect(rowOf(page, "110030")).toContainText("50,000");
     await expect(rowOf(page, "110030")).toContainText("+0.50%");
-    await expect(panel(page).getByRole("button", { name: "중지" })).toBeVisible();
-    await expect(panel(page).getByRole("button", { name: "중지" })).toHaveAttribute("aria-pressed", "true");
-    await expect(results(page).locator('[data-live-status="waiting"]')).toHaveText(/^\d+초 전$/);
-    await expect(results(page).locator('[data-live-status="waiting"]')).toHaveAttribute("title", /^자동 갱신 · 자료 따라\(30초\) · 다음 약 \d+초$/);
-    await expect(panel(page).getByRole("button", { name: "중지" }).locator(".animate-spin")).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: "중지" })).toHaveCount(0);
+    await expect(panel(page).getByText(/초 전$|장 마감|일시정지/)).toHaveCount(0);
+    await expect(results(page)).toHaveAttribute("aria-busy", "false");
     expect(requests[0]?.known).toBeNull();
 
     await page.clock.fastForward(32_000);
@@ -111,16 +108,13 @@ test.describe("장중 자동 갱신", () => {
     await expect(rowOf(page, "110030")).toContainText("+4.60%");
     await expect(rowOf(page, "110030")).not.toContainText("50,000");
 
-    await panel(page).getByRole("button", { name: "중지" }).click();
-    await expect(panel(page).getByRole("button", { name: "실행" })).toBeVisible();
+    await rerun(page);
+    await pollSaved(() => requests.length).toBe(4);
+    expect(requests[3]?.known).toBeNull();
     await expect(rows(page)).toHaveCount(3);
-
-    await page.clock.fastForward(65_000);
-    expect(requests.length).toBe(3);
   });
 
   test("탭을 숨기면 자동 갱신 요청을 멈추고 다시 보이면 즉시 한 번 확인한다", async ({ scenario, screener, page }) => {
-    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     let count = 0;
     const baseResult = resultRows([["110030", "가상분할", "당일"]]);
     scenario.on("/api/screener/live", () => {
@@ -135,15 +129,13 @@ test.describe("장중 자동 갱신", () => {
       };
     });
 
-    await runButton(page).click();
+    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     await expect(rows(page)).toHaveCount(1);
-    await expect(results(page).locator('[data-live-status="waiting"]')).toBeVisible();
 
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await expect(results(page).locator('[data-live-status="paused_hidden"]')).toBeVisible();
 
     await page.clock.fastForward(90_000);
     expect(count).toBe(1);
@@ -153,11 +145,9 @@ test.describe("장중 자동 갱신", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await pollSaved(() => count).toBe(2);
-    await expect(results(page).locator('[data-live-status="waiting"]')).toBeVisible();
   });
 
   test("429 retryAt을 받으면 그 시각까지 대기한 뒤 자동 재개한다", async ({ scenario, screener, page }) => {
-    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     let count = 0;
     const baseResult = resultRows([["110030", "가상분할", "당일"]]);
     const retryAtSec = kstSec("2026-11-09T10:01:15");
@@ -197,13 +187,12 @@ test.describe("장중 자동 갱신", () => {
       };
     });
 
-    await runButton(page).click();
+    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     await expect(rows(page)).toHaveCount(1);
 
     await page.clock.fastForward(32_000);
     await pollSaved(() => count).toBe(2);
-    await expect(results(page).locator('[data-live-status="backoff"]')).toHaveText(/^\d+초 뒤 재시도$/);
-    await expect(results(page).locator('[data-live-status="backoff"]')).toHaveAttribute("title", "요청 대기: 요청이 너무 많습니다");
+    await expect(panel(page).getByRole("alert")).toHaveCount(0);
     await expect(rows(page)).toHaveCount(1);
 
     await page.clock.fastForward(20_000);
@@ -211,11 +200,9 @@ test.describe("장중 자동 갱신", () => {
 
     await page.clock.fastForward(26_000);
     await pollSaved(() => count).toBe(3);
-    await expect(results(page).locator('[data-live-status="waiting"]')).toBeVisible();
   });
 
-  test("조건식 편집 중에는 자동 갱신을 일시정지하고 저장하면 새 조건식으로 재개한다", async ({ scenario, screener, page }) => {
-    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
+  test("조건식을 고치는 동안에는 갱신을 멈추고 저장하면 새 조건식으로 다시 찾는다", async ({ scenario, screener, page }) => {
     const requests: ScreenerLiveRequest[] = [];
     const baseResult = resultRows([["110030", "가상분할", "당일"]]);
     scenario.on("/api/screener/live", (request) => {
@@ -230,14 +217,13 @@ test.describe("장중 자동 갱신", () => {
       };
     });
 
-    await runButton(page).click();
+    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     await expect(rows(page)).toHaveCount(1);
     expect(requests.length).toBe(1);
 
     await expandEditor(page);
     const dialog = page.getByRole("dialog", { name: "조건 편집 창" });
     await addCondition(dialog);
-    await expect(panel(page).locator('[data-live-status="paused_dirty"]')).toContainText("편집 중 · 자동 갱신 일시정지");
 
     await page.clock.fastForward(60_000);
     expect(requests.length).toBe(1);
@@ -253,7 +239,6 @@ test.describe("장중 자동 갱신", () => {
   });
 
   test("신규 진입은 배지와 함께 맨 위에 오르고 이탈 종목은 제자리에 흐리게 남아 복귀하거나 이탈 제외로 일괄 제거된다", async ({ scenario, screener, page }) => {
-    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     let call = 0;
     const snap1 = resultRows([["110010", "가상전자", "당일"], ["110020", "가상화학", "당일"]]);
     const snap2 = resultRows([["110010", "가상전자", "당일"], ["110030", "가상분할", "당일"]]);
@@ -273,7 +258,7 @@ test.describe("장중 자동 갱신", () => {
       return { body: { token: "0000000000000004.0000000000000004", cadence: "snapshot", nextCheckAt: kstSec("2026-11-09T10:01:30"), result: snap4 } satisfies ScreenerLive };
     });
 
-    await runButton(page).click();
+    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     await expect(rows(page)).toHaveCount(2);
     await expect(results(page).locator("[data-exited-bar]")).toHaveCount(0);
 
@@ -284,8 +269,8 @@ test.describe("장중 자동 갱신", () => {
     await expect(rows(page).first()).toHaveAttribute("data-diff", "entered");
     await expect(rows(page).first().locator("[data-new-badge]")).toHaveText("신규");
     await expect(results(page).locator('tr[data-code="110020"]')).toHaveAttribute("data-diff", "exited");
-    await expect(results(page).locator("[data-diff-counts]")).toContainText("+1");
-    await expect(results(page).locator("[data-diff-counts]")).toContainText("−1");
+    await expect(panel(page).locator("[data-diff-counts]")).toContainText("+1");
+    await expect(panel(page).locator("[data-diff-counts]")).toContainText("−1");
     await expect(results(page).locator("[data-exited-bar]")).toContainText("이탈 1종목");
 
     await page.clock.fastForward(16_000);
@@ -308,7 +293,6 @@ test.describe("장 마감 뒤 08:00 자동 재개", () => {
   test.use({ clockStart: "20261109075900" });
 
   test("장 마감(nextCheckAt null)에는 정지하고 다음 장 08:00에 자동 재개한다", async ({ scenario, screener, page }) => {
-    await setupLive(scenario, screener, page, "2026-11-09T07:59:00");
     const requests: ScreenerLiveRequest[] = [];
     const baseResult = resultRows([["110030", "가상분할", "당일"]]);
     scenario.on("/api/screener/live", (request) => {
@@ -333,12 +317,9 @@ test.describe("장 마감 뒤 08:00 자동 재개", () => {
       };
     });
 
-    await runButton(page).click();
+    await setupLive(scenario, screener, page, "2026-11-09T07:59:00");
     await expect(rows(page)).toHaveCount(1);
-    await expect(results(page).locator('[data-live-status="closed"]')).toHaveText("장 마감");
-    await expect(results(page).locator('[data-live-status="closed"]')).toHaveAttribute("title", "다음 장 08:00에 자동으로 다시 갱신합니다");
-    await expect(panel(page).getByRole("button", { name: "중지" }).locator(".animate-spin")).toHaveCount(0);
-    await expect(panel(page).getByRole("button", { name: "중지" })).toBeVisible();
+    await expect(results(page)).toHaveAttribute("aria-busy", "false");
 
     await page.clock.fastForward(30_000);
     expect(requests.length).toBe(1);
@@ -346,6 +327,5 @@ test.describe("장 마감 뒤 08:00 자동 재개", () => {
     await page.clock.fastForward(35_000);
     await pollSaved(() => requests.length).toBe(2);
     expect(requests[1]?.known).toBeNull();
-    await expect(results(page).locator('[data-live-status="waiting"]')).toBeVisible();
   });
 });

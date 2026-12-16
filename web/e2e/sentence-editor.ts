@@ -11,16 +11,18 @@ export async function setNumber(scope: Locator, name: string, value: string) {
 
 export async function renameScreen(scope: Locator, name: string) {
   const page = scope.page();
+  const editing = await editorWindow(page).count() > 0;
   await screenAction(scope, "이름 바꾸기");
   const popup = page.getByRole("dialog", { name: "조건식 이름 바꾸기", exact: true });
   await popup.getByRole("textbox", { name: "조건식 이름", exact: true }).fill(name);
   await popup.getByRole("button", { name: "적용", exact: true }).click();
   await expect(popup).toBeHidden();
+  if (editing) await expandEditor(page);
 }
 
 export async function screenAction(scope: Locator, action: string) {
-  await scope.getByRole("button", { name: "스크리너 메뉴", exact: true }).click();
-  await scope.page().getByRole("menu", { name: "스크리너 메뉴", exact: true }).getByRole("menuitem", { name: action, exact: true }).click();
+  await scope.getByRole("button", { name: "조건식 고르기", exact: true }).click();
+  await scope.page().getByRole("menu", { name: "조건식 고르기", exact: true }).getByRole("menuitem", { name: action, exact: true }).click();
 }
 
 export async function addCondition(scope: Locator, label = "신고가") {
@@ -43,9 +45,9 @@ export async function chooseKind(scope: Locator, line: number, choice: string | 
   await expect(popup).toBeHidden();
 }
 
-export async function toggleExclude(scope: Locator, group: "종류" | "상태", name: string) {
-  await scope.getByRole("button", { name: `${group} 제외 추가`, exact: true }).click();
-  await scope.page().getByRole("menu", { name: `${group} 제외 추가`, exact: true }).getByRole("menuitemcheckbox", { name, exact: true }).click();
+export async function toggleExclude(scope: Locator, name: string) {
+  await scope.getByRole("button", { name: "제외 추가", exact: true }).click();
+  await scope.page().getByRole("menu", { name: "제외 추가", exact: true }).getByRole("menuitemcheckbox", { name, exact: true }).click();
   await scope.page().keyboard.press("Escape");
 }
 
@@ -69,7 +71,7 @@ export async function fillNumber(trigger: Locator, value: string) {
 
 export async function expandEditor(page: Page) {
   const fields = sentenceEditor(page).getByRole("group", { name: "문장형 조건식", exact: true });
-  if (await fields.count() === 0) await sentenceEditor(page).getByRole("button", { name: "편집", exact: true }).click();
+  if (await fields.count() === 0) await sentenceEditor(page).getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
   await expect(fields).toBeVisible();
 }
 
@@ -98,8 +100,8 @@ export async function expectSentences(scope: Locator, expected: readonly string[
   await expect.poll(() => lines.evaluateAll((items) => items.map((item) => {
     const errors = [...item.querySelectorAll('[role="alert"]')];
     if (errors.length) return errors.map((e) => e.textContent).join("");
-    return [...(item.querySelector(".sentence-condition")?.children ?? [])].map((part) => part.textContent?.trim() ?? "").filter(Boolean).join(" ").replace(/^그리고/, "").trim();
-  }))).toEqual(expected.map((text) => text.replace(/^그리고/, "").trim()));
+    return [...(item.querySelector(".sentence-condition")?.children ?? [])].map((part) => part.textContent?.trim() ?? "").filter(Boolean).join(" ");
+  }))).toEqual(expected);
 }
 
 export async function expectSentence(scope: Locator, line: number, expected: string) {

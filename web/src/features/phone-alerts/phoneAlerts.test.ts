@@ -258,13 +258,13 @@ describe("스크리너 실행 차분 (diffScreenerRuns)과 상태 판정", () =>
       [SAMPLE_SCREEN.id]: { kind: "running", screen: SAMPLE_SCREEN, key, shown: null },
     };
     const firstDone: Readonly<Record<string, ScreenRun>> = {
-      [SAMPLE_SCREEN.id]: { kind: "done", screen: SAMPLE_SCREEN, key, result: firstResult, storeVersion: 0 },
+      [SAMPLE_SCREEN.id]: { kind: "done", screen: SAMPLE_SCREEN, key, result: firstResult },
     };
     const sameRefDone: Readonly<Record<string, ScreenRun>> = {
-      [SAMPLE_SCREEN.id]: { kind: "done", screen: SAMPLE_SCREEN, key, result: firstResult, storeVersion: 1 },
+      [SAMPLE_SCREEN.id]: { kind: "done", screen: SAMPLE_SCREEN, key, result: firstResult },
     };
     const secondDone: Readonly<Record<string, ScreenRun>> = {
-      [SAMPLE_SCREEN.id]: { kind: "done", screen: SAMPLE_SCREEN, key, result: secondResult, storeVersion: 1 },
+      [SAMPLE_SCREEN.id]: { kind: "done", screen: SAMPLE_SCREEN, key, result: secondResult },
     };
     const changedKeyScreen: Screen = { ...SAMPLE_SCREEN, name: "다른 조건식", markets: ["kospi"] };
     const changedKeyDone: Readonly<Record<string, ScreenRun>> = {
@@ -273,7 +273,6 @@ describe("스크리너 실행 차분 (diffScreenerRuns)과 상태 판정", () =>
         screen: changedKeyScreen,
         key: screenKey(changedKeyScreen),
         result: secondResult,
-        storeVersion: 1,
       },
     };
 

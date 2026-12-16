@@ -100,34 +100,10 @@ test.describe("모바일 알림 탭 (세로)", () => {
     expect(askCount).toBe(0);
   });
 
-  test("내 규칙에서 조건식 알림 토글·브라우저 알림 권한 요청·조용한 시간이 동작하고 새로고침 뒤에도 유지된다", async ({
+  test("내 규칙에서 조건식 알림 토글·조용한 시간이 동작하고 새로고침 뒤에도 유지된다", async ({
     page,
     scenario,
   }) => {
-    await page.addInitScript(() => {
-      let count = 0;
-      let perm: NotificationPermission = "default";
-      Object.defineProperty(window, "__notifRequestCount", {
-        configurable: true,
-        get: () => count,
-      });
-      class SpyNotification {
-        static get permission(): NotificationPermission {
-          return perm;
-        }
-        static async requestPermission(): Promise<NotificationPermission> {
-          count += 1;
-          perm = "granted";
-          return perm;
-        }
-      }
-      Object.defineProperty(window, "Notification", {
-        configurable: true,
-        writable: true,
-        value: SpyNotification,
-      });
-    });
-
     scenario.documents.saveScreens({ screens: [LIVE_SCREEN, SECOND_SCREEN], revision: 1 });
 
     await page.goto("/?tab=alerts&section=rules");
@@ -140,22 +116,6 @@ test.describe("모바일 알림 탭 (세로)", () => {
     await expect(screenToggle).toHaveAttribute("aria-checked", "true");
     await screenToggle.click();
     await expect(screenToggle).toHaveAttribute("aria-checked", "false");
-
-    const beforeAsk = await page.evaluate(() => {
-      const value: unknown = Object.getOwnPropertyDescriptor(window, "__notifRequestCount")?.get?.();
-      return typeof value === "number" ? value : -1;
-    });
-    expect(beforeAsk).toBe(0);
-
-    const browserToggle = pane.getByRole("switch", { name: "브라우저 알림" });
-    await browserToggle.click();
-    await expect(browserToggle).toHaveAttribute("aria-checked", "true");
-
-    const afterAsk = await page.evaluate(() => {
-      const value: unknown = Object.getOwnPropertyDescriptor(window, "__notifRequestCount")?.get?.();
-      return typeof value === "number" ? value : -1;
-    });
-    expect(afterAsk).toBe(1);
 
     const quietToggle = pane.getByRole("switch", { name: "조용한 시간" });
     await quietToggle.click();
@@ -236,9 +196,6 @@ test.describe("모바일 알림 탭 실시간 진입 흐름", () => {
     await openPhoneMoreItem(page, "스크리너");
     const screenerAside = page.locator("aside[aria-label='스크리너']");
     await expect(screenerAside).toBeVisible();
-    const runBtn = screenerAside.getByRole("button", { name: "실행", exact: true });
-    await expect(runBtn).toBeEnabled();
-    await runBtn.click();
 
     await pollSaved(() => requests.length).toBe(1);
 

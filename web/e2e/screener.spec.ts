@@ -8,7 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import { openPhoneMoreItem } from "./phone";
 import { windowHeader } from "./harness";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
-import { editor, excludedLine, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, runButton, savedTo, screenChooser, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { editor, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, savedTo, screenChooser, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish, rerun, resultSummary } from "./screener-page";
 
 const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
@@ -30,7 +30,7 @@ async function runSeededScreen(scenario: Scenario, page: Page, openPanel: (page:
   await expect(screenChooser(page)).toHaveText(SCREEN_NAME);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
   await waitForUpdateToFinish(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page)).toHaveCount(4);
 }
 
@@ -87,24 +87,23 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await addCondition(dialog);
     await fillNumber(dialog.getByRole("button", { name: "조건 1 신고가 기간" }), "60");
     await fillNumber(dialog.getByRole("button", { name: "조건 1 최근 기간" }), "20");
-    await toggleExclude(dialog, "종류", "ETF");
-    for (const label of ["ETN", "인프라", "뮤추얼펀드"]) await toggleExclude(dialog, "종류", label);
+    await toggleExclude(dialog, "ETF");
+    for (const label of ["ETN", "인프라", "뮤추얼펀드"]) await toggleExclude(dialog, label);
     const saved = savedTo(page, "/api/screens");
     await dialog.getByRole("button", { name: "저장" }).click();
     await saved;
     await savedEditor(dialog);
     await expect(screenChooser(page)).toHaveText(SCREEN_NAME);
     expect(scenario.documents.screens().screens[0]!.exclude).toEqual(["etf", "etn", "infrastructure", "mutual_fund"]);
-    await expectSentences(panel(page), ["신고가 일봉 최근 20일 이내에 고가가 60일 최고인 봉이 있다"]);
+    await expectSentences(panel(page), ["신고가 일봉 최근 20봉 이내에 고가가 60일 최고인 봉이 있다"]);
     await expect(panel(page).getByText("ETF", { exact: true })).toBeVisible();
     for (const label of ["ETN", "인프라", "뮤추얼펀드"]) await expect(panel(page).getByText(label, { exact: true })).toBeVisible();
     await expect(panel(page).locator("[data-screen-summary]")).toHaveCount(0);
   });
 
   await test.step("실행", async () => {
-    await runButton(page).click();
-    await expect(results(page)).toContainText("4종목 11-06(금)");
-    await expect(results(page)).toContainText("대상 9종목 · 빠짐: 상장 기간 부족 1 · 이력 덜 참 0");
+    await rerun(page);
+    await expect(resultSummary(page)).toHaveText("4종목");
     await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "현재가", "등락률"]);
     await expectRows(page, [
       ["110030", "가상분할"],
@@ -155,33 +154,29 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await openScreener(page);
     await expect(updateBand(page)).toContainText("자료가 모자랍니다");
     await expect(updateBand(page)).toContainText("11-06(금)까지 있습니다. 실행하려면 11-09(월) 자료가 있어야 합니다. 당일 봉은 20:00 뒤에 받습니다.");
-    await expect(runButton(page)).toBeDisabled();
-    await expect(panel(page).getByText("자료 상태를 확인한 뒤 실행하세요")).toBeVisible();
+    await expect(panel(page).getByText("자료가 준비되면 저절로 찾습니다")).toBeVisible();
     await expect(panel(page).getByText("새 자료가 필요합니다")).toBeVisible();
 
     await updateBand(page).getByRole("button", { name: "업데이트" }).click();
     await waitForUpdateToFinish(page);
     await page.reload();
     await openScreener(page);
-    await runButton(page).click();
-    await expect(results(page)).toContainText("4종목 11-09(월)");
+    await rerun(page);
+    await expect(resultSummary(page)).toHaveText("4종목");
   });
 
   await test.step("조건식을 고치면 고친 조건으로 실행된다", async () => {
     await expandEditor(page);
     const dialog = editor(page, "조건식 편집");
     await renameScreen(dialog, EDITED_NAME);
-    await toggleExclude(dialog, "상태", "거래정지");
+    await toggleExclude(dialog, "거래정지");
+    screener.showResult(resultRows([["110030", "가상분할", "당일"], ["110035", "가상전자우", "당일"], ["110050", "가상관리", "10-19"]], { asOf: "2026-11-09", universe: 8, excluded: { listedTooShort: 1, historyShort: 0, unconfirmed: 0 } }));
     const saved = savedTo(page, "/api/screens");
     await dialog.getByRole("button", { name: "저장" }).click();
     await saved;
     await savedEditor(dialog);
     await expect(screenChooser(page)).toHaveText(EDITED_NAME);
-    await expect(panel(page).getByText("실행하면 결과가 여기에 나옵니다")).toBeVisible();
-    screener.showResult(resultRows([["110030", "가상분할", "당일"], ["110035", "가상전자우", "당일"], ["110050", "가상관리", "10-19"]], { asOf: "2026-11-09", universe: 8, excluded: { listedTooShort: 1, historyShort: 0, unconfirmed: 0 } }));
-    await runButton(page).click();
-    await expect(results(page)).toContainText("3종목 11-09(월)");
-    await expect(results(page)).toContainText("대상 8종목");
+    await expect(resultSummary(page)).toHaveText("3종목");
     await expectRows(page, [
       ["110030", "가상분할"],
       ["110035", "가상전자우"],
@@ -239,7 +234,7 @@ test("시가총액 줄이나 줄마다 다른 봉 주기가 든 조건식도 편
     await expectKind(dialog, 2, "market_cap");
     await expect(dialog.getByRole("combobox", { name: "조건 2 봉 주기" })).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "조건 2 최소" })).toHaveText("3000");
-    await expectSentence(dialog, 2, "그리고 시가총액 3000억 원 이상이다");
+    await expectSentence(dialog, 2, "시가총액 3000억 원 이상이다");
     await renameAndSave(dialog, "시가총액 섞임 바꿈");
   });
 
@@ -247,7 +242,7 @@ test("시가총액 줄이나 줄마다 다른 봉 주기가 든 조건식도 편
     const dialog = await edit(mixed.name);
     await expect(dialog.getByRole("combobox", { name: "조건 1 봉 주기" })).toHaveAttribute("data-value", "D");
     await expect(dialog.getByRole("combobox", { name: "조건 2 봉 주기" })).toHaveAttribute("data-value", "W");
-    await expectSentence(dialog, 2, "그리고 신고가 주봉 최근 1주 이내에 종가가 52주 최고인 봉이 있다");
+    await expectSentence(dialog, 2, "신고가 주봉 최근 1봉 이내에 종가가 52주 최고인 봉이 있다");
     await expect(dialog.getByRole("group", { name: "대상 시장" }).getByRole("button", { name: "코스닥" })).toHaveAttribute("aria-pressed", "true");
     await expect(dialog.getByRole("group", { name: "대상 시장" }).getByRole("button", { name: "코스피" })).toHaveAttribute("aria-pressed", "false");
     await renameAndSave(dialog, "주봉 섞임 바꿈");
@@ -258,7 +253,7 @@ test("시가총액 줄이나 줄마다 다른 봉 주기가 든 조건식도 편
     await expectKind(dialog, 1, "traded_value_high");
     await expect(dialog.getByRole("button", { name: "조건 1 신고거래대금 기간" })).toHaveText("60");
     await expect(dialog.getByRole("button", { name: "조건 1 최근 기간" })).toHaveText("1");
-    await expectSentence(dialog, 1, "신고거래대금 일봉 최근 1일 이내에 거래대금이 60일 최고인 봉이 있다");
+    await expectSentence(dialog, 1, "신고거래대금 일봉 최근 1봉 이내에 거래대금이 60일 최고인 봉이 있다");
     await renameAndSave(dialog, "신고거래대금 바꿈");
   });
 
@@ -283,7 +278,7 @@ test("패널 머리는 줄마다 그 줄의 봉 주기로 조건을 풀고, 시�
   const selectedMarkets = markets.locator('button[aria-pressed="true"]');
   const exclusions = panel(page).getByRole("button", { name: / 제외 해제$/ });
   await expect(screenChooser(page)).toHaveText(mixed.name);
-  await expectSentences(panel(page), ["신고가 주봉 최근 1주 이내에 종가가 52주 최고인 봉이 있다", "그리고 신고거래량 일봉 최근 5일 이내에 거래량이 60일 최고인 봉이 있다"]);
+  await expectSentences(panel(page), ["신고가 주봉 최근 1봉 이내에 종가가 52주 최고인 봉이 있다", "신고거래량 일봉 최근 5봉 이내에 거래량이 60일 최고인 봉이 있다"]);
   await expect(selectedMarkets).toHaveText(["코스닥"]);
   await expect(exclusions).toHaveText(["ETF", "관리종목"]);
   await expect(markets.getByRole("button", { name: "코스닥", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -293,7 +288,8 @@ test("패널 머리는 줄마다 그 줄의 봉 주기로 조건을 풀고, 시�
   await screenChooser(page).click();
   await expect(page.getByRole("menu", { name: "조건식 고르기" }).getByRole("menuitemradio")).toHaveText([mixed.name, plain.name]);
   await page.getByRole("menuitemradio", { name: plain.name, exact: true }).click();
-  await expectSentences(panel(page), ["신고가 월봉 최근 1개월 이내에 고가가 12개월 최고인 봉이 있다"]);
+  await expandEditor(page);
+  await expectSentences(panel(page), ["신고가 월봉 최근 1봉 이내에 고가가 12개월 최고인 봉이 있다"]);
   await expect(markets.getByText("두 시장 모두", { exact: true })).toBeVisible();
   await expect(selectedMarkets).toHaveCount(0);
   await expect(exclusions).toHaveCount(0);
@@ -359,15 +355,13 @@ test("최근 관측일 수집 중 실행을 막고 이력 이어 받기 취소�
   screener.cancelTo(partial);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
   await expect(updateBand(page)).toContainText("최근 관측일 채우기");
-  await expect(runButton(page)).toBeDisabled();
-  await expect(panel(page).getByText("자료 상태를 확인한 뒤 실행하세요")).toBeVisible();
+  await expect(panel(page).getByText("자료가 준비되면 저절로 찾습니다")).toBeVisible();
 
+  screener.showResult(resultRows([], { universe: 10, excluded: { listedTooShort: 6, historyShort: 2, unconfirmed: 0 } }));
   screener.showStatus({ ...partial, update: { phase: "backfill", done: 2, total: 10, error: null, full: false, origin: "manual" } });
   await expect(updateBand(page)).toContainText("과거 이력 이어 받기");
   await updateBand(page).getByRole("button", { name: "취소" }).click();
-  screener.showResult(resultRows([], { universe: 10, excluded: { listedTooShort: 6, historyShort: 2, unconfirmed: 0 } }));
-  await runButton(page).click();
-  await expect(excludedLine(page)).toHaveText(/^대상 10종목 · 빠짐: 상장 기간 부족 6 · 이력 덜 참 [1-4]$/);
+  await expect(resultSummary(page)).toHaveText("0종목");
   await expect(updateBand(page)).toBeHidden();
   await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
   await openDataStorageSettings(page);
@@ -380,8 +374,6 @@ test("최근 관측일 수집 중 실행을 막고 이력 이어 받기 취소�
   await expect(storageSection(page)).toContainText("전체 10종목 완료");
   await page.keyboard.press("Escape");
   await expect(systemSettingsDialog(page)).toBeHidden();
-  await results(page).getByRole("button", { name: "새 자료로 다시 실행" }).click();
-  await expect(excludedLine(page)).toHaveText("대상 10종목 · 빠짐: 상장 기간 부족 6 · 이력 덜 참 0");
   await expectRows(page, [
     ["110060", "가상200"],
     ["110010", "가상전자"],
@@ -413,16 +405,7 @@ test.describe("서버와 시계가 어긋난 브라우저", () => {
   const retryButton = (page: Page) => panel(page).getByRole("alert").getByRole("button", { name: "다시 시도" });
   const stopped = (retryAt: number): ScreenerStatus => ({ ...emptyStatus(), update: { phase: "recent", done: 0, total: 10, full: false, origin: "manual", error: { ...runError("키움에 연결하지 못했습니다", "kiwoom_unreachable").error, retryAt } } });
 
-  async function expectFullReload(page: Page, check: (item: Locator) => Promise<void>) {
-    const toggle = panel(page).getByRole("button", { name: "스크리너 메뉴" });
-    const menu = page.getByRole("menu", { name: "스크리너 메뉴" });
-    await toggle.click();
-    await check(menu.getByRole("menuitem", { name: /^전체 다시 받기/ }));
-    await toggle.click();
-    await expect(menu).toBeHidden();
-  }
-
-  test("서버가 안내한 재시도 시각까지 브라우저 시계가 앞서거나 뒤처져도 다시 시도와 전체 다시 받기를 막는다", async ({ scenario, screener, page, browser }) => {
+  test("서버가 안내한 재시도 시각까지 브라우저 시계가 앞서거나 뒤처져도 다시 시도를 막는다", async ({ scenario, screener, page, browser }) => {
     const ahead = page;
     const retryAt = Math.floor(scenario.now / 1000) + 30;
     screener.updateTo(stopped(retryAt));
@@ -441,7 +424,6 @@ test.describe("서버와 시계가 어긋난 브라우저", () => {
       await expect(retryButton(p)).toBeDisabled();
       await expect(retryButton(p)).toContainText(opensFrom);
       await expect(panel(p).getByRole("alert")).not.toContainText("다시 시도할 수 있습니다");
-      await expectFullReload(p, async item => { await expect(item).toBeDisabled(); await expect(item).toContainText(opensFrom); });
     }
     await ahead.clock.setSystemTime(scenario.now);
     const answered = ahead.waitForResponse(response => new URL(response.url()).pathname === "/api/symbols");
@@ -455,7 +437,6 @@ test.describe("서버와 시계가 어긋난 브라우저", () => {
       await p.clock.fastForward(12_000);
       await expect(retryButton(p)).toBeEnabled();
       await expect(panel(p).getByRole("alert")).toContainText("다시 시도하면 남은 것만 받습니다.");
-      await expectFullReload(p, async item => { await expect(item).toBeEnabled(); await expect(item).toHaveText("전체 다시 받기…"); });
     }
     screener.updateTo(readyStatus());
     const requested = ahead.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === "/api/screener/update");
@@ -479,7 +460,6 @@ test.describe("서버와 시계가 어긋난 브라우저", () => {
     await openScreener(page);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await expect(retryButton(page)).toBeDisabled();
-    await expectFullReload(page, async item => { await expect(item).toBeDisabled(); await expect(item).toContainText(`${kstClock(retryAt + 1)}부터`); });
     await page.clock.fastForward(20_000);
     const delivered = page.waitForResponse(response => new URL(response.url()).pathname === "/api/bars");
     held.reply({ body: oldBars });
@@ -487,7 +467,6 @@ test.describe("서버와 시계가 어긋난 브라우저", () => {
     await expect(retryButton(page)).toBeDisabled();
     await page.clock.fastForward(12_000);
     await expect(retryButton(page)).toBeEnabled();
-    await expectFullReload(page, async item => { await expect(item).toBeEnabled(); await expect(item).toHaveText("전체 다시 받기…"); });
   });
 });
 
@@ -594,7 +573,7 @@ test("연동 색이 꺼진 스크리너 창에서 줄 클릭과 방향키는 차
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const initialChart = await cell(page).getAttribute("aria-label");
   await openScreener(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page)).toHaveCount(3);
 
   await rows(page).nth(0).getByRole("button").click();
@@ -623,7 +602,7 @@ test("아래로 스크롤한 뒤 ↑로 위 줄을 고르면 고른 줄의 위�
 
   await page.goto("/");
   await openScreener(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page).first()).toBeVisible();
 
   await results(page).locator("table").evaluate((table) => {
@@ -649,7 +628,19 @@ test("아래로 스크롤한 뒤 ↑로 위 줄을 고르면 고른 줄의 위�
   expect(gap).toBeGreaterThanOrEqual(-0.5);
 });
 
-test("결과 목록을 아래로 스크롤해도 개수 줄과 결과 내 검색 입력이 그대로 보인다", async ({ scenario, screener, page }) => {
+test("전체 다시 받기는 시스템 설정의 일봉 저장소에서 확인을 거쳐 시작한다", async ({ scenario, screener, page }) => {
+  scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.updateTo(readyStatus());
+  await page.goto("/");
+  await openDataStorageSettings(page);
+  await storageSection(page).getByRole("button", { name: "전체 다시 받기…", exact: true }).click();
+  const requested = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/screener/update");
+  await page.getByRole("button", { name: "전체 다시 받기", exact: true }).click();
+  expect((await requested).postDataJSON()).toEqual({ full: true });
+});
+
+test("결과 목록을 아래로 스크롤해도 종목 수 줄이 그대로 보이고 날짜·검색·상승은 없다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1280, height: 520 });
   scenario.documents.saveScreens({
     revision: 1,
@@ -661,18 +652,21 @@ test("결과 목록을 아래로 스크롤해도 개수 줄과 결과 내 검색
 
   await page.goto("/");
   await openScreener(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page).first()).toBeVisible();
 
-  const search = results(page).getByRole("searchbox", { name: "결과 내 검색" });
-  const beforeTop = (await search.boundingBox())!.y;
+  const summary = resultSummary(page);
+  await expect(summary).toHaveText("40종목");
+  await expect(results(page).getByRole("searchbox")).toHaveCount(0);
+  await expect(results(page).getByRole("button", { name: "상승", exact: true })).toHaveCount(0);
+  const beforeTop = (await summary.boundingBox())!.y;
 
   await results(page).locator("[data-screener-scroll]").evaluate((box) => {
     box.scrollTop = box.scrollHeight;
   });
 
-  await expect(search).toBeVisible();
-  expect((await search.boundingBox())!.y).toBeCloseTo(beforeTop, 1);
+  await expect(summary).toBeVisible();
+  expect((await summary.boundingBox())!.y).toBeCloseTo(beforeTop, 1);
 });
 
 test("사본 모드에서 결과가 없으면 수집기 상태를 단추 없이 목록 자리에 보이고 정상이면 아무 줄도 없다", async ({ scenario, screener, page }) => {
@@ -696,7 +690,7 @@ test("사본 모드에서 결과가 없으면 수집기 상태를 단추 없이 
   screener.showStatus({ ...readyStatus(), writer: { state: "ready", at: 1_762_420_000 } });
   await page.reload();
   await openScreener(page);
-  await expect(runButton(page)).toBeEnabled();
+  await expect(results(page)).toBeVisible();
   await expect(writer).toHaveCount(0);
   await expect(updateBand(page)).toHaveCount(0);
 });
@@ -715,16 +709,10 @@ for (const { state, label } of WRITER_STATES) {
     screener.showResult(highResult());
     await page.goto("/");
     await openScreener(page);
-    await runButton(page).click();
+    await rerun(page);
     await expect(rows(page)).toHaveCount(4);
-    const writer = results(page).locator("[data-writer-state]");
+    const writer = panel(page).locator("[data-writer-state]");
     await expect(writer).toHaveCount(0);
-    const infoButton = results(page).getByRole("button", { name: "수집 시각과 제외 내역", exact: true });
-    const infoPopover = results(page).getByLabel("결과 자료", { exact: true });
-    await infoButton.click();
-    await expect(infoPopover).toContainText(/수집기 확인 \d{2}:\d{2}/);
-    await page.keyboard.press("Escape");
-    await expect(infoPopover).toBeHidden();
     const before = (await rows(page).first().boundingBox())!.y;
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await panel(page).screenshot({ path: info.outputPath("ready.png") });
 
@@ -733,8 +721,6 @@ for (const { state, label } of WRITER_STATES) {
     await expect(writer).toHaveText(label);
     await expect(writer).toHaveAttribute("title", /까지 받음 · .+ 확인$/);
     expect((await rows(page).first().boundingBox())!.y).toBe(before);
-    await infoButton.click();
-    await expect(infoPopover).toContainText(`${label} · `);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await panel(page).screenshot({ path: info.outputPath(`${state}.png`) });
   });
 }
@@ -766,7 +752,7 @@ test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순�
     await dialog.getByRole("button", { name: "조건 추가", exact: true }).click();
     const popup = page.getByRole("dialog", { name: "조건 추가", exact: true });
     await expect(popup.getByRole("group").first()).toHaveAccessibleName("순위");
-    await expect(popup.getByRole("group").first().getByRole("button")).toHaveText(["거래대금 순위", "거래량 순위", "상승률 순위", "하락률 순위"]);
+    await expect(popup.getByRole("group").first().getByRole("button").locator("span:first-child")).toHaveText(["거래대금 순위", "거래량 순위", "상승률 순위", "하락률 순위"]);
     await popup.getByRole("textbox", { name: "조건 종류 검색", exact: true }).fill("거래대금");
     await expect(popup.getByRole("group").first()).toHaveAccessibleName("순위");
     await popup.getByRole("group").first().getByRole("button", { name: "거래대금 순위", exact: true }).click();
@@ -791,7 +777,6 @@ test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순�
   await test.step("0을 넣으면 줄 아래에 오류가 보이고 실행되지 않으며 고치면 풀린다", async () => {
     await fillNumber(dialog.getByRole("button", { name: "조건 1 순위", exact: true }), "0");
     await expect(dialog.getByRole("alert")).toHaveText("순위: 1 이상의 정수를 넣으세요");
-    await expect(runButton(page)).toBeDisabled();
     await expect(dialog.getByText("조건식의 잘못된 값을 고쳐 주세요")).toBeVisible();
     await fillNumber(dialog.getByRole("button", { name: "조건 1 순위", exact: true }), "20");
     await expect(dialog.getByRole("alert")).toHaveCount(0);
@@ -804,9 +789,8 @@ test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순�
     await savedEditor(dialog);
     expect(scenario.documents.screens().screens[0]!.conditions).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
     await page.getByRole("button", { name: "스크리너 크게 보기" }).click();
-    await runButton(page).click();
     await expect(rows(page)).toHaveCount(4);
-    expect(sentConditions).toEqual([[{ kind: "rank", by: "traded_value", within: 20 }]]);
+    expect(sentConditions.at(-1)).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
     await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "현재가", "등락률", "거래대금 순위"]);
     await expect(rows(page).nth(0).locator("td").last()).toHaveText("3위");
     await expect(rows(page).nth(1).locator("td").last()).toHaveText("1위");
