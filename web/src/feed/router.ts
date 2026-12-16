@@ -45,6 +45,7 @@ interface EventKinds<Event> {
   rejected(event: Event): boolean;
   data(event: Event): boolean;
   again(event: Event, lost: ReportedLoss, nowMs: number): readonly Event[];
+  gapAfterSwitch?(shown: Event | null, next: Event, openedAtMs: number): Event | null;
 }
 
 interface Tap<Event> {
@@ -106,12 +107,26 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     }
   };
 
+  const openedAtMs = deps.now();
+  let lastShown: Event | null = null;
+  let justSwitched = false;
+
+  const show = (event: Event): void => {
+    if (kinds.data(event)) {
+      const gap = justSwitched ? (kinds.gapAfterSwitch?.(lastShown, event, openedAtMs) ?? null) : null;
+      justSwitched = false;
+      lastShown = event;
+      if (gap !== null) o.handler(gap);
+    }
+    o.handler(event);
+  };
+
   const deliver = (event: Event): void => {
     if (kinds.subscribed(event) && delivered) {
       const again = kinds.again(event, { down: reportedDown, rejected: reportedRejected }, deps.now());
       reportedDown = false;
       reportedRejected = false;
-      for (const next of again) o.handler(next);
+      for (const next of again) show(next);
       return;
     }
     if (kinds.subscribed(event)) {
@@ -124,7 +139,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
       reportedRejected = true;
     }
     tap?.event(event);
-    o.handler(event);
+    show(event);
   };
 
   const cancelPending = (): void => {
@@ -180,6 +195,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     if (handoverTimer !== null) deps.clearTimer(handoverTimer);
     handoverTimer = null;
     const previous = active;
+    justSwitched = true;
     active = next;
     pending = null;
     previous.stop();
@@ -249,6 +265,18 @@ const feedKinds: EventKinds<FeedEvent> = {
   },
 };
 
+const barTimeOf = (event: SubEvent | null): number | null => {
+  switch (event?.type) {
+    case "bar":
+    case "confirmed":
+      return event.bar.t;
+    case "subscribed":
+      return event.current?.t ?? null;
+    default:
+      return null;
+  }
+};
+
 const barKinds: EventKinds<SubEvent> = {
   subscribed: (event) => event.type === "subscribed",
   link: () => false,
@@ -259,6 +287,13 @@ const barKinds: EventKinds<SubEvent> = {
     if (event.type !== "subscribed") return [];
     if (lost.rejected || lost.down) return [event];
     return event.current !== null ? [{ type: "bar", sub: event.sub, seq: event.seq, bar: event.current }] : [];
+  },
+  gapAfterSwitch: (shown, next, openedAtMs) => {
+    const shownAt = barTimeOf(shown);
+    const nextAt = barTimeOf(next);
+    if (nextAt === null) return null;
+    const continues = shownAt === null ? nextAt * 1000 <= openedAtMs : shownAt === nextAt;
+    return continues ? null : { type: "resync" };
   },
 };
 
@@ -327,7 +362,7 @@ export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: P
   return {
     handles: () => true,
     subscribe: (key, sub, handler) =>
-      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), handover: "data", direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, handler }),
+      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), handover: "data", direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, keepHidden: keptWhileHidden("bars"), handler }),
   };
 }
 

@@ -519,6 +519,20 @@ describe("직결 라우터(분봉)", () => {
     expect(r.fallbackBars[0]!.stopped).toBe(true);
   });
 
+  test.each([
+    ["다른 구간이면 다시 받으라고 알린 뒤 봉을 보낸다", 180_000, ["subscribed", "resync", "bar"]],
+    ["같은 구간이면 봉만 잇는다", 120_000, ["subscribed", "bar"]],
+  ] as const)("갈아탄 뒤 첫 봉이 마지막으로 보낸 봉과 %s", (_label, startMs, expected) => {
+    const r = rig();
+    const route = directBarRoute(r.engine, r.fallbackBar, () => Promise.resolve({} as never), r.clock.deps);
+    const got: SubEvent[] = [];
+    route.subscribe(key("1m"), "b1", (event) => got.push(event));
+    r.fallbackBars[0]!.handler({ type: "subscribed", sub: "b1", seq: 1, current: bar(120, 7) });
+    r.presence.set(["005930"]);
+    r.engineSubs[0]!.handler({ type: "frame", stream: BARS, frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "bars", data: { coveredFromMs: startMs, bars: [{ startMs, open: 7, high: 9, low: 7, close: 9, volume: 2 }] } } } });
+    expect(got.map((event) => event.type)).toEqual(expected);
+  });
+
   test("대체가 realtime_limit로 거절한 뒤 직결이 봉 프레임 없이 subscribed만 보내면 2초를 기다리지 않고 바로 갈아타고 subscribed를 전달한다", () => {
     for (const period of ["1m", "D"] as const) {
       const r = rig();

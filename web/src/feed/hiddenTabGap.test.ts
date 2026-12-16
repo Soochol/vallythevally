@@ -6,6 +6,8 @@ import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { TradePrint } from "../api/generated/contract/TradePrint";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
+import type { BarsPage } from "../api/generated/BarsPage";
+import { BarFeed, displayBars, type History } from "../chart/barFeed";
 import { ChartMicroFeeds } from "../chart/microFeeds";
 import type { IndicatorLayer } from "../chart/indicators/layer";
 import { MicroIndicatorController } from "../chart/indicators/microFamily";
@@ -24,7 +26,7 @@ import { hubFeedRoute } from "./hubRoutes";
 import { createFeedLossGate, recordFeedGap, type FeedLossDeps } from "./lossGate";
 import type { FeedRequest, MarketSocketLike } from "./marketSocket";
 import { type HubEvent, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, type StreamId, type StreamRef, TAB_HEARTBEAT_MS, TAB_SILENCE_MS, type WorkerMessage, streamId } from "./protocol";
-import { directFeedRoute, directQuoteSource } from "./router";
+import { directBarRoute, directFeedRoute, directQuoteSource } from "./router";
 import { SeatWants, WANT_DEBOUNCE_MS, WANT_PRIORITY } from "./seats";
 
 const START = Date.parse("2026-12-15T13:06:00+09:00");
@@ -617,6 +619,11 @@ function createDirectRig() {
     lossDeps,
     wantCommands,
     hasSeat: (symbol: string) => directSeats.has(symbol),
+    giveSeats: (symbols: readonly string[]) => {
+      directSeats = new Set(symbols);
+      feed.setSeats(directSeats, true);
+      for (const listener of [...seatListeners]) listener();
+    },
     now: () => now,
     setHidden: (next: boolean) => {
       hidden = next;
@@ -704,6 +711,80 @@ describe("직결 경로 가린 탭 자리 유지와 반납", () => {
     expect(r.hasSeat(SYMBOL)).toBe(true);
     expect(r.hasSeat(OTHER_SYMBOL)).toBe(true);
     expect(r.hasSeat("035420")).toBe(true);
+  });
+});
+
+async function directMinuteCharts(chartCount: number) {
+  const r = createDirectRig();
+  const traded: Bar[] = [];
+  let price = 70_000;
+  let latestPages = 0;
+  const trade = () => {
+    const t = Math.floor(r.now() / 60_000) * 60;
+    const last = traded.at(-1);
+    price += 1;
+    if (last?.t === t) traded[traded.length - 1] = { ...last, h: price, c: price, v: last.v + 1 };
+    else traded.push({ t, o: price, h: price, l: price, c: price, v: 1 });
+    if (r.hasSeat(SYMBOL)) r.pushMarket([{ type: "trades", symbol: SYMBOL, venue: "combined", prints: [{ atMs: r.now(), price, quantity: 1, side: "buy", venue: "krx" }] }]);
+  };
+  const past = async (q: { readonly limit?: number }): Promise<BarsPage> => {
+    if (q.limit !== 1) latestPages += 1;
+    return { symbol: SYMBOL, venue: "combined", period: "1m", bars: traded.slice(0, -1), current: traded.at(-1) ?? null, nextBefore: null, seq: null };
+  };
+  trade();
+  const route = directBarRoute(r.engine, { handles: () => true, subscribe: () => () => {} }, past, r.routerDeps);
+  const shown: History[] = [];
+  for (let chart = 0; chart < chartCount; chart++) {
+    const keep = (history: History) => void (shown[chart] = history);
+    const feed = new BarFeed(
+      past,
+      { reset: keep, prepended: keep, live: keep, confirmed: keep, failed: () => {}, olderFailed: () => {}, subError: () => {} },
+      { subscribe: (key, handler) => route.subscribe(key, `c${chart}`, handler) },
+    );
+    feed.open({ symbol: SYMBOL, venue: "combined", period: "1m" });
+  }
+  await settle();
+  const run = async (seconds: number) => {
+    for (let second = 0; second < seconds; second++) {
+      r.advance(1000);
+      trade();
+      await settle();
+    }
+  };
+  return {
+    rig: r,
+    run,
+    latestPages: () => latestPages,
+    expectNoMissingBars: () => {
+      for (const history of shown) expect(displayBars(history).map((bar) => bar.t)).toEqual(traded.map((bar) => bar.t));
+    },
+  };
+}
+
+describe("직결 분봉 차트의 빈 구간", () => {
+  test("60초 넘게 가려도 자리를 지켜 돌아왔을 때 빠진 봉도 다시 받기도 없다", async () => {
+    const c = await directMinuteCharts(1);
+    await c.run(10);
+    c.rig.setHidden(true);
+    await c.run(HIDDEN_RELEASE_MS / 1000 + 70);
+    expect(c.rig.hasSeat(SYMBOL)).toBe(true);
+    c.rig.setHidden(false);
+    await c.run(5);
+    c.expectNoMissingBars();
+    expect(c.latestPages()).toBe(1);
+  });
+
+  test("직결 자리를 잃은 동안 분이 바뀌면 되찾은 뒤 차트마다 한 번만 다시 받아 빠진 봉을 채운다", async () => {
+    const charts = 3;
+    const c = await directMinuteCharts(charts);
+    await c.run(10);
+    expect(c.latestPages()).toBe(charts);
+    c.rig.giveSeats([]);
+    await c.run(130);
+    c.rig.giveSeats([SYMBOL]);
+    await c.run(10);
+    c.expectNoMissingBars();
+    expect(c.latestPages()).toBe(charts * 2);
   });
 });
 

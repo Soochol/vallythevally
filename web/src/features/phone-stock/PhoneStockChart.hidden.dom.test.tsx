@@ -538,7 +538,7 @@ afterEach(() => {
 });
 
 describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
-  test("1분봉 미세지표가 켜진 상태에서 50초 가렸다 복귀하면 봉 구독은 끊겼다가 재조회로 복구되고 누적 피드와 지표값은 무효화 없이 보존된다", async () => {
+  test("1분봉 미세지표가 켜진 상태에서 50초 가렸다 복귀하면 봉 구독은 이어지고 봉을 한 번 재조회하며 누적 피드와 지표값은 무효화 없이 보존된다", async () => {
     const fetches = stubChartFetches();
     const harness = setupChartHub();
 
@@ -606,8 +606,8 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
       });
     });
 
-    expect(harness.subscribedChannels.has("bars")).toBe(false);
-    expect(harness.unsubscribeCounts.get("bars")).toBe(1);
+    expect(harness.subscribedChannels.has("bars")).toBe(true);
+    expect(harness.unsubscribeCounts.get("bars") ?? 0).toBe(0);
     expect(harness.subscribedChannels.has("trades")).toBe(true);
     expect(harness.subscribedChannels.has("program")).toBe(true);
     expect(harness.subscribedChannels.has("brokers")).toBe(true);
@@ -636,7 +636,7 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
     expect(legendText).toContain("125.0%");
   });
 
-  test("비배경 bars·micro 구독은 가린 탭 5초 유예 후 닫히고 복귀 시 게이트 전환에 맞는 재조회 신호를 돌려준다", () => {
+  test("비배경 micro 구독은 가린 탭 5초 유예 후 닫히고 bars는 이어지며 복귀 시 게이트 전환에 맞는 재조회 신호를 돌려준다", () => {
     const openCounts = new Map<string, number>();
     const closeCounts = new Map<string, number>();
     const liveKinds = new Set<string>();
@@ -669,8 +669,8 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
     expect(liveKinds.has("micro")).toBe(true);
 
     expect(gated.setGate({ active: true, live: false })).toBe("none");
-    expect(liveKinds.has(`bars:${SYMBOL}`)).toBe(false);
-    expect(closeCounts.get(`bars:${SYMBOL}`)).toBe(1);
+    expect(liveKinds.has(`bars:${SYMBOL}`)).toBe(true);
+    expect(closeCounts.get(`bars:${SYMBOL}`) ?? 0).toBe(0);
     expect(liveKinds.has("micro")).toBe(false);
     expect(closeCounts.get("micro")).toBe(1);
     expect(liveKinds.has("trades")).toBe(true);
@@ -679,7 +679,7 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
 
     expect(gated.setGate({ active: true, live: true })).toBe("live");
     expect(liveKinds.has(`bars:${SYMBOL}`)).toBe(true);
-    expect(openCounts.get(`bars:${SYMBOL}`)).toBe(2);
+    expect(openCounts.get(`bars:${SYMBOL}`)).toBe(1);
     expect(liveKinds.has("micro")).toBe(true);
     expect(openCounts.get("micro")).toBe(2);
     expect(openCounts.get("trades")).toBe(1);
@@ -699,7 +699,7 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
     expect(liveKinds.has("trades")).toBe(true);
     expect(liveKinds.has("program")).toBe(true);
     expect(liveKinds.has("brokers")).toBe(true);
-    expect(liveKinds.has(`bars:${SYMBOL}`)).toBe(false);
+    expect(liveKinds.has(`bars:${SYMBOL}`)).toBe(true);
     expect(liveKinds.has("micro")).toBe(false);
 
     expect(gated.setGate({ active: true, live: true })).toBe("active");

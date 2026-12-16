@@ -227,7 +227,7 @@ test("폰 단축키(KeyI·KeyL·주기)와 정규 딥링크 venue가 폰 고유 
   expect(scenario.documents.layout().windows).toEqual(pcBefore.windows);
 });
 
-test("화면이 숨겨진 뒤 5초가 지나면 차트와 호가 구독이 모두 0이 되고 복귀하면 다시 잇는다", async ({ page, scenario }) => {
+test("화면이 숨겨진 뒤 5초가 지나면 호가 구독은 0이 되고 차트 구독은 이어지며 복귀하면 호가를 다시 잇는다", async ({ page, scenario }) => {
   await page.clock.install({ time: Date.parse("2026-11-09T10:30:00+09:00") });
   await page.goto(`/?screen=stock&code=${CODE}&section=book`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
@@ -241,7 +241,7 @@ test("화면이 숨겨진 뒤 5초가 지나면 차트와 호가 구독이 모�
   await page.clock.fastForward(5_100);
 
   await pollSaved(() => activeFeedCount(scenario, "book")).toBe(0);
-  await pollSaved(() => scenario.live.subscriptions().length).toBe(0);
+  expect(scenario.live.subscriptions().length).toBeGreaterThan(0);
 
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });

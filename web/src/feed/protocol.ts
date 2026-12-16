@@ -59,6 +59,6 @@ export const TICKET_WAIT_MS = 10_000;
 export const RECENT_PRINTS = 500;
 export const RECENT_PROGRAM_ROWS = 500;
 
-export const BACKGROUND_CHANNELS: ReadonlySet<string> = new Set<FeedChannel>(["trades", "program", "brokers"]);
+export const BACKGROUND_CHANNELS: ReadonlySet<string> = new Set<FeedChannel>(["trades", "program", "brokers", "bars"]);
 
 export const keptWhileHidden = (channel: string): boolean => BACKGROUND_CHANNELS.has(channel);
