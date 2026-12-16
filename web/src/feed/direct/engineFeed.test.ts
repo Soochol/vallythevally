@@ -216,10 +216,11 @@ describe("엔진 피드", () => {
     await flush();
     feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN + 20_000, 120)] }]);
     feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN + 60_000, 121)] }]);
-    expect(events.map((event) => event.type)).toEqual(["subscribed", "bar", "confirmed", "bar"]);
-    expect(events[0]).toMatchObject({ current: { t: MIN / 1000, o: 100, h: 110, l: 95, c: 105, v: 1_000 } });
-    expect(events[1]).toMatchObject({ bar: { h: 120, c: 120, v: 1_003 } });
-    expect(events[2]).toMatchObject({ bar: { t: MIN / 1000, h: 120 } });
+    expect(events.map((event) => event.type)).toEqual(["subscribed", "bar", "bar", "confirmed", "bar"]);
+    expect(events[0]).toMatchObject({ current: null });
+    expect(events[1]).toMatchObject({ bar: { t: MIN / 1000, o: 100, h: 110, l: 95, c: 105, v: 1_000 } });
+    expect(events[2]).toMatchObject({ bar: { h: 120, c: 120, v: 1_003 } });
+    expect(events[3]).toMatchObject({ bar: { t: MIN / 1000, h: 120 } });
   });
 
   test("같은 종목 분봉을 두 곳이 구독해도 지난 자료는 한 번만 부른다", async () => {
