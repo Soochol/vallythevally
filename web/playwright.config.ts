@@ -15,6 +15,7 @@ const BROKER_SPECS = [
   "**/inline-symbol-input.spec.ts",
   "**/journal-page.spec.ts",
   "**/journal-public.spec.ts",
+  "**/krx-only-opening.spec.ts",
   "**/ladder-follows-density.spec.ts",
   "**/limit-rows.spec.ts",
   "**/multi-broker-order-capabilities.spec.ts",

@@ -493,3 +493,35 @@ test("같은 날 더 이른 스냅샷이 와도 더 최신 마감 호가 캐시�
   expect(keepClosingDepth(newer, older)).toBe(newer);
   expect(shownOf(krxOnlyBook(older, newer, null, at("16:30:00"))).depthAt).toBe(at("15:29:58"));
 });
+
+const receivedAt = (clock: string, bookTime: string | null): BookState => acceptSnapshot(EMPTY_BOOK, { ...snapshot, bookTime }, at(clock), at(clock));
+const isBlank = (state: BookState): boolean => {
+  const { asks, bids, totalAsk, totalBid } = shownOf(state);
+  return asks.length === 0 && bids.length === 0 && totalAsk === 0 && totalBid === 0;
+};
+
+test.each(["15:30:00", "08:30:00", null])("08:37에 받은 호가 시각 %s 호가는 마감 호가로 남기지 않고 KRX 전용 종목에서 비운다", (bookTime) => {
+  const yesterday = receivedAt("08:37:00", bookTime);
+  expect(keepClosingDepth(null, yesterday)).toBeNull();
+  for (const now of [at("08:37:00"), at("08:50:00"), at("09:00:00"), at("15:40:00")]) expect(isBlank(krxOnlyBook(yesterday, null, null, now))).toBe(true);
+  expect(needsClosingDepth(yesterday, null, at("15:40:00"))).toBe(true);
+});
+
+test("전날 호가를 받은 뒤 빈 실시간 호가가 와도 전날 호가를 되살리거나 다음 호가의 빈 단을 채우는 데 쓰지 않는다", () => {
+  const yesterday = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: fullFrame().asks.flatMap((level) => (level ? [{ price: level.price, quantity: level.qty }] : [])), bookTime: "15:30:00" }, at("08:37:00"));
+  const emptied = acceptLive(yesterday, { ...fullFrame(), asks: [], bids: [], t: at("08:50:01") });
+  expect(isBlank(krxOnlyBook(emptied, null, null, at("08:50:01")))).toBe(true);
+  expect(shownOf(acceptLive(emptied, { ...withHole(fullFrame(), "asks", 3), t: at("08:50:02") })).asks).toHaveLength(9);
+});
+
+test("KRX 전용 종목의 실시간 호가는 08:49:00부터 보인다", () => {
+  const early = depthAt(at("08:48:59"));
+  const opening = depthAt(at("08:49:00"));
+  expect(isBlank(krxOnlyBook(early, null, null, at("08:49:30")))).toBe(true);
+  expect(krxOnlyBook(opening, null, null, at("08:49:30"))).toBe(opening);
+});
+
+test.each([["08:49:31", "08:49:30"], ["09:00:05", "15:30:00"]])("%s에 받은 호가 시각 %s 호가는 받은 그대로 보인다", (clock, bookTime) => {
+  const received = receivedAt(clock, bookTime);
+  expect(krxOnlyBook(received, null, null, at(clock))).toBe(received);
+});
