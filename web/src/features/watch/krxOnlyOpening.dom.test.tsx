@@ -33,7 +33,7 @@ async function openRow(clock: string, { kind = "etf", nxtEnabled = false, closed
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse(`2026-11-27T${clock}+09:00`));
   useServerClock.setState({ serverTimeOrigin: null });
-  useServerModeStore.setState({ kind: "public", marketClosedToday: closedToday });
+  useServerModeStore.setState({ kind: "local", marketClosedToday: closedToday });
   stubFetch(({ pathname }) =>
     pathname === "/api/quotes"
       ? { body: [{ symbol: CODE, price: 35_400, change: 400, changeRate: 1.14, volume: 2_500_000, tradedMillionWon: 88_500, t: YESTERDAY_CLOSE, source: "polled", venue: "combined" }] }

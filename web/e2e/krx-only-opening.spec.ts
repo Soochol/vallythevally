@@ -1,5 +1,5 @@
 import { kstMs, test } from "./fixtures/direct-app";
-import { captureOpening, DAY_MS, expectBlankLadders, expectBlankPriceCells, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade, todayStamp } from "./fixtures/krx-only-opening";
+import { captureOpening, DAY_MS, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade, todayStamp } from "./fixtures/krx-only-opening";
 import { expect } from "./harness";
 
 const minutes = (count: number): number => count * 60_000;
@@ -111,11 +111,13 @@ test.describe("장전에서 정규장까지", () => {
     await expectBlankPriceCells(app);
     sendBook(app, "08:55:00", 35_700, 35_700);
     await expectPriceCells(app, { price: "35,700*", change: "+300", changeRate: "+0.85%" });
+    await expectDayPrices(app, "-", "-");
     await captureOpening(app, "flow-0855");
 
     await page.clock.fastForward(minutes(5) + 3_000);
     sendTrade(app, "09:00:03", 35_650, 5_000);
     await expectPriceCells(app, { price: "35,650", change: "+250", changeRate: "+0.71%" });
+    await expectDayPrices(app, "35,650", "35,050");
     await captureOpening(app, "flow-0900");
   });
 
@@ -123,6 +125,7 @@ test.describe("장전에서 정규장까지", () => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, { nxtEnabled: true });
     await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
     await expectFilledLadders(app, 35_405, 35_400);
+    await expectDayPrices(app, "35,400", "35,050");
     await captureOpening(app, "nxt-0837");
   });
 });

@@ -140,7 +140,19 @@ export async function expectPriceCells(app: OpeningApp, cells: { readonly price:
 
 export const expectBlankPriceCells = (app: OpeningApp): Promise<void> => expectPriceCells(app, { price: "—", change: "—", changeRate: "—" });
 
+export async function expectDayPrices(app: OpeningApp, head: string, open: string): Promise<void> {
+  await expect(app.book.getByTestId("market-symbol-price")).toHaveText(head);
+  for (const window of [app.book, app.order]) {
+    const info = (label: string): Locator => window.locator(`[data-testid="ladder-info"][data-label="${label}"] b`);
+    await expect(info("시가")).toHaveText(open);
+    await expect(info("기준가")).toHaveText("35,000");
+    await expect(info("거래량")).toHaveText("250만");
+    await expect(info("거래대금")).toHaveText("885억");
+  }
+}
+
 export async function expectBlankLadders(app: OpeningApp): Promise<void> {
+  await expectDayPrices(app, "-", "-");
   for (const ladder of ladders(app)) {
     await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
     await expect(ladder.locator(".mw-lr[data-price]")).toHaveCount(0);

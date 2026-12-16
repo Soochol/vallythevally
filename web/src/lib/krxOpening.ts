@@ -19,6 +19,8 @@ export const openingAuctionAt = (now: UnixSeconds): UnixSeconds => kstDayStart(n
 
 export const regularOpenAt = (now: UnixSeconds): UnixSeconds => kstDayStart(now) + REGULAR_OPEN_SECOND;
 
+export const isBeforeRegularOpen = (now: UnixSeconds, closedToday: boolean | undefined): boolean => isTradingSession(now, closedToday) && now < regularOpenAt(now);
+
 export function isOpeningAuction(now: UnixSeconds): boolean {
   const second = secondOfKstDay(now);
   return second >= OPENING_AUCTION_READY_SECOND && second < REGULAR_OPEN_SECOND;
