@@ -217,13 +217,16 @@ test("우클릭 메뉴의 종목코드 복사는 코드를 클립보드에 넣�
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("086520");
 });
 
-test("우클릭의 열기·비교·맨 위로·복사와 키보드·끌기를 지원한다", async ({ scenario, page }) => {
+test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지원한다", async ({ scenario, page }) => {
   await seed(scenario);
   await page.goto("/");
   await expect(row(page, "086520")).toContainText("에코프로");
-  await action(page, "005930", "이 칸에 열기");
-  await expect(cell(page)).toHaveAttribute("aria-label", /삼성전자/);
-  await action(page, "086520", "비교에 추가");
+  await row(page, "086520").locator("[data-main]").click({ button: "right" });
+  const rowMenu = page.getByRole("menu", { name: /행 동작$/ });
+  await expect(rowMenu.getByRole("menuitem").first()).toHaveText(/^맨 위로/);
+  await expect(rowMenu.getByRole("menuitem", { name: /^(이 칸에 열기|비교에 추가)/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await row(page, "086520").locator("[data-main]").press("Shift+Enter");
   await expect(page.getByRole("status").getByText("비교에 추가했습니다: 에코프로")).toBeVisible();
   await pollSaved(async () => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).compare).toEqual(["086520"]);
   await action(page, "086520", "맨 위로");

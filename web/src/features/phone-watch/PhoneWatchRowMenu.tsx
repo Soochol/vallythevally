@@ -5,7 +5,7 @@ import { MAX_WATCH_GROUPS, type Transfer, type WatchRowRef } from "../../lib/wat
 import { quoteBook } from "../../stores/realtime";
 import { type PhoneShellTab, useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { ArrowIcon, BellIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
+import { ArrowIcon, BellIcon, ChartIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
 import { symbolRowMenuItems } from "../list/symbolRowMenu";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type PhoneStockContext, usePhoneShellStore } from "../phone-shell";
@@ -138,10 +138,10 @@ export function PhoneWatchRowMenu({
   const remove = (wholeList = false) => removePhoneWatchRow(list, row, name, wholeList);
 
   const actionItems = (): MenuItem[] => {
-    const common = symbolRowMenuItems({ name, code, onOpen: openStock, onCompare: openStock });
+    const common = symbolRowMenuItems({ name, code });
     return [
       common.heading,
-      common.open,
+      { kind: "action", label: "이 칸에 열기", icon: <ChartIcon />, hint: "↵", onSelect: openStock },
       { kind: "action", label: "알림 걸기", icon: <BellIcon size={16} />, onSelect: openAlert },
       { kind: "separator" },
       { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, disabled: index <= 0, onSelect: top },

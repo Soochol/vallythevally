@@ -220,8 +220,6 @@ export const WatchRow = memo(WatchRowFrame);
 interface WatchRowMenuProps {
   list: Watchlist;
   menu: WatchRowMenuState;
-  sender: WindowId | null;
-  selection: RowPreviewStore;
   root: RefObject<HTMLElement | null>;
   focusTarget: RefObject<HTMLElement | null>;
   onMoved(row: WatchRowRef): void;
@@ -230,11 +228,9 @@ interface WatchRowMenuProps {
   onClose(restoreFocus: boolean): void;
 }
 
-export function WatchRowMenu({ list, menu, sender, selection, root, focusTarget, onMoved, onNaming, onChangeKind, onClose }: WatchRowMenuProps) {
+export function WatchRowMenu({ list, menu, root, focusTarget, onMoved, onNaming, onChangeKind, onClose }: WatchRowMenuProps) {
   const { row, name } = menu;
   const { code } = row;
-  const key = rowKey(row);
-  const info = useSymbolInfo(code).data;
   const lists = useWatchlistStore((s) => s.lists);
   const others = lists.filter((l) => l.id !== list.id);
   const [transferTarget, setTransferTarget] = useState<{ listId: string; how: Transfer } | null>(null);
@@ -264,26 +260,12 @@ export function WatchRowMenu({ list, menu, sender, selection, root, focusTarget,
   const index = section.indexOf(code);
   const grouped = list.groups.length > 1;
   const multiMembership = list.groups.filter((g) => g.symbols.includes(code)).length > 1;
-  const openInCell = () => {
-    const layoutStore = useLayoutStore.getState();
-    const senderWindow = sender === null ? undefined : layoutStore.layout.windows.find((w) => w.id === sender);
-    const cellId = useSelectionStore.getState().activeCell;
-    const { notice } = senderWindow && senderWindow.link === null
-      ? layoutStore.setSymbol(cellId, info ?? { code })
-      : layoutStore.sendSymbol(sender, cellId, info ?? { code });
-    if (senderWindow && senderWindow.link === null) selection.set(key);
-    if (notice) useSelectionStore.getState().showToast(notice);
-  };
-  const compare = () => compareWatchSymbol(code, name);
   const top = () => moveWatchRowToTop(list.id, row, onMoved);
   const remove = (wholeList = false) => removeWatchRow(list, row, name, wholeList);
   const actionItems = (): MenuItem[] => {
-    const common = symbolRowMenuItems({ name, code, onOpen: openInCell, onCompare: compare });
+    const common = symbolRowMenuItems({ name, code });
     return [
       common.heading,
-      common.open,
-      common.compare,
-      { kind: "separator" },
       { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: "Alt+Home", disabled: index <= 0, onSelect: top },
       { kind: "action", label: "그룹에 추가", icon: <PlusIcon />, keepOpen: true, onSelect: () => onChangeKind("addGroup") },
       { kind: "action", label: "그룹으로 옮기기", icon: <ListIcon />, keepOpen: true, onSelect: () => onChangeKind("group") },

@@ -587,7 +587,7 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
 
   await rowOf(page, "005930").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "삼성전자 행 동작" });
-  await expect(menu.getByRole("menuitem", { name: "이 칸에 열기" })).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^종목코드 복사/]);
   await expect(menu.getByRole("menuitem", { name: /관심종목에 넣기/ })).toContainText("반도체");
   await menu.getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
 

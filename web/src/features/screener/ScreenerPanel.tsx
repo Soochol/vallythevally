@@ -37,7 +37,7 @@ import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../stat
 import { CHANGED, ChangedBadge } from "./ChangedBadge";
 import { entryAlertsOn, installScreenerEntrySoundPrimer, useEntryAlertToggle } from "./entryAlert";
 import { LiveControl } from "./LiveControl";
-import { dropPendingOpen, type MinuteOpenSync, openResult, openResultInCell, pendingResultCode } from "./resultActions";
+import { dropPendingOpen, type MinuteOpenSync, openResult, pendingResultCode } from "./resultActions";
 import { type ResultTableDiff, useResultDiff } from "./resultDiff";
 import { nextResult, resultKeyAction } from "./results";
 import type { KeyboardFocusRequest } from "./ResultTable";
@@ -231,10 +231,6 @@ export function ScreenerPanel({
     setKeyboardFocus((previous) => ({ code, seq: (previous?.seq ?? 0) + 1 }));
     void openResult(queryClient, code, id, minuteSyncFor(code));
   }, [onOpenStock, filteredRows, queryClient, id, unlinked, minuteSyncFor]);
-  const openInCell = useCallback((code: SymbolCode) => {
-    if (unlinked) setLocalSelected(code);
-    void openResultInCell(queryClient, code, id, minuteSyncFor(code));
-  }, [queryClient, id, unlinked, minuteSyncFor]);
   const { refresh: refreshStatus } = useUpdateCommands();
   const live = useScreenerLive({
     screen,
@@ -349,7 +345,6 @@ export function ScreenerPanel({
               selected={active}
               keyboardFocus={keyboardFocus}
               onSelect={select}
-              onOpenInCell={openInCell}
             />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">

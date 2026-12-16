@@ -775,8 +775,6 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
         <WatchRowMenu
           list={list}
           menu={menu}
-          sender={sender}
-          selection={selection}
           root={scroller}
           focusTarget={menuFocusRef}
           onMoved={setFocusRow}

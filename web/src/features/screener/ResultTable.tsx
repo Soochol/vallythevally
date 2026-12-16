@@ -219,7 +219,6 @@ interface Props {
   onPurgeExited?(): void;
   onSort(sort: ResultSort): void;
   onSelect(code: SymbolCode): void;
-  onOpenInCell(code: SymbolCode): void;
 }
 
 export const ResultTable = memo(function ResultTable({
@@ -236,7 +235,6 @@ export const ResultTable = memo(function ResultTable({
   onPurgeExited,
   onSort,
   onSelect,
-  onOpenInCell,
 }: Props) {
   const table = useRef<HTMLTableElement>(null);
   const menuFocusRef = useRef<HTMLElement | null>(null);
@@ -576,7 +574,7 @@ export const ResultTable = memo(function ResultTable({
       {bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
     </tbody>
   </table>
-  {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} focusTarget={menuFocusRef} onOpen={() => onOpenInCell(menu.code)}
+  {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} focusTarget={menuFocusRef}
     onWatchlists={() => setMenu({ ...menu, kind: "watchlists" })}
     onBack={() => setMenu({ ...menu, kind: "actions" })}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}

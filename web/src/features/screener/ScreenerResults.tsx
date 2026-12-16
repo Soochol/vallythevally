@@ -87,7 +87,6 @@ export interface ScreenerTableSlotProps {
   readonly onPurgeExited: () => void;
   readonly onSort: (sort: ResultSort) => void;
   readonly onSelect: (code: SymbolCode) => void;
-  readonly onOpenInCell: (code: SymbolCode) => void;
 }
 
 export interface ResultsProps {
@@ -111,7 +110,6 @@ export interface ResultsProps {
   selected: SymbolCode | null;
   keyboardFocus: KeyboardFocusRequest | null;
   onSelect(code: SymbolCode): void;
-  onOpenInCell(code: SymbolCode): void;
 }
 
 function useMinuteConfirmRerun(result: ScreenerResult | null, mode: MinuteBarMode): Rerun | null {
@@ -150,7 +148,6 @@ export function Results({
   selected,
   keyboardFocus,
   onSelect,
-  onOpenInCell,
 }: ResultsProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const { start } = useUpdateCommands();
@@ -272,7 +269,6 @@ export function Results({
         selected={selected}
         keyboardFocus={keyboardFocus}
         onSelect={onSelect}
-        onOpenInCell={onOpenInCell}
       />
     </>
   );
@@ -456,7 +452,6 @@ function ResultList({
   selected,
   keyboardFocus,
   onSelect,
-  onOpenInCell,
 }: ResultListProps) {
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
@@ -512,7 +507,6 @@ function ResultList({
     onPurgeExited,
     onSort: setSort,
     onSelect,
-    onOpenInCell,
   };
 
   return (

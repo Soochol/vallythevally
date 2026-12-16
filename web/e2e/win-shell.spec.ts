@@ -28,12 +28,12 @@ async function boxOf(locator: Locator): Promise<Box> {
 
 const inside = (inner: Box, outer: Box) => inner.x >= outer.x - 1 && inner.y >= outer.y - 1 && inner.x + inner.width <= outer.x + outer.width + 1 && inner.y + inner.height <= outer.y + outer.height + 1;
 
-function twoCharts(scenario: Scenario) {
+function twoCharts(scenario: Scenario, watchLink: LayoutWindow["link"] = null) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
-    { id: "cell-1", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "W", chartSettings: SETTINGS },
-    ...layout.windows.filter((w) => w.kind !== "chart"),
+    { id: "cell-1", link: watchLink, kind: "chart", symbol: "000660", venue: "combined", period: "W", chartSettings: SETTINGS },
+    ...layout.windows.filter((w) => w.kind !== "chart").map((w) => (w.kind === "watchlist" ? { ...w, link: watchLink } : w)),
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 }
@@ -94,7 +94,7 @@ test("차트 창 두 개는 각자 봉을 그리고, 실시간 봉은 그 종목
 });
 
 test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉 수가 둘째 차트를 따르고 드로잉 도구 막대는 칸 밖 한 자리에서 활성 칸에만 적용된다", async ({ page, scenario }) => {
-  twoCharts(scenario);
+  twoCharts(scenario, "a");
   const lists = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["000810"] } : list)), revision: lists.revision + 1 });
   const drawing: DrawingInput = { id: "01900000-0000-7000-8000-0000000000c1", symbol: "000660", tool: "hline", points: [{ t: NOV9, price: 100_000 }], style: {}, text: null, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "symbol" }, revision: 0 };
@@ -159,8 +159,7 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   await expect(first).toHaveAttribute("aria-label", /삼성전자.* 일$/);
 
   await activateWindow(page, "관심종목");
-  await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="000810"] [data-main]').click({ button: "right" });
-  await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: /^이 칸에 열기/ }).click();
+  await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="000810"] [data-main]').click();
   await expect(second).toHaveAttribute("aria-label", /^칸 2: 삼성화재/);
   await expect(first).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
   await expect(currentSymbol(topbar)).toContainText("삼성화재");
