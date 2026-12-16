@@ -7,9 +7,9 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { fetchProgramSeries } from "../../api/microSeries";
 import { useSymbolInfo } from "../../api/queries";
 import { fetchQuoteTotals } from "../../chart/quotes/quoteMinutes";
-import { daySummaryQuery } from "../../api/userData";
 import { isIndexCode } from "../../lib/symbol";
 import { serverNow, useServerClock } from "../../api/serverClock";
+import { useDaySummary } from "../../stores/daySummary";
 import { dayBars, kstDateOf } from "../brokers/history";
 import {
   AFTERMARKET_END_MIN,
@@ -81,10 +81,7 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     retry: false,
   });
 
-  const daySummary = useQuery({
-    ...daySummaryQuery(code, "combined"),
-    enabled: nativeLoadEnabled && isToday,
-  }).data;
+  const daySummary = useDaySummary(code, "combined", nativeLoadEnabled && isToday);
 
   const bars1mQuery = useQuery({
     queryKey: ["replay", "bars-1m", code, activeDate],

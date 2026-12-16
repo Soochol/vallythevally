@@ -9,6 +9,7 @@ import { browserFeedLossDeps, type FeedLossDeps } from "../feed/lossGate";
 import { readDirectEnabled } from "../feed/direct/config";
 import { serverPastBars, shareMainLoadsWithSeeds } from "../feed/direct/pastBars";
 import { directBarRoute, directFeedRoute, directQuoteSource, hubBarsOrPolling } from "../feed/router";
+import { WANT_PRIORITY } from "../feed/seats";
 import { type BarRoute, combinedBarsOnly, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/hubRoutes";
 import { publicWatchRoute } from "../feed/quotes";
 import { startEnginePort, startHubFeed, type DirectRuntime } from "../feed/start";
@@ -26,6 +27,7 @@ import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRout
 import { useServerModeStore } from "../api/serverMode";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { useAccountStore } from "./account";
+import { liveDays, type QuoteSource } from "./daySummary";
 import { directFeedLive, useKeyPresenceStore } from "./keyPresence";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { OpeningExpectedBook } from "./openingExpected";
@@ -140,6 +142,12 @@ export function installPublicMarketRoutes(
   socket.routeWatch(publicWatchRoute({ hub: fallback.hub, direct }));
 }
 
+export function dayQuoteSource(hub: Pick<HubFeed, "subscribe"> | null, direct: DirectEngine | null): QuoteSource | null {
+  if (direct === null) return hub;
+  const source = directQuoteSource(direct, hub);
+  return { subscribe: (ref, handler) => source.subscribe(ref, handler, { priority: WANT_PRIORITY.other }) };
+}
+
 export function publicBarFallback(hubRoute: BarRoute | null, hub: Pick<HubFeed, "subscribe"> | null, direct: DirectEngine | null): BarRoute {
   const rest = restBarRoute();
   const index = direct !== null ? directQuoteSource(direct, hub) : hub && { subscribe: (ref: StreamRef, handler: (event: HubEvent) => void) => hub.subscribe(ref, handler) };
@@ -189,6 +197,7 @@ export function startRealtime(mode: ServerModeKind): void {
     marketSocket.routeWatch(null);
     marketSocket.routeVi(null);
     marketSocket.routeWhales(null);
+    liveDays.route(null);
     return marketSocket.start();
   }
   const vault = readDirectEnabled() ? readVaultLocation() : null;
@@ -199,6 +208,7 @@ export function startRealtime(mode: ServerModeKind): void {
     { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: publicBarFallback(hubVenueBars, hubFeed, direct?.engine ?? null), hub: hubFeed },
     direct?.engine ?? null,
   );
+  liveDays.route(dayQuoteSource(hubFeed, direct?.engine ?? null));
   if (direct) stopEnginePortGate = bindEnginePort(direct, useAccountStore);
   marketSocket.serveWithoutSocket(serverNowSeconds());
   stopPublicRealtimeGate = bindPublicRealtime(marketSocket, hubFeed, useKeyPresenceStore, serverNowSeconds);
