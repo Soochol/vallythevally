@@ -226,7 +226,7 @@ const microtasks = () => new Promise<void>((resolve) => queueMicrotask(resolve))
 describe("직결 라우터(원천 교대와 끊김 상태)", () => {
   const engineRig = () => {
     const r = rig();
-    const feed = new EngineFeed({ past: () => Promise.resolve({} as never), now: r.clock.deps.now });
+    const feed = new EngineFeed({ now: r.clock.deps.now });
     r.presence.subscribe(() => feed.setSeats(r.presence.seated, true));
     const route = directFeedRoute({ ...r.engine, feed }, { handles: () => true, subscribe: (request, _sub, handler) => { const sub = { request, handler, stopped: false }; r.fallbackFeeds.push(sub); return () => (sub.stopped = true); } }, r.clock.deps);
     return { ...r, feed, open: () => route.subscribe({ symbol: "005930", kind: "book" }, "s1", (event) => r.delivered.push(event)) };
