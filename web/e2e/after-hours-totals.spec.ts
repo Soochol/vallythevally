@@ -31,6 +31,7 @@ interface OpenOptions {
   readonly kind?: "common" | "etf";
   readonly totals?: readonly [number, number];
   readonly closedDays?: readonly string[];
+  readonly ticking?: boolean;
 }
 
 function seedWindows(scenario: Scenario, target: Target, options: OpenOptions): void {
@@ -53,7 +54,8 @@ function seedWindows(scenario: Scenario, target: Target, options: OpenOptions): 
 
 async function open(page: Page, scenario: Scenario, target: Target, options: OpenOptions = {}): Promise<void> {
   seedWindows(scenario, target, options);
-  await page.clock.setFixedTime(new Date(scenario.now));
+  if (options.ticking === true) await page.clock.install({ time: new Date(scenario.now) });
+  else await page.clock.setFixedTime(new Date(scenario.now));
   if (target === "order") {
     ordersOn(scenario);
     tradingApi(scenario);
@@ -394,6 +396,40 @@ for (const target of ["book", "order"] as const) {
       return { y: Math.round(box.y * 10) / 10, h: Math.round(box.height * 10) / 10 };
     };
     return { head: pick(".mw-head, .od-head"), footer: pick(".mw-footer"), status: pick(".mw-status-slot"), ladder: pick(".mw-ladder, [data-testid=price-ladder]") };
+  });
+
+  test.describe(`${T.title} 시간외 구간이 끝날 때`, () => {
+    test.use({ clockStart: "20261118084050" });
+
+    test("누르지 않은 창은 08:41에 시계로 돌아간다", async ({ page, scenario }) => {
+      afterHoursClose(scenario, () => null);
+      await open(page, scenario, target, { venue: "combined", nxtEnabled: false, ticking: true });
+      const clock = clockOf(page, target);
+      await expect(clock).toHaveAttribute("data-view", "after-hours");
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:40:45"), askQty: 700, bidQty: 800 });
+      await expect(askOf(page, target)).toHaveText("700");
+
+      await page.clock.fastForward(25_000);
+      await expect(clock).toHaveAttribute("data-view", "clock");
+      await expect(askOf(page, target)).toHaveAttribute("data-source", "regular");
+    });
+
+    test("시간외를 눌러 둔 창은 08:41이 지나도 시간외와 마지막 값을 보인다", async ({ page, scenario }) => {
+      afterHoursClose(scenario, () => null);
+      await open(page, scenario, target, { venue: "combined", nxtEnabled: false, ticking: true });
+      const clock = clockOf(page, target);
+      await clock.click();
+      await expect(clock).toHaveAttribute("data-view", "clock");
+      await clock.click();
+      await expect(clock).toHaveAttribute("data-view", "after-hours");
+      await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:40:45"), askQty: 700, bidQty: 800 });
+      await expect(askOf(page, target)).toHaveText("700");
+
+      await page.clock.fastForward(25_000);
+      await expect(clock).toHaveAttribute("data-view", "after-hours");
+      await expect(askOf(page, target)).toHaveText("700");
+      await expect(bidOf(page, target)).toHaveText("800");
+    });
   });
 
   test.describe(`${T.title} 가장 작은 크기`, () => {
