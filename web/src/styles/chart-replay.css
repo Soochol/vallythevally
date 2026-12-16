@@ -8,7 +8,7 @@
 .chart-replay-play:hover:not(:disabled) { background:var(--accent); color:var(--accent-ink); filter:brightness(1.08); }
 .chart-replay-play:disabled, .chart-replay-play:disabled * { background:var(--raised); color:var(--text-off); }
 .chart-replay-exit:hover:not(:disabled) { background:var(--danger-soft); color:var(--danger); }
-.chart-replay-time { position:relative; display:flex; flex:none; align-items:center; width:14ch; height:var(--ctl-s); padding-inline:var(--s1); border-radius:var(--r-s); overflow:hidden; font-family:var(--font-mono); font-size:var(--fs-s); font-weight:600; font-variant-numeric:tabular-nums; color:var(--text); white-space:nowrap; }
+.chart-replay-time { position:relative; display:flex; flex:none; align-items:center; width:calc(14ch + var(--s1) * 2); height:var(--ctl-s); padding-inline:var(--s1); border-radius:var(--r-s); overflow:hidden; font-family:var(--font-mono); font-size:var(--fs-s); font-weight:600; font-variant-numeric:tabular-nums; color:var(--text); white-space:nowrap; }
 .chart-replay-time[data-editable="true"] { cursor:text; }
 .chart-replay-time[data-editable="true"]:hover { background:var(--hover); }
 .chart-replay-time[data-gap="true"] { color:var(--danger); }
