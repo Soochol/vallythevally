@@ -135,12 +135,14 @@ export class Vault {
 
   private watchHeight(): void {
     if (typeof ResizeObserver !== "function") return;
-    new ResizeObserver(() => {
-      const px = Math.min(Math.ceil(this.root.getBoundingClientRect().height), VAULT_MAX_HEIGHT_PX);
-      if (px === this.lastHeight) return;
-      this.lastHeight = px;
-      this.reply({ type: "height", px });
-    }).observe(this.root);
+    new ResizeObserver(() => this.reportHeight()).observe(this.root);
+  }
+
+  private reportHeight(): void {
+    const px = Math.min(Math.ceil(this.root.getBoundingClientRect().height), VAULT_MAX_HEIGHT_PX);
+    if (px === this.lastHeight) return;
+    this.lastHeight = px;
+    this.reply({ type: "height", px });
   }
 
   private setTheme(theme: VaultTheme): void {
@@ -266,6 +268,7 @@ export class Vault {
         const broker = "broker" in command ? command.broker : undefined;
         const keyId = "key" in command ? command.key : null;
         if (command.view !== this.viewMode || keyId !== this.keyId || (broker !== undefined && broker !== this.keysBroker)) this.setView(command.view, broker, keyId);
+        this.reportHeight();
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "sync_seal": {

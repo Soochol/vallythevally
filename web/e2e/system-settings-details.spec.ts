@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { marketLayout, seedVaultKeys, showDirectMeta, test, CODE, PUBLIC_SESSION } from "./fixtures/direct-app";
-import { waitVaultFrame } from "./fixtures/vault";
+import { expectVaultFitsContent, waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
-import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE, PHONE_LANDSCAPE } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -143,5 +143,22 @@ test.describe("휴대폰", () => {
       await backButton(page, "증권사 · 계좌").click();
       await expect(page.getByTestId("direct-keys")).toBeVisible();
     }
+  });
+});
+
+test.describe("가로 휴대폰", () => {
+  test.use(PHONE_LANDSCAPE);
+
+  test("계좌 상세의 금고 칸은 화면 아래에 가려져 열려도 높이가 내용에 맞는다", async ({ page, context, gateway, scenario }) => {
+    await showDirectMeta(context, gateway);
+    marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+    await seedVaultKeys(page, [KEY_ONE]);
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+    await openPhoneMoreItem(page, "증권사 · 계좌");
+    await page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` }).click();
+    await expect(dialog(page).locator("iframe").contentFrame().locator("#vault")).toHaveAttribute("data-view", "key");
+    await expect(dialog(page).locator("iframe")).not.toBeInViewport();
+    await expectVaultFitsContent(dialog(page));
   });
 });

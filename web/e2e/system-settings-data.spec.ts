@@ -88,6 +88,7 @@ test("가져오는 중에 화면을 떠나도 쓰기는 끝까지 가고 데이�
   await expect(settings(page).getByRole("tab", { name: "데이터" })).toHaveAttribute("aria-selected", "true");
   await expect(settings(page).getByText("overlap.json을 가져오는 중입니다.")).toBeVisible();
   await expect(settings(page).getByRole("button", { name: "파일 고르기" })).toBeDisabled();
+  await expect(bundleInput(page)).toBeDisabled();
 
   held.reply({ body: { kind: "watchlists", id: "main", version: 51, deleted: false, body: { lists: [] }, updatedAtMs: 0 } });
   await expect(settings(page).getByText("overlap.json 가져오기를 마쳤습니다.")).toBeVisible();
@@ -117,5 +118,15 @@ test.describe("휴대폰 폭", () => {
     for (const name of ["취소", "가져오기"]) expect((await settings(page).locator(".data-import-foot").getByRole("button", { name, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const segment = settings(page).getByRole("radio", { name: "덮어쓰기" });
     expect((await segment.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    await settings(page).locator(".data-import-foot").getByRole("button", { name: "취소" }).click();
+    const longId = `layout-${"y".repeat(60)}`;
+    const layout = { id: longId, name: "L", sync: { crosshair: false, scroll: false, crosshairScope: "all" }, windows: [], placement: { v: 1, dock: null, canvas: null }, revision: 5 };
+    await page.route(`**/${longId}`, (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 500, json: { error: "internal" } }) : route.fallback()));
+    await bundleInput(page).setInputFiles({ name: "long.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ version: 1, documents: [{ kind: "layout", id: longId, revision: 5, deleted: false, body: layout }] }), "utf8") });
+    await settings(page).locator(".data-import-foot").getByRole("button", { name: "가져오기", exact: true }).click();
+    await expect(settings(page).getByTestId("setup-bundle-result")).toContainText(longId);
+    await expectNoHorizontalScroll(page);
+    expect(await settings(page).locator(".sys-body").evaluate((body) => body.scrollWidth - body.clientWidth)).toBe(0);
   });
 });

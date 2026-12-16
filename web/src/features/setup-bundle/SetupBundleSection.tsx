@@ -111,6 +111,7 @@ export function SetupBundleSection() {
             accept=".json,.gz,application/json,application/gzip"
             aria-label="셋업 묶음 파일 선택"
             className="sr-only"
+            disabled={run.kind === "running"}
             onChange={(e) => onSelectFile(e.target.files?.[0] ?? null)}
           />
           <button type="button" className="btn" disabled={run.kind === "running"} data-opens={detailOpenerKey({ kind: "bundle-import" })} onClick={() => fileInput.current?.click()}>

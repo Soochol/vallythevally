@@ -100,5 +100,10 @@ test.describe("휴대폰 폭", () => {
     for (const name of ["취소", "계정 삭제"]) expect((await boxOf(deleteConfirm(page).getByRole("button", { name, exact: true }))).height).toBeGreaterThanOrEqual(44);
     expect((await boxOf(deleteConfirm(page).getByRole("textbox"))).height).toBeGreaterThanOrEqual(44);
     await expectNoHorizontalScroll(page);
+
+    await page.setViewportSize({ width: 640, height: 260 });
+    await deleteConfirm(page).getByRole("heading").hover();
+    await page.mouse.wheel(0, 600);
+    for (const name of ["취소", "계정 삭제"]) await expect(deleteConfirm(page).getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
   });
 });

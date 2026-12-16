@@ -27,6 +27,18 @@ const clippedNames = (page: Page) =>
     .locator("[data-hk-name]")
     .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
 
+test("좁은 데스크톱 폭에서 키보드 그림이 넘치지 않고 안내 문구가 한 줄로 읽힌다", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 });
+  await openHotkeys(page);
+  const caption = panel(page).getByText("한 번에 누르는 키", { exact: true });
+  for (const width of [768, 800, 853, 959, 960]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(keyboard(page)).toBeVisible();
+    await expect.poll(() => dialog(page).locator(".sys-body").evaluate((body) => body.scrollWidth - body.clientWidth), { message: String(width) }).toBe(0);
+    await expect.poll(() => caption.evaluate((node) => Math.round(node.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(node).lineHeight))), { message: String(width) }).toBe(1);
+  }
+});
+
 test.describe("1440px 폭", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
