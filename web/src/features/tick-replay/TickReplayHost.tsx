@@ -1,30 +1,36 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
-import { useBookReplayAvailable } from "../../api/bookReplay";
+import { useShallow } from "zustand/react/shallow";
+import { bookReplayMetaKey, useBookReplayAvailable } from "../../api/bookReplay";
+import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
 import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { resolveHistoryEdge } from "../../lib/historyEdge";
 import { isTypingTarget } from "../../lib/typingTarget";
+import { relayControl } from "../../replay/controlRelay";
+import { ReplayEngine } from "../../replay/replayEngine";
 import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
-import { useSelectionStore } from "../../stores/selection";
 import {
-  exitActiveReplay,
+  PHONE_SCOPE_KEY,
   playbackModeFromPrefs,
+  type ReplayScopeKey,
   type TickReplayTarget,
-  useTickReplayStore,
-} from "../../stores/tickReplay";
-import { useBookReplayPref, useVenue } from "../../stores/ui";
-import { filterProgramDays, programAbsenceOf, REPLAY_REASON } from "../book-replay/replay";
-import { resolveHistoryEdge } from "../../lib/historyEdge";
+  useReplayStore,
+} from "../../stores/replay";
+import { useSelectionStore } from "../../stores/selection";
+import { useUiStore, useVenue } from "../../stores/ui";
 import { ownsChartKeyboard } from "../../ui/topLayer";
+import { filterProgramDays, programAbsenceOf, REPLAY_REASON } from "../book-replay/replay";
+import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { pageOfPath } from "../page-rail/pages";
-import { ReplayEngine } from "../../replay/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
-import {
-  getWorkspaceSurface,
-  useWorkspaceReplayCharts,
-  useWorkspaceSurface,
-} from "../surface/workspaceSurface";
-import { shouldStopTickReplayOnLayout } from "./scope";
+import { useIsPhoneSurface } from "../surface/surfacePort";
+import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
+import { planPhoneReplayLifetime, planReplayLifetime, scopeKeyOfChart } from "./scope";
+import { replayGapAt } from "./replayTimeline";
+import { useChartReplayModel } from "./useChartReplayModel";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
 const OPEN_OVERLAY_SELECTOR = '[role="menu"], [role="dialog"], [role="alertdialog"]';
@@ -60,70 +66,51 @@ function isModeToggleKey(event: KeyboardEvent): boolean {
   return event.code === "KeyM" || event.key === "m" || event.key === "M";
 }
 
-function handleSharedReplayPrefKey(event: KeyboardEvent): boolean {
+function handleSharedReplayPrefKey(event: KeyboardEvent, key: ReplayScopeKey): boolean {
   if (isModeToggleKey(event)) {
     event.preventDefault();
-    useTickReplayStore.getState().togglePlaybackKind();
+    useReplayStore.getState().togglePlaybackKind(key);
     return true;
   }
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
     if (activeListWindow() !== null || isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return true;
     event.preventDefault();
-    useTickReplayStore.getState().stepPlaybackSpeed(event.key === "ArrowUp" ? 1 : -1);
+    useReplayStore.getState().stepPlaybackSpeed(key, event.key === "ArrowUp" ? 1 : -1);
     return true;
   }
   return false;
 }
 
-function ActiveTickReplayHost({
+function TickRunHost({ replayKey, runId }: { readonly replayKey: ReplayScopeKey; readonly runId: number }) {
+  const target = useReplayStore((s) => {
+    const phase = s.replays.get(replayKey)?.phase;
+    return phase !== undefined && phase.kind === "tick" ? phase.target : null;
+  });
+  const symbol = useReplayStore((s) => s.replays.get(replayKey)?.symbol ?? null);
+  if (target === null || symbol === null) return null;
+  return <TickRunData replayKey={replayKey} runId={runId} symbol={symbol} target={target} />;
+}
+
+function TickRunData({
+  replayKey,
   runId,
+  symbol,
   target,
 }: {
+  readonly replayKey: ReplayScopeKey;
   readonly runId: number;
+  readonly symbol: SymbolCode;
   readonly target: TickReplayTarget;
 }) {
-  const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
-  const data = useReplayData(target.symbol, target.date);
-  const layout = useLayoutStore((s) => s.layout);
-  const groupSymbols = useLayoutStore((s) => s.groupSymbols);
-  const layoutSession = useLayoutStore((s) => s.session);
-  const venue = useVenue();
-  const surface = useWorkspaceSurface();
-  const replayCharts = useWorkspaceReplayCharts();
-
-  const targetIsPhoneRef = useRef(
-    getWorkspaceSurface().kind === "phone" && getWorkspaceSurface().chart(target.cellId) !== null,
-  );
-  const initialLayoutRef = useRef({ id: layout.id, session: layoutSession, venue });
+  const data = useReplayData(symbol, target.date);
   const attachedRef = useRef(false);
   const controlUnsubRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const initial = initialLayoutRef.current;
-    if (targetIsPhoneRef.current) {
-      const currentChart = surface.kind === "phone"
-        ? replayCharts.find((chart) => chart.id === target.cellId)
-        : undefined;
-      if (venue !== initial.venue || currentChart === undefined || currentChart.symbol !== target.symbol) {
-        useTickReplayStore.getState().stop();
-      }
-      return;
-    }
-    if (
-      layout.id !== initial.id
-      || layoutSession !== initial.session
-      || venue !== initial.venue
-      || shouldStopTickReplayOnLayout(layout, groupSymbols, target)
-    ) {
-      useTickReplayStore.getState().stop();
-    }
-  }, [layout, groupSymbols, layoutSession, venue, target, surface, replayCharts]);
-
-  useEffect(() => {
-    const store = useTickReplayStore.getState();
+    const store = useReplayStore.getState();
     if (attachedRef.current) {
       if (data.activeDate === target.date && data.session !== null) {
-        store.updateSession(runId, data.session, data.isArchive);
+        store.updateSession(replayKey, runId, data.session, data.isArchive);
       }
       return;
     }
@@ -145,7 +132,7 @@ function ActiveTickReplayHost({
         absence: programAbsenceOf(absence, availableDays, programAvailableDays),
         today: data.today,
       });
-      store.setLoad(runId, { kind: "empty", edge, programEdge });
+      store.setLoad(replayKey, runId, { kind: "empty", edge, programEdge });
     };
     if (data.isIndex) {
       setEmptyLoad([], [], "symbol_not_collected");
@@ -160,7 +147,7 @@ function ActiveTickReplayHost({
       return;
     }
     if (data.replayFailed || data.accessFailed || (!data.accessPending && !data.available)) {
-      store.setLoad(runId, { kind: "error", message: REPLAY_REASON.failed });
+      store.setLoad(replayKey, runId, { kind: "error", message: REPLAY_REASON.failed });
       return;
     }
     if (data.replayMeta !== null && data.replayMeta.coverage !== "collected") {
@@ -183,29 +170,31 @@ function ActiveTickReplayHost({
 
     attachedRef.current = true;
     const engine = new ReplayEngine({
-      code: target.symbol,
+      code: symbol,
       session: data.session,
       meta: data.replayMeta,
       initialSec: target.start.kind === "atSec" ? target.start.sec : undefined,
       snapToFirstTick: target.start.kind === "dayStart",
     });
-    engine.setMode(playbackModeFromPrefs(useTickReplayStore.getState().playbackPrefs));
+    const prefs = useReplayStore.getState().replays.get(replayKey)?.prefs;
+    if (prefs !== undefined) engine.setMode(playbackModeFromPrefs(prefs));
     const sessionEndLimitMs = Math.max(data.session.sessionStartSec * 1_000, data.session.sessionEndSec * 1_000 - 100);
     if (target.autoPlay && engine.getFrame().cursorMs < sessionEndLimitMs) {
       engine.setPlaying(true);
     }
-    store.attachEngine(runId, {
+    store.attachEngine(replayKey, runId, {
       session: data.session,
       engine,
       isArchive: data.isArchive,
     });
     controlUnsubRef.current?.();
-    controlUnsubRef.current = engine.subscribeControl((control) => {
-      useTickReplayStore.getState().setControl(runId, control);
+    controlUnsubRef.current = relayControl(engine, (control) => {
+      useReplayStore.getState().setControl(replayKey, runId, control);
     });
   }, [
+    replayKey,
     runId,
-    target.symbol,
+    symbol,
     target.date,
     target.start,
     target.autoPlay,
@@ -235,25 +224,141 @@ function ActiveTickReplayHost({
     };
   }, []);
 
+  return null;
+}
+
+function ReplayLifetime() {
+  const layout = useLayoutStore((s) => s.layout);
+  const groupSymbols = useLayoutStore((s) => s.groupSymbols);
+  const layoutSession = useLayoutStore((s) => s.session);
+  const venue = useVenue();
+  const phone = useIsPhoneSurface();
+  const replayCharts = useWorkspaceReplayCharts();
+  const signature = useReplayStore(
+    useShallow((s) => [...s.replays.values()].map((r) => `${r.key}|${r.barCellId}|${r.symbol}|${r.phase.kind}`)),
+  );
+  const epochRef = useRef({ id: layout.id, session: layoutSession, venue });
+
+  useEffect(() => {
+    const epoch = epochRef.current;
+    const store = useReplayStore.getState();
+    if (venue !== epoch.venue) {
+      store.closeAll();
+    } else if (layout.id !== epoch.id || layoutSession !== epoch.session) {
+      for (const key of [...store.replays.keys()]) {
+        if (key !== PHONE_SCOPE_KEY) store.close(key);
+      }
+    }
+    epochRef.current = { id: layout.id, session: layoutSession, venue };
+  }, [layout.id, layoutSession, venue]);
+
+  useEffect(() => {
+    const store = useReplayStore.getState();
+    for (const replay of [...store.replays.values()]) {
+      const action = replay.key === PHONE_SCOPE_KEY
+        ? planPhoneReplayLifetime(replay, replayCharts[0] ?? null)
+        : planReplayLifetime(replay, replayCharts, groupSymbols);
+      if (action.kind === "close") store.close(replay.key);
+      else if (action.kind === "moveBar") store.moveBar(replay.key, action.cellId);
+      else if (action.kind === "changeSymbol") store.setSymbol(replay.key, action.symbol);
+    }
+  }, [layout, groupSymbols, replayCharts, signature, phone]);
+
+  return null;
+}
+
+function PhoneExploreRestore() {
+  const phone = useIsPhoneSurface();
+  const pref = useUiStore((s) => s.prefs.bookReplay);
+  const available = useBookReplayAvailable(phone && pref);
+  const chart = useWorkspaceReplayCharts()[0] ?? null;
+  const open = useReplayStore((s) => s.replays.has(PHONE_SCOPE_KEY));
+  const chartId = chart?.id ?? null;
+  const symbol = chart?.symbol ?? null;
+
+  useEffect(() => {
+    if (!phone || !pref || !available || open || chartId === null || symbol === null) return;
+    useReplayStore.getState().open(PHONE_SCOPE_KEY, chartId, symbol);
+  }, [phone, pref, available, open, chartId, symbol]);
+
+  return null;
+}
+
+type SpaceStartRef = { current: (() => void) | null };
+
+function ChartSpaceAction({ replayKey, startRef }: { readonly replayKey: ReplayScopeKey; readonly startRef: SpaceStartRef }) {
+  const model = useChartReplayModel(replayKey);
+  const canPlay = model?.canPlay ?? false;
+  const play = model?.play;
+  const action = canPlay && play !== undefined ? play : null;
+  startRef.current = action;
+  useEffect(() => () => {
+    if (startRef.current === action) startRef.current = null;
+  });
+  return null;
+}
+
+function PhoneExploreSpaceAction({ startRef }: { readonly startRef: SpaceStartRef }) {
+  const target = useExploreReplayTarget(true);
+  const action = target.startTick;
+  startRef.current = action;
+  useEffect(() => () => {
+    if (startRef.current === action) startRef.current = null;
+  });
+  return null;
+}
+
+function ReplayKeyboard() {
+  const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
+  const activeCell = useSelectionStore((s) => s.activeCell);
+  const layout = useLayoutStore((s) => s.layout);
+  const phone = useIsPhoneSurface();
+  const key = scopeKeyOfChart(layout, activeCell, phone);
+  const phase = useReplayStore((s) => s.replays.get(key)?.phase.kind ?? null);
+  const queryClient = useQueryClient();
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const spaceStartRef: SpaceStartRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     if (!onWorkspace) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isBlockedReplayKeyEvent(event)) return;
-      const current = useTickReplayStore.getState().state;
-      if (current.kind !== "active" || current.runId !== runId) return;
+      const replayKey = keyRef.current;
+      const replay = useReplayStore.getState().replays.get(replayKey);
+      if (replay === undefined) return;
       if (event.key === "Escape") {
         event.preventDefault();
-        exitActiveReplay();
+        closeReplay(replayKey);
         return;
       }
-      if (handleSharedReplayPrefKey(event)) return;
-      const engine = current.engine;
-      if (!engine) return;
+      if (handleSharedReplayPrefKey(event, replayKey)) return;
       if (event.key === " ") {
         if (isInteractiveTarget(event.target, SPACE_INTERACTIVE_SELECTOR)) return;
+        if (replayKey === PHONE_SCOPE_KEY && replay.phase.kind === "tick") {
+          if (replay.phase.engine === null) return;
+          event.preventDefault();
+          replay.phase.engine.togglePlay();
+          return;
+        }
+        if (replay.phase.kind === "tick") {
+          const { engine, control, target } = replay.phase;
+          if (engine === null) return;
+          event.preventDefault();
+          const meta = queryClient.getQueryData<BookReplayMeta>(bookReplayMetaKey(replay.symbol, target.date));
+          if (control.playing || replayGapAt(meta, control.activeSecond, true) === null) engine.togglePlay();
+          return;
+        }
+        const act = spaceStartRef.current;
+        if (act === null) return;
         event.preventDefault();
-        engine.togglePlay();
-      } else if (event.key === "ArrowLeft") {
+        act();
+        return;
+      }
+      if (replay.phase.kind === "explore") return;
+      const engine = replay.phase.engine;
+      if (!engine) return;
+      if (event.key === "ArrowLeft") {
         if (isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return;
         event.preventDefault();
         if (event.shiftKey) engine.stepSec(-10);
@@ -267,54 +372,32 @@ function ActiveTickReplayHost({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onWorkspace, runId]);
+  }, [onWorkspace]);
 
-  return null;
-}
-
-function ExploreReplayHost() {
-  const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
-  const replayCharts = useWorkspaceReplayCharts();
-  const activeOnSurface = onWorkspace && replayCharts.length > 0;
-  const target = useExploreReplayTarget(activeOnSurface);
-
-  const startTickRef = useRef(target.startTick);
-  startTickRef.current = target.startTick;
-  const canStartRef = useRef(target.canStartTick);
-  canStartRef.current = target.canStartTick;
-
-  useEffect(() => {
-    if (!activeOnSurface) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isBlockedReplayKeyEvent(event)) return;
-      if (handleSharedReplayPrefKey(event)) return;
-      if (event.key === " ") {
-        if (isInteractiveTarget(event.target, SPACE_INTERACTIVE_SELECTOR) || !canStartRef.current) return;
-        event.preventDefault();
-        startTickRef.current();
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        exitActiveReplay();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [activeOnSurface]);
-
-  return null;
+  if (phase !== "explore") return null;
+  if (key === PHONE_SCOPE_KEY) return <PhoneExploreSpaceAction key={key} startRef={spaceStartRef} />;
+  return <ChartSpaceAction key={key} replayKey={key} startRef={spaceStartRef} />;
 }
 
 export function TickReplayHost() {
-  const activeRunId = useTickReplayStore((s) => (s.state.kind === "active" ? s.state.runId : null));
-  const activeTarget = useTickReplayStore((s) => (s.state.kind === "active" ? s.state.target : null));
-  const bookPref = useBookReplayPref();
-  const bookAvailable = useBookReplayAvailable(bookPref);
+  const anyReplay = useReplayStore((s) => s.replays.size > 0);
+  const tickRuns = useReplayStore(
+    useShallow((s) =>
+      [...s.replays.values()].flatMap((r) => (r.phase.kind === "tick" ? [`${r.key}|${r.phase.runId}`] : [])),
+    ),
+  );
 
-  if (activeRunId !== null && activeTarget !== null) {
-    return <ActiveTickReplayHost key={activeRunId} runId={activeRunId} target={activeTarget} />;
-  }
-  if (bookAvailable) {
-    return <ExploreReplayHost />;
-  }
-  return null;
+  return (
+    <>
+      <PhoneExploreRestore />
+      {anyReplay && <ReplayLifetime />}
+      {anyReplay && <ReplayKeyboard />}
+      {tickRuns.map((run) => {
+        const separator = run.lastIndexOf("|");
+        const replayKey = run.slice(0, separator) as ReplayScopeKey;
+        const runId = Number(run.slice(separator + 1));
+        return <TickRunHost key={run} replayKey={replayKey} runId={runId} />;
+      })}
+    </>
+  );
 }

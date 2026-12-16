@@ -1,14 +1,11 @@
 import { describe, expect, test } from "vitest";
-import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { windowId } from "../../layout/kinds";
-import type { ActiveTickReplayState } from "../../stores/tickReplay";
+import type { ActiveTickReplayState } from "../../stores/replay";
 import { REPLAY_REASON } from "../book-replay/replay";
 import { tickScrubOverlayFor } from "../book-replay/replayControls";
 import type { ReplayEngineFrame } from "../../replay/replayEngine";
 import { kstMidnightUnix, type ReplaySession } from "../../replay/replayModel";
-import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades } from "./projections";
+import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades, sameBookFrame, sameProgramFrame, sameTradesFrame } from "./projections";
 
-const CODE: SymbolCode = "005930";
 const DATE = "20261125";
 const DAY_START = kstMidnightUnix(DATE);
 
@@ -30,12 +27,9 @@ const SESSION: ReplaySession = {
 
 function makeActive(overrides: Partial<ActiveTickReplayState> = {}): ActiveTickReplayState {
   return {
-    kind: "active",
+    kind: "tick",
     runId: 1,
     target: {
-      cellId: windowId("cell-0"),
-      symbol: CODE,
-      link: "a",
       date: DATE,
       start: { kind: "atSec", sec: 540 * 60 },
       autoPlay: false,
@@ -140,6 +134,42 @@ function makeFrame(overrides: Partial<ReplayEngineFrame> = {}): ReplayEngineFram
   };
 }
 
+describe("창이 다시 그려야 하는 프레임", () => {
+  const frame = makeFrame();
+  const changes: Partial<ReplayEngineFrame>[] = [
+    { cursorMs: frame.cursorMs + 1_000 },
+    { buffering: true },
+    { inGap: true },
+    { price: 71_000 },
+    { dayOpen: 70_900 },
+    { dayHigh: 71_300 },
+    { dayLow: 70_800 },
+    { cumVol: 901 },
+    { strength: 181 },
+    { ladder: { ...frame.ladder, totalAsk: 1 } },
+    { recentTrades: [], tradesVersion: 2 },
+    { recentProgramRows: [] },
+    { programTrend: [1] },
+    { programNetQty: 1 },
+    { programNetAmtMillion: 1 },
+    { programBuyQty: 1 },
+    { programSellQty: 1 },
+  ];
+  const active = makeActive();
+
+  test.each([
+    ["호가", sameBookFrame, (next: ReplayEngineFrame) => projectTickReplayBook(active, next)],
+    ["체결", sameTradesFrame, (next: ReplayEngineFrame) => projectTickReplayTrades(active, next, 0)],
+    ["프로그램", sameProgramFrame, (next: ReplayEngineFrame) => projectTickReplayProgram(active, next)],
+  ] as const)("%s 창은 보이는 값이 바뀌면 그리고 같은 초의 커서 이동만으로는 그리지 않는다", (_name, same, project) => {
+    expect(same(frame, { ...frame, cursorMs: frame.cursorMs + 16 })).toBe(true);
+    for (const change of changes) {
+      const next = { ...frame, ...change };
+      if (JSON.stringify(project(next)) !== JSON.stringify(project(frame))) expect(same(frame, next), JSON.stringify(Object.keys(change))).toBe(false);
+    }
+  });
+});
+
 describe("tick-replay projections", () => {
   test("projects book levels sorted ascending asks and descending bids with deltas and archive scope", () => {
     const view = projectTickReplayBook(makeActive({ isArchive: true }), makeFrame());
@@ -202,12 +232,12 @@ describe("tick-replay projections", () => {
 
   test("returns none with gap or loading reason when unavailable", () => {
     const gapFrame = makeFrame({ inGap: true });
-    expect(projectTickReplayBook(makeActive(), gapFrame)).toEqual({ kind: "none", reason: REPLAY_REASON.gap });
+    expect(projectTickReplayBook(makeActive(), gapFrame)).toEqual({ kind: "none", reason: REPLAY_REASON.gap, at: DAY_START + 540 * 60 + 10 });
     expect(projectTickReplayTrades(makeActive(), gapFrame, 0)).toEqual({ kind: "none", reason: REPLAY_REASON.gap });
     expect(projectTickReplayProgram(makeActive(), gapFrame)).toEqual({ kind: "none", reason: REPLAY_REASON.gap });
 
     const loadingActive = makeActive({ load: { kind: "loading" }, session: null });
-    expect(projectTickReplayBook(loadingActive, null)).toEqual({ kind: "none", reason: REPLAY_REASON.loading });
+    expect(projectTickReplayBook(loadingActive, null)).toEqual({ kind: "none", reason: REPLAY_REASON.loading, at: DAY_START + 540 * 60 + 10 });
     expect(projectTickReplayTrades(loadingActive, null, 0)).toEqual({ kind: "none", reason: REPLAY_REASON.tradesLoading });
     expect(projectTickReplayProgram(loadingActive, null)).toEqual({ kind: "none", reason: REPLAY_REASON.programLoading });
 
@@ -233,6 +263,7 @@ describe("tick-replay projections", () => {
       kind: "none",
       reason: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다",
       edge,
+      at: DAY_START + 540 * 60 + 10,
     });
     expect(projectTickReplayTrades(emptyActive, null, 0)).toEqual({
       kind: "none",
@@ -271,5 +302,40 @@ describe("tick-replay projections", () => {
       text: "끝 · Space 처음부터",
     });
     expect(tickScrubOverlayFor(makeActive({ load: { kind: "ready" } }), false)).toBeNull();
+  });
+
+  test("tick 끊긴 구간은 세션의 끊김 창에서 첫 분과 마지막 분을 준다", () => {
+    const gapSession: ReplaySession = { ...SESSION, gapWindows: [{ startSec: 570 * 60, endSec: 586 * 60 }] };
+    const gapSecond = 575 * 60 + 12;
+    const view = projectTickReplayBook(
+      makeActive({ session: gapSession, control: { ...makeActive().control, activeSecond: gapSecond } }),
+      makeFrame({ inGap: true, cursorMs: gapSecond * 1_000 }),
+    );
+    expect(view).toEqual({
+      kind: "none",
+      reason: REPLAY_REASON.gap,
+      at: DAY_START + gapSecond,
+      gap: { startMinute: 570, endMinute: 585 },
+    });
+  });
+
+  test("tick 1분이 안 되는 끊김도 그 분을 끊긴 구간으로 준다", () => {
+    const shortGapSession: ReplaySession = { ...SESSION, gapWindows: [{ startSec: 570 * 60 + 10, endSec: 570 * 60 + 40 }] };
+    const gapSecond = 570 * 60 + 20;
+    const view = projectTickReplayBook(
+      makeActive({ session: shortGapSession, control: { ...makeActive().control, activeSecond: gapSecond } }),
+      makeFrame({ inGap: true, cursorMs: gapSecond * 1_000 }),
+    );
+    expect(view).toMatchObject({ kind: "none", reason: REPLAY_REASON.gap, gap: { startMinute: 570, endMinute: 570 } });
+  });
+
+  test("tick 끊김 창을 모르면 끊긴 구간 범위 없이 시각만 준다", () => {
+    const view = projectTickReplayBook(makeActive(), makeFrame({ inGap: true }));
+    expect(view).toEqual({ kind: "none", reason: REPLAY_REASON.gap, at: DAY_START + 540 * 60 + 10 });
+  });
+
+  test("세션이 없는 불러오는 중에도 tick 커서 시각을 준다", () => {
+    const view = projectTickReplayBook(makeActive({ load: { kind: "loading" }, session: null }), null);
+    expect(view).toMatchObject({ kind: "none", at: DAY_START + 540 * 60 + 10 });
   });
 });

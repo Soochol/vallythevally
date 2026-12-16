@@ -3,10 +3,16 @@ import { isPastViewPeriod } from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
 import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
-import { useCell } from "../../stores/layout";
+import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
+import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
+import { useCell, useLayoutStore } from "../../stores/layout";
+import { useReplayStore } from "../../stores/replay";
+import { useSelectionStore } from "../../stores/selection";
 import { useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
-import { MoreIcon } from "../../ui/icons";
+import { ClockIcon, MoreIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { closeReplay } from "../book-replay/useWindowReplayActions";
+import { scopeKeyOfChart } from "../tick-replay/scope";
 import { useSimilarWindowForCell } from "../similar/linkedSimilar";
 import { SimilarChartHeadTools } from "../similar/SimilarChartHeadTools";
 import { CellJumpCalendar, ChartJumpChip } from "./ChartJumpChip";
@@ -28,6 +34,44 @@ function useNarrowWindow(probe: RefObject<HTMLElement | null>): boolean {
   return narrow;
 }
 
+function ChartReplayToggle({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
+  const cell = useCell(cellId);
+  const available = bookReplayAvailable(useBookReplayAccess());
+  const key = useLayoutStore((s) => scopeKeyOfChart(s.layout, cellId));
+  const barCellId = useReplayStore((s) => s.replays.get(key)?.barCellId ?? null);
+  if (!available || !isMinutePeriod(cell.period) || isIndexCode(cell.symbol)) return null;
+  const barHere = barCellId === cellId;
+  const toggle = () => {
+    const store = useReplayStore.getState();
+    if (barHere) {
+      closeReplay(key);
+      return;
+    }
+    if (barCellId === null) store.open(key, cellId, cell.symbol);
+    else store.moveBar(key, cellId);
+    store.touch(key);
+    useSelectionStore.getState().setActiveCell(cellId);
+  };
+  const title = barHere ? "호가 복기 끄기" : barCellId === null ? "호가 복기 켜기" : "호가 복기 막대를 이 차트로 옮기기";
+  return (
+    <button
+      type="button"
+      className={variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden"}
+      data-testid="chart-replay-toggle"
+      aria-label="호가 복기"
+      aria-pressed={barHere}
+      title={title}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        toggle();
+        if (event.detail > 0) event.currentTarget.blur();
+      }}
+    >
+      <ClockIcon size={14} />
+    </button>
+  );
+}
+
 export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
   const root = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -47,6 +91,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const tools = (
     <>
       <SimilarChartHeadTools cellId={cellId} />
+      <ChartReplayToggle cellId={cellId} variant={variant} />
       {!foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
       <ChartSettingsButton cellId={cellId} variant={variant} />
     </>

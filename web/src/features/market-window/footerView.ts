@@ -25,7 +25,7 @@ export interface FooterViewInput {
 }
 
 export function footerViewOf({ replayKind, replayAt, venue, nxtEnabled, shown, choice }: FooterViewInput): FooterView {
-  if (replayKind === "past" && replayAt !== null) return { kind: "replay", at: replayAt };
+  if (replayKind !== "live" && replayAt !== null) return { kind: "replay", at: replayAt };
   if (replayKind !== "live" || venue === "nxt") return { kind: "fixedClock" };
   const session = shown.slot.session;
   const showsAfterHoursByDefault = shown.live && nxtEnabled !== null && !tradesAlongsideNxt(venue, nxtEnabled);

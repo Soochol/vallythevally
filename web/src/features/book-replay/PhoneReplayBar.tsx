@@ -1,9 +1,10 @@
 import { useRef } from "react";
 import {
   type ActiveTickReplayState,
+  PHONE_SCOPE_KEY,
   type ReplayPlaybackPrefs,
-  useTickReplayStore,
-} from "../../stores/tickReplay";
+  useReplayStore,
+} from "../../stores/replay";
 import { CloseIcon, PauseIcon, PlayIcon, TargetIcon } from "../../ui/icons";
 import type { PlaybackMode, TickEventFilter } from "../../replay/replayEngine";
 import { formatReplayClock, formatReplayHM } from "../../replay/replayModel";
@@ -127,7 +128,7 @@ export function PhoneReplayBar({
   const engine = active?.engine ?? null;
   const playing = isTick && state.active.control.playing;
   const isArchive = isTick && state.active.isArchive;
-  const controls = usePlaybackControls(active);
+  const controls = usePlaybackControls(PHONE_SCOPE_KEY);
   const playDisabled = isTick ? engine === null : !state.target.canStartTick;
   const playLabel = isTick ? (playing ? "멈춤" : "재생") : "여기서 틱 재생";
   const onPlayClick = isTick ? () => engine?.togglePlay() : state.target.startTick;
@@ -201,14 +202,14 @@ export function PhoneReplayBar({
         <button
           type="button"
           aria-pressed={controls.prefs.kind === "time"}
-          onClick={() => useTickReplayStore.getState().setPlaybackKind("time")}
+          onClick={() => useReplayStore.getState().setPlaybackKind(PHONE_SCOPE_KEY, "time")}
         >
           시간
         </button>
         <button
           type="button"
           aria-pressed={controls.prefs.kind === "tick"}
-          onClick={() => useTickReplayStore.getState().setPlaybackKind("tick")}
+          onClick={() => useReplayStore.getState().setPlaybackKind(PHONE_SCOPE_KEY, "tick")}
         >
           틱
         </button>
@@ -217,7 +218,7 @@ export function PhoneReplayBar({
         mode={controls.mode}
         canStepDown={controls.canStepDown}
         canStepUp={controls.canStepUp}
-        onStep={(delta) => useTickReplayStore.getState().stepPlaybackSpeed(delta)}
+        onStep={(delta) => useReplayStore.getState().stepPlaybackSpeed(PHONE_SCOPE_KEY, delta)}
       />
       <button
         type="button"
@@ -235,7 +236,7 @@ export function PhoneReplayBar({
 
 export function PhoneTickReplayScrubber({ active, scrubber }: PhoneTickReplayScrubberProps) {
   const { engine, control } = active;
-  const controls = usePlaybackControls(active);
+  const controls = usePlaybackControls(PHONE_SCOPE_KEY);
   const overlay = tickScrubOverlayFor(active, scrubber.ended);
 
   return (
@@ -276,8 +277,8 @@ export function PhoneTickReplayScrubber({ active, scrubber }: PhoneTickReplayScr
       <div className="phone-replay-extra">
         <ReplayExtraControl
           prefs={controls.prefs}
-          onSetFilter={(filter) => useTickReplayStore.getState().setTickFilter(filter)}
-          onToggleSkip={() => useTickReplayStore.getState().toggleSkipIdle()}
+          onSetFilter={(filter) => useReplayStore.getState().setTickFilter(PHONE_SCOPE_KEY, filter)}
+          onToggleSkip={() => useReplayStore.getState().toggleSkipIdle(PHONE_SCOPE_KEY)}
         />
       </div>
     </>

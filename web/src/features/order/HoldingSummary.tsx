@@ -4,6 +4,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { formatPrice } from "../../lib/format";
+import { Badge } from "../ui/Badge";
 import { formatQuantity, formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
 import { buyableName, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
@@ -23,9 +24,12 @@ interface Props {
   readonly unit: ProfitUnit;
   readonly onUnit: () => void;
   readonly onFill: (input: string) => void;
+  readonly replayLocked?: boolean;
 }
 
-export const HoldingSummary = memo(function HoldingSummary({ id, account, accountText, balance, holding, orderable, funding, credit, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
+const NOW_BADGE_TITLE = "복기 시각이 아니라 지금 계좌 값";
+
+export const HoldingSummary = memo(function HoldingSummary({ id, account, accountText, balance, holding, orderable, funding, credit, buyableProblem, sellOrdered, unit, onUnit, onFill, replayLocked = false }: Props) {
   const fill = sellableFill(holding, sellOrdered);
   const allSelling = holding !== null && sellOrdered > 0 && fill === null;
   const [funds, setFunds] = useState(false);
@@ -51,6 +55,7 @@ export const HoldingSummary = memo(function HoldingSummary({ id, account, accoun
   return (
     <div ref={root} id={id} className="od-summary" data-testid="order-summary">
       <div className="od-summary-holding">
+        {replayLocked && <Badge tone="warning" size="sm" className="od-now-badge"><span data-testid="summary-now-badge" title={NOW_BADGE_TITLE}>지금</span></Badge>}
         <button type="button" className="od-kv od-held" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
           <span className="od-kv-label">보유</span>
           <b>{holding === null ? "-" : formatQuantity(holding.quantity)}</b>

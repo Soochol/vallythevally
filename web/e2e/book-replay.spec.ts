@@ -8,6 +8,7 @@ import { installChartProbe } from "./chart-probe";
 import { daySummaryOf } from "./fixtures/scenario";
 import { cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
+import { chartReplayBar, chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 
 test.use({ clockStart: "20261123140000" });
 
@@ -127,8 +128,8 @@ async function barCoordinate(page: Page, time: number, n = 1): Promise<{ x: numb
   );
 }
 
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
-const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
+const replayToggle = chartReplayToggle;
+const exploreToolbar = chartReplayBar;
 const bookWindow = (page: Page) => page.getByTestId("book-window");
 
 test.beforeEach(async ({ page }) => {
@@ -139,7 +140,7 @@ test.beforeEach(async ({ page }) => {
 test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수집 호가를 보이고 벗어나도 남는다", async ({ page, scenario }) => {
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, CODE, [REPLAY_DAY]);
   let replayRequests = 0;
   scenario.on(
     (url) => url.pathname === `/api/symbols/${CODE}/book-replay` && url.searchParams.get("date") === "20261123",
@@ -153,12 +154,16 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(bookWindow(page)).toBeVisible();
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveCount(0);
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(exploreToolbar(page)).toHaveCount(0);
 
   await replayToggle(page).click();
-  await expect(exploreToolbar(page)).toBeVisible();
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("실시간 · 차트를 가리키면 그 시각 호가");
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(exploreToolbar(page)).toHaveAttribute("data-mode", "explore");
+  await expect(page.getByTestId("chart-replay-hint")).toHaveText("시각을 고르세요");
+  await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
+  await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
   expect(replayRequests).toBe(0);
 
   const pos = await barCoordinate(page, at(9, 0));
@@ -167,16 +172,18 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
 
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
   expect(await bookWindow(page).evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toContainText("수집 호가 · 11/23 09:04:59");
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveAttribute("data-second", String(at(9, 4) + 59));
+  await expect(page.getByTestId("tick-replay-clock")).toHaveText("11/23 09:04:59");
   await expect(bookWindow(page).getByTestId("replay-venue")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("71,200");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("71,200");
   await expect(bookWindow(page).getByTestId("book-total-ask")).toHaveText("1,200");
   await expect(bookWindow(page).getByTestId("book-total-bid")).toHaveText("2,400");
-  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
-  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("aria-label", /^재생 시각 09:04:59/);
+  await expect(bookWindow(page).getByTestId("footer-ratio")).toHaveText("매도/매수 0.50");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveCount(0);
   await expect(bookWindow(page).getByRole("button", { name: /시간외|정규장/ })).toHaveCount(0);
-  await expect(bookWindow(page).getByTestId("ladder-info-card")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("ladder-info-card")).toBeVisible();
   await expect(bookWindow(page).getByTestId("ladder-strength")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("ladder-trade")).toHaveCount(2);
   expect(replayRequests).toBe(1);
@@ -194,6 +201,10 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
 
   await pickDesktopVenue(page, "KRX");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(exploreToolbar(page)).toHaveCount(0);
+  await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
+  await replayToggle(page).click();
   await page.mouse.move(pos.x, pos.y);
   await frames(page);
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
@@ -201,8 +212,9 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
 
   await exploreToolbar(page).getByTestId("explore-replay-exit").click();
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
 });
 
@@ -213,13 +225,14 @@ test("available=false면 스위치가 보이지 않고 10호가창이 지금과 
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
   await expect(replayToggle(page)).toHaveCount(0);
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveCount(0);
+  await expect(exploreToolbar(page)).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveCount(0);
 });
 
-test("수집 호가가 끊긴 봉은 노란 띠와 이유를 보이고 총잔량과 현재가를 비운다", async ({ page, scenario }) => {
+test("수집 호가가 끊긴 봉은 열 머리에 끊김 표시와 구간을 보이고 총잔량과 현재가를 비운다", async ({ page, scenario }) => {
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, CODE, [REPLAY_DAY]);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: REPLAY_DAY });
 
   await page.goto("/");
@@ -231,24 +244,28 @@ test("수집 호가가 끊긴 봉은 노란 띠와 이유를 보이고 총잔량
   await frames(page);
 
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveAttribute("data-kind", "none");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("수집이 끊긴 시각입니다");
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveText("11/23 09:29:59");
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveAttribute("data-gap", "");
+  await expect(bookWindow(page).getByTestId("replay-gap-range")).toHaveText("09:21 ~ 09:30");
+  await expect(chartReplayBar(page).getByTestId("tick-replay-clock")).toHaveText("11/23 09:29:59");
+  await expect(chartReplayBar(page).locator('[data-gap="true"]')).toBeVisible();
+  await expect(chartReplayBar(page).getByTestId("tick-replay-play")).toBeDisabled();
   await expect(bookWindow(page).getByTestId("price-ladder")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("-");
   await expect(bookWindow(page).getByTestId("book-total-ask")).toHaveText("-");
   await expect(bookWindow(page).getByTestId("book-total-bid")).toHaveText("-");
 });
 
-test("새로고침하면 호가 복기 스위치만 남고 10호가창은 실시간으로 시작한다", async ({ page, scenario }) => {
+test("새로고침하면 호가 복기가 꺼지고 10호가창은 실시간으로 시작한다", async ({ page, scenario }) => {
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, CODE, [REPLAY_DAY]);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: REPLAY_DAY });
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
-  await pollSaved(() => scenario.documents.uiPrefs().bookReplay).toBe(true);
+  await expect(exploreToolbar(page)).toBeVisible();
 
   const pos = await barCoordinate(page, at(9, 0));
   await page.mouse.move(pos.x, pos.y);
@@ -257,10 +274,12 @@ test("새로고침하면 호가 복기 스위치만 남고 10호가창은 실시
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(exploreToolbar(page)).toBeVisible();
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("실시간 · 차트를 가리키면 그 시각 호가");
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
+  expect(scenario.documents.uiPrefs().bookReplay).not.toBe(true);
 });
 
 test("지난 날 봉은 등락률 없이 오늘 상·하한가 밖 호가도 그대로 보인다", async ({ page, scenario }) => {
@@ -302,7 +321,7 @@ test("지난 날 봉은 등락률 없이 오늘 상·하한가 밖 호가도 그
   scenario.reply((url) => url.pathname === "/api/bars", {
     body: { symbol: CODE, venue: "combined", period: "5m", bars: pastBars, current: null, nextBefore: prevAt(8, 25), seq: null },
   });
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, CODE, [pastReplay]);
   scenario.reply(
     (url) => url.pathname === `/api/symbols/${CODE}/book-replay` && url.searchParams.get("date") === "20261122",
     { body: pastReplay },
@@ -317,7 +336,7 @@ test("지난 날 봉은 등락률 없이 오늘 상·하한가 밖 호가도 그
   await frames(page);
 
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toContainText("수집 호가 · 11/22 09:04:59");
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveText("11/22 09:04:59");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("120,000");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveAttribute("data-tone", "flat");
   await expect(bookWindow(page).locator(".mw-head-rate")).toHaveCount(0);
@@ -366,7 +385,7 @@ test("과거일과 마지막 거래일 다음날 전환에서도 수집 기준�
   scenario.reply((url) => url.pathname === "/api/bars", {
     body: { symbol: CODE, venue: "combined", period: "5m", bars: pastBars, current: null, nextBefore: prevAt(8, 25), seq: null },
   });
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, CODE, [pastReplay]);
   scenario.reply(
     (url) => url.pathname === `/api/symbols/${CODE}/book-replay` && url.searchParams.get("date") === "20261122",
     { body: pastReplay },
@@ -398,7 +417,6 @@ test("오늘 마감 봉이 미수집이고 응답이 20초 넘었으면 곧바�
   await page.clock.install({ time: new Date("2026-11-23T09:20:00+09:00") });
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
 
   const initialDay: BookReplayDay = {
     symbol: CODE,
@@ -421,6 +439,7 @@ test("오늘 마감 봉이 미수집이고 응답이 20초 넘었으면 곧바�
     trades: [...initialDay.trades, [549, 32_990, 71_900, 15]],
   };
 
+  seedBookReplay(scenario, CODE, [initialDay]);
   let requests = 0;
   scenario.on(
     (url) => url.pathname === `/api/symbols/${CODE}/book-replay` && url.searchParams.get("date") === "20261123",
@@ -446,7 +465,7 @@ test("오늘 마감 봉이 미수집이고 응답이 20초 넘었으면 곧바�
   await page.mouse.move(bar0905.x, bar0905.y);
   await frames(page);
   await pollSaved(() => requests).toBe(2);
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("아직 수집되지 않은 구간입니다");
+  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("아직 수집되지 않은 구간입니다");
 
   await page.clock.fastForward(10_000);
   await page.mouse.move(bar0900.x, bar0900.y);
@@ -475,7 +494,6 @@ test("재조회가 실패해도 이미 받은 수집 호가는 유지되고 20�
   await page.clock.install({ time: new Date("2026-11-23T09:20:00+09:00") });
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
 
   const initialDay: BookReplayDay = {
     symbol: CODE,
@@ -496,6 +514,7 @@ test("재조회가 실패해도 이미 받은 수집 호가는 유지되고 20�
     trades: [...initialDay.trades, [549, 32_990, 71_900, 15]],
   };
 
+  seedBookReplay(scenario, CODE, [initialDay]);
   let requests = 0;
   scenario.on(
     (url) => url.pathname === `/api/symbols/${CODE}/book-replay` && url.searchParams.get("date") === "20261123",
@@ -523,7 +542,7 @@ test("재조회가 실패해도 이미 받은 수집 호가는 유지되고 20�
   await page.mouse.move(bar0905.x, bar0905.y);
   await frames(page);
   await pollSaved(() => requests).toBe(2);
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("아직 수집되지 않은 구간입니다");
+  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("아직 수집되지 않은 구간입니다");
 
   await page.mouse.move(bar0900.x, bar0900.y);
   await frames(page);
@@ -541,10 +560,9 @@ test("재조회가 실패해도 이미 받은 수집 호가는 유지되고 20�
 test("KRX 단독 아카이브 수집본을 가리키면 10호가 상태 줄에 KRX 단독 배지를 보인다", async ({ page, scenario }) => {
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
-    body: { ...REPLAY_DAY, venueScope: "krx_archive" },
-  });
+  const archiveDay: BookReplayDay = { ...REPLAY_DAY, venueScope: "krx_archive" };
+  seedBookReplay(scenario, CODE, [archiveDay]);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: archiveDay });
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -584,21 +602,17 @@ test("첫 수집일 이전 날짜는 symbol_not_collected여도 MM/DD부터 있�
   scenario.reply((url) => url.pathname === "/api/bars", {
     body: { symbol: CODE, venue: "combined", period: "5m", bars: twoDayBars, current: null, nextBefore: prevAt(8, 55), seq: null },
   });
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/days`, {
-    body: { symbol: CODE, days: ["20261123"] },
-  });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
-    body: {
-      symbol: CODE,
-      date: "20261122",
-      coverage: "symbol_not_collected",
-      previousClose: null,
-      covered: [],
-      books: [],
-      trades: [],
-    } satisfies BookReplayDay,
-  });
+  const missingDay = {
+    symbol: CODE,
+    date: "20261122",
+    coverage: "symbol_not_collected",
+    previousClose: null,
+    covered: [],
+    books: [],
+    trades: [],
+  } satisfies BookReplayDay;
+  seedBookReplay(scenario, CODE, [missingDay, { ...REPLAY_DAY }], ["20261123"]);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: missingDay });
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -608,7 +622,7 @@ test("첫 수집일 이전 날짜는 symbol_not_collected여도 MM/DD부터 있�
   await page.mouse.move(missingDayPos.x, missingDayPos.y);
   await frames(page);
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 날짜 이전 자료는 없습니다 · 11/23부터 있습니다");
+  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveText("11/22 09:04:59");
   await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("이 날짜 이전 자료는 없습니다");
   await expect(bookWindow(page).locator(".ui-state-body")).toHaveText("11/23부터 있습니다");
 });
@@ -616,21 +630,17 @@ test("첫 수집일 이전 날짜는 symbol_not_collected여도 MM/DD부터 있�
 test("수집된 날이 없는 미수집 종목은 통일된 빈 상태 문구를 보인다", async ({ page, scenario }) => {
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/days`, {
-    body: { symbol: CODE, days: [] },
-  });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
-    body: {
-      symbol: CODE,
-      date: "20261123",
-      coverage: "symbol_not_collected",
-      previousClose: null,
-      covered: [],
-      books: [],
-      trades: [],
-    } satisfies BookReplayDay,
-  });
+  const missingSymbolDay = {
+    symbol: CODE,
+    date: "20261123",
+    coverage: "symbol_not_collected",
+    previousClose: null,
+    covered: [],
+    books: [],
+    trades: [],
+  } satisfies BookReplayDay;
+  seedBookReplay(scenario, CODE, [missingSymbolDay]);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: missingSymbolDay });
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -640,6 +650,5 @@ test("수집된 날이 없는 미수집 종목은 통일된 빈 상태 문구를
   await page.mouse.move(missingSymbolPos.x, missingSymbolPos.y);
   await frames(page);
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 종목은 자료가 없습니다");
   await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("이 종목은 자료가 없습니다");
 });

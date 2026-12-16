@@ -67,6 +67,11 @@ const cancelResult = (targetOrderNo: string, state: OrderCommand["state"] = "acc
 const groupsOf = (...orders: ReturnType<typeof openOrder>[]): readonly PriceGroup[] => [...groupOpenOrders(orders, CODE).values()];
 const sendingAtBase: readonly PriceGroup[] = [{ side: "buy", price: BASE, quantity: 3, orders: [], pending: "sending" }];
 
+function lockableGuard(): OrderWriteGuard & { readonly lock: () => void } {
+  let blocked = false;
+  return { isBlocked: () => blocked, onBlocked: () => ({ tone: "error" as const, text: "잠김" }), lock: () => { blocked = true; } };
+}
+
 function mount(windowId: string, guard?: OrderWriteGuard) {
   const seen: { writes: OrderWrites | null } = { writes: null };
   function Harness() {
@@ -177,12 +182,12 @@ test("다시 눌러도 거두기와 이어서 취소는 한 번씩이고, 다른
 });
 
 test("주문이 잠긴 동안의 모두 취소는 보내는 주문을 거두지 않고 잠금을 알린다", async () => {
-  const guard = { blocked: false, onBlocked: () => ({ tone: "error" as const, text: "잠김" }) };
+  const guard = lockableGuard();
   const view = mount("sweep-blocked", guard);
   await sendPlaces(view, 1);
   const withdraw = vi.fn();
   act(() => places()[0]!.handOver.handedOver(withdraw));
-  guard.blocked = true;
+  guard.lock();
 
   act(() => view.writes().cancelPrices(sendingAtBase));
 
@@ -193,11 +198,11 @@ test("주문이 잠긴 동안의 모두 취소는 보내는 주문을 거두지 
 });
 
 test("이어서 취소 직전에 주문이 잠기면 그 몫을 거절로 닫고 잠금을 알린다", async () => {
-  const guard = { blocked: false, onBlocked: () => ({ tone: "error" as const, text: "잠김" }) };
+  const guard = lockableGuard();
   const view = mount("sweep-lock-follow", guard);
   await sendPlaces(view, 1);
   act(() => view.writes().cancelPrices(sendingAtBase));
-  guard.blocked = true;
+  guard.lock();
 
   await act(async () => places()[0]!.answer(placed("accepted", "0000081")));
 
@@ -207,7 +212,7 @@ test("이어서 취소 직전에 주문이 잠기면 그 몫을 거절로 닫고
 });
 
 test("줄에서 기다리던 목록 주문이 보내기 직전 잠금에 걸려도 모두 취소 몫이 끝난다", async () => {
-  const guard = { blocked: false, onBlocked: () => ({ tone: "error" as const, text: "잠김" }) };
+  const guard = lockableGuard();
   const view = mount("sweep-lock-queued", guard);
   const listed = openOrder("0000091", "buy", BASE, 1);
   act(() => view.writes().modifyAll([listed], BASE + 100));
@@ -215,7 +220,7 @@ test("줄에서 기다리던 목록 주문이 보내기 직전 잠금에 걸려�
   const [listedGroup] = groupsOf(listed);
   act(() => view.writes().cancelPrices([{ ...listedGroup!, pending: "sending" }]));
   expect(view.text()).toBe("취소 중 0/2");
-  guard.blocked = true;
+  guard.lock();
 
   await act(async () => broker.modifies[0]!.answer(placed("accepted", "0000092")));
   await act(async () => places()[0]!.answer(placed("rejected", null, "not_sent")));

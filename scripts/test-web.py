@@ -830,6 +830,27 @@ class E2ESelectorTests(unittest.TestCase):
         changed = e2e_select.changed_files_in_repo(repo, base="HEAD")
         self.assertEqual(changed, ["web/src/새기능/파일.ts"])
 
+    def test_select_changed_maps_replay_sources_to_group_replay_specs(self):
+        group_specs = (
+            "e2e/group-replay.spec.ts",
+            "e2e/group-replay-timeline.spec.ts",
+            "e2e/direct-group-replay-windows.spec.ts",
+            "e2e/direct-replay-window-layout.spec.ts",
+        )
+        for spec in group_specs:
+            (self.root / "web" / spec).write_text("", encoding="utf-8")
+
+        for changed_path in (
+            "web/src/features/book-replay/replay.ts",
+            "web/src/features/replay-core/useReplayData.ts",
+            "web/src/features/tick-replay/projections.ts",
+            "web/src/replay/replayEngine.ts",
+        ):
+            with self.subTest(changed_path):
+                picked = e2e_select.select_changed_e2e_specs(self.root, changed=[changed_path])
+                for spec in group_specs:
+                    self.assertIn(spec, picked["specs"])
+
     def test_select_quick_maps_grid_phone_ui_ui_gateway_engine_wasm_and_expands_broad_helper(self):
         extra = (
             "e2e/chart-readability.spec.ts",

@@ -1,14 +1,12 @@
-import { startTransition, useEffect, useMemo, useState } from "react";
-import { useBookReplayAvailable } from "../../api/bookReplay";
+import { useDeferredValue, useMemo } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { barInterval, type BarInterval } from "../../chart/crosshairSync";
 import type { WindowId } from "../../layout/kinds";
-import { type PointedReplay, useBookReplayStore } from "../../stores/bookReplay";
 import { serverNow, useServerClock } from "../../api/serverClock";
-import { useBookReplayPref } from "../../stores/ui";
 import { kstMidnightUnix } from "../../replay/replayModel";
-import { useTickReplayMatch, useTickReplayPrice } from "../tick-replay/scope";
+import type { PointedReplay } from "../../stores/replay";
+import { useTickReplayPrice, useWindowReplay, useWindowReplayKey } from "../tick-replay/scope";
 import { secondOfDay } from "../../feed/tradeTape";
 import { kstDateOf } from "./replay";
 
@@ -31,10 +29,7 @@ export type WorkspaceReplayCursor =
 const LIVE_CURSOR: WorkspaceReplayCursor = { kind: "live" };
 
 export function useBookReplayEnabled(code?: SymbolCode, windowId?: WindowId): boolean {
-  const pref = useBookReplayPref();
-  const available = useBookReplayAvailable(pref);
-  const tickMatch = useTickReplayMatch(windowId, code);
-  return available || tickMatch !== null;
+  return useWindowReplayKey(windowId, code) !== null;
 }
 
 export function resolveWorkspaceReplayCursor(
@@ -65,34 +60,16 @@ export function resolveWorkspaceReplayCursor(
   };
 }
 
-function readPointed(code: SymbolCode, enabled: boolean): PointedReplay | null {
-  if (!enabled) return null;
-  const pointed = useBookReplayStore.getState().pointed;
-  return pointed?.symbol === code ? pointed : null;
-}
-
 export function useWorkspaceReplayCursor(code: SymbolCode, windowId?: WindowId): WorkspaceReplayCursor {
-  const bookEnabled = useBookReplayEnabled();
-  const tickMatch = useTickReplayMatch(windowId, code);
+  const replay = useWindowReplay(windowId, code);
+  const tickMatch = replay !== null && replay.phase.kind === "tick" ? replay.phase : null;
+  const bookEnabled = replay !== null && replay.phase.kind === "explore";
   const tickPrice = useTickReplayPrice(tickMatch?.engine ?? null);
-  const [state, setState] = useState<{ readonly code: SymbolCode; readonly pointed: PointedReplay | null }>(() => ({
-    code,
-    pointed: readPointed(code, bookEnabled),
-  }));
-
-  useEffect(() => {
-    const next = readPointed(code, bookEnabled);
-    setState((prev) => (prev.code === code && prev.pointed === next ? prev : { code, pointed: next }));
-    if (!bookEnabled) return;
-    return useBookReplayStore.subscribe((storeState) => {
-      const nextPointed = storeState.pointed?.symbol === code ? storeState.pointed : null;
-      startTransition(() => {
-        setState((prev) => (prev.code === code && prev.pointed === nextPointed ? prev : { code, pointed: nextPointed }));
-      });
-    });
-  }, [code, bookEnabled]);
-
-  const pointed = bookEnabled && tickMatch === null && state.code === code ? state.pointed : null;
+  const storePointed = replay !== null && replay.phase.kind === "explore" && replay.phase.pointed?.symbol === code
+    ? replay.phase.pointed
+    : null;
+  const deferredPointed = useDeferredValue(storePointed);
+  const pointed = storePointed === null ? null : deferredPointed;
   const needsClock = pointed !== null || tickMatch !== null;
   const serverTimeOrigin = useServerClock((s) => (needsClock ? s.serverTimeOrigin : null));
   const nowSec = Math.floor(serverNow(serverTimeOrigin) / 1000);

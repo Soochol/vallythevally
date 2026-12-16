@@ -3,10 +3,12 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { isIndexCode } from "../../lib/symbol";
 import { defaultPutGroup } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
-import { exitActiveReplay } from "../../stores/tickReplay";
+import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
-import { useReplayToolbarMode } from "../book-replay/ReplayMorph";
+import { usePhoneReplayToolbarMode } from "../book-replay/replayControls";
+import { closeReplay } from "../book-replay/useWindowReplayActions";
+import { getPhoneChart } from "../surface/surfacePort";
 import { ClockIcon, StarIcon, TargetIcon } from "../../ui/icons";
 import { putSymbolWithToast } from "../watch/groupActions";
 
@@ -26,7 +28,7 @@ export function StockActionBar({
   const activeList = useActiveWatchlist();
   const inWatchlist = activeList.symbols.includes(symbol);
   const isIndex = isIndexCode(symbol);
-  const replayMode = useReplayToolbarMode();
+  const replayMode = usePhoneReplayToolbarMode();
   const replayAvailable = replayMode !== null && !isIndex;
   const replayActive = replayMode === "explore" || replayMode === "tick";
 
@@ -54,9 +56,11 @@ export function StockActionBar({
       return;
     }
     if (replayActive) {
-      exitActiveReplay();
+      closeReplay(PHONE_SCOPE_KEY);
       return;
     }
+    const cellId = getPhoneChart()?.snapshot.cellId;
+    if (cellId !== undefined) useReplayStore.getState().open(PHONE_SCOPE_KEY, cellId, symbol);
     useUiStore.getState().setBookReplay(true);
   };
 

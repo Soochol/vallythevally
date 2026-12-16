@@ -13,7 +13,6 @@ import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
 import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
 import { OpenWindowsMenu } from "../workspace/OpenWindowsMenu";
-import { ReplayMorph, useReplayToolbarMode } from "../book-replay/ReplayMorph";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { TopbarClock } from "./TopbarClock";
 
@@ -27,9 +26,6 @@ export function Topbar() {
   const name = info?.name ?? cell.symbol;
   const { setPeriod } = useLayoutStore.getState();
   const keys = useActionKeys();
-
-  const replayMode = useReplayToolbarMode();
-  const replayExpanded = replayMode === "explore" || replayMode === "tick";
 
   return (
     <header
@@ -52,8 +48,7 @@ export function Topbar() {
           ))}
         </div>
       </div>
-      <div className="topbar-search-slot" data-replay={replayMode ?? undefined}>
-        <ReplayMorph mode={replayMode} />
+      <div className="topbar-search-slot">
         <button
           type="button"
           className="shell-search"
@@ -70,7 +65,7 @@ export function Topbar() {
           <span className="shell-search-hint">종목·지표·명령 찾기</span>
           {keys.search?.slice(0, 2).map((key) => <kbd key={key}>{keyCapsLabel(key)}</kbd>)}
         </button>
-        <TopbarClock hidden={replayExpanded} />
+        <TopbarClock />
       </div>
       <div className="topbar-zone" data-zone="workspace">
         <div role="group" aria-label="작업영역" className="ws-cluster">

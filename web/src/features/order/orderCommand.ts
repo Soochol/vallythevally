@@ -87,13 +87,13 @@ export const NOTHING_TO_AMEND: OrderStatus = { tone: "info", text: "정정할 �
 const routesOf = (orders: readonly TradingOpenOrder[]): string => [...new Set(orders.map((order) => routeLabel(order.venue)))].join("·");
 const quantityOf = (orders: readonly TradingOpenOrder[]): number => orders.reduce((sum, order) => sum + order.openQuantity, 0);
 
-export function createOrderCommands(readContext: () => OrderCommandContext, sink: OrderCommandSink): OrderCommands {
+export function createOrderCommands(readContext: () => OrderCommandContext, sink: OrderCommandSink, isReplayLockedNow: () => boolean): OrderCommands {
   const notifyReplayLocked = (): void => {
     sink.say(statusOfReplayLocked(sink.disableBookReplay));
   };
 
   const guardReplayLock = (action: () => void): void => {
-    if (readContext().replayLocked) {
+    if (readContext().replayLocked || isReplayLockedNow()) {
       notifyReplayLocked();
       return;
     }

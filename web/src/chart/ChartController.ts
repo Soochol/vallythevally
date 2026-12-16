@@ -1238,7 +1238,7 @@ export class ChartController {
   }
 
   private syncPriceTopMargin(): void {
-    this.axisSizer.syncTopMargin(this.legend.ohlcBottom, this.legendScheduler.paneBounds()[0]?.height ?? 0);
+    this.axisSizer.syncTopMargin(this.legend.ohlcBottom, this.chart.panes()[0]?.getHeight() ?? 0);
   }
 
   private renderExtremes(): void {

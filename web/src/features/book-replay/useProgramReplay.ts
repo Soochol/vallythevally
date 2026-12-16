@@ -7,7 +7,7 @@ import type { WindowId } from "../../layout/kinds";
 import { gapContaining } from "../brokers/history";
 import { resolveHistoryEdgeNotice, type HistoryEdge } from "../../lib/historyEdge";
 import type { ProgramLine, ProgramRow } from "../program/program";
-import { projectTickReplayProgram } from "../tick-replay/projections";
+import { projectTickReplayProgram, sameProgramFrame } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { sliceProgramReplayAt } from "./programReplay";
 import { filterProgramDays, programAbsenceOf, remainingRefreshDelayMs, REPLAY_REASON } from "./replay";
@@ -32,7 +32,7 @@ const LIVE_PROGRAM_VIEW: ProgramReplayView = { kind: "live" };
 
 export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor, windowId?: WindowId): ProgramReplayView {
   const tickMatch = useTickReplayMatch(windowId, code);
-  const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null);
+  const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null, sameProgramFrame);
   const pointed = tickMatch === null && cursor.kind === "pointed" ? cursor : null;
   const query = useBookReplayProgramDay(code, pointed?.date ?? null, {
     enabled: pointed !== null,

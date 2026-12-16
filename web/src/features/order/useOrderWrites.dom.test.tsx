@@ -188,7 +188,7 @@ test("같은 주문의 앞 쓰기를 기다리던 취소가 보내기 직전 gua
   const env = setupOrderEnv();
   const gate = deferred<{ body: OrderCommand }>();
   env.customModifyHandler = () => gate.promise;
-  const open: OrderWriteGuard = { blocked: false, onBlocked: () => ({ tone: "error", text: "막힘" }) };
+  const open: OrderWriteGuard = { isBlocked: () => false, onBlocked: () => ({ tone: "error", text: "막힘" }) };
   const view = mount("order-guard", open);
   const sent = (name: "place" | "modify" | "cancel") => env.commandCalls(name);
 
@@ -199,9 +199,41 @@ test("같은 주문의 앞 쓰기를 기다리던 취소가 보내기 직전 gua
   await waitFor(() => expect(sent("modify")).toBe(1));
   expect(sent("cancel")).toBe(0);
 
-  act(() => view.setGuard({ ...open, blocked: true }));
+  act(() => view.setGuard({ ...open, isBlocked: () => true }));
   gate.resolve({ body: { ...acceptedSell("any", "0000402").body, kind: "modify", targetOrderNo: "0000401" } });
   await waitFor(() => expect(invalidationCounts(view.spy)).toEqual({ order: 1, forensics: 1, ordersStatus: 0 }));
+  expect(sent("cancel")).toBe(0);
+  expect(view.writes().status?.text).toBe("막힘");
+
+  view.unmount();
+  view.client.clear();
+});
+
+test("줄에서 기다리던 취소는 다시 그려지지 않아도 보내기 직전에 읽은 잠금에 막힌다", async () => {
+  const env = setupOrderEnv();
+  const gate = deferred<{ body: OrderCommand }>();
+  env.customModifyHandler = () => gate.promise;
+  let locked = false;
+  const live: OrderWriteGuard = { isBlocked: () => locked, onBlocked: () => ({ tone: "error", text: "막힘" }) };
+  const view = mount("order-guard-live", live);
+  const sent = (name: "place" | "modify" | "cancel") => env.commandCalls(name);
+
+  act(() => {
+    view.writes().modifyAll([openOrder("0000411", "sell", BASE, 2)], BASE + 100);
+    view.writes().cancelOne("0000411");
+  });
+  await waitFor(() => expect(sent("modify")).toBe(1));
+
+  locked = true;
+  gate.resolve({ body: { ...acceptedSell("any", "0000412").body, kind: "modify", targetOrderNo: "0000411" } });
+  await waitFor(() => expect(view.writes().status?.text).toBe("막힘"));
+  expect(sent("cancel")).toBe(0);
+
+  act(() => view.writes().place(sell));
+  act(() => view.writes().modifyAll([openOrder("0000413", "sell", BASE, 2)], BASE + 100));
+  act(() => view.writes().cancelPrices([{ side: "sell", price: BASE, quantity: 2, orders: [openOrder("0000413", "sell", BASE, 2)] }]));
+  expect(sent("place")).toBe(0);
+  expect(sent("modify")).toBe(1);
   expect(sent("cancel")).toBe(0);
   expect(view.writes().status?.text).toBe("막힘");
 

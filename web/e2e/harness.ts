@@ -29,6 +29,14 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
       },
     );
     scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/book-replay\/meta$/.test(url.pathname),
+      (request) => {
+        const url = new URL(request.url());
+        const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        return { body: { symbol, date: url.searchParams.get("date") ?? "", coverage: "day_not_collected", resolution: "minute_only", spanMinutes: 1, covered: [], gapsMs: [], spans: [], minutes: [] } };
+      },
+    );
+    scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/trades\/older$/.test(url.pathname),
       (request) => {
         const url = new URL(request.url());

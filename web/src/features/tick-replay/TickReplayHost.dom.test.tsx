@@ -3,22 +3,21 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { windowId } from "../../layout/kinds";
+import { type WindowId, windowId } from "../../layout/kinds";
 import { registerListWindow, resetActiveWindow, touchWindow } from "../../stores/activeWindow";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useServerClock } from "../../api/serverClock";
-import {
-  DEFAULT_PLAYBACK_PREFS,
-  useTickReplayStore,
-} from "../../stores/tickReplay";
+import { type ReplayScopeKey, useReplayStore } from "../../stores/replay";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { resetReplayStores, tickReplayStateOf } from "../../test/replayFixtures";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { PlaybackMode, ReplayEngine } from "../../replay/replayEngine";
 import type { ReplaySession } from "../../replay/replayModel";
-import { registerPhoneSurface } from "../surface/surfacePort";
+import { registerPhoneChart, registerPhoneSurface } from "../surface/surfacePort";
+import { ChartReplayBar } from "./ChartReplayBar";
+import { scopeKeyOfChart } from "./scope";
 import { TickReplayHost } from "./TickReplayHost";
 
 const SYMBOL = "005930" as SymbolCode;
@@ -31,8 +30,16 @@ function makeFakeEngine() {
   const stepSec = vi.fn<(delta: number) => void>();
   const setMode = vi.fn<(mode: PlaybackMode) => void>();
   const dispose = vi.fn();
+  const seekSec = vi.fn<(sec: number) => void>();
+  const frame = { cursorMs: (9 * 3600 + 2 * 60) * 1_000, playing: false, buffering: false, inGap: false, singlePrice: false };
   const engine = {
     togglePlay,
+    seekSec,
+    getFrame: () => frame,
+    subscribeFrame: (listener: (f: typeof frame) => void) => {
+      listener(frame);
+      return () => {};
+    },
     stepTick,
     stepSec,
     setMode,
@@ -45,13 +52,13 @@ function makeFakeEngine() {
       loadedSpanCount: 1,
     }),
   } as unknown as ReplayEngine;
-  return { engine, togglePlay, stepTick, stepSec, setMode, dispose };
+  return { engine, togglePlay, stepTick, stepSec, setMode, dispose, seekSec };
 }
 
-function stubReplayApis() {
+function stubReplayApis(covered: [number, number][] = [[540, 545]], available = true) {
   return stubFetch((call) => {
     if (call.pathname === "/api/book-replay/access") {
-      return { body: { available: true } };
+      return { body: { available } };
     }
     if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/days`) {
       return { body: { symbol: SYMBOL, days: [DATE] } };
@@ -65,7 +72,7 @@ function stubReplayApis() {
           resolution: "tick",
           spanMinutes: 5,
           previousClose: 70_000,
-          covered: [[540, 545]],
+          covered,
           gapsMs: [],
           spans: [],
           minutes: [],
@@ -98,17 +105,27 @@ function prepareWorkspaceLayout() {
   return firstChart;
 }
 
-function startActiveReplayWithFakeEngine(cellId = windowId("cell-0")) {
+function keyOfCell(cellId: WindowId): ReplayScopeKey {
+  return scopeKeyOfChart(useLayoutStore.getState().layout, cellId);
+}
+
+function prefsOf(key: ReplayScopeKey) {
+  const prefs = useReplayStore.getState().replays.get(key)?.prefs;
+  if (prefs === undefined) throw new Error("복기가 켜져 있지 않습니다");
+  return prefs;
+}
+
+function startActiveReplayWithFakeEngine(cellId: WindowId = windowId("cell-0"), symbol: SymbolCode = SYMBOL) {
   const fake = makeFakeEngine();
-  const runId = useTickReplayStore.getState().start({
-    cellId,
-    symbol: SYMBOL,
-    link: "a",
+  const key = keyOfCell(cellId);
+  const store = useReplayStore.getState();
+  store.open(key, cellId, symbol);
+  const runId = store.startTick(key, {
     date: DATE,
     start: { kind: "atSec", sec: 9 * 3600 + 2 * 60 },
     autoPlay: false,
   });
-  useTickReplayStore.getState().attachEngine(runId, {
+  store.attachEngine(key, runId, {
     session: {
       date: DATE,
       previousClose: 70_000,
@@ -121,26 +138,21 @@ function startActiveReplayWithFakeEngine(cellId = windowId("cell-0")) {
     engine: fake.engine,
     isArchive: false,
   });
-  return { runId, ...fake };
+  useSelectionStore.setState({ activeCell: cellId });
+  return { key, runId, ...fake };
 }
 
 resetDomAfterEach();
 
 beforeEach(() => {
   resetActiveWindow();
-  useTickReplayStore.getState().stop();
-  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
-  useBookReplayStore.getState().clear();
-  useUiStore.getState().setBookReplay(false);
+  resetReplayStores();
   useSelectionStore.setState({ dialog: null });
 });
 
 afterEach(() => {
   resetActiveWindow();
-  useTickReplayStore.getState().stop();
-  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
-  useBookReplayStore.getState().clear();
-  useUiStore.getState().setBookReplay(false);
+  resetReplayStores();
   useServerClock.setState({ serverTimeOrigin: null });
 });
 
@@ -239,19 +251,19 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     fireEvent.keyDown(canvas, { key: "Escape" });
     document.removeEventListener("keydown", panelEscape, true);
     expect(panelEscape).toHaveBeenCalledTimes(1);
-    expect(useTickReplayStore.getState().state.kind).toBe("active");
+    expect(tickReplayStateOf().kind).toBe("tick");
 
     const wizardDialog = document.createElement("div");
     wizardDialog.setAttribute("role", "dialog");
     document.body.appendChild(wizardDialog);
     fireEvent.keyDown(canvas, { key: "Escape" });
     fireEvent.keyDown(canvas, { key: " " });
-    expect(useTickReplayStore.getState().state.kind).toBe("active");
+    expect(tickReplayStateOf().kind).toBe("tick");
     expect(fake.togglePlay).not.toHaveBeenCalled();
     wizardDialog.remove();
 
     fireEvent.keyDown(canvas, { key: "Escape" });
-    expect(useTickReplayStore.getState().state.kind).toBe("idle");
+    expect(tickReplayStateOf().kind).toBe("idle");
 
     view.unmount();
     view.client.clear();
@@ -260,13 +272,14 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
   test("ExploreReplayHost는 인터랙티브 컨트롤의 Space를 가로채지 않고 비인터랙티브 영역에서만 틱 재생을 시작한다", async () => {
     stubReplayApis();
     const chart = prepareWorkspaceLayout();
-    useUiStore.getState().setBookReplay(true);
-    useBookReplayStore.getState().setHovered({
-      cellId: chart.id,
+    const key = keyOfCell(chart.id);
+    useReplayStore.getState().open(key, chart.id, SYMBOL);
+    useReplayStore.getState().point(key, {
       symbol: SYMBOL,
       bar: { start: BAR_START, end: BAR_START + 60, period: "1m" },
       close: 71_000,
     });
+    useSelectionStore.setState({ activeCell: chart.id });
 
     const view = renderWithProviders(
       <>
@@ -285,6 +298,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     await waitFor(() => {
       const queries = view.client.getQueryCache().getAll();
       expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("days"))).toBe(true);
+      expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("meta"))).toBe(true);
     });
 
     for (const id of [
@@ -297,11 +311,42 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
       "explore-slider",
     ]) {
       expect(fireEvent.keyDown(screen.getByTestId(id), { key: " " }), `${id} Space`).toBe(true);
-      expect(useTickReplayStore.getState().state.kind).toBe("idle");
+      expect(tickReplayStateOf().kind).toBe("idle");
     }
 
     expect(fireEvent.keyDown(screen.getByTestId("explore-toolbar"), { key: " " })).toBe(false);
-    expect(useTickReplayStore.getState().state.kind).toBe("active");
+    expect(tickReplayStateOf().kind).toBe("tick");
+
+    view.unmount();
+    view.client.clear();
+  });
+
+  test("ExploreReplayHost는 재생할 수 없는 끊긴 시각에서는 Space를 삼키지 않는다", async () => {
+    stubReplayApis([[540, 544], [550, 560]]);
+    const chart = prepareWorkspaceLayout();
+    const key = keyOfCell(chart.id);
+    useReplayStore.getState().open(key, chart.id, SYMBOL);
+    const gapBarStart = BAR_START + 5 * 60;
+    useReplayStore.getState().point(key, {
+      symbol: SYMBOL,
+      bar: { start: gapBarStart, end: gapBarStart + 60, period: "1m" },
+      close: 71_000,
+    });
+    useSelectionStore.setState({ activeCell: chart.id });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div role="toolbar" data-testid="explore-toolbar" tabIndex={-1} />
+      </>,
+    );
+    await waitFor(() => {
+      const queries = view.client.getQueryCache().getAll();
+      expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("meta"))).toBe(true);
+    });
+
+    expect(fireEvent.keyDown(screen.getByTestId("explore-toolbar"), { key: " " })).toBe(true);
+    expect(tickReplayStateOf().kind).toBe("idle");
 
     view.unmount();
     view.client.clear();
@@ -318,7 +363,9 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     window.addEventListener("keydown", windowMHandler);
 
     try {
-      useUiStore.getState().setBookReplay(true);
+      const key = keyOfCell(chart.id);
+      useReplayStore.getState().open(key, chart.id, SYMBOL);
+      useSelectionStore.setState({ activeCell: chart.id });
       const exploreView = renderWithProviders(
         <>
           <TickReplayHost />
@@ -327,27 +374,22 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
         </>,
       );
 
-      await waitFor(() => {
-        const queries = exploreView.client.getQueryCache().getAll();
-        expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("access"))).toBe(true);
-      });
-
-      const exploreBar = screen.getByTestId("explore-toolbar");
+            const exploreBar = screen.getByTestId("explore-toolbar");
       expect(fireEvent.keyDown(exploreBar, { key: "ArrowUp" })).toBe(false);
-      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(2);
+      expect(prefsOf(key).timeSpeed).toBe(2);
       expect(fireEvent.keyDown(exploreBar, { key: "ArrowDown" })).toBe(false);
-      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
+      expect(prefsOf(key).timeSpeed).toBe(1);
       expect(fireEvent.keyDown(screen.getByTestId("explore-slider"), { key: "ArrowUp" })).toBe(true);
-      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
+      expect(prefsOf(key).timeSpeed).toBe(1);
 
       expect(fireEvent.keyDown(exploreBar, { key: "m", code: "KeyM" })).toBe(false);
-      expect(useTickReplayStore.getState().playbackPrefs.kind).toBe("tick");
+      expect(prefsOf(key).kind).toBe("tick");
       expect(chartWindows(useLayoutStore.getState().layout)[0]?.period).toBe("1m");
 
       exploreView.unmount();
       exploreView.client.clear();
 
-      useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
+      resetReplayStores();
       const fake = startActiveReplayWithFakeEngine(chart.id);
       const tickView = renderWithProviders(
         <>
@@ -377,6 +419,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     stubReplayApis();
     const chart = prepareWorkspaceLayout();
     const fake = startActiveReplayWithFakeEngine(chart.id);
+    const key = fake.key;
     const watchId = windowId("watch-0");
     const rankingId = windowId("ranking");
     const unregisterWatch = registerListWindow(watchId);
@@ -400,19 +443,19 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     try {
       const tickBar = screen.getByTestId("tick-toolbar");
       expect(fireEvent.keyDown(tickBar, { key: "M", code: "KeyM", shiftKey: true })).toBe(true);
-      expect(useTickReplayStore.getState().playbackPrefs.kind).toBe("time");
+      expect(prefsOf(key).kind).toBe("time");
       expect(fake.setMode).not.toHaveBeenCalled();
 
       touchWindow(watchId);
       expect(fireEvent.keyDown(tickBar, { key: "ArrowDown" })).toBe(true);
       expect(fireEvent.keyDown(tickBar, { key: "ArrowUp" })).toBe(true);
-      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
+      expect(prefsOf(key).timeSpeed).toBe(1);
       expect(fake.setMode).not.toHaveBeenCalled();
 
       touchWindow(rankingId);
       expect(fireEvent.keyDown(tickBar, { key: "ArrowDown" })).toBe(true);
       expect(fireEvent.keyDown(tickBar, { key: "ArrowUp" })).toBe(true);
-      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
+      expect(prefsOf(key).timeSpeed).toBe(1);
       expect(fake.setMode).not.toHaveBeenCalled();
       resetActiveWindow();
 
@@ -447,16 +490,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     stubReplayApis();
     const chart = prepareWorkspaceLayout();
     useUiStore.getState().setBookReplay(true);
-    useBookReplayStore.getState().point(
-      "005930",
-      {
-        start: Math.floor(Date.parse("2026-11-09T09:10:00+09:00") / 1000),
-        end: Math.floor(Date.parse("2026-11-09T09:15:00+09:00") / 1000),
-        period: "5m",
-      },
-      70_000,
-      chart.id,
-    );
+    useSelectionStore.setState({ activeCell: chart.id });
     const unregisterPhone = registerPhoneSurface({
       openStock: vi.fn(),
       openScreener: vi.fn(),
@@ -471,7 +505,8 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
       const area = screen.getByTestId("phone-home-area");
       expect(fireEvent.keyDown(area, { key: " " })).toBe(true);
       expect(fireEvent.keyDown(area, { key: "Escape" })).toBe(true);
-      expect(useTickReplayStore.getState().state.kind).toBe("idle");
+      expect(tickReplayStateOf().kind).toBe("idle");
+      expect(useReplayStore.getState().replays.size).toBe(0);
       expect(useUiStore.getState().prefs.bookReplay).toBe(true);
     } finally {
       unregisterPhone();
@@ -494,21 +529,21 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     try {
       const rendersAfterMount = onRender.mock.calls.length;
       act(() => {
-        useTickReplayStore.getState().setControl(fake.runId, {
+        useReplayStore.getState().setControl(fake.key, fake.runId, {
           playing: true,
           buffering: false,
           mode: { kind: "time", speed: 1, skipIdleMs: null },
           activeSecond: 9 * 3600 + 2 * 60 + 1,
           loadedSpanCount: 1,
         });
-        useTickReplayStore.getState().setControl(fake.runId, {
+        useReplayStore.getState().setControl(fake.key, fake.runId, {
           playing: true,
           buffering: false,
           mode: { kind: "time", speed: 1, skipIdleMs: null },
           activeSecond: 9 * 3600 + 2 * 60 + 2,
           loadedSpanCount: 1,
         });
-        useTickReplayStore.getState().setLoad(fake.runId, {
+        useReplayStore.getState().setLoad(fake.key, fake.runId, {
           kind: "error",
           message: "수집 호가를 불러오지 못했습니다",
         });
@@ -517,6 +552,250 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     } finally {
       view.unmount();
       view.client.clear();
+    }
+  });
+});
+
+describe("TickReplayHost 그룹별 키보드 라우팅", () => {
+  function prepareTwoGroupCharts() {
+    const first = chartWindows(useLayoutStore.getState().layout)[0];
+    if (!first) throw new Error("차트 창이 없습니다");
+    const secondId = useLayoutStore.getState().addChart(first.id, null);
+    if (secondId === null) throw new Error("차트를 추가하지 못했습니다");
+    const second = { id: secondId };
+    const layoutStore = useLayoutStore.getState();
+    layoutStore.setSymbol(first.id, { code: SYMBOL });
+    layoutStore.setSymbol(second.id, { code: SYMBOL });
+    layoutStore.setPeriod(first.id, "1m");
+    layoutStore.setPeriod(second.id, "1m");
+    layoutStore.setLink(first.id, "a", first.id);
+    layoutStore.setLink(second.id, "b", second.id);
+    return { first: first.id, second: second.id };
+  }
+
+  test("두 그룹이 모두 틱 복기 중이어도 키는 활성 차트의 그룹 엔진에만 간다", () => {
+    stubReplayApis();
+    const { first, second } = prepareTwoGroupCharts();
+    const groupA = startActiveReplayWithFakeEngine(first);
+    const groupB = startActiveReplayWithFakeEngine(second);
+    useSelectionStore.setState({ activeCell: first });
+    expect(groupA.key).toBe("link:a");
+    expect(groupB.key).toBe("link:b");
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div data-testid="canvas-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      const canvas = screen.getByTestId("canvas-area");
+      expect(fireEvent.keyDown(canvas, { key: " " })).toBe(false);
+      expect(groupA.togglePlay).toHaveBeenCalledTimes(1);
+      expect(groupB.togglePlay).not.toHaveBeenCalled();
+
+      act(() => {
+        useSelectionStore.setState({ activeCell: second });
+      });
+      fireEvent.keyDown(canvas, { key: "ArrowRight" });
+      expect(groupB.stepTick).toHaveBeenCalledWith(1);
+      expect(groupA.stepTick).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(canvas, { key: "ArrowUp" });
+      expect(prefsOf("link:b").timeSpeed).toBe(2);
+      expect(prefsOf("link:a").timeSpeed).toBe(1);
+      expect(groupB.setMode).toHaveBeenLastCalledWith({ kind: "time", speed: 2, skipIdleMs: null });
+      expect(groupA.setMode).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("Escape는 활성 차트의 그룹만 닫고 다른 그룹의 엔진은 dispose하지 않는다", () => {
+    stubReplayApis();
+    const { first, second } = prepareTwoGroupCharts();
+    const groupA = startActiveReplayWithFakeEngine(first);
+    const groupB = startActiveReplayWithFakeEngine(second);
+    useSelectionStore.setState({ activeCell: first });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div data-testid="canvas-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      const canvas = screen.getByTestId("canvas-area");
+      fireEvent.keyDown(canvas, { key: "Escape" });
+      expect(useReplayStore.getState().replays.has("link:a")).toBe(false);
+      expect(useReplayStore.getState().replays.has("link:b")).toBe(true);
+      expect(groupA.dispose).toHaveBeenCalledTimes(1);
+      expect(groupB.dispose).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(canvas, { key: " " });
+      expect(groupA.togglePlay).not.toHaveBeenCalled();
+      expect(groupB.togglePlay).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("복기가 없는 연동 끈 차트가 활성이면 색 그룹의 복기는 키를 받지 않는다", () => {
+    stubReplayApis();
+    const { first, second } = prepareTwoGroupCharts();
+    const groupA = startActiveReplayWithFakeEngine(first);
+    expect(second).not.toBe(first);
+    const unlinked = useLayoutStore.getState().addChart(first, null);
+    if (unlinked === null) throw new Error("차트를 추가하지 못했습니다");
+    useLayoutStore.getState().setLink(unlinked, null, unlinked);
+    useSelectionStore.setState({ activeCell: unlinked });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div data-testid="canvas-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      const canvas = screen.getByTestId("canvas-area");
+      expect(fireEvent.keyDown(canvas, { key: " " })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "Escape" })).toBe(true);
+      expect(groupA.togglePlay).not.toHaveBeenCalled();
+      expect(useReplayStore.getState().replays.has("link:a")).toBe(true);
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+});
+
+describe("TickReplayHost 스페이스 규칙", () => {
+  function setPausedControl(fake: ReturnType<typeof startActiveReplayWithFakeEngine>, activeSecond: number, playing: boolean) {
+    act(() => {
+      useReplayStore.getState().setControl(fake.key, fake.runId, {
+        playing,
+        buffering: false,
+        mode: { kind: "time", speed: 1, skipIdleMs: null },
+        activeSecond,
+        loadedSpanCount: 1,
+      });
+    });
+  }
+
+  async function waitForMeta(view: ReturnType<typeof renderWithProviders>) {
+    await waitFor(() => {
+      const queries = view.client.getQueryCache().getAll();
+      expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("meta"))).toBe(true);
+    });
+  }
+
+  test("틱 복기가 멈춘 채 수집 끊김 시각이면 Space가 재생을 시작하지 않고 재생 중이면 멈춘다", async () => {
+    stubReplayApis([[540, 544], [550, 560]], false);
+    const chart = prepareWorkspaceLayout();
+    const fake = startActiveReplayWithFakeEngine(chart.id);
+    setPausedControl(fake, 9 * 3600 + 7 * 60, false);
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <ChartReplayBar replayKey={fake.key} />
+        <div data-testid="canvas-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      await waitForMeta(view);
+      await waitFor(() => expect((screen.getByTestId("tick-replay-play") as HTMLButtonElement).disabled).toBe(true));
+      fireEvent.keyDown(screen.getByTestId("canvas-area"), { key: " " });
+      expect(fake.togglePlay).not.toHaveBeenCalled();
+
+      setPausedControl(fake, 9 * 3600 + 7 * 60, true);
+      fireEvent.keyDown(screen.getByTestId("canvas-area"), { key: " " });
+      expect(fake.togglePlay).toHaveBeenCalledTimes(1);
+
+      setPausedControl(fake, 9 * 3600 + 2 * 60, false);
+      fireEvent.keyDown(screen.getByTestId("canvas-area"), { key: " " });
+      expect(fake.togglePlay).toHaveBeenCalledTimes(2);
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("타임라인을 눌러도 포커스를 가져가지 않아 이어서 Space는 재생, 오른쪽 화살표는 한 틱 이동이다", async () => {
+    stubReplayApis();
+    const chart = prepareWorkspaceLayout();
+    const fake = startActiveReplayWithFakeEngine(chart.id);
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <ChartReplayBar replayKey={fake.key} />
+      </>,
+    );
+    try {
+      const timeline = await screen.findByTestId("tick-replay-scrubber");
+      timeline.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 20, width: 400, height: 20, x: 0, y: 0, toJSON: () => ({}) });
+      expect(fireEvent.pointerDown(timeline, { clientX: 100, button: 0, pointerId: 1 })).toBe(false);
+      expect(fireEvent.mouseDown(timeline, { button: 0 })).toBe(false);
+      expect(fake.seekSec).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).not.toBe(timeline);
+
+      const target = document.activeElement ?? document.body;
+      expect(fireEvent.keyDown(target, { key: " " })).toBe(false);
+      expect(fake.togglePlay).toHaveBeenCalledTimes(1);
+      expect(fireEvent.keyDown(target, { key: "ArrowRight" })).toBe(false);
+      expect(fake.stepTick).toHaveBeenCalledWith(1);
+      expect(fake.stepSec).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("휴대폰 탐색 복기의 Space는 예전 규칙대로 봉 시작에서 수집일이면 끊김과 상관없이 틱 재생을 시작한다", async () => {
+    stubReplayApis([[540, 544], [550, 560]]);
+    const phoneCell = windowId("phone-chart");
+    const unregisterSurface = registerPhoneSurface({ openStock: vi.fn(), openScreener: vi.fn() });
+    const unregisterChart = registerPhoneChart({
+      snapshot: { cellId: phoneCell, symbol: SYMBOL, period: "5m", scale: "normal" },
+      setPeriod: vi.fn(),
+      setScale: vi.fn(),
+      openIndicators: vi.fn(),
+    });
+    const barStart = Date.parse("2026-11-25T09:05:00+09:00") / 1000;
+    useReplayStore.getState().open("phone", phoneCell, SYMBOL);
+    useReplayStore.getState().point("phone", {
+      symbol: SYMBOL,
+      bar: { start: barStart, end: barStart + 300, period: "5m" },
+      close: 71_000,
+    });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div data-testid="phone-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      await waitFor(() => {
+        const queries = view.client.getQueryCache().getAll();
+        expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("days"))).toBe(true);
+      });
+      await waitFor(() => {
+        expect(fireEvent.keyDown(screen.getByTestId("phone-area"), { key: " " })).toBe(false);
+        expect(tickReplayStateOf("phone").kind).toBe("tick");
+      });
+      const state = tickReplayStateOf("phone");
+      if (state.kind === "tick") {
+        expect(state.target).toEqual({ date: DATE, start: { kind: "atSec", sec: 9 * 3600 + 5 * 60 }, autoPlay: true });
+      }
+    } finally {
+      view.unmount();
+      view.client.clear();
+      unregisterChart();
+      unregisterSurface();
     }
   });
 });

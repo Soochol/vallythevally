@@ -1,6 +1,7 @@
 import type { BookReplayBook } from "../../api/generated/BookReplayBook";
 import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
+import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { BarInterval } from "../../chart/crosshairSync";
@@ -12,9 +13,20 @@ import { HISTORY_EDGE_TITLE, resolveHistoryEdgeNotice, type HistoryEdge } from "
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { TradeRow } from "../../feed/tradeTape";
 
+export interface ReplayGap {
+  readonly startMinute: number;
+  readonly endMinute: number;
+}
+
 export type ReplayView =
   | { readonly kind: "live" }
-  | { readonly kind: "none"; readonly reason: string; readonly edge?: HistoryEdge }
+  | {
+      readonly kind: "none";
+      readonly reason: string;
+      readonly edge?: HistoryEdge;
+      readonly at: UnixSeconds | null;
+      readonly gap?: ReplayGap;
+    }
   | {
       readonly kind: "past";
       readonly at: UnixSeconds;
@@ -101,7 +113,7 @@ export function replayDate(bar: BarInterval): string {
   return kstDateOf(bar.end - 1);
 }
 
-function kstMinuteOf(t: UnixSeconds): number {
+export function kstMinuteOf(t: UnixSeconds): number {
   const date = new Date(toChartTime(t) * 1000);
   return date.getUTCHours() * 60 + date.getUTCMinutes();
 }
@@ -116,6 +128,57 @@ function isCovered(covered: readonly [number, number][], minute: number): boolea
   }
   const range = covered[lo];
   return range !== undefined && range[0] <= minute && minute <= range[1];
+}
+
+export function uncoveredGapAt(covered: readonly [number, number][], minute: number): ReplayGap | null {
+  let lo = 0;
+  let hi = covered.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (covered[mid]![1] < minute) lo = mid + 1;
+    else hi = mid;
+  }
+  const before = covered[lo - 1];
+  const after = covered[lo];
+  if (before === undefined || after === undefined || after[0] <= minute) return null;
+  return { startMinute: before[1] + 1, endMinute: after[0] - 1 };
+}
+
+export interface ReplayGapJump {
+  readonly minute: number;
+  readonly at: UnixSeconds;
+}
+
+export interface ReplayGapJumps {
+  readonly before: ReplayGapJump;
+  readonly after: ReplayGapJump;
+}
+
+export function gapJumps(at: UnixSeconds, gap: ReplayGap): ReplayGapJumps {
+  const shownMinute = kstMinuteOf(at);
+  const shownMinuteStart = at - (at % 60);
+  const jumpTo = (minute: number): ReplayGapJump => ({
+    minute,
+    at: shownMinuteStart + (minute - shownMinute) * 60 + 59,
+  });
+  return { before: jumpTo(gap.startMinute - 1), after: jumpTo(gap.endMinute + 1) };
+}
+
+export function formatMinuteOfDay(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+export function checkpointDayPrices(meta: BookReplayMeta | null | undefined, minute: number): DayPrices | null {
+  if (meta === null || meta === undefined) return null;
+  let lo = 0;
+  let hi = meta.minutes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (meta.minutes[mid]!.minute <= minute) lo = mid + 1;
+    else hi = mid;
+  }
+  const checkpoint = lo > 0 ? meta.minutes[lo - 1]! : null;
+  return checkpoint === null ? null : { open: checkpoint.dayOpen, high: checkpoint.dayHigh, low: checkpoint.dayLow };
 }
 
 function lastBookAtOrBefore(books: readonly BookReplayBook[], minute: number): BookReplayBook | null {
@@ -251,11 +314,14 @@ export function replayView(
   now: UnixSeconds,
   availableDays?: readonly string[],
   today: string = kstDateOf(now),
+  meta: BookReplayMeta | null = null,
 ): ReplayView {
-  if (now < bar.end) return { kind: "none", reason: REPLAY_REASON.inProgress };
+  const at = bar.end - 1;
+  if (now < bar.end) return { kind: "none", reason: REPLAY_REASON.inProgress, at };
   if (day.coverage === "day_not_collected" || day.coverage === "symbol_not_collected") {
     return {
       kind: "none",
+      at,
       ...resolveHistoryEdgeNotice({
         requestedDate: day.date,
         availableDays,
@@ -264,16 +330,18 @@ export function replayView(
       }),
     };
   }
-  if (day.covered.length === 0) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
-  const at = bar.end - 1;
+  if (day.covered.length === 0) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered, at };
   const minute = kstMinuteOf(at);
   const firstStart = day.covered[0]![0];
   const lastEnd = day.covered[day.covered.length - 1]![1];
-  if (minute > lastEnd) return { kind: "none", reason: REPLAY_REASON.afterLastCovered };
-  if (minute < firstStart) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
-  if (!isCovered(day.covered, minute)) return { kind: "none", reason: REPLAY_REASON.gap };
+  if (minute > lastEnd) return { kind: "none", reason: REPLAY_REASON.afterLastCovered, at };
+  if (minute < firstStart) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered, at };
+  if (!isCovered(day.covered, minute)) {
+    const gap = uncoveredGapAt(day.covered, minute);
+    return { kind: "none", reason: REPLAY_REASON.gap, at, ...(gap === null ? {} : { gap }) };
+  }
   const book = lastBookAtOrBefore(day.books, minute);
-  if (book === null) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
+  if (book === null) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered, at };
   const tradeCount = countTradesAtOrBefore(day.trades, minute);
   const trades = recentTradesAt(day.trades, tradeCount);
   return {
@@ -289,7 +357,7 @@ export function replayView(
     },
     lastPrice: trades[0]?.price ?? null,
     previousClose: usablePreviousClose(day.previousClose),
-    dayPrices: runningDayPrices(day, tradeCount, firstStart),
+    dayPrices: checkpointDayPrices(meta, minute) ?? runningDayPrices(day, tradeCount, firstStart),
     venueScope: day.venueScope,
     trades,
   };

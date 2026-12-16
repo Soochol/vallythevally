@@ -6,6 +6,8 @@ import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 
+const NEVER_LOCKED = () => false;
+
 const cashBuying = (amount: number, cashAmount = amount, ratioAmount = cashAmount) => ({
   funding: "cash" as const,
   amount,
@@ -76,7 +78,7 @@ describe("createOrderCommands", () => {
     const group = { side: "buy" as const, price: 70_000, quantity: 10, orders: [SAMPLE_ORDER] };
     let ctx = makeContext({ replayLocked: true, groups: new Map([["buy:70000", group]]) });
     const { sink } = makeSink();
-    const commands = createOrderCommands(() => ctx, sink);
+    const commands = createOrderCommands(() => ctx, sink, NEVER_LOCKED);
 
     commands.place("buy", 70_000);
     commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 70_100);
@@ -109,7 +111,7 @@ describe("createOrderCommands", () => {
   it("rejects NXT-unavailable orders and offers max-quantity retry on buying-power block", () => {
     const ctx = makeContext({ nxtNotTraded: true });
     const { sink } = makeSink();
-    createOrderCommands(() => ctx, sink).place("buy", 70_000);
+    createOrderCommands(() => ctx, sink, NEVER_LOCKED).place("buy", 70_000);
     expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: REJECT_TEXT.nxt_unavailable });
     expect(sink.place).not.toHaveBeenCalled();
 
@@ -118,7 +120,7 @@ describe("createOrderCommands", () => {
       capacity: { sellableQuantity: 50, buying: cashBuying(350_000) },
     });
     const tightSink = makeSink();
-    createOrderCommands(() => tightCtx, tightSink.sink).place("buy", 70_000);
+    createOrderCommands(() => tightCtx, tightSink.sink, NEVER_LOCKED).place("buy", 70_000);
     expect(tightSink.sink.place).not.toHaveBeenCalled();
     const status = vi.mocked(tightSink.sink.say).mock.calls[0]?.[0];
     expect(status?.tone).toBe("error");
@@ -130,7 +132,7 @@ describe("createOrderCommands", () => {
   it("정정을 지원하지 않는 계좌에서는 정정 드롭을 보내지 않고 취소 뒤 새 주문을 안내하며 취소는 막지 않는다", () => {
     const ctx = makeContext({ capabilities: { ...BROKERS.kiwoom.trading, amend: "none" } });
     const { sink } = makeSink();
-    const commands = createOrderCommands(() => ctx, sink);
+    const commands = createOrderCommands(() => ctx, sink, NEVER_LOCKED);
     commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 70_100 });
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
@@ -141,7 +143,7 @@ describe("createOrderCommands", () => {
   it("가격만 정정하는 계좌에서는 정정 드롭이 그대로 나간다", () => {
     const ctx = makeContext({ capabilities: { ...BROKERS.kiwoom.trading, amend: "price_only" } });
     const { sink } = makeSink();
-    createOrderCommands(() => ctx, sink).drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 70_100 });
+    createOrderCommands(() => ctx, sink, NEVER_LOCKED).drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 70_100 });
     expect(sink.modifyAll).toHaveBeenCalledWith([SAMPLE_ORDER], 70_100);
   });
 
@@ -151,7 +153,7 @@ describe("createOrderCommands", () => {
       capacity: { sellableQuantity: 2_000, buying: cashBuying(300_000_000) },
     });
     const { sink, confirms } = makeSink();
-    const commands = createOrderCommands(() => ctx, sink);
+    const commands = createOrderCommands(() => ctx, sink, NEVER_LOCKED);
 
     commands.place("buy", 70_000);
     expect(sink.place).not.toHaveBeenCalled();
@@ -164,6 +166,55 @@ describe("createOrderCommands", () => {
     expect(sink.say).toHaveBeenCalledWith(expect.objectContaining({ tone: "error", text: REPLAY_LOCKED_TEXT }));
   });
 
+  it("렌더에 아직 잠금이 오지 않아도 보내는 순간 읽은 잠금이 켜져 있으면 모든 경로가 막힌다", () => {
+    const group = { side: "buy" as const, price: 70_000, quantity: 10, orders: [SAMPLE_ORDER] };
+    const ctx = makeContext({ replayLocked: false, groups: new Map([["buy:70000", group]]), openOrders: [SAMPLE_ORDER] });
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => ctx, sink, () => true);
+
+    commands.place("buy", 70_000);
+    commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 70_100);
+    commands.amendSide("buy", 70_100);
+    commands.cancelOne("ORD-1");
+    commands.cancelGroups([{ side: "buy", price: 70_000 }]);
+    commands.drop({ kind: "chip", group }, { kind: "modify", price: 70_100 });
+    commands.drop({ kind: "total", side: "buy", groups: [group] }, { kind: "modify", price: 70_100 });
+
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.amendAll).not.toHaveBeenCalled();
+    expect(sink.cancelOne).not.toHaveBeenCalled();
+    expect(sink.cancelPrices).not.toHaveBeenCalled();
+    expect(sink.setConfirm).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledTimes(7);
+  });
+
+  it("복기가 켜지기 전에 열린 확인 창은 보내는 순간 읽은 잠금이 켜져 있으면 확인해도 아무것도 보내지 않는다", () => {
+    const group = { side: "buy" as const, price: 70_000, quantity: 10, orders: [SAMPLE_ORDER] };
+    let locked = false;
+    const ctx = makeContext({ confirmOrders: true, groups: new Map([["buy:70000", group]]), openOrders: [SAMPLE_ORDER] });
+    const { sink, confirms } = makeSink();
+    const commands = createOrderCommands(() => ctx, sink, () => locked);
+
+    commands.place("buy", 70_000);
+    commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 70_100);
+    commands.amendSide("buy", 70_100);
+    commands.cancelOne("ORD-1");
+    commands.cancelGroups([{ side: "buy", price: 70_000 }]);
+    expect(confirms).toHaveLength(5);
+
+    locked = true;
+    for (const request of confirms) request.run();
+
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.amendAll).not.toHaveBeenCalled();
+    expect(sink.cancelOne).not.toHaveBeenCalled();
+    expect(sink.cancelPrices).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledTimes(5);
+    expect(vi.mocked(sink.say).mock.calls.every(([status]) => status.text === REPLAY_LOCKED_TEXT)).toBe(true);
+  });
+
   it("매수 비율 상태에서는 클릭한 가격 기준으로 비율 수량을 계산해 주문하고 비율 모드를 해제하며 마지막 수량은 덮어쓰지 않는다", () => {
     const ctx = makeContext({
       quantity: 15,
@@ -171,7 +222,7 @@ describe("createOrderCommands", () => {
       capacity: { sellableQuantity: 50, buying: cashBuying(10_000_000) },
     });
     const { sink } = makeSink();
-    const commands = createOrderCommands(() => ctx, sink);
+    const commands = createOrderCommands(() => ctx, sink, NEVER_LOCKED);
 
     commands.place("buy", 70_000);
     expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 70_000, quantity: 107 }));
@@ -191,7 +242,7 @@ describe("createOrderCommands", () => {
       capacity: { sellableQuantity: 50, buying: cashBuying(300_000_000) },
     });
     const { sink, confirms } = makeSink();
-    const commands = createOrderCommands(() => ctx, sink);
+    const commands = createOrderCommands(() => ctx, sink, NEVER_LOCKED);
 
     commands.place("buy", 70_000);
     expect(sink.place).not.toHaveBeenCalled();
@@ -218,7 +269,7 @@ describe("createOrderCommands", () => {
       capacity: { sellableQuantity: 0, buying: cashBuying(65_000) },
     });
     const tinySink = makeSink();
-    createOrderCommands(() => tinyCtx, tinySink.sink).place("buy", 70_000);
+    createOrderCommands(() => tinyCtx, tinySink.sink, NEVER_LOCKED).place("buy", 70_000);
     expect(tinySink.sink.place).not.toHaveBeenCalled();
     expect(tinySink.sink.clearBuyRatio).not.toHaveBeenCalled();
     expect(tinySink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "현금 한도 65,000원을 넘습니다 · 살 수 있는 수량이 없습니다" });
@@ -229,7 +280,7 @@ describe("createOrderCommands", () => {
       capacity: { sellableQuantity: 0, buying: cashBuying(200_000) },
     });
     const subShareSink = makeSink();
-    createOrderCommands(() => subShareCtx, subShareSink.sink).place("buy", 70_000);
+    createOrderCommands(() => subShareCtx, subShareSink.sink, NEVER_LOCKED).place("buy", 70_000);
     expect(subShareSink.sink.place).not.toHaveBeenCalled();
     expect(subShareSink.sink.clearBuyRatio).not.toHaveBeenCalled();
     expect(subShareSink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "25% 계산 결과가 1주 미만입니다" });
@@ -244,7 +295,7 @@ describe("createOrderCommands", () => {
       },
     });
     const blockedSink = makeSink();
-    createOrderCommands(() => blockedCtx, blockedSink.sink).place("buy", 70_000);
+    createOrderCommands(() => blockedCtx, blockedSink.sink, NEVER_LOCKED).place("buy", 70_000);
     expect(blockedSink.sink.place).not.toHaveBeenCalled();
     expect(blockedSink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "신용 불가 종목입니다", action: undefined });
 
@@ -257,7 +308,7 @@ describe("createOrderCommands", () => {
       },
     });
     const okSink = makeSink();
-    createOrderCommands(() => okCtx, okSink.sink).place("buy", 70_000);
+    createOrderCommands(() => okCtx, okSink.sink, NEVER_LOCKED).place("buy", 70_000);
     expect(okSink.confirms[0]?.credit).toBe(true);
     okSink.confirms[0]?.run();
     expect(okSink.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 70_000, quantity: 10, funding: "credit" }));
@@ -273,7 +324,7 @@ describe("합계 칸 전체 정정", () => {
     const { sink } = makeSink();
     const sell: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "ORD-9", side: "sell", price: 70_200 };
     const groups = new Map([...RESTING, ["sell:70200", groupOf(sell)]]);
-    createOrderCommands(() => makeContext({ groups }), sink).drop({ kind: "total", side: "buy", groups: [] }, { kind: "modify", price: 69_900 });
+    createOrderCommands(() => makeContext({ groups }), sink, NEVER_LOCKED).drop({ kind: "total", side: "buy", groups: [] }, { kind: "modify", price: 69_900 });
     expect(vi.mocked(sink.amendAll).mock.calls[0]?.[0]).toMatchObject({ side: "buy", price: 69_900, orders: [SAMPLE_ORDER] });
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(sink.setConfirm).not.toHaveBeenCalled();
@@ -282,7 +333,7 @@ describe("합계 칸 전체 정정", () => {
   it("취소 중이거나 정정 중인 주문은 빼고, 남는 것이 없으면 알리고 보내지 않는다", () => {
     const { sink } = makeSink();
     const busy = { ...sink, readPending: () => [{ kind: "modifying" as const, key: "m", code: "005930", orderNo: "ORD-1", since: 0 }, { kind: "canceling-price" as const, key: "c", code: "005930", side: "buy" as const, price: 69_900, since: 0 }] };
-    createOrderCommands(() => makeContext({ groups: RESTING }), busy).amendSide("buy", 69_800);
+    createOrderCommands(() => makeContext({ groups: RESTING }), busy, NEVER_LOCKED).amendSide("buy", 69_800);
     expect(sink.amendAll).not.toHaveBeenCalled();
     expect(sink.say).toHaveBeenCalledWith(expect.objectContaining({ text: "정정할 주문이 없습니다" }));
   });
@@ -290,7 +341,7 @@ describe("합계 칸 전체 정정", () => {
   it("매수를 올려 늘어나는 금액의 합이 주문가능 금액을 넘으면 보내지 않는다", () => {
     const { sink } = makeSink();
     const capacity = { sellableQuantity: 0, buying: cashBuying(1_000) };
-    createOrderCommands(() => makeContext({ groups: RESTING, capacity }), sink).amendSide("buy", 70_100);
+    createOrderCommands(() => makeContext({ groups: RESTING, capacity }), sink, NEVER_LOCKED).amendSide("buy", 70_100);
     expect(sink.amendAll).not.toHaveBeenCalled();
     expect(vi.mocked(sink.say).mock.calls[0]?.[0].text).toContain("정정으로 늘어난 1,600원");
   });
@@ -309,6 +360,7 @@ describe("합계 칸 전체 정정", () => {
     const cashCmds = createOrderCommands(
       () => makeContext({ funding: "credit", groups: RESTING, capacity: { sellableQuantity: 0, buying: creditIneligible, cashBuying: cash, creditBuying: creditIneligible } }),
       cashSink,
+      NEVER_LOCKED,
     );
     cashCmds.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 70_100);
     expect(cashSink.modifyAll).toHaveBeenCalledWith([SAMPLE_ORDER], 70_100);
@@ -329,6 +381,7 @@ describe("합계 칸 전체 정정", () => {
     const creditCmds = createOrderCommands(
       () => makeContext({ funding: "cash", groups: creditGroups, capacity: { sellableQuantity: 0, buying: cash, cashBuying: cash, creditBuying: tightCredit } }),
       creditSink,
+      NEVER_LOCKED,
     );
     creditCmds.modifyOrders("buy", 70_000, [creditOrder], 70_100);
     expect(creditSink.modifyAll).not.toHaveBeenCalled();
@@ -344,7 +397,7 @@ describe("주문 확인 설정", () => {
 
   it("켜져 있으면 신규·정정·전체 정정·취소를 확인 전에는 보내지 않고 확인하면 보낸다", () => {
     const { sink, confirms } = makeSink();
-    const commands = createOrderCommands(confirming, sink);
+    const commands = createOrderCommands(confirming, sink, NEVER_LOCKED);
     commands.place("buy", 70_000);
     commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 69_800);
     commands.amendSide("buy", 69_800);
@@ -366,7 +419,7 @@ describe("주문 확인 설정", () => {
   it("확인하는 사이 계좌가 바뀌면 보내지 않는다", () => {
     const { sink, confirms } = makeSink();
     let context = confirming();
-    createOrderCommands(() => context, sink).cancelOne("ORD-1");
+    createOrderCommands(() => context, sink, NEVER_LOCKED).cancelOne("ORD-1");
     context = { ...context, currentAccount: { ...context.currentAccount!, ref: "acc2" } };
     confirms[0]!.run();
     expect(sink.cancelOne).not.toHaveBeenCalled();
@@ -375,7 +428,7 @@ describe("주문 확인 설정", () => {
 
   it("꺼져 있으면 묻지 않고 보낸다", () => {
     const { sink } = makeSink();
-    const commands = createOrderCommands(() => makeContext({ groups: RESTING }), sink);
+    const commands = createOrderCommands(() => makeContext({ groups: RESTING }), sink, NEVER_LOCKED);
     commands.place("buy", 70_000);
     commands.cancelOne("ORD-1");
     commands.cancelGroups([{ side: "buy", price: 70_000 }]);

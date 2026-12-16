@@ -649,7 +649,7 @@ describe("열 머리 공용 모양 규칙", () => {
     expect(sheet("/src/styles/market-window.css")).not.toContain("--mw-colhead-h:var(--win-colhead-h)");
     expect(sheet("/src/styles/tokens.css")).not.toMatch(/\.(?:mw-lhead|od-colhead)/);
     const handmade = sources.flatMap((file) => [...file.text.matchAll(/<div\s[^<>]*className="((?:mw-lhead|od-colhead)(?![\w-])[^"]*)"/g)].map((match) => match[1]));
-    expect(handmade).toEqual(["od-colhead od-replay-banner"]);
+    expect(handmade).toEqual([]);
   });
 
   it("features 밖 시트는 건너뛴다", () => {

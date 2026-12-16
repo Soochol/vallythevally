@@ -5,7 +5,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { barInterval, type BarInterval, type PointedBar } from "../chart/crosshairSync";
 import { createPointedScheduler, POINTED_SCHEDULER_INTERVAL_MS, type PointSchedulerTimers } from "../chart/pointedScheduler";
 import type { WindowId } from "../layout/kinds";
-import { sameBar } from "./bookReplay";
+import { sameBar } from "./replay";
 
 export const CHART_POINTER_INTERVAL_MS = POINTED_SCHEDULER_INTERVAL_MS;
 

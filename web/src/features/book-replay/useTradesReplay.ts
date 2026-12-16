@@ -3,7 +3,7 @@ import { useBookReplayDays, useBookReplayTradesDay } from "../../api/bookReplay"
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
-import { projectTickReplayTrades } from "../tick-replay/projections";
+import { projectTickReplayTrades, sameTradesFrame } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { projectTradesReplay, todayTradesRefreshDelayMs, type TradesReplayView } from "./tradesReplay";
 import { useTodayReplayRefetch } from "./useTodayReplayRefetch";
@@ -19,7 +19,7 @@ export function useTradesReplay(
   windowId?: WindowId,
 ): TradesReplayView {
   const tickMatch = useTickReplayMatch(windowId, code);
-  const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null);
+  const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null, sameTradesFrame);
   const pointed = tickMatch === null && cursor.kind === "pointed" ? cursor : null;
   const query = useBookReplayTradesDay(code, pointed?.date ?? null, {
     enabled: pointed !== null,

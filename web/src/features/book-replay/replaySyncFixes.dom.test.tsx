@@ -11,13 +11,12 @@ import { barInterval } from "../../chart/crosshairSync";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useServerClock } from "../../api/serverClock";
-import { DEFAULT_PLAYBACK_PREFS, useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { pointForTest, resetReplayStores, startTickForTest, unpointAllForTest } from "../../test/replayFixtures";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "../order/OrderWindow";
@@ -79,9 +78,8 @@ function TradesProbe({ cursor, venue = "combined", minWon = 0 }: { cursor: Works
 
 afterEach(() => {
   vi.useRealTimers();
-  useBookReplayStore.getState().clear();
-  useTickReplayStore.getState().stop();
-  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
+  unpointAllForTest();
+  resetReplayStores();
   useServerClock.setState({ serverTimeOrigin: null });
   marketSocket.stop();
 });
@@ -388,7 +386,7 @@ test("TradesWindow keeps previous tape rows visible while loading a new day and 
   const view = renderWithProviders(<TradesWindow id={windowId("trades")} />);
   await act(async () => {
     useUiStore.getState().setBookReplay(true);
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 100_000);
+    pointForTest(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 100_000);
   });
 
   await waitFor(() => {
@@ -398,7 +396,7 @@ test("TradesWindow keeps previous tape rows visible while loading a new day and 
   });
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-06", "09:00:00"), "5m"), 101_000);
+    pointForTest(CODE, barInterval(unixKst("2026-11-06", "09:00:00"), "5m"), 101_000);
   });
 
   await waitFor(() => expect(resolveDay2).not.toBeNull());
@@ -428,6 +426,7 @@ test("useBookReplay does not poll past-day failures every TODAY_REFETCH_MS but r
   stubFetch(({ pathname, url }) => {
     if (pathname === "/api/book-replay/access") return { body: { available: true } };
     if (pathname === `/api/symbols/${CODE}/book-replay/days`) return { body: { symbol: CODE, days: ["20261120", TODAY] } };
+    if (pathname === `/api/symbols/${CODE}/book-replay/meta`) return { status: 404, body: {} };
     if (pathname === `/api/symbols/${CODE}/book-replay`) {
       const date = url.searchParams.get("date") ?? "";
       callsByDate.set(date, (callsByDate.get(date) ?? 0) + 1);
@@ -440,11 +439,11 @@ test("useBookReplay does not poll past-day failures every TODAY_REFETCH_MS but r
   });
 
   function BookReplayProbe() {
-    const view = useBookReplay(CODE);
+    const view = useBookReplay(CODE, windowId("cell-0"));
     return <div data-testid="book-probe" data-kind={view.kind} data-reason={view.kind === "none" ? view.reason : ""} />;
   }
 
-  useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
+  pointForTest(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
   const view = renderWithProviders(<BookReplayProbe />);
 
   await waitFor(() => expect(screen.getByTestId("book-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.failed));
@@ -456,7 +455,7 @@ test("useBookReplay does not poll past-day failures every TODAY_REFETCH_MS but r
   expect(callsByDate.get("20261120")).toBe(1);
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-23", "09:00:00"), "5m"), 71_500);
+    pointForTest(CODE, barInterval(unixKst("2026-11-23", "09:00:00"), "5m"), 71_500);
   });
   await waitFor(() => expect(callsByDate.get(TODAY)).toBe(1));
 
@@ -503,6 +502,7 @@ test("BookWindow renders ErrorState instead of stale pre-replay OrderBook when r
 
   stubFetch(({ pathname, url }) => {
     if (pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (pathname === `/api/symbols/${CODE}/book-replay/meta`) return { status: 404, body: {} };
     if (pathname === `/api/symbols/${CODE}/book-replay`) return { body: replayDay };
     if (pathname === `/api/symbols/${CODE}/order-book`) {
       if (failOrderBook) return { status: 500, body: { error: { code: "internal", message: "boom", reason: null, retryAt: null, manualActionRequired: false } } };
@@ -554,14 +554,14 @@ test("BookWindow renders ErrorState instead of stale pre-replay OrderBook when r
 
   await act(async () => {
     useUiStore.getState().setBookReplay(true);
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 71_100);
+    pointForTest(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 71_100);
   });
   await waitFor(() => expect(screen.getByTestId("book-window").getAttribute("data-replay")).toBe("past"));
 
   failOrderBook = true;
   await act(async () => {
     useUiStore.getState().setBookReplay(false);
-    useBookReplayStore.getState().clear();
+    unpointAllForTest();
   });
 
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("호가를 불러오지 못했습니다"));
@@ -613,6 +613,7 @@ function setupOhlReplayEnv() {
   const baseFetch = globalThis.fetch;
   stubFetch((call) => {
     if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/meta`) return { status: 404, body: {} };
     if (call.pathname === `/api/symbols/${CODE}/book-replay`) return { body: OHL_REPLAY_DAY };
     if (call.pathname === `/api/symbols/${CODE}/day-summary`) {
       return {
@@ -661,7 +662,7 @@ test("BookWindow and OrderWindow display cursor running O/H/L badges during repl
 
   await act(async () => {
     useUiStore.getState().setBookReplay(true);
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 71_000);
+    pointForTest(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 71_000);
   });
 
   await waitFor(() => {
@@ -672,7 +673,7 @@ test("BookWindow and OrderWindow display cursor running O/H/L badges during repl
   });
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:05:00"), "5m"), 70_800);
+    pointForTest(CODE, barInterval(unixKst("2026-11-09", "09:05:00"), "5m"), 70_800);
   });
 
   await waitFor(() => {
@@ -681,7 +682,7 @@ test("BookWindow and OrderWindow display cursor running O/H/L badges during repl
   });
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 71_000);
+    pointForTest(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 71_000);
   });
 
   await waitFor(() => {
@@ -735,6 +736,7 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
   };
   stubFetch((call) => {
     if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/meta`) return { status: 404, body: {} };
     if (call.pathname === `/api/symbols/${CODE}/book-replay`) return { body: replayDay };
     if (call.pathname === `/api/symbols/${CODE}/book-replay/trades-day`) return { body: replayTradesDay };
     return baseFetch(call.url.href, { method: call.method, headers: call.headers, body: call.rawBody ?? undefined });
@@ -762,7 +764,7 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
 
   await act(async () => {
     useUiStore.getState().setBookReplay(true);
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 100_000);
+    pointForTest(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 100_000);
   });
 
   const hlOf = (root: HTMLElement, testId: string) =>
@@ -871,7 +873,7 @@ test("다른 연동 색에서 틱 복기가 실행 중이면 같은 종목의 10
   expect(bookB.querySelector('[data-testid="replay-strip"]')).toBeNull();
 
   await act(async () => {
-    useTickReplayStore.getState().start({
+    startTickForTest({
       cellId: windowId("cell-a"),
       symbol: CODE,
       link: "a",
@@ -892,7 +894,7 @@ test("다른 연동 색에서 틱 복기가 실행 중이면 같은 종목의 10
   expect(bookB.querySelector('[data-testid="price-ladder"]')).not.toBeNull();
 
   await act(async () => {
-    useTickReplayStore.getState().stop();
+    resetReplayStores();
   });
 
   await waitFor(() => {

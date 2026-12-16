@@ -4,7 +4,7 @@ import { SessionMoments } from "../session-moments/SessionMoments";
 import { useMarketDayState } from "../../stores/marketClosed";
 import { useDocumentVisible } from "../workspace/windowVisibility";
 
-export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = {}) {
+export function TopbarClock() {
   const documentVisible = useDocumentVisible();
   const nowSec = useServerSeconds(documentVisible);
 
@@ -16,7 +16,6 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
       className="topbar-clock"
       dateTime={new Date(nowSec * 1000).toISOString()}
       aria-label={`한국 시각 ${clockText} ${sessionLabel}`}
-      aria-hidden={hidden || undefined}
       title={`KST ${clockText} · ${sessionLabel}`}
       data-testid="topbar-clock"
       data-session={session}

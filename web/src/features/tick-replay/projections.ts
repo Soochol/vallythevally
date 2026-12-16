@@ -1,21 +1,68 @@
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
-import type { ActiveTickReplayState } from "../../stores/tickReplay";
-import { REPLAY_REASON, type ReplayView } from "../book-replay/replay";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { ActiveTickReplayState } from "../../stores/replay";
+import { REPLAY_REASON, type ReplayGap, type ReplayView } from "../book-replay/replay";
 import type { TradesReplayView } from "../book-replay/tradesReplay";
 import type { ProgramReplayView } from "../book-replay/useProgramReplay";
 import { formatHistoryEdgeLine, type HistoryEdge } from "../../lib/historyEdge";
 import type { BookLevel } from "../market-window/ladder";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import type { ReplayEngineFrame } from "../../replay/replayEngine";
+import { kstMidnightUnix, type ReplaySession } from "../../replay/replayModel";
 import type { TradeRow } from "../../feed/tradeTape";
 
 const MAX_BOOK_REPLAY_TRADES = 10;
+
+const sameMoment = (a: ReplayEngineFrame, b: ReplayEngineFrame): boolean =>
+  Math.floor(a.cursorMs / 1_000) === Math.floor(b.cursorMs / 1_000) && a.buffering === b.buffering && a.inGap === b.inGap;
+
+export const sameBookFrame = (a: ReplayEngineFrame, b: ReplayEngineFrame): boolean =>
+  sameMoment(a, b)
+  && a.ladder === b.ladder
+  && a.price === b.price
+  && a.dayOpen === b.dayOpen
+  && a.dayHigh === b.dayHigh
+  && a.dayLow === b.dayLow
+  && a.tradesVersion === b.tradesVersion;
+
+export const sameTradesFrame = (a: ReplayEngineFrame, b: ReplayEngineFrame): boolean =>
+  sameMoment(a, b) && a.tradesVersion === b.tradesVersion && a.cumVol === b.cumVol && a.strength === b.strength;
+
+export const sameProgramFrame = (a: ReplayEngineFrame, b: ReplayEngineFrame): boolean =>
+  sameMoment(a, b)
+  && a.price === b.price
+  && a.recentProgramRows === b.recentProgramRows
+  && a.programTrend === b.programTrend
+  && a.programNetQty === b.programNetQty
+  && a.programNetAmtMillion === b.programNetAmtMillion
+  && a.programBuyQty === b.programBuyQty
+  && a.programSellQty === b.programSellQty;
 
 type UnavailableReplay = {
   readonly kind: "none";
   readonly reason: string;
   readonly edge?: HistoryEdge;
 };
+
+const SECONDS_PER_MINUTE = 60;
+
+function cursorAt(active: ActiveTickReplayState, frame: ReplayEngineFrame | null): UnixSeconds {
+  const dayStart = active.session?.dayStartUnix ?? kstMidnightUnix(active.target.date);
+  const second = frame === null ? active.control.activeSecond : Math.floor(frame.cursorMs / 1_000);
+  return dayStart + second;
+}
+
+function gapAround(session: ReplaySession | null, second: number): ReplayGap | undefined {
+  const window = session?.gapWindows.find((candidate) => second >= candidate.startSec && second < candidate.endSec);
+  if (window === undefined) return undefined;
+  return { startMinute: Math.floor(window.startSec / SECONDS_PER_MINUTE), endMinute: Math.ceil(window.endSec / SECONDS_PER_MINUTE) - 1 };
+}
+
+function timedNone(unavailable: UnavailableReplay, active: ActiveTickReplayState, frame: ReplayEngineFrame | null): ReplayView {
+  const at = cursorAt(active, frame);
+  const gap = frame !== null && frame.inGap ? gapAround(active.session, Math.floor(frame.cursorMs / 1_000)) : undefined;
+  return { ...unavailable, at, ...(gap === undefined ? {} : { gap }) };
+}
 
 function unavailableView(
   active: ActiveTickReplayState,
@@ -58,7 +105,7 @@ export function projectTickReplayBook(
   frame: ReplayEngineFrame | null,
 ): ReplayView {
   const unavailable = unavailableView(active, frame, "edge", REPLAY_REASON.loading);
-  if (unavailable !== null) return unavailable;
+  if (unavailable !== null) return timedNone(unavailable, active, frame);
   const session = active.session!;
   const currentFrame = frame!;
   const at = session.dayStartUnix + Math.floor(currentFrame.cursorMs / 1_000);
@@ -75,7 +122,7 @@ export function projectTickReplayBook(
   bids.sort((a, b) => b.price - a.price);
 
   if (asks.length === 0 && bids.length === 0) {
-    return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
+    return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered, at };
   }
 
   return {
