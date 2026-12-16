@@ -52,16 +52,24 @@ export const fillTitle = (side: OrderSide, quantity: number, note: string | null
   return note === null ? label : `${label} · ${note}`;
 };
 
-const SIDE_EM = 2.3;
+const LEAD_EM = 1;
+
+const SHORT_SIDE_EM = 1.2;
 
 const DIGIT_EM = 0.63;
 
 const GUTTER_PAD_EM = 0.6;
 
-export function fillGutterWidth(quantities: readonly number[]): string | null {
+export interface FillMarkWidths {
+  readonly full: string;
+  readonly short: string;
+}
+
+export function fillMarkWidths(quantities: readonly number[]): FillMarkWidths | null {
   let widest = 0;
   for (const quantity of quantities) if (quantity > 0) widest = Math.max(widest, formatQuantity(quantity).length);
   if (widest === 0) return null;
-  const em = Math.round((SIDE_EM + widest * DIGIT_EM + GUTTER_PAD_EM) * 100) / 100;
-  return `calc(var(--mw-card-fs, var(--fs-xs)) * ${em})`;
+  const shortEm = Math.round((SHORT_SIDE_EM + widest * DIGIT_EM + GUTTER_PAD_EM) * 100) / 100;
+  const widthOf = (em: number) => `calc(var(--mw-card-fs, var(--fs-xs)) * ${em})`;
+  return { full: widthOf(Math.round((shortEm + LEAD_EM) * 100) / 100), short: widthOf(shortEm) };
 }

@@ -7,9 +7,12 @@ import { type BookLevel, type LadderRow, type LimitKind, limitRowsOf, repeatedPr
 import { markRapidSlide, replayChangeFade, replayGlow } from "./flash";
 import { infoCardRows } from "./quoteInfo";
 import { FillMark } from "../replay-fills/FillMark";
-import { fillGutterWidth, fillQuantityAt, type LadderFills } from "../replay-fills/rowFills";
+import { type FillMarkWidths, fillMarkWidths, fillQuantityAt, type LadderFills } from "../replay-fills/rowFills";
 
 type FillZone = "box" | "card";
+
+const zoneWidthStyle = (box: FillMarkWidths | null, card: FillMarkWidths | null) =>
+  ({ "--fill-box-full": box?.full, "--fill-box-short": box?.short, "--fill-card-full": card?.full, "--fill-card-short": card?.short }) as CSSProperties;
 
 export interface LadderSlots {
   readonly left?: (row: LadderRow) => ReactNode;
@@ -247,10 +250,10 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
   const fixed = limitRows ? limitRowsOf(rows, limitRowBounds, previousClose) : null;
   const repeated = fills === null ? null : repeatedPrices(rows);
   const lineFills = fills === null ? null : rows.map((row) => ({ buy: fillQuantityAt(fills, "buy", row, repeated), sell: fillQuantityAt(fills, "sell", row, repeated) }));
-  const boxGutter = lineFills === null || !rowSlots?.bottomLeft ? null : fillGutterWidth(lineFills.slice(boxStart).map((line) => line.sell));
-  const cardGutter = lineFills === null || !rowSlots?.infoCard ? null : fillGutterWidth(lineFills.slice(0, cardRows).map((line) => line.buy));
+  const boxWidths = lineFills === null || !rowSlots?.bottomLeft ? null : fillMarkWidths(lineFills.slice(boxStart).map((line) => line.sell));
+  const cardWidths = lineFills === null || !rowSlots?.infoCard ? null : fillMarkWidths(lineFills.slice(0, cardRows).map((line) => line.buy));
   const zoneOf = (index: number): FillZone | null => (lineFills === null ? null : rowSlots?.bottomLeft && index >= boxStart ? "box" : rowSlots?.infoCard && index < cardRows ? "card" : null);
-  const gutterStyle = boxGutter === null && cardGutter === null ? undefined : ({ "--fill-box-gutter": boxGutter ?? undefined, "--fill-card-gutter": cardGutter ?? undefined } as CSSProperties);
+  const gutterStyle = boxWidths === null && cardWidths === null ? undefined : zoneWidthStyle(boxWidths, cardWidths);
   const fillNote = fills?.note ?? null;
   const fixedLine = (kind: LimitKind, row: LadderRow) => (
     <LadderLine key={row.key} row={row} side={kind === "upper" ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown} markTitle={null} dayTags=""
@@ -284,12 +287,12 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
       )}
       {cardRows > 0 && rowSlots?.infoCard && (
         <div className="mw-info-layer" data-testid="ladder-info-layer" style={{ gridTemplateColumns: columns, top: "calc(var(--s1) + var(--mw-lead-h, 0px))", height: `calc(${cardRows} * var(--mw-row-h, 24px))` }}>
-          <div className="mw-info-cell" data-fill-gutter={cardGutter === null ? undefined : ""} style={{ gridColumn: slots?.left ? 4 : 3 }}>{rowSlots.infoCard(cardRows)}</div>
+          <div className="mw-info-cell" data-fill-gutter={cardWidths === null ? undefined : ""} style={{ gridColumn: slots?.left ? 4 : 3 }}>{rowSlots.infoCard(cardRows)}</div>
         </div>
       )}
       {boxRows > 0 && rowSlots?.bottomLeft && (
         <div className="mw-box-layer" data-testid="ladder-box-layer" style={{ gridTemplateColumns: columns, top: `calc(var(--s1) + var(--mw-lead-h, 0px) + ${boxStart} * var(--mw-row-h, 24px))`, height: `calc(${boxRows} * var(--mw-row-h, 24px))` }}>
-          <div className="mw-box" data-fill-gutter={boxGutter === null ? undefined : ""} style={slots?.left ? { gridColumn: 2 } : undefined}>{rowSlots.bottomLeft(boxRows)}</div>
+          <div className="mw-box" data-fill-gutter={boxWidths === null ? undefined : ""} style={slots?.left ? { gridColumn: 2 } : undefined}>{rowSlots.bottomLeft(boxRows)}</div>
         </div>
       )}
     </div>

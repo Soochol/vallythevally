@@ -16,7 +16,6 @@ export const FillMark = memo(function FillMark({ side, price, quantity, note }: 
   const [lead, short] = SIDE_LABEL[side];
   return (
     <span className="fill-mark" role="img" data-testid="ladder-fill" data-side={side} data-price={price} data-quantity={quantity} title={title} aria-label={title}>
-      <i className="fill-guard" />
       <i className="fill-lead">{lead}</i>
       <span className="fill-core"><i>{short}</i>{" "}<b>{formatQuantity(quantity)}</b></span>
     </span>

@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import type { ReplayFill } from "../../journal/replayFills";
 import { type BookLevel, buildDefaultLadder, buildLadder, LADDER_ROWS, type LadderRow, ROWS_ABOVE_BASE, repeatedPrices } from "../market-window/ladder";
 import { type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
-import { fillGutterWidth, fillQuantityAt, fillTitle, ladderFillsOf, sameLadderFills, snapToTick } from "./rowFills";
+import { fillMarkWidths, fillQuantityAt, fillTitle, ladderFillsOf, sameLadderFills, snapToTick } from "./rowFills";
 
 const fill = (side: "buy" | "sell", price: number, quantity: number, secondOfDay = 33_000): ReplayFill => ({ side, price, quantity, secondOfDay });
 
@@ -152,25 +152,26 @@ describe("10호가창 체결 표시", () => {
   });
 
   test("여백 폭은 구역 안 가장 긴 수량에 맞고 수량이 길수록 넓다", () => {
-    expect(fillGutterWidth([0, 0])).toBeNull();
-    const short = fillGutterWidth([5])!;
-    const long = fillGutterWidth([5, 1_234_567])!;
-    expect(short).toMatch(/^calc\(var\(--mw-card-fs, var\(--fs-xs\)\) \* [\d.]+\)$/);
+    expect(fillMarkWidths([0, 0])).toBeNull();
+    const short = fillMarkWidths([5])!;
+    const long = fillMarkWidths([5, 1_234_567])!;
+    expect(short.short).toMatch(/^calc\(var\(--mw-card-fs, var\(--fs-xs\)\) \* [\d.]+\)$/);
     const em = (value: string) => Number(value.match(/\* ([\d.]+)\)$/)![1]);
-    expect(em(long)).toBeGreaterThan(em(short));
+    expect(em(long.short)).toBeGreaterThan(em(short.short));
+    expect(em(short.full)).toBeGreaterThan(em(short.short));
   });
 
   test("표시는 방향과 수량이 한 덩어리이고 잔량 칸 안에 놓여 잔량 숫자와 겹치지 않는다", () => {
     const html = markup(ladderFillsOf([fill("sell", 70_300, 7), fill("buy", 70_000, 12_345)], "fill", "stock"));
-    expect(html).toMatch(/<div class="mw-qty" data-side="ask">[^]*?<span class="fill-mark"[^>]*data-side="sell"[^>]*><i class="fill-guard"><\/i><i class="fill-lead">매<\/i><span class="fill-core"><i>도<\/i> <b>7<\/b><\/span><\/span>[^]*?<span class="mw-qty-value">/);
-    expect(html).toMatch(/<span class="mw-qty-value">[^<]*<\/span><span class="fill-mark"[^>]*data-side="buy"[^>]*><i class="fill-guard"><\/i><i class="fill-lead">매<\/i><span class="fill-core"><i>수<\/i> <b>12,345<\/b>/);
+    expect(html).toMatch(/<div class="mw-qty" data-side="ask">[^]*?<span class="fill-mark"[^>]*data-side="sell"[^>]*><i class="fill-lead">매<\/i><span class="fill-core"><i>도<\/i> <b>7<\/b><\/span><\/span>[^]*?<span class="mw-qty-value">/);
+    expect(html).toMatch(/<span class="mw-qty-value">[^<]*<\/span><span class="fill-mark"[^>]*data-side="buy"[^>]*><i class="fill-lead">매<\/i><span class="fill-core"><i>수<\/i> <b>12,345<\/b>/);
   });
 
   test("체결 목록 구역 줄의 매도 표시와 정보 카드 구역 줄의 매수 표시만 구역 여백 안에 두도록 줄에 구역을 적는다", () => {
     const html = markup(ladderFillsOf([fill("sell", 70_000, 7), fill("buy", 70_600, 12_345)], "fill", "stock"), slots);
     expect(html.match(/data-fill-zone="box"/g)).toHaveLength(10);
     expect(html.match(/data-fill-zone="card"/g)).toHaveLength(10);
-    expect(html).toMatch(/class="mw-ladder"[^>]*style="[^"]*--fill-box-gutter:calc\([^"]*--fill-card-gutter:calc\(/);
+    expect(html).toMatch(/class="mw-ladder"[^>]*style="[^"]*--fill-box-full:calc\([^"]*--fill-box-short:calc\([^"]*--fill-card-full:calc\([^"]*--fill-card-short:calc\(/);
     expect(markup(ladderFillsOf([fill("sell", 70_000, 7)], "fill", "stock"))).not.toContain("data-fill-zone");
   });
 
