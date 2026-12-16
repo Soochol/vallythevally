@@ -3,6 +3,7 @@ import { marketLayout, seedVaultKeys, showDirectMeta, test, CODE, PUBLIC_SESSION
 import { waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
+import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -102,4 +103,37 @@ test("셋업 가져오기 상세는 파일을 고르면 열리고 데이터 메�
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(dialog(page).getByRole("tab", { name: "데이터" })).toHaveAttribute("aria-selected", "true");
   await expect(dialog(page).getByRole("heading", { name: "셋업 가져오기", level: 2 })).toHaveCount(0);
+});
+
+test.describe("휴대폰", () => {
+  test.use(PHONE);
+
+  test("증권사 · 계좌의 상세 넷은 390px에서 가로로 넘치지 않고 뒤로 단추를 포함해 누르는 곳이 44px 이상이다", async ({ page, context, gateway, scenario }) => {
+    await showDirectMeta(context, gateway);
+    marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+    await seedVaultKeys(page, [KEY_ONE]);
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+    await openPhoneMoreItem(page, "증권사 · 계좌");
+    await expectTouchTargets(page);
+    const details = [
+      { title: "이 PC의 IP", opener: brokerLink(page, /^이 PC의 IP/), vaultView: null },
+      { title: "다른 기기에서도 쓰기", opener: brokerLink(page, /^다른 기기에서도 쓰기/), vaultView: null },
+      { title: KEY_ONE.label, opener: page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` }), vaultView: "key" },
+      { title: "계좌 연결", opener: page.getByRole("button", { name: "계좌 연결" }), vaultView: "add" },
+    ] as const;
+    for (const { title, opener, vaultView } of details) {
+      await opener.click();
+      await expect(dialog(page).getByRole("heading", { name: title, level: 2 })).toBeFocused();
+      if (vaultView !== null) {
+        const frame = await waitVaultFrame(dialog(page), vaultView);
+        const heights = await frame.locator("button:visible, input:visible, select:visible").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
+        expect(Math.min(...heights), title).toBeGreaterThanOrEqual(44);
+      }
+      await expectTouchTargets(page);
+      await expectNoHorizontalScroll(page);
+      await backButton(page, "증권사 · 계좌").click();
+      await expect(page.getByTestId("direct-keys")).toBeVisible();
+    }
+  });
 });
