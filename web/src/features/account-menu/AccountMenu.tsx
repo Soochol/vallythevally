@@ -1,7 +1,6 @@
 import { type KeyboardEvent, type MutableRefObject, type RefObject, useEffect, useRef, useState } from "react";
 import { chooseThemeMode, type ThemeMode } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
-import { logoutPublic } from "../../session/accountActions";
 import { useSelectionStore } from "../../stores/selection";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
 import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
@@ -9,11 +8,11 @@ import { useIpDialog } from "../direct-feed/ipDialog";
 import { ExternalLinkIcon, GearIcon, InfoIcon, KeyboardIcon, MoonIcon, SunIcon, UserIcon, WalletIcon } from "../../ui/icons";
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { openSystemSettings } from "../system-settings/open";
-import { useCommand } from "../system-settings/useCommand";
 import { rovingTarget } from "../ui/roving";
 import { ATTRIBUTION_URL } from "../status/attribution";
 import { AccountAvatar } from "./AccountAvatar";
 import type { AccountMenuItemId, AccountMenuView, KeyStorage } from "./accountMenuView";
+import { LogoutConfirm } from "./LogoutConfirm";
 import "./account-menu.css";
 
 const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled), .acct-body[data-sheet] button:not(:disabled)';
@@ -31,11 +30,6 @@ const VARIANTS = {
   menu: { itemRole: "menuitem", themeRole: "menuitemradio", themeSelection: "checked", showKeyHints: true, showHotkeySheet: true, showChartCredit: true },
   sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeySheet: false, showChartCredit: false },
 } as const;
-
-const LOGOUT_WARNING: Record<KeyStorage, string> = {
-  browser_vault: "이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.",
-  keychain: "이 기기의 로그인이 끝납니다. 키는 이 PC 키체인에 남습니다.",
-};
 
 export function moveMenuFocus(root: HTMLElement | null, key: string): boolean {
   if (root === null) return false;
@@ -58,7 +52,6 @@ interface Props {
 
 export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false, escapeRef }: Props) {
   const mode = useThemeMode();
-  const command = useCommand();
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutItem = useRef<HTMLButtonElement>(null);
   const focusBack = useRef(false);
@@ -91,21 +84,11 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
     });
   };
 
-  const doLogout = async () => {
-    const done = await command.run(logoutPublic);
-    if (done) onDone();
-  };
-
   if (confirmingLogout) {
     return (
-      <section role="alertdialog" aria-label="로그아웃 확인" className="acct-confirm" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); cancelConfirm(); } }}>
-        <p className="text-m">{LOGOUT_WARNING[key.storage]}</p>
-        {command.error && <p role="alert" className="text-m text-danger">{command.error}</p>}
-        <div className="acct-confirm-actions">
-          <button type="button" className="btn" autoFocus disabled={command.busy} onClick={cancelConfirm}>취소</button>
-          <button type="button" className="btn-danger" disabled={command.busy} onClick={() => void doLogout()}>로그아웃</button>
-        </div>
-      </section>
+      <div className="acct-body" data-sheet={sheet ? "" : undefined}>
+        <LogoutConfirm storage={key.storage} onCancel={cancelConfirm} onDone={onDone} />
+      </div>
     );
   }
 

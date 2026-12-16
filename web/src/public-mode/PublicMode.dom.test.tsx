@@ -144,6 +144,9 @@ test("공개 계정 메뉴에서 로그아웃 POST 및 확인 입력 후 계정 
     },
   });
   fireEvent.click(await screen.findByRole("button", { name: "로그아웃" }));
+  const logoutConfirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  expect(api.callsTo("POST", "/v1/session/logout")).toHaveLength(0);
+  fireEvent.click(within(logoutConfirm).getByRole("button", { name: "로그아웃" }));
   await waitFor(() => expect(api.callsTo("POST", "/v1/session/logout")).toHaveLength(1));
   expect(api.callsTo("POST", "/v1/session/logout")[0]!.headers.get("content-type")).toContain("application/json");
   expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
