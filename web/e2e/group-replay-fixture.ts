@@ -17,7 +17,7 @@ import { toChartTime } from "../src/lib/time";
 import { encodeHogaSpan } from "../src/replay/hogaDecode";
 import { installChartProbe } from "./chart-probe";
 import { daySummaryOf } from "./fixtures/scenario";
-import { DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
+import { activateWindowById, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
 import { type Api, FUNDAMENTAL_FIGURES, HELD, openOrder, ordersOn, pinQuote, seedDirectRig, SETTINGS, snapshot, tradingApi } from "./order-window";
 
 export const DATE = "20261125";
@@ -357,11 +357,14 @@ export async function openPlan(page: Page, scenario: Scenario, plan: Plan = TWO_
     placement: { v: 1, dock: null, canvas: { ...canvasGrid(plan.rows), ...(plan.rects === undefined ? {} : { rects: plan.rects }) } },
     revision: layout.revision + 1,
   });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   await page.setViewportSize(plan.viewport ?? { width: 2200, height: 1500 });
   await page.goto("/");
   for (const window of plan.windows.filter((w) => w.kind === "chart")) {
     await expect(chartRegion(page, window.id)).toHaveAttribute("aria-busy", "false");
+  }
+  for (const window of plan.windows.filter((w) => w.kind === "order")) {
+    await activateWindowById(page, window.id);
+    await expect(orderOf(page, window.id)).toBeVisible();
   }
   return api;
 }
