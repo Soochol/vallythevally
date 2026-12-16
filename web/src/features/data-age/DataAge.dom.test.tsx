@@ -31,7 +31,7 @@ test("장중 기준 주기 2배 이하 숨김, 300초 전 정상 표기, 300초 
   expect(fresh.textContent).toBe("1분 전 자료");
   expect(fresh.getAttribute("data-stale")).toBe("false");
 
-  rerender(<DataAgeNote recordedAt={nowSec - 360} cadence="screener" />);
+  rerender(<DataAgeNote recordedAt={nowSec - 360} cadence="ranking" />);
   const stale = screen.getByTestId("data-age");
   expect(stale.textContent).toBe(`6분 전 자료 · ${STALE_NOTE}`);
   expect(stale.getAttribute("data-stale")).toBe("true");

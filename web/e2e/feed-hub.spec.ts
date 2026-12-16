@@ -600,25 +600,21 @@ test.describe("확장 실시간 채널", () => {
 test.describe("공개 모드 전역 실시간 상태", () => {
   test.use({ ...PHONE, clockStart: "20261109100000" });
 
-  for (const { tab, notice } of [
-    { tab: "home", notice: (page: Page) => page.locator("[data-phone-pane='home']").getByTestId("home-connection-badge") },
-    { tab: "alerts", notice: (page: Page) => page.locator("[data-phone-pane='alerts'] .phone-shell-header") },
-  ]) {
-    test(`허브가 끊기면 휴대폰 ${tab} 화면에 실시간 아님이 보이고 다시 이어지면 사라진다`, async ({ page, context, scenario, hub }) => {
-      scenario.publicMode.enable(PUBLIC_SESSION);
-      await page.goto(`/?tab=${tab}`);
-      await expect(notice(page)).toBeVisible();
-      await expect.poll(() => hub.open().length).toBe(1);
-      await expect(notice(page)).not.toContainText("실시간 아님");
+  test("허브가 끊기면 휴대폰 홈 화면에 실시간 아님이 보이고 다시 이어지면 사라진다", async ({ page, context, scenario, hub }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    const notice = page.locator("[data-phone-pane='home']").getByTestId("home-connection-badge");
+    await page.goto("/?tab=home");
+    await expect(notice).toBeVisible();
+    await expect.poll(() => hub.open().length).toBe(1);
+    await expect(notice).not.toContainText("실시간 아님");
 
-      const tickets = /\/v1\/tickets$/;
-      await context.route(tickets, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "" }) }));
-      for (const connection of hub.open()) connection.close(1001, "");
-      await expect(notice(page)).toContainText("실시간 아님");
+    const tickets = /\/v1\/tickets$/;
+    await context.route(tickets, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "" }) }));
+    for (const connection of hub.open()) connection.close(1001, "");
+    await expect(notice).toContainText("실시간 아님");
 
-      await context.unroute(tickets);
-      await expect.poll(() => hub.open().length, { timeout: 20_000 }).toBe(1);
-      await expect(notice(page)).not.toContainText("실시간 아님");
-    });
-  }
+    await context.unroute(tickets);
+    await expect.poll(() => hub.open().length, { timeout: 20_000 }).toBe(1);
+    await expect(notice).not.toContainText("실시간 아님");
+  });
 });

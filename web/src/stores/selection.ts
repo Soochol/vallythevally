@@ -48,7 +48,7 @@ export type ChartPop =
   | { kind: "indicator"; cellId: WindowId; indicatorId: string; field: string | null; anchor: HTMLElement }
   | { kind: "add"; cellId: WindowId; section: AddSection; anchor: HTMLElement }
   | { kind: "settings"; cellId: WindowId; anchor: HTMLElement };
-export type PhoneShellTab = "home" | "watch" | "explore" | "alerts" | "me";
+export type PhoneShellTab = "home" | "watch" | "explore" | "me";
 
 interface SelectionState {
   activeCell: WindowId;

@@ -1,6 +1,5 @@
 .phone-watch-screen {
-  --pw-swipe-btn-w: 68px;
-  --pw-swipe-w: 136px;
+  --pw-swipe-w: 68px;
   --pw-head-h: var(--phone-head-h);
   --pw-group-head-h: var(--touch-min);
   --pw-table-pad-top: 0px;
@@ -259,28 +258,11 @@
   height: 100%;
 }
 
-.phone-watch-swipe-alert {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s0);
-  width: var(--pw-swipe-btn-w);
-  height: 100%;
-  min-height: var(--touch-min);
-  border: 0;
-  background: var(--raised);
-  color: var(--text);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .phone-watch-swipe-remove {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--pw-swipe-btn-w);
+  width: var(--pw-swipe-w);
   height: 100%;
   min-height: var(--touch-min);
   border: 0;

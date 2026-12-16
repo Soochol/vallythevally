@@ -115,16 +115,12 @@ test("refetch_started 상태는 info role=status 안내와 자동 UpdateBand를 
   );
 
   const client = mountPanel();
-  const runBtn = await screen.findByRole("button", { name: "실행" });
-  await waitFor(() => expect(runBtn.hasAttribute("disabled")).toBe(false));
-  fireEvent.click(runBtn);
-
   await waitFor(() => expect(screen.getByText("수정 이력 업데이트를 자동으로 시작했습니다")).toBeTruthy());
   await waitFor(() => expect(screen.getByText(/자동 · 수정 이력 다시 받기/)).toBeTruthy());
   expect(screen.queryByText(/수집 중 자료가 바뀌었습니다/)).toBeNull();
   expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   expect(screen.getAllByRole("status").length).toBeGreaterThanOrEqual(2);
-  expect(runBtn.getAttribute("aria-label")).toBe("중지");
+  expect(screen.queryByRole("button", { name: "중지" })).toBeNull();
   client.clear();
 });
 
@@ -190,10 +186,6 @@ test("불일치 지속 종목이 있어도 정상 결과를 표시하고 Amber �
   );
 
   const client = mountPanel();
-  const runBtn = await screen.findByRole("button", { name: "실행" });
-  await waitFor(() => expect(runBtn.hasAttribute("disabled")).toBe(false));
-  fireEvent.click(runBtn);
-
   await waitFor(() => expect(screen.getByText("가상전자")).toBeTruthy());
   expect(screen.queryByLabelText("KRX 일봉 저장소")).toBeNull();
   expect(screen.getByText(/수정 이력 불일치 지속 1종목 제외 \(300001 가상분할\)/)).toBeTruthy();
@@ -266,10 +258,6 @@ test("refetch_started 직후 상태 폴링 전에 자동 재수집이 끝나도 
   );
 
   const client = mountPanel();
-  const runBtn = await screen.findByRole("button", { name: "실행" });
-  await waitFor(() => expect(runBtn.hasAttribute("disabled")).toBe(false));
-  fireEvent.click(runBtn);
-
   await waitFor(() => expect(screen.getByText("가상전자")).toBeTruthy());
   expect(runCalls).toBe(2);
   expect(useScreenerStore.getState().autoRerunTarget).toBeNull();

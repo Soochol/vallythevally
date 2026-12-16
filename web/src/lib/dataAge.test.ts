@@ -11,7 +11,7 @@ describe("assessDataAge", () => {
     expect(assessDataAge(NOW - 61, NOW, "heatmapBoard", false).label).toBe("1분 전 자료");
     expect(assessDataAge(NOW - 120, NOW, "heatmapFlow", false).label).toBeNull();
     expect(assessDataAge(NOW - 121, NOW, "marketOverview", false).label).toBe("2분 전 자료");
-    expect(assessDataAge(NOW - 61, NOW, "screener", false).label).toBe("1분 전 자료");
+    expect(assessDataAge(NOW - 61, NOW, "heatmapBoard", false).label).toBe("1분 전 자료");
   });
 
   it("장중에 5분을 넘어야 낡음이다", () => {

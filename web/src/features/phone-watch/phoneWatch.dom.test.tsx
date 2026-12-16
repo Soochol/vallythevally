@@ -84,7 +84,7 @@ beforeEach(() => {
   phoneSparklineBook.clear();
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useSelectionStore.setState({ dialog: null });
-  usePhoneShellStore.setState({ density: "normal", symbol: "005930", unreadAlerts: 0 });
+  usePhoneShellStore.setState({ density: "normal", symbol: "005930" });
 });
 
 resetDomAfterEach();
@@ -150,9 +150,8 @@ describe("PhoneWatchScreen DOM", () => {
     expect(watchLeaseCoordinator.snapshot().leased).toEqual([]);
   });
 
-  it("왼쪽 밀기로 알림 걸기와 빼기를 열고 알림을 누르면 종목을 선택해 alerts 탭으로 이동한다", () => {
-    const onOpenTab = vi.fn();
-    const { container } = renderWatch(["005930", "000660"], { onOpenTab });
+  it("왼쪽 밀기로 빼기를 열고 누르면 목록에서 뺀다", () => {
+    const { container } = renderWatch(["005930", "000660"]);
     const row = container.querySelector("li[data-code='005930']")!;
     const surface = row.querySelector("[data-swipe-surface]") as HTMLDivElement;
 
@@ -162,14 +161,9 @@ describe("PhoneWatchScreen DOM", () => {
     fireEvent.pointerMove(surface, { pointerId: 1, button: 0, clientX: 120, clientY: 22 });
     fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 120, clientY: 22 });
 
-    const alertBtn = screen.getByRole("button", { name: "삼성전자 알림 걸기" });
-    const removeBtn = screen.getByRole("button", { name: "삼성전자 빼기" });
-    expect(alertBtn).toBeTruthy();
-    expect(removeBtn).toBeTruthy();
-
-    fireEvent.click(alertBtn);
-    expect(usePhoneShellStore.getState().symbol).toBe("005930");
-    expect(onOpenTab).toHaveBeenCalledWith("alerts");
+    fireEvent.click(screen.getByRole("button", { name: "삼성전자 빼기" }));
+    expect(container.querySelector("li[data-code='005930']")).toBeNull();
+    expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
   });
 
   it("빈 관심종목에 첫 종목이 추가되면 scrollRef가 실제 목록 스크롤러에 연결된다", () => {

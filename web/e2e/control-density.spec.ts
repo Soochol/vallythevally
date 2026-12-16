@@ -702,7 +702,7 @@ test("데스크톱 micro에서 좁은 체결창 톱니·조건식 토큰이 24px
   expect(Math.round(gearBox!.height)).toBeGreaterThanOrEqual(24);
 
   const screener = page.locator("aside[aria-label='스크리너']");
-  await screener.getByRole("button", { name: "편집", exact: true }).click();
+  await screener.getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
   const token = screener.locator(".sentence-token").first();
   await expect(token).toBeVisible();
   const tokenBox = await token.boundingBox();

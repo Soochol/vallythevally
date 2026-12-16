@@ -523,7 +523,6 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   await activateWindowById(page, "screener");
   const scrAside = page.locator("aside[aria-label='스크리너']");
   await expect(scrAside).toBeVisible();
-  await scrAside.getByRole("button", { name: "실행", exact: true }).click();
   await expect(scrAside.locator("tbody tr[data-code]").first()).toBeVisible();
   const scrHeadH: number[] = [];
   for (const density of SAMPLE_DENSITIES) {

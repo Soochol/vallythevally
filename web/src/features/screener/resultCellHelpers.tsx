@@ -64,7 +64,6 @@ export function renderPriceContent(row: ScreenerRow, asOf: ScreenerResult["asOf"
         title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}
       >
         {formatPrice(row.close, false)}
-        {row.provisional && <span aria-label="잠정" className="text-warning">*</span>}
         {row.latestBarDate !== asOf && <span role="img" aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`} className="mr-0.5 inline-flex text-text-3"><ClockIcon /></span>}
       </span>
     </PriceText>

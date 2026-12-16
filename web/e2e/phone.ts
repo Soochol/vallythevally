@@ -9,7 +9,6 @@ export const PHONE_TOUCH_TARGET_SCREENS = [
   "home",
   "explore",
   "flow",
-  "alerts",
   "me",
   "indicator-add",
   "watchlist",

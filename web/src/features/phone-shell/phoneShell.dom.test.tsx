@@ -3,10 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useCallback } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { usePhoneAlertsStore } from "../phone-alerts/alertStore";
 import {
   createScreenRegistry,
   PHONE_VISIBILITY_GRACE_MS,
@@ -33,9 +31,7 @@ beforeEach(() => {
   installDomShims();
   setDocumentVisibility("visible");
   useSelectionStore.setState({ dialog: null });
-  usePhoneShellStore.setState({ unreadAlerts: 0, symbol: "005930", lastTab: "home" });
-  usePhoneAlertsStore.setState({ records: [], disabledScreenIds: [] });
-  useScreenerStore.setState({ runs: {} });
+  usePhoneShellStore.setState({ symbol: "005930", lastTab: "home" });
 });
 
 resetDomAfterEach();
@@ -105,14 +101,14 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     expect(activeSubs).toEqual({ home: 1, watch: 0 });
 
     const nav = screen.getByRole("navigation", { name: "휴대폰 탭" });
-    expect(nav.querySelectorAll("button")).toHaveLength(5);
+    expect(nav.querySelectorAll("button")).toHaveLength(4);
 
     fireEvent.click(nav.querySelector("[data-phone-tab='watch']")!);
     await waitFor(() => expect(screen.getByText("관심 본문")).toBeTruthy());
     expect(activeSubs).toEqual({ home: 0, watch: 1 });
     expect(container.querySelector("[data-phone-pane='home']")?.hasAttribute("hidden")).toBe(true);
 
-    fireEvent.click(nav.querySelector("[data-phone-tab='alerts']")!);
+    fireEvent.click(nav.querySelector("[data-phone-tab='me']")!);
     await waitFor(() => expect(screen.getByText("준비 중입니다")).toBeTruthy());
     expect(activeSubs).toEqual({ home: 0, watch: 0 });
 
@@ -184,19 +180,17 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
       </div>
     );
 
-    usePhoneShellStore.setState({ unreadAlerts: 2 });
     const registry = createScreenRegistry({
       "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
     });
 
-    const { container } = render(
+    render(
       <MemoryRouter initialEntries={["/?tab=home"]}>
         <PhoneShell page="workspace" registry={registry} />
       </MemoryRouter>,
     );
 
     await waitFor(() => expect(screen.getByText("홈 스크롤")).toBeTruthy());
-    expect(container.querySelector("[data-unread-dot='true']")).toBeTruthy();
 
     const nav = screen.getByRole("navigation", { name: "휴대폰 탭" });
     fireEvent.click(nav.querySelector("[data-phone-tab='home']")!);
@@ -216,56 +210,6 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole("navigation", { name: "휴대폰 탭" })).toBeNull();
-  });
-
-  it("알림 탭을 열기 전에 발생한 스크리너 진입도 기록되고 읽지 않은 점에 반영된다", () => {
-    const screenDef = {
-      id: "scr-pre-open",
-      name: "사전 진입 감시",
-      markets: [],
-      exclude: [],
-      conditions: [{ kind: "new_high" as const, period: "D" as const, recentBars: 5, field: "high" as const, n: 20 }],
-    };
-    const makeRow = (symbol: string, name: string) => ({
-      symbol,
-      name,
-      close: 50_000,
-      changeRate: 3.1,
-      matchedDate: "2026-11-09",
-      latestBarDate: "2026-11-09",
-      provisional: false,
-    });
-    const makeResult = (rows: ReturnType<typeof makeRow>[]) => ({
-      asOf: "2026-11-09",
-      collectionStartedAt: 1_794_186_000,
-      collectionCompletedAt: 1_794_186_010,
-      missingSummary: 0,
-      universe: 2_000,
-      excluded: { listedTooShort: 0, historyShort: 0, unconfirmed: 0 },
-      rows,
-    });
-
-    const registry = createScreenRegistry({});
-    const { container } = render(
-      <MemoryRouter initialEntries={["/?tab=home"]}>
-        <PhoneShell page="workspace" registry={registry} />
-      </MemoryRouter>,
-    );
-
-    expect(container.querySelector("[data-unread-dot='false']")).toBeTruthy();
-
-    act(() => {
-      useScreenerStore.getState().beginLivePoll(screenDef);
-      useScreenerStore.getState().recordLiveResult(screenDef, makeResult([makeRow("005930", "삼성전자")]));
-      useScreenerStore.getState().beginLivePoll(screenDef);
-      useScreenerStore
-        .getState()
-        .recordLiveResult(screenDef, makeResult([makeRow("005930", "삼성전자"), makeRow("000660", "SK하이닉스")]));
-    });
-
-    expect(usePhoneAlertsStore.getState().records).toHaveLength(1);
-    expect(usePhoneAlertsStore.getState().records[0]?.symbol).toBe("000660");
-    expect(container.querySelector("[data-unread-dot='true']")).toBeTruthy();
   });
 
   it("F23: URL ?list= 종목 허브에서 구획 전환 시 list=를 보존하고 다른 종목 URL 복귀 시 이전 stockContext를 비운다", async () => {

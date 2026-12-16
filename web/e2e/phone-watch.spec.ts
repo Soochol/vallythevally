@@ -123,7 +123,7 @@ test("모바일 관심종목은 목록·표·지도 세 보기와 밀도 전환(
   await expect(page).toHaveURL(/screen=stock&code=/);
 });
 
-test("그룹 머리 요약·접기, 왼쪽 밀기 알림 걸기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
+test("그룹 머리 요약·접기, 왼쪽 밀기 빼기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
   seedWatchlist(
     scenario,
     ["005930", "000660", "035420"],
@@ -157,10 +157,9 @@ test("그룹 머리 요약·접기, 왼쪽 밀기 알림 걸기, 행 탭 종목 
 
   const naverRow = watch.locator('li[data-code="035420"]');
   await dispatchPointerDrag(naverRow.locator("[data-swipe-surface]"), -72, 2);
-  await naverRow.getByRole("button", { name: "NAVER 알림 걸기", exact: true }).click();
-  await expect(page).toHaveURL(/tab=alerts/);
+  await naverRow.getByRole("button", { name: "NAVER 빼기", exact: true }).click();
+  await expect(naverRow).toHaveCount(0);
 
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
   const samsungRow = watch.locator('li[data-code="005930"]');
   await expect(samsungRow).toBeVisible();
   await samsungRow.locator("[data-main]").click();

@@ -2,7 +2,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import { readyStatus, resultRows, runError } from "./fixtures/screener";
 import { expect, test, cell } from "./screener-harness";
-import { editor, openScreener, panel, pickPeriod, results, rows, runButton, savedTo, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { editor, openScreener, panel, pickPeriod, results, rows, savedTo, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 import { addCondition, expandEditor, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
 import { selectOption } from "./select-option";
 
@@ -34,7 +34,7 @@ function minuteResult(): ScreenerResult {
   };
 }
 
-test("기본 주기와 행 주기로 분봉 조건을 만들고 보관 봉 초과를 막으며 확정/현재 봉 옵션을 저장한다", async ({ scenario, screener, page }) => {
+test("분봉 조건을 만들고 보관 봉 초과를 막으며 확정/현재 봉 옵션을 저장한다", async ({ scenario, screener, page }) => {
   screener.showStatus(readyStatus());
   await page.goto("/");
   await openScreener(page);
@@ -42,11 +42,11 @@ test("기본 주기와 행 주기로 분봉 조건을 만들고 보관 봉 초�
   await panel(page).getByRole("button", { name: "새 조건식" }).click();
   const dialog = editor(page, "새 조건식");
   await renameScreen(dialog, "5분봉 돌파");
-  await selectOption(dialog.getByRole("combobox", { name: "기본 주기" }), "5m");
   await addCondition(dialog);
+  await selectOption(dialog.getByRole("combobox", { name: "조건 1 봉 주기" }), "5m");
 
   await expect(dialog.getByRole("combobox", { name: "조건 1 봉 주기" })).toHaveAttribute("data-value", "5m");
-  await expect(dialog.locator("[data-minute-retention]")).toHaveText("필요 60 / 보관 770봉");
+  await expect(dialog.locator("[data-minute-retention]")).toHaveCount(0);
   await expect(dialog.getByRole("group", { name: "분봉 기준" })).toBeVisible();
 
   await fillNumber(dialog.getByRole("button", { name: "조건 1 신고가 기간" }), "800");
@@ -87,15 +87,13 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
   screener.showResult(minuteResult());
 
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
-  await openScreener(page);
-
   let runCount = 0;
   page.on("request", (req) => {
     if (new URL(req.url()).pathname === "/api/screener/live") runCount += 1;
   });
+  await page.goto("/");
+  await openScreener(page);
 
-  await runButton(page).click();
   await expect(rows(page)).toHaveCount(2);
   expect(runCount).toBe(1);
 
@@ -110,8 +108,8 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
   await rows(page).nth(0).getByRole("button").click();
   await expect(cell(page)).toHaveAttribute("aria-label", /가상분할 통합 5분/);
 
-  await panel(page).getByRole("button", { name: "스크리너 메뉴" }).click();
-  const menu = page.getByRole("menu", { name: "스크리너 메뉴" });
+  await panel(page).getByRole("button", { name: "조건식 고르기" }).click();
+  const menu = page.getByRole("menu", { name: "조건식 고르기" });
   const follow = menu.getByRole("menuitemcheckbox", { name: "주기 따라가기", exact: true });
   await expect(follow).toHaveAttribute("aria-checked", "true");
   await follow.click();
@@ -125,10 +123,6 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
   await expect(cell(page)).toHaveAttribute("aria-label", /가상전자우 통합 일/);
 
   await page.clock.fastForward(15_000);
-  await expect(results(page)).toContainText("5분봉 09:55 봉이 확정됐습니다");
-  expect(runCount).toBe(1);
-
-  await results(page).getByRole("button", { name: "다시 실행", exact: true }).click();
   await expect.poll(() => runCount).toBe(2);
 
   await basis.getByRole("group", { name: "결과 분봉 기준" }).getByRole("button", { name: "현재 봉 포함", exact: true }).click();
@@ -152,12 +146,12 @@ test("공용 자료 없음과 수집 지연 오류를 분봉 전용 안내로 �
   await waitForUpdateToFinish(page);
 
   screener.failRun(runError("분봉 조건은 수집 공용 자료가 있는 서버에서만 실행됩니다", "minute_unavailable"), 503);
-  await runButton(page).click();
+  await rerun(page);
   await expect(panel(page).getByRole("alert")).toContainText("분봉 조건을 실행할 수 없습니다");
   await expect(panel(page).getByRole("alert")).toContainText("수집 공용 자료가 있는 서버에서만");
 
   screener.failRun(runError("분봉 수집이 60초 넘게 지연되었습니다", "stale_data"), 503);
-  await runButton(page).click();
+  await rerun(page);
   await expect(panel(page).getByRole("alert")).toContainText("분봉 수집이 지연되고 있습니다");
   await expect(panel(page).getByRole("alert").getByRole("button", { name: "다시 시도" })).toBeVisible();
 });
@@ -207,7 +201,7 @@ test("과거 분봉 매칭 행을 연 뒤 오늘 매칭 행을 열면 과거 날
 
   await page.goto("/");
   await openScreener(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page)).toHaveCount(3);
 
   const prevYearCell = rows(page).nth(2).getByTitle("2025/11/06 15:30");

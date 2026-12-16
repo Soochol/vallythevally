@@ -3,7 +3,7 @@ import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, ope
 
 test.use(PHONE);
 
-test("홈 머리와 다섯 탭 줄, 종목 머리가 safe-area 안에 놓이고 탭 단추 높이가 48px 이상이다", async ({ page }) => {
+test("홈 머리와 네 탭 줄, 종목 머리가 safe-area 안에 놓이고 탭 단추 높이가 48px 이상이다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
@@ -12,7 +12,7 @@ test("홈 머리와 다섯 탭 줄, 종목 머리가 safe-area 안에 놓이고 
   await expectSafeAreaRespected(page, homeHeader);
   await expectNoHorizontalScroll(page);
   const buttonHeights = await tabs.getByRole("button").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
-  expect(buttonHeights.length).toBe(5);
+  expect(buttonHeights.length).toBe(4);
   for (const height of buttonHeights) expect(height).toBeGreaterThanOrEqual(48);
 
   await page.goto("/?screen=stock");

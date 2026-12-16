@@ -107,11 +107,8 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("실행 단추가 눌리고 결과가 보인다", async () => {
+test("누르지 않아도 결과가 보인다", async () => {
   mountScreener();
-  const runBtn = await screen.findByRole("button", { name: "실행" });
-  await waitFor(() => expect(runBtn.hasAttribute("disabled")).toBe(false));
-  fireEvent.click(runBtn);
   await waitFor(() => expect(screen.getByRole("region", { name: "결과" }).getAttribute("aria-busy")).toBe("false"));
   expect(screen.getAllByRole("row").length).toBeGreaterThan(1);
   expect(screen.queryByLabelText("KRX 일봉 저장소")).toBeNull();

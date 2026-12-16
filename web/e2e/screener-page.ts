@@ -7,9 +7,7 @@ export const panel = (page: Page) => page.getByRole("complementary", { name: "�
 export const updateBand = (page: Page) => panel(page).getByLabel("업데이트", { exact: true });
 export const systemSettingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 export const storageSection = (page: Page) => systemSettingsDialog(page).getByRole("region", { name: "KRX 일봉 저장소", exact: true });
-export const runButton = (page: Page) => panel(page).getByRole("button", { name: /^(실행|실행 중|중지)$/ }).and(page.locator(":not([role=dialog] *)"));
 export const results = (page: Page) => panel(page).getByRole("region", { name: "결과" });
-export const excludedLine = (page: Page) => results(page).getByText(/^대상 \d+종목 · 빠짐: /);
 export const rows = (page: Page) => results(page).locator("tr[data-code], tr[data-row]");
 export const rowOf = (page: Page, code: string) => results(page).locator(`tr[data-code="${code}"], tr[data-row="${code}"]`);
 export const editor = (page: Page, title: string) => page.getByRole("region", { name: "조건식 편집", exact: true }).or(page.getByRole("dialog", { name: title }));
@@ -35,7 +33,6 @@ export async function waitForUpdateToFinish(page: Page) {
 }
 
 export async function expectRows(page: Page, expected: readonly (readonly [code: string, name: string])[]) {
-  await openResultDetails(page);
   await expect(rows(page)).toHaveCount(expected.length);
   await expect.poll(() => rows(page).evaluateAll((li) => li.map((e) => e.getAttribute("data-code") ?? e.getAttribute("data-row")))).toEqual(expected.map(([code]) => code));
   for (const [i, [, name]] of expected.entries()) {
@@ -53,9 +50,13 @@ export async function expectCellOn(page: Page, row: Locator, label: string) {
 
 export const savedTo = (page: Page, path: string) => page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === path && r.ok());
 
-export async function openResultDetails(page: Page) {
-  const info = results(page).getByRole("button", { name: "수집 시각과 제외 내역", exact: true });
-  if (await info.count() && await info.getAttribute("aria-expanded") !== "true") await info.click();
+export const screenChooser = (page: Page) => panel(page).getByRole("button", { name: "조건식 고르기", exact: true }).or(panel(page).getByRole("button", { name: /^조건식: / }));
+
+export const resultSummary = (page: Page) => panel(page).locator("[data-result-summary]");
+
+export async function rerun(page: Page) {
+  await expect(results(page).or(panel(page).getByRole("alert")).first()).toBeVisible();
+  await page.keyboard.press("Control+Enter");
 }
 
-export const screenChooser = (page: Page) => panel(page).getByRole("button", { name: "조건식 고르기", exact: true }).or(panel(page).getByRole("button", { name: /^조건식: / }));
+export const editButton = (page: Page) => panel(page).getByRole("button", { name: /^조건 \d+개 편집$/ });

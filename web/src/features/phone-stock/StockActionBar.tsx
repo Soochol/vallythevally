@@ -9,14 +9,13 @@ import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { getPhoneChart } from "../surface/surfacePort";
-import { BellIcon, ClockIcon, StarIcon, TargetIcon } from "../../ui/icons";
+import { ClockIcon, StarIcon, TargetIcon } from "../../ui/icons";
 import { putSymbolWithToast } from "../watch/groupActions";
 
 export interface StockActionBarProps {
   readonly symbol: SymbolCode;
   readonly info: SymbolInfo | undefined;
   readonly alertLineCount: number;
-  readonly onOpenAlertsTab: () => void;
   readonly onOpenPriceAlert: () => void;
 }
 
@@ -24,7 +23,6 @@ export function StockActionBar({
   symbol,
   info,
   alertLineCount,
-  onOpenAlertsTab,
   onOpenPriceAlert,
 }: StockActionBarProps) {
   const activeList = useActiveWatchlist();
@@ -81,15 +79,6 @@ export function StockActionBar({
       >
         <StarIcon size={20} />
         <span>{inWatchlist ? "관심 중" : "관심"}</span>
-      </button>
-
-      <button
-        type="button"
-        className="phone-stock-action-btn"
-        onClick={onOpenAlertsTab}
-      >
-        <BellIcon size={20} />
-        <span>알림 걸기</span>
       </button>
 
       <button

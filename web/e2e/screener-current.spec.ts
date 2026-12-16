@@ -7,11 +7,10 @@ import { activateWindow } from "./harness";
 import { openPhoneMoreItem } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { selectOption } from "./select-option";
-import { editor, openResultDetails, openScreener, panel, results, rowOf, rows, runButton, savedTo, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { editor, openScreener, panel, resultSummary, results, rowOf, rows, savedTo, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 
 
 const screen: Screen = { id: "current", name: "최신 자료 확인", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] };
-const meta = (page: Page) => results(page).getByLabel("결과 자료");
 test.beforeEach(({ screener }) => { screener.showResult(currentResult()); });
 
 async function prepare(scenario: Scenario, page: Page, open = openScreener) {
@@ -23,11 +22,8 @@ async function prepare(scenario: Scenario, page: Page, open = openScreener) {
 }
 
 async function startRun(page: Page): Promise<void> {
-  const btn = runButton(page);
-  if ((await btn.getAttribute("aria-pressed")) === "true") {
-    await btn.click();
-  }
-  await btn.click();
+  await expect(panel(page).locator('[aria-busy="true"]')).toHaveCount(0);
+  await rerun(page);
 }
 
 async function execute(page: Page): Promise<void> {
@@ -36,7 +32,6 @@ async function execute(page: Page): Promise<void> {
   const answer = await response;
   expect(answer.status()).toBe(200);
   await expect(results(page)).toHaveAttribute("aria-busy", "false");
-  await openResultDetails(page);
 }
 
 function intradayResult(baseline: ScreenerResult, price: number, matchedDate = "2026-11-09"): ScreenerResult {
@@ -63,7 +58,7 @@ async function editRecent(page: Page, period: string, recent: number) {
   await savedEditor(dialog);
 }
 
-test("새 결과는 수동 실행으로만 반영하고 D/W/M 범위 편집·저장 뒤 가격과 잠정을 표시한다", async ({ scenario, screener, page }) => {
+test("장이 닫혀 있으면 새 결과는 다시 실행할 때 반영하고 D/W/M 범위 편집·저장 뒤 가격과 잠정을 표시한다", async ({ scenario, screener, page }) => {
   await prepare(scenario, page);
   const baseline = currentResult();
   await execute(page);
@@ -71,7 +66,7 @@ test("새 결과는 수동 실행으로만 반영하고 D/W/M 범위 편집·저
   await intraday(screener, page, baseline, old.close + 100);
   await execute(page);
   await expect(rowOf(page, "110010")).toContainText((old.close + 100).toLocaleString("ko-KR"));
-  await expect(rowOf(page, "110010").getByLabel("잠정", { exact: true })).toBeVisible();
+  await expect(rowOf(page, "110010").locator('[title*="당일 요약 잠정"]')).toBeVisible();
   const before = await rowOf(page, "110010").textContent();
   screener.showResult(intradayResult(baseline, old.close + 200));
   await expect(rowOf(page, "110010")).toHaveText(before!);
@@ -79,11 +74,11 @@ test("새 결과는 수동 실행으로만 반영하고 D/W/M 범위 편집·저
   await expect(rowOf(page, "110010")).toContainText((old.close + 200).toLocaleString("ko-KR"));
   for (const [period, recent] of [["D", 1], ["W", 2], ["M", 3]] as const) {
     await editRecent(page, period, recent);
-    await expect(results(page)).toHaveCount(period === "D" ? 1 : 0);
+    await expect(results(page)).toBeVisible();
     screener.showResult(intradayResult(baseline, old.close + 200, period === "M" ? "2026-11-01" : "2026-11-09"));
     await execute(page);
     await expect(rowOf(page, "110010")).toContainText((old.close + 200).toLocaleString("ko-KR"));
-    await expect(rowOf(page, "110010").getByLabel("잠정", { exact: true })).toBeVisible();
+    await expect(rowOf(page, "110010").locator('[title*="당일 요약 잠정"]')).toBeVisible();
     await expect(rowOf(page, "110010").getByRole("cell")).toHaveCount(3);
   }
   await editRecent(page, "D", 2);
@@ -102,45 +97,41 @@ test("새 결과는 수동 실행으로만 반영하고 D/W/M 범위 편집·저
   screener.showResult(intradayResult(baseline, old.close + 200, "2026-11-06"));
   await execute(page);
   await expect(rowOf(page, "110010")).toContainText((old.close + 200).toLocaleString("ko-KR"));
-  await expect(rowOf(page, "110010").getByLabel("잠정", { exact: true })).toBeVisible();
-  await expect(meta(page)).toContainText("수집 범위 (KST) 2026-11-09 10:");
-  await expect(meta(page)).toContainText("기준 관측일 2026-11-09");
+  await expect(rowOf(page, "110010").locator('[title*="당일 요약 잠정"]')).toBeVisible();
+  await expect(resultSummary(page)).toHaveAttribute("title", "기준일 11-09(월)");
 });
 
-test("처음 수집 실패는 빈 상태이며 실행 중과 실패 뒤에는 이전 결과와 원래 수집 범위를 보존한다", async ({ scenario, screener, page }) => {
-  await prepare(scenario, page);
+test("처음 수집 실패는 빈 상태이며 실행 중과 실패 뒤에는 이전 결과와 원래 요약을 보존한다", async ({ scenario, screener, page }) => {
   screener.failRun();
-  await runButton(page).click();
+  await prepare(scenario, page);
   await expect(panel(page).getByRole("alert")).toContainText("결과 없음");
   await expect(results(page)).toHaveCount(0);
   screener.showResult(currentResult());
   await execute(page);
-  const original = await meta(page).textContent();
+  const original = await resultSummary(page).textContent();
   const originalRows = await rows(page).allTextContents();
   const held = scenario.hold("/api/screener/live");
   await startRun(page);
   await held.received;
   await expect(results(page)).toHaveAttribute("aria-busy", "true");
-  await expect(meta(page)).toHaveText(original!);
+  await expect(resultSummary(page)).toHaveText(original!);
   expect(await rows(page).allTextContents()).toEqual(originalRows);
   held.reply({ status: 503, body: runError() });
   await expect(panel(page).getByRole("alert")).toContainText("이전 결과를 그대로 보입니다");
-  await expect(meta(page)).toHaveText(original!);
+  await expect(resultSummary(page)).toHaveText(original!);
   expect(await rows(page).allTextContents()).toEqual(originalRows);
 });
 
-test("개별 누락으로 판정할 수 없는 빈 결과는 조건 불일치와 구분하고 복구 후 수동 실행한다", async ({ scenario, screener, page }) => {
+test("개별 누락으로 판정할 수 없는 빈 결과는 조건 불일치와 구분하고 복구 후 다시 실행한다", async ({ scenario, screener, page }) => {
   await prepare(scenario, page);
   const baseline = currentResult();
   await execute(page);
   await intraday(screener, page, baseline, baseline.rows[0]!.close);
   screener.showResult({ ...baseline, missingSummary: 2, rows: baseline.rows.slice(2) });
   await execute(page);
-  await expect(rows(page)).toHaveCount(8);
-  await expect(meta(page)).toContainText("자료 누락 2종목");
+  await expect(results(page).locator('tr[data-code]:not([data-diff="exited"])')).toHaveCount(8);
   screener.showResult({ ...baseline, missingSummary: 10, rows: [] });
   await execute(page);
-  await expect(meta(page)).toContainText("자료 누락 10종목");
   await expect(results(page)).toContainText("자료 누락 10종목은 판정할 수 없습니다");
   screener.showResult(baseline);
   await execute(page);
@@ -148,15 +139,15 @@ test("개별 누락으로 판정할 수 없는 빈 결과는 조건 불일치와
 });
 
 for (const width of [1440, 1024, 390, 360, 320]) {
-  test(`결과 자료와 오래된 최신 봉 날짜가 ${width}px 화면에서 유지된다`, async ({ scenario, page }, info) => {
+  test(`결과 요약과 오래된 최신 봉 날짜가 ${width}px 화면에서 유지된다`, async ({ scenario, page }, info) => {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
     const open = width < 600 ? (p: Page) => openPhoneMoreItem(p, "스크리너") : openScreener;
     await prepare(scenario, page, open);
     await execute(page);
     const halted = currentResult().rows.find((r) => r.symbol === "110040")!;
-    await expect(rowOf(page, "110040").getByLabel("잠정", { exact: true })).toHaveCount(0);
+    await expect(rowOf(page, "110040").locator('[title*="당일 요약 잠정"]')).toHaveCount(0);
     await expect(rowOf(page, "110040").locator(`[title*="최신 일봉 ${halted.latestBarDate}"]`)).toBeVisible();
-    await expect(meta(page)).toContainText("수집 범위 (KST)");
+    await expect(resultSummary(page)).toContainText("10종목");
     expect(await panel(page).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     await rowOf(page, "110040").scrollIntoViewIfNeeded();
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath(`result-${width}.png`), fullPage: true });
@@ -168,14 +159,14 @@ test("이전된 조건식은 안내 없이 열리고 편집·저장·새로 고�
   await page.goto("/");
   await openScreener(page);
   await expandEditor(page);
-  await expect(panel(page).getByRole("list", { name: "조건" })).toContainText(/최근\s*3일\s*이내에/);
+  await expect(panel(page).getByRole("list", { name: "조건" })).toContainText(/최근\s*3봉\s*이내에/);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByText(/변환|이전되었습니다|새 규칙으로/)).toHaveCount(0);
   await editRecent(page, "M", 2);
   await page.reload();
   await openScreener(page);
   await expandEditor(page);
-  await expect(panel(page).getByRole("list", { name: "조건" })).toContainText(/월봉\s*최근\s*2개월\s*이내에/);
+  await expect(panel(page).getByRole("list", { name: "조건" })).toContainText(/월봉\s*최근\s*2봉\s*이내에/);
   expect(scenario.documents.screens().revision).toBe(13);
   await expect(page.getByText(/변환|이전되었습니다|새 규칙으로/)).toHaveCount(0);
 });
@@ -187,9 +178,9 @@ test("서버가 반환한 오래된 관측일과 확정 표시는 유지하고 �
   await page.reload();
   await openScreener(page);
   await execute(page);
-  await expect(meta(page)).toContainText("기준 관측일 2026-11-06");
-  await expect(rows(page).getByLabel("잠정", { exact: true })).toHaveCount(0);
-  const original = await meta(page).textContent();
+  await expect(resultSummary(page)).toHaveAttribute("title", "기준일 11-06(금)");
+  await expect(rows(page).locator('[title*="당일 요약 잠정"]')).toHaveCount(0);
+  const original = await resultSummary(page).textContent();
   screener.failRun(runError("자료가 바뀌었습니다", "data_changed"), 409);
   const rejected = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/screener/live");
   await startRun(page);
@@ -197,14 +188,14 @@ test("서버가 반환한 오래된 관측일과 확정 표시는 유지하고 �
   expect(response.status()).toBe(409);
   expect((await response.json()).error.reason).toBe("data_changed");
   await expect(panel(page).getByRole("alert")).toContainText("자료가 바뀌었습니다");
-  await expect(meta(page)).toHaveText(original!);
+  await expect(resultSummary(page)).toHaveText(original!);
 });
 
 test("범위를 바꾸고 다른 화면을 다녀온 최신 결과는 뒤늦은 실패로 바뀌지 않는다", async ({ scenario, screener, page }) => {
   await prepare(scenario, page);
   let holding = true;
   const held = scenario.hold((url) => url.pathname === "/api/screener/live" && holding);
-  await runButton(page).click();
+  await rerun(page);
   await held.received;
   holding = false;
   screener.showResult(intradayResult(currentResult(), 61_500, "2026-11-01"));
@@ -213,14 +204,14 @@ test("범위를 바꾸고 다른 화면을 다녀온 최신 결과는 뒤늦은 
   await aborted;
   await execute(page);
   const newestPrice = rowOf(page, "110010").getByRole("cell").nth(1);
-  await expect(newestPrice).toHaveText("61,500*");
-  const original = await meta(page).textContent();
+  await expect(newestPrice).toHaveText("61,500");
+  const original = await resultSummary(page).textContent();
   await activateWindow(page, "관심종목");
   await openScreener(page);
   held.reply({ status: 503, body: runError() });
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-  await expect(meta(page)).toHaveText(original!);
-  await expect(newestPrice).toHaveText("61,500*");
+  await expect(resultSummary(page)).toHaveText(original!);
+  await expect(newestPrice).toHaveText("61,500");
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
 });
 
@@ -250,7 +241,7 @@ test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않�
 
   await page.goto("/");
   await openScreener(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(rows(page)).toHaveCount(baseline.rows.length);
 
   await panel(page).evaluate((aside) => {
@@ -260,7 +251,7 @@ test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않�
   });
 
   await expect.poll(async () => results(page).locator("[data-screener-scroll]").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await results(page).getByRole("button", { name: "스크리너 열 설정" }).click();
+  await panel(page).getByRole("button", { name: "스크리너 열 설정" }).click();
   const pop = page.getByRole("dialog", { name: "스크리너 열 설정" });
   await expect(pop).toContainText("창이 좁아 숨김");
 });
@@ -283,12 +274,11 @@ test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설
   await page.goto("/");
   await openScreener(page);
   await page.getByRole("button", { name: "스크리너 크게 보기" }).click();
-  await runButton(page).click();
   await expect(rows(page)).toHaveCount(baseline.rows.length);
   await expect(rowOf(page, "110010").getByRole("cell")).toHaveCount(3);
   await expect(results(page).getByRole("columnheader", { name: /프로그램/ })).toHaveCount(0);
 
-  await results(page).getByRole("button", { name: "스크리너 열 설정" }).click();
+  await panel(page).getByRole("button", { name: "스크리너 열 설정" }).click();
   const pop = page.getByRole("dialog", { name: "스크리너 열 설정" });
   const programCheck = pop.getByRole("checkbox", { name: "프로그램" });
   await expect(programCheck).toHaveAttribute("aria-checked", "false");

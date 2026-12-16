@@ -21,7 +21,6 @@ import type { RefetchMismatch } from "../api/generated/RefetchMismatch";
 import type { RefetchStatus } from "../api/generated/RefetchStatus";
 import type { Screen } from "../api/generated/Screen";
 import type { ScreenRankBy } from "../api/generated/ScreenRankBy";
-import type { ScreenerExcluded } from "../api/generated/ScreenerExcluded";
 import type { ScreenerMinuteBasis } from "../api/generated/ScreenerMinuteBasis";
 import type { ScreenerRow } from "../api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
@@ -410,13 +409,6 @@ export function conditionSentence(condition: Condition): string {
   const claim = claimOf(condition);
   const { period, recentBars } = condition;
   return `${PERIOD_NAME[period]} 최근 ${count(recentBars)}${UNIT[period]} 이내 ${"state" in claim ? `${claim.state}인` : `${claim.event}한`} 봉이 있다`;
-}
-
-export function excludedText({ listedTooShort, historyShort, unconfirmed, minuteUncovered }: ScreenerExcluded): string {
-  const parts = [`상장 기간 부족 ${count(listedTooShort)}`, `이력 덜 참 ${count(historyShort)}`];
-  if (unconfirmed > 0) parts.push(`확인 안 됨 ${count(unconfirmed)}`);
-  if (minuteUncovered !== undefined && minuteUncovered > 0) parts.push(`분봉 미수집 ${count(minuteUncovered)}`);
-  return parts.join(" · ");
 }
 
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"] as const;

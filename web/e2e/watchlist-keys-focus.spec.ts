@@ -5,7 +5,7 @@ import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
-import { openScreener, rows as resultRows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { openScreener, rows as resultRows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -161,7 +161,7 @@ test("관심종목 창이 둘이면 마지막으로 누른 창의 목록만 움�
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
   await waitForUpdateToFinish(page);
-  await runButton(page).click();
+  await rerun(page);
   await expect(resultRows(page)).toHaveCount(result.rows.length);
 
   await pressHead(page, 2, "watchlist");

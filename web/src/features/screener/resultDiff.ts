@@ -1,14 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DEFAULT_SORT, sortRows, type ResultSort } from "../../lib/screener";
-import {
-  DEFAULT_ENTRY_ALERT_PREFS,
-  formatEntryAnnouncement,
-  notifyScreenerEntries,
-  type EntryAlertPrefs,
-  type EntryAlertRuntime,
-} from "./entryAlert";
 
 export const DEFAULT_MAX_ENTERED_REFRESHES = 2;
 export const DEFAULT_ENTERED_TTL_MS = 60_000;
@@ -59,6 +52,12 @@ export interface ResultTableDiff {
   readonly enteredCount: number;
   readonly exitedCount: number;
   readonly announcement?: string;
+}
+
+export function formatEntryAnnouncement(enteredRows: readonly ScreenerRow[]): string {
+  if (enteredRows.length === 0) return "";
+  if (enteredRows.length === 1) return `신규 진입 1종목 · ${enteredRows[0]!.name}`;
+  return `신규 진입 ${enteredRows.length.toLocaleString("ko-KR")}종목`;
 }
 
 export function isDefaultResultSort(sort: ResultSort): boolean {
@@ -293,10 +292,6 @@ export interface UseResultDiffOptions {
   readonly rows: readonly ScreenerRow[] | null;
   readonly sort: ResultSort;
   readonly pinNewToTop?: boolean;
-  readonly screenId?: string;
-  readonly screenName?: string;
-  readonly alertPrefs?: EntryAlertPrefs;
-  readonly alertRuntime?: EntryAlertRuntime;
   readonly maxEnteredRefreshes?: number;
   readonly enteredTtlMs?: number;
   readonly nowMs?: () => number;
@@ -323,10 +318,6 @@ export function useResultDiff({
   rows,
   sort,
   pinNewToTop,
-  screenId,
-  screenName = "스크리너",
-  alertPrefs = DEFAULT_ENTRY_ALERT_PREFS,
-  alertRuntime,
   maxEnteredRefreshes = DEFAULT_MAX_ENTERED_REFRESHES,
   enteredTtlMs = DEFAULT_ENTERED_TTL_MS,
   nowMs = Date.now,
@@ -359,25 +350,6 @@ export function useResultDiff({
     activeState = nextState;
     setBox({ scopeKey, appliedRows: rows, state: nextState });
   }
-
-  const lastNotifiedRef = useRef<{ scopeKey: string | null; revision: number }>({
-    scopeKey: activeState.scopeKey,
-    revision: activeState.revision,
-  });
-
-  useEffect(() => {
-    const previous = lastNotifiedRef.current;
-    if (previous.scopeKey === activeState.scopeKey && previous.revision === activeState.revision) return;
-    lastNotifiedRef.current = { scopeKey: activeState.scopeKey, revision: activeState.revision };
-    if (activeState.lastEnteredRows.length === 0) return;
-    notifyScreenerEntries({
-      screenId,
-      screenName,
-      enteredRows: activeState.lastEnteredRows,
-      prefs: alertPrefs,
-      runtime: alertRuntime,
-    });
-  }, [activeState.scopeKey, activeState.revision, activeState.lastEnteredRows, screenId, screenName, alertPrefs, alertRuntime]);
 
   const earliestExpiry = earliestEnteredExpiryMs(activeState, enteredTtlMs);
   useEffect(() => {

@@ -57,7 +57,6 @@ export default function PhoneStockScreen({
   section,
   stockContext,
   onOpenStock,
-  onOpenTab,
   onSetSection,
   onBack,
   onOpenSearch,
@@ -434,7 +433,6 @@ export default function PhoneStockScreen({
             symbol={symbol}
             info={info}
             alertLineCount={symbolAlertCount}
-            onOpenAlertsTab={() => onOpenTab("alerts")}
             onOpenPriceAlert={() => openPriceAlertWith(currentPrice)}
           />
         </>

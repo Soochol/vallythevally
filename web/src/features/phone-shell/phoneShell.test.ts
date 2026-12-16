@@ -38,6 +38,7 @@ describe("폰 주소 파싱과 직렬화", () => {
   it("기본 경로는 홈 화면 파일이 있으면 홈, 없으면 종목 화면으로 연다", () => {
     expect(parsePhoneRoute("", { hasHomeScreen: true })).toEqual({ kind: "tab", tab: "home", section: null });
     expect(parsePhoneRoute("", { hasHomeScreen: false })).toEqual({ kind: "stock", symbol: null, section: null });
+    expect(parsePhoneRoute("?tab=alerts", { hasHomeScreen: true })).toEqual({ kind: "tab", tab: "home", section: null });
     expect(parsePhoneRoute("?symbol=005930&period=5m", { hasHomeScreen: true })).toEqual({
       kind: "stock",
       symbol: "005930",
@@ -56,8 +57,8 @@ describe("폰 주소 파싱과 직렬화", () => {
 });
 
 describe("화면 찾기 규약", () => {
-  it("허용된 7개 화면 경로만 등록하고 알 수 없는 폴더는 무시한다", () => {
-    expect(PHONE_SCREEN_NAMES).toEqual(["home", "watch", "explore", "alerts", "me", "stock", "flow"]);
+  it("허용된 6개 화면 경로만 등록하고 알 수 없는 폴더는 무시한다", () => {
+    expect(PHONE_SCREEN_NAMES).toEqual(["home", "watch", "explore", "me", "stock", "flow"]);
     expect(screenNameFromGlobPath("../phone-home/screen.tsx")).toBe("home");
     expect(screenNameFromGlobPath("../phone-stock/screen.tsx")).toBe("stock");
     expect(screenNameFromGlobPath("../phone-unknown/screen.tsx")).toBeNull();
@@ -68,10 +69,10 @@ describe("화면 찾기 규약", () => {
       "../phone-unknown/screen.tsx": async () => ({ default: () => null }),
     });
     expect(registry.has("home")).toBe(true);
-    expect(registry.has("alerts")).toBe(false);
+    expect(registry.has("me")).toBe(false);
     expect(registry.names()).toEqual(["home"]);
     expect(registry.get("home")).toBe(registry.get("home"));
-    expect(registry.get("alerts")).toBeNull();
+    expect(registry.get("me")).toBeNull();
   });
 });
 
@@ -131,7 +132,6 @@ describe("폰 고유 상태 분리(Q5)", () => {
     usePhoneShellStore.getState().setSymbol("000660");
     usePhoneShellStore.getState().setPeriod("15m");
     usePhoneShellStore.getState().setDensity("compact");
-    usePhoneShellStore.getState().setUnreadAlerts(3);
 
     const pcAfter = chartWindows(useLayoutStore.getState().layout)[0]!;
     expect(pcAfter.symbol).toBe(pcBefore.symbol);
@@ -141,7 +141,6 @@ describe("폰 고유 상태 분리(Q5)", () => {
       period: "15m",
       lastMinute: "15m",
       density: "compact",
-      unreadAlerts: 3,
     });
   });
 });
