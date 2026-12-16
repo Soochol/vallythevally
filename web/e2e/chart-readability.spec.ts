@@ -87,8 +87,9 @@ async function geometry(page: Page) {
       });
       const chartBox = chart.chartElement().getBoundingClientRect();
       const timeAxis = { x: chartBox.x, y: chartBox.bottom - chart.timeScale().height(), right: chartBox.right, bottom: chartBox.bottom };
+      const period = body.closest(".dock-group, .window-frame")?.querySelector(".chart-period-seg [aria-pressed=true]")?.textContent ?? null;
       return {
-        body: rect(body), panes, timeAxis,
+        body: rect(body), panes, timeAxis, period,
         rows: { head: { box: rect(head), text: head.textContent, texts: textRects(head, "[data-price-row]") }, price: { box: rect(price), text: price.textContent, texts: textRects(price) }, ohlc: { box: rect(ohlc), text: ohlc.textContent, texts: textRects(ohlc) } },
         volume: { box: rect(volume), text: volume.textContent, texts: textRects(volume), commands: [...volume.querySelectorAll("button[data-indicator-command]:not([hidden])")].filter((button) => getComputedStyle(button).display !== "none").map((button) => ({ label: button.getAttribute("aria-label"), ...rect(button) })) },
       };
@@ -107,7 +108,7 @@ function readable(charts: Awaited<ReturnType<typeof geometry>>) {
     if (!pane || !volumePane) throw new Error("가격과 거래량 패널이 없습니다");
     expect(chart.rows.head.text).toContain("삼성전자");
     expect(chart.rows.head.text).toContain("005930");
-    expect(chart.rows.head.text).toContain("일");
+    expect(chart.period).toBe("일");
     expect(chart.rows.price.text).toMatch(/\d[\d,]+/);
     expect(chart.rows.price.text).toMatch(/2026/);
     expect(chart.rows.ohlc.text).toMatch(/시.+고.+저.+종/);

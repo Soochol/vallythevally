@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
-import { activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, firstChart, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 import { runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
@@ -64,7 +64,7 @@ test("새 이름 저장 전 원본에도 편집을 저장하고 이후 따로 �
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
   await expect(cell(page, 2)).toBeVisible();
   await symbol(page, "005930");
-  await topbar(page).getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주", 2);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", "칸 2: 삼성전자 통합 주");
   await expect(await nameLayout(page, "새 이름으로 저장", "복기")).toBeHidden();
   expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((window) => window.kind === "chart")).toHaveLength(2);
@@ -78,7 +78,7 @@ test("새 이름 저장 전 원본에도 편집을 저장하고 이후 따로 �
   await expect(cell(page, 2)).toBeVisible();
   await page.getByRole("button", { name: "차트 2 닫기", exact: true }).click();
   await symbol(page, "000660");
-  await topbar(page).getByRole("button", { name: "월", exact: true }).click();
+  await pickChartPeriod(page, "월");
   await choose(page, "복기");
   await expect(cell(page, 2)).toHaveAttribute("aria-label", "칸 2: 삼성전자 통합 주");
   await cell(page, 2).click();
@@ -143,7 +143,7 @@ test("서버가 더 새 저장 순서 때문에 편집을 거절하면 레이아
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   scenario.documents.saveLayout({ ...scenario.documents.layout(), revision: Date.parse("2030-01-01") });
-  await topbar(page).getByRole("button", { name: "주", exact: true }).click();
+  await pickChartPeriod(page, "주");
   await trigger(page).click();
   await menu(page).getByRole("menuitemradio", { name: "복기", exact: true }).click();
   await expect(trigger(page)).toBeEnabled();
@@ -173,7 +173,7 @@ for (const unavailable of [false, true]) {
     await page.getByRole("button", { name: "레이아웃 지우기", exact: true }).click();
     await deletion.received;
     expect(scenario.documents.deleteLayout(DEFAULT_LAYOUT_ID)).toBe(true);
-    await topbar(page).getByRole("button", { name: "주", exact: true }).click();
+    await pickChartPeriod(page, "주");
     deletion.reply({ status: 503, body: { error: { code: "internal", message: "지우기 응답 끊김" } } });
     const sourcePuts = () => scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}`);
     if (unavailable) {

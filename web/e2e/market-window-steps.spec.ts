@@ -306,10 +306,10 @@ test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 
   await expect(more).toHaveCount(0);
   await expect(settings).toBeVisible();
 
-  await resize(page, "cell-0", { w: 362 });
+  await resize(page, "cell-0", { w: 360 });
   await expect(head.getByRole("button", { name: "과거 날짜 선택" })).toBeVisible();
   await expect(more).toHaveCount(0);
-  await resize(page, "cell-0", { w: 361 });
+  await resize(page, "cell-0", { w: 359 });
   await expect(more).toBeVisible();
   await expect(tools).toHaveCount(0);
   await expect(head.getByRole("button", { name: "과거 날짜 선택" })).toHaveCount(0);
