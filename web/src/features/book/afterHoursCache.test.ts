@@ -1,0 +1,91 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAfterHoursCache, readAfterHours, recordAfterHours } from "./afterHoursCache";
+
+const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
+
+function memoryStorage() {
+  const store = new Map<string, string>();
+  const storage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (key: string) => store.get(key) ?? null,
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  } satisfies Storage;
+  return { store, storage };
+}
+
+describe("afterHoursCache", () => {
+  let backing: ReturnType<typeof memoryStorage>;
+
+  beforeEach(() => {
+    backing = memoryStorage();
+    vi.stubGlobal("localStorage", backing.storage);
+    clearAfterHoursCache();
+  });
+
+  afterEach(() => {
+    clearAfterHoursCache();
+    vi.unstubAllGlobals();
+  });
+
+  it("종목마다 구간별 마지막 값을 두고 새로 읽어도 남는다", () => {
+    const pre = { t: at("2026-11-18", "08:40:30"), askQty: 100, bidQty: 0 };
+    const post = { t: at("2026-11-17", "15:59:10"), askQty: 7, bidQty: 9 };
+    recordAfterHours("069500", pre);
+    recordAfterHours("069500", post);
+    clearMemoryOnly();
+    expect(readAfterHours("069500", "pre")).toEqual(pre);
+    expect(readAfterHours("069500", "post")).toEqual(post);
+    expect(readAfterHours("005930", "pre")).toBeNull();
+  });
+
+  it("더 이른 값으로 덮지 않고 0 대 0도 적는다", () => {
+    recordAfterHours("069500", { t: at("2026-11-18", "08:40:30"), askQty: 100, bidQty: 5 });
+    recordAfterHours("069500", { t: at("2026-11-18", "08:35:00"), askQty: 1, bidQty: 1 });
+    expect(readAfterHours("069500", "pre")).toEqual({ t: at("2026-11-18", "08:40:30"), askQty: 100, bidQty: 5 });
+    recordAfterHours("069500", { t: at("2026-11-18", "08:40:50"), askQty: 0, bidQty: 0 });
+    expect(readAfterHours("069500", "pre")).toEqual({ t: at("2026-11-18", "08:40:50"), askQty: 0, bidQty: 0 });
+  });
+
+  it("시간외 구간 밖 시각은 적지 않는다", () => {
+    recordAfterHours("069500", { t: at("2026-11-18", "10:00:00"), askQty: 1, bidQty: 1 });
+    expect(readAfterHours("069500", "pre")).toBeNull();
+    expect(backing.store.size).toBe(0);
+  });
+
+  it("저장된 값이 깨졌거나 구간과 맞지 않으면 버린다", () => {
+    backing.store.set("tikk.afterHours.v1", JSON.stringify({
+      "069500": { pre: { t: at("2026-11-18", "10:00:00"), askQty: 1, bidQty: 1 }, post: { t: at("2026-11-18", "15:40:00"), askQty: -1, bidQty: 1 } },
+      "005930": { pre: { t: at("2026-11-18", "08:35:00"), askQty: "1", bidQty: 1 } },
+    }));
+    expect(readAfterHours("069500", "pre")).toBeNull();
+    expect(readAfterHours("069500", "post")).toBeNull();
+    expect(readAfterHours("005930", "pre")).toBeNull();
+    backing.store.set("tikk.afterHours.v1", "not json");
+    clearMemoryOnly();
+    expect(readAfterHours("069500", "pre")).toBeNull();
+  });
+
+  it("종목 수가 상한을 넘으면 가장 오래 안 쓴 종목부터 버린다", () => {
+    for (let index = 0; index < 70; index++) {
+      recordAfterHours(String(100_000 + index), { t: at("2026-11-18", "08:35:00"), askQty: index, bidQty: 0 });
+    }
+    expect(readAfterHours("100000", "pre")).toBeNull();
+    expect(readAfterHours("100069", "pre")).not.toBeNull();
+    expect(Object.keys(JSON.parse(backing.store.get("tikk.afterHours.v1")!))).toHaveLength(64);
+  });
+
+  function clearMemoryOnly() {
+    const saved = new Map(backing.store);
+    clearAfterHoursCache();
+    for (const [key, value] of saved) backing.store.set(key, value);
+  }
+});

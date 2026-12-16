@@ -1,5 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+import { clearAfterHoursCache } from "../features/book/afterHoursCache";
 import { clearClosingDepthCache } from "../features/book/closingDepthCache";
 
 export function installDomShims() {
@@ -46,6 +47,7 @@ export function resetDomAfterEach() {
   afterEach(() => {
     cleanup();
     clearClosingDepthCache();
+    clearAfterHoursCache();
     vi.unstubAllGlobals();
   });
 }

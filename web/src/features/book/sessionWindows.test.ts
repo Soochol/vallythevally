@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { CLOSING_BOOK_NOTE, closingBookNote, isNxtAfterAuction, visibleAfterHours, visibleExpected } from "./sessionWindows";
+import { afterHoursSessionAt, CLOSING_BOOK_NOTE, closingBookNote, isNxtAfterAuction, visibleAfterHours, visibleExpected } from "./sessionWindows";
 
 const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const WEDNESDAY = "2026-11-18";
@@ -155,4 +155,21 @@ test.each([
 test.each(["08:35:00", "15:45:00"])("전날 %s의 시간외 종가 잔량은 다음 날 같은 시각에 보이지 않는다", (clock) => {
   expect(visibleAfterHours(totalsAt("2026-11-18", clock), at("2026-11-19", clock))).toBeNull();
   expect(visibleAfterHours(totalsAt("2026-11-19", clock), at("2026-11-19", clock))).not.toBeNull();
+});
+
+test.each([
+  ["08:29:59", null],
+  ["08:30:00", "pre"],
+  ["08:40:59", "pre"],
+  ["08:41:00", null],
+  ["15:29:59", null],
+  ["15:30:00", "post"],
+  ["16:00:59", "post"],
+  ["16:01:00", null],
+] as const)("%s의 시간외 구간은 %s다", (clock, session) => {
+  expect(afterHoursSessionAt(at(WEDNESDAY, clock))).toBe(session);
+});
+
+test("주말에는 시간외 구간이 없다", () => {
+  expect(afterHoursSessionAt(at(SATURDAY, "08:35:00"))).toBeNull();
 });
