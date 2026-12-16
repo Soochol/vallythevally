@@ -252,7 +252,7 @@ test.describe("장 마감 뒤 ETF 시세·호가 표시", () => {
       await expect(etfRow).toContainText("+1.14%");
       await expect(etfRow.getByTestId("not-realtime-badge")).toHaveCount(0);
       await expect(etfRow.locator(".bg-warning")).toHaveCount(0);
-      await expect(etfRow.locator('[data-cell="price"] > span')).toHaveClass(/text-text-price/);
+      await expect(etfRow.locator('[data-cell="price"] > span')).toHaveClass(/(^| )text-text( |$)/);
       await expect(etfRow.locator('[data-cell="price"] > span')).not.toHaveClass(/text-text-2/);
       await expect(etfRow.locator('[data-cell="changeRate"]')).toHaveAttribute("data-direction", "up");
       await expect(etfRow.locator('[data-cell="changeRate"]')).toHaveClass(/text-up/);

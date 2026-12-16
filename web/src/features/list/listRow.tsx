@@ -4,11 +4,14 @@ import { MINUS } from "../../lib/format";
 export type ChangeDirection = "up" | "down" | "flat";
 
 export const LIST_PRICE_WIDTH = 76;
-export const LIST_RATE_WIDTH = 64;
+export const LIST_QUOTE_WIDTH = 112;
+export const LIST_MARK_WIDTH = 30;
+export const LIST_NAME_MIN = 96;
+export const LIST_NAME_COMFORT = 150;
 export const LIST_COLUMN_GAP = 8;
 export const LIST_EDGE = 12;
 
-export const LIST_ROW_HEIGHT = "h-[var(--row-h)]";
+export const LIST_PAIR_ROW_HEIGHT = "h-[var(--row-pair-h)]";
 
 export const DIRECTION_TEXT: Record<ChangeDirection, string> = { up: "text-up", down: "text-down", flat: "text-text-2" };
 
@@ -27,6 +30,22 @@ export function SymbolName({ name, id }: { name: string; id?: string }) {
 
 export function PriceText({ children, direction, id }: { children: ReactNode; direction?: ChangeDirection; id?: string }) {
   return <span id={id} className={`block whitespace-nowrap text-right text-row font-[500] ${direction ? DIRECTION_TEXT[direction] : "text-text-price"}`}>{children}</span>;
+}
+
+const PAIR_LINE = "flex min-w-0 items-center gap-1";
+
+export function PairCell({ top, bottom, align = "start" }: { top: ReactNode; bottom?: ReactNode; align?: "start" | "end" }) {
+  const justify = align === "end" ? "justify-end" : "";
+  return (
+    <span className="flex min-w-0 flex-col justify-center gap-0.5 leading-[1.25]">
+      <span className={`${PAIR_LINE} ${justify}`}>{top}</span>
+      {bottom !== undefined && bottom !== null && <span className={`${PAIR_LINE} ${justify} whitespace-nowrap text-row-sub text-text-2`}>{bottom}</span>}
+    </span>
+  );
+}
+
+export function SignedText({ direction, children: signed, id, cell }: { direction: ChangeDirection; children: string; id?: string; cell?: string }) {
+  return <span id={id} data-cell={cell} data-direction={direction} className={`whitespace-nowrap font-[500] ${DIRECTION_TEXT[direction]}`}>{signed}</span>;
 }
 
 const SIGN_PREFIX = new RegExp(`^[+${MINUS}]`);

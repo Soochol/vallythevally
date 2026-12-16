@@ -5,7 +5,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import { openPhoneMoreItem } from "./phone";
 import { cell, chartOf, expect, test } from "./screener-harness";
 import { closeEditorWindow, expandEditor, renameScreen, sentenceEditor } from "./sentence-editor";
-import { openScreener, panel, resultSummary, results, rowOf, rows, updateBand, waitForUpdateToFinish, rerun, screenChooser, editButton } from "./screener-page";
+import { openScreener, panel, resultSummary, results, rowOf, rows, updateBand, waitForUpdateToFinish, rerun, screenChooser, editButton, sortResults } from "./screener-page";
 
 
 const screen: Screen = {
@@ -161,15 +161,9 @@ for (const { width, height } of surfaces) {
       await expect(button).toBeInViewport();
     }
     await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
-    const priceSortBtn = width < 768
-      ? results(page).getByRole("button", { name: "현재가", exact: true })
-      : results(page).getByRole("button", { name: /^현재가 순으로 정렬/ });
-    const priceSortHead = width < 768
-      ? results(page).getByRole("columnheader", { name: "현재가", exact: true })
-      : results(page).getByRole("columnheader", { name: "현재가 순으로 정렬", exact: true });
-    await expect(priceSortBtn).toBeEnabled();
-    await priceSortBtn.click();
-    await expect(priceSortHead).toHaveAttribute("aria-sort", "descending");
+    if (width < 768) await results(page).getByRole("button", { name: "현재가", exact: true }).click();
+    else await sortResults(page, "현재가");
+    await expect(results(page).getByRole("columnheader", { name: "현재가", exact: true })).toHaveAttribute("aria-sort", "descending");
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
     scenario.reply("/api/screener/live", {
       body: { token: "0000000000000002.0000000000000002", cadence: "closed", nextCheckAt: null, result: currentResult() },
@@ -264,7 +258,7 @@ const wholeRowsShown = (page: Page) => rows(page).evaluateAll((list) => list.fil
   return box.height > 0 && box.top >= top - 0.5 && box.bottom <= bottom + 0.5;
 }).length);
 
-test("스크리너 창이 754px이면 결과가 18줄 이상 보이고, 패널이 274px이면 두 줄 이상 보인다", async ({ scenario, screener, page }) => {
+test("스크리너 창이 754px이면 결과가 14종목 이상 보이고, 패널이 274px이면 두 종목 이상 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
   const frame = page.locator('[data-canvas-window="screener"]');
@@ -274,7 +268,7 @@ test("스크리너 창이 754px이면 결과가 18줄 이상 보이고, 패널�
   });
   await frame.evaluate((el, h) => { el.style.top = "0px"; el.style.height = `${h}px`; }, 754 + chromeHeight);
   await expect.poll(() => panel(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(754);
-  expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(18);
+  expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(14);
   await frame.evaluate((el, h) => { el.style.height = `${h}px`; }, 274 + chromeHeight);
   await expect.poll(() => panel(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(274);
   expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(2);
@@ -292,10 +286,10 @@ test("최소 창 높이(내용 206px)에서도 결과 줄이 1줄 이상 온전�
   expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(1);
 });
 
-test("머리 한 줄에 조건식 이름·종목 수·조건 고치기·열이 있고 나머지 일은 이름 메뉴에 담으며, 저장은 바뀐 것이 있을 때만 보인다", async ({ scenario, screener, page }) => {
+test("머리 한 줄에 조건식 이름·종목 수·조건 고치기·정렬·열이 있고 나머지 일은 이름 메뉴에 담으며, 저장은 바뀐 것이 있을 때만 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
-  await expect(sentenceEditor(page).getByRole("button")).toHaveCount(3);
+  await expect(sentenceEditor(page).getByRole("button")).toHaveCount(4);
   const head = sentenceEditor(page);
   await expect(head.getByRole("button", { name: "저장", exact: true })).toHaveCount(0);
   await screenChooser(page).click();
@@ -312,10 +306,36 @@ test("머리 한 줄에 조건식 이름·종목 수·조건 고치기·열이 �
   expect(saveBox.x + saveBox.width).toBeLessThan(editBox.x);
 });
 
+test("좁은 창에서 저장 버튼이 뜨거나 창이 가장 좁으면 정렬 버튼은 아이콘만 남아 조건식 이름이 보인다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await runReady(page, scenario, screener);
+  const windowHost = page.locator(".dock-window-host").filter({ has: panel(page) });
+  const narrowTo = (width: number) => windowHost.evaluate((el, px) => {
+    (el as HTMLElement).style.width = `${px}px`;
+  }, width);
+  const sortLabel = panel(page).getByRole("button", { name: /^정렬: / }).locator("span");
+  const nameWidth = () => screenChooser(page).locator("span").evaluate((el) => el.getBoundingClientRect().width);
+  const expectNameShown = async () => {
+    await expect.poll(nameWidth).toBeGreaterThan(20);
+    expect(await sentenceEditor(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  };
+  await narrowTo(320);
+  await expect(sortLabel).toBeVisible();
+  await expectNameShown();
+  await narrowTo(280);
+  await expect(sortLabel).toBeHidden();
+  await expectNameShown();
+  await narrowTo(320);
+  await renameScreen(sentenceEditor(page), "이름 바꾼 조건식");
+  await expect(sentenceEditor(page).getByRole("button", { name: "저장", exact: true })).toBeVisible();
+  await expect(sortLabel).toBeHidden();
+  await expectNameShown();
+});
+
 test("잠정 값이 있는 줄과 없는 줄의 현재가 숫자 끝이 같다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
-  const numberEnd = (code: string) => rowOf(page, code).locator("td").nth(1).evaluate((td) => {
+  const numberEnd = (code: string) => rowOf(page, code).locator('[data-cell="close"]').evaluate((td) => {
     const text = document.createTreeWalker(td, NodeFilter.SHOW_TEXT, { acceptNode: (node) => /\d/.test(node.textContent ?? "") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP }).nextNode()!;
     const range = document.createRange();
     range.selectNodeContents(text);

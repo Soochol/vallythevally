@@ -406,17 +406,16 @@ test("키움 WebSocket이 직접 끊기면 8050 없이도 관심종목이 허브
   await expect(row).toContainText("73,200");
 });
 
-test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반영하고 다른 거래소 가격과 통합 거래량을 섞지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
+test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반영하고 다른 거래소 가격과 통합 거래대금을 섞지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
   await showDirectMeta(context);
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
-  const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "volume"], revision: ui.revision + 1 });
   scenario.on((url) => url.pathname === "/api/quotes", (request) => {
     const venue = new URL(request.url()).searchParams.get("venue") ?? "combined";
     const price = venue === "krx" ? 70_100 : venue === "nxt" ? 70_200 : 70_000;
     const volume = venue === "krx" ? 320_000 : venue === "nxt" ? 180_000 : 1_000_000;
+    const tradedMillionWon = venue === "krx" ? 22_400 : venue === "nxt" ? 12_600 : 70_000;
     return {
-      body: [{ symbol: CODE, price, change: 0, changeRate: 0, volume, t: kstMs("09:59:50") / 1000, source: "polled", venue }],
+      body: [{ symbol: CODE, price, change: 0, changeRate: 0, volume, tradedMillionWon, t: kstMs("09:59:50") / 1000, source: "polled", venue }],
     };
   });
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
@@ -429,13 +428,13 @@ test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반
 
   await pickDesktopVenue(page, "KRX");
   await expect(row).toContainText("70,100");
-  await expect(row).toContainText("32만");
+  await expect(row).toContainText("224억");
   await expect(row.getByTestId("not-realtime-badge")).toHaveCount(0);
 
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 74_900, { "11": "+4900", "13": "1990000", "9081": "NXT" }));
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 71_400, { "11": "+1400", "13": "2000000", "9081": "KRX" }));
   await expect(row).toContainText("71,400");
-  await expect(row).toContainText("32만");
+  await expect(row).toContainText("224억");
   await expect(row).not.toContainText("74,900");
   await expect(row).not.toContainText("200만");
 
@@ -448,7 +447,7 @@ test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반
     { channel: "quote", data: { atMs: kstMs("10:00:05"), price: 71_800, previousClose: 70_000, open: 0, high: 0, low: 0, volume: 0, tradedWon: 0 } },
   );
   await expect(row).toContainText("71,800");
-  await expect(row).toContainText("32만");
+  await expect(row).toContainText("224억");
 
   kiwoom.tokenBody = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
   await postToEngine(page, { type: "command", id: 911, command: { type: "reconnect" } });
@@ -456,13 +455,13 @@ test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반
 
   await pickDesktopVenue(page, "NXT");
   await expect(row).toContainText("70,200");
-  await expect(row).toContainText("18만");
+  await expect(row).toContainText("126억");
   await expect(row.getByTestId("not-realtime-badge")).toHaveCount(0);
 
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 75_500, { "11": "+5500", "13": "2500000", "9081": "KRX" }));
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 72_600, { "11": "+2600", "13": "2600000", "9081": "NXT" }));
   await expect(row).toContainText("72,600");
-  await expect(row).toContainText("18만");
+  await expect(row).toContainText("126억");
   await expect(row).not.toContainText("75,500");
   await expect(row).not.toContainText("260만");
 
@@ -475,7 +474,7 @@ test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반
     { channel: "quote", data: { atMs: kstMs("10:00:10"), price: 72_900, previousClose: 70_000, open: 0, high: 0, low: 0, volume: 0, tradedWon: 0 } },
   );
   await expect(row).toContainText("72,900");
-  await expect(row).toContainText("18만");
+  await expect(row).toContainText("126억");
 });
 
 test.describe("지수 실시간", () => {

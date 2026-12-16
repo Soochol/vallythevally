@@ -158,8 +158,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
 
   await activateWindowById(page, "ranking");
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(28);
-  expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(26);
-  expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 32, fontSize: 13 });
+  expect(await measure(page.getByTestId("ranking-row").first().locator("td.rk-name"))).toEqual({ height: 52, fontSize: 13 });
 
   await activateWindowById(page, "themes");
   expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(28);
@@ -191,8 +190,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
 
   await activateWindowById(page, "ranking");
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(28);
-  expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(22);
-  expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 26, fontSize: 13 });
+  expect(await measure(page.getByTestId("ranking-row").first().locator("td.rk-name"))).toEqual({ height: 46, fontSize: 13 });
 
   await activateWindowById(page, "themes");
   expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(28);

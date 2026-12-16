@@ -2,9 +2,9 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchArrange } from "../../api/generated/WatchArrange";
 import type { WatchColumnCount } from "../../api/generated/WatchColumnCount";
 import type { WatchView } from "../../api/generated/WatchView";
-import { rowKey, type WatchColumn, type WatchRowRef, type WatchSection } from "../../lib/watchlist";
+import { rowKey, type WatchExtraColumn, type WatchRowRef, type WatchSection } from "../../lib/watchlist";
 import {
-  fitColumnsAt,
+  fitWatchRow,
   WATCH_AUTO_COLUMN_WIDTH,
   WATCH_MIN_COLUMN_WIDTH,
   watchAutoColumnWidth,
@@ -24,10 +24,9 @@ export { WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH };
 export interface ColumnPlanInput {
   readonly width: number;
   readonly choice: WatchColumnCount;
-  readonly chosen: readonly WatchColumn[];
+  readonly chosen: readonly WatchExtraColumn[];
   readonly rowFontPx: number;
   readonly edgePx?: number;
-  readonly grouped?: boolean;
   readonly variant: WatchVariant;
 }
 
@@ -35,8 +34,9 @@ export interface ColumnPlan {
   readonly count: number;
   readonly columnWidth: number;
   readonly narrowed: boolean;
-  readonly shown: readonly WatchColumn[];
-  readonly hidden: readonly WatchColumn[];
+  readonly withChange: boolean;
+  readonly shown: readonly WatchExtraColumn[];
+  readonly hidden: readonly WatchExtraColumn[];
 }
 
 export type FlowCell =
@@ -111,9 +111,8 @@ function columnWidthFor(width: number, count: number): number {
 
 export function planWatchColumns(input: ColumnPlanInput): ColumnPlan {
   const width = Math.max(0, input.width);
-  const grouped = input.grouped ?? false;
-  const minColumnWidth = watchMinColumnWidth(input.rowFontPx, input.edgePx, grouped);
-  const autoColumnWidth = watchAutoColumnWidth(input.rowFontPx, input.edgePx, grouped);
+  const minColumnWidth = watchMinColumnWidth(input.rowFontPx, input.edgePx);
+  const autoColumnWidth = watchAutoColumnWidth(input.rowFontPx, input.edgePx);
   const multicolMinWidth = minColumnWidth * 2 + WATCH_COLUMN_GAP;
   let count: number;
   let narrowed: boolean;
@@ -138,12 +137,12 @@ export function planWatchColumns(input: ColumnPlanInput): ColumnPlan {
 
   const columnWidth = columnWidthFor(width, count);
   if (input.variant === "phone") {
-    return { count, columnWidth, narrowed, shown: input.chosen, hidden: [] };
+    return { count, columnWidth, narrowed, withChange: false, shown: input.chosen, hidden: [] };
   }
 
-  const shown = fitColumnsAt(input.rowFontPx, input.edgePx, grouped)(input.chosen, columnWidth);
+  const { shown, withChange } = fitWatchRow(input.chosen, columnWidth, input.rowFontPx, input.edgePx);
   const hidden = input.chosen.filter((column) => !shown.includes(column));
-  return { count, columnWidth, narrowed, shown, hidden };
+  return { count, columnWidth, narrowed, withChange, shown, hidden };
 }
 
 export function dedupeSymbols(lists: readonly (readonly SymbolCode[])[]): SymbolCode[] {

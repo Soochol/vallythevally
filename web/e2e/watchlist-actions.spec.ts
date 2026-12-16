@@ -29,7 +29,7 @@ async function action(page: Page, code: string, name: string) {
   await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: new RegExp(`^${name}(?: |$)`) }).click();
 }
 
-test("13종목이 32px 한 줄로 세로 스크롤 없이 보인다", async ({ scenario, page }) => {
+test("13종목이 52px 두 줄로 세로 스크롤 없이 보인다", async ({ scenario, page }) => {
   const symbols = ["005930", "086520", "005935", "000020", "000810", "000815", "0030R0", "900110", "0004Y0", "021045", "03481K", "159910", "0205H0"];
   await seed(scenario, symbols);
   await page.goto("/?symbol=005930");
@@ -39,7 +39,7 @@ test("13종목이 32px 한 줄로 세로 스크롤 없이 보인다", async ({ s
   await expect(list.locator("li")).toHaveCount(13);
   await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
   for (const item of await list.locator("li").all()) {
-    await expect(item).toHaveJSProperty("offsetHeight", 32);
+    await expect(item).toHaveJSProperty("offsetHeight", 52);
   }
   await expect(panel(page).getByText("끌거나 Alt+↑↓로 순서를 바꿉니다", { exact: true })).toHaveCount(0);
   await mkdir(path.resolve("../target/ux-screens"), { recursive: true });
@@ -53,18 +53,11 @@ test("13종목이 32px 한 줄로 세로 스크롤 없이 보인다", async ({ s
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: path.resolve("../target/ux-screens/watchlist-390x844.png") });
 });
 
-test("열이 모두 빠져도 찾을 수 없는 종목 줄의 접근성 이름에 찾을 수 없음이 남는다", async ({ scenario, page }) => {
+test("찾을 수 없는 종목 줄의 접근성 이름에 찾을 수 없음이 남는다", async ({ scenario, page }) => {
   await seed(scenario, ["005930", "999999"]);
   scenario.reply("/api/symbols/999999", { status: 404, body: { error: { code: "unknown_symbol", message: "없는 종목입니다" } } });
   await page.goto("/?symbol=005930");
   const main = row(page, "999999").locator("[data-main]");
-  await expect(main).toHaveAccessibleName("999999 찾을 수 없음");
-  await listButton(page).click();
-  const menu = page.getByRole("menu", { name: "관심종목 목록" });
-  await menu.getByRole("menuitemcheckbox", { name: "현재가", exact: true }).click();
-  await menu.getByRole("menuitemcheckbox", { name: "등락률", exact: true }).click();
-  await page.keyboard.press("Escape");
-  await expect(row(page, "005930").locator("[data-cell]")).toHaveCount(0);
   await expect(main).toHaveAccessibleName("999999 찾을 수 없음");
 });
 
@@ -72,16 +65,18 @@ test("그룹이 있는 넓은 패널에서도 열 머리와 값 칸의 오른쪽
   await seed(scenario, ["005930", "086520"]);
   const lists = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ revision: lists.revision + 1, lists: lists.lists.map((l, i) => (i === 0 ? { ...l, groups: [{ id: "g1", name: "첫째", symbols: ["005930"] }] } : l)) });
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   await page.goto("/?symbol=005930");
   await expect(row(page, "005930")).toContainText("삼성전자");
   await panel(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "600px"; });
   await expect(panel(page)).toHaveJSProperty("clientWidth", 600);
   const right = (locator: ReturnType<typeof row>) => locator.evaluate((el) => el.getBoundingClientRect().right);
-  const head = panel(page).locator("div[aria-hidden=true] > span").nth(1);
+  const head = panel(page).locator("[data-list-head] > span").last();
   expect(await right(row(page, "005930").locator('[data-cell="price"]'))).toBe(await right(head));
 });
 
-test("긴 종목명도 숫자 열을 밀지 않고 보통 이름은 기본 폭에서 모두 보인다", async ({ scenario, page }) => {
+test("긴 종목명도 숫자 열을 밀지 않고 보통 이름은 1440px 화면의 기본 폭에서 모두 보인다", async ({ scenario, page }) => {
   const symbols = ["005930", "0205H0", "0000D0", "005490", "207940"];
   await seed(scenario, symbols);
   await page.route("**/api/symbols/005490", (route) => route.fulfill({ json: { code: "005490", name: "POSCO홀딩스", market: "kospi", kind: "common", nxtEnabled: false } }));
@@ -100,9 +95,8 @@ test("긴 종목명도 숫자 열을 밀지 않고 보통 이름은 기본 폭�
         const el = panel.querySelector("ul")!;
         const box = el.getBoundingClientRect();
         return { left: box.left, right: box.right, client: el.clientWidth, scroll: el.scrollWidth,
-          headings: [...panel.querySelectorAll("div[aria-hidden=true] > span")].slice(1).map((cell) => { const box = cell.getBoundingClientRect(); return { left: box.left, right: box.right }; }),
           rows: [...el.querySelectorAll<HTMLButtonElement>("[data-main]")].map((button) => ({
-            cells: [...button.querySelectorAll("[data-cell]")].map((cell) => { const rect = cell.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }; }),
+            cells: [...button.querySelectorAll('[data-cell="price"], [data-cell="changeRate"]')].map((cell) => { const rect = cell.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }; }),
           })),
         };
       });
@@ -112,13 +106,10 @@ test("긴 종목명도 숫자 열을 밀지 않고 보통 이름은 기본 폭�
         expect(value.right).toBeLessThanOrEqual(Math.min(metrics.right, size.width));
         expect(value.top).toBeGreaterThanOrEqual(0);
         expect(value.bottom).toBeLessThanOrEqual(size.height);
-        expect(value.left).toBeCloseTo(metrics.rows[0]!.cells[index]!.left, 1);
         expect(value.right).toBeCloseTo(metrics.rows[0]!.cells[index]!.right, 1);
-        expect(value.left).toBeCloseTo(metrics.headings[index]!.left, 1);
-        expect(value.right).toBeCloseTo(metrics.headings[index]!.right, 1);
       }
     }).toPass();
-    for (const code of ["005490", "207940"]) {
+    for (const code of size.width === 1440 ? ["005490", "207940"] : ["005490"]) {
       expect(await row(page, code).locator("b").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     }
     for (const code of ["0205H0", "0000D0"]) {

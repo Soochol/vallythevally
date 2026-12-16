@@ -159,11 +159,11 @@ test("NotRealtimeBadge와 QuoteCells는 키 없음·키 있음 제한 판정과 
     limited: false,
     stale: false,
   });
-  const ids = quoteCellIds("row-005930", ["price"]);
+  const ids = quoteCellIds("row-005930");
   const view = renderWithProviders(
     <div>
       <NotRealtimeBadge code="005930" />
-      <QuoteCells code="005930" columns={["price"]} ids={ids} />
+      <QuoteCells code="005930" columns={[]} withChange={false} ids={ids} />
     </div>,
   );
   expect(screen.getByTestId("not-realtime-badge").getAttribute("data-reason")).toBe("over_quota");
@@ -181,7 +181,7 @@ test("NotRealtimeBadge와 QuoteCells는 키 없음·키 있음 제한 판정과 
   view.rerender(
     <div>
       <NotRealtimeBadge code="005930" />
-      <QuoteCells code="005930" columns={["price"]} ids={ids} />
+      <QuoteCells code="005930" columns={[]} withChange={false} ids={ids} />
     </div>,
   );
   expect(screen.getByTestId("not-realtime-badge").textContent).toContain("실시간 자리 없음");
@@ -233,11 +233,11 @@ function renderEtfWatchRow(isoKst: string) {
   });
   const client = createTestQueryClient();
   client.setQueryData(symbolInfoQuery("069500").queryKey, ETF_INFO);
-  const ids = quoteCellIds("row-069500", ["price", "changeRate"]);
+  const ids = quoteCellIds("row-069500");
   renderWithProviders(
     <div>
       <NotRealtimeBadge code="069500" />
-      <QuoteCells code="069500" columns={["price", "changeRate"]} ids={ids} />
+      <QuoteCells code="069500" columns={[]} withChange={false} ids={ids} />
     </div>,
     { client },
   );
@@ -250,7 +250,7 @@ test("ETF는 정규장 중 실시간 자리가 없으면 배지·경고 점·흐
   expect(document.querySelector(".bg-warning")).not.toBeNull();
   const priceSpan = document.querySelector('[data-cell="price"] > span');
   expect(priceSpan?.className).toContain("text-text-2");
-  expect(priceSpan?.className).not.toContain("text-text-price");
+  expect(priceSpan?.className.split(" ")).not.toContain("text-text");
   expect(document.getElementById(ids.limited)?.textContent).toBe("실시간 자리 없음");
 });
 
@@ -261,7 +261,7 @@ test.each(["2026-11-27T16:30:00", "2026-11-27T21:00:00"])(
     expect(screen.queryByTestId("not-realtime-badge")).toBeNull();
     expect(document.querySelector(".bg-warning")).toBeNull();
     const priceSpan = document.querySelector('[data-cell="price"] > span');
-    expect(priceSpan?.className).toContain("text-text-price");
+    expect(priceSpan?.className.split(" ")).toContain("text-text");
     expect(priceSpan?.className).not.toContain("text-text-2");
     expect(document.getElementById(ids.limited)?.textContent).toBe("");
   },

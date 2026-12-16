@@ -9,10 +9,10 @@ import type { WatchColumn } from "../../lib/watchlist";
 import { quoteBook } from "../../stores/realtime";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { QuoteCells, quoteCellIds } from "./QuoteCells";
+import { QuoteCells, quoteCellIds, TradedValueText } from "./QuoteCells";
 
 const CODE = "069500";
-const COLUMNS: readonly WatchColumn[] = ["price", "change", "changeRate", "volume", "tradedValue"];
+const CELLS: readonly WatchColumn[] = ["price", "change", "changeRate", "tradedValue"];
 const YESTERDAY_CLOSE = Date.parse("2026-11-26T15:30:00+09:00") / 1000;
 
 resetDomAfterEach();
@@ -42,16 +42,17 @@ async function openRow(clock: string, { kind = "etf", nxtEnabled = false, closed
   const client = createTestQueryClient();
   client.setQueryData(symbolInfoQuery(CODE).queryKey, { code: CODE, name: "시험 종목", kind, market: "kospi", nxtEnabled });
   quoteBook.lease([CODE]);
-  renderWithProviders(<QuoteCells code={CODE} columns={COLUMNS} ids={quoteCellIds("row", COLUMNS)} />, { client });
-  await waitFor(() => expect(cells().slice(3)).toEqual(["250만", "885억"]));
+  const ids = quoteCellIds("row");
+  renderWithProviders(<><TradedValueText code={CODE} ids={ids} /><QuoteCells code={CODE} columns={[]} withChange ids={ids} /></>, { client });
+  await waitFor(() => expect(cells().at(-1)).toBe("885억"));
 }
 
-const cells = (): (string | undefined)[] => COLUMNS.map((column) => document.getElementById(`row-${column}`)?.textContent ?? undefined);
+const cells = (): (string | undefined)[] => CELLS.map((column) => document.getElementById(`row-${column}`)?.textContent ?? undefined);
 
-const FILLED = ["35,400", "+400", "▲1.14%+1.14%", "250만", "885억"];
-const BLANK = ["—", "—", "—", "250만", "885억"];
+const FILLED = ["35,400", "+400", "+1.14%", "885억"];
+const BLANK = ["—", undefined, "—", "885억"];
 
-test.each<SymbolKind>(["common", "etf", "etn"])("KRX 전용 %s는 08:37에 가격 세 칸만 비우고 거래량·거래대금은 보인다", async (kind) => {
+test.each<SymbolKind>(["common", "etf", "etn"])("KRX 전용 %s는 08:37에 가격과 등락만 비우고 거래대금은 보인다", async (kind) => {
   await openRow("08:37:00", { kind });
   expect(cells()).toEqual(BLANK);
 });

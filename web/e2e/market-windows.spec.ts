@@ -368,6 +368,8 @@ test("시세·관심종목·스크리너 창의 안쪽 머리는 28px, 열 머�
     { id: "program", link: null, kind: "program" },
     { id: "brokers", link: null, kind: "brokers" },
   ]);
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   serve(scenario);
   await start(page);
 
@@ -377,6 +379,7 @@ test("시세·관심종목·스크리너 창의 안쪽 머리는 28px, 열 머�
   };
 
   await activateWindow(page, "관심종목");
+  await page.locator('aside[aria-label="관심종목"]').evaluate((el) => { el.style.flex = "none"; el.style.width = "420px"; });
   expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div').first())).toBe(28);
   expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div[aria-hidden="true"]'))).toBe(22);
 

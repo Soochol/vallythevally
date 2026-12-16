@@ -9,14 +9,13 @@ import {
   isRankColumn,
   kstDateFromUnix,
   matchedDateText,
-  nextSort,
   SCREENER_COLUMN_LABEL,
   type ResultSort,
   type ResultSortKey,
   type ScreenerExtraColumn,
 } from "../../lib/screener";
 import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
-import { densitySpec, listRowHeightPx } from "../../persist/density";
+import { densitySpec, listRowHeightPx, PAIR_ROW_EXTRA_PX } from "../../persist/density";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -24,17 +23,19 @@ import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
 import type { WindowId } from "../../layout/kinds";
 import { addRowToCompare } from "../list/symbolRowMenu";
-import { SortHead, TableHead } from "../ui/ColHead";
+import { TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
-import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPicker";
+import { activeScreenerColumns, isPairRowColumn, screenerColumnWidth } from "./ScreenerColumnPicker";
 import {
   LIST_COLUMN_GAP,
+  LIST_MARK_WIDTH,
+  LIST_PAIR_ROW_HEIGHT,
   LIST_PRICE_WIDTH,
-  LIST_RATE_WIDTH,
-  LIST_ROW_HEIGHT,
   listRowFill,
+  PairCell,
 } from "../list/listRow";
+import { SymbolMark } from "../list/SymbolMark";
 import {
   type ColumnMaxes,
   computeColumnMaxes,
@@ -42,18 +43,15 @@ import {
   renderExtraContent,
   renderNameContent,
   renderPriceContent,
-  renderRateContent,
+  renderSignedRate,
+  renderTradedContent,
 } from "./resultCellHelpers";
 import type { ResultTableDiff, RowDiffStatus, ValueFlashDirection } from "./resultDiff";
 import { computeAnchoredScrollTop } from "./results";
 import "../../styles/screener-live.css";
 
-const BASE_COLUMNS: readonly { key: ResultSortKey; label: string }[] = [
-  { key: "name", label: "종목" },
-  { key: "close", label: WATCH_COLUMN_LABEL.price },
-  { key: "changeRate", label: "등락률" },
-];
-const CELL_AFTER_FIRST = "pl-1";
+const CELL_AFTER_FIRST = "pl-2";
+const flashClass = (flash: ValueFlashDirection | null) => (flash !== null ? "scr-cell-flash" : "");
 export const RESULT_KEYS_HINT = "↑↓ 결과 이동 · ↵ 칸에 열기";
 
 export interface KeyboardFocusRequest {
@@ -73,7 +71,6 @@ interface ResultRowProps {
   readonly desktop: boolean;
   readonly screen: Screen;
   readonly asOf: ScreenerResult["asOf"];
-  readonly lastIndex: number;
   readonly activeExtra: readonly ScreenerExtraColumn[];
   readonly showBars: boolean;
   readonly maxes: ColumnMaxes;
@@ -95,7 +92,6 @@ const ResultRow = memo(function ResultRow({
   desktop,
   screen,
   asOf,
-  lastIndex,
   activeExtra,
   showBars,
   maxes,
@@ -121,9 +117,11 @@ const ResultRow = memo(function ResultRow({
         onSelect(row.symbol);
       }}
       onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
-      className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${diffClass}`}
+      className={`${LIST_PAIR_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${diffClass}`}
     >
-      <td className="pl-[var(--win-pad-x)]">
+      <td className="pl-[var(--win-pad-x)]"><SymbolMark code={row.symbol} name={row.name} /></td>
+      <td className={CELL_AFTER_FIRST}>
+        <PairCell bottom={renderTradedContent(row)} top={(
         <button
           type="button"
           data-chart-control
@@ -147,30 +145,10 @@ const ResultRow = memo(function ResultRow({
         >
           {renderNameContent(row, showNewBadge)}
         </button>
+        )} />
       </td>
-      <td
-        data-flash={closeFlash ?? undefined}
-        data-flash-turn={closeFlash !== null ? flashTurn : undefined}
-        className={`${CELL_AFTER_FIRST} ${closeFlash !== null ? "scr-cell-flash" : ""}`}
-      >
-        {renderPriceContent(row, asOf)}
-      </td>
-      <td
-        data-flash={changeRateFlash ?? undefined}
-        data-flash-turn={changeRateFlash !== null ? flashTurn : undefined}
-        className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-[var(--win-pad-x)]" : ""} ${changeRateFlash !== null ? "scr-cell-flash" : ""}`}
-      >
-        {renderRateContent(row)}
-      </td>
-      {activeExtra.map((col, extraIdx) => {
-        const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-[var(--win-pad-x)]" : ""}`;
-        if (col === "tradedMillionWon") {
-          return (
-            <td key={col} className={`${pad} text-right text-row`}>
-              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
-            </td>
-          );
-        }
+      {activeExtra.map((col) => {
+        const pad = CELL_AFTER_FIRST;
         if (col === "programNetMillionWon") {
           const val = row.programNetMillionWon;
           return (
@@ -201,6 +179,21 @@ const ResultRow = memo(function ResultRow({
           </td>
         );
       })}
+      <td className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]`}>
+        <PairCell
+          align="end"
+          top={(
+            <span data-cell="close" data-flash={closeFlash ?? undefined} data-flash-turn={closeFlash !== null ? flashTurn : undefined} className={flashClass(closeFlash)}>
+              {renderPriceContent(row, asOf)}
+            </span>
+          )}
+          bottom={(
+            <span data-cell="changeRate" data-flash={changeRateFlash ?? undefined} data-flash-turn={changeRateFlash !== null ? flashTurn : undefined} className={flashClass(changeRateFlash)}>
+              {renderSignedRate(row)}
+            </span>
+          )}
+        />
+      </td>
     </tr>
   );
 });
@@ -217,7 +210,6 @@ interface Props {
   sort: ResultSort;
   diff?: ResultTableDiff | null;
   onPurgeExited?(): void;
-  onSort(sort: ResultSort): void;
   onSelect(code: SymbolCode): void;
 }
 
@@ -233,7 +225,6 @@ export const ResultTable = memo(function ResultTable({
   sort,
   diff = null,
   onPurgeExited,
-  onSort,
   onSelect,
 }: Props) {
   const table = useRef<HTMLTableElement>(null);
@@ -256,7 +247,7 @@ export const ResultTable = memo(function ResultTable({
   });
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
-  const desktopRowHeight = listRowHeightPx(density);
+  const desktopRowHeight = listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
   const edgePx = densitySpec(density).winPadXPx;
   const [menu, setMenu] = useState<ResultMenuState | null>(null);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
@@ -275,9 +266,8 @@ export const ResultTable = memo(function ResultTable({
 
   const measureViewport = useCallback(() => {
     const scroller = resolveScroller();
-    const rowHeight = desktop
-      ? (scroller ? parseFloat(getComputedStyle(scroller).getPropertyValue("--row-h")) : 0) || desktopRowHeight
-      : PHONE_ROW_HEIGHT;
+    const cssRowHeight = scroller ? parseFloat(getComputedStyle(scroller).getPropertyValue("--row-h")) : 0;
+    const rowHeight = !desktop ? PHONE_ROW_HEIGHT : cssRowHeight > 0 ? cssRowHeight + PAIR_ROW_EXTRA_PX : desktopRowHeight;
     if (!scroller) {
       setViewport((prev) => (prev.rowHeight === rowHeight ? prev : { ...prev, rowHeight }));
       return;
@@ -336,7 +326,7 @@ export const ResultTable = memo(function ResultTable({
     if (!scroller || index < 0) return;
     const rowTop = index * viewport.rowHeight;
     const rowBottom = rowTop + viewport.rowHeight;
-    const headHeight = root?.tHead?.getBoundingClientRect().height ?? 28;
+    const headHeight = root?.tHead?.getBoundingClientRect().height ?? 0;
     if (rowTop < scroller.scrollTop + headHeight) scroller.scrollTop = Math.max(0, rowTop - headHeight);
     else if (rowBottom > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = Math.max(0, rowBottom - scroller.clientHeight);
     measureViewport();
@@ -426,20 +416,22 @@ export const ResultTable = memo(function ResultTable({
     () => activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
     [screen.conditions, extraColumns, hiddenAutoColumns],
   );
-  const activeExtra = fittedExtra ?? computedExtra;
+  const activeExtra = useMemo(() => (fittedExtra ?? computedExtra).filter((column) => !isPairRowColumn(column)), [fittedExtra, computedExtra]);
   const isMinuteResult = hasMinuteConditions(screen) || rows.some((row) => row.matchedAt !== undefined);
   const asOfYear = asOf.slice(0, 4);
   const hasPrevYearMinute = useMemo(
     () => rows.some((row) => row.matchedAt !== undefined && kstDateFromUnix(row.matchedAt).slice(0, 4) !== asOfYear),
     [rows, asOfYear],
   );
-  const columns: { key: ResultSortKey; label: string }[] = useMemo(
+  const columns = useMemo<readonly { key: ResultSortKey; label: string }[]>(
     () => [
-      ...BASE_COLUMNS,
+      { key: "name", label: "종목" },
       ...activeExtra.map((key) => ({ key, label: key === "matchedDate" && isMinuteResult ? "기준 봉" : SCREENER_COLUMN_LABEL[key] })),
+      { key: "close", label: WATCH_COLUMN_LABEL.price },
     ],
     [activeExtra, isMinuteResult],
   );
+  const cellCount = columns.length + 1;
   const maxes = useMemo<ColumnMaxes>(() => computeColumnMaxes(rows), [rows]);
 
   const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
@@ -449,7 +441,6 @@ export const ResultTable = memo(function ResultTable({
   const bottomSpacerHeight = (rows.length - range.end) * viewport.rowHeight;
   const visibleRows = rows.slice(range.start, range.end);
 
-  const lastIndex = columns.length - 1;
   return <>
   {diff?.announcement !== undefined && (
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -476,34 +467,31 @@ export const ResultTable = memo(function ResultTable({
     }}
   >
     <colgroup>
+      <col style={{ width: edgePx + LIST_MARK_WIDTH }} />
       <col />
-      <col style={{ width: LIST_PRICE_WIDTH + LIST_COLUMN_GAP }} />
-      <col style={{ width: LIST_RATE_WIDTH + LIST_COLUMN_GAP + (lastIndex === 2 ? edgePx : 0) }} />
-      {activeExtra.map((col, extraIdx) => (
-        <col
-          key={col}
-          style={{ width: screenerColumnWidth(col, isMinuteResult, hasPrevYearMinute) + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? edgePx : 0) }}
-        />
+      {activeExtra.map((col) => (
+        <col key={col} style={{ width: screenerColumnWidth(col, isMinuteResult, hasPrevYearMinute) + LIST_COLUMN_GAP }} />
       ))}
+      <col style={{ width: LIST_COLUMN_GAP + LIST_PRICE_WIDTH + edgePx }} />
     </colgroup>
     <TableHead className="sticky top-0 z-[var(--z-sticky)]">
-      <tr>
-      {columns.map(({ key, label }, index) => (
-        <SortHead
-          key={key}
-          align={index === 0 ? "start" : "end"}
-          direction={sort.key === key ? sort.descending ? "descending" : "ascending" : null}
-          onSort={() => onSort(nextSort(sort, key))}
-          className={`phone:h-11 ${index === 0 ? "pl-[var(--win-pad-x)]" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]` : CELL_AFTER_FIRST}`}
-          buttonProps={{ "data-chart-control": true, "aria-label": `${label} 순으로 정렬`, className: "phone:h-11" }}
-        >
-          {label}
-        </SortHead>
-      ))}
+      <tr className={activeExtra.length === 0 ? "sr-only" : undefined}>
+        <td aria-hidden="true" />
+        {columns.map(({ key, label }, index) => (
+          <th
+            key={key}
+            scope="col"
+            data-align={index === 0 ? "start" : "end"}
+            aria-sort={sort.key !== key ? undefined : sort.descending ? "descending" : "ascending"}
+            className={`${CELL_AFTER_FIRST} ${index === columns.length - 1 ? "pr-[var(--win-pad-x)]" : ""}`}
+          >
+            {label}
+          </th>
+        ))}
       </tr>
       {showExitedBar && diff && onPurgeExited && (
         <tr data-exited-bar className="scr-diff-bar">
-          <td colSpan={columns.length} className="px-[var(--win-pad-x)] py-1">
+          <td colSpan={cellCount} className="px-[var(--win-pad-x)] py-1">
             <div className="flex items-center justify-between gap-2 text-row-sub text-text-2">
               <span>이탈 {diff.exitedCount.toLocaleString("ko-KR")}종목</span>
               <button
@@ -538,7 +526,7 @@ export const ResultTable = memo(function ResultTable({
         blurRowFocus();
       }}
     >
-      {topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: topSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
+      {topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: topSpacerHeight }}><td colSpan={cellCount} className="p-0" /></tr>}
       {visibleRows.map((row) => {
         const tracked = diff?.entries.get(row.symbol);
         const diffKind = tracked?.status.kind ?? "active";
@@ -556,7 +544,6 @@ export const ResultTable = memo(function ResultTable({
             desktop={desktop}
             screen={screen}
             asOf={asOf}
-            lastIndex={lastIndex}
             activeExtra={activeExtra}
             showBars={showBars}
             maxes={maxes}
@@ -571,7 +558,7 @@ export const ResultTable = memo(function ResultTable({
           />
         );
       })}
-      {bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
+      {bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}><td colSpan={cellCount} className="p-0" /></tr>}
     </tbody>
   </table>
   {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} focusTarget={menuFocusRef}

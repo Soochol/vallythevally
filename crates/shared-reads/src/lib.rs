@@ -319,6 +319,7 @@ impl Reads {
         let mut router = Router::new()
             .route("/api/symbols", get(search))
             .route("/api/symbols/{code}", get(symbol))
+            .route("/api/symbol-logos", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::shown_logos(Some(r.shared_dir.clone()), &q).await }))
             .route("/api/rankings", post(rankings).layer(DefaultBodyLimit::disable()))
             .route("/api/market-overview/index", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();

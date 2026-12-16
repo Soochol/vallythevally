@@ -12,7 +12,7 @@ import { useScreenerStore } from "../../stores/screener";
 import { CheckIcon, SlidersIcon } from "../../ui/icons";
 import { fitByPriority } from "../list/fitByPriority";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
-import { LIST_COLUMN_GAP, LIST_EDGE, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
+import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_NAME_MIN, LIST_PRICE_WIDTH } from "../list/listRow";
 import { Popover } from "../../ui/Popover";
 
 export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
@@ -28,7 +28,7 @@ export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
 };
 
 export const MINUTE_MATCH_WIDTH = 72;
-export const MINUTE_PREV_YEAR_MATCH_WIDTH = 108;
+export const MINUTE_PREV_YEAR_MATCH_WIDTH = 112;
 
 export function screenerColumnWidth(column: ScreenerExtraColumn, minute = false, hasPrevYearMinute = false): number {
   if (column === "matchedDate") {
@@ -40,7 +40,7 @@ export function screenerColumnWidth(column: ScreenerExtraColumn, minute = false,
 
 export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number, edgePx = LIST_EDGE): readonly ScreenerExtraColumn[] {
   if (width <= 0) return chosen;
-  const baseWidth = edgePx * 2 + 96 + LIST_COLUMN_GAP + LIST_PRICE_WIDTH + LIST_COLUMN_GAP + LIST_RATE_WIDTH;
+  const baseWidth = edgePx * 2 + LIST_MARK_WIDTH + LIST_COLUMN_GAP + LIST_NAME_MIN + LIST_COLUMN_GAP + LIST_PRICE_WIDTH;
   const extraWidth = (kept: readonly ScreenerExtraColumn[]) => kept.reduce((sum, column) => sum + SCREENER_EXTRA_WIDTH[column] + LIST_COLUMN_GAP, 0);
   return fitByPriority(chosen, { keepOrder: SCREENER_EXTRA_COLUMNS, fits: (kept) => baseWidth + extraWidth(kept) <= width });
 }
@@ -68,9 +68,11 @@ export function activeScreenerColumns(
   );
 }
 
+export const isPairRowColumn = (column: ScreenerExtraColumn): boolean => column === "tradedMillionWon";
+
 const NO_HIDDEN: readonly ScreenerExtraColumn[] = [];
 
-export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = false }: { conditions: readonly Condition[]; hidden?: readonly ScreenerExtraColumn[]; minute?: boolean }) {
+export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = false, pairRows = false }: { conditions: readonly Condition[]; hidden?: readonly ScreenerExtraColumn[]; minute?: boolean; pairRows?: boolean }) {
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const showBars = useScreenerStore((s) => s.showBars);
@@ -80,7 +82,8 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
   const auto = autoScreenerColumns(conditions);
   const hasMinuteMatch = minute || conditions.some((condition) => "period" in condition && isMinutePeriod(condition.period));
   const active = activeScreenerColumns(conditions, extraColumns, hiddenAutoColumns);
-  const customized = extraColumns.length > 0 || hiddenAutoColumns.length > 0 || !showBars;
+  const choices = SCREENER_EXTRA_COLUMNS.filter((column) => (!isRankColumn(column) || auto.has(column)) && !(pairRows && isPairRowColumn(column)));
+  const customized = extraColumns.some((column) => choices.includes(column)) || hiddenAutoColumns.length > 0 || !showBars;
   const store = useScreenerStore.getState();
 
   return (
@@ -121,7 +124,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
             )}
           </div>
           <ul className="space-y-0.5" aria-label="스크리너 추가 열">
-            {SCREENER_EXTRA_COLUMNS.filter((column) => !isRankColumn(column) || auto.has(column)).map((column) => {
+            {choices.map((column) => {
               const isAuto = auto.has(column);
               const checked = active.includes(column);
               return (

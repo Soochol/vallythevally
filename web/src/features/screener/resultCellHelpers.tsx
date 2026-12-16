@@ -4,7 +4,7 @@ import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import { isRankColumn, matchedDateText, rankOf, type ScreenerExtraColumn } from "../../lib/screener";
 import { ClockIcon } from "../../ui/icons";
-import { PriceText, RateBadge, SymbolName } from "../list/listRow";
+import { PriceText, RateBadge, SignedText, SymbolName } from "../list/listRow";
 
 export interface ColumnMaxes {
   readonly traded: number;
@@ -45,6 +45,16 @@ export function barFillClass(kind: "accent" | "signed", value: number): string {
 export function barWidthPct(value: number, maxAbs: number): number {
   if (maxAbs <= 0) return 0;
   return Math.max(4, Math.min(100, Math.round((Math.abs(value) / maxAbs) * 100)));
+}
+
+export function renderTradedContent(row: ScreenerRow) {
+  return <span data-cell="tradedMillionWon">{row.tradedMillionWon === undefined ? "—" : formatMillionWonCompact(row.tradedMillionWon)}</span>;
+}
+
+export function renderSignedRate(row: ScreenerRow) {
+  return row.changeRate === null
+    ? <span className="text-text-3">—</span>
+    : <SignedText direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</SignedText>;
 }
 
 export function renderNameContent(row: ScreenerRow, showNewBadge: boolean) {

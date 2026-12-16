@@ -12,6 +12,7 @@ import {
   densityStep,
   LADDER_ROW_HEIGHT_BY_DENSITY,
   listRowHeightPx,
+  pairRowHeightPx,
   MAX_DENSITY_STEP,
   MIN_DENSITY_STEP,
   parseDensity,
@@ -97,6 +98,7 @@ describe("목록 밀도 저장", () => {
       expect(densityFromStep(step)).toBe(value);
       expect(densityLabel(value)).toBe(label);
       expect(listRowHeightPx(value)).toBe(listPx);
+      expect(pairRowHeightPx(value)).toBe(listPx + 20);
       expect(tapeRowHeightPx(value)).toBe(tapePx);
       expect(LADDER_ROW_HEIGHT_BY_DENSITY[value]).toBe(ladderPx);
     }

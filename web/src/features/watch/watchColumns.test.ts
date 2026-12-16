@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { rowKey, type WatchColumn, type WatchSection } from "../../lib/watchlist";
+import type { WatchColumnCount } from "../../api/generated/WatchColumnCount";
+import { rowKey, type WatchExtraColumn, type WatchSection } from "../../lib/watchlist";
 import {
   autoWatchColumnCount,
   capWatchLeases,
@@ -14,21 +15,21 @@ import {
   WATCH_MULTICOL_MIN_WIDTH,
 } from "./watchColumns";
 
-const FULL_COLUMNS: readonly WatchColumn[] = ["price", "changeRate", "tradedValue", "program", "whale"];
+const BOTH_COLUMNS: readonly WatchExtraColumn[] = ["program", "whale"];
 
 const makeCodes = (count: number, base = 100_000): string[] =>
   Array.from({ length: count }, (_, i) => String(base + i));
 
 describe("planWatchColumns", () => {
   test("자동 열 수는 276px 기준과 1px 간격으로 계산하고 최대 4열로 제한한다", () => {
-    expect(WATCH_MIN_COLUMN_WIDTH).toBe(204);
+    expect(WATCH_MIN_COLUMN_WIDTH).toBe(242);
     expect(WATCH_AUTO_COLUMN_WIDTH).toBe(276);
     expect(WATCH_COLUMN_GAP).toBe(1);
     expect(WATCH_MAX_COLUMNS).toBe(4);
-    expect(WATCH_MULTICOL_MIN_WIDTH).toBe(409);
+    expect(WATCH_MULTICOL_MIN_WIDTH).toBe(485);
 
     expect(autoWatchColumnCount(400)).toBe(1);
-    expect(autoWatchColumnCount(408)).toBe(1);
+    expect(autoWatchColumnCount(484)).toBe(1);
     expect(autoWatchColumnCount(552)).toBe(1);
     expect(autoWatchColumnCount(553)).toBe(2);
     expect(autoWatchColumnCount(820)).toBe(2);
@@ -39,194 +40,44 @@ describe("planWatchColumns", () => {
     expect(autoWatchColumnCount(2000)).toBe(4);
   });
 
-  test("고정 열 수는 열 폭이 204px 미만이면 들어가는 최대 열 수로 줄이고 narrowed를 표시한다", () => {
-    const narrowed3to2 = planWatchColumns({
-      width: 500,
-      choice: 3,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 13,
-      variant: "desktop",
-    });
-    expect(narrowed3to2.count).toBe(2);
-    expect(narrowed3to2.narrowed).toBe(true);
-    expect(narrowed3to2.columnWidth).toBe((500 - 1) / 2);
-    expect(narrowed3to2.shown).toEqual(["price"]);
-    expect(narrowed3to2.hidden).toEqual(["changeRate", "tradedValue", "program", "whale"]);
+  const plan = (width: number, choice: WatchColumnCount, over: { rowFontPx?: number; edgePx?: number; chosen?: readonly WatchExtraColumn[] } = {}) =>
+    planWatchColumns({ width, choice, chosen: BOTH_COLUMNS, rowFontPx: 13, variant: "desktop", ...over });
 
-    const exact2 = planWatchColumns({
-      width: 409,
-      choice: 2,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 13,
-      variant: "desktop",
-    });
-    expect(exact2.count).toBe(2);
-    expect(exact2.narrowed).toBe(false);
-    expect(exact2.columnWidth).toBe(204);
+  test("고정 열 수는 열 폭이 242px 미만이면 들어가는 최대 열 수로 줄이고 narrowed를 표시한다", () => {
+    const narrowed3to2 = plan(500, 3);
+    expect(narrowed3to2).toMatchObject({ count: 2, narrowed: true, columnWidth: (500 - 1) / 2, withChange: false, shown: [] });
+    expect(narrowed3to2.hidden).toEqual(["program", "whale"]);
 
-    const belowMin = planWatchColumns({
-      width: 408,
-      choice: 2,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 13,
-      variant: "desktop",
-    });
-    expect(belowMin.count).toBe(1);
-    expect(belowMin.narrowed).toBe(true);
-    expect(belowMin.columnWidth).toBe(408);
-
-    const fixed1BelowMin = planWatchColumns({
-      width: 390,
-      choice: 1,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 13,
-      variant: "desktop",
-    });
-    expect(fixed1BelowMin.count).toBe(1);
-    expect(fixed1BelowMin.narrowed).toBe(false);
+    expect(plan(485, 2)).toMatchObject({ count: 2, narrowed: false, columnWidth: 242 });
+    expect(plan(484, 2)).toMatchObject({ count: 1, narrowed: true, columnWidth: 484 });
+    expect(plan(390, 1)).toMatchObject({ count: 1, narrowed: false });
   });
 
   test("폰 셸은 폭과 선택에 관계없이 항상 1열로 폴백한다", () => {
-    const phone = planWatchColumns({
-      width: 900,
-      choice: 4,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 14,
-      variant: "phone",
-    });
+    const phone = planWatchColumns({ width: 900, choice: 4, chosen: BOTH_COLUMNS, rowFontPx: 14, variant: "phone" });
     expect(phone.count).toBe(1);
     expect(phone.narrowed).toBe(false);
-    expect(phone.shown).toEqual(FULL_COLUMNS);
+    expect(phone.shown).toEqual(BOTH_COLUMNS);
     expect(phone.hidden).toEqual([]);
   });
 
-  test("열 하나의 폭으로 표시 컬럼을 축약해 모든 열이 같은 컬럼 집합을 공유한다", () => {
-    const fourAt1400 = planWatchColumns({
-      width: 1400,
-      choice: 4,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 13,
-      variant: "desktop",
-    });
-    expect(fourAt1400.count).toBe(4);
-    expect(fourAt1400.columnWidth).toBeCloseTo((1400 - 3) / 4);
-    expect(fourAt1400.shown).toEqual(["price", "changeRate", "tradedValue"]);
-    expect(fourAt1400.hidden).toEqual(["program", "whale"]);
-
-    const fourAt1200 = planWatchColumns({
-      width: 1200,
-      choice: 4,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 13,
-      variant: "desktop",
-    });
-    expect(fourAt1200.count).toBe(4);
-    expect(fourAt1200.shown).toEqual(["price", "changeRate"]);
-    expect(fourAt1200.hidden).toEqual(["tradedValue", "program", "whale"]);
+  test("열 하나의 폭으로 켠 열과 등락 금액을 줄여 모든 열이 같은 모양을 공유한다", () => {
+    expect(plan(1400, 4)).toMatchObject({ count: 4, columnWidth: (1400 - 3) / 4, withChange: false, shown: ["program"], hidden: ["whale"] });
+    expect(plan(1200, 4)).toMatchObject({ count: 4, shown: [], hidden: ["program", "whale"] });
+    expect(plan(1400, 4, { chosen: [] })).toMatchObject({ count: 4, withChange: true });
+    expect(plan(1200, 4, { chosen: [] })).toMatchObject({ count: 4, withChange: false });
   });
 
-  test("밀도(rowFontPx·edgePx)에 맞춰 다열 임계치가 늘어나 max 밀도에서 가격 넘침과 등락률 조기 숨김을 막는다", () => {
-    const maxNarrowed = planWatchColumns({
-      width: 409,
-      choice: 2,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 14,
-      edgePx: 18,
-      variant: "desktop",
-    });
-    expect(maxNarrowed.count).toBe(1);
-    expect(maxNarrowed.narrowed).toBe(true);
+  test("밀도(rowFontPx·edgePx)에 맞춰 다열 임계치가 달라진다", () => {
+    const max = { rowFontPx: 14, edgePx: 18 };
+    expect(plan(536, 2, max)).toMatchObject({ count: 1, narrowed: true });
+    expect(plan(537, 2, max)).toMatchObject({ count: 2, narrowed: false, columnWidth: 268 });
+    expect(plan(608, "auto", max).count).toBe(1);
+    expect(plan(609, "auto", max).count).toBe(2);
 
-    const maxExact2 = planWatchColumns({
-      width: 461,
-      choice: 2,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 14,
-      edgePx: 18,
-      variant: "desktop",
-    });
-    expect(maxExact2.count).toBe(2);
-    expect(maxExact2.narrowed).toBe(false);
-    expect(maxExact2.columnWidth).toBe(230);
-
-    const maxAuto572 = planWatchColumns({
-      width: 572,
-      choice: "auto",
-      chosen: FULL_COLUMNS,
-      rowFontPx: 14,
-      edgePx: 18,
-      variant: "desktop",
-    });
-    expect(maxAuto572.count).toBe(1);
-    expect(maxAuto572.shown).toContain("changeRate");
-
-    const maxAuto615 = planWatchColumns({
-      width: 615,
-      choice: "auto",
-      chosen: FULL_COLUMNS,
-      rowFontPx: 14,
-      edgePx: 18,
-      variant: "desktop",
-    });
-    expect(maxAuto615.count).toBe(2);
-    expect(maxAuto615.shown).toEqual(["price", "changeRate"]);
-
-    const micro2 = planWatchColumns({
-      width: 385,
-      choice: 2,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 11,
-      edgePx: 6,
-      variant: "desktop",
-    });
-    expect(micro2.count).toBe(2);
-    expect(micro2.narrowed).toBe(false);
-
-    const microGrouped2 = planWatchColumns({
-      width: 385,
-      choice: 2,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 11,
-      edgePx: 6,
-      grouped: true,
-      variant: "desktop",
-    });
-    expect(microGrouped2.count).toBe(1);
-    expect(microGrouped2.narrowed).toBe(true);
-
-    const microGroupedAuto = planWatchColumns({
-      width: 529,
-      choice: "auto",
-      chosen: FULL_COLUMNS,
-      rowFontPx: 11,
-      edgePx: 6,
-      grouped: true,
-      variant: "desktop",
-    });
-    expect(microGroupedAuto.count).toBe(1);
-
-    const ultraGrouped2 = planWatchColumns({
-      width: 393,
-      choice: 2,
-      chosen: FULL_COLUMNS,
-      rowFontPx: 12,
-      edgePx: 8,
-      grouped: true,
-      variant: "desktop",
-    });
-    expect(ultraGrouped2.count).toBe(1);
-    expect(ultraGrouped2.narrowed).toBe(true);
-
-    const ultraGroupedAuto = planWatchColumns({
-      width: 537,
-      choice: "auto",
-      chosen: FULL_COLUMNS,
-      rowFontPx: 12,
-      edgePx: 8,
-      grouped: true,
-      variant: "desktop",
-    });
-    expect(ultraGroupedAuto.count).toBe(1);
+    const micro = { rowFontPx: 11, edgePx: 6 };
+    expect(plan(460, 2, micro)).toMatchObject({ count: 1, narrowed: true });
+    expect(plan(461, 2, micro)).toMatchObject({ count: 2, narrowed: false });
   });
 });
 

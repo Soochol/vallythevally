@@ -101,7 +101,7 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
   await expect(basis).toContainText("장중");
   await expect(basis).toContainText("5분봉 09:50 확정");
   await expect(basis).toContainText("분봉 미수집 1,360종목");
-  await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "현재가", "등락률", "기준 봉"]);
+  await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "기준 봉", "현재가"]);
   await expect(rows(page).nth(0)).toContainText("09:50");
   await expect(rows(page).nth(1)).toContainText("11/06 15:30");
 

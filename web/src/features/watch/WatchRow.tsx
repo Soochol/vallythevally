@@ -4,7 +4,7 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
 import { MAX_STAGGERED_ROWS } from "../../lib/motion";
-import { MAX_WATCH_GROUPS, type Transfer, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
+import { MAX_WATCH_GROUPS, type Transfer, type WatchExtraColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -12,11 +12,12 @@ import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stor
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ArrowIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
-import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
+import { LIST_PAIR_ROW_HEIGHT, PairCell, SymbolName, listRowFill } from "../list/listRow";
+import { SymbolMark } from "../list/SymbolMark";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "./groupActions";
 import { removeSymbolFromWatchlist, transferWatchSymbolWithToast } from "./membershipActions";
-import { QuoteCells, quoteCellIds } from "./QuoteCells";
+import { QuoteCells, quoteCellIds, TradedValueText } from "./QuoteCells";
 import { NotRealtimeBadge } from "../relay-limits/NotRealtimeBadge";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
@@ -44,7 +45,8 @@ interface RowProps {
   code: SymbolCode;
   groupId: string;
   index: number;
-  columns: readonly WatchColumn[];
+  columns: readonly WatchExtraColumn[];
+  withChange: boolean;
   template: React.CSSProperties;
   sender: WindowId | null;
   activeRow: ActiveRowStore;
@@ -107,7 +109,7 @@ function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, wholeLi
   );
 }
 
-function WatchRowFrame({ list, code, groupId, index, columns, template, sender, activeRow, selection, menuOpen, dropBefore, dragging, onMoved, onOpenMenu, drag }: RowProps) {
+function WatchRowFrame({ list, code, groupId, index, columns, withChange, template, sender, activeRow, selection, menuOpen, dropBefore, dragging, onMoved, onOpenMenu, drag }: RowProps) {
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = useIsActiveRow(activeRow, code, key);
@@ -117,9 +119,8 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, sender, 
   const info = infoQuery.data;
   const unknown = infoQuery.error instanceof ApiRequestError && infoQuery.error.code === "unknown_symbol";
   const name = info?.name ?? code;
-  const ids = quoteCellIds(useId(), columns);
+  const ids = quoteCellIds(useId());
   const unknownId = `${ids.name}-unknown`;
-  const grouped = list.groups.length > 1;
 
   const open = () => {
     const layoutStore = useLayoutStore.getState();
@@ -195,20 +196,28 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, sender, 
           }
         }}
         style={template}
-        className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-[calc(var(--s4)+var(--s1))]" : "pl-[var(--win-pad-x)]"} pr-[var(--win-pad-x)] text-left outline-none`}
+        className={`grid gap-x-2 ${LIST_PAIR_ROW_HEIGHT} w-full items-center px-[var(--win-pad-x)] text-left outline-none`}
       >
-        <span className={`flex min-w-0 items-center gap-1 ${unknown ? "opacity-50" : ""}`}>
-          <SymbolName id={ids.name} name={name} />
-          <WatchViBadge id={ids.kvi} code={code} market="krx" />
-          <WatchViBadge id={ids.nvi} code={code} market="nxt" />
-        <NotRealtimeBadge code={code} />
+        <SymbolMark code={code} name={name} />
+        <span className={`min-w-0 ${unknown ? "opacity-50" : ""}`}>
+          <PairCell
+            top={(
+              <>
+                <SymbolName id={ids.name} name={name} />
+                <WatchViBadge id={ids.kvi} code={code} market="krx" />
+                <WatchViBadge id={ids.nvi} code={code} market="nxt" />
+                <NotRealtimeBadge code={code} />
+              </>
+            )}
+            bottom={unknown ? null : <TradedValueText code={code} ids={ids} />}
+          />
         </span>
         {unknown ? (
-          <span id={unknownId} className={columns.length > 0 ? "text-right text-row-sub text-text-3" : "sr-only"} style={columns.length > 0 ? { gridColumn: `span ${columns.length}` } : undefined}>
+          <span id={unknownId} className="text-right text-row-sub text-text-3" style={{ gridColumn: `span ${columns.length + 1}` }}>
             찾을 수 없음
           </span>
         ) : (
-          <QuoteCells code={code} columns={columns} ids={ids} />
+          <QuoteCells code={code} columns={columns} withChange={withChange} ids={ids} />
         )}
       </button>
     </li>

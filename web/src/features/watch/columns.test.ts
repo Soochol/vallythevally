@@ -1,67 +1,41 @@
 import { expect, test } from "vitest";
-import { WATCH_COLUMNS } from "../../lib/watchlist";
-import { columnTemplate, fitColumnsAt, fittedWidth, WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH } from "./columns";
+import { changeFittedWidth, columnTemplate, fitWatchRow, fittedWidth, WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH } from "./columns";
 
-const fitColumns = fitColumnsAt(13);
+const BOTH = ["program", "whale"] as const;
 
-test("창 폭에 들어갈 때까지 우선순위가 낮은 열부터 빼고 마지막 한 열은 언제나 남긴다", () => {
-  const four = ["price", "change", "changeRate", "volume"] as const;
-  expect(fitColumns(four, fittedWidth(four, 13))).toBe(four);
-  expect(fitColumns(four, fittedWidth(four, 13) - 1)).toEqual(["price", "change", "changeRate"]);
-  expect(fitColumns(four, fittedWidth(["price", "change", "changeRate"], 13) - 1)).toEqual(["price", "changeRate"]);
-  expect(fitColumns(four, fittedWidth(["price", "changeRate"], 13) - 1)).toEqual(["price"]);
-  expect(fitColumns(WATCH_COLUMNS, 0)).toEqual(["price"]);
-  expect(fitColumns(["change", "volume"], 0)).toEqual(["change"]);
-  expect(fitColumns([], 0)).toEqual([]);
+test("켠 열은 창 폭에 들 때까지 고래, 프로그램 차례로 빠지고 이름 칸 최소 폭은 지킨다", () => {
+  expect(fitWatchRow(BOTH, 386, 13).shown).toEqual(["program", "whale"]);
+  expect(fitWatchRow(BOTH, 385, 13).shown).toEqual(["program"]);
+  expect(fitWatchRow(BOTH, 314, 13).shown).toEqual(["program"]);
+  expect(fitWatchRow(BOTH, 313, 13).shown).toEqual([]);
+  expect(fitWatchRow(["whale"], 314, 13).shown).toEqual(["whale"]);
+  expect(fitWatchRow([], 0, 13)).toEqual({ shown: [], withChange: false });
 });
 
-test("고른 열의 순서는 지키고 빠지는 열만 우선순위로 정한다", () => {
-  expect(fitColumns(["tradedValue", "price", "volume"], fittedWidth(["tradedValue", "price"], 13))).toEqual(["tradedValue", "price"]);
-  expect(fitColumns(["change", "changeRate", "volume"], fittedWidth(["change", "changeRate"], 13))).toEqual(["change", "changeRate"]);
+test("등락 금액은 이름 칸이 넉넉할 때만 등락률 앞에 붙고, 열을 켜면 켠 열 폭만큼 넓어야 붙는다", () => {
+  expect(fitWatchRow([], 332, 13).withChange).toBe(true);
+  expect(fitWatchRow([], 331, 13).withChange).toBe(false);
+  expect(fitWatchRow(["program"], 404, 13)).toEqual({ shown: ["program"], withChange: true });
+  expect(fitWatchRow(["program"], 403, 13)).toEqual({ shown: ["program"], withChange: false });
 });
 
-test("창 폭에 따라 수급·거래대금 열도 우선순위로 빠진다", () => {
-  const flow = ["price", "changeRate", "program", "whale"] as const;
-  expect(fitColumns(flow, fittedWidth(flow, 13))).toBe(flow);
-  expect(fitColumns(flow, fittedWidth(flow, 13) - 1)).toEqual(["price", "changeRate", "program"]);
-  expect(fitColumns(flow, fittedWidth(["price", "changeRate"], 13) - 1)).toEqual(["price"]);
+test("폭은 13px보다 큰 행 글자에서만 늘고 로고 칸은 그대로다", () => {
+  expect(fittedWidth(["program"], 13)).toBe(24 + 30 + 8 + 96 + 8 + 64 + 8 + 76);
+  expect(fittedWidth(["program"], 14)).toBe(24 + 30 + 8 + 104 + 8 + 69 + 8 + 82);
+  expect(fittedWidth(["program"], 11)).toBe(fittedWidth(["program"], 13));
+  expect(columnTemplate({ shown: [], withChange: true }, 13)).toBe("30px minmax(0,1fr) 112px");
+  expect(columnTemplate({ shown: ["program"], withChange: false }, 13)).toBe("30px minmax(0,1fr) 64px 76px");
+  expect(columnTemplate({ shown: ["program"], withChange: false }, 14)).toBe("30px minmax(0,1fr) 69px 82px");
 });
 
-test("열 폭은 13px보다 큰 행 글자에서만 늘어 14px 글자에서는 13px 폭에 들던 열이 빠지고 작은 글자에서도 줄지 않는다", () => {
-  const flow = ["price", "changeRate", "tradedValue", "program"] as const;
-  expect(fittedWidth(flow, 13)).toBe(24 + 96 + 4 * 8 + 76 + 64 + 62 + 64);
-  expect(fittedWidth(flow, 14)).toBe(24 + 104 + 4 * 8 + 82 + 69 + 67 + 69);
-  expect(fittedWidth(flow, 11)).toBe(fittedWidth(flow, 13));
-  expect(fitColumnsAt(13)(flow, fittedWidth(flow, 13))).toBe(flow);
-  expect(fitColumnsAt(14)(flow, fittedWidth(flow, 13))).toEqual(["price", "changeRate", "tradedValue"]);
-  expect(fitColumnsAt(11)(flow, fittedWidth(flow, 11))).toBe(flow);
-  expect(columnTemplate("desktop", ["price", "changeRate"], 14)).toBe("minmax(104px, 237px) 82px 69px");
-  expect(columnTemplate("desktop", ["price", "changeRate"], 13)).toBe("minmax(96px, 220px) 76px 64px");
-  expect(columnTemplate("desktop", ["price", "changeRate"], 11)).toBe("minmax(96px, 220px) 76px 64px");
-  expect(columnTemplate("phone", ["price", "changeRate"], 11)).toBe("minmax(0,1fr) 76px 64px");
-});
-
-test("다열 기준 폭 상수와 열 폭별 축약 경계가 일치한다", () => {
-  expect(WATCH_MIN_COLUMN_WIDTH).toBe(204);
+test("다열 기준 폭은 최소 242px, 자동 276px이다", () => {
+  expect(WATCH_MIN_COLUMN_WIDTH).toBe(242);
   expect(WATCH_AUTO_COLUMN_WIDTH).toBe(276);
-  const chosen = ["price", "changeRate", "tradedValue", "program", "whale"] as const;
-  expect(fitColumns(chosen, 490)).toEqual(["price", "changeRate", "tradedValue", "program", "whale"]);
-  expect(fitColumns(chosen, 489)).toEqual(["price", "changeRate", "tradedValue", "program"]);
-  expect(fitColumns(chosen, 418)).toEqual(["price", "changeRate", "tradedValue", "program"]);
-  expect(fitColumns(chosen, 417)).toEqual(["price", "changeRate", "tradedValue"]);
-  expect(fitColumns(chosen, 346)).toEqual(["price", "changeRate", "tradedValue"]);
-  expect(fitColumns(chosen, 345)).toEqual(["price", "changeRate"]);
-  expect(fitColumns(chosen, 276)).toEqual(["price", "changeRate"]);
-  expect(fitColumns(chosen, 275)).toEqual(["price"]);
-  expect(fitColumns(chosen, 204)).toEqual(["price"]);
 });
 
-test("좌우 패딩(--win-pad-x) 변화가 폭 계산과 열 축약 경계에 반영된다", () => {
-  const flow = ["price", "changeRate", "tradedValue"] as const;
-  const compactW = fittedWidth(flow, 13, 12);
-  expect(fittedWidth(flow, 13, 6)).toBe(compactW - 12);
-  expect(fittedWidth(flow, 13, 18)).toBe(compactW + 12);
-  expect(fitColumnsAt(13, 12)(flow, compactW)).toEqual(flow);
-  expect(fitColumnsAt(13, 18)(flow, compactW)).toEqual(["price", "changeRate"]);
-  expect(fitColumnsAt(13, 6)(flow, compactW - 12)).toEqual(flow);
+test("밀도별 좌우 여백이 켠 열과 등락 금액의 경계 폭에 함께 든다", () => {
+  expect(fittedWidth(BOTH, 13, 6)).toBe(fittedWidth(BOTH, 13, 12) - 12);
+  expect(changeFittedWidth([], 13, 18)).toBe(changeFittedWidth([], 13, 12) + 12);
+  expect(fitWatchRow(BOTH, 386, 13, 18).shown).toEqual(["program"]);
+  expect(fitWatchRow(BOTH, 374, 13, 6).shown).toEqual(["program", "whale"]);
 });

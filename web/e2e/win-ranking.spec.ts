@@ -47,7 +47,7 @@ const pickChoice = async (page: Page, label: string, value: string) => {
 const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 const more = (page: Page) => page.getByTestId("ranking-more");
 const stop = (page: Page) => page.getByRole("button", { name: /^(멈추기|이어 받기)$/ });
-const amountOf = (page: Page, code: string) => rowOf(page, code).locator('td[data-col="tradeAmount"]');
+const amountOf = (page: Page, code: string) => rowOf(page, code).locator('[data-col="tradeAmount"]');
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -444,8 +444,7 @@ const shapeWindow = (page: Page, size: { width?: number; height?: number }) => p
 const overflow = (page: Page) => scroller(page).evaluate((el) => el.scrollWidth - el.clientWidth);
 const visibleRows = (page: Page) => scroller(page).evaluate((el) => {
   const box = el.getBoundingClientRect();
-  const head = el.querySelector("thead")!.getBoundingClientRect().bottom;
-  return [...el.querySelectorAll("[data-testid=ranking-row]")].filter((line) => { const at = line.getBoundingClientRect(); return at.top >= head - 0.5 && at.bottom <= box.bottom + 0.5; }).length;
+  return [...el.querySelectorAll("[data-testid=ranking-row]")].filter((line) => { const at = line.getBoundingClientRect(); return at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5; }).length;
 });
 
 const FIGURES: Record<Ranking["kind"], RankingFigures> = {
@@ -476,42 +475,45 @@ function serveByKind(scenario: Scenario) {
   });
 }
 
-test("창 안쪽 폭 358px의 거래대금 순위는 가로로 넘치지 않고 거래대금과 등락률 열이 보인다", async ({ page, scenario }) => {
+test("창 안쪽 폭 358px의 거래대금 순위는 가로로 넘치지 않고 거래대금과 현재가, 등락률이 보인다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario);
   await open(page);
   await shapeWindow(page, window358);
   await expect(rows(page).first()).toBeVisible();
   await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(358);
-  await expect(rowOf(page, "005930").locator('td[data-col="tradeAmount"]')).toBeVisible();
-  await expect(rowOf(page, "005930").locator('td[data-col="changeRate"]')).toBeVisible();
-  await expect(rowOf(page, "005930").locator('td[data-col="price"]')).toHaveCount(0);
+  await expect(rowOf(page, "005930").locator('[data-col="tradeAmount"]')).toBeVisible();
+  await expect(rowOf(page, "005930").locator('[data-col="changeRate"]')).toBeVisible();
+  await expect(rowOf(page, "005930").locator('[data-col="price"]')).toBeVisible();
   await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
 });
 
-test("창 안쪽 폭 242px에서도 넘치지 않고 그 순위의 값 열이 보인다", async ({ page, scenario }) => {
+test("창 안쪽 폭 242px에서는 글자 원을 빼고 거래대금과 등락률이 넘치지 않게 보인다", async ({ page, scenario }) => {
   serveRankings(scenario, { limited: true, hidden: 12 });
   openLayout(scenario);
   await open(page);
   await shapeWindow(page, { width: 242 });
   await expect(rows(page).first()).toBeVisible();
   await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(242);
-  await expect(rowOf(page, "005930").locator('td[data-col="tradeAmount"]')).toBeVisible();
-  await expect(rowOf(page, "005930").locator('td[data-col="tradeAmount"]')).toHaveText("1,000억");
-  await expect(rowOf(page, "005930").locator('td[data-col="changeRate"]')).toHaveCount(0);
+  await expect(rowOf(page, "005930").locator('[data-col="tradeAmount"]')).toBeVisible();
+  await expect(rowOf(page, "005930").locator('[data-col="tradeAmount"]')).toHaveText("1,000억");
+  await expect(rowOf(page, "005930").locator('[data-col="changeRate"]')).toBeVisible();
+  await expect(rowOf(page, "005930").locator(".symbol-mark")).toHaveCount(0);
   await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
   await expect.poll(() => page.getByTestId("ranking-foot").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-for (const width of [160, 200, 220]) {
-  test(`창 안쪽 폭 ${width}px에서는 값 열을 빼서 이름 칸이 64px 아래로 줄지 않고 넘치지도 않는다`, async ({ page, scenario }) => {
+for (const { width, rank, price } of [{ width: 160, rank: 0, price: 0 }, { width: 200, rank: 0, price: 1 }, { width: 220, rank: 1, price: 1 }]) {
+  test(`창 안쪽 폭 ${width}px에서는 글자 원, 순위 번호, 현재가 차례로 빼서 이름 칸이 64px 아래로 줄지 않고 넘치지도 않는다`, async ({ page, scenario }) => {
     serveRankings(scenario);
     openLayout(scenario);
     await open(page);
     await shapeWindow(page, { width });
     await expect(rows(page).first()).toBeVisible();
     await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(width);
-    await expect(rows(page).first().locator("td[data-col]")).toHaveCount(0);
+    await expect(rows(page).first().locator(".symbol-mark")).toHaveCount(0);
+    await expect(rows(page).first().locator(".rk-rank")).toHaveCount(rank);
+    await expect(rows(page).first().locator('[data-col="price"]')).toHaveCount(price);
     await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
     await expect.poll(() => rows(page).first().locator("td.rk-name").evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(64);
   });
@@ -530,23 +532,23 @@ for (const category of RANKING_CATEGORIES) {
       await expect(rows(page)).toHaveCount(30);
       await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(358);
       await expect.poll(() => overflow(page), { message: `${kind} 가로 넘침` }).toBeLessThanOrEqual(0);
-      await expect.poll(() => rows(page).first().locator("td[data-col]").count(), { message: `${kind} 값 열` }).toBeGreaterThan(0);
+      await expect.poll(() => rows(page).first().locator("[data-col]").count(), { message: `${kind} 값 열` }).toBeGreaterThan(0);
     }
   });
 }
 
-test("줄은 32px 한 줄이고 종목코드 글자가 없으며 754px 높이 창에서 17줄 이상 보인다", async ({ page, scenario }) => {
+test("줄은 52px 두 줄이고 종목코드 글자가 없으며 754px 높이 창에서 11종목 이상 보인다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario);
   await open(page);
   await shapeWindow(page, { height: 754 });
   await expect(rows(page).first()).toBeVisible();
   for (const code of ["005930", "000660"]) {
-    expect((await rowOf(page, code).boundingBox())!.height).toBe(32);
+    expect((await rowOf(page, code).boundingBox())!.height).toBe(52);
     expect(await rowOf(page, code).innerText()).not.toMatch(/\d{6}/);
     await expect(rowOf(page, code).locator(".rk-name b")).toHaveAttribute("title", /^(?!.*\d{6})/);
   }
-  await expect.poll(() => visibleRows(page)).toBeGreaterThanOrEqual(17);
+  await expect.poll(() => visibleRows(page)).toBeGreaterThanOrEqual(11);
 });
 
 test("시장을 공용 콤보박스로 바꾸면 저장된 순위 설정이 바뀐다", async ({ page, scenario }) => {
@@ -674,11 +676,11 @@ test("10초 갱신 응답에서 값의 자릿수가 바뀌어도 열의 x 좌표
   await expect(rows(page)).toHaveCount(30);
   await pause();
   const columns = () => rowOf(page, "005930").locator("td").evaluateAll((cells) => cells.map((c) => { const box = c.getBoundingClientRect(); return [box.left, box.right]; }));
-  await expect.poll(async () => (await columns()).length).toBeGreaterThanOrEqual(5);
+  await expect.poll(async () => (await columns()).length).toBe(4);
   const before = await columns();
-  const volume = await rowOf(page, "005930").locator('td[data-col="volume"]').innerText();
+  const amount = await amountOf(page, "005930").innerText();
   await page.clock.runFor(10_000);
-  await expect.poll(() => rowOf(page, "005930").locator('td[data-col="volume"]').innerText()).not.toBe(volume);
+  await expect.poll(() => amountOf(page, "005930").innerText()).not.toBe(amount);
   expect(await columns()).toEqual(before);
 });
 
@@ -735,7 +737,7 @@ test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활
   await expect(rowOf(page, "051910")).toHaveAttribute("aria-current", "true");
 });
 
-test("방향키로 아래위로 이동하면 화면 밖 줄이 스크롤되고 위로 올라갈 때 고정 열 머리 아래로 드러난다", async ({ page, scenario }) => {
+test("방향키로 아래위로 이동하면 화면 밖 줄이 스크롤되고 위로 올라갈 때 목록 위 끝 안으로 드러난다", async ({ page, scenario }) => {
   serveRankings(scenario, { rows: () => rankingRows(40) });
   openLayout(scenario, "a");
   await open(page);
@@ -745,14 +747,13 @@ test("방향키로 아래위로 이동하면 화면 밖 줄이 스크롤되고 �
   const measureActive = () => scroller(page).evaluate((el) => {
     const active = el.querySelector<HTMLElement>("[data-testid=ranking-row][aria-current=true]")!;
     const room = el.getBoundingClientRect();
-    const head = el.querySelector<HTMLElement>("thead")!.getBoundingClientRect();
     const at = active.getBoundingClientRect();
     return {
       code: active.dataset.code,
       scrollTop: el.scrollTop,
       top: at.top,
       bottom: at.bottom,
-      headBottom: head.bottom,
+      roomTop: room.top,
       roomBottom: room.bottom,
     };
   });
@@ -763,7 +764,7 @@ test("방향키로 아래위로 이동하면 화면 밖 줄이 스크롤되고 �
   expect(down.code).toBe("100010");
   expect(down.scrollTop).toBeGreaterThan(0);
   expect(down.bottom).toBeLessThanOrEqual(down.roomBottom + 0.5);
-  expect(down.top).toBeGreaterThanOrEqual(down.headBottom - 0.5);
+  expect(down.top).toBeGreaterThanOrEqual(down.roomTop - 0.5);
 
   await page.keyboard.press("End");
   const atEnd = await measureActive();
@@ -775,7 +776,7 @@ test("방향키로 아래위로 이동하면 화면 밖 줄이 스크롤되고 �
   const up = await measureActive();
   expect(up.code).toBe("100029");
   expect(up.scrollTop).toBeGreaterThan(0);
-  expect(up.top).toBeGreaterThanOrEqual(up.headBottom - 0.5);
+  expect(up.top).toBeGreaterThanOrEqual(up.roomTop - 0.5);
   expect(up.bottom).toBeLessThanOrEqual(up.roomBottom + 0.5);
 });
 

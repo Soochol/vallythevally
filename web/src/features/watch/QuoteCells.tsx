@@ -8,27 +8,31 @@ import {
   formatPercent,
   formatPrice,
   formatSignedMillionWonCompact,
-  formatVolume,
 } from "../../lib/format";
 import { shouldReplay } from "../../lib/motion";
 import { isIndexCode } from "../../lib/symbol";
-import { isMicroWatchColumn, type WatchColumn } from "../../lib/watchlist";
+import { WATCH_COLUMNS, type WatchColumn, type WatchExtraColumn } from "../../lib/watchlist";
 import { useWatchMicro, type WatchMicroEntry } from "../../stores/watchMicro";
-import { DIRECTION_TEXT, RateBadge } from "../list/listRow";
+import { DIRECTION_TEXT, PairCell, SignedText } from "../list/listRow";
 import { useWatchRowLimit } from "../relay-limits/useWatchRowLimit";
 import { useOpeningQuote } from "./useOpeningQuote";
 
-export const quoteCellIds = (base: string, columns: readonly WatchColumn[]) => ({
+export const quoteCellIds = (base: string) => ({
   name: `${base}-name`,
   kvi: `${base}-kvi`,
   nvi: `${base}-nvi`,
   expected: `${base}-expected`,
   limited: `${base}-limited`,
   column: (column: WatchColumn) => `${base}-${column}`,
-  labelledBy: [`${base}-name`, `${base}-kvi`, `${base}-nvi`, ...columns.map((c) => `${base}-${c}`), `${base}-expected`, `${base}-limited`].join(" "),
+  labelledBy: [`${base}-name`, `${base}-kvi`, `${base}-nvi`, ...WATCH_COLUMNS.map((c) => `${base}-${c}`), `${base}-expected`, `${base}-limited`].join(" "),
 });
 
-function cellText(column: WatchColumn, quote: Quote | undefined, micro: WatchMicroEntry, isIndex: boolean): string | null {
+const tradedValueText = (quote: Quote | undefined): string | null =>
+  quote?.tradedMillionWon !== undefined && Number.isFinite(quote.tradedMillionWon) ? formatMillionWonCompact(quote.tradedMillionWon) : null;
+
+type ShownCell = Exclude<WatchColumn, "volume" | "tradedValue">;
+
+function cellText(column: ShownCell, quote: Quote | undefined, micro: WatchMicroEntry, isIndex: boolean): string | null {
   switch (column) {
     case "price":
       return quote && Number.isFinite(quote.price) ? formatPrice(quote.price, isIndex) : null;
@@ -36,10 +40,6 @@ function cellText(column: WatchColumn, quote: Quote | undefined, micro: WatchMic
       return quote && Number.isFinite(quote.change) ? formatChange(quote.change, isIndex) : null;
     case "changeRate":
       return quote && Number.isFinite(quote.changeRate) ? formatPercent(quote.changeRate) : null;
-    case "tradedValue":
-      return quote?.tradedMillionWon !== undefined && Number.isFinite(quote.tradedMillionWon) ? formatMillionWonCompact(quote.tradedMillionWon) : null;
-    case "volume":
-      return quote && Number.isFinite(quote.volume) ? formatVolume(quote.volume) : null;
     case "program":
       return micro.programNetMillionWon !== undefined && Number.isFinite(micro.programNetMillionWon) ? formatSignedMillionWonCompact(micro.programNetMillionWon) : null;
     case "whale":
@@ -71,70 +71,67 @@ function useTickFlash(code: SymbolCode, price: number | undefined) {
   return element;
 }
 
-const PRICE_COLUMNS: ReadonlySet<WatchColumn> = new Set(["price", "change", "changeRate"]);
-
 const MISSING = <span aria-hidden="true">—</span>;
+
+type QuoteCellIds = ReturnType<typeof quoteCellIds>;
+
+export function TradedValueText({ code, ids }: { code: SymbolCode; ids: QuoteCellIds }) {
+  const { quote } = useWatchRowLimit(code);
+  const value = tradedValueText(quote);
+  return <span id={ids.column("tradedValue")} data-cell="tradedValue">{value ?? MISSING}</span>;
+}
 
 interface QuoteCellsProps {
   code: SymbolCode;
-  columns: readonly WatchColumn[];
-  ids: ReturnType<typeof quoteCellIds>;
+  columns: readonly WatchExtraColumn[];
+  withChange: boolean;
+  ids: QuoteCellIds;
 }
 
-export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
+export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) {
   const { quote, limited, label: limitedLabel } = useWatchRowLimit(code);
   const priced = useOpeningQuote(code, quote);
-  const needsMicro = columns.some(isMicroWatchColumn);
-  const micro = useWatchMicro(code, needsMicro);
+  const micro = useWatchMicro(code, columns.length > 0);
   const isIndex = isIndexCode(code);
   const isExpected = priced?.source === "expected";
   const rowDirection = priced ? direction(priced.change) : "flat";
-  const directionOnPrice = !limited && !columns.includes("changeRate") && !columns.includes("change");
   const priceTick = useTickFlash(code, priced?.price);
+  const change = cellText("change", priced, micro, isIndex);
+  const changeRate = cellText("changeRate", priced, micro, isIndex);
 
   return (
     <>
       {columns.map((column) => {
-        const value = cellText(column, PRICE_COLUMNS.has(column) ? priced : quote, micro, isIndex);
-        if (column === "price")
-          return (
-            <span key={column} ref={priceTick} data-cell={column} className="tick-flash flex min-w-0 flex-col items-end justify-center text-row font-[500] leading-none">
-              <span className={`whitespace-nowrap text-right ${directionOnPrice ? DIRECTION_TEXT[rowDirection] : limited ? "text-text-2" : "text-text-price"}`}>
-                <span id={ids.column(column)}>{value ?? MISSING}</span>
-                {isExpected && <span aria-hidden="true" title="예상체결가">*</span>}
-              </span>
-            </span>
-          );
-        if (column === "changeRate")
-          return value === null ? (
-            <span key={column} data-cell={column} className="text-right text-row-sub text-text-3"><span id={ids.column(column)}>{MISSING}</span></span>
-          ) : (
-            <RateBadge key={column} cell={column} id={ids.column(column)} direction={rowDirection}>{value}</RateBadge>
-          );
-        if (column === "change")
-          return (
-            <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${value === null ? "text-text-3" : `font-[500] ${DIRECTION_TEXT[rowDirection]}`}`}>
-              <span id={ids.column(column)}>{value ?? MISSING}</span>
-            </span>
-          );
-        if (column === "program" || column === "whale") {
-          const raw = column === "program" ? micro.programNetMillionWon : micro.whaleNetMillionWon;
-          const tone = raw === undefined ? "text-text-3" : `font-[500] ${DIRECTION_TEXT[direction(raw)]}`;
-          return (
-            <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${tone}`}>
-              <span id={ids.column(column)}>{value ?? MISSING}</span>
-            </span>
-          );
-        }
+        const raw = column === "program" ? micro.programNetMillionWon : micro.whaleNetMillionWon;
+        const tone = raw === undefined ? "text-text-3" : `font-[500] ${DIRECTION_TEXT[direction(raw)]}`;
         return (
-          <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${value === null ? "text-text-3" : "text-text-2"}`}>
-            <span id={ids.column(column)}>{value ?? MISSING}</span>
+          <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${tone}`}>
+            <span id={ids.column(column)}>{cellText(column, quote, micro, isIndex) ?? MISSING}</span>
           </span>
         );
       })}
+      <PairCell
+        align="end"
+        top={(
+          <span ref={priceTick} data-cell="price" className="tick-flash whitespace-nowrap text-row font-[500]">
+            <span className={limited ? "text-text-2" : "text-text"}>
+              <span id={ids.column("price")}>{cellText("price", priced, micro, isIndex) ?? MISSING}</span>
+              {isExpected && <span aria-hidden="true" title="예상체결가">*</span>}
+            </span>
+          </span>
+        )}
+        bottom={changeRate === null ? (
+          <span data-cell="changeRate"><span id={ids.column("changeRate")}>{MISSING}</span></span>
+        ) : (
+          <>
+            {withChange && change !== null && <SignedText id={ids.column("change")} cell="change" direction={rowDirection}>{change}</SignedText>}
+            <SignedText id={ids.column("changeRate")} cell="changeRate" direction={rowDirection}>{changeRate}</SignedText>
+          </>
+        )}
+      />
       <span id={ids.expected} className="sr-only">{isExpected ? "예상체결" : ""}</span>
       <span id={ids.limited} className="sr-only">{limited ? limitedLabel : ""}</span>
-      {limited && columns.length > 0 && <span aria-hidden="true" title={limitedLabel} className="absolute right-1 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-warning" />}
+      {limited && <span aria-hidden="true" title={limitedLabel} className="absolute right-1 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-warning" />}
     </>
   );
 }

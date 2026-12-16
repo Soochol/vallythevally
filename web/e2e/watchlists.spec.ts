@@ -54,9 +54,8 @@ test("목록 셋, 목록마다의 순서, 고른 열이 새로고침 뒤에도 �
   await createList(page, "빈 목록");
 
   await openListMenu(page);
-  await menu(page).getByRole("menuitemcheckbox", { name: "거래량" }).click();
-  await menu(page).getByRole("menuitemcheckbox", { name: "등락률" }).click();
-  await expect(menu(page).getByRole("menuitemcheckbox", { name: "거래량" })).toHaveAttribute("aria-checked", "true");
+  await menu(page).getByRole("menuitemcheckbox", { name: "프로그램" }).click();
+  await expect(menu(page).getByRole("menuitemcheckbox", { name: "프로그램" })).toHaveAttribute("aria-checked", "true");
   const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
   await page.keyboard.press("Escape");
   await uiSaved;
@@ -67,9 +66,10 @@ test("목록 셋, 목록마다의 순서, 고른 열이 새로고침 뒤에도 �
     await expect(panel(page).getByText("빈 목록에 종목이 없습니다")).toBeVisible();
     await openListMenu(page);
     await expect(menu(page).getByRole("menuitemradio")).toHaveText(["기본2", "반도체2", "빈 목록0", "1열", "2열", "3열", "4열", "자동"]);
-    await expect(menu(page).getByRole("menuitemcheckbox", { checked: true })).toHaveText(["현재가", "거래량"]);
+    await expect(menu(page).getByRole("menuitemcheckbox", { checked: true })).toHaveText(["프로그램"]);
     await page.keyboard.press("Escape");
-    await expect(panel(page).locator('div[aria-hidden="true"]').filter({ hasText: /^종목/ }).locator("span")).toHaveText(["종목", "현재가", "거래량"]);
+    await panel(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "400px"; });
+    await expect(panel(page).locator("[data-list-head] > span")).toHaveText(["", "종목", "프로그램", "현재가"]);
 
     await switchTo(page, "기본");
     await expect.poll(() => codes(page)).toEqual(["086520", "005930"]);
@@ -145,7 +145,7 @@ test("휴대폰에서 목록이 20개여도 옮기기·복사 메뉴의 모든 �
   }
 });
 
-test("값 열을 모두 꺼도 패널의 기본 폭을 유지하고 종목 이름이 보인다", async ({ scenario, page }) => {
+test("값 열을 켰다 꺼도 패널의 기본 폭을 유지하고 종목 이름이 보인다", async ({ scenario, page }) => {
   await seed(scenario, [{ id: "L0", name: "기본", symbols: ["005930"] }]);
   await page.goto("/?symbol=005930");
   const stock = panel(page).locator('li[data-code="005930"]');
@@ -153,8 +153,10 @@ test("값 열을 모두 꺼도 패널의 기본 폭을 유지하고 종목 이�
   const before = (await panel(page).boundingBox())!.width;
 
   await openListMenu(page);
-  await menu(page).getByRole("menuitemcheckbox", { name: "현재가", exact: true }).click();
-  await menu(page).getByRole("menuitemcheckbox", { name: "등락률", exact: true }).click();
+  const program = menu(page).getByRole("menuitemcheckbox", { name: /^프로그램/ });
+  await program.click();
+  await expect(program).toHaveAttribute("aria-checked", "true");
+  await program.click();
   await expect(menu(page).getByRole("menuitemcheckbox", { checked: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
@@ -164,7 +166,7 @@ test("값 열을 모두 꺼도 패널의 기본 폭을 유지하고 종목 이�
   await expect(panel(page).getByRole("region", { name: "종목 정보" })).toHaveCount(0);
 });
 
-test("열 설정 팝오버로 프리셋·순서 변경과 수급(프로그램·고래) 열 표시를 바꾼다", async ({ scenario, page }) => {
+test("열 설정 팝오버에서 켠 수급(프로그램·고래) 열은 켠 순서와 상관없이 정해진 순서로 보인다", async ({ scenario, page }) => {
   await seed(scenario, [{ id: "L0", name: "기본", symbols: ["005930"] }]);
   scenario.on("/api/watch/micro", () => ({
     body: { state: "ready", rows: [{ symbol: "005930", programNetMillionWon: 350, whaleNetMillionWon: -120 }] },
@@ -175,15 +177,14 @@ test("열 설정 팝오버로 프리셋·순서 변경과 수급(프로그램·�
   await panel(page).getByRole("button", { name: "관심종목 열 설정" }).click();
   const dialog = page.getByRole("dialog", { name: "관심종목 열 설정" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "수급 모니터링" }).click();
-  await expect(panel(page).locator('div[aria-hidden="true"]').filter({ hasText: /^종목/ }).locator("span")).toHaveText(["종목", "현재가", "등락률", "프로그램", "고래"]);
+  await dialog.getByRole("checkbox", { name: "고래" }).click();
+  const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
+  await dialog.getByRole("checkbox", { name: "프로그램" }).click();
+  await expect(panel(page).locator("[data-list-head] > span")).toHaveText(["", "종목", "프로그램", "고래", "현재가"]);
   const stock = panel(page).locator('li[data-code="005930"]');
   await expect(stock.locator('[data-cell="program"]')).toHaveText("+3.5억");
   await expect(stock.locator('[data-cell="whale"]')).toHaveText("−1.2억");
 
-  await dialog.getByRole("button", { name: "프로그램 위로" }).click();
-  const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
   await page.keyboard.press("Escape");
   await uiSaved;
-  await expect(panel(page).locator('div[aria-hidden="true"]').filter({ hasText: /^종목/ }).locator("span")).toHaveText(["종목", "현재가", "프로그램", "등락률", "고래"]);
 });
