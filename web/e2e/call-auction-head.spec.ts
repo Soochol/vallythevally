@@ -4,6 +4,7 @@ import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY, type Density } from "../src/persist/density";
+import { chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 
@@ -63,7 +64,7 @@ async function openOrderAndBook(page: Page, scenario: Scenario, extra?: { replay
     scenario.reply((url) => url.pathname === "/api/bars", {
       body: { symbol: CODE, venue: "combined", period: "5m", bars, current: null, nextBefore: at(8, 25), seq: null },
     });
-    scenario.reply("/api/book-replay/access", { body: { available: true } });
+    seedBookReplay(scenario, CODE, [day]);
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: day });
   }
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -295,7 +296,7 @@ test.describe("정규장 VI 발동 점프 0과 함정 접근성", () => {
 test.describe("동시호가 중 복기 잠금 우선순위", () => {
   test.use({ clockStart: "20261118085500" });
 
-  test("동시호가 중 복기를 켜면 잠금 배너 한 줄만 보이고 사다리 세로 위치는 유지된다", async ({ page, scenario }) => {
+  test("동시호가 중 복기를 켜면 수량 줄 자리에 잠금 줄만 들어서고 동시호가 줄과 사다리 세로 위치는 유지된다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario, { replay: true });
 
@@ -303,23 +304,24 @@ test.describe("동시호가 중 복기 잠금 우선순위", () => {
     const auctionTop = orderWin.getByTestId("order-auction-top");
     await expect(auctionTop).toBeVisible();
     const headBefore = (await auctionTop.boundingBox())!;
+    const quantityBefore = (await orderWin.getByTestId("order-quantity-row").boundingBox())!;
     const rowBefore = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
 
-    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true }).click();
+    await chartReplayToggle(page).click();
 
-    const banner = orderWin.getByTestId("order-replay-banner");
-    await expect(banner).toBeVisible();
-    await expect(orderWin.getByTestId("order-auction-top")).toHaveCount(0);
-    await expect(orderWin.getByTestId("order-colhead")).toHaveCount(0);
-    const chip = banner.getByTestId("order-replay-auction-chip");
-    await expect(chip).toBeVisible();
-    await expect(chip).toContainText("장전동시");
-    await expect(chip.locator(".od-xbar-timer")).toHaveText(/\d{2}:\d{2}/);
+    const lock = orderWin.getByTestId("order-replay-lock");
+    await expect(lock).toBeVisible();
+    await expect(orderWin.getByTestId("order-quantity-row")).toHaveCount(0);
+    await expect(orderWin.getByTestId("order-replay-auction-chip")).toHaveCount(0);
+    await expect(auctionTop).toBeVisible();
 
-    const bannerBox = (await banner.boundingBox())!;
+    const lockBox = (await lock.boundingBox())!;
+    const headAfter = (await auctionTop.boundingBox())!;
     const rowAfter = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
-    expect(Math.abs(bannerBox.y - headBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(bannerBox.height - headBefore.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lockBox.y - quantityBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lockBox.height - quantityBefore.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(headAfter.y - headBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(headAfter.height - headBefore.height)).toBeLessThanOrEqual(1);
     expect(Math.abs(rowAfter.y - rowBefore.y)).toBeLessThanOrEqual(1);
 
     for (const width of [480, 410, 360, 320, 272]) {
@@ -327,7 +329,7 @@ test.describe("동시호가 중 복기 잠금 우선순위", () => {
         const group = document.querySelector('[data-testid="order-window"]')?.closest<HTMLElement>("[data-canvas-window]");
         if (group) group.style.width = `${w}px`;
       }, width);
-      await assertSlotNoOverflowOrOverlap(banner);
+      await assertSlotNoOverflowOrOverlap(lock);
     }
   });
 });

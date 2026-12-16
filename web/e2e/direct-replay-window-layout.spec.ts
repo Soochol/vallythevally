@@ -3,6 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
+import { chartReplayToggle } from "./book-replay-seed";
 import { expect, type Scenario } from "./harness";
 import { CODE, openOrder, openOrderWindow, ordersOn, SETTINGS, test, tradingApi, win } from "./order-window";
 
@@ -29,7 +30,7 @@ const DAY: BookReplayDay = {
   trades: [[540, 32_410, 70_200, -15], [540, 32_420, 70_300, 25]],
 };
 const MAX_SHIFT_PX = 1;
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
+const replayToggle = chartReplayToggle;
 const book = (page: Page) => page.getByTestId("book-window");
 
 async function pointAt(page: Page, time: number) {
