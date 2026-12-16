@@ -3,14 +3,16 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
+import { chartReplayBar, chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 import { cell, expect, pickDesktopVenue, pollSaved, type Scenario } from "./harness";
-import { cellAt, center, chipAt, CODE, commandOf, dragChip, holdOrderIntent, holdOrderWrite, openOrder, openOrderWindow, ordersOn, SETTINGS, status, test, tradingApi, win, writesTo, type Api } from "./order-window";
+import { cellAt, chipAt, CODE, commandOf, holdOrderIntent, holdOrderWrite, openOrder, openOrderWindow, ordersOn, SETTINGS, status, test, tradingApi, win, writesTo, type Api } from "./order-window";
 
 test.use({ clockStart: "20261123140000" });
 
 const MIDNIGHT = Date.parse("2026-11-23T00:00:00+09:00") / 1000;
 const at = (hour: number, minute: number) => MIDNIGHT + hour * 3600 + minute * 60;
 const LOCK_TEXT = "호가 복기를 해제해야 주문이 들어갑니다";
+const UNLOCK_LABEL = "실시간 복귀";
 
 const BARS: Bar[] = Array.from({ length: 30 }, (_, i) => ({ t: at(8, 30 + i * 5), o: 70_000, h: 70_300, l: 69_800, c: 70_100, v: 1_000 }));
 
@@ -32,8 +34,9 @@ const DAY: BookReplayDay = {
   trades: [[540, 32_410, 70_200, -15], [540, 32_420, 70_300, 25]],
 };
 
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
-const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
+const replayToggle = chartReplayToggle;
+const exploreToolbar = chartReplayBar;
+const lockRow = (page: Page) => win(page).getByTestId("order-replay-lock");
 
 async function openReady(page: Page, scenario: Scenario, options?: { orderable?: { amount: number; cashAmount: number }; replayOn?: boolean }): Promise<Api> {
   await page.addInitScript(installChartProbe);
@@ -41,7 +44,7 @@ async function openReady(page: Page, scenario: Scenario, options?: { orderable?:
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 12)]);
   if (options?.orderable) api.orderable = options.orderable;
   scenario.reply((url) => url.pathname === "/api/bars", { body: { symbol: CODE, venue: "combined", period: "5m", bars: BARS, current: null, nextBefore: at(8, 25), seq: null } });
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedBookReplay(scenario, CODE, [DAY]);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: DAY });
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, (windows) =>
     windows.map((window) => (window.kind === "chart" ? { ...window, period: "5m" as const, chartSettings: { ...SETTINGS, visibleBars: 40 } } : window)));
@@ -73,48 +76,44 @@ async function hoverAfterLastBar(page: Page): Promise<void> {
   await page.mouse.move(pos.x, pos.y);
 }
 
-test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 세로 높이를 늘리지 않고 헤더 줄에 잠금을 보이며 외곽선 강조가 없다", async ({ page, scenario }) => {
+test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 수량 줄 자리에 잠금 줄을 보이고 높이를 늘리지 않으며 외곽선 강조가 없다", async ({ page, scenario }) => {
   const api = await openReady(page, scenario, { replayOn: false });
-  const slot = win(page).getByTestId("order-status-slot");
-  const banner = win(page).getByTestId("order-replay-banner");
+  const quantityBefore = (await win(page).getByTestId("order-quantity-row").boundingBox())!;
   const ladderBefore = (await win(page).getByTestId("order-ladder").boundingBox())!;
-  const colheadBefore = (await win(page).getByTestId("order-colhead").boundingBox())!;
 
   await replayToggle(page).click();
 
   await expect(win(page)).toHaveAttribute("data-replay-locked", "");
   await expect(win(page)).not.toHaveAttribute("data-writable", "");
-  await expect(banner).toBeVisible();
-  await expect(win(page).getByTestId("order-colhead")).toHaveCount(0);
-  await expect(banner).toContainText("호가 복기 중 · 주문 잠금");
-  await expect(banner.getByTestId("order-replay-unlock")).toHaveText("호가 복기 해제");
+  await expect(lockRow(page)).toBeVisible();
+  await expect(win(page).getByTestId("order-quantity-row")).toHaveCount(0);
+  await expect(lockRow(page)).toContainText("복기 중 · 주문 잠금");
+  await expect(lockRow(page).getByTestId("order-replay-exit")).toHaveText(UNLOCK_LABEL);
+  const lockBox = (await lockRow(page).boundingBox())!;
   const ladderAfterOn = (await win(page).getByTestId("order-ladder").boundingBox())!;
-  const bannerBox = (await banner.boundingBox())!;
+  expect(Math.abs(lockBox.y - quantityBefore.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(lockBox.height - quantityBefore.height)).toBeLessThanOrEqual(1);
   expect(Math.abs(ladderAfterOn.y - ladderBefore.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(ladderAfterOn.height - ladderBefore.height)).toBeLessThanOrEqual(1);
-  expect(Math.abs(bannerBox.y - colheadBefore.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(bannerBox.height - colheadBefore.height)).toBeLessThanOrEqual(1);
   expect(await win(page).evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
   expect(await win(page).locator(".od-ladder-wrap").evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
-  await expect(slot.getByTestId("replay-strip")).toContainText("실시간 · 차트를 가리키면 그 시각 호가");
-  await expect(slot.getByTestId("replay-strip")).toContainText("주문 잠금");
   await expect(cellAt(page, "buy", 70_000)).toHaveAttribute("data-disabled", "");
 
   await pointAt(page, at(9, 0));
   await expect(win(page)).toHaveAttribute("data-replay", "past");
   expect(await win(page).evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
   expect(await win(page).locator(".od-ladder-wrap").evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
-  await expect(slot.getByTestId("replay-strip")).toContainText("수집 호가 · 11/23 09:04:59");
-  await expect(slot.getByTestId("replay-strip")).toContainText("주문 잠금");
+  await expect(win(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
+  await expect(lockRow(page)).toBeVisible();
   const ladderDuring = (await win(page).getByTestId("order-ladder").boundingBox())!;
   expect(Math.abs(ladderDuring.y - ladderBefore.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(ladderDuring.height - ladderBefore.height)).toBeLessThanOrEqual(1);
   await expect(win(page).getByTestId("order-total-ask")).toHaveText("1,234");
   await expect(win(page).getByTestId("order-total-bid")).toHaveText("2,345");
+  await expect(win(page).getByTestId("footer-ratio")).toHaveText("매도/매수 0.53");
   await expect(win(page).getByTestId("order-symbol-price")).toHaveCount(0);
   await expect(win(page).locator(".mw-lr[data-current] .mw-px-num")).toHaveText("70,300");
   await expect(win(page).getByTestId("ladder-trade")).toHaveCount(2);
-  await expect(win(page).getByTestId("ladder-info-card")).toHaveCount(0);
 
   await cellAt(page, "sell", 70_500).hover();
   await expect(win(page)).toHaveAttribute("data-replay", "past");
@@ -124,15 +123,16 @@ test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 세로 
   await expect(status(page)).toContainText(LOCK_TEXT);
   await cellAt(page, "buy", 70_100).dblclick();
   await expect(cellAt(page, "buy", 70_000)).toHaveAttribute("data-disabled", "");
-  await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 70_200)));
+  await expect(chipAt(page, "buy", 70_000)).toHaveCount(0);
   expect(api.writes).toEqual([]);
 
   await exploreToolbar(page).getByTestId("explore-replay-exit").click();
   await expect(win(page)).not.toHaveAttribute("data-replay");
   await expect(win(page)).not.toHaveAttribute("data-replay-locked");
   await expect(win(page)).toHaveAttribute("data-writable", "");
-  await expect(banner).toHaveCount(0);
-  await expect(win(page).getByTestId("replay-strip")).toHaveCount(0);
+  await expect(lockRow(page)).toHaveCount(0);
+  await expect(win(page).getByTestId("order-quantity-row")).toBeVisible();
+  await expect(win(page).getByTestId("replay-head-time")).toHaveCount(0);
   await expect(status(page)).toHaveCount(0);
   await expect(win(page).getByTestId("order-total-ask")).toHaveText("1,000");
   await cellAt(page, "buy", 70_100).dblclick();
@@ -149,32 +149,16 @@ test("호가 복기 ON 직후 차트를 가리키기 전에도 신규·정정·�
   await expect(cellAt(page, "buy", 70_100).getByTestId("order-preview")).toHaveCount(0);
   await cellAt(page, "buy", 70_100).dblclick();
   await expect(status(page)).toContainText(LOCK_TEXT);
-  await expect(status(page).getByTestId("order-status-action")).toHaveText("호가 복기 해제");
+  await expect(status(page).getByTestId("order-status-action")).toHaveText(UNLOCK_LABEL);
 
-  await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 70_200)));
-  await dragChip(page, chipAt(page, "buy", 70_000), await center(win(page).getByTestId("order-account")));
+  await expect(chipAt(page, "buy", 70_000)).toHaveCount(0);
+  await expect(win(page).locator('[data-testid="order-chip"]')).toHaveCount(0);
   await expect(win(page)).not.toHaveAttribute("data-replay");
 
-  await chipAt(page, "buy", 70_000).click({ button: "right" });
-  const chipMenu = page.getByRole("menu", { name: "주문 목록" });
-  await expect(chipMenu.getByRole("menuitem").nth(0)).toBeDisabled();
-  await expect(chipMenu.getByRole("menuitem").nth(1)).toBeDisabled();
-  await page.keyboard.press("Escape");
-
-  const totalBuy = win(page).getByTestId("order-total-buy");
-  expect(await totalBuy.evaluate((el) => getComputedStyle(el).cursor)).not.toBe("grab");
+  await expect(win(page).getByTestId("order-total-buy")).toHaveCount(0);
+  await expect(win(page).getByTestId("order-total-sell")).toHaveCount(0);
   await status(page).getByRole("button", { name: "닫기" }).click();
   await expect(status(page)).toHaveCount(0);
-  await dragChip(page, totalBuy, await center(win(page).getByTestId("order-account")));
-  await expect(status(page)).toContainText(LOCK_TEXT);
-
-  await totalBuy.click();
-  const totalMenu = page.getByRole("menu", { name: "매수 접수 주문" });
-  const totalRow = totalMenu.getByTestId("order-list-row");
-  await expect(totalRow.getByRole("menuitem", { name: "취소" })).toBeDisabled();
-  await expect(totalMenu.getByRole("menuitem", { name: "매수 모두 취소" })).toBeDisabled();
-  await dragChip(page, totalRow, await center(cellAt(page, "buy", 70_200)));
-  await page.keyboard.press("Escape");
 
   await win(page).getByTestId("account-tab-open").click();
   const openRow = page.getByTestId("account-open-order");
@@ -194,21 +178,19 @@ test("마지막 봉 오른쪽 빈 영역에서 실시간 호가를 보는 동안
 
   await cellAt(page, "buy", 70_100).dblclick();
   await expect(status(page)).toContainText(LOCK_TEXT);
-  await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 70_200)));
-  await chipAt(page, "buy", 70_000).click({ button: "right" });
-  const chipMenu = page.getByRole("menu", { name: "주문 목록" });
-  await expect(chipMenu.getByRole("menuitem").nth(0)).toBeDisabled();
-  await expect(chipMenu.getByRole("menuitem").nth(1)).toBeDisabled();
+  await expect(win(page).locator('[data-testid="order-chip"]')).toHaveCount(0);
+  await win(page).getByTestId("account-tab-open").click();
+  await expect(page.getByTestId("account-open-order").getByRole("button", { name: "취소" })).toBeDisabled();
   await expect(win(page)).not.toHaveAttribute("data-replay");
   expect(api.writes).toEqual([]);
 });
 
-test("잠금 배너와 상태 막대의 원클릭 호가 복기 해제 버튼으로 해제하면 즉시 주문이 들어간다", async ({ page, scenario }) => {
+test("잠금 줄과 상태 막대의 원클릭 실시간 복귀 버튼으로 해제하면 즉시 주문이 들어간다", async ({ page, scenario }) => {
   const api = await openReady(page, scenario);
 
-  await win(page).getByTestId("order-replay-unlock").click();
+  await lockRow(page).getByTestId("order-replay-exit").click();
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
-  await expect(win(page).getByTestId("order-replay-banner")).toHaveCount(0);
+  await expect(lockRow(page)).toHaveCount(0);
   await expect(win(page)).toHaveAttribute("data-writable", "");
   await cellAt(page, "buy", 70_100).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
@@ -221,7 +203,7 @@ test("잠금 배너와 상태 막대의 원클릭 호가 복기 해제 버튼으
 
   await status(page).getByTestId("order-status-action").click();
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
-  await expect(win(page).getByTestId("order-replay-banner")).toHaveCount(0);
+  await expect(lockRow(page)).toHaveCount(0);
   await expect(status(page)).toHaveCount(0);
 
   await cellAt(page, "sell", 70_200).dblclick();
@@ -229,30 +211,30 @@ test("잠금 배너와 상태 막대의 원클릭 호가 복기 해제 버튼으
   expect(writesTo(api, "place")[1]!.body).toMatchObject({ side: "sell", price: 70_200, quantity: 10 });
 });
 
-test("과거 호가를 보는 동안 미체결 합계 목록의 정정 드래그와 취소는 모두 차단된다", async ({ page, scenario }) => {
+test("과거 호가를 보는 동안 미체결 칩과 합계 칩은 그려지지 않고 계좌 목록 취소는 막힌다", async ({ page, scenario }) => {
   const api = await openReady(page, scenario);
   await pointAt(page, at(9, 0));
   await expect(win(page)).toHaveAttribute("data-replay", "past");
 
-  await win(page).getByTestId("order-total-buy").click();
-  const menu = page.getByRole("menu", { name: "매수 접수 주문" });
-  const row = menu.getByTestId("order-list-row");
-  await expect(row).toHaveCount(1);
-  await expect(row.getByRole("menuitem", { name: "취소" })).toBeDisabled();
-  await expect(menu.getByRole("menuitem", { name: "매수 모두 취소" })).toBeDisabled();
-  await dragChip(page, row, await center(cellAt(page, "buy", 70_200)));
-  await expect(win(page)).toHaveAttribute("data-replay", "past");
-  await expect(status(page)).toContainText(LOCK_TEXT);
+  await expect(win(page).locator('[data-testid="order-chip"]')).toHaveCount(0);
+  await expect(win(page).getByTestId("order-total-buy")).toHaveCount(0);
+  await expect(win(page).getByTestId("order-total-sell")).toHaveCount(0);
+  await win(page).getByTestId("account-tab-open").click();
+  const openRow = page.getByTestId("account-open-order");
+  await expect(openRow).toHaveCount(1);
+  await expect(openRow.getByRole("button", { name: "취소" })).toBeDisabled();
+  await expect(openRow.getByRole("button", { name: "취소" })).toHaveAttribute("title", LOCK_TEXT);
   expect(api.writes).toEqual([]);
 });
 
-test("수집 호가가 없는 봉이면 호가주문창 사다리를 비우고 인라인 해제 배너를 유지한다", async ({ page, scenario }) => {
+test("수집 호가가 없는 봉이면 호가주문창 사다리를 비우고 열 머리에 끊김 시각을 보이며 잠금 줄을 유지한다", async ({ page, scenario }) => {
   const api = await openReady(page, scenario);
   await pointAt(page, at(9, 25));
   await expect(win(page)).toHaveAttribute("data-replay", "none");
-  await expect(win(page).getByTestId("order-replay-banner")).toBeVisible();
-  await expect(win(page).getByTestId("order-replay-unlock")).toBeVisible();
-  await expect(win(page).getByTestId("replay-strip")).toHaveText("수집이 끊긴 시각입니다");
+  await expect(lockRow(page)).toBeVisible();
+  await expect(lockRow(page).getByTestId("order-replay-exit")).toBeVisible();
+  await expect(win(page).getByTestId("replay-head-time")).toHaveAttribute("data-gap", "");
+  await expect(win(page).getByTestId("replay-gap-range")).toHaveText("09:21 ~ 09:30");
   await expect(win(page).getByTestId("price-ladder")).toHaveCount(0);
   await expect(win(page).getByTestId("order-total-ask")).toHaveText("-");
   await expect(win(page).getByTestId("order-total-bid")).toHaveText("-");
@@ -270,8 +252,7 @@ test.describe("호가 복기 주문 추가", () => {
     await expect(win(page).getByTestId("order-ladder")).toHaveAttribute("data-explorer", "");
 
     await replayToggle(page).click();
-    await expect(win(page).getByTestId("order-replay-banner")).toBeVisible();
-    await expect(explorer).toHaveCount(0);
+    await expect(lockRow(page)).toBeVisible();
 
     await pointAt(page, at(9, 0));
     await expect(win(page)).toHaveAttribute("data-replay", "past");
@@ -284,20 +265,12 @@ test.describe("호가 복기 주문 추가", () => {
     await expect(win(page).getByTestId("order-ladder")).toHaveAttribute("data-explorer", "");
   });
 
-  test("과거 호가 동안 사다리 우클릭 취소와 계좌 미체결 목록 취소가 모두 비활성이다", async ({ page, scenario }) => {
+  test("과거 호가 동안 사다리 칩은 그려지지 않고 계좌 미체결 목록 취소가 비활성이다", async ({ page, scenario }) => {
     const api = await openReady(page, scenario);
     await pointAt(page, at(9, 0));
     await expect(win(page)).toHaveAttribute("data-replay", "past");
 
-    await chipAt(page, "buy", 70_000).click({ button: "right" });
-    const menu = page.getByRole("menu", { name: "주문 목록" });
-    await expect(menu).toBeVisible();
-    const items = menu.getByRole("menuitem");
-    await expect(items).toHaveCount(2);
-    await expect(items.nth(0)).toBeDisabled();
-    await expect(items.nth(1)).toBeDisabled();
-    await page.keyboard.press("Escape");
-
+    await expect(chipAt(page, "buy", 70_000)).toHaveCount(0);
     await win(page).getByTestId("account-tab-open").click();
     const openPanel = page.getByTestId("account-open-order");
     await expect(openPanel).toHaveCount(1);
@@ -338,7 +311,7 @@ test.describe("호가 복기 주문 추가", () => {
     await expect(status(page)).toContainText(LOCK_TEXT);
     expect(api.writes).toEqual([]);
 
-    await win(page).getByTestId("order-replay-unlock").click();
+    await lockRow(page).getByTestId("order-replay-exit").click();
     await cellAt(page, "buy", 70_100).dblclick();
     await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
     const undoButton = status(page).getByRole("button", { name: "되돌리기" });
@@ -371,9 +344,10 @@ test.describe("호가 복기 주문 추가", () => {
     expect(placePosts()).toBe(2);
   });
 
-  test("새로고침 뒤에도 호가 복기가 켜져 있으면 접근 확인 전부터 차트 미가리킴까지 주문이 잠긴다", async ({ page, scenario }) => {
+  test("새로고침하면 호가 복기와 주문 잠금이 꺼지고 접근 확인 전에도 주문이 정상으로 들어간다", async ({ page, scenario }) => {
     const api = await openReady(page, scenario);
-    await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>).bookReplay).toBe(true);
+    await expect(win(page)).toHaveAttribute("data-replay-locked", "");
+    expect(scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>).not.toMatchObject({ bookReplay: true });
 
     const heldAccess = scenario.hold("/api/book-replay/access");
     await page.reload();
@@ -381,42 +355,38 @@ test.describe("호가 복기 주문 추가", () => {
     await expect(cellAt(page, "buy", 70_100)).toBeVisible();
     await heldAccess.received;
 
-    await expect(win(page)).toHaveAttribute("data-replay-locked", "");
-    await expect(win(page).getByTestId("order-replay-banner")).toBeVisible();
-    await expect(cellAt(page, "buy", 70_100)).toHaveAttribute("data-disabled", "");
-    await cellAt(page, "buy", 70_100).dblclick();
-    await expect(status(page)).toContainText(LOCK_TEXT);
-    expect(api.writes).toEqual([]);
+    await expect(win(page)).not.toHaveAttribute("data-replay-locked");
+    await expect(win(page)).toHaveAttribute("data-writable", "");
+    await expect(lockRow(page)).toHaveCount(0);
+    await expect(win(page).getByTestId("order-quantity-row")).toBeVisible();
 
     heldAccess.reply({ body: { available: true } });
-    await expect(exploreToolbar(page)).toBeVisible();
-    await expect(win(page)).toHaveAttribute("data-replay-locked", "");
+    await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(exploreToolbar(page)).toHaveCount(0);
+    await expect(win(page)).not.toHaveAttribute("data-replay-locked");
     await cellAt(page, "buy", 70_100).dblclick();
-    expect(api.writes).toEqual([]);
+    await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   });
 
-  test("앱 거래소가 KRX일 때 복기 막대 오른쪽에 통합과 주문 잠금이 나란히 보인다", async ({ page, scenario }) => {
-    await openReady(page, scenario);
+  test("거래소를 바꾸면 호가 복기와 주문 잠금이 꺼지고 다시 켜면 통합 표시와 함께 잠긴다", async ({ page, scenario }) => {
+    const api = await openReady(page, scenario);
+    await expect(win(page)).toHaveAttribute("data-replay-locked", "");
     await pickDesktopVenue(page, "KRX");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
+    await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(win(page)).not.toHaveAttribute("data-replay-locked");
+    await expect(lockRow(page)).toHaveCount(0);
+
+    await replayToggle(page).click();
+    await expect(win(page)).toHaveAttribute("data-replay-locked", "");
     await pointAt(page, at(9, 0));
     await expect(win(page)).toHaveAttribute("data-replay", "past");
-    const strip = win(page).getByTestId("replay-strip");
-    const venue = win(page).getByTestId("replay-venue");
-    const lock = strip.locator(".od-replay-lock");
-    await expect(venue).toHaveText("통합");
-    await expect(lock).toHaveText("주문 잠금");
-
-    const stripBox = await strip.boundingBox();
-    const venueBox = await venue.boundingBox();
-    const lockBox = await lock.boundingBox();
-    expect(stripBox).not.toBeNull();
-    expect(venueBox).not.toBeNull();
-    expect(lockBox).not.toBeNull();
-    expect(lockBox!.x).toBeGreaterThanOrEqual(venueBox!.x + venueBox!.width);
-    expect(lockBox!.x - (venueBox!.x + venueBox!.width)).toBeLessThan(20);
-    expect(stripBox!.x + stripBox!.width - (lockBox!.x + lockBox!.width)).toBeLessThan(24);
+    await expect(win(page).getByTestId("replay-venue")).toHaveText("통합");
+    await expect(lockRow(page)).toBeVisible();
+    await cellAt(page, "buy", 70_100).dblclick();
+    await expect(status(page)).toContainText(LOCK_TEXT);
+    expect(api.writes).toEqual([]);
   });
 
   test("과거일 봉 호가 복기에서 호가주문창 가격 색상과 등락률이 해당 날짜 기준가로 적용된다", async ({ page, scenario }) => {
@@ -453,7 +423,7 @@ test.describe("호가 복기 주문 추가", () => {
     scenario.reply((url) => url.pathname === "/api/bars", {
       body: { symbol: CODE, venue: "combined", period: "5m", bars: prevBars, current: null, nextBefore: prevAt(8, 25), seq: null },
     });
-    scenario.reply("/api/book-replay/access", { body: { available: true } });
+    seedBookReplay(scenario, CODE, [prevDay]);
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay` && url.searchParams.get("date") === "20261122", {
       body: prevDay,
     });
@@ -471,29 +441,24 @@ test.describe("호가 복기 주문 추가", () => {
 test.describe("장전 동시호가 중 호가 복기 잠금", () => {
   test.use({ clockStart: "20261123084800" });
 
-  test("동시호가 활성 상태에서 호가 복기를 켜면 잠금 배너 1줄에 동시호가 칩이 보이고 평시 colhead와 자리·높이가 같다", async ({ page, scenario }) => {
+  test("동시호가 활성 상태에서 호가 복기를 켜면 수량 줄 자리에 잠금 줄이 같은 높이로 들어서고 동시호가 줄은 사라진다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openReady(page, scenario, { replayOn: false });
-    const colheadBefore = (await win(page).getByTestId("order-colhead").boundingBox())!;
+    const quantityBefore = (await win(page).getByTestId("order-quantity-row").boundingBox())!;
 
     await page.clock.fastForward(155_000);
     await expect(win(page).getByTestId("order-auction-top")).toBeVisible();
 
     await replayToggle(page).click();
 
-    const banner = win(page).getByTestId("order-replay-banner");
-    const chip = banner.getByTestId("order-replay-auction-chip");
-    await expect(banner).toBeVisible();
-    await expect(win(page).getByTestId("order-colhead")).toHaveCount(0);
+    await expect(lockRow(page)).toBeVisible();
+    await expect(win(page).getByTestId("order-replay-auction-chip")).toHaveCount(0);
+    await pointAt(page, at(9, 0));
+    await expect(win(page)).toHaveAttribute("data-replay", "none");
     await expect(win(page).getByTestId("order-auction-top")).toHaveCount(0);
-    await expect(chip).toBeVisible();
-    await expect(chip).toContainText("장전동시");
-    await expect(chip.locator(".od-xbar-timer")).toHaveText(/\d{2}:\d{2}/);
-    await expect(banner.locator(".od-replay-banner-text")).toHaveAttribute("data-short", "복기 잠금");
-    await expect(banner.getByTestId("order-replay-unlock")).toHaveAttribute("data-short", "해제");
 
-    const bannerBox = (await banner.boundingBox())!;
-    expect(Math.abs(bannerBox.y - colheadBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(bannerBox.height - colheadBefore.height)).toBeLessThanOrEqual(1);
+    const lockBox = (await lockRow(page).boundingBox())!;
+    expect(Math.abs(lockBox.y - quantityBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lockBox.height - quantityBefore.height)).toBeLessThanOrEqual(1);
   });
 });
