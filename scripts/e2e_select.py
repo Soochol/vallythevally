@@ -67,6 +67,7 @@ FEATURE_SPEC_PREFIXES = {
     "ranking": ("win-ranking",),
     "relay-limits": ("relay-limits",),
     "replay-core": ("book-replay", "tick-replay", "workspace-tick-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window"),
+    "replay-fills": ("direct-replay-my-fills",),
     "screen-dialog": ("screener", "sentence-conditions"),
     "screener": ("screener", "feedback-screener", "sentence-conditions"),
     "search": ("search", "inline-symbol-input"),

@@ -851,6 +851,17 @@ class E2ESelectorTests(unittest.TestCase):
                 for spec in group_specs:
                     self.assertIn(spec, picked["specs"])
 
+    def test_select_changed_maps_replay_fills_sources_to_the_my_fills_spec(self):
+        spec = "e2e/direct-replay-my-fills.spec.ts"
+        (self.root / "web" / spec).write_text("", encoding="utf-8")
+        for changed_path in (
+            "web/src/features/replay-fills/useReplayFills.ts",
+            "web/src/features/replay-fills/FillMark.tsx",
+        ):
+            with self.subTest(changed_path):
+                picked = e2e_select.select_changed_e2e_specs(self.root, changed=[changed_path])
+                self.assertEqual(picked["specs"], [spec])
+
     def test_select_quick_maps_grid_phone_ui_ui_gateway_engine_wasm_and_expands_broad_helper(self):
         extra = (
             "e2e/chart-readability.spec.ts",
