@@ -21,6 +21,7 @@ export interface LadderSlots {
 
 export interface LadderRowSlots {
   readonly infoCard?: (rowCount: number) => ReactNode;
+  readonly infoLineCount?: number;
   readonly bottomLeft?: (rowCount: number) => ReactNode;
 }
 
@@ -251,8 +252,9 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
   const repeated = fills === null ? null : repeatedPrices(rows);
   const lineFills = fills === null ? null : rows.map((row) => ({ buy: fillQuantityAt(fills, "buy", row, repeated), sell: fillQuantityAt(fills, "sell", row, repeated) }));
   const boxWidths = lineFills === null || !rowSlots?.bottomLeft ? null : fillMarkWidths(lineFills.slice(boxStart).map((line) => line.sell));
-  const cardWidths = lineFills === null || !rowSlots?.infoCard ? null : fillMarkWidths(lineFills.slice(0, cardRows).map((line) => line.buy));
-  const zoneOf = (index: number): FillZone | null => (lineFills === null ? null : rowSlots?.bottomLeft && index >= boxStart ? "box" : rowSlots?.infoCard && index < cardRows ? "card" : null);
+  const cardLines = rowSlots?.infoCard ? Math.min(cardRows, rowSlots.infoLineCount ?? cardRows) : 0;
+  const cardWidths = lineFills === null ? null : fillMarkWidths(lineFills.slice(0, cardLines).map((line) => line.buy));
+  const zoneOf = (index: number): FillZone | null => (lineFills === null ? null : rowSlots?.bottomLeft && index >= boxStart ? "box" : index < cardLines ? "card" : null);
   const gutterStyle = boxWidths === null && cardWidths === null ? undefined : zoneWidthStyle(boxWidths, cardWidths);
   const fillNote = fills?.note ?? null;
   const fixedLine = (kind: LimitKind, row: LadderRow) => (

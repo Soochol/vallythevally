@@ -171,6 +171,8 @@ describe("10호가창 체결 표시", () => {
     const html = markup(ladderFillsOf([fill("sell", 70_000, 7), fill("buy", 70_600, 12_345)], "fill", "stock"), slots);
     expect(html.match(/data-fill-zone="box"/g)).toHaveLength(10);
     expect(html.match(/data-fill-zone="card"/g)).toHaveLength(10);
+    const withFourLines = markup(ladderFillsOf([fill("sell", 70_000, 7), fill("buy", 70_600, 12_345)], "fill", "stock"), { ...slots, infoLineCount: 4 });
+    expect(withFourLines.match(/data-fill-zone="card"/g)).toHaveLength(4);
     expect(html).toMatch(/class="mw-ladder"[^>]*style="[^"]*--fill-box-full:calc\([^"]*--fill-box-short:calc\([^"]*--fill-card-full:calc\([^"]*--fill-card-short:calc\(/);
     expect(markup(ladderFillsOf([fill("sell", 70_000, 7)], "fill", "stock"))).not.toContain("data-fill-zone");
   });

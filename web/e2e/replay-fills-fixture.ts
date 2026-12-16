@@ -46,6 +46,20 @@ export const rowPlan = (width: number): Plan => {
   return { windows: [chartWindow(CHART, GROUP_B), book!, order!], rows, rects: canvasGrid(rows).rects, viewport: { width, height: 900 } };
 };
 
+const NARROW_VIEWPORT = { width: 2000, height: 900 };
+const NARROW_CANVAS_WIDTH = 1878;
+const WINDOW_BORDERS = 2;
+
+export const narrowPlan = (bookWidth: number): Plan => {
+  const [book] = groupWindows(GROUP_B, "b");
+  return {
+    windows: [chartWindow(CHART, GROUP_B), book!],
+    rows: [[CHART, book!.id]],
+    rects: { [CHART]: { x: 0, y: 0, w: 0.5, h: 1 }, [book!.id]: { x: 0.6, y: 0, w: (bookWidth + WINDOW_BORDERS) / NARROW_CANVAS_WIDTH, h: 1 } },
+    viewport: NARROW_VIEWPORT,
+  };
+};
+
 export const HOLDING_PLAN: Plan = (() => {
   const [book, order] = groupWindows(GROUP_B, "b");
   const rows = [[CHART, book!.id], [order!.id]];

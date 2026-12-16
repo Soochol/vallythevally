@@ -381,7 +381,7 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .bk-ladder .mw-ladder {
   --fill-em:var(--mw-card-fs, var(--fs-xs));
   --fill-solo:calc(var(--fill-em) * 1.4);
-  --fill-box-room:max(var(--fill-solo), min(max(var(--fill-box-short, 0px), min(var(--fill-box-full, 0px), calc(100% - var(--fill-em) * 7.3))), calc(100% - var(--fill-em) * 5.1)));
+  --fill-box-room:max(var(--fill-solo), min(max(var(--fill-box-short, 0px), min(var(--fill-box-full, 0px), calc(100% - var(--fill-em) * 7.3))), calc(100% - var(--fill-em) * 4)));
   --fill-card-room:max(var(--fill-solo), min(max(var(--fill-card-short, 0px), min(var(--fill-card-full, 0px), calc(100% - var(--fill-em) * 10))), calc(100% - var(--fill-em) * 6.4)));
 }
 .bk-ladder .mw-lr[data-fill-zone=box] .fill-mark[data-side=sell] { max-width:var(--fill-box-room); }

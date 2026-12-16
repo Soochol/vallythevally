@@ -3,9 +3,10 @@ import { fillDaysAsked } from "./fixtures/journal-direct";
 import {
   atSec, barOf, bookOf, chartRegion, clickTimelineAtSecond, clockOf, CLOCK_START, DATE, frame, GROUP_B, openExplore, orderOf, playOf, pointAtBar, saveShot, secOfDay, secondOf,
 } from "./group-replay-fixture";
+import { judgeFillMarks } from "./fill-mark-judgement";
 import { expect } from "./harness";
 import { accountData, holdExecutionDay, ordersOn, otherAccount, SECOND_ACCOUNT, test } from "./order-window";
-import { BOUGHT_TODAY, CHART, chartMarksOf, dotSecondsOf, hynix, openFills, HOLDING_PLAN, rowPlan, type Shown, seekTick, shownIn, TODAY, WIDE_CHART } from "./replay-fills-fixture";
+import { BOUGHT_TODAY, CHART, chartMarksOf, dotSecondsOf, hynix, narrowPlan, openFills, HOLDING_PLAN, rowPlan, type Shown, seekTick, shownIn, TODAY, WIDE_CHART } from "./replay-fills-fixture";
 
 test.use({ clockStart: CLOCK_START });
 
@@ -131,7 +132,7 @@ test("호가 복기의 평단가 점은 그 시각의 평단가 줄에 찍히고
   await expect(order.getByTestId("ladder-mark")).toHaveCount(0);
   await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("-");
   await expect(order.getByTestId("summary-then-badge")).toHaveText("당시");
-  await expect.poll(() => order.getByTestId("ladder-fill").evaluateAll((marks) => marks.map((mark) => (mark as HTMLElement).innerText.replace(/\s+/g, " ")))).toEqual(["매도 6", "매도 4", "매수 5", "매수 5"]);
+  await expect.poll(() => order.getByTestId("ladder-fill").evaluateAll((marks) => marks.map((mark) => mark.textContent))).toEqual(["매도 6", "매도 4", "매수 5", "매수 5"]);
 
   await order.getByTestId("order-replay-exit").click();
   await expect(order.getByTestId("summary-then-badge")).toHaveCount(0);
@@ -294,21 +295,6 @@ const layoutOf = (root: Locator): Promise<Layout> =>
 const shiftBetween = (before: Layout, after: Layout): number =>
   before.rows.length !== after.rows.length ? Number.POSITIVE_INFINITY : Math.max(0, ...before.rows.map((top, i) => Math.abs(top - after.rows[i]!)), Math.abs(before.head - after.head), Math.abs(before.footer - after.footer));
 
-const overlapsOf = (root: Locator) =>
-  root.evaluate((el) => {
-    const marks = [...el.querySelectorAll('[data-testid="ladder-fill"]')];
-    const covered = [...el.querySelectorAll(".mw-qty-value, .mw-trade-price")];
-    const hits: string[] = [];
-    for (const mark of marks) {
-      const a = mark.getBoundingClientRect();
-      for (const other of covered) {
-        const b = other.getBoundingClientRect();
-        if (b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) hits.push(`${mark.getAttribute("data-side")} ${mark.getAttribute("data-price")} / ${other.className} ${other.textContent}`);
-      }
-    }
-    return { marks: marks.length, covered: covered.length, hits };
-  });
-
 for (const width of [1600, 1280]) {
   test(`${width}px 폭에서 체결 표시를 켜고 꺼도 호가 줄이 1px 넘게 움직이지 않고 표시가 잔량 숫자와 체결 목록 가격을 가리지 않는다`, async ({ page, scenario }) => {
     const held = holdExecutionDay(scenario, DATE);
@@ -325,14 +311,33 @@ for (const width of [1600, 1280]) {
     for (const root of Object.values(roots)) await expect.poll(() => shownIn(root)).toHaveLength(4);
     for (const name of ["book", "order"] as const) {
       const shift = shiftBetween(without[name], await layoutOf(roots[name]));
-      const { marks, covered, hits } = await overlapsOf(roots[name]);
-      console.log(`${width}px ${name}: 표시 ${marks}개, 표시 유무 최대 줄 이동 ${shift}px, 잔량·체결 가격 ${covered}개와 겹침 ${hits.length}건`);
+      const judged = await roots[name].evaluate(judgeFillMarks);
+      console.log(`${width}px ${name}: 표시 ${judged.marks}개, 표시 유무 최대 줄 이동 ${shift}px, 잔량·가격·체결 목록 글자 ${judged.obstacles}개와 겹침 ${judged.overlaps.length}건`);
       expect(shift).toBeLessThanOrEqual(1);
-      expect(marks).toBe(4);
-      expect(covered).toBeGreaterThan(0);
-      expect(hits).toEqual([]);
+      expect(judged.obstacles).toBeGreaterThan(0);
+      expect(judged).toMatchObject({ marks: 4, hidden: [], partial: [], overlaps: [] });
     }
     await expect(roots.order.getByTestId("ladder-fill").first()).toContainText("매");
     await saveShot(page, `replay-my-fills-8-${width}`);
+  });
+}
+
+const FILLED_EVERY_ROW = Array.from({ length: 20 }, (_, row) => 189_400 + row * 100).flatMap((price, row) => [
+  hynix(String(1001 + row * 2).padStart(7, "0"), "buy", 120, price, "090110"),
+  hynix(String(1002 + row * 2).padStart(7, "0"), "sell", 120, price, "090110"),
+]);
+
+for (const { width, quantityHidden } of [{ width: 320, quantityHidden: 4 }, { width: 240, quantityHidden: 0 }]) {
+  test(`${width}px 10호가창에서도 체결 표시가 숨지 않고 다른 숫자와 겹치지 않으며 정보 카드와 겹치는 줄만 수량을 줄인다`, async ({ page, scenario }) => {
+    await openFills(page, scenario, { plan: narrowPlan(width), history: { [TODAY]: BOUGHT_TODAY, [DATE]: FILLED_EVERY_ROW } });
+    await openExplore(page, CHART);
+    await pointMinute(page, 9, 6);
+    const book = bookOf(page, "book-b");
+    await expect(book.getByTestId("ladder-fill")).toHaveCount(40);
+    expect(Math.round((await book.boundingBox())!.width)).toBe(width);
+    const judged = await book.evaluate(judgeFillMarks);
+    console.log(`${width}px 10호가창: ${JSON.stringify(judged)}`);
+    expect(judged).toMatchObject({ marks: 40, solo: quantityHidden, hidden: [], partial: [], overlaps: [], clippedValues: [] });
+    await saveShot(page, `replay-my-fills-9-${width}`);
   });
 }

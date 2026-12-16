@@ -73,6 +73,7 @@ function draw(primitive: Primitive) {
     lineTo: (x: number, y: number) => path.push({ x, y }),
     closePath: () => {},
     fill: () => arrows.push({ x: path[0]!.x, apex: path[0]!.y, base: path[1]!.y, color: context.fillStyle }),
+    strokeText: () => undefined,
     fillText: (text: string, x: number, y: number) => texts.push({ text, x, y, baseline: context.textBaseline, color: context.fillStyle }),
   };
   const target = { useMediaCoordinateSpace: (run: (scope: unknown) => void) => run({ context, mediaSize: { width: 600, height: 400 } }) };

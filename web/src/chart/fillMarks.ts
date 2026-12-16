@@ -31,6 +31,7 @@ const ARROW_HEIGHT = 6;
 const ARROW_GAP = 4;
 const TEXT_GAP = 2;
 const TEXT_MARGIN = 3;
+const TEXT_HALO_WIDTH = 3;
 
 export function barSeconds(period: Period): number | null {
   return isMinutePeriod(period) ? Number.parseInt(period, 10) * 60 : null;
@@ -114,6 +115,7 @@ interface Placed {
 interface Palette {
   readonly buy: string;
   readonly sell: string;
+  readonly halo: string;
   readonly font: string;
 }
 
@@ -156,6 +158,9 @@ class MarkPrimitive implements ISeriesPrimitive<Time> {
       context.save();
       context.font = palette.font;
       context.textAlign = "center";
+      context.lineJoin = "round";
+      context.lineWidth = TEXT_HALO_WIDTH;
+      context.strokeStyle = palette.halo;
       const widths = placed.map((mark) => context.measureText(mark.text).width);
       const legible = new Array<boolean>(placed.length).fill(true);
       for (const side of ["buy", "sell"] as const) {
@@ -178,7 +183,9 @@ class MarkPrimitive implements ISeriesPrimitive<Time> {
         context.fill();
         if (!legible[index]) return;
         context.textBaseline = mark.side === "buy" ? "top" : "bottom";
-        context.fillText(mark.text, mark.x, base + direction * TEXT_GAP);
+        const textY = base + direction * TEXT_GAP;
+        context.strokeText(mark.text, mark.x, textY);
+        context.fillText(mark.text, mark.x, textY);
       });
       context.restore();
     });
@@ -251,7 +258,7 @@ export class FillMarks implements ChartExtension {
   private paletteNow(): Palette {
     if (this.palette === null) {
       const tokens = readThemeTokens(this.host.el);
-      this.palette = { buy: tokens.up, sell: tokens.down, font: `${tokens.fontSize}px ${tokens.fontFamily}` };
+      this.palette = { buy: tokens.up, sell: tokens.down, halo: tokens.chartBg, font: `${tokens.fontSize}px ${tokens.fontFamily}` };
     }
     return this.palette;
   }
