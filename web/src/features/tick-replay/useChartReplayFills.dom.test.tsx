@@ -18,12 +18,13 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { resetReplayStores } from "../../test/replayFixtures";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import type { FillAccount } from "../replay-fills/useReplayFills";
-import { useChartReplayFills } from "./useChartReplayFills";
+import { ChartReplayFills } from "./ChartReplayFills";
 
 const mocks = vi.hoisted(() => ({
   fills: [] as readonly ReplayFill[],
   clock: "fill" as FillClock,
   dayFills: vi.fn(),
+  orderAccount: vi.fn(),
   account: { ref: "acct-1" as string | null, broker: "kiwoom" as "kiwoom" | "kis" },
 }));
 
@@ -36,7 +37,10 @@ vi.mock("../replay-fills/useReplayFills", () => ({
 }));
 
 vi.mock("../order/useOrderAccount", () => ({
-  useOrderAccount: () => ({ accounts: [], current: { ref: mocks.account.ref, broker: mocks.account.broker }, fallback: "none" }),
+  useOrderAccount: () => {
+    mocks.orderAccount();
+    return { accounts: [], current: { ref: mocks.account.ref, broker: mocks.account.broker }, fallback: "none" };
+  },
 }));
 
 vi.mock("../../chart/fillMarks", async (importOriginal) => ({
@@ -53,8 +57,11 @@ const sec = (hour: number, minute: number, second = 0) => hour * 3600 + minute *
 const fill = (side: "buy" | "sell", quantity: number, secondOfDay: number): ReplayFill => ({ side, quantity, price: 190_200, secondOfDay });
 
 function Harness({ ctl, period }: { readonly ctl: RefObject<ChartController | null>; readonly period: Period }) {
-  useChartReplayFills(ctl, CELL, SYMBOL, period);
-  return <div data-testid="harness" />;
+  return (
+    <div data-testid="harness">
+      <ChartReplayFills ctl={ctl} cellId={CELL} symbol={SYMBOL} period={period} />
+    </div>
+  );
 }
 
 function mount(period: Period = "1m") {
@@ -101,6 +108,7 @@ beforeEach(() => {
   resetReplayStores();
   useReplayStore.getState().open(KEY, CELL, SYMBOL);
   mocks.dayFills.mockClear();
+  mocks.orderAccount.mockClear();
   mocks.fills = [fill("buy", 5, sec(9, 2, 6)), fill("sell", 3, sec(9, 8, 20)), fill("buy", 2, sec(9, 12))];
   mocks.clock = "fill";
   mocks.account = { ref: "acct-1", broker: "kiwoom" };
@@ -120,11 +128,11 @@ afterEach(() => {
 });
 
 describe("차트의 복기 체결 표시", () => {
-  test("복기가 꺼져 있으면 날짜·계좌 없이 불러 이력 조회를 일으키지 않고 확장을 붙이지 않는다", () => {
+  test("복기가 꺼져 있으면 주문 계좌도 체결도 읽지 않고 확장을 붙이지 않는다", () => {
     useReplayStore.getState().close(KEY);
     const { attach } = mount();
-    expect(lastCall()[1]).toBeNull();
-    expect(lastCall()[2]).toBeNull();
+    expect(mocks.orderAccount).not.toHaveBeenCalled();
+    expect(mocks.dayFills).not.toHaveBeenCalled();
     expect(attach).not.toHaveBeenCalled();
   });
 
