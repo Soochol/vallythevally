@@ -90,6 +90,7 @@ const isManualUnknown = (outcome: GatewayOutcome): boolean => outcome.status ===
 export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private running = false;
   private epoch = 0;
+  private accountEpoch = 0;
   private reading: Promise<void> | null = null;
   private rereading = false;
   private readRetry: unknown = null;
@@ -99,6 +100,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private dueSync: unknown = null;
   private readonly flights = new Map<string, Flight<TPort>>();
   private readonly abandoned = new Set<string>();
+  private readonly retiredKeys = new Set<string>();
   private readonly reporter: OrderReporter;
   private orderOrigin: "web" | "app";
 
@@ -170,6 +172,21 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
   }
 
+  resetAccount(): void {
+    this.accountEpoch += 1;
+    for (const key of this.flights.keys()) this.retiredKeys.add(key);
+    for (const key of this.views.keys()) this.retiredKeys.add(key);
+    for (const key of this.engineHeld) this.retiredKeys.add(key);
+    for (const row of this.ledger.snapshot?.open ?? []) this.retiredKeys.add(row.idempotencyKey);
+    this.lock();
+    this.ledger.reset();
+    this.reporter.reset();
+    this.engineHeld.clear();
+    this.abandoned.clear();
+    this.reading = null;
+    this.rereading = false;
+  }
+
   drop(port: TPort): void {
     for (const flight of this.flights.values()) {
       for (let i = flight.waiters.length - 1; i >= 0; i -= 1) if (flight.waiters[i]!.port === port) flight.waiters.splice(i, 1);
@@ -216,47 +233,55 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     else flight.withdrawn = true;
   }
 
-  onEvent(event: EngineOrderEvent): void {
+  onEvent(event: EngineOrderEvent): boolean {
+    if (event.type === "order_outside_engine" || event.type === "account_query_result") return false;
+    if (event.type !== "account" && this.retiredKeys.has(event.key)) return false;
     switch (event.type) {
       case "order_refusal": {
         const flight = this.flights.get(event.key);
         if (flight) flight.text = event.text;
-        return;
+        return true;
       }
       case "order_result":
-        return this.settled(event.key, event.outcome);
+        this.settled(event.key, event.outcome);
+        return true;
       case "order_unresolved":
         this.engineHeld.add(event.key);
-        return this.setView(event.key, "probing");
+        this.setView(event.key, "probing");
+        return true;
       case "order_manual":
         this.engineHeld.add(event.key);
-        return this.setView(event.key, "manual");
+        this.setView(event.key, "manual");
+        return true;
       case "order_diagnostic":
-        return sendDiagnosis(this.deps, { idempotencyKey: event.key, diagnostic: event.diagnostic });
+        sendDiagnosis(this.deps, { idempotencyKey: event.key, diagnostic: event.diagnostic });
+        return true;
       case "order_resolved": {
         const result: OrderAuditResult = event.orderNo === null ? { result: "resolved", by: event.by } : { result: "resolved", orderNo: event.orderNo, by: event.by };
         this.reporter.report(event.key, this.accountOf(event.key, null), result);
-        return this.setView(event.key, event.orderNo === null ? "decided" : "accepted");
+        this.setView(event.key, event.orderNo === null ? "decided" : "accepted");
+        return true;
       }
       case "account":
-        return this.deps.broadcast(event);
-      case "order_outside_engine":
-      case "account_query_result":
-        return;
+        this.deps.broadcast(event);
+        return true;
     }
   }
 
   private async claim(flight: Flight<TPort>, order: SignedOrder): Promise<void> {
-    await this.sendIntent(flight, order);
+    const accountEpoch = this.accountEpoch;
+    await this.sendIntent(flight, order, accountEpoch);
+    if (this.accountEpoch !== accountEpoch) return;
     if (flight.aborted && this.abandoned.delete(flight.key)) this.syncEngine(false);
   }
 
-  private async sendIntent(flight: Flight<TPort>, order: SignedOrder): Promise<void> {
+  private async sendIntent(flight: Flight<TPort>, order: SignedOrder, accountEpoch: number): Promise<void> {
     const { key } = flight;
     this.reporter.flush(flight.accountRef);
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditStart = this.deps.epochNow();
     const verdict = await this.deps.audit.intent({ order, origin: this.orderOrigin });
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
+    if (this.accountEpoch !== accountEpoch) return;
     if (flight.aborted) {
       if (verdict.kind === "recorded" || verdict.kind === "unreachable") this.reporter.report(key, flight.accountRef, NOT_SENT);
       else {

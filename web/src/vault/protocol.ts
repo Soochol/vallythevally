@@ -41,7 +41,7 @@ export type EngineAppCommand =
   | { readonly type: "retry_key"; readonly id: string }
   | { readonly type: "reconnect" };
 
-export type EngineUnavailableReason = "version" | "no_shared_worker" | "other_engine" | "load_failed";
+export type EngineUnavailableReason = "version" | "no_shared_worker" | "other_engine" | "load_failed" | "session_unavailable";
 
 export interface EngineKeyListing {
   readonly id: string;

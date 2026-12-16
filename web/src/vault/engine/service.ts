@@ -3,6 +3,7 @@ import { KeyRoster } from "./keyRoster";
 import { MarketFanout } from "./marketFanout";
 import { MarketQueryDesk } from "./marketQueries";
 import { EngineModuleLoader } from "./moduleLoader";
+import { parseVaultAccountId, type VaultAccountId } from "../config";
 import { type EngineAppCommand, type EnginePlace } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
 import { engineKeySet, setEngineKeyDisabled } from "./keys";
@@ -19,7 +20,9 @@ import {
   type AppPortTarget,
   type ControlPort,
   type PortTarget,
+  type RunningEngine,
   type ServiceDeps,
+  type VaultSignal,
   type WorkerStore,
 } from "./serviceTypes";
 import {
@@ -45,13 +48,12 @@ export class EngineService {
   private auditOrigin: string | null = null;
   private kisBridge: KisBridgeConfig | null = null;
   private orderOrigin: EnginePlace = "web";
-  private storePromise: Promise<WorkerStore> | null = null;
+  private session: { readonly account: VaultAccountId; store: Promise<WorkerStore> | null } | null = null;
   private orderDesk: OrderDesk<PortTarget> | null = null;
   private queryDesk: QueryDesk<PortTarget> | null = null;
   private marketQueryDesk: MarketQueryDesk<AppPortTarget> | null = null;
   private readonly accumulate: AccumulateHostAdapter;
   private readonly loader: EngineModuleLoader;
-  private vaultSubscribed = false;
   private reloadChain: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: ServiceDeps) {
@@ -94,14 +96,22 @@ export class EngineService {
       orderDesk: () => this.orderDesk,
       broadcast: (event) => this.broadcast({ type: "accumulate_event", event }),
       loadState: async () => {
-        const store = await this.openStore();
-        return store.accumulateState ? store.accumulateState() : null;
+        const session = this.session;
+        if (session === null) return null;
+        const store = await this.openStore(session);
+        if (this.session !== session) return null;
+        const state = store.accumulateState ? await store.accumulateState() : null;
+        return this.session === session ? state : null;
       },
       saveState: async (state) => {
-        const store = await this.openStore();
+        const session = this.session;
+        if (session === null) return;
+        const store = await this.openStore(session);
+        if (this.session !== session) return;
         if (store.saveAccumulateState) await store.saveAccumulateState(state);
       },
     });
+    this.deps.onVaultChange?.((signal) => this.handleVaultSignal(signal));
   }
 
   faults(): number {
@@ -119,11 +129,14 @@ export class EngineService {
 
   async receiveControl(control: ControlPort, message: ControlToWorker, appPort?: AppPort): Promise<void> {
     switch (message.type) {
-      case "attach_app":
+      case "attach_app": {
         if (!appPort) return;
+        const account = parseVaultAccountId(message.account);
+        if (account === null) return;
         return this.attachApp(
           control,
           appPort,
+          account,
           message.endpoints,
           message.auditOrigin,
           message.claimFirst === true,
@@ -132,6 +145,7 @@ export class EngineService {
           message.kisBridge,
           message.tabLock,
         );
+      }
       case "shell_bridge":
         return this.applyKisBridge(message.bridge);
       case "module":
@@ -193,12 +207,14 @@ export class EngineService {
 
   reloadKeys(notify = true): Promise<void> {
     const run = this.reloadChain.then(async () => {
+      const session = this.session;
+      const epoch = this.lockEpoch;
       const running = this.loader.running();
-      if (this.locked || !running) return;
-      const store = await this.openStore();
+      if (this.locked || !running || session === null) return;
+      const store = await this.openStore(session);
       const { workerKeys, listing, appOnlyAccounts } = await engineKeySet(store, this.kisBridge !== null);
       const current = this.loader.running();
-      if (this.locked || !current) return;
+      if (this.locked || !current || this.session !== session || this.lockEpoch !== epoch) return;
       const accountEvents = this.roster.applyKeySet(workerKeys, listing, appOnlyAccounts, current);
       this.market.syncWants((command) => {
         this.loader.running()?.command(command);
@@ -213,12 +229,13 @@ export class EngineService {
     return run;
   }
 
-  private openStore(): Promise<WorkerStore> {
-    if (this.storePromise) return this.storePromise;
-    const opening = this.deps.openStore();
-    this.storePromise = opening;
+  private openStore(target: { readonly account: VaultAccountId; store: Promise<WorkerStore> | null } | null = this.session): Promise<WorkerStore> {
+    if (target === null) return Promise.reject(new Error("no active account"));
+    if (target.store !== null) return target.store;
+    const opening = this.deps.openStore(target.account);
+    target.store = opening;
     opening.catch(() => {
-      if (this.storePromise === opening) this.storePromise = null;
+      if (target.store === opening) target.store = null;
     });
     return opening;
   }
@@ -263,6 +280,7 @@ export class EngineService {
   private async attachApp(
     control: ControlPort,
     appPort: AppPort,
+    account: VaultAccountId,
     endpoints: EngineEndpoints,
     auditOrigin: string,
     claimFirst: boolean,
@@ -271,6 +289,12 @@ export class EngineService {
     kisBridge: KisBridgeConfig | undefined,
     tabLock: string | undefined,
   ): Promise<void> {
+    if (this.session !== null && this.session.account !== account) {
+      this.resetAccountSession();
+    }
+    if (this.session === null) {
+      this.session = { account, store: null };
+    }
     this.loader.controls.add(control);
     this.accumulate.offerControl(control);
     this.ensureAppPort(appPort, measure);
@@ -291,10 +315,12 @@ export class EngineService {
 
   private reopen(): Promise<void> {
     const epoch = this.lockEpoch;
+    const session = this.session;
+    if (session === null) return Promise.resolve();
     this.locked = false;
     return this.loader.loadKeys(
       this.reloadKeys(true).then(async () => {
-        if (this.lockEpoch !== epoch || this.locked) return;
+        if (this.lockEpoch !== epoch || this.locked || this.session !== session) return;
         this.readyAccumulateAfter(this.orderDesk?.open(), epoch);
       }),
     );
@@ -336,24 +362,38 @@ export class EngineService {
 
   private async finishLoad(): Promise<void> {
     const lockEpoch = this.lockEpoch;
-    if (!this.vaultSubscribed) {
-      this.vaultSubscribed = true;
-      this.deps.onVaultChange?.((signal) => {
-        if (signal === "lock") this.lock();
-        else void this.reloadKeys();
-      });
-    }
-    if (this.locked) {
+    const session = this.session;
+    if (this.locked || session === null) {
       this.queryDesk?.lock();
       this.marketQueryDesk?.lock();
       this.orderDesk?.lock();
-    } else {
-      await this.loader.loadKeys(this.reloadKeys(false));
+      return;
     }
-    if (this.locked || this.lockEpoch !== lockEpoch) return;
+    await this.loader.loadKeys(this.reloadKeys(false));
+    if (this.locked || this.lockEpoch !== lockEpoch || this.session !== session) return;
     const ledgerRead = this.orderDesk?.open();
     this.loader.readyUnready();
     this.readyAccumulateAfter(ledgerRead, lockEpoch);
+  }
+
+  private handleVaultSignal(signal: VaultSignal): void {
+    switch (signal.type) {
+      case "lock":
+        this.lock();
+        return;
+      case "account":
+        if (signal.account === null || (this.session !== null && this.session.account !== signal.account)) {
+          this.resetAccountSession();
+        }
+        return;
+      case "changed":
+        if (this.session?.account === signal.account) {
+          void this.reloadKeys();
+        } else if (this.session !== null) {
+          this.resetAccountSession();
+        }
+        return;
+    }
   }
 
   private readyAccumulateAfter(ledgerRead: Promise<void> | undefined, lockEpoch: number): void {
@@ -379,9 +419,12 @@ export class EngineService {
     }
     if (command.type === "key_owner") return this.keyOwner(command.id, command.owned);
     if (command.type === "set_key_disabled") {
-      if (this.locked) return;
-      const store = await this.openStore();
+      const session = this.session;
+      if (this.locked || session === null) return;
+      const store = await this.openStore(session);
+      if (this.locked || this.session !== session) return;
       await setEngineKeyDisabled(store, command.id, command.disabled);
+      if (this.locked || this.session !== session) return;
       await this.reloadKeys();
       return;
     }
@@ -395,7 +438,7 @@ export class EngineService {
     this.accumulate.onKeyOwnerChanged(id, owned);
   }
 
-  private lock(): void {
+  private suspendEngine(): RunningEngine | null {
     this.locked = true;
     this.lockEpoch += 1;
     const engine = this.loader.running();
@@ -404,9 +447,26 @@ export class EngineService {
     this.market.clear();
     this.queryDesk?.lock();
     this.marketQueryDesk?.lock();
+    return engine;
+  }
+
+  private lock(): void {
+    this.suspendEngine();
     this.orderDesk?.lock();
     this.accumulate.onLocked();
     this.broadcast({ type: "locked" });
+  }
+
+  private resetAccountSession(): void {
+    const engine = this.suspendEngine();
+    if (engine) engine.command({ type: "sync_orders", orders: [], claimed: [], announce: false });
+    this.orderDesk?.resetAccount();
+    this.accumulate.onAccountReset();
+    this.session = null;
+    this.broadcast({ type: "locked" });
+    for (const port of [...this.appPorts.keys()]) {
+      this.dropApp(port);
+    }
   }
 
   private dropApp(port: AppPort): void {
@@ -437,8 +497,8 @@ export class EngineService {
     if (ORDER_EVENT_TYPES.includes(event.type)) {
       const orderEvent = event as EngineOrderEvent;
       if (this.queryDesk?.onEvent(orderEvent)) return;
-      this.orderDesk?.onEvent(orderEvent);
-      if (orderEvent.type === "order_resolved") {
+      const accepted = this.orderDesk?.onEvent(orderEvent) ?? false;
+      if (accepted && orderEvent.type === "order_resolved") {
         const result = orderEvent.orderNo === null ? { result: "resolved" as const, by: orderEvent.by } : { result: "resolved" as const, orderNo: orderEvent.orderNo, by: orderEvent.by };
         this.accumulate.onOrderEvent({ type: "order_closed", key: orderEvent.key, result });
       }

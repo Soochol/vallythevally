@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
+import { parseVaultAccountId } from "../config";
 import { registerAccumulateHook, resolveAccumulateHook, type AccumulateHost } from "./accumulateHook";
+
+const ACCOUNT_A = parseVaultAccountId("acct-A")!;
 import { parseAppPortMessage, type WorkerToApp } from "./portProtocol";
 import { EngineService, type AppPort, type ControlPort, type RunningEngine, type WorkerStore } from "./service";
 import type { EngineCommandWire, EngineEvent, EngineOrderEvent } from "./types";
@@ -103,6 +106,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
       control,
       {
         type: "attach_app",
+        account: ACCOUNT_A,
         endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
         auditOrigin: "https://tikk.trading",
         place: "app",
@@ -142,6 +146,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
       control,
       {
         type: "attach_app",
+        account: ACCOUNT_A,
         endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
         auditOrigin: "https://tikk.trading",
         place: "app",
@@ -204,13 +209,13 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
 
     await service.receiveControl(
       controlA,
-      { type: "attach_app", endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" }, auditOrigin: "https://tikk.trading", place: "app" },
+      { type: "attach_app", account: ACCOUNT_A, endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" }, auditOrigin: "https://tikk.trading", place: "app" },
       appPortA,
     );
     await service.receiveControl(controlA, { type: "module", bytes: new ArrayBuffer(4) });
     await service.receiveControl(
       controlB,
-      { type: "attach_app", endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" }, auditOrigin: "https://tikk.trading", place: "app" },
+      { type: "attach_app", account: ACCOUNT_A, endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" }, auditOrigin: "https://tikk.trading", place: "app" },
       appPortB,
     );
     await settle();
@@ -264,6 +269,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
       control,
       {
         type: "attach_app",
+        account: ACCOUNT_A,
         endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
         auditOrigin: "https://tikk.trading",
         claimFirst: true,
@@ -328,6 +334,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
       control,
       {
         type: "attach_app",
+        account: ACCOUNT_A,
         endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
         auditOrigin: "https://tikk.trading",
         claimFirst: true,
@@ -357,6 +364,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
       control,
       {
         type: "attach_app",
+        account: ACCOUNT_A,
         endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
         auditOrigin: "https://tikk.trading",
         claimFirst: true,

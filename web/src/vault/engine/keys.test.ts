@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { toBase64url } from "../bytes";
 import { keyFingerprint, type StoredKey } from "../store";
-import { connectsDirect, engineKeySet, setEngineKeyDisabled, vaultChangeOf } from "./keys";
+import { connectsDirect, engineKeySet, parseVaultBroadcast, setEngineKeyDisabled } from "./keys";
 
 const kiwoom: StoredKey = { broker: "kiwoom", label: "키움 1", appKey: "SYNTH-APPKEY-1", appSecret: "SYNTH-SECRET-1" };
 const kiwoomTwo: StoredKey = { broker: "kiwoom", label: "키움 2", appKey: "SYNTH-APPKEY-2", appSecret: "SYNTH-SECRET-2" };
@@ -48,10 +48,17 @@ describe("엔진에 먹일 키", () => {
     expect(store.saved()).toEqual([]);
   });
 
-  test("다른 탭의 금고 바뀜 신호는 저장과 삭제를 구별하고 잠금 신호는 키 바뀜으로 읽지 않는다", () => {
-    expect(vaultChangeOf("key_saved")).toBe("key_saved");
-    expect(vaultChangeOf("key_removed")).toBe("key_removed");
-    expect(vaultChangeOf("lock")).toBeNull();
-    expect(vaultChangeOf("changed")).toBeNull();
+  test("다른 탭의 금고 방송 메시지를 종류별로 파싱하고 깨진 모양은 버린다", () => {
+    expect(parseVaultBroadcast({ type: "changed", reason: "key_saved", account: "acct-A" })).toEqual({ type: "changed", reason: "key_saved", account: "acct-A" });
+    expect(parseVaultBroadcast({ type: "changed", reason: "key_removed", account: "acct-A" })).toEqual({ type: "changed", reason: "key_removed", account: "acct-A" });
+    expect(parseVaultBroadcast({ type: "account", account: "acct-B" })).toEqual({ type: "account", account: "acct-B" });
+    expect(parseVaultBroadcast({ type: "account", account: null })).toEqual({ type: "account", account: null });
+    expect(parseVaultBroadcast({ type: "lock" })).toEqual({ type: "lock" });
+    expect(parseVaultBroadcast({ type: "changed", reason: "key_saved", account: "" })).toBeNull();
+    expect(parseVaultBroadcast({ type: "changed", reason: "other", account: "acct-A" })).toBeNull();
+    expect(parseVaultBroadcast({ type: "account", account: "  " })).toBeNull();
+    expect(parseVaultBroadcast("key_saved")).toBeNull();
+    expect(parseVaultBroadcast("lock")).toBeNull();
+    expect(parseVaultBroadcast(null)).toBeNull();
   });
 });

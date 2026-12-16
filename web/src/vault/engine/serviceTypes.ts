@@ -1,10 +1,11 @@
 import type { PersistedAccumulateState } from "../../accumulate-engine/persistedState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
+import type { VaultAccountId } from "../config";
 import type { VaultFailure } from "../protocol";
 import type { BatcherDeps, BatcherTiming } from "./batcher";
 import type { AccumulateHookFactory } from "./accumulateHook";
 import type { EngineEndpoints } from "./endpoints";
-import type { EngineKeySource } from "./keys";
+import type { EngineKeySource, VaultBroadcastMessage } from "./keys";
 import type { KisBridgeConfig } from "./kisBridge";
 import type { MarketQueryTarget } from "./marketQueries";
 import type { ModuleRelay } from "./moduleRelay";
@@ -42,7 +43,7 @@ export interface EngineStartHooks {
   readonly kisBridge?: KisBridgeConfig | null;
 }
 
-export type VaultSignal = "changed" | "lock";
+export type VaultSignal = VaultBroadcastMessage;
 
 export interface ServiceDeps extends BatcherDeps {
   readonly epochNow?: () => number;
@@ -55,7 +56,7 @@ export interface ServiceDeps extends BatcherDeps {
     onMarket: (batch: Uint8Array, timing?: BatcherTiming) => void,
     hooks: EngineStartHooks,
   ) => Promise<RunningEngine>;
-  readonly openStore: () => Promise<WorkerStore>;
+  readonly openStore: (account: VaultAccountId) => Promise<WorkerStore>;
   readonly createAudit: (auditOrigin: string) => OrderAudit;
   readonly checkPublicIp?: () => Promise<string | null>;
   readonly watchTab?: (lockName: string, onGone: () => void) => () => void;

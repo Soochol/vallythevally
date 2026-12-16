@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { parseCommand, ENGINE_VERSION } from "../protocol";
+import { parseVaultAccountId } from "../config";
 import { EngineHost } from "./host";
 import { engineKeySet } from "./keys";
 import {
@@ -290,6 +291,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
       control,
       {
         type: "attach_app",
+        account: parseVaultAccountId("acct-A")!,
         endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
         auditOrigin: "https://tikk.trading",
         place: "app",

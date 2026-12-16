@@ -35,6 +35,7 @@ export class OrderReporter {
   private readonly delivered = new Map<string, string>();
   private retryTimer: unknown = null;
   private retryDelayMs = REPORT_RETRY_FIRST_MS;
+  private epoch = 0;
 
   constructor(private readonly deps: OrderReporterDeps) {}
 
@@ -63,6 +64,15 @@ export class OrderReporter {
     this.retryTimer = null;
   }
 
+  reset(): void {
+    this.epoch += 1;
+    this.stop();
+    this.waiting.clear();
+    this.flying.clear();
+    this.delivered.clear();
+    this.retryDelayMs = REPORT_RETRY_FIRST_MS;
+  }
+
   private remember(key: string, text: string): void {
     this.delivered.delete(key);
     this.delivered.set(key, text);
@@ -76,9 +86,11 @@ export class OrderReporter {
     const report = this.waiting.get(key);
     if (report === undefined) return undefined;
     this.waiting.delete(key);
+    const epoch = this.epoch;
     let failed = false;
     const run = (async () => {
       const verdict = await this.deps.audit.result({ idempotencyKey: key, result: report.result });
+      if (this.epoch !== epoch) return;
       if (verdict.kind === "retry" || verdict.kind === "resign") {
         failed = true;
         if (!this.waiting.has(key)) this.waiting.set(key, report);
@@ -91,6 +103,7 @@ export class OrderReporter {
       if (newer !== undefined && newer.text === report.text) this.waiting.delete(key);
       this.deps.ended(key, verdict);
     })().finally(() => {
+      if (this.epoch !== epoch) return;
       this.flying.delete(key);
       const next = this.waiting.get(key);
       return next !== undefined && !(failed && next === report) ? this.send(key) : undefined;
