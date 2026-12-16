@@ -25,8 +25,8 @@ export function seedBookReplay(scenario: Scenario, code: string, days: readonly 
     (url) => url.pathname === `/api/symbols/${code}/book-replay/meta`,
     (request) => {
       const date = new URL(request.url()).searchParams.get("date");
-      const day = days.find((candidate) => candidate.date === date) ?? days[days.length - 1];
-      return { body: day === undefined ? replayMetaOf({ symbol: code, date: date ?? "", coverage: "day_not_collected", previousClose: null, covered: [], books: [], trades: [] }) : replayMetaOf(day) };
+      const day = days.find((candidate) => candidate.date === date);
+      return { body: replayMetaOf(day ?? { symbol: code, date: date ?? "", coverage: "day_not_collected", previousClose: null, covered: [], books: [], trades: [] }) };
     },
   );
 }
