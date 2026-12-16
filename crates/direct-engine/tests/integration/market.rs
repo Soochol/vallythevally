@@ -1,5 +1,6 @@
 use contract::Broker;
 use contract::SymbolCode;
+use contract::feed::FeedVenue;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
 use contract::gateway::{BrokerAccountNo, BrokerSessionState};
 use contract::ingest::MarketData;
@@ -215,6 +216,27 @@ fn a_real_frame_of_a_wanted_symbol_becomes_one_market_event_and_others_make_none
     assert!(events(&rig.frame(1, &trade_frame("000660", 130_000))).is_empty());
     rig.want(&[]);
     assert!(events(&rig.frame(1, &trade_frame("005930", 71_200))).is_empty(), "해지한 종목의 글은 버린다");
+}
+
+#[test]
+fn one_combined_book_registration_gives_the_book_of_every_venue() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    let registrations = rig.want(&[5930]);
+    let book_items: Vec<String> = market_sends(&registrations, 1).iter().flat_map(registered).filter(|(kind, _)| kind == "0D").map(|(_, item)| item).collect();
+    assert_eq!(book_items, ["005930_AL"]);
+    let values = serde_json::json!({"21": "093001", "41": "+71100", "61": "30", "6044": "20", "6066": "10", "51": "-71000", "71": "7", "6054": "3", "6076": "4", "121": "30", "125": "7", "6064": "20", "6065": "3", "6086": "10", "6087": "4"});
+    let outputs = rig.frame(1, &serde_json::json!({"trnm": "REAL", "data": [{"type": "0D", "item": "005930_AL", "values": values}]}).to_string());
+    let books: Vec<(FeedVenue, u64)> = events(&outputs)
+        .into_iter()
+        .filter_map(|event| if let EngineEvent::Market { data, .. } = event { Some(data) } else { None })
+        .flatten()
+        .map(|data| match data {
+            MarketData::Book { venue, state, .. } => (*venue, state.total_ask_quantity),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(books, [(FeedVenue::Combined, 30), (FeedVenue::Krx, 20), (FeedVenue::Nxt, 10)]);
 }
 
 #[test]

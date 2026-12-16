@@ -10,7 +10,7 @@ use crate::secret::Secret;
 use crate::wire::{AccountFill, AccountKind, WireError, WsControl, signed, stock_price, unsigned};
 
 use super::{
-    AccountEvent, AfterHoursTotals, BOOK_DEPTH, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, Exchange, ExpectedQuote, ExpectedTrade, RealItem, RealProgramTrade, RealTick, RealType,
+    AccountEvent, AfterHoursTotals, BOOK_DEPTH, BookFrame, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, Exchange, ExpectedQuote, ExpectedTrade, RealItem, RealProgramTrade, RealTick, RealType,
     Registrations, TradeSide, VI_REAL_TYPE, ViAlert, ViDirection, ViMarket, WsFrame, kiwoom_stock_code,
 };
 
@@ -183,7 +183,7 @@ pub fn parse_real_fields(kind: &str, item: &str, values: &dyn FidText) -> Result
             let change_centi = signed(field("11")?)?.checked_mul(100).ok_or_else(|| WireError(format!("0H {item}: 전일대비가 너무 큽니다")))?;
             Ok(RealItem::Expected(ExpectedQuote { symbol, hhmmss: hhmmss(field("20")?)?, price, change_centi, expected_qty: Volume(unsigned(field("13")?)?) }))
         }
-        "0D" => parse_book(item, values).map(|book| RealItem::Book(Box::new(book))),
+        "0D" => parse_book(item, values).map(|frame| RealItem::Book(Box::new(frame))),
         "0w" => parse_program(item, values).map(RealItem::Program),
         "0F" => parse_broker(item, values).map(RealItem::Broker),
         "0E" => parse_after_hours(item, values).map(RealItem::AfterHours),
@@ -244,7 +244,67 @@ fn book_expected(values: &dyn FidText) -> Option<ExpectedTrade> {
     read(291, 292).or_else(|| read(23, 24))
 }
 
-fn parse_book(item: &str, values: &dyn FidText) -> Result<BookSnapshot, WireError> {
+struct ExchangeFids {
+    venue: Venue,
+    ask_qty_base: u32,
+    bid_qty_base: u32,
+    total_ask_qty: u32,
+    total_bid_qty: u32,
+}
+
+const EXCHANGE_FIDS: [ExchangeFids; 2] = [
+    ExchangeFids { venue: Venue::Krx, ask_qty_base: 6043, bid_qty_base: 6053, total_ask_qty: 6064, total_bid_qty: 6065 },
+    ExchangeFids { venue: Venue::Nxt, ask_qty_base: 6065, bid_qty_base: 6075, total_ask_qty: 6086, total_bid_qty: 6087 },
+];
+
+fn exchange_side(values: &dyn FidText, combined: &[Option<BookLevel>; BOOK_DEPTH], qty_base: u32) -> Result<[Option<BookLevel>; BOOK_DEPTH], WireError> {
+    let mut levels = [None; BOOK_DEPTH];
+    let mut filled = 0;
+    for (fid, level) in (qty_base + 1..).zip(combined) {
+        let qty = Volume(fid_or(values, fid, unsigned)?);
+        if let Some(BookLevel { price, .. }) = *level
+            && qty.0 > 0
+        {
+            levels[filled] = Some(BookLevel { price, qty });
+            filled += 1;
+        }
+    }
+    Ok(levels)
+}
+
+fn exchange_book(values: &dyn FidText, combined: &BookSnapshot, fids: &ExchangeFids) -> Option<BookSnapshot> {
+    values.fid_text(&(fids.ask_qty_base + 1).to_string())?;
+    Some(BookSnapshot {
+        venue: fids.venue,
+        asks: exchange_side(values, &combined.asks, fids.ask_qty_base).ok()?,
+        bids: exchange_side(values, &combined.bids, fids.bid_qty_base).ok()?,
+        total_ask_qty: Volume(fid_or(values, fids.total_ask_qty, unsigned).ok()?),
+        total_bid_qty: Volume(fid_or(values, fids.total_bid_qty, unsigned).ok()?),
+        expected: None,
+        ..*combined
+    })
+}
+
+fn exchange_books(values: &dyn FidText, combined: &BookSnapshot) -> [Option<BookSnapshot>; 2] {
+    let mut books = EXCHANGE_FIDS.each_ref().map(|fids| exchange_book(values, combined, fids));
+    if !combined.has_quantity() {
+        return books.map(|book| book.map(|book| BookSnapshot { asks: combined.asks, bids: combined.bids, ..book }));
+    }
+    match books.each_ref().map(|book| book.as_ref().map(BookSnapshot::has_quantity)) {
+        [Some(true), Some(false)] => books[0] = books[0].map(|book| BookSnapshot { expected: combined.expected, ..book }),
+        [Some(false), Some(true)] => books[1] = books[1].map(|book| BookSnapshot { expected: combined.expected, ..book }),
+        _ => {}
+    }
+    books.map(|book| book.filter(BookSnapshot::has_quantity))
+}
+
+fn parse_book(item: &str, values: &dyn FidText) -> Result<BookFrame, WireError> {
+    let registered = parse_registered_book(item, values)?;
+    let exchanges = if registered.venue == Venue::Combined { exchange_books(values, &registered) } else { [None; 2] };
+    Ok(BookFrame { registered, exchanges })
+}
+
+fn parse_registered_book(item: &str, values: &dyn FidText) -> Result<BookSnapshot, WireError> {
     let expected = book_expected(values);
     let (symbol, venue) = book_item(item)?;
     Ok(BookSnapshot {

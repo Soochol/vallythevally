@@ -301,3 +301,29 @@ export function bookFrame(code: string, midPrice: number): string {
   }
   return JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${code}_AL`, values }] });
 }
+
+export interface ExchangeQuantity {
+  readonly ask: number;
+  readonly bid: number;
+}
+
+export function exchangeBookFrame(code: string, midPrice: number, krx: ExchangeQuantity, nxt: ExchangeQuantity): string {
+  const values: Record<string, string> = { "21": "100005", "23": "0", "24": "0" };
+  const sides = [
+    { price: 40, step: 100, combined: 60, krx: 6043, nxt: 6065, krxQuantity: krx.ask, nxtQuantity: nxt.ask, totals: ["121", "6064", "6086"] },
+    { price: 50, step: -100, combined: 70, krx: 6053, nxt: 6075, krxQuantity: krx.bid, nxtQuantity: nxt.bid, totals: ["125", "6065", "6087"] },
+  ] as const;
+  for (const side of sides) {
+    for (let depth = 1; depth <= 10; depth += 1) {
+      values[String(side.price + depth)] = String(midPrice + side.step * depth);
+      values[String(side.combined + depth)] = String(side.krxQuantity + side.nxtQuantity);
+      values[String(side.krx + depth)] = String(side.krxQuantity);
+      values[String(side.nxt + depth)] = String(side.nxtQuantity);
+    }
+    const [combinedTotal, krxTotal, nxtTotal] = side.totals;
+    values[combinedTotal] = String(10 * (side.krxQuantity + side.nxtQuantity));
+    values[krxTotal] = String(10 * side.krxQuantity);
+    values[nxtTotal] = String(10 * side.nxtQuantity);
+  }
+  return JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${code}_AL`, values }] });
+}

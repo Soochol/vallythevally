@@ -28,32 +28,36 @@ fn book_values() -> Value {
         values[(50 + depth).to_string()] = json!(format!("-{}", 71_000 - (depth - 1) * 100));
         values[(60 + depth).to_string()] = json!((100 * depth).to_string());
         values[(70 + depth).to_string()] = json!((10 * depth).to_string());
+        values[(6043 + depth).to_string()] = json!((60 * depth).to_string());
+        values[(6053 + depth).to_string()] = json!((10 * depth).to_string());
+        values[(6065 + depth).to_string()] = json!((40 * depth).to_string());
+        values[(6075 + depth).to_string()] = json!("0");
     }
     values
 }
 
-fn stream_event(item: &RealItem) -> StreamEvent {
+fn stream_events(item: &RealItem) -> Vec<StreamEvent> {
     match item {
-        RealItem::Trade(tick) => StreamEvent::Tick { tick: *tick, received_at: received_at() },
-        RealItem::Book(book) => StreamEvent::Book { book: book.clone(), received_at: received_at() },
-        RealItem::Program(row) => StreamEvent::Program { row: *row, received_at: received_at() },
-        RealItem::Broker(snapshot) => StreamEvent::Broker { snapshot: snapshot.clone(), received_at: received_at() },
-        RealItem::AfterHours(totals) => StreamEvent::AfterHours { totals: totals.clone(), received_at: received_at() },
+        RealItem::Trade(tick) => vec![StreamEvent::Tick { tick: *tick, received_at: received_at() }],
+        RealItem::Book(frame) => frame.books().map(|book| StreamEvent::Book { book: Box::new(*book), received_at: received_at() }).collect(),
+        RealItem::Program(row) => vec![StreamEvent::Program { row: *row, received_at: received_at() }],
+        RealItem::Broker(snapshot) => vec![StreamEvent::Broker { snapshot: snapshot.clone(), received_at: received_at() }],
+        RealItem::AfterHours(totals) => vec![StreamEvent::AfterHours { totals: totals.clone(), received_at: received_at() }],
         other => panic!("{other:?}"),
     }
 }
 
 fn ingest_combined(item: &RealItem) -> Vec<MarketData> {
     let mut normalizer = Normalizer::new(BarWants::default(), NxtListing::default());
-    normalizer
-        .push(stream_event(item))
+    stream_events(item)
         .into_iter()
+        .flat_map(|event| normalizer.push(event))
         .filter_map(|event| match event {
             SessionEvent::Data(data) => Some(data),
             _ => None,
         })
         .filter(|data| match data {
-            MarketData::Trades { venue, .. } | MarketData::Book { venue, .. } => *venue == FeedVenue::Combined,
+            MarketData::Trades { venue, .. } => *venue == FeedVenue::Combined,
             MarketData::Quote { .. } => false,
             _ => true,
         })

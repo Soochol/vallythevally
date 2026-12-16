@@ -45,7 +45,6 @@ export interface FeedRequest {
   symbol: SymbolCode;
   kind: FeedKind;
   venue?: Venue;
-  readonly afterHoursElsewhere?: true;
 }
 
 

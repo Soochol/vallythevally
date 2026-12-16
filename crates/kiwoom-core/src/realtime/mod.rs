@@ -12,7 +12,7 @@ use crate::error::WsRejection;
 use crate::secret::AccountNumber;
 use crate::wire::{AccountFill, AccountKind, WireError, WsControl};
 
-pub use market_data::{quote_data, to_market_data};
+pub use market_data::{book_data, quote_data, to_market_data};
 pub use parse::{
     FidText, hhmmss, index_level, level_centi, parse_broker_side, parse_broker_sides, parse_real_fields, parse_real_item, parse_ws_frame, reg_message, remove_message, signed_level_centi, vi_reg_message,
     vi_release_time,
@@ -86,6 +86,24 @@ pub struct BookSnapshot {
     pub total_ask_qty: Volume,
     pub total_bid_qty: Volume,
     pub expected: Option<ExpectedTrade>,
+}
+
+impl BookSnapshot {
+    pub fn has_quantity(&self) -> bool {
+        self.asks.iter().chain(&self.bids).flatten().any(|level| level.qty.0 > 0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookFrame {
+    pub registered: BookSnapshot,
+    pub exchanges: [Option<BookSnapshot>; 2],
+}
+
+impl BookFrame {
+    pub fn books(&self) -> impl Iterator<Item = &BookSnapshot> {
+        std::iter::once(&self.registered).chain(self.exchanges.iter().flatten())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,7 +330,7 @@ pub enum RealItem {
     Expected(ExpectedQuote),
     NoExpectedPrice,
     Index { index: IndexCode, hhmmss: TimeOfDay, price: Price, cumulative: u64, change_centi: Option<i64> },
-    Book(Box<BookSnapshot>),
+    Book(Box<BookFrame>),
     Program(RealProgramTrade),
     Broker(BrokerSnapshot),
     AfterHours(AfterHoursTotals),

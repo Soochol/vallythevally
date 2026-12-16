@@ -1,4 +1,4 @@
-import { bookFrame, indexFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
+import { bookFrame, exchangeBookFrame, indexFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
 import { fingerprintOf, KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, pickDesktopVenue } from "./harness";
@@ -44,6 +44,44 @@ test("키 하나가 주인이 되면 직결로 호가를 받고 허브에는 그
   await expect(page.getByTestId("book-total-bid")).toHaveText("4,200");
   await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
   await expect(chip(page)).toHaveCount(0);
+});
+
+test("KRX·NXT 호가도 통합 등록 하나로 직결에서 받고, 잔량이 없는 거래소의 마지막 호가는 지워지지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
+  await showDirectMeta(context);
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true } });
+  await openWithKey(page, true);
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  const book = page.getByTestId("book-window");
+  const ask = book.getByTestId("book-total-ask");
+  const bid = book.getByTestId("book-total-bid");
+  const send = (krx: { ask: number; bid: number }, nxt: { ask: number; bid: number }) => sendTo(kiwoom, KEY_ONE.appKey, exchangeBookFrame(CODE, 70_000, krx, nxt));
+
+  await pickDesktopVenue(page, "KRX");
+  await expect.poll(() => hubStreams(hub).some((stream) => stream.startsWith("book|"))).toBe(false);
+  send({ ask: 21, bid: 22 }, { ask: 31, bid: 32 });
+  await expect(ask).toHaveText("210");
+  await expect(bid).toHaveText("220");
+  send({ ask: 0, bid: 0 }, { ask: 33, bid: 34 });
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 71_400, { "11": "+1400", "9081": "KRX" }));
+  await expect(page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${CODE}"]`)).toContainText("71,400");
+  await expect(ask).toHaveText("210");
+  await expect(bid).toHaveText("220");
+
+  await pickDesktopVenue(page, "NXT");
+  send({ ask: 41, bid: 42 }, { ask: 51, bid: 52 });
+  await expect(ask).toHaveText("510");
+  await expect(bid).toHaveText("520");
+  await expect(book.getByTestId("price-ladder")).toContainText("51");
+  send({ ask: 0, bid: 0 }, { ask: 0, bid: 0 });
+  await expect(ask).toHaveText("0");
+  await expect(book.getByTestId("feed-rejected")).toHaveCount(0);
+  await expect(book.getByTestId("feed-down")).toHaveCount(0);
+
+  const registered = kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket)).filter((entry) => entry.startsWith("0D:") && entry.includes(CODE));
+  expect(registered).toEqual([`0D:${CODE}_AL`]);
+  expect(hubStreams(hub).filter((stream) => stream.startsWith("book|"))).toEqual([]);
 });
 
 test("claim이 409 key_in_use면 토큰을 받지 않고 호가는 허브에서 온다", async ({ page, context, scenario, kiwoom, hub, owners }) => {

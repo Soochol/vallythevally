@@ -706,6 +706,57 @@ async fn a_quote_only_subscription_streams_quote_from_0b_without_trades() {
 }
 
 #[tokio::test]
+async fn an_emptied_combined_book_does_not_make_a_krx_only_stock_look_listed_on_nxt() {
+    let dir = work_dir("exempty");
+    let auction_time = KstTime::from_kst_civil(KstDate::new(2026, 12, 7).unwrap(), TimeOfDay::hms(8, 35, 0).unwrap());
+    let auction_ms = |offset: i64| (auction_time.unix() + offset) * 1000;
+    let (outlet, mut events) = mpsc::channel(256);
+    let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan(&[("live-1", &["005930"])])));
+    let mut config = TapConfig::new(dir.path().to_path_buf());
+    config.reconnect = Duration::from_millis(20);
+    config.ingest.always.clear();
+    let (commands, _task) = spawn_tap(config, Clock::fake(auction_time), plan_rx, outlet);
+    let listener = UnixListener::bind(dir.path().join("hub-tap-v1").join("live-1.sock")).unwrap();
+    let mut stream = accept(&listener).await;
+    send(&mut stream, auction_ms(0), 1, "").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![book("005930")] })).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let krx_only = |hhmmss: &str, qty: &str| {
+        raw_frame("0D", "005930_AL", serde_json::json!({"21": hhmmss, "41": "+71100", "61": qty, "6044": qty, "6066": "0", "51": "-71000", "71": qty, "6054": qty, "6076": "0", "121": qty, "125": qty, "6064": qty, "6065": qty, "6086": "0", "6087": "0"}))
+    };
+    send(&mut stream, auction_ms(1), 0, &krx_only("083501", "0")).await;
+    send(&mut stream, auction_ms(2), 0, &krx_only("083502", "20")).await;
+    for total in [0, 20] {
+        let event = next_raw(&mut events).await;
+        let IngestEvent::Data { data: MarketData::Book { state, .. } } = event else { panic!("호가가 아니다: {event:?}") };
+        assert_eq!((state.total_ask_quantity, state.expected), (total, None));
+    }
+    send(&mut stream, auction_ms(3), 0, &expected_frame("005930", "083503", 72_500, 1_200)).await;
+    let event = next_raw(&mut events).await;
+    let IngestEvent::Data { data: MarketData::Book { venue, state, .. } } = event else { panic!("합성 호가가 아니다: {event:?}") };
+    assert_eq!((venue, state.expected), (FeedVenue::Combined, Some(ExpectedFill { price: 72_500, quantity: 1_200 })));
+}
+
+#[tokio::test]
+async fn a_venue_book_demand_is_live_and_gets_only_its_own_book() {
+    let mut tap = start("bookvenue", plan(&[("live-1", &["005930"])]));
+    let (_listener, mut stream) = tap.up("live-1").await;
+    let krx_book = DemandKey { symbol: code("005930"), channel: FeedChannel::Book, venue: FeedVenue::Krx };
+    tap.demand(std::slice::from_ref(&krx_book)).await;
+    tap.quiet().await;
+    let values = |krx: &str, nxt: &str| {
+        serde_json::json!({"21": "093001", "41": "+71100", "61": "30", "6044": krx, "6066": nxt, "51": "-71000", "71": "30", "6054": krx, "6076": nxt, "121": "30", "125": "30", "6064": krx, "6065": krx, "6086": nxt, "6087": nxt})
+    };
+    send(&mut stream, recv_ms(1), 0, &raw_frame("0D", "005930_AL", values("20", "10"))).await;
+    let MarketData::Book { venue, state, .. } = tap.next_data().await else { panic!("호가가 아니다") };
+    assert_eq!((venue, state.total_ask_quantity, state.total_bid_quantity), (FeedVenue::Krx, 20, 20));
+    send(&mut stream, recv_ms(2), 0, &raw_frame("0D", "005930_AL", values("0", "30"))).await;
+    tap.quiet().await;
+}
+
+#[tokio::test]
 async fn venue_quote_demand_emits_only_matching_exchange_without_combined_volume() {
     let mut tap = start("quotevenue", plan(&[("live-1", &["005930"])]));
     let (_listener, mut stream) = tap.up("live-1").await;

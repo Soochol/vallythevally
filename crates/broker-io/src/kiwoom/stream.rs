@@ -991,7 +991,7 @@ impl Session {
                 }
                 Ok(RealItem::Expected(quote)) => StreamEvent::Expected { quote, received_at },
                 Ok(RealItem::NoExpectedPrice) => continue,
-                Ok(RealItem::Book(book)) => StreamEvent::Book { book, received_at },
+                Ok(RealItem::Book(frame)) => StreamEvent::Book { book: Box::new(frame.registered), received_at },
                 Ok(RealItem::Program(row)) => StreamEvent::Program { row, received_at },
                 Ok(RealItem::Broker(snapshot)) => StreamEvent::Broker { snapshot, received_at },
                 Ok(RealItem::AfterHours(totals)) => StreamEvent::AfterHours { totals, received_at },

@@ -116,10 +116,15 @@ fn vi_data(alert: &ViAlert, received_at: KstTime) -> MarketData {
     MarketData::Vi { reset: false, rows: vec![row] }
 }
 
-fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
-    if book.venue != Venue::Combined {
-        return None;
+fn feed_venue(venue: Venue) -> FeedVenue {
+    match venue {
+        Venue::Combined => FeedVenue::Combined,
+        Venue::Krx => FeedVenue::Krx,
+        Venue::Nxt => FeedVenue::Nxt,
     }
+}
+
+pub fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
     let state = BookState {
         at_ms: at_ms(received_at, book.hhmmss),
         asks: feed_levels(&book.asks),
@@ -128,7 +133,7 @@ fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
         total_bid_quantity: book.total_bid_qty.0,
         expected: book.expected.map(|expected| ExpectedFill { price: won(expected.price), quantity: expected.qty.0 }),
     };
-    Some(MarketData::Book { symbol: symbol_code(book.symbol)?, venue: FeedVenue::Combined, state })
+    Some(MarketData::Book { symbol: symbol_code(book.symbol)?, venue: feed_venue(book.venue), state })
 }
 
 fn program_data(trade: &RealProgramTrade, received_at: KstTime) -> Option<MarketData> {
@@ -200,7 +205,7 @@ pub fn quote_data(tick: &RealTick, received_at: KstTime) -> Vec<MarketData> {
 pub fn to_market_data(item: &RealItem, received_at: KstTime) -> Vec<MarketData> {
     let data = match item {
         RealItem::Trade(tick) => trade_data(tick, received_at),
-        RealItem::Book(book) => book_data(book, received_at),
+        RealItem::Book(frame) => return frame.books().filter_map(|book| book_data(book, received_at)).collect(),
         RealItem::Program(row) => program_data(row, received_at),
         RealItem::Broker(snapshot) => brokers_data(snapshot, received_at),
         RealItem::AfterHours(totals) => after_hours_data(totals, received_at),

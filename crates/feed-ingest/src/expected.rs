@@ -169,7 +169,7 @@ impl ExpectedCarry {
             return *book;
         }
         let Symbol::Stock(code) = book.symbol else { return *book };
-        if book.venue == Venue::Nxt && book.asks.iter().chain(&book.bids).any(Option::is_some) {
+        if book.venue == Venue::Nxt && book.has_quantity() {
             self.nxt_seen.insert(code);
         }
         let nxt_enabled = self.nxt_enabled(code);

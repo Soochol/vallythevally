@@ -3,25 +3,17 @@ use std::sync::{Arc, Mutex};
 
 use contract::{Broker, SymbolCode};
 use contract::feed::{
-    BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, IndexState, MinuteBar,
+    FeedChannel, FeedVenue, IndexState, MinuteBar,
     MinuteBars, TradePrint, is_supported_stream,
 };
 use contract::ingest::{DemandKey, MarketData};
-use domain::{KstTime, Period, Price, Symbol, TimeOfDay, Venue};
-use kiwoom_core::realtime::{RealItem, quote_data, to_market_data};
-use broker_io::market_source::stream::{self, BookSnapshot, Exchange, StreamEvent};
+use domain::{KstTime, Period, Symbol, TimeOfDay};
+use kiwoom_core::realtime::{RealItem, book_data, quote_data, to_market_data};
+use broker_io::market_source::stream::{Exchange, StreamEvent};
 use broker_io::market_source::vi::ViAlert;
 
 use crate::engine::{BlockReason, SessionEvent};
 use crate::expected::{ExpectedCarry, NxtListing};
-
-fn feed_venue(venue: Venue) -> FeedVenue {
-    match venue {
-        Venue::Combined => FeedVenue::Combined,
-        Venue::Krx => FeedVenue::Krx,
-        Venue::Nxt => FeedVenue::Nxt,
-    }
-}
 
 pub fn serves(broker: Broker, key: &DemandKey) -> bool {
     if !is_supported_stream(key.channel, key.venue, &key.symbol) {
@@ -39,40 +31,12 @@ fn at_ms(received_at: KstTime, hhmmss: TimeOfDay) -> i64 {
     KstTime::from_kst_civil(received_at.kst_date(), hhmmss).unix().saturating_mul(1000)
 }
 
-fn won(price: Price) -> u32 {
-    u32::try_from(price.centi() / 100).unwrap_or(u32::MAX)
-}
-
 fn clamped_i32(value: i64) -> i32 {
     i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX })
 }
 
 fn code(symbol: Symbol) -> Option<SymbolCode> {
     SymbolCode::parse(&symbol.as_wire()).ok()
-}
-
-fn levels(levels: &[Option<stream::BookLevel>]) -> Vec<BookLevel> {
-    levels.iter().flatten().map(|level| BookLevel { price: won(level.price), quantity: level.qty.0 }).collect()
-}
-
-fn book_event(book: BookSnapshot, received_at: KstTime) -> Option<MarketData> {
-    if book.venue == Venue::Combined {
-        return to_market_data(&RealItem::Book(Box::new(book)), received_at).into_iter().next();
-    }
-    exchange_book_data(&book, received_at)
-}
-
-fn exchange_book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
-    let symbol = code(book.symbol)?;
-    let state = BookState {
-        at_ms: at_ms(received_at, book.hhmmss),
-        asks: levels(&book.asks),
-        bids: levels(&book.bids),
-        total_ask_quantity: book.total_ask_qty.0,
-        total_bid_quantity: book.total_bid_qty.0,
-        expected: book.expected.map(|expected| ExpectedFill { price: won(expected.price), quantity: expected.qty.0 }),
-    };
-    Some(MarketData::Book { symbol, venue: feed_venue(book.venue), state })
 }
 
 #[derive(Debug, Clone, Default)]
@@ -219,14 +183,14 @@ impl Normalizer {
             }
             StreamEvent::Book { book, received_at } => {
                 let resolved = self.carry.on_book(&book, received_at);
-                if let Some(data) = book_event(resolved, received_at) {
+                if let Some(data) = book_data(&resolved, received_at) {
                     out.push(SessionEvent::Data(data));
                 }
                 out
             }
             StreamEvent::Expected { quote, received_at } => {
                 let books = self.carry.on_expected(&quote, received_at);
-                out.extend(books.into_iter().filter_map(|(book, at)| book_event(book, at)).map(SessionEvent::Data));
+                out.extend(books.into_iter().filter_map(|(book, at)| book_data(&book, at)).map(SessionEvent::Data));
                 out
             }
             StreamEvent::Program { row, received_at } => {

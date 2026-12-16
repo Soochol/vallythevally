@@ -92,18 +92,10 @@ function rig() {
       return () => (sub.stopped = true);
     },
   };
-  const hubSubs: { ref: StreamRef; handler: (event: HubEvent) => void; stopped: boolean }[] = [];
-  const hub: Pick<HubFeed, "subscribe"> = {
-    subscribe: (ref, handler) => {
-      const sub = { ref, handler, stopped: false };
-      hubSubs.push(sub);
-      return () => (sub.stopped = true);
-    },
-  };
   const delivered: FeedEvent[] = [];
-  const route = directFeedRoute(engine, fallbackFeed, clock.deps, hub);
+  const route = directFeedRoute(engine, fallbackFeed, clock.deps);
   const open = (request: FeedRequest = { symbol: "005930", kind: "book" }) => route.subscribe(request, "s1", (event) => delivered.push(event));
-  return { clock, presence, engineSubs, hubSubs, fallbackFeeds, fallbackBars, fallbackBar, engine, delivered, route, open, sentWants };
+  return { clock, presence, engineSubs, fallbackFeeds, fallbackBars, fallbackBar, engine, delivered, route, open, sentWants };
 }
 
 const types = (events: FeedEvent[]) => events.map((event) => event.type);
@@ -120,51 +112,26 @@ describe("직결 라우터(시세)", () => {
     expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_book"]);
   });
 
-  test("KRX 호가는 허브로 가고 시간외 잔량만 자리가 있으면 직결의 combined 하나로 받는다", () => {
+  test("KRX·NXT 호가도 자리 하나로 직결에서 받고, 시간외 잔량은 NXT만 구독하지 않는다", () => {
     const r = rig();
     r.presence.set(["005930"]);
     r.open({ symbol: "005930", kind: "book", venue: "krx" });
-    expect(r.engineSubs.map((sub) => sub.ref)).toEqual([AFTER_HOURS]);
-    expect(r.hubSubs).toEqual([]);
-    expect(r.fallbackFeeds.map((sub) => sub.request)).toEqual([{ symbol: "005930", kind: "book", venue: "krx", afterHoursElsewhere: true }]);
+    r.open({ symbol: "005930", kind: "book", venue: "nxt" });
+    expect(r.engineSubs.map((sub) => sub.ref)).toEqual([{ ...BOOK, venue: "krx" }, AFTER_HOURS, { ...BOOK, venue: "nxt" }]);
+    expect(r.fallbackFeeds).toEqual([]);
     r.clock.advance(100);
     expect(r.sentWants).toEqual([["005930"]]);
-    r.engineSubs[0]!.handler({ type: "subscribed", stream: AFTER_HOURS });
-    r.engineSubs[0]!.handler(afterHoursFrame(5_000, 1_500, 0));
+    r.engineSubs[1]!.handler(afterHoursFrame(5_000, 1_500, 0));
     expect(r.delivered).toEqual([{ type: "feed_after_hours", sub: "s1", totals: { t: 5, askQty: 1_500, bidQty: 0 } }]);
   });
 
-  test("KRX 호가의 시간외 잔량은 직결 자리가 없으면 허브의 combined 하나로 받고 호가의 연결 상태를 바꾸지 않는다", () => {
+  test("거래소별 호가도 자리가 없으면 대체(허브)로 가고 종목을 원한다", () => {
     const r = rig();
     r.open({ symbol: "005930", kind: "book", venue: "krx" });
     expect(r.engineSubs).toEqual([]);
-    expect(r.hubSubs.map((sub) => sub.ref)).toEqual([AFTER_HOURS]);
-    const hub = r.hubSubs[0]!;
-    hub.handler({ type: "subscribed", stream: AFTER_HOURS });
-    hub.handler({ type: "link", stream: AFTER_HOURS, live: false, atMs: 1_000, cause: "source_interrupted" });
-    hub.handler({ type: "rejected", stream: AFTER_HOURS, reason: "not_collected" });
-    hub.handler(afterHoursFrame(9_000, 7, 8));
-    expect(r.delivered).toEqual([{ type: "feed_after_hours", sub: "s1", totals: { t: 9, askQty: 7, bidQty: 8 } }]);
-    const book = r.fallbackFeeds[0]!;
-    book.handler({ type: "feed_subscribed", sub: "s1", kind: "book" });
-    expect(types(r.delivered)).toEqual(["feed_after_hours", "feed_subscribed"]);
-  });
-
-  test("직결과 대체가 같은 시간외 잔량을 두 번 보내도 더 이른 시각으로 되돌리지 않는다", () => {
-    const r = rig();
-    r.presence.set(["005930"]);
-    r.open({ symbol: "005930", kind: "book", venue: "krx" });
-    r.engineSubs[0]!.handler(afterHoursFrame(9_000, 7, 8));
-    r.fallbackFeeds[0]!.handler({ type: "feed_after_hours", sub: "s1", totals: { t: 8, askQty: 1, bidQty: 1 } });
-    expect(r.delivered).toEqual([{ type: "feed_after_hours", sub: "s1", totals: { t: 9, askQty: 7, bidQty: 8 } }]);
-  });
-
-  test("NXT 호가는 시간외 잔량을 어디서도 구독하지 않는다", () => {
-    const r = rig();
-    r.presence.set(["005930"]);
-    r.open({ symbol: "005930", kind: "book", venue: "nxt" });
-    expect(r.engineSubs).toEqual([]);
-    expect(r.hubSubs).toEqual([]);
+    expect(r.fallbackFeeds.map((sub) => sub.request)).toEqual([{ symbol: "005930", kind: "book", venue: "krx" }]);
+    r.clock.advance(100);
+    expect(r.sentWants).toEqual([["005930"]]);
   });
 
   test("자리가 없거나 넘치면 대체(허브)로 간다", () => {
@@ -176,10 +143,10 @@ describe("직결 라우터(시세)", () => {
     expect(r.fallbackFeeds.map((sub) => sub.request.symbol)).toEqual(["005930", "035420"]);
   });
 
-  test("거래소별 호가와 엔진이 싣지 않는 종류는 자리가 있어도 대체로 가고 종목을 원하지 않는다", () => {
+  test("거래소별 체결과 엔진이 싣지 않는 종류는 자리가 있어도 대체로 가고 종목을 원하지 않는다", () => {
     const r = rig();
     r.presence.set(["005930"]);
-    r.open({ symbol: "005930", kind: "book", venue: "nxt" });
+    r.open({ symbol: "005930", kind: "trades", venue: "nxt" });
     r.open({ symbol: "005930", kind: "micro" });
     expect(r.engineSubs).toEqual([]);
     expect(r.fallbackFeeds).toHaveLength(2);

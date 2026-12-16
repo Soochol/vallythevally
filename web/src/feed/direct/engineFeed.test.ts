@@ -65,6 +65,19 @@ describe("엔진 피드", () => {
     expect(got.events.slice(1).map((event) => (event as { frame: { kind: string } }).frame.kind)).toEqual(["snapshot", "delta"]);
   });
 
+  test("호가는 거래소별(combined·krx·nxt)로 따로 배달한다", () => {
+    const { feed } = rig();
+    const venues = ["combined", "krx", "nxt"] as const;
+    const got = venues.map((venue) => collect(feed, { channel: "book", venue, symbol: "005930" }));
+    feed.setSeats(new Set(["005930"]), true);
+    feed.receiveMarket(venues.map((venue, index) => ({ type: "book", symbol: "005930", venue, state: book(index + 1) })));
+    expect(got.map(({ events }) => events.flatMap((event) => (event.type === "frame" && event.frame.body.channel === "book" ? [[event.frame.venue, event.frame.body.data.atMs]] : [])))).toEqual([
+      [["combined", 1]],
+      [["krx", 2]],
+      [["nxt", 3]],
+    ]);
+  });
+
   test("quote 채널은 처음 상태를 snapshot, 이후를 delta로 내고 두 번째 구독자에게 최신 캐시를 보낸다", async () => {
     const { feed } = rig();
     const ref: StreamRef = { channel: "quote", venue: "combined", symbol: "005930" };
@@ -144,7 +157,7 @@ describe("엔진 피드", () => {
 
   test("싣지 않는 채널과 거래소별 흐름은 unsupported_stream으로 거절한다", async () => {
     const { feed } = rig();
-    for (const ref of [{ channel: "index", venue: "krx" }, { channel: "index", venue: "nxt" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "book", venue: "nxt" }, { channel: "trades", venue: "krx" }] as const) {
+    for (const ref of [{ channel: "index", venue: "krx" }, { channel: "index", venue: "nxt" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "trades", venue: "krx" }] as const) {
       const got = collect(feed, { ...ref, symbol: "005930" });
       await flush();
       expect(got.events, `${ref.channel}|${ref.venue}`).toEqual([{ type: "rejected", stream: { ...ref, symbol: "005930" }, reason: "unsupported_stream" }]);
