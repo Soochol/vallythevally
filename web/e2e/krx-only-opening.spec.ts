@@ -1,6 +1,6 @@
-import { kstMs, test } from "./fixtures/direct-app";
-import { captureOpening, DAY_MS, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade, todayStamp } from "./fixtures/krx-only-opening";
-import { expect } from "./harness";
+import { kstMs, postToEngine, registeredSymbols, test } from "./fixtures/direct-app";
+import { BALANCE_HOLDING, captureOpening, DAY_MS, ETF, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade, todayStamp } from "./fixtures/krx-only-opening";
+import { cell, expect } from "./harness";
 
 const minutes = (count: number): number => count * 60_000;
 
@@ -36,6 +36,34 @@ for (const clock of ["08:37:00", "08:45:00"]) {
     });
   });
 }
+
+test.describe("08:37:00 장전 실시간 자리 안내", () => {
+  test.use({ clockStart: todayStamp("08:37:00") });
+
+  test("08:37:00 직결 자리가 있는 ETF는 호가·체결 프레임 없이도 10호가창과 차트의 실시간 자리 부족 안내를 지우고, 자리에서 밀리면 보였다가 되찾으면 다시 지운다", async ({ page, scenario, kiwoom, hub }) => {
+    const app = await openOpening({ page, scenario, kiwoom, hub });
+    await expect(app.book).not.toContainText("실시간 자리가 부족해");
+    await expect(cell(page)).not.toContainText("실시간 한도 초과");
+
+    await expect.poll(() => registeredSymbols(kiwoom).has(BALANCE_HOLDING)).toBe(true);
+    const fillers = Array.from({ length: 200 }, (_, index) => `${100_000 + index}`);
+    await postToEngine(page, { type: "command", id: 900, command: { type: "want_symbols", symbols: [...fillers, ETF] } });
+    await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(false);
+    await expect(app.book).toContainText("실시간 자리가 부족해 호가가 갱신되지 않습니다");
+    await expect(cell(page)).toContainText("실시간 한도 초과: 조회 값만 보입니다");
+
+    await postToEngine(page, { type: "command", id: 901, command: { type: "want_symbols", symbols: [ETF] } });
+    await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
+    await expect(app.book).not.toContainText("실시간 자리가 부족해");
+    await expect(cell(page)).not.toContainText("실시간 한도 초과");
+  });
+
+  test("08:37:00 키가 없는 사용자는 10호가창과 차트에 실시간 자리 부족 안내를 그대로 보인다", async ({ page, scenario, kiwoom, hub }) => {
+    const app = await openOpening({ page, scenario, kiwoom, hub }, { keyless: true });
+    await expect(app.book).toContainText("실시간 자리가 부족해 호가가 갱신되지 않습니다");
+    await expect(cell(page)).toContainText("실시간 한도 초과: 조회 값만 보입니다");
+  });
+});
 
 test.describe("전날 장중부터 열어 둔 창", () => {
   test.use({ clockStart: todayStamp("14:30:00") });

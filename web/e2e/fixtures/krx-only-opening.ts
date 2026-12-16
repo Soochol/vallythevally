@@ -7,6 +7,7 @@ import { BALANCE_PAGE, BUYING_POWER, FUNDS, NO_FILLS, OPEN_PAGE, type SyntheticK
 import { KEY_ONE } from "./vault-engine";
 
 export const ETF = "069500";
+export const BALANCE_HOLDING = "005930";
 export const DAY_MS = 86_400_000;
 const LAST_PRICE = 35_400;
 const TICK = 5;
@@ -46,6 +47,7 @@ export interface OpeningRig {
 export interface OpeningOptions {
   readonly nxtEnabled?: boolean;
   readonly lastTradeMs?: number;
+  readonly keyless?: boolean;
 }
 
 function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = kstMs("15:30:00") - DAY_MS }: OpeningOptions): void {
@@ -113,7 +115,7 @@ export async function openOpening(rig: OpeningRig, options: OpeningOptions = {})
   prepare(rig, options);
   await showDirectMeta(page.context());
   await page.setViewportSize({ width: 1920, height: 1000 });
-  await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
+  if (!options.keyless) await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, /^10호가/);
@@ -124,9 +126,13 @@ export async function openOpening(rig: OpeningRig, options: OpeningOptions = {})
     book: page.getByTestId("book-window"),
     order: page.getByTestId("order-window"),
   };
-  await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
+  if (!options.keyless) await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
   await expect(app.row.locator('[data-cell="volume"]')).toHaveText("250만");
-  for (const ladder of ladders(app)) await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
+  if (!options.keyless) {
+    for (const ladder of ladders(app)) await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
+  } else {
+    await expect(app.book.getByTestId("price-ladder")).toBeVisible();
+  }
   return app;
 }
 
