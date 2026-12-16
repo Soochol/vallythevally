@@ -9,7 +9,7 @@ import { readSession } from "../session/session";
 import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import { Icon } from "../ui/icons";
-import "../features/system-settings/broker-tab.css";
+import "./broker-figures.css";
 import type { VaultStatus } from "../vault/protocol";
 import type { VaultClient } from "./client";
 import { LANE_APP_LABEL, LANE_BROWSER_LABEL } from "./directFeedCopy";

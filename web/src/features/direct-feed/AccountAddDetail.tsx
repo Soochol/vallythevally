@@ -4,7 +4,7 @@ import type { VaultLocation } from "../../vault-client/config";
 import { ACCOUNT_CONNECTED_TOAST, ADD_STEP_IP, ADD_STEP_ISSUE, ADD_STEP_PASTE, IP_CHECK_ACTION, IP_CHECK_NOTICE, IP_COPIED_TEXT, IP_COPY_ACTION } from "../../vault-client/directFeedCopy";
 import { useClipboardCopy } from "../ui/IpCopyChip";
 import { openSystemSettings } from "../system-settings/open";
-import "../system-settings/broker-tab.css";
+import "../../vault-client/broker-figures.css";
 import { PortalLinks } from "./PortalLinks";
 import { useIpCheck } from "./useIpCheck";
 import { VaultDetailFrame } from "./VaultDetailFrame";

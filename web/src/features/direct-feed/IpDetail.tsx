@@ -18,7 +18,7 @@ import {
 } from "../../vault-client/directFeedCopy";
 import { useClipboardCopy } from "../ui/IpCopyChip";
 import { openSystemSettings } from "../system-settings/open";
-import "../system-settings/broker-tab.css";
+import "../../vault-client/broker-figures.css";
 import { DirectIpCard, useIpRegistrationNeeded } from "./DirectIpCard";
 import { PortalLinks } from "./PortalLinks";
 import { useIpCheck } from "./useIpCheck";

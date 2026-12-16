@@ -12,7 +12,7 @@ import {
   REVEAL_SHOW_ACTION,
 } from "../../vault-client/directFeedCopy";
 import { openSystemSettings } from "../system-settings/open";
-import "../system-settings/broker-tab.css";
+import "../../vault-client/broker-figures.css";
 import { AccountLane } from "./AccountLane";
 import { fullAccount, maskedAccount } from "./accountNumber";
 import { isRevealed, useAccountReveal } from "./accountReveal";

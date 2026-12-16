@@ -7,7 +7,7 @@ import { Notice } from "../ui/Notice";
 import { Switch } from "../ui/Switch";
 import { openKeyWizard } from "../../stores/setupWizardOpen";
 import { openSystemSettings } from "../system-settings/open";
-import "../system-settings/broker-tab.css";
+import "../../vault-client/broker-figures.css";
 import { AccountLane, openIpDetail } from "./AccountLane";
 import { isRevealed, useAccountReveal } from "./accountReveal";
 import { type BrokerRow, useBrokerRows, useSeatTotal } from "./brokerRows";
