@@ -1,7 +1,9 @@
-import { bookFrame, exchangeBookFrame, indexFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
-import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
+import type { Page } from "@playwright/test";
+import type { FakeFeedHub } from "./fixtures/feed-hub";
+import { bookFrame, exchangeBookFrame, indexFrame, IP_REJECTED, type SyntheticKiwoom, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
+import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { fingerprintOf, KEY_ONE } from "./fixtures/vault-engine";
-import { activateWindow, cell, expect, pickDesktopVenue } from "./harness";
+import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, type Scenario } from "./harness";
 
 void APP_ORIGIN;
 
@@ -429,90 +431,84 @@ test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반
   await expect(row).toContainText("18만");
 });
 
-test("통합·KRX·NXT 모두에서 지수 줄은 실시간 자리 없음 없이 허브 지수 프레임으로 갱신된다", async ({ page, context, scenario, kiwoom, hub }) => {
-  await showDirectMeta(context);
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["IDX:001", "IDX:101", CODE] }] });
-  scenario.on((url) => url.pathname === "/api/quotes", (request) => {
-    const requested = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean);
-    const venue = new URL(request.url()).searchParams.get("venue") ?? "combined";
-    return {
-      body: requested.map((symbol) =>
-        symbol === "IDX:001"
-          ? { symbol, price: 2500.0, change: 0, changeRate: 0, volume: 100_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: null }
-          : symbol === "IDX:101"
-            ? { symbol, price: 850.0, change: 0, changeRate: 0, volume: 80_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: null }
-            : { symbol, price: 70_000, change: 0, changeRate: 0, volume: 1_000_000, t: kstMs("09:59:50") / 1000, source: "polled", venue },
-      ),
-    };
-  });
-  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
-  await openWithKey(page, false);
+test.describe("지수 실시간", () => {
+  test.use({ clockStart: tradingStamp("10:00:00") });
 
-  const watch = page.getByRole("complementary", { name: "관심종목" });
-  const kospiRow = watch.locator('li[data-code="IDX:001"]');
-  const kosdaqRow = watch.locator('li[data-code="IDX:101"]');
-  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
-  await expect.poll(() => hubStreams(hub).includes("index|combined|IDX:001") && hubStreams(hub).includes("index|combined|IDX:101")).toBe(true);
+  const INDEX_CLOSES: Readonly<Record<string, number>> = { "IDX:001": 2_500, "IDX:101": 850 };
+  const VENUES = ["통합", "KRX", "NXT"] as const;
 
-  const venues: readonly { label: "통합" | "KRX" | "NXT"; kospiCenti: number; kospiText: string; kosdaqCenti: number; kosdaqText: string; at: string }[] = [
-    { label: "통합", kospiCenti: 251_025, kospiText: "2,510.25", kosdaqCenti: 85_510, kosdaqText: "855.10", at: "10:00:01" },
-    { label: "KRX", kospiCenti: 252_150, kospiText: "2,521.50", kosdaqCenti: 86_025, kosdaqText: "860.25", at: "10:00:02" },
-    { label: "NXT", kospiCenti: 253_475, kospiText: "2,534.75", kosdaqCenti: 86_550, kosdaqText: "865.50", at: "10:00:03" },
-  ];
-
-  for (const step of venues) {
-    if (step.label !== "통합") await pickDesktopVenue(page, step.label);
-    await expect(kospiRow.getByTestId("not-realtime-badge")).toHaveCount(0);
-    await expect(kosdaqRow.getByTestId("not-realtime-badge")).toHaveCount(0);
-    hub.push({ channel: "index", venue: "combined", symbol: "IDX:001" }, { channel: "index", data: { atMs: kstMs(step.at), levelCenti: step.kospiCenti, changeCenti: step.kospiCenti - 250_000, cumulativeVolume: 120_000 } });
-    hub.push({ channel: "index", venue: "combined", symbol: "IDX:101" }, { channel: "index", data: { atMs: kstMs(step.at), levelCenti: step.kosdaqCenti, changeCenti: step.kosdaqCenti - 85_000, cumulativeVolume: 90_000 } });
-    await expect(kospiRow).toContainText(step.kospiText);
-    await expect(kosdaqRow).toContainText(step.kosdaqText);
+  function indexScreen(scenario: Scenario): void {
+    scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["IDX:001", "IDX:101", CODE] }] });
+    marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    scenario.documents.saveLayout({ ...layout, windows: [...layout.windows, { id: "index_intraday", link: null, kind: "index_intraday", series: ["kospi", "kosdaq"] }], revision: layout.revision + 1 });
+    scenario.on((url) => url.pathname === "/api/quotes", (request) => {
+      const query = new URL(request.url()).searchParams;
+      const venue = query.get("venue") ?? "combined";
+      return {
+        body: (query.get("symbols") ?? "").split(",").filter(Boolean).map((symbol) => {
+          const close = INDEX_CLOSES[symbol];
+          return { symbol, price: close ?? 70_000, change: 0, changeRate: 0, volume: 100_000, t: tradingMs("09:29:50") / 1000, source: "polled", venue: close === undefined ? venue : null };
+        }),
+      };
+    });
+    scenario.on((url) => url.pathname === "/api/bars" && (url.searchParams.get("symbol") ?? "") in INDEX_CLOSES, (request) => {
+      const query = new URL(request.url()).searchParams;
+      const symbol = query.get("symbol")!;
+      const period = query.get("period") ?? "D";
+      const close = INDEX_CLOSES[symbol]!;
+      const t = tradingMs("09:00:00") / 1000 - (period === "1m" ? 0 : 33 * 3_600);
+      return { body: { symbol, venue: null, period, bars: [{ t, o: close, h: close, l: close, c: close, v: 1_000 }], current: null, nextBefore: null, seq: null } };
+    });
   }
-});
 
-test("허브가 지수 구독을 거절해도 직결 0J 폴백으로 통합·KRX·NXT 모두에서 지수 줄이 실시간 갱신된다", async ({ page, context, scenario, kiwoom, hub }) => {
-  hub.rejects.set("IDX:001", "subscription_limit");
-  hub.rejects.set("IDX:101", "subscription_limit");
-  await showDirectMeta(context);
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["IDX:001", "IDX:101", CODE] }] });
-  scenario.on((url) => url.pathname === "/api/quotes", (request) => {
-    const requested = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean);
-    const venue = new URL(request.url()).searchParams.get("venue") ?? "combined";
-    return {
-      body: requested.map((symbol) =>
-        symbol === "IDX:001"
-          ? { symbol, price: 2500.0, change: 0, changeRate: 0, volume: 100_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: null }
-          : symbol === "IDX:101"
-            ? { symbol, price: 850.0, change: 0, changeRate: 0, volume: 80_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: null }
-            : { symbol, price: 70_000, change: 0, changeRate: 0, volume: 1_000_000, t: kstMs("09:59:50") / 1000, source: "polled", venue },
-      ),
-    };
+  const indexRow = (page: Page, code: string) => page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${code}"]`);
+  const kiwoomRegistrations = (kiwoom: SyntheticKiwoom) => kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket));
+  const hubIndexes = (hub: FakeFeedHub) => hubStreams(hub).filter((stream) => stream.startsWith("index|"));
+
+  test("허브가 끊겨도 관심종목 지수와 지수 당일 차트는 거래소 선택과 관계없이 직결 값으로 바뀐다", async ({ page, context, scenario, kiwoom, hub }) => {
+    await showDirectMeta(context);
+    indexScreen(scenario);
+    await openWithKey(page, false);
+    await expect.poll(() => kiwoomRegistrations(kiwoom)).toEqual(expect.arrayContaining(["0J:001", "0J:101"]));
+    await expect.poll(() => hubIndexes(hub)).toEqual([]);
+
+    hub.rejectConnectionLimit = true;
+    for (const connection of hub.open()) connection.close();
+    await expect.poll(() => hub.open().length).toBe(0);
+
+    for (const [step, venue] of VENUES.entries()) {
+      if (venue !== "통합") await pickDesktopVenue(page, venue);
+      sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", `+${2_525 + 25 * step}.00`, `+${25 + 25 * step}.00`));
+      sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:101", `+${867 + 17 * step}.00`, `+${17 + 17 * step}.00`));
+      await expect(indexRow(page, "IDX:001")).toContainText(`2,${525 + 25 * step}.00`);
+      await expect(indexRow(page, "IDX:101")).toContainText(`${867 + 17 * step}.00`);
+      await expect(indexRow(page, "IDX:001").getByTestId("not-realtime-badge")).toHaveCount(0);
+      await expect(indexRow(page, "IDX:101").getByTestId("not-realtime-badge")).toHaveCount(0);
+    }
+
+    await activateWindow(page, /^지수 당일/);
+    const kospi = page.locator('[data-index-intraday-window] [data-series-label="kospi"]');
+    await expect(kospi).toHaveAttribute("data-value", "+3.00%");
+    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2600.00", "+100.00"));
+    await expect(kospi).toHaveAttribute("data-value", "+4.00%");
+    expect(hubIndexes(hub)).toEqual([]);
   });
-  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
-  await openWithKey(page, false);
 
-  const watch = page.getByRole("complementary", { name: "관심종목" });
-  const kospiRow = watch.locator('li[data-code="IDX:001"]');
-  const kosdaqRow = watch.locator('li[data-code="IDX:101"]');
-  await expect.poll(() => {
-    const reg = kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket));
-    return reg.includes("0J:001") && reg.includes("0J:101");
-  }).toBe(true);
+  test("직결이 끊기면 지수는 마지막 값을 지키고 허브 값으로 이어진다", async ({ page, context, scenario, kiwoom, hub }) => {
+    await showDirectMeta(context);
+    indexScreen(scenario);
+    await openWithKey(page, false);
+    await expect.poll(() => kiwoomRegistrations(kiwoom)).toContain("0J:001");
+    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2525.00", "+25.00"));
+    await expect(indexRow(page, "IDX:001")).toContainText("2,525.00");
 
-  const venues: readonly { label: "통합" | "KRX" | "NXT"; kospi: string; kospiChange: string; kospiText: string; kosdaq: string; kosdaqChange: string; kosdaqText: string }[] = [
-    { label: "통합", kospi: "+2540.12", kospiChange: "+40.12", kospiText: "2,540.12", kosdaq: "+870.34", kosdaqChange: "+20.34", kosdaqText: "870.34" },
-    { label: "KRX", kospi: "+2551.25", kospiChange: "+51.25", kospiText: "2,551.25", kosdaq: "+875.50", kosdaqChange: "+25.50", kosdaqText: "875.50" },
-    { label: "NXT", kospi: "+2562.75", kospiChange: "+62.75", kospiText: "2,562.75", kosdaq: "+881.20", kosdaqChange: "+31.20", kosdaqText: "881.20" },
-  ];
-
-  for (const step of venues) {
-    if (step.label !== "통합") await pickDesktopVenue(page, step.label);
-    await expect(kospiRow.getByTestId("not-realtime-badge")).toHaveCount(0);
-    await expect(kosdaqRow.getByTestId("not-realtime-badge")).toHaveCount(0);
-    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", step.kospi, step.kospiChange));
-    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:101", step.kosdaq, step.kosdaqChange));
-    await expect(kospiRow).toContainText(step.kospiText);
-    await expect(kosdaqRow).toContainText(step.kosdaqText);
-  }
+    kiwoom.tokenBody = () => IP_REJECTED;
+    await postToEngine(page, { type: "command", id: 903, command: { type: "reconnect" } });
+    await expect.poll(() => hubIndexes(hub).toSorted()).toEqual(["index|combined|IDX:001", "index|combined|IDX:101"]);
+    await expect(indexRow(page, "IDX:001")).toContainText("2,525.00");
+    hub.push({ channel: "index", venue: "combined", symbol: "IDX:001" }, { channel: "index", data: { atMs: tradingMs("10:00:01"), levelCenti: 255_000, changeCenti: 5_000, cumulativeVolume: 260_000 } });
+    await expect(indexRow(page, "IDX:001")).toContainText("2,550.00");
+    await expect(indexRow(page, "IDX:001").getByTestId("not-realtime-badge")).toHaveCount(0);
+  });
 });
