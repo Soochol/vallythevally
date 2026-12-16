@@ -9,10 +9,12 @@ import { TradeMinutes } from "./tradeMinutes";
 
 export type EngineFeedChannel = "trades" | "book" | "quote" | "index" | "program" | "brokers" | "after_hours" | "bars";
 
-const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "book", "index", "program", "brokers", "after_hours", "bars"]);
+const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "index", "program", "brokers", "after_hours", "bars"]);
+
+const VENUE_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["quote", "book"]);
 
 export const engineCarries = (ref: Pick<StreamRef, "channel" | "venue">): boolean =>
-  ref.channel === "quote" || (ref.venue === "combined" && COMBINED_CHANNELS.has(ref.channel));
+  VENUE_CHANNELS.has(ref.channel) || (ref.venue === "combined" && COMBINED_CHANNELS.has(ref.channel));
 
 export interface EngineFeedDeps {
   readonly now: () => number;
@@ -76,7 +78,7 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
           break;
         }
         case "book":
-          this.deliver(item.symbol, "book", "combined", { channel: "book", data: item.state });
+          this.deliver(item.symbol, "book", item.venue, { channel: "book", data: item.state });
           break;
         case "quote":
           this.deliver(item.symbol, "quote", item.venue, { channel: "quote", data: item.state });

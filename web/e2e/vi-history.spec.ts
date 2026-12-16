@@ -82,7 +82,7 @@ async function switchSymbol(page: Page, code: string) {
   await page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${code}"]`).click();
 }
 
-test.use({ clockStart: REG_START });
+test.use({ clockStart: "20261109100000" });
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -2,7 +2,7 @@ import type { FeedRequest, FeedEvent, SubEvent } from "./marketSocket";
 import type { SeriesKey } from "../api/bars";
 import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
-import { type BarRoute, type FeedRoute, hubAfterHoursRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
+import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
 import { keptWhileHidden, type HubEvent, type QuoteTier, type StreamRef, type SubscribeOptions } from "./protocol";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
@@ -284,8 +284,8 @@ const unsupportedSource: Source<StreamRef, HubEvent> = {
 };
 
 const engineCarriesFeed = (request: FeedRequest): boolean => {
-  if (request.kind === "program" || request.kind === "brokers") return true;
-  return (request.kind === "trades" || request.kind === "book") && (request.venue ?? "combined") === "combined";
+  if (request.kind === "program" || request.kind === "brokers" || request.kind === "book") return true;
+  return request.kind === "trades" && (request.venue ?? "combined") === "combined";
 };
 
 const APPEND_ONLY_FEEDS: ReadonlySet<FeedRequest["kind"]> = new Set(["trades", "program"]);
@@ -311,55 +311,12 @@ function dayTapeOf(request: FeedRequest): (() => Tap<FeedEvent>) | undefined {
   };
 }
 
-const noFeedRoute: FeedRoute = { handles: () => true, subscribe: () => () => {} };
-
-const splitsAfterHours = (request: FeedRequest): boolean => request.kind === "book" && request.venue === "krx";
-
-function monotonicAfterHours(handler: (event: FeedEvent) => void): (event: FeedEvent) => void {
-  let lastAt = Number.NEGATIVE_INFINITY;
-  return (event) => {
-    if (event.type === "feed_after_hours") {
-      if (event.totals.t < lastAt) return;
-      lastAt = event.totals.t;
-    }
-    handler(event);
-  };
-}
-
-export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps: RouterDeps = browserRouterDeps, hub: Pick<HubFeed, "subscribe"> | null = null): FeedRoute {
+export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps: RouterDeps = browserRouterDeps): FeedRoute {
   const direct = hubFeedRoute(engine.feed);
-  const directAfterHours = hubAfterHoursRoute(engine.feed);
-  const hubAfterHours = hub === null ? noFeedRoute : hubAfterHoursRoute(hub);
   return {
     handles: () => true,
-    subscribe: (request, sub, handler) => {
-      if (!splitsAfterHours(request)) {
-        return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), handover: feedHandover(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler, directTap: dayTapeOf(request) });
-      }
-      const guarded = monotonicAfterHours(handler);
-      const stopBook = switching<FeedRequest, FeedEvent>({ request: { ...request, afterHoursElsewhere: true }, sub, symbol: request.symbol, carries: false, handover: "data", direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler: guarded });
-      const stopAfterHours = switching<FeedRequest, FeedEvent>({
-        request,
-        sub,
-        symbol: request.symbol,
-        carries: true,
-        handover: "data",
-        direct: directAfterHours,
-        fallback: hubAfterHours,
-        kinds: feedKinds,
-        engine,
-        deps,
-        priority: WANT_PRIORITY.book,
-        keepHidden: keptWhileHidden(request.kind),
-        handler: (event) => {
-          if (event.type === "feed_after_hours") guarded(event);
-        },
-      });
-      return () => {
-        stopBook();
-        stopAfterHours();
-      };
-    },
+    subscribe: (request, sub, handler) =>
+      switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), handover: feedHandover(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler, directTap: dayTapeOf(request) }),
   };
 }
 

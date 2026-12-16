@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Venue } from "../src/api/generated/Venue";
-import { afterHoursFrame, IP_REJECTED, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
+import { afterHoursFrame, exchangeBookFrame, IP_REJECTED, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, marketLayout, postToEngine, seedVaultKeys, sendTo, showDirectMeta, test, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, type Scenario } from "./harness";
@@ -48,12 +48,12 @@ test.describe("장전 시간외 잔량의 직결·허브 경로", () => {
     expect(hubStreams(hub)).not.toContain(AFTER_HOURS_KEY);
   });
 
-  test("KRX 보기에서도 시간외 잔량만 직결로 받고 호가는 허브에서 받는다", async ({ page, context, scenario, kiwoom, hub }) => {
+  test("KRX 보기에서도 시간외 잔량과 호가를 모두 직결로 받는다", async ({ page, context, scenario, kiwoom, hub }) => {
     await showDirectMeta(context);
     setUp(scenario, "krx", true);
     await open(page, true);
     await expect.poll(() => directCarries(kiwoom)).toContain(`0E:${CODE}_AL`);
-    await expect.poll(() => hubStreams(hub)).toContain(`book|krx|${CODE}`);
+    await expect.poll(() => hubStreams(hub)).not.toContain(`book|krx|${CODE}`);
     await expect(clock(page)).toHaveAttribute("data-view", "after-hours");
 
     sendTo(kiwoom, KEY_ONE.appKey, afterHoursFrame(CODE, "083512", 13_770, 0));
@@ -83,13 +83,17 @@ test.describe("장전 시간외 잔량의 직결·허브 경로", () => {
     await expect(bid(page)).toHaveText("0");
   });
 
-  test("NXT 보기는 시간외 잔량을 직결로도 허브로도 구독하지 않고 시계만 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
+  test("NXT 보기는 호가를 직결로 받고 시간외 잔량이 와도 시계만 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
     await showDirectMeta(context);
     setUp(scenario, "nxt", true);
     await open(page, true);
     await expect(clock(page)).toHaveAttribute("data-view", "clock");
-    await expect.poll(() => hubStreams(hub)).toContain(`book|nxt|${CODE}`);
-    expect(directCarries(kiwoom)).not.toContain(`0E:${CODE}_AL`);
+    await expect.poll(() => directCarries(kiwoom)).toContain(`0D:${CODE}_AL`);
+    await expect.poll(() => hubStreams(hub)).not.toContain(`book|nxt|${CODE}`);
+    sendTo(kiwoom, KEY_ONE.appKey, afterHoursFrame(CODE, "083512", 13_770, 0));
+    sendTo(kiwoom, KEY_ONE.appKey, exchangeBookFrame(CODE, 70_000, { ask: 0, bid: 0 }, { ask: 31, bid: 42 }));
+    await expect(ask(page)).toHaveText("310");
+    await expect(bid(page)).toHaveText("420");
     expect(hubStreams(hub)).not.toContain(AFTER_HOURS_KEY);
     await expect(book(page).getByRole("button", { name: /시간외|정규장/ })).toHaveCount(0);
   });

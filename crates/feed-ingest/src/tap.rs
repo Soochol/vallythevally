@@ -70,27 +70,30 @@ impl TapConfig {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct VenueWants([bool; FeedVenue::ALL.len()]);
+
+impl VenueWants {
+    fn add(&mut self, venue: FeedVenue) {
+        self.0[usize::from(venue.wire())] = true;
+    }
+
+    fn has(&self, venue: FeedVenue) -> bool {
+        self.0[usize::from(venue.wire())]
+    }
+
+    fn any(&self) -> bool {
+        self.0.contains(&true)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct StockWants {
     trades: bool,
-    quote: [bool; FeedVenue::ALL.len()],
-    book: bool,
+    quote: VenueWants,
+    book: VenueWants,
     program: bool,
     brokers: bool,
     after_hours: bool,
-}
-
-impl StockWants {
-    fn want_quote(&mut self, venue: FeedVenue) {
-        self.quote[usize::from(venue.wire())] = true;
-    }
-
-    fn wants_quote(&self, venue: FeedVenue) -> bool {
-        self.quote[usize::from(venue.wire())]
-    }
-
-    fn wants_any_quote(&self) -> bool {
-        self.quote.iter().any(|wanted| *wanted)
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -102,8 +105,7 @@ struct Wanted {
 
 fn tap_serves(demand: &DemandKey) -> bool {
     match demand.channel {
-        FeedChannel::Trades | FeedChannel::Quote | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi | FeedChannel::AfterHours => true,
-        FeedChannel::Book => demand.venue == FeedVenue::Combined,
+        FeedChannel::Trades | FeedChannel::Book | FeedChannel::Quote | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi | FeedChannel::AfterHours => true,
         FeedChannel::Whales => false,
     }
 }
@@ -124,8 +126,8 @@ impl Wanted {
                     let stock = wanted.stocks.entry(symbol.to_owned()).or_default();
                     match channel {
                         FeedChannel::Trades | FeedChannel::Bars => stock.trades = true,
-                        FeedChannel::Quote => stock.want_quote(demand.venue),
-                        FeedChannel::Book => stock.book = true,
+                        FeedChannel::Quote => stock.quote.add(demand.venue),
+                        FeedChannel::Book => stock.book.add(demand.venue),
                         FeedChannel::Program => stock.program = true,
                         FeedChannel::Brokers => stock.brokers = true,
                         FeedChannel::AfterHours => stock.after_hours = true,
@@ -140,9 +142,9 @@ impl Wanted {
     fn wants(&self, kind: &str, item: &str) -> bool {
         let stock = |pick: fn(&StockWants) -> bool| self.stocks.get(item.strip_suffix("_AL").unwrap_or(item)).is_some_and(pick);
         match kind {
-            "0B" => stock(|wants| wants.trades || wants.wants_any_quote()),
-            "0D" => stock(|wants| wants.book),
-            "0H" => stock(|wants| wants.book || wants.trades),
+            "0B" => stock(|wants| wants.trades || wants.quote.any()),
+            "0D" => stock(|wants| wants.book.any()),
+            "0H" => stock(|wants| wants.book.any() || wants.trades),
             "0w" => stock(|wants| wants.program),
             "0F" => stock(|wants| wants.brokers),
             "0E" => stock(|wants| wants.after_hours),
@@ -155,7 +157,8 @@ impl Wanted {
     fn wants_data(&self, data: &MarketData) -> bool {
         match data {
             MarketData::Trades { symbol, .. } | MarketData::Bars { symbol, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.trades),
-            MarketData::Quote { symbol, venue, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.wants_quote(*venue)),
+            MarketData::Quote { symbol, venue, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.quote.has(*venue)),
+            MarketData::Book { symbol, venue, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.book.has(*venue)),
             _ => true,
         }
     }
@@ -407,7 +410,12 @@ impl Interpreter {
                     let tick = RealTick { symbol: Symbol::Index(index), hhmmss, price, qty: Volume(qty), exchange: None, day, strength_centi: None, same_time_ratio_centi: None, side: None };
                     StreamEvent::Tick { tick, received_at: at }
                 }
-                Ok(RealItem::Book(book)) => StreamEvent::Book { book, received_at: at },
+                Ok(RealItem::Book(frame)) => {
+                    for book in frame.books() {
+                        out.extend(self.interpret(StreamEvent::Book { book: Box::new(*book), received_at: at }, wanted));
+                    }
+                    continue;
+                }
                 Ok(RealItem::Program(row)) => StreamEvent::Program { row, received_at: at },
                 Ok(RealItem::Broker(snapshot)) => StreamEvent::Broker { snapshot, received_at: at },
                 Ok(RealItem::AfterHours(totals)) => StreamEvent::AfterHours { totals, received_at: at },
@@ -418,9 +426,13 @@ impl Interpreter {
                     continue;
                 }
             };
-            out.extend(Self::data(self.normalizer.push(event)).into_iter().filter(|data| wanted.wants_data(data)));
+            out.extend(self.interpret(event, wanted));
         }
         out
+    }
+
+    fn interpret(&mut self, event: StreamEvent, wanted: &Wanted) -> impl Iterator<Item = MarketData> {
+        Self::data(self.normalizer.push(event)).into_iter().filter(|data| wanted.wants_data(data))
     }
 
     fn link_up(&mut self, recv_ms: i64) -> MarketData {

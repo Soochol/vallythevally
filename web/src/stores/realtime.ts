@@ -104,7 +104,7 @@ export function installPublicMarketRoutes(
   direct: DirectEngine | null,
 ): void {
   socket.routeBars(direct ? directBarRoute(direct, fallback.bars, serverPastBars) : fallback.bars);
-  socket.routeFeeds(direct ? directFeedRoute(direct, fallback.feeds, undefined, fallback.hub) : fallback.feeds);
+  socket.routeFeeds(direct ? directFeedRoute(direct, fallback.feeds) : fallback.feeds);
   socket.routeWatch(publicWatchRoute({ hub: fallback.hub, direct }));
 }
 

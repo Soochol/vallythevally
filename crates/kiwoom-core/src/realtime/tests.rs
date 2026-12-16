@@ -330,9 +330,45 @@ fn book_values() -> Value {
     values
 }
 
+const KRX_ASK_QTY: i64 = 6043;
+const KRX_BID_QTY: i64 = 6053;
+const NXT_ASK_QTY: i64 = 6065;
+const NXT_BID_QTY: i64 = 6075;
+
+fn split_book_values(krx: impl Fn(i64) -> i64, nxt: impl Fn(i64) -> i64) -> Value {
+    let mut values = book_values();
+    for fid in ["23", "24"] {
+        values[fid] = json!("0");
+    }
+    let mut totals = (0, 0);
+    for depth in 1..=10_i64 {
+        let (krx_qty, nxt_qty) = (krx(depth), nxt(depth));
+        totals = (totals.0 + krx_qty, totals.1 + nxt_qty);
+        for (combined, krx_base, nxt_base) in [(60, KRX_ASK_QTY, NXT_ASK_QTY), (70, KRX_BID_QTY, NXT_BID_QTY)] {
+            values[(combined + depth).to_string()] = json!((krx_qty + nxt_qty).to_string());
+            values[(krx_base + depth).to_string()] = json!(krx_qty.to_string());
+            values[(nxt_base + depth).to_string()] = json!(nxt_qty.to_string());
+        }
+    }
+    for (fid, total) in [("121", totals.0 + totals.1), ("125", totals.0 + totals.1), ("6064", totals.0), ("6065", totals.0), ("6086", totals.1), ("6087", totals.1)] {
+        values[fid] = json!(total.to_string());
+    }
+    values
+}
+
+fn venue_books(values: Value) -> Vec<(FeedVenue, contract::feed::BookState)> {
+    to_market_data(&one("0D", "005930_AL", values).unwrap(), at("20261204", 9, 30, 2))
+        .into_iter()
+        .map(|data| match data {
+            MarketData::Book { venue, state, .. } => (venue, state),
+            other => panic!("호가가 아니다: {other:?}"),
+        })
+        .collect()
+}
+
 fn book(result: Result<RealItem, WireError>) -> BookSnapshot {
     match result {
-        Ok(RealItem::Book(book)) => *book,
+        Ok(RealItem::Book(frame)) => frame.registered,
         other => panic!("호가가 아니다: {other:?}"),
     }
 }
@@ -394,6 +430,51 @@ fn parses_book_frame_into_ten_levels() {
     assert_eq!((book.bids[0], book.bids[9]), (level(71_000, 10), level(70_100, 100)));
     assert_eq!((book.total_ask_qty, book.total_bid_qty), (Volume(5_100), Volume(4_200)));
     assert_eq!(book.expected, Some(ExpectedTrade { price: Price::from_centi(7_115_000).unwrap(), qty: Volume(300) }));
+}
+
+#[test]
+fn one_combined_book_frame_gives_the_krx_and_nxt_books_without_their_empty_levels() {
+    let books = venue_books(split_book_values(|depth| depth * 10, |depth| if depth % 2 == 0 { depth } else { 0 }));
+    let [(FeedVenue::Combined, combined), (FeedVenue::Krx, krx), (FeedVenue::Nxt, nxt)] = books.as_slice() else { panic!("{books:?}") };
+    let level = |price, quantity| FeedBookLevel { price, quantity };
+    assert_eq!((combined.asks.len(), combined.asks[1], combined.total_ask_quantity), (10, level(71_200, 22), 580));
+    assert_eq!((krx.asks.len(), krx.asks[0], krx.bids[9]), (10, level(71_100, 10), level(70_100, 100)));
+    assert_eq!((krx.total_ask_quantity, krx.total_bid_quantity), (550, 550));
+    assert_eq!(nxt.asks, [level(71_200, 2), level(71_400, 4), level(71_600, 6), level(71_800, 8), level(72_000, 10)]);
+    assert_eq!(nxt.bids, [level(70_900, 2), level(70_700, 4), level(70_500, 6), level(70_300, 8), level(70_100, 10)]);
+    assert_eq!((nxt.total_ask_quantity, nxt.total_bid_quantity), (30, 30));
+    assert!(books.iter().all(|(_, state)| state.at_ms == combined.at_ms));
+}
+
+#[test]
+fn a_venue_without_quantity_is_left_out_until_the_combined_book_is_empty_too() {
+    let venues = |values| venue_books(values).into_iter().map(|(venue, state)| (venue, state.asks.len() + state.bids.len())).collect::<Vec<_>>();
+    assert_eq!(venues(split_book_values(|depth| depth, |_| 0)), [(FeedVenue::Combined, 20), (FeedVenue::Krx, 20)]);
+    assert_eq!(venues(split_book_values(|_| 0, |depth| depth)), [(FeedVenue::Combined, 20), (FeedVenue::Nxt, 20)]);
+    let emptied = venue_books(split_book_values(|_| 0, |_| 0));
+    assert_eq!(emptied.iter().map(|(venue, _)| *venue).collect::<Vec<_>>(), [FeedVenue::Combined, FeedVenue::Krx, FeedVenue::Nxt]);
+    assert!(emptied.iter().all(|(_, state)| *state == emptied[0].1 && state.asks.len() == 10 && state.asks.iter().chain(&state.bids).all(|level| level.quantity == 0)));
+    assert_eq!(venues(book_values()), [(FeedVenue::Combined, 20)], "거래소 필드가 없는 메시지");
+}
+
+#[test]
+fn the_expected_trade_goes_to_the_only_venue_that_quotes() {
+    let expected = |krx: i64, nxt: i64| {
+        let mut values = split_book_values(|_| krx, |_| nxt);
+        values["23"] = json!("71150");
+        values["24"] = json!("300");
+        venue_books(values).into_iter().map(|(venue, state)| (venue, state.expected.map(|fill| fill.price))).collect::<Vec<_>>()
+    };
+    assert_eq!(expected(5, 0), [(FeedVenue::Combined, Some(71_150)), (FeedVenue::Krx, Some(71_150))]);
+    assert_eq!(expected(0, 5), [(FeedVenue::Combined, Some(71_150)), (FeedVenue::Nxt, Some(71_150))]);
+    assert_eq!(expected(5, 5), [(FeedVenue::Combined, Some(71_150)), (FeedVenue::Krx, None), (FeedVenue::Nxt, None)]);
+}
+
+#[test]
+fn an_unreadable_venue_quantity_keeps_the_combined_book() {
+    let mut values = split_book_values(|depth| depth, |depth| depth);
+    values["6044"] = json!("?");
+    assert_eq!(venue_books(values).into_iter().map(|(venue, _)| venue).collect::<Vec<_>>(), [FeedVenue::Combined, FeedVenue::Nxt]);
 }
 
 #[test]
@@ -536,7 +617,7 @@ fn a_trade_becomes_one_combined_print_with_the_exchange_kept_on_the_print() {
 }
 
 #[test]
-fn a_book_keeps_ten_levels_in_won_and_a_venue_book_is_left_out() {
+fn a_book_keeps_ten_levels_in_won_and_a_venue_item_is_that_venues_book() {
     let received = at("20261204", 9, 30, 2);
     let item = one("0D", "005930_AL", book_values()).unwrap();
     let data = to_market_data(&item, received);
@@ -544,8 +625,11 @@ fn a_book_keeps_ten_levels_in_won_and_a_venue_book_is_left_out() {
     assert_eq!((state.asks.len(), state.bids.len()), (10, 10));
     assert_eq!(state.asks[0], FeedBookLevel { price: 71_100, quantity: 100 });
     assert_eq!(state.expected, Some(ExpectedFill { price: 71_150, quantity: 300 }));
-    assert!(to_market_data(&one("0D", "005930", book_values()).unwrap(), received).is_empty());
-    assert!(to_market_data(&one("0D", "005930_NX", book_values()).unwrap(), received).is_empty());
+    for (item, expected) in [("005930", FeedVenue::Krx), ("005930_NX", FeedVenue::Nxt)] {
+        let data = to_market_data(&one("0D", item, book_values()).unwrap(), received);
+        let [MarketData::Book { venue, .. }] = data.as_slice() else { panic!("{data:?}") };
+        assert_eq!(*venue, expected);
+    }
 }
 
 #[test]

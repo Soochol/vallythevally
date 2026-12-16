@@ -6,7 +6,7 @@ import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
 import { disableSharedWorker, FakeFeedHub, setVisible, showFeedHubMeta } from "./fixtures/feed-hub";
 import type { PublicSession } from "./fixtures/public-mode-data";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test as base } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
@@ -104,6 +104,21 @@ test("호가 창이 허브 호가를 그린다", async ({ page, scenario, hub })
   await expect(infoCard.getByText("동시간비")).toBeVisible();
   await expect(infoCard.getByText("93.95%")).toBeVisible();
   expect(legacyMarketFeeds(scenario)).toEqual([]);
+});
+
+test("KRX·NXT 호가 창도 허브의 거래소별 호가를 그린다", async ({ page, scenario, hub }) => {
+  marketWindows(scenario);
+  scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true } });
+  await showTab(page, /^10호가/, "book-window");
+  const book = page.getByTestId("book-window");
+  for (const step of [{ label: "KRX", venue: "krx", ask: 4_321 }, { label: "NXT", venue: "nxt", ask: 1_234 }] as const) {
+    await pickDesktopVenue(page, step.label);
+    const stream: StreamRef = { channel: "book", venue: step.venue, symbol: CODE };
+    await expect.poll(() => subscribes(hub, stream).length).toBe(1);
+    hub.push(stream, { channel: "book", data: { atMs: at("10:00:05"), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: step.ask, totalBidQuantity: 8_765, expected: null } });
+    await expect(book.getByTestId("book-total-ask")).toHaveText(step.ask.toLocaleString("en-US"));
+    await expect(book.getByTestId("feed-down")).toHaveCount(0);
+  }
 });
 
 test("가려진 창의 호가 구독은 내려가고 돌아오면 마지막 순번부터 이어 받으며 체결 구독은 유지된다", async ({ page, context, scenario, hub }) => {

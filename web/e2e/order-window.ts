@@ -234,7 +234,12 @@ const toTradePrint = (trade: FeedTrade): TradePrint => ({
   venue: trade.venue === "krx" || trade.venue === "nxt" ? trade.venue : "unknown",
 });
 
-function toKiwoomBookMessage(symbol: string, book: FeedBook): string {
+const EXCHANGE_BOOK_FIDS = {
+  krx: { ask: 6043, bid: 6053, totalAsk: "6064", totalBid: "6065" },
+  nxt: { ask: 6065, bid: 6075, totalAsk: "6086", totalBid: "6087" },
+} as const;
+
+function toKiwoomBookMessage(symbol: string, book: FeedBook, venue: Venue): string {
   const values: Record<string, string> = {
     "21": toKstHhmmss(book.t),
     "121": String(book.totalAskQty),
@@ -251,6 +256,18 @@ function toKiwoomBookMessage(symbol: string, book: FeedBook): string {
     values[String(60 + depth)] = ask ? String(ask.qty) : "0";
     values[String(50 + depth)] = bid ? `-${bid.price}` : "0";
     values[String(70 + depth)] = bid ? String(bid.qty) : "0";
+  }
+  if (venue !== "combined") {
+    for (const exchange of ["krx", "nxt"] as const) {
+      const fids = EXCHANGE_BOOK_FIDS[exchange];
+      const quantity = (value: number | undefined) => (exchange === venue ? String(value ?? 0) : "0");
+      for (let depth = 1; depth <= 10; depth += 1) {
+        values[String(fids.ask + depth)] = quantity(book.asks[depth - 1]?.qty);
+        values[String(fids.bid + depth)] = quantity(book.bids[depth - 1]?.qty);
+      }
+      values[fids.totalAsk] = quantity(book.totalAskQty);
+      values[fids.totalBid] = quantity(book.totalBidQty);
+    }
   }
   return JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${symbol}_AL`, values }] });
 }
@@ -287,6 +304,17 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
     rig.recordedSubs.delete(sub);
     scenario.live.messages.push({ type: "unsubscribe", sub });
   };
+  const kiwoomCarries = (kind: "book" | "trades", venue: Venue, symbol: string): boolean =>
+    (kind === "book" || venue === "combined")
+    && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`${kind === "book" ? "0D" : "0B"}:${symbol}_AL`));
+  rig.context.on("request", (request) => {
+    const url = new URL(request.url());
+    const symbol = /^\/api\/symbols\/([^/]+)\/order-book$/.exec(url.pathname)?.[1];
+    const venue = url.searchParams.get("venue");
+    if (symbol === undefined || (venue !== "krx" && venue !== "nxt") || !kiwoomCarries("book", venue, symbol)) return;
+    recordUnsubscribe(`book:${venue}:${symbol}`);
+    recordSubscribe("book", venue, symbol);
+  });
   rig.hub.onClientMessage = (message) => {
     if (message.channel !== "book" && message.channel !== "trades" && message.channel !== "program" && message.channel !== "brokers") return;
     const sub = `${message.channel}:${message.venue}:${message.symbol}`;
@@ -294,9 +322,7 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
       recordSubscribe(message.channel, message.venue, message.symbol);
       return;
     }
-    const stillOnKiwoom = message.venue === "combined"
-      && (message.channel === "book" || message.channel === "trades")
-      && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`${message.channel === "book" ? "0D" : "0B"}:${message.symbol}_AL`));
+    const stillOnKiwoom = (message.channel === "book" || message.channel === "trades") && kiwoomCarries(message.channel, message.venue, message.symbol);
     if (!stillOnKiwoom) recordUnsubscribe(sub);
   };
   rig.kiwoom.onWsMessage = (message) => {
@@ -327,6 +353,7 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
             const hubKey = `${kind}|combined|${symbol}`;
             const onHub = rig.hub.open().some((conn) => conn.streams.has(hubKey));
             if (!onHub) recordUnsubscribe(sub);
+            if (kind === "book") for (const venue of ["krx", "nxt"]) recordUnsubscribe(`book:${venue}:${symbol}`);
           }
         }
       }
@@ -367,9 +394,7 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
       if (rig.hub.open().some((conn) => conn.streams.has(key))) {
         rig.hub.push(stream, { channel: "book", data: toBookState(frame.book) });
       }
-      if (stream.venue === "combined" && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`0D:${stream.symbol}_AL`))) {
-        sendTo(rig.kiwoom, KEY_ONE.appKey, toKiwoomBookMessage(stream.symbol, frame.book));
-      }
+      if (kiwoomCarries("book", stream.venue, stream.symbol)) sendTo(rig.kiwoom, KEY_ONE.appKey, toKiwoomBookMessage(stream.symbol, frame.book, stream.venue));
       return;
     }
     if (frame.type === "feed_trades") {
@@ -382,7 +407,7 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
       if (rig.hub.open().some((conn) => conn.streams.has(key))) {
         rig.hub.push(stream, { channel: "trades", data: frame.trades.map(toTradePrint) });
       }
-      if (stream.venue === "combined" && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`0B:${stream.symbol}_AL`))) {
+      if (kiwoomCarries("trades", stream.venue, stream.symbol)) {
         for (const trade of frame.trades) {
           sendTo(rig.kiwoom, KEY_ONE.appKey, toKiwoomTradeMessage(stream.symbol, trade));
         }

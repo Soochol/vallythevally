@@ -81,11 +81,24 @@ fn a_frame_for_nothing_demanded_is_not_interpreted_at_all() {
 fn channels_the_collector_does_not_carry_are_not_served() {
     assert!(!tap_serves(&demand("005930", FeedChannel::Whales)));
     assert!(tap_serves(&demand("005930", FeedChannel::AfterHours)));
-    assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Book, venue: FeedVenue::Krx }));
+    assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Book, venue: FeedVenue::Krx }));
+    assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Book, venue: FeedVenue::Nxt }));
     assert!(tap_serves(&demand("005930", FeedChannel::Quote)));
     assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Krx }));
     assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Nxt }));
     assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Nxt }));
+}
+
+#[test]
+fn a_venue_book_demand_takes_only_its_own_side_of_the_combined_frame() {
+    let values = serde_json::json!({"21": "093001", "41": "+71100", "61": "30", "6044": "20", "6066": "10", "51": "-71000", "71": "7", "6054": "3", "6076": "4", "121": "30", "125": "7", "6064": "20", "6065": "3", "6086": "10", "6087": "4"});
+    let frame = serde_json::json!({"trnm": "REAL", "data": [{"type": "0D", "item": "005930_AL", "values": values}]}).to_string();
+    for (venue, ask, bid) in [(FeedVenue::Combined, 30, 7), (FeedVenue::Krx, 20, 3), (FeedVenue::Nxt, 10, 4)] {
+        let wanted = Wanted::from_demand(&BTreeSet::from([DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Book, venue }]));
+        let out = Interpreter::new().frame(&frame, &wanted, 1_796_000_000_000);
+        let [MarketData::Book { venue: got, state, .. }] = out.as_slice() else { panic!("{venue:?}: {out:?}") };
+        assert_eq!((*got, state.asks[0].quantity, state.bids[0].quantity), (venue, ask, bid));
+    }
 }
 
 #[test]

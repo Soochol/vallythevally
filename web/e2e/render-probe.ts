@@ -60,6 +60,12 @@ function installProbe(): void {
     };
   }
 
+  window.addEventListener("message", (event) => {
+    for (const port of event.ports) port.addEventListener("message", (message: MessageEvent<{ type?: string }>) => {
+      if (message.data?.type === "market_bin") probe.messages += 1;
+    });
+  });
+
   const HOST_COMPONENT = 5;
   const count = (fiber: { stateNode: unknown }): void => {
     const element = fiber.stateNode;
