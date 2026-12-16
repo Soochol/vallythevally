@@ -3,19 +3,51 @@ import { detailOpenerKey } from "../../lib/settingsPlace";
 import { openSystemSettings } from "../system-settings/open";
 import { Notice } from "../ui/Notice";
 import { dateStamp, downloadJson } from "./download";
+import { type ImportRun, useImportRunStore } from "./importRun";
 import { exportBundle } from "./transfer";
-import { BUNDLE_IMPORT_TITLE } from "./types";
+import { BUNDLE_IMPORT_TITLE, SUPPORTED_KIND_SPECS, type SupportedDocumentKind } from "./types";
 import "../system-settings/data-tab.css";
 
 type ExportPhase =
   | { readonly kind: "idle" }
   | { readonly kind: "exporting" }
-  | { readonly kind: "exported"; readonly documentCount: number; readonly fileName: string };
+  | { readonly kind: "exported"; readonly documentCount: number; readonly fileName: string; readonly counts: Readonly<Partial<Record<SupportedDocumentKind, number>>> };
+
+export const EXPORT_HEADLINE = "지금 셋업을 파일 하나로";
+export const EXPORT_HELP = "화면 상태와 테마도 함께 담습니다";
+export const IMPORT_HELP = "받아 둔 파일을 고르면 겹치는 항목을 먼저 보여 줍니다";
+
+function importRunNotice(run: ImportRun) {
+  switch (run.kind) {
+    case "idle":
+      return null;
+    case "running":
+      return (
+        <Notice tone="info" action={{ label: "진행 보기", onClick: () => openSystemSettings({ kind: "bundle-import", file: run.file }) }}>
+          {run.file.name}을 가져오는 중입니다.
+        </Notice>
+      );
+    case "done":
+      return (
+        <Notice tone="info" action={{ label: "결과 보기", onClick: () => openSystemSettings({ kind: "bundle-import", file: run.file }) }}>
+          {run.file.name} 가져오기를 마쳤습니다.
+        </Notice>
+      );
+    case "failed":
+      return (
+        <Notice tone="danger" action={{ label: "다시 보기", onClick: () => openSystemSettings({ kind: "bundle-import", file: run.file }) }}>
+          {run.file.name}: {run.message}
+        </Notice>
+      );
+  }
+}
 
 export function SetupBundleSection() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [phase, setPhase] = useState<ExportPhase>({ kind: "idle" });
   const [error, setError] = useState<string | null>(null);
+  const run = useImportRunStore((state) => state.run);
+  const counts = phase.kind === "exported" ? phase.counts : null;
 
   const onExport = async () => {
     setError(null);
@@ -24,7 +56,8 @@ export function SetupBundleSection() {
       const exported = await exportBundle();
       const fileName = `vally-setup-${dateStamp()}.json`;
       downloadJson(exported.bundle, fileName);
-      setPhase({ kind: "exported", documentCount: exported.bundle.documents.length, fileName });
+      const counts = Object.fromEntries(Object.entries(exported.verification.summary).map(([kind, summary]) => [kind, summary.count]));
+      setPhase({ kind: "exported", documentCount: exported.bundle.documents.length, fileName, counts });
     } catch (e) {
       setError(e instanceof Error ? e.message : "셋업을 내보내지 못했습니다");
       setPhase({ kind: "idle" });
@@ -38,15 +71,24 @@ export function SetupBundleSection() {
 
   return (
     <div className="sys-stack" data-testid="setup-bundle-section">
-      <section aria-label="셋업 내보내기" className="sys-section">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h3 className="text-m font-semibold text-text">셋업 내보내기</h3>
-            <p className="text-s mt-0.5 text-text-2">관심종목·조건식·레이아웃·그리기·화면 상태·히트맵 테마·전략·유사 패턴·매매 복기 메모를 JSON 묶음으로 내려받습니다.</p>
+      <section aria-label="셋업 내보내기" className="data-section">
+        <div className="data-pack">
+          <ul aria-label="담기는 종류" className="data-sheet">
+            {SUPPORTED_KIND_SPECS.map((spec) => (
+              <li key={spec.documentKind}>
+                <span>{spec.label}</span>
+                {counts !== null && <b>{counts[spec.documentKind] ?? 0}</b>}
+              </li>
+            ))}
+          </ul>
+          <div className="data-pack-text">
+            {phase.kind === "exported" && <span className="data-pack-num">{phase.documentCount}건</span>}
+            <b>{EXPORT_HEADLINE}</b>
+            <small>{EXPORT_HELP}</small>
+            <button type="button" className="btn-primary" disabled={phase.kind === "exporting"} onClick={() => void onExport()}>
+              {phase.kind === "exporting" ? "내보내는 중…" : "파일 받기"}
+            </button>
           </div>
-          <button type="button" className="btn flex-none" disabled={phase.kind === "exporting"} onClick={() => void onExport()}>
-            {phase.kind === "exporting" ? "내보내는 중…" : "셋업 내보내기"}
-          </button>
         </div>
         {phase.kind === "exported" && (
           <Notice tone="info">
@@ -56,25 +98,24 @@ export function SetupBundleSection() {
         {error && <Notice tone="danger">{error}</Notice>}
       </section>
 
-      <section aria-label={BUNDLE_IMPORT_TITLE} className="sys-section border-t border-line">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h3 className="text-m font-semibold text-text">{BUNDLE_IMPORT_TITLE}</h3>
-            <p className="text-s mt-0.5 text-text-2">내보낸 묶음 파일을 불러와 항목과 겹침을 확인한 뒤 계정에 적용합니다.</p>
+      <section aria-label={BUNDLE_IMPORT_TITLE} className="data-section">
+        {importRunNotice(run)}
+        <div className="data-row">
+          <div className="data-row-text">
+            <b>가져오기</b>
+            <span>{IMPORT_HELP}</span>
           </div>
-          <div className="flex flex-none items-center gap-2">
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".json,.gz,application/json,application/gzip"
-              aria-label="셋업 묶음 파일 선택"
-              className="sr-only"
-              onChange={(e) => onSelectFile(e.target.files?.[0] ?? null)}
-            />
-            <button type="button" className="btn flex-none" data-opens={detailOpenerKey({ kind: "bundle-import" })} onClick={() => fileInput.current?.click()}>
-              {BUNDLE_IMPORT_TITLE}
-            </button>
-          </div>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".json,.gz,application/json,application/gzip"
+            aria-label="셋업 묶음 파일 선택"
+            className="sr-only"
+            onChange={(e) => onSelectFile(e.target.files?.[0] ?? null)}
+          />
+          <button type="button" className="btn" disabled={run.kind === "running"} data-opens={detailOpenerKey({ kind: "bundle-import" })} onClick={() => fileInput.current?.click()}>
+            파일 고르기
+          </button>
         </div>
       </section>
     </div>
