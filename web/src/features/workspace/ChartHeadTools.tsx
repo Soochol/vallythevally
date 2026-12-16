@@ -41,7 +41,7 @@ function ChartReplayToggle({ cellId, variant }: { cellId: WindowId; variant: "do
   const barCellId = useReplayStore((s) => s.replays.get(key)?.barCellId ?? null);
   if (!available || !isMinutePeriod(cell.period) || isIndexCode(cell.symbol)) return null;
   const barHere = barCellId === cellId;
-  const toggle = (button: HTMLButtonElement) => {
+  const toggle = () => {
     const store = useReplayStore.getState();
     if (barHere) {
       closeReplay(key);
@@ -51,7 +51,6 @@ function ChartReplayToggle({ cellId, variant }: { cellId: WindowId; variant: "do
     else store.moveBar(key, cellId);
     store.touch(key);
     useSelectionStore.getState().setActiveCell(cellId);
-    button.blur();
   };
   const title = barHere ? "호가 복기 끄기" : barCellId === null ? "호가 복기 켜기" : "호가 복기 막대를 이 차트로 옮기기";
   return (
@@ -63,7 +62,10 @@ function ChartReplayToggle({ cellId, variant }: { cellId: WindowId; variant: "do
       aria-pressed={barHere}
       title={title}
       onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => toggle(event.currentTarget)}
+      onClick={(event) => {
+        toggle();
+        if (event.detail > 0) event.currentTarget.blur();
+      }}
     >
       <ClockIcon size={14} />
     </button>

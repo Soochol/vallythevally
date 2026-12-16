@@ -3,7 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
-import { chartReplayToggle } from "./book-replay-seed";
+import { saveShot } from "./group-replay-fixture";
 import { expect, type Scenario } from "./harness";
 import { CODE, openOrder, openOrderWindow, ordersOn, SETTINGS, test, tradingApi, win } from "./order-window";
 
@@ -30,7 +30,7 @@ const DAY: BookReplayDay = {
   trades: [[540, 32_410, 70_200, -15], [540, 32_420, 70_300, 25]],
 };
 const MAX_SHIFT_PX = 1;
-const replayToggle = chartReplayToggle;
+const replayToggle = (page: Page) => page.getByTestId("chart-replay-toggle");
 const book = (page: Page) => page.getByTestId("book-window");
 
 async function pointAt(page: Page, time: number) {
@@ -86,9 +86,11 @@ for (const density of ["compact", "normal", "max"]) {
     const steady = async (label: string) => {
       for (const root of ["book", "order"] as const) {
         await expect.poll(async () => shiftFrom(off[root], await layoutOf(page, root)), { message: `${root} ${label}` }).toBeLessThanOrEqual(MAX_SHIFT_PX);
+        console.log(`${density} ${root} ${label}: 최대 이동 ${shiftFrom(off[root], await layoutOf(page, root))}px`);
       }
     };
 
+    await saveShot(page, `group-replay-10-${density}-before`);
     await replayToggle(page).click();
     await expect(win(page)).toHaveAttribute("data-replay-locked", "");
     await expect(win(page).getByTestId("order-replay-lock")).toBeVisible();
@@ -99,6 +101,7 @@ for (const density of ["compact", "normal", "max"]) {
     await expect(book(page)).toHaveAttribute("data-replay", "past");
     await expect(win(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
     await steady("봉 가리킴");
+    await saveShot(page, `group-replay-10-${density}-after`);
 
     await win(page).getByTestId("order-replay-exit").click();
     await expect(win(page)).not.toHaveAttribute("data-replay-locked", "");
