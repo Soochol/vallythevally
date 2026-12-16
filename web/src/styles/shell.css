@@ -61,8 +61,6 @@
 .replay-pop-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:var(--ctrl-gap-s); }
 .replay-pop-speed-chip { width:100%; font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
 .replay-pop-toggle { width:100%; justify-content:space-between; font-size:var(--ctrl-fs-s); }
-.replay-pop-steps { display:flex; gap:var(--ctrl-gap-s); }
-.replay-pop-step-btn { flex:1 1 0; min-width:0; }
 .replay-pop-keys { display:flex; flex-direction:column; gap:var(--ctrl-gap-s); padding-top:var(--ctrl-gap-s); border-top:var(--size-1) solid var(--line); font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .replay-pop-keys > span { display:inline-flex; align-items:center; gap:var(--size-4); }
 .replay-pop-keys-note { color:var(--text-3); }
@@ -80,7 +78,7 @@
 .replay-skip-btn:hover { color:var(--text); background:var(--hover); }
 .replay-skip-btn[aria-pressed="true"] { background:var(--accent-soft); color:var(--text); }
 .topbar-clock { display:inline-flex; flex:none; align-items:center; gap:var(--size-6); height:var(--ctl-m); padding-inline:var(--size-6); color:var(--text); white-space:nowrap; user-select:none; }
-.desktop-topbar .topbar-clock { max-width:var(--size-168); overflow:hidden; transition:max-width var(--dur-slow) var(--ease), opacity var(--dur) var(--ease), padding-inline var(--dur-slow) var(--ease), margin-inline-start var(--dur-slow) var(--ease), visibility 0ms; }
+.desktop-topbar .topbar-clock { max-width:var(--size-168); overflow:hidden; }
 .topbar-clock-time { font-size:var(--fs-s); font-weight:500; font-variant-numeric:tabular-nums; min-width:8ch; text-align:end; color:var(--text-2); line-height:1; }
 .topbar-clock-session { font-size:var(--fs-xs); font-weight:400; color:var(--text-3); line-height:1; }
 .ui-popover.session-note { pointer-events:none; }
@@ -147,7 +145,6 @@
   .replay-scrub-ovl,
   .replay-speed-trigger,
   .desktop-topbar .shell-search,
-  .desktop-topbar .topbar-clock,
   .phone-replay-price,
   .phone-replay-idle,
   .phone-replay-row[data-replay="explore"] .phone-replay-idle,

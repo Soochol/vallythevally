@@ -19,7 +19,7 @@ export function closeReplay(key: ReplayScopeKey): void {
   if (key === PHONE_SCOPE_KEY) useUiStore.getState().setBookReplay(false);
 }
 
-export function jumpReplayTo(key: ReplayScopeKey, at: UnixSeconds): void {
+function jumpReplayTo(key: ReplayScopeKey, at: UnixSeconds): void {
   const store = useReplayStore.getState();
   const replay = store.replays.get(key);
   if (replay === undefined) return;

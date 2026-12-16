@@ -73,12 +73,11 @@ interface OrderFooterProps {
   readonly groups: ReadonlyMap<string, PriceGroup>;
   readonly writable: boolean;
   readonly replayLocked: boolean;
-  readonly onReplayBlocked: () => void;
   readonly actions: { cancelOne(orderNo: string): void; cancelGroups(keys: readonly PriceKey[]): void };
   readonly drag: OrderDrag;
 }
 
-const OrderFooter = memo(function OrderFooter({ footer, groups, writable, replayLocked, onReplayBlocked, actions, drag }: OrderFooterProps) {
+const OrderFooter = memo(function OrderFooter({ footer, groups, writable, replayLocked, actions, drag }: OrderFooterProps) {
   return (
     <LadderFooter
       className="od-footer"
@@ -89,14 +88,14 @@ const OrderFooter = memo(function OrderFooter({ footer, groups, writable, replay
       onToggle={footer.toggle}
       left={(
         <>
-          {!replayLocked && <OrderTotalCell side="sell" groups={groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={onReplayBlocked} actions={actions} drag={drag} />}
+          {!replayLocked && <OrderTotalCell side="sell" groups={groups} writable={writable} actions={actions} drag={drag} />}
           <TotalFigure testId="order-total-ask" side="ask" view={footer.view} value={footer.totals.ask} description={footer.totals.description} />
         </>
       )}
       right={(
         <>
           <TotalFigure testId="order-total-bid" side="bid" view={footer.view} value={footer.totals.bid} description={footer.totals.description} />
-          {!replayLocked && <OrderTotalCell side="buy" groups={groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={onReplayBlocked} actions={actions} drag={drag} />}
+          {!replayLocked && <OrderTotalCell side="buy" groups={groups} writable={writable} actions={actions} drag={drag} />}
         </>
       )}
     />
@@ -387,7 +386,6 @@ function OrderBody({
         groups={data.groups}
         writable={writable}
         replayLocked={replayLocked}
-        onReplayBlocked={commands.notifyReplayLocked}
         actions={totalsActions}
         drag={drag}
       />
