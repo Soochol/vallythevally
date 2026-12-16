@@ -59,11 +59,14 @@ interface Handle<Event> {
   stop: () => void;
 }
 
+type HandoverTrigger = "data" | "subscribed";
+
 interface Switching<Request, Event> {
   readonly request: Request;
   readonly sub: string;
   readonly symbol: string;
   readonly carries: boolean;
+  readonly handover: HandoverTrigger;
   readonly direct: Source<Request, Event>;
   readonly fallback: Source<Request, Event>;
   readonly kinds: EventKinds<Event>;
@@ -168,7 +171,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
       return;
     }
     handle.buffer.push(event);
-    if (kinds.data(event) || kinds.rejected(event) || (active.lost !== null && kinds.subscribed(event))) handover();
+    if (kinds.data(event) || kinds.rejected(event) || ((o.handover === "subscribed" || active.lost !== null) && kinds.subscribed(event))) handover();
   };
 
   const handover = (): void => {
@@ -285,6 +288,10 @@ const engineCarriesFeed = (request: FeedRequest): boolean => {
   return (request.kind === "trades" || request.kind === "book") && (request.venue ?? "combined") === "combined";
 };
 
+const APPEND_ONLY_FEEDS: ReadonlySet<FeedRequest["kind"]> = new Set(["trades", "program"]);
+
+const feedHandover = (request: FeedRequest): HandoverTrigger => (APPEND_ONLY_FEEDS.has(request.kind) ? "subscribed" : "data");
+
 const feedPriority = (request: FeedRequest): WantPriority => {
   if (request.kind === "book") return WANT_PRIORITY.book;
   if (request.kind === "trades") return WANT_PRIORITY.trades;
@@ -327,15 +334,16 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
     handles: () => true,
     subscribe: (request, sub, handler) => {
       if (!splitsAfterHours(request)) {
-        return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler, directTap: dayTapeOf(request) });
+        return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), handover: feedHandover(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler, directTap: dayTapeOf(request) });
       }
       const guarded = monotonicAfterHours(handler);
-      const stopBook = switching<FeedRequest, FeedEvent>({ request: { ...request, afterHoursElsewhere: true }, sub, symbol: request.symbol, carries: false, direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler: guarded });
+      const stopBook = switching<FeedRequest, FeedEvent>({ request: { ...request, afterHoursElsewhere: true }, sub, symbol: request.symbol, carries: false, handover: "data", direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler: guarded });
       const stopAfterHours = switching<FeedRequest, FeedEvent>({
         request,
         sub,
         symbol: request.symbol,
         carries: true,
+        handover: "data",
         direct: directAfterHours,
         fallback: hubAfterHours,
         kinds: feedKinds,
@@ -362,7 +370,7 @@ export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: P
   return {
     handles: () => true,
     subscribe: (key, sub, handler) =>
-      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, handler }),
+      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), handover: "data", direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, handler }),
   };
 }
 
@@ -390,6 +398,7 @@ export function directQuoteSource(
         sub: "",
         symbol: ref.symbol,
         carries: ref.channel === "quote" || (ref.channel === "index" && ref.venue === "combined"),
+        handover: "data",
         direct,
         fallback: fallbackSource,
         kinds: quoteKinds,
