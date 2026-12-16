@@ -372,7 +372,7 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .fill-mark i, .fill-mark b { font-style:normal; font-weight:inherit; }
 .fill-mark[data-side=buy] { color:var(--up); }
 .fill-mark[data-side=sell] { color:var(--down); }
-.mw-lr > .fill-mark { position:absolute; top:0; bottom:0; z-index:3; align-items:center; max-width:calc((100% - 2 * var(--win-pad-x) - var(--mw-price-col, 132px)) / 2); }
+.mw-lr > .fill-mark { position:absolute; top:0; bottom:0; z-index:calc(var(--z-sticky) - 1); align-items:center; max-width:calc((100% - 2 * var(--win-pad-x) - var(--mw-price-col, 132px)) / 2); }
 .mw-lr > .fill-mark[data-side=sell] { left:calc(var(--win-pad-x) + var(--s0)); }
 .mw-lr > .fill-mark[data-side=buy] { right:calc(var(--win-pad-x) + var(--s0)); }
 .mw-lr[data-fill-sell] .mw-qty[data-side=ask] .mw-qty-change, .mw-lr[data-fill-buy] .mw-qty[data-side=bid] .mw-qty-change { display:none; }

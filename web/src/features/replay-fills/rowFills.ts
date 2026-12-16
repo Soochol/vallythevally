@@ -58,6 +58,10 @@ export function fillQuantityAt(fills: LadderFills | null | undefined, side: Orde
   return fills.byPrice.get(row.price)?.[side] ?? 0;
 }
 
+const MAN = 10_000;
+
+export const compactQuantity = (quantity: number): string | null => (quantity < MAN ? null : `${Math.round(quantity / (MAN / 10)) / 10}만`);
+
 export const fillTitle = (side: OrderSide, quantity: number, note: string | null): string => {
   const label = `${SIDE_LABEL[side]} ${formatQuantity(quantity)}`;
   return note === null ? label : `${label} · ${note}`;

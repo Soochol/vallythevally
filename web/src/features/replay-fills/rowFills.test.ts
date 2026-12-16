@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import type { ReplayFill } from "../../journal/replayFills";
 import { type BookLevel, buildDefaultLadder, buildLadder, LADDER_ROWS, type LadderRow, ROWS_ABOVE_BASE, repeatedPrices } from "../market-window/ladder";
 import { type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
-import { fillGutterStyle, fillQuantityAt, fillTitle, ladderFillsOf, sameLadderFills, snapToTick } from "./rowFills";
+import { compactQuantity, fillGutterStyle, fillQuantityAt, fillTitle, ladderFillsOf, sameLadderFills, snapToTick } from "./rowFills";
 
 const fill = (side: "buy" | "sell", price: number, quantity: number, secondOfDay = 33_000): ReplayFill => ({ side, price, quantity, secondOfDay });
 
@@ -44,6 +44,10 @@ describe("체결 합산", () => {
     expect(sameLadderFills(a, ladderFillsOf([fill("buy", 70_000, 3), fill("sell", 70_100, 1)], "order", "stock"))).toBe(false);
     expect(sameLadderFills(null, null)).toBe(true);
     expect(sameLadderFills(a, null)).toBe(false);
+  });
+
+  test("호가주문창의 좁은 칸에서는 만 단위 이상 수량을 만 단위로 줄여 쓴다", () => {
+    expect([compactQuantity(9_999), compactQuantity(10_000), compactQuantity(12_345), compactQuantity(123_456)]).toEqual([null, "1만", "1.2만", "12.3만"]);
   });
 
   test("표시 문구는 방향과 수량이고 한투면 끝에 주문 시각 기준이 붙는다", () => {
