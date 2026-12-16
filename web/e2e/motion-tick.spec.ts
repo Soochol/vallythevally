@@ -25,7 +25,7 @@ async function openWatchlist(page: Page, scenario: Scenario) {
   scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => i === 0 ? { ...list, symbols: ["005930"] } : list), revision: current.revision + 1 });
   scenario.reply("/api/quotes", { body: [quote(50_000, 1000, 2.04)] });
   await page.goto("/?symbol=005930");
-  await expect(row(page).locator("[data-main]")).toHaveAccessibleName("삼성전자 50,000 +2.04%");
+  await expect(row(page).locator("[data-main]")).toHaveAccessibleName("삼성전자 50,000 +1,000 +2.04%");
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);
 }
 
@@ -47,7 +47,7 @@ test("250ms 안에 다시 바뀌면 깜빡임을 다시 재생하지 않는다",
   const turn = await priceCell(page).getAttribute("data-flash-turn");
   await setSkew(page, -10_000);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(49_900, 900, 1.84)] });
-  await expect(row(page).locator("[data-main]")).toHaveAccessibleName("삼성전자 49,900 +1.84%");
+  await expect(row(page).locator("[data-main]")).toHaveAccessibleName("삼성전자 49,900 +900 +1.84%");
   await expect(priceCell(page)).toHaveAttribute("data-flash", "up");
   await expect(priceCell(page)).toHaveAttribute("data-flash-turn", turn!);
 });

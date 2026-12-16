@@ -31,8 +31,6 @@ interface UiStore {
   setLastLayoutId(id: string): void;
   setActiveWatchlist(id: string): void;
   toggleWatchColumn(column: WatchColumn): void;
-  setWatchColumns(columns: readonly WatchColumn[]): void;
-  moveWatchColumn(column: WatchColumn, step: -1 | 1): void;
   setDrawingPrefs(patch: Partial<DrawingPrefs>): void;
   setWatchGroupCollapsed(id: string, collapsed: boolean, known: readonly string[]): void;
   setPlacementMode(mode: LayoutMode): void;
@@ -172,20 +170,6 @@ export const useUiStore = create<UiStore>()((set, get) => {
         ...p,
         watchColumns: p.watchColumns.includes(column) ? p.watchColumns.filter((c) => c !== column) : [...p.watchColumns, column],
       })),
-    setWatchColumns: (columns) =>
-      edit((p) => {
-        const unique = [...new Set(columns)];
-        return unique.length === p.watchColumns.length && unique.every((c, i) => c === p.watchColumns[i]) ? p : { ...p, watchColumns: unique };
-      }),
-    moveWatchColumn: (column, step) =>
-      edit((p) => {
-        const from = p.watchColumns.indexOf(column);
-        const to = from + step;
-        if (from < 0 || to < 0 || to >= p.watchColumns.length) return p;
-        const next = [...p.watchColumns];
-        [next[from], next[to]] = [next[to]!, next[from]!];
-        return { ...p, watchColumns: next };
-      }),
   };
 });
 

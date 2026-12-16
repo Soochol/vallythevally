@@ -171,7 +171,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
 
   const tracker = trackMaxHubStockSymbols(hub);
   await context.addInitScript((key) => localStorage.setItem(key, "micro"), DENSITY_STORAGE_KEY);
-  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.setViewportSize({ width: 1760, height: 1480 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(watchPanel(page).locator("[data-watch-drop-area]")).toHaveAttribute("data-watch-columns", "4");

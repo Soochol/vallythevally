@@ -1,35 +1,19 @@
 import { useRef, useState } from "react";
-import {
-  DEFAULT_WATCH_COLUMNS,
-  isMicroWatchColumn,
-  WATCH_COLUMN_LABEL,
-  WATCH_COLUMN_PRESETS,
-  WATCH_COLUMNS,
-  type WatchColumn,
-} from "../../lib/watchlist";
+import { WATCH_COLUMN_LABEL, WATCH_EXTRA_COLUMNS, type WatchExtraColumn, watchExtraColumns } from "../../lib/watchlist";
 import { useUiStore } from "../../stores/ui";
 import { useWatchMicroState } from "../../stores/watchMicro";
-import { ArrowIcon, CheckIcon, SlidersIcon } from "../../ui/icons";
+import { CheckIcon, SlidersIcon } from "../../ui/icons";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
 import { Popover } from "../../ui/Popover";
-import { Segmented } from "../ui/Segmented";
 
-const sameColumns = (a: readonly WatchColumn[], b: readonly WatchColumn[]) =>
-  a.length === b.length && a.every((col, index) => col === b[index]);
-
-export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }) {
+export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColumn[] }) {
   const columns = useUiStore((s) => s.prefs.watchColumns);
   const microState = useWatchMicroState();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
   const ui = useUiStore.getState();
-  const ordered: WatchColumn[] = [
-    ...columns,
-    ...WATCH_COLUMNS.filter((column) => !columns.includes(column)),
-  ];
-  const isDefault = sameColumns(columns, DEFAULT_WATCH_COLUMNS);
-  const hasMicro = columns.some(isMicroWatchColumn);
+  const hasMicro = watchExtraColumns(columns).length > 0;
 
   return (
     <>
@@ -37,7 +21,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
         ref={trigger}
         type="button"
         className={`btn-ghost btn-sm h-[var(--ctl-s)] flex-none gap-1 rounded-m text-[length:var(--ctrl-fs-s)] phone:h-11 phone:min-w-11 phone:px-2 ${
-          open || !isDefault
+          open || hasMicro
             ? "bg-accent-soft text-accent"
             : ""
         }`}
@@ -62,32 +46,10 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
         >
           <div className="ui-pop-head">
             <span className="font-[600] text-text">표시 열 설정</span>
-            {!isDefault && (
-              <button
-                type="button"
-                className="ui-pop-sub inline-flex min-h-[var(--ctl-s)] items-center rounded-s px-2 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
-                onClick={() => ui.setWatchColumns(DEFAULT_WATCH_COLUMNS)}
-              >
-                기본으로
-              </button>
-            )}
           </div>
-          <Segmented
-            label="열 프리셋"
-            mode="pressed"
-            size="sm"
-            className="mb-2"
-            options={WATCH_COLUMN_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))}
-            value={WATCH_COLUMN_PRESETS.find((preset) => sameColumns(columns, preset.columns))?.id ?? null}
-            onChange={(id) => {
-              const preset = WATCH_COLUMN_PRESETS.find((candidate) => candidate.id === id);
-              if (preset) ui.setWatchColumns(preset.columns);
-            }}
-          />
-          <ul className="space-y-0.5 border-t border-[var(--line-subtle)] pt-2" aria-label="표시할 열 목록">
-            {ordered.map((column) => {
-              const activeIndex = columns.indexOf(column);
-              const checked = activeIndex >= 0;
+          <ul className="space-y-0.5" aria-label="표시할 열 목록">
+            {WATCH_EXTRA_COLUMNS.map((column) => {
+              const checked = columns.includes(column);
               const isHidden = hidden.includes(column);
               return (
                 <li
@@ -115,28 +77,6 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                     </span>
                     {isHidden && <NarrowHiddenTag />}
                   </button>
-                  {checked && (
-                    <span className="flex flex-none items-center gap-0.5">
-                      <button
-                        type="button"
-                        className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)] phone:h-11 phone:w-11"
-                        aria-label={`${WATCH_COLUMN_LABEL[column]} 위로`}
-                        disabled={activeIndex === 0}
-                        onClick={() => ui.moveWatchColumn(column, -1)}
-                      >
-                        <ArrowIcon dir="up" size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)] phone:h-11 phone:w-11"
-                        aria-label={`${WATCH_COLUMN_LABEL[column]} 아래로`}
-                        disabled={activeIndex === columns.length - 1}
-                        onClick={() => ui.moveWatchColumn(column, 1)}
-                      >
-                        <ArrowIcon dir="down" size={12} />
-                      </button>
-                    </span>
-                  )}
                 </li>
               );
             })}

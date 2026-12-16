@@ -77,8 +77,6 @@ function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, la
     placement: { v: 1, dock: { root: split(0.2, group("cell-0"), split(0.3, group("book"), split(0.5, group("order"), group(watchlist.id)))), floats: [] }, canvas: null },
     revision: saved.revision + 1,
   });
-  const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "change", "changeRate", "volume", "tradedValue"], revision: ui.revision + 1 });
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [ETF] }] });
   scenario.reply(`/api/symbols/${ETF}`, { body: { code: ETF, name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled } });
   scenario.on(
@@ -125,7 +123,7 @@ export async function openOpening(rig: OpeningRig, options: OpeningOptions = {})
     order: page.getByTestId("order-window"),
   };
   if (!options.keyless) await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
-  await expect(app.row.locator('[data-cell="volume"]')).toHaveText("250만");
+  await expect(app.row.locator('[data-cell="tradedValue"]')).toHaveText("885억");
   if (!options.keyless) {
     for (const ladder of ladders(app)) await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
   } else {
@@ -136,13 +134,15 @@ export async function openOpening(rig: OpeningRig, options: OpeningOptions = {})
 
 const ladders = (app: OpeningApp): Locator[] => [app.book, app.order].map((window) => window.getByTestId("price-ladder"));
 
-export async function expectPriceCells(app: OpeningApp, cells: { readonly price: string; readonly change: string; readonly changeRate: string }): Promise<void> {
+export async function expectPriceCells(app: OpeningApp, cells: { readonly price: string; readonly change: string | null; readonly changeRate: string }): Promise<void> {
   await expect(app.row.locator('[data-cell="price"]')).toHaveText(cells.price);
-  await expect(app.row.locator('[data-cell="change"]')).toHaveText(cells.change);
+  const change = app.row.locator('[data-cell="change"]');
+  if (cells.change === null) await expect(change).toHaveCount(0);
+  else await expect(change).toHaveText(cells.change);
   await expect(app.row.locator('[data-cell="changeRate"]')).toContainText(cells.changeRate);
 }
 
-export const expectBlankPriceCells = (app: OpeningApp): Promise<void> => expectPriceCells(app, { price: "—", change: "—", changeRate: "—" });
+export const expectBlankPriceCells = (app: OpeningApp): Promise<void> => expectPriceCells(app, { price: "—", change: null, changeRate: "—" });
 
 export interface DayPrices {
   readonly open: string;

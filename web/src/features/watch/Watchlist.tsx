@@ -5,7 +5,6 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import {
   defaultPutGroup,
-  isMicroWatchColumn,
   MAX_WATCH_GROUPS,
   MAX_WATCHLIST_NAME,
   MAX_WATCHLISTS,
@@ -14,14 +13,15 @@ import {
   rowExists,
   rowKey,
   WATCH_COLUMN_LABEL,
-  WATCH_COLUMNS,
-  type WatchColumn,
+  WATCH_EXTRA_COLUMNS,
+  type WatchExtraColumn,
+  watchExtraColumns,
   type WatchRowRef,
   type WatchSection,
   watchSections,
 } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
-import { densitySpec, listRowHeightPx } from "../../persist/density";
+import { densitySpec, listRowHeightPx, PAIR_ROW_EXTRA_PX } from "../../persist/density";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
@@ -65,8 +65,7 @@ import {
 import { NARROW_HIDDEN } from "../list/NarrowHidden";
 import { useBeforeConnect } from "../status/beforeConnect";
 
-const GROUPED_INDENT = 20;
-const NO_COLUMNS: readonly WatchColumn[] = [];
+const NO_COLUMNS: readonly WatchExtraColumn[] = [];
 const NO_COLLAPSED: readonly string[] = [];
 const COLUMN_CHOICES: readonly { readonly value: WatchColumnCount; readonly label: string }[] = [
   { value: 1, label: "1열" },
@@ -85,24 +84,23 @@ const GROUP_SPACING = "[&:not(:first-child)]:mt-[calc(var(--s1)+var(--s0))]";
 const GROUP_DROP_ACTIVE = "rounded-s bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] shadow-[inset_0_0_0_1px_var(--accent)]";
 const LIST_DROP_ACTIVE = "bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] shadow-[inset_0_0_0_2px_var(--accent)]";
 
-function sameColumnList(a: readonly WatchColumn[], b: readonly WatchColumn[]): boolean {
+function sameColumnList(a: readonly WatchExtraColumn[], b: readonly WatchExtraColumn[]): boolean {
   return a.length === b.length && a.every((col, index) => col === b[index]);
 }
 
 function sameColumnPlan(a: ColumnPlan, b: ColumnPlan): boolean {
-  return a.count === b.count && a.narrowed === b.narrowed && sameColumnList(a.shown, b.shown) && sameColumnList(a.hidden, b.hidden);
+  return a.count === b.count && a.narrowed === b.narrowed && a.withChange === b.withChange && sameColumnList(a.shown, b.shown) && sameColumnList(a.hidden, b.hidden);
 }
 
 function useWatchColumnPlan(
   ref: RefObject<HTMLElement | null>,
   choice: WatchColumnCount,
-  chosen: readonly WatchColumn[],
+  chosen: readonly WatchExtraColumn[],
   rowFontPx: number,
   edgePx: number,
-  grouped: boolean,
 ): ColumnPlan {
   const fallback = useMemo<ColumnPlan>(
-    () => ({ count: 1, columnWidth: 0, narrowed: false, shown: chosen, hidden: NO_COLUMNS }),
+    () => ({ count: 1, columnWidth: 0, narrowed: false, withChange: false, shown: chosen, hidden: NO_COLUMNS }),
     [chosen],
   );
   const [plan, setPlan] = useState<ColumnPlan | null>(null);
@@ -112,15 +110,15 @@ function useWatchColumnPlan(
     const read = () => {
       const width = element.clientWidth;
       const next = width > 0
-        ? planWatchColumns({ width, choice, chosen, rowFontPx, edgePx, grouped, variant: "desktop" })
-        : { count: 1, columnWidth: 0, narrowed: false, shown: chosen, hidden: NO_COLUMNS };
+        ? planWatchColumns({ width, choice, chosen, rowFontPx, edgePx, variant: "desktop" })
+        : { count: 1, columnWidth: 0, narrowed: false, withChange: false, shown: chosen, hidden: NO_COLUMNS };
       setPlan((now) => (now !== null && sameColumnPlan(now, next) ? now : next));
     };
     const observer = new ResizeObserver(read);
     observer.observe(element);
     read();
     return () => observer.disconnect();
-  }, [ref, choice, chosen, rowFontPx, edgePx, grouped]);
+  }, [ref, choice, chosen, rowFontPx, edgePx]);
   return plan ?? fallback;
 }
 
@@ -128,11 +126,12 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const [naming, onNaming] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const list = useWindowWatchlist(id);
-  const chosen = useUiStore((s) => s.prefs.watchColumns);
+  const preferred = useUiStore((s) => s.prefs.watchColumns);
+  const chosen = useMemo(() => watchExtraColumns(preferred), [preferred]);
   const spec = densitySpec(useDensity());
   const view = useWindowWatchView(id);
   const cap = useWatchlistSymbolCap();
-  const columnPlan = useWatchColumnPlan(scroller, view.columns, chosen, spec.rowFontPx, spec.winPadXPx, list.groups.length > 1);
+  const columnPlan = useWatchColumnPlan(scroller, view.columns, chosen, spec.rowFontPx, spec.winPadXPx);
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead window={id} hidden={columnPlan.hidden} columnPlan={columnPlan} onNaming={onNaming} />
@@ -141,7 +140,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
           {watchlistOverCapNotice(cap)}
         </div>
       )}
-      <WatchList sender={id} naming={naming} onNaming={onNaming} columns={columnPlan.shown} columnCount={columnPlan.count} scrollerRef={scroller} />
+      <WatchList sender={id} naming={naming} onNaming={onNaming} columns={columnPlan.shown} withChange={columnPlan.withChange} columnCount={columnPlan.count} scrollerRef={scroller} />
     </aside>
   );
 }
@@ -154,7 +153,7 @@ function putGroupIn(list: Watchlist): string {
   return defaultPutGroup(list, remembered) ?? list.groups[0]!.id;
 }
 
-function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window: WindowId | null; hidden: readonly WatchColumn[]; columnPlan?: ColumnPlan; children?: React.ReactNode; onNaming: GroupNaming["onNaming"] }) {
+function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window: WindowId | null; hidden: readonly WatchExtraColumn[]; columnPlan?: ColumnPlan; children?: React.ReactNode; onNaming: GroupNaming["onNaming"] }) {
   const list = useWindowWatchlist(window);
   const openSearch = useSelectionStore((s) => s.openSearch);
   const [naming, setNaming] = useState<Naming | null>(null);
@@ -196,7 +195,7 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
   );
 }
 
-function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { window: WindowId | null; list: Watchlist; hidden: readonly WatchColumn[]; columnPlan?: ColumnPlan; onName(n: Naming): void; onNaming: GroupNaming["onNaming"] }) {
+function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { window: WindowId | null; list: Watchlist; hidden: readonly WatchExtraColumn[]; columnPlan?: ColumnPlan; onName(n: Naming): void; onNaming: GroupNaming["onNaming"] }) {
   const lists = useWatchlistStore((s) => s.lists);
   const columns = useUiStore((s) => s.prefs.watchColumns);
   const view = useWindowWatchView(window);
@@ -246,7 +245,7 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
     ...layoutItems,
     { kind: "separator" },
     { kind: "heading", label: "열" },
-    ...WATCH_COLUMNS.map((c): MenuItem => ({ kind: "check", label: WATCH_COLUMN_LABEL[c], checked: columns.includes(c), hint: hidden.includes(c) ? NARROW_HIDDEN : undefined, onSelect: () => ui.toggleWatchColumn(c) })),
+    ...WATCH_EXTRA_COLUMNS.map((c): MenuItem => ({ kind: "check", label: WATCH_COLUMN_LABEL[c], checked: columns.includes(c), hint: hidden.includes(c) ? NARROW_HIDDEN : undefined, onSelect: () => ui.toggleWatchColumn(c) })),
     { kind: "separator" },
     { kind: "action", label: "목록 지우기", danger: true, disabled: lists.length <= 1, onSelect: removeActive },
   ];
@@ -328,14 +327,26 @@ function NameInput({ window, naming, onDone }: { window: WindowId | null; naming
 }
 
 
+function ColumnLabels({ columns }: { columns: readonly WatchExtraColumn[] }) {
+  return (
+    <>
+      <span />
+      <span>종목</span>
+      {columns.map((column) => <span key={column} data-align="end">{WATCH_COLUMN_LABEL[column]}</span>)}
+      <span data-align="end">{WATCH_COLUMN_LABEL.price}</span>
+    </>
+  );
+}
+
 interface WatchListProps extends GroupNaming {
   sender: WindowId | null;
-  columns: readonly WatchColumn[];
+  columns: readonly WatchExtraColumn[];
+  withChange: boolean;
   columnCount: number;
   scrollerRef?: RefObject<HTMLDivElement | null>;
 }
 
-function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef }: WatchListProps) {
+function WatchList({ sender, naming, onNaming, columns, withChange, columnCount, scrollerRef }: WatchListProps) {
   const isFlow = columnCount > 1;
   const list = useWindowWatchlist(sender);
   const panelPrefix = useId();
@@ -391,23 +402,23 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
   const primedSymbols = useMemo(() => sections.flatMap((section) => section.symbols), [sections]);
 
   const density = useDensity();
-  const desktopRowHeight = listRowHeightPx(density);
+  const desktopHeadHeight = listRowHeightPx(density);
   const rowFontPx = densitySpec(density).rowFontPx;
-  const template = useMemo(() => ({ gridTemplateColumns: columnTemplate("desktop", columns, rowFontPx) }), [columns, rowFontPx]);
+  const template = useMemo(() => ({ gridTemplateColumns: columnTemplate({ shown: columns, withChange }, rowFontPx) }), [columns, withChange, rowFontPx]);
 
   const [viewport, setViewport] = useState<WatchViewport>(() => ({
     top: 0,
     height: WATCH_FIRST_PAINT_HEIGHT,
-    rowHeight: desktopRowHeight,
-    headHeight: desktopRowHeight,
+    rowHeight: desktopHeadHeight + PAIR_ROW_EXTRA_PX,
+    headHeight: desktopHeadHeight,
     groupGap: WATCH_GROUP_GAP,
   }));
 
   const measureViewport = useCallback(() => {
     const element = scroller.current;
     if (!element) return;
-    const rowHeight = parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || desktopRowHeight;
-    const headHeight = rowHeight;
+    const headHeight = parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || desktopHeadHeight;
+    const rowHeight = headHeight + PAIR_ROW_EXTRA_PX;
     const rawTop = Math.max(0, element.scrollTop);
     const top = isFlow ? Math.round(rawTop) : Math.floor(rawTop / rowHeight) * rowHeight;
     const height = element.clientHeight > 0 ? element.clientHeight : WATCH_FIRST_PAINT_HEIGHT;
@@ -416,7 +427,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
         ? prev
         : { top, height, rowHeight, headHeight, groupGap: WATCH_GROUP_GAP },
     );
-  }, [desktopRowHeight, isFlow]);
+  }, [desktopHeadHeight, isFlow]);
 
   useLayoutEffect(() => {
     measureViewport();
@@ -475,7 +486,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
     return true;
   }, [flowPlan, sections, grouped, effectiveCollapsed, viewport, measureViewport]);
 
-  const needsMicro = columns.some(isMicroWatchColumn);
+  const needsMicro = columns.length > 0;
 
   useWatchKeys({ enabled: sender !== null && onScreen, sender, list, collapsed: effectiveCollapsed, scroller, preview, selection, flowPlan, revealOffscreen });
   useEffect(() => (onScreen ? quoteBook.prime(primedSymbols) : undefined), [onScreen, primedSymbols]);
@@ -535,6 +546,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
         groupId={sectionId}
         index={index}
         columns={columns}
+        withChange={withChange}
         template={template}
         sender={sender}
         activeRow={activeRow}
@@ -559,7 +571,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
     while (i < cells.length) {
       const cell = cells[i]!;
       if (cell.kind === "spacer") {
-        nodes.push(<div key={`sp-${pageIndex}-${colIndex}-${i}`} aria-hidden="true" className="h-[var(--row-h)] flex-none" />);
+        nodes.push(<div key={`sp-${pageIndex}-${colIndex}-${i}`} aria-hidden="true" className="h-[var(--row-pair-h)] flex-none" />);
         i += 1;
         continue;
       }
@@ -618,7 +630,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
 
   return (
     <>
-      {isFlow ? (
+      {columns.length > 0 && (isFlow ? (
         <ColHead
           className="flex flex-none overflow-hidden px-0 [scrollbar-gutter:stable]"
           aria-hidden="true"
@@ -629,14 +641,9 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
               data-watch-column-head={colIndex}
               data-group-edge={colIndex > 0 ? "" : undefined}
               className="grid min-w-0 flex-1 items-center px-[var(--win-pad-x)]"
-              style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: grouped ? GROUPED_INDENT : undefined }}
+              style={{ ...template, columnGap: LIST_COLUMN_GAP }}
             >
-              <span>종목</span>
-              {columns.map((c) => (
-                <span key={c} data-align="end">
-                  {WATCH_COLUMN_LABEL[c]}
-                </span>
-              ))}
+              <ColumnLabels columns={columns} />
             </div>
           ))}
         </ColHead>
@@ -644,17 +651,12 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
         <ColHead
           data-list-head=""
           className="grid flex-none items-center overflow-hidden [scrollbar-gutter:stable]"
-          style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: grouped ? GROUPED_INDENT : undefined }}
+          style={{ ...template, columnGap: LIST_COLUMN_GAP }}
           aria-hidden="true"
         >
-          <span>종목</span>
-          {columns.map((c) => (
-            <span key={c} data-align="end">
-              {WATCH_COLUMN_LABEL[c]}
-            </span>
-          ))}
+          <ColumnLabels columns={columns} />
         </ColHead>
-      )}
+      ))}
       <div
         data-watch-drop-area=""
         data-watch-columns={isFlow ? columnCount : 1}

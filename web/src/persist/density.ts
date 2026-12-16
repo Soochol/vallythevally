@@ -76,6 +76,10 @@ export const densityFromStep = (step: number): Density => {
 
 export const listRowHeightPx = (density: Density): number => LIST_ROW_HEIGHT_BY_DENSITY[density];
 
+export const PAIR_ROW_EXTRA_PX = 20;
+
+export const pairRowHeightPx = (density: Density): number => listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
+
 export const tapeRowHeightPx = (density: Density): number => TAPE_ROW_HEIGHT_BY_DENSITY[density];
 
 export const densityLabel = (density: Density): string => DENSITY_SPEC_BY_VALUE[density].label;

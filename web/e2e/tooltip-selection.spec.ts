@@ -88,7 +88,9 @@ test("관심종목 이름은 코드 없이 잘린 이름만 툴팁으로 보인�
   await expect(tip(page)).toHaveText(LONG_NAME);
 });
 
-test("끌기 안내와 닫기 단추에는 툴팁이 없고 단축키와 닫을 수 없는 이유는 뜬다", async ({ page }) => {
+test("끌기 안내와 닫기 단추에는 툴팁이 없고 단축키와 닫을 수 없는 이유는 뜬다", async ({ page, scenario }) => {
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   await open(page);
   await freeze(page);
   await hoverPastDelay(page, watchlist(page).locator("[data-list-head]"));
@@ -112,7 +114,7 @@ test("관심종목과 순위 숫자, 설정 글은 끌어도 선택되지 않는
   await page.goto("/");
   await expect(rankRow(page)).toBeVisible();
   await expect(watchName(page, "005930")).toBeVisible();
-  expect(await dragAcross(page, rankRow(page).locator("td[data-col]").first())).toBe("");
+  expect(await dragAcross(page, rankRow(page).locator("[data-col]").first())).toBe("");
   expect(await dragAcross(page, watchlist(page).locator('li[data-code="005930"]'))).toBe("");
   await openSystemSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });

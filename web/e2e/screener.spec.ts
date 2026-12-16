@@ -8,7 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import { openPhoneMoreItem } from "./phone";
 import { windowHeader } from "./harness";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
-import { editor, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, savedTo, screenChooser, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish, rerun, resultSummary } from "./screener-page";
+import { editor, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, savedTo, screenChooser, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish, rerun, resultSummary, sortResults } from "./screener-page";
 
 const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
@@ -104,7 +104,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
   await test.step("실행", async () => {
     await rerun(page);
     await expect(resultSummary(page)).toHaveText("4종목");
-    await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "현재가", "등락률"]);
+    await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "현재가"]);
     await expectRows(page, [
       ["110030", "가상분할"],
       ["110035", "가상전자우"],
@@ -732,7 +732,7 @@ const rankedRows = () => {
   return { ...result, rows: result.rows.map((row) => ({ ...row, ...(ranks[row.symbol] ? { ranks: ranks[row.symbol] } : {}) })) };
 };
 
-test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순위 열이 나오고 열 머리로 정렬되며, 저장한 조건식은 새로고침 뒤에도 그대로 열린다", async ({ scenario, screener, page }) => {
+test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순위 열이 나오고 정렬 메뉴로 정렬되며, 저장한 조건식은 새로고침 뒤에도 그대로 열린다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   scenario.documents.saveScreens({ screens: [RANK_SCREEN], revision: 1 });
   screener.showStatus(readyStatus());
@@ -791,18 +791,17 @@ test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순�
     await page.getByRole("button", { name: "스크리너 크게 보기" }).click();
     await expect(rows(page)).toHaveCount(4);
     expect(sentConditions.at(-1)).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
-    await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "현재가", "등락률", "거래대금 순위"]);
-    await expect(rows(page).nth(0).locator("td").last()).toHaveText("3위");
-    await expect(rows(page).nth(1).locator("td").last()).toHaveText("1위");
-    await expect(rows(page).nth(3).locator("td").last()).toHaveText("—");
+    await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "거래대금 순위", "현재가"]);
+    await expect(rows(page).nth(0).locator("td").nth(2)).toHaveText("3위");
+    await expect(rows(page).nth(1).locator("td").nth(2)).toHaveText("1위");
+    await expect(rows(page).nth(3).locator("td").nth(2)).toHaveText("—");
   });
 
-  await test.step("열 머리를 누르면 순위가 작은 순으로 정렬되고 순위가 없는 줄은 끝에 두며, 다시 누르면 큰 순이다", async () => {
-    const head = results(page).getByRole("button", { name: "거래대금 순위 순으로 정렬", exact: true });
-    await head.click();
+  await test.step("정렬 메뉴에서 순위를 고르면 작은 순으로 정렬되고 순위가 없는 줄은 끝에 두며, 다시 고르면 큰 순이다", async () => {
+    await sortResults(page, "거래대금 순위");
     await expect(results(page).getByRole("columnheader", { name: /거래대금 순위/ })).toHaveAttribute("aria-sort", "ascending");
     await expectRows(page, [["110020", "가상화학"], ["110030", "가상바이오"], ["110010", "가상전자"], ["110040", "가상정지"]]);
-    await head.click();
+    await sortResults(page, "거래대금 순위");
     await expectRows(page, [["110010", "가상전자"], ["110030", "가상바이오"], ["110020", "가상화학"], ["110040", "가상정지"]]);
   });
 

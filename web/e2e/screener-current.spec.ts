@@ -203,7 +203,7 @@ test("범위를 바꾸고 다른 화면을 다녀온 최신 결과는 뒤늦은 
   await editRecent(page, "M", 2);
   await aborted;
   await execute(page);
-  const newestPrice = rowOf(page, "110010").getByRole("cell").nth(1);
+  const newestPrice = rowOf(page, "110010").locator('[data-cell="close"]');
   await expect(newestPrice).toHaveText("61,500");
   const original = await resultSummary(page).textContent();
   await activateWindow(page, "관심종목");

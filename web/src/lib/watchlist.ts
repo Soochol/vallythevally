@@ -40,20 +40,10 @@ export const WATCH_COLUMN_LABEL: Record<WatchColumn, string> = {
   whale: "고래",
 };
 
-export interface WatchColumnPreset {
-  readonly id: string;
-  readonly label: string;
-  readonly columns: readonly WatchColumn[];
-}
-
-export const WATCH_COLUMN_PRESETS: readonly WatchColumnPreset[] = [
-  { id: "basic", label: "기본", columns: ["price", "changeRate"] },
-  { id: "quote", label: "시세 상세", columns: ["price", "changeRate", "tradedValue", "volume"] },
-  { id: "flow", label: "수급 모니터링", columns: ["price", "changeRate", "program", "whale"] },
-  { id: "all", label: "전체", columns: WATCH_COLUMNS },
-];
-
-export const isMicroWatchColumn = (column: WatchColumn): boolean => column === "program" || column === "whale";
+export const WATCH_EXTRA_COLUMNS = ["program", "whale"] as const satisfies readonly WatchColumn[];
+export type WatchExtraColumn = (typeof WATCH_EXTRA_COLUMNS)[number];
+export const isMicroWatchColumn = (column: WatchColumn): boolean => (WATCH_EXTRA_COLUMNS as readonly WatchColumn[]).includes(column);
+export const watchExtraColumns = (columns: readonly WatchColumn[]): readonly WatchExtraColumn[] => WATCH_EXTRA_COLUMNS.filter((column) => columns.includes(column));
 
 export function addSymbol(list: readonly SymbolCode[], code: SymbolCode): readonly SymbolCode[] {
   return list.includes(code) ? list : [...list, code];

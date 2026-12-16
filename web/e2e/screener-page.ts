@@ -15,6 +15,11 @@ const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구
 export const pickVenue = (page: Page, venue: VenueName) => pickDesktopVenue(page, venue);
 export const pickPeriod = (page: Page, period: string) => /^\d+분$/.test(period) ? selectMinute(toolbar(page).getByRole("button", { name: "분봉" }), { label: period }) : toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: period, exact: true }).click();
 
+export async function sortResults(page: Page, label: string) {
+  await panel(page).getByRole("button", { name: /^정렬: / }).click();
+  await page.getByRole("menu", { name: "결과 정렬" }).getByRole("menuitemradio", { name: new RegExp(`^${label}\\s*(내림차순|오름차순)?$`) }).click();
+}
+
 export async function openScreener(page: Page) {
   await activateWindow(page, "스크리너");
   await expect(panel(page)).toBeVisible();

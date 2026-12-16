@@ -25,16 +25,16 @@ test("실시간 시세와 봉 응답은 관심종목 줄과 차트를 바꾸고 
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   const button = row(page, "005930").locator("[data-main]");
-  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96%");
+  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await pollSaved(() => scenario.live.subscriptions().some(value => value.symbol === "005930")).toBe(true);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(51_500, 500, 0.98)] });
   scenario.live.update("005930", { c: 51_500 });
   await expect(chart).toHaveAttribute("data-last-close", "51500");
-  await expect(button).toHaveAccessibleName("삼성전자 51,500 +0.98%");
+  await expect(button).toHaveAccessibleName("삼성전자 51,500 +500 +0.98%");
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(49_800, -1200, -2.35)] });
   scenario.live.update("005930", { c: 49_800 });
   await expect(chart).toHaveAttribute("data-last-close", "49800");
-  await expect(button).toHaveAccessibleName("삼성전자 49,800 −2.35%");
+  await expect(button).toHaveAccessibleName("삼성전자 49,800 −1,200 −2.35%");
   expect(requests).toHaveLength(1);
 });
 
@@ -46,14 +46,14 @@ test("제한된 관심종목은 실시간 아님을 표시하고 제한 해제 �
   await page.goto("/");
   await expect(panel(page)).toContainText("200종목");
   const button = row(page, "005930").locator("[data-main]");
-  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96%");
+  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   scenario.live.emit({ type: "watch_limited", symbols: ["005930"] });
-  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96% 실시간 아님");
+  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96% 실시간 아님");
   await expect(row(page, "005930")).toContainText("실시간 아님");
   await row(page, synthetic[0]!).click({ button: "right" });
   await page.getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
   scenario.live.emit({ type: "watch_limited", symbols: [] });
-  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96%");
+  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await expect(row(page, "005930")).not.toContainText("실시간 아님");
   expect(requests.filter((url) => url.includes("005930"))).toHaveLength(1);
 });
@@ -69,11 +69,11 @@ test("여러 그룹의 같은 종목은 한 번만 구독하고 모든 행에 �
   await page.goto("/?symbol=005930");
   const buttons = row(page, "005930").locator("[data-main]");
   await expect(buttons).toHaveCount(2);
-  await expect(buttons.first()).toHaveAccessibleName("삼성전자 50,000 −1.96%");
+  await expect(buttons.first()).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").map((frame) => frame.symbols)).toEqual([["005930"]]);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(51_500, 500, 0.98)] });
-  await expect(buttons.first()).toHaveAccessibleName("삼성전자 51,500 +0.98%");
-  await expect(buttons.last()).toHaveAccessibleName("삼성전자 51,500 +0.98%");
+  await expect(buttons.first()).toHaveAccessibleName("삼성전자 51,500 +500 +0.98%");
+  await expect(buttons.last()).toHaveAccessibleName("삼성전자 51,500 +500 +0.98%");
   expect(requests).toHaveLength(1);
 });
 
@@ -82,24 +82,22 @@ test("예상 시세 줄은 가격 뒤에 별표를 단다", async ({ page, scena
   await page.goto("/?symbol=005930");
   const button = row(page, "005930").locator("[data-main]");
   const price = row(page, "005930").locator('[data-cell="price"]');
-  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96%");
+  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await pollSaved(() => scenario.live.subscriptions().some(value => value.symbol === "005930")).toBe(true);
   const heightBefore = (await row(page, "005930").boundingBox())?.height;
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...quote(194_900, 17_400, 9.8), source: "expected" }] });
   await expect(price).toHaveText("194,900*");
-  await expect(button).toHaveAccessibleName("삼성전자 194,900 +9.80% 예상체결");
+  await expect(button).toHaveAccessibleName("삼성전자 194,900 +17,400 +9.80% 예상체결");
   await expect(price.getByText("*")).toHaveAttribute("title", "예상체결가");
   expect((await row(page, "005930").boundingBox())?.height).toBe(heightBefore);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(195_000, 17_500, 9.86)] });
   await expect(price).toHaveText("195,000");
-  await expect(button).toHaveAccessibleName("삼성전자 195,000 +9.86%");
+  await expect(button).toHaveAccessibleName("삼성전자 195,000 +17,500 +9.86%");
 });
 
-test("동시호가 예상 시세(거래량 0)가 REST보다 먼저 와도 뒤늦게 온 REST 누적 거래량을 백필하고 유지한다", async ({ page, scenario }) => {
+test("동시호가 예상 시세(거래량 0)가 REST보다 먼저 와도 뒤늦게 온 REST 누적 거래대금을 백필하고 유지한다", async ({ page, scenario }) => {
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["005930"] } : list)), revision: current.revision + 1 });
-  const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "volume"], revision: ui.revision + 1 });
   const quotesHold = scenario.hold("/api/quotes");
 
   await page.goto("/?symbol=005930");
@@ -107,18 +105,18 @@ test("동시호가 예상 시세(거래량 0)가 REST보다 먼저 와도 뒤늦
   await pollSaved(() => scenario.live.messages.some((frame) => frame.type === "watch" && frame.symbols.includes("005930"))).toBe(true);
 
   const price = row(page, "005930").locator('[data-cell="price"]');
-  const volume = row(page, "005930").locator('[data-cell="volume"]');
+  const tradedValue = row(page, "005930").locator('[data-cell="tradedValue"]');
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...quote(70_500, 500, 0.71), volume: 0, source: "expected" }] });
   await expect(price).toHaveText("70,500*");
-  await expect(volume).toHaveText("0");
+  await expect(tradedValue).toHaveText("—");
 
   quotesHold.reply({ body: [{ ...quote(70_000, 0, 0), volume: 1_500_000, source: "polled", tradedMillionWon: 105_000 }] });
   await expect(price).toHaveText("70,500*");
-  await expect(volume).toHaveText("150만");
+  await expect(tradedValue).toHaveText("1,050억");
 
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...quote(70_800, 800, 1.14), volume: 0, source: "expected" }] });
   await expect(price).toHaveText("70,800*");
-  await expect(volume).toHaveText("150만");
+  await expect(tradedValue).toHaveText("1,050억");
 });
 
 test("스크롤로 새로 들어온 줄의 첫 조회가 실패해도 새로고침 없이 스스로 채워진다", async ({ page, scenario }, info) => {

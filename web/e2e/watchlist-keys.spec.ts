@@ -204,7 +204,7 @@ test("고르지 않은 종목 줄에는 구분선이 없고 줄 높이는 그대
     height: (el as HTMLElement).offsetHeight,
   })));
   expect(lines.length).toBeGreaterThanOrEqual(3);
-  for (const line of lines) expect(line).toEqual({ shadow: "none", height: 32 });
+  for (const line of lines) expect(line).toEqual({ shadow: "none", height: 52 });
 });
 
 test("미연결 관심종목에서는 방향키가 차트 종목을 바꾸지 않고 선택 줄과 초점을 위아래로 옮긴다", async ({ scenario, page }) => {

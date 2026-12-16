@@ -23,6 +23,7 @@ import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui/types";
 import { PhoneResultTable } from "./PhoneResultTable";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
+import { ResultSortMenu } from "./ResultSortMenu";
 import { useResultDiff } from "./resultDiff";
 import { useScreenerStore } from "../../stores/screener";
 
@@ -64,7 +65,6 @@ function renderTable(options: { selected?: string | null; keyboardFocus?: Keyboa
         selected={options.selected ?? null}
         keyboardFocus={options.keyboardFocus ?? null}
         sort={DEFAULT_SORT}
-        onSort={vi.fn()}
         onSelect={onSelect}
       />
     </div>,
@@ -102,7 +102,6 @@ test("데스크톱 결과 행은 종목 드래그 payload를 설정하고 드래
       rows={ROWS}
       selected={null}
       sort={DEFAULT_SORT}
-      onSort={vi.fn()}
       onSelect={vi.fn()}
     />,
   );
@@ -129,14 +128,14 @@ test("데스크톱 결과 행은 종목 드래그 payload를 설정하고 드래
   expect(useSymbolDragStore.getState().payload).toBeNull();
 });
 
-test("정렬 헤더 클릭은 본문 포인터 클릭 상태를 남기지 않아 이후 키보드 활성화에서 행 포커스를 유지하고, 드래그 시작은 행 포커스를 해제한다", () => {
+test("열 머리 클릭은 본문 포인터 클릭 상태를 남기지 않아 이후 키보드 활성화에서 행 포커스를 유지하고, 드래그 시작은 행 포커스를 해제한다", () => {
   renderTable({ selected: "005930" });
-  const sortButton = screen.getByRole("button", { name: "종목 순으로 정렬" });
+  const head = screen.getByRole("columnheader", { name: "종목" });
   const secondButton = screen.getByRole("button", { name: "SK하이닉스" });
   const secondRow = document.querySelector<HTMLTableRowElement>('tr[data-code="000660"]')!;
 
-  fireEvent.pointerDown(sortButton, { pointerType: "mouse", clientX: 10, clientY: 10, button: 0 });
-  fireEvent.click(sortButton, { detail: 1 });
+  fireEvent.pointerDown(head, { pointerType: "mouse", clientX: 10, clientY: 10, button: 0 });
+  fireEvent.click(head, { detail: 1 });
 
   secondButton.focus();
   expect(document.activeElement).toBe(secondButton);
@@ -193,7 +192,6 @@ test("키보드 이동 요청은 해당 행 버튼으로 초점을 옮기고 마
           selected={selected}
           keyboardFocus={keyboardFocus}
           sort={DEFAULT_SORT}
-          onSort={vi.fn()}
           onSelect={onSelect}
         />
       </div>
@@ -220,7 +218,6 @@ test("고른 줄은 data-active를 가져 흐린 글자를 --text-2로 올리는
       ]}
       selected="005930"
       sort={DEFAULT_SORT}
-      onSort={vi.fn()}
       onSelect={vi.fn()}
     />,
   );
@@ -259,7 +256,6 @@ test("프로그램·고래 순매수 큰 값은 조·억 축약 표기로 그리
       ]}
       selected={null}
       sort={DEFAULT_SORT}
-      onSort={vi.fn()}
       onSelect={vi.fn()}
     />,
   );
@@ -291,7 +287,6 @@ test("일반 조건식은 미시 값이 있어도 미시 열을 자동 표시하
       rows={rowsWithMicro}
       selected={null}
       sort={DEFAULT_SORT}
-      onSort={vi.fn()}
       onSelect={vi.fn()}
     />,
   );
@@ -306,7 +301,6 @@ test("일반 조건식은 미시 값이 있어도 미시 열을 자동 표시하
       selected={null}
       fittedExtra={["programNetMillionWon"]}
       sort={DEFAULT_SORT}
-      onSort={vi.fn()}
       onSelect={vi.fn()}
     />,
   );
@@ -329,7 +323,6 @@ test("결과 500줄을 가상화하고 부모 상태 폴링·차트 셀 변경 �
 
   function Parent() {
     const [statusTick, setStatusTick] = useState(0);
-    const onSort = useCallback(() => {}, []);
     const onSelect = useCallback(() => {}, []);
     return (
       <div>
@@ -342,7 +335,6 @@ test("결과 500줄을 가상화하고 부모 상태 폴링·차트 셀 변경 �
           rows={fiveHundred}
           selected={null}
           sort={DEFAULT_SORT}
-          onSort={onSort}
           onSelect={onSelect}
         />
       </div>
@@ -394,19 +386,18 @@ test("전년도 60분봉 기준 봉 시각은 충분한 열 폭과 말줄임·�
       ]}
       selected={null}
       sort={DEFAULT_SORT}
-      onSort={vi.fn()}
       onSelect={vi.fn()}
     />,
   );
   const cols = document.querySelectorAll("colgroup col");
-  const lastCol = cols[cols.length - 1] as HTMLElement;
-  expect(parseInt(lastCol.style.width, 10)).toBeGreaterThanOrEqual(120);
+  const minuteCol = cols[cols.length - 2] as HTMLElement;
+  expect(parseInt(minuteCol.style.width, 10)).toBeGreaterThanOrEqual(120);
   const cell = screen.getByTitle("2025/11/06 15:30");
   expect(cell.textContent).toBe("2025/11/06 15:30");
   expect(cell.className).toContain("truncate");
 });
 
-test("신규 진입 종목은 기본 정렬에서 최신 진입순으로 맨 위에 배지·강조와 함께 뜨고 열 헤더 정렬을 고르면 그 순서를 따르며 배지를 유지한다", () => {
+test("신규 진입 종목은 기본 정렬에서 최신 진입순으로 맨 위에 배지·강조와 함께 뜨고 정렬 메뉴에서 기준을 고르면 그 순서를 따르며 배지를 유지한다", () => {
   const batch0: ScreenerRow[] = [
     { symbol: "005930", name: "삼성전자", close: 70_000, changeRate: 5.0, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false },
     { symbol: "000660", name: "SK하이닉스", close: 180_000, changeRate: 3.0, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false },
@@ -432,6 +423,7 @@ test("신규 진입 종목은 기본 정렬에서 최신 진입순으로 맨 위
     return (
       <div>
         <button type="button" onClick={() => setStep((n) => n + 1)}>다음 갱신</button>
+        <ResultSortMenu sort={sort} extra={[]} minute={false} onSort={setSort} />
         <ResultTable
           screen={SCREEN}
           asOf="2026-11-12"
@@ -440,7 +432,6 @@ test("신규 진입 종목은 기본 정렬에서 최신 진입순으로 맨 위
           sort={sort}
           diff={diff}
           onPurgeExited={diff.purgeExited}
-          onSort={setSort}
           onSelect={vi.fn()}
         />
       </div>
@@ -463,7 +454,9 @@ test("신규 진입 종목은 기본 정렬에서 최신 진입순으로 맨 위
   expect(codes()).toEqual(["005380", "035720", "000660", "005930"]);
   expect(document.querySelectorAll('tr[data-diff="entered"]')).toHaveLength(2);
 
-  fireEvent.click(screen.getByRole("button", { name: "등락률 순으로 정렬" }));
+  fireEvent.click(screen.getByRole("button", { name: /^정렬:/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /^등락률/ }));
+  expect(screen.getByRole("button", { name: "정렬: 등락률 내림차순" })).toBeTruthy();
   expect(codes()).toEqual(["005930", "000660", "035720", "005380"]);
   expect(document.querySelector('tr[data-code="005380"]')?.getAttribute("data-diff")).toBe("entered");
   expect(document.querySelector('tr[data-code="035720"]')?.getAttribute("data-diff")).toBe("entered");
@@ -495,7 +488,6 @@ test("이탈 종목은 표 안에 어둡게 남고 재부합 시 복귀하며 �
           sort={DEFAULT_SORT}
           diff={diff}
           onPurgeExited={diff.purgeExited}
-          onSort={vi.fn()}
           onSelect={vi.fn()}
         />
       </div>
@@ -518,7 +510,7 @@ test("이탈 종목은 표 안에 어둡게 남고 재부합 시 복귀하며 �
   expect(returnedRow.dataset.diff).toBeUndefined();
   expect(returnedRow.querySelector("[data-new-badge]")).toBeNull();
   expect(document.querySelector("[data-exited-bar]")).toBeNull();
-  const flashCells = returnedRow.querySelectorAll<HTMLTableCellElement>("td[data-flash]");
+  const flashCells = returnedRow.querySelectorAll<HTMLElement>("[data-flash]");
   expect([...flashCells].map((cell) => cell.dataset.flash)).toEqual(["up", "up"]);
 
   fireEvent.click(screen.getByRole("button", { name: "다음 갱신" }));
@@ -565,7 +557,6 @@ test("갱신 중 위쪽에 새 행이 들어와도 선택·키보드 포커스�
             selected="100010"
             scrollerRef={scrollerRef}
             sort={DEFAULT_SORT}
-            onSort={vi.fn()}
             onSelect={vi.fn()}
           />
         </div>
@@ -585,7 +576,7 @@ test("갱신 중 위쪽에 새 행이 들어와도 선택·키보드 포커스�
 
   fireEvent.click(screen.getByRole("button", { name: "신규 3건 삽입" }));
 
-  const rowHeight = 26;
+  const rowHeight = 46;
   expect(scroller.scrollTop).toBe(325 + 3 * rowHeight);
   const keptRow = document.querySelector<HTMLTableRowElement>('tr[data-code="100010"]')!;
   expect(keptRow.hasAttribute("data-active")).toBe(true);
@@ -715,7 +706,7 @@ function renderResultTable(table: TableKind, rows: readonly ScreenerRow[]) {
     );
   }
   return renderWithProviders(
-    <ResultTable screen={SCREEN} asOf="2026-11-12" rows={rows} selected={null} sort={DEFAULT_SORT} onSort={vi.fn()} onSelect={vi.fn()} />,
+    <ResultTable screen={SCREEN} asOf="2026-11-12" rows={rows} selected={null} sort={DEFAULT_SORT} onSelect={vi.fn()} />,
   );
 }
 

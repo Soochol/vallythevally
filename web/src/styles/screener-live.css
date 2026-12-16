@@ -65,3 +65,15 @@
     animation-timing-function: steps(1, end);
   }
 }
+
+@container win (width < 360px) {
+  [data-save-shown] .scr-sort-label {
+    display: none;
+  }
+}
+
+@container win (width < 300px) {
+  .scr-sort-label {
+    display: none;
+  }
+}

@@ -13,19 +13,16 @@ for (const clock of ["08:37:00", "08:45:00"]) {
       const app = await openOpening({ page, scenario, kiwoom, hub });
       await expectBlankPriceCells(app);
       sendTrade(app, "08:35:00", 35_400, 20_000);
-      await expect(app.row.locator('[data-cell="volume"]')).toHaveText("2만");
+      await expect(app.row.locator('[data-cell="tradedValue"]')).toHaveText(/^7(\.\d)?억$/);
       await expectBlankPriceCells(app);
       await captureOpening(app, `watch-${name}`);
     });
 
-    test(`${clock} KRX 전용 ETF 관심종목 줄의 거래량·거래대금은 받은 값을 그대로 보인다`, async ({ page, scenario, kiwoom, hub }) => {
+    test(`${clock} KRX 전용 ETF 관심종목 줄의 거래대금은 받은 값을 그대로 보인다`, async ({ page, scenario, kiwoom, hub }) => {
       const app = await openOpening({ page, scenario, kiwoom, hub });
-      const volume = app.row.locator('[data-cell="volume"]');
       const tradedValue = app.row.locator('[data-cell="tradedValue"]');
-      await expect(volume).toHaveText("250만");
       await expect(tradedValue).toHaveText("885억");
       sendTrade(app, "08:35:00", 35_400, 2_600_000);
-      await expect(volume).toHaveText("260만");
       await expect(tradedValue).toHaveText("920억");
     });
 
@@ -113,7 +110,7 @@ test.describe("당일 동시호가가 오지 않는 종목", () => {
     const today: DayPrices = { open: "-", previousClose: "35,400", volume: "260만", tradedValue: "920억" };
     sendBook(app, "08:48:30", 35_700, 35_700);
     sendTrade(app, "08:39:00", 35_400, 2_600_000);
-    await expect(app.row.locator('[data-cell="volume"]')).toHaveText("260만");
+    await expect(app.row.locator('[data-cell="tradedValue"]')).toHaveText("920억");
     await expectBlankPriceCells(app);
     await expectBlankLadders(app, today);
 
