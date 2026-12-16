@@ -86,6 +86,7 @@ export class OrderAuditDesk {
   readonly calls: AuditCall[] = [];
   readonly sequence: string[] = [];
   overrides: Partial<Record<AuditPath, OwnerAnswer>> = {};
+  clockOffsetMs = 0;
   private readonly heldIntents: PendingAuditHold[] = [];
   private readonly ledger = new FakeLedgerServer();
   private server: Server | null = null;
@@ -114,11 +115,15 @@ export class OrderAuditDesk {
     return this.calls.filter((call) => call.path === path);
   }
 
-  open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web", atMs = Date.now(), sendStarted = origin === "gateway"): void {
+  open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web", atMs = this.nowMs(), sendStarted = origin === "gateway"): void {
     this.ledger.nowMs = atMs;
     this.ledger.open(key, command, origin);
     const row = this.ledger.rows.get(key);
     if (row !== undefined && sendStarted) row.sendStartedAtMs = atMs;
+  }
+
+  private nowMs(): number {
+    return Date.now() + this.clockOffsetMs;
   }
 
   async stop(): Promise<void> {
@@ -166,7 +171,7 @@ export class OrderAuditDesk {
     }
     const override = this.overrides[recorded];
     if (override !== undefined) return Promise.resolve(override);
-    this.ledger.nowMs = Date.now();
+    this.ledger.nowMs = this.nowMs();
     return answerLedgerHttp(this.ledger, path, query, body);
   }
 
@@ -382,7 +387,15 @@ export const registeredSymbols = (kiwoom: SyntheticKiwoom): Set<string> => {
 
 export const hubStreams = (hub: FakeFeedHub): string[] => hub.open().flatMap((connection) => [...connection.streams]);
 
-export const todayKst = (): string => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+const TRADING_DAY = "2026-11-10";
+const TRADING_CLOCK = /^\d{2}:\d{2}:\d{2}$/;
+const parseTradingClock = (clock: string): string => {
+  if (!TRADING_CLOCK.test(clock)) throw new Error(`trading clock must be HH:MM:SS: ${clock}`);
+  return clock;
+};
+export const tradingStamp = (clock: string): string => `${TRADING_DAY}${parseTradingClock(clock)}`.replace(/[-:]/g, "");
+export const tradingMs = (clock: string): number => Date.parse(`${TRADING_DAY}T${parseTradingClock(clock)}+09:00`);
+const todayKst = (): string => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 export const kstMs = (clock: string): number => Date.parse(`${todayKst()}T${clock}+09:00`);
 
 export const timedTrade = (code: string, price: number, clock: string, quantity: number): string =>
@@ -441,10 +454,14 @@ export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGat
     await use(kiwoom);
     await kiwoom.stop();
   },
-  gateway: async ({ context, scenario, kiwoom }, use) => {
+  gateway: async ({ context, scenario, clockStart, kiwoom }, use) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     const gateway = await SyntheticGateway.install(context, APP_ORIGIN);
     gateway.brokerEndpoints = { restUrl: kiwoom.restUrl, wsUrl: kiwoom.wsUrl, connectSources: `${kiwoom.connectSources} https://api.ipify.org` };
+    if (clockStart !== null) {
+      if (!Number.isFinite(scenario.now)) throw new Error(`invalid clockStart: ${clockStart}`);
+      gateway.engineClockOffsetMs = scenario.now - Date.now();
+    }
     await use(gateway);
   },
   hub: async ({ context, gateway }, use) => {
@@ -467,6 +484,7 @@ export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGat
   audits: [
     async ({ context, gateway }, use) => {
       const desk = await OrderAuditDesk.install(context);
+      desk.clockOffsetMs = gateway.engineClockOffsetMs;
       if (gateway.brokerEndpoints) gateway.brokerEndpoints = { ...gateway.brokerEndpoints, auditUrl: desk.url };
       await use(desk);
       await desk.stop();

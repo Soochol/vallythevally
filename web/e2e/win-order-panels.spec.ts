@@ -18,11 +18,14 @@ const publicSettings = (scenario: Scenario) => scenario.publicMode.documents.bod
 const publicLayout = (scenario: Scenario) => scenario.publicMode.documents.body("layouts", DEFAULT_LAYOUT_ID) as { windows: LayoutWindow[] };
 
 function lastTrade(scenario: Scenario, price: number, seq = 1, qty = 3, venue: "combined" | "krx" = "combined"): void {
-  const requests = scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "trades" && m.venue === venue);
-  if (requests.length === 0) throw new Error("체결 구독이 없습니다");
-  for (const request of requests) {
-    if (request.type !== "subscribe_feed") continue;
-    scenario.live.emit({ type: "feed_trades", sub: request.sub, seq, trades: [{ t: scenario.now / 1000 + seq, price, qty, venue: "krx", strength: 101.5 }] });
+  const subs = new Set<string>();
+  for (const message of scenario.live.messages) {
+    if (message.type === "subscribe_feed" && message.kind === "trades" && message.venue === venue) subs.add(message.sub);
+    else if (message.type === "unsubscribe") subs.delete(message.sub);
+  }
+  if (subs.size === 0) throw new Error("체결 구독이 없습니다");
+  for (const sub of subs) {
+    scenario.live.emit({ type: "feed_trades", sub, seq, trades: [{ t: scenario.now / 1000 + seq, price, qty, venue: "krx", strength: 101.5 }] });
   }
 }
 

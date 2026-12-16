@@ -1,12 +1,12 @@
-import { kstMs, postToEngine, registeredSymbols, test } from "./fixtures/direct-app";
-import { BALANCE_HOLDING, captureOpening, DAY_MS, ETF, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade, todayStamp } from "./fixtures/krx-only-opening";
+import { postToEngine, registeredSymbols, test, tradingMs, tradingStamp } from "./fixtures/direct-app";
+import { BALANCE_HOLDING, captureOpening, DAY_MS, ETF, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
 import { cell, expect } from "./harness";
 
 const minutes = (count: number): number => count * 60_000;
 
 for (const clock of ["08:37:00", "08:45:00"]) {
   test.describe(`${clock} 장전`, () => {
-    test.use({ clockStart: todayStamp(clock) });
+    test.use({ clockStart: tradingStamp(clock) });
     const name = clock.slice(0, 5).replace(":", "");
 
     test(`${clock} KRX 전용 ETF 관심종목 줄은 현재가·전일대비·등락률을 비우고 장전 시간외 종가 체결이 와도 채우지 않는다`, async ({ page, scenario, kiwoom, hub }) => {
@@ -38,7 +38,7 @@ for (const clock of ["08:37:00", "08:45:00"]) {
 }
 
 test.describe("08:37:00 장전 실시간 자리 안내", () => {
-  test.use({ clockStart: todayStamp("08:37:00") });
+  test.use({ clockStart: tradingStamp("08:37:00") });
 
   test("08:37:00 직결 자리가 있는 ETF는 호가·체결 프레임 없이도 10호가창과 차트의 실시간 자리 부족 안내를 지우고, 자리에서 밀리면 보였다가 되찾으면 다시 지운다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub });
@@ -66,17 +66,17 @@ test.describe("08:37:00 장전 실시간 자리 안내", () => {
 });
 
 test.describe("전날 장중부터 열어 둔 창", () => {
-  test.use({ clockStart: todayStamp("14:30:00") });
+  test.use({ clockStart: tradingStamp("14:30:00") });
 
   test("전날 실시간 호가를 보이던 10호가창·호가주문창은 다음 거래일 08:37과 08:45에 10단을 비운다", async ({ page, scenario, kiwoom, hub }) => {
     await page.clock.install({ time: scenario.now });
-    const app = await openOpening({ page, scenario, kiwoom, hub }, { lastTradeMs: kstMs("14:29:00") });
+    const app = await openOpening({ page, scenario, kiwoom, hub }, { lastTradeMs: tradingMs("14:29:00") });
     sendTrade(app, "14:30:01", 35_400, 2_500_000);
     sendBook(app, "14:30:01", 35_400, null);
     await expectFilledLadders(app, 35_405, 35_400);
     await expect(app.row.locator('[data-cell="price"]')).toHaveText("35,400");
 
-    await page.clock.fastForward(kstMs("08:37:00") + DAY_MS - scenario.now);
+    await page.clock.fastForward(tradingMs("08:37:00") + DAY_MS - scenario.now);
     await expectBlankLadders(app);
     await expectBlankPriceCells(app);
     await captureOpening(app, "kept-open-0837");
@@ -90,7 +90,7 @@ test.describe("전날 장중부터 열어 둔 창", () => {
 
 for (const { start, clock } of [{ start: "08:49:20", clock: "08:49:30" }, { start: "08:50:05", clock: "08:50:10" }]) {
   test.describe(`${clock} 첫 동시호가`, () => {
-    test.use({ clockStart: todayStamp(start) });
+    test.use({ clockStart: tradingStamp(start) });
 
     test(`${clock}에 온 직결 동시호가 호가는 바로 관심종목 예상체결가와 두 창의 10단을 채운다`, async ({ page, scenario, kiwoom, hub }) => {
       const app = await openOpening({ page, scenario, kiwoom, hub });
@@ -105,7 +105,7 @@ for (const { start, clock } of [{ start: "08:49:20", clock: "08:49:30" }, { star
 }
 
 test.describe("당일 동시호가가 오지 않는 종목", () => {
-  test.use({ clockStart: todayStamp("08:48:00") });
+  test.use({ clockStart: tradingStamp("08:48:00") });
 
   test("08:49 전에 온 호가로는 열리지 않고 08:50 뒤와 09:00 뒤에도 빈 채로 남는다", async ({ page, scenario, kiwoom, hub }) => {
     await page.clock.install({ time: scenario.now });
@@ -128,7 +128,7 @@ test.describe("당일 동시호가가 오지 않는 종목", () => {
 });
 
 test.describe("장전에서 정규장까지", () => {
-  test.use({ clockStart: todayStamp("08:37:00") });
+  test.use({ clockStart: tradingStamp("08:37:00") });
 
   test("08:37의 빈 칸이 08:55 예상체결가와 등락률을 거쳐 09:00 체결가로 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
     await page.clock.install({ time: scenario.now });

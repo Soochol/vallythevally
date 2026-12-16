@@ -430,9 +430,8 @@ async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: Vaul
 
 export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
   directOrderRig: [
-    async ({ context, page, scenario, clockStart, kiwoom, gateway, hub, owners, audits }, use) => {
+    async ({ context, page, scenario, kiwoom, gateway, hub, owners, audits }, use) => {
       await showDirectMeta(context, gateway);
-      if (clockStart !== null && Number.isFinite(scenario.now)) gateway.engineClockOffsetMs = scenario.now - Date.now();
       const rig: DirectRig = {
         context,
         kiwoom,

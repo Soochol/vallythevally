@@ -1,12 +1,11 @@
 import type { Page } from "@playwright/test";
 import type { Venue } from "../src/api/generated/Venue";
 import { afterHoursFrame, exchangeBookFrame, IP_REJECTED, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { CODE, hubStreams, kstMs, marketLayout, postToEngine, seedVaultKeys, sendTo, showDirectMeta, test, todayKst } from "./fixtures/direct-app";
+import { CODE, hubStreams, marketLayout, postToEngine, seedVaultKeys, sendTo, showDirectMeta, test, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, type Scenario } from "./harness";
 
 const AFTER_HOURS_KEY = `after_hours|combined|${CODE}`;
-const todayStamp = (hhmmss: string): string => `${todayKst().replaceAll("-", "")}${hhmmss}`;
 const book = (page: Page) => page.getByTestId("book-window");
 const ask = (page: Page) => book(page).getByTestId("book-total-ask");
 const bid = (page: Page) => book(page).getByTestId("book-total-bid");
@@ -31,7 +30,7 @@ async function open(page: Page, withKey: boolean): Promise<void> {
 const directCarries = (kiwoom: SyntheticKiwoom): string[] => kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket));
 
 test.describe("장전 시간외 잔량의 직결·허브 경로", () => {
-  test.use({ clockStart: todayStamp("083500") });
+  test.use({ clockStart: tradingStamp("08:35:00") });
 
   test("통합 보기에서 키 사용자는 시간외 잔량을 직결로 받고 허브에는 시간외 구독이 남지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
     await showDirectMeta(context);
@@ -105,7 +104,7 @@ test.describe("장전 시간외 잔량의 직결·허브 경로", () => {
     setUp(scenario, "combined", false);
     await open(page, true);
     await expect.poll(() => hubStreams(hub)).toContain(AFTER_HOURS_KEY);
-    hub.push({ channel: "after_hours", venue: "combined", symbol: CODE }, { channel: "after_hours", data: { atMs: kstMs("08:35:12"), totalAsk: 13_770, totalBid: 0 } });
+    hub.push({ channel: "after_hours", venue: "combined", symbol: CODE }, { channel: "after_hours", data: { atMs: tradingMs("08:35:12"), totalAsk: 13_770, totalBid: 0 } });
     await expect(ask(page)).toHaveText("13,770");
     await expect(bid(page)).toHaveText("0");
     expect(kiwoom.sockets).toHaveLength(0);
@@ -135,11 +134,11 @@ test.describe("장전 시간외 잔량의 직결·허브 경로", () => {
       await expect.poll(() => hubStreams(hub)).toContain(AFTER_HOURS_KEY);
 
       const ref = { channel: "after_hours", venue: "combined", symbol: CODE } as const;
-      hub.push(ref, { channel: "after_hours", data: { atMs: kstMs("08:34:00"), totalAsk: 9_999, totalBid: 1 } });
+      hub.push(ref, { channel: "after_hours", data: { atMs: tradingMs("08:34:00"), totalAsk: 9_999, totalBid: 1 } });
       await expect.poll(() => hubStreams(hub)).toContain(`book|${venue}|${CODE}`);
-      hub.push({ channel: "book", venue, symbol: CODE }, { channel: "book", data: { atMs: kstMs("08:34:30"), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: 4_321, totalBidQuantity: 8_765, expected: null } });
+      hub.push({ channel: "book", venue, symbol: CODE }, { channel: "book", data: { atMs: tradingMs("08:34:30"), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: 4_321, totalBidQuantity: 8_765, expected: null } });
       await expect(book(page).getByTestId("price-ladder")).toContainText("321");
-      hub.push(ref, { channel: "after_hours", data: { atMs: kstMs("08:36:00"), totalAsk: 20_000, totalBid: 5 } });
+      hub.push(ref, { channel: "after_hours", data: { atMs: tradingMs("08:36:00"), totalAsk: 20_000, totalBid: 5 } });
       await expect(ask(page)).toHaveText("20,000");
       await expect(bid(page)).toHaveText("5");
       const seen = await page.evaluate(() => (window as unknown as { __askSeen: string[] }).__askSeen);
