@@ -10,7 +10,7 @@
 
 - 키 사용자의 주문·계좌·내 종목 실시간은 사용자 PC에서 증권사로 직접 간다.
 - 웹과 데스크톱 앱 모두 `vault.` 출처의 엔진 워커(SharedWorker 안의 WASM)가 맡는다([ADR 0086](0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
-- 코어 층은 `broker-core` → `kiwoom-core`·`kis-core` → `direct-engine`(sans-IO) → `engine-wasm`이다. `crates/server/src/engine_host.rs`는 같은 코어를 서버 프로세스에서 호스팅하는 코드다.
+- 코어 층은 `broker-core` → `kiwoom-core`·`kis-core` → `direct-engine`(sans-IO) → `engine-wasm`이다.
 - 코어는 `tokio`·`reqwest`·`Instant`를 쓰지 않고 시각을 입력으로 받는다. 시크릿과 토큰은 엔진 메모리에만 있고 엔진 밖 메시지 타입에는 그 칸이 없다.
 - ADR 0080의 닫힌 열거형·`match` 한 번 디스패치는 그대로다. 트레이트 객체는 쓰지 않는다.
 

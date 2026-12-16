@@ -1,6 +1,13 @@
 # 서버 PC 실서버 운영
 
-실서버(`vally-server`, 키움 실계좌, 포트 8080)를 Tailscale 망의 별도 PC("서버 PC")에서 돌리고, 같은 망의 기기(개발 PC, 폰) 브라우저로 `https://server.<tailnet>.ts.net`에 접속하는 구성의 운영 절차다. 보안 결정은 [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md)이다. 개발 PC에서 실서버를 돌리던 때의 배포 설명은 [개발 빌드 문서](development-builds.md)의 "상시 운영"에 있다.
+실서버는 `https://tikk.trading` 정문(`tikk-api`, `tikk-feed`)과 수집기이고, 집의 별도 PC("서버 PC")에서 돈다. 이 문서는 서버 PC의 준비, 수집기 유닛, 자료 위치, 배포를 다룬다. 나머지는 다음 문서에 있다.
+
+- 정문 실행 파일·비밀값·`api` DB 백업과 복구·감시: [여러 사용자 서비스 배포](multiuser-deploy.md)
+- 공개 입구(Caddy, DDNS, 방패 모드): [공개 입구](cloud-entry.md)
+- 로그인·한도·운영자 역할: [공용 서비스 운영](public-operations.md)
+- 수집기: [수집기 문서](hoga-collector.md)
+
+운영자도 정문을 쓴다([ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)). `vally-server`는 개발과 프리뷰에만 쓴다([개발·프리뷰 서버 운영](dev-preview-operations.md)).
 
 이 문서의 자리표시는 다음과 같다. 실제 값은 저장소에 적지 않는다.
 
@@ -14,27 +21,23 @@
 
 ## 구성
 
-> 운영자도 `tikk.trading` 정문을 쓴다([ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)). 운영자 리스너를 내리고 `vally-server.service`를 멈출 수 있는지는 `deploy/operator-retire check --stage a|b`가 판정한다. `VALLY_DEPLOY_OPERATOR_SERVER=off`이면 배포가 `vally-server.service`를 설치하거나 재시작하지 않는다.
-
 ```
- Tailscale 망 (WireGuard로 암호화, 내 기기만)
- ┌───────────────────────────┐        ┌──────────────────────────────────────────────┐
- │ 개발 PC                    │        │ 서버 PC                                       │
- │  브라우저 ────────────────┼─https─▶│ tailscale serve :443 (server.<tailnet>.ts.net) │
- │  deploy.py   ──ssh────────┼───────▶│   │ http                                      │
- │  모의 서버 127.0.0.1:8081  │        │   ▼                                           │
- │  (실서버 서비스: 꺼 둠)     │        │ vally-server 127.0.0.1:8080 (루프백만)         │
- └───────────────────────────┘        │   Host·Origin: 루프백 + 설정한 ts.net 이름      │
- ┌───────────────────────────┐        │   데이터 ~/vally-data/server, 상태 ~/.local/state│
- │ 폰 (Tailscale 앱)          │─https─▶│                                              │
- └───────────────────────────┘        └──────────────────────────────────────────────┘
+ 브라우저·데스크톱 앱                 서버 PC
+ ┌──────────────────┐        ┌───────────────────────────────────────────────┐
+ │ tikk.trading      │─https─▶│ Caddy 입구                                     │
+ │ rt.tikk.trading   │        │  ├─ tikk.trading    → 웹 파일, tikk-api :8790   │
+ │ vault.tikk.trading│        │  ├─ rt.tikk.trading → tikk-feed :8792           │
+ └──────────────────┘        │  └─ vault.          → 금고 파일                 │
+ 개발 PC                      │ vally-collector ─ 수집 탭 소켓 ─▶ tikk-feed      │
+ ┌──────────────────┐        │                 └ 공용 자료·조회 풀 ─▶ tikk-api  │
+ │ deploy.py ──ssh───┼───────▶│ vally-screener·vally-etf·vally-financials·…      │
+ │ 프리뷰 보기 ─https─┼─:8443─▶│ vally-dev (프리뷰, 모의 투자구분) :8082            │
+ └──────────────────┘ tailnet └───────────────────────────────────────────────┘
 ```
 
-- 같은 키움 키로 두 서버를 동시에 붙이면 안 된다. 개발 PC의 실서버 서비스는 꺼 둔다.
-- 서버는 루프백(`127.0.0.1:8080`)에만 열린다. 공인 IP·LAN 주소·Tailscale IP의 8080은 연결 거부다.
-- 443은 `tailscale serve`가 Tailscale 인터페이스에만 연다. 페이지가 https라 `crypto.randomUUID`와 클립보드가 쓰이고, WebSocket은 `wss`로 붙는다.
-- Funnel(`tailscale funnel`)은 켜지 않는다. 켜면 공개 인터넷에 열린다.
-- 서버는 `VALLY_TAILNET_HOSTS`에 적은 정확한 이름만 자기 Host로 받는다. 접속 범위를 좁히는 것은 Tailscale ACL의 몫이다.
+- `tikk-api`와 `tikk-feed`는 루프백에서만 듣고, 바깥 요청은 Caddy 입구를 거친다.
+- 증권사 키는 수집기에만 둔다. `tikk-feed`는 증권사에 접속하지 않고, 사용자 키는 서버로 오지 않는다([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+- Tailscale은 서버 관리(SSH)와 프리뷰(`8443`)에만 쓴다. Funnel(`tailscale funnel`)은 켜지 않는다. 켜면 공개 인터넷에 열린다.
 
 ## 서버 PC 준비
 
@@ -59,7 +62,7 @@ git checkout main
 
 ### 수집 데몬 재시작
 
-수집 데몬은 장 전 준비부터 마감 정리가 끝날 때까지 돌고, 꺼지면 모든 키의 수집과 정리가 끊긴다([ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)). 그래서 배포가 앱 서버와 달리 데몬을 바로 재시작하지 않는다. 설치(`collector-install`)와 재시작(`collector-restart`)이 같은 판정(`collector-restart --check`)을 거친다. 수집 시간 밖이면 설치가 제자리 파일을 바로 바꾸고, 안이면 새 판을 옆 자리에만 둔다.
+수집 데몬은 장 전 준비부터 마감 정리가 끝날 때까지 돌고, 꺼지면 모든 키의 수집과 정리가 끊긴다([ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)). 그래서 배포가 정문과 달리 데몬을 바로 재시작하지 않는다. 설치(`collector-install`)와 재시작(`collector-restart`)이 같은 판정(`collector-restart --check`)을 거친다. 수집 시간 밖이면 설치가 제자리 파일을 바로 바꾸고, 안이면 새 판을 옆 자리에만 둔다.
 
 `collector restart-window`는 데몬이 쓰는 `ScheduleSettings`와 `Calendar`로 판정하고 한 줄을 출력한다(탭으로 나눈다). 달력은 네트워크 없이 데이터 폴더의 특일정보 캐시와 `calendar/overrides.json`만 읽는다.
 
@@ -79,14 +82,13 @@ git checkout main
 
 Node와 pnpm은 fnm으로 깔려 있어 비대화형 ssh의 PATH에 없다(`bash -lc`에서만 보인다). cargo는 `~/.cargo/bin`에 있다. 배포 스크립트(`deploy/web-build`)는 fnm 설치 경로 `~/.local/share/fnm/node-versions/v<버전>/installation/bin`을 `VALLY_NODE_BIN`으로 받아 PATH에 넣는다. 버전은 `ls ~/.local/share/fnm/node-versions`로 확인한다.
 
-최초 빌드는 개발 문서의 명령과 같다.
+최초 빌드는 배포와 같은 스크립트로 한다.
 
 ```sh
 cd ~/apps/vallythevally
-flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" env CARGO_BUILD_JOBS=4 cargo build --locked --release -p server
-cd web
-pnpm install --frozen-lockfile
-pnpm build
+deploy/multiuser-build
+deploy/collector-build
+VALLY_NODE_BIN="$HOME/.local/share/fnm/node-versions/v<버전>/installation/bin" deploy/web-build
 ```
 
 비대화형 셸에서 같은 명령이 돌아야 배포가 된다. 다음이 모두 경로를 찾는지 확인한다(`<버전>`은 위에서 확인한 값).
@@ -98,28 +100,7 @@ ssh -o BatchMode=yes <서버 PC> 'PATH="$HOME/.cargo/bin:$PATH" cargo --version'
 
 ### systemd 사용자 서비스
 
-저장소의 [`deploy/systemd/vally-server.service`](../deploy/systemd/vally-server.service)를 그대로 복사하고, 서버 PC 고유 설정(`VALLY_TAILNET_HOSTS` 등)은 드롭인(`~/.config/systemd/user/vally-server.service.d/host.conf`)에 둔다. 이렇게 분리해야 이후 `deploy/server-install`이 저장소 유닛의 새 환경 변수·옵션을 덮어써도 호스트 설정이 유지된다.
-
-```sh
-mkdir -p ~/.config/systemd/user/vally-server.service.d ~/.config/vally ~/vally-data/server
-cp ~/apps/vallythevally/deploy/systemd/vally-server.service ~/.config/systemd/user/
-```
-
-드롭인 `~/.config/systemd/user/vally-server.service.d/host.conf`:
-
-```ini
-[Service]
-Environment=VALLY_TAILNET_HOSTS=server.<tailnet>.ts.net
-```
-
-- `VALLY_HOGA_DATA_DIR`은 수집 데이터 폴더(`%h/vally-data/hoga`)다. 호가 복기(`store/`)와 수집 거래원 API(`store/`, [수집 거래원 API](collected-brokers-api.md))가 이 경로를 읽고, `VALLY_SHARED_DATA_DIR`이 없을 때는 분 호가 조회 API와 당일 종목 흐름(`symbol-flow/`)이 `<VALLY_HOGA_DATA_DIR>/shared`를 대체 폴더로 읽는다(다른 공용 자료 전환은 켜지 않는다).
-- `VALLY_TAILNET_HOSTS`는 포트 없는 MagicDNS 전체 이름이다. 쉼표로 여러 개를 적을 수 있다. `.ts.net`으로 끝나지 않는 값, 포트·스킴·경로가 붙은 값, 와일드카드, IP는 서버가 시작하지 않는다.
-- 이름이 `tailscale serve`가 쓰는 이름과 같아야 한다. 서버 PC에서 `tailscale status --json`의 `Self.DNSName`(끝의 점 제외)이 그 이름이다.
-- 이 단계에서는 `daemon-reload`만 한다. `enable --now`는 서버 PC 준비가 끝난 뒤 한다.
-
-```sh
-systemctl --user daemon-reload
-```
+`tikk-api`와 `tikk-feed` 유닛은 [여러 사용자 서비스 배포](multiuser-deploy.md)를 따른다. 수집기 유닛 가운데 전제 조건이 없는 것은 배포의 `collector-install`이 설치하고, 나머지는 아래 "첫 설치" 절을 따른다.
 
 사용자 서비스가 로그아웃 뒤와 재부팅 뒤에도 돌도록 linger를 켠다.
 
@@ -135,7 +116,7 @@ loginctl show-user <서버 PC 사용자> --property=Linger
 수집 데몬이 공용 자료를 만들 `rest` 키와 일의 배정은 서버 PC의 `~/.config/vally/collector-shared.json`에 둔다([형식과 예시](collector-shared-data.md#키-배정표)). 유닛의 `VALLY_SHARED_CONFIG`가 이 경로이고 `--shared-config`로 넘어간다. 권한은 600으로 두고 비밀값은 적지 않는다(키 이름과 한도만 있다). 파일이 없으면 공용 자료 일은 돌지 않는다.
 
 - 데몬은 매일 07:35에 이 파일을 다시 읽으므로 배정을 바꾸는 데 재시작이 필요 없고 바뀐 배정은 그날 07:55에 뜨는 자식부터 쓴다. 읽지 못하면 직전 배정으로 돌고 상태 API에 경보가 난다.
-- `rest` 키는 `collector-keys.json`(형식 버전 2, `role: rest`)에 적는다. 한투 키는 서버의 한투 키(`VALLY_KIS_APP_KEY`)와 다른 키여야 한다.
+- `rest` 키는 `collector-keys.json`(형식 버전 2, `role: rest`)에 적는다. 한투 키는 다른 프로세스나 기기가 쓰는 키와 달라야 한다.
 - 한도 확인(ADR 0035의 미확인 사항) 전에는 `rest` 키마다 `total_per_second: 5`를 켠 배정으로 돈다. 확인 방법은 [키별 TR 사용량](collector-shared-data.md#키별-tr-사용량)의 B5 규칙이고 줄은 `~/vally-data/hoga/usage/<날짜>.jsonl`에 남는다.
 - 이 변경으로 데몬과 자식의 줄 JSON 형식이 버전 2가 된다. 데몬 재시작은 마감 뒤에만 되므로(위 "수집 데몬 재시작") 배포한 날 새 판은 마감 뒤에 켜지고 다음 관측일부터 자료를 만든다.
 
@@ -159,7 +140,7 @@ systemctl --user is-active vally-financials.service
 
 ### 스크리너 유닛 첫 설치
 
-스크리너 저장소(`screener.duckdb`)는 수집기의 별도 프로세스 `collector screener run`이 갱신하고 사본(`screener-copy.duckdb`)을 내보낸다([수집기 문서](hoga-collector.md#스크리너-프로세스), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). `collector-install`은 서버 모드 전환 전제가 필요한 `vally-screener.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 감독 데몬에 `--query-pool`이 켜져 있고 `vally-server`가 사본 모드(`VALLY_SCREENER_MODE=copy`)로 전환된 상태여야 한다.
+스크리너 저장소(`screener.duckdb`)는 수집기의 별도 프로세스 `collector screener run`이 갱신하고 사본(`screener-copy.duckdb`)을 내보낸다([수집기 문서](hoga-collector.md#스크리너-프로세스), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). `collector-install`은 조회 풀 전제가 필요한 `vally-screener.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 감독 데몬에 `--query-pool`이 켜져 있고 `screener.duckdb`를 쓰는 다른 프로세스가 없어야 한다.
 
 ```sh
 cp ~/apps/vallythevally/deploy/systemd/vally-screener.service ~/.config/systemd/user/
@@ -177,7 +158,7 @@ systemctl --user is-active vally-screener.service
 
 ### ETF 유닛 첫 설치
 
-ETF 원자료(구성내역 PDF와 상장좌수)는 수집기의 별도 프로세스 `collector etf run`이 장 마감 뒤에 모은다([ETF API](etf-api.md#일별-구성내역-수집)). `collector-install`은 키 파일과 서버 수집 끔 전제가 필요한 `vally-etf.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 거래소 자료 키 파일(`~/.config/vally/krx-api-key`, 권한 600)이 준비되고 `vally-server`에 `VALLY_ETF_COLLECT=off`가 적용된 상태여야 한다.
+ETF 원자료(구성내역 PDF와 상장좌수)는 수집기의 별도 프로세스 `collector etf run`이 장 마감 뒤에 모은다([ETF API](etf-api.md#일별-구성내역-수집)). `collector-install`은 키 파일 전제가 필요한 `vally-etf.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 거래소 자료 키 파일(`~/.config/vally/krx-api-key`, 권한 600)이 준비되고 `~/vally-data/server/etf-pdf`·`etf-shares`에 쓰는 다른 프로세스가 없어야 한다.
 
 ```sh
 cp ~/apps/vallythevally/deploy/systemd/vally-etf.service ~/.config/systemd/user/
@@ -192,107 +173,27 @@ systemctl --user is-active vally-etf.service
 - 실시간 수집 유닛(`vally-collector.service`)과 별개 프로세스이며 `CPUWeight=20`, `IOWeight=20`으로 낮게 둔다. `PartOf=vally-collector.service`로 데몬 재시작 시 함께 다시 뜬다.
 - 종료 코드 2(인수 오류, 키 파일 권한·내용 오류)는 다시 띄우지 않는다. `journalctl --user -u vally-etf.service`로 이유를 본다.
 
-### tailscale serve
-
-명령과 확인은 다음과 같다.
-
-```sh
-tailscale serve --bg --https=443 http://127.0.0.1:8080
-tailscale serve status
-```
-
-`serve status`가 `https://server.<tailnet>.ts.net`을 `http://127.0.0.1:8080`으로 넘기는 것으로 보여야 한다. Funnel은 켜지 않는다. 이 tailnet은 HTTPS 인증서 기능이 켜져 있어야 한다. 인증서를 받으면 기기 이름과 tailnet 이름이 공개 인증서 기록(CT 로그)에 남는다.
-
 ## 자료와 상태 파일
 
-| 경로 | 내용 | 비고 |
+| 경로 | 내용 | 쓰는 쪽 |
 |---|---|---|
-| `~/vally-data/server/vally.db`, `vally.db-wal`, `vally.db-shm` | 사용자 DB(SQLite WAL) | |
-| `~/vally-data/server/screener.duckdb` | 스크리너 저장소 | |
-| `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | |
-| `~/vally-data/server/market-samples/` | 시장 표본 | 있으면 |
-| `~/.config/vally/server.env` | 설정과 비밀값 | 권한 600 |
-| `~/.local/state/vallythevally/kiwoom-keys.json` | 실전 키 목록(증권사마다 최대 5개)과 시세 공급원 키 표시. 항목마다 증권사 칸(`kiwoom`/`kis`)이 있고, 칸이 없는 옛 항목은 키움으로 읽는다. 옛 `kiwoom-key.json`은 처음 켤 때 이 파일로 옮겨지고 지워진다 | 권한 600 |
-| `~/.local/state/vallythevally/token.json`, `token.<키 ID>.json` | 접근 토큰(키마다 하나) | |
-| `~/.local/state/vallythevally/kis-token.json`, `kis-token.<해시>.json` | 한투 접근 토큰(한투 키마다 하나). 앱키 해시, 마지막 발급 요청 시각, 끊어 둠 기록이 함께 있다. 환경 한투 키는 `kis-token.json`(`VALLY_KIS_TOKEN_PATH`), 화면에서 저장한 한투 키는 앱키 해시 앞 8자를 붙인 이름이다 | 한투 키를 쓸 때만 있다. 권한 600 |
-| `~/.local/state/vallythevally/kiwoom-ip.json`, `kiwoom-ip.<키 ID>.json` | 등록 IP 확인 상태(키마다 하나) | 있으면 |
+| `~/vally-data/tikk-api/api.db` | 계정·문서·감사·주문 장부([백업과 복구](multiuser-deploy.md#api-db-백업과-복구)) | `tikk-api` |
+| `~/vally-data/tikk-web/` | 공개 웹 파일 | `deploy/multiuser-install` |
+| `~/vally-data/tikk-caddy/` | 입구 인증서와 설정 | Caddy |
+| `~/vally-data/hoga/` | 수집 원본, 공용 자료(`shared/`), 배정(`plan/`) | `vally-collector`, `vally-history` |
+| `~/vally-data/server/screener.duckdb`, `screener-copy.duckdb` | 스크리너 저장소와 읽기 전용 사본 | `vally-screener` |
+| `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | `vally-financials` |
+| `~/vally-data/server/etf-pdf/`, `etf-shares/` | ETF 원자료 | `vally-etf` |
+| `~/vally-data/server/vally.db` | 운영에서 내린 `vally-server`의 사용자 DB. 배포의 `backup` 단계가 원본으로 읽으므로 지우면 배포가 멈춘다 | 없음 |
+| `~/vally-data/backups/` | 백업 | `deploy/backup` |
+| `~/.config/vally/` | 설정과 비밀값(`collector-keys.json`, `collector-shared.json`, `opendart-key`, `krx-api-key`, `holiday-service-key`, `telegram`, `tikk-api.env`, `tikk-entry.env`) | 사람 |
+| `~/.local/state/vallythevally/collector/` | 수집기 상태 | `vally-collector` |
 
-비밀값 파일(`server.env`, `kiwoom-*.json`, `token*.json`, `kis-token*.json`)의 규칙:
+비밀값 파일의 규칙:
 
 - 파일째 다룬다. `cat`, `diff`, `grep`, 로그 출력으로 내용을 보지 않는다.
 - 권한이 600인지 `stat`로만 확인한다.
 - 커밋하거나 이슈·PR·메신저에 적지 않는다.
-
-### 한투 환경 변수
-
-`server.env`에 적는다. 값은 이 문서에 적지 않는다([ADR 0039](adr/0039-kis-key-and-token-are-vally-only.md)).
-
-| 변수 | 뜻 | 비고 |
-|---|---|---|
-| `VALLY_KIS_APP_KEY`, `VALLY_KIS_APP_SECRET` | 한투 앱키와 시크릿 | 둘 다 적거나 둘 다 비운다. hoga-ops와 공유하지 않는다. 모의 서버(`VALLY_KIWOOM_ENV=mock`)에는 적지 않는다 |
-| `VALLY_KIS_BASE_URL`, `VALLY_KIS_WS_URL` | 한투 REST·실시간 주소 | 시험용이다. 공식 실전 주소나 루프백만 되고 둘 다 적거나 둘 다 비운다. 비우면 공식 주소다 |
-| `VALLY_KIS_TOKEN_PATH` | 한투 토큰 파일 | 기본은 `VALLY_TOKEN_PATH`와 같은 폴더의 `kis-token.json`이다 |
-
-환경 한투 키는 키 목록에 읽기 전용 줄(키 ID `env-kis`)로 보이고 한투 키 5개 가운데 하나로 센다. 목록 순서는 키움 환경 키, 한투 환경 키, 파일 키다. 연결 규칙(자동 연결, 끊어 둠, 차단 기억, 발급 간격)은 키움 키와 같고, 한투 키가 멈춰도 키움 키는 연결된 채다([ADR 0043](adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)).
-
-## 키움 상류 상태 보기
-
-키움이 점검 페이지나 502·503·504로 답하면 조회는 공유 관문(Outage 관문)으로 늦춰지고 스스로 복구한다([ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)). 상태는 운영자 리스너에서만 본다. 공개 주소에는 이 경로가 없다.
-
-```sh
-curl -sS http://127.0.0.1:8080/api/system/kiwoom/health
-```
-
-- `health.phase`: `up`·`suspect`·`outage`·`probing`·`recovering`. `nextProbeMs`는 다음 확인 시각(Unix 밀리초)이다.
-- `gates.shared`: 공유 관문이 닫혔으면 사유(`reason`), 열리는 시각(`until`, Unix 초), 확인 요청 중인지(`probing`). 열려 있으면 `null`이다. `upstreamDownSince`는 상류 장애를 처음 본 시각이다.
-- `gates.paths`: TR(`apiId`)마다 닫힌 경로 관문(`stopped: false`)과 멈춘 경로(`stopped: true`). 칸은 `shared`와 같다.
-
-텔레그램이 설정돼 있으면 `outage`로 들어갈 때(P1), 다시 `up`이 될 때(해소), 응답 형식 오류로 TR 하나의 긴 경로 관문이 처음 닫힐 때(P2) 알림이 간다.
-
-멈춘 경로를 원인을 고친 뒤 바로 풀려면 서버를 다시 켜는 대신:
-
-```sh
-curl -sS -X POST http://127.0.0.1:8080/api/system/kiwoom/paths/reset
-```
-
-경로 멈춤, 경로 관문, 긴 경로 관문 횟수가 모두 풀린다. 공유 관문과 인증 멈춤은 그대로다. 인증 멈춤은 시스템 설정에서 다시 연결해 푼다.
-
-상류 장애 중 차트 봉은 저장 자료(스크리너 사본 일봉, 닫힌 날 분봉 판)로 자동으로 채워진다. 응답의 `source`가 `saved`다. 장애 판정을 기다리지 않고 미리 저장 자료로만 답하게 하려면(최대 24시간):
-
-```sh
-curl -sS -X POST http://127.0.0.1:8080/api/system/kiwoom/saved-only -H 'content-type: application/json' -d "{\"until\": $(( $(date +%s) + 3600 ))}"
-curl -sS -X DELETE http://127.0.0.1:8080/api/system/kiwoom/saved-only
-```
-
-지금 값은 `health` 응답의 `savedOnlyUntil`(Unix 초, 꺼져 있으면 `null`)이다. 서버를 다시 켜면 풀린다.
-
-## 시세 공급원 바꾸기
-
-시세 공급원은 키 목록의 키(키움이든 한투든) 가운데 하나다. 고른 값은 `kiwoom-keys.json`에 남아 서버를 다시 켜도 이어진다. 바꾸는 규칙은 [ADR 0043](adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)이다.
-
-1. 바꾸기 전 상태를 저장해 둔다.
-
-   ```sh
-   curl -sS http://127.0.0.1:8080/api/system/market-source
-   curl -sS http://127.0.0.1:8080/api/system/kiwoom/keys
-   ```
-
-2. 시스템 설정의 키 목록에서 새 공급원으로 쓸 키를 시세용으로 고른다. 서버는 `PUT /api/system/kiwoom/market-key`로 그 키 ID를 받는다.
-3. 바꾸는 순간 실시간 시세가 잠깐 끊기고, 열린 화면은 07:45 비우기와 같이 새 공급원에서 다시 받는다. 새 키가 토큰을 새로 받아야 하는데 발급 간격 안이면 그 간격이 지날 때까지 시세가 없다.
-
-확인:
-
-```sh
-curl -sS http://127.0.0.1:8080/api/system/market-source
-journalctl --user -u vally-server.service -n 200 --no-pager
-```
-
-- `market-source` 응답의 증권사와 키 ID가 고른 키이고 연결 상태가 연결됨이다. 응답에 시크릿, 전체 앱키, 계좌번호가 없어야 한다.
-- 순위·시장 개요·투자자를 받는 증권사는 공급원과 상관없이 연결된 키움 키가 있으면 키움이다. 키움 키가 없으면 한투이고, 한투에 없는 항목은 `unsupported_by_source`다.
-- 연결된 키움 키가 없으면 스크리너 갱신이 거절된다. 스크리너 실행과 검색은 된다.
-- 로그에 새 공급원의 연결이 보이고 반복되는 오류가 없다.
-
-되돌리려면 같은 방법으로 앞서 저장한 키 ID를 다시 시세용으로 고른다.
 
 ## 배포
 
@@ -318,11 +219,13 @@ python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 �
 | 6 | `deploy/multiuser-install` | 공개 웹 폴더 맞춤, `tikk-api`·`tikk-feed` 재시작, 입구 응답 확인 |
 | 7 | `deploy/collector-restart` | 수집 시간 밖이면 바로, 안이면 마감 뒤로 예약해 재시작 |
 
-운영자 서버(`vally-server`)는 퇴역해서 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`와 대상 커밋 `VALLY_DEPLOY_SHA`를 넘긴다. 빌드 단계는 `VALLY_DEPLOY_SHA`가 서버 checkout HEAD와 다르면 멈춘다.
+`vally-server`는 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`와 대상 커밋 `VALLY_DEPLOY_SHA`를 넘긴다. 빌드 단계는 `VALLY_DEPLOY_SHA`가 서버 checkout HEAD와 다르면 멈춘다.
 
 출력은 화면과 `target/deploy-logs/<시각>-<dry-run|deploy>.log`에 함께 남는다.
 
 ### 스크립트와 환경 변수
+
+`deploy/server-build`, `deploy/server-install`, `deploy/restart`는 `vally-server`용이고 `scripts/deploy.py`가 부르지 않는다.
 
 | 스크립트 | 하는 일 | 환경 변수(기본값) |
 |---|---|---|
@@ -366,4 +269,4 @@ ssh -o BatchMode=yes <서버 PC> true
 
 ## 모의 서버
 
-개발 PC의 모의 서버(`127.0.0.1:8081`)는 그대로 둔다. 개발과 시험에 쓰고 모의 키라 실서버와 부딪히지 않는다. 띄우는 법은 [키움 모의투자 서버 띄우기](kiwoom-mock-trading.md)에 있다. `mock/` 데이터와 모의 설정은 서버 PC로 옮기지 않는다.
+개발 PC의 모의 서버(`127.0.0.1:8081`)는 그대로 둔다. 개발과 시험에 쓰고 모의 키라 수집기의 키와 부딪히지 않는다. 띄우는 법은 [키움 모의투자 서버 띄우기](kiwoom-mock-trading.md)에 있다. `mock/` 데이터와 모의 설정은 서버 PC로 옮기지 않는다.

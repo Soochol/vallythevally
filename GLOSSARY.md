@@ -288,7 +288,7 @@ _Avoid_: 서비스 모드, 호스팅 모드
 _Avoid_: 외부 서버, 공개 서버
 
 **운영자 리스너**:
-운영자가 로컬·개발 환경의 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 `vally-server` 리스너. 운영자도 정문을 쓰므로 단계 A(리스너 내림)·단계 B(`vally-server.service` 정지)로 내린다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+개발·프리뷰의 `vally-server`가 루프백이나 tailnet 이름(`tailscale serve`)으로 여는 리스너. 실서버에서는 내렸고 운영자도 정문을 쓴다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 내부 서버, 관리자 서버
 
 **운영 라우트**:
