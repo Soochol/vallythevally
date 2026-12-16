@@ -4,10 +4,11 @@ import { DELETE_PHRASE, deleteFailureText, formatSignedInAt } from "../features/
 import { LegalLinksSection, NAVER_UNLINK_NOTE } from "../features/account/LegalLinksSection";
 import { MyInfoSection } from "../features/account/MyInfoSection";
 import { useReturnFocus } from "../features/account/useReturnFocus";
+import { LogoutConfirm } from "../features/account-menu/LogoutConfirm";
 import { useCommand } from "../features/system-settings/useCommand";
 import { Field } from "../features/ui/Field";
 import { useAccountStore } from "../stores/account";
-import { deletePublicAccount, logoutPublic } from "../session/accountActions";
+import { deletePublicAccount } from "../session/accountActions";
 import { useSessionProfileStore } from "../session/session";
 
 export const DELETE_WARNING = "계정 서버에 있는 이 계정과 올려 둔 셋업을 지웁니다.";
@@ -16,9 +17,12 @@ export function PublicAccountMenu() {
   const status = useAccountStore((s) => s.status);
   const profile = useSessionProfileStore();
   const command = useCommand();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [phrase, setPhrase] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const logoutButton = useReturnFocus<HTMLButtonElement>(loggingOut);
   const deleteButton = useReturnFocus<HTMLButtonElement>(deleting);
 
   if (status?.state !== "signed_in") return <p className="text-m text-text-2">로그인 상태를 확인하는 중입니다</p>;
@@ -43,9 +47,46 @@ export function PublicAccountMenu() {
         <dd className="max-md:mb-2">{formatSignedInAt(status.signedInAt)}</dd>
       </dl>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn" disabled={command.busy} onClick={() => void command.run(logoutPublic)}>로그아웃</button>
-        {!deleting && <button ref={deleteButton} type="button" className="btn text-danger" onClick={() => setDeleting(true)}>계정 삭제</button>}
+        {!loggingOut && (
+          <button
+            ref={logoutButton}
+            type="button"
+            className="btn"
+            disabled={command.busy}
+            onClick={() => {
+              setDeleting(false);
+              setPhrase("");
+              setDeleteError(null);
+              setLoggingOut(true);
+            }}
+          >
+            로그아웃
+          </button>
+        )}
+        {!deleting && (
+          <button
+            ref={deleteButton}
+            type="button"
+            className="btn text-danger"
+            disabled={command.busy || logoutBusy}
+            onClick={() => {
+              setLoggingOut(false);
+              setDeleting(true);
+            }}
+          >
+            계정 삭제
+          </button>
+        )}
       </div>
+      {loggingOut && (
+        <LogoutConfirm
+          storage="browser_vault"
+          className="sys-card sys-flat"
+          onCancel={() => setLoggingOut(false)}
+          onDone={() => setLoggingOut(false)}
+          onBusyChange={setLogoutBusy}
+        />
+      )}
       {deleting && (
         <section aria-label="계정 삭제" className="sys-card sys-flat">
           <p className="text-m">{DELETE_WARNING}</p>
@@ -60,7 +101,6 @@ export function PublicAccountMenu() {
           {deleteError && <p role="alert" className="text-m text-danger">{deleteError}</p>}
         </section>
       )}
-      {command.error && !deleting && <p role="alert" className="text-m text-danger">{command.error}</p>}
       <LegalLinksSection />
     </div>
   );

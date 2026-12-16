@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, render as renderElement, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderElement, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter, useLocation } from "react-router";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useAccumulateWorkerStore } from "../../accumulate-engine/workerStore";
 import type { AccountStatus } from "../../api/accountTypes";
 import { useServerModeStore } from "../../api/serverMode";
+import type { StoredRule } from "../../session/accumulate";
 import { useAccountStore } from "../../stores/account";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useUiStore } from "../../stores/ui";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -13,6 +16,7 @@ import { useCoachStore } from "../coach/coachStore";
 import { AccountMenuBody } from "./AccountMenu";
 import { AccountMenuButton } from "./AccountMenuButton";
 import { accountMenuView } from "./accountMenuView";
+import { LogoutConfirm } from "./LogoutConfirm";
 
 const SIGNED_IN: AccountStatus = {
   state: "signed_in",
@@ -31,6 +35,13 @@ beforeEach(() => {
   useServerModeStore.setState({ kind: "public" });
   useAccountStore.setState({ status: SIGNED_IN });
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
+  useKeyPresenceStore.getState().setVault({ type: "keys", count: 0 });
+  useKeyPresenceStore.getState().setEngine("off");
+  useAccumulateWorkerStore.getState().reset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 resetDomAfterEach();
@@ -185,4 +196,272 @@ test("F7: 메뉴가 열린 상태에서 로그아웃(view=null)을 거쳐 재로
   });
   expect(screen.queryByRole("menu")).toBeNull();
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
+});
+
+const KEY_ID = "A".repeat(43);
+
+const seedDirectKey = () => {
+  const store = useKeyPresenceStore.getState();
+  store.setVault({ type: "keys", count: 1 });
+  store.setEngine("ready");
+  store.receiveKeys([{ id: KEY_ID, broker: "kiwoom", alias: "주계좌" }]);
+  store.receiveEvent({ type: "key", key: KEY_ID, view: { type: "ready" } });
+  store.receiveEvent({ type: "key_account", key: KEY_ID, account: "5000000100" });
+  store.setOwner(KEY_ID, "owned");
+};
+
+const liveRule = (expiresAtMs: number): StoredRule => ({
+  version: 1,
+  signed: {
+    rule: {
+      id: "rule-live-1",
+      target: { broker: "kiwoom", brokerAccount: "5000000100" },
+      symbol: "005930",
+      basis: { kind: "amount", won: 100_000 },
+      cycle: { kind: "daily" },
+      atMinute: 570,
+      orderKind: "market",
+      priceCapWon: null,
+      expiresAtMs,
+    },
+    deviceKey: "D".repeat(43),
+    signedAtMs: 1_000,
+    signature: "S".repeat(64),
+  },
+});
+
+test("LogoutConfirm: 키가 있으면 키 삭제 토글이 기본 꺼짐으로 보이고, 키가 없으면 숨긴다", async () => {
+  const noKey = render(<LogoutConfirm storage="browser_vault" onCancel={() => {}} />);
+  expect(screen.queryByRole("switch", { name: "이 기기에서 키도 지우기" })).toBeNull();
+  noKey.unmount();
+
+  seedDirectKey();
+  const logout = vi.fn(async () => {});
+  render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      logout={logout}
+      preflightDeps={{
+        orders: () => ({ openOrders: async () => ({ orders: [] }) }),
+        isDesktopApp: () => false,
+      }}
+    />,
+  );
+  const toggle = screen.getByRole("switch", { name: "이 기기에서 키도 지우기" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByRole("alertdialog").textContent).toContain("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
+
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("alertdialog").textContent).toContain("이 계정의 증권사 키를 이 기기에서 지웁니다");
+
+  fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
+  await waitFor(() => expect(logout).toHaveBeenCalledWith({ clearDeviceKeys: true }));
+});
+
+test("LogoutConfirm: 미체결 주문 개수·0건·조회 실패를 정확히 안내한다", async () => {
+  seedDirectKey();
+  const openView = render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      preflightDeps={{
+        orders: () => ({ openOrders: async () => ({ orders: [{ orderNo: "1" }, { orderNo: "2" }] }) }),
+        isDesktopApp: () => false,
+      }}
+    />,
+  );
+  await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toContain("미체결 주문 2건이 있습니다. 로그아웃해도 주문은 취소되지 않습니다."));
+  openView.unmount();
+
+  const emptyView = render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      preflightDeps={{
+        orders: () => ({ openOrders: async () => ({ orders: [] }) }),
+        isDesktopApp: () => false,
+      }}
+    />,
+  );
+  await waitFor(() => expect(screen.queryByText(/미체결 주문을 확인하는 중/)).toBeNull());
+  expect(screen.getByRole("alertdialog").textContent).not.toContain("미체결");
+  emptyView.unmount();
+
+  render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      preflightDeps={{
+        orders: () => ({ openOrders: async () => { throw new Error("timeout"); } }),
+        isDesktopApp: () => false,
+      }}
+    />,
+  );
+  await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toContain("미체결 주문을 확인하지 못했습니다. 로그아웃해도 이미 낸 주문은 취소되지 않습니다."));
+});
+
+test("LogoutConfirm: 데스크톱 앱에서 유효 모으기 규칙이 있을 때만 모으기 안내를 보이고 웹·만료·일시정지에서는 숨긴다", async () => {
+  const fetchWebRules = vi.fn(async () => [liveRule(20_000)]);
+  const webView = render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      preflightDeps={{ isDesktopApp: () => false, fetchRules: fetchWebRules, now: () => 10_000 }}
+    />,
+  );
+  expect(fetchWebRules).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog").textContent).not.toContain("로그아웃 동안 모으기가 실행되지 않습니다.");
+  webView.unmount();
+
+  const activeView = render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      preflightDeps={{ isDesktopApp: () => true, fetchRules: async () => [liveRule(20_000)], now: () => 10_000 }}
+    />,
+  );
+  await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toContain("로그아웃 동안 모으기가 실행되지 않습니다."));
+  activeView.unmount();
+
+  const expiredView = render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      preflightDeps={{ isDesktopApp: () => true, fetchRules: async () => [liveRule(5_000)], now: () => 10_000 }}
+    />,
+  );
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByRole("alertdialog").textContent).not.toContain("로그아웃 동안 모으기가 실행되지 않습니다.");
+  expiredView.unmount();
+
+  useAccumulateWorkerStore.getState().setSnapshot({
+    active: true,
+    paused: true,
+    dailyLimitWon: 1_000_000,
+    ruleCount: 1,
+    todaySpentWon: 0,
+    nextWakeMs: null,
+    nextRuns: [],
+    pendingCount: 0,
+  });
+  const fetchPausedRules = vi.fn(async () => [liveRule(20_000)]);
+  render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      preflightDeps={{ isDesktopApp: () => true, fetchRules: fetchPausedRules, now: () => 10_000 }}
+    />,
+  );
+  expect(fetchPausedRules).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog").textContent).not.toContain("로그아웃 동안 모으기가 실행되지 않습니다.");
+});
+
+test("LogoutConfirm: 키 삭제 실패 시 대화상자를 유지하고 실패 사유를 alert로 표시하며 로그아웃하지 않는다", async () => {
+  seedDirectKey();
+  const onDone = vi.fn();
+  render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      onDone={onDone}
+      logout={async () => {
+        throw new Error("브라우저 금고에서 키를 지우지 못했습니다.");
+      }}
+      preflightDeps={{
+        orders: () => ({ openOrders: async () => ({ orders: [] }) }),
+        isDesktopApp: () => false,
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("switch", { name: "이 기기에서 키도 지우기" }));
+  fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("브라우저 금고에서 키를 지우지 못했습니다.");
+  expect(screen.getByRole("alertdialog", { name: "로그아웃 확인" })).toBeTruthy();
+  expect(onDone).not.toHaveBeenCalled();
+  expect(useAccountStore.getState().status).toEqual(SIGNED_IN);
+});
+
+test("LogoutConfirm: 로그아웃 진행 중 Esc를 눌러도 확인 창이 닫히지 않는다", async () => {
+  let releaseLogout!: () => void;
+  const onCancel = vi.fn();
+  render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={onCancel}
+      logout={() => new Promise<void>((resolve) => { releaseLogout = resolve; })}
+      preflightDeps={{ isDesktopApp: () => false }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(onCancel).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog", { name: "로그아웃 확인" })).toBeTruthy();
+
+  await act(async () => {
+    releaseLogout();
+    await Promise.resolve();
+  });
+});
+
+test("LogoutConfirm: 계좌 키가 발급 중일 때는 확인 중 상태를 유지하다 ready가 되면 미체결을 조회한다", async () => {
+  const keyId = "K".repeat(43);
+  useKeyPresenceStore.setState({
+    vault: { type: "keys", count: 1 },
+    engine: "ready",
+    listings: [{ id: keyId, broker: "kis", alias: "한투", disabled: false }],
+    keys: [
+      {
+        id: keyId,
+        broker: "kis",
+        alias: "한투",
+        view: { type: "issuing" },
+        owner: "pending",
+        ownerDetail: null,
+        account: "50112233-01",
+        disabled: false,
+      },
+    ],
+    appOnlyAccounts: [],
+  });
+  const openOrders = vi.fn(async () => ({ orders: [{ orderNo: "0001" }] }));
+  render(
+    <LogoutConfirm
+      storage="browser_vault"
+      onCancel={() => {}}
+      preflightDeps={{
+        orders: () => ({ openOrders }),
+        isBrokerDirectHere: () => true,
+        isDesktopApp: () => false,
+      }}
+    />,
+  );
+
+  expect(openOrders).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog").textContent).toContain("미체결 주문을 확인하는 중입니다.");
+
+  act(() => {
+    useKeyPresenceStore.setState({
+      keys: [
+        {
+          id: keyId,
+          broker: "kis",
+          alias: "한투",
+          view: { type: "ready" },
+          owner: "owned",
+          ownerDetail: null,
+          account: "50112233-01",
+          disabled: false,
+        },
+      ],
+    });
+  });
+
+  await waitFor(() => {
+    expect(screen.getByRole("alertdialog").textContent).toContain("미체결 주문 1건이 있습니다. 로그아웃해도 주문은 취소되지 않습니다.");
+  });
+  expect(openOrders).toHaveBeenCalledWith("kis:50112233-01");
 });

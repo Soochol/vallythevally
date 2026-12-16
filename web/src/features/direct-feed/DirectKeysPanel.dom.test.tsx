@@ -35,6 +35,7 @@ const controls: DirectControls = {
   retry: (id) => void calls.push(`retry:${id}`),
   reconnect: () => void calls.push("reconnect"),
   checkIp: async () => null,
+  clearKeys: async () => undefined,
 };
 
 function seed() {

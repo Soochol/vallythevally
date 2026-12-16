@@ -251,4 +251,34 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(await storeA.engineDisabledKeys()).toEqual(["fp-a"]);
     expect(await storeB.engineDisabledKeys()).toEqual(["fp-b"]);
   });
+
+  test("clearKeys는 대상 계정의 keys와 engineDisabledKeys만 단일 트랜잭션으로 지우고 다른 계정과 accumulateState는 남긴다", async () => {
+    const idb = installFakeIndexedDb();
+    const store = await VaultStore.open();
+    const storeA = await store.forAccount(ACCOUNT_A);
+    const storeB = await store.forAccount(ACCOUNT_B);
+
+    await storeA.saveKeys([KEY_A]);
+    await storeB.saveKeys([KEY_B_SAME_APPKEY, KEY_B_SECOND]);
+    await storeA.saveEngineDisabledKeys(["fp-a-1"]);
+    await storeB.saveEngineDisabledKeys(["fp-b-1"]);
+    await storeA.saveAccumulateState(STATE_A);
+    await storeB.saveAccumulateState(STATE_B);
+
+    const rwBefore = idb.readwriteTxCount();
+    await storeA.clearKeys();
+    const rwAfter = idb.readwriteTxCount();
+
+    expect(rwAfter - rwBefore).toBe(1);
+    expect(await storeA.keys()).toEqual([]);
+    expect(await storeA.engineDisabledKeys()).toEqual([]);
+    expect(await storeA.accumulateState()).toEqual(STATE_A);
+    expect(await storeB.keys()).toEqual([KEY_B_SAME_APPKEY, KEY_B_SECOND]);
+    expect(await storeB.engineDisabledKeys()).toEqual(["fp-b-1"]);
+    expect(await storeB.accumulateState()).toEqual(STATE_B);
+
+    const rwAgainBefore = idb.readwriteTxCount();
+    await storeA.clearKeys();
+    expect(idb.readwriteTxCount() - rwAgainBefore).toBe(0);
+  });
 });

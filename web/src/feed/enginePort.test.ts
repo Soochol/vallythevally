@@ -320,6 +320,45 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(rig.port.state).toBe("off");
   });
 
+  test("clear_keys는 금고 상태가 keys일 때만 전달되고, locked 수신 시 off로 돌아가 재등록 때 다시 연결된다", () => {
+    const rig = new Rig();
+    const reports: unknown[] = [];
+    const replies: unknown[] = [];
+    rig.port.subscribe({ vault: (report) => reports.push(report), reply: (reply) => replies.push(reply) });
+
+    expect(rig.port.request({ type: "clear_keys" })).toBeNull();
+
+    rig.port.start();
+    expect(rig.port.request({ type: "clear_keys" })).toBeNull();
+
+    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    rig.handOff();
+    rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
+    expect(rig.port.state).toBe("ready");
+
+    const id = rig.port.request({ type: "clear_keys" });
+    expect(id).not.toBeNull();
+    expect(rig.framePosted.at(-1)).toEqual({ message: { type: "clear_keys", id }, origin: ORIGIN });
+
+    rig.workerPort.fromWorker({ type: "locked" });
+    expect(rig.port.state).toBe("off");
+    expect(rig.workerPort.closed).toBe(true);
+
+    rig.fromVault({ type: "result", id, status: status([]) });
+    expect(reports.at(-1)).toEqual({ type: "keys", count: 0 });
+    expect(replies.at(-1)).toEqual({ type: "result", id, status: status([]) });
+
+    const beforeResave = rig.framePosted.length;
+    rig.fromVault({ type: "changed", reason: "key_saved", status: status(["kiwoom"]) });
+    expect(rig.port.state).toBe("starting");
+    expect(rig.framePosted.slice(beforeResave).some((item) => (item.message as { type?: string }).type === "engine_hello")).toBe(true);
+
+    const silent = new Rig();
+    silent.port.start();
+    silent.fromVault({ type: "unavailable" });
+    expect(silent.port.request({ type: "clear_keys" })).toBeNull();
+  });
+
   test("앱 안에서는 shell_bridge를 먼저 보내고 engine_hello에 place=app을 싣는다", async () => {
     const rig = new Rig({
       place: "app",

@@ -1,8 +1,18 @@
 import { sendNoContent } from "../api/http";
+import { CLEAR_KEYS_UNCONNECTED_REASON, installedDirectControls } from "../feed/direct/controls";
 import { ACCOUNT_PATH, LOGOUT_PATH } from "./session";
 import { markSignedOut } from "./signedOut";
 
-export async function logoutPublic(): Promise<void> {
+export interface LogoutOptions {
+  readonly clearDeviceKeys?: boolean;
+}
+
+export async function logoutPublic(options: LogoutOptions = {}): Promise<void> {
+  if (options.clearDeviceKeys === true) {
+    const controls = installedDirectControls();
+    if (controls === null) throw new Error(CLEAR_KEYS_UNCONNECTED_REASON);
+    await controls.clearKeys();
+  }
   await sendNoContent("POST", LOGOUT_PATH, "{}");
   markSignedOut();
 }

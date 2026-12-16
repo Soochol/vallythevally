@@ -28,6 +28,7 @@ const controls: DirectControls = {
     calls.push("checkIp");
     return ipAnswer;
   },
+  clearKeys: async () => undefined,
 };
 
 beforeEach(() => {

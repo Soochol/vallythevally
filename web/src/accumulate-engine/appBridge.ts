@@ -1,4 +1,3 @@
-import { create } from "zustand";
 import type { OrderBook } from "../api/generated/OrderBook";
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { AccumulateRunRecord } from "../api/generated/contract/AccumulateRunRecord";
@@ -19,35 +18,12 @@ import {
   parseAccumulateWorkerEvent,
   type AccumulateCalendarSync,
   type AccumulateMarketContext,
-  type AccumulateWorkerSnapshot,
 } from "./protocol";
+import { useAccumulateWorkerStore, type AccumulateWorkerStoreState } from "./workerStore";
+
+export { useAccumulateWorkerStore, type AccumulateWorkerStoreState };
 
 const KST_OFFSET_MS = 9 * 3_600_000;
-
-export interface AccumulateWorkerStoreState {
-  readonly snapshot: AccumulateWorkerSnapshot | null;
-  readonly detailReasons: Readonly<Record<string, string>>;
-  readonly lastRunAtMs: number | null;
-  setSnapshot(snapshot: AccumulateWorkerSnapshot | null): void;
-  noteRun(record: AccumulateRunRecord, detailReason?: string): void;
-  reset(): void;
-}
-
-export const useAccumulateWorkerStore = create<AccumulateWorkerStoreState>()((set) => ({
-  snapshot: null,
-  detailReasons: {},
-  lastRunAtMs: null,
-  setSnapshot: (snapshot) => set({ snapshot }),
-  noteRun: (record, detailReason) =>
-    set((state) => ({
-      lastRunAtMs: record.atMs,
-      detailReasons:
-        detailReason === undefined
-          ? state.detailReasons
-          : { ...state.detailReasons, [`${record.ruleId}|${record.runDate}`]: detailReason },
-    })),
-  reset: () => set({ snapshot: null, detailReasons: {}, lastRunAtMs: null }),
-}));
 
 export interface AccumulateAppBridgeDeps {
   readonly fetchRules?: () => Promise<readonly SignedAccumulateRule[]>;
