@@ -848,6 +848,24 @@ export function reorderPanel(s: ChartSettings, panelId: string, insertAt: number
   return { ...s, panels };
 }
 
+export type PriceReorderPlace = { readonly beforeId: string } | { readonly afterId: string };
+
+export function reorderPriceIndicator(s: ChartSettings, indicatorId: string, place: PriceReorderPlace): ChartSettings {
+  const from = s.indicators.findIndex((item) => item.id === indicatorId && item.panel === "price");
+  if (from < 0) return s;
+  const anchorId = "beforeId" in place ? place.beforeId : place.afterId;
+  if (anchorId === indicatorId) return s;
+  const anchorIndex = s.indicators.findIndex((item) => item.id === anchorId && item.panel === "price");
+  if (anchorIndex < 0) return s;
+  const moved = s.indicators[from]!;
+  const without = s.indicators.filter((_, index) => index !== from);
+  const nextAnchor = without.findIndex((item) => item.id === anchorId);
+  const insertAt = "beforeId" in place ? nextAnchor : nextAnchor + 1;
+  const indicators = [...without.slice(0, insertAt), moved, ...without.slice(insertAt)];
+  if (indicators.every((item, index) => item === s.indicators[index])) return s;
+  return { ...s, indicators };
+}
+
 export function mergeIndicatorIntoPanel(s: ChartSettings, indicatorId: string, targetPanelId: "price" | Panel["id"]): ChartSettings {
   const config = s.indicators.find((i) => i.id === indicatorId);
   if (!config || config.panel === targetPanelId) return s;

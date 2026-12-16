@@ -292,7 +292,9 @@ test("지표 계산이 늦게 도착하거나 접혔다가 다시 펼쳐져 범�
   await expect(cell(page).locator('[data-indicator-row="ma240"] > span.font-medium')).toBeEmpty();
   await expect.poll(() => page.evaluate(() => window.legendSources.pendingWorkers.length)).toBeGreaterThan(0);
 
+  await cell(page).locator('[data-indicator-row="ma240"]').hover();
   const beforeValues = await stable(page);
+  const beforeRowBox = (await cell(page).locator('[data-indicator-row="ma240"]').boundingBox())!;
   const beforeExtreme = await settledExtremeLabel(page);
   expect(isApart(beforeExtreme.label, beforeValues.legend)).toBe(true);
 
@@ -300,7 +302,8 @@ test("지표 계산이 늦게 도착하거나 접혔다가 다시 펼쳐져 범�
   await expect(cell(page).locator('[data-indicator-row="ma240"] > span.font-medium')).not.toBeEmpty();
 
   const expanded = await stable(page);
-  expect(expanded.legend.width).toBeGreaterThan(beforeValues.legend.width);
+  const afterRowBox = (await cell(page).locator('[data-indicator-row="ma240"]').boundingBox())!;
+  expect(afterRowBox.width).toBeGreaterThan(beforeRowBox.width);
   const afterValues = await settledExtremeLabel(page);
   expect(isApart(afterValues.label, expanded.legend)).toBe(true);
 

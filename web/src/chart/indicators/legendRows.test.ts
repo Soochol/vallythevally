@@ -84,8 +84,16 @@ const MOVING_AVERAGES = [5, 10, 20, 60, 120, 200, 240].map(movingAverage);
 const VOLUME_PANE = volume({ index: 0, count: 1 });
 const VOLUME_ON_PRICE = volume(null);
 
+function foldButtonOf(legend: IndicatorLegend): FakeElement {
+  return (legend.priceBox as unknown as FakeElement).children.find((child) => "indicatorFold" in child.dataset)!;
+}
+
+function rowsBoxOf(legend: IndicatorLegend): FakeElement {
+  return (legend.priceBox as unknown as FakeElement).children.find((child) => "indicatorFoldPanel" in child.dataset)!;
+}
+
 function foldLabel(legend: IndicatorLegend): string {
-  return (legend.priceBox.firstElementChild?.firstElementChild?.textContent ?? "");
+  return foldButtonOf(legend).firstElementChild?.textContent ?? "";
 }
 
 function newLegend(): IndicatorLegend {
@@ -111,9 +119,9 @@ test("배치 줄보다 그리는 줄의 가격 줄이 많으면 알약은 그리
 test("배치 줄과 그리는 줄의 가격 줄 수가 같으면 그리기가 알약을 다시 맞추지 않는다", () => {
   const legend = newLegend();
   legend.setLayoutRows([...MOVING_AVERAGES, VOLUME_PANE], []);
-  const label = legend.priceBox.firstElementChild?.firstElementChild;
+  const label = foldButtonOf(legend).firstElementChild;
   legend.render([...MOVING_AVERAGES, VOLUME_PANE], []);
-  expect(legend.priceBox.firstElementChild?.firstElementChild).toBe(label);
+  expect(foldButtonOf(legend).firstElementChild).toBe(label);
   expect(foldLabel(legend)).toBe("지표 7");
 });
 
@@ -138,7 +146,7 @@ test("지표 범례 줄은 이름과 단추에만 title을 두고 줄 컨테이�
   const legend = new IndicatorLegend(overlay as unknown as HTMLElement, () => {});
   const ma = movingAverage(20);
   legend.render([ma, VOLUME_PANE], []);
-  const rowsBox = legend.priceBox.children[1] as unknown as FakeElement;
+  const rowsBox = rowsBoxOf(legend);
   const priceRow = rowsBox.children[0]!;
   const panelRow = overlay.children[0]!;
   const nameOf = (row: FakeElement) => row.children.find((child) => "indicatorEdit" in child.dataset);
@@ -169,10 +177,11 @@ test("이름 끝의 숫자 설정값은 눌러서 바꾸는 토큰으로 나누�
   const legend = new IndicatorLegend(overlay as unknown as HTMLElement, (_id, _command, _anchor, field) => edits.push(field));
   const ma = { ...movingAverage(20), tokens: [{ key: "period", text: "20" }] };
   legend.render([ma], []);
-  const row = (legend.priceBox.children[1] as unknown as FakeElement).children[0]!;
+  const row = rowsBoxOf(legend).children[0]!;
   const name = row.children.find((child) => "indicatorEdit" in child.dataset)!;
   const tokens = row.children.find((child) => "indicatorTokens" in child.dataset)!;
-  expect(name.children.map((child) => child.textContent).join("")).toBe(ma.name.slice(0, -2));
+  expect(name.textContent).toBe(ma.name.slice(0, -2));
+  expect(name.children).toHaveLength(0);
   expect(name.title).toBe(ma.name);
   expect(tokens.hidden).toBe(false);
   expect(tokens.children.map((child) => [child.dataset.indicatorToken, child.textContent])).toEqual([["period", "20"]]);
@@ -183,8 +192,8 @@ test("지표 4개는 저장값이 없으면 기본 펼침으로 시작하고, 1�
   const legend = new IndicatorLegend(document.createElement("div"), () => {}, onFoldChange);
   legend.render(MOVING_AVERAGES.slice(0, 4), []);
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
-  const rowsBox = box.children[1]!;
+  const rowsBox = box.children[0]!;
+  const fold = box.children[1]!;
 
   expect(indicatorsPinnedOpen()).toBe(true);
   expect(box.hasAttribute("data-folded")).toBe(false);
@@ -225,7 +234,7 @@ test("최소 단계의 지표 버튼은 1클릭으로 플로팅 목록을 열고
   legend.render(MOVING_AVERAGES.slice(0, 4), []);
   legend.setTier("minimal");
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
+  const fold = foldButtonOf(legend);
 
   expect(box.hasAttribute("data-folded")).toBe(true);
   expect(box.hasAttribute("data-open")).toBe(false);
@@ -263,9 +272,9 @@ test("서로 다른 cellId의 지표 범례는 각자 독립적으로 접히고 
   legendB.render(MOVING_AVERAGES.slice(0, 4), []);
 
   const boxA = legendA.priceBox as unknown as FakeElement;
-  const foldA = boxA.children[0]!;
+  const foldA = foldButtonOf(legendA);
   const boxB = legendB.priceBox as unknown as FakeElement;
-  const foldB = boxB.children[0]!;
+  const foldB = foldButtonOf(legendB);
 
   expect(boxA.hasAttribute("data-folded")).toBe(false);
   expect(boxB.hasAttribute("data-folded")).toBe(false);
@@ -290,7 +299,7 @@ test("가격 오버레이 지표 1~3개도 압축 단계에서 접기 버튼이 
   const onFoldChange = vi.fn();
   const legend = new IndicatorLegend(document.createElement("div"), () => {}, onFoldChange);
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
+  const fold = foldButtonOf(legend);
 
   for (const count of [1, 2, 3]) {
     legend.render(MOVING_AVERAGES.slice(0, count), []);
@@ -330,7 +339,7 @@ test("가격 오버레이 지표 1~3개를 모두 숨겨도 지표 접기 버튼
   const threeVisible = MOVING_AVERAGES.slice(0, 3);
   const threeHidden = threeVisible.map((row) => ({ ...row, state: "hidden" as const }));
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
+  const fold = foldButtonOf(legend);
 
   legend.render(threeVisible, []);
   expect(fold.hidden).toBe(false);
@@ -370,7 +379,7 @@ test("가격 오버레이 지표 4개 이상을 모두 숨겨도 지표 N 버튼
   const legend = newLegend();
   const fourHidden = MOVING_AVERAGES.slice(0, 4).map((row) => ({ ...row, state: "hidden" as const }));
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
+  const fold = foldButtonOf(legend);
 
   legend.render(fourHidden, []);
   expect(fold.hidden).toBe(false);
@@ -390,7 +399,7 @@ test("projection은 후보 단계만 계산하고 현재 단계와 열린 드롭
   legend.render(MOVING_AVERAGES.slice(0, 3), []);
   legend.setTier("minimal");
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
+  const fold = foldButtonOf(legend);
 
   fold.dispatch("click");
   expect(box.hasAttribute("data-open")).toBe(true);
@@ -399,14 +408,16 @@ test("projection은 후보 단계만 계산하고 현재 단계와 열린 드롭
   const compactRoot = compactProjection.root as unknown as FakeElement;
   expect(compactRoot.hasAttribute("data-folded")).toBe(false);
   expect(compactRoot.children).toHaveLength(2);
-  expect(compactRoot.firstElementChild?.firstElementChild?.textContent).toBe("지표 3");
-  expect(compactRoot.firstElementChild?.lastElementChild?.textContent).toBe("▴");
+  expect("indicatorFoldPanel" in compactRoot.children[0]!.dataset).toBe(true);
+  expect(compactRoot.lastElementChild?.firstElementChild?.textContent).toBe("지표 3");
+  expect(compactRoot.lastElementChild?.lastElementChild?.textContent).toBe("▴");
 
   const minimalProjection = legend.projection("minimal");
   const minimalRoot = minimalProjection.root as unknown as FakeElement;
   expect(minimalRoot.hasAttribute("data-folded")).toBe(true);
   expect(minimalRoot.children).toHaveLength(2);
-  expect(minimalRoot.firstElementChild?.firstElementChild?.textContent).toBe("지표 3");
+  expect("indicatorFoldPanel" in minimalRoot.children[0]!.dataset).toBe(true);
+  expect(minimalRoot.lastElementChild?.firstElementChild?.textContent).toBe("지표 3");
 
   legend.setTier("minimal");
   expect(box.hasAttribute("data-open")).toBe(true);
@@ -417,7 +428,7 @@ test("접힌 압축 단계에서 펼침을 눌렀다가 넘침으로 최소 단�
   const legend = newLegend();
   legend.render(MOVING_AVERAGES.slice(0, 4), []);
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
+  const fold = foldButtonOf(legend);
 
   fold.dispatch("click");
   expect(box.hasAttribute("data-folded")).toBe(true);
@@ -440,7 +451,7 @@ test("closeFold는 열린 최소 단계 목록을 닫고 대기 중인 펼침 �
   const legend = newLegend();
   legend.render(MOVING_AVERAGES.slice(0, 4), []);
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
+  const fold = foldButtonOf(legend);
 
   legend.setTier("minimal");
   fold.dispatch("click");
@@ -490,7 +501,7 @@ test("최소 단계 플로팅 목록은 숨겨진 행 내부 ui-popover와 무�
   legend.render(MOVING_AVERAGES.slice(0, 4), []);
   legend.setTier("minimal");
   const box = legend.priceBox as unknown as FakeElement;
-  const fold = box.children[0]!;
+  const fold = foldButtonOf(legend);
 
   fold.dispatch("click");
   expect(box.hasAttribute("data-open")).toBe(true);
@@ -506,5 +517,39 @@ test("최소 단계 플로팅 목록은 숨겨진 행 내부 ui-popover와 무�
   dispatchKey({ key: "Escape", defaultPrevented: false, target: null });
   expect(box.hasAttribute("data-open")).toBe(false);
   expect(fold.getAttribute("aria-expanded")).toBe("false");
+  legend.dispose();
+});
+
+test("가격 패널 지표 이름 버튼의 Alt+ArrowUp·Alt+ArrowDown은 이동 명령을 내고 보이는 이웃 기준 자리를 계산하며 패널 지표에서는 무시한다", () => {
+  const commands: [string, string][] = [];
+  const overlay = new FakeElement("div");
+  const legend = new IndicatorLegend(overlay as unknown as HTMLElement, (id, cmd) => commands.push([id, cmd]));
+  legend.render([movingAverage(5), movingAverage(20), VOLUME_PANE], []);
+
+  const priceRow = rowsBoxOf(legend).children[0]!;
+  const priceName = priceRow.children.find((child) => "indicatorEdit" in child.dataset)!;
+  expect(priceName.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown");
+
+  const panelRow = overlay.children[0]!;
+  const panelName = panelRow.children.find((child) => "indicatorEdit" in child.dataset)!;
+  expect(panelName.getAttribute("aria-keyshortcuts")).toBeNull();
+
+  const preventDefault = vi.fn();
+  const stopPropagation = vi.fn();
+  priceName.dispatch("keydown", { key: "ArrowDown", altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault, stopPropagation });
+  priceName.dispatch("keydown", { key: "ArrowUp", altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault, stopPropagation });
+  priceName.dispatch("keydown", { key: "ArrowDown", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault, stopPropagation });
+  panelName.dispatch("keydown", { key: "ArrowUp", altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault, stopPropagation });
+
+  expect(commands).toEqual([["ma5", "moveDown"], ["ma5", "moveUp"]]);
+  expect(preventDefault).toHaveBeenCalledTimes(2);
+  expect(stopPropagation).toHaveBeenCalledTimes(2);
+  expect(legend.reorderPlaceForStep("ma5", -1)).toBeNull();
+  expect(legend.reorderPlaceForStep("ma5", 1)).toEqual({ afterId: "ma20" });
+  expect(legend.reorderPlaceForStep("ma20", -1)).toEqual({ beforeId: "ma5" });
+  expect(legend.reorderPlaceForStep("ma20", 1)).toBeNull();
+
+  legend.render([movingAverage(5), VOLUME_PANE], []);
+  expect(priceName.getAttribute("aria-keyshortcuts")).toBeNull();
   legend.dispose();
 });

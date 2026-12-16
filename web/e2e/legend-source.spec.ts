@@ -152,8 +152,8 @@ test("all legend owners bound native main and shifted future fields without hove
   await page.setViewportSize({ width: 1440, height: 1200 });
   await frames(page, 60);
   const hidden = cell(page).locator('[data-indicator-row="hidden"]');
-  await expect(hidden.getByRole("button", { name: /보이기$/ })).toHaveCSS("width", "18px");
   await hidden.hover();
+  await expect(hidden.getByRole("button", { name: /보이기$/ })).toHaveCSS("width", "18px");
   await hidden.getByRole("button", { name: /보이기$/ }).click();
   await expect(hidden.locator(":scope > span.font-medium")).not.toBeEmpty();
   await cell(page).locator('[data-compare-row="000660"]').hover();

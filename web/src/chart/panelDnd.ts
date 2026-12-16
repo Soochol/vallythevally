@@ -1,9 +1,11 @@
 import { placementsOf, specName } from "./indicators/kinds";
-import type { PaneBounds } from "./indicators/legendRows";
+import type { PaneBounds, PriceRowBox } from "./indicators/legendRows";
 import { resolvePanelScales, scaleDomainOf } from "./indicators/scales";
-import { type IndicatorConfig, MAX_INDICATORS_PER_PANEL, type Panel } from "./settings";
+import { type IndicatorConfig, MAX_INDICATORS_PER_PANEL, type Panel, type PriceReorderPlace } from "./settings";
 import { indicatorColorValue, type ThemeTokens } from "./theme";
 import { colorLine, lineColor } from "./indicators/kinds";
+
+export type { PriceRowBox };
 
 export type DropTarget =
   | {
@@ -19,6 +21,13 @@ export type DropTarget =
       readonly insertAt: number;
       readonly lineY: number;
       readonly label: string;
+    }
+  | {
+      readonly kind: "reorder-price";
+      readonly place: PriceReorderPlace;
+      readonly lineY: number;
+      readonly left: number;
+      readonly width: number;
     };
 
 export interface DropHitInput {
@@ -30,26 +39,85 @@ export interface DropHitInput {
   readonly configs: readonly IndicatorConfig[];
   readonly panels: readonly Panel[];
   readonly panes: readonly PaneBounds[];
+  readonly priceRows?: readonly PriceRowBox[];
 }
 
 const DRAG_THRESHOLD_PX = 5;
 const EDGE_RATIO_EXPANDED = 0.22;
 const EDGE_RATIO_COLLAPSED = 0.35;
 
+function resolvePriceReorderTarget(
+  x: number,
+  y: number,
+  draggedId: string,
+  priceRows: readonly PriceRowBox[],
+  canPanel: boolean,
+): { readonly hit: boolean; readonly target: Extract<DropTarget, { kind: "reorder-price" }> | null } {
+  if (priceRows.length < 2) return { hit: false, target: null };
+  let minLeft = Infinity;
+  let maxRight = -Infinity;
+  for (const row of priceRows) {
+    if (row.left < minLeft) minLeft = row.left;
+    const right = row.left + row.width;
+    if (right > maxRight) maxRight = right;
+  }
+  const first = priceRows[0]!;
+  const last = priceRows[priceRows.length - 1]!;
+  const padY = canPanel ? 10 : 16;
+  if (x < minLeft - 24 || x > maxRight + 24 || y < first.top - padY || y > last.bottom + padY) {
+    return { hit: false, target: null };
+  }
+  let insertAt = priceRows.length;
+  for (let i = 0; i < priceRows.length; i++) {
+    const row = priceRows[i]!;
+    if (y < (row.top + row.bottom) / 2) {
+      insertAt = i;
+      break;
+    }
+  }
+  const from = priceRows.findIndex((row) => row.id === draggedId);
+  if (from < 0 || insertAt === from || insertAt === from + 1) return { hit: true, target: null };
+  const place: PriceReorderPlace = insertAt < priceRows.length
+    ? { beforeId: priceRows[insertAt]!.id }
+    : { afterId: last.id };
+  const lineY = insertAt === 0
+    ? first.top - 1
+    : insertAt === priceRows.length
+      ? last.bottom + 1
+      : (priceRows[insertAt - 1]!.bottom + priceRows[insertAt]!.top) / 2;
+  return {
+    hit: true,
+    target: {
+      kind: "reorder-price",
+      place,
+      lineY,
+      left: minLeft,
+      width: Math.max(40, maxRight - minLeft),
+    },
+  };
+}
+
 export function resolveDropTarget(input: DropHitInput): DropTarget | null {
-  const { x, y, width, height, draggedId, configs, panels, panes } = input;
+  const { x, y, width, height, draggedId, configs, panels, panes, priceRows } = input;
   if (panes.length === 0) return null;
   if (x < -30 || x > width + 30 || y < -20 || y > height + 20) return null;
 
   const dragged = configs.find((config) => config.id === draggedId);
   if (!dragged) return null;
+  const canPanel = placementsOf(dragged.spec.kind).includes("panel");
+  const pricePane = panes[0]!;
+  const bottomEdge = pricePane.top + pricePane.height - Math.min(34, pricePane.height * 0.16);
+  if (dragged.panel === "price") {
+    const reorder = priceRows ? resolvePriceReorderTarget(x, y, draggedId, priceRows, canPanel) : { hit: false, target: null };
+    if (reorder.target !== null) return reorder.target;
+    if (!canPanel) return null;
+    if (reorder.hit && y < bottomEdge) return null;
+  }
   const siblings = configs.filter((config) => config.panel === dragged.panel);
   const isSoloPanel = dragged.panel !== "price" && siblings.length === 1;
   const canOverPrice = placementsOf(dragged.spec.kind).includes("price");
 
-  const pricePane = panes[0]!;
   if (y < pricePane.top + pricePane.height) {
-    const bottomEdge = pricePane.top + pricePane.height - Math.min(34, pricePane.height * 0.16);
     if (y >= bottomEdge) {
       return {
         kind: "split",
@@ -148,8 +216,10 @@ export interface PanelDndHost {
   panels(): readonly Panel[];
   configs(): readonly IndicatorConfig[];
   tokens(): ThemeTokens;
+  priceRows?: () => readonly PriceRowBox[];
   onMerge(indicatorId: string, targetPanelId: "price" | Panel["id"]): void;
   onSplit(indicatorId: string, insertAt: number): void;
+  onReorderPrice?: (indicatorId: string, place: PriceReorderPlace) => void;
 }
 
 interface PendingDrag {
@@ -180,6 +250,7 @@ export class PanelDnd {
   private readonly mergeTag: HTMLSpanElement;
   private readonly splitLine: HTMLDivElement;
   private readonly splitBadge: HTMLSpanElement;
+  private readonly reorderLine: HTMLDivElement;
   private readonly ghost: HTMLDivElement;
   private readonly ghostSwatch: HTMLSpanElement;
   private readonly ghostTitle: HTMLSpanElement;
@@ -200,13 +271,16 @@ export class PanelDnd {
     this.splitBadge = el("span", "pane-dnd-split-badge");
     this.splitLine.append(this.splitBadge);
 
+    this.reorderLine = el("div", "pane-dnd-reorder");
+    this.reorderLine.dataset.paneDndReorder = "";
+
     this.ghost = el("div", "pane-dnd-ghost");
     this.ghost.dataset.paneDndGhost = "";
     this.ghostSwatch = el("span", "h-0.5 w-2.5 flex-none rounded-full");
     this.ghostTitle = el("span", "");
     this.ghost.append(this.ghostSwatch, this.ghostTitle);
 
-    this.parent.append(this.mergeOverlay, this.splitLine);
+    this.parent.append(this.mergeOverlay, this.splitLine, this.reorderLine);
     this.parent.addEventListener("pointerdown", this.onPointerDown);
     this.parent.addEventListener("mousedown", this.onMouseDown);
   }
@@ -217,6 +291,7 @@ export class PanelDnd {
     this.parent.removeEventListener("mousedown", this.onMouseDown);
     this.mergeOverlay.remove();
     this.splitLine.remove();
+    this.reorderLine.remove();
     this.ghost.remove();
   }
 
@@ -285,6 +360,8 @@ export class PanelDnd {
       this.host.onMerge(indicatorId, target.panelId);
     } else if (target.kind === "split") {
       this.host.onSplit(indicatorId, target.insertAt);
+    } else if (target.kind === "reorder-price") {
+      this.host.onReorderPrice?.(indicatorId, target.place);
     }
   };
 
@@ -323,6 +400,7 @@ export class PanelDnd {
       rowEl: pending.rowEl,
       target: null,
     };
+    this.parent.dataset.chartDragging = "true";
     this.updateDrag(event.clientX, event.clientY);
   }
 
@@ -331,41 +409,46 @@ export class PanelDnd {
     this.ghost.style.left = `${clientX}px`;
     this.ghost.style.top = `${clientY}px`;
     const rect = this.parent.getBoundingClientRect();
+    const configs = this.host.configs();
+    const dragged = configs.find((item) => item.id === this.active!.indicatorId);
     const target = resolveDropTarget({
       x: clientX - rect.left,
       y: clientY - rect.top,
       width: rect.width,
       height: rect.height,
       draggedId: this.active.indicatorId,
-      configs: this.host.configs(),
+      configs,
       panels: this.host.panels(),
       panes: this.host.panes(),
+      priceRows: dragged?.panel === "price" ? this.host.priceRows?.() : undefined,
     });
     this.active.target = target;
     this.paintTarget(target);
   }
 
   private paintTarget(target: DropTarget | null): void {
-    if (!target) {
-      delete this.mergeOverlay.dataset.visible;
-      delete this.mergeOverlay.dataset.blocked;
-      delete this.splitLine.dataset.visible;
+    delete this.mergeOverlay.dataset.visible;
+    delete this.mergeOverlay.dataset.blocked;
+    delete this.splitLine.dataset.visible;
+    delete this.reorderLine.dataset.visible;
+    if (!target) return;
+    if (target.kind === "reorder-price") {
+      this.reorderLine.style.top = `${target.lineY}px`;
+      this.reorderLine.style.left = `${target.left}px`;
+      this.reorderLine.style.width = `${target.width}px`;
+      this.reorderLine.dataset.visible = "true";
       return;
     }
     if (target.kind === "merge") {
-      delete this.splitLine.dataset.visible;
       this.mergeOverlay.style.top = `${target.pane.top + 3}px`;
       this.mergeOverlay.style.height = `${Math.max(24, target.pane.height - 6)}px`;
       this.mergeOverlay.dataset.visible = "true";
       if (target.blocked) this.mergeOverlay.dataset.blocked = "true";
-      else delete this.mergeOverlay.dataset.blocked;
       this.mergeLabel.textContent = target.label;
       this.mergeTag.textContent = target.tag;
       this.mergeTag.hidden = target.tag === "";
       return;
     }
-    delete this.mergeOverlay.dataset.visible;
-    delete this.mergeOverlay.dataset.blocked;
     this.splitLine.style.top = `${target.lineY}px`;
     this.splitBadge.textContent = target.label;
     this.splitLine.dataset.visible = "true";
@@ -380,6 +463,7 @@ export class PanelDnd {
     if (this.active) {
       delete this.active.rowEl.dataset.dragging;
     }
+    delete this.parent.dataset.chartDragging;
     this.pending = null;
     this.active = null;
     delete this.ghost.dataset.visible;

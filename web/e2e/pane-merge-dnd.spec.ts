@@ -90,6 +90,7 @@ test("합쳐진 패널에서 축 배지를 누르면 L→독립→R 순으로 �
   await expect.poll(() => leftAxisVisible(page)).toBe(true);
 
   const axisBtn = row(page, "rsi").locator("[data-indicator-axis]");
+  await row(page, "rsi").hover();
   await expect(axisBtn).toHaveText("L");
   await axisBtn.click();
   await expect(axisBtn).toHaveText("독립");

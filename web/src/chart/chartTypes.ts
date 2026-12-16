@@ -24,7 +24,7 @@ import type { IndicatorCommand } from "./indicators/legendRows";
 import type { JumpBadgeState } from "./jumpBadge";
 import type { FetchJump } from "./jumpFeed";
 import type { QuoteKey, QuoteRange } from "./quotes/feed";
-import type { ChartSettings, Panel } from "./settings";
+import type { ChartSettings, Panel, PriceReorderPlace } from "./settings";
 import type { ThemeTokens } from "./theme";
 
 export function barIndexAtOrAfter(bars: readonly Bar[], t: UnixSeconds): number {
@@ -114,6 +114,7 @@ export interface ControllerDeps {
   onIndicatorCommand?: (id: string, command: IndicatorCommand, anchor: HTMLElement, field?: string) => void;
   onIndicatorMerge?: (indicatorId: string, targetPanelId: "price" | Panel["id"]) => void;
   onIndicatorSplit?: (indicatorId: string, insertAt: number) => void;
+  onPriceIndicatorReorder?: (indicatorId: string, place: PriceReorderPlace) => void;
   onPanelStretch?: (stretches: Panel["stretch"][]) => void;
   onCompareRemove?: (code: SymbolCode) => void;
   onCorner?: (corner: { width: number; height: number }) => void;

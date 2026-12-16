@@ -155,7 +155,9 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       const before: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
       await page.reload();
       await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + switchedMaRows);
-      await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ }).getByRole("button", { name: /보이기/ })).toHaveCount(1);
+      const reloadedRevenue = page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ });
+      await reloadedRevenue.hover();
+      await expect(reloadedRevenue.getByRole("button", { name: /보이기/ })).toHaveCount(1);
       const after: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
       expect(firstChart(after).chartSettings).toEqual(firstChart(before).chartSettings);
     }

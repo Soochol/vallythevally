@@ -163,10 +163,15 @@ export class CompareLegend {
     const swatch = el("span", "h-0.5 w-2.5 flex-none rounded-full");
     const name = el("span", "text-text-2");
     const value = el("span", "font-medium");
+    value.dataset.compareValue = "";
+    value.dataset.chartHoverHide = "";
     const note = el("span", "rounded-s bg-raised px-1 text-xs text-text-3");
+    note.dataset.compareNote = "";
     const remove = el("button", `${BTN} opacity-0 group-hover:opacity-100 focus-visible:opacity-100`);
     remove.type = "button";
     remove.dataset.chartControl = "";
+    remove.dataset.compareRemove = "";
+    remove.dataset.chartHoverHide = "";
     remove.title = "지우기";
     remove.innerHTML = iconMarkup("close");
     if (interactive) remove.addEventListener("click", () => this.onRemove(code));

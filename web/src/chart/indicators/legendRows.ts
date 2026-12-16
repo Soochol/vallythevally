@@ -8,8 +8,18 @@ import type { FinancialDetailRow } from "../financials";
 import { indicatorRowsFoldable, indicatorRowsFolded, type LegendField, type LegendProjection, type LegendTier } from "../legendProjection";
 import { sameSlotSignature, type SlotSignature, slotSignature } from "../legendShapes";
 import { indicatorsPinnedOpen, onIndicatorsPinnedChange, setIndicatorsPinnedOpen } from "../legendFold";
+import type { PriceReorderPlace } from "../settings";
 
 export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis";
+export type IndicatorLegendCommand = IndicatorCommand | "moveUp" | "moveDown";
+
+export interface PriceRowBox {
+  readonly id: string;
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly width: number;
+}
 
 const ROW =
   "group pointer-events-auto flex w-max max-w-full items-center gap-1 overflow-x-clip whitespace-nowrap rounded-s pr-1 text-xs " +
@@ -17,7 +27,6 @@ const ROW =
 const BTN = "grid size-[18px] place-items-center rounded-s text-xs text-text-2 hover:bg-raised hover:text-text";
 const FOLD_BUTTON = "pointer-events-auto flex min-h-6 w-max items-center gap-1 rounded-s px-2 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROWS_BOX = "flex flex-col gap-0.5";
-const NAME_LEAD = "이동평균 ";
 const TOKEN = "indicator-token";
 
 interface ValueSpan {
@@ -60,6 +69,7 @@ interface RowEls {
   lastDetailSummary: string;
   lastBadge: string;
   lastDraggable: boolean | null;
+  lastReorderable: boolean | null;
   lastMemberCount: number;
   lastSlotIndex: number;
   lastAxisSlot: ResolvedAxisSlot | null;
@@ -169,14 +179,14 @@ export class IndicatorLegend {
 
   constructor(
     private readonly overlay: HTMLElement,
-    private readonly onCommand: (id: string, command: IndicatorCommand, anchor: HTMLElement, field?: string) => void,
+    private readonly onCommand: (id: string, command: IndicatorLegendCommand, anchor: HTMLElement, field?: string) => void,
     private readonly onFoldChange: () => void = () => {},
     cellId?: string,
   ) {
     this.cellId = cellId;
     this.priceBox.dataset.indicatorFoldBox = "";
     this.rowsBox.dataset.indicatorFoldPanel = "";
-    this.priceBox.append(this.fold, this.rowsBox);
+    this.priceBox.append(this.rowsBox, this.fold);
     this.fold.addEventListener("click", () => this.toggleFold());
     document.addEventListener?.("pointerdown", this.onDocumentPointerDown);
     document.addEventListener?.("keydown", this.onDocumentKeyDown);
@@ -271,6 +281,34 @@ export class IndicatorLegend {
 
   openPanelExtents(): ReadonlyMap<string, PanelLegendExtent> {
     return this.panelExtents;
+  }
+
+  reorderPlaceForStep(id: string, step: -1 | 1): PriceReorderPlace | null {
+    const index = this.layoutRows.findIndex((row) => row.id === id);
+    const neighbor = index >= 0 ? this.layoutRows[index + step] : undefined;
+    if (!neighbor) return null;
+    return step < 0 ? { beforeId: neighbor.id } : { afterId: neighbor.id };
+  }
+
+  priceRowBoxes(parentRect: DOMRectReadOnly): PriceRowBox[] {
+    const { folded } = this.foldState();
+    if (folded && !this.open) return [];
+    const boxes: PriceRowBox[] = [];
+    for (const child of this.rowsBox.children) {
+      if (!(child instanceof HTMLElement)) continue;
+      const id = child.dataset.indicatorRow;
+      if (!id) continue;
+      const rect = child.getBoundingClientRect();
+      if (rect.height <= 0 || rect.width <= 0) continue;
+      boxes.push({
+        id,
+        top: rect.top - parentRect.top,
+        bottom: rect.bottom - parentRect.top,
+        left: rect.left - parentRect.left,
+        width: rect.width,
+      });
+    }
+    return boxes;
   }
 
   private priceRowsChanged(rows: readonly IndicatorRow[]): boolean {
@@ -438,13 +476,7 @@ export class IndicatorLegend {
     root.dataset.indicatorFoldBox = "";
     root.toggleAttribute("data-folded", folded);
     const rowsBox = el("div", ROWS_BOX);
-    if (foldable) {
-      const fold = foldButton();
-      fold.firstElementChild!.textContent = `지표 ${count}`;
-      if (fold.lastElementChild) fold.lastElementChild.textContent = folded ? "▾" : "▴";
-      root.append(fold);
-    }
-    root.append(rowsBox);
+    rowsBox.dataset.indicatorFoldPanel = "";
     const choices = new Map(this.layoutValues.map((row) => [row.id, row.slots]));
     const fields: LegendField[] = [];
     for (const row of this.layoutRows) {
@@ -454,6 +486,13 @@ export class IndicatorLegend {
       const values = this.fill(elements, { ...row, values: slots.map((texts, i) => ({ text: texts[0] ?? "", color: row.values[i]?.color ?? row.color })) }, false);
       fields.push(...values.map((element, i) => ({ element, alternatives: slots[i] ?? [] })));
       rowsBox.append(elements.root);
+    }
+    root.append(rowsBox);
+    if (foldable) {
+      const fold = foldButton();
+      fold.firstElementChild!.textContent = `지표 ${count}`;
+      if (fold.lastElementChild) fold.lastElementChild.textContent = folded ? "▾" : "▴";
+      root.append(fold);
     }
     return { root, fields };
   }
@@ -484,6 +523,7 @@ export class IndicatorLegend {
     r.lastPaneTop = null;
     r.lastPaneHeight = null;
     r.lastLeftAxisWidth = -1;
+    r.lastReorderable = null;
     r.lastMemberCount = -1;
     r.lastPanelLayoutKey = "";
     r.lastMaxWidth = "";
@@ -499,6 +539,7 @@ export class IndicatorLegend {
     const grip = el("span", "indicator-grip grid size-3.5 flex-none place-items-center text-text-3");
     grip.innerHTML = iconMarkup("grip", 12);
     grip.dataset.indicatorGrip = "";
+    grip.dataset.chartHoverSpace = "";
     grip.dataset.chartControl = "";
     grip.title = "끌어서 패널 합치기 · 분리";
     grip.hidden = true;
@@ -512,12 +553,14 @@ export class IndicatorLegend {
     tokens.hidden = true;
     const values = el("span", "flex flex-none items-center gap-1 font-medium tabular-nums");
     values.dataset.indicatorValues = "";
+    values.dataset.chartHoverHide = "";
     const badge = el("span", "flex-none rounded-s bg-raised px-1 text-xs text-text-3");
     const axis = el("button", "ui-chip indicator-axis-pill flex-none");
     axis.type = "button";
     axis.dataset.size = "xs";
     axis.dataset.chartControl = "";
     axis.dataset.indicatorAxis = "";
+    axis.dataset.chartHoverHide = "";
     axis.dataset.indicatorCommand = "axis";
     axis.hidden = true;
     labelButton(axis, "Y축 전환");
@@ -532,6 +575,7 @@ export class IndicatorLegend {
       b.dataset.fade = "";
       labelButton(b, label);
       b.dataset.indicatorCommand = command;
+      if (command === "toggle" || command === "remove") b.dataset.chartHoverHide = "";
       if (interactive) b.addEventListener("click", () => this.onCommand(id, command, b));
       tools.append(b);
       return b;
@@ -571,11 +615,19 @@ export class IndicatorLegend {
       key: null, detail, summary, text, select, reports: null, currentRows: [], shownRows: null, dispose: () => {},
       lastName: "", lastTokens: "", lastColor: "", lastState: null, lastCollapsed: null, lastHasDetail: null,
       lastDetailStatus: "", lastDetailSummary: "", lastBadge: "",
-      lastDraggable: null, lastMemberCount: 1, lastSlotIndex: 0, lastAxisSlot: null, lastAxisExplicit: null, lastPanelId: "",
+      lastDraggable: null, lastReorderable: null, lastMemberCount: 1, lastSlotIndex: 0, lastAxisSlot: null, lastAxisExplicit: null, lastPanelId: "",
       lastMaxWidth: "", lastLeft: "",
       lastPaneTop: null, lastPaneHeight: null, lastLeftAxisWidth: -1, lastTop: "", lastBottomInPane: 0, lastPanelLayoutKey: "", labelsDirty: true,
     };
     if (interactive) {
+      name.addEventListener("keydown", (event) => {
+        if (row.key !== "price") return;
+        if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.onCommand(id, event.key === "ArrowUp" ? "moveUp" : "moveDown", name);
+      });
       name.addEventListener("click", () => this.onCommand(id, row.lastCollapsed === true ? "collapse" : "edit", name));
       tokens.addEventListener("click", (event) => {
         const token = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-indicator-token]") : null;
@@ -609,8 +661,7 @@ export class IndicatorLegend {
       r.lastTokens = tokenKey;
       const suffix = tokens.map((token) => token.text).join(" ");
       const head = tokens.length > 0 && row.name.endsWith(` ${suffix}`) ? `${row.name.slice(0, row.name.length - suffix.length - 1)} ` : row.name;
-      if (head.startsWith(NAME_LEAD)) r.name.replaceChildren(el("span", "indicator-name-lead", NAME_LEAD), el("span", "", head.slice(NAME_LEAD.length)));
-      else r.name.textContent = head;
+      r.name.textContent = head;
       r.name.title = row.name;
       r.tokens.hidden = head === row.name;
       const buttons = r.tokens.hidden ? [] : tokens.flatMap((token, i) => {
@@ -680,7 +731,8 @@ export class IndicatorLegend {
       r.labelsDirty = true;
     }
 
-    const draggable = interactive && row.draggable === true;
+    const draggable = row.draggable === true;
+    const reorderable = row.panel === null && this.layoutRows.length >= 2;
     const memberCount = row.panel?.memberCount ?? 1;
     const slotIndex = row.panel?.slotIndex ?? 0;
     const panelId = row.panel?.panelId ?? "";
@@ -693,6 +745,13 @@ export class IndicatorLegend {
       r.grip.hidden = !draggable;
       if (draggable) r.root.dataset.draggable = "true";
       else delete r.root.dataset.draggable;
+    }
+
+    if (r.lastReorderable !== reorderable) {
+      r.lastReorderable = reorderable;
+      if (reorderable) r.name.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+      else r.name.removeAttribute("aria-keyshortcuts");
+      r.grip.title = row.panel !== null ? "끌어서 패널 합치기 · 분리" : reorderable ? "끌어서 순서 바꾸기" : "끌어서 패널 분리";
     }
 
     if (r.lastPanelId !== panelId) {

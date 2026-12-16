@@ -254,6 +254,7 @@ test("모바일 바닥 시트를 연 채 차트의 빈 곳을 누르면 시트�
 
 test("키보드 Enter로 숨기기는 패널과 상관없이 바로 숨긴다", async ({ page, scenario }) => {
   await open(page, scenario);
+  await row(page, "rsi").hover();
   await row(page, "rsi").getByRole("button", { name: /숨기기/ }).focus();
   await page.keyboard.press("Enter");
   await expect(row(page, "rsi").getByRole("button", { name: /보이기/ })).toHaveCount(1);

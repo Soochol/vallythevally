@@ -200,6 +200,7 @@ interface LayoutState {
   removeIndicator(cellId: WindowId, id: string): void;
   movePanel(cellId: WindowId, panelId: string, step: -1 | 1): void;
   reorderPanel(cellId: WindowId, panelId: string, insertAt: number): void;
+  reorderPriceIndicator(cellId: WindowId, indicatorId: string, place: edit.PriceReorderPlace): void;
   mergeIndicatorIntoPanel(cellId: WindowId, indicatorId: string, targetPanelId: "price" | Panel["id"]): void;
   splitIndicatorToNewPanel(cellId: WindowId, indicatorId: string, insertAt: number): void;
   setIndicatorAxis(cellId: WindowId, indicatorId: string, axis: IndicatorAxis): void;
@@ -774,6 +775,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     removeIndicator: (cellId, id) => patchSettings(cellId, (s) => edit.removeIndicator(s, id)),
     movePanel: (cellId, panelId, step) => patchSettings(cellId, (s) => edit.movePanel(s, panelId, step)),
     reorderPanel: (cellId, panelId, insertAt) => patchSettings(cellId, (s) => edit.reorderPanel(s, panelId, insertAt)),
+    reorderPriceIndicator: (cellId, indicatorId, place) => patchSettings(cellId, (s) => edit.reorderPriceIndicator(s, indicatorId, place)),
     mergeIndicatorIntoPanel: (cellId, indicatorId, targetPanelId) => patchSettings(cellId, (s) => edit.mergeIndicatorIntoPanel(s, indicatorId, targetPanelId)),
     splitIndicatorToNewPanel: (cellId, indicatorId, insertAt) => patchSettings(cellId, (s) => edit.splitIndicatorToNewPanel(s, indicatorId, insertAt)),
     setIndicatorAxis: (cellId, indicatorId, axis) => patchSettings(cellId, (s) => edit.setIndicatorAxis(s, indicatorId, axis)),

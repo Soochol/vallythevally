@@ -703,6 +703,7 @@ export class Legend {
 
   private projection(): LegendProjection {
     const root = el("div", this.root.className);
+    root.dataset.legendProjection = "";
     root.toggleAttribute("data-bare", !this.display.showLegend);
     root.setAttribute("aria-hidden", "true");
     root.inert = true;
