@@ -154,7 +154,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const current = shownAfterHours(nowSeconds, calendar);
   const shown = useMemo(() => ({ slot: { session: current.slot.session, day: current.slot.day }, live: current.live }), [current.slot.session, current.slot.day, current.live]);
   const nxtEnabledKnown = symbolInfo === undefined ? null : nxtEnabled;
-  const replayAt = replay.kind === "past" ? replay.at : null;
+  const replayAt = replay.kind === "live" ? null : replay.at;
   const footerView = useMemo(
     () => footerViewOf({ replayKind: replay.kind, replayAt, venue, nxtEnabled: nxtEnabledKnown, shown, choice: pager.totalsChoice }),
     [replay.kind, replayAt, venue, nxtEnabledKnown, shown, pager.totalsChoice],

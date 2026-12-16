@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import { barInterval } from "../../chart/crosshairSync";
-import { filterProgramDays, replayDate, replayView } from "./replay";
+import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
+import { checkpointDayPrices, filterProgramDays, formatMinuteOfDay, gapJumps, replayDate, replayView, uncoveredGapAt } from "./replay";
 
 const MIDNIGHT = Date.UTC(2026, 10, 22, 15, 0, 0) / 1000;
 const at = (hour: number, minute: number, second = 0) => MIDNIGHT + hour * 3600 + minute * 60 + second;
@@ -173,6 +174,7 @@ test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위
   const sameYear = replayView(missingDay, fiveMinutes(9, 0), LATER, ["20261106", "20261109"], "20261109");
   expect(sameYear).toEqual({
     kind: "none",
+    at: at(9, 4, 59),
     reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다",
     edge: {
       kind: "before_earliest",
@@ -190,6 +192,7 @@ test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위
   );
   expect(symbolBeforeEarliest).toEqual({
     kind: "none",
+    at: at(9, 4, 59),
     reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다",
     edge: {
       kind: "before_earliest",
@@ -207,6 +210,7 @@ test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위
   );
   expect(crossYear).toEqual({
     kind: "none",
+    at: at(9, 4, 59),
     reason: "이 날짜 이전 자료는 없습니다 · 2025/11/06부터 있습니다",
     edge: {
       kind: "before_earliest",
@@ -224,6 +228,7 @@ test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위
   );
   expect(inRangeMissing).toEqual({
     kind: "none",
+    at: at(9, 4, 59),
     reason: "이 날은 자료가 없습니다",
     edge: {
       kind: "missing_day",
@@ -240,4 +245,62 @@ test("filterProgramDays는 archiveDays를 제외하고 비어 있으면 원본�
   expect(filterProgramDays(days, new Set())).toBe(days);
   expect(filterProgramDays(days, ["20261102"])).toEqual(["20261106", "20261109"]);
   expect(filterProgramDays(days, new Set(["20261102", "20261106", "20261109"]))).toEqual([]);
+});
+
+test("복기 시각이 있는 비어 있는 보기는 모두 at을 갖는다", () => {
+  const view = (day: BookReplayDay, bar = fiveMinutes(9, 0), now = LATER) => replayView(day, bar, now);
+  const inProgress = view(DAY, fiveMinutes(9, 0), at(9, 3));
+  expect(inProgress).toMatchObject({ kind: "none", reason: "아직 진행 중인 봉입니다", at: at(9, 4, 59) });
+  expect(view({ ...DAY, covered: [] })).toMatchObject({ kind: "none", at: at(9, 4, 59) });
+  expect(view(DAY, fiveMinutes(8, 0))).toMatchObject({ kind: "none", reason: "이 시각의 수집 호가가 없습니다", at: at(8, 4, 59) });
+  expect(view(DAY, fiveMinutes(15, 30))).toMatchObject({ kind: "none", reason: "아직 수집되지 않은 구간입니다", at: at(15, 34, 59) });
+  const gapView = view(DAY, barInterval(at(10, 1), "1m"));
+  expect(gapView).toMatchObject({ kind: "none", reason: "수집이 끊긴 시각입니다", at: at(10, 1, 59), gap: { startMinute: 601, endMinute: 601 } });
+});
+
+test("끊긴 구간은 첫 비수집 분과 마지막 비수집 분을 준다", () => {
+  const covered: [number, number][] = [[540, 569], [586, 600], [610, 700]];
+  expect(uncoveredGapAt(covered, 570)).toEqual({ startMinute: 570, endMinute: 585 });
+  expect(uncoveredGapAt(covered, 585)).toEqual({ startMinute: 570, endMinute: 585 });
+  expect(uncoveredGapAt(covered, 605)).toEqual({ startMinute: 601, endMinute: 609 });
+  expect(uncoveredGapAt(covered, 569)).toBeNull();
+  expect(uncoveredGapAt(covered, 530)).toBeNull();
+  expect(uncoveredGapAt(covered, 800)).toBeNull();
+  expect(uncoveredGapAt([], 570)).toBeNull();
+});
+
+test("끊긴 구간 앞뒤 보기는 그 분의 끝 시각을 가리킨다", () => {
+  const shown = at(9, 40, 59);
+  const jumps = gapJumps(shown, { startMinute: 570, endMinute: 585 });
+  expect(jumps.before).toEqual({ minute: 569, at: at(9, 29, 59) });
+  expect(jumps.after).toEqual({ minute: 586, at: at(9, 46, 59) });
+  expect(formatMinuteOfDay(jumps.before.minute)).toBe("09:29");
+  expect(formatMinuteOfDay(jumps.after.minute)).toBe("09:46");
+  const second = gapJumps(at(9, 40, 17), { startMinute: 570, endMinute: 585 });
+  expect(second.before.at).toBe(at(9, 29, 59));
+});
+
+const META = {
+  minutes: [
+    { minute: 540, dayOpen: 71_000, dayHigh: 71_500, dayLow: 70_900 },
+    { minute: 541, dayOpen: 71_000, dayHigh: 72_000, dayLow: 70_900 },
+    { minute: 545, dayOpen: 71_000, dayHigh: 72_000, dayLow: 70_500 },
+  ],
+} as unknown as BookReplayMeta;
+
+test("시가 고가 저가는 그 분 이하의 마지막 체크포인트 값이다", () => {
+  expect(checkpointDayPrices(META, 540)).toEqual({ open: 71_000, high: 71_500, low: 70_900 });
+  expect(checkpointDayPrices(META, 543)).toEqual({ open: 71_000, high: 72_000, low: 70_900 });
+  expect(checkpointDayPrices(META, 700)).toEqual({ open: 71_000, high: 72_000, low: 70_500 });
+  expect(checkpointDayPrices(META, 539)).toBeNull();
+  expect(checkpointDayPrices(null, 540)).toBeNull();
+});
+
+test("분마다 마지막 10건만 담긴 체결보다 meta 체크포인트의 고가 저가를 먼저 쓰고 없으면 체결로 계산한다", () => {
+  const withMeta = replayView(DAY, barInterval(at(9, 2), "1m"), LATER, undefined, undefined, META);
+  expect(withMeta.kind === "past" && withMeta.dayPrices).toEqual({ open: 71_000, high: 72_000, low: 70_900 });
+  const without = replayView(DAY, barInterval(at(9, 2), "1m"), LATER);
+  expect(without.kind === "past" && without.dayPrices).toEqual({ open: 71_000, high: 71_230, low: 71_000 });
+  const before = replayView(DAY, barInterval(at(9, 0), "1m"), LATER, undefined, undefined, { minutes: [] } as unknown as BookReplayMeta);
+  expect(before.kind === "past" && before.dayPrices).toEqual({ open: 71_000, high: 71_009, low: 71_000 });
 });

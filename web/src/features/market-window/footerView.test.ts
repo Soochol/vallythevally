@@ -34,8 +34,9 @@ describe("footerViewOf", () => {
     expect(footerViewOf({ ...base, venue: "nxt" })).toEqual({ kind: "fixedClock" });
   });
 
-  it("복기는 재생 시각이고 복기 자료가 없으면 전환할 수 없는 시계다", () => {
+  it("복기 시각을 알면 지나간 호가든 자료 없는 구간이든 복기 보기이고 시각을 모르면 전환할 수 없는 시계다", () => {
     expect(footerViewOf({ ...base, replayKind: "past", replayAt: 1_800_000_000, choice: "afterHours" })).toEqual({ kind: "replay", at: 1_800_000_000 });
+    expect(footerViewOf({ ...base, replayKind: "none", replayAt: 1_800_000_000, choice: "afterHours" })).toEqual({ kind: "replay", at: 1_800_000_000 });
     expect(footerViewOf({ ...base, replayKind: "none", choice: "afterHours" })).toEqual({ kind: "fixedClock" });
   });
 });

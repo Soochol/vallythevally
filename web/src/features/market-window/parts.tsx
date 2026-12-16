@@ -49,10 +49,16 @@ interface FooterClockProps {
   readonly onToggle: () => void;
 }
 
+export function replayRatioText(ask: number | null, bid: number | null): string {
+  return ask === null || bid === null || !(bid > 0) ? "" : `매도/매수 ${(ask / bid).toFixed(2)}`;
+}
+
 export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
   const liveSec = useServerSeconds(useLiveGate(view.kind !== "replay"));
-  const nowSec = view.kind === "replay" ? view.at : liveSec;
-  const clock = formatKstClockSeconds(nowSec);
+  if (view.kind === "replay") {
+    return <span className="mw-strip-clock" data-testid="footer-ratio" data-view="replay">{replayRatioText(ask, bid)}</span>;
+  }
+  const clock = formatKstClockSeconds(liveSec);
   const ratio = formatTotalRatio(ask, bid);
   const withRatio = (label: string): string => (ratio === "-" ? label : `${label} · 매도/매수 잔량 ${ratio}`);
   if (view.kind === "afterHours") {
@@ -66,7 +72,7 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
       </button>
     );
   }
-  const dateTime = new Date(nowSec * 1000).toISOString();
+  const dateTime = new Date(liveSec * 1000).toISOString();
   if (view.kind === "clock") {
     const label = `서버 시각 ${clock} · 누르면 ${AFTER_HOURS_SESSION_LABEL[view.session]} 종가 잔량`;
     return (
@@ -75,9 +81,9 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
       </button>
     );
   }
-  const label = view.kind === "replay" ? `재생 시각 ${clock}` : `서버 시각 ${clock}`;
+  const label = `서버 시각 ${clock}`;
   return (
-    <time className="mw-strip-clock" dateTime={dateTime} title={withRatio(label)} aria-label={withRatio(label)} data-testid="footer-clock" data-view={view.kind === "replay" ? "replay" : "clock"}>
+    <time className="mw-strip-clock" dateTime={dateTime} title={withRatio(label)} aria-label={withRatio(label)} data-testid="footer-clock" data-view="clock">
       <ClockText clock={clock} />
     </time>
   );
