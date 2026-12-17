@@ -25,6 +25,97 @@ const scopedStoreOf = (scoped: Pick<AccountVaultStore, "keys" | "saveKeys"> & Pa
     forAccount: async (account: VaultAccountId) => ({ account, clearKeys: async () => {}, ...scoped }) as unknown as AccountVaultStore,
   }) as unknown as VaultStore;
 
+type RejectionListener = (reason: unknown) => void;
+
+interface RejectionEmitter {
+  on(event: "unhandledRejection", listener: RejectionListener): unknown;
+  off(event: "unhandledRejection", listener: RejectionListener): unknown;
+}
+
+function isRejectionEmitter(value: unknown): value is RejectionEmitter {
+  if (typeof value !== "object" || value === null) return false;
+  return typeof Reflect.get(value, "on") === "function" && typeof Reflect.get(value, "off") === "function";
+}
+
+async function captureUnhandledRejections(run: () => Promise<void>): Promise<unknown[]> {
+  const emitter: unknown = Reflect.get(globalThis, "process");
+  expect(isRejectionEmitter(emitter)).toBe(true);
+  if (!isRejectionEmitter(emitter)) return [];
+  const rejected: unknown[] = [];
+  const onWindowRejection = (event: PromiseRejectionEvent) => {
+    rejected.push(event.reason);
+  };
+  const onProcessRejection: RejectionListener = (reason) => {
+    rejected.push(reason);
+  };
+  window.addEventListener("unhandledrejection", onWindowRejection);
+  emitter.on("unhandledRejection", onProcessRejection);
+  try {
+    await run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    window.removeEventListener("unhandledrejection", onWindowRejection);
+    emitter.off("unhandledRejection", onProcessRejection);
+  }
+  return rejected;
+}
+
+function messageType(value: unknown): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, "type") : undefined;
+}
+
+function messageId(value: unknown): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, "id") : undefined;
+}
+
+async function withActiveEngineVault(
+  scoped: Pick<AccountVaultStore, "keys" | "saveKeys"> & Partial<Pick<AccountVaultStore, "clearKeys">>,
+  run: (context: {
+    root: HTMLDivElement;
+    broadcasts: unknown[];
+    workerMessages: unknown[];
+    replies: () => unknown[];
+  }) => Promise<void>,
+): Promise<void> {
+  const broadcasts: unknown[] = [];
+  const workerMessages: unknown[] = [];
+  class FakeChannel {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    postMessage(message: unknown) {
+      broadcasts.push(message);
+    }
+    close() {}
+  }
+  class FakeSharedWorker {
+    readonly port = {
+      onmessage: null as ((event: { readonly data: unknown }) => void) | null,
+      postMessage(message: unknown) {
+        workerMessages.push(message);
+      },
+      start() {},
+    };
+  }
+  vi.stubGlobal("BroadcastChannel", FakeChannel);
+  vi.stubGlobal("SharedWorker", FakeSharedWorker);
+  try {
+    const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    const replies = () => postMessage.mock.calls.map((call) => call[0]);
+    const root = document.createElement("div");
+    const vault = new Vault(configOf(), scopedStoreOf(scoped), root, true, async () => ACCOUNT_A);
+    await vault.start();
+    window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "engine_hello", id: 1, version: ENGINE_VERSION } }));
+    await vi.waitFor(() => {
+      expect(workerMessages.some((message) => messageType(message) === "attach_app")).toBe(true);
+    });
+    workerMessages.length = 0;
+    broadcasts.length = 0;
+    postMessage.mockClear();
+    await run({ root, broadcasts, workerMessages, replies });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
 installDomShims();
 resetDomAfterEach();
 
@@ -317,5 +408,158 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
       );
     });
     expect(clearKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it("clear_keys는 clearKeys 성공 뒤 refresh가 실패해도 엔진 잠금·방송·result로 답하고 미처리 거부를 남기지 않는다", async () => {
+    let keys: StoredKey[] = [keyOf("K1111111", "주계좌")];
+    let failNextKeys = false;
+    await withActiveEngineVault(
+      {
+        keys: async () => {
+          if (failNextKeys) {
+            failNextKeys = false;
+            throw new Error("refresh read boom");
+          }
+          return [...keys];
+        },
+        saveKeys: async (next: readonly StoredKey[]) => {
+          keys = [...next];
+        },
+        clearKeys: async () => {
+          keys = [];
+          failNextKeys = true;
+        },
+      },
+      async ({ root, broadcasts, workerMessages, replies }) => {
+        let reply: unknown;
+        const unhandled = await captureUnhandledRejections(async () => {
+          window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "clear_keys", id: 44 } }));
+          await vi.waitFor(() => {
+            reply = replies().find((message) => messageId(message) === 44);
+            expect(reply).toBeDefined();
+          });
+        });
+
+        expect(reply).toEqual({ type: "result", id: 44, status: { keys: 0, brokers: [], connected: false } });
+        expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(0);
+        expect(replies().some((message) => messageType(message) === "failed")).toBe(false);
+        expect(workerMessages).toContainEqual({ type: "lock" });
+        expect(broadcasts).toEqual([
+          { type: "lock" },
+          { type: "changed", reason: "key_removed", account: ACCOUNT_A },
+        ]);
+        expect(keys).toEqual([]);
+        expect(unhandled).toEqual([]);
+      },
+    );
+  });
+
+  it("clear_keys는 clearKeys 자체가 실패하면 storage_failed로 답하고 엔진 잠금·방송을 건너뛴다", async () => {
+    let keys: StoredKey[] = [keyOf("K1111111", "주계좌")];
+    await withActiveEngineVault(
+      {
+        keys: async () => [...keys],
+        saveKeys: async (next: readonly StoredKey[]) => {
+          keys = [...next];
+        },
+        clearKeys: async () => {
+          throw new Error("idb boom");
+        },
+      },
+      async ({ root, broadcasts, workerMessages, replies }) => {
+        let reply: unknown;
+        const unhandled = await captureUnhandledRejections(async () => {
+          window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "clear_keys", id: 45 } }));
+          await vi.waitFor(() => {
+            reply = replies().find((message) => messageId(message) === 45);
+            expect(reply).toBeDefined();
+          });
+        });
+
+        expect(reply).toEqual({ type: "failed", id: 45, code: "storage_failed", status: { keys: 1, brokers: [], connected: false } });
+        expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(1);
+        expect(replies().some((message) => messageType(message) === "result")).toBe(false);
+        expect(workerMessages).not.toContainEqual({ type: "lock" });
+        expect(broadcasts).toEqual([]);
+        expect(keys).toEqual([keyOf("K1111111", "주계좌")]);
+        expect(unhandled).toEqual([]);
+      },
+    );
+  });
+
+  it("clear_keys 진행 중 다른 계정으로 전환된 뒤 refresh가 실패해도 새 계정 목록을 지우지 않는다", async () => {
+    const accountB = parseVaultAccountId("acct-B")!;
+    let current: VaultAccountId = ACCOUNT_A;
+    let failNextKeys = false;
+    let onClearStarted!: () => void;
+    const clearStarted = new Promise<void>((resolve) => {
+      onClearStarted = resolve;
+    });
+    let releaseClear!: () => void;
+    const byAccount = new Map<VaultAccountId, StoredKey[]>([
+      [ACCOUNT_A, [keyOf("K1111111", "주계좌")]],
+      [accountB, [keyOf("K2222222", "계정B키")]],
+    ]);
+    const store = {
+      forAccount: async (account: VaultAccountId) => ({
+        account,
+        keys: async () => {
+          if (failNextKeys) {
+            failNextKeys = false;
+            throw new Error("refresh read boom");
+          }
+          return [...(byAccount.get(account) ?? [])];
+        },
+        saveKeys: async (next: readonly StoredKey[]) => {
+          byAccount.set(account, [...next]);
+        },
+        clearKeys: async () => {
+          byAccount.set(account, []);
+          onClearStarted();
+          await new Promise<void>((resolve) => {
+            releaseClear = resolve;
+          });
+          failNextKeys = true;
+        },
+      }),
+    } as unknown as VaultStore;
+    class FakeChannel {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      postMessage() {}
+      close() {}
+    }
+    vi.stubGlobal("BroadcastChannel", FakeChannel);
+    try {
+      const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+      const replies = () => postMessage.mock.calls.map((call) => call[0]);
+      const root = document.createElement("div");
+      const vault = new Vault(configOf(), store, root, true, async () => current);
+      await vault.start();
+      postMessage.mockClear();
+
+      let reply: unknown;
+      const unhandled = await captureUnhandledRejections(async () => {
+        window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "clear_keys", id: 46 } }));
+        await clearStarted;
+        current = accountB;
+        await (vault as unknown as { refresh(broadcast?: boolean): Promise<void> }).refresh(false);
+        expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(1);
+        expect(root.textContent).toContain("계정B키");
+        releaseClear();
+        await vi.waitFor(() => {
+          reply = replies().find((message) => messageId(message) === 46);
+          expect(reply).toBeDefined();
+        });
+      });
+
+      expect(reply).toEqual({ type: "result", id: 46, status: { keys: 1, brokers: [], connected: false } });
+      expect(byAccount.get(ACCOUNT_A)).toEqual([]);
+      expect(byAccount.get(accountB)).toHaveLength(1);
+      expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(1);
+      expect(root.textContent).toContain("계정B키");
+      expect(unhandled).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
