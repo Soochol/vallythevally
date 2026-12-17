@@ -54,12 +54,14 @@ interface DailyReturnsState {
   readonly returns: ReadonlyMap<KstDate, number>;
   readonly loaded: boolean;
   readonly earliestDate: KstDate | null;
+  readonly latestDate: KstDate | null;
 }
 
 const INITIAL_RETURNS_STATE: DailyReturnsState = {
   returns: EMPTY_RETURNS,
   loaded: false,
   earliestDate: null,
+  latestDate: null,
 };
 
 const currentKstDate = (): KstDate => kstDateOf(Math.floor(Date.now() / 1000));
@@ -144,13 +146,16 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [listStatus, setListStatus] = useState<ListStatus>("idle");
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [dailyReturns, setDailyReturns] = useState<DailyReturnsState>(INITIAL_RETURNS_STATE);
   const [, setBodyVersion] = useState(0);
 
   const requestSeqRef = useRef(0);
+  const listDateRef = useRef<KstDate | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
   const bodyAbortRef = useRef<AbortController | null>(null);
+  const bodyLoadingIdRef = useRef<string | null>(null);
   const bodyCacheRef = useRef<Map<string, BodyEntry>>(new Map());
   const scrollRef = useRef<HTMLDivElement>(null);
   const dateAnchorRef = useRef<HTMLSpanElement>(null);
@@ -172,6 +177,31 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     [id],
   );
 
+  const abortBodyFetch = useCallback(() => {
+    bodyAbortRef.current?.abort();
+    bodyAbortRef.current = null;
+    const loadingId = bodyLoadingIdRef.current;
+    bodyLoadingIdRef.current = null;
+    if (loadingId !== null && bodyCacheRef.current.get(loadingId)?.status === "loading") {
+      bodyCacheRef.current.delete(loadingId);
+    }
+  }, []);
+
+  const handleSelectDate = useCallback(
+    (date: KstDate) => {
+      setSelectedDate(date === currentKstDate() ? null : date);
+      setCalendarOpen(false);
+      scrollTop();
+    },
+    [scrollTop],
+  );
+
+  const handleReturnToday = useCallback(() => {
+    setSelectedDate(null);
+    setCalendarOpen(false);
+    scrollTop();
+  }, [scrollTop]);
+
   useEffect(() => {
     if (prevLinkRef.current !== link) {
       prevLinkRef.current = link;
@@ -180,23 +210,21 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     }
     if (!groupDate || groupDate.seq <= lastSeenSeqRef.current) return;
     lastSeenSeqRef.current = groupDate.seq;
-    const today = currentKstDate();
-    setSelectedDate(groupDate.date === today ? null : groupDate.date);
-    setCalendarOpen(false);
-    scrollTop();
-  }, [groupDate, link, scrollTop]);
+    handleSelectDate(groupDate.date);
+  }, [groupDate, link, handleSelectDate]);
 
   useEffect(() => {
     const seq = ++requestSeqRef.current;
     loadMoreAbortRef.current?.abort();
     loadMoreAbortRef.current = null;
-    bodyAbortRef.current?.abort();
-    bodyAbortRef.current = null;
+    abortBodyFetch();
+    listDateRef.current = null;
     scrollAnchorRef.current = null;
     setItems([]);
     setNextCursor(null);
     setExpandedId(null);
     setLoadingMore(false);
+    setLoadMoreError(false);
 
     if (!canFetch) {
       setListStatus("idle");
@@ -206,6 +234,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     setListStatus("loading");
     const controller = new AbortController();
     const date = selectedDate ?? currentKstDate();
+    listDateRef.current = date;
     const symbol = scope === "symbol" ? code : null;
 
     void fetchNewsList({ date, symbol, cursor: null }, controller.signal).then((result) => {
@@ -222,7 +251,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     return () => {
       controller.abort();
     };
-  }, [canFetch, scope, code, selectedDate, reloadToken]);
+  }, [canFetch, scope, code, selectedDate, reloadToken, abortBodyFetch]);
 
   useEffect(() => {
     fetchedBarsRef.current = null;
@@ -262,14 +291,20 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
           page.current !== null && (!lastConfirmed || page.current.t > lastConfirmed.t)
             ? [...page.bars, page.current]
             : page.bars;
+        const lastBar = allBars.at(-1);
         fetchedBarsRef.current = { code: targetCode, minDate, maxDate };
         setDailyReturns({
           returns: computeDailyReturns(allBars),
           loaded: true,
           earliestDate: allBars.length > 0 ? kstDateOf(allBars[0]!.t) : null,
+          latestDate: lastBar ? kstDateOf(lastBar.t) : null,
         });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          fetchedBarsRef.current = { code: targetCode, minDate, maxDate };
+        }
+      });
 
     return () => {
       controller.abort();
@@ -318,41 +353,41 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   useEffect(
     () => () => {
       loadMoreAbortRef.current?.abort();
-      bodyAbortRef.current?.abort();
+      abortBodyFetch();
     },
-    [],
+    [abortBodyFetch],
   );
 
-  const loadArticle = useCallback((item: NewsItem) => {
-    bodyAbortRef.current?.abort();
-    const controller = new AbortController();
-    bodyAbortRef.current = controller;
-    bodyCacheRef.current.set(item.id, { status: "loading" });
-    setBodyVersion((v) => v + 1);
-
-    void fetchNewsArticle(
-      { date: item.date, seq: item.seq, pressCode: item.pressCode, categoryCode: item.categoryCode },
-      controller.signal,
-    ).then((result) => {
-      if (controller.signal.aborted) {
-        if (bodyCacheRef.current.get(item.id)?.status === "loading") {
-          bodyCacheRef.current.delete(item.id);
-          setBodyVersion((v) => v + 1);
-        }
-        return;
-      }
-      if (result.ok) {
-        bodyCacheRef.current.set(item.id, {
-          status: "ok",
-          pressName: result.data.pressName,
-          nodes: sanitizeNewsHtml(result.data.bodyHtml),
-        });
-      } else {
-        bodyCacheRef.current.set(item.id, { status: "error", reason: result.reason });
-      }
+  const loadArticle = useCallback(
+    (item: NewsItem) => {
+      abortBodyFetch();
+      const controller = new AbortController();
+      bodyAbortRef.current = controller;
+      bodyLoadingIdRef.current = item.id;
+      bodyCacheRef.current.set(item.id, { status: "loading" });
       setBodyVersion((v) => v + 1);
-    });
-  }, []);
+
+      void fetchNewsArticle(
+        { date: item.date, seq: item.seq, pressCode: item.pressCode, categoryCode: item.categoryCode },
+        controller.signal,
+      ).then((result) => {
+        if (controller.signal.aborted || bodyAbortRef.current !== controller) return;
+        bodyAbortRef.current = null;
+        bodyLoadingIdRef.current = null;
+        if (result.ok) {
+          bodyCacheRef.current.set(item.id, {
+            status: "ok",
+            pressName: result.data.pressName,
+            nodes: sanitizeNewsHtml(result.data.bodyHtml),
+          });
+        } else {
+          bodyCacheRef.current.set(item.id, { status: "error", reason: result.reason });
+        }
+        setBodyVersion((v) => v + 1);
+      });
+    },
+    [abortBodyFetch],
+  );
 
   const toggleItem = useCallback(
     (item: NewsItem) => {
@@ -375,8 +410,9 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     const controller = new AbortController();
     loadMoreAbortRef.current = controller;
     setLoadingMore(true);
+    setLoadMoreError(false);
 
-    const date = selectedDate ?? currentKstDate();
+    const date = listDateRef.current ?? selectedDate ?? currentKstDate();
     const symbol = scope === "symbol" ? code : null;
     void fetchNewsList({ date, symbol, cursor: nextCursor }, controller.signal).then((result) => {
       if (controller.signal.aborted || requestSeqRef.current !== seq) return;
@@ -384,19 +420,11 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
       if (result.ok) {
         setItems((prev) => mergeNewsItems(prev, result.data.items));
         setNextCursor(result.data.nextCursor);
+      } else if (result.reason !== "cancelled") {
+        setLoadMoreError(true);
       }
     });
   }, [loadingMore, nextCursor, canFetch, selectedDate, scope, code]);
-
-  const handleSelectDate = useCallback(
-    (date: KstDate) => {
-      const today = currentKstDate();
-      setSelectedDate(date === today ? null : date);
-      setCalendarOpen(false);
-      scrollTop();
-    },
-    [scrollTop],
-  );
 
   const trimmedQuery = searchQuery.trim();
   const hasQuery = trimmedQuery.length > 0;
@@ -432,7 +460,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
               data-testid="news-date-today"
               aria-label="오늘 뉴스로 돌아가기"
               title="오늘로"
-              onClick={() => handleSelectDate(today)}
+              onClick={handleReturnToday}
             >
               ×
             </button>
@@ -526,7 +554,10 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
             rate === undefined &&
             dailyReturns.loaded &&
             (isWeekendKstDate(group.date) ||
-              (dailyReturns.earliestDate !== null && group.date > dailyReturns.earliestDate));
+              (dailyReturns.earliestDate !== null &&
+                dailyReturns.latestDate !== null &&
+                group.date > dailyReturns.earliestDate &&
+                group.date < dailyReturns.latestDate));
           return (
             <section key={group.date} className="news-day" data-date={group.date}>
               <button
@@ -590,14 +621,17 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
           );
         })}
         {nextCursor !== null && (
-          <TextButton
-            className="news-load-more"
-            data-testid="news-load-more"
-            disabled={loadingMore}
-            onClick={loadMore}
-          >
-            이전 뉴스 더 보기
-          </TextButton>
+          <div className={loadMoreError ? "news-body-error" : undefined}>
+            {loadMoreError && <span>이전 뉴스를 불러오지 못했습니다.</span>}
+            <TextButton
+              className="news-load-more"
+              data-testid="news-load-more"
+              disabled={loadingMore}
+              onClick={loadMore}
+            >
+              {loadMoreError ? "다시 시도" : "이전 뉴스 더 보기"}
+            </TextButton>
+          </div>
         )}
       </div>
     );

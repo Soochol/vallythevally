@@ -160,7 +160,17 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     const controller = ctl.current;
     const link = cell.link;
     if (!controller || link === null) return;
-    return controller.subscribeBarClick((bar) => {
+    let prevSelectedCount = cellDrawing(useDrawingSession.getState(), cellId).selected.length;
+    let deselectedAtMs = -Infinity;
+    const unsubDrawing = useDrawingSession.subscribe((state) => {
+      const nextCount = cellDrawing(state, cellId).selected.length;
+      if (prevSelectedCount > 0 && nextCount === 0) {
+        deselectedAtMs = performance.now();
+      }
+      prevSelectedCount = nextCount;
+    });
+    const unsubClick = controller.subscribeBarClick((bar) => {
+      if (performance.now() - deselectedAtMs < 400) return;
       const drawingState = useDrawingSession.getState();
       const drawing = cellDrawing(drawingState, cellId);
       if (
@@ -175,6 +185,10 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       const today = kstDateOf(Math.floor(Date.now() / 1000));
       useGroupDateStore.getState().publishGroupDate(link, barTargetDate(bar.t, bar.period, today));
     });
+    return () => {
+      unsubDrawing();
+      unsubClick();
+    };
   }, [cellId, cell.link]);
 
   useEffect(() => {

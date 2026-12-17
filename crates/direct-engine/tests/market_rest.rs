@@ -1334,7 +1334,7 @@ fn news_list_paginates_on_same_key_dedupes_and_guards_cycles() {
         serde_json::from_str::<serde_json::Value>(call1.body.expose()).unwrap(),
         serde_json::json!({"ssil": "20261117", "nwgbcd": "", "schkwd": "", "jbbsgb": "", "stk_cd": "005930"})
     );
-    let first_token = call1.token.as_ref().unwrap().expose().clone();
+    let first_token = call1.token.as_ref().unwrap().expose();
 
     let page1_body = r#"{
         "return_code": 0,

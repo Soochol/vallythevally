@@ -731,6 +731,25 @@ export class ChartController {
     this.clearPointedBar();
   };
 
+  private isChartControlTarget(event: PointerEvent): boolean {
+    for (const target of event.composedPath()) {
+      if (target instanceof Element && target.matches("[data-chart-control], button, a, input, select, textarea")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private plotPointOf(event: PointerEvent): { readonly x: number; readonly y: number } | null {
+    const rect = this.el.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const timeScale = this.chart.timeScale();
+    const plotHeight = rect.height - timeScale.height();
+    if (x < 0 || x > timeScale.width() || y < 0 || y >= plotHeight) return null;
+    return { x, y };
+  }
+
   private readonly onBarPointerDown = (event: PointerEvent): void => {
     this.pendingBarClick = null;
     if (
@@ -742,12 +761,12 @@ export class ChartController {
       event.altKey ||
       event.metaKey ||
       !this.view ||
-      this.ready === null
+      this.ready === null ||
+      this.isChartControlTarget(event)
     ) {
       return;
     }
-    const x = event.clientX - this.el.getBoundingClientRect().left;
-    if (x < 0 || x > this.chart.timeScale().width()) return;
+    if (this.plotPointOf(event) === null) return;
     this.pendingBarClick = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY };
   };
 
@@ -755,12 +774,11 @@ export class ChartController {
     const down = this.pendingBarClick;
     if (!down || event.pointerId !== down.pointerId) return;
     this.pendingBarClick = null;
-    if (event.defaultPrevented || !this.view || this.ready === null) return;
+    if (event.defaultPrevented || !this.view || this.ready === null || this.isChartControlTarget(event)) return;
     if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) >= 5) return;
-    const x = event.clientX - this.el.getBoundingClientRect().left;
-    const timeScale = this.chart.timeScale();
-    if (x < 0 || x > timeScale.width()) return;
-    const logical = timeScale.coordinateToLogical(x);
+    const point = this.plotPointOf(event);
+    if (point === null) return;
+    const logical = this.chart.timeScale().coordinateToLogical(point.x);
     if (logical === null || !Number.isFinite(logical)) return;
     const bar = this.bars[Math.round(logical)];
     if (!bar) return;

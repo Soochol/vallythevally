@@ -21,7 +21,7 @@ fn parse_yyyymmdd(raw: &str) -> Result<String, MarketQueryError> {
 }
 
 fn validate_part(raw: &str) -> Result<(), MarketQueryError> {
-    if raw.is_empty() || raw.len() > MAX_PART_BYTES || raw.chars().any(char::is_control) {
+    if raw.is_empty() || raw.len() > MAX_PART_BYTES || raw.contains(':') || raw.chars().any(char::is_control) {
         return Err(MarketQueryError::InvalidRequest);
     }
     Ok(())
@@ -82,7 +82,7 @@ impl NewsListJob {
             let press_code = row.nwgbcd.trim();
             let category_code = row.ngbcd.trim();
             let title = row.nwobj.trim();
-            if seq.is_empty() || press_code.is_empty() || category_code.is_empty() || title.is_empty() {
+            if validate_part(seq).is_err() || validate_part(press_code).is_err() || validate_part(category_code).is_err() || title.is_empty() {
                 continue;
             }
             let id = format!("{ssil}:{seq}:{press_code}:{category_code}");

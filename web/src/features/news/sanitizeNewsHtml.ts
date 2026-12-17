@@ -41,6 +41,7 @@ const DISCARDED_TAGS: ReadonlySet<string> = new Set([
   "base",
 ]);
 
+const TABLE_STRUCTURE_TAGS: ReadonlySet<string> = new Set(["table", "thead", "tbody", "tfoot", "tr"]);
 const HEADING_TAGS: ReadonlySet<string> = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 const PARAGRAPH_TAGS: ReadonlySet<string> = new Set(["p", "div", "section", "article", "blockquote"]);
 const STRONG_TAGS: ReadonlySet<string> = new Set(["strong", "b"]);
@@ -162,7 +163,10 @@ function sanitizeNode(node: Node): SafeNewsNode[] {
     ];
   }
   if (isContainerKind(tag)) {
-    const children = compactNodes(rawChildren, true);
+    const compacted = compactNodes(rawChildren, true);
+    const children = TABLE_STRUCTURE_TAGS.has(tag)
+      ? compacted.filter((node) => node.kind !== "text" || node.text.trim().length > 0)
+      : compacted;
     if (!hasVisibleContent(children)) return [];
     return [{ kind: tag, children }];
   }

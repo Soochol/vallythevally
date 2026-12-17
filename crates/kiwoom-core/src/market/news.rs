@@ -1,4 +1,3 @@
-use domain::KstDate;
 use serde::{Deserialize, Serialize};
 
 use crate::api_id::ApiId;
@@ -89,10 +88,6 @@ pub struct NewsArticleResponse {
     pub nwbdy: String,
     pub nwobj: String,
     pub nwissr: String,
-}
-
-pub fn parse_news_date(ssil: &str) -> Option<String> {
-    KstDate::parse_yyyymmdd(ssil.trim()).map(|date| date.to_string())
 }
 
 pub fn format_news_time(ctim: &str) -> String {
@@ -203,13 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn news_date_time_and_symbol_helpers_normalize_inputs() {
-        assert_eq!(parse_news_date("20261117"), Some("2026-11-17".into()));
-        assert_eq!(parse_news_date(" 20240229 "), Some("2024-02-29".into()));
-        assert_eq!(parse_news_date("20260230"), None);
-        assert_eq!(parse_news_date("2026-11-17"), None);
-        assert_eq!(parse_news_date(""), None);
-
+    fn news_time_and_symbol_helpers_normalize_inputs() {
         assert_eq!(format_news_time("091530"), "09:15:30");
         assert_eq!(format_news_time(" 0915 "), "09:15:00");
         assert_eq!(format_news_time(" 09:15 "), "09:15");
