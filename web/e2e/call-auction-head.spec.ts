@@ -474,7 +474,7 @@ test.describe("좁은 폭 축약 규칙과 다크·화이트 대비", () => {
 test.describe("VI 함정 좁은 폭 축약", () => {
   test.use({ clockStart: "20261118100000" });
 
-  test("VI 함정 상태에서도 호가주문창과 10호가창이 480·410·360·320·272 폭에서 넘침과 겹침이 0이다", async ({ page, scenario }) => {
+  test("VI 함정 상태에서도 호가주문창과 10호가창이 480·410·360·320·272 폭과 10호가 최소 폭 220px에서 넘침과 겹침이 0이다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
@@ -507,6 +507,11 @@ test.describe("VI 함정 좁은 폭 축약", () => {
       await assertSlotNoOverflowOrOverlap(orderVi);
       await assertSlotNoOverflowOrOverlap(bookVi);
     }
+    await page.evaluate(() => {
+      const group = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>("[data-canvas-window]");
+      if (group) group.style.width = "220px";
+    });
+    await assertSlotNoOverflowOrOverlap(bookVi);
   });
 });
 
@@ -540,7 +545,7 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     await expect(orderPanel).toHaveAttribute("data-mode", "docked");
     await expect(orderPanel).toHaveAttribute("role", "region");
     await expect(orderPanel).toHaveAttribute("aria-live", "off");
-    await expect(orderPanel.locator("rect.od-vi-spark-bar")).toHaveCount(2);
+    await expect(orderPanel.locator("rect.xh-bar")).toHaveCount(2);
 
     const orderRowAfter = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
     const bookRowAfter = (await bookWin.getByTestId("price-ladder").locator(".mw-lr").first().boundingBox())!;
@@ -556,10 +561,18 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     await expect(buyCell.getByTestId("order-preview")).toBeVisible();
     await expect(orderPanel).toBeVisible();
 
-    await orderPanel.getByTestId("expected-panel-collapse").click();
+    const orderTop = orderWin.getByTestId("order-auction-top");
+    const toggle = orderTop.locator("button.od-xhead-main");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(orderTop.getByTestId("order-auction-expected-latest")).toHaveCount(0);
+    await toggle.click();
     await expect(orderPanel).toHaveCount(0);
-    await expect(orderWin.getByTestId("order-auction-sparkline")).toBeVisible();
-    await orderWin.getByTestId("order-auction-top").locator("button.od-xhead-main").click();
+    await expect(orderTop.getByTestId("order-auction-expected-latest")).toContainText("70,300");
+    await toggle.click();
+    await expect(orderPanel).toBeVisible();
+    await toggle.press("Escape");
+    await expect(orderPanel).toHaveCount(0);
+    await toggle.click();
     await expect(orderPanel).toBeVisible();
 
     await page.evaluate(() => {
@@ -576,7 +589,7 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     expect(bookPanelOverflow).toBeLessThanOrEqual(0);
   });
 
-  test("빈 행이 3개 미만인 연속 호가에서는 머리 스파크로 접히고 비모달 미니 카드가 바깥 주문 칸을 가리지 않는다", async ({ page, scenario }) => {
+  test("빈 행이 3개 미만인 연속 호가에서는 접힌 채 시작하고 머리 줄을 누르면 비모달 패널이 호가 위에 떴다가 다시 누르면 닫힌다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
@@ -588,78 +601,25 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     }
 
     await expect(orderWin.getByTestId("expected-history-panel")).toHaveCount(0);
-    await expect(orderWin.getByTestId("order-auction-sparkline")).toBeVisible();
+    const toggle = orderWin.getByTestId("order-auction-top").locator("button.od-xhead-main");
+    await expect(toggle.getByTestId("order-auction-expected-latest")).toContainText("70,400");
 
-    await orderWin.getByTestId("order-auction-top").locator("button.od-xhead-main").click();
+    await toggle.click();
     const miniCard = orderWin.getByTestId("order-expected-popover");
     await expect(miniCard).toBeVisible();
     await expect(miniCard).toHaveAttribute("data-mode", "mini");
-    await expect(miniCard.locator(".xh-title")).toHaveText("예상체결 추이");
+    await expect(miniCard.getByTestId("order-auction-expected-latest")).toContainText("70,400");
 
     const buyCell = orderWin.locator(`.od-cell[data-order-cell][data-side="buy"][data-price="${BASE - 600}"]`);
     await buyCell.hover();
     await expect(buyCell.getByTestId("order-preview")).toBeVisible();
     await expect(miniCard).toBeVisible();
 
-    await miniCard.getByTestId("expected-mini-close").click();
+    await toggle.click();
     await expect(miniCard).toHaveCount(0);
   });
 
-  test("미니 카드는 공용 틀 안에 제목과 남은 시간이 있고 예상 가격 줄, 차트, 시작·종가·끝 시각 줄 순서로 쌓인다", async ({ page, scenario }) => {
-    await page.clock.install({ time: scenario.now });
-    await openOrderAndBook(page, scenario);
-
-    const orderWin = page.getByTestId("order-window");
-    const subs = await bookSubs(scenario);
-    const nowSec = Math.floor(scenario.now / 1000);
-    for (const sub of subs) {
-      scenario.live.emit({ type: "feed_book", sub, book: liveBook(BASE, nowSec, { price: 70_400, qty: 18_000 }) });
-    }
-    await orderWin.getByTestId("order-auction-top").locator("button.od-xhead-main").click();
-    const miniCard = orderWin.getByTestId("order-expected-popover");
-    await expect(miniCard).toBeVisible();
-
-    const shape = await miniCard.evaluate((card) => {
-      const box = (selector: string) => {
-        const rect = card.querySelector(selector)!.getBoundingClientRect();
-        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
-      };
-      const axis = [...card.querySelectorAll<HTMLElement>(".xh-mini-axis > span")].map((span) => ({ text: span.textContent ?? "", left: span.getBoundingClientRect().left, right: span.getBoundingClientRect().right }));
-      return {
-        title: box(".pop-frame-title"),
-        aside: box(".pop-frame-aside"),
-        asideText: card.querySelector(".pop-frame-aside")!.textContent ?? "",
-        price: box(".xh-mini-price"),
-        qty: box(".xh-mini-qty"),
-        qtyText: card.querySelector(".xh-mini-qty")!.textContent ?? "",
-        chart: box(".xh-chart-svg"),
-        axisRow: box(".xh-mini-axis"),
-        axis,
-        body: box(".pop-frame-body"),
-        bodyPadRight: parseFloat(getComputedStyle(card.querySelector(".pop-frame-body")!).paddingRight),
-        bodyPadLeft: parseFloat(getComputedStyle(card.querySelector(".pop-frame-body")!).paddingLeft),
-      };
-    });
-    expect(shape.asideText).toMatch(/\d{1,2}:\d{2} 남음$/);
-    expect(shape.title.right).toBeLessThanOrEqual(shape.aside.left);
-    expect(Math.abs((shape.title.top + shape.title.bottom) / 2 - (shape.aside.top + shape.aside.bottom) / 2)).toBeLessThanOrEqual(4);
-    expect(shape.price.bottom).toBeLessThanOrEqual(shape.chart.top);
-    expect(shape.chart.bottom).toBeLessThanOrEqual(shape.axisRow.top);
-    expect(shape.price.right).toBeLessThanOrEqual(shape.qty.left);
-    expect(Math.abs((shape.price.top + shape.price.bottom) / 2 - (shape.qty.top + shape.qty.bottom) / 2)).toBeLessThanOrEqual(6);
-    expect(shape.qtyText).toBe("18,000주");
-    expect(Math.abs(shape.body.right - shape.bodyPadRight - shape.qty.right)).toBeLessThanOrEqual(1);
-    expect(shape.axis).toHaveLength(3);
-    expect(shape.axis[1]!.text).toMatch(/^점선 전일 종가 /);
-    expect(shape.axis[0]!.text).toMatch(/^\d{2}:\d{2}$/);
-    expect(shape.axis[2]!.text).toMatch(/^\d{2}:\d{2}$/);
-    expect(shape.axis[0]!.right).toBeLessThanOrEqual(shape.axis[1]!.left);
-    expect(shape.axis[1]!.right).toBeLessThanOrEqual(shape.axis[2]!.left);
-    expect(Math.abs(shape.axis[0]!.left - shape.body.left - shape.bodyPadLeft)).toBeLessThanOrEqual(1);
-    expect(Math.abs(shape.axis[2]!.right - shape.body.right + shape.bodyPadRight)).toBeLessThanOrEqual(1);
-  });
-
-  test("220px 좁은 10호가창의 206px 미니 카드에 부분 이력 라벨이 떠도 헤더가 넘치지 않고 닫기 버튼을 클릭할 수 있다", async ({ page, scenario }) => {
+  test("호가 위에 뜬 패널은 예상가·등락률·수량 한 줄 아래에 그래프를 두고 220px 10호가창에서도 넘치지 않는다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
@@ -669,39 +629,30 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     for (const sub of subs) {
       scenario.live.emit({ type: "feed_book", sub, book: liveBook(BASE, lateSec, { price: 70_400, qty: 18_000 }) });
     }
-
-    await page.evaluate(() => {
-      const bookGroup = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>("[data-canvas-window]");
-      if (bookGroup) bookGroup.style.width = "220px";
-    });
-
     await bookWin.getByTestId("order-auction-top").locator("button.od-xhead-main").click();
-    const miniCard = bookWin.getByTestId("order-expected-popover");
-    await expect(miniCard).toBeVisible();
-    await expect(miniCard.getByTestId("expected-coverage")).toContainText("◔ 08:52:45부터");
+    const panel = bookWin.getByTestId("order-expected-popover");
+    await expect(panel).toBeVisible();
 
-    const layout = await miniCard.evaluate((card) => {
-      const cardRect = card.getBoundingClientRect();
-      const top = card.querySelector<HTMLElement>(".pop-frame-head")!;
-      const closeBtn = card.querySelector<HTMLElement>('[data-testid="expected-mini-close"]')!;
-      const closeRect = closeBtn.getBoundingClientRect();
-      return {
-        cardWidth: Math.round(cardRect.width),
-        topOverflow: top.scrollWidth - top.clientWidth,
-        closeRight: closeRect.right,
-        cardRight: cardRect.right,
-        closeWidth: closeRect.width,
-        closeHeight: closeRect.height,
-      };
-    });
-    expect(layout.cardWidth).toBeLessThanOrEqual(210);
-    expect(layout.topOverflow).toBeLessThanOrEqual(0);
-    expect(layout.closeRight).toBeLessThanOrEqual(layout.cardRight + 0.5);
-    expect(layout.closeWidth).toBeGreaterThanOrEqual(16);
-    expect(layout.closeHeight).toBeGreaterThanOrEqual(16);
-
-    await miniCard.getByTestId("expected-mini-close").click();
-    await expect(miniCard).toHaveCount(0);
+    for (const width of [480, 220]) {
+      await page.evaluate((w) => {
+        const bookGroup = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>("[data-canvas-window]");
+        if (bookGroup) bookGroup.style.width = `${w}px`;
+      }, width);
+      const shape = await panel.evaluate((element) => {
+        const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+        const row = element.querySelector(".xh-now")!;
+        return {
+          overflow: Math.max(element.scrollWidth - element.clientWidth, row.scrollWidth - row.clientWidth),
+          priceBottom: box(".xh-now > b").bottom,
+          rateRight: box(".xh-now-rate").right,
+          qtyLeft: box(".xh-now > small").left,
+          chartTop: box(".xh-chart-svg").top,
+        };
+      });
+      expect(shape.overflow, `${width}px`).toBeLessThanOrEqual(0);
+      expect(shape.priceBottom, `${width}px`).toBeLessThanOrEqual(shape.chartTop);
+      expect(shape.rateRight, `${width}px`).toBeLessThanOrEqual(shape.qtyLeft);
+    }
   });
 
   test("도킹 예상체결 차트 SVG는 nano·compact·normal·spacious 밀도에서 가로 축소 없이 패널 폭을 채운다", async ({ page, scenario }) => {
@@ -818,7 +769,7 @@ test.describe("종료 결과 60초 표시와 결과 칩 접기", () => {
     await expect(endedCard).toBeVisible();
     await expect(endedCard).toHaveAttribute("data-ended", "");
     await expect(endedCard.locator("circle.xh-outcome-dot")).toHaveCount(1);
-    await endedCard.getByTestId("expected-mini-close").click();
+    await orderChip.click();
     await expect(endedCard).toHaveCount(0);
   });
 
@@ -858,10 +809,10 @@ test.describe("종료 결과 60초 표시와 결과 칩 접기", () => {
   });
 });
 
-test.describe("VI 해제 대기 표시·함정 위치 이동·세션 접기 기억", () => {
+test.describe("VI 대기 표시·함정 경보·세션 접기 기억", () => {
   test.use({ clockStart: "20261118100000" });
 
-  test("VI 00:00 이후 해제 대기 +n초를 표시하고 도킹 시 함정 경보가 패널로 이동하며 접기 기억은 그 세션에만 적용된다", async ({ page, scenario }) => {
+  test("VI 00:00 이후 대기 +n초를 표시하고 함정 경보는 패널을 여닫아도 머리 줄에 남으며 접기 기억은 그 세션에만 적용된다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
@@ -884,14 +835,13 @@ test.describe("VI 해제 대기 표시·함정 위치 이동·세션 접기 기�
     const bookPanel = bookWin.getByTestId("expected-history-panel");
     await expect(orderPanel).toBeVisible();
     await expect(bookPanel).toBeVisible();
-    await expect(orderPanel.getByTestId("order-vi-trap")).toHaveText("막판급락");
-    await expect(orderPanel.getByTestId("order-vi-trap")).toHaveAttribute("role", "alert");
-    await expect(orderWin.getByTestId("order-vi-top").getByTestId("order-vi-trap")).toHaveCount(0);
+    await expect(orderWin.getByTestId("order-vi-top").getByTestId("order-vi-trap")).toHaveText("막판급락");
+    await expect(orderWin.getByTestId("order-vi-top").getByTestId("order-vi-trap")).toHaveAttribute("role", "alert");
 
     await page.clock.fastForward(12_000);
     const orderCountdown = orderWin.getByTestId("order-vi-countdown");
     await expect(orderCountdown).toHaveAttribute("data-overtime", "");
-    await expect(orderCountdown).toContainText(/해제 대기 \+[1-9]\d*초/);
+    await expect(orderCountdown).toContainText(/대기 \+[1-9]\d*초/);
 
     await page.evaluate(() => {
       const orderGroup = document.querySelector('[data-testid="order-window"]')?.closest<HTMLElement>("[data-canvas-window]");
@@ -902,9 +852,10 @@ test.describe("VI 해제 대기 표시·함정 위치 이동·세션 접기 기�
     await assertSlotNoOverflowOrOverlap(orderWin.getByTestId("order-vi-top"));
     await assertSlotNoOverflowOrOverlap(bookWin.getByTestId("order-vi-top"));
 
-    await orderPanel.getByTestId("expected-panel-collapse").click();
+    await orderWin.getByTestId("order-vi-top").locator("button.od-xhead-main").click();
     await expect(orderPanel).toHaveCount(0);
     await expect(bookPanel).toBeVisible();
+    await assertSlotNoOverflowOrOverlap(orderWin.getByTestId("order-vi-top"));
     await expect(orderWin.getByTestId("order-vi-top").getByTestId("order-vi-trap")).toHaveText("막판급락");
 
     const releaseSec = nowSec + 12;

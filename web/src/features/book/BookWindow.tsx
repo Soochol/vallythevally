@@ -15,7 +15,7 @@ import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
 import { ladderColumns, PriceLadder } from "../market-window/PriceLadder";
-import { expectedItemsOnPage, placeInfoItems, replayInfoItems } from "../market-window/quoteInfo";
+import { placeInfoItems, replayInfoItems } from "../market-window/quoteInfo";
 import { isReplayGap, ReplayGapEmpty, ReplayHeadTime, type ReplayHeadTimeView, replayHeadTimeOf } from "../market-window/ReplayHead";
 import { SymbolHead } from "../market-window/SymbolHead";
 import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
@@ -101,11 +101,11 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     if (replay.kind === "past") {
       const ref = market.replayRef!;
       const rows = rowsPerSide >= ROWS_ABOVE_BASE ? market.pastRows : withVisibleRepeats(visibleLadderRows(market.pastRows, rowsPerSide), replay.lastPrice);
-      const infoLines = placeInfoItems(rows, replayInfoItems({ previousClose: ref.previousClose, dayPrices: replay.dayPrices }, pager.flipped), []);
+      const infoLines = placeInfoItems(rows, replayInfoItems({ previousClose: ref.previousClose, dayPrices: replay.dayPrices }, pager.flipped));
       return <PastPriceLadder id={id} code={code} tickRule={market.tickRule} rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} limits={ref.bounds} limitRows rateShown={rate} expectedPrice={null} rowSlots={{ infoCard: replayInfoSlot(infoLines, pager), infoLineCount: infoLines.length, bottomLeft: replayTradeSlot(replay.trades, ref.previousClose, highlightThreshold) }} />;
     }
     if (liveView === null || market.liveQuotes === null) return feed.snapshotFailed ? <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} /> : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
-    const infoSlots = placeInfoItems(liveRows, market.info, expectedItemsOnPage(pager.page, market.expected, feed.previousClose, pager.flipped));
+    const infoSlots = placeInfoItems(liveRows, market.info);
     return <PriceLadder rows={liveRows} firstBidIndex={rowsPerSide} previousClose={feed.previousClose} dayPrices={feed.dayPrices} limits={market.bounds} limitRows limitRowBounds={market.limitRowBounds} rateShown={rate} expectedPrice={market.expected?.price ?? null} rowSlots={{ infoCard: infoSlot(infoSlots, pager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} />;
   })();
 
@@ -140,7 +140,6 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         <ExpectedDockedPanel
           view={expectedPanel.view}
           previousClose={market.headPreviousClose}
-          onClose={expectedPanel.onClosePanel}
         />
       </div>
       <LadderFooter

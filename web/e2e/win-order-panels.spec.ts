@@ -1319,7 +1319,7 @@ test.describe("수요일 08:55 동시호가", () => {
     await page.clock.setFixedTime(new Date(scenario.now));
   });
 
-  test("호가주문창 상세 정보 카드에 예상체결 두 항목이 보이고 70,000원 행이 강조된다", async ({ page, scenario }) => {
+  test("호가주문창에 예상가와 수량이 한 번만 보이고 70,000원 행이 강조된다", async ({ page, scenario }) => {
     ordersOn(scenario);
     tradingApi(scenario);
     await openOrderWindow(page, scenario);
@@ -1330,9 +1330,8 @@ test.describe("수요일 08:55 동시호가", () => {
       return sub;
     }).not.toBe("");
     scenario.live.emit({ type: "feed_book", sub, book: { t: scenario.now / 1000, asks: [{ price: 70_100, qty: 50 }, { price: 70_200, qty: 40 }, { price: 70_300, qty: 30 }, { price: 70_400, qty: 20 }], bids: [{ price: 70_000, qty: 80 }], totalAskQty: 140, totalBidQty: 80, expected: { price: 70_000, qty: 300 } } });
-    const info = page.getByTestId("ladder-info");
-    await expect(info.and(page.locator('[data-label="예상체결가"]')).locator("b")).toHaveText("70,000");
-    await expect(info.and(page.locator('[data-label="예상체결량"]')).locator("b")).toHaveText("300");
+    await expect(page.getByTestId("order-auction-expected-latest").locator("b")).toHaveText("70,000");
+    await expect(page.getByTestId("order-auction-expected-latest").locator("small")).toHaveText("300주");
     await expect(ladderRows(page).locator(".mw-px-num")).toHaveCount(20);
     await expect(page.locator(".mw-lr[data-expected]")).toHaveCount(1);
     await expect(page.locator(".mw-lr[data-expected]")).toContainText("70,000");
@@ -1360,10 +1359,9 @@ test.describe("수요일 15:35 NXT 동시호가", () => {
     const asks = Array.from({ length: 10 }, (_, i) => ({ price: 70_100 + 100 * i, qty: 50 + i }));
     const bids = Array.from({ length: 10 }, (_, i) => ({ price: 70_000 - 100 * i, qty: 80 + i }));
     scenario.live.emit({ type: "feed_book", sub, book: { t: scenario.now / 1000, asks, bids, totalAskQty: 545, totalBidQty: 845, expected: { price: 70_000, qty: 320 } } });
-    const info = page.getByTestId("ladder-info");
     await expect(ladderRows(page).locator(".mw-px-num")).toHaveText(["70,300", "70,200", "70,100", "70,000", "69,900", "69,800"]);
-    await expect(info.and(page.locator('[data-label="예상체결가"]')).locator("b")).toHaveText("70,000");
-    await expect(info.and(page.locator('[data-label="예상체결량"]')).locator("b")).toHaveText("320");
+    await expect(page.getByTestId("order-auction-expected-latest").locator("b")).toHaveText("70,000");
+    await expect(page.getByTestId("order-auction-expected-latest").locator("small")).toHaveText("320주");
     await expect(page.locator(".mw-lr[data-expected]")).toHaveCount(1);
     await expect(page.locator(".mw-lr[data-expected]")).toContainText("70,000");
   });

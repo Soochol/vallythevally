@@ -12,7 +12,6 @@ export type InfoKey =
   | "base"
   | "volume"
   | "value"
-  | "expectedPrice"
   | "upper"
   | "lower"
   | "cap";
@@ -180,41 +179,12 @@ export function replayInfoItems({ previousClose, dayPrices }: ReplayInfoInput, f
   );
 }
 
-export interface ExpectedFillInput {
-  readonly price: number;
-  readonly qty: number;
-}
-
 export const INFO_CARD_ROWS = 10;
-const EXPECTED_LINES = 2;
-const EXPECTED_FLIPPED_LABEL = "예상 등락";
-
-export function expectedInfoItems(expected: ExpectedFillInput, previousClose: number | null = null, flipped?: ReadonlySet<InfoKey>): QuoteInfo[] {
-  const rate = rateOf(expected.price, positiveBase(previousClose));
-  const priceItem: QuoteInfo = flipped?.has("expectedPrice")
-    ? { label: EXPECTED_FLIPPED_LABEL, value: orDash(rate, formatPercent), tone: rateTone(rate) }
-    : { label: "예상체결가", value: won(expected.price), tone: "warning" };
-  return [
-    priceItem,
-    { label: "예상체결량", value: formatPrice(expected.qty, false), tone: "warning" },
-  ];
-}
-
 export function infoCardRows(rows: readonly LadderRow[]): number {
   const crossed = rows.slice(0, INFO_CARD_ROWS).findIndex((row) => row.bid != null);
   return crossed < 0 ? Math.min(INFO_CARD_ROWS, rows.length) : crossed;
 }
 
-export function expectedItemsOnPage(page: InfoPage, expected: ExpectedFillInput | null, previousClose: number | null = null, flipped?: ReadonlySet<InfoKey>): QuoteInfo[] {
-  return page === 0 && expected !== null ? expectedInfoItems(expected, previousClose, flipped) : [];
-}
-
-export function placeInfoItems(rows: readonly LadderRow[], body: readonly InfoLine[], expectedItems: readonly QuoteInfo[]): InfoLine[] {
-  const capacity = infoCardRows(rows) - 1;
-  if (capacity <= 0) return [];
-  if (expectedItems.length === 0 || capacity < EXPECTED_LINES) return body.slice(0, capacity);
-  const expectedLines = expectedItems.map((entry, index) =>
-    index === 0 ? itemLine(entry, "expectedPrice", entry.label === EXPECTED_FLIPPED_LABEL) : itemLine(entry),
-  );
-  return [...body.slice(0, capacity - EXPECTED_LINES), ...expectedLines];
+export function placeInfoItems(rows: readonly LadderRow[], body: readonly InfoLine[]): readonly InfoLine[] {
+  return body.slice(0, Math.max(0, infoCardRows(rows) - 1));
 }

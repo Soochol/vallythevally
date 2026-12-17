@@ -6,8 +6,6 @@ import { formatCountdown, VI_DURATION_SEC, type ViExpectedPoint, type ViTrapAler
 
 export type ExpectedSessionTone = "up" | "down" | "warning";
 
-export type ExpectedSparkDirection = ViDirection | "auction" | null;
-
 export interface ActiveViSession {
   readonly kind: "vi";
   readonly sessionKey: string;
@@ -54,7 +52,6 @@ export interface LatestExpectedSummary {
   readonly latest: ViExpectedPoint | null;
   readonly reference: number | null;
   readonly rate: number | null;
-  readonly sparkDirection: ExpectedSparkDirection;
 }
 
 export function viDirectionBadgeLabel(direction: ViDirection | null): string {
@@ -150,15 +147,7 @@ export function latestExpectedOf(
     latest !== null && reference !== null && reference > 0
       ? ((latest.price - reference) / reference) * 100
       : null;
-  const sparkDirection: ExpectedSparkDirection =
-    session.kind === "vi"
-      ? session.direction
-      : rate === null || rate === 0
-        ? "auction"
-        : rate > 0
-          ? "up"
-          : "down";
-  return { latest, reference, rate, sparkDirection };
+  return { latest, reference, rate };
 }
 
 export function spokenCountdown(remainingSec: number): string {
@@ -180,7 +169,7 @@ export function resolveViTimer(elapsedSec: number, remainingSec: number): Expect
   const overtimeSec = Math.floor(elapsedSec - VI_DURATION_SEC);
   if (overtimeSec > 0) {
     return {
-      fullText: `해제 대기 +${overtimeSec}초`,
+      fullText: `대기 +${overtimeSec}초`,
       shortText: `+${overtimeSec}초`,
       spoken: `해제 대기 ${overtimeSec}초 경과`,
       late: true,
@@ -220,21 +209,9 @@ export function kstClockParts(unixSeconds: UnixSeconds): { readonly h: number; r
   };
 }
 
-export function formatKstHm(unixSeconds: UnixSeconds): string {
-  const { h, m } = kstClockParts(unixSeconds);
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
 export function formatKstHms(unixSeconds: UnixSeconds): string {
   const { h, m, s } = kstClockParts(unixSeconds);
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-export function formatClockSecondHm(secondOfDay: number): string {
-  const clamped = ((Math.floor(secondOfDay) % DAY_SECS) + DAY_SECS) % DAY_SECS;
-  const h = Math.floor(clamped / 3600);
-  const m = Math.floor(clamped / 60) % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 const VI_DEFAULT_DOMAIN_SEC = 150;
@@ -243,12 +220,6 @@ export function expectedDomainEnd(session: ActiveExpectedSession): number {
   const startUnix = sessionStartUnix(session);
   const maxOffset = Math.max(0, ...session.expectedSeries.map((point, index) => (startUnix !== null ? Math.max(0, point.t - startUnix) : index)));
   return session.kind === "vi" ? Math.max(VI_DEFAULT_DOMAIN_SEC, session.elapsedSec, maxOffset) : Math.max(session.durationSec, maxOffset);
-}
-
-export function expectedAxisLabels(session: ActiveExpectedSession): { readonly start: string; readonly end: string } {
-  if (session.kind === "auction") return { start: formatClockSecondHm(session.startSecond), end: formatClockSecondHm(session.endSecond) };
-  const startUnix = sessionStartUnix(session);
-  return startUnix === null ? { start: "", end: "" } : { start: formatKstHm(startUnix), end: formatKstHm(startUnix + expectedDomainEnd(session)) };
 }
 
 export function sessionStartUnix(session: ActiveExpectedSession): UnixSeconds | null {
@@ -261,7 +232,30 @@ export function sessionStartUnix(session: ActiveExpectedSession): UnixSeconds | 
   return kstDay * DAY_SECS - KST_OFFSET_SECS + session.startSecond;
 }
 
-const PARTIAL_COVERAGE_GAP_SEC = 15;
+export function sessionElapsedSec(session: ActiveExpectedSession): number {
+  return session.kind === "vi" ? session.elapsedSec : session.durationSec - session.remainingSec;
+}
+
+export function sessionProgress(session: ActiveExpectedSession): number {
+  return Math.min(1, Math.max(0, sessionElapsedSec(session) / session.durationSec));
+}
+
+export interface ExpectedReference {
+  readonly label: "전일" | "발동";
+  readonly price: number;
+}
+
+export function expectedReferenceOf(
+  session: ActiveExpectedSession,
+  previousClose: number | null,
+): ExpectedReference | null {
+  if (session.kind === "vi" && session.triggerPrice !== null && session.triggerPrice > 0) {
+    return { label: "발동", price: session.triggerPrice };
+  }
+  return previousClose !== null && previousClose > 0 ? { label: "전일", price: previousClose } : null;
+}
+
+export const PARTIAL_COVERAGE_GAP_SEC = 15;
 
 export function partialCoverageLabel(session: ActiveExpectedSession): string | null {
   const from = session.coverageFrom;

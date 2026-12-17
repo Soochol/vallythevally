@@ -160,8 +160,7 @@ test("상한가·하한가 줄은 사다리 줄 위아래에 구분 없이 붙�
   expect(html).toContain("91,000");
   expect(html).toContain("49,000");
   expect(html.match(/data-testid="limit-row-tag"/g)).toHaveLength(2);
-  expect(html).toContain("상한");
-  expect(html).toContain("하한");
+  expect([...html.matchAll(/data-testid="limit-row-tag"[^>]*>([^<]*)</g)].map((match) => match[1])).toEqual(["상", "하"]);
 });
 
 test("상한가가 사다리 줄 안에 있으면 상한가 줄은 비워 같은 가격을 한 번만 보인다", () => {
