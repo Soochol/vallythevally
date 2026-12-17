@@ -263,7 +263,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .ow-search { flex:none; margin:var(--size-2) var(--size-2) var(--ctrl-gap-s); height:var(--ctrl-row); padding:0 var(--ctrl-pad-x); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:transparent; color:var(--text); font-size:var(--ctrl-fs-b); outline:none; }
 .ow-search::placeholder { color:var(--text-3); }
 .ow-search:focus { border-color:var(--accent); }
-.ow-list { position:relative; flex:1 1 auto; min-height:0; margin:0; padding:0; overflow-y:auto; scroll-padding-bottom:var(--size-28); list-style:none; scrollbar-width:thin; }
+.ow-list { position:relative; flex:1 1 auto; min-height:0; margin:0; padding:0; overflow-y:auto; scroll-padding-bottom:var(--size-28); list-style:none; }
 @supports (animation-timeline: scroll()) {
   .ow-list { scroll-timeline-name:--ow-scroll; scroll-timeline-axis:y; }
   .ow-list::after { content:""; position:sticky; bottom:0; display:block; height:var(--size-28); margin-top:calc(var(--size-28) * -1); pointer-events:none; background:linear-gradient(transparent, var(--raised) 85%); opacity:0; animation:ow-more-fade linear both; animation-timeline:--ow-scroll; }
@@ -313,7 +313,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .window-palette-target { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap-s); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); color:var(--text-2); font-size:var(--ctrl-fs-s); font-weight:600; }
 .window-palette [data-menu-filter] { margin:var(--size-2) var(--size-2) var(--ctrl-gap-s); height:var(--ctrl-row); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); padding-inline:var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); color:var(--text); }
 .window-palette [data-menu-filter]:focus { border-color:var(--accent); }
-.window-palette > [data-menu-grid] { flex:1 1 auto; min-height:0; overflow-y:auto; align-content:start; scrollbar-width:thin; }
+.window-palette > [data-menu-grid] { flex:1 1 auto; min-height:0; overflow-y:auto; align-content:start; }
 .window-palette [role=group] > [data-menu-grid] { gap:var(--size-2) var(--ctrl-gap-s); padding:0 var(--ctrl-gap-s); }
 .window-palette [data-menu-group-label] { display:flex; align-items:center; gap:var(--ctrl-gap); padding:var(--ctrl-pad-x) var(--ctrl-pad-x) var(--ctrl-gap-s); font-size:var(--ctrl-fs-s); font-weight:600; color:var(--text-2); }
 .window-palette [role=group]:first-child [data-menu-group-label] { padding-top:var(--ctrl-gap-s); }

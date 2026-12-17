@@ -155,7 +155,6 @@
   min-height: 0;
   overflow-y: auto;
   margin: 0 calc(var(--s2) * -1);
-  scrollbar-width: thin;
 }
 
 .jrn-grp {
@@ -363,7 +362,7 @@
   color: var(--text-3);
 }
 
-.jrn-fills { max-height: 144px; overflow-y: auto; scrollbar-width: thin; }
+.jrn-fills { max-height: 144px; overflow-y: auto; }
 .jrn-fills table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
 .jrn-fills th, .jrn-fills td { padding: var(--s1) var(--s1); text-align: right; white-space: nowrap; }
 .jrn-fills th:first-child, .jrn-fills td:first-child { text-align: left; }
@@ -377,7 +376,6 @@
   gap: var(--s1);
   max-height: 144px;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 
 .jrn-group-memo-item {

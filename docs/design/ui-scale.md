@@ -17,6 +17,7 @@
 | 굵기 | 400 · 500 · 600 | 본문 · 값 · 제목과 고른 것과 현재가 |
 | 반경 | `--r-s` `--r-m` `--r-l` | 4 조작부 · 6 뜨는 면 · 8 창. 알약(`--r-round`)은 칩·스위치와 종목 글자 원(`.symbol-mark`)만. |
 | 그림자·고리 | `--shadow-s` `--shadow` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 안쪽 선 |
+| 스크롤바 | `--scrollbar-w` `--scrollbar-thumb` | 폭 4px · 막대 색. 모양은 `index.css`의 공통 규칙 하나가 모든 스크롤 영역에 준다. 터치 기기는 브라우저가 내용 위에 띄우는 막대를 그대로 쓰므로 폭이 0이다. |
 | 겹침 순서 | `--z-sticky` `--z-rail` `--z-pop` `--z-dialog` `--z-toast` | 아래에서 위 순서 |
 | 전환 | `--dur` `--dur-fast` | 120ms 이하 |
 
@@ -29,6 +30,7 @@
 - `--size-*`, 원시 px 간격, 700 이상 굵기, 숫자로 적은 `z-index`를 새로 쓰지 않는다. 간격 척도 밖의 Tailwind 숫자 단계(`gap-1.5`, `p-px`)와 간격에 쓰는 사용자 속성에 담은 px도 원시 px 간격이다.
 - `--text-name`, `--text-price`는 남은 별칭이다. 새로 쓰지 않는다.
 - 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`다.
+- 스크롤바 모양을 부품에서 따로 정하지 않는다. `scrollbar-width: none`으로 숨기는 것만 된다. Chrome은 `scrollbar-width`나 `scrollbar-color`가 있으면 공통 규칙(`::-webkit-scrollbar`)을 무시한다.
 - 스타일 갈래(`data-style`)를 만들지 않는다.
 - 고른 상태를 밑줄이나 왼쪽 띠로 나타내지 않는다. 고른 것은 면(`--accent-soft`, `--raised`)과 굵기로 나타낸다. 활성 창도 외곽선을 바꾸지 않는다.
 
@@ -74,6 +76,7 @@
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
 | `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양 |
 | `src/styles/selRing.test.ts` | 고른 표시에 밑줄·왼쪽 띠가 없다 |
+| `src/styles/scrollbar.test.ts` | 스크롤바 모양이 `index.css` 한 곳에만 있다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
 | `e2e/design-audit.spec.ts` | 테두리 변·조작부 높이 가짓수·등락색 글자·600 굵기의 상한 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |

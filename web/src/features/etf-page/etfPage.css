@@ -377,7 +377,7 @@
 .etf-acc-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: auto; }
 .etf-acc-head-right .etf-ma-legend { margin: 0; }
 .etf-acc-search { width: 140px; }
-.etf-acc-scroll { --etf-acc-row-h: 32px; --etf-acc-thead-h: var(--colhead-h-page); position: relative; max-height: calc(var(--etf-acc-thead-h) + 10 * var(--etf-acc-row-h)); overflow: auto; scroll-padding-top: var(--etf-acc-thead-h); scrollbar-width: thin; box-shadow: inset 0 calc(-1 * 1px) 0 var(--line-strong); }
+.etf-acc-scroll { --etf-acc-row-h: 32px; --etf-acc-thead-h: var(--colhead-h-page); position: relative; max-height: calc(var(--etf-acc-thead-h) + 10 * var(--etf-acc-row-h)); overflow: auto; scroll-padding-top: var(--etf-acc-thead-h); box-shadow: inset 0 calc(-1 * 1px) 0 var(--line-strong); }
 .etf-acc-scroll .etf-table { border-collapse: separate; border-spacing: 0; }
 .etf-acc-scroll .ui-colhead[data-surface="page"] { --colhead-h: var(--etf-acc-thead-h); --colhead-bg: var(--etf-card-bg); }
 .etf-acc-scroll .etf-table thead th { position: sticky; top: 0; z-index: var(--z-sticky); padding: 0 var(--s1); }
