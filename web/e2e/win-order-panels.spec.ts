@@ -1695,13 +1695,18 @@ test("보내는 중 매도도 뺀다", async ({ page, scenario }) => {
   held.reply({ body: commandOf("sell", { price: 70_900, quantity: 10 }) });
 });
 
-test("모두 매도 주문 중이면 칸이 꺼지고 툴팁을 보인다", async ({ page, scenario }) => {
+test("모두 매도 주문 중이면 보유 칸과 매도 비율 단추가 꺼지고 매도 주문 중 툴팁은 없다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "sell", 70_800, 120)]);
   api.holdings = [SELL_HOLDING];
   await openOrderWindow(page, scenario);
   await expect(page.getByTestId("summary-quantity")).toBeDisabled();
-  await expect(page.getByTestId("summary-quantity")).toHaveAttribute("title", "모두 매도 주문 중입니다");
+  await expect(page.getByTestId("summary-quantity")).toHaveAttribute("title", "매입총금액 8,404,800원");
+  const row = page.getByTestId("order-quantity-row");
+  await row.getByRole("group", { name: "프리셋 기준" }).getByRole("button", { name: "매도", exact: true }).click();
+  const sellAll = row.getByRole("group", { name: "매도 비율 프리셋" }).getByRole("button", { name: "전량", exact: true });
+  await expect(sellAll).toBeDisabled();
+  await expect(sellAll).not.toHaveAttribute("title", /.+/);
 });
 
 test("설정 단추의 아이콘이 톱니바퀴이고 단추 이름은 호가주문 설정 · 주문 경로 SOR이다", async ({ page, scenario }) => {

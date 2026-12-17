@@ -9,7 +9,7 @@ import { Figure, FigureButton, TextButton, WindowSummary } from "../ui/WindowRow
 import { formatShares, formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
 import { buyableName, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
-import { ALL_SELLING_TEXT, costTitle, type HoldingCells, type HoldingView, type ProfitUnit, profitDisplay, profitTone, sellableFill, THEN_UNKNOWN_TEXT, thenCells } from "./holdingSummary";
+import { costTitle, type HoldingCells, type HoldingView, type ProfitUnit, profitDisplay, profitTone, sellableFill, THEN_UNKNOWN_TEXT, thenCells } from "./holdingSummary";
 
 interface HoldingProps {
   readonly id: string;
@@ -33,7 +33,6 @@ function NowTag() {
 
 export const HoldingSummary = memo(function HoldingSummary({ id, holding, sellOrdered, unit, onUnit, onFill, view = LIVE_VIEW }: HoldingProps) {
   const fill = sellableFill(holding, sellOrdered);
-  const allSelling = holding !== null && sellOrdered > 0 && fill === null;
   const cells: HoldingCells = view.kind === "then"
     ? thenCells(view, unit)
     : {
@@ -41,7 +40,7 @@ export const HoldingSummary = memo(function HoldingSummary({ id, holding, sellOr
         average: holding === null ? "-" : formatPrice(holding.averagePrice, false),
         profit: profitDisplay(holding, unit),
         tone: holding === null ? undefined : profitTone(holding.evaluationProfit),
-        title: allSelling ? ALL_SELLING_TEXT : costTitle(holding),
+        title: costTitle(holding),
         unknownText: null,
       };
   return (
