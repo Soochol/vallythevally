@@ -3,9 +3,9 @@ import { KIWOOM_PORTAL_STEPS } from "../../lib/kiwoomPortal";
 
 export function useClipboardCopy() {
   const [copiedText, setCopiedText] = useState<string | null>(null);
-  const copy = async (text: string) => {
+  const copy = async (text: string, clipboard: Clipboard = navigator.clipboard) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await clipboard.writeText(text);
       setCopiedText(text);
     } catch {
       setCopiedText(null);
@@ -14,13 +14,13 @@ export function useClipboardCopy() {
   return { copiedText, copy };
 }
 
-export function IpCopyChip({ ip, copied, onCopy }: { ip: string; copied: boolean; onCopy(ip: string): void }) {
+export function IpCopyChip({ ip, copied, onCopy }: { ip: string; copied: boolean; onCopy(ip: string, clipboard?: Clipboard): void }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="select-text flex h-[var(--ctl-m)] min-w-0 items-center rounded-m border border-[var(--line-strong)] bg-bg px-[var(--ui-btn-px,var(--s3))] font-mono text-m text-text phone:min-h-[var(--touch-min)]">
         {ip}
       </span>
-      <button type="button" className="btn" onClick={() => onCopy(ip)}>
+      <button type="button" className="btn" onClick={(event) => onCopy(ip, event.currentTarget.ownerDocument.defaultView?.navigator.clipboard)}>
         {copied ? "복사됨" : "복사"}
       </button>
     </div>

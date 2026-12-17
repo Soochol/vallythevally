@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import type { Broker } from "../../api/generated/contract/Broker";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
@@ -7,6 +7,8 @@ import { IpCopyChip, useClipboardCopy } from "../ui/IpCopyChip";
 import { isBrokerDirectHere, isDesktopApp } from "../../shell";
 import { type DirectIpCheck, DirectIpSection, PathLine } from "../direct-feed/DirectIpSection";
 import type { IpToRegister, WizardMode } from "../../vault-client/keyFlow";
+import { PortalGuide } from "./PortalGuide";
+import { PORTAL_WALK } from "./portalWalks";
 
 export type { DirectIpCheck } from "../direct-feed/DirectIpSection";
 
@@ -51,6 +53,7 @@ function PrepareList({
   directIp,
 }: IpRegisterCardProps) {
   const { copiedText, copy } = useClipboardCopy();
+  const confirmInput = useRef<HTMLInputElement>(null);
   const isPublic = mode === "public";
   const checkboxLabel = isPublic ? "포털에 이 IP를 등록했습니다" : "포털에 지금 공인 IP를 등록했습니다";
   const guide = BROKER_GUIDE[broker];
@@ -58,6 +61,76 @@ function PrepareList({
   const showIp = egress !== "not_required";
   const webDirect = isBrokerDirectHere(broker);
   const directSource = isDesktopApp() || !webDirect ? "데스크톱 앱" : "내 브라우저";
+  const walk = PORTAL_WALK[broker];
+  const ipToRegister = (isPublic ? directIp?.ip : ipInfo?.ip) ?? null;
+
+  const ipContent = isPublic ? (
+    directIp ? <DirectIpSection source={directSource} destination={guide.shortName} directIp={directIp} copiedText={copiedText} onCopy={(value) => void copy(value)} /> : <PathLine nodes={[directSource, guide.shortName]} highlightIndex={0} />
+  ) : (
+    <>
+      <PathLine nodes={[ipInfo?.ip ? `이 PC (${ipInfo.ip})` : "이 PC 공인 IP", guide.shortName]} highlightIndex={0} />
+      <p className="text-s text-text-2">
+        로컬 서버가 이 PC에서 {guide.shortName}에 직접 접속합니다. 공유기·통신사가 IP를 바꾸면 다시 등록해야 합니다.
+      </p>
+      <div className="flex flex-col items-start gap-2">
+        {onCheckLocalIp && (
+          <button type="button" className="btn" disabled={checkingIp} onClick={onCheckLocalIp}>
+            내 공인 IP 확인
+          </button>
+        )}
+        <p className="text-s text-text-2">
+          누를 때만 서버가 외부 서비스에 한 번 묻습니다. 서버의 공인 IP가 그 서비스에 알려지고, 키와 토큰은 보내지 않습니다.
+        </p>
+        {ipInfo?.ip && (
+          <div className="flex w-full flex-col gap-1">
+            <IpCopyChip ip={ipInfo.ip} copied={copiedText === ipInfo.ip} onCopy={(value) => void copy(value)} />
+            {lastCheckedText && <p className="text-s text-text-2">마지막 확인 <time>{lastCheckedText}</time></p>}
+          </div>
+        )}
+        {ipInfo?.registeredIp && (
+          <p className="text-s text-text-2">
+            마지막으로 포털에 등록한 IP <span className="break-all font-mono">{ipInfo.registeredIp}</span>
+          </p>
+        )}
+        {ipInfo?.differs && (
+          <p role="alert" className="text-s text-warning">
+            지금 공인 IP와 다릅니다. 공유기·통신사에서 IP가 바뀌었을 수 있습니다
+          </p>
+        )}
+        {ipError && <p role="alert" className="text-m text-danger">{ipError}</p>}
+      </div>
+    </>
+  );
+
+  const confirmBox = (
+    <label className="flex min-h-8 cursor-pointer items-center gap-2 text-m">
+      <input
+        ref={confirmInput}
+        type="checkbox"
+        className="size-4 accent-accent"
+        checked={ipConfirmed}
+        onChange={(event) => onIpConfirmed(event.target.checked)}
+      />
+      <span>{checkboxLabel}</span>
+    </label>
+  );
+
+  if (walk !== null) {
+    return (
+      <ol aria-label="키 준비 목록" className="flex flex-col gap-3">
+        <CheckItem number={1} title="이 PC의 공인 IP 확인하기" done={ipToRegister !== null || ipConfirmed} show={showIp}>
+          {ipContent}
+        </CheckItem>
+        <CheckItem number={2} title="포털에서 따라 하기" done={keysStored}>
+          {isPublic && <p className="text-s text-text-2">모의투자 키는 지원하지 않습니다.</p>}
+          <PortalGuide walk={walk} portalUrl={guide.portalUrl} ip={ipToRegister} onFinished={() => confirmInput.current?.focus()} />
+        </CheckItem>
+        <CheckItem number={3} title="IP 등록 확인하기" done={ipConfirmed} show={showIp}>
+          {confirmBox}
+        </CheckItem>
+      </ol>
+    );
+  }
 
   return (
     <ol aria-label="키 준비 목록" className="flex flex-col gap-3">
@@ -74,43 +147,7 @@ function PrepareList({
       </CheckItem>
 
       <CheckItem number={2} title="등록할 IP 확인하고 복사하기" done={copiedText !== null || ipConfirmed} show={showIp}>
-        {isPublic ? (
-          directIp ? <DirectIpSection source={directSource} destination={guide.shortName} directIp={directIp} copiedText={copiedText} onCopy={(value) => void copy(value)} /> : <PathLine nodes={[directSource, guide.shortName]} highlightIndex={0} />
-        ) : (
-          <>
-            <PathLine nodes={[ipInfo?.ip ? `이 PC (${ipInfo.ip})` : "이 PC 공인 IP", guide.shortName]} highlightIndex={0} />
-            <p className="text-s text-text-2">
-              로컬 서버가 이 PC에서 {guide.shortName}에 직접 접속합니다. 공유기·통신사가 IP를 바꾸면 다시 등록해야 합니다.
-            </p>
-            <div className="flex flex-col items-start gap-2">
-              {onCheckLocalIp && (
-                <button type="button" className="btn" disabled={checkingIp} onClick={onCheckLocalIp}>
-                  내 공인 IP 확인
-                </button>
-              )}
-              <p className="text-s text-text-2">
-                누를 때만 서버가 외부 서비스에 한 번 묻습니다. 서버의 공인 IP가 그 서비스에 알려지고, 키와 토큰은 보내지 않습니다.
-              </p>
-              {ipInfo?.ip && (
-                <div className="flex w-full flex-col gap-1">
-                  <IpCopyChip ip={ipInfo.ip} copied={copiedText === ipInfo.ip} onCopy={(value) => void copy(value)} />
-                  {lastCheckedText && <p className="text-s text-text-2">마지막 확인 <time>{lastCheckedText}</time></p>}
-                </div>
-              )}
-              {ipInfo?.registeredIp && (
-                <p className="text-s text-text-2">
-                  마지막으로 포털에 등록한 IP <span className="break-all font-mono">{ipInfo.registeredIp}</span>
-                </p>
-              )}
-              {ipInfo?.differs && (
-                <p role="alert" className="text-s text-warning">
-                  지금 공인 IP와 다릅니다. 공유기·통신사에서 IP가 바뀌었을 수 있습니다
-                </p>
-              )}
-              {ipError && <p role="alert" className="text-m text-danger">{ipError}</p>}
-            </div>
-          </>
-        )}
+        {ipContent}
       </CheckItem>
 
       <CheckItem number={3} title="포털에 IP 등록하기" done={ipConfirmed} show={showIp}>
@@ -120,15 +157,7 @@ function PrepareList({
           ))}
         </ol>
         <p className="text-s text-text-3">메뉴 이름은 실제 화면과 다를 수 있습니다.</p>
-        <label className="flex min-h-8 cursor-pointer items-center gap-2 text-m">
-          <input
-            type="checkbox"
-            className="size-4 accent-accent"
-            checked={ipConfirmed}
-            onChange={(event) => onIpConfirmed(event.target.checked)}
-          />
-          <span>{checkboxLabel}</span>
-        </label>
+        {confirmBox}
       </CheckItem>
     </ol>
   );

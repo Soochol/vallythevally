@@ -90,7 +90,7 @@ for (const broker of [{ id: "kiwoom", button: /^키움증권/ }, { id: "kis", bu
     await wizard.getByRole("button", { name: broker.button }).click();
     await shot(page, `s04-${broker.id}-1-broker`);
     await wizard.getByRole("button", { name: "다음" }).click();
-    await expect(wizard.getByRole("link", { name: /포털 열기/ })).toBeVisible();
+    await expect(wizard.getByRole("link", { name: /^포털 열/ })).toBeVisible();
     await shot(page, `s04-${broker.id}-2-ip`);
     if (broker.id === "kiwoom") await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
     await wizard.getByRole("button", { name: "다음" }).click();
