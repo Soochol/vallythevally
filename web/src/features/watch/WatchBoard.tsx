@@ -426,7 +426,9 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
               />
             ) : showEmptyList ? (
               <div
-                className="flex min-h-full flex-1 flex-col"
+                data-watch-cell-tail=""
+                data-symbol-drop-target={drag.isTailDropActive(cell) ? "cell-tail" : undefined}
+                className={`flex min-h-full flex-1 flex-col ${drag.isTailDropActive(cell) ? GROUP_DROP_ACTIVE : ""}`}
                 onContextMenu={openFloorMenu(cell, cellList.id)}
                 {...drag.tailDropProps(cell, cellList, cellList.groups[0]!.id, 0)}
               >
