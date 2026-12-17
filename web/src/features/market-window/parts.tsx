@@ -21,16 +21,6 @@ function formatTotalRatio(ask: number | null, bid: number | null): string {
   return `${askPct}% : ${100 - askPct}%`;
 }
 
-export function FooterRatioBar({ ask, bid }: { ask: number | null; bid: number | null }) {
-  const split = ask !== null && bid !== null && ask + bid > 0 ? ratioSplit(bid, ask) : null;
-  return (
-    <div className="mw-strip-ratio" data-empty={split === null ? "" : undefined} aria-hidden="true">
-      {split !== null && <i className="mw-strip-ratio-ask" style={{ width: `${split.sell}%` }} />}
-      {split !== null && <i className="mw-strip-ratio-bid" style={{ width: `${split.buy}%` }} />}
-    </div>
-  );
-}
-
 const MINUTE_TEXT_LENGTH = "HH:MM".length;
 
 function ClockText({ clock }: { clock: string }) {
@@ -103,7 +93,6 @@ interface LadderFooterProps {
 export function LadderFooter({ view, ask, bid, onToggle, left, right, className, testId }: LadderFooterProps) {
   return (
     <div className={className ? `mw-footer ${className}` : "mw-footer"} data-testid={testId}>
-      <FooterRatioBar ask={ask} bid={bid} />
       <div className="mw-footer-side">{left}</div>
       <FooterClock view={view} ask={ask} bid={bid} onToggle={onToggle} />
       <div className="mw-footer-side">{right}</div>
