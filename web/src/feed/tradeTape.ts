@@ -5,6 +5,7 @@ import type { TradeTape } from "../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../api/generated/TradeTapeOlder";
 import type { Venue } from "../api/generated/Venue";
 import type { FeedGapCause } from "./protocol";
+import { appendStrengths, replaceStrengthRange, type StrengthPoint } from "./strengthTrend";
 
 export const MAX_TAPE_ROWS = 500;
 export const MAX_HELD_ROWS = 5_000;
@@ -101,6 +102,7 @@ export interface TapeState {
   readonly holding: boolean;
   readonly firstLiveSecond: number | null;
   readonly strength: number | null;
+  readonly strengthTrend: readonly StrengthPoint[];
   readonly sameTimeRatio: number | null;
   readonly lastTrade: LastTrade | null;
   readonly nextKey: number;
@@ -121,6 +123,7 @@ export const emptyTape: TapeState = {
   holding: false,
   firstLiveSecond: null,
   strength: null,
+  strengthTrend: [],
   sameTimeRatio: null,
   lastTrade: null,
   nextKey: 0,
@@ -564,6 +567,19 @@ function historyStrength(trades: readonly TradePrint[], upperBound: number): num
   return null;
 }
 
+function historyStrengthPoints(trades: readonly TradePrint[], upperBound: number): StrengthPoint[] {
+  return trades
+    .flatMap((print) => {
+      const second = parseClockSecond(print.time);
+      if (second === null || second >= upperBound || print.strength == null || !Number.isFinite(print.strength)) return [];
+      return [{ second, value: print.strength }];
+    })
+    .reverse();
+}
+
+const liveStrengthPoints = (trades: readonly FeedTrade[]): StrengthPoint[] =>
+  trades.flatMap((trade) => (trade.strength === null ? [] : [{ second: secondOfDay(trade.t), value: trade.strength }]));
+
 function liveTrades(state: TapeState, trades: readonly FeedTrade[], receivedAt: number): TapeState {
   if (trades.length === 0) return state;
   const rows: TradeRow[] = trades.map((trade, index) => ({
@@ -580,9 +596,10 @@ function liveTrades(state: TapeState, trades: readonly FeedTrade[], receivedAt: 
   const isFirstLive = state.firstLiveSecond === null;
   const firstLiveSecond = state.firstLiveSecond ?? Math.min(...rows.map((row) => row.secondOfDay));
   const strength = lastNumber(trades, (trade) => trade.strength) ?? state.strength;
+  const strengthTrend = appendStrengths(state.strengthTrend, liveStrengthPoints(trades));
   const sameTimeRatio = lastNumber(trades, (trade) => trade.sameTimeRatio) ?? state.sameTimeRatio;
   const last = trades[trades.length - 1]!;
-  const added = withNewest({ ...state, firstLiveSecond, strength, sameTimeRatio, lastTrade: { price: last.price, t: last.t }, nextKey: state.nextKey + rows.length }, rows.toReversed());
+  const added = withNewest({ ...state, firstLiveSecond, strength, strengthTrend, sameTimeRatio, lastTrade: { price: last.price, t: last.t }, nextKey: state.nextKey + rows.length }, rows.toReversed());
   const next = { ...added, liveTotals: rows.reduce(addTotals, state.liveTotals) };
   return isFirstLive ? settleHistory(next) : next;
 }
@@ -613,6 +630,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       const upperBound = !state.holding && state.firstLiveSecond !== null ? state.firstLiveSecond : Infinity;
       const fromHistory = historyStrength(action.tape.trades, upperBound);
       const strength = state.firstLiveSecond !== null ? (state.strength ?? fromHistory) : (fromHistory ?? state.strength);
+      const strengthTrend = replaceStrengthRange(state.strengthTrend, historyStrengthPoints(action.tape.trades, upperBound));
       const filtered = upperBound === Infinity ? rows : rows.filter((row) => row.secondOfDay < upperBound);
       if (filtered.length === 0) {
         const emptyBottom: TapeBottom =
@@ -628,7 +646,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
               ? floorWon
               : Math.min(state.emptyHistoryFloor, floorWon)
             : 0;
-        return { ...state, bottom: emptyBottom, emptyHistoryFloor, historyVenue: action.tape.venue, strength, nextKey };
+        return { ...state, bottom: emptyBottom, emptyHistoryFloor, historyVenue: action.tape.venue, strength, strengthTrend, nextKey };
       }
       const [, oldestSecond] = secondBounds(filtered);
       const { segments, hasBelow } = replaceSecondRangeDetailed(state.segments, filtered, floorWon, oldestSecond, upperBound);
@@ -650,6 +668,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
         historyVenue: action.tape.venue,
         historyTotals: historyTotalsOf(segments),
         strength,
+        strengthTrend,
         nextKey,
       });
     }

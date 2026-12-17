@@ -9,6 +9,7 @@ import type { BookLevel } from "../market-window/ladder";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import type { ReplayEngineFrame } from "../../replay/replayEngine";
 import { kstMidnightUnix, type ReplaySession } from "../../replay/replayModel";
+import type { StrengthPoint } from "../../feed/strengthTrend";
 import type { TradeRow } from "../../feed/tradeTape";
 
 const MAX_BOOK_REPLAY_TRADES = 10;
@@ -144,6 +145,18 @@ export function projectTickReplayBook(
   };
 }
 
+function strengthTrendUntil(session: ReplaySession, frame: ReplayEngineFrame): readonly StrengthPoint[] {
+  const cursorSecond = Math.floor(frame.cursorMs / 1_000);
+  const trend: StrengthPoint[] = [];
+  for (const point of session.minutes) {
+    const minuteEnd = point.sec + SECONDS_PER_MINUTE;
+    if (minuteEnd > cursorSecond) break;
+    if (point.strength !== null) trend.push({ second: minuteEnd - 1, value: point.strength });
+  }
+  trend.push({ second: cursorSecond, value: frame.strength });
+  return trend;
+}
+
 export function projectTickReplayTrades(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
@@ -178,6 +191,7 @@ export function projectTickReplayTrades(
     previousClose: session.previousClose,
     cumVolume: currentFrame.cumVol,
     strength: currentFrame.strength,
+    strengthTrend: strengthTrendUntil(session, currentFrame),
     entries,
   };
 }

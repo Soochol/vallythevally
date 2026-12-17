@@ -1,6 +1,7 @@
 import type { FeedProgramRow } from "../../api/generated/FeedProgramRow";
 import type { ProgramTradePoint } from "../../api/generated/ProgramTradePoint";
 import type { FeedGapCause } from "../../feed/protocol";
+import type { SparkPoint } from "../market-window/sparkline";
 import { formatKstClockSeconds } from "../../lib/time";
 
 const WON_PER_MILLION_WON = 1_000_000;
@@ -218,18 +219,7 @@ export function reduceProgramLive(state: ProgramLiveState, action: ProgramLiveAc
   return { firstLiveTime, lastTickSeconds: action.row.t, latest: row, lines: nextLines, droppedLines, trend, sequence: state.sequence + 1 };
 }
 
-export function sparklinePoints(netQtys: readonly number[], width: number, height: number): string {
-  if (netQtys.length < 2) return "";
-  const sampled = downsampleMinMax(netQtys, Math.max(4, Math.round(width) * 2));
-  let low = sampled[0]!;
-  let high = low;
-  for (let i = 1; i < sampled.length; i++) {
-    const value = sampled[i]!;
-    if (value < low) low = value;
-    if (value > high) high = value;
-  }
-  const span = high - low || 1;
-  return sampled.map((value, index) => `${((index / (sampled.length - 1)) * width).toFixed(2)},${(height - ((value - low) / span) * height).toFixed(2)}`).join(" ");
-}
+export const trendSparkPoints = (netQtys: readonly number[], maxPoints: number): SparkPoint[] =>
+  downsampleMinMax(netQtys, maxPoints).map((value, at) => ({ at, value }));
 
 export const isNoProgramData = (history: readonly ProgramRow[], live: readonly ProgramLine[]): boolean => history.length === 0 && rowsOf(live).length === 0;

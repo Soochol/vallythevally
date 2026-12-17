@@ -130,6 +130,15 @@ test("체결강도는 가장 최근에 받은 값이고 없으면 비어 있다"
   expect(emptyRetry.strength).toBe(108.5);
 });
 
+test("체결강도 추이는 조회한 체결과 실시간 체결을 시간순으로 잇고 초기화하면 비운다", () => {
+  const history: TapeAction = { type: "history", tape: tapeOf([print("10:00:03", 1, 1, "krx", 113), print("10:00:02", 1, 1, "krx", 112), print("10:00:01", 1, 1, "krx")]) };
+  const received: TapeAction = { type: "live", trades: [live("10:00:03", 1, 1, "krx", 130), live("10:00:04", 1, 1, "krx", null), live("10:00:05", 1, 1, "krx", 131)], receivedAt: 0 };
+  const joined = [112, 130, 131];
+  expect(run(history, received).strengthTrend.map((point) => point.value)).toEqual(joined);
+  expect(run(received, history).strengthTrend.map((point) => point.value)).toEqual(joined);
+  expect(run(history, received, { type: "reset" }).strengthTrend).toEqual([]);
+});
+
 test("동시간비는 가장 최근에 받은 값을 유지하고 초기화하면 사라진다", () => {
   expect(run({ type: "live", trades: [live("10:00:00", 1, 1)], receivedAt: 0 }).sameTimeRatio).toBeNull();
   const state = run(
