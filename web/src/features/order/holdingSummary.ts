@@ -174,8 +174,6 @@ export function heldNowOf({ data, isError, updatedAt }: Pick<AccountBalanceState
 export const thenAveragePrice = (holding: ReplayHolding | null, rowPrices: readonly (number | null)[]): number | null =>
   averageRowPrice(rowPrices, thenPosition(holding)?.averagePrice ?? null);
 
-export const ALL_SELLING_TEXT = "모두 매도 주문 중입니다";
-
 const listedSellQuantity = (groups: ReadonlyMap<string, PriceGroup>, price: number): number => {
   const group = groups.get(groupKey("sell", price));
   return group !== undefined && group.orders.length > 0 ? group.quantity : 0;

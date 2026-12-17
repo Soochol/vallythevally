@@ -1,7 +1,6 @@
 import { type ChangeEvent, type FocusEvent, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { formatPrice } from "../../lib/format";
 import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
-import { ALL_SELLING_TEXT } from "./holdingSummary";
 import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, CREDIT_INELIGIBLE_TEXT, maxBuyQuantity, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
 import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "../../layout/windows/orderSettings";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -98,7 +97,7 @@ function buildSellRatioButtons(sellableRemaining: number | null, hasHolding: boo
     const title = !hasHolding
       ? NO_HOLDING_TEXT
       : available <= 0
-        ? ALL_SELLING_TEXT
+        ? undefined
         : quantity === 0
           ? `${label} 계산 결과가 1주 미만입니다`
           : `매도가능 ${available.toLocaleString("ko-KR")}주의 ${label} · ${quantity.toLocaleString("ko-KR")}주`;
