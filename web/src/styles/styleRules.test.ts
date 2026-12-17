@@ -470,7 +470,6 @@ const KIND_CONTAINERS: Readonly<Record<string, WindowKind>> = {
   pm: "premarket",
   thm: "themes",
   "wh-window": "whale",
-  "wh-head": "whale",
 };
 const KIND_MIN_SIZES = new Map(Object.entries(KIND_CONTAINERS).map(([name, kind]) => [name, contentMinSize(kind)]));
 

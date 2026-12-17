@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Segmented, type SegmentOption } from "../market-window/parts";
+import { PopGroup, PopRow } from "../overlay/PopoverFrame";
 import { HIGHLIGHT_PRESETS, presetOf, type HighlightPresetKey } from "../../layout/windows/tradeHighlight";
 import { useLastCustomMinWon, useTradesMinWon, useUiStore } from "../../stores/ui";
 import { WonThresholdInput } from "./WonThresholdInput";
@@ -62,7 +63,7 @@ export function MinAmountField({ inputRef, focusOnOpen = null, resetEpoch = 0 }:
         resolvedInputRef.current?.focus();
         resolvedInputRef.current?.select();
       } else {
-        fieldRef.current?.querySelector<HTMLButtonElement>('.ts-seg button[aria-pressed="true"]')?.focus();
+        fieldRef.current?.querySelector<HTMLButtonElement>('.ui-seg button[aria-pressed="true"]')?.focus();
       }
       return;
     }
@@ -94,30 +95,25 @@ export function MinAmountField({ inputRef, focusOnOpen = null, resetEpoch = 0 }:
   };
 
   return (
-    <div ref={fieldRef} className="ts-grp" data-testid="trade-min-field">
-      <h5>
-        걸러 보기 <small>모든 체결창</small>
-      </h5>
-      <div className="ts-fr">
-        <span className="ts-lbl">최소 금액</span>
-        <div className="ts-ctrl">
-          <Segmented<MinChoice>
-            label="최소 체결 금액"
-            options={MIN_OPTIONS}
-            value={currentChoice}
-            className="ts-seg"
-            onChange={onSelect}
+    <PopGroup ref={fieldRef} label="걸러 보기 · 모든 체결창" data-testid="trade-min-field">
+      <PopRow label="최소 금액">
+        <Segmented<MinChoice>
+          label="최소 체결 금액"
+          options={MIN_OPTIONS}
+          value={currentChoice}
+          onChange={onSelect}
+        />
+      </PopRow>
+      {showInput && (
+        <div className="pop-row-extra">
+          <WonThresholdInput
+            value={minWon > 0 ? minWon : DEFAULT_CUSTOM_MIN_WON}
+            label="최소 금액 직접 입력"
+            inputRef={resolvedInputRef}
+            onCommit={setMinWon}
           />
-          {showInput && (
-            <WonThresholdInput
-              value={minWon > 0 ? minWon : DEFAULT_CUSTOM_MIN_WON}
-              label="최소 금액 직접 입력"
-              inputRef={resolvedInputRef}
-              onCommit={setMinWon}
-            />
-          )}
         </div>
-      </div>
-    </div>
+      )}
+    </PopGroup>
   );
 }

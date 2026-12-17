@@ -660,7 +660,7 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   fireEvent.click(within(bookWin).getByTestId("book-settings-button"));
   const bookPop = await screen.findByTestId("book-settings");
-  expect(bookPop.textContent).toContain("10호가·호가주문·체결창");
+  expect(bookPop.textContent).toContain("호가주문창에도 적용");
   const bookToggle = within(bookPop).getByRole("switch", { name: "큰 체결 강조" });
   expect(bookToggle.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(bookToggle);
@@ -671,7 +671,7 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   fireEvent.click(within(orderWin).getByTestId("order-settings-button"));
   const orderPop = await screen.findByTestId("order-settings");
-  expect(orderPop.textContent).toContain("10호가·호가주문·체결창");
+  expect(orderPop.textContent).toContain("큰 체결 · 10호가창에도 적용");
   expect(within(orderPop).getByRole("switch", { name: "큰 체결 강조" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(within(orderWin).getByTestId("order-settings-button"));
 

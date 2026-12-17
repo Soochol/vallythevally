@@ -13,6 +13,7 @@ export interface SegmentedOption<T extends string> {
   disabled?: boolean;
   title?: string;
   tone?: SegmentedTone;
+  testId?: string;
 }
 
 interface Props<T extends string> {
@@ -22,9 +23,10 @@ interface Props<T extends string> {
   onChange(value: T): void;
   mode?: "radio" | "pressed";
   size?: "xs" | "sm" | "md";
-  variant?: "default" | "boxed";
+  variant?: "default" | "boxed" | "plain";
   layout?: SegmentedLayout;
   disabled?: boolean;
+  arrowKeys?: boolean;
   className?: string;
   describedBy?: string;
 }
@@ -39,6 +41,7 @@ export function Segmented<T extends string>({
   variant = "default",
   layout = "inline",
   disabled = false,
+  arrowKeys = true,
   className = "",
   describedBy,
 }: Props<T>) {
@@ -49,7 +52,7 @@ export function Segmented<T extends string>({
   const entryIndex = selectedIndex >= 0 ? selectedIndex : options.findIndex((option) => !isDisabled(option));
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (!arrowKeys || event.nativeEvent.isComposing) return;
     const current = options.findIndex((_, index) => group.current?.children[index] === document.activeElement);
     const target = rovingTarget(options.map(isDisabled), current, event.key);
     if (target === null) return;
@@ -65,7 +68,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       aria-describedby={describedBy}
       data-size={size}
-      data-variant={variant === "boxed" ? "boxed" : undefined}
+      data-variant={variant === "default" ? undefined : variant}
       data-layout={layout === "grid" ? "grid" : undefined}
       className={className ? `ui-seg ${className}` : "ui-seg"}
       onKeyDown={onKeyDown}
@@ -85,6 +88,7 @@ export function Segmented<T extends string>({
             disabled={itemDisabled}
             title={option.title}
             data-tone={option.tone}
+            data-testid={option.testId}
             className="ui-seg-item"
             onClick={() => onChange(option.value)}
           >

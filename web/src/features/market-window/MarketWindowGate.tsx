@@ -9,6 +9,7 @@ import { chartWindow, linkedWindowSymbol, linkLabel, useLayoutStore } from "../.
 import { useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
 import { EmptyState } from "../overlay/State";
+import { WindowToolbar } from "../ui/WindowRows";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowReplayKey } from "../tick-replay/scope";
 import { InlineSymbolInput } from "./InlineSymbolInput";
@@ -78,7 +79,7 @@ export function UnlinkedEmptyState({ id }: { id: WindowId }) {
 function GateSymbolHead({ id, code, testId }: { id: WindowId; code: SymbolCode | null; testId: string }) {
   const name = useSymbolInfo(code).data?.name ?? null;
   return (
-    <div className="mw-head">
+    <WindowToolbar className="mw-head">
       <InlineSymbolInput
         windowId={id}
         code={code}
@@ -87,7 +88,7 @@ function GateSymbolHead({ id, code, testId }: { id: WindowId; code: SymbolCode |
         className="mw-head-name"
         testId={testId}
       />
-    </div>
+    </WindowToolbar>
   );
 }
 

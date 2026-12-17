@@ -117,7 +117,9 @@ describe("InlineSymbolInput", () => {
     const popover = screen.getByTestId("inline-symbol-popover");
     expect(popover.hasAttribute("data-chart-control")).toBe(true);
     expect(container.contains(popover)).toBe(false);
-    expect(screen.getByTestId("inline-symbol-scope").textContent).toBe("A그룹 · 3개 창 함께 이동");
+    expect(screen.queryByTestId("inline-symbol-scope")).toBeNull();
+    expect(popover.textContent).not.toContain("함께 이동");
+    expect(screen.getByPlaceholderText("종목 이름이나 코드")).toBe(input);
     expect(screen.queryByRole("option", { name: /IDX:001/ })).toBeNull();
     expect(screen.getByRole("option", { name: /KODEX 200.*ETF/ })).toBeTruthy();
 
@@ -225,8 +227,7 @@ describe("InlineSymbolInput", () => {
 
     fireEvent.click(screen.getByTestId("chart-sym"));
     const input = screen.getByTestId("chart-sym-input");
-    const scope = screen.getByTestId("inline-symbol-scope");
-    fireEvent.mouseDown(scope);
+    fireEvent.mouseDown(screen.getByRole("listbox", { name: "종목 목록" }));
     fireEvent.focus(screen.getByTestId("inline-symbol-popover"));
     expect(document.activeElement).toBe(input);
 
@@ -326,7 +327,7 @@ describe("InlineSymbolInput", () => {
     );
 
     fireEvent.click(screen.getByTestId("chart-sym"));
-    expect(screen.getByTestId("inline-symbol-scope").textContent).toBe("고정됨 · 이 창만 변경");
+    expect(screen.getByTestId("inline-symbol-popover").textContent).not.toContain("이 창만 변경");
     expect(screen.getByRole("option", { name: /IDX:001/ })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("option", { name: /NAVER/ }));
@@ -363,7 +364,7 @@ describe("InlineSymbolInput", () => {
     );
 
     fireEvent.click(screen.getByTestId("order-symbol-name"));
-    expect(screen.getByTestId("inline-symbol-scope").textContent).toBe("미연동 · 이 창만 변경");
+    expect(screen.getByTestId("inline-symbol-popover").textContent).not.toContain("이 창만 변경");
 
     fireEvent.click(screen.getByRole("option", { name: /NAVER/ }));
     await waitFor(() => {
@@ -373,7 +374,8 @@ describe("InlineSymbolInput", () => {
     expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-0")).symbol).toBe("005930");
 
     fireEvent.click(screen.getByTestId("order-symbol-name"));
-    expect(screen.getByTestId("inline-symbol-scope").textContent).toBe("미연동 · 이 창만 변경");
+    expect(screen.getByTestId("inline-symbol-popover").textContent).not.toContain("이 창만 변경");
+    expect(screen.getByTestId("order-symbol-name-input")).toBeTruthy();
   });
 
   it("포커스가 바깥으로 빠지면 변경 없이 닫힌다", () => {

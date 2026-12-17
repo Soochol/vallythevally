@@ -11,6 +11,7 @@ interface SwitchProps {
   title?: string;
   className?: string;
   testId?: string;
+  id?: string;
 }
 
 export function Switch({
@@ -24,9 +25,11 @@ export function Switch({
   title,
   className = "",
   testId,
+  id,
 }: SwitchProps) {
   return (
     <button
+      id={id}
       type="button"
       role="switch"
       aria-checked={checked}

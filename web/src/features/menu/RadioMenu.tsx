@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { Menu } from "./Menu";
+import { Menu, type MenuFrame } from "./Menu";
 
 interface Props<T extends string> {
   label: string;
@@ -9,6 +9,7 @@ interface Props<T extends string> {
   onClose: (restoreFocus: boolean) => void;
   root: RefObject<HTMLElement | null>;
   className: string;
+  frame?: MenuFrame;
 }
 
 export function RadioMenu<T extends string>({ options, value, onChoose, ...rest }: Props<T>) {
