@@ -7,12 +7,13 @@ import { ApiRequestError } from "../../api/http";
 import { type SearchResult, symbolInfoQuery, symbolSearchQuery, useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isEtfOrEtn, isIndexCode, isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { allWatchlistSymbols } from "../../lib/watchlist";
 import { touchWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
-import { useWatchlist } from "../../stores/watchlist";
+import { useWatchlists } from "../../stores/watchlist";
 import { Popover } from "../../ui/Popover";
 import { CompanyMark } from "../list/SymbolMark";
 import { PopItem, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
@@ -30,6 +31,7 @@ export interface InlineSymbolInputProps {
 }
 
 const MAX_DROPDOWN_ROWS = 12;
+const EMPTY_CODES: readonly SymbolCode[] = [];
 
 function isEligibleSymbol(info: SymbolInfo, allowIndex: boolean): boolean {
   return allowIndex || (!isIndexCode(info.code) && info.kind !== "index");
@@ -81,10 +83,11 @@ export function InlineSymbolInput({
   const listboxId = `${ids}-list`;
   const optionId = (index: number) => `${ids}-opt-${index}`;
 
-  const watchlist = useWatchlist();
+  const watchlists = useWatchlists();
+  const watchCodes = useMemo(() => [...allWatchlistSymbols(watchlists)], [watchlists]);
   const recentCodes = useUiStore((s) => s.prefs.recentSymbols);
 
-  const watch = useSymbolInfos(editing ? watchlist.symbols : []);
+  const watch = useSymbolInfos(editing ? watchCodes : EMPTY_CODES);
   const recent = useSymbolInfos(editing ? recentCodes : []);
 
   const query = untouched ? "" : normalizeQuery(input);

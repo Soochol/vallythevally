@@ -4,31 +4,34 @@ import {
   defaultPutGroup,
   WATCH_COLUMN_LABEL,
   WATCH_COLUMNS,
-  WATCHLIST_TITLE,
 } from "../../lib/watchlist";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
-import { ChevronIcon, PlusIcon, SearchIcon } from "../../ui/icons";
+import { ChevronIcon, PlusIcon, SearchIcon, SlidersIcon } from "../../ui/icons";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { Menu, type MenuItem } from "../menu/Menu";
 
 export interface PhoneWatchHeaderProps {
   readonly list: Watchlist;
+  readonly lists: readonly Watchlist[];
+  readonly totalSymbolCount: number;
   readonly editing: boolean;
+  readonly onSelectList: (id: string) => void;
   readonly onToggleEditing: () => void;
   readonly onOpenSearch: () => void;
 }
 
 export function putGroupForPhoneList(list: Watchlist): string {
-  const target = useSelectionStore.getState().putTarget;
-  const remembered = target?.listId === list.id ? target.groupId : null;
-  return defaultPutGroup(list, remembered) ?? list.groups[0]!.id;
+  return defaultPutGroup(list, null) ?? list.groups[0]!.id;
 }
 
 export function PhoneWatchHeader({
   list,
+  lists,
+  totalSymbolCount,
   editing,
+  onSelectList,
   onToggleEditing,
   onOpenSearch,
 }: PhoneWatchHeaderProps) {
@@ -38,13 +41,14 @@ export function PhoneWatchHeader({
   return (
     <div className="phone-watch-head">
       <h2 className="sr-only">관심종목</h2>
-      <PhoneWatchMenu />
+      <PhoneWatchListPicker list={list} lists={lists} onSelectList={onSelectList} />
       {cap !== null && (
-        <span data-testid="phone-watchlist-cap" className={`flex-none text-xs ${list.symbols.length >= cap ? "text-warning" : "text-text-3"}`}>
-          {list.symbols.length} / {cap}종목
+        <span data-testid="phone-watchlist-cap" className={`flex-none text-xs ${totalSymbolCount >= cap ? "text-warning" : "text-text-3"}`}>
+          {totalSymbolCount} / {cap}종목
         </span>
       )}
       <span className="flex-1" />
+      <PhoneWatchMenu />
       <ShellAlertButton variant="phone" />
       <button
         type="button"
@@ -79,6 +83,60 @@ export function PhoneWatchHeader({
   );
 }
 
+function PhoneWatchListPicker({
+  list,
+  lists,
+  onSelectList,
+}: {
+  readonly list: Watchlist;
+  readonly lists: readonly Watchlist[];
+  readonly onSelectList: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = useCallback((restoreFocus: boolean) => {
+    setOpen(false);
+    if (restoreFocus) button.current?.focus();
+  }, []);
+
+  const items: MenuItem[] = lists.map((candidate): MenuItem => ({
+    kind: "radio",
+    label: candidate.name,
+    value: candidate.id,
+    hint: `${candidate.symbols.length}종목`,
+    checked: candidate.id === list.id,
+    onSelect: () => onSelectList(candidate.id),
+  }));
+
+  return (
+    <div ref={root} className="relative min-w-0">
+      <button
+        ref={button}
+        type="button"
+        className="tb-btn phone-watch-list-trigger"
+        data-phone-watch-list-picker=""
+        aria-label={`목록 고르기: ${list.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="truncate text-m font-[600]">{list.name}</span>
+        <ChevronIcon />
+      </button>
+      {open && (
+        <Menu
+          label="목록 고르기"
+          items={items}
+          onClose={close}
+          root={root}
+          className="fixed max-h-[70vh] overflow-auto"
+        />
+      )}
+    </div>
+  );
+}
+
 function PhoneWatchMenu() {
   const columns = useUiStore((s) => s.prefs.watchColumns);
   const [open, setOpen] = useState(false);
@@ -103,22 +161,21 @@ function PhoneWatchMenu() {
   ];
 
   return (
-    <div ref={root} className="relative min-w-0">
+    <div ref={root} className="relative flex-none">
       <button
         ref={button}
         type="button"
-        className="tb-btn phone-watch-list-trigger"
-        aria-label="관심종목 메뉴"
+        className="phone-shell-icon-btn"
+        aria-label="열 표시"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >
-        <span className="truncate text-m font-[600]">{WATCHLIST_TITLE}</span>
-        <ChevronIcon />
+        <SlidersIcon size={18} />
       </button>
       {open && (
         <Menu
-          label="관심종목 메뉴"
+          label="열 표시"
           items={items}
           onClose={close}
           root={root}

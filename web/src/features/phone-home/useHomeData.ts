@@ -20,7 +20,7 @@ import { displayOrder } from "../../lib/watchlist";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { quoteBook, useRealtimeStore, whaleBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
-import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { useIntradaySeries } from "../index-intraday/intradayData";
 import { toneOf } from "../market-page/marketFormat";
 import { usePhoneLive } from "../phone-shell/usePhoneVisibility";
@@ -81,7 +81,7 @@ export function useHomeData({
   const link = useFeedLink();
   const venue = useVenue();
   const publicMode = usePublicMode();
-  const watchlist = useWatchlist();
+  const lists = useWatchlists();
   const watchlistLoaded = useWatchlistStore((state) => state.loadedRevision !== null);
 
   const connected = link === null || link.state === "connected";
@@ -105,14 +105,16 @@ export function useHomeData({
   const candidates = useMemo(() => {
     const unique: SymbolCode[] = [];
     const seen = new Set<SymbolCode>();
-    for (const code of displayOrder(watchlist)) {
-      if (seen.has(code) || isIndexCode(code)) continue;
-      seen.add(code);
-      unique.push(code);
-      if (unique.length >= HOME_CANDIDATE_LIMIT) break;
+    for (const list of lists) {
+      for (const code of displayOrder(list)) {
+        if (seen.has(code) || isIndexCode(code)) continue;
+        seen.add(code);
+        unique.push(code);
+        if (unique.length >= HOME_CANDIDATE_LIMIT) return unique;
+      }
     }
     return unique;
-  }, [watchlist]);
+  }, [lists]);
 
   const candidatesKey = candidates.join(",");
   const symbolInfosQuery = useSymbolInfosQuery(candidates, { enabled: liveGate });

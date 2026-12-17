@@ -28,17 +28,28 @@ test("메모가 없는 관심종목에 빠른 추가하면 목록 끝에 넣고 
   expect(useSelectionStore.getState().toast?.text).toBe("이미 관심종목에 있습니다: 삼성전자");
 });
 
-test("그룹이 2개 이상인 관심종목은 넣을 곳 기억값이 없으면 첫 그룹에, 기억값이 있으면 그 그룹에 넣는다", () => {
+test("여러 목록이 있으면 putTarget.listId의 첫 그룹에 넣고 없으면 첫 목록 첫 그룹에 넣는다", () => {
   useWatchlistStore.getState().load(
-    [{
-      id: "L",
-      name: "기본",
-      symbols: [],
-      groups: [
-        { id: "g1", name: "반도체", symbols: [] },
-        { id: "g2", name: "2차전지", symbols: [] },
-      ],
-    }],
+    [
+      {
+        id: "L",
+        name: "기본",
+        symbols: [],
+        groups: [
+          { id: "g1", name: "반도체", symbols: [] },
+          { id: "g2", name: "2차전지", symbols: [] },
+        ],
+      },
+      {
+        id: "L2",
+        name: "스윙",
+        symbols: [],
+        groups: [
+          { id: "g3", name: "주도주", symbols: [] },
+          { id: "g4", name: "후보", symbols: [] },
+        ],
+      },
+    ],
     1,
   );
   addToWatchlist("005930", "삼성전자");
@@ -48,13 +59,13 @@ test("그룹이 2개 이상인 관심종목은 넣을 곳 기억값이 없으면
   ]);
   expect(useSelectionStore.getState().toast?.text).toBe("관심종목 · 반도체에 넣었습니다: 삼성전자");
 
-  useSelectionStore.setState({ putTarget: { listId: "L", groupId: "g2" } });
+  useSelectionStore.setState({ putTarget: { listId: "L2", groupId: "g4" } });
   addToWatchlist("086520", "에코프로");
-  expect(useWatchlistStore.getState().lists[0]!.groups).toEqual([
-    { id: "g1", name: "반도체", symbols: ["005930"] },
-    { id: "g2", name: "2차전지", symbols: ["086520"] },
+  expect(useWatchlistStore.getState().lists[1]!.groups).toEqual([
+    { id: "g3", name: "주도주", symbols: ["086520"] },
+    { id: "g4", name: "후보", symbols: [] },
   ]);
-  expect(useSelectionStore.getState().toast?.text).toBe("관심종목 · 2차전지에 넣었습니다: 에코프로");
+  expect(useSelectionStore.getState().toast?.text).toBe("관심종목 · 주도주에 넣었습니다: 에코프로");
 });
 
 test("키 사용자 한도에 차면 빠른 추가를 막고 중립 안내 토스트를 보인다", () => {

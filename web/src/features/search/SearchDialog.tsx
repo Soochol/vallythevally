@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { compareRefusal } from "../../chart/settings";
 import { isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
-import { defaultPutGroup, WATCHLIST_TITLE } from "../../lib/watchlist";
+import { allWatchlistSymbols, defaultPutGroup, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import {
   chartWindows,
@@ -17,10 +17,10 @@ import {
 import { type SearchDialogState, useSelectionStore } from "../../stores/selection";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useActionKeys, useUiStore } from "../../stores/ui";
-import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { listById, useWatchlists } from "../../stores/watchlist";
 import { watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { putSymbolWithToast } from "../watch/groupActions";
-import { useWatchGroupLabels } from "../watch/useWatchGroupLabels";
+import { removeSymbolFromAllWatchlists } from "../watch/membershipActions";
 import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PutTargetPill } from "./PutTargetPill";
@@ -72,9 +72,11 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const close = useSelectionStore((s) => s.closeDialog);
   const cellId = useSelectionStore((s) => s.activeCell);
   const putTarget = useSelectionStore((s) => s.putTarget);
-  const watchlist = useWatchlist();
+  const lists = useWatchlists();
+  const allSymbols = useMemo(() => allWatchlistSymbols(lists), [lists]);
+  const allSymbolCodes = useMemo(() => [...allSymbols], [allSymbols]);
   const watchCap = useWatchlistSymbolCap();
-  const watch = useSymbolInfos(watchlist.symbols);
+  const watch = useSymbolInfos(allSymbolCodes);
   const recent = useSymbolInfos(useUiStore((s) => s.prefs.recentSymbols));
   const surface = useWorkspaceSurface();
   const registered = useSyncExternalStore(subscribeSearchCommands, searchCommandsSnapshot);
@@ -100,12 +102,11 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
     inputRef.current?.focus();
   }, []);
   const pillRef = useRef<HTMLButtonElement>(null);
-  const rememberedGroupId = variant.purpose === "watch" && putTarget?.listId === watchlist.id ? putTarget.groupId : null;
-  const resolvedGroupId = defaultPutGroup(watchlist, rememberedGroupId);
-  const putGroup = watchlist.groups.find((g) => g.id === resolvedGroupId) ?? watchlist.groups[0]!;
-  const labelOfPutGroup = useWatchGroupLabels(watchlist);
-  const putAbove = variant.purpose === "watch" && putTarget?.groupId === putGroup.id ? putTarget : null;
-  const putName = labelOfPutGroup(putGroup);
+  const targetList = (putTarget ? listById(lists, putTarget.listId) : undefined) ?? lists[0]!;
+  const hasAbove = variant.purpose === "watch" && putTarget !== null && putTarget.listId === targetList.id && putTarget.above !== undefined;
+  const resolvedGroupId = defaultPutGroup(targetList, hasAbove ? putTarget.groupId : null);
+  const putGroup = targetList.groups.find((g) => g.id === resolvedGroupId) ?? targetList.groups[0]!;
+  const putAbove = hasAbove && putTarget.groupId === putGroup.id ? putTarget : null;
   const mode = tapeTarget !== null ? ({ kind: "symbols", query: normalizeQuery(input) } as const) : searchMode(input);
   const query = mode.query;
   const filters = SEARCH_FILTERS[market];
@@ -136,12 +137,11 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   }, [activeIndex, ids, contents]);
 
   const put = (info: SymbolInfo) => {
-    putSymbolWithToast(watchlist, info, putGroup.id, putAbove?.before, putAbove?.above);
+    putSymbolWithToast(targetList, info, putGroup.id, putAbove?.before, putAbove?.above);
   };
   const toggleOrAdd = (info: SymbolInfo, toggle: boolean) => {
-    if (toggle && watchlist.symbols.includes(info.code)) {
-      useWatchlistStore.getState().remove(watchlist.id, info.code);
-      useSelectionStore.getState().showToast(`관심종목에서 뺐습니다: ${info.name}`);
+    if (toggle && allSymbols.has(info.code)) {
+      removeSymbolFromAllWatchlists(info.code, info.name);
     } else put(info);
   };
   const chooseSymbol = (info: SymbolInfo, action: "open" | "watch" | "toggleWatch" | "compare" | "page" | "tape-cell") => {
@@ -260,9 +260,9 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
           </button>
         </div>
       )}
-      {variant.purpose === "watch" && watchCap !== null && watchlist.symbols.length >= watchCap && (
+      {variant.purpose === "watch" && watchCap !== null && allSymbols.size >= watchCap && (
         <div role="status" data-testid="search-watch-cap-notice" className="flex-none bg-[var(--warning-soft)] px-4 py-1 text-xs text-warning">
-          {watchlist.symbols.length > watchCap ? watchlistOverCapNotice(watchCap) : watchlistAtCapNotice(watchCap)}
+          {allSymbols.size > watchCap ? watchlistOverCapNotice(watchCap) : watchlistAtCapNotice(watchCap)}
         </div>
       )}
       <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-accent phone-land:py-1">
@@ -292,13 +292,13 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
               onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
               className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)] phone:min-h-[44px]`}>
               {row.kind === "symbol" ? <>
-                <WatchStar included={watchlist.symbols.includes(row.info.code)} disabled={!selectable} addName={putName} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
+                <WatchStar included={allSymbols.has(row.info.code)} disabled={!selectable} addName={targetList.name} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
                 <span><CompanyMark code={row.info.code} name={row.info.name} size="result" /></span>
                 <span className="flex min-w-0 items-baseline gap-2 phone:flex-wrap phone:gap-y-0">
                   <span className="min-w-0 truncate phone:basis-full"><Marked text={row.info.name} query={query} strong /></span>
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
                   {tapeTarget !== null && <TapeHeldCells windowId={tapeTarget.windowId} code={row.info.code} />}
-                  {variant.purpose === "watch" && putGroup.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putName}에 있음</span>}
+                  {variant.purpose === "watch" && targetList.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {targetList.name}에 있음</span>}
                 </span>
                 <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s bg-raised px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
                 <QuoteCells quote={bySymbol.get(row.info.code)} />
@@ -322,7 +322,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
       </div>}
       {tapeTarget !== null ? <TapeCellSearchFooter target={tapeTarget} hints={(filled) => <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{filled ? "바꾸기" : "넣고 다음 빈 칸"}</Hint><Hint keys={["Esc"]}>닫기</Hint></>} onRetarget={(index) => { useSelectionStore.getState().setTapeCellSearchTarget(index); inputRef.current?.focus(); }} />
       : variant.purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
-        <PutTargetPill list={watchlist} group={putGroup} above={putAbove?.above} labelOf={labelOfPutGroup} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
+        <PutTargetPill list={targetList} above={putAbove?.above} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
         <span className="flex-1" />
         <div role="group" aria-label="키 안내" className="flex items-center gap-3 phone:hidden">{hints}</div>
       </div> : <div role="group" aria-label="키 안내" className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:hidden">{hints}</div>}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { displayOrder } from "../../lib/watchlist";
 import { quoteBook } from "../../stores/realtime";
-import { useWatchlist } from "../../stores/watchlist";
+import { useWatchlists } from "../../stores/watchlist";
 import { type WatchMicroEntry, watchMicroBook } from "../../stores/watchMicro";
 import { capFlowSymbols } from "./flowModel";
 
@@ -43,8 +43,8 @@ export function useWatchlistFlowData(options: {
   readonly leaseQuotes: boolean;
 }): WatchlistFlowData {
   const { live, leaseQuotes } = options;
-  const watchlist = useWatchlist();
-  const ordered = useMemo(() => displayOrder(watchlist), [watchlist]);
+  const lists = useWatchlists();
+  const ordered = useMemo(() => [...new Set(lists.flatMap((list) => displayOrder(list)))], [lists]);
   const symbols = useMemo(() => capFlowSymbols(ordered), [ordered]);
 
   const [maps, setMaps] = useState<WatchlistFlowMaps>(() => snapshotFlowMaps(symbols, leaseQuotes));

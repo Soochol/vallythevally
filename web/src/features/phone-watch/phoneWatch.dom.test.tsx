@@ -84,7 +84,7 @@ beforeEach(() => {
   phoneSparklineBook.clear();
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useSelectionStore.setState({ dialog: null });
-  usePhoneShellStore.setState({ density: "normal", symbol: "005930" });
+  usePhoneShellStore.setState({ density: "normal", symbol: "005930", watchListId: null });
 });
 
 resetDomAfterEach();
@@ -194,5 +194,42 @@ describe("PhoneWatchScreen DOM", () => {
 
     const symbols = useWatchlistStore.getState().lists[0]!.symbols;
     expect(symbols).toEqual(["005930", "000660"]);
+  });
+
+  it("머리 목록 선택기로 활성 목록을 바꾸면 해당 목록 종목만 보이고 watchListId가 유지된다", () => {
+    const { container } = renderWatch(["005930"]);
+    act(() => {
+      useWatchlistStore.setState({
+        lists: [
+          {
+            id: FIRST_WATCHLIST_ID,
+            name: "기본",
+            symbols: ["005930"],
+            groups: [{ id: FIRST_WATCH_GROUP_ID, name: "", symbols: ["005930"] }],
+          },
+          {
+            id: "list-swing",
+            name: "스윙",
+            symbols: ["000660"],
+            groups: [{ id: "group-swing", name: "", symbols: ["000660"] }],
+          },
+        ],
+        revision: 2,
+        loadedRevision: 2,
+      });
+    });
+
+    expect(container.querySelector("li[data-code='005930']")).not.toBeNull();
+    expect(container.querySelector("li[data-code='000660']")).toBeNull();
+
+    const trigger = container.querySelector<HTMLButtonElement>("[data-phone-watch-list-picker]")!;
+    expect(trigger.textContent).toContain("기본");
+    fireEvent.click(trigger);
+
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^스윙/ }));
+    expect(usePhoneShellStore.getState().watchListId).toBe("list-swing");
+    expect(container.querySelector("li[data-code='005930']")).toBeNull();
+    expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
+    expect(trigger.textContent).toContain("스윙");
   });
 });

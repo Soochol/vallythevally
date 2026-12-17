@@ -9,6 +9,7 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { chartWindow, DEFAULT_LAYOUT, isWindowLocked, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
+import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { SearchDialog } from "./SearchDialog";
@@ -338,6 +339,52 @@ describe("SearchDialog", () => {
     expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("005930");
     expect(state.groupSymbols.a).toBe("005930");
     expect(useSelectionStore.getState().toast?.text).toBe("종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.");
+    client.clear();
+  });
+
+  it("watch 목적 검색은 넣을 곳에 목록 이름만 보이고 메모 묶음은 숨기며 above 삽입 위치를 유지한다", async () => {
+    useWatchlistStore.getState().load(
+      [
+        {
+          id: "l1",
+          name: "기본",
+          symbols: ["005930"],
+          groups: [
+            { id: "g1", name: "반도체", symbols: ["005930"] },
+            { id: "g2", name: "숨길메모", symbols: [] },
+          ],
+        },
+        {
+          id: "l2",
+          name: "스윙",
+          symbols: ["035420"],
+          groups: [{ id: "g3", name: "단타메모", symbols: ["035420"] }],
+        },
+      ],
+      1,
+    );
+    useSelectionStore.getState().openSearch("watch", { listId: "l1", groupId: "g1", before: "005930", above: "삼성전자" });
+
+    const { client } = renderWithProviders(<SearchDialog />);
+    const pill = screen.getByRole("button", { name: "넣을 곳: 기본 · 삼성전자 위" });
+    fireEvent.click(pill);
+
+    expect(screen.getByRole("menuitemradio", { name: /^기본/ })).toBeTruthy();
+    expect(screen.getByRole("menuitemradio", { name: /^스윙/ })).toBeTruthy();
+    expect(screen.queryByText("반도체")).toBeNull();
+    expect(screen.queryByText("숨길메모")).toBeNull();
+    expect(screen.queryByText("단타메모")).toBeNull();
+
+    fireEvent.keyDown(screen.getByRole("menu", { name: "넣을 곳" }), { key: "Escape" });
+
+    const input = screen.getByRole("combobox", { name: "종목 검색" });
+    fireEvent.change(input, { target: { value: "000660" } });
+    await waitFor(() => {
+      const option = screen.getByRole("option", { name: /000660/ });
+      expect(option.getAttribute("aria-disabled")).toBe("false");
+    });
+    fireEvent.click(screen.getByRole("option", { name: /000660/ }));
+    expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["000660", "005930"]);
     client.clear();
   });
 });

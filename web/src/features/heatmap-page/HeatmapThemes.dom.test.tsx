@@ -482,3 +482,35 @@ test("히트맵 페이지는 heatmap tier로 종목을 lease하고 확대 시 �
     leaseSpy.mockRestore();
   }
 });
+
+test("관심종목 가져오기는 모든 목록의 그룹을 모으고 겹치는 이름은 목록 이름으로 구분한다", async () => {
+  const env = setupHeatmap({ revision: 10, themes: [] });
+  useWatchlistStore.getState().load(
+    [
+      {
+        id: "l1",
+        name: "기본",
+        symbols: ["005930"],
+        groups: [{ id: "g1", name: "반도체", symbols: ["005930"] }],
+      },
+      {
+        id: "l2",
+        name: "스윙",
+        symbols: ["000660", "035420"],
+        groups: [
+          { id: "g2", name: "반도체", symbols: ["000660"] },
+          { id: "g3", name: "플랫폼", symbols: ["035420"] },
+        ],
+      },
+    ],
+    2,
+  );
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  fireEvent.click(await screen.findByRole("button", { name: "관심종목에서 가져오기" }));
+  const panel = screen.getByRole("group", { name: "관심종목에서 가져오기" });
+  fireEvent.click(within(panel).getByRole("button", { name: /^모두/ }));
+  await waitFor(() => {
+    expect(env.getDoc().themes.map((theme) => theme.name)).toEqual(["기본 · 반도체", "스윙 · 반도체", "플랫폼"]);
+  });
+  client.clear();
+});

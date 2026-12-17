@@ -5,7 +5,7 @@ import { ApiRequestError } from "../../api/http";
 import { addSymbolToTheme, MAX_THEME_SYMBOLS, removeSymbolFromTheme, type SymbolOutcome } from "../../lib/heatmapThemes";
 import { defaultPutGroup, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
-import { useWatchlistStore, watchlistOf } from "../../stores/watchlist";
+import { listById, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 
 export interface ThemeChoice {
@@ -81,9 +81,10 @@ export async function removeSymbolFromThemeNow(client: QueryClient, theme: Theme
 }
 
 export function addToWatchlist(code: SymbolCode, symbolName: string): void {
-  const watchlist = watchlistOf(useWatchlistStore.getState().lists);
+  const lists = useWatchlistStore.getState().lists;
   const putTarget = useSelectionStore.getState().putTarget;
-  const groupId = defaultPutGroup(watchlist, putTarget?.listId === watchlist.id ? putTarget.groupId : null);
+  const watchlist = (putTarget ? listById(lists, putTarget.listId) : undefined) ?? lists[0]!;
+  const groupId = defaultPutGroup(watchlist, null);
   const targetGroup = watchlist.groups.find((group) => group.id === groupId) ?? watchlist.groups[0]!;
   const targetLabel = targetGroup.name === "" ? WATCHLIST_TITLE : `${WATCHLIST_TITLE} · ${targetGroup.name}`;
   const { outcome, cap } = useWatchlistStore.getState().put(watchlist.id, code, targetGroup.id);

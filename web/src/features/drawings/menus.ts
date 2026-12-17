@@ -17,7 +17,7 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { type TickReplayStart, useReplayStore } from "../../stores/replay";
 import { currentActionKeys, useUiStore } from "../../stores/ui";
-import { useWatchlistStore, watchlistOf } from "../../stores/watchlist";
+import { useWatchlistStore } from "../../stores/watchlist";
 import { kstDateOf } from "../book-replay/replay";
 import { controllerFor } from "../grid/controllers";
 import { DRAWING_ICONS, Icon } from "../../ui/icons";
@@ -143,7 +143,7 @@ function chartItems(
   const watchAction: MenuItem = {
     kind: "action",
     label: "관심종목에 넣기",
-    hint: symbolMembershipHint(watchlistOf(useWatchlistStore.getState().lists), view.symbol),
+    hint: symbolMembershipHint(useWatchlistStore.getState().lists, view.symbol),
     keepOpen: true,
     onSelect: onOpenWatchPicker,
   };
