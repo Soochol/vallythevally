@@ -50,11 +50,20 @@ function suppressFollowingDblClick(): void {
     event.stopImmediatePropagation();
     event.preventDefault();
   };
+  let sawPointerDown = false;
+  const markPointerDown = (event: PointerEvent) => {
+    if (event.button === 0) sawPointerDown = true;
+  };
   const releaseOnFreshDown = (event: MouseEvent) => {
     if (event.detail <= 1) clear();
   };
+  const releaseOnFreshClick = (event: MouseEvent) => {
+    if (sawPointerDown && event.button === 0 && event.detail === 1) clear();
+  };
   window.addEventListener("dblclick", block, { capture: true, signal: guard.signal });
+  window.addEventListener("pointerdown", markPointerDown, { capture: true, signal: guard.signal });
   window.addEventListener("mousedown", releaseOnFreshDown, { capture: true, signal: guard.signal });
+  window.addEventListener("click", releaseOnFreshClick, { capture: true, signal: guard.signal });
   window.addEventListener("blur", clear, { signal: guard.signal });
   window.addEventListener("pagehide", clear, { signal: guard.signal });
 }

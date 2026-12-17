@@ -411,6 +411,10 @@ describe("mountLayer 후속 dblclick 억제", () => {
     return new MouseEvent(type, { bubbles: true, cancelable: true, detail });
   }
 
+  function pointerDown(button = 0) {
+    return new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button });
+  }
+
   it("내부 클릭 뒤 언마운트하면 아래 요소의 dblclick과 detail >= 2 연타를 막는다", () => {
     const { item, underneath, onDblClick, unmount } = mountTestLayer();
     item.dispatchEvent(mouse("mousedown", 1));
@@ -514,5 +518,57 @@ describe("mountLayer 후속 dblclick 억제", () => {
     first.underneath.dispatchEvent(mouse("dblclick", 2));
 
     expect(first.onDblClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("mousedown 없이 주 버튼 pointerdown과 detail 1 click이 이어지면 가드가 해제되어 dblclick이 전달된다", () => {
+    const { item, underneath, onDblClick, unmount } = mountTestLayer();
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+    unmount();
+
+    underneath.dispatchEvent(pointerDown(0));
+    underneath.dispatchEvent(mouse("click", 1));
+    underneath.dispatchEvent(pointerDown(0));
+    underneath.dispatchEvent(mouse("click", 2));
+    const dblClick = mouse("dblclick", 2);
+    underneath.dispatchEvent(dblClick);
+
+    expect(onDblClick).toHaveBeenCalledTimes(1);
+    expect(dblClick.defaultPrevented).toBe(false);
+  });
+
+  it("mousedown 없이 pointerdown 뒤 detail >= 2 click이 들어오면 가드를 유지한다", () => {
+    const { item, underneath, onDblClick, unmount } = mountTestLayer();
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+    unmount();
+
+    underneath.dispatchEvent(pointerDown(0));
+    underneath.dispatchEvent(mouse("click", 2));
+    const second = mouse("dblclick", 2);
+    underneath.dispatchEvent(second);
+    underneath.dispatchEvent(pointerDown(0));
+    underneath.dispatchEvent(mouse("click", 3));
+    const third = mouse("dblclick", 3);
+    underneath.dispatchEvent(third);
+
+    expect(onDblClick).not.toHaveBeenCalled();
+    expect(second.defaultPrevented).toBe(true);
+    expect(third.defaultPrevented).toBe(true);
+  });
+
+  it("pointerdown 없이 뒤따른 detail 1 click은 가드를 해제하지 않는다", () => {
+    const { item, underneath, onDblClick, unmount } = mountTestLayer();
+    item.dispatchEvent(mouse("mousedown", 1));
+    unmount();
+
+    underneath.dispatchEvent(mouse("click", 1));
+    underneath.dispatchEvent(pointerDown(0));
+    underneath.dispatchEvent(mouse("click", 2));
+    const second = mouse("dblclick", 2);
+    underneath.dispatchEvent(second);
+
+    expect(onDblClick).not.toHaveBeenCalled();
+    expect(second.defaultPrevented).toBe(true);
   });
 });
