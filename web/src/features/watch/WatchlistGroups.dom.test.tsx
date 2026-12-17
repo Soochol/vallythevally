@@ -91,7 +91,7 @@ test("두 자리에 있는 종목은 여기서만 빼거나 모든 자리에서 
 });
 
 
-test("넣을 곳 알약은 메모가 없으면 관심종목을 보이고 있으면 첫 메모를 기본으로 고른다", async () => {
+test("넣을 곳 알약은 메모와 상관없이 대상 목록 이름을 보인다", async () => {
   seedWatchlist({
     id: "L",
     name: "기본",
@@ -100,13 +100,13 @@ test("넣을 곳 알약은 메모가 없으면 관심종목을 보이고 있으�
   });
   useSelectionStore.getState().openSearch("watch", { listId: "L", groupId: "g1" });
   renderWithProviders(<SearchDialog />);
-  expect(screen.getByRole("button", { name: "넣을 곳: 관심종목" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "넣을 곳: 기본" })).toBeTruthy();
 
   act(() => {
     useSelectionStore.setState({ putTarget: null });
     seedWatchlist({
       id: "L",
-      name: "기본",
+      name: "주도주",
       symbols: ["005930"],
       groups: [
         { id: "g1", name: "반도체", symbols: ["005930"] },
@@ -115,7 +115,7 @@ test("넣을 곳 알약은 메모가 없으면 관심종목을 보이고 있으�
     });
     useSelectionStore.getState().openSearch("watch");
   });
-  expect(screen.getByRole("button", { name: "넣을 곳: 반도체" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "넣을 곳: 주도주" })).toBeTruthy();
 });
 
 test("키 수가 줄어 기존 관심종목이 한도를 넘으면 종목을 지우지 않고 한도 표시와 안내를 보인다", async () => {

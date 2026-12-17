@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import { useServerModeStore } from "../api/serverMode";
-import { assertGrouped, DEFAULT_WATCHLISTS, deleteGroup, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
+import { assertGrouped, createList, DEFAULT_WATCHLISTS, deleteGroup, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
 import { THEME_WATCH_PACKS } from "../lib/watchPacks";
 import { useKeyPresenceStore } from "./keyPresence";
 import { useWatchlistStore, type WatchlistRemoval } from "./watchlist";
@@ -424,4 +424,25 @@ test("키 없는 공개 모드와 로컬 모드는 키당 상한이 없다", () 
   useServerModeStore.setState({ kind: "local", marketClosedToday: null });
   expect(useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, codes250)).toEqual({ added: 250, blocked: 0, cap: null });
   expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
+});
+
+test("공개 모드 키 상한은 여러 목록의 종목 합집합으로 계산하고 editListsWithUndo는 전체 스냅샷을 검증해 복원한다", () => {
+  setPublicKeys(1);
+  const codes150 = Array.from({ length: 150 }, (_, i) => String(i + 1).padStart(6, "0"));
+  const s = useWatchlistStore.getState();
+  s.load([
+    { id: "L1", name: "하나", symbols: codes150, groups: [{ id: "g1", name: "", symbols: codes150 }] },
+    { id: "L2", name: "둘", symbols: [], groups: [{ id: "g2", name: "", symbols: [] }] },
+  ]);
+  expect(s.put("L2", "999999", "g2").outcome).toBe("limit");
+  expect(s.put("L2", codes150[0]!, "g2").outcome).toBe("added");
+  expect(s.addAll("L2", [codes150[1]!, "999998"])).toEqual({ added: 1, blocked: 1, cap: 150 });
+
+  const undo = s.editListsWithUndo((lists) => createList(lists, "L3", "셋", "g3"))!;
+  expect(useWatchlistStore.getState().lists).toHaveLength(3);
+  expect(undo.restore(useWatchlistStore.getState().lists.slice(0, 2))).toBeNull();
+  expect(undo.restore(useWatchlistStore.getState().lists.slice(0, 2), true)).toHaveLength(2);
+  commit(undo);
+  expect(useWatchlistStore.getState().lists).toHaveLength(2);
+  expect(undo.available()).toBe(false);
 });

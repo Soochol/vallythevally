@@ -294,7 +294,7 @@ pub fn status_of(code: api::ApiErrorCode) -> StatusCode {
         Forbidden => StatusCode::FORBIDDEN,
         SignedOut => StatusCode::UNAUTHORIZED,
         CollectorUnavailable => StatusCode::SERVICE_UNAVAILABLE,
-        Conflict | StaleRevision | ScreenerNotReady => StatusCode::CONFLICT,
+        Conflict | StaleRevision | StaleClient | ScreenerNotReady => StatusCode::CONFLICT,
         PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
         RateLimited => StatusCode::TOO_MANY_REQUESTS,
@@ -1420,13 +1420,36 @@ mod tests {
         assert_eq!((s, code(&v)), (StatusCode::BAD_REQUEST, "bad_request"), "그룹 id는 목록 사이에서도 겹치지 않는다");
         assert_eq!(json(&f.app, "/api/watchlists").await, (StatusCode::OK, grouped), "거절한 PUT은 그룹을 바꾸지 않는다");
         let most: Vec<Value> = many[..setup::MAX_STORED_WATCH_GROUPS].to_vec();
-        assert_eq!(put(&f.app, "/api/watchlists", &json!({"lists": [{"id": "A", "name": "기본", "symbols": [], "groups": most}], "revision": 3})).await.0, StatusCode::OK, "여러 목록을 하나로 합친 그룹 수까지 받는다");
+        assert_eq!(put(&f.app, "/api/watchlists", &json!({"lists": [{"id": "A", "name": "기본", "symbols": [], "groups": most}], "revision": 3, "version": 3})).await.0, StatusCode::OK, "여러 목록을 하나로 합친 그룹 수까지 받는다");
         let groups: Vec<Value> = (0..48).map(|i| group(&format!("G{i}"), &format!("그룹 {i}"), json!(["0158S0", "005930"]))).collect();
         let overlap = json!({"lists": [{"id": "A", "name": "히트맵", "symbols": ["0158S0", "005930"], "groups": groups}], "revision": 4});
         assert_eq!(put(&f.app, "/api/watchlists", &overlap).await, (StatusCode::OK, overlap.clone()));
         assert_eq!(json(&f.app, "/api/watchlists").await, (StatusCode::OK, overlap));
         let response = f.app.clone().oneshot(Request::builder().uri("/api/watchlists").body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.headers()["x-vally-watchlists-version"], "2");
+    }
+
+    #[tokio::test]
+    async fn legacy_web_cannot_merge_multiple_watchlists_into_one() {
+        let f = live_fixture(true).await;
+        let two = json!({"lists": [
+            {"id": "A", "name": "기본", "symbols": ["005930"], "groups": []},
+            {"id": "B", "name": "반도체", "symbols": ["000660"], "groups": []},
+        ], "revision": 1, "version": 3});
+        assert_eq!(put(&f.app, "/api/watchlists", &two).await, (StatusCode::OK, two.clone()));
+
+        let legacy_one = json!({"lists": [
+            {"id": "A", "name": "기본", "symbols": ["005930", "000660"], "groups": []},
+        ], "revision": 2});
+        let (status, err) = put(&f.app, "/api/watchlists", &legacy_one).await;
+        assert_eq!((status, code(&err)), (StatusCode::CONFLICT, "stale_client"), "{err}");
+        assert_eq!(json(&f.app, "/api/watchlists").await, (StatusCode::OK, two));
+
+        let next_one = json!({"lists": [
+            {"id": "A", "name": "기본", "symbols": ["005930"], "groups": []},
+        ], "revision": 2, "version": 3});
+        assert_eq!(put(&f.app, "/api/watchlists", &next_one).await, (StatusCode::OK, next_one.clone()));
+        assert_eq!(json(&f.app, "/api/watchlists").await, (StatusCode::OK, next_one));
     }
 
     #[tokio::test]
@@ -1725,6 +1748,7 @@ mod tests {
             (KiwoomAuthFailed, 502),
             (Conflict, 409),
             (StaleRevision, 409),
+            (StaleClient, 409),
             (ScreenerNotReady, 409),
             (PayloadTooLarge, 413),
             (MethodNotAllowed, 405),

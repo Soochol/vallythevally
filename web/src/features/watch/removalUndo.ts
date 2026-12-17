@@ -7,7 +7,11 @@ import { useWatchlistStore } from "../../stores/watchlist";
 
 const CONFLICT = "다른 곳에서 바뀌어 되돌리지 못했습니다";
 
-export function removalUndo(action: WatchlistRemoval | null): ToastUndo | null {
+export interface RemovalUndoOptions {
+  readonly onRestore?: () => void;
+}
+
+export function removalUndo(action: WatchlistRemoval | null, options?: RemovalUndoOptions): ToastUndo | null {
   if (!action) return null;
   let used = false;
   const available = () => !used && action.available();
@@ -23,7 +27,10 @@ export function removalUndo(action: WatchlistRemoval | null): ToastUndo | null {
         },
         still: action.available,
       }).then(
-        (outcome) => { if (outcome === "conflict") useSelectionStore.getState().showToast(CONFLICT); },
+        (outcome) => {
+          if (outcome === "committed") options?.onRestore?.();
+          else if (outcome === "conflict") useSelectionStore.getState().showToast(CONFLICT);
+        },
         () => useSelectionStore.getState().showToast("관심종목을 확인하지 못해 되돌리지 않았습니다. 다시 불러와 주세요"),
       );
     },

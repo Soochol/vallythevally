@@ -16,6 +16,7 @@ interface PersistedPhoneState {
   readonly period: Period;
   readonly lastMinute: MinutePeriod;
   readonly density: PhoneDensity;
+  readonly watchListId: string | null;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -70,7 +71,8 @@ function readPersistedState(): PersistedPhoneState {
       ? record.lastMinute
       : DEFAULT_LAST_MINUTE;
   const density = isPhoneDensity(record.density) ? record.density : "normal";
-  return { symbol, period, lastMinute, density };
+  const watchListId = typeof record.watchListId === "string" && record.watchListId.trim() !== "" ? record.watchListId : null;
+  return { symbol, period, lastMinute, density, watchListId };
 }
 
 export interface PhoneShellState extends PersistedPhoneState {
@@ -81,6 +83,7 @@ export interface PhoneShellState extends PersistedPhoneState {
   setPeriod(period: Period): void;
   setLastMinute(period: MinutePeriod): void;
   setDensity(density: PhoneDensity): void;
+  setWatchListId(id: string | null): void;
   setStockContext(context: PhoneStockContext | null): void;
   setLastTab(tab: PhoneShellTab): void;
   setScreenerOpen(open: boolean): void;
@@ -116,6 +119,12 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
   setDensity: (density) => {
     set({ density });
     patchPhoneStateRecord({ density });
+  },
+  setWatchListId: (id) => {
+    const watchListId = id !== null && id.trim() !== "" ? id : null;
+    if (get().watchListId === watchListId) return;
+    set({ watchListId });
+    patchPhoneStateRecord({ watchListId });
   },
   setStockContext: (stockContext) => set({ stockContext }),
   setLastTab: (lastTab) => set({ lastTab }),

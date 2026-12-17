@@ -5,9 +5,10 @@ import { defaultPutGroup } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useUiStore } from "../../stores/ui";
-import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { listById, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
+import { usePhoneShellStore } from "../phone-shell";
 import { getPhoneChart } from "../surface/surfacePort";
 import { ClockIcon, StarIcon, TargetIcon } from "../../ui/icons";
 import { putSymbolWithToast } from "../watch/groupActions";
@@ -25,7 +26,9 @@ export function StockActionBar({
   alertLineCount,
   onOpenPriceAlert,
 }: StockActionBarProps) {
-  const activeList = useWatchlist();
+  const lists = useWatchlists();
+  const watchListId = usePhoneShellStore((s) => s.watchListId);
+  const activeList = (watchListId !== null ? listById(lists, watchListId) : undefined) ?? lists[0]!;
   const inWatchlist = activeList.symbols.includes(symbol);
   const isIndex = isIndexCode(symbol);
   const replayMode = usePhoneReplayToolbarMode();

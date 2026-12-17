@@ -7,10 +7,11 @@ import { MAX_COMPARE, PERIOD_PROFILE_LABEL, periodProfileOf } from "../../chart/
 import type { WindowId } from "../../layout/kinds";
 import { readChartBackgroundHex } from "../../chart/theme";
 import { symbolSub } from "../../lib/symbol";
+import { allWatchlistSymbols } from "../../lib/watchlist";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import type { AddSection } from "../../stores/selection";
-import { useWatchlist } from "../../stores/watchlist";
+import { useWatchlists } from "../../stores/watchlist";
 import { applyPeriodSettingsToAllWithUndo } from "../chart-settings/applyAll";
 import { ChevronRightIcon, CloseIcon } from "../../ui/icons";
 import { addButton } from "../indicator-dialog/compareForm";
@@ -59,7 +60,9 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   const comparing = section === "compare";
   const query = normalizeQuery(input);
   const search = useSymbolSearch(comparing ? query : "");
-  const watch = useSymbolInfos(useWatchlist().symbols);
+  const watchlists = useWatchlists();
+  const watchCodes = useMemo(() => [...allWatchlistSymbols(watchlists)], [watchlists]);
+  const watch = useSymbolInfos(watchCodes);
   const compared = useSymbolInfos(settings.compare);
   const symbols = searchList(query, { watch, recent: [] }, search.data);
 

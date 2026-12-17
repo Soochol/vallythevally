@@ -34,6 +34,9 @@ impl From<StoreError> for ApiFailure {
             StoreError::Stale(stored) => {
                 ApiFailure::new(ApiErrorCode::StaleRevision, format!("더 새 편집(revision {})이 이미 저장돼 있습니다", stored.0))
             }
+            StoreError::LegacyWatchlistMerge => {
+                ApiFailure::new(ApiErrorCode::StaleClient, "옛 화면에서 여러 관심종목 목록을 하나로 합칠 수 없습니다. 새로 고침해 주세요")
+            }
             StoreError::Db(e) => {
                 tracing::error!(error = %e, "사용자 자료 DB 오류");
                 ApiFailure::new(ApiErrorCode::Internal, "사용자 자료를 읽거나 쓰지 못했습니다")

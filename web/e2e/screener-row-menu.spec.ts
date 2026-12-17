@@ -22,7 +22,14 @@ test.beforeEach(async ({ scenario, screener, page }) => {
     windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
   });
   scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "base", name: "기본", symbols: [first!.symbol], groups: [{ id: "g1", name: "선도", symbols: [first!.symbol] }, { id: "g2", name: "관찰", symbols: [] }] }] });
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    version: 3,
+    lists: [
+      { id: "lead", name: "선도", symbols: [first!.symbol], groups: [{ id: "g1", name: "선도메모", symbols: [first!.symbol] }] },
+      { id: "watch", name: "관찰", symbols: [], groups: [{ id: "g2", name: "관찰메모", symbols: [] }] },
+    ],
+  });
   screener.showResult(result);
   await page.goto("/");
   await openScreener(page);
@@ -34,7 +41,7 @@ test.beforeEach(async ({ scenario, screener, page }) => {
 
 const openMenu = (page: Page, code: string) => rowOf(page, code).getByRole("button").click({ button: "right" });
 
-test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 관심종목에 넣기는 그룹 체크리스트 피커로 바뀐다", async ({ scenario, page }) => {
+test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 관심종목에 넣기는 목록 체크리스트 피커로 바뀐다", async ({ scenario, page }) => {
   const label = await cell(page).getAttribute("aria-label");
   await openMenu(page, second!.symbol);
   await expect(menu(page)).toBeVisible();
@@ -46,17 +53,33 @@ test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바
   await expect(menu(page)).toHaveCount(0);
 
   await openMenu(page, first!.symbol);
-  await menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ }).click();
+  const putItem = menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ });
+  await expect(putItem).toContainText("선도 ▸");
+  await putItem.click();
   await expect(menu(page)).toHaveCount(0);
   await expect(listMenu(page)).toBeVisible();
+  await expect(listMenu(page).getByRole("menuitemcheckbox")).toHaveCount(2);
   await expect(listMenu(page).getByRole("menuitemcheckbox", { name: /^선도/ })).toHaveAttribute("aria-checked", "true");
+  await expect(listMenu(page).getByText("선도메모")).toHaveCount(0);
+  await expect(listMenu(page).getByText("관찰메모")).toHaveCount(0);
   await expect(listMenu(page).getByText("그룹 없음")).toHaveCount(0);
   await listMenu(page).getByRole("menuitemcheckbox", { name: /^관찰/ }).click();
   await expect(listMenu(page)).toBeVisible();
   await expect(toast(page)).toContainText(`${first!.name} · 관찰에 넣었습니다`);
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
     ["선도", [first!.symbol]],
     ["관찰", [first!.symbol]],
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(listMenu(page)).toHaveCount(0);
+
+  await openMenu(page, first!.symbol);
+  await expect(menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ })).toContainText("선도 외 1 ▸");
+  await menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ }).click();
+  await listMenu(page).getByRole("menuitemcheckbox", { name: /^관찰/ }).click();
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
+    ["선도", [first!.symbol]],
+    ["관찰", []],
   ]);
   await page.keyboard.press("Escape");
   await expect(listMenu(page)).toHaveCount(0);

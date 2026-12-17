@@ -23,8 +23,10 @@ interface WatchCellProps {
   readonly onScreen: boolean;
   readonly needsMicro: boolean;
   readonly probe: RefObject<HTMLDivElement | null> | null;
+  readonly cellHead?: ReactNode;
   readonly head: ReactNode;
   readonly foot: ReactNode;
+  readonly body?: ReactNode;
   readonly register: (index: number, handle: WatchCellHandle | null) => void;
   readonly renderSection: (section: WatchSection, slice: WatchSectionSlice, head: MemoHead) => ReactNode;
   readonly cellProps: Pick<React.HTMLAttributes<HTMLElement>, "onDragOverCapture" | "onDropCapture" | "onDragLeave">;
@@ -32,7 +34,7 @@ interface WatchCellProps {
   readonly dropOver: boolean;
 }
 
-export function WatchCell({ index, framed, cols, listName, sections, editing, collapsed, onScreen, needsMicro, probe, head, foot, register, renderSection, cellProps, onScrollerDragLeave, dropOver }: WatchCellProps) {
+export function WatchCell({ index, framed, cols, listName, sections, editing, collapsed, onScreen, needsMicro, probe, cellHead, head, foot, body, register, renderSection, cellProps, onScrollerDragLeave, dropOver }: WatchCellProps) {
   const root = useRef<HTMLDivElement>(null);
   const ownScroller = useRef<HTMLDivElement>(null);
   const scroller = probe ?? ownScroller;
@@ -105,6 +107,7 @@ export function WatchCell({ index, framed, cols, listName, sections, editing, co
       className="watch-cell"
       {...cellProps}
     >
+      {cellHead}
       {head}
       <div
         ref={scroller}
@@ -116,10 +119,12 @@ export function WatchCell({ index, framed, cols, listName, sections, editing, co
         onScroll={measureViewport}
         onDragLeave={onScrollerDragLeave}
       >
-        <div className="flex min-h-full flex-col">
-          {sections.map((section, at) => renderSection(section, plan.slices[at]!, heads[at]!))}
-          {foot}
-        </div>
+        {body ?? (
+          <div className="flex min-h-full flex-col">
+            {sections.map((section, at) => renderSection(section, plan.slices[at]!, heads[at]!))}
+            {foot}
+          </div>
+        )}
       </div>
     </div>
   );

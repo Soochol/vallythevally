@@ -60,19 +60,13 @@ test("차트 우클릭은 헤더·커서 액션·시점·이미지 순서로 보
   await expect(chartMenu(page)).not.toContainText(/드로잉/);
 });
 
-test("활성 관심종목에 그룹이 2개 이상이면 차트 우클릭 관심종목에 넣기가 그룹 피커를 연다", async ({ scenario, page }) => {
+test("차트 우클릭 관심종목에 넣기가 목록 피커를 열고 메모 묶음은 보이지 않는다", async ({ scenario, page }) => {
   scenario.documents.saveWatchlists({
     revision: 100,
+    version: 3,
     lists: [
-      {
-        id: "base",
-        name: "기본",
-        symbols: ["000660"],
-        groups: [
-          { id: "g1", name: "반도체", symbols: ["000660"] },
-          { id: "g2", name: "AI", symbols: [] },
-        ],
-      },
+      { id: "L1", name: "반도체", symbols: ["000660"], groups: [{ id: "g1", name: "장비메모", symbols: ["000660"] }] },
+      { id: "L2", name: "AI", symbols: [], groups: [{ id: "g2", name: "모델메모", symbols: [] }] },
     ],
   });
   await open(page);
@@ -81,13 +75,15 @@ test("활성 관심종목에 그룹이 2개 이상이면 차트 우클릭 관심
   const picker = page.getByRole("menu", { name: /관심종목에 넣기$/ });
   await expect(picker).toBeVisible();
   await expect(picker.getByText("그룹 없음")).toHaveCount(0);
+  await expect(picker.getByText("장비메모")).toHaveCount(0);
+  await expect(picker.getByText("모델메모")).toHaveCount(0);
   await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
     ["반도체", ["000660"]],
     ["AI", ["005930"]],
   ]);
   await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
     ["반도체", ["000660"]],
     ["AI", []],
   ]);

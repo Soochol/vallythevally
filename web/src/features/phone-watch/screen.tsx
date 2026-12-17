@@ -2,13 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import { dropRow, type DropTarget, moveRowInCell, rowExists, rowKey, type RowStep, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
+import { allWatchlistSymbols, dropRow, type DropTarget, moveRowInCell, rowExists, rowKey, type RowStep, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
-import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { listById, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
@@ -42,7 +42,10 @@ import { LONG_PRESS_MOVE_PX, useLongPress } from "./useLongPress";
 
 export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const { active, liveActive, scrollRef, symbol, onOpenStock, onOpenSearch } = props;
-  const list = useWatchlist();
+  const lists = useWatchlists();
+  const watchListId = usePhoneShellStore((s) => s.watchListId);
+  const list = (watchListId !== null ? listById(lists, watchListId) : undefined) ?? lists[0]!;
+  const totalSymbolCount = useMemo(() => allWatchlistSymbols(lists).size, [lists]);
   const queryClient = useQueryClient();
   const density = usePhoneShellStore((s) => s.density);
   const rowHeight = PHONE_DENSITY_HEIGHT[density];
@@ -77,6 +80,17 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const menuFocusRef = useRef<HTMLElement | null>(null);
   const listRef = useRef(list);
   listRef.current = list;
+
+  useEffect(() => {
+    dragCleanupRef.current?.();
+    setEditing(false);
+    setEditingMemo(null);
+    setSpotMenu(null);
+    setSwipedRow(null);
+    setRowMenu(null);
+    setDragged(null);
+    setDropBeforeKey(null);
+  }, [list.id]);
 
   useEffect(() => {
     if (editing) setSwipedRow(null);
@@ -451,7 +465,10 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     >
       <PhoneWatchHeader
         list={list}
+        lists={lists}
+        totalSymbolCount={totalSymbolCount}
         editing={editing}
+        onSelectList={(id) => usePhoneShellStore.getState().setWatchListId(id)}
         onToggleEditing={() => {
           setViewMode("list");
           setEditing((prev) => {
@@ -472,7 +489,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
         onSortChange={setSort}
       />
 
-      {cap !== null && list.symbols.length > cap && (
+      {cap !== null && totalSymbolCount > cap && (
         <div role="status" data-testid="watchlist-over-cap" className="flex-none border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-1 text-xs text-warning">
           {watchlistOverCapNotice(cap)}
         </div>

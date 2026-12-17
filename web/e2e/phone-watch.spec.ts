@@ -271,3 +271,30 @@ test("화면이 숨겨진 뒤 5초가 지나면 관심종목 시세 구독이 0�
   });
   await pollSaved(() => latestWatch()?.length ?? 0).toBe(3);
 });
+
+test("휴대폰 관심종목 머리에서 목록을 바꾸면 해당 목록 종목만 보인다", async ({ page, scenario }) => {
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    version: 3,
+    lists: [
+      { id: "semi", name: "반도체", symbols: ["005930", "000660"], groups: [{ id: "g1", name: "", symbols: ["005930", "000660"] }] },
+      { id: "battery", name: "2차전지", symbols: ["086520", "035420"], groups: [{ id: "g2", name: "", symbols: ["086520", "035420"] }] },
+    ],
+  });
+
+  const watch = await openWatchTab(page);
+  const picker = watch.locator("[data-phone-watch-list-picker]");
+  await expect(picker).toContainText("반도체");
+  await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
+  await expect(watch.locator('li[data-code="000660"]')).toBeVisible();
+  await expect(watch.locator('li[data-code="086520"]')).toHaveCount(0);
+
+  await picker.click();
+  await page.getByRole("menu", { name: "목록 고르기" }).getByRole("menuitemradio", { name: /^2차전지/ }).click();
+  await expect(picker).toContainText("2차전지");
+  await expect(watch.locator('li[data-code="086520"]')).toBeVisible();
+  await expect(watch.locator('li[data-code="035420"]')).toBeVisible();
+  await expect(watch.locator('li[data-code="005930"]')).toHaveCount(0);
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
+});

@@ -1,8 +1,9 @@
 import type { Watchlist } from "../../api/generated/Watchlist";
+import { defaultPutGroup } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 
-export function openWatchSearch(list: Watchlist, shownGroups: readonly string[]): void {
-  const { putTarget, openSearch } = useSelectionStore.getState();
-  const remembered = putTarget !== null && shownGroups.includes(putTarget.groupId) ? putTarget.groupId : null;
-  openSearch("watch", { listId: list.id, groupId: remembered ?? shownGroups[0] ?? list.groups[0]!.id });
+export function openWatchSearch(list: Watchlist): void {
+  const groupId = defaultPutGroup(list) ?? list.groups[0]?.id;
+  if (groupId === undefined) return;
+  useSelectionStore.getState().openSearch("watch", { listId: list.id, groupId });
 }

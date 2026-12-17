@@ -18,6 +18,7 @@ const API_ERROR_CODES = [
   "conflict",
   "payload_too_large",
   "stale_revision",
+  "stale_client",
   "screener_not_ready",
   "method_not_allowed",
   "forbidden",

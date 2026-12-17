@@ -3,7 +3,7 @@ use sqlx::Row;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteRow;
 
-use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, TapeMatrixSettings, UiState, UnixSeconds, WatchGrid, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
+use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, TapeMatrixSettings, UiState, UnixSeconds, WatchGrid, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, is_legacy_watchlist_merge, parse_layout_feed};
 use crate::db::{AppDb, DbError};
 
 #[derive(Debug)]
@@ -11,6 +11,7 @@ pub enum StoreError {
     NotFound,
     Conflict(String),
     Stale(Revision),
+    LegacyWatchlistMerge,
     Db(DbError),
 }
 
@@ -76,21 +77,27 @@ pub(crate) async fn get_watchlists_in(tx: &mut SqliteConnection) -> Result<Watch
             .ok_or_else(|| corrupt("watch_group_items", &group_id))?;
         group.symbols.push(SymbolCode(item.get("symbol")));
     }
-    let revision: i64 = sqlx::query_scalar("SELECT revision FROM watchlist_revision WHERE singleton = 1").fetch_one(&mut *tx).await?;
-    Ok(Watchlists { lists, revision: Revision(revision) })
+    let meta = sqlx::query("SELECT revision, version FROM watchlist_revision WHERE singleton = 1").fetch_one(&mut *tx).await?;
+    let revision: i64 = meta.get("revision");
+    let version = meta.get::<Option<i64>, _>("version").and_then(|v| u8::try_from(v).ok());
+    Ok(Watchlists { lists, revision: Revision(revision), version })
 }
 
 pub async fn put_watchlists(db: &AppDb, all: &Watchlists) -> Result<(), StoreError> {
     let mut tx = db.begin_write().await?;
     let stored: Option<i64> = sqlx::query_scalar("SELECT revision FROM watchlist_revision WHERE singleton = 1").fetch_optional(&mut *tx).await?;
     check_newer(stored, all.revision)?;
+    let stored_lists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM watchlists").fetch_one(&mut *tx).await?;
+    if is_legacy_watchlist_merge(stored_lists as usize, all.lists.len(), all.version) {
+        return Err(StoreError::LegacyWatchlistMerge);
+    }
     store_watchlists(&mut tx, all).await?;
     tx.commit().await?;
     Ok(())
 }
 
 pub(crate) async fn store_watchlists(tx: &mut SqliteConnection, all: &Watchlists) -> Result<(), StoreError> {
-    sqlx::query("UPDATE watchlist_revision SET revision = ? WHERE singleton = 1").bind(all.revision.0).execute(&mut *tx).await?;
+    sqlx::query("UPDATE watchlist_revision SET revision = ?, version = ? WHERE singleton = 1").bind(all.revision.0).bind(all.version.map(i64::from)).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM watchlists").execute(&mut *tx).await?;
     for (list_position, list) in all.lists.iter().enumerate() {
         sqlx::query("INSERT INTO watchlists (id, name, position) VALUES (?, ?, ?)")
@@ -638,7 +645,7 @@ mod tests {
     }
 
     fn watch(lists: Vec<Watchlist>, revision: i64) -> Watchlists {
-        Watchlists { lists, revision: Revision(revision) }
+        Watchlists { lists, revision: Revision(revision), version: None }
     }
 
     fn window_id(id: &str) -> WindowId {
@@ -697,7 +704,7 @@ mod tests {
 
         let mut regrouped = list(FIRST_LIST_ID, "기본", &["005930", "000660"]);
         regrouped.groups = vec![group("G1", "반도체", &["005930", "000660"])];
-        let after = watch(vec![regrouped], 2);
+        let after = Watchlists { version: Some(crate::api::WATCHLISTS_CELL_LIST_VERSION), ..watch(vec![regrouped], 2) };
         put_watchlists(&db, &after).await.unwrap();
         assert_eq!(get_watchlists(&db).await.unwrap(), after, "지운 목록·그룹과 그 종목은 남지 않는다");
         let groups: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM watch_groups").fetch_one(db.read()).await.unwrap();
@@ -1832,7 +1839,7 @@ mod tests {
 
     fn watch_grid_window(id: &str, cols: u8, rows: u8, cells: &[&[&str]], hidden: &[&str]) -> LayoutWindow {
         let cells = cells.iter().map(|groups| groups.iter().map(|group| group.to_string()).collect()).collect();
-        LayoutWindow { id: window_id(id), link: None, content: WindowContent::Watchlist { list: Some("L1".into()), view: None, grid: Some(WatchGrid { cols, rows, cells, hidden: Some(hidden.iter().map(|group| group.to_string()).collect()) }) } }
+        LayoutWindow { id: window_id(id), link: None, content: WindowContent::Watchlist { list: Some("L1".into()), view: None, grid: Some(WatchGrid { cols, rows, cells, hidden: Some(hidden.iter().map(|group| group.to_string()).collect()), slots: None }) } }
     }
 
     #[tokio::test]

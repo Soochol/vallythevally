@@ -5,13 +5,13 @@ import { Kbd } from "../ui/Kbd";
 import { applyWatchPackToList } from "./membershipActions";
 import { openWatchSearch } from "./openWatchSearch";
 
-export function WatchEmpty({ list, shownGroups }: { list: Watchlist; shownGroups: readonly string[] }) {
+export function WatchEmpty({ list }: { list: Watchlist }) {
   return (
     <EmptyState title="관심종목이 없습니다">
       <p>
         <Kbd variant="box">/</Kbd> 키로 종목을 찾을 수 있습니다
       </p>
-      <button type="button" className="btn-line mt-3" onClick={() => openWatchSearch(list, shownGroups)}>종목 넣기</button>
+      <button type="button" className="btn-line mt-3" onClick={() => openWatchSearch(list)}>종목 넣기</button>
       <div className="mt-4 flex flex-wrap justify-center gap-1" role="group" aria-label="관심종목 묶음 넣기">
         {WATCH_PACKS.map((pack) => (
           <button

@@ -1,20 +1,44 @@
-import { TextButton } from "../ui/WindowRows";
-import { MEMO_LIMIT } from "./memoActions";
-import type { EmptySlotOver, EmptySlotProps } from "./useWatchDrag";
+import type { Watchlist } from "../../api/generated/Watchlist";
+import { cellOfList } from "../../layout/windows/watchGrid";
+import { MAX_WATCHLISTS } from "../../lib/watchlist";
 
-const VERB: Record<EmptySlotOver, string> = { move: "옮김", copy: "복사", add: "추가" };
-
-interface EmptyCellProps extends EmptySlotProps {
-  readonly cellNumber: number;
-  readonly onAdd: () => void;
-  readonly onContextMenu: React.MouseEventHandler<HTMLElement>;
+interface EmptyCellProps {
+  readonly lists: readonly Watchlist[];
+  readonly slots: readonly (string | null)[];
+  readonly cellCount: number;
+  readonly onPick: (listId: string) => void;
+  readonly onCreate: () => void;
 }
 
-export function EmptyCell({ full, over, dragOver, dragLeave, drop, cellNumber, onAdd, onContextMenu }: EmptyCellProps) {
+export function EmptyCell({ lists, slots, cellCount, onPick, onCreate }: EmptyCellProps) {
+  const unshown = lists.filter((list) => cellOfList(slots, cellCount, list.id) === null);
+  const atLimit = lists.length >= MAX_WATCHLISTS;
   return (
-    <div className="watch-cell-empty" data-symbol-drop-target={over === null ? undefined : "cell"} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop} onContextMenu={onContextMenu}>
-      <p>{over === null ? "종목이나 메모를 끌어 놓으세요" : `여기 놓으면 ${VERB[over]}`}</p>
-      <TextButton aria-label={`칸 ${cellNumber}에 종목 추가`} aria-haspopup="dialog" title={full ? MEMO_LIMIT : undefined} disabled={full} onClick={onAdd}>종목 추가</TextButton>
+    <div className="watch-cell-empty">
+      <p className="watch-cell-empty-title">
+        {unshown.length > 0 ? "이 칸에서 볼 목록" : "모든 목록이 다른 칸에 있습니다"}
+      </p>
+      {unshown.map((list) => (
+        <button
+          key={list.id}
+          type="button"
+          className="watch-cell-empty-btn"
+          onClick={() => onPick(list.id)}
+        >
+          <span className="truncate">{list.name}</span>
+          <span className="watch-cell-empty-count">{list.symbols.length}종목</span>
+        </button>
+      ))}
+      <button
+        type="button"
+        className="watch-cell-empty-btn"
+        disabled={atLimit}
+        title={atLimit ? `목록은 최대 ${MAX_WATCHLISTS}개까지입니다` : undefined}
+        onClick={onCreate}
+      >
+        <span>+ 새 목록</span>
+        {atLimit && <span className="watch-cell-empty-count">최대 {MAX_WATCHLISTS}개</span>}
+      </button>
     </div>
   );
 }

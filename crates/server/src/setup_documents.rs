@@ -334,6 +334,17 @@ fn check_watch_grid(window_id: &str, grid: &api::WatchGrid) -> Result<(), Refusa
     if hidden.len() > MAX_WATCH_GRID_GROUPS || hidden.iter().any(|group| group.is_empty() || group.len() > MAX_WATCHLIST_ID_BYTES || !seen_hidden.insert(group.as_str())) {
         return Err(invalid(format!("창 {window_id}에서 숨긴 그룹 id가 비었거나 길거나 겹치거나 {MAX_WATCH_GRID_GROUPS}개를 넘습니다")));
     }
+    if let Some(slots) = &grid.slots {
+        if slots.len() > MAX_WATCH_GRID_CELLS {
+            return Err(invalid(format!("창 {window_id}의 관심종목 칸 목록은 최대 {MAX_WATCH_GRID_CELLS}개입니다: {}개", slots.len())));
+        }
+        let mut seen_slots = HashSet::new();
+        for list_id in slots.iter().flatten() {
+            if list_id.is_empty() || list_id.len() > MAX_WATCHLIST_ID_BYTES || !seen_slots.insert(list_id.as_str()) {
+                return Err(invalid(format!("창 {window_id}의 칸에 놓은 목록 id가 비었거나 길거나 겹칩니다: {list_id}")));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -929,6 +940,51 @@ mod tests {
             (2, 1, vec![group("a"), group("a")]),
         ] {
             assert!(check_layout("L1", &watch_grid_layout_with(cols, rows, cells.clone())).is_err(), "{cols} x {rows} {cells:?}");
+        }
+    }
+
+    fn watch_grid_slots_layout(cols: u8, rows: u8, slots: Option<Vec<Option<String>>>) -> api::LayoutInput {
+        let mut grid = serde_json::json!({"cols": cols, "rows": rows});
+        if let Some(slots) = slots {
+            grid["slots"] = serde_json::to_value(slots).unwrap();
+        }
+        serde_json::from_value(serde_json::json!({
+            "id": "L1", "name": "칸", "sync": {}, "placement": {}, "revision": 1,
+            "windows": [
+                {"id": "c1", "link": null, "kind": "chart", "symbol": "005930", "venue": "krx", "period": "D", "chartSettings": {}},
+                {"id": "w1", "link": null, "kind": "watchlist", "grid": grid},
+            ],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn watchlist_grid_slots_normalize_and_validate() {
+        let slot = |id: &str| Some(id.to_owned());
+        let valid = watch_grid_slots_layout(2, 2, Some(vec![slot("l1"), None, slot("l2"), None, None]));
+        assert!(check_layout("L1", &valid).is_ok());
+        let WindowContent::Watchlist { grid: Some(trimmed), .. } = &valid.windows[1].content else { panic!() };
+        assert_eq!(trimmed.slots, Some(vec![slot("l1"), None, slot("l2")]));
+        assert!(trimmed.cells.is_empty());
+
+        let emptied = watch_grid_slots_layout(1, 1, Some(vec![None, None]));
+        assert!(check_layout("L1", &emptied).is_ok());
+        let WindowContent::Watchlist { grid: Some(kept), .. } = &emptied.windows[1].content else { panic!() };
+        assert_eq!(kept.slots, Some(vec![]));
+
+        let legacy_default = watch_grid_slots_layout(1, 1, None);
+        assert!(matches!(legacy_default.windows[1].content, WindowContent::Watchlist { grid: None, .. }));
+
+        let forty_eight: Vec<Option<String>> = (0..48).map(|at| slot(&format!("l{at}"))).collect();
+        assert!(check_layout("L1", &watch_grid_slots_layout(12, 4, Some(forty_eight))).is_ok());
+
+        for bad_slots in [
+            (0..49).map(|at| slot(&format!("l{at}"))).collect::<Vec<_>>(),
+            vec![slot("")],
+            vec![slot(&"x".repeat(MAX_WATCHLIST_ID_BYTES + 1))],
+            vec![slot("a"), None, slot("a")],
+        ] {
+            assert!(check_layout("L1", &watch_grid_slots_layout(2, 2, Some(bad_slots.clone()))).is_err(), "{bad_slots:?}");
         }
     }
 

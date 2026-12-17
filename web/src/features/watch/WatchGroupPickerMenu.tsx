@@ -1,24 +1,28 @@
 import { type CSSProperties, type RefObject, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { MAX_WATCH_GROUPS, MAX_WATCH_MEMO } from "../../lib/watchlist";
-import { useWatchlist } from "../../stores/watchlist";
-import { CloseIcon, PlusIcon } from "../../ui/icons";
-import { Menu, type MenuItem } from "../menu/Menu";
-import { MEMO_LIMIT } from "./memoActions";
-import { MemoIcon } from "./memoIcons";
-import { useWatchGroupLabels } from "./useWatchGroupLabels";
 import {
-  createWatchGroupWithSymbol,
-  removeSymbolFromWatchlist,
-  toggleWatchGroup,
-} from "./membershipActions";
+  allWatchlistSymbols,
+  createList,
+  MAX_WATCHLIST_NAME,
+  MAX_WATCHLISTS,
+  putSymbol,
+  validateWatchlistName,
+} from "../../lib/watchlist";
+import { useWatchlistSymbolCap } from "../../stores/keyPresence";
+import { useSelectionStore } from "../../stores/selection";
+import { useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { CloseIcon, PlusIcon } from "../../ui/icons";
+import { watchlistCapToast } from "../../vault-client/directFeedCopy";
+import { Menu, type MenuItem } from "../menu/Menu";
+import { setCollapsed } from "./groupActions";
+import { removeSymbolFromAllWatchlists, toggleWatchList } from "./membershipActions";
+import { removalUndo } from "./removalUndo";
 
-export function symbolMembershipHint(list: Watchlist, code: SymbolCode): string {
-  const groups = list.groups.filter((g) => g.symbols.includes(code));
-  if (groups.length === 0) return "▸";
-  const first = groups[0]!.name || "넣음";
-  return groups.length === 1 ? `${first} ▸` : `${first} 외 ${groups.length - 1} ▸`;
+export function symbolMembershipHint(lists: readonly Watchlist[], code: SymbolCode): string {
+  const matched = lists.filter((list) => list.symbols.includes(code));
+  if (matched.length === 0) return "▸";
+  return matched.length === 1 ? `${matched[0]!.name} ▸` : `${matched[0]!.name} 외 ${matched.length - 1} ▸`;
 }
 
 function PickerHeader({ title, onBack }: { title: string; onBack?: () => void }) {
@@ -64,50 +68,79 @@ export function WatchGroupPickerMenu({
   onBack,
   onClose,
 }: WatchGroupPickerProps) {
-  const list = useWatchlist();
-  const labelOf = useWatchGroupLabels(list);
+  const lists = useWatchlists();
+  const cap = useWatchlistSymbolCap();
   const [typed, setTyped] = useState("");
   const trimmed = typed.trim();
   const needle = trimmed.toLocaleLowerCase();
-  const matchedGroups = list.groups.filter((g) => labelOf(g).toLocaleLowerCase().includes(needle));
-  const membershipCount = list.groups.filter((g) => g.symbols.includes(code)).length;
-  const inList = list.symbols.includes(code);
-  const offersNewGroup = trimmed !== "" && !list.groups.some((g) => g.name === trimmed);
-  const tooLong = [...trimmed].length > MAX_WATCH_MEMO ? `메모는 ${MAX_WATCH_MEMO}자까지입니다` : null;
-  const problem = offersNewGroup ? (list.groups.length >= MAX_WATCH_GROUPS ? MEMO_LIMIT : tooLong) : null;
+  const matchedLists = lists.filter((list) => list.name.toLocaleLowerCase().includes(needle));
+  const membershipCount = lists.filter((list) => list.symbols.includes(code)).length;
+  const inAnyList = membershipCount > 0;
+  const validation = validateWatchlistName(lists, trimmed);
+  const offersNewList = trimmed !== "" && (validation.ok || validation.reason === "too_long");
+  const problem = offersNewList
+    ? lists.length >= MAX_WATCHLISTS
+      ? `목록은 ${MAX_WATCHLISTS}개까지입니다`
+      : !validation.ok && validation.reason === "too_long"
+        ? `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`
+        : null
+    : null;
 
   const createAndAdd = () => {
-    if (problem !== null) return;
-    if (createWatchGroupWithSymbol(list.id, trimmed, code, name)) setTyped("");
+    if (problem !== null || !validation.ok) return;
+    const listId = crypto.randomUUID();
+    const firstGroupId = crypto.randomUUID();
+    let limitHit = false;
+    const removal = useWatchlistStore.getState().editListsWithUndo((current) => {
+      const created = createList(current, listId, validation.name, firstGroupId);
+      if (created === null) return null;
+      const target = created.at(-1)!;
+      const added = putSymbol(target, code, firstGroupId, null, cap, cap === null ? undefined : allWatchlistSymbols(current));
+      if (added.outcome === "limit") {
+        limitHit = true;
+        return null;
+      }
+      if (added.outcome !== "added" && added.outcome !== "joined") return null;
+      return [...created.slice(0, -1), added.list];
+    });
+    const selection = useSelectionStore.getState();
+    if (limitHit && cap !== null) {
+      selection.showToast(watchlistCapToast(cap));
+      return;
+    }
+    if (removal !== null) {
+      setCollapsed(firstGroupId, false);
+      selection.showToast(`${name} · '${validation.name}'에 넣었습니다`, removalUndo(removal) ?? undefined);
+      setTyped("");
+    }
   };
 
   const items: MenuItem[] = [
-    ...matchedGroups.map((g): MenuItem => {
-      const included = g.symbols.includes(code);
+    ...matchedLists.map((list): MenuItem => {
+      const included = list.symbols.includes(code);
       const isLastChecked = included && membershipCount === 1;
       return {
         kind: "check",
-        label: labelOf(g),
-        icon: g.icon === undefined ? undefined : <MemoIcon icon={g.icon} />,
-        value: g.id,
-        hint: isLastChecked ? "끄면 관심종목에서 빠짐" : `${g.symbols.length}`,
+        label: list.name,
+        value: list.id,
+        hint: isLastChecked ? "끄면 관심종목에서 빠짐" : `${list.symbols.length}`,
         checked: included,
-        onSelect: () => toggleWatchGroup(list.id, g.id, code, name),
+        onSelect: () => toggleWatchList(list.id, code, name),
       };
     }),
-    ...(offersNewGroup ? [
+    ...(offersNewList ? [
       { kind: "separator" } satisfies MenuItem,
       {
         kind: "action",
         icon: <PlusIcon />,
-        label: `'${trimmed}' 메모 만들고 넣기`,
+        label: `'${trimmed}' 목록 만들고 넣기`,
         disabled: problem !== null,
         hint: problem ?? undefined,
         keepOpen: true,
         onSelect: createAndAdd,
       } satisfies MenuItem,
     ] : []),
-    ...(inList && trimmed === "" ? [
+    ...(inAnyList && trimmed === "" ? [
       { kind: "separator" } satisfies MenuItem,
       {
         kind: "action",
@@ -115,7 +148,7 @@ export function WatchGroupPickerMenu({
         label: "관심종목에서 완전히 빼기",
         danger: true,
         keepOpen: true,
-        onSelect: () => removeSymbolFromWatchlist(list.id, code, name),
+        onSelect: () => removeSymbolFromAllWatchlists(code, name),
       } satisfies MenuItem,
     ] : []),
   ];
@@ -131,7 +164,7 @@ export function WatchGroupPickerMenu({
       header={
         <PickerHeader title={`${name} · 넣을 곳`} onBack={onBack} />
       }
-      filter={{ label: "넣을 곳 찾기", placeholder: "찾기 또는 새 메모", value: typed, onChange: setTyped }}
+      filter={{ label: "넣을 곳 찾기", placeholder: "찾기 또는 새 목록", value: typed, onChange: setTyped }}
       items={items}
       onClose={onClose}
     />

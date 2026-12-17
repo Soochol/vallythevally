@@ -309,25 +309,33 @@ describe("emptyAreaMenu past-view item", () => {
     const containedItem = watchItem();
     expect(containedItem?.disabled).toBeUndefined();
     expect(containedItem?.keepOpen).toBe(true);
-    expect(containedItem?.hint).toBe(symbolMembershipHint(useWatchlistStore.getState().lists[0]!, "005930"));
+    expect(containedItem?.hint).toBe(symbolMembershipHint(useWatchlistStore.getState().lists, "005930"));
     containedItem?.onSelect();
     expect(openPicker).toHaveBeenCalledTimes(2);
 
     useWatchlistStore.getState().load(
-      [{
-        id: "L",
-        name: "기본",
-        symbols: ["005930"],
-        groups: [
-          { id: "g1", name: "반도체", symbols: ["005930"] },
-          { id: "g2", name: "AI", symbols: [] },
-        ],
-      }],
+      [
+        {
+          id: "L",
+          name: "기본",
+          symbols: ["005930"],
+          groups: [
+            { id: "g1", name: "반도체", symbols: ["005930"] },
+            { id: "g2", name: "AI", symbols: [] },
+          ],
+        },
+        {
+          id: "L2",
+          name: "스윙",
+          symbols: ["005930"],
+          groups: [{ id: "g3", name: "단타", symbols: ["005930"] }],
+        },
+      ],
       3,
     );
     const multiItem = watchItem();
     expect(multiItem?.keepOpen).toBe(true);
-    expect(multiItem?.hint).toBe("반도체 ▸");
+    expect(multiItem?.hint).toBe("기본 외 1 ▸");
     multiItem?.onSelect();
     expect(openPicker).toHaveBeenCalledTimes(3);
   });

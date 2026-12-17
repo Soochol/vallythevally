@@ -22,7 +22,6 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     lastLayoutId: "L1",
     theme: "dark",
     recentSymbols: ["005930"],
-    mergedWatchLists: { W2: ["G1", "G2"] },
     watchColumns: ["price", "volume"],
     drawing: DEFAULT_UI_PREFS.drawing,
     lastMinute: "10m",
@@ -42,8 +41,9 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
     profile: DEFAULT_UI_PREFS.profile,
   });
+  const { mergedWatchLists: _retired, ...keptRaw } = raw;
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
+  expect(toUiState(prefs, extra)).toEqual({ ...keptRaw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {

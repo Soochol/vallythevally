@@ -4,10 +4,11 @@ import { fetchSymbolInfo } from "../../api/queries";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { MarketSession } from "../../lib/marketSession";
 import { PULSE_MS, reducesMotion } from "../../lib/motion";
+import { allWatchlistSymbols } from "../../lib/watchlist";
 import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
-import { useWatchlist } from "../../stores/watchlist";
+import { useWatchlists } from "../../stores/watchlist";
 import { Popover } from "../../ui/Popover";
 import {
   AUCTION_NOTE,
@@ -51,13 +52,13 @@ function useRootFlashStrength(session: MarketSession): void {
 
 function useCloseSummaryToast(): () => () => void {
   const client = useQueryClient();
-  const list = useWatchlist();
-  const listRef = useRef(list);
-  listRef.current = list;
+  const lists = useWatchlists();
+  const listsRef = useRef(lists);
+  listsRef.current = lists;
   const showToast = useSelectionStore((s) => s.showToast);
   return () => {
     const timer = setTimeout(async () => {
-      const quoted = listRef.current.symbols.flatMap((code) => {
+      const quoted = [...allWatchlistSymbols(listsRef.current)].flatMap((code) => {
         const quote = liveQuoteOf(quoteBook.get(code));
         return quote === undefined ? [] : [{ code, changeRate: quote.changeRate }];
       });

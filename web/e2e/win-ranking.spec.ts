@@ -562,19 +562,13 @@ test("시장을 공용 콤보박스로 바꾸면 저장된 순위 설정이 바�
   await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
 });
 
-test("줄을 우클릭하면 넣을 곳 체크리스트에서 이미 든 종목도 다른 자리에 더하고 빼며 새 메모를 바로 만들 수 있다", async ({ page, scenario }) => {
+test("줄을 우클릭하면 넣을 곳 체크리스트에서 목록만 보이고 다른 목록에 더하고 빼며 새 목록을 바로 만들 수 있다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({
     revision: 100,
+    version: 3,
     lists: [
-      {
-        id: "base",
-        name: "기본",
-        symbols: ["005930"],
-        groups: [
-          { id: "g1", name: "반도체", symbols: ["005930"] },
-          { id: "g2", name: "AI", symbols: [] },
-        ],
-      },
+      { id: "semi", name: "반도체", symbols: ["005930"], groups: [{ id: "g1", name: "HBM", symbols: ["005930"] }] },
+      { id: "ai", name: "AI", symbols: [], groups: [{ id: "g2", name: "LLM", symbols: [] }] },
     ],
   });
   serveRankings(scenario);
@@ -588,24 +582,27 @@ test("줄을 우클릭하면 넣을 곳 체크리스트에서 이미 든 종목�
   await menu.getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
 
   const picker = page.getByRole("menu", { name: "삼성전자 관심종목에 넣기" });
+  await expect(picker.getByRole("menuitemcheckbox")).toHaveCount(2);
   await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toHaveAttribute("aria-checked", "true");
   await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toContainText("끄면 관심종목에서 빠짐");
   await expect(picker.getByRole("menuitemcheckbox", { name: /^AI/ })).toHaveAttribute("aria-checked", "false");
+  await expect(picker.getByText("HBM")).toHaveCount(0);
+  await expect(picker.getByText("LLM")).toHaveCount(0);
 
   await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
   await expect(picker).toBeVisible();
   await expect(picker.getByRole("menuitemcheckbox", { name: /^AI/ })).toHaveAttribute("aria-checked", "true");
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
     ["반도체", ["005930"]],
     ["AI", ["005930"]],
   ]);
 
   const filter = picker.getByRole("textbox", { name: "넣을 곳 찾기" });
   await filter.fill("주도주");
-  await picker.getByRole("menuitem", { name: "'주도주' 메모 만들고 넣기" }).click();
+  await picker.getByRole("menuitem", { name: "'주도주' 목록 만들고 넣기" }).click();
   await expect(picker).toBeVisible();
   await expect(picker.getByRole("menuitemcheckbox", { name: /^주도주/ })).toHaveAttribute("aria-checked", "true");
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
     ["반도체", ["005930"]],
     ["AI", ["005930"]],
     ["주도주", ["005930"]],
@@ -614,7 +611,11 @@ test("줄을 우클릭하면 넣을 곳 체크리스트에서 이미 든 종목�
   await picker.getByRole("menuitem", { name: "관심종목에서 완전히 빼기" }).click();
   await expect(picker).toBeVisible();
   await expect(picker.getByRole("textbox", { name: "넣을 곳 찾기" })).toBeFocused();
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual([]);
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
+    ["반도체", []],
+    ["AI", []],
+    ["주도주", []],
+  ]);
 
   await page.keyboard.press("Shift+Tab");
   await expect(picker.getByRole("button", { name: "뒤로" })).toBeFocused();

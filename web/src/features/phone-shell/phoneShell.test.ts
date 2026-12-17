@@ -143,4 +143,30 @@ describe("폰 고유 상태 분리(Q5)", () => {
       density: "compact",
     });
   });
+
+  it("watchListId는 vally.phone.state에 저장되고 복원된다", () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      get length() { return data.size; },
+      clear: () => data.clear(),
+      getItem: (key: string) => data.get(key) ?? null,
+      key: (index: number) => [...data.keys()][index] ?? null,
+      removeItem: (key: string) => data.delete(key),
+      setItem: (key: string, value: string) => data.set(key, value),
+    });
+    try {
+      usePhoneShellStore.getState().setWatchListId("list-2");
+      expect(usePhoneShellStore.getState().watchListId).toBe("list-2");
+      usePhoneShellStore.setState({ watchListId: null });
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState().watchListId).toBe("list-2");
+
+      usePhoneShellStore.getState().setWatchListId(null);
+      usePhoneShellStore.setState({ watchListId: "stale" });
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState().watchListId).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

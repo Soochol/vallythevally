@@ -3,8 +3,9 @@ import type { WatchView } from "../../api/generated/WatchView";
 export interface WatchGrid {
   readonly cols: number;
   readonly rows: number;
-  readonly cells: readonly (readonly string[])[];
+  readonly cells?: readonly (readonly string[])[];
   readonly hidden?: readonly string[];
+  readonly slots?: readonly (string | null)[];
 }
 
 export type WatchPlacement = readonly (readonly string[])[];
@@ -23,10 +24,16 @@ const isGroupId = (value: unknown): value is string =>
 
 export function isWatchGrid(value: unknown): value is WatchGrid {
   if (!isRecord(value) || !inRange(value.cols, MAX_WATCH_COLS) || !inRange(value.rows, MAX_WATCH_ROWS)) return false;
-  return Array.isArray(value.cells)
-    && value.cells.length <= MAX_WATCH_CELLS
-    && value.cells.every((cell) => Array.isArray(cell) && cell.every(isGroupId))
-    && (value.hidden === undefined || value.hidden === null || (Array.isArray(value.hidden) && value.hidden.every(isGroupId)));
+  const validCells = value.cells === undefined
+    || (Array.isArray(value.cells)
+      && value.cells.length <= MAX_WATCH_CELLS
+      && value.cells.every((cell) => Array.isArray(cell) && cell.every(isGroupId)));
+  const validHidden = value.hidden === undefined || value.hidden === null || (Array.isArray(value.hidden) && value.hidden.every(isGroupId));
+  const validSlots = value.slots === undefined
+    || (Array.isArray(value.slots)
+      && value.slots.length <= MAX_WATCH_CELLS
+      && value.slots.every((slot) => slot === null || isGroupId(slot)));
+  return validCells && validHidden && validSlots;
 }
 
 export function isLegacyWatchView(value: unknown): value is WatchView {
@@ -36,10 +43,16 @@ export function isLegacyWatchView(value: unknown): value is WatchView {
   return validArrange && validColumns;
 }
 
+function trimSlots(slots: readonly (string | null)[]): (string | null)[] {
+  const next = [...slots];
+  while (next.length > 0 && next[next.length - 1] === null) next.pop();
+  return next;
+}
+
 export function normalizeWatchGrid(grid: WatchGrid | null | undefined): WatchGrid | undefined {
   if (grid === null || grid === undefined) return undefined;
   const seen = new Set<string>();
-  const cells = grid.cells.slice(0, MAX_WATCH_CELLS).map((cell) =>
+  const cells = (grid.cells ?? []).slice(0, MAX_WATCH_CELLS).map((cell) =>
     cell.filter((id) => {
       if (seen.has(id)) return false;
       seen.add(id);
@@ -47,8 +60,24 @@ export function normalizeWatchGrid(grid: WatchGrid | null | undefined): WatchGri
     }));
   while (cells.length > 0 && cells[cells.length - 1]!.length === 0) cells.pop();
   const hidden = [...new Set(grid.hidden ?? [])];
-  if (grid.cols === 1 && grid.rows === 1 && cells.length === 0 && hidden.length === 0) return undefined;
-  return { cols: grid.cols, rows: grid.rows, cells, ...(hidden.length > 0 ? { hidden } : {}) };
+  let slots: (string | null)[] | undefined;
+  if (grid.slots !== undefined) {
+    const seenSlots = new Set<string>();
+    slots = trimSlots(grid.slots.slice(0, MAX_WATCH_CELLS).map((id) => {
+      if (id === null || seenSlots.has(id)) return null;
+      seenSlots.add(id);
+      return id;
+    }));
+  }
+  if (grid.cols === 1 && grid.rows === 1 && cells.length === 0 && hidden.length === 0 && slots === undefined) return undefined;
+  const includeCells = cells.length > 0 || (slots === undefined && grid.cells !== undefined);
+  return {
+    cols: grid.cols,
+    rows: grid.rows,
+    ...(includeCells ? { cells } : {}),
+    ...(hidden.length > 0 ? { hidden } : {}),
+    ...(slots !== undefined ? { slots } : {}),
+  };
 }
 
 export function watchGridFromView(view: WatchView | null | undefined): WatchGrid | undefined {
@@ -58,15 +87,78 @@ export function watchGridFromView(view: WatchView | null | undefined): WatchGrid
 
 const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
 
+const sameSlots = (a: readonly (string | null)[] | undefined, b: readonly (string | null)[] | undefined): boolean => {
+  if (a === undefined || b === undefined) return a === b;
+  return a.length === b.length && a.every((slot, index) => slot === b[index]);
+};
+
 export function sameWatchGrid(a: WatchGrid | undefined, b: WatchGrid | undefined): boolean {
   if (a === b) return true;
   if (a === undefined || b === undefined) return false;
-  return a.cols === b.cols && a.rows === b.rows && a.cells.length === b.cells.length && a.cells.every((cell, index) => sameIds(cell, b.cells[index]!)) && sameIds(a.hidden ?? [], b.hidden ?? []);
+  const aCells = a.cells ?? [];
+  const bCells = b.cells ?? [];
+  return a.cols === b.cols
+    && a.rows === b.rows
+    && aCells.length === bCells.length
+    && aCells.every((cell, index) => sameIds(cell, bCells[index]!))
+    && sameIds(a.hidden ?? [], b.hidden ?? [])
+    && sameSlots(a.slots, b.slots);
 }
 
 export const watchCellCount = (grid: WatchGrid): number => grid.cols * grid.rows;
 
-export const followsListOrder = (grid: WatchGrid): boolean => watchCellCount(grid) === 1 && grid.cells.length === 0;
+export const followsListOrder = (grid: WatchGrid): boolean => watchCellCount(grid) === 1 && (grid.cells?.length ?? 0) === 0;
+
+export function resolveCellSlots(grid: WatchGrid, knownIds: readonly string[]): (string | null)[] {
+  if (grid.slots === undefined) return [knownIds[0] ?? null];
+  const known = new Set(knownIds);
+  const seen = new Set<string>();
+  return grid.slots.slice(0, MAX_WATCH_CELLS).map((id) => {
+    if (id === null || !known.has(id) || seen.has(id)) return null;
+    seen.add(id);
+    return id;
+  });
+}
+
+export function visibleCellSlots(grid: WatchGrid, knownIds: readonly string[]): (string | null)[] {
+  const resolved = resolveCellSlots(grid, knownIds);
+  return Array.from({ length: watchCellCount(grid) }, (_, index) => resolved[index] ?? null);
+}
+
+export function assignCellSlot(grid: WatchGrid, cell: number, listId: string | null, knownIds: readonly string[]): WatchGrid {
+  const count = watchCellCount(grid);
+  if (cell < 0 || cell >= count) return grid;
+  if (listId !== null && !knownIds.includes(listId)) return grid;
+  const slots = resolveCellSlots(grid, knownIds);
+  while (slots.length <= cell) slots.push(null);
+  const was = slots[cell] ?? null;
+  if (listId !== null) {
+    const other = slots.indexOf(listId);
+    if (other >= 0 && other !== cell) slots[other] = other < count ? was : null;
+  }
+  slots[cell] = listId;
+  return { cols: grid.cols, rows: grid.rows, slots: trimSlots(slots) };
+}
+
+export function resizeWatchGridSlots(grid: WatchGrid, cols: number, rows: number, knownIds: readonly string[]): WatchGrid {
+  if (!inRange(cols, MAX_WATCH_COLS) || !inRange(rows, MAX_WATCH_ROWS) || (cols === grid.cols && rows === grid.rows)) return grid;
+  return { cols, rows, slots: trimSlots(resolveCellSlots(grid, knownIds)) };
+}
+
+export function clearListFromGrid(grid: WatchGrid, listId: string, knownIds: readonly string[]): WatchGrid {
+  const resolved = resolveCellSlots(grid, knownIds);
+  if (!resolved.includes(listId)) return grid;
+  return { cols: grid.cols, rows: grid.rows, slots: trimSlots(resolved.map((id) => (id === listId ? null : id))) };
+}
+
+export function hiddenSlotCount(grid: WatchGrid, cols: number, rows: number, knownIds: readonly string[]): number {
+  return resolveCellSlots(grid, knownIds).slice(cols * rows).filter((id) => id !== null).length;
+}
+
+export function cellOfList(slots: readonly (string | null)[], count: number, listId: string): number | null {
+  const index = slots.slice(0, count).indexOf(listId);
+  return index < 0 ? null : index;
+}
 
 function spreadGroups(groupIds: readonly string[], cellCount: number): string[][] {
   const each = Math.floor(groupIds.length / cellCount);
@@ -87,7 +179,7 @@ export function placeWatchGroups(grid: WatchGrid, known: readonly string[]): Wat
   const groupIds = shownGroups(grid, known);
   const visible = watchCellCount(grid);
   const waiting = new Set(groupIds);
-  const placed = grid.cells.map((cell) => cell.filter((id) => waiting.delete(id)));
+  const placed = (grid.cells ?? []).map((cell) => cell.filter((id) => waiting.delete(id)));
   if (waiting.size === groupIds.length) return spreadGroups(groupIds, visible);
   while (placed.length < visible) placed.push([]);
   groupIds.forEach((id, index) => {
@@ -116,7 +208,7 @@ function storePlacement(grid: WatchGrid, placement: WatchPlacement, groupIds: re
   const shown = shownGroups(grid, groupIds);
   const placed = new Set(placement.flat());
   const known = new Set(groupIds);
-  const waiting = grid.cells.map((cell) => cell.filter((id) => known.has(id) && !placed.has(id)));
+  const waiting = (grid.cells ?? []).map((cell) => cell.filter((id) => known.has(id) && !placed.has(id)));
   const onlyList = watchCellCount(grid) === 1 && placement.every((cell, index) => (index === 0 ? sameIds(cell, shown) : cell.length === 0));
   const length = Math.max(placement.length, waiting.length);
   const cells = onlyList ? [] : Array.from({ length }, (_, index) => [...(placement[index] ?? []), ...(waiting[index] ?? [])]);
