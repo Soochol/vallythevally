@@ -1,3 +1,4 @@
+import { effectiveRegularHours } from "../../api/directMarketRoute";
 import type { InvestorUnit } from "../../api/generated/InvestorUnit";
 import type { Period } from "../../api/generated/Period";
 import type { Venue } from "../../api/generated/Venue";
@@ -126,16 +127,19 @@ export function parseMarketQuery(raw: unknown): EngineMarketQuery | null {
       if (!isPeriod(period) || !isIntIn(limit, 1, 1000)) return null;
       if (before !== null && (typeof before !== "number" || !Number.isSafeInteger(before))) return null;
       if (regularHours !== undefined && typeof regularHours !== "boolean") return null;
-      const regular = regularHours === true ? { regularHours: true as const } : {};
+      let resolvedVenue: Venue | null;
       if (isStockSymbol(symbol)) {
         if (!isVenue(venue)) return null;
-        return { type: "bars", symbol, venue, period, before, limit, ...regular };
-      }
-      if (isIndexSymbol(symbol)) {
+        resolvedVenue = venue;
+      } else if (isIndexSymbol(symbol)) {
         if (venue !== null) return null;
-        return { type: "bars", symbol, venue: null, period, before, limit, ...regular };
+        resolvedVenue = null;
+      } else {
+        return null;
       }
-      return null;
+      return effectiveRegularHours(resolvedVenue, regularHours === true)
+        ? { type: "bars", symbol, venue: resolvedVenue, period, before, limit, regularHours: true }
+        : { type: "bars", symbol, venue: resolvedVenue, period, before, limit };
     }
     case "trades": {
       const { symbol, venue, limit, pages, minAmount } = raw;

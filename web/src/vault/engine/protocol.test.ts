@@ -194,6 +194,21 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
       id: 1,
       query: { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500 },
     });
+    expect(parseAppPortMessage({ type: "market_query", id: 1, query: { type: "bars", symbol: "005930", venue: "krx", period: "1m", before: null, limit: 500, regularHours: true } })).toEqual({
+      type: "market_query",
+      id: 1,
+      query: { type: "bars", symbol: "005930", venue: "krx", period: "1m", before: null, limit: 500, regularHours: true },
+    });
+    expect(parseAppPortMessage({ type: "market_query", id: 1, query: { type: "bars", symbol: "005930", venue: "nxt", period: "1m", before: null, limit: 500, regularHours: true } })).toEqual({
+      type: "market_query",
+      id: 1,
+      query: { type: "bars", symbol: "005930", venue: "nxt", period: "1m", before: null, limit: 500 },
+    });
+    expect(parseAppPortMessage({ type: "market_query", id: 1, query: { type: "bars", symbol: "IDX:001", venue: null, period: "D", before: null, limit: 500, regularHours: true } })).toEqual({
+      type: "market_query",
+      id: 1,
+      query: { type: "bars", symbol: "IDX:001", venue: null, period: "D", before: null, limit: 500 },
+    });
     expect(parseAppPortMessage({ type: "market_query_cancel", id: 9 })).toEqual({ type: "market_query_cancel", id: 9 });
     expect(parseAppPortMessage({ type: "market_query_cancel" })).toBeNull();
     const invalid = [

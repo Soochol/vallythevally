@@ -253,6 +253,12 @@ export class ChartTimeTravel {
     }
     const today = kstDateOf(nowSeconds());
     const prevDayDate = !wasReturningToLive ? targetDateOf(prevDayState) : null;
+    if (regularOnly && next.period === "D" && !wasReturningToLive && prevDayDate !== null && prevDayDate < today) {
+      this.dayCutoffState = { kind: "pendingLoad", date: prevDayDate };
+      this.jumpInterval = null;
+      this.pendingKeep = null;
+      return undefined;
+    }
     const minuteModeDate = !wasReturningToLive ? (activeDate ?? (prevEnteringJump?.forceMode ? prevEnteringJump.date : null)) : null;
     const intradayPair = periodOnly && isIntraday(prev.period) && isIntraday(next.period);
     const carryDayToIntraday = periodOnly && prev.period === "D" && isIntraday(next.period) && prevDayDate !== null && prevDayDate < today;

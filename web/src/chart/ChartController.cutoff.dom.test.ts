@@ -718,4 +718,49 @@ describe("ChartController 실시간 프레임과 시세 중단", () => {
     expect(dailyH.statuses.at(-1)?.kind).not.toBe("loading");
     dailyH.controller.dispose();
   });
+
+  test("일봉 과거 시점 차단 중 regularHoursOnly를 토글해도 기준일 차단이 유지된다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const fullDaily = [
+      dayBar("2026-11-02", 68_000),
+      dayBar("2026-11-03", 69_000),
+      dayBar("2026-11-04", 70_000),
+      dayBar("2026-11-05", 71_000),
+      dayBar("2026-11-06", 72_000),
+    ];
+    const regularDaily = fullDaily.map((bar) => (bar.t === kst("2026-11-04T00:00:00") ? { ...bar, c: 70_500 } : bar));
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", fullDaily));
+    await flush();
+
+    expect(await h.controller.jumpToDate("2026-11-04")).toBe("moved");
+    expect(h.el.dataset.barCount).toBe("3");
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-04T00:00:00")));
+
+    h.controller.apply(h.view("D", {}, { regularHoursOnly: true }));
+    expect(h.normal).toHaveLength(1);
+    const regularReq = h.normal.shift()!;
+    expect(regularReq.q.regularHours).toBe(true);
+    regularReq.resolve(pageOf("D", regularDaily));
+    await flush();
+
+    expect(h.el.dataset.barCount).toBe("3");
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-04T00:00:00")));
+    expect(h.el.dataset.lastClose).toBe("70500");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-04");
+
+    h.controller.apply(h.view("D", {}, { regularHoursOnly: false }));
+    expect(h.normal).toHaveLength(1);
+    const fullReq = h.normal.shift()!;
+    expect(fullReq.q.regularHours).toBeUndefined();
+    fullReq.resolve(pageOf("D", fullDaily));
+    await flush();
+
+    expect(h.el.dataset.barCount).toBe("3");
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-04T00:00:00")));
+    expect(h.el.dataset.lastClose).toBe("70000");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-04");
+    h.controller.dispose();
+  });
 });

@@ -1,7 +1,7 @@
 import { isPublicMode } from "../api/serverMode";
 import { shownRejection } from "../feed/shownRejection";
 import { type IChartApi, type ISeriesApi, LineSeries, type LineData, type UTCTimestamp } from "lightweight-charts";
-import type { SeriesKey } from "../api/bars";
+import { effectiveRegularHours, type SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import type { SymbolCode } from "../api/generated/SymbolCode";
@@ -32,6 +32,7 @@ export interface CompareEntry {
 export interface CompareKey {
   period: Period;
   venueFor(code: SymbolCode): Venue | null;
+  regularHours?: boolean;
 }
 
 export interface CompareRow {
@@ -100,7 +101,8 @@ const firstT = (h: History | null): UnixSeconds | null => (h ? (h.bars[0] ?? h.c
 
 const point = (b: Bar): LineData<UTCTimestamp> => ({ time: toChartTime(b.t), value: b.c });
 
-const sameKey = (a: SeriesKey, b: SeriesKey) => a.symbol === b.symbol && a.venue === b.venue && a.period === b.period;
+const sameKey = (a: SeriesKey, b: SeriesKey) =>
+  a.symbol === b.symbol && a.venue === b.venue && a.period === b.period && Boolean(a.regularHours) === Boolean(b.regularHours);
 
 class CompareLine {
   history: History | null = null;
@@ -202,7 +204,13 @@ export class CompareLayer {
     this.host.guard(() => {
       for (const [code, line] of this.lines) if (!keep.has(code)) this.remove(line);
       for (const entry of entries) {
-        const want: SeriesKey = { symbol: entry.code, venue: key.venueFor(entry.code), period: key.period };
+        const venue = key.venueFor(entry.code);
+        const want: SeriesKey = {
+          symbol: entry.code,
+          venue,
+          period: key.period,
+          ...(effectiveRegularHours(venue, Boolean(key.regularHours)) ? { regularHours: true } : {}),
+        };
         const line = this.lines.get(entry.code);
         if (!line) {
           this.lines.set(entry.code, this.add(entry, want));

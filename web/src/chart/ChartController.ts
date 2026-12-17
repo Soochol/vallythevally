@@ -253,6 +253,7 @@ export class ChartController {
       el,
       disposed: () => this.disposed,
       view: () => this.view,
+      seriesKey: (view) => this.seriesKey(view),
       bars: () => this.bars,
       setBarsRef: (bars, owned) => {
         this.bars = bars;
@@ -540,8 +541,8 @@ export class ChartController {
     this.view = next;
     if (prev?.symbol !== next.symbol) this.lastSubError = null;
     const isIndex = isIndexCode(next.symbol);
-    const prevRegular = prev !== null && this.regularFilterActiveFor(prev);
-    const nextRegular = this.regularFilterActiveFor(next);
+    const prevRegular = prev !== null && this.regularSeriesActiveFor(prev);
+    const nextRegular = this.regularSeriesActiveFor(next);
     const regularChanged = prev !== null && prevRegular !== nextRegular;
     const prevUnsupported = prev !== null && this.regularCalendarUnsupportedFor(prev);
     const nextUnsupported = this.regularCalendarUnsupportedFor(next);
@@ -623,7 +624,7 @@ export class ChartController {
     if (targetChanged || configsChanged) this.syncMicroFeeds();
     if (preserveTickReplay && this.tickReplay.isActive()) {
       this.tickReplay.applyCurrentFrame(true);
-    } else if (!targetChanged && prev !== null && prev.settings.regularHoursOnly !== next.settings.regularHoursOnly && isIntraday(next.period) && this.tickReplay.isActive()) {
+    } else if (!targetChanged && regularChanged && isIntraday(next.period) && this.tickReplay.isActive()) {
       this.tickReplay.applyCurrentFrame(true);
     } else if (!reopenSeries && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
       this.viewport.refit();
@@ -1046,7 +1047,7 @@ export class ChartController {
     d.lastVolume = String(last?.v ?? "");
   }
 
-  private regularFilterActiveFor(view: CellView): boolean {
+  private regularSeriesActiveFor(view: CellView): boolean {
     return effectiveRegularHours(view.venue, view.settings.regularHoursOnly) && (isIntraday(view.period) || view.regularCalendarSupported !== false);
   }
 
@@ -1059,12 +1060,12 @@ export class ChartController {
       symbol: view.symbol,
       venue: view.venue,
       period: view.period,
-      ...(this.regularFilterActiveFor(view) ? { regularHours: true } : {}),
+      ...(this.regularSeriesActiveFor(view) ? { regularHours: true } : {}),
     };
   }
 
   private regularIntradayFilterActive(): boolean {
-    return this.view !== null && this.regularFilterActiveFor(this.view) && isIntraday(this.view.period);
+    return this.view !== null && this.regularSeriesActiveFor(this.view) && isIntraday(this.view.period);
   }
 
   private visibleFinancials(): FinancialsPage | null {
@@ -1302,6 +1303,6 @@ export class ChartController {
     const view = this.view;
     if (!view) return;
     const shown = this.feed.activeDate === null && !this.tickReplay.isActive() ? compareEntries(view) : [];
-    this.compare.setCodes(shown, { period: view.period, venueFor: (code) => compareVenue(code, view) });
+    this.compare.setCodes(shown, { period: view.period, venueFor: (code) => compareVenue(code, view), regularHours: this.regularSeriesActiveFor(view) });
   }
 }
