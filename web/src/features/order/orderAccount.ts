@@ -12,7 +12,7 @@ export const ORDER_LOCK_TEXT = "이 계좌는 데스크톱 앱에서 주문할 �
 export const webOrderLocked = (broker: Broker): boolean => readDirectEnabled() && isBrokerAppOnlyHere(broker);
 
 export const FALLBACK_NOTICE = "고른 계좌가 꺼져 시세 키 계좌로 돌아갑니다";
-export const MANAGE_ACCOUNTS_TEXT = "시스템 설정에서 계좌 관리";
+export const MANAGE_ACCOUNTS_TEXT = "계좌는 시스템 설정에서 관리합니다";
 
 export interface CurrentAccount {
   readonly keyId: string | null;
@@ -66,7 +66,7 @@ export const accountNumberText = (brokerTag: string | null, tail: string | null)
   return withBrokerTag(brokerTag, brokerTag === null ? "계좌 —" : "—");
 };
 
-export const optionText = (account: OrdersAccount, accounts: readonly OrdersAccount[]): string => `${account.alias} · ${account.accountTail === null ? "계좌 미확인" : accountNumberText(brokerTagAmong(account.broker, accounts), account.accountTail)}`;
+export const optionNumber = (account: OrdersAccount, accounts: readonly OrdersAccount[]): string => (account.accountTail === null ? "계좌 미확인" : accountNumberText(brokerTagAmong(account.broker, accounts), account.accountTail));
 
 export function optionNote(account: OrdersAccount): string | null {
   if (account.state === "account_changed") return "계좌 바뀜";
@@ -75,3 +75,9 @@ export function optionNote(account: OrdersAccount): string | null {
 }
 
 export const selectedKeyAlias = (choice: OrderAccountChoice): string | null => choice.accounts.find((account) => account.keyId === choice.current?.keyId)?.alias ?? null;
+
+export function namedAccountText(choice: OrderAccountChoice): string {
+  const number = accountNumberText(choice.current?.brokerTag ?? null, choice.current?.tail ?? null);
+  const alias = selectedKeyAlias(choice);
+  return alias === null ? number : `${alias} ${number}`;
+}

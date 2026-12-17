@@ -10,7 +10,7 @@ const thenView = (holding: ReplayHolding | null, price: number | null): Extract<
 describe("당시 보유 표시값", () => {
   it("수량·평단은 당시 값이고 평가손익은 (복기 현재가 − 당시 평단) × 수량이며 수수료와 세금은 없다", () => {
     const cells = thenCells(thenView(known(10, 190_100), 190_300), "won");
-    expect(cells).toMatchObject({ quantity: "10", average: "190,100", tone: "up", unknownText: null, title: "매입총금액 1,901,000원" });
+    expect(cells).toMatchObject({ quantity: "10주", average: "190,100", tone: "up", unknownText: null, title: "매입총금액 1,901,000원" });
     expect(cells.profit).toEqual({ current: "+2,000원", alternate: "+0.11%" });
     expect(thenCells(thenView(known(10, 190_100), 190_300), "percent").profit.current).toBe("+0.11%");
     expect(thenCells(thenView(known(4, 190_100), 189_900), "won")).toMatchObject({ tone: "down" });
@@ -19,7 +19,7 @@ describe("당시 보유 표시값", () => {
 
   it("복기 현재가가 없으면 평가손익만 줄표이고 수량·평단은 보인다", () => {
     const cells = thenCells(thenView(known(10, 190_100), null), "won");
-    expect(cells).toMatchObject({ quantity: "10", average: "190,100", tone: undefined });
+    expect(cells).toMatchObject({ quantity: "10주", average: "190,100", tone: undefined });
     expect(cells.profit).toEqual({ current: "-", alternate: "-" });
   });
 

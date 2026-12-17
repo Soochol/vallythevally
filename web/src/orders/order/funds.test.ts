@@ -23,7 +23,6 @@ test("자금 화면 자료는 현금·신용 두 카드와 미수 없는 금액,
       { key: "cash", funding: "cash", name: "현금", tag: "미수 포함", amount: "3,000,000원", quantity: "42주", zero: false, disabled: false },
       { key: "credit", funding: "credit", name: "신용", tag: "보증금 45%", amount: "5,000,000원", quantity: "71주", zero: false, disabled: false },
     ],
-    amountScale: "l",
     noMarginAmount: "1,000,000원",
     creditUnavailableReason: null,
     unpaid: null,
@@ -66,14 +65,6 @@ test("미수금은 0보다 클 때만 보이고 증거금률은 모두 모르면
   const partial = fundsView({ ...orderable, stockRate: null, accountRate: 40, appliedRate: null, unpaid: 120_000 }, readyCredit);
   expect(partial.rates).toEqual({ applied: "-", detail: "종목 - · 계좌 40" });
   expect(partial.unpaid).toBe("120,000원");
-});
-
-test("금액 자릿수가 커질수록 카드 금액 글자 크기 단계를 줄인다", () => {
-  const creditOf = (amount: number): CreditFundsState => ({ kind: "ready", data: { ...creditData, amount } });
-  expect(fundsView({ ...orderable, amount: 117_462 }, creditOf(124_389)).amountScale).toBe("l");
-  expect(fundsView({ ...orderable, amount: 500_000_000 }, creditOf(1_500_000_000)).amountScale).toBe("m");
-  expect(fundsView({ ...orderable, amount: 12_345_678_900 }, creditOf(98_765_432_100)).amountScale).toBe("b");
-  expect(fundsView({ ...orderable, amount: 1_000_000_000_000 }, creditOf(2_000_000_000_000)).amountScale).toBe("s");
 });
 
 test("기준 가격 문구와 매수 가능 칸 이름을 만든다", () => {

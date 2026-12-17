@@ -13,7 +13,9 @@ import { useSelectionStore } from "../../stores/selection";
 import { formatQuantity } from "../market-window/format";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { Popover } from "../../ui/Popover";
-import { Badge } from "../ui/Badge";
+import { PopoverFrame } from "../overlay/PopoverFrame";
+import { ColHead } from "../ui/ColHead";
+import { TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { keyNewestFirstFills, newestFirst } from "./accountLists";
 import { AccountLabel } from "./AccountPicker";
 import { formatFillTime, holdingsForFunding } from "./holdingSummary";
@@ -52,37 +54,50 @@ interface Props {
   readonly panel?: AccountPanelKind | null;
   readonly onPanelChange?: (next: AccountPanelKind | null) => void;
   readonly trailing?: ReactNode;
+  readonly summary?: ReactNode;
+  readonly funds?: ReactNode;
 }
 
 type RowsKind = "open" | "fills";
 
 const HEADS: Readonly<Record<RowsKind, readonly string[]>> = {
-  open: ["시각", "방향", "종목", "수량", "가격", ""],
-  fills: ["시각", "방향", "종목", "수량", "가격"],
+  open: ["구분", "종목 · 시각", "수량", "가격", ""],
+  fills: ["구분", "종목 · 시각", "수량", "가격"],
 };
 
 function RowsHead({ kind }: { kind: RowsKind }) {
-  return <div className="od-rows-head" data-kind={kind} aria-hidden="true">{HEADS[kind].map((name, index) => <span key={index}>{name}</span>)}</div>;
+  return <ColHead className="od-rows-head" data-kind={kind} aria-hidden="true">{HEADS[kind].map((name, index) => <span key={index}>{name}</span>)}</ColHead>;
 }
 
+const quantityOf = (orders: readonly TradingOpenOrder[], side: TradingOpenOrder["side"]): number =>
+  orders.reduce((sum, order) => (order.side === side ? sum + order.openQuantity : sum), 0);
+
 function OpenPanel({ orders, writable, cancelDisabledTitle, onCancel, goTo }: { orders: readonly TradingOpenOrder[]; writable: boolean; cancelDisabledTitle?: string; onCancel(orderNo: string): void; goTo: GoToSymbol }) {
-  if (orders.length === 0) return <p className="od-list-empty">미체결 주문이 없습니다</p>;
+  const aside = orders.length === 0 ? undefined : `${orders.length}건 · 매수 ${formatQuantity(quantityOf(orders, "buy"))} · 매도 ${formatQuantity(quantityOf(orders, "sell"))}`;
   return (
-    <>
-      <RowsHead kind="open" />
-      <ul className="od-rows" data-kind="open" data-testid="account-open-orders">
-        {orders.map((order) => (
-          <li key={order.orderNo} data-side={order.side} data-testid="account-open-order">
-            <span className="od-time">{formatFillTime(order.orderedAt)}</span>
-            <span className="od-side">{orderSideLabel(order.side, order.credit)}</span>
-            <SymbolName code={order.code} name={order.name} goTo={goTo} />
-            <span className="od-figure">{formatQuantity(order.openQuantity)}</span>
-            <b className="od-figure">{formatPrice(order.price, false)}원</b>
-            <button type="button" className="od-row-cancel" disabled={!writable} title={!writable ? cancelDisabledTitle : undefined} onClick={() => onCancel(order.orderNo)}>취소</button>
-          </li>
-        ))}
-      </ul>
-    </>
+    <PopoverFrame head={{ title: "미체결 주문", aside }}>
+      {orders.length === 0 ? (
+        <p className="od-list-empty">미체결 주문이 없습니다</p>
+      ) : (
+        <>
+          <RowsHead kind="open" />
+          <ul className="od-rows" data-kind="open" data-testid="account-open-orders">
+            {orders.map((order) => (
+              <li key={order.orderNo} data-side={order.side} data-testid="account-open-order">
+                <span className="od-side">{orderSideLabel(order.side, order.credit)}</span>
+                <span className="od-name-time">
+                  <SymbolName code={order.code} name={order.name} goTo={goTo} />
+                  <span className="od-time">{formatFillTime(order.orderedAt)}</span>
+                </span>
+                <span className="od-figure">{formatQuantity(order.openQuantity)}</span>
+                <b className="od-figure">{formatPrice(order.price, false)}원</b>
+                <TextButton tone="cancel" className="od-row-cancel" disabled={!writable} title={!writable ? cancelDisabledTitle : undefined} onClick={() => onCancel(order.orderNo)}>취소</TextButton>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </PopoverFrame>
   );
 }
 
@@ -94,22 +109,29 @@ function FillsPanel({
   goTo: GoToSymbol;
 }) {
   const keyedFills = useMemo(() => keyNewestFirstFills(newestFirst(executions)), [executions]);
-  if (keyedFills.length === 0) return <p className="od-list-empty">오늘 체결이 없습니다</p>;
   return (
-    <>
-      <RowsHead kind="fills" />
-      <ul className="od-rows" data-kind="fills" data-testid="account-fills">
-        {keyedFills.map(({ item: fill, key: rowKey }) => (
-          <li key={rowKey} data-side={fill.side} data-testid="account-fill">
-            <span className="od-time">{formatFillTime(fill.time)}</span>
-            <span className="od-side">{SIDE_LABEL[fill.side]}</span>
-            <SymbolName code={fill.code} name={fill.name} goTo={goTo} />
-            <span className="od-figure">{formatQuantity(fill.quantity)}</span>
-            <b className="od-figure">{formatPrice(fill.price, false)}원</b>
-          </li>
-        ))}
-      </ul>
-    </>
+    <PopoverFrame head={{ title: "내 체결", aside: keyedFills.length === 0 ? undefined : `오늘 ${keyedFills.length}건` }}>
+      {keyedFills.length === 0 ? (
+        <p className="od-list-empty">오늘 체결이 없습니다</p>
+      ) : (
+        <>
+          <RowsHead kind="fills" />
+          <ul className="od-rows" data-kind="fills" data-testid="account-fills">
+            {keyedFills.map(({ item: fill, key: rowKey }) => (
+              <li key={rowKey} data-side={fill.side} data-testid="account-fill">
+                <span className="od-side">{SIDE_LABEL[fill.side]}</span>
+                <span className="od-name-time">
+                  <SymbolName code={fill.code} name={fill.name} goTo={goTo} />
+                  <span className="od-time">{formatFillTime(fill.time)}</span>
+                </span>
+                <span className="od-figure">{formatQuantity(fill.quantity)}</span>
+                <b className="od-figure">{formatPrice(fill.price, false)}원</b>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </PopoverFrame>
   );
 }
 
@@ -134,6 +156,8 @@ export const AccountBand = memo(function AccountBand({
   panel: controlledPanel,
   onPanelChange,
   trailing,
+  summary,
+  funds,
 }: Props) {
   const [localPanel, setLocalPanel] = useState<AccountPanelKind | null>(null);
   const panel = controlledPanel !== undefined ? controlledPanel : localPanel;
@@ -174,39 +198,47 @@ export const AccountBand = memo(function AccountBand({
 
   return (
     <div className="od-account" data-testid="order-account" data-mock={mock ? "" : undefined} data-anchor-ready={anchorReady}>
-      <div className="od-account-bar">
+      <WindowToolbar
+        className="od-account-bar"
+        trailing={(
+          <>
+            <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
+            {trailing}
+          </>
+        )}
+      >
         <span className="od-head-inline" data-testid="order-symbol-head">
           <InlineSymbolInput windowId={windowId} code={symbolCode} name={symbolName} className="mw-head-name" testId="order-symbol-name" />
-          {nxtTraded && <span className="mw-head-nxt" data-testid="order-symbol-nxt"><Badge>NXT</Badge></span>}
+          {nxtTraded && <span className="win-tag mw-head-nxt" data-testid="order-symbol-nxt">NXT</span>}
         </span>
-        <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
-        {mock && <Badge tone="accent" className="od-env"><span data-testid="account-mock">모의투자</span></Badge>}
+        {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의투자</span>}
+      </WindowToolbar>
+      {summary}
+      <WindowSummary buttons className="od-tabs-row">
         <div className="od-account-tabs">
           {TABS.map(({ kind, label, shortLabel, miniLabel }) => (
-            <button
+            <TextButton
               key={kind}
               ref={(el) => { tabButtons.current[kind] = el; }}
-              type="button"
               className="od-tab"
               data-testid={`account-tab-${kind}`}
               aria-label={`${label} ${counts[kind]}`}
               title={`${label} ${counts[kind]}`}
-              aria-expanded={panel === kind}
+              expanded={panel === kind}
               onClick={(e) => {
                 opener.current = e.currentTarget;
                 setPanel(panel === kind ? null : kind);
               }}
             >
-              <span className="od-tab-full">{label}</span>
               <span className="od-tab-short">{shortLabel}</span>
               <span className="od-tab-mini">{miniLabel}</span>
               {" "}
               <b>{counts[kind]}</b>
-            </button>
+            </TextButton>
           ))}
         </div>
-        {trailing}
-      </div>
+        {funds}
+      </WindowSummary>
       {panel !== null && activeAnchor !== null && (
         <Popover
           solid

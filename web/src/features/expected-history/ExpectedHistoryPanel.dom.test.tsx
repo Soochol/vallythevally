@@ -347,11 +347,10 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
         onClose={vi.fn()}
       />,
     );
-    const top = container.querySelector(".xh-panel-top")!;
-    const lead = top.querySelector(".xh-panel-lead");
+    const top = container.querySelector(".pop-frame-head")!;
     const closeBtn = screen.getByTestId("expected-mini-close");
     const sub = container.querySelector(".xh-panel-sub")!;
-    expect(lead).not.toBeNull();
+    expect(top.querySelector(".xh-title")?.textContent).toBe("예상체결 추이");
     expect(closeBtn.parentElement).toBe(top);
     expect(top.querySelector('[data-testid="expected-coverage"]')).toBeNull();
     expect(sub.querySelector('[data-testid="expected-coverage"]')?.textContent).toBe("◔ 10:00:45부터");

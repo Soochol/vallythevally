@@ -3,6 +3,7 @@ import type { Venue } from "../../api/generated/Venue";
 import { hapticsSupported, isHapticsEnabled, setHapticsEnabled, subscribeHaptics } from "../../lib/haptics";
 import { CogIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { PopGroup, PopRow, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { setLadderRate } from "../workspace/canvasCommands";
 import { Segmented } from "../market-window/parts";
@@ -25,16 +26,29 @@ interface Props {
   readonly onChange: (settings: OrderSettings) => void;
 }
 
-const FLAGS: readonly { readonly key: "keepLastEntry" | "includeMarginInBuyRatio" | "averageDot" | "divider" | "rate" | "skipSpreadGap" | "maskAccount" | "sound"; readonly label: string; readonly title?: string }[] = [
+type FlagKey = "keepLastEntry" | "includeMarginInBuyRatio" | "averageDot" | "divider" | "rate" | "skipSpreadGap" | "maskAccount" | "sound";
+
+interface FlagSpec {
+  readonly key: FlagKey;
+  readonly label: string;
+  readonly title?: string;
+  readonly description?: string;
+}
+
+const ORDER_FLAGS: readonly FlagSpec[] = [
   { key: "keepLastEntry", label: KEEP_LAST_ENTRY_LABEL, title: "마지막으로 선택한 수량을 그 창의 그 종목마다 기억해 다시 열 때 그 값으로 시작합니다" },
   { key: "includeMarginInBuyRatio", label: INCLUDE_MARGIN_IN_BUY_RATIO_LABEL, title: "끄면 현금 비율 매수의 전량·비율 단추가 미수 없는 금액까지만 계산합니다" },
-  { key: "averageDot", label: "평단가 점" },
-  { key: "divider", label: "구분선", title: "10호가창에도 적용" },
-  { key: "rate", label: "등락률 표시", title: "10호가창에도 적용" },
-  { key: "skipSpreadGap", label: "호가 사이 빈 가격 건너뛰기", title: "호가 사이에 빈 가격이 있으면 건너뛰어 매도 10단·매수 10단을 채웁니다. 10호가창에도 적용" },
-  { key: "maskAccount", label: "계좌번호 가리기" },
-  { key: "sound", label: ORDER_SOUND_LABEL, title: "매수 주문 접수, 매도 주문 접수, 주문 체결 시 소리로 알립니다" },
 ];
+
+const LADDER_FLAGS: readonly FlagSpec[] = [
+  { key: "rate", label: "등락률 표시", title: "10호가창에도 적용" },
+  { key: "divider", label: "구분선", title: "10호가창에도 적용" },
+  { key: "skipSpreadGap", label: "호가 사이 빈 가격 건너뛰기", description: "매도·매수 10단씩 채웁니다", title: "호가 사이에 빈 가격이 있으면 건너뛰어 매도 10단·매수 10단을 채웁니다. 10호가창에도 적용" },
+  { key: "averageDot", label: "평단가 점" },
+  { key: "maskAccount", label: "계좌번호 가리기" },
+];
+
+const SOUND_FLAG: FlagSpec = { key: "sound", label: ORDER_SOUND_LABEL, title: "매수 주문 접수, 매도 주문 접수, 주문 체결 시 소리로 알립니다" };
 
 interface PresetInputProps {
   readonly settings: OrderSettings;
@@ -68,6 +82,24 @@ export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTrad
   const opener = useRef<HTMLButtonElement>(null);
   const haptics = useSyncExternalStore(subscribeHaptics, isHapticsEnabled);
 
+  const flagRow = ({ key, label, title, description }: FlagSpec) => (
+    <PopSwitchRow
+      key={key}
+      label={label}
+      title={title}
+      description={key === "averageDot" && !holding ? "보유 종목일 때 보입니다" : description}
+      checked={settings[key]}
+      onChange={(checked) => {
+        if (key === "rate") {
+          setLadderRate(checked);
+          return;
+        }
+        onChange({ ...settings, [key]: checked });
+        if (key === "sound" && checked) primeOrderSound();
+      }}
+    />
+  );
+
   return (
     <div className="od-settings">
       <button type="button" ref={opener} className="od-gear" data-testid="order-settings-button" aria-label={`호가주문 설정 · 주문 경로 ${routeLabel(venue)}`} aria-expanded={open} data-warn={nxtNotTraded ? "" : undefined} title={nxtNotTraded ? REJECT_TEXT.nxt_unavailable : undefined} onClick={() => setOpen((was) => !was)}>
@@ -76,51 +108,37 @@ export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTrad
       </button>
       {open && (
         <Popover solid anchor={opener} releasesClick={(target) => opener.current?.contains(target) === true} onClose={() => setOpen(false)} role="dialog" aria-label="호가주문 설정" className="od-settings-pop" data-testid="order-settings">
-          <p className="od-settings-head">모든 호가주문창에 적용</p>
-          <fieldset>
-            <legend>주문 경로</legend>
-            <Segmented label="주문 경로" options={ORDER_ROUTES.filter((route) => routes.includes(route.value))} value={venue} disabled={mock ? MOCK_DISABLED_ROUTES : undefined} onChange={(next) => onChange({ ...settings, venue: next })} />
-            {mock && <p className="od-route-note" data-testid="order-route-note">{MOCK_KRX_ONLY_TEXT}</p>}
-          </fieldset>
-          <LadderSpacingField
-            value={settings.ladderDensity}
-            title="10호가창에도 적용"
-            onChange={(ladderDensity) => onChange({ ...settings, ladderDensity })}
-          />
-          <fieldset>
-            <legend>금액 프리셋 (만원)</legend>
-            <div className="od-settings-presets">
-              {Array.from({ length: AMOUNT_PRESET_COUNT }, (_, index) => (
-                <PresetInput key={index} settings={settings} index={index} label={`금액 프리셋 ${index + 1}`} onChange={onChange} />
-              ))}
-            </div>
-          </fieldset>
-          {FLAGS.map(({ key, label, title }) => (
-            <label key={key} className="od-settings-flag" title={title}>
-              <input
-                type="checkbox"
-                checked={settings[key]}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  if (key === "rate") {
-                    setLadderRate(checked);
-                    return;
-                  }
-                  onChange({ ...settings, [key]: checked });
-                  if (key === "sound" && checked) primeOrderSound();
-                }}
+          <PopoverFrame head={{ title: "호가주문 설정", aside: "모든 호가주문창" }}>
+            <PopGroup label="주문">
+              <PopRow label="주문 경로" className="od-route-row">
+                <Segmented label="주문 경로" options={ORDER_ROUTES.filter((route) => routes.includes(route.value))} value={venue} disabled={mock ? MOCK_DISABLED_ROUTES : undefined} onChange={(next) => onChange({ ...settings, venue: next })} />
+              </PopRow>
+              {mock && <p className="od-route-note" data-testid="order-route-note">{MOCK_KRX_ONLY_TEXT}</p>}
+              {ORDER_FLAGS.map(flagRow)}
+            </PopGroup>
+            <PopGroup label="금액 프리셋 (만원)">
+              <div className="od-settings-presets">
+                {Array.from({ length: AMOUNT_PRESET_COUNT }, (_, index) => (
+                  <PresetInput key={index} settings={settings} index={index} label={`금액 프리셋 ${index + 1}`} onChange={onChange} />
+                ))}
+              </div>
+            </PopGroup>
+            <PopGroup label="호가 · 10호가창에도 적용">
+              <LadderSpacingField
+                value={settings.ladderDensity}
+                title="10호가창에도 적용"
+                onChange={(ladderDensity) => onChange({ ...settings, ladderDensity })}
               />
-              {label}
-              {key === "averageDot" && !holding && <small>보유 종목일 때 보입니다</small>}
-            </label>
-          ))}
-          {hapticsSupported() && (
-            <label className="od-settings-flag" title="접수·체결·거절을 폰 진동으로 알립니다. 이 기기에만 적용">
-              <input type="checkbox" checked={haptics} onChange={(e) => setHapticsEnabled(e.target.checked)} />
-              {HAPTICS_LABEL}
-            </label>
-          )}
-          <TradeHighlightField />
+              {LADDER_FLAGS.map(flagRow)}
+            </PopGroup>
+            <PopGroup label="알림">
+              {flagRow(SOUND_FLAG)}
+              {hapticsSupported() && (
+                <PopSwitchRow label={HAPTICS_LABEL} description="이 기기에만 적용" title="접수·체결·거절을 폰 진동으로 알립니다. 이 기기에만 적용" checked={haptics} onChange={setHapticsEnabled} />
+              )}
+            </PopGroup>
+            <TradeHighlightField groupLabel="큰 체결 · 10호가창에도 적용" />
+          </PopoverFrame>
         </Popover>
       )}
     </div>

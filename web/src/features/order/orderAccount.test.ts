@@ -3,7 +3,7 @@ import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
-import { accountNumberText, canPick, chooseAccount, optionNote, optionText } from "./orderAccount";
+import { accountNumberText, canPick, chooseAccount, optionNote, optionNumber } from "./orderAccount";
 import { orderAccessOf } from "./useOrderData";
 
 const account = (keyId: string, patch: Partial<OrdersAccount> = {}): OrdersAccount => ({ keyId, broker: "kiwoom", alias: keyId, market: false, state: "on", accountRef: `ref-${keyId}`, accountTail: "12", ...patch });
@@ -89,12 +89,12 @@ describe("계좌 목록 글자", () => {
     expect(accountNumberText(null, null)).toBe("계좌 —");
     expect(accountNumberText("증권사 2", "34")).toBe("증권사 2 ****-**34");
     expect(accountNumberText("증권사 2", null)).toBe("증권사 2 —");
-    expect(optionText(account("b", { alias: "위탁 2", accountTail: "05" }), accounts)).toBe("위탁 2 · ****-**05");
-    expect(optionText(account("c", { alias: "연금", accountTail: null }), accounts)).toBe("연금 · 계좌 미확인");
+    expect(optionNumber(account("b", { alias: "위탁 2", accountTail: "05" }), accounts)).toBe("****-**05");
+    expect(optionNumber(account("c", { alias: "연금", accountTail: null }), accounts)).toBe("계좌 미확인");
   });
   it("증권사가 둘이면 끝자리가 같아도 증권사 번호로 가르고 고른 계좌의 참조와 증권사를 쓴다", () => {
     const withKis = [accounts[0]!, account("kis", { broker: "kis", alias: "둘째", accountTail: "01" })];
-    expect(withKis.map((entry) => optionText(entry, withKis))).toEqual(["a · 증권사 1 ****-**01", "둘째 · 증권사 2 ****-**01"]);
+    expect(withKis.map((entry) => optionNumber(entry, withKis))).toEqual(["증권사 1 ****-**01", "증권사 2 ****-**01"]);
     expect(chooseAccount(status(withKis), "ref-kis").current?.brokerTag).toBe("증권사 2");
     expect(chooseAccount(status(withKis), null).current?.brokerTag).toBe("증권사 1");
     expect(chooseAccount(status(withKis), "ref-kis").current).toMatchObject({ keyId: "kis", broker: "kis", ref: "ref-kis", tail: "01" });

@@ -1,4 +1,4 @@
-import { type CSSProperties, memo, type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, memo, type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
@@ -62,6 +62,7 @@ interface Props {
   readonly groups: ReadonlyMap<string, PriceGroup>;
   readonly writable: boolean;
   readonly replayLocked?: boolean;
+  readonly amendable?: boolean;
   readonly onReplayBlocked?: () => void;
   readonly replayTime?: ReplayHeadTimeView | null;
   readonly scrollMemory?: MutableRefObject<LadderScrollMemory>;
@@ -368,7 +369,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -491,21 +492,24 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   const all = [...shownGroups.values()].filter((group) => !group.pending || group.pending === "sending");
   const disabledTitle = replayLocked ? REPLAY_LOCKED_TEXT : undefined;
   const blockedDrag = writable && replayLocked ? onReplayBlocked : undefined;
-  const items = (state: MenuState): OrderListItem[] => {
+  const orderMenu = (state: MenuState): Pick<ComponentProps<typeof OrderList>, "head" | "items" | "footer"> => {
     const { group } = state;
     if (group) {
       const keys = [group];
       const orders = shownGroups.get(groupKey(group.side, group.price))?.orders ?? [];
-      return [
-        { kind: "heading", label: `${formatPrice(group.price, false)}원 ${SIDE_LABEL[group.side]} 주문` },
-        ...orders.map((order): OrderListItem => ({ kind: "order", label: `${order.credit ? "신용 " : ""}${order.openQuantity.toLocaleString("ko-KR")}`, order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
-        { kind: "separator" },
-        { kind: "action", label: "이 가격 모두 취소", danger: true, disabled: !canEdit || orders.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(keys) },
-      ];
+      const quantity = orders.reduce((sum, order) => sum + order.openQuantity, 0);
+      return {
+        head: {
+          title: <><span className="od-list-side" data-side={group.side}>{SIDE_LABEL[group.side]}</span> {formatPrice(group.price, false)}원</>,
+          aside: `${orders.length}건 · ${quantity.toLocaleString("ko-KR")}주`,
+        },
+        items: orders.map((order): OrderListItem => ({ kind: "order", label: `${order.credit ? "신용 " : ""}${order.openQuantity.toLocaleString("ko-KR")}`, order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
+        footer: { hint: amendable && canEdit ? "끌면 가격 정정" : undefined, label: "이 가격 모두 취소", disabled: !canEdit || orders.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(keys) },
+      };
     }
     const side = (s: OrderSide) => all.filter((g) => g.side === s);
-    const entry = (prefix: string, targets: readonly PriceGroup[]): OrderListItem => ({ kind: "action", label: `${prefix} 모두 취소`, danger: true, disabled: !canEdit || targets.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(targets) });
-    return [entry("매수", side("buy")), entry("매도", side("sell")), entry("전체", all)];
+    const entry = (prefix: string, targets: readonly PriceGroup[], tone?: OrderSide): OrderListItem => ({ kind: "action", label: tone === undefined ? `${prefix} 모두 취소` : <><span className="od-list-side" data-side={tone}>{prefix}</span> 모두 취소</>, meta: `${targets.reduce((sum, target) => sum + target.orders.length, 0)}건`, disabled: !canEdit || targets.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(targets) });
+    return { head: { title: "미체결 모두 취소" }, items: [entry("매수", side("buy"), "buy"), entry("매도", side("sell"), "sell"), entry("전체", all)] };
   };
 
   const shown = exploring
@@ -580,7 +584,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
             />
           </div>
         )}
-      {menu && <OrderList label={menu.group ? "주문 목록" : "주문 취소"} root={ladder} point={{ x: menu.x, y: menu.y }} drag={drag} items={items(menu)} onClose={() => setMenu(null)} />}
+      {menu && <OrderList label={menu.group ? "주문 목록" : "주문 취소"} root={ladder} point={{ x: menu.x, y: menu.y }} drag={drag} {...orderMenu(menu)} onClose={() => setMenu(null)} />}
     </div>
   );
 }

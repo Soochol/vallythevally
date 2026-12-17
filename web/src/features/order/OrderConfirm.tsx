@@ -22,6 +22,8 @@ export interface OrderConfirmRequest {
   readonly run: () => void;
 }
 
+const DETAIL_LABEL: Readonly<Record<OrderVerb, string>> = { 주문: "수량 · 가격", 정정: "정정 내용", 취소: "취소할 주문" };
+
 const badgeText = ({ side, verb, credit }: OrderConfirmRequest): string => {
   if (side === null) return verb;
   const sideText = orderSideLabel(side, credit);
@@ -41,14 +43,14 @@ export function OrderConfirm({ request, onClose }: { request: OrderConfirmReques
         <p className="od-confirm-symbol" data-testid="order-confirm-symbol"><b>{request.name}</b> <span>{request.code}</span></p>
         <p className="od-confirm-line">
           <span className="od-confirm-side" data-side={request.side ?? undefined}>{badgeText(request)}</span>
-          <span data-testid="order-confirm-detail">{request.detail}</span>
+          {request.amount !== null && <b className="od-confirm-amount" data-testid="order-confirm-amount">{formatWon(request.amount)}</b>}
         </p>
-        {request.amount !== null && <p className="od-confirm-amount">주문금액 <b data-testid="order-confirm-amount">{formatWon(request.amount)}</b></p>}
-        <p className="od-confirm-where" data-testid="order-confirm-where">
-          <span>계좌 {request.account}</span>
-          {request.route !== null && <span>주문 경로 {request.route}</span>}
-          <span>{request.mock ? "모의" : "실전"}</span>
-        </p>
+        <dl className="od-confirm-facts" data-testid="order-confirm-where">
+          <div><dt>{DETAIL_LABEL[request.verb]}</dt>{" "}<dd data-testid="order-confirm-detail">{request.detail}</dd></div>
+          <div><dt>계좌</dt>{" "}<dd>{request.account}</dd></div>
+          {request.route !== null && <div><dt>주문 경로</dt>{" "}<dd>{request.route}</dd></div>}
+          <div><dt>구분</dt>{" "}<dd>{request.mock ? "모의" : "실전"}</dd></div>
+        </dl>
         {request.highValue && (
           <label className="od-confirm-check">
             <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
