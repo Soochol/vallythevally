@@ -1595,62 +1595,38 @@ test("commitInlineSymbol은 연동·고정·미연동과 지수 차단 규칙을
   expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("035420");
 });
 
-test("setWindowWatchView는 창별 배치를 저장하고 기본값·null이면 view 필드를 생략한다", () => {
+test("setWindowWatchGrid는 창별 배열을 저장하고 1×1 기본값·null이면 grid 필드를 생략한다", () => {
   state().openWindow("watchlist");
   state().setWindowList(windowId("watchlist"), "L-반도체");
   const find = (id: string) => state().layout.windows.find((w) => w.id === id)!;
+  const plain = { id: "watchlist", link: "a", kind: "watchlist", list: "L-반도체" };
 
   const initialRevision = state().revision;
-  state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 1 });
-  state().setWindowWatchView(windowId("watchlist"), null);
+  state().setWindowWatchGrid(windowId("watchlist"), { cols: 1, rows: 1, cells: [] });
+  state().setWindowWatchGrid(windowId("watchlist"), null);
   expect(state().revision).toBe(initialRevision);
-  expect(find("watchlist")).toEqual({ id: "watchlist", link: "a", kind: "watchlist", list: "L-반도체" });
-  expect("view" in find("watchlist")).toBe(false);
+  expect(find("watchlist")).toEqual(plain);
+  expect("grid" in find("watchlist")).toBe(false);
 
-  state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 4 });
+  state().setWindowWatchGrid(windowId("watchlist"), { cols: 2, rows: 2, cells: [["g1"], ["g2", "g1"], [], []] });
   expect(state().revision).toBe(initialRevision + 1);
-  expect(find("watchlist")).toEqual({
-    id: "watchlist",
-    link: "a",
-    kind: "watchlist",
-    list: "L-반도체",
-    view: { arrange: "flow", columns: 4 },
-  });
+  expect(find("watchlist")).toEqual({ ...plain, grid: { cols: 2, rows: 2, cells: [["g1"], ["g2"]] } });
   expect(find("watchlist-2")).toEqual({ id: "watchlist-2", link: "a", kind: "watchlist" });
 
-  state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 4 });
+  state().setWindowWatchGrid(windowId("watchlist"), { cols: 2, rows: 2, cells: [["g1"], ["g2"]] });
   expect(state().revision).toBe(initialRevision + 1);
 
-  state().setWindowWatchView(windowId("watchlist"), { arrange: "board", columns: "auto" });
-  expect(find("watchlist")).toEqual({
-    id: "watchlist",
-    link: "a",
-    kind: "watchlist",
-    list: "L-반도체",
-    view: { arrange: "board", columns: "auto" },
-  });
-
-  state().setWindowWatchView(windowId("watchlist"), { arrange: "board", columns: 1 });
-  expect(find("watchlist")).toEqual({
-    id: "watchlist",
-    link: "a",
-    kind: "watchlist",
-    list: "L-반도체",
-    view: { arrange: "board", columns: 1 },
-  });
-
   const copiedId = state().duplicateWindow(windowId("watchlist"))!;
-  expect(find(copiedId)).toMatchObject({ kind: "watchlist", list: "L-반도체", view: { arrange: "board", columns: 1 } });
-  state().setWindowWatchView(copiedId, { arrange: "flow", columns: 2 });
-  expect(find("watchlist")).toMatchObject({ view: { arrange: "board", columns: 1 } });
+  expect(find(copiedId)).toMatchObject({ kind: "watchlist", list: "L-반도체", grid: { cols: 2, rows: 2, cells: [["g1"], ["g2"]] } });
+  state().setWindowWatchGrid(copiedId, { cols: 3, rows: 1, cells: [["g2"]] });
+  expect(find("watchlist")).toMatchObject({ grid: { cols: 2, rows: 2, cells: [["g1"], ["g2"]] } });
 
-  state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 1 });
-  expect(find("watchlist")).toEqual({ id: "watchlist", link: "a", kind: "watchlist", list: "L-반도체" });
-  expect("view" in find("watchlist")).toBe(false);
+  state().setWindowWatchGrid(windowId("watchlist"), { cols: 1, rows: 1, cells: [[]] });
+  expect("grid" in find("watchlist")).toBe(false);
 
   const beforeNoop = state().revision;
-  state().setWindowWatchView(windowId("screener"), { arrange: "flow", columns: 3 });
-  state().setWindowWatchView(windowId("missing"), { arrange: "flow", columns: 3 });
+  state().setWindowWatchGrid(windowId("screener"), { cols: 3, rows: 1, cells: [] });
+  state().setWindowWatchGrid(windowId("missing"), { cols: 3, rows: 1, cells: [] });
   expect(state().revision).toBe(beforeNoop);
 });
 

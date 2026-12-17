@@ -16,6 +16,7 @@ import {
   duplicateWatchlist,
   listNameFrom,
   MAX_WATCHLISTS,
+  moveGroupBefore,
   moveGroupBy,
   moveSymbol,
   moveSymbolBy,
@@ -74,9 +75,10 @@ interface WatchlistState {
   moveToNewGroup(list: string, row: WatchRowRef, id: string, name: string): void;
   renameGroup(list: string, id: string, name: string): void;
   moveGroupBy(list: string, id: string, step: -1 | 1): void;
+  moveGroupBefore(list: string, id: string, before: string | null): void;
   deleteGroup(list: string, id: string, options?: DeleteGroupOptions): void;
   deleteGroupWithUndo(list: string, id: string, options?: DeleteGroupOptions): WatchlistRemoval | null;
-  dropRow(list: string, row: WatchRowRef, target: DropTarget, how: DropHow): void;
+  dropRow(list: string, row: WatchRowRef, target: DropTarget, how: DropHow): WatchlistRemoval | null;
 }
 
 export const useWatchlistStore = create<WatchlistState>()((set, get) => {
@@ -227,9 +229,10 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     }),
     renameGroup: (list, id, name) => editList(list, (l) => renameGroup(l, id, name)),
     moveGroupBy: (list, id, step) => editList(list, (l) => moveGroupBy(l, id, step)),
+    moveGroupBefore: (list, id, before) => editList(list, (l) => moveGroupBefore(l, id, before)),
     deleteGroup: (list, id, options) => editList(list, (l) => deleteGroup(l, id, options)),
     deleteGroupWithUndo: (list, id, options) => editWithUndo(list, (l) => deleteGroup(l, id, options)),
-    dropRow: (list, row, target, how) => editList(list, (l) => applied(dropRow(l, row, target, how), l)),
+    dropRow: (list, row, target, how) => editWithUndo(list, (l) => applied(dropRow(l, row, target, how), l)),
   };
 });
 

@@ -1,24 +1,23 @@
-import { type KeyboardEvent, type RefObject, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type RefObject, useRef, useState } from "react";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import { hiddenSymbolCount, MAX_TAPE_COLS, MAX_TAPE_ROWS, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
-import { type TapeBodySize, type TapeGridMetrics, tapeLayoutNote, tapeScrollAxes } from "./tapeGridLayout";
+import type { ArrayShape } from "./arrayShape";
 
 interface Props {
-  readonly grid: TapeGrid;
-  readonly body: TapeBodySize;
-  readonly metrics: TapeGridMetrics;
-  readonly showTotals: boolean;
+  readonly shape: ArrayShape;
+  readonly maxCols: number;
+  readonly maxRows: number;
+  readonly note: (preview: ArrayShape) => string;
   readonly anchor: RefObject<HTMLElement | null>;
+  readonly testId: string;
   readonly onPick: (cols: number, rows: number) => void;
   readonly onClose: () => void;
 }
 
-const COLS = Array.from({ length: MAX_TAPE_COLS }, (_, at) => at + 1);
-const ROWS = Array.from({ length: MAX_TAPE_ROWS }, (_, at) => at + 1);
+const upTo = (max: number): number[] => Array.from({ length: max }, (_, at) => at + 1);
 
-export function TapeArrayPicker({ grid, body, metrics, showTotals, anchor, onPick, onClose }: Props) {
-  const [preview, setPreview] = useState({ cols: grid.cols, rows: grid.rows });
+export function ArrayPicker({ shape, maxCols, maxRows, note, anchor, testId, onPick, onClose }: Props) {
+  const [preview, setPreview] = useState<ArrayShape>({ cols: shape.cols, rows: shape.rows });
   const matrix = useRef<HTMLDivElement>(null);
 
   const focusCell = (cols: number, rows: number) => {
@@ -34,11 +33,9 @@ export function TapeArrayPicker({ grid, body, metrics, showTotals, anchor, onPic
     const move = step[event.key];
     if (!move) return;
     event.preventDefault();
-    focusCell(Math.min(MAX_TAPE_COLS, Math.max(1, cols + move[0])), Math.min(MAX_TAPE_ROWS, Math.max(1, rows + move[1])));
+    focusCell(Math.min(maxCols, Math.max(1, cols + move[0])), Math.min(maxRows, Math.max(1, rows + move[1])));
   };
 
-  const hidden = hiddenSymbolCount({ ...grid, cols: preview.cols, rows: preview.rows });
-  const note = tapeLayoutNote(hidden, tapeScrollAxes(body, preview, showTotals, metrics));
 
   return (
     <Popover
@@ -48,14 +45,15 @@ export function TapeArrayPicker({ grid, body, metrics, showTotals, anchor, onPic
       onClose={onClose}
       role="dialog"
       aria-label="배열 고르기"
-      className="tm-pop tm-pop-array"
-      data-testid="tape-array-popover"
+      style={{ "--array-cols": maxCols } as CSSProperties}
+      className="array-pop"
+      data-testid={`${testId}-popover`}
     >
       <PopoverFrame
         head={{
           title: "배열",
           aside: (
-            <span aria-live="polite" data-testid="tape-array-caption">
+            <span aria-live="polite" data-testid={`${testId}-caption`}>
               {preview.cols} × {preview.rows} · {preview.cols * preview.rows}칸
             </span>
           ),
@@ -63,24 +61,24 @@ export function TapeArrayPicker({ grid, body, metrics, showTotals, anchor, onPic
       >
         <div
           ref={matrix}
-          className="tm-array-matrix"
+          className="array-matrix"
           role="group"
           aria-label="열과 행 고르기"
           onKeyDown={onKeyDown}
-          onPointerLeave={() => setPreview({ cols: grid.cols, rows: grid.rows })}
+          onPointerLeave={() => setPreview({ cols: shape.cols, rows: shape.rows })}
         >
-          {ROWS.map((rows) =>
-            COLS.map((cols) => {
-              const current = cols === grid.cols && rows === grid.rows;
+          {upTo(maxRows).map((rows) =>
+            upTo(maxCols).map((cols) => {
+              const current = cols === shape.cols && rows === shape.rows;
               return (
                 <button
                   key={`${cols}x${rows}`}
                   type="button"
-                  className="tm-array-btn"
+                  className="array-btn"
                   data-c={cols}
                   data-r={rows}
                   data-on={cols <= preview.cols && rows <= preview.rows ? "" : undefined}
-                  data-testid={`tape-array-${cols}x${rows}`}
+                  data-testid={`${testId}-${cols}x${rows}`}
                   aria-label={`${cols}열 ${rows}행`}
                   aria-pressed={current}
                   ref={(element) => {
@@ -94,7 +92,7 @@ export function TapeArrayPicker({ grid, body, metrics, showTotals, anchor, onPic
             }),
           )}
         </div>
-        <p className="tm-array-note" data-testid="tape-array-note">{note}</p>
+        <p className="array-note" data-testid={`${testId}-note`}>{note(preview)}</p>
       </PopoverFrame>
     </Popover>
   );

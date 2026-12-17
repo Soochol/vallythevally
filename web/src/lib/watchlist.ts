@@ -377,6 +377,16 @@ export function moveGroupBy(list: Watchlist, id: string, step: -1 | 1): Watchlis
   return { ...list, groups };
 }
 
+export function moveGroupBefore(list: Watchlist, id: string, before: string | null): Watchlist {
+  const group = list.groups.find((g) => g.id === id);
+  if (!group || before === id) return list;
+  const groups = list.groups.filter((g) => g !== group);
+  const at = before === null ? groups.length : groups.findIndex((g) => g.id === before);
+  if (at < 0) return list;
+  groups.splice(at, 0, group);
+  return groups.every((g, index) => g === list.groups[index]) ? list : { ...list, groups };
+}
+
 export interface DeleteGroupOptions {
   readonly moveTo?: string | null;
 }

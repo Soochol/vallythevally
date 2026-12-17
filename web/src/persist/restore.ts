@@ -19,7 +19,8 @@ import {
   restoreTapeMatrixFields,
   readLegacyTapeMatrixConfig,
 } from "../layout/windows/tapeMatrixConfig";
-import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
+import { isLegacyWatchView, isWatchGrid, normalizeWatchGrid, watchGridFromView } from "../layout/windows/watchGrid";
+import { alignLinks, DEFAULT_LAYOUT, isInvestorView, normalizeInvestorView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import { normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
@@ -77,7 +78,11 @@ const PINNABLE_KINDS: readonly WindowKind[] = ["trades", "book", "program", "bro
 
 function isDraftWindow(w: unknown): w is LayoutWindow {
   if (!isFields(w) || typeof w.id !== "string" || !WINDOW_ID.test(w.id) || !DRAFT_LINKS.includes(w.link) || !isWindowKind(w.kind)) return false;
-  if (w.kind === "watchlist") return (absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES)) && (absent(w.view) || isWatchView(w.view));
+  if (w.kind === "watchlist") {
+    return (absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES))
+      && (absent(w.view) || isLegacyWatchView(w.view))
+      && (absent(w.grid) || isWatchGrid(w.grid));
+  }
   if (w.kind === "screener") return absent(w.screen) || isId(w.screen, MAX_SCREEN_ID_BYTES);
   if (PINNABLE_KINDS.includes(w.kind) && !isPin(w.symbol)) return false;
   if (w.kind === "brokers") {
@@ -223,8 +228,8 @@ function restoreWindow(raw: LayoutWindow): WindowState {
     case "order":
       return { ...base, kind: raw.kind, venue: raw.venue, ...optional("symbol", raw.symbol) };
     case "watchlist": {
-      const view = normalizeWatchView(raw.view);
-      return { ...base, kind: raw.kind, ...optional("list", raw.list), ...(view ? { view } : {}) };
+      const grid = normalizeWatchGrid(raw.grid) ?? watchGridFromView(raw.view);
+      return { ...base, kind: raw.kind, ...optional("list", raw.list), ...(grid ? { grid } : {}) };
     }
     case "screener":
       return { ...base, kind: raw.kind, ...optional("screen", raw.screen) };

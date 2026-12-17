@@ -7,7 +7,8 @@ import { clearCell, clearGrid, DEFAULT_TAPE_GRID, putSymbol, setCellVenue, TAPE_
 import { isStockCode } from "../../lib/symbol";
 import { VENUE_LABEL } from "../../lib/venue";
 import { useLayoutStore, type WindowState } from "../../stores/layout";
-import { type ToastUndo, useSelectionStore } from "../../stores/selection";
+import { undoUntilLayoutChanges } from "../../stores/layoutUndo";
+import { useSelectionStore } from "../../stores/selection";
 import type { SymbolDragPayload } from "../../stores/symbolDrag";
 
 function tapeGridOf(windows: readonly WindowState[], id: WindowId | null): TapeGrid {
@@ -31,27 +32,9 @@ export function tapeSymbolName(queryClient: QueryClient, code: SymbolCode): stri
   return queryClient.getQueryData<SymbolInfo>(["symbol", code])?.name ?? code;
 }
 
-function gridUndo(id: WindowId, previous: TapeGrid): ToastUndo {
-  const { revision, layout } = useLayoutStore.getState();
-  let used = false;
-  const available = () => {
-    const state = useLayoutStore.getState();
-    return !used && state.layout.id === layout.id && state.revision === revision;
-  };
-  return {
-    available,
-    run: () => {
-      if (!available()) return;
-      used = true;
-      writeTapeGrid(id, previous);
-    },
-    subscribe: (listener) => useLayoutStore.subscribe(listener),
-  };
-}
-
 function commitWithUndo(id: WindowId, previous: TapeGrid, next: TapeGrid, message: string): void {
   writeTapeGrid(id, next);
-  useSelectionStore.getState().showToast(message, gridUndo(id, previous));
+  useSelectionStore.getState().showToast(message, undoUntilLayoutChanges(() => writeTapeGrid(id, previous)));
 }
 
 const venueChoiceLabel = (venue: Venue | undefined): string => (venue === undefined ? "앱 전체 따름" : VENUE_LABEL[venue]);

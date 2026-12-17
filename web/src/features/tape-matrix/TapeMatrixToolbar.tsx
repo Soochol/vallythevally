@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
-import { type TapeGrid, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
+import { hiddenSymbolCount, MAX_TAPE_COLS, MAX_TAPE_ROWS, type TapeGrid, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import { ChevronIcon, CogIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
-import { TapeArrayPicker } from "./TapeArrayPicker";
-import type { TapeBodySize, TapeGridMetrics } from "./tapeGridLayout";
+import { ArrayPicker } from "../array-picker/ArrayPicker";
+import { arrayNote, type ArrayShape } from "../array-picker/arrayShape";
+import { type TapeBodySize, type TapeGridMetrics, tapeScrollAxes } from "./tapeGridLayout";
 
 const SHOW_FLAGS: readonly { readonly key: keyof TapeMatrixShow; readonly label: string }[] = [
   { key: "rate", label: "호가별 등락률" },
@@ -45,6 +46,10 @@ export function TapeMatrixToolbar({
   const [open, setOpen] = useState<Open>(null);
   const arrayRef = useRef<HTMLButtonElement>(null);
   const gearRef = useRef<HTMLButtonElement>(null);
+  const noteFor = (preview: ArrayShape) => {
+    const hidden = hiddenSymbolCount({ ...grid, ...preview });
+    return arrayNote(hidden > 0 ? `${hidden}종목` : null, tapeScrollAxes(body, preview, show.totals, metrics));
+  };
   const toggle = (which: Exclude<Open, null>) => setOpen((was) => (was === which ? null : which));
 
   return (
@@ -84,11 +89,12 @@ export function TapeMatrixToolbar({
         <ChevronIcon size={12} />
       </TextButton>
       {open === "array" && (
-        <TapeArrayPicker
-          grid={grid}
-          body={body}
-          metrics={metrics}
-          showTotals={show.totals}
+        <ArrayPicker
+          shape={grid}
+          maxCols={MAX_TAPE_COLS}
+          maxRows={MAX_TAPE_ROWS}
+          note={noteFor}
+          testId="tape-array"
           anchor={arrayRef}
           onPick={(cols, rows) => {
             setOpen(null);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { changeFittedWidth, columnTemplate, fitWatchRow, fittedWidth, WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH } from "./columns";
+import { changeFittedWidth, columnTemplate, fitWatchRow, fittedWidth, WATCH_MIN_COLUMN_WIDTH } from "./columns";
 
 const BOTH = ["program", "whale"] as const;
 
@@ -28,9 +28,8 @@ test("폭은 13px보다 큰 행 글자에서만 늘고 로고 칸은 그대로�
   expect(columnTemplate({ shown: ["program"], withChange: false }, 14)).toBe("30px minmax(0,1fr) 69px 82px");
 });
 
-test("다열 기준 폭은 최소 242px, 자동 276px이다", () => {
+test("배열 칸의 최소 폭은 242px이다", () => {
   expect(WATCH_MIN_COLUMN_WIDTH).toBe(242);
-  expect(WATCH_AUTO_COLUMN_WIDTH).toBe(276);
 });
 
 test("밀도별 좌우 여백이 켠 열과 등락 금액의 경계 폭에 함께 든다", () => {

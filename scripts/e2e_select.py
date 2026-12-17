@@ -23,6 +23,7 @@ FEATURE_SPEC_PREFIXES = {
     "account": ("account-",),
     "account-menu": ("account-menu", "account-band", "direct-logout"),
     "accumulate-page": ("accumulate-",),
+    "array-picker": ("tape-matrix", "watchlist-board"),
     "backtest-page": ("backtest-",),
     "book": ("win-book", "crossed-book", "crossed-chips", "ladder-", "motion-ladder"),
     "book-replay": ("book-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window"),

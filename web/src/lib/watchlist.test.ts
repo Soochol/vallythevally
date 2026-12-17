@@ -20,6 +20,7 @@ import {
   groupNameProblem,
   listNameFrom,
   MAX_WATCH_GROUPS,
+  moveGroupBefore,
   moveGroupBy,
   moveSymbol,
   moveSymbolBy,
@@ -745,4 +746,16 @@ test("normalizeWatchlists와 parseWatchlists는 종목 수가 많아도 기존 �
   expect(normalized.lists[0]!.symbols).toHaveLength(250);
   expect(normalized.lists[0]!.groups[0]!.symbols).toHaveLength(250);
   assertGrouped(normalized.lists[0]!);
+});
+
+test("그룹을 다른 그룹 앞이나 목록 끝으로 옮기고, 자리가 같으면 목록을 그대로 둔다", () => {
+  const list: Watchlist = { id: "L", name: "기본", symbols: [], groups: ["A", "B", "C"].map((id) => ({ id, name: id, symbols: [] })) };
+  const order = (l: Watchlist) => l.groups.map((g) => g.id).join("");
+  expect(order(moveGroupBefore(list, "C", "A"))).toBe("CAB");
+  expect(order(moveGroupBefore(list, "A", "C"))).toBe("BAC");
+  expect(order(moveGroupBefore(list, "A", null))).toBe("BCA");
+  expect(moveGroupBefore(list, "A", "B")).toBe(list);
+  expect(moveGroupBefore(list, "A", "A")).toBe(list);
+  expect(moveGroupBefore(list, "A", "없음")).toBe(list);
+  expect(moveGroupBefore(list, "없음", "A")).toBe(list);
 });
