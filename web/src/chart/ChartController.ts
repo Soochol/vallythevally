@@ -12,7 +12,7 @@ import { AxisSizer } from "./axisSizer";
 import { SavedMode } from "./savedMode";
 import { useOutageStore } from "../api/outage/outageStore";
 import { isPublicMode } from "../api/serverMode";
-import { type BarsQuery, fetchBarsPage, fetchJumpPage } from "../api/bars";
+import { type BarsQuery, effectiveRegularHours, fetchBarsPage, fetchJumpPage, type SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { FinancialsPage } from "../api/generated/FinancialsPage";
 import type { KstDate } from "../api/generated/KstDate";
@@ -225,7 +225,7 @@ export class ChartController {
       financialHoverTime: () => this.financialHoverTime,
       setFinancialHoverTime: (t) => { this.financialHoverTime = t; },
       setRealtimeSeen: (seen) => { this.realtimeSeen = seen; },
-      regularFilterActive: () => this.regularFilterActive(),
+      regularFilterActive: () => this.regularIntradayFilterActive(),
       deriveHistory: (raw) => this.deriveHistory(raw),
       setBars: (bars, owned) => this.setBars(bars, owned),
       clearPendingDraw: () => {
@@ -266,7 +266,7 @@ export class ChartController {
       setHoverIndex: (index) => { this.hoverIndex = index; },
       financialHoverTime: () => this.financialHoverTime,
       setFinancialHoverTime: (t) => { this.financialHoverTime = t; },
-      regularFilterActive: () => this.regularFilterActive(),
+      regularFilterActive: () => this.regularIntradayFilterActive(),
       clearPendingKeep: () => this.timeTravel.clearPendingKeep(),
       clearPendingDraw: () => {
         this.pendingDraw.clear();
@@ -347,7 +347,7 @@ export class ChartController {
         isIndex: () => this.view !== null && isIndexCode(this.view.symbol),
         isPercentScale: () => this.view !== null && shownScale(this.view.settings) === "percent",
         period: () => this.period(),
-        regularHoursOnly: () => this.regularFilterActive(),
+        regularHoursOnly: () => this.regularIntradayFilterActive(),
         candlesOnTop: () => this.view?.settings.candlesOnTop ?? false,
         scalePriceOnly: () => this.view?.settings.scalePriceOnly ?? false,
         priceAxisGeometry: () => this.axisSizer.priceAxisGeometry(),
@@ -440,7 +440,7 @@ export class ChartController {
       lineColor: () => this.tokens.text2,
       probe: (signal) => {
         const view = this.view;
-        return view ? fetchLatest({ symbol: view.symbol, venue: view.venue, period: view.period }, signal) : Promise.reject(new ApiRequestError("internal", "열린 봉 열이 없습니다"));
+        return view ? fetchLatest(this.seriesKey(view), signal) : Promise.reject(new ApiRequestError("internal", "열린 봉 열이 없습니다"));
       },
       replace: () => {
         if (this.disposed || this.tickReplay.isActive() || this.feed.activeDate !== null || this.view === null) {
@@ -470,7 +470,7 @@ export class ChartController {
         confirmed: (h, bar) => this.onRealtime(h, bar, "confirmed"),
         subError: (code) => {
           this.lastSubError = code;
-          this.syncSubErrorNotice();
+          this.syncNotice();
         },
       },
       deps.socket,
@@ -540,10 +540,15 @@ export class ChartController {
     this.view = next;
     if (prev?.symbol !== next.symbol) this.lastSubError = null;
     const isIndex = isIndexCode(next.symbol);
+    const prevRegular = prev !== null && this.regularFilterActiveFor(prev);
+    const nextRegular = this.regularFilterActiveFor(next);
+    const regularChanged = prev !== null && prevRegular !== nextRegular;
+    const prevUnsupported = prev !== null && this.regularCalendarUnsupportedFor(prev);
+    const nextUnsupported = this.regularCalendarUnsupportedFor(next);
     this.legend.setHead({
       name: next.info?.name ?? next.symbol,
       sub: symbolSub(next.symbol, next.info),
-      regularHoursOnly: next.settings.regularHoursOnly && isIntraday(next.period),
+      regularHoursOnly: nextRegular,
     });
 
     if (prev?.settings.style !== next.settings.style) this.recreateMain(isIndex);
@@ -563,9 +568,10 @@ export class ChartController {
       });
     }
     const targetChanged = prev?.symbol !== next.symbol || prev.venue !== next.venue || prev.period !== next.period;
+    const reopenSeries = targetChanged || (regularChanged && !this.tickReplay.isActive());
     if ((prev !== null && targetChanged) || !next.settings.showLegend) this.indicatorLegend.closeFold();
-    const preserveTickReplay = this.tickReplay.isActive() && preservesTickReplay(prev, next);
-    if (targetChanged) {
+    const preserveTickReplay = this.tickReplay.isActive() && targetChanged && preservesTickReplay(prev, next);
+    if (reopenSeries) {
       const wasArchiveTickReplay = this.tickReplay.isArchive();
       if (this.tickReplay.isActive() && !preserveTickReplay) {
         this.tickReplay.detach();
@@ -588,8 +594,9 @@ export class ChartController {
         this.setBars([], true);
         this.indicators.clear();
         this.onStatus({ kind: "loading" });
-        this.feed.open({ symbol: next.symbol, venue: next.venue, period: next.period }, directJumpDate ? { date: directJumpDate } : undefined);
-        this.fineBars.open({ symbol: next.symbol, venue: next.venue, period: next.period });
+        const key = this.seriesKey(next);
+        this.feed.open(key, directJumpDate ? { date: directJumpDate } : undefined);
+        this.fineBars.open(key);
       } else {
         this.clearPointedBar();
         this.crosshairMarker.show(null);
@@ -597,7 +604,7 @@ export class ChartController {
         this.financialHoverTime = null;
       }
     }
-    if (prev?.regularClosed !== next.regularClosed) this.syncSubErrorNotice();
+    if (reopenSeries || prev?.regularClosed !== next.regularClosed || prevUnsupported !== nextUnsupported) this.syncNotice();
     const configsChanged = prev?.period !== next.period || (prev !== null && isIndexCode(prev.symbol) !== isIndex) || prev?.settings.indicators !== next.settings.indicators || prev?.settings.panels !== next.settings.panels;
     if (targetChanged) {
       this.indicators.setQuoteTarget({ symbol: next.symbol, venue: next.venue, period: next.period }, !configsChanged);
@@ -616,13 +623,9 @@ export class ChartController {
     if (targetChanged || configsChanged) this.syncMicroFeeds();
     if (preserveTickReplay && this.tickReplay.isActive()) {
       this.tickReplay.applyCurrentFrame(true);
-    } else if (!targetChanged && prev !== null && prev.settings.regularHoursOnly !== next.settings.regularHoursOnly && isIntraday(next.period)) {
-      if (this.tickReplay.isActive()) {
-        this.tickReplay.applyCurrentFrame(true);
-      } else if (this.rawHistory !== null) {
-        this.reapplyHistory();
-      }
-    } else if (!targetChanged && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
+    } else if (!targetChanged && prev !== null && prev.settings.regularHoursOnly !== next.settings.regularHoursOnly && isIntraday(next.period) && this.tickReplay.isActive()) {
+      this.tickReplay.applyCurrentFrame(true);
+    } else if (!reopenSeries && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
       this.viewport.refit();
       this.timeTravel.coverNextFrame();
     }
@@ -637,9 +640,13 @@ export class ChartController {
     this.legendScheduler.renderLegend();
   }
 
-  private syncSubErrorNotice(): void {
+  private syncNotice(): void {
     const rejection = shownRejection(this.lastSubError, { publicMode: isPublicMode(), feedClosed: this.view?.regularClosed === true });
-    this.legend.setNotice(rejection === null ? null : SUB_ERROR_TEXT[rejection]);
+    if (rejection !== null) {
+      this.legend.setNotice(SUB_ERROR_TEXT[rejection]);
+      return;
+    }
+    this.legend.setNotice(this.view !== null && this.regularCalendarUnsupportedFor(this.view) ? "일봉 이상 정규장 미적용" : null);
   }
 
   subscribePointedBar(listener: PointedBarListener): () => void {
@@ -1039,8 +1046,25 @@ export class ChartController {
     d.lastVolume = String(last?.v ?? "");
   }
 
-  private regularFilterActive(): boolean {
-    return this.view !== null && this.view.settings.regularHoursOnly && isIntraday(this.view.period);
+  private regularFilterActiveFor(view: CellView): boolean {
+    return effectiveRegularHours(view.venue, view.settings.regularHoursOnly) && (isIntraday(view.period) || view.regularCalendarSupported !== false);
+  }
+
+  private regularCalendarUnsupportedFor(view: CellView): boolean {
+    return effectiveRegularHours(view.venue, view.settings.regularHoursOnly) && !isIntraday(view.period) && view.regularCalendarSupported === false;
+  }
+
+  private seriesKey(view: CellView): SeriesKey {
+    return {
+      symbol: view.symbol,
+      venue: view.venue,
+      period: view.period,
+      ...(this.regularFilterActiveFor(view) ? { regularHours: true } : {}),
+    };
+  }
+
+  private regularIntradayFilterActive(): boolean {
+    return this.view !== null && this.regularFilterActiveFor(this.view) && isIntraday(this.view.period);
   }
 
   private visibleFinancials(): FinancialsPage | null {
@@ -1057,44 +1081,8 @@ export class ChartController {
   }
 
   private deriveHistory(raw: History): History {
-    const base = this.regularFilterActive() ? filterRegularHistory(raw) : raw;
+    const base = this.regularIntradayFilterActive() ? filterRegularHistory(raw) : raw;
     return this.view?.period === "D" ? cutHistory(base, this.timeTravel.activeCutoff()) : base;
-  }
-
-  private reapplyHistory(): void {
-    const raw = this.rawHistory;
-    if (!raw) return;
-    const h = this.deriveHistory(raw);
-    this.history = h;
-    const bars = copyDisplayBars(h);
-    this.hoverIndex = null;
-    this.financialHoverTime = null;
-    this.viewport.silently(() => {
-      this.setBars(bars, true);
-      this.indicators.refilter(h);
-      if (bars.length > 0) this.viewport.showLatest();
-    });
-    this.compare.coverFrom(this.legendScheduler.leftT());
-    const latest = bars[bars.length - 1];
-    if (latest) {
-      this.timeTravel.publishReady({
-        kind: "ready",
-        latest,
-        prev: bars[bars.length - 2] ?? null,
-        isCurrent: h.current !== null && latest.t === h.current.t,
-        olderError: this.ready?.olderError ?? null,
-        olderLoading: this.ready?.olderLoading ?? false,
-        historyEnd: null,
-      });
-      this.timeTravel.updateHistoryEnd();
-    } else if (h.nextBefore !== null) {
-      this.ready = null;
-      this.onStatus({ kind: "loading" });
-      this.feed.retryOlder();
-    } else {
-      this.ready = null;
-      this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
-    }
   }
 
   private onRealtime(raw: History, bar: Bar, kind: "live" | "confirmed"): void {
@@ -1109,7 +1097,7 @@ export class ChartController {
       this.realtimeSeen = true;
       return;
     }
-    if (this.regularFilterActive() && !isRegularHours(bar.t)) {
+    if (this.regularIntradayFilterActive() && !isRegularHours(bar.t)) {
       this.realtimeSeen = true;
       return;
     }

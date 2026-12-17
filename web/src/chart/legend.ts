@@ -300,7 +300,7 @@ export class Legend {
     this.head.dataset.legendHead = "";
     this.sub.dataset.legendSub = "";
     this.regularBadge.dataset.regularHoursBadge = "";
-    this.regularBadge.title = "정규장(09:00~15:30) 봉만 표시 중 · 분봉에만 적용되며 통합·NXT 장외 봉을 숨깁니다";
+    this.regularBadge.title = "정규장(09:00~15:30) 봉만 표시 중 · 통합·KRX에 적용되며 NXT는 전체 시간(08:00~20:00)을 표시합니다";
     this.regularBadge.hidden = true;
     this.ohlcLine.dataset.ohlcLine = "";
     this.symbolAnchor.dataset.chartControl = "";

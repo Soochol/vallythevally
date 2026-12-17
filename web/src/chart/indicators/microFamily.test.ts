@@ -981,4 +981,50 @@ describe("MicroIndicatorController", () => {
     expect(ctl.programPointAt(t1300)?.programSharePct).toBeCloseTo(20, 4);
     ctl.dispose();
   });
+
+  test("does not notify or advance liveLatestRegularT for 15:35 ticks falling inside an open 60m regular bucket", async () => {
+    const t1500 = Math.floor(Date.parse("2026-11-24T15:00:00+09:00") / 1000);
+    const t153059 = Math.floor(Date.parse("2026-11-24T15:30:59+09:00") / 1000);
+    const t1535 = Math.floor(Date.parse("2026-11-24T15:35:00+09:00") / 1000);
+    const bars: Bar[] = [{ t: t1500, o: 100, h: 101, l: 99, c: 100, v: 1000 }];
+    const cvdConfig: IndicatorConfig = {
+      id: "cvd",
+      spec: { kind: "tickCvd", showWhale: true, showLarge: false, showMid: false, showRetail: true },
+      panel: "p-cvd",
+      visible: true,
+      style: { colors: ["ind-1", "ind-2", "ind-3", "ind-4"], width: 1 },
+    };
+    const programConfig: IndicatorConfig = {
+      id: "pf",
+      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
+      panel: "p-pf",
+      visible: true,
+      style: { colors: ["ind-1", "ind-2"], width: 1 },
+    };
+    const ctl = new MicroIndicatorController(
+      {
+        bars: () => bars,
+        tokens: () => TOKENS,
+        configs: () => [cvdConfig, programConfig],
+        regularHoursOnly: () => true,
+        onTickCvdChanged: () => {},
+        onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
+      },
+      {
+        fetchTickCvd: async (symbol, period): Promise<TickCvdPage> => ({ symbol, period, state: "ready", points: [] }),
+        fetchProgramSeries: async (symbol, period): Promise<ProgramSeriesPage> => ({ symbol, period, state: "ready", points: [] }),
+      },
+    );
+    ctl.setTarget({ symbol: "005930", period: "60m" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(ctl.applyLiveTrades("005930", [{ t: t153059, price: 100_000, qty: 10, venue: "krx", strength: 100 }])).toBe(true);
+    expect(ctl.applyLiveTrades("005930", [{ t: t1535, price: 100_000, qty: 10, venue: "nxt", strength: 100 }])).toBe(false);
+    expect(ctl.applyLiveProgram("005930", { t: t1535, price: 100_000, sellQty: 0, sellAmount: 0, buyQty: 10, buyAmount: 1, netQty: 10, netQtyChange: 10, netAmount: 1, netAmountChange: 1 })).toBe(false);
+    expect(ctl.programLiveLatestT()).toBeNull();
+    ctl.dispose();
+  });
 });

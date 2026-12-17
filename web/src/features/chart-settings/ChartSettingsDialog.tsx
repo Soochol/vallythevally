@@ -4,10 +4,12 @@ import type { Period } from "../../api/generated/Period";
 import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_SHOW_OHLC_CHANGE, defaultPeriodSettings, type ExtremeBasis, PERIOD_PROFILE_LABEL, type PeriodChartSettings, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
+import { useMarketSource } from "../../stores/kiwoomLink";
 import { type ChartWindowState, useCell, useLayoutStore } from "../../stores/layout";
 import { useCrosshairSync, useKeepDateOnPeriodChange, useUiStore } from "../../stores/ui";
 import { AXIS_LOCKED, LOG_LOCKED, pressScale, stepIndex } from "../indicator-dialog/compareForm";
 import { PopoverFrame } from "../overlay/PopoverFrame";
+import { marketFeatureOn } from "../status/marketFeed";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { TextButton } from "../ui/WindowRows";
@@ -78,6 +80,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const profileLabel = PERIOD_PROFILE_LABEL[periodProfileOf(cell.period)];
   const { setChartSettings, setVisibleBars, setShowExtremes, setShowLegend, setShowOhlcChange, setExtremeBasis, setShowDaySeparators, setShowHorzGrid, setShowVertGrid, setRegularHoursOnly, setCandlesOnTop, setScalePriceOnly, setStyle, setScale } = useLayoutStore.getState();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
+  const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
   const crosshairSync = useCrosshairSync();
   const { setKeepDateOnPeriodChange, setCrosshairSync } = useUiStore.getState();
   const [activeSection, setActiveSection] = useState<ChartSettingsSectionId>("bars");
@@ -169,7 +172,12 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
           onChange={(bars) => { setDraft(null); setVisibleBars(cellId, bars === "null" ? null : Number(bars)); }} />
         <p className="cs-note">자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤</p>
         <div className="cs-divider" />
-        <SettingSwitch label="정규장만 보기" detail="분봉에만 적용 · 통합·NXT도 09:00~15:30 봉만 표시" checked={settings.regularHoursOnly} onChange={(on) => setRegularHoursOnly(cellId, on)} />
+        <SettingSwitch
+          label="정규장만 보기"
+          detail={regularCalendarSupported ? "통합·KRX는 09:00~15:30 봉만 표시 · NXT는 전체 시간(08:00~20:00)" : "통합·KRX 분봉만 09:00~15:30 적용 · 일봉 이상은 현재 시세에서 미적용 · NXT는 전체 시간"}
+          checked={settings.regularHoursOnly}
+          onChange={(on) => setRegularHoursOnly(cellId, on)}
+        />
         <div className="cs-divider" />
         <SettingSwitch
           label="주기를 바꿔도 보던 날짜 유지"
