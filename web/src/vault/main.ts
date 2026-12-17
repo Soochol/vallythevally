@@ -18,6 +18,7 @@ const LABEL_MAX = 20;
 const MAX_KEYS = 10;
 
 const KEY_NOT_FOUND = "키를 찾을 수 없습니다.";
+const KEY_SAVE_FAILED = "키를 저장하지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 
 type FormIntent = "append" | "replace" | null;
 
@@ -530,9 +531,11 @@ export class Vault {
     return { keys, ids: await Promise.all(keys.map(keyIdOf)) };
   }
 
-  private async carryDisabledMark(scoped: AccountVaultStore, from: string, to: string): Promise<void> {
+  private async carryDisabledMark(scoped: AccountVaultStore, from: string, to: string): Promise<boolean> {
     const disabled = await scoped.engineDisabledKeys();
-    if (disabled.includes(from)) await scoped.saveEngineDisabledKeys([...disabled, to]);
+    if (!disabled.includes(from) || disabled.includes(to)) return false;
+    await scoped.saveEngineDisabledKeys([...disabled, to]);
+    return true;
   }
 
   private async dropDisabledMark(scoped: AccountVaultStore, id: string): Promise<void> {
@@ -727,7 +730,7 @@ export class Vault {
       appSecretTrimmed = false;
       blockedPaste = null;
       updateHints();
-      void (this.viewMode === "key" ? this.replace(key) : this.add(key).then(() => form.reset()));
+      void (this.viewMode === "key" ? this.replace(key) : this.add(key).then((saved) => { if (saved) form.reset(); }));
     });
     this.form = form;
     this.syncBrokerFields();
@@ -735,43 +738,57 @@ export class Vault {
     this.root.replaceChildren(this.heading, this.lead, this.list, this.formWrap, this.prompt, this.note);
   }
 
-  private async add(key: StoredKey): Promise<void> {
+  private async add(key: StoredKey): Promise<boolean> {
     const account = await this.resolveActiveAccount();
     if (account === null) {
       this.clearRenderedKeys();
       this.note.textContent = "로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다.";
-      return;
+      return false;
     }
-    const scoped = await this.store.forAccount(account);
-    const keys = await scoped.keys();
+    let scoped: AccountVaultStore;
+    let keys: StoredKey[];
+    try {
+      scoped = await this.store.forAccount(account);
+      keys = await scoped.keys();
+    } catch {
+      this.note.textContent = KEY_SAVE_FAILED;
+      return false;
+    }
     const label = key.label || defaultVaultKeyLabel(keys.map((stored) => stored.label), key.broker);
     const normalized: StoredKey = { ...key, label };
     const problem = keyProblem(normalized);
     if (problem !== null) {
       this.note.textContent = problem;
-      return;
+      return false;
     }
     if (keys.length >= MAX_KEYS) {
       this.note.textContent = "키는 10개까지 저장합니다.";
-      return;
+      return false;
     }
     const sameBrokerCount = keys.filter((stored) => stored.broker === normalized.broker).length;
     const remaining =
       this.viewMode === "keys" && this.formIntent === "replace" && sameBrokerCount === 1
         ? keys.filter((stored) => stored.broker !== normalized.broker)
         : keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey));
-    await scoped.saveKeys([...remaining, normalized]);
+    try {
+      await scoped.saveKeys([...remaining, normalized]);
+    } catch {
+      this.note.textContent = KEY_SAVE_FAILED;
+      return false;
+    }
     this.formIntent = null;
     this.syncBrokerFields();
-    await this.refresh();
+    await this.refresh().catch(() => {});
     this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
     this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
+    return true;
   }
 
   private async replace(draft: StoredKey): Promise<void> {
     const expectedAccount = this.shownAccount;
     const targetId = this.keyId;
+    const isTargetShown = () => this.viewMode === "key" && this.keyId === targetId && this.shownAccount === expectedAccount;
     const account = await this.resolveActiveAccount();
     if (account === null) {
       this.clearRenderedKeys();
@@ -779,15 +796,23 @@ export class Vault {
       return;
     }
     if (account !== expectedAccount || targetId === null) {
-      await this.refresh();
+      await this.refresh().catch(() => {});
       this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
       return;
     }
-    const scoped = await this.store.forAccount(account);
-    const { keys, ids } = await this.readKeys(scoped);
+    let scoped: AccountVaultStore;
+    let keys: StoredKey[];
+    let ids: string[];
+    try {
+      scoped = await this.store.forAccount(account);
+      ({ keys, ids } = await this.readKeys(scoped));
+    } catch {
+      if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
+      return;
+    }
     const index = ids.indexOf(targetId);
     if (index < 0) {
-      await this.refresh();
+      await this.refresh().catch(() => {});
       this.note.textContent = KEY_NOT_FOUND;
       return;
     }
@@ -803,16 +828,31 @@ export class Vault {
       this.note.textContent = "이미 저장된 다른 키와 같은 앱키입니다. 저장하지 않았습니다.";
       return;
     }
-    if (replacementId !== targetId) await this.carryDisabledMark(scoped, targetId, replacementId);
-    await scoped.saveKeys(keys.map((stored, position) => (position === index ? replacement : stored)));
-    if (replacementId !== targetId) await this.dropDisabledMark(scoped, targetId);
-    const stillShown = this.viewMode === "key" && this.keyId === targetId;
+    let carried = false;
+    try {
+      if (replacementId !== targetId) carried = await this.carryDisabledMark(scoped, targetId, replacementId);
+      await scoped.saveKeys(keys.map((stored, position) => (position === index ? replacement : stored)));
+    } catch {
+      if (carried) {
+        try {
+          await this.dropDisabledMark(scoped, replacementId);
+        } catch {}
+      }
+      if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
+      return;
+    }
+    if (replacementId !== targetId) {
+      try {
+        await this.dropDisabledMark(scoped, targetId);
+      } catch {}
+    }
+    const stillShown = isTargetShown();
     if (stillShown) {
       this.keyId = replacementId;
       this.formIntent = null;
       this.syncBrokerFields();
     }
-    await this.refresh();
+    await this.refresh().catch(() => {});
     this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
     if (stillShown) this.note.textContent = "키를 바꿨습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
