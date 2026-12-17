@@ -778,7 +778,7 @@ test("migrateWatchlistToCellLists는 단일 목록과 창 배열을 칸별 목�
   const named: Watchlist = { id: "W", name: "기본", symbols: ["1"], groups: [{ id: "g1", name: "반도체", icon: "cpu", symbols: ["1"] }] };
   const oneCell = migrateWatchlistToCellLists(named, [{ id: "w1" }]);
   expect(oneCell.lists[0]).toMatchObject({ id: "W", name: "반도체" });
-  expect(oneCell.windowGrids.get("w1")).toEqual({ cols: 1, rows: 1, slots: ["W"] });
+  expect(oneCell.windowGrids.get("w1")).toBeUndefined();
 
   const longName: Watchlist = { id: "W", name: "기본", symbols: [], groups: [{ id: "g1", name: "가".repeat(25), symbols: [] }] };
   expect(migrateWatchlistToCellLists(longName, []).lists[0]!.name).toBe("가".repeat(20));
@@ -822,5 +822,7 @@ test("migrateWatchlistToCellLists는 단일 목록과 창 배열을 칸별 목�
   expect(allWatchlistSymbols(capped.lists)).toEqual(new Set(huge.symbols));
 
   expect(migrateWindowGrid({ list: "W" }, migrated.lists)).toEqual({ cols: 1, rows: 1, slots: ["W"] });
+  expect(migrateWindowGrid({ list: "W", grid: { cols: 2, rows: 1, cells: [["g1"], ["g3"]] } }, migrated.lists)).toEqual({ cols: 2, rows: 1, slots: ["W", "W:cell-1"] });
+  expect(migrateWindowGrid({ list: "W", view: { arrange: "flow", columns: 3 } }, migrated.lists)).toEqual({ cols: 3, rows: 1, slots: ["W"] });
   expect(migrateWindowGrid({ grid: { cols: 2, rows: 1, slots: ["W", "W:cell-1"] } }, migrated.lists)).toEqual({ cols: 2, rows: 1, slots: ["W", "W:cell-1"] });
 });

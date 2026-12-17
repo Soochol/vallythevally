@@ -67,10 +67,13 @@ function deduplicateSlots(slots: readonly (string | null)[]): (string | null)[] 
 
 export function migrateWindowGrid(raw: Omit<LegacyWatchWindow, "id">, lists: readonly Watchlist[]): WatchGrid | undefined {
   if (raw.grid?.slots !== undefined) return normalizeWatchGrid(raw.grid);
-  if (raw.list !== undefined && lists.some((list) => list.id === raw.list)) {
-    return { cols: 1, rows: 1, slots: [raw.list] };
-  }
   const base = normalizeWatchGrid(raw.grid) ?? watchGridFromView(raw.view);
+  if (raw.list !== undefined && lists.some((list) => list.id === raw.list)) {
+    if (base === undefined) return { cols: 1, rows: 1, slots: [raw.list] };
+    if ((base.cells?.length ?? 0) === 0 && (base.hidden?.length ?? 0) === 0) {
+      return normalizeWatchGrid({ cols: base.cols, rows: base.rows, slots: [raw.list] });
+    }
+  }
   if (base === undefined) return undefined;
   const groupToList = new Map<string, string>();
   const allGroupIds: string[] = [];
@@ -158,7 +161,10 @@ export function migrateWatchlistToCellLists(
     const bucketIndex = cellToBucket.get(cellIndex);
     return bucketIndex === undefined ? null : lists[bucketIndex]!.id;
   }));
-  const primaryNext = normalizeWatchGrid({ cols: primary.grid.cols, rows: primary.grid.rows, slots: primarySlots });
+  const primaryHadLayout = primary.window.grid !== undefined || primary.window.view !== undefined || primary.window.list !== undefined;
+  const primaryNext = primaryHadLayout || lists.length > 1
+    ? normalizeWatchGrid({ cols: primary.grid.cols, rows: primary.grid.rows, slots: primarySlots })
+    : undefined;
   if (primaryNext !== undefined) windowGrids.set(primary.window.id, primaryNext);
   for (const window of windows) {
     if (window.id === primary.window.id) continue;

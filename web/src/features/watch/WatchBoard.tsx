@@ -449,7 +449,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
                 needsMicro={columns.length > 0}
                 probe={cell === 0 ? probeRef : null}
                 cellHead={cellHead}
-                head={cellList !== null && !showEmptyList ? columnHead : null}
+                head={cellList !== null ? columnHead : null}
                 foot={cellList !== null && !showEmptyList ? renderFoot(cell, cellList, sections) : null}
                 body={body}
                 register={registerCell}

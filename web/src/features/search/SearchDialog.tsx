@@ -292,7 +292,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
               onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
               className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)] phone:min-h-[44px]`}>
               {row.kind === "symbol" ? <>
-                <WatchStar included={allSymbols.has(row.info.code)} disabled={!selectable} addName={targetList.name} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
+                <WatchStar included={allSymbols.has(row.info.code)} disabled={!selectable} addName={lists.length > 1 ? targetList.name : WATCHLIST_TITLE} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
                 <span><CompanyMark code={row.info.code} name={row.info.name} size="result" /></span>
                 <span className="flex min-w-0 items-baseline gap-2 phone:flex-wrap phone:gap-y-0">
                   <span className="min-w-0 truncate phone:basis-full"><Marked text={row.info.name} query={query} strong /></span>

@@ -6,6 +6,7 @@ import {
   clearListFromGrid,
   DEFAULT_WATCH_GRID,
   resolveCellSlots,
+  sameWatchGrid,
   type WatchGrid,
 } from "../../layout/windows/watchGrid";
 import { toward } from "../../lib/josa";
@@ -48,9 +49,16 @@ export function createWatchlistInCell(
   const created = nextLists.find((list) => list.id === id)!;
   const knownIds = nextLists.map((list) => list.id);
   const layoutStore = useLayoutStore.getState();
+  const layoutId = layoutStore.layout.id;
   layoutStore.setWindowWatchGrid(windowId, assignCellSlot(previousGrid ?? DEFAULT_WATCH_GRID, cell, id, knownIds));
+  const expectedGrid = rawWatchGridOf(windowId);
   const undo = removalUndo(removal, {
-    onRestore: () => useLayoutStore.getState().setWindowWatchGrid(windowId, previousGrid ?? null),
+    onRestore: () => {
+      const currentLayout = useLayoutStore.getState();
+      if (currentLayout.layout.id === layoutId && sameWatchGrid(rawWatchGridOf(windowId), expectedGrid)) {
+        currentLayout.setWindowWatchGrid(windowId, previousGrid ?? null);
+      }
+    },
   });
   useSelectionStore.getState().showToast(`'${created.name}' 목록을 만들었습니다`, undo ?? undefined);
   return { ok: true, list: created };
@@ -88,13 +96,21 @@ export function deleteWatchlist(listId: string): boolean {
   const removal = store.editListsWithUndo((lists) => deleteList(lists, listId));
   if (!removal) return false;
   const layoutStore = useLayoutStore.getState();
+  const layoutId = layoutStore.layout.id;
+  const restoredSnapshots: { readonly windowId: WindowId; readonly previous: WatchGrid | undefined; readonly expected: WatchGrid | undefined }[] = [];
   for (const snapshot of snapshots) {
     layoutStore.setWindowWatchGrid(snapshot.windowId, clearListFromGrid(snapshot.grid ?? DEFAULT_WATCH_GRID, listId, knownIds));
+    restoredSnapshots.push({ windowId: snapshot.windowId, previous: snapshot.grid, expected: rawWatchGridOf(snapshot.windowId) });
   }
   const undo = removalUndo(removal, {
     onRestore: () => {
       const currentLayout = useLayoutStore.getState();
-      for (const snapshot of snapshots) currentLayout.setWindowWatchGrid(snapshot.windowId, snapshot.grid ?? null);
+      if (currentLayout.layout.id !== layoutId) return;
+      for (const snapshot of restoredSnapshots) {
+        if (sameWatchGrid(rawWatchGridOf(snapshot.windowId), snapshot.expected)) {
+          currentLayout.setWindowWatchGrid(snapshot.windowId, snapshot.previous ?? null);
+        }
+      }
     },
   });
   useSelectionStore.getState().showToast(`'${target.name}' 목록을 지웠습니다`, undo ?? undefined);
