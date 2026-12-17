@@ -284,7 +284,7 @@ test("매수 정정은 가격을 올려 늘어난 금액만 한도로 검사한�
 test("주문 구분과 조회 응답에서 한도를 뽑고 신용·현금 방향 라벨을 만든다", () => {
   expect(buyingPowerOf("cash", null, { kind: "loading" }, false)).toBeNull();
   expect(buyingPowerOf("credit", null, { kind: "loading" }, false)).toBeNull();
-  expect(buyingPowerOf("credit", null, { kind: "unavailable", reason: "신용 약정 없음" }, false)).toEqual({
+  expect(buyingPowerOf("credit", null, { kind: "unavailable", cause: "query_failed", reason: "신용 약정 없음" }, false)).toEqual({
     funding: "credit",
     amount: 0,
     ratioAmount: 0,

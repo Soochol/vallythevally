@@ -240,6 +240,11 @@ export class OrderRefused extends ApiRequestError {
   }
 }
 
+const NOT_CREDIT_ACCOUNT_REJECTION = /신용계좌 전용/;
+
+export const isNotCreditAccountError = (error: unknown): boolean =>
+  error instanceof OrderRefused && error.error.code === "business_rejected" && NOT_CREDIT_ACCOUNT_REJECTION.test(error.message);
+
 export function rejectReasonOf(error: GatewayError): OrderRejectReason {
   switch (error.code) {
     case "not_connected":

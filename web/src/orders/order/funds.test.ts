@@ -24,7 +24,7 @@ test("자금 화면 자료는 현금·신용 두 카드와 미수 없는 금액,
       { key: "credit", funding: "credit", name: "신용", tag: "보증금 45%", amount: "5,000,000원", quantity: "71주", zero: false, disabled: false },
     ],
     noMarginAmount: "1,000,000원",
-    creditUnavailableReason: null,
+    creditFailureReason: null,
     unpaid: null,
     rates: { applied: "30%", detail: "종목 30 · 계좌 40" },
   });
@@ -40,18 +40,24 @@ test("증거금률 100%거나 미수 한도가 없으면 현금 카드는 미수
   expect(cashIncludesMargin({ marginAmount: 3_000_000, marginQuantity: 42, accountRate: null })).toBe(true);
 });
 
-test("신용 상태별 카드 모양을 확인 중·사용 불가·불가 종목·융자(보증금률 없음)로 만든다", () => {
+test("신용 상태별 카드 모양을 확인 중·사용 불가 원인·불가 종목·융자(보증금률 없음)로 만든다", () => {
   const loading = fundsView(orderable, { kind: "loading" });
   expect(loading.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag: "확인 중", amount: "-", quantity: null, zero: false, disabled: true });
-  expect(loading.creditUnavailableReason).toBeNull();
+  expect(loading.creditFailureReason).toBeNull();
 
-  const unavailable = fundsView(orderable, { kind: "unavailable", reason: "신용 약정이 없습니다" });
-  expect(unavailable.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag: "사용 불가", amount: "-", quantity: null, zero: false, disabled: true });
-  expect(unavailable.creditUnavailableReason).toBe("신용 약정이 없습니다");
+  for (const [cause, tag, shownReason] of [
+    ["unsupported_account", "미지원 계좌", null],
+    ["not_credit_account", "신용계좌 아님", null],
+    ["query_failed", "조회 실패", "사유"],
+  ] as const) {
+    const unavailable = fundsView(orderable, { kind: "unavailable", cause, reason: "사유" });
+    expect(unavailable.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag, amount: "-", quantity: null, zero: false, disabled: true });
+    expect(unavailable.creditFailureReason).toBe(shownReason);
+  }
 
   const ineligible = fundsView(orderable, { kind: "ready", data: { ...creditData, eligible: false, amount: 0, quantity: 0, reason: "신용 불가 종목" } });
   expect(ineligible.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag: "불가 종목", amount: "0원", quantity: "0주", zero: true, disabled: false });
-  expect(ineligible.creditUnavailableReason).toBeNull();
+  expect(ineligible.creditFailureReason).toBeNull();
 
   const noDepositRate = fundsView(orderable, { kind: "ready", data: { ...creditData, depositRate: null } });
   expect(noDepositRate.cards[1]).toMatchObject({ tag: "융자", amount: "5,000,000원", quantity: "71주", disabled: false });
