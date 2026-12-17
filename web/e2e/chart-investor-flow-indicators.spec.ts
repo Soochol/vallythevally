@@ -34,7 +34,7 @@ function addDays(date: KstDate, offset: number): KstDate {
   return d.toISOString().slice(0, 10);
 }
 
-const leftAxisVisible = (page: Page) => page.evaluate(() => window.chartProbe.chart.priceScale("left").options().visible);
+const plotWidth = (page: Page) => page.evaluate(() => window.chartProbe.chart.timeScale().width());
 const paneCount = (page: Page) => page.evaluate(() => window.chartProbe.chart.panes().length);
 
 async function paneBoxes(page: Page) {
@@ -271,7 +271,7 @@ test("분봉으로 전환하면 외국인·기관은 설정을 보존한 채 안
   ).toEqual({ kind: "foreignFlow", displayMode: "both", aggregation: "bar", unit: "shares" });
 });
 
-test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을 공유하고 누적·주 단위로 바꾸면 좌측 Y축이 자동 활성화된다", async ({ page, scenario }) => {
+test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을 공유하고 누적·주 단위로 바꾸면 좌측 축 없이 독립 스케일로 바뀐다", async ({ page, scenario }) => {
   const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chartSettings = {
     v: 2,
@@ -297,14 +297,14 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => paneCount(page)).toBe(3);
-  expect(await leftAxisVisible(page)).toBe(false);
+  const widthBefore = await plotWidth(page);
 
   const panes = await paneBoxes(page);
   const foreignPane = panes[1]!;
   await dragRowTo(page, "inst-1", foreignPane.x + foreignPane.width * 0.45, foreignPane.top + foreignPane.height * 0.5);
 
   await expect.poll(() => paneCount(page)).toBe(2);
-  await expect.poll(() => leftAxisVisible(page)).toBe(false);
+  expect(await plotWidth(page)).toBe(widthBefore);
   const foreignRow = cell(page).locator('[data-indicator-row="foreign-1"]');
   const instRow = cell(page).locator('[data-indicator-row="inst-1"]');
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
@@ -313,18 +313,20 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   await instRow.locator("[data-indicator-edit]").first().click();
   const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "기관 순매수 설정" });
+  await expect.poll(() => plotWidth(page)).toBeLessThan(widthBefore);
+  const widthBesidePanel = await plotWidth(page);
   await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "누적", exact: true }).click();
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
-  await expect(instRow.locator("[data-indicator-axis]")).toHaveText("L");
-  await expect.poll(() => leftAxisVisible(page)).toBe(true);
+  await expect(instRow.locator("[data-indicator-axis]")).toHaveText("독립");
+  expect(await plotWidth(page)).toBe(widthBesidePanel);
 
   await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true }).click();
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("R");
-  await expect.poll(() => leftAxisVisible(page)).toBe(false);
+  expect(await plotWidth(page)).toBe(widthBesidePanel);
 
   await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
   await panel.getByRole("button", { name: "패널 닫기" }).click();
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
-  await expect(instRow.locator("[data-indicator-axis]")).toHaveText("L");
-  await expect.poll(() => leftAxisVisible(page)).toBe(true);
+  await expect(instRow.locator("[data-indicator-axis]")).toHaveText("독립");
+  await expect.poll(() => plotWidth(page)).toBe(widthBefore);
 });

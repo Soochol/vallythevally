@@ -13,13 +13,12 @@ const LAST_DAY = Date.parse("2026-11-06T00:00:00+09:00") / 1000;
 
 async function sampleAxisFrames(page: Page, frames: number) {
   return page.evaluate(async (count) => {
-    const out: { rightWidth: number; leftWidth: number; paneWidth: number; labels: string[][] }[] = [];
+    const out: { rightWidth: number; paneWidth: number; labels: string[][] }[] = [];
     for (let i = 0; i < count; i++) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const chart = window.chartProbe.chart;
       out.push({
         rightWidth: chart.priceScale("right").width(),
-        leftWidth: chart.priceScale("left").options().visible ? chart.priceScale("left").width() : 0,
         paneWidth: chart.timeScale().width(),
         labels: window.axisTexts().map((axis) => axis.texts.map((t) => t.text)),
       });
@@ -170,7 +169,6 @@ test("보조패널(억·주)과 좌측 Y축에서도 경계 봉 스크롤 시 �
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.evaluate(() => document.fonts.ready);
-  await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("left").options().visible)).toBe(true);
   await expect.poll(() => page.evaluate(() => window.chartProbe.chart.panes()[1]?.getSeries().every((s) => s.data().length > 0))).toBe(true);
 
   for (const from of [14.0, 14.5, 15.0, 15.5, 16.0]) {
@@ -180,7 +178,6 @@ test("보조패널(억·주)과 좌측 Y축에서도 경계 봉 스크롤 시 �
     const frames = await sampleAxisFrames(page, 20);
     const settled = frames.slice(4);
     expect(new Set(settled.map((f) => f.rightWidth)).size).toBe(1);
-    expect(new Set(settled.map((f) => f.leftWidth)).size).toBe(1);
     expect(new Set(settled.map((f) => f.paneWidth)).size).toBe(1);
     const allLabels = settled.flatMap((f) => f.labels.flat());
     for (const label of allLabels) {

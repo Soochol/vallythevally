@@ -41,6 +41,7 @@ import {
   samePeriodSettings,
   serializeChartSettingsBundle,
   setIndicatorAxis,
+  takeRightAxis,
   setIndicatorPlacement,
   setPanelStretches,
   splitIndicatorToNewPanel,
@@ -664,6 +665,11 @@ test("여러 지표를 한 패널에 합치고 분리·순서 변경·축 전환
   expect(withAxis.indicators.find((i) => i.id === "rsi")?.axis).toBe("overlay");
   expect(parseChartSettings(JSON.parse(JSON.stringify(withAxis)))).toEqual(withAxis);
   expect(setIndicatorAxis(withAxis, "rsi", "auto").indicators.find((i) => i.id === "rsi")).not.toHaveProperty("axis");
+
+  const rsiTookRight = takeRightAxis(merged, "rsi");
+  expect(rsiTookRight.indicators.map((i) => i.axis)).toEqual([undefined, "right", undefined]);
+  const volumeTookRight = takeRightAxis(rsiTookRight, "vol");
+  expect(volumeTookRight.indicators.map((i) => i.axis)).toEqual(["right", undefined, undefined]);
 
   const removedOne = removeIndicator(withAxis, "rsi");
   expect(removedOne.panels.map((p) => p.id)).toEqual(["p-vol", "p-macd"]);

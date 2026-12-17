@@ -113,7 +113,7 @@ for (const axis of ["right", "left"] as const) {
     await openFirst(page, scenario, { first: 180_000, next: 180_000 }, macdOn(axis));
     const frames = await switchSymbolRecorded(page, scenario, 180_000);
     expect(frames.some((frame) => frame.bars === 0)).toBe(true);
-    expect(distinct(frames.map((frame) => `${frame.leftWidth}/${frame.rightWidth}`))).toEqual([`${axis === "left" ? AXIS_WIDTH : 0}/${AXIS_WIDTH}`]);
+    expect(distinct(frames.map((frame) => `${frame.leftWidth}/${frame.rightWidth}`))).toEqual([`0/${AXIS_WIDTH}`]);
     expect(distinct(frames.filter((frame) => frame.bars > 0).map((frame) => frame.lastBarX))).toHaveLength(1);
   });
 }

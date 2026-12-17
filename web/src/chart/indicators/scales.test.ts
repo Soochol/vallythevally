@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { IndicatorConfig } from "../settings";
-import { axisSlotLabel, nextIndicatorAxis, priceScaleIdFor, resolvePanelScales, scaleDomainOf } from "./scales";
+import { axisSlotLabel, priceScaleIdFor, resolvePanelScales, scaleDomainOf } from "./scales";
 
 const style = { colors: ["ind-1" as const], width: 1 as const };
 const config = (id: string, spec: IndicatorConfig["spec"], axis?: IndicatorConfig["axis"]): IndicatorConfig => ({
@@ -42,7 +42,7 @@ test("지표 종류별 스케일 도메인을 분류한다", () => {
   expect(scaleDomainOf({ kind: "revenue" })).toBe("financial_won");
 });
 
-test("같은 스케일 도메인은 우측 축을 공유하고 이질적 지표는 우측·좌측·독립 순으로 배정한다", () => {
+test("같은 스케일 도메인은 우측 축을 공유하고 단위가 다른 지표는 좌측 축 없이 독립 스케일을 쓴다", () => {
   const sameDomain = resolvePanelScales([
     config("rsi", { kind: "rsi", period: 14, signal: null }),
     config("stoch", { kind: "stochSlow", k: 5, d: 3, smooth: 3 }),
@@ -62,14 +62,14 @@ test("같은 스케일 도메인은 우측 축을 공유하고 이질적 지표�
     config("inst", INST_CUM),
   ], "p1");
   expect(splitFlowCum.get("foreign")?.slot).toBe("right");
-  expect(splitFlowCum.get("inst")?.slot).toBe("left");
+  expect(splitFlowCum.get("inst")?.slot).toBe("overlay");
 
   const splitFlowShares = resolvePanelScales([
     config("foreign", FOREIGN_BAR),
     config("inst", INST_SHARES),
   ], "p1");
   expect(splitFlowShares.get("foreign")?.slot).toBe("right");
-  expect(splitFlowShares.get("inst")?.slot).toBe("left");
+  expect(splitFlowShares.get("inst")?.slot).toBe("overlay");
 
   const mixed = resolvePanelScales([
     config("vol", { kind: "volume", maPeriod: 20 }),
@@ -77,12 +77,12 @@ test("같은 스케일 도메인은 우측 축을 공유하고 이질적 지표�
     config("prog", PROG_BAR),
   ], "p1");
   expect(mixed.get("vol")?.slot).toBe("right");
-  expect(mixed.get("rsi")?.slot).toBe("left");
+  expect(mixed.get("rsi")?.slot).toBe("overlay");
   expect(mixed.get("prog")?.slot).toBe("overlay");
   expect(priceScaleIdFor(config("prog", PROG_BAR), "overlay")).toBe("overlay:prog");
 });
 
-test("명시적 축 지정을 우선 반영하고 순환 헬퍼는 R→L→독립→R로 돈다", () => {
+test("좌측 축은 직접 지정한 지표만 쓰고 나머지 자동 배정보다 우선한다", () => {
   const explicit = resolvePanelScales([
     config("vol", { kind: "volume", maPeriod: 20 }),
     config("rsi", { kind: "rsi", period: 14, signal: null }, "right"),
@@ -92,8 +92,11 @@ test("명시적 축 지정을 우선 반영하고 순환 헬퍼는 R→L→독�
   expect(explicit.get("prog")).toMatchObject({ slot: "left", explicit: true });
   expect(explicit.get("vol")).toMatchObject({ slot: "overlay", explicit: false });
 
-  expect(nextIndicatorAxis("right")).toBe("left");
-  expect(nextIndicatorAxis("left")).toBe("overlay");
-  expect(nextIndicatorAxis("overlay")).toBe("right");
+  const tookRight = resolvePanelScales([
+    config("vol", { kind: "volume", maPeriod: 20 }),
+    config("rsi", { kind: "rsi", period: 14, signal: null }, "right"),
+  ], "p1");
+  expect([tookRight.get("vol")?.slot, tookRight.get("rsi")?.slot]).toEqual(["overlay", "right"]);
+
   expect([axisSlotLabel("right"), axisSlotLabel("left"), axisSlotLabel("overlay")]).toEqual(["R", "L", "독립"]);
 });

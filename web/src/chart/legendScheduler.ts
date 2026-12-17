@@ -46,10 +46,9 @@ export interface LegendSchedulerHost {
 }
 
 export class LegendScheduler {
-  private pendingPaneLayout: { panes: PaneBounds[]; axisWidth: number; leftAxisWidth: number } | null = null;
+  private pendingPaneLayout: { panes: PaneBounds[]; axisWidth: number } | null = null;
   private indicatorRowsDirty = true;
   private lastIndicatorRowTime: UnixSeconds | null = null;
-  private lastLeftAxisWidth = 0;
   private pendingBase: "full" | number | null = "full";
   private readonly pendingLegendSources = new Set<"indicators" | "compare">(["indicators", "compare"]);
   private legendLeftT: UnixSeconds | null = null;
@@ -243,19 +242,16 @@ export class LegendScheduler {
   private syncPaneLayout(): boolean {
     const chart = this.host.chart();
     const axisWidth = chart.priceScale("right").width();
-    const leftAxisWidth = this.host.axisSizer().leftAxisWidth();
     const chartPanes = chart.panes();
-    if (!this.paneLayoutDirty && axisWidth === this.lastAxisWidth && leftAxisWidth === this.lastLeftAxisWidth && !this.paneHeightsChanged(chartPanes)) return false;
+    if (!this.paneLayoutDirty && axisWidth === this.lastAxisWidth && !this.paneHeightsChanged(chartPanes)) return false;
     this.paneLayoutDirty = false;
     this.lastAxisWidth = axisWidth;
-    this.lastLeftAxisWidth = leftAxisWidth;
     this.lastPaneHeights = chartPanes.map((pane) => pane.getHeight());
     const panes = this.paneBounds();
     const view = this.host.view();
     const panels = view ? chartPanels(view.settings, this.host.period(), !isIndexCode(view.symbol)) : [];
     this.host.panelControls().render(panels, panes.map((pane) => pane.top));
-    this.host.legend().setLeftAxisWidth(leftAxisWidth);
-    this.pendingPaneLayout = { panes, axisWidth, leftAxisWidth };
+    this.pendingPaneLayout = { panes, axisWidth };
     if (this.paneBoundsChanged(panes)) {
       this.lastNotifiedPaneBounds = panes;
       this.host.notifyDrawingTargets();
@@ -290,12 +286,12 @@ export class LegendScheduler {
     if (paneLayout) {
       this.indicatorRowsDirty = false;
       this.lastIndicatorRowTime = rowTime;
-      indicatorLegend.render(indicators.rows(rowTime), paneLayout.panes, paneLayout.axisWidth, paneLayout.leftAxisWidth);
+      indicatorLegend.render(indicators.rows(rowTime), paneLayout.panes, paneLayout.axisWidth);
       this.host.axisSizer().syncPanelTopMargins(indicatorLegend.openPanelExtents());
     } else if (this.indicatorRowsDirty || rowTime !== this.lastIndicatorRowTime) {
       this.indicatorRowsDirty = false;
       this.lastIndicatorRowTime = rowTime;
-      indicatorLegend.render(indicators.rows(rowTime), null, undefined, this.lastLeftAxisWidth);
+      indicatorLegend.render(indicators.rows(rowTime), null);
     }
     const compareLeft = view?.settings.compare.length ? this.leftT() : null;
     this.host.compareLegend().render(this.host.compare().rows(compareLeft, bar?.t ?? null));

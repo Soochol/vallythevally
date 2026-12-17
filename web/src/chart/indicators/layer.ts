@@ -10,7 +10,7 @@ import {
   type SeriesType,
   type Time,
 } from "lightweight-charts";
-import { axisPriceFormat, type AxisGeometry } from "../axisFormat";
+import { axisPriceFormat, type AxisGeometry, PANE_LEFT_AXIS_WIDTH } from "../axisFormat";
 import type { Bar } from "../../api/generated/Bar";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { FeedProgramRow } from "../../api/generated/FeedProgramRow";
@@ -120,9 +120,9 @@ export interface LayerHost {
   scalePriceOnly?(): boolean;
   priceAxisGeometry?(): AxisGeometry;
   requestFrame(): void;
-  axisFormatted(pane: ReturnType<IChartApi["panes"]>[number], side?: "right" | "left"): void;
-  axisCoordinates(pane: ReturnType<IChartApi["panes"]>[number], side?: "right" | "left"): number[];
-  axisFailed(pane: ReturnType<IChartApi["panes"]>[number], error: unknown, side?: "right" | "left"): void;
+  axisFormatted(pane: ReturnType<IChartApi["panes"]>[number]): void;
+  axisCoordinates(pane: ReturnType<IChartApi["panes"]>[number]): number[];
+  axisFailed(pane: ReturnType<IChartApi["panes"]>[number], error: unknown): void;
   /** 시리즈에 그리는 동안 보이는 범위 변경으로 과거 페이지를 받지 않게 한다(주 시리즈의 setData와 같은 가드). */
   guard(draw: () => void): void;
   preserve?(draw: () => void): void;
@@ -488,16 +488,12 @@ export class IndicatorLayer {
     }
   }
 
-  usesLeftAxis(): boolean {
-    for (const panel of this.panels) {
-      if (panel.collapsed) continue;
-      const scales = this.panelScales.get(panel.id);
-      if (!scales) continue;
-      for (const config of this.configs) {
-        if (config.panel === panel.id && config.visible && scales.get(config.id)?.slot === "left") return true;
-      }
-    }
-    return false;
+  leftAxisAt(paneIndex: number): { panelId: Panel["id"]; series: Plot["series"] } | null {
+    const panel = this.panels[paneIndex - 1];
+    if (!panel || panel.collapsed) return null;
+    const leader = this.configs.find((config) => config.panel === panel.id && config.visible && this.resolvedScaleOf(config).slot === "left");
+    const series = leader && this.shown.get(leader.id)?.lines[0]?.series;
+    return series ? { panelId: panel.id, series } : null;
   }
 
   private recomputePanelScales(): void {
@@ -1763,21 +1759,35 @@ export class IndicatorLayer {
     if (slot === "overlay") {
       return { toCoordinate: () => null, lastCoordinates: () => [] };
     }
-    const side = slot;
+    if (slot === "left") return this.leftAxisGeometry(config);
     return {
       fontSize: () => this.host.chart.options?.().layout.fontSize ?? this.host.tokens().fontSize,
       formatted: () => {
         const series = this.shown.get(config.id)?.lines[0]?.series;
-        if (series) this.host.axisFormatted(series.getPane(), side);
+        if (series) this.host.axisFormatted(series.getPane());
       },
       failed: (error) => {
         const series = this.shown.get(config.id)?.lines[0]?.series;
-        if (series) this.host.axisFailed(series.getPane(), error, side);
+        if (series) this.host.axisFailed(series.getPane(), error);
       },
       toCoordinate: (value) => this.shown.get(config.id)?.lines[0]?.series.priceToCoordinate(value) ?? null,
       lastCoordinates: () => {
         const series = this.shown.get(config.id)?.lines[0]?.series;
-        return series ? this.host.axisCoordinates(series.getPane(), side) : [];
+        return series ? this.host.axisCoordinates(series.getPane()) : [];
+      },
+    };
+  }
+
+  private leftAxisGeometry(config: IndicatorConfig): AxisGeometry {
+    const series = () => this.shown.get(config.id)?.lines[0]?.series;
+    return {
+      fontSize: () => this.host.tokens().fontSize,
+      width: () => PANE_LEFT_AXIS_WIDTH,
+      toCoordinate: (value) => series()?.priceToCoordinate(value) ?? null,
+      lastCoordinates: () => {
+        const last = series()?.lastValueData(false);
+        const y = last && !last.noData ? series()?.priceToCoordinate(last.price) ?? null : null;
+        return y === null ? [] : [y];
       },
     };
   }

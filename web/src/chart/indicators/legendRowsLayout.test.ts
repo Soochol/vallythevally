@@ -99,24 +99,24 @@ test("값만 바뀌는 패널 지표 갱신은 레이아웃을 다시 읽지 않
   expect(firstValueNodes.map((node) => node?.textContent)).toEqual(["3", "3", "3"]);
 });
 
-test("합쳐진 패널의 지표 줄은 서로 겹치지 않게 세로로 쌓고 좌측 축 폭만큼 오른쪽으로 밀어 둔다", () => {
+test("합쳐진 패널의 지표 줄은 서로 겹치지 않게 세로로 쌓고 좌측 축을 써도 다른 패널과 같은 자리에서 시작한다", () => {
   const overlay = new FakeElement("div");
   const legend = new IndicatorLegend(overlay as unknown as HTMLElement, () => {});
   const mergedRows: IndicatorRow[] = [
     { id: "vol", name: "거래량", color: "#000", values: [{ text: "100", color: "#000" }], state: "ok", draggable: true, panel: { index: 0, count: 1, panelId: "p1", slotIndex: 0, memberCount: 2, axisSlot: "right", axisExplicit: false } },
     { id: "rsi", name: "RSI 14", color: "#000", values: [{ text: "55", color: "#000" }], state: "ok", draggable: true, panel: { index: 0, count: 1, panelId: "p1", slotIndex: 1, memberCount: 2, axisSlot: "left", axisExplicit: false } },
   ];
-  legend.render(mergedRows, [{ top: 0, height: 300 }, { top: 300, height: 140 }], 72, 60);
+  legend.render(mergedRows, [{ top: 0, height: 300 }, { top: 300, height: 140 }], 72);
   const [first, second] = overlay.children;
   expect(first?.style.top).toBe("304px");
   expect(second?.style.top).toBe("326px");
-  expect(first?.style.left).toBe("72px");
-  expect(second?.style.left).toBe("72px");
+  expect(first?.style.left).toBe("12px");
+  expect(second?.style.left).toBe("12px");
   expect([...legend.openPanelExtents()]).toEqual([["p1", { bottom: 46, paneHeight: 140 }]]);
   legend.render(mergedRows, null);
   expect([...legend.openPanelExtents()]).toEqual([["p1", { bottom: 46, paneHeight: 140 }]]);
   const collapsedRows = mergedRows.map((row) => ({ ...row, panel: row.panel && { ...row.panel, collapsed: true } }));
-  legend.render(collapsedRows, [{ top: 0, height: 410 }, { top: 410, height: 30 }], 72, 60);
+  legend.render(collapsedRows, [{ top: 0, height: 410 }, { top: 410, height: 30 }], 72);
   expect([...legend.openPanelExtents()]).toEqual([]);
 });
 
@@ -127,8 +127,8 @@ test("접힌 합친 패널의 첫 지표 상태가 숨김으로 바뀌면 옆 �
     { id: "vol", name: "거래량", color: "#000", values: firstState === "ok" ? [{ text: "100", color: "#000" }] : [], state: firstState, draggable: true, panel: { index: 0, count: 1, collapsed: true, panelId: "p1", slotIndex: 0, memberCount: 2, axisSlot: "right", axisExplicit: false } },
     { id: "rsi", name: "RSI 14", color: "#000", values: [{ text: "55", color: "#000" }], state: "ok", draggable: true, panel: { index: 0, count: 1, collapsed: true, panelId: "p1", slotIndex: 1, memberCount: 2, axisSlot: "left", axisExplicit: false } },
   ];
-  legend.render(collapsed("ok"), [{ top: 0, height: 300 }, { top: 300, height: 30 }], 72, 0);
+  legend.render(collapsed("ok"), [{ top: 0, height: 300 }, { top: 300, height: 30 }], 72);
   operations = [];
-  legend.render(collapsed("hidden"), [{ top: 0, height: 300 }, { top: 300, height: 30 }], 72, 0);
+  legend.render(collapsed("hidden"), [{ top: 0, height: 300 }, { top: 300, height: 30 }], 72);
   expect(operations).toContain("read");
 });

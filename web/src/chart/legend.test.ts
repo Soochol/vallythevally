@@ -261,21 +261,18 @@ test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWid
   legend.setTopRowMaxRight(320.8);
   expect(head.style.maxWidth).toBe("308px");
 
-  legend.setLeftAxisWidth(60);
-  expect(head.style.maxWidth).toBe("248px");
-
   legend.setDisplay({ showLegend: false, showOhlcChange: false });
   expect(head.hidden).toBe(false);
   expect(sub.hidden).toBe(true);
   expect(priceRow.hidden).toBe(true);
   expect((legend.body as unknown as FakeEl).hidden).toBe(true);
-  expect(head.style.maxWidth).toBe("248px");
+  expect(head.style.maxWidth).toBe("308px");
 
   legend.setDisplay({ showLegend: true, showOhlcChange: false });
   expect(sub.hidden).toBe(false);
   expect(priceRow.hidden).toBe(false);
   expect((legend.body as unknown as FakeEl).hidden).toBe(false);
-  expect(head.style.maxWidth).toBe("248px");
+  expect(head.style.maxWidth).toBe("308px");
 
   legend.setTopRowMaxRight(40);
   expect(head.style.maxWidth).toBe("48px");

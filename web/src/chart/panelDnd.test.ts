@@ -20,9 +20,13 @@ const PANES = [
   { top: 500, height: 100 },
 ];
 
-test("패널 중앙 드롭은 합치기 대상과 자동 Y축 배정 태그를 돌려준다", () => {
+test("패널 중앙 드롭은 합치기 대상과 축 배정 태그를 돌려준다", () => {
   const hit = resolveDropTarget({ x: 200, y: 350, width: 800, height: 600, draggedId: "rsi", configs: CONFIGS, panels: PANELS, panes: PANES });
-  expect(hit).toMatchObject({ kind: "merge", panelId: "p-vol", blocked: false, tag: "좌측 Y축(L) 자동 배정" });
+  expect(hit).toMatchObject({ kind: "merge", panelId: "p-vol", blocked: false, tag: "독립 스케일 · 오른쪽 축 유지" });
+
+  const stochastic = CONFIGS.map((c): IndicatorConfig => c.id === "macd" ? { ...c, spec: { kind: "stochSlow", k: 5, d: 3, smooth: 3 } } : c);
+  const shared = resolveDropTarget({ x: 200, y: 550, width: 800, height: 600, draggedId: "rsi", configs: stochastic, panels: PANELS, panes: PANES });
+  expect(shared).toMatchObject({ kind: "merge", panelId: "p-macd", tag: "우측 축 공유" });
 });
 
 test("자기 자신이 속한 패널 중앙에 올려놓으면 아무 동작도 하지 않는다", () => {

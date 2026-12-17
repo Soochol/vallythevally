@@ -57,7 +57,6 @@ export interface AxisSizerHost {
 export class AxisSizer {
   private readonly narrowMedia: MediaQueryList;
   narrow: boolean;
-  private leftAxisVisible = false;
   private topMargin = PRICE_TOP_MARGIN;
 
   private readonly onNarrowChange = (): void => {
@@ -116,17 +115,6 @@ export class AxisSizer {
     return this.narrow ? NARROW_AXIS_WIDTH : AXIS_WIDTH;
   }
 
-  leftAxisWidth(): number {
-    if (!this.leftAxisVisible) return 0;
-    try {
-      return this.host.chart().priceScale("left").width();
-    } catch {
-      this.host.markPaneLayoutDirty();
-      this.host.scheduleFrame();
-      return this.axisWidth();
-    }
-  }
-
   applyAxisWidth(): void {
     const chart = this.host.chart();
     const fixedWidth = this.axisWidth();
@@ -134,7 +122,6 @@ export class AxisSizer {
     this.host.markPaneLayoutDirty();
     this.host.viewport().keep(() => {
       chart.priceScale("right").applyOptions({ fixedWidth });
-      this.syncLeftPriceScale();
     });
   }
 
@@ -153,23 +140,6 @@ export class AxisSizer {
       }
     }
     this.host.indicators().setPanelTopMargins(topMargins);
-  }
-
-  syncLeftPriceScale(): void {
-    const visible = this.host.indicators().usesLeftAxis();
-    const changed = visible !== this.leftAxisVisible;
-    this.leftAxisVisible = visible;
-    const options = {
-      visible,
-      fixedWidth: this.axisWidth(),
-      alignLabels: true,
-      entireTextOnly: true,
-      borderColor: this.host.tokens().line,
-    };
-    const chart = this.host.chart();
-    chart.applyOptions({ leftPriceScale: options });
-    for (const pane of chart.panes()) pane.priceScale("left").applyOptions(options);
-    if (changed) this.host.markPaneLayoutDirty();
   }
 
   rightOffset(): number {
@@ -202,7 +172,6 @@ export class AxisSizer {
         horzLines: { visible: view?.settings.showHorzGrid ?? true, color: t.gridH },
       },
       crosshair: { mode: CrosshairMode.Normal, vertLine: crossLine, horzLine: crossLine },
-      leftPriceScale: { visible: this.leftAxisVisible, fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line },
       rightPriceScale: { fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: this.topMargin, bottom: PRICE_BOTTOM_MARGIN } },
       timeScale: {
         borderColor: t.line,
@@ -218,13 +187,5 @@ export class AxisSizer {
         timeFormatter: (time: Time) => formatBarTime(fromChartTime(time as UTCTimestamp), period),
       },
     };
-  }
-
-  plotLeftOffset(): number {
-    try {
-      return this.host.chart().priceScale("left").width();
-    } catch {
-      return this.leftAxisWidth();
-    }
   }
 }

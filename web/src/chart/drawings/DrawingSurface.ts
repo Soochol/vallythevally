@@ -1160,14 +1160,6 @@ export class DrawingSurface implements ChartExtension {
     return this.bindingAtY(client.y - r.top)?.target ?? null;
   }
 
-  private leftPriceScaleWidth(): number {
-    try {
-      return this.host.chart.priceScale("left").width();
-    } catch {
-      return 0;
-    }
-  }
-
   private plotWidth(): number {
     return this.host.chart.timeScale().width();
   }
@@ -1184,7 +1176,7 @@ export class DrawingSurface implements ChartExtension {
 
   pointAt(client: ScreenPoint): { price: number; t: DrawingPoint["t"] | null; target: DrawingTarget } | null {
     const r = this.host.el.getBoundingClientRect();
-    const plotX = client.x - r.left - this.leftPriceScaleWidth();
+    const plotX = client.x - r.left;
     const hostY = client.y - r.top;
     const binding = this.bindingAtY(hostY) ?? this.priceBinding();
     const point = this.pointOnBinding(binding, plotX, hostY);
@@ -1193,7 +1185,7 @@ export class DrawingSurface implements ChartExtension {
 
   barTimeAt(client: ScreenPoint): number | null {
     const r = this.host.el.getBoundingClientRect();
-    const plotX = client.x - r.left - this.leftPriceScaleWidth();
+    const plotX = client.x - r.left;
     if (plotX < 0 || plotX >= this.plotWidth()) return null;
     const logical = this.host.chart.timeScale().coordinateToLogical(plotX);
     if (logical === null) return null;
@@ -1211,7 +1203,7 @@ export class DrawingSurface implements ChartExtension {
       if (this.hiddenPaneAt(hostAt)) toast("숨긴 지표 위에는 그릴 수 없습니다");
       return;
     }
-    const point = this.pointOnBinding(chosen, hostAt.x - this.leftPriceScaleWidth(), hostAt.y);
+    const point = this.pointOnBinding(chosen, hostAt.x, hostAt.y);
     const t = point?.t ?? this.host.bars().at(-1)?.t;
     if (point && t !== undefined) this.placeOn(chosen.target, tool, [{ t, price: point.price }]);
   }

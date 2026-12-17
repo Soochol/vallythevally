@@ -1,7 +1,5 @@
 import { PriceScaleMode, type IChartApi } from "lightweight-charts";
 
-export type AxisSide = "right" | "left";
-
 type Pane = ReturnType<IChartApi["panes"]>[number];
 interface LabelledSeries {
   priceToCoordinate(price: number): number | null;
@@ -47,14 +45,14 @@ function sameInput(a: AxisInput, b: AxisInput): boolean {
 }
 
 export class AxisLabelCache {
-  private readonly axes = new WeakMap<HTMLElement, Record<AxisSide, CachedAxis>>();
+  private readonly axes = new WeakMap<HTMLElement, CachedAxis>();
 
   constructor(private readonly chart: IChartApi, private readonly requestFrame: () => void, private readonly labelled: (series: object) => boolean = () => false) {}
 
-  record(pane: Pane, side: AxisSide = "right"): void {
+  record(pane: Pane): void {
     const key = pane.getHTMLElement();
     if (!key) return;
-    const axis = this.axis(key, side);
+    const axis = this.axis(key);
     const time = document.timeline.currentTime;
     axis.formattedAt = typeof time === "number" ? time : null;
     axis.formattedFresh = true;
@@ -62,9 +60,9 @@ export class AxisLabelCache {
     this.requestFrame();
   }
 
-  lastCoordinates(pane: Pane, side: AxisSide = "right"): number[] {
+  lastCoordinates(pane: Pane): number[] {
     const key = pane.getHTMLElement();
-    const last = key ? this.axes.get(key)?.[side]?.input?.last : undefined;
+    const last = key ? this.axes.get(key)?.input?.last : undefined;
     if (!last) return [];
     const coordinates: number[] = [];
     for (const entry of last) {
@@ -74,10 +72,10 @@ export class AxisLabelCache {
     return coordinates;
   }
 
-  failed(pane: Pane, error: unknown, side: AxisSide = "right"): void {
+  failed(pane: Pane, error: unknown): void {
     const key = pane.getHTMLElement();
     if (!key) return;
-    this.fail(this.axis(key, side), error);
+    this.fail(this.axis(key), error);
     this.requestFrame();
   }
 
@@ -86,29 +84,20 @@ export class AxisLabelCache {
     for (const pane of this.chart.panes()) {
       const key = pane.getHTMLElement();
       if (!key) continue;
-      if (this.refreshSide(pane, key, "right", frame, frameTime)) deferred = true;
-      if (this.leftVisible(pane) && this.refreshSide(pane, key, "left", frame, frameTime)) deferred = true;
+      if (this.refreshAxis(pane, key, frame, frameTime)) deferred = true;
     }
     return deferred;
   }
 
-  private leftVisible(pane: Pane): boolean {
-    try {
-      return pane.priceScale("left").options().visible;
-    } catch {
-      return false;
-    }
-  }
-
-  private refreshSide(pane: Pane, key: HTMLElement, side: AxisSide, frame: number, frameTime: number): boolean {
+  private refreshAxis(pane: Pane, key: HTMLElement, frame: number, frameTime: number): boolean {
     let deferred = false;
-    const axis = this.axis(key, side);
+    const axis = this.axis(key);
     if (axis.collectedAt !== frame) {
       axis.collectedAt = frame;
       const formattedFresh = axis.formattedFresh;
       axis.formattedFresh = false;
       try {
-        const input = this.input(pane, side);
+        const input = this.input(pane);
         const alreadyFormatted = axis.input !== null && formattedFresh && axis.formattedAt === frameTime && sameScaleConfig(axis.input, input);
         if (!alreadyFormatted) axis.pending ||= !axis.input || !sameInput(axis.input, input);
         axis.input = input;
@@ -129,7 +118,7 @@ export class AxisLabelCache {
     axis.pending = false;
     axis.invalidatedAt = frameTime;
     try {
-      pane.priceScale(side).applyOptions({});
+      pane.priceScale("right").applyOptions({});
       axis.formattedFresh = false;
       if (axis.input) axis.failed = false;
     } catch (error) {
@@ -139,14 +128,13 @@ export class AxisLabelCache {
     return deferred;
   }
 
-  private axis(key: HTMLElement, side: AxisSide): CachedAxis {
-    let pair = this.axes.get(key);
-    if (!pair) {
-      const empty = (): CachedAxis => ({ input: null, collectedAt: null, formattedAt: null, formattedFresh: false, invalidatedAt: null, pending: false, failed: false, failures: 0 });
-      pair = { right: empty(), left: empty() };
-      this.axes.set(key, pair);
+  private axis(key: HTMLElement): CachedAxis {
+    let axis = this.axes.get(key);
+    if (!axis) {
+      axis = { input: null, collectedAt: null, formattedAt: null, formattedFresh: false, invalidatedAt: null, pending: false, failed: false, failures: 0 };
+      this.axes.set(key, axis);
     }
-    return pair[side];
+    return axis;
   }
 
   private fail(axis: CachedAxis, error: unknown): void {
@@ -157,8 +145,8 @@ export class AxisLabelCache {
     axis.failed = true;
   }
 
-  private input(pane: Pane, side: AxisSide): AxisInput {
-    const scale = pane.priceScale(side);
+  private input(pane: Pane): AxisInput {
+    const scale = pane.priceScale("right");
     const range = scale.getVisibleRange();
     const options = scale.options();
     const layout = this.chart.options().layout;
@@ -170,7 +158,7 @@ export class AxisLabelCache {
       last: pane.getSeries().flatMap((series) => {
         const seriesOptions = series.options();
         const seriesScaleId = "priceScaleId" in seriesOptions && typeof seriesOptions.priceScaleId === "string" && seriesOptions.priceScaleId !== "" ? seriesOptions.priceScaleId : "right";
-        if (seriesScaleId !== side) return [];
+        if (seriesScaleId !== "right") return [];
         if (!seriesOptions.visible || !(seriesOptions.lastValueVisible || this.labelled(series))) return [];
         const last = series.lastValueData(false);
         return last.noData ? [] : [{ series, price: last.price, y: series.priceToCoordinate(last.price) }];

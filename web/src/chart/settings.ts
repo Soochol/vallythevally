@@ -3,6 +3,7 @@ import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
+import { scaleDomainOf } from "./indicators/scales";
 
 export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
 export type PeriodProfile = (typeof PERIOD_PROFILES)[number];
@@ -919,6 +920,18 @@ export function setIndicatorAxis(s: ChartSettings, indicatorId: string, axis: In
   const indicators = s.indicators.map((i) => {
     if (i !== config) return i;
     return nextAxis === undefined ? withoutAxis(i) : { ...i, axis: nextAxis };
+  });
+  return { ...s, indicators };
+}
+
+export function takeRightAxis(s: ChartSettings, indicatorId: string): ChartSettings {
+  const config = s.indicators.find((i) => i.id === indicatorId);
+  if (!config || config.panel === "price") return s;
+  const domain = scaleDomainOf(config.spec);
+  const indicators = s.indicators.map((i): IndicatorConfig => {
+    if (i === config) return { ...i, axis: "right" };
+    const yieldsRight = i.panel === config.panel && i.axis === "right" && scaleDomainOf(i.spec) !== domain;
+    return yieldsRight ? withoutAxis(i) : i;
   });
   return { ...s, indicators };
 }

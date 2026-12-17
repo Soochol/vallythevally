@@ -102,7 +102,7 @@ test("따로 둔 거래량과 RSI는 범례 줄 아래 4px까지만 올라오고
 });
 
 for (const [name, indicators] of [
-  ["오른쪽·왼쪽 축으로 나뉜", [{ ...RSI, panel: "p-merged" }, { ...VOLUME, panel: "p-merged" }]],
+  ["오른쪽·왼쪽 축으로 나뉜", [{ ...RSI, panel: "p-merged" }, { ...VOLUME, panel: "p-merged", axis: "left" }]],
   ["오른쪽 축을 함께 쓰는", [{ ...RSI, panel: "p-merged" }, { ...FAST_RSI, panel: "p-merged" }]],
   ["독립 축을 쓰는", [{ ...RSI, panel: "p-merged" }, { ...VOLUME, panel: "p-merged", axis: "overlay" }]],
 ] satisfies [string, object[]][]) {

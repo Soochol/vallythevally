@@ -49,6 +49,7 @@ import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
 import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, type PointedBar, type PointedBarListener } from "./crosshairSync";
 import { DaySeparators } from "./daySeparators";
+import { PaneLeftAxes } from "./paneLeftAxis";
 import { cutHistory } from "./dayCutoff";
 import { ohlcSource } from "./drawings/magnet";
 import type { DrawingTarget } from "./drawings/panelTarget";
@@ -114,6 +115,7 @@ export class ChartController {
   private readonly legend: Legend;
   private readonly extremeTags: ExtremeTags;
   private readonly daySeparators: DaySeparators;
+  private readonly paneLeftAxes: PaneLeftAxes;
   private readonly crosshairMarker: CrosshairMarker;
   private readonly pointedListeners = new Set<PointedBarListener>();
   private readonly drawingTargetListeners = new Set<() => void>();
@@ -329,7 +331,7 @@ export class ChartController {
       projectRows: (tier) => [this.indicatorLegend.projection(tier), this.compareLegend.projection()],
       readViewport: () => ({
         pricePane: this.legendScheduler.paneBounds()[0] ?? null,
-        axisWidth: this.chart.priceScale("right").width() + this.axisSizer.leftAxisWidth(),
+        axisWidth: this.chart.priceScale("right").width(),
       }),
       applyTier: (tier) => this.indicatorLegend.setTier(tier),
       onAvoidChange: () => {
@@ -358,9 +360,9 @@ export class ChartController {
         requestFrame: () => this.legendScheduler.requestLegendSources("indicators"),
         guard: (draw) => this.viewport.silently(draw),
         preserve: (draw) => this.viewport.keep(draw),
-        axisFormatted: (pane, side) => this.axisLabels.record(pane, side),
-        axisCoordinates: (pane, side) => this.axisLabels.lastCoordinates(pane, side),
-        axisFailed: (pane, error, side) => this.axisLabels.failed(pane, error, side),
+        axisFormatted: (pane) => this.axisLabels.record(pane),
+        axisCoordinates: (pane) => this.axisLabels.lastCoordinates(pane),
+        axisFailed: (pane, error) => this.axisLabels.failed(pane, error),
       },
       deps.indicators ?? openIndicatorPort,
       {
@@ -372,6 +374,13 @@ export class ChartController {
       { fetchTickCvd: deps.fetchTickCvd, fetchProgramSeries: deps.fetchProgramSeries },
       { fetchInvestorNetShares: deps.fetchInvestorNetShares },
     );
+    this.paneLeftAxes = new PaneLeftAxes(this.chart, {
+      contentAt: (paneIndex) => {
+        const axis = this.indicators.leftAxisAt(paneIndex);
+        return axis && { series: axis.series, legendBottom: this.indicatorLegend.openPanelExtents().get(axis.panelId)?.bottom ?? 0 };
+      },
+      tokens: () => this.tokens,
+    });
     this.indicators.attachMainSeries(this.main.api);
     this.microFeeds = new ChartMicroFeeds(deps.socket, this.indicators, () => this.disposed);
     this.indicatorLegend = new IndicatorLegend(
@@ -432,10 +441,7 @@ export class ChartController {
       container: el,
       series: () => this.main.api,
       bars: () => this.bars,
-      coordinateOf: (t) => {
-        const x = this.chart.timeScale().timeToCoordinate(toChartTime(t));
-        return x === null ? null : x + this.axisSizer.plotLeftOffset();
-      },
+      coordinateOf: (t) => this.chart.timeScale().timeToCoordinate(toChartTime(t)),
       axisHeight: () => this.chart.timeScale().height(),
       lineColor: () => this.tokens.text2,
       probe: (signal) => {
@@ -608,10 +614,7 @@ export class ChartController {
       this.legendScheduler.markPaneLayoutDirty();
       const configs = chartIndicators(next.settings, next.period, !isIndex);
       const panels = chartPanels(next.settings, next.period, !isIndex);
-      this.viewport.silently(() => {
-        this.viewport.keep(() => this.indicators.setConfigs(configs, panels));
-        this.axisSizer.syncLeftPriceScale();
-      });
+      this.viewport.silently(() => this.viewport.keep(() => this.indicators.setConfigs(configs, panels)));
       this.notifyDrawingTargets();
     }
     if (prev !== null && prev.settings.candlesOnTop !== next.settings.candlesOnTop) this.indicators.syncPriceOrder();
@@ -634,6 +637,7 @@ export class ChartController {
     this.syncCompare();
     this.timeTravel.renderBadge();
     this.daySeparators.sync();
+    this.paneLeftAxes.sync();
     this.legend.setDisplay(next.settings);
     this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     this.legendScheduler.renderLegend();
@@ -906,7 +910,7 @@ export class ChartController {
       period: this.view?.period ?? null,
       ready: this.ready !== null,
       plotRect: {
-        left: this.axisSizer.plotLeftOffset(),
+        left: 0,
         top: pane.top,
         width: Math.max(0, timeScale.width()),
         height: pane.height,
@@ -1244,7 +1248,6 @@ export class ChartController {
     const view = this.view;
     const range = this.chart.timeScale().getVisibleLogicalRange();
     const info = view?.settings.showExtremes && this.bars.length && range ? this.main.api.barsInLogicalRange(range) : null;
-    const paneLeft = this.axisSizer.plotLeftOffset();
     const paneWidth = this.chart.timeScale().width();
     const xOf = (index: number) => this.chart.timeScale().timeToCoordinate(toChartTime(this.bars[index]!.t));
     const onScreen = (index: number) => { const x = xOf(index); return x !== null && x >= 0 && x <= paneWidth; };
@@ -1281,7 +1284,7 @@ export class ChartController {
         });
       }
     }
-    const surface = { paneLeft, paneWidth, paneHeight, avoid: this.legend.avoid, obstacles };
+    const surface = { paneWidth, paneHeight, avoid: this.legend.avoid, obstacles };
     if (!view || !last || !found) return this.extremeTags.show(null, surface);
     const isIndex = isIndexCode(view.symbol);
     const tag = ({ index, price }: Extreme): ExtremeTag | null => {
