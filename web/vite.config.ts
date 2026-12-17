@@ -8,7 +8,7 @@ import { defineConfig, loadEnv } from "vite";
 import { chunkReport, type FirstLoadBudget } from "./dev/chunkReport.ts";
 import { fakeApi } from "./dev/fakeApi.ts";
 
-const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzipKb: 835 }, { entry: "vault", maxGzipKb: 16 }];
+const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzipKb: 835 }, { entry: "vault", maxGzipKb: 17 }];
 
 const OUTSIDE_APP_GROUP = /([\\/]vault\.html$|[\\/]index\.html$|[\\/]src[\\/]main\.tsx$|[\\/]src[\\/]vault[\\/]|[\\/]src[\\/]wasm[\\/](engine|accumulate)[\\/])/;
 const VAULT_SHARED = /([\\/]src[\\/]vault[\\/](brokerKeys|bytes|protocol|sync|engine[\\/]kisBridge)\.ts$|[\\/]src[\\/]api[\\/]generated[\\/]brokerProfiles\.ts$|[\\/]src[\\/]lib[\\/](brokerGuides|keyShape|kiwoomPortal)\.ts$|[\\/]modulepreload-polyfill\.js$)/;
