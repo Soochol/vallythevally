@@ -19,7 +19,6 @@ interface WatchCellProps {
   readonly listName: string;
   readonly sections: readonly WatchSection[];
   readonly editing: string | null;
-  readonly collapsed: readonly string[];
   readonly onScreen: boolean;
   readonly needsMicro: boolean;
   readonly probe: RefObject<HTMLDivElement | null> | null;
@@ -34,7 +33,7 @@ interface WatchCellProps {
   readonly dropOver: boolean;
 }
 
-export function WatchCell({ index, framed, cols, listName, sections, editing, collapsed, onScreen, needsMicro, probe, cellHead, head, foot, body, register, renderSection, cellProps, onScrollerDragLeave, dropOver }: WatchCellProps) {
+export function WatchCell({ index, framed, cols, listName, sections, editing, onScreen, needsMicro, probe, cellHead, head, foot, body, register, renderSection, cellProps, onScrollerDragLeave, dropOver }: WatchCellProps) {
   const root = useRef<HTMLDivElement>(null);
   const ownScroller = useRef<HTMLDivElement>(null);
   const scroller = probe ?? ownScroller;
@@ -73,7 +72,7 @@ export function WatchCell({ index, framed, cols, listName, sections, editing, co
   }, [measureViewport, scroller]);
 
   const heads = useMemo(() => memoHeadsOf(sections, editing), [sections, editing]);
-  const plan = useMemo(() => planWatchVirtual(sections, heads, collapsed, viewport), [sections, heads, collapsed, viewport]);
+  const plan = useMemo(() => planWatchVirtual(sections, heads, viewport), [sections, heads, viewport]);
   const stableLeased = useRef(plan.leasedSymbols);
   if (!sameSymbols(stableLeased.current, plan.leasedSymbols)) stableLeased.current = plan.leasedSymbols;
   useWatchWindowLease(onScreen && inView, stableLeased.current, needsMicro);
@@ -82,7 +81,7 @@ export function WatchCell({ index, framed, cols, listName, sections, editing, co
     register(index, {
       revealRow: (key) => {
         const box = scroller.current;
-        const top = findWatchRowTop(sections, heads, collapsed, key, viewport);
+        const top = findWatchRowTop(sections, heads, key, viewport);
         if (!box || top === null) return false;
         const bottom = top + viewport.rowHeight;
         if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, bottom - box.clientHeight);
@@ -92,7 +91,7 @@ export function WatchCell({ index, framed, cols, listName, sections, editing, co
       },
     });
     return () => register(index, null);
-  }, [register, index, scroller, sections, heads, collapsed, viewport, measureViewport]);
+  }, [register, index, scroller, sections, heads, viewport, measureViewport]);
 
   return (
     <div

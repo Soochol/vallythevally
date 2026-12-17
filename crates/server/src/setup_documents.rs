@@ -94,6 +94,11 @@ fn check_watch_groups<'a>(list: &'a Watchlist, ids: &mut HashSet<&'a str>) -> Re
         {
             return Err(invalid(format!("관심종목 메모 아이콘은 영어 소문자와 - 1~{MAX_WATCH_ICON_BYTES}자여야 합니다: {icon:?}")));
         }
+        if let Some(color) = &group.color
+            && !matches!(color.as_str(), "gray" | "yellow" | "orange" | "green" | "teal" | "purple" | "pink")
+        {
+            return Err(invalid(format!("관심종목 메모 배경색은 정해진 색 이름이어야 합니다: {color:?}")));
+        }
         let mut grouped = HashSet::new();
         for code in &group.symbols {
             if !members.contains(code.0.as_str()) {

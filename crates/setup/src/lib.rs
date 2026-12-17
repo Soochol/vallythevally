@@ -20,10 +20,11 @@ pub const MAX_WATCHLISTS: usize = 20;
 pub const MAX_WATCHLIST_NAME_CHARS: usize = 20;
 pub const MAX_WATCH_MEMO_CHARS: usize = 40;
 pub const MAX_WATCH_ICON_BYTES: usize = 20;
+pub const MAX_WATCH_COLOR_BYTES: usize = 20;
 pub const MAX_WATCH_GROUPS: usize = 100;
 pub const MAX_STORED_WATCH_GROUPS: usize = MAX_WATCHLISTS * MAX_WATCH_GROUPS;
 pub const MAX_WATCHLIST_ID_BYTES: usize = 64;
-const LONGEST_WATCH_GROUP_WRAPPER_BYTES: usize = r#"{"id":"","name":"","icon":"","symbols":[]},"#.len() + MAX_WATCHLIST_ID_BYTES + 4 * MAX_WATCH_MEMO_CHARS + MAX_WATCH_ICON_BYTES;
+const LONGEST_WATCH_GROUP_WRAPPER_BYTES: usize = r#"{"id":"","name":"","icon":"","color":"","symbols":[]},"#.len() + MAX_WATCHLIST_ID_BYTES + 4 * MAX_WATCH_MEMO_CHARS + MAX_WATCH_ICON_BYTES + MAX_WATCH_COLOR_BYTES;
 const LONGEST_WATCHLIST_WRAPPER_BYTES: usize = LONGEST_WATCH_GROUP_WRAPPER_BYTES + r#""groups":[],"#.len() + MAX_WATCH_GROUPS * LONGEST_WATCH_GROUP_WRAPPER_BYTES;
 pub const WATCHLISTS_LIMIT: usize = (MAX_WATCH_GROUPS + 1) * JSON_LIMIT + MAX_WATCHLISTS * LONGEST_WATCHLIST_WRAPPER_BYTES;
 
@@ -321,7 +322,7 @@ mod tests {
         let limits = DocumentKind::ALL.map(DocumentKind::body_limit);
         assert_eq!((JSON_LIMIT, MAX_CHART_WINDOWS), (64 * 1024, 8));
         assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT, 144 * 1024, 64 * 1024]);
-        assert_eq!(WATCHLISTS_LIMIT, 7_199_116);
+        assert_eq!(WATCHLISTS_LIMIT, 7_261_736);
         assert_eq!(HEATMAP_THEMES_LIMIT, 145_236);
     }
 

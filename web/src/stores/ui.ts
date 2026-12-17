@@ -31,7 +31,6 @@ interface UiStore {
   setLastLayoutId(id: string): void;
   toggleWatchColumn(column: WatchColumn): void;
   setDrawingPrefs(patch: Partial<DrawingPrefs>): void;
-  setWatchGroupCollapsed(id: string, collapsed: boolean, known: readonly string[]): void;
   setPlacementMode(mode: LayoutMode): void;
   setVenue(venue: Venue): void;
   setOrderSettings(settings: OrderSettings): void;
@@ -157,12 +156,6 @@ export const useUiStore = create<UiStore>()((set, get) => {
     },
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
     setDrawingPrefs: (patch) => edit((p) => ({ ...p, drawing: { ...p.drawing, ...patch } })),
-    setWatchGroupCollapsed: (id, collapsed, known) =>
-      edit((p) => {
-        const kept = p.collapsedWatchGroups.filter((g) => known.includes(g) && (collapsed || g !== id));
-        const next = collapsed && known.includes(id) && !kept.includes(id) ? [...kept, id] : kept;
-        return next.length === p.collapsedWatchGroups.length && next.every((g, i) => g === p.collapsedWatchGroups[i]) ? p : { ...p, collapsedWatchGroups: next };
-      }),
     toggleWatchColumn: (column) =>
       edit((p) => ({
         ...p,

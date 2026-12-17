@@ -66,7 +66,7 @@ function seed(grid: WatchGrid | null, lists: readonly Watchlist[] = [SINGLE_LIST
   useLayoutStore.getState().setWindowWatchGrid(WINDOW, grid);
   useWatchlistStore.getState().load(structuredClone(server.lists), server.revision);
   usePersistStore.getState().setSave("watchlist", { kind: "idle" });
-  useUiStore.setState((s) => ({ ...s, prefs: { ...DEFAULT_UI_PREFS, collapsedWatchGroups: [] } }));
+  useUiStore.setState((s) => ({ ...s, prefs: { ...DEFAULT_UI_PREFS } }));
   autosave = startAutosave({
     put: (path, body, opts) => sendJson("PUT", path, body, opts),
     toast: (text) => useSelectionStore.getState().showToast(text),
@@ -393,26 +393,50 @@ test("메모를 같은 칸의 줄 위에 놓으면 메모 줄만 옮겨지고 �
   expect(useSelectionStore.getState().toast?.undo?.available()).toBe(true);
 });
 
-test("접힌 메모는 Alt+↑↓로 숨은 종목과 함께 옮겨지고, 다른 메모도 접힌 종목을 가져가지 않는다", () => {
-  seed(null);
-  useUiStore.setState((s) => ({ ...s, prefs: { ...DEFAULT_UI_PREFS, collapsedWatchGroups: ["cell"] } }));
+test("색이 있는 메모를 지우면 색도 지워지고, 되돌리기를 누르면 색까지 돌아온다", async () => {
+  seed(null, [
+    {
+      ...SINGLE_LIST,
+      groups: [
+        { id: "chip", name: "반도체", icon: "chip", color: "purple", symbols: ["005930", "000660"] },
+        { id: "cell", name: "2차전지", color: "yellow", symbols: ["086520"] },
+        { id: "net", name: "인터넷", symbols: ["035420"] },
+      ],
+    },
+  ]);
   renderWithProviders(<WatchPanel id={WINDOW} />);
-  fireEvent.keyDown(memo("2차전지"), { key: "ArrowUp", altKey: true });
-  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.symbols])).toEqual([["cell", ["086520"]], ["chip", ["005930", "000660"]], ["net", ["035420"]]]);
-  fireEvent.keyDown(memo("반도체"), { key: "ArrowDown", altKey: true });
-  expect(symbolsOf("L", "cell")).toEqual(["086520", "005930"]);
-  expect(useUiStore.getState().prefs.collapsedWatchGroups).toEqual([]);
+  fireEvent.keyDown(screen.getByRole("button", { name: "메모 2차전지, 노랑 배경" }), { key: "Delete" });
+  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.color])).toEqual([["chip", "purple"], ["net", undefined]]);
+  undoLast();
+  await waitFor(() => {
+    expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.color])).toEqual([["chip", "purple"], ["cell", "yellow"], ["net", undefined]]);
+  });
+  fireEvent.keyDown(screen.getByRole("button", { name: "메모 반도체, 보라 배경" }), { key: "Delete" });
+  expect(useWatchlistStore.getState().lists[0]!.groups[0]).toEqual({ id: "chip", name: "", symbols: ["005930", "000660"] });
+  undoLast();
+  await waitFor(() => {
+    expect(useWatchlistStore.getState().lists[0]!.groups[0]).toEqual({ id: "chip", name: "반도체", icon: "chip", color: "purple", symbols: ["005930", "000660"] });
+  });
 });
 
-test("접힌 메모를 옮긴 것은 되돌리면 제자리로 간다", async () => {
-  seed({ cols: 2, rows: 1, slots: ["L1", "L2"] }, MULTI_LISTS);
-  useUiStore.setState((s) => ({ ...s, prefs: { ...DEFAULT_UI_PREFS, collapsedWatchGroups: ["net"] } }));
+test("칸 맨 위 빈칸에 색만 골라 닫아도 빈칸 높이의 색 띠로 남고, 접기 단추와 가로 선은 없다", () => {
+  seed(null, [
+    {
+      ...SINGLE_LIST,
+      groups: [
+        { id: "top", name: "", symbols: [] },
+        { id: "chip", name: "반도체", symbols: ["005930"] },
+      ],
+    },
+  ]);
   renderWithProviders(<WatchPanel id={WINDOW} />);
-  const before = memosByCell();
-  fireEvent.keyDown(memo("인터넷"), { key: "ArrowUp", altKey: true });
-  expect(memosByCell()).toEqual([["메모 반도체", "005930", "000660"], ["메모 인터넷", "메모 2차전지", "086520"]]);
-  undoLast();
-  await waitFor(() => expect(memosByCell()).toEqual(before));
+  expect(document.querySelectorAll(".watch-memo-fold, .watch-memo-line")).toHaveLength(0);
+  act(() => {
+    useWatchlistStore.getState().editMemo("L", "top", { name: "", icon: undefined, color: "teal" });
+  });
+  const topButton = screen.getByRole("button", { name: "빈칸, 청록 배경" });
+  expect(topButton.closest("[data-memo-row]")?.getAttribute("data-memo-row")).toBe("blank");
+  expect(topButton.closest("[data-memo-row]")?.getAttribute("data-memo-color")).toBe("teal");
 });
 
 test("원래 있던 빈칸에서 종목 찾기를 열었다가 닫아도 빈칸은 남는다", () => {

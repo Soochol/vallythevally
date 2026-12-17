@@ -49,7 +49,6 @@ export interface GroupSummary {
 export interface PhoneWatchListPlanInput {
   readonly sections: readonly WatchSection[];
   readonly heads: readonly MemoHead[];
-  readonly collapsed: readonly string[];
   readonly rowHeight: number;
   readonly memoHeight: number;
   readonly blankHeight: number;
@@ -271,7 +270,6 @@ interface RawSectionBounds {
   readonly groupId: string;
   readonly count: number;
   readonly bodyTop: number;
-  readonly collapsed: boolean;
   readonly visStart: number;
   readonly visEnd: number;
   readonly rawStart: number;
@@ -285,7 +283,6 @@ export function planPhoneWatchList(input: PhoneWatchListPlanInput): PhoneWatchLi
   const overscan = Math.max(0, Math.floor(input.overscan ?? PHONE_VIRTUAL_OVERSCAN));
   const maxRows = Math.max(1, Math.floor(input.maxRenderedRows ?? PHONE_VIRTUAL_MAX_ROWS));
   const maxLeased = Math.max(0, Math.floor(input.maxLeased ?? PHONE_MAX_QUOTE_SUBSCRIPTIONS));
-  const hidden = new Set(input.collapsed);
 
   const visTop = top;
   const visBottom = top + viewH;
@@ -302,13 +299,11 @@ export function planPhoneWatchList(input: PhoneWatchListPlanInput): PhoneWatchLi
     const count = section.symbols.length;
     cursor += memoHeadHeight(input.heads[index]!, input);
     const bodyTop = cursor;
-    const isCollapsed = hidden.has(section.group.id);
-    if (isCollapsed || count === 0) {
+    if (count === 0) {
       bounds.push({
         groupId: section.group.id,
         count,
         bodyTop,
-        collapsed: isCollapsed,
         visStart: 0,
         visEnd: 0,
         rawStart: 0,
@@ -326,7 +321,6 @@ export function planPhoneWatchList(input: PhoneWatchListPlanInput): PhoneWatchLi
       groupId: section.group.id,
       count,
       bodyTop,
-      collapsed: false,
       visStart,
       visEnd,
       rawStart,
@@ -404,8 +398,8 @@ export function planPhoneWatchList(input: PhoneWatchListPlanInput): PhoneWatchLi
       groupId: item.groupId,
       start,
       end,
-      paddingTop: item.collapsed ? 0 : start * rowH,
-      paddingBottom: item.collapsed ? 0 : Math.max(0, item.count - end) * rowH,
+      paddingTop: start * rowH,
+      paddingBottom: Math.max(0, item.count - end) * rowH,
       bodyTop: item.bodyTop,
     };
   });

@@ -16,11 +16,11 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { SearchDialog } from "../search/SearchDialog";
 import { WatchPanel } from "./Watchlist";
 
-function seedWatchlist(list: Watchlist, collapsedWatchGroups: string[] = []) {
+function seedWatchlist(list: Watchlist) {
   useWatchlistStore.getState().load([list], 10);
   useUiStore.setState((s) => ({
     ...s,
-    prefs: { ...DEFAULT_UI_PREFS, collapsedWatchGroups },
+    prefs: { ...DEFAULT_UI_PREFS },
   }));
 }
 
@@ -37,16 +37,13 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("맨 위 빈칸은 접힘 상태여도 줄 없이 종목을 보이고, 글자가 있는 메모는 줄로 보인다", () => {
-  seedWatchlist(
-    {
-      id: "L",
-      name: "기본",
-      symbols: ["005930", "000660"],
-      groups: [{ id: "g1", name: "", symbols: ["005930", "000660"] }],
-    },
-    ["g1"],
-  );
+test("맨 위 색 없는 빈칸은 줄 없이 종목을 보이고, 글자나 색이 있는 메모는 줄로 보인다", () => {
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: ["005930", "000660"],
+    groups: [{ id: "g1", name: "", symbols: ["005930", "000660"] }],
+  });
   renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
   expect(document.querySelectorAll("[data-memo]")).toHaveLength(0);
   expect(document.querySelectorAll('li[data-code="005930"]')).toHaveLength(1);

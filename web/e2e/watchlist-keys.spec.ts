@@ -20,7 +20,6 @@ const panel = (page: Page) => page.getByRole("complementary", { name: "관심종
 const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${code}"]`);
 const main = (page: Page, code: string) => row(page, code).locator("[data-main]");
 const codes = (page: Page) => panel(page).locator("li[data-code]").evaluateAll((items) => items.map((el) => el.getAttribute("data-code")));
-const fold = (page: Page, name: string) => panel(page).getByRole("button", { name: new RegExp(`^메모 ${name} 아래 \\d+종목 (접기|펴기)$`) });
 const pressHead = (page: Page, count: number) => panel(page).getByText(`${count}종목`, { exact: true }).first().click();
 const showsSymbol = (page: Page, name: string) => expect(cell(page)).toHaveAttribute("aria-label", new RegExp(`^칸 1: ${name} `));
 
@@ -71,20 +70,16 @@ test("보는 종목이 목록에 없으면 아래는 첫 줄 위는 끝 줄로 �
   await showsSymbol(page, "삼성전자우");
 });
 
-test("접힌 묶음을 건너뛰고 같은 종목이 든 두 줄을 차례로 지난다", async ({ scenario, page }) => {
+test("메모 줄을 건너뛰고 같은 종목이 든 두 줄을 차례로 지난다", async ({ scenario, page }) => {
   seed(scenario, FOUR, [{ id: "g1", name: "첫째", symbols: ["005930", "086520"] }, { id: "g2", name: "둘째", symbols: ["086520", "005935"] }]);
   await open(page);
   await main(page, "005930").click();
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await showsSymbol(page, "삼성전자우");
-  await panel(page).getByRole("button", { name: "메모 둘째", exact: true }).hover();
-  await fold(page, "둘째").click();
-  await expect(row(page, "005935")).toHaveCount(0);
-  await main(page, "005930").click();
+  await showsSymbol(page, "에코프로");
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, "삼성전자우");
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "SK하이닉스");
 });

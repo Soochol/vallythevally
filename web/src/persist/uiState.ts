@@ -37,7 +37,6 @@ export interface UiPrefs {
   watchColumns: readonly WatchColumn[];
   drawing: DrawingPrefs;
   lastMinute: MinutePeriod;
-  collapsedWatchGroups: readonly string[];
   placementMode: LayoutMode;
   venue: Venue;
   orderSettings: OrderSettings;
@@ -72,7 +71,6 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   watchColumns: DEFAULT_WATCH_COLUMNS,
   drawing: DEFAULT_DRAWING_PREFS,
   lastMinute: "3m",
-  collapsedWatchGroups: [],
   placementMode: "canvas",
   venue: "combined",
   orderSettings: DEFAULT_ORDER_SETTINGS,
@@ -108,7 +106,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -149,7 +147,6 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     crosshairSync: pick("crosshairSync", crosshairSync, isCrosshairSyncPref, DEFAULT_CROSSHAIR_SYNC, true),
     profile: parseProfilePrefs(profile),
     lastMinute: pick("lastMinute", lastMinute, (x): x is MinutePeriod => typeof x === "string" && isMinutePeriod(x), DEFAULT_UI_PREFS.lastMinute, true),
-    collapsedWatchGroups: [...new Set(pick("collapsedWatchGroups", collapsedWatchGroups, isStringArray, [], true))],
   };
   if (bad.length) console.warn(`UiState의 ${bad.join(", ")} 값이 틀려 기본값으로 엽니다`, raw);
   return { prefs, extra };

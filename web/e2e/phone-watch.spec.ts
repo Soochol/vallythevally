@@ -123,7 +123,7 @@ test("모바일 관심종목은 목록·표·지도 세 보기와 밀도 전환(
   await expect(page).toHaveURL(/screen=stock&code=/);
 });
 
-test("메모 줄 평균 등락률·접기, 왼쪽 밀기 빼기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
+test("메모 줄 평균 등락률(접기·선 없음), 왼쪽 밀기 빼기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
   seedWatchlist(
     scenario,
     ["005930", "000660", "035420"],
@@ -144,16 +144,11 @@ test("메모 줄 평균 등락률·접기, 왼쪽 밀기 빼기, 행 탭 종목 
   );
 
   const watch = await openWatchTab(page);
-  const semiFold = watch.getByRole("button", { name: /^메모 반도체 아래 2종목 (접기|펴기)$/ });
-  await expect(watch.getByRole("button", { name: "메모 반도체", exact: true })).toBeVisible();
-  await expect(semiFold.locator("xpath=..")).toContainText("1.50%");
-
-  await semiFold.click();
-  await expect(semiFold).toHaveAttribute("aria-expanded", "false");
-  await expect(watch.locator('li[data-code="005930"]')).toHaveCount(0);
-  await semiFold.click();
-  await expect(semiFold).toHaveAttribute("aria-expanded", "true");
-  await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
+  const semiMemo = watch.getByRole("button", { name: "메모 반도체", exact: true });
+  await expect(semiMemo).toBeVisible();
+  await expect(semiMemo.locator("xpath=..")).toContainText("1.50%");
+  await expect(watch.locator(".watch-memo-fold, .watch-memo-line")).toHaveCount(0);
+  await expect(watch.getByRole("button", { name: /(접기|펴기)/ })).toHaveCount(0);
 
   const naverRow = watch.locator('li[data-code="035420"]');
   await dispatchPointerDrag(naverRow.locator("[data-swipe-surface]"), -72, 2);

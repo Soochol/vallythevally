@@ -168,7 +168,6 @@ describe("planPhoneWatchList", () => {
     const plan = planPhoneWatchList({
       sections: singleSection,
       heads: ["none"],
-      collapsed: [],
       rowHeight: 52,
       memoHeight: 44,
       blankHeight: 24,
@@ -188,7 +187,6 @@ describe("planPhoneWatchList", () => {
     const plan = planPhoneWatchList({
       sections: singleSection,
       heads: ["none"],
-      collapsed: [],
       rowHeight: 44,
       memoHeight: 44,
       blankHeight: 24,
@@ -200,16 +198,15 @@ describe("planPhoneWatchList", () => {
     expect(plan.leasedSymbols[0]).toBe(symbols200[80]);
   });
 
-  it("handles grouped lists with collapsed sections and deduplicates leased symbols", () => {
+  it("handles grouped lists with empty sections and deduplicates leased symbols", () => {
     const sections: readonly WatchSection[] = [
       { group: { id: "g1", name: "반도체", symbols: ["005930", "000660"] }, symbols: ["005930", "000660"] },
-      { group: { id: "g2", name: "접힘", symbols: ["035420", "086520"] }, symbols: ["035420", "086520"] },
+      { group: { id: "g2", name: "빈 메모", symbols: [] }, symbols: [] },
       { group: { id: "g3", name: "중복", symbols: ["005930", "207940"] }, symbols: ["005930", "207940"] },
     ];
     const plan = planPhoneWatchList({
       sections,
       heads: ["memo", "memo", "blank"],
-      collapsed: ["g2"],
       rowHeight: 52,
       memoHeight: 44,
       blankHeight: 24,

@@ -36,7 +36,7 @@ export function WatchSpotMenu({ list, memo, at, x, y, root, focusTarget, classNa
         { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveMemo(list, at, memo) },
         { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEdit(insertMemoAboveMemo(list, at, memo.id)) },
         { kind: "separator" },
-        { kind: "action", label: "글자·아이콘 바꾸기", onSelect: () => onEdit(memo.id) },
+        { kind: "action", label: "글자·배경색·아이콘 바꾸기", onSelect: () => onEdit(memo.id) },
         { kind: "separator" },
         { kind: "action", label: "빈칸/메모 지우기", icon: <TrashIcon />, hint: "Del", danger: true, onSelect: () => eraseMemo(list, at, memo) },
       ];

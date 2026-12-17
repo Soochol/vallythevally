@@ -15,7 +15,6 @@ import { useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { CloseIcon, PlusIcon } from "../../ui/icons";
 import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { setCollapsed } from "./groupActions";
 import { removeSymbolFromAllWatchlists, toggleWatchList } from "./membershipActions";
 import { removalUndo } from "./removalUndo";
 
@@ -109,7 +108,6 @@ export function WatchGroupPickerMenu({
       return;
     }
     if (removal !== null) {
-      setCollapsed(firstGroupId, false);
       selection.showToast(`${name} · '${validation.name}'에 넣었습니다`, removalUndo(removal) ?? undefined);
       setTyped("");
     }

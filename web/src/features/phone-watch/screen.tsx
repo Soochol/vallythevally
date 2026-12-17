@@ -1,19 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { allWatchlistSymbols, dropRow, type DropTarget, moveRowInCell, rowExists, rowKey, type RowStep, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
 import { listById, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
-import { setCollapsed } from "../watch/groupActions";
 import { dropVacantMemo, eraseMemo, stepMemo, type WatchCellRef } from "../watch/memoActions";
 import { MemoEditor } from "../watch/MemoEditor";
 import { applyWatchPackToList } from "../watch/membershipActions";
@@ -49,10 +47,8 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const queryClient = useQueryClient();
   const density = usePhoneShellStore((s) => s.density);
   const rowHeight = PHONE_DENSITY_HEIGHT[density];
-  const collapsedGroups = useUiStore((s) => s.prefs.collapsedWatchGroups);
   const offline = useBeforeConnect() !== null;
   const cap = useWatchlistSymbolCap();
-  const panelPrefix = useId();
 
   const [viewMode, setViewMode] = useState<PhoneWatchViewMode>("list");
   const [sort, setSort] = useState<PhoneWatchSortState>({ key: "manual", direction: "asc" });
@@ -108,10 +104,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
 
   const baseSections = useMemo(() => watchSections(list), [list]);
   const heads = useMemo(() => memoHeadsOf(baseSections, editingMemo), [baseSections, editingMemo]);
-  const collapsed = useMemo(
-    () => collapsedGroups.filter((id) => heads[baseSections.findIndex((section) => section.group.id === id)] !== "none"),
-    [collapsedGroups, heads, baseSections],
-  );
   const at: WatchCellRef = { window: null, cell: 0, ids: baseSections.map((section) => section.group.id) };
 
   const collectSnapshots = useCallback((): ReadonlyMap<SymbolCode, WatchSortSnapshot> => {
@@ -221,14 +213,13 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       planPhoneWatchList({
         sections: sortedSections,
         heads,
-        collapsed,
         rowHeight,
         memoHeight: WATCH_PHONE_MEMO_HEIGHT,
         blankHeight: WATCH_PHONE_BLANK_HEIGHT,
         scrollTop: listViewport.top,
         viewportHeight: listViewport.height,
       }),
-    [sortedSections, heads, collapsed, rowHeight, listViewport.top, listViewport.height],
+    [sortedSections, heads, rowHeight, listViewport.top, listViewport.height],
   );
 
   const tablePlan = useMemo(
@@ -294,7 +285,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     const moved = moveRowInCell(current, current.groups.map((group) => group.id), row, step);
     if (moved === null) return;
     useWatchlistStore.getState().editWithUndo(current.id, () => moved.list);
-    if (moved.row.groupId !== row.groupId) setCollapsed(moved.row.groupId, false);
     setFocusRow(moved.row);
   }, []);
 
@@ -394,7 +384,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           if (targetIndex !== null) store.move(currentList.id, row, targetIndex);
         } else if ("list" in dropRow(currentList, row, target, "move")) {
           store.dropRow(currentList.id, row, target, "move");
-          setCollapsed(target.groupId, false);
         }
       }
       setDragged(null);
@@ -566,26 +555,21 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
             const { group } = section;
             const slice = listPlan.slices[index]!;
             const head = heads[index]!;
-            const isCollapsed = collapsed.includes(group.id);
-            const panelId = `${panelPrefix}-${group.id}`;
             return (
               <div key={group.id} data-watch-group={group.id} className="phone-watch-group">
                 {head !== "none" && (
                   <PhoneWatchMemoRow
                     group={group}
                     head={head}
-                    collapsed={isCollapsed}
                     editing={editingMemo === group.id}
-                    panelId={panelId}
                     onEdit={() => setEditingMemo(group.id)}
                     onMenu={(x, y, trigger) => openSpotMenu(group.id, x, y, trigger)}
                     onRemove={() => eraseMemo(list, at, group)}
-                    onStep={(step) => stepMemo(list, at, collapsed, group, step)}
+                    onStep={(step) => stepMemo(list, at, group, step)}
                   />
                 )}
-                {!isCollapsed && section.symbols.length > 0 && (
+                {section.symbols.length > 0 && (
                   <ul
-                    id={panelId}
                     aria-label={group.name || WATCHLIST_TITLE}
                     style={slicePadding(slice.paddingTop, slice.paddingBottom)}
                   >

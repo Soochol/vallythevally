@@ -24,11 +24,11 @@ function makeTransfer(payload: SymbolDragPayload) {
   };
 }
 
-function seedWatchlist(list: Watchlist, collapsedWatchGroups: string[] = []) {
+function seedWatchlist(list: Watchlist) {
   useWatchlistStore.getState().load([list], 10);
   useUiStore.setState((s) => ({
     ...s,
-    prefs: { ...DEFAULT_UI_PREFS, collapsedWatchGroups },
+    prefs: { ...DEFAULT_UI_PREFS },
   }));
 }
 
@@ -44,19 +44,16 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("외부 종목을 접힌 메모에 드래그하면 강조가 보이고 드롭 시 추가되며 펼쳐진다", () => {
-  seedWatchlist(
-    {
-      id: "L",
-      name: "기본",
-      symbols: ["005930"],
-      groups: [
-        { id: "g1", name: "반도체", symbols: ["005930"] },
-        { id: "g2", name: "2차전지", symbols: [] },
-      ],
-    },
-    ["g2"],
-  );
+test("외부 종목을 메모에 드래그하면 강조가 보이고 드롭 시 추가된다", () => {
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: ["005930"],
+    groups: [
+      { id: "g1", name: "반도체", symbols: ["005930"] },
+      { id: "g2", name: "2차전지", symbols: [] },
+    ],
+  });
   renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
 
   const payload: SymbolDragPayload = { code: "000660", name: "SK하이닉스", sourceWindow: windowId("ranking-1") };
@@ -79,7 +76,6 @@ test("외부 종목을 접힌 메모에 드래그하면 강조가 보이고 드�
     { id: "g1", name: "반도체", symbols: ["005930"] },
     { id: "g2", name: "2차전지", symbols: ["000660"] },
   ]);
-  expect(useUiStore.getState().prefs.collapsedWatchGroups).toEqual([]);
   expect(useSelectionStore.getState().toast?.text).toBe("SK하이닉스 · 2차전지에 넣었습니다");
   expect(useSymbolDragStore.getState().payload).toBeNull();
   expect(groupWrapper.hasAttribute("data-symbol-drop-target")).toBe(false);
