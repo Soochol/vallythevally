@@ -158,6 +158,16 @@ test("고액 주문 확인은 틀 모양이고 확인 상자는 그대로 있다
   await expect(dialog.getByRole("button", { name: "매수 주문 보내기" })).toBeDisabled();
 });
 
+test("호가주문창의 매도 가격 칸은 옅은 파랑, 매수 가격 칸은 옅은 빨강이다", async ({ page, scenario }) => {
+  await openScene(page, scenario);
+  const cells = (side: "ask" | "bid") => win(page).locator(`.mw-lr[data-side=${side}]:not([data-empty], [data-current]) .mw-px`);
+  for (const [side, token] of [["ask", "--down-soft"], ["bid", "--up-soft"]] as const) {
+    const color = await tokenColor(page, token);
+    await expect(cells(side).first()).toHaveCSS("background-color", color);
+    await expect(cells(side).last()).toHaveCSS("background-color", color);
+  }
+});
+
 test("현재가 줄은 올린 면이고 흰 테두리가 없으며 주문 칸 띠는 색이 없고 칩은 옅은 채움이다", async ({ page, scenario }) => {
   await openScene(page, scenario);
   const raised = await page.evaluate(() => {

@@ -193,8 +193,10 @@ for (const theme of THEME_KEYS) {
       const picked = over(color("--accent-soft"), surfaces["--surface"]);
       expect(ratio("--text", picked), `${theme} --text × --accent-soft`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       expect(ratio("--text-2", picked), `${theme} --text-2 × --accent-soft`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
-      for (const [side, tint] of [["--up", "--up-soft"], ["--down", "--down-soft"]] as const) {
-        expect(ratio(side, over(color(tint), surfaces["--surface"])), `${theme} ${side} × ${tint}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      for (const tint of ["--up-soft", "--down-soft"] as const) {
+        for (const name of ["--up", "--down", "--text", "--warning"] as const) {
+          expect(ratio(name, over(color(tint), surfaces["--surface"])), `${theme} ${name} × ${tint}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        }
       }
     });
 
