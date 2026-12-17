@@ -10,9 +10,6 @@ import {
   normalizeWatchGrid,
   placeWatchGroups,
   resizeWatchGrid,
-  showAllGroups,
-  showGroup,
-  unseenGroups,
   type WatchGrid,
 } from "./watchGrid";
 
@@ -61,8 +58,10 @@ test("새 그룹을 넣어도 나눠 담긴 다른 그룹은 움직이지 않는
 });
 
 describe("resizeWatchGrid", () => {
-  test("한 칸에서 늘리면 그룹을 새 칸에 나눠 담는다", () => {
-    expect(resizeWatchGrid(DEFAULT_WATCH_GRID, [..."abc"], 2, 1)).toEqual(grid(2, 1, ["a", "b"], ["c"]));
+  test("한 칸에서 늘리면 그룹은 첫 칸에 남고 새 칸은 비며, 도로 줄이면 기본값이 된다", () => {
+    const wide = resizeWatchGrid(DEFAULT_WATCH_GRID, [..."abc"], 2, 1);
+    expect(shown(wide, "abc")).toBe("abc|");
+    expect(normalizeWatchGrid(resizeWatchGrid(wide, [..."abc"], 1, 1))).toBeUndefined();
   });
 
   test("줄이면 사라진 칸의 그룹을 가려 두고, 다시 늘리면 원래 칸에 돌아온다", () => {
@@ -72,7 +71,7 @@ describe("resizeWatchGrid", () => {
     expect(resizeWatchGrid(narrow, [..."abcd"], 2, 2)).toEqual(wide);
   });
 
-  test("한 칸으로 줄여 가린 그룹은 다시 늘려도 나눠 담지 않는다", () => {
+  test("한 칸으로 줄여 가린 그룹은 다시 늘리면 원래 칸에 돌아온다", () => {
     const wide = grid(2, 1, ["a", "b"], ["c"]);
     const single = resizeWatchGrid(wide, [..."abc"], 1, 1);
     expect(single).toEqual(grid(1, 1, ["a", "b"], ["c"]));
@@ -85,14 +84,6 @@ describe("resizeWatchGrid", () => {
     expect(resizeWatchGrid(from, [..."a"], 2, 5)).toBe(from);
     expect(resizeWatchGrid(from, [..."a"], 12, 4)).toMatchObject({ cols: 12, rows: 4 });
   });
-});
-
-test("가려진 그룹은 행을 먼저 늘리고 4행을 넘으면 열을 늘려 다시 보인다", () => {
-  expect(showAllGroups(grid(2, 1, ["a"], [], [], ["b"]), [..."ab"])).toMatchObject({ cols: 2, rows: 2 });
-  const deep = grid(1, 1, ...[..."abcdef"].map((id) => [id]));
-  expect(showAllGroups(deep, [..."abcdef"])).toEqual({ ...deep, cols: 2, rows: 3 });
-  const open = grid(2, 1, ["a"], ["b"]);
-  expect(showAllGroups(open, [..."ab"])).toEqual(open);
 });
 
 test("저장할 배열은 겹친 그룹과 끝의 빈 칸을 빼고, 빈 한 칸이면 없앤다", () => {
@@ -115,30 +106,31 @@ test.each([
 describe("숨긴 그룹", () => {
   const wide = grid(2, 1, ["a", "b"], ["c"]);
 
-  test("숨겨도 다른 그룹은 제자리에 있고, 모두 보이면 원래 칸으로 돌아온다", () => {
+  test("숨겨도 다른 그룹은 제자리에 있고, 배열을 늘리면 원래 칸으로 돌아온다", () => {
     const hidden = hideGroup(wide, [..."abc"], "a");
     expect(shown(hidden, "abc")).toBe("b|c");
-    expect(unseenGroups(hidden, [..."abc"])).toEqual(["a"]);
-    expect(shown(showAllGroups(hidden, [..."abc"]), "abc").split("|")[0]!.split("").sort()).toEqual(["a", "b"]);
+    expect(resizeWatchGrid(hidden, [..."abc"], 3, 1)).toEqual({ ...wide, cols: 3 });
   });
 
   test("자동으로 나눠 담긴 배열에서 숨겨도 나머지를 다시 나누지 않는다", () => {
     expect(shown(hideGroup(grid(3, 1), [..."abc"], "b"), "abc")).toBe("a||c");
   });
 
-  test("한 칸에서 숨겼다 보이면 목록 순서로 돌아가 기본값이 된다", () => {
+  test("배열을 줄이거나 칸 수를 그대로 두면 숨긴 채로 둔다", () => {
+    const hidden = hideGroup(wide, [..."abc"], "a");
+    expect(resizeWatchGrid(hidden, [..."abc"], 1, 2).hidden).toEqual(["a"]);
+    expect(resizeWatchGrid(hidden, [..."abc"], 1, 1).hidden).toEqual(["a"]);
+  });
+
+  test("한 칸에서 숨긴 뒤 늘리면 모든 그룹이 목록 순서로 첫 칸에 보인다", () => {
     const hidden = hideGroup(DEFAULT_WATCH_GRID, [..."abc"], "b");
     expect(hidden).toEqual({ cols: 1, rows: 1, cells: [], hidden: ["b"] });
-    expect(normalizeWatchGrid(showGroup(hidden, [..."abc"], "b"))).toBeUndefined();
+    expect(shown(resizeWatchGrid(hidden, [..."abc"], 2, 1), "abc")).toBe("abc|");
   });
 
   test("마지막으로 보이는 그룹은 숨기지 않는다", () => {
     const only = { ...DEFAULT_WATCH_GRID, hidden: ["a"] };
     expect(hideGroup(only, [..."ab"], "b")).toBe(only);
-  });
-
-  test("사라진 칸의 그룹 하나만 골라 보이면 배열은 그대로 두고 보이는 칸에 놓는다", () => {
-    expect(shown(showGroup(grid(2, 1, ["a"], [], ["b"], ["c"]), [..."abc"], "c"), "abc")).toBe("a|c|b|");
   });
 });
 

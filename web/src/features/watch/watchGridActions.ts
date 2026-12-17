@@ -10,8 +10,6 @@ import {
   moveGroupToCell,
   placeWatchGroups,
   resizeWatchGrid,
-  showAllGroups,
-  showGroup,
   type WatchGrid,
 } from "../../layout/windows/watchGrid";
 import { useLayoutStore, type WindowState } from "../../stores/layout";
@@ -34,14 +32,6 @@ const groupIdsOf = (list: Watchlist): string[] => list.groups.map((group) => gro
 
 export function resizeWatchCells(id: WindowId, list: Watchlist, cols: number, rows: number): void {
   writeWatchGrid(id, resizeWatchGrid(readWatchGrid(id), groupIdsOf(list), cols, rows));
-}
-
-export function showAllWatchGroups(id: WindowId, list: Watchlist): void {
-  writeWatchGrid(id, showAllGroups(readWatchGrid(id), groupIdsOf(list)));
-}
-
-export function showWatchGroup(id: WindowId, list: Watchlist, groupId: string): void {
-  writeWatchGrid(id, showGroup(readWatchGrid(id), groupIdsOf(list), groupId));
 }
 
 export function hideWatchGroup(id: WindowId, list: Watchlist, group: Pick<WatchGroup, "id" | "name">): void {

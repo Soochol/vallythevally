@@ -102,11 +102,6 @@ function freeCell(placement: WatchPlacement, visible: number): number {
 export const hiddenGroupCount = (placement: WatchPlacement, visible: number): number =>
   placement.slice(visible).reduce((count, cell) => count + cell.length, 0);
 
-export function unseenGroups(grid: WatchGrid, groupIds: readonly string[]): readonly string[] {
-  const seen = new Set(placeWatchGroups(grid, groupIds).slice(0, watchCellCount(grid)).flat());
-  return groupIds.filter((id) => !seen.has(id));
-}
-
 export const cellOfGroup = (placement: WatchPlacement, groupId: string): number => placement.findIndex((cell) => cell.includes(groupId));
 
 function storePlacement(grid: WatchGrid, placement: WatchPlacement, groupIds: readonly string[]): WatchGrid {
@@ -146,9 +141,8 @@ export function addGroupToCell(grid: WatchGrid, groupIds: readonly string[], gro
 
 export function resizeWatchGrid(grid: WatchGrid, groupIds: readonly string[], cols: number, rows: number): WatchGrid {
   if (!inRange(cols, MAX_WATCH_COLS) || !inRange(rows, MAX_WATCH_ROWS) || (cols === grid.cols && rows === grid.rows)) return grid;
-  const placement = placeWatchGroups(grid, groupIds);
-  const stacked = watchCellCount(grid) === 1 && hiddenGroupCount(placement, 1) === 0;
-  return storePlacement({ ...grid, cols, rows }, stacked ? spreadGroups(placement[0]!, cols * rows) : placement, groupIds);
+  const opened = cols * rows > watchCellCount(grid) ? withHidden(grid, []) : grid;
+  return storePlacement({ ...opened, cols, rows }, placeWatchGroups(opened, groupIds), groupIds);
 }
 
 export function hideGroup(grid: WatchGrid, groupIds: readonly string[], groupId: string): WatchGrid {
@@ -156,25 +150,6 @@ export function hideGroup(grid: WatchGrid, groupIds: readonly string[], groupId:
   if (shown.length <= 1 || !shown.includes(groupId)) return grid;
   const settled = storePlacement(grid, placeWatchGroups(grid, groupIds), groupIds);
   return withHidden(settled, [...(settled.hidden ?? []), groupId]);
-}
-
-export function showGroup(grid: WatchGrid, groupIds: readonly string[], groupId: string): WatchGrid {
-  if (!groupIds.includes(groupId)) return grid;
-  const opened = withHidden(grid, (grid.hidden ?? []).filter((id) => id !== groupId));
-  const placement = placeWatchGroups(opened, groupIds);
-  const cell = cellOfGroup(placement, groupId);
-  const visible = watchCellCount(opened);
-  return storePlacement(opened, cell < visible ? placement : insertGroup(placement, groupId, freeCell(placement, visible), null), groupIds);
-}
-
-export function showAllGroups(grid: WatchGrid, groupIds: readonly string[]): WatchGrid {
-  const opened = withHidden(grid, []);
-  const placement = placeWatchGroups(opened, groupIds);
-  const needed = placement.reduce((count, cell, index) => (cell.length > 0 ? index + 1 : count), 0);
-  if (needed <= watchCellCount(opened)) return storePlacement(opened, placement, groupIds);
-  let cols = opened.cols;
-  while (Math.ceil(needed / cols) > MAX_WATCH_ROWS && cols < MAX_WATCH_COLS) cols += 1;
-  return storePlacement({ ...opened, cols, rows: Math.ceil(needed / cols) }, placement, groupIds);
 }
 
 export function keepOnlyGroups(grid: WatchGrid | undefined, groupIds: readonly string[], kept: readonly string[]): WatchGrid | undefined {

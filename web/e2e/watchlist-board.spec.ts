@@ -125,7 +125,7 @@ async function expectCells(page: Page, cells: readonly (readonly string[])[]) {
 test.describe("관심종목 배열", () => {
   test.use({ viewport: { width: 1600, height: 960 } });
 
-  test("열 단추 왼쪽의 배열 단추로 칸을 고르면 그룹이 칸에 나뉘고 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
+  test("열 단추 왼쪽의 배열 단추로 칸을 늘리면 그룹은 첫 칸에 남고 새로고침 뒤에도 그대로다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS });
     await page.goto("/");
@@ -139,15 +139,15 @@ test.describe("관심종목 배열", () => {
     await page.getByTestId("watch-array-2x2").hover();
     await expect(page.getByTestId("watch-array-caption")).toHaveText("2 × 2 · 4칸");
     await page.getByTestId("watch-array-2x2").click();
-    await expectCells(page, [["반도체"], ["2차전지"], ["바이오"], []]);
+    await expectCells(page, [["반도체", "2차전지", "바이오"], [], [], []]);
     await expect(arrayButton(page)).toHaveAccessibleName("배열 2열 2행");
-    await pollSaved(() => savedWatchGrid(scenario, DEFAULT_LAYOUT_ID)).toEqual({ cols: 2, rows: 2, cells: [["chip"], ["cell"], ["bio"]] });
+    await pollSaved(() => savedWatchGrid(scenario, DEFAULT_LAYOUT_ID)).toEqual({ cols: 2, rows: 2, cells: [["chip", "cell", "bio"]] });
 
     await page.reload();
-    await expectCells(page, [["반도체"], ["2차전지"], ["바이오"], []]);
+    await expectCells(page, [["반도체", "2차전지", "바이오"], [], [], []]);
   });
 
-  test("배열을 줄이면 사라진 칸의 그룹이 가려지고, 단추로 원래 칸에 다시 보인다", async ({ page, scenario }) => {
+  test("배열을 줄이면 사라진 칸의 그룹이 가려지고, 다시 늘리면 원래 칸에 보인다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, grid: { cols: 3, rows: 1, cells: [["chip"], ["cell"], ["bio"]] } });
     await page.goto("/");
@@ -159,13 +159,13 @@ test.describe("관심종목 배열", () => {
     await page.getByTestId("watch-array-2x1").click();
     await expectCells(page, [["반도체"], ["2차전지"]]);
 
-    await page.getByTestId("watch-hidden-btn").click();
-    await page.getByRole("menu", { name: "가려진 그룹" }).getByRole("menuitem", { name: "모두 보이기" }).click();
-    await expectCells(page, [["반도체"], ["2차전지"], ["바이오"], []]);
-    await expect(page.getByTestId("watch-hidden-btn")).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: /가려진/ })).toHaveCount(0);
+    await arrayButton(page).click();
+    await page.getByTestId("watch-array-3x1").click();
+    await expectCells(page, [["반도체"], ["2차전지"], ["바이오"]]);
   });
 
-  test("그룹 메뉴로 이 창에서 숨긴 그룹은 새로고침 뒤에도 가려지고, 이름을 골라 다시 보인다", async ({ page, scenario }) => {
+  test("그룹 메뉴로 이 창에서 숨긴 그룹은 새로고침 뒤에도 가려지고, 배열을 늘리면 다시 보인다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, grid: { cols: 3, rows: 1, cells: [["chip"], ["cell"], ["bio"]] } });
     await page.goto("/");
@@ -177,9 +177,9 @@ test.describe("관심종목 배열", () => {
 
     await page.reload();
     await expectCells(page, [["반도체"], [], ["바이오"]]);
-    await page.getByRole("button", { name: "가려진 1그룹" }).click();
-    await page.getByRole("menu", { name: "가려진 그룹" }).getByRole("menuitem", { name: /^2차전지/ }).click();
-    await expectCells(page, [["반도체"], ["2차전지"], ["바이오"]]);
+    await arrayButton(page).click();
+    await page.getByTestId("watch-array-3x2").click();
+    await expectCells(page, [["반도체"], ["2차전지"], ["바이오"], [], [], []]);
   });
 
   test("옛 4열 창은 그룹을 네 칸에 차례로 나눠 담아 열린다", async ({ page, scenario }) => {
