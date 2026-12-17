@@ -7,7 +7,7 @@ import type { SeriesKey } from "../api/bars";
 import { ApiRequestError } from "../api/http";
 import type { FeedEvent, SubEvent } from "../feed/marketSocket";
 import type { BarRoute, FeedRoute } from "../feed/hubRoutes";
-import { barRouteWithFallback, feedRouteWithFallback, PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, PUBLIC_RETRY_MS, PUBLIC_TRADES_POLL_MS, restBarRoute, restFeedRoute, type PollDeps } from "./restFeeds";
+import { barRouteWithFallback, feedRouteWithFallback, latestBarsPath, PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, PUBLIC_RETRY_MS, PUBLIC_TRADES_POLL_MS, restBarRoute, restFeedRoute, type PollDeps } from "./restFeeds";
 import type { ProgramTradePoint } from "../api/generated/ProgramTradePoint";
 
 const SAMSUNG = "005930" as SymbolCode;
@@ -340,4 +340,12 @@ test("실패 중에 구독을 풀었다 다시 붙여도 쉬는 시간을 지키
   await flush();
   expect(asked).toHaveLength(3);
   again();
+});
+
+test("latestBarsPath는 combined·krx 정규장 요청에만 regular=1을 붙인다", () => {
+  expect(latestBarsPath({ symbol: SAMSUNG, venue: "combined", period: "D", regularHours: true })).toContain("regular=1");
+  expect(latestBarsPath({ symbol: SAMSUNG, venue: "krx", period: "1m", regularHours: true })).toContain("regular=1");
+  expect(latestBarsPath({ symbol: SAMSUNG, venue: "combined", period: "D" })).not.toContain("regular=");
+  expect(latestBarsPath({ symbol: SAMSUNG, venue: "nxt", period: "1m", regularHours: true })).not.toContain("regular=");
+  expect(latestBarsPath({ symbol: "IDX:001" as SymbolCode, venue: null, period: "D", regularHours: true })).not.toContain("regular=");
 });

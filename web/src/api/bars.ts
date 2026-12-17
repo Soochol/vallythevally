@@ -5,10 +5,13 @@ import type { Period } from "./generated/Period";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
+import { effectiveRegularHours } from "./directMarketRoute";
 import { originOf, withoutCurrent } from "./savedSource";
 import { useOutageStore } from "./outage/outageStore";
 import { serverSecondsNow } from "./outage/upstreamOutage";
 import { getJson } from "./http";
+
+export { effectiveRegularHours };
 
 /** 칸 하나가 그리는 봉 열. 이것이 바뀌면 시리즈 세대를 올린다(D1). */
 export interface SeriesKey {
@@ -16,6 +19,11 @@ export interface SeriesKey {
   /** 지수면 null이고 요청에 넣지 않는다. 주식은 언제나 보낸다. */
   venue: Venue | null;
   period: Period;
+  regularHours?: boolean;
+}
+
+export function seriesKeyId(key: SeriesKey): string {
+  return `${key.symbol}|${key.venue}|${key.period}|${effectiveRegularHours(key.venue, Boolean(key.regularHours)) ? "R" : "A"}`;
 }
 
 export interface BarsQuery extends SeriesKey {
@@ -54,6 +62,7 @@ async function requestBarsPage(q: BarsQuery, signal?: AbortSignal): Promise<Bars
   const params = new URLSearchParams({ symbol: q.symbol, period: q.period, limit: String(q.limit ?? 500) });
   if (q.venue !== null) params.set("venue", q.venue);
   if (q.before !== undefined) params.set("before", String(q.before));
+  if (effectiveRegularHours(q.venue, Boolean(q.regularHours))) params.set("regular", "1");
   return noteServed(await getJson<BarsPage>(`/api/bars?${params}`, signal));
 }
 
@@ -65,6 +74,7 @@ export function fetchJumpPage(q: JumpQuery, signal?: AbortSignal): Promise<JumpB
   const params = new URLSearchParams({ symbol: q.symbol, period: q.period, date: q.date, limit: String(q.limit ?? 500) });
   if (q.venue !== null) params.set("venue", q.venue);
   if (q.before !== undefined) params.set("before", String(q.before));
+  if (effectiveRegularHours(q.venue, Boolean(q.regularHours))) params.set("regular", "1");
   return getJson<JumpBarsPage>(`/api/bars/jump?${params}`, signal);
 }
 

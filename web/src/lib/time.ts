@@ -40,11 +40,17 @@ export function isIntraday(period: Period): boolean {
 const DAY_SECONDS = 86400;
 const REGULAR_START_SECONDS = 9 * 3600;
 const REGULAR_END_SECONDS = 15 * 3600 + 30 * 60;
+const REGULAR_TRADE_END_SECONDS = 15 * 3600 + 31 * 60;
 export { kstDay };
 
 export function isRegularHours(t: UnixSeconds): boolean {
   const tod = ((t + KST_OFFSET) % DAY_SECONDS + DAY_SECONDS) % DAY_SECONDS;
   return tod >= REGULAR_START_SECONDS && tod <= REGULAR_END_SECONDS;
+}
+
+export function isRegularTradeTime(t: UnixSeconds): boolean {
+  const tod = ((t + KST_OFFSET) % DAY_SECONDS + DAY_SECONDS) % DAY_SECONDS;
+  return tod >= REGULAR_START_SECONDS && tod < REGULAR_TRADE_END_SECONDS;
 }
 
 export function kstDateChanges(bars: readonly { t: UnixSeconds }[]): number[] {

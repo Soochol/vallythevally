@@ -1,7 +1,7 @@
 import type { BarRoute, FeedRoute } from "./hubRoutes";
 import { browserFeedLossDeps, createFeedLossGate, createWhaleLossGate, type FeedLossDeps, type ScreenFeedEvent, type WhaleLossGate } from "./lossGate";
 import type { FeedGapCause, QuoteTier } from "./protocol";
-import type { SeriesKey } from "../api/bars";
+import { effectiveRegularHours, type SeriesKey } from "../api/bars";
 import type { ClientMessage } from "../api/generated/ClientMessage";
 import type { Connection } from "../api/connection";
 import type { ConnectionStatus } from "../api/generated/ConnectionStatus";
@@ -508,7 +508,14 @@ export class MarketSocket implements MarketSocketLike {
   }
 
   private sendSubscribe(sub: string, key: SeriesKey): void {
-    this.send({ type: "subscribe", sub, symbol: key.symbol, venue: key.venue, period: key.period });
+    this.send({
+      type: "subscribe",
+      sub,
+      symbol: key.symbol,
+      venue: key.venue,
+      period: key.period,
+      ...(effectiveRegularHours(key.venue, Boolean(key.regularHours)) ? { regularHours: true } : {}),
+    });
   }
 
   private sendSubscribeFeed(sub: string, request: FeedRequest): void {

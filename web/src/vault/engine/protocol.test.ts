@@ -171,6 +171,7 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
   test("시세 조회와 취소는 필드·범위를 검사하고 허용된 모양만 통과시킨다", () => {
     const valid = [
       { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500 },
+      { type: "bars", symbol: "005930", venue: "combined", period: "D", before: null, limit: 500, regularHours: true },
       { type: "bars", symbol: "IDX:001", venue: null, period: "D", before: 1_700_000_000, limit: 100 },
       { type: "trades", symbol: "005930", venue: "krx", limit: 200, pages: 30, minAmount: 0 },
       { type: "order_book", symbol: "005930", venue: "nxt" },
@@ -188,10 +189,16 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
     for (const query of valid) {
       expect(parseAppPortMessage({ type: "market_query", id: 1, query: { ...query, extra: "drop" } })).toEqual({ type: "market_query", id: 1, query });
     }
+    expect(parseAppPortMessage({ type: "market_query", id: 1, query: { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500, regularHours: false } })).toEqual({
+      type: "market_query",
+      id: 1,
+      query: { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500 },
+    });
     expect(parseAppPortMessage({ type: "market_query_cancel", id: 9 })).toEqual({ type: "market_query_cancel", id: 9 });
     expect(parseAppPortMessage({ type: "market_query_cancel" })).toBeNull();
     const invalid = [
       { type: "bars", symbol: "005930", venue: null, period: "1m", before: null, limit: 500 },
+      { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500, regularHours: "1" },
       { type: "bars", symbol: "IDX:001", venue: "combined", period: "1m", before: null, limit: 500 },
       { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 1001 },
       { type: "trades", symbol: "IDX:001", venue: "combined", limit: 200, pages: 1, minAmount: 0 },

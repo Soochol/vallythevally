@@ -452,4 +452,24 @@ describe("MarketSocket", () => {
     offBar();
     offFeed();
   });
+
+  test("subscribe는 combined·krx 정규장 요청에만 regularHours: true를 싣고 nxt·지수는 생략한다", () => {
+    const { socket, last } = setup();
+    socket.start();
+    last().receive(hello());
+    const offCombined = socket.subscribe({ symbol: "005930", venue: "combined", period: "D", regularHours: true }, () => {});
+    const offKrx = socket.subscribe({ symbol: "005930", venue: "krx", period: "1m", regularHours: true }, () => {});
+    const offNxt = socket.subscribe({ symbol: "005930", venue: "nxt", period: "1m", regularHours: true }, () => {});
+    const offIndex = socket.subscribe({ symbol: "IDX:001", venue: null, period: "D", regularHours: true }, () => {});
+    expect(last().sent).toEqual([
+      { type: "subscribe", sub: "s1", symbol: "005930", venue: "combined", period: "D", regularHours: true },
+      { type: "subscribe", sub: "s2", symbol: "005930", venue: "krx", period: "1m", regularHours: true },
+      { type: "subscribe", sub: "s3", symbol: "005930", venue: "nxt", period: "1m" },
+      { type: "subscribe", sub: "s4", symbol: "IDX:001", venue: null, period: "D" },
+    ]);
+    offCombined();
+    offKrx();
+    offNxt();
+    offIndex();
+  });
 });

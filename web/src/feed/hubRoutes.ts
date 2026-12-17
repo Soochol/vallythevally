@@ -16,7 +16,7 @@ import type { MinuteBar } from "../api/generated/contract/MinuteBar";
 import type { MinuteBars } from "../api/generated/contract/MinuteBars";
 import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { TradePrint } from "../api/generated/contract/TradePrint";
-import { fetchBarsPage, type SeriesKey } from "../api/bars";
+import { effectiveRegularHours, fetchBarsPage, seriesKeyId, type SeriesKey } from "../api/bars";
 import type { BarsPage } from "../api/generated/BarsPage";
 import { originOf } from "../api/savedSource";
 import { type PastBars, serverPastBars } from "./direct/pastBars";
@@ -25,6 +25,7 @@ import type { HubFeed } from "./client";
 import { AppendLog, AppendReader } from "./appendLog";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
+import { isRegularHours } from "../lib/time";
 import { RECENT_PRINTS, RECENT_PROGRAM_ROWS, type FeedGapCause, type HubEvent, type HubFrameKind, type StreamRef } from "./protocol";
 
 export interface FeedRoute {
@@ -644,7 +645,7 @@ type SharedSeed = (key: SeriesKey) => { readonly bar: Promise<Bar | null>; reado
 function sharedSeeds(fetchSeed: FetchSeed): SharedSeed {
   const inFlight = new Map<string, { bar: Promise<Bar | null>; abort: AbortController; users: number }>();
   return (key) => {
-    const id = `${key.symbol}|${key.venue}|${key.period}`;
+    const id = seriesKeyId(key);
     let entry = inFlight.get(id);
     if (!entry) {
       const abort = new AbortController();
@@ -943,9 +944,16 @@ interface BarView {
   close?(): void;
 }
 
+function filterRegularMinuteBars(data: MinuteBars): MinuteBars {
+  const bars = data.bars.filter((bar) => isRegularHours(seconds(bar.startMs)));
+  return bars.length === data.bars.length ? data : { coveredFromMs: data.coveredFromMs, bars };
+}
+
 interface SharedMinutes {
-  readonly store: MinuteStore;
-  readonly views: Set<BarView>;
+  readonly fullStore: MinuteStore;
+  readonly fullViews: Set<BarView>;
+  regularStore: MinuteStore | null;
+  readonly regularViews: Set<BarView>;
   subscribed: boolean;
   stop: () => void;
 }
@@ -963,19 +971,20 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
       const id = `${ref.venue}|${ref.symbol}`;
       let entry = shared.get(id);
       if (!entry) {
-        const store = new MinuteStore();
-        const views = new Set<BarView>();
-        const created: SharedMinutes = { store, views, subscribed: false, stop: () => {} };
+        const fullStore = new MinuteStore();
+        const fullViews = new Set<BarView>();
+        const regularViews = new Set<BarView>();
+        const created: SharedMinutes = { fullStore, fullViews, regularStore: null, regularViews, subscribed: false, stop: () => {} };
         shared.set(id, created);
         created.stop = feed.subscribe(ref, (event) => {
           if (event.type === "subscribed") {
             created.subscribed = true;
-            for (const view of [...views]) view.subscribed();
+            for (const view of [...fullViews, ...regularViews]) view.subscribed();
             return;
           }
           if (event.type === "rejected") {
             created.subscribed = false;
-            for (const view of [...views]) view.rejected(event.reason);
+            for (const view of [...fullViews, ...regularViews]) view.rejected(event.reason);
             return;
           }
           if (event.type === "link") {
@@ -983,20 +992,53 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
             return;
           }
           if (event.type !== "frame" || event.frame.body.channel !== "bars") return;
-          const { change, evicted } = store.apply(event.frame.kind, event.frame.body.data);
-          for (const view of [...views]) view.update(store, change, event.frame.body.data.bars, evicted);
+          const { kind, body } = event.frame;
+          const fullResult = fullStore.apply(kind, body.data);
+          for (const view of [...fullViews]) view.update(fullStore, fullResult.change, body.data.bars, fullResult.evicted);
+          const regularStore = created.regularStore;
+          if (regularStore !== null) {
+            const hadCoverage = regularStore.coveredFromMs !== null;
+            const filtered = filterRegularMinuteBars(body.data);
+            const regularResult = regularStore.apply(kind, filtered);
+            const gainedCoverage = !hadCoverage && regularStore.coveredFromMs !== null;
+            if (regularResult.change === "restart" || kind !== "delta" || gainedCoverage || filtered.bars.length > 0 || regularResult.evicted.length > 0) {
+              for (const view of [...regularViews]) view.update(regularStore, regularResult.change, filtered.bars, regularResult.evicted);
+            }
+          }
         });
         entry = created;
       }
       const period = key.period;
       const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, seeds, now) : new HubBarEvents(sub, key, minutes ?? 1, handler, past, now);
-      entry.views.add(view);
-      view.update(entry.store, "data");
+      const isRegular = effectiveRegularHours(key.venue, Boolean(key.regularHours));
+      if (isRegular) {
+        if (entry.regularStore === null) {
+          const regularStore = new MinuteStore();
+          if (entry.fullStore.coveredFromMs !== null) {
+            regularStore.apply(
+              "snapshot",
+              filterRegularMinuteBars({
+                coveredFromMs: entry.fullStore.coveredFromMs,
+                bars: Array.from(entry.fullStore.minutes.values()),
+              }),
+            );
+          }
+          entry.regularStore = regularStore;
+        }
+        entry.regularViews.add(view);
+        view.update(entry.regularStore, "data");
+      } else {
+        entry.fullViews.add(view);
+        view.update(entry.fullStore, "data");
+      }
       if (entry.subscribed) view.subscribed();
       const owner = entry;
       return () => {
         view.close?.();
-        if (!owner.views.delete(view) || owner.views.size > 0) return;
+        const removed = isRegular ? owner.regularViews.delete(view) : owner.fullViews.delete(view);
+        if (!removed) return;
+        if (owner.regularViews.size === 0) owner.regularStore = null;
+        if (owner.fullViews.size > 0 || owner.regularViews.size > 0) return;
         owner.stop();
         shared.delete(id);
       };

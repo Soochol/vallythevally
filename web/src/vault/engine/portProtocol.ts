@@ -122,16 +122,18 @@ export function parseMarketQuery(raw: unknown): EngineMarketQuery | null {
   if (!isRecord(raw)) return null;
   switch (raw.type) {
     case "bars": {
-      const { symbol, venue, period, before, limit } = raw;
+      const { symbol, venue, period, before, limit, regularHours } = raw;
       if (!isPeriod(period) || !isIntIn(limit, 1, 1000)) return null;
       if (before !== null && (typeof before !== "number" || !Number.isSafeInteger(before))) return null;
+      if (regularHours !== undefined && typeof regularHours !== "boolean") return null;
+      const regular = regularHours === true ? { regularHours: true as const } : {};
       if (isStockSymbol(symbol)) {
         if (!isVenue(venue)) return null;
-        return { type: "bars", symbol, venue, period, before, limit };
+        return { type: "bars", symbol, venue, period, before, limit, ...regular };
       }
       if (isIndexSymbol(symbol)) {
         if (venue !== null) return null;
-        return { type: "bars", symbol, venue: null, period, before, limit };
+        return { type: "bars", symbol, venue: null, period, before, limit, ...regular };
       }
       return null;
     }

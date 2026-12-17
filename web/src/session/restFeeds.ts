@@ -5,7 +5,7 @@ import type { OrderBook } from "../api/generated/OrderBook";
 import type { ProgramTradeTimeline } from "../api/generated/ProgramTradeTimeline";
 import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { TradeTape } from "../api/generated/TradeTape";
-import type { SeriesKey } from "../api/bars";
+import { effectiveRegularHours, type SeriesKey } from "../api/bars";
 import { ApiRequestError, getJson } from "../api/http";
 import type { FeedEvent, FeedRequest, SubEvent } from "../feed/marketSocket";
 import { tradeHistoryPath } from "../features/trades/useTradeTape";
@@ -220,6 +220,7 @@ export const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a 
 export function latestBarsPath(key: SeriesKey): string {
   const params = new URLSearchParams({ symbol: key.symbol, period: key.period, limit: "2" });
   if (key.venue !== null) params.set("venue", key.venue);
+  if (effectiveRegularHours(key.venue, Boolean(key.regularHours))) params.set("regular", "1");
   return `/api/bars?${params}`;
 }
 
