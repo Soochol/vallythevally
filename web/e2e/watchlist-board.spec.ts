@@ -202,6 +202,7 @@ test.describe("관심종목 배열", () => {
     await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", CODES.slice(2, 4)], ["바이오", [CODES[0], CODES[4], CODES[5]]]]);
     await page.getByRole("button", { name: /^되돌리기$/ }).click();
     await pollSaved(() => savedGroups(scenario)).toEqual(GROUPS.map((group) => [group.name, group.symbols]));
+    await expect(row(page, CODES[0]!)).toHaveCount(1);
 
     await hoverDrag(page, row(page, CODES[0]!), memo(page, "2차전지"));
     await expect(page.locator("[data-symbol-drag-verb]")).toHaveText("2차전지에 복사");
