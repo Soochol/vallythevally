@@ -4,6 +4,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { VaultAccountId } from "./config";
 import { Vault } from "./main";
 import type { VaultStore } from "./store";
+import { sealKeys } from "./sync";
 import { ACCOUNT_A, ACCOUNT_B, buttonNamed, type FakeAccountRecords, fakeVaultStore, idOf, keyOf, sendToVault, spyOnVaultReplies, submitForm, vaultConfig } from "./vaultFake.testkit";
 
 installDomShims();
@@ -439,6 +440,73 @@ describe("금고 화면 key", () => {
     expect(replies.ofType("changed")[0]).toMatchObject({ reason: "key_removed", status: { keys: 1 } });
   });
 
+  it("삭제에서 saveKeys가 실패하면 삭제 실패 안내를 보이고 기존 상태와 미처리 예외 없음을 지킨다", async () => {
+    const firstId = await idOf(FIRST);
+    const secondId = await idOf(SECOND);
+    const records = recordsOf([FIRST, SECOND], [firstId, secondId]);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, failingSaveStore(records));
+    await view(replies, { view: "key", key: firstId });
+    replies.clear();
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      buttonNamed(root, "키 삭제")?.click();
+      await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("삭제하지 못했습니다"));
+    });
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST, SECOND]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId, secondId]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(root.querySelector("ul.vault-keys li")?.textContent).toContain("AAAA••••");
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("삭제에서 저장소 열기가 실패하면 삭제 실패 안내를 보이고 기존 상태와 미처리 예외 없음을 지킨다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const store = fakeVaultStore(records);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    await view(replies, { view: "key", key: firstId });
+    replies.clear();
+    vi.spyOn(store, "forAccount").mockRejectedValue(new DOMException("storage blocked", "SecurityError"));
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      buttonNamed(root, "키 삭제")?.click();
+      await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("삭제하지 못했습니다"));
+    });
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("삭제에서 saveKeys 성공 뒤 쓰지 않음 표시 정리가 실패해도 삭제를 끝내고 미처리 예외 없이 알린다", async () => {
+    const firstId = await idOf(FIRST);
+    const secondId = await idOf(SECOND);
+    const records = recordsOf([FIRST, SECOND], [firstId, secondId]);
+    const store = fakeVaultStore(records);
+    const forAccount = store.forAccount.bind(store);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    await view(replies, { view: "key", key: firstId });
+    replies.clear();
+    vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+      const scoped = await forAccount(account);
+      vi.spyOn(scoped, "saveEngineDisabledKeys").mockRejectedValue(new DOMException("quota exceeded", "QuotaExceededError"));
+      return scoped;
+    });
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      buttonNamed(root, "키 삭제")?.click();
+      await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+    });
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([SECOND]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId, secondId]);
+    expect(root.querySelector(".vault-note")?.textContent).toContain("지웠습니다");
+    expect(replies.ofType("changed")[0]).toMatchObject({ reason: "key_removed", status: { keys: 1 } });
+    expect(unhandled).toHaveLength(0);
+  });
+
   it("교체를 저장하는 사이 다른 키 화면으로 옮기면 그 화면을 덮지 않는다", async () => {
     const records = recordsOf([FIRST, SECOND]);
     const { root, replies } = await openVault(records);
@@ -573,4 +641,71 @@ describe("금고 문서 색상과 높이", () => {
     const order = replies.all().map((reply) => (reply.type === "height" ? (reply as unknown as { px: number }).px : reply.type));
     expect(order.slice(order.indexOf("changed") - 1, order.indexOf("changed") + 1)).toEqual([124, "changed"]);
   });
+});
+
+describe("금고 동기화 복원", () => {
+  const SYNC_PASSWORD = "합성-비밀번호-하늘-바다";
+
+  async function submitSyncPassword(root: HTMLElement, password: string): Promise<void> {
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>("section.vault-sync")?.hidden).toBe(false));
+    const input = root.querySelector<HTMLInputElement>('section.vault-sync input[type="password"]');
+    expect(input).not.toBeNull();
+    input!.value = password;
+    root.querySelector("section.vault-sync form")?.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  }
+
+  it("sync_open에서 saveKeys가 실패하면 storage_failed로 답하고 기존 상태와 미처리 예외 없음을 지킨다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const blob = await sealKeys([SECOND], SYNC_PASSWORD, ACCOUNT_A, 1);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, failingSaveStore(records));
+    replies.clear();
+    const id = nextId++;
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      sendToVault({ type: "sync_open", id, blob });
+      await submitSyncPassword(root, SYNC_PASSWORD);
+      await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === id)).toBe(true), { timeout: 10_000 });
+    });
+
+    expect(replies.ofType("failed")).toContainEqual({
+      type: "failed",
+      id,
+      code: "storage_failed",
+      status: { keys: 1, brokers: [], connected: false },
+    });
+    expect(replies.ofType("result").some((reply) => reply.id === id)).toBe(false);
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
+    expect(root.querySelector(".vault-note")?.textContent).toContain("저장하지 못했습니다");
+    expect(unhandled).toHaveLength(0);
+  }, 30_000);
+
+  it("sync_open에서 저장소 열기가 실패하면 storage_failed로 답하고 기존 상태와 미처리 예외 없음을 지킨다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const blob = await sealKeys([SECOND], SYNC_PASSWORD, ACCOUNT_A, 1);
+    const store = fakeVaultStore(records);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    replies.clear();
+    vi.spyOn(store, "forAccount").mockRejectedValue(new DOMException("storage blocked", "SecurityError"));
+    const id = nextId++;
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      sendToVault({ type: "sync_open", id, blob });
+      await submitSyncPassword(root, SYNC_PASSWORD);
+      await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === id)).toBe(true), { timeout: 10_000 });
+    });
+
+    expect(replies.ofType("failed")).toContainEqual({
+      type: "failed",
+      id,
+      code: "storage_failed",
+      status: { keys: 1, brokers: [], connected: false },
+    });
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
+    expect(root.querySelector(".vault-note")?.textContent).toContain("저장하지 못했습니다");
+    expect(unhandled).toHaveLength(0);
+  }, 30_000);
 });
