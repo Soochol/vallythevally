@@ -142,7 +142,7 @@ test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 
     expect((await foldBtn.first().boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
     await foldBtn.first().click();
   }
-  const maRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 10" });
+  const maRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 10" });
   await expect(maRow).toBeVisible();
   const maBox = (await maRow.boundingBox())!;
   expect(maBox.height).toBeGreaterThanOrEqual(43.5);

@@ -186,7 +186,7 @@ test.describe("390×844 폰 셸", () => {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     await cell(page).getByRole("button", { name: /^지표 / }).click();
-    await cell(page).getByRole("button", { name: "이동평균 단순 5 설정 열기", exact: true }).click();
+    await cell(page).getByRole("button", { name: "이동평균 5 설정 열기", exact: true }).click();
     const indDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
     await expect(indDialog).toBeVisible();
     await expectTouchTargets(page);
@@ -200,6 +200,19 @@ test.describe("390×844 폰 셸", () => {
     await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
+  });
+
+  test("폰 관심종목의 보기 방식 선택은 boxed Segmented로 조각 반경이 4px이다", async ({ scenario, page }) => {
+    seedWorkspace(scenario);
+    await openPhoneWithMicro(page, "/?tab=watch");
+
+    const boxedSeg = page.locator('.ui-seg[data-variant="boxed"]').first();
+    await expect(boxedSeg).toBeVisible();
+    const itemRadius = await boxedSeg.evaluate((seg) => {
+      const selected = seg.querySelector<HTMLElement>('.ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
+      return getComputedStyle(selected).borderTopLeftRadius;
+    });
+    expect(itemRadius).toBe("4px");
   });
 
   test("micro 밀도가 저장되어 있어도 폰 스크리너 열 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {

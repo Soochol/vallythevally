@@ -184,7 +184,7 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
   expect(saved(scenario).windows).toHaveLength(50);
 });
 
-const lockToggle = (page: Page) => page.getByRole("menuitemcheckbox", { name: "이 창 종목 고정" });
+const lockToggle = (page: Page) => page.getByRole("switch", { name: "이 창 종목 고정" });
 const pinned = (scenario: Scenario, kind: string) => savedWindows(scenario, kind).map((w) => [w.id, (w as { symbol?: string }).symbol ?? null]);
 
 const floatingBooks = (scenario: Scenario, links: [LinkColor | null, LinkColor | null] = [null, null]) =>

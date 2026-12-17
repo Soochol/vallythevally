@@ -92,8 +92,8 @@ test("조회 행 뒤에 실시간 행이 붙고 겹치는 조회 행은 사라�
   await expect(sellChange).toHaveClass(/mw-down/);
   await expect(buyChange).toHaveText(/^\+5/);
   await expect(buyChange).toHaveClass(/mw-up/);
-  const headHeight = await page.locator(".pg-head").evaluate((el) => el.getBoundingClientRect().height);
-  expect(headHeight).toBeLessThanOrEqual(52);
+  expect(await page.locator(".win-toolbar").evaluate((el) => el.getBoundingClientRect().height)).toBe(32);
+  expect(await page.locator(".win-summary").evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
 });
 
 test("연결이 끊겼다 이어지면 실시간 행 사이에 끊김 줄이 생긴다", async ({ page, scenario }) => {
@@ -182,8 +182,8 @@ test("장 종료 후 직전 마감일 폴백을 배지와 함께 보이고 실�
   await expect(rowsOf(page)).toHaveCount(2);
   await expect(page.getByTestId("program-net-qty")).toHaveText("+80");
   await expect(page.getByTestId("program-fallback-date")).toHaveText("11-06 마감");
-  const headHeight = await page.locator(".pg-head").evaluate((el) => el.getBoundingClientRect().height);
-  expect(headHeight).toBeLessThanOrEqual(52);
+  expect(await page.locator(".win-toolbar").evaluate((el) => el.getBoundingClientRect().height)).toBe(32);
+  expect(await page.locator(".win-summary").evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
 
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:01:00", 15, 15, 105) }));
   await expect(page.getByTestId("program-fallback-date")).toHaveCount(0);
@@ -290,4 +290,114 @@ test("프로그램 표는 400개 조회 점에서도 300줄로 잘리지 않고 
     el.scrollTop = el.scrollHeight;
   });
   await expect(page.getByTestId("program-window").locator(".pg-time", { hasText: "09:00:00" })).toBeVisible();
+});
+
+test("순매수 수량·금액에 이름표가 있고 폭 315px에서는 현재가 열이 보이며 200px에서는 숨고 줄 안 요소가 겹치지 않는다", async ({ page, scenario }) => {
+  const nets = [10, 12, 14, 16, 18, 20, 22, 24, 26, 60];
+  linkStock(scenario, "005930", nets.map((net, index) => point(`09:${String(index).padStart(2, "0")}:00`, net)));
+  await openProgramWindow(page);
+  const frame = page.locator('[data-canvas-window="program"]');
+  const win = page.getByTestId("program-window");
+  await expect(rowsOf(page)).toHaveCount(10);
+  await expect(win.locator(".win-figure-label")).toHaveText(["순매수", "금액"]);
+  await expect(win.locator(".win-figure-value").first()).toContainText("+60");
+
+  const fit = () => win.evaluate((root) => {
+    const frameBox = root.getBoundingClientRect();
+    const rectOf = (element: Element) => element.getBoundingClientRect();
+    const visible = (element: Element) => rectOf(element).width > 0;
+    const groups = {
+      toolbar: [...root.querySelectorAll(".win-toolbar > *, .win-toolbar-trailing > *")].filter((el) => !el.classList.contains("win-toolbar-trailing")),
+      summary: [...root.querySelectorAll(".win-summary > *")],
+      head: [...root.querySelectorAll(".pg-th > [role=columnheader]")],
+      row: [...root.querySelectorAll("[data-testid=program-row]")[0]!.querySelectorAll("[role=cell]")],
+    };
+    const report: Record<string, { inside: boolean; overlaps: number; count: number }> = {};
+    for (const [name, elements] of Object.entries(groups)) {
+      const boxes = elements.filter(visible).map(rectOf);
+      let overlaps = 0;
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          if (boxes[i]!.left < boxes[j]!.right - 0.5 && boxes[j]!.left < boxes[i]!.right - 0.5) overlaps += 1;
+        }
+      }
+      report[name] = { inside: boxes.every((box) => box.left >= frameBox.left - 0.5 && box.right <= frameBox.right + 0.5), overlaps, count: boxes.length };
+    }
+    const priceHead = root.querySelector(".pg-th .pg-price")!;
+    return { width: Math.round(frameBox.width), priceVisible: visible(priceHead), report, summaryLeft: Math.round(rectOf(root.querySelector(".win-summary > *")!).left - frameBox.left), headLeft: Math.round(rectOf(root.querySelector(".pg-th > [role=columnheader]")!).left - frameBox.left) };
+  });
+
+  for (const width of [200, 220, 260, 315, 480]) {
+    await frame.evaluate((element, value) => { element.style.width = `${value}px`; }, width);
+    await expect.poll(async () => (await fit()).width, { message: `${width}px` }).toBeLessThanOrEqual(width);
+    const result = await fit();
+    const note = `${width}px ${JSON.stringify(result)}`;
+    expect(result.priceVisible, note).toBe(width >= 260);
+    for (const [name, group] of Object.entries(result.report)) {
+      expect(group.inside, `${name} ${note}`).toBe(true);
+      expect(group.overlaps, `${name} ${note}`).toBe(0);
+    }
+    expect(result.summaryLeft, note).toBe(12);
+    expect(result.headLeft, note).toBe(12);
+  }
+});
+
+test("큰 변화 줄은 창 가장자리에서 4px 들어간 둥근 면이고 글자·스파크라인은 12px 안쪽이며 현재가 열 오른쪽은 창 너비의 65%이다", async ({ page, scenario }) => {
+  const nets = [10, 12, 14, 16, 18, 20, 22, 24, 26, 60];
+  linkStock(scenario, "005930", nets.map((net, index) => point(`09:${String(index).padStart(2, "0")}:00`, net)));
+  await openProgramWindow(page);
+  const frame = page.locator('[data-canvas-window="program"]');
+  const win = page.getByTestId("program-window");
+  await expect(rowsOf(page)).toHaveCount(10);
+  await frame.evaluate((element) => { element.style.width = "315px"; });
+  await expect.poll(() => win.evaluate((root) => Math.round(root.getBoundingClientRect().width))).toBeLessThanOrEqual(315);
+  await page.mouse.move(2, 2);
+  const look = await win.evaluate((root) => {
+    const box = root.getBoundingClientRect();
+    const row = root.querySelector("[data-testid=program-row][data-hl]")!;
+    const rowBox = row.getBoundingClientRect();
+    const lastCell = row.lastElementChild!.getBoundingClientRect();
+    const spark = root.querySelector(".pg-spark")!.getBoundingClientRect();
+    const priceHead = root.querySelector(".pg-th .pg-price")!.getBoundingClientRect();
+    const name = root.querySelector(".win-toolbar .mw-head-name")!;
+    return {
+      width: box.width,
+      left: rowBox.left - box.left,
+      right: box.right - rowBox.right,
+      textRight: box.right - lastCell.right,
+      sparkRight: box.right - spark.right,
+      priceRight: priceHead.right - box.left,
+      radius: getComputedStyle(row).borderTopLeftRadius,
+      nameWeight: getComputedStyle(name).fontWeight,
+    };
+  });
+  const note = JSON.stringify(look);
+  expect(look.left, note).toBe(4);
+  expect(look.right, note).toBe(4);
+  expect(look.textRight, note).toBe(12);
+  expect(look.sparkRight, note).toBeGreaterThanOrEqual(12);
+  expect(Math.abs(look.priceRight / look.width - 206 / 315), note).toBeLessThan(0.02);
+  expect(look.radius).toBe("4px");
+  expect(look.nameWeight).toBe("600");
+});
+
+test("크게 움직인 줄에만 체결창과 같은 배경색이 있다", async ({ page, scenario }) => {
+  const nets = [10, 12, 14, 16, 18, 20, 22, 24, 26, 60];
+  linkStock(scenario, "005930", nets.map((net, index) => point(`09:${String(index).padStart(2, "0")}:00`, net)));
+  await openProgramWindow(page);
+  await page.mouse.move(2, 2);
+  await expect(rowsOf(page)).toHaveCount(10);
+  const paints = await rowsOf(page).evaluateAll((rows) => rows.map((row) => {
+    const style = getComputedStyle(row);
+    return { highlighted: row.hasAttribute("data-hl"), shadow: style.boxShadow, background: style.backgroundColor };
+  }));
+  expect(paints.filter((paint) => paint.highlighted)).toHaveLength(1);
+  for (const paint of paints) {
+    if (paint.highlighted) {
+      expect(paint.shadow).not.toBe("none");
+    } else {
+      expect(paint.shadow).toBe("none");
+      expect(paint.background).toBe("rgba(0, 0, 0, 0)");
+    }
+  }
 });

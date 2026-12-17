@@ -296,7 +296,7 @@ test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", 
   }
 });
 
-test("호가 설정 팝오버의 세그먼트·폭·글자가 4묶음 밀도와 compact 기준선을 따른다", async ({ scenario, page }) => {
+test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높이는 모든 밀도에서 같고 조각 글자와 안쪽 간격만 밀도를 따른다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -304,25 +304,31 @@ test("호가 설정 팝오버의 세그먼트·폭·글자가 4묶음 밀도와 
   await page.getByTestId("book-settings-button").click();
   const pop = bookSettingsPop(page);
   await expect(pop).toBeVisible();
-  const odPopWidth: Record<string, number> = {};
-  const odPopFont: Record<string, number> = {};
+  const popWidth: Record<string, number> = {};
+  const frameFont: Record<string, number> = {};
+  const segHeight: Record<string, number> = {};
+  const switchHeight: Record<string, number> = {};
   const segFont: Record<string, number> = {};
   const segPad: Record<string, number> = {};
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
-    const popBox = await boxMetrics(pop);
     const segBox = await boxMetrics(pop.locator(".od-spacing-seg .ui-seg-item").first());
-    odPopWidth[density] = popBox.width;
-    odPopFont[density] = popBox.fontSize;
+    popWidth[density] = (await boxMetrics(pop)).width;
+    frameFont[density] = (await boxMetrics(pop.locator(".pop-frame"))).fontSize;
+    switchHeight[density] = (await boxMetrics(pop.getByRole("switch").first())).height;
+    segHeight[density] = segBox.height;
     segFont[density] = segBox.fontSize;
     segPad[density] = segBox.paddingLeft;
   }
-  expect([odPopWidth.micro, odPopWidth.ultra, odPopWidth.compact, odPopWidth.normal]).toEqual([220, 220, 220, 260]);
-  expect([odPopFont.micro, odPopFont.ultra, odPopFont.compact, odPopFont.normal]).toEqual([11, 11, 11, 12]);
+  for (const density of ALL_TIERS) {
+    expect(popWidth[density], density).toBe(280);
+    expect(frameFont[density], density).toBe(12);
+    expect(segHeight[density], density).toBe(24);
+    expect(switchHeight[density], density).toBe(24);
+  }
   expect([segFont.micro, segFont.ultra, segFont.compact, segFont.normal]).toEqual([11, 11, 12, 13]);
   expect([segPad.micro, segPad.ultra, segPad.compact, segPad.normal]).toEqual([2, 3, 4, 6]);
   for (const capped of CAPPED_TIERS) {
-    expect(odPopWidth[capped], capped).toBe(260);
     expect(segFont[capped], capped).toBe(13);
   }
 });
@@ -355,7 +361,7 @@ test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따
     await applyDensityAttr(page, density);
     csByDensity[density] = (await boxMetrics(csRow)).height;
   }
-  expect([csByDensity.micro, csByDensity.ultra, csByDensity.compact, csByDensity.normal]).toEqual([24, 28, 32, 38]);
+  expect([csByDensity.micro, csByDensity.ultra, csByDensity.compact, csByDensity.normal]).toEqual([28, 28, 32, 38]);
   for (const capped of CAPPED_TIERS) {
     expect(csByDensity[capped], capped).toBe(38);
   }
@@ -556,19 +562,37 @@ test("1280×420에서 클램프된 minTop 색상 피커 내부를 휠 스크롤�
   await expect(bottomCell).toHaveAttribute("aria-pressed", "true");
 });
 
-test("boxed Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다", async ({ scenario, page }) => {
+test("창 안 plain Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
   await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
-  const boxedSeg = rightPanel(page).locator('.ui-seg[data-variant="boxed"]').first();
-  await expect(boxedSeg).toBeVisible();
+  const plainSeg = rightPanel(page).locator('.ui-seg[data-variant="plain"]').first();
+  await expect(plainSeg).toBeVisible();
+  await expect(rightPanel(page).locator('.ui-seg[data-variant="boxed"]')).toHaveCount(0);
 
-  const segShape = await boxedSeg.evaluate((seg) => {
-    const activeItem = seg.querySelector<HTMLElement>('.ui-seg-item[aria-pressed="true"], .ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
-    return { itemRadius: getComputedStyle(activeItem).borderTopLeftRadius };
+  const segShape = await plainSeg.evaluate((seg) => {
+    const resolved = (token: string) => {
+      const probe = document.createElement("div");
+      probe.style.background = `var(${token})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    };
+    const selected = seg.querySelector<HTMLElement>('.ui-seg-item[aria-pressed="true"], .ui-seg-item[aria-checked="true"], .ui-seg-item[aria-selected="true"]')!;
+    const track = getComputedStyle(seg);
+    const item = getComputedStyle(selected);
+    return {
+      itemRadius: item.borderTopLeftRadius,
+      trackPadding: track.paddingLeft,
+      trackIsHover: track.backgroundColor === resolved("--hover"),
+      selectedIsRaised: item.backgroundColor === resolved("--raised"),
+      selectedShadow: item.boxShadow,
+      selectedWeight: item.fontWeight,
+    };
   });
-  expect(segShape.itemRadius).toBe("4px");
+  expect(segShape).toEqual({ itemRadius: "4px", trackPadding: "2px", trackIsHover: true, selectedIsRaised: true, selectedShadow: "none", selectedWeight: "600" });
 
   const details = await openFibDetails(page);
   const drawTabs = details.locator(".draw-tabs");
@@ -694,7 +718,7 @@ test("데스크톱 micro에서 좁은 체결창 톱니·조건식 토큰이 24px
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await applyDensityAttr(page, "micro");
 
-  const tradesGear = page.getByTestId("trades-window").locator(".tr-gear");
+  const tradesGear = page.getByTestId("trades-window").getByTestId("trades-settings-button");
   await expect(tradesGear).toBeVisible();
   const gearBox = await tradesGear.boundingBox();
   expect(Math.round(gearBox!.width)).toBeGreaterThanOrEqual(24);

@@ -5,6 +5,7 @@ import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeader } from "./harness";
+import { sizeWindow } from "./window-probes";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
@@ -106,7 +107,8 @@ test("12곳 자료에서 상위 10장만 보이고 기타 합계·전체 보기�
   await expect(win.getByTestId("broker-rest-summary")).toContainText("기타 2곳");
   await expect(win.getByTestId("broker-rest-summary")).toContainText("순 +100");
   await expect(win.getByTestId("broker-rest-summary")).toContainText("매수 1 · 매도 1");
-  await expect(win.getByTestId("broker-top-share")).toContainText("상위 10 집중 96%");
+  await expect(win.getByTestId("broker-top-share")).toContainText("상위 10 집중");
+  await expect(win.getByTestId("broker-top-share")).toContainText("96%");
 
   const toggle = win.getByTestId("broker-scope-toggle");
   await expect(toggle).toHaveText("전체 12곳");
@@ -146,14 +148,6 @@ test("10곳 이하 자료에서는 기타 합계와 전체 보기 토글을 그�
   await expect(win.getByTestId("broker-outside-divider")).toHaveCount(0);
 });
 
-const sizeWindow = (win: Locator, width: number) =>
-  win.evaluate((el, w) => {
-    const target = el as HTMLElement;
-    target.style.flex = "none";
-    target.style.width = `${w}px`;
-    target.style.maxWidth = `${w}px`;
-  }, width);
-
 const cardRowOrigins = (cards: Locator) =>
   cards.evaluateAll((els) => els.map((el) => {
     const rect = el.getBoundingClientRect();
@@ -180,14 +174,18 @@ test("막대 레이아웃은 1440px과 480px 모두 5열 2행 행우선이고 �
   await expect(cards).toHaveCount(10);
   await expectFiveByTwo(cards);
 
-  await expect(win.getByTestId("broker-rank").nth(0)).toHaveAttribute("data-top", "");
-  await expect(win.getByTestId("broker-rank").nth(3)).not.toHaveAttribute("data-top");
+  await expect(win.getByTestId("broker-rank").nth(0)).toHaveText("1");
+  await expect(win.getByTestId("broker-rank").nth(3)).toHaveText("4");
+  for (const index of [0, 3]) {
+    await expect(win.getByTestId("broker-rank").nth(index)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(win.getByTestId("broker-rank").nth(index)).toHaveCSS("border-top-width", "0px");
+  }
   await expect(win.getByTestId("broker-magnitude")).toHaveCount(10);
   await expect(win.getByTestId("broker-bar-scale")).toHaveCount(10);
-  await expect(win.getByTestId("broker-time-axis")).toHaveCount(5);
-  await expect(cards.nth(0).getByTestId("broker-time-axis")).toHaveCount(0);
-  await expect(cards.nth(5).getByTestId("broker-time-axis")).toHaveCount(1);
-  await expect(cards.nth(5).getByTestId("broker-time-axis")).toHaveText(/^09:00\d{2}:\d{2}$/);
+  await expect(win.getByTestId("broker-time-axis")).toHaveCount(10);
+  await expect(cards.nth(0).getByTestId("broker-time-axis")).toHaveText("09:00");
+  await expect(cards.nth(5).getByTestId("broker-time-axis")).toHaveText("09:00");
+  await expect(cards.nth(5).getByTestId("broker-bar-scale")).toHaveText(/^최대 [\d,]+$/);
 
   const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(wideOverflow).toBeLessThanOrEqual(1);

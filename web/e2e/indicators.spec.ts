@@ -97,7 +97,7 @@ test("열기만 하면 v1 차트 설정을 서버에 쓰지 않고, 기본 거�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("[data-indicator-row]")).toHaveCount(5);
   await expect(page.locator("[data-indicator-row]", { hasText: "거래량" })).toHaveCount(1);
-  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 단순 5" })).toHaveCount(1);
+  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 5" })).toHaveCount(1);
   await page.clock.runFor(2500);
   expect(puts).toEqual([]);
   const after: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -363,7 +363,7 @@ test("범례 설정 패널에서 테마 색을 고르면 토큰을, 색상표의
     return { panel, theme: panel.getByRole("group", { name: "테마 색", exact: true }), table: panel.getByRole("group", { name: "색상표", exact: true }) };
   };
 
-  const first = await openMaStyle("이동평균 단순 9", 9);
+  const first = await openMaStyle("이동평균 9", 9);
   await expect(first.theme.getByRole("button")).toHaveCount(24);
   for (let i = 1; i <= 24; i += 1) {
     await expect(first.theme.getByRole("button", { name: new RegExp(`^테마 ${i} `) })).toBeVisible();
@@ -373,7 +373,7 @@ test("범례 설정 패널에서 테마 색을 고르면 토큰을, 색상표의
   await expect(first.theme.getByRole("button", { name: /^테마 24 / })).toHaveAttribute("aria-pressed", "true");
   await pollSaved(saved).toEqual([...baseMaColors, ["ind-24"], ["ind-6"]]);
 
-  const second = await openMaStyle("이동평균 단순 11", 11);
+  const second = await openMaStyle("이동평균 11", 11);
   await second.table.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
   await expect(second.table.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(second.theme.getByRole("button", { pressed: true })).toHaveCount(0);
@@ -382,12 +382,12 @@ test("범례 설정 패널에서 테마 색을 고르면 토큰을, 색상표의
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  const again = await openMaStyle("이동평균 단순 9", 9);
+  const again = await openMaStyle("이동평균 9", 9);
   await expect(again.theme.getByRole("button", { name: /^테마 24 / })).toHaveAttribute("aria-pressed", "true");
   await again.table.getByRole("button", { name: "청록 #5FCDB8", exact: true }).click();
   await pollSaved(saved).toEqual([...baseMaColors, ["#5FCDB8"], ["#4A7FE0"]]);
 
-  const last = await openMaStyle("이동평균 단순 11", 11);
+  const last = await openMaStyle("이동평균 11", 11);
   await expect(last.table.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true })).toHaveAttribute("aria-pressed", "true");
   await last.theme.getByRole("button", { name: /^테마 1 / }).click();
   await pollSaved(saved).toEqual([...baseMaColors, ["#5FCDB8"], ["ind-1"]]);
@@ -747,7 +747,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
 
   await pollSaved(savedMaColors).toEqual(["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6"]);
 
-  const ma20Row = page.locator("[data-indicator-row]", { hasText: "이동평균 단순 20" });
+  const ma20Row = page.locator("[data-indicator-row]", { hasText: "이동평균 20" });
   await expect(ma20Row).toBeVisible();
   await ma20Row.locator("[data-indicator-edit]").click();
   const panel = detailRegion(page, "이동평균 설정");

@@ -456,7 +456,7 @@ test("지표 4개는 기본 펼침으로 시작하고 버튼 1클릭으로 접�
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
   await expect(foldBox).not.toHaveAttribute("data-open", "");
   await expect(pill).toHaveAttribute("aria-expanded", "true");
-  await expect(pill).toContainText("▴");
+  await expect(pill.locator("[data-fold-caret]")).toHaveAttribute("data-fold-caret", "up");
   await expect(thirdRow).toBeVisible();
   await expect(current.getByRole("button", { name: "항상 펼치기", exact: true })).toHaveCount(0);
 
@@ -470,7 +470,7 @@ test("지표 4개는 기본 펼침으로 시작하고 버튼 1클릭으로 접�
   await pill.click();
   await expect(foldBox).toHaveAttribute("data-folded", "");
   await expect(pill).toHaveAttribute("aria-expanded", "false");
-  await expect(pill).toContainText("▾");
+  await expect(pill.locator("[data-fold-caret]")).toHaveAttribute("data-fold-caret", "down");
   await expect(thirdRow).toBeHidden();
 
   await pill.hover();
@@ -481,7 +481,7 @@ test("지표 4개는 기본 펼침으로 시작하고 버튼 1클릭으로 접�
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
   await expect(foldBox).not.toHaveAttribute("data-open", "");
   await expect(pill).toHaveAttribute("aria-expanded", "true");
-  await expect(pill).toContainText("▴");
+  await expect(pill.locator("[data-fold-caret]")).toHaveAttribute("data-fold-caret", "up");
   await expect(thirdRow).toBeVisible();
 });
 

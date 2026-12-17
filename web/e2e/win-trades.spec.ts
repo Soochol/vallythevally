@@ -92,6 +92,82 @@ test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시
   await expect(page.locator(".tr-qty-bar, .tr-big, [data-big]")).toHaveCount(0);
 });
 
+test("큰 체결 강조 기준을 넘은 줄에만 배경색이 있고 일반 줄은 배경이 없다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+  const paints = await rows(page).evaluateAll((nodes) => nodes.map((node) => {
+    const style = getComputedStyle(node);
+    return { highlighted: node.hasAttribute("data-hl"), shadow: style.boxShadow, background: style.backgroundColor };
+  }));
+  expect(paints.filter((paint) => paint.highlighted)).toHaveLength(1);
+  for (const paint of paints) {
+    if (paint.highlighted) {
+      expect(paint.shadow).not.toBe("none");
+    } else {
+      expect(paint.shadow).toBe("none");
+      expect(paint.background).toBe("rgba(0, 0, 0, 0)");
+    }
+  }
+});
+
+test("큰 체결 줄은 창 가장자리에서 4px 들어간 둥근 면이고 글자는 12px에 있으며 툴바 종목명은 600이다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+  const win = page.getByTestId("trades-window");
+  const look = await win.evaluate((root) => {
+    const box = root.getBoundingClientRect();
+    const row = root.querySelector("[data-testid=trade-row][data-hl]")!;
+    const rowBox = row.getBoundingClientRect();
+    const textBox = row.firstElementChild!.getBoundingClientRect();
+    const name = root.querySelector(".win-toolbar .mw-head-name")!;
+    return {
+      left: rowBox.left - box.left,
+      right: box.right - rowBox.right,
+      textLeft: textBox.left - box.left,
+      radius: getComputedStyle(row).borderTopLeftRadius,
+      nameWeight: getComputedStyle(name).fontWeight,
+    };
+  });
+  expect(look.left).toBe(4);
+  expect(look.right).toBe(4);
+  expect(look.textLeft).toBe(12);
+  expect(look.radius).toBe("4px");
+  expect(look.nameWeight).toBe("600");
+});
+
+test("체결 설정 미리보기는 실제 체결 창처럼 가격은 기본 글자색이고 체결량에만 방향 색이 있다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+  await page.getByTestId("trades-settings-button").click();
+  const preview = page.locator(".ts-prev");
+  await expect(preview).toBeVisible();
+  const look = await page.evaluate(() => {
+    const colorOf = (token: string) => {
+      const probe = document.createElement("i");
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const cells = (row: Element) => [...row.children].map((cell) => getComputedStyle(cell).color);
+    const real = document.querySelector("[data-testid=trade-row]")!;
+    const sample = [...document.querySelectorAll(".ts-prev-r")].map((row) => ({ qtyDir: row.querySelector(".ts-prev-qty")!.getAttribute("data-dir"), price: cells(row)[1], qty: cells(row)[2], text: cells(row)[0] }));
+    return { text: colorOf("--text"), up: colorOf("--up"), down: colorOf("--down"), realPrice: getComputedStyle(real.querySelector(".tr-price")!).color, sample };
+  });
+  const note = JSON.stringify(look);
+  expect(look.sample.length, note).toBe(4);
+  expect(look.realPrice, note).toBe(look.text);
+  for (const row of look.sample) {
+    expect(row.price, note).toBe(look.text);
+    expect(row.qty, note).toBe(row.qtyDir === "up" ? look.up : row.qtyDir === "down" ? look.down : look.text);
+  }
+  expect(look.sample.map((row) => row.qtyDir), note).toEqual(["up", null, "up", "down"]);
+});
+
 test("KRX를 고르면 NXT 체결이 보이지 않는다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   const sub = await openTradesWindow(page, scenario);
@@ -309,12 +385,13 @@ test("체결 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하
   await expect(slot.getByTestId("feed-down")).toHaveCount(0);
 });
 
-test.describe("체결 창 띠 반응형", () => {
-  const TRADES_STRIP_ROW_HEIGHT = 28;
+test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
+  const TOOLBAR_HEIGHT = 32;
+  const SUMMARY_HEIGHT = 28;
+  const WINDOW_PAD_X = 12;
   const SHORT_WINDOW_HEIGHT = 250;
   const TALL_WINDOW_HEIGHT = 320;
-  const NARROW_STRIP_WIDTHS = [240, 280, 300, 330, 360, 420];
-  const NAME_AND_FIGURES_MIN_WIDTH = 280;
+  const NARROW_STRIP_WIDTHS = [220, 240, 280, 300, 330, 360, 420];
   const LONG_STRENGTH = 123.45;
   const LONG_QUANTITY = 12_000_000;
   const printOf = (second: number): TradePrint => ({ time: `10:00:${String(second).padStart(2, "0")}`, price: 71_000 + 100 * second, quantity: 10 + second, exchange: "krx" });
@@ -335,65 +412,91 @@ test.describe("체결 창 띠 반응형", () => {
 
   const tradesLayout = (page: Page) =>
     page.getByTestId("trades-window").evaluate((window) => {
-      const strips = window.querySelector<HTMLElement>(".tr-strips")!.getBoundingClientRect();
+      const toolbar = window.querySelector<HTMLElement>(".win-toolbar")!.getBoundingClientRect();
+      const summary = window.querySelector<HTMLElement>(".win-summary")!.getBoundingClientRect();
       const body = window.querySelector<HTMLElement>(".tr-body")!.getBoundingClientRect();
       const visibleRows = [...window.querySelectorAll<HTMLElement>("[data-testid=trade-row]")].filter((row) => {
         const box = row.getBoundingClientRect();
         return box.height > 0 && box.bottom <= body.bottom + 0.5 && box.top >= body.top - 0.5;
       }).length;
-      return { strips: Math.round(strips.height * 10) / 10, body: Math.round(body.height * 10) / 10, windowHeight: window.getBoundingClientRect().height, visibleRows };
+      return { toolbar: Math.round(toolbar.height * 10) / 10, summary: Math.round(summary.height * 10) / 10, body: Math.round(body.height * 10) / 10, visibleRows };
     });
 
-  async function expectStripsAt(page: Page, resize: (height: number) => Promise<void>, where: string) {
-    await resize(SHORT_WINDOW_HEIGHT);
-    await expect.poll(async () => (await tradesLayout(page)).strips, { message: `${where} ${SHORT_WINDOW_HEIGHT}px` }).toBe(TRADES_STRIP_ROW_HEIGHT);
-    const short = await tradesLayout(page);
-    expect(short.body, `${where} ${JSON.stringify(short)}`).toBeGreaterThan(0);
-    expect(short.visibleRows, `${where} ${JSON.stringify(short)}`).toBeGreaterThan(0);
-    await resize(TALL_WINDOW_HEIGHT);
-    await expect.poll(async () => (await tradesLayout(page)).strips, { message: `${where} ${TALL_WINDOW_HEIGHT}px` }).toBe(TRADES_STRIP_ROW_HEIGHT);
+  async function expectRowsAt(page: Page, resize: (height: number) => Promise<void>, where: string) {
+    for (const height of [SHORT_WINDOW_HEIGHT, TALL_WINDOW_HEIGHT]) {
+      await resize(height);
+      await expect.poll(async () => (await tradesLayout(page)).toolbar, { message: `${where} ${height}px 도구 줄` }).toBe(TOOLBAR_HEIGHT);
+      const layout = await tradesLayout(page);
+      expect(layout.summary, `${where} ${height}px ${JSON.stringify(layout)}`).toBe(SUMMARY_HEIGHT);
+      expect(layout.body, `${where} ${JSON.stringify(layout)}`).toBeGreaterThan(0);
+      expect(layout.visibleRows, `${where} ${JSON.stringify(layout)}`).toBeGreaterThan(0);
+    }
   }
 
-  test("체결 창 상단 헤더는 높이와 무관하게 28px 한 줄이다", async ({ page, scenario }) => {
+  test("체결 창 도구 줄은 32px, 요약 줄은 28px이고 창 높이와 무관하다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
     const frame = canvasWindow(page, "trades");
-    await expectStripsAt(page, (height) => frame.evaluate((element, value) => {
+    await expectRowsAt(page, (height) => frame.evaluate((element, value) => {
       element.style.height = `${value}px`;
     }, height), "캔버스");
   });
 
   const stripFit = (page: Page) =>
-    page.getByTestId("trades-window").evaluate((window) => {
-      const strips = window.querySelector<HTMLElement>(".tr-strips")!.getBoundingClientRect();
-      const inside = (element: HTMLElement) => {
-        const box = element.getBoundingClientRect();
-        return box.width > 0 && box.left >= strips.left - 0.5 && box.right <= strips.right + 0.5;
+    page.getByTestId("trades-window").evaluate((window, padX) => {
+      const win = window.getBoundingClientRect();
+      const box = (selector: string) => window.querySelector<HTMLElement>(selector);
+      const rectOf = (element: HTMLElement | null) => (element === null ? null : element.getBoundingClientRect());
+      const toolbar = rectOf(box(".win-toolbar"))!;
+      const summary = rectOf(box(".win-summary"))!;
+      const within = (item: DOMRect | null, row: DOMRect) => item !== null && item.width > 0 && item.left >= row.left - 0.5 && item.right <= row.right + 0.5 && item.left >= win.left - 0.5 && item.right <= win.right + 0.5;
+      const toolbarItems = {
+        name: rectOf(box("[data-testid=market-symbol-name]")),
+        badge: rectOf(box("[data-testid=trade-integrated-only]")),
+        chip: rectOf(box("[data-testid=trade-filter-chip]")),
+        gear: rectOf(box("[data-testid=trades-settings-button]")),
       };
-      const one = (selector: string) => window.querySelector<HTMLElement>(selector);
-      const strength = one("[data-testid=trade-strength]");
-      const cumulative = one("[data-testid=trade-cumulative]");
-      const badge = one("[data-testid=trade-integrated-only]");
-      const gear = one("[data-testid=trades-settings-button]");
-      const buttons = [...window.querySelectorAll<HTMLElement>(".ui-seg button")];
-      const names = [...window.querySelectorAll<HTMLElement>(".tr-strips .tr-name")];
-      const symbolName = one("[data-testid=market-symbol-name]");
+      const summaryItems = {
+        strength: rectOf(box("[data-figure=strength]")),
+        ratio: rectOf(box(".tr-summary .mw-ratio")),
+        cumulative: rectOf(box("[data-figure=cumulative]")),
+      };
+      const overlaps = (items: Record<string, DOMRect | null>) => {
+        const present = Object.entries(items).filter((entry): entry is [string, DOMRect] => entry[1] !== null && entry[1].width > 0);
+        const pairs: string[] = [];
+        for (let i = 0; i < present.length; i += 1) {
+          for (let j = i + 1; j < present.length; j += 1) {
+            const [nameA, a] = present[i]!;
+            const [nameB, b] = present[j]!;
+            if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) pairs.push(`${nameA}/${nameB}`);
+          }
+        }
+        return pairs;
+      };
+      const strength = box("[data-testid=trade-strength]");
+      const cumulative = box("[data-testid=trade-cumulative]");
+      const names = [...window.querySelectorAll<HTMLElement>(".tr-summary .win-figure-label")];
       return {
-        symbolNameText: symbolName?.textContent?.trim() ?? null,
-        symbolNameInside: symbolName !== null && inside(symbolName),
-        stripsHeight: strips.height,
-        figureWidths: [strength, cumulative].map((figure) => (figure === null ? null : [Math.round(figure.clientWidth), figure.scrollWidth])),
+        toolbarHeight: toolbar.height,
+        summaryHeight: summary.height,
+        nameInside: within(toolbarItems.name, toolbar),
+        badgeInside: toolbarItems.badge === null ? null : within(toolbarItems.badge, toolbar),
+        gearInside: within(toolbarItems.gear, toolbar),
+        strengthInside: within(summaryItems.strength, summary),
+        cumulativeInside: within(summaryItems.cumulative, summary),
+        toolbarOverlaps: overlaps(toolbarItems),
+        summaryOverlaps: overlaps(summaryItems),
+        symbolNameText: box("[data-testid=market-symbol-name]")?.textContent?.trim() ?? null,
         strengthText: strength?.textContent ?? null,
-        cumulativeText: cumulative?.textContent ?? null,
-        strengthInside: strength !== null && inside(strength),
         strengthWhole: strength !== null && strength.scrollWidth <= strength.clientWidth,
-        cumulativeInside: cumulative !== null && inside(cumulative),
-        cumulativeEllipsis: cumulative !== null && getComputedStyle(cumulative).textOverflow === "ellipsis",
-        buttonsInside: buttons.length === 0,
-        gearInside: gear !== null && inside(gear),
-        badgeInside: badge === null ? null : inside(badge),
+        cumulativeText: cumulative?.textContent ?? null,
+        cumulativeEllipsis: cumulative !== null && getComputedStyle(cumulative.parentElement!).textOverflow === "ellipsis",
         namesKept: names.length === 2 && names.every((name) => getComputedStyle(name).display !== "none" && (name.textContent ?? "").trim() !== ""),
+        nameLabels: names.map((name) => name.textContent),
+        summaryLeft: summaryItems.strength === null ? null : Math.round(summaryItems.strength.left - win.left),
+        toolbarLeft: toolbarItems.name === null ? null : Math.round(toolbarItems.name.left - win.left),
+        padX,
       };
-    });
+    }, WINDOW_PAD_X);
 
   const feedSubOf = (scenario: Scenario): string | undefined => {
     const request = scenario.live.messages.filter((message) => message.type === "subscribe_feed" && message.kind === "trades").at(-1);
@@ -406,27 +509,30 @@ test.describe("체결 창 띠 반응형", () => {
     await expect(page.getByTestId("trade-strength")).toHaveText("123.45%");
   }
 
-  async function expectNarrowStrip(page: Page, where: string, integrated: boolean, cumulativeKept = true) {
-    await expect.poll(async () => (await stripFit(page)).stripsHeight, { message: where }).toBe(TRADES_STRIP_ROW_HEIGHT);
-    const settled = async () => { const fit = await stripFit(page); return fit.symbolNameInside && fit.strengthInside && (!cumulativeKept || fit.cumulativeInside) && fit.buttonsInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
+  async function expectNarrowStrip(page: Page, where: string, integrated: boolean) {
+    await expect.poll(async () => (await stripFit(page)).toolbarHeight, { message: where }).toBe(TOOLBAR_HEIGHT);
+    const settled = async () => { const fit = await stripFit(page); return fit.nameInside && fit.strengthInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
     await expect.poll(settled, { message: where }).toBe(true);
     const fit = await stripFit(page);
     const note = `${where} ${JSON.stringify(fit)}`;
+    expect(fit.summaryHeight, note).toBe(SUMMARY_HEIGHT);
     expect(fit.symbolNameText, note).toBe("삼성전자");
-    expect(fit.symbolNameInside, note).toBe(true);
+    expect(fit.nameLabels, note).toEqual(["체결강도", "누적"]);
+    expect(fit.toolbarOverlaps, note).toEqual([]);
+    expect(fit.summaryOverlaps, note).toEqual([]);
     expect(fit.strengthText, note).toBe("123.45%");
     expect(fit.strengthWhole, note).toBe(true);
     expect(fit.cumulativeEllipsis, note).toBe(true);
     expect(fit.cumulativeText, note).toMatch(/^\d{1,2},\d{3},\d{3}$/);
+    expect(fit.summaryLeft, note).toBe(WINDOW_PAD_X);
     if (integrated) {
       await expect(page.getByTestId("trade-integrated-only"), note).toBeVisible();
       expect((await page.getByTestId("trade-integrated-only").boundingBox())!.width, note).toBeGreaterThan(0);
       await expect(page.getByTestId("trade-integrated-only"), note).toHaveText("통합 기준");
-      expect(await page.getByTestId("trade-integrated-only").locator(".tr-detail").evaluate((detail) => getComputedStyle(detail).display), note).not.toBe("none");
     }
   }
 
-    test("연동한 체결 창도 가장 좁은 폭에서 종목명을 보인다", async ({ page, scenario }) => {
+  test("연동한 체결 창도 가장 좁은 폭에서 종목명을 보인다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario, "a");
     const frame = canvasWindow(page, "trades");
     await feedLongFigures(page, scenario);
@@ -435,10 +541,10 @@ test.describe("체결 창 띠 반응형", () => {
       element.style.height = `${size.height}px`;
     }, { width: NARROW_STRIP_WIDTHS[0]!, height: SHORT_WINDOW_HEIGHT });
     await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(NARROW_STRIP_WIDTHS[0]!);
-    await expectNarrowStrip(page, "연동 캔버스 최소 폭", false, false);
+    await expectNarrowStrip(page, "연동 캔버스 최소 폭", false);
   });
 
-test("체결 창 한 줄 띠는 좁은 폭에서도 값과 통합 기준을 보인다", async ({ page, scenario }) => {
+  test("체결 창 도구 줄과 요약 줄은 좁은 폭에서도 겹치지 않고 값과 통합 기준을 보인다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
     const frame = canvasWindow(page, "trades");
     const resize = (width: number) => frame.evaluate((element, size) => {
@@ -450,7 +556,7 @@ test("체결 창 한 줄 띠는 좁은 폭에서도 값과 통합 기준을 보�
     for (const width of NARROW_STRIP_WIDTHS) {
       await resize(width);
       await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(width);
-      await expectNarrowStrip(page, `캔버스 ${width}px`, false, width >= NAME_AND_FIGURES_MIN_WIDTH);
+      await expectNarrowStrip(page, `캔버스 ${width}px`, false);
     }
 
     await pickDesktopVenue(page, "NXT");
@@ -459,7 +565,7 @@ test("체결 창 한 줄 띠는 좁은 폭에서도 값과 통합 기준을 보�
     for (const width of NARROW_STRIP_WIDTHS) {
       await resize(width);
       await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(width);
-      await expectNarrowStrip(page, `캔버스 ${width}px 통합 기준`, true, width >= NAME_AND_FIGURES_MIN_WIDTH);
+      await expectNarrowStrip(page, `캔버스 ${width}px 통합 기준`, true);
     }
   });
 });
@@ -673,7 +779,9 @@ test("체결 최소 금액을 설정에서 직접 입력·↑↓·Esc로 고르�
   await expect(page.getByTestId("trades-settings").getByTestId("trade-min-field").getByLabel("최소 금액 직접 입력")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("trades-window")).toContainText("5억 원 이상 체결이 아직 없습니다");
-  await page.getByTestId("trade-tape").getByRole("button", { name: "필터 끄기" }).click();
+  const emptyReset = page.getByTestId("trade-tape").getByRole("button", { name: "필터 끄기" });
+  await expect(emptyReset).toHaveClass(/win-text-btn/);
+  await emptyReset.click();
   await expect(page.getByTestId("trade-filter-chip")).toHaveCount(0);
   await expect(rows(page)).toHaveCount(2);
 });
@@ -919,7 +1027,7 @@ test("수집 안 된 종목은 안내 문구를 보이고 390px 폭에서 머리
 
   const overflow = await page.getByTestId("trades-window").evaluate((win) => {
     const winBox = win.getBoundingClientRect();
-    const head = win.querySelector<HTMLElement>(".tr-strips")!;
+    const head = win.querySelector<HTMLElement>(".win-summary")!;
     const pill = win.querySelector<HTMLElement>("[data-testid=trade-new-pill]")!;
     const older = win.querySelector<HTMLElement>("[data-testid=trade-older]")!;
     const pillBox = pill.getBoundingClientRect();

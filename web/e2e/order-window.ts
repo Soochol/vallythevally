@@ -1031,7 +1031,7 @@ export async function seedDirectRig(page: Page, scenario: Scenario): Promise<voi
   }
 }
 
-export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows, waitForWindow = true): Promise<void> {
+export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows, waitForWindow = true, rightEdgeWidth: number | null = null): Promise<void> {
   await seedDirectRig(page, scenario);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
@@ -1041,7 +1041,11 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
     { id: "order", link: null, kind: "order", venue: savedVenue },
   ];
   const arranged = arrange(windows);
-  scenario.documents.saveLayout({ ...layout, windows: arranged, placement: { v: 1, dock: { root: ordersBelowCharts(arranged), floats: [] }, canvas: null }, revision: layout.revision + 1 });
+  const placement = rightEdgeWidth === null
+    ? { v: 1, dock: { root: ordersBelowCharts(arranged), floats: [] }, canvas: null }
+    : { v: 1, dock: null, canvas: { rects: { "cell-0": { x: 0, y: 0, w: 0.2, h: 0.2 }, order: { x: 1 - rightEdgeWidth / 1440, y: 0.01, w: rightEdgeWidth / 1440, h: 0.95 } }, order: ["cell-0", "order"] } };
+  scenario.documents.saveLayout({ ...layout, windows: arranged, placement, revision: layout.revision + 1 });
+  if (rightEdgeWidth !== null) scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   pinQuote(scenario, CODE, directRigs.get(scenario)?.api?.quotePrice ?? BASE);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: limits.upper, lowerLimit: limits.lower, ...FUNDAMENTAL_FIGURES } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, bookFails ? { status: 503, body: { error: { code: "internal", message: "호가 조회 실패", reason: null, retryAt: null, manualActionRequired: false } } } : { body: book });
@@ -1052,7 +1056,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (!waitForWindow) return;
-  await activateWindow(page, "호가주문");
+  if (rightEdgeWidth === null) await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   if (!bookFails) await expect(win(page).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
 }

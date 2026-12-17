@@ -187,6 +187,16 @@ test("공급원 기능에 분봉이 없으면 분봉 주기 메뉴가 흐리고 
   const menu = page.getByRole("menu", { name: "분봉" });
   await expect(menu).toContainText("이 시세 공급원은 분봉을 주지 않습니다");
   await expect(menu.getByRole("menuitemradio").first()).toHaveAttribute("aria-disabled", "true");
+  const offColor = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--text-off)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(menu.getByRole("menuitemradio").nth(1)).toHaveCSS("color", offColor);
+  await expect(menu.getByRole("menuitemradio").nth(1)).toHaveCSS("cursor", "not-allowed");
   await menu.getByRole("menuitemradio").first().click({ force: true });
   await expect(periods.getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
 

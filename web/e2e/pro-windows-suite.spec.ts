@@ -78,9 +78,10 @@ test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미
   await page.keyboard.press("Escape");
   await expect(searchDialog).toHaveCount(0);
 
-  const cardBorderBefore = await tapeCard.evaluate((el) => getComputedStyle(el).borderColor);
+  const cardBoxBefore = await tapeCard.boundingBox();
   await tapeCard.hover();
-  await expect(tapeCard).toHaveCSS("border-color", cardBorderBefore);
+  await expect(tapeCard).toHaveCSS("border-top-width", "0px");
+  expect(await tapeCard.boundingBox()).toEqual(cardBoxBefore);
 
   await tmWin.evaluate((el) => {
     const target = el as HTMLElement;
@@ -89,7 +90,7 @@ test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미
   });
   await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "3");
   await expect(tmWin.locator("[data-tape-cell]")).toHaveCount(6);
-  const headOverflow = await tmWin.locator(".tm-head").evaluate((el) => el.scrollWidth - el.clientWidth);
+  const headOverflow = await tmWin.getByTestId("tape-matrix-toolbar").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(headOverflow).toBeLessThanOrEqual(0);
   const cardOverflow = await tmWin.getByTestId("tape-cell-0").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(cardOverflow).toBeLessThanOrEqual(0);
@@ -161,7 +162,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   expect(await measure(page.getByTestId("ranking-row").first().locator("td.rk-name"))).toEqual({ height: 52, fontSize: 13 });
 
   await activateWindowById(page, "themes");
-  expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(28);
+  expect((await measure(page.getByTestId("themes-window").locator(".thm-bar"))).height).toBe(32);
   expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 32, fontSize: 13 });
 
   await activateWindowById(page, "whale");
@@ -173,14 +174,14 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   });
   const whaleWin = page.getByTestId("whale-window");
   const whaleRow = page.getByTestId("whale-table").locator("tbody tr").first();
-  expect((await measure(whaleWin.locator(".wh-head"))).height).toBe(28);
+  expect((await measure(whaleWin.locator(".win-toolbar"))).height).toBe(32);
   expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(26);
   expect(await measure(whaleRow)).toEqual({ height: 32, fontSize: 13 });
   await expect(whaleRow.locator("td").nth(1)).toHaveText("삼성전자");
   await expect(whaleRow.getByTestId("whale-net")).toContainText("+5.1억");
 
   await activateWindowById(page, "tape_matrix");
-  expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(28);
+  expect((await measure(page.getByTestId("tape-matrix-toolbar"))).height).toBe(32);
 
   await page.evaluate((key) => {
     localStorage.setItem(key, "compact");
@@ -193,16 +194,16 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   expect(await measure(page.getByTestId("ranking-row").first().locator("td.rk-name"))).toEqual({ height: 46, fontSize: 13 });
 
   await activateWindowById(page, "themes");
-  expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(28);
+  expect((await measure(page.getByTestId("themes-window").locator(".thm-bar"))).height).toBe(32);
   expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 26, fontSize: 13 });
 
   await activateWindowById(page, "whale");
-  expect((await measure(whaleWin.locator(".wh-head"))).height).toBe(28);
+  expect((await measure(whaleWin.locator(".win-toolbar"))).height).toBe(32);
   expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(22);
   expect(await measure(whaleRow)).toEqual({ height: 26, fontSize: 13 });
 
   await activateWindowById(page, "tape_matrix");
-  expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(28);
+  expect((await measure(page.getByTestId("tape-matrix-toolbar"))).height).toBe(32);
 });
 
 test("테마 리더보드는 갱신 실패 유지·주도 표지·누락 안내·300px 비율 무넘침을 지킨다", async ({ page, scenario }) => {
@@ -260,10 +261,8 @@ test("테마 리더보드는 갱신 실패 유지·주도 표지·누락 안내�
   await expect(win.getByTestId("themes-live-status")).toBeVisible();
 
   await row.click();
-  await expect(win.getByTestId("theme-member-010140").locator(".ui-badge")).toHaveText("1");
-  await expect(win.getByTestId("theme-member-010140").locator(".ui-badge")).toHaveAttribute("data-tone", "neutral");
-  await expect(win.getByTestId("theme-member-042660").locator(".ui-badge")).toHaveText("주도");
-  await expect(win.getByTestId("theme-member-042660").locator(".ui-badge")).toHaveAttribute("data-tone", "accent");
+  await expect(win.getByTestId("theme-member-010140").locator(".win-tag")).toHaveCount(0);
+  await expect(win.getByTestId("theme-member-042660").locator(".win-tag")).toHaveText("주도");
 
   await win.evaluate((el) => {
     const target = el as HTMLElement;

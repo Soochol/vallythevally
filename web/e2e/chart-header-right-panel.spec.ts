@@ -72,14 +72,14 @@ test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으
   expect(Math.round(chartBefore.width - chartAfter.width)).toBe(300);
   const dockedColors = await rightPanel(page).evaluate((el) => {
     const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--raised)";
+    probe.style.backgroundColor = "var(--overlay)";
     document.body.append(probe);
-    const raised = getComputedStyle(probe).backgroundColor;
+    const overlay = getComputedStyle(probe).backgroundColor;
     probe.remove();
     const ia = el.querySelector<HTMLElement>(".ia-panel");
-    return { panel: getComputedStyle(el).backgroundColor, raised, ia: ia ? getComputedStyle(ia).backgroundColor : null };
+    return { panel: getComputedStyle(el).backgroundColor, overlay, ia: ia ? getComputedStyle(ia).backgroundColor : null };
   });
-  expect(dockedColors.panel).toBe(dockedColors.raised);
+  expect(dockedColors.panel).toBe(dockedColors.overlay);
   expect(dockedColors.ia).toBe("rgba(0, 0, 0, 0)");
 
   const search = rightPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
@@ -114,7 +114,7 @@ test("우측 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 �
   await expect(rightPanel(page)).toBeVisible();
 
   await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
-  await expect(page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "이동평균 20 설정", exact: true })).toHaveCount(0);
   const detail = rightPanel(page).getByRole("region", { name: "이동평균 설정", exact: true });
   await expect(detail).toBeVisible();
   await expect(rightPanel(page)).toBeVisible();
@@ -134,7 +134,7 @@ test("우측 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 �
   expect(settings(scenario).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 60 });
 });
 
-test("우측 패널이 열려 있으면 탭과 단축키로 패널 탭을 전환하고, 범례 ＋지표와 위 막대 알약은 없으며, 좁은 칸에서는 --raised 오버레이로 열린다", async ({ page, scenario }) => {
+test("우측 패널이 열려 있으면 탭과 단축키로 패널 탭을 전환하고, 범례 ＋지표와 위 막대 알약은 없으며, 좁은 칸에서는 --overlay 오버레이로 열린다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
@@ -154,13 +154,13 @@ test("우측 패널이 열려 있으면 탭과 단축키로 패널 탭을 전환
 
   await page.setViewportSize({ width: 820, height: 760 });
   await expect(rightPanel(page)).toHaveAttribute("data-overlay", "true");
-  const matchesRaised = await rightPanel(page).evaluate((el) => {
+  const matchesOverlay = await rightPanel(page).evaluate((el) => {
     const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--raised)";
+    probe.style.backgroundColor = "var(--overlay)";
     document.body.append(probe);
-    const raised = getComputedStyle(probe).backgroundColor;
+    const overlay = getComputedStyle(probe).backgroundColor;
     probe.remove();
-    return getComputedStyle(el).backgroundColor === raised;
+    return getComputedStyle(el).backgroundColor === overlay;
   });
-  expect(matchesRaised).toBe(true);
+  expect(matchesOverlay).toBe(true);
 });

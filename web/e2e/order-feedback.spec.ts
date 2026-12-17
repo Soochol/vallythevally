@@ -95,7 +95,7 @@ test.describe("진동", () => {
   test("설정에서 끄면 진동하지 않는다", async ({ page, scenario }) => {
     const api = await ready(page, scenario);
     await page.getByTestId("order-settings-button").click();
-    await page.getByRole("checkbox", { name: "주문 진동" }).uncheck();
+    await page.getByRole("switch", { name: "주문 진동" }).uncheck();
     api.open.length = 0;
     emitFill(scenario, 10, 10);
     await expect(status(page)).toContainText("체결 · 매수 10");

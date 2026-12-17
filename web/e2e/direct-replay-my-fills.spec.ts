@@ -22,7 +22,7 @@ const markRowsOf = (root: Locator): Promise<{ price: string | null; title: strin
 
 async function expectThen(order: Locator, quantity: number, averagePrice: number): Promise<void> {
   await expect(order.getByTestId("summary-then-badge")).toHaveText("당시");
-  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText(quantity.toLocaleString("ko-KR"));
+  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText(`${quantity.toLocaleString("ko-KR")}주`);
   await expect(order.getByTestId("summary-average").locator("b")).toHaveText(averagePrice.toLocaleString("ko-KR"));
   const price = Number(await order.locator(".mw-lr[data-current]").getAttribute("data-price"));
   const won = Math.round((price - averagePrice) * quantity);
@@ -137,7 +137,7 @@ test("호가 복기의 평단가 점은 그 시각의 평단가 줄에 찍히고
   await order.getByTestId("order-replay-exit").click();
   await expect(order.getByTestId("summary-then-badge")).toHaveCount(0);
   await expect.poll(() => markRowsOf(order)).toEqual([{ price: "191000", title: "평단가" }]);
-  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("3");
+  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("3주");
   await expect(order.getByTestId("summary-average").locator("b")).toHaveText("191,000");
 });
 
@@ -231,7 +231,7 @@ test("새로고침한 뒤 같은 날을 다시 복기하면 이미 받은 확정
   await openExplore(page, CHART);
   await pointMinute(page, 9, 3);
   await expect.poll(() => shownIn(order)).toHaveLength(2);
-  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("10");
+  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("10주");
   const askedBefore = fillDaysAsked(kiwoom);
   expect(askedBefore).toContain(DATE);
   console.log(`새로고침 전 요청한 ord_dt ${askedBefore.length}건: ${[...new Set(askedBefore)].sort().join(",")}`);
@@ -241,7 +241,7 @@ test("새로고침한 뒤 같은 날을 다시 복기하면 이미 받은 확정
   await openExplore(page, CHART);
   await pointMinute(page, 9, 3);
   await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_200, quantity: 5 }, { side: "buy", price: 190_000, quantity: 5 }]);
-  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("10");
+  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("10주");
   const askedAfter = fillDaysAsked(kiwoom).slice(askedBefore.length);
   console.log(`새로고침 뒤 요청한 ord_dt ${askedAfter.length}건: ${[...new Set(askedAfter)].sort().join(",")}`);
   expect(askedAfter.filter((day) => day < TODAY)).toEqual([]);
@@ -372,3 +372,59 @@ test("체결 점 위에서 눌러 끌면 그 점이 아니라 끈 자리의 시�
   await page.mouse.up();
   await expect(clockOf(page, CHART)).toHaveAttribute("data-second", String(secOfDay(9, 0, 59)));
 });
+
+const boxOf = (target: Locator) => target.evaluate((el) => {
+  const rect = el.getBoundingClientRect();
+  return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+});
+type Box = Awaited<ReturnType<typeof boxOf>>;
+const overlaps = (a: Box, b: Box): boolean => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+
+for (const theme of ["dark", "light"] as const) {
+  test(`그룹 호가 복기(${theme})에서 주문 잠금 줄, 내 체결 표시, 당시 평단가가 모두 보이고 서로 겹치지 않는다`, async ({ page, scenario }) => {
+    await page.addInitScript((key) => localStorage.setItem("vally.theme", key), theme === "dark" ? "editorial-dark" : "editorial-light");
+    await openFills(page, scenario, { plan: HOLDING_PLAN });
+    await openExplore(page, CHART);
+    await pointMinute(page, 9, 4);
+    const order = orderOf(page, "order-b");
+    await expectThen(order, 6, 190_100);
+    await expect.poll(() => markRowsOf(order)).toEqual([{ price: "190100", title: "당시 평단가" }]);
+
+    const lock = order.getByTestId("order-replay-lock");
+    await expect(lock).toBeVisible();
+    await expect(lock).toContainText("복기 중 · 주문 잠금");
+    const [windowBox, lockBox, summaryBox, thenBox] = await Promise.all([
+      boxOf(order),
+      boxOf(lock),
+      boxOf(order.getByTestId("order-summary")),
+      boxOf(order.getByTestId("summary-then-badge")),
+    ]);
+    expect(lockBox.left).toBeGreaterThanOrEqual(windowBox.left);
+    expect(lockBox.right).toBeLessThanOrEqual(windowBox.right + 0.5);
+    expect(lockBox.top).toBeGreaterThanOrEqual(summaryBox.bottom - 0.5);
+    expect(overlaps(thenBox, lockBox)).toBe(false);
+
+    const quantityBox = await boxOf(order.getByTestId("summary-quantity"));
+    const averageBox = await boxOf(order.getByTestId("summary-average"));
+    expect(overlaps(thenBox, quantityBox)).toBe(false);
+    expect(overlaps(quantityBox, averageBox)).toBe(false);
+    expect(averageBox.right).toBeLessThanOrEqual(summaryBox.right + 0.5);
+
+    const fills = await order.getByTestId("ladder-fill").all();
+    expect(fills.length).toBeGreaterThan(0);
+    const ladderTop = (await boxOf(order.locator(".mw-lr").first())).top;
+    const boxes: Box[] = [];
+    for (const fill of fills) {
+      const box = await boxOf(fill);
+      expect(box.top).toBeGreaterThanOrEqual(lockBox.bottom - 0.5);
+      expect(box.top).toBeGreaterThanOrEqual(ladderTop - 0.5);
+      expect(overlaps(box, lockBox)).toBe(false);
+      boxes.push(box);
+    }
+    for (const [index, box] of boxes.entries()) for (const other of boxes.slice(index + 1)) expect(overlaps(box, other)).toBe(false);
+    const average = await boxOf(order.getByTestId("ladder-mark"));
+    for (const box of boxes) expect(overlaps(box, average)).toBe(false);
+    expect(await order.evaluate(judgeFillMarks)).toMatchObject({ hidden: [], partial: [], overlaps: [] });
+    await saveShot(order, `replay-group-book-lock-fills-${theme}`);
+  });
+}

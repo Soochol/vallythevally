@@ -115,8 +115,15 @@ test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연
   await win.evaluate((element) => {
     element.style.width = "340px";
   });
-  expect(await win.locator(".wh-head").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-  await expect(win.getByRole("combobox", { name: "고래 기준 금액" })).toBeInViewport({ ratio: 1 });
+  expect(await win.locator(".win-toolbar").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expect(win.getByRole("button", { name: "고래 기준 금액" })).toBeInViewport({ ratio: 1 });
+  const toolbarBoxes = await win.locator(".win-toolbar").evaluate((toolbar) => {
+    const bar = toolbar.getBoundingClientRect();
+    const items = [toolbar.querySelector(".ui-seg"), toolbar.querySelector("[data-testid=whale-status-badge]"), toolbar.querySelector("[data-testid=whale-threshold]")].map((element) => element!.getBoundingClientRect());
+    return { bar: { left: bar.left, right: bar.right }, items: items.map((box) => ({ left: box.left, right: box.right })) };
+  });
+  expect(toolbarBoxes.items.every((box) => box.left >= toolbarBoxes.bar.left && box.right <= toolbarBoxes.bar.right)).toBe(true);
+  for (let index = 1; index < toolbarBoxes.items.length; index += 1) expect(toolbarBoxes.items[index]!.left).toBeGreaterThanOrEqual(toolbarBoxes.items[index - 1]!.right);
   await expect(rows).toHaveCount(4);
 
   hub.open()[0]!.sendText({ type: "source", channel: "whales", venue: "combined", symbolId: whaleSymbolId, state: "restored" });

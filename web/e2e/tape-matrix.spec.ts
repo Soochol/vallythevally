@@ -3,7 +3,8 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TapeMatrixGrid } from "../src/api/generated/TapeMatrixGrid";
 import type { DockNode } from "../src/layout/placement";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, type Scenario } from "./harness";
-import { BASE, snapshot } from "./order-window";
+import { BASE, pinQuote, snapshot } from "./order-window";
+import { ALL_DENSITIES, applyDensity } from "./window-probes";
 
 const CODES = ["005930", "000660", "086520", "005935", "035420", "035720"] as const;
 const TAPE_ID = "tape_matrix";
@@ -366,13 +367,86 @@ test("칸 거래소 메뉴는 앱 전체 따름·통합·KRX·NXT를 보이고 �
   await expect(cellAt(page, 1).getByTestId("tape-venue-1")).toHaveText("통합");
 });
 
+test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽 끝은 모든 행에서 같으며 첫 행의 초점 고리는 잘리지 않는다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
+  await page.goto("/");
+  await cellAt(page, 0).getByTestId("tape-venue-0").click();
+  const menu = page.getByRole("menu", { name: "이 칸의 거래소" });
+  await expect(menu.getByRole("menuitemradio")).toHaveCount(4);
+  await menu.getByRole("menuitemradio").first().focus();
+  await page.keyboard.press("Shift");
+  const look = await menu.evaluate((root) => {
+    const body = root.querySelector(".pop-frame-body") as HTMLElement;
+    const bodyBox = body.getBoundingClientRect();
+    const bodyStyle = getComputedStyle(body);
+    const items = [...root.querySelectorAll(".ui-menu-item")];
+    const hints = [...root.querySelectorAll(".ui-menu-hint")];
+    const first = items[0] as HTMLElement;
+    const ring = getComputedStyle(first);
+    return {
+      hintCount: hints.length,
+      itemWidths: items.map((el) => Math.round(el.getBoundingClientRect().width * 10) / 10),
+      contentWidth: body.clientWidth - parseFloat(bodyStyle.paddingLeft) - parseFloat(bodyStyle.paddingRight),
+      rowInset: -parseFloat(ring.marginLeft),
+      itemRights: items.map((el) => Math.round(el.getBoundingClientRect().right * 10) / 10),
+      hintRights: hints.map((el) => Math.round(el.getBoundingClientRect().right * 10) / 10),
+      hintWeights: items.map((el) => ({ checked: el.getAttribute("aria-checked") === "true", itemWeight: getComputedStyle(el).fontWeight, hintWeight: el.querySelector(".ui-menu-hint") ? getComputedStyle(el.querySelector(".ui-menu-hint")!).fontWeight : null })),
+      firstTop: first.getBoundingClientRect().top - bodyBox.top,
+      outlineOffset: parseFloat(ring.outlineOffset),
+      outlineWidth: parseFloat(ring.outlineWidth),
+    };
+  });
+  const note = JSON.stringify(look);
+  expect(look.hintCount, note).toBeGreaterThanOrEqual(2);
+  const hintRows = look.hintWeights.filter((row) => row.hintWeight !== null);
+  expect(hintRows.map((row) => ({ checked: row.checked, weight: row.hintWeight })), note).toEqual([{ checked: true, weight: "600" }, { checked: false, weight: "400" }]);
+  expect(new Set(look.itemWidths).size, note).toBe(1);
+  expect(new Set(look.itemRights).size, note).toBe(1);
+  expect(look.rowInset, note).toBeGreaterThan(0);
+  expect(look.itemWidths[0]!, note).toBe(look.contentWidth + 2 * look.rowInset);
+  expect(new Set(look.hintRights).size, note).toBe(1);
+  expect(look.outlineOffset, note).toBeLessThan(0);
+  expect(look.firstTop - (look.outlineOffset + look.outlineWidth), note).toBeGreaterThanOrEqual(0);
+});
+
+test("호가 칸 격자의 좌우 바깥 여백은 12px이고 비율 막대는 칸 안쪽 여백만큼 들어가 4px 높이이며 합계는 라벨이 앞에 온다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
+  pinQuote(scenario, "005930", BASE);
+  await page.goto("/");
+  const first = cellAt(page, 0);
+  await expect(first.locator(".tm-lvl")).toHaveCount(20);
+  const look = await tapeWindow(page).evaluate((root) => {
+    const body = root.querySelector(".tm-body")!.getBoundingClientRect();
+    const cards = [...root.querySelectorAll("[data-tape-cell]")].map((el) => el.getBoundingClientRect());
+    const foot = root.querySelector("[data-tape-cell] .tm-card-foot")!;
+    const footBox = foot.getBoundingClientRect();
+    const bar = foot.querySelector(".tm-ratio-bar")!.getBoundingClientRect();
+    const totals = root.querySelector("[data-testid=tape-totals-0]")!;
+    return {
+      left: cards[0]!.left - body.left,
+      right: body.right - cards.at(-1)!.right,
+      barHeight: bar.height,
+      barLeft: bar.left - footBox.left,
+      barRight: footBox.right - bar.right,
+      totals: (totals.textContent ?? "").replace(/\s+/g, " "),
+    };
+  });
+  const note = JSON.stringify(look);
+  expect(look.left, note).toBe(12);
+  expect(look.right, note).toBe(12);
+  expect(look.barHeight, note).toBe(4);
+  expect(look.barLeft, note).toBe(look.barRight);
+  expect(look.barLeft, note).toBeGreaterThan(0);
+  expect(look.totals, note).toMatch(/^매도\s?[\d,]+.*매수\s?[\d,]+$/);
+});
+
 test("360×260 최소 창에서 상단 바와 칸 가로 넘침이 없고 종목명 폭이 보장된다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   await page.goto("/");
   await sizeWindow(page, 360, 260);
   await expect(cellAt(page, 0).locator(".tm-lvl").first()).toBeVisible();
   const metrics = await tapeWindow(page).evaluate((winEl) => {
-    const head = winEl.querySelector<HTMLElement>(".tm-head")!;
+    const head = winEl.querySelector<HTMLElement>('[data-testid="tape-matrix-toolbar"]')!;
     const card = winEl.querySelector<HTMLElement>('[data-testid="tape-cell-0"]')!;
     const title = card.querySelector<HTMLElement>(".tm-card-title")!;
     return { headOverflow: head.scrollWidth - head.clientWidth, cardOverflow: card.scrollWidth - card.clientWidth, titleWidth: title.getBoundingClientRect().width };
@@ -486,4 +560,138 @@ test("칸 머리의 비우기 단추를 눌러도 초점이 그 칸에 남는다
   await cellAt(page, 0).getByTestId("tape-clear-0").click();
   await expect.poll(() => savedCells(scenario)()).toEqual([null, { symbol: "000660" }]);
   await expect(cellAt(page, 0)).toBeFocused();
+});
+
+test("카드와 호가 줄에 선이 없고 현재가 줄은 올린 면이며 매도·매수 20줄과 합계는 그대로다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
+  pinQuote(scenario, "005930", BASE);
+  await page.goto("/");
+  const first = cellAt(page, 0);
+  await expect(first.locator(".tm-lvl")).toHaveCount(20);
+  await expect(first.locator(".tm-lvl[data-current]")).toHaveCount(1);
+  const look = await first.evaluate((card) => {
+    const borders = ["Top", "Right", "Bottom", "Left"].map((side) => getComputedStyle(card)[`border${side}Width` as "borderTopWidth"]);
+    const lines = [...card.querySelectorAll(".tm-lvl")].map((row) => getComputedStyle(row).boxShadow);
+    const current = card.querySelector(".tm-lvl[data-current] .tm-px")!;
+    const other = card.querySelector(".tm-lvl:not([data-current]) .tm-px")!;
+    const head = card.querySelector(".tm-card-head")!;
+    const foot = card.querySelector(".tm-card-foot")!;
+    return {
+      borders,
+      lines,
+      currentBackground: getComputedStyle(current).backgroundColor,
+      otherBackground: getComputedStyle(other).backgroundColor,
+      headLine: getComputedStyle(head).borderBottomWidth,
+      footLine: getComputedStyle(foot).borderTopWidth,
+    };
+  });
+  expect(look.borders).toEqual(["0px", "0px", "0px", "0px"]);
+  expect(new Set(look.lines)).toEqual(new Set(["none"]));
+  expect(look.headLine).toBe("0px");
+  expect(look.footLine).toBe("0px");
+  expect(look.otherBackground).toBe("rgba(0, 0, 0, 0)");
+  expect(look.currentBackground).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(first.getByTestId("tape-totals-0")).toContainText("매도");
+  await expect(first.getByTestId("tape-totals-0")).toContainText("매수");
+});
+
+test("빈 칸의 끌어다 놓거나 눌러서 검색 안내는 풍선말로만 나오고 빈 칸을 누르면 종목 검색이 열린다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }] } });
+  await page.goto("/");
+  const empty = cellAt(page, 1);
+  await expect(empty).toHaveAttribute("data-state", "empty");
+  await expect(empty).toHaveText("2번 칸에 종목 넣기");
+  await empty.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("끌어다 놓거나 눌러서 검색");
+  await empty.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 2번");
+});
+
+test("배열·표시 설정·칸 거래소 popover는 공용 틀을 쓰고 표시 설정의 켜고 끄기는 스위치다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
+  await page.goto("/");
+  await expect(cellAt(page, 0).locator(".tm-lvl").first()).toBeVisible();
+
+  await tapeWindow(page).getByTestId("tape-array-btn").click();
+  const array = page.getByTestId("tape-array-popover");
+  await expect(array.locator(".pop-frame-title")).toHaveText("배열");
+  await expect(array.locator(".pop-frame-aside")).toHaveText("2 × 1 · 2칸");
+  await page.keyboard.press("Escape");
+  await expect(array).toHaveCount(0);
+
+  await tapeWindow(page).getByTestId("tape-settings-btn").click();
+  const settings = page.getByTestId("tape-settings-popover");
+  await expect(settings.locator(".pop-frame-title")).toHaveText("표시 설정");
+  await expect(settings.getByRole("checkbox")).toHaveCount(0);
+  await expect(settings.getByRole("switch")).toHaveCount(5);
+  const bars = settings.getByRole("switch", { name: "잔량 막대" });
+  await expect(bars).toHaveAttribute("aria-checked", "true");
+  await bars.click();
+  await expect(bars).toHaveAttribute("aria-checked", "false");
+  await expect(cellAt(page, 0)).toHaveAttribute("data-nobars", "");
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+
+  await cellAt(page, 0).getByTestId("tape-venue-0").click();
+  const venue = page.getByRole("menu", { name: "이 칸의 거래소" });
+  await expect(venue.locator(".pop-frame-title")).toHaveText("거래소");
+  await expect(venue.locator(".pop-frame-aside")).toContainText("1번 칸");
+});
+
+test("최소 폭에서 모든 목록 밀도마다 도구 줄과 칸 머리의 글자와 단추가 겹치거나 창 밖으로 잘리지 않는다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930", venue: "krx" }, { symbol: "000660" }] } });
+  pinQuote(scenario, "005930", BASE, 100);
+  await page.goto("/");
+  await sizeWindow(page, 360, 260);
+  for (const density of ALL_DENSITIES) {
+    await applyDensity(page, density);
+    await expect(cellAt(page, 0).locator(".tm-lvl").first()).toBeVisible();
+    const clash = await tapeWindow(page).evaluate((win) => {
+      const rectOf = (el: Element) => el.getBoundingClientRect();
+      const shown = (els: Element[]) => els.filter((el) => rectOf(el).width > 0 && getComputedStyle(el).visibility !== "hidden");
+      const overlaps = (els: Element[]) => {
+        const found: string[] = [];
+        for (let i = 0; i < els.length; i++) {
+          for (let j = i + 1; j < els.length; j++) {
+            const a = rectOf(els[i]!);
+            const b = rectOf(els[j]!);
+            if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) found.push(`${els[i]!.textContent}|${els[j]!.textContent}`);
+          }
+        }
+        return found;
+      };
+      const outside = (els: Element[], box: DOMRect) => els.filter((el) => rectOf(el).left < box.left - 0.5 || rectOf(el).right > box.right + 0.5).map((el) => el.textContent ?? "");
+      const toolbar = win.querySelector('[data-testid="tape-matrix-toolbar"]')!;
+      const toolbarParts = shown([...toolbar.querySelectorAll("button")]);
+      const card = win.querySelector('[data-testid="tape-cell-0"]')!;
+      const headParts = shown([...card.querySelectorAll(".tm-card-title, .tm-venue, .tm-quote, .tm-card-price, .tm-card-rate")]);
+      const cut = shown([...toolbar.querySelectorAll("button"), ...card.querySelectorAll(".tm-venue, .tm-card-price")]).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent ?? "");
+      return {
+        toolbarOverlap: overlaps(toolbarParts),
+        toolbarOutside: outside(toolbarParts, rectOf(win)),
+        headOverlap: overlaps(headParts.filter((el) => !el.closest(".tm-quote") || el.classList.contains("tm-quote"))),
+        headOutside: outside(headParts, rectOf(card)),
+        cut,
+      };
+    });
+    expect(clash, density).toEqual({ toolbarOverlap: [], toolbarOutside: [], headOverlap: [], headOutside: [], cut: [] });
+  }
+});
+
+test("도구 줄 첫 글자(배열 단추)가 창 안쪽 왼쪽에서 12px에 놓이고 단추 면은 창 안에 남는다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
+  await page.goto("/");
+  const look = await tapeWindow(page).evaluate((root) => {
+    const button = root.querySelector("[data-testid=tape-array-btn]")!;
+    const range = document.createRange();
+    range.selectNodeContents(button.querySelector("span")!);
+    const text = range.getBoundingClientRect();
+    const face = button.getBoundingClientRect();
+    const rootLeft = root.getBoundingClientRect().left;
+    return { glyph: text.left - rootLeft, face: face.left - rootLeft, bg: getComputedStyle(button).backgroundColor };
+  });
+  const note = JSON.stringify(look);
+  expect(Math.abs(look.glyph - 12), note).toBeLessThanOrEqual(0.5);
+  expect(look.face, note).toBeGreaterThanOrEqual(0);
 });

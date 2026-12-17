@@ -223,9 +223,9 @@ test("접수 합계 칸을 누르면 주문 메뉴가 열려 주문 하나 또�
   const total = page.getByTestId("order-total-buy");
   await total.click();
   const menu = page.getByRole("menu", { name: "매수 접수 주문" });
-  await expect(menu).toContainText("매수 접수 2건");
+  await expect(menu).toContainText("매수 미체결");
   await expect(menu.getByRole("menuitem")).toHaveText(["취소", "취소", "매수 모두 취소"]);
-  await expect(menu.getByTestId("order-list-row")).toHaveText(["70,000원 · 5취소", "70,000원 · 7취소"]);
+  await expect(menu.getByTestId("order-list-row")).toHaveText(["70,000원5주취소", "70,000원7주취소"]);
   await menu.getByRole("menuitem", { name: "70,000원 · 5 취소" }).click();
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
   expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000001" });
@@ -893,6 +893,8 @@ test("매수 비율은 입력창에 현재가·호버 호가 기준 예상 수�
   const row = page.getByTestId("order-quantity-row");
   const modeGroup = row.getByRole("group", { name: "프리셋 기준" });
   await modeGroup.getByRole("button", { name: "매수", exact: true }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(row).toHaveAttribute("data-preset-mode", "buy");
   const buyPresets = row.getByRole("group", { name: "매수 비율 프리셋" });
   const btn50 = buyPresets.getByRole("button", { name: "50%", exact: true });
   const btnFull = buyPresets.getByRole("button", { name: "전량", exact: true });

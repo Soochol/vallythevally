@@ -9,6 +9,7 @@ import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, e
 import { ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { daySummaryOf } from "./fixtures/scenario";
 import { center, feedSubscriptions, FUNDAMENTAL_FIGURES, INFO_PAGE_1, INFO_PAGE_2, INFO_PAGE_2_VALUES, infoCard, infoLabels, infoTab, infoValues, nxtTraded, pickLadderSpacing, pinQuote, requestedVenues, venueScene } from "./order-window";
+import { tokenColor } from "./window-probes";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
@@ -351,6 +352,25 @@ test("교차 동시호가 6호가에서 같은 가격이 두 행에 있어도 �
   await expect(page.locator(".mw-lr[data-current]")).toContainText("70,100");
 });
 
+test("10호가창의 현재가 줄은 올린 면이고 테두리와 그림자가 없다", async ({ page, scenario }) => {
+  await open(page, scenario, 70_000);
+  const current = page.locator(".mw-lr[data-current] .mw-px");
+  await expect(current).toHaveCount(1);
+  const raised = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.background = "var(--raised)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+  await expect(current).toHaveCSS("background-color", raised);
+  await expect(current).toHaveCSS("box-shadow", "none");
+  for (const side of ["top", "right", "bottom", "left"]) await expect(current).toHaveCSS(`border-${side}-width`, "0px");
+  const others = page.locator(".mw-lr:not([data-current]) .mw-px").first();
+  await expect(others).not.toHaveCSS("background-color", raised);
+});
+
 test("동시호가 6호가 뒤에 10단 호가가 오면 매도 1호가 기준 격자로 돌아간다", async ({ page, scenario }) => {
   bookWindow(scenario, CODE);
   replyBook(scenario, 810_000);
@@ -529,14 +549,6 @@ async function emitTrades(scenario: Scenario, seq: number, trades: [price: numbe
 }
 
 const colorOf = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).color);
-const tokenColor = (page: Page, token: string) => page.evaluate((name) => {
-  const probe = document.createElement("i");
-  probe.style.color = `var(${name})`;
-  document.body.append(probe);
-  const color = getComputedStyle(probe).color;
-  probe.remove();
-  return color;
-}, token);
 const tradeRow = (page: Page, price: number) => page.locator(`[data-testid=ladder-trade][data-price="${price}"]`);
 
 test("체결강도 줄이 11행, 체결 행이 12행부터의 top에 24px 간격으로 있고 왼쪽 테두리와 대량 글자·막대가 없으며 새 체결이 맨 위에 온다", async ({ page, scenario }) => {

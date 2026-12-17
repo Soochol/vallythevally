@@ -157,7 +157,7 @@ test("기준일 뒤 폭등 시나리오에서 Y축 최댓값과 MA20 범례 값�
   await frames(page);
 
   await expect.poll(async () => {
-    const row = await cell(page, 1).locator("[data-indicator-row]", { hasText: "이동평균 단순" }).textContent();
+    const row = await cell(page, 1).locator("[data-indicator-row]", { hasText: "이동평균" }).textContent();
     return row ?? "";
   }).toContain(expectedMa20.toLocaleString("ko-KR"));
 

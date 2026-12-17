@@ -200,7 +200,8 @@ test("기본 보기는 매도·매수 상위 5개 표와 외국계 순매수를 
   await expect(window_(page).getByTestId("broker-table-totals")).toContainText("630");
   await expect(window_(page).getByTestId("broker-table-totals")).toContainText("950");
   await expect(window_(page).getByTestId("broker-table-foreign")).toContainText("+250");
-  await expect(window_(page).getByTestId("broker-table-stamp")).toContainText("09:33:00");
+  await expect(window_(page).getByTestId("brokers-time")).toContainText("09:33");
+  await expect(window_(page).getByTestId("broker-table-stamp")).toHaveCount(0);
 
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", view: "table" });
   await page.reload();
@@ -247,7 +248,15 @@ test("이동 보기는 추정 물량 이동과 이벤트를 보이고 새로고�
   const sankeyBox = (await win.getByTestId("broker-transfer-sankey").boundingBox())!;
   expect(sankeyBox.height / viewBox.height).toBeGreaterThanOrEqual(0.65);
 
-  await expect(win.getByTestId("broker-transfer-legend")).toBeVisible();
+  await expect(win.getByTestId("broker-transfer-legend")).toHaveCount(0);
+  const sankeyFills = await win.getByTestId("broker-transfer-node").evaluateAll((nodes) =>
+    nodes
+      .filter((node) => !(node.getAttribute("data-name") ?? "").startsWith("기타"))
+      .map((node) => [node.getAttribute("data-side"), node.querySelector("rect")!.getAttribute("fill")]),
+  );
+  for (const [side, fill] of sankeyFills) expect(fill).toBe(side === "src" ? "var(--down)" : "var(--up)");
+  await expect(win.getByTestId("broker-transfer-preset-peak")).toHaveText("피크");
+  await expect(win.getByTestId("broker-transfer-kpi")).toContainText(/확인\d+%/);
 
   const toggleOther = win.getByTestId("broker-transfer-toggle-other");
   await expect(toggleOther).toHaveAttribute("aria-pressed", "true");
@@ -429,7 +438,7 @@ test("최소 폭 480px에서 거래원 창 머리글의 종목명이 잘리지 �
   expect(headOverflow).toBeLessThanOrEqual(1);
 });
 
-test("좁은 폭 360px에서도 이동 도구 막대의 신뢰도와 구간 표지가 가로 스크롤 없이 노출된다", async ({ page, scenario }) => {
+test("최소 폭 480px에서도 이동 도구 줄과 요약 줄의 단추·신뢰도·구간 표지가 겹치거나 잘리지 않고 노출된다", async ({ page, scenario }) => {
   scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", () => ({
     body: brokerDay({ source: "flow", snapshots: [...TRANSFER_SNAPSHOTS], cursor: "f:1:7" }),
   }));
@@ -444,8 +453,8 @@ test("좁은 폭 360px에서도 이동 도구 막대의 신뢰도와 구간 표�
 
   await win.evaluate((el) => {
     const target = el as HTMLElement;
-    target.style.width = "360px";
-    target.style.maxWidth = "360px";
+    target.style.width = "480px";
+    target.style.maxWidth = "480px";
   });
 
   const winBox = await win.boundingBox();
@@ -458,6 +467,21 @@ test("좁은 폭 360px에서도 이동 도구 막대의 신뢰도와 구간 표�
   expect(confBox!.x + confBox!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
   expect(rangeBox!.x).toBeGreaterThanOrEqual(winBox!.x - 1);
   expect(rangeBox!.x + rangeBox!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
+  expect(confBox!.x + confBox!.width).toBeLessThanOrEqual(rangeBox!.x + 1);
+
+  const clipped = await win.getByTestId("broker-transfer-view").evaluate((root) => {
+    const rows = [...root.querySelectorAll<HTMLElement>(".br-tr-bar, .br-tr-kpi")];
+    const values = [...root.querySelectorAll<HTMLElement>(".br-tr-kpi .win-figure-value")];
+    return {
+      rows: rows.map((row) => row.scrollWidth - row.clientWidth),
+      values: values.map((value) => value.scrollWidth - value.clientWidth),
+      figureGaps: [...root.querySelectorAll<HTMLElement>(".br-tr-kpi > *")].map((item, index, items) =>
+        index === 0 ? Infinity : item.getBoundingClientRect().left - items[index - 1]!.getBoundingClientRect().right,
+      ),
+    };
+  });
+  for (const overflow of [...clipped.rows, ...clipped.values]) expect(overflow).toBeLessThanOrEqual(1);
+  for (const gap of clipped.figureGaps) expect(gap).toBeGreaterThanOrEqual(0);
 
   const presetButtons = win.getByRole("group", { name: "시간 구간" }).getByRole("button");
   await expect(presetButtons).toHaveText(["전체", "60분", "30분", "10분", "피크"]);

@@ -594,6 +594,7 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     const miniCard = orderWin.getByTestId("order-expected-popover");
     await expect(miniCard).toBeVisible();
     await expect(miniCard).toHaveAttribute("data-mode", "mini");
+    await expect(miniCard.locator(".xh-title")).toHaveText("예상체결 추이");
 
     const buyCell = orderWin.locator(`.od-cell[data-order-cell][data-side="buy"][data-price="${BASE - 600}"]`);
     await buyCell.hover();
@@ -602,6 +603,60 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
 
     await miniCard.getByTestId("expected-mini-close").click();
     await expect(miniCard).toHaveCount(0);
+  });
+
+  test("미니 카드는 공용 틀 안에 제목과 남은 시간이 있고 예상 가격 줄, 차트, 시작·종가·끝 시각 줄 순서로 쌓인다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+
+    const orderWin = page.getByTestId("order-window");
+    const subs = await bookSubs(scenario);
+    const nowSec = Math.floor(scenario.now / 1000);
+    for (const sub of subs) {
+      scenario.live.emit({ type: "feed_book", sub, book: liveBook(BASE, nowSec, { price: 70_400, qty: 18_000 }) });
+    }
+    await orderWin.getByTestId("order-auction-top").locator("button.od-xhead-main").click();
+    const miniCard = orderWin.getByTestId("order-expected-popover");
+    await expect(miniCard).toBeVisible();
+
+    const shape = await miniCard.evaluate((card) => {
+      const box = (selector: string) => {
+        const rect = card.querySelector(selector)!.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+      };
+      const axis = [...card.querySelectorAll<HTMLElement>(".xh-mini-axis > span")].map((span) => ({ text: span.textContent ?? "", left: span.getBoundingClientRect().left, right: span.getBoundingClientRect().right }));
+      return {
+        title: box(".pop-frame-title"),
+        aside: box(".pop-frame-aside"),
+        asideText: card.querySelector(".pop-frame-aside")!.textContent ?? "",
+        price: box(".xh-mini-price"),
+        qty: box(".xh-mini-qty"),
+        qtyText: card.querySelector(".xh-mini-qty")!.textContent ?? "",
+        chart: box(".xh-chart-svg"),
+        axisRow: box(".xh-mini-axis"),
+        axis,
+        body: box(".pop-frame-body"),
+        bodyPadRight: parseFloat(getComputedStyle(card.querySelector(".pop-frame-body")!).paddingRight),
+        bodyPadLeft: parseFloat(getComputedStyle(card.querySelector(".pop-frame-body")!).paddingLeft),
+      };
+    });
+    expect(shape.asideText).toMatch(/\d{1,2}:\d{2} 남음$/);
+    expect(shape.title.right).toBeLessThanOrEqual(shape.aside.left);
+    expect(Math.abs((shape.title.top + shape.title.bottom) / 2 - (shape.aside.top + shape.aside.bottom) / 2)).toBeLessThanOrEqual(4);
+    expect(shape.price.bottom).toBeLessThanOrEqual(shape.chart.top);
+    expect(shape.chart.bottom).toBeLessThanOrEqual(shape.axisRow.top);
+    expect(shape.price.right).toBeLessThanOrEqual(shape.qty.left);
+    expect(Math.abs((shape.price.top + shape.price.bottom) / 2 - (shape.qty.top + shape.qty.bottom) / 2)).toBeLessThanOrEqual(6);
+    expect(shape.qtyText).toBe("18,000주");
+    expect(Math.abs(shape.body.right - shape.bodyPadRight - shape.qty.right)).toBeLessThanOrEqual(1);
+    expect(shape.axis).toHaveLength(3);
+    expect(shape.axis[1]!.text).toMatch(/^점선 전일 종가 /);
+    expect(shape.axis[0]!.text).toMatch(/^\d{2}:\d{2}$/);
+    expect(shape.axis[2]!.text).toMatch(/^\d{2}:\d{2}$/);
+    expect(shape.axis[0]!.right).toBeLessThanOrEqual(shape.axis[1]!.left);
+    expect(shape.axis[1]!.right).toBeLessThanOrEqual(shape.axis[2]!.left);
+    expect(Math.abs(shape.axis[0]!.left - shape.body.left - shape.bodyPadLeft)).toBeLessThanOrEqual(1);
+    expect(Math.abs(shape.axis[2]!.right - shape.body.right + shape.bodyPadRight)).toBeLessThanOrEqual(1);
   });
 
   test("220px 좁은 10호가창의 206px 미니 카드에 부분 이력 라벨이 떠도 헤더가 넘치지 않고 닫기 버튼을 클릭할 수 있다", async ({ page, scenario }) => {
@@ -627,7 +682,7 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
 
     const layout = await miniCard.evaluate((card) => {
       const cardRect = card.getBoundingClientRect();
-      const top = card.querySelector<HTMLElement>(".xh-panel-top")!;
+      const top = card.querySelector<HTMLElement>(".pop-frame-head")!;
       const closeBtn = card.querySelector<HTMLElement>('[data-testid="expected-mini-close"]')!;
       const closeRect = closeBtn.getBoundingClientRect();
       return {

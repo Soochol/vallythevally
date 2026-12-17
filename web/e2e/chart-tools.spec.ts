@@ -50,7 +50,8 @@ test("1280x600에서 차트 설정 패널은 화면 안으로 다 들어오고 �
     const itemBox = (await selected.boundingBox())!;
     expect(itemBox.x).toBeGreaterThanOrEqual(groupBox.x - 1);
     expect(itemBox.x + itemBox.width).toBeLessThanOrEqual(groupBox.x + groupBox.width + 1);
-    expect(Math.abs(itemBox.y - groupBox.y)).toBeLessThanOrEqual(1);
+    expect(itemBox.y - groupBox.y, "plain 고르기의 안쪽 2px").toBeGreaterThanOrEqual(1);
+    expect(itemBox.y - groupBox.y, "plain 고르기의 안쪽 2px").toBeLessThanOrEqual(3);
     await expect(selected).toHaveCSS("font-weight", "600");
     expect(await selected.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await group.evaluate((el) => getComputedStyle(el).backgroundColor));
   };
@@ -98,8 +99,8 @@ test("지표 더하기 창은 화면 폭과 상관없이 화면 안에 열리고
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(await dialog.evaluate((node) => getComputedStyle(node).backdropFilter)).toBe("none");
     await expect(dialog.getByRole("option", { name: "거래량", exact: true })).toHaveAttribute("aria-selected", "true");
-    const footer = dialog.locator("footer");
-    await expect(footer.getByText("Enter", { exact: true })).toBeVisible();
+    const footer = dialog.locator(".pop-frame-foot");
+    await expect(footer.getByText("Enter", { exact: true })).toHaveCount(0);
     await expect(footer.getByRole("button", { name: "적용", exact: true })).toHaveCount(0);
     await expect(footer.getByRole("button", { name: "일봉에 모두 적용", exact: true })).toBeVisible();
     await expect(footer.getByRole("button")).toHaveCount(1);
@@ -264,7 +265,7 @@ test.describe("차트 도구 후속", () => {
     const indicatorButton = await indicatorRow.locator('button[data-indicator-command="toggle"]').boundingBox();
     expect(indicatorButton?.width).toBe(18);
     expect(indicatorButton?.height).toBe(18);
-    expect(await indicatorRow.evaluate((el) => el.getBoundingClientRect().height)).toBe(18);
+    expect(await indicatorRow.evaluate((el) => el.getBoundingClientRect().height)).toBe(20);
   });
 
   test("축 방식 콤보는 일반·로그·%이고 단축키를 Kbd로 보인다", async ({ page, scenario }) => {
@@ -277,7 +278,7 @@ test.describe("차트 도구 후속", () => {
     const shown = await options.evaluateAll((items) => items.map((item) => {
       const spans = Array.from(item.querySelectorAll(":scope > span"));
       const kbd = item.querySelector(":scope > kbd");
-      return { label: spans[1]?.querySelector("span")?.textContent ?? "", hint: spans.at(-1)?.textContent ?? "", kbd: kbd?.textContent ?? null, kbdLast: item.lastElementChild === kbd };
+      return { label: item.querySelector("[data-menu-label]")?.textContent ?? "", hint: spans.at(-1)?.textContent ?? "", kbd: kbd?.textContent ?? null, kbdLast: item.lastElementChild === kbd };
     }));
     expect(shown.map((option) => option.label)).toEqual(["일반", "로그", "%"]);
     const log = shown[1]!;

@@ -16,7 +16,13 @@ const DAY: Readonly<Record<string, readonly SampleWhaleTrade[]>> = {
 
 const whaleWindows = (page: Page) => page.getByTestId("whale-window");
 const tab = (win: Locator, name: string) => win.getByRole("radiogroup", { name: "보기" }).getByRole("radio", { name, exact: true });
-const threshold = (win: Locator) => win.getByRole("combobox", { name: "고래 기준 금액" });
+const threshold = (win: Locator) => win.getByRole("button", { name: "고래 기준 금액" });
+const thresholdMenu = (page: Page) => page.getByRole("menu", { name: "고래 기준" });
+async function chooseThreshold(page: Page, win: Locator, label: string) {
+  await threshold(win).click();
+  await thresholdMenu(page).getByRole("menuitemradio", { name: label, exact: true }).click();
+  await expect(thresholdMenu(page)).toHaveCount(0);
+}
 const rows = (win: Locator) => win.locator("tbody tr[data-symbol]");
 const symbols = (win: Locator) => rows(win).evaluateAll((list) => list.map((row) => row.getAttribute("data-symbol")));
 const texts = (win: Locator) => rows(win).evaluateAll((list) => list.map((row) => [...row.querySelectorAll("td:not([aria-hidden])")].map((td) => td.textContent)));
@@ -49,8 +55,15 @@ test("처음에는 5천만원 순매수 순위이고 기준 금액이 세 탭의
   const win = whaleWindows(page);
 
   await expect(tab(win, "순매수")).toHaveAttribute("aria-checked", "true");
-  await expect(threshold(win)).toHaveValue("50000000");
-  await expect(threshold(win).locator("option")).toHaveText(["1천만원 이상", "3천만원 이상", "5천만원 이상", "1억 이상", "3억 이상", "5억 이상"]);
+  await expect(threshold(win)).toHaveText("5천만원 이상");
+  await threshold(win).click();
+  const menu = thresholdMenu(page);
+  await expect(menu.locator(".pop-frame-title")).toHaveText("고래 기준");
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["1천만원 이상", "3천만원 이상", "5천만원 이상", "1억 이상", "3억 이상", "5억 이상"]);
+  await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveText("5천만원 이상");
+  await expect(menu.locator("[data-menu-icon], svg")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
   await expect.poll(() => texts(win)).toEqual([
     ["1", "SK하이닉스", "+3.1억", "2/1", "10:40"],
     ["2", "삼성전자", "+2.0억", "4/0", "10:28"],
@@ -63,7 +76,7 @@ test("처음에는 5천만원 순매수 순위이고 기준 금액이 세 탭의
   await expect.poll(() => symbols(win)).toEqual(["000660", "005930", "005930", "005930", "005930", "035420", "000660", "035420", "000660"]);
   expect((await texts(win))[0]).toEqual(["10:40:00", "SK하이닉스", "−5,000만", "+3.1억"]);
 
-  await threshold(win).selectOption({ label: "1억 이상" });
+  await chooseThreshold(page, win, "1억 이상");
   await expect.poll(() => texts(win)).toEqual([
     ["10:12:00", "NAVER", "−1.2억", "−1.2억"],
     ["10:10:00", "SK하이닉스", "+3.0억", "+3.0억"],
@@ -73,12 +86,55 @@ test("처음에는 5천만원 순매수 순위이고 기준 금액이 세 탭의
   await tab(win, "순매도").click();
   await expect.poll(() => texts(win)).toEqual([["1", "NAVER", "−1.2억", "0/1", "10:12"]]);
 
-  await threshold(win).selectOption({ label: "1천만원 이상" });
+  await chooseThreshold(page, win, "1천만원 이상");
   await expect.poll(() => texts(win)).toEqual([["1", "NAVER", "−1.5억", "1/2", "10:32"]]);
   await tab(win, "순매수").click();
   await expect.poll(() => symbols(win)).toEqual(["000660", "005930", "005380"]);
   await tab(win, "체결").click();
   await expect(rows(win)).toHaveCount(14);
+});
+
+test("선택한 줄은 창 가장자리에서 4px 들어간 둥근 면 하나이고 칸 사이에 틈이 없으며 글자는 12px에 있다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario);
+  const win = whaleWindows(page);
+  await expect.poll(() => symbols(win)).toEqual(["000660", "005930"]);
+  await rows(win).first().click();
+  await expect(rows(win).first()).toHaveAttribute("data-selected", "");
+  await page.mouse.move(2, 2);
+  const look = await win.evaluate((root) => {
+    const box = root.getBoundingClientRect();
+    const row = root.querySelector("tbody tr[data-selected]")!;
+    const cells = [...row.children].filter((td) => !td.hasAttribute("aria-hidden")) as HTMLElement[];
+    const first = cells[0]!.getBoundingClientRect();
+    const last = cells.at(-1)!.getBoundingClientRect();
+    const shown = [...row.children].filter((td) => td.getBoundingClientRect().width > 0);
+    const gaps = shown.slice(1).map((td, index) => td.getBoundingClientRect().left - shown[index]!.getBoundingClientRect().right);
+    const style = (td: Element) => getComputedStyle(td);
+    const firstText = document.createRange();
+    firstText.selectNodeContents(cells[0]!);
+    const lastText = document.createRange();
+    lastText.selectNodeContents(cells.at(-1)!);
+    return {
+      left: first.left - box.left,
+      right: box.right - last.right,
+      gaps,
+      backgrounds: new Set(shown.map((td) => style(td).backgroundColor)).size,
+      radiusFirst: style(cells[0]!).borderTopLeftRadius,
+      radiusLast: style(cells.at(-1)!).borderTopRightRadius,
+      textLeft: firstText.getBoundingClientRect().left - box.left,
+      textRight: box.right - lastText.getBoundingClientRect().right,
+    };
+  });
+  const note = JSON.stringify(look);
+  expect(look.left, note).toBe(4);
+  expect(look.right, note).toBe(4);
+  expect(look.gaps.every((gap) => gap === 0), note).toBe(true);
+  expect(look.backgrounds, note).toBe(1);
+  expect(look.radiusFirst).toBe("4px");
+  expect(look.radiusLast).toBe("4px");
+  expect(Math.round(look.textLeft), note).toBe(12);
+  expect(Math.round(look.textRight), note).toBe(12);
 });
 
 test("매수/매도 열을 누르면 횟수로 순위를 다시 매기고 탭을 바꾸면 금액 순위로 돌아오며 행은 차트를 바꾼다", async ({ page, scenario }) => {
@@ -135,14 +191,14 @@ test("기준 금액은 열린 모든 고래 창에 함께 적용되고 새로고
   const [first, second] = [whaleWindows(page).nth(0), whaleWindows(page).nth(1)];
   await expect(rows(second)).toHaveCount(2);
 
-  await threshold(first).selectOption({ label: "3억 이상" });
-  await expect(threshold(second)).toHaveValue("300000000");
+  await chooseThreshold(page, first, "3억 이상");
+  await expect(threshold(second)).toHaveText("3억 이상");
   await expect.poll(() => symbols(second)).toEqual(["000660"]);
   await pollSaved(() => (scenario.documents.uiState() as { whaleMinWon?: number }).whaleMinWon).toBe(300_000_000);
 
   await page.reload();
-  await expect(threshold(first)).toHaveValue("300000000");
-  await expect(threshold(second)).toHaveValue("300000000");
+  await expect(threshold(first)).toHaveText("3억 이상");
+  await expect(threshold(second)).toHaveText("3억 이상");
 });
 
 test("툴팁·검색·모아보기·직접 입력·일시정지·비우기·감시 수·합계·체결가가 없다", async ({ page, scenario }) => {
@@ -175,7 +231,7 @@ test("폭 340px와 480px에서 모든 열이 보이고 넘치지 않으며 크�
       await tab(win, name).click();
       await expect(rows(win).first()).toBeVisible();
       const clipped = await win.evaluate((element) =>
-        [element, ...element.querySelectorAll(".wh-head, .wh-body, th, td")].filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.className || node.textContent));
+        [element, ...element.querySelectorAll(".win-toolbar, .wh-body, th, td")].filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.className || node.textContent));
       expect(clipped, `${width}px ${name}`).toEqual([]);
       expect((await rows(win).first().locator(".wh-name").boundingBox())!.width).toBeGreaterThanOrEqual(64);
     }
@@ -203,6 +259,6 @@ test("스크롤한 뒤 탭이나 기준 금액을 바꾸면 맨 위부터 보인
   await tab(win, "체결").click();
   await expectTop();
   await scrollDown();
-  await threshold(win).selectOption({ label: "1억 이상" });
+  await chooseThreshold(page, win, "1억 이상");
   await expectTop();
 });
