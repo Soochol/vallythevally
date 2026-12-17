@@ -2,15 +2,9 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { type PutOutcome, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { removalUndo } from "./removalUndo";
-
-export function setCollapsed(id: string, collapsed: boolean) {
-  const known = useWatchlistStore.getState().lists.flatMap((l) => l.groups.map((g) => g.id));
-  useUiStore.getState().setWatchGroupCollapsed(id, collapsed, known);
-}
 
 export function putSymbolWithToast(
   list: Watchlist,

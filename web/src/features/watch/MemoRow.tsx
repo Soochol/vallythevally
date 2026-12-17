@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
+import { isMemoColor, memoColorLabel, memoColorToken } from "./memoColors";
 import { MemoIcon, memoIconLabel } from "./memoIcons";
 import type { HeadDrop } from "./useWatchDrag";
 import type { MemoHead } from "./watchVirtual";
@@ -9,34 +10,40 @@ export type MemoDragProps = Pick<React.HTMLAttributes<HTMLDivElement>, "draggabl
 interface MemoRowProps {
   readonly group: WatchGroup;
   readonly head: Exclude<MemoHead, "none">;
-  readonly collapsed: boolean;
   readonly editing: boolean;
-  readonly panelId: string;
   readonly drop?: HeadDrop;
   readonly dragProps?: MemoDragProps;
   readonly trailing?: ReactNode;
   readonly onEdit: () => void;
-  readonly onFold: (collapsed: boolean) => void;
   readonly onMenu: (x: number, y: number, trigger: HTMLElement) => void;
   readonly onRemove: () => void;
   readonly onStep: (step: -1 | 1) => void;
 }
 
 export function memoTitle(group: WatchGroup): string {
-  if (group.name !== "") return `메모 ${group.name}`;
-  const icon = group.icon === undefined ? null : memoIconLabel(group.icon);
-  return icon === null ? "빈칸" : `메모 ${icon} 아이콘`;
+  const base = group.name !== ""
+    ? `메모 ${group.name}`
+    : (() => {
+        const icon = group.icon === undefined ? null : memoIconLabel(group.icon);
+        return icon === null ? "빈칸" : `메모 ${icon} 아이콘`;
+      })();
+  const color = group.color === undefined ? null : memoColorLabel(group.color);
+  return color === null ? base : `${base}, ${color} 배경`;
 }
 
-export function MemoRow({ group, head, collapsed, editing, panelId, drop, dragProps, trailing, onEdit, onFold, onMenu, onRemove, onStep }: MemoRowProps) {
-  const count = group.symbols.length;
+export function MemoRow({ group, head, editing, drop, dragProps, trailing, onEdit, onMenu, onRemove, onStep }: MemoRowProps) {
+  const color = group.color !== undefined && isMemoColor(group.color) ? group.color : undefined;
+  const style = color === undefined ? undefined : ({ "--watch-memo-bg": memoColorToken(color) } as CSSProperties);
   const main = (from: HTMLElement) => from.closest("[data-memo-row]")!.querySelector<HTMLElement>("[data-memo]")!;
   return (
     <div
       {...dragProps}
       data-memo-row={head}
+      data-memo-color={color}
+      data-editing={editing ? "" : undefined}
       data-drop-state={drop === undefined || drop.state === "idle" ? undefined : drop.state}
       className="watch-memo"
+      style={style}
       onDragOver={drop?.over}
       onDragLeave={drop?.leave}
       onDrop={drop?.drop}
@@ -73,22 +80,9 @@ export function MemoRow({ group, head, collapsed, editing, panelId, drop, dragPr
       >
         <MemoIcon icon={group.icon} />
         {group.name !== "" && <span className="watch-memo-text">{group.name}</span>}
-        <span className="watch-memo-line" aria-hidden="true" />
       </button>
       {drop !== undefined && drop.note !== null && <span className="watch-memo-note" data-tone={drop.note.tone}>{drop.note.text}</span>}
       {trailing}
-      {count > 0 && (
-        <button
-          type="button"
-          className="watch-memo-fold"
-          aria-label={`${memoTitle(group)} 아래 ${count}종목 ${collapsed ? "펴기" : "접기"}`}
-          aria-expanded={!collapsed}
-          aria-controls={collapsed ? undefined : panelId}
-          onClick={() => onFold(!collapsed)}
-        >
-          {collapsed ? `${count}종목 펴기` : "접기"}
-        </button>
-      )}
     </div>
   );
 }

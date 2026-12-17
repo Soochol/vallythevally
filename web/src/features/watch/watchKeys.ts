@@ -218,8 +218,8 @@ export function createRowSelectionStore(): RowPreviewStore {
   };
 }
 
-export function watchRowsOf(sections: readonly WatchSection[], collapsed: readonly string[]): WatchRowRef[] {
-  return sections.flatMap(({ group, symbols }) => (collapsed.includes(group.id) ? [] : symbols.map((code) => ({ code, groupId: group.id }))));
+export function watchRowsOf(sections: readonly WatchSection[]): WatchRowRef[] {
+  return sections.flatMap(({ group, symbols }) => symbols.map((code) => ({ code, groupId: group.id })));
 }
 
 function findRow(board: WatchRowBoard, matches: (row: WatchRowRef) => boolean): { readonly cell: number; readonly row: number } | null {

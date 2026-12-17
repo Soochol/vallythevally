@@ -6,11 +6,6 @@ const panel = (page: Page) => page.getByRole("complementary", { name: "관심종
 const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${code}"]`);
 const codes = (page: Page) => panel(page).locator("li[data-code]").evaluateAll((rows) => rows.map((el) => el.getAttribute("data-code")));
 const memo = (page: Page, name: string) => panel(page).getByRole("button", { name: `메모 ${name}`, exact: true });
-const fold = (page: Page, name: string) => panel(page).getByRole("button", { name: new RegExp(`^메모 ${name} 아래 \\d+종목 (접기|펴기)$`) });
-async function toggleFold(page: Page, name: string) {
-  await memo(page, name).hover();
-  await fold(page, name).click();
-}
 const tail = (page: Page) => panel(page).locator("[data-watch-cell-tail]");
 const LOWER_HALF = { targetPosition: { x: 40, y: 18 } };
 const served = (scenario: Scenario) => scenario.documents.watchlists().lists[0]!;
@@ -93,26 +88,93 @@ test("우클릭으로 줄 위에 메모를 넣고 글자와 아이콘을 바꾼�
   await pollSaved(() => servedGroups(scenario)).toEqual([["", ["005930", "086520"]], ["반도체", ["005935", "000660"]]]);
   await expect(memo(page, "반도체")).toBeFocused();
 
-  await memoAction(page, "반도체", "글자·아이콘 바꾸기");
-  await page.getByRole("group", { name: "메모 아이콘" }).getByRole("button", { name: "별", exact: true }).click();
+  await memoAction(page, "반도체", "글자·배경색·아이콘 바꾸기");
+  await page.getByRole("group", { name: "아이콘" }).getByRole("button", { name: "별", exact: true }).click();
   await page.getByRole("textbox", { name: "메모 글자" }).focus();
   await writeMemo(page, "칩");
   await pollSaved(() => served(scenario).groups[1]).toMatchObject({ name: "칩", icon: "star", symbols: ["005935", "000660"] });
   expect(await codes(page)).toEqual(DEFAULT_SYMBOLS);
 });
 
-test("메모 아래 종목을 접어도 관심종목 저장 순서는 올라가지 않는다", async ({ scenario, page }) => {
-  await seed(scenario, [{ id: "A", name: "", symbols: ["005930", "000660"] }, { id: "B", name: "칩", symbols: ["086520", "005935"] }]);
+test("메모와 빈칸에는 접기 단추와 가로 선이 없고, 예전 collapsedWatchGroups로 열어도 모든 종목이 보인다", async ({ scenario, page }) => {
+  await seed(scenario, [
+    { id: "A", name: "반도체", symbols: ["005930", "000660"] },
+    { id: "B", name: "", symbols: ["086520"] },
+    { id: "C", name: "칩", symbols: ["005935"] },
+  ]);
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, collapsedWatchGroups: ["A", "C"], revision: ui.revision + 1 } as typeof ui);
   await open(page);
-  const revision = scenario.documents.watchlists().revision;
-  await toggleFold(page, "칩");
-  await expect(fold(page, "칩")).toHaveAttribute("aria-expanded", "false");
-  await expect(row(page, "086520")).toHaveCount(0);
-  await pollSaved(() => scenario.documents.uiPrefs().collapsedWatchGroups).toEqual(["B"]);
-  expect(scenario.documents.watchlists().revision).toBe(revision);
-  await toggleFold(page, "칩");
-  await expect(row(page, "086520")).toBeVisible();
-  await pollSaved(() => scenario.documents.uiPrefs().collapsedWatchGroups).toEqual([]);
+  expect(await codes(page)).toEqual(["005930", "000660", "086520", "005935"]);
+  for (const target of [memo(page, "반도체"), panel(page).getByRole("button", { name: "빈칸", exact: true })]) {
+    await target.hover();
+    await target.focus();
+    await expect(panel(page).locator(".watch-memo-fold, .watch-memo-line")).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: /(접기|펴기)/ })).toHaveCount(0);
+  }
+});
+
+test("메모 팝오버에 글자·배경색·아이콘 순서로 있고 8색 중 고르면 바로 칠해지며 새로고침과 휴대폰에도 남는다", async ({ scenario, page }) => {
+  await seed(scenario, [
+    { id: "A", name: "반도체", icon: "chip", symbols: ["005930", "000660"] },
+    { id: "B", name: "", symbols: ["086520"] },
+  ]);
+  await open(page);
+  const stockBgBefore = await row(page, "005930").evaluate((el) => getComputedStyle(el).backgroundColor);
+  await memo(page, "반도체").click();
+  const dialog = page.getByRole("dialog", { name: "빈칸/메모 고치기" });
+  const input = dialog.getByRole("textbox", { name: "메모 글자" });
+  const colorGroup = dialog.getByRole("group", { name: "배경색" });
+  const iconGroup = dialog.getByRole("group", { name: "아이콘" });
+  const boxes = await Promise.all([input.boundingBox(), colorGroup.boundingBox(), iconGroup.boundingBox()]);
+  expect(boxes[0]!.y).toBeLessThan(boxes[1]!.y);
+  expect(boxes[1]!.y).toBeLessThan(boxes[2]!.y);
+  const swatchNames = await colorGroup.getByRole("button").evaluateAll((buttons) =>
+    buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()),
+  );
+  expect(swatchNames).toEqual(["없음", "회색", "노랑", "주황", "초록", "청록", "보라", "분홍"]);
+
+  await colorGroup.getByRole("button", { name: "보라", exact: true }).click();
+  const paintedRow = panel(page).locator('[data-watch-group="A"] [data-memo-row]');
+  await expect(paintedRow).toHaveAttribute("data-memo-color", "purple");
+  expect(await row(page, "005930").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(stockBgBefore);
+  await pollSaved(() => served(scenario).groups[0]!.color).toBe("purple");
+  await page.keyboard.press("Escape");
+
+  await page.reload();
+  await expect(panel(page).locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "purple");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  const sheet = page.getByRole("region", { name: "관심종목", exact: true });
+  await expect(sheet.locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "purple");
+
+  await sheet.getByRole("button", { name: "메모 반도체, 보라 배경", exact: true }).click();
+  await page.getByRole("dialog", { name: "빈칸/메모 고치기" }).getByRole("group", { name: "배경색" }).getByRole("button", { name: "없음", exact: true }).click();
+  await expect(sheet.locator('[data-watch-group="A"] [data-memo-row]')).not.toHaveAttribute("data-memo-color");
+  await pollSaved(() => served(scenario).groups[0]!.color).toBeUndefined();
+});
+
+test("글자와 아이콘 없이 색만 고른 빈칸은 칸 맨 위에서도 빈칸 높이의 색 띠로 보인다", async ({ scenario, page }) => {
+  await seed(scenario, [
+    { id: "A", name: "", symbols: ["005930", "000660"] },
+    { id: "B", name: "", symbols: ["086520"] },
+  ]);
+  await open(page);
+  await expect(panel(page).locator('[data-watch-group="A"] [data-memo-row]')).toHaveCount(0);
+  await rowAction(page, "005930", "위에 빈칸/메모 추가");
+  await page.getByRole("dialog", { name: "빈칸/메모 고치기" }).getByRole("group", { name: "배경색" }).getByRole("button", { name: "청록", exact: true }).click();
+  await page.keyboard.press("Escape");
+
+  const topStrip = panel(page).locator('[data-watch-group="A"] [data-memo-row]');
+  await expect(topStrip).toHaveAttribute("data-memo-row", "blank");
+  await expect(topStrip).toHaveAttribute("data-memo-color", "teal");
+  const topBox = (await topStrip.boundingBox())!;
+  const midBox = (await panel(page).locator('[data-watch-group="B"] [data-memo-row]').boundingBox())!;
+  expect(Math.round(topBox.height)).toBe(Math.round(midBox.height));
+  expect(Math.round(topBox.height)).toBe(18);
+  await pollSaved(() => served(scenario).groups[0]!.color).toBe("teal");
 });
 
 test("글자 없이 닫으면 빈칸으로 남고 이름이 같은 메모도 따로 둔다", async ({ scenario, page }) => {
@@ -181,19 +243,18 @@ test("한 자리에만 있던 종목을 지우면 목록에서도 빠지고 되�
   expect(served(scenario).symbols).toContain("086520");
 });
 
-test("새로고침 뒤 메모 순서와 접힘을 복원한다", async ({ scenario, page }) => {
+test("새로고침 뒤 메모 순서를 복원한다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "A", name: "반도체", symbols: ["005935"] },
     { id: "B", name: "2차전지", symbols: ["000660", "086520"] },
     { id: "C", name: "기타", symbols: ["005930"] },
   ]);
   await open(page);
-  await toggleFold(page, "반도체");
-  await pollSaved(() => scenario.documents.uiPrefs().collapsedWatchGroups).toEqual(["A"]);
+  await memo(page, "2차전지").press("Alt+ArrowUp");
+  await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", []], ["2차전지", ["005935", "000660", "086520"]], ["기타", ["005930"]]]);
   await page.reload();
   await expect(row(page, "086520")).toContainText("에코프로");
-  await expect(fold(page, "반도체")).toHaveAttribute("aria-expanded", "false");
-  expect(await codes(page)).toEqual(["000660", "086520", "005930"]);
+  expect(await codes(page)).toEqual(["005935", "000660", "086520", "005930"]);
 });
 
 test("휴대폰 관심종목도 메모를 보이고 편집에서 종목을 메모 너머로 옮긴다", async ({ scenario, page }) => {
@@ -249,7 +310,7 @@ test("두 자리에 있는 종목의 정렬·끌기·빼기·되돌리기·전�
   await expect(membership(page, "둘째", "086520")).toBeVisible();
 });
 
-test("여기서만 빼면 접힌 묶음을 건너뛰어 남은 줄에 초점을 둔다", async ({ scenario, page }) => {
+test("여기서만 빼면 다음 남은 줄에 초점을 둔다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "A", name: "첫째", symbols: ["086520", "005935"] },
     { id: "B", name: "둘째", symbols: ["086520"] },
@@ -257,8 +318,6 @@ test("여기서만 빼면 접힌 묶음을 건너뛰어 남은 줄에 초점을 
   ]);
   await page.goto("/?symbol=005930");
   await expect(membership(page, "둘째", "086520")).toContainText("에코프로");
-  await toggleFold(page, "첫째");
-  await expect(fold(page, "첫째")).toHaveAttribute("aria-expanded", "false");
   await membershipAction(page, "둘째", "086520", "여기서만 빼기");
   await expect(membership(page, "둘째", "086520")).toHaveCount(0);
   await expect(membership(page, "기타", "005930").locator("[data-main]")).toBeFocused();
@@ -308,15 +367,12 @@ test("다른 메모 아래 줄 위에 놓으면 그 줄 앞으로 옮기고 새�
   expect(servedGroups(scenario)).toEqual([["첫째", ["005935"]], ["둘째", ["086520", "000660"]]]);
 });
 
-test("접힌 메모 아래에 놓으면 그 묶음 맨 위로 옮기고 편다", async ({ scenario, page }) => {
+test("메모 아래에 놓으면 그 묶음 맨 위로 옮긴다", async ({ scenario, page }) => {
   await seed(scenario, [{ id: "A", name: "첫째", symbols: ["005935", "086520"] }, { id: "B", name: "둘째", symbols: ["000660"] }]);
   await open(page);
-  await toggleFold(page, "둘째");
-  await expect(fold(page, "둘째")).toHaveAttribute("aria-expanded", "false");
   await membership(page, "첫째", "005935").dragTo(memo(page, "둘째"), LOWER_HALF);
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["086520"]], ["둘째", ["005935", "000660"]]]);
   await expect(membership(page, "둘째", "005935").locator("[data-main]")).toBeFocused();
-  await pollSaved(() => scenario.documents.uiPrefs().collapsedWatchGroups).toEqual([]);
 });
 
 test("메모 줄을 끌어 종목 사이에 놓으면 메모만 옮겨지고 종목 순서는 그대로다", async ({ scenario, page }) => {

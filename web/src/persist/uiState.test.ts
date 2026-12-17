@@ -25,7 +25,6 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     watchColumns: ["price", "volume"],
     drawing: DEFAULT_UI_PREFS.drawing,
     lastMinute: "10m",
-    collapsedWatchGroups: ["G1"],
     placementMode: "canvas",
     venue: "krx",
     orderSettings: DEFAULT_UI_PREFS.orderSettings,
@@ -41,7 +40,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
     profile: DEFAULT_UI_PREFS.profile,
   });
-  const { mergedWatchLists: _retired, ...keptRaw } = raw;
+  const { mergedWatchLists: _retired, collapsedWatchGroups: _retiredCollapsed, ...keptRaw } = raw;
   expect(extra).toEqual({ phone: { symbol: "000660" } });
   expect(toUiState(prefs, extra)).toEqual({ ...keptRaw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
 });
@@ -98,13 +97,15 @@ test("없어진 고정 분봉은 경고 없이 읽고 버려 다시 저장하지
   expect(warn).not.toHaveBeenCalled();
 });
 
-test("접은 관심종목 그룹은 없으면 빈 목록, 틀리면 기본값이고 중복을 빼고 왕복한다", () => {
-  expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.collapsedWatchGroups).toEqual([]);
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(parseUiState({ lastLayoutId: null, theme: "dark", collapsedWatchGroups: ["G1", 3] }).prefs.collapsedWatchGroups).toEqual([]);
-  const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", collapsedWatchGroups: ["G1", "G2", "G1"] });
-  expect(prefs.collapsedWatchGroups).toEqual(["G1", "G2"]);
-  expect(parseUiState(toUiState(prefs, extra))).toEqual({ prefs, extra });
+test("없어진 접힌 관심종목 그룹(collapsedWatchGroups)은 값이 틀려도 경고 없이 버려 다시 저장하지 않는다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  for (const collapsedWatchGroups of [["G1", "G2"], ["G1", 3], "bad", null]) {
+    const { prefs, extra } = parseUiState({ ...DEFAULT_UI_PREFS, collapsedWatchGroups, future: true });
+    expect(prefs).toEqual(DEFAULT_UI_PREFS);
+    expect(extra).toEqual({ future: true });
+    expect(toUiState(prefs, extra)).not.toHaveProperty("collapsedWatchGroups");
+  }
+  expect(warn).not.toHaveBeenCalled();
 });
 
 test("없어진 지표 창 방식 값은 경고 없이 버린다", () => {

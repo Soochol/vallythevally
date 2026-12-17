@@ -257,7 +257,6 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
         watchColumns: ["price", "changeRate"],
         drawing: DEFAULT_UI_PREFS.drawing,
         lastMinute: "3m",
-        collapsedWatchGroups: [],
         placementMode: "canvas",
         venue: "combined",
         orderSettings: DEFAULT_UI_PREFS.orderSettings,
@@ -315,12 +314,12 @@ test("자동 저장이 멈춘 뒤의 관심종목 조건부 저장은 보내지 
 test("메모를 만들고 종목을 옮기면 관심종목 전체를 한 본문으로 보낸다", async () => {
   const store = useWatchlistStore.getState();
   store.moveToNewMemo(FIRST_WATCHLIST_ID, { code: "005930", groupId: FIRST_WATCH_GROUP_ID }, "G2");
-  store.editMemo(FIRST_WATCHLIST_ID, "G2", { name: "반도체", icon: "star" });
+  store.editMemo(FIRST_WATCHLIST_ID, "G2", { name: "반도체", icon: "star", color: "purple" });
   await vi.advanceTimersByTimeAsync(0);
   await vi.advanceTimersByTimeAsync(0);
   expect(puts.at(-1)!.body).toEqual({
     lists: [
-      { ...firstList(["005930"]), groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: [] }, { id: "G2", name: "반도체", icon: "star", symbols: ["005930"] }] },
+      { ...firstList(["005930"]), groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: [] }, { id: "G2", name: "반도체", icon: "star", color: "purple", symbols: ["005930"] }] },
     ],
     revision: expect.any(Number),
     version: 3,

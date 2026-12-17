@@ -70,16 +70,11 @@ test("접힌 그룹의 종목을 빼고 화면 순서대로 줄 목록을 만든
       { id: "g3", name: "기타", symbols: ["000660"] },
     ],
   };
-  expect(watchRowsOf(watchSections(list), [])).toEqual([
+  expect(watchRowsOf(watchSections(list))).toEqual([
     { code: "005930", groupId: "g1" },
     { code: "086520", groupId: "g1" },
     { code: "086520", groupId: "g2" },
     { code: "005935", groupId: "g2" },
-    { code: "000660", groupId: "g3" },
-  ]);
-  expect(watchRowsOf(watchSections(list), ["g2"])).toEqual([
-    { code: "005930", groupId: "g1" },
-    { code: "086520", groupId: "g1" },
     { code: "000660", groupId: "g3" },
   ]);
 });

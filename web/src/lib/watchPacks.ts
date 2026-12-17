@@ -73,7 +73,7 @@ export function addWatchPackResult(
   if (existing) return putSymbols(list, pack.codes, existing.id, symbolCap, usedSymbols);
   if (list.groups.length === 1 && list.groups[0]!.symbols.length === 0) {
     const only = list.groups[0]!;
-    const renamed = editMemo(list, only.id, { name: pack.name, icon: only.icon });
+    const renamed = editMemo(list, only.id, { name: pack.name, icon: only.icon, color: only.color });
     const result = putSymbols(renamed, pack.codes, only.id, symbolCap, usedSymbols);
     if (result.added === 0 && result.blocked > 0) return { list, added: 0, blocked: result.blocked };
     return result;

@@ -153,7 +153,7 @@ test("메모 편집은 목록 하나만 바꾸고 편집마다 revision이 늘�
   const r0 = useWatchlistStore.getState().revision;
   s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "G", "반도체", []);
   s.dropRow(FIRST_WATCHLIST_ID, { code: "005930", groupId: FIRST_WATCH_GROUP_ID }, { groupId: "G", before: null }, "move");
-  s.editMemo(FIRST_WATCHLIST_ID, "G", { name: "칩", icon: "star" });
+  s.editMemo(FIRST_WATCHLIST_ID, "G", { name: "칩", icon: "star", color: "teal" });
   s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "H", "", []);
   s.moveGroupBefore(FIRST_WATCHLIST_ID, "H", "G");
   expect(useWatchlistStore.getState().revision).toBe(r0 + 5);
@@ -161,10 +161,12 @@ test("메모 편집은 목록 하나만 바꾸고 편집마다 revision이 늘�
   expect(grouped.groups).toEqual([
     { id: FIRST_WATCH_GROUP_ID, name: "", symbols: ["000660"] },
     { id: "H", name: "", symbols: [] },
-    { id: "G", name: "칩", icon: "star", symbols: ["005930"] },
+    { id: "G", name: "칩", icon: "star", color: "teal", symbols: ["005930"] },
   ]);
   s.load(structuredClone([grouped]));
   expect(useWatchlistStore.getState().lists[0]).toBe(grouped);
+  s.editMemo(FIRST_WATCHLIST_ID, "G", { name: "반도체", icon: "chip", color: "teal" });
+  expect(useWatchlistStore.getState().lists[0]!.groups[2]).toEqual({ id: "G", name: "반도체", icon: "chip", color: "teal", symbols: ["005930"] });
   s.deleteGroup(FIRST_WATCHLIST_ID, "H");
   s.deleteGroup(FIRST_WATCHLIST_ID, "G");
   expect(useWatchlistStore.getState().lists[0]).toMatchObject({

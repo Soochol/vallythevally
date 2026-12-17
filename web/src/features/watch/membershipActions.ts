@@ -3,7 +3,6 @@ import { defaultPutGroup, removeSymbol } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast, watchlistPartialAddToast } from "../../vault-client/directFeedCopy";
-import { setCollapsed } from "./groupActions";
 import type { WatchPack } from "../../lib/watchPacks";
 import { removalUndo } from "./removalUndo";
 
@@ -30,7 +29,6 @@ export function toggleWatchList(listId: string, code: SymbolCode, symbolName: st
     return;
   }
   if (outcome === "added" || outcome === "joined") {
-    setCollapsed(groupId, false);
     selection.showToast(`${symbolName} · ${list.name}에 넣었습니다`, removalUndo(undo) ?? undefined);
   }
 }
@@ -66,7 +64,6 @@ export function applyWatchPackToList(listId: string, pack: WatchPack) {
     else if (existing) useSelectionStore.getState().showToast(`${pack.name}에 이미 모두 있습니다`);
     return;
   }
-  setCollapsed(groupId, false);
   useSelectionStore.getState().showToast(
     blocked > 0 && cap !== null
       ? watchlistPartialAddToast(pack.name, added, blocked, cap)

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { moveRowInCell, rowExists, rowKey, type RowStep, WATCH_COLUMN_LABEL, type WatchExtraColumn, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
@@ -7,7 +7,7 @@ import type { WindowId } from "../../layout/kinds";
 import { densitySpec } from "../../persist/density";
 import { useLayoutStore } from "../../stores/layout";
 import { quoteBook } from "../../stores/realtime";
-import { useDensity, useUiStore } from "../../stores/ui";
+import { useDensity } from "../../stores/ui";
 import { listById, useWatchlistStore } from "../../stores/watchlist";
 import type { ArrayShape } from "../array-picker/arrayShape";
 import { isUnlinkedSender, revealElementInScroller } from "../list/listKeys";
@@ -16,7 +16,6 @@ import { ColHead } from "../ui/ColHead";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { columnTemplate, type WatchFit } from "./columns";
 import { EmptyCell } from "./EmptyCell";
-import { setCollapsed } from "./groupActions";
 import { dropVacantMemo, eraseMemo, stepMemo } from "./memoActions";
 import { MemoEditor } from "./MemoEditor";
 import { MemoRow } from "./MemoRow";
@@ -30,7 +29,7 @@ import { assignWatchCell } from "./watchGridActions";
 import { commitWatchRow, createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRowAfterRemoval, syncWatchActiveRows, useWatchKeys, watchActiveTarget, type WatchRowBoard, watchRowsOf } from "./watchKeys";
 import { removeWatchRow, WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import { WatchSpotMenu, type WatchSpotMenuState } from "./WatchSpotMenu";
-import { type MemoHead, memoHeadsOf, type WatchSectionSlice } from "./watchVirtual";
+import { type MemoHead, type WatchSectionSlice } from "./watchVirtual";
 import "./watch.css";
 
 const GROUP_DROP_ACTIVE = "rounded-s bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] shadow-[inset_0_0_0_1px_var(--accent)]";
@@ -82,12 +81,10 @@ interface WatchBoardProps {
 export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metrics, boardRef, probeRef, renderPicker, onRequestCreate }: WatchBoardProps) {
   const queryClient = useQueryClient();
   const { shown: columns, withChange } = fit;
-  const panelPrefix = useId();
   const cellCount = shape.cols * shape.rows;
   const framed = cellCount > 1;
   const knownIds = useMemo(() => lists.map((list) => list.id), [lists]);
   const [editing, setEditing] = useState<EditingMemo | null>(null);
-  const collapsedGroups = useUiStore((s) => s.prefs.collapsedWatchGroups);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const windowVisible = useWindowVisible();
   const onScreen = windowVisible && desktop;
@@ -98,19 +95,10 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
     () => cellLists.map((list) => (list === null ? [] : watchSections(list))),
     [cellLists],
   );
-  const collapsed = useMemo(() => {
-    const headless = new Set(cells.flatMap((sections, index) => {
-      const list = cellLists[index] ?? null;
-      const editingId = editing !== null && list !== null && editing.listId === list.id ? editing.groupId : null;
-      const heads = memoHeadsOf(sections, editingId);
-      return sections.flatMap((section, at) => (heads[at] === "none" ? [section.group.id] : []));
-    }));
-    return collapsedGroups.filter((id) => !headless.has(id));
-  }, [cells, cellLists, collapsedGroups, editing]);
 
   const rowBoard = useMemo<WatchRowBoard>(
-    () => ({ cols: shape.cols, cells: cells.map((sections) => watchRowsOf(sections, collapsed)) }),
-    [shape.cols, cells, collapsed],
+    () => ({ cols: shape.cols, cells: cells.map((sections) => watchRowsOf(sections)) }),
+    [shape.cols, cells],
   );
   const primedSymbols = useMemo(
     () => [...new Set(cellLists.flatMap((list) => list?.symbols ?? []))],
@@ -249,7 +237,6 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
     const moved = moveRowInCell(current, current.groups.map((group) => group.id), row, step);
     if (moved === null) return;
     useWatchlistStore.getState().editWithUndo(current.id, () => moved.list);
-    if (moved.row.groupId !== row.groupId) setCollapsed(moved.row.groupId, false);
     setFocusRow(moved.row);
   }, []);
   const removeRow = useCallback((listId: string, row: WatchRowRef, name: string, wholeList = false) => {
@@ -283,7 +270,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
   const edge = useEdgeScroll();
   const edgeScroller = useRef<HTMLElement | null>(null);
   const drag = useWatchDrag({ cellLists, sender, edge, onFocusRow: setFocusRow });
-  const memoDrag = useMemoDrag({ cellLists, collapsed, edge });
+  const memoDrag = useMemoDrag({ cellLists, edge });
 
   const trackEdges = (e: React.DragEvent<HTMLDivElement>) => {
     if (!memoDrag.isActive() && !drag.carriesSymbol(e)) return;
@@ -324,9 +311,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
 
   const renderSection = (cell: number, list: Watchlist, { group, symbols: codes }: WatchSection, slice: WatchSectionSlice, head: MemoHead) => {
     const rows = codes.slice(slice.start, slice.end).map((code, offset) => renderRow(list, code, group.id, slice.start + offset));
-    const folded = collapsed.includes(group.id);
     const dropActive = drag.isSectionDropActive(list.id, group.id);
-    const panelId = `${panelPrefix}-${list.id}-${group.id}`;
     return (
       <div
         key={group.id}
@@ -341,24 +326,21 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
           <MemoRow
             group={group}
             head={head}
-            collapsed={folded}
             editing={editing !== null && editing.listId === list.id && editing.groupId === group.id}
-            panelId={panelId}
             drop={drag.headDrop(list, group.id)}
             dragProps={memoDrag.rowProps(cell, list.id, group.id)}
             onEdit={() => setEditing({ listId: list.id, groupId: group.id })}
-            onFold={(next) => setCollapsed(group.id, next)}
             onMenu={(x, y, trigger) => {
               menuFocusRef.current = trigger;
               setSpotMenu({ listId: list.id, state: { memoId: group.id, cell, x, y } });
             }}
             onRemove={() => eraseMemo(list, group)}
             onStep={(step) => {
-              if (stepMemo(list, collapsed, group, step)) setFocusGroup(group.id);
+              if (stepMemo(list, group, step)) setFocusGroup(group.id);
             }}
           />
         )}
-        {!folded && codes.length > 0 && <ul id={panelId} aria-label={group.name || list.name || WATCHLIST_TITLE} style={sliceStyle(slice)}>{rows}</ul>}
+        {codes.length > 0 && <ul aria-label={group.name || list.name || WATCHLIST_TITLE} style={sliceStyle(slice)}>{rows}</ul>}
       </div>
     );
   };
@@ -456,7 +438,6 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
                 listName={cellList?.name ?? WATCHLIST_TITLE}
                 sections={showEmptyList ? [] : sections}
                 editing={editing !== null && cellList !== null && editing.listId === cellList.id ? editing.groupId : null}
-                collapsed={collapsed}
                 onScreen={onScreen}
                 needsMicro={columns.length > 0}
                 probe={cell === 0 ? probeRef : null}

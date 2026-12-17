@@ -16,7 +16,7 @@ export type MemoHead = "none" | "blank" | "memo";
 
 export function memoHeadOf(group: WatchGroup, leading: boolean, editing: boolean): MemoHead {
   if (!isBlankMemo(group)) return "memo";
-  if (!leading) return "blank";
+  if (!leading || group.color !== undefined) return "blank";
   return editing ? "memo" : "none";
 }
 
@@ -53,12 +53,10 @@ export interface WatchVirtualPlan {
 export function planWatchVirtual(
   sections: readonly WatchSection[],
   heads: readonly MemoHead[],
-  collapsed: readonly string[],
   viewport: WatchViewport,
   overscanRows = WATCH_OVERSCAN_ROWS,
   leaseOverscanRows = WATCH_LEASE_OVERSCAN_ROWS,
 ): WatchVirtualPlan {
-  const hidden = new Set(collapsed);
   const rowH = Math.max(1, viewport.rowHeight);
   const viewHeight = Math.max(rowH, viewport.height);
   const overscanPx = overscanRows * rowH;
@@ -73,7 +71,6 @@ export function planWatchVirtual(
 
   let totalVisibleRows = 0;
   for (const section of sections) {
-    if (hidden.has(section.group.id)) continue;
     totalVisibleRows += section.symbols.length;
   }
   const virtualize = totalVisibleRows > WATCH_VIRTUAL_THRESHOLD;
@@ -85,8 +82,7 @@ export function planWatchVirtual(
     cursor += memoHeadHeight(heads[index]!, viewport);
     const bodyTop = cursor;
 
-    const isCollapsed = hidden.has(section.group.id);
-    if (isCollapsed || count === 0) {
+    if (count === 0) {
       slices.push({ start: 0, end: 0, paddingTop: 0, paddingBottom: 0, bodyTop });
       continue;
     }
@@ -123,11 +119,9 @@ export function planWatchVirtual(
 export function findWatchRowTop(
   sections: readonly WatchSection[],
   heads: readonly MemoHead[],
-  collapsed: readonly string[],
   targetKey: string,
   metrics: WatchVirtualMetrics,
 ): number | null {
-  const hidden = new Set(collapsed);
   const rowH = Math.max(1, metrics.rowHeight);
   let cursor = 0;
 
@@ -135,7 +129,6 @@ export function findWatchRowTop(
     const groupId = section.group.id;
     const count = section.symbols.length;
     cursor += memoHeadHeight(heads[at]!, metrics);
-    if (hidden.has(groupId)) continue;
     const index = section.symbols.findIndex((code) => rowKey({ code, groupId }) === targetKey);
     if (index >= 0) return cursor + index * rowH;
     cursor += count * rowH;

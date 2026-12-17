@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DENSITY_SCALE } from "../persist/density";
+import { MEMO_COLOR_NAMES } from "../features/watch/memoColors";
 import { THEME_KEYS } from "../persist/theme";
 import { CONTROL_DENSITY_TOKENS, parseControlDensityTable } from "./styleRules";
 import tokensCss from "./tokens.css?raw";
@@ -228,6 +229,18 @@ for (const theme of THEME_KEYS) {
       expect(contrastRatio(over(color("--pane-line"), chartBg), chartBg), theme).toBeGreaterThan(
         contrastRatio(over(color("--grid-h"), chartBg), chartBg),
       );
+    });
+  });
+
+  describe(`[${theme}] 메모 배경색 7색`, () => {
+    it("7색 모두 정의돼 있고 메모 글자와 상승·하락 글자의 대비가 4.5:1 이상이다", () => {
+      for (const name of MEMO_COLOR_NAMES) {
+        const bgName = `--memo-${name}`;
+        const bg = color(bgName);
+        for (const fg of ["--text", "--text-2", "--up", "--down"] as const) {
+          expect(ratio(fg, bg), `${theme} ${fg} × ${bgName}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        }
+      }
     });
   });
 }

@@ -7,7 +7,7 @@ import { type DropRefusal, dropRow, type DropTarget, type WatchRowRef } from "..
 import { hasDraggedSymbol, readDraggedSymbol, type SymbolDragPayload, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { putSymbolWithToast, setCollapsed } from "./groupActions";
+import { putSymbolWithToast } from "./groupActions";
 import { dropRowAcrossListsAction } from "./listActions";
 import { removalUndo } from "./removalUndo";
 import type { EdgeScroll } from "./useEdgeScroll";
@@ -164,8 +164,7 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
 
   const dropExternalSection = (e: React.DragEvent, toList: Watchlist, groupId: string, before: SymbolCode | null) => {
     finishExternalDrop(e, (payload) => {
-      const outcome = putSymbolWithToast(toList, payload, groupId, before);
-      if (outcome === "added" || outcome === "joined") setCollapsed(groupId, false);
+      putSymbolWithToast(toList, payload, groupId, before);
     });
   };
 
@@ -235,7 +234,6 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
             const name = useSymbolDragStore.getState().payload?.name ?? current.row.code;
             const place = placeNameOf(owner.list, owner.cell, target.groupId);
             const undo = removalUndo(store.dropRow(listId, current.row, target, how));
-            setCollapsed(target.groupId, false);
             useSelectionStore.getState().showToast(`${how === "copy" ? "복사했습니다" : "옮겼습니다"}: ${name}${place === null ? "" : ` → ${place}`}`, undo ?? undefined);
             onFocusRow({ code: current.row.code, groupId: target.groupId });
           }
@@ -244,7 +242,6 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
         const how = howFor(e, current, listId, target.groupId);
         const name = useSymbolDragStore.getState().payload?.name ?? current.row.code;
         if (dropRowAcrossListsAction(current.listId, current.row, listId, target.groupId, target.before, how, name)) {
-          setCollapsed(target.groupId, false);
           onFocusRow({ code: current.row.code, groupId: target.groupId });
         }
       }

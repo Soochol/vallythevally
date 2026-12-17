@@ -61,11 +61,11 @@ pub(crate) async fn get_watchlists_in(tx: &mut SqliteConnection) -> Result<Watch
         let list = lists.iter_mut().find(|l| l.id == list_id).ok_or_else(|| corrupt("watchlist_items", &list_id))?;
         list.symbols.push(SymbolCode(item.get("symbol")));
     }
-    let groups = sqlx::query("SELECT id, list_id, name, icon FROM watch_groups ORDER BY list_id, position").fetch_all(&mut *tx).await?;
+    let groups = sqlx::query("SELECT id, list_id, name, icon, color FROM watch_groups ORDER BY list_id, position").fetch_all(&mut *tx).await?;
     for group in groups {
         let list_id: String = group.get("list_id");
         let list = lists.iter_mut().find(|l| l.id == list_id).ok_or_else(|| corrupt("watch_groups", &list_id))?;
-        list.groups.push(WatchGroup { id: group.get("id"), name: group.get("name"), icon: group.get("icon"), symbols: Vec::new() });
+        list.groups.push(WatchGroup { id: group.get("id"), name: group.get("name"), icon: group.get("icon"), color: group.get("color"), symbols: Vec::new() });
     }
     let grouped = sqlx::query("SELECT group_id, list_id, symbol FROM watch_group_items ORDER BY group_id, position").fetch_all(&mut *tx).await?;
     for item in grouped {
@@ -115,11 +115,12 @@ pub(crate) async fn store_watchlists(tx: &mut SqliteConnection, all: &Watchlists
                 .await?;
         }
         for (group_position, group) in list.groups.iter().enumerate() {
-            sqlx::query("INSERT INTO watch_groups (id, list_id, name, icon, position) VALUES (?, ?, ?, ?, ?)")
+            sqlx::query("INSERT INTO watch_groups (id, list_id, name, icon, color, position) VALUES (?, ?, ?, ?, ?, ?)")
                 .bind(&group.id)
                 .bind(&list.id)
                 .bind(&group.name)
                 .bind(&group.icon)
+                .bind(&group.color)
                 .bind(group_position as i64)
                 .execute(&mut *tx)
                 .await?;
@@ -641,7 +642,7 @@ mod tests {
     }
 
     fn group(id: &str, name: &str, codes: &[&str]) -> WatchGroup {
-        WatchGroup { id: id.into(), name: name.into(), icon: None, symbols: symbols(codes) }
+        WatchGroup { id: id.into(), name: name.into(), icon: None, color: None, symbols: symbols(codes) }
     }
 
     fn watch(lists: Vec<Watchlist>, revision: i64) -> Watchlists {
@@ -783,11 +784,46 @@ mod tests {
 
         original.groups[0].name = String::new();
         original.groups[1].icon = Some("star".into());
+        original.groups[1].color = Some("purple".into());
         original.groups.push(group("G3", "", &[]));
         original.groups.push(group("G4", "반도체", &["0158S0"]));
         let memos = watch(vec![original], 42);
         put_watchlists(&db, &memos).await.unwrap();
         assert_eq!(get_watchlists(&db).await.unwrap(), memos);
+    }
+
+    #[tokio::test]
+    async fn the_memo_color_migration_preserves_existing_memos_without_color_and_round_trips_colors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true))
+                .await
+                .unwrap();
+            sqlx::migrate!("./migrations").run_to(52, &pool).await.unwrap();
+            sqlx::query("INSERT INTO watchlist_items (list_id, symbol, position) VALUES (?, '0158S0', 0), (?, '005930', 1)")
+                .bind(FIRST_LIST_ID).bind(FIRST_LIST_ID).execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO watch_groups (id, list_id, name, icon, position) VALUES ('G1', ?, '반도체', 'chip', 0), ('G2', ?, '', NULL, 1)")
+                .bind(FIRST_LIST_ID).bind(FIRST_LIST_ID).execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO watch_group_items (group_id, list_id, symbol, position) VALUES ('G1', ?, '005930', 0), ('G2', ?, '0158S0', 0)")
+                .bind(FIRST_LIST_ID).bind(FIRST_LIST_ID).execute(&pool).await.unwrap();
+            sqlx::query("UPDATE watchlist_revision SET revision = 7, version = 3").execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        let mut expected = list(FIRST_LIST_ID, "기본", &["0158S0", "005930"]);
+        expected.groups = vec![
+            WatchGroup { id: "G1".into(), name: "반도체".into(), icon: Some("chip".into()), color: None, symbols: symbols(&["005930"]) },
+            WatchGroup { id: "G2".into(), name: String::new(), icon: None, color: None, symbols: symbols(&["0158S0"]) },
+        ];
+        assert_eq!(get_watchlists(&db).await.unwrap(), Watchlists { lists: vec![expected.clone()], revision: Revision(7), version: Some(3) });
+
+        expected.groups[0].color = Some("yellow".into());
+        expected.groups[1].color = Some("teal".into());
+        let colored = Watchlists { lists: vec![expected], revision: Revision(8), version: Some(3) };
+        put_watchlists(&db, &colored).await.unwrap();
+        assert_eq!(get_watchlists(&db).await.unwrap(), colored);
     }
 
     #[tokio::test]

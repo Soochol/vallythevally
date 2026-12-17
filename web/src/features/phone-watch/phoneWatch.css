@@ -179,17 +179,17 @@
   --watch-memo-h: var(--s5);
 }
 
-.phone-watch-memo .watch-memo-fold {
-  min-width: var(--touch-min);
+.phone-shell .watch-memo-colors {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.phone-shell .watch-memo-colors button,
 .phone-shell .watch-memo-icons button {
   height: var(--touch-min);
 }
 
 .phone-watch-memo-rate {
   flex: none;
-  padding-right: var(--s1);
   font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;

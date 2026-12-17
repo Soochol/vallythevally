@@ -4,7 +4,6 @@ import type { WatchGroup } from "../../api/generated/WatchGroup";
 import { direction, formatPercent } from "../../lib/format";
 import { quoteBook } from "../../stores/realtime";
 import { DIRECTION_TEXT, stripSignPrefix } from "../list/listRow";
-import { setCollapsed } from "../watch/groupActions";
 import { MemoRow } from "../watch/MemoRow";
 import type { MemoHead } from "../watch/watchVirtual";
 import { type GroupSummary, summarizeGroup } from "./model";
@@ -13,9 +12,7 @@ import { useLongPress } from "./useLongPress";
 export interface PhoneWatchMemoRowProps {
   readonly group: WatchGroup;
   readonly head: Exclude<MemoHead, "none">;
-  readonly collapsed: boolean;
   readonly editing: boolean;
-  readonly panelId: string;
   readonly onEdit: () => void;
   readonly onMenu: (x: number, y: number, trigger: HTMLElement) => void;
   readonly onRemove: () => void;
@@ -65,19 +62,16 @@ function AverageRate({ codes }: { readonly codes: readonly SymbolCode[] }) {
   );
 }
 
-export function PhoneWatchMemoRow({ group, head, collapsed, editing, panelId, onEdit, onMenu, onRemove, onStep }: PhoneWatchMemoRowProps) {
+export function PhoneWatchMemoRow({ group, head, editing, onEdit, onMenu, onRemove, onStep }: PhoneWatchMemoRowProps) {
   const press = useLongPress((x, y, pressed) => onMenu(x, y, pressed.querySelector<HTMLElement>("[data-memo]") ?? pressed));
   return (
     <div className="phone-watch-memo" {...press}>
       <MemoRow
         group={group}
         head={head}
-        collapsed={collapsed}
         editing={editing}
-        panelId={panelId}
         trailing={head === "memo" ? <AverageRate codes={group.symbols} /> : undefined}
         onEdit={onEdit}
-        onFold={(next) => setCollapsed(group.id, next)}
         onMenu={onMenu}
         onRemove={onRemove}
         onStep={onStep}

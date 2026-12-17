@@ -19,7 +19,6 @@ const TRADE_AMOUNT: Ranking = {
 const watchPanel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const watchGroup = (page: Page, groupId: string) => watchPanel(page).locator(`[data-watch-group="${groupId}"]`);
 const watchMemoRow = (page: Page, name: string) => watchPanel(page).getByRole("button", { name: `메모 ${name}`, exact: true }).locator("xpath=..");
-const watchFold = (page: Page, name: string) => watchPanel(page).getByRole("button", { name: new RegExp(`^메모 ${name} 아래 \\d+종목 (접기|펴기)$`) });
 const LOWER_HALF = { targetPosition: { x: 40, y: 18 } };
 const watchMembership = (page: Page, groupName: string, code: string) =>
   watchPanel(page).getByRole("list", { name: groupName, exact: true }).locator(`li[data-code="${code}"]`);
@@ -111,7 +110,7 @@ async function hoverDrag(page: Page, source: Locator, target: Locator, atHeight 
   await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height * atHeight);
 }
 
-test("순위 창에서 접힌 메모와 종목 행에 드롭하면 강조 뒤 그 자리에 추가된다", async ({ scenario, page }) => {
+test("순위 창에서 메모와 종목 행에 드롭하면 강조 뒤 그 자리에 추가된다", async ({ scenario, page }) => {
   seedRankingWatchLayout(scenario, ["005930", "086520"], [
     { id: "g1", name: "반도체", symbols: ["005930"] },
     { id: "g2", name: "2차전지", symbols: ["086520"] },
@@ -119,10 +118,6 @@ test("순위 창에서 접힌 메모와 종목 행에 드롭하면 강조 뒤 �
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(rankingRow(page, "000660")).toBeVisible();
-
-  await watchMemoRow(page, "2차전지").hover();
-  await watchFold(page, "2차전지").click();
-  await expect(watchFold(page, "2차전지")).toHaveAttribute("aria-expanded", "false");
 
   await hoverDrag(page, rankingRow(page, "000660"), watchMemoRow(page, "2차전지"), 0.75);
   await expect(page.locator("[data-symbol-drag-chip]")).toBeVisible();
