@@ -6,9 +6,11 @@ import type { TickCvdPage } from "../src/api/generated/TickCvdPage";
 import { KINDS } from "../src/chart/indicators/kinds";
 import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import { toChartTime } from "../src/lib/time";
+import { KIS_MARKET_SOURCE } from "./fixtures/market-source";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
+import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, firstChart, openChart, pollSaved, reloadChart, test, withFirstChart } from "./harness";
+import { selectMinute } from "./select-option";
 
 const kstAt = (day: string, hh: number, mm: number): number =>
   Date.parse(`${day}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`) / 1000;
@@ -45,14 +47,17 @@ const popover = settingsPanel;
 const regularSwitch = (page: Page) => popover(page).getByRole("switch", { name: /^정규장만 보기/ });
 const regularBadge = (page: Page) => cell(page).locator("[data-regular-hours-badge]");
 
-function seedChart(scenario: Scenario, period: "3m" | "D", settings: Partial<ChartSettings> = {}) {
+function seedChart(scenario: Scenario, period: "1m" | "3m" | "D", settings: Partial<ChartSettings> = {}, venue: "combined" | "krx" | "nxt" = "combined") {
+  if (venue !== "combined") {
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), venue });
+  }
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({
     ...layout,
     revision: layout.revision + 1,
     windows: withFirstChart(layout, {
       symbol: "005930",
-      venue: "combined",
+      venue,
       period,
       chartSettings: { ...SAVED_CHART_BASE_SETTINGS, ...settings },
     }),
@@ -68,10 +73,15 @@ function trackBarRequests(page: Page): string[] {
   return urls;
 }
 
-test("분봉에서 정규장만 보기를 켜면 정규장 봉만 남기고 배지·지표·비교 종목이 추가 조회 없이 재계산된다", async ({ page, scenario }) => {
-  scenario.reply(
+const isRegularSearch = (search: string) => new URLSearchParams(search).get("regular") === "1";
+
+test("분봉에서 정규장만 보기를 켜고 끄면 regular=1을 붙여 재조회하고 배지·지표·비교 종목이 갱신된다", async ({ page, scenario }, testInfo) => {
+  scenario.on(
     (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "3m",
-    { body: { symbol: "005930", venue: "combined", period: "3m", bars: FULL_DAY_BARS, current: null, nextBefore: null, seq: null } },
+    (request) => {
+      const regular = new URL(request.url()).searchParams.get("regular") === "1";
+      return { body: { symbol: "005930", venue: "combined", period: "3m", bars: regular ? REGULAR_BARS : FULL_DAY_BARS, current: null, nextBefore: null, seq: null } };
+    },
   );
   scenario.reply(
     (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "000660" && url.searchParams.get("period") === "3m",
@@ -84,7 +94,7 @@ test("분봉에서 정규장만 보기를 켜면 정규장 봉만 남기고 배�
   });
 
   const barRequests = trackBarRequests(page);
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   await expect(chart).toHaveAttribute("data-bar-count", String(FULL_DAY_BARS.length));
@@ -99,6 +109,9 @@ test("분봉에서 정규장만 보기를 켜면 정규장 봉만 남기고 배�
 
   const requestsBeforeToggle = barRequests.length;
   await openChartSettings(page, "시간");
+  await expect(popover(page)).toContainText("09:00~15:30");
+  await expect(popover(page)).toContainText("NXT");
+  await expect(popover(page)).toContainText("08:00~20:00");
   await expect(regularSwitch(page)).toHaveAttribute("aria-checked", "false");
   await regularSwitch(page).click();
 
@@ -112,8 +125,13 @@ test("분봉에서 정규장만 보기를 켜면 정규장 봉만 남기고 배�
   await expect(smaRow).toContainText("62,800");
   await expect(compareRow).toContainText("+23.64%");
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(true);
-  expect(barRequests.length).toBe(requestsBeforeToggle);
+  await pollSaved(() => barRequests.slice(requestsBeforeToggle).some(isRegularSearch)).toBe(true);
 
+  const shotPath = testInfo.outputPath("regular-combined-settings.png");
+  await page.screenshot({ path: shotPath });
+  await testInfo.attach("regular-combined-settings.png", { path: shotPath, contentType: "image/png" });
+
+  const requestsBeforeToggleOff = barRequests.length;
   await regularSwitch(page).click();
   await expect(regularSwitch(page)).toHaveAttribute("aria-checked", "false");
   await expect(chart).toHaveAttribute("data-bar-count", String(FULL_DAY_BARS.length));
@@ -123,7 +141,7 @@ test("분봉에서 정규장만 보기를 켜면 정규장 봉만 남기고 배�
   await expect(smaRow).toContainText("90,000");
   await expect(compareRow).toContainText("+100.00%");
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(false);
-  expect(barRequests.length).toBe(requestsBeforeToggle);
+  await pollSaved(() => barRequests.slice(requestsBeforeToggleOff).some((s) => !isRegularSearch(s))).toBe(true);
 });
 
 test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아도 남으며 기본값 복원이 동작한다", async ({ page, scenario }) => {
@@ -168,35 +186,57 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(false);
 });
 
-test("일봉에서는 정규장만 보기를 켜도 모든 봉을 유지하고 정규장 배지를 숨긴다", async ({ page, scenario }) => {
-  const dailyBars = makeStepBars(kstAt("2026-10-01", 0, 0), 30, 86_400, (i) => 50_000 + i * 500);
-  scenario.reply(
+test("일봉에서는 정규장만 보기를 켜면 regular=1로 재조회하고 배지를 보이며 늦은 이전 응답을 무시한다", async ({ page, scenario }) => {
+  const fullDailyBars = makeStepBars(kstAt("2026-10-01", 0, 0), 30, 86_400, (i) => 50_000 + i * 500);
+  const regularDailyBars = fullDailyBars.map((bar, i) => (i === fullDailyBars.length - 1 ? { ...bar, c: 61_200, v: 99_000 } : bar));
+  let fullCalls = 0;
+  scenario.on(
     (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "D",
-    { body: { symbol: "005930", venue: "combined", period: "D", bars: dailyBars, current: null, nextBefore: null, seq: null } },
+    (request) => {
+      const regular = new URL(request.url()).searchParams.get("regular") === "1";
+      if (!regular) fullCalls++;
+      return { body: { symbol: "005930", venue: "combined", period: "D", bars: regular ? regularDailyBars : fullDailyBars, current: null, nextBefore: null, seq: null } };
+    },
   );
   seedChart(scenario, "D");
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
-  await expect(chart).toHaveAttribute("data-bar-count", String(dailyBars.length));
+  await expect(chart).toHaveAttribute("data-bar-count", String(fullDailyBars.length));
+  await expect(chart).toHaveAttribute("data-last-close", String(fullDailyBars.at(-1)!.c));
+  await expect(regularBadge(page)).toBeHidden();
 
   await openChartSettings(page, "시간");
+  const heldRegular = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "D" && url.searchParams.get("regular") === "1");
   await regularSwitch(page).click();
-  await expect(regularSwitch(page)).toHaveAttribute("aria-checked", "true");
-  await pollSaved(() => saved(scenario).regularHoursOnly).toBe(true);
-  await expect(chart).toHaveAttribute("data-bar-count", String(dailyBars.length));
+  await heldRegular.received;
+  await expect(regularBadge(page)).toBeVisible();
+
+  await regularSwitch(page).click();
+  await pollSaved(() => fullCalls).toBeGreaterThanOrEqual(2);
+  await expect(chart).toHaveAttribute("data-last-close", String(fullDailyBars.at(-1)!.c));
+  await expect(regularBadge(page)).toBeHidden();
+
+  heldRegular.reply({ body: { symbol: "005930", venue: "combined", period: "D", bars: regularDailyBars, current: null, nextBefore: null, seq: null } });
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(chart).toHaveAttribute("data-last-close", String(fullDailyBars.at(-1)!.c));
   await expect(regularBadge(page)).toBeHidden();
 });
 
-test("정규장만 보기 중 장외 실시간 체결은 숨겼다가 스위치를 끄면 추가 조회 없이 즉시 표시한다", async ({ page, scenario }) => {
-  scenario.reply(
+test("정규장만 보기 중 장외 실시간 체결은 숨기고 스위치를 끄면 전체 봉으로 재조회해 표시한다", async ({ page, scenario }) => {
+  const afterBar1: Bar = { t: kstAt(DAY, 15, 33), o: 77_000, h: 78_000, l: 76_500, c: 77_700, v: 5_000 };
+  const afterBar2: Bar = { t: kstAt(DAY, 16, 0), o: 88_000, h: 89_000, l: 87_500, c: 88_800, v: 6_000 };
+  scenario.on(
     (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "3m",
-    { body: { symbol: "005930", venue: "combined", period: "3m", bars: REGULAR_BARS, current: null, nextBefore: null, seq: 10 } },
+    (request) => {
+      const regular = new URL(request.url()).searchParams.get("regular") === "1";
+      return { body: { symbol: "005930", venue: "combined", period: "3m", bars: regular ? REGULAR_BARS : [...REGULAR_BARS, afterBar1, afterBar2], current: null, nextBefore: null, seq: 10 } };
+    },
   );
   seedChart(scenario, "3m", { regularHoursOnly: true });
   const barRequests = trackBarRequests(page);
 
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   const lastRegular = REGULAR_BARS.at(-1)!;
@@ -206,14 +246,11 @@ test("정규장만 보기 중 장외 실시간 체결은 숨겼다가 스위치�
   await pollSaved(() => scenario.live.subscriptions().some((s) => s.symbol === "005930" && s.period === "3m")).toBe(true);
 
   const sub = scenario.live.subscriptions().find((s) => s.symbol === "005930" && s.period === "3m")!.sub;
-  const requestsBeforeRealtime = barRequests.length;
   const updatedLastRegular: Bar = { ...lastRegular, h: 64_000, c: 63_500, v: lastRegular.v + 500 };
   scenario.live.emit({ type: "bar", sub, seq: 11, bar: updatedLastRegular });
   await expect(chart).toHaveAttribute("data-last-close", String(updatedLastRegular.c));
   await expect(cell(page).locator("[data-price-row]")).toContainText("63,500");
 
-  const afterBar1: Bar = { t: kstAt(DAY, 15, 33), o: 77_000, h: 78_000, l: 76_500, c: 77_700, v: 5_000 };
-  const afterBar2: Bar = { t: kstAt(DAY, 16, 0), o: 88_000, h: 89_000, l: 87_500, c: 88_800, v: 6_000 };
   scenario.live.emit({ type: "bar", sub, seq: 12, bar: afterBar1 });
   scenario.live.emit({ type: "confirmed", sub, seq: 13, bar: afterBar1 });
   scenario.live.emit({ type: "bar", sub, seq: 14, bar: afterBar2 });
@@ -223,14 +260,14 @@ test("정규장만 보기 중 장외 실시간 체결은 숨겼다가 스위치�
   await expect(chart).toHaveAttribute("data-last-close", String(updatedLastRegular.c));
   await expect(cell(page).locator("[data-price-row]")).toContainText("63,500");
 
+  const requestsBeforeToggleOff = barRequests.length;
   await openChartSettings(page, "시간");
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length + 2));
   await expect(chart).toHaveAttribute("data-last-bar-t", String(afterBar2.t));
   await expect(chart).toHaveAttribute("data-last-close", String(afterBar2.c));
   await expect(cell(page).locator("[data-price-row]")).toContainText("88,800");
-  await expect(cell(page).locator("[data-price-row]").getByText("조회 값", { exact: true })).toBeHidden();
-  expect(barRequests.length).toBe(requestsBeforeRealtime);
+  await pollSaved(() => barRequests.slice(requestsBeforeToggleOff).some((s) => !isRegularSearch(s))).toBe(true);
 });
 
 test("초기 분봉 페이지가 장외 봉뿐이면 과거 페이지를 자동으로 받아 직전 거래일 정규장 봉을 그린다", async ({ page, scenario }) => {
@@ -257,7 +294,7 @@ test("초기 분봉 페이지가 장외 봉뿐이면 과거 페이지를 자동�
   await expect(regularBadge(page)).toBeVisible();
 });
 
-test("정규장 자동 과거 조회가 실패해도 rawHistory가 남아 스위치를 끄거나 Esc로 되돌리면 추가 조회 없이 복구한다", async ({ page, scenario }) => {
+test("정규장 자동 과거 조회가 실패해도 스위치를 끄면 일반 요청으로 재조회해 복구한다", async ({ page, scenario }) => {
   const cursor = PRE_MARKET_BARS[0]!.t;
   scenario.reply(
     (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "3m" && !url.searchParams.has("before"),
@@ -270,7 +307,7 @@ test("정규장 자동 과거 조회가 실패해도 rawHistory가 남아 스위
   seedChart(scenario, "3m", { regularHoursOnly: true });
   const barRequests = trackBarRequests(page);
 
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page).getByRole("button", { name: "다시 시도" })).toBeVisible();
   const chart = chartOf(cell(page));
   await expect(chart).toHaveAttribute("data-bar-count", "0");
@@ -280,7 +317,7 @@ test("정규장 자동 과거 조회가 실패해도 rawHistory가 남아 스위
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(PRE_MARKET_BARS.length));
   await expect(cell(page).getByRole("button", { name: "다시 시도" })).toBeHidden();
-  expect(barRequests.length).toBe(requestsBeforeToggleOff);
+  await pollSaved(() => barRequests.slice(requestsBeforeToggleOff).some((s) => !isRegularSearch(s))).toBe(true);
 });
 
 test("바로가기 첫 페이지가 장외 봉뿐이어도 이전 페이지에서 정규장 봉을 확보해 성공 토스트를 띄운다", async ({ page, scenario }) => {
@@ -518,4 +555,103 @@ test("정규장만 보기 중 장외 실시간 수급 틱이 CVD·프로그램 �
   await expect(programRow).toContainText("순매수 +9.90억");
   expect(cvdRequests.length).toBe(cvdCountBeforeToggle);
   expect(programRequests.length).toBe(programCountBeforeToggle);
+});
+
+test.describe("장외 저녁 새로고침", () => {
+  test.use({ clockStart: "20261106183000" });
+
+  test("정규장 통합 일봉은 저녁 새로고침 뒤에도 종가와 거래량이 그대로 유지된다", async ({ page, scenario }) => {
+    const baseDaily = makeStepBars(kstAt("2026-10-01", 0, 0), 25, 86_400, (i) => 50_000 + i * 200);
+    const todayRegular: Bar = { t: kstAt(DAY, 0, 0), o: 60_000, h: 61_000, l: 59_500, c: 60_400, v: 123_456 };
+    const todayFull: Bar = { t: kstAt(DAY, 0, 0), o: 60_000, h: 62_000, l: 59_000, c: 61_900, v: 234_567 };
+    scenario.on(
+      (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "D",
+      (request) => {
+        const regular = new URL(request.url()).searchParams.get("regular") === "1";
+        return { body: { symbol: "005930", venue: "combined", period: "D", bars: [...baseDaily, regular ? todayRegular : todayFull], current: null, nextBefore: null, seq: null } };
+      },
+    );
+    seedChart(scenario, "D", { regularHoursOnly: true });
+    await openChart(page);
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const chart = chartOf(cell(page));
+    await expect(chart).toHaveAttribute("data-last-close", "60400");
+    await expect(chart).toHaveAttribute("data-last-volume", "123456");
+
+    await reloadChart(page);
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(chart).toHaveAttribute("data-last-close", "60400");
+    await expect(chart).toHaveAttribute("data-last-volume", "123456");
+    await expect(regularBadge(page)).toBeVisible();
+  });
+});
+
+test("NXT 차트는 정규장만 보기를 켜도 regular를 빼고 배지를 숨기며 저녁 실시간 봉을 반영한다", async ({ page, scenario }, testInfo) => {
+  scenario.reply(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "3m",
+    { body: { symbol: "005930", venue: "nxt", period: "3m", bars: FULL_DAY_BARS, current: null, nextBefore: null, seq: 10 } },
+  );
+  seedChart(scenario, "3m", { regularHoursOnly: true }, "nxt");
+  const barRequests = trackBarRequests(page);
+
+  await openChart(page);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const chart = chartOf(cell(page));
+  await expect(chart).toHaveAttribute("data-bar-count", String(FULL_DAY_BARS.length));
+  await expect(regularBadge(page)).toBeHidden();
+  await pollSaved(() => barRequests.some((s) => new URLSearchParams(s).get("venue") === "nxt")).toBe(true);
+  const nxtRequests = barRequests.filter((s) => new URLSearchParams(s).get("venue") === "nxt");
+  expect(nxtRequests.some(isRegularSearch)).toBe(false);
+
+  await pollSaved(() => scenario.live.subscriptions().some((s) => s.symbol === "005930" && s.venue === "nxt" && s.period === "3m")).toBe(true);
+  const sub = scenario.live.subscriptions().find((s) => s.symbol === "005930" && s.venue === "nxt" && s.period === "3m")!;
+  expect(sub.regularHours).toBeUndefined();
+
+  const eveningBar: Bar = { t: kstAt(DAY, 19, 57), o: 91_000, h: 92_000, l: 90_500, c: 91_500, v: 4_000 };
+  scenario.live.emit({ type: "bar", sub: sub.sub, seq: 11, bar: eveningBar });
+  await expect(chart).toHaveAttribute("data-last-close", "91500");
+
+  const shotPath = testInfo.outputPath("regular-nxt-no-badge.png");
+  await page.screenshot({ path: shotPath });
+  await testInfo.attach("regular-nxt-no-badge.png", { path: shotPath, contentType: "image/png" });
+});
+
+test("KIS 시세에서는 일봉 정규장을 미적용으로 안내하고 분봉은 regular=1과 배지를 유지한다", async ({ page, scenario }, testInfo) => {
+  const dailyBars = makeStepBars(kstAt("2026-10-01", 0, 0), 20, 86_400, (i) => 50_000 + i * 300);
+  const minuteBars = makeStepBars(kstAt(DAY, 9, 0), 30, 60, (i) => 55_000 + i * 50);
+  scenario.live.source(KIS_MARKET_SOURCE);
+  scenario.reply(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "D",
+    { body: { symbol: "005930", venue: "combined", period: "D", bars: dailyBars, current: null, nextBefore: null, seq: null } },
+  );
+  scenario.reply(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "1m",
+    { body: { symbol: "005930", venue: "combined", period: "1m", bars: minuteBars, current: null, nextBefore: null, seq: null } },
+  );
+  seedChart(scenario, "D", { regularHoursOnly: true });
+  const barRequests = trackBarRequests(page);
+
+  await openChart(page);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(dailyBars.length));
+  await expect(regularBadge(page)).toBeHidden();
+  await expect(cell(page)).toContainText("일봉 이상 정규장 미적용");
+  expect(barRequests.filter((s) => new URLSearchParams(s).get("period") === "D").some(isRegularSearch)).toBe(false);
+
+  await openChartSettings(page, "시간");
+  await expect(popover(page)).toContainText("일봉 이상은 현재 시세에서 미적용");
+
+  const shotPath = testInfo.outputPath("regular-kis-daily-notice.png");
+  await page.screenshot({ path: shotPath });
+  await testInfo.attach("regular-kis-daily-notice.png", { path: shotPath, contentType: "image/png" });
+
+  await popover(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await selectMinute(chartPeriods(page).getByRole("button", { name: "분봉", exact: true }), { label: "1분" });
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await openChartSettings(page, "시간");
+  if ((await regularSwitch(page).getAttribute("aria-checked")) !== "true") {
+    await regularSwitch(page).click();
+  }
+  await pollSaved(() => barRequests.some((s) => new URLSearchParams(s).get("period") === "1m" && isRegularSearch(s))).toBe(true);
+  await expect(regularBadge(page)).toBeVisible();
 });

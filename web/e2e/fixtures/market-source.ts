@@ -10,7 +10,8 @@ export const ALL_RANKING_KINDS: RankingKind[] = ["tradeAmount", "tradeVolume", "
 export const KIS_RANKING_KINDS: RankingKind[] = ALL_RANKING_KINDS.filter((kind) => kind !== "foreignStreak" && kind !== "program");
 export const ALL_OVERVIEW_FEATURES: OverviewFeature[] = ["index", "sectors", "flow", "intradayFlow", "turnover", "streaks", "stockInvestors", "foreignHoldings", "stockProgramDaily"];
 export const KIS_OVERVIEW_FEATURES: OverviewFeature[] = ALL_OVERVIEW_FEATURES.filter((feature) => feature !== "streaks" && feature !== "stockProgramDaily");
-export const MARKET_FEATURES: MarketFeature[] = ["directory", "fundamentals", "quotes", "dayBars", "weekBars", "monthBars", "yearBars", "minuteBars", "indexBars", "orderBook", "trades", "programTrades"];
+export const MARKET_FEATURES: MarketFeature[] = ["directory", "fundamentals", "quotes", "dayBars", "weekBars", "monthBars", "yearBars", "minuteBars", "indexBars", "orderBook", "trades", "programTrades", "regularCalendarBars"];
+export const KIS_MARKET_FEATURES: MarketFeature[] = MARKET_FEATURES.filter((feature) => feature !== "regularCalendarBars");
 
 const NO_CHOICES: RankingChoicesView = { venues: [], sessions: [], baselines: [], surgeSorts: [], minTradeAmounts: [], investors: [], spans: [], excludesManaged: false };
 const KIWOOM_CHOICES: RankingChoicesView = {
@@ -57,5 +58,5 @@ export const KIWOOM_FEED: FeedBrokerStatus = { broker: "kiwoom", rankingKinds: A
 export const KIS_FEED: FeedBrokerStatus = { broker: "kis", rankingKinds: KIS_RANKING_KINDS, rankingChoices: choicesOf(KIS_RANKING_KINDS, kisChoices), overviewFeatures: KIS_OVERVIEW_FEATURES };
 
 export const KIWOOM_MARKET_SOURCE: MarketSourceStatus = { broker: "kiwoom", keyId: "k1", alias: "키 1", state: "connected", problem: null, step: null, retryAt: null, features: MARKET_FEATURES, feedBroker: KIWOOM_FEED };
-export const KIS_MARKET_SOURCE: MarketSourceStatus = { broker: "kis", keyId: "kis1", alias: "한투 1", state: "connected", problem: null, step: null, retryAt: null, features: MARKET_FEATURES, feedBroker: KIS_FEED };
+export const KIS_MARKET_SOURCE: MarketSourceStatus = { broker: "kis", keyId: "kis1", alias: "한투 1", state: "connected", problem: null, step: null, retryAt: null, features: KIS_MARKET_FEATURES, feedBroker: KIS_FEED };
 export const KIS_SOURCE_KIWOOM_FEED: MarketSourceStatus = { ...KIS_MARKET_SOURCE, feedBroker: KIWOOM_FEED };
