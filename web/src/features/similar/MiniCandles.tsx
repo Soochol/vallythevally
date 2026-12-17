@@ -149,7 +149,7 @@ export function MiniCandles({
       {points.map((p, i) => {
         const cx = xOf(i);
         const isUp = p.c >= p.o;
-        const color = isUp ? "var(--up)" : "var(--down)";
+        const color = isUp ? "var(--candle-up)" : "var(--candle-down)";
         const opacity = i < clampedCore ? 0.32 : 1;
         const top = yOf(Math.max(p.o, p.c));
         const bottom = yOf(Math.min(p.o, p.c));
