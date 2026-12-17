@@ -102,8 +102,8 @@ test("KRX종가를 누르면 시가·고가·저가와 함께 등락률로 바�
   fireEvent.click(infoSlotEl("KRX종가")!);
   await waitFor(() => expect(infoSlotEl("종가 등락")).toBeTruthy());
   expect(infoSlotEl("종가 등락")?.textContent).toContain("+");
-  for (const label of ["시가 등락", "고가 등락", "저가 등락"]) expect(infoSlotEl(label)).toBeTruthy();
-  fireEvent.click(infoSlotEl("시가 등락")!);
+  for (const label of ["시가", "고가", "저가"]) expect(infoSlotEl(label)?.hasAttribute("data-flipped")).toBe(true);
+  fireEvent.click(infoSlotEl("시가")!);
   await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("171,700"));
   expect(env.krxCloseCalls()).toBe(1);
   expect(env.barsCalls()).toBe(0);

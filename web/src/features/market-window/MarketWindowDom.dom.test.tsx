@@ -40,8 +40,8 @@ test("정보란 칸 클릭·Enter·Space 뒤집기, 종목 탭 왕복 유지 및
   expect(openSlot.textContent).toContain("69,900");
   fireEvent.click(openSlot);
   const openRate = await waitFor(() => {
-    const el = infoSlotEl("시가 등락");
-    expect(el).toBeTruthy();
+    const el = infoSlotEl("시가");
+    expect(el?.hasAttribute("data-flipped")).toBe(true);
     return el!;
   });
   expect(openRate.textContent).toContain("−0.14%");
@@ -59,10 +59,10 @@ test("정보란 칸 클릭·Enter·Space 뒤집기, 종목 탭 왕복 유지 및
   expect(document.activeElement).toBe(stockTab);
 
   fireEvent.click(screen.getByRole("tab", { name: "시세" }));
-  expect(infoSlotEl("시가 등락")?.textContent).toContain("−0.14%");
+  expect(infoSlotEl("시가")?.textContent).toContain("−0.14%");
 
-  fireEvent.click(infoSlotEl("시가 등락")!);
-  await waitFor(() => expect(infoSlotEl("시가")).toBeTruthy());
+  fireEvent.click(infoSlotEl("시가")!);
+  await waitFor(() => expect(infoSlotEl("시가")?.textContent).toContain("69,900"));
 
   fireEvent.click(infoSlotEl("거래량")!);
   expect(infoSlotEl("동시간비")?.textContent).toContain("-");

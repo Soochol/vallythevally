@@ -17,11 +17,8 @@ const sameLines = (a: readonly InfoLine[], b: readonly InfoLine[]): boolean =>
 
 const SHORT_INFO_LABEL: Readonly<Record<string, string>> = {
   시가: "시",
-  "시가 등락": "시",
   고가: "고",
-  "고가 등락": "고",
   저가: "저",
-  "저가 등락": "저",
   기준가: "기",
   평균가: "평",
   거래량: "량",

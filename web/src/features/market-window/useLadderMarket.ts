@@ -167,7 +167,8 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const footerStrip = useMemo(() => footerTotals(footerView, resolved.totals, afterHoursTotals), [footerView, resolved.totals, afterHoursTotals]);
   const footer = useMemo<LadderFooterModel>(() => ({ view: footerView, totals: footerStrip, toggle: toggleTotals }), [footerView, footerStrip, toggleTotals]);
 
-  const pricesWithheld = replay.kind === "live" && (awaitingOpening || (isKrxOnly(code, symbolInfo) && isBeforeRegularOpen(nowSeconds, closedToday)));
+  const ladderWithheld = replay.kind === "live" && awaitingOpening;
+  const pricesWithheld = ladderWithheld || (replay.kind === "live" && isKrxOnly(code, symbolInfo) && isBeforeRegularOpen(nowSeconds, closedToday));
   const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
   const krxClose = useKrxClose(code, summary?.t ?? null, nowSeconds, windowVisible && replay.kind === "live");
   const info = quoteInfoItems(
@@ -187,7 +188,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     replay,
     symbolInfo,
     info,
-    limitRowBounds: limitsUsable ? resolved.bounds : NO_LIMIT_ROW_BOUNDS,
+    limitRowBounds: limitsUsable && !ladderWithheld ? resolved.bounds : NO_LIMIT_ROW_BOUNDS,
     closingNote,
     feedClosed,
     footer,
