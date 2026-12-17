@@ -5,13 +5,11 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { WATCH_SYMBOLS_PER_KEY, watchlistCapToast } from "../../vault-client/directFeedCopy";
-import { putSymbolWithToast, putSymbolInNewMemo } from "./groupActions";
+import { putSymbolWithToast } from "./groupActions";
 import {
   applyWatchPackToList,
-  createWatchGroupWithSymbol,
   removeSymbolFromAllWatchlists,
   removeSymbolFromWatchlist,
-  toggleWatchGroup,
   toggleWatchList,
 } from "./membershipActions";
 import { THEME_WATCH_PACKS } from "../../lib/watchPacks";
@@ -34,35 +32,8 @@ beforeEach(() => {
   useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
 });
 
-test("그룹 토글은 스토어 상태로 추가·중복 유지·마지막 소속 해제 시 목록 제거를 처리하고 no-op이면 알리지 않는다", () => {
-  useWatchlistStore.getState().load([{
-    id: FIRST_WATCHLIST_ID,
-    name: "기본",
-    symbols: ["005930"],
-    groups: [
-      { id: "g1", name: "반도체", symbols: ["005930"] },
-      { id: "g2", name: "AI", symbols: [] },
-    ],
-  }]);
-  toggleWatchGroup(FIRST_WATCHLIST_ID, "missing", "005930", "삼성전자");
-  expect(useSelectionStore.getState().toast).toBeNull();
-
-  toggleWatchGroup(FIRST_WATCHLIST_ID, "g2", "005930", "삼성전자");
-  expect(useWatchlistStore.getState().lists[0]?.groups.map((g) => g.symbols)).toEqual([["005930"], ["005930"]]);
-  expect(useSelectionStore.getState().toast?.text).toBe("삼성전자 · AI에 넣었습니다");
-
-  toggleWatchGroup(FIRST_WATCHLIST_ID, "g1", "005930", "삼성전자");
-  expect(useSelectionStore.getState().toast?.text).toBe("반도체에서 뺐습니다: 삼성전자");
-
-  toggleWatchGroup(FIRST_WATCHLIST_ID, "g2", "005930", "삼성전자");
-  expect(useSelectionStore.getState().toast?.text).toBe("관심종목에서 뺐습니다: 삼성전자");
-  expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual([]);
-});
-
-test("새 그룹 추가·완전 제거·스타터 팩 적용이 목록을 갱신한다", () => {
-  expect(createWatchGroupWithSymbol(FIRST_WATCHLIST_ID, "주도주", "005930", "삼성전자")).toBe(true);
-  expect(useWatchlistStore.getState().lists[0]?.groups[1]).toMatchObject({ name: "주도주", symbols: ["005930"] });
-
+test("완전 제거와 스타터 팩 적용이 목록을 갱신한다", () => {
+  toggleWatchList(FIRST_WATCHLIST_ID, "005930", "삼성전자");
   removeSymbolFromWatchlist(FIRST_WATCHLIST_ID, "005930", "삼성전자");
   expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual([]);
   expect(useWatchlistStore.getState().lists[0]?.groups.every((g) => g.symbols.length === 0)).toBe(true);
@@ -87,16 +58,10 @@ test("키 사용자 한도에 걸리면 단건·묶음 추가가 중립 안내 �
     ],
   }]);
 
-  toggleWatchGroup(FIRST_WATCHLIST_ID, FIRST_WATCH_GROUP_ID, "900001", "한도종목");
+  toggleWatchList(FIRST_WATCHLIST_ID, "900001", "한도종목");
   expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(WATCH_SYMBOLS_PER_KEY);
 
-  toggleWatchGroup(FIRST_WATCHLIST_ID, FIRST_WATCH_GROUP_ID, "900004", "테스트종목");
-  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(WATCH_SYMBOLS_PER_KEY));
-
-  toggleWatchGroup(FIRST_WATCHLIST_ID, "g2", baseCodes[0]!, "기존종목");
-  expect(useSelectionStore.getState().toast?.text).toBe("기존종목 · 보조에 넣었습니다");
-
-  expect(createWatchGroupWithSymbol(FIRST_WATCHLIST_ID, "신규그룹", "900004", "테스트종목")).toBe(false);
+  toggleWatchList(FIRST_WATCHLIST_ID, "900004", "테스트종목");
   expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(WATCH_SYMBOLS_PER_KEY));
 
   const semi = THEME_WATCH_PACKS[0]!;
@@ -105,9 +70,6 @@ test("키 사용자 한도에 걸리면 단건·묶음 추가가 중립 안내 �
 
   const list = useWatchlistStore.getState().lists[0]!;
   expect(putSymbolWithToast(list, { code: "900004", name: "테스트종목" }, FIRST_WATCH_GROUP_ID)).toBe("limit");
-  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(WATCH_SYMBOLS_PER_KEY));
-
-  expect(putSymbolInNewMemo(list, { code: "900004", name: "테스트종목" })).toBeNull();
   expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(WATCH_SYMBOLS_PER_KEY));
 });
 

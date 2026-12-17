@@ -1,5 +1,5 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { defaultPutGroup, removeSymbol, WATCHLIST_TITLE } from "../../lib/watchlist";
+import { defaultPutGroup, removeSymbol } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast, watchlistPartialAddToast } from "../../vault-client/directFeedCopy";
@@ -43,47 +43,6 @@ export function removeSymbolFromAllWatchlists(code: SymbolCode, symbolName: stri
   });
   const undo = removalUndo(removal);
   if (undo) useSelectionStore.getState().showToast(`관심종목에서 뺐습니다: ${symbolName}`, undo);
-}
-
-export function toggleWatchGroup(listId: string, groupId: string, code: SymbolCode, symbolName: string) {
-  const store = useWatchlistStore.getState();
-  const list = store.lists.find((l) => l.id === listId);
-  const group = list?.groups.find((g) => g.id === groupId);
-  if (!list || !group) return;
-  const selection = useSelectionStore.getState();
-  if (group.symbols.includes(code)) {
-    const undo = removalUndo(store.removeRowWithUndo(listId, { code, groupId }));
-    if (!undo) return;
-    const updated = useWatchlistStore.getState().lists.find((l) => l.id === listId);
-    const stillInGroup = updated?.groups.some((g) => g.symbols.includes(code)) ?? false;
-    selection.showToast(
-      stillInGroup ? `${group.name || "이 자리"}에서 뺐습니다: ${symbolName}` : `관심종목에서 뺐습니다: ${symbolName}`,
-      undo,
-    );
-    return;
-  }
-  const { outcome, undo, cap } = store.put(listId, code, groupId);
-  if (outcome === "limit" && cap !== null) {
-    selection.showToast(watchlistCapToast(cap));
-    return;
-  }
-  if (outcome === "added" || outcome === "joined") {
-    setCollapsed(groupId, false);
-    const targetName = group.name || WATCHLIST_TITLE;
-    selection.showToast(`${symbolName} · ${targetName}에 넣었습니다`, removalUndo(undo) ?? undefined);
-  }
-}
-
-export function createWatchGroupWithSymbol(listId: string, groupName: string, code: SymbolCode, symbolName: string): boolean {
-  const id = crypto.randomUUID();
-  const { created, blocked, cap, undo } = useWatchlistStore.getState().createGroupWithSymbols(listId, id, groupName, [code]);
-  if (!created) {
-    if (blocked > 0 && cap !== null) useSelectionStore.getState().showToast(watchlistCapToast(cap));
-    return false;
-  }
-  setCollapsed(id, false);
-  useSelectionStore.getState().showToast(`${symbolName} · '${groupName}'에 넣었습니다`, removalUndo(undo) ?? undefined);
-  return true;
 }
 
 export function removeSymbolFromWatchlist(listId: string, code: SymbolCode, symbolName: string): boolean {
