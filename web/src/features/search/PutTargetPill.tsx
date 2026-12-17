@@ -3,9 +3,7 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import {
   createList,
   defaultPutGroup,
-  MAX_WATCHLIST_NAME,
-  MAX_WATCHLISTS,
-  validateWatchlistName,
+  newWatchlistOffer,
 } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlists, useWatchlistStore } from "../../stores/watchlist";
@@ -28,15 +26,7 @@ export function PutTargetPill({ list, above, pillRef, onType, onBack }: { list: 
   const name = typed.trim();
   const needle = name.toLocaleLowerCase();
   const shown = (label: string) => label.toLocaleLowerCase().includes(needle);
-  const validation = validateWatchlistName(lists, name);
-  const offersNewList = name !== "" && (validation.ok || validation.reason === "too_long");
-  const problem = offersNewList
-    ? lists.length >= MAX_WATCHLISTS
-      ? `목록은 ${MAX_WATCHLISTS}개까지입니다`
-      : !validation.ok && validation.reason === "too_long"
-        ? `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`
-        : null
-    : null;
+  const offer = newWatchlistOffer(lists, name);
   const radioItems = lists.filter((candidate) => shown(candidate.name)).map((candidate): MenuItem => ({
     kind: "radio",
     label: candidate.name,
@@ -47,19 +37,19 @@ export function PutTargetPill({ list, above, pillRef, onType, onBack }: { list: 
   }));
   const items: MenuItem[] = [
     ...radioItems,
-    ...(offersNewList ? [
+    ...(offer !== null ? [
       ...(radioItems.length > 0 ? [{ kind: "separator" } satisfies MenuItem] : []),
       {
         kind: "action",
         icon: <PlusIcon />,
         label: `'${name}' 목록 만들고 넣을 곳으로`,
-        disabled: problem !== null,
-        hint: problem ?? undefined,
+        disabled: !offer.ok,
+        hint: offer.ok ? undefined : offer.problem,
         onSelect: () => {
-          if (!validation.ok) return;
+          if (!offer.ok) return;
           const listId = crypto.randomUUID();
           const firstGroupId = crypto.randomUUID();
-          const removal = useWatchlistStore.getState().editListsWithUndo((current) => createList(current, listId, validation.name, firstGroupId));
+          const removal = useWatchlistStore.getState().editListsWithUndo((current) => createList(current, listId, offer.name, firstGroupId));
           if (removal !== null) {
             useSelectionStore.getState().setPutTarget({ listId, groupId: firstGroupId });
           }

@@ -137,7 +137,7 @@ test.describe("장전 동시호가 08:30 HTTP 백필 및 새로고침 복원", (
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
 
     await expect(page.getByTestId("order-auction-top")).toBeVisible();
-    await expect(page.getByTestId("order-auction-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(2);
+    await expect(page.getByTestId("order-auction-sparkline").locator("rect.xh-bar")).toHaveCount(2);
     await expect(page.getByTestId("order-auction-expected-latest")).toContainText("70,600");
 
     const sub1 = await latestBookSub(scenario, SAMSUNG);
@@ -149,7 +149,7 @@ test.describe("장전 동시호가 08:30 HTTP 백필 및 새로고침 복원", (
       book: liveBook(70_000, tailPoint.t, { price: tailPoint.price, qty: tailPoint.qty }),
     });
 
-    await expect(page.getByTestId("order-auction-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(3);
+    await expect(page.getByTestId("order-auction-sparkline").locator("rect.xh-bar")).toHaveCount(3);
     await expect(page.getByTestId("order-auction-expected-latest")).toContainText("71,100");
 
     await page.reload();
@@ -157,7 +157,7 @@ test.describe("장전 동시호가 08:30 HTTP 백필 및 새로고침 복원", (
     await activateWindow(page, "호가주문");
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
     await expect(page.getByTestId("order-auction-top")).toBeVisible();
-    await expect(page.getByTestId("order-auction-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(3);
+    await expect(page.getByTestId("order-auction-sparkline").locator("rect.xh-bar")).toHaveCount(3);
     await expect(page.getByTestId("order-auction-expected-latest")).toContainText("71,100");
   });
 });
@@ -222,7 +222,7 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", HYNIX);
 
     await expect(page.getByTestId("order-vi-top")).toBeVisible();
-    await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(2);
+    await expect(page.getByTestId("order-vi-sparkline").locator("rect.xh-bar")).toHaveCount(2);
     await expect(page.getByTestId("order-vi-expected-latest")).toContainText("221,500");
 
     await switchSymbol(page, SAMSUNG);
@@ -235,7 +235,7 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
     await activateWindow(page, "호가주문");
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", HYNIX);
     await expect(page.getByTestId("order-vi-top")).toBeVisible();
-    await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(3);
+    await expect(page.getByTestId("order-vi-sparkline").locator("rect.xh-bar")).toHaveCount(3);
     await expect(page.getByTestId("order-vi-expected-latest")).toContainText("223,000");
   });
 

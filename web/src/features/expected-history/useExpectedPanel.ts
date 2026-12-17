@@ -17,7 +17,6 @@ export interface ExpectedHeaderPanelControl {
   readonly expanded: boolean;
   readonly docked: boolean;
   readonly usesMiniCard: boolean;
-  readonly hideTrapBadge: boolean;
   readonly onToggle: () => void;
 }
 
@@ -100,7 +99,7 @@ export function useExpectedPanel({
     enabled: activeSession !== null,
   });
 
-  const { collapsed: isCollapsed, setCollapsed, toggleCollapsed } = useSessionCollapseMemory(
+  const { collapsed: isCollapsed, toggleCollapsed } = useSessionCollapseMemory(
     windowId,
     sessionKey,
   );
@@ -145,13 +144,9 @@ export function useExpectedPanel({
   }, [foldToChip]);
 
   const onClosePanel = useCallback(() => {
-    if (activeSession !== null) {
-      if (dockAvailable) setCollapsed(true);
-      else setMiniOpenKey(null);
-      return;
-    }
+    setMiniOpenKey(null);
     setEndedMiniKey(null);
-  }, [activeSession, dockAvailable, setCollapsed]);
+  }, []);
 
   let view: ExpectedPanelView;
   if (activeSession !== null) {
@@ -179,7 +174,6 @@ export function useExpectedPanel({
       expanded,
       docked,
       usesMiniCard: dock === null,
-      hideTrapBadge: docked,
       onToggle,
     },
     endedControl: {

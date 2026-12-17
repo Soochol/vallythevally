@@ -4,10 +4,8 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import {
   allWatchlistSymbols,
   createList,
-  MAX_WATCHLIST_NAME,
-  MAX_WATCHLISTS,
+  newWatchlistOffer,
   putSymbol,
-  validateWatchlistName,
 } from "../../lib/watchlist";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
@@ -75,23 +73,15 @@ export function WatchGroupPickerMenu({
   const matchedLists = lists.filter((list) => list.name.toLocaleLowerCase().includes(needle));
   const membershipCount = lists.filter((list) => list.symbols.includes(code)).length;
   const inAnyList = membershipCount > 0;
-  const validation = validateWatchlistName(lists, trimmed);
-  const offersNewList = trimmed !== "" && (validation.ok || validation.reason === "too_long");
-  const problem = offersNewList
-    ? lists.length >= MAX_WATCHLISTS
-      ? `목록은 ${MAX_WATCHLISTS}개까지입니다`
-      : !validation.ok && validation.reason === "too_long"
-        ? `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`
-        : null
-    : null;
+  const offer = newWatchlistOffer(lists, trimmed);
 
   const createAndAdd = () => {
-    if (problem !== null || !validation.ok) return;
+    if (offer === null || !offer.ok) return;
     const listId = crypto.randomUUID();
     const firstGroupId = crypto.randomUUID();
     let limitHit = false;
     const removal = useWatchlistStore.getState().editListsWithUndo((current) => {
-      const created = createList(current, listId, validation.name, firstGroupId);
+      const created = createList(current, listId, offer.name, firstGroupId);
       if (created === null) return null;
       const target = created.at(-1)!;
       const added = putSymbol(target, code, firstGroupId, null, cap, cap === null ? undefined : allWatchlistSymbols(current));
@@ -108,7 +98,7 @@ export function WatchGroupPickerMenu({
       return;
     }
     if (removal !== null) {
-      selection.showToast(`${name} · '${validation.name}'에 넣었습니다`, removalUndo(removal) ?? undefined);
+      selection.showToast(`${name} · '${offer.name}'에 넣었습니다`, removalUndo(removal) ?? undefined);
       setTyped("");
     }
   };
@@ -126,14 +116,14 @@ export function WatchGroupPickerMenu({
         onSelect: () => toggleWatchList(list.id, code, name),
       };
     }),
-    ...(offersNewList ? [
+    ...(offer !== null ? [
       { kind: "separator" } satisfies MenuItem,
       {
         kind: "action",
         icon: <PlusIcon />,
         label: `'${trimmed}' 목록 만들고 넣기`,
-        disabled: problem !== null,
-        hint: problem ?? undefined,
+        disabled: !offer.ok,
+        hint: offer.ok ? undefined : offer.problem,
         keepOpen: true,
         onSelect: createAndAdd,
       } satisfies MenuItem,

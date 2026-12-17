@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { cellOfList } from "../../layout/windows/watchGrid";
 import { listById } from "../../stores/watchlist";
-import { MAX_WATCHLIST_NAME, MAX_WATCHLISTS, validateWatchlistName } from "../../lib/watchlist";
+import { MAX_WATCHLIST_NAME, MAX_WATCHLISTS, validateWatchlistName, watchlistNameError } from "../../lib/watchlist";
 import { ChevronIcon, PenIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { Menu, type MenuItem } from "../menu/Menu";
@@ -22,44 +22,37 @@ type PickerMode =
 
 const CLOSED: PickerMode = { kind: "closed" };
 
-function nameErrorText(reason: "empty" | "too_long" | "duplicate" | "limit" | "missing"): string {
-  switch (reason) {
-    case "empty":
-      return "목록 이름을 입력하세요";
-    case "too_long":
-      return `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`;
-    case "duplicate":
-      return "같은 이름의 목록이 이미 있습니다";
-    case "limit":
-      return `목록은 최대 ${MAX_WATCHLISTS}개까지입니다`;
-    case "missing":
-      return "목록을 찾을 수 없습니다";
-  }
+export interface WatchListPickerHandle {
+  openCreate(): void;
 }
 
 interface WatchListPickerProps {
+  readonly register?: (cell: number, handle: WatchListPickerHandle | null) => void;
   readonly windowId: WindowId;
   readonly cellIndex: number;
   readonly lists: readonly Watchlist[];
   readonly slots: readonly (string | null)[];
   readonly inWindowHead?: boolean;
-  readonly createToken?: number;
 }
 
-export function WatchListPicker({ windowId, cellIndex, lists, slots, inWindowHead = false, createToken = 0 }: WatchListPickerProps) {
+export function WatchListPicker({ register, windowId, cellIndex, lists, slots, inWindowHead = false }: WatchListPickerProps) {
   const [mode, setMode] = useState<PickerMode>(CLOSED);
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
-  const lastCreateToken = useRef(createToken);
+  const atLimit = lists.length >= MAX_WATCHLISTS;
+  const atLimitRef = useRef(atLimit);
+  atLimitRef.current = atLimit;
 
-  useEffect(() => {
-    if (createToken === lastCreateToken.current) return;
-    lastCreateToken.current = createToken;
-    if (createToken > 0 && lists.length < MAX_WATCHLISTS) {
-      setMode({ kind: "name", target: { kind: "create" }, value: "", error: null });
-    }
-  }, [createToken, lists.length]);
+  useLayoutEffect(() => {
+    if (register === undefined) return;
+    register(cellIndex, {
+      openCreate: () => {
+        if (!atLimitRef.current) setMode({ kind: "name", target: { kind: "create" }, value: "", error: null });
+      },
+    });
+    return () => register(cellIndex, null);
+  }, [register, cellIndex]);
 
   useEffect(() => {
     if (mode.kind !== "name") return;
@@ -71,7 +64,6 @@ export function WatchListPicker({ windowId, cellIndex, lists, slots, inWindowHea
   const currentId = slots[cellIndex] ?? null;
   const currentList = currentId === null ? null : (listById(lists, currentId) ?? null);
   const knownIds = lists.map((list) => list.id);
-  const atLimit = lists.length >= MAX_WATCHLISTS;
   const open = mode.kind !== "closed";
   const label = currentList === null ? "목록 고르기" : currentList.name;
 
@@ -85,7 +77,7 @@ export function WatchListPicker({ windowId, cellIndex, lists, slots, inWindowHea
     const excludeId = mode.target.kind === "rename" ? mode.target.id : undefined;
     const checked = validateWatchlistName(lists, mode.value, excludeId);
     if (!checked.ok) {
-      setMode({ ...mode, error: nameErrorText(checked.reason) });
+      setMode({ ...mode, error: watchlistNameError(checked.reason) });
       input.current?.focus({ preventScroll: true });
       return;
     }
@@ -93,7 +85,7 @@ export function WatchListPicker({ windowId, cellIndex, lists, slots, inWindowHea
       ? createWatchlistInCell(windowId, cellIndex, checked.name)
       : renameWatchlist(mode.target.id, checked.name);
     if (!result.ok) {
-      setMode({ ...mode, error: nameErrorText(result.reason) });
+      setMode({ ...mode, error: watchlistNameError(result.reason) });
       input.current?.focus({ preventScroll: true });
       return;
     }

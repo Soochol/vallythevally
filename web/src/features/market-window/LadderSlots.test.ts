@@ -8,7 +8,7 @@ import { tradeHistoryPath } from "../trades/useTradeTape";
 import { infoSlot, replayTradeSlot, tradeSlot } from "./LadderSlots";
 import { buildLadder } from "./ladder";
 import { PriceLadder, priceTone } from "./PriceLadder";
-import { expectedInfoItems, placeInfoItems, quoteInfoItems } from "./quoteInfo";
+import { placeInfoItems, quoteInfoItems } from "./quoteInfo";
 import { scrollAction, tradeRows } from "./recentTrades";
 
 const trade = (price: number, side: TradeRow["side"], key = `l${price}`): TradeRow => ({ kind: "trade", key, origin: "live", secondOfDay: 0, price, quantity: 12, side, venue: "krx", receivedAt: 0 });
@@ -79,12 +79,10 @@ test("정보란은 바꿀 수 있는 줄만 button으로 그리고 data-flipped�
     summary: { open: 70_100, high: 71_000, low: 69_000, volume: 1_234_567, tradeValueWon: 86_790_000_000 },
     fundamentals: { upperLimit: 91_000, lowerLimit: 49_000, marketCap: 82_400_000_000, listedShares: 50_000_000 },
   };
-  const flipped = new Set(["open", "expectedPrice", "cap"] as const);
-  const page0 = placeInfoItems(rows, quoteInfoItems(0, input, flipped), expectedInfoItems({ price: 71_800, qty: 300 }, 70_000, flipped));
+  const flipped = new Set(["open", "cap"] as const);
+  const page0 = placeInfoItems(rows, quoteInfoItems(0, input, flipped));
   const html0 = renderToStaticMarkup(infoSlot(page0, { page: 0, select: noop, flipped, toggle: noop, totalsChoice: null, chooseTotals: noop })(10) as never);
   expect(html0).toContain('<button type="button" class="mw-card-row" data-testid="ladder-info" data-label="시가" data-flipped=""');
-  expect(html0).toContain('<button type="button" class="mw-card-row" data-testid="ladder-info" data-label="예상 등락" data-flipped=""');
-  expect(html0).toContain('<div class="mw-card-row" data-testid="ladder-info" data-label="예상체결량" data-warn="" title="예상체결량 300">');
   const html1 = renderToStaticMarkup(infoSlot(quoteInfoItems(1, input, flipped), { page: 1, select: noop, flipped, toggle: noop, totalsChoice: null, chooseTotals: noop })(10) as never);
   expect(html1).toContain('<button type="button" class="mw-card-row" data-testid="ladder-info" data-label="상장주식" data-flipped=""');
 });
@@ -98,12 +96,10 @@ test("정보란과 체결강도는 좁은 폭용 짧은 라벨을 data-short로 
     fundamentals: { upperLimit: 91_000, lowerLimit: 49_000, marketCap: 82_400_000_000, listedShares: 50_000_000 },
     vi: { up: 77_000, down: 63_000, triggered: null },
   };
-  const page0 = placeInfoItems(rows, quoteInfoItems(0, input), expectedInfoItems({ price: 71_800, qty: 300 }, 70_000));
+  const page0 = placeInfoItems(rows, quoteInfoItems(0, input));
   const html0 = renderToStaticMarkup(infoSlot(page0, { page: 0, select: noop, flipped: new Set(), toggle: noop, totalsChoice: null, chooseTotals: noop })(10) as never);
   expect(html0).toContain('<span data-short="시"><i>시가</i></span>');
   expect(html0).toContain('<span data-short="대금"><i>거래대금</i></span>');
-  expect(html0).toContain('<span data-short="예상"><i>예상체결가</i></span>');
-  expect(html0).toContain('<span data-short="예량"><i>예상체결량</i></span>');
   const html1 = renderToStaticMarkup(infoSlot(quoteInfoItems(1, input), { page: 1, select: noop, flipped: new Set(), toggle: noop, totalsChoice: null, chooseTotals: noop })(10) as never);
   expect(html1).toContain('<span data-short="상한"><i>상한가</i></span>');
   expect(html1).toContain('<span data-short="+VI"><i>상승VI</i></span>');

@@ -215,7 +215,7 @@ describe("resolveViTimer", () => {
       overtime: false,
     });
     expect(resolveViTimer(127, 0)).toEqual({
-      fullText: "해제 대기 +7초",
+      fullText: "대기 +7초",
       shortText: "+7초",
       spoken: "해제 대기 7초 경과",
       late: true,

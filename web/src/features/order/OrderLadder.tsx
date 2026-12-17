@@ -580,7 +580,6 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
             <ExpectedDockedPanel
               view={expectedPanel.view}
               previousClose={previousClose}
-              onClose={expectedPanel.onClosePanel}
             />
           </div>
         )}

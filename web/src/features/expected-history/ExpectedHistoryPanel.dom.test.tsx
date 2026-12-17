@@ -4,9 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeCallAuction } from "../../stores/expectedHistory";
 import { expectedHistoryStore } from "../../stores/realtime";
-import { useViSession } from "../../stores/viSession";
-import { applyDensity } from "../../persist/density";
-import { resetDensityCssCache } from "../../styles/cssDensity";
+import { useViSession, type ViViewState } from "../../stores/viSession";
 import { installDomShims } from "../../test/domSetup";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ViState } from "../../api/generated/ViState";
@@ -14,8 +12,9 @@ import { DialogFrame } from "../../ui/DialogParts";
 import type { LadderRow } from "../market-window/ladder";
 import { resolveLadderMarket } from "../market-window/ladderMarket";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
-import { ExpectedChart, ExpectedInlineSpark } from "./ExpectedChart";
-import { ExpectedHistoryPanel } from "./ExpectedHistoryPanel";
+import type { DockPlacement } from "./emptyRowDock";
+import { ExpectedChart } from "./ExpectedChart";
+import { DockedExpectedPanel, EndedExpectedPanel, FloatingExpectedPanel } from "./ExpectedHistoryPanel";
 import { ExpectedMiniPanelAnchor } from "./ExpectedPanelView";
 import {
   type ActiveAuctionSession,
@@ -63,126 +62,102 @@ function sampleViSession(): ActiveViSession {
   };
 }
 
-describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
-  it("차트와 스파크라인 막대 높이는 대금이 아니라 예상체결량(주)에 비례한다", () => {
-    const session = sampleViSession();
+const DETAIL_DOCK: DockPlacement = {
+  position: "top",
+  startRow: 0,
+  rowCount: 7,
+  topPx: 4,
+  leftPx: 0,
+  heightPx: 168,
+  widthPx: 320,
+  showDetails: true,
+};
+
+const COMPACT_DOCK: DockPlacement = { ...DETAIL_DOCK, rowCount: 3, heightPx: 72, widthPx: 260, showDetails: false };
+
+describe("ExpectedChart 및 예상체결 패널", () => {
+  it("거래량 막대 높이는 대금이 아니라 예상체결량(주)에 비례하고 마지막 막대만 지금으로 표시한다", () => {
     const { container } = render(
-      <>
-        <ExpectedChart
-          session={session}
-          previousClose={70_000}
-          widthPx={300}
-          heightPx={120}
-          showAxis
-          testId="chart-svg"
-        />
-        <ExpectedInlineSpark
-          series={session.expectedSeries}
-          direction="up"
-          width={72}
-          height={18}
-          className="od-vi-spark"
-          testId="spark-svg"
-        />
-      </>,
+      <ExpectedChart session={sampleViSession()} previousClose={70_000} widthPx={300} heightPx={120} />,
     );
+    const bars = [...container.querySelectorAll("rect.xh-bar")];
+    expect(bars).toHaveLength(2);
+    expect(Number(bars[0]!.getAttribute("height")) / Number(bars[1]!.getAttribute("height"))).toBeCloseTo(2, 1);
+    expect(bars.map((bar) => bar.hasAttribute("data-now"))).toEqual([false, true]);
+  });
 
-    const chartBars = [...container.querySelectorAll('[data-testid="chart-svg"] rect.od-vi-spark-bar')];
-    expect(chartBars).toHaveLength(2);
-    const chartH0 = Number(chartBars[0]!.getAttribute("height"));
-    const chartH1 = Number(chartBars[1]!.getAttribute("height"));
-    expect(chartH0).toBeGreaterThan(chartH1);
-    expect(chartH0 / chartH1).toBeCloseTo(2, 1);
+  it("기준선은 하나만 두고 VI는 발동가, 동시호가는 전일 종가를 가격과 함께 적는다", () => {
+    const start = sampleViSession().startedAt!;
+    const near: ActiveViSession = { ...sampleViSession(), expectedSeries: [{ t: start + 10, price: 77_300, qty: 100 }] };
+    const { rerender } = render(<ExpectedChart session={near} previousClose={77_100} widthPx={300} heightPx={120} />);
+    expect(screen.getByTestId("expected-reference").textContent).toBe("발동 77,000");
 
-    const sparkBars = [...container.querySelectorAll('[data-testid="spark-svg"] rect.od-vi-spark-bar')];
-    expect(sparkBars).toHaveLength(2);
-    const sparkH0 = Number(sparkBars[0]!.getAttribute("height"));
-    const sparkH1 = Number(sparkBars[1]!.getAttribute("height"));
-    expect(sparkH0).toBeGreaterThan(sparkH1);
-    expect(sparkH0 / sparkH1).toBeCloseTo(2, 1);
+    const auction: ActiveAuctionSession = {
+      kind: "auction",
+      sessionKey: "auction:005930:1:opening",
+      auctionKind: "opening",
+      market: "krx",
+      tone: "warning",
+      badgeFull: "장전동시",
+      badgeShort: "장전",
+      fullLabel: "장전 동시호가 · KRX",
+      startSecond: 8 * 3600 + 30 * 60,
+      endSecond: 9 * 3600,
+      remainingSec: 600,
+      durationSec: 1800,
+      expectedSeries: [{ t: Math.floor(Date.parse("2026-11-18T08:50:00+09:00") / 1000), price: 77_300, qty: 100 }],
+      outcomeLabel: "시가",
+    };
+    rerender(<ExpectedChart session={auction} previousClose={77_100} widthPx={300} heightPx={120} />);
+    expect(screen.getByTestId("expected-reference").textContent).toBe("전일 77,100");
+  });
+
+  it("예상가가 전일보다 오르면 up, 내리면 down 색으로 그린다", () => {
+    const session = sampleViSession();
+    const { container, rerender } = render(<ExpectedChart session={session} previousClose={70_000} widthPx={300} heightPx={120} />);
+    const tone = () => container.querySelector("svg.xh-chart-svg")!.getAttribute("data-tone");
+    expect(tone()).toBe("up");
+    rerender(<ExpectedChart session={session} previousClose={120_000} widthPx={300} heightPx={120} />);
+    expect(tone()).toBe("down");
   });
 
   it("빈 예상체결 차트는 진행 중이면 대기 문구를, 종료 후에는 이 날은 자료가 없습니다를 보인다", () => {
     const emptySession = { ...sampleViSession(), expectedSeries: [] };
     const { rerender } = render(
-      <ExpectedChart
-        session={emptySession}
-        previousClose={70_000}
-        widthPx={248}
-        heightPx={56}
-        showAxis={false}
-        ended={false}
-        testId="empty-chart"
-      />,
+      <ExpectedChart session={emptySession} previousClose={70_000} widthPx={248} heightPx={56} testId="empty-chart" />,
     );
     expect(screen.getByTestId("empty-chart").textContent).toBe("대기 · 첫 예상체결을 기다리는 중");
 
-    rerender(
-      <ExpectedChart
-        session={emptySession}
-        previousClose={70_000}
-        widthPx={248}
-        heightPx={56}
-        showAxis={false}
-        ended
-        testId="empty-chart"
-      />,
-    );
+    rerender(<ExpectedChart session={emptySession} previousClose={70_000} widthPx={248} heightPx={56} ended testId="empty-chart" />);
     expect(screen.getByTestId("empty-chart").textContent).toBe("이 날은 자료가 없습니다");
   });
 
-  it("도킹 패널은 region 역할과 aria-live off를 가지며 바깥 클릭을 가로채지 않는다", () => {
-    const onClose = vi.fn();
+  it("도킹 패널은 region 역할과 aria-live off를 가지며 예상가·등락률·수량만 적고 바깥 클릭을 가로채지 않는다", () => {
     const onOutsideClick = vi.fn();
-    const session = sampleViSession();
     render(
       <div>
         <button type="button" onClick={onOutsideClick}>주문 칸</button>
-        <ExpectedHistoryPanel
-          mode="docked"
-          session={session}
-          previousClose={70_000}
-          dock={{
-            position: "top",
-            startRow: 0,
-            rowCount: 7,
-            topPx: 4,
-            leftPx: 0,
-            heightPx: 168,
-            widthPx: 320,
-            showDetails: true,
-          }}
-          sparkTestId="order-vi-sparkline"
-          onClose={onClose}
-        />
+        <DockedExpectedPanel session={sampleViSession()} previousClose={80_000} dock={DETAIL_DOCK} />
       </div>,
     );
 
     const panel = screen.getByRole("region", { name: "예상체결 추이" });
     expect(panel.getAttribute("aria-live")).toBe("off");
     expect(panel.getAttribute("data-mode")).toBe("docked");
+    expect(screen.getByTestId("order-vi-expected-latest").textContent).toBe("100,000+25.00%500주");
+    expect(panel.querySelector("button")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "주문 칸" }));
     expect(onOutsideClick).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByTestId("expected-panel-collapse"));
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("비모달 미니 카드도 바깥 클릭을 소비하지 않고 Esc로 닫힌다", () => {
+  it("떠 있는 패널도 바깥 클릭을 소비하지 않고 Esc로 닫힌다", () => {
     const onClose = vi.fn();
     const onOutsideClick = vi.fn();
-    const session = sampleViSession();
     render(
       <div>
         <button type="button" onClick={onOutsideClick}>주문 칸</button>
-        <ExpectedHistoryPanel
-          mode="mini"
-          session={session}
-          previousClose={70_000}
-          onClose={onClose}
-        />
+        <FloatingExpectedPanel session={sampleViSession()} previousClose={70_000} onClose={onClose} />
       </div>,
     );
 
@@ -195,88 +170,19 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("도킹 패널은 showTrapInPanel이 켜지면 VI 함정 경보를 role alert로 표시한다", () => {
-    const session: ActiveViSession = {
-      ...sampleViSession(),
-      elapsedSec: 112,
-      remainingSec: 8,
-      trapAlert: { reason: "price_drop", changePct: -1.2, detectedAt: 100 },
-    };
-    render(
-      <ExpectedHistoryPanel
-        mode="docked"
-        session={session}
-        previousClose={70_000}
-        dock={{
-          position: "top",
-          startRow: 0,
-          rowCount: 7,
-          topPx: 4,
-          leftPx: 0,
-          heightPx: 168,
-          widthPx: 320,
-          showDetails: true,
-        }}
-        showTrapInPanel
-        onClose={vi.fn()}
-      />,
-    );
-    const trap = screen.getByTestId("order-vi-trap");
-    expect(trap.getAttribute("role")).toBe("alert");
-    expect(trap.textContent).toBe("막판급락");
-  });
-
-  it("종료 미니 카드는 실제 체결가와 예상 대비 차이, 체결가 마커를 표시한다", () => {
-    const session = sampleViSession();
+  it("종료 패널은 실제 체결가와 예상 대비 차이, 체결가 마커를 표시한다", () => {
     const { container } = render(
-      <ExpectedHistoryPanel
-        mode="mini"
-        session={session}
-        previousClose={70_000}
-        ended
-        outcomePrice={100_500}
-        onClose={vi.fn()}
-      />,
+      <EndedExpectedPanel session={sampleViSession()} previousClose={70_000} outcomePrice={100_500} onClose={vi.fn()} />,
     );
-    const card = screen.getByTestId("order-expected-popover");
+    const card = screen.getByRole("region", { name: "상승 VI · KRX 종료 결과" });
     expect(card.hasAttribute("data-ended")).toBe(true);
-    expect(card.textContent).toContain("종료");
     expect(card.textContent).toContain("해제가");
     expect(card.textContent).toContain("100,500");
     expect(card.textContent).toContain("예상 대비 +500");
     expect(container.querySelector("circle.xh-outcome-dot")).not.toBeNull();
   });
 
-  it("도킹 패널은 세션 시작보다 늦게 수집된 부분 이력의 시작 시각을 표시한다", () => {
-    const base = sampleViSession();
-    const lateStart = (base.startedAt ?? 0) + 45;
-    const session: ActiveViSession = {
-      ...base,
-      expectedSeries: [{ t: lateStart, price: 77_200, qty: 400 }],
-      coverageFrom: lateStart,
-    };
-    render(
-      <ExpectedHistoryPanel
-        mode="docked"
-        session={session}
-        previousClose={70_000}
-        dock={{
-          position: "top",
-          startRow: 0,
-          rowCount: 7,
-          topPx: 4,
-          leftPx: 0,
-          heightPx: 168,
-          widthPx: 320,
-          showDetails: true,
-        }}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("expected-coverage").textContent).toBe("◔ 10:00:45부터");
-  });
-
-  it("축약 도킹(3-4행)과 미니 카드에서도 부분 이력 시작 시각을 표시하고 combined 08:50 정상 시작에는 거짓 경고를 띄우지 않는다", () => {
+  it("세션 시작보다 늦게 수집된 이력만 시작 시각을 적고 선도 그 시각부터 그린다", () => {
     const base = sampleViSession();
     const lateStart = (base.startedAt ?? 0) + 45;
     const partialSession: ActiveViSession = {
@@ -284,35 +190,16 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
       expectedSeries: [{ t: lateStart, price: 77_200, qty: 400 }],
       coverageFrom: lateStart,
     };
-    const { rerender } = render(
-      <ExpectedHistoryPanel
-        mode="docked"
-        session={partialSession}
-        previousClose={70_000}
-        dock={{
-          position: "top",
-          startRow: 0,
-          rowCount: 3,
-          topPx: 4,
-          leftPx: 0,
-          heightPx: 72,
-          widthPx: 260,
-          showDetails: false,
-        }}
-        onClose={vi.fn()}
-      />,
-    );
+    const { container, rerender } = render(<DockedExpectedPanel session={partialSession} previousClose={70_000} dock={COMPACT_DOCK} />);
+    expect(screen.getByTestId("expected-coverage").textContent).toBe("◔ 10:00:45부터");
+    expect(container.querySelector("path.xh-line")!.getAttribute("d")).not.toMatch(/^M0\.0,/);
+
+    rerender(<FloatingExpectedPanel session={partialSession} previousClose={70_000} onClose={vi.fn()} />);
     expect(screen.getByTestId("expected-coverage").textContent).toBe("◔ 10:00:45부터");
 
-    rerender(
-      <ExpectedHistoryPanel
-        mode="mini"
-        session={partialSession}
-        previousClose={70_000}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("expected-coverage").textContent).toBe("◔ 10:00:45부터");
+    rerender(<DockedExpectedPanel session={base} previousClose={70_000} dock={DETAIL_DOCK} />);
+    expect(screen.queryByTestId("expected-coverage")).toBeNull();
+    expect(container.querySelector("path.xh-line")!.getAttribute("d")).toMatch(/^M0\.0,/);
 
     const t085002 = Math.floor(Date.parse("2026-11-18T08:50:02+09:00") / 1000);
     const auction = activeCallAuction(t085002, "combined", true)!;
@@ -331,30 +218,51 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
     expect(partialCoverageLabel(resolved)).toBeNull();
   });
 
-  it("미니 카드는 부분 이력 라벨과 발동가를 보조 행에 배치하고 닫기 버튼을 헤더 우측에 고정한다", () => {
-    const base = sampleViSession();
-    const lateStart = (base.startedAt ?? 0) + 45;
-    const partialSession: ActiveViSession = {
-      ...base,
-      expectedSeries: [{ t: lateStart, price: 77_200, qty: 400 }],
-      coverageFrom: lateStart,
-    };
-    const { container } = render(
-      <ExpectedHistoryPanel
-        mode="mini"
-        session={partialSession}
+  const headerViState: ViViewState = {
+    kind: "active",
+    sessionKey: "005930:krx:up:1",
+    trigger: {
+      symbol: "005930",
+      market: "krx",
+      active: true,
+      direction: "up",
+      triggerPrice: 77_000,
+      base: 70_000,
+      triggeredAt: Math.floor(Date.parse("2026-11-18T10:00:00+09:00") / 1000),
+      releasedAt: null,
+    },
+    elapsedSec: 90,
+    remainingSec: 30,
+    expectedSeries: [{ t: Math.floor(Date.parse("2026-11-18T10:00:05+09:00") / 1000), price: 77_200, qty: 300 }],
+    trapAlert: { reason: "price_drop", changePct: -1.2, detectedAt: 100 },
+  };
+
+  it("머리 줄은 패널이 열려 있으면 예상가를 숨기고 접히면 보이며, 경보와 진행 비율은 늘 싣는다", () => {
+    const onToggle = vi.fn();
+    const header = (expanded: boolean) => (
+      <ExpectedHeaderBar
+        variant="book"
+        viState={headerViState}
+        auctionState={{ kind: "inactive" }}
         previousClose={70_000}
-        onClose={vi.fn()}
-      />,
+        panelControl={{ expanded, docked: expanded, usesMiniCard: false, onToggle }}
+      />
     );
-    const top = container.querySelector(".pop-frame-head")!;
-    const closeBtn = screen.getByTestId("expected-mini-close");
-    const sub = container.querySelector(".xh-panel-sub")!;
-    expect(top.querySelector(".xh-title")?.textContent).toBe("예상체결 추이");
-    expect(closeBtn.parentElement).toBe(top);
-    expect(top.querySelector('[data-testid="expected-coverage"]')).toBeNull();
-    expect(sub.querySelector('[data-testid="expected-coverage"]')?.textContent).toBe("◔ 10:00:45부터");
-    expect(sub.textContent).toContain("발동 77,000");
+    const { rerender } = render(header(true));
+    const top = screen.getByTestId("order-vi-top");
+    expect(screen.queryByTestId("order-vi-expected-latest")).toBeNull();
+    expect(top.style.getPropertyValue("--xh-progress")).toBe("0.75");
+    expect(screen.getByTestId("order-vi-trap").getAttribute("role")).toBe("alert");
+    expect(screen.getByTestId("order-vi-trap").textContent).toBe("막판급락");
+
+    fireEvent.keyDown(top.querySelector("button.od-xhead-main")!, { key: "Escape" });
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    rerender(header(false));
+    expect(screen.getByTestId("order-vi-expected-latest").textContent).toContain("77,200");
+    expect(screen.getByTestId("order-vi-trap").textContent).toBe("막판급락");
+    fireEvent.keyDown(top.querySelector("button.od-xhead-main")!, { key: "Escape" });
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
   it("DialogFrame 안에서 panelControl 없이 연 미니 카드는 Top-Layer Popover로 열리고 Escape 시 다이얼로그를 닫지 않는다", () => {
@@ -421,153 +329,31 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
     expect(screen.getByTestId("order-expected-popover").closest(".xh-mini-anchor")).toBe(anchor);
   });
 
-  it("도킹 패널은 현재 밀도의 머리·꼬리·테두리 높이를 뺀 viewBox 높이로 차트를 그린다", () => {
-    resetDensityCssCache();
-    applyDensity("compact");
-    try {
-      const session = sampleViSession();
-      const dock = {
-        position: "top" as const,
-        startRow: 0,
-        rowCount: 7,
-        topPx: 4,
-        leftPx: 0,
-        heightPx: 168,
-        widthPx: 320,
-        showDetails: true,
-      };
-      const { rerender } = render(
-        <ExpectedHistoryPanel
-          mode="docked"
-          session={session}
-          previousClose={70_000}
-          dock={dock}
-          sparkTestId="dock-chart-svg"
-          onClose={vi.fn()}
-        />,
-      );
-      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 123");
-
-      act(() => {
-        applyDensity("spacious");
-      });
-      rerender(
-        <ExpectedHistoryPanel
-          mode="docked"
-          session={session}
-          previousClose={70_000}
-          dock={dock}
-          sparkTestId="dock-chart-svg"
-          onClose={vi.fn()}
-        />,
-      );
-      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 117");
-
-      const minDock = {
-        position: "top" as const,
-        startRow: 0,
-        rowCount: 3,
-        topPx: 4,
-        leftPx: 0,
-        heightPx: 60,
-        widthPx: 320,
-        showDetails: false,
-      };
-      rerender(
-        <ExpectedHistoryPanel
-          mode="docked"
-          session={session}
-          previousClose={70_000}
-          dock={minDock}
-          sparkTestId="dock-chart-svg"
-          onClose={vi.fn()}
-        />,
-      );
-      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 31");
-
-      act(() => {
-        applyDensity("compact");
-      });
-      rerender(
-        <ExpectedHistoryPanel
-          mode="docked"
-          session={session}
-          previousClose={70_000}
-          dock={minDock}
-          sparkTestId="dock-chart-svg"
-          onClose={vi.fn()}
-        />,
-      );
-      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 33");
-    } finally {
-      applyDensity("compact");
-      resetDensityCssCache();
-    }
-  });
-
-  it("mini 모드는 밀도 CSS 조회를 수행하지 않고 도킹 모드는 실제 .xh-panel-body 높이를 우선 사용한다", () => {
-    resetDensityCssCache();
-    const session = sampleViSession();
-    const spy = vi.spyOn(window, "getComputedStyle");
-    try {
-      render(
-        <ExpectedHistoryPanel
-          mode="mini"
-          session={session}
-          previousClose={70_000}
-          onClose={vi.fn()}
-        />,
-      );
-      expect(spy).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-      resetDensityCssCache();
-    }
-
-    let triggerResize: (() => void) | null = null;
-    const OriginalResizeObserver = globalThis.ResizeObserver;
+  it("도킹 패널은 실제 .xh-panel-body 크기로 차트를 그린다", () => {
+    const triggers: (() => void)[] = [];
     class ManualResizeObserver {
-      private cb: ResizeObserverCallback;
-      constructor(cb: ResizeObserverCallback) {
-        this.cb = cb;
+      private readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
       }
       observe(target: Element) {
-        triggerResize = () => this.cb([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
+        triggers.push(() => this.callback([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver));
       }
       unobserve() {}
       disconnect() {}
     }
     vi.stubGlobal("ResizeObserver", ManualResizeObserver);
-    try {
-      const { container } = render(
-        <ExpectedHistoryPanel
-          mode="docked"
-          session={session}
-          previousClose={70_000}
-          dock={{
-            position: "top",
-            startRow: 0,
-            rowCount: 3,
-            topPx: 4,
-            leftPx: 0,
-            heightPx: 60,
-            widthPx: 260,
-            showDetails: false,
-          }}
-          sparkTestId="measured-dock-svg"
-          onClose={vi.fn()}
-        />,
-      );
-      const body = container.querySelector<HTMLElement>(".xh-panel-body")!;
-      Object.defineProperty(body, "clientWidth", { configurable: true, value: 260 });
-      Object.defineProperty(body, "clientHeight", { configurable: true, value: 25 });
-      act(() => {
-        triggerResize?.();
-      });
-      expect(screen.getByTestId("measured-dock-svg").getAttribute("viewBox")).toBe("0 0 260 25");
-    } finally {
-      vi.stubGlobal("ResizeObserver", OriginalResizeObserver);
-    }
+    const { container } = render(<DockedExpectedPanel session={sampleViSession()} previousClose={70_000} dock={COMPACT_DOCK} />);
+    const viewBox = () => screen.getByTestId("order-vi-sparkline").getAttribute("viewBox");
+    expect(viewBox()).toBe("0 0 260 44");
+
+    const body = container.querySelector<HTMLElement>(".xh-panel-body")!;
+    Object.defineProperty(body, "clientWidth", { configurable: true, value: 240 });
+    Object.defineProperty(body, "clientHeight", { configurable: true, value: 31 });
+    act(() => {
+      for (const trigger of triggers) trigger();
+    });
+    expect(viewBox()).toBe("0 0 240 31");
   });
 });
 

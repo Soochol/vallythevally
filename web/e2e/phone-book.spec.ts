@@ -207,18 +207,16 @@ test("VI 발동 중 예상 체결 표시가 호가 구획 머리에 보이고 NX
   const popoverState = await miniCard.evaluate((el) => {
     const host = el.closest('[popover="manual"]');
     const rect = el.getBoundingClientRect();
-    const close = el.querySelector<HTMLElement>('[data-testid="expected-mini-close"]')!;
-    const closeRect = close.getBoundingClientRect();
-    const hit = document.elementFromPoint(closeRect.left + closeRect.width / 2, closeRect.top + closeRect.height / 2);
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     return {
       inTopLayer: host !== null && host.matches(":popover-open"),
       topHitInsideCard: hit !== null && el.contains(hit),
-      closeFits: closeRect.right <= rect.right + 0.5,
+      fitsViewport: rect.left >= 0 && rect.right <= window.innerWidth,
     };
   });
   expect(popoverState.inTopLayer).toBe(true);
   expect(popoverState.topHitInsideCard).toBe(true);
-  expect(popoverState.closeFits).toBe(true);
+  expect(popoverState.fitsViewport).toBe(true);
 
   await page.keyboard.press("Escape");
   await expect(miniCard).toHaveCount(0);

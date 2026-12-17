@@ -121,7 +121,7 @@ export function useMemoDrag({ cellLists, edge }: UseMemoDragOptions) {
         end();
         if (target === null) return;
         if (target.kind === "line") {
-          moveMemoRow(toList, { window: null, cell, ids: toList.groups.map((g) => g.id) }, from.groupId, target.before);
+          moveMemoRow(toList, from.groupId, target.before);
         } else {
           moveMemoAcrossListsAction(from.listId, from.groupId, toList.id, target.before);
         }

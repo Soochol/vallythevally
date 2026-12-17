@@ -24,7 +24,7 @@ import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, typ
 import { infoSlot, replayInfoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
-import { expectedItemsOnPage, placeInfoItems, replayInfoItems } from "../market-window/quoteInfo";
+import { placeInfoItems, replayInfoItems } from "../market-window/quoteInfo";
 import { type InfoPager, type LadderFooterModel, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { EmptyState, ErrorState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
@@ -269,12 +269,12 @@ function OrderBody({
   const pastRowSlots = useMemo(
     () => {
       if (replay.kind !== "past") return undefined;
-      const lines = placeInfoItems(rows, replayInfoItems({ previousClose: market.headPreviousClose, dayPrices: replay.dayPrices }, infoPager.flipped), []);
+      const lines = placeInfoItems(rows, replayInfoItems({ previousClose: market.headPreviousClose, dayPrices: replay.dayPrices }, infoPager.flipped));
       return { infoCard: replayInfoSlot(lines, infoPager), bottomLeft: replayTradeSlot(replay.trades, market.headPreviousClose, highlightThreshold) };
     },
     [replay, rows, infoPager, market.headPreviousClose, highlightThreshold],
   );
-  const infoSlots = replay.kind === "live" && !explorerOn ? placeInfoItems(rows, market.info, expectedItemsOnPage(infoPager.page, market.expected, feed.previousClose, infoPager.flipped)) : [];
+  const infoSlots = replay.kind === "live" && !explorerOn ? placeInfoItems(rows, market.info) : [];
   const averagePrice = useMemo(() => {
     if (!settings.averageDot) return null;
     if (replayViewingPast) return thenAveragePrice(thenHolding, rows.map((row) => row.price));

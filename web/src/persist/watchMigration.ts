@@ -11,8 +11,10 @@ import {
   type WatchGrid,
 } from "../layout/windows/watchGrid";
 import {
+  clipToBytes,
   DEFAULT_WATCHLIST_PREFIX,
   listNameFrom,
+  MAX_WATCHLIST_ID_BYTES,
   MAX_WATCHLIST_NAME,
   MAX_WATCHLISTS,
   reconcileListSymbols,
@@ -20,19 +22,7 @@ import {
   sameWatchlist,
 } from "../lib/watchlist";
 
-const MAX_WATCHLIST_ID_BYTES = 64;
 const utf8 = new TextEncoder();
-
-function clipToBytes(text: string, limit: number): string {
-  let used = 0;
-  let clipped = "";
-  for (const char of text) {
-    used += utf8.encode(char).length;
-    if (used > limit) break;
-    clipped += char;
-  }
-  return clipped;
-}
 
 export type LegacyWatchWindow = {
   readonly id: string;

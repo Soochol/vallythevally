@@ -6,17 +6,6 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { removalUndo } from "./removalUndo";
 
-export function putSymbolInNewMemo(list: Watchlist, symbol: { readonly code: SymbolCode; readonly name: string }): string | null {
-  const id = crypto.randomUUID();
-  const { created, blocked, cap, undo } = useWatchlistStore.getState().createGroupWithSymbols(list.id, id, "", [symbol.code]);
-  if (created) {
-    useSelectionStore.getState().showToast(`${symbol.name} · ${WATCHLIST_TITLE}에 넣었습니다`, removalUndo(undo) ?? undefined);
-    return id;
-  }
-  if (blocked > 0 && cap !== null) useSelectionStore.getState().showToast(watchlistCapToast(cap));
-  return null;
-}
-
 export function putSymbolWithToast(
   list: Watchlist,
   symbol: { readonly code: SymbolCode; readonly name: string },

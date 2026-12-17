@@ -709,3 +709,131 @@ describe("금고 동기화 복원", () => {
     expect(unhandled).toHaveLength(0);
   }, 30_000);
 });
+
+describe("금고 동기화 암호화", () => {
+  const SYNC_PASSWORD = "합성-비밀번호-하늘-바다";
+
+  async function submitSealPassword(root: HTMLElement, password: string): Promise<void> {
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>("section.vault-sync")?.hidden).toBe(false));
+    const [passwordInput, confirmInput] = [...root.querySelectorAll<HTMLInputElement>('section.vault-sync input[type="password"]')];
+    expect(passwordInput).toBeDefined();
+    expect(confirmInput).toBeDefined();
+    passwordInput!.value = password;
+    confirmInput!.value = password;
+    root.querySelector("section.vault-sync form")?.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  }
+
+  it("sync_seal에서 저장소 열기가 실패하면 비밀번호를 묻지 않고 storage_failed와 미처리 예외 없음을 지킨다", async () => {
+    const records = recordsOf([FIRST]);
+    const store = fakeVaultStore(records);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    replies.clear();
+    vi.spyOn(store, "forAccount").mockRejectedValue(new DOMException("storage blocked", "SecurityError"));
+    const id = nextId++;
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      sendToVault({ type: "sync_seal", id, version: 1 });
+      await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === id)).toBe(true), { timeout: 2_000 });
+    });
+
+    expect(replies.ofType("failed")).toContainEqual({
+      type: "failed",
+      id,
+      code: "storage_failed",
+      status: { keys: 1, brokers: [], connected: false },
+    });
+    expect(replies.ofType("prompt")).toHaveLength(0);
+    expect(replies.ofType("sync_sealed")).toHaveLength(0);
+    expect(root.querySelector(".vault-note")?.textContent).toContain("불러오지 못했습니다");
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("sync_seal에서 비밀번호 입력 전 keys 읽기가 실패하면 storage_failed와 미처리 예외 없음을 지킨다", async () => {
+    const records = recordsOf([FIRST]);
+    const store = fakeVaultStore(records);
+    const forAccount = store.forAccount.bind(store);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    replies.clear();
+    vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+      const scoped = await forAccount(account);
+      vi.spyOn(scoped, "keys").mockRejectedValue(new DOMException("read failed", "UnknownError"));
+      return scoped;
+    });
+    const id = nextId++;
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      sendToVault({ type: "sync_seal", id, version: 1 });
+      await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === id)).toBe(true), { timeout: 2_000 });
+    });
+
+    expect(replies.ofType("failed")).toContainEqual({
+      type: "failed",
+      id,
+      code: "storage_failed",
+      status: { keys: 1, brokers: [], connected: false },
+    });
+    expect(replies.ofType("prompt")).toHaveLength(0);
+    expect(replies.ofType("sync_sealed")).toHaveLength(0);
+    expect(root.querySelector(".vault-note")?.textContent).toContain("불러오지 못했습니다");
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("sync_seal에서 비밀번호 입력 후 keys 재읽기가 실패하면 storage_failed와 미처리 예외 없음을 지킨다", async () => {
+    const records = recordsOf([FIRST]);
+    const store = fakeVaultStore(records);
+    const forAccount = store.forAccount.bind(store);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    replies.clear();
+    vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+      const scoped = await forAccount(account);
+      const readKeys = scoped.keys.bind(scoped);
+      let calls = 0;
+      vi.spyOn(scoped, "keys").mockImplementation(() => {
+        calls += 1;
+        return calls === 1 ? readKeys() : Promise.reject(new DOMException("read failed", "UnknownError"));
+      });
+      return scoped;
+    });
+    const id = nextId++;
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      sendToVault({ type: "sync_seal", id, version: 1 });
+      await submitSealPassword(root, SYNC_PASSWORD);
+      await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === id)).toBe(true), { timeout: 2_000 });
+    });
+
+    expect(replies.ofType("failed")).toContainEqual({
+      type: "failed",
+      id,
+      code: "storage_failed",
+      status: { keys: 1, brokers: [], connected: false },
+    });
+    expect(replies.ofType("sync_sealed")).toHaveLength(0);
+    expect(root.querySelector(".vault-note")?.textContent).toContain("불러오지 못했습니다");
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("sync_seal에서 sealKeys가 거부되면 seal_failed와 암호화 실패 안내를 보이고 미처리 예외 없음을 지킨다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies } = await openVault(records);
+    replies.clear();
+    vi.spyOn(crypto.subtle, "deriveKey").mockRejectedValue(new DOMException("encrypt failed", "OperationError"));
+    const id = nextId++;
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      sendToVault({ type: "sync_seal", id, version: 1 });
+      await submitSealPassword(root, SYNC_PASSWORD);
+      await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === id)).toBe(true), { timeout: 2_000 });
+    });
+
+    expect(replies.ofType("failed")).toContainEqual({
+      type: "failed",
+      id,
+      code: "seal_failed",
+      status: { keys: 1, brokers: [], connected: false },
+    });
+    expect(replies.ofType("sync_sealed")).toHaveLength(0);
+    expect(root.querySelector(".vault-note")?.textContent).toContain("암호화하지 못했습니다");
+    expect(unhandled).toHaveLength(0);
+  });
+});

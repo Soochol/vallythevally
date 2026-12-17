@@ -94,7 +94,7 @@ test("정보란 칸 클릭·Enter·Space 뒤집기, 종목 탭 왕복 유지 및
   client.clear();
 });
 
-test("정규장 VI 발동 시 예상체결 두 칸과 사다리 강조가 보이고 해제 뒤 KRX 분봉 기준가로 VI 가격을 계산하며 장외는 숨긴다", async () => {
+test("정규장 VI 발동 시 예상가와 수량이 보이고 해제 뒤 KRX 분봉 기준가로 VI 가격을 계산하며 장외는 숨긴다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const regMs = Date.parse("2026-11-09T10:00:00+09:00");
   vi.setSystemTime(regMs);
@@ -115,7 +115,7 @@ test("정규장 VI 발동 시 예상체결 두 칸과 사다리 강조가 보이
       });
     }
   });
-  expect(infoSlotEl("예상체결가")).toBeUndefined();
+  expect(screen.queryByTestId("order-vi-expected-latest")).toBeNull();
 
   await act(async () => {
     env.socket.emit({
@@ -124,8 +124,8 @@ test("정규장 VI 발동 시 예상체결 두 칸과 사다리 강조가 보이
     });
   });
 
-  await waitFor(() => expect(infoSlotEl("예상체결가")?.textContent).toContain("70,100"));
-  expect(infoSlotEl("예상체결량")?.textContent).toContain("300");
+  await waitFor(() => expect(screen.getByTestId("order-vi-expected-latest").textContent).toContain("70,100"));
+  expect(screen.getByTestId("order-vi-expected-latest").textContent).toContain("300주");
 
   await act(async () => {
     env.socket.emit({
@@ -133,7 +133,7 @@ test("정규장 VI 발동 시 예상체결 두 칸과 사다리 강조가 보이
       state: { symbol: CODE, market: "krx", active: false, direction: "up", triggerPrice: 77_100, base: null, triggeredAt: regSec - 600, releasedAt: regSec - 466 },
     });
   });
-  await waitFor(() => expect(infoSlotEl("예상체결가")).toBeUndefined());
+  await waitFor(() => expect(screen.queryByTestId("order-vi-expected-latest")).toBeNull());
   view1.client.clear();
   view1.unmount();
 
@@ -177,7 +177,8 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
     }
   });
   await waitFor(() => expect(screen.getByTestId("order-vi-top")).toBeTruthy());
-  await waitFor(() => expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.od-vi-spark-bar")).toHaveLength(1));
+  fireEvent.click(screen.getByTestId("order-vi-top").querySelector("button.od-xhead-main")!);
+  await waitFor(() => expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.xh-bar")).toHaveLength(1));
 
   await act(async () => {
     for (const sub of env.socket.subsOf("book", CODE)) {
@@ -188,7 +189,7 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
       });
     }
   });
-  await waitFor(() => expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.od-vi-spark-bar")).toHaveLength(2));
+  await waitFor(() => expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.xh-bar")).toHaveLength(2));
 
   await act(async () => {
     useLayoutStore.setState((s) => ({
@@ -233,7 +234,8 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
     }));
   });
   await waitFor(() => expect(screen.getByTestId("order-vi-top")).toBeTruthy());
-  await waitFor(() => expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.od-vi-spark-bar")).toHaveLength(3));
+  fireEvent.click(screen.getByTestId("order-vi-top").querySelector("button.od-xhead-main")!);
+  await waitFor(() => expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.xh-bar")).toHaveLength(3));
   expect(screen.getByTestId("order-vi-expected-latest").textContent).toContain("77,900");
 
   await act(async () => {
@@ -394,7 +396,7 @@ test("useLadderMarket는 1초 서버 시계로 15:30 NXT 동시호가 경계에�
   });
 
   await waitFor(() => expect(screen.getByTestId("price-ladder").textContent).toContain("70,400"));
-  expect(infoSlotEl("예상체결가")).toBeUndefined();
+  expect(screen.queryByTestId("order-auction-expected-latest")).toBeNull();
 
   await act(async () => {
     vi.advanceTimersByTime(1_000);
@@ -407,7 +409,7 @@ test("useLadderMarket는 1초 서버 시계로 15:30 NXT 동시호가 경계에�
     }
   });
 
-  await waitFor(() => expect(infoSlotEl("예상체결가")?.textContent).toContain("70,050"));
+  await waitFor(() => expect(screen.getByTestId("order-auction-expected-latest").textContent).toContain("70,050"));
   await waitFor(() => expect(screen.getByTestId("price-ladder").textContent).not.toContain("70,400"));
 
   view.client.clear();
