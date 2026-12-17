@@ -41,8 +41,8 @@ test("여러 목록은 종목을 모두 지키며 그룹으로 합쳐 저장하�
   await page.reload();
   await expect.poll(() => groupNames(page)).toEqual(["c1", "c2"]);
   await expect(page.getByText(/그룹으로 합쳤습니다/)).toHaveCount(0);
-  await panel(page).getByRole("button", { name: "가려진 3그룹" }).click();
-  await page.getByRole("menu", { name: "가려진 그룹" }).getByRole("menuitem", { name: "모두 보이기" }).click();
+  await panel(page).getByRole("button", { name: "배열 1열 1행" }).click();
+  await page.getByTestId("watch-array-2x1").click();
   await expect.poll(() => groupNames(page)).toEqual(["a1", "a2", "b1", "c1", "c2"]);
 });
 

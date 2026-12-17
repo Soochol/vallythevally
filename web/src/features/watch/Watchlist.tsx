@@ -41,7 +41,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead list={list} placement={placement} onNaming={nameNewGroup}>
-        <WatchArrayControls window={id} list={list} grid={grid} placement={placement} metrics={metrics} board={board} />
+        <WatchArrayControls window={id} list={list} grid={grid} metrics={metrics} board={board} />
         <WatchColumnPicker hidden={fit.hidden} />
       </WatchHead>
       {cap !== null && list.symbols.length > cap && (

@@ -71,25 +71,30 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("배열 단추에서 2 × 2를 고르면 그룹이 칸에 차례로 나뉘고, 줄이면 가려졌다가 단추로 다시 보인다", () => {
+test("한 칸에서 배열을 2 × 2로 늘리면 그룹은 첫 칸에 남고 새 칸은 빈다", () => {
   seed(null);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   expect(groupsByCell()).toEqual([["chip", "cell", "net"]]);
 
   fireEvent.click(screen.getByRole("button", { name: "배열 1열 1행" }));
   fireEvent.click(screen.getByTestId("watch-array-2x2"));
-  expect(groupsByCell()).toEqual([["chip"], ["cell"], ["net"], []]);
+  expect(groupsByCell()).toEqual([["chip", "cell", "net"], [], [], []]);
+});
 
+test("배열을 줄이면 사라진 칸의 그룹이 가려졌다가 늘리면 다시 보인다", () => {
+  seed({ cols: 2, rows: 2, cells: [["chip"], ["cell"], ["net"]] });
+  renderWithProviders(<WatchPanel id={WINDOW} />);
   fireEvent.click(screen.getByRole("button", { name: "배열 2열 2행" }));
   fireEvent.click(screen.getByTestId("watch-array-2x1"));
   expect(groupsByCell()).toEqual([["chip"], ["cell"]]);
 
-  fireEvent.click(screen.getByRole("button", { name: "가려진 1그룹" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "모두 보이기" }));
+  expect(screen.queryByRole("button", { name: /가려진/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "배열 2열 1행" }));
+  fireEvent.click(screen.getByTestId("watch-array-2x2"));
   expect(groupsByCell()).toEqual([["chip"], ["cell"], ["net"], []]);
 });
 
-test("그룹 메뉴로 이 창에서 숨기면 자리와 종목은 남고, 가려진 그룹 메뉴나 되돌리기로 다시 보인다", () => {
+test("그룹 메뉴로 이 창에서 숨기면 자리와 종목은 남고, 되돌리거나 배열을 늘리면 다시 보인다", () => {
   const grid: WatchGrid = { cols: 2, rows: 1, cells: [["chip"], ["cell", "net"]] };
   seed(grid);
   renderWithProviders(<WatchPanel id={WINDOW} />);
@@ -105,10 +110,9 @@ test("그룹 메뉴로 이 창에서 숨기면 자리와 종목은 남고, 가�
   expect(groupsByCell()).toEqual([["chip"], ["cell", "net"]]);
 
   hideCell();
-  fireEvent.click(screen.getByRole("button", { name: "가려진 1그룹" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /^2차전지/ }));
-  expect(groupsByCell()[1]!.toSorted()).toEqual(["cell", "net"]);
-  expect(screen.queryByTestId("watch-hidden-btn")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "배열 2열 1행" }));
+  fireEvent.click(screen.getByTestId("watch-array-3x1"));
+  expect(groupsByCell()).toEqual([["chip"], ["cell", "net"], []]);
 });
 
 test("보이는 그룹이 하나면 숨길 수 없다", () => {
