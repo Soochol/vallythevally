@@ -18,6 +18,12 @@ const DECIMATE_THRESHOLD = 1000;
 export const TIME_LABEL_WIDTH = 34;
 const TIME_LABEL_GAP = 8;
 
+export const FOLD_WIDTH = 58;
+const MIN_SHOWN_SPAN = 15;
+const FOLD_MARK_HALF = 5;
+const FOLD_MARK_GAP = 4;
+const FOLDED_TICK_STEPS = [5, 10, 15, 30, 60, 120] as const;
+
 export function computeTimeDomain(dataMinutes: readonly number[]): NumericRange {
   let min = REGULAR_START;
   let max = REGULAR_END;
@@ -26,6 +32,60 @@ export function computeTimeDomain(dataMinutes: readonly number[]): NumericRange 
     if (minute > max) max = minute;
   }
   return { min, max };
+}
+
+export interface TimeFold {
+  readonly x: number;
+  readonly markX: number;
+}
+
+export interface TimeScale {
+  readonly domain: NumericRange;
+  readonly shownEnd: number;
+  readonly fold: TimeFold | null;
+  xOf(minute: number): number;
+  minuteAt(x: number): number;
+}
+
+export function computeTimeScale(domain: NumericRange, latestMinute: number, plotLeft: number, plotRight: number, rightEdge: number): TimeScale {
+  const plotWidth = plotRight - plotLeft;
+  const span = Math.max(1, domain.max - domain.min);
+  const restWidth = ((domain.max - latestMinute) / span) * plotWidth;
+  const folded = restWidth > FOLD_WIDTH && plotWidth > FOLD_WIDTH * 2;
+  const shownEnd = folded ? Math.max(domain.min + MIN_SHOWN_SPAN, latestMinute) : domain.max;
+  const shownRight = folded ? plotRight - FOLD_WIDTH : plotRight;
+  const shownSpan = Math.max(1, shownEnd - domain.min);
+  const shownWidth = shownRight - plotLeft;
+  const endLabelLeft = clampLabelX(plotRight, rightEdge) - TIME_LABEL_WIDTH / 2;
+  return {
+    domain,
+    shownEnd,
+    fold: folded ? { x: shownRight, markX: (shownRight + endLabelLeft) / 2 } : null,
+    xOf: (minute) => plotLeft + ((minute - domain.min) / shownSpan) * shownWidth,
+    minuteAt: (x) => domain.min + ((x - plotLeft) / shownWidth) * shownSpan,
+  };
+}
+
+export function overlapsFoldMark(labelX: number, markX: number): boolean {
+  return Math.abs(labelX - markX) < TIME_LABEL_WIDTH / 2 + FOLD_MARK_HALF + FOLD_MARK_GAP;
+}
+
+export function computeFoldedTimeTicks(scale: TimeScale, fold: TimeFold, plotRight: number, rightEdge: number): TimeTick[] {
+  const { domain, shownEnd } = scale;
+  const toTick = (minute: number, x: number): TimeTick => ({ minute, x, labelX: clampLabelX(x, rightEdge) });
+  const start = toTick(domain.min, scale.xOf(domain.min));
+  const end = toTick(domain.max, plotRight);
+  const minuteWidth = scale.xOf(domain.min + 1) - scale.xOf(domain.min);
+  const step =
+    FOLDED_TICK_STEPS.find((candidate) => candidate * minuteWidth >= TIME_LABEL_WIDTH + TIME_LABEL_GAP * 2) ??
+    FOLDED_TICK_STEPS[FOLDED_TICK_STEPS.length - 1]!;
+  const inner: TimeTick[] = [];
+  for (let minute = (Math.floor(domain.min / step) + 1) * step; minute <= shownEnd; minute += step) {
+    const tick = toTick(minute, scale.xOf(minute));
+    if (timeLabelsOverlap(tick.labelX, start.labelX) || overlapsFoldMark(tick.labelX, fold.markX)) continue;
+    inner.push(tick);
+  }
+  return [start, ...inner, end];
 }
 
 export interface TimeTick {

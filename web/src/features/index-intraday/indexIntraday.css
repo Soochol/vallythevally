@@ -60,9 +60,18 @@
   pointer-events: none;
 }
 
+.idx-legend {
+  display: flex;
+  flex: none;
+  gap: var(--s2);
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--s1) calc(var(--win-pad-x) - var(--s1));
+}
+
 .idx-label {
-  position: absolute;
   display: grid;
+  flex: none;
   grid-template-rows: repeat(2, minmax(0, 1fr));
   padding: 0 var(--s1);
   border-radius: var(--r-s);
