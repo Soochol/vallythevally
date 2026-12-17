@@ -321,6 +321,7 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .inline-sym-row[data-stale] { color:var(--text-3); cursor:default; }
 .inline-sym-row[draggable="true"] { cursor:grab; }
 .inline-sym-row[draggable="true"]:active { cursor:grabbing; }
+.inline-sym-row-mark { flex:none; width:var(--mark-option); }
 .inline-sym-row-code { color:var(--text-3); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; }
 .inline-sym-mark { background:transparent; color:var(--accent); font-weight:600; }
 .inline-sym-empty { padding:var(--s3) var(--s2); color:var(--text-3); font-size:var(--fs-xs); text-align:center; }

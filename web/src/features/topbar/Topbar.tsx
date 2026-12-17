@@ -13,6 +13,7 @@ import { AddWindowMenu } from "../workspace/AddWindowMenu";
 import { OpenWindowsMenu } from "../workspace/OpenWindowsMenu";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
+import { CompanyMark } from "../list/SymbolMark";
 import { TopbarClock } from "./TopbarClock";
 
 export function Topbar() {
@@ -47,6 +48,7 @@ export function Topbar() {
         >
           <SearchIcon size={14} />
           <span className="shell-search-symbol">
+            <CompanyMark code={cell.symbol} name={name} size="name" />
             <b title={name}>{name}</b>
             <span>{symbolSub(cell.symbol, info)}</span>
           </span>
