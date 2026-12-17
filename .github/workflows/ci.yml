@@ -99,6 +99,9 @@ jobs:
       - name: Test CI desktop check
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test-ci-desktop-check.py
+      - name: Test operator parity
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test-operator-parity.py
       - name: Clippy and deploy bundles
         if: ${{ !cancelled() }}
         env:
