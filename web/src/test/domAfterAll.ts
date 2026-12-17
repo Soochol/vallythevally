@@ -1,12 +1,16 @@
 import { cleanup } from "@testing-library/react";
-import { afterAll } from "vitest";
+import { clearOrderDragSwallows } from "../features/order/useOrderDrag";
 import { expectedHistoryStore, marketSocket, quoteBook, viBook, whaleBook } from "../stores/realtime";
+import { symbolLogos } from "../stores/symbolLogos";
+import { registerDomTeardown } from "./sharedReset";
 
-afterAll(() => {
+registerDomTeardown(() => {
   cleanup();
   marketSocket.stop();
   quoteBook.clear();
   viBook.clear();
   expectedHistoryStore.clear();
   whaleBook.clear();
+  symbolLogos.clear();
+  clearOrderDragSwallows();
 });

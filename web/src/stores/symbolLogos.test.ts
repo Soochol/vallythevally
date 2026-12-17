@@ -38,3 +38,35 @@ test("실패하면 정한 간격으로만 다시 묻고 다 쓰면 그만둔다"
   expect(fetchLogos).toHaveBeenCalledTimes(1 + LOGO_RETRY_DELAYS_MS.length);
   expect(book.image("005930")).toBeNull();
 });
+
+test("clear는 모으는 타이머를 취소하고 상태를 비워 같은 종목을 다시 물을 수 있게 한다", async () => {
+  const fetchLogos = vi.fn(async (_symbols: readonly string[]): Promise<SymbolLogo[]> => []);
+  const book = new SymbolLogoBook(fetchLogos);
+  book.want("005930");
+  book.clear();
+  await vi.runAllTimersAsync();
+  expect(fetchLogos).toHaveBeenCalledTimes(0);
+
+  book.want("005930");
+  await vi.runAllTimersAsync();
+  expect(fetchLogos).toHaveBeenCalledTimes(1);
+});
+
+test("clear는 이미 진행 중인 요청이 실패해도 재시도 타이머를 예약하지 않는다", async () => {
+  const deferred: { reject?: (reason: Error) => void } = {};
+  const fetchLogos = vi.fn(
+    () => new Promise<SymbolLogo[]>((_, reject) => { deferred.reject = reject; }),
+  );
+  const book = new SymbolLogoBook(fetchLogos);
+  book.want("005930");
+  await vi.advanceTimersByTimeAsync(50);
+  expect(fetchLogos).toHaveBeenCalledTimes(1);
+
+  book.clear();
+  expect(deferred.reject).toBeDefined();
+  deferred.reject?.(new Error("닿지 않음"));
+  await Promise.resolve();
+  expect(vi.getTimerCount()).toBe(0);
+  await vi.runAllTimersAsync();
+  expect(fetchLogos).toHaveBeenCalledTimes(1);
+});
