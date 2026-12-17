@@ -24,7 +24,6 @@
 .draw-tool[aria-pressed=true] { color:var(--text); background:var(--raised); }
 .draw-tool[data-active-tool][aria-pressed=true] { color:var(--text); background:var(--raised); }
 .draw-tool[data-tone=warn][aria-pressed=true] { color:var(--warning); background:var(--warning-soft); }
-.draw-tool-danger:hover { color:var(--danger); background:var(--danger-soft); }
 .draw-tool[data-tone=warn]:not([aria-pressed]) { color:var(--warning); }
 .draw-tool[data-pinned-run]::after { content:""; position:absolute; top:3px; right:3px; width:4px; height:4px; border-radius:var(--r-pill); background:var(--accent); }
 .draw-util-badge { position:absolute; right:1px; bottom:1px; min-width:14px; height:14px; padding:0 var(--s0); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:600; line-height:14px; text-align:center; pointer-events:none; background:var(--accent); color:var(--accent-ink); }

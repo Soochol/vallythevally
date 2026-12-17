@@ -63,17 +63,14 @@
 .ui-pop-pad { padding:var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
 .ui-pop-head { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); margin-bottom:var(--ctrl-gap); font-size:var(--ctrl-fs-s); }
 .ui-pop-row { display:flex; min-height:var(--ctrl-row); align-items:center; gap:var(--ctrl-gap); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
-.ui-pop-chip { height:var(--ctl-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); }
 .ui-pop-sub { font-size:var(--ctrl-fs-sub); }
-.ui-pop-card { padding:var(--ctrl-pad-x) var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .ui-menu-item { min-height:var(--touch-min); }
   .ui-menu-filter { height:var(--touch-min); font-size:var(--fs-l); }
   .ui-pop-row { min-height:var(--touch-min); }
-  .ui-pop-chip { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; padding:0 var(--size-12); }
 }
 .ui-popover.ui-tooltip { border-radius:var(--r-m); }
-.ui-popover.ui-dialog-backdrop,.ui-popover.draw-modal-backdrop { inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; background:var(--scrim); box-shadow:none; }
+.ui-popover.ui-dialog-backdrop { inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; background:var(--scrim); box-shadow:none; }
 .ui-popover.ui-toast-stack { inset:auto auto calc(var(--size-28) + var(--size-12)) 50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:stretch; gap:0; width:max-content; max-width:min(var(--size-480), calc(100vw - var(--size-24))); padding:0; overflow:visible; border-radius:0; background:none; box-shadow:none; }
 .ui-toast { position:relative; display:flex; align-items:center; gap:var(--size-8); min-height:var(--ctl-l); padding:var(--size-4) var(--size-4) var(--size-4) var(--size-12); border-radius:var(--r-m); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); }
 .ui-popover.ui-dialog-backdrop[data-nested]:not([data-command-frame]) { background:var(--scrim-nested); }
