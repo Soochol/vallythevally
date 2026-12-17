@@ -9,6 +9,9 @@ use crate::rankings::Ranking;
 pub struct WatchGroup {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub icon: Option<String>,
     pub symbols: Vec<SymbolCode>,
 }
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HeatmapBoard } from "../../api/generated/HeatmapBoard";
 import type { HeatmapTheme } from "../../api/generated/HeatmapTheme";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { CatalogTheme } from "../../api/generated/contract/CatalogTheme";
 import { changeThemesNow } from "../../api/heatmapThemes";
 import { ApiRequestError } from "../../api/http";
@@ -28,7 +29,6 @@ import {
 import { isTypingTarget } from "../../lib/typingTarget";
 import { quoteBook } from "../../stores/realtime";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
-import { useWatchlistStore, watchlistOf } from "../../stores/watchlist";
 import type { HeatmapSettings } from "./settings";
 import { createSerialQueue, projectBoardThemes, snapshotVisualThemes, themesFromBoard, type LiveMemberQuote } from "./themeInlineEdit";
 
@@ -55,7 +55,7 @@ export interface InlineEditActions {
   transferStock(fromId: string, toId: string, code: SymbolCode, options?: { copy?: boolean; targetCode?: SymbolCode; after?: boolean }): void;
   addSymbol(themeId: string, code: SymbolCode, symbolName: string): void;
   removeSymbol(themeId: string, code: SymbolCode, symbolName: string): void;
-  importFromWatchlist(groupId: string | null): string[];
+  importFromWatchlist(groups: readonly WatchGroup[]): string[];
   importFromCatalog(catalogThemes: readonly CatalogTheme[], pickedIds: ReadonlySet<string>, mode: CatalogImportMode): CatalogImportReport;
 }
 
@@ -480,12 +480,10 @@ export function useHeatmapInlineEdit(
     });
   }, [commit, currentThemes]);
 
-  const importFromWatchlist = useCallback((groupId: string | null): string[] => {
-    const watchlist = watchlistOf(useWatchlistStore.getState().lists);
-    const list = groupId === null ? watchlist : { ...watchlist, groups: watchlist.groups.filter((group) => group.id === groupId) };
+  const importFromWatchlist = useCallback((groups: readonly WatchGroup[]): string[] => {
     const base = currentThemes();
     const generatedIds: string[] = [];
-    const { themes, report } = importWatchlistGroups(base, list, () => {
+    const { themes, report } = importWatchlistGroups(base, groups, () => {
       const id = crypto.randomUUID();
       generatedIds.push(id);
       return id;
@@ -500,7 +498,7 @@ export function useHeatmapInlineEdit(
       nextThemes: themes,
       transform: (latest) => {
         let cursor = 0;
-        return importWatchlistGroups(latest, list, () => generatedIds[cursor++] ?? crypto.randomUUID()).themes;
+        return importWatchlistGroups(latest, groups, () => generatedIds[cursor++] ?? crypto.randomUUID()).themes;
       },
       undoTransform: (latest) => latest.filter((theme) => !addedSet.has(theme.id)),
       message: notices[0],

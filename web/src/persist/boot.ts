@@ -58,9 +58,9 @@ export async function boot() {
     useSelectionStore.setState({ activeCell: chartWindows(restored.layout)[0]!.id, hoveredCell: null });
     useUiStore.getState().load(restored.ui.prefs, restored.ui.extra);
     useWatchlistStore.getState().load(restored.watchlists);
-    if (restored.mergedListCount > 1) toast(`관심종목 목록 ${restored.mergedListCount}개를 그룹으로 합쳤습니다`);
+    if (restored.mergedListCount > 1) toast(`관심종목 목록 ${restored.mergedListCount}개를 하나로 합쳤습니다`);
     for (const notice of restored.watchlistNotices) {
-      toast(`${notice.listName}의 그룹이 ${MAX_WATCH_GROUPS}개라 미분류 ${notice.count}종목을 '${notice.groupName}' 끝에 넣었습니다`);
+      toast(`${notice.listName}의 메모가 ${MAX_WATCH_GROUPS}개라 미분류 ${notice.count}종목을 ${notice.groupName === "" ? "목록" : `'${notice.groupName}'`} 끝에 넣었습니다`);
     }
     for (const target of SAVE_TARGETS) clearUnsaved(target, restored.serverRevisions[target], target === "layout" ? layoutPath(restored.layout.id) : undefined);
     const autosave = startAutosave({ put: (path, json, o) => sendJson("PUT", path, json, o), toast, revisions: restored.revisions, serverCharts: restored.serverCharts, receipt: layoutReceipt, otherLayoutWindows: (excludeLayoutId) => fetchOtherLayoutWindows(excludeLayoutId) });

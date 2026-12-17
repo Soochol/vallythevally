@@ -1,7 +1,7 @@
 .phone-watch-screen {
   --pw-swipe-w: 68px;
   --pw-head-h: var(--phone-head-h);
-  --pw-group-head-h: var(--touch-min);
+  --pw-memo-h: var(--touch-min);
   --pw-table-pad-top: 0px;
   --pw-table-pad-bottom: 0px;
   background: var(--bg);
@@ -170,66 +170,25 @@
   display: block;
 }
 
-.phone-watch-group + .phone-watch-group {
-  margin-top: var(--s1);
+.phone-watch-memo .watch-memo {
+  --watch-memo-h: var(--pw-memo-h);
+  touch-action: pan-y;
 }
 
-.phone-watch-group-head {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-sticky);
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-  height: var(--pw-group-head-h);
-  padding: 0 var(--s1) 0 var(--s3);
-  background: var(--surface);
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-weight: 600;
+.phone-watch-memo .watch-memo[data-memo-row="blank"] {
+  --watch-memo-h: var(--s5);
 }
 
-.phone-watch-group-toggle {
-  display: flex;
-  flex: 1 1 0;
-  min-width: 0;
-  height: 100%;
-  align-items: center;
-  gap: var(--s1);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.phone-watch-memo .watch-memo-fold {
+  min-width: var(--touch-min);
 }
 
-.phone-watch-group-chevron {
-  display: grid;
+.phone-shell .watch-memo-icons button {
+  height: var(--touch-min);
+}
+
+.phone-watch-memo-rate {
   flex: none;
-  place-items: center;
-  color: var(--text);
-  transition: transform var(--dur-fast) var(--ease);
-}
-
-.phone-watch-group-chevron[data-collapsed="true"] {
-  transform: rotate(-90deg);
-}
-
-.phone-watch-group-count {
-  flex: none;
-  padding: var(--s0) var(--s1);
-  border-radius: var(--r-s);
-  background: var(--hover);
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-
-.phone-watch-group-rate {
-  flex: none;
-  margin-left: auto;
   padding-right: var(--s1);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -377,29 +336,8 @@
   gap: var(--s1);
 }
 
-.phone-watch-new-group-wrap {
-  padding: var(--s2) var(--s3) var(--s4);
-}
-
-.phone-watch-new-group-btn {
-  display: flex;
-  width: 100%;
-  min-height: var(--touch-min);
-  align-items: center;
-  gap: var(--s1);
-  padding: 0 var(--s3);
-  border: 0;
-  border-radius: var(--r-m);
-  background: var(--surface);
-  color: var(--text-2);
-  font-size: var(--fs-s);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.phone-watch-new-group-btn:disabled {
-  color: var(--text-3);
-  cursor: not-allowed;
+.phone-watch-floor {
+  min-height: calc(var(--touch-min) * 2);
 }
 
 .phone-watch-empty-cta {
@@ -460,8 +398,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .phone-watch-surface[data-animated="true"],
-  .phone-watch-group-chevron {
+  .phone-watch-surface[data-animated="true"] {
     transition: none;
   }
 }

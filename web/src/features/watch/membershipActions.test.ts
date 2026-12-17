@@ -5,7 +5,7 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { SEATS_PER_KEY, watchlistCapToast } from "../../vault-client/directFeedCopy";
-import { putSymbolWithToast, startGroupWithSymbol } from "./groupActions";
+import { putSymbolWithToast, putSymbolInNewMemo } from "./groupActions";
 import {
   applyWatchPackToList,
   createWatchGroupWithSymbol,
@@ -105,8 +105,6 @@ test("키 사용자 한도에 걸리면 단건·묶음 추가가 중립 안내 �
   expect(putSymbolWithToast(list, { code: "900004", name: "테스트종목" }, FIRST_WATCH_GROUP_ID)).toBe("limit");
   expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
 
-  let namedId: string | null = null;
-  startGroupWithSymbol(list, (id) => { namedId = id; }, "900004");
-  expect(namedId).toBeNull();
+  expect(putSymbolInNewMemo(list, { code: "900004", name: "테스트종목" })).toBeNull();
   expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
 });

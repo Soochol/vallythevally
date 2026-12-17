@@ -3,11 +3,12 @@ import type { WatchGroup } from "../api/generated/WatchGroup";
 import type { Watchlist } from "../api/generated/Watchlist";
 
 export const MAX_WATCHLIST_NAME = 20;
+export const MAX_WATCH_MEMO = 40;
 export const MAX_WATCH_GROUPS = 100;
 export const FIRST_WATCHLIST_ID = "01900000-0000-7000-8000-000000000002";
 export const FIRST_WATCH_GROUP_ID = "01900000-0000-7000-8000-000000000003";
 export const WATCHLIST_TITLE = "관심종목";
-export const DEFAULT_WATCH_GROUP_NAME = "기본";
+export const DEFAULT_WATCH_GROUP_NAME = "";
 export const LOOSE_WATCH_GROUP_NAME = "기타";
 export const DEFAULT_WATCHLISTS: readonly Watchlist[] = [
   {
@@ -77,11 +78,20 @@ export const displayOrder = (list: Watchlist): readonly SymbolCode[] => {
   return loose.length === 0 ? groupedOrder : [...groupedOrder, ...loose];
 };
 
+export const isBlankMemo = (group: Pick<WatchGroup, "name" | "icon">): boolean => group.name === "" && group.icon === undefined;
+
+export function watchGroupLabel(group: WatchGroup, nameOf: (code: SymbolCode) => string): string {
+  if (group.name !== "") return group.name;
+  const first = group.symbols[0];
+  if (first === undefined) return "빈칸";
+  return group.symbols.length === 1 ? nameOf(first) : `${nameOf(first)} 외 ${group.symbols.length - 1}종목`;
+}
+
 const sameCodes = (a: readonly SymbolCode[], b: readonly SymbolCode[]) => a.length === b.length && a.every((c, i) => c === b[i]);
 
 export function sameWatchlist(a: Watchlist, b: Watchlist): boolean {
   return a.id === b.id && a.name === b.name && sameCodes(a.symbols, b.symbols) && a.groups.length === b.groups.length &&
-    a.groups.every((g, i) => g.id === b.groups[i]!.id && g.name === b.groups[i]!.name && sameCodes(g.symbols, b.groups[i]!.symbols));
+    a.groups.every((g, i) => g.id === b.groups[i]!.id && g.name === b.groups[i]!.name && g.icon === b.groups[i]!.icon && sameCodes(g.symbols, b.groups[i]!.symbols));
 }
 
 const withGroups = (list: Watchlist, f: (groups: readonly WatchGroup[]) => readonly WatchGroup[]): Watchlist => {
@@ -175,7 +185,7 @@ export function mergeWatchlists(lists: readonly Watchlist[]): { readonly list: W
   const groups: WatchGroup[] = [];
   for (const { list, group, plain } of entries) {
     const clashes = uses.get(plain)! > 1 && list.groups.length > 1;
-    groups.push({ ...group, name: listNameFrom(groups, clashes ? prefixedGroupName(list.name, plain) : plain) });
+    groups.push({ ...group, name: plain === "" ? "" : listNameFrom(groups, clashes ? prefixedGroupName(list.name, plain) : plain) });
   }
   return {
     list: { ...lists[0]!, symbols: [...new Set(lists.flatMap((list) => list.symbols))], groups },
@@ -222,13 +232,10 @@ export function assertGrouped(list: Watchlist): void {
   const members = new Set(list.symbols);
   if (members.size !== list.symbols.length) throw new Error(`관심종목 '${list.name}'에 중복 종목이 있습니다`);
   const groupIds = new Set<string>();
-  const groupNames = new Set<string>();
   const union = new Set<SymbolCode>();
   for (const group of list.groups) {
     if (groupIds.has(group.id)) throw new Error(`관심종목 '${list.name}'에 중복 그룹 ID(${group.id})가 있습니다`);
-    if (groupNames.has(group.name)) throw new Error(`관심종목 '${list.name}'에 중복 그룹 이름(${group.name})이 있습니다`);
     groupIds.add(group.id);
-    groupNames.add(group.name);
     const seen = new Set<SymbolCode>();
     for (const code of group.symbols) {
       if (seen.has(code)) throw new Error(`그룹 '${group.name}'에 중복 종목(${code})이 있습니다`);
@@ -338,15 +345,133 @@ export function moveSymbolBy(list: Watchlist, row: WatchRowRef, step: -1 | 1): W
   return moveSymbol(list, row, group.symbols.indexOf(row.code) + step);
 }
 
-export const nextGroupName = (list: Watchlist): string => nextName(list.groups, "그룹");
+const canAddGroup = (list: Watchlist, id: string): boolean => list.groups.length < MAX_WATCH_GROUPS && !list.groups.some((g) => g.id === id);
 
-export const groupNameProblem = (list: Watchlist, typed: string, self: string | null): string | null =>
-  namingProblem(list.groups, typed, self, "같은 이름의 그룹이 있습니다");
+const insertGroup = (list: Watchlist, at: number, group: WatchGroup): Watchlist =>
+  ({ ...list, groups: [...list.groups.slice(0, at), group, ...list.groups.slice(at)] });
 
-export function createGroup(list: Watchlist, id: string, name: string, codes: readonly SymbolCode[] = []): Watchlist {
-  if (list.groups.length >= MAX_WATCH_GROUPS || list.groups.some((g) => g.id === id || g.name === name)) return list;
+export type MemoPlace = { readonly after: string } | { readonly before: string } | null;
+
+export function addMemo(list: Watchlist, id: string, place: MemoPlace, codes: readonly SymbolCode[] = []): Watchlist {
+  if (!canAddGroup(list, id)) return list;
   const members = [...new Set(codes)].filter((c) => list.symbols.includes(c));
-  return { ...list, groups: [...list.groups, { id, name, symbols: members }] };
+  const at = place === null ? -1 : list.groups.findIndex((g) => g.id === ("after" in place ? place.after : place.before));
+  return insertGroup(list, at < 0 ? list.groups.length : at + (place !== null && "after" in place ? 1 : 0), { id, name: "", symbols: members });
+}
+
+export function addMemoAboveRow(list: Watchlist, row: WatchRowRef, id: string): Watchlist {
+  if (!canAddGroup(list, id)) return list;
+  const group = list.groups.find((g) => g.id === row.groupId);
+  const at = group?.symbols.indexOf(row.code) ?? -1;
+  if (group === undefined || at < 0) return list;
+  const above = withGroups(list, (gs) => gs.map((g) => (g === group ? { ...g, symbols: g.symbols.slice(0, at) } : g)));
+  return insertGroup(above, above.groups.findIndex((g) => g.id === group.id) + 1, { id, name: "", symbols: group.symbols.slice(at) });
+}
+
+export interface MemoContent {
+  readonly name: string;
+  readonly icon: string | undefined;
+}
+
+const memoText = (typed: string): string => [...typed.trim()].slice(0, MAX_WATCH_MEMO).join("").trim();
+
+export function editMemo(list: Watchlist, id: string, { name, icon }: MemoContent): Watchlist {
+  const text = memoText(name);
+  if (!list.groups.some((g) => g.id === id && (g.name !== text || g.icon !== icon))) return list;
+  return withGroups(list, (gs) => gs.map((g) => (g.id === id ? { id, name: text, ...(icon === undefined ? {} : { icon }), symbols: g.symbols } : g)));
+}
+
+export function removeMemo(list: Watchlist, id: string, above: string | null): Watchlist {
+  if (above !== null) return deleteGroup(list, id, { moveTo: above });
+  const vacant = list.groups.length > 1 && list.groups.some((g) => g.id === id && g.symbols.length === 0);
+  return vacant ? deleteGroup(list, id) : editMemo(list, id, { name: "", icon: undefined });
+}
+
+export type RowStep = -1 | 1 | "top";
+
+export function moveRowInCell(list: Watchlist, cell: readonly string[], row: WatchRowRef, step: RowStep): { readonly list: Watchlist; readonly row: WatchRowRef } | null {
+  const at = cell.indexOf(row.groupId);
+  const symbols = list.groups.find((g) => g.id === row.groupId)?.symbols ?? [];
+  const index = symbols.indexOf(row.code);
+  if (at < 0 || index < 0) return null;
+  const within = step === "top" ? at === 0 : index + step >= 0 && index + step < symbols.length;
+  if (within) {
+    const next = moveSymbol(list, row, step === "top" ? 0 : index + step);
+    return next === list ? null : { list: next, row };
+  }
+  const groupId = cell[step === "top" ? 0 : at + step];
+  if (groupId === undefined) return null;
+  const before = step === -1 ? null : (list.groups.find((g) => g.id === groupId)?.symbols[0] ?? null);
+  const dropped = dropRow(list, row, { groupId, before }, step === "top" ? "move-merging" : "move");
+  return "list" in dropped ? { list: dropped.list, row: { code: row.code, groupId } } : null;
+}
+
+export type MemoSpot = { readonly groupId: string; readonly code: SymbolCode | null } | null;
+
+type CellLine = { readonly memo: WatchGroup; readonly code: null } | { readonly memo: WatchGroup; readonly code: SymbolCode };
+
+const cellLines = (list: Watchlist, cell: readonly string[], folded: readonly string[]): CellLine[] =>
+  cell.flatMap((id) => {
+    const memo = list.groups.find((g) => g.id === id);
+    if (memo === undefined) return [];
+    return [{ memo, code: null }, ...(folded.includes(id) ? [] : memo.symbols.map((code) => ({ memo, code })))];
+  });
+
+const spotOf = (line: CellLine | undefined): MemoSpot => (line === undefined ? null : { groupId: line.memo.id, code: line.code });
+
+const lineAt = (lines: readonly CellLine[], spot: MemoSpot): number =>
+  spot === null ? lines.length : lines.findIndex((line) => line.memo.id === spot.groupId && line.code === spot.code);
+
+export function spotAfter(list: Watchlist, cell: readonly string[], folded: readonly string[], spot: MemoSpot): MemoSpot {
+  const lines = cellLines(list, cell, folded);
+  const at = lineAt(lines, spot);
+  return at < 0 ? null : spotOf(lines[at + 1]);
+}
+
+export function memoSpotBy(list: Watchlist, cell: readonly string[], folded: readonly string[], id: string, step: -1 | 1): MemoSpot | undefined {
+  const lines = cellLines(list, cell, folded);
+  const at = lineAt(lines, { groupId: id, code: null });
+  if (at < 0) return undefined;
+  const firstRow = isBlankMemo(lines[0]!.memo) ? 1 : 0;
+  if (step < 0) return at <= firstRow ? undefined : spotOf(lines[at - 1]);
+  return at + 1 >= lines.length ? undefined : spotOf(lines[at + 2]);
+}
+
+export interface MovedMemo {
+  readonly list: Watchlist;
+  readonly cell: readonly string[];
+}
+
+export function moveMemo(list: Watchlist, cell: readonly string[], folded: readonly string[], id: string, before: MemoSpot, spareId: string): MovedMemo | null {
+  const lines = cellLines(list, cell, folded);
+  const from = lineAt(lines, { groupId: id, code: null });
+  const to = lineAt(lines, before);
+  if (from < 0 || to < 0 || to === from || to === from + 1) return null;
+  const moving = lines[from]!;
+  const order = lines.flatMap((line, at) => (at === from ? [] : at === to ? [moving, line] : [line]));
+  if (to === lines.length) order.push(moving);
+  const rebuilt: { id: string; memo: WatchGroup | null; symbols: SymbolCode[] }[] = [];
+  for (const line of order) {
+    if (line.code === null) rebuilt.push({ id: line.memo.id, memo: line.memo, symbols: folded.includes(line.memo.id) ? [...line.memo.symbols] : [] });
+    else {
+      if (rebuilt.length === 0) rebuilt.push({ id: spareId, memo: null, symbols: [] });
+      const symbols = rebuilt.at(-1)!.symbols;
+      if (!symbols.includes(line.code)) symbols.push(line.code);
+    }
+  }
+  const lead = rebuilt[0]!;
+  if (rebuilt.length > 1 && lead.symbols.length === 0 && lead.memo !== null && isBlankMemo(lead.memo)) rebuilt.shift();
+  if (list.groups.length - lines.filter((line) => line.code === null).length + rebuilt.length > MAX_WATCH_GROUPS) return null;
+  const next = rebuilt.map(({ id: groupId, memo, symbols }): WatchGroup => ({ ...(memo ?? { id: groupId, name: "" }), symbols }));
+  const inCell = new Set(cell);
+  const queue = [...next];
+  let slots = list.groups.filter((g) => inCell.has(g.id)).length;
+  const groups = list.groups.flatMap((g) => {
+    if (!inCell.has(g.id)) return [g];
+    slots -= 1;
+    return slots === 0 ? queue.splice(0) : queue.splice(0, 1);
+  });
+  return { list: { ...list, groups }, cell: next.map((g) => g.id) };
 }
 
 export function createGroupWithSymbols(
@@ -356,9 +481,7 @@ export function createGroupWithSymbols(
   codes: readonly SymbolCode[],
   symbolCap: number | null = null,
 ): { list: Watchlist; created: boolean; added: number; blocked: number } {
-  if (list.groups.length >= MAX_WATCH_GROUPS || list.groups.some((g) => g.id === id || g.name === name)) {
-    return { list, created: false, added: 0, blocked: 0 };
-  }
+  if (!canAddGroup(list, id)) return { list, created: false, added: 0, blocked: 0 };
   const { admitted, fresh, blocked } = admitSymbols(list, codes, new Set(), symbolCap);
   if (codes.length > 0 && admitted.length === 0 && blocked > 0) {
     return { list, created: false, added: 0, blocked };
@@ -373,30 +496,6 @@ export function createGroupWithSymbols(
     added: admitted.length,
     blocked,
   };
-}
-
-export function addSymbolToNewGroup(
-  list: Watchlist,
-  code: SymbolCode,
-  id: string,
-  name: string,
-  symbolCap: number | null = null,
-): Watchlist {
-  return createGroupWithSymbols(list, id, name, [code], symbolCap).list;
-}
-
-export function renameGroup(list: Watchlist, id: string, name: string): Watchlist {
-  if (!list.groups.some((g) => g.id === id && g.name !== name) || list.groups.some((g) => g.name === name)) return list;
-  return withGroups(list, (gs) => gs.map((g) => g.id === id ? { ...g, name } : g));
-}
-
-export function moveGroupBy(list: Watchlist, id: string, step: -1 | 1): Watchlist {
-  const from = list.groups.findIndex((g) => g.id === id);
-  const to = from + step;
-  if (from < 0 || to < 0 || to >= list.groups.length) return list;
-  const groups = [...list.groups];
-  [groups[from], groups[to]] = [groups[to]!, groups[from]!];
-  return { ...list, groups };
 }
 
 export function moveGroupBefore(list: Watchlist, id: string, before: string | null): Watchlist {
@@ -472,11 +571,6 @@ interface Named {
   name: string;
 }
 
-function nextName(items: readonly Named[], prefix: string): string {
-  const taken = new Set(items.map((l) => l.name));
-  for (let n = 1; ; n++) if (!taken.has(`${prefix} ${n}`)) return `${prefix} ${n}`;
-}
-
 export function listNameFrom(lists: readonly { readonly name: string }[], base: string): string {
   const taken = new Set(lists.map((l) => l.name));
   const cut = (room: number) => [...base.trim()].slice(0, room).join("").trim();
@@ -487,14 +581,6 @@ export function listNameFrom(lists: readonly { readonly name: string }[], base: 
     const name = cut(MAX_WATCHLIST_NAME - suffix.length) + suffix;
     if (!taken.has(name)) return name;
   }
-}
-
-function namingProblem(items: readonly Named[], typed: string, self: string | null, taken: string): string | null {
-  const name = typed.trim();
-  if (name === "") return "이름을 입력하세요";
-  if ([...name].length > MAX_WATCHLIST_NAME) return `이름은 ${MAX_WATCHLIST_NAME}자까지입니다`;
-  if (items.some((l) => l.name === name && l.id !== self)) return taken;
-  return null;
 }
 
 const isCodes = (x: unknown): x is SymbolCode[] => Array.isArray(x) && x.every((s) => typeof s === "string");
@@ -513,7 +599,7 @@ export function parseWatchlists(x: unknown): Watchlist[] | null {
       id: l.id,
       name: l.name,
       symbols: [...members],
-      groups: groups.map((g) => ({ id: g.id, name: g.name, symbols: [...new Set(g.symbols)].filter((c) => members.has(c)) })),
+      groups: groups.map((g) => ({ id: g.id, name: g.name, ...("icon" in g && typeof g.icon === "string" ? { icon: g.icon } : {}), symbols: [...new Set(g.symbols)].filter((c) => members.has(c)) })),
     });
   }
   return lists;

@@ -1,10 +1,13 @@
 import { type CSSProperties, type RefObject, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { groupNameProblem, MAX_WATCH_GROUPS } from "../../lib/watchlist";
+import { MAX_WATCH_GROUPS, MAX_WATCH_MEMO } from "../../lib/watchlist";
 import { useWatchlist } from "../../stores/watchlist";
 import { CloseIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import { MEMO_LIMIT } from "./memoActions";
+import { MemoIcon } from "./memoIcons";
+import { useWatchGroupLabels } from "./useWatchGroupLabels";
 import {
   createWatchGroupWithSymbol,
   removeSymbolFromWatchlist,
@@ -14,7 +17,8 @@ import {
 export function symbolMembershipHint(list: Watchlist, code: SymbolCode): string {
   const groups = list.groups.filter((g) => g.symbols.includes(code));
   if (groups.length === 0) return "▸";
-  return groups.length === 1 ? `${groups[0]!.name} ▸` : `${groups[0]!.name} 외 ${groups.length - 1} ▸`;
+  const first = groups[0]!.name || "넣음";
+  return groups.length === 1 ? `${first} ▸` : `${first} 외 ${groups.length - 1} ▸`;
 }
 
 function PickerHeader({ title, onBack }: { title: string; onBack?: () => void }) {
@@ -61,15 +65,16 @@ export function WatchGroupPickerMenu({
   onClose,
 }: WatchGroupPickerProps) {
   const list = useWatchlist();
+  const labelOf = useWatchGroupLabels(list);
   const [typed, setTyped] = useState("");
   const trimmed = typed.trim();
   const needle = trimmed.toLocaleLowerCase();
-  const matchedGroups = list.groups.filter((g) => g.name.toLocaleLowerCase().includes(needle));
+  const matchedGroups = list.groups.filter((g) => labelOf(g).toLocaleLowerCase().includes(needle));
   const membershipCount = list.groups.filter((g) => g.symbols.includes(code)).length;
   const inList = list.symbols.includes(code);
   const offersNewGroup = trimmed !== "" && !list.groups.some((g) => g.name === trimmed);
-  const full = list.groups.length >= MAX_WATCH_GROUPS ? `그룹은 ${MAX_WATCH_GROUPS}개까지입니다` : null;
-  const problem = offersNewGroup ? (full ?? groupNameProblem(list, trimmed, null)) : null;
+  const tooLong = [...trimmed].length > MAX_WATCH_MEMO ? `메모는 ${MAX_WATCH_MEMO}자까지입니다` : null;
+  const problem = offersNewGroup ? (list.groups.length >= MAX_WATCH_GROUPS ? MEMO_LIMIT : tooLong) : null;
 
   const createAndAdd = () => {
     if (problem !== null) return;
@@ -82,7 +87,8 @@ export function WatchGroupPickerMenu({
       const isLastChecked = included && membershipCount === 1;
       return {
         kind: "check",
-        label: g.name,
+        label: labelOf(g),
+        icon: g.icon === undefined ? undefined : <MemoIcon icon={g.icon} />,
         value: g.id,
         hint: isLastChecked ? "끄면 관심종목에서 빠짐" : `${g.symbols.length}`,
         checked: included,
@@ -94,7 +100,7 @@ export function WatchGroupPickerMenu({
       {
         kind: "action",
         icon: <PlusIcon />,
-        label: `'${trimmed}' 새 그룹 만들고 넣기`,
+        label: `'${trimmed}' 메모 만들고 넣기`,
         disabled: problem !== null,
         hint: problem ?? undefined,
         keepOpen: true,
@@ -123,9 +129,9 @@ export function WatchGroupPickerMenu({
       style={{ ...style, minWidth: Math.max(248, Number(style?.minWidth) || 0) }}
       className={`max-h-[min(64dvh,420px)] max-w-[calc(100vw-16px)] overflow-auto ${className ?? ""}`}
       header={
-        <PickerHeader title={`${name} · 그룹 선택`} onBack={onBack} />
+        <PickerHeader title={`${name} · 넣을 곳`} onBack={onBack} />
       }
-      filter={{ label: "그룹 찾기", placeholder: "그룹 찾기 또는 새 그룹 이름", value: typed, onChange: setTyped }}
+      filter={{ label: "넣을 곳 찾기", placeholder: "찾기 또는 새 메모", value: typed, onChange: setTyped }}
       items={items}
       onClose={onClose}
     />

@@ -152,7 +152,7 @@ test("빼기 저장이 처음 실패해도 되돌린 목록을 다시 저장한�
   expect(scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "086520", "005935"]);
 });
 
-test("다른 탭이 그룹을 더하면 되돌리기는 눌리지 않고 더한 그룹도 남는다", async ({ scenario, page, context }) => {
+test("다른 탭이 메모를 더하면 되돌리기는 눌리지 않고 더한 메모도 남는다", async ({ scenario, page, context }) => {
   await seed(scenario);
   await page.goto("/");
   await expect(row(page, "086520")).toContainText("에코프로");
@@ -160,8 +160,8 @@ test("다른 탭이 그룹을 더하면 되돌리기는 눌리지 않고 더한 
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
   const other = await context.newPage();
   await other.goto("/");
-  await panel(other).getByRole("button", { name: "관심종목 그룹 더하기" }).click();
-  await panel(other).getByRole("textbox", { name: "그룹 이름" }).press("Enter");
+  await action(other, "005935", "위에 빈칸/메모 추가");
+  await other.getByRole("textbox", { name: "메모 글자" }).press("Enter");
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.length).toBe(2);
   await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -203,7 +203,7 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
   await expect(row(page, "086520")).toContainText("에코프로");
   await row(page, "086520").locator("[data-main]").click({ button: "right" });
   const rowMenu = page.getByRole("menu", { name: /행 동작$/ });
-  await expect(rowMenu.getByRole("menuitem").first()).toHaveText(/^맨 위로/);
+  await expect(rowMenu.getByRole("menuitem")).toHaveText([/^위에 종목 추가…/, /^위에 빈칸\/메모 추가/, /^맨 위로/, /^종목코드 복사/, /^관심종목에서 빼기/]);
   await expect(rowMenu.getByRole("menuitem", { name: /^(이 칸에 열기|비교에 추가)/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await row(page, "086520").locator("[data-main]").press("Shift+Enter");

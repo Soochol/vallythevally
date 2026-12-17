@@ -19,7 +19,7 @@ export function toggleWatchGroup(listId: string, groupId: string, code: SymbolCo
     const updated = useWatchlistStore.getState().lists.find((l) => l.id === listId);
     const stillInGroup = updated?.groups.some((g) => g.symbols.includes(code)) ?? false;
     selection.showToast(
-      stillInGroup ? `${group.name}에서 뺐습니다: ${symbolName}` : `관심종목에서 뺐습니다: ${symbolName}`,
+      stillInGroup ? `${group.name || "이 자리"}에서 뺐습니다: ${symbolName}` : `관심종목에서 뺐습니다: ${symbolName}`,
       undo,
     );
     return;
@@ -31,7 +31,7 @@ export function toggleWatchGroup(listId: string, groupId: string, code: SymbolCo
   }
   if (outcome === "added" || outcome === "joined") {
     setCollapsed(groupId, false);
-    const targetName = list.groups.length > 1 ? group.name : WATCHLIST_TITLE;
+    const targetName = group.name || WATCHLIST_TITLE;
     selection.showToast(`${symbolName} · ${targetName}에 넣었습니다`, removalUndo(undo) ?? undefined);
   }
 }
@@ -44,7 +44,7 @@ export function createWatchGroupWithSymbol(listId: string, groupName: string, co
     return false;
   }
   setCollapsed(id, false);
-  useSelectionStore.getState().showToast(`${symbolName} · '${groupName}' 그룹에 넣었습니다`, removalUndo(undo) ?? undefined);
+  useSelectionStore.getState().showToast(`${symbolName} · '${groupName}'에 넣었습니다`, removalUndo(undo) ?? undefined);
   return true;
 }
 

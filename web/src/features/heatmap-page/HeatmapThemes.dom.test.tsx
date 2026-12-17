@@ -219,7 +219,7 @@ test("이름 검증·60종목 상한·빈 상태 관심종목 가져오기(원�
   fireEvent.submit(box.closest("form")!);
   expect(within(pop).getByRole("alert")).toBeTruthy();
 
-  fireEvent.click(within(pop).getByRole("button", { name: /^모든 그룹/ }));
+  fireEvent.click(within(pop).getByRole("button", { name: /^모두/ }));
   await waitFor(() => expect(env.getDoc().themes.map((t) => t.name)).toEqual(["가득", "반도체", "조선"]));
   expect(useWatchlistStore.getState().lists[0]!.groups).toHaveLength(2);
   view1.client.clear();

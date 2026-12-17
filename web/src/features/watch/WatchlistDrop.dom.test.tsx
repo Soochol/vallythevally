@@ -44,7 +44,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("외부 종목을 접힌 그룹 헤더에 드래그하면 강조가 보이고 드롭 시 추가되며 그룹이 펼쳐진다", () => {
+test("외부 종목을 접힌 메모에 드래그하면 강조가 보이고 드롭 시 추가되며 펼쳐진다", () => {
   seedWatchlist(
     {
       id: "L",
@@ -64,7 +64,7 @@ test("외부 종목을 접힌 그룹 헤더에 드래그하면 강조가 보이�
   act(() => { useSymbolDragStore.getState().start(payload); });
 
   const groupWrapper = document.querySelector<HTMLElement>('[data-watch-group="g2"]')!;
-  const headButton = screen.getByRole("button", { name: "2차전지 0종목" });
+  const headButton = screen.getByRole("button", { name: "메모 2차전지" });
   const headBar = headButton.parentElement!;
 
   fireEvent.dragOver(headBar, { dataTransfer });
@@ -115,7 +115,7 @@ test("이미 다른 그룹에 있는 종목을 다른 그룹 행 위에 드롭�
 
   const revisionBeforeDup = useWatchlistStore.getState().revision;
   act(() => { useSymbolDragStore.getState().start(payload); });
-  const sameHead = screen.getByRole("button", { name: "반도체 1종목" }).parentElement!;
+  const sameHead = screen.getByRole("button", { name: "메모 반도체" }).parentElement!;
   fireEvent.dragOver(sameHead, { dataTransfer });
   expect(sameHead.textContent).toContain("이미 있음");
   fireEvent.drop(sameHead, { dataTransfer });
@@ -125,7 +125,7 @@ test("이미 다른 그룹에 있는 종목을 다른 그룹 행 위에 드롭�
   expect(useSelectionStore.getState().toast?.text).toBe("이미 반도체에 있습니다");
 });
 
-test("빈 관심종목과 목록 영역에 외부 종목을 드롭하면 목록에 추가하고 새 그룹 칸에 드롭하면 새 그룹을 만든다", () => {
+test("빈 관심종목과 목록 영역에 외부 종목을 드롭하면 맨 끝에 추가한다", () => {
   seedWatchlist({ id: "L", name: "기본", symbols: [], groups: [] });
   renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
 
@@ -144,18 +144,14 @@ test("빈 관심종목과 목록 영역에 외부 종목을 드롭하면 목록�
   const secondTransfer = makeTransfer(secondPayload);
   act(() => { useSymbolDragStore.getState().start(secondPayload); });
 
-  const newGroupButton = screen.getByRole("button", { name: "새 그룹" });
-  const newGroupWrap = newGroupButton.parentElement!;
-  fireEvent.dragOver(newGroupWrap, { dataTransfer: secondTransfer });
-  expect(newGroupButton.textContent).toContain("여기 놓으면 새 그룹으로 추가");
-  fireEvent.drop(newGroupWrap, { dataTransfer: secondTransfer });
+  const tail = document.querySelector<HTMLElement>("[data-watch-cell-tail]")!;
+  fireEvent.dragOver(tail, { dataTransfer: secondTransfer });
+  expect(tail.getAttribute("data-symbol-drop-target")).toBe("cell-tail");
+  fireEvent.drop(tail, { dataTransfer: secondTransfer });
 
   const saved = useWatchlistStore.getState().lists[0]!;
   expect(saved.symbols).toEqual(["035420", "000660"]);
-  expect(saved.groups).toHaveLength(2);
-  expect(saved.groups[0]!.symbols).toEqual(["035420"]);
-  expect(saved.groups[1]!.symbols).toEqual(["000660"]);
-  expect(screen.getByRole("textbox", { name: "그룹 이름" })).toBeTruthy();
+  expect(saved.groups.map((group) => [group.name, group.symbols])).toEqual([["", ["035420", "000660"]]]);
 });
 
 test("이미 그룹에 있는 종목을 올린 채 드래그를 취소해도 추가 배지나 삽입선이 번쩍이지 않고 즉시 정리된다", () => {
@@ -175,7 +171,7 @@ test("이미 그룹에 있는 종목을 올린 채 드래그를 취소해도 추
   act(() => { useSymbolDragStore.getState().start(payload); });
 
   const row = document.querySelector<HTMLLIElement>('[data-watch-group="g1"] li[data-code="005930"]')!;
-  const headBar = screen.getByRole("button", { name: "반도체 1종목" }).parentElement!;
+  const headBar = screen.getByRole("button", { name: "메모 반도체" }).parentElement!;
   fireEvent.dragOver(row, { dataTransfer });
   expect(headBar.getAttribute("data-drop-state")).toBe("accept");
   expect(headBar.textContent).toContain("이미 있음");

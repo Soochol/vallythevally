@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
+import type { WatchGroup } from "../../api/generated/WatchGroup";
 import { catalogSymbolCount, formatCatalogUpdatedDate, isCatalogAvailable } from "../../lib/heatmapCatalog";
 import { MAX_THEME_NAME_CHARS } from "../../lib/heatmapThemes";
-import { useWatchlist } from "../../stores/watchlist";
 import { EmptyState } from "../overlay/State";
+import { useWatchlistImport } from "./useWatchlistImport";
 
 const PREVIEW_CHIP_LIMIT = 12;
 
 interface FirstUseEmptyProps {
   onCreate(name: string): { ok: true; id: string } | { ok: false; problem: string };
-  onImport(groupId: string | null): string[];
+  onImport(groups: readonly WatchGroup[]): string[];
   catalog?: HeatmapCatalog;
   onImportAllCatalog?(): void;
   onOpenCatalogImport?(): void;
@@ -22,7 +23,7 @@ export function FirstUseEmpty({
   onImportAllCatalog,
   onOpenCatalogImport,
 }: FirstUseEmptyProps) {
-  const groups = useWatchlist().groups;
+  const groups = useWatchlistImport();
   const [mode, setMode] = useState<"idle" | "import" | "create">("idle");
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -44,7 +45,7 @@ export function FirstUseEmpty({
         <p className="hm-empty-hint">
           히트맵은 내가 고른 종목 묶음인 테마마다 목록과 지도를 보여 줍니다.{" "}
           {showCatalog ? "운영자가 고른 추천 테마를 그대로 가져오거나, " : ""}
-          관심종목 그룹을 그대로 테마로 가져오거나, 빈 테마를 만들어 종목을 넣어 보세요.
+          관심종목을 메모대로 나눠 테마로 가져오거나, 빈 테마를 만들어 종목을 넣어 보세요.
         </p>
 
         {showCatalog && (
@@ -89,7 +90,7 @@ export function FirstUseEmpty({
               setNotices([]);
             }}
           >
-            관심종목 그룹에서 가져오기
+            관심종목에서 가져오기
           </button>
           <button
             type="button"
@@ -106,14 +107,14 @@ export function FirstUseEmpty({
           </button>
         </div>
         {mode === "import" && (
-          <div className="hm-empty-panel" role="group" aria-label="관심종목 그룹에서 가져오기">
+          <div className="hm-empty-panel" role="group" aria-label="관심종목에서 가져오기">
             {groups.length > 1 && (
-              <button type="button" className="btn btn-sm" onClick={() => setNotices(onImport(null))}>
-                모든 그룹 {groups.length}개
+              <button type="button" className="btn btn-sm" onClick={() => setNotices(onImport(groups))}>
+                모두 {groups.length}개
               </button>
             )}
             {groups.map((group) => (
-              <button key={group.id} type="button" className="btn btn-sm" onClick={() => setNotices(onImport(group.id))}>
+              <button key={group.id} type="button" className="btn btn-sm" onClick={() => setNotices(onImport([group]))}>
                 {group.name} {group.symbols.length}
               </button>
             ))}

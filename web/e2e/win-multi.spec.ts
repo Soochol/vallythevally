@@ -273,11 +273,11 @@ function seedWatch(scenario: Scenario, windows: { id: string; grid?: typeof ONLY
 }
 
 async function hideGroupIn(page: Page, index: number, name: string) {
-  await watchPanels(page).nth(index).getByRole("button", { name: `${name} 그룹 메뉴` }).dispatchEvent("click");
+  await watchPanels(page).nth(index).getByRole("button", { name: `메모 ${name}`, exact: true }).dispatchEvent("contextmenu");
   await page.getByRole("menuitem", { name: "이 창에서 숨기기" }).dispatchEvent("click");
 }
 
-test("관심종목 창 둘에서 각자 다른 그룹을 숨기면 창마다 저장되고 새로 고쳐도 그대로다", async ({ page, scenario }) => {
+test("관심종목 창 둘에서 각자 다른 묶음을 숨기면 창마다 저장되고 새로 고쳐도 그대로다", async ({ page, scenario }) => {
   seedWatch(scenario, [{ id: "watchlist" }, { id: "watchlist-2" }]);
   await open(page);
   await hideGroupIn(page, 0, "나");
@@ -295,7 +295,7 @@ test("관심종목 창 둘에서 각자 다른 그룹을 숨기면 창마다 저
   await expectSplit();
 });
 
-test("둘째 창의 ＋ 검색으로 고른 종목은 둘째 창에 보이는 그룹에 들어간다", async ({ page, scenario }) => {
+test("둘째 창의 ＋ 검색으로 고른 종목은 둘째 창에 보이는 자리에 들어간다", async ({ page, scenario }) => {
   seedWatch(scenario, [{ id: "watchlist", grid: ONLY_A }, { id: "watchlist-2", grid: ONLY_B }]);
   await open(page);
   await watchPanels(page).nth(1).getByRole("button", { name: "관심종목에 넣기" }).dispatchEvent("click");

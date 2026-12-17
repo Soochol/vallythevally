@@ -1,6 +1,6 @@
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Watchlist } from "../api/generated/Watchlist";
-import { createGroupWithSymbols, putSymbols, renameGroup } from "./watchlist";
+import { createGroupWithSymbols, editMemo, putSymbols } from "./watchlist";
 
 export type WatchPackId = "cap" | "semi" | "battery" | "defense" | "bio" | "internet";
 
@@ -72,7 +72,7 @@ export function addWatchPackResult(
   if (existing) return putSymbols(list, pack.codes, existing.id, symbolCap);
   if (list.groups.length === 1 && list.groups[0]!.symbols.length === 0) {
     const only = list.groups[0]!;
-    const renamed = renameGroup(list, only.id, pack.name);
+    const renamed = editMemo(list, only.id, { name: pack.name, icon: only.icon });
     const result = putSymbols(renamed, pack.codes, only.id, symbolCap);
     if (result.added === 0 && result.blocked > 0) return { list, added: 0, blocked: result.blocked };
     return result;

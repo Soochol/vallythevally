@@ -27,7 +27,7 @@ export function WatchArrayControls({ window, list, grid, metrics, board }: Watch
     const next = resizeWatchGrid(grid, groupIds, preview.cols, preview.rows);
     const covered = hiddenGroupCount(placeWatchGroups(next, groupIds), watchCellCount(next));
     const body = { width: board.current?.offsetWidth ?? 0, height: board.current?.offsetHeight ?? 0 };
-    return arrayNote(covered > 0 ? `${covered}그룹` : null, watchBoardScrollAxes(body, preview, metrics));
+    return arrayNote(covered > 0 ? `${covered}묶음` : null, watchBoardScrollAxes(body, preview, metrics));
   };
   return (
     <>

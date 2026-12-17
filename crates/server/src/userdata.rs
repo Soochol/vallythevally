@@ -60,11 +60,11 @@ pub(crate) async fn get_watchlists_in(tx: &mut SqliteConnection) -> Result<Watch
         let list = lists.iter_mut().find(|l| l.id == list_id).ok_or_else(|| corrupt("watchlist_items", &list_id))?;
         list.symbols.push(SymbolCode(item.get("symbol")));
     }
-    let groups = sqlx::query("SELECT id, list_id, name FROM watch_groups ORDER BY list_id, position").fetch_all(&mut *tx).await?;
+    let groups = sqlx::query("SELECT id, list_id, name, icon FROM watch_groups ORDER BY list_id, position").fetch_all(&mut *tx).await?;
     for group in groups {
         let list_id: String = group.get("list_id");
         let list = lists.iter_mut().find(|l| l.id == list_id).ok_or_else(|| corrupt("watch_groups", &list_id))?;
-        list.groups.push(WatchGroup { id: group.get("id"), name: group.get("name"), symbols: Vec::new() });
+        list.groups.push(WatchGroup { id: group.get("id"), name: group.get("name"), icon: group.get("icon"), symbols: Vec::new() });
     }
     let grouped = sqlx::query("SELECT group_id, list_id, symbol FROM watch_group_items ORDER BY group_id, position").fetch_all(&mut *tx).await?;
     for item in grouped {
@@ -108,10 +108,11 @@ pub(crate) async fn store_watchlists(tx: &mut SqliteConnection, all: &Watchlists
                 .await?;
         }
         for (group_position, group) in list.groups.iter().enumerate() {
-            sqlx::query("INSERT INTO watch_groups (id, list_id, name, position) VALUES (?, ?, ?, ?)")
+            sqlx::query("INSERT INTO watch_groups (id, list_id, name, icon, position) VALUES (?, ?, ?, ?, ?)")
                 .bind(&group.id)
                 .bind(&list.id)
                 .bind(&group.name)
+                .bind(&group.icon)
                 .bind(group_position as i64)
                 .execute(&mut *tx)
                 .await?;
@@ -633,7 +634,7 @@ mod tests {
     }
 
     fn group(id: &str, name: &str, codes: &[&str]) -> WatchGroup {
-        WatchGroup { id: id.into(), name: name.into(), symbols: symbols(codes) }
+        WatchGroup { id: id.into(), name: name.into(), icon: None, symbols: symbols(codes) }
     }
 
     fn watch(lists: Vec<Watchlist>, revision: i64) -> Watchlists {
@@ -747,6 +748,59 @@ mod tests {
         assert!(matches!(put_watchlists(&db, &overlap).await, Err(StoreError::Stale(Revision(42)))));
         drop(db);
         assert_eq!(get_watchlists(&AppDb::open(&path).await.unwrap()).await.unwrap(), overlap);
+    }
+
+    #[tokio::test]
+    async fn the_memo_migration_keeps_groups_and_their_symbols_then_allows_blank_and_repeated_memos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true))
+                .await
+                .unwrap();
+            sqlx::migrate!("./migrations").run_to(50, &pool).await.unwrap();
+            sqlx::query("INSERT INTO watchlist_items (list_id, symbol, position) VALUES (?, '0158S0', 0), (?, '005930', 1)")
+                .bind(FIRST_LIST_ID).bind(FIRST_LIST_ID).execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO watch_groups (id, list_id, name, position) VALUES ('G2', ?, '관찰', 0), ('G1', ?, '반도체', 1)")
+                .bind(FIRST_LIST_ID).bind(FIRST_LIST_ID).execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO watch_group_items (group_id, list_id, symbol, position) VALUES ('G2', ?, '005930', 0), ('G2', ?, '0158S0', 1), ('G1', ?, '005930', 0)")
+                .bind(FIRST_LIST_ID).bind(FIRST_LIST_ID).bind(FIRST_LIST_ID).execute(&pool).await.unwrap();
+            sqlx::query("UPDATE watchlist_revision SET revision = 41").execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        let mut original = list(FIRST_LIST_ID, "기본", &["0158S0", "005930"]);
+        original.groups = vec![group("G2", "관찰", &["005930", "0158S0"]), group("G1", "반도체", &["005930"])];
+        assert_eq!(get_watchlists(&db).await.unwrap(), watch(vec![original.clone()], 41));
+
+        original.groups[0].name = String::new();
+        original.groups[1].icon = Some("star".into());
+        original.groups.push(group("G3", "", &[]));
+        original.groups.push(group("G4", "반도체", &["0158S0"]));
+        let memos = watch(vec![original], 42);
+        put_watchlists(&db, &memos).await.unwrap();
+        assert_eq!(get_watchlists(&db).await.unwrap(), memos);
+    }
+
+    #[tokio::test]
+    async fn the_memo_migration_blanks_only_a_sole_default_group_whose_name_was_never_shown() {
+        for (names, expected) in [(vec!["기본"], vec![""]), (vec!["반도체"], vec!["반도체"]), (vec!["기본", "기타"], vec!["기본", "기타"])] {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("vally.db");
+            {
+                let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
+                sqlx::migrate!("./migrations").run_to(50, &pool).await.unwrap();
+                for (position, name) in names.iter().enumerate() {
+                    sqlx::query("INSERT INTO watch_groups (id, list_id, name, position) VALUES (?, ?, ?, ?)")
+                        .bind(format!("G{position}")).bind(FIRST_LIST_ID).bind(name).bind(position as i64).execute(&pool).await.unwrap();
+                }
+                pool.close().await;
+            }
+            let db = AppDb::open(&path).await.unwrap();
+            let migrated = get_watchlists(&db).await.unwrap();
+            assert_eq!(migrated.lists[0].groups.iter().map(|group| group.name.as_str()).collect::<Vec<_>>(), expected);
+        }
     }
 
     #[tokio::test]

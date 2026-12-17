@@ -4,12 +4,11 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WindowId } from "../../layout/kinds";
 import type { WatchPlacement } from "../../layout/windows/watchGrid";
 import { toward } from "../../lib/josa";
-import { dropRow, type DropTarget, MAX_WATCH_GROUPS, type WatchRowRef, WATCHLIST_TITLE } from "../../lib/watchlist";
+import { addMemo, type DropRefusal, dropRow, type DropTarget, MAX_WATCH_GROUPS, type WatchRowRef } from "../../lib/watchlist";
 import { hasDraggedSymbol, readDraggedSymbol, type SymbolDragPayload, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { type HeadDrop, REFUSAL_NOTE } from "./GroupHead";
-import { type GroupNaming, putSymbolWithToast, setCollapsed, startGroup, startGroupByMove, startGroupWithSymbol } from "./groupActions";
+import { putSymbolInNewMemo, putSymbolWithToast, setCollapsed } from "./groupActions";
 import { removalUndo } from "./removalUndo";
 import type { EdgeScroll } from "./useEdgeScroll";
 import type { RowDrag } from "./WatchRow";
@@ -17,31 +16,42 @@ import type { RowDrag } from "./WatchRow";
 const COPY_KEY_IS_OPTION = /Mac|iPhone|iPad/.test(navigator.platform);
 const copyKeyHeld = (e: React.DragEvent) => (COPY_KEY_IS_OPTION ? e.altKey : e.ctrlKey);
 
-export type NewGroupSlotOver = "move" | "copy" | "add";
+const REFUSAL_NOTE: Partial<Record<DropRefusal, string>> = { "already-in-group": "이미 있음" };
 
-export interface NewGroupSlotProps {
+export type DropNoteTone = "danger" | "accent" | "muted";
+
+export interface HeadDrop {
+  readonly state: "idle" | "accept" | "refuse";
+  readonly note: { readonly text: string; readonly tone: DropNoteTone } | null;
+  over(e: React.DragEvent): void;
+  leave(e: React.DragEvent): void;
+  drop(e: React.DragEvent): void;
+}
+
+export type EmptySlotOver = "move" | "copy" | "add";
+
+export interface EmptySlotProps {
   full: boolean;
-  over: NewGroupSlotOver | null;
-  create(): void;
+  over: EmptySlotOver | null;
   dragOver(e: React.DragEvent): void;
   dragLeave(e: React.DragEvent): void;
   drop(e: React.DragEvent): void;
 }
 
 type WatchHover =
-  | { readonly mode: "internal"; readonly target: DropTarget; readonly how: "move" | "copy"; readonly tailCell?: number }
+  | { readonly mode: "internal"; readonly target: DropTarget; readonly how: "move" | "copy"; readonly tailCell?: number; readonly memo?: string }
   | { readonly mode: "internal-slot"; readonly how: "move" | "copy"; readonly cell: number }
-  | { readonly mode: "external"; readonly target: DropTarget; readonly fromStore: boolean; readonly tailCell?: number; readonly fromArea?: boolean }
+  | { readonly mode: "external"; readonly target: DropTarget; readonly fromStore: boolean; readonly tailCell?: number; readonly memo?: string; readonly fromArea?: boolean }
   | { readonly mode: "external-slot"; readonly fromStore: boolean; readonly cell: number };
 
 function sameHover(a: WatchHover | null, b: WatchHover): boolean {
   if (a === null || a.mode !== b.mode) return false;
   if (a.mode === "internal" && b.mode === "internal") {
-    return a.how === b.how && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailCell === b.tailCell;
+    return a.how === b.how && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailCell === b.tailCell && a.memo === b.memo;
   }
   if (a.mode === "internal-slot" && b.mode === "internal-slot") return a.how === b.how && a.cell === b.cell;
   if (a.mode === "external" && b.mode === "external") {
-    return a.fromStore === b.fromStore && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailCell === b.tailCell && a.fromArea === b.fromArea;
+    return a.fromStore === b.fromStore && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailCell === b.tailCell && a.memo === b.memo && a.fromArea === b.fromArea;
   }
   if (a.mode === "external-slot" && b.mode === "external-slot") return a.fromStore === b.fromStore && a.cell === b.cell;
   return false;
@@ -52,7 +62,7 @@ interface UseWatchDragOptions {
   readonly cells: WatchPlacement;
   readonly sender: WindowId | null;
   readonly edge: EdgeScroll;
-  readonly namingIn: (cell: number) => GroupNaming["onNaming"];
+  readonly placeNew: (id: string, cell: number) => void;
   readonly onFocusRow: (row: WatchRowRef) => void;
 }
 
@@ -64,7 +74,7 @@ interface DragHandlersRef {
   end(): void;
 }
 
-export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }: UseWatchDragOptions) {
+export function useWatchDrag({ list, cells, sender, edge, placeNew, onFocusRow }: UseWatchDragOptions) {
   const [hover, setHover] = useState<WatchHover | null>(null);
   const [dragged, setDragged] = useState<WatchRowRef | null>(null);
   const draggedRef = useRef<WatchRowRef | null>(null);
@@ -143,11 +153,19 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
 
   const dropExternalNewGroup = (e: React.DragEvent, cell: number) => {
     finishExternalDrop(e, (payload) => {
-      if (!slotFull) startGroupWithSymbol(list, namingIn(cell), payload.code);
+      if (slotFull) return;
+      const id = putSymbolInNewMemo(list, payload);
+      if (id !== null) placeNew(id, cell);
     });
   };
 
   const cellOf = (groupId: string): number => cells.findIndex((groupIds) => groupIds.includes(groupId));
+  const placeNameOf = (groupId: string): string | null => {
+    const name = list.groups.find((g) => g.id === groupId)?.name ?? "";
+    if (name !== "") return name;
+    const cell = cellOf(groupId);
+    return dragged !== null && cell !== cellOf(dragged.groupId) ? `칸 ${cell + 1}` : null;
+  };
   const howInto = (e: React.DragEvent, cell: number): "move" | "copy" => {
     if (dragged === null) return "move";
     const copies = cellOf(dragged.groupId) === cell ? copyKeyHeld(e) : !e.shiftKey;
@@ -156,9 +174,9 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
   const howFor = (e: React.DragEvent, target: DropTarget): "move" | "copy" =>
     dragged?.groupId === target.groupId ? "move" : howInto(e, cellOf(target.groupId));
 
-  const hoverOver = (e: React.DragEvent, target: DropTarget) => {
+  const hoverOver = (e: React.DragEvent, target: DropTarget, memo?: string) => {
     if (isExternalSymbolDrag(e)) {
-      hoverExternal(e, { mode: "external", target, fromStore: externalFromStore() });
+      hoverExternal(e, { mode: "external", target, fromStore: externalFromStore(), memo });
       return;
     }
     if (dragged === null) return;
@@ -166,14 +184,14 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
     const how = howFor(e, target);
     const refused = dragged.groupId !== target.groupId && "refusal" in dropRow(list, dragged, target, how);
     if (refused) e.dataTransfer.dropEffect = "none";
-    else if (dragged.groupId !== target.groupId || target.before !== null) {
+    else if (dragged.groupId !== target.groupId || target.before !== null || memo !== undefined) {
       e.preventDefault();
       e.dataTransfer.dropEffect = how;
     } else {
       setHover(null);
       return;
     }
-    setNextHover({ mode: "internal", target, how });
+    setNextHover({ mode: "internal", target, how, memo });
   };
 
   const dropOn = (e: React.DragEvent, target: DropTarget, sameSectionIndex: number | null) => {
@@ -191,10 +209,10 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
       const how = howFor(e, target);
       if ("list" in dropRow(list, dragged, target, how)) {
         const name = useSymbolDragStore.getState().payload?.name ?? dragged.code;
-        const groupName = list.groups.find((g) => g.id === target.groupId)?.name ?? WATCHLIST_TITLE;
+        const place = placeNameOf(target.groupId);
         const undo = removalUndo(store.dropRow(list.id, dragged, target, how));
         setCollapsed(target.groupId, false);
-        useSelectionStore.getState().showToast(`${how === "copy" ? "복사했습니다" : "옮겼습니다"}: ${name} → ${groupName}`, undo ?? undefined);
+        useSelectionStore.getState().showToast(`${how === "copy" ? "복사했습니다" : "옮겼습니다"}: ${name}${place === null ? "" : ` → ${place}`}`, undo ?? undefined);
         onFocusRow({ code: dragged.code, groupId: target.groupId });
       }
     }
@@ -213,16 +231,15 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
     end: () => latest.current.end(),
   }), []);
 
-  const slotOver = (cell: number): NewGroupSlotOver | null => {
+  const slotOver = (cell: number): EmptySlotOver | null => {
     if (slotFull) return null;
     if (activeHover?.mode === "internal-slot" && activeHover.cell === cell) return activeHover.how;
     return activeHover?.mode === "external-slot" && activeHover.cell === cell ? "add" : null;
   };
 
-  const newGroupSlot = (cell: number): NewGroupSlotProps => ({
+  const emptySlot = (cell: number): EmptySlotProps => ({
     full: slotFull,
     over: slotOver(cell),
-    create: () => startGroup(list, namingIn(cell)),
     dragOver: (e) => {
       if (isExternalSymbolDrag(e)) {
         e.stopPropagation();
@@ -257,8 +274,15 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
       }
       e.preventDefault();
       if (dragged !== null && !slotFull) {
-        if (howInto(e, cell) === "copy") startGroup(list, namingIn(cell), [dragged.code]);
-        else startGroupByMove(list, namingIn(cell), dragged);
+        const id = crypto.randomUUID();
+        const store = useWatchlistStore.getState();
+        const undo = howInto(e, cell) === "copy"
+          ? store.editWithUndo(list.id, (l) => addMemo(l, id, null, [dragged.code]))
+          : store.moveToNewMemo(list.id, dragged, id);
+        if (undo !== null) {
+          placeNew(id, cell);
+          onFocusRow({ code: dragged.code, groupId: id });
+        }
       }
       endDrag();
     },
@@ -270,14 +294,13 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
 
   const dropVerb = ((): string | null => {
     if (dragged === null) return null;
-    if (activeHover?.mode === "internal-slot") return activeHover.how === "copy" ? "새 그룹으로 복사" : "새 그룹으로 옮김";
+    if (activeHover?.mode === "internal-slot") return activeHover.how === "copy" ? `칸 ${activeHover.cell + 1}에 복사` : `${toward(`칸 ${activeHover.cell + 1}`)} 옮김`;
     if (internalHover === null || hoverVerdict === null) return null;
     const { target, how } = internalHover;
     if (target.groupId === dragged.groupId) return target.before === dragged.code ? null : "순서 바꾸기";
-    const groupName = list.groups.find((g) => g.id === target.groupId)?.name;
-    if (groupName === undefined) return null;
-    if ("refusal" in hoverVerdict) return hoverVerdict.refusal === "already-in-group" ? `${groupName}에 이미 있음` : null;
-    return how === "copy" ? `${groupName}에 복사` : `${toward(groupName)} 옮김`;
+    const place = placeNameOf(target.groupId) ?? "여기";
+    if ("refusal" in hoverVerdict) return hoverVerdict.refusal === "already-in-group" ? `${place}에 이미 있음` : null;
+    return how === "copy" ? `${place}에 복사` : `${toward(place)} 옮김`;
   })();
   useEffect(() => useSymbolDragStore.getState().setVerb(dropVerb), [dropVerb]);
 
@@ -286,32 +309,53 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
     return list.groups.some((g) => g.id === groupId && g.symbols.includes(externalPayload.code));
   };
 
+  const headTarget = (e: React.DragEvent, groupId: string): DropTarget => {
+    const ids = cells.find((groupIds) => groupIds.includes(groupId)) ?? [];
+    const above = ids[ids.indexOf(groupId) - 1];
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (above !== undefined && e.clientY < rect.top + rect.height / 2) return { groupId: above, before: null };
+    return { groupId, before: list.groups.find((g) => g.id === groupId)?.symbols[0] ?? null };
+  };
+
+  const dropOnHead = (e: React.DragEvent, groupId: string) => {
+    const target = headTarget(e, groupId);
+    const length = list.groups.find((g) => g.id === target.groupId)?.symbols.length ?? 0;
+    dropOn(e, target, target.before === null ? Math.max(0, length - 1) : 0);
+  };
+
   const headDrop = (groupId: string): HeadDrop => {
-    if (externalHover !== null && externalHover.target.groupId === groupId) {
+    if (externalHover !== null && (externalHover.memo ?? groupId) === groupId && externalHover.target.groupId === groupId) {
       const already = externalAlreadyIn(groupId);
       return {
         state: "accept",
         note: already ? { text: "이미 있음", tone: "muted" } : { text: "추가", tone: "accent" },
-        over: (e) => hoverOver(e, { groupId, before: null }),
+        over: (e) => hoverOver(e, headTarget(e, groupId), groupId),
         leave: () => {},
-        drop: (e) => dropOn(e, { groupId, before: null }, null),
+        drop: (e) => dropOnHead(e, groupId),
       };
     }
-    const mine = internalHover !== null && internalHover.target.groupId === groupId && hoverVerdict !== null && dragged?.groupId !== groupId ? internalHover : null;
+    const mine = internalHover !== null && (internalHover.memo ?? groupId) === groupId && internalHover.target.groupId === groupId && hoverVerdict !== null && dragged?.groupId !== groupId ? internalHover : null;
     const refusal = mine !== null && hoverVerdict !== null && "refusal" in hoverVerdict ? hoverVerdict.refusal : null;
     const refusalText = refusal === null ? null : REFUSAL_NOTE[refusal] ?? null;
-    const accepts = mine !== null && refusal === null && mine.target.before === null;
+    const accepts = mine?.memo === groupId && refusal === null;
     return {
       state: refusal !== null ? "refuse" : accepts ? "accept" : "idle",
       note: refusalText === null ? null : { text: refusalText, tone: "danger" },
-      over: (e) => hoverOver(e, { groupId, before: null }),
+      over: (e) => hoverOver(e, headTarget(e, groupId), groupId),
       leave: (e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setHover((now) => (now !== null && now.mode === "internal" && now.target.groupId === groupId ? null : now));
+          setHover((now) => (now !== null && now.mode === "internal" && now.memo === groupId ? null : now));
         }
       },
-      drop: (e) => dropOn(e, { groupId, before: null }, null),
+      drop: (e) => dropOnHead(e, groupId),
     };
+  };
+
+  const isDropAboveMemo = (groupId: string): boolean => {
+    const over = internalHover ?? externalHover;
+    if (over === null || over.memo !== groupId || over.target.groupId === groupId) return false;
+    if (internalHover === null) return !externalAlreadyIn(over.target.groupId);
+    return dragged?.groupId === over.target.groupId || (hoverVerdict !== null && "list" in hoverVerdict);
   };
 
   const isRowDropBefore = (sectionId: string, code: SymbolCode): boolean => {
@@ -409,11 +453,12 @@ export function useWatchDrag({ list, cells, sender, edge, namingIn, onFocusRow }
     carriesSymbol: (e: React.DragEvent): boolean => draggedRef.current !== null || dragged !== null || isExternalSymbolDrag(e),
     dragged,
     rowDrag,
-    newGroupSlot,
+    emptySlot,
     headDrop,
     isRowDropBefore,
+    isDropAboveMemo,
     isSectionDropActive: (groupId: string) => externalHover !== null && externalHover.target.groupId === groupId && externalHover.tailCell === undefined,
-    isListDropActive: (grouped: boolean) => !grouped && externalHover !== null && externalHover.fromArea === true && externalHover.tailCell === undefined,
+    isListDropActive: () => externalHover !== null && externalHover.fromArea === true && externalHover.tailCell === undefined,
     isTailDropActive,
     sectionDropProps,
     tailDropProps,

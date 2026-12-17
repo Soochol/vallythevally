@@ -1,21 +1,36 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { rowKey, type WatchSection } from "../../lib/watchlist";
+import type { WatchGroup } from "../../api/generated/WatchGroup";
+import { isBlankMemo, rowKey, type WatchSection } from "../../lib/watchlist";
 
 export const WATCH_OVERSCAN_ROWS = 8;
 export const WATCH_LEASE_OVERSCAN_ROWS = 0;
 export const WATCH_VIRTUAL_THRESHOLD = 60;
 export const WATCH_DEFAULT_ROW_HEIGHT = 32;
 export const WATCH_PHONE_ROW_HEIGHT = 56;
-export const WATCH_GROUP_HEAD_HEIGHT = 28;
-export const WATCH_PHONE_GROUP_HEAD_HEIGHT = 44;
-export const WATCH_GROUP_GAP = 6;
+export const WATCH_BLANK_HEIGHT = 18;
+export const WATCH_PHONE_MEMO_HEIGHT = 44;
+export const WATCH_PHONE_BLANK_HEIGHT = 24;
 export const WATCH_FIRST_PAINT_HEIGHT = 600;
+
+export type MemoHead = "none" | "blank" | "memo";
+
+export function memoHeadOf(group: WatchGroup, leading: boolean, editing: boolean): MemoHead {
+  if (!isBlankMemo(group)) return "memo";
+  if (!leading) return "blank";
+  return editing ? "memo" : "none";
+}
+
+export const memoHeadsOf = (sections: readonly WatchSection[], editing: string | null): readonly MemoHead[] =>
+  sections.map(({ group }, index) => memoHeadOf(group, index === 0, group.id === editing));
 
 export interface WatchVirtualMetrics {
   readonly rowHeight: number;
-  readonly headHeight: number;
-  readonly groupGap: number;
+  readonly memoHeight: number;
+  readonly blankHeight: number;
 }
+
+export const memoHeadHeight = (head: MemoHead, { memoHeight, blankHeight }: Pick<WatchVirtualMetrics, "memoHeight" | "blankHeight">): number =>
+  head === "none" ? 0 : head === "blank" ? blankHeight : memoHeight;
 
 export interface WatchViewport extends WatchVirtualMetrics {
   readonly top: number;
@@ -37,7 +52,7 @@ export interface WatchVirtualPlan {
 
 export function planWatchVirtual(
   sections: readonly WatchSection[],
-  grouped: boolean,
+  heads: readonly MemoHead[],
   collapsed: readonly string[],
   viewport: WatchViewport,
   overscanRows = WATCH_OVERSCAN_ROWS,
@@ -58,41 +73,16 @@ export function planWatchVirtual(
 
   let totalVisibleRows = 0;
   for (const section of sections) {
-    if (grouped && hidden.has(section.group.id)) continue;
+    if (hidden.has(section.group.id)) continue;
     totalVisibleRows += section.symbols.length;
   }
   const virtualize = totalVisibleRows > WATCH_VIRTUAL_THRESHOLD;
 
   let cursor = 0;
-  let renderedSections = 0;
 
-  for (const section of sections) {
+  for (const [index, section] of sections.entries()) {
     const count = section.symbols.length;
-    if (!grouped) {
-      const start = virtualize ? Math.max(0, Math.min(count, Math.floor(viewTop / rowH))) : 0;
-      const end = virtualize ? Math.max(start, Math.min(count, Math.ceil(viewBottom / rowH))) : count;
-      slices.push({
-        start,
-        end,
-        paddingTop: start * rowH,
-        paddingBottom: (count - end) * rowH,
-        bodyTop: 0,
-      });
-      const leaseStart = Math.max(0, Math.min(count, Math.floor(leaseTop / rowH)));
-      const leaseEnd = Math.max(leaseStart, Math.min(count, Math.ceil(leaseBottom / rowH)));
-      for (let i = leaseStart; i < leaseEnd; i++) {
-        const code = section.symbols[i]!;
-        if (!seen.has(code)) {
-          seen.add(code);
-          leased.push(code);
-        }
-      }
-      continue;
-    }
-
-    if (renderedSections > 0) cursor += viewport.groupGap;
-    renderedSections += 1;
-    cursor += viewport.headHeight;
+    cursor += memoHeadHeight(heads[index]!, viewport);
     const bodyTop = cursor;
 
     const isCollapsed = hidden.has(section.group.id);
@@ -132,7 +122,7 @@ export function planWatchVirtual(
 
 export function findWatchRowTop(
   sections: readonly WatchSection[],
-  grouped: boolean,
+  heads: readonly MemoHead[],
   collapsed: readonly string[],
   targetKey: string,
   metrics: WatchVirtualMetrics,
@@ -140,18 +130,11 @@ export function findWatchRowTop(
   const hidden = new Set(collapsed);
   const rowH = Math.max(1, metrics.rowHeight);
   let cursor = 0;
-  let renderedSections = 0;
 
-  for (const section of sections) {
+  for (const [at, section] of sections.entries()) {
     const groupId = section.group.id;
     const count = section.symbols.length;
-    if (!grouped) {
-      const index = section.symbols.findIndex((code) => rowKey({ code, groupId }) === targetKey);
-      return index < 0 ? null : index * rowH;
-    }
-    if (renderedSections > 0) cursor += metrics.groupGap;
-    renderedSections += 1;
-    cursor += metrics.headHeight;
+    cursor += memoHeadHeight(heads[at]!, metrics);
     if (hidden.has(groupId)) continue;
     const index = section.symbols.findIndex((code) => rowKey({ code, groupId }) === targetKey);
     if (index >= 0) return cursor + index * rowH;

@@ -1,18 +1,18 @@
 import { describe, expect, test } from "vitest";
 import { rowKey, type WatchSection } from "../../lib/watchlist";
-import { findWatchRowTop, planWatchVirtual, WATCH_DEFAULT_ROW_HEIGHT, WATCH_GROUP_GAP, WATCH_GROUP_HEAD_HEIGHT } from "./watchVirtual";
+import { findWatchRowTop, memoHeadsOf, planWatchVirtual, WATCH_BLANK_HEIGHT, WATCH_DEFAULT_ROW_HEIGHT } from "./watchVirtual";
 
 const METRICS = {
   rowHeight: WATCH_DEFAULT_ROW_HEIGHT,
-  headHeight: WATCH_GROUP_HEAD_HEIGHT,
-  groupGap: WATCH_GROUP_GAP,
+  memoHeight: WATCH_DEFAULT_ROW_HEIGHT,
+  blankHeight: WATCH_BLANK_HEIGHT,
 };
 
 describe("watchVirtual", () => {
   test("1,000종목 목록에서 렌더 여유와 lease 범위를 분리해 기본 lease는 보이는 줄만 잡는다", () => {
     const symbols = Array.from({ length: 1000 }, (_, i) => String(100_000 + i));
-    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
-    const plan = planWatchVirtual(sections, false, [], { ...METRICS, top: 0, height: 640 }, 8);
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "", symbols }, symbols }];
+    const plan = planWatchVirtual(sections, ["none"], [], { ...METRICS, top: 0, height: 640 }, 8);
 
     expect(plan.slices[0]!.start).toBe(0);
     expect(plan.slices[0]!.end).toBe(28);
@@ -22,16 +22,16 @@ describe("watchVirtual", () => {
     expect(plan.leasedSymbols[0]).toBe("100000");
     expect(plan.leasedSymbols[19]).toBe("100019");
 
-    const withLeaseOverscan = planWatchVirtual(sections, false, [], { ...METRICS, top: 0, height: 640 }, 8, 8);
+    const withLeaseOverscan = planWatchVirtual(sections, ["none"], [], { ...METRICS, top: 0, height: 640 }, 8, 8);
     expect(withLeaseOverscan.leasedSymbols).toHaveLength(28);
     expect(plan.leasedSymbols.every((code) => withLeaseOverscan.leasedSymbols.includes(code))).toBe(true);
   });
 
   test("중간 스크롤 위치에서 lease 여유 0은 렌더 범위의 진부분집합이고 보이는 줄만 포함한다", () => {
     const symbols = Array.from({ length: 200 }, (_, i) => String(100_000 + i));
-    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "", symbols }, symbols }];
     const viewport = { ...METRICS, top: 10 * WATCH_DEFAULT_ROW_HEIGHT, height: 10 * WATCH_DEFAULT_ROW_HEIGHT };
-    const plan = planWatchVirtual(sections, false, [], viewport, 8, 0);
+    const plan = planWatchVirtual(sections, ["none"], [], viewport, 8, 0);
 
     expect(plan.slices[0]!.start).toBe(2);
     expect(plan.slices[0]!.end).toBe(28);
@@ -42,32 +42,41 @@ describe("watchVirtual", () => {
 
   test("가상화 문턱 이하 목록에서도 lease는 화면에 보이는 줄만 잡는다", () => {
     const symbols = Array.from({ length: 40 }, (_, i) => String(100_000 + i));
-    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
-    const plan = planWatchVirtual(sections, false, [], { ...METRICS, top: 0, height: 10 * WATCH_DEFAULT_ROW_HEIGHT }, 8, 0);
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "", symbols }, symbols }];
+    const plan = planWatchVirtual(sections, ["none"], [], { ...METRICS, top: 0, height: 10 * WATCH_DEFAULT_ROW_HEIGHT }, 8, 0);
 
     expect(plan.slices[0]!.start).toBe(0);
     expect(plan.slices[0]!.end).toBe(40);
     expect(plan.leasedSymbols).toEqual(symbols.slice(0, 10));
   });
 
-  test("그룹이 있는 목록에서 접힌 그룹은 건너뛰고 보이는 구간만 자르며 오프셋을 정확히 계산한다", () => {
+  test("메모와 빈칸의 높이를 더하고 접힌 묶음은 건너뛰며 보이는 구간만 자르며 오프셋을 정확히 계산한다", () => {
     const g1 = Array.from({ length: 50 }, (_, i) => String(200_000 + i));
     const g2 = Array.from({ length: 50 }, (_, i) => String(300_000 + i));
     const g3 = Array.from({ length: 50 }, (_, i) => String(400_000 + i));
     const sections: WatchSection[] = [
       { group: { id: "g1", name: "첫째", symbols: g1 }, symbols: g1 },
       { group: { id: "g2", name: "둘째", symbols: g2 }, symbols: g2 },
-      { group: { id: "g3", name: "셋째", symbols: g3 }, symbols: g3 },
+      { group: { id: "g3", name: "", symbols: g3 }, symbols: g3 },
     ];
-    const topOfG3First = findWatchRowTop(sections, true, ["g2"], rowKey({ code: g3[0]!, groupId: "g3" }), METRICS);
-    expect(topOfG3First).toBe(28 + 50 * WATCH_DEFAULT_ROW_HEIGHT + 6 + 28 + 6 + 28);
+    const heads = memoHeadsOf(sections, null);
+    expect(heads).toEqual(["memo", "memo", "blank"]);
+    const topOfG3First = findWatchRowTop(sections, heads, ["g2"], rowKey({ code: g3[0]!, groupId: "g3" }), METRICS);
+    expect(topOfG3First).toBe(52 * WATCH_DEFAULT_ROW_HEIGHT + WATCH_BLANK_HEIGHT);
 
-    const plan = planWatchVirtual(sections, true, ["g2"], { ...METRICS, top: topOfG3First!, height: 320 }, 4);
+    const plan = planWatchVirtual(sections, heads, ["g2"], { ...METRICS, top: topOfG3First!, height: 320 }, 4);
     expect(plan.slices[1]!.end).toBe(0);
     expect(plan.slices[2]!.start).toBe(0);
     expect(plan.slices[2]!.end).toBe(14);
     expect(plan.leasedSymbols).toEqual(g3.slice(0, 10));
     expect(plan.leasedSymbols).not.toContain(g1[49]);
     expect(plan.leasedSymbols).not.toContain(g2[0]);
+  });
+
+  test("칸 맨 위의 빈칸은 줄이 없고, 글자를 쓰는 동안에만 보인다", () => {
+    const sections: WatchSection[] = ["a", "b"].map((id) => ({ group: { id, name: "", symbols: [] }, symbols: [] }));
+    expect(memoHeadsOf(sections, null)).toEqual(["none", "blank"]);
+    expect(memoHeadsOf(sections, "a")).toEqual(["memo", "blank"]);
+    expect(memoHeadsOf([{ group: { id: "c", name: "", icon: "star", symbols: [] }, symbols: [] }], null)).toEqual(["memo"]);
   });
 });

@@ -14,7 +14,7 @@ async function seed(scenario: Scenario, lists: { id: string; name: string; symbo
   scenario.documents.saveWatchlists({ lists, revision: 100 });
 }
 
-test("여러 목록은 종목을 모두 지키며 그룹으로 합쳐 저장하고, 목록을 정해 둔 창은 그 그룹만 보이며 새로고침 뒤에도 그대로다", async ({ scenario, page }) => {
+test("여러 목록은 종목을 모두 지키며 하나로 합쳐 저장하고, 목록을 정해 둔 창은 그 종목만 보이며 새로고침 뒤에도 그대로다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "A", name: "기본", symbols: ["005930"], groups: [{ id: "a1", name: "반도체", symbols: ["005930"] }, { id: "a2", name: "공통", symbols: [] }] },
     { id: "B", name: "단타", symbols: ["086520"], groups: [{ id: "b1", name: "기본", symbols: ["086520"] }] },
@@ -29,7 +29,7 @@ test("여러 목록은 종목을 모두 지키며 그룹으로 합쳐 저장하�
   const savedWatch = () => scenario.documents.layout().windows.find((window) => window.kind === "watchlist");
 
   await page.goto("/");
-  await expect(page.getByText("관심종목 목록 3개를 그룹으로 합쳤습니다")).toBeVisible();
+  await expect(page.getByText("관심종목 목록 3개를 하나로 합쳤습니다")).toBeVisible();
   await expect.poll(() => groupNames(page)).toEqual(["c1", "c2"]);
   await pollSaved(() => scenario.documents.watchlists().lists.map((list) => [list.symbols, list.groups.map((group) => [group.name, group.symbols])])).toEqual([[
     ["005930", "086520", "005935"],
@@ -40,7 +40,7 @@ test("여러 목록은 종목을 모두 지키며 그룹으로 합쳐 저장하�
 
   await page.reload();
   await expect.poll(() => groupNames(page)).toEqual(["c1", "c2"]);
-  await expect(page.getByText(/그룹으로 합쳤습니다/)).toHaveCount(0);
+  await expect(page.getByText(/하나로 합쳤습니다/)).toHaveCount(0);
   await panel(page).getByRole("button", { name: "배열 1열 1행" }).click();
   await page.getByTestId("watch-array-2x1").click();
   await expect.poll(() => groupNames(page)).toEqual(["a1", "a2", "b1", "c1", "c2"]);

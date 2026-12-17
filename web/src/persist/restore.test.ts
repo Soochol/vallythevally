@@ -484,7 +484,7 @@ test("서버 관심종목에 그룹 없음 종목이 있으면 restore가 정규
   });
   expect(legacy.watchlistDirty).toBe(true);
   expect(legacy.watchlistNotices).toEqual([]);
-  expect(legacy.watchlists[0]!.groups).toMatchObject([{ name: "기본", symbols: ["005930", "000660"] }]);
+  expect(legacy.watchlists[0]!.groups).toMatchObject([{ name: "", symbols: ["005930", "000660"] }]);
   legacy.watchlists.forEach(assertGrouped);
 
   const clean = await restore(base);

@@ -85,7 +85,7 @@ export function addToWatchlist(code: SymbolCode, symbolName: string): void {
   const putTarget = useSelectionStore.getState().putTarget;
   const groupId = defaultPutGroup(watchlist, putTarget?.listId === watchlist.id ? putTarget.groupId : null);
   const targetGroup = watchlist.groups.find((group) => group.id === groupId) ?? watchlist.groups[0]!;
-  const targetLabel = watchlist.groups.length > 1 ? `${WATCHLIST_TITLE} · ${targetGroup.name}` : WATCHLIST_TITLE;
+  const targetLabel = targetGroup.name === "" ? WATCHLIST_TITLE : `${WATCHLIST_TITLE} · ${targetGroup.name}`;
   const { outcome, cap } = useWatchlistStore.getState().put(watchlist.id, code, targetGroup.id);
   if (outcome === "already") {
     toast(`이미 ${targetLabel}에 있습니다: ${symbolName}`);
