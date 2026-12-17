@@ -189,21 +189,63 @@ test.describe("관심종목 배열", () => {
     await expectCells(page, [["반도체"], ["2차전지"], ["바이오"], []]);
   });
 
-  test("종목을 다른 칸으로 끌면 옮기고 되돌리며, Ctrl을 누르면 복사한다", async ({ page, scenario }) => {
+  test("종목을 다른 칸으로 끌면 복사하고 되돌리며, 끄는 중에 Shift를 누르면 옮긴다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, grid: TWO_CELLS });
     await page.goto("/");
     await expect(row(page, CODES[0]!)).toBeVisible();
 
-    await row(page, CODES[0]!).dragTo(row(page, CODES[4]!));
-    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", [CODES[1]]], ["2차전지", CODES.slice(2, 4)], ["바이오", [CODES[0], CODES[4], CODES[5]]]]);
+    await hoverDrag(page, row(page, CODES[0]!), row(page, CODES[4]!));
+    await expect(page.locator("[data-symbol-drag-verb]")).toHaveText("바이오에 복사");
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", CODES.slice(2, 4)], ["바이오", [CODES[0], CODES[4], CODES[5]]]]);
     await page.getByRole("button", { name: /^되돌리기$/ }).click();
     await pollSaved(() => savedGroups(scenario)).toEqual(GROUPS.map((group) => [group.name, group.symbols]));
 
+    await hoverDrag(page, row(page, CODES[0]!), groupHead(page, "2차전지"));
+    await expect(page.locator("[data-symbol-drag-verb]")).toHaveText("2차전지에 복사");
+    await page.keyboard.down("Shift");
+    const head = (await groupHead(page, "2차전지").boundingBox())!;
+    await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
+    await expect(page.locator("[data-symbol-drag-verb]")).toHaveText("2차전지로 옮김");
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", [CODES[1]]], ["2차전지", [CODES[2], CODES[3], CODES[0]]], ["바이오", CODES.slice(4, 6)]]);
+  });
+
+  test("같은 칸의 다른 그룹으로 끌면 옮기고, Ctrl을 누르면 복사한다", async ({ page, scenario }) => {
+    stubSyntheticSymbols(scenario, CODES);
+    seedWatchlist(scenario, { groups: GROUPS, grid: TWO_CELLS });
+    await page.goto("/");
+    await expect(row(page, CODES[2]!)).toBeVisible();
+
+    await row(page, CODES[2]!).dragTo(groupHead(page, "바이오"));
+    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", [CODES[3]]], ["바이오", [CODES[4], CODES[5], CODES[2]]]]);
+
     await page.keyboard.down("Control");
-    await row(page, CODES[0]!).dragTo(groupHead(page, "2차전지"));
+    await row(page, CODES[3]!).dragTo(groupHead(page, "바이오"));
     await page.keyboard.up("Control");
-    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", [CODES[2], CODES[3], CODES[0]]], ["바이오", CODES.slice(4, 6)]]);
+    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", [CODES[3]]], ["바이오", [CODES[4], CODES[5], CODES[2], CODES[3]]]]);
+  });
+
+  test("칸 배경은 창 면과 같고 칸 사이에 1px 선이 있다", async ({ page, scenario }) => {
+    stubSyntheticSymbols(scenario, CODES);
+    seedWatchlist(scenario, { groups: GROUPS, grid: TWO_CELLS });
+    await page.goto("/");
+    await expect(row(page, CODES[0]!)).toBeVisible();
+    const surface = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("div"));
+      probe.style.background = "var(--surface)";
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    await expect(watchCell(page, 1)).toHaveCSS("background-color", surface);
+    await expect(watchCell(page, 1)).toHaveCSS("background-image", "none");
+    await expect(watchCell(page, 1)).toHaveCSS("border-left-width", "0px");
+    await expect(watchCell(page, 2)).toHaveCSS("border-left-width", "1px");
+    const [left, right] = [(await watchCell(page, 1).boundingBox())!, (await watchCell(page, 2).boundingBox())!];
+    expect(right.x - left.x - left.width).toBeCloseTo(0, 1);
   });
 
   test("종목을 빈 칸에 놓으면 그 칸에 새 그룹이 생긴다", async ({ page, scenario }) => {
@@ -213,7 +255,7 @@ test.describe("관심종목 배열", () => {
     await expect(watchCell(page, 3)).toContainText("그룹이나 종목을 끌어 놓으세요");
 
     await hoverDrag(page, row(page, CODES[0]!), watchCell(page, 3));
-    await expect(watchCell(page, 3)).toContainText("여기 놓으면 새 그룹으로 옮김");
+    await expect(watchCell(page, 3)).toContainText("여기 놓으면 새 그룹으로 복사");
     await page.mouse.up();
     await watchCell(page, 3).getByRole("textbox", { name: "그룹 이름" }).fill("새 칸");
     await page.keyboard.press("Enter");

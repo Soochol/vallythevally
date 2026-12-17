@@ -196,7 +196,7 @@ export function WatchBoard({ sender, list, shape, placement, naming, onNaming, f
   };
   const edge = useEdgeScroll();
   const edgeScroller = useRef<HTMLElement | null>(null);
-  const drag = useWatchDrag({ list, sender, edge, namingIn, onFocusRow: setFocusRow });
+  const drag = useWatchDrag({ list, cells: cellGroupIds, sender, edge, namingIn, onFocusRow: setFocusRow });
   const groupDrag = useGroupDrag({ sender, list, cells: cellGroupIds, edge });
 
   const trackEdges = (e: React.DragEvent<HTMLDivElement>) => {
@@ -343,6 +343,7 @@ export function WatchBoard({ sender, list, shape, placement, naming, onNaming, f
               key={cell}
               index={cell}
               framed={framed}
+              cols={shape.cols}
               listName={WATCHLIST_TITLE}
               sections={sections}
               grouped={grouped}
