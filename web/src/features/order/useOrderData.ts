@@ -12,6 +12,7 @@ import { accountNeedsReconnect, useKeyPresenceStore } from "../../stores/keyPres
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { CreditFundsState } from "../../orders/order/funds";
+import { isNotCreditAccountError } from "../../orders/orders";
 import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
 import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from "./orderRules";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
@@ -104,6 +105,7 @@ export interface OrderBoardData {
 const NONE: readonly never[] = [];
 
 const CREDIT_UNSUPPORTED_TEXT = "이 계좌는 신용 주문을 지원하지 않습니다";
+const NOT_CREDIT_ACCOUNT_TEXT = "신용계좌가 아니어서 신용으로 주문할 수 없습니다";
 
 function sellableQuantityOf(balance: TradingBalance | null, code: string, funding: OrderFunding): number | null {
   if (balance === null) return null;
@@ -140,7 +142,7 @@ export function useOrderData(
   const orderableEnabled = live && referencePrice !== null;
   const buyable = useQuery({ queryKey: [...orderableAccountQueryKey(account), code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: live ? slowPollMs : false, staleTime: POLL_MS, ...ORDER_READ_RETRY });
   const creditOrderableEnabled = orderableEnabled && creditSupported;
-  const creditBuyable = useQuery({ queryKey: [...creditOrderableAccountQueryKey(account), code], queryFn: ({ signal }) => guardOrders(() => fetchCreditOrderable(account, code, referencePrice!, signal)), enabled: creditOrderableEnabled, refetchInterval: live ? slowPollMs : false, staleTime: POLL_MS, ...ORDER_READ_RETRY });
+  const creditBuyable = useQuery({ queryKey: [...creditOrderableAccountQueryKey(account), code], queryFn: ({ signal }) => guardOrders(() => fetchCreditOrderable(account, code, referencePrice!, signal)), enabled: creditOrderableEnabled, refetchInterval: (query) => (live && !isNotCreditAccountError(query.state.error) ? slowPollMs : false), staleTime: POLL_MS, ...ORDER_READ_RETRY });
   const wasLiveRef = useRef(live);
   useEffect(() => {
     if (!wasLiveRef.current && live) {
@@ -161,10 +163,12 @@ export function useOrderData(
   useEffect(() => { if (orders) pendingWrites.observe(code, { orders, at: fetchedAt }); }, [orders, fetchedAt, code]);
   const groups = useMemo(() => groupWithPending(orders ?? NONE, writes, code), [orders, writes, code]);
   const credit = useMemo<CreditFundsState>(() => {
-    if (!creditSupported) return { kind: "unavailable", reason: CREDIT_UNSUPPORTED_TEXT };
+    if (!creditSupported) return { kind: "unavailable", cause: "unsupported_account", reason: CREDIT_UNSUPPORTED_TEXT };
+    if (isNotCreditAccountError(creditBuyable.error)) return { kind: "unavailable", cause: "not_credit_account", reason: NOT_CREDIT_ACCOUNT_TEXT };
     if (creditBuyable.isError) {
       return {
         kind: "unavailable",
+        cause: "query_failed",
         reason: creditBuyable.error instanceof Error ? creditBuyable.error.message : "신용 주문 가능 금액을 불러오지 못했습니다",
       };
     }

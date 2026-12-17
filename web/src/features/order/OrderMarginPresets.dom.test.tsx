@@ -213,7 +213,7 @@ test("신용 불가 종목은 사유로 막고, 신용 한도 조회 실패는 �
   first.unmount();
 
   const failEnv = setupOrderEnv();
-  failEnv.creditBuyableFailMessage = "신용 약정이 등록되지 않았습니다";
+  failEnv.creditBuyableFailMessage = "응답이 늦어지고 있습니다";
   const second = renderWithProviders(<OrderWindow id={windowId("order")} />);
   const secondBuyable = await second.findByTestId("summary-buyable");
   await waitFor(() => expect(secondBuyable.getAttribute("data-funding")).toBe("cash"));
@@ -222,8 +222,8 @@ test("신용 불가 종목은 사유로 막고, 신용 한도 조회 실패는 �
   fireEvent.click(secondBuyable);
   const disabledCredit = requireButton(await screen.findByTestId("funds-credit"));
   await waitFor(() => expect(disabledCredit.disabled).toBe(true));
-  expect(disabledCredit.textContent).toContain("사용 불가");
-  expect(screen.getByTestId("funds-credit-reason").textContent).toBe("신용 약정이 등록되지 않았습니다");
+  expect(disabledCredit.textContent).toContain("조회 실패");
+  expect(screen.getByTestId("funds-credit-reason").textContent).toBe("응답이 늦어지고 있습니다");
   fireEvent.click(secondBuyable);
 
   const cashBuyCell = requireElement(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`);

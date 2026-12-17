@@ -358,7 +358,7 @@ test("신용 불가 종목은 불가 종목 표시 후 신용 매수를 사유�
   expect(api.kiwoomOrders).toHaveLength(0);
 });
 
-test("신용 한도 조회가 거절되면 신용 카드는 비활성이고 증권사 사유를 보이며 현금 매수는 정상 접수된다", async ({ page, scenario }) => {
+test("신용계좌가 아니면 신용 카드에만 그 사실을 적고 현금 매수는 정상 접수된다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.creditOrderable = { failure: { returnCode: 2, returnMsg: "[2000](503721:신용계좌 전용 조회입니다)" } };
@@ -366,13 +366,26 @@ test("신용 한도 조회가 거절되면 신용 카드는 비활성이고 증�
 
   const panel = await openFunds(page);
   await expect(panel.getByTestId("funds-credit")).toBeDisabled();
-  await expect(panel.getByTestId("funds-credit-reason")).toContainText("신용계좌 전용 조회입니다");
+  await expect(panel.getByTestId("funds-credit")).toContainText("신용계좌 아님");
+  await expect(panel.getByTestId("funds-credit-reason")).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   await cellAt(page, "buy", 70_000).dblclick();
   await pollSaved(() => api.kiwoomOrders).toHaveLength(1);
   expect(api.kiwoomOrders[0]).toMatchObject({ apiId: "kt10000", path: "/api/dostk/ordr" });
   await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
+});
+
+test("신용 한도 조회가 다른 사유로 실패하면 신용 카드에 조회 실패를 적고 아래에 사유를 보인다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.creditOrderable = { failure: { returnCode: 20, returnMsg: "[2000](503999:신용 한도를 확인할 수 없습니다)" } };
+  await openOrderWindow(page, scenario);
+
+  const panel = await openFunds(page);
+  await expect(panel.getByTestId("funds-credit")).toBeDisabled();
+  await expect(panel.getByTestId("funds-credit")).toContainText("조회 실패");
+  await expect(panel.getByTestId("funds-credit-reason")).toContainText("신용 한도를 확인할 수 없습니다");
 });
 
 test("선택한 신용 구분은 종목 전환과 새로고침 뒤에도 유지되고 다른 계좌는 현금 기본값이며 돌아오면 신용을 복원한다", async ({ page, scenario }) => {

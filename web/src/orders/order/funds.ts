@@ -18,10 +18,18 @@ export const buyableName = (funding: OrderFunding | null): string =>
 export const fundsBasis = (orderable: TradingOrderable): string => `${formatPrice(orderable.price, false)}원 기준`;
 
 
+export type CreditUnavailableCause = "unsupported_account" | "not_credit_account" | "query_failed";
+
 export type CreditFundsState =
   | { readonly kind: "loading" }
   | { readonly kind: "ready"; readonly data: TradingCreditOrderable }
-  | { readonly kind: "unavailable"; readonly reason: string };
+  | { readonly kind: "unavailable"; readonly cause: CreditUnavailableCause; readonly reason: string };
+
+const CREDIT_UNAVAILABLE_TAG: Readonly<Record<CreditUnavailableCause, string>> = {
+  unsupported_account: "미지원 계좌",
+  not_credit_account: "신용계좌 아님",
+  query_failed: "조회 실패",
+};
 
 export interface FundsCard {
   readonly key: "cash" | "credit";
@@ -43,7 +51,7 @@ export interface FundsView {
   readonly basis: string;
   readonly cards: readonly [FundsCard, FundsCard];
   readonly noMarginAmount: string | null;
-  readonly creditUnavailableReason: string | null;
+  readonly creditFailureReason: string | null;
   readonly unpaid: string | null;
   readonly rates: FundsRates | null;
 }
@@ -57,7 +65,7 @@ function creditCard(credit: CreditFundsState): FundsCard {
     case "loading":
       return { key: "credit", funding: "credit", name: "신용", tag: "확인 중", amount: "-", quantity: null, zero: false, disabled: true };
     case "unavailable":
-      return { key: "credit", funding: "credit", name: "신용", tag: "사용 불가", amount: "-", quantity: null, zero: false, disabled: true };
+      return { key: "credit", funding: "credit", name: "신용", tag: CREDIT_UNAVAILABLE_TAG[credit.cause], amount: "-", quantity: null, zero: false, disabled: true };
     case "ready": {
       const { data } = credit;
       if (!data.eligible) {
@@ -102,7 +110,7 @@ export function fundsView(orderable: TradingOrderable, credit: CreditFundsState)
     basis: fundsBasis(orderable),
     cards: [cash, creditView],
     noMarginAmount: includesMargin ? formatWon(orderable.cashAmount) : null,
-    creditUnavailableReason: credit.kind === "unavailable" ? credit.reason : null,
+    creditFailureReason: credit.kind === "unavailable" && credit.cause === "query_failed" ? credit.reason : null,
     unpaid: orderable.unpaid > 0 ? formatWon(orderable.unpaid) : null,
     rates: fundsRates(orderable),
   };

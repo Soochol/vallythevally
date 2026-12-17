@@ -102,12 +102,12 @@ export function FundsPopover({ account, accountText, balance, orderable, funding
               card={creditCard}
               pressed={funding === "credit"}
               disabled={creditCard.disabled}
-              noteId={view.creditUnavailableReason !== null ? creditReasonId : undefined}
+              noteId={view.creditFailureReason !== null ? creditReasonId : undefined}
               onSelect={() => select("credit")}
             />
           </div>
-          {view.creditUnavailableReason !== null && (
-            <p id={creditReasonId} className="od-funds-note" data-tone="error" role="alert" data-testid="funds-credit-reason">{view.creditUnavailableReason}</p>
+          {view.creditFailureReason !== null && (
+            <p id={creditReasonId} className="od-funds-note" data-tone="error" role="alert" data-testid="funds-credit-reason">{view.creditFailureReason}</p>
           )}
           {(view.noMarginAmount !== null || view.unpaid !== null) && <dl className="od-funds-facts">
             {view.noMarginAmount !== null && (
