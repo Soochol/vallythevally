@@ -737,12 +737,14 @@ export function ordersOn(scenario: Scenario, others: OrdersAccount[] = [], marke
   const marketAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${marketTail}${ENGINE_ACCOUNT.slice(8)}`;
   rig.keyAccounts[KEY_ONE.appKey] = marketAccountNo;
   if (firstAlias !== undefined) rig.firstKeyLabel = firstAlias;
-  const second = others.find((other) => other.broker === "kiwoom" && other.state === "on");
-  if (second) {
-    const tail = second.accountTail ?? "05";
-    const secondAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${tail}${ENGINE_ACCOUNT.slice(8)}`;
-    rig.keyAccounts[KEY_TWO.appKey] = secondAccountNo;
-    rig.desiredAccounts[KEY_TWO.appKey] = { label: second.alias, accountNo: secondAccountNo };
+  const active = others.filter((other) => other.broker === "kiwoom" && other.state === "on");
+  for (let index = 0; index < active.length; index += 1) {
+    const other = active[index]!;
+    const appKey = index === 0 ? KEY_TWO.appKey : `${KEY_TWO.appKey}-${index + 1}`;
+    const tail = other.accountTail ?? String(5 + index).padStart(2, "0");
+    const accountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${tail}${ENGINE_ACCOUNT.slice(8)}`;
+    rig.keyAccounts[appKey] = accountNo;
+    rig.desiredAccounts[appKey] = { label: other.alias, accountNo };
   }
 }
 

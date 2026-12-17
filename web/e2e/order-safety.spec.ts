@@ -1,6 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, pollSaved, SEARCH_BUTTON_TITLE } from "./harness";
-import { BASE, cellAt, center, chipAt, commandOf, dragChip, holdOrderIntent, holdOrderWrite, intentIds, openOrder, openOrderWindow, ordersOn, status, test, tradingApi, win, writesTo } from "./order-window";
+import type { TradingExecution } from "../src/api/generated/TradingExecution";
+import type { TradingHolding } from "../src/api/generated/TradingHolding";
+import { INNER_EDGE_TOLERANCE_PX } from "../src/features/order/nearestCell";
+import { type Scenario, expect, fixedWait, pollSaved, SEARCH_BUTTON_TITLE } from "./harness";
+import { type Api, accountData, BASE, cellAt, center, chipAt, CODE, commandOf, dragChip, holdOrderIntent, holdOrderWrite, intentIds, openOrder, openOrderWindow, ordersOn, otherAccount, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 
 const THREE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3), openOrder("0000003", "sell", 70_100, 4)];
 const ROUTE_LABEL = { combined: "SOR", krx: "KRX", nxt: "NXT" } as const;
@@ -164,25 +167,53 @@ test("정정 직후 목록에 아직 없는 낙관적 주문이 든 가격도 �
   await expect(status(page)).toContainText("취소 접수");
 });
 
-async function overlapPointInOrderCell(page: Page, item: Locator): Promise<{ pageX: number; pageY: number; position: { x: number; y: number } }> {
-  const box = (await item.boundingBox())!;
-  const hit = await page.evaluate(({ x, y, width, height }) => {
-    for (const element of document.querySelectorAll<HTMLElement>("[data-order-cell]")) {
-      const rect = element.getBoundingClientRect();
-      const left = Math.max(x, rect.left);
-      const right = Math.min(x + width, rect.right);
-      const top = Math.max(y, rect.top);
-      const bottom = Math.min(y + height, rect.bottom);
-      if (right - left >= 4 && bottom - top >= 4) {
-        const pageX = (left + right) / 2;
-        const pageY = (top + bottom) / 2;
-        return { pageX, pageY, position: { x: pageX - x, y: pageY - y } };
+interface CellOverlap {
+  readonly item: Locator;
+  readonly pageX: number;
+  readonly pageY: number;
+  readonly position: { readonly x: number; readonly y: number };
+}
+
+async function overlapPointInOrderCell(page: Page, items: Locator): Promise<CellOverlap> {
+  const count = await items.count();
+  const boxes: Array<{ index: number; text: string; box: { x: number; y: number; width: number; height: number } }> = [];
+  for (let index = 0; index < count; index += 1) {
+    const item = items.nth(index);
+    const box = await item.boundingBox();
+    if (!box) continue;
+    boxes.push({ index, text: (await item.textContent())?.trim() ?? "", box });
+    const hit = await page.evaluate(({ x, y, width, height }) => {
+      const ladder = document.querySelector<HTMLElement>("[data-testid='order-ladder']");
+      if (!ladder) return null;
+      const ladderRect = ladder.getBoundingClientRect();
+      const head = ladder.querySelector<HTMLElement>(".od-colhead")?.getBoundingClientRect();
+      const visibleTop = head ? Math.max(ladderRect.top, head.bottom) : ladderRect.top;
+      for (const element of ladder.querySelectorAll<HTMLElement>("[data-order-cell]")) {
+        const rect = element.getBoundingClientRect();
+        const left = Math.max(x, rect.left, ladderRect.left);
+        const right = Math.min(x + width, rect.right, ladderRect.right);
+        const top = Math.max(y, rect.top, visibleTop);
+        const bottom = Math.min(y + height, rect.bottom, ladderRect.bottom);
+        if (right - left >= 4 && bottom - top >= 4) {
+          const pageX = (left + right) / 2;
+          const pageY = (top + bottom) / 2;
+          return { pageX, pageY, position: { x: pageX - x, y: pageY - y } };
+        }
       }
-    }
-    return null;
-  }, box);
-  expect(hit).not.toBeNull();
-  return hit!;
+      return null;
+    }, box);
+    if (hit !== null) return { item, ...hit };
+  }
+  const ladderInfo = await page.evaluate(() => {
+    const ladder = document.querySelector<HTMLElement>("[data-testid='order-ladder']");
+    return {
+      ladder: ladder?.getBoundingClientRect() ?? null,
+      head: ladder?.querySelector<HTMLElement>(".od-colhead")?.getBoundingClientRect() ?? null,
+      firstSell: ladder?.querySelector<HTMLElement>("[data-order-cell][data-side='sell']")?.getBoundingClientRect() ?? null,
+      firstBuy: ladder?.querySelector<HTMLElement>("[data-order-cell][data-side='buy']")?.getBoundingClientRect() ?? null,
+    };
+  });
+  throw new Error(`주문 칸과 겹치는 항목이 없습니다: items=${JSON.stringify(boxes)} ladder=${JSON.stringify(ladderInfo)}`);
 }
 
 test("이 가격 모두 취소를 주문 칸 위에서 빠르게 두 번 눌러도 취소만 한 번 나가고 신규 주문은 나가지 않는다", async ({ page, scenario }) => {
@@ -342,4 +373,138 @@ test("정정 고액 확인 상자의 주문 경로는 창의 경로가 아니라
   await expect(where).toContainText("주문 경로 KRX");
   await expect(where).not.toContainText("SOR");
   await expect(page.getByRole("dialog").getByTestId("order-confirm")).toContainText("정정");
+});
+
+async function expectDblClickClosesWithoutOrder(page: Page, scenario: Scenario, api: Api, layer: Locator, item: Locator, position: { readonly x: number; readonly y: number }): Promise<void> {
+  await item.dblclick({ position });
+  await expect(layer).toHaveCount(0);
+  await fixedWait(page, 200, "더블클릭 뒤 지연된 신규 주문 요청이 없는지 확인");
+  expect(intentIds(scenario)).toHaveLength(0);
+  expect(writesTo(api, "place")).toHaveLength(0);
+}
+
+const SAMPLE_SYMBOLS = [
+  { code: CODE, name: "삼성전자" },
+  { code: "000660", name: "SK하이닉스" },
+  { code: "035420", name: "NAVER" },
+  { code: "005380", name: "현대차" },
+  { code: "051910", name: "LG화학" },
+] as const;
+
+const makeHolding = (code: string, name: string, index: number): TradingHolding => ({
+  code,
+  name,
+  quantity: 100 - index * 10,
+  sellableQuantity: 100 - index * 10,
+  averagePrice: BASE,
+  currentPrice: BASE,
+  evaluationProfit: 0,
+  profitRateCenti: 0,
+});
+
+const makeFill = (code: string, name: string, index: number): TradingExecution => ({
+  orderNo: `000010${index}`,
+  code,
+  name,
+  side: "buy",
+  quantity: 5,
+  price: BASE,
+  time: `09300${9 - index}`,
+  venue: "krx",
+});
+
+test("겹친 자리: 보유 패널 종목 이름을 주문 칸 위에서 더블클릭해도 신규 주문이 나가지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.holdings = SAMPLE_SYMBOLS.map((symbol, index) => makeHolding(symbol.code, symbol.name, index));
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 360);
+  await page.getByTestId("account-tab-holdings").click();
+  const panel = page.getByTestId("account-panel");
+  await expect(panel).toBeVisible();
+  const overlap = await overlapPointInOrderCell(page, panel.locator(".od-symbol", { hasText: "삼성전자" }));
+  await expectDblClickClosesWithoutOrder(page, scenario, api, panel, overlap.item, overlap.position);
+});
+
+test("겹친 자리: 미체결 패널 종목 이름을 주문 칸 위에서 더블클릭해도 신규 주문이 나가지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, SAMPLE_SYMBOLS.map((symbol, index) => ({
+    ...openOrder(`000000${index + 1}`, "buy", 70_000, 5),
+    code: symbol.code,
+    name: symbol.name,
+    orderedAt: `10000${9 - index}`,
+  })));
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 540);
+  await page.getByTestId("account-tab-open").click();
+  const panel = page.getByTestId("account-panel");
+  await expect(panel).toBeVisible();
+  const overlap = await overlapPointInOrderCell(page, panel.locator(".od-symbol", { hasText: "삼성전자" }));
+  await expectDblClickClosesWithoutOrder(page, scenario, api, panel, overlap.item, overlap.position);
+});
+
+test("겹친 자리: 내 체결 패널 종목 이름을 주문 칸 위에서 더블클릭해도 신규 주문이 나가지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.executions = SAMPLE_SYMBOLS.map((symbol, index) => makeFill(symbol.code, symbol.name, index));
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 412);
+  await page.getByTestId("account-tab-fills").click();
+  const panel = page.getByTestId("account-panel");
+  await expect(panel).toBeVisible();
+  const target = panel.locator(".od-symbol", { hasText: "삼성전자" });
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  const position = { x: 0.5, y: box!.height / 2 };
+  const withinSellTolerance = await page.evaluate(({ clickX, clickY, tolerance }) => {
+    const ladder = document.querySelector<HTMLElement>("[data-testid='order-ladder']");
+    if (!ladder) return false;
+    const ladderRect = ladder.getBoundingClientRect();
+    const head = ladder.querySelector<HTMLElement>(".od-colhead")?.getBoundingClientRect();
+    const visibleTop = head ? Math.max(ladderRect.top, head.bottom) : ladderRect.top;
+    if (clickY < visibleTop || clickY > ladderRect.bottom) return false;
+    for (const cell of ladder.querySelectorAll<HTMLElement>("[data-order-cell][data-side='sell']")) {
+      const rect = cell.getBoundingClientRect();
+      if (clickY >= rect.top && clickY <= rect.bottom && clickX >= rect.left && clickX - rect.right <= tolerance) {
+        return true;
+      }
+    }
+    return false;
+  }, { clickX: box!.x + position.x, clickY: box!.y + position.y, tolerance: INNER_EDGE_TOLERANCE_PX });
+  expect(withinSellTolerance).toBe(true);
+  await expectDblClickClosesWithoutOrder(page, scenario, api, panel, target, position);
+});
+
+test("겹친 자리: 주문 계좌 항목을 주문 칸 위에서 더블클릭해도 신규 주문이 나가지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario, [
+    otherAccount({ keyId: "k2", alias: "위탁 2", accountTail: "05" }),
+    otherAccount({ keyId: "k3", alias: "위탁 3", accountTail: "06" }),
+    otherAccount({ keyId: "k4", alias: "위탁 4", accountTail: "07" }),
+  ], "01", "키 1");
+  const api = tradingApi(scenario);
+  api.accounts[SECOND_ACCOUNT] = accountData({ open: [], holdings: [], executions: [], orderable: { cashAmount: 10_000_000 } });
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 360);
+  await page.locator('button[data-testid="account-label"]').click();
+  const menu = page.getByTestId("account-menu");
+  await expect(menu).toBeVisible();
+  const overlap = await overlapPointInOrderCell(page, menu.getByTestId("account-option"));
+  await expectDblClickClosesWithoutOrder(page, scenario, api, menu, overlap.item, overlap.position);
+});
+
+test("겹친 자리: 종목 찾기 결과를 주문 칸 위에서 더블클릭해도 신규 주문이 나가지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  const searchRows = [
+    ...SAMPLE_SYMBOLS.slice(1),
+    SAMPLE_SYMBOLS[0],
+  ].map((symbol) => ({ code: symbol.code, name: symbol.name, kind: "common", market: "kospi", nxtEnabled: false }));
+  scenario.reply((url) => url.pathname === "/api/symbols" && url.searchParams.get("q") === "겹침", {
+    body: searchRows,
+  });
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 360);
+  await page.getByTestId("order-symbol-name").click();
+  const popover = page.getByTestId("inline-symbol-popover");
+  await expect(popover).toBeVisible();
+  await page.getByTestId("order-symbol-name-input").fill("겹침");
+  const target = popover.getByRole("option", { name: /삼성전자/ });
+  await expect(target).toBeVisible();
+  const overlap = await overlapPointInOrderCell(page, target);
+  await expectDblClickClosesWithoutOrder(page, scenario, api, popover, overlap.item, overlap.position);
 });
