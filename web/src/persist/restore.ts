@@ -20,7 +20,7 @@ import {
   readLegacyTapeMatrixConfig,
 } from "../layout/windows/tapeMatrixConfig";
 import { isLegacyWatchView, isWatchGrid, normalizeWatchGrid, sameWatchGrid, type WatchGrid } from "../layout/windows/watchGrid";
-import { alignLinks, DEFAULT_LAYOUT, isInvestorView, normalizeInvestorView, type EditableLayout, type WindowState } from "../stores/layout";
+import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isNewsScope, normalizeInvestorView, normalizeNewsScope, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import {
@@ -106,6 +106,7 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
     return validSeries && (absent(w.view) || isIndexIntradayView(w.view));
   }
   if (w.kind === "investors") return absent(w.view) || isInvestorView(w.view);
+  if (w.kind === "news") return absent(w.scope) || isNewsScope(w.scope);
   if (w.kind === "tape_matrix") return isTapeMatrixDraftFields(w);
   if (w.kind === "ranking") return isRanking(w.ranking);
   if (w.kind === "order") return w.venue === "combined" || w.venue === "krx" || w.venue === "nxt";
@@ -315,6 +316,10 @@ function restoreWindow(raw: LayoutWindow, lists: readonly Watchlist[], gridOverr
     case "investors": {
       const view = normalizeInvestorView(raw.view);
       return { ...base, kind: raw.kind, ...(view ? { view } : {}) };
+    }
+    case "news": {
+      const scope = normalizeNewsScope(raw.scope);
+      return { ...base, kind: raw.kind, ...(scope !== undefined ? { scope } : {}) };
     }
     case "tape_matrix": {
       const fields = hasStoredTapeMatrixFields(raw) ? raw : (readLegacyTapeMatrixConfig(base.id) ?? raw);

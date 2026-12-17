@@ -26,6 +26,7 @@ export const KIND_FAMILIES: Readonly<Record<WindowKind, WindowFamily>> = Object.
   screener: "find",
   ranking: "find",
   themes: "find",
+  news: "find",
 });
 
 const KIND_ORDER: Readonly<Record<string, number>> = Object.fromEntries(

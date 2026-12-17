@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::common::{KstDate, Period, Revision, SymbolCode, UnixSeconds, Venue};
+use crate::news::NewsScope;
 use crate::rankings::Ranking;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -928,6 +929,15 @@ pub enum WindowContent {
         #[ts(optional)]
         view: Option<InvestorView>,
     },
+    News {
+        #[serde(default, skip_serializing_if = "is_default_news_scope")]
+        #[ts(optional)]
+        scope: Option<NewsScope>,
+    },
+}
+
+fn is_default_news_scope(scope: &Option<NewsScope>) -> bool {
+    matches!(scope, None | Some(NewsScope::Symbol))
 }
 
 fn default_order_venue() -> Venue {

@@ -40,4 +40,5 @@ export const WINDOW_CONTENT: { readonly [K in WindowKind]: WindowContent } = {
   similar: lazyWindow(() => import("../similar/SimilarWindow"), "SimilarWindow"),
   index_intraday: lazyWindow(() => import("../index-intraday/IndexIntradayWindow"), "IndexIntradayWindow"),
   investors: lazyWindow(() => import("../investors/InvestorsWindow"), "InvestorsWindow"),
+  news: lazyWindow(() => import("../news/NewsWindow"), "NewsWindow"),
 };

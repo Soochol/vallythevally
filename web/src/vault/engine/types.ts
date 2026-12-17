@@ -1,4 +1,4 @@
-import type { EngineMarketQuery } from "../../api/directMarketRoute";
+import type { EngineMarketQuery, EngineMarketQueryError, EngineMarketQueryOutcome } from "../../api/directMarketRoute";
 import type { OrderDiagnostic } from "../../api/generated/contract/OrderDiagnostic";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { AfterHoursState } from "../../api/generated/contract/AfterHoursState";
@@ -111,20 +111,7 @@ export type DeskEvent =
   | { readonly type: "order_closed"; readonly key: string; readonly result: OrderAuditResult }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 
-export type { EngineMarketQuery };
-
-export type EngineMarketQueryError =
-  | "not_connected"
-  | "rate_limited"
-  | "broker_unavailable"
-  | "beyond_direct_range"
-  | "invalid_request"
-  | "unknown_symbol"
-  | "cancelled";
-
-export type EngineMarketQueryOutcome =
-  | { readonly status: "ok"; readonly json: string }
-  | { readonly status: "err"; readonly reason: EngineMarketQueryError };
+export type { EngineMarketQuery, EngineMarketQueryError, EngineMarketQueryOutcome };
 
 export type EngineMarketWire =
   | { readonly type: "query_market"; readonly request: number; readonly query: EngineMarketQuery }

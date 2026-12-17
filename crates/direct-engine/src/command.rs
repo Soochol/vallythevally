@@ -60,6 +60,8 @@ pub enum MarketQuery {
     InvestorDays { symbol: String, from: String, to: String, unit: browser_contract::InvestorUnit },
     KiwoomThemes { period_days: u8, venue: browser_contract::Venue },
     KiwoomThemeMembers { code: String, period_days: u8, venue: browser_contract::Venue },
+    NewsList { date: String, symbol: Option<String>, cursor: Option<String> },
+    NewsArticle { date: String, seq: String, press_code: String, category_code: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,6 +3,7 @@ import type { IndexIntradayView } from "../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../api/generated/IndexSeries";
 import type { InvestorView } from "../api/generated/InvestorView";
 import type { LinkColor } from "../api/generated/LinkColor";
+import type { NewsScope } from "../api/generated/NewsScope";
 import type { Period } from "../api/generated/Period";
 import type { Ranking } from "../api/generated/Ranking";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
@@ -95,6 +96,7 @@ import {
   applyPeriodSettingsToWindow,
   patchIndexIntradayWindow,
   patchInvestorsWindow,
+  patchNewsWindow,
   patchSimilarWindow,
   patchWatchGridWindow,
   restorePeriodSettingsOnWindow,
@@ -169,6 +171,7 @@ interface LayoutState {
   setWindowSimilar(window: WindowId, patch: { lastRef?: SimilarLastRef | null; filters?: SimilarWindowFilters | null }): void;
   setWindowIndexIntraday(window: WindowId, patch: { series?: readonly IndexSeries[] | null; view?: IndexIntradayView | null }): void;
   setInvestorsView(window: WindowId, view: InvestorView | null): void;
+  setNewsScope(window: WindowId, scope: NewsScope): void;
   setWindowTapeMatrix(window: WindowId, patch: TapeMatrixWindowPatch): void;
   addTapeMatrixSymbol(window: WindowId, code: SymbolCode, venue?: Venue): TapeMatrixAddResult;
   setBrokersView(window: WindowId, view: BrokerView): void;
@@ -664,6 +667,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setWindowSimilar: (id, patch) => patchWindows((w) => (w.id === id ? patchSimilarWindow(w, patch) : w)),
     setWindowIndexIntraday: (id, patch) => patchWindows((w) => (w.id === id ? patchIndexIntradayWindow(w, patch) : w)),
     setInvestorsView: (id, view) => patchWindows((w) => (w.id === id ? patchInvestorsWindow(w, view) : w)),
+    setNewsScope: (id, scope) => patchWindows((w) => (w.id === id ? patchNewsWindow(w, scope) : w)),
     setWindowTapeMatrix: (id, patch) =>
       patchWindows((w) => {
         if (w.id !== id || w.kind !== "tape_matrix") return w;

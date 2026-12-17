@@ -185,6 +185,9 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
       { type: "investor_days", symbol: "005930", from: "2026-11-01", to: "2026-11-09", unit: "amount" },
       { type: "kiwoom_themes", periodDays: 5, venue: "combined" },
       { type: "kiwoom_theme_members", code: "101", periodDays: 5, venue: "combined" },
+      { type: "news_list", date: "2026-12-17", symbol: null, cursor: null },
+      { type: "news_list", date: "2026-12-17", symbol: "005930", cursor: "key1:next123" },
+      { type: "news_article", date: "2026-12-17", seq: "0001", pressCode: "01", categoryCode: "10" },
     ];
     for (const query of valid) {
       expect(parseAppPortMessage({ type: "market_query", id: 1, query: { ...query, extra: "drop" } })).toEqual({ type: "market_query", id: 1, query });
@@ -227,6 +230,14 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
       { type: "investor_days", symbol: "005930", from: "2026-11-01", to: "2026-11-09", unit: "won" },
       { type: "kiwoom_themes", periodDays: 0, venue: "combined" },
       { type: "kiwoom_theme_members", code: "BAD-CODE", periodDays: 1, venue: "combined" },
+      { type: "news_list", date: "2026-02-30", symbol: null, cursor: null },
+      { type: "news_list", date: "2026-12-17", symbol: "IDX:001", cursor: null },
+      { type: "news_list", date: "2026-12-17", symbol: null, cursor: "" },
+      { type: "news_list", date: "2026-12-17", symbol: null, cursor: "a".repeat(321) },
+      { type: "news_list", date: "2026-12-17", symbol: null, cursor: "bad\ncursor" },
+      { type: "news_article", date: "2026-12-17", seq: "", pressCode: "01", categoryCode: "10" },
+      { type: "news_article", date: "2026-12-17", seq: "1", pressCode: "a".repeat(65), categoryCode: "10" },
+      { type: "news_article", date: "2026-12-17", seq: "1", pressCode: "01", categoryCode: "10\u0000" },
     ];
     for (const query of invalid) {
       expect(parseAppPortMessage({ type: "market_query", id: 2, query }), JSON.stringify(query)).toEqual({ type: "unknown", id: 2 });

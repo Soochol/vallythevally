@@ -7,6 +7,7 @@ import type { InvestorViewUnit } from "../api/generated/InvestorViewUnit";
 import type { LayoutSync } from "../api/generated/LayoutSync";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import type { LinkColor } from "../api/generated/LinkColor";
+import type { NewsScope } from "../api/generated/NewsScope";
 import type { Period } from "../api/generated/Period";
 import type { Ranking } from "../api/generated/Ranking";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
@@ -76,7 +77,16 @@ export type RankingWindowState = { id: WindowId; link: LinkColor | null; kind: "
 export type SimilarWindowState = { id: WindowId; link: LinkColor | null; kind: "similar"; lastRef?: SimilarLastRef; filters?: SimilarWindowFilters };
 export type IndexIntradayWindowState = { id: WindowId; link: LinkColor | null; kind: "index_intraday"; series?: IndexSeries[]; view?: IndexIntradayView };
 export type InvestorsWindowState = { id: WindowId; link: LinkColor | null; kind: "investors"; view?: InvestorView };
-export type { InvestorPeriod, InvestorPreset, InvestorView, InvestorViewUnit };
+export type NewsWindowState = { id: WindowId; link: LinkColor | null; kind: "news"; scope?: NewsScope };
+export type { InvestorPeriod, InvestorPreset, InvestorView, InvestorViewUnit, NewsScope };
+
+export function isNewsScope(value: unknown): value is NewsScope {
+  return value === "symbol" || value === "all";
+}
+
+export function normalizeNewsScope(scope: NewsScope | null | undefined): NewsScope | undefined {
+  return scope === "all" ? "all" : undefined;
+}
 
 export const DEFAULT_INVESTOR_VIEW: InvestorView = { unit: "eok", preset: "auto", period: "d20" };
 
@@ -114,6 +124,7 @@ export type OtherWindowState =
   | SimilarWindowState
   | IndexIntradayWindowState
   | InvestorsWindowState
+  | NewsWindowState
   | TapeMatrixWindowState;
 
 export const DEFAULT_ORDER_VENUE: Venue = "krx";

@@ -2,6 +2,7 @@
 import type { IndexIntradayView } from "./IndexIntradayView";
 import type { IndexSeries } from "./IndexSeries";
 import type { InvestorView } from "./InvestorView";
+import type { NewsScope } from "./NewsScope";
 import type { Period } from "./Period";
 import type { Ranking } from "./Ranking";
 import type { SimilarLastRef } from "./SimilarLastRef";
@@ -12,4 +13,4 @@ import type { Venue } from "./Venue";
 import type { WatchGrid } from "./WatchGrid";
 import type { WatchView } from "./WatchView";
 
-export type WindowContent = { "kind": "chart", period: Period, chartSettings: unknown, symbol: SymbolCode, venue: Venue | null, } | { "kind": "watchlist", list?: string, view?: WatchView, grid?: WatchGrid, } | { "kind": "screener", screen?: string, } | { "kind": "trades", symbol?: SymbolCode, } | { "kind": "book", symbol?: SymbolCode, } | { "kind": "program", symbol?: SymbolCode, } | { "kind": "brokers", symbol?: SymbolCode, view?: "board" | "list" | "table" | "transfer", cards?: "bars" | "both" | "numbers", } | { "kind": "order", venue: Venue, symbol?: SymbolCode, } | { "kind": "ranking", ranking: Ranking, } | { "kind": "premarket", symbol?: SymbolCode, } | { "kind": "themes" } | { "kind": "tape_matrix" } & TapeMatrixSettings | { "kind": "whale" } | { "kind": "similar", lastRef?: SimilarLastRef, filters?: SimilarWindowFilters, } | { "kind": "index_intraday", series?: Array<IndexSeries>, view?: IndexIntradayView, } | { "kind": "investors", view?: InvestorView, };
+export type WindowContent = { "kind": "chart", period: Period, chartSettings: unknown, symbol: SymbolCode, venue: Venue | null, } | { "kind": "watchlist", list?: string, view?: WatchView, grid?: WatchGrid, } | { "kind": "screener", screen?: string, } | { "kind": "trades", symbol?: SymbolCode, } | { "kind": "book", symbol?: SymbolCode, } | { "kind": "program", symbol?: SymbolCode, } | { "kind": "brokers", symbol?: SymbolCode, view?: "board" | "list" | "table" | "transfer", cards?: "bars" | "both" | "numbers", } | { "kind": "order", venue: Venue, symbol?: SymbolCode, } | { "kind": "ranking", ranking: Ranking, } | { "kind": "premarket", symbol?: SymbolCode, } | { "kind": "themes" } | { "kind": "tape_matrix" } & TapeMatrixSettings | { "kind": "whale" } | { "kind": "similar", lastRef?: SimilarLastRef, filters?: SimilarWindowFilters, } | { "kind": "index_intraday", series?: Array<IndexSeries>, view?: IndexIntradayView, } | { "kind": "investors", view?: InvestorView, } | { "kind": "news", scope?: NewsScope, };

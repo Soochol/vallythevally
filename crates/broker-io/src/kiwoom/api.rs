@@ -13,6 +13,7 @@ pub use kiwoom_core::market::bars::{
 };
 pub use kiwoom_core::market::intraday::{StockOrderBook, StockProgramTrades, StockTrades};
 pub use kiwoom_core::market::investors::{StockForeignHoldings, StockInvestorDays};
+pub use kiwoom_core::market::news::{NewsArticleRequest, NewsListRequest};
 pub use kiwoom_core::market::quotes::{StockBasicInfo, StockQuotes};
 pub use kiwoom_core::market::themes::{THEME_PERIOD_DAYS, ThemeGroups, ThemeMembers};
 use kiwoom_core::market::exchange_code;

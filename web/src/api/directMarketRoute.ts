@@ -14,7 +14,22 @@ export type EngineMarketQuery =
   | { readonly type: "investor_net_shares"; readonly symbol: string; readonly from: string; readonly to: string }
   | { readonly type: "investor_days"; readonly symbol: string; readonly from: string; readonly to: string; readonly unit: InvestorUnit }
   | { readonly type: "kiwoom_themes"; readonly periodDays: number; readonly venue: Venue }
-  | { readonly type: "kiwoom_theme_members"; readonly code: string; readonly periodDays: number; readonly venue: Venue };
+  | { readonly type: "kiwoom_theme_members"; readonly code: string; readonly periodDays: number; readonly venue: Venue }
+  | { readonly type: "news_list"; readonly date: string; readonly symbol: string | null; readonly cursor: string | null }
+  | { readonly type: "news_article"; readonly date: string; readonly seq: string; readonly pressCode: string; readonly categoryCode: string };
+
+export type EngineMarketQueryError =
+  | "not_connected"
+  | "rate_limited"
+  | "broker_unavailable"
+  | "beyond_direct_range"
+  | "invalid_request"
+  | "unknown_symbol"
+  | "cancelled";
+
+export type EngineMarketQueryOutcome =
+  | { readonly status: "ok"; readonly json: string }
+  | { readonly status: "err"; readonly reason: EngineMarketQueryError };
 
 export const ONE_YEAR_SECS = 365 * 86_400;
 

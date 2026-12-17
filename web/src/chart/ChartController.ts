@@ -118,6 +118,8 @@ export class ChartController {
   private readonly paneLeftAxes: PaneLeftAxes;
   private readonly crosshairMarker: CrosshairMarker;
   private readonly pointedListeners = new Set<PointedBarListener>();
+  private readonly barClickListeners = new Set<(bar: { readonly t: UnixSeconds; readonly period: Period }) => void>();
+  private pendingBarClick: { readonly pointerId: number; readonly clientX: number; readonly clientY: number } | null = null;
   private readonly drawingTargetListeners = new Set<() => void>();
   private pointerOwnsCrosshair = false;
   private elVisible = false;
@@ -322,6 +324,9 @@ export class ChartController {
     el.addEventListener("pointerenter", this.onPointerEnter);
     el.addEventListener("pointermove", this.onPointerMove, { passive: true });
     el.addEventListener("pointerleave", this.onPointerLeave);
+    el.addEventListener("pointerdown", this.onBarPointerDown);
+    el.addEventListener("pointerup", this.onBarPointerUp);
+    el.addEventListener("pointercancel", this.onBarPointerCancel);
     this.legend = new Legend(el, {
       projectRows: (tier) => [this.indicatorLegend.projection(tier), this.compareLegend.projection()],
       readViewport: () => ({
@@ -659,6 +664,13 @@ export class ChartController {
     };
   }
 
+  subscribeBarClick(listener: (bar: { readonly t: UnixSeconds; readonly period: Period }) => void): () => void {
+    this.barClickListeners.add(listener);
+    return () => {
+      this.barClickListeners.delete(listener);
+    };
+  }
+
   showSyncedCrosshair(bar: PointedBar): void {
     this.crosshairMarker.show(bar);
   }
@@ -717,6 +729,67 @@ export class ChartController {
   private readonly onPointerLeave = (): void => {
     this.setHovered(false);
     this.clearPointedBar();
+  };
+
+  private isChartControlTarget(event: PointerEvent): boolean {
+    for (const target of event.composedPath()) {
+      if (target instanceof Element && target.matches("[data-chart-control], button, a, input, select, textarea")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private plotPointOf(event: PointerEvent): { readonly x: number; readonly y: number } | null {
+    const rect = this.el.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const timeScale = this.chart.timeScale();
+    const plotHeight = rect.height - timeScale.height();
+    if (x < 0 || x > timeScale.width() || y < 0 || y >= plotHeight) return null;
+    return { x, y };
+  }
+
+  private readonly onBarPointerDown = (event: PointerEvent): void => {
+    this.pendingBarClick = null;
+    if (
+      this.barClickListeners.size === 0 ||
+      event.button !== 0 ||
+      event.defaultPrevented ||
+      event.shiftKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      !this.view ||
+      this.ready === null ||
+      this.isChartControlTarget(event)
+    ) {
+      return;
+    }
+    if (this.plotPointOf(event) === null) return;
+    this.pendingBarClick = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY };
+  };
+
+  private readonly onBarPointerUp = (event: PointerEvent): void => {
+    const down = this.pendingBarClick;
+    if (!down || event.pointerId !== down.pointerId) return;
+    this.pendingBarClick = null;
+    if (event.defaultPrevented || !this.view || this.ready === null || this.isChartControlTarget(event)) return;
+    if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) >= 5) return;
+    const point = this.plotPointOf(event);
+    if (point === null) return;
+    const logical = this.chart.timeScale().coordinateToLogical(point.x);
+    if (logical === null || !Number.isFinite(logical)) return;
+    const bar = this.bars[Math.round(logical)];
+    if (!bar) return;
+    const payload = { t: bar.t, period: this.period() };
+    for (const listener of [...this.barClickListeners]) listener(payload);
+  };
+
+  private readonly onBarPointerCancel = (event: PointerEvent): void => {
+    if (this.pendingBarClick && event.pointerId === this.pendingBarClick.pointerId) {
+      this.pendingBarClick = null;
+    }
   };
 
   private readonly refreshVisibility = (): void => {
@@ -831,9 +904,14 @@ export class ChartController {
     this.viewport.dispose();
     this.clearPointedBar();
     this.pointedListeners.clear();
+    this.barClickListeners.clear();
+    this.pendingBarClick = null;
     this.el.removeEventListener("pointerenter", this.onPointerEnter);
     this.el.removeEventListener("pointermove", this.onPointerMove);
     this.el.removeEventListener("pointerleave", this.onPointerLeave);
+    this.el.removeEventListener("pointerdown", this.onBarPointerDown);
+    this.el.removeEventListener("pointerup", this.onBarPointerUp);
+    this.el.removeEventListener("pointercancel", this.onBarPointerCancel);
     this.crosshairMarker.dispose();
     this.chart.chartElement().removeEventListener("wheel", this.onWheel, true);
     for (const type of USER_MOVE_STARTS) this.chart.chartElement().removeEventListener(type, this.startUserMove, true);

@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import { MAX_WINDOWS, WINDOW_KIND_LIST, WINDOW_KINDS } from "./kinds";
 
-test("창 종류는 열여섯 가지이고 차트는 8개, 나머지는 창 상한까지 둘 수 있다", () => {
-  expect(WINDOW_KIND_LIST).toEqual(["chart", "watchlist", "screener", "trades", "book", "program", "brokers", "order", "ranking", "premarket", "themes", "tape_matrix", "whale", "similar", "index_intraday", "investors"]);
+test("창 종류는 열일곱 가지이고 차트는 8개, 나머지는 창 상한까지 둘 수 있다", () => {
+  expect(WINDOW_KIND_LIST).toEqual(["chart", "watchlist", "screener", "trades", "book", "program", "brokers", "order", "ranking", "premarket", "themes", "tape_matrix", "whale", "similar", "index_intraday", "investors", "news"]);
   expect(WINDOW_KINDS.chart.maxCount).toBe(8);
   expect(MAX_WINDOWS).toBe(50);
-  expect(WINDOW_KIND_LIST.filter((kind) => kind !== "chart").map((kind) => WINDOW_KINDS[kind].maxCount)).toEqual(Array(15).fill(MAX_WINDOWS));
+  expect(WINDOW_KIND_LIST.filter((kind) => kind !== "chart").map((kind) => WINDOW_KINDS[kind].maxCount)).toEqual(Array(16).fill(MAX_WINDOWS));
 });
 
 test("차트와 시세 창은 연동 색을 따르고 관심종목·스크리너·순위·테마·그리드·고래 체결·유사 패턴은 보낸다", () => {
@@ -26,6 +26,7 @@ test("차트와 시세 창은 연동 색을 따르고 관심종목·스크리너
     ["similar", "side", "sends"],
     ["index_intraday", "side", "sends"],
     ["investors", "side", "follows"],
+    ["news", "side", "follows"],
   ]);
 });
 

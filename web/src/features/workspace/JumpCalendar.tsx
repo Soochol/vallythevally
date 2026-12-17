@@ -20,17 +20,25 @@ function initialMonth(selectedDate: KstDate | null, today: KstDate): { readonly 
 export function JumpCalendar({
   anchor,
   selectedDate,
+  allowWeekends = false,
+  ariaLabel = "과거 날짜 선택",
+  note = "주말·미래 선택 불가",
+  todayLabel = "오늘(실시간)",
   onSelect,
   onClose,
 }: {
   anchor: RefObject<HTMLElement | null>;
   selectedDate: KstDate | null;
+  allowWeekends?: boolean;
+  ariaLabel?: string;
+  note?: string;
+  todayLabel?: string;
   onSelect(date: KstDate): void;
   onClose(): void;
 }) {
   const today = kstDateOf(nowSeconds());
   const [cursor, setCursor] = useState(() => initialMonth(selectedDate, today));
-  const grid = calendarMonthGrid(cursor.year, cursor.month, today, selectedDate);
+  const grid = calendarMonthGrid(cursor.year, cursor.month, today, selectedDate, { allowWeekends });
   const canNext = canStepNextMonth(cursor.year, cursor.month, today);
 
   return (
@@ -38,7 +46,7 @@ export function JumpCalendar({
       anchor={anchor}
       placement="bottom"
       role="dialog"
-      aria-label="과거 날짜 선택"
+      aria-label={ariaLabel}
       blockChartKeys
       onClose={onClose}
       className="chart-jump-cal"
@@ -71,9 +79,9 @@ export function JumpCalendar({
         }}
         footer={(
           <>
-            <span className="chart-jump-cal-note">주말·미래 선택 불가</span>
+            <span className="chart-jump-cal-note">{note}</span>
             <TextButton data-jump-cal-today="" onClick={() => onSelect(today)}>
-              오늘(실시간)
+              {todayLabel}
             </TextButton>
           </>
         )}
@@ -92,6 +100,7 @@ export function JumpCalendar({
                 className="chart-jump-cal-day"
                 disabled={cell.disabled}
                 data-date={cell.date}
+                data-off={allowWeekends && !cell.disabled && cell.reason === "weekend" ? "" : undefined}
                 data-selected={cell.isSelected ? "" : undefined}
                 data-today={cell.isToday ? "" : undefined}
                 aria-pressed={cell.isSelected || undefined}

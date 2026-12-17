@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
+import { barTargetDate, kstDateOf } from "../../chart/barJump";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
 import { crosshairGroupKey, crosshairSync } from "../../chart/crosshairSync";
 import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
@@ -11,12 +12,15 @@ import type { WindowId } from "../../layout/kinds";
 import { PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
+import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
+import { useGroupDateStore } from "../../stores/groupDate";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useSimilarStore } from "../../stores/similar";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
 import { openIndicatorBubble } from "../indicator-command/open";
@@ -151,6 +155,41 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     if (key === null) return;
     return crosshairSync.connect(key, ctl.current, chartEl.current);
   }, [cellId, layoutId, layoutSession, crosshairScope, cell.symbol, cell.link]);
+
+  useEffect(() => {
+    const controller = ctl.current;
+    const link = cell.link;
+    if (!controller || link === null) return;
+    let prevSelectedCount = cellDrawing(useDrawingSession.getState(), cellId).selected.length;
+    let deselectedAtMs = -Infinity;
+    const unsubDrawing = useDrawingSession.subscribe((state) => {
+      const nextCount = cellDrawing(state, cellId).selected.length;
+      if (prevSelectedCount > 0 && nextCount === 0) {
+        deselectedAtMs = performance.now();
+      }
+      prevSelectedCount = nextCount;
+    });
+    const unsubClick = controller.subscribeBarClick((bar) => {
+      if (performance.now() - deselectedAtMs < 400) return;
+      const drawingState = useDrawingSession.getState();
+      const drawing = cellDrawing(drawingState, cellId);
+      if (
+        drawingState.tool !== null ||
+        drawingState.mode !== null ||
+        drawing.editor !== null ||
+        drawing.selected.length > 0
+      ) {
+        return;
+      }
+      if (useSimilarStore.getState().selectModeByCell[cellId] ?? false) return;
+      const today = kstDateOf(Math.floor(Date.now() / 1000));
+      useGroupDateStore.getState().publishGroupDate(link, barTargetDate(bar.t, bar.period, today));
+    });
+    return () => {
+      unsubDrawing();
+      unsubClick();
+    };
+  }, [cellId, cell.link]);
 
   useEffect(() => {
     ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported });

@@ -389,3 +389,34 @@ fn period_wire_names_match_domain() {
         assert_eq!(domain::Period::from(serde_json::from_value::<Period>(wire).unwrap()), p);
     }
 }
+
+#[test]
+fn news_window_and_dto_json_shape() {
+    let default_win = LayoutWindow { id: WindowId::try_from("n1".to_string()).unwrap(), link: Some(LinkColor::A), content: WindowContent::News { scope: Some(NewsScope::Symbol) } };
+    assert_eq!(serde_json::to_value(&default_win).unwrap(), json!({"id": "n1", "link": "a", "kind": "news"}));
+
+    let none_win: LayoutWindow = serde_json::from_value(json!({"id": "n1", "link": null, "kind": "news"})).unwrap();
+    assert_eq!(none_win.content, WindowContent::News { scope: None });
+
+    let all_win: LayoutWindow = serde_json::from_value(json!({"id": "n2", "link": null, "kind": "news", "scope": "all"})).unwrap();
+    assert_eq!(all_win.content, WindowContent::News { scope: Some(NewsScope::All) });
+    assert_eq!(serde_json::to_value(&all_win).unwrap(), json!({"id": "n2", "link": null, "kind": "news", "scope": "all"}));
+    assert!(serde_json::from_value::<LayoutWindow>(json!({"id": "n3", "link": null, "kind": "news", "scope": "sector"})).is_err());
+
+    let page = NewsPage {
+        items: vec![NewsItem {
+            id: "20261117:00000001:24:02".into(),
+            date: KstDate(domain::KstDate::new(2026, 11, 17).unwrap()),
+            time: "09:15:30".into(),
+            seq: "00000001".into(),
+            press_code: "24".into(),
+            category_code: "02".into(),
+            press_name: "SyntheticPress".into(),
+            title: "Synthetic headline".into(),
+            symbols: vec!["005930".into()],
+            symbol_name: Some("Alpha".into()),
+        }],
+        next_cursor: Some("abc:next".into()),
+    };
+    assert_eq!(serde_json::from_value::<NewsPage>(serde_json::to_value(&page).unwrap()).unwrap(), page);
+}

@@ -260,6 +260,13 @@ export const InvestorsIcon = ({ size }: P) => (
     <circle cx="17" cy="7" r="1" />
   </Icon>
 );
+export const NewspaperIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M4 5h12v14H6a2 2 0 0 1-2-2V5z" />
+    <path d="M16 9h4v8a2 2 0 0 1-2 2h-2" />
+    <path d="M8 9h4M8 13h4M8 16h2" />
+  </Icon>
+);
 export const HeatmapIcon = ({ size }: P) => (
   <Icon size={size}>
     <rect x="3" y="3" width="8" height="10" rx="1.5" />

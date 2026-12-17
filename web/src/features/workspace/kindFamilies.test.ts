@@ -17,13 +17,13 @@ describe("kindFamilies", () => {
     expect(Object.keys(KIND_FAMILIES)).toHaveLength(WINDOW_KIND_LIST.length);
   });
 
-  test("groupWindowKinds는 16개 창 종류를 정해진 묶음과 순서로 빠짐없이 나눈다", () => {
+  test("groupWindowKinds는 17개 창 종류를 정해진 묶음과 순서로 빠짐없이 나눈다", () => {
     const groups = groupWindowKinds(WINDOW_KIND_LIST);
     expect(groups).toEqual([
       { family: "chart", label: "차트·분석", kinds: ["chart", "similar", "index_intraday"] },
       { family: "tape", label: "호가·체결", kinds: ["book", "order", "trades", "whale", "tape_matrix", "premarket"] },
       { family: "flow", label: "수급", kinds: ["program", "brokers", "investors"] },
-      { family: "find", label: "종목 찾기", kinds: ["watchlist", "screener", "ranking", "themes"] },
+      { family: "find", label: "종목 찾기", kinds: ["watchlist", "screener", "ranking", "themes", "news"] },
     ]);
     const flattened = groups.flatMap((group) => group.kinds);
     expect(new Set(flattened).size).toBe(WINDOW_KIND_LIST.length);

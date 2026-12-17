@@ -20,6 +20,10 @@ describe("windowPalette", () => {
     expect(matchesWindowKind("investors", "ㅅㄱ")).toBe(true);
     expect(matchesWindowKind("investors", "외국인")).toBe(true);
     expect(matchesWindowKind("investors", "ㅇㄱㅇ")).toBe(true);
+    expect(matchesWindowKind("news", "뉴스")).toBe(true);
+    expect(matchesWindowKind("news", "기사")).toBe(true);
+    expect(matchesWindowKind("news", "공시")).toBe(true);
+    expect(matchesWindowKind("news", "news")).toBe(true);
     expect(matchesWindowKind("chart", "ㅎㄱ")).toBe(false);
     expect(matchesWindowKind("chart", "수급")).toBe(false);
   });
