@@ -3,6 +3,7 @@ import { isPastViewPeriod } from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
 import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
+import { useSymbolInfo } from "../../api/queries";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { useReplayStore } from "../../stores/replay";
@@ -12,7 +13,7 @@ import { ClockIcon, MoreIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
-import { scopeKeyOfChart } from "../tick-replay/scope";
+import { replayBlockedGroupSymbol, replayBlockedReason, scopeKeyOfChart } from "../tick-replay/scope";
 import { useSimilarWindowForCell } from "../similar/linkedSimilar";
 import { SimilarChartHeadTools } from "../similar/SimilarChartHeadTools";
 import { resolveChartHeadLayout } from "./chartHeadLayout";
@@ -43,7 +44,10 @@ function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; v
   const cell = useCell(cellId);
   const key = useLayoutStore((s) => scopeKeyOfChart(s.layout, cellId));
   const barCellId = useReplayStore((s) => s.replays.get(key)?.barCellId ?? null);
+  const blockedGroupCode = useLayoutStore((s) => replayBlockedGroupSymbol(s.layout, cellId, s.groupSymbols, s.lockedWindows));
+  const blockedGroupInfo = useSymbolInfo(available ? blockedGroupCode : null);
   if (!available) return null;
+  const blockedReason = blockedGroupCode === null ? null : replayBlockedReason(blockedGroupInfo.data?.name ?? blockedGroupCode);
   const barHere = barCellId === cellId;
   const toggle = () => {
     const store = useReplayStore.getState();
@@ -56,17 +60,22 @@ function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; v
     store.touch(key);
     useSelectionStore.getState().setActiveCell(cellId);
   };
-  const title = barHere ? "호가 복기 끄기" : barCellId === null ? "호가 복기 켜기" : "호가 복기 막대를 이 차트로 옮기기";
+  const title = blockedReason ?? (barHere ? "호가 복기 끄기" : barCellId === null ? "호가 복기 켜기" : "호가 복기 막대를 이 차트로 옮기기");
   return (
     <button
       type="button"
       className={variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden"}
       data-testid="chart-replay-toggle"
       aria-label="호가 복기"
-      aria-pressed={barHere}
+      aria-pressed={blockedReason === null ? barHere : undefined}
+      aria-disabled={blockedReason === null ? undefined : "true"}
       title={title}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
+        if (blockedReason !== null) {
+          useSelectionStore.getState().showToast(blockedReason);
+          return;
+        }
         toggle();
         if (event.detail > 0) event.currentTarget.blur();
       }}

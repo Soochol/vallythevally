@@ -3,7 +3,7 @@ import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { PERIODS } from "../../lib/symbol";
-import { type ChartWindowState, chartWindows, type SymbolTarget, useLayoutStore } from "../../stores/layout";
+import { type ChartWindowState, chartWindows, isWindowLocked, type SymbolTarget, useLayoutStore } from "../../stores/layout";
 import { periodTargetCellId, periodTargetChart, useSelectionStore } from "../../stores/selection";
 import { openIndicatorAdd } from "../indicator-command/open";
 import { pressScale } from "../indicator-dialog/compareForm";
@@ -43,6 +43,7 @@ export interface ReplayChartCandidate {
   readonly symbol: SymbolCode;
   readonly period: Period;
   readonly link: ChartWindowState["link"];
+  readonly locked: boolean;
 }
 
 function nextSteppedPeriod(current: Period, step: -1 | 1): Period | undefined {
@@ -74,6 +75,7 @@ function createPhoneWorkspaceSurface(): WorkspaceSurface {
         symbol: phoneChart.snapshot.symbol,
         period: phoneChart.snapshot.period,
         link: null,
+        locked: false,
       };
     },
     activeChart: () => {
@@ -114,13 +116,15 @@ function createDesktopWorkspaceSurface(): WorkspaceSurface {
       });
     },
     chart: (cellId) => {
-      const cell = chartWindows(useLayoutStore.getState().layout).find((candidate) => candidate.id === cellId);
+      const state = useLayoutStore.getState();
+      const cell = chartWindows(state.layout).find((candidate) => candidate.id === cellId);
       if (!cell) return null;
       return {
         id: cell.id,
         symbol: cell.symbol,
         period: cell.period,
         link: cell.link,
+        locked: isWindowLocked(cell, state.lockedWindows),
       };
     },
     activeChart: (preferredCellId) => {
@@ -181,6 +185,7 @@ export function useWorkspaceReplayCharts(): readonly ReplayChartCandidate[] {
   const onPhone = useIsPhoneSurface();
   const phoneChart = usePhoneChartSnapshot();
   const layout = useLayoutStore((s) => s.layout);
+  const lockedWindows = useLayoutStore((s) => s.lockedWindows);
 
   return useMemo(() => {
     if (onPhone) {
@@ -191,6 +196,7 @@ export function useWorkspaceReplayCharts(): readonly ReplayChartCandidate[] {
           symbol: phoneChart.symbol,
           period: phoneChart.period,
           link: null,
+          locked: false,
         },
       ];
     }
@@ -199,6 +205,7 @@ export function useWorkspaceReplayCharts(): readonly ReplayChartCandidate[] {
       symbol: cell.symbol,
       period: cell.period,
       link: cell.link,
+      locked: isWindowLocked(cell, lockedWindows),
     }));
-  }, [onPhone, phoneChart, layout]);
+  }, [onPhone, phoneChart, layout, lockedWindows]);
 }

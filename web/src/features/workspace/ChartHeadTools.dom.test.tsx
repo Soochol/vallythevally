@@ -12,6 +12,8 @@ import { resetReplayStores } from "../../test/replayFixtures";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { TooltipHost } from "../overlay/Tooltip";
+import { Toast } from "../toast/Toast";
 import { ChartHeadTools } from "./ChartHeadTools";
 import { DockGroup } from "./DockGroup";
 
@@ -34,7 +36,14 @@ function seedChartWithSimilar() {
 beforeEach(() => {
   installDomShims();
   resetReplayStores();
-  stubFetch((call) => (call.pathname === "/api/book-replay/access" ? { body: { available: true } } : { body: {} }));
+  useSelectionStore.getState().clearToasts();
+  useLayoutStore.setState({ lockedWindows: [], groupSymbols: {} });
+  stubFetch((call) => {
+    if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === "/api/symbols/000660") return { body: { code: "000660", name: "SK하이닉스" } };
+    if (call.pathname === "/api/symbols/005930") return { body: { code: "005930", name: "삼성전자" } };
+    return { body: {} };
+  });
   useJumpBadgeStore.setState({ byCell: {}, calendarCellId: null });
   seedChartWithSimilar();
 });
@@ -237,5 +246,83 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     });
     fireEvent.click(toggle);
     expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(CELL);
+  });
+
+  const BLOCKED_REASON = "연동 종목(SK하이닉스)과 달라 복기할 수 없습니다. 종목 고정을 풀거나 연동을 끄세요.";
+
+  function seedLockedMismatch() {
+    seedMinuteCharts();
+    const layout = structuredClone(useLayoutStore.getState().layout);
+    layout.windows = layout.windows.map((w) => (w.id === SECOND && w.kind === "chart" ? { ...w, symbol: "000660" } : w));
+    useLayoutStore.setState({ layout, lockedWindows: [CELL], groupSymbols: { a: "000660" } });
+  }
+
+  test("연동 종목과 다른 고정 차트는 토글이 비활성화되고 호버·포커스 시 툴팁으로 이유를 보여준다", async () => {
+    seedLockedMismatch();
+    renderTools(<><ChartHeadTools cellId={CELL} variant="window" /><TooltipHost /><Toast /></>);
+    const toggle = await screen.findByTestId("chart-replay-toggle");
+    await waitFor(() => expect(toggle.getAttribute("title")).toBe(BLOCKED_REASON));
+    expect(toggle.getAttribute("aria-disabled")).toBe("true");
+    expect(toggle.hasAttribute("aria-pressed")).toBe(false);
+
+    fireEvent.pointerOver(toggle);
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe(BLOCKED_REASON));
+    fireEvent.pointerOut(toggle);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+
+    fireEvent.focusIn(toggle);
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe(BLOCKED_REASON));
+  });
+
+  test("비활성 토글을 인라인과 접힌 팝오버에서 눌러도 복기가 열리거나 옮겨지지 않고 토스트가 뜬다", async () => {
+    seedLockedMismatch();
+    renderTools(<><ChartHeadTools cellId={CELL} variant="window" /><Toast /></>);
+    const toggle = await screen.findByTestId("chart-replay-toggle");
+    await waitFor(() => expect(toggle.getAttribute("title")).toBe(BLOCKED_REASON));
+
+    fireEvent.click(toggle);
+    expect(useReplayStore.getState().replays.size).toBe(0);
+    expect(screen.getByRole("status").textContent).toBe(BLOCKED_REASON);
+
+    useSelectionStore.getState().clearToasts();
+    useReplayStore.getState().open("link:a", SECOND, "000660");
+    fireEvent.click(toggle);
+    expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(SECOND);
+    expect(screen.getByRole("status").textContent).toBe(BLOCKED_REASON);
+
+    useSelectionStore.getState().clearToasts();
+    const surface = document.createElement("div");
+    surface.className = "window-surface";
+    Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
+    document.body.append(surface);
+    renderTools(<><ChartHeadTools cellId={CELL} variant="window" /><Toast /></>, surface);
+    fireEvent.click(within(surface).getByTestId("chart-head-more"));
+    const foldedToggle = await within(screen.getByTestId("chart-head-tools")).findByTestId("chart-replay-toggle");
+    await waitFor(() => expect(foldedToggle.getAttribute("title")).toBe(BLOCKED_REASON));
+    expect(foldedToggle.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(foldedToggle);
+    expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(SECOND);
+    expect(screen.getAllByRole("status").some((el) => el.textContent === BLOCKED_REASON)).toBe(true);
+  });
+
+  test("종목 고정을 풀거나 연동을 끄면 비활성이 풀리고 다시 복기를 켤 수 있다", async () => {
+    seedLockedMismatch();
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />);
+    const toggle = await screen.findByTestId("chart-replay-toggle");
+    expect(toggle.getAttribute("aria-disabled")).toBe("true");
+
+    useLayoutStore.getState().toggleWindowLock(CELL, SECOND);
+    await waitFor(() => expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(screen.getByTestId("chart-replay-toggle"));
+    expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(CELL);
+
+    resetReplayStores();
+    seedLockedMismatch();
+    await waitFor(() => expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-disabled")).toBe("true"));
+
+    useLayoutStore.getState().setLink(CELL, null, SECOND);
+    await waitFor(() => expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(screen.getByTestId("chart-replay-toggle"));
+    expect(useReplayStore.getState().replays.get(`cell:${CELL}`)?.barCellId).toBe(CELL);
   });
 });

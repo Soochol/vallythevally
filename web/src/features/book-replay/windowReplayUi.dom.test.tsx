@@ -184,12 +184,17 @@ test("복기 중 정보 카드는 시가 고가 저가 기준가를 그 시각 �
   view.client.clear();
 });
 
-test("그룹 복기의 종목이 창과 어긋나도 잠금과 실시간 복귀가 같은 복기를 가리킨다", () => {
+test("그룹 복기가 다른 종목이면 잠그지 않고 같은 종목일 때만 잠금과 실시간 복귀가 자기 그룹을 가리킨다", () => {
   setup();
   const order = windowId("order");
-  useReplayStore.getState().open("link:a", windowId("cell-0"), "000660" as SymbolCode);
+  const other: SymbolCode = "000660";
+  useReplayStore.getState().open("link:a", windowId("cell-0"), other);
   useReplayStore.getState().open("link:b", windowId("cell-0"), CODE);
 
+  expect(isOrderLockedNow(CODE, order)).toBe(false);
+
+  useReplayStore.getState().close("link:a");
+  useReplayStore.getState().open("link:a", windowId("cell-0"), CODE);
   expect(isOrderLockedNow(CODE, order)).toBe(true);
   exitOrderLock(CODE, order);
 

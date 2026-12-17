@@ -6,8 +6,7 @@ import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { isIntraday } from "../../lib/time";
 import type { ShownVenue } from "../../lib/venue";
 import type { ReplayEngine, ReplayEngineFrame } from "../../replay/replayEngine";
-import type { EditableLayout, GroupSymbols } from "../../stores/layout";
-import { useLayoutStore } from "../../stores/layout";
+import { type EditableLayout, groupSymbolForLink, type GroupSymbols, isWindowLocked, useLayoutStore } from "../../stores/layout";
 import {
   type ActiveTickReplayState,
   type GroupReplay,
@@ -83,7 +82,8 @@ export function resolveOrderLockKey(
   if (win === undefined) return null;
   if (win.link !== null) {
     const key: ReplayScopeKey = `link:${win.link}`;
-    return replays.has(key) ? key : null;
+    if (code === undefined) return replays.has(key) ? key : null;
+    return followsSymbol(replays, key, code) ? key : null;
   }
   return code === undefined ? null : resolveUnlinkedKey(replays, windowId, code);
 }
@@ -106,23 +106,52 @@ export function planPhoneReplayLifetime(replay: GroupReplay, chart: ReplayChartC
   return chart.symbol === replay.symbol ? KEEP : symbolChangeAction(replay, chart.symbol);
 }
 
+function isLockedReplayMismatch(
+  chart: Pick<ReplayChartCandidate, "link" | "symbol" | "locked">,
+  groupSymbol: SymbolCode | undefined,
+): boolean {
+  return chart.link !== null && chart.locked && groupSymbol !== undefined && chart.symbol !== groupSymbol;
+}
+
+export function replayBlockedGroupSymbol(
+  layout: EditableLayout,
+  cellId: WindowId,
+  groupSymbols: GroupSymbols,
+  lockedWindows: readonly WindowId[],
+): SymbolCode | null {
+  const win = layout.windows.find((w) => w.id === cellId);
+  if (win === undefined || win.kind !== "chart" || win.link === null) return null;
+  const groupSymbol = groupSymbolForLink(layout, win.link, groupSymbols);
+  if (groupSymbol === null) return null;
+  return isLockedReplayMismatch({ link: win.link, symbol: win.symbol, locked: isWindowLocked(win, lockedWindows) }, groupSymbol)
+    ? groupSymbol
+    : null;
+}
+
+export function replayBlockedReason(groupSymbolName: string): string {
+  return `연동 종목(${groupSymbolName})과 달라 복기할 수 없습니다. 종목 고정을 풀거나 연동을 끄세요.`;
+}
+
 export function planReplayLifetime(
   replay: GroupReplay,
   charts: readonly ReplayChartCandidate[],
   groupSymbols: GroupSymbols,
 ): ReplayLifetimeAction {
   const link = replay.key.startsWith("link:") ? replay.key.slice("link:".length) : null;
+  const groupSymbol = link === null ? undefined : groupSymbols[link as keyof GroupSymbols];
   const belongs = (chart: ReplayChartCandidate): boolean =>
     chart.link !== null ? replay.key === `link:${chart.link}` : replay.key === `cell:${chart.id}`;
   const eligible = (chart: ReplayChartCandidate): boolean =>
-    belongs(chart) && isMinutePeriod(chart.period) && !isIndexCode(chart.symbol);
+    belongs(chart)
+    && isMinutePeriod(chart.period)
+    && !isIndexCode(chart.symbol)
+    && !isLockedReplayMismatch(chart, groupSymbol);
 
   const bar = charts.find((chart) => chart.id === replay.barCellId);
   if (bar === undefined || !eligible(bar)) {
     const next = charts.find((chart) => eligible(chart) && chart.symbol === replay.symbol);
     return next === undefined ? CLOSE : { kind: "moveBar", cellId: next.id };
   }
-  const groupSymbol = link === null ? undefined : groupSymbols[link as keyof GroupSymbols];
   const symbol = groupSymbol ?? bar.symbol;
   if (bar.symbol !== replay.symbol || symbol !== replay.symbol) return symbolChangeAction(replay, symbol);
   return KEEP;
