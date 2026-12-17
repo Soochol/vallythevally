@@ -1,11 +1,10 @@
 import { afterAll, vi } from "vitest";
 import { installAppApiSession } from "../session/apiSession";
+import { getGlobalRealTimerTracker } from "./realTimerTracker";
 import { resetRegisteredState } from "./sharedReset";
 
-const nativeSetTimeout = globalThis.setTimeout;
-const nativeClearTimeout = globalThis.clearTimeout;
-const nativeSetInterval = globalThis.setInterval;
-const nativeClearInterval = globalThis.clearInterval;
+const tracker = getGlobalRealTimerTracker();
+tracker.install();
 
 installAppApiSession(async () => true);
 
@@ -14,10 +13,7 @@ afterAll(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  globalThis.setTimeout = nativeSetTimeout;
-  globalThis.clearTimeout = nativeClearTimeout;
-  globalThis.setInterval = nativeSetInterval;
-  globalThis.clearInterval = nativeClearInterval;
+  tracker.install();
   resetRegisteredState();
   installAppApiSession(async () => true);
   if (typeof document !== "undefined") {
@@ -29,4 +25,5 @@ afterAll(() => {
   }
   if (typeof localStorage !== "undefined") localStorage.clear();
   if (typeof sessionStorage !== "undefined") sessionStorage.clear();
+  tracker.clear();
 });

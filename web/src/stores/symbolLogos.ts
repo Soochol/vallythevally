@@ -14,7 +14,9 @@ export class SymbolLogoBook {
   private readonly asked = new Set<SymbolCode>();
   private readonly waiting = new Set<SymbolCode>();
   private readonly listeners = new Set<() => void>();
-  private gathering = false;
+  private gatherTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
+  private generation = 0;
 
   constructor(private readonly fetchLogos: (symbols: readonly SymbolCode[]) => Promise<SymbolLogo[]>) {}
 
@@ -31,34 +33,57 @@ export class SymbolLogoBook {
     if (!isStockCode(code) || this.asked.has(code)) return;
     this.asked.add(code);
     this.waiting.add(code);
-    if (this.gathering) return;
-    this.gathering = true;
-    setTimeout(() => this.sendGathered(), GATHER_MS);
+    if (this.gatherTimer !== null) return;
+    this.gatherTimer = setTimeout(() => {
+      this.gatherTimer = null;
+      this.sendGathered();
+    }, GATHER_MS);
+  }
+
+  clear(): void {
+    this.generation += 1;
+    if (this.gatherTimer !== null) {
+      clearTimeout(this.gatherTimer);
+      this.gatherTimer = null;
+    }
+    for (const timer of this.retryTimers) clearTimeout(timer);
+    this.retryTimers.clear();
+    this.images.clear();
+    this.asked.clear();
+    this.waiting.clear();
   }
 
   private sendGathered(): void {
-    this.gathering = false;
     const symbols = [...this.waiting];
     this.waiting.clear();
-    for (let start = 0; start < symbols.length; start += LOGOS_MAX_SYMBOLS) void this.load(symbols.slice(start, start + LOGOS_MAX_SYMBOLS), 0);
+    const generation = this.generation;
+    for (let start = 0; start < symbols.length; start += LOGOS_MAX_SYMBOLS) void this.load(symbols.slice(start, start + LOGOS_MAX_SYMBOLS), 0, generation);
   }
 
-  private async load(symbols: readonly SymbolCode[], failures: number): Promise<void> {
+  private async load(symbols: readonly SymbolCode[], failures: number, generation: number): Promise<void> {
     let logos: SymbolLogo[];
     try {
       logos = await this.fetchLogos(symbols);
     } catch {
+      if (generation !== this.generation) return;
       const delay = LOGO_RETRY_DELAYS_MS[failures];
-      if (delay !== undefined) setTimeout(() => void this.load(symbols, failures + 1), delay);
+      if (delay !== undefined) {
+        const timer: ReturnType<typeof setTimeout> = setTimeout(() => {
+          this.retryTimers.delete(timer);
+          void this.load(symbols, failures + 1, generation);
+        }, delay);
+        this.retryTimers.add(timer);
+      }
       return;
     }
+    if (generation !== this.generation) return;
     if (logos.length === 0) return;
     for (const { symbol, svg } of logos) this.images.set(symbol, imageAddress(svg));
     this.listeners.forEach((listener) => listener());
   }
 }
 
-const symbolLogos = new SymbolLogoBook(fetchSymbolLogos);
+export const symbolLogos = new SymbolLogoBook(fetchSymbolLogos);
 
 export function useSymbolLogo(code: SymbolCode): string | null {
   useEffect(() => symbolLogos.want(code), [code]);

@@ -50,20 +50,47 @@ function targetAt(geometry: LadderGeometry, origin: Box | null, start: Point, { 
   return origin && boxContains(grown(origin, ORIGIN_HALO_PX), x, y) ? { kind: "origin" } : { kind: "outside" };
 }
 
+const pendingSwallowCleanups = new Set<() => void>();
+
+export function clearOrderDragSwallows(): void {
+  for (const clean of [...pendingSwallowCleanups]) clean();
+}
+
+function trackSwallowCleanup(teardown: () => void): () => void {
+  const clean = () => {
+    if (!pendingSwallowCleanups.delete(clean)) return;
+    teardown();
+  };
+  pendingSwallowCleanups.add(clean);
+  return clean;
+}
+
 function swallowNextClick(): void {
-  const swallow = (e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); };
+  const swallow = (e: MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    clean();
+  };
+  const timer = setTimeout(() => clean(), 0);
+  const clean = trackSwallowCleanup(() => {
+    clearTimeout(timer);
+    window.removeEventListener("click", swallow, true);
+  });
   window.addEventListener("click", swallow, { capture: true, once: true });
-  setTimeout(() => window.removeEventListener("click", swallow, true), 0);
 }
 
 function swallowReleaseClick(): void {
   const onUp = () => {
-    window.removeEventListener("pointerdown", cancel, true);
+    clean();
     swallowNextClick();
   };
   const cancel = () => {
-    window.removeEventListener("pointerup", onUp);
+    clean();
   };
+  const clean = trackSwallowCleanup(() => {
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointerdown", cancel, true);
+  });
   window.addEventListener("pointerup", onUp, { once: true });
   window.addEventListener("pointerdown", cancel, { capture: true, once: true });
 }
