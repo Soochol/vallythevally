@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { windowId } from "../layout/kinds";
-import { activeListWindow, activeWindowId, clearActiveWindow, onWindowTouch, registerListWindow, resetActiveWindow, touchWindow, touchWindowFromTarget, windowIdFromTarget } from "./activeWindow";
+import { activeListWindow, activeWindowId, clearActiveWindow, onWindowTouch, registerListWindow, resetActiveWindow, setListOwnerPreserver, touchWindow, touchWindowFromTarget, windowIdFromTarget } from "./activeWindow";
 
 class FakeElement extends EventTarget {
   readonly dataset: Record<string, string | undefined>;
@@ -133,4 +133,83 @@ test("마지막으로 누른 창 id를 추적하고 구독자에게 알리며 cl
 
   stopListen();
   stopWatch();
+});
+
+test("보존 조건을 만족하는 창을 눌러도 목록 소유를 유지하고 다른 창이나 조건 해제 시 비운다", () => {
+  const watch = windowId("watchlist");
+  const chartA = windowId("cell-a");
+  const chartA2 = windowId("cell-a2");
+  const chartB = windowId("cell-b");
+  const order = windowId("order");
+  let sameLinkCharts = new Set<string>([chartA, chartA2]);
+  setListOwnerPreserver((owner, touched) => owner === watch && sameLinkCharts.has(touched));
+  const stopWatch = registerListWindow(watch);
+  try {
+    touchWindow(watch);
+    expect(activeListWindow()).toBe(watch);
+
+    touchWindow(chartA);
+    expect(activeWindowId()).toBe(chartA);
+    expect(activeListWindow()).toBe(watch);
+
+    touchWindow(chartA2);
+    expect(activeWindowId()).toBe(chartA2);
+    expect(activeListWindow()).toBe(watch);
+
+    sameLinkCharts = new Set<string>([chartA2]);
+    touchWindow(chartA);
+    expect(activeListWindow()).toBeNull();
+
+    touchWindow(watch);
+    sameLinkCharts = new Set<string>([chartA]);
+    touchWindow(chartA);
+    expect(activeListWindow()).toBe(watch);
+    sameLinkCharts = new Set<string>();
+    expect(activeListWindow()).toBeNull();
+
+    sameLinkCharts = new Set<string>([chartA]);
+    touchWindow(watch);
+    touchWindow(chartB);
+    expect(activeListWindow()).toBeNull();
+    touchWindow(chartA);
+    expect(activeListWindow()).toBeNull();
+
+    touchWindow(watch);
+    touchWindow(order);
+    expect(activeListWindow()).toBeNull();
+  } finally {
+    stopWatch();
+    setListOwnerPreserver(() => false);
+  }
+});
+
+test("아무 창도 누르지 않았을 때만 fallback 목록 창이 기본 소유자이고 비활성 탭은 등록 시 승격된다", () => {
+  const screener = windowId("screener");
+  const screener2 = windowId("screener-2");
+  const watch = windowId("watchlist");
+  const order = windowId("order");
+  const stopWatch = registerListWindow(watch);
+  const stopScreener = registerListWindow(screener, { fallback: true });
+  const stopScreener2 = registerListWindow(screener2, { fallback: true });
+
+  expect(activeListWindow()).toBe(screener);
+
+  touchWindow(order);
+  expect(activeListWindow()).toBeNull();
+
+  clearActiveWindow();
+  expect(activeListWindow()).toBe(screener);
+
+  touchWindow(screener2);
+  expect(activeListWindow()).toBe(screener2);
+
+  stopWatch();
+  touchWindow(watch);
+  expect(activeListWindow()).toBeNull();
+  const stopWatchAgain = registerListWindow(watch);
+  expect(activeListWindow()).toBe(watch);
+
+  stopWatchAgain();
+  stopScreener();
+  stopScreener2();
 });

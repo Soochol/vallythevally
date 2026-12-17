@@ -48,12 +48,14 @@ export function createWatchGroupWithSymbol(listId: string, groupName: string, co
   return true;
 }
 
-export function removeSymbolFromWatchlist(listId: string, code: SymbolCode, symbolName: string) {
+export function removeSymbolFromWatchlist(listId: string, code: SymbolCode, symbolName: string): boolean {
   const store = useWatchlistStore.getState();
   const list = store.lists.find((l) => l.id === listId);
-  if (!list) return;
+  if (!list) return false;
   const undo = removalUndo(store.removeFromListWithUndo(listId, code));
-  if (undo) useSelectionStore.getState().showToast(`관심종목에서 뺐습니다: ${symbolName}`, undo);
+  if (!undo) return false;
+  useSelectionStore.getState().showToast(`관심종목에서 뺐습니다: ${symbolName}`, undo);
+  return true;
 }
 
 export function applyWatchPackToList(listId: string, pack: WatchPack) {

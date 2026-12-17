@@ -20,7 +20,7 @@ import {
   showsUpdateBand,
 } from "../../lib/screener";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { activeListWindow } from "../../stores/activeWindow";
+import { activeListWindow, registerListWindow, touchWindow } from "../../stores/activeWindow";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { screenKey, shownResult, useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -29,6 +29,7 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { CHANGED, ChangedBadge } from "./ChangedBadge";
 import { dropPendingOpen, type MinuteOpenSync, openResult, pendingResultCode } from "./resultActions";
 import { type ResultTableDiff, useResultDiff } from "./resultDiff";
@@ -288,8 +289,13 @@ export function ScreenerPanel({
     else openDialog(id);
   };
   const createScreen = desktop ? createInPanel : () => createInDialog(screenEditing, id);
+  const windowVisible = useWindowVisible();
+  useEffect(() => {
+    if (id === null || !windowVisible || surface !== undefined) return;
+    return registerListWindow(id, { fallback: true });
+  }, [id, windowVisible, surface]);
   useMountedWindow(id);
-  useResultKeys({ rows: filteredRows, active, onSelect: selectByKey, onRun: runNow }, () => ownsKeys(id));
+  useResultKeys({ rows: filteredRows, active, onSelect: selectByKey, onRun: runNow }, () => ownsKeys(id), id, panel);
   useEffect(() => dropPendingOpen, []);
   const copyMode = status?.writer !== undefined;
   const band = status !== undefined && !copyMode && showsUpdateBand(status);
@@ -300,7 +306,7 @@ export function ScreenerPanel({
     screenEditing.edit((draft) => setMinuteBars(draft, mode));
   }, [screenEditing]);
   return (
-    <aside ref={panel} aria-label="스크리너" data-chart-control className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; }}>
+    <aside ref={panel} aria-label="스크리너" data-chart-control className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; if (id !== null) touchWindow(id); }}>
       {offline && status?.lastDay && <p className="flex-none border-b border-line-subtle px-3 py-1 text-xs text-text-2">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
@@ -362,33 +368,38 @@ interface ResultKeys {
   active: SymbolCode | null;
   onSelect(code: SymbolCode): void;
   onRun(): void;
+  ownerId?: WindowId | null;
+  ownsRun?: boolean;
 }
 
 export type ScreenerKeyEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing" | "defaultPrevented" | "target" | "preventDefault">;
 
-export function handleResultKey(event: ScreenerKeyEvent, { rows, active, onSelect, onRun }: ResultKeys) {
+export function handleResultKey(event: ScreenerKeyEvent, { rows, active, onSelect, onRun, ownerId, ownsRun }: ResultKeys) {
   if (useSelectionStore.getState().dialog || ownsChartKeyboard(event) || isTypingTarget(event.target)) return;
   const action = resultKeyAction(event);
   if (!action) return;
   if (action.kind === "run") {
+    if (ownsRun === false) return;
     event.preventDefault();
     onRun();
     return;
   }
-  if (activeListWindow() !== null) return;
+  const owner = activeListWindow();
+  if (ownerId != null ? owner !== ownerId : owner !== null) return;
   const code = nextResult(rows, pendingResultCode() ?? active, action.step);
   if (rows.length) event.preventDefault();
   if (code) onSelect(code);
 }
 
-function useResultKeys({ rows, active, onSelect, onRun }: ResultKeys, owns: () => boolean) {
+function useResultKeys({ rows, active, onSelect, onRun }: ResultKeys, owns: () => boolean, ownerId: WindowId | null, panel: { readonly current: HTMLElement | null }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (owns()) handleResultKey(event, { rows, active, onSelect, onRun });
+      if (panel.current?.closest("[inert]") != null) return;
+      handleResultKey(event, { rows, active, onSelect, onRun, ownerId, ownsRun: owns() });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rows, active, onSelect, onRun]);
+  }, [rows, active, onSelect, onRun, ownerId, panel]);
 }
 
 interface HeaderProps {

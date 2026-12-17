@@ -441,8 +441,8 @@ test("반복 방향키 대기 중 검색 대화상자·메뉴·다른 창 전환
     return () => menu.remove();
   }, "timer");
 
-  runBlockedCase(({ cell }) => {
-    touchWindow(cell);
+  runBlockedCase(() => {
+    touchWindow(windowId("order"));
     return () => {};
   }, "timer");
 

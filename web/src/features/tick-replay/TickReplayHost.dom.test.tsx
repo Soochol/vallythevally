@@ -457,6 +457,21 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
       expect(fireEvent.keyDown(tickBar, { key: "ArrowUp" })).toBe(true);
       expect(prefsOf(key).timeSpeed).toBe(1);
       expect(fake.setMode).not.toHaveBeenCalled();
+
+      touchWindow(watchId);
+      useLayoutStore.setState((state) => ({
+        ...state,
+        layout: {
+          ...state.layout,
+          windows: state.layout.windows.map((w) => (w.id === chart.id || w.id === watchId ? { ...w, link: "a" as const } : w))
+            .concat(state.layout.windows.some((w) => w.id === watchId) ? [] : [{ id: watchId, kind: "watchlist", link: "a" }]),
+        },
+      }));
+      touchWindow(chart.id);
+      expect(fireEvent.keyDown(tickBar, { key: "ArrowUp" })).toBe(false);
+      expect(prefsOf(key).timeSpeed).toBeGreaterThan(1);
+      useReplayStore.getState().stepPlaybackSpeed(key, -1);
+      fake.setMode.mockClear();
       resetActiveWindow();
 
       for (const id of [
