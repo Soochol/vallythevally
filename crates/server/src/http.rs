@@ -518,7 +518,11 @@ pub fn search_filter(q: &HashMap<String, String>) -> Result<SearchFilter, ApiFai
 }
 
 pub fn search_in(dir: &crate::symbols::Directory, query: &str, filter: SearchFilter) -> Vec<api::SymbolInfo> {
-    dir.search(query, filter).iter().map(api::SymbolInfo::from).collect()
+    dir.search(query, filter).iter().map(|info| listed_info(dir, info)).collect()
+}
+
+fn listed_info(dir: &crate::symbols::Directory, info: &domain::SymbolInfo) -> api::SymbolInfo {
+    api::SymbolInfo { margin_rate: dir.margin_rate(info.symbol), ..api::SymbolInfo::from(info) }
 }
 
 pub fn parse_symbol(code: &str) -> Result<Symbol, ApiFailure> {
@@ -526,7 +530,7 @@ pub fn parse_symbol(code: &str) -> Result<Symbol, ApiFailure> {
 }
 
 pub fn symbol_in(dir: &crate::symbols::Directory, symbol: Symbol, code: &str) -> Result<api::SymbolInfo, ApiFailure> {
-    let mut info = dir.get(symbol).map(api::SymbolInfo::from).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))?;
+    let mut info = dir.get(symbol).map(|info| listed_info(dir, info)).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))?;
     if let Symbol::Stock(stock) = symbol
         && dir.screener_listing().iter().any(|item| item.code == stock && item.excludable_as.contains(&api::ExcludeKind::TradingHalted))
     {

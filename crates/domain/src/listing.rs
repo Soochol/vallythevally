@@ -9,6 +9,7 @@ pub struct ListingRow {
     pub nxt_enable: String,
     pub reg_day: String,
     pub audit_info: String,
+    pub state: String,
     pub list_count: String,
 }
 
@@ -58,6 +59,11 @@ impl ListingRow {
 
     pub fn is_trading_halted(&self) -> bool {
         self.audit_statuses().any(|(_, status)| status == AuditStatus::TradingHalted)
+    }
+
+    pub fn margin_rate(&self) -> Option<u8> {
+        let percent = self.state.split('|').find_map(|label| label.trim().strip_prefix("증거금")?.strip_suffix('%'))?;
+        percent.trim().parse().ok().filter(|rate| (1..=100).contains(rate))
     }
 }
 
@@ -189,6 +195,13 @@ mod tests {
             statuses,
             [("투자주의", AuditStatus::InvestmentCaution), ("단기과열", AuditStatus::ShortTermOverheated), ("신종상태", AuditStatus::Unknown), ("", AuditStatus::Normal)],
         );
+    }
+
+    #[test]
+    fn the_margin_rate_is_read_from_the_state_label_and_unknown_when_absent_or_malformed() {
+        let rate = |state: &str| ListingRow { state: state.into(), ..row("005930", "0") }.margin_rate();
+        assert_eq!([rate("증거금40%|담보대출|신용가능"), rate("증거금100%"), rate("담보대출 | 증거금20%")], [Some(40), Some(100), Some(20)]);
+        assert_eq!([rate(""), rate("담보대출|신용가능"), rate("증거금%"), rate("증거금40"), rate("증거금0%"), rate("증거금101%"), rate("증거금300%")], [None; 7]);
     }
 
     #[test]

@@ -207,6 +207,7 @@ export function setupOrderEnv(opts: {
   funding?: OrderFunding;
   fundingStore?: FundingStore;
   orderable?: Partial<TradingOrderable>;
+  marginRate?: number;
   creditOrderable?: Partial<TradingCreditOrderable>;
   forensics?: ExecutionForensics | null;
   nxtEnabled?: boolean;
@@ -313,7 +314,7 @@ export function setupOrderEnv(opts: {
       return { body: summary };
     }
     if (pathname === `/api/symbols/${CODE}`) {
-      return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: opts.nxtEnabled ?? true } };
+      return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: opts.nxtEnabled ?? true, ...(opts.marginRate === undefined ? {} : { marginRate: opts.marginRate }) } };
     }
     if (pathname === `/api/symbols/${CODE}/fundamentals` && opts.priceLimits) {
       return {
@@ -422,7 +423,7 @@ export function setupOrderEnv(opts: {
           unpaid: 0,
           stockRate: 100,
           accountRate,
-          appliedRate: 100,
+          appliedRate: accountRate ?? 100,
           ...state.orderable,
         };
       },

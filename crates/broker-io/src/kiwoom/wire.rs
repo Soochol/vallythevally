@@ -136,6 +136,7 @@ struct WireListRow {
     nxt_enable: String,
     reg_day: String,
     audit_info: String,
+    state: String,
     list_count: String,
 }
 
@@ -149,6 +150,7 @@ impl From<WireListRow> for ListingRow {
             nxt_enable: row.nxt_enable,
             reg_day: row.reg_day,
             audit_info: row.audit_info,
+            state: row.state,
             list_count: row.list_count,
         }
     }
@@ -2494,7 +2496,7 @@ mod tests {
 
     #[test]
     fn a_list_row_keeps_every_field_of_the_json_row() {
-        let body = r#"{"list":[{"code":"12345K","name":"가나스팩","marketCode":"10","companyClassName":"스팩","nxtEnable":"Y","regDay":"20240102","auditInfo":"관리종목|거래정지","listCount":"0000000000001234"}]}"#;
+        let body = r#"{"list":[{"code":"12345K","name":"가나스팩","marketCode":"10","companyClassName":"스팩","nxtEnable":"Y","regDay":"20240102","auditInfo":"관리종목|거래정지","state":"증거금100%","listCount":"0000000000001234"}]}"#;
         let response: StockListResponse = serde_json::from_str(body).unwrap();
         let want = ListingRow {
             code: "12345K".into(),
@@ -2504,6 +2506,7 @@ mod tests {
             nxt_enable: "Y".into(),
             reg_day: "20240102".into(),
             audit_info: "관리종목|거래정지".into(),
+            state: "증거금100%".into(),
             list_count: "0000000000001234".into(),
         };
         assert_eq!(response.list, [want]);

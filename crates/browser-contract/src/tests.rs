@@ -40,7 +40,7 @@ fn error_and_symbol_json_shape() {
         serde_json::to_value(&err).unwrap(),
         json!({"error": {"code": "kiwoom_unavailable", "message": "m", "reason": "rate_limited", "retryAt": 1_794_182_430, "manualActionRequired": false}})
     );
-    let info = SymbolInfo { code: SymbolCode("005935".into()), name: "삼성전자우".into(), kind: SymbolKind::Preferred, market: Market::Kospi, nxt_enabled: false, trading_halted: None };
+    let info = SymbolInfo { code: SymbolCode("005935".into()), name: "삼성전자우".into(), kind: SymbolKind::Preferred, market: Market::Kospi, nxt_enabled: false, trading_halted: None, margin_rate: None };
     assert_eq!(
         serde_json::to_value(&info).unwrap(),
         json!({"code": "005935", "name": "삼성전자우", "kind": "preferred", "market": "kospi", "nxtEnabled": false})

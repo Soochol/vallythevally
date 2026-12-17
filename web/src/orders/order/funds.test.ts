@@ -16,24 +16,35 @@ const creditData: TradingCreditOrderable = {
 
 const readyCredit: CreditFundsState = { kind: "ready", data: creditData };
 
-test("자금 화면 자료는 현금·신용 두 카드와 미수 없는 금액, 증거금률을 만들고 미수금이 0이면 비운다", () => {
+test("자금 화면 자료는 현금·신용 두 카드와 미수 없는 금액을 만들고 미수금이 0이면 비운다", () => {
   expect(fundsView(orderable, readyCredit)).toEqual({
     basis: "70,000원 기준",
     cards: [
-      { key: "cash", funding: "cash", name: "현금", tag: "미수 포함", amount: "3,000,000원", quantity: "42주", zero: false, disabled: false },
-      { key: "credit", funding: "credit", name: "신용", tag: "보증금 45%", amount: "5,000,000원", quantity: "71주", zero: false, disabled: false },
+      { key: "cash", funding: "cash", name: "현금", tag: "미수 가능 · 계좌 40%", amount: "3,000,000원", disabled: false },
+      { key: "credit", funding: "credit", name: "신용", tag: "보증금 45%", amount: "5,000,000원", disabled: false },
     ],
     noMarginAmount: "1,000,000원",
     creditFailureReason: null,
     unpaid: null,
-    rates: { applied: "30%", detail: "종목 30 · 계좌 40" },
   });
 });
 
-test("증거금률 100%거나 미수 한도가 없으면 현금 카드는 미수 없음으로 보이고 미수 없는 금액 행을 숨긴다", () => {
-  const locked = fundsView({ ...orderable, amount: 1_000_000, quantity: 14, accountRate: 100 }, readyCredit);
-  expect(locked.cards[0]).toMatchObject({ tag: "미수 없음", amount: "1,000,000원", quantity: "14주" });
-  expect(locked.noMarginAmount).toBeNull();
+test("현금 카드는 미수를 쓸 수 있는지와 막은 쪽을 적고, 쓸 수 있을 때만 미수 없는 금액 행을 보인다", () => {
+  const kis: TradingOrderable = { ...orderable, stockRate: null, accountRate: null, appliedRate: null };
+  const cases: readonly (readonly [TradingOrderable, string, string | null])[] = [
+    [{ ...orderable, accountRate: 100, appliedRate: 100 }, "미수 불가 · 계좌 100%", null],
+    [{ ...orderable, stockRate: 100, appliedRate: 100 }, "이 종목 미수 불가", null],
+    [{ ...orderable, appliedRate: null, marginAmount: null, marginQuantity: null }, "미수 확인 불가", null],
+    [kis, "미수 가능", "1,000,000원"],
+    [{ ...kis, marginAmount: kis.cashAmount, marginQuantity: kis.cashQuantity }, "미수 확인 불가", null],
+  ];
+  for (const [input, tag, noMarginAmount] of cases) {
+    const view = fundsView(input, readyCredit);
+    expect([view.cards[0].tag, view.noMarginAmount]).toEqual([tag, noMarginAmount]);
+  }
+});
+
+test("미수 한도는 계좌 증거금률이 100%이거나 한도를 모르면 쓰지 않는다", () => {
   expect(cashIncludesMargin({ marginAmount: 3_000_000, marginQuantity: 42, accountRate: 100 })).toBe(false);
   expect(cashIncludesMargin({ marginAmount: null, marginQuantity: 42, accountRate: 40 })).toBe(false);
   expect(cashIncludesMargin({ marginAmount: 3_000_000, marginQuantity: null, accountRate: 40 })).toBe(false);
@@ -42,7 +53,7 @@ test("증거금률 100%거나 미수 한도가 없으면 현금 카드는 미수
 
 test("신용 상태별 카드 모양을 확인 중·사용 불가 원인·불가 종목·융자(보증금률 없음)로 만든다", () => {
   const loading = fundsView(orderable, { kind: "loading" });
-  expect(loading.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag: "확인 중", amount: "-", quantity: null, zero: false, disabled: true });
+  expect(loading.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag: "확인 중", amount: "-", disabled: true });
   expect(loading.creditFailureReason).toBeNull();
 
   for (const [cause, tag, shownReason] of [
@@ -51,26 +62,21 @@ test("신용 상태별 카드 모양을 확인 중·사용 불가 원인·불가
     ["query_failed", "조회 실패", "사유"],
   ] as const) {
     const unavailable = fundsView(orderable, { kind: "unavailable", cause, reason: "사유" });
-    expect(unavailable.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag, amount: "-", quantity: null, zero: false, disabled: true });
+    expect(unavailable.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag, amount: "-", disabled: true });
     expect(unavailable.creditFailureReason).toBe(shownReason);
   }
 
   const ineligible = fundsView(orderable, { kind: "ready", data: { ...creditData, eligible: false, amount: 0, quantity: 0, reason: "신용 불가 종목" } });
-  expect(ineligible.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag: "불가 종목", amount: "0원", quantity: "0주", zero: true, disabled: false });
+  expect(ineligible.cards[1]).toEqual({ key: "credit", funding: "credit", name: "신용", tag: "불가 종목", amount: "0원", disabled: false });
   expect(ineligible.creditFailureReason).toBeNull();
 
   const noDepositRate = fundsView(orderable, { kind: "ready", data: { ...creditData, depositRate: null } });
-  expect(noDepositRate.cards[1]).toMatchObject({ tag: "융자", amount: "5,000,000원", quantity: "71주", disabled: false });
+  expect(noDepositRate.cards[1]).toMatchObject({ tag: "융자", amount: "5,000,000원", disabled: false });
 });
 
-test("미수금은 0보다 클 때만 보이고 증거금률은 모두 모르면 비우며 일부만 모르면 -로 채운다", () => {
-  const hidden = fundsView({ ...orderable, stockRate: null, accountRate: null, appliedRate: null, unpaid: 0 }, readyCredit);
-  expect(hidden.rates).toBeNull();
-  expect(hidden.unpaid).toBeNull();
-
-  const partial = fundsView({ ...orderable, stockRate: null, accountRate: 40, appliedRate: null, unpaid: 120_000 }, readyCredit);
-  expect(partial.rates).toEqual({ applied: "-", detail: "종목 - · 계좌 40" });
-  expect(partial.unpaid).toBe("120,000원");
+test("미수금은 0보다 클 때만 보인다", () => {
+  expect(fundsView({ ...orderable, unpaid: 0 }, readyCredit).unpaid).toBeNull();
+  expect(fundsView({ ...orderable, unpaid: 120_000 }, readyCredit).unpaid).toBe("120,000원");
 });
 
 test("기준 가격 문구와 매수 가능 칸 이름을 만든다", () => {

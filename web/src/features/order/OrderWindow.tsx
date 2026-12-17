@@ -351,6 +351,7 @@ function OrderBody({
         symbolCode={code}
         symbolName={symbolInfo?.name ?? null}
         nxtTraded={symbolInfo?.nxtEnabled === true}
+        marginRate={symbolInfo?.marginRate}
         choice={choice}
         onPick={onPickAccount}
         maskAccount={settings.maskAccount}

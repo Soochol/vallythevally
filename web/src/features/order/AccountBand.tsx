@@ -12,6 +12,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { formatQuantity } from "../market-window/format";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
+import { MarginRateTag } from "../market-window/MarginRateTag";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { ColHead } from "../ui/ColHead";
@@ -39,6 +40,7 @@ interface Props {
   readonly symbolCode: SymbolCode;
   readonly symbolName: string | null;
   readonly nxtTraded: boolean;
+  readonly marginRate?: number;
   readonly choice: OrderAccountChoice;
   readonly onPick: (accountRef: string) => void;
   readonly maskAccount: boolean;
@@ -141,6 +143,7 @@ export const AccountBand = memo(function AccountBand({
   symbolCode,
   symbolName,
   nxtTraded,
+  marginRate,
   choice,
   onPick,
   maskAccount,
@@ -210,6 +213,7 @@ export const AccountBand = memo(function AccountBand({
         <span className="od-head-inline" data-testid="order-symbol-head">
           <InlineSymbolInput windowId={windowId} code={symbolCode} name={symbolName} className="mw-head-name" testId="order-symbol-name" />
           {nxtTraded && <span className="win-tag mw-head-nxt" data-testid="order-symbol-nxt">NXT</span>}
+          <MarginRateTag rate={marginRate} testId="order-symbol-margin" />
         </span>
         {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의투자</span>}
       </WindowToolbar>

@@ -26,11 +26,16 @@ pub struct Directory {
     by_symbol: HashMap<Symbol, usize>,
     stock_count: usize,
     screener_listing: Vec<ScreenerListing>,
+    margin_rates: HashMap<Symbol, u8>,
 }
 
 impl Directory {
     pub fn with_screener_listing(self, screener_listing: Vec<ScreenerListing>) -> Directory {
         Directory { screener_listing, ..self }
+    }
+
+    pub fn with_margin_rates(self, margin_rates: HashMap<Symbol, u8>) -> Directory {
+        Directory { margin_rates, ..self }
     }
 
     pub fn build(stocks: Vec<SymbolInfo>) -> Directory {
@@ -39,7 +44,7 @@ impl Directory {
             SymbolInfo { symbol: Symbol::Index(IndexCode::KOSDAQ), name: "코스닥".into(), kind: SymbolKind::Index, market: Market::Kosdaq, nxt_enabled: false },
             SymbolInfo { symbol: Symbol::Index(IndexCode::KOSPI200), name: "코스피200".into(), kind: SymbolKind::Index, market: Market::Kospi, nxt_enabled: false },
         ];
-        let mut dir = Directory { entries: Vec::new(), by_symbol: HashMap::new(), stock_count: 0, screener_listing: Vec::new() };
+        let mut dir = Directory { entries: Vec::new(), by_symbol: HashMap::new(), stock_count: 0, screener_listing: Vec::new(), margin_rates: HashMap::new() };
         for info in fixed.into_iter().chain(stocks) {
             if dir.by_symbol.contains_key(&info.symbol) {
                 continue;
@@ -82,6 +87,10 @@ impl Directory {
         &self.screener_listing
     }
 
+    pub fn margin_rate(&self, symbol: Symbol) -> Option<u8> {
+        self.margin_rates.get(&symbol).copied()
+    }
+
     pub fn search(&self, query: &str, filter: SearchFilter) -> Vec<SymbolInfo> {
         let q = normalize(query);
         if q.is_empty() {
@@ -99,11 +108,13 @@ impl Directory {
 pub fn directory_of(rows: &[ListingRow]) -> Directory {
     let mut stocks = Vec::new();
     let mut screener_listing = Vec::new();
+    let mut margin_rates = HashMap::new();
     let mut unknown = Vec::new();
     for row in rows {
         match classify(row) {
             Listing::Include(info) => {
                 screener_listing.extend(crate::kiwoom::wire::screener_listing(row, &info));
+                margin_rates.extend(row.margin_rate().map(|rate| (info.symbol, rate)));
                 stocks.push(info);
             }
             Listing::Unknown(why) => unknown.push(why),
@@ -112,7 +123,7 @@ pub fn directory_of(rows: &[ListingRow]) -> Directory {
     if !unknown.is_empty() {
         tracing::warn!(count = unknown.len(), first = %unknown[0], "종목 목록에 표에 없는 행이 있어 넣지 않았습니다");
     }
-    Directory::build(stocks).with_screener_listing(screener_listing)
+    Directory::build(stocks).with_screener_listing(screener_listing).with_margin_rates(margin_rates)
 }
 
 fn rank(e: &Entry, q: &str, initials: bool) -> Option<u8> {

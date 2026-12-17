@@ -99,7 +99,7 @@ test("현금·신용 전환은 즉시 바뀌며 보유 요약·한도·보유 �
   expect(screen.getByTestId("funds-deposit-today").textContent).toContain("520,000,000원");
   expect(env.fundsCalls()).toBe(1);
   expect(screen.getByTestId("funds-no-margin").textContent).toContain("500,000,000원");
-  expect(panel.textContent).toContain("적용 100%");
+  expect(within(panel).getByTestId("funds-cash").textContent).toBe("현금미수 가능 · 계좌 40%1,500,000,000원");
   expect(screen.getByTestId("funds-unpaid")).toBeTruthy();
 
   fireEvent.click(screen.getByTestId("funds-credit"));
@@ -123,7 +123,7 @@ test("현금·신용 전환은 즉시 바뀌며 보유 요약·한도·보유 �
   expect(lockedBuyable.textContent).toContain("400,000,000원");
   fireEvent.click(lockedBuyable);
   const lockedPanel = await screen.findByTestId("funds-panel");
-  expect(within(lockedPanel).getByTestId("funds-cash").textContent).toContain("미수 없음");
+  expect(within(lockedPanel).getByTestId("funds-cash").textContent).toContain("미수 불가 · 계좌 100%");
   expect(within(lockedPanel).queryByTestId("funds-no-margin")).toBeNull();
   lockedView.client.clear();
   lockedView.unmount();

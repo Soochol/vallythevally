@@ -115,6 +115,7 @@ fn write_shared_symbols(shared_dir: &Path, obs: KstDate) {
             nxt_enable: "N".into(),
             reg_day: "19750611".into(),
             audit_info: "정상".into(),
+            state: String::new(),
             list_count: "5969782".into(),
         }],
     };

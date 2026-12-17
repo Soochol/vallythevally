@@ -256,6 +256,7 @@ test("계좌 자금은 매수 가능 두 줄, 예수금 세 칸, 계좌 순서�
   await openScene(page, scenario);
   await page.getByTestId("summary-buyable").click();
   const funds = page.getByTestId("funds-panel");
+  await expect(funds.getByTestId("funds-evaluation")).toBeVisible();
   const labels = await labelsOf(funds);
   expect(labels[0]).toMatch(/^매수 가능 · /);
   expect(labels.slice(1, 3)).toEqual(["예수금", "계좌"]);
@@ -275,9 +276,8 @@ test("계좌 자금은 매수 가능 두 줄, 예수금 세 칸, 계좌 순서�
   await expect(grid).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(grid).toHaveCSS("padding-top", "0px");
   const account = await funds.locator(".od-funds-facts").last().locator("dt").allTextContents();
-  const order = ["증거금률", "출금 가능", "추정 자산", "주식 평가금액", "평가손익"];
+  const order = ["출금 가능", "추정 자산", "주식 평가금액", "평가손익"];
   expect(account).toEqual(order.filter((name) => account.includes(name)));
-  expect(account[0]).toBe("증거금률");
   await expect(frameAside(funds)).toContainText("****");
 });
 
@@ -380,4 +380,46 @@ test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 �
   await expect(side).toHaveCSS("color", await tokenColor(page, "--up"));
   await expect(dialog.getByRole("checkbox")).toHaveCount(1);
   await expect(dialog.getByRole("button", { name: "매수 주문 보내기" })).toBeDisabled();
+});
+
+const widthOf = (box: { readonly left: number; readonly right: number }): number => box.right - box.left;
+
+async function setHostWidth(window: Locator, width: number): Promise<void> {
+  await window.evaluate((el, px) => {
+    const host = el.closest<HTMLElement>(".dock-window-host")!;
+    host.style.flex = "none";
+    host.style.width = `${px}px`;
+  }, width);
+  await expect.poll(async () => Math.abs(widthOf(await rectsOf(window)) - width)).toBeLessThanOrEqual(4);
+}
+
+test("종목 증거금률 뱃지는 두 창의 NXT 뱃지 뒤에 같은 높이로 붙고 좁으면 숨는다", async ({ page, scenario }) => {
+  scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true, marginRate: 40 } });
+  await openScene(page, scenario, { book: true });
+  for (const { window, prefix } of [{ window: page.getByTestId("book-window"), prefix: "market-symbol" }, { window: win(page), prefix: "order-symbol" }]) {
+    const badge = window.getByTestId(`${prefix}-margin`);
+    await setHostWidth(window, 330);
+    await expect(badge).toHaveText("증 40%");
+    await expect(badge).toHaveAttribute("title", "종목 증거금률 40%");
+    const [margin, nxt] = await Promise.all([rectsOf(badge), rectsOf(window.getByTestId(`${prefix}-nxt`))]);
+    expect(margin.left, prefix).toBeGreaterThanOrEqual(nxt.right);
+    expect([margin.top, margin.bottom], prefix).toEqual([nxt.top, nxt.bottom]);
+    await setHostWidth(window, 285);
+    await expect(badge).toBeHidden();
+    await expect(window.getByTestId(`${prefix}-name`)).toBeVisible();
+  }
+});
+
+test("금액 단추는 창을 넓혀도 글자 폭만큼만 차지하고 서로 붙어 있다", async ({ page, scenario }) => {
+  await openScene(page, scenario);
+  const presets = page.getByTestId("order-quantity-row").locator(".od-preset");
+  const widths: number[][] = [];
+  for (const width of [440, 600]) {
+    await setHostWidth(win(page), width);
+    const boxes = await Promise.all((await presets.all()).map(rectsOf));
+    expect(boxes).toHaveLength(4);
+    for (const [index, box] of boxes.slice(1).entries()) expect(box.left - boxes[index]!.right, `${width}px`).toBeCloseTo(4, 0);
+    widths.push(boxes.map((box) => Math.round(widthOf(box))));
+  }
+  expect(widths[1]).toEqual(widths[0]);
 });

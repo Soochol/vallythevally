@@ -541,7 +541,7 @@ mod tests {
 
     fn write_symbols(shared_dir: &Path) {
         use shared_data::{DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
-        let row = ListedRow { code: "005930".into(), name: "삼성전자".into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() };
+        let row = ListedRow { code: "005930".into(), name: "삼성전자".into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), state: String::new(), list_count: "1000".into() };
         let day = domain::KstDate::new(2026, 11, 9).unwrap();
         let header = Header::new(DataKind::Symbols, day, 1_794_000_000, 1_794_000_000, vec![SourceKey { key_name: "query-pool".into(), broker: Broker::Kiwoom }]);
         write_snapshot_at(data_path(shared_dir, DataKind::Symbols, "20261109", "json"), header, SymbolsBody { rows: vec![row] }).unwrap();

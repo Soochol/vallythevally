@@ -3,7 +3,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingCreditOrderable } from "../../api/generated/TradingCreditOrderable";
 import type { TradingFunds } from "../../api/generated/TradingFunds";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import { formatPrice, formatShares, formatWon } from "../../lib/format";
+import { formatPrice, formatWon } from "../../lib/format";
 
 export const FUNDING_LABEL: Readonly<Record<OrderFunding, string>> = { cash: "현금", credit: "신용" };
 
@@ -37,14 +37,7 @@ export interface FundsCard {
   readonly name: string;
   readonly tag: string;
   readonly amount: string;
-  readonly quantity: string | null;
-  readonly zero: boolean;
   readonly disabled: boolean;
-}
-
-export interface FundsRates {
-  readonly applied: string;
-  readonly detail: string;
 }
 
 export interface FundsView {
@@ -53,23 +46,46 @@ export interface FundsView {
   readonly noMarginAmount: string | null;
   readonly creditFailureReason: string | null;
   readonly unpaid: string | null;
-  readonly rates: FundsRates | null;
 }
 
-const bareRate = (rate: number | null): string => (rate === null ? "-" : String(rate));
+type MarginUse =
+  | { readonly kind: "available"; readonly accountRate: number | null }
+  | { readonly kind: "blocked_by_account"; readonly accountRate: number }
+  | { readonly kind: "blocked_by_stock" }
+  | { readonly kind: "unknown" };
 
-const appliedRateText = (rate: number | null): string => (rate === null ? "-" : `${rate}%`);
+function marginUse(orderable: TradingOrderable): MarginUse {
+  const { accountRate, appliedRate, marginAmount, cashAmount } = orderable;
+  if (accountRate !== null && marginLocked(accountRate)) return { kind: "blocked_by_account", accountRate };
+  if (appliedRate !== null && appliedRate >= 100) return { kind: "blocked_by_stock" };
+  if (!cashIncludesMargin(orderable)) return { kind: "unknown" };
+  if (accountRate !== null || (marginAmount !== null && marginAmount > cashAmount)) return { kind: "available", accountRate };
+  return { kind: "unknown" };
+}
+
+function marginTag(use: MarginUse): string {
+  switch (use.kind) {
+    case "available":
+      return use.accountRate === null ? "미수 가능" : `미수 가능 · 계좌 ${use.accountRate}%`;
+    case "blocked_by_account":
+      return `미수 불가 · 계좌 ${use.accountRate}%`;
+    case "blocked_by_stock":
+      return "이 종목 미수 불가";
+    case "unknown":
+      return "미수 확인 불가";
+  }
+}
 
 function creditCard(credit: CreditFundsState): FundsCard {
   switch (credit.kind) {
     case "loading":
-      return { key: "credit", funding: "credit", name: "신용", tag: "확인 중", amount: "-", quantity: null, zero: false, disabled: true };
+      return { key: "credit", funding: "credit", name: "신용", tag: "확인 중", amount: "-", disabled: true };
     case "unavailable":
-      return { key: "credit", funding: "credit", name: "신용", tag: CREDIT_UNAVAILABLE_TAG[credit.cause], amount: "-", quantity: null, zero: false, disabled: true };
+      return { key: "credit", funding: "credit", name: "신용", tag: CREDIT_UNAVAILABLE_TAG[credit.cause], amount: "-", disabled: true };
     case "ready": {
       const { data } = credit;
       if (!data.eligible) {
-        return { key: "credit", funding: "credit", name: "신용", tag: "불가 종목", amount: formatWon(0), quantity: formatShares(0), zero: true, disabled: false };
+        return { key: "credit", funding: "credit", name: "신용", tag: "불가 종목", amount: formatWon(0), disabled: false };
       }
       return {
         key: "credit",
@@ -77,42 +93,29 @@ function creditCard(credit: CreditFundsState): FundsCard {
         name: "신용",
         tag: data.depositRate !== null ? `보증금 ${data.depositRate}%` : "융자",
         amount: formatWon(data.amount),
-        quantity: formatShares(data.quantity),
-        zero: data.quantity === 0,
         disabled: false,
       };
     }
   }
 }
 
-function fundsRates(orderable: TradingOrderable): FundsRates | null {
-  if (orderable.stockRate === null && orderable.accountRate === null && orderable.appliedRate === null) return null;
-  return {
-    applied: appliedRateText(orderable.appliedRate),
-    detail: `종목 ${bareRate(orderable.stockRate)} · 계좌 ${bareRate(orderable.accountRate)}`,
-  };
-}
-
 export function fundsView(orderable: TradingOrderable, credit: CreditFundsState): FundsView {
-  const includesMargin = cashIncludesMargin(orderable);
+  const use = marginUse(orderable);
   const cash: FundsCard = {
     key: "cash",
     funding: "cash",
     name: "현금",
-    tag: includesMargin ? "미수 포함" : "미수 없음",
+    tag: marginTag(use),
     amount: formatWon(orderable.amount),
-    quantity: formatShares(orderable.quantity),
-    zero: orderable.quantity === 0,
     disabled: false,
   };
   const creditView = creditCard(credit);
   return {
     basis: fundsBasis(orderable),
     cards: [cash, creditView],
-    noMarginAmount: includesMargin ? formatWon(orderable.cashAmount) : null,
+    noMarginAmount: use.kind === "available" ? formatWon(orderable.cashAmount) : null,
     creditFailureReason: credit.kind === "unavailable" && credit.cause === "query_failed" ? credit.reason : null,
     unpaid: orderable.unpaid > 0 ? formatWon(orderable.unpaid) : null,
-    rates: fundsRates(orderable),
   };
 }
 
