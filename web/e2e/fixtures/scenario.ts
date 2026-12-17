@@ -95,8 +95,12 @@ export class UserDocuments {
     return this.layouts.delete(id);
   }
   watchlists(): Watchlists { return clone(this.watchlistValue); }
-  saveWatchlists(value: { lists: readonly WatchlistSeed[]; revision: number }): Watchlists {
-    this.watchlistValue = { revision: value.revision, lists: value.lists.map((l) => ({ ...clone(l), groups: clone(l.groups ?? []) })) };
+  saveWatchlists(value: { lists: readonly WatchlistSeed[]; revision: number; version?: number }): Watchlists {
+    this.watchlistValue = {
+      revision: value.revision,
+      ...(value.version === undefined ? {} : { version: value.version }),
+      lists: value.lists.map((l) => ({ ...clone(l), groups: clone(l.groups ?? []) })),
+    };
     return this.watchlists();
   }
   heatmapThemes(): HeatmapThemes { return clone(this.heatmapThemeValue); }

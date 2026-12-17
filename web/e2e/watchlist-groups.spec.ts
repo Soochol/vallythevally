@@ -20,7 +20,7 @@ const toast = (page: Page) => page.locator(".ui-toast").last();
 const DEFAULT_SYMBOLS = ["005930", "086520", "005935", "000660"];
 
 async function seedRaw(scenario: Scenario, groups: WatchGroup[] = [], symbols = DEFAULT_SYMBOLS) {
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols, groups }] });
+  scenario.documents.saveWatchlists({ revision: 100, version: 3, lists: [{ id: "L", name: "기본", symbols, groups }] });
 }
 
 async function seed(scenario: Scenario, groups?: WatchGroup[]) {
@@ -56,14 +56,14 @@ test("메모가 없으면 한 목록으로 보이고 순서 변경이 저장된�
   await seed(scenario);
   await open(page);
   await expect(panel(page).getByRole("list")).toHaveCount(1);
-  await expect(panel(page).getByRole("list")).toHaveAccessibleName("관심종목");
+  await expect(panel(page).getByRole("list")).toHaveAccessibleName("기본");
   await expect(panel(page).locator("[data-memo]")).toHaveCount(0);
   expect(await codes(page)).toEqual(["005930", "086520", "005935", "000660"]);
   await row(page, "000660").locator("[data-main]").press("Alt+ArrowUp");
   await pollSaved(() => servedGroups(scenario)).toEqual([["", ["005930", "086520", "000660", "005935"]]]);
 });
 
-test("옛 데이터(미분류 종목·여러 목록)로 부팅하면 표시 순서를 보존해 메모로 나눠 저장한다", async ({ scenario, page }) => {
+test("옛 데이터(미분류 종목·여러 목록)로 부팅하면 목록별로 미분류 종목을 묶고 여러 목록은 따로 지킨다", async ({ scenario, page }) => {
   scenario.documents.saveWatchlists({
     revision: 100,
     lists: [
@@ -74,13 +74,15 @@ test("옛 데이터(미분류 종목·여러 목록)로 부팅하면 표시 순�
   await open(page);
   await expect(memo(page, "반도체")).toBeVisible();
   await expect(memo(page, "기타")).toBeVisible();
-  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660", "005930"]);
-  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.groups.map((g) => [g.name, g.symbols]))).toEqual([
-    [["반도체", ["005935"]], ["기타", ["005930", "086520", "000660"]], ["평면", ["005930"]]],
+  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660"]);
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.groups.map((g) => [g.name, g.symbols])])).toEqual([
+    ["기본", [["반도체", ["005935"]], ["기타", ["005930", "086520", "000660"]]]],
+    ["평면", [["", ["005930"]]]],
   ]);
+  await pollSaved(() => scenario.documents.watchlists().version).toBe(3);
   await page.reload();
   await expect(row(page, "086520")).toContainText("에코프로");
-  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660", "005930"]);
+  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660"]);
 });
 
 test("우클릭으로 줄 위에 메모를 넣고 글자와 아이콘을 바꾼다", async ({ scenario, page }) => {

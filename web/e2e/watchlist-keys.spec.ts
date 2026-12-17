@@ -31,7 +31,7 @@ function seed(scenario: Scenario, symbols: string[], groups?: WatchGroup[]) {
     windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "watchlist" || w.kind === "screener" ? { ...w, link: "a" } : w)),
   });
   const resolved = groups ?? [{ id: "g-default", name: "기본", symbols }];
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols, groups: resolved }] });
+  scenario.documents.saveWatchlists({ revision: 100, version: 3, lists: [{ id: "L", name: "기본", symbols, groups: resolved }] });
 }
 
 async function open(page: Page, symbol = "005930") {
@@ -209,7 +209,7 @@ test("고르지 않은 종목 줄에는 구분선이 없고 줄 높이는 그대
 });
 
 test("미연결 관심종목에서는 방향키가 차트 종목을 바꾸지 않고 선택 줄과 초점을 위아래로 옮긴다", async ({ scenario, page }) => {
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: THREE, groups: [] }] });
+  scenario.documents.saveWatchlists({ revision: 100, version: 3, lists: [{ id: "L", name: "기본", symbols: THREE, groups: [] }] });
   await open(page, "005930");
   await pressHead(page, 3);
   await page.keyboard.press("ArrowDown");
@@ -231,7 +231,7 @@ test("미연결 관심종목에서는 방향키가 차트 종목을 바꾸지 �
 });
 
 test("미연결 관심종목에서 방향키를 누르고 있다 떼면 마지막 줄 선택이 유지된다", async ({ scenario, page }) => {
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: FOUR, groups: [] }] });
+  scenario.documents.saveWatchlists({ revision: 100, version: 3, lists: [{ id: "L", name: "기본", symbols: FOUR, groups: [] }] });
   await page.clock.install();
   await open(page, "005930");
   await expect(row(page, "000660")).toContainText("SK하이닉스");
