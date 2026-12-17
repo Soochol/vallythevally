@@ -114,7 +114,7 @@ fn code(text: &str) -> StockCode {
 }
 
 fn stock(text: &str, period: Period) -> SeriesKey {
-    SeriesKey { feed: Feed::Stock(code(text), Venue::Combined), period }
+    SeriesKey::all(Feed::Stock(code(text), Venue::Combined), period)
 }
 
 #[tokio::test(start_paused = true)]

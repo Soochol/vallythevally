@@ -2,13 +2,14 @@ use std::collections::HashMap;
 
 use broker_core::limit::Priority;
 use broker_core::seats::KeyId;
-use domain::{Bucket, ConfirmedBar, Feed, KstDate, KstTime, Ohlcv, Period, SeriesKey, Symbol, TimeOfDay, Volume};
+use domain::{BarSession, Bucket, ConfirmedBar, Feed, KstDate, KstTime, Ohlcv, Period, SeriesKey, Symbol, TimeOfDay, Volume};
 use kiwoom_core::error::Category;
 use kiwoom_core::market::MarketRequest;
 use kiwoom_core::market::bars::{
     ChartRows, DailyChart, DailyChartResponse, IndexDailyChart, IndexDailyChartResponse, IndexMinuteChart, IndexMinuteChartResponse, IndexMonthlyChart, IndexMonthlyChartResponse, IndexWeeklyChart,
-    IndexWeeklyChartResponse, IndexYearlyChart, IndexYearlyChartResponse, MinuteChart, MinuteChartResponse, MonthlyChart, MonthlyChartResponse, PeriodBar, WeeklyChart, WeeklyChartResponse,
-    YearlyChart, YearlyChartResponse, parse_chart,
+    IndexWeeklyChartResponse, IndexYearlyChart, IndexYearlyChartResponse, MinuteChart, MinuteChartResponse, MonthlyChart, MonthlyChartResponse, PeriodBar, RegularDailyChart,
+    RegularDailyChartResponse, RegularMinuteChart, RegularMinuteChartResponse, RegularMonthlyChart, RegularMonthlyChartResponse, RegularWeeklyChart, RegularWeeklyChartResponse,
+    RegularYearlyChart, RegularYearlyChartResponse, WeeklyChart, WeeklyChartResponse, YearlyChart, YearlyChartResponse, parse_chart, uses_regular_chart_tr,
 };
 
 use crate::event::MarketQueryError;
@@ -219,6 +220,7 @@ pub(super) struct BarsRequest<'a> {
     pub(super) period: browser_contract::Period,
     pub(super) before: Option<i64>,
     pub(super) limit: u32,
+    pub(super) regular_hours: bool,
 }
 
 pub(super) struct ParsedBarsRequest {
@@ -234,7 +236,7 @@ impl ParsedBarsRequest {
         let period = Period::from(request.period);
         let limit = if request.limit == 0 { DEFAULT_LIMIT } else { (request.limit as usize).min(MAX_LIMIT) };
         let before = request.before.map(KstTime::from_unix);
-        Ok(ParsedBarsRequest { key: SeriesKey { feed, period }, before, limit })
+        Ok(ParsedBarsRequest { key: SeriesKey::new(feed, period, BarSession::for_feed(feed, request.regular_hours)), before, limit })
     }
 }
 
@@ -550,7 +552,24 @@ fn quarterly_rows(months: &[PeriodBar]) -> Vec<PeriodBar> {
 
 pub(super) fn build_chart_spec(key: SeriesKey, base: KstDate, continue_key: Option<String>, priority: Priority, pin_key: Option<KeyId>) -> Result<MarketHttpSpec, MarketQueryError> {
     let fetch_period = if key.period == Period::Quarter { Period::Month } else { key.period };
+    let regular = uses_regular_chart_tr(key.feed, key.session);
     let (api, body) = match (key.feed, fetch_period) {
+        (Feed::Stock(code, venue), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) if regular => {
+            let req = RegularMinuteChart::new(code, venue, p, base).ok_or(MarketQueryError::InvalidRequest)?;
+            (RegularMinuteChart::API_ID, serde_json::to_string(&req).map_err(|_| MarketQueryError::InvalidRequest)?)
+        }
+        (Feed::Stock(code, venue), Period::Day) if regular => {
+            (RegularDailyChart::API_ID, serde_json::to_string(&RegularDailyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?)
+        }
+        (Feed::Stock(code, venue), Period::Week) if regular => {
+            (RegularWeeklyChart::API_ID, serde_json::to_string(&RegularWeeklyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?)
+        }
+        (Feed::Stock(code, venue), Period::Month) if regular => {
+            (RegularMonthlyChart::API_ID, serde_json::to_string(&RegularMonthlyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?)
+        }
+        (Feed::Stock(code, venue), Period::Year) if regular => {
+            (RegularYearlyChart::API_ID, serde_json::to_string(&RegularYearlyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?)
+        }
         (Feed::Stock(code, venue), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) => {
             let req = MinuteChart::new(code, venue, p, base).ok_or(MarketQueryError::InvalidRequest)?;
             (MinuteChart::API_ID, serde_json::to_string(&req).map_err(|_| MarketQueryError::InvalidRequest)?)
@@ -574,7 +593,23 @@ pub(super) fn build_chart_spec(key: SeriesKey, base: KstDate, continue_key: Opti
 
 pub(super) fn parse_chart_response(key: SeriesKey, body: &str) -> Result<ChartRows, MarketQueryError> {
     let fetch_period = if key.period == Period::Quarter { Period::Month } else { key.period };
+    let regular = uses_regular_chart_tr(key.feed, key.session);
     let parsed = match (key.feed, fetch_period) {
+        (Feed::Stock(_, _), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) if regular => {
+            parse_chart(serde_json::from_str::<RegularMinuteChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, p)
+        }
+        (Feed::Stock(_, _), Period::Day) if regular => {
+            parse_chart(serde_json::from_str::<RegularDailyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Day)
+        }
+        (Feed::Stock(_, _), Period::Week) if regular => {
+            parse_chart(serde_json::from_str::<RegularWeeklyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Week)
+        }
+        (Feed::Stock(_, _), Period::Month) if regular => {
+            parse_chart(serde_json::from_str::<RegularMonthlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Month)
+        }
+        (Feed::Stock(_, _), Period::Year) if regular => {
+            parse_chart(serde_json::from_str::<RegularYearlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Year)
+        }
         (Feed::Stock(_, _), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) => {
             parse_chart(serde_json::from_str::<MinuteChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, p)
         }

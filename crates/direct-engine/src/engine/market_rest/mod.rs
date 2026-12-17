@@ -208,8 +208,8 @@ impl Engine {
     }
 
     pub(super) fn query_market(&mut self, now_ms: i64, request: u64, query: MarketQuery, out: &mut Vec<Output>) {
-        if let MarketQuery::Bars { symbol, venue, period, before, limit } = query {
-            let parsed = match ParsedBarsRequest::parse(BarsRequest { symbol: &symbol, venue, period, before, limit }) {
+        if let MarketQuery::Bars { symbol, venue, period, before, limit, regular_hours } = query {
+            let parsed = match ParsedBarsRequest::parse(BarsRequest { symbol: &symbol, venue, period, before, limit, regular_hours }) {
                 Ok(parsed) => parsed,
                 Err(reason) => return emit_market_result(request, Err(reason), out),
             };

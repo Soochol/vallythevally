@@ -1495,10 +1495,11 @@ async fn one_tr_sends_five_at_once_and_the_sixth_when_its_window_frees() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn all_nineteen_three_per_second_trs_start_at_three_without_rejection() {
+async fn all_three_per_second_trs_start_at_three_without_rejection() {
     let trs = [
         ApiId::Ka10004, ApiId::Ka10060, ApiId::Ka10066, ApiId::Ka10080, ApiId::Ka10081,
-        ApiId::Ka10082, ApiId::Ka10083, ApiId::Ka10086, ApiId::Ka10094, ApiId::Ka11081,
+        ApiId::Ka10082, ApiId::Ka10083, ApiId::Ka10086, ApiId::Ka10094,
+        ApiId::Ka11080, ApiId::Ka11081, ApiId::Ka11082, ApiId::Ka11083, ApiId::Ka11094,
         ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019,
         ApiId::Ka90005, ApiId::Ka90008, ApiId::Ka90010, ApiId::Ka90013,
     ];

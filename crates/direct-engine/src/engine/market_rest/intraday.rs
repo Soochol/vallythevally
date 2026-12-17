@@ -83,7 +83,7 @@ impl KrxCloseJob {
     pub(super) fn start(now_ms: i64, symbol: &str) -> Result<(Self, MarketHttpSpec), MarketQueryError> {
         let stock = parse_stock(symbol)?;
         let base_dt = KstTime::from_unix(now_ms.div_euclid(1000)).kst_date();
-        let body = serde_json::to_string(&RegularDailyChart::new(stock, base_dt)).map_err(|_| MarketQueryError::InvalidRequest)?;
+        let body = serde_json::to_string(&RegularDailyChart::new(stock, domain::Venue::Krx, base_dt)).map_err(|_| MarketQueryError::InvalidRequest)?;
         let spec = MarketHttpSpec { api: RegularDailyChart::API_ID, body, continue_key: None, priority: Priority::Screen, pin_key: None };
         Ok((KrxCloseJob { stock, base_dt }, spec))
     }

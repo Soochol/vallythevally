@@ -40,7 +40,15 @@ pub enum Command {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum MarketQuery {
-    Bars { symbol: String, venue: Option<browser_contract::Venue>, period: browser_contract::Period, before: Option<i64>, limit: u32 },
+    Bars {
+        symbol: String,
+        venue: Option<browser_contract::Venue>,
+        period: browser_contract::Period,
+        before: Option<i64>,
+        limit: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        regular_hours: bool,
+    },
     Trades { symbol: String, venue: browser_contract::Venue, limit: u32, pages: u32, min_amount: u64 },
     OrderBook { symbol: String, venue: browser_contract::Venue },
     DaySummary { symbol: String, venue: browser_contract::Venue },
