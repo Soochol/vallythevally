@@ -562,7 +562,7 @@ test("시장을 공용 콤보박스로 바꾸면 저장된 순위 설정이 바�
   await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
 });
 
-test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹에 든 종목도 중복 추가·해제하고 새 그룹을 바로 만들 수 있다", async ({ page, scenario }) => {
+test("줄을 우클릭하면 넣을 곳 체크리스트에서 이미 든 종목도 다른 자리에 더하고 빼며 새 메모를 바로 만들 수 있다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({
     revision: 100,
     lists: [
@@ -591,7 +591,6 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
   await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toHaveAttribute("aria-checked", "true");
   await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toContainText("끄면 관심종목에서 빠짐");
   await expect(picker.getByRole("menuitemcheckbox", { name: /^AI/ })).toHaveAttribute("aria-checked", "false");
-  await expect(picker.getByText("그룹 없음")).toHaveCount(0);
 
   await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
   await expect(picker).toBeVisible();
@@ -601,9 +600,9 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
     ["AI", ["005930"]],
   ]);
 
-  const filter = picker.getByRole("textbox", { name: "그룹 찾기" });
+  const filter = picker.getByRole("textbox", { name: "넣을 곳 찾기" });
   await filter.fill("주도주");
-  await picker.getByRole("menuitem", { name: "'주도주' 새 그룹 만들고 넣기" }).click();
+  await picker.getByRole("menuitem", { name: "'주도주' 메모 만들고 넣기" }).click();
   await expect(picker).toBeVisible();
   await expect(picker.getByRole("menuitemcheckbox", { name: /^주도주/ })).toHaveAttribute("aria-checked", "true");
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
@@ -614,7 +613,7 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
 
   await picker.getByRole("menuitem", { name: "관심종목에서 완전히 빼기" }).click();
   await expect(picker).toBeVisible();
-  await expect(picker.getByRole("textbox", { name: "그룹 찾기" })).toBeFocused();
+  await expect(picker.getByRole("textbox", { name: "넣을 곳 찾기" })).toBeFocused();
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual([]);
 
   await page.keyboard.press("Shift+Tab");

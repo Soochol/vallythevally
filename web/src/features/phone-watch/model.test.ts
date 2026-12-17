@@ -167,11 +167,11 @@ describe("planPhoneWatchList", () => {
   it("virtualizes 200 symbols to <=30 rendered rows and <=24 strictly visible leased symbols", () => {
     const plan = planPhoneWatchList({
       sections: singleSection,
-      grouped: false,
+      heads: ["none"],
       collapsed: [],
       rowHeight: 52,
-      headHeight: 44,
-      groupGap: 6,
+      memoHeight: 44,
+      blankHeight: 24,
       scrollTop: 0,
       viewportHeight: 624,
     });
@@ -187,11 +187,11 @@ describe("planPhoneWatchList", () => {
   it("shifts visible leased window when scrolled down and still caps rendered rows at 30", () => {
     const plan = planPhoneWatchList({
       sections: singleSection,
-      grouped: false,
+      heads: ["none"],
       collapsed: [],
       rowHeight: 44,
-      headHeight: 44,
-      groupGap: 6,
+      memoHeight: 44,
+      blankHeight: 24,
       scrollTop: 44 * 80,
       viewportHeight: 1_200,
     });
@@ -208,11 +208,11 @@ describe("planPhoneWatchList", () => {
     ];
     const plan = planPhoneWatchList({
       sections,
-      grouped: true,
+      heads: ["memo", "memo", "blank"],
       collapsed: ["g2"],
       rowHeight: 52,
-      headHeight: 44,
-      groupGap: 6,
+      memoHeight: 44,
+      blankHeight: 24,
       scrollTop: 0,
       viewportHeight: 624,
     });

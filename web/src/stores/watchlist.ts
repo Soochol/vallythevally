@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Watchlist } from "../api/generated/Watchlist";
 import {
-  createGroup,
+  addMemo,
   createGroupWithSymbols,
   defaultPutGroup,
   DEFAULT_WATCHLISTS,
@@ -12,8 +12,9 @@ import {
   type DropHow,
   type DropResult,
   type DropTarget,
+  editMemo,
+  type MemoContent,
   moveGroupBefore,
-  moveGroupBy,
   moveSymbol,
   moveSymbolBy,
   normalizeWatchlists,
@@ -22,7 +23,6 @@ import {
   putSymbols,
   removeRow,
   removeSymbol,
-  renameGroup,
   rowExists,
   sameWatchlist,
   type WatchRowRef,
@@ -56,14 +56,11 @@ interface WatchlistState {
   removeRowWithUndo(list: string, row: WatchRowRef): WatchlistRemoval | null;
   move(list: string, row: WatchRowRef, to: number): void;
   moveBy(list: string, row: WatchRowRef, step: -1 | 1): void;
-  createGroup(list: string, id: string, name: string, codes?: readonly SymbolCode[]): void;
-  addToNewGroup(list: string, code: SymbolCode, id: string, name: string): { added: boolean; blocked: boolean; cap: number | null };
-  moveToNewGroup(list: string, row: WatchRowRef, id: string, name: string): void;
-  renameGroup(list: string, id: string, name: string): void;
-  moveGroupBy(list: string, id: string, step: -1 | 1): void;
+  moveToNewMemo(list: string, row: WatchRowRef, id: string): WatchlistRemoval | null;
+  editMemo(list: string, id: string, content: MemoContent): void;
+  editWithUndo(list: string, transform: (list: Watchlist) => Watchlist): WatchlistRemoval | null;
   moveGroupBefore(list: string, id: string, before: string | null): void;
   deleteGroup(list: string, id: string, options?: DeleteGroupOptions): void;
-  deleteGroupWithUndo(list: string, id: string, options?: DeleteGroupOptions): WatchlistRemoval | null;
   dropRow(list: string, row: WatchRowRef, target: DropTarget, how: DropHow): WatchlistRemoval | null;
 }
 
@@ -171,25 +168,15 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     removeRowWithUndo: (list, row) => editWithUndo(list, (l) => removeRow(l, row)),
     move: (list, row, to) => editList(list, (l) => moveSymbol(l, row, to)),
     moveBy: (list, row, step) => editList(list, (l) => moveSymbolBy(l, row, step)),
-    createGroup: (list, id, name, codes) => editList(list, (l) => createGroup(l, id, name, codes)),
-    addToNewGroup: (list, code, id, name) => {
-      const cap = currentWatchlistSymbolCap();
-      const source = get().lists.find((l) => l.id === list);
-      if (!source) return { added: false, blocked: false, cap };
-      const result = createGroupWithSymbols(source, id, name, [code], cap);
-      if (result.created) editList(list, () => result.list);
-      return { added: result.created, blocked: result.blocked > 0, cap };
-    },
-    moveToNewGroup: (list, row, id, name) => editList(list, (l) => {
+    moveToNewMemo: (list, row, id) => editWithUndo(list, (l) => {
       if (!rowExists(l, row)) return l;
-      const created = createGroup(l, id, name);
+      const created = addMemo(l, id, null);
       return created === l ? l : applied(dropRow(created, row, { groupId: id, before: null }, "move"), l);
     }),
-    renameGroup: (list, id, name) => editList(list, (l) => renameGroup(l, id, name)),
-    moveGroupBy: (list, id, step) => editList(list, (l) => moveGroupBy(l, id, step)),
+    editMemo: (list, id, content) => editList(list, (l) => editMemo(l, id, content)),
+    editWithUndo,
     moveGroupBefore: (list, id, before) => editList(list, (l) => moveGroupBefore(l, id, before)),
     deleteGroup: (list, id, options) => editList(list, (l) => deleteGroup(l, id, options)),
-    deleteGroupWithUndo: (list, id, options) => editWithUndo(list, (l) => deleteGroup(l, id, options)),
     dropRow: (list, row, target, how) => editWithUndo(list, (l) => applied(dropRow(l, row, target, how), l)),
   };
 });

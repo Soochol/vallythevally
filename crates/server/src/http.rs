@@ -1384,7 +1384,8 @@ mod tests {
             {"id": "A", "name": "기본", "symbols": ["005930", "000660", "IDX:001", "035420"], "groups": [
                 group("G2", "관찰", json!(["035420", "005930"])),
                 group("G1", "반도체", json!(["000660", "005930"])),
-                group("G3", "빈 그룹", json!([])),
+                group("G3", "", json!([])),
+                {"id": "G5", "name": "관찰", "icon": "star", "symbols": ["000660"]},
             ]},
             {"id": "B", "name": "둘", "symbols": ["005930"], "groups": [group("G4", "관찰", json!(["005930"]))]},
         ], "revision": 1});
@@ -1396,13 +1397,15 @@ mod tests {
         for groups in [
             json!([group("G1", "가", json!(["035420"]))]),
             json!([group("G1", "가", json!(["005930", "005930"]))]),
-            json!([group("G1", "가", json!([])), group("G2", "가", json!([]))]),
             json!([group("G1", "가", json!([])), group("G1", "나", json!([]))]),
             json!([group("", "가", json!([]))]),
             json!([group(&"g".repeat(65), "가", json!([]))]),
-            json!([group("G1", "", json!([]))]),
             json!([group("G1", " 가", json!([]))]),
-            json!([group("G1", &"가".repeat(21), json!([]))]),
+            json!([group("G1", " ", json!([]))]),
+            json!([group("G1", &"가".repeat(41), json!([]))]),
+            json!([{"id": "G1", "name": "", "icon": "", "symbols": []}]),
+            json!([{"id": "G1", "name": "", "icon": "<svg>", "symbols": []}]),
+            json!([{"id": "G1", "name": "", "icon": "a".repeat(21), "symbols": []}]),
             json!(many),
         ] {
             let (s, v) = send(&f.app, "PUT", "/api/watchlists", body(groups.clone())).await;

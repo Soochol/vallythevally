@@ -6,9 +6,8 @@ import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
-import { rowKey, type WatchRowRef } from "../../lib/watchlist";
+import { rowKey, type RowStep, type WatchRowRef } from "../../lib/watchlist";
 import { useWatchMicro } from "../../stores/watchMicro";
-import { useWatchlistStore } from "../../stores/watchlist";
 import { GripIcon, MoreIcon } from "../../ui/icons";
 import { DIRECTION_TEXT, listRowFill, PriceText, RateBadge, SymbolName } from "../list/listRow";
 import type { PhoneStockContext } from "../phone-shell";
@@ -19,13 +18,12 @@ import { WatchViBadge } from "../watch/WatchViBadge";
 import { deriveWatchConsensus } from "./model";
 import { removePhoneWatchRow } from "./PhoneWatchRowMenu";
 import { usePhoneSparkline } from "./sparklineBook";
+import { LONG_PRESS_MOVE_PX, LONG_PRESS_MS } from "./useLongPress";
 
 const SWIPE_REVEAL_WIDTH = 68;
 const SWIPE_START_PX = 8;
 const SWIPE_OPEN_SNAP_PX = 40;
 const SWIPE_CLOSE_SNAP_PX = SWIPE_REVEAL_WIDTH - SWIPE_OPEN_SNAP_PX;
-const LONG_PRESS_MS = 450;
-const LONG_PRESS_MOVE_PX = 8;
 const EMPTY_SPARK: readonly number[] = [];
 
 interface SwipeGesture {
@@ -65,9 +63,9 @@ export interface PhoneWatchRowProps {
     symbol: string,
     options?: { readonly section?: string; readonly context?: PhoneStockContext },
   ) => void;
-  readonly onMoved: (row: WatchRowRef) => void;
+  readonly onMoveRow: (row: WatchRowRef, step: RowStep) => void;
   readonly onOpenMenu: (row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null) => void;
-  readonly onPointerDragStart: (pointerId: number, clientY: number, row: WatchRowRef) => void;
+  readonly onPointerDragStart: (pointerId: number, clientY: number, row: WatchRowRef, onHoldRelease?: () => void) => void;
 }
 
 function symbolSublabel(info: SymbolInfo | undefined): string | null {
@@ -95,7 +93,7 @@ function PhoneWatchRowFrame({
   dropBefore,
   dragging,
   onOpenStock,
-  onMoved,
+  onMoveRow,
   onOpenMenu,
   onPointerDragStart,
 }: PhoneWatchRowProps) {
@@ -171,7 +169,7 @@ function PhoneWatchRowFrame({
       raf: null,
     };
 
-    if (!swipeOpen && canReorder) {
+    if (!swipeOpen) {
       const pointerId = event.pointerId;
       const startX = event.clientX;
       const startY = event.clientY;
@@ -180,7 +178,9 @@ function PhoneWatchRowFrame({
         if (swipeRef.current && swipeRef.current.axis !== null) return;
         swipeRef.current = null;
         suppressClickRef.current = true;
-        onPointerDragStart(pointerId, startY, row);
+        const openMenu = () => openContext(startX, startY, buttonRef.current);
+        if (canReorder) onPointerDragStart(pointerId, startY, row, openMenu);
+        else openMenu();
       }, LONG_PRESS_MS);
       holdRef.current = { pointerId, startX, startY, timer };
     }
@@ -261,11 +261,6 @@ function PhoneWatchRowFrame({
     });
   };
 
-  const move = (step: -1 | 1) => {
-    useWatchlistStore.getState().moveBy(list.id, row, step);
-    onMoved(row);
-  };
-
   const remove = () => removePhoneWatchRow(list, row, name, false);
 
   const openContext = (x: number, y: number, trigger: HTMLElement | null) => {
@@ -290,6 +285,11 @@ function PhoneWatchRowFrame({
       data-dragging={dragging ? "true" : undefined}
       style={{ height: rowHeight }}
       className="phone-watch-row"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if ((event.nativeEvent as PointerEvent).pointerType !== "touch") openContext(event.clientX, event.clientY, buttonRef.current);
+      }}
     >
       <ViOnsetMark code={code} />
       {showSwipeActions && (
@@ -364,7 +364,7 @@ function PhoneWatchRowFrame({
             const step = event.key === "ArrowUp" ? -1 : 1;
             if (event.altKey) {
               event.preventDefault();
-              move(step);
+              onMoveRow(row, step);
             } else {
               event.preventDefault();
               focusNeighbor(event.currentTarget, step);
@@ -445,7 +445,7 @@ function PhoneWatchRowFrame({
             onKeyDown={(event) => {
               if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
               event.preventDefault();
-              move(event.key === "ArrowUp" ? -1 : 1);
+              onMoveRow(row, event.key === "ArrowUp" ? -1 : 1);
             }}
           >
             <GripIcon size={18} />

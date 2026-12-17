@@ -1,13 +1,15 @@
 import { type RefObject, useCallback, useRef, useState } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { groupNameProblem, MAX_WATCH_GROUPS, WATCHLIST_TITLE } from "../../lib/watchlist";
+import { MAX_WATCH_GROUPS, MAX_WATCH_MEMO } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ChevronIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import { MEMO_LIMIT } from "../watch/memoActions";
+import { MemoIcon } from "../watch/memoIcons";
 
-export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: Watchlist; group: WatchGroup; pillRef: RefObject<HTMLButtonElement | null>; onType(char: string): void; onBack(): void }) {
+export function PutTargetPill({ list, group, above, labelOf, pillRef, onType, onBack }: { list: Watchlist; group: WatchGroup; above?: string; labelOf(group: WatchGroup): string; pillRef: RefObject<HTMLButtonElement | null>; onType(char: string): void; onBack(): void }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -20,24 +22,30 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
   const name = typed.trim();
   const needle = name.toLocaleLowerCase();
   const shown = (label: string) => label.toLocaleLowerCase().includes(needle);
-  const problem = list.groups.length >= MAX_WATCH_GROUPS ? `그룹은 ${MAX_WATCH_GROUPS}개까지입니다` : groupNameProblem(list, name, null);
+  const tooLong = [...name].length > MAX_WATCH_MEMO ? `메모는 ${MAX_WATCH_MEMO}자까지입니다` : null;
+  const problem = list.groups.length >= MAX_WATCH_GROUPS ? MEMO_LIMIT : tooLong;
   const offersNewGroup = name !== "" && !list.groups.some((g) => g.name === name);
-  const singleGroup = list.groups.length <= 1;
-  const radioItems: MenuItem[] = singleGroup
-    ? (shown(WATCHLIST_TITLE) ? [{ kind: "radio", label: WATCHLIST_TITLE, value: group.id, hint: `${group.symbols.length}`, checked: true, onSelect: () => choose(group.id) }] : [])
-    : list.groups.filter((g) => shown(g.name)).map((g): MenuItem => ({ kind: "radio", label: g.name, value: g.id, hint: `${g.symbols.length}`, checked: g.id === group.id, onSelect: () => choose(g.id) }));
+  const radioItems = list.groups.filter((g) => shown(labelOf(g))).map((g): MenuItem => ({
+    kind: "radio",
+    label: labelOf(g),
+    icon: g.icon === undefined ? undefined : <MemoIcon icon={g.icon} />,
+    value: g.id,
+    hint: `${g.symbols.length}`,
+    checked: above === undefined && g.id === group.id,
+    onSelect: () => choose(g.id),
+  }));
   const items: MenuItem[] = [
     ...radioItems,
     ...(offersNewGroup ? [
       ...(radioItems.length > 0 ? [{ kind: "separator" } satisfies MenuItem] : []),
-      { kind: "action", icon: <PlusIcon />, label: `'${name}' 새 그룹 만들고 넣을 곳으로`, disabled: problem !== null, hint: problem ?? undefined, onSelect: () => {
+      { kind: "action", icon: <PlusIcon />, label: `'${name}' 메모 만들고 넣을 곳으로`, disabled: problem !== null, hint: problem ?? undefined, onSelect: () => {
         const id = crypto.randomUUID();
-        useWatchlistStore.getState().createGroup(list.id, id, name);
+        useWatchlistStore.getState().createGroupWithSymbols(list.id, id, name, []);
         choose(id);
       } } satisfies MenuItem,
     ] : []),
   ];
-  const shownName = singleGroup ? WATCHLIST_TITLE : group.name;
+  const shownName = above === undefined ? labelOf(group) : `${above} 위`;
   return <div ref={root} className="min-w-0 flex-none">
     <button ref={pillRef} type="button" aria-label={`넣을 곳: ${shownName}`} aria-haspopup="menu" aria-expanded={open} title="넣을 곳 바꾸기 (Tab)"
       onClick={() => setOpen((o) => !o)}
@@ -61,7 +69,7 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
       <span aria-hidden="true" className="flex-none text-text-3"><ChevronIcon size={12} /></span>
     </button>
     {open && <Menu label="넣을 곳" items={items} onClose={close} root={root} placement="top" style={{ minWidth: 260 }}
-      filter={{ label: "넣을 곳 찾기", placeholder: "그룹 찾기 또는 새 이름", value: typed, onChange: setTyped }}
+      filter={{ label: "넣을 곳 찾기", placeholder: "찾기 또는 새 메모", value: typed, onChange: setTyped }}
       className="fixed max-h-[min(60dvh,420px)] max-w-[calc(100vw-16px)] overflow-auto" />}
   </div>;
 }

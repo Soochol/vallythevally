@@ -469,12 +469,14 @@ for (const destination of ["button", "input", "body"] as const) {
       v: 1, canvas: { rects: { "cell-0": watch, watchlist: watch, screener }, order: ["cell-0", "watchlist", "screener"] },
       dock: null,
     } });
+    scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["005930", "000660"], groups: [] }] });
     await page.goto("/");
     await ready(page);
     if (destination === "input") {
-      await frame(page, "watchlist").getByRole("button", { name: "관심종목 그룹 더하기", exact: true }).click();
+      await frame(page, "watchlist").locator("li[data-code] [data-main]").last().click({ button: "right" });
+      await page.getByRole("menuitem", { name: "위에 빈칸/메모 추가", exact: true }).click();
     }
-    const target = destination === "input" ? frame(page, "watchlist").getByRole("textbox", { name: "그룹 이름", exact: true }) : destination === "button" ? topbar(page).getByRole("button", { name: "창 더하기", exact: true }) : page.locator("body");
+    const target = destination === "input" ? page.getByRole("textbox", { name: "메모 글자", exact: true }) : destination === "button" ? topbar(page).getByRole("button", { name: "창 더하기", exact: true }) : page.locator("body");
     await expect(target).toBeVisible();
     expect(await target.evaluate(async (target, destination) => {
       const header = document.querySelector<HTMLElement>('[data-window-header="screener"]');

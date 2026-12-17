@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { IndicatorKind } from "../chart/indicators/kinds";
 import type { WindowId } from "../layout/kinds";
 import type { SettingsPlace } from "../lib/settingsPlace";
@@ -21,7 +22,7 @@ const isUndo = (value: ToastUndo | ToastOptions): value is ToastUndo => "run" in
 
 export type SearchPurpose = "open" | "watch" | "page";
 export interface TapeCellTarget { windowId: WindowId; index: number }
-export interface PutTarget { listId: string; groupId: string }
+export interface PutTarget { listId: string; groupId: string; before?: SymbolCode; above?: string }
 export type AddSection = "indicators" | "compare";
 export type ChartRightPanelTab = "indicators" | "settings";
 export type ChartRightPanelEntry = "panel" | "legend";

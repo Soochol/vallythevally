@@ -435,7 +435,7 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
 
   const watchPanel = page.getByRole("complementary", { name: "관심종목" });
   const dropArea = watchPanel.locator("[data-watch-drop-area]");
-  const watchGroupHead = watchPanel.getByRole("button", { name: /^관찰 \d+종목$/ }).locator("xpath=..");
+  const watchGroupHead = watchPanel.locator("[data-memo-row]").filter({ has: page.getByRole("button", { name: "메모 관찰", exact: true }) });
 
   const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
   await expect(chartTrigger).toHaveAttribute("draggable", "true");

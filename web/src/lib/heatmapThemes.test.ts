@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HeatmapTheme } from "../api/generated/HeatmapTheme";
-import type { Watchlist } from "../api/generated/Watchlist";
+import type { WatchGroup } from "../api/generated/WatchGroup";
 import {
   addSymbolToTheme,
   appendThemeCopy,
@@ -147,12 +147,7 @@ describe("sameThemes와 revision", () => {
 });
 
 describe("importWatchlistGroups", () => {
-  const list = (groups: { name: string; symbols: string[] }[]): Watchlist => ({
-    id: "w",
-    name: "히트맵",
-    symbols: groups.flatMap((g) => g.symbols),
-    groups: groups.map((g, i) => ({ id: `g${i}`, ...g })),
-  });
+  const list = (groups: { name: string; symbols: string[] }[]): WatchGroup[] => groups.map((g, i) => ({ id: `g${i}`, ...g }));
 
   it("그룹을 같은 이름·순서의 테마로 뒤에 더한다", () => {
     const { themes, report } = importWatchlistGroups([theme("a", "기존")], list([{ name: "반도체", symbols: ["005930"] }, { name: "지주", symbols: ["028260", "086520"] }]), ids());
@@ -174,13 +169,13 @@ describe("importWatchlistGroups", () => {
     const { themes, report } = importWatchlistGroups([], list([{ name: "많음", symbols: codes(75) }]), ids());
     expect(themes[0]!.symbols).toEqual(codes(60));
     expect(report.truncated).toEqual([{ name: "많음", kept: 60, total: 75 }]);
-    expect(importNotices(report)).toContain("‘많음’ 그룹은 종목이 75개라 앞의 60개만 넣었습니다.");
+    expect(importNotices(report)).toContain("‘많음’은 종목이 75개라 앞의 60개만 넣었습니다.");
   });
   it("지수는 빼고 알리며 지수를 뺀 뒤의 앞 60개를 넣는다", () => {
     const { themes, report } = importWatchlistGroups([], list([{ name: "섞임", symbols: ["IDX:001", ...codes(61), "IDX:101"] }]), ids());
     expect(themes[0]!.symbols).toEqual(codes(60));
     expect(report.indexDropped).toEqual([{ name: "섞임", count: 2 }]);
-    expect(importNotices(report)).toContain("‘섞임’ 그룹의 지수 2개는 뺐습니다.");
+    expect(importNotices(report)).toContain("‘섞임’의 지수 2개는 뺐습니다.");
   });
   it("그룹 안 중복 종목은 하나로 합친다", () => {
     const { themes } = importWatchlistGroups([], list([{ name: "겹침", symbols: ["1", "2", "1"] }]), ids());

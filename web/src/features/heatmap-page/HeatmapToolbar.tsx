@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
+import type { WatchGroup } from "../../api/generated/WatchGroup";
 import { COLOR_RANGES, legendStops } from "../../lib/heat/colors";
 import { formatCatalogUpdatedDate, isCatalogAvailable } from "../../lib/heatmapCatalog";
 import { MAX_THEME_NAME_CHARS, MAX_THEMES } from "../../lib/heatmapThemes";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { useWatchlist } from "../../stores/watchlist";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
@@ -12,6 +12,7 @@ import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import type { TradedState } from "./arrange";
 import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings } from "./settings";
+import { useWatchlistImport } from "./useWatchlistImport";
 
 interface Props {
   settings: HeatmapSettings;
@@ -24,7 +25,7 @@ interface Props {
   searchInputRef?: Ref<HTMLInputElement>;
   onQueryChange(query: string): void;
   onCreateTheme(name: string): { ok: true; id: string } | { ok: false; problem: string };
-  onImportWatchlist(groupId: string | null): string[];
+  onImportWatchlist(groups: readonly WatchGroup[]): string[];
   catalog?: HeatmapCatalog;
   catalogUpdated?: boolean;
   onOpenCatalogImport?(): void;
@@ -102,7 +103,7 @@ function AddThemePopover({
   const titleId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const groups = useWatchlist().groups;
+  const groups = useWatchlistImport();
 
   useEffect(() => {
     if (open) input.current?.focus();
@@ -156,23 +157,23 @@ function AddThemePopover({
       <div className="hm-add-pop-sep" />
 
       <div className="hm-add-pop-head">
-        <b>관심종목 그룹에서 가져오기</b>
+        <b>관심종목에서 가져오기</b>
       </div>
-      <div className="hm-add-pop-imports" role="group" aria-label="관심종목 그룹에서 가져오기">
+      <div className="hm-add-pop-imports" role="group" aria-label="관심종목에서 가져오기">
         {groups.length > 1 && (
-          <button type="button" className="hm-add-pop-import-btn" onClick={() => setNotices(onImportWatchlist(null))}>
-            <span>모든 그룹</span>
+          <button type="button" className="hm-add-pop-import-btn" onClick={() => setNotices(onImportWatchlist(groups))}>
+            <span>모두</span>
             <small>{groups.length}개</small>
           </button>
         )}
         {groups.map((group) => (
-          <button key={group.id} type="button" className="hm-add-pop-import-btn" onClick={() => setNotices(onImportWatchlist(group.id))}>
+          <button key={group.id} type="button" className="hm-add-pop-import-btn" onClick={() => setNotices(onImportWatchlist([group]))}>
             <span>{group.name}</span>
             <small>{group.symbols.length}종목</small>
           </button>
         ))}
       </div>
-      <p className="hm-add-pop-note">고른 관심종목 그룹이 테마로 복사됩니다. 원본 관심종목은 바뀌지 않습니다.</p>
+      <p className="hm-add-pop-note">고른 메모와 아래 종목이 테마로 복사됩니다. 원본 관심종목은 바뀌지 않습니다.</p>
       {notices.length > 0 && (
         <ul className="hm-add-pop-notices" role="status" aria-label="가져오기 결과">
           {notices.map((notice) => <li key={notice}>{notice}</li>)}

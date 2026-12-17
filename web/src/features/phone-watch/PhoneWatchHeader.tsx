@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import {
   defaultPutGroup,
-  MAX_WATCH_GROUPS,
   WATCH_COLUMN_LABEL,
   WATCH_COLUMNS,
   WATCHLIST_TITLE,
@@ -13,13 +12,11 @@ import { useUiStore } from "../../stores/ui";
 import { ChevronIcon, PlusIcon, SearchIcon } from "../../ui/icons";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { type GroupNaming, startGroup } from "../watch/groupActions";
 
 export interface PhoneWatchHeaderProps {
   readonly list: Watchlist;
   readonly editing: boolean;
   readonly onToggleEditing: () => void;
-  readonly onNamingGroup: GroupNaming["onNaming"];
   readonly onOpenSearch: () => void;
 }
 
@@ -33,7 +30,6 @@ export function PhoneWatchHeader({
   list,
   editing,
   onToggleEditing,
-  onNamingGroup,
   onOpenSearch,
 }: PhoneWatchHeaderProps) {
   const openSearch = useSelectionStore((s) => s.openSearch);
@@ -42,7 +38,7 @@ export function PhoneWatchHeader({
   return (
     <div className="phone-watch-head">
       <h2 className="sr-only">관심종목</h2>
-      <PhoneWatchMenu list={list} onNamingGroup={onNamingGroup} />
+      <PhoneWatchMenu />
       {cap !== null && (
         <span data-testid="phone-watchlist-cap" className={`flex-none text-xs ${list.symbols.length >= cap ? "text-warning" : "text-text-3"}`}>
           {list.symbols.length} / {cap}종목
@@ -83,13 +79,7 @@ export function PhoneWatchHeader({
   );
 }
 
-function PhoneWatchMenu({
-  list,
-  onNamingGroup,
-}: {
-  readonly list: Watchlist;
-  readonly onNamingGroup: GroupNaming["onNaming"];
-}) {
+function PhoneWatchMenu() {
   const columns = useUiStore((s) => s.prefs.watchColumns);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -101,14 +91,6 @@ function PhoneWatchMenu({
 
   const ui = useUiStore.getState();
   const items: MenuItem[] = [
-    {
-      kind: "action",
-      label: "새 그룹",
-      icon: <PlusIcon />,
-      disabled: list.groups.length >= MAX_WATCH_GROUPS,
-      onSelect: () => startGroup(list, onNamingGroup),
-    },
-    { kind: "separator" },
     { kind: "heading", label: "열" },
     ...WATCH_COLUMNS.map(
       (col): MenuItem => ({

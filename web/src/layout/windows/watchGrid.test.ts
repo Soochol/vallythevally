@@ -23,9 +23,9 @@ describe("placeWatchGroups", () => {
     expect(shown(grid(3, 1), "a")).toBe("a||");
   });
 
-  test("놓인 그룹은 제 칸 순서를 지키고, 새 그룹은 첫 빈 칸이나 첫 칸으로 간다", () => {
-    expect(shown(grid(3, 1, ["b", "a"], [], ["c"]), "abcd")).toBe("ba|d|c");
-    expect(shown(grid(2, 1, ["a"], ["b"]), "abc")).toBe("ac|b");
+  test("놓인 그룹은 제 칸 순서를 지키고, 새 그룹은 목록에서 이웃한 그룹 옆으로 간다", () => {
+    expect(shown(grid(3, 1, ["b", "a"], [], ["c"]), "abcd")).toBe("ba||cd");
+    expect(shown(grid(2, 1, ["a"], ["b"]), "acb")).toBe("ac|b");
   });
 
   test("지워진 그룹은 보이지 않는다", () => {
@@ -48,13 +48,13 @@ describe("moveGroupToCell", () => {
   });
 
   test("숨긴 그룹의 자리는 남기고, 지워진 그룹은 치운다", () => {
-    expect(moveGroupToCell({ ...grid(2, 1, ["a", "x"], ["z"]), hidden: ["x"] }, [..."abx"], "a", 1, null).cells).toEqual([["x"], ["b", "a"]]);
+    expect(moveGroupToCell({ ...grid(2, 1, ["a", "x"], ["z"]), hidden: ["x"] }, [..."abx"], "a", 1, null).cells).toEqual([["b", "x"], ["a"]]);
   });
 });
 
 test("새 그룹을 넣어도 나눠 담긴 다른 그룹은 움직이지 않는다", () => {
   expect(addGroupToCell(grid(3, 1), [..."abcn"], "n", 1).cells).toEqual([["a"], ["b", "n"], ["c"]]);
-  expect(addGroupToCell(grid(3, 1), [..."abn"], "n", null).cells).toEqual([["a"], ["b"], ["n"]]);
+  expect(addGroupToCell(grid(2, 1, ["a", "c"], ["b"]), [..."abcn"], "n", 0, "c").cells).toEqual([["a", "n", "c"], ["b"]]);
 });
 
 describe("resizeWatchGrid", () => {

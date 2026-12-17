@@ -255,7 +255,7 @@ test("기본 관심종목에서 한 종목을 지우면 9종목이 저장되고 
   assertPublicOnlyCalls(scenario);
 });
 
-test("비어 있는 관심종목 문서에는 빈 상태와 묶음 칩이 보이고 누르면 테마 그룹이 들어간다", async ({ page, scenario }) => {
+test("비어 있는 관심종목 문서에는 빈 상태와 묶음 칩이 보이고 누르면 테마 종목이 메모와 함께 들어간다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   scenario.documents.saveWatchlists({ revision: 5, lists: [{ id: "empty-list", name: "기본", symbols: [], groups: [] }] });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -270,7 +270,7 @@ test("비어 있는 관심종목 문서에는 빈 상태와 묶음 칩이 보이
 
   const codes = () => watchlist.locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
   await expect.poll(codes).toEqual([...semi.codes]);
-  await expect(watchlist.getByRole("button", { name: /그룹 메뉴$/ })).toHaveCount(0);
+  await expect(watchlist.getByRole("button", { name: "메모 반도체", exact: true })).toBeVisible();
   await pollSaved(() => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { symbols: string[]; groups: { name: string }[] }[] } | undefined)?.lists[0]).toMatchObject({
     symbols: [...semi.codes],
     groups: [{ name: "반도체" }],

@@ -3,6 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { direction, formatPercent } from "../../lib/format";
 import type { WatchSection } from "../../lib/watchlist";
 import type { WatchMicroEntry } from "../../stores/watchMicro";
+import { type MemoHead, memoHeadHeight } from "../watch/watchVirtual";
 import {
   CONSENSUS_AXIS_META,
   type ConsensusAxisPoint,
@@ -47,11 +48,11 @@ export interface GroupSummary {
 
 export interface PhoneWatchListPlanInput {
   readonly sections: readonly WatchSection[];
-  readonly grouped: boolean;
+  readonly heads: readonly MemoHead[];
   readonly collapsed: readonly string[];
   readonly rowHeight: number;
-  readonly headHeight: number;
-  readonly groupGap: number;
+  readonly memoHeight: number;
+  readonly blankHeight: number;
   readonly scrollTop: number;
   readonly viewportHeight: number;
   readonly overscan?: number;
@@ -295,40 +296,11 @@ export function planPhoneWatchList(input: PhoneWatchListPlanInput): PhoneWatchLi
   const leased: SymbolCode[] = [];
   const seenLeased = new Set<SymbolCode>();
   let cursor = 0;
-  let renderedSections = 0;
   let totalRowCount = 0;
 
-  for (const section of input.sections) {
+  for (const [index, section] of input.sections.entries()) {
     const count = section.symbols.length;
-    if (!input.grouped) {
-      totalRowCount += count;
-      const visStart = Math.max(0, Math.min(count, Math.floor(visTop / rowH)));
-      const visEnd = Math.max(visStart, Math.min(count, Math.ceil(visBottom / rowH)));
-      const rawStart = Math.max(0, Math.min(count, Math.floor(rawTop / rowH)));
-      const rawEnd = Math.max(rawStart, Math.min(count, Math.ceil(rawBottom / rowH)));
-      bounds.push({
-        groupId: section.group.id,
-        count,
-        bodyTop: 0,
-        collapsed: false,
-        visStart,
-        visEnd,
-        rawStart,
-        rawEnd,
-      });
-      for (let i = visStart; i < visEnd && leased.length < maxLeased; i++) {
-        const code = section.symbols[i]!;
-        if (!seenLeased.has(code)) {
-          seenLeased.add(code);
-          leased.push(code);
-        }
-      }
-      continue;
-    }
-
-    if (renderedSections > 0) cursor += input.groupGap;
-    renderedSections += 1;
-    cursor += input.headHeight;
+    cursor += memoHeadHeight(input.heads[index]!, input);
     const bodyTop = cursor;
     const isCollapsed = hidden.has(section.group.id);
     if (isCollapsed || count === 0) {

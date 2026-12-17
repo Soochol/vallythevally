@@ -37,18 +37,18 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("단일 그룹 목록은 머리를 숨기고 접힘 상태여도 종목 줄을 보인다. 그룹이 2개면 머리 2개를 보인다", () => {
+test("맨 위 빈칸은 접힘 상태여도 줄 없이 종목을 보이고, 글자가 있는 메모는 줄로 보인다", () => {
   seedWatchlist(
     {
       id: "L",
       name: "기본",
       symbols: ["005930", "000660"],
-      groups: [{ id: "g1", name: "기본", symbols: ["005930", "000660"] }],
+      groups: [{ id: "g1", name: "", symbols: ["005930", "000660"] }],
     },
     ["g1"],
   );
   renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
-  expect(screen.queryAllByRole("button", { name: /그룹 메뉴$/ })).toHaveLength(0);
+  expect(document.querySelectorAll("[data-memo]")).toHaveLength(0);
   expect(document.querySelectorAll('li[data-code="005930"]')).toHaveLength(1);
   expect(document.querySelectorAll('li[data-code="000660"]')).toHaveLength(1);
 
@@ -59,14 +59,14 @@ test("단일 그룹 목록은 머리를 숨기고 접힘 상태여도 종목 줄
       symbols: ["005930", "000660"],
       groups: [
         { id: "g1", name: "반도체", symbols: ["005930"] },
-        { id: "g2", name: "2차전지", symbols: ["000660"] },
+        { id: "g2", name: "", symbols: ["000660"] },
       ],
     });
   });
-  expect(screen.getAllByRole("button", { name: /그룹 메뉴$/ })).toHaveLength(2);
+  expect([...document.querySelectorAll("[data-memo]")].map((line) => line.getAttribute("aria-label"))).toEqual(["메모 반도체", "빈칸"]);
 });
 
-test("피커에는 그룹 없음 항목이 없고 마지막 체크에 끄면 목록에서 빠짐 힌트가 있다", async () => {
+test("두 자리에 있는 종목은 여기서만 빼거나 모든 자리에서 뺀다", () => {
   seedWatchlist({
     id: "L",
     name: "기본",
@@ -77,75 +77,26 @@ test("피커에는 그룹 없음 항목이 없고 마지막 체크에 끄면 목
     ],
   });
   renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
+  const openMenu = (code: string, groupId = "g1") => fireEvent.contextMenu(document.querySelector<HTMLElement>(`[data-watch-group="${groupId}"] li[data-code="${code}"] [data-main]`)!);
 
-  const row = document.querySelector<HTMLElement>('[data-watch-group="g1"] li[data-code="005930"] [data-main]')!;
-  fireEvent.contextMenu(row);
-  fireEvent.click(await screen.findByRole("menuitem", { name: "그룹에 추가" }));
-
-  const menu = await screen.findByRole("menu", { name: /그룹에 추가$/ });
-  expect(menu.textContent).not.toContain("그룹 없음");
-  const semiCheck = screen.getByRole("menuitemcheckbox", { name: /반도체/ });
-  expect(semiCheck.textContent).toContain("끄면 관심종목에서 빠짐");
+  openMenu("005930");
+  expect(screen.queryByRole("menuitem", { name: /^여기서만 빼기/ })).toBeNull();
+  openMenu("000660");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^여기서만 빼기/ }));
+  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.symbols)).toEqual([["005930"], ["000660"]]);
+  act(() => { useWatchlistStore.getState().put("L", "000660", "g1"); });
+  openMenu("000660", "g2");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^관심종목에서 빼기/ }));
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["005930"]);
 });
 
-test("그룹 메뉴에 그룹 풀기가 없고 그룹 지우기 대화상자에서 옮기고 지우기·종목도 지우기가 동작한다", async () => {
-  act(() => {
-    seedWatchlist({
-      id: "L",
-      name: "기본",
-      symbols: ["005930", "000660", "035420"],
-      groups: [
-        { id: "g1", name: "반도체", symbols: ["005930", "000660"] },
-        { id: "g2", name: "AI", symbols: ["000660", "035420"] },
-      ],
-    });
-  });
-  renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
 
-  fireEvent.click(screen.getByRole("button", { name: "AI 그룹 메뉴" }));
-  expect(screen.queryByRole("menuitem", { name: "그룹 풀기" })).toBeNull();
-  fireEvent.click(screen.getByRole("menuitem", { name: "그룹 지우기…" }));
-
-  const dialog = await screen.findByRole("dialog");
-  const moveRadio = dialog.querySelector<HTMLInputElement>('input[type="radio"][value="move"]')!;
-  const dropRadio = dialog.querySelector<HTMLInputElement>('input[type="radio"][value="drop"]')!;
-  expect(moveRadio.checked).toBe(true);
-  expect(dropRadio.checked).toBe(false);
-  expect(dialog.textContent).toContain("1종목이 관심종목에서 빠지고 1종목은 다른 그룹에 남습니다");
-
-  fireEvent.click(screen.getByRole("button", { name: "그룹 지우기" }));
-  const afterMove = useWatchlistStore.getState().lists[0]!;
-  expect(afterMove.symbols).toEqual(["005930", "000660", "035420"]);
-  expect(afterMove.groups).toEqual([{ id: "g1", name: "반도체", symbols: ["005930", "000660", "035420"] }]);
-
-  act(() => {
-    seedWatchlist({
-      id: "L",
-      name: "기본",
-      symbols: ["005930", "000660", "035420"],
-      groups: [
-        { id: "g1", name: "반도체", symbols: ["005930", "000660"] },
-        { id: "g2", name: "AI", symbols: ["000660", "035420"] },
-      ],
-    });
-  });
-  fireEvent.click(screen.getByRole("button", { name: "AI 그룹 메뉴" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "그룹 지우기…" }));
-  const dialog2 = await screen.findByRole("dialog");
-  fireEvent.click(dialog2.querySelector<HTMLInputElement>('input[type="radio"][value="drop"]')!);
-  fireEvent.click(screen.getByRole("button", { name: "그룹 지우기" }));
-
-  const afterDrop = useWatchlistStore.getState().lists[0]!;
-  expect(afterDrop.symbols).toEqual(["005930", "000660"]);
-  expect(afterDrop.groups).toEqual([{ id: "g1", name: "반도체", symbols: ["005930", "000660"] }]);
-});
-
-test("넣을 곳 알약은 그룹이 1개면 관심종목을 보이고 2개 이상이면 첫 그룹을 기본으로 고른다", async () => {
+test("넣을 곳 알약은 메모가 없으면 관심종목을 보이고 있으면 첫 메모를 기본으로 고른다", async () => {
   seedWatchlist({
     id: "L",
     name: "기본",
     symbols: [],
-    groups: [{ id: "g1", name: "기본", symbols: [] }],
+    groups: [{ id: "g1", name: "", symbols: [] }],
   });
   useSelectionStore.getState().openSearch("watch", { listId: "L", groupId: "g1" });
   renderWithProviders(<SearchDialog />);

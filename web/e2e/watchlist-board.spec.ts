@@ -93,13 +93,13 @@ async function setWatchPanelSize(page: Page, width: number, height?: number) {
   }, { width, height });
 }
 
-async function hoverDrag(page: Page, source: Locator, target: Locator) {
+async function hoverDrag(page: Page, source: Locator, target: Locator, atHeight = 0.5) {
   const from = (await source.boundingBox())!;
   const to = (await target.boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
-  await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height / 2);
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height * atHeight, { steps: 10 });
+  await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height * atHeight);
 }
 
 const CODES = makeCodes(6);
@@ -111,21 +111,22 @@ const GROUPS: readonly WatchGroup[] = [
 const TWO_CELLS: WatchGrid = { cols: 2, rows: 1, cells: [["chip"], ["cell", "bio"]] };
 
 const watchCell = (page: Page, number: number) => panel(page).getByRole("group", { name: `칸 ${number}`, exact: true });
-const groupHead = (page: Page, name: string) => panel(page).getByRole("button", { name: new RegExp(`^${name} \\d+종목$`) });
+const memo = (page: Page, name: string) => panel(page).getByRole("button", { name: `메모 ${name}`, exact: true });
+const LOWER_HALF = { targetPosition: { x: 40, y: 18 } };
 const arrayButton = (page: Page) => page.getByTestId("watch-array-btn");
 const savedGroups = (scenario: Scenario) => scenario.documents.watchlists().lists[0]!.groups.map((group) => [group.name, group.symbols]);
 const current = (page: Page, code: string) => row(page, code).locator("[data-main]");
 
 async function expectCells(page: Page, cells: readonly (readonly string[])[]) {
   await expect.poll(() => panel(page).locator("[data-watch-cell]").evaluateAll((nodes) =>
-    nodes.map((node) => [...node.querySelectorAll("[data-group-toggle]")].map((head) => head.getAttribute("aria-label")?.replace(/ \d+종목$/, "")))),
+    nodes.map((node) => [...node.querySelectorAll("[data-memo]")].map((line) => line.getAttribute("aria-label")?.replace(/^메모 /, "")))),
   ).toEqual(cells);
 }
 
 test.describe("관심종목 배열", () => {
   test.use({ viewport: { width: 1600, height: 960 } });
 
-  test("열 단추 왼쪽의 배열 단추로 칸을 늘리면 그룹은 첫 칸에 남고 새로고침 뒤에도 그대로다", async ({ page, scenario }) => {
+  test("열 단추 왼쪽의 배열 단추로 칸을 늘리면 메모와 종목은 첫 칸에 남고 새로고침 뒤에도 그대로다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS });
     await page.goto("/");
@@ -147,7 +148,7 @@ test.describe("관심종목 배열", () => {
     await expectCells(page, [["반도체", "2차전지", "바이오"], [], [], []]);
   });
 
-  test("배열을 줄이면 사라진 칸의 그룹이 가려지고, 다시 늘리면 원래 칸에 보인다", async ({ page, scenario }) => {
+  test("배열을 줄이면 사라진 칸의 묶음이 가려지고, 다시 늘리면 원래 칸에 보인다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, grid: { cols: 3, rows: 1, cells: [["chip"], ["cell"], ["bio"]] } });
     await page.goto("/");
@@ -155,7 +156,7 @@ test.describe("관심종목 배열", () => {
 
     await arrayButton(page).click();
     await page.getByTestId("watch-array-2x1").hover();
-    await expect(page.getByTestId("watch-array-note")).toContainText("1그룹이 가려집니다");
+    await expect(page.getByTestId("watch-array-note")).toContainText("1묶음이 가려집니다");
     await page.getByTestId("watch-array-2x1").click();
     await expectCells(page, [["반도체"], ["2차전지"]]);
 
@@ -165,12 +166,12 @@ test.describe("관심종목 배열", () => {
     await expectCells(page, [["반도체"], ["2차전지"], ["바이오"]]);
   });
 
-  test("그룹 메뉴로 이 창에서 숨긴 그룹은 새로고침 뒤에도 가려지고, 배열을 늘리면 다시 보인다", async ({ page, scenario }) => {
+  test("메모 메뉴로 이 창에서 숨긴 묶음은 새로고침 뒤에도 가려지고, 배열을 늘리면 다시 보인다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, grid: { cols: 3, rows: 1, cells: [["chip"], ["cell"], ["bio"]] } });
     await page.goto("/");
     await expectCells(page, [["반도체"], ["2차전지"], ["바이오"]]);
-    await page.getByRole("button", { name: "2차전지 그룹 메뉴" }).click();
+    await memo(page, "2차전지").click({ button: "right" });
     await page.getByRole("menuitem", { name: "이 창에서 숨기기" }).click();
     await expectCells(page, [["반도체"], [], ["바이오"]]);
     await pollSaved(() => scenario.documents.layout().windows.find((window) => window.kind === "watchlist")).toMatchObject({ grid: { hidden: ["cell"] } });
@@ -182,7 +183,7 @@ test.describe("관심종목 배열", () => {
     await expectCells(page, [["반도체"], ["2차전지"], ["바이오"], [], [], []]);
   });
 
-  test("옛 4열 창은 그룹을 네 칸에 차례로 나눠 담아 열린다", async ({ page, scenario }) => {
+  test("옛 4열 창은 묶음을 네 칸에 차례로 나눠 담아 열린다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, columns: 4 });
     await page.goto("/");
@@ -202,30 +203,30 @@ test.describe("관심종목 배열", () => {
     await page.getByRole("button", { name: /^되돌리기$/ }).click();
     await pollSaved(() => savedGroups(scenario)).toEqual(GROUPS.map((group) => [group.name, group.symbols]));
 
-    await hoverDrag(page, row(page, CODES[0]!), groupHead(page, "2차전지"));
+    await hoverDrag(page, row(page, CODES[0]!), memo(page, "2차전지"));
     await expect(page.locator("[data-symbol-drag-verb]")).toHaveText("2차전지에 복사");
     await page.keyboard.down("Shift");
-    const head = (await groupHead(page, "2차전지").boundingBox())!;
+    const head = (await memo(page, "2차전지").boundingBox())!;
     await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
     await expect(page.locator("[data-symbol-drag-verb]")).toHaveText("2차전지로 옮김");
     await page.mouse.up();
     await page.keyboard.up("Shift");
-    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", [CODES[1]]], ["2차전지", [CODES[2], CODES[3], CODES[0]]], ["바이오", CODES.slice(4, 6)]]);
+    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", [CODES[1]]], ["2차전지", [CODES[0], CODES[2], CODES[3]]], ["바이오", CODES.slice(4, 6)]]);
   });
 
-  test("같은 칸의 다른 그룹으로 끌면 옮기고, Ctrl을 누르면 복사한다", async ({ page, scenario }) => {
+  test("같은 칸의 다른 메모 아래로 끌면 옮기고, Ctrl을 누르면 복사한다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, grid: TWO_CELLS });
     await page.goto("/");
     await expect(row(page, CODES[2]!)).toBeVisible();
 
-    await row(page, CODES[2]!).dragTo(groupHead(page, "바이오"));
-    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", [CODES[3]]], ["바이오", [CODES[4], CODES[5], CODES[2]]]]);
+    await row(page, CODES[2]!).dragTo(memo(page, "바이오"), LOWER_HALF);
+    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", [CODES[3]]], ["바이오", [CODES[2], CODES[4], CODES[5]]]]);
 
     await page.keyboard.down("Control");
-    await row(page, CODES[3]!).dragTo(groupHead(page, "바이오"));
+    await row(page, CODES[3]!).dragTo(memo(page, "바이오"), LOWER_HALF);
     await page.keyboard.up("Control");
-    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", [CODES[3]]], ["바이오", [CODES[4], CODES[5], CODES[2], CODES[3]]]]);
+    await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", CODES.slice(0, 2)], ["2차전지", [CODES[3]]], ["바이오", [CODES[3], CODES[2], CODES[4], CODES[5]]]]);
   });
 
   test("칸 배경은 창 면과 같고 칸 사이에 1px 선이 있다", async ({ page, scenario }) => {
@@ -248,36 +249,35 @@ test.describe("관심종목 배열", () => {
     expect(right.x - left.x - left.width).toBeCloseTo(0, 1);
   });
 
-  test("종목을 빈 칸에 놓으면 그 칸에 새 그룹이 생긴다", async ({ page, scenario }) => {
+  test("종목을 빈 칸에 놓으면 메모 없이 그 칸에 들어간다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, grid: { ...TWO_CELLS, cols: 3 } });
     await page.goto("/");
-    await expect(watchCell(page, 3)).toContainText("그룹이나 종목을 끌어 놓으세요");
+    await expect(watchCell(page, 3)).toContainText("종목이나 메모를 끌어 놓으세요");
 
     await hoverDrag(page, row(page, CODES[0]!), watchCell(page, 3));
-    await expect(watchCell(page, 3)).toContainText("여기 놓으면 새 그룹으로 복사");
+    await expect(watchCell(page, 3)).toContainText("여기 놓으면 복사");
     await page.mouse.up();
-    await watchCell(page, 3).getByRole("textbox", { name: "그룹 이름" }).fill("새 칸");
-    await page.keyboard.press("Enter");
-    await expectCells(page, [["반도체"], ["2차전지", "바이오"], ["새 칸"]]);
-    await pollSaved(() => savedGroups(scenario).at(-1)).toEqual(["새 칸", [CODES[0]]]);
+    await expect(watchCell(page, 3).locator(`li[data-code="${CODES[0]}"]`)).toBeVisible();
+    await expectCells(page, [["반도체"], ["2차전지", "바이오"], []]);
+    await pollSaved(() => savedGroups(scenario).at(-1)).toEqual(["", [CODES[0]]]);
   });
 
-  test("그룹 머리를 끌거나 메뉴의 칸 지도로 다른 칸에 옮기고 되돌린다", async ({ page, scenario }) => {
+  test("메모를 끌거나 메뉴의 칸 지도로 다른 칸에 옮기고 되돌린다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedWatchlist(scenario, { groups: GROUPS, grid: TWO_CELLS });
     await page.goto("/");
     await expectCells(page, [["반도체"], ["2차전지", "바이오"]]);
 
-    await groupHead(page, "반도체").dragTo(groupHead(page, "바이오"), { targetPosition: { x: 20, y: 3 } });
+    await memo(page, "반도체").dragTo(memo(page, "바이오"), { targetPosition: { x: 20, y: 3 } });
     await expectCells(page, [[], ["2차전지", "반도체", "바이오"]]);
     await page.getByRole("button", { name: /^되돌리기$/ }).click();
     await expectCells(page, [["반도체"], ["2차전지", "바이오"]]);
 
-    await panel(page).getByRole("button", { name: "바이오 그룹 메뉴" }).click();
-    await page.getByRole("group", { name: "칸으로 옮기기" }).getByRole("button", { name: "칸 1", exact: true }).click();
+    await memo(page, "바이오").click({ button: "right" });
+    await page.getByRole("group", { name: /칸으로 옮기기$/ }).getByRole("button", { name: "칸 1", exact: true }).click();
     await expectCells(page, [["반도체", "바이오"], ["2차전지"]]);
-    await expect(groupHead(page, "바이오")).toBeFocused();
+    await expect(memo(page, "바이오")).toBeFocused();
     await pollSaved(() => savedWatchGrid(scenario, DEFAULT_LAYOUT_ID)).toEqual({ cols: 2, rows: 1, cells: [["chip", "bio"], ["cell"]] });
   });
 
@@ -313,7 +313,7 @@ test.describe("관심종목 배열", () => {
     await pollSaved(() => CODES.filter((code) => watched().includes(code))).toEqual(CODES.slice(2, 6));
   });
 
-  test("인라인 검색 결과를 칸의 빈 바닥에 놓으면 그 칸의 마지막 그룹 끝에 추가된다", async ({ page, scenario }) => {
+  test("인라인 검색 결과를 칸의 빈 바닥에 놓으면 그 칸 맨 끝에 추가된다", async ({ page, scenario }) => {
     seedWatchlist(scenario, {
       groups: [{ id: "chip", name: "반도체", symbols: ["005930", "000660"] }, { id: "cell", name: "2차전지", symbols: ["086520"] }],
       grid: { cols: 2, rows: 1, cells: [["chip"], ["cell"]] },

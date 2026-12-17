@@ -31,23 +31,35 @@ async function put(page: Page, query: string) {
   await input(page).press("Enter");
 }
 
-test("그룹 머리의 ＋로 열면 그 그룹에 넣고 창을 연 채 이어서 넣는다", async ({ scenario, page }) => {
+test("메모 줄의 위에 종목 추가로 열면 그 메모 위에 넣고 창을 연 채 이어서 넣는다", async ({ scenario, page }) => {
   await seed(scenario);
   await page.goto("/?symbol=005930");
-  await panel(page).getByRole("button", { name: "2차전지 1종목" }).hover();
-  await panel(page).getByRole("button", { name: "2차전지에 종목 넣기" }).click();
-  await expect(pill(page, "2차전지")).toBeVisible();
+  await panel(page).getByRole("button", { name: "메모 2차전지", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "위에 종목 추가…" }).click();
+  await expect(pill(page, "2차전지 위")).toBeVisible();
   await expect(input(page)).toBeFocused();
 
   await put(page, "000660");
-  await expect(toast(page)).toContainText("SK하이닉스 · 2차전지에 넣었습니다");
+  await expect(toast(page)).toContainText("SK하이닉스 · 2차전지 위에 넣었습니다");
   await expect(dialog(page)).toBeVisible();
   await expect(input(page)).toBeFocused();
   await put(page, "035420");
-  await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005930"]], ["2차전지", ["086520", "000660", "035420"]]]);
-  expect(served(scenario).symbols).toEqual(["005930", "086520", "000660", "035420"]);
+  await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005930", "000660", "035420"]], ["2차전지", ["086520"]]]);
   await dialog(page).getByRole("button", { name: "검색 닫기" }).click();
   await expect(dialog(page)).toBeHidden();
+});
+
+test("종목 줄의 위에 종목 추가는 고른 줄 바로 위에 차례로 넣는다", async ({ scenario, page }) => {
+  await seed(scenario, ["005930", "086520"], [{ id: "g1", name: "", symbols: ["005930", "086520"] }]);
+  await page.goto("/?symbol=005930");
+  await expect(panel(page).locator('li[data-code="086520"]')).toContainText("에코프로");
+  await panel(page).locator('li[data-code="086520"] [data-main]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: "위에 종목 추가…" }).click();
+  await expect(pill(page, "에코프로 위")).toBeVisible();
+  await put(page, "000660");
+  await expect(toast(page)).toContainText("SK하이닉스");
+  await put(page, "035420");
+  await pollSaved(() => servedGroups(scenario)).toEqual([["", ["005930", "000660", "035420", "086520"]]]);
 });
 
 test("넣기를 되돌리면 새로 넣은 종목은 목록에서도 빠진다", async ({ scenario, page }) => {
@@ -62,11 +74,9 @@ test("넣기를 되돌리면 새로 넣은 종목은 목록에서도 빠진다",
   expect(served(scenario).symbols).toEqual(["005930", "086520"]);
 });
 
-test("이미 목록에 있는 종목은 그룹에만 더하고 되돌리면 그 그룹에서만 뺀다", async ({ scenario, page }) => {
+test("이미 목록에 있는 종목은 고른 자리에만 더하고 되돌리면 그 자리에서만 뺀다", async ({ scenario, page }) => {
   await seed(scenario);
-  await page.goto("/?symbol=005930");
-  await panel(page).getByRole("button", { name: "반도체 1종목" }).hover();
-  await panel(page).getByRole("button", { name: "반도체에 종목 넣기" }).click();
+  await openWatchSearch(page);
 
   await input(page).fill("005930");
   const present = dialog(page).getByRole("option").filter({ hasText: "005930" });
@@ -90,12 +100,11 @@ test("이미 목록에 있는 종목은 그룹에만 더하고 되돌리면 그 
   expect(served(scenario).symbols).toEqual(["005930", "086520"]);
 });
 
-test("마지막으로 고른 넣을 곳을 기억하고 앱을 다시 열면 첫 그룹이다", async ({ scenario, page }) => {
+test("마지막으로 고른 넣을 곳을 기억하고 앱을 다시 열면 첫 자리다", async ({ scenario, page }) => {
   await seed(scenario);
   await openWatchSearch(page);
   await expect(pill(page, "반도체")).toBeVisible();
   await pill(page, "반도체").click();
-  await expect(menu(page).getByText("그룹 없음")).toHaveCount(0);
   await expect(menu(page).getByRole("menuitemradio", { name: /^반도체/ })).toHaveAttribute("aria-checked", "true");
   await expect(menu(page).getByRole("menuitemradio", { name: /^반도체/ })).toContainText("1");
   await menu(page).getByRole("menuitemradio", { name: /^2차전지/ }).click();
@@ -113,27 +122,27 @@ test("마지막으로 고른 넣을 곳을 기억하고 앱을 다시 열면 첫
   await expect(pill(page, "반도체")).toBeVisible();
 });
 
-test("알약에서 없는 이름을 쳐 새 그룹을 만들고 그 그룹에 넣는다", async ({ scenario, page }) => {
+test("알약에서 없는 이름을 쳐 메모를 만들고 그 아래에 넣는다", async ({ scenario, page }) => {
   await seed(scenario);
   await openWatchSearch(page);
   await pill(page, "반도체").click();
   const filter = menu(page).getByRole("textbox", { name: "넣을 곳 찾기" });
   await expect(filter).toBeFocused();
-  await expect(filter).toHaveAttribute("placeholder", "그룹 찾기 또는 새 이름");
+  await expect(filter).toHaveAttribute("placeholder", "찾기 또는 새 메모");
 
   await filter.fill("반도");
   await expect(menu(page).getByRole("menuitemradio")).toHaveText([/^반도체/]);
-  await expect(menu(page).getByRole("menuitem", { name: /^'반도' 새 그룹 만들고 넣을 곳으로/ })).toBeEnabled();
+  await expect(menu(page).getByRole("menuitem", { name: /^'반도' 메모 만들고 넣을 곳으로/ })).toBeEnabled();
   await filter.fill("반도체");
   await expect(menu(page).getByRole("menuitem")).toHaveCount(0);
 
-  await filter.fill("가".repeat(21));
-  const tooLong = menu(page).getByRole("menuitem", { name: /새 그룹 만들고 넣을 곳으로/ });
+  await filter.fill("가".repeat(41));
+  const tooLong = menu(page).getByRole("menuitem", { name: /메모 만들고 넣을 곳으로/ });
   await expect(tooLong).toBeDisabled();
-  await expect(tooLong).toContainText("이름은 20자까지입니다");
+  await expect(tooLong).toContainText("메모는 40자까지입니다");
 
   await filter.fill("AI");
-  await menu(page).getByRole("menuitem", { name: "'AI' 새 그룹 만들고 넣을 곳으로" }).click();
+  await menu(page).getByRole("menuitem", { name: "'AI' 메모 만들고 넣을 곳으로" }).click();
   await expect(pill(page, "AI")).toBeVisible();
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005930"]], ["2차전지", ["086520"]], ["AI", []]]);
 
@@ -141,15 +150,15 @@ test("알약에서 없는 이름을 쳐 새 그룹을 만들고 그 그룹에 �
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005930"]], ["2차전지", ["086520"]], ["AI", ["000660"]]]);
 });
 
-test("그룹이 100개면 새 그룹 줄은 비활성이고 사유를 보인다", async ({ scenario, page }) => {
+test("메모가 100개면 새 메모 줄은 비활성이고 사유를 보인다", async ({ scenario, page }) => {
   const full = Array.from({ length: 100 }, (_, i): WatchGroup => ({ id: `G${i}`, name: `그룹 ${i + 1}`, symbols: i === 0 ? ["005930", "086520"] : [] }));
   await seed(scenario, ["005930", "086520"], full);
   await openWatchSearch(page);
   await pill(page, "그룹 1").click();
   await menu(page).getByRole("textbox", { name: "넣을 곳 찾기" }).fill("새이름");
-  const create = menu(page).getByRole("menuitem", { name: /새 그룹 만들고 넣을 곳으로/ });
+  const create = menu(page).getByRole("menuitem", { name: /메모 만들고 넣을 곳으로/ });
   await expect(create).toBeDisabled();
-  await expect(create).toContainText("그룹은 100개까지입니다");
+  await expect(create).toContainText("빈칸/메모는 100개까지입니다");
 });
 
 test("Tab으로 알약에 가서 키보드로 고르고 Esc는 메뉴만 닫는다", async ({ scenario, page }) => {
@@ -184,11 +193,13 @@ test("Tab으로 알약에 가서 키보드로 고르고 Esc는 메뉴만 닫는�
   await expect(input(page)).toHaveValue("0");
 });
 
-test("/ 검색에는 알약이 없고 별은 첫 그룹에 넣는다", async ({ scenario, page }) => {
+test("/ 검색에는 알약이 없고 별은 첫 자리에 넣는다", async ({ scenario, page }) => {
   await seed(scenario);
-  await page.goto("/?symbol=005930");
-  await panel(page).getByRole("button", { name: "2차전지에 종목 넣기" }).click();
-  await page.keyboard.press("Escape");
+  await openWatchSearch(page);
+  await pill(page, "반도체").click();
+  await menu(page).getByRole("menuitemradio", { name: /^2차전지/ }).click();
+  await input(page).press("Escape");
+  await expect(dialog(page)).toBeHidden();
   await page.keyboard.press("/");
   const open = page.getByRole("dialog", { name: "종목 검색" });
   await expect(open.getByRole("button", { name: /^넣을 곳/ })).toHaveCount(0);

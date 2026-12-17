@@ -123,7 +123,7 @@ test("모바일 관심종목은 목록·표·지도 세 보기와 밀도 전환(
   await expect(page).toHaveURL(/screen=stock&code=/);
 });
 
-test("그룹 머리 요약·접기, 왼쪽 밀기 빼기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
+test("메모 줄 평균 등락률·접기, 왼쪽 밀기 빼기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
   seedWatchlist(
     scenario,
     ["005930", "000660", "035420"],
@@ -144,15 +144,15 @@ test("그룹 머리 요약·접기, 왼쪽 밀기 빼기, 행 탭 종목 허브 
   );
 
   const watch = await openWatchTab(page);
-  const semiHead = watch.getByRole("button", { name: "반도체 2종목", exact: true });
-  await expect(semiHead).toBeVisible();
-  await expect(semiHead).toContainText("1.50%");
+  const semiFold = watch.getByRole("button", { name: /^메모 반도체 아래 2종목 (접기|펴기)$/ });
+  await expect(watch.getByRole("button", { name: "메모 반도체", exact: true })).toBeVisible();
+  await expect(semiFold.locator("xpath=..")).toContainText("1.50%");
 
-  await semiHead.click();
-  await expect(semiHead).toHaveAttribute("aria-expanded", "false");
+  await semiFold.click();
+  await expect(semiFold).toHaveAttribute("aria-expanded", "false");
   await expect(watch.locator('li[data-code="005930"]')).toHaveCount(0);
-  await semiHead.click();
-  await expect(semiHead).toHaveAttribute("aria-expanded", "true");
+  await semiFold.click();
+  await expect(semiFold).toHaveAttribute("aria-expanded", "true");
   await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
 
   const naverRow = watch.locator('li[data-code="035420"]');
@@ -164,6 +164,29 @@ test("그룹 머리 요약·접기, 왼쪽 밀기 빼기, 행 탭 종목 허브 
   await expect(samsungRow).toBeVisible();
   await samsungRow.locator("[data-main]").click();
   await expect(page).toHaveURL(/screen=stock&code=005930/);
+});
+
+test("종목 줄을 길게 누르면 종목을 열지 않고 메뉴가 떠 위에 메모를 넣는다", async ({ page, scenario }) => {
+  seedWatchlist(scenario, ["005930", "000660"], [{ id: "g", name: "", symbols: ["005930", "000660"] }]);
+  const watch = await openWatchTab(page);
+  const main = watch.locator('li[data-code="000660"] [data-main]');
+  await expect(main).toContainText("SK하이닉스");
+  const box = (await main.boundingBox())!;
+  const touch = { pointerId: 1, pointerType: "touch", button: 0, clientX: box.x + 80, clientY: box.y + box.height / 2, bubbles: true };
+  await main.dispatchEvent("pointerdown", touch);
+  await expect(watch.locator('li[data-code="000660"]')).toHaveAttribute("data-dragging", "true");
+  await main.dispatchEvent("pointerup", touch);
+  await main.dispatchEvent("click", { clientX: touch.clientX, clientY: touch.clientY });
+  const rowMenu = page.getByRole("menu", { name: "SK하이닉스 행 동작" });
+  await expect(rowMenu).toBeVisible();
+  await expect(page).not.toHaveURL(/screen=stock/);
+
+  await rowMenu.getByRole("menuitem", { name: "위에 빈칸/메모 추가" }).click();
+  const input = page.getByRole("textbox", { name: "메모 글자" });
+  await input.fill("관찰");
+  await input.press("Enter");
+  await expect(watch.getByRole("button", { name: "메모 관찰", exact: true })).toBeVisible();
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((group) => [group.name, group.symbols])).toEqual([["", ["005930"]], ["관찰", ["000660"]]]);
 });
 
 test("200종목 목록에서 DOM 행 30 이하와 보이는 줄 시세 구독 24 이하를 지키고 탭 이탈 시 0으로 끊는다", async ({ page, scenario }) => {

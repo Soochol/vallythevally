@@ -15,9 +15,9 @@ beforeEach(() => {
   useUiStore.setState((s) => ({ ...s, prefs: { ...DEFAULT_UI_PREFS } }));
 });
 
-test("단일 그룹 관심종목에 빠른 추가하면 그 그룹에 넣고 중복이면 관심종목으로 알린다", () => {
+test("메모가 없는 관심종목에 빠른 추가하면 목록 끝에 넣고 중복이면 관심종목으로 알린다", () => {
   useWatchlistStore.getState().load(
-    [{ id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "기본", symbols: [] }] }],
+    [{ id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "", symbols: [] }] }],
     1,
   );
   addToWatchlist("005930", "삼성전자");

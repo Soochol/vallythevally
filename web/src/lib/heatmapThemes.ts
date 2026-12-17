@@ -1,6 +1,6 @@
 import type { HeatmapTheme } from "../api/generated/HeatmapTheme";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import type { Watchlist } from "../api/generated/Watchlist";
+import type { WatchGroup } from "../api/generated/WatchGroup";
 import { isIndexCode } from "./symbol";
 
 export const MAX_THEMES = 100;
@@ -136,10 +136,10 @@ export interface ImportReport {
   indexDropped: { name: string; count: number }[];
 }
 
-export function importWatchlistGroups(themes: readonly HeatmapTheme[], list: Watchlist, newId: () => string): { themes: HeatmapTheme[]; report: ImportReport } {
+export function importWatchlistGroups(themes: readonly HeatmapTheme[], groups: readonly WatchGroup[], newId: () => string): { themes: HeatmapTheme[]; report: ImportReport } {
   const report: ImportReport = { imported: [], sameName: [], invalidName: [], overThemeLimit: [], truncated: [], indexDropped: [] };
   const next = [...themes];
-  for (const group of list.groups) {
+  for (const group of groups) {
     const name = group.name.trim();
     if (name === "" || nameLength(name) > MAX_THEME_NAME_CHARS) {
       report.invalidName.push(group.name);
@@ -168,7 +168,7 @@ export function importNotices(report: ImportReport): string[] {
   if (report.sameName.length > 0) notices.push(`이름이 같은 테마가 이미 있어 건너뜀: ${report.sameName.join(", ")}`);
   if (report.invalidName.length > 0) notices.push(`이름이 비었거나 ${MAX_THEME_NAME_CHARS}자를 넘어 건너뜀: ${report.invalidName.map((name) => `‘${name}’`).join(", ")}`);
   if (report.overThemeLimit.length > 0) notices.push(`테마가 ${MAX_THEMES}개를 넘어 건너뜀: ${report.overThemeLimit.join(", ")}`);
-  for (const { name, kept, total } of report.truncated) notices.push(`‘${name}’ 그룹은 종목이 ${total}개라 앞의 ${kept}개만 넣었습니다.`);
-  for (const { name, count } of report.indexDropped) notices.push(`‘${name}’ 그룹의 지수 ${count}개는 뺐습니다.`);
+  for (const { name, kept, total } of report.truncated) notices.push(`‘${name}’은 종목이 ${total}개라 앞의 ${kept}개만 넣었습니다.`);
+  for (const { name, count } of report.indexDropped) notices.push(`‘${name}’의 지수 ${count}개는 뺐습니다.`);
   return notices;
 }

@@ -58,7 +58,7 @@ export const SLIDES: readonly Slide[] = [
     facts: [
       { kind: "text", text: "테마 히트맵" },
       { kind: "text", text: "조건식 스크리너" },
-      { kind: "text", text: "관심종목 그룹" },
+      { kind: "text", text: "관심종목 메모" },
     ],
     caption: { kind: "static", figure: "FIG.04", label: "테마 히트맵 · 등락률" },
   },

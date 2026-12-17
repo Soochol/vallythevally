@@ -20,6 +20,7 @@ import { useActionKeys, useUiStore } from "../../stores/ui";
 import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { putSymbolWithToast } from "../watch/groupActions";
+import { useWatchGroupLabels } from "../watch/useWatchGroupLabels";
 import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PutTargetPill } from "./PutTargetPill";
@@ -102,7 +103,9 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const rememberedGroupId = variant.purpose === "watch" && putTarget?.listId === watchlist.id ? putTarget.groupId : null;
   const resolvedGroupId = defaultPutGroup(watchlist, rememberedGroupId);
   const putGroup = watchlist.groups.find((g) => g.id === resolvedGroupId) ?? watchlist.groups[0]!;
-  const putName = watchlist.groups.length > 1 ? putGroup.name : WATCHLIST_TITLE;
+  const labelOfPutGroup = useWatchGroupLabels(watchlist);
+  const putAbove = variant.purpose === "watch" && putTarget?.groupId === putGroup.id ? putTarget : null;
+  const putName = labelOfPutGroup(putGroup);
   const mode = tapeTarget !== null ? ({ kind: "symbols", query: normalizeQuery(input) } as const) : searchMode(input);
   const query = mode.query;
   const filters = SEARCH_FILTERS[market];
@@ -133,7 +136,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   }, [activeIndex, ids, contents]);
 
   const put = (info: SymbolInfo) => {
-    putSymbolWithToast(watchlist, info, putGroup.id);
+    putSymbolWithToast(watchlist, info, putGroup.id, putAbove?.before, putAbove?.above);
   };
   const toggleOrAdd = (info: SymbolInfo, toggle: boolean) => {
     if (toggle && watchlist.symbols.includes(info.code)) {
@@ -319,7 +322,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
       </div>}
       {tapeTarget !== null ? <TapeCellSearchFooter target={tapeTarget} hints={(filled) => <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{filled ? "바꾸기" : "넣고 다음 빈 칸"}</Hint><Hint keys={["Esc"]}>닫기</Hint></>} onRetarget={(index) => { useSelectionStore.getState().setTapeCellSearchTarget(index); inputRef.current?.focus(); }} />
       : variant.purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
-        <PutTargetPill list={watchlist} group={putGroup} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
+        <PutTargetPill list={watchlist} group={putGroup} above={putAbove?.above} labelOf={labelOfPutGroup} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
         <span className="flex-1" />
         <div role="group" aria-label="키 안내" className="flex items-center gap-3 phone:hidden">{hints}</div>
       </div> : <div role="group" aria-label="키 안내" className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:hidden">{hints}</div>}
