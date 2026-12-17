@@ -154,8 +154,8 @@
   .ui-mode-bar-close:active { background:color-mix(in srgb, var(--danger) 24%, transparent); color:var(--danger); }
 
   .symbol-mark { display:grid; flex:none; place-items:center; width:var(--list-mark); height:var(--list-mark); overflow:hidden; border-radius:var(--r-round); background:var(--raised); color:var(--text-2); font-size:var(--fs-row-sub); font-weight:600; line-height:1; white-space:nowrap; user-select:none; }
-  .symbol-mark[data-size=name] { width:var(--mark-name); height:var(--mark-name); font-size:var(--fs-xs); }
-  .symbol-mark[data-size=option] { width:var(--mark-option); height:var(--mark-option); font-size:var(--fs-xs); }
+  .symbol-mark[data-size=name] { width:var(--mark-name); height:var(--mark-name); font-size:var(--fs-xs); font-weight:500; }
+  .symbol-mark[data-size=option] { width:var(--mark-option); height:var(--mark-option); font-size:var(--fs-xs); font-weight:500; }
   .symbol-mark[data-size=result] { width:var(--mark-result); height:var(--mark-result); font-size:var(--fs-s); }
   .symbol-mark > img { width:100%; height:100%; object-fit:cover; }
   .ui-colhead { box-sizing:border-box; background:var(--colhead-bg); color:var(--colhead-color); font-size:var(--colhead-fs); font-weight:var(--colhead-fw); white-space:nowrap; user-select:none; }

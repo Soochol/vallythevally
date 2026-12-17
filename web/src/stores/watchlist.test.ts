@@ -371,18 +371,18 @@ test("미분류 종목이 있는 문서를 반복해 load해도 '기타' 그룹 
   expect(second).toBe(first);
 });
 
-test("공개 모드 키 사용자는 사용 가능 키당 198종목 상한을 적용하고 키가 줄어도 기존 종목을 지우지 않는다", () => {
+test("공개 모드 키 사용자는 사용 가능 키당 150종목 상한을 적용하고 키가 줄어도 기존 종목을 지우지 않는다", () => {
   const codes250 = Array.from({ length: 250 }, (_, i) => String(i + 1).padStart(6, "0"));
   const s = useWatchlistStore.getState();
 
   setPublicKeys(1);
   const cappedAdd = s.addAll(FIRST_WATCHLIST_ID, codes250);
-  expect(cappedAdd).toEqual({ added: 198, blocked: 52, cap: 198 });
-  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(198);
+  expect(cappedAdd).toEqual({ added: 150, blocked: 100, cap: 150 });
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(150);
 
   setPublicKeys(2);
   const growAdd = s.addAll(FIRST_WATCHLIST_ID, codes250);
-  expect(growAdd).toEqual({ added: 52, blocked: 0, cap: 396 });
+  expect(growAdd).toEqual({ added: 100, blocked: 0, cap: 300 });
   expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
 
   s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "g2", "보조", []);
@@ -392,29 +392,29 @@ test("공개 모드 키 사용자는 사용 가능 키당 198종목 상한을 �
   s.load(structuredClone(useWatchlistStore.getState().lists), 200);
   expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
 
-  expect(s.put(FIRST_WATCHLIST_ID, "999999", FIRST_WATCH_GROUP_ID)).toEqual({ outcome: "limit", undo: null, cap: 198 });
+  expect(s.put(FIRST_WATCHLIST_ID, "999999", FIRST_WATCH_GROUP_ID)).toEqual({ outcome: "limit", undo: null, cap: 150 });
   expect(s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "g3", "새그룹", ["999999"])).toEqual({
     created: false,
     added: 0,
     blocked: 1,
-    cap: 198,
+    cap: 150,
     undo: null,
   });
 
   const joined = s.put(FIRST_WATCHLIST_ID, "000001", "g2");
   expect(joined.outcome).toBe("joined");
-  expect(joined.cap).toBe(198);
+  expect(joined.cap).toBe(150);
   expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
   expect(useWatchlistStore.getState().lists[0]!.groups[1]!.symbols).toEqual(["000001"]);
 
-  for (const code of codes250.slice(197)) s.remove(FIRST_WATCHLIST_ID, code);
-  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(197);
+  for (const code of codes250.slice(149)) s.remove(FIRST_WATCHLIST_ID, code);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(149);
   const afterTrim = s.put(FIRST_WATCHLIST_ID, "999999", FIRST_WATCH_GROUP_ID);
   expect(afterTrim.outcome).toBe("added");
-  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(198);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(150);
 });
 
-test("키 없는 공개 모드와 로컬 모드는 198 상한이 없다", () => {
+test("키 없는 공개 모드와 로컬 모드는 키당 상한이 없다", () => {
   const codes250 = Array.from({ length: 250 }, (_, i) => String(i + 1).padStart(6, "0"));
   setPublicKeys(0);
   expect(useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, codes250)).toEqual({ added: 250, blocked: 0, cap: null });

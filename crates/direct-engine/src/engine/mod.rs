@@ -37,6 +37,7 @@ use self::reads::Read;
 use self::view::pool_view;
 
 pub const RETRY_MS: i64 = 5_000;
+pub const REFUSED_SYMBOL_RETRY_MS: i64 = 60_000;
 pub const TOKEN_REFRESH_MARGIN_MS: i64 = 300_000;
 pub const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
 pub const MAX_READ_PAGES: usize = 20;
@@ -145,7 +146,7 @@ impl Engine {
         let keys = self.keys.values().filter_map(Entry::next_wake_ms);
         let queued = self.queued.iter().map(|(at_ms, _)| *at_ms);
         let queued_reads = self.queued_reads.iter().map(|(at_ms, _)| *at_ms);
-        keys.chain(queued).chain(queued_reads).chain(self.market_rest.next_wake_ms()).chain(self.book.next_due_ms()).min()
+        keys.chain(queued).chain(queued_reads).chain(self.market_rest.next_wake_ms()).chain(self.book.next_due_ms()).chain(self.states.pool().next_readmit_ms()).min()
     }
 
     pub fn step(&mut self, now_ms: i64, input: Input) -> Vec<Output> {
@@ -203,7 +204,7 @@ impl Engine {
             Command::TokenRejected { id } => self.block(now_ms, id, BlockReason::TokenRejected, out),
             Command::IpRejected { id } => self.reject_ip(now_ms, id, out),
             Command::RetryKey { id } => self.retry_key(now_ms, id, out),
-            Command::WantSymbols { symbols } => self.want_symbols(now_ms, symbols, out),
+            Command::WantSymbols { symbols, held } => self.want_symbols(now_ms, symbols, held, out),
             Command::WantVi { wanted } => self.vi_wanted = wanted,
             Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
             Command::Reconnect => self.reconnect(now_ms, out),
@@ -218,7 +219,7 @@ impl Engine {
         }
     }
 
-    fn want_symbols(&mut self, now_ms: i64, symbols: Vec<SymbolCode>, out: &mut Vec<Output>) {
+    fn want_symbols(&mut self, now_ms: i64, symbols: Vec<SymbolCode>, held: Vec<SymbolCode>, out: &mut Vec<Output>) {
         let mut valid = Vec::with_capacity(symbols.len());
         let mut invalid = Vec::new();
         let mut seen_valid = BTreeSet::new();
@@ -240,11 +241,12 @@ impl Engine {
         if !invalid.is_empty() {
             out.push(Output::Event(EngineEvent::InvalidSymbols { symbols: invalid }));
         }
-        let plan = self.states.want(valid);
+        let held = held.into_iter().filter(|code| Market::parse_symbol(code).is_some_and(|symbol| seen_valid.insert(symbol))).collect();
+        let plan = self.states.want(valid, held);
         self.apply_plan(now_ms, plan, out);
     }
 
-    fn apply_plan(&mut self, now_ms: i64, plan: SeatPlan, out: &mut Vec<Output>) {
+    pub(super) fn apply_plan(&mut self, now_ms: i64, plan: SeatPlan, out: &mut Vec<Output>) {
         for (symbol, id) in &plan.release {
             if let Some(entry) = self.keys.get_mut(id) {
                 entry.market.unwant(symbol);
@@ -271,7 +273,7 @@ impl Engine {
         }
     }
 
-    fn pump_market(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+    pub(super) fn pump_market(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let Some(entry) = self.keys.get_mut(&id) else { return };
         if entry.key.broker != Broker::Kiwoom || !entry.socket_is_live() {
             return;
@@ -339,6 +341,8 @@ impl Engine {
         for id in ids {
             self.tick_key(now_ms, id, out);
         }
+        let readmitted = self.states.readmit(now_ms);
+        self.apply_optional_plan(now_ms, readmitted, out);
         for entry in self.book.due(now_ms) {
             self.start_probe(now_ms, entry, out);
         }
@@ -383,6 +387,8 @@ impl Engine {
             self.close_authed_socket(now_ms, id, out);
         } else if socket_reopen {
             self.reopen_socket(id, out);
+        } else {
+            self.pump_market(now_ms, id, out);
         }
         if refresh_due {
             self.enter(now_ms, id, PhaseTarget::Issue, out);

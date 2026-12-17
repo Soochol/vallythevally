@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use broker_core::limit::{KIS_SENDS_PER_WINDOW, RateWindows};
 use broker_core::seats::{BlockReason, KeyId, KeyState, PoolStatus, SeatPlan, SeatPool};
@@ -6,6 +6,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::envelope::BrokerKey;
 use contract::gateway::{BrokerSessionState, GatewayErrorCode};
+use domain::Symbol;
 use kis_core::error::Category as KisCategory;
 use kiwoom_core::error::{Category, CodeKey, Failure};
 
@@ -92,8 +93,17 @@ impl KeyStates {
         &self.pool
     }
 
-    pub(super) fn want(&mut self, symbols: Vec<SymbolCode>) -> SeatPlan {
-        self.pool.want(symbols)
+    pub(super) fn want(&mut self, symbols: Vec<SymbolCode>, held: Vec<SymbolCode>) -> SeatPlan {
+        self.pool.want(symbols, held)
+    }
+
+    pub(super) fn refuse(&mut self, id: KeyId, symbols: &BTreeSet<Symbol>, until_ms: i64) -> SeatPlan {
+        let codes: Vec<SymbolCode> = self.pool.symbols_of(&id).filter(|code| Market::parse_symbol(code).is_some_and(|symbol| symbols.contains(&symbol))).cloned().collect();
+        self.pool.refuse(codes, until_ms)
+    }
+
+    pub(super) fn readmit(&mut self, now_ms: i64) -> Option<SeatPlan> {
+        self.pool.readmit(now_ms)
     }
 
     pub(super) fn state(&self, id: KeyId) -> Option<KeyState> {
@@ -223,7 +233,7 @@ impl Engine {
         }
     }
 
-    fn apply_optional_plan(&mut self, now_ms: i64, plan: Option<SeatPlan>, out: &mut Vec<Output>) {
+    pub(super) fn apply_optional_plan(&mut self, now_ms: i64, plan: Option<SeatPlan>, out: &mut Vec<Output>) {
         if let Some(plan) = plan {
             self.apply_plan(now_ms, plan, out);
         }

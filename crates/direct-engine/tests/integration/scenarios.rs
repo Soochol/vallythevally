@@ -149,11 +149,11 @@ fn wanted_symbols_are_spread_over_the_live_keys_and_reported_as_seats() {
     let mut rig = Rig::new();
     rig.live(1);
     rig.live(2);
-    let seats = rig.command(Command::WantSymbols { symbols: (0..300).map(symbol).collect() });
+    let seats = rig.command(Command::WantSymbols { symbols: (0..300).map(symbol).collect(), held: Vec::new() });
     let [EngineEvent::Seats { subscribe, release, overflow, pool }] = events(&seats)[..] else { panic!("{seats:?}") };
     assert_eq!((subscribe.len(), release.len(), overflow.len(), *pool), (300, 0, 0, PoolView::Running));
     assert_eq!(subscribe.iter().filter(|(_, key)| *key == key_id(1)).count(), 150);
-    let overflowed = rig.command(Command::WantSymbols { symbols: (0..500).map(symbol).collect() });
+    let overflowed = rig.command(Command::WantSymbols { symbols: (0..500).map(symbol).collect(), held: Vec::new() });
     let [EngineEvent::Seats { overflow, .. }] = events(&overflowed)[..] else { panic!("{overflowed:?}") };
     assert_eq!(overflow.len(), 500 - 396);
 }
@@ -163,7 +163,7 @@ fn a_rejected_token_blocks_that_key_and_moves_its_share_and_is_not_reissued_by_t
     let mut rig = Rig::new();
     rig.live(1);
     let issued = rig.add(2);
-    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect() });
+    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect(), held: Vec::new() });
     let blocked = rig.reply(http_calls(&issued)[0].id, answer(BAD_TOKEN_BODY));
     assert!(events(&blocked).contains(&&EngineEvent::Key { key: key_id(2), view: KeyView::Blocked { reason: direct_engine::event::BlockView::TokenRejected, since_ms: 1_000 } }));
     assert!(events(&blocked).contains(&&EngineEvent::Session { key: key_id(2), state: BrokerSessionState::AuthBlocked }));
@@ -179,7 +179,7 @@ fn an_ip_rejection_stops_every_key_and_nothing_resumes_until_the_user_reconnects
     let mut rig = Rig::new();
     rig.live(1);
     let issued = rig.add(2);
-    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect() });
+    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect(), held: Vec::new() });
     let stopped = rig.reply(http_calls(&issued)[0].id, answer(IP_BODY));
     assert!(stopped.contains(&Output::WsClose { key: key_id(1) }));
     let seats = events(&stopped).into_iter().find_map(|event| if let EngineEvent::Seats { subscribe, release, pool, .. } = event { Some((subscribe, release, pool)) } else { None });
@@ -211,7 +211,7 @@ fn a_disabled_key_closes_its_socket_and_hands_its_symbols_over() {
     let mut rig = Rig::new();
     rig.live(1);
     rig.live(2);
-    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect() });
+    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect(), held: Vec::new() });
     let off = rig.command(Command::SetKeyDisabled { id: key_id(2), disabled: true });
     assert!(off.contains(&Output::WsClose { key: key_id(2) }));
     assert!(events(&off).contains(&&EngineEvent::Key { key: key_id(2), view: KeyView::Disabled }));
@@ -366,7 +366,7 @@ fn a_key_for_a_broker_the_engine_does_not_place_is_reported_unsupported_and_not_
 
 #[test]
 fn input_and_output_round_trip_through_json_with_the_tagged_shape() {
-    let input = Input::Command(Command::WantSymbols { symbols: vec![symbol(5930)] });
+    let input = Input::Command(Command::WantSymbols { symbols: vec![symbol(5930)], held: Vec::new() });
     let text = serde_json::to_string(&input).unwrap();
     assert_eq!(text, r#"{"type":"command","value":{"type":"want_symbols","symbols":["005930"]}}"#);
     assert_eq!(serde_json::from_str::<Input>(&text).unwrap(), input);
@@ -411,7 +411,7 @@ fn a_token_the_host_lent_out_and_saw_rejected_blocks_the_key_and_is_not_reissued
     let mut rig = Rig::new();
     rig.live(1);
     rig.live(2);
-    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect() });
+    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect(), held: Vec::new() });
     let blocked = rig.command(Command::TokenRejected { id: key_id(2) });
     assert!(events(&blocked).contains(&&EngineEvent::Key { key: key_id(2), view: KeyView::Blocked { reason: direct_engine::event::BlockView::TokenRejected, since_ms: 1_000 } }));
     assert!(blocked.contains(&Output::WsClose { key: key_id(2) }));

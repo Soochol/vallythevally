@@ -34,6 +34,7 @@ import { useUiStore } from "./stores/ui";
 import { DrawingToolbar } from "./features/drawings/DrawingToolbar";
 import { WindowVisibleProvider } from "./features/workspace/windowVisibility";
 import { Workspace } from "./features/workspace/Workspace";
+import { WorkspaceSeatKeeper } from "./features/workspace/workspaceSeats";
 import { installKeyboardInset } from "./lib/keyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "./lib/media";
 import { installSoundPrimer } from "./lib/sound/tonePlayer";
@@ -87,6 +88,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
 
   return (
     <>
+      <WorkspaceSeatKeeper />
       {onWorkspace ? <Topbar /> : <PageTopbar />}
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1">

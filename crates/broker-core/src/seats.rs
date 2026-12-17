@@ -52,6 +52,8 @@ pub struct SeatPool {
     keys: BTreeMap<KeyId, Option<Blocked>>,
     disabled: BTreeSet<KeyId>,
     wanted: Vec<SymbolCode>,
+    held: Vec<SymbolCode>,
+    refused: BTreeMap<SymbolCode, i64>,
     memory: BTreeMap<SymbolCode, KeyId>,
     served: BTreeMap<SymbolCode, KeyId>,
     overflow: Vec<SymbolCode>,
@@ -109,10 +111,30 @@ impl SeatPool {
         self.settle()
     }
 
-    pub fn want(&mut self, symbols: impl IntoIterator<Item = SymbolCode>) -> SeatPlan {
+    pub fn want(&mut self, symbols: impl IntoIterator<Item = SymbolCode>, held: impl IntoIterator<Item = SymbolCode>) -> SeatPlan {
         let mut seen = BTreeSet::new();
         self.wanted = symbols.into_iter().filter(|symbol| seen.insert(symbol.clone())).collect();
+        self.held = held.into_iter().filter(|symbol| seen.insert(symbol.clone())).collect();
         self.settle()
+    }
+
+    pub fn refuse(&mut self, symbols: impl IntoIterator<Item = SymbolCode>, until_ms: i64) -> SeatPlan {
+        self.refused.extend(symbols.into_iter().map(|symbol| (symbol, until_ms)));
+        self.settle()
+    }
+
+    pub fn readmit(&mut self, now_ms: i64) -> Option<SeatPlan> {
+        let before = self.refused.len();
+        self.refused.retain(|_, until_ms| *until_ms > now_ms);
+        (self.refused.len() != before).then(|| self.settle())
+    }
+
+    pub fn next_readmit_ms(&self) -> Option<i64> {
+        self.refused.values().min().copied()
+    }
+
+    pub fn symbols_of(&self, key: &KeyId) -> impl Iterator<Item = &SymbolCode> {
+        self.served.iter().filter(move |(_, owner)| *owner == key).map(|(symbol, _)| symbol)
     }
 
     pub fn status(&self) -> PoolStatus {
@@ -158,23 +180,24 @@ impl SeatPool {
     fn target(&self) -> (BTreeMap<SymbolCode, KeyId>, Vec<SymbolCode>) {
         let usable = self.usable();
         let capacity = usable.len() * SEATS_PER_KEY;
-        let (chosen, overflow) = self.wanted.split_at(capacity.min(self.wanted.len()));
+        let chosen: Vec<&SymbolCode> = self.wanted.iter().chain(&self.held).filter(|symbol| !self.refused.contains_key(*symbol)).take(capacity).collect();
         let mut load: BTreeMap<KeyId, usize> = usable.iter().map(|key| (*key, 0)).collect();
         let mut target = BTreeMap::new();
-        for symbol in chosen {
+        for &symbol in &chosen {
             let Some(key) = self.memory.get(symbol) else { continue };
             if let Some(used) = load.get_mut(key).filter(|used| **used < SEATS_PER_KEY) {
                 *used += 1;
                 target.insert(symbol.clone(), *key);
             }
         }
-        let unplaced: Vec<&SymbolCode> = chosen.iter().filter(|symbol| !target.contains_key(*symbol)).collect();
+        let unplaced: Vec<&SymbolCode> = chosen.into_iter().filter(|symbol| !target.contains_key(*symbol)).collect();
         for symbol in unplaced {
             let Some((key, used)) = load.iter_mut().min_by_key(|(key, used)| (**used, **key)) else { break };
             *used += 1;
             target.insert(symbol.clone(), *key);
         }
-        (target, overflow.to_vec())
+        let overflow = self.wanted.iter().filter(|symbol| !target.contains_key(*symbol)).cloned().collect();
+        (target, overflow)
     }
 
     fn settle(&mut self) -> SeatPlan {
@@ -210,7 +233,7 @@ mod tests {
         for n in keys {
             pool.add_key(key(*n));
         }
-        pool.want(symbols(wanted));
+        pool.want(symbols(wanted), []);
         pool
     }
 
@@ -222,6 +245,28 @@ mod tests {
         assert_eq!(pool.overflow(), symbols(198..200));
         assert_eq!(pool.served_by(&symbol(197)), Some(key(1)));
         assert_eq!(pool.served_by(&symbol(198)), None);
+    }
+
+    #[test]
+    fn a_held_symbol_keeps_its_seat_until_a_wanted_one_needs_it_and_never_overflows() {
+        let mut pool = pool_with(&[1], 0..198);
+        assert!(pool.want(symbols(0..100), symbols(100..198)).is_quiet());
+        let plan = pool.want(symbols(0..100).into_iter().chain([symbol(500)]), symbols(100..198));
+        assert_eq!(plan.release, [(symbol(197), key(1))]);
+        assert_eq!(plan.subscribe, [(symbol(500), key(1))]);
+        assert!(plan.overflow.is_empty());
+    }
+
+    #[test]
+    fn a_refused_symbol_gives_its_seat_up_and_gets_it_back_after_the_pause() {
+        let mut pool = pool_with(&[1], 0..3);
+        let refused = pool.refuse([symbol(1)], 60_000);
+        assert_eq!(refused.release, [(symbol(1), key(1))]);
+        assert_eq!(refused.overflow, [symbol(1)]);
+        assert_eq!(pool.next_readmit_ms(), Some(60_000));
+        assert!(pool.readmit(59_999).is_none());
+        assert_eq!(pool.readmit(60_000).unwrap().subscribe, [(symbol(1), key(1))]);
+        assert_eq!(pool.next_readmit_ms(), None);
     }
 
     #[test]
@@ -241,7 +286,7 @@ mod tests {
         let mut reordered = symbols(0..100);
         reordered.reverse();
         reordered.extend(symbols(100..120));
-        let plan = pool.want(reordered);
+        let plan = pool.want(reordered, []);
         assert!(plan.release.is_empty());
         assert_eq!(plan.subscribe.len(), 20);
         let after: Vec<Option<KeyId>> = symbols(0..100).iter().map(|s| pool.served_by(s)).collect();
@@ -253,7 +298,7 @@ mod tests {
         let mut pool = pool_with(&[1], 0..150);
         let plan = pool.add_key(key(2));
         assert!(plan.is_quiet());
-        let plan = pool.want(symbols(0..210));
+        let plan = pool.want(symbols(0..210), []);
         assert!(plan.release.is_empty());
         assert_eq!(plan.subscribe.len(), 60);
         assert_eq!((pool.seats_used(&key(1)), pool.seats_used(&key(2))), (150, 60));
@@ -304,7 +349,7 @@ mod tests {
         let mut pool = pool_with(&[1], 0..198);
         let mut wanted = vec![symbol(500)];
         wanted.extend(symbols(0..198));
-        let plan = pool.want(wanted);
+        let plan = pool.want(wanted, []);
         assert_eq!(plan.subscribe, vec![(symbol(500), key(1))]);
         assert_eq!(plan.release, vec![(symbol(197), key(1))]);
         assert_eq!(pool.overflow(), vec![symbol(197)]);
@@ -316,7 +361,7 @@ mod tests {
         pool.set_disabled(key(2), true);
         pool.add_key(key(1));
         pool.add_key(key(2));
-        pool.want(symbols(0..250));
+        pool.want(symbols(0..250), []);
         assert_eq!(pool.key_state(&key(2)), Some(KeyState::Disabled));
         assert_eq!(pool.usable_keys(), 1);
         assert_eq!(pool.seats_used(&key(2)), 0);
@@ -374,7 +419,7 @@ mod tests {
         pool.ip_rejected(key(1), 9_000);
         assert!(pool.unblock_key(key(1)).is_quiet());
         assert!(pool.add_key(key(3)).is_quiet());
-        let plan = pool.want(symbols(0..100));
+        let plan = pool.want(symbols(0..100), []);
         assert!(plan.is_quiet());
         assert_eq!(pool.status(), PoolStatus::IpRegistrationNeeded { since_ms: 9_000 });
         let plan = pool.reconnect();
@@ -406,7 +451,7 @@ mod tests {
     #[test]
     fn duplicate_wanted_symbols_take_one_seat() {
         let mut pool = pool_with(&[1], 0..0);
-        let plan = pool.want(vec![symbol(1), symbol(1), symbol(2)]);
+        let plan = pool.want(vec![symbol(1), symbol(1), symbol(2)], []);
         assert_eq!(plan.subscribe.len(), 2);
         assert_eq!(pool.seats_used(&key(1)), 2);
     }

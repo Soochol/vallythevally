@@ -17,15 +17,17 @@ export interface SeatWantsDeps {
   readonly clearTimer: (handle: unknown) => void;
 }
 
-export interface WantOptions {
-  readonly keepHidden?: boolean;
+export interface WorkspaceSeats {
+  readonly windows: readonly { readonly symbol: string; readonly priority: WantPriority }[];
+  readonly watched: readonly string[];
 }
+
+export const NO_WORKSPACE_SEATS: WorkspaceSeats = { windows: [], watched: [] };
 
 interface Want {
   readonly symbol: string;
   readonly priority: WantPriority;
   readonly order: number;
-  readonly keepHidden: boolean;
 }
 
 export function sameSymbols(a: readonly string[], b: readonly string[]): boolean {
@@ -37,16 +39,18 @@ export class SeatWants {
   private nextOrder = 0;
   private timer: unknown = null;
   private sent: readonly string[] = [];
-  private sentHidden: readonly string[] = [];
+  private sentWindows = 0;
+  private held: readonly string[] = [];
+  private workspace: WorkspaceSeats = NO_WORKSPACE_SEATS;
 
   constructor(
-    private readonly send: (symbols: readonly string[], hiddenSymbols: readonly string[]) => void,
+    private readonly send: (symbols: readonly string[], held: readonly string[], windows: number) => void,
     private readonly deps: SeatWantsDeps,
   ) {}
 
-  add(symbol: string, priority: WantPriority, options?: WantOptions): () => void {
+  add(symbol: string, priority: WantPriority): () => void {
     if (!WANT_SYMBOL.test(symbol)) return () => {};
-    const want: Want = { symbol, priority, order: this.nextOrder++, keepHidden: options?.keepHidden === true };
+    const want: Want = { symbol, priority, order: this.nextOrder++ };
     this.wants.add(want);
     this.schedule();
     return () => {
@@ -54,37 +58,43 @@ export class SeatWants {
     };
   }
 
+  keepWorkspace(seats: WorkspaceSeats): void {
+    this.workspace = seats;
+    this.schedule();
+  }
+
   list(): string[] {
-    return this.ranked(() => true);
+    return this.ranked().map((want) => want.symbol);
   }
 
-  hiddenList(): string[] {
-    return this.ranked((want) => want.keepHidden);
-  }
-
-  private ranked(predicate: (want: Want) => boolean): string[] {
+  private ranked(): Want[] {
+    const kept = this.workspace.windows.filter(({ symbol }) => WANT_SYMBOL.test(symbol)).map((seat, index): Want => ({ ...seat, order: this.nextOrder + index }));
     const best = new Map<string, Want>();
-    for (const want of this.wants) {
-      if (!predicate(want)) continue;
+    for (const want of [...this.wants, ...kept]) {
       const known = best.get(want.symbol);
       if (!known || want.priority < known.priority || (want.priority === known.priority && want.order < known.order)) best.set(want.symbol, want);
     }
     return [...best.values()]
       .sort((a, b) => a.priority - b.priority || a.order - b.order)
-      .slice(0, MAX_WANTED_SYMBOLS)
-      .map((want) => want.symbol);
+      .slice(0, MAX_WANTED_SYMBOLS);
   }
 
   private schedule(): void {
     if (this.timer !== null) return;
     this.timer = this.deps.setTimer(() => {
       this.timer = null;
-      const next = this.list();
-      const nextHidden = this.hiddenList();
-      if (sameSymbols(next, this.sent) && sameSymbols(nextHidden, this.sentHidden)) return;
+      const ranked = this.ranked();
+      const next = ranked.map((want) => want.symbol);
+      const windows = ranked.filter((want) => want.priority < WANT_PRIORITY.watch).length;
+      if (windows === this.sentWindows && sameSymbols(next, this.sent)) return;
+      const wanted = new Set(next);
+      const justLeft = this.sent.filter((symbol) => !wanted.has(symbol));
+      const left = [...justLeft, ...this.held.filter((symbol) => !wanted.has(symbol))];
+      const watched = new Set(this.workspace.watched);
+      this.held = [...left.filter((symbol) => watched.has(symbol)), ...left.filter((symbol) => !watched.has(symbol))].slice(0, MAX_WANTED_SYMBOLS - next.length);
       this.sent = next;
-      this.sentHidden = nextHidden;
-      this.send(next, nextHidden);
+      this.sentWindows = windows;
+      this.send(next, this.held, windows);
     }, WANT_DEBOUNCE_MS);
   }
 }
