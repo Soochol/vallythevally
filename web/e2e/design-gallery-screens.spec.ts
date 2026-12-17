@@ -301,11 +301,11 @@ test("e02 키 없음 안내와 설정 @measure", async ({ page, scenario }) => {
   await capturePopup(page, "e02-no-key-settings", settingsDialog(page));
 });
 
-test("e03 시세 중단 띠와 차트 끊김 @measure", async ({ page, scenario }) => {
+test("e03 시세 중단 경고와 차트 끊김 @measure", async ({ page, scenario }) => {
   await useLook(page);
   scenario.reply("/api/bars", maintenanceReply(Date.parse("2026-11-09T10:00:30+09:00") / 1000));
   await page.goto("/");
-  await expect(page.locator('[data-testid="shell-banner"][data-banner="outage"]')).toBeVisible();
+  await expect(page.locator('[data-testid="shell-alert"][data-alert="outage"]')).toBeVisible();
   await expect(cell(page).getByRole("alert")).toBeVisible();
   await shot(page, "e03-outage");
 });

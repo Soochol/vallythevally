@@ -6,7 +6,7 @@ import { Legend, type LegendBar, legendParts } from "./legend";
 const ALL_PERIODS: readonly Period[] = ["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M", "Q", "Y"];
 const bar = (over: Partial<Bar>): Bar => ({ t: 1_735_689_600, o: 71_200, h: 72_000, l: 70_000, c: 70_600, v: 1_234_567, ...over });
 const parts = (prev: Bar | null, period: Period = "D", isIndex = false) =>
-  legendParts({ bar: bar({}), prev, isCurrent: false, isIndex, period, stalledAt: null } satisfies LegendBar);
+  legendParts({ bar: bar({}), prev, isCurrent: false, isIndex, period } satisfies LegendBar);
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -25,7 +25,7 @@ test("지수도 모든 봉 주기에서 직전 봉 종가 대비 OHLC 등락률�
   const indexBar = bar({ o: 2_610.5, h: 2_650.0, l: 2_580.0, c: 2_600.0 });
   const prevBar = bar({ c: 2_600.0 });
   for (const period of ALL_PERIODS) {
-    const result = legendParts({ bar: indexBar, prev: prevBar, isCurrent: false, isIndex: true, period, stalledAt: null });
+    const result = legendParts({ bar: indexBar, prev: prevBar, isCurrent: false, isIndex: true, period });
     expect(result.cells).toEqual([
       ["시", "2,610.50", { text: "+0.40%", dir: "up" }],
       ["고", "2,650.00", { text: "+1.92%", dir: "up" }],
@@ -159,24 +159,24 @@ test("범례 OHLC 갱신은 셀 DOM을 다시 만들지 않고 텍스트와 등�
   legend.setDisplay({ showLegend: true, showOhlcChange: true });
 
   const prev = bar({ c: 70_000 });
-  legend.show({ bar: bar({ o: 71_000, h: 72_000, l: 69_000, c: 70_700, v: 500_000 }), prev, isCurrent: false, isIndex: false, period: "D", stalledAt: null }, true);
+  legend.show({ bar: bar({ o: 71_000, h: 72_000, l: 69_000, c: 70_700, v: 500_000 }), prev, isCurrent: false, isIndex: false, period: "D" }, true);
   const ohlc = legend.body.children[0]!.children[0]!.children[0] as unknown as FakeEl;
   const firstCells = [...ohlc.children];
   expect(firstCells).toHaveLength(4);
   expect(firstCells[0]!.textContent).toBe("시71,000 (+1.43%)");
 
-  legend.show({ bar: bar({ o: 68_600, h: 70_000, l: 68_000, c: 69_300, v: 900_000 }), prev, isCurrent: false, isIndex: false, period: "D", stalledAt: null }, true);
+  legend.show({ bar: bar({ o: 68_600, h: 70_000, l: 68_000, c: 69_300, v: 900_000 }), prev, isCurrent: false, isIndex: false, period: "D" }, true);
   expect(ohlc.children).toEqual(firstCells);
   expect(firstCells[0]!.textContent).toBe("시68,600 (−2.00%)");
   expect(firstCells[3]!.textContent).toBe("종69,300 (−1.00%)");
 
-  legend.show({ bar: bar({ o: 68_600, h: 70_000, l: 68_000, c: 69_300, v: 900_000 }), prev: null, isCurrent: false, isIndex: false, period: "D", stalledAt: null }, true);
+  legend.show({ bar: bar({ o: 68_600, h: 70_000, l: 68_000, c: 69_300, v: 900_000 }), prev: null, isCurrent: false, isIndex: false, period: "D" }, true);
   expect(ohlc.children).toEqual(firstCells);
   expect(firstCells[0]!.textContent).toBe("시68,600");
 
   for (const period of ["3m", "W", "M", "Q", "Y"] as const) {
     legend.show(null);
-    legend.show({ bar: bar({ o: 71_400, h: 72_100, l: 69_300, c: 70_000, v: 500_000 }), prev, isCurrent: false, isIndex: false, period, stalledAt: null }, false);
+    legend.show({ bar: bar({ o: 71_400, h: 72_100, l: 69_300, c: 70_000, v: 500_000 }), prev, isCurrent: false, isIndex: false, period }, false);
     expect(ohlc.children).toEqual(firstCells);
     expect(firstCells.map((cell) => cell.textContent)).toEqual([
       "시71,400 (+2.00%)",
@@ -256,7 +256,7 @@ test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWid
   expect(head.children.find((child) => "legendPeriod" in child.dataset)).toBeUndefined();
 
   legend.setHead({ name: "삼성전자", sub: "005930" });
-  legend.show({ bar: bar({}), prev: null, isCurrent: false, isIndex: false, period: "D", stalledAt: null });
+  legend.show({ bar: bar({}), prev: null, isCurrent: false, isIndex: false, period: "D" });
 
   legend.setTopRowMaxRight(320.8);
   expect(head.style.maxWidth).toBe("308px");

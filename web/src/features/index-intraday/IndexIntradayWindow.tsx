@@ -6,7 +6,6 @@ import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persis
 import { useIndexSettingsPanel } from "../../stores/indexSettingsPanel";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { MarketStatusLine } from "../market-window/MarketStatusBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import "./indexIntraday.css";
 import { useIntradaySeries } from "./intradayData";
@@ -68,9 +67,6 @@ export function IndexIntradayWindow({ id }: { id: WindowId }) {
               onSendSymbol={sendToLinkedChart}
               onRetrySeries={feed.retrySeries}
             />
-            {!feed.liveConnected && (
-              <MarketStatusLine testId="idx-feed-down" tone="warn" text="실시간 연결이 끊겼습니다" />
-            )}
           </>
         ) : feed.initialLoading ? (
           <Skeleton shape="chart" label="지수 자료 불러오는 중" />

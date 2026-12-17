@@ -89,8 +89,8 @@ function idleFeed(overrides: Partial<BookFeed> = {}): BookFeed {
     previousClose: null,
     dayPrices: { open: null, high: null, low: null },
     connected: true,
-    downReason: null,
     rejected: null,
+    receiving: true,
     snapshotFailed: false,
     retry: () => {},
     ...overrides,
@@ -699,28 +699,29 @@ describe("칸별 거래소", () => {
 });
 
 describe("칸 상태 표시", () => {
-  it("스냅숏 실패·실시간 끊김·구독 거절·대기 상태를 각각 구분해 표시한다", () => {
+  it("스냅숏 실패·구독 거절·대기 상태를 구분해 표시하고 끊김은 표시하지 않는다", () => {
     const retry = vi.fn();
     const base = idleFeed({ retry });
     feeds.set("005930", { ...base, snapshotFailed: true });
     feeds.set("000660", { ...base, connected: false });
-    feeds.set("035420", { ...base, rejected: "kiwoom_unavailable" });
+    feeds.set("035420", { ...base, rejected: "unknown_symbol" });
     seedWindow({ cols: 2, rows: 2, cells: [{ symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }, { symbol: "012450" }] });
     renderWindow();
     expect(cellEl(0).textContent).toContain("받지 못했습니다");
     fireEvent.click(cellEl(0).querySelector("button.btn")!);
     expect(retry).toHaveBeenCalledTimes(1);
-    expect(cellEl(1).textContent).toContain("실시간 끊김");
-    expect(cellEl(2).textContent).toContain("실시간 호가 서버에 연결할 수 없습니다");
+    expect(cellEl(1).textContent).not.toContain("끊김");
+    expect(cellEl(2).textContent).toContain("조회할 수 없는 종목입니다");
     expect(cellEl(3).textContent).toContain("호가 대기 중");
   });
 
-  it("connection_limit 끊김은 전용 안내 문구를 표시한다", () => {
-    feeds.set("005930", idleFeed({ connected: false, downReason: "connection_limit" }));
+  it("끊겨도 받은 호가를 흐리거나 다른 문구로 바꾸지 않는다", () => {
+    feeds.set("005930", idleFeed({ book: bookOf(70_000), connected: false }));
     seedWindow({ cols: 1, rows: 1, cells: [{ symbol: "005930" }] });
     renderWindow();
-    expect(cellEl(0).textContent).not.toContain("실시간 끊김");
-    expect(screen.getByTestId("tape-disconnected-0")).toBeTruthy();
+    expect(cellEl(0).hasAttribute("data-stale")).toBe(false);
+    expect(cellEl(0).textContent).not.toContain("끊김");
+    expect(screen.getByTestId("tape-totals-0")).toBeTruthy();
   });
 
   it("실시간 자리를 못 받은 칸에만 한도 초과를 표시한다", () => {

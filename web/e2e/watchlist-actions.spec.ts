@@ -2,7 +2,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved, shellAlert } from "./harness";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 
 test.beforeEach(async ({ page }) => {
@@ -149,7 +149,7 @@ test("빼기 저장이 처음 실패해도 되돌린 목록을 다시 저장한�
     return route.fallback();
   });
   await action(page, "086520", "관심종목에서 빼기");
-  await expect(page.getByTestId("shell-banner")).toContainText("저장하지 못했습니다");
+  await expect(shellAlert(page)).toHaveText("저장 실패");
   await page.getByRole("button", { name: "되돌리기", exact: true }).click();
   await expect(row(page, "086520")).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("저장됨");

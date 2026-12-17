@@ -97,6 +97,9 @@ export const PENDING_TEXT: Readonly<Record<PendingState, string>> = { sending: "
 
 export const PENDING_CHIP_TEXT: Readonly<Record<PendingState, string>> = { sending: "보냄…", canceling: "취소…", modifying: "정정…" };
 
+export const STALE_BOOK_TEXT = "호가가 멈춰 주문을 보내지 않았습니다";
+export const IP_UNREGISTERED_TEXT = "IP가 등록되지 않아 주문할 수 없습니다";
+
 export const RETRY_LABEL = "다시 보내기";
 
 export const CANCEL_REFUSAL: Readonly<Record<Exclude<CancelPlan["kind"], "ready">, OrderStatus>> = {

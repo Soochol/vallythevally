@@ -3,7 +3,7 @@ import { fetchBarsPage } from "../../api/bars";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { quoteBook, useRealtimeStore } from "../../stores/realtime";
+import { quoteBook } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { accumulateLiveQuote, buildIntradaySeries, formatMonthDay, observationDay, type LiveMinuteBuckets, type SeriesIntradayData } from "./percent";
@@ -34,7 +34,6 @@ export interface IntradayFeedResult {
   readonly allFailed: boolean;
   readonly firstError: string | null;
   readonly priorDayLabel: string | null;
-  readonly liveConnected: boolean;
   retrySeries(id: IndexSeries): void;
   retryAll(): void;
 }
@@ -61,9 +60,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
   const [liveBuckets, setLiveBuckets] = useState<Partial<Record<IndexSeries, LiveMinuteBuckets>>>({});
   const [skeletonReady, setSkeletonReady] = useState(false);
 
-  const connection = useRealtimeStore((s) => s.connection);
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
-  const liveConnected = connection.socket === "open" && connection.status.realtime === "live";
 
   const loadsRef = useRef(loads);
   loadsRef.current = loads;
@@ -303,7 +300,6 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     allFailed,
     firstError,
     priorDayLabel,
-    liveConnected,
     retrySeries,
     retryAll,
   };

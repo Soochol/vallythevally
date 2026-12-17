@@ -15,9 +15,6 @@ export const RELAY_REGISTER_PROMPT = "증권사 키를 등록하면 모든 종�
 export const RELAY_REGISTER_ACTION = "키 등록";
 
 export const NOT_REALTIME_TEXT = "실시간 아님";
-export const NO_REALTIME_SEAT_TEXT = "실시간 자리 없음";
-export const NO_REALTIME_SEAT_LINE = "실시간 자리 없음 · 처음 받은 값만 보입니다";
-export const RELAY_DOWN_TEXT = "실시간 연결이 잠시 멈췄습니다. 마지막 값을 보이고 있습니다";
 
 const REASON_TEXT: Readonly<Record<RelayLimitReason, string>> = {
   not_collected: "오늘 실시간 대상 종목이 아닙니다",
@@ -28,3 +25,4 @@ export const notRealtimeLine = (reason: RelayLimitReason | null): string =>
   reason === null
     ? `${NOT_REALTIME_TEXT} · 처음 받은 값만 보입니다`
     : `${NOT_REALTIME_TEXT} · ${REASON_TEXT[reason]} · 처음 받은 값만 보입니다`;
+export const RELAY_LIMITED_LABEL = "실시간이 아닌 종목";

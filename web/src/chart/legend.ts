@@ -1,14 +1,13 @@
 import { AXIS_WIDTH } from "./axisFormat";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
-import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { type Direction, direction, formatChange, formatPercent, formatPrice } from "../lib/format";
 import { PHONE_QUERY } from "../lib/media";
 import type { PaneBounds } from "./indicators/legendRows";
 import { denserTier, LEGEND_LEFT, legendTier, reserveLegendFields, type LegendField, type LegendProjection, type LegendTier } from "./legendProjection";
 import { OptionalTrackedValues, TrackedValues, valueShape } from "./legendShapes";
 import type { ChartSettings } from "./settings";
-import { formatBarTime, formatKstClock } from "../lib/time";
+import { formatBarTime } from "../lib/time";
 
 const ROW_SURFACE = "pr-1 rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROW = `w-max ${ROW_SURFACE}`;
@@ -32,8 +31,6 @@ export interface LegendBar {
   isCurrent: boolean;
   isIndex: boolean;
   period: Period;
-  /** 실시간이 멈췄으면 그 시각. 가격줄 끝에 `멈춤 HH:MM`을 붙이고 종가를 흐리게 한다(frontend.md §2.2 W4-32). */
-  stalledAt: UnixSeconds | null;
 }
 
 export interface PrevCloseChange {
@@ -89,9 +86,8 @@ function priceFields() {
     change: el("span", "text-s whitespace-pre"),
     time: el("span", "text-xs text-text-2"),
     fetched: el("span", NEUTRAL_PILL, "조회 값"),
-    stalled: el("span", WARNING_PILL),
   };
-  row.append(fields.close, fields.change, fields.time, fields.fetched, fields.stalled);
+  row.append(fields.close, fields.change, fields.time, fields.fetched);
   return { row, fields };
 }
 
@@ -163,7 +159,7 @@ function syncOhlcCell(cell: OhlcCellEls, [label, value, change]: LegendParts["ce
 }
 
 function statusParts(value: LegendBar) {
-  return { fetched: value.isCurrent ? "조회 값" : "", stalled: value.stalledAt === null ? "" : `멈춤 ${formatKstClock(value.stalledAt)}` };
+  return { fetched: value.isCurrent ? "조회 값" : "" };
 }
 
 type PriceAlternatives = {
@@ -171,7 +167,6 @@ type PriceAlternatives = {
   change: TrackedValues;
   time: TrackedValues;
   fetched: OptionalTrackedValues;
-  stalled: OptionalTrackedValues;
 };
 type LayoutAlternatives = { price: PriceAlternatives; cells: { label: string; values: TrackedValues }[]; present: boolean; count: number };
 
@@ -182,7 +177,6 @@ function emptyAlternatives(): LayoutAlternatives {
       change: new TrackedValues(),
       time: new TrackedValues(),
       fetched: new OptionalTrackedValues(),
-      stalled: new OptionalTrackedValues(),
     },
     cells: [],
     present: false,
@@ -256,7 +250,6 @@ export class Legend {
   private lastShownIsCurrent = false;
   private lastShownIsIndex = false;
   private lastShownPeriod: Period | null = null;
-  private lastShownStalledAt: UnixSeconds | null = null;
   private lastShownLegend = true;
   private lastShownOhlcChange = false;
   private lastHeadName = "";
@@ -265,8 +258,6 @@ export class Legend {
   private lastChangeText = "";
   private lastChangeClass = "";
   private lastTimeText = "";
-  private lastStalledText = "";
-  private lastStalledHidden: boolean | null = null;
   private lastFetchedHidden: boolean | null = null;
   private lastPriceHidden: boolean | null = null;
   private lastOhlcHidden: boolean | null = null;
@@ -323,7 +314,6 @@ export class Legend {
     this.price.row.dataset.priceRow = "";
     this.ohlc.dataset.ohlc = "";
     this.price.fields.fetched.title = "실시간이 아니라 조회로 받은 값";
-    this.price.fields.stalled.title = "실시간 시세가 멈췄습니다. 마지막으로 받은 값입니다.";
     this.venueAndOhlc.append(this.ohlc);
     this.ohlcLine.append(this.venueAndOhlc);
     this.body.append(this.ohlcLine);
@@ -449,7 +439,6 @@ export class Legend {
       && v.isCurrent === this.lastShownIsCurrent
       && v.isIndex === this.lastShownIsIndex
       && v.period === this.lastShownPeriod
-      && v.stalledAt === this.lastShownStalledAt
       && this.display.showLegend === this.lastShownLegend
       && this.display.showOhlcChange === this.lastShownOhlcChange
     ) {
@@ -499,28 +488,18 @@ export class Legend {
     this.lastShownIsCurrent = v.isCurrent;
     this.lastShownIsIndex = v.isIndex;
     this.lastShownPeriod = v.period;
-    this.lastShownStalledAt = v.stalledAt;
     const parts = legendParts(v);
     const dir = DIR_CLASS[parts.dir];
     if (this.lastCloseText !== parts.close) {
       this.lastCloseText = parts.close;
       this.price.fields.close.textContent = parts.close;
     }
-    const closeClass = `text-l font-semibold tracking-[-0.02em] ${dir}${v.stalledAt === null ? "" : " opacity-70"}`;
+    const closeClass = `text-l font-semibold tracking-[-0.02em] ${dir}`;
     if (this.lastCloseClass !== closeClass) {
       this.lastCloseClass = closeClass;
       this.price.fields.close.className = closeClass;
     }
     const status = statusParts(v);
-    const stalledHidden = status.stalled === "";
-    if (this.lastStalledHidden !== stalledHidden) {
-      this.lastStalledHidden = stalledHidden;
-      this.price.fields.stalled.hidden = stalledHidden;
-    }
-    if (this.lastStalledText !== status.stalled) {
-      this.lastStalledText = status.stalled;
-      this.price.fields.stalled.textContent = status.stalled;
-    }
     if (this.lastChangeText !== parts.change) {
       this.lastChangeText = parts.change;
       this.price.fields.change.textContent = parts.change;
@@ -600,15 +579,13 @@ export class Legend {
     const changeChanged = layout.price.change.setAt(index, parts.change);
     const timeChanged = layout.price.time.setAt(index, parts.time);
     const fetchedChanged = layout.price.fetched.setAt(index, status.fetched);
-    const stalledChanged = layout.price.stalled.setAt(index, status.stalled);
     const closeNew = this.recordTailShape("close", parts.close);
     const changeNew = this.recordTailShape("change", parts.change);
     const timeNew = this.recordTailShape("time", parts.time);
     const fetchedNew = this.recordTailShape("fetched", status.fetched);
-    const stalledNew = this.recordTailShape("stalled", status.stalled);
     if (tailOnly) {
-      if (closeNew || changeNew || timeNew || fetchedNew || stalledNew) changed = true;
-    } else if (closeChanged || changeChanged || timeChanged || fetchedChanged || stalledChanged) {
+      if (closeNew || changeNew || timeNew || fetchedNew) changed = true;
+    } else if (closeChanged || changeChanged || timeChanged || fetchedChanged) {
       changed = true;
     }
     for (let i = 0; i < parts.cells.length; i++) {
@@ -633,7 +610,6 @@ export class Legend {
     if (layout.price.change.truncate(length)) changed = true;
     if (layout.price.time.truncate(length)) changed = true;
     if (layout.price.fetched.truncate(length)) changed = true;
-    if (layout.price.stalled.truncate(length)) changed = true;
     for (const cell of layout.cells) if (cell.values.truncate(length)) changed = true;
     return changed;
   }
@@ -724,7 +700,7 @@ export class Legend {
       element.textContent = alternatives[0] ?? "";
       return { element, alternatives };
     };
-    const fields = [field("close"), field("change"), field("time"), field("fetched"), field("stalled")];
+    const fields = [field("close"), field("change"), field("time"), field("fetched")];
     const classes = ohlcClasses(this.display);
     const line = el("div", classes.line);
     line.dataset.ohlcLine = "";

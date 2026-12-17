@@ -17,7 +17,7 @@ import { Landing } from "./features/landing/Landing";
 import { useAccountStore } from "./stores/account";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
-import { ShellBanner } from "./features/status/ShellBanner";
+import { RealtimeStopHost } from "./features/status/RealtimeStopHost";
 import { StatusBar } from "./features/status/StatusBar";
 import { CoachTourHost } from "./features/coach/CoachTour";
 import { TickReplayHost } from "./features/tick-replay/TickReplayHost";
@@ -134,6 +134,7 @@ function ChartScreen({ page }: { page: PageId }) {
       }
     >
       <ConnectionViewHost />
+      <RealtimeStopHost />
       {desktop ? (
         <DesktopWorkspaceShell page={page} />
       ) : (
@@ -141,7 +142,6 @@ function ChartScreen({ page }: { page: PageId }) {
           <PhoneShell page={page} />
         </Suspense>
       )}
-      <ShellBanner />
       <SearchDialog />
       <ChartPopHost />
       <TickReplayHost />

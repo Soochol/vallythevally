@@ -241,7 +241,7 @@ test("종목을 바꿨다 돌아오면 캐시된 이력을 다시 조회하지 �
   expect(callsA).toBe(1);
 });
 
-test("프로그램 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하고 복구 시 지운다", async ({ page, scenario }) => {
+test("프로그램 구독 거절은 바닥 상태 자리에 표시하고 링크 끊김은 표시하지 않는다", async ({ page, scenario }) => {
   linkStock(scenario, "005930", [point("09:00:00", 10)]);
   await openProgramWindow(page);
   await expect(rowsOf(page)).toHaveCount(1);
@@ -253,17 +253,18 @@ test("프로그램 구독 거절과 링크 끊김을 바닥 상태 자리에 표
   await emitLive(scenario, (sub) => ({ type: "feed_subscribed", sub, kind: "program" }));
   await expect(slot.getByTestId("feed-rejected")).toHaveCount(0);
 
+  await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:01:00", 20, 10, 1_040) }));
+  await expect(rowsOf(page)).toHaveCount(2);
   await emitLive(scenario, (sub) => ({ type: "feed_link", sub, live: false, at: kstSeconds("09:02:00") }));
-  await expect(slot.getByTestId("feed-down")).toContainText("실시간 끊김");
-
-  await emitLive(scenario, (sub) => ({ type: "feed_link", sub, live: true, at: kstSeconds("09:02:30") }));
-  await expect(slot.getByTestId("feed-down")).toHaveCount(0);
+  await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:03:00", 25, 5, 1_050) }));
+  await expect(page.getByTestId("program-gap")).toBeVisible();
+  await expect(slot).not.toContainText(/끊김|다시 잇는 중/);
 });
 
 test.describe("장 마감 뒤", () => {
   test.use({ clockStart: "20261109213000" });
 
-  test("프로그램 창은 끊김 알림에 끊김 줄도 상태 문구도 남기지 않는다", async ({ page, scenario }) => {
+  test("프로그램 창은 끊김 알림에 끊김 줄을 남기지 않는다", async ({ page, scenario }) => {
     linkStock(scenario, "005930", [point("09:00:00", 10)]);
     await openProgramWindow(page);
     await expect(rowsOf(page)).toHaveCount(1);
@@ -272,7 +273,6 @@ test.describe("장 마감 뒤", () => {
     await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("19:59:00", 35, 10, 1_060) }));
     await expect(rowsOf(page)).toHaveCount(3);
     await expect(page.getByTestId("program-gap")).toHaveCount(0);
-    await expect(page.getByTestId("feed-down")).toHaveCount(0);
   });
 });
 

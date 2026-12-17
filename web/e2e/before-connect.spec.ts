@@ -4,6 +4,7 @@ import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { readyStatus } from "./fixtures/screener";
 import { cell, expect, test, type Scenario, pollSaved } from "./screener-harness";
 import { openDataStorageSettings, openScreener, panel, results, rows, storageSection, rerun } from "./screener-page";
+import { shellAlert, openShellAlert } from "./harness";
 
 const NOT_CONNECTED = { status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움에 연결하지 않았습니다", reason: "not_connected", retryAt: null, manualActionRequired: false } } };
 const statusBar = (page: Page) => page.locator("footer.status-bar");
@@ -80,13 +81,15 @@ test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 
   await expect(storageSection(page)).toContainText("증권사에 연결한 뒤에 업데이트할 수 있습니다");
 });
 
-test("8050: 상태 줄은 짧은 붉은 문장이고 띠가 이유를 말하며 누르면 키움 연결 내용이 열린다", async ({ page, scenario }) => {
+test("8050: 상태 줄은 짧은 붉은 문장이고 위 막대 경고가 이유를 말하며 누르면 키움 연결 내용이 열린다", async ({ page, scenario }) => {
   beforeConnect(scenario, blocked);
   await open(page);
   const sentence = statusBar(page).getByRole("button", { name: "시세 인증 차단" });
   await expect(sentence).toBeVisible();
   await expect(sentence.locator(".conn-dot")).toHaveAttribute("data-tone", "red");
-  await expect(page.getByTestId("shell-banner")).toContainText("시세 인증 차단: 시스템 설정에서 확인하세요");
+  await expect(shellAlert(page)).toHaveText("시세 인증 차단");
+  await expect(await openShellAlert(page)).toContainText("시스템 설정에서 확인하세요");
+  await page.keyboard.press("Escape");
   await sentence.click();
   await expect(dialog(page).getByRole("tabpanel")).toContainText("키움이 지정단말기 인증을 거절했습니다");
 });

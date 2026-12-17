@@ -1,14 +1,14 @@
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { maintenanceReply, savedBarsReply } from "./fixtures/kiwoom-outage";
-import { cell, chartOf, expect, test } from "./harness";
+import { cell, chartOf, expect, test, openShellAlert } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
 const NOW_SECONDS = Date.parse("2026-11-09T10:00:00+09:00") / 1000;
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
-const banner = (page: import("@playwright/test").Page) => page.locator('[data-testid="shell-banner"][data-banner="outage"]');
+const outageAlert = (page: import("@playwright/test").Page) => page.locator('[data-testid="shell-alert"][data-alert="outage"]');
 
-test("시세 중단 응답이면 칸과 전역 배너가 알리고, 닫으면 배너만 사라진다", async ({ page, scenario }) => {
+test("시세 중단 응답이면 칸과 위 막대 경고가 알리고, 설명을 닫아도 경고는 남는다", async ({ page, scenario }) => {
   scenario.live.status({ realtime: "reconnecting", since: NOW_SECONDS, backfilling: false });
   scenario.reply("/api/bars", maintenanceReply(NOW_SECONDS + 30));
   await page.goto("/");
@@ -16,33 +16,39 @@ test("시세 중단 응답이면 칸과 전역 배너가 알리고, 닫으면 �
   await expect(overlay).toContainText("시세를 잠시 받지 못하고 있습니다");
   await expect(overlay).toContainText(/\d+초 뒤 다시 시도하세요/);
   await expect(overlay.getByRole("button", { name: "다시 시도" })).toBeVisible();
-  await expect(banner(page)).toContainText("실시간 시세가 잠시 멈췄습니다(10:00부터)");
-  await expect(banner(page)).toContainText("실시간 호가·주문은 잠시 쉽니다");
-  await banner(page).getByRole("button", { name: "닫기" }).click();
-  await expect(banner(page)).toHaveCount(0);
+  await expect(outageAlert(page)).toHaveText("시세 조회 지연");
+  const panel = await openShellAlert(page);
+  await expect(panel).toContainText("실시간 시세가 잠시 멈췄습니다(10:00부터)");
+  await expect(panel).toContainText("실시간 호가·주문은 잠시 쉽니다");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(outageAlert(page)).toBeVisible();
   await expect(overlay).toBeVisible();
 });
 
 test("조회만 막히고 실시간이 살아 있으면 시세 멈춤이라 하지 않고, 실시간도 끊기면 멈춤으로 바꾼다", async ({ page, scenario }) => {
   scenario.reply("/api/bars", maintenanceReply(NOW_SECONDS + 30));
   await page.goto("/");
-  await expect(banner(page)).toContainText("일부 조회가 잠시 늦습니다(10:00부터). 실시간 시세는 계속 들어옵니다.");
-  await expect(banner(page)).not.toContainText(/멈췄습니다|쉽니다|키움|점검/);
+  await expect(outageAlert(page)).toHaveText("일부 조회 지연");
+  const panel = await openShellAlert(page);
+  await expect(panel).toContainText("일부 조회가 잠시 늦습니다(10:00부터). 실시간 시세는 계속 들어옵니다.");
+  await expect(panel).not.toContainText(/멈췄습니다|쉽니다|키움|점검/);
   await expect(page.getByRole("contentinfo")).toContainText("실시간 연결됨");
   scenario.live.status({ realtime: "reconnecting", since: NOW_SECONDS, backfilling: false });
-  await expect(banner(page)).toContainText("실시간 시세가 잠시 멈췄습니다(10:00부터)");
-  await expect(banner(page)).toContainText("실시간 호가·주문은 잠시 쉽니다");
+  await expect(panel).toContainText("실시간 시세가 잠시 멈췄습니다(10:00부터)");
+  await expect(panel).toContainText("실시간 호가·주문은 잠시 쉽니다");
 });
 
-test("공개 모드에서도 시세 중단 배너가 보인다", async ({ page, scenario }) => {
+test("공개 모드에서도 시세 중단 경고가 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   scenario.reply("/api/bars", maintenanceReply(null));
   await page.goto("/");
-  await expect(banner(page)).toContainText("실시간 시세가 잠시 멈췄습니다");
+  await expect(outageAlert(page)).toBeVisible();
+  await expect(await openShellAlert(page)).toContainText("실시간 시세가 잠시 멈췄습니다");
   await expect(cell(page).getByRole("alert")).toContainText("잠시 뒤 다시 시도하세요");
 });
 
-test("받아 둔 봉이 있으면 다시 받기가 시세 중단으로 실패해도 봉을 지우지 않고, 다시 시도로 복구하면 경고와 배너를 거둔다", async ({ page, scenario }) => {
+test("받아 둔 봉이 있으면 다시 받기가 시세 중단으로 실패해도 봉을 지우지 않고, 다시 시도로 복구하면 경고를 거둔다", async ({ page, scenario }) => {
   let down = false;
   scenario.on("/api/bars", () => (down ? maintenanceReply(NOW_SECONDS + 20) : { body: scenario.market.page({ symbol: "086520" }) }));
   await page.goto("/?symbol=086520");
@@ -56,11 +62,11 @@ test("받아 둔 봉이 있으면 다시 받기가 시세 중단으로 실패해
   const kept = cell(page).getByTestId("cell-kept-bars");
   await expect(kept).toContainText("새 봉을 잠시 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.");
   await expect(chart).toHaveAttribute("data-bar-count", count!);
-  await expect(banner(page)).toBeVisible();
+  await expect(outageAlert(page)).toBeVisible();
   down = false;
   await kept.getByRole("button", { name: "다시 시도" }).click();
   await expect(kept).toHaveCount(0);
-  await expect(banner(page)).toHaveCount(0);
+  await expect(outageAlert(page)).toHaveCount(0);
   await expect(chart).toHaveAttribute("data-bar-count", count!);
 });
 
@@ -76,7 +82,9 @@ test("저장 자료로 받으면 배지·종가선·마감 표시가 보이고 �
   await expect(savedBadge(page)).toHaveText("저장 자료 · 12/04(금) 마감 · KRX 기준");
   await expect(cell(page).locator("[data-closed-tag]")).toBeVisible();
   await expect(cell(page).getByTestId("saved-edge")).toContainText("이전은 복구 뒤");
-  await expect(banner(page)).toContainText("일부 차트는 저장된 자료입니다");
+  const panel = await openShellAlert(page);
+  await expect(panel).toContainText("일부 차트는 저장된 자료입니다");
+  await page.keyboard.press("Escape");
   await expect(cell(page).getByText("조회 값")).toBeHidden();
   await savedBadge(page).click();
   const detail = page.getByTestId("saved-badge-detail");
@@ -104,7 +112,7 @@ test("시세가 돌아오면 0~20초 흩어진 한 번의 다시 받기로 저�
   await expect(chart).not.toHaveAttribute("data-origin", "saved");
   await expect(cell(page).getByTestId("saved-edge")).toHaveCount(0);
   await expect(cell(page).locator("[data-closed-tag]")).toBeHidden();
-  await expect(banner(page)).toHaveCount(0);
+  await expect(outageAlert(page)).toHaveCount(0);
   expect(afterRecovery.length).toBeLessThanOrEqual(2);
 });
 

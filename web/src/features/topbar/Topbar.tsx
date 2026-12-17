@@ -11,6 +11,7 @@ import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
 import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
 import { OpenWindowsMenu } from "../workspace/OpenWindowsMenu";
+import { ShellAlertButton } from "../status/ShellAlertButton";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { TopbarClock } from "./TopbarClock";
 
@@ -53,6 +54,7 @@ export function Topbar() {
           {keys.search?.slice(0, 2).map((key) => <kbd key={key}>{keyCapsLabel(key)}</kbd>)}
         </button>
         <TopbarClock />
+        <ShellAlertButton variant="desktop" />
       </div>
       <div className="topbar-zone" data-zone="workspace">
         <div role="group" aria-label="작업영역" className="ws-cluster">

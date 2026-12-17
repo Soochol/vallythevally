@@ -47,6 +47,7 @@ export interface OrderCommandContext {
   readonly mock: boolean;
   readonly nxtNotTraded: boolean;
   readonly replayLocked: boolean;
+  readonly newOrderBlock?: string | null;
   readonly quantity: number;
   readonly buyRatio?: BuyRatioPercent | null;
   readonly keepLastEntry: boolean;
@@ -101,6 +102,17 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     action();
   };
 
+  const guardNewOrder = (action: () => void): void => {
+    guardReplayLock(() => {
+      const block = readContext().newOrderBlock ?? null;
+      if (block !== null) {
+        sink.say({ tone: "error", text: block });
+        return;
+      }
+      action();
+    });
+  };
+
   const confirmContext = (ctx: OrderCommandContext, route: string | null) => ({
     name: ctx.symbolInfo?.name ?? ctx.code,
     code: ctx.code,
@@ -129,7 +141,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     const funding = ctx.funding ?? "cash";
     const margin = side === "buy" ? marginOf(orderAmount(price, quantity), ctx.capacity.buying) : 0;
     const send = (confirmHighValue: boolean) => {
-      guardReplayLock(() => {
+      guardNewOrder(() => {
         const latest = readContext();
         const listedWhenIn =
           side === "sell" ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price, latest.openOrdersListedAt) + quantity : 0;
@@ -157,7 +169,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   };
 
   const place = (side: OrderSide, price: number, cappedQuantity?: number) => {
-    guardReplayLock(() => {
+    guardNewOrder(() => {
       const ctx = readContext();
       if (ctx.nxtNotTraded) {
         sink.say({ tone: "error", text: REJECT_TEXT.nxt_unavailable });
@@ -198,7 +210,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   };
 
   const modifyOrders = (side: OrderSide, price: number, orders: readonly TradingOpenOrder[], to: number) => {
-    guardReplayLock(() => {
+    guardNewOrder(() => {
       const ctx = readContext();
       if (!canAmend(ctx.capabilities)) {
         sink.say({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
@@ -211,7 +223,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const run = () => {
-        guardReplayLock(() => {
+        guardNewOrder(() => {
           sink.modifyAll(orders, to);
         });
       };
@@ -235,7 +247,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   };
 
   const amendSide = (side: OrderSide, to: number, only?: ReadonlySet<string>) => {
-    guardReplayLock(() => {
+    guardNewOrder(() => {
       const ctx = readContext();
       if (!canAmend(ctx.capabilities)) {
         sink.say({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
@@ -253,7 +265,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const run = () => {
-        guardReplayLock(() => sink.amendAll({ side, price: to, orders, retry: (orderNos) => amendSide(side, to, orderNos) }));
+        guardNewOrder(() => sink.amendAll({ side, price: to, orders, retry: (orderNos) => amendSide(side, to, orderNos) }));
       };
       const highValue = orders.some((order) => needsHighValueConfirm(to, order.openQuantity));
       if (highValue || ctx.confirmOrders) {

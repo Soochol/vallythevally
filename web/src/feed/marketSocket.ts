@@ -152,7 +152,7 @@ export class MarketSocket implements MarketSocketLike {
   private readonly routedFeeds = new Map<string, () => void>();
   private readonly whaleLoss: WhaleLossGate;
 
-  constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void; feedLoss?: FeedLossDeps }) {
+  constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void; feedLoss?: FeedLossDeps; onStreamEvent?: (sub: string, symbol: SymbolCode, event: ScreenFeedEvent | SubEvent | null) => void }) {
     this.whaleLoss = createWhaleLossGate((event) => {
       for (const handler of this.whaleHandlers) handler(event);
     }, opts.feedLoss ?? browserFeedLossDeps);
@@ -189,8 +189,12 @@ export class MarketSocket implements MarketSocketLike {
     this.setConnection({ socket: "open", status: { ...this.connection.status, realtime, since } });
   }
 
-  subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void {
+  subscribe(key: SeriesKey, receive: (m: SubEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
+    const handler = (m: SubEvent) => {
+      this.opts.onStreamEvent?.(sub, key.symbol, m);
+      receive(m);
+    };
     this.subs.set(sub, { key, handler });
     if (this.barRoute?.handles(key)) {
       this.routedBars.set(sub, this.barRoute.subscribe(key, sub, handler));
@@ -199,6 +203,7 @@ export class MarketSocket implements MarketSocketLike {
     }
     return () => {
       if (!this.subs.delete(sub)) return;
+      this.opts.onStreamEvent?.(sub, key.symbol, null);
       const stop = this.routedBars.get(sub);
       if (stop) {
         this.routedBars.delete(sub);
@@ -292,7 +297,11 @@ export class MarketSocket implements MarketSocketLike {
 
   subscribeFeed(request: FeedRequest, handler: (m: ScreenFeedEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
-    const loss = createFeedLossGate(sub, handler, this.opts.feedLoss ?? browserFeedLossDeps);
+    const receive = (m: ScreenFeedEvent) => {
+      this.opts.onStreamEvent?.(sub, request.symbol, m);
+      handler(m);
+    };
+    const loss = createFeedLossGate(sub, receive, this.opts.feedLoss ?? browserFeedLossDeps);
     const emit = (m: FeedEvent) => {
       loss.receive(m);
       if (m.type !== "resync") for (const tap of this.feedTaps) tap(request, m, sub);
@@ -305,6 +314,7 @@ export class MarketSocket implements MarketSocketLike {
     }
     return () => {
       if (!this.feeds.delete(sub)) return;
+      this.opts.onStreamEvent?.(sub, request.symbol, null);
       loss.dispose();
       const stop = this.routedFeeds.get(sub);
       if (stop) {

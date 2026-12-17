@@ -768,27 +768,24 @@ test("ETF는 5원 호가 단위 격자로 받은 스무 단이 모두 자기 행
   expect(shown[19]).toBe("34,960");
 });
 
-test("끊기면 사다리를 흐리게 하고 끊김을 보인다", async ({ page, scenario }) => {
+test("끊겨도 사다리를 흐리거나 끊김 문구로 가리지 않고, 호가가 다시 오면 이어진다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   const bookSub = await subOf(scenario, "book");
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf([[70100, 50]], [[70000, 80]], [50, 80]) });
   await expect(book(page)).toHaveAttribute("data-connected", "");
   scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 2 });
-  await expect(page.getByRole("status").filter({ hasText: "끊김" })).toBeVisible();
-  await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
-  if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: "../target/ux-screens/win-book-disconnected.png" });
+  await expect(book(page)).not.toHaveAttribute("data-connected");
+  await expectLadderUntouched(page);
+  await expect(page.getByTestId("book-total-ask")).toContainText("50");
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf([[70100, 60]], [[70000, 80]], [60, 80]) });
+  await expect(book(page)).toHaveAttribute("data-connected", "");
+  await expect(page.getByTestId("book-total-ask")).toContainText("60");
 });
 
-test("끊김 뒤에 호가가 다시 오면 끊김 표시와 흐림이 풀린다", async ({ page, scenario }) => {
-  await open(page, scenario, 70000);
-  const bookSub = await subOf(scenario, "book");
-  scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
-  await expect(page.getByTestId("feed-down")).toContainText("실시간 끊김");
-  await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf([[70100, 50]], [[70000, 80]], [50, 80]) });
-  await expect(page.getByTestId("feed-down")).toHaveCount(0);
-  await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale");
-});
+async function expectLadderUntouched(page: Page) {
+  await expect(page.getByRole("status").filter({ hasText: "끊김" })).toHaveCount(0);
+  await expect(page.locator(".bk-ladder")).toHaveCSS("opacity", "1");
+}
 
 test("위 막대 거래소를 KRX로 바꾸면 호가·체결을 krx로 다시 구독하고 order-book?venue=krx의 KRX 사다리를 보인다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
@@ -945,18 +942,10 @@ test("시세보다 늦은 체결이 현재가이고 더 이른 체결은 시세�
   await expect(page.locator(".mw-lr[data-current]")).toContainText("70,200");
 });
 
-test("구독 직후 끊김이 오면 호가가 오기 전에도 끊김을 보이고 사다리를 흐리게 한다", async ({ page, scenario }) => {
-  await open(page, scenario, 70000);
-  const bookSub = await subOf(scenario, "book");
-  scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
-  await expect(page.getByRole("status").filter({ hasText: "끊김" })).toBeVisible();
-  await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
-});
-
 test.describe("장 마감 뒤", () => {
   test.use({ clockStart: "20261109213000" });
 
-  test("원천이 쉬는 끊김 알림에는 끊김 표시도 흐림도 없다", async ({ page, scenario }) => {
+  test("원천이 쉬는 끊김 알림은 연결이 끊긴 것으로 보지 않는다", async ({ page, scenario }) => {
     await open(page, scenario, 70000);
     const bookSub = await subOf(scenario, "book");
     scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
@@ -964,8 +953,6 @@ test.describe("장 마감 뒤", () => {
     scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 2 });
     await expect(page.getByTestId("book-total-ask")).toContainText("50");
     await expect(book(page)).toHaveAttribute("data-connected", "");
-    await expect(page.getByTestId("feed-down")).toHaveCount(0);
-    await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale");
   });
 });
 
@@ -995,28 +982,18 @@ async function reconnect(scenario: Scenario): Promise<string> {
   return bookSubs(scenario).at(-1)!;
 }
 
-test("끊김을 들은 창이 소켓을 다시 이었을 때 세션이 살아 있으면 끊김이 풀린다", async ({ page, scenario }) => {
+test("끊김을 들은 창이 소켓을 다시 이으면 세션이 살아 있을 때만 이어진 것으로 본다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   scenario.live.emit({ type: "feed_link", sub: await subOf(scenario, "book"), live: false, at: 1 });
-  await expect(page.getByRole("status").filter({ hasText: "끊김" })).toBeVisible();
+  await expect(book(page)).not.toHaveAttribute("data-connected");
 
   const resubscribed = await reconnect(scenario);
   scenario.live.emit({ type: "feed_subscribed", sub: resubscribed, kind: "book" });
   await expect(book(page)).toHaveAttribute("data-connected", "");
-  await expect(page.getByRole("status").filter({ hasText: "끊김" })).toHaveCount(0);
-  await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale", "");
-});
 
-test("세션이 내려간 채 소켓을 다시 이으면 끊김이 그대로 보인다", async ({ page, scenario }) => {
-  await open(page, scenario, 70000);
-  scenario.live.emit({ type: "feed_link", sub: await subOf(scenario, "book"), live: false, at: 1 });
-  await expect(page.getByRole("status").filter({ hasText: "끊김" })).toBeVisible();
-
-  const resubscribed = await reconnect(scenario);
-  scenario.live.emit({ type: "feed_subscribed", sub: resubscribed, kind: "book" });
   scenario.live.emit({ type: "feed_link", sub: resubscribed, live: false, at: 1 });
-  await expect(page.getByTestId("feed-down")).toBeVisible();
-  await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
+  await expect(book(page)).not.toHaveAttribute("data-connected");
+  await expectLadderUntouched(page);
 });
 
 test.describe("동시호가 예상체결", () => {

@@ -172,7 +172,7 @@ describe("연결 상태·끊김 문구", () => {
       if (guide) texts.push(guide.title, guide.note ?? "");
     }
     for (const realtime of ["notConnected", "reconnecting", "halted"] as const) texts.push(connectionView(open(realtime), NOW).text);
-    texts.push(NOT_CONNECTED_FALLBACK.title, feedRejectionText("kiwoom_unavailable"), jumpNotice([{ period: "1m", outcome: "empty" }], "2026-01-05") ?? "", periodKeepNotice("empty", "2024-11-29", "5m") ?? "");
+    texts.push(NOT_CONNECTED_FALLBACK.title, feedRejectionText("realtime_limit"), jumpNotice([{ period: "1m", outcome: "empty" }], "2026-01-05") ?? "", periodKeepNotice("empty", "2024-11-29", "5m") ?? "");
     for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
   });
 });

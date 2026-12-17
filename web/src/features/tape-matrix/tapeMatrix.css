@@ -232,9 +232,6 @@
   font-size: var(--fs-row-sub);
   font-variant-numeric: tabular-nums;
 }
-.tm-card[data-stale] .tm-book {
-  opacity: 0.42;
-}
 .tm-book-empty {
   flex: 1;
   display: flex;

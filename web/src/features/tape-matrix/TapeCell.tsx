@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
-import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import { useSymbolInfo } from "../../api/queries";
@@ -18,7 +17,8 @@ import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { useBookFeed } from "../book/useBookFeed";
 import { CloseIcon, RetryIcon } from "../../ui/icons";
-import { feedDownText, resolveFeedStatus } from "../market-window/feedStatus";
+import type { ShownRejection } from "../../feed/shownRejection";
+import { useShownRejection } from "../market-window/feedStatus";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { openResultInCell } from "../screener/resultActions";
@@ -38,14 +38,12 @@ function priceToneClass(price: number, prevClose: number | null): string {
   return "";
 }
 
-function tapeRejectedMessage(code: SubErrorCode): string {
+function tapeRejectedMessage(code: ShownRejection): string {
   switch (code) {
     case "realtime_limit":
       return "실시간 슬롯 한도 초과로 갱신이 제한됩니다";
     case "unknown_symbol":
       return "조회할 수 없는 종목입니다";
-    case "kiwoom_unavailable":
-      return "실시간 호가 서버에 연결할 수 없습니다";
     case "bad_request":
       return "잘못된 호가 구독 요청입니다";
   }
@@ -169,7 +167,7 @@ export const TapeCell = memo(function TapeCell({
   const watchQuote = useWatchQuote(code);
   const lastTrade = useVenueLastTrade(code, shown, active && !followsQuote);
   const feed = useBookFeed(code, shown, followsQuote ? null : lastTrade, active, { summary: !followsQuote });
-  const feedStatus = resolveFeedStatus({ connected: feed.connected, rejected: feed.rejected, downSince: null, downReason: feed.downReason }, feedClosed);
+  const rejection = useShownRejection(feed.rejected, feedClosed);
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
   const nowSeconds = useMarketSessionSeconds(active, shown === "combined" && nxtVi?.active === true);
@@ -207,7 +205,6 @@ export const TapeCell = memo(function TapeCell({
   const askPct = totalSum > 0 ? (askTotal / totalSum) * 100 : 50;
   const bidPct = 100 - askPct;
 
-  const disconnectedText = feed.downReason === "connection_limit" ? feedDownText(null, feed.downReason) : "실시간 끊김";
   const name = info?.name ?? code;
   const number = index + 1;
   const venueChosen = cellVenue !== undefined;
@@ -249,7 +246,6 @@ export const TapeCell = memo(function TapeCell({
       data-selected={selected ? "" : undefined}
       data-rate={show.rate ? "" : undefined}
       data-nobars={show.bars ? undefined : ""}
-      data-stale={!feedStatus.connected && hasLevels ? "" : undefined}
       data-drop-over={dropped ? "" : undefined}
       aria-label={`${number}번 칸 ${name}`}
       style={cellStyle}
@@ -331,10 +327,8 @@ export const TapeCell = memo(function TapeCell({
               <span>받지 못했습니다</span>
               <button type="button" className="btn btn-sm" onClick={feed.retry}>다시 시도</button>
             </div>
-          ) : feedStatus.rejected !== null && feedStatus.rejected !== "realtime_limit" ? (
-            <div className="tm-book-empty">{tapeRejectedMessage(feedStatus.rejected)}</div>
-          ) : feedStatus.rejected === null && !feedStatus.connected ? (
-            <div className="tm-book-empty">연결 대기 중</div>
+          ) : rejection !== null && rejection !== "realtime_limit" ? (
+            <div className="tm-book-empty">{tapeRejectedMessage(rejection)}</div>
           ) : (
             <div className="tm-book-empty">호가 대기 중</div>
           )
@@ -367,16 +361,12 @@ export const TapeCell = memo(function TapeCell({
           </>
         )}
       </div>
-      {feedStatus.rejected !== null ? (
+      {rejection !== null ? (
         <div
           className="tm-card-status"
-          data-testid={feedStatus.rejected === "realtime_limit" ? `tape-limit-${index}` : `tape-rejected-${index}`}
+          data-testid={rejection === "realtime_limit" ? `tape-limit-${index}` : `tape-rejected-${index}`}
         >
-          <span>{tapeRejectedMessage(feedStatus.rejected)}</span>
-        </div>
-      ) : !feedStatus.connected ? (
-        <div className="tm-card-status" data-testid={`tape-disconnected-${index}`}>
-          <span>{disconnectedText}</span>
+          <span>{tapeRejectedMessage(rejection)}</span>
         </div>
       ) : show.totals ? (
         <div className="tm-card-foot" data-testid={`tape-totals-${index}`}>

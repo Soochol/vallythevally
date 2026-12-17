@@ -100,7 +100,7 @@ test("복원 중 뼈대와 콘텐츠 페이지가 safe-area 여백을 지킨다"
   await expectSafeAreaRespected(page, market);
 });
 
-test("배너와 저장 실패 띠가 safe-area 안에 놓인다", async ({ page, scenario }) => {
+test("경고 버튼과 저장 실패 띠가 safe-area 안에 놓인다", async ({ page, scenario }) => {
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({
     revision: current.revision + 1,
@@ -119,7 +119,13 @@ test("배너와 저장 실패 띠가 safe-area 안에 놓인다", async ({ page,
   await watch.getByRole("button", { name: "편집" }).click();
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
   await page.getByRole("menu", { name: "삼성전자 행 동작" }).getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
-  await expectSafeAreaRespected(page, page.getByTestId("shell-banner"));
+  const alert = watch.getByTestId("shell-alert");
+  await expectSafeAreaRespected(page, alert);
+  await expectNoHorizontalScroll(page);
+  await alert.click();
+  await expect(page.getByTestId("shell-alert-panel")).toContainText("바꾼 내용을 저장하지 못했습니다");
+  await page.screenshot({ path: "../target/ux-screens/shell-alert-phone.png" });
+  await page.keyboard.press("Escape");
   await expectSafeAreaRespected(page, page.getByTestId("phone-save-band"));
 });
 

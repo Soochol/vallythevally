@@ -6,7 +6,7 @@ import { useFundamentalsWithFreshness, useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { isBeforeRegularOpen, isKrxOnly } from "../../lib/krxOpening";
-import { isSymbolRegularClosed } from "../../lib/marketSession";
+import { describeMarketDay, isSymbolRegularClosed } from "../../lib/marketSession";
 import { useDaySummary } from "../../stores/daySummary";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
@@ -24,7 +24,6 @@ import type { LastTrade, TradeRow } from "../../feed/tradeTape";
 import { useTradeTape } from "../trades/useTradeTape";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
-import { useFeedDownSince } from "./feedStatus";
 import { type FooterView, footerTotals, footerViewOf, type TotalsChoice } from "./footerView";
 import { type LadderBounds, type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
@@ -81,13 +80,16 @@ export interface LadderMarket extends ResolvedLadderMarket {
   readonly symbolInfo: SymbolInfo | undefined;
   readonly info: readonly InfoLine[];
   readonly limitRowBounds: LadderBounds;
-  readonly downSince: number | null;
   readonly closingNote: string | null;
   readonly feedClosed: boolean;
   readonly footer: LadderFooterModel;
 }
 
-export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGap: boolean, windowId?: WindowId): LadderMarket {
+export interface LadderMarketOptions {
+  readonly pollWhileCut?: boolean;
+}
+
+export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGap: boolean, windowId?: WindowId, options?: LadderMarketOptions): LadderMarket {
   const windowVisible = useWindowVisible();
   const liveClock = useLiveGate();
   const venue = useShownVenue(code);
@@ -105,20 +107,20 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     [tapeState.strength, tapeState.sameTimeRatio, tapeState.lastTrade, tradeList, hold, release],
   );
 
-  const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled);
-  const { query: fundamentalsQuery, limitsUsable } = useFundamentalsWithFreshness(code);
-  const fundamentals = fundamentalsQuery.data;
   const symbolInfo = useSymbolInfo(code).data;
-  const summary = useDaySummary(code, venue, windowVisible) ?? null;
-
   const vi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
   const viActive = vi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveClock, viActive);
   const closedToday = useServerMarketClosed();
   const feedClosed = isSymbolRegularClosed(symbolInfo, nowSeconds, closedToday);
+  const tradingNow = describeMarketDay(nowSeconds, closedToday).openNow && !feedClosed;
+  const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled, { pollWhileCut: options?.pollWhileCut === true && liveClock && tradingNow });
+  const { query: fundamentalsQuery, limitsUsable } = useFundamentalsWithFreshness(code);
+  const fundamentals = fundamentalsQuery.data;
+  const summary = useDaySummary(code, venue, windowVisible) ?? null;
+
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
-  const downSince = useFeedDownSince(feed.connected);
   const relayHidesExtras = useKeylessRelay();
   const { book, closingNote, awaitingOpening } = useClosingBook({
     code,
@@ -186,7 +188,6 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     symbolInfo,
     info,
     limitRowBounds: limitsUsable ? resolved.bounds : NO_LIMIT_ROW_BOUNDS,
-    downSince,
     closingNote,
     feedClosed,
     footer,

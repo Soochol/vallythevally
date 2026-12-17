@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { ProgramTradeTimeline } from "../../api/generated/ProgramTradeTimeline";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -20,9 +19,8 @@ import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { NO_SYMBOL_DATA_EDGE } from "../../lib/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
-import { resolveFeedStatus } from "../market-window/feedStatus";
+import { useShownRejection } from "../market-window/feedStatus";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
-import { useFeedDownSince } from "../market-window/feedStatus";
 import { type FeedGapCause, recordFeedGap } from "../../feed/lossGate";
 import { priceTone } from "../market-window/PriceLadder";
 import { formatQuantity, withSign } from "../market-window/format";
@@ -52,9 +50,6 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
   const fold = useCallback((change: (state: ProgramLiveState) => ProgramLiveState) => foldHeld((state) => ({ ...state, live: change(state.live) })), [foldHeld]);
   const showFreshLive = useCallback(() => foldHeld((state) => (state.shownUntilHistory === null ? state : { ...state, shownUntilHistory: null })), [foldHeld]);
   const [rejected, setRejected] = useState<SubErrorCode | null>(null);
-  const [linkLive, setLinkLive] = useState(true);
-  const [downReason, setDownReason] = useState<FeedCloseReason | null>(null);
-  const [socketOpen, setSocketOpen] = useState(true);
   const resetKey = useRef(`${code}:${today}:${sourceRevision}`);
   const wasActive = useRef(active);
   useEffect(() => {
@@ -63,8 +58,6 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       resetKey.current = key;
       foldHeld(() => EMPTY_PROGRAM_HELD);
       setRejected(null);
-      setLinkLive(true);
-      setDownReason(null);
     }
     if (!active) {
       wasActive.current = false;
@@ -74,8 +67,6 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       wasActive.current = true;
       foldHeld((state) => ({ live: EMPTY_PROGRAM_LIVE, shownUntilHistory: state.shownUntilHistory ?? state.live }));
       setRejected(null);
-      setLinkLive(true);
-      setDownReason(null);
     }
     let sawRow = false;
     const gaps = {
@@ -83,38 +74,27 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
         if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at, cause }));
       },
     };
-    const stopWatch = marketSocket.watch((connection) => setSocketOpen(connection.socket === "open"));
     const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
       if (m.type === "feed_program") {
-        setLinkLive(true);
-        setDownReason(null);
         if (kstDateOf(m.row.t * 1000) !== today) return;
         sawRow = true;
         fold((state) => reduceProgramLive(state, { type: "row", row: m.row }));
       } else if (m.type === "feed_subscribed") {
-        setLinkLive(true);
-        setDownReason(null);
         setRejected(null);
       } else if (m.type === "sub_error") {
         setRejected(m.code);
       } else if (m.type === "feed_link") {
-        setLinkLive(m.link !== "lost");
-        setDownReason(m.link === "lost" ? (m.reason ?? null) : null);
         recordFeedGap(m, gaps);
       } else if (m.type === "resync") {
         setRejected(null);
-        setDownReason(null);
         recordFeedGap(m, gaps);
       }
     });
     return () => {
-      stopWatch();
       stopFeed();
     };
   }, [code, today, sourceRevision, active, fold, foldHeld]);
-  const connected = socketOpen && linkLive;
-  const downSince = useFeedDownSince(connected);
-  return { live: held.shownUntilHistory ?? held.live, connected, rejected, downSince, downReason: linkLive ? null : downReason, showFreshLive };
+  return { live: held.shownUntilHistory ?? held.live, rejected, showFreshLive };
 }
 
 const priceText = (row: ProgramRow): string => (row.price === null ? "—" : formatPrice(row.price, false));
@@ -257,7 +237,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     refetchOnWindowFocus: false,
   });
 
-  const { live, connected, rejected, downSince, downReason, showFreshLive } = useLiveProgram(code, today, sourceRevision, liveActive);
+  const { live, rejected, showFreshLive } = useLiveProgram(code, today, sourceRevision, liveActive);
   const prevLiveActive = useRef(liveActive);
   const resumeRun = useRef(0);
   useEffect(() => {
@@ -271,7 +251,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     prevLiveActive.current = liveActive;
   }, [liveActive, history.refetch, showFreshLive]);
   const feedClosed = useSymbolRegularClosed(code);
-  const feedStatus = resolveFeedStatus({ connected, rejected, downSince, downReason }, feedClosed);
+  const rejection = useShownRejection(rejected, feedClosed);
   const hasLive = live.latest !== null;
   const historyDate = history.data?.date ?? null;
   const isFallbackHistory = historyDate !== null && historyDate !== today;
@@ -317,11 +297,10 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const statusBar = (
     <MarketFeedStatusBar
       testId="program-status-slot"
-      feed={feedStatus}
+      rejection={rejection}
       subject="프로그램"
       replay={replay}
       replayEnabled={replayEnabled}
-      feedClosed={feedClosed}
     />
   );
 

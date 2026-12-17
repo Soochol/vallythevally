@@ -11,7 +11,7 @@ import { useSelectionStore } from "../stores/selection";
 import { useWatchlistStore } from "../stores/watchlist";
 import { renderWithProviders } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
-import { ShellBanner } from "../features/status/ShellBanner";
+import { ShellAlertButton } from "../features/status/ShellAlertButton";
 import { THEME_WATCH_PACKS, WATCH_PACKS } from "./watchPacks";
 import { WatchPanel } from "../features/watch/Watchlist";
 
@@ -51,7 +51,7 @@ resetDomAfterEach();
 test("관심종목 빈 상태에서 묶음 칩을 누르면 종목과 그룹이 들어가고 되돌리기가 된다", async () => {
   renderWithProviders(
     <>
-      <ShellBanner />
+      <ShellAlertButton variant="desktop" />
       <WatchPanel id={windowId("watch-1")} />
     </>,
   );

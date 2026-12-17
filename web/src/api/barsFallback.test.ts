@@ -13,7 +13,7 @@ describe("점검 응답", () => {
   test("점검 응답은 점검 배너 상태를 남기고 봉이 오면 점검 상태를 지운다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code: "kiwoom_unavailable", message: "m", reason: "upstream_maintenance", retryAt: 1_900_000_000, manualActionRequired: false } }), { status: 503 })));
     await expect(fetchBarsPage({ symbol: "005930", venue: "combined", period: "D" })).rejects.toMatchObject({ code: "kiwoom_unavailable", reason: "upstream_maintenance" });
-    expect(useOutageStore.getState().outage).toMatchObject({ retryAt: 1_900_000_000, dismissed: false });
+    expect(useOutageStore.getState().outage).toMatchObject({ retryAt: 1_900_000_000 });
 
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(userPage), { status: 200 })));
     await fetchBarsPage({ symbol: "005930", venue: "combined", period: "D" });
@@ -28,7 +28,7 @@ describe("저장 자료 응답", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(savedBody), { status: 200 })));
     const page = await fetchBarsPage({ symbol: "005930", venue: "combined", period: "D" });
     expect(page.current).toBeNull();
-    expect(useOutageStore.getState().outage).toMatchObject({ saved: true, dismissed: false });
+    expect(useOutageStore.getState().outage).toMatchObject({ saved: true });
   });
 
   test("키움 자료가 돌아오면 점검 상태를 거두고 복구를 알린다", async () => {

@@ -1,6 +1,6 @@
 import type { Bar } from "../src/api/generated/Bar";
 import type { ServerMessage } from "../src/api/generated/ServerMessage";
-import { cell, chartOf, expect, test, pollSaved } from "./harness";
+import { cell, chartOf, expect, test, pollSaved, shellAlert, openShellAlert } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 const NOV9 = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
@@ -57,14 +57,14 @@ test("실시간 중단 상태에서도 HTTP 조회 차트와 주기 전환을 �
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   scenario.live.status({ realtime: "halted", since: AT_1000, backfilling: false });
-  await expect(page.getByTestId("shell-banner")).toContainText("실시간 멈춤: 실시간 다시 연결을 누르세요");
+  await expect(shellAlert(page)).toHaveText("실시간 멈춤");
   await page.goto("/?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => Number(await chartOf(cell(page)).getAttribute("data-bar-count"))).toBeGreaterThan(0);
-  await expect(page.getByTestId("shell-banner")).toContainText("실시간 멈춤: 실시간 다시 연결을 누르세요");
+  await expect(shellAlert(page)).toHaveText("실시간 멈춤");
 });
 
-test("실시간이 멈추면 배너의 단추 하나로 서버를 다시 켜지 않고 다시 연결한다", async ({ page, scenario }) => {
+test("실시간이 멈추면 위 막대 경고의 단추 하나로 서버를 다시 켜지 않고 다시 연결한다", async ({ page, scenario }) => {
   const restarts: string[] = [];
   scenario.on((url, request) => url.pathname === "/api/system/realtime/restart" && request.method() === "POST", () => {
     restarts.push("POST");
@@ -74,10 +74,9 @@ test("실시간이 멈추면 배너의 단추 하나로 서버를 다시 켜지 
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   scenario.live.status({ realtime: "halted", since: AT_1000, backfilling: false });
-  const banner = page.getByTestId("shell-banner");
-  await expect(banner).toContainText("실시간 멈춤: 실시간 다시 연결을 누르세요");
-  await banner.getByRole("button", { name: "실시간 다시 연결" }).click();
-  await expect(banner).toHaveCount(0);
+  await expect(shellAlert(page)).toHaveText("실시간 멈춤");
+  await (await openShellAlert(page)).getByRole("button", { name: "실시간 다시 연결" }).click();
+  await expect(shellAlert(page)).toHaveCount(0);
   expect(restarts).toEqual(["POST"]);
 });
 

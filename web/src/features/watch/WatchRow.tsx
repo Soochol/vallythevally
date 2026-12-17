@@ -18,7 +18,6 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "./groupActions";
 import { removeSymbolFromWatchlist, transferWatchSymbolWithToast } from "./membershipActions";
 import { QuoteCells, quoteCellIds, TradedValueText } from "./QuoteCells";
-import { NotRealtimeBadge } from "../relay-limits/NotRealtimeBadge";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
 import { WatchViBadge } from "./WatchViBadge";
@@ -206,7 +205,6 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
                 <SymbolName id={ids.name} name={name} />
                 <WatchViBadge id={ids.kvi} code={code} market="krx" />
                 <WatchViBadge id={ids.nvi} code={code} market="nxt" />
-                <NotRealtimeBadge code={code} />
               </>
             )}
             bottom={unknown ? null : <TradedValueText code={code} ids={ids} />}

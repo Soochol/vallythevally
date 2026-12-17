@@ -17,6 +17,7 @@ import { Chip, Segmented } from "../phone-ui";
 import { buildPickedFillsSheet, isSameJournalFill } from "./meJournalChartModel";
 import { directionOfNumber } from "./meJournalModel";
 import { ColHead } from "../ui/ColHead";
+import { ShellAlertButton } from "../status/ShellAlertButton";
 
 export interface MeJournalChartViewProps {
   readonly trade: JournalTrade;
@@ -93,6 +94,7 @@ export function MeJournalChartView({
           </span>
         </div>
         <div className="phone-shell-header-actions">
+          <ShellAlertButton variant="phone" />
           <button
             type="button"
             className="phone-shell-icon-btn"

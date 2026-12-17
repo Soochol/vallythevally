@@ -1,0 +1,212 @@
+import { useMemo } from "react";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { useOutageStore } from "../../api/outage/outageStore";
+import { outageBannerDetail, outageBannerText } from "../../api/outage/upstreamOutage";
+import { usePublicMode } from "../../api/serverMode";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { useKiwoomStore } from "../../stores/kiwoom";
+import { type ConfirmedStops, expectsDirectFeed, hasStops, useRealtimeStopsStore } from "../../stores/realtimeStops";
+import { conditionOfKey } from "../../vault-client/keyStates";
+import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
+import { useBrowserOffline } from "../session-moments/useConnectionMoments";
+import { openSystemSettings } from "../system-settings/open";
+import { shortConnectionText, useConnectionView } from "./ConnectionIndicator";
+import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
+import { useConnectKiwoom } from "./useConnectKiwoom";
+import { useRealtimeFlowing } from "./useRealtimeFlowing";
+import { useServerTime } from "./useServerTime";
+
+export type ShellAlertId = "orders" | "ip" | "key" | "stopped" | "connection" | "offline" | "realtime" | "outage" | "save";
+
+export type ShellAlertTone = "warning" | "danger";
+
+export interface ShellAlertAction {
+  readonly label: string;
+  readonly run: () => void;
+}
+
+export interface ShellAlert {
+  readonly id: ShellAlertId;
+  readonly tone: ShellAlertTone;
+  readonly label: string;
+  readonly title: string;
+  readonly text: string;
+  readonly stopped: readonly SymbolCode[];
+  readonly reconnecting: boolean;
+  readonly action: ShellAlertAction | null;
+}
+
+export const REALTIME_STOPPED_LABEL = "실시간 멈춤";
+export const ORDERS_BLOCKED_LABEL = "새 주문 막힘";
+export const IP_NEEDED_LABEL = "IP 등록 필요";
+export const KEY_CHECK_LABEL = "키 확인 필요";
+export const SAVE_FAILED_LABEL = "저장 실패";
+
+const QUIET = { stopped: [], reconnecting: false, action: null } as const;
+
+interface RealtimeSituation {
+  readonly browserOffline: boolean;
+  readonly canOrder: boolean;
+}
+
+function realtimeStopText(stops: ConfirmedStops, { browserOffline, canOrder }: RealtimeSituation): string {
+  if (browserOffline) return "인터넷에 연결되어 있지 않습니다. 화면에는 마지막 값이 보입니다.";
+  if (stops.connectionLimited) return "동시 연결 상한을 넘었습니다. 다른 탭을 닫으면 60초 안에 다시 연결합니다.";
+  return canOrder ? "주문은 할 수 있습니다. 호가주문창의 호가는 1초마다 새로 받습니다." : "화면에는 마지막 값이 보입니다.";
+}
+
+export function realtimeAlert(stops: ConfirmedStops, situation: RealtimeSituation): ShellAlert {
+  return {
+    id: "realtime",
+    tone: "warning",
+    label: REALTIME_STOPPED_LABEL,
+    title: "실시간 시세가 멈췄습니다",
+    text: realtimeStopText(stops, situation),
+    stopped: stops.symbols,
+    reconnecting: true,
+    action: null,
+  };
+}
+
+export const ordersAlert = (stopped: readonly SymbolCode[]): ShellAlert => ({
+  id: "orders",
+  tone: "danger",
+  label: ORDERS_BLOCKED_LABEL,
+  title: "호가가 멈춰 새 주문을 막았습니다",
+  text: "호가를 다시 받으면 바로 풀립니다. 주문 취소는 막지 않습니다.",
+  stopped,
+  reconnecting: true,
+  action: null,
+});
+
+export const ipAlert = (stopped: readonly SymbolCode[]): ShellAlert => ({
+  ...QUIET,
+  id: "ip",
+  tone: "danger",
+  label: IP_NEEDED_LABEL,
+  title: "이 PC의 IP가 등록되지 않았습니다",
+  text: "실시간 시세가 멈췄고 주문도 할 수 없습니다.",
+  stopped,
+});
+
+export function keyAlert(rejectedKeyIds: readonly string[], stopped: readonly SymbolCode[]): ShellAlert {
+  const [onlyKey, ...others] = rejectedKeyIds;
+  return {
+    ...QUIET,
+    id: "key",
+    tone: "danger",
+    label: KEY_CHECK_LABEL,
+    title: "증권사 키를 확인해야 합니다",
+    text: `증권사가 받지 않는 키가 ${rejectedKeyIds.length}개 있습니다. 이 키로는 실시간 시세와 주문을 쓸 수 없습니다.`,
+    stopped,
+    action: {
+      label: "키 설정 열기",
+      run: () => openSystemSettings(onlyKey !== undefined && others.length === 0 ? { kind: "account", keyId: onlyKey } : "kiwoom"),
+    },
+  };
+}
+
+function useRejectedKeyIds(): readonly string[] {
+  const keys = useKeyPresenceStore((state) => state.keys);
+  return useMemo(() => keys.filter((key) => ["rejected", "lost"].includes(conditionOfKey(key))).map((key) => key.id), [keys]);
+}
+
+function useFeedAlert(connectionAlerted: boolean): ShellAlert | null {
+  const stops = useRealtimeStopsStore((s) => s.confirmed);
+  const blockedBooks = useRealtimeStopsStore((s) => s.blockedBooks);
+  const publicMode = usePublicMode();
+  const keyUser = useKeyPresenceStore(expectsDirectFeed);
+  const ipNeeded = useIpRegistrationNeeded();
+  const rejectedKeyIds = useRejectedKeyIds();
+  const browserOffline = useBrowserOffline();
+  return useMemo(() => {
+    const stopped = [...new Set([...blockedBooks.values(), ...stops.symbols])].sort();
+    if (ipNeeded) return ipAlert(stopped);
+    if (rejectedKeyIds.length > 0) return keyAlert(rejectedKeyIds, stopped);
+    if (blockedBooks.size > 0) return ordersAlert(stopped);
+    if (!hasStops(stops) || connectionAlerted) return null;
+    return realtimeAlert(stops, { browserOffline, canOrder: !publicMode || keyUser });
+  }, [stops, blockedBooks, ipNeeded, rejectedKeyIds, connectionAlerted, browserOffline, publicMode, keyUser]);
+}
+
+function useConnectionAlert(): ShellAlert | null {
+  const stopped = useKiwoomStore((s) => s.stopped);
+  const publicMode = usePublicMode();
+  const view = useConnectionView();
+  const { restart } = useConnectKiwoom();
+  if (stopped) {
+    return {
+      ...QUIET,
+      id: "stopped",
+      tone: "danger",
+      label: "시세 조회 멈춤",
+      title: "시세 조회가 멈췄습니다",
+      text: stopped,
+      action: { label: "시스템 설정 열기", run: () => openSystemSettings("kiwoom") },
+    };
+  }
+  if (publicMode || view.tone !== "red") return null;
+  const headline = shortConnectionText(view);
+  return {
+    ...QUIET,
+    id: "connection",
+    tone: "danger",
+    label: headline,
+    title: headline,
+    text: view.text.startsWith(`${headline}: `) ? view.text.slice(headline.length + 2) : view.text,
+    action: view.action?.kind === "restart" ? { label: view.action.label, run: restart } : null,
+  };
+}
+
+function useOutageAlert(): ShellAlert | null {
+  const outage = useOutageStore((s) => s.outage);
+  const flowing = useRealtimeFlowing();
+  const now = useServerTime("minute");
+  if (!outage) return null;
+  const headline = flowing ? "일부 조회 지연" : "시세 조회 지연";
+  return { ...QUIET, id: "outage", tone: "warning", label: headline, title: headline, text: `${outageBannerText(outage, flowing)} ${outageBannerDetail(outage, now, flowing)}` };
+}
+
+function useSaveAlert(): ShellAlert | null {
+  const { indicator, offline } = useSaveView();
+  if (offline) {
+    return {
+      ...QUIET,
+      id: "offline",
+      tone: "warning",
+      label: "저장 안 됨",
+      title: "기본 화면으로 열었습니다",
+      text: `서버에 닿지 못했습니다. 바꾼 것은 저장되지 않습니다. ${offline}`,
+      action: { label: "다시 불러오기", run: () => location.reload() },
+    };
+  }
+  const failure = saveFailureText(indicator);
+  if (failure === null) return null;
+  return {
+    ...QUIET,
+    id: "save",
+    tone: "warning",
+    label: SAVE_FAILED_LABEL,
+    title: "바꾼 내용을 저장하지 못했습니다",
+    text: failure,
+    action: indicator.kind === "failed" ? { label: "다시 저장", run: retryAll } : null,
+  };
+}
+
+const URGENCY: readonly ShellAlertId[] = ["orders", "ip", "key", "stopped", "connection", "offline", "realtime", "outage", "save"];
+
+export const byUrgency = (alerts: readonly (ShellAlert | null)[]): readonly ShellAlert[] =>
+  alerts.filter((alert) => alert !== null).sort((a, b) => URGENCY.indexOf(a.id) - URGENCY.indexOf(b.id));
+
+export function useShellAlerts(): readonly ShellAlert[] {
+  const connection = useConnectionAlert();
+  const feed = useFeedAlert(connection !== null);
+  const outage = useOutageAlert();
+  const save = useSaveAlert();
+  return byUrgency([connection, feed, outage, save]);
+}
+
+export function useRealtimeStopped(): boolean {
+  const ipNeeded = useIpRegistrationNeeded();
+  return useRealtimeStopsStore((s) => hasStops(s.confirmed) || s.blockedBooks.size > 0) || ipNeeded;
+}

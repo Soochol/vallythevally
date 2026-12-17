@@ -264,6 +264,8 @@ test("실시간 구독이 거절되면 그 줄에 실시간 아님을 붙인다"
   await f.settle();
   f.push("000660", { type: "sub_error", sub: "s", code: "realtime_limit" });
   expect(f.layer.rows(1, 3)[0]!.notes).toEqual([COMPARE_NOTE.limited]);
+  f.push("000660", { type: "sub_error", sub: "s", code: "kiwoom_unavailable" });
+  expect(f.layer.rows(1, 3)[0]!.notes).toEqual([]);
 });
 
 test("목록에 없는 비교 종목은 찾을 수 없음으로 남긴다", async () => {

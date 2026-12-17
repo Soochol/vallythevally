@@ -13,8 +13,8 @@ import { shouldReplay } from "../../lib/motion";
 import { isIndexCode } from "../../lib/symbol";
 import { WATCH_COLUMNS, type WatchColumn, type WatchExtraColumn } from "../../lib/watchlist";
 import { useWatchMicro, type WatchMicroEntry } from "../../stores/watchMicro";
+import { useWatchQuote } from "../../stores/watchQuote";
 import { DIRECTION_TEXT, PairCell, SignedText } from "../list/listRow";
-import { useWatchRowLimit } from "../relay-limits/useWatchRowLimit";
 import { useOpeningQuote } from "./useOpeningQuote";
 
 export const quoteCellIds = (base: string) => ({
@@ -22,9 +22,8 @@ export const quoteCellIds = (base: string) => ({
   kvi: `${base}-kvi`,
   nvi: `${base}-nvi`,
   expected: `${base}-expected`,
-  limited: `${base}-limited`,
   column: (column: WatchColumn) => `${base}-${column}`,
-  labelledBy: [`${base}-name`, `${base}-kvi`, `${base}-nvi`, ...WATCH_COLUMNS.map((c) => `${base}-${c}`), `${base}-expected`, `${base}-limited`].join(" "),
+  labelledBy: [`${base}-name`, `${base}-kvi`, `${base}-nvi`, ...WATCH_COLUMNS.map((c) => `${base}-${c}`), `${base}-expected`].join(" "),
 });
 
 const tradedValueText = (quote: Quote | undefined): string | null =>
@@ -76,7 +75,7 @@ const MISSING = <span aria-hidden="true">—</span>;
 type QuoteCellIds = ReturnType<typeof quoteCellIds>;
 
 export function TradedValueText({ code, ids }: { code: SymbolCode; ids: QuoteCellIds }) {
-  const { quote } = useWatchRowLimit(code);
+  const { quote } = useWatchQuote(code);
   const value = tradedValueText(quote);
   return <span id={ids.column("tradedValue")} data-cell="tradedValue">{value ?? MISSING}</span>;
 }
@@ -89,7 +88,7 @@ interface QuoteCellsProps {
 }
 
 export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) {
-  const { quote, limited, label: limitedLabel } = useWatchRowLimit(code);
+  const { quote } = useWatchQuote(code);
   const priced = useOpeningQuote(code, quote);
   const micro = useWatchMicro(code, columns.length > 0);
   const isIndex = isIndexCode(code);
@@ -114,7 +113,7 @@ export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) 
         align="end"
         top={(
           <span ref={priceTick} data-cell="price" className="tick-flash whitespace-nowrap text-row font-[500]">
-            <span className={limited ? "text-text-2" : "text-text"}>
+            <span className="text-text">
               <span id={ids.column("price")}>{cellText("price", priced, micro, isIndex) ?? MISSING}</span>
               {isExpected && <span aria-hidden="true" title="예상체결가">*</span>}
             </span>
@@ -130,8 +129,6 @@ export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) 
         )}
       />
       <span id={ids.expected} className="sr-only">{isExpected ? "예상체결" : ""}</span>
-      <span id={ids.limited} className="sr-only">{limited ? limitedLabel : ""}</span>
-      {limited && <span aria-hidden="true" title={limitedLabel} className="absolute right-1 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-warning" />}
     </>
   );
 }

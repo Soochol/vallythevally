@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ShellAlertButton } from "../status/ShellAlertButton";
 import { ArrowLeftIcon, SearchIcon } from "../../ui/icons";
 
 export interface PhoneShellHeaderProps {
@@ -23,6 +24,7 @@ export function PhoneShellHeader({ title, onOpenSearch, onBack, actions }: Phone
       )}
       <h1 className="phone-shell-title">{title}</h1>
       <div className="phone-shell-header-actions">
+        <ShellAlertButton variant="phone" />
         {actions}
         <button
           type="button"

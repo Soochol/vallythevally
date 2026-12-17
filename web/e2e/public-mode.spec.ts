@@ -151,7 +151,7 @@ test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기
   await page.goto("/");
   const row = page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="005930"]');
   await expect(row).toContainText("50,000");
-  await expect(row.getByTestId("not-realtime-badge")).toContainText("실시간 아님");
+  await expect(row).not.toContainText("실시간");
   expect(scenario.requests.map(pathOf).filter((p) => p === "/api/quotes")).toHaveLength(1);
 
   price = 51_500;

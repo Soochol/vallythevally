@@ -4,7 +4,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { StreamRef } from "../src/feed/protocol";
 import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import type { PublicSession } from "./fixtures/public-mode-data";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base, shellAlert, openShellAlert } from "./harness";
 
 const CODE = "005930";
 const OTHER = "000660";
@@ -92,7 +92,7 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     await expect(chip(page)).toHaveCount(0);
   });
 
-  test("수집 종목이 아니면 체결·호가 창 머리와 관심종목 칸에 실시간 아님을 보인다", async ({ page, scenario, hub, rejects }) => {
+  test("수집 종목이 아니면 체결·호가 창 머리와 상태 줄 설명이 알리고 관심종목 줄에는 배지가 없다", async ({ page, scenario, hub, rejects }) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     rejects.set(CODE, "not_collected");
     scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE, OTHER] }] });
@@ -106,9 +106,10 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     const watch = page.getByRole("complementary", { name: "관심종목" });
     const limitedRow = watch.locator(`li[data-code="${CODE}"]`);
     await expect(limitedRow).toContainText("70,000");
-    await expect(limitedRow.getByTestId("not-realtime-badge")).toContainText("실시간 아님");
-    await expect(limitedRow.getByTestId("not-realtime-queried-at")).toHaveText("09:59:50");
-    await expect(watch.locator(`li[data-code="${OTHER}"]`).getByTestId("not-realtime-badge")).toHaveCount(0);
+    await expect(limitedRow).not.toContainText("실시간");
+    await chip(page).click();
+    await expect(page.getByTestId("limited-symbols")).toContainText("실시간이 아닌 종목 1개: 삼성전자");
+    await page.keyboard.press("Escape");
 
     await activateWindow(page, /^10호가/);
     await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText(line);
@@ -148,13 +149,17 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     }
   });
 
-  test("허브가 4029로 연결을 닫으면 상한 안내를 그대로 보인다", async ({ page, context, scenario, hub }) => {
+  test("허브가 4029로 연결을 닫으면 15초 뒤 위 막대 경고가 상한을 알린다", async ({ page, context, scenario, hub }) => {
     await disableSharedWorker(context);
     hub.rejectConnectionLimit = true;
     scenario.publicMode.enable(PUBLIC_SESSION);
     marketWindows(scenario);
+    await page.clock.install({ time: scenario.now });
     await showTab(page, /^체결/, "trades-window");
-    await expect(page.getByTestId("trades-status-slot").getByTestId("feed-down")).toContainText("동시 연결 상한 초과");
+    await expect.poll(() => hub.connections.length).toBe(1);
+    await page.clock.runFor(16_000);
+    await expect(shellAlert(page)).toHaveText("실시간 멈춤");
+    await expect(await openShellAlert(page)).toContainText("동시 연결 상한을 넘었습니다");
   });
   test.describe("장외 시간", () => {
     test.use({ clockStart: "20261109154500" });

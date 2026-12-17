@@ -11,7 +11,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { windowId } from "../../layout/kinds";
-import { ShellBanner } from "../status/ShellBanner";
+import { ShellAlertButton } from "../status/ShellAlertButton";
 import { WatchPanel } from "./Watchlist";
 
 let server: Watchlists;
@@ -55,10 +55,10 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-test("종목 빼기 후 되돌리기 토스트에서 3회 충돌 시 배너/토스트 안내가 뜨고 서버 자료를 덮어쓰지 않는다", async () => {
+test("종목 빼기 후 되돌리기 토스트에서 3회 충돌 시 토스트 안내가 뜨고 서버 자료를 덮어쓰지 않는다", async () => {
   const { client } = renderWithProviders(
     <>
-      <ShellBanner />
+      <ShellAlertButton variant="desktop" />
       <WatchPanel id={windowId("watch-1")} />
     </>,
   );
@@ -75,10 +75,10 @@ test("종목 빼기 후 되돌리기 토스트에서 3회 충돌 시 배너/토�
   client.clear();
 });
 
-test("저장 실패 배너가 뜬 뒤 되돌리기는 실패 본문을 재전송하지 않고 복구한다", async () => {
+test("저장 실패 경고가 뜬 뒤 되돌리기는 실패 본문을 재전송하지 않고 복구한다", async () => {
   const { client } = renderWithProviders(
     <>
-      <ShellBanner />
+      <ShellAlertButton variant="desktop" />
       <WatchPanel id={windowId("watch-1")} />
     </>,
   );
@@ -87,7 +87,7 @@ test("저장 실패 배너가 뜬 뒤 되돌리기는 실패 본문을 재전송
   const row = await screen.findByText("086520");
   fireEvent.contextMenu(row.closest("[data-main]")!);
   fireEvent.click(await screen.findByRole("menuitem", { name: /^관심종목에서 빼기/ }));
-  expect((await screen.findByTestId("shell-banner")).textContent).toContain("저장하지 못했습니다");
+  expect((await screen.findByTestId("shell-alert")).textContent).toBe("저장 실패");
 
   putMode = "ok";
   fireEvent.click(await screen.findByRole("button", { name: /^되돌리기$/ }));

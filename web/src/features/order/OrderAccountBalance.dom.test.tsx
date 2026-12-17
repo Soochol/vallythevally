@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
+import { RECONNECT_DELAYS_S } from "../../feed/marketSocket";
 import type { ClientMessage } from "../../api/generated/ClientMessage";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import { windowId } from "../../layout/kinds";
@@ -100,7 +101,7 @@ test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여�
     env.socket.close();
     env.socket.emit({ type: "hello", protocol: 1, serverTime: 1_794_186_010, status: { realtime: "live", since: 1_794_186_010, backfilling: false } });
   });
-  await waitFor(() => expect(env.balanceCalls()).toBeGreaterThan(beforeReconnect));
+  await waitFor(() => expect(env.balanceCalls()).toBeGreaterThan(beforeReconnect), { timeout: RECONNECT_DELAYS_S[0] * 3_000 });
   expect(env.balanceCalls()).toBe(beforeReconnect + 1);
 
   let releaseStale!: (value: { body: unknown }) => void;

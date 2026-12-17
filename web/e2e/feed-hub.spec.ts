@@ -7,7 +7,7 @@ import type { StreamRef } from "../src/feed/protocol";
 import { disableSharedWorker, FakeFeedHub, setVisible, showFeedHubMeta } from "./fixtures/feed-hub";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { PHONE } from "./phone";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base, shellAlert, openShellAlert } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
@@ -120,7 +120,6 @@ test("KRX·NXT 호가 창도 허브의 거래소별 호가를 그린다", async 
       hub.push(stream, { channel: "book", data: { atMs: at(`10:00:${second}`), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: ask, totalBidQuantity: 8_765, expected: null } });
       await expect(book.getByTestId("book-total-ask")).toHaveText(ask.toLocaleString("en-US"));
     }
-    await expect(book.getByTestId("feed-down")).toHaveCount(0);
   }
 });
 
@@ -465,7 +464,6 @@ test.describe("확장 실시간 채널", () => {
       },
     });
     await expect(stockRow).toContainText("72,500");
-    await expect(stockRow.getByTestId("not-realtime-badge")).toHaveCount(0);
     expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/quotes")).toHaveLength(1);
     expect(scenario.live.opened).toBe(0);
   });
@@ -478,19 +476,20 @@ test.describe("확장 실시간 채널", () => {
     await showTab(page, /^체결/, "trades-window");
 
     await expect.poll(() => hub.connections.length).toBe(1);
-    const down = page.getByTestId("trades-status-slot").getByTestId("feed-down");
-    await expect(down).toBeVisible();
-    await expect(down).toContainText("동시 연결 상한 초과");
-    await expect(down).toContainText("60초마다 다시 시도");
+    await page.clock.runFor(16_000);
+    await expect(shellAlert(page)).toHaveText("실시간 멈춤");
+    const panel = await openShellAlert(page);
+    await expect(panel).toContainText("동시 연결 상한을 넘었습니다");
+    await page.keyboard.press("Escape");
 
-    await page.clock.runFor(59_000);
+    await page.clock.runFor(43_000);
     expect(hub.connections).toHaveLength(1);
 
     hub.rejectConnectionLimit = false;
     await page.clock.runFor(1_500);
     await expect.poll(() => hub.connections.length).toBe(2);
     await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
-    await expect(down).toHaveCount(0);
+    await expect(shellAlert(page)).toHaveCount(0);
 
     hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:01:05"), price: 72_300, quantity: 9, side: "buy", venue: "unknown" }] });
     await expect(rows(page).first()).toContainText("72,300");

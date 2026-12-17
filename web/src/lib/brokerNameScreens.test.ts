@@ -31,6 +31,7 @@ const NAMES_THE_CHOSEN_BROKER: Readonly<Record<string, string>> = {
   "/src/vault/main.ts": "key_entry",
   "/src/lib/keyShape.ts": "account_name_tag",
   "/src/features/direct-feed/AccountLane.tsx": "account_lane_link_label",
+  "/src/features/direct-feed/IpRegisterSteps.tsx": "key_issue_guide",
   "/src/features/direct-feed/PortalLinks.tsx": "key_issue_guide",
   "/src/features/system-settings/AddKeyPanel.tsx": "broker_picker",
   "/src/features/system-settings/KiwoomAccountList.tsx": "key_settings_group_heading",

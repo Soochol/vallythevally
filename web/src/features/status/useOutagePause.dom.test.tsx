@@ -37,14 +37,6 @@ test("실시간이 살아 있으면 조회가 막혀도 주문·계좌 폴링을
   expect(result.current).toBe(false);
 });
 
-test("배너를 닫으면 폴링 정지도 풀린다", () => {
-  const { result } = renderHook(() => useOutagePausedInterval(5_000));
-  act(() => useOutageStore.getState().reportOutage(T0, null));
-  expect(result.current).toBe(false);
-  act(() => useOutageStore.getState().dismissOutage());
-  expect(result.current).toBe(5_000);
-});
-
 test("서버가 준 다음 확인 시각이 오면 걷히지 않았어도 폴링을 다시 돈다", () => {
   const { result } = renderHook(() => useOutagePausedInterval(5_000));
   act(() => useOutageStore.getState().reportOutage(T0, T0 + 60));

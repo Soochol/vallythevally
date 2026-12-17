@@ -422,7 +422,7 @@ test("시세 창의 도구 줄은 32px, 관심종목·스크리너 창의 안쪽
   expect(await heightOf(page.getByTestId("brokers-window").locator(".win-toolbar"))).toBe(32);
 });
 
-test("키움 재연결 중에도 체결 창 줄은 지워지지 않고 바닥 상태 자리에 안내를 보인다", async ({ page, scenario }) => {
+test("키움 재연결 중에도 체결 창은 줄을 지우지도 안내로 가리지도 않는다", async ({ page, scenario }) => {
   layoutWith(scenario, [{ id: "trades", link: null, kind: "trades" }]);
   serve(scenario);
   await start(page);
@@ -432,8 +432,5 @@ test("키움 재연결 중에도 체결 창 줄은 지워지지 않고 바닥 �
   scenario.live.emit({ type: "kiwoom_link", status: { ...CONNECTED_KIWOOM, state: "connecting", message: "키움 다시 연결 중" } });
   await expect(page.getByTestId("trade-row")).toHaveCount(2);
   await expect(page.getByTestId("market-window-gate")).toHaveCount(0);
-  await expect(page.getByTestId("trades-status-slot")).toContainText("시세 다시 잇는 중");
-
-  scenario.live.emit({ type: "kiwoom_link", status: CONNECTED_KIWOOM });
-  await expect(page.getByTestId("trades-status-slot").getByTestId("feed-down")).toHaveCount(0);
+  await expect(page.getByTestId("trades-status-slot")).not.toContainText("다시 잇는 중");
 });

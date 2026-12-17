@@ -13,7 +13,7 @@ import { GripIcon, MoreIcon } from "../../ui/icons";
 import { DIRECTION_TEXT, listRowFill, PriceText, RateBadge, SymbolName } from "../list/listRow";
 import type { PhoneStockContext } from "../phone-shell";
 import { ConsensusDots, type PhoneDensity, Sparkline } from "../phone-ui";
-import { useWatchRowLimit } from "../relay-limits/useWatchRowLimit";
+import { useWatchQuote } from "../../stores/watchQuote";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { WatchViBadge } from "../watch/WatchViBadge";
 import { deriveWatchConsensus } from "./model";
@@ -114,7 +114,7 @@ function PhoneWatchRowFrame({
   const name = info?.name ?? code;
   const sublabel = density !== "compact" && !unknown ? symbolSublabel(info) : null;
 
-  const { quote, limited, label: limitedLabel } = useWatchRowLimit(code);
+  const { quote } = useWatchQuote(code);
   const micro = useWatchMicro(code, !editing && !unknown);
   const spark = usePhoneSparkline(code, quote);
   const consensus = useMemo(() => deriveWatchConsensus(quote, micro), [quote, micro]);
@@ -395,7 +395,7 @@ function PhoneWatchRowFrame({
                 />
                 <span className="phone-watch-price-col num">
                   <PriceText id={priceId}>
-                    <span className={limited ? "text-text-2" : "text-text"}>
+                    <span className="text-text">
                       {priceText ?? <span aria-hidden="true">—</span>}
                       {isExpected && <span aria-hidden="true" title="예상체결가">*</span>}
                     </span>
@@ -415,9 +415,6 @@ function PhoneWatchRowFrame({
             )
           )}
         </button>
-        {limited && !editing && (
-          <span aria-hidden="true" title={limitedLabel} className="phone-watch-limited-dot" />
-        )}
       </div>
       {editing && (
         <div className="phone-watch-edit-actions">

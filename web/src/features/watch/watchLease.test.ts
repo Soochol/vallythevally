@@ -85,7 +85,7 @@ describe("WatchLeaseCoordinator", () => {
     coordinator.unregister(winB);
   });
 
-  test("명시한 cap을 주면 여러 관심종목 창의 합을 그 개수로 자르고 초과 종목만 overflow 구독자에게 알린다", () => {
+  test("명시한 cap을 주면 여러 관심종목 창의 합을 그 개수로 자르고 나머지를 overflow로 남긴다", () => {
     const quotes = createFakeTarget();
     const micro = createFakeTarget();
     const coordinator = new WatchLeaseCoordinator(quotes.target, micro.target, 120);
@@ -94,32 +94,17 @@ describe("WatchLeaseCoordinator", () => {
 
     const codesA = makeCodes(80, 100_000);
     const codesB = makeCodes(70, 200_000);
-    const notified: Record<string, number> = {};
-    const watchCode = (code: SymbolCode) =>
-      coordinator.subscribeOverflow(code, () => {
-        notified[code] = (notified[code] ?? 0) + 1;
-      });
-    const unsubInside = watchCode(codesB[39]!);
-    const unsubOver = watchCode(codesB[40]!);
-
     coordinator.register(winA, codesA, false);
     coordinator.register(winB, codesB, true);
 
     expect(coordinator.snapshot().leased).toHaveLength(120);
     expect(coordinator.snapshot().overflow).toEqual(codesB.slice(40));
     expect(coordinator.snapshot().microLeased).toEqual(codesB.slice(0, 40));
-    expect(coordinator.isOverflow(codesB[39]!)).toBe(false);
-    expect(coordinator.isOverflow(codesB[40]!)).toBe(true);
-    expect(notified).toEqual({ [codesB[40]!]: 1 });
 
     coordinator.unregister(winA);
     expect(coordinator.snapshot().leased).toEqual(codesB);
     expect(coordinator.snapshot().overflow).toEqual([]);
-    expect(coordinator.isOverflow(codesB[40]!)).toBe(false);
-    expect(notified).toEqual({ [codesB[40]!]: 2 });
 
-    unsubInside();
-    unsubOver();
     coordinator.unregister(winB);
   });
 });

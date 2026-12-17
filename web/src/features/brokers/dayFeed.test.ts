@@ -125,6 +125,17 @@ function createHarness() {
 }
 
 describe("createTodayBrokerFeed", () => {
+  it("받은 거래원이 없을 때 구독이 거절되면 실패로 보이고 다시 시도로 푼다", async () => {
+    const h = createHarness();
+    const feed = createTodayBrokerFeed(CODE, h.deps);
+    feed.configure({ date: DATE, enabled: true, active: true });
+    await h.resolveFetch(replyOf({ source: "none" }));
+    h.emitSocket({ type: "sub_error", sub: "s1", code: "realtime_limit" });
+    expect(feed.snapshot().failed).toBe(true);
+    feed.retry();
+    expect(feed.snapshot().failed).toBe(false);
+  });
+
   it("source가 none이면 라이브 WS로 전환하고 rAF 배치·실패·재시도를 처리한다", async () => {
     const h = createHarness();
     const feed = createTodayBrokerFeed(CODE, h.deps);
@@ -142,11 +153,9 @@ describe("createTodayBrokerFeed", () => {
     expect(feed.snapshot().state.grid.times).toEqual([1000, 1060]);
 
     h.emitSocket({ type: "feed_link", sub: "s1", live: false, at: 1000, reason: "connection_limit" });
-    expect(feed.snapshot().downReason).toBe("connection_limit");
-
     h.emitSocket({ type: "sub_error", sub: "s1", code: "realtime_limit" });
-    expect(feed.snapshot().failed).toBe(true);
-    expect(feed.snapshot().downReason).toBeNull();
+    expect(feed.snapshot().failed).toBe(false);
+    expect(feed.snapshot().state.grid.times).toEqual([1000, 1060]);
 
     feed.retry();
     expect(feed.snapshot().failed).toBe(false);

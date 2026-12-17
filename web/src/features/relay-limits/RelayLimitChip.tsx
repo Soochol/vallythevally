@@ -1,14 +1,18 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useRelayLimitsStore } from "../../stores/relayLimits";
 import { openKeyWizard } from "../../stores/setupWizardOpen";
 import { Popover } from "../../ui/Popover";
 import { STATUS_BUTTON } from "../status/statusButton";
-import { RELAY_CHIP_TEXT, RELAY_EXPLANATION_LINES, RELAY_REGISTER_ACTION, RELAY_REGISTER_PROMPT } from "./copy";
+import { SymbolNames } from "../status/SymbolNames";
+import { RELAY_CHIP_TEXT, RELAY_EXPLANATION_LINES, RELAY_LIMITED_LABEL, RELAY_REGISTER_ACTION, RELAY_REGISTER_PROMPT } from "./copy";
 import { useKeylessRelay } from "./useKeylessRelay";
 
 export function RelayLimitChip() {
   const keyless = useKeylessRelay();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const reasons = useRelayLimitsStore((state) => state.reasons);
+  const limited = useMemo(() => Object.keys(reasons).sort(), [reasons]);
   if (!keyless) return null;
   return (
     <>
@@ -22,6 +26,7 @@ export function RelayLimitChip() {
               <li key={line}>{line}</li>
             ))}
           </ul>
+          <SymbolNames label={RELAY_LIMITED_LABEL} codes={limited} />
           <p className="font-semibold">{RELAY_REGISTER_PROMPT}</p>
           <button
             type="button"

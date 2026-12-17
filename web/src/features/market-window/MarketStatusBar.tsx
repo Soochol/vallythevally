@@ -1,13 +1,9 @@
 import type { ReactNode } from "react";
-import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
-import type { SubErrorCode } from "../../api/generated/SubErrorCode";
-import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useVenue } from "../../stores/ui";
 import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, REPLAY_VENUE_TITLE, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { CheckCircleIcon, ClockIcon, CloseIcon, InfoIcon, WarningIcon } from "../../ui/icons";
-import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
-import { RELAY_DOWN_TEXT } from "../relay-limits/copy";
-import { feedDownText, feedRejectionText, type FeedSubject } from "./feedStatus";
+import type { ShownRejection } from "../../feed/shownRejection";
+import { feedRejectionText, type FeedSubject } from "./feedStatus";
 
 export type MarketStatusTone = "info" | "ok" | "error" | "warn" | "replay";
 
@@ -48,26 +44,8 @@ export function MarketStatusLine({ tone, text, testId, kind, venueScope, childre
   );
 }
 
-export interface LadderFeedStatus {
-  readonly connected: boolean;
-  readonly rejected: SubErrorCode | null;
-  readonly downSince: number | null;
-  readonly downReason?: FeedCloseReason | null;
-}
-
-export function hasFeedStatusAlert(feed: LadderFeedStatus | null | undefined, replayKind: ReplayStripView["kind"]): boolean {
-  return feed != null && replayKind === "live" && (feed.rejected !== null || !feed.connected);
-}
-
-export function FeedStatusLine({ feed, subject = "호가" }: { readonly feed: LadderFeedStatus; readonly subject?: FeedSubject }) {
-  const keyless = useKeylessRelay();
-  if (feed.rejected !== null) {
-    return <MarketStatusLine testId="feed-rejected" tone="warn" text={feedRejectionText(feed.rejected, subject)} />;
-  }
-  if (!feed.connected) {
-    return <MarketStatusLine testId="feed-down" tone="warn" text={keyless && feed.downReason !== "connection_limit" ? RELAY_DOWN_TEXT : feedDownText(feed.downSince, feed.downReason)} />;
-  }
-  return null;
+export function FeedRejectionLine({ rejection, subject = "호가" }: { readonly rejection: ShownRejection; readonly subject?: FeedSubject }) {
+  return <MarketStatusLine testId="feed-rejected" tone="warn" text={feedRejectionText(rejection, subject)} />;
 }
 
 export function ReplayStatusLine({
@@ -162,7 +140,7 @@ export function ReplayOrClosingLine({
 
 interface MarketFeedStatusBarProps {
   readonly testId: string;
-  readonly feed: LadderFeedStatus;
+  readonly rejection: ShownRejection | null;
   readonly subject: FeedSubject;
   readonly replay: ReplayStripView;
   readonly replayEnabled: boolean;
@@ -170,12 +148,11 @@ interface MarketFeedStatusBarProps {
   readonly showReplayTime?: boolean;
   readonly liveNotice?: string | null;
   readonly closingNote?: string | null;
-  readonly feedClosed?: boolean;
 }
 
 export function MarketFeedStatusBar({
   testId,
-  feed,
+  rejection,
   subject,
   replay,
   replayEnabled,
@@ -183,16 +160,11 @@ export function MarketFeedStatusBar({
   showReplayTime = true,
   liveNotice = null,
   closingNote = null,
-  feedClosed = false,
 }: MarketFeedStatusBarProps) {
-  const linkState = useKiwoomLinkStore((s) => s.status?.state ?? null);
-  const reconnecting = !feedClosed && replay.kind === "live" && linkState !== null && linkState !== "connected";
   return (
     <MarketStatusSlot testId={testId}>
-      {hasFeedStatusAlert(feed, replay.kind) ? (
-        <FeedStatusLine feed={feed} subject={subject} />
-      ) : reconnecting ? (
-        <MarketStatusLine testId="feed-down" tone="warn" text="시세 다시 잇는 중" />
+      {rejection !== null && replay.kind === "live" ? (
+        <FeedRejectionLine rejection={rejection} subject={subject} />
       ) : !replayEnabled && liveNotice !== null ? (
         <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveNotice}>
           {closingNote === null ? null : <ClosingBookNote text={closingNote} />}
@@ -211,19 +183,18 @@ export function MarketFeedStatusBar({
 }
 
 interface BookStatusBarProps {
-  readonly feed: LadderFeedStatus;
+  readonly rejection: ShownRejection | null;
   readonly replay: ReplayStripView;
   readonly replayEnabled: boolean;
   readonly liveNotice?: string | null;
   readonly closingNote?: string | null;
-  readonly feedClosed?: boolean;
 }
 
-export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null, closingNote = null, feedClosed = false }: BookStatusBarProps) {
+export function BookStatusBar({ rejection, replay, replayEnabled, liveNotice = null, closingNote = null }: BookStatusBarProps) {
   return (
     <MarketFeedStatusBar
       testId="book-status-slot"
-      feed={feed}
+      rejection={rejection}
       subject="호가"
       replay={replay}
       replayEnabled={replayEnabled}
@@ -231,7 +202,6 @@ export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null, 
       showReplayTime={false}
       liveNotice={liveNotice}
       closingNote={closingNote}
-      feedClosed={feedClosed}
     />
   );
 }

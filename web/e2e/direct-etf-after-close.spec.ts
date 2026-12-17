@@ -221,7 +221,6 @@ async function expectClosingBook(book: Locator, options?: { readonly expectNote?
   if (options?.expectNote !== false) {
     await expect(book.getByTestId("closing-book")).toHaveText("15:30 마감 호가");
     await expect(book.getByTestId("feed-rejected")).toHaveCount(0);
-    await expect(book.getByTestId("feed-down")).toHaveCount(0);
   }
 }
 
@@ -250,7 +249,6 @@ test.describe("장 마감 뒤 ETF 시세·호가 표시", () => {
       if (venue !== "통합") await pickDesktopVenue(page, venue);
       await expect(etfRow).toContainText("35,400");
       await expect(etfRow).toContainText("+1.14%");
-      await expect(etfRow.getByTestId("not-realtime-badge")).toHaveCount(0);
       await expect(etfRow.locator(".bg-warning")).toHaveCount(0);
       await expect(etfRow.locator('[data-cell="price"] > span')).toHaveClass(/(^| )text-text( |$)/);
       await expect(etfRow.locator('[data-cell="price"] > span')).not.toHaveClass(/text-text-2/);
@@ -321,7 +319,6 @@ test.describe("장 마감 뒤 ETF 시세·호가 표시", () => {
 
     for (const win of [bookWin, orderWin, tradesWin]) {
       await expect(win.getByTestId("feed-rejected")).toHaveCount(0);
-      await expect(win.getByTestId("feed-down")).toHaveCount(0);
       await expect(win).not.toContainText("실시간 자리가 부족해");
     }
     await expect(cell(page)).not.toContainText("실시간 한도 초과");
@@ -329,7 +326,6 @@ test.describe("장 마감 뒤 ETF 시세·호가 표시", () => {
     await pickDesktopVenue(page, "KRX");
     for (const win of [bookWin, orderWin, tradesWin]) {
       await expect(win.getByTestId("feed-rejected")).toHaveCount(0);
-      await expect(win.getByTestId("feed-down")).toHaveCount(0);
       await expect(win).not.toContainText("실시간 자리가 부족해");
     }
     await expect(cell(page)).not.toContainText("실시간 한도 초과");

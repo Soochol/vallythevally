@@ -108,7 +108,7 @@ test("발급이 막히면 안내 칩과 IP 카드가 뜨고, IP 확인 뒤 다�
   await openWithKey(page);
 
   const chip = page.getByTestId("direct-ip-chip");
-  await expect(chip).toHaveText("이 PC에서는 직접 연결할 수 없습니다");
+  await expect(chip).toHaveText("실시간 멈춤");
   await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
   await chip.click();
   const detail = settingsDialog(page);
@@ -172,7 +172,6 @@ test("전에 중계 우선을 켜 둔 브라우저도 허브가 거절한 ETF를
   await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(ETF, 35_650, { "11": "+650", "13": "1200000" }));
   await expect(row).toContainText("35,650");
-  await expect(row.getByTestId("not-realtime-badge")).toHaveCount(0);
   await expect(row.locator(".bg-warning")).toHaveCount(0);
 
   await page.getByTestId("direct-seat-chip").click();
