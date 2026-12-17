@@ -189,7 +189,7 @@ test.describe("시장 종합 레이아웃", () => {
         await page.reload();
       }
       await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
-      await expect(card(page, "시장 추세 체력").locator(".mk-ma-gauge").first()).toBeVisible();
+      await expect((await revealCard(page, "시장 추세 체력")).locator(".mk-ma-gauge").first()).toBeVisible();
       const rrg = await revealCard(page, "로테이션 RRG");
       await expect(rrg.locator(".mk-rrg-plot-wrap")).toBeVisible();
       const [rrgBg, maBg, overflow] = await page.evaluate(() => [
@@ -262,6 +262,14 @@ test.describe("시장 종합 레이아웃", () => {
     await expect(reloaded.getByRole("tab", { name: "상승", exact: true })).toHaveAttribute("aria-selected", "true");
   });
 
+  test("수급 구역은 지수·진단 바로 아래, 폭·체력 위에 있다", async ({ page }) => {
+    await page.goto("/market");
+    await expect(main(page).locator(".mk-section")).toHaveCount(5);
+    const order = await main(page).locator(".mk-section").evaluateAll((sections) => sections.map((section) => (section as HTMLElement).dataset.section));
+    expect(order).toEqual(["pulse", "flow", "breadth", "rotation", "stocks"]);
+    await expect(page.locator(".mk-nav-btn")).toHaveText(["지수·진단", "수급", "폭·체력", "업종·테마", "종목·공시"]);
+  });
+
   test("첫 화면에서는 화면 밖 구역 API를 호출하지 않고 스크롤해 들어오면 요청한다", async ({ page, scenario }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/market");
@@ -271,7 +279,7 @@ test.describe("시장 종합 레이아웃", () => {
     const countPath = (pathname: string) =>
       scenario.requests.filter((req) => new URL(req.url()).pathname === pathname).length;
 
-    expect(countPath("/api/market-overview/pro")).toBe(0);
+    expect(countPath("/api/market-overview/sectors")).toBe(0);
     expect(countPath("/api/market-overview/streaks")).toBe(0);
     expect(countPath("/api/market-overview/vi")).toBe(0);
 
@@ -344,7 +352,7 @@ test.describe("시장 종합 레이아웃", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/market");
 
-    const xray = card(page, "시장 체력 X-Ray");
+    const xray = await revealCard(page, "시장 체력 X-Ray");
     const xrayBadge = xray.getByRole("region", { name: "거래소 거래대금 비중" }).getByTestId("snapshot-fallback-badge");
     await expect(xrayBadge).toBeVisible();
     await expect(xrayBadge.locator(".ui-badge")).toHaveText("11/06 마감 기준");
@@ -369,6 +377,7 @@ test.describe("시장 종합 레이아웃", () => {
     scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: intradayBase });
 
     await page.reload();
+    await expect((await revealCard(page, "시장 체력 X-Ray")).locator('.mk-venue-cell[data-venue="krx"]')).toContainText("82.1%");
     await expect(card(page, "시장 체력 X-Ray").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
     await expect(card(page, "지수 기여도").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
     await revealCard(page, "누가 사고 파나");

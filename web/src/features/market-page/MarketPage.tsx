@@ -43,7 +43,7 @@ import {
 } from "./marketUrlState";
 import "./marketPage.css";
 
-const [PULSE_SECTION, BREADTH_SECTION, FLOW_SECTION, ROTATION_SECTION, STOCKS_SECTION] = MARKET_SECTIONS;
+const [PULSE_SECTION, FLOW_SECTION, BREADTH_SECTION, ROTATION_SECTION, STOCKS_SECTION] = MARKET_SECTIONS;
 
 export interface ResolvedFreshness {
   phase: MarketOverviewPhase | null;
@@ -170,8 +170,8 @@ function buildMarketFreshness(
 
 const INITIAL_VISIBLE: Record<MarketSectionId, boolean> = {
   pulse: true,
-  breadth: false,
   flow: false,
+  breadth: false,
   rotation: false,
   stocks: false,
 };
@@ -292,6 +292,16 @@ export function MarketPage() {
             <IndexCard scope={scope} onScopeChange={(next) => change({ scope: next })} enabled={connected} />
           </MarketSection>
 
+          <MarketSection section={FLOW_SECTION} onVisibleChange={handleVisibleChange}>
+            {(inView) => (
+              <>
+                <FlowCard scope={scope} market={activeMarket} period={period} onScopeChange={(next) => change({ scope: next })} enabled={connected && inView} />
+                <SessionDnaCard scope={scope} enabled={connected && inView} />
+                <BrokerBookCard scope={scope} enabled={connected && inView} />
+              </>
+            )}
+          </MarketSection>
+
           <MarketSection section={BREADTH_SECTION} onVisibleChange={handleVisibleChange}>
             {(inView) => (
               <>
@@ -299,16 +309,6 @@ export function MarketPage() {
                 <MaThrustCard scope={scope} enabled={connected && inView} />
                 <PointAttributionCard scope={scope} enabled={connected && inView} />
                 <TurnoverCard scope={scope} market={activeMarket} period={period} enabled={connected && inView} />
-              </>
-            )}
-          </MarketSection>
-
-          <MarketSection section={FLOW_SECTION} onVisibleChange={handleVisibleChange}>
-            {(inView) => (
-              <>
-                <FlowCard scope={scope} market={activeMarket} period={period} onScopeChange={(next) => change({ scope: next })} enabled={connected && inView} />
-                <SessionDnaCard scope={scope} enabled={connected && inView} />
-                <BrokerBookCard scope={scope} enabled={connected && inView} />
               </>
             )}
           </MarketSection>

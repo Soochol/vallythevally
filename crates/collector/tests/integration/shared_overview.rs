@@ -319,6 +319,50 @@ async fn the_cards_in_the_file_equal_what_the_server_routes_answer_for_the_same_
 }
 
 #[tokio::test(start_paused = true)]
+async fn kiwoom_only_overview_reads_the_futures_ledger_another_key_wrote_and_reports_unsupported_without_one() {
+    let folders = Folders::new();
+    let shared = folders.shared();
+    let clock = Clock::fake(at(monday(), 10, 0, 0));
+    let kiwoom = FakeKiwoom::default();
+    let rest = kiwoom.rest(&clock);
+    let job = JobName::Overview.job();
+    let name = key("rest-01");
+    let tick = || run_once(job.as_ref(), Market::Kiwoom(&rest), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: &name });
+    let flow_futures = || {
+        let (_, body) = overview_file(&shared).expect("시장 개요 파일");
+        body.market(ApiMarket::Kospi).flow.iter().map(|card| as_json(card)["futures"].clone()).collect::<Vec<_>>()
+    };
+
+    tick().await.unwrap();
+    let without_ledger = flow_futures();
+    assert_eq!(without_ledger.len(), 3);
+    assert!(without_ledger.iter().all(|futures| futures["error"]["reason"] == "unsupported_by_source"), "{without_ledger:?}");
+
+    let friday = KstDate::new(2026, 11, 6).unwrap();
+    server::market_overview::record_day(
+        &server::market_overview::ledger_path(&shared),
+        server::market_overview::FuturesDayRecord {
+            day: browser_contract::KstDate(friday),
+            index: browser_contract::IndexFutures::Kospi200,
+            individual_million_won: -120_000,
+            foreign_million_won: 385_000,
+            institution_million_won: -265_000,
+            individual_contracts: None,
+            foreign_contracts: None,
+            institution_contracts: None,
+            closed_at: at(friday, 16, 10, 0).unix(),
+        },
+    )
+    .unwrap();
+    clock.jump(60);
+    tick().await.unwrap();
+    for futures in flow_futures() {
+        assert_eq!(futures["status"], "ok", "{futures}");
+        assert_eq!((futures["value"]["coverageDays"].as_i64(), futures["value"]["days"][0]["foreignEok"].as_f64()), (Some(1), Some(3850.0)), "{futures}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_kis_first_key_hands_the_streak_cards_to_the_next_key_and_without_one_the_card_fails() {
     let folders = Folders::new();
     let clock = Clock::fake(at(monday(), 10, 0, 0));

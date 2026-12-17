@@ -4,11 +4,11 @@ import { MARKET_FALLBACK_TOOLTIP, MARKET_SECTIONS, marketBasisOf } from "./marke
 describe("marketSections", () => {
   it("구역 표는 5개이며 D1 순서와 제목·부제를 따른다", () => {
     expect(MARKET_SECTIONS).toHaveLength(5);
-    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["pulse", "breadth", "flow", "rotation", "stocks"]);
+    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["pulse", "flow", "breadth", "rotation", "stocks"]);
     expect(MARKET_SECTIONS.map((section) => section.title)).toEqual([
       "지수·진단",
-      "폭·체력",
       "수급",
+      "폭·체력",
       "업종·테마",
       "종목·공시",
     ]);

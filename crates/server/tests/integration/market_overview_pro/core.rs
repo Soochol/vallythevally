@@ -129,6 +129,8 @@ fn disclosure_classifier_and_radar_filter_sort_dedupe_and_cap() {
     assert_eq!(classify_report("자기주식취득결정"), Some(MarketOverviewDisclosureCategory::Shareholder));
     assert_eq!(classify_report("연결재무제표기준영업(잠정)실적"), Some(MarketOverviewDisclosureCategory::Earnings));
     assert_eq!(classify_report("유상증자결정"), Some(MarketOverviewDisclosureCategory::Capital));
+    assert_eq!(classify_report("증권발행실적보고서"), Some(MarketOverviewDisclosureCategory::Capital));
+    assert_eq!(classify_report("[기재정정]소액공모실적보고서"), Some(MarketOverviewDisclosureCategory::Capital));
     assert_eq!(classify_report("임원ㆍ주요주주특정증권등소유상황보고서"), None);
 
     let mut records = Vec::new();

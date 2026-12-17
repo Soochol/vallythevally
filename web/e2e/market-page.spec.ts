@@ -68,6 +68,7 @@ test("기간을 바꾸면 기간 인자가 달린 칸만 그 기간으로 다시
   await expect(page).toHaveURL(/period=60/);
   await revealCard(page, "누가 사고 파나");
   await expect.poll(() => scenario.requests.some((r) => /flow\?market=kospi&period=60/.test(r.url()))).toBe(true);
+  await revealCard(page, "거래대금 추이");
   await expect.poll(() => scenario.requests.some((r) => /turnover\?market=kospi&period=60/.test(r.url()))).toBe(true);
 });
 
@@ -106,7 +107,7 @@ test("업종 칸을 누르면 수급이 보이고 장중 테마 전환과 주도
 
 test("시장 체력 X-Ray는 9구간 분포와 KRX·NXT 거래소 비중을 보인다", async ({ page }) => {
   await page.goto("/market");
-  const xray = card(page, "시장 체력 X-Ray");
+  const xray = await revealCard(page, "시장 체력 X-Ray");
   await expect(xray.locator(".mk-hist-col")).toHaveCount(9);
   await xray.locator('.mk-hist-col[data-bucket="+0.5~+2%"] button').click();
   await expect(xray.getByTestId("histogram-readout")).toContainText("+0.5~+2%");
@@ -116,7 +117,7 @@ test("시장 체력 X-Ray는 9구간 분포와 KRX·NXT 거래소 비중을 보�
 
 test("지수 기여도와 시장 추세 체력은 파생 지표를 보이고 기여 종목을 누르면 차트로 보낸다", async ({ page }) => {
   await page.goto("/market");
-  const attribution = card(page, "지수 기여도");
+  const attribution = await revealCard(page, "지수 기여도");
   await expect(attribution.getByTestId("attribution-concentration")).toContainText("64.5%");
   await expect(attribution.getByRole("region", { name: "상승 기여 상위" })).toContainText("삼성전자");
   await expect(attribution.getByRole("region", { name: "하락 기여 상위" })).toContainText("LG화학");
@@ -161,6 +162,9 @@ test("장중 세션 DNA는 6구간 타임라인과 진행 중 구간 강조를 �
   const active = dna.locator('.mk-dna-window[data-window="krxMid"]');
   await expect(active).toHaveAttribute("data-active", "true");
   await expect(active.getByText("진행 중")).toBeVisible();
+  await expect(active).toHaveCSS("box-shadow", "none");
+  const barTops = await dna.locator(".mk-dna-window .mk-dna-bars:first-of-type").evaluateAll((lists) => lists.slice(0, 3).map((list) => Math.round(list.getBoundingClientRect().top)));
+  expect(new Set(barTops).size).toBe(1);
 });
 
 test("창구·호가 압력 카드는 매수 압력 막대와 상위 종목 차트 이동을 지원한다", async ({ page }) => {
@@ -177,17 +181,23 @@ test("창구·호가 압력 카드는 매수 압력 막대와 상위 종목 차�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성물산/);
 });
 
-test("핵심 공시 레이더는 유형별 필터링과 공시 종목 차트 이동을 지원한다", async ({ page }) => {
+test("핵심 공시 레이더는 유형별 필터링과 공시 원문 링크, 종목 차트 이동을 지원한다", async ({ page }) => {
   await page.goto("/market");
   const disc = await revealCard(page, "핵심 공시 레이더");
   await expect(disc.getByTestId("disclosure-total")).toContainText("총 4건");
   await expect(disc.locator(".mk-disc-item")).toHaveCount(4);
+  await expect(disc.locator(".mk-disc-day")).toHaveText(["오늘 11.092건", "11.081건", "11.071건"]);
+  const source = disc.getByRole("link", { name: "SK하이닉스 공시 원문, 새 탭" });
+  await expect(source).toHaveAttribute("href", "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261109000101");
+  await expect(source).toHaveAttribute("target", "_blank");
+  await expect(source).toHaveAttribute("rel", "noopener noreferrer");
 
   const filters = disc.getByRole("group", { name: "공시 유형 필터" });
   await filters.getByRole("button", { name: /수주·계약/ }).click();
   await expect(disc.locator(".mk-disc-item")).toHaveCount(1);
   await expect(disc.locator(".mk-disc-item").first()).toContainText("SK하이닉스");
-  await expect(disc.locator(".mk-disc-item").first()).toContainText("2026.11.09");
+  await expect(disc.locator(".mk-disc-item").first()).toContainText("수주·계약");
+  await expect(disc.locator(".mk-disc-day")).toHaveText(["오늘 11.091건"]);
 
   await filters.getByRole("button", { name: /실적/ }).click();
   await expect(disc.locator(".mk-disc-item")).toHaveCount(1);
@@ -201,7 +211,7 @@ test("프로 인텔리전스 경로가 503으로 실패해도 기존 시장 종�
   scenario.on((url) => url.pathname === "/api/market-overview/pro", () => ({ status: 503, body: { error: { code: "not_prepared", message: "프로 지표 자료가 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await page.goto("/market");
   await expect(card(page, "지수·폭").getByText("코스피", { exact: true })).toBeVisible();
-  await expect(card(page, "시장 체력 X-Ray").locator(".mk-hist-col")).toHaveCount(9);
+  await expect((await revealCard(page, "시장 체력 X-Ray")).locator(".mk-hist-col")).toHaveCount(9);
   await expect(card(page, "지수 기여도").getByRole("region", { name: "상승 기여 상위" })).toContainText("삼성전자");
   for (const title of ["장중 세션 DNA", "창구·호가 압력", "로테이션 RRG", "핵심 공시 레이더"]) {
     const target = await revealCard(page, title);
@@ -255,7 +265,7 @@ test("한 경로가 오류로 답하면 그 칸만 오류이고 나머지 칸은
   serveMarketRankings(scenario);
   scenario.on((url) => url.pathname === "/api/market-overview/turnover", () => ({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움이 응답하지 않습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await page.goto("/market");
-  await expect(card(page, "거래대금 추이").getByRole("alert")).toContainText("잠시 뒤 다시 시도하세요");
+  await expect((await revealCard(page, "거래대금 추이")).getByRole("alert")).toContainText("잠시 뒤 다시 시도하세요");
   await expect(card(page, "거래대금 추이").getByRole("alert")).not.toContainText(/키움|한투|ka\d{5}/);
   await expect(card(page, "지수·폭").getByText("코스피", { exact: true })).toBeVisible();
   await expect(card(page, "시장 체력 X-Ray").locator(".mk-hist-col")).toHaveCount(9);
@@ -269,7 +279,7 @@ test("파생 경로가 503으로 실패해도 기존 시장 종합 칸들은 그
   serveMarketRankings(scenario);
   scenario.on((url) => url.pathname === "/api/market-overview/derived", () => ({ status: 503, body: { error: { code: "not_prepared", message: "파생 표본이 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await page.goto("/market");
-  await expect(card(page, "시장 체력 X-Ray").getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
+  await expect((await revealCard(page, "시장 체력 X-Ray")).getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
   await expect(card(page, "지수 기여도").getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
   await expect(card(page, "시장 추세 체력").getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
   await expect(card(page, "지수·폭").getByText("코스피", { exact: true })).toBeVisible();
@@ -293,7 +303,7 @@ test("키움 연결 전이면 요청 없이 연결 안내를 보이고 연결되
 test("범위 전환 중 파생·VI·프로 응답이 대기 중이면 이전 범위 자료를 새 범위 헤더 아래에 띄우지 않는다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
   await page.goto("/market");
-  await expect(card(page, "시장 체력 X-Ray").locator('.mk-venue-cell[data-venue="krx"]')).toContainText("82.1%");
+  await expect((await revealCard(page, "시장 체력 X-Ray")).locator('.mk-venue-cell[data-venue="krx"]')).toContainText("82.1%");
   await expect(card(page, "지수 기여도")).toContainText("삼성전자");
   await expect((await revealCard(page, "창구·호가 압력")).getByRole("region", { name: "매수 압력 상위" })).toContainText("삼성전자");
   const disc = await revealCard(page, "핵심 공시 레이더");
@@ -398,7 +408,7 @@ test("시장 추세 체력 단일 시점 스파크라인은 보이는 경로와 
     },
   });
   await page.goto("/market");
-  const maCard = card(page, "시장 추세 체력");
+  const maCard = await revealCard(page, "시장 추세 체력");
   const dotEl = maCard.locator(".mk-ma-svg circle.mk-ma-dot");
   await expect(dotEl).toHaveCount(1);
   await expect(dotEl).toBeVisible();
@@ -565,8 +575,19 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     const xaxis = flow.locator(".mk-lines-xaxis li");
     const futuresLine = flow.locator('.mk-line[data-subject="futuresForeign"]');
     await expect(flow.getByRole("group", { name: "선물 겹치기" })).toHaveCount(0);
-    await expect(legend.getByRole("button")).toHaveCount(5);
+    await expect(legend.getByRole("button")).toHaveCount(7);
     await expect(futuresChip).toHaveAttribute("aria-pressed", "true");
+    for (const [name, subject] of [["선물 기관", "futuresInstitution"], ["선물 개인", "futuresIndividual"]] as const) {
+      const chip = legend.getByRole("button", { name });
+      const line = flow.locator(`.mk-line[data-subject="${subject}"]`);
+      await expect(chip).toHaveAttribute("aria-pressed", "false");
+      await expect(line).toHaveCount(0);
+      await chip.click();
+      await expect(line).toHaveAttribute("d", /^M/);
+      await expect(flow.locator(`.mk-lines-ends li[data-subject="${subject}"]`)).toContainText(name);
+      await chip.click();
+      await expect(line).toHaveCount(0);
+    }
     await expect(futuresLine).toHaveAttribute("d", /^M/);
     await expect(flow.locator(".mk-lines-ext")).toHaveCount(2);
     await expect(xaxis.first()).toHaveText("08:45");
@@ -609,7 +630,7 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     await expect(pointer.getByRole("tooltip")).toContainText("선물 외국인");
   });
 
-  test("선물 자료가 없는 응답에서는 오류 상자 없이 선물 구역을 접고 중립 머리 배지만 보인다", async ({ page, scenario }) => {
+  test("선물 기간 자료가 없는 응답에서는 오류 상자 없이 기간 구역만 접고 오늘 선물 선은 그린다", async ({ page, scenario }) => {
     const base = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=20"), "GET")!.body as Record<string, unknown>;
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", {
       body: {
@@ -626,9 +647,11 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
         },
       },
     });
+    scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: intradayWithFutures() });
 
     await page.goto("/market");
     const flow = await revealCard(page, "누가 사고 파나");
+    await expect(flow.locator('.mk-line[data-subject="futuresForeign"]')).toHaveAttribute("d", /^M/);
     await expect(flow.locator(".mk-card-basis")).toContainText("지수선물 자료 준비 중");
     await expect(flow.locator(".mk-card-basis")).not.toContainText("한투");
     await expect(flow.getByTestId("futures-section")).toHaveCount(0);

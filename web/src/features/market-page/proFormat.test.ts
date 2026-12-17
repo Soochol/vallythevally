@@ -4,12 +4,15 @@ import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverview
 import type { MarketOverviewSessionWindow } from "../../api/generated/MarketOverviewSessionWindow";
 import {
   computeRrgBounds,
+  dartReportUrl,
   disclosureCategoryLabel,
   disclosureCountFor,
+  disclosureTitle,
   filterDisclosures,
-  formatReceiptDate,
+  formatReceiptDay,
   formatRrgIndex,
   formatShares,
+  groupDisclosuresByDay,
   orderbookPressureOf,
   projectRrgPoint,
   rrgArrowPolygon,
@@ -135,7 +138,24 @@ describe("proFormat", () => {
     expect(disclosureCountFor(sampleDisclosures, "capital")).toBe(0);
     expect(filterDisclosures(sampleDisclosures, "all")).toHaveLength(3);
     expect(filterDisclosures(sampleDisclosures, "shareholder").map((row) => row.code)).toEqual(["005930"]);
-    expect(formatReceiptDate("20261109")).toBe("2026.11.09");
-    expect(formatReceiptDate("2026-11-09")).toBe("2026.11.09");
+  });
+
+  it("공시를 접수일로 묶고 오늘·올해·지난해 날짜를 다르게 적는다", () => {
+    expect(groupDisclosuresByDay(sampleDisclosures).map((day) => [day.receiptDate, day.items.map((item) => item.code)])).toEqual([
+      ["20261109", ["005930", "000660"]],
+      ["20261108", ["196170"]],
+    ]);
+    expect(groupDisclosuresByDay([])).toEqual([]);
+    expect(formatReceiptDay("20261109", "2026-11-09")).toBe("오늘 11.09");
+    expect(formatReceiptDay("20261108", "2026-11-09")).toBe("11.08");
+    expect(formatReceiptDay("20251230", "2026-01-02")).toBe("2025.12.30");
+    expect(formatReceiptDay("", "2026-11-09")).toBe("");
+  });
+
+  it("기재정정 머리를 짧게 적고 14자리 접수번호만 DART 주소로 만든다", () => {
+    expect(disclosureTitle("[기재정정]단일판매ㆍ공급계약체결")).toBe("정정 · 단일판매ㆍ공급계약체결");
+    expect(disclosureTitle(" 유상증자결정 ")).toBe("유상증자결정");
+    expect(dartReportUrl("20261109000101")).toBe("https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261109000101");
+    for (const receiptNo of ["", "202611090001", "2026110900010a", "20261109000101&x=1"]) expect(dartReportUrl(receiptNo)).toBeNull();
   });
 });

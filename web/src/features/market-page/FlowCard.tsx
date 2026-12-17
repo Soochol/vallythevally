@@ -13,10 +13,10 @@ import { Chip } from "../ui/Chip";
 import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, SnapshotBadge } from "./CardPart";
 import {
   cumulativeLines,
+  drawnFuturesLines,
   extendedBands,
-  futuresLinePath,
-  futuresValueAt,
-  lastFuturesValue,
+  FUTURES_LINE_KEYS,
+  FUTURES_LINE_SUBJECT,
   lastValues,
   LINE_KEYS,
   LINE_LABEL,
@@ -29,6 +29,7 @@ import {
   yFraction,
   zeroY,
   type CumulativeLines,
+  type FuturesLineKey,
   type LineKey,
   type Subject,
 } from "./cumulativeLines";
@@ -47,6 +48,7 @@ import { signedEok, toneOf } from "./marketFormat";
 const FRAME = { width: 320, height: 120 };
 const GRID_FRACTIONS = [0, 0.5, 1] as const;
 const LABEL_GAP = 0.12;
+const HIDDEN_AT_FIRST: readonly LineKey[] = ["futuresInstitution", "futuresIndividual"];
 const BARS_SKELETON = { shape: "line", minHeight: "var(--mk-skeleton-flow-bars)" } as const;
 const LINES_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-flow-lines)" } as const;
 
@@ -139,6 +141,10 @@ function FuturesBars({
   );
 }
 
+function FuturesSwatch({ line }: { line: FuturesLineKey }) {
+  return <i className="mk-swatch" data-series={FUTURES_LINE_SUBJECT[line]} data-futures="true" aria-hidden="true" />;
+}
+
 const LinesPlot = memo(function LinesPlot({ lines }: { lines: CumulativeLines }) {
   const zero = zeroY(lines, FRAME);
   const bands = extendedBands(lines, FRAME);
@@ -154,15 +160,9 @@ const LinesPlot = memo(function LinesPlot({ lines }: { lines: CumulativeLines })
       {SUBJECTS.filter((subject) => lines.visible.has(subject)).map((subject) => (
         <path key={subject} className="mk-line" data-subject={subject} d={linePath(lines, subject, FRAME)} vectorEffect="non-scaling-stroke" />
       ))}
-      {lines.futuresForeign.length > 0 && (
-        <path
-          className="mk-line"
-          data-subject="futuresForeign"
-          data-futures="true"
-          d={futuresLinePath(lines, FRAME)}
-          vectorEffect="non-scaling-stroke"
-        />
-      )}
+      {drawnFuturesLines(lines).map((key) => (
+        <path key={key} className="mk-line" data-subject={key} data-futures="true" d={linePath(lines, key, FRAME)} vectorEffect="non-scaling-stroke" />
+      ))}
     </svg>
   );
 });
@@ -170,21 +170,18 @@ const LinesPlot = memo(function LinesPlot({ lines }: { lines: CumulativeLines })
 function LineEnds({ lines }: { lines: CumulativeLines }) {
   const ends = useMemo(() => {
     const last = lastValues(lines);
-    const items: Array<{ key: string; subject: string; label: string; eok: number; futures: boolean }> = SUBJECTS
-      .filter((subject) => last[subject] !== null)
-      .map((subject) => ({ key: subject, subject, label: SUBJECT_LABEL[subject], eok: last[subject]!, futures: false }));
-    const futEnd = lastFuturesValue(lines);
-    if (futEnd !== null) {
-      items.push({ key: "futuresForeign", subject: "futuresForeign", label: LINE_LABEL.futuresForeign, eok: futEnd, futures: true });
-    }
+    const items = LINE_KEYS.flatMap((key) => {
+      const eok = last[key];
+      return eok === null ? [] : [{ key, eok }];
+    });
     const spread = spreadLabels(items.map((item) => yFraction(lines, item.eok)), LABEL_GAP);
     return items.map((item, index) => ({ ...item, top: spread[index]! }));
   }, [lines]);
   return (
     <ul className="mk-lines-ends" aria-label="선 끝 값">
       {ends.map((end) => (
-        <li key={end.key} data-subject={end.subject} data-futures={end.futures ? "true" : undefined} style={{ top: `${end.top * 100}%` }}>
-          {end.label} {signedEok(end.eok)}
+        <li key={end.key} data-subject={end.key} style={{ top: `${end.top * 100}%` }}>
+          {LINE_LABEL[end.key]} {signedEok(end.eok)}
         </li>
       ))}
     </ul>
@@ -200,7 +197,7 @@ function LinesPointer({ lines }: { lines: CumulativeLines }) {
   };
   const left = at === null ? 0 : ((at - lines.from) / Math.max(lines.to - lines.from, 1)) * 100;
   const values = at === null ? null : valuesAt(lines, at);
-  const futuresVal = at === null || lines.futuresForeign.length === 0 ? null : futuresValueAt(lines, at);
+  const futuresKeys = drawnFuturesLines(lines);
   return (
     <div className="mk-lines-pointer" onPointerMove={onMove} onPointerLeave={() => setAt(null)} data-testid="flow-pointer">
       {at !== null && values !== null && (
@@ -211,15 +208,10 @@ function LinesPointer({ lines }: { lines: CumulativeLines }) {
             {SUBJECTS.filter((subject) => lines.visible.has(subject)).map((subject) => (
               <span key={subject} data-subject={subject}><i className="mk-swatch" data-series={subject} aria-hidden="true" />{SUBJECT_LABEL[subject]} {values[subject] === null ? "—" : signedEok(values[subject])}</span>
             ))}
-            {lines.futuresForeign.length > 0 && (
-              <>
-                {SUBJECTS.some((subject) => lines.visible.has(subject)) && <hr className="mk-lines-tip-sep" />}
-                <span data-subject="futuresForeign" data-futures="true">
-                  <i className="mk-swatch" data-series="foreign" data-futures="true" aria-hidden="true" />
-                  {LINE_LABEL.futuresForeign} {futuresVal === null ? "—" : signedEok(futuresVal)}
-                </span>
-              </>
-            )}
+            {futuresKeys.length > 0 && SUBJECTS.some((subject) => lines.visible.has(subject)) && <hr className="mk-lines-tip-sep" />}
+            {futuresKeys.map((key) => (
+              <span key={key} data-subject={key} data-futures="true"><FuturesSwatch line={key} />{LINE_LABEL[key]} {values[key] === null ? "—" : signedEok(values[key])}</span>
+            ))}
           </div>
         </>
       )}
@@ -227,19 +219,24 @@ function LinesPointer({ lines }: { lines: CumulativeLines }) {
   );
 }
 
-function LineLegend({ keys, visible, onToggle }: { keys: readonly LineKey[]; visible: ReadonlySet<LineKey>; onToggle: (key: LineKey) => void }) {
+function LineLegend({ futures, visible, onToggle }: { futures: boolean; visible: ReadonlySet<LineKey>; onToggle: (key: LineKey) => void }) {
   return (
     <ul className="mk-legend" aria-label="누적선 범례">
-      {keys.map((key) => (
+      {futures && <li className="mk-legend-caption">현물</li>}
+      {SUBJECTS.map((subject) => (
+        <li key={subject} data-subject={subject}>
+          <Chip size="xs" pressed={visible.has(subject)} onPressedChange={() => onToggle(subject)}>
+            <i className="mk-swatch" data-series={subject} aria-hidden="true" />
+            {SUBJECT_LABEL[subject]}
+          </Chip>
+        </li>
+      ))}
+      {futures && <li className="mk-legend-caption">코스피200 선물</li>}
+      {futures && FUTURES_LINE_KEYS.map((key) => (
         <li key={key} data-subject={key}>
-          <Chip size="xs" pressed={visible.has(key)} onPressedChange={() => onToggle(key)}>
-            <i
-              className="mk-swatch"
-              data-series={key === "futuresForeign" ? "foreign" : key}
-              data-futures={key === "futuresForeign" ? "true" : undefined}
-              aria-hidden="true"
-            />
-            {LINE_LABEL[key]}
+          <Chip size="xs" aria-label={LINE_LABEL[key]} pressed={visible.has(key)} onPressedChange={() => onToggle(key)}>
+            <FuturesSwatch line={key} />
+            {SUBJECT_LABEL[FUTURES_LINE_SUBJECT[key]]}
           </Chip>
         </li>
       ))}
@@ -280,14 +277,14 @@ function IntradayLines({
                   <EmptyNote>
                     {flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
                   </EmptyNote>
-                  {futuresDrawable && <LineLegend keys={keys} visible={visible} onToggle={onToggle} />}
+                  {futuresDrawable && <LineLegend futures={futuresDrawable} visible={visible} onToggle={onToggle} />}
                 </>
               );
             }
             const ticks = [lines.max, (lines.max + lines.min) / 2, lines.min];
             const middle = Math.round((lines.from + lines.to) / 2);
             return (
-              <div className="mk-lines" data-futures={lines.futuresForeign.length > 0 ? "true" : undefined}>
+              <div className="mk-lines" data-futures={drawnFuturesLines(lines).length > 0 ? "true" : undefined}>
                 <ul className="mk-lines-yaxis" aria-hidden="true">
                   {ticks.map((eok, index) => <li key={index}>{signedEok(Math.round(eok))}</li>)}
                 </ul>
@@ -299,7 +296,7 @@ function IntradayLines({
                 <ul className="mk-lines-xaxis" aria-hidden="true">
                   {[lines.from, middle, lines.to].map((at) => <li key={at}>{formatKstClock(at)}</li>)}
                 </ul>
-                <LineLegend keys={keys} visible={visible} onToggle={onToggle} />
+                <LineLegend futures={futuresDrawable} visible={visible} onToggle={onToggle} />
               </div>
             );
           }}
@@ -327,7 +324,7 @@ export function FlowCard({
   const query = useMarketFlow(market, period, { enabled: enabled && on });
   const intradayQuery = useMarketIntraday(market, { enabled: enabled && intradayOn });
   const [unit, setUnit] = useState<FuturesUnit>("eok");
-  const [hiddenLines, setHiddenLines] = useState<ReadonlySet<LineKey>>(() => new Set());
+  const [hiddenLines, setHiddenLines] = useState<ReadonlySet<LineKey>>(() => new Set(HIDDEN_AT_FIRST));
   const toggleLine = (key: LineKey) =>
     setHiddenLines((previous) => {
       const next = new Set(previous);
@@ -344,7 +341,7 @@ export function FlowCard({
     [futuresPart, period],
   );
   const effectiveUnit: FuturesUnit = unit === "contracts" && hasContracts ? "contracts" : "eok";
-  const futuresDrawable = market === "kospi" && !futuresUnsupported && hasIntradayFutures(intradayPoints);
+  const futuresDrawable = market === "kospi" && hasIntradayFutures(intradayPoints);
 
   return (
     <CardShell

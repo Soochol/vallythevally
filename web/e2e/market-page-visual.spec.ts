@@ -123,7 +123,7 @@ test.describe("1440×900 격자", () => {
 
   test("거래대금 막대는 오늘만 강조색이고 평균선 문구가 보인다", async ({ page }) => {
     await page.goto("/market");
-    const turnover = card(page, "거래대금 추이");
+    const turnover = await revealCard(page, "거래대금 추이");
     await expect(turnover.getByText(/20일 평균/)).toBeVisible();
     await expect(turnover.locator('li[data-today="true"]')).toHaveCount(1);
     const fills = await turnover.locator(".mk-turnover i").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
@@ -157,7 +157,7 @@ test.describe("1440×900 격자", () => {
   test("카드 요청이 실패하면 오류 글자는 위험색이고 다시 시도에 테두리가 있다", async ({ page, scenario }) => {
     scenario.on((url) => url.pathname === "/api/market-overview/turnover", () => ({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움이 응답하지 않습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
     await page.goto("/market");
-    const alert = card(page, "거래대금 추이").getByRole("alert");
+    const alert = (await revealCard(page, "거래대금 추이")).getByRole("alert");
     await expect(alert).toContainText("잠시 뒤 다시 시도하세요");
     const ink = await alert.evaluate((node) => getComputedStyle(node).color);
     const [shown, danger] = await rgba(page, [ink, await cssVar(page, "--danger")]);
@@ -232,6 +232,7 @@ test.describe("1440×900 격자", () => {
     serveMarketRankings(scenario);
     const derivedHold = scenario.hold((url) => url.pathname === "/api/market-overview/derived");
     await page.goto("/market");
+    await revealCard(page, "시장 체력 X-Ray");
     await derivedHold.received;
     await revealCard(page, "종목");
     await expect(card(page, "종목").getByRole("table")).toBeVisible();
