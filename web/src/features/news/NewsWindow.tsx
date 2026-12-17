@@ -249,9 +249,10 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     const targetCode = code;
     const { minDate, maxDate } = dateBounds;
     const limit = Math.min(200, Math.max(40, daySpanBetween(minDate, maxDate) + 15));
+    const before = maxDate < currentKstDate() ? nextDayUnixSec(maxDate) : undefined;
 
     void fetchBarsPage(
-      { symbol: targetCode, venue: "combined", period: "D", before: nextDayUnixSec(maxDate), limit },
+      { symbol: targetCode, venue: "combined", period: "D", ...(before !== undefined ? { before } : {}), limit },
       controller.signal,
     )
       .then((page) => {
@@ -525,7 +526,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
             rate === undefined &&
             dailyReturns.loaded &&
             (isWeekendKstDate(group.date) ||
-              (dailyReturns.earliestDate !== null && group.date >= dailyReturns.earliestDate));
+              (dailyReturns.earliestDate !== null && group.date > dailyReturns.earliestDate));
           return (
             <section key={group.date} className="news-day" data-date={group.date}>
               <button

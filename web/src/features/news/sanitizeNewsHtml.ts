@@ -163,8 +163,7 @@ function sanitizeNode(node: Node): SafeNewsNode[] {
   }
   if (isContainerKind(tag)) {
     const children = compactNodes(rawChildren, true);
-    if (tag !== "li" && !hasVisibleContent(children)) return [];
-    if (tag === "li" && !hasVisibleContent(children)) return [];
+    if (!hasVisibleContent(children)) return [];
     return [{ kind: tag, children }];
   }
   return rawChildren;
