@@ -96,7 +96,7 @@ class FakeSeries {
   }
 }
 
-const TOKENS = { text2: "text2", line: "line", up: "#FF6B78", down: "#5B9BFF", upVol: "upVol", downVol: "downVol", ind: {} } as unknown as ThemeTokens;
+const TOKENS = { text2: "text2", line: "line", up: "#FF6B78", down: "#5B9BFF", upVol: "upVol", downVol: "downVol", candleUp: "#F84B54", candleDown: "#3689F7", ind: {} } as unknown as ThemeTokens;
 
 const T0 = Date.parse("2026-11-09T09:00:00+09:00") / 1000;
 const at = (minute: number): UnixSeconds => T0 + minute * 60;
@@ -406,7 +406,7 @@ test("재무값은 WASM 계산 없이 API bucket에 그리고 누락·겹침·�
 
 const VOLUME: IndicatorConfig = { id: "volume", spec: { kind: "volume", maPeriod: null }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } };
 const VOLUME_PANELS: Panel[] = [{ id: "p", stretch: 0.25 }];
-const VOLUME_COLORS = { up: "rgba(255, 107, 120, 0.38)", down: "rgba(91, 155, 255, 0.38)" };
+const VOLUME_COLORS = { up: "rgba(248, 75, 84, 0.38)", down: "rgba(54, 137, 247, 0.38)" };
 const volumeRows = (bars: Bar[], colors = VOLUME_COLORS): Datum[] => bars.map(b => ({ time: toChartTime(b.t), value: b.v, color: b.c >= b.o ? colors.up : colors.down }));
 const history = (bars: Bar[], current: Bar | null = null): History => ({ bars, current, nextBefore: null });
 
@@ -513,7 +513,7 @@ test("기본 거래량은 숨긴 동안 비우고 다시 표시할 때 최신 �
   expect(f.active.map(s => s.data)).toEqual([volumeRows([...bars, live]), volumeRows(bars)]);
   f.layer.flush();
   expect(f.active.map(s => s.data)).toEqual([volumeRows([...bars, live]), volumeRows([...bars, live])]);
-  f.theme.tokens = { ...TOKENS, up: "#102030", down: "#405060" };
+  f.theme.tokens = { ...TOKENS, candleUp: "#102030", candleDown: "#405060" };
   const recolored = { up: "rgba(16, 32, 48, 0.38)", down: "rgba(64, 80, 96, 0.38)" };
   f.layer.setTheme();
   expect(f.active.map(s => s.data)).toEqual([volumeRows([...bars, live], recolored), volumeRows([...bars, live], recolored)]);
@@ -600,14 +600,14 @@ test("거래량 막대의 알파는 barOpacity이고 별도 패널과 겹침, �
   expect(f.active[0]!.data).toEqual(volumeRows(bars));
   const paler = { ...VOLUME, style: { ...VOLUME.style, barOpacity: 0.8 } };
   f.layer.setConfigs([paler], VOLUME_PANELS);
-  const strong = { up: "rgba(255, 107, 120, 0.8)", down: "rgba(91, 155, 255, 0.8)" };
+  const strong = { up: "rgba(248, 75, 84, 0.8)", down: "rgba(54, 137, 247, 0.8)" };
   expect(f.active).toHaveLength(1);
   expect(f.active[0]!.data).toEqual(volumeRows(bars, strong));
   f.layer.setConfigs([{ ...paler, panel: "price" }], []);
   expect(f.active).toHaveLength(1);
   expect(f.active[0]!.pane).toBe(0);
   expect(f.active[0]!.data).toEqual(volumeRows(bars, strong));
-  f.theme.tokens = { ...TOKENS, up: "#102030", down: "#405060" };
+  f.theme.tokens = { ...TOKENS, candleUp: "#102030", candleDown: "#405060" };
   f.layer.setTheme();
   expect(f.active[0]!.data).toEqual(volumeRows(bars, { up: "rgba(16, 32, 48, 0.8)", down: "rgba(64, 80, 96, 0.8)" }));
 });

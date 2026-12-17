@@ -403,7 +403,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
         bars.map((b) => ({
           time: toChartTime(b.t),
           value: b.v,
-          color: b.c >= b.o ? tokens.upVol : tokens.downVol,
+          color: b.c >= b.o ? tokens.candleUpVol : tokens.candleDownVol,
         })),
       );
       if (prevRange !== null && shiftLogicalBy !== null && shiftLogicalBy > 0) {
@@ -454,12 +454,12 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       priceFormat: axisPriceFormat("price", 1),
       lastValueVisible: false,
       priceLineVisible: false,
-      upColor: tokens.up,
-      downColor: tokens.down,
-      borderUpColor: tokens.up,
-      borderDownColor: tokens.down,
-      wickUpColor: tokens.up,
-      wickDownColor: tokens.down,
+      upColor: tokens.candleUp,
+      downColor: tokens.candleDown,
+      borderUpColor: tokens.candleUp,
+      borderDownColor: tokens.candleDown,
+      wickUpColor: tokens.candleUp,
+      wickDownColor: tokens.candleDown,
     });
     candleRef.current = candle;
 
@@ -541,19 +541,19 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       tokensRef.current = nextTokens;
       chart.applyOptions(chartOptionsOf(nextTokens, TF_TO_PERIOD[propsRef.current.tf]));
       candle.applyOptions({
-        upColor: nextTokens.up,
-        downColor: nextTokens.down,
-        borderUpColor: nextTokens.up,
-        borderDownColor: nextTokens.down,
-        wickUpColor: nextTokens.up,
-        wickDownColor: nextTokens.down,
+        upColor: nextTokens.candleUp,
+        downColor: nextTokens.candleDown,
+        borderUpColor: nextTokens.candleUp,
+        borderDownColor: nextTokens.candleDown,
+        wickUpColor: nextTokens.candleUp,
+        wickDownColor: nextTokens.candleDown,
       });
       if (barsRef.current.length > 0) {
         volume.setData(
           barsRef.current.map((b) => ({
             time: toChartTime(b.t),
             value: b.v,
-            color: b.c >= b.o ? nextTokens.upVol : nextTokens.downVol,
+            color: b.c >= b.o ? nextTokens.candleUpVol : nextTokens.candleDownVol,
           })),
         );
       }

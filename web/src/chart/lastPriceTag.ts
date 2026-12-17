@@ -1,10 +1,18 @@
 import type { IPrimitivePaneRenderer, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, SeriesType, Time } from "lightweight-charts";
+import type { ThemeTokens } from "./theme";
 
 export const LAST_PRICE_LINE_OPACITY = 0.55;
+
+export function lastPriceColor(seriesColor: string, tokens: Pick<ThemeTokens, "up" | "down" | "candleUp" | "candleDown">): string {
+  if (seriesColor === tokens.candleUp) return tokens.up;
+  if (seriesColor === tokens.candleDown) return tokens.down;
+  return seriesColor;
+}
 
 export interface LastPriceHost {
   text(price: number): string;
   textColor(): string;
+  color(seriesColor: string): string;
   hidden?(): boolean;
 }
 
@@ -67,7 +75,7 @@ export class LastPriceTag implements ISeriesPrimitive<Time> {
     const last = series.lastValueData(false);
     if (last.noData) return null;
     const y = series.priceToCoordinate(last.price);
-    return y === null ? null : { y, text: this.host.text(last.price), color: last.color };
+    return y === null ? null : { y, text: this.host.text(last.price), color: this.host.color(last.color) };
   }
 
   private drawLine(target: DrawTarget): void {

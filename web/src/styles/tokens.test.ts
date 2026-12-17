@@ -190,6 +190,24 @@ for (const theme of THEME_KEYS) {
       }
     });
 
+    it("캔들색이 차트 바탕 --chart-bg 위에서 3:1 이상이고 양봉과 음봉이 네 가지 색각 모두에서 ΔE00 20 이상 떨어진다", () => {
+      for (const name of ["--candle-up", "--candle-down"] as const) {
+        expect(ratio(name, color("--chart-bg")), `${theme} ${name}`).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+      }
+      for (const vision of COLOR_VISIONS) {
+        expect(deltaE2000(simulateCvd(color("--candle-up"), vision), simulateCvd(color("--candle-down"), vision)), `${theme} ${vision}`).toBeGreaterThanOrEqual(MIN_DIRECTION_DISTANCE);
+      }
+    });
+
+    it("캔들 거래량색은 캔들색과 색조가 같고 투명도만 낮다", () => {
+      for (const side of ["up", "down"] as const) {
+        const candle = color(`--candle-${side}`);
+        const volume = color(`--candle-${side}-vol`);
+        expect({ ...volume, a: 1 }, `${theme} ${side}`).toEqual(candle);
+        expect(volume.a, `${theme} ${side}`).toBeLessThan(1);
+      }
+    });
+
     it("고른 면(--accent-soft) 위 본문 글자와 방향 틴트 면 위 방향색이 4.5:1 이상이다", () => {
       const picked = over(color("--accent-soft"), surfaces["--surface"]);
       expect(ratio("--text", picked), `${theme} --text × --accent-soft`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);

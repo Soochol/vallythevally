@@ -28,9 +28,9 @@ export function priceFormat(isIndex: boolean, geometry?: AxisGeometry): PriceFor
 function colors(style: ChartStyle, t: ThemeTokens) {
   switch (style) {
     case "candle":
-      return { upColor: t.up, downColor: t.down, borderUpColor: t.up, borderDownColor: t.down, wickUpColor: t.up, wickDownColor: t.down };
+      return { upColor: t.candleUp, downColor: t.candleDown, borderUpColor: t.candleUp, borderDownColor: t.candleDown, wickUpColor: t.candleUp, wickDownColor: t.candleDown };
     case "bar":
-      return { upColor: t.up, downColor: t.down };
+      return { upColor: t.candleUp, downColor: t.candleDown };
     case "line":
       return { color: t.seriesLine };
     case "area":

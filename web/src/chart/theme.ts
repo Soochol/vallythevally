@@ -20,6 +20,10 @@ export interface ThemeTokens {
   down: string;
   upVol: string;
   downVol: string;
+  candleUp: string;
+  candleDown: string;
+  candleUpVol: string;
+  candleDownVol: string;
   seriesLine: string;
   seriesFill: string;
   fontFamily: string;
@@ -48,6 +52,10 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
     down: v("--down"),
     upVol: v("--up-vol"),
     downVol: v("--down-vol"),
+    candleUp: v("--candle-up"),
+    candleDown: v("--candle-down"),
+    candleUpVol: v("--candle-up-vol"),
+    candleDownVol: v("--candle-down-vol"),
     seriesLine: v("--series-line"),
     seriesFill: v("--series-fill"),
     fontFamily: v("--font-sans"),

@@ -2276,7 +2276,8 @@ export class IndicatorLayer {
     const time = toChartTime(pt.t);
     if (!isBarLine(line.id)) return { time, value: pt.v };
     const t = this.host.tokens();
-    if (line.id === "volume" || line.id === "tapeBar") return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.up : t.down, line.barOpacity) };
+    if (line.id === "volume") return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.candleUp : t.candleDown, line.barOpacity) };
+    if (line.id === "tapeBar") return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.up : t.down, line.barOpacity) };
     if (line.id === "flowBar" || line.id === "foreignBrokerBar") return { time, value: pt.v, color: withAlpha(pt.v >= 0 ? t.up : t.down, line.barOpacity) };
     return { time, value: pt.v, color: pt.v >= 0 ? t.upVol : t.downVol };
   }

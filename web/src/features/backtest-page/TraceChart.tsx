@@ -38,7 +38,7 @@ export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; tra
       rightPriceScale: { borderColor: tokens.line },
       timeScale: { borderColor: tokens.line },
     });
-    const candles = chart.addSeries(CandlestickSeries, { upColor: tokens.up, downColor: tokens.down, borderUpColor: tokens.up, borderDownColor: tokens.down, wickUpColor: tokens.up, wickDownColor: tokens.down, priceLineVisible: false, lastValueVisible: false });
+    const candles = chart.addSeries(CandlestickSeries, { upColor: tokens.candleUp, downColor: tokens.candleDown, borderUpColor: tokens.candleUp, borderDownColor: tokens.candleDown, wickUpColor: tokens.candleUp, wickDownColor: tokens.candleDown, priceLineVisible: false, lastValueVisible: false });
     candles.setData(trace.bars.map((b) => ({ time: b.date as Time, open: b.open, high: b.high, low: b.low, close: b.close })));
     trace.plots.forEach((plot, index) => {
       const color = css.getPropertyValue(PLOT_TOKENS[index % PLOT_TOKENS.length]!).trim() || tokens.accent;
