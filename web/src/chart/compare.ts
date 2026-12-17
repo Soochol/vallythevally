@@ -1,3 +1,5 @@
+import { isPublicMode } from "../api/serverMode";
+import { shownRejection } from "../feed/shownRejection";
 import { type IChartApi, type ISeriesApi, LineSeries, type LineData, type UTCTimestamp } from "lightweight-charts";
 import type { SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
@@ -159,7 +161,7 @@ class CompareLine {
           changed(this);
         },
         subError: (code) => {
-          this.limited = code !== null;
+          this.limited = shownRejection(code, { publicMode: isPublicMode(), feedClosed: false }) !== null;
           changed(this);
         },
       },

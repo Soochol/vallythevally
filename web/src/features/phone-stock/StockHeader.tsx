@@ -19,6 +19,7 @@ import { Menu } from "../menu/Menu";
 import { ConsensusDots, type ConsensusAxisPoint } from "../phone-ui";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
+import { ShellAlertButton } from "../status/ShellAlertButton";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import { VenueFallbackBadge, VenuePicker } from "../venue/VenuePicker";
 import { ChartJumpChip } from "../workspace/ChartJumpChip";
@@ -249,6 +250,7 @@ export function StockHeader({
         </button>
 
         <div className="phone-stock-head-actions">
+          <ShellAlertButton variant="phone" />
           {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && <VenueFallbackBadge />}
           <VenuePicker variant="phone" />
           <button

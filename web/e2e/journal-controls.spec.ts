@@ -4,7 +4,7 @@ import path from "node:path";
 import { createServer } from "vite";
 import { parseDrawingBody, recordKey, UNSAVED_PREFIX } from "../src/chart/drawings/outbox";
 import { parseJournalRecord, stageKey, STAGING_PREFIX, COMPLETION_PREFIX, completionKey } from "../src/chart/drawings/journal";
-import { test, expect, cell, chartOf, type Scenario, pollSaved } from "./harness";
+import { test, expect, cell, chartOf, openShellAlert, shellAlert, type Scenario, pollSaved } from "./harness";
 import type {} from "./journal-probe";
 import { settledMirror } from "./drawing-probe";
 
@@ -115,10 +115,11 @@ for (const failure of ["locks-unsupported", "locks-rejected", "staging-write", "
     }, { mode: failure, shared: UNSAVED_PREFIX, stage: STAGING_PREFIX });
     await open(page);
     await createLine(page);
-    const retry = page.getByRole("button", { name: "다시 시도", exact: true }).first();
+    await openShellAlert(page);
+    const retry = page.getByTestId("shell-alert-panel").getByRole("button", { name: "다시 저장", exact: true });
     await expect(retry).toBeVisible();
     await retry.click();
-    await expect(retry).toBeVisible();
+    await expect(shellAlert(page)).toContainText("저장 실패");
     expect(await storedDrawings(scenario)).toEqual([]);
     expect(requests).toEqual([]);
     const records = await pendingRecords(page);
@@ -180,7 +181,8 @@ test("frontend journal + saved documents: completion quota failure retains recov
   }, COMPLETION_PREFIX);
   await open(page);
   await createLine(page);
-  const retry = page.getByRole("button", { name: "다시 시도", exact: true }).first();
+  await openShellAlert(page);
+  const retry = page.getByTestId("shell-alert-panel").getByRole("button", { name: "다시 저장", exact: true });
   await expect(retry).toBeVisible();
   const [saved] = await storedDrawings(scenario);
   if (!saved) throw new Error("Expected the acknowledged saved drawing");
@@ -188,10 +190,11 @@ test("frontend journal + saved documents: completion quota failure retains recov
   expect(await pendingRecords(page)).toHaveLength(2);
   expect(await page.evaluate(key => localStorage.getItem(key), completionKey(saved.id))).toBeNull();
   await retry.click();
-  await expect(retry).toBeVisible();
+  await expect(shellAlert(page)).toContainText("저장 실패");
   expect(await pendingRecords(page)).toHaveLength(2);
   expect(requests.map(request => request.method)).toEqual(["PUT"]);
   await page.evaluate(() => { document.documentElement.dataset.denyCompletion = "false"; });
+  if (!(await retry.isVisible())) await openShellAlert(page);
   await retry.click();
   await expect(page.getByText(/^저장됨$/)).toBeVisible();
   await expect.poll(() => pendingRecords(page)).toEqual([]);

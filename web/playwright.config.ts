@@ -35,6 +35,7 @@ const BROKER_SPECS = [
   "**/public-mode.spec.ts",
   "**/rate-move.spec.ts",
   "**/rate-width.spec.ts",
+  "**/shell-alert.spec.ts",
   "**/sunset.spec.ts",
   "**/tab-focus.spec.ts",
   "**/trade-highlight-order.spec.ts",

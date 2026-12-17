@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DebouncedSlotLease, LeaseHandle, type QuoteLeaseTarget } from "../../stores/quoteLease";
 import { quoteBook } from "../../stores/realtime";
@@ -31,12 +31,10 @@ export interface WatchLeaseSnapshot {
 }
 
 export class WatchLeaseCoordinator {
-  private readonly listeners = new Map<SymbolCode, Set<() => void>>();
   private readonly quotesHandle: LeaseHandle;
   private readonly microHandle: LeaseHandle;
   private readonly slots: DebouncedSlotLease<WatchLeaseSlot>;
   private overflow: readonly SymbolCode[] = [];
-  private overflowSet = new Set<SymbolCode>();
 
   constructor(
     quotes: WatchLeaseTarget,
@@ -59,25 +57,6 @@ export class WatchLeaseCoordinator {
 
   unregister(token: symbol): void {
     this.slots.unregister(token);
-  }
-
-  isOverflow(code: SymbolCode): boolean {
-    return this.overflowSet.has(code);
-  }
-
-  subscribeOverflow(code: SymbolCode, listener: () => void): () => void {
-    let bucket = this.listeners.get(code);
-    if (!bucket) {
-      bucket = new Set();
-      this.listeners.set(code, bucket);
-    }
-    bucket.add(listener);
-    return () => {
-      bucket.delete(listener);
-      if (bucket.size === 0 && this.listeners.get(code) === bucket) {
-        this.listeners.delete(code);
-      }
-    };
   }
 
   snapshot(): WatchLeaseSnapshot {
@@ -110,16 +89,7 @@ export class WatchLeaseCoordinator {
     this.quotesHandle.update(leased);
     this.microHandle.update(nextMicro);
 
-    const nextOverflowSet = new Set(overflow);
-    const changed = new Set<SymbolCode>();
-    for (const code of this.overflowSet) if (!nextOverflowSet.has(code)) changed.add(code);
-    for (const code of nextOverflowSet) if (!this.overflowSet.has(code)) changed.add(code);
     this.overflow = overflow;
-    this.overflowSet = nextOverflowSet;
-    for (const code of changed) {
-      const bucket = this.listeners.get(code);
-      if (bucket) for (const listener of bucket) listener();
-    }
   }
 }
 
@@ -139,16 +109,4 @@ export function useWatchWindowLease(active: boolean, symbols: readonly SymbolCod
   useEffect(() => () => {
     watchLeaseCoordinator.unregister(token);
   }, [token]);
-}
-
-export function useWatchLeaseLimited(code: SymbolCode): boolean {
-  const subscribe = useCallback(
-    (listener: () => void) => watchLeaseCoordinator.subscribeOverflow(code, listener),
-    [code],
-  );
-  return useSyncExternalStore(
-    subscribe,
-    () => watchLeaseCoordinator.isOverflow(code),
-    () => watchLeaseCoordinator.isOverflow(code),
-  );
 }

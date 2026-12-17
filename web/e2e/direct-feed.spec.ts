@@ -3,7 +3,7 @@ import type { FakeFeedHub } from "./fixtures/feed-hub";
 import { bookFrame, exchangeBookFrame, indexFrame, IP_REJECTED, type SyntheticKiwoom, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { fingerprintOf, KEY_ONE } from "./fixtures/vault-engine";
-import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, type Scenario } from "./harness";
+import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, type Scenario, shellAlert, openShellAlert } from "./harness";
 
 void APP_ORIGIN;
 
@@ -82,7 +82,6 @@ test("KRX·NXT 호가도 통합 등록 하나로 직결에서 받고, 잔량이 
   send({ ask: 0, bid: 0 }, { ask: 0, bid: 0 });
   await expect(ask).toHaveText("0");
   await expect(book.getByTestId("feed-rejected")).toHaveCount(0);
-  await expect(book.getByTestId("feed-down")).toHaveCount(0);
 
   const registered = kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket)).filter((entry) => entry.startsWith("0D:") && entry.includes(CODE));
   expect(registered).toEqual([`0D:${CODE}_AL`]);
@@ -254,7 +253,6 @@ test("키 사용자의 관심종목은 직결 0B로 갱신되고 직결이 끊�
 
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 71_500, { "11": "+1500", "13": "1200000" }));
   await expect(row).toContainText("71,500");
-  await expect(row.getByTestId("not-realtime-badge")).toHaveCount(0);
 
   kiwoom.tokenBody = () => IP_REJECTED;
   await postToEngine(page, { type: "command", id: 902, command: { type: "reconnect" } });
@@ -289,7 +287,7 @@ test("키 사용자의 관심종목은 직결 0B로 갱신되고 직결이 끊�
   expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/quotes")).toHaveLength(1);
 });
 
-test("키 사용자의 직결 자리를 넘친 종목을 허브도 거절하면 초기 값과 실시간 자리 없음을 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
+test("키 사용자의 직결 자리를 넘친 종목을 허브도 거절하면 초기 값을 두고 자리 칩이 종목을 알린다", async ({ page, context, scenario, kiwoom, hub }) => {
   hub.rejects.set(OTHER, "not_collected");
   await showDirectMeta(context);
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE, OTHER] }] });
@@ -323,11 +321,12 @@ test("키 사용자의 직결 자리를 넘친 종목을 허브도 거절하면 
   await expect.poll(() => registeredSymbols(kiwoom).has(OTHER)).toBe(false);
 
   await expect(overflowRow).toContainText("180,000");
-  await expect(overflowRow.getByTestId("not-realtime-badge")).toContainText("실시간 자리 없음");
-  await expect(seatedRow.getByTestId("not-realtime-badge")).toHaveCount(0);
+  await expect(overflowRow).not.toContainText("실시간");
+  await page.getByTestId("direct-seat-chip").click();
+  await expect(page.getByTestId("direct-seat-popover").getByTestId("limited-symbols")).toContainText("실시간 자리가 없는 종목");
 });
 
-test("재접속 중인 관심종목은 실시간 아님이고 직결이 다시 붙으면 체결이 없어도 배지와 경고 점이 사라진다", async ({ page, context, scenario, kiwoom, hub }) => {
+test("직결이 끊기고 허브가 거절해도 관심종목 줄은 그대로이고, 15초 넘게 못 돌아오면 위 막대만 알렸다가 다시 붙으면 사라진다", async ({ page, context, scenario, kiwoom, hub }) => {
   hub.rejects.set(CODE, "not_collected");
   await showDirectMeta(context);
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
@@ -335,28 +334,35 @@ test("재접속 중인 관심종목은 실시간 아님이고 직결이 다시 �
     body: [{ symbol: CODE, price: 70_000, change: 0, changeRate: 0, volume: 1_000_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: "combined" }],
   }));
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await page.clock.install({ time: new Date(kstMs("10:00:00")) });
   await openWithKey(page, false);
 
   const row = page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${CODE}"]`);
-  const badge = row.getByTestId("not-realtime-badge");
-  const warningDot = row.locator(".bg-warning");
+  const shownText = async () => (await row.innerText()).replace(/\s+/g, " ");
+  const askedHub = () => hub.messages().some((m) => m.type === "subscribe" && m.channel === "quote" && m.symbol === CODE);
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
   await expect(row).toContainText("70,000");
-  await expect(badge).toHaveCount(0);
+  const steady = await shownText();
 
   kiwoom.onWsMessage = (message) => {
     if (message.trnm === "LOGIN") for (const socket of kiwoom.liveSockets()) socket.close();
   };
   for (const socket of kiwoom.liveSockets()) socket.close();
-  await expect(badge).toContainText("실시간 아님");
-  await expect(warningDot).toHaveCount(1);
-  await expect(page.getByTestId("direct-seat-warning")).toHaveCount(0);
+  await expect.poll(askedHub).toBe(true);
+  expect(await shownText()).toBe(steady);
+  await expect(row.locator(".bg-warning")).toHaveCount(0);
+  await expect(shellAlert(page)).toHaveCount(0);
+
+  await page.clock.runFor(16_000);
+  await expect(shellAlert(page)).toHaveText("실시간 멈춤");
+  expect(await shownText()).toBe(steady);
+  await expect((await openShellAlert(page)).getByTestId("shell-alert-stopped")).toContainText("삼성전자");
+  await page.keyboard.press("Escape");
 
   kiwoom.onWsMessage = undefined;
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE), { timeout: 30_000 }).toBe(true);
-  await expect(badge).toHaveCount(0);
-  await expect(warningDot).toHaveCount(0);
-  await expect(row).toContainText("70,000");
+  await expect(shellAlert(page)).toHaveCount(0);
+  expect(await shownText()).toBe(steady);
 });
 
 test("키움 WebSocket이 직접 끊기면 8050 없이도 관심종목이 허브 quote로 넘어가고 재연결되면 직결로 돌아온다", async ({ page, context, scenario, kiwoom, hub }) => {
@@ -429,7 +435,6 @@ test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반
   await pickDesktopVenue(page, "KRX");
   await expect(row).toContainText("70,100");
   await expect(row).toContainText("224억");
-  await expect(row.getByTestId("not-realtime-badge")).toHaveCount(0);
 
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 74_900, { "11": "+4900", "13": "1990000", "9081": "NXT" }));
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 71_400, { "11": "+1400", "13": "2000000", "9081": "KRX" }));
@@ -456,7 +461,6 @@ test("KRX와 NXT 관심종목은 자리가 남으면 각 거래소 체결만 반
   await pickDesktopVenue(page, "NXT");
   await expect(row).toContainText("70,200");
   await expect(row).toContainText("126억");
-  await expect(row.getByTestId("not-realtime-badge")).toHaveCount(0);
 
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 75_500, { "11": "+5500", "13": "2500000", "9081": "KRX" }));
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 72_600, { "11": "+2600", "13": "2600000", "9081": "NXT" }));
@@ -529,8 +533,6 @@ test.describe("지수 실시간", () => {
       sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:101", `+${867 + 17 * step}.00`, `+${17 + 17 * step}.00`));
       await expect(indexRow(page, "IDX:001")).toContainText(`2,${525 + 25 * step}.00`);
       await expect(indexRow(page, "IDX:101")).toContainText(`${867 + 17 * step}.00`);
-      await expect(indexRow(page, "IDX:001").getByTestId("not-realtime-badge")).toHaveCount(0);
-      await expect(indexRow(page, "IDX:101").getByTestId("not-realtime-badge")).toHaveCount(0);
     }
 
     await activateWindow(page, /^지수 당일/);
@@ -581,6 +583,5 @@ test.describe("지수 실시간", () => {
     await expect(indexRow(page, "IDX:001")).toContainText("2,525.00");
     hub.push({ channel: "index", venue: "combined", symbol: "IDX:001" }, { channel: "index", data: { atMs: tradingMs("10:00:01"), levelCenti: 255_000, changeCenti: 5_000, cumulativeVolume: 260_000 } });
     await expect(indexRow(page, "IDX:001")).toContainText("2,550.00");
-    await expect(indexRow(page, "IDX:001").getByTestId("not-realtime-badge")).toHaveCount(0);
   });
 });

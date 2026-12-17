@@ -19,7 +19,7 @@ import { isReplayGap, ReplayGapEmpty, replayHeadTimeOf } from "../market-window/
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
 import { exitOrderLock, isOrderLockedNow } from "../book-replay/useBookReplay";
-import { resolveFeedStatus } from "../market-window/feedStatus";
+import { useShownRejection } from "../market-window/feedStatus";
 import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
 import { infoSlot, replayInfoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
@@ -51,6 +51,7 @@ import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance
 import { usePickableOrderAccount } from "./useOrderAccount";
 import { bestQuotes } from "./bestQuotes";
 import { canAmend, supportedRoutes } from "../../orders/order/orderCapabilities";
+import { isNewOrderBlockText, useNewOrderBlock } from "./useNewOrderBlock";
 import { useOrderCommands } from "./useOrderCommands";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
 import { OrderConfirm } from "./OrderConfirm";
@@ -153,7 +154,7 @@ function OrderBody({
   const { mock, venue: orderVenue } = route;
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
-  const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id);
+  const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: access.open });
   const { feed, replay, replayLocked, liveView, liveQuotes, bounds, tickRule, footer, trades, symbolInfo } = market;
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const accountRef = choice.current?.ref ?? null;
@@ -220,6 +221,11 @@ function OrderBody({
   const buyRatioActive = settings.presetMode === "buy" ? buyRatio : null;
   const clearBuyRatio = useCallback(() => setBuyRatio(null), []);
 
+  const newOrderBlock = useNewOrderBlock(id, code, !feed.receiving);
+  useEffect(() => {
+    if (newOrderBlock === null && isNewOrderBlockText(writes.status?.text)) writes.dismiss();
+  }, [newOrderBlock, writes.status?.text, writes.dismiss]);
+
   const commands = useOrderCommands(
     {
       code,
@@ -232,6 +238,7 @@ function OrderBody({
       mock,
       nxtNotTraded,
       replayLocked,
+      newOrderBlock,
       quantity,
       buyRatio: buyRatioActive,
       keepLastEntry: settings.keepLastEntry,
@@ -332,10 +339,7 @@ function OrderBody({
 
   const resolvedLadderDensity = useLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
-  const feedStatus = useMemo(
-    () => resolveFeedStatus({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince, downReason: feed.downReason }, market.feedClosed),
-    [feed.connected, feed.rejected, market.downSince, feed.downReason, market.feedClosed],
-  );
+  const rejection = useShownRejection(feed.rejected, market.feedClosed);
 
   return (
     <div className="od" data-testid="order-window" data-symbol={code} data-venue={orderVenue} data-quote-venue={market.venue} data-writable={canOrder ? "" : undefined} data-replay-locked={replayLocked ? "" : undefined} data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind} data-summary-open={summaryOpen ? "" : undefined}>
@@ -388,7 +392,7 @@ function OrderBody({
           onBuyRatio={setBuyRatio}
         />
       )}
-      <div className="bk-ladder od-ladder-wrap" data-stale={replay.kind === "live" && !feedStatus.connected ? "" : undefined} data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-exploring={explorerOn ? "" : undefined} data-state={shownLadder ? undefined : ""}>
+      <div className="bk-ladder od-ladder-wrap" data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-exploring={explorerOn ? "" : undefined} data-state={shownLadder ? undefined : ""}>
         {replay.kind === "none" ? (
           <>
             {headTime !== null && <OrderReplayHead replayTime={headTime} />}
@@ -411,7 +415,7 @@ function OrderBody({
         actions={totalsActions}
         drag={drag}
       />
-      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} closingNote={market.closingNote} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
+      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} rejection={rejection} replay={market.replayEnabled ? replay : null} closingNote={market.closingNote} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
       <DragGhost drag={drag} bestAsk={best.ask} bestBid={best.bid} />
       {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>

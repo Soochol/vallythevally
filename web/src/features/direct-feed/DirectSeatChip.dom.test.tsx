@@ -62,7 +62,7 @@ test("IP 등록이 필요하면 칩 대신 안내 칩이 뜨고 누르면 시스
   renderWithProviders(<DirectSeatChip />);
   expect(screen.queryByTestId("direct-seat-chip")).toBeNull();
   const chip = screen.getByTestId("direct-ip-chip");
-  expect(chip.textContent).toBe("이 PC에서는 직접 연결할 수 없습니다");
+  expect(chip.textContent).toBe("실시간 멈춤");
   fireEvent.click(chip);
   expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", place: { at: "detail", detail: { kind: "ip" } } });
 });

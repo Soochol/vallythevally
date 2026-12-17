@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ApiError } from "../src/api/generated/ApiError";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { type Scenario, cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, openShellAlert } from "./harness";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { openSystemSettings } from "./system-menu";
@@ -127,8 +127,7 @@ test("검색 입력칸, 여러 줄 입력과 오류 자세히 글은 끌어서 �
   const stopped: ApiError = { error: { code: "kiwoom_auth_failed", message: "인증에 실패했습니다", reason: "auth_blocked", retryAt: null, manualActionRequired: true } };
   scenario.reply("/api/bars", { status: 503, body: stopped });
   await page.goto("/");
-  await page.getByTestId("shell-banner").getByRole("button", { name: "자세히" }).click();
-  const detail = page.getByRole("dialog", { name: "자세히" }).locator("p");
+  const detail = (await openShellAlert(page)).locator("p");
   const selected = await dragAcross(page, detail);
   expect(selected.length).toBeGreaterThan(5);
   expect(await detail.textContent()).toContain(selected.trim());

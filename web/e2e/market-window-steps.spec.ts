@@ -150,7 +150,7 @@ for (const density of ["max", "micro"] as const) {
 }
 
 for (const density of ["normal", "spacious", "relaxed", "max"] as const) {
-  test(`${density} 호가 간격의 최소 높이 10호가는 상태 줄에 끊김 글이 올라와도 총잔량 띠가 잘리지 않는다`, async ({ page, scenario }) => {
+  test(`${density} 호가 간격의 최소 높이 10호가는 상태 줄에 거절 글이 올라와도 총잔량 띠가 잘리지 않는다`, async ({ page, scenario }) => {
     seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } }, density);
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -158,8 +158,8 @@ for (const density of ["normal", "spacious", "relaxed", "max"] as const) {
     await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
     await expect.poll(() => hostSize(page, "book")).toEqual({ w: 218, h: 198 });
     await pollSaved(() => scenario.live.messages.some((m) => m.type === "subscribe_feed" && m.kind === "book")).toBe(true);
-    for (const m of scenario.live.messages) if (m.type === "subscribe_feed" && m.kind === "book") scenario.live.emit({ type: "feed_link", sub: m.sub, live: false, at: 1 });
-    await expect(book.getByTestId("feed-down")).toBeVisible();
+    for (const m of scenario.live.messages) if (m.type === "subscribe_feed" && m.kind === "book") scenario.live.emit({ type: "sub_error", sub: m.sub, code: "realtime_limit" });
+    await expect(book.getByTestId("feed-rejected")).toBeVisible();
     await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
     const host = (await frame(page, "book").locator(".dock-window-host").boundingBox())!;
     const totals = (await book.getByTestId("book-totals").boundingBox())!;

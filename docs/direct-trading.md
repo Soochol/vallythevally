@@ -14,7 +14,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 1. 직결: 엔진이 자리를 준 종목만. 자리 사건은 엔진이 알린다.
 2. 허브 보충: 자리가 없는 종목, 직결이 내려간 동안, 엔진이 싣지 않는 채널.
-3. 실시간 아님: 허브가 `not_collected`·`subscription_limit`으로 거절하면 REST 조회와 relayux 배지.
+3. 실시간 아님: 허브가 `not_collected`·`subscription_limit`으로 거절하면 처음 받은 값에 머문다. 직결 자리가 잠깐 빈 것이면 15초 안에 돌아오는 동안 아무것도 보이지 않고, 넘기면 위 막대의 경고 버튼이 알린다([ADR 0101](adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
 
 엔진이 싣는 것은 통합(`combined`) 거래소의 체결·시간외 잔량(`after_hours`)·프로그램·거래원과 지수(`index`), 통합·KRX·NXT 호가와 분봉(`bars`)과 시세(`quote`)다. KRX·NXT 호가는 통합 `0D` 한 건에서 나누고 KRX·NXT 분봉은 통합 `0B` 체결마다 실린 거래소로 나누므로 자리를 더 쓰지 않는다. 지수는 하나가 자리 하나를 쓰고, 관심종목 지수는 관심종목 순위, 지수 차트는 차트(분봉) 순위다. 그 밖의 구독은 엔진 피드가 `unsupported_stream`으로 거절하고 허브로 간다. 코드는 `web/src/feed/router.ts`(`directFeedRoute`, `directBarRoute`, `directQuoteSource`)다.
 

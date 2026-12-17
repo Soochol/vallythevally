@@ -182,7 +182,6 @@ export interface Outage {
   reportedAt: UnixSeconds;
   retryAt: UnixSeconds | null;
   saved: boolean;
-  dismissed: boolean;
 }
 
 export function realtimeFlowing(connection: Connection, link: KiwoomLinkStatus | null, publicMode: boolean): boolean {
@@ -207,8 +206,7 @@ export function outageBannerDetail(outage: Pick<Outage, "retryAt">, now: UnixSec
   return `새 시세를 받지 못하는 동안 이미 받은 봉은 그대로 보입니다. 시세가 다시 들어오면 칸의 다시 시도로 새로 받으세요.${next}`;
 }
 
-export function pauseDeadline(outage: Pick<Outage, "reportedAt" | "retryAt" | "saved" | "dismissed">): UnixSeconds | null {
-  if (outage.dismissed) return null;
+export function pauseDeadline(outage: Pick<Outage, "reportedAt" | "retryAt" | "saved">): UnixSeconds {
   const fallback = outage.saved ? OUTAGE_PAUSE_CAP_SECONDS : OUTAGE_PAUSE_DEFAULT_SECONDS;
   const wanted = outage.retryAt === null ? fallback : Math.max(0, outage.retryAt - outage.reportedAt);
   return outage.reportedAt + Math.min(wanted, OUTAGE_PAUSE_CAP_SECONDS);

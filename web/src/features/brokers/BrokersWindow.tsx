@@ -15,9 +15,7 @@ import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { formatHistoryEdgeLine, resolveHistoryEdgeNotice, type HistoryEdge } from "../../lib/historyEdge";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { MarketSymbolName } from "../market-window/MarketHead";
-import { MarketStatusLine, MarketStatusSlot } from "../market-window/MarketStatusBar";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
-import { feedDownText } from "../market-window/feedStatus";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
@@ -455,11 +453,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       )}
       {showContent && view === "transfer" && (
         <TransferView key={displayDate} snapshots={transferData.snapshots} gapBefore={transferData.gapBefore} gaps={gaps} bars={bars} axis={axis} />
-      )}
-      {!replayPointed && !replayInProgress && body.kind !== "failed" && day.mode === "live" && day.downReason === "connection_limit" && (
-        <MarketStatusSlot testId="brokers-status-slot">
-          <MarketStatusLine testId="feed-down" tone="warn" text={feedDownText(null, day.downReason)} />
-        </MarketStatusSlot>
       )}
     </div>
   );

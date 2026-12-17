@@ -187,9 +187,9 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   await boundedFields(page);
   const before = await page.evaluate(() => ({ counts: { ...window.legendSources.counts }, projection: window.legendSources.projections.at(-1), nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));
   expect(before.projection?.fields.find((field) => field.key === "price/0")?.alternatives).toHaveLength(count);
-  expect(before.projection?.fields).toHaveLength(9);
-  expect(before.projection?.nodes).toBe(33);
-  expect(before.projection?.peakNodes).toBe(42);
+  expect(before.projection?.fields).toHaveLength(8);
+  expect(before.projection?.nodes).toBe(32);
+  expect(before.projection?.peakNodes).toBe(40);
   for (const bar of extended.slice(-Math.min(count, 20), -1)) await hover(page, bar.t);
   await frames(page, 30);
   const hovered = await page.evaluate(() => ({ counts: { ...window.legendSources.counts }, nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));
@@ -209,12 +209,7 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   expect(narrowed?.fields.find((field) => field.key === "price/0")?.alternatives).toHaveLength(4);
   const widths = (projection: typeof narrowed) => projection?.fields.reduce((sum, field) => sum + field.width, 0) ?? 0;
   expect(widths(narrowed)).toBeLessThan(widths(before.projection));
-  await page.clock.setSystemTime(new Date("2026-11-09T10:00:00+09:00"));
-  scenario.live.status({ realtime: "reconnecting", since: scenario.now / 1000, backfilling: false });
-  await expect(cell(page).locator("[data-price-row]")).toContainText("멈춤 10:00");
-  await frames(page, 30);
-  await boundedFields(page);
-  await writeFile(testInfo.outputPath("bounded-source.json"), JSON.stringify({ count, before, hovered, narrowed, stalled: await page.evaluate(() => window.legendSources.projections.at(-1)) }, null, 2));
+  await writeFile(testInfo.outputPath("bounded-source.json"), JSON.stringify({ count, before, hovered, narrowed }, null, 2));
 });
 
 for (const compare of [[], ["005930"]]) test(`range changes without actual comparison entries keep current source families: ${compare.join(",") || "empty"}`, async ({ page, scenario }) => {

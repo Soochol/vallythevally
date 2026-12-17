@@ -14,17 +14,16 @@ afterEach(() => {
 const outageBody = { error: { code: "kiwoom_unavailable", message: "m", reason: "upstream_maintenance", retryAt: null, manualActionRequired: false } };
 const respond = (status: number, body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
 
-test("점검 중 시세 조회와 함께 도는 문서 목록 성공이 닫은 시세 중단 배너를 되살리지 않는다", async () => {
+test("점검 중 시세 조회와 함께 도는 문서 목록 성공이 시세 중단 시작 시각을 바꾸지 않는다", async () => {
   respond(503, outageBody);
   await expect(getJson("/api/quotes?symbols=005930")).rejects.toBeDefined();
-  useOutageStore.getState().dismissOutage();
   const since = useOutageStore.getState().outage!.since;
   respond(200, []);
   await getJson("/api/layouts");
   expect(useOutageStore.getState().outage).not.toBeNull();
   respond(503, outageBody);
   await expect(getJson("/api/quotes?symbols=005930")).rejects.toBeDefined();
-  expect(useOutageStore.getState().outage).toMatchObject({ since, dismissed: true });
+  expect(useOutageStore.getState().outage).toMatchObject({ since });
 });
 
 test("증권사에 닿는 경로가 성공하면 시세 중단을 푼다", async () => {

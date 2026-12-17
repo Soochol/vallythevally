@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/lib/time";
 import { parsePlacement } from "../src/layout/placement";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, pickChartPeriod, expect, type Scenario, test, pollSaved } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, pickChartPeriod, expect, type Scenario, test, pollSaved, shellAlert, openShellAlert } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
@@ -222,7 +222,7 @@ test("차트 여덟 개에 봉·실시간·십자선이 함께 작동하고 아�
   expect(charts(scenario)).toHaveLength(8);
 });
 
-test("끄는 중 저장 실패에도 배치를 지키고 다시 시도로 마지막 배치를 저장한다", async ({ page, scenario }) => {
+test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마지막 배치를 저장한다", async ({ page, scenario }) => {
   seed(scenario, 1);
   await page.goto("/");
   await ready(page);
@@ -237,19 +237,19 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 시도로 마지
   const draft = frame(page, "watchlist");
   const dragging = await boxOf(draft);
   pending.reply({ status: 503, body: { error: { code: "internal", message: "저장 연결 끊김" } } });
-  await expect(page.getByTestId("shell-banner")).toContainText("저장하지 못했습니다");
+  await expect(shellAlert(page)).toHaveText("저장 실패");
   expect(await boxOf(draft)).toEqual(dragging);
   await page.mouse.up();
   const moved = await boxOf(frame(page, "watchlist"));
   expect(moved).not.toEqual(original);
-  await expect(page.getByTestId("shell-banner")).toContainText("저장하지 못했습니다");
+  await expect(shellAlert(page)).toHaveText("저장 실패");
   await topbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^고래 체결/ }).click();
   await page.getByRole("button", { name: "고래 체결 닫기", exact: true }).click();
   await expect.poll(() => page.getByRole("button", { name: "고래 체결 닫기", exact: true }).count()).toBe(0);
-  await expect(page.getByTestId("shell-banner")).toContainText("저장하지 못했습니다");
+  await expect(shellAlert(page)).toHaveText("저장 실패");
   scenario.on((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT", (request) => ({ body: scenario.documents.saveLayout(request.postDataJSON()) }));
-  await page.getByTestId("shell-banner").getByRole("button", { name: "다시 시도" }).click();
+  await (await openShellAlert(page)).getByRole("button", { name: "다시 저장" }).click();
   await expect(page.getByRole("contentinfo")).toContainText("저장됨");
   expect(await boxOf(frame(page, "watchlist"))).toEqual(moved);
   expect(windows(scenario).map((window) => window.kind)).toEqual(["chart", "watchlist", "screener"]);
@@ -273,7 +273,7 @@ test("다른 탭의 더 새 저장 순서는 오래된 창 편집을 덮어쓰�
   const stale = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && response.request().method() === "PUT" && response.status() === 409);
   await pickChartPeriod(page, "월");
   expect(await (await stale).json()).toMatchObject({ error: { code: "stale_revision" } });
-  await expect(page.getByTestId("shell-banner")).toContainText("저장하지 못했습니다");
+  await expect(shellAlert(page)).toHaveText("저장 실패");
   expect(charts(scenario)[0]?.period).toBe("W");
   await expect(cell(page)).toHaveAttribute("aria-label", / 월$/);
   await expect.poll(() => page.evaluate(() => {

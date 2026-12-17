@@ -11,6 +11,7 @@ import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { ChevronIcon, PlusIcon, SearchIcon } from "../../ui/icons";
+import { ShellAlertButton } from "../status/ShellAlertButton";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, startGroup } from "../watch/groupActions";
 
@@ -48,6 +49,7 @@ export function PhoneWatchHeader({
         </span>
       )}
       <span className="flex-1" />
+      <ShellAlertButton variant="phone" />
       <button
         type="button"
         className="phone-watch-add-btn"

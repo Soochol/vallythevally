@@ -616,8 +616,12 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 자리를 받지 못해 처음 받은 값에 머문 관심종목 줄. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(200개)을 넘은 종목, 또는 실시간 경로가 없는 종목이 되풀이 조회 없이 처음 값만 보이고 화면에 "실시간 아님"으로 표시된다. 키 사용자의 멈춘 줄은 직결 자리 한도를 넘긴 종목이면 "실시간 자리 없음", 재접속 중처럼 자리와 무관하면 "실시간 아님"으로 표시한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md)).
+실시간 자리를 받지 못해 처음 받은 값에 머문 종목. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(200개)을 넘은 종목, 키 사용자에게는 직결 자리 한도를 넘긴 종목이다. 관심종목 줄에는 표시하지 않고 상태 줄 칩의 종목 목록에 보인다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md), [ADR 0101](docs/adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
 _Avoid_: 지연, 오래된 값, 폴링
+
+**실시간 멈춤**:
+받던 실시간이 끊겨 15초 넘게 돌아오지 않은 상태. 창은 마지막 값을 지키고 위 막대의 경고 버튼 한 곳에서만 알린다([ADR 0101](docs/adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
+_Avoid_: 끊김, 실시간 아님
 
 **지표 종류**:
 차트에 표시할 값의 흐름을 정하는 방식 하나. 이동평균·RSI 같은 기술지표와 매출액·부채비율 같은 재무지표가 있다.

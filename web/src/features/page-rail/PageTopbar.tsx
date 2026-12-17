@@ -3,6 +3,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { SearchIcon } from "../../ui/icons";
 import { setPageSlot } from "../pages/pageSlot";
+import { ShellAlertButton } from "../status/ShellAlertButton";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
@@ -29,6 +30,7 @@ export function PageTopbar() {
         <TopbarClock />
       </div>
       <div className="page-topbar-end">
+        <ShellAlertButton variant="desktop" />
         <AccountMenuButton />
       </div>
     </header>

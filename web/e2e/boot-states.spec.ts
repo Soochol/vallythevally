@@ -1,6 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import type { ConnectionStatus } from "../src/api/generated/ConnectionStatus";
-import { DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
+import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 
 const TOPBAR = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const RAIL = (page: Page) => page.getByRole("navigation", { name: "페이지 메뉴" });
@@ -8,13 +7,17 @@ const STATUS_BAR = (page: Page) => page.getByRole("contentinfo");
 const SKELETON = (page: Page) => page.locator("[data-shell-skeleton]");
 const RESTORING_STATUS = "마지막 화면을 불러오는 중…";
 
-function failRenderOnce(scenario: Scenario) {
-  scenario.live.status(null as unknown as ConnectionStatus);
+async function failRenderUntilRecovered(page: Page) {
+  await page.addInitScript(() => {
+    const nativeContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+      if (sessionStorage.getItem("render-recovered") === null && document.querySelector(".desktop-topbar")) throw new Error("시험용 그리기 실패");
+      return Reflect.apply(nativeContext, this, args);
+    } as typeof nativeContext;
+  });
 }
 
-function recoverRender(scenario: Scenario) {
-  scenario.live.status({ realtime: "live", since: Math.floor(scenario.now / 1000), backfilling: false });
-}
+const recoverRender = (page: Page) => page.evaluate(() => sessionStorage.setItem("render-recovered", "true"));
 
 async function rectOf(target: Locator) {
   const box = await target.boundingBox();
@@ -62,15 +65,15 @@ test("응답이 바로 오면 불러오는 중 글자가 한 번도 보이지 �
   expect(await page.evaluate(() => (window as unknown as { restoringProbe: { skeleton: boolean; label: boolean } }).restoringProbe)).toEqual({ skeleton: true, label: false });
 });
 
-test("그리다 예외가 나면 오류 화면이 보이고 다시 불러오기가 페이지를 다시 연다", async ({ page, scenario }) => {
-  failRenderOnce(scenario);
+test("그리다 예외가 나면 오류 화면이 보이고 다시 불러오기가 페이지를 다시 연다", async ({ page }) => {
+  await failRenderUntilRecovered(page);
   await page.goto("/");
   const screen = page.getByRole("alert").filter({ hasText: "화면을 그리다 문제가 생겼습니다" });
   await expect(screen).toBeVisible();
   await expect(screen.getByRole("button", { name: "기본 화면으로 열기", exact: true })).toBeVisible();
   await expect(screen.getByRole("button", { name: "오류 내용 복사", exact: true })).toBeVisible();
   await expect(TOPBAR(page)).toHaveCount(0);
-  recoverRender(scenario);
+  await recoverRender(page);
   const loaded = page.waitForEvent("load");
   await screen.getByRole("button", { name: "다시 불러오기", exact: true }).click();
   await loaded;
@@ -80,11 +83,11 @@ test("그리다 예외가 나면 오류 화면이 보이고 다시 불러오기�
 
 test("기본 화면으로 열기는 마지막 레이아웃을 건너뛰고 저장된 문서를 건드리지 않는다", async ({ page, scenario }) => {
   const stored = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  failRenderOnce(scenario);
+  await failRenderUntilRecovered(page);
   await page.goto("/");
   const screen = page.getByRole("alert").filter({ hasText: "화면을 그리다 문제가 생겼습니다" });
   await expect(screen).toBeVisible();
-  recoverRender(scenario);
+  await recoverRender(page);
   const requestsBefore = scenario.requests.length;
   const loaded = page.waitForEvent("load");
   await screen.getByRole("button", { name: "기본 화면으로 열기", exact: true }).click();

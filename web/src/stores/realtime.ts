@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import type { Connection } from "../api/connection";
-import { MarketSocket, sameOriginWsUrl } from "../feed/marketSocket";
+import { MarketSocket, sameOriginWsUrl, type SubEvent } from "../feed/marketSocket";
 import { fetchQuotePages } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
 import { serverMarketClosedNow } from "./marketClosed";
 import { readFeedHubUrl } from "../feed/config";
-import { browserFeedLossDeps, type FeedLossDeps } from "../feed/lossGate";
+import { browserFeedLossDeps, type FeedLossDeps, type ScreenFeedEvent } from "../feed/lossGate";
 import { readDirectEnabled } from "../feed/direct/config";
 import { serverPastBars, shareMainLoadsWithSeeds } from "../feed/direct/pastBars";
 import { directBarRoute, directFeedRoute, directQuoteSource, hubBarsOrPolling } from "../feed/router";
@@ -17,6 +17,7 @@ import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
 import type { AccountStatus } from "../api/accountTypes";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
+import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { HubEvent, HubLinkState, StreamRef } from "../feed/protocol";
 import type { HubFeed, SubscribableHub } from "../feed/client";
@@ -32,6 +33,7 @@ import { directFeedLive, useKeyPresenceStore } from "./keyPresence";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { OpeningExpectedBook } from "./openingExpected";
 import { QuoteBook } from "./quoteBook";
+import { stopCauseAfter, useRealtimeStopsStore } from "./realtimeStops";
 import { useUiStore } from "./ui";
 import { ExpectedHistoryStore } from "./expectedHistory";
 import { ViBook } from "./viBook";
@@ -48,7 +50,12 @@ const feedLossDeps: FeedLossDeps = {
   },
 };
 
-export const marketSocket = new MarketSocket({ feedLoss: feedLossDeps, url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onCollectorDaemon: receiveCollectorDaemon });
+function reportStreamEvent(sub: string, symbol: SymbolCode, event: ScreenFeedEvent | SubEvent | null): void {
+  const { streams, reportStream } = useRealtimeStopsStore.getState();
+  reportStream(sub, symbol, event === null ? null : stopCauseAfter(event, streams.get(sub)?.cause ?? null));
+}
+
+export const marketSocket = new MarketSocket({ feedLoss: feedLossDeps, onStreamEvent: reportStreamEvent, url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onCollectorDaemon: receiveCollectorDaemon });
 
 const feedHubUrl = readFeedHubUrl();
 const hubFeed = feedHubUrl ? startHubFeed(feedHubUrl) : null;
@@ -223,6 +230,9 @@ export const expectedHistoryStore = new ExpectedHistoryStore(marketSocket, viBoo
 export const whaleBook = new WhaleBook(marketSocket);
 
 quoteBook.setVenue(useUiStore.getState().prefs.venue);
+marketSocket.onQuotes((event) => {
+  if (event.type !== "quotes") useRealtimeStopsStore.getState().reportLimitedQuotes(event.type === "watch_limited" ? event.symbols : []);
+});
 useUiStore.subscribe((state) => quoteBook.setVenue(state.prefs.venue));
 
 export const useRealtimeStore = create<{ connection: Connection }>()(() => ({ connection: { socket: "connecting" } }));

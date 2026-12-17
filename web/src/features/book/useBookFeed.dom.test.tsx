@@ -334,7 +334,6 @@ test("useBookFeed는 connection_limit 끊김 뒤 sub_error를 받으면 downReas
     await flushFrame();
   });
   expect(latest.connected).toBe(false);
-  expect(latest.downReason).toBe("connection_limit");
 
   await act(async () => {
     deliver!({ type: "sub_error", sub: subId, code: "realtime_limit" });
@@ -342,7 +341,6 @@ test("useBookFeed는 connection_limit 끊김 뒤 sub_error를 받으면 downReas
   });
   expect(latest.rejected).toBe("realtime_limit");
   expect(latest.connected).toBe(true);
-  expect(latest.downReason).toBeNull();
 
   unmount();
   marketSocket.routeFeeds(null);
@@ -515,6 +513,60 @@ test("숨긴 창을 다음 날 다시 열었을 때 첫 호가 프레임의 빈 
   expect(latest.book.view.bids.map((l) => l.price)).not.toContain(69_500);
 
   pendingResume.resolve(jsonResponse(makeSnapshot(70_000, 0, 0, true)));
+  unmount();
+  client.clear();
+});
+
+test("끊긴 동안 호가를 1초마다 이어받고, 3초 넘게 못 받으면 받지 못함을 알리며 화면은 비우지 않는다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const socket = installMockWebSocket(marketSocket);
+  let price = 70_000;
+  let failing = false;
+  let calls = 0;
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) {
+      calls += 1;
+      return failing ? jsonResponse({ error: { code: "internal", message: "실패" } }, 500) : jsonResponse(makeSnapshot(price, 145, 245));
+    }
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+  let latest!: BookFeed;
+  function Probe() {
+    latest = useBookFeed(CODE, "combined", null, true, { pollWhileCut: true });
+    return null;
+  }
+  const firstBid = () => (latest.book.phase === "empty" ? null : latest.book.view.bids[0]!.price);
+  const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  const { client, unmount } = mountWithQuery(<Probe />);
+  await waitFor(() => expect(firstBid()).not.toBeNull());
+  const opening = firstBid()!;
+  await pass(3_000);
+  expect(calls).toBe(1);
+
+  const sub = socket.subsOf("book", CODE).at(-1)!;
+  price = 71_000;
+  await act(async () => socket.emit({ type: "feed_link", sub, live: false, at: 1 }));
+  await pass(2_500);
+  expect(calls).toBeGreaterThanOrEqual(2);
+  expect(firstBid()).toBe(opening + 1_000);
+  expect(latest.receiving).toBe(true);
+
+  failing = true;
+  await pass(5_000);
+  expect(latest.receiving).toBe(false);
+  expect(firstBid()).toBe(opening + 1_000);
+
+  failing = false;
+  await pass(1_500);
+  expect(latest.receiving).toBe(true);
+
+  await act(async () => socket.emit({ type: "feed_subscribed", sub, kind: "book" }));
+  await pass(500);
+  const settled = calls;
+  await pass(3_000);
+  expect(calls).toBe(settled);
+
   unmount();
   client.clear();
 });

@@ -89,8 +89,6 @@ export interface ChartTimeTravelHost {
   readonly financialHoverTime: () => number | null;
   readonly setFinancialHoverTime: (t: number | null) => void;
   readonly setRealtimeSeen: (seen: boolean) => void;
-  readonly realtimeLive: () => boolean;
-  readonly clearStalledAt: () => void;
   readonly regularFilterActive: () => boolean;
   readonly deriveHistory: (raw: History) => History;
   readonly setBars: (bars: Bar[], owned?: boolean) => void;
@@ -910,7 +908,6 @@ export class ChartTimeTravel {
       this.host.setHoverIndex(null);
       this.host.setFinancialHoverTime(null);
       this.host.setRealtimeSeen(false);
-      if (this.host.realtimeLive()) this.host.clearStalledAt();
       const rawBars = displayBars(raw);
       if (rawBars.length > 0) {
         const cutoff = cutoffAt(rawBars, pendingDayCutoff);
@@ -940,7 +937,6 @@ export class ChartTimeTravel {
     this.host.setHoverIndex(null);
     this.host.setFinancialHoverTime(null);
     this.host.setRealtimeSeen(false);
-    if (this.host.realtimeLive()) this.host.clearStalledAt();
     const bars = copyDisplayBars(h);
     const applyBars = (): void => {
       this.host.setBars(bars, true);
@@ -1018,7 +1014,6 @@ export class ChartTimeTravel {
     this.host.setHoverIndex(null);
     this.host.setFinancialHoverTime(null);
     this.host.setRealtimeSeen(false);
-    this.host.clearStalledAt();
     this.host.syncMicroFeeds();
     const bars = copyDisplayBars(h);
     this.host.viewport().silently(() => {

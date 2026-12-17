@@ -169,7 +169,7 @@ function suite(withGateway: boolean): void {
       marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
       await openMarket(page, true);
       const chip = page.getByTestId("direct-ip-chip");
-      await expect(chip).toHaveText("이 PC에서는 직접 연결할 수 없습니다");
+      await expect(chip).toHaveText("실시간 멈춤");
       await chip.click();
       const card = page.getByTestId("direct-ip-card");
       const detail = page.getByRole("dialog", { name: "시스템 설정", exact: true });

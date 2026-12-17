@@ -58,7 +58,7 @@ function mountTape() {
       await flushFrame();
     });
   };
-  return { reconnect, send, gaps, tape: () => tape, unmount: view.unmount };
+  return { reconnect, send, gaps, unmount: view.unmount };
 }
 
 const second = (clock: string) => clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
@@ -92,23 +92,20 @@ describe("개장에 걸친 끊김", () => {
 });
 
 describe("장 밖 주기적 재접속", () => {
-  test("체결 기록에 끊김 줄을 쌓지 않고 끊김을 보이지 않는다", async () => {
+  test("체결 기록에 끊김 줄을 쌓지 않는다", async () => {
     vi.setSystemTime(kst("21:15:03"));
     const r = mountTape();
     for (const clock of ["21:15:03", "21:17:12", "21:19:50", "21:21:57"]) await r.reconnect(clock);
     expect(r.gaps()).toEqual([]);
-    expect(r.tape().connected).toBe(true);
-    expect(r.tape().downSince).toBeNull();
     r.unmount();
   });
 
-  test("장중의 같은 순서는 끊김 줄과 끊김 상태를 남긴다", async () => {
+  test("장중의 같은 순서는 끊김 줄을 남긴다", async () => {
     vi.setSystemTime(kst("10:15:03"));
     const r = mountTape();
     for (const clock of ["10:15:03", "10:17:12"]) await r.reconnect(clock);
     expect(r.gaps()).toHaveLength(3);
     expect(r.gaps()[0]).toMatchObject({ toSecond: null });
-    expect(r.tape().connected).toBe(false);
     r.unmount();
   });
 });

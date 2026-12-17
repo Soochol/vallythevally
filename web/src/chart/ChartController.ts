@@ -11,6 +11,7 @@ import { invalidateAxisMeasureCache } from "./axisFormat";
 import { AxisSizer } from "./axisSizer";
 import { SavedMode } from "./savedMode";
 import { useOutageStore } from "../api/outage/outageStore";
+import { isPublicMode } from "../api/serverMode";
 import { type BarsQuery, fetchBarsPage, fetchJumpPage } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { FinancialsPage } from "../api/generated/FinancialsPage";
@@ -21,9 +22,9 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import { formatPrice } from "../lib/format";
-import type { Connection } from "../api/connection";
 import { isIndexCode, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { venueLabel } from "../lib/venue";
+import { type ShownRejection, shownRejection } from "../feed/shownRejection";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import type { JumpAnchor, JumpOutcome } from "./barJump";
@@ -83,9 +84,8 @@ const USER_MOVE_STARTS = ["mousedown", "touchstart"] as const;
 const USER_MOVE_ENDS = ["mouseup", "touchend", "touchcancel"] as const;
 const STATUS_INTERVAL_MS = 250;
 
-const SUB_ERROR_TEXT: Record<SubErrorCode, string> = {
+const SUB_ERROR_TEXT: Record<ShownRejection, string> = {
   realtime_limit: "실시간 한도 초과: 조회 값만 보입니다",
-  kiwoom_unavailable: "시세를 잠시 받지 못합니다: 잠시 뒤 다시 시도합니다",
   unknown_symbol: "실시간 시세가 없는 종목: 조회 값만 보입니다",
   bad_request: "실시간 구독 실패: 조회 값만 보입니다",
 };
@@ -147,9 +147,6 @@ export class ChartController {
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
   private lastStatusAt = 0;
   private realtimeSeen = false;
-  private realtimeLive = false;
-  private lastRealtimeAt: UnixSeconds | null = null;
-  private stalledAt: UnixSeconds | null = null;
   private lastSubError: SubErrorCode | null = null;
   private readonly unwatch: () => void;
   private readonly detachWheelZoomGuard: () => void;
@@ -188,7 +185,6 @@ export class ChartController {
       hoverIndex: () => this.hoverIndex,
       financialHoverTime: () => this.financialHoverTime,
       realtimeSeen: () => this.realtimeSeen,
-      stalledAt: () => this.stalledAt,
       disposed: () => this.disposed,
       drawFrame: (time) => this.drawFrame(time),
       notifyDrawingTargets: () => this.notifyDrawingTargets(),
@@ -229,8 +225,6 @@ export class ChartController {
       financialHoverTime: () => this.financialHoverTime,
       setFinancialHoverTime: (t) => { this.financialHoverTime = t; },
       setRealtimeSeen: (seen) => { this.realtimeSeen = seen; },
-      realtimeLive: () => this.realtimeLive,
-      clearStalledAt: () => { this.stalledAt = null; },
       regularFilterActive: () => this.regularFilterActive(),
       deriveHistory: (raw) => this.deriveHistory(raw),
       setBars: (bars, owned) => this.setBars(bars, owned),
@@ -492,7 +486,7 @@ export class ChartController {
       deps.socket,
     );
     this.fineBars = new FineBars(deps.fetchPage ?? fetchBarsPage, deps.socket);
-    this.unwatch = deps.socket?.watch((c) => this.onConnection(c)) ?? (() => {});
+    this.unwatch = deps.socket?.watch(() => this.onConnection()) ?? (() => {});
 
     this.chart.subscribeCrosshairMove((p) => {
       const n = this.bars.length;
@@ -644,11 +638,8 @@ export class ChartController {
   }
 
   private syncSubErrorNotice(): void {
-    if (this.lastSubError === null || (this.lastSubError === "realtime_limit" && this.view?.regularClosed === true)) {
-      this.legend.setNotice(null);
-      return;
-    }
-    this.legend.setNotice(SUB_ERROR_TEXT[this.lastSubError]);
+    const rejection = shownRejection(this.lastSubError, { publicMode: isPublicMode(), feedClosed: this.view?.regularClosed === true });
+    this.legend.setNotice(rejection === null ? null : SUB_ERROR_TEXT[rejection]);
   }
 
   subscribePointedBar(listener: PointedBarListener): () => void {
@@ -782,7 +773,7 @@ export class ChartController {
       period: PERIOD_LABEL[view.period],
       takenAt,
       legend: bar
-        ? legendParts({ bar, prev: this.bars[n - 2] ?? null, isCurrent: false, stalledAt: this.stalledAt, isIndex: isIndexCode(view.symbol), period: view.period })
+        ? legendParts({ bar, prev: this.bars[n - 2] ?? null, isCurrent: false, isIndex: isIndexCode(view.symbol), period: view.period })
         : null,
       indicators: this.indicators
         .rows(bar?.t ?? null)
@@ -1116,13 +1107,10 @@ export class ChartController {
     useOutageStore.getState().noteServed();
     if (this.timeTravel.isCutoffBlockingRealtime()) {
       this.realtimeSeen = true;
-      this.lastRealtimeAt = nowSeconds();
-      if (this.realtimeLive) this.stalledAt = null;
       return;
     }
     if (this.regularFilterActive() && !isRegularHours(bar.t)) {
       this.realtimeSeen = true;
-      this.lastRealtimeAt = nowSeconds();
       return;
     }
     const h = this.deriveHistory(raw);
@@ -1130,11 +1118,8 @@ export class ChartController {
     const prevLen = prev.length;
     const prevLastT = prev[prevLen - 1]?.t;
     const prevRealtimeSeen = this.realtimeSeen;
-    const prevStalledAt = this.stalledAt;
     this.history = h;
     this.realtimeSeen = true;
-    this.lastRealtimeAt = nowSeconds();
-    if (this.realtimeLive) this.stalledAt = null;
     const tail = prevLen > 0 && isHistoryTailChange(prev, h, bar);
     if (tail) {
       const nextLen = displayLength(h);
@@ -1153,7 +1138,7 @@ export class ChartController {
       });
     }
     this.indicators.advance(h, bar, kind);
-    if (tail && prevRealtimeSeen === this.realtimeSeen && prevStalledAt === this.stalledAt) {
+    if (tail && prevRealtimeSeen === this.realtimeSeen) {
       this.legendScheduler.requestTailLegendSources(this.bars.length - 1);
     } else {
       this.legendScheduler.requestLegendSources("base", "indicators", "compare");
@@ -1162,12 +1147,7 @@ export class ChartController {
     if (!tail && prevLen === 0 && this.bars.length > 0) this.notifyViewport();
   }
 
-  private onConnection(c: Connection): void {
-    const previousStalledAt = this.stalledAt;
-    const live = c.socket === "open" && c.status.realtime === "live";
-    if (this.realtimeLive && !live && this.stalledAt === null) this.stalledAt = this.lastRealtimeAt ?? nowSeconds();
-    this.realtimeLive = live;
-    if (previousStalledAt !== this.stalledAt) this.legendScheduler.requestLegendSources("base");
+  private onConnection(): void {
     this.legendScheduler.scheduleFrame();
   }
 

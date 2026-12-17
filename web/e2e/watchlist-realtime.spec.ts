@@ -38,7 +38,7 @@ test("실시간 시세와 봉 응답은 관심종목 줄과 차트를 바꾸고 
   expect(requests).toHaveLength(1);
 });
 
-test("제한된 관심종목은 실시간 아님을 표시하고 제한 해제 뒤 추가 조회 없이 회복한다", async ({ page, scenario }) => {
+test("제한된 관심종목도 배지 없이 마지막 값을 두고 제한 해제 뒤 추가 조회를 하지 않는다", async ({ page, scenario }) => {
   const synthetic = Array.from({ length: 199 }, (_, i) => String(950_000 + i * 10));
   putWatchlist(scenario, [synthetic[0]!, "005930", ...synthetic.slice(1)]);
   for (const code of synthetic) scenario.reply(`/api/symbols/${code}`, { body: { code, name: `합성${code}`, kind: "common", market: "kospi", nxtEnabled: false } });
@@ -48,13 +48,13 @@ test("제한된 관심종목은 실시간 아님을 표시하고 제한 해제 �
   const button = row(page, "005930").locator("[data-main]");
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   scenario.live.emit({ type: "watch_limited", symbols: ["005930"] });
-  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96% 실시간 아님");
-  await expect(row(page, "005930")).toContainText("실시간 아님");
+  scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...quote(), symbol: synthetic[1]!, price: 12_340 }] });
+  await expect(row(page, synthetic[1]!)).toContainText("12,340");
+  await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await row(page, synthetic[0]!).click({ button: "right" });
   await page.getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
   scenario.live.emit({ type: "watch_limited", symbols: [] });
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
-  await expect(row(page, "005930")).not.toContainText("실시간 아님");
   expect(requests.filter((url) => url.includes("005930"))).toHaveLength(1);
 });
 

@@ -14,7 +14,8 @@ import { BrokersWindow } from "../brokers/BrokersWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { CODE, setupOrderEnv } from "../order/orderTestHarness";
 import { TradesWindow } from "../trades/TradesWindow";
-import { feedDownText, feedRejectionText, resolveFeedStatus } from "./feedStatus";
+import { shownRejection } from "../../feed/shownRejection";
+import { feedRejectionText } from "./feedStatus";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -28,45 +29,23 @@ resetDomAfterEach();
 test("feedRejectionText는 호가·체결·프로그램 대상어에 맞는 조사로 거절 문장을 만든다", () => {
   expect(feedRejectionText("realtime_limit")).toBe("실시간 자리가 부족해 호가가 갱신되지 않습니다");
   expect(feedRejectionText("realtime_limit", "체결")).toBe("실시간 자리가 부족해 체결이 갱신되지 않습니다");
-  expect(feedRejectionText("kiwoom_unavailable", "프로그램")).toBe("시세에 연결되지 않아 프로그램이 갱신되지 않습니다");
   expect(feedRejectionText("bad_request", "호가")).toBe("호가를 구독하지 못했습니다");
   expect(feedRejectionText("bad_request", "체결")).toBe("체결을 구독하지 못했습니다");
   expect(feedRejectionText("bad_request", "프로그램")).toBe("프로그램을 구독하지 못했습니다");
   expect(feedRejectionText("unknown_symbol", "체결")).toBe("알 수 없는 종목입니다");
 });
 
-test("feedDownText는 connection_limit 사유일 때 동시 연결 상한 초과 안내를 반환한다", () => {
-  expect(feedDownText(null)).toBe("실시간 끊김 · 다시 잇는 중");
-  expect(feedDownText(null, null)).toBe("실시간 끊김 · 다시 잇는 중");
-  expect(feedDownText(Date.parse("2026-11-09T10:00:05+09:00"))).toBe("실시간 끊김 · 10:00:05부터 · 다시 잇는 중");
-  expect(feedDownText(null, "connection_limit")).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
-  expect(feedDownText(Date.parse("2026-11-09T10:00:05+09:00"), "connection_limit")).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
+test("창은 연결 끊김을 거절로 보이지 않고, 자리 부족은 로컬 서버의 거래 중인 종목에서만 보인다", () => {
+  const localOpen = { publicMode: false, feedClosed: false };
+  expect(shownRejection("kiwoom_unavailable", localOpen)).toBeNull();
+  expect(shownRejection("realtime_limit", localOpen)).toBe("realtime_limit");
+  expect(shownRejection("realtime_limit", { publicMode: true, feedClosed: false })).toBeNull();
+  expect(shownRejection("realtime_limit", { publicMode: false, feedClosed: true })).toBeNull();
+  expect(shownRejection("unknown_symbol", { publicMode: true, feedClosed: true })).toBe("unknown_symbol");
+  expect(shownRejection(null, localOpen)).toBeNull();
 });
 
-test("resolveFeedStatus는 정규장 마감 종목에서 realtime_limit과 일반 끊김만 숨기고 다른 오류는 유지한다", () => {
-  expect(resolveFeedStatus({ connected: false, rejected: "realtime_limit", downSince: 1000, downReason: null }, true)).toEqual({
-    connected: true,
-    rejected: null,
-    downSince: null,
-    downReason: null,
-  });
-  expect(resolveFeedStatus({ connected: false, rejected: "unknown_symbol", downSince: 1000, downReason: null }, true)).toEqual({
-    connected: true,
-    rejected: "unknown_symbol",
-    downSince: null,
-    downReason: null,
-  });
-  expect(resolveFeedStatus({ connected: false, rejected: null, downSince: 1000, downReason: "connection_limit" }, true)).toEqual({
-    connected: false,
-    rejected: null,
-    downSince: 1000,
-    downReason: "connection_limit",
-  });
-  const live = { connected: false, rejected: "realtime_limit" as const, downSince: 1000, downReason: null };
-  expect(resolveFeedStatus(live, false)).toBe(live);
-});
-
-test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김·구독 거절을 같은 구조로 보이고 구분선 설정을 공유한다", async () => {
+test("10호가창과 호가주문창은 끊겨도 화면을 그대로 두고 구독 거절만 하단에 같은 구조로 보이며 구분선 설정을 공유한다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
   const env = setupOrderEnv();
@@ -97,14 +76,12 @@ test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김�
     }
   });
 
-  const bookDown = await within(book).findByTestId("feed-down");
-  const orderDown = await within(order).findByTestId("feed-down");
-  expect(within(book).getByTestId("book-status-slot").contains(bookDown)).toBe(true);
-  expect(within(order).getByTestId("order-status-slot").contains(orderDown)).toBe(true);
-  expect(bookDown.getAttribute("data-tone")).toBe("warn");
-  expect(orderDown.getAttribute("data-tone")).toBe("warn");
-  expect(bookDown.textContent).toContain("실시간 끊김");
-  expect(orderDown.textContent).toContain("실시간 끊김");
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  for (const win of [book, order]) {
+    expect(within(win).getByTestId("price-ladder")).toBeTruthy();
+    expect(win.querySelector("[data-stale]")).toBeNull();
+    expect(within(win).queryByText(/끊김|다시 잇는 중/)).toBeNull();
+  }
 
   await act(async () => {
     for (const sub of env.socket.subsOf("book", CODE)) {
@@ -144,7 +121,7 @@ test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김�
   unmount();
 });
 
-test("10호가창·호가주문창·체결창·거래원창은 connection_limit 사유를 표시하고 일반 끊김 전환·복구 시 갱신한다", async () => {
+test("10호가창·호가주문창·체결창·거래원창은 끊긴 이유와 관계없이 끊김 문구를 보이지 않는다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
   setupOrderEnv();
@@ -197,54 +174,10 @@ test("10호가창·호가주문창·체결창·거래원창은 connection_limit 
   const order = screen.getByTestId("order-window");
   const trades = screen.getByTestId("trades-window");
   const brokers = screen.getByTestId("brokers-window");
+  await act(async () => vi.advanceTimersByTimeAsync(100));
   for (const win of [book, order, trades, brokers]) {
-    const down = await within(win).findByTestId("feed-down");
-    expect(down.getAttribute("data-tone")).toBe("warn");
-    expect(down.textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
-  }
-  expect(within(brokers).getAllByText("동시 연결 상한 초과 · 60초마다 다시 시도")).toHaveLength(1);
-
-  await act(async () => {
-    for (const [sub, entry] of subscribers) {
-      entry.deliver({ type: "feed_link", sub, live: false, at: 2 });
-    }
-  });
-  for (const win of [book, order, trades]) {
-    await waitFor(() => expect(within(win).getByTestId("feed-down").textContent).toContain("실시간 끊김"));
-  }
-  await waitFor(() => expect(within(brokers).queryByTestId("feed-down")).toBeNull());
-
-  await act(async () => {
-    for (const [sub, entry] of subscribers) {
-      if (entry.kind === "brokers") entry.deliver({ type: "feed_link", sub, live: false, at: 3, reason: "connection_limit" });
-    }
-  });
-  await waitFor(() => expect(within(brokers).getByTestId("feed-down").textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도"));
-
-  await act(async () => {
-    for (const [sub, entry] of subscribers) {
-      if (entry.kind === "brokers") entry.deliver({ type: "sub_error", sub, code: "realtime_limit" });
-    }
-  });
-  await waitFor(() => expect(within(brokers).getByText("거래원을 받지 못했습니다")).toBeTruthy());
-  expect(within(brokers).queryByTestId("feed-down")).toBeNull();
-
-  await act(async () => {
-    for (const [sub, entry] of subscribers) {
-      if (entry.kind === "brokers") entry.deliver({ type: "feed_link", sub, live: false, at: 4, reason: "connection_limit" });
-    }
-  });
-  await waitFor(() => expect(within(brokers).getByText("거래원을 받지 못했습니다")).toBeTruthy());
-  expect(within(brokers).queryByTestId("feed-down")).toBeNull();
-
-  await act(async () => {
-    for (const [sub, entry] of subscribers) {
-      entry.deliver({ type: "feed_subscribed", sub, kind: entry.kind });
-    }
-  });
-
-  for (const win of [book, order, trades, brokers]) {
-    await waitFor(() => expect(within(win).queryByTestId("feed-down")).toBeNull());
+    const marks = within(win).queryAllByText(/끊김|다시 잇는 중|상한 초과/);
+    expect(marks.filter((mark) => mark.closest('[data-testid="trade-gap"]') === null)).toEqual([]);
   }
 
   client.clear();

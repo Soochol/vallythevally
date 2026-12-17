@@ -255,16 +255,14 @@ test("조회 값 제거, 과거 봉 추가, 비교 왼쪽 끝 이동, 멈춤, �
   expect(afterPrepend).toBeGreaterThan(afterLeftShift);
 
   scenario.live.status({ realtime: "reconnecting", since: scenario.now / 1000, backfilling: false });
-  await expect(cell(page).locator("[data-price-row]")).toContainText(/멈춤 \d{2}:\d{2}/);
   await frames(page, 12);
-  const afterStall = await count();
-  expect(afterStall).toBeGreaterThan(afterPrepend);
+  await expect(cell(page).locator("[data-price-row]")).not.toContainText("멈춤");
 
   const settingsDialog = await openChartSettings(page, "봉 · 선");
   await settingsDialog.getByRole("switch", { name: "봉 값 등락률" }).click();
   await frames(page, 12);
   const afterDisplay = await count();
-  expect(afterDisplay).toBeGreaterThan(afterStall);
+  expect(afterDisplay).toBeGreaterThan(afterPrepend);
 
   await settingsDialog.getByRole("button", { name: "패널 닫기", exact: true }).click();
   await chartPeriods(page).getByRole("button", { name: "주", exact: true }).click();

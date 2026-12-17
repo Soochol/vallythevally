@@ -192,7 +192,7 @@ test("포인터를 올리면 이름표가 그 시각 값으로 바뀌고 나가�
   await expect(win(page).locator("[data-hover-time-badge]")).toHaveCount(0);
 });
 
-test("실시간 IDX:001 시세가 들어오면 코스피 이름표가 바뀌고 연결이 끊기면 창 안에 알린다", async ({ page, scenario }) => {
+test("실시간 IDX:001 시세가 들어오면 코스피 이름표가 바뀌고 연결이 끊겨도 창은 마지막 값을 지킨다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   await page.goto("/");
   await openIndexIntradayWindow(page);
@@ -211,10 +211,11 @@ test("실시간 IDX:001 시세가 들어오면 코스피 이름표가 바뀌고 
   };
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [liveQuote] });
   await expect(label(page, "kospi")).toHaveAttribute("data-value", "+1.20%");
-  await expect(win(page)).not.toContainText("실시간 연결이 끊겼습니다");
 
-  scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
-  await expect(win(page)).toContainText("실시간 연결이 끊겼습니다");
+  scenario.live.status({ realtime: "reconnecting", since: Math.floor(scenario.now / 1000), backfilling: false });
+  await expect(page.locator('.status-bar .conn-dot:not([data-tone="green"])').first()).toBeVisible();
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+1.20%");
+  await expect(win(page)).not.toContainText("끊겼습니다");
 });
 
 test("한 지수만 받지 못하면 그 이름표에서 다시 받는다", async ({ page, scenario }) => {

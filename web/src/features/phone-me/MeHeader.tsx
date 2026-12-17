@@ -6,6 +6,7 @@ import { AccountAvatar } from "../account-menu/AccountAvatar";
 import { usePublicQuoteLink } from "../account-menu/publicQuoteLink";
 import { useAccountMenuView } from "../account-menu/useAccountMenuView";
 import { CogIcon, SearchIcon } from "../../ui/icons";
+import { ShellAlertButton } from "../status/ShellAlertButton";
 import { openSystemSettings } from "../system-settings/open";
 import { formatMeHeaderStatus } from "./meModel";
 
@@ -35,6 +36,7 @@ export function MeHeader({ onOpenSearch }: MeHeaderProps) {
         </span>
       </div>
       <div className="phone-shell-header-actions">
+        <ShellAlertButton variant="phone" />
         <button
           type="button"
           className="phone-shell-icon-btn"

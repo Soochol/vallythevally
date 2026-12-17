@@ -239,7 +239,6 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 }
 @container (width < 100px) { .bk .mw-strength-name { display:none; } }
 @container (width < 80px) { .bk .mw-trade-price { display:none; } .bk .mw-tscroll { grid-template-columns:minmax(0, 1fr); } }
-.bk-ladder[data-stale] { opacity:.6; }
 .mw-replay-strip { display:flex; flex:none; align-items:center; gap:var(--win-pad-xs); padding:var(--win-pad-xs) var(--win-pad-x); font-size:var(--fs-row-sub); font-weight:600; }
 .mw-replay-strip[data-kind=past] { background:var(--accent-soft); color:var(--accent); }
 .mw-replay-strip[data-kind=none] { background:var(--warning-soft); color:var(--warning); }

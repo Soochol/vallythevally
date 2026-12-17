@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getJson } from "../../api/http";
 import { serverSecondsNow } from "../../api/outage/upstreamOutage";
-import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -25,8 +24,8 @@ export interface BookFeed {
   readonly previousClose: number | null;
   readonly dayPrices: DayPrices;
   readonly connected: boolean;
-  readonly downReason: FeedCloseReason | null;
   readonly rejected: SubErrorCode | null;
+  readonly receiving: boolean;
   readonly snapshotFailed: boolean;
   readonly retry: () => void;
 }
@@ -39,14 +38,13 @@ interface Live {
   readonly closingDepth: BookView | null;
   readonly afterHours: AfterHoursState | null;
   readonly linkLive: boolean;
-  readonly downReason: FeedCloseReason | null;
   readonly socketOpen: boolean;
   readonly rejected: SubErrorCode | null;
 }
 
-const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, closingDepth: readClosingDepth(code, venue, serverSecondsNow()), afterHours: null, linkLive: true, downReason: null, socketOpen, rejected: null });
+const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, closingDepth: readClosingDepth(code, venue, serverSecondsNow()), afterHours: null, linkLive: true, socketOpen, rejected: null });
 
-const heard = (state: Live): Live => (state.linkLive && state.downReason === null ? state : { ...state, linkLive: true, downReason: null });
+const heard = (state: Live): Live => (state.linkLive ? state : { ...state, linkLive: true });
 
 const sameTarget = (state: Live, code: SymbolCode, venue: Venue) => state.code === code && state.venue === venue;
 
@@ -59,13 +57,29 @@ function alignSession(state: Live, code: SymbolCode, venue: Venue, epoch: number
     book: resumeBook(state.book),
     afterHours: resumeAfterHours(state.afterHours),
     linkLive: true,
-    downReason: null,
     rejected: null,
   };
 }
 
+export const BOOK_POLL_MS = 1_000;
+export const BOOK_SILENCE_LIMIT_MS = 3_000;
+
+const isCut = (state: Live): boolean => !state.socketOpen || !state.linkLive || state.rejected === "realtime_limit" || state.rejected === "kiwoom_unavailable";
+
+function useBookReceiving(polling: boolean, polledAt: number): boolean {
+  const [silent, setSilent] = useState(false);
+  useEffect(() => {
+    setSilent(false);
+    if (!polling) return;
+    const timer = setTimeout(() => setSilent(true), BOOK_SILENCE_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [polling, polledAt]);
+  return !polling || !silent;
+}
+
 export interface BookFeedOptions {
   readonly summary?: boolean;
+  readonly pollWhileCut?: boolean;
 }
 
 export function useBookFeed(
@@ -99,14 +113,13 @@ export function useBookFeed(
         return book === linked.book ? linked : { ...linked, book, closingDepth: keepClosingDepth(linked.closingDepth, book) };
       });
       else if (m.type === "feed_after_hours") update((state) => ({ ...state, afterHours: acceptAfterHoursLive(m.totals) }));
-      else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.downReason === null && state.rejected === null ? state : { ...state, linkLive: true, downReason: null, rejected: null }));
+      else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.rejected === null ? state : { ...state, linkLive: true, rejected: null }));
       else if (m.type === "feed_link") update((state) => {
         const linkLive = m.link !== "lost";
-        const downReason = linkLive ? null : (m.reason ?? null);
-        return state.linkLive === linkLive && state.downReason === downReason ? state : { ...state, linkLive, downReason };
+        return state.linkLive === linkLive ? state : { ...state, linkLive };
       });
-      else if (m.type === "sub_error") update((state) => (state.rejected === m.code && state.linkLive && state.downReason === null ? state : { ...state, linkLive: true, downReason: null, rejected: m.code }));
-      else if (m.type === "resync") update((state) => (state.downReason === null && state.rejected === null ? state : { ...state, downReason: null, rejected: null }));
+      else if (m.type === "sub_error") update((state) => (state.rejected === m.code && state.linkLive ? state : { ...state, linkLive: true, rejected: m.code }));
+      else if (m.type === "resync") update((state) => (state.rejected === null ? state : { ...state, rejected: null }));
     });
     return () => {
       stopWatch();
@@ -114,6 +127,7 @@ export function useBookFeed(
     };
   }, [code, venue, enabled, resumeEpoch, fold, commit]);
 
+  const polling = enabled && options?.pollWhileCut === true && sameTarget(live, code, venue) && isCut(live);
   const snapshot = useQuery({
     queryKey: ["order-book", code, venue, resumeEpoch],
     queryFn: ({ signal }) => getJson<OrderBook>(`/api/symbols/${encodeURIComponent(code)}/order-book?venue=${venue}`, signal),
@@ -121,14 +135,16 @@ export function useBookFeed(
     staleTime: 0,
     gcTime: 0,
     retry: false,
+    refetchInterval: polling ? BOOK_POLL_MS : false,
   });
+  const receiving = useBookReceiving(polling, snapshot.dataUpdatedAt);
 
   useEffect(() => {
     if (!enabled) return;
     if (snapshot.isError && snapshot.errorUpdatedAt >= snapshot.dataUpdatedAt) {
       commit((state) => {
         const base = alignSession(state, code, venue, resumeEpoch);
-        if (base.book.phase === "live") return base;
+        if (base.book.phase === "live" || isCut(base)) return base;
         const afterHours = base.afterHours?.source === "live" ? base.afterHours : null;
         return base.book.phase === "empty" && base.afterHours === afterHours ? base : { ...base, book: EMPTY_BOOK, afterHours };
       });
@@ -140,7 +156,7 @@ export function useBookFeed(
     const serverReceivedAt = serverSecondsNow();
     commit((state) => {
       const base = alignSession(state, code, venue, resumeEpoch);
-      const book = acceptSnapshot(base.book, data, fetchedAt, serverReceivedAt);
+      const book = acceptSnapshot(isCut(base) ? resumeBook(base.book) : base.book, data, fetchedAt, serverReceivedAt);
       const afterHours = acceptAfterHoursSnapshot(base.afterHours, data, fetchedAt);
       return book === base.book && afterHours === base.afterHours ? base : { ...base, book, closingDepth: keepClosingDepth(base.closingDepth, book), afterHours };
     });
@@ -162,7 +178,6 @@ export function useBookFeed(
   const afterHours = matched ? live.afterHours : null;
   const linkLive = !matched || live.linkLive;
   const connected = live.socketOpen && linkLive;
-  const downReason = linkLive ? null : live.downReason;
   const rejected = matched ? live.rejected : null;
   const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
   const quoted = summary?.price != null && summary.t != null ? { price: summary.price, t: summary.t } : null;
@@ -176,8 +191,8 @@ export function useBookFeed(
     previousClose: summary?.previousClose ?? null,
     dayPrices,
     connected,
-    downReason,
     rejected,
+    receiving,
     snapshotFailed: snapshot.isError && book.phase === "empty",
     retry,
   };

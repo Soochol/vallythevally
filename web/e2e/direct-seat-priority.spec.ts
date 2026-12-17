@@ -187,7 +187,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
     return tabOneExpected.every((code) => active.has(code));
   }).toBe(true);
   expect(hub.connections).toHaveLength(1);
-  await expect(screenerResults(page).getByTestId("not-realtime-badge")).toHaveCount(0);
+  await expect(screenerResults(page)).not.toContainText("실시간 아님");
 
   const heatmapTab = await context.newPage();
   await heatmapTab.setViewportSize({ width: 1440, height: 900 });
@@ -202,7 +202,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
     expect(active.has(code)).toBe(true);
   }
   expect(screenerCodes.filter((code) => active.has(code))).toEqual([]);
-  await expect(screenerRows(page).first().getByTestId("not-realtime-badge")).toHaveCount(0);
+  await expect(screenerRows(page).first()).not.toContainText("실시간 아님");
   const subscribedHeatmap = heatmapCodes.filter((code) => active.has(code));
   const cutHeatmap = heatmapCodes.filter((code) => !active.has(code));
   expect(subscribedHeatmap.length).toBe(200 - tabOneExpected.length);
@@ -411,7 +411,7 @@ test("키 없는 사용자의 스크리너 결과 60개는 끝까지 스크롤�
   expect(activeHubStockSymbols(hub).has(CODE)).toBe(true);
   expect(screenerCodes.filter((code) => activeHubStockSymbols(hub).has(code))).toEqual([]);
   expect(hubStreams(hub).filter((stream) => screenerCodes.some((code) => stream.endsWith(`|${code}`)))).toEqual([]);
-  await expect(screenerResults(page).getByTestId("not-realtime-badge")).toHaveCount(0);
+  await expect(screenerResults(page)).not.toContainText("실시간 아님");
 });
 
 test("키 사용자의 스크리너 결과 60개는 끝까지 스크롤해도 직결 등록과 허브 구독에 하나도 없고 배지도 없다", async ({ page, context, scenario, kiwoom, hub }) => {
@@ -435,5 +435,5 @@ test("키 사용자의 스크리너 결과 60개는 끝까지 스크롤해도 �
   expect(screenerCodes.filter((code) => registeredSymbols(kiwoom).has(code))).toEqual([]);
   expect(screenerCodes.filter((code) => activeHubStockSymbols(hub).has(code))).toEqual([]);
   expect(hubStreams(hub).filter((stream) => screenerCodes.some((code) => stream.endsWith(`|${code}`)))).toEqual([]);
-  await expect(screenerResults(page).getByTestId("not-realtime-badge")).toHaveCount(0);
+  await expect(screenerResults(page)).not.toContainText("실시간 아님");
 });

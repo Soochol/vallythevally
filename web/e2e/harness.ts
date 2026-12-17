@@ -332,3 +332,12 @@ export async function fixedWait(page: Page, ms: number, reason: string): Promise
   test.info().annotations.push({ type: "fixed-wait", description: `${ms}ms ${reason}` });
   await page.waitForTimeout(ms);
 }
+
+export const shellAlert = (page: Page) => page.getByTestId("shell-alert");
+
+export async function openShellAlert(page: Page) {
+  await shellAlert(page).click();
+  const panel = page.getByTestId("shell-alert-panel");
+  await expect(panel).toBeVisible();
+  return panel;
+}

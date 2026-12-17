@@ -4,7 +4,7 @@ import type { OrderConfirmRequest } from "./OrderConfirm";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
 import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
-import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
+import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL, STALE_BOOK_TEXT } from "./statusText";
 
 const NEVER_LOCKED = () => false;
 
@@ -73,6 +73,52 @@ const SAMPLE_ORDER: TradingOpenOrder = {
   venue: "combined",
   credit: false,
 };
+
+describe("호가가 멈춘 동안의 주문", () => {
+  const group = { side: "buy" as const, price: 70_000, quantity: 10, orders: [SAMPLE_ORDER] };
+  const blocked = () => makeContext({ newOrderBlock: STALE_BOOK_TEXT, groups: new Map([["buy:70000", group]]) });
+
+  it("새 주문은 보내지 않고 이유를 알린다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(blocked, sink, NEVER_LOCKED);
+    commands.place("buy", 70_000);
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.setConfirm).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: STALE_BOOK_TEXT });
+  });
+
+  it("정정은 보내지 않는다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(blocked, sink, NEVER_LOCKED);
+    commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 70_100);
+    commands.amendSide("buy", 70_100);
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.amendAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledTimes(2);
+  });
+
+  it("취소는 그대로 보낸다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(blocked, sink, NEVER_LOCKED);
+    commands.cancelOne("ORD-1");
+    commands.cancelGroups([{ side: "buy", price: 70_000 }]);
+    expect(sink.cancelOne).toHaveBeenCalledWith("ORD-1");
+    expect(sink.cancelPrices).toHaveBeenCalledTimes(1);
+    expect(sink.say).not.toHaveBeenCalled();
+  });
+
+  it("확인 창을 연 뒤 호가가 멈추면 확인을 눌러도 보내지 않는다", () => {
+    const { sink, confirms } = makeSink();
+    let ctx = makeContext({ confirmOrders: true });
+    const commands = createOrderCommands(() => ctx, sink, NEVER_LOCKED);
+    commands.place("buy", 70_000);
+    expect(confirms).toHaveLength(1);
+    ctx = { ...ctx, newOrderBlock: STALE_BOOK_TEXT };
+    confirms[0]!.run();
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: STALE_BOOK_TEXT });
+  });
+});
 
 describe("createOrderCommands", () => {
   it("blocks place, modify, all cancels, and all drops at the replay-lock gate with an unlock action", () => {

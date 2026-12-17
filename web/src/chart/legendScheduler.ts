@@ -38,7 +38,6 @@ export interface LegendSchedulerHost {
   readonly hoverIndex: () => number | null;
   readonly financialHoverTime: () => number | null;
   readonly realtimeSeen: () => boolean;
-  readonly stalledAt: () => UnixSeconds | null;
   readonly disposed: () => boolean;
   readonly drawFrame: (time: number) => void;
   readonly notifyDrawingTargets: () => void;
@@ -181,7 +180,6 @@ export class LegendScheduler {
       isCurrent: this.host.history()?.current?.t === bar.t && !this.host.realtimeSeen(),
       isIndex: isIndexCode(view.symbol),
       period: view.period,
-      stalledAt: this.host.stalledAt(),
     };
   }
 
@@ -303,7 +301,6 @@ export class LegendScheduler {
       isCurrent: this.host.history()?.current?.t === bar.t && !this.host.realtimeSeen(),
       isIndex: isIndexCode(view.symbol),
       period: view.period,
-      stalledAt: this.host.stalledAt(),
     }, hoverIndex !== null);
   }
 }

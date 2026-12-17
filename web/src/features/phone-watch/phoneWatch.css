@@ -459,17 +459,6 @@
   font-weight: 500;
 }
 
-.phone-watch-limited-dot {
-  position: absolute;
-  right: var(--s1);
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  transform: translateY(-50%);
-  border-radius: var(--r-round);
-  background: var(--warning);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .phone-watch-surface[data-animated="true"],
   .phone-watch-group-chevron {
