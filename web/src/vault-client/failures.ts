@@ -21,7 +21,7 @@ export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   cell_full: "지금 연결 자리가 없습니다. 잠시 뒤 다시 시도하세요.",
   rejected: "연결을 받지 못했습니다.",
   ip_check_failed: "공인 IP를 확인하지 못했습니다. 잠시 뒤 다시 시도하세요.",
-  storage_failed: "브라우저 금고에서 키를 지우지 못했습니다.",
+  storage_failed: "브라우저 금고 저장소에 접근하지 못했습니다. 저장 공간이나 권한을 확인한 뒤 다시 시도하세요.",
   unsupported: "이 금고에서는 지원하지 않는 동작입니다.",
   unknown_command: "금고가 모르는 명령입니다.",
   ticket: "로그인 상태를 확인하지 못했습니다.",
