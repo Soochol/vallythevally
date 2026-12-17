@@ -318,7 +318,7 @@ function PublicVaultWizard({
       <WizardShell
         kicker="처음 설정 · 증권사 키"
         title={step === "connect" && directSummary.state === "connected" ? `${keyBroker === null ? "증권사" : BROKER_GUIDE[keyBroker].shortName}에 연결했습니다` : stepTitle(step, stepBroker)}
-        subtitle={step === "keys" ? "포털의 앱 관리에서 복사한 값을 그대로 붙여 넣으세요." : undefined}
+        subtitle={step === "keys" ? "포털에서 받은 값을 그대로 붙여 넣으세요." : undefined}
         steps={STEPS}
         current={step}
         facts={facts}

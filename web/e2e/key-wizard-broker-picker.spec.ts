@@ -6,7 +6,7 @@ import { openSystemSettings } from "./system-menu";
 
 const APP_KEY = "SYNTH-APPKEY-picker-e2e";
 const SECRET = "SYNTH-SECRET-picker-e2e";
-const KIWOOM_PORTAL = "https://openapi.kiwoom.com";
+const KIWOOM_PORTAL = "https://openapi.kiwoom.com/mgmt/VOpenApiRegView";
 const KIS_PORTAL = "https://apiportal.koreainvestment.com";
 
 const test = base.extend<{ gateway: SyntheticGateway }>({
@@ -54,8 +54,8 @@ test("증권사를 고르면 그 증권사의 포털 링크와 단계 제목이 
 
   await wizard.getByRole("button", { name: /^키움증권/ }).click();
   await wizard.getByRole("button", { name: "다음" }).click();
-  await expect(wizard.getByRole("heading", { name: "키움 포털에서 키를 받고 IP를 등록합니다" })).toBeVisible();
-  await expect(wizard.getByRole("link", { name: /포털 열기/ })).toHaveAttribute("href", KIWOOM_PORTAL);
+  await expect(wizard.getByRole("heading", { name: "키움 포털에서 계좌를 등록하고 키를 받습니다" })).toBeVisible();
+  await expect(wizard.getByRole("link", { name: "포털 열고 안내 띄우기" })).toHaveAttribute("href", KIWOOM_PORTAL);
   await expect(wizard.getByRole("button", { name: "다음" })).toBeDisabled();
   await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
   await expect(wizard.getByRole("button", { name: "다음" })).toBeEnabled();

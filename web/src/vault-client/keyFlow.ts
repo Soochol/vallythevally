@@ -54,14 +54,14 @@ export const MARK_TEXT: Record<WizardStepMark, string> = {
 
 export const STEP_TITLE: Record<WizardStepId, string> = {
   broker: "증권사를 고릅니다",
-  prepare: "키움 포털에서 키를 받고 IP를 등록합니다",
+  prepare: "키움 포털에서 계좌를 등록하고 키를 받습니다",
   keys: "앱키와 시크릿을 붙여넣습니다",
   connect: "키움에 연결해 계좌를 확인합니다",
   setup: "셋업을 고릅니다",
 };
 
 const PREPARE_TASK = {
-  must_register: "키를 받고 IP를 등록합니다",
+  must_register: "계좌를 등록하고 키를 받습니다",
   unconfirmed: "키를 받고 IP를 확인합니다",
   not_required: "키를 받습니다",
 } as const;

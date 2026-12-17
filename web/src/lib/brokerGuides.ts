@@ -18,7 +18,7 @@ export const BROKER_GUIDE: Record<Broker, BrokerGuide> = {
     shortName: "키움",
     keyLabelPrefix: "키움",
     portalUrl: KIWOOM_PORTAL_URL,
-    keyIssue: "앱키와 시크릿은 키움 Open API 포털의 앱 관리에서 받습니다.",
+    keyIssue: "앱키와 시크릿은 키움 REST API 포털의 계좌 App Key 관리에서 계좌를 등록한 뒤 받습니다.",
     ipSteps: KIWOOM_PORTAL_STEPS,
     accountNote: "키움은 계좌 하나에 앱키 하나입니다. 실시간 종목 자리는 계좌마다 198개이고, 자리를 늘리려면 키움 계좌를 더 만들고 그 계좌의 키를 등록하세요.",
     placementNote: "이 브라우저에서 키움에 직접 연결해 시세를 받고 주문합니다.",

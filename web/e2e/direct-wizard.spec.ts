@@ -103,7 +103,7 @@ test("마법사는 증권사·준비·키 입력·연결 네 단계이고, 로�
   await expect(steps).toHaveText([/^1\. 증권사/, /^2\. 준비/, /^3\. 키 입력/, /^4\. 연결/]);
   await expect(wizard).not.toContainText("계정으로 로그인했습니다");
   await toKeyStep(wizard);
-  await expect(wizard).toContainText("포털의 앱 관리에서 복사한 값을 그대로 붙여 넣으세요.");
+  await expect(wizard).toContainText("포털에서 받은 값을 그대로 붙여 넣으세요.");
   await saveKey(page, APP_KEY);
   await leaveSavedKeyStep(wizard);
   await expect(steps.nth(3)).toHaveAttribute("aria-current", "step");

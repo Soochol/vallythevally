@@ -38,7 +38,7 @@ export function KeyPortalNote({ broker = "kiwoom" }: { broker?: "kiwoom" | "kis"
   if (broker === "kis") return <p className="text-s text-text-2">앱키·시크릿은 한국투자증권 Open API에서 받고, 계좌번호는 그 앱키를 신청한 계좌를 넣습니다</p>;
   return (
     <div className="text-s flex flex-wrap items-center justify-between gap-2 text-text-2">
-      <p className="min-w-0">앱키는 키움 Open API 포털의 앱 관리에서 받습니다</p>
+      <p className="min-w-0">앱키는 키움 REST API 포털의 계좌 App Key 관리에서 받습니다</p>
       <a className="btn btn-sm" href={PORTAL_URL} target="_blank" rel="noopener noreferrer">포털 열기 <ExternalLinkIcon size={14} /></a>
     </div>
   );

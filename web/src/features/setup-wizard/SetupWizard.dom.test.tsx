@@ -58,7 +58,7 @@ test("s.kiwoom이 null이고 s.status가 KIS 스냅샷이면 로딩 화면을 �
   const { client } = renderWithProviders(<SetupWizard />);
   expect(screen.getByText("연결 상태를 불러오는 중입니다")).toBeTruthy();
 
-  await waitFor(() => expect(screen.getByRole("heading", { name: "키움 포털에서 키를 받고 IP를 등록합니다" })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole("heading", { name: "키움 포털에서 계좌를 등록하고 키를 받습니다" })).toBeTruthy());
   client.clear();
 });
 

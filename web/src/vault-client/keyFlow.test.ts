@@ -137,7 +137,7 @@ describe("증권사별 단계 제목과 고르기 단계", () => {
   test("증권사를 고르기 전에는 이름 없는 제목이고 고른 뒤에는 그 증권사 이름을 쓴다", () => {
     expect(stepTitle("prepare", null)).toBe("증권사 포털에서 키를 받고 IP를 등록합니다");
     expect(stepTitle("connect", null)).toBe("증권사에 연결해 계좌를 확인합니다");
-    expect(stepTitle("prepare", "kiwoom")).toBe("키움 포털에서 키를 받고 IP를 등록합니다");
+    expect(stepTitle("prepare", "kiwoom")).toBe("키움 포털에서 계좌를 등록하고 키를 받습니다");
     expect(stepTitle("prepare", "kis")).toBe("한국투자 포털에서 키를 받고 IP를 확인합니다");
     expect(stepTitle("connect", "kis")).toBe("한국투자에 연결해 계좌를 확인합니다");
     expect(stepTitle("keys", "kis")).toBe("앱키와 시크릿을 붙여넣습니다");
