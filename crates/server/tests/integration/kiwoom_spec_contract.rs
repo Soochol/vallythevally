@@ -17,7 +17,7 @@ use server::kiwoom::api::{
     AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart,
     IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorTradeSide, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
     MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
-    ProgramTrendByDay, ProgramTrendByMinute, RankMarket, RegularDailyChart, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
+    ProgramTrendByDay, ProgramTrendByMinute, RankMarket, RegularDailyChart, RegularMinuteChart, RegularMonthlyChart, RegularWeeklyChart, RegularYearlyChart, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
     StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
     TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart, TradingApiId,
 };
@@ -352,15 +352,19 @@ fn market_samples() -> Vec<Sample> {
     let kospi = IndexCode::KOSPI;
     vec![
         sample(DailyChart::new(code, Venue::Combined, today)),
-        sample(RegularDailyChart::new(code, today)),
+        sample(RegularDailyChart::new(code, Venue::Krx, today)),
         sample(WeeklyChart::new(code, Venue::Krx, today)),
+        sample(RegularWeeklyChart::new(code, Venue::Combined, today)),
         sample(MonthlyChart::new(code, Venue::Nxt, today)),
+        sample(RegularMonthlyChart::new(code, Venue::Krx, today)),
         sample(YearlyChart::new(code, Venue::Combined, today)),
+        sample(RegularYearlyChart::new(code, Venue::Combined, today)),
         sample(IndexDailyChart::new(kospi, today)),
         sample(IndexWeeklyChart::new(kospi, today)),
         sample(IndexMonthlyChart::new(kospi, today)),
         sample(IndexYearlyChart::new(kospi, today)),
         sample(MinuteChart::new(code, Venue::Combined, Period::M1, today).unwrap()),
+        sample(RegularMinuteChart::new(code, Venue::Combined, Period::M1, today).unwrap()),
         sample(IndexMinuteChart::new(kospi, Period::M1, today).unwrap()),
         sample(StockList::EXCHANGE),
         sample(StockList::KOSDAQ),
@@ -512,7 +516,11 @@ const OFFICIAL_RULES_ABSENT_FROM_SPEC: &[(u16, &str)] = &[
 ];
 
 const TRS_ABSENT_FROM_SPEC: &[(&str, &str)] = &[
+    ("ka11080", "주식분봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
     ("ka11081", "주식일봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
+    ("ka11082", "주식주봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
+    ("ka11083", "주식월봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
+    ("ka11094", "주식년봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
 ];
 
 fn key(tr: &str, kind: Kind, field: &str) -> String {

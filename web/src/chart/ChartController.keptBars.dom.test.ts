@@ -294,6 +294,9 @@ describe("ChartController 저장 자료", () => {
     for (const listener of listeners) listener({ type: "bar", sub: "sub-1", seq: 1, bar: bar(minute + 120, 99_000) });
     await settle();
     controller.apply({ ...view, settings: { ...view.settings, regularHoursOnly: !view.settings.regularHoursOnly } });
+    expect(fetches).toHaveLength(1);
+    expect(fetches[0]!.q.regularHours).toBe(true);
+    fetches.shift()!.resolve(saved);
     await settle();
     expect(statuses.at(-1)).toMatchObject({ kind: "ready", latest: { t: minute + 60, c: 70_000 } });
     controller.dispose();

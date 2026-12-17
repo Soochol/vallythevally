@@ -8,7 +8,8 @@ use super::wire;
 pub use kiwoom_core::api_id::{ApiId, Endpoint, TradingApiId};
 pub use kiwoom_core::market::MarketRequest;
 pub use kiwoom_core::market::bars::{
-    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MinuteChart, MonthlyChart, RegularDailyChart, WeeklyChart, YearlyChart,
+    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MinuteChart, MonthlyChart, RegularDailyChart, RegularMinuteChart, RegularMonthlyChart,
+    RegularWeeklyChart, RegularYearlyChart, WeeklyChart, YearlyChart, uses_regular_chart_tr,
 };
 pub use kiwoom_core::market::intraday::{StockOrderBook, StockProgramTrades, StockTrades};
 pub use kiwoom_core::market::investors::{StockForeignHoldings, StockInvestorDays};

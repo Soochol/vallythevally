@@ -170,6 +170,9 @@ describe("ChartController 과거 채우기", () => {
     await flush();
     expect(h.normal).toHaveLength(0);
     h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    expect(h.normal.map((r) => ({ before: r.q.before, regularHours: r.q.regularHours }))).toEqual([{ before: undefined, regularHours: true }]);
+    h.normal.shift()!.resolve(pageOf("1m", minutes(20), 1));
+    await flush();
     await flush();
     expect(h.normal.map((r) => r.q.before)).toEqual([1]);
     h.controller.dispose();

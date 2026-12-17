@@ -5,8 +5,9 @@ use domain::{Feed, KstDate, Period, SeriesKey, StockCode, Venue};
 use futures::future::BoxFuture;
 
 use super::api::{
-    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MarketRequest, MinuteChart, MonthlyChart, RegularDailyChart, StockBasicInfo, StockList, StockOrderBook,
-    StockProgramTrades, StockQuotes, StockTrades, WeeklyChart, YearlyChart,
+    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MarketRequest, MinuteChart, MonthlyChart, RegularDailyChart, RegularMinuteChart,
+    RegularMonthlyChart, RegularWeeklyChart, RegularYearlyChart, StockBasicInfo, StockList, StockOrderBook, StockProgramTrades, StockQuotes, StockTrades, WeeklyChart, YearlyChart,
+    uses_regular_chart_tr,
 };
 use super::rest::{Access, ContKey, KiwoomError, KiwoomRest};
 use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes, parse_regular_close};
@@ -192,7 +193,7 @@ async fn day_summary<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, p
 
 async fn regular_close<P: KiwoomPages>(pages: &P, code: StockCode, base: KstDate, priority: Priority) -> Result<Option<RegularClose>, SourceError>
 {
-    let page = pages.page(&RegularDailyChart::new(code, base), None, priority, MergeScope::default()).await.map_err(Into::into)?;
+    let page = pages.page(&RegularDailyChart::new(code, Venue::Krx, base), None, priority, MergeScope::default()).await.map_err(Into::into)?;
     Ok(parse_regular_close(&page.body, base))
 }
 
@@ -201,6 +202,13 @@ async fn chart_page<P: KiwoomPages>(pages: &P, key: SeriesKey, base: KstDate, cu
     const MINUTE: &str = "달력 봉이 아니면 분봉이다";
     let p = key.period;
     match key.feed {
+        Feed::Stock(c, v) if uses_regular_chart_tr(key.feed, key.session) => match p {
+            Period::Day => chart(pages, &RegularDailyChart::new(c, v, base), cursor, p, priority, scope).await,
+            Period::Week => chart(pages, &RegularWeeklyChart::new(c, v, base), cursor, p, priority, scope).await,
+            Period::Month => chart(pages, &RegularMonthlyChart::new(c, v, base), cursor, p, priority, scope).await,
+            Period::Year => chart(pages, &RegularYearlyChart::new(c, v, base), cursor, p, priority, scope).await,
+            _ => chart(pages, &RegularMinuteChart::new(c, v, p, base).expect(MINUTE), cursor, p, priority, scope).await,
+        },
         Feed::Stock(c, v) => match p {
             Period::Day => chart(pages, &DailyChart::new(c, v, base), cursor, p, priority, scope).await,
             Period::Week => chart(pages, &WeeklyChart::new(c, v, base), cursor, p, priority, scope).await,

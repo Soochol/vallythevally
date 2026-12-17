@@ -5,6 +5,7 @@ import type { MinuteBar } from "../api/generated/contract/MinuteBar";
 import type { Bar } from "../api/generated/Bar";
 import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerState } from "../features/brokers/model";
 import type { HubFeed } from "./client";
+import { EngineFeed } from "./direct/engineFeed";
 import { createConnectedFeedHarness } from "./feedTestHarness";
 import { combinedBarsOnly, hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, recoverAppendSnapshot, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
 import { RECONNECT_DELAYS_MS, type HubEvent, type StreamRef } from "./protocol";
@@ -1020,5 +1021,120 @@ describe("허브 봉 빈 구독 확인", () => {
       expect(got[1]).toEqual({ type: "subscribed", sub: "r1", seq: UNSEQUENCED_HUB_BAR, current: null });
       expect(got[4]).toEqual({ type: "subscribed", sub: "r1", seq: UNSEQUENCED_HUB_BAR, current: null });
     }
+  });
+});
+
+describe("정규장 허브·직결 실시간 봉 필터링", () => {
+  const kstMs = (hh: number, mm: number, ss = 0) => Date.parse(`2026-12-01T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}+09:00`);
+  const barAt = (hh: number, mm: number, price: number, volume = 10): MinuteBar => ({
+    startMs: kstMs(hh, mm),
+    open: price,
+    high: price,
+    low: price,
+    close: price,
+    volume,
+  });
+
+  test.each([
+    ["combined", "1m"],
+    ["combined", "60m"],
+    ["combined", "D"],
+    ["krx", "1m"],
+    ["krx", "60m"],
+    ["krx", "D"],
+  ] as const)("%s %s 정규장 구독은 15:30만 반영하고 08:30·15:35·18:00 델타는 무시한다", async (venue, period) => {
+    const seedBar: Bar = { t: kstMs(0, 0) / 1000, o: 70_000, h: 70_000, l: 70_000, c: 70_000, v: 1_000 };
+    const engine = new EngineFeed({ now: () => kstMs(8, 30) });
+    engine.setSeats(new Set(["005930"]), true);
+    const emptyPast = async () => ({ symbol: "005930", venue, period, bars: [], current: null, nextBefore: null, seq: null });
+    const route = hubBarRoute(engine, async () => seedBar, () => kstMs(9, 0), emptyPast);
+    const got: SubEvent[] = [];
+    const stop = route.subscribe({ symbol: "005930", venue, period, regularHours: true }, "s1", (event) => got.push(event));
+    await flush();
+
+    const sendTrade = (hh: number, mm: number, ss: number, price: number) => {
+      engine.receiveMarket([{ type: "trades", symbol: "005930", venue, prints: [{ atMs: kstMs(hh, mm, ss), price, quantity: 5, side: "buy", venue: venue === "krx" ? "krx" : "nxt" }] }]);
+    };
+
+    sendTrade(8, 30, 0, 60_000);
+    await flush();
+    const barsAfterPre = got.filter((e) => e.type === "bar");
+    if (period === "D") {
+      expect(barsAfterPre.some((e) => e.bar.c === 70_000)).toBe(true);
+    }
+    expect(barsAfterPre.some((e) => e.bar.c === 60_000)).toBe(false);
+
+    sendTrade(15, 30, 45, 71_000);
+    await flush();
+    const allPricesAfterClose = got.flatMap((e) => (e.type === "bar" ? [e.bar.c] : e.type === "subscribed" && e.current ? [e.current.c] : []));
+    expect(allPricesAfterClose).toContain(71_000);
+
+    const countBeforeAfterHours = got.length;
+    sendTrade(15, 35, 0, 80_000);
+    sendTrade(18, 0, 0, 90_000);
+    await flush();
+    expect(got.length).toBe(countBeforeAfterHours);
+    stop();
+  });
+
+  test("nxt는 regularHours: true여도 18:00 봉을 그대로 반영한다", () => {
+    const { feed, subs } = fakeFeed();
+    const got: SubEvent[] = [];
+    const route = hubBarRoute(feed, async () => null, () => kstMs(18, 0));
+    const stop = route.subscribe({ symbol: "005930", venue: "nxt", period: "1m", regularHours: true }, "n1", (event) => got.push(event));
+    const push = (kind: "snapshot" | "delta", bars: MinuteBar[]) => {
+      subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind, venue: "nxt", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: kstMs(8, 0), bars } } } });
+    };
+    push("snapshot", [barAt(15, 30, 71_000)]);
+    push("delta", [barAt(18, 0, 75_000)]);
+    expect(got.some((e) => e.type === "bar" && e.bar.c === 75_000)).toBe(true);
+    stop();
+  });
+
+  test("같은 종목·거래소의 전체 뷰와 정규장 뷰는 상위 구독 하나를 공유하고 서로 격리된다", () => {
+    const { feed, subs } = fakeFeed();
+    const fullGot: SubEvent[] = [];
+    const regularGot: SubEvent[] = [];
+    const route = hubBarRoute(feed, async () => null, () => kstMs(15, 30));
+    const stopFull = route.subscribe({ symbol: "005930", venue: "combined", period: "1m" }, "f1", (event) => fullGot.push(event));
+    const push = (kind: "snapshot" | "delta", bars: MinuteBar[]) => {
+      subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind, venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: kstMs(8, 0), bars } } } });
+    };
+    push("snapshot", [barAt(8, 30, 60_000), barAt(15, 30, 71_000)]);
+    const stopRegular = route.subscribe({ symbol: "005930", venue: "combined", period: "1m", regularHours: true }, "r1", (event) => regularGot.push(event));
+    expect(subs).toHaveLength(1);
+    expect(regularGot).toEqual([{ type: "subscribed", sub: "r1", seq: UNSEQUENCED_HUB_BAR, current: { t: kstMs(15, 30) / 1000, o: 71_000, h: 71_000, l: 71_000, c: 71_000, v: 10 } }]);
+    const regularCountBefore = regularGot.length;
+    push("delta", [barAt(18, 0, 88_000)]);
+    expect(fullGot.some((e) => e.type === "bar" && e.bar.c === 88_000)).toBe(true);
+    expect(regularGot.length).toBe(regularCountBefore);
+    stopRegular();
+    expect(subs[0]!.live).toBe(true);
+    stopFull();
+    expect(subs[0]!.live).toBe(false);
+  });
+
+  test("sharedSeeds는 정규장과 전체 일봉 시드 요청을 별도로 격리한다", async () => {
+    const { feed, subs } = fakeFeed();
+    const seenKeys: SeriesKey[] = [];
+    const route = hubBarRoute(
+      feed,
+      async (key) => {
+        seenKeys.push(key);
+        return { t: kstMs(0, 0) / 1000, o: 70_000, h: 70_000, l: 70_000, c: key.regularHours ? 71_000 : 72_000, v: 1_000 };
+      },
+      () => kstMs(18, 0),
+    );
+    const fullGot: SubEvent[] = [];
+    const regularGot: SubEvent[] = [];
+    const stopFull = route.subscribe({ symbol: "005930", venue: "combined", period: "D" }, "df", (event) => fullGot.push(event));
+    const stopRegular = route.subscribe({ symbol: "005930", venue: "combined", period: "D", regularHours: true }, "dr", (event) => regularGot.push(event));
+    subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: kstMs(18, 0), bars: [] } } } });
+    await flush();
+    expect(seenKeys.map((k) => Boolean(k.regularHours))).toEqual([false, true]);
+    expect(fullGot.find((e) => e.type === "subscribed")?.current?.c).toBe(72_000);
+    expect(regularGot.find((e) => e.type === "subscribed")?.current?.c).toBe(71_000);
+    stopFull();
+    stopRegular();
   });
 });

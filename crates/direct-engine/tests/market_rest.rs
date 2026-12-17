@@ -138,7 +138,7 @@ fn today_queries_return_valid_browser_contract_dtos() {
     let mut rig = Rig::at(monday_morning);
     rig.add_authed_key(1);
 
-    let out = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 100 });
+    let out = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 100, regular_hours: false });
     let call = http_calls(&out).pop().unwrap();
     assert_eq!(call.api_id, "ka10080");
     assert_eq!(call.path, "/api/dostk/chart");
@@ -297,7 +297,7 @@ fn adr_0035_burst_12_ka10080_never_exceeds_3_in_any_1050ms_window() {
     let mut sent_times = Vec::new();
     for i in 1..=12u64 {
         let symbol = format!("{:06}", 5930 + i);
-        let out = rig.query(i, MarketQuery::Bars { symbol, venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10 });
+        let out = rig.query(i, MarketQuery::Bars { symbol, venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10, regular_hours: false });
         for call in http_calls(&out) {
             assert_eq!(call.api_id, "ka10080");
             sent_times.push(rig.now_ms - base_ms);
@@ -332,7 +332,7 @@ fn cross_tr_is_non_blocking_while_ka10080_is_full() {
 
     for i in 1..=4u64 {
         let symbol = format!("{:06}", 5930 + i);
-        let out = rig.query(i, MarketQuery::Bars { symbol, venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10 });
+        let out = rig.query(i, MarketQuery::Bars { symbol, venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10, regular_hours: false });
         if i <= 3 {
             assert_eq!(http_calls(&out).len(), 1);
         } else {
@@ -484,7 +484,7 @@ fn past_minute_bars_use_cursor_cache_and_return_beyond_direct_range_past_origin(
     let mut rig = Rig::at(base_ms);
     rig.add_authed_key(1);
 
-    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2, regular_hours: false });
     let call1 = http_calls(&out1).pop().unwrap();
     assert_eq!(call1.api_id, "ka10080");
     assert_eq!(call1.continue_key, None);
@@ -503,7 +503,7 @@ fn past_minute_bars_use_cursor_cache_and_return_beyond_direct_range_past_origin(
     let next_before = page1.next_before.unwrap().0;
     assert_eq!(next_before, page1.bars[0].t.0);
 
-    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(next_before), limit: 2 });
+    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(next_before), limit: 2, regular_hours: false });
     let call2 = http_calls(&out2).pop().unwrap();
     assert_eq!(call2.api_id, "ka10080");
     assert_eq!(call2.continue_key.as_deref(), Some("MIN-C2"));
@@ -522,13 +522,13 @@ fn past_minute_bars_use_cursor_cache_and_return_beyond_direct_range_past_origin(
     assert_eq!(page2.next_before, None);
     let earliest = page2.bars[0].t.0;
 
-    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(earliest), limit: 2 });
+    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(earliest), limit: 2, regular_hours: false });
     assert!(http_calls(&out3).is_empty());
     assert_eq!(market_results(&out3), vec![(3, MarketQueryOutcome::Err { reason: MarketQueryError::BeyondDirectRange })]);
 
     let next_day_after_reset = kst_ms(2026, 11, 10, 7, 46, 0);
     rig.now_ms = next_day_after_reset;
-    let out4 = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(earliest), limit: 2 });
+    let out4 = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(earliest), limit: 2, regular_hours: false });
     let call4 = http_calls(&out4).pop().unwrap();
     assert_eq!(call4.continue_key, None);
 }
@@ -539,7 +539,7 @@ fn daily_weekly_monthly_quarterly_yearly_and_index_bars_match_dtos() {
     let mut rig = Rig::at(base_ms);
     rig.add_authed_key(1);
 
-    let out_d = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Krx), period: Period::Day, before: None, limit: 10 });
+    let out_d = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Krx), period: Period::Day, before: None, limit: 10, regular_hours: false });
     let call_d = http_calls(&out_d).pop().unwrap();
     assert_eq!(call_d.api_id, "ka10081");
     let body_d = serde_json::json!({
@@ -551,7 +551,7 @@ fn daily_weekly_monthly_quarterly_yearly_and_index_bars_match_dtos() {
     assert_eq!(page_d.period, Period::Day);
     assert_eq!(page_d.bars.len(), 1);
 
-    let out_w = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Week, before: None, limit: 10 });
+    let out_w = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Week, before: None, limit: 10, regular_hours: false });
     let call_w = http_calls(&out_w).pop().unwrap();
     assert_eq!(call_w.api_id, "ka10082");
     let body_w = serde_json::json!({
@@ -563,7 +563,7 @@ fn daily_weekly_monthly_quarterly_yearly_and_index_bars_match_dtos() {
     assert_eq!(page_w.period, Period::Week);
     assert_eq!(page_w.bars.len(), 1);
 
-    let out_m = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Month, before: None, limit: 10 });
+    let out_m = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Month, before: None, limit: 10, regular_hours: false });
     let call_m = http_calls(&out_m).pop().unwrap();
     assert_eq!(call_m.api_id, "ka10083");
     let body_m = serde_json::json!({
@@ -575,7 +575,7 @@ fn daily_weekly_monthly_quarterly_yearly_and_index_bars_match_dtos() {
     assert_eq!(page_m.period, Period::Month);
     assert_eq!(page_m.bars.len(), 1);
 
-    let out_q = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Quarter, before: None, limit: 2 });
+    let out_q = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Quarter, before: None, limit: 2, regular_hours: false });
     let call_q1 = http_calls(&out_q).pop().unwrap();
     assert_eq!(call_q1.api_id, "ka10083");
     let q_p1 = serde_json::json!({
@@ -607,7 +607,7 @@ fn daily_weekly_monthly_quarterly_yearly_and_index_bars_match_dtos() {
     assert_eq!(page_q.bars[0].c, 74000.0);
     assert_eq!(page_q.bars[0].v, 600);
 
-    let out_y = rig.query(5, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Year, before: None, limit: 10 });
+    let out_y = rig.query(5, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Year, before: None, limit: 10, regular_hours: false });
     let call_y = http_calls(&out_y).pop().unwrap();
     assert_eq!(call_y.api_id, "ka10094");
     let body_y = serde_json::json!({
@@ -619,10 +619,10 @@ fn daily_weekly_monthly_quarterly_yearly_and_index_bars_match_dtos() {
     assert_eq!(page_y.period, Period::Year);
     assert_eq!(page_y.bars.len(), 1);
 
-    let bad_idx = rig.query(6, MarketQuery::Bars { symbol: "IDX:001".into(), venue: Some(Venue::Krx), period: Period::Day, before: None, limit: 10 });
+    let bad_idx = rig.query(6, MarketQuery::Bars { symbol: "IDX:001".into(), venue: Some(Venue::Krx), period: Period::Day, before: None, limit: 10, regular_hours: false });
     assert_eq!(market_results(&bad_idx), vec![(6, MarketQueryOutcome::Err { reason: MarketQueryError::InvalidRequest })]);
 
-    let out_idx = rig.query(7, MarketQuery::Bars { symbol: "IDX:001".into(), venue: None, period: Period::Day, before: None, limit: 10 });
+    let out_idx = rig.query(7, MarketQuery::Bars { symbol: "IDX:001".into(), venue: None, period: Period::Day, before: None, limit: 10, regular_hours: false });
     let call_idx = http_calls(&out_idx).pop().unwrap();
     assert_eq!(call_idx.api_id, "ka20006");
     let body_idx = serde_json::json!({
@@ -815,7 +815,7 @@ fn cancel_stops_paginating_query_immediately() {
 fn wire_json_schema_matches_contract_and_preserves_http_result_default() {
     let cmd = Input::Command(Command::QueryMarket {
         request: 42,
-        query: MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(1_700_000_000), limit: 500 },
+        query: MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(1_700_000_000), limit: 500, regular_hours: false },
     });
     let cmd_json = serde_json::to_value(&cmd).unwrap();
     assert_eq!(
@@ -924,19 +924,19 @@ fn concurrent_bars_on_same_series_serialize_reuse_cache_cancel_and_drain() {
     let mut rig = Rig::at(base_ms);
     rig.add_authed_key(1);
 
-    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2, regular_hours: false });
     let call1 = http_calls(&out1).pop().unwrap();
     let p1 = minute_bars_json(&[("20261109095900", "71050"), ("20261109095800", "71000")]);
     let page1: BarsPage = ok_dto(&rig.reply(call1.id, answer_next(&p1, "MIN-C2")), 1);
     let before_0958 = page1.next_before.unwrap().0;
     let before_0957 = kst_ms(2026, 11, 9, 9, 57, 0) / 1000;
 
-    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2 });
+    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2, regular_hours: false });
     let call2 = http_calls(&out2).pop().unwrap();
     assert_eq!(call2.continue_key.as_deref(), Some("MIN-C2"));
 
-    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2 });
-    let out4 = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0957), limit: 1 });
+    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2, regular_hours: false });
+    let out4 = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0957), limit: 1, regular_hours: false });
     assert!(http_calls(&out3).is_empty());
     assert!(market_results(&out3).is_empty());
     assert!(http_calls(&out4).is_empty());
@@ -961,9 +961,9 @@ fn concurrent_bars_on_same_series_serialize_reuse_cache_cancel_and_drain() {
     assert_eq!(page3.next_before, None);
 
     rig.now_ms += 1_100;
-    let out10 = rig.query(10, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let out10 = rig.query(10, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2, regular_hours: false });
     let call10 = http_calls(&out10).pop().unwrap();
-    let out11 = rig.query(11, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2 });
+    let out11 = rig.query(11, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2, regular_hours: false });
     assert!(http_calls(&out11).is_empty());
     let res10 = rig.reply(call10.id, answer_next(&p1, "HY-C2"));
     let page10: BarsPage = ok_dto(&res10, 10);
@@ -974,10 +974,10 @@ fn concurrent_bars_on_same_series_serialize_reuse_cache_cancel_and_drain() {
     assert_eq!(page11.bars.iter().map(|b| b.c).collect::<Vec<_>>(), vec![70800.0, 70900.0]);
 
     rig.now_ms += 1_100;
-    let out20 = rig.query(20, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let out20 = rig.query(20, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2, regular_hours: false });
     let call20 = http_calls(&out20).pop().unwrap();
-    let out21 = rig.query(21, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
-    let out22 = rig.query(22, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let out21 = rig.query(21, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2, regular_hours: false });
+    let out22 = rig.query(22, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2, regular_hours: false });
     assert!(http_calls(&out21).is_empty());
     assert!(http_calls(&out22).is_empty());
 
@@ -994,7 +994,7 @@ fn concurrent_bars_on_same_series_serialize_reuse_cache_cancel_and_drain() {
     assert!(market_results(&late20).is_empty());
     assert!(http_calls(&late20).is_empty());
 
-    let out23 = rig.query(23, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let out23 = rig.query(23, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2, regular_hours: false });
     assert!(http_calls(&out23).is_empty());
 
     let ip_drop = rig.reply(call22.id, HttpResult::Answered { status: 200, body: IP_8050_BODY.to_owned(), next_key: None, continues_without_key: false });
@@ -1009,14 +1009,14 @@ fn bars_0745_rollover_mid_flight_restarts_cleanly_without_writing_stale_page() {
     let mut rig = Rig::at(before_reset);
     rig.add_authed_key(1);
 
-    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2, regular_hours: false });
     let call1 = http_calls(&out1).pop().unwrap();
     let p_latest = minute_bars_json(&[("20261106152000", "71200"), ("20261106151900", "71100")]);
     let page1: BarsPage = ok_dto(&rig.reply(call1.id, answer_next(&p_latest, "OLD-C2")), 1);
     let before_1519 = page1.next_before.unwrap().0;
 
     rig.now_ms = kst_ms(2026, 11, 9, 7, 44, 50);
-    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_1519), limit: 2 });
+    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_1519), limit: 2, regular_hours: false });
     let call2 = http_calls(&out2).pop().unwrap();
     assert_eq!(call2.continue_key.as_deref(), Some("OLD-C2"));
 
@@ -1037,7 +1037,7 @@ fn bars_0745_rollover_mid_flight_restarts_cleanly_without_writing_stale_page() {
     assert_eq!(page2.next_before, None);
 
     let before_1520 = kst_ms(2026, 11, 9, 7, 45, 10).min(kst_ms(2026, 11, 6, 15, 20, 0)) / 1000;
-    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_1520), limit: 3 });
+    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_1520), limit: 3, regular_hours: false });
     assert!(http_calls(&out3).is_empty());
     let page3: BarsPage = ok_dto(&out3, 3);
     assert_eq!(page3.bars.iter().map(|b| b.c).collect::<Vec<_>>(), vec![70900.0, 71000.0, 71100.0]);
@@ -1208,4 +1208,114 @@ fn krx_close_runs_concurrently_with_day_summary_via_ka11081_and_handles_missing_
     let out_idx = rig.query(6, MarketQuery::KrxClose { symbol: "IDX:001".into() });
     assert!(http_calls(&out_idx).is_empty());
     assert_eq!(market_results(&out_idx), vec![(6, MarketQueryOutcome::Err { reason: MarketQueryError::InvalidRequest })]);
+}
+
+#[test]
+fn regular_hours_bars_dispatch_regular_trs_for_combined_and_krx_and_normal_for_nxt() {
+    let base_ms = kst_ms(2026, 11, 9, 16, 0, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+    let mut req_id = 1u64;
+
+    let mut next_call = |rig: &mut Rig, venue: Venue, period: Period, regular_hours: bool| -> (u64, HttpCall) {
+        let id = req_id;
+        req_id += 1;
+        rig.now_ms += 1_100;
+        let out = rig.query(id, MarketQuery::Bars { symbol: "005930".into(), venue: Some(venue), period, before: None, limit: 10, regular_hours });
+        (id, http_calls(&out).pop().unwrap())
+    };
+
+    for (venue, wire) in [(Venue::Combined, "005930_AL"), (Venue::Krx, "005930")] {
+        for (period, expected_api, body) in [
+            (Period::M1, "ka11080", serde_json::json!({"return_code": 0, "return_msg": "", "result_list": [{"cntr_tm": "20261109153000", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"}]})),
+            (Period::M15, "ka11080", serde_json::json!({"return_code": 0, "return_msg": "", "result_list": [{"cntr_tm": "20261109151500", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"}]})),
+            (Period::M60, "ka11080", serde_json::json!({"return_code": 0, "return_msg": "", "result_list": [{"cntr_tm": "20261109140000", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"}]})),
+            (Period::Day, "ka11081", serde_json::json!({"return_code": 0, "return_msg": "", "result_list": [{"dt": "20261106", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"}]})),
+            (Period::Week, "ka11082", serde_json::json!({"return_code": 0, "return_msg": "", "result_list": [{"dt": "20261102", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"}]})),
+            (Period::Month, "ka11083", serde_json::json!({"return_code": 0, "return_msg": "", "result_list": [{"dt": "20261001", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"}]})),
+            (Period::Year, "ka11094", serde_json::json!({"return_code": 0, "return_msg": "", "result_list": [{"dt": "20250102", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"}]})),
+        ] {
+            let (id, call) = next_call(&mut rig, venue, period, true);
+            assert_eq!(call.api_id, expected_api, "{venue:?} {period:?}");
+            let parsed_body: serde_json::Value = serde_json::from_str(call.body.expose()).unwrap();
+            assert_eq!(parsed_body["stk_cd"], wire, "{venue:?} {period:?}");
+            let page: BarsPage = ok_dto(&rig.reply(call.id, answer(&body.to_string())), id);
+            assert_eq!(page.bars.len(), 1, "{venue:?} {period:?}");
+        }
+
+        let (id, call) = next_call(&mut rig, venue, Period::Quarter, true);
+        assert_eq!(call.api_id, "ka11083");
+        let q_body = serde_json::json!({
+            "return_code": 0, "return_msg": "",
+            "result_list": [
+                {"dt": "20260901", "open_pric": "72000", "high_pric": "76000", "low_pric": "71000", "cur_prc": "75000", "trde_qty": "300"},
+                {"dt": "20260803", "open_pric": "70000", "high_pric": "73000", "low_pric": "68000", "cur_prc": "72000", "trde_qty": "200"}
+            ]
+        });
+        let page: BarsPage = ok_dto(&rig.reply(call.id, answer(&q_body.to_string())), id);
+        assert_eq!(page.bars.len(), 1);
+        assert_eq!((page.bars[0].o, page.bars[0].h, page.bars[0].l, page.bars[0].c, page.bars[0].v), (70000.0, 76000.0, 68000.0, 75000.0, 500));
+    }
+
+    for (venue, regular_hours, wire) in [
+        (Venue::Combined, false, "005930_AL"),
+        (Venue::Krx, false, "005930"),
+        (Venue::Nxt, false, "005930_NX"),
+        (Venue::Nxt, true, "005930_NX"),
+    ] {
+        for (period, expected_api, field, row) in [
+            (Period::M1, "ka10080", "stk_min_pole_chart_qry", serde_json::json!({"cntr_tm": "20261109180000", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"})),
+            (Period::Day, "ka10081", "stk_dt_pole_chart_qry", serde_json::json!({"dt": "20261106", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"})),
+            (Period::Week, "ka10082", "stk_stk_pole_chart_qry", serde_json::json!({"dt": "20261102", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"})),
+            (Period::Month, "ka10083", "stk_mth_pole_chart_qry", serde_json::json!({"dt": "20261001", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"})),
+            (Period::Year, "ka10094", "stk_yr_pole_chart_qry", serde_json::json!({"dt": "20250102", "open_pric": "70000", "high_pric": "71000", "low_pric": "69000", "cur_prc": "70500", "trde_qty": "100"})),
+        ] {
+            let (id, call) = next_call(&mut rig, venue, period, regular_hours);
+            assert_eq!(call.api_id, expected_api, "{venue:?} {regular_hours} {period:?}");
+            let parsed_body: serde_json::Value = serde_json::from_str(call.body.expose()).unwrap();
+            assert_eq!(parsed_body["stk_cd"], wire);
+            let body = serde_json::json!({"return_code": 0, "return_msg": "", field: [row]});
+            let _: BarsPage = ok_dto(&rig.reply(call.id, answer(&body.to_string())), id);
+        }
+    }
+}
+
+#[test]
+fn regular_hours_and_normal_bars_do_not_mix_in_cache() {
+    let base_ms = kst_ms(2026, 11, 9, 16, 0, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    let reg_body = r#"{"return_code":0,"return_msg":"","result_list":[{"dt":"20261106","open_pric":"70000","high_pric":"71000","low_pric":"69000","cur_prc":"70500","trde_qty":"100"},{"dt":"20261105","open_pric":"69000","high_pric":"70000","low_pric":"68000","cur_prc":"69500","trde_qty":"100"}]}"#;
+    let all_body = r#"{"return_code":0,"return_msg":"","stk_dt_pole_chart_qry":[{"dt":"20261106","open_pric":"70000","high_pric":"72000","low_pric":"69000","cur_prc":"71800","trde_qty":"250"},{"dt":"20261105","open_pric":"69000","high_pric":"70500","low_pric":"68000","cur_prc":"70200","trde_qty":"250"}]}"#;
+
+    let out_reg = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Day, before: None, limit: 2, regular_hours: true });
+    let call_reg = http_calls(&out_reg).pop().unwrap();
+    assert_eq!(call_reg.api_id, "ka11081");
+    let page_reg: BarsPage = ok_dto(&rig.reply(call_reg.id, answer(reg_body)), 1);
+    assert_eq!(page_reg.bars[1].c, 70500.0);
+
+    let out_all = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Day, before: None, limit: 2, regular_hours: false });
+    let call_all = http_calls(&out_all).pop().unwrap();
+    assert_eq!(call_all.api_id, "ka10081");
+    let page_all: BarsPage = ok_dto(&rig.reply(call_all.id, answer(all_body)), 2);
+    assert_eq!(page_all.bars[1].c, 71800.0);
+
+    let before_nov6 = page_reg.bars[1].t.0;
+    let cached_reg: BarsPage = ok_dto(&rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Day, before: Some(before_nov6), limit: 1, regular_hours: true }), 3);
+    assert_eq!(cached_reg.bars[0].c, 69500.0);
+    let cached_all: BarsPage = ok_dto(&rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Day, before: Some(before_nov6), limit: 1, regular_hours: false }), 4);
+    assert_eq!(cached_all.bars[0].c, 70200.0);
+
+    let out_all2 = rig.query(5, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Krx), period: Period::Day, before: None, limit: 2, regular_hours: false });
+    let call_all2 = http_calls(&out_all2).pop().unwrap();
+    assert_eq!(call_all2.api_id, "ka10081");
+    let page_all2: BarsPage = ok_dto(&rig.reply(call_all2.id, answer(all_body)), 5);
+    assert_eq!(page_all2.bars[1].c, 71800.0);
+
+    let out_reg2 = rig.query(6, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Krx), period: Period::Day, before: None, limit: 2, regular_hours: true });
+    let call_reg2 = http_calls(&out_reg2).pop().unwrap();
+    assert_eq!(call_reg2.api_id, "ka11081");
+    let page_reg2: BarsPage = ok_dto(&rig.reply(call_reg2.id, answer(reg_body)), 6);
+    assert_eq!(page_reg2.bars[1].c, 70500.0);
 }

@@ -121,7 +121,7 @@ fn harness_at(chart: &Chart, now: KstTime) -> Harness {
 }
 
 fn minute_key() -> SeriesKey {
-    SeriesKey { feed: Feed::new(Symbol::parse(SYMBOL).unwrap(), Some(Venue::Combined)).unwrap(), period: Period::M60 }
+    SeriesKey::all(Feed::new(Symbol::parse(SYMBOL).unwrap(), Some(Venue::Combined)).unwrap(), Period::M60)
 }
 
 fn won(bar: &ConfirmedBar) -> (u64, u64, u64, u64) {
@@ -342,7 +342,7 @@ async fn an_index_keeps_the_received_values_and_asks_for_no_daily_bars() {
     let row = |tm: &str, c: u64| json!({"cntr_tm": tm, "open_pric": c.to_string(), "high_pric": c.to_string(), "low_pric": c.to_string(), "cur_prc": c.to_string(), "trde_qty": "5"});
     let chart = Chart::default().reply(INDEX_MINUTE_API, "20260714", None, json!({"return_code": 0, "inds_min_pole_qry": [row("20260714100000", 505_969), row("20260713100000", 505_029)]}), None);
     let h = harness(&chart);
-    let key = SeriesKey { feed: Feed::new(Symbol::parse("IDX:001").unwrap(), None).unwrap(), period: Period::M60 };
+    let key = SeriesKey::all(Feed::new(Symbol::parse("IDX:001").unwrap(), None).unwrap(), Period::M60);
 
     let page = h.bars.jump_page(key, day(2026, 7, 14), None, 500).await.unwrap();
 
@@ -360,7 +360,7 @@ async fn daily_periods_today_future_dates_and_unknown_symbols_are_rejected_befor
     assert!(bad(h.bars.jump_page(daily, day(2026, 7, 16), None, 10).await.unwrap_err()), "일봉 주기");
     assert!(bad(h.bars.jump_page(minute_key(), day(2026, 11, 9), None, 10).await.unwrap_err()), "오늘");
     assert!(bad(h.bars.jump_page(minute_key(), day(2026, 11, 10), None, 10).await.unwrap_err()), "미래");
-    let unknown = SeriesKey { feed: Feed::new(Symbol::parse("005930").unwrap(), None).unwrap(), period: Period::M60 };
+    let unknown = SeriesKey::all(Feed::new(Symbol::parse("005930").unwrap(), None).unwrap(), Period::M60);
     assert_eq!(h.bars.jump_page(unknown, day(2026, 7, 16), None, 10).await.unwrap_err(), BarError::UnknownSymbol);
     assert!(chart.sent(MINUTE_API).is_empty() && chart.sent(DAILY_API).is_empty());
 }

@@ -242,10 +242,23 @@ export class ChartTimeTravel {
     this.settlingKeep = false;
     this.dayCutoffState = LIVE_DAY_CUTOFF;
     const periodOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period !== next.period;
+    const regularOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period === next.period;
+    this.preserveMicroOnReset = regularOnly && isIntraday(next.period);
     const activeDate = this.host.feed().activeDate;
     const wasInJumpMode = activeDate !== null;
+    if (regularOnly && wasInJumpMode && !wasReturningToLive && isIntraday(next.period)) {
+      this.jumpInterval = prevJumpInterval;
+      this.pendingKeep = prevPendingKeep;
+      return activeDate;
+    }
     const today = kstDateOf(nowSeconds());
     const prevDayDate = !wasReturningToLive ? targetDateOf(prevDayState) : null;
+    if (regularOnly && next.period === "D" && !wasReturningToLive && prevDayDate !== null && prevDayDate < today) {
+      this.dayCutoffState = { kind: "pendingLoad", date: prevDayDate };
+      this.jumpInterval = null;
+      this.pendingKeep = null;
+      return undefined;
+    }
     const minuteModeDate = !wasReturningToLive ? (activeDate ?? (prevEnteringJump?.forceMode ? prevEnteringJump.date : null)) : null;
     const intradayPair = periodOnly && isIntraday(prev.period) && isIntraday(next.period);
     const carryDayToIntraday = periodOnly && prev.period === "D" && isIntraday(next.period) && prevDayDate !== null && prevDayDate < today;

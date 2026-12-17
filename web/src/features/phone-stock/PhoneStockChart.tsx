@@ -12,6 +12,7 @@ import { windowId } from "../../layout/kinds";
 import { PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { useMarketSource } from "../../stores/kiwoomLink";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useKeepDateOnPeriodChange, useVenue } from "../../stores/ui";
@@ -19,6 +20,7 @@ import { ChartCellOverlays, type ChartOverlayClassNames } from "../grid/ChartCel
 import { attachController } from "../grid/controllers";
 import type { ChartSource } from "../../api/savedSource";
 import { useChartCellRuntime } from "../grid/useChartCellRuntime";
+import { marketFeatureOn } from "../status/marketFeed";
 import { usePhoneStockStore } from "./store";
 
 export const PHONE_STOCK_CELL_ID = windowId("phone-stock-chart");
@@ -140,6 +142,7 @@ export function PhoneStockChart({
 }: PhoneStockChartProps) {
   const appVenue = useVenue();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
+  const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
   const venue = shownVenue(symbol, appVenue, info);
 
   const sectionEl = useRef<HTMLElement>(null);
@@ -206,8 +209,9 @@ export function PhoneStockChart({
       settings: chartSettings,
       info,
       keepDateOnPeriodChange,
+      regularCalendarSupported,
     });
-  }, [symbol, venue, period, chartSettings, info, keepDateOnPeriodChange]);
+  }, [symbol, venue, period, chartSettings, info, keepDateOnPeriodChange, regularCalendarSupported]);
 
   useEffect(() => {
     ctl.current?.setPriceAlerts(priceAlerts);

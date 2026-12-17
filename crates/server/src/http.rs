@@ -10,7 +10,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{any, get};
-use domain::{Feed, KstTime, Period, SeriesKey, Symbol, Venue};
+use domain::{BarSession, Feed, KstTime, Period, SeriesKey, Symbol, Venue};
 use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::compression::{CompressionLayer, CompressionLevel};
 
@@ -633,7 +633,12 @@ pub(crate) fn parse_bars_query(q: &HashMap<String, String>) -> Result<BarsQuery,
             s.parse().map_err(|_| ApiFailure::bad_request(format!("before는 Unix 초여야 합니다: {s}")))?,
         )),
     };
-    Ok(BarsQuery { key: SeriesKey { feed, period }, before, limit })
+    let regular = match q.get("regular").map(String::as_str) {
+        None | Some("0" | "false") => false,
+        Some("1" | "true") => true,
+        Some(s) => return Err(ApiFailure::bad_request(format!("regular는 0, 1, true, false 중 하나여야 합니다: {s}"))),
+    };
+    Ok(BarsQuery { key: SeriesKey { feed, period, session: BarSession::for_feed(feed, regular) }, before, limit })
 }
 
 async fn bars(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BarsPage>, ApiFailure> {
@@ -1861,7 +1866,7 @@ mod tests {
         assert_eq!(v["seq"], Value::Null, "구독이 없으면 null");
         let out = crate::market::outbox::Outbox::new();
         let conn = f.hub.connect(out.clone());
-        let key = SeriesKey { feed: Feed::new(Symbol::parse("005930").unwrap(), None).unwrap(), period: Period::Day };
+        let key = SeriesKey::all(Feed::new(Symbol::parse("005930").unwrap(), None).unwrap(), Period::Day);
         f.hub.subscribe(conn, crate::market::SubId("c0".into()), key);
         tokio::time::sleep(Duration::from_secs(1)).await;
         let (_, v) = json(&f.app, "/api/bars?symbol=005930&period=D").await;
@@ -1943,5 +1948,30 @@ mod tests {
             assert_eq!((s, code(&v)), (StatusCode::BAD_GATEWAY, "kiwoom_auth_failed"), "{what}: {v}");
         }
         assert!(started.elapsed() < Duration::from_secs(2), "8050을 받자마자 끝난다: {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn parse_bars_query_handles_regular_param_and_normalizes_session() {
+        let query = |symbol: &str, venue: Option<&str>, regular: Option<&str>| {
+            let mut map = HashMap::from([("symbol".into(), symbol.into()), ("period".into(), "D".into())]);
+            if let Some(v) = venue {
+                map.insert("venue".into(), v.into());
+            }
+            if let Some(r) = regular {
+                map.insert("regular".into(), r.into());
+            }
+            parse_bars_query(&map)
+        };
+
+        for raw in ["1", "true"] {
+            assert_eq!(query("005930", Some("combined"), Some(raw)).unwrap().key.session, BarSession::Regular);
+            assert_eq!(query("005930", Some("krx"), Some(raw)).unwrap().key.session, BarSession::Regular);
+            assert_eq!(query("005930", Some("nxt"), Some(raw)).unwrap().key.session, BarSession::All);
+            assert_eq!(query("IDX:001", None, Some(raw)).unwrap().key.session, BarSession::All);
+        }
+        for raw in [None, Some("0"), Some("false")] {
+            assert_eq!(query("005930", Some("combined"), raw).unwrap().key.session, BarSession::All);
+        }
+        assert!(query("005930", Some("combined"), Some("yes")).is_err());
     }
 }

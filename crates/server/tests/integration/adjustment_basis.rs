@@ -57,7 +57,7 @@ async fn stale_continuation_keeps_alteogen_minutes_on_todays_adjustment_basis() 
     let symbols = Arc::new(SymbolDirectory::default());
     symbols.replace(Directory::build(vec![SymbolInfo { symbol, name: "알테오젠".into(), kind: SymbolKind::Common, market: Market::Kosdaq, nxt_enabled: true }]));
     let bars = BarService::new(rest, symbols, clock.clone());
-    let key = SeriesKey { feed: Feed::new(symbol, Some(Venue::Combined)).unwrap(), period: Period::M60 };
+    let key = SeriesKey::all(Feed::new(symbol, Some(Venue::Combined)).unwrap(), Period::M60);
     let won = |b: &domain::ConfirmedBar| (b.ohlcv.open().centi() / 100, b.ohlcv.close().centi() / 100);
 
     let first = bars.page(key, None, 900).await.unwrap();

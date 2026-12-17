@@ -173,10 +173,11 @@ pub enum MarketFeature {
     OrderBook,
     Trades,
     ProgramTrades,
+    RegularCalendarBars,
 }
 
 impl MarketFeature {
-    pub const ALL: [MarketFeature; 12] = [
+    pub const ALL: [MarketFeature; 13] = [
         MarketFeature::Directory,
         MarketFeature::Fundamentals,
         MarketFeature::Quotes,
@@ -189,6 +190,7 @@ impl MarketFeature {
         MarketFeature::OrderBook,
         MarketFeature::Trades,
         MarketFeature::ProgramTrades,
+        MarketFeature::RegularCalendarBars,
     ];
 
     pub fn label(self) -> &'static str {
@@ -205,6 +207,7 @@ impl MarketFeature {
             MarketFeature::OrderBook => "호가",
             MarketFeature::Trades => "당일 체결",
             MarketFeature::ProgramTrades => "당일 프로그램매매",
+            MarketFeature::RegularCalendarBars => "정규장 일봉 이상",
         }
     }
 

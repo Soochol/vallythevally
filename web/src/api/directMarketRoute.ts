@@ -3,7 +3,7 @@ import type { Period } from "./generated/Period";
 import type { Venue } from "./generated/Venue";
 
 export type EngineMarketQuery =
-  | { readonly type: "bars"; readonly symbol: string; readonly venue: Venue | null; readonly period: Period; readonly before: number | null; readonly limit: number }
+  | { readonly type: "bars"; readonly symbol: string; readonly venue: Venue | null; readonly period: Period; readonly before: number | null; readonly limit: number; readonly regularHours?: boolean }
   | { readonly type: "trades"; readonly symbol: string; readonly venue: Venue; readonly limit: number; readonly pages: number; readonly minAmount: number }
   | { readonly type: "order_book"; readonly symbol: string; readonly venue: Venue }
   | { readonly type: "day_summary"; readonly symbol: string; readonly venue: Venue }
@@ -123,6 +123,16 @@ function safeDecode(segment: string): string | null {
   }
 }
 
+export function effectiveRegularHours(venue: Venue | null, regularHoursOnly: boolean): boolean {
+  return regularHoursOnly && (venue === "combined" || venue === "krx");
+}
+
+function parseRegularParam(raw: string | null): boolean | null {
+  if (raw === null || raw === "0" || raw === "false") return false;
+  if (raw === "1" || raw === "true") return true;
+  return null;
+}
+
 function classifyBars(params: URLSearchParams, nowSec: number): MarketRouteDecision {
   const symbol = params.get("symbol");
   const period = params.get("period");
@@ -147,7 +157,13 @@ function classifyBars(params: URLSearchParams, nowSec: number): MarketRouteDecis
   const rawLimit = params.get("limit");
   const limit = rawLimit === null ? 500 : parseUnsignedInt(rawLimit);
   if (limit === null || limit < 1 || limit > 1000) return frontDoor("other");
-  return direct({ type: "bars", symbol, venue, period, before, limit });
+  const regular = parseRegularParam(params.get("regular"));
+  if (regular === null) return frontDoor("other");
+  return direct(
+    effectiveRegularHours(venue, regular)
+      ? { type: "bars", symbol, venue, period, before, limit, regularHours: true }
+      : { type: "bars", symbol, venue, period, before, limit },
+  );
 }
 
 function classifySymbolSubpath(code: string, rest: readonly string[], params: URLSearchParams): MarketRouteDecision {

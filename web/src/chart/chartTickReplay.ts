@@ -1,3 +1,4 @@
+import type { SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
@@ -28,6 +29,7 @@ export interface ChartTickReplayHost {
   readonly el: HTMLElement;
   readonly disposed: () => boolean;
   readonly view: () => CellView | null;
+  readonly seriesKey: (view: CellView) => SeriesKey;
   readonly bars: () => Bar[];
   readonly setBarsRef: (bars: Bar[], owned: boolean) => void;
   readonly rawHistory: () => History | null;
@@ -89,8 +91,9 @@ export class ChartTickReplay {
       this.host.setReady(null);
       this.host.clearPendingDraw();
       this.host.onStatus({ kind: "loading" });
-      this.host.feed().open({ symbol: view.symbol, venue: view.venue, period: view.period });
-      this.host.fineBars().open({ symbol: view.symbol, venue: view.venue, period: view.period });
+      const key = this.host.seriesKey(view);
+      this.host.feed().open(key);
+      this.host.fineBars().open(key);
       this.host.syncCompare();
       this.host.syncMicroFeeds();
       this.host.renderBadge();

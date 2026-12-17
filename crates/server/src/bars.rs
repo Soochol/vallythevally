@@ -905,11 +905,11 @@ mod tests {
     }
 
     fn key(symbol: &str, period: Period) -> SeriesKey {
-        SeriesKey { feed: Feed::new(Symbol::parse(symbol).unwrap(), None).unwrap(), period }
+        SeriesKey::all(Feed::new(Symbol::parse(symbol).unwrap(), None).unwrap(), period)
     }
 
     fn venue_key(symbol: &str, venue: Venue, period: Period) -> SeriesKey {
-        SeriesKey { feed: Feed::new(Symbol::parse(symbol).unwrap(), Some(venue)).unwrap(), period }
+        SeriesKey::all(Feed::new(Symbol::parse(symbol).unwrap(), Some(venue)).unwrap(), period)
     }
 
     fn assert_contiguous_asc(bars: &[ConfirmedBar]) {

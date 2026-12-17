@@ -167,4 +167,29 @@ describe("directMarketRoute", () => {
       expect(classifyMarketRequest(method, path, NOW_SEC), `${method} ${path}`).toEqual({ route: "front_door", reason: "other" });
     }
   });
+
+  test("parses regular query param and enables regularHours only for combined and krx", () => {
+    expect(classifyMarketRequest("GET", "/api/bars?symbol=005930&venue=combined&period=1m&regular=1", NOW_SEC)).toEqual({
+      route: "direct",
+      query: { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500, regularHours: true },
+    });
+    expect(classifyMarketRequest("GET", "/api/bars?symbol=005930&venue=krx&period=D&regular=true", NOW_SEC)).toEqual({
+      route: "direct",
+      query: { type: "bars", symbol: "005930", venue: "krx", period: "D", before: null, limit: 500, regularHours: true },
+    });
+    for (const path of [
+      "/api/bars?symbol=005930&venue=combined&period=1m&regular=0",
+      "/api/bars?symbol=005930&venue=combined&period=1m&regular=false",
+      "/api/bars?symbol=005930&venue=nxt&period=1m&regular=1",
+      "/api/bars?symbol=IDX:001&period=D&regular=1",
+    ]) {
+      const decision = classifyMarketRequest("GET", path, NOW_SEC);
+      expect(decision.route).toBe("direct");
+      if (decision.route === "direct") expect("regularHours" in decision.query).toBe(false);
+    }
+    expect(classifyMarketRequest("GET", "/api/bars?symbol=005930&venue=combined&period=1m&regular=yes", NOW_SEC)).toEqual({
+      route: "front_door",
+      reason: "other",
+    });
+  });
 });

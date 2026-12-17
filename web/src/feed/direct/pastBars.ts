@@ -1,5 +1,5 @@
 import type { BarsPage } from "../../api/generated/BarsPage";
-import { fetchBarsPage, observeLatestBars, type BarsQuery } from "../../api/bars";
+import { fetchBarsPage, observeLatestBars, seriesKeyId, type BarsQuery } from "../../api/bars";
 import type { FetchSeed } from "../hubRoutes";
 
 export type PastBars = (q: BarsQuery, signal?: AbortSignal) => Promise<BarsPage>;
@@ -27,8 +27,6 @@ interface LatestPage {
   settled: boolean;
 }
 
-const seriesId = (q: BarsQuery): string => `${q.symbol}|${q.venue}|${q.period}`;
-
 const isSeed = (q: BarsQuery): boolean => q.limit === 1 && q.before === undefined;
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
@@ -46,7 +44,7 @@ export function sharingSeeds(fetch: PastBars, deps: SeedSharingDeps): SeedSharin
   let lastSlotMs = Number.NEGATIVE_INFINITY;
 
   const usable = (q: BarsQuery): LatestPage | null => {
-    const entry = latest.get(seriesId(q));
+    const entry = latest.get(seriesKeyId(q));
     if (!entry) return null;
     const reuseMs = q.period === "1m" ? MINUTE_SEED_REUSE_MS : PERIOD_SEED_REUSE_MS;
     return !entry.settled || deps.now() - entry.requestedAtMs <= reuseMs ? entry : null;
@@ -88,7 +86,7 @@ export function sharingSeeds(fetch: PastBars, deps: SeedSharingDeps): SeedSharin
       if (isSeed(q)) return;
       const nowMs = deps.now();
       for (const [id, entry] of latest) if (entry.settled && nowMs - entry.requestedAtMs > PERIOD_SEED_REUSE_MS) latest.delete(id);
-      const id = seriesId(q);
+      const id = seriesKeyId(q);
       const entry: LatestPage = { page, requestedAtMs: nowMs, settled: false };
       latest.set(id, entry);
       page.then(

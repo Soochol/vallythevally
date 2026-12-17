@@ -13,6 +13,7 @@ import { shownVenue, venueLabel } from "../../lib/venue";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
+import { useMarketSource } from "../../stores/kiwoomLink";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
@@ -25,6 +26,7 @@ import { CompanyMark } from "../list/SymbolMark";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
+import { marketFeatureOn } from "../status/marketFeed";
 import { ChartReplayFills } from "../tick-replay/ChartReplayFills";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AxisMode } from "./AxisMode";
@@ -67,6 +69,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const { settings: chartSettings, preview } = useShownSettings(cellId, cell.chartSettings);
   const info = useSymbolInfo(cell.symbol).data;
   const regularClosed = useSymbolRegularClosed(cell.symbol);
+  const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
   const appVenue = useVenue();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
   const venue = shownVenue(cell.symbol, appVenue, info);
@@ -150,8 +153,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [cellId, layoutId, layoutSession, crosshairScope, cell.symbol, cell.link]);
 
   useEffect(() => {
-    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames, keepDateOnPeriodChange, regularClosed });
-  }, [cell, chartSettings, venue, info, preview, compareNames, keepDateOnPeriodChange, regularClosed]);
+    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported });
+  }, [cell, chartSettings, venue, info, preview, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported]);
 
   useEffect(() => {
     const root = chartEl.current;

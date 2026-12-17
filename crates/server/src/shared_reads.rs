@@ -280,7 +280,11 @@ pub(crate) fn collected_minutes(shared: &SharedData, now: domain::KstTime, key: 
             KRX_OPEN_MINUTE,
         ),
     };
-    let minutes = shared.minutes.bars_unless_busy(base, &series)?;
+    let mut minutes = shared.minutes.bars_unless_busy(base, &series)?;
+    let session = domain::BarSession::for_feed(key.feed, key.session.is_regular());
+    if session.is_regular() {
+        minutes.retain(|bar| session.accepts_minute(bar.minute));
+    }
     if minutes.first().is_none_or(|first| first.minute > open_minute) {
         return None;
     }
@@ -725,11 +729,11 @@ mod tests {
         let symbols = Arc::new(SymbolDirectory::default());
         symbols.replace(Directory::build(Vec::new()));
         let bars = BarService::new(source, symbols, clock);
-        assert_eq!(bars.check(SeriesKey { feed: Feed::Index(IndexCode::KOSPI200), period: Period::M1 }).await, Ok(()));
-        assert_eq!(bars.check(SeriesKey { feed: Feed::Index(IndexCode::KOSPI200), period: Period::Day }).await, Ok(()));
+        assert_eq!(bars.check(SeriesKey::all(Feed::Index(IndexCode::KOSPI200), Period::M1)).await, Ok(()));
+        assert_eq!(bars.check(SeriesKey::all(Feed::Index(IndexCode::KOSPI200), Period::Day)).await, Ok(()));
         let unknown = IndexCode::parse("999").unwrap();
-        assert_eq!(bars.check(SeriesKey { feed: Feed::Index(unknown), period: Period::M1 }).await, Err(BarError::UnknownSymbol));
-        assert_eq!(bars.check(SeriesKey { feed: Feed::Index(unknown), period: Period::Day }).await, Err(BarError::UnknownSymbol));
+        assert_eq!(bars.check(SeriesKey::all(Feed::Index(unknown), Period::M1)).await, Err(BarError::UnknownSymbol));
+        assert_eq!(bars.check(SeriesKey::all(Feed::Index(unknown), Period::Day)).await, Err(BarError::UnknownSymbol));
     }
 
     #[test]
@@ -760,5 +764,68 @@ mod tests {
         };
         assert!(!daily_bars.is_empty());
         assert!(daily_bars.windows(2).all(|w| w[0].bucket.start() < w[1].bucket.start()));
+    }
+
+    #[test]
+    fn collected_minutes_filters_regular_hours_and_requires_open_minute() {
+        use crate::shared_data::{DataKind, FeedWriter, Header, MinuteBar, MinuteInstrument, MinuteVenue, minute_path};
+        use domain::{BarSession, StockCode, Venue};
+
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let now = crate::clock::kst(day, 16, 5, 0);
+        let code = StockCode::parse("005930").unwrap();
+        let make_bar = |symbol: &str, minute: u16, close: f64, volume: i64| MinuteBar {
+            symbol: symbol.to_owned(),
+            instrument: MinuteInstrument::Stock,
+            venue: Some(MinuteVenue::Combined),
+            minute,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume,
+            value: (close as i64) * volume,
+            trades: 1,
+            first_sec: u32::from(minute) * 60,
+            last_sec: u32::from(minute) * 60,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let header = Header::new(DataKind::Minute, day, 1, 1, Vec::new());
+        let mut writer = FeedWriter::open_at(&minute_path(dir.path(), &day.yyyymmdd(), "k1"), header).unwrap();
+        let bars = [
+            make_bar("005930", 8 * 60 + 30, 69_000.0, 5),
+            make_bar("005930", 9 * 60, 70_000.0, 10),
+            make_bar("005930", 15 * 60, 71_000.0, 20),
+            make_bar("005930", 15 * 60 + 30, 72_000.0, 30),
+            make_bar("005930", 15 * 60 + 35, 75_000.0, 40),
+            make_bar("000660", 8 * 60 + 30, 200_000.0, 5),
+            make_bar("000660", 9 * 60 + 1, 201_000.0, 10),
+        ];
+        for bar in &bars {
+            writer.append(bar).unwrap();
+        }
+        drop(writer);
+
+        let shared = SharedData::new();
+        shared.enable(dir.path().to_owned());
+        shared.minutes.poll(dir.path());
+
+        let reg_key = SeriesKey::new(Feed::Stock(code, Venue::Combined), Period::M60, BarSession::Regular);
+        let reg_rows = collected_minutes(&shared, now, reg_key, day).unwrap();
+        assert_eq!(reg_rows.len(), 2);
+        assert_eq!(reg_rows[0].bucket.start(), crate::clock::kst(day, 9, 0, 0));
+        assert_eq!(reg_rows[1].bucket.start(), crate::clock::kst(day, 15, 0, 0));
+        assert_eq!(reg_rows[1].ohlcv.close().centi(), 7_200_000);
+        assert_eq!(reg_rows[1].ohlcv.volume(), domain::Volume(50));
+
+        let all_key = SeriesKey::all(Feed::Stock(code, Venue::Combined), Period::M60);
+        let all_rows = collected_minutes(&shared, now, all_key, day).unwrap();
+        let last = all_rows.last().unwrap();
+        assert_eq!(last.ohlcv.close().centi(), 7_500_000);
+        assert_eq!(last.ohlcv.volume(), domain::Volume(90));
+
+        let missing_open = SeriesKey::new(Feed::Stock(StockCode::parse("000660").unwrap(), Venue::Combined), Period::M1, BarSession::Regular);
+        assert!(collected_minutes(&shared, now, missing_open, day).is_none());
     }
 }

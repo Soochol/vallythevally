@@ -73,6 +73,7 @@ function fixture(pages: (q: BarsQuery) => BarsPage | Promise<BarsPage>) {
     fetched,
     settle,
     subscribed: () => [...subs.values()].map((s) => `${s.key.symbol}/${s.key.venue}/${s.key.period}`),
+    subscribedKeys: () => [...subs.values()].map((s) => s.key),
     push: (symbol: string, m: SubEvent) => [...subs.values()].filter((s) => s.key.symbol === symbol).forEach((s) => s.handler(m)),
     mainTimes: () => new Set(ts(main)),
     flush: () => layer.flush(main),
@@ -360,5 +361,37 @@ test("비교 범례 원천은 끝점 체결만 갱신하고 같은 모양은 버
   const shifted = f.layer.legendValues(2)[0]!.values;
   expect(shifted).toEqual(["—", "0.00%", "+4.76%", "+9.52%", "+13.33%"]);
   expect(tracked.shapeVersion).toBe(baseVersion + 3);
+  f.layer.dispose();
+});
+
+test("정규장 옵션은 주식 비교 종목에만 regularHours를 붙이고 토글 시 다시 연다", async () => {
+  const f = fixture((q) => page(q.symbol, bars(1, 3), null));
+  const venueFor = (code: string) => compareVenue(code, { symbol: "005930", venue: "combined" as ShownVenue });
+  const entries = [entry("000660", 1), entry("IDX:001", 2)];
+
+  f.layer.setCodes(entries, { period: "3m", venueFor, regularHours: true });
+  expect(f.fetched).toEqual([
+    { symbol: "000660", venue: "combined", period: "3m", regularHours: true },
+    { symbol: "IDX:001", venue: null, period: "3m" },
+  ]);
+  expect(f.subscribedKeys()).toEqual([
+    { symbol: "000660", venue: "combined", period: "3m", regularHours: true },
+    { symbol: "IDX:001", venue: null, period: "3m" },
+  ]);
+
+  f.layer.setCodes(entries, { period: "3m", venueFor, regularHours: false });
+  expect(f.fetched).toEqual([
+    { symbol: "000660", venue: "combined", period: "3m", regularHours: true },
+    { symbol: "IDX:001", venue: null, period: "3m" },
+    { symbol: "000660", venue: "combined", period: "3m" },
+  ]);
+  expect(f.subscribedKeys()).toEqual([
+    { symbol: "IDX:001", venue: null, period: "3m" },
+    { symbol: "000660", venue: "combined", period: "3m" },
+  ]);
+
+  f.layer.setCodes(entries, { period: "3m", venueFor, regularHours: true });
+  expect(f.fetched).toHaveLength(4);
+  expect(f.fetched[3]).toEqual({ symbol: "000660", venue: "combined", period: "3m", regularHours: true });
   f.layer.dispose();
 });

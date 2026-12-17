@@ -67,6 +67,7 @@ mod quote_routes;
 mod quote_routes_errors;
 mod rankings;
 mod rankings_overview_shared;
+mod regular_hours_bars;
 mod screener_kis;
 mod screener_live;
 mod shared_front;

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { TickMarkType } from "lightweight-charts";
-import { formatBarTime, formatKstClock, formatTickMark, fromChartTime, isRegularHours, kstDateChanges, toChartTime } from "./time";
+import { formatBarTime, formatKstClock, formatTickMark, fromChartTime, isRegularHours, isRegularTradeTime, kstDateChanges, toChartTime } from "./time";
 
 // 2026-11-06 00:00 KST = 2026-11-05 15:00 UTC
 const nov6Kst = Date.UTC(2026, 10, 6) / 1000 - 32400;
@@ -85,4 +85,16 @@ test("정규장 판정은 KST 09:00~15:30만 참이고 UTC 날짜 경계를 넘�
   expect(isRegularHours(Date.UTC(2026, 10, 6, 23, 59) / 1000)).toBe(false);
   expect(isRegularHours(Date.UTC(2026, 10, 7, 0, 0) / 1000)).toBe(true);
   expect(isRegularHours(Date.UTC(2026, 10, 6, 15, 0) / 1000)).toBe(false);
+});
+
+test("정규장 체결 시각 판정은 KST 09:00:00~15:30:59만 참이다", () => {
+  const kst = (h: number, m: number, s = 0) => nov6Kst + h * 3600 + m * 60 + s;
+  expect(isRegularTradeTime(kst(8, 30, 0))).toBe(false);
+  expect(isRegularTradeTime(kst(8, 59, 59))).toBe(false);
+  expect(isRegularTradeTime(kst(9, 0, 0))).toBe(true);
+  expect(isRegularTradeTime(kst(15, 30, 0))).toBe(true);
+  expect(isRegularTradeTime(kst(15, 30, 59))).toBe(true);
+  expect(isRegularTradeTime(kst(15, 31, 0))).toBe(false);
+  expect(isRegularTradeTime(kst(15, 35, 0))).toBe(false);
+  expect(isRegularTradeTime(kst(18, 0, 0))).toBe(false);
 });

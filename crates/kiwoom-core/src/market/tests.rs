@@ -2,7 +2,11 @@ use browser_contract::{Broker, DayHistory, FeedExpected, ForeignHoldingDay, Fund
 use domain::{IndexCode, KstDate, KstTime, Period, StockCode, TimeOfDay, Venue, Volume};
 use serde_json::json;
 
-use super::bars::{ChartRows, DailyChart, DailyChartResponse, IndexDailyChart, IndexDailyChartResponse, IndexMinuteChart, IndexMinuteChartResponse, MinuteChart, MinuteChartResponse, RegularCloseRow, RegularDailyChart, RegularDailyChartResponse, parse_chart, parse_chart_observing, parse_regular_close};
+use super::bars::{
+    ChartRows, DailyChart, DailyChartResponse, IndexDailyChart, IndexDailyChartResponse, IndexMinuteChart, IndexMinuteChartResponse, MinuteChart, MinuteChartResponse, RegularCloseRow,
+    RegularDailyChart, RegularDailyChartResponse, RegularMinuteChart, RegularMinuteChartResponse, RegularMonthlyChart, RegularMonthlyChartResponse, RegularWeeklyChart,
+    RegularWeeklyChartResponse, RegularYearlyChart, RegularYearlyChartResponse, parse_chart, parse_chart_observing, parse_regular_close,
+};
 use super::intraday::{StockOrderBook, StockOrderBookResponse, StockProgramTrades, StockProgramTradesResponse, StockTrades, StockTradesResponse};
 use super::investors::{InvestorUnit, StockForeignHoldings, StockForeignHoldingsResponse, StockInvestorDays, StockInvestorDaysResponse, into_net_shares_history, is_intraday_session};
 use super::quotes::{DaySummaryRow, StockBasicInfo, StockBasicInfoResponse, StockQuotes, StockQuotesResponse, parse_day_summary, parse_fundamentals, parse_quotes};
@@ -256,8 +260,12 @@ fn regular_daily_chart_requests_krx_code_and_parses_regular_close_without_sign()
     assert_eq!(RegularDailyChart::API_ID.path(), "/api/dostk/chart");
     assert_eq!(RegularDailyChart::API_ID.as_str(), "ka11081");
     assert_eq!(
-        serde_json::to_value(RegularDailyChart::new(code, base)).unwrap(),
+        serde_json::to_value(RegularDailyChart::new(code, Venue::Krx, base)).unwrap(),
         json!({"stk_cd": "005930", "base_dt": "20261215", "upd_stkpc_tp": "1"})
+    );
+    assert_eq!(
+        serde_json::to_value(RegularDailyChart::new(code, Venue::Combined, base)).unwrap(),
+        json!({"stk_cd": "005930_AL", "base_dt": "20261215", "upd_stkpc_tp": "1"})
     );
 
     let descending: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": [
@@ -293,4 +301,77 @@ fn regular_daily_chart_requests_krx_code_and_parses_regular_close_without_sign()
     assert_eq!(parse_regular_close(&null_list, base), None);
     let blank: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": [{"dt": "", "cur_prc": ""}]})).unwrap();
     assert_eq!(parse_regular_close(&blank, base), None);
+}
+
+#[test]
+fn regular_chart_requests_and_responses_parse_ohlcv_across_periods() {
+    let base = day(2026, 12, 15);
+    let code = stock("005930");
+    assert_eq!(RegularMinuteChart::API_ID, crate::api_id::ApiId::Ka11080);
+    assert_eq!(RegularMinuteChart::API_ID.path(), "/api/dostk/chart");
+    assert_eq!(RegularMinuteChart::API_ID.as_str(), "ka11080");
+    assert!(RegularMinuteChart::new(code, Venue::Combined, Period::Day, base).is_none());
+    assert_eq!(
+        serde_json::to_value(RegularMinuteChart::new(code, Venue::Combined, Period::M15, base).unwrap()).unwrap(),
+        json!({"stk_cd": "005930_AL", "tic_scope": "15", "upd_stkpc_tp": "1", "base_dt": "20261215"})
+    );
+    assert_eq!(
+        serde_json::to_value(RegularMinuteChart::new(code, Venue::Krx, Period::M1, base).unwrap()).unwrap(),
+        json!({"stk_cd": "005930", "tic_scope": "1", "upd_stkpc_tp": "1", "base_dt": "20261215"})
+    );
+
+    let minute_body: RegularMinuteChartResponse = serde_json::from_value(json!({"result_list": [
+        {"cntr_tm": "20261215153000", "open_pric": "+171000", "high_pric": "+172000", "low_pric": "-170000", "cur_prc": "-171700", "trde_qty": "1200"},
+        {"cntr_tm": "20261215090000", "open_pric": "170000", "high_pric": "171500", "low_pric": "169500", "cur_prc": "171000", "trde_qty": "500"}
+    ]})).unwrap();
+    let ChartRows::Rows(minutes) = parse_chart(minute_body, Period::M1).unwrap() else {
+        panic!("expected minute rows");
+    };
+    assert_eq!(minutes.len(), 2);
+    assert_eq!(minutes[0].bucket.start(), KstTime::from_kst_civil(base, TimeOfDay::hms(9, 0, 0).unwrap()));
+    assert_eq!(minutes[1].bucket.start(), KstTime::from_kst_civil(base, TimeOfDay::hms(15, 30, 0).unwrap()));
+    assert_eq!(minutes[1].ohlcv.close().centi(), 17_170_000);
+    assert_eq!(minutes[1].ohlcv.volume(), Volume(1200));
+
+    let daily_body: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": [
+        {"dt": "20261215", "open_pric": "170000", "high_pric": "173000", "low_pric": "169000", "cur_prc": "-171700", "trde_qty": "999"}
+    ]})).unwrap();
+    let ChartRows::Rows(daily) = parse_chart(daily_body, Period::Day).unwrap() else {
+        panic!("expected daily rows");
+    };
+    assert_eq!(daily.len(), 1);
+    assert_eq!(daily[0].bucket.start().kst_date(), base);
+    assert_eq!(daily[0].ohlcv.open().centi(), 17_000_000);
+    assert_eq!(daily[0].ohlcv.high().centi(), 17_300_000);
+    assert_eq!(daily[0].ohlcv.low().centi(), 16_900_000);
+    assert_eq!(daily[0].ohlcv.close().centi(), 17_170_000);
+    assert_eq!(daily[0].ohlcv.volume(), Volume(999));
+
+    let null_daily: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": null})).unwrap();
+    assert_eq!(parse_chart(null_daily, Period::Day).unwrap(), ChartRows::Rows(vec![]));
+
+    assert_eq!(RegularWeeklyChart::API_ID, crate::api_id::ApiId::Ka11082);
+    assert_eq!(RegularWeeklyChart::API_ID.as_str(), "ka11082");
+    assert_eq!(RegularWeeklyChart::API_ID.path(), "/api/dostk/chart");
+    assert_eq!(serde_json::to_value(RegularWeeklyChart::new(code, Venue::Combined, base)).unwrap()["stk_cd"], "005930_AL");
+    let weekly: RegularWeeklyChartResponse = serde_json::from_value(json!({"result_list": [
+        {"dt": "20261214", "open_pric": "100", "high_pric": "120", "low_pric": "90", "cur_prc": "110", "trde_qty": "10"}
+    ]})).unwrap();
+    assert!(matches!(parse_chart(weekly, Period::Week).unwrap(), ChartRows::Rows(rows) if rows.len() == 1));
+
+    assert_eq!(RegularMonthlyChart::API_ID, crate::api_id::ApiId::Ka11083);
+    assert_eq!(RegularMonthlyChart::API_ID.as_str(), "ka11083");
+    assert_eq!(RegularMonthlyChart::API_ID.path(), "/api/dostk/chart");
+    assert_eq!(serde_json::to_value(RegularMonthlyChart::new(code, Venue::Krx, base)).unwrap()["stk_cd"], "005930");
+    let monthly: RegularMonthlyChartResponse = serde_json::from_value(json!({"result_list": null})).unwrap();
+    assert_eq!(parse_chart(monthly, Period::Month).unwrap(), ChartRows::Rows(vec![]));
+
+    assert_eq!(RegularYearlyChart::API_ID, crate::api_id::ApiId::Ka11094);
+    assert_eq!(RegularYearlyChart::API_ID.as_str(), "ka11094");
+    assert_eq!(RegularYearlyChart::API_ID.path(), "/api/dostk/chart");
+    assert_eq!(serde_json::to_value(RegularYearlyChart::new(code, Venue::Combined, base)).unwrap()["stk_cd"], "005930_AL");
+    let yearly: RegularYearlyChartResponse = serde_json::from_value(json!({"result_list": [
+        {"dt": "20260102", "open_pric": "100", "high_pric": "150", "low_pric": "80", "cur_prc": "140", "trde_qty": "20"}
+    ]})).unwrap();
+    assert!(matches!(parse_chart(yearly, Period::Year).unwrap(), ChartRows::Rows(rows) if rows.len() == 1));
 }

@@ -6,7 +6,7 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
-use domain::{Feed, SeriesKey, Symbol};
+use domain::{BarSession, Feed, SeriesKey, Symbol};
 use futures::{Sink, SinkExt, Stream, StreamExt};
 
 use crate::api::{ClientMessage, FeedKind, ServerMessage, SubErrorCode, SymbolCode};
@@ -252,8 +252,11 @@ where
 
 fn on_text(hub: &HubHandle, outbox: &Outbox, conn: ConnId, text: &str) {
     match serde_json::from_str::<ClientMessage>(text) {
-        Ok(ClientMessage::Subscribe { sub, symbol, venue, period }) => {
-            let key = Symbol::parse(&symbol.0).ok().and_then(|s| Feed::new(s, venue.map(Into::into))).map(|feed| SeriesKey { feed, period: period.into() });
+        Ok(ClientMessage::Subscribe { sub, symbol, venue, period, regular_hours }) => {
+            let key = Symbol::parse(&symbol.0)
+                .ok()
+                .and_then(|s| Feed::new(s, venue.map(Into::into)))
+                .map(|feed| SeriesKey { feed, period: period.into(), session: BarSession::for_feed(feed, regular_hours) });
             match key {
                 Some(key) => hub.subscribe(conn, SubId(sub), key),
                 None => {

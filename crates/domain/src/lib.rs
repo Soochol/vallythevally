@@ -12,7 +12,7 @@ mod time;
 mod trade;
 
 pub use aggregate::{Aggregator, Applied, CurrentBar, IgnoreReason, SeedBoundary, aggregate};
-pub use bar::{BarSource, ConfirmedBar, Ohlcv, OhlcvError, SeriesKey};
+pub use bar::{BarSession, BarSource, ConfirmedBar, Ohlcv, OhlcvError, REGULAR_CLOSE_MINUTE, REGULAR_OPEN, REGULAR_OPEN_MINUTE, REGULAR_TRADE_END, SeriesKey};
 pub use fresh_wall::{FRESH_WALL_DEFAULT_WINDOW_MS, FreshWall, FreshWallChange, FreshWallConfig, FreshWallTracker};
 pub use listing::{AuditStatus, Listing, ListingRow, classify};
 pub use micro::{BookSideLevel, MicroConfig, MicroEvent, MicroEventDetector, MicroEventKind, MicroSide, OfiSnapshot};

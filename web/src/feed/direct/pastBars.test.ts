@@ -143,4 +143,14 @@ describe("본 적재가 없는 1분 씨앗 미루기", () => {
     expect(fetched).toEqual([]);
     expect(timers.every((timer) => !timer.live)).toBe(true);
   });
+
+  test("정규장 본 적재와 전체 본 적재의 씨앗 캐시를 분리한다", async () => {
+    const { sharing, fetched } = rig();
+    sharing.note({ ...main("D"), regularHours: true }, Promise.resolve(page("D")));
+    await sharing.past(seedOf("D"));
+    expect(fetched).toHaveLength(1);
+    expect(fetched[0]!.query.regularHours).toBeUndefined();
+    await sharing.past({ ...seedOf("D"), regularHours: true });
+    expect(fetched).toHaveLength(1);
+  });
 });
