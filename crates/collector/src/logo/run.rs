@@ -124,6 +124,7 @@ mod tests {
                 nxt_enable: "N".into(),
                 reg_day: "20200101".into(),
                 audit_info: "정상".into(),
+                state: String::new(),
                 list_count: "1000000".into(),
             })
         });

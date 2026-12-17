@@ -36,10 +36,7 @@ function FundsLimitCard({ card, pressed, disabled, title, noteId, onSelect }: Ca
   const nameId = `${id}-name`;
   const tagId = `${id}-tag`;
   const amountId = `${id}-amount`;
-  const quantityId = `${id}-quantity`;
-  const describedBy = [tagId, amountId, card.quantity !== null ? quantityId : null, noteId ?? null]
-    .filter((part): part is string => part !== null)
-    .join(" ");
+  const describedBy = [tagId, amountId, ...(noteId === undefined ? [] : [noteId])].join(" ");
 
   return (
     <button
@@ -56,11 +53,6 @@ function FundsLimitCard({ card, pressed, disabled, title, noteId, onSelect }: Ca
     >
       <span id={nameId} className="od-funds-card-name">{card.name}</span>
       <small id={tagId} className="od-funds-card-tag">{card.tag}</small>
-      {card.quantity !== null && (
-        <span id={quantityId} className="od-funds-qty" data-testid={`funds-${card.key}-quantity`} data-zero={card.zero ? "" : undefined}>
-          {card.quantity}
-        </span>
-      )}
       <b id={amountId} className="od-funds-amount" data-testid={`funds-${card.key}-amount`}>{card.amount}</b>
     </button>
   );
@@ -141,15 +133,9 @@ export function FundsPopover({ account, accountText, balance, orderable, funding
             </div>
           )}
         </PopGroup>
-        {(view.rates !== null || assets !== null || (funds !== null && funds.withdrawable !== null)) && (
+        {(assets !== null || (funds !== null && funds.withdrawable !== null)) && (
           <PopGroup label="계좌">
             <dl className="od-funds-facts" data-testid={assets !== null ? "funds-assets" : undefined}>
-              {view.rates !== null && (
-                <div data-testid="funds-rates" title={view.rates.detail}>
-                  <dt>증거금률</dt>
-                  <dd>적용 {view.rates.applied}</dd>
-                </div>
-              )}
               {funds !== null && funds.withdrawable !== null && (
                 <div data-testid="funds-withdrawable">
                   <dt>출금 가능</dt>

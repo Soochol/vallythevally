@@ -33,7 +33,7 @@ async fn front(per_second: u32, burst: u32) -> Front {
     serve_fake_query_pool(&socket);
     let day = KstDate::parse_yyyymmdd(DAY).unwrap();
     let header = Header::new(DataKind::Symbols, day, 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
-    let row = ListedRow { code: "005930".into(), name: "삼성전자".into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() };
+    let row = ListedRow { code: "005930".into(), name: "삼성전자".into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), state: String::new(), list_count: "1000".into() };
     write_snapshot_at(data_path(shared.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![row] }).unwrap();
     let query = QuerySettings { socket, per_second, burst };
     let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: Some(query), latest_reuse: Duration::ZERO };

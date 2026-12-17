@@ -106,6 +106,7 @@ pub fn seed_market_store(dest: &Path, market: &super::krx::KrxMarket) {
             nxt_enable: "N".into(),
             reg_day: s.reg_day.yyyymmdd(),
             audit_info: s.audit_info.clone(),
+            state: String::new(),
             list_count: s.listed_shares.map_or(String::new(), |shares| format!("{shares:016}")),
         })
         .collect();

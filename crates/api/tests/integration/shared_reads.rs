@@ -10,7 +10,7 @@ use shared_reads::{Reads, ReadsConfig};
 const DAY: &str = "20261109";
 
 fn listed(code: &str, name: &str) -> ListedRow {
-    ListedRow { code: code.into(), name: name.into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() }
+    ListedRow { code: code.into(), name: name.into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), state: String::new(), list_count: "1000".into() }
 }
 
 async fn found_headers_no_store(browser: &mut common::Browser, base: &str) -> Option<String> {

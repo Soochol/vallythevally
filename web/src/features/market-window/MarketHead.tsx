@@ -30,7 +30,7 @@ interface Props {
   readonly lastPrice?: number | null;
   readonly priceWithheld?: boolean;
   readonly previousClose?: number | null;
-  readonly nxtBadge?: boolean;
+  readonly badges?: boolean;
   readonly trailing?: ReactNode;
 }
 
@@ -40,11 +40,11 @@ export function MarketSymbolName({ windowId, code }: { readonly windowId: Window
   return <InlineSymbolInput windowId={windowId} code={code} name={name} className="mw-head-name" testId="market-symbol-name" />;
 }
 
-export function MarketHead({ windowId, code, venue, lastPrice, priceWithheld = false, previousClose, nxtBadge = false, trailing }: Props) {
+export function MarketHead({ windowId, code, venue, lastPrice, priceWithheld = false, previousClose, badges = false, trailing }: Props) {
   const info = useSymbolInfo(code).data;
   const quote = useDayQuote(code, venue);
   return (
     <SymbolHead windowId={windowId} code={code} name={info?.name ?? null} lastPrice={priceWithheld ? null : lastPrice ?? quote.price} previousClose={previousClose ?? quote.previousClose}
-      nxtTraded={nxtBadge && info?.nxtEnabled === true} mock={false} testIdPrefix="market-symbol" trailing={trailing} />
+      nxtTraded={badges && info?.nxtEnabled === true} marginRate={badges ? info?.marginRate : undefined} mock={false} testIdPrefix="market-symbol" trailing={trailing} />
   );
 }

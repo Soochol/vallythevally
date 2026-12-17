@@ -223,6 +223,7 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 @container book (width < 300px) {
   .bk .mw-head { gap:var(--s1); padding-inline:var(--s1); }
   .bk .mw-head-price { margin-left:0; }
+  .bk .mw-head-margin { display:none; }
   .bk > * { --mw-price-col:calc(72px + 4px); }
   .bk :is(.mw-qty-change, .mw-info-layer, .mw-box-layer, .mw-strip-clock-lead, .mw-strip-clock-sec) { display:none; }
   .bk :is(.mw-lr, .mw-limit, .mw-lhead, .mw-footer) { padding-inline:var(--s0); }

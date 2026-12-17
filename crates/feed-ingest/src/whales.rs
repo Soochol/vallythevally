@@ -296,6 +296,7 @@ mod tests {
                 nxt_enable: "N".to_owned(),
                 reg_day: "20200101".to_owned(),
                 audit_info: String::new(),
+                state: String::new(),
                 list_count: "1000".to_owned(),
             })
             .collect();

@@ -184,6 +184,9 @@ pub struct SymbolInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub trading_halted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub margin_rate: Option<u8>,
 }
 
 impl From<&domain::SymbolInfo> for SymbolInfo {
@@ -195,6 +198,7 @@ impl From<&domain::SymbolInfo> for SymbolInfo {
             market: s.market.into(),
             nxt_enabled: s.nxt_enabled,
             trading_halted: None,
+            margin_rate: None,
         }
     }
 }

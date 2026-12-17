@@ -111,6 +111,7 @@ fn listed(code: &str, name: &str, market_code: &str) -> ListedRow {
         nxt_enable: "Y".into(),
         reg_day: "19750611".into(),
         audit_info: "정상".into(),
+        state: if code == "005930" { "증거금20%|담보대출|신용가능".into() } else { String::new() },
         list_count: "1000".into(),
     }
 }
@@ -136,7 +137,10 @@ async fn symbols_come_from_the_collector_dictionary_and_are_not_prepared_before_
     let (status, found) = h.get("/api/symbols?q=%EC%82%BC%EC%84%B1").await;
     assert_eq!(status, 200, "{found}");
     assert_eq!(found.as_array().unwrap().iter().map(|info| info["code"].as_str().unwrap()).collect::<Vec<_>>(), vec!["005930"]);
+    assert_eq!(found[0]["marginRate"], 20, "검색으로 고른 종목도 증거금률을 안다: {found}");
+    assert_eq!(h.get("/api/symbols/005930").await.1["marginRate"], 20);
     let (status, one) = h.get("/api/symbols/069500").await;
+    assert!(one.get("marginRate").is_none(), "목록에 없으면 싣지 않는다: {one}");
     assert_eq!((status, one["name"].as_str(), one["kind"].as_str()), (200, Some("KODEX 200"), Some("etf")), "{one}");
     let (status, etfs) = h.get("/api/symbols?q=KODEX&kind=etf").await;
     assert_eq!((status, etfs.as_array().map(Vec::len)), (200, Some(1)));

@@ -76,7 +76,7 @@ async function openFunds(page: Page): Promise<Locator> {
 
 async function expectFundsSections(panel: Locator): Promise<void> {
   await expect(panel.getByTestId("funds-cash")).toContainText("현금");
-  await expect(panel.getByTestId("funds-cash")).toContainText("미수 포함");
+  await expect(panel.getByTestId("funds-cash")).toContainText("미수 가능 · 계좌 40%");
   await expect(panel.getByTestId("funds-cash-amount")).toHaveText("21,495,000원");
   await expect(panel.getByTestId("funds-credit")).toContainText("신용");
   await expect(panel.getByTestId("funds-credit")).toContainText("보증금 45%");
