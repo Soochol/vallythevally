@@ -16,7 +16,7 @@ use server::investor_days::InvestorUnit as DayUnit;
 use server::kiwoom::api::{
     AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart,
     IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorTradeSide, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
-    MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
+    MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, NewsArticleRequest, NewsListRequest, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
     ProgramTrendByDay, ProgramTrendByMinute, RankMarket, RegularDailyChart, RegularMinuteChart, RegularMonthlyChart, RegularWeeklyChart, RegularYearlyChart, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
     StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
     TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart, TradingApiId,
@@ -402,6 +402,8 @@ fn market_samples() -> Vec<Sample> {
         sample(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, InvestorTradeSide::Buy, InvestorUnit::Amount)),
         sample(DailyStockPrice::new(code, today)),
         sample(StockProgramStatus::new(today, ListedMarket::Kospi, Venue::Combined)),
+        sample(NewsListRequest::new("20261117", "")),
+        sample(NewsArticleRequest::new("20261117", "00083000", "24", "02")),
     ]
 }
 
@@ -521,6 +523,8 @@ const TRS_ABSENT_FROM_SPEC: &[(&str, &str)] = &[
     ("ka11082", "주식주봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
     ("ka11083", "주식월봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
     ("ka11094", "주식년봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
+    ("ka07020", "뉴스 리스트 조회. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
+    ("ka07021", "뉴스 정보 상세 조회. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
 ];
 
 fn key(tr: &str, kind: Kind, field: &str) -> String {

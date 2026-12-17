@@ -143,3 +143,26 @@ fn forget_idle_keeps_learned_limits_after_ten_seconds() {
     fill(&mut windows, "ka10081", Priority::Screen, later, 4);
     assert_eq!(windows.try_send("ka10081", Priority::Screen, later + 10), Err(later + SPAN));
 }
+
+#[test]
+fn kiwoom_one_per_second_news_trs_are_capped_per_tr_and_per_key() {
+    assert_eq!(KIWOOM_ONE_PER_SECOND_TRS, ["ka07020", "ka07021"]);
+    assert_eq!(kiwoom_real_limit("ka07020"), KIWOOM_ONE_PER_SECOND_LIMIT);
+    assert_eq!(kiwoom_real_limit("ka07021"), KIWOOM_ONE_PER_SECOND_LIMIT);
+
+    let mut key_a = RateWindows::kiwoom_real();
+    let mut key_b = RateWindows::kiwoom_real();
+
+    assert_eq!(key_a.try_send("ka07020", Priority::Screen, T0), Ok(()));
+    assert_eq!(key_a.try_send("ka07020", Priority::Screen, T0), Err(T0 + SPAN));
+    assert_eq!(key_a.try_send("ka07020", Priority::Screen, T0 + SPAN - 1), Err(T0 + SPAN));
+    assert_eq!(key_a.try_send("ka07021", Priority::Screen, T0), Ok(()));
+    assert_eq!(key_a.try_send("ka07021", Priority::Screen, T0 + 10), Err(T0 + SPAN));
+
+    assert_eq!(key_b.try_send("ka07020", Priority::Screen, T0), Ok(()));
+    assert_eq!(key_b.try_send("ka07020", Priority::Screen, T0), Err(T0 + SPAN));
+    assert_eq!(key_b.try_send("ka07021", Priority::Screen, T0), Ok(()));
+
+    assert_eq!(key_a.try_send("ka07020", Priority::Screen, T0 + SPAN), Ok(()));
+    assert_eq!(key_a.try_send("ka07021", Priority::Screen, T0 + SPAN), Ok(()));
+}

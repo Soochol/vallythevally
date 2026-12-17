@@ -621,6 +621,10 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<TapeMatrixGrid>(),
         generated::<TapeMatrixSettings>(),
         generated::<TapeMatrixShow>(),
+        generated::<NewsScope>(),
+        generated::<NewsItem>(),
+        generated::<NewsPage>(),
+        generated::<NewsArticle>(),
     ];
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()

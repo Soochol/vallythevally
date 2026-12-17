@@ -3,7 +3,7 @@ use sqlx::Row;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteRow;
 
-use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, TapeMatrixSettings, UiState, UnixSeconds, WatchGrid, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, is_legacy_watchlist_merge, parse_layout_feed};
+use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, NewsScope, Revision, Screens, SymbolCode, TapeMatrixSettings, UiState, UnixSeconds, WatchGrid, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, is_legacy_watchlist_merge, parse_layout_feed};
 use crate::db::{AppDb, DbError};
 
 #[derive(Debug)]
@@ -315,6 +315,14 @@ fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
                 .and_then(InvestorView::normalized);
             WindowContent::Investors { view }
         }
+        "news" => {
+            let scope = r
+                .get::<Option<String>, _>("news_scope")
+                .map(|raw| from_wire_name::<NewsScope>("news_scope", raw))
+                .transpose()?
+                .and_then(NewsScope::normalized);
+            WindowContent::News { scope }
+        }
         "tape_matrix" => match r.get::<Option<String>, _>("tape_matrix") {
             Some(raw) => {
                 let stored = serde_json::from_str::<TapeMatrixSettings>(&raw).map_err(|e| corrupt("호가 미니 그리드 창", e))?;
@@ -394,6 +402,7 @@ struct WindowRowColumns {
     index_intraday: Option<String>,
     investor_view: Option<String>,
     tape_matrix: Option<String>,
+    news_scope: Option<String>,
 }
 
 impl WindowRowColumns {
@@ -468,6 +477,10 @@ impl WindowRowColumns {
                     .map(|v| serde_json::to_string(&v).expect("InvestorView는 언제나 직렬화된다")),
                 ..Self::default()
             },
+            WindowContent::News { scope } => Self {
+                news_scope: scope.and_then(NewsScope::normalized).map(|s| wire_name(&s)),
+                ..Self::default()
+            },
             WindowContent::TapeMatrix(settings) => {
                 let settings = settings.clone().normalized();
                 Self {
@@ -516,7 +529,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
     for (position, w) in input.windows.iter().enumerate() {
         let cols = WindowRowColumns::from_content(&w.content);
         sqlx::query(
-            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday, investor_view, tape_matrix, watch_grid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday, investor_view, tape_matrix, watch_grid, news_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&input.id)
         .bind(w.id.as_str())
@@ -538,6 +551,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
         .bind(cols.investor_view)
         .bind(cols.tape_matrix)
         .bind(cols.watch_grid)
+        .bind(cols.news_scope)
         .execute(&mut *tx)
         .await?;
     }
@@ -1381,7 +1395,7 @@ mod tests {
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
                     WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
-                    WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
+                    WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } | WindowContent::News { .. } => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     .bind(w.id.as_str()).bind(position as i64).bind(window_kind(&w.content)).bind(w.link.as_ref().map(wire_name)).bind(symbol).bind(venue).bind(period).bind(chart_settings).bind(list).bind(screen)
@@ -2082,6 +2096,41 @@ mod tests {
             tx.commit().await.unwrap();
             assert!(matches!(get_layout(&db, "L9").await, Err(StoreError::Db(_))), "{corrupt_json}");
         }
+    }
+
+    #[tokio::test]
+    async fn news_window_round_trips_normalizes_default_and_enforces_column_constraint() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        let db = AppDb::open(&path).await.unwrap();
+
+        let windows = vec![
+            chart("c", "005930", Some(Venue::Krx)),
+            LayoutWindow { id: window_id("news-none"), link: Some(LinkColor::A), content: WindowContent::News { scope: None } },
+            LayoutWindow { id: window_id("news-symbol"), link: None, content: WindowContent::News { scope: Some(NewsScope::Symbol) } },
+            LayoutWindow { id: window_id("news-all"), link: Some(LinkColor::B), content: WindowContent::News { scope: Some(NewsScope::All) } },
+        ];
+        assert!(crate::setup_documents::check_layout("L-news", &layout_at("L-news", "뉴스", windows.clone(), 1)).is_ok());
+        put_layout(&db, &layout_at("L-news", "뉴스", windows.clone(), 1), UnixSeconds(100)).await.unwrap();
+
+        let mut expected = windows.clone();
+        expected[2].content = WindowContent::News { scope: None };
+        assert_eq!(get_layout(&db, "L-news").await.unwrap().windows, expected);
+
+        let stored_none: Option<String> = sqlx::query_scalar("SELECT news_scope FROM layout_windows WHERE layout_id = 'L-news' AND id = 'news-none'").fetch_one(db.read()).await.unwrap();
+        let stored_symbol: Option<String> = sqlx::query_scalar("SELECT news_scope FROM layout_windows WHERE layout_id = 'L-news' AND id = 'news-symbol'").fetch_one(db.read()).await.unwrap();
+        let stored_all: Option<String> = sqlx::query_scalar("SELECT news_scope FROM layout_windows WHERE layout_id = 'L-news' AND id = 'news-all'").fetch_one(db.read()).await.unwrap();
+        assert_eq!((stored_none, stored_symbol), (None, None));
+        assert_eq!(stored_all.as_deref(), Some("all"));
+
+        {
+            let mut tx = db.begin_write().await.unwrap();
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, news_scope) VALUES ('L-news', 'bad1', 90, 'trades', 'all')").execute(&mut *tx).await.is_err());
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, news_scope) VALUES ('L-news', 'bad2', 91, 'news', 'sector')").execute(&mut *tx).await.is_err());
+            sqlx::query("UPDATE layout_windows SET news_scope = 'symbol' WHERE layout_id = 'L-news' AND id = 'news-none'").execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        assert_eq!(get_layout(&db, "L-news").await.unwrap().windows[1].content, WindowContent::News { scope: None });
     }
 
     #[test]
