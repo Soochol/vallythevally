@@ -413,10 +413,12 @@ export class Vault {
         try {
           const scoped = await this.store.forAccount(account);
           await scoped.clearKeys();
-          await this.refresh();
         } catch {
           return this.reply({ type: "failed", id: command.id, code: "storage_failed", status: this.status() });
         }
+        await this.refresh().catch(() => {
+          if (this.shownAccount === account) this.clearRenderedKeys();
+        });
         this.engineClient?.lock();
         this.postVaultBroadcast({ type: "lock" });
         this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
