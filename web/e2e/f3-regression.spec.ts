@@ -37,6 +37,7 @@ for (const history of ["loaded", "older"] as const) {
       await page.reload();
       await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
       await expect.poll(async () => (await mirror(page)).length).toBe(1);
+      if (history === "older") await expect.poll(async () => (await mirror(page))[0]?.points[0]?.x).toBeLessThan(0);
       await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.5);
       await expect.poll(async () => (await mirror(page))[0]?.handles.length).toBe(1);
       const before = (await mirror(page))[0]!;

@@ -300,9 +300,14 @@ test("정규장 자동 과거 조회가 실패해도 스위치를 끄면 일반 
     (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "3m" && !url.searchParams.has("before"),
     { body: { symbol: "005930", venue: "combined", period: "3m", bars: PRE_MARKET_BARS, current: null, nextBefore: cursor, seq: null } },
   );
+  const isOlderPage = (url: URL) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "3m" && url.searchParams.get("before") === String(cursor);
   scenario.reply(
-    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "3m" && url.searchParams.get("before") === String(cursor),
+    (url) => isOlderPage(url) && isRegularSearch(url.search),
     { status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움 조회 실패", reason: null, retryAt: null, manualActionRequired: false } } },
+  );
+  scenario.reply(
+    (url) => isOlderPage(url) && !isRegularSearch(url.search),
+    { body: { symbol: "005930", venue: "combined", period: "3m", bars: [], current: null, nextBefore: null, seq: null } },
   );
   seedChart(scenario, "3m", { regularHoursOnly: true });
   const barRequests = trackBarRequests(page);
@@ -314,7 +319,12 @@ test("정규장 자동 과거 조회가 실패해도 스위치를 끄면 일반 
 
   const requestsBeforeToggleOff = barRequests.length;
   await openChartSettings(page, "시간");
+  const plainOlderPage = page.waitForResponse((res) => {
+    const url = new URL(res.url());
+    return isOlderPage(url) && !isRegularSearch(url.search);
+  });
   await regularSwitch(page).click();
+  await plainOlderPage;
   await expect(chart).toHaveAttribute("data-bar-count", String(PRE_MARKET_BARS.length));
   await expect(cell(page).getByRole("button", { name: "다시 시도" })).toBeHidden();
   await pollSaved(() => barRequests.slice(requestsBeforeToggleOff).some((s) => !isRegularSearch(s))).toBe(true);
