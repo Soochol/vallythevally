@@ -72,23 +72,23 @@ function seedScreener(scenario: Scenario) {
   });
 }
 
-async function openPhoneWithMicro(page: Page, path: string) {
+async function openPhoneWithNano(page: Page, path: string) {
   await page.addInitScript((key) => {
-    localStorage.setItem(key, "micro");
+    localStorage.setItem(key, "nano");
   }, DENSITY_STORAGE_KEY);
   await page.goto(path);
-  await expect(page.locator("html")).toHaveAttribute("data-density", "micro");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "nano");
 }
 
 async function openAccountSettings(page: Page) {
-  await openPhoneWithMicro(page, "/?tab=me");
+  await openPhoneWithNano(page, "/?tab=me");
   await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
   await openPhoneMoreItem(page, "증권사 · 계좌");
   await expect(settingsDialog(page)).toBeVisible();
 }
 
 async function openPhoneScreener(page: Page) {
-  await openPhoneWithMicro(page, "/?tab=watch");
+  await openPhoneWithNano(page, "/?tab=watch");
   await openPhoneMoreItem(page, "스크리너");
   const screener = page.locator("aside[aria-label='스크리너']");
   await expect(screener).toBeVisible();
@@ -98,7 +98,7 @@ async function openPhoneScreener(page: Page) {
 test.describe("390×844 폰 셸", () => {
   test.use(PHONE);
 
-  test("micro 밀도가 저장되어 있어도 폰 시스템 설정 계좌 8050 확인과 키 동작 단추 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 시스템 설정 계좌 8050 확인과 키 동작 단추 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedAccountSettings(scenario);
     await openAccountSettings(page);
@@ -123,7 +123,7 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 시스템 설정 계좌 연결 추가와 SecretField 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 시스템 설정 계좌 연결 추가와 SecretField 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedAccountSettings(scenario);
     await openAccountSettings(page);
@@ -154,9 +154,9 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 시스템 설정 일반 탭 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 시스템 설정 일반 탭 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
-    await openPhoneWithMicro(page, "/?tab=me");
+    await openPhoneWithNano(page, "/?tab=me");
     await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
 
     await openPhoneMoreItem(page, "화면 설정");
@@ -167,7 +167,7 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 시스템 설정 단축키 탭 입력과 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 시스템 설정 단축키 탭 입력과 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openAccountSettings(page);
 
@@ -180,9 +180,9 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 지표 시트 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 지표 시트 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
-    await openPhoneWithMicro(page, "/?screen=stock&code=005930");
+    await openPhoneWithNano(page, "/?screen=stock&code=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     await cell(page).getByRole("button", { name: /^지표 / }).click();
@@ -193,9 +193,9 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 관심종목 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 관심종목 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
-    await openPhoneWithMicro(page, "/?tab=watch");
+    await openPhoneWithNano(page, "/?tab=watch");
 
     await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
     await expectTouchTargets(page);
@@ -204,7 +204,7 @@ test.describe("390×844 폰 셸", () => {
 
   test("폰 관심종목의 보기 방식 선택은 boxed Segmented로 조각 반경이 4px이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
-    await openPhoneWithMicro(page, "/?tab=watch");
+    await openPhoneWithNano(page, "/?tab=watch");
 
     const boxedSeg = page.locator('.ui-seg[data-variant="boxed"]').first();
     await expect(boxedSeg).toBeVisible();
@@ -215,7 +215,7 @@ test.describe("390×844 폰 셸", () => {
     expect(itemRadius).toBe("4px");
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 스크리너 열 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 스크리너 열 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedScreener(scenario);
     const screener = await openPhoneScreener(page);
@@ -231,7 +231,7 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 스크리너 조건식 편집 다이얼로그 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 스크리너 조건식 편집 다이얼로그 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedScreener(scenario);
     const screener = await openPhoneScreener(page);
@@ -243,7 +243,7 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 조건식 삭제 확인 다이얼로그 버튼이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 조건식 삭제 확인 다이얼로그 버튼이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedScreener(scenario);
     const screener = await openPhoneScreener(page);
@@ -267,7 +267,7 @@ test.describe("390×844 폰 셸", () => {
 
   test("390×844 폰 /market 탭 버튼이 44px 터치 하한과 가로 클리핑 없음을 지킨다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
-    await openPhoneWithMicro(page, "/market");
+    await openPhoneWithNano(page, "/market");
     const mkTabs = page.locator(".mk-tabs button");
     await expect(mkTabs.first()).toBeVisible();
 

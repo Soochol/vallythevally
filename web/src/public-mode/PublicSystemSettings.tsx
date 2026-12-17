@@ -15,9 +15,8 @@ import type { SettingsPlace } from "../lib/settingsPlace";
 import { useAccountStore } from "../stores/account";
 import { useSelectionStore } from "../stores/selection";
 import { DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
-import { readDirectEnabled } from "../feed/direct/config";
 import { usePublicQuoteLink } from "../features/account-menu/publicQuoteLink";
-import { readVaultLocation, type VaultLocation } from "../vault-client/config";
+import { brokerMenuAvailable, readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
 
 type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "data" | "collector" | "account" | "kiwoom">;
@@ -58,7 +57,7 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const collector = collectorAllowed(useCollectorAccess());
   const quoteTone = usePublicQuoteLink()?.tone ?? "gray";
-  const menus = MENUS.filter((m) => (m.id !== "data" || signedIn) && (m.id !== "collector" || collector) && (m.id !== "kiwoom" || (vault !== null && readDirectEnabled())));
+  const menus = MENUS.filter((m) => (m.id !== "data" || signedIn) && (m.id !== "collector" || collector) && (m.id !== "kiwoom" || brokerMenuAvailable()));
   return (
     <SettingsShell
       place={place}

@@ -415,7 +415,7 @@ test("등락률을 켠 280px 호가주문 창은 좁은 폭에서 등락률을 �
   expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "sell", price: 70_100 });
 });
 
-for (const ladderDensity of ["micro", "ultra", "max"] as const) test(`${ladderDensity} 간격 호가주문 창은 280·300·320px에서도 8자리 잔량·1억 넘는 손익 요약·미체결 합계 단추 글자가 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
+for (const ladderDensity of ["nano", "micro", "ultra", "spacious"] as const) test(`${ladderDensity} 간격 호가주문 창은 280·300·320px에서도 8자리 잔량·1억 넘는 손익 요약·미체결 합계 단추 글자가 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
   await openNarrowest(page, scenario, { rate: true, ladderDensity, levelQuantity: 12_345_678 });
   const frame = page.locator('[data-canvas-window="order"]');
   for (const width of [280, 300, 320]) {

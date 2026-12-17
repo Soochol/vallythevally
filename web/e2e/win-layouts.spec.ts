@@ -595,7 +595,7 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
 
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1024, height: 640 });
-  for (const density of ["normal", "max"]) {
+  for (const density of ["normal", "spacious"]) {
     await page.evaluate((value) => {
       document.documentElement.setAttribute("data-density", value);
     }, density);
@@ -631,7 +631,7 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
 
   await page.setViewportSize({ width: 1024, height: 410 });
   await page.evaluate(() => {
-    document.documentElement.setAttribute("data-density", "max");
+    document.documentElement.setAttribute("data-density", "spacious");
   });
   await trigger(page).click();
   await expect(menu(page)).toBeVisible();

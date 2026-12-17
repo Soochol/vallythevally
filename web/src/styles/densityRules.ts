@@ -56,7 +56,8 @@ const CONTROL_FONT_HEIGHT_PAIRS: readonly [string, string][] = [
   ["--ctrl-fs-b", "--ctrl-row"],
 ];
 const CONTROL_TIERS = ["micro", "ultra", "compact", "normal"] as const;
-const CONTROL_NORMAL_CAP_TIERS = ["spacious", "relaxed", "max"] as const;
+const CONTROL_SHARED_TIERS: readonly (readonly [tier: string, sameAs: string])[] = [["nano", "micro"], ["spacious", "normal"]];
+const MIN_WIN_CHIP_PX = 14;
 const DENSITY_ROW_HEIGHT_TOKENS = ["--row-h", "--row-h-sm", "--tape-row-h"] as const;
 const DENSITY_ROW_FONT_TOKENS = ["--fs-row", "--fs-row-sub"] as const;
 const UNKNOWN_DENSITY_SENTINEL = "__unknown_density__";
@@ -329,22 +330,20 @@ function checkControlTokenValues(
   return values;
 }
 
-function checkNormalCapAndMonotonicity(
+function checkSharedTiersAndMonotonicity(
   resolvedByDensity: ReadonlyMap<string, ReadonlyMap<string, number>>,
   report: (detail: string) => void,
   strictMonotonic: boolean,
 ): void {
-  const normalValues = resolvedByDensity.get("normal");
-  if (normalValues) {
-    for (const capped of CONTROL_NORMAL_CAP_TIERS) {
-      const cappedValues = resolvedByDensity.get(capped);
-      if (!cappedValues) continue;
-      for (const prop of CONTROL_TOKENS) {
-        const expected = normalValues.get(prop);
-        const actual = cappedValues.get(prop);
-        if (expected !== undefined && actual !== undefined && actual !== expected) {
-          report(`${capped} ${prop}: ${actual}px !== normal ${expected}px`);
-        }
+  for (const [tier, sameAs] of CONTROL_SHARED_TIERS) {
+    const tierValues = resolvedByDensity.get(tier);
+    const sharedValues = resolvedByDensity.get(sameAs);
+    if (!tierValues || !sharedValues) continue;
+    for (const prop of CONTROL_TOKENS) {
+      const expected = sharedValues.get(prop);
+      const actual = tierValues.get(prop);
+      if (expected !== undefined && actual !== undefined && actual !== expected) {
+        report(`${tier} ${prop}: ${actual}px !== ${sameAs} ${expected}px`);
       }
     }
   }
@@ -430,7 +429,7 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
         checkControlTokenValues(merged, (detail) => { if (!skipDetails?.has(detail)) report(`${prefix}${spec.value} ${detail}`); }, tierDeclared),
       );
     }
-    checkNormalCapAndMonotonicity(resolvedByDensity, (detail) => report(`${prefix}${detail}`), strictMonotonic);
+    checkSharedTiersAndMonotonicity(resolvedByDensity, (detail) => report(`${prefix}${detail}`), strictMonotonic);
 
     const deps = tokenDependencies(activeRules, CONTROL_TOKENS);
     const extraRootEnvs = rootEnvsForRules(activeRules, deps);
@@ -440,7 +439,7 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
         const merged = collectCascadedProps(activeRules, (selector) => matchesRootSelector(selector, spec.value, env));
         envResolved.set(spec.value, checkControlTokenValues(merged, (detail) => { if (!skipDetails?.has(detail)) report(`${prefix}${spec.value} ${detail}`); }));
       }
-      checkNormalCapAndMonotonicity(envResolved, (detail) => report(`${prefix}${detail}`), strictMonotonic);
+      checkSharedTiersAndMonotonicity(envResolved, (detail) => report(`${prefix}${detail}`), strictMonotonic);
     }
 
     for (const descEl of descendantTargetsForRules(activeRules, deps)) {
@@ -452,7 +451,7 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
           const descMerged = collectCascadedProps(activeRules, (selector) => matchesDescendantSelector(selector, rootEl, descEl), rootMerged);
           descResolved.set(spec.value, checkControlTokenValues(descMerged, (detail) => { if (!skipDetails?.has(detail)) report(`${prefix}${spec.value} ${detail}`); }));
         }
-        checkNormalCapAndMonotonicity(descResolved, (detail) => report(`${prefix}${detail}`), false);
+        checkSharedTiersAndMonotonicity(descResolved, (detail) => report(`${prefix}${detail}`), false);
       }
     }
 
@@ -505,7 +504,7 @@ function checkWindowMonotonicity(
       const prevPx = prev.get(prop);
       const nextPx = next.get(prop);
       if (prevPx === undefined || nextPx === undefined) continue;
-      const strict = strictColsAndChips && (prop === "--win-colhead-h" || prop === "--win-chip-h");
+      const strict = strictColsAndChips && (prop === "--win-colhead-h" || (prop === "--win-chip-h" && nextPx > MIN_WIN_CHIP_PX));
       if (strict ? nextPx <= prevPx : nextPx < prevPx) {
         report(`${prevSpec.value}→${nextSpec.value} ${prop}: ${prevPx}px ${strict ? ">=" : ">"} ${nextPx}px`);
       }

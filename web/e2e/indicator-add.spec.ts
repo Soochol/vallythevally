@@ -4,7 +4,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { configButton, detailRegion, openAdd, rightPanel } from "./indicator-ui";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -267,8 +267,7 @@ test("차트 설정·지표 패널과 팝오버는 popover와 같은 --overlay, 
     await expect(menu).toBeHidden();
   }
 
-  await accountMenuButton(page).click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
+  await page.keyboard.press("Shift+Slash");
   const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(hotkeys).toBeVisible();
   expect(await bg(hotkeys)).toBe(raised);

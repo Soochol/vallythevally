@@ -24,42 +24,42 @@ beforeEach(() => {
 const listCount = () => screen.getByTestId("specimen-list-count").textContent;
 const ladderCount = () => screen.getByTestId("specimen-ladder-count").textContent;
 
-test("화면 탭에 7단계 목록 밀도 슬라이더와 양 끝 이름, 조작부 없는 화면 배율 구역이 보인다", () => {
+test("화면 탭에 6단계 목록 밀도 슬라이더와 양 끝 이름, 조작부 없는 화면 배율 구역이 보인다", () => {
   renderWithProviders(<GeneralMenuContent />, { withToast: false });
 
   const densitySection = screen.getByRole("region", { name: "목록 밀도" });
   const slider = within(densitySection).getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
   expect(slider.min).toBe("1");
-  expect(slider.max).toBe("7");
+  expect(slider.max).toBe("6");
   expect(slider.step).toBe("1");
-  expect(slider.value).toBe("3");
+  expect(slider.value).toBe("4");
   expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 26px · 체결·호가 21px · 글자 13px");
   expect(densitySection.textContent).toContain("최대 밀집");
-  expect(densitySection.textContent).toContain("최대 여유");
+  expect(densitySection.querySelector(".ui-density-ends")?.textContent).toBe("최대 밀집여유");
 
   const ticks = within(densitySection).getByTestId("density-ticks").children;
-  expect(ticks).toHaveLength(7);
-  expect(ticks[2]?.hasAttribute("data-default")).toBe(true);
-  expect(ticks[2]?.hasAttribute("data-current")).toBe(true);
+  expect(ticks).toHaveLength(6);
+  expect(ticks[3]?.hasAttribute("data-default")).toBe(true);
+  expect(ticks[3]?.hasAttribute("data-current")).toBe(true);
   expect(ticks[0]?.hasAttribute("data-passed")).toBe(true);
-  expect(ticks[3]?.hasAttribute("data-passed")).toBe(false);
+  expect(ticks[4]?.hasAttribute("data-passed")).toBe(false);
 
   const readout = within(densitySection).getByTestId("density-readout");
   expect(readout.textContent).toBe("촘촘");
   expect(within(densitySection).queryByRole("button", { name: "처음 값" })).toBeNull();
 
   fireEvent.change(slider, { target: { value: "1" } });
-  expect(document.documentElement.dataset.density).toBe("micro");
+  expect(document.documentElement.dataset.density).toBe("nano");
   expect(readout.textContent).toBe("최대 밀집");
   const resetButton = within(densitySection).getByRole("button", { name: "처음 값" });
 
-  fireEvent.change(slider, { target: { value: "7" } });
-  expect(document.documentElement.dataset.density).toBe("max");
-  expect(readout.textContent).toBe("최대 여유");
+  fireEvent.change(slider, { target: { value: "6" } });
+  expect(document.documentElement.dataset.density).toBe("spacious");
+  expect(readout.textContent).toBe("여유");
 
   fireEvent.click(resetButton);
   expect(document.documentElement.dataset.density).toBe("compact");
-  expect(slider.value).toBe("3");
+  expect(slider.value).toBe("4");
   expect(within(densitySection).queryByRole("button", { name: "처음 값" })).toBeNull();
 
   const zoomSection = screen.getByRole("region", { name: "화면 배율" });
@@ -69,7 +69,7 @@ test("화면 탭에 7단계 목록 밀도 슬라이더와 양 끝 이름, 조작
   expect(screen.getByText("밀도와 색상 모드는 이 브라우저에, 호가 간격은 계정에 저장합니다")).toBeTruthy();
 });
 
-test("밀도 7단계마다 견본의 이 높이에 N줄이 실제 두 줄 행 높이로 나눈 몫이고 견본 줄 수가 따라간다", () => {
+test("밀도 6단계마다 견본의 이 높이에 N줄이 실제 두 줄 행 높이로 나눈 몫이고 견본 줄 수가 따라간다", () => {
   renderWithProviders(<ScreenTab />, { withToast: false });
   const slider = screen.getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
   const frame = screen.getByTestId("specimen-list-frame");
@@ -95,19 +95,19 @@ test("호가 간격은 따로 정하기와 밀도 따르기로 바뀌고 견본 
   expect(ladderCount()).toBe("이 높이에 9줄");
 
   fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "1" } });
-  expect(ladderFrame.dataset.ladderDensity).toBe("micro");
+  expect(ladderFrame.dataset.ladderDensity).toBe("nano");
   expect(ladderCount()).toBe("10줄 모두 보임");
 
   fireEvent.click(within(ladder).getByRole("button", { name: "따로 정하기" }));
-  expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("micro");
+  expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("nano");
   const ladderSlider = within(ladder).getByRole<HTMLInputElement>("slider", { name: "호가 간격 단계" });
-  fireEvent.change(ladderSlider, { target: { value: "7" } });
-  expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("max");
-  expect(ladderFrame.dataset.ladderDensity).toBe("max");
+  fireEvent.change(ladderSlider, { target: { value: "6" } });
+  expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("spacious");
+  expect(ladderFrame.dataset.ladderDensity).toBe("spacious");
   expect(ladderCount()).toBe("이 높이에 6줄");
 
-  fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "3" } });
-  expect(ladderFrame.dataset.ladderDensity).toBe("max");
+  fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "4" } });
+  expect(ladderFrame.dataset.ladderDensity).toBe("spacious");
 
   fireEvent.click(within(ladder).getByRole("button", { name: "밀도 따르기" }));
   expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("auto");

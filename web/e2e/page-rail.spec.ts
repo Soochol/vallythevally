@@ -35,11 +35,15 @@ test("세로 메뉴의 아이콘을 누르면 그 주소로 이동하고 지금 
   await expect(railLink(page, "작업 영역")).toHaveAttribute("aria-current", "page");
 });
 
-test("아바타 메뉴의 단축키 항목은 단축키 판을 연다", async ({ page }) => {
+test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 연다", async ({ page }) => {
   await page.goto("/market");
   await accountMenuButton(page).click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
-  await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toBeVisible();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "단축키", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(settings.getByRole("tab", { name: "단축키" })).toHaveAttribute("aria-selected", "true");
+  await expect(settings.getByRole("searchbox", { name: "단축키 찾기" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
   await expect(page).toHaveURL(/\/market$/);
 });
 
@@ -163,9 +167,9 @@ test("랜딩 오른쪽 위 설정 메뉴에서 단축키와 시스템 설정이 
   expect(avatarBox.x).toBeGreaterThan(headerBox.x + headerBox.width / 2);
 
   await avatar.click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
-  const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
-  await expect(hotkeys).toBeVisible();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "단축키", exact: true }).click();
+  const hotkeys = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(hotkeys.getByRole("tab", { name: "단축키" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(hotkeys).toHaveCount(0);
 
@@ -177,7 +181,7 @@ test("랜딩 오른쪽 위 설정 메뉴에서 단축키와 시스템 설정이 
   await expect(settings).toHaveCount(0);
 });
 
-test("수집 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키 판이 열린다", async ({ page, scenario }) => {
+test("수집 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키 설정이 열린다", async ({ page, scenario }) => {
   scenario.reply("/api/collector/access", { body: { access: "allowed" } });
   scenario.reply("/api/collector/status", {
     body: {
@@ -207,9 +211,9 @@ test("수집 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키
   expect(headerBox.x + headerBox.width - (avatarBox.x + avatarBox.width)).toBeLessThanOrEqual(8);
 
   await avatar.click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
-  const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
-  await expect(hotkeys).toBeVisible();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "단축키", exact: true }).click();
+  const hotkeys = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(hotkeys.getByRole("tab", { name: "단축키" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(hotkeys).toHaveCount(0);
 });

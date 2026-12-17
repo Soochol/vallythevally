@@ -54,6 +54,13 @@ describe("목록 밀도 저장", () => {
     expect(readDensity(() => memory({ [DENSITY_STORAGE_KEY]: "default" }))).toBe("normal");
   });
 
+  test("없앤 넓은 단계로 저장된 값은 여유로 읽는다", () => {
+    for (const removed of ["relaxed", "max"]) {
+      expect(parseDensity(removed)).toBe("spacious");
+      expect(readDensity(() => memory({ [DENSITY_STORAGE_KEY]: removed }))).toBe("spacious");
+    }
+  });
+
   test("저장소를 쓸 수 없으면 촘촘 밀도로 동작한다", () => {
     expect(readDensity(blocked)).toBe("compact");
     expect(readDensity(() => ({ getItem: blocked, setItem: blocked }))).toBe("compact");
@@ -61,20 +68,19 @@ describe("목록 밀도 저장", () => {
     expect(() => writeDensity("normal", () => ({ getItem: blocked, setItem: blocked }))).not.toThrow();
   });
 
-  test("일곱 단계 밀도를 저장하고 다시 읽으며 행 높이 표·단계·이름이 단조 증가한다", () => {
+  test("여섯 단계 밀도를 저장하고 다시 읽으며 행 높이 표·단계·이름이 단조 증가한다", () => {
     const storage = memory();
     expect(DENSITY_OPTIONS).toBe(DENSITY_SCALE);
     expect(MIN_DENSITY_STEP).toBe(1);
-    expect(MAX_DENSITY_STEP).toBe(7);
-    expect(DENSITY_OPTIONS.map((option) => option.value)).toEqual(["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"]);
+    expect(MAX_DENSITY_STEP).toBe(6);
+    expect(DENSITY_OPTIONS.map((option) => option.value)).toEqual(["nano", "micro", "ultra", "compact", "normal", "spacious"]);
     const expected = [
-      ["micro", 1, "최대 밀집", 20, 16, 16, 11, 11, 20, 6, 4, 2, 14],
-      ["ultra", 2, "초촘촘", 24, 18, 18, 12, 11, 21, 8, 6, 3, 15],
-      ["compact", 3, "촘촘", 26, 21, 21, 13, 11, 22, 12, 8, 4, 16],
-      ["normal", 4, "보통", 32, 24, 24, 13, 11, 26, 12, 8, 5, 18],
-      ["spacious", 5, "여유", 36, 28, 28, 14, 12, 28, 14, 10, 6, 20],
-      ["relaxed", 6, "더 여유", 40, 30, 30, 14, 12, 30, 16, 12, 8, 22],
-      ["max", 7, "최대 여유", 44, 32, 32, 14, 12, 32, 18, 14, 8, 24],
+      ["nano", 1, "최대 밀집", 16, 14, 14, 11, 11, 19, 6, 4, 2, 14],
+      ["micro", 2, "밀집", 20, 16, 16, 11, 11, 20, 6, 4, 2, 14],
+      ["ultra", 3, "초촘촘", 24, 18, 18, 12, 11, 21, 8, 6, 3, 15],
+      ["compact", 4, "촘촘", 26, 21, 21, 13, 11, 22, 12, 8, 4, 16],
+      ["normal", 5, "보통", 32, 24, 24, 13, 11, 26, 12, 8, 5, 18],
+      ["spacious", 6, "여유", 36, 28, 28, 14, 12, 28, 14, 10, 6, 20],
     ] as const;
     for (const [value, step, label, listPx, tapePx, ladderPx, rowFontPx, rowSubFontPx, winColheadPx, winPadXPx, winPadXsPx, winGapPx, winChipPx] of expected) {
       writeDensity(value, () => storage);
@@ -115,17 +121,17 @@ describe("목록 밀도 저장", () => {
       expect(curr.winPadXPx).toBeGreaterThanOrEqual(prev.winPadXPx);
       expect(curr.winPadXsPx).toBeGreaterThanOrEqual(prev.winPadXsPx);
       expect(curr.winGapPx).toBeGreaterThanOrEqual(prev.winGapPx);
-      expect(curr.winChipPx).toBeGreaterThan(prev.winChipPx);
+      expect(curr.winChipPx).toBeGreaterThanOrEqual(prev.winChipPx);
     }
   });
 
-  test("단계 번호 변환은 범위를 1..7로 자르고 반올림하며 유한하지 않은 값은 기본값으로 돌린다", () => {
-    expect(densityFromStep(0)).toBe("micro");
-    expect(densityFromStep(-5)).toBe("micro");
-    expect(densityFromStep(8)).toBe("max");
-    expect(densityFromStep(99)).toBe("max");
-    expect(densityFromStep(3.4)).toBe("compact");
-    expect(densityFromStep(3.6)).toBe("normal");
+  test("단계 번호 변환은 범위를 1..6으로 자르고 반올림하며 유한하지 않은 값은 기본값으로 돌린다", () => {
+    expect(densityFromStep(0)).toBe("nano");
+    expect(densityFromStep(-5)).toBe("nano");
+    expect(densityFromStep(7)).toBe("spacious");
+    expect(densityFromStep(99)).toBe("spacious");
+    expect(densityFromStep(4.4)).toBe("compact");
+    expect(densityFromStep(4.6)).toBe("normal");
     expect(densityFromStep(Number.NaN)).toBe(DEFAULT_DENSITY);
     expect(densityFromStep(Number.POSITIVE_INFINITY)).toBe(DEFAULT_DENSITY);
     expect(densityFromStep(Number.NEGATIVE_INFINITY)).toBe(DEFAULT_DENSITY);
@@ -133,8 +139,8 @@ describe("목록 밀도 저장", () => {
 
   test("문서 뿌리 속성으로 반영한다", () => {
     const root = { dataset: {} } as HTMLElement;
-    applyDensity("max", root);
-    expect(root.dataset.density).toBe("max");
+    applyDensity("spacious", root);
+    expect(root.dataset.density).toBe("spacious");
   });
 
   test("적용한 밀도는 문서 뿌리 속성에서 읽고 구독자에게 바뀜을 알린다", () => {
@@ -143,10 +149,10 @@ describe("목록 밀도 저장", () => {
     const seen: string[] = [];
     const unsubscribe = subscribeDensity(() => seen.push(appliedDensity(root)));
     applyDensity("micro", root);
-    applyDensity("relaxed", root);
-    expect(seen).toEqual(["micro", "relaxed"]);
+    applyDensity("spacious", root);
+    expect(seen).toEqual(["micro", "spacious"]);
     unsubscribe();
     applyDensity("compact", root);
-    expect(seen).toEqual(["micro", "relaxed"]);
+    expect(seen).toEqual(["micro", "spacious"]);
   });
 });

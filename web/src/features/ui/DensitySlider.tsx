@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { DENSITY_SCALE, densityFromStep, densityStep, MAX_DENSITY_STEP, MIN_DENSITY_STEP, type Density } from "../../persist/density";
+import { DENSITY_SCALE, densityFromStep, densityLabel, densityStep, MAX_DENSITY_STEP, MIN_DENSITY_STEP, type Density } from "../../persist/density";
 
 type DensitySliderStyle = CSSProperties & {
   readonly "--density-fill": string;
@@ -50,8 +50,8 @@ export function DensitySlider({ label, value, valueText, marked, ticksTestId, on
         />
       </div>
       <div className="ui-density-ends" aria-hidden="true">
-        <span>최대 밀집</span>
-        <span>최대 여유</span>
+        <span>{densityLabel(densityFromStep(MIN_DENSITY_STEP))}</span>
+        <span>{densityLabel(densityFromStep(MAX_DENSITY_STEP))}</span>
       </div>
     </div>
   );

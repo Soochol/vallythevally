@@ -22,7 +22,7 @@ describe("cssDensity cache", () => {
     expect(spy).toHaveBeenCalledTimes(1);
 
     document.documentElement.style.setProperty("--win-chip-h", "24px");
-    applyDensity("max");
+    applyDensity("spacious");
     expect(readDensityCssPx("--win-chip-h", 16)).toBe(24);
     expect(spy).toHaveBeenCalledTimes(2);
   });
@@ -45,7 +45,7 @@ describe("cssDensity cache", () => {
       dispatchEvent: () => true,
     }) as MediaQueryList);
 
-    applyDensity("max");
+    applyDensity("spacious");
     document.documentElement.style.setProperty("--win-chip-h", "24px");
     const spy = vi.spyOn(window, "getComputedStyle");
 

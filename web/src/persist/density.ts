@@ -1,6 +1,6 @@
-export type Density = "micro" | "ultra" | "compact" | "normal" | "spacious" | "relaxed" | "max";
+export type Density = "nano" | "micro" | "ultra" | "compact" | "normal" | "spacious";
 
-export type DensityStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type DensityStep = 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface DensitySpec {
   readonly value: Density;
@@ -24,38 +24,35 @@ export const DEFAULT_DENSITY: Density = "compact";
 
 export const MIN_DENSITY_STEP: DensityStep = 1;
 
-export const MAX_DENSITY_STEP: DensityStep = 7;
+export const MAX_DENSITY_STEP: DensityStep = 6;
 
 export const DENSITY_SCALE = [
-  { value: "micro", step: 1, label: "최대 밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 16, rowFontPx: 11, rowSubFontPx: 11, winColheadPx: 20, winPadXPx: 6, winPadXsPx: 4, winGapPx: 2, winChipPx: 14 },
-  { value: "ultra", step: 2, label: "초촘촘", listRowPx: 24, tapeRowPx: 18, ladderRowPx: 18, rowFontPx: 12, rowSubFontPx: 11, winColheadPx: 21, winPadXPx: 8, winPadXsPx: 6, winGapPx: 3, winChipPx: 15 },
-  { value: "compact", step: 3, label: "촘촘", listRowPx: 26, tapeRowPx: 21, ladderRowPx: 21, rowFontPx: 13, rowSubFontPx: 11, winColheadPx: 22, winPadXPx: 12, winPadXsPx: 8, winGapPx: 4, winChipPx: 16 },
-  { value: "normal", step: 4, label: "보통", listRowPx: 32, tapeRowPx: 24, ladderRowPx: 24, rowFontPx: 13, rowSubFontPx: 11, winColheadPx: 26, winPadXPx: 12, winPadXsPx: 8, winGapPx: 5, winChipPx: 18 },
-  { value: "spacious", step: 5, label: "여유", listRowPx: 36, tapeRowPx: 28, ladderRowPx: 28, rowFontPx: 14, rowSubFontPx: 12, winColheadPx: 28, winPadXPx: 14, winPadXsPx: 10, winGapPx: 6, winChipPx: 20 },
-  { value: "relaxed", step: 6, label: "더 여유", listRowPx: 40, tapeRowPx: 30, ladderRowPx: 30, rowFontPx: 14, rowSubFontPx: 12, winColheadPx: 30, winPadXPx: 16, winPadXsPx: 12, winGapPx: 8, winChipPx: 22 },
-  { value: "max", step: 7, label: "최대 여유", listRowPx: 44, tapeRowPx: 32, ladderRowPx: 32, rowFontPx: 14, rowSubFontPx: 12, winColheadPx: 32, winPadXPx: 18, winPadXsPx: 14, winGapPx: 8, winChipPx: 24 },
+  { value: "nano", step: 1, label: "최대 밀집", listRowPx: 16, tapeRowPx: 14, ladderRowPx: 14, rowFontPx: 11, rowSubFontPx: 11, winColheadPx: 19, winPadXPx: 6, winPadXsPx: 4, winGapPx: 2, winChipPx: 14 },
+  { value: "micro", step: 2, label: "밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 16, rowFontPx: 11, rowSubFontPx: 11, winColheadPx: 20, winPadXPx: 6, winPadXsPx: 4, winGapPx: 2, winChipPx: 14 },
+  { value: "ultra", step: 3, label: "초촘촘", listRowPx: 24, tapeRowPx: 18, ladderRowPx: 18, rowFontPx: 12, rowSubFontPx: 11, winColheadPx: 21, winPadXPx: 8, winPadXsPx: 6, winGapPx: 3, winChipPx: 15 },
+  { value: "compact", step: 4, label: "촘촘", listRowPx: 26, tapeRowPx: 21, ladderRowPx: 21, rowFontPx: 13, rowSubFontPx: 11, winColheadPx: 22, winPadXPx: 12, winPadXsPx: 8, winGapPx: 4, winChipPx: 16 },
+  { value: "normal", step: 5, label: "보통", listRowPx: 32, tapeRowPx: 24, ladderRowPx: 24, rowFontPx: 13, rowSubFontPx: 11, winColheadPx: 26, winPadXPx: 12, winPadXsPx: 8, winGapPx: 5, winChipPx: 18 },
+  { value: "spacious", step: 6, label: "여유", listRowPx: 36, tapeRowPx: 28, ladderRowPx: 28, rowFontPx: 14, rowSubFontPx: 12, winColheadPx: 28, winPadXPx: 14, winPadXsPx: 10, winGapPx: 6, winChipPx: 20 },
 ] as const satisfies readonly DensitySpec[];
 
 export const DENSITY_OPTIONS = DENSITY_SCALE;
 
 const DENSITY_SPEC_BY_VALUE: Readonly<Record<Density, DensitySpec>> = {
-  micro: DENSITY_SCALE[0],
-  ultra: DENSITY_SCALE[1],
-  compact: DENSITY_SCALE[2],
-  normal: DENSITY_SCALE[3],
-  spacious: DENSITY_SCALE[4],
-  relaxed: DENSITY_SCALE[5],
-  max: DENSITY_SCALE[6],
+  nano: DENSITY_SCALE[0],
+  micro: DENSITY_SCALE[1],
+  ultra: DENSITY_SCALE[2],
+  compact: DENSITY_SCALE[3],
+  normal: DENSITY_SCALE[4],
+  spacious: DENSITY_SCALE[5],
 };
 
 const mapDensity = <T,>(pick: (spec: DensitySpec) => T): Readonly<Record<Density, T>> => ({
+  nano: pick(DENSITY_SPEC_BY_VALUE.nano),
   micro: pick(DENSITY_SPEC_BY_VALUE.micro),
   ultra: pick(DENSITY_SPEC_BY_VALUE.ultra),
   compact: pick(DENSITY_SPEC_BY_VALUE.compact),
   normal: pick(DENSITY_SPEC_BY_VALUE.normal),
   spacious: pick(DENSITY_SPEC_BY_VALUE.spacious),
-  relaxed: pick(DENSITY_SPEC_BY_VALUE.relaxed),
-  max: pick(DENSITY_SPEC_BY_VALUE.max),
 });
 
 export const LIST_ROW_HEIGHT_BY_DENSITY: Readonly<Record<Density, number>> = mapDensity((spec) => spec.listRowPx);
@@ -87,8 +84,14 @@ export const densityLabel = (density: Density): string => DENSITY_SPEC_BY_VALUE[
 export const isDensity = (raw: unknown): raw is Density =>
   typeof raw === "string" && Object.hasOwn(DENSITY_SPEC_BY_VALUE, raw);
 
-export const parseDensity = (raw: unknown): Density => {
+export const parseSavedDensity = (raw: unknown): Density | null => {
   if (isDensity(raw)) return raw;
+  return raw === "relaxed" || raw === "max" ? "spacious" : null;
+};
+
+export const parseDensity = (raw: unknown): Density => {
+  const saved = parseSavedDensity(raw);
+  if (saved !== null) return saved;
   if (raw === "regular" || raw === "default") return "normal";
   return DEFAULT_DENSITY;
 };

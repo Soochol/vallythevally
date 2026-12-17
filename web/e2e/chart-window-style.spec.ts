@@ -15,7 +15,7 @@ const PANEL_ROW_HEIGHT = 18;
 const PRICE_PANE_ROW_HEIGHT = 20;
 const OHLC_BOTTOM_IN_PANE = 44;
 const PANEL_LEGEND_BOTTOM_IN_PANE = 22;
-const DENSITIES = ["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"] as const;
+const DENSITIES = ["nano", "micro", "ultra", "compact", "normal", "spacious"] as const;
 const WIDTHS = [640, 480, 300] as const;
 
 const ma = (id: string, period: number, color: string, method: "sma" | "ema" = "sma") =>

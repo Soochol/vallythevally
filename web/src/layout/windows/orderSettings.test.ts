@@ -12,7 +12,7 @@ describe("호가주문 설정", () => {
     expect(parseOrderSettings({ amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, confirmOrders: true, includeMarginInBuyRatio: true, venue: "nxt", account: "ref-b" })).toEqual({ version: ORDER_SETTINGS_VERSION, amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, confirmOrders: true, includeMarginInBuyRatio: true, venue: "nxt", account: "ref-b" });
   });
 
-  it("호가 간격은 기본이 목록 밀도 따름이고 없거나 모르는 값이면 따름이며 따로 고정은 전역과 같은 7단계를 읽는다", () => {
+  it("호가 간격은 기본이 목록 밀도 따름이고 없거나 모르는 값이면 따름이며 따로 고정은 전역과 같은 6단계를 읽는다", () => {
     expect(LADDER_SPACING_MODES.map((option) => option.label)).toEqual(["목록 밀도 따름", "따로 고정"]);
     expect(ladderSpacingMode("auto")).toBe("auto");
     expect(ladderSpacingMode("micro")).toBe("fixed");
@@ -22,7 +22,7 @@ describe("호가주문 설정", () => {
     expect(parseOrderSettings({ ladderDensity: 2 }).ladderDensity).toBe("auto");
     expect(parseOrderSettings({ ladderDensity: "auto" }).ladderDensity).toBe("auto");
     expect(parseOrderSettings({ ladderDensity: "system" }).ladderDensity).toBe("auto");
-    for (const density of ["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"] as const) {
+    for (const density of ["nano", "micro", "ultra", "compact", "normal", "spacious"] as const) {
       expect(parseOrderSettings({ version: ORDER_SETTINGS_VERSION, ladderDensity: density }).ladderDensity).toBe(density);
     }
     expect(resolveLadderDensity("auto", "micro")).toBe("micro");
@@ -30,18 +30,23 @@ describe("호가주문 설정", () => {
     expect(resolveLadderDensity("auto", "compact")).toBe("compact");
     expect(resolveLadderDensity("auto", "normal")).toBe("normal");
     expect(resolveLadderDensity("auto", "spacious")).toBe("spacious");
-    expect(resolveLadderDensity("auto", "relaxed")).toBe("relaxed");
-    expect(resolveLadderDensity("auto", "max")).toBe("max");
-    expect(resolveLadderDensity("ultra", "max")).toBe("ultra");
+    expect(resolveLadderDensity("auto", "nano")).toBe("nano");
+    expect(resolveLadderDensity("ultra", "spacious")).toBe("ultra");
     expect(resolveLadderDensity("spacious", "micro")).toBe("spacious");
-    expect(resolveLadderDensity("normal", "relaxed")).toBe("normal");
+    expect(resolveLadderDensity("normal", "nano")).toBe("normal");
+    expect(ladderRowHeightPx("nano")).toBe(14);
     expect(ladderRowHeightPx("micro")).toBe(16);
     expect(ladderRowHeightPx("ultra")).toBe(18);
     expect(ladderRowHeightPx("compact")).toBe(21);
     expect(ladderRowHeightPx("normal")).toBe(24);
     expect(ladderRowHeightPx("spacious")).toBe(28);
-    expect(ladderRowHeightPx("relaxed")).toBe(30);
-    expect(ladderRowHeightPx("max")).toBe(32);
+  });
+
+  it("없앤 넓은 단계로 고정해 둔 호가 간격은 판 번호와 상관없이 여유로 읽는다", () => {
+    for (const removed of ["relaxed", "max"]) {
+      expect(parseOrderSettings({ version: ORDER_SETTINGS_VERSION, ladderDensity: removed }).ladderDensity).toBe("spacious");
+      expect(parseOrderSettings({ ladderDensity: removed }).ladderDensity).toBe("spacious");
+    }
   });
 
   it("판 번호 없이 저장된 옛 처음 값 보통만 목록 밀도 따름으로 한 번 옮기고 직접 고른 다른 값과 판 번호가 있는 보통은 그대로 둔다", () => {

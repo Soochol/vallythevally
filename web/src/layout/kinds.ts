@@ -62,24 +62,25 @@ export const isLadderKind = (kind: WindowKind): kind is LadderKind => kind === "
 
 type DensityMinSizes = Readonly<Record<Density, WindowKindSpec["minSize"]>>;
 
+const DENSE_BOOK_MIN_SIZE = Object.freeze({ w: 220, h: 180 });
+const DENSE_ORDER_MIN_SIZE = Object.freeze({ w: 280, h: 320 });
+
 const LADDER_DENSITY_MIN_SIZES: Readonly<Record<LadderKind, DensityMinSizes>> = Object.freeze({
   book: Object.freeze({
-    micro: Object.freeze({ w: 220, h: 180 }),
+    nano: DENSE_BOOK_MIN_SIZE,
+    micro: DENSE_BOOK_MIN_SIZE,
     ultra: WINDOW_KINDS.book.minSize,
     compact: WINDOW_KINDS.book.minSize,
     normal: WINDOW_KINDS.book.minSize,
     spacious: WINDOW_KINDS.book.minSize,
-    relaxed: WINDOW_KINDS.book.minSize,
-    max: WINDOW_KINDS.book.minSize,
   }),
   order: Object.freeze({
-    micro: Object.freeze({ w: 280, h: 320 }),
+    nano: DENSE_ORDER_MIN_SIZE,
+    micro: DENSE_ORDER_MIN_SIZE,
     ultra: WINDOW_KINDS.order.minSize,
     compact: WINDOW_KINDS.order.minSize,
     normal: WINDOW_KINDS.order.minSize,
     spacious: WINDOW_KINDS.order.minSize,
-    relaxed: WINDOW_KINDS.order.minSize,
-    max: WINDOW_KINDS.order.minSize,
   }),
 });
 

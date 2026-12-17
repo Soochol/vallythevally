@@ -27,3 +27,5 @@ export function readVaultLocation(
 ): VaultLocation | null {
   return vaultLocation(doc?.querySelector<HTMLMetaElement>(`meta[name="${VAULT_META}"]`)?.content, host, readDirectEnabled(doc));
 }
+
+export const brokerMenuAvailable = (): boolean => readDirectEnabled() && readVaultLocation() !== null;

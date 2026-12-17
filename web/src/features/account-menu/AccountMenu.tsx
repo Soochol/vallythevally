@@ -1,7 +1,6 @@
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { chooseThemeMode, type ThemeMode } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
-import { useSelectionStore } from "../../stores/selection";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
 import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
 import { ExternalLinkIcon, GearIcon, InfoIcon, KeyboardIcon, MoonIcon, SunIcon, UserIcon, WalletIcon } from "../../ui/icons";
@@ -26,8 +25,8 @@ const THEMES: readonly { mode: ThemeMode; label: string; Glyph: typeof SunIcon }
 ];
 
 const VARIANTS = {
-  menu: { itemRole: "menuitem", themeRole: "menuitemradio", themeSelection: "checked", showKeyHints: true, showHotkeySheet: true, showChartCredit: true },
-  sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeySheet: false, showChartCredit: false },
+  menu: { itemRole: "menuitem", themeRole: "menuitemradio", themeSelection: "checked", showKeyHints: true, showHotkeys: true, showChartCredit: true },
+  sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeys: false, showChartCredit: false },
 } as const;
 
 export function moveMenuFocus(root: HTMLElement | null, key: string): boolean {
@@ -119,10 +118,9 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
             </button>
           );
         })}
-        {variant.showHotkeySheet && (
-          <button type="button" role={itemRole} className="acct-item" aria-haspopup="dialog" onClick={() => run(() => useSelectionStore.getState().openHotkeySheet())}>
+        {variant.showHotkeys && (
+          <button type="button" role={itemRole} className="acct-item" onClick={() => run(() => openSystemSettings("hotkeys"))}>
             <span className="acct-item-label"><KeyboardIcon size={14} />단축키</span>
-            <kbd>?</kbd>
           </button>
         )}
         {showReplay && (

@@ -134,7 +134,7 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await expect(book.locator(".mw-limit")).toHaveCount(2);
 });
 
-for (const density of ["max", "micro"] as const) {
+for (const density of ["spacious", "micro", "nano"] as const) {
   test(`${density} 호가 간격의 최소 폭 10호가도 7자리 가격과 8자리 잔량이 잘리지 않는다`, async ({ page, scenario }, info) => {
     seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.5 } }, density);
     await page.goto("/");
@@ -149,7 +149,7 @@ for (const density of ["max", "micro"] as const) {
   });
 }
 
-for (const density of ["normal", "spacious", "relaxed", "max"] as const) {
+for (const density of ["normal", "spacious"] as const) {
   test(`${density} 호가 간격의 최소 높이 10호가는 상태 줄에 거절 글이 올라와도 총잔량 띠가 잘리지 않는다`, async ({ page, scenario }) => {
     seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } }, density);
     await page.goto("/");
@@ -185,7 +185,7 @@ const timeCells = (trades: Locator) => trades.getByTestId("trade-row").evaluateA
 
 const FULL_TIMES = TRADES.map((trade) => ({ shown: trade.time, fitsColumn: true, clearOfPrice: true }));
 
-for (const density of ["micro", "normal", "max"] as const) {
+for (const density of ["nano", "micro", "normal", "spacious"] as const) {
   test(`${density} 목록 밀도의 최소 폭 체결은 시각을 HH:MM:SS 전체로 보이고 가격·수량이 잘리지 않는다`, async ({ page, scenario }, info) => {
     await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [DENSITY_STORAGE_KEY, density] as const);
     seed(scenario, { ...SPREAD, trades: { x: 0.57, y: 0, w: 0.01, h: 0.45 } });

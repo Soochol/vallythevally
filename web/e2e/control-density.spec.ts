@@ -10,8 +10,7 @@ import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const ALL_TIERS: readonly Density[] = ["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"];
-const CAPPED_TIERS: readonly Density[] = ["spacious", "relaxed", "max"];
+const ALL_TIERS: readonly Density[] = ["nano", "micro", "ultra", "compact", "normal", "spacious"];
 const CODES = ["005930", "000660", "035420"];
 
 const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -114,7 +113,7 @@ async function checkFitsViewport(locator: Locator, width: number, height: number
   expect(result.scrollWidth).toBeLessThanOrEqual(result.clientWidth);
 }
 
-async function checkMicroFloors(container: Locator) {
+async function checkDenseFloors(container: Locator) {
   const violations = await container.evaluate((root) => {
     const issues: string[] = [];
     const selector = [
@@ -222,9 +221,8 @@ test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 
   expect(byDensity.ultra).toEqual({ height: 36, fontSize: 12, pad: 6 });
   expect(byDensity.compact).toEqual({ height: 36, fontSize: 13, pad: 8 });
   expect(byDensity.normal).toEqual({ height: 36, fontSize: 14, pad: 12 });
-  for (const capped of CAPPED_TIERS) {
-    expect(byDensity[capped], capped).toEqual(byDensity.normal);
-  }
+  expect(byDensity.spacious).toEqual(byDensity.normal);
+  expect(byDensity.nano).toEqual(byDensity.micro);
 });
 
 test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카드 대칭 패딩·단축키 키 빼기 단추 크기·가로 넘침 없음을 유지한다", async ({ scenario, page }) => {
@@ -246,23 +244,22 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
   expect(tabByDensity.ultra).toEqual({ height: 36, fontSize: 13 });
   expect(tabByDensity.compact).toEqual({ height: 36, fontSize: 14 });
   expect(tabByDensity.normal).toEqual({ height: 36, fontSize: 14 });
-  for (const capped of CAPPED_TIERS) {
-    expect(tabByDensity[capped], capped).toEqual(tabByDensity.normal);
-  }
+  expect(tabByDensity.spacious).toEqual(tabByDensity.normal);
+  expect(tabByDensity.nano).toEqual(tabByDensity.micro);
 
   await dialog.getByRole("tab", { name: /^데이터/ }).click();
   await applyDensityAttr(page, "compact");
   const cardPad = await boxMetrics(dialog.locator("section.sys-card").first());
   expect(cardPad.paddingTop).toBe(16);
   expect(cardPad.paddingLeft).toBe(16);
-  await applyDensityAttr(page, "micro");
-  const microCardPad = await boxMetrics(dialog.locator("section.sys-card").first());
-  expect(microCardPad.paddingTop).toBe(10);
-  expect(microCardPad.paddingLeft).toBe(10);
+  await applyDensityAttr(page, "nano");
+  const nanoCardPad = await boxMetrics(dialog.locator("section.sys-card").first());
+  expect(nanoCardPad.paddingTop).toBe(10);
+  expect(nanoCardPad.paddingLeft).toBe(10);
 
   await dialog.getByRole("tab", { name: /^단축키/ }).click();
   const scrollBody = dialog.locator(".sys-body");
-  for (const density of ["micro", "ultra", "compact", "normal"] as const) {
+  for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
     const scrollCheck = await scrollBody.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
     expect(scrollCheck.scrollWidth, density).toBeLessThanOrEqual(scrollCheck.clientWidth);
@@ -291,9 +288,8 @@ test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", 
   expect(menuByDensity.ultra).toEqual({ height: 28, fontSize: 12 });
   expect(menuByDensity.compact).toEqual({ height: 28, fontSize: 13 });
   expect(menuByDensity.normal).toEqual({ height: 38, fontSize: 14 });
-  for (const capped of CAPPED_TIERS) {
-    expect(menuByDensity[capped], capped).toEqual(menuByDensity.normal);
-  }
+  expect(menuByDensity.spacious).toEqual(menuByDensity.normal);
+  expect(menuByDensity.nano).toEqual(menuByDensity.micro);
 });
 
 test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높이는 모든 밀도에서 같고 조각 글자와 안쪽 간격만 밀도를 따른다", async ({ scenario, page }) => {
@@ -328,9 +324,8 @@ test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높�
   }
   expect([segFont.micro, segFont.ultra, segFont.compact, segFont.normal]).toEqual([11, 11, 12, 13]);
   expect([segPad.micro, segPad.ultra, segPad.compact, segPad.normal]).toEqual([2, 3, 4, 6]);
-  for (const capped of CAPPED_TIERS) {
-    expect(segFont[capped], capped).toBe(13);
-  }
+  expect(segFont.spacious).toBe(segFont.normal);
+  expect(segFont.nano).toBe(segFont.micro);
 });
 
 test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따른다", async ({ scenario, page }) => {
@@ -349,9 +344,8 @@ test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따
     detailByDensity[density] = (await boxMetrics(detailHead)).height;
   }
   expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([36, 36, 36, 36]);
-  for (const capped of CAPPED_TIERS) {
-    expect(detailByDensity[capped], capped).toBe(36);
-  }
+  expect(detailByDensity.spacious).toBe(detailByDensity.normal);
+  expect(detailByDensity.nano).toBe(detailByDensity.micro);
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
   const csRow = rightPanel(page).locator(".cs-row").first();
@@ -362,17 +356,16 @@ test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따
     csByDensity[density] = (await boxMetrics(csRow)).height;
   }
   expect([csByDensity.micro, csByDensity.ultra, csByDensity.compact, csByDensity.normal]).toEqual([28, 28, 32, 38]);
-  for (const capped of CAPPED_TIERS) {
-    expect(csByDensity[capped], capped).toBe(38);
-  }
+  expect(csByDensity.spacious).toBe(csByDensity.normal);
+  expect(csByDensity.nano).toBe(csByDensity.micro);
 
   const segItem = rightPanel(page).locator(".ui-seg .ui-seg-item").first();
-  await applyDensityAttr(page, "micro");
-  const segMicro = await boxMetrics(segItem);
+  await applyDensityAttr(page, "nano");
+  const segNano = await boxMetrics(segItem);
   await applyDensityAttr(page, "normal");
   const segNormal = await boxMetrics(segItem);
-  expect(segNormal.fontSize).toBeGreaterThan(segMicro.fontSize);
-  expect(segNormal.paddingLeft).toBeGreaterThan(segMicro.paddingLeft);
+  expect(segNormal.fontSize).toBeGreaterThan(segNano.fontSize);
+  expect(segNormal.paddingLeft).toBeGreaterThan(segNano.paddingLeft);
 });
 
 test("데스크톱 크롬 높이는 모든 밀도에서 불변이다", async ({ scenario, page }) => {
@@ -381,7 +374,7 @@ test("데스크톱 크롬 높이는 모든 밀도에서 불변이다", async ({ 
 
   const readChrome = () => Promise.all(chromeFrames(page).map((frame) => frame.evaluate((el) => Math.round(el.getBoundingClientRect().height))));
   const baseline = await readChrome();
-  for (const density of ["micro", "ultra", "compact", "normal", "max"] as const) {
+  for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
     expect(await readChrome(), density).toEqual(baseline);
   }
@@ -390,35 +383,35 @@ test("데스크톱 크롬 높이는 모든 밀도에서 불변이다", async ({ 
 test("최대 밀집에서 계정 메뉴와 시스템 설정(일반·단축키)의 클릭 대상이 24px 이상이고 글자가 11px 이상이다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
-  await applyDensityAttr(page, "micro");
+  await applyDensityAttr(page, "nano");
 
   await accountMenuButton(page).click();
   await expect(accountMenu(page)).toBeVisible();
-  await checkMicroFloors(accountMenu(page));
+  await checkDenseFloors(accountMenu(page));
   await page.keyboard.press("Escape");
 
   await openSystemSettings(page);
   await settingsDialog(page).getByRole("tab", { name: /^화면/ }).click();
-  await checkMicroFloors(settingsDialog(page));
+  await checkDenseFloors(settingsDialog(page));
   await settingsDialog(page).getByRole("tab", { name: /^단축키/ }).click();
-  await checkMicroFloors(settingsDialog(page));
+  await checkDenseFloors(settingsDialog(page));
 });
 
 test("최대 밀집에서 관심종목 열·호가 설정 팝오버의 클릭 대상이 24px 이상이고 글자가 11px 이상이다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
-  await applyDensityAttr(page, "micro");
+  await applyDensityAttr(page, "nano");
 
   await page.getByRole("button", { name: "관심종목 열 설정", exact: true }).click();
   const watchPop = page.getByRole("dialog", { name: "관심종목 열 설정", exact: true });
   await expect(watchPop).toBeVisible();
-  await checkMicroFloors(watchPop);
+  await checkDenseFloors(watchPop);
   await page.keyboard.press("Escape");
 
   await activateWindow(page, "10호가");
   await page.getByTestId("book-settings-button").click();
   await expect(bookSettingsPop(page)).toBeVisible();
-  await checkMicroFloors(bookSettingsPop(page));
+  await checkDenseFloors(bookSettingsPop(page));
 });
 
 test("300px 차트 설정 패널과 확장한 ColorTable의 모든 클릭 대상·.color-cell이 데스크톱 24px 하한을 지킨다", async ({ scenario, page }) => {
@@ -427,19 +420,19 @@ test("300px 차트 설정 패널과 확장한 ColorTable의 모든 클릭 대상
 
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   await expect(rightPanel(page)).toBeVisible();
-  await applyDensityAttr(page, "micro");
-  await checkMicroFloors(rightPanel(page));
+  await applyDensityAttr(page, "nano");
+  await checkDenseFloors(rightPanel(page));
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
-  await checkMicroFloors(rightPanel(page));
+  await checkDenseFloors(rightPanel(page));
 
   await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
   const panel = rightPanel(page);
   await panel.locator(".ma-dot").first().click();
   await panel.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await expect(panel.getByRole("group", { name: "색상표", exact: true })).toBeVisible();
-  await checkMicroFloors(panel);
+  await checkDenseFloors(panel);
 
-  for (const density of ["micro", "compact", "normal"] as const) {
+  for (const density of ["nano", "compact", "normal"] as const) {
     await applyDensityAttr(page, density);
     const minCell = await panel.locator(".color-table-cells .color-cell").evaluateAll((els) => {
       let minWidth = Number.POSITIVE_INFINITY;
@@ -460,23 +453,23 @@ test("300px 차트 설정 패널과 확장한 ColorTable의 모든 클릭 대상
 test("최대 밀집에서 피보나치 빠른 수준과 드로잉 세부 설정(스타일·보이기 탭)의 클릭 대상이 24px 이상이다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
-  await applyDensityAttr(page, "micro");
+  await applyDensityAttr(page, "nano");
 
   await drawSelectedFib(page);
   await page.getByRole("button", { name: "피보나치 수준 빠른 설정", exact: true }).click();
   const quickFib = page.getByRole("dialog", { name: "피보나치 수준", exact: true });
   await expect(quickFib).toBeVisible();
-  await checkMicroFloors(quickFib);
+  await checkDenseFloors(quickFib);
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
   const details = page.getByRole("dialog", { name: "피보나치 되돌림 세부 설정", exact: true });
   await expect(details).toBeVisible();
-  await checkMicroFloors(details);
+  await checkDenseFloors(details);
 
   await details.getByRole("tab", { name: "보이기", exact: true }).click();
   await expect(details.locator(".draw-visibility-all")).toBeVisible();
-  await checkMicroFloors(details);
+  await checkDenseFloors(details);
 });
 
 test("드로잉 템플릿 버튼 높이는 조작 밀도와 무관하게 고정이다", async ({ scenario, page }) => {
@@ -488,14 +481,14 @@ test("드로잉 템플릿 버튼 높이는 조작 밀도와 무관하게 고정�
   const tplPop = page.getByRole("dialog", { name: "스타일 템플릿", exact: true });
   await expect(tplPop).toBeVisible();
   const tplHeights: Record<string, number> = {};
-  for (const density of ["micro", "compact", "normal"] as const) {
+  for (const density of ["nano", "compact", "normal"] as const) {
     await applyDensityAttr(page, density);
     tplHeights[density] = (await boxMetrics(tplPop.locator(".draw-tpl-actions .draw-tpl-apply").first())).height;
   }
-  expect(tplHeights).toEqual({ micro: 28, compact: 28, normal: 28 });
+  expect(tplHeights).toEqual({ nano: 28, compact: 28, normal: 28 });
 });
 
-for (const density of ["normal", "max"] as const) {
+for (const density of ["normal", "spacious"] as const) {
   test(`1280×600 뷰포트에서 ${density} 밀도 설정 팝오버와 메뉴가 화면 안에 들어간다`, async ({ scenario, page }) => {
     await page.setViewportSize({ width: 1280, height: 600 });
     seedWorkspace(scenario);
@@ -536,9 +529,9 @@ test("1280×420에서 클램프된 minTop 색상 피커가 무진동으로 고�
   expect(new Set(samples.map((frame) => `${frame.top}|${frame.maxHeight}`)).size).toBe(1);
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await applyDensityAttr(page, "micro");
+  await applyDensityAttr(page, "nano");
   await expect.poll(() => picker.evaluate((el) => el.style.maxHeight)).toBe("");
-  await checkMicroFloors(picker);
+  await checkDenseFloors(picker);
 });
 
 test("1280×420에서 클램프된 minTop 색상 피커 내부를 휠 스크롤하면 scrollTop이 유지되고 하단 컨트롤을 누를 수 있다", async ({ scenario, page }) => {
@@ -674,7 +667,7 @@ test("데스크톱에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호�
   expect(mkPad).toEqual({ padLeft: 0, padTop: 0 });
 });
 
-test("데스크톱 micro에서 좁은 체결창 톱니·조건식 토큰이 24px 하한을 지키고 시스템 설정 IP 칩이 버튼 높이와 맞는다", async ({ scenario, page }) => {
+test("데스크톱 최대 밀집에서 좁은 체결창 톱니·조건식 토큰이 24px 하한을 지키고 시스템 설정 IP 칩이 버튼 높이와 맞는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   screenerScenario(scenario, { status: readyStatus(), result: highResult() });
   scenario.documents.saveScreens({
@@ -716,7 +709,7 @@ test("데스크톱 micro에서 좁은 체결창 톱니·조건식 토큰이 24px
 
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await applyDensityAttr(page, "micro");
+  await applyDensityAttr(page, "nano");
 
   const tradesGear = page.getByTestId("trades-window").getByTestId("trades-settings-button");
   await expect(tradesGear).toBeVisible();
@@ -741,7 +734,7 @@ test("데스크톱 micro에서 좁은 체결창 톱니·조건식 토큰이 24px
   expect(Math.round((await ipChip.boundingBox())!.height)).toBe(Math.round((await copyBtn.boundingBox())!.height));
 });
 
-test("micro 밀도에서 시스템 설정의 수집 현황판 형제 카드와 데이터 탭 카드가 같은 패딩·글자 규격을 따른다", async ({ scenario, page }) => {
+test("최대 밀집에서 시스템 설정의 수집 현황판 형제 카드와 데이터 탭 카드가 같은 패딩·글자 규격을 따른다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   scenario.reply("/api/collector/access", { body: { access: "allowed" } });
   scenario.reply("/api/collector/status", {
@@ -766,7 +759,7 @@ test("micro 밀도에서 시스템 설정의 수집 현황판 형제 카드와 �
 
   await openSystemSettings(page);
   await settingsDialog(page).getByRole("tab", { name: /^데이터/ }).click();
-  await applyDensityAttr(page, "micro");
+  await applyDensityAttr(page, "nano");
   const dataCard = await settingsDialog(page).locator("section.sys-card").first().evaluate((el) => ({
     padTop: parseFloat(getComputedStyle(el).paddingTop),
     headingFs: parseFloat(getComputedStyle(el.querySelector("h3")!).fontSize),
