@@ -176,8 +176,7 @@ test("10호가창·호가주문창·체결창·거래원창은 끊긴 이유와 
   const brokers = screen.getByTestId("brokers-window");
   await act(async () => vi.advanceTimersByTimeAsync(100));
   for (const win of [book, order, trades, brokers]) {
-    const marks = within(win).queryAllByText(/끊김|다시 잇는 중|상한 초과/);
-    expect(marks.filter((mark) => mark.closest('[data-testid="trade-gap"]') === null)).toEqual([]);
+    expect(within(win).queryAllByText(/끊김|다시 잇는 중|상한 초과/)).toEqual([]);
   }
 
   client.clear();

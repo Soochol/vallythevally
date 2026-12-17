@@ -321,8 +321,8 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
               <div ref={windowed.list} className="tr-rows" style={windowed.spacing} data-busy={isBusy(entries) ? "" : undefined}>
                 {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
                   entry.kind === "gap" ? (
-                    <div key={entry.key} role="row" className="tr-gap" data-testid="trade-gap" data-cause={entry.cause}>
-                      끊김 {formatSecond(entry.fromSecond)}{entry.toSecond === null ? " · 이어지기를 기다립니다" : ` → 이어짐 ${formatSecond(entry.toSecond)}`}
+                    <div key={entry.key} role="row" className="tr-gap" data-testid="trade-gap">
+                      끊김 {formatSecond(entry.fromSecond)} → 이어짐 {formatSecond(entry.toSecond)}
                     </div>
                   ) : (
                     <TradeRow key={entry.key} row={entry} previousClose={shownPreviousClose} thresholdWon={highlightThreshold} />

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import type { TradePrint } from "../../api/generated/TradePrint";
@@ -69,8 +69,7 @@ test.each<{ readonly coverage: Exclude<BookReplayCoverage, "collected">; readonl
   Object.defineProperty(tape, "clientHeight", { value: 400, configurable: true });
   Object.defineProperty(tape, "scrollTop", { value: 1_600, writable: true, configurable: true });
   fireEvent.scroll(tape);
-  const older = await screen.findByTestId("trade-older");
-  expect(older.getAttribute("data-state")).toBe("unavailable");
-  expect(older.textContent).toBe(expected);
+  await waitFor(() => expect(screen.getByTestId("trade-older").getAttribute("data-state")).toBe("unavailable"));
+  expect(screen.getByTestId("trade-older").textContent).toBe(expected);
   client.clear();
 });

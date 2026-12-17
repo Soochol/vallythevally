@@ -105,14 +105,6 @@ test("멈춘 동안에는 겹친 조회 행도 그대로 두었다가 풀면 정
   expect(released.holding).toBe(false);
 });
 
-test("끊김은 구분 줄 하나로 보이고 이어지면 같은 줄이 닫힌다", () => {
-  const state = run({ type: "live", trades: [live("10:00:00", 1, 1)], receivedAt: 0 }, { type: "link", live: false, at: at("10:00:05") }, { type: "link", live: false, at: at("10:00:06") });
-  expect(times(state)).toEqual(["gap", "l1"]);
-  const closed = tapeReducer(state, { type: "link", live: true, at: at("10:00:20") });
-  expect(visibleEntries(closed, "combined", 0).entries[0]).toMatchObject({ kind: "gap", fromSecond: 36005, toSecond: 36020 });
-  expect(times(tapeReducer(closed, { type: "link", live: true, at: at("10:00:21") }))).toEqual(["gap", "l1"]);
-});
-
 test("체결강도는 가장 최근에 받은 값이고 없으면 비어 있다", () => {
   expect(run({ type: "live", trades: [live("10:00:00", 1, 1)], receivedAt: 0 }).strength).toBeNull();
   const fromHistory = run({ type: "history", tape: tapeOf([print("10:00:02", 1, 1, "krx", 112.34), print("10:00:01", 1, 1, "krx", 110)]) });
@@ -348,10 +340,9 @@ test("5,000줄 보유 중 실시간 1틱이 와도 구간 참조가 유지돼 �
   expect(priceReads).toBe(5_000);
 });
 
-test("pendingTradeCount는 hold 중 필터와 거래소를 통과하는 체결만 세고 끊김 줄은 제외한다", () => {
+test("pendingTradeCount는 hold 중 필터와 거래소를 통과하는 체결만 센다", () => {
   const held = run(
     { type: "hold" },
-    { type: "link", live: false, at: at("10:00:00") },
     { type: "live", trades: [live("10:00:01", 100_000, 10, "krx"), live("10:00:02", 100_000, 500, "krx"), live("10:00:03", 100_000, 1_500, "nxt")], receivedAt: 0 },
   );
   expect(pendingTradeCount(held, "combined", 0)).toBe(3);

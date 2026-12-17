@@ -6,7 +6,6 @@ import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
 import type { MarketSocketLike } from "../../feed/marketSocket";
 import { useFrameFold } from "../../lib/useFrameFold";
-import { type FeedGapCause, recordFeedGap } from "../../feed/lossGate";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "../../feed/tradeTape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
@@ -89,19 +88,10 @@ export function useTradeTape(
       setHistoryDone(false);
       setRejected(null);
     }
-    const gaps = {
-      open: (at: number, cause: FeedGapCause) => dispatch({ type: "link", live: false, at, cause }),
-      close: (at: number) => dispatch({ type: "link", live: true, at }),
-    };
     const stopFeed = socket.subscribeFeed({ symbol: code, kind: "trades", venue }, (event) => {
       if (event.type === "feed_trades") {
         dispatch({ type: "live", trades: event.trades, receivedAt: Date.now() });
-      } else if (event.type === "feed_link") {
-        recordFeedGap(event, gaps);
-      } else if (event.type === "resync") {
-        setRejected(null);
-        recordFeedGap(event, gaps);
-      } else if (event.type === "feed_subscribed") {
+      } else if (event.type === "resync" || event.type === "feed_subscribed") {
         setRejected(null);
       } else if (event.type === "sub_error") {
         setRejected(event.code);

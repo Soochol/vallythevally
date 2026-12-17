@@ -1,20 +1,18 @@
 // @vitest-environment happy-dom
-import { act, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { createConnectedFeedHarness } from "../../feed/feedTestHarness";
 import { hubFeedRoute } from "../../feed/hubRoutes";
-import { type FeedEvent, MarketSocket } from "../../feed/marketSocket";
 import { RECONNECT_DELAYS_MS, type StreamRef } from "../../feed/protocol";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
-import { jsonResponse, renderWithProviders, stubFetch } from "../../test/domHarness";
-import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { resetDomAfterEach } from "../../test/domSetup";
 import { ProgramWindow } from "../program/ProgramWindow";
 import { TradesWindow } from "../trades/TradesWindow";
-import { useTradeTape } from "../trades/useTradeTape";
 
 const CODE: SymbolCode = "005930";
 const kst = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`);
@@ -25,89 +23,6 @@ beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
 afterEach(() => {
   marketSocket.routeFeeds(null);
   vi.useRealTimers();
-});
-
-function mountTape() {
-  installDomShims();
-  stubFetch(() => jsonResponse({ symbol: CODE, venue: "combined", trades: [], skippedRows: 0 }));
-  let emit!: (event: FeedEvent) => void;
-  const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
-  socket.serveWithoutSocket(1);
-  socket.routeFeeds({ handles: () => true, subscribe: (_request, _sub, handler) => ((emit = handler), () => {}) });
-  let tape!: ReturnType<typeof useTradeTape>;
-  function Probe() {
-    tape = useTradeTape(socket, CODE, "combined");
-    return null;
-  }
-  const view = render(<Probe />);
-  const reconnect = async (clock: string) => {
-    vi.setSystemTime(kst(clock));
-    const at = kst(clock) / 1000;
-    await act(async () => {
-      emit({ type: "feed_subscribed", sub: "s1", kind: "trades" });
-      emit({ type: "resync" });
-      emit({ type: "feed_link", sub: "s1", live: false, at });
-      await flushFrame();
-    });
-  };
-  const gaps = () => [...tape.state.pending, ...tape.state.head].filter((entry) => entry.kind === "gap");
-  const send = async (clock: string, ...events: FeedEvent[]) => {
-    vi.setSystemTime(kst(clock));
-    await act(async () => {
-      for (const event of events) emit(event);
-      await flushFrame();
-    });
-  };
-  return { reconnect, send, gaps, unmount: view.unmount };
-}
-
-const second = (clock: string) => clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
-const lost = (clock: string): FeedEvent => ({ type: "feed_link", sub: "s1", live: false, at: kst(clock) / 1000 });
-const restored = (clock: string): FeedEvent => ({ type: "feed_link", sub: "s1", live: true, at: kst(clock) / 1000 });
-
-describe("개장에 걸친 끊김", () => {
-  test.each([
-    ["끊김 복구 알림", [restored("08:02:00")]],
-    ["재구독과 resync", [{ type: "feed_subscribed", sub: "s1", kind: "trades" }, { type: "resync" }]],
-    ["체결 수신", [{ type: "feed_trades", sub: "s1", seq: 1, trades: [{ t: kst("08:02:00") / 1000, price: 70_000, qty: 1, venue: null, strength: null }] }]],
-  ] satisfies [string, FeedEvent[]][])("개장 전에 끊기고 개장 뒤 %s으로 이어지면 개장 시각부터의 끊김 줄이 남는다", async (_way, recovery) => {
-    vi.setSystemTime(kst("07:59:59"));
-    const r = mountTape();
-    await r.send("07:59:59", lost("07:59:59"));
-    expect(r.gaps()).toEqual([]);
-    await r.send("08:02:00", ...recovery);
-    expect(r.gaps()).toMatchObject([{ fromSecond: second("08:00:00"), toSecond: second("08:02:00") }]);
-    r.unmount();
-  });
-
-  test("개장 전에 끊겼다 개장 전에 이어지면 끊김 줄이 없다", async () => {
-    vi.setSystemTime(kst("07:50:00"));
-    const r = mountTape();
-    await r.send("07:50:00", lost("07:50:00"));
-    await r.send("07:55:00", { type: "feed_subscribed", sub: "s1", kind: "trades" }, { type: "resync" });
-    await r.send("08:02:00", restored("08:02:00"));
-    expect(r.gaps()).toEqual([]);
-    r.unmount();
-  });
-});
-
-describe("장 밖 주기적 재접속", () => {
-  test("체결 기록에 끊김 줄을 쌓지 않는다", async () => {
-    vi.setSystemTime(kst("21:15:03"));
-    const r = mountTape();
-    for (const clock of ["21:15:03", "21:17:12", "21:19:50", "21:21:57"]) await r.reconnect(clock);
-    expect(r.gaps()).toEqual([]);
-    r.unmount();
-  });
-
-  test("장중의 같은 순서는 끊김 줄을 남긴다", async () => {
-    vi.setSystemTime(kst("10:15:03"));
-    const r = mountTape();
-    for (const clock of ["10:15:03", "10:17:12"]) await r.reconnect(clock);
-    expect(r.gaps()).toHaveLength(3);
-    expect(r.gaps()[0]).toMatchObject({ toSecond: null });
-    r.unmount();
-  });
 });
 
 const TRADE_REF: StreamRef = { channel: "trades", venue: "combined", symbol: CODE };
@@ -134,7 +49,7 @@ const programRow = (atMs: number, netQty: number, netQtyChange: number) => ({
   netAmountChangeMw: 1,
 });
 
-async function mountHubGapWindows(startClock: string) {
+async function mountHubWindows(startClock: string) {
   let currentMs = kst(startClock);
   vi.setSystemTime(currentMs);
   stubFetch((call) => {
@@ -193,13 +108,18 @@ async function mountHubGapWindows(startClock: string) {
     });
   };
 
-  const causesOf = (testId: "program-gap" | "trade-gap") =>
-    screen.queryAllByTestId(testId).map((el) => el.getAttribute("data-cause"));
+  const expectOnlyRows = (count: number) => {
+    expect(screen.queryAllByTestId("trade-row")).toHaveLength(count);
+    expect(screen.queryAllByTestId("program-row")).toHaveLength(count);
+    expect(screen.queryByTestId("trade-gap")).toBeNull();
+    expect(screen.queryByTestId("program-gap")).toBeNull();
+    expect(screen.queryByText(/끊김/)).toBeNull();
+  };
 
   return {
     harness,
     step,
-    causesOf,
+    expectOnlyRows,
     cleanup: () => {
       view.client.clear();
       view.unmount();
@@ -207,110 +127,48 @@ async function mountHubGapWindows(startClock: string) {
   };
 }
 
-describe("허브에서 DOM 끊김 줄까지 data-cause 전파", () => {
-  test("source_interrupted, snapshot_resync, socket_close 세 원인이 프로그램과 체결 창의 data-cause로 정확히 남는다", async () => {
-    const rig = await mountHubGapWindows("10:00:00");
-    try {
-      await rig.step("10:00:05", () => {
-        rig.harness.push({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "trades", data: [tradePrint(kst("10:00:04"), 70_000)] } });
-        rig.harness.push({ kind: "delta", venue: "combined", symbol: 1, sequence: 2, body: { channel: "trades", data: [tradePrint(kst("10:00:05"), 70_100)] } });
-        rig.harness.push({ kind: "snapshot", venue: "combined", symbol: 2, sequence: 1, body: { channel: "program", data: [programRow(kst("10:00:04"), 10, 10)] } });
-        rig.harness.push({ kind: "delta", venue: "combined", symbol: 2, sequence: 2, body: { channel: "program", data: [programRow(kst("10:00:05"), 20, 10)] } });
-      });
-      expect(rig.causesOf("program-gap")).toEqual([]);
-      expect(rig.causesOf("trade-gap")).toEqual([]);
+test("장중에 원천이 멈추거나 스냅샷이 이어지지 않거나 소켓이 끊겨도 체결과 프로그램 창은 체결 줄만 보인다", async () => {
+  const rig = await mountHubWindows("10:00:00");
+  const push = (kind: "snapshot" | "delta", sequence: number, clock: string, netQty: number, symbols: readonly [number, number] = [1, 2]) => {
+    rig.harness.push({ kind, venue: "combined", symbol: symbols[0], sequence, body: { channel: "trades", data: [tradePrint(kst(clock), 70_000 + netQty)] } });
+    rig.harness.push({ kind, venue: "combined", symbol: symbols[1], sequence, body: { channel: "program", data: [programRow(kst(clock), netQty, 10)] } });
+  };
+  const source = (state: "interrupted" | "restored") => {
+    rig.harness.reply({ type: "source", channel: "trades", venue: "combined", symbolId: 1, state });
+    rig.harness.reply({ type: "source", channel: "program", venue: "combined", symbolId: 2, state });
+  };
+  try {
+    await rig.step("10:00:05", () => {
+      push("snapshot", 1, "10:00:04", 10);
+      push("delta", 2, "10:00:05", 20);
+    });
+    rig.expectOnlyRows(1);
 
-      await rig.step("10:01:00", () => {
-        rig.harness.reply({ type: "source", channel: "trades", venue: "combined", symbolId: 1, state: "interrupted" });
-        rig.harness.reply({ type: "source", channel: "program", venue: "combined", symbolId: 2, state: "interrupted" });
-      });
-      expect(rig.causesOf("program-gap")).toEqual(["source_interrupted"]);
-      expect(rig.causesOf("trade-gap")).toEqual(["source_interrupted"]);
+    await rig.step("10:01:00", () => source("interrupted"));
+    rig.expectOnlyRows(1);
+    await rig.step("10:01:10", () => source("restored"));
+    await rig.step("10:01:15", () => push("delta", 3, "10:01:15", 30));
+    rig.expectOnlyRows(2);
 
-      await rig.step("10:01:10", () => {
-        rig.harness.reply({ type: "source", channel: "trades", venue: "combined", symbolId: 1, state: "restored" });
-        rig.harness.reply({ type: "source", channel: "program", venue: "combined", symbolId: 2, state: "restored" });
-      });
-      await rig.step("10:01:15", () => {
-        rig.harness.push({ kind: "delta", venue: "combined", symbol: 1, sequence: 3, body: { channel: "trades", data: [tradePrint(kst("10:01:15"), 70_200)] } });
-        rig.harness.push({ kind: "delta", venue: "combined", symbol: 2, sequence: 3, body: { channel: "program", data: [programRow(kst("10:01:15"), 35, 15)] } });
-      });
+    await rig.step("10:02:00", () => push("snapshot", 4, "10:02:00", 40));
+    await rig.step("10:02:15", () => push("delta", 5, "10:02:15", 50));
+    rig.expectOnlyRows(3);
 
-      await rig.step("10:02:00", () => {
-        rig.harness.push({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 4, body: { channel: "trades", data: [tradePrint(kst("10:02:00"), 70_300)] } });
-        rig.harness.push({ kind: "snapshot", venue: "combined", symbol: 2, sequence: 4, body: { channel: "program", data: [programRow(kst("10:02:00"), 50, 15)] } });
-      });
-      expect(rig.causesOf("program-gap")).toEqual(["snapshot_resync", "source_interrupted"]);
-      expect(rig.causesOf("trade-gap")).toEqual(["snapshot_resync", "source_interrupted"]);
-
-      await rig.step("10:02:15", () => {
-        rig.harness.push({ kind: "delta", venue: "combined", symbol: 1, sequence: 5, body: { channel: "trades", data: [tradePrint(kst("10:02:15"), 70_400)] } });
-        rig.harness.push({ kind: "delta", venue: "combined", symbol: 2, sequence: 5, body: { channel: "program", data: [programRow(kst("10:02:15"), 70, 20)] } });
-      });
-
-      await rig.step("10:03:00", () => {
-        rig.harness.close(1006, "");
-      });
-      expect(rig.causesOf("program-gap")).toEqual(["socket_close", "snapshot_resync", "source_interrupted"]);
-      expect(rig.causesOf("trade-gap")).toEqual(["socket_close", "snapshot_resync", "source_interrupted"]);
-
-      await act(async () => {
-        vi.setSystemTime(kst("10:03:00") + RECONNECT_DELAYS_MS[0]);
-        rig.harness.advance(RECONNECT_DELAYS_MS[0]);
-        await rig.harness.flush();
-        rig.harness.open();
-        rig.harness.reply({ type: "subscribed", ...TRADE_REF, symbolId: 3, epoch: 11 });
-        rig.harness.reply({ type: "subscribed", ...PROGRAM_REF, symbolId: 4, epoch: 11 });
-        rig.harness.push({ kind: "snapshot", venue: "combined", symbol: 3, sequence: 6, body: { channel: "trades", data: [tradePrint(kst("10:03:01"), 70_500)] } });
-        rig.harness.push({ kind: "snapshot", venue: "combined", symbol: 4, sequence: 6, body: { channel: "program", data: [programRow(kst("10:03:01"), 90, 20)] } });
-        await flushFrame();
-      });
-      expect(rig.causesOf("program-gap")).toEqual(["socket_close", "snapshot_resync", "source_interrupted"]);
-      expect(rig.causesOf("trade-gap")).toEqual(["socket_close", "snapshot_resync", "source_interrupted"]);
-    } finally {
-      rig.cleanup();
-    }
-  });
-
-  test.each(["socket_close", "source_interrupted"] as const)("개장 전 %s 끊김이 개장 뒤 이어지면 두 창 모두 원래 원인을 data-cause로 유지한다", async (cause) => {
-    const rig = await mountHubGapWindows("07:59:00");
-    try {
-      await rig.step("07:59:10", () => {
-        rig.harness.push({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "trades", data: [tradePrint(kst("07:59:05"), 70_000)] } });
-        rig.harness.push({ kind: "delta", venue: "combined", symbol: 1, sequence: 2, body: { channel: "trades", data: [tradePrint(kst("07:59:10"), 70_100)] } });
-        rig.harness.push({ kind: "snapshot", venue: "combined", symbol: 2, sequence: 1, body: { channel: "program", data: [programRow(kst("07:59:05"), 10, 10)] } });
-        rig.harness.push({ kind: "delta", venue: "combined", symbol: 2, sequence: 2, body: { channel: "program", data: [programRow(kst("07:59:10"), 20, 10)] } });
-      });
-
-      await rig.step("07:59:50", () => {
-        if (cause === "socket_close") {
-          rig.harness.close(1006, "");
-        } else {
-          rig.harness.reply({ type: "source", channel: "trades", venue: "combined", symbolId: 1, state: "interrupted" });
-          rig.harness.reply({ type: "source", channel: "program", venue: "combined", symbolId: 2, state: "interrupted" });
-        }
-      });
-      expect(rig.causesOf("program-gap")).toEqual([]);
-      expect(rig.causesOf("trade-gap")).toEqual([]);
-
-      await rig.step("08:02:00", async () => {
-        if (cause === "socket_close") {
-          await rig.harness.flush();
-          rig.harness.open();
-          rig.harness.reply({ type: "subscribed", ...TRADE_REF, symbolId: 3, epoch: 11 });
-          rig.harness.reply({ type: "subscribed", ...PROGRAM_REF, symbolId: 4, epoch: 11 });
-        } else {
-          rig.harness.reply({ type: "source", channel: "trades", venue: "combined", symbolId: 1, state: "restored" });
-          rig.harness.reply({ type: "source", channel: "program", venue: "combined", symbolId: 2, state: "restored" });
-        }
-      });
-
-      await waitFor(() => {
-        expect(rig.causesOf("program-gap")).toEqual([cause]);
-        expect(rig.causesOf("trade-gap")).toEqual([cause]);
-      });
-    } finally {
-      rig.cleanup();
-    }
-  });
+    await rig.step("10:03:00", () => rig.harness.close(1006, ""));
+    rig.expectOnlyRows(3);
+    await act(async () => {
+      vi.setSystemTime(kst("10:03:00") + RECONNECT_DELAYS_MS[0]);
+      rig.harness.advance(RECONNECT_DELAYS_MS[0]);
+      await rig.harness.flush();
+      rig.harness.open();
+      rig.harness.reply({ type: "subscribed", ...TRADE_REF, symbolId: 3, epoch: 11 });
+      rig.harness.reply({ type: "subscribed", ...PROGRAM_REF, symbolId: 4, epoch: 11 });
+      push("snapshot", 6, "10:03:01", 60, [3, 4]);
+      push("delta", 7, "10:03:02", 70, [3, 4]);
+      await flushFrame();
+    });
+    rig.expectOnlyRows(4);
+  } finally {
+    rig.cleanup();
+  }
 });

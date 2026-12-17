@@ -218,19 +218,16 @@ test("선택한 거래소로 조회되지 않아 통합으로 왔으면 띠에 �
   await expect(page.getByTestId("trade-integrated-only")).toHaveText("통합 기준");
 });
 
-test("끊김과 이어짐은 목록에 구분 줄 하나로 보이고 최소 금액을 고르면 작은 체결을 감춘다", async ({ page, scenario }) => {
+test("장중에 끊겼다 이어져도 목록에 끊김을 표시하지 않고 최소 금액을 고르면 작은 체결을 감춘다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   const sub = await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
 
   scenario.live.emit({ type: "feed_link", sub, live: false, at: at("10:00:10") });
-  await expect(page.getByTestId("trade-gap")).toHaveCount(1);
-  await expect(page.getByTestId("trade-gap")).toContainText("끊김 10:00:10");
-  await expect(page.getByTestId("trade-gap")).toHaveAttribute("data-cause", "source_interrupted");
   scenario.live.emit({ type: "feed_link", sub, live: true, at: at("10:00:40") });
-  await expect(page.getByTestId("trade-gap")).toHaveText("끊김 10:00:10 → 이어짐 10:00:40");
-  await expect(page.getByTestId("trade-gap")).toHaveAttribute("data-cause", "source_interrupted");
-  await expect(page.getByTestId("trade-gap")).toHaveCount(1);
+  scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: at("10:00:41"), price: 70_100, qty: 1, venue: null, strength: null }] });
+  await expect(rows(page)).toHaveCount(5);
+  await expect(page.getByTestId("trade-gap")).toHaveCount(0);
 
   await page.getByTestId("trades-settings-button").click();
   await page.getByTestId("trades-settings").getByRole("group", { name: "최소 체결 금액" }).getByRole("button", { name: "3천만" }).click();
@@ -401,8 +398,9 @@ test("체결 구독 거절은 바닥 상태 자리에 표시하고 링크 끊김
   await expect(slot.getByTestId("feed-rejected")).toHaveCount(0);
 
   scenario.live.emit({ type: "feed_link", sub, live: false, at: at("10:00:10") });
-  await expect(page.getByTestId("trade-gap")).toBeVisible();
-  await expect(slot).not.toContainText(/끊김|다시 잇는 중/);
+  scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: at("10:00:11"), price: 70_100, qty: 1, venue: null, strength: null }] });
+  await expect(rows(page)).toHaveCount(5);
+  await expect(page.getByTestId("trades-window")).not.toContainText(/끊김|다시 잇는 중/);
 });
 
 test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {

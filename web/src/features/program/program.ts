@@ -1,6 +1,5 @@
 import type { FeedProgramRow } from "../../api/generated/FeedProgramRow";
 import type { ProgramTradePoint } from "../../api/generated/ProgramTradePoint";
-import type { FeedGapCause } from "../../feed/protocol";
 import type { SparkPoint } from "../market-window/sparkline";
 import { formatKstClockSeconds } from "../../lib/time";
 
@@ -34,7 +33,7 @@ export interface ProgramRow {
 
 export type ProgramLine =
   | { readonly kind: "row"; readonly row: ProgramRow }
-  | { readonly kind: "gap"; readonly key: string; readonly time: string; readonly cause?: FeedGapCause };
+  | { readonly kind: "gap"; readonly key: string; readonly time: string };
 
 export function liveRow(row: FeedProgramRow, sequence: number): ProgramRow {
   return {
@@ -144,9 +143,10 @@ export function isHistoryFresherThanLive(
   return history.at(-1)!.time > live.latest.time;
 }
 
-export type ProgramLiveAction =
-  | { readonly type: "row"; readonly row: FeedProgramRow }
-  | { readonly type: "gap"; readonly at: number; readonly cause?: FeedGapCause };
+export interface ProgramLiveAction {
+  readonly type: "row";
+  readonly row: FeedProgramRow;
+}
 
 function downsampleMinMax(values: readonly number[], maxPoints: number): number[] {
   const n = values.length;
@@ -176,17 +176,6 @@ function downsampleMinMax(values: readonly number[], maxPoints: number): number[
 }
 
 export function reduceProgramLive(state: ProgramLiveState, action: ProgramLiveAction): ProgramLiveState {
-  if (action.type === "gap") {
-    if (state.lines.at(-1)?.kind === "gap") return state;
-    const gap: ProgramLine = action.cause === undefined
-      ? { kind: "gap", key: `gap-${state.sequence}`, time: formatKstClockSeconds(action.at) }
-      : { kind: "gap", key: `gap-${state.sequence}`, time: formatKstClockSeconds(action.at), cause: action.cause };
-    const overflowed = state.lines.length >= MAX_LIVE_PROGRAM_LINES;
-    const nextLines = overflowed
-      ? [...state.lines.slice(-(MAX_LIVE_PROGRAM_LINES - 1)), gap]
-      : [...state.lines, gap];
-    return { ...state, lines: nextLines, droppedLines: state.droppedLines + (overflowed ? 1 : 0), sequence: state.sequence + 1 };
-  }
   if (state.lastTickSeconds !== null) {
     if (action.row.t < state.lastTickSeconds) return state;
     if (
