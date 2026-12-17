@@ -24,14 +24,12 @@ import { alignLinks, DEFAULT_LAYOUT, isInvestorView, normalizeInvestorView, type
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import {
-  type LegacyWatchWindow,
-  migrateWatchlistToCellLists,
-  migrateWindowGrid,
   normalizeWatchlists,
   parseWatchlists,
   WATCHLISTS_VERSION,
   type WatchlistNormalizationNotice,
 } from "../lib/watchlist";
+import { type LegacyWatchWindow, migrateWatchlistToCellLists, migrateWindowGrid } from "./watchMigration";
 import { isPublicMode } from "../api/serverMode";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";

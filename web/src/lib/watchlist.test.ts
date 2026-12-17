@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { Watchlist } from "../api/generated/Watchlist";
+import { migrateWatchlistToCellLists, migrateWindowGrid } from "../persist/watchMigration";
 import {
   addSymbol,
   addSymbols,
@@ -24,8 +25,6 @@ import {
   listNameFrom,
   MAX_WATCH_GROUPS,
   MAX_WATCHLISTS,
-  migrateWatchlistToCellLists,
-  migrateWindowGrid,
   moveGroupBefore,
   MAX_WATCH_MEMO,
   memoSpotBy,
