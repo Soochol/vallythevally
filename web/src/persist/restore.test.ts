@@ -175,7 +175,7 @@ test("창별 상태 셋은 서버 레이아웃과 미저장 본문에서 읽고 
   const stored: Layout = { ...layout("L1", cell({})), windows: [cell({}), { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } }, { id: "screener", link: null, kind: "screener" }, { id: "book", link: "a", kind: "book", symbol: "000660" }, { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" }, { id: "trades", link: null, kind: "trades" }] };
   const server = await restore(sources({ layouts: [stored] }));
   expect(server.layout.windows.slice(1)).toEqual([
-    { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
+    { id: "watchlist", link: null, kind: "watchlist", list: "W2", grid: { cols: 4, rows: 1, cells: [] } },
     { id: "screener", link: null, kind: "screener" },
     { id: "book", link: "a", kind: "book", symbol: "000660" },
     { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" },
@@ -202,6 +202,9 @@ test.each([
   ["모르는 관심종목 배치", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "grid", columns: 2 } }],
   ["범위 밖 관심종목 열 수", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "flow", columns: 5 } }],
   ["문자열 숫자인 관심종목 열 수", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "flow", columns: "2" } }],
+  ["범위 밖 관심종목 배열", { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 13, rows: 1, cells: [] } }],
+  ["행이 빠진 관심종목 배열", { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, cells: [] } }],
+  ["문자열이 아닌 그룹이 든 관심종목 배열", { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, cells: [[7]] } }],
   ["순위 설정이 없는 순위 창", { id: "ranking", link: null, kind: "ranking" }],
   ["모르는 순위 종류", { id: "ranking", link: null, kind: "ranking", ranking: { kind: "nope" } }],
   ["객체가 아닌 순위 설정", { id: "ranking", link: null, kind: "ranking", ranking: "tradeAmount" }],
@@ -417,7 +420,7 @@ test("UiState에 crosshairSync가 없으면 활성 레이아웃이 기본값이�
   expect(r.uiDirty).toBe(true);
 });
 
-test("관심종목 창의 비기본 view는 toWireWindow 왕복에서 유지되고 기본 view는 생략된다", async () => {
+test("관심종목 창의 옛 열 수는 같은 열의 배열로 옮기고, 자동과 1열은 기본 배열이 된다", async () => {
   const stored: Layout = {
     ...layout("L1", cell({})),
     windows: [
@@ -425,19 +428,16 @@ test("관심종목 창의 비기본 view는 toWireWindow 왕복에서 유지되�
       { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
       { id: "watchlist-2", link: null, kind: "watchlist", view: { arrange: "flow", columns: "auto" } },
       { id: "watchlist-3", link: null, kind: "watchlist", view: { arrange: "flow", columns: 1 } },
-      { id: "watchlist-4", link: null, kind: "watchlist" },
+      { id: "watchlist-4", link: null, kind: "watchlist", view: { arrange: "flow", columns: 2 }, grid: { cols: 2, rows: 2, cells: [["g1"], [], ["g2"]] } },
     ],
   };
   const r = await restore(sources({ layouts: [stored] }));
-  const wires = r.layout.windows.slice(1).map(toWireWindow);
-  expect(wires).toEqual([
-    { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
-    { id: "watchlist-2", link: null, kind: "watchlist", view: { arrange: "flow", columns: "auto" } },
+  expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([
+    { id: "watchlist", link: null, kind: "watchlist", list: "W2", grid: { cols: 4, rows: 1, cells: [] } },
+    { id: "watchlist-2", link: null, kind: "watchlist" },
     { id: "watchlist-3", link: null, kind: "watchlist" },
-    { id: "watchlist-4", link: null, kind: "watchlist" },
+    { id: "watchlist-4", link: null, kind: "watchlist", grid: { cols: 2, rows: 2, cells: [["g1"], [], ["g2"]] } },
   ]);
-  expect("view" in wires[2]!).toBe(false);
-  expect("view" in wires[3]!).toBe(false);
 });
 
 test("저장된 레이아웃도 화면 상태 문서도 없을 때 공개 모드에서만 coach를 pending으로 적는다", async () => {

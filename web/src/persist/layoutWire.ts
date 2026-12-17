@@ -8,6 +8,10 @@ export function toWireWindow(w: WindowState): LayoutWindow {
     const { grid, ...rest } = w;
     return grid === undefined ? rest : { ...rest, grid: { cols: grid.cols, rows: grid.rows, cells: grid.cells.map((cell) => (cell === null ? null : { ...cell })) } };
   }
+  if (w.kind === "watchlist") {
+    const { grid, ...rest } = w;
+    return grid === undefined ? rest : { ...rest, grid: { cols: grid.cols, rows: grid.rows, cells: grid.cells.map((cell) => [...cell]) } };
+  }
   if (w.kind !== "chart") return w;
   const { settingsByPeriod, ...chart } = w;
   return {

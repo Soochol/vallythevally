@@ -231,13 +231,14 @@ interface WatchRowMenuProps {
   menu: WatchRowMenuState;
   root: RefObject<HTMLElement | null>;
   focusTarget: RefObject<HTMLElement | null>;
+  groupHint(groupId: string): string | undefined;
   onMoved(row: WatchRowRef): void;
   onNaming: GroupNaming["onNaming"];
   onChangeKind(kind: WatchRowMenuState["kind"]): void;
   onClose(restoreFocus: boolean): void;
 }
 
-export function WatchRowMenu({ list, menu, root, focusTarget, onMoved, onNaming, onChangeKind, onClose }: WatchRowMenuProps) {
+export function WatchRowMenu({ list, menu, root, focusTarget, groupHint, onMoved, onNaming, onChangeKind, onClose }: WatchRowMenuProps) {
   const { row, name } = menu;
   const { code } = row;
   const lists = useWatchlistStore((s) => s.lists);
@@ -301,7 +302,7 @@ export function WatchRowMenu({ list, menu, root, focusTarget, onMoved, onNaming,
         menu.kind === "actions"
           ? actionItems()
           : menu.kind === "group"
-            ? groupItems(list, row, onNaming, onMoved)
+            ? groupItems(list, row, groupHint, onNaming, onMoved)
             : transferPick
               ? transferGroupItems(list, transferPick.list, row, name, transferPick.how, () => setTransferTarget(null))
               : transferItems(list, row, name, others, (listId, how) => setTransferTarget({ listId, how }))
@@ -313,7 +314,7 @@ export function WatchRowMenu({ list, menu, root, focusTarget, onMoved, onNaming,
 
 const MENU_LABEL = { actions: "행 동작", group: "그룹으로 옮기기", transfer: "다른 목록으로" } as const;
 
-function groupItems(list: Watchlist, row: WatchRowRef, onNaming: GroupNaming["onNaming"], onMoved: RowProps["onMoved"]): MenuItem[] {
+function groupItems(list: Watchlist, row: WatchRowRef, groupHint: WatchRowMenuProps["groupHint"], onNaming: GroupNaming["onNaming"], onMoved: RowProps["onMoved"]): MenuItem[] {
   const assign = (group: string) => {
     const store = useWatchlistStore.getState();
     store.dropRow(list.id, row, { groupId: group, before: null }, "move-merging");
@@ -322,7 +323,7 @@ function groupItems(list: Watchlist, row: WatchRowRef, onNaming: GroupNaming["on
   };
   return [
     { kind: "heading", label: "그룹으로 옮기기" },
-    ...list.groups.map((g): MenuItem => ({ kind: "radio", label: g.name, value: g.id, checked: g.id === row.groupId, onSelect: () => assign(g.id) })),
+    ...list.groups.map((g): MenuItem => ({ kind: "radio", label: g.name, value: g.id, hint: groupHint(g.id), checked: g.id === row.groupId, onSelect: () => assign(g.id) })),
     { kind: "separator" },
     { kind: "action", label: "새 그룹…", icon: <PlusIcon />, disabled: list.groups.length >= MAX_WATCH_GROUPS, onSelect: () => {
       startGroupByMove(list, onNaming, row);

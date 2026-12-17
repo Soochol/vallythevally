@@ -407,6 +407,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<Venue>(),
         generated::<WatchArrange>(),
         generated::<WatchColumnCount>(),
+        generated::<WatchGrid>(),
         generated::<WatchGroup>(),
         generated::<WatchView>(),
         generated::<Watchlist>(),

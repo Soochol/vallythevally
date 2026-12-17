@@ -36,3 +36,8 @@
 .ui-menu-framed .ui-menu-heading { padding:var(--s2) 0 var(--s1); }
 .ui-menu-framed .ui-menu-heading:first-child { padding-top:0; }
 .pop-row-extra { display:flex; justify-content:flex-end; padding-bottom:var(--s1); }
+.array-pop { max-width:calc(100vw - var(--s4)); }
+.array-matrix { display:grid; grid-template-columns:repeat(var(--array-cols), var(--s5)); gap:var(--s0); }
+.array-btn { width:var(--s5); height:var(--s5); border-radius:var(--r-s); background:var(--hover); }
+.array-btn[data-on] { background:var(--text); }
+.array-note { max-width:calc(var(--array-cols) * (var(--s5) + var(--s0)) - var(--s0)); margin:var(--s2) 0 0; color:var(--text-3); font-size:var(--fs-xs); line-height:1.5; }

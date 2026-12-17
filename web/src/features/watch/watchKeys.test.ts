@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../../api/accountTypes";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { rowKey } from "../../lib/watchlist";
+import { rowKey, type WatchRowRef, watchSections } from "../../lib/watchlist";
 import { windowId } from "../../layout/kinds";
 import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useWizardStore } from "../../stores/setupWizardOpen";
-import { planWatchFlow } from "./watchColumns";
-import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRow, resolveWatchRow, syncWatchActiveRows, visibleWatchRows, type WatchKeyEvent, watchKeyStep } from "./watchKeys";
+import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRow, resolveWatchRow, syncWatchActiveRows, type WatchKeyEvent, watchKeyStep, type WatchRowBoard, watchRowsOf } from "./watchKeys";
 
 class KeyTarget extends EventTarget {
   constructor(
@@ -24,6 +23,13 @@ class KeyTarget extends EventTarget {
     return selectors.some((part) => this.matched.includes(part)) ? this : null;
   }
 }
+
+const DOWN = { axis: "row", step: 1 } as const;
+const UP = { axis: "row", step: -1 } as const;
+const RIGHT = { axis: "col", step: 1 } as const;
+const LEFT = { axis: "col", step: -1 } as const;
+
+const oneCell = (rows: readonly WatchRowRef[]): WatchRowBoard => ({ cols: 1, cells: [rows] });
 
 const key = (patch: Partial<WatchKeyEvent> = {}): WatchKeyEvent => ({
   key: "ArrowDown",
@@ -53,7 +59,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("접힌 그룹의 종목을 빼고 화면 순서대로 줄 목록을 만들며 단일 그룹이면 접힘을 무시한다", () => {
+test("접힌 그룹의 종목을 빼고 화면 순서대로 줄 목록을 만든다", () => {
   const list: Watchlist = {
     id: "L",
     name: "기본",
@@ -64,25 +70,18 @@ test("접힌 그룹의 종목을 빼고 화면 순서대로 줄 목록을 만들
       { id: "g3", name: "기타", symbols: ["000660"] },
     ],
   };
-  expect(visibleWatchRows(list, [])).toEqual([
+  expect(watchRowsOf(watchSections(list), [])).toEqual([
     { code: "005930", groupId: "g1" },
     { code: "086520", groupId: "g1" },
     { code: "086520", groupId: "g2" },
     { code: "005935", groupId: "g2" },
     { code: "000660", groupId: "g3" },
   ]);
-  expect(visibleWatchRows(list, ["g2"])).toEqual([
+  expect(watchRowsOf(watchSections(list), ["g2"])).toEqual([
     { code: "005930", groupId: "g1" },
     { code: "086520", groupId: "g1" },
     { code: "000660", groupId: "g3" },
   ]);
-  const single: Watchlist = {
-    id: "S",
-    name: "기본",
-    symbols: ["005930"],
-    groups: [{ id: "g0", name: "기본", symbols: ["005930"] }],
-  };
-  expect(visibleWatchRows(single, ["g0"])).toEqual([{ code: "005930", groupId: "g0" }]);
 });
 
 test("다음 줄 계산은 초점 줄·첫 줄·미리보기 줄과 양 끝 멈춤 규칙을 따른다", () => {
@@ -92,14 +91,14 @@ test("다음 줄 계산은 초점 줄·첫 줄·미리보기 줄과 양 끝 멈�
     { code: "086520", groupId: "g2" },
     { code: "005935", groupId: "g2" },
   ];
-  expect(nextWatchRow(rows, 1, { previewKey: null, watched: "000660", focusedKey: null })).toEqual(rows[0]);
-  expect(nextWatchRow(rows, -1, { previewKey: null, watched: "000660", focusedKey: null })).toEqual(rows[3]);
-  expect(nextWatchRow(rows, 1, { previewKey: null, watched: "086520", focusedKey: null })).toEqual(rows[2]);
-  expect(nextWatchRow(rows, 1, { previewKey: null, watched: "086520", focusedKey: rowKey(rows[2]!) })).toEqual(rows[3]);
-  expect(nextWatchRow(rows, -1, { previewKey: null, watched: "005930", focusedKey: null })).toBeNull();
-  expect(nextWatchRow(rows, 1, { previewKey: null, watched: "005935", focusedKey: null })).toBeNull();
-  expect(nextWatchRow(rows, 1, { previewKey: rowKey(rows[1]!), watched: "005930", focusedKey: null })).toEqual(rows[2]);
-  expect(nextWatchRow([], 1, { previewKey: null, watched: "005930", focusedKey: null })).toBeNull();
+  expect(nextWatchRow(oneCell(rows), DOWN, { previewKey: null, watched: "000660", focusedKey: null })).toEqual(rows[0]);
+  expect(nextWatchRow(oneCell(rows), UP, { previewKey: null, watched: "000660", focusedKey: null })).toEqual(rows[3]);
+  expect(nextWatchRow(oneCell(rows), DOWN, { previewKey: null, watched: "086520", focusedKey: null })).toEqual(rows[2]);
+  expect(nextWatchRow(oneCell(rows), DOWN, { previewKey: null, watched: "086520", focusedKey: rowKey(rows[2]!) })).toEqual(rows[3]);
+  expect(nextWatchRow(oneCell(rows), UP, { previewKey: null, watched: "005930", focusedKey: null })).toBeNull();
+  expect(nextWatchRow(oneCell(rows), DOWN, { previewKey: null, watched: "005935", focusedKey: null })).toBeNull();
+  expect(nextWatchRow(oneCell(rows), DOWN, { previewKey: rowKey(rows[1]!), watched: "005930", focusedKey: null })).toEqual(rows[2]);
+  expect(nextWatchRow(oneCell([]), DOWN, { previewKey: null, watched: "005930", focusedKey: null })).toBeNull();
 });
 
 test("보조 키·입력칸·열린 메뉴·대화상자·이미 처리된 키는 쓰지 않는다", () => {
@@ -111,8 +110,8 @@ test("보조 키·입력칸·열린 메뉴·대화상자·이미 처리된 키�
 
   expect(watchKeyStep(key({ key: "ArrowLeft" }), true)).toEqual({ axis: "col", step: -1 });
   expect(watchKeyStep(key({ key: "ArrowRight" }), true)).toEqual({ axis: "col", step: 1 });
-  expect(watchKeyStep(key({ key: "PageUp" }), true)).toEqual({ axis: "page", step: -1 });
-  expect(watchKeyStep(key({ key: "PageDown" }), true)).toEqual({ axis: "page", step: 1 });
+  expect(watchKeyStep(key({ key: "PageUp" }), true)).toBeNull();
+  expect(watchKeyStep(key({ key: "PageDown" }), true)).toBeNull();
 
   for (const patch of [
     { altKey: true },
@@ -138,25 +137,28 @@ test("보조 키·입력칸·열린 메뉴·대화상자·이미 처리된 키�
   expect(watchKeyStep(key())).toBeNull();
 });
 
-test("다열 흐름에서 좌우 키는 같은 높이 옆 열(±K)로 이동하고 끝 열에서 멈추며 PgUp/PgDn은 페이지 단위로 이동한다", () => {
-  const symbols = Array.from({ length: 120 }, (_, i) => String(100_000 + i));
-  const rows = symbols.map((code) => ({ code, groupId: "g0" }));
-  const flowPlan = planWatchFlow({
-    sections: [{ group: { id: "g0", name: "기본", symbols }, symbols }],
-    grouped: false,
-    collapsed: [],
-    columnCount: 4,
-    viewportHeight: 23 * 32,
-    rowHeight: 32,
-    scrollTop: 0,
-  });
+const BOARD_CELLS = [["a1", "a2", "a3"], ["b1"], [], ["d1", "d2"], [], ["f1", "f2"]].map((codes, cell) => codes.map((code) => ({ code, groupId: `g${cell}` })));
+const BOARD: WatchRowBoard = { cols: 3, cells: BOARD_CELLS };
 
-  expect(nextWatchRow(rows, { axis: "col", step: 1 }, { previewKey: null, watched: symbols[4]!, focusedKey: null }, flowPlan)).toEqual(rows[27]);
-  expect(nextWatchRow(rows, { axis: "col", step: -1 }, { previewKey: null, watched: symbols[27]!, focusedKey: null }, flowPlan)).toEqual(rows[4]);
-  expect(nextWatchRow(rows, { axis: "col", step: -1 }, { previewKey: null, watched: symbols[4]!, focusedKey: null }, flowPlan)).toBeNull();
-  expect(nextWatchRow(rows, { axis: "col", step: 1 }, { previewKey: null, watched: symbols[69 + 4]!, focusedKey: null }, flowPlan)).toBeNull();
-  expect(nextWatchRow(rows, { axis: "page", step: 1 }, { previewKey: null, watched: symbols[4]!, focusedKey: null }, flowPlan)).toEqual(rows[92 + 4]);
-  expect(nextWatchRow(rows, { axis: "page", step: -1 }, { previewKey: null, watched: symbols[92 + 4]!, focusedKey: null }, flowPlan)).toEqual(rows[4]);
+test.each([
+  ["칸 안에서 아래로", "a1", DOWN, "a2"],
+  ["칸 끝에서 같은 열 아래 칸의 첫 줄로", "a3", DOWN, "d1"],
+  ["칸 처음에서 같은 열 위 칸의 마지막 줄로", "d1", UP, "a3"],
+  ["아래 칸이 비어 있으면 멈춤", "b1", DOWN, null],
+  ["맨 아래 칸의 끝에서 멈춤", "d2", DOWN, null],
+  ["옆 칸의 같은 순번 줄로, 짧으면 마지막 줄로", "a3", RIGHT, "b1"],
+  ["빈 칸을 건너 같은 행의 다음 칸으로", "d2", RIGHT, "f2"],
+  ["왼쪽으로도 빈 칸을 건너뜀", "f1", LEFT, "d1"],
+  ["행의 끝에서는 다음 행으로 넘어가지 않음", "b1", RIGHT, null],
+  ["행의 처음에서 멈춤", "d1", LEFT, null],
+] as const)("여러 칸의 방향키: %s", (_name, from, move, to) => {
+  const next = nextWatchRow(BOARD, move, { previewKey: null, watched: from, focusedKey: null });
+  expect(next?.code ?? null).toBe(to);
+});
+
+test("여러 칸에서 기준 줄이 없으면 첫 종목이나 마지막 종목에서 시작한다", () => {
+  expect(nextWatchRow(BOARD, DOWN, { previewKey: null, watched: null, focusedKey: null })?.code).toBe("a1");
+  expect(nextWatchRow(BOARD, UP, { previewKey: null, watched: null, focusedKey: null })?.code).toBe("f2");
 });
 
 test("셋업 마법사가 보이는 동안에는 방향키를 쓰지 않는다", () => {
@@ -252,8 +254,8 @@ test("차트 없는 연동 색에 묶인 관심종목의 방향키 이동은 gro
     { code: "086520", groupId: "g0" },
     { code: "005935", groupId: "g0" },
   ];
-  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, focusedKey: null })).toEqual(rows[2]);
-  expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, focusedKey: null })).toEqual(rows[0]);
+  expect(resolveWatchRow(watchlist, oneCell(rows), DOWN, { previewKey: null, focusedKey: null })).toEqual(rows[2]);
+  expect(resolveWatchRow(watchlist, oneCell(rows), UP, { previewKey: null, focusedKey: null })).toEqual(rows[0]);
 });
 
 test("미연결 관심종목의 방향키 이동은 차트 종목이 아니라 선택된 줄을 기준으로 다음·이전 줄을 고른다", () => {
@@ -269,13 +271,13 @@ test("미연결 관심종목의 방향키 이동은 차트 종목이 아니라 �
     { code: "086520", groupId: "g0" },
     { code: "005935", groupId: "g0" },
   ];
-  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, selectedKey: null, focusedKey: null })).toEqual(rows[0]);
-  expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, selectedKey: null, focusedKey: null })).toEqual(rows[2]);
-  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, selectedKey: rowKey(rows[1]!), focusedKey: null })).toEqual(rows[2]);
-  expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, selectedKey: rowKey(rows[1]!), focusedKey: null })).toEqual(rows[0]);
-  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, selectedKey: rowKey(rows[2]!), focusedKey: null })).toBeNull();
-  expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, selectedKey: rowKey(rows[0]!), focusedKey: null })).toBeNull();
-  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: rowKey(rows[1]!), selectedKey: rowKey(rows[0]!), focusedKey: null })).toEqual(rows[2]);
+  expect(resolveWatchRow(watchlist, oneCell(rows), DOWN, { previewKey: null, selectedKey: null, focusedKey: null })).toEqual(rows[0]);
+  expect(resolveWatchRow(watchlist, oneCell(rows), UP, { previewKey: null, selectedKey: null, focusedKey: null })).toEqual(rows[2]);
+  expect(resolveWatchRow(watchlist, oneCell(rows), DOWN, { previewKey: null, selectedKey: rowKey(rows[1]!), focusedKey: null })).toEqual(rows[2]);
+  expect(resolveWatchRow(watchlist, oneCell(rows), UP, { previewKey: null, selectedKey: rowKey(rows[1]!), focusedKey: null })).toEqual(rows[0]);
+  expect(resolveWatchRow(watchlist, oneCell(rows), DOWN, { previewKey: null, selectedKey: rowKey(rows[2]!), focusedKey: null })).toBeNull();
+  expect(resolveWatchRow(watchlist, oneCell(rows), UP, { previewKey: null, selectedKey: rowKey(rows[0]!), focusedKey: null })).toBeNull();
+  expect(resolveWatchRow(watchlist, oneCell(rows), DOWN, { previewKey: rowKey(rows[1]!), selectedKey: rowKey(rows[0]!), focusedKey: null })).toEqual(rows[2]);
 });
 
 test("showToast 같은 무관한 selection 변경 뒤 ActiveRowStore 줄 스냅숏 알림 횟수는 0이고 종목 전환은 바뀐 두 줄만 깨운다", () => {

@@ -3,10 +3,21 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DebouncedSlotLease, LeaseHandle, type QuoteLeaseTarget } from "../../stores/quoteLease";
 import { quoteBook } from "../../stores/realtime";
 import { watchMicroBook } from "../../stores/watchMicro";
-import { capWatchLeases, dedupeSymbols, WATCH_LEASE_DEBOUNCE_MS } from "./watchColumns";
 import { sameSymbols } from "./watchVirtual";
 
 export type WatchLeaseTarget = QuoteLeaseTarget;
+
+export const WATCH_LEASE_DEBOUNCE_MS = 120;
+
+export function dedupeSymbols(lists: readonly (readonly SymbolCode[])[]): SymbolCode[] {
+  return [...new Set(lists.flat())];
+}
+
+export function capWatchLeases(lists: readonly (readonly SymbolCode[])[], cap = Number.POSITIVE_INFINITY): Pick<WatchLeaseSnapshot, "leased" | "overflow"> {
+  const unique = dedupeSymbols(lists);
+  const limit = Number.isFinite(cap) ? Math.max(0, Math.floor(cap)) : unique.length;
+  return { leased: unique.slice(0, limit), overflow: unique.slice(limit) };
+}
 
 interface WatchLeaseSlot {
   readonly symbols: readonly SymbolCode[];

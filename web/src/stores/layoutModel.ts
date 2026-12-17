@@ -15,10 +15,8 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { TapeMatrixShow } from "../api/generated/TapeMatrixShow";
 import type { TapeGrid } from "../layout/windows/tapeMatrixConfig";
+import type { WatchGrid } from "../layout/windows/watchGrid";
 import type { Venue } from "../api/generated/Venue";
-import type { WatchArrange } from "../api/generated/WatchArrange";
-import type { WatchColumnCount } from "../api/generated/WatchColumnCount";
-import type { WatchView } from "../api/generated/WatchView";
 import {
   applyPeriodSettings,
   type ChartSettings,
@@ -66,27 +64,7 @@ export interface PeriodApplyAllResult {
   readonly snapshot: PeriodApplyAllSnapshot;
 }
 
-export type WatchlistWindowState = { id: WindowId; link: LinkColor | null; kind: "watchlist"; list?: string; view?: WatchView };
-export type { WatchArrange, WatchColumnCount, WatchView };
-
-export const DEFAULT_WATCH_VIEW: WatchView = { arrange: "flow", columns: 1 };
-
-export function isWatchView(value: unknown): value is WatchView {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  if (!("arrange" in value) || !("columns" in value)) return false;
-  const validArrange = value.arrange === "flow" || value.arrange === "board";
-  const validColumns = value.columns === 1 || value.columns === 2 || value.columns === 3 || value.columns === 4 || value.columns === "auto";
-  return validArrange && validColumns;
-}
-
-export function isDefaultWatchView(view: WatchView): boolean {
-  return view.arrange === DEFAULT_WATCH_VIEW.arrange && view.columns === DEFAULT_WATCH_VIEW.columns;
-}
-
-export function normalizeWatchView(view: WatchView | null | undefined): WatchView | undefined {
-  if (view === null || view === undefined || isDefaultWatchView(view)) return undefined;
-  return { arrange: view.arrange, columns: view.columns };
-}
+export type WatchlistWindowState = { id: WindowId; link: LinkColor | null; kind: "watchlist"; list?: string; grid?: WatchGrid };
 
 export type ScreenerWindowState = { id: WindowId; link: LinkColor | null; kind: "screener"; screen?: string };
 export type { BrokerBoardScope, BrokerCards, BrokerView };

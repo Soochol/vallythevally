@@ -383,7 +383,7 @@ test("시세 창의 도구 줄은 32px, 관심종목·스크리너 창의 안쪽
   await activateWindow(page, "관심종목");
   await page.locator('aside[aria-label="관심종목"]').evaluate((el) => { el.style.flex = "none"; el.style.width = "420px"; });
   expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div').first())).toBe(28);
-  expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div[aria-hidden="true"]'))).toBe(22);
+  expect(await heightOf(page.locator('aside[aria-label="관심종목"] [data-list-head]'))).toBe(22);
 
   await activateWindow(page, "스크리너");
   expect(await heightOf(page.locator('aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child').first())).toBe(28);

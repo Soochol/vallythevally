@@ -303,6 +303,28 @@ fn deserialize_watch_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> 
     Ok(Option::<WatchView>::deserialize(deserializer)?.and_then(WatchView::normalized))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WatchGrid {
+    pub cols: u8,
+    pub rows: u8,
+    pub cells: Vec<Vec<String>>,
+}
+
+impl WatchGrid {
+    pub fn normalized(mut self) -> Option<Self> {
+        while self.cells.last().is_some_and(Vec::is_empty) {
+            self.cells.pop();
+        }
+        if self.cols == 1 && self.rows == 1 && self.cells.is_empty() { None } else { Some(self) }
+    }
+}
+
+fn deserialize_watch_grid<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<WatchGrid>, D::Error> {
+    Ok(Option::<WatchGrid>::deserialize(deserializer)?.and_then(WatchGrid::normalized))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -801,6 +823,9 @@ pub enum WindowContent {
         #[serde(default, deserialize_with = "deserialize_watch_view", skip_serializing_if = "is_default_watch_view")]
         #[ts(optional)]
         view: Option<WatchView>,
+        #[serde(default, deserialize_with = "deserialize_watch_grid", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        grid: Option<WatchGrid>,
     },
     Screener {
         #[serde(default, skip_serializing_if = "Option::is_none")]

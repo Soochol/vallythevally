@@ -23,30 +23,6 @@
   max-width: calc(100vw - 16px);
   max-height: min(340px, calc(100vh - 16px));
 }
-.tm-pop-array {
-  width: auto;
-}
-.tm-array-matrix {
-  display: grid;
-  grid-template-columns: repeat(10, var(--s5));
-  gap: var(--s0);
-}
-.tm-array-btn {
-  width: var(--s5);
-  height: var(--s5);
-  border-radius: var(--r-s);
-  background: var(--hover);
-}
-.tm-array-btn[data-on] {
-  background: var(--text);
-}
-.tm-array-note {
-  max-width: calc(10 * var(--s5) + 9 * var(--s0));
-  margin: var(--s2) 0 0;
-  font-size: var(--fs-xs);
-  line-height: 1.5;
-  color: var(--text-3);
-}
 .tm-body {
   flex: 1;
   min-height: 0;

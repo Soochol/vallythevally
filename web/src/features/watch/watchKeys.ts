@@ -2,10 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import type { Watchlist } from "../../api/generated/Watchlist";
 import { symbolInfoQuery } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
-import { rowKey, type WatchRowRef, watchSections } from "../../lib/watchlist";
+import { rowKey, type WatchRowRef, type WatchSection } from "../../lib/watchlist";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import {
@@ -13,10 +12,8 @@ import {
   isUnlinkedSender,
   LIST_REPEAT_COMMIT_MS,
   type ListKeyEvent,
-  revealElementInScroller,
   useListKeyNav,
 } from "../list/listKeys";
-import { flowAdjacentRow, type FlowPlan } from "./watchColumns";
 
 export const WATCH_REPEAT_COMMIT_MS = LIST_REPEAT_COMMIT_MS;
 
@@ -24,8 +21,12 @@ export type WatchKeyEvent = ListKeyEvent;
 
 export type WatchKeyStep =
   | { readonly axis: "row"; readonly step: -1 | 1 }
-  | { readonly axis: "col"; readonly step: -1 | 1 }
-  | { readonly axis: "page"; readonly step: -1 | 1 };
+  | { readonly axis: "col"; readonly step: -1 | 1 };
+
+export interface WatchRowBoard {
+  readonly cols: number;
+  readonly cells: readonly (readonly WatchRowRef[])[];
+}
 
 export interface RowPreviewStore {
   get(): string | null;
@@ -217,68 +218,64 @@ export function createRowSelectionStore(): RowPreviewStore {
   };
 }
 
-export function visibleWatchRows(list: Watchlist, collapsed: readonly string[]): WatchRowRef[] {
-  const hideCollapsed = list.groups.length > 1;
-  const hidden = hideCollapsed ? new Set(collapsed) : null;
-  const rows: WatchRowRef[] = [];
-  for (const section of watchSections(list)) {
-    const groupId = section.group.id;
-    if (hidden !== null && hidden.has(groupId)) continue;
-    for (const code of section.symbols) rows.push({ code, groupId });
+export function watchRowsOf(sections: readonly WatchSection[], collapsed: readonly string[]): WatchRowRef[] {
+  return sections.flatMap(({ group, symbols }) => (collapsed.includes(group.id) ? [] : symbols.map((code) => ({ code, groupId: group.id }))));
+}
+
+function findRow(board: WatchRowBoard, matches: (row: WatchRowRef) => boolean): { readonly cell: number; readonly row: number } | null {
+  for (const [cell, rows] of board.cells.entries()) {
+    const row = rows.findIndex(matches);
+    if (row >= 0) return { cell, row };
   }
-  return rows;
+  return null;
+}
+
+function nextRowBelow(board: WatchRowBoard, at: { readonly cell: number; readonly row: number }, step: -1 | 1): WatchRowRef | null {
+  const inCell = board.cells[at.cell]![at.row + step];
+  if (inCell) return inCell;
+  for (let cell = at.cell + step * board.cols; cell >= 0 && cell < board.cells.length; cell += step * board.cols) {
+    const rows = board.cells[cell]!;
+    if (rows.length > 0) return rows[step === 1 ? 0 : rows.length - 1]!;
+  }
+  return null;
+}
+
+function nextRowBeside(board: WatchRowBoard, at: { readonly cell: number; readonly row: number }, step: -1 | 1): WatchRowRef | null {
+  const first = at.cell - (at.cell % board.cols);
+  for (let cell = at.cell + step; cell >= first && cell < first + board.cols; cell += step) {
+    const rows = board.cells[cell] ?? [];
+    if (rows.length > 0) return rows[Math.min(at.row, rows.length - 1)]!;
+  }
+  return null;
 }
 
 export function nextWatchRow(
-  rows: readonly WatchRowRef[],
-  step: -1 | 1 | WatchKeyStep,
+  board: WatchRowBoard,
+  move: WatchKeyStep,
   state: { previewKey: string | null; selectedKey?: string | null; watched: SymbolCode | null; focusedKey: string | null },
-  flowPlan: FlowPlan | null = null,
 ): WatchRowRef | null {
-  if (rows.length === 0) return null;
-  const move: WatchKeyStep = typeof step === "number" ? { axis: "row", step } : step;
-  let at = -1;
-  if (state.previewKey !== null) {
-    at = rows.findIndex((row) => rowKey(row) === state.previewKey);
-  }
-  if (at < 0 && state.selectedKey != null) {
-    at = rows.findIndex((row) => rowKey(row) === state.selectedKey);
-  }
-  if (at < 0 && state.watched !== null) {
-    if (state.focusedKey !== null) {
-      at = rows.findIndex((row) => rowKey(row) === state.focusedKey && row.code === state.watched);
-    }
-    if (at < 0) {
-      at = rows.findIndex((row) => row.code === state.watched);
-    }
-  }
-  if (at < 0) return move.step === 1 ? rows[0]! : rows[rows.length - 1]!;
-  if (move.axis === "row") {
-    const next = Math.max(0, Math.min(rows.length - 1, at + move.step));
-    return next === at ? null : rows[next]!;
-  }
-  if (flowPlan === null) return null;
-  return flowAdjacentRow(flowPlan, rowKey(rows[at]!), { axis: move.axis, delta: move.step });
+  const filled = board.cells.filter((rows) => rows.length > 0);
+  if (filled.length === 0) return null;
+  const { previewKey, selectedKey = null, watched, focusedKey } = state;
+  const byKey = (key: string | null) => (key === null ? null : findRow(board, (row) => rowKey(row) === key));
+  const at =
+    byKey(previewKey)
+    ?? byKey(selectedKey)
+    ?? (watched === null ? null : findRow(board, (row) => row.code === watched && rowKey(row) === focusedKey) ?? findRow(board, (row) => row.code === watched));
+  if (at === null) return move.step === 1 ? filled[0]![0]! : filled.at(-1)!.at(-1)!;
+  return move.axis === "row" ? nextRowBelow(board, at, move.step) : nextRowBeside(board, at, move.step);
 }
 
 export function resolveWatchRow(
   sender: WindowId,
-  rows: readonly WatchRowRef[],
-  step: -1 | 1 | WatchKeyStep,
+  board: WatchRowBoard,
+  move: WatchKeyStep,
   state: { previewKey: string | null; selectedKey?: string | null; focusedKey: string | null },
-  flowPlan: FlowPlan | null = null,
 ): WatchRowRef | null {
   const { layout, groupSymbols } = useLayoutStore.getState();
-  if (isUnlinkedSender(layout, sender)) {
-    return nextWatchRow(rows, step, {
-      previewKey: state.previewKey,
-      selectedKey: state.selectedKey ?? null,
-      watched: null,
-      focusedKey: state.focusedKey,
-    }, flowPlan);
-  }
+  if (isUnlinkedSender(layout, sender)) return nextWatchRow(board, move, { ...state, watched: null });
   const watched = watchedSymbol(layout, sender, useSelectionStore.getState().activeCell, groupSymbols);
-  return nextWatchRow(rows, step, { previewKey: state.previewKey, selectedKey: null, watched, focusedKey: state.focusedKey }, flowPlan);
+  return nextWatchRow(board, move, { previewKey: state.previewKey, watched, focusedKey: state.focusedKey });
 }
 
 export function watchKeyStep(event: WatchKeyEvent, multiColumn = false): WatchKeyStep | null {
@@ -288,8 +285,6 @@ export function watchKeyStep(event: WatchKeyEvent, multiColumn = false): WatchKe
   if (!multiColumn) return null;
   if (event.key === "ArrowLeft") return { axis: "col", step: -1 };
   if (event.key === "ArrowRight") return { axis: "col", step: 1 };
-  if (event.key === "PageUp") return { axis: "page", step: -1 };
-  if (event.key === "PageDown") return { axis: "page", step: 1 };
   return null;
 }
 
@@ -299,44 +294,18 @@ function focusedRowKey(scroller: HTMLElement | null): string | null {
   return active.closest<HTMLElement>("li[data-row]")?.dataset.row ?? null;
 }
 
-function focusAndRevealRow(
-  scroller: HTMLElement | null,
-  key: string,
-  revealOffscreen?: (key: string) => boolean,
-  isFlow = false,
-) {
-  if (!scroller) return;
-  const revealed = isFlow ? (revealOffscreen?.(key) ?? false) : false;
-  const selector = `li[data-row="${CSS.escape(key)}"]`;
-  const line = scroller.querySelector<HTMLElement>(selector);
-  const button = line?.querySelector<HTMLElement>("[data-main]");
-  if (!line || !button) {
-    if (revealed || (!isFlow && revealOffscreen?.(key))) {
-      requestAnimationFrame(() => {
-        scroller.querySelector<HTMLElement>(`${selector} [data-main]`)?.focus({ preventScroll: true });
-      });
-    }
-    return;
-  }
-  button.focus({ preventScroll: true });
-  if (!isFlow) revealElementInScroller(scroller, line);
-}
-
 interface UseWatchKeysOptions {
   enabled: boolean;
   sender: WindowId | null;
-  list: Watchlist;
-  collapsed: readonly string[];
+  board: WatchRowBoard;
   scroller: RefObject<HTMLElement | null>;
   preview: RowPreviewStore;
   selection: RowPreviewStore;
-  flowPlan?: FlowPlan | null;
-  revealOffscreen?: (key: string) => boolean;
+  focusRow(key: string): void;
 }
 
-export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview, selection, flowPlan = null, revealOffscreen }: UseWatchKeysOptions) {
+export function useWatchKeys({ enabled, sender, board, scroller, preview, selection, focusRow }: UseWatchKeysOptions) {
   const queryClient = useQueryClient();
-  const isFlow = flowPlan !== null;
 
   const commitRow = (activeSender: WindowId, row: WatchRowRef) => {
     const layoutStore = useLayoutStore.getState();
@@ -354,30 +323,27 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
     enabled,
     sender,
     scroller,
-    parseEvent: (event) => watchKeyStep(event, isFlow),
-    resolve: (step) => {
-      const rows = visibleWatchRows(list, collapsed);
-      return {
-        hasRows: rows.length > 0,
-        next: sender === null
-          ? null
-          : resolveWatchRow(sender, rows, step, {
-            previewKey: preview.get(),
-            selectedKey: selection.get(),
-            focusedKey: focusedRowKey(scroller.current),
-          }, flowPlan),
-        repeatable: true,
-      };
-    },
+    parseEvent: (event) => watchKeyStep(event, board.cells.length > 1),
+    resolve: (step) => ({
+      hasRows: board.cells.some((rows) => rows.length > 0),
+      next: sender === null
+        ? null
+        : resolveWatchRow(sender, board, step, {
+          previewKey: preview.get(),
+          selectedKey: selection.get(),
+          focusedKey: focusedRowKey(scroller.current),
+        }),
+      repeatable: true,
+    }),
     onPreview: (row) => {
       const key = rowKey(row);
       preview.set(key);
-      focusAndRevealRow(scroller.current, key, revealOffscreen, isFlow);
+      focusRow(key);
     },
     onCommit: (row, fromRepeat) => {
       if (sender !== null) commitRow(sender, row);
       preview.set(null);
-      if (!fromRepeat) focusAndRevealRow(scroller.current, rowKey(row), revealOffscreen, isFlow);
+      if (!fromRepeat) focusRow(rowKey(row));
     },
     onCancelPreview: () => {
       preview.set(null);
