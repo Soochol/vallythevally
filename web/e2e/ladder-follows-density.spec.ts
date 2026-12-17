@@ -22,7 +22,7 @@ async function pickGlobalDensity(page: Page, target: Density) {
   await expect(dialog(page)).toHaveCount(0);
 }
 
-test("목록 밀도를 따르는 호가주문창은 전역 7단계 목록 밀도와 1:1 연동하고 각 밀도에서 클릭이 맞는 가격에 닿는다", async ({ page, scenario }) => {
+test("목록 밀도를 따르는 호가주문창은 전역 6단계 목록 밀도와 1:1 연동하고 각 밀도에서 클릭이 맞는 가격에 닿는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
@@ -44,6 +44,14 @@ test("목록 밀도를 따르는 호가주문창은 전역 7단계 목록 밀도
   await pollSaved(() => writesTo(api, "place").length).toBe(2);
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 200, quantity: 5 });
 
+  await pickGlobalDensity(page, "nano");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "nano");
+  await expect.poll(() => rowHeight(page)).toBe(14);
+  await expect.poll(() => rowFontSize(page)).toBe(11);
+  await cellAt(page, "buy", BASE - 400).dblclick();
+  await pollSaved(() => writesTo(api, "place").length).toBe(3);
+  expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 400, quantity: 5 });
+
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(() => rowHeight(page)).toBe(18);
@@ -58,18 +66,8 @@ test("목록 밀도를 따르는 호가주문창은 전역 7단계 목록 밀도
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(28);
   await expect.poll(() => rowFontSize(page)).toBe(14);
-
-  await pickGlobalDensity(page, "relaxed");
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
-  await expect.poll(() => rowHeight(page)).toBe(30);
-  await expect.poll(() => rowFontSize(page)).toBe(14);
-
-  await pickGlobalDensity(page, "max");
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
-  await expect.poll(() => rowHeight(page)).toBe(32);
-  await expect.poll(() => rowFontSize(page)).toBe(14);
   await cellAt(page, "buy", BASE - 300).dblclick();
-  await pollSaved(() => writesTo(api, "place").length).toBe(3);
+  await pollSaved(() => writesTo(api, "place").length).toBe(4);
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 300, quantity: 5 });
 });
 
@@ -97,16 +95,16 @@ test("호가 간격을 따로 고정하면 목록 밀도를 바꿔도 유지되�
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(() => rowHeight(page)).toBe(16);
   await expect.poll(() => rowFontSize(page)).toBe(11);
-  await pickLadderSpacing(pop, "relaxed");
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
-  await expect.poll(() => rowHeight(page)).toBe(30);
+  await pickLadderSpacing(pop, "spacious");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
+  await expect.poll(() => rowHeight(page)).toBe(28);
   await expect.poll(() => rowFontSize(page)).toBe(14);
-  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "relaxed" });
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "spacious" });
   await page.keyboard.press("Escape");
 
-  await pickGlobalDensity(page, "max");
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
-  await expect.poll(() => rowHeight(page)).toBe(30);
+  await pickGlobalDensity(page, "nano");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
+  await expect.poll(() => rowHeight(page)).toBe(28);
   await expect.poll(() => rowFontSize(page)).toBe(14);
 });
 
@@ -183,12 +181,16 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(frameSize).toEqual({ w: 280, h: 348 });
 
+  await pickGlobalDensity(page, "nano");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "nano");
+  await expect.poll(frameSize).toEqual({ w: 280, h: 348 });
+
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
-  await pickGlobalDensity(page, "max");
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
+  await pickGlobalDensity(page, "spacious");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 });
 
@@ -203,12 +205,12 @@ test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않
   await odWin.locator(".od-gear").click();
   const odPop = page.locator(".od-settings-pop");
   await expect(odPop).toBeVisible();
-  await pickLadderSpacing(odPop, "micro");
+  await pickLadderSpacing(odPop, "nano");
   await page.keyboard.press("Escape");
   await expect(odPop).toHaveCount(0);
-  await applyDensity(page, "max");
-  await expect(odWin).toHaveAttribute("data-ladder-density", "micro");
-  await expect(page.locator("html")).toHaveAttribute("data-density", "max");
+  await applyDensity(page, "spacious");
+  await expect(odWin).toHaveAttribute("data-ladder-density", "nano");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "spacious");
   const summaryH = await heightOf(odWin.locator(".od-summary"));
   const kvH = await heightOf(odWin.locator(".od-summary .win-figure-btn").first());
   expect(summaryH).toBeGreaterThanOrEqual(kvH);
@@ -223,7 +225,7 @@ test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않
   const colheadInnerH = await odWin.locator(".od-colhead").evaluate((el) => el.clientHeight);
   const explorerH = await heightOf(odWin.locator(".od-colhead-explorer"));
   expect(colheadInnerH).toBeGreaterThanOrEqual(explorerH);
-  await applyDensity(page, "micro");
+  await applyDensity(page, "nano");
   const microColheadInnerH = await odWin.locator(".od-colhead").evaluate((el) => el.clientHeight);
   const microExplorerH = await heightOf(odWin.locator(".od-colhead-explorer"));
   expect(microColheadInnerH).toBeGreaterThanOrEqual(microExplorerH);

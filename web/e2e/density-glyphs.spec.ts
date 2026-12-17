@@ -29,10 +29,10 @@ test("관심종목 열 폭은 목록 밀도의 행 글자가 13px보다 크면 �
 
   await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 64px 76px");
 
-  await pickDensity(page, "max");
+  await pickDensity(page, "spacious");
   await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 69px 82px");
 
-  await pickDensity(page, "micro");
+  await pickDensity(page, "nano");
   await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 64px 76px");
 });
 
@@ -48,8 +48,8 @@ test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글�
   const fonts = () => card.locator(".tm-lvl").first().evaluate((row) => [row.querySelector(".tm-px"), row.querySelector(".tm-qty")].map((el) => parseFloat(getComputedStyle(el!).fontSize)));
 
   await expect.poll(fonts).toEqual([11, 11]);
-  await pickDensity(page, "max");
+  await pickDensity(page, "spacious");
   await expect.poll(fonts).toEqual([12, 12]);
-  await pickDensity(page, "micro");
+  await pickDensity(page, "nano");
   await expect.poll(fonts).toEqual([11, 11]);
 });

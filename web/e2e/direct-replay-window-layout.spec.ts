@@ -78,7 +78,7 @@ const shiftFrom = (before: Layout, after: Layout): number => {
   return Math.max(0, ...rowShifts, Math.abs(before.head - after.head), Math.abs(before.footer - after.footer), Math.abs((before.lockOrQuantity ?? 0) - (after.lockOrQuantity ?? 0)));
 };
 
-for (const density of ["compact", "normal", "max"]) {
+for (const density of ["nano", "compact", "normal", "spacious"]) {
   test(`호가 복기를 켜고 봉을 가리키고 끌 때 ${density} 밀도의 10호가창과 호가주문창 줄은 ${MAX_SHIFT_PX}px도 움직이지 않는다`, async ({ page, scenario }) => {
     await page.setViewportSize({ width: 1440, height: 1500 });
     await open(page, scenario, density);

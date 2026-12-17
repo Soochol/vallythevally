@@ -6,7 +6,7 @@ export const LOCKED_KEY_ROWS: readonly (readonly [keys: string, what: string])[]
   ["Ctrl+C · Ctrl+V", "드로잉 복사 · 붙여넣기 (Shift·Alt를 더한 것 포함)"],
   ["Ctrl+Z · Ctrl+Y", "되돌리기 · 다시 하기 (Shift·Alt를 더한 것 포함)"],
   ["방향키", "고른 드로잉 옮기기"],
-  ["Shift+/", "드로잉 단축키 도움말"],
+  ["Shift+/", "단축키 판 열기 · 차트 위에서는 드로잉 단축키 도움말"],
   ["Ctrl+W · T · N · R · L · F5", "브라우저가 쓰는 키"],
   ["Tab · Enter", "화면 이동과 선택"],
 ];
@@ -75,7 +75,7 @@ export function lockedReason(key: string): string {
   if (code === "Delete" || code === "Backspace") return "고른 드로잉 지우기에 쓰는 키입니다";
   if (code.startsWith("Arrow")) return "고른 드로잉 옮기기에 쓰는 키입니다";
   if (code === "Tab" || code === "Enter" || code === "NumpadEnter") return "화면 이동과 선택에 쓰는 키입니다";
-  if (code === "Slash") return "드로잉 단축키 도움말을 여는 키입니다";
+  if (code === "Slash") return "단축키 판과 드로잉 단축키 도움말을 여는 키입니다";
   if (ctrl && (code === "KeyC" || code === "KeyV")) return "드로잉 복사·붙여넣기에 쓰는 키입니다";
   if (ctrl && (code === "KeyZ" || code === "KeyY")) return "되돌리기·다시 하기에 쓰는 키입니다";
   return "브라우저가 쓰는 키입니다";

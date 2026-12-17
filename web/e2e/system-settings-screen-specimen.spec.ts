@@ -79,7 +79,7 @@ async function expectSpecimenMatchesRealWindows(page: Page, label: string) {
   expect(await captionLines(specimen(page).getByTestId("specimen-ladder-count")), `${label} 호가 줄 수`).toBe(Math.min(10, Math.floor(ladderFrame / realLadderHeight)));
 }
 
-test("목록 밀도 7단계마다 견본의 관심종목·호가 줄 높이와 글자 크기가 실제 관심종목 창·10호가 창의 줄과 같다", async ({ scenario, page }) => {
+test("목록 밀도 6단계마다 견본의 관심종목·호가 줄 높이와 글자 크기가 실제 관심종목 창·10호가 창의 줄과 같다", async ({ scenario, page }) => {
   seedBook(scenario);
   await openScreenTab(page);
 
@@ -98,19 +98,19 @@ test("호가 간격을 따로 정하면 견본 호가 줄만 따로 바뀌고 �
   const ladder = dialog(page).getByTestId("density-ladder");
 
   await ladder.getByRole("button", { name: "따로 정하기" }).click();
-  await ladder.getByRole("slider", { name: "호가 간격 단계" }).fill("7");
-  await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "max");
-  await expect.poll(async () => (await metrics(realLadderRows(page).first())).height).toBe(32);
-  await expectSpecimenMatchesRealWindows(page, "호가 최대 여유·목록 촘촘");
+  await ladder.getByRole("slider", { name: "호가 간격 단계" }).fill("6");
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "spacious");
+  await expect.poll(async () => (await metrics(realLadderRows(page).first())).height).toBe(28);
+  await expectSpecimenMatchesRealWindows(page, "호가 여유·목록 촘촘");
   expect((await metrics(specimen(page).locator('[data-specimen-row="list"]').first())).height).toBe(46);
 
   await densitySlider(page).fill("1");
-  await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "max");
-  await expectSpecimenMatchesRealWindows(page, "호가 최대 여유·목록 최대 밀집");
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "spacious");
+  await expectSpecimenMatchesRealWindows(page, "호가 여유·목록 최대 밀집");
 
   await ladder.getByRole("button", { name: "밀도 따르기" }).click();
-  await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "micro");
-  await expect.poll(async () => (await metrics(realLadderRows(page).first())).height).toBe(16);
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "nano");
+  await expect.poll(async () => (await metrics(realLadderRows(page).first())).height).toBe(14);
   await expectSpecimenMatchesRealWindows(page, "호가 밀도 따름·목록 최대 밀집");
   await expect(specimen(page).getByTestId("specimen-ladder-count")).toHaveText("10줄 모두 보임");
 });

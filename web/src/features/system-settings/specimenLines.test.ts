@@ -11,7 +11,7 @@ test("보이는 줄 수는 견본 칸 높이를 줄 높이로 나눈 몫의 내�
 
 test("관심종목 글은 두 줄 행 높이로 센 줄 수를 적는다", () => {
   const captions = DENSITY_SCALE.map((spec) => listLineCaption(pairRowHeightPx(spec.value)));
-  expect(captions).toEqual(["이 높이에 4줄", "이 높이에 4줄", "이 높이에 4줄", "이 높이에 3줄", "이 높이에 3줄", "이 높이에 3줄", "이 높이에 3줄"]);
+  expect(captions).toEqual(["이 높이에 5줄", "이 높이에 4줄", "이 높이에 4줄", "이 높이에 4줄", "이 높이에 3줄", "이 높이에 3줄"]);
 });
 
 test("10호가 글은 10줄이 다 들어가면 모두 보임이고 아니면 줄 수다", () => {

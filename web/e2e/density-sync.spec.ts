@@ -88,7 +88,7 @@ test.describe("밀도 표시는 실제 줄 높이를 따른다", () => {
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
     await openSettings(page);
-    await expect(densitySlider(page)).toHaveValue("4");
+    await expect(densitySlider(page)).toHaveValue("5");
     await expect(root(page)).toHaveAttribute("data-density", "normal");
   });
 
@@ -102,17 +102,17 @@ test.describe("밀도 표시는 실제 줄 높이를 따른다", () => {
     const other = await page.context().newPage();
     await open(other);
     await openSettings(other);
-    await setDensity(other, "max");
-    await expect(root(other)).toHaveAttribute("data-density", "max");
+    await setDensity(other, "spacious");
+    await expect(root(other)).toHaveAttribute("data-density", "spacious");
 
     await page.bringToFront();
-    await expect(root(page)).toHaveAttribute("data-density", "max");
-    await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "max");
-    await expect.poll(() => page.getByTestId("book-window").locator(".mw-lr").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
+    await expect(root(page)).toHaveAttribute("data-density", "spacious");
+    await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "spacious");
+    await expect.poll(() => page.getByTestId("book-window").locator(".mw-lr").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(28);
 
     await activateWindow(page, "체결");
     await expect(page.getByTestId("trade-row").first()).toBeVisible();
-    await expect.poll(() => page.getByTestId("trade-row").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
+    await expect.poll(() => page.getByTestId("trade-row").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(28);
 
     await openSettings(page);
     await expect.poll(async () => (await shownDensity(page)) === (await root(page).getAttribute("data-density"))).toBe(true);

@@ -6,9 +6,10 @@ import { readDirectEnabled } from "../feed/direct/config";
 import { browserDeviceSigner } from "../feed/ticket";
 import { useAccountStore } from "../stores/account";
 import { hasDirectAccount, useKeyPresenceStore } from "../stores/keyPresence";
-import { readVaultLocation } from "../vault-client/config";
+import { brokerMenuAvailable, readVaultLocation } from "../vault-client/config";
 import { fetchBlob } from "../vault-client/sync";
 import { usePublicMode } from "../api/serverMode";
+import { openSystemSettings } from "../features/system-settings/open";
 
 export const KEY_GATE_TITLE = "주문하려면 증권사 키를 연결하세요";
 export const KEY_GATE_DESCRIPTION = "주문·잔고·미체결은 내 증권사 키로만 읽습니다.";
@@ -27,6 +28,11 @@ export function keyGateActionState(progress: WizardStoredProgress, hasRemoteVaul
   if (hasRemoteVault) return "restore";
   if (progress.ipConfirmedAt !== null) return "resume";
   return "connect";
+}
+
+function startKeyGateAction(state: KeyGateActionState): void {
+  if (state === "connect" && brokerMenuAvailable()) openSystemSettings("kiwoom");
+  else openKeyWizard();
 }
 
 export function isKeyGated(kind: WindowKind, publicMode: boolean, hasAccount = false): boolean {
@@ -88,7 +94,7 @@ export function KeyGate({ title = KEY_GATE_TITLE, description = KEY_GATE_DESCRIP
       <section aria-label={title} className="flex w-full max-w-80 flex-col items-center gap-3 rounded-m bg-raised p-4 text-center">
         <h2 className="text-m font-semibold text-text">{title}</h2>
         <p className="text-s text-text-2">{description}</p>
-        <button type="button" className="btn-primary" onClick={openKeyWizard}>
+        <button type="button" className="btn-primary" onClick={() => startKeyGateAction(actionState)}>
           {ACTION_LABEL[actionState]}
         </button>
       </section>

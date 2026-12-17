@@ -1,6 +1,6 @@
 import type { Venue } from "../../api/generated/Venue";
 import { isVenue } from "../../lib/venue";
-import { isDensity, LADDER_ROW_HEIGHT_BY_DENSITY, type Density } from "../../persist/density";
+import { LADDER_ROW_HEIGHT_BY_DENSITY, parseSavedDensity, type Density } from "../../persist/density";
 
 export { LADDER_ROW_HEIGHT_BY_DENSITY };
 
@@ -22,8 +22,7 @@ const parseLadderSpacing = (value: unknown, version: unknown): LadderSpacing => 
   if (value === "auto" || value === "system") return "auto";
   const savedBeforeVersioning = version === undefined;
   if (savedBeforeVersioning && value === DEFAULT_SPACING_BEFORE_AUTO) return "auto";
-  if (isDensity(value)) return value;
-  return DEFAULT_ORDER_SETTINGS.ladderDensity;
+  return parseSavedDensity(value) ?? DEFAULT_ORDER_SETTINGS.ladderDensity;
 };
 export const resolveLadderDensity = (spacing: LadderSpacing, density: Density): Density => (spacing === "auto" ? density : spacing);
 export const LADDER_DENSITY_LABEL = "호가 간격";

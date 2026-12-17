@@ -20,13 +20,15 @@ const placementOf = (dock: DockPlacement | null, canvas: CanvasPlacement | null)
 const run = (placement: Placement, show: boolean, mode?: LayoutMode, memory = none) => shiftForLadderRate(placement, changeTo(show, mode), memory);
 const drawn = (canvas: CanvasPlacement) => rectsForArea(canvas, windows, area);
 
-test("최소 크기는 등락률 켜짐과 상관없이 호가 간격만 따르고 10호가는 최대 밀집 높이만, 호가주문은 최대 밀집 높이만 낮으며 다른 창은 그대로다", () => {
-  for (const density of ["ultra", "compact", "normal", "spacious", "relaxed", "max"] as const) {
+test("최소 크기는 등락률 켜짐과 상관없이 호가 간격만 따르고 10호가와 호가주문은 최대 밀집·밀집에서만 높이가 낮으며 다른 창은 그대로다", () => {
+  for (const density of ["ultra", "compact", "normal", "spacious"] as const) {
     expect(contentMinSize("order", density)).toEqual({ w: 280, h: 360 });
     expect(contentMinSize("book", density)).toEqual({ w: 220, h: 200 });
   }
-  expect(contentMinSize("order", "micro")).toEqual({ w: 280, h: 320 });
-  expect(contentMinSize("book", "micro")).toEqual({ w: 220, h: 180 });
+  for (const density of ["nano", "micro"] as const) {
+    expect(contentMinSize("order", density)).toEqual({ w: 280, h: 320 });
+    expect(contentMinSize("book", density)).toEqual({ w: 220, h: 180 });
+  }
   expect(contentMinSize("chart", "micro")).toBe(contentMinSize("chart"));
   expect(minWindowSize("order", "micro")).toEqual({ w: 280, h: 348 });
   expect(minWindowSize("book", "micro")).toEqual({ w: 220, h: 208 });

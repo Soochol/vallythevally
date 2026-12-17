@@ -5,6 +5,7 @@ import { clickVaultButton, leaveSavedKeyStep, waitVaultFrame } from "./fixtures/
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
+import { connectAccountFromSettings } from "./system-menu";
 
 const BOOK_KEY = `book|combined|${CODE}`;
 const FORBIDDEN = /8005|8050|1904|점검|장애/;
@@ -211,6 +212,7 @@ function suite(withGateway: boolean): void {
       const gate = page.getByTestId("key-gate");
       await expect(gate).toBeVisible();
       await gate.getByRole("button", { name: "키 연결하기" }).click();
+      await connectAccountFromSettings(page);
 
       const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
       await expect(wizard).toBeVisible();

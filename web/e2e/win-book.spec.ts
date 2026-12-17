@@ -1511,7 +1511,7 @@ test.describe("10호가 창 높이 축소", () => {
     ];
     const canvas = { rects: { "cell-0": { x: 0.7, y: 0, w: 0.3, h: 0.3 }, book: { x: 0.01, y: 0.01, w: 0.05, h: 0.05 } }, order: ["cell-0", "book"] };
     scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-    scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { version: ORDER_SETTINGS_VERSION, ladderDensity: "max", rate: false } });
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { version: ORDER_SETTINGS_VERSION, ladderDensity: "spacious", rate: false } });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91000, lowerLimit: 49000, ...FUNDAMENTAL_FIGURES } });
     const wide = bookFitSnapshot();
     const eightDigits = { ...wide, asks: wide.asks.map((level, index) => ({ ...level, quantity: 12_345_678 - index })), bids: wide.bids.map((level, index) => ({ ...level, quantity: 12_345_678 - index })) };
@@ -1520,7 +1520,7 @@ test.describe("10호가 창 높이 축소", () => {
     pinQuote(scenario, CODE, BOOK_BASE, 1000);
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await expect(book(page)).toHaveAttribute("data-ladder-density", "max");
+    await expect(book(page)).toHaveAttribute("data-ladder-density", "spacious");
 
     await expect.poll(async () => Math.round((await page.locator('[data-canvas-window="book"]').boundingBox())!.width)).toBe(220);
     const qtyFont = () => ladderRows(page).locator(".mw-qty-value").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));

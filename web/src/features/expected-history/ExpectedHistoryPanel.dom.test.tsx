@@ -449,7 +449,7 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
       expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 123");
 
       act(() => {
-        applyDensity("max");
+        applyDensity("spacious");
       });
       rerender(
         <ExpectedHistoryPanel
@@ -461,7 +461,7 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
           onClose={vi.fn()}
         />,
       );
-      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 109");
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 117");
 
       const minDock = {
         position: "top" as const,
@@ -483,7 +483,7 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
           onClose={vi.fn()}
         />,
       );
-      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 27");
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 31");
 
       act(() => {
         applyDensity("compact");

@@ -704,7 +704,7 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     await expect(miniCard).toHaveCount(0);
   });
 
-  test("도킹 예상체결 차트 SVG는 compact·normal·max 전 밀도에서 가로 축소 없이 패널 폭을 채운다", async ({ page, scenario }) => {
+  test("도킹 예상체결 차트 SVG는 nano·compact·normal·spacious 밀도에서 가로 축소 없이 패널 폭을 채운다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
@@ -718,7 +718,7 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     const orderPanel = orderWin.getByTestId("expected-history-panel");
     await expect(orderPanel).toBeVisible();
 
-    for (const density of ["compact", "normal", "max"] as const satisfies readonly Density[]) {
+    for (const density of ["nano", "compact", "normal", "spacious"] as const satisfies readonly Density[]) {
       await page.evaluate(
         ([key, value]) => {
           localStorage.setItem(key, value);
@@ -729,20 +729,22 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
       await expect(page.locator("html")).toHaveAttribute("data-density", density);
       await expect(orderPanel.locator("svg.xh-chart-svg")).toBeVisible();
 
-      const svgMetrics = await orderPanel.evaluate((panel) => {
-        const body = panel.querySelector<HTMLElement>(".xh-panel-body")!;
-        const svg = panel.querySelector<SVGSVGElement>("svg.xh-chart-svg")!;
-        const bodyRect = body.getBoundingClientRect();
-        const ctm = svg.getScreenCTM()!;
-        const vb = svg.viewBox.baseVal;
-        const renderedWidth = vb.width * ctm.a;
-        return {
-          scaleX: ctm.a,
-          gapRight: (bodyRect.width - renderedWidth) / 2,
-        };
-      });
-      expect(svgMetrics.scaleX, `${density} svgScaleX`).toBeGreaterThanOrEqual(0.99);
-      expect(svgMetrics.gapRight, `${density} svgGapRight`).toBeLessThanOrEqual(1);
+      await expect(async () => {
+        const svgMetrics = await orderPanel.evaluate((panel) => {
+          const body = panel.querySelector<HTMLElement>(".xh-panel-body")!;
+          const svg = panel.querySelector<SVGSVGElement>("svg.xh-chart-svg")!;
+          const bodyRect = body.getBoundingClientRect();
+          const ctm = svg.getScreenCTM()!;
+          const vb = svg.viewBox.baseVal;
+          const renderedWidth = vb.width * ctm.a;
+          return {
+            scaleX: ctm.a,
+            gapRight: (bodyRect.width - renderedWidth) / 2,
+          };
+        });
+        expect(svgMetrics.scaleX, `${density} svgScaleX`).toBeGreaterThanOrEqual(0.99);
+        expect(svgMetrics.gapRight, `${density} svgGapRight`).toBeLessThanOrEqual(1);
+      }).toPass({ timeout: 15_000 });
     }
   });
 });

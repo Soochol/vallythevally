@@ -323,8 +323,8 @@ test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 
   await slider.fill(String(densityStep("normal")));
   await expect.poll(measure).toEqual({ height: 24, name: 13, price: 13, rate: 13, traded: 11 });
 
-  await slider.fill(String(densityStep("max")));
-  await expect.poll(measure).toEqual({ height: 32, name: 14, price: 14, rate: 14, traded: 12 });
+  await slider.fill(String(densityStep("spacious")));
+  await expect.poll(measure).toEqual({ height: 28, name: 14, price: 14, rate: 14, traded: 12 });
 });
 
 test("리스트는 CSS 다단 없이 폭에 맞춘 열에 그룹을 순서대로 나누고 좁아지면 2줄 압축 한 열이 된다", async ({ page, scenario }) => {

@@ -142,7 +142,7 @@ test("모든 밀도에서 열린 창 한 줄이 핀·닫기를 침범하지 않�
   const row0 = menu(page).locator("[data-window-row=cell-0]");
   await row0.hover();
 
-  for (const density of ["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"]) {
+  for (const density of ["nano", "micro", "ultra", "compact", "normal", "spacious"]) {
     await page.evaluate((value) => {
       document.documentElement.setAttribute("data-density", value);
     }, density);

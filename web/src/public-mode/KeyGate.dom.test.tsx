@@ -8,6 +8,7 @@ import { writeWizardProgress } from "../vault-client/keyFlow";
 import { useWizardStore } from "../stores/setupWizardOpen";
 import * as ticketModule from "../feed/ticket";
 import { useAccountStore } from "../stores/account";
+import { useSelectionStore } from "../stores/selection";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { connectEngineAccount, disconnectEngine, installDirectMeta, setEngineKeyView } from "../test/directKeys";
 import { resetDomAfterEach } from "../test/domSetup";
@@ -41,6 +42,7 @@ beforeEach(() => {
   localStorage.clear();
   useServerModeStore.setState({ kind: "public" });
   useWizardStore.getState().hide();
+  useSelectionStore.getState().closeDialog();
   vi.spyOn(ticketModule, "browserDeviceSigner").mockReturnValue({
     publicKey: async () => new Uint8Array(65).fill(1),
     sign: async () => new Uint8Array(64).fill(2),
@@ -84,22 +86,43 @@ test("useKiwoomKeys는 공개 모드에서 /api/system/kiwoom/keys를 호출하�
   client.clear();
 });
 
-test("연결 전에는 카드와 키 연결하기 단추가 보이고 누르면 마법사 스토어가 열린다", () => {
+test("연결 전에는 카드와 키 연결하기 단추가 보이고 누르면 마법사 대신 시스템 설정의 증권사 · 계좌가 열린다", () => {
+  const cleanupMeta = installVaultMeta();
+  const cleanupDirect = installDirectMeta();
+  stubFetch(() => ({ status: 404, body: { code: "not_found" } }));
   const { client } = renderWithProviders(<KeyGate />);
   const gate = screen.getByTestId("key-gate");
   expect(gate.textContent).toContain("주문하려면 증권사 키를 연결하세요");
   expect(gate.textContent).toContain("주문·잔고·미체결은 내 증권사 키로만 읽습니다.");
   expect(gate.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
   fireEvent.click(screen.getByRole("button", { name: "키 연결하기" }));
+  expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", place: { at: "menu", menu: "kiwoom" } });
+  expect(useWizardStore.getState().open).toBe(false);
+  client.clear();
+  cleanupDirect();
+  cleanupMeta();
+});
+
+test("설정에 증권사 · 계좌 메뉴가 없으면 키 연결하기는 마법사를 연다", () => {
+  const { client } = renderWithProviders(<KeyGate />);
+  fireEvent.click(screen.getByRole("button", { name: "키 연결하기" }));
   expect(useWizardStore.getState().open).toBe(true);
+  expect(useSelectionStore.getState().dialog).toBeNull();
   client.clear();
 });
 
-test("멈춘 단계가 저장돼 있으면 이어서 하기 단추를 보인다", () => {
+test("멈춘 단계가 저장돼 있으면 이어서 하기 단추를 보이고 누르면 마법사를 바로 연다", () => {
+  const cleanupMeta = installVaultMeta();
+  const cleanupDirect = installDirectMeta();
+  stubFetch(() => ({ status: 404, body: { code: "not_found" } }));
   writeWizardProgress(ACCOUNT_ID, { ipConfirmedAt: 1_762_650_000 });
   const { client } = renderWithProviders(<KeyGate />);
-  expect(screen.getByRole("button", { name: "이어서 하기" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "이어서 하기" }));
+  expect(useWizardStore.getState().open).toBe(true);
+  expect(useSelectionStore.getState().dialog).toBeNull();
   client.clear();
+  cleanupDirect();
+  cleanupMeta();
 });
 
 test("원격 동기화 금고가 있으면 비밀번호로 되살리기로 바뀌고 fetchBlob은 카드 표시 시 한 번만 호출된다", async () => {

@@ -240,24 +240,23 @@ describe("공통 치수 토큰", () => {
     return value;
   };
 
-  it("일곱 단계 목록 밀도의 --row-h·--row-h-sm·--tape-row-h와 목록 글자·창 머리 토큰이 규격과 일치한다", () => {
+  it("여섯 단계 목록 밀도의 --row-h·--row-h-sm·--tape-row-h와 목록 글자·창 머리 토큰이 규격과 일치한다", () => {
     expect(token("--row-h")).toBe("26px");
     expect(token("--row-h-sm")).toBe("21px");
     expect(token("--tape-row-h")).toBe("21px");
     expect(token("--row-ctl-h")).toBe("min(var(--ctl-s), calc(var(--row-h) - var(--size-2)))");
-    expect(token("--fs-row")).toBe("var(--fs-row-3)");
-    expect(token("--fs-row-sub")).toBe("var(--fs-row-sub-3)");
+    expect(token("--fs-row")).toBe("var(--fs-row-4)");
+    expect(token("--fs-row-sub")).toBe("var(--fs-row-sub-4)");
     expect(token("--fs-row-note")).toBe("var(--fs-xs)");
     expect(rootTokens.has("--list-fs")).toBe(false);
     expect(token("--win-head-h")).toBe("var(--ctl-m)");
     expect(token("--win-colhead-h")).toBe("22px");
-    expect(tokensCss).toMatch(/\[data-density="micro"\]\s*\{[^}]*--row-h:\s*20px[^}]*--row-h-sm:\s*16px[^}]*--tape-row-h:\s*16px[^}]*--fs-row:\s*var\(--fs-row-1\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-1\)/);
-    expect(tokensCss).toMatch(/\[data-density="ultra"\]\s*\{[^}]*--row-h:\s*24px[^}]*--row-h-sm:\s*18px[^}]*--tape-row-h:\s*18px[^}]*--fs-row:\s*var\(--fs-row-2\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-2\)/);
-    expect(tokensCss).toMatch(/\[data-density="compact"\]\s*\{[^}]*--row-h:\s*26px[^}]*--row-h-sm:\s*21px[^}]*--tape-row-h:\s*21px[^}]*--fs-row:\s*var\(--fs-row-3\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-3\)/);
-    expect(tokensCss).toMatch(/\[data-density="normal"\]\s*\{[^}]*--row-h:\s*32px[^}]*--row-h-sm:\s*24px[^}]*--tape-row-h:\s*24px[^}]*--fs-row:\s*var\(--fs-row-4\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-4\)/);
-    expect(tokensCss).toMatch(/\[data-density="spacious"\]\s*\{[^}]*--row-h:\s*36px[^}]*--row-h-sm:\s*28px[^}]*--tape-row-h:\s*28px[^}]*--fs-row:\s*var\(--fs-row-5\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-5\)/);
-    expect(tokensCss).toMatch(/\[data-density="relaxed"\]\s*\{[^}]*--row-h:\s*40px[^}]*--row-h-sm:\s*30px[^}]*--tape-row-h:\s*30px[^}]*--fs-row:\s*var\(--fs-row-6\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-6\)/);
-    expect(tokensCss).toMatch(/\[data-density="max"\]\s*\{[^}]*--row-h:\s*44px[^}]*--row-h-sm:\s*32px[^}]*--tape-row-h:\s*32px[^}]*--fs-row:\s*var\(--fs-row-7\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-7\)/);
+    expect(tokensCss).toMatch(/\[data-density="nano"\]\s*\{[^}]*--row-h:\s*16px[^}]*--row-h-sm:\s*14px[^}]*--tape-row-h:\s*14px[^}]*--fs-row:\s*var\(--fs-row-1\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-1\)/);
+    expect(tokensCss).toMatch(/\[data-density="micro"\]\s*\{[^}]*--row-h:\s*20px[^}]*--row-h-sm:\s*16px[^}]*--tape-row-h:\s*16px[^}]*--fs-row:\s*var\(--fs-row-2\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-2\)/);
+    expect(tokensCss).toMatch(/\[data-density="ultra"\]\s*\{[^}]*--row-h:\s*24px[^}]*--row-h-sm:\s*18px[^}]*--tape-row-h:\s*18px[^}]*--fs-row:\s*var\(--fs-row-3\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-3\)/);
+    expect(tokensCss).toMatch(/\[data-density="compact"\]\s*\{[^}]*--row-h:\s*26px[^}]*--row-h-sm:\s*21px[^}]*--tape-row-h:\s*21px[^}]*--fs-row:\s*var\(--fs-row-4\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-4\)/);
+    expect(tokensCss).toMatch(/\[data-density="normal"\]\s*\{[^}]*--row-h:\s*32px[^}]*--row-h-sm:\s*24px[^}]*--tape-row-h:\s*24px[^}]*--fs-row:\s*var\(--fs-row-5\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-5\)/);
+    expect(tokensCss).toMatch(/\[data-density="spacious"\]\s*\{[^}]*--row-h:\s*36px[^}]*--row-h-sm:\s*28px[^}]*--tape-row-h:\s*28px[^}]*--fs-row:\s*var\(--fs-row-6\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-6\)/);
   });
 
   it("모서리와 간격·조작부 높이가 규격과 일치한다", () => {
@@ -273,6 +272,7 @@ describe("공통 치수 토큰", () => {
 
   it("조작부 높이는 밀도와 무관하게 고정이고 목록 줄·여백만 4묶음으로 단조 증가한다", () => {
     const table = parseControlDensityTable(tokensCss, DENSITY_SCALE);
+    const nano = table.get("nano")!;
     const micro = table.get("micro")!;
     const ultra = table.get("ultra")!;
     const compact = table.get("compact")!;
@@ -282,9 +282,8 @@ describe("공통 치수 토큰", () => {
       expect([tier["--ctl-s"], tier["--ctl-m"], tier["--ctl-l"]]).toEqual([24, 28, 36]);
     }
     expect([micro["--ctrl-pop-w-sm"], ultra["--ctrl-pop-w-sm"], compact["--ctrl-pop-w-sm"], normal["--ctrl-pop-w-sm"]]).toEqual([220, 220, 220, 260]);
-    for (const capped of ["spacious", "relaxed", "max"] as const) {
-      expect(table.get(capped), capped).toEqual(normal);
-    }
+    expect(nano).toEqual(micro);
+    expect(table.get("spacious")).toEqual(normal);
     for (const name of CONTROL_DENSITY_TOKENS) {
       expect(micro[name], name).toBeLessThanOrEqual(ultra[name]);
       expect(ultra[name], name).toBeLessThanOrEqual(compact[name]);
