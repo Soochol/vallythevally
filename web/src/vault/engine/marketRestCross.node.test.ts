@@ -352,7 +352,7 @@ describe("real WASM market REST cross-boundary verification", () => {
     host.dispose();
   });
 
-  test("enforces ADR 0035 per-TR 5/s window across WASM host and fake clock", async () => {
+  test("enforces ADR 0035 per-TR 3/s window for ka10004 across WASM host and fake clock", async () => {
     const { host, fetches, results, clock } = setupHost(() => ({ body: makeOrderBookBody() }));
     await flushMicrotasks();
 
@@ -360,21 +360,26 @@ describe("real WASM market REST cross-boundary verification", () => {
       host.command({ type: "query_market", request: i, query: { type: "order_book", symbol: "005930", venue: "combined" } });
     }
     await flushMicrotasks();
-    expect(fetches.filter((f) => f.apiId === "ka10004")).toHaveLength(5);
-    expect(results.size).toBe(5);
+    expect(fetches.filter((f) => f.apiId === "ka10004")).toHaveLength(3);
+    expect(results.size).toBe(3);
 
     clock.advance(1_049);
     await flushMicrotasks();
-    expect(fetches.filter((f) => f.apiId === "ka10004")).toHaveLength(5);
+    expect(fetches.filter((f) => f.apiId === "ka10004")).toHaveLength(3);
 
     clock.advance(1);
+    await flushMicrotasks();
+    expect(fetches.filter((f) => f.apiId === "ka10004")).toHaveLength(6);
+    expect(results.size).toBe(6);
+
+    clock.advance(1_050);
     await flushMicrotasks();
     expect(fetches.filter((f) => f.apiId === "ka10004")).toHaveLength(7);
     expect(results.size).toBe(7);
 
     const times = fetches.filter((f) => f.apiId === "ka10004").map((f) => f.atMs);
     for (const t of times) {
-      expect(times.filter((x) => x >= t && x < t + 1_050).length).toBeLessThanOrEqual(5);
+      expect(times.filter((x) => x >= t && x < t + 1_050).length).toBeLessThanOrEqual(3);
     }
     host.dispose();
   });
