@@ -138,7 +138,7 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
     fireEvent.click(buyQty);
     expect((screen.getByRole("textbox", { name: "수량" }) as HTMLInputElement).value).toBe("70");
   });
-  expect(buyQty.textContent).toBe("보유120");
+  expect(buyQty.textContent).toBe("보유120주");
 
   fireEvent.click(screen.getByTestId("account-tab-open"));
   const openRow = await screen.findByTestId("account-open-order");
@@ -147,13 +147,13 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
 
   fireEvent.click(screen.getByTestId("order-settings-button"));
   const settingsPop = await screen.findByTestId("order-settings");
-  const maskCheck = within(settingsPop).getByRole("checkbox", { name: /계좌번호 가리기/ });
+  const maskCheck = within(settingsPop).getByRole("switch", { name: /계좌번호 가리기/ });
   fireEvent.click(maskCheck);
   await waitFor(() => expect(screen.getByTestId("account-label").textContent).toContain("1234-5678"));
   fireEvent.click(maskCheck);
   await waitFor(() => expect(screen.getByTestId("account-label").textContent).toContain("****-**12"));
 
-  const rateCheck = within(settingsPop).getByRole("checkbox", { name: /등락률/ });
+  const rateCheck = within(settingsPop).getByRole("switch", { name: /등락률/ });
   fireEvent.click(rateCheck);
   expect(screen.getByTestId("order-window").hasAttribute("data-rate-hidden")).toBe(true);
   fireEvent.click(rateCheck);

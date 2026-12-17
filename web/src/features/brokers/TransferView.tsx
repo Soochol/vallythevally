@@ -7,6 +7,7 @@ import { useBrokerPrefs, useDensity, useUiStore } from "../../stores/ui";
 import { readDensityCssPx } from "../../styles/cssDensity";
 import { formatClock, formatEokWon, formatQuantity } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
+import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { EmptyState } from "../overlay/State";
 import type { BoardAxis } from "./board";
 import { axisGapRanges } from "./history";
@@ -17,8 +18,8 @@ import {
   detectTransferEvents,
   layoutSankey,
   resolveTransferPresetRange,
-  type BrokerGroupKind,
   type SankeyLinkLayout,
+  type SankeyNodeLayout,
   type TransferConfidence,
   type TransferEvent,
   type TransferRange,
@@ -74,12 +75,13 @@ const MODE_OPTIONS: readonly SegmentOption<TransferMode>[] = [
   { value: "gross", label: "총량" },
 ];
 
-const PRESET_OPTIONS: readonly { readonly value: TransferRangePreset; readonly label: string }[] = [
-  { value: "all", label: "전체" },
-  { value: "last60", label: "60분" },
-  { value: "last30", label: "30분" },
-  { value: "last10", label: "10분" },
-  { value: "peak", label: "피크" },
+type WindowRangePreset = Exclude<TransferRangePreset, "peak">;
+
+const RANGE_OPTIONS: readonly { value: WindowRangePreset; label: string; testId: string }[] = [
+  { value: "all", label: "전체", testId: "broker-transfer-preset-all" },
+  { value: "last60", label: "60분", testId: "broker-transfer-preset-last60" },
+  { value: "last30", label: "30분", testId: "broker-transfer-preset-last30" },
+  { value: "last10", label: "10분", testId: "broker-transfer-preset-last10" },
 ];
 
 const CONFIDENCE_LABELS: Record<TransferConfidence, string> = {
@@ -88,6 +90,9 @@ const CONFIDENCE_LABELS: Record<TransferConfidence, string> = {
   low: "낮음",
 };
 
+const OTHER_FACE_LABEL = "기타(6위 아래)";
+const OTHER_FACE_COLOR = "var(--text-3)";
+const OTHER_NODE_OPACITY = 0.4;
 const DEFAULT_STAGE_WIDTH = 560;
 const DEFAULT_STAGE_HEIGHT = 320;
 const MIN_STAGE_WIDTH = 280;
@@ -112,21 +117,25 @@ function truncateLabel(text: string, maxChars: number): string {
   return `${text.slice(0, Math.max(1, maxChars - 1))}…`;
 }
 
-function brokerColorToken(group: BrokerGroupKind, side: "src" | "dst"): string {
-  switch (group) {
-    case "foreign":
-      return "var(--ind-2)";
-    case "retail":
-      return "var(--series-1)";
-    case "domestic":
-      return side === "src" ? "var(--down)" : "var(--up)";
-    case "other":
-      return "var(--text-3)";
-  }
+function sideColorToken(side: "src" | "dst"): string {
+  return side === "src" ? "var(--down)" : "var(--up)";
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+function locateOtherFace(src: SankeyNodeLayout | null, dst: SankeyNodeLayout | null, width: number) {
+  const nodes = [src, dst].filter((node): node is SankeyNodeLayout => node !== null);
+  if (nodes.length === 0) return null;
+  const left = src === null ? null : src.x + src.width;
+  const right = dst === null ? null : dst.x;
+  const share = (node: SankeyNodeLayout | null) => (node === null ? 0 : node.sharePct).toFixed(0);
+  return {
+    x: left !== null && right !== null ? (left + right) / 2 : (left ?? right ?? width / 2),
+    y: nodes.reduce((sum, node) => sum + node.y + node.height / 2, 0) / nodes.length,
+    text: `${OTHER_FACE_LABEL} 공급 ${share(src)}% · 흡수 ${share(dst)}%`,
+  };
 }
 
 function readTransferDensityMetrics(density: Density) {
@@ -335,6 +344,12 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
     setFocusNode((current) => (current !== null && current.side === side && current.name === name ? null : { side, name }));
   };
 
+  const selectPreset = (preset: TransferRangePreset) => {
+    setCustomSelection(null);
+    setBrokerPrefs({ transferRangePreset: preset });
+    setFocusNode(null);
+  };
+
   const selectEvent = (ev: TransferEvent) => {
     setCustomSelection({ range: { from: ev.from, to: ev.to }, eventT: ev.t });
     setFocusNode(null);
@@ -438,7 +453,6 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
     .map((pt) => `${xOfTime(pt.t).toFixed(1)},${yOfPrice(pt.price).toFixed(1)}`)
     .join(" ");
 
-  const hatchId = `br-tr-hatch-${uid}`;
   const gapHatchId = `br-tr-gap-${uid}`;
 
   const honestyNote = !showOther
@@ -449,72 +463,57 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
 
   const rangeSpanMinutes = Math.max(1, Math.round((activeRange.to - activeRange.from) / 60));
   const maxLabelChars = stageSize.width < 400 ? 7 : stageSize.width < 520 ? 9 : 13;
+  const otherSrcNode = sankey.srcNodes.find((node) => node.isOther) ?? null;
+  const otherDstNode = sankey.dstNodes.find((node) => node.isOther) ?? null;
+  const otherFace = locateOtherFace(otherSrcNode, otherDstNode, sankey.width);
   const leftHeadX = sankey.srcNodes[0] ? sankey.srcNodes[0].x - 8 : 88;
   const rightHeadX = sankey.dstNodes[0] ? sankey.dstNodes[0].x + sankey.dstNodes[0].width + 8 : stageSize.width - 88;
 
   return (
     <div className="br-tr" data-testid="broker-transfer-view">
-      <div className="br-tr-bar">
-        <div className="br-tr-controls">
-          <Segmented label="계산 모드" options={MODE_OPTIONS} value={mode} onChange={handleModeChange} />
-          <button
-            type="button"
-            className="br-tr-toggle"
-            data-testid="broker-transfer-toggle-other"
-            aria-pressed={showOther}
-            title={honestyNote}
-            onClick={() => setBrokerPrefs({ transferShowOther: !showOther })}
+      <WindowToolbar className="br-tr-bar br-tr-controls">
+        <Segmented label="계산 모드" options={MODE_OPTIONS} value={mode} onChange={handleModeChange} />
+        <TextButton
+          data-testid="broker-transfer-toggle-other"
+          pressed={showOther}
+          title={honestyNote}
+          onClick={() => setBrokerPrefs({ transferShowOther: !showOther })}
+        >
+          {OTHER_BROKER_LABEL}
+        </TextButton>
+        <div className="br-tr-presets" role="group" aria-label="시간 구간">
+          <Segmented
+            label="시간 범위"
+            options={RANGE_OPTIONS}
+            value={selection.kind === "preset" && selection.preset !== "peak" ? selection.preset : null}
+            onChange={selectPreset}
+          />
+          <TextButton
+            data-testid="broker-transfer-preset-peak"
+            pressed={selection.kind === "preset" && selection.preset === "peak"}
+            disabled={peakEvent === null}
+            onClick={() => selectPreset("peak")}
           >
-            {OTHER_BROKER_LABEL}
-          </button>
-          <div className="br-tr-presets" role="group" aria-label="시간 구간">
-            {PRESET_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className="br-tr-preset"
-                data-testid={`broker-transfer-preset-${option.value}`}
-                aria-pressed={selection.kind === "preset" && selection.preset === option.value}
-                disabled={option.value === "peak" && peakEvent === null}
-                onClick={() => {
-                  setCustomSelection(null);
-                  setBrokerPrefs({ transferRangePreset: option.value });
-                  setFocusNode(null);
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+            피크
+          </TextButton>
         </div>
+      </WindowToolbar>
 
-        <div className="br-tr-kpi" data-testid="broker-transfer-kpi" title={honestyNote}>
-          <span className="br-tr-kpi-item">
-            <span className="br-tr-kpi-label">량</span>
-            <b className="br-tr-kpi-val">{formatCompactQty(summary.totalVol)}</b>
-          </span>
-          <span className="br-tr-kpi-item">
-            <span className="br-tr-kpi-label">포착</span>
-            <b className="br-tr-kpi-val" data-tone="down">{`${summary.covSellPct.toFixed(0)}%`}</b>
-            <span className="br-tr-kpi-sep">/</span>
-            <b className="br-tr-kpi-val" data-tone="up">{`${summary.covBuyPct.toFixed(0)}%`}</b>
-          </span>
-          <span className="br-tr-kpi-item">
-            <span className="br-tr-kpi-label">확인</span>
-            <b className="br-tr-kpi-val">{`${summary.identifiedPct.toFixed(0)}%`}</b>
-          </span>
-          <span
-            className="br-tr-conf"
-            data-testid="broker-transfer-confidence"
-            data-level={summary.confidence}
-          >
-            {CONFIDENCE_LABELS[summary.confidence]}
-          </span>
-          <span className="br-tr-range-tag" data-testid="broker-transfer-range">
-            {`${formatHm(activeRange.from)}~${formatHm(activeRange.to)} (${rangeSpanMinutes}분)`}
-          </span>
-        </div>
-      </div>
+      <WindowSummary className="br-tr-kpi" data-testid="broker-transfer-kpi" title={honestyNote}>
+        <Figure label="량">{formatCompactQty(summary.totalVol)}</Figure>
+        <Figure label="포착">
+          <span data-tone="down">{`${summary.covSellPct.toFixed(0)}%`}</span>
+          <span className="br-tr-kpi-sep"> / </span>
+          <span data-tone="up">{`${summary.covBuyPct.toFixed(0)}%`}</span>
+        </Figure>
+        <Figure label="확인">{`${summary.identifiedPct.toFixed(0)}%`}</Figure>
+        <Figure label="신뢰" className="br-tr-conf" data-testid="broker-transfer-confidence" data-level={summary.confidence}>
+          {CONFIDENCE_LABELS[summary.confidence]}
+        </Figure>
+        <span className="br-tr-range-tag" data-testid="broker-transfer-range">
+          {`${formatHm(activeRange.from)}~${formatHm(activeRange.to)} (${rangeSpanMinutes}분)`}
+        </span>
+      </WindowSummary>
 
       <div className="br-tr-stage" ref={stageRef} onPointerLeave={() => setHoveredLink(null)}>
         {sankey.links.length === 0 ? (
@@ -530,27 +529,14 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             role="img"
             aria-label="거래원 추정 물량 이동 다이어그램"
           >
-            <defs>
-              <pattern id={hatchId} width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
-                <rect width="6" height="6" fill="var(--raised)" />
-                <line x1="0" y1="0" x2="0" y2="6" stroke="var(--line-strong)" strokeWidth="2" />
-              </pattern>
-              {sankey.links.map((link, index) => (
-                <linearGradient key={link.id} id={`br-tr-grad-${uid}-${index}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor={brokerColorToken(link.srcGroup, "src")} />
-                  <stop offset="100%" stopColor={brokerColorToken(link.dstGroup, "dst")} />
-                </linearGradient>
-              ))}
-            </defs>
-
             <text className="br-tr-svg-sub" x={leftHeadX} y={metrics.headY} textAnchor="end" fill="var(--down)" fontWeight={600}>
-              공급 (Δ매도)
+              공급 · 매도 증가
             </text>
             <text className="br-tr-svg-sub" x={rightHeadX} y={metrics.headY} textAnchor="start" fill="var(--up)" fontWeight={600}>
-              흡수 (Δ매수)
+              흡수 · 매수 증가
             </text>
 
-            {sankey.links.map((link, index) => {
+            {sankey.links.map((link) => {
               const isFocused =
                 effectiveFocus === null ||
                 (effectiveFocus.side === "src" && effectiveFocus.name === link.edge.src) ||
@@ -568,7 +554,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                     : 0.06
                   : link.edge.isOther
                     ? 0.18
-                    : 0.52;
+                    : 0.28;
               return (
                 <path
                   key={link.id}
@@ -579,10 +565,8 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                   role="img"
                   aria-label={`${link.edge.src}에서 ${link.edge.dst}로 ${formatEokWon(link.edge.valueWon)} 추정 이동`}
                   d={link.path}
-                  fill={`url(#br-tr-grad-${uid}-${index})`}
+                  fill={link.edge.isOther ? OTHER_FACE_COLOR : sideColorToken("src")}
                   fillOpacity={opacity}
-                  stroke={link.edge.isOther ? "var(--line)" : "none"}
-                  strokeDasharray={link.edge.isOther ? "3 3" : undefined}
                   onPointerMove={(event) => handleLinkPointerMove(event, link)}
                   onPointerLeave={() => setHoveredLink(null)}
                 />
@@ -602,7 +586,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               const midY = node.y + node.height / 2;
               const labelX = node.side === "src" ? node.x - 8 : node.x + node.width + 8;
               const textAnchor = node.side === "src" ? "end" : "start";
-              const fill = node.isOther ? `url(#${hatchId})` : brokerColorToken(node.group, node.side);
+              const fill = node.isOther ? OTHER_FACE_COLOR : sideColorToken(node.side);
               const shortName = truncateLabel(node.name, maxLabelChars);
               const showTwoLines = node.height >= metrics.twoLineMinH;
 
@@ -633,19 +617,19 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                     height={node.height}
                     rx={2}
                     fill={fill}
-                    stroke={isSelected ? "var(--text)" : node.isOther ? "var(--line-strong)" : "var(--bg)"}
+                    fillOpacity={node.isOther ? OTHER_NODE_OPACITY : undefined}
+                    stroke={isSelected ? "var(--text)" : node.isOther ? "none" : "var(--bg)"}
                     strokeWidth={isSelected ? 1.8 : 1}
-                    strokeDasharray={node.isOther ? "3 2" : undefined}
                   />
-                  {showTwoLines ? (
+                  {node.isOther ? null : showTwoLines ? (
                     <>
                       <text
                         className="br-tr-svg-name"
                         x={labelX}
                         y={midY - 2}
                         textAnchor={textAnchor}
-                        fill={node.isOther ? "var(--text-2)" : "var(--text)"}
-                        fontWeight={node.isOther ? 500 : 600}
+                        fill="var(--text)"
+                        fontWeight={400}
                       >
                         {shortName}
                       </text>
@@ -666,8 +650,8 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                       x={labelX}
                       y={midY + 4}
                       textAnchor={textAnchor}
-                      fill={node.isOther ? "var(--text-2)" : "var(--text)"}
-                      fontWeight={node.isOther ? 500 : 600}
+                      fill="var(--text)"
+                      fontWeight={400}
                     >
                       {`${shortName} ${formatCompactQty(node.qty)}`}
                     </text>
@@ -675,6 +659,19 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                 </g>
               );
             })}
+            {otherFace !== null && (
+              <text
+                className="br-tr-svg-name"
+                data-testid="broker-transfer-other-face"
+                x={otherFace.x}
+                y={otherFace.y}
+                textAnchor="middle"
+                fill="var(--text-2)"
+                pointerEvents="none"
+              >
+                {otherFace.text}
+              </text>
+            )}
           </svg>
         )}
 
@@ -717,12 +714,6 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             </div>
           </div>
         )}
-        <div className="br-tr-legend" data-testid="broker-transfer-legend" title={honestyNote}>
-          <span><i className="br-tr-dot" data-group="foreign" />외국계</span>
-          <span><i className="br-tr-dot" data-group="retail" />리테일 집중</span>
-          <span><i className="br-tr-dot" data-group="domestic" />국내 대형 종합</span>
-          <span><i className="br-tr-dot" data-group="other" />{OTHER_BROKER_LABEL}</span>
-        </div>
       </div>
 
       {focusDetail !== null && (
@@ -733,14 +724,12 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
           </span>
           <div className="br-tr-focus-peers">
             {focusDetail.items.map((item) => (
-              <span key={item.peer} className="ui-badge br-tr-focus-chip" data-muted={item.isOther ? "" : undefined}>
+              <span key={item.peer} className="win-tag br-tr-focus-chip" data-muted={item.isOther ? "" : undefined}>
                 {`${focusDetail.side === "src" ? "→" : "←"}${item.peer} ${item.sharePct.toFixed(0)}%`}
               </span>
             ))}
           </div>
-          <button type="button" className="br-tr-clear-btn" onClick={() => setFocusNode(null)}>
-            해제
-          </button>
+          <TextButton onClick={() => setFocusNode(null)}>해제</TextButton>
         </div>
       )}
 
@@ -811,8 +800,6 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               width={selWidth}
               height={metrics.brushPlotBottom - 2}
               fill="var(--accent-soft)"
-              stroke="var(--accent)"
-              strokeWidth="1.2"
               onPointerDown={(event) => startBrushDrag(event, canPan ? "move" : "new")}
             />
 

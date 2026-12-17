@@ -87,7 +87,7 @@ test("가리기를 끄면 계좌 줄이 키움 계좌번호를 증권사 이름 
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await page.getByTestId("order-settings-button").click();
-  await page.getByRole("checkbox", { name: "계좌번호 가리기" }).uncheck();
+  await page.getByRole("switch", { name: "계좌번호 가리기" }).uncheck();
   await expect(page.getByTestId("account-label")).toHaveText("5000-0001");
 });
 
@@ -205,8 +205,8 @@ test("설정 ⚙의 값이 창 설정으로 저장되고 새로고침해도 유�
   const preset = page.getByRole("textbox", { name: "금액 프리셋 2", exact: true });
   await preset.fill("750");
   await preset.blur();
-  await page.getByRole("checkbox", { name: "구분선" }).uncheck();
-  await page.getByRole("checkbox", { name: "평단가 점" }).uncheck();
+  await page.getByRole("switch", { name: "구분선" }).uncheck();
+  await page.getByRole("switch", { name: "평단가 점" }).uncheck();
   await expect(page.getByRole("group", { name: "금액 프리셋" }).getByRole("button").nth(1)).toHaveText("750만");
   await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-divider", "");
   await expect(page.getByTestId("ladder-mark")).toHaveCount(0);
@@ -298,9 +298,9 @@ test("등락률 표시를 끄면 사다리 어느 행에도 등락률이 없고 
   await expect(ladderRows(page)).toHaveCount(20);
   await expect(rates).toHaveCount(20);
   await openSettings(page);
-  await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
+  await page.getByRole("switch", { name: "등락률 표시" }).uncheck();
   await expect(rates).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "등락률 표시" }).check();
+  await page.getByRole("switch", { name: "등락률 표시" }).check();
   await expect(rates).toHaveCount(20);
 });
 
@@ -404,8 +404,12 @@ test("등락률을 켠 280px 호가주문 창은 좁은 폭에서 등락률을 �
     await expect(target).toBeVisible();
     expect((await target.boundingBox())!.width).toBeGreaterThanOrEqual(32);
   }
-  const tint = (target: typeof sell) => target.evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await tint(sell)).not.toBe(await tint(buy));
+  const band = (target: typeof sell) => target.evaluate((el) => getComputedStyle(el).backgroundImage);
+  const sellBand = await band(sell);
+  expect(sellBand).toContain("linear-gradient");
+  expect(await band(buy)).toBe(sellBand);
+  const [red, green, blue] = sellBand.match(/[\d.]+/g)!.slice(0, 3);
+  expect([red, green]).toEqual([blue, blue]);
   await sell.dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "sell", price: 70_100 });
@@ -656,13 +660,13 @@ test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×3
   await expect(cycle).toHaveText("금액▾");
 
   await openSettings(page);
-  await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
+  await page.getByRole("switch", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
   await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
   await assertCompactLayout("ultra 280px rate off");
 
   await openSettings(page);
-  await page.getByRole("checkbox", { name: "등락률 표시" }).check();
+  await page.getByRole("switch", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
   await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
@@ -690,7 +694,7 @@ test("보유가 있으면 안내가 없고 평단가 점이 가격 칸 안 가�
   const dot = (await mark.boundingBox())!;
   const number = (await ladderRows(page).filter({ has: page.getByTestId("ladder-mark") }).locator(".mw-px-num").boundingBox())!;
   expect(dot.x + dot.width).toBeLessThanOrEqual(number.x);
-  await page.getByRole("checkbox", { name: "평단가 점" }).uncheck();
+  await page.getByRole("switch", { name: "평단가 점" }).uncheck();
   await expect(page.getByTestId("ladder-mark")).toHaveCount(0);
 });
 
@@ -747,7 +751,7 @@ test("구분선을 켜도 상세 정보 카드와 체결 상자 안에는 가로
   }
 
   await openSettings(page);
-  await page.getByRole("checkbox", { name: "구분선" }).uncheck();
+  await page.getByRole("switch", { name: "구분선" }).uncheck();
   expect((await rowDividers()).every((line) => line === null)).toBe(true);
   expect(new Set(await heights())).toEqual(new Set([24]));
   await page.keyboard.press("Escape");
@@ -787,9 +791,9 @@ test("호가 사이 빈 가격 건너뛰기를 켜면 벌어진 호가에서도 
   await expect(prices.nth(10)).toHaveText("69,900");
   await expect(bids).toHaveCount(8);
   await openSettings(page);
-  const option = page.getByRole("checkbox", { name: "호가 사이 빈 가격 건너뛰기" });
+  const option = page.getByRole("switch", { name: "호가 사이 빈 가격 건너뛰기" });
   await expect(option).not.toBeChecked();
-  await expect(option.locator("xpath=..")).toHaveAttribute("title", /10호가창에도 적용/);
+  await expect(option.locator("xpath=ancestor::div[@class='pop-row'][1]")).toHaveAttribute("title", /10호가창에도 적용/);
   await option.check();
   await expect(prices.nth(9)).toHaveText("70,000");
   await expect(prices.nth(10)).toHaveText("69,700");
@@ -820,7 +824,7 @@ test("호가 사이 빈 가격 건너뛰기를 켜면 1호가가 붙어 있어�
   await expect(bids).toHaveCount(4);
 
   await openSettings(page);
-  await page.getByRole("checkbox", { name: "호가 사이 빈 가격 건너뛰기" }).check();
+  await page.getByRole("switch", { name: "호가 사이 빈 가격 건너뛰기" }).check();
   await expect(prices.nth(9)).toHaveText("70,000");
   await expect(prices.nth(8)).toHaveText("70,200");
   await expect(prices.nth(7)).toHaveText("70,500");
@@ -1539,12 +1543,16 @@ test("수량 줄에 수량·유지 라벨과 수량 방식 선택이 없고 마�
   await expect(row.getByRole("group", { name: "수량 방식" })).toHaveCount(0);
   await expect(row).not.toContainText("유지");
   await openSettings(page);
-  const keep = page.getByRole("checkbox", { name: /마지막 주문 수량 유지/ });
+  const keep = page.getByRole("switch", { name: /마지막 주문 수량 유지/ });
   await expect(keep).toBeChecked();
   await expect(page.getByTestId("order-settings")).not.toContainText("창·종목마다 따로 기억합니다");
   await expect(page.getByTestId("order-settings")).not.toContainText("매수·매도 접수, 체결 시 소리");
-  const order = await page.getByTestId("order-settings").locator("input").evaluateAll((inputs) => inputs.map((input) => input.closest("label")?.textContent ?? input.getAttribute("aria-label")));
-  expect(order.slice(0, 5)).toEqual(["금액 프리셋 1", "금액 프리셋 2", "금액 프리셋 3", "금액 프리셋 4", expect.stringContaining("마지막 주문 수량 유지")]);
+  const order = await page.getByTestId("order-settings").locator("input, [role=switch]").evaluateAll((controls) => controls.map((control) => (control as HTMLButtonElement).labels?.[0]?.textContent ?? control.getAttribute("aria-label") ?? ""));
+  const keepAt = order.findIndex((name) => name.includes("마지막 주문 수량 유지"));
+  const presetsAt = order.indexOf("금액 프리셋 1");
+  expect(keepAt).toBeGreaterThanOrEqual(0);
+  expect(keepAt).toBeLessThan(presetsAt);
+  expect(order.slice(presetsAt, presetsAt + 4)).toEqual(["금액 프리셋 1", "금액 프리셋 2", "금액 프리셋 3", "금액 프리셋 4"]);
   await keep.uncheck();
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ keepLastEntry: false });
 });
@@ -1683,7 +1691,7 @@ test("보내는 중 매도도 뺀다", async ({ page, scenario }) => {
   await cellAt(page, "sell", 70_900).dblclick();
   await held.received;
   await expectHeldFill(page, "60");
-  await expect(page.getByTestId("summary-quantity")).toHaveText("보유120");
+  await expect(page.getByTestId("summary-quantity")).toHaveText("보유120주");
   held.reply({ body: commandOf("sell", { price: 70_900, quantity: 10 }) });
 });
 
@@ -1772,7 +1780,7 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   await expect(page.getByTestId("account-tab-open")).toContainText("1");
 
   await accountButton(page).click();
-  await expect(accountOptions(page)).toHaveText(["키 1 · ****-**01", "위탁 2 · ****-**05"]);
+  await expect(accountOptions(page)).toHaveText(["키 1****-**01", "위탁 2****-**05"]);
   await expect(accountOptions(page).first()).toHaveAttribute("aria-checked", "true");
   await accountOptions(page).nth(1).click();
   await expect(accountMenu(page)).toHaveCount(0);

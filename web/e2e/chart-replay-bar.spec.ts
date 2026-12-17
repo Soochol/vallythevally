@@ -124,7 +124,7 @@ test("차트 머리 버튼이 36px 막대를 켜고 탐색·틱 재생·배속 �
   await popover.getByRole("button", { name: "10x", exact: true }).click();
   await expect(speedValue(bar)).toHaveText("10x");
   await popover.getByTestId("tick-replay-skip-idle").click();
-  await expect(popover.getByTestId("tick-replay-skip-idle")).toHaveAttribute("aria-pressed", "true");
+  await expect(popover.getByTestId("tick-replay-skip-idle")).toHaveAttribute("aria-checked", "true");
   await expect(bar.getByTestId("tick-replay-option-dot")).toBeVisible();
   await assertSameLayout("skip idle on");
 

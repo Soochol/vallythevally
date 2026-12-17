@@ -69,7 +69,7 @@ function IndicatorBubble({ pop, onClose }: { pop: Extract<ChartPop, { kind: "ind
 
 function AddPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "add" }>; onClose(): void }) {
   const anchor = useRef(pop.anchor);
-  return <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="지표 더하기" data-chart-control="" className="ia-popover" onKeyDown={undoKeys}>
+  return <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="지표 더하기" data-chart-control="" className="chart-pop" onKeyDown={undoKeys}>
     <IndicatorAddPanel cellId={pop.cellId} section={pop.section} autoFocus onSection={(section) => useSelectionStore.getState().openChartPop({ ...pop, section })} />
   </Popover>;
 }
@@ -77,7 +77,7 @@ function AddPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "add" }>;
 function SettingsPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "settings" }>; onClose(): void }) {
   const anchor = useRef(pop.anchor);
   return <Suspense fallback={null}>
-    <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="차트 설정" data-chart-control="" className="cs-popover" onKeyDown={undoKeys}>
+    <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="차트 설정" data-chart-control="" className="chart-pop" onKeyDown={undoKeys}>
       <ChartSettingsSections cellId={pop.cellId} onClose={onClose} />
     </Popover>
   </Suspense>;

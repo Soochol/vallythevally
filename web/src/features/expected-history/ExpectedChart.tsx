@@ -3,13 +3,12 @@ import { VI_DURATION_SEC, type ViExpectedPoint } from "../../stores/viSession";
 import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import {
   type ActiveExpectedSession,
+  expectedAxisLabels,
+  expectedDomainEnd,
   type ExpectedSparkDirection,
-  formatClockSecondHm,
-  formatKstHm,
   sessionStartUnix,
 } from "./model";
 
-const VI_DEFAULT_DOMAIN_SEC = 150;
 const VI_RANDOM_END_MAX_SEC = 149;
 
 export function ExpectedInlineSpark({
@@ -143,11 +142,7 @@ export function ExpectedChart({
   const rawOffsets = startUnix !== null
     ? series.map((point) => Math.max(0, point.t - startUnix))
     : series.map((_, index) => index);
-  const maxOffset = Math.max(0, ...rawOffsets);
-  const domainEnd =
-    session.kind === "vi"
-      ? Math.max(VI_DEFAULT_DOMAIN_SEC, session.elapsedSec, maxOffset)
-      : Math.max(session.durationSec, maxOffset);
+  const domainEnd = expectedDomainEnd(session);
   const useTimeX = startUnix !== null && domainEnd > 0;
   const xOfSec = (sec: number): number =>
     padL + (Math.min(Math.max(0, sec), domainEnd) / Math.max(1, domainEnd)) * innerW;
@@ -220,18 +215,7 @@ export function ExpectedChart({
     stepPath += `H${tipX.toFixed(1)}`;
   }
 
-  const axisLeftLabel =
-    session.kind === "auction"
-      ? formatClockSecondHm(session.startSecond)
-      : startUnix !== null
-        ? formatKstHm(startUnix)
-        : "";
-  const axisRightLabel =
-    session.kind === "auction"
-      ? formatClockSecondHm(session.endSecond)
-      : startUnix !== null
-        ? formatKstHm(startUnix + domainEnd)
-        : "";
+  const { start: axisLeftLabel, end: axisRightLabel } = expectedAxisLabels(session);
 
   const prevCloseInRange = previousClose !== null && previousClose >= lo && previousClose <= hi;
   const triggerInRange =

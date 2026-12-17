@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type RefObject, useRef, useState } from "react";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { hiddenSymbolCount, MAX_TAPE_COLS, MAX_TAPE_ROWS, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
 import { type TapeBodySize, type TapeGridMetrics, tapeLayoutNote, tapeScrollAxes } from "./tapeGridLayout";
 
@@ -50,46 +51,51 @@ export function TapeArrayPicker({ grid, body, metrics, showTotals, anchor, onPic
       className="tm-pop tm-pop-array"
       data-testid="tape-array-popover"
     >
-      <p className="tm-array-cap">
-        <b>배열 (열 × 행)</b>
-        <span aria-live="polite" data-testid="tape-array-caption">
-          {preview.cols} × {preview.rows} · {preview.cols * preview.rows}칸
-        </span>
-      </p>
-      <div
-        ref={matrix}
-        className="tm-array-matrix"
-        role="group"
-        aria-label="열과 행 고르기"
-        onKeyDown={onKeyDown}
-        onPointerLeave={() => setPreview({ cols: grid.cols, rows: grid.rows })}
+      <PopoverFrame
+        head={{
+          title: "배열",
+          aside: (
+            <span aria-live="polite" data-testid="tape-array-caption">
+              {preview.cols} × {preview.rows} · {preview.cols * preview.rows}칸
+            </span>
+          ),
+        }}
       >
-        {ROWS.map((rows) =>
-          COLS.map((cols) => {
-            const current = cols === grid.cols && rows === grid.rows;
-            return (
-              <button
-                key={`${cols}x${rows}`}
-                type="button"
-                className="tm-array-btn"
-                data-c={cols}
-                data-r={rows}
-                data-on={cols <= preview.cols && rows <= preview.rows ? "" : undefined}
-                data-testid={`tape-array-${cols}x${rows}`}
-                aria-label={`${cols}열 ${rows}행`}
-                aria-pressed={current}
-                ref={(element) => {
-                  if (current) element?.setAttribute("autofocus", "");
-                }}
-                onPointerEnter={() => setPreview({ cols, rows })}
-                onFocus={() => setPreview({ cols, rows })}
-                onClick={() => onPick(cols, rows)}
-              />
-            );
-          }),
-        )}
-      </div>
-      <p className="tm-array-note" data-testid="tape-array-note">{note}</p>
+        <div
+          ref={matrix}
+          className="tm-array-matrix"
+          role="group"
+          aria-label="열과 행 고르기"
+          onKeyDown={onKeyDown}
+          onPointerLeave={() => setPreview({ cols: grid.cols, rows: grid.rows })}
+        >
+          {ROWS.map((rows) =>
+            COLS.map((cols) => {
+              const current = cols === grid.cols && rows === grid.rows;
+              return (
+                <button
+                  key={`${cols}x${rows}`}
+                  type="button"
+                  className="tm-array-btn"
+                  data-c={cols}
+                  data-r={rows}
+                  data-on={cols <= preview.cols && rows <= preview.rows ? "" : undefined}
+                  data-testid={`tape-array-${cols}x${rows}`}
+                  aria-label={`${cols}열 ${rows}행`}
+                  aria-pressed={current}
+                  ref={(element) => {
+                    if (current) element?.setAttribute("autofocus", "");
+                  }}
+                  onPointerEnter={() => setPreview({ cols, rows })}
+                  onFocus={() => setPreview({ cols, rows })}
+                  onClick={() => onPick(cols, rows)}
+                />
+              );
+            }),
+          )}
+        </div>
+        <p className="tm-array-note" data-testid="tape-array-note">{note}</p>
+      </PopoverFrame>
     </Popover>
   );
 }

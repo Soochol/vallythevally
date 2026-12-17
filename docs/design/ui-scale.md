@@ -32,14 +32,37 @@
 - 스타일 갈래(`data-style`)를 만들지 않는다.
 - 고른 상태를 밑줄이나 왼쪽 띠로 나타내지 않는다. 고른 것은 면(`--accent-soft`, `--raised`)과 굵기로 나타낸다. 활성 창도 외곽선을 바꾸지 않는다.
 
+## 창 안 줄 순서와 높이
+
+창 안 줄은 위에서 아래로 도구 줄 → 요약 줄 → 열 머리 → 본문 순서로 놓는다. 모든 줄의 왼쪽 안쪽 여백은 `--win-pad-x`(12px)다.
+
+| 줄 | 높이 | 부품 |
+| --- | --- | --- |
+| 도구 줄 | `--win-toolbar-h` 32px | `ui/WindowRows`의 `WindowToolbar`. 오른쪽 끝 묶음은 `trailing`, 글자 단추로 시작하면 `buttons`로 왼쪽 여백을 단추 안쪽 여백만큼 줄여 글자를 맞춘다 |
+| 요약 줄 | `--win-summary-h` 28px | `WindowSummary`와 값 쌍 `Figure`(이름 `--text-3`, 값 `--text`, 방향이 있을 때만 `tone`) |
+| 열 머리 | 22px | `ui/ColHead` |
+| 글자 단추 | `--ctl-s` 24px | `TextButton`. 평소는 면 없이 글자, `pressed`를 받으면 누르지 않았을 때 `--hover` 면, 눌렀을 때 `--raised` 면과 600 굵기 |
+| 이름표 | `--win-tag-h` 16px | `.win-tag` |
+| 카드 | 안쪽 여백은 쓰는 곳이 정한다 | `.win-card`. `--r-m` 반경, `--hover` 면 |
+
+## 뜨는 틀과 고르기 단추
+
+뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 `frame`을 주면 같은 틀로 그린다.
+
+- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 고른 조각은 `--raised` 면과 600 굵기로 나타내고 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다.
+- 목록형 고른 줄(`PopItem` `selected`)은 `--accent-soft` 면과 600 굵기로 나타내고 확인 표시를 따로 두지 않는다. 역할은 `menuitemradio`(기본) · `radio` · `option` · `menuitem` 중에서 고른다.
+- 켜고 끄는 한 줄은 `PopSwitchRow`이고 역할은 `switch`다. 이름표와 스위치가 같은 라벨에 묶인다.
+
 ## 공용 부품
 
 | 종류 | 부품 (`web/src/features/`) |
 | --- | --- |
 | 버튼 | `.btn` `.btn-primary` `.btn-ghost` `.btn-line` `.btn-danger` `.icon-btn` `.tb-btn` |
-| 고르기 | `ui/Segmented` `ui/Tabs` `ui/Chip` `ui/Switch` `menu/Select` |
+| 고르기 | `ui/Segmented`(`default` `boxed` `plain`) `ui/Tabs` `ui/Chip` `ui/Switch` `menu/Select` |
+| 창 안 줄 | `ui/WindowRows`(`WindowToolbar` `WindowSummary` `Figure` `TextButton`) `.win-card` `.win-tag` |
 | 입력·표시 | `ui/Field` `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
 | 열 머리 | `ui/ColHead` |
+| 뜨는 틀 | `overlay/PopoverFrame` `PopSearchField` `PopGroup` `PopRow` `PopSwitchRow` `PopItem` |
 | 뜨는 것 | `menu/Menu` `menu/RadioMenu` `overlay/Popover` `overlay/Tooltip` `overlay/Confirm` `dialog/DialogParts` `toast/Toast` |
 | 빈 화면·불러오기·오류 | `overlay/State` |
 

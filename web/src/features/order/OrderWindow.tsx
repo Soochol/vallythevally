@@ -33,8 +33,8 @@ import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
 import { atLivePrice, averageRowPrice, heldNowOf, type HoldingView, holdingOf, holdingsForFunding, type ProfitUnit, remainingToSell, sellOrderQuantity, thenAveragePrice, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../../ui/icons";
-import { HoldingSummary } from "./HoldingSummary";
-import { accountNumberText, FALLBACK_NOTICE, type OrderAccountChoice } from "./orderAccount";
+import { BuyableChip, HoldingSummary } from "./HoldingSummary";
+import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
 import { emptyScrollMemory, type ExplorerSource, type HoverCell, type LadderActions, OrderLadder, OrderReplayHead } from "./OrderLadder";
 import { type BuyRatioPercent, type PriceGroup, type PriceKey, typedQuantity } from "./orderRules";
@@ -225,6 +225,7 @@ function OrderBody({
       code,
       symbolInfo,
       currentAccount: choice.current,
+      accountText: namedAccountText(choice),
       orderVenue,
       capabilities: route.capabilities,
       funding,
@@ -315,6 +316,15 @@ function OrderBody({
     [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, route.capabilities, mock, nxtNotTraded, hasHolding, setSettings],
   );
   const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt, funding === "credit");
+  const accountText = namedAccountText(choice);
+  const bandSummary = useMemo(
+    () => <HoldingSummary id={summaryId} holding={holding} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={changeInput} view={holdingView} />,
+    [summaryId, holding, sellOrdered, profitUnit, toggleProfitUnit, changeInput, holdingView],
+  );
+  const bandFunds = useMemo(
+    () => <BuyableChip account={accountRef} accountText={accountText} balance={data.balance} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} view={holdingView} />,
+    [accountRef, accountText, data.balance, data.orderable, funding, data.credit, data.buyableProblem, holdingView],
+  );
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null);
   const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", !explorerOn && shownLadder, market.liveView?.t ?? null);
@@ -356,8 +366,9 @@ function OrderBody({
         panel={accountPanel}
         onPanelChange={onAccountPanelChange}
         trailing={bandTrailing}
+        summary={bandSummary}
+        funds={bandFunds}
       />
-      <HoldingSummary id={summaryId} account={accountRef} accountText={accountNumberText(choice.current?.brokerTag ?? null, choice.current?.tail ?? null)} balance={data.balance} holding={holding} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={changeInput} view={holdingView} />
       {replayLocked ? (
         <ReplayLockRow onExit={exitReplay} />
       ) : (
@@ -383,7 +394,7 @@ function OrderBody({
             {isReplayGap(replay) ? <ReplayGapEmpty at={replay.at} gap={replay.gap} actions={replayActions} /> : <EmptyState title={replay.reason} />}
           </>
         ) : shownLadder ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} scrollMemory={ladderScroll} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={replay.kind === "past" ? ladderFills : null} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} limitRows limitRowBounds={replay.kind === "live" ? market.limitRowBounds : null} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} explorerSource={explorerSource} explorerUnavailable={replayViewingPast || referencePrice === null || !canExplore} explorerTitle={replayViewingPast ? undefined : !canExplore ? EXPLORER_UNAVAILABLE : undefined} onToggleExplorer={toggleExplorer} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} />
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} scrollMemory={ladderScroll} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={replay.kind === "past" ? ladderFills : null} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} limitRows limitRowBounds={replay.kind === "live" ? market.limitRowBounds : null} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} explorerSource={explorerSource} explorerUnavailable={replayViewingPast || referencePrice === null || !canExplore} explorerTitle={replayViewingPast ? undefined : !canExplore ? EXPLORER_UNAVAILABLE : undefined} onToggleExplorer={toggleExplorer} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} />
         ) : feed.snapshotFailed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} />
         ) : (

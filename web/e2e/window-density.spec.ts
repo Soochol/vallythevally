@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
@@ -8,7 +8,7 @@ import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory
 import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Screen } from "../src/api/generated/Screen";
-import { DENSITY_STORAGE_KEY, type Density } from "../src/persist/density";
+import type { Density } from "../src/persist/density";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
 import { serveRankings } from "./fixtures/ranking-data";
 import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
@@ -16,10 +16,9 @@ import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { BASE, CODE, snapshot } from "./order-window";
 import { openPhoneMoreItem, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
+import { ALL_DENSITIES, applyDensity } from "./window-probes";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261109103000" });
-
-const ALL_DENSITIES: readonly Density[] = ["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"];
 const SAMPLE_DENSITIES: readonly Density[] = ["micro", "compact", "max"];
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
@@ -203,17 +202,6 @@ function registerIndexBars(scenario: Scenario) {
   scenario.on((url) => url.pathname === "/api/quotes", () => ({ body: [] }));
 }
 
-async function applyDensity(page: Page, density: Density) {
-  await page.evaluate(
-    ([key, value]) => {
-      localStorage.setItem(key, value);
-      window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
-    },
-    [DENSITY_STORAGE_KEY, density] as const,
-  );
-  await expect(page.locator("html")).toHaveAttribute("data-density", density);
-}
-
 async function metricsOf(locator: Locator) {
   return locator.evaluate((el) => {
     const rect = el.getBoundingClientRect();
@@ -224,6 +212,7 @@ async function metricsOf(locator: Locator) {
       fontSize: parseFloat(cs.fontSize),
       paddingLeft: parseFloat(cs.paddingLeft),
       paddingRight: parseFloat(cs.paddingRight),
+      marginLeft: parseFloat(cs.marginLeft),
     };
   });
 }
@@ -249,7 +238,7 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
   const numRowH: number[] = [];
   const numRowFs: number[] = [];
   const cardNameFs: number[] = [];
-  const rankH: number[] = [];
+  const rankFs: number[] = [];
   const scopeBtnH: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
@@ -261,12 +250,12 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
     numRowH.push(numRow.height);
     numRowFs.push(numRow.fontSize);
     cardNameFs.push(cardName.fontSize);
-    rankH.push(rank.height);
+    rankFs.push(rank.fontSize);
     scopeBtnH.push(scopeBtn.height);
     expect(foot.height, `${density} .br-foot`).toBeGreaterThanOrEqual(scopeBtn.height + 1);
   }
   expect(numRowH).toEqual([14, 15, 16, 18, 20, 22, 24]);
-  expect(rankH).toEqual([14, 15, 16, 18, 20, 22, 24]);
+  expect(rankFs).toEqual([11, 11, 11, 11, 11, 11, 11]);
   expect(numRowFs).toEqual([11, 11, 11, 11, 12, 12, 12]);
   expect(cardNameFs).toEqual([11, 11, 12, 13, 13, 13, 13]);
   expect(scopeBtnH).toEqual([24, 24, 24, 24, 24, 24, 24]);
@@ -317,7 +306,7 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
     await applyDensity(page, density);
     const row = await metricsOf(invWin.getByTestId("investors-row").first());
     const head = await metricsOf(invWin.locator(".inv-th").first());
-    const seg = await metricsOf(invWin.locator(".inv-seg-btn").first());
+    const seg = await metricsOf(invWin.locator(".win-toolbar .ui-seg-item").first());
     invRowH.push(row.height);
     invRowFs.push(row.fontSize);
     invHeadH.push(head.height);
@@ -336,7 +325,8 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
     trHeadH.push((await metricsOf(page.locator(".tr-head").first())).height);
-    trPadL.push((await metricsOf(page.getByTestId("trade-row").first())).paddingLeft);
+    const rowMetrics = await metricsOf(page.getByTestId("trade-row").first());
+    trPadL.push(rowMetrics.paddingLeft + rowMetrics.marginLeft);
   }
   expect(trHeadH).toEqual([20, 21, 22, 26, 28, 30, 32]);
   expect(trPadL).toEqual([6, 8, 12, 12, 14, 16, 18]);
@@ -399,7 +389,7 @@ test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 �
   const labelH: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
-    settingsH.push((await metricsOf(idxWin.locator(".idx-settings-btn"))).height);
+    settingsH.push((await metricsOf(page.getByTestId("index-intraday-settings-button").first())).height);
     labelH.push((await metricsOf(idxWin.locator("[data-series-label]").first())).height);
   }
   expect(settingsH).toEqual([24, 24, 24, 24, 24, 24, 24]);

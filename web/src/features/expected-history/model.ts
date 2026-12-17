@@ -237,6 +237,20 @@ export function formatClockSecondHm(secondOfDay: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+const VI_DEFAULT_DOMAIN_SEC = 150;
+
+export function expectedDomainEnd(session: ActiveExpectedSession): number {
+  const startUnix = sessionStartUnix(session);
+  const maxOffset = Math.max(0, ...session.expectedSeries.map((point, index) => (startUnix !== null ? Math.max(0, point.t - startUnix) : index)));
+  return session.kind === "vi" ? Math.max(VI_DEFAULT_DOMAIN_SEC, session.elapsedSec, maxOffset) : Math.max(session.durationSec, maxOffset);
+}
+
+export function expectedAxisLabels(session: ActiveExpectedSession): { readonly start: string; readonly end: string } {
+  if (session.kind === "auction") return { start: formatClockSecondHm(session.startSecond), end: formatClockSecondHm(session.endSecond) };
+  const startUnix = sessionStartUnix(session);
+  return startUnix === null ? { start: "", end: "" } : { start: formatKstHm(startUnix), end: formatKstHm(startUnix + expectedDomainEnd(session)) };
+}
+
 export function sessionStartUnix(session: ActiveExpectedSession): UnixSeconds | null {
   if (session.kind === "vi") {
     return session.startedAt ?? session.expectedSeries[0]?.t ?? null;

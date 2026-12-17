@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
 import { expect, test, type Scenario } from "./harness";
+import { tokenColor } from "./window-probes";
 
 const quote = (symbol: string, price: number, changeRate: number): Quote => ({ symbol, price, change: Math.round(price * changeRate / 100), changeRate, volume: 1_000_000, t: 1794186000, source: "realtime", venue: "combined" });
 const note = (page: Page) => page.getByTestId("session-note");
@@ -41,16 +42,6 @@ const noteBlocksPointer = (page: Page) =>
   });
 
 const sessionLabelColor = (page: Page) => chip(page).locator(".topbar-clock-session").evaluate((element) => getComputedStyle(element).color);
-
-const tokenColor = (page: Page, token: string) =>
-  page.evaluate((name) => {
-    const probe = document.createElement("span");
-    probe.style.color = `var(${name})`;
-    document.body.append(probe);
-    const color = getComputedStyle(probe).color;
-    probe.remove();
-    return color;
-  }, token);
 
 function watch(scenario: Scenario, symbols: string[], quotes: Quote[]) {
   const current = scenario.documents.watchlists();

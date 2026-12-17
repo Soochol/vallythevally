@@ -1,10 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
-import { DENSITY_STORAGE_KEY, densityStep, type Density } from "../src/persist/density";
+import { densityStep, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pickLadderSpacing, pinQuote, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
+import { applyDensity } from "./window-probes";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -191,17 +192,6 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
   await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 });
 
-async function applyDensity(page: Page, density: Density) {
-  await page.evaluate(
-    ([key, value]) => {
-      localStorage.setItem(key, value);
-      window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
-    },
-    [DENSITY_STORAGE_KEY, density] as const,
-  );
-  await expect(page.locator("html")).toHaveAttribute("data-density", density);
-}
-
 const heightOf = (locator: Locator) => locator.evaluate((el) => Math.round(el.getBoundingClientRect().height));
 
 test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않는다(F4)", async ({ page, scenario }) => {
@@ -220,7 +210,7 @@ test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않
   await expect(odWin).toHaveAttribute("data-ladder-density", "micro");
   await expect(page.locator("html")).toHaveAttribute("data-density", "max");
   const summaryH = await heightOf(odWin.locator(".od-summary"));
-  const kvH = await heightOf(odWin.locator(".od-kv").first());
+  const kvH = await heightOf(odWin.locator(".od-summary .win-figure-btn").first());
   expect(summaryH).toBeGreaterThanOrEqual(kvH);
   const footerH = await heightOf(odWin.locator(".mw-footer"));
   const clockH = await heightOf(odWin.locator(".mw-strip-clock"));

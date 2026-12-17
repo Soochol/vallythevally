@@ -1,12 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PreMarketDaySeries } from "../../api/generated/PreMarketDaySeries";
+import { MINUS } from "../../lib/format";
 import { densitySpec } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { readDensityCssPx } from "../../styles/cssDensity";
 import {
   buildBreakoutSegments,
   buildChartGeometry,
-  CHART_PANEL_GAP,
   CHART_VIEW_H,
   CHART_VIEW_W,
   classifyBreakout,
@@ -22,6 +22,7 @@ import {
   PREMARKET_END_SEC,
   resolveComparePillY,
   SPOOF_WATCH_START_SEC,
+  valueTone,
   type VolumeUnit,
 } from "./logic";
 
@@ -40,18 +41,13 @@ export function OverlayChart({
   comparePinned,
   onClearPin,
 }: OverlayChartProps) {
-  const gradPrefix = useId().replace(/:/g, "");
-  const priceAboveGradId = `${gradPrefix}-p-above`;
-  const volAboveGradId = `${gradPrefix}-v-above`;
-  const belowGradId = `${gradPrefix}-below`;
-
   const density = useDensity();
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState<{ readonly width: number; readonly height: number }>({
     width: CHART_VIEW_W,
     height: CHART_VIEW_H,
   });
-  const pillHeight = useMemo(
+  const labelHeight = useMemo(
     () => readDensityCssPx("--win-chip-h", densitySpec(density).winChipPx) + 2,
     [density],
   );
@@ -142,13 +138,7 @@ export function OverlayChart({
     const median = historicalBand
       .map((b) => `${geom.xOf(b.secOfDay).toFixed(1)},${geom.yOf(b.medianPct).toFixed(1)}`)
       .join(" ");
-    const ceiling = historicalBand
-      .map((b) => `${geom.xOf(b.secOfDay).toFixed(1)},${geom.yOf(b.maxPct).toFixed(1)}`)
-      .join(" ");
-    const floor = historicalBand
-      .map((b) => `${geom.xOf(b.secOfDay).toFixed(1)},${geom.yOf(b.minPct).toFixed(1)}`)
-      .join(" ");
-    return { outer, inner, median, ceiling, floor };
+    return { outer, inner, median };
   }, [historicalBand, geom]);
 
   const volBandPolys = useMemo(() => {
@@ -164,23 +154,8 @@ export function OverlayChart({
     const median = historicalBand
       .map((b) => `${geom.xOf(b.secOfDay).toFixed(1)},${geom.yVolOf(b.medianVol).toFixed(1)}`)
       .join(" ");
-    const ceiling = historicalBand
-      .map((b) => `${geom.xOf(b.secOfDay).toFixed(1)},${geom.yVolOf(b.maxVol).toFixed(1)}`)
-      .join(" ");
-    return { outer, inner, median, ceiling };
+    return { outer, inner, median };
   }, [historicalBand, geom]);
-
-  const volBasePoly = useMemo(() => {
-    if (!focusSeries || focusSeries.points.length < 2) return null;
-    const pts = focusSeries.points;
-    const top = pts
-      .map((p) => `${geom.xOf(p.secOfDay).toFixed(1)},${geom.yVolOf(pointVolumeValue(p, unit)).toFixed(1)}`)
-      .join(" ");
-    const firstX = geom.xOf(pts[0]!.secOfDay).toFixed(1);
-    const lastX = geom.xOf(pts[pts.length - 1]!.secOfDay).toFixed(1);
-    const botY = geom.plotBottom.toFixed(1);
-    return `${firstX},${botY} ${top} ${lastX},${botY}`;
-  }, [focusSeries, geom, unit]);
 
   const comparePaths = useMemo(() => {
     if (!compareSeries || compareSeries.points.length === 0) return null;
@@ -222,26 +197,25 @@ export function OverlayChart({
     ? classifyBreakout(pointVolumeValue(lastFocusPt, unit), lastBand, (bp) => bp.minVol, (bp) => bp.maxVol)
     : "solo";
 
-  const pillHalf = pillHeight / 2;
-  const pillMargin = pillHalf + 1;
-  const pillTextY = pillHeight * 0.2;
-  const focusPricePillY = lastFocusPt
-    ? Math.max(geom.plotTop + pillMargin, Math.min(geom.priceBottom - pillMargin, geom.yOf(lastFocusPt.expectedReturnPct)))
+  const labelHalf = labelHeight / 2;
+  const labelMargin = labelHalf + 1;
+  const labelTextY = labelHeight * 0.2;
+  const focusPriceLabelY = lastFocusPt
+    ? Math.max(geom.plotTop + labelMargin, Math.min(geom.priceBottom - labelMargin, geom.yOf(lastFocusPt.expectedReturnPct)))
     : null;
-  const focusVolPillY = lastFocusPt
-    ? Math.max(geom.volTop + pillMargin, Math.min(geom.plotBottom - pillMargin, geom.yVolOf(pointVolumeValue(lastFocusPt, unit))))
+  const focusVolLabelY = lastFocusPt
+    ? Math.max(geom.volTop + labelMargin, Math.min(geom.plotBottom - labelMargin, geom.yVolOf(pointVolumeValue(lastFocusPt, unit))))
     : null;
 
-  const comparePricePillY = comparePaths
-    ? resolveComparePillY(comparePaths.lastPriceY, focusPricePillY, geom.plotTop + pillMargin, geom.priceBottom - pillMargin, pillHeight + 2)
+  const comparePriceLabelY = comparePaths
+    ? resolveComparePillY(comparePaths.lastPriceY, focusPriceLabelY, geom.plotTop + labelMargin, geom.priceBottom - labelMargin, labelHeight + 2)
     : null;
-  const compareVolPillY = comparePaths
-    ? resolveComparePillY(comparePaths.lastVolY, focusVolPillY, geom.volTop + pillMargin, geom.plotBottom - pillMargin, pillHeight + 2)
+  const compareVolLabelY = comparePaths
+    ? resolveComparePillY(comparePaths.lastVolY, focusVolLabelY, geom.volTop + labelMargin, geom.plotBottom - labelMargin, labelHeight + 2)
     : null;
 
   const spoofX = geom.xOf(SPOOF_WATCH_START_SEC);
   const spoofW = Math.max(0, geom.xOf(PREMARKET_END_SEC) - spoofX);
-  const dividerY = geom.priceBottom + CHART_PANEL_GAP / 2;
   const bandDimmed = comparePaths !== null;
 
   return (
@@ -285,34 +259,12 @@ export function OverlayChart({
             role="img"
             aria-label="장전 예상체결가 및 예상체결량 과거 범위 대비 차트"
           >
-            <defs>
-              <linearGradient id={priceAboveGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" className="pm-stop-price-above-top" />
-                <stop offset="100%" className="pm-stop-price-above-bot" />
-              </linearGradient>
-              <linearGradient id={volAboveGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" className="pm-stop-vol-above-top" />
-                <stop offset="100%" className="pm-stop-vol-above-bot" />
-              </linearGradient>
-              <linearGradient id={belowGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" className="pm-stop-below-top" />
-                <stop offset="100%" className="pm-stop-below-bot" />
-              </linearGradient>
-            </defs>
-
             <rect
               className="pm-spoof-zone"
               x={spoofX}
               y={geom.plotTop}
               width={spoofW}
               height={geom.plotBottom - geom.plotTop}
-            />
-            <line
-              className="pm-spoof-border"
-              x1={spoofX}
-              y1={geom.plotTop}
-              x2={spoofX}
-              y2={geom.plotBottom}
             />
 
             {geom.yTicks.map((tick) => {
@@ -333,7 +285,7 @@ export function OverlayChart({
                     y={y + 3.5}
                     textAnchor="end"
                   >
-                    {`${tick > 0 ? "+" : ""}${tick.toFixed(1)}%`}
+                    {`${tick > 0 ? "+" : ""}${tick.toFixed(1)}%`.replace("-", MINUS)}
                   </text>
                 </g>
               );
@@ -344,26 +296,11 @@ export function OverlayChart({
                 <polygon className="pm-band-outer" points={priceBandPolys.outer} />
                 <polygon className="pm-band-inner" points={priceBandPolys.inner} />
                 <polyline className="pm-band-median" points={priceBandPolys.median} />
-                <polyline className="pm-band-max" points={priceBandPolys.ceiling} />
-                <polyline className="pm-band-min" points={priceBandPolys.floor} />
               </g>
             )}
 
             {focusSeries && priceSegments.length > 0 && (
               <g data-testid="premarket-price-series" data-date={focusSeries.date}>
-                {priceSegments.map((seg) =>
-                  seg.excessPoly !== null ? (
-                    <polygon
-                      key={`px-${seg.key}`}
-                      className="pm-excess-fill"
-                      data-testid={seg.state === "above" ? "premarket-price-breakout" : "premarket-price-below"}
-                      data-kind="price"
-                      data-state={seg.state}
-                      points={seg.excessPoly}
-                      fill={`url(#${seg.state === "above" ? priceAboveGradId : belowGradId})`}
-                    />
-                  ) : null,
-                )}
                 {priceSegments.map((seg) => (
                   <line
                     key={`ps-${seg.key}`}
@@ -379,7 +316,7 @@ export function OverlayChart({
               </g>
             )}
 
-            {comparePaths !== null && comparePricePillY !== null && (
+            {comparePaths !== null && comparePriceLabelY !== null && (
               <g data-testid="premarket-compare-price-series" data-date={comparePaths.date}>
                 {comparePaths.priceLine !== null && (
                   <polyline className="pm-cmp-line" points={comparePaths.priceLine} />
@@ -390,16 +327,15 @@ export function OverlayChart({
                   cy={comparePaths.lastPriceY}
                   r={3.8}
                 />
-                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${comparePricePillY.toFixed(1)})`}>
-                  <rect className="pm-cmp-pill-bg" x={0} y={-pillHalf} width={52} height={pillHeight} rx={pillHalf} />
-                  <text className="pm-cmp-pill-text" x={26} y={pillTextY} textAnchor="middle">
+                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${comparePriceLabelY.toFixed(1)})`}>
+                  <text className="pm-cmp-label" x={0} y={labelTextY}>
                     {formatSignedPct(comparePaths.lastPt.expectedReturnPct, 1)}
                   </text>
                 </g>
               </g>
             )}
 
-            {focusSeries && lastFocusPt && focusPricePillY !== null && (
+            {focusSeries && lastFocusPt && focusPriceLabelY !== null && (
               <g>
                 {isFocusLive && (
                   <line
@@ -408,16 +344,6 @@ export function OverlayChart({
                     y1={geom.plotTop}
                     x2={geom.xOf(lastFocusPt.secOfDay)}
                     y2={geom.plotBottom}
-                  />
-                )}
-                {(isFocusLive || priceEndState === "above") && (
-                  <circle
-                    className="pm-end-pulse"
-                    data-kind="price"
-                    data-state={priceEndState}
-                    cx={geom.xOf(lastFocusPt.secOfDay)}
-                    cy={geom.yOf(lastFocusPt.expectedReturnPct)}
-                    r={9}
                   />
                 )}
                 <circle
@@ -429,37 +355,14 @@ export function OverlayChart({
                   cy={geom.yOf(lastFocusPt.expectedReturnPct)}
                   r={4.2}
                 />
-                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${focusPricePillY.toFixed(1)})`}>
-                  <rect
-                    className="pm-end-pill-bg"
-                    data-kind="price"
-                    data-state={priceEndState}
-                    x={0}
-                    y={-pillHalf}
-                    width={52}
-                    height={pillHeight}
-                    rx={pillHalf}
-                  />
-                  <text
-                    className="pm-end-pill-text"
-                    data-state={priceEndState}
-                    x={26}
-                    y={pillTextY}
-                    textAnchor="middle"
-                  >
+                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${focusPriceLabelY.toFixed(1)})`}>
+                  <text className="pm-end-label" data-kind="price" data-tone={valueTone(lastFocusPt.expectedReturnPct)} x={0} y={labelTextY}>
                     {formatSignedPct(lastFocusPt.expectedReturnPct, 1)}
                   </text>
                 </g>
               </g>
             )}
 
-            <line
-              className="pm-panel-sep"
-              x1={geom.plotLeft}
-              y1={dividerY}
-              x2={geom.plotRight}
-              y2={dividerY}
-            />
             <text className="pm-panel-tag" x={geom.plotLeft + 4} y={geom.plotTop + 11}>
               예상가
             </text>
@@ -486,7 +389,6 @@ export function OverlayChart({
                 <polygon className="pm-band-outer" points={volBandPolys.outer} />
                 <polygon className="pm-band-inner" points={volBandPolys.inner} />
                 <polyline className="pm-band-median" points={volBandPolys.median} />
-                <polyline className="pm-band-max" points={volBandPolys.ceiling} />
               </g>
             )}
 
@@ -505,20 +407,6 @@ export function OverlayChart({
 
             {focusSeries && volSegments.length > 0 && (
               <g data-testid="premarket-vol-series" data-date={focusSeries.date}>
-                {volBasePoly !== null && <polygon className="pm-vol-base-fill" points={volBasePoly} />}
-                {volSegments.map((seg) =>
-                  seg.excessPoly !== null ? (
-                    <polygon
-                      key={`vx-${seg.key}`}
-                      className="pm-excess-fill"
-                      data-testid={seg.state === "above" ? "premarket-vol-breakout" : "premarket-vol-below"}
-                      data-kind="vol"
-                      data-state={seg.state}
-                      points={seg.excessPoly}
-                      fill={`url(#${seg.state === "above" ? volAboveGradId : belowGradId})`}
-                    />
-                  ) : null,
-                )}
                 {volSegments.map((seg) => (
                   <line
                     key={`vs-${seg.key}`}
@@ -534,7 +422,7 @@ export function OverlayChart({
               </g>
             )}
 
-            {comparePaths !== null && compareVolPillY !== null && (
+            {comparePaths !== null && compareVolLabelY !== null && (
               <g data-testid="premarket-compare-vol-series" data-date={comparePaths.date}>
                 {comparePaths.volArea !== null && (
                   <polygon className="pm-cmp-area" points={comparePaths.volArea} />
@@ -548,27 +436,16 @@ export function OverlayChart({
                   cy={comparePaths.lastVolY}
                   r={3.6}
                 />
-                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${compareVolPillY.toFixed(1)})`}>
-                  <rect className="pm-cmp-pill-bg" x={0} y={-pillHalf} width={52} height={pillHeight} rx={pillHalf} />
-                  <text className="pm-cmp-pill-text" x={26} y={pillTextY} textAnchor="middle">
+                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${compareVolLabelY.toFixed(1)})`}>
+                  <text className="pm-cmp-label" x={0} y={labelTextY}>
                     {formatVolumeValue(pointVolumeValue(comparePaths.lastPt, unit), unit, unit === "qty")}
                   </text>
                 </g>
               </g>
             )}
 
-            {focusSeries && lastFocusPt && focusVolPillY !== null && (
+            {focusSeries && lastFocusPt && focusVolLabelY !== null && (
               <g>
-                {(isFocusLive || volEndState === "above") && (
-                  <circle
-                    className="pm-end-pulse"
-                    data-kind="vol"
-                    data-state={volEndState}
-                    cx={geom.xOf(lastFocusPt.secOfDay)}
-                    cy={geom.yVolOf(pointVolumeValue(lastFocusPt, unit))}
-                    r={8.5}
-                  />
-                )}
                 <circle
                   className="pm-focus-dot"
                   data-kind="vol"
@@ -577,24 +454,8 @@ export function OverlayChart({
                   cy={geom.yVolOf(pointVolumeValue(lastFocusPt, unit))}
                   r={4}
                 />
-                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${focusVolPillY.toFixed(1)})`}>
-                  <rect
-                    className="pm-end-pill-bg"
-                    data-kind="vol"
-                    data-state={volEndState}
-                    x={0}
-                    y={-pillHalf}
-                    width={52}
-                    height={pillHeight}
-                    rx={pillHalf}
-                  />
-                  <text
-                    className="pm-end-pill-text"
-                    data-state={volEndState}
-                    x={26}
-                    y={pillTextY}
-                    textAnchor="middle"
-                  >
+                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${focusVolLabelY.toFixed(1)})`}>
+                  <text className="pm-end-label" data-kind="vol" x={0} y={labelTextY}>
                     {formatVolumeValue(pointVolumeValue(lastFocusPt, unit), unit, unit === "qty")}
                   </text>
                 </g>

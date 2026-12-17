@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
-import { indicatorCssColor, shownColor } from "../../chart/indicators/kinds";
+import { indicatorCssColor } from "../../chart/indicators/kinds";
 import type { IndicatorConfig } from "../../chart/settings";
 import { readChartBackgroundHex } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
@@ -10,7 +10,7 @@ import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import type { ChartRightPanelDetail } from "../../stores/selection";
 import { Errors } from "../../ui/DialogParts";
 import { addDefaultIndicator, toggleMaPeriod } from "../indicator-command/maActions";
-import { QUICK_MA_PERIODS } from "../indicator-command/model";
+import { MaPeriodButtons } from "../indicator-command/MaPeriodButtons";
 import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { IndicatorEditorActions, useIndicatorEditor } from "./IndicatorEditor";
@@ -67,25 +67,7 @@ export function MaLinesEditor({ cellId, focusDetail, onEmpty }: {
 
   return (
     <div ref={rootRef} className="ma-ed" onKeyDown={onKeyDown}>
-      <span role="group" aria-label="이동평균 기간" className="ia-ma-chips">
-        {QUICK_MA_PERIODS.map((period) => {
-          const line = maLines.find((item) => item.spec.kind === "ma" && item.spec.period === period);
-          return (
-            <button
-              key={period}
-              type="button"
-              className="ui-chip ia-ma-chip"
-              data-size="xs"
-              aria-pressed={line !== undefined}
-              aria-label={`이동평균 ${period}`}
-              style={line ? { background: indicatorCssColor(shownColor(line.spec, line.style.colors), chartBg) } : undefined}
-              onClick={() => toggleMaPeriod(cellId, period)}
-            >
-              {period}
-            </button>
-          );
-        })}
-      </span>
+      <MaPeriodButtons lines={maLines} chartBg={chartBg} onToggle={(period) => toggleMaPeriod(cellId, period)} />
       {maLines.map((line) => (
         <MaLineRow
           key={`${cellId}:${line.id}`}
@@ -159,7 +141,7 @@ function MaLineRow({ cellId, line, chartBg, active, styleOpen, syncNonce, onTogg
           label="계산 방식"
           mode="pressed"
           size="xs"
-          variant="boxed"
+          variant="plain"
           options={MA_METHODS}
           value={methodValue}
           onChange={(method) => editor.change({

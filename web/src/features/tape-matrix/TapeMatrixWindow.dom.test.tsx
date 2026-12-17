@@ -195,7 +195,8 @@ describe("배열과 빈 칸", () => {
     renderWindow();
     expect(allCells()).toHaveLength(4);
     expect(allCells().every((el) => el.dataset.state === "empty")).toBe(true);
-    expect(cellEl(2).textContent).toContain("3번 빈 호가창");
+    expect(cellEl(2).textContent).toBe("3번 칸에 종목 넣기");
+    expect(cellEl(2).getAttribute("title")).toBe("끌어다 놓거나 눌러서 검색");
     expect(screen.getByTestId("tape-array-btn").textContent).toContain("2 × 2");
     expect(feedCalls).toHaveLength(0);
   });
@@ -267,7 +268,7 @@ describe("배열과 빈 칸", () => {
     }
     expect(within(toolbar).queryAllByText(/\+ 종목|카드 편집|관심그룹|맞춤|5단|10단/)).toHaveLength(0);
     expect(document.querySelectorAll('[data-testid="tape-add-btn"], [data-testid="tape-edit-btn"], [data-testid="tape-group-btn"], [data-testid="tape-ghost-card"]')).toHaveLength(0);
-    expect(within(toolbar).getAllByRole("button").map((b) => b.getAttribute("data-testid"))).toEqual(["tape-array-btn", "tape-settings-btn", "tape-clear-all-btn"]);
+    expect(within(toolbar).getAllByRole("button").map((b) => b.getAttribute("data-testid"))).toEqual(["tape-array-btn", "tape-clear-all-btn", "tape-settings-btn"]);
   });
 
   it("표시 설정은 등락률·잔량 막대·총잔량·VI·빈 호가 건너뛰기만 담고 단수·열 수·전체 비우기는 없다", async () => {
@@ -275,7 +276,9 @@ describe("배열과 빈 칸", () => {
     renderWindow();
     fireEvent.click(screen.getByTestId("tape-settings-btn"));
     const pop = await screen.findByTestId("tape-settings-popover");
-    expect(within(pop).getAllByRole("checkbox").map((box) => box.parentElement?.textContent)).toEqual([
+    expect(within(pop).queryAllByRole("checkbox")).toHaveLength(0);
+    expect(within(pop).getAllByRole("switch")).toHaveLength(5);
+    expect([...pop.querySelectorAll(".pop-row-label")].map((label) => label.textContent)).toEqual([
       "호가별 등락률",
       "잔량 막대",
       "총잔량 비율 바",
@@ -283,7 +286,9 @@ describe("배열과 빈 칸", () => {
       "빈 호가 건너뛰기",
     ]);
     expect(within(pop).queryByText(/단수|열 수|비우기/)).toBeNull();
-    fireEvent.click(within(pop).getByRole("checkbox", { name: "잔량 막대" }));
+    const barsSwitch = within(pop).getByRole("switch", { name: "잔량 막대" });
+    expect(barsSwitch.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(barsSwitch);
     const win = useLayoutStore.getState().layout.windows.find((w) => w.id === winId);
     expect(win?.kind === "tape_matrix" ? win.show?.bars : undefined).toBe(false);
   });

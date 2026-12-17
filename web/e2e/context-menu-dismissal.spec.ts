@@ -1,17 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Drawing } from "../src/api/generated/Drawing";
 import { cell, expect, test } from "./harness";
-
-async function tokenColor(page: Page, token: string): Promise<string> {
-  return page.evaluate((name) => {
-    const probe = document.createElement("div");
-    probe.style.backgroundColor = `var(${name})`;
-    document.body.append(probe);
-    const color = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return color;
-  }, token);
-}
+import { tokenColor } from "./window-probes";
 
 async function expectOverlayMenu(page: Page, menu: Locator): Promise<void> {
   const overlay = await tokenColor(page, "--overlay");

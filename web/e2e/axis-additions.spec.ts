@@ -71,7 +71,7 @@ async function assertDrawing(page: Page, errors: string[]) {
 test.use({ clockStart: "20261109100030" });
 
 for (const [label, name, lines, period] of [
-  ["이동평균", "이동평균 단순 20", 1, "D"],
+  ["이동평균", "이동평균 20", 1, "D"],
   ["볼린저 밴드", "볼린저 밴드 20 2", 3, "D"],
   ["일목균형표", "일목균형표 9 26 52 26", 6, "D"],
   ["거래량", "거래량", 2, "D"],
@@ -169,7 +169,7 @@ test.describe("실시간 지표 추가", () => {
       }
     })();
     try {
-      await addIndicator(page, "이동평균", "이동평균 단순 20");
+      await addIndicator(page, "이동평균", "이동평균 20");
       await expect.poll(() => plotted(page)).toBe(before + 1);
       await assertDrawing(page, errors);
     } finally {

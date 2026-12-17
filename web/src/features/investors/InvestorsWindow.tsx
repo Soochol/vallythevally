@@ -40,6 +40,8 @@ import { type HistoryEndReason, useInvestorDays } from "./useInvestorDays";
 import "./investors.css";
 import { linkUserText } from "../status/linkText";
 import { ColHead } from "../ui/ColHead";
+import { Segmented } from "../ui/Segmented";
+import { WindowToolbar } from "../ui/WindowRows";
 
 const SCROLL_LOAD_THRESHOLD_PX = 24;
 
@@ -112,32 +114,30 @@ const SummaryBar = memo(function SummaryBar({
         return (
           <div
             key={actor.key}
-            className="inv-summary-item"
+            className="inv-summary-item win-card"
             data-summary-actor={actor.key}
             data-summary-total={actor.total}
             title={`${actor.label} ${summary.actualDays}일 누적 ${formatted}${suffix}${streakLabel ? ` · ${streakLabel}` : ""}`}
           >
             <div className="inv-summary-top">
-              <span className="inv-summary-meta">
-                <span className="inv-summary-label">
-                  {actor.label} {summary.requestedDays}일
-                </span>
-                {actor.streak !== null && (
-                  <span
-                    className={`inv-summary-streak ${actor.streak.direction === "buy" ? "inv-tone-up" : "inv-tone-down"}`}
-                    data-testid={`investors-streak-${actor.key}`}
-                    data-streak-days={actor.streak.days}
-                    data-streak-dir={actor.streak.direction}
-                  >
-                    {streakLabel}
-                  </span>
-                )}
-              </span>
+              <span className="inv-summary-label">{actor.label}</span>
               <span className={`inv-summary-val ${TONE_CLASS[tone]}`}>
                 {formatted}
                 {suffix}
               </span>
             </div>
+            {actor.streak !== null ? (
+              <span
+                className="inv-summary-note"
+                data-testid={`investors-streak-${actor.key}`}
+                data-streak-days={actor.streak.days}
+                data-streak-dir={actor.streak.direction}
+              >
+                {streakLabel}
+              </span>
+            ) : (
+              <span className="inv-summary-note">{summary.requestedDays}일 합계</span>
+            )}
             <div className="inv-bar-track" aria-hidden="true">
               <span className="inv-bar-zero" />
               {tone !== "flat" && (
@@ -176,7 +176,7 @@ const InvestorsTable = memo(function InvestorsTable({
   const resolved = resolvePreset(preset, windowed.width, unit);
   const columns = useMemo(() => columnsForPreset(resolved), [resolved]);
   const minWidth = useMemo(() => presetMinWidth(resolved, unit), [resolved, unit]);
-  const gridTemplate = useMemo(() => gridTemplateFor(columns, unit), [columns, unit]);
+  const gridTemplate = useMemo(() => gridTemplateFor(columns, unit, resolved === "summary-narrow"), [columns, unit, resolved]);
   const streaks = useMemo(() => computeAllLeadingStreaks(rows), [rows]);
 
   const handleScroll = useCallback(() => {
@@ -221,7 +221,6 @@ const InvestorsTable = memo(function InvestorsTable({
               key={col.key}
               role="columnheader"
               data-col={col.key}
-              data-group-edge={col.groupStart ? "" : undefined}
               className={`inv-cell ${col.kind === "date" ? "inv-cell-day" : "inv-cell-num"}`}
             >
               {col.label}
@@ -303,7 +302,7 @@ const InvestorsTable = memo(function InvestorsTable({
                       role="cell"
                       data-col={col.key}
                       data-streak={inStreak ? streak.direction : undefined}
-                      className={`inv-cell inv-cell-num ${TONE_CLASS[tone]}${col.groupStart ? " inv-cell-group" : ""}${streakClass}`}
+                      className={`inv-cell inv-cell-num ${TONE_CLASS[tone]}${streakClass}`}
                     >
                       {formatInvestorValue(val, unit)}
                     </span>
@@ -346,55 +345,35 @@ function InvestorsStockBody({
   const effectiveUnit = data.effectiveViewUnit;
 
   const controls = (
-    <div className="inv-controls">
-      <div className="inv-seg" role="group" aria-label="단위">
-        {UNITS.map((option) => {
+    <>
+      <Segmented<InvestorViewUnit>
+        label="단위"
+        variant="plain"
+        size="xs"
+        options={UNITS.map((option) => {
           const disabled = data.amountUnsupported && option.value !== "shares";
-          return (
-            <button
-              key={option.value}
-              type="button"
-              className="inv-seg-btn"
-              aria-pressed={effectiveUnit === option.value}
-              data-investor-unit={option.value}
-              disabled={disabled}
-              title={disabled ? "현재 시세 공급원은 수량(주) 단위만 지원합니다" : undefined}
-              onClick={() => onUpdateView({ unit: option.value })}
-            >
-              {option.label}
-            </button>
-          );
+          return { value: option.value, label: option.label, disabled, title: disabled ? "현재 시세 공급원은 수량(주) 단위만 지원합니다" : undefined };
         })}
-      </div>
-      <div className="inv-seg" role="group" aria-label="열 구성">
-        {PRESETS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            className="inv-seg-btn"
-            aria-pressed={view.preset === option.value}
-            data-investor-preset={option.value}
-            onClick={() => onUpdateView({ preset: option.value })}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-      <div className="inv-seg" role="group" aria-label="누적 기간">
-        {PERIODS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            className="inv-seg-btn"
-            aria-pressed={view.period === option.value}
-            data-investor-period={option.value}
-            onClick={() => onUpdateView({ period: option.value })}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
+        value={effectiveUnit}
+        onChange={(unit) => onUpdateView({ unit })}
+      />
+      <Segmented<InvestorPreset>
+        label="열 구성"
+        variant="plain"
+        size="xs"
+        options={PRESETS}
+        value={view.preset}
+        onChange={(preset) => onUpdateView({ preset })}
+      />
+      <Segmented<InvestorPeriod>
+        label="누적 기간"
+        variant="plain"
+        size="xs"
+        options={PERIODS}
+        value={view.period}
+        onChange={(period) => onUpdateView({ period })}
+      />
+    </>
   );
 
   let body: React.ReactNode;
@@ -460,9 +439,11 @@ function InvestorsStockBody({
       data-preset={view.preset}
       data-period={view.period}
     >
-      <div className="mw-head inv-head">
-        <MarketSymbolName windowId={id} code={code} />
-        {controls}
+      <div className="inv-head">
+        <WindowToolbar className="inv-head-name">
+          <MarketSymbolName windowId={id} code={code} />
+        </WindowToolbar>
+        <WindowToolbar className="inv-head-controls">{controls}</WindowToolbar>
       </div>
       {body}
     </div>
@@ -484,7 +465,7 @@ export function InvestorsWindow({ id }: { id: WindowId }) {
         data-preset={view.preset}
         data-period={view.period}
       >
-        <div className="mw-head inv-head">
+        <WindowToolbar>
           <InlineSymbolInput
             windowId={id}
             code={code}
@@ -493,7 +474,7 @@ export function InvestorsWindow({ id }: { id: WindowId }) {
             className="mw-head-name"
             testId="market-symbol-name"
           />
-        </div>
+        </WindowToolbar>
         {code === null ? (
           <UnlinkedEmptyState id={id} />
         ) : (

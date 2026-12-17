@@ -70,7 +70,7 @@ const shown = (locator: Locator) => locator.evaluateAll((els) => els.filter((el)
 
 const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
   const cut: string[] = [];
-  for (const el of rootEl.querySelectorAll<HTMLElement>(".mw-qty-value, .mw-px-num, .mw-head-name, .mw-head-price, .mw-footer-side b, .tr-time, .tr-price, .tr-qty, .pg-net b, .pg-date, .pg-time, .pg-change em")) {
+  for (const el of rootEl.querySelectorAll<HTMLElement>(".mw-qty-value, .mw-px-num, .mw-head-name, .mw-head-price, .mw-footer-side b, .tr-time, .tr-price, .tr-qty, .pg-summary .win-figure-value, .pg-date, .pg-time, .pg-change em")) {
     if (el.getClientRects().length === 0 || !el.textContent) continue;
     const box = el.getBoundingClientRect();
     let clip = el.parentElement;
@@ -215,7 +215,7 @@ test("체결은 좁은 폭 경계 앞뒤에서 시각을 HH:MM:SS 전체로 보�
   }
 });
 
-test("프로그램 체결은 W1에서 현재가 열을 숨기고 행 풍선말에 보인다", async ({ page, scenario }, info) => {
+test("프로그램 체결은 폭 240px보다 좁으면 현재가 열을 숨기고 행 풍선말에 보인다", async ({ page, scenario }, info) => {
   seed(scenario, SPREAD);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -224,6 +224,10 @@ test("프로그램 체결은 W1에서 현재가 열을 숨기고 행 풍선말�
   await expect(row).toBeVisible();
   await expect(program.locator(".pg-th .pg-price")).toBeVisible();
   await resize(page, "program", { w: 350 });
+  await expect.poll(() => hostSize(page, "program").then((size) => size.w)).toBe(348);
+  await expect(program.locator(".pg-th .pg-price")).toBeVisible();
+  expect(await clippedTexts(program)).toEqual([]);
+  await resize(page, "program", { w: 230 });
   await expect(program.locator(".pg-th .pg-price")).toBeHidden();
   await expect(row.locator(".pg-price")).toBeHidden();
   await expect(row).toHaveAttribute("title", /현재가 1,234,000/);
@@ -270,18 +274,20 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe("11-06");
   await expect(program.getByTestId("program-truncated")).toBeVisible();
 
-  const [nameBox, netBox, dateBox, headBox] = await Promise.all([
+  const [nameBox, netBox, dateBox, toolbarBox, summaryBox] = await Promise.all([
     program.getByTestId("market-symbol-name").boundingBox(),
-    program.locator(".pg-net").boundingBox(),
+    program.getByTestId("program-net-qty").boundingBox(),
     program.getByTestId("program-fallback-date").boundingBox(),
-    program.locator(".pg-head").boundingBox(),
+    program.locator(".pg-toolbar").boundingBox(),
+    program.locator(".pg-summary").boundingBox(),
   ]);
-  expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(netBox!.x + 0.5);
-  expect(netBox!.x + netBox!.width).toBeLessThanOrEqual(dateBox!.x + 0.5);
-  expect(dateBox!.x + dateBox!.width).toBeLessThanOrEqual(headBox!.x + headBox!.width + 0.5);
+  expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(dateBox!.x + 0.5);
+  expect(dateBox!.x + dateBox!.width).toBeLessThanOrEqual(toolbarBox!.x + toolbarBox!.width + 0.5);
+  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(netBox!.y + 0.5);
+  expect(netBox!.x + netBox!.width).toBeLessThanOrEqual(summaryBox!.x + summaryBox!.width + 0.5);
 
   const overflows = await program.evaluate((root) =>
-    [root, ...root.querySelectorAll<HTMLElement>(".pg-head, .pg-table, .pg-body, .pg-th, .pg-tr, .pg-truncated")]
+    [root, ...root.querySelectorAll<HTMLElement>(".pg-toolbar, .pg-summary, .pg-table, .pg-body, .pg-th, .pg-tr, .pg-truncated")]
       .filter((el) => el.scrollWidth > el.clientWidth + 1)
       .map((el) => `${el.className}:${el.scrollWidth}>${el.clientWidth}`),
   );

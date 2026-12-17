@@ -1,0 +1,151 @@
+import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
+import { useId } from "react";
+import { CloseIcon, SearchIcon } from "../../ui/icons";
+import { Switch } from "../ui/Switch";
+
+type PopoverHead =
+  | { readonly title: ReactNode; readonly aside?: ReactNode; readonly onClose?: () => void; readonly closeLabel?: string; readonly closeTestId?: string }
+  | { readonly search: ReactNode };
+
+interface PopoverFrameProps {
+  readonly head: PopoverHead;
+  readonly footer?: ReactNode;
+  readonly className?: string;
+  readonly children?: ReactNode;
+}
+
+export function PopoverFrame({ head, footer, className = "", children }: PopoverFrameProps) {
+  return (
+    <div className={className ? `pop-frame ${className}` : "pop-frame"}>
+      {"search" in head ? (
+        <div className="pop-frame-search">{head.search}</div>
+      ) : (
+        <div className="pop-frame-head">
+          <div className="pop-frame-title">{head.title}</div>
+          {head.aside !== undefined && <div className="pop-frame-aside">{head.aside}</div>}
+          {head.onClose !== undefined && (
+            <button type="button" className="pop-frame-close" aria-label={head.closeLabel ?? "닫기"} data-testid={head.closeTestId} onClick={head.onClose}>
+              <CloseIcon size={12} />
+            </button>
+          )}
+        </div>
+      )}
+      <div className="pop-frame-body">{children}</div>
+      {footer !== undefined && <div className="pop-frame-foot">{footer}</div>}
+    </div>
+  );
+}
+
+interface PopSearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "className"> {
+  readonly ref?: Ref<HTMLInputElement>;
+  readonly trailing?: ReactNode;
+}
+
+export function PopSearchField({ ref, trailing, ...rest }: PopSearchFieldProps) {
+  return (
+    <label className="pop-search">
+      <SearchIcon size={14} />
+      <input {...rest} ref={ref} type="text" className="pop-search-input" />
+      {trailing}
+    </label>
+  );
+}
+
+interface PopGroupProps extends Omit<HTMLAttributes<HTMLDivElement>, "children" | "role" | "aria-labelledby"> {
+  readonly label: ReactNode;
+  readonly children?: ReactNode;
+  readonly ref?: Ref<HTMLDivElement>;
+}
+
+export function PopGroup({ label, className = "", children, ...rest }: PopGroupProps) {
+  const labelId = useId();
+  return (
+    <div {...rest} role="group" aria-labelledby={labelId} className={className ? `pop-group ${className}` : "pop-group"}>
+      <div id={labelId} className="pop-group-label">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+interface PopRowProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
+  readonly label: ReactNode;
+  readonly description?: ReactNode;
+  readonly children?: ReactNode;
+}
+
+export function PopRow({ label, description, className = "", children, ...rest }: PopRowProps) {
+  return (
+    <div {...rest} className={className ? `pop-row ${className}` : "pop-row"}>
+      <div className="pop-row-text">
+        <span className="pop-row-label">{label}</span>
+        {description !== undefined && <span className="pop-row-desc">{description}</span>}
+      </div>
+      {children !== undefined && <div className="pop-row-control">{children}</div>}
+    </div>
+  );
+}
+
+interface PopSwitchRowProps {
+  readonly label: ReactNode;
+  readonly description?: ReactNode;
+  readonly checked: boolean;
+  readonly onChange: (checked: boolean) => void;
+  readonly ariaLabel?: string;
+  readonly disabled?: boolean;
+  readonly title?: string;
+  readonly testId?: string;
+  readonly beforeSwitch?: ReactNode;
+}
+
+export function PopSwitchRow({ label, description, checked, onChange, ariaLabel, disabled = false, title, testId, beforeSwitch }: PopSwitchRowProps) {
+  const switchId = useId();
+  const descriptionId = useId();
+  return (
+    <div className="pop-row" title={title}>
+      <div className="pop-row-text">
+        <label htmlFor={switchId} className="pop-row-label">{label}</label>
+        {description !== undefined && <span id={descriptionId} className="pop-row-desc">{description}</span>}
+      </div>
+      <div className="pop-row-control">
+        {beforeSwitch}
+        <Switch
+          id={switchId}
+          size="sm"
+          checked={checked}
+          disabled={disabled}
+          ariaLabel={ariaLabel}
+          ariaDescribedBy={description !== undefined ? descriptionId : undefined}
+          testId={testId}
+          onChange={onChange}
+        />
+      </div>
+    </div>
+  );
+}
+
+type PopItemRole = "menuitemradio" | "radio" | "option" | "menuitem";
+
+interface PopItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "role" | "aria-checked" | "aria-selected"> {
+  readonly selected?: boolean;
+  readonly role?: PopItemRole;
+  readonly meta?: ReactNode;
+  readonly ref?: Ref<HTMLButtonElement>;
+}
+
+export function PopItem({ selected = false, role = "menuitemradio", meta, className = "", children, ...rest }: PopItemProps) {
+  const choice = role === "menuitemradio" || role === "radio";
+  return (
+    <button
+      {...rest}
+      type="button"
+      role={role}
+      aria-checked={choice ? selected : undefined}
+      aria-selected={role === "option" ? selected : undefined}
+      data-selected={selected ? "" : undefined}
+      className={className ? `pop-item ${className}` : "pop-item"}
+    >
+      <span className="pop-item-label">{children}</span>
+      {meta !== undefined && <span className="pop-item-meta">{meta}</span>}
+    </button>
+  );
+}

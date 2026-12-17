@@ -117,7 +117,7 @@ test("색 견본은 색을 고를 선이 있을 때만 보인다", () => {
 });
 
 test("주 버튼은 무엇이 추가될지를 말하고, 편집이면 변경 적용이다", () => {
-  expect(primaryLabel(false, "ma", { kind: "ma", method: "sma", period: 20 })).toBe("이동평균 단순 20 추가");
+  expect(primaryLabel(false, "ma", { kind: "ma", method: "sma", period: 20 })).toBe("이동평균 20 추가");
   expect(primaryLabel(false, "rsi", { kind: "rsi", period: 14, signal: 9 })).toBe("RSI 14 9 추가");
   expect(primaryLabel(false, "macd", null)).toBe("MACD 추가");
   expect(primaryLabel(true, "ma", { kind: "ma", method: "sma", period: 20 })).toBe("변경 적용");

@@ -18,6 +18,8 @@
 @import "./chart-tools.css";
 @import "./landing.css";
 @import "./phone.css";
+@import "./window-rows.css";
+@import "./popover-frame.css";
 
 @custom-variant phone {
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

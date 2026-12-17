@@ -1,6 +1,5 @@
 import { memo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { formatPrice } from "../../lib/format";
 import { useStoreValue } from "../../lib/valueStore";
 import { formatShares } from "../market-window/format";
 import { OrderList, type OrderListItem } from "./OrderList";
@@ -26,25 +25,18 @@ export function OrderTotalCell({ side, groups, writable, actions, drag }: { side
   const total = sideTotal(groups, side);
   const sideGroups = [...groups.values()].filter((group) => group.side === side).sort((a, b) => b.price - a.price);
   const items: OrderListItem[] = total.count === 0
-    ? [{ kind: "heading", label: "걸려 있는 주문이 없습니다" }]
-    : [
-      { kind: "heading", label: `${SIDE_LABEL[side]} 접수 ${total.count}건` },
-      ...sideGroups.flatMap((group) => group.orders.map((order): OrderListItem => ({
-        kind: "cancelRow",
-        order,
-        label: `${formatPrice(order.price, false)}원 · ${order.openQuantity.toLocaleString("ko-KR")}`,
-        disabled: !writable,
-        onSelect: () => actions.cancelOne(order.orderNo),
-      }))),
-      { kind: "separator" },
-      {
-        kind: "action",
-        label: `${SIDE_LABEL[side]} 모두 취소`,
-        danger: true,
-        disabled: !writable,
-        onSelect: () => actions.cancelGroups(sideGroups),
-      },
-    ];
+    ? [{ kind: "note", label: "걸려 있는 주문이 없습니다" }]
+    : sideGroups.flatMap((group) => group.orders.map((order): OrderListItem => ({
+      kind: "cancelRow",
+      order,
+      disabled: !writable,
+      onSelect: () => actions.cancelOne(order.orderNo),
+    })));
+  const head = {
+    title: <><span className="od-list-side" data-side={side}>{SIDE_LABEL[side]}</span> 미체결</>,
+    aside: total.count === 0 ? undefined : `${total.count}건 · ${formatShares(total.quantity)}`,
+  };
+  const footer = total.count === 0 ? undefined : { label: `${SIDE_LABEL[side]} 모두 취소`, disabled: !writable, onSelect: () => actions.cancelGroups(sideGroups) };
   return (
     <>
       <button ref={button} type="button" className="od-total" data-testid={`order-total-${side}`} data-side={side} data-empty={total.count === 0 ? "" : undefined} data-drag-disabled={writable ? undefined : ""}
@@ -57,7 +49,7 @@ export function OrderTotalCell({ side, groups, writable, actions, drag }: { side
         onClick={() => setOpen((was) => !was)}>
         {compactQuantity(total.quantity)} ({total.count})
       </button>
-      {open && <OrderList label={`${SIDE_LABEL[side]} 접수 주문`} root={button} placement="top" drag={drag} items={items} onClose={() => setOpen(false)} />}
+      {open && <OrderList label={`${SIDE_LABEL[side]} 접수 주문`} root={button} placement="top" drag={drag} head={head} items={items} footer={footer} onClose={() => setOpen(false)} />}
     </>
   );
 }

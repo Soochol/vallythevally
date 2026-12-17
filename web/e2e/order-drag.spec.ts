@@ -294,6 +294,7 @@ test("주문 확인을 켜면 저장되어 새로 고쳐도 남고 전체 정정
   await expect(chipAt(page, "buy", 70_000)).toBeVisible();
   await dragTotal(page, 69_800);
   await expect(page.getByTestId("order-confirm-detail")).toHaveText("3건 · 15주 → 69,800원");
+  await expect(page.getByTestId("order-confirm-where")).toContainText("정정 내용");
   await confirmDialog(page).getByRole("button", { name: "취소", exact: true }).click();
   await expect(page.getByTestId("order-confirm")).toHaveCount(0);
   expect(api.writes).toHaveLength(0);

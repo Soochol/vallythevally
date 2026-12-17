@@ -6,12 +6,12 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Venue } from "../../api/generated/Venue";
 import { formatPrice } from "../../lib/format";
-import { formatQuantity, formatShares } from "../market-window/format";
+import { formatShares } from "../market-window/format";
 import type { AmendBatch } from "./amendBatch";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";
-import { accountNumberText, type CurrentAccount } from "./orderAccount";
+import type { CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend } from "../../orders/order/orderCapabilities";
 import {
   amendBuyProblem,
@@ -40,6 +40,7 @@ export interface OrderCommandContext {
   readonly code: SymbolCode;
   readonly symbolInfo: SymbolInfo | undefined;
   readonly currentAccount: CurrentAccount | null;
+  readonly accountText: string;
   readonly orderVenue: Venue;
   readonly capabilities: TradingCapabilities;
   readonly funding?: OrderFunding;
@@ -103,7 +104,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   const confirmContext = (ctx: OrderCommandContext, route: string | null) => ({
     name: ctx.symbolInfo?.name ?? ctx.code,
     code: ctx.code,
-    account: accountNumberText(ctx.currentAccount?.brokerTag ?? null, ctx.currentAccount?.tail ?? null),
+    account: ctx.accountText,
     route,
     mock: ctx.mock,
   });
@@ -144,7 +145,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         side,
         credit: funding === "credit",
         verb: "주문",
-        detail: `${formatQuantity(quantity)} · ${formatPrice(price, false)}원`,
+        detail: `${formatShares(quantity)} · ${formatPrice(price, false)}원`,
         amount: price * quantity,
         count: 1,
         highValue,

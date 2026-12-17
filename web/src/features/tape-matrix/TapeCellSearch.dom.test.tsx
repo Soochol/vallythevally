@@ -192,7 +192,7 @@ describe("칸 종목검색", () => {
   it("명령을 찾을 수 없으므로 명령 안내를 보이지 않는다", async () => {
     seed({ cols: 2, rows: 1, cells: [] });
     renderWithProviders(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: /1번 빈 호가창/ }));
+    fireEvent.click(screen.getByRole("button", { name: /1번 칸에 종목 넣기/ }));
     await searchFor("없는종목");
     expect(await screen.findByText("종목 이름·코드·초성을 입력하세요.")).toBeTruthy();
     expect(screen.queryByText(/명령/)).toBeNull();

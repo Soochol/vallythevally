@@ -13,7 +13,6 @@ import {
   eventsUntil,
   formatBrokerShare,
   isBigTrade,
-  isBottomRowCard,
   isForeignBroker,
   listOrder,
   topBrokers,
@@ -109,14 +108,8 @@ describe("거래원 카드 자료", () => {
     expect(result.rest).toEqual({ count: 4, net: -150, buyers: 1, sellers: 1, absTotal: 250 });
   });
 
-  it("카드 그리드는 5열 2행 고정이고 아랫줄 카드만 시간축을 단다", () => {
+  it("카드 그리드는 5열 고정이다", () => {
     expect(BOARD_COLUMNS).toBe(5);
-
-    const bottom10 = Array.from({ length: 10 }, (_, i) => isBottomRowCard(i, 10));
-    expect(bottom10).toEqual([false, false, false, false, false, true, true, true, true, true]);
-    const bottom4 = Array.from({ length: 4 }, (_, i) => isBottomRowCard(i, 4));
-    expect(bottom4).toEqual([true, true, true, true]);
-    expect(isBottomRowCard(0, 0)).toBe(false);
   });
 
   it("정각 눈금과 시간축 라벨과 비중 문자열을 계산한다", () => {

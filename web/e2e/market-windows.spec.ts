@@ -94,12 +94,14 @@ const rowMetrics = (rows: Locator, text: string) => rows.evaluateAll((elements, 
 
 async function expectRows(rows: Locator, text: string, expectedHeight: number) {
   await expect(rows.first()).toBeVisible();
-  const metrics = await rowMetrics(rows, text);
-  expect(metrics.length).toBeGreaterThan(0);
-  for (const metric of metrics) {
-    expect(metric.height, JSON.stringify(metric)).toBe(expectedHeight);
-    expect(metric.fontSize, JSON.stringify(metric)).toBeGreaterThanOrEqual(12);
-  }
+  await expect(async () => {
+    const metrics = await rowMetrics(rows, text);
+    expect(metrics.length).toBeGreaterThan(0);
+    for (const metric of metrics) {
+      expect(metric.height, JSON.stringify(metric)).toBe(expectedHeight);
+      expect(metric.fontSize, JSON.stringify(metric)).toBeGreaterThanOrEqual(12);
+    }
+  }).toPass({ timeout: 5_000 });
 }
 
 test("네 시세 창 모두 창 안에 종목 이름을 보이고 기본 촘촘 밀도에서 자료 줄은 규격 높이에 12px 이상 글자다", async ({ page, scenario }) => {
@@ -130,8 +132,8 @@ test("네 시세 창 모두 창 안에 종목 이름을 보이고 기본 촘촘 
   await expect(brokers.getByTestId("broker-card")).toHaveCount(2);
   await brokers.getByRole("group", { name: "보기" }).getByRole("button", { name: "거래원" }).click();
   await expect(brokers.getByTestId("broker-row")).toHaveCount(2);
-  await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-name']", 21);
-  await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-cumulative']", 21);
+  await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-name']", 26);
+  await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-cumulative']", 26);
 });
 
 test("프로그램 체결 표의 숫자 열 머리와 값은 오른쪽 끝이 같고 현재가는 전일 대비 색이다", async ({ page, scenario }) => {
@@ -309,7 +311,7 @@ test("연동 차트를 끔으로 바꾼 뒤 프로그램 체결 창을 열고 �
   await start(page);
 
   await canvasWindow(page, "cell-0").locator(".link-dot").click();
-  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^끔/ }).click();
+  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: "연동 끄기" }).click();
   await addWindow(page, "program");
 
   const program = page.getByTestId("program-window");
@@ -361,7 +363,7 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 });
 
-test("시세·관심종목·스크리너 창의 안쪽 머리는 28px, 열 머리는 22px이다", async ({ page, scenario }) => {
+test("시세 창의 도구 줄은 32px, 관심종목·스크리너 창의 안쪽 머리는 28px, 열 머리는 22px이다", async ({ page, scenario }) => {
   layoutWith(scenario, [
     { id: "book", link: null, kind: "book" },
     { id: "trades", link: null, kind: "trades" },
@@ -387,7 +389,7 @@ test("시세·관심종목·스크리너 창의 안쪽 머리는 28px, 열 머�
   expect(await heightOf(page.locator('aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child').first())).toBe(28);
 
   const headMetrics = async (win: Locator) => {
-    const head = win.locator(".mw-head");
+    const head = win.locator(".win-toolbar");
     const name = win.getByTestId("market-symbol-name");
     await expect(head).toBeVisible();
     await expect(name).toBeVisible();
@@ -401,8 +403,8 @@ test("시세·관심종목·스크리너 창의 안쪽 머리는 28px, 열 머�
   await openBook(page);
   await canvasWindow(page, "book").evaluate((el) => { el.style.width = "400px"; });
   const bookMetrics = await headMetrics(page.getByTestId("book-window"));
-  expect(bookMetrics.height).toBe(28);
-  expect(await heightOf(page.getByTestId("book-window").locator(".mw-lhead"))).toBe(24);
+  expect(bookMetrics.height).toBe(32);
+  expect(await heightOf(page.getByTestId("book-window").locator(".mw-lhead"))).toBe(22);
 
   await activateWindow(page, "체결");
   await canvasWindow(page, "trades").evaluate((el) => { el.style.width = "400px"; });
@@ -417,7 +419,7 @@ test("시세·관심종목·스크리너 창의 안쪽 머리는 28px, 열 머�
   expect(await heightOf(page.getByTestId("program-window").locator(".pg-th"))).toBe(22);
 
   await activateWindow(page, "거래원 입체분석");
-  expect(await heightOf(page.getByTestId("brokers-window").locator(".mw-head"))).toBe(28);
+  expect(await heightOf(page.getByTestId("brokers-window").locator(".win-toolbar"))).toBe(32);
 });
 
 test("키움 재연결 중에도 체결 창 줄은 지워지지 않고 바닥 상태 자리에 안내를 보인다", async ({ page, scenario }) => {

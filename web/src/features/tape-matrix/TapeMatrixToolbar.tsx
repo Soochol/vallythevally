@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { type TapeGrid, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
-import { CogIcon } from "../../ui/icons";
+import { ChevronIcon, CogIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
+import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { TapeArrayPicker } from "./TapeArrayPicker";
 import type { TapeBodySize, TapeGridMetrics } from "./tapeGridLayout";
 
@@ -46,23 +48,41 @@ export function TapeMatrixToolbar({
   const toggle = (which: Exclude<Open, null>) => setOpen((was) => (was === which ? null : which));
 
   return (
-    <div className="tm-head" data-testid="tape-matrix-toolbar">
-      <button
+    <WindowToolbar
+      buttons
+      data-testid="tape-matrix-toolbar"
+      trailing={
+        <>
+          <TextButton data-testid="tape-clear-all-btn" disabled={filledCells === 0} onClick={onClearAll}>
+            모두 비우기
+          </TextButton>
+          <button
+            ref={gearRef}
+            type="button"
+            className="icon-btn"
+            data-testid="tape-settings-btn"
+            title="표시 설정"
+            aria-label="표시 설정"
+            aria-expanded={open === "settings"}
+            onClick={() => toggle("settings")}
+          >
+            <CogIcon size={14} />
+          </button>
+        </>
+      }
+    >
+      <TextButton
         ref={arrayRef}
-        type="button"
-        className="tm-tb-btn"
         data-testid="tape-array-btn"
         aria-haspopup="dialog"
-        aria-expanded={open === "array"}
+        expanded={open === "array"}
         aria-label={`배열 ${grid.cols}열 ${grid.rows}행`}
         onClick={() => toggle("array")}
       >
-        <span className="tm-array-glyph" aria-hidden="true">
-          {Array.from({ length: 6 }, (_, at) => <i key={at} />)}
-        </span>
-        <span>{grid.cols} × {grid.rows}</span>
-        <span aria-hidden="true">▾</span>
-      </button>
+        <span>배열</span>
+        <b>{grid.cols} × {grid.rows}</b>
+        <ChevronIcon size={12} />
+      </TextButton>
       {open === "array" && (
         <TapeArrayPicker
           grid={grid}
@@ -78,23 +98,10 @@ export function TapeMatrixToolbar({
         />
       )}
       {hiddenSymbols > 0 && (
-        <button type="button" className="tm-tb-btn" data-testid="tape-hidden-btn" onClick={onRevealHidden}>
+        <TextButton data-testid="tape-hidden-btn" onClick={onRevealHidden}>
           가려진 {hiddenSymbols}종목
-        </button>
+        </TextButton>
       )}
-      <span className="tm-spacer" />
-      <button
-        ref={gearRef}
-        type="button"
-        className="tm-tb-icon"
-        data-testid="tape-settings-btn"
-        title="표시 설정"
-        aria-label="표시 설정"
-        aria-expanded={open === "settings"}
-        onClick={() => toggle("settings")}
-      >
-        <CogIcon size={14} />
-      </button>
       {open === "settings" && (
         <Popover
           solid
@@ -106,24 +113,13 @@ export function TapeMatrixToolbar({
           className="tm-pop"
           data-testid="tape-settings-popover"
         >
-          <p className="tm-pop-head">표시 설정</p>
-          {SHOW_FLAGS.map((flag) => (
-            <label key={flag.key} className="tm-pop-flag">
-              <input type="checkbox" checked={show[flag.key]} onChange={(event) => onToggleShow(flag.key, event.target.checked)} />
-              <span>{flag.label}</span>
-            </label>
-          ))}
+          <PopoverFrame head={{ title: "표시 설정" }}>
+            {SHOW_FLAGS.map((flag) => (
+              <PopSwitchRow key={flag.key} label={flag.label} checked={show[flag.key]} onChange={(next) => onToggleShow(flag.key, next)} />
+            ))}
+          </PopoverFrame>
         </Popover>
       )}
-      <button
-        type="button"
-        className="tm-tb-btn"
-        data-testid="tape-clear-all-btn"
-        disabled={filledCells === 0}
-        onClick={onClearAll}
-      >
-        모두 비우기
-      </button>
-    </div>
+    </WindowToolbar>
   );
 }

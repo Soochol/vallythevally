@@ -107,13 +107,13 @@ describe("InvestorsWindow", () => {
     expect(firstRowForeign?.textContent).toBe("+6.5");
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "백만" }));
+      fireEvent.click(screen.getByRole("radio", { name: "백만" }));
     });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(foreignSummary?.textContent).toContain("+1,950백만");
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "주" }));
+      fireEvent.click(screen.getByRole("radio", { name: "주" }));
     });
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledTimes(2);
@@ -140,13 +140,13 @@ describe("InvestorsWindow", () => {
     expect(fetchSpy.mock.calls[0]?.[3]).toBe("amount");
     expect(fetchSpy.mock.calls[1]?.[3]).toBe("shares");
 
-    const eokBtn = screen.getByRole("button", { name: "억" }) as HTMLButtonElement;
-    const millionBtn = screen.getByRole("button", { name: "백만" }) as HTMLButtonElement;
-    const sharesBtn = screen.getByRole("button", { name: "주" }) as HTMLButtonElement;
+    const eokBtn = screen.getByRole("radio", { name: "억" }) as HTMLButtonElement;
+    const millionBtn = screen.getByRole("radio", { name: "백만" }) as HTMLButtonElement;
+    const sharesBtn = screen.getByRole("radio", { name: "주" }) as HTMLButtonElement;
     expect(eokBtn.disabled).toBe(true);
     expect(millionBtn.disabled).toBe(true);
     expect(sharesBtn.disabled).toBe(false);
-    expect(sharesBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(sharesBtn.getAttribute("aria-checked")).toBe("true");
   });
 
   test("잠정 행은 점·배경 표식을 보이고 3일 이상 연속 순매수·순매도는 요약과 칸에 강조된다", async () => {
@@ -186,6 +186,23 @@ describe("InvestorsWindow", () => {
       expect(row.querySelector('[data-col="foreign"]')?.getAttribute("data-streak")).toBe("buy");
       expect(row.querySelector('[data-col="individual"]')?.getAttribute("data-streak")).toBe("sell");
     }
+  });
+});
+
+describe("InvestorsWindow 요약 칸", () => {
+  test("연속 일수가 없으면 요약 칸 안내는 기간 합계이고 이름·금액·안내가 따로 있다", async () => {
+    vi.spyOn(investorsApi, "fetchInvestorDays").mockImplementation(async (_code, from, to, unit) =>
+      historyOf([sampleDay("2026-11-06", 1), sampleDay("2026-11-09", 2)], unit, from, to),
+    );
+    mountWindow();
+    await waitFor(() => {
+      expect(screen.getAllByTestId("investors-row")).toHaveLength(2);
+    });
+    const cards = [...screen.getByTestId("investors-summary").querySelectorAll("[data-summary-actor]")];
+    expect(cards.map((card) => card.querySelector(".inv-summary-label")?.textContent)).toEqual(["개인", "외국인", "기관계"]);
+    expect(cards.map((card) => card.querySelector(".inv-summary-note")?.textContent)).toEqual(["20일 합계", "20일 합계", "20일 합계"]);
+    expect(cards.map((card) => card.querySelector(".inv-summary-val")?.textContent)).toEqual(["−12억", "+20억", "−7.5억"]);
+    expect(screen.queryByTestId("investors-streak-foreign")).toBeNull();
   });
 });
 

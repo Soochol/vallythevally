@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { HoldingSummary } from "./HoldingSummary";
+import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import type { HoldingView } from "./holdingSummary";
 
 resetDomAfterEach();
@@ -11,19 +11,23 @@ resetDomAfterEach();
 const NOW: TradingHolding = { code: "005930", name: "삼성전자", quantity: 20, sellableQuantity: 20, averagePrice: 65_000, currentPrice: 70_000, evaluationProfit: 100_000, profitRateCenti: 769 };
 
 function show(view: HoldingView, onFill = vi.fn()) {
-  const props = {
-    id: "s", account: null, accountText: "", balance: null, holding: NOW, orderable: null, funding: "cash" as const,
-    credit: { kind: "loading" as const }, buyableProblem: null, sellOrdered: 0, unit: "won" as const, onUnit: vi.fn(), onFill,
-  };
-  const view$ = render(<HoldingSummary {...props} view={view} />);
-  return { onFill, rerender: (next: HoldingView) => view$.rerender(<HoldingSummary {...props} view={next} />) };
+  const props = { id: "s", holding: NOW, sellOrdered: 0, unit: "won" as const, onUnit: vi.fn(), onFill };
+  const chip = { account: null, accountText: "", balance: null, orderable: null, funding: "cash" as const, credit: { kind: "loading" as const }, buyableProblem: null };
+  const both = (shown: HoldingView) => (
+    <>
+      <HoldingSummary {...props} view={shown} />
+      <BuyableChip {...chip} view={shown} />
+    </>
+  );
+  const view$ = render(both(view));
+  return { onFill, rerender: (next: HoldingView) => view$.rerender(both(next)) };
 }
 
 const text = (testId: string) => screen.getByTestId(testId).textContent;
 
 test("복기 중에는 수량·평단·평가손익이 당시 값이고 당시 표시가 붙으며 지금 표시는 매수 가능 칩 쪽에 남는다", () => {
   show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400 });
-  expect(text("summary-quantity")).toBe("보유5");
+  expect(text("summary-quantity")).toBe("보유5주");
   expect(text("summary-average")).toBe("평단190,000");
   expect(text("summary-profit")).toBe("+2,000원");
   const badge = screen.getByTestId("summary-then-badge");
@@ -66,21 +70,21 @@ test("그 시각에 보유가 없으면 줄표다", () => {
 
 test("복기가 켜졌지만 실시간을 보면 지금 값과 지금 표시이고 복기를 끄면 표시가 사라진다", () => {
   const { rerender } = show({ kind: "now_during_replay" });
-  expect(text("summary-quantity")).toBe("보유20");
+  expect(text("summary-quantity")).toBe("보유20주");
   expect(text("summary-average")).toBe("평단65,000");
   expect(screen.queryByTestId("summary-then-badge")).toBeNull();
   const now = screen.getByTestId("summary-now-badge");
   expect(screen.getByTestId("summary-buyable").contains(now)).toBe(false);
   rerender({ kind: "live" });
   expect(screen.queryByTestId("summary-now-badge")).toBeNull();
-  expect(text("summary-quantity")).toBe("보유20");
+  expect(text("summary-quantity")).toBe("보유20주");
 });
 
 test("복기에서 지금으로 돌아오면 당시 값이 지금 계좌 값으로 바뀌고 매도 가능 수량 채우기가 다시 된다", () => {
   const { rerender, onFill } = show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400 });
-  expect(text("summary-quantity")).toBe("보유5");
+  expect(text("summary-quantity")).toBe("보유5주");
   rerender({ kind: "live" });
-  expect(text("summary-quantity")).toBe("보유20");
+  expect(text("summary-quantity")).toBe("보유20주");
   expect(screen.queryByTestId("summary-then-badge")).toBeNull();
   expect(screen.queryByTestId("summary-now-badge")).toBeNull();
   fireEvent.click(within(screen.getByTestId("order-summary")).getByTestId("summary-quantity"));

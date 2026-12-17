@@ -18,7 +18,6 @@ test("장전 날짜 목록의 열 이름 줄은 공용 열 머리다", () => {
       isFocusToday={false}
       hoveredDate={null}
       pinnedDate={null}
-      range={5}
       onHoverDate={ignore}
       onTogglePin={ignore}
       onClearPin={ignore}
@@ -34,7 +33,7 @@ test("거래원 표 머리의 예외는 매도·매수 이름 색과 절반 구�
   expect([...head.children].map((cell) => cell.className)).toEqual([
     "br-tbl-side-sell",
     "br-tbl-num",
-    "br-tbl-num br-tbl-split",
+    "br-tbl-num",
     "br-tbl-side-buy",
     "br-tbl-num",
     "br-tbl-num",

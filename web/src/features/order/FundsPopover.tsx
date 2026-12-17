@@ -4,6 +4,8 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { formatWon } from "../../lib/format";
 import { Popover } from "../../ui/Popover";
+import { PopGroup, PopoverFrame } from "../overlay/PopoverFrame";
+import { TextButton } from "../ui/WindowRows";
 import { assetView, type CreditFundsState, depositView, type FundsCard, fundsView, loanView } from "../../orders/order/funds";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import { setOrderFunding } from "./orderApi";
@@ -42,7 +44,8 @@ function FundsLimitCard({ card, pressed, disabled, title, noteId, onSelect }: Ca
   return (
     <button
       type="button"
-      className="od-funds-card"
+      className="pop-item od-funds-card"
+      data-selected={pressed ? "" : undefined}
       data-testid={`funds-${card.key}`}
       aria-pressed={pressed}
       aria-labelledby={nameId}
@@ -51,17 +54,14 @@ function FundsLimitCard({ card, pressed, disabled, title, noteId, onSelect }: Ca
       title={title}
       onClick={onSelect}
     >
-      <span className="od-funds-card-head">
-        <i className="od-funds-card-dot" aria-hidden="true" />
-        <span id={nameId}>{card.name}</span>
-        <small id={tagId} className="od-funds-card-tag">{card.tag}</small>
-      </span>
-      <b id={amountId} className="od-funds-amount" data-testid={`funds-${card.key}-amount`}>{card.amount}</b>
+      <span id={nameId} className="od-funds-card-name">{card.name}</span>
+      <small id={tagId} className="od-funds-card-tag">{card.tag}</small>
       {card.quantity !== null && (
         <span id={quantityId} className="od-funds-qty" data-testid={`funds-${card.key}-quantity`} data-zero={card.zero ? "" : undefined}>
           {card.quantity}
         </span>
       )}
+      <b id={amountId} className="od-funds-amount" data-testid={`funds-${card.key}-amount`}>{card.amount}</b>
     </button>
   );
 }
@@ -89,115 +89,111 @@ export function FundsPopover({ account, accountText, balance, orderable, funding
 
   return (
     <Popover solid anchor={opener} anchorRect={() => listAnchorRect(opener.current)} style={window && { width: listWidthIn(window) }} releasesClick={(target) => opener.current?.contains(target) === true} onClose={onClose} role="dialog" aria-label="계좌 자금" className="od-list-pop od-funds" data-testid="funds-panel">
-      <div className="od-funds-head" data-testid="funds-title">
-        <h4>계좌 자금</h4>
-        <span data-testid="funds-account">{accountText}</span>
-      </div>
-      <div className="od-funds-sub">
-        <h5>매수 가능</h5>
-        <span>{view.basis}</span>
-      </div>
-      <div className="od-funds-cards" role="group" aria-label="주문 구분" data-testid="funding-toggle" data-funding={funding} data-scale={view.amountScale}>
-        <FundsLimitCard
-          card={cashCard}
-          pressed={funding === "cash"}
-          disabled={cashCard.disabled}
-          onSelect={() => select("cash")}
-        />
-        <FundsLimitCard
-          card={creditCard}
-          pressed={funding === "credit"}
-          disabled={creditCard.disabled}
-          noteId={view.creditUnavailableReason !== null ? creditReasonId : undefined}
-          onSelect={() => select("credit")}
-        />
-      </div>
-      {view.creditUnavailableReason !== null && (
-        <p id={creditReasonId} className="od-funds-note" data-tone="error" role="alert" data-testid="funds-credit-reason">{view.creditUnavailableReason}</p>
-      )}
-      {(view.noMarginAmount !== null || view.unpaid !== null || view.rates !== null) && <dl className="od-funds-facts">
-        {view.noMarginAmount !== null && (
-          <div data-testid="funds-no-margin">
-            <dt>미수 없이 살 수 있는 금액</dt>
-            <dd>{view.noMarginAmount}</dd>
+      <PopoverFrame head={{ title: <span data-testid="funds-title">계좌 자금</span>, aside: <span data-testid="funds-account">{accountText}</span> }}>
+        <PopGroup label={`매수 가능 · ${view.basis}`}>
+          <div className="od-funds-cards" role="group" aria-label="주문 구분" data-testid="funding-toggle" data-funding={funding}>
+            <FundsLimitCard
+              card={cashCard}
+              pressed={funding === "cash"}
+              disabled={cashCard.disabled}
+              onSelect={() => select("cash")}
+            />
+            <FundsLimitCard
+              card={creditCard}
+              pressed={funding === "credit"}
+              disabled={creditCard.disabled}
+              noteId={view.creditUnavailableReason !== null ? creditReasonId : undefined}
+              onSelect={() => select("credit")}
+            />
           </div>
-        )}
-        {view.unpaid !== null && (
-          <div data-testid="funds-unpaid" data-danger="">
-            <dt>미수금</dt>
-            <dd>{view.unpaid}</dd>
-          </div>
-        )}
-        {view.rates !== null && (
-          <div data-testid="funds-rates">
-            <dt>증거금률</dt>
-            <dd>적용 <b>{view.rates.applied}</b><em>{view.rates.detail}</em></dd>
-          </div>
-        )}
-      </dl>}
-      <div className="od-funds-sub"><h5>예수금</h5></div>
-      <dl className="od-funds-days" data-testid="funds-deposits">
-        {deposits.days.map((day) => (
-          <div key={day.key} data-testid={`funds-deposit-${day.key}`} data-danger={day.short ? "" : undefined}>
-            <dt>{day.label}</dt>
-            <dd><PendingAmount value={day.amount} failed={failed} /></dd>
-            {day.change !== null && <dd className="od-funds-change">{day.change}</dd>}
-          </div>
-        ))}
-      </dl>
-      {deposits.shortage !== null && <p className="od-funds-shortage" role="alert" data-testid="funds-shortage">{deposits.shortage}</p>}
-      {failed && (
-        <div className="od-funds-failure" role="alert" data-testid="funds-failure">
-          <span>예상 예수금을 불러오지 못했습니다</span>
-          <button type="button" className="btn btn-sm" disabled={reading.isFetching} onClick={() => void reading.refetch()}>다시 시도</button>
-        </div>
-      )}
-      {funds !== null && funds.withdrawable !== null && (
-        <dl className="od-funds-facts">
-          <div data-testid="funds-withdrawable">
-            <dt>출금 가능</dt>
-            <dd>{formatWon(funds.withdrawable)}</dd>
-          </div>
-        </dl>
-      )}
-      {assets !== null && (
-        <>
-          <div className="od-funds-sub"><h5>계좌 전체</h5></div>
-          <dl className="od-funds-facts" data-testid="funds-assets">
-            {assets.asset !== null && (
-              <div data-testid="funds-asset">
-                <dt>추정 자산</dt>
-                <dd>{assets.asset}</dd>
+          {view.creditUnavailableReason !== null && (
+            <p id={creditReasonId} className="od-funds-note" data-tone="error" role="alert" data-testid="funds-credit-reason">{view.creditUnavailableReason}</p>
+          )}
+          {(view.noMarginAmount !== null || view.unpaid !== null) && <dl className="od-funds-facts">
+            {view.noMarginAmount !== null && (
+              <div data-testid="funds-no-margin">
+                <dt>미수 없이 살 수 있는 금액</dt>
+                <dd>{view.noMarginAmount}</dd>
               </div>
             )}
-            <div data-testid="funds-evaluation">
-              <dt>주식 평가금액</dt>
-              <dd>{assets.evaluation}</dd>
-            </div>
-            <div data-testid="funds-profit" data-tone={assets.tone}>
-              <dt>평가손익</dt>
-              <dd>{assets.profit}{assets.profitRate !== null && <em>{assets.profitRate}</em>}</dd>
-            </div>
+            {view.unpaid !== null && (
+              <div data-testid="funds-unpaid" data-danger="">
+                <dt>미수금</dt>
+                <dd>{view.unpaid}</dd>
+              </div>
+            )}
+          </dl>}
+        </PopGroup>
+        <PopGroup label="예수금">
+          <dl className="od-funds-days" data-testid="funds-deposits">
+            {deposits.days.map((day) => (
+              <div key={day.key} data-testid={`funds-deposit-${day.key}`} data-danger={day.short ? "" : undefined} title={day.change === null ? undefined : `${day.label} ${day.change}`}>
+                <dt>{day.label}</dt>
+                <dd><PendingAmount value={day.amount} failed={failed} /></dd>
+              </div>
+            ))}
           </dl>
-        </>
-      )}
-      {loan !== null && (
-        <>
-          <div className="od-funds-sub"><h5>신용</h5></div>
-          <dl className="od-funds-facts" data-testid="funds-loan">
-            <div>
-              <dt>융자금</dt>
-              <dd>{loan.loan}</dd>
+          {deposits.shortage !== null && <p className="od-funds-shortage" role="alert" data-testid="funds-shortage">{deposits.shortage}</p>}
+          {failed && (
+            <div className="od-funds-failure" role="alert" data-testid="funds-failure">
+              <span>예상 예수금을 불러오지 못했습니다</span>
+              <TextButton disabled={reading.isFetching} onClick={() => void reading.refetch()}>다시 시도</TextButton>
             </div>
-            {loan.collateralRate !== null && (
+          )}
+        </PopGroup>
+        {(view.rates !== null || assets !== null || (funds !== null && funds.withdrawable !== null)) && (
+          <PopGroup label="계좌">
+            <dl className="od-funds-facts" data-testid={assets !== null ? "funds-assets" : undefined}>
+              {view.rates !== null && (
+                <div data-testid="funds-rates" title={view.rates.detail}>
+                  <dt>증거금률</dt>
+                  <dd>적용 {view.rates.applied}</dd>
+                </div>
+              )}
+              {funds !== null && funds.withdrawable !== null && (
+                <div data-testid="funds-withdrawable">
+                  <dt>출금 가능</dt>
+                  <dd>{formatWon(funds.withdrawable)}</dd>
+                </div>
+              )}
+              {assets !== null && assets.asset !== null && (
+                <div data-testid="funds-asset">
+                  <dt>추정 자산</dt>
+                  <dd>{assets.asset}</dd>
+                </div>
+              )}
+              {assets !== null && (
+                <>
+                  <div data-testid="funds-evaluation">
+                    <dt>주식 평가금액</dt>
+                    <dd>{assets.evaluation}</dd>
+                  </div>
+                  <div data-testid="funds-profit" data-tone={assets.tone}>
+                    <dt>평가손익</dt>
+                    <dd>{assets.profit}{assets.profitRate !== null && <em>{assets.profitRate}</em>}</dd>
+                  </div>
+                </>
+              )}
+            </dl>
+          </PopGroup>
+        )}
+        {loan !== null && (
+          <PopGroup label="신용">
+            <dl className="od-funds-facts" data-testid="funds-loan">
               <div>
-                <dt>담보비율</dt>
-                <dd>{loan.collateralRate}</dd>
+                <dt>융자금</dt>
+                <dd>{loan.loan}</dd>
               </div>
-            )}
-          </dl>
-        </>
-      )}
+              {loan.collateralRate !== null && (
+                <div>
+                  <dt>담보비율</dt>
+                  <dd>{loan.collateralRate}</dd>
+                </div>
+              )}
+            </dl>
+          </PopGroup>
+        )}
+      </PopoverFrame>
     </Popover>
   );
 }

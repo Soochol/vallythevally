@@ -13,6 +13,7 @@ const contextOf = (overrides: Partial<OrderCommandContext> = {}): OrderCommandCo
   code: "005930",
   symbolInfo: { code: "005930", name: "삼성전자", market: "KOSPI", kind: "stock", nxtEnabled: true } as never,
   currentAccount: { keyId: "k1", broker: "kiwoom", alias: "기본", ref: "acc1", tail: "12", state: "on", message: null } as never,
+  accountText: "기본 ****-**12",
   orderVenue: "combined",
   capabilities: BROKERS.kiwoom.trading,
   mock: false,

@@ -42,7 +42,7 @@ export const SearchIcon = ({ size }: P) => (
 );
 export const ChevronIcon = ({ size = 12 }: P) => (
   <Icon size={size}>
-    <path d="m7 10 5 5 5-5" />
+    <path d={ICON_PATHS.chevron} />
   </Icon>
 );
 export const ChartIcon = ({ size }: P) => (
@@ -205,8 +205,9 @@ export const ICON_PATHS = {
   split: "M4 6h16M4 18h16M12 10v5m-3-2 3 3 3-3",
   plus: "M12 5v14M5 12h14",
   sliders: "M4 8h8M16 8h4M4 16h4M12 16h8",
+  chevron: "m7 10 5 5 5-5",
 };
-export type MarkupIcon = "up" | "down" | "gear" | "close" | "eye" | "eyeOff" | "grip" | "split" | "plus" | "sliders";
+export type MarkupIcon = "up" | "down" | "gear" | "close" | "eye" | "eyeOff" | "grip" | "split" | "plus" | "sliders" | "chevron";
 export function iconMarkup(name: MarkupIcon, size = 14): string {
   const path = ICON_PATHS[name === "eyeOff" ? "eye" : name];
   const extra = name === "gear" ? '<circle cx="12" cy="12" r="3"/>' : name === "eye" || name === "eyeOff" ? '<circle cx="12" cy="12" r="2.6"/>' : name === "sliders" ? '<circle cx="14" cy="8" r="2"/><circle cx="10" cy="16" r="2"/>' : "";
@@ -305,6 +306,12 @@ export const InfoIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="8.5" />
     <path d="M12 11v5.5M12 7.8h.01" />
+  </Icon>
+);
+export const HelpIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M9.6 9.6a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1.1.9-1.1 1.7M12 16.8h.01" />
   </Icon>
 );
 export const RetryIcon = ({ size = 16 }: P) => <Icon size={size} path="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5" />;

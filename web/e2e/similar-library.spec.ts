@@ -251,6 +251,11 @@ test("패턴 저장·스냅숏 불러오기·오늘 시장에서 다시 찾기(N
   await expect(page.getByTestId("similar-library-popover")).toBeVisible();
   await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toContainText("정배열 20선 눌림");
   await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toContainText("눌림 뒤 거래량 줄며 양봉");
+  const libraryPopover = page.getByTestId("similar-library-popover");
+  await expect(libraryPopover.locator(".pop-frame")).toHaveCount(1);
+  await expect(libraryPopover.locator(".pop-frame-title")).toContainText("저장된 패턴");
+  await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toHaveClass(/win-card/);
+  expect(await page.getByTestId(`similar-lib-card-${savedId}`).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
 
   await page.getByTestId(`similar-lib-load-${savedId}`).click();
   await expect(page.getByTestId("similar-library-popover")).toHaveCount(0);

@@ -46,7 +46,7 @@ async function canvasWith(page: Page, scenario: Scenario, rects: Record<string, 
 
 async function setRate(page: Page, on: boolean): Promise<void> {
   await page.getByTestId("order-settings-button").click();
-  await page.getByRole("checkbox", { name: "등락률 표시" }).setChecked(on);
+  await page.getByRole("switch", { name: "등락률 표시" }).setChecked(on);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("order-settings")).toHaveCount(0);
 }

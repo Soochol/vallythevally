@@ -24,7 +24,8 @@ function readTapeGridMetrics(density: Density): TapeGridMetrics {
   const colheadH = readDensityCssPx("--win-colhead-h", spec.winColheadPx);
   const gap = readDensityCssPx("--win-gap", spec.winGapPx);
   return {
-    gridPad: gap + 2,
+    gridPadX: readDensityCssPx("--win-pad-x", spec.winPadXPx),
+    gridPadY: gap + 2,
     gridGap: gap + 2,
     cardHeadHeight: colheadH + 4,
     cardFootHeight: colheadH - 2,
@@ -129,7 +130,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         onToggleShow={(key: keyof TapeMatrixShow, checked) => useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...show, [key]: checked } })}
         onClearAll={() => clearAllTapeCells(id)}
       />
-      <div ref={bodyRef} className="tm-body" data-testid="tape-matrix-body" style={{ "--tm-grid-pad": `${metrics.gridPad}px`, "--tm-grid-gap": `${metrics.gridGap}px`, "--tm-head-h": `${metrics.cardHeadHeight}px`, "--tm-foot-h": `${metrics.cardFootHeight}px` } as CSSProperties}>
+      <div ref={bodyRef} className="tm-body" data-testid="tape-matrix-body" style={{ "--tm-grid-pad-x": `${metrics.gridPadX}px`, "--tm-grid-pad-y": `${metrics.gridPadY}px`, "--tm-grid-gap": `${metrics.gridGap}px`, "--tm-head-h": `${metrics.cardHeadHeight}px`, "--tm-foot-h": `${metrics.cardFootHeight}px` } as CSSProperties}>
         {!connected ? (
           <FeedConnectGate message={linkUserText(link)} />
         ) : (

@@ -2,6 +2,7 @@ import { type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, use
 import { Popover } from "../../ui/Popover";
 import { menuIndex, type Placement } from "../../ui/position";
 import { CheckIcon } from "../../ui/icons";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
 import { isGridDirection, nextGridCell } from "./menuGrid";
 
@@ -44,6 +45,11 @@ export interface MenuFilter {
   onChange(value: string): void;
 }
 
+export interface MenuFrame {
+  readonly title: ReactNode;
+  readonly aside?: ReactNode;
+}
+
 interface Props {
   id?: string;
   label: string;
@@ -59,6 +65,7 @@ interface Props {
   filter?: MenuFilter;
   columns?: number;
   header?: ReactNode;
+  frame?: MenuFrame;
   children?: ReactNode;
 }
 
@@ -74,7 +81,7 @@ function dispatchMenuClick(button: HTMLButtonElement | undefined, source: React.
   }));
 }
 
-export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, minTop, style, filter, columns, header, children }: Props) {
+export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, minTop, style, filter, columns, header, frame, children }: Props) {
   const point = typeof style?.left === "number" && typeof style?.top === "number" ? { x: style.left, y: style.top } : undefined;
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("[aria-expanded=true]") ?? root.current?.querySelector<HTMLElement>("button") ?? null);
   const fallbackFocusTarget = useRef<HTMLElement | null>(point
@@ -236,10 +243,23 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
       currentRunCol = 0;
       const groupRowStart = gridRows.current.length;
       const registers = item.items.map((_, index) => registerGroupEntry(index, groupRowStart));
-      return <MenuGroup key={key} item={item} columns={gridCols} onClose={onClose} onAfterKeepOpen={afterKeepOpen} registers={registers} />;
+      return <MenuGroup key={key} item={item} columns={gridCols} framed={frame !== undefined} onClose={onClose} onAfterKeepOpen={afterKeepOpen} registers={registers} />;
     }
-    return <MenuButton key={key} item={item} onClose={onClose} onAfterKeepOpen={afterKeepOpen} register={registerTopLevel()} />;
+    return <MenuButton key={key} item={item} framed={frame !== undefined} onClose={onClose} onAfterKeepOpen={afterKeepOpen} register={registerTopLevel()} />;
   });
+
+  const content = (
+    <>
+      {header}
+      {filter && <MenuFilterInput filter={filter} inputRef={filterInputRef} />}
+      {isGrid ? (
+        <div data-menu-grid="" className="grid gap-x-1" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
+          {renderedItems}
+        </div>
+      ) : renderedItems}
+      {children}
+    </>
+  );
 
   return (
     <Popover
@@ -256,16 +276,9 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
       aria-label={label}
       onKeyDown={onKeyDown}
       style={{ minWidth: style?.minWidth }}
-      className={`ui-menu ${className ?? ""}`}
+      className={`ui-menu ${frame ? "ui-menu-framed " : ""}${className ?? ""}`}
     >
-      {header}
-      {filter && <MenuFilterInput filter={filter} inputRef={filterInputRef} />}
-      {isGrid ? (
-        <div data-menu-grid="" className="grid gap-x-1" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
-          {renderedItems}
-        </div>
-      ) : renderedItems}
-      {children}
+      {frame ? <PopoverFrame head={{ title: frame.title, aside: frame.aside }}>{content}</PopoverFrame> : content}
     </Popover>
   );
 }
@@ -277,12 +290,12 @@ function MenuFilterInput({ filter, inputRef }: { filter: MenuFilter; inputRef: R
     className="ui-menu-filter placeholder:text-text-3 focus:border-accent phone:h-11 phone:text-l" />;
 }
 
-function MenuGroup({ item, columns, onClose, onAfterKeepOpen, registers }: { item: Extract<MenuItem, { kind: "group" }>; columns: number; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
+function MenuGroup({ item, columns, framed, onClose, onAfterKeepOpen, registers }: { item: Extract<MenuItem, { kind: "group" }>; columns: number; framed: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
   const labelId = useId();
   const nextKey = makeKeyFactory();
   const isGrid = columns > 1;
   const entries = item.items.map((entry, index) => (
-    <MenuButton key={itemKey(entry, nextKey)} item={entry} onClose={onClose} onAfterKeepOpen={onAfterKeepOpen} register={registers[index] ?? (() => {})} />
+    <MenuButton key={itemKey(entry, nextKey)} item={entry} framed={framed} onClose={onClose} onAfterKeepOpen={onAfterKeepOpen} register={registers[index] ?? (() => {})} />
   ));
   return (
     <div role="group" className={`flex flex-col ${isGrid ? "col-span-full" : ""}`} {...(item.labelShown ? { "aria-labelledby": labelId } : { "aria-label": item.label })}>
@@ -300,7 +313,7 @@ function MenuGroup({ item, columns, onClose, onAfterKeepOpen, registers }: { ite
   );
 }
 
-function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusable; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; register(el: HTMLButtonElement | null): void }) {
+function MenuButton({ item, framed, onClose, onAfterKeepOpen, register }: { item: Focusable; framed: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; register(el: HTMLButtonElement | null): void }) {
   const checkable = item.kind !== "action";
   const labelId = useId();
   const reasonId = useId();
@@ -330,7 +343,9 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
         else onClose(true);
       }}
     >
-      <span data-menu-icon="" className="grid w-4 place-items-center">{item.kind === "action" ? item.icon : item.checked && <CheckIcon />}</span>
+      {(!framed || (item.kind === "action" && item.icon)) && (
+        <span data-menu-icon="" className="grid w-4 place-items-center">{item.kind === "action" ? item.icon : item.checked && <CheckIcon />}</span>
+      )}
       {item.kind !== "action" && item.icon}
       <span data-menu-body="" className="flex min-w-0 flex-col py-0.5">
         <span id={labelId} data-menu-label="" className="truncate group-disabled:text-text-3">{item.label}</span>

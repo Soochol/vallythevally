@@ -23,6 +23,9 @@ import { linkUserText } from "../status/linkText";
 import { Badge } from "../ui/Badge";
 import { SortHead, TableHead } from "../ui/ColHead";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
+import { TextButton, WindowToolbar } from "../ui/WindowRows";
+import { RadioMenu } from "../menu/RadioMenu";
+import { ChevronIcon } from "../../ui/icons";
 import { useLiveGate } from "../workspace/windowVisibility";
 import { formatWhaleTime, rankWhales, type WhaleRankRow, whaleRankRow, whaleRowsInOrder, type WhaleRankSort } from "./whaleModel";
 import "./whale.css";
@@ -31,6 +34,8 @@ const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
 const RANK_BAR_MIN_WIDTH_PX = 440;
 const NO_RANKS: readonly WhaleRankRow[] = [];
+
+const THRESHOLD_OPTIONS = WHALE_THRESHOLDS.map((threshold) => ({ value: String(threshold.minWon), label: `${threshold.label} 이상` }));
 
 type WhaleTab = WhaleSide | "trades";
 
@@ -189,6 +194,8 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const [tab, setTab] = useState<WhaleTab>("buy");
   const [sort, setSort] = useState<WhaleRankSort>("net");
   const [held, setHeld] = useState<HeldOrder | null>(null);
+  const [thresholdOpen, setThresholdOpen] = useState(false);
+  const thresholdRoot = useRef<HTMLSpanElement>(null);
   const loadedNames = useRef<Map<SymbolCode, string>>(new Map());
 
   useEffect(() => dropPendingOpen, []);
@@ -254,10 +261,43 @@ export function WhaleWindow({ id }: { id: WindowId }) {
 
   return (
     <div className="wh-window" data-testid="whale-window">
-      <div className="wh-head">
+      <WindowToolbar
+        className="wh-toolbar"
+        trailing={
+          <span ref={thresholdRoot} className="wh-threshold-root">
+            <TextButton
+              className="wh-threshold"
+              aria-label="고래 기준 금액"
+              aria-haspopup="menu"
+              expanded={thresholdOpen}
+              data-testid="whale-threshold"
+              onClick={() => setThresholdOpen((open) => !open)}
+            >
+              {whaleThresholdLabel(minWon)} 이상
+              <ChevronIcon size={14} />
+            </TextButton>
+            {thresholdOpen && (
+              <RadioMenu
+                label="고래 기준"
+                className="wh-threshold-menu"
+                root={thresholdRoot}
+                frame={{ title: "고래 기준" }}
+                options={THRESHOLD_OPTIONS}
+                value={String(minWon)}
+                onChoose={(next) => {
+                  const won = Number(next);
+                  if (isWhaleMinWon(won)) setWhaleMinWon(won);
+                  setThresholdOpen(false);
+                }}
+                onClose={() => setThresholdOpen(false)}
+              />
+            )}
+          </span>
+        }
+      >
         <Segmented<WhaleTab>
           label="보기"
-          variant="boxed"
+          variant="plain"
           size="xs"
           options={TAB_OPTIONS}
           value={tab}
@@ -271,20 +311,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
             <Badge tone="danger" size="xs" dot>수집 끊김</Badge>
           </span>
         )}
-        <select
-          className="wh-threshold"
-          aria-label="고래 기준 금액"
-          value={minWon}
-          onChange={(event) => {
-            const next = Number(event.target.value);
-            if (isWhaleMinWon(next)) setWhaleMinWon(next);
-          }}
-        >
-          {WHALE_THRESHOLDS.map((threshold) => (
-            <option key={threshold.minWon} value={threshold.minWon}>{threshold.label} 이상</option>
-          ))}
-        </select>
-      </div>
+      </WindowToolbar>
 
       <div ref={windowed.scroller} className="wh-body" onScroll={windowed.onScroll}>
         {empty ? <WhaleEmptyState snapshot={snapshot} rowsTitle={emptyRowsTitle(tab, minWon)} /> : (

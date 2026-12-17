@@ -43,7 +43,7 @@ test("등락률을 끈 캔버스에서 호가주문과 10호가 창을 옮겨도
   const order = frame(page, "order");
   const book = frame(page, "book");
   await page.getByTestId("order-settings-button").click();
-  await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
+  await page.getByRole("switch", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await boxOf(book)).width).toBeLessThan(280);
   await expect.poll(async () => (await boxOf(order)).width).toBeCloseTo(280, 0);

@@ -5,7 +5,6 @@ import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import { TRANSFER_RANGE_PRESETS, type TransferMode } from "../../layout/windows/brokerPrefs";
 import {
   OTHER_BROKER_LABEL,
-  brokerGroupOf,
   buildTransferSteps,
   computeTransfer,
   detectTransferEvents,
@@ -283,14 +282,7 @@ describe("거래원 물량 이동 추정 엔진", () => {
     expect(Number.isNaN(summary.covSellPct)).toBe(false);
   });
 
-  it("창구 색상 분류와 Sankey 레이아웃에서 기타(6위↓)가 맨 아래에 고정된다", () => {
-    expect(brokerGroupOf("JP모간서울")).toBe("foreign");
-    expect(brokerGroupOf("키움증권")).toBe("retail");
-    expect(brokerGroupOf("토스증권")).toBe("retail");
-    expect(brokerGroupOf("카카오페이증권")).toBe("retail");
-    expect(brokerGroupOf("미래에셋")).toBe("domestic");
-    expect(brokerGroupOf(OTHER_BROKER_LABEL)).toBe("other");
-
+  it("Sankey 레이아웃에서 기타(6위↓)가 맨 아래에 고정된다", () => {
     const t0 = kst("09:00");
     const t1 = kst("09:01");
     const steps = buildTransferSteps(

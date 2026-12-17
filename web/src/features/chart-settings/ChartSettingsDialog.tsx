@@ -7,9 +7,10 @@ import { PERIOD_LABEL } from "../../lib/symbol";
 import { type ChartWindowState, useCell, useLayoutStore } from "../../stores/layout";
 import { useCrosshairSync, useKeepDateOnPeriodChange, useUiStore } from "../../stores/ui";
 import { AXIS_LOCKED, LOG_LOCKED, pressScale, stepIndex } from "../indicator-dialog/compareForm";
-import { CloseIcon } from "../../ui/icons";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
+import { TextButton } from "../ui/WindowRows";
 import type { WindowId } from "../../layout/kinds";
 import { applyPeriodSettingsToAllWithUndo } from "./applyAll";
 import { CHART_SETTINGS_SECTIONS, type ChartSettingsSectionId } from "./menus";
@@ -123,16 +124,16 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
     if (activeSection === "bars") {
       return (
         <div className="cs-group">
-          <div className="cs-row"><span className="cs-name">봉 모양</span><Segmented mode="pressed" label="봉 모양" options={STYLE_OPTIONS} value={settings.style} onChange={(style) => setStyle(cellId, style)} /></div>
-          <SettingSwitch label="캔들을 지표 위에" detail="이동평균·볼린저·일목 등 가격 패널 지표 위에 캔들을 그림" checked={settings.candlesOnTop} onChange={(on) => setCandlesOnTop(cellId, on)} />
+          <div className="cs-row"><span className="cs-name">봉 모양</span><Segmented variant="plain" mode="pressed" label="봉 모양" options={STYLE_OPTIONS} value={settings.style} onChange={(style) => setStyle(cellId, style)} /></div>
+          <SettingSwitch label="캔들을 지표 위에" detail="가격 패널 지표보다 앞에 그림" title="이동평균·볼린저·일목 등 가격 패널 지표 위에 캔들을 그림" checked={settings.candlesOnTop} onChange={(on) => setCandlesOnTop(cellId, on)} />
           <div className="cs-divider" />
-          <SettingSwitch label="범례" detail="현재가·지표·비교 종목 범례를 표시. 종목명·주기·봉 값(시·고·저·종)은 항상 보임" checked={settings.showLegend} onChange={(on) => setShowLegend(cellId, on)} />
-          <SettingSwitch label="봉 값 등락률" detail="차트에 마우스를 올린 동안 시·고·저·종 옆에 직전 봉 종가 대비 % · 모든 봉 주기에 유지" checked={settings.showOhlcChange} onChange={(on) => setShowOhlcChange(cellId, on)} />
+          <SettingSwitch label="범례" detail="지표·비교 종목 값을 왼쪽 위에 표시" title="현재가·지표·비교 종목 범례를 표시. 종목명·주기·봉 값(시·고·저·종)은 항상 보임" checked={settings.showLegend} onChange={(on) => setShowLegend(cellId, on)} />
+          <SettingSwitch label="봉 값 등락률" detail="시·고·저·종 옆에 직전 봉 대비 %" title="차트에 마우스를 올린 동안 시·고·저·종 옆에 직전 봉 종가 대비 % · 모든 봉 주기에 유지" checked={settings.showOhlcChange} onChange={(on) => setShowOhlcChange(cellId, on)} />
           <div className="cs-divider" />
-          <SettingSwitch label="화면 내 최고·최저" detail="지금 보이는 봉 안에서 찾아 표시" checked={settings.showExtremes} onChange={(on) => setShowExtremes(cellId, on)} />
+          <SettingSwitch label="화면 내 최고·최저" detail="보이는 봉 안에서 찾아 표시" title="지금 보이는 봉 안에서 찾아 표시" checked={settings.showExtremes} onChange={(on) => setShowExtremes(cellId, on)} />
           <div className="cs-row cs-wrap">
             <span className="cs-name">최고·최저 등락률</span>
-            <Segmented mode="pressed" label="최고·최저 등락률" options={EXTREME_BASES.map((option): SegmentedOption<ExtremeBasis> => ({ ...option, disabled: !settings.showExtremes }))} value={settings.extremeBasis} onChange={(basis) => setExtremeBasis(cellId, basis)} />
+            <Segmented variant="plain" mode="pressed" label="최고·최저 등락률" options={EXTREME_BASES.map((option): SegmentedOption<ExtremeBasis> => ({ ...option, disabled: !settings.showExtremes }))} value={settings.extremeBasis} onChange={(basis) => setExtremeBasis(cellId, basis)} />
           </div>
         </div>
       );
@@ -142,7 +143,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         <div className="cs-group">
           <div className="cs-row">
             <span className="cs-name">가격 축</span>
-            <Segmented mode="pressed" label="가격 축" value={shown} onChange={pickScale}
+            <Segmented variant="plain" mode="pressed" label="가격 축" value={shown} onChange={pickScale}
               options={SCALES.map(({ value, label, title }): SegmentedOption<PriceScale> => ({ value, label, disabled: locked, title: locked ? (value === "log" ? LOG_LOCKED : AXIS_LOCKED) : title }))} />
           </div>
           {locked && <p className="cs-note">{AXIS_LOCKED}</p>}
@@ -164,7 +165,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitDraft(); } }} />
           <span className="cs-unit">봉</span>
         </div>
-        <Segmented mode="pressed" label="화면에 보이는 봉" options={BAR_PRESET_OPTIONS} value={String(settings.visibleBars)} className="cs-presets"
+        <Segmented variant="plain" mode="pressed" label="화면에 보이는 봉" options={BAR_PRESET_OPTIONS} value={String(settings.visibleBars)} className="cs-presets"
           onChange={(bars) => { setDraft(null); setVisibleBars(cellId, bars === "null" ? null : Number(bars)); }} />
         <p className="cs-note">자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤</p>
         <div className="cs-divider" />
@@ -188,6 +189,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         <div className="cs-row cs-wrap">
           <span className="cs-name">연동 범위</span>
           <Segmented
+            variant="plain"
             mode="pressed"
             label="십자선 연동 범위"
             options={CROSSHAIR_SCOPES.map((option): SegmentedOption<CrosshairScope> => ({ ...option, disabled: !crosshairSync.enabled }))}
@@ -210,69 +212,79 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
     document.getElementById(tabId(next.id))?.focus();
   };
 
-  return (
-    <div className="cs-compact-layout">
-      {!embedded && (
-        <header className="cs-pop-head">
-          <h2 className="cs-pop-title">차트 설정</h2>
-          <span className="cs-pop-cell">{cellName}</span>
-          {onClose && <button type="button" className="icon-btn cs-pop-close" aria-label="닫기" onClick={onClose}><CloseIcon size={14} /></button>}
-        </header>
-      )}
-      <nav className="cs-dock-pills" role="tablist" aria-label="차트 설정 메뉴" onKeyDown={handleNavKeyDown}>
-        {CHART_SETTINGS_SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            id={tabId(s.id)}
-            type="button"
-            role="tab"
-            aria-label={s.label}
-            aria-selected={activeSection === s.id}
-            data-size="xs"
-            data-modified={isSectionModified(s.id, settings, defaults) ? "true" : undefined}
-            className="ui-chip cs-dock-pill"
-            title={s.label}
-            onClick={() => setActiveSection(s.id)}
-          >
-            <span>{SHORT_SECTION_LABEL[s.id]}</span>
-            <span aria-hidden="true" className="cs-mod-dot" />
-          </button>
-        ))}
-      </nav>
-      <section role="region" aria-labelledby={`${id}-${activeSection}`} className="cs-content">
-        <div className="cs-pane-scroll">
+  const tabs = (
+    <nav className="ui-seg cs-dock-pills" data-variant="plain" data-size="sm" role="tablist" aria-label="차트 설정 메뉴" onKeyDown={handleNavKeyDown}>
+      {CHART_SETTINGS_SECTIONS.map((s) => (
+        <button
+          key={s.id}
+          id={tabId(s.id)}
+          type="button"
+          role="tab"
+          aria-label={s.label}
+          aria-selected={activeSection === s.id}
+          data-modified={isSectionModified(s.id, settings, defaults) ? "true" : undefined}
+          className="ui-seg-item cs-dock-pill"
+          title={s.label}
+          onClick={() => setActiveSection(s.id)}
+        >
+          <span>{SHORT_SECTION_LABEL[s.id]}</span>
+          <span aria-hidden="true" className="cs-mod-dot" />
+        </button>
+      ))}
+    </nav>
+  );
+  const content = (
+    <section role="region" aria-label={embedded ? currentMeta.label : undefined} aria-labelledby={embedded ? undefined : `${id}-${activeSection}`} className="cs-content">
+      <div className="cs-pane-scroll">
+        {!embedded && (
           <header className="cs-pane-head">
             <div className="cs-pane-title-wrap">
               <h3 id={`${id}-${activeSection}`} className="cs-pane-title">{currentMeta.label}</h3>
               <p className="cs-pane-desc">{currentMeta.description}</p>
             </div>
           </header>
-          {renderForm()}
-        </div>
-      </section>
-      <footer className="cs-foot-bar">
-        <div className="cs-foot-actions">
-          <button type="button" className="cs-reset-btn cs-reset-compact" disabled={!anyModified} onClick={resetDefaults}>기본값 복원</button>
-          <button
-            type="button"
-            className="cs-apply-all-btn"
-            title={`현재 ${profileLabel} 표시·축·시간 설정과 지표를 모든 차트의 ${profileLabel}에 적용하고 기본값으로 저장`}
-            onClick={() => applyPeriodSettingsToAllWithUndo(cellId)}
-          >
-            {`${profileLabel}에 모두 적용`}
-          </button>
-        </div>
-        <span className="cs-foot">{`이 칸 ${profileLabel}에만 · 바로 반영`}</span>
-      </footer>
-    </div>
+        )}
+        {renderForm()}
+      </div>
+    </section>
+  );
+  const footerActions = (
+    <>
+      <TextButton className="cs-reset" disabled={!anyModified} onClick={resetDefaults}>기본값 복원</TextButton>
+      <button
+        type="button"
+        className="cs-apply-all-btn"
+        title={`이 칸 ${profileLabel}에만 · 바로 반영. 현재 ${profileLabel} 표시·축·시간 설정과 지표를 모든 차트의 ${profileLabel}에 적용하고 기본값으로 저장`}
+        onClick={() => applyPeriodSettingsToAllWithUndo(cellId)}
+      >
+        {`${profileLabel}에 모두 적용`}
+      </button>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="cs-compact-layout">
+        {tabs}
+        {content}
+        <footer className="pop-frame-foot">{footerActions}</footer>
+      </div>
+    );
+  }
+  return (
+    <PopoverFrame head={{ title: "차트 설정", aside: cellName, onClose }} footer={footerActions} className="cs-frame">
+      {tabs}
+      {content}
+    </PopoverFrame>
   );
 }
 
-function SettingSwitch({ label, detail, scope, checked, onChange }: { label: string; detail: string; scope?: string; checked: boolean; onChange(on: boolean): void }) {
+function SettingSwitch({ label, detail, title = detail, scope, checked, onChange }: { label: string; detail: string; title?: string; scope?: string; checked: boolean; onChange(on: boolean): void }) {
   return (
     <Switch
       checked={checked}
-      title={detail}
+      title={title}
+      size="sm"
       className="cs-switch"
       label={
         <span className="cs-switch-text">

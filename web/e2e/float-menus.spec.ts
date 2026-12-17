@@ -22,12 +22,16 @@ async function openChartMenu(page: Page, across = 0.4, down = 0.45) {
 test("차트 우클릭은 헤더·커서 액션·시점·이미지 순서로 보이고 축 자동 맞춤과 빈 드로잉 블록은 숨기며 도형이 생기면 드로잉 블록을 연다", async ({ page }, info) => {
   await open(page);
   await openChartMenu(page, 0.9);
-  await expect(chartMenu(page)).toContainText(/[\d,]+ · \d{4}-\d{2}-\d{2}/);
+  await expect(chartMenu(page).locator(".pop-frame-title")).toHaveText(/^[\d,]+$/);
+  await expect(chartMenu(page).locator(".pop-frame-aside")).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
   await expect(chartMenu(page).getByRole("menuitem", { name: /차트에서 보기/ })).toHaveCount(0);
   await expect(chartMenu(page).getByRole("menuitem", { name: "축 자동 맞춤" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await openChartMenu(page);
-  await expect(chartMenu(page).getByRole("presentation")).toHaveText([/^[\d,]+( · \d{4}-\d{2}-\d{2})?$/, "시점 · 복기", "이미지"]);
+  await expect(chartMenu(page).locator(".pop-frame-title")).toHaveText(/^[\d,]+$/);
+  await expect(chartMenu(page).getByRole("presentation")).toHaveCount(0);
+  await expect(chartMenu(page).getByRole("separator")).toHaveCount(2);
+  await expect(chartMenu(page).locator("[data-menu-icon]")).toHaveCount(0);
   await expect(chartMenu(page).getByRole("menuitem")).toHaveText([/이 가격에 수평선/, /관심종목에 넣기/, /이 날로 과거 보기 · \d{4}-\d{2}-\d{2}/, /차트 이미지 복사/, /차트 이미지 내려받기/]);
   await expect(chartMenu(page).getByRole("menuitem", { name: "붙여넣기" })).toHaveCount(0);
   await expect(chartMenu(page)).not.toContainText(/드로잉/);
@@ -191,7 +195,7 @@ test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두
   await page.keyboard.type("이평 9");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
-  await cell(page).getByRole("button", { name: "이동평균 단순 9 설정 열기", exact: true }).click();
+  await cell(page).getByRole("button", { name: "이동평균 9 설정 열기", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   const settings = panel.getByRole("region", { name: "이동평균 설정", exact: true });
   await settings.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();
@@ -204,7 +208,7 @@ test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두
   await expect(settings.getByRole("group", { name: "선 색", exact: true })).toContainText("#5FCDB8");
   await settings.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
   await settings.locator('input[data-field="period"]').last().fill("25");
-  await expect(cell(page).getByRole("button", { name: "이동평균 단순 25 설정 열기", exact: true })).toBeVisible();
+  await expect(cell(page).getByRole("button", { name: "이동평균 25 설정 열기", exact: true })).toBeVisible();
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("1440-indicator-settings.png") });
   expect(await page.getByRole("dialog").count()).toBe(0);
 
@@ -212,5 +216,5 @@ test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두
   await expect(settings.getByRole("button", { name: "지표 보이기", exact: true })).toHaveAttribute("aria-pressed", "true");
   await settings.getByRole("button", { name: "지표 지우기", exact: true }).last().click();
   await expect(settings.getByRole("button", { name: "이동평균 25 색·굵기", exact: true })).toHaveCount(0);
-  await expect(cell(page).getByRole("button", { name: "이동평균 단순 25 설정 열기", exact: true })).toHaveCount(0);
+  await expect(cell(page).getByRole("button", { name: "이동평균 25 설정 열기", exact: true })).toHaveCount(0);
 });

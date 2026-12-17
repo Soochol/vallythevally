@@ -105,7 +105,7 @@ const fiveMinOnly = seeded("01900000-0000-7000-8000-0000000000b4", ["5m"]);
 const everywhere = seeded("01900000-0000-7000-8000-0000000000b5", null);
 
 async function openEmptyMenu(page: Page) {
-  const at = await chartPoint(page, 0.2, 0.15);
+  const at = await chartPoint(page, 0.2, 0.3);
   await page.mouse.click(at.x, at.y, { button: "right" });
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
   await expect(menu).toBeVisible();

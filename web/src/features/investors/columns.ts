@@ -36,6 +36,9 @@ export interface InvestorColumnDef {
 }
 
 export const CELL_PAD_X = 10;
+const NARROW_CELL_PAD_X = 8;
+const NARROW_SUMMARY_TRIM = 6;
+const EDGE_EXTRA_PX = 7;
 export const DATE_CONTENT_WIDTH = 44;
 export const CLOSE_CONTENT_WIDTH = 52;
 export const RATE_CONTENT_WIDTH = 48;
@@ -70,12 +73,13 @@ export function apiUnitOf(unit: InvestorViewUnit): InvestorUnit {
   return unit === "shares" ? "shares" : "amount";
 }
 
-export function columnWidth(col: InvestorColumnDef, unit: InvestorViewUnit): number {
-  if (col.key === "day") return DATE_CONTENT_WIDTH + CELL_PAD_X;
-  if (col.key === "closeWon") return CLOSE_CONTENT_WIDTH + CELL_PAD_X;
-  if (col.key === "changeRateBp") return RATE_CONTENT_WIDTH + CELL_PAD_X;
-  if (col.tier === "summary") return SUMMARY_CONTENT_WIDTH[unit] + CELL_PAD_X;
-  return DETAIL_CONTENT_WIDTH + CELL_PAD_X;
+export function columnWidth(col: InvestorColumnDef, unit: InvestorViewUnit, narrow = false): number {
+  const padX = narrow ? NARROW_CELL_PAD_X : CELL_PAD_X;
+  if (col.key === "day") return DATE_CONTENT_WIDTH + padX;
+  if (col.key === "closeWon") return CLOSE_CONTENT_WIDTH + padX;
+  if (col.key === "changeRateBp") return RATE_CONTENT_WIDTH + padX;
+  if (col.tier === "summary") return SUMMARY_CONTENT_WIDTH[unit] - (narrow ? NARROW_SUMMARY_TRIM : 0) + padX;
+  return DETAIL_CONTENT_WIDTH + padX;
 }
 
 export function columnsForPreset(preset: ResolvedPreset): readonly InvestorColumnDef[] {
@@ -92,7 +96,7 @@ export function columnsForPreset(preset: ResolvedPreset): readonly InvestorColum
 }
 
 export function presetMinWidth(preset: ResolvedPreset, unit: InvestorViewUnit): number {
-  return columnsForPreset(preset).reduce((sum, col) => sum + columnWidth(col, unit), 0);
+  return columnsForPreset(preset).reduce((sum, col) => sum + columnWidth(col, unit, preset === "summary-narrow"), 2 * EDGE_EXTRA_PX);
 }
 
 export function resolvePreset(
@@ -107,10 +111,10 @@ export function resolvePreset(
   return "summary-narrow";
 }
 
-export function gridTemplateFor(columns: readonly InvestorColumnDef[], unit: InvestorViewUnit): string {
+export function gridTemplateFor(columns: readonly InvestorColumnDef[], unit: InvestorViewUnit, narrow = false): string {
   return columns
-    .map((col) => {
-      const minPx = columnWidth(col, unit);
+    .map((col, index) => {
+      const minPx = columnWidth(col, unit, narrow) + (index === 0 || index === columns.length - 1 ? EDGE_EXTRA_PX : 0);
       return col.key === "day" ? `${minPx}px` : `minmax(${minPx}px, 1fr)`;
     })
     .join(" ");

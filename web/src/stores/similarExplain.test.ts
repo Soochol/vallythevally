@@ -117,7 +117,7 @@ describe("similar explain", () => {
   it("formats dates, alignment labels, and compact ATR mini bars", () => {
     expect(alignmentLabel("full_bullish")).toBe("정배열 5>20>60");
     expect(formatDateRange("2026-10-29", "2026-11-09")).toBe("2026.10.29 – 11.09");
-    expect(formatCompactRange("2024-07-22", "2024-07-31")).toBe("2024 07.22–07.31");
+    expect(formatCompactRange("2024-07-22", "2024-07-31")).toBe("2024.07.22–07.31");
     const mini = toMiniBars(sampleRef.bars, sampleRef.coreStartIndex);
     expect(mini).toHaveLength(sampleRef.bars.length);
     expect(mini[sampleRef.coreStartIndex]?.o).toBe(0);

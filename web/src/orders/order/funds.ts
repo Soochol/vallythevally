@@ -17,7 +17,6 @@ export const buyableName = (funding: OrderFunding | null): string =>
 
 export const fundsBasis = (orderable: TradingOrderable): string => `${formatPrice(orderable.price, false)}원 기준`;
 
-export type FundsAmountScale = "l" | "m" | "b" | "s";
 
 export type CreditFundsState =
   | { readonly kind: "loading" }
@@ -43,7 +42,6 @@ export interface FundsRates {
 export interface FundsView {
   readonly basis: string;
   readonly cards: readonly [FundsCard, FundsCard];
-  readonly amountScale: FundsAmountScale;
   readonly noMarginAmount: string | null;
   readonly creditUnavailableReason: string | null;
   readonly unpaid: string | null;
@@ -53,9 +51,6 @@ export interface FundsView {
 const bareRate = (rate: number | null): string => (rate === null ? "-" : String(rate));
 
 const appliedRateText = (rate: number | null): string => (rate === null ? "-" : `${rate}%`);
-
-const amountScaleFor = (longest: number): FundsAmountScale =>
-  longest >= 17 ? "s" : longest >= 15 ? "b" : longest >= 12 ? "m" : "l";
 
 function creditCard(credit: CreditFundsState): FundsCard {
   switch (credit.kind) {
@@ -103,11 +98,9 @@ export function fundsView(orderable: TradingOrderable, credit: CreditFundsState)
     disabled: false,
   };
   const creditView = creditCard(credit);
-  const longest = Math.max(cash.amount.length, creditView.amount.length);
   return {
     basis: fundsBasis(orderable),
     cards: [cash, creditView],
-    amountScale: amountScaleFor(longest),
     noMarginAmount: includesMargin ? formatWon(orderable.cashAmount) : null,
     creditUnavailableReason: credit.kind === "unavailable" ? credit.reason : null,
     unpaid: orderable.unpaid > 0 ? formatWon(orderable.unpaid) : null,

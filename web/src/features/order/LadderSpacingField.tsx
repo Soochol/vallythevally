@@ -2,6 +2,7 @@ import { useId } from "react";
 import { densityLabel, densitySpec, type Density } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { Segmented } from "../market-window/parts";
+import { PopRow } from "../overlay/PopoverFrame";
 import { DensitySlider } from "../ui/DensitySlider";
 import { LADDER_DENSITY_LABEL, LADDER_SPACING_MODES, ladderSpacingMode, resolveLadderDensity, type LadderSpacing } from "../../layout/windows/orderSettings";
 
@@ -28,25 +29,28 @@ export function LadderSpacingField({ value, title, onChange }: Props) {
   const note = ladderSpacingNote(value, listDensity);
 
   return (
-    <fieldset title={title} className="od-spacing">
-      <legend>{LADDER_DENSITY_LABEL}</legend>
-      <Segmented
-        label={LADDER_DENSITY_LABEL}
-        options={LADDER_SPACING_MODES}
-        value={ladderSpacingMode(value)}
-        className="od-spacing-seg"
-        describedBy={noteId}
-        onChange={(mode) => onChange(mode === "auto" ? "auto" : resolved)}
-      />
-      {value !== "auto" && (
-        <DensitySlider
-          label={`${LADDER_DENSITY_LABEL} 단계`}
-          value={value}
-          valueText={`${densityLabel(value)} · ${ladderMetrics(value)}`}
-          onChange={onChange}
+    <>
+      <PopRow label={LADDER_DENSITY_LABEL} title={title}>
+        <Segmented
+          label={LADDER_DENSITY_LABEL}
+          options={LADDER_SPACING_MODES}
+          value={ladderSpacingMode(value)}
+          className="od-spacing-seg"
+          describedBy={noteId}
+          onChange={(mode) => onChange(mode === "auto" ? "auto" : resolved)}
         />
+      </PopRow>
+      {value !== "auto" && (
+        <div className="pop-row-extra od-spacing-slider">
+          <DensitySlider
+            label={`${LADDER_DENSITY_LABEL} 단계`}
+            value={value}
+            valueText={`${densityLabel(value)} · ${ladderMetrics(value)}`}
+            onChange={onChange}
+          />
+        </div>
       )}
       <p id={noteId} className="od-settings-note">{note}</p>
-    </fieldset>
+    </>
   );
 }

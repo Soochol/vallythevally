@@ -110,8 +110,8 @@ test("합쳐진 패널의 지표 줄은 서로 겹치지 않게 세로로 쌓고
   const [first, second] = overlay.children;
   expect(first?.style.top).toBe("304px");
   expect(second?.style.top).toBe("326px");
-  expect(first?.style.left).toBe("68px");
-  expect(second?.style.left).toBe("68px");
+  expect(first?.style.left).toBe("72px");
+  expect(second?.style.left).toBe("72px");
   expect([...legend.openPanelExtents()]).toEqual([["p1", { bottom: 46, paneHeight: 140 }]]);
   legend.render(mergedRows, null);
   expect([...legend.openPanelExtents()]).toEqual([["p1", { bottom: 46, paneHeight: 140 }]]);

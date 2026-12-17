@@ -4,7 +4,8 @@ import { isSharedAudioRunning, subscribeAudioRunning } from "../../lib/sound/ton
 import { previewTradeSound, primeTradeSound } from "../../stores/tradeSound";
 import { useLastCustomHighlightWon, useTradeHighlight, useUiStore } from "../../stores/ui";
 import { Segmented, type SegmentOption } from "../market-window/parts";
-import { Switch } from "../ui/Switch";
+import { PopGroup, PopRow, PopSwitchRow } from "../overlay/PopoverFrame";
+import { TextButton } from "../ui/WindowRows";
 import {
   formatThresholdWon,
   HIGHLIGHT_PRESETS,
@@ -15,6 +16,8 @@ import {
 import { WonThresholdInput } from "./WonThresholdInput";
 
 type PresetChoice = HighlightPresetKey | "custom";
+
+const TRADE_HIGHLIGHT_GROUP_LABEL = "강조 · 10호가·호가주문·체결창";
 
 const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
   ...HIGHLIGHT_PRESETS.map((preset) => ({
@@ -28,10 +31,10 @@ const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
 const ALL_PRESET_CHOICES: readonly PresetChoice[] = PRESET_OPTIONS.map((option) => option.value);
 
 const PREVIEW_ROWS = [
-  { time: "10:00:04", price: 70_100, qty: 300, qtyText: "300", side: "buy" as const, dir: "up" as const },
-  { time: "10:00:03", price: 70_000, qty: 100, qtyText: "100", side: "none" as const, dir: undefined },
-  { time: "10:00:02", price: 70_100, qty: 2_200, qtyText: "2,200", side: "buy" as const, dir: "up" as const },
-  { time: "10:00:01", price: 70_000, qty: 500, qtyText: "500", side: "sell" as const, dir: "down" as const },
+  { time: "10:00:04", price: 70_100, qty: 300, qtyText: "300", side: "buy" as const },
+  { time: "10:00:03", price: 70_000, qty: 100, qtyText: "100", side: "none" as const },
+  { time: "10:00:02", price: 70_100, qty: 2_200, qtyText: "2,200", side: "buy" as const },
+  { time: "10:00:01", price: 70_000, qty: 500, qtyText: "500", side: "sell" as const },
 ] as const;
 
 function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; readonly highlight: TradeHighlight }) {
@@ -45,7 +48,7 @@ function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; 
 
   return (
     <>
-      <div className="ts-prev" aria-hidden="true">
+      <div className="win-card ts-prev" aria-hidden="true">
         {rows.map((row) => (
           <div
             key={row.time}
@@ -54,8 +57,8 @@ function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; 
             data-side={row.highlighted ? row.side : undefined}
           >
             <span>{row.time}</span>
-            <span data-dir={row.dir}>{row.price.toLocaleString("ko-KR")}</span>
-            <span className="ts-prev-qty" data-dir={row.highlighted ? row.side === "buy" ? "up" : "down" : undefined}>{row.qtyText}</span>
+            <span>{row.price.toLocaleString("ko-KR")}</span>
+            <span className="ts-prev-qty" data-dir={row.side === "buy" ? "up" : row.side === "sell" ? "down" : undefined}>{row.qtyText}</span>
           </div>
         ))}
       </div>
@@ -71,9 +74,10 @@ interface Props {
   readonly standalone?: boolean;
   readonly minWon?: number;
   readonly resetEpoch?: number;
+  readonly groupLabel?: string;
 }
 
-export function TradeHighlightField({ standalone = false, minWon = 0, resetEpoch = 0 }: Props) {
+export function TradeHighlightField({ standalone = false, minWon = 0, resetEpoch = 0, groupLabel = TRADE_HIGHLIGHT_GROUP_LABEL }: Props) {
   const highlight = useTradeHighlight();
   const lastCustomWon = useLastCustomHighlightWon();
   const setHighlight = useUiStore((s) => s.setTradeHighlight);
@@ -112,88 +116,62 @@ export function TradeHighlightField({ standalone = false, minWon = 0, resetEpoch
   };
 
   return (
-    <div className={standalone ? "ts-grp" : "ts-grp hl-field-section"} data-testid="trade-highlight-field">
-      <h5>
-        강조 <small>10호가·호가주문·체결창</small>
-      </h5>
-      <div className="ts-fr">
-        <span className="ts-lbl">큰 체결</span>
-        <div className="ts-ctrl">
-          <Switch
-            size="sm"
-            checked={highlight.enabled}
-            ariaLabel="큰 체결 강조"
-            label={<span className="ts-sw-state">{highlight.enabled ? "켬" : "끔"}</span>}
-            className="ts-sw"
-            onChange={(enabled) => setHighlight({ ...highlight, enabled })}
+    <PopGroup label={groupLabel} data-testid="trade-highlight-field">
+      <PopSwitchRow
+        label={standalone ? "큰 체결" : "큰 체결 강조"}
+        ariaLabel="큰 체결 강조"
+        checked={highlight.enabled}
+        onChange={(enabled) => setHighlight({ ...highlight, enabled })}
+      />
+      <PopRow label="기준">
+        <Segmented<PresetChoice>
+          label="체결 하이라이트 프리셋"
+          options={PRESET_OPTIONS}
+          value={currentPreset}
+          disabled={highlight.enabled ? undefined : ALL_PRESET_CHOICES}
+          onChange={applyPreset}
+        />
+      </PopRow>
+      {currentPreset === "custom" && (
+        <div className="pop-row-extra">
+          <WonThresholdInput
+            value={highlight.thresholdWon}
+            label="기준 금액"
+            disabled={!highlight.enabled}
+            inputRef={inputRef}
+            onCommit={(thresholdWon) => setHighlight({ ...highlight, thresholdWon })}
           />
         </div>
-
-        <span className="ts-lbl">기준</span>
-        <div className="ts-ctrl">
-          <Segmented<PresetChoice>
-            label="체결 하이라이트 프리셋"
-            options={PRESET_OPTIONS}
-            value={currentPreset}
-            disabled={highlight.enabled ? undefined : ALL_PRESET_CHOICES}
-            className="ts-seg"
-            onChange={applyPreset}
-          />
-          {currentPreset === "custom" && (
-            <WonThresholdInput
-              value={highlight.thresholdWon}
-              label="기준 금액"
-              disabled={!highlight.enabled}
-              inputRef={inputRef}
-              onCommit={(thresholdWon) => setHighlight({ ...highlight, thresholdWon })}
-            />
-          )}
-        </div>
-
-        <span className="ts-lbl">소리</span>
-        <div className="ts-ctrl">
-          <div className="ts-sound-row">
-            <Switch
-              size="sm"
-              checked={highlight.sound}
-              disabled={!highlight.enabled}
-              ariaLabel="큰 체결 소리"
-              label={<span className="ts-sw-state">{highlight.sound ? "켬" : "끔"}</span>}
-              className="ts-sw"
-              onChange={(sound) => {
-                if (sound) primeTradeSound();
-                setHighlight({ ...highlight, sound });
-              }}
-            />
-            <button
-              type="button"
-              className="ts-link"
-              disabled={!highlight.enabled}
-              onClick={() => previewTradeSound()}
-            >
-              미리 듣기
-            </button>
-          </div>
-          {showBlockedNotice && (
-            <p className="hl-sound-note" data-testid="hl-sound-blocked">
-              화면을 한 번 누르면 소리가 켜집니다
-            </p>
-          )}
-        </div>
-      </div>
-
+      )}
+      <PopSwitchRow
+        label={standalone ? "소리" : "큰 체결 소리"}
+        ariaLabel="큰 체결 소리"
+        checked={highlight.sound}
+        disabled={!highlight.enabled}
+        beforeSwitch={(
+          <TextButton disabled={!highlight.enabled} onClick={() => previewTradeSound()}>
+            미리 듣기
+          </TextButton>
+        )}
+        onChange={(sound) => {
+          if (sound) primeTradeSound();
+          setHighlight({ ...highlight, sound });
+        }}
+      />
+      {showBlockedNotice && (
+        <p className="hl-sound-note" data-testid="hl-sound-blocked">
+          화면을 한 번 누르면 소리가 켜집니다
+        </p>
+      )}
       {standalone ? (
         <TradeSettingsPreview minWon={minWon} highlight={highlight} />
       ) : (
         highlight.enabled && (
-          <div className="hl-preview" aria-hidden="true">
-            <div className="hl-preview-row" data-hl="" data-side="buy">
-              <span>강조</span>
-              <span className="hl-preview-qty">{formatThresholdWon(highlight.thresholdWon)}↑</span>
-            </div>
-          </div>
+          <PopRow label="미리보기" className="hl-preview" aria-hidden="true">
+            <span className="hl-preview-chip" data-hl="" data-side="buy">{formatThresholdWon(highlight.thresholdWon)}↑</span>
+          </PopRow>
         )
       )}
-    </div>
+    </PopGroup>
   );
 }

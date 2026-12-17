@@ -135,7 +135,7 @@ test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김�
 
   fireEvent.click(within(book).getByTestId("book-settings-button"));
   const bookPop = await screen.findByTestId("book-settings");
-  fireEvent.click(within(bookPop).getByRole("checkbox", { name: "구분선" }));
+  fireEvent.click(within(bookPop).getByRole("switch", { name: "구분선" }));
   expect(bookLadder.hasAttribute("data-divider")).toBe(false);
   expect(orderLadder.hasAttribute("data-divider")).toBe(false);
   expect(useUiStore.getState().prefs.orderSettings.divider).toBe(false);

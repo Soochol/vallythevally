@@ -117,7 +117,7 @@ test("매수·매도 접수·실시간 체결 소리 및 음소거 토글 동작
   expect(tones).toHaveLength(afterSell);
 
   fireEvent.click(screen.getByTestId("order-settings-button"));
-  const soundCheck = within(await screen.findByTestId("order-settings")).getByRole("checkbox", { name: new RegExp(ORDER_SOUND_LABEL) });
+  const soundCheck = within(await screen.findByTestId("order-settings")).getByRole("switch", { name: new RegExp(ORDER_SOUND_LABEL) });
   fireEvent.click(soundCheck);
   await act(async () => {
     env.emitAccountUpdate();

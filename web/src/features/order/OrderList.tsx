@@ -1,27 +1,42 @@
-import { type RefObject, useRef } from "react";
+import { type ReactNode, type RefObject, useRef } from "react";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
+import { formatPrice } from "../../lib/format";
 import { Popover } from "../../ui/Popover";
 import { menuIndex, type Placement } from "../../ui/position";
+import { PopItem, PopoverFrame } from "../overlay/PopoverFrame";
+import { TextButton } from "../ui/WindowRows";
 import type { OrderDrag } from "./useOrderDrag";
 
 export type OrderListItem =
-  | { kind: "heading"; label: string }
-  | { kind: "separator" }
+  | { kind: "note"; label: string }
   | { kind: "order"; label: string; order: TradingOpenOrder; disabled: boolean; title?: string; onBlockedDrag?: () => void; onSelect(): void }
-  | { kind: "cancelRow"; label: string; order: TradingOpenOrder; disabled: boolean; title?: string; onBlockedDrag?: () => void; onSelect(): void }
-  | { kind: "action"; label: string; danger?: boolean; disabled: boolean; title?: string; onSelect(): void };
+  | { kind: "cancelRow"; order: TradingOpenOrder; disabled: boolean; title?: string; onBlockedDrag?: () => void; onSelect(): void }
+  | { kind: "action"; label: ReactNode; meta?: string; disabled: boolean; title?: string; onSelect(): void };
+
+interface OrderListHead {
+  title: ReactNode;
+  aside?: string;
+}
+
+interface OrderListFooter {
+  hint?: string;
+  label: string;
+  disabled: boolean;
+  title?: string;
+  onSelect(): void;
+}
 
 interface Props {
   label: string;
+  head: OrderListHead;
   items: readonly OrderListItem[];
+  footer?: OrderListFooter;
   drag: OrderDrag;
   root: RefObject<HTMLElement | null>;
   point?: { x: number; y: number };
   placement?: Placement;
   onClose: () => void;
 }
-
-const ITEM_CLASS = "ui-menu-item group hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent";
 
 let clearDblClickGuard: (() => void) | null = null;
 
@@ -48,7 +63,7 @@ function suppressFollowingDblClick(): void {
   window.addEventListener("pagehide", clear);
 }
 
-export function OrderList({ label, items, drag, root, point, placement, onClose }: Props) {
+export function OrderList({ label, head, items, footer, drag, root, point, placement, onClose }: Props) {
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("button") ?? null);
   const focusTarget = useRef<HTMLElement | null>(point ? (document.activeElement instanceof HTMLElement ? document.activeElement : null) : trigger.current);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -72,41 +87,57 @@ export function OrderList({ label, items, drag, root, point, placement, onClose 
 
   buttons.current = [];
   const register = (el: HTMLButtonElement | null) => { buttons.current.push(el); };
+  const pick = (select: () => void) => (e: React.MouseEvent) => {
+    if (e.detail > 0) suppressFollowingDblClick();
+    select();
+    onClose();
+  };
   return (
     <Popover anchor={trigger} point={point} placement={placement} focusTarget={focusTarget} onClose={(reason) => { if (reason === "escape") drag.abort(); onClose(); }} role="menu" aria-label={label} onKeyDown={onKeyDown}
-      className="ui-menu z-40">
-      {items.map((item, i) => {
-        if (item.kind === "separator") return <div key={i} role="separator" className="my-1 border-t border-line" />;
-        if (item.kind === "heading") return <div key={i} role="presentation" className="ui-menu-heading">{item.label}</div>;
-        const pick = (e: React.MouseEvent) => {
-          if (e.detail > 0) suppressFollowingDblClick();
-          item.onSelect();
-          onClose();
-        };
-        if (item.kind === "action") {
-          return <button key={i} ref={register} type="button" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} className={`${ITEM_CLASS} ${item.danger ? "text-danger" : ""}`} onClick={pick}>
-            <span className="group-disabled:text-[var(--text-off)]">{item.label}</span>
-          </button>;
-        }
-        if (item.kind === "cancelRow") {
-          return <div key={i} role="presentation" className="od-list-row od-list-order" data-testid="order-list-row" data-disabled={item.disabled ? "" : undefined} title={item.disabled ? item.title : undefined}
-            onPointerDown={(e) => {
-              if (!item.disabled) drag.begin({ source: { kind: "order", order: item.order }, origin: e.currentTarget.closest("[role=menu]")?.getBoundingClientRect() ?? null, onMoved: onClose }, e);
-              else if (e.button === 0) item.onBlockedDrag?.();
-            }}>
-            <span className="od-list-value">{item.label}</span>
-            <button ref={register} type="button" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${item.label} 취소`} className="od-list-cancel" onClick={pick}>취소</button>
-          </div>;
-        }
-        return <button key={i} ref={register} type="button" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${item.label} 취소`} className={`${ITEM_CLASS} od-list-order`} onClick={pick}
-          onPointerDown={(e) => {
-            if (!item.disabled) drag.begin({ source: { kind: "order", order: item.order }, origin: e.currentTarget.closest("[role=menu]")?.getBoundingClientRect() ?? null, onMoved: onClose }, e);
-            else if (e.button === 0) item.onBlockedDrag?.();
-          }}>
-          <span className="group-disabled:text-[var(--text-off)]">{item.label}</span>
-          <span className="od-list-verb group-disabled:text-[var(--text-off)]">취소</span>
-        </button>;
-      })}
+      className="od-list-menu z-40">
+      <PopoverFrame
+        head={head}
+        footer={footer === undefined ? undefined : (
+          <>
+            <span className="od-hint">{footer.hint}</span>
+            <TextButton ref={register} tone="danger" role="menuitem" disabled={footer.disabled} title={footer.disabled ? footer.title : undefined} onClick={pick(footer.onSelect)}>{footer.label}</TextButton>
+          </>
+        )}
+      >
+        {items.map((item, i) => {
+          if (item.kind === "note") return <p key={i} role="presentation" className="od-list-empty">{item.label}</p>;
+          if (item.kind === "action") {
+            return (
+              <PopItem key={i} ref={register} role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} meta={item.meta} onClick={pick(item.onSelect)}>
+                {item.label}
+              </PopItem>
+            );
+          }
+          if (item.kind === "order") {
+            return (
+              <PopItem key={i} ref={register} role="menuitem" className="od-list-order" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${item.label} 취소`} meta="취소" onClick={pick(item.onSelect)}
+                onPointerDown={(e) => {
+                  if (!item.disabled) drag.begin({ source: { kind: "order", order: item.order }, origin: e.currentTarget.closest("[role=menu]")?.getBoundingClientRect() ?? null, onMoved: onClose }, e);
+                  else if (e.button === 0) item.onBlockedDrag?.();
+                }}>
+                {item.label}주
+              </PopItem>
+            );
+          }
+          const cancelName = `${formatPrice(item.order.price, false)}원 · ${item.order.openQuantity.toLocaleString("ko-KR")}`;
+          return (
+            <div key={i} role="presentation" className="od-list-row od-list-order" data-testid="order-list-row" data-disabled={item.disabled ? "" : undefined} title={item.disabled ? item.title : undefined}
+              onPointerDown={(e) => {
+                if (!item.disabled) drag.begin({ source: { kind: "order", order: item.order }, origin: e.currentTarget.closest("[role=menu]")?.getBoundingClientRect() ?? null, onMoved: onClose }, e);
+                else if (e.button === 0) item.onBlockedDrag?.();
+              }}>
+              <span className="od-list-value">{formatPrice(item.order.price, false)}원</span>
+              <span className="od-list-qty">{item.order.openQuantity.toLocaleString("ko-KR")}주</span>
+              <TextButton ref={register} tone="cancel" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${cancelName} 취소`} className="od-list-cancel" onClick={pick(item.onSelect)}>취소</TextButton>
+            </div>
+          );
+        })}
+      </PopoverFrame>
     </Popover>
   );
 }

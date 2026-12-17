@@ -102,7 +102,8 @@ test("초기 로딩·감시 종목 없음·조건에 맞는 행 없음을 공용
   fireEvent.click(screen.getByRole("radio", { name: "순매도" }));
   expect(screen.getByText("순매도 종목이 없습니다")).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "체결" }));
-  fireEvent.change(screen.getByRole("combobox", { name: "고래 기준 금액" }), { target: { value: "100000000" } });
+  fireEvent.click(screen.getByRole("button", { name: "고래 기준 금액" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "1억 이상" }));
   expect(screen.getByText("1억 이상 체결이 없습니다")).toBeTruthy();
 });
 
@@ -131,7 +132,8 @@ test("기준 금액은 열린 모든 고래 창에 함께 적용된다", () => {
   });
   expect(screen.getAllByTestId("whale-table").map(rowSymbols)).toEqual([["000660", "005930"], ["000660", "005930"]]);
 
-  fireEvent.change(screen.getAllByRole("combobox", { name: "고래 기준 금액" })[0]!, { target: { value: "300000000" } });
+  fireEvent.click(screen.getAllByRole("button", { name: "고래 기준 금액" })[0]!);
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "3억 이상" }));
   expect(screen.getAllByTestId("whale-table").map(rowSymbols)).toEqual([["000660"], ["000660"]]);
 });
 

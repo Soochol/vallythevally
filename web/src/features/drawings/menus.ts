@@ -20,12 +20,12 @@ import { currentActionKeys, useUiStore } from "../../stores/ui";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { kstDateOf } from "../book-replay/replay";
 import { controllerFor } from "../grid/controllers";
-import { CalendarIcon, CameraIcon, ClockIcon, CopyIcon, DRAWING_ICONS, Icon, PlusIcon } from "../../ui/icons";
+import { DRAWING_ICONS, Icon } from "../../ui/icons";
 import { jumpCellToDate } from "../jump/jumpDateAction";
 import { isPhoneSurface } from "../surface/surfacePort";
 import { scopeKeyOfChart } from "../tick-replay/scope";
 import { jumpToAnchor } from "../jump/jumpToBar";
-import type { MenuItem } from "../menu/Menu";
+import type { MenuFrame, MenuItem } from "../menu/Menu";
 import { formatShortDay } from "../../replay/replayModel";
 import { canCopyImage, saveSnapshot } from "../snapshot/saveSnapshot";
 import { secondOfDay } from "../../feed/tradeTape";
@@ -59,7 +59,6 @@ function pastViewItems(
     {
       kind: "action",
       label: `이 날로 과거 보기 · ${date}`,
-      icon: createElement(CalendarIcon, { size: 14 }),
       disabled,
       disabledReason: isTodayDate ? "오늘 봉" : isLatestLiveDay ? "마지막 실시간 봉" : undefined,
       onSelect: () => void jumpCellToDate(surface.cellId, date),
@@ -91,7 +90,6 @@ function tickReplayItems(
     {
       kind: "action",
       label: "이 시각부터 틱 복기",
-      icon: createElement(ClockIcon, { size: 14 }),
       hint: formatKstClock(pointT),
       disabled: !hasData,
       disabledReason,
@@ -100,7 +98,6 @@ function tickReplayItems(
     {
       kind: "action",
       label: "이 날 처음부터 틱 복기",
-      icon: createElement(ClockIcon, { size: 14 }),
       hint: formatShortDay(date),
       disabled: !hasData,
       disabledReason,
@@ -125,9 +122,13 @@ function jumpItems(surface: DrawingSurface, period: Period, barTime: number | nu
   return [{
     kind: "action",
     label: `${jumpTargetName(periods)}차트에서 보기 · ${anchor.label}`,
-    icon: glyph("M4 12h13M12 6l6 6-6 6M21 5v14"),
     onSelect: () => void jumpToAnchor(surface.cellId, anchor),
   }];
+}
+
+function chartPointHeading(view: NonNullable<ReturnType<DrawingSurface["host"]["view"]>>, point: NonNullable<ReturnType<DrawingSurface["pointAt"]>>): { readonly title: string; readonly aside?: string } {
+  const title = point.target.format(point.price);
+  return point.t === null ? { title } : { title, aside: formatBarTime(point.t, view.period) };
 }
 
 function chartItems(
@@ -144,11 +145,11 @@ function chartItems(
   const watchAction: MenuItem = {
     kind: "action",
     label: "관심종목에 넣기",
-    icon: createElement(PlusIcon),
     hint: symbolMembershipHint(lists, watchlist.id, view.symbol),
     keepOpen: true,
     onSelect: onOpenWatchPicker,
   };
+  const pointHeading = chartPointHeading(view, point);
   const barTime = surface.barTimeAt(at);
   const timeActions: MenuItem[] = [
     ...pastViewItems(surface, view.period, barTime),
@@ -156,14 +157,13 @@ function chartItems(
     ...jumpItems(surface, view.period, barTime),
   ];
   return [
-    { kind: "heading", label: [point.target.format(point.price), ...(point.t === null ? [] : [formatBarTime(point.t, view.period)])].join(" · ") },
-    { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", icon: glyph(DRAWING_ICONS.hline), hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
+    { kind: "heading", label: [pointHeading.title, ...(pointHeading.aside === undefined ? [] : [pointHeading.aside])].join(" · ") },
+    { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
     watchAction,
-    ...(timeActions.length > 0 ? [{ kind: "separator" as const }, { kind: "heading" as const, label: "시점 · 복기" }, ...timeActions] : []),
+    ...(timeActions.length > 0 ? [{ kind: "separator" as const }, ...timeActions] : []),
     { kind: "separator" },
-    { kind: "heading", label: "이미지" },
-    ...(canCopyImage() ? [{ kind: "action" as const, label: "차트 이미지 복사", icon: createElement(CopyIcon, { size: 14 }), hint: shortcutOf(keys, "snapshotCopy"), onSelect: () => void saveSnapshot(surface.cellId, "copy") }] : []),
-    { kind: "action", label: "차트 이미지 내려받기", icon: createElement(CameraIcon, { size: 14 }), hint: shortcutOf(keys, "snapshotDownload"), onSelect: () => void saveSnapshot(surface.cellId, "download") },
+    ...(canCopyImage() ? [{ kind: "action" as const, label: "차트 이미지 복사", hint: shortcutOf(keys, "snapshotCopy"), onSelect: () => void saveSnapshot(surface.cellId, "copy") }] : []),
+    { kind: "action", label: "차트 이미지 내려받기", hint: shortcutOf(keys, "snapshotDownload"), onSelect: () => void saveSnapshot(surface.cellId, "download") },
   ];
 }
 
@@ -188,9 +188,27 @@ export function emptyAreaMenu(
     ...(session.clip ? [action("붙여넣기", () => surface.paste())] : []),
     { kind: "check", label: "모든 드로잉 숨기기", checked: prefs.hideAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ hideAll: !useUiStore.getState().prefs.drawing.hideAll }) },
     { kind: "check", label: "모든 드로잉 잠그기", checked: prefs.lockAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ lockAll: !useUiStore.getState().prefs.drawing.lockAll }) },
-    { kind: "action", label: `${periodLabel} 드로잉 모두 지우기…`, icon: glyph(DRAWING_ICONS.trash), danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
+    { kind: "action", label: `${periodLabel} 드로잉 모두 지우기…`, danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
   ] : [];
   return [...chartSection, ...drawingSection];
+}
+
+export interface FramedMenu {
+  readonly frame: MenuFrame | null;
+  readonly items: MenuItem[];
+}
+
+export function framedEmptyAreaMenu(
+  surface: DrawingSurface,
+  at: ScreenPoint | null,
+  tickReplay: TickReplayMenuContext | null,
+  onOpenWatchPicker: () => void,
+): FramedMenu {
+  const items = emptyAreaMenu(surface, at, tickReplay, onOpenWatchPicker);
+  const view = surface.host.view();
+  const point = at === null ? null : surface.pointAt(at);
+  if (!view || !point || items[0]?.kind !== "heading") return { frame: null, items };
+  return { frame: chartPointHeading(view, point), items: items.slice(1) };
 }
 
 export function drawingMenu(

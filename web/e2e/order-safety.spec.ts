@@ -4,6 +4,7 @@ import { BASE, cellAt, center, chipAt, commandOf, dragChip, holdOrderIntent, hol
 
 const THREE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3), openOrder("0000003", "sell", 70_100, 4)];
 const ROUTE_LABEL = { combined: "SOR", krx: "KRX", nxt: "NXT" } as const;
+const RIGHT_EDGE_WIDTH = 280;
 const CLOCK_START = new Date("2026-11-18T10:00:00+09:00");
 const openOrderSeen = (api: ReturnType<typeof tradingApi>) => api.seen.filter((entry) => entry.path === "/api/trading/open-orders").length;
 
@@ -43,8 +44,9 @@ test("접수 합계 목록에서 값 글자를 눌러도 취소되지 않고 취
   const menu = page.getByRole("menu", { name: "매수 접수 주문" });
   const rows = menu.getByTestId("order-list-row");
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText("70,000원 · 5");
-  await rows.first().getByText("70,000원 · 5").click();
+  await expect(rows.first()).toContainText("70,000원");
+  await expect(rows.first()).toContainText("5주");
+  await rows.first().getByText("70,000원", { exact: true }).click();
   await expect(menu).toBeVisible();
   expect(api.writes).toHaveLength(0);
   await rows.first().getByRole("menuitem", { name: "취소" }).click();
@@ -186,7 +188,7 @@ async function overlapPointInOrderCell(page: Page, item: Locator): Promise<{ pag
 test("이 가격 모두 취소를 주문 칸 위에서 빠르게 두 번 눌러도 취소만 한 번 나가고 신규 주문은 나가지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 70_000, 7)]);
-  await openOrderWindow(page, scenario);
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, RIGHT_EDGE_WIDTH);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const item = menu.getByRole("menuitem", { name: "이 가격 모두 취소" });
@@ -240,7 +242,7 @@ test("주문 한 건의 칩 메뉴 취소를 주문 칸 위에서 빠르게 두 
 test("이 가격 모두 취소를 주문 칸 위에서 빠르게 네 번 눌러도 취소만 한 번 나가고 신규 주문은 나가지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 70_000, 7)]);
-  await openOrderWindow(page, scenario);
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, RIGHT_EDGE_WIDTH);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const item = menu.getByRole("menuitem", { name: "이 가격 모두 취소" });
@@ -286,7 +288,7 @@ test("접수 합계 목록의 줄 취소를 빠르게 두 번 눌러도 취소�
 test("메뉴로 취소한 뒤 새로 더블클릭하면 신규 주문이 나간다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 70_000, 7)]);
-  await openOrderWindow(page, scenario);
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, RIGHT_EDGE_WIDTH);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const item = menu.getByRole("menuitem", { name: "이 가격 모두 취소" });

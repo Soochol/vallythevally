@@ -74,7 +74,6 @@ interface MiniCandlesProps {
   coreStartIndex: number;
   width: number;
   height: number;
-  variant: "ref" | "case";
   showMa?: boolean;
   scale?: EqualAtrScale;
   className?: string;
@@ -86,7 +85,6 @@ export function MiniCandles({
   coreStartIndex,
   width,
   height,
-  variant,
   showMa = false,
   scale,
   className,
@@ -125,8 +123,6 @@ export function MiniCandles({
   const clampedCore = clampCoreIndex(coreStartIndex, points.length);
   const bandX = padX + clampedCore * step;
   const bandW = innerW - clampedCore * step;
-  const bandFill = variant === "case" ? "var(--case-soft)" : "var(--accent-soft)";
-  const bandStroke = variant === "case" ? "var(--case)" : "var(--line-strong)";
 
   const buildMaPath = (key: "ma5" | "ma20"): string => {
     let d = "";
@@ -140,8 +136,7 @@ export function MiniCandles({
 
   return (
     <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      <rect x={bandX} y={1} width={Math.max(1, bandW)} height={height - 2} rx={2} fill={bandFill} />
-      <line x1={bandX} y1={1} x2={bandX} y2={height - 1} stroke={bandStroke} strokeWidth={1} strokeDasharray="2 2" opacity={0.75} />
+      <rect x={bandX} y={1} width={Math.max(1, bandW)} height={height - 2} rx={2} fill="var(--hover)" />
       {scale && (
         <line x1={padX} y1={yOf(0)} x2={width - padX} y2={yOf(0)} stroke="var(--line)" strokeWidth={1} strokeDasharray="2 2" />
       )}

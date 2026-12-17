@@ -7,6 +7,7 @@ import { formatWon } from "../../lib/format";
 import { FUNDING_LABEL } from "../../orders/order/funds";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { useWatchQuotes } from "../../stores/watchQuote";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { ColHead, SortHead } from "../ui/ColHead";
 import { HoldingRow } from "./HoldingRow";
 import {
@@ -89,36 +90,31 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, goT
   const totals = useMemo(() => summarizeHoldings(orderedRows), [orderedRows]);
   const otherFunding = useMemo(() => summarizeOtherFunding(balance, funding), [balance, funding]);
 
-  return (
+  const aside = orderedRows.length === 0 ? undefined : (
     <>
+      매입 <span data-testid="holdings-total-purchase">{formatWon(totals.totalPurchase)}</span> · 평가 <span data-testid="holdings-total-evaluation">{formatWon(totals.totalEvaluation)}</span>
+    </>
+  );
+  const footer = otherFunding === null ? undefined : (
+    <span className="od-holdings-other" data-testid="holdings-other-funding">
+      {`${FUNDING_LABEL[otherFunding.funding]} ${otherFunding.count}종목 별도 · ${signedWonText(otherFunding.totalProfit)}`}
+    </span>
+  );
+
+  return (
+    <PopoverFrame head={{ title: "보유종목", aside }} footer={footer}>
       {orderedRows.length > 0 ? (
         <>
-          <div className="od-holdings-summary" data-testid="holdings-summary">
-            <div className="od-holdings-summary-top">
-              <b className="od-holdings-summary-profit" data-tone={profitTone(totals.totalProfit)} data-testid="holdings-total-profit">
-                {signedWonText(totals.totalProfit)}
-              </b>
-              <span
-                className="od-holdings-summary-rate"
-                data-tone={percentTone(totals.totalReturnPct)}
-                data-testid="holdings-total-rate"
-              >
-                {percentText(totals.totalReturnPct)}
-              </span>
-            </div>
-            <div className="od-holdings-summary-sub">
-              <span className="od-holdings-summary-item">
-                <span className="od-holdings-summary-label">매입</span>
-                <span className="od-holdings-summary-value" data-testid="holdings-total-purchase">{formatWon(totals.totalPurchase)}</span>
-              </span>
-              <span className="od-holdings-summary-item">
-                <span className="od-holdings-summary-label">평가</span>
-                <span className="od-holdings-summary-value" data-testid="holdings-total-evaluation">{formatWon(totals.totalEvaluation)}</span>
-              </span>
-            </div>
-          </div>
+          <p className="od-holdings-summary" data-testid="holdings-summary">
+            <b className="od-holdings-summary-profit" data-tone={profitTone(totals.totalProfit)} data-testid="holdings-total-profit">
+              {signedWonText(totals.totalProfit)}
+            </b>
+            <span className="od-holdings-summary-rate" data-tone={percentTone(totals.totalReturnPct)} data-testid="holdings-total-rate">
+              {percentText(totals.totalReturnPct)}
+            </span>
+          </p>
           <ColHead className="od-rows-head" data-kind="holdings">
-            <span>종목</span>
+            <span>종목 · 수량 · 평단</span>
             <SortHead cell="span" align="end" direction={order.sort === "changeRate" ? "descending" : null} onSort={() => handleSort("changeRate")}>현재가</SortHead>
             <SortHead cell="span" align="end" direction={order.sort === "profit" ? "descending" : null} onSort={() => handleSort("profit")}>평가손익</SortHead>
           </ColHead>
@@ -137,11 +133,6 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, goT
       ) : (
         <p className="od-list-empty">보유종목이 없습니다</p>
       )}
-      {otherFunding !== null && (
-        <div className="od-holdings-other" data-testid="holdings-other-funding">
-          {`${FUNDING_LABEL[otherFunding.funding]} ${otherFunding.count}종목 별도 · ${signedWonText(otherFunding.totalProfit)}`}
-        </div>
-      )}
-    </>
+    </PopoverFrame>
   );
 }

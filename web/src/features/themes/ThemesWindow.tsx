@@ -8,16 +8,27 @@ import { ChevronIcon } from "../../ui/icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
-import { Badge } from "../ui/Badge";
+import { assessDataAge } from "../../lib/dataAge";
+import { useMarketDayState } from "../../stores/marketClosed";
+import { DataAgeNote } from "../data-age/DataAgeNote";
+import { useServerTime } from "../status/useServerTime";
+import { ColHead } from "../ui/ColHead";
 import { LiveStatus } from "../ui/LiveStatus";
-import { Segmented } from "../ui/Segmented";
+import { WindowSummary, WindowToolbar } from "../ui/WindowRows";
+import { Segmented } from "../market-window/parts";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { symbolDragProps } from "../../stores/symbolDrag";
-import { resolveThemeMemberRole } from "./themeRole";
+import { isThemeLeader } from "./themeRole";
 import "./themes.css";
 import { linkUserText } from "../status/linkText";
 
 type SortKey = "rate" | "breadth" | "count";
+
+const SORT_OPTIONS = [
+  { value: "rate", label: "등락률순" },
+  { value: "breadth", label: "상승비율순" },
+  { value: "count", label: "종목수순" },
+] as const;
 
 function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string; leaders: readonly string[]; polling: boolean; windowId: WindowId }) {
   const queryClient = useQueryClient();
@@ -45,8 +56,7 @@ function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string;
           <button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>다시 시도</button>
         </div>
       )}
-      {members.map((member, index) => {
-        const role = resolveThemeMemberRole(member, leaders, index);
+      {members.map((member) => {
         return (
           <button
             key={member.symbol}
@@ -56,8 +66,10 @@ function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string;
             {...symbolDragProps({ code: member.symbol, name: member.name, sourceWindow: windowId })}
             onClick={() => void openResult(queryClient, member.symbol, windowId)}
           >
-            <Badge tone={role.isLeader ? "accent" : "neutral"} className="thm-role">{role.label}</Badge>
-            <span className="thm-name">{member.name}</span>
+            <span className="thm-member-name">
+              <span className="thm-name">{member.name}</span>
+              {isThemeLeader(member, leaders) && <span className="win-tag thm-leader">주도</span>}
+            </span>
             <span className="thm-num">{member.price.toLocaleString("ko-KR")}</span>
             <span className={`thm-num ${member.changeRate > 0 ? "thm-up" : member.changeRate < 0 ? "thm-down" : ""}`}>
               {formatPercent(member.changeRate)}
@@ -80,6 +92,12 @@ export function ThemesWindow({ id }: { id: WindowId }) {
   const polling = connected && windowVisible && !stopped;
   const query = useKiwoomThemes(1, connected, polling);
 
+  const now = useServerTime();
+  const { openNow } = useMarketDayState(now);
+  const fetchedAt = query.data?.fetchedAt ?? null;
+  const dataAgeShown = assessDataAge(fetchedAt, now, "themes", openNow).label !== null;
+  const noticeShown = dataAgeShown || query.data?.complete === false || (query.isError && query.data !== undefined);
+
   useEffect(() => dropPendingOpen, []);
 
   const themes = useMemo(() => {
@@ -97,45 +115,43 @@ export function ThemesWindow({ id }: { id: WindowId }) {
 
   return (
     <div className="thm-window" data-testid="themes-window">
-      <div className="thm-head">
-        <Segmented<SortKey>
-          label="테마 정렬"
-          mode="pressed"
-          size="xs"
-          value={sort}
-          options={[
-            { value: "rate", label: "등락률순" },
-            { value: "breadth", label: "상승비율순" },
-            { value: "count", label: "종목수순" },
-          ]}
-          onChange={setSort}
-        />
-        <span className="thm-spacer" />
-        <span className="thm-meta thm-count">{themes.length > 0 ? `${themes.length}개 테마` : "테마 리더보드"}</span>
-        {connected && (
-          <LiveStatus
-            fetchedAt={query.data?.fetchedAt ?? null}
-            cadence="themes"
-            failure={query.isError ? "테마 목록을 받지 못했습니다" : null}
-            loading={query.isFetching && query.data === undefined}
-            live={polling}
-            stopped={stopped}
-            statusTestId="themes-live-status"
-            onToggle={() => setStopped((prev) => !prev)}
-          />
-        )}
-      </div>
-      {(query.data?.complete === false || (query.isError && query.data !== undefined)) && (
-        <div className="thm-notice">
-          {query.data?.complete === false && (
-            <Badge tone="warning" className="thm-incomplete">
-              {`일부만 받음 · ${query.data.skipped}개 빠짐`}
-            </Badge>
-          )}
+      <WindowToolbar
+        className="thm-bar"
+        trailing={
+          connected ? (
+            <LiveStatus
+              fetchedAt={fetchedAt}
+              failure={query.isError ? "테마 목록을 받지 못했습니다" : null}
+              loading={query.isFetching && query.data === undefined}
+              live={polling}
+              stopped={stopped}
+              statusTestId="themes-live-status"
+              onToggle={() => setStopped((prev) => !prev)}
+            />
+          ) : undefined
+        }
+      >
+        <Segmented<SortKey> label="테마 정렬" value={sort} options={SORT_OPTIONS} onChange={setSort} />
+      </WindowToolbar>
+      {noticeShown && (
+        <WindowSummary className="thm-notice">
+          {fetchedAt !== null && <DataAgeNote recordedAt={fetchedAt} cadence="themes" />}
+          {query.data?.complete === false && <span className="win-tag thm-incomplete">{`일부만 받음 · ${query.data.skipped}개 빠짐`}</span>}
           {query.isError && query.data !== undefined && (
             <span className="thm-stale" role="status" data-testid="themes-stale">받지 못했습니다</span>
           )}
-        </div>
+        </WindowSummary>
+      )}
+      {connected && themes.length > 0 && (
+        <ColHead className="thm-colhead thm-cols">
+          <span />
+          <span>{`테마 ${themes.length}개`}</span>
+          <span className="thm-col-end">등락률</span>
+          <span className="thm-col-breadth">
+            <span className="thm-ratio-full">오른 종목</span>
+            <span className="thm-ratio-compact">오른</span>
+          </span>
+        </ColHead>
       )}
       <div className="thm-body">
         {!connected ? (
@@ -150,15 +166,15 @@ export function ThemesWindow({ id }: { id: WindowId }) {
           themes.map((theme) => {
             const total = Math.max(theme.stockCount, 1);
             const upPct = Math.round((theme.rising / total) * 100);
-            const downPct = Math.round((theme.falling / total) * 100);
             const isOpen = expanded === theme.code;
             return (
               <div key={theme.code} className="thm-group">
                 <button
                   type="button"
-                  className="thm-row"
+                  className="thm-row thm-cols"
                   data-testid={`theme-row-${theme.code}`}
                   aria-expanded={isOpen}
+                  title={`상승 ${theme.rising} / 전체 ${theme.stockCount} (${upPct}%)`}
                   onClick={() => setExpanded(isOpen ? null : theme.code)}
                 >
                   <span className={`thm-meta inline-flex transition-transform duration-[var(--dur-fast)] ${isOpen ? "" : "-rotate-90"}`}><ChevronIcon size={12} /></span>
@@ -166,13 +182,11 @@ export function ThemesWindow({ id }: { id: WindowId }) {
                   <span className={`thm-num ${theme.changeRate > 0 ? "thm-up" : theme.changeRate < 0 ? "thm-down" : ""}`}>
                     {formatPercent(theme.changeRate)}
                   </span>
-                  <div className="thm-bar" aria-label={`상승 ${upPct}%`}>
+                  <div className="thm-bar-track" aria-label={`상승 ${upPct}%`}>
                     <div className="thm-bar-up" style={{ width: `${upPct}%` }} />
-                    <div className="thm-bar-down" style={{ width: `${downPct}%` }} />
                   </div>
-                  <span className="thm-num thm-meta thm-ratio" title={`상승 ${theme.rising} / 전체 ${theme.stockCount}`}>
-                    <span className="thm-ratio-full">{theme.rising}/{theme.stockCount} ({upPct}%)</span>
-                    <span className="thm-ratio-compact">{upPct}%</span>
+                  <span className="thm-num thm-meta thm-ratio">
+                    {theme.rising}/{theme.stockCount}
                   </span>
                 </button>
                 {isOpen && <ThemeMembersPanel code={theme.code} leaders={theme.leaders ?? []} polling={polling} windowId={id} />}

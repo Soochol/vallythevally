@@ -72,7 +72,7 @@ test("순매수 수량이 양수이고 금액이 음수면 금액 표식은 down
 
   const { client } = renderWithProviders(<ProgramWindow id={programId} />);
   const amount = await screen.findByTestId("program-net-amount");
-  const head = amount.closest(".pg-head");
+  const head = amount.closest(".pg-summary");
 
   expect(head?.getAttribute("data-direction")).toBe("up");
   expect(amount.getAttribute("data-dir")).toBe("down");

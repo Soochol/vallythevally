@@ -12,6 +12,7 @@ import { ScreenerUpdatingMark } from "../screener/ScreenerPanel";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { AddWindowMenu } from "./AddWindowMenu";
 import { ChartHeadTools } from "./ChartHeadTools";
+import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
 import type { DockInteraction } from "./dockInteraction";
 import { WINDOW_CONTENT } from "./contents";
 import { LinkDot } from "./LinkDot";
@@ -260,6 +261,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         <span className="dock-tab-actions">
           {stripOverflow.overflowing && <TabListMenu group={group} onSelect={select} />}
           {shown.kind === "chart" && <ChartHeadTools key={shown.id} cellId={shown.id} variant="dock" />}
+          {shown.kind === "index_intraday" && <IndexIntradayHeadTools key={shown.id} windowId={shown.id} variant="dock" />}
           {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
         </span>
       </div>

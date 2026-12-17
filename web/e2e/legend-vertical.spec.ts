@@ -134,7 +134,7 @@ test("가격 패널 지표는 세로 한 줄씩 전체 이름으로 쌓이고 �
   await expect(rows).toHaveCount(4);
   await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
   await expect(foldBtn).toContainText("지표 4");
-  await expect(foldBtn).toContainText("▴");
+  await expect(foldBtn.locator("[data-fold-caret]")).toHaveAttribute("data-fold-caret", "up");
 
   const boxes = await rows.evaluateAll((els) => els.map((el) => {
     const r = el.getBoundingClientRect();
@@ -174,7 +174,7 @@ test("가격 패널 지표는 세로 한 줄씩 전체 이름으로 쌓이고 �
 
   await foldBtn.click();
   await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
-  await expect(foldBtn).toContainText("▾");
+  await expect(foldBtn.locator("[data-fold-caret]")).toHaveAttribute("data-fold-caret", "down");
   await expect(rows.first()).toBeHidden();
 
   const ohlcBox = (await ohlcLine.boundingBox())!;

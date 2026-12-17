@@ -8,7 +8,7 @@ import { isMarketOpen } from "../../lib/time";
 import { formatPercent, formatPrice, MINUS } from "../../lib/format";
 import { isAfterMarketUnsupported } from "../../lib/marketSession";
 import type { WatchQuote } from "../../stores/quoteBook";
-import { formatQuantity, formatWon } from "../market-window/format";
+import { formatShares, formatWon } from "../market-window/format";
 import { secondOfDay } from "../../feed/tradeTape";
 import type { Position, ReplayHolding, UnknownPositionReason } from "../../journal/replayFills";
 import { groupKey, type PriceGroup } from "./orderRules";
@@ -147,7 +147,7 @@ export function thenCells({ holding, price }: ThenView, unit: ProfitUnit): Holdi
   if (position === null) return NO_CELLS;
   const figures = profitFiguresAt(position, price);
   return {
-    quantity: formatQuantity(position.quantity),
+    quantity: formatShares(position.quantity),
     average: formatPrice(position.averagePrice, false),
     profit: figuresDisplay(figures, unit),
     tone: figures === null ? undefined : profitTone(figures.won),

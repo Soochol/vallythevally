@@ -486,15 +486,8 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "phone-stock-landscape-head",
   "phone-watch-group-head",
   "phone-watch-head",
-  "pm-head",
-  "sim-lib-history-head",
-  "sim-list-head",
   "sys-head",
-  "thm-head",
   "tm-card-head",
-  "tm-head",
-  "tm-pop-head",
-  "wh-head",
 ];
 export const COLUMN_HEAD_EXCEPTION_CLASSES: readonly string[] = ["etf-butterfly-head", "phone-flow-mirror-head"];
 

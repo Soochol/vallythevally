@@ -17,9 +17,10 @@ import {
 } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { Popover } from "../../ui/Popover";
-import { swatchIndexAfterKey, swatchLinkAt } from "./linkSwatchKeys";
+import { PopItem, PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
+import { swatchIndexAfterKey, swatchIndexOfLink } from "./linkSwatchKeys";
 
-const CHOICES: readonly (LinkColor | null)[] = [null, ...LINK_COLORS];
+const OFF_INDEX = swatchIndexOfLink(null);
 
 const countHint = (count: number) => (count === 0 ? "없음" : `창 ${count}개`);
 
@@ -95,6 +96,11 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
     seedSymbolName,
   });
 
+  const choose = (link: LinkColor | null) => {
+    if (link !== window.link) useLayoutStore.getState().setLink(window.id, link, activeCell);
+    onClose();
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     event.stopPropagation();
     if (event.nativeEvent.isComposing) return;
@@ -110,54 +116,44 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
     swatches.current[next]?.focus();
   };
 
+  const colorSwatches = LINK_COLORS.map((link) => (
+    <button
+      key={link}
+      ref={(el) => { swatches.current[swatchIndexOfLink(link)] = el; }}
+      type="button"
+      role="menuitemradio"
+      className="link-swatch"
+      data-link={link}
+      aria-label={swatchName(link, countOf(link))}
+      aria-checked={window.link === link}
+      onPointerEnter={() => setPointed(link)}
+      onFocus={() => setFocused(link)}
+      onClick={() => choose(link)}
+    >
+      <span aria-hidden="true">{linkLabel(link)}</span>
+    </button>
+  ));
+
   return (
     <Popover anchor={dot} role="menu" aria-label="연동 색" aria-orientation="horizontal" onKeyDown={onKeyDown} onClose={onClose} className="link-swatch-menu z-40">
-      <div role="presentation" className="link-swatch-head">연동 색</div>
-      <div role="presentation" className="link-swatch-grid" onPointerLeave={() => setPointed(undefined)}>
-        {CHOICES.map((link, index) => (
-          <button
-            key={link ?? "off"}
-            ref={(el) => { swatches.current[index] = el; }}
-            type="button"
-            role="menuitemradio"
-            className="link-swatch"
-            data-link={link ?? undefined}
-            aria-label={swatchName(link, countOf(link))}
-            aria-checked={window.link === link}
-            onPointerEnter={() => setPointed(link)}
-            onFocus={() => setFocused(swatchLinkAt(index))}
-            onClick={() => {
-              if (link !== window.link) useLayoutStore.getState().setLink(window.id, link, activeCell);
-              onClose();
-            }}
-          >
-            {link !== null && <span aria-hidden="true">{linkLabel(link)}</span>}
-          </button>
-        ))}
-        <div role="separator" aria-orientation="vertical" className="link-swatch-rule" />
-      </div>
-      <div role="presentation" className="link-swatch-note" title={note}>{note}</div>
-      {canLock && (
-        <>
-          <div role="separator" className="link-swatch-divider" />
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={locked}
-            className="link-swatch-lock"
-            onClick={() => useLayoutStore.getState().toggleWindowLock(window.id, activeCell)}
-          >
-            <span className="link-swatch-lock-label">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="7" width="10" height="7" rx="1.8" />
-                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-              </svg>
-              이 창 종목 고정
-            </span>
-            <span className="link-swatch-switch" data-on={locked ? "" : undefined} aria-hidden="true" />
-          </button>
-        </>
-      )}
+      <PopoverFrame head={{ title: "연동 색", aside: <span className="link-swatch-note" title={note}>{note}</span> }}>
+        <div role="presentation" className="link-swatch-grid" onPointerLeave={() => setPointed(undefined)}>
+          {colorSwatches}
+        </div>
+        <PopItem
+          ref={(el) => { swatches.current[OFF_INDEX] = el; }}
+          className="link-swatch-off"
+          selected={window.link === null}
+          onPointerEnter={() => setPointed(null)}
+          onFocus={() => setFocused(null)}
+          onClick={() => choose(null)}
+        >
+          연동 끄기
+        </PopItem>
+        {canLock && (
+          <PopSwitchRow label="이 창 종목 고정" checked={locked} onChange={() => useLayoutStore.getState().toggleWindowLock(window.id, activeCell)} />
+        )}
+      </PopoverFrame>
     </Popover>
   );
 }

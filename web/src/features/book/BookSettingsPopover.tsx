@@ -3,6 +3,7 @@ import { CogIcon } from "../../ui/icons";
 import { LadderSpacingField } from "../order/LadderSpacingField";
 import type { OrderSettings } from "../../layout/windows/orderSettings";
 import { Popover } from "../../ui/Popover";
+import { PopGroup, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { setLadderRate } from "../workspace/canvasCommands";
 
@@ -40,36 +41,23 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
           className="od-settings-pop"
           data-testid="book-settings"
         >
-          <p className="od-settings-head">10호가·호가주문창에 적용</p>
-          <LadderSpacingField
-            value={settings.ladderDensity}
-            onChange={(ladderDensity) => onChange({ ...settings, ladderDensity })}
-          />
-          <label className="od-settings-flag">
-            <input
-              type="checkbox"
-              checked={settings.divider}
-              onChange={(e) => onChange({ ...settings, divider: e.target.checked })}
-            />
-            구분선
-          </label>
-          <label className="od-settings-flag">
-            <input
-              type="checkbox"
-              checked={settings.rate}
-              onChange={(e) => setLadderRate(e.target.checked)}
-            />
-            등락률 표시
-          </label>
-          <label className="od-settings-flag" title="호가 사이에 빈 가격이 있으면 건너뛰어 매도 10단·매수 10단을 채웁니다">
-            <input
-              type="checkbox"
-              checked={settings.skipSpreadGap}
-              onChange={(e) => onChange({ ...settings, skipSpreadGap: e.target.checked })}
-            />
-            호가 사이 빈 가격 건너뛰기
-          </label>
-          <TradeHighlightField />
+          <PopoverFrame head={{ title: "10호가 설정", aside: "호가주문창에도 적용" }}>
+            <PopGroup label="호가">
+              <LadderSpacingField
+                value={settings.ladderDensity}
+                onChange={(ladderDensity) => onChange({ ...settings, ladderDensity })}
+              />
+              <PopSwitchRow label="등락률 표시" checked={settings.rate} onChange={setLadderRate} />
+              <PopSwitchRow label="구분선" checked={settings.divider} onChange={(divider) => onChange({ ...settings, divider })} />
+              <PopSwitchRow
+                label="호가 사이 빈 가격 건너뛰기"
+                description="매도·매수 10단씩 채웁니다"
+                checked={settings.skipSpreadGap}
+                onChange={(skipSpreadGap) => onChange({ ...settings, skipSpreadGap })}
+              />
+            </PopGroup>
+            <TradeHighlightField groupLabel="큰 체결" />
+          </PopoverFrame>
         </Popover>
       )}
     </div>

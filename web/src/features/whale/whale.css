@@ -7,15 +7,7 @@
   font-size: var(--fs-row-sub);
 }
 
-.wh-head {
-  box-sizing: border-box;
-  flex: none;
-  height: var(--win-head-h);
-  display: flex;
-  align-items: center;
-  gap: var(--ctrl-gap-s);
-  padding: 0 var(--win-pad-x);
-  min-width: 0;
+.wh-toolbar {
   overflow: hidden;
 }
 
@@ -24,31 +16,15 @@
   flex: none;
 }
 
-.wh-threshold {
+.wh-threshold-root {
+  display: inline-flex;
   flex: none;
-  height: var(--ctl-s);
-  margin-left: auto;
-  border: 0;
-  border-radius: var(--r-s);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--ctrl-fs-sub);
-  cursor: pointer;
-}
-
-.wh-threshold:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.wh-threshold option {
-  background: var(--overlay);
-  color: var(--text);
 }
 
 .wh-body {
   flex: 1;
   min-height: 0;
+  padding-inline: var(--s1);
   overflow-y: auto;
   overflow-x: hidden;
   scroll-padding-top: var(--win-colhead-h);
@@ -56,7 +32,8 @@
 
 .wh-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
 }
 
@@ -87,11 +64,11 @@
 }
 
 .wh-table tr > :first-child {
-  padding-left: var(--win-pad-x);
+  padding-left: calc(var(--win-pad-x) - var(--s1));
 }
 
 .wh-table tr > :last-child {
-  padding-right: var(--win-pad-x);
+  padding-right: calc(var(--win-pad-x) - var(--s1));
 }
 
 .wh-table th.wh-num,
@@ -106,14 +83,25 @@
   cursor: pointer;
 }
 
-.wh-table tbody tr:hover,
-.wh-table tbody tr:focus-visible {
+.wh-table tbody tr:hover > td,
+.wh-table tbody tr:focus-visible > td {
   background: var(--hover);
+}
+
+.wh-table tbody tr[data-selected] > td {
+  background: var(--accent-soft);
+}
+
+.wh-table tbody tr:focus-visible {
   outline: none;
 }
 
-.wh-table tbody tr[data-selected] {
-  background: var(--accent-soft);
+.wh-table tbody tr > :first-child {
+  border-radius: var(--r-s) 0 0 var(--r-s);
+}
+
+.wh-table tbody tr > :last-child {
+  border-radius: 0 var(--r-s) var(--r-s) 0;
 }
 
 .wh-table tbody tr.wh-spacer-row {
@@ -121,7 +109,7 @@
   cursor: default;
 }
 
-.wh-table tbody tr.wh-spacer-row:hover {
+.wh-table tbody tr.wh-spacer-row:hover > td {
   background: transparent;
 }
 

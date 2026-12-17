@@ -3,6 +3,7 @@ import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowHeader } from "./harness";
+import { sizeWindow } from "./window-probes";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
@@ -57,16 +58,6 @@ async function openBrokers(page: Page, scenario: Scenario) {
   await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(10);
 }
-
-const sizeWindow = (win: Locator, width: number, height: number) =>
-  win.evaluate((el, [w, h]) => {
-    const target = el as HTMLElement;
-    target.style.flex = "none";
-    target.style.width = `${w}px`;
-    target.style.maxWidth = `${w}px`;
-    target.style.height = `${h}px`;
-    target.style.maxHeight = `${h}px`;
-  }, [width, height] as const);
 
 const pickMode = (win: Locator, label: "막대" | "복합" | "숫자") =>
   win.getByRole("group", { name: "카드 모양" }).getByRole("button", { name: label, exact: true }).click();
@@ -198,7 +189,7 @@ for (const mode of ["막대", "복합", "숫자"] as const) {
       await sizeWindow(win, size.width, size.height);
       await expect.poll(async () => (await measure(win)).rowsAligned).toBe(true);
       const result = await measure(win);
-      expect(result.cardWidthMin, `${size.width}px 카드 폭`).toBeGreaterThanOrEqual(90);
+      expect(result.cardWidthMin, `${size.width}px 카드 폭`).toBeGreaterThanOrEqual(84);
       expect(new Set(result.rowOrder.slice(0, 5)).size).toBe(5);
       expect(result.rowOrder.slice(5, 10)).toEqual(result.rowOrder.slice(0, 5));
       expect(result.overflow, `${mode} ${size.width}×${size.height} 넘침`).toEqual([]);
@@ -255,6 +246,11 @@ test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비
           const data = ctx.getImageData(0, 0, 1, 1).data;
           return [data[0]!, data[1]!, data[2]!];
         };
+        const over = (color: string, base: [number, number, number]): [number, number, number] => {
+          const channels = color.match(/[\d.]+/g)!.map(Number);
+          const alpha = channels[3] ?? 1;
+          return [0, 1, 2].map((i) => Math.round(channels[i]! * alpha + base[i]! * (1 - alpha))) as [number, number, number];
+        };
         const lum = ([r, g, b]: [number, number, number]) => {
           const f = (v: number) => {
             const c = v / 255;
@@ -263,8 +259,9 @@ test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비
           return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
         };
         const card = root.querySelector<HTMLElement>('[data-testid="broker-card"]')!;
-        const bg = lum(parse(getComputedStyle(card).backgroundColor));
-        const selectors = [".br-card-name b", ".br-card-cum", ".br-mag-pct", ".br-rank:not([data-top])", ".br-axis", ".br-both-line", ".br-num-row i", ".br-num-row em"];
+        const surface = parse(getComputedStyle(root).getPropertyValue("--surface"));
+        const bg = lum(over(getComputedStyle(card).backgroundColor, surface));
+        const selectors = [".br-card-name b", ".br-card-cum", ".br-mag-pct", ".br-rank", ".br-axis", ".br-both-line", ".br-num-row i", ".br-num-row em"];
         let min = Infinity;
         for (const selector of selectors) {
           const el = card.querySelector<HTMLElement>(selector);
@@ -272,12 +269,6 @@ test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비
           const fg = lum(parse(getComputedStyle(el).color));
           const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
           min = Math.min(min, ratio);
-        }
-        const topRank = card.querySelector<HTMLElement>(".br-rank[data-top]");
-        if (topRank !== null) {
-          const fg = lum(parse(getComputedStyle(topRank).color));
-          const chip = lum(parse(getComputedStyle(topRank).backgroundColor));
-          min = Math.min(min, (Math.max(fg, chip) + 0.05) / (Math.min(fg, chip) + 0.05));
         }
         return min;
       });

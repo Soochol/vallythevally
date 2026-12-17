@@ -153,7 +153,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
           if (f.type === "method") {
             return (
               <Row key={f.key} label={f.label}>
-                <Segmented label={f.label} mode="pressed" variant="boxed" options={METHODS.map(([value, label]) => ({ value, label }))} value={text as MaMethod} onChange={(v) => setText(f.key, v)} />
+                <Segmented label={f.label} mode="pressed" variant="plain" options={METHODS.map(([value, label]) => ({ value, label }))} value={text as MaMethod} onChange={(v) => setText(f.key, v)} />
                 <Errors id={errorId} messages={errors} />
               </Row>
             );
@@ -165,7 +165,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                 <Segmented
                   label={f.label}
                   mode="pressed"
-                  variant="boxed"
+                  variant="plain"
                   layout={f.layout}
                   options={f.options.map(([value, label, detail]) => ({
                     value: String(value),

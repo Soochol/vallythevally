@@ -151,7 +151,7 @@ test("비율 매수에 미수 포함 토글은 기본 꺼짐이고 전량 수량
 
   await page.getByTestId("order-settings-button").click();
   const settingsPop = page.getByTestId("order-settings");
-  const marginToggle = settingsPop.getByRole("checkbox", { name: INCLUDE_MARGIN_IN_BUY_RATIO_LABEL });
+  const marginToggle = settingsPop.getByRole("switch", { name: INCLUDE_MARGIN_IN_BUY_RATIO_LABEL });
   await expect(marginToggle).not.toBeChecked();
   await page.keyboard.press("Escape");
 
@@ -233,7 +233,9 @@ test("현금과 신용 전환은 보유·한도·주문 TR만 바꾸고 창 높�
   await expect(openRows.nth(0).locator(".od-side")).toHaveText("신용 매수");
   await expect(openRows.nth(1).locator(".od-side")).toHaveText("매수");
   await expect(openRows.nth(0).locator(".od-name")).toHaveText("삼성전자");
-  expect((await openRows.nth(0).locator(".od-name").boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  const nameCell = openRows.nth(0).locator(".od-name");
+  expect(await nameCell.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect((await nameCell.boundingBox())!.width).toBeGreaterThanOrEqual(40);
   await saveShot(page, "order-cash.png", [win(page)]);
   await page.keyboard.press("Escape");
 
@@ -251,10 +253,10 @@ test("현금과 신용 전환은 보유·한도·주문 TR만 바꾸고 창 높�
   const creditSummaryBox = (await page.getByTestId("order-summary").boundingBox())!;
   expect(Math.round(creditWinBox.height)).toBe(Math.round(cashWinBox.height));
   expect(Math.round(creditSummaryBox.height)).toBe(Math.round(cashSummaryBox.height));
-  await expect.poll(chipStyleOf).toEqual(cashChipStyle);
-  expect(await win(page).evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
   await page.mouse.move(0, 0);
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+  await expect.poll(chipStyleOf).toEqual(cashChipStyle);
+  expect(await win(page).evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
   await saveShot(page, "order-credit.png", [win(page)]);
 
   await cellAt(page, "buy", PRICE_72).dblclick();

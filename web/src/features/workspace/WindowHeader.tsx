@@ -3,6 +3,7 @@ import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon, PinIcon } from "../../ui
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerUpdatingMark } from "../screener/ScreenerPanel";
 import { ChartHeadTools } from "./ChartHeadTools";
+import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
 import { WindowSubject } from "./WindowSubject";
@@ -25,7 +26,7 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
       </span>
       {window.kind === "screener" && <ScreenerUpdatingMark />}
       <IntegratedBadge id={window.id} kind={window.kind} />
-      <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}
+      <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}{window.kind === "index_intraday" && <IndexIntradayHeadTools windowId={window.id} variant="window" />}
         <span className="window-frame-ctl">{action ? (
           <button type="button" className="window-action" aria-label={`${name} 붙이기`} title="붙이기" onClick={action.run}><DockIcon size={14} /></button>
         ) : (

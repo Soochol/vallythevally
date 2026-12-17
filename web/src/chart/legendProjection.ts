@@ -9,6 +9,7 @@ export interface LegendTierInput {
 }
 
 export const MINIMAL_BELOW_WIDTH = 320;
+export const LEGEND_LEFT = 12;
 
 export function legendTier({ chartWidth, phone }: LegendTierInput): LegendTier {
   if (phone || chartWidth < MINIMAL_BELOW_WIDTH) return "minimal";

@@ -85,7 +85,7 @@ const win = (page: Page) => page.locator("[data-index-intraday-window]").first()
 const label = (page: Page, series: IndexSeries) => win(page).locator(`[data-series-label="${series}"]`);
 
 async function openSettings(page: Page) {
-  await win(page).getByRole("button", { name: "지수 당일 설정" }).click();
+  await page.getByTestId("index-intraday-settings-button").first().click();
   const dialog = page.getByRole("dialog", { name: "지수 당일 설정" });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -141,7 +141,8 @@ test("새 창은 세 지수의 선과 이름표를 하나씩 보이고 칩·읽�
   await expect(label(page, "kospi")).toContainText("코스피");
   await expect(label(page, "kospi")).toContainText("+0.42%");
   await expect(win(page).getByText("+0.42%")).toHaveCount(1);
-  await expect(win(page).getByRole("button")).toHaveCount(4);
+  await expect(win(page).getByRole("button")).toHaveCount(3);
+  await expect(page.getByTestId("index-intraday-settings-button")).toHaveCount(1);
   await expect(win(page)).not.toContainText("선물");
   await expect(win(page).locator("svg pattern")).toHaveCount(0);
 });
@@ -166,8 +167,8 @@ test("설정에서 코스닥을 끄면 선과 이름표가 사라지고 새로�
   await openIndexIntradayWindow(page);
   const dialog = await openSettings(page);
 
-  await expect(dialog.getByRole("checkbox")).toHaveCount(3);
-  await dialog.getByRole("checkbox", { name: "코스닥" }).uncheck();
+  await expect(dialog.getByRole("switch")).toHaveCount(3);
+  await dialog.getByRole("switch", { name: "코스닥" }).click();
   await expect(label(page, "kosdaq")).toHaveCount(0);
   await pollSaved(() => savedIndexWindow(scenario)?.series).toEqual(["kospi", "kospi200"]);
 
@@ -273,7 +274,7 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   const stylePanel = dialog.locator('[data-series-style-panel="kospi"]');
   await expect(stylePanel).toBeVisible();
 
-  await stylePanel.getByRole("group", { name: "코스피 선 굵기" }).getByRole("button", { name: "4px" }).click();
+  await stylePanel.getByRole("radiogroup", { name: "코스피 선 굵기" }).getByRole("radio", { name: "4px" }).click();
   const themeGroup = stylePanel.getByRole("group", { name: "테마 색" });
   await expect(themeGroup.getByRole("button")).toHaveCount(24);
   for (let i = 1; i <= 24; i += 1) {
@@ -334,7 +335,6 @@ const measureWindow = (page: Page) =>
     const boxes = [
       ...labels.map((el) => rect(el, el.getAttribute("data-series-label")!)),
       ...texts.map((el) => rect(el, el.textContent!)),
-      rect(root.querySelector('[aria-label="지수 당일 설정"]')!, "settings"),
     ];
     const zero = root.querySelector('[data-y-tick="0%"] line')!.getBoundingClientRect();
     const svg = root.querySelector("svg.idx-svg")!.getBoundingClientRect();
@@ -391,4 +391,55 @@ test("390px 폰 화면에서 가로 넘침이 없다", async ({ page, scenario }
   await page.reload();
   const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(pageOverflow).toBeLessThanOrEqual(1);
+});
+
+const EQUAL_VALUES: typeof DEFAULT_FIXTURES = {
+  "IDX:001": { base: 2650, pcts: [0.0, 0.2, 0.42] },
+  "IDX:101": { base: 730, pcts: [0.0, 0.2, 0.42] },
+  "IDX:201": { base: 352, pcts: [0.0, 0.2, 0.43] },
+};
+
+for (const px of [300, 480, 800]) {
+  test(`두 지수의 값이 같거나 가까워도 ${px}px 창에서 이름표가 겹치지 않고 서로 떨어져 창 안에 있다`, async ({ page, scenario }) => {
+    registerIndexBars(scenario, { fixtures: EQUAL_VALUES });
+    await placeIndexWindowCanvas(page, scenario, px);
+    await expect(win(page).locator("[data-series-label]")).toHaveCount(3);
+    const measured = await measureWindow(page);
+    const labels = measured.boxes.filter((box) => ["kospi", "kosdaq", "kospi200"].includes(box.name)).sort((a, b) => a.top - b.top);
+    expect(labels).toHaveLength(3);
+    expect(overlappingPairs(measured.boxes)).toEqual([]);
+    expect(measured.outside).toEqual([]);
+    expect(measured.clipped).toBe(0);
+    for (let index = 1; index < labels.length; index += 1) {
+      expect(labels[index]!.top - labels[index - 1]!.bottom).toBeGreaterThanOrEqual(0);
+    }
+    const tops = labels.map((box) => box.top);
+    expect(new Set(tops.map((top) => Math.round(top))).size).toBe(3);
+  });
+}
+
+test("설정 단추는 창 제목 줄 오른쪽 끝에 있고 창 안에 설정만 있는 줄이 없으며 설정 창은 공용 틀을 쓴다", async ({ page, scenario }) => {
+  registerIndexBars(scenario);
+  await placeIndexWindowCanvas(page, scenario, 480);
+  const gear = page.getByTestId("index-intraday-settings-button");
+  await expect(gear).toHaveCount(1);
+  const frame = page.locator('section[data-canvas-window="index_intraday"]');
+  const [frameBox, gearBox, plotBox, winBox] = await Promise.all([
+    frame.boundingBox(),
+    gear.boundingBox(),
+    win(page).locator(".idx-plot-wrap").boundingBox(),
+    win(page).boundingBox(),
+  ]);
+  expect(gearBox!.y + gearBox!.height).toBeLessThanOrEqual(winBox!.y + 0.5);
+  expect(gearBox!.x + gearBox!.width).toBeLessThanOrEqual(frameBox!.x + frameBox!.width + 0.5);
+  expect(gearBox!.x).toBeGreaterThan(frameBox!.x + frameBox!.width / 2);
+  expect(gearBox!.y).toBeGreaterThanOrEqual(frameBox!.y - 0.5);
+  expect(plotBox!.y - winBox!.y).toBeLessThanOrEqual(1);
+  await expect(win(page).locator(".idx-settings-btn")).toHaveCount(0);
+
+  const dialog = await openSettings(page);
+  await expect(dialog.locator(".pop-frame-title")).toHaveText("지수 당일 설정");
+  await expect(dialog.getByRole("switch")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 });

@@ -151,7 +151,7 @@ test("주소로 연 종목은 같은 색의 차트로 퍼지고, venue는 앱 �
 
 async function chooseLink(page: Page, dot: Locator, name: string) {
   await dot.click();
-  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
+  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: new RegExp(`^${name === "끔" ? "연동 끄기" : name}`) }).click();
 }
 
 const LINKS = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] as const;
@@ -160,7 +160,7 @@ const swatchMenu = (page: Page) => page.getByRole("menu", { name: "연동 색" }
 const swatchNamed = (page: Page, name: string) => swatchMenu(page).getByRole("menuitemradio", { name, exact: true });
 const swatchNote = (page: Page) => swatchMenu(page).locator(".link-swatch-note");
 
-test("연동 색 점은 끔·A~J 견본을 열어 같은 색 창 수를 이름에 보이고, 색과 지금 값을 표시한다", async ({ page, scenario }) => {
+test("연동 색 점은 A~J 견본과 연동 끄기를 열어 같은 색 창 수를 이름에 보이고, 색과 지금 값을 표시한다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await ready(page);
   const dot = dotOf(page, "watchlist");
@@ -171,9 +171,9 @@ test("연동 색 점은 끔·A~J 견본을 열어 같은 색 창 수를 이름�
   const menu = swatchMenu(page);
   await expect(menu).toHaveAttribute("aria-orientation", "horizontal");
   await expect(menu.getByRole("menuitemradio")).toHaveCount(11);
-  const names = ["끔", "A · 창 2개", ...LINKS.slice(1).map((link) => `${link.toUpperCase()} · 없음`)];
+  const names = ["A · 창 2개", ...LINKS.slice(1).map((link) => `${link.toUpperCase()} · 없음`), "연동 끄기"];
   for (const [index, name] of names.entries()) await expect(menu.getByRole("menuitemradio").nth(index)).toHaveAccessibleName(name);
-  await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("끔");
+  await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("연동 끄기");
 
   const fills = await page.evaluate((links) => {
     const probe = document.createElement("div");
@@ -181,16 +181,16 @@ test("연동 색 점은 끔·A~J 견본을 열어 같은 색 창 수를 이름�
     const expected = links.map((link) => { probe.style.background = `var(--link-${link})`; return getComputedStyle(probe).backgroundColor; });
     probe.remove();
     const swatches = [...document.querySelectorAll<HTMLElement>(".link-swatch")];
-    return { expected, off: swatches.slice(0, 1).map((swatch) => getComputedStyle(swatch).backgroundColor)[0], actual: swatches.slice(1).map((swatch) => getComputedStyle(swatch).backgroundColor) };
+    return { expected, actual: swatches.map((swatch) => getComputedStyle(swatch).backgroundColor), count: swatches.length };
   }, LINKS);
+  expect(fills.count).toBe(10);
   expect(fills.actual).toEqual(fills.expected);
   expect(new Set(fills.actual).size).toBe(10);
-  expect(fills.off).toBe("rgba(0, 0, 0, 0)");
-  expect(await swatchNamed(page, "끔").evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+  await expect(swatchNamed(page, "연동 끄기")).toHaveAttribute("data-selected", "");
 
   const boxNamed = (name: string) => boxOf(swatchNamed(page, name));
-  const [off, a, e, f, jj] = [await boxNamed("끔"), await boxNamed("A · 창 2개"), await boxNamed("E · 없음"), await boxNamed("F · 없음"), await boxNamed("J · 없음")];
-  expect(off.x).toBeLessThan(a.x);
+  const [off, a, e, f, jj] = [await boxNamed("연동 끄기"), await boxNamed("A · 창 2개"), await boxNamed("E · 없음"), await boxNamed("F · 없음"), await boxNamed("J · 없음")];
+  expect(off.y).toBeGreaterThan(f.y + f.height - 1);
   expect(e.y).toBe(a.y);
   expect(f.y).toBeGreaterThan(a.y);
   expect(f.x).toBe(a.x);
@@ -215,13 +215,17 @@ test("견본 키보드: 열면 지금 값에 초점, 화살표·Home·End·글�
   await page.keyboard.press("ArrowUp");
   await expect(swatchNamed(page, "B · 없음")).toBeFocused();
   await page.keyboard.press("End");
-  await expect(swatchNamed(page, "J · 없음")).toBeFocused();
+  await expect(swatchNamed(page, "연동 끄기")).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(swatchNamed(page, "J · 없음")).toBeFocused();
-  await page.keyboard.press("Home");
-  await expect(swatchNamed(page, "끔")).toBeFocused();
+  await expect(swatchNamed(page, "연동 끄기")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(swatchNamed(page, "F · 없음")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(swatchNamed(page, "끔")).toBeFocused();
+  await expect(swatchNamed(page, "연동 끄기")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(swatchNamed(page, "A · 창 1개")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(swatchNamed(page, "A · 창 1개")).toBeFocused();
   await page.keyboard.press("D");
   await expect(swatchNamed(page, "D · 없음")).toBeFocused();
   await expect(swatchNote(page)).toHaveText("D · 비어 있음 · 삼성전자 유지");
@@ -260,7 +264,7 @@ test("가리킨 견본의 설명 줄이 바뀌고 팝오버 폭은 그대로다"
   await swatchNamed(page, "J · 없음").hover();
   await expect(swatchNote(page)).toHaveText("J · 아직 이 색을 쓰는 창이 없습니다");
   expect((await boxOf(menu)).width).toBe(width);
-  await swatchNamed(page, "끔").hover();
+  await swatchNamed(page, "연동 끄기").hover();
   await expect(swatchNote(page)).toHaveText("끔 · 다른 창으로 보내지 않습니다");
   expect((await boxOf(menu)).width).toBe(width);
 });
@@ -309,7 +313,7 @@ test("창 머리 10호가·호가주문: 연동된 창에 저장된 종목은 �
   await expect(orderDot.locator(".link-dot-lock")).toHaveCount(0);
   await orderDot.click();
   await expect(swatchNote(page)).toHaveText("끔 · 이 창만 따로 봅니다");
-  await expect(page.getByRole("menuitemcheckbox", { name: "이 창 종목 고정" })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "이 창 종목 고정" })).toHaveCount(0);
 });
 
 test("가장 좁은 데스크톱 폭 768px에서도 견본 팝오버가 화면 안에 든다", async ({ page, scenario }) => {
@@ -362,7 +366,7 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
 
   const orderDot = dotOf(page, "order");
   await orderDot.click();
-  await swatchNamed(page, "끔").hover();
+  await swatchNamed(page, "연동 끄기").hover();
   await expect(swatchNote(page)).toHaveText("끔 · 활성 차트 종목을 따릅니다");
   await swatchNamed(page, "C · 창 1개").hover();
   await expect(swatchNote(page)).toHaveText("C · 삼성전자 · 창 1개");

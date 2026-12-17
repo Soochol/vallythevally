@@ -149,9 +149,10 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
 
   const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
   await chartTrigger.click();
-  await expect(page.getByTestId("inline-symbol-scope")).toHaveText("A그룹 · 8개 창 함께 이동");
   const chartInput = page.getByTestId("inline-symbol-input");
   await expect(chartInput).toBeFocused();
+  await expect(page.getByTestId("inline-symbol-scope")).toHaveCount(0);
+  await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("함께 이동");
   await chartInput.fill("000660");
   await chartInput.press("Enter");
 
@@ -218,7 +219,7 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
 
   const cell1Dot = canvasWindow(page, "cell-1").locator(".link-dot");
   await cell1Dot.click();
-  await page.getByRole("menuitemcheckbox", { name: "이 창 종목 고정" }).click();
+  await page.getByRole("switch", { name: "이 창 종목 고정" }).click();
   await page.keyboard.press("Escape");
   await expect(cell1Dot).toHaveAttribute("data-locked", "");
 
@@ -233,7 +234,8 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성전자 /);
 
   await cell(page, 2).locator("[data-inline-symbol-trigger]").click();
-  await expect(page.getByTestId("inline-symbol-scope")).toHaveText("고정됨 · 이 창만 변경");
+  await expect(page.getByTestId("inline-symbol-scope")).toHaveCount(0);
+  await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("이 창만 변경");
   const lockedInput = page.getByTestId("inline-symbol-input");
   await lockedInput.fill("035420");
   await lockedInput.press("Enter");
@@ -242,7 +244,8 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
   await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
-  await expect(page.getByTestId("inline-symbol-scope")).toHaveText("미연동 · 이 창만 변경");
+  await expect(page.getByTestId("inline-symbol-scope")).toHaveCount(0);
+  await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("이 창만 변경");
   const bookInput = page.getByTestId("market-symbol-name-input");
   await bookInput.fill("035720");
   await bookInput.press("Enter");
@@ -250,7 +253,8 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
   await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
-  await expect(page.getByTestId("inline-symbol-scope")).toHaveText("미연동 · 이 창만 변경");
+  await expect(page.getByTestId("inline-symbol-scope")).toHaveCount(0);
+  await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("이 창만 변경");
   await page.keyboard.press("Escape");
 
   const pmTrigger = page.getByTestId("premarket-symbol-name");
@@ -370,13 +374,18 @@ test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서�
     const trigger = win.getByTestId("market-symbol-name");
     await expect(trigger).toBeVisible();
     await trigger.click();
-    const input = win.getByTestId("market-symbol-name-input");
+    const input = page.getByTestId("market-symbol-name-input");
     await expect(input).toBeVisible();
+    const viewport = page.viewportSize()!;
     const winBox = (await win.boundingBox())!;
-    const headBox = (await win.locator(".mw-head").boundingBox())!;
+    const headBox = (await win.locator(".mw-head, .win-toolbar").first().boundingBox())!;
+    const popBox = (await page.getByTestId("inline-symbol-popover").boundingBox())!;
     const inputBox = (await input.boundingBox())!;
     expect(headBox.x + headBox.width).toBeLessThanOrEqual(winBox.x + winBox.width + 1);
-    expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(winBox.x + winBox.width + 1);
+    expect(popBox.x).toBeGreaterThanOrEqual(0);
+    expect(popBox.x + popBox.width).toBeLessThanOrEqual(viewport.width);
+    expect(inputBox.x).toBeGreaterThanOrEqual(popBox.x);
+    expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(popBox.x + popBox.width + 1);
     await page.keyboard.press("Escape");
   }
 });

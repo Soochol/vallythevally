@@ -4,6 +4,7 @@ import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valu
 import { ALL_SELLING_TEXT } from "./holdingSummary";
 import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, CREDIT_INELIGIBLE_TEXT, maxBuyQuantity, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
 import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "../../layout/windows/orderSettings";
+import { Segmented, type SegmentedOption } from "../ui/Segmented";
 
 const EMPTY_HOVER_PRICE = createValueStore<number | null>(null);
 
@@ -17,6 +18,8 @@ const PRESET_GROUP_LABEL: Readonly<Record<PresetMode, string>> = {
   buy: "매수 비율 프리셋",
   sell: "매도 비율 프리셋",
 };
+
+const MODE_OPTIONS: readonly SegmentedOption<PresetMode>[] = PRESET_MODES.map(({ value, label }) => ({ value, label, tone: value === "buy" ? "up" : value === "sell" ? "down" : undefined }));
 
 const nextPresetMode = (mode: PresetMode): PresetMode => (mode === "amount" ? "buy" : mode === "buy" ? "sell" : "amount");
 
@@ -187,40 +190,40 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
   const currentModeLabel = PRESET_MODES.find((option) => option.value === mode)!.label;
   return (
     <div className="od-qty" data-testid="order-quantity-row" data-preset-mode={mode}>
-      <input
-        ref={field}
-        className="od-qty-input"
-        data-ratio-active={display.kind === "buyRatio" ? "" : undefined}
-        data-ratio-source={display.kind === "buyRatio" ? display.source : undefined}
-        data-ratio-zero={display.kind === "buyRatio" && display.quantity === 0 ? "" : undefined}
-        title={ratioTitle}
-        aria-label="수량"
-        inputMode="numeric"
-        autoComplete="off"
-        value={display.text}
-        onChange={change}
-        onKeyDown={nudge}
-        onPaste={commitDisplayedAsFixed}
-        onFocus={selectAllOnFocus}
-        onClick={selectAllOnClick}
+      <span className="od-qty-field">
+        <input
+          ref={field}
+          className="od-qty-input"
+          data-ratio-active={display.kind === "buyRatio" ? "" : undefined}
+          data-ratio-source={display.kind === "buyRatio" ? display.source : undefined}
+          data-ratio-zero={display.kind === "buyRatio" && display.quantity === 0 ? "" : undefined}
+          title={ratioTitle}
+          aria-label="수량"
+          inputMode="numeric"
+          autoComplete="off"
+          value={display.text}
+          onChange={change}
+          onKeyDown={nudge}
+          onPaste={commitDisplayedAsFixed}
+          onFocus={selectAllOnFocus}
+          onClick={selectAllOnClick}
+        />
+        <span className="od-qty-unit" aria-hidden="true">주</span>
+      </span>
+      <Segmented
+        label="프리셋 기준"
+        mode="pressed"
+        size="sm"
+        variant="plain"
+        arrowKeys={false}
+        className="od-preset-mode"
+        options={MODE_OPTIONS}
+        value={mode}
+        onChange={(next) => {
+          setPicked(null);
+          onMode(next);
+        }}
       />
-      <div className="ui-seg od-preset-mode" data-size="sm" role="group" aria-label="프리셋 기준">
-        {PRESET_MODES.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            className="ui-seg-item"
-            data-mode={option.value}
-            aria-pressed={mode === option.value}
-            onClick={() => {
-              setPicked(null);
-              onMode(option.value);
-            }}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
       <button
         type="button"
         className="od-preset-cycle"

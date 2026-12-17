@@ -4,6 +4,7 @@ import type { PatternMatchItem } from "../src/api/generated/PatternMatchItem";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
 import { DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
+import { ALL_DENSITIES, applyDensity, tokenColor } from "./window-probes";
 
 function setSamsungChart(scenario: Scenario) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -100,7 +101,18 @@ test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사
   await openSimilarWindow(page);
 
   await expect(page.getByTestId("similar-empty")).toBeVisible();
-  await page.getByTestId("similar-empty-recent-5").click();
+  const emptyFind = page.getByTestId("similar-empty-recent-5");
+  await expect(emptyFind).toHaveCSS("height", "24px");
+  await expect(emptyFind).toHaveCSS("background-color", await tokenColor(page, "--accent"));
+  await page.getByTestId("similar-window").focus();
+  await page.keyboard.press("Shift+Slash");
+  const emptyHelp = page.getByTestId("similar-shortcut-help");
+  await expect(emptyHelp).toBeVisible();
+  const library = (await page.getByTestId("similar-library-trigger").boundingBox())!;
+  await expect.poll(async () => Math.abs((await emptyHelp.boundingBox())!.y - library.y - library.height)).toBeLessThan(24);
+  await page.keyboard.press("Escape");
+  await expect(emptyHelp).toHaveCount(0);
+  await emptyFind.click();
 
   await expect(page.getByTestId("similar-ref-card")).toBeVisible();
   await expect(page.getByTestId("similar-ref-card")).toContainText("삼성전자");
@@ -129,6 +141,58 @@ test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사
 
   expect(seen.length).toBe(1);
   expect(seen[0]?.ref.kind).toBe("bars");
+});
+
+test("사례 날짜는 2024.07.22–07.26처럼 점으로 잇고 공백이 없다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
+  await page.goto("/");
+  await openSimilarWindow(page);
+  await page.getByTestId("similar-empty-recent-5").click();
+  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
+  const dates = await page.getByTestId("similar-match-row").locator(".sim-row-date").allTextContents();
+  expect(dates.length).toBe(2);
+  for (const date of dates) expect(date, JSON.stringify(dates)).toMatch(/^\d{4}\.\d{2}\.\d{2}–(\d{4}\.)?\d{2}\.\d{2}$/);
+});
+
+test("정렬 고르기의 고른 항목은 글자색 본문색·굵기 600이고 안 고른 항목은 보조색이며 기준 카드 미니 차트 띠는 단색 면이다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
+  await page.goto("/");
+  await openSimilarWindow(page);
+  await page.getByTestId("similar-empty-recent-5").click();
+  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
+
+  const look = await page.getByTestId("similar-window").evaluate((root) => {
+    const resolve = (token: string, property: "color" | "backgroundColor") => {
+      const probe = document.createElement("span");
+      probe.style[property] = `var(${token})`;
+      root.appendChild(probe);
+      const value = getComputedStyle(probe)[property];
+      probe.remove();
+      return value;
+    };
+    const selected = root.querySelector('[data-testid="similar-sort-score"]') as HTMLElement;
+    const other = root.querySelector('[data-testid="similar-sort-recent"]') as HTMLElement;
+    const band = root.querySelector('[data-testid="similar-ref-card"] svg > rect') as SVGRectElement;
+    return {
+      selectedPressed: selected.getAttribute("aria-pressed"),
+      selectedColor: getComputedStyle(selected).color,
+      selectedWeight: getComputedStyle(selected).fontWeight,
+      otherColor: getComputedStyle(other).color,
+      otherWeight: getComputedStyle(other).fontWeight,
+      text: resolve("--text", "color"),
+      text2: resolve("--text-2", "color"),
+      bandFill: getComputedStyle(band).fill,
+      hover: resolve("--hover", "backgroundColor"),
+    };
+  });
+  const note = JSON.stringify(look);
+  expect(look.selectedPressed, note).toBe("true");
+  expect(look.selectedColor, note).toBe(look.text);
+  expect(look.selectedWeight, note).toBe("600");
+  expect(look.otherColor, note).toBe(look.text2);
+  expect(look.bandFill, note).toBe(look.hover);
 });
 
 test("전면 토글·상세 필터 변경과 결과 0건 완화 단추가 즉시 재검색을 실행한다", async ({ page, scenario }) => {
@@ -164,4 +228,146 @@ test("전면 토글·상세 필터 변경과 결과 0건 완화 단추가 즉시
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
   await expect(page.getByTestId("similar-detail-badge")).toHaveText("2");
   expect(seen.at(-1)?.filters?.dir).toBe("most");
+});
+
+
+test("점수는 숫자와 막대, 특징은 한 줄 글이고 비교 규모는 풍선말이며 단축키는 단추로 연 공용 틀 popover에 나온다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
+  await page.goto("/");
+  await openSimilarWindow(page);
+  await page.getByTestId("similar-empty-recent-5").click();
+  const win = page.getByTestId("similar-window");
+  const rows = page.getByTestId("similar-match-row");
+  await expect(rows).toHaveCount(2);
+
+  await expect(win.locator("svg circle")).toHaveCount(0);
+  await expect(win.locator(".sim-pill")).toHaveCount(0);
+  await expect(rows.nth(0).locator(".sim-score-num")).toHaveText("88");
+  const barWidth = await rows.nth(0).locator(".sim-score-bar > i").evaluate((el) => (el as HTMLElement).style.width);
+  expect(barWidth).toBe("88%");
+  const frameLine = page.locator(".sim-ref-frame");
+  await expect(frameLine).toHaveCount(1);
+  const lineHeights = await frameLine.evaluate((el) => ({ box: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight) }));
+  expect(lineHeights.box).toBeLessThanOrEqual(lineHeights.line + 1);
+
+  await expect(win.locator(".sim-list-stats")).toHaveAttribute("title", "22,224곳 중 420곳 비교 · 7ms");
+
+  await expect(page.getByTestId("similar-shortcut-help")).toHaveCount(0);
+  await page.getByTestId("similar-help-btn").click();
+  const help = page.getByTestId("similar-shortcut-help");
+  await expect(help).toBeVisible();
+  await expect(help.locator(".pop-frame")).toHaveCount(1);
+  await expect(help).toContainText("S / L / R");
+  await page.keyboard.press("Escape");
+  await expect(help).toHaveCount(0);
+
+  await page.keyboard.press("Shift+Slash");
+  await expect(page.getByTestId("similar-shortcut-help")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("similar-save-btn").click();
+  await expect(page.getByTestId("similar-save-modal").locator(".pop-frame")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("similar-save-modal")).toHaveCount(0);
+
+  await page.getByTestId("similar-library-trigger").click();
+  await expect(page.getByTestId("similar-library-popover").locator(".pop-frame")).toHaveCount(1);
+});
+
+test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사례 줄의 단추와 글자가 겹치거나 창 밖으로 잘리지 않는다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
+  await page.goto("/");
+  await openSimilarWindow(page);
+  await page.getByTestId("similar-empty-recent-5").click();
+  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
+  await page.getByTestId("similar-window").evaluate((el) => {
+    const host = el.closest<HTMLElement>("[data-window-kind]") ?? el;
+    host.style.width = "300px";
+  });
+  for (const density of ALL_DENSITIES) {
+    await applyDensity(page, density);
+    const clash = await page.getByTestId("similar-window").evaluate((win) => {
+      const rectOf = (el: Element) => el.getBoundingClientRect();
+      const shown = (els: Element[]) => els.filter((el) => rectOf(el).width > 0 && getComputedStyle(el).visibility !== "hidden");
+      const groups: Record<string, Element[]> = {
+        toolbar: shown([...win.querySelectorAll(".sim-toolbar button, .sim-toolbar-hint")]),
+        filters: shown([...win.querySelectorAll(".sim-toggles button")]),
+        row: shown([...win.querySelectorAll('[data-testid="similar-match-row"]:first-child .sim-row-thumb, [data-testid="similar-match-row"]:first-child .sim-row-info, [data-testid="similar-match-row"]:first-child .sim-score, [data-testid="similar-match-row"]:first-child .sim-star-btn')]),
+        footer: shown([...win.querySelectorAll(".sim-footer > *")]),
+      };
+      const winBox = rectOf(win);
+      const report: Record<string, string[]> = {};
+      for (const [name, els] of Object.entries(groups)) {
+        const found: string[] = [];
+        for (let i = 0; i < els.length; i++) {
+          const a = rectOf(els[i]!);
+          if (a.left < winBox.left - 0.5 || a.right > winBox.right + 0.5) found.push(`밖:${els[i]!.className}`);
+          for (let j = i + 1; j < els.length; j++) {
+            const b = rectOf(els[j]!);
+            if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) found.push(`${els[i]!.className}|${els[j]!.className}`);
+          }
+        }
+        report[name] = found;
+      }
+      return report;
+    });
+    expect(clash, density).toEqual({ toolbar: [], filters: [], row: [], footer: [] });
+  }
+});
+
+test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽 여백 0으로 단추 아래에 열리고 Tab이 안에서만 돌며 Esc로 닫으면 단추로 돌아간다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
+  await page.goto("/");
+  await openSimilarWindow(page);
+  await page.getByTestId("similar-empty-recent-5").click();
+  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
+
+  for (const entry of [
+    { id: "similar-save-modal", trigger: "similar-save-btn" },
+    { id: "similar-shortcut-help", trigger: "similar-help-btn" },
+  ]) {
+    const trigger = page.getByTestId(entry.trigger);
+    await trigger.click();
+    const pop = page.getByTestId(entry.id);
+    await expect(pop).toBeVisible();
+    const look = await pop.evaluate((root, triggerId) => {
+      const probe = document.createElement("div");
+      probe.style.background = "var(--overlay)";
+      document.body.append(probe);
+      const overlay = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const style = getComputedStyle(root);
+      const frame = [...root.children].find((child) => child.classList.contains("pop-frame"));
+      const head = frame?.querySelector(":scope > .pop-frame-head");
+      const body = frame?.querySelector(":scope > .pop-frame-body");
+      const side = (el: Element | null | undefined) => (el ? [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight] : []);
+      const trigger = document.querySelector(`[data-testid=${triggerId}]`)!.getBoundingClientRect();
+      const box = root.getBoundingClientRect();
+      return {
+        framed: frame !== undefined,
+        rootPadding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft],
+        background: style.backgroundColor === overlay,
+        head: side(head),
+        body: side(body),
+        nearTrigger: Math.abs(box.top - trigger.bottom) < 24 || Math.abs(box.bottom - trigger.top) < 24,
+      };
+    }, entry.trigger);
+    const note = JSON.stringify(look);
+    expect(look.framed, note).toBe(true);
+    expect(look.rootPadding, note).toEqual(["0px", "0px", "0px", "0px"]);
+    expect(look.background, note).toBe(true);
+    expect(look.head, note).toEqual(["12px", "12px"]);
+    expect(look.body, note).toEqual(["12px", "12px"]);
+    expect(look.nearTrigger, note).toBe(true);
+    for (let step = 0; step < 14; step += 1) {
+      await page.keyboard.press("Tab");
+      expect(await pop.evaluate((root) => root.contains(document.activeElement)), `Tab ${step + 1}번째 ${entry.id}`).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(pop).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
 });

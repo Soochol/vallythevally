@@ -4,9 +4,9 @@ import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useSheetDrag } from "../../ui/useSheetDrag";
-import { CloseIcon } from "../../ui/icons";
 import { cellSelector, CHART_POP_TRIGGERS } from "../indicator-command/open";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { IndicatorEditorActions, IndicatorEditorBody, useIndicatorEditor } from "./IndicatorEditor";
 
 const NO_ANCHOR_RECT = () => undefined;
@@ -108,38 +108,41 @@ function IndicatorSheetContent({ cellId, initial, field, onSelect, onClose }: {
       <div data-sheet-handle="" aria-hidden="true" className="ui-sheet-handle">
         <span />
       </div>
-      <div className="ip-head" data-sheet-header="">
-        <h3 className="flex-1 truncate text-m font-semibold">{KINDS[initial.spec.kind].label}</h3>
-        <IndicatorEditorActions cellId={cellId} live={editor.live} onRemoved={onClose} />
-        <button type="button" className="icon-btn phone:h-11 phone:w-11" aria-label="설정 닫기" onClick={onClose}>
-          <CloseIcon size={14} />
-        </button>
-      </div>
-      {indicators.length > 1 && (
-        <div className="ip-switch" role="group" aria-label="이 칸의 지표">
-          {indicators.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="ui-chip ip-switch-chip"
-              data-size="xs"
-              aria-current={item.id === initial.id ? "true" : undefined}
-              onClick={() => onSelect(item.id)}
-            >
-              {specName(item.spec)}
+      <PopoverFrame
+        className="ip-frame"
+        head={{
+          title: KINDS[initial.spec.kind].label,
+          aside: <IndicatorEditorActions cellId={cellId} live={editor.live} onRemoved={onClose} />,
+          onClose,
+          closeLabel: "설정 닫기",
+        }}
+        footer={(
+          <>
+            <span>바로 반영 · Ctrl+Z로 되돌리기</span>
+            <button type="button" className="ip-reset" disabled={!editor.modified} onClick={editor.backToStart}>
+              처음 값으로
             </button>
-          ))}
-        </div>
-      )}
-      <div className="ip-body">
+          </>
+        )}
+      >
+        {indicators.length > 1 && (
+          <div className="ip-switch" role="group" aria-label="이 칸의 지표">
+            {indicators.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="ui-chip ip-switch-chip"
+                data-size="xs"
+                aria-current={item.id === initial.id ? "true" : undefined}
+                onClick={() => onSelect(item.id)}
+              >
+                {specName(item.spec)}
+              </button>
+            ))}
+          </div>
+        )}
         <IndicatorEditorBody cellId={cellId} editor={editor} onClose={onClose} />
-      </div>
-      <div className="ip-foot">
-        <span>바로 반영 · Ctrl+Z로 되돌리기</span>
-        <button type="button" className="ip-reset" disabled={!editor.modified} onClick={editor.backToStart}>
-          처음 값으로
-        </button>
-      </div>
+      </PopoverFrame>
     </div>
   );
 }

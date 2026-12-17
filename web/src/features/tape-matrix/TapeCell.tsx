@@ -71,7 +71,6 @@ interface TapeCellProps {
 interface LadderRowProps {
   readonly level: BookLevel | null;
   readonly side: "ask" | "bid";
-  readonly firstBid: boolean;
   readonly maxQty: number;
   readonly prevClose: number | null;
   readonly lastPrice: number | null;
@@ -82,7 +81,6 @@ interface LadderRowProps {
 function LadderRow({
   level,
   side,
-  firstBid,
   maxQty,
   prevClose,
   lastPrice,
@@ -91,7 +89,7 @@ function LadderRow({
 }: LadderRowProps) {
   if (level === null) {
     return (
-      <div className="tm-lvl" data-empty="" data-first-bid={firstBid ? "" : undefined}>
+      <div className="tm-lvl" data-empty="">
         <span />
         <span className="tm-px">·</span>
         <span />
@@ -118,7 +116,6 @@ function LadderRow({
     <div
       className="tm-lvl"
       data-current={isCurrent ? "" : undefined}
-      data-first-bid={firstBid ? "" : undefined}
       data-expected={isExpected ? "" : undefined}
     >
       {side === "ask" ? qtyCell : <span />}
@@ -241,7 +238,7 @@ export const TapeCell = memo(function TapeCell({
   return (
     <article
       ref={cellRef}
-      className="tm-card"
+      className="win-card tm-card"
       data-testid={`tape-cell-${index}`}
       data-tape-cell={index}
       data-tape-window={windowId}
@@ -348,7 +345,6 @@ export const TapeCell = memo(function TapeCell({
                 key={`a-${slot}`}
                 level={level}
                 side="ask"
-                firstBid={false}
                 maxQty={maxQty}
                 prevClose={prevClose}
                 lastPrice={lastPrice}
@@ -361,7 +357,6 @@ export const TapeCell = memo(function TapeCell({
                 key={`b-${slot}`}
                 level={level}
                 side="bid"
-                firstBid={slot === 0}
                 maxQty={maxQty}
                 prevClose={prevClose}
                 lastPrice={lastPrice}
@@ -397,8 +392,8 @@ export const TapeCell = memo(function TapeCell({
             {totalSum > 0 ? `매수 ${Math.round(bidPct)}%` : "—"}
           </span>
           <span className="tm-foot-side">
-            <b className="tm-up">{formatQuantity(bidTotal)}</b>
             <span className="tm-foot-label">매수</span>
+            <b className="tm-up">{formatQuantity(bidTotal)}</b>
           </span>
         </div>
       ) : null}

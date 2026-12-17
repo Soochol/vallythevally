@@ -36,14 +36,14 @@ const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구
 test("범례의 숫자를 누르면 우측 패널이 그 칸에 초점을 주고, 바꾼 값은 바로 차트에 반영된다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
-  await expect(row(page, "m20")).toContainText("이동평균 단순 20");
+  await expect(row(page, "m20")).toContainText("이동평균 20");
   await row(page, "m20").locator("[data-indicator-token]").click();
-  await expect(page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "이동평균 20 설정", exact: true })).toHaveCount(0);
   const detail = detailRegion(page, "이동평균 설정");
   const period = detail.locator('[data-ma-line="m20"] input[data-field="period"]');
   await expect(period).toBeFocused();
   await period.fill("60");
-  await expect(row(page, "m20")).toContainText("이동평균 단순 60");
+  await expect(row(page, "m20")).toContainText("이동평균 60");
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
 });
 
@@ -203,7 +203,7 @@ test("우측 패널의 자세히에서 패널 자리 UI는 보이지 않고 합�
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
-test("차트 설정·지표·우측 상단 메뉴·단축키 창은 --raised, 시스템 설정 창은 --surface, 메뉴는 --overlay 면을 쓴다", async ({ page, scenario }) => {
+test("차트 설정·지표 패널과 팝오버는 popover와 같은 --overlay, 우측 상단 메뉴·단축키 창은 --raised, 시스템 설정 창은 --surface, 메뉴는 --overlay 면을 쓴다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   const resolvedRaised = () => page.evaluate(() => {
@@ -217,30 +217,32 @@ test("차트 설정·지표·우측 상단 메뉴·단축키 창은 --raised, �
   const bg = (locator: ReturnType<Page["locator"]>) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
 
   const raised = await resolvedRaised();
-  const overlay = await page.evaluate(() => {
+  const resolvedVar = (name: string) => page.evaluate((variable) => {
     const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--overlay)";
+    probe.style.backgroundColor = `var(${variable})`;
     document.body.append(probe);
     const color = getComputedStyle(probe).backgroundColor;
     probe.remove();
     return color;
-  });
+  }, name);
+  const overlay = await resolvedVar("--overlay");
+  const plainTrack = await resolvedVar("--hover");
 
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   const cs = rightPanel(page);
   await expect(cs).toBeVisible();
   await cs.getByRole("tab", { name: "차트 설정", exact: true }).click();
-  expect(await bg(cs)).toBe(raised);
-  expect(await bg(cs.locator(".cs-dock-pills"))).toBe("rgba(0, 0, 0, 0)");
+  expect(await bg(cs)).toBe(overlay);
+  expect(await bg(cs.locator(".cs-dock-pills"))).toBe(plainTrack);
   expect(await bg(cs.locator(".cs-content"))).toBe("rgba(0, 0, 0, 0)");
-  expect(await bg(cs.locator(".cs-foot-bar"))).toBe("rgba(0, 0, 0, 0)");
+  expect(await bg(cs.locator(".cs-compact-layout .pop-frame-foot"))).toBe(plainTrack);
   await page.keyboard.press("Escape");
   await expect(cs).toBeHidden();
 
   await openAdd(page);
   const ia = addDialog(page);
   await expect(ia).toBeVisible();
-  expect(await bg(ia)).toBe(raised);
+  expect(await bg(ia)).toBe(overlay);
   expect(await bg(ia.locator(".ia-panel"))).toBe("rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
   await expect(ia).toBeHidden();
@@ -248,7 +250,7 @@ test("차트 설정·지표·우측 상단 메뉴·단축키 창은 --raised, �
   await row(page, "m20").locator("[data-indicator-edit]").click();
   const panel = rightPanel(page);
   await expect(panel).toBeVisible();
-  expect(await bg(panel)).toBe(raised);
+  expect(await bg(panel)).toBe(overlay);
   expect(await bg(panel.locator(".crp-detail"))).toBe("rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
@@ -397,7 +399,7 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
 
   const lineRow = detail.locator('[data-ma-line="m20"]');
   await lineRow.locator('input[data-field="period"]').fill("25");
-  await expect(row(page, "m20")).toContainText("이동평균 단순 25");
+  await expect(row(page, "m20")).toContainText("이동평균 25");
 
   await lineRow.getByRole("button", { name: "이동평균 25 색·굵기", exact: true }).click();
   await lineRow.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
@@ -419,8 +421,8 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
     { kind: "ma", method: "sma", period: 25 },
   ]);
   await expect(page.locator("[data-indicator-row]")).toHaveCount(2);
-  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 단순 60" })).toBeVisible();
-  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 단순 25" })).toBeVisible();
+  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 60" })).toBeVisible();
+  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 25" })).toBeVisible();
 });
 
 test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·구름대 불투명도·기간 프리셋이 패널에서 바로 반영되고 새로고침 뒤에도 남는다", async ({ page, scenario }) => {

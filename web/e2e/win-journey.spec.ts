@@ -129,7 +129,7 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await linked(page, "watchlist");
   await linked(page, "cell-0");
   await expect(head(page, first.id).getByRole("button", { name: /^연동 색:/ })).toHaveAccessibleName("연동 색: A");
-  await chooseLink(page, head(page, second.id).getByRole("button", { name: /^연동 색:/ }), "끔");
+  await chooseLink(page, head(page, second.id).getByRole("button", { name: /^연동 색:/ }), "연동 끄기");
   await expect(head(page, second.id).getByRole("button", { name: /^연동 색:/ })).toHaveAccessibleName("연동 색: 끔");
   await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="035420"] [data-main]').click();
   await expect(cell(page)).toHaveAttribute("aria-label", /NAVER/);

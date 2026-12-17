@@ -31,8 +31,7 @@ const PRICE_MIN_WIDTH = 420;
 const LABEL_WIDTH = 78;
 const LABEL_WITH_PRICE_WIDTH = 120;
 const LABEL_MARGIN = 4;
-const LABEL_GAP_MAX = 6;
-const SETTINGS_BUTTON_SPACE = 26;
+const LABEL_GAP_MAX = 8;
 const LABEL_LINE_MAX = 18;
 const PRIOR_DAY_SPACE = 14;
 const PLOT_TOP = 10;
@@ -122,11 +121,11 @@ export function IntradayPlot({ entries, chartBg, priorDayLabel, onSendSymbol, on
   const yTicks = computeYTicks(yDomain, Math.max(2, Math.min(6, Math.floor(plotHeight / Y_TICK_MIN_GAP))));
   const yTickLabels = formatYTicks(yTicks);
 
-  const spareLabelSpace = size.height - SETTINGS_BUTTON_SPACE - plotMetrics.labelHeight * entries.length;
+  const spareLabelSpace = size.height - plotMetrics.labelHeight * entries.length;
   const labelGap = Math.max(0, Math.min(LABEL_GAP_MAX, spareLabelSpace / Math.max(1, entries.length - 1)));
   const placedLabels = placeEndTags(
     entries.map((entry) => ({ id: entry.id, targetY: entry.data === null ? size.height : yOf(entry.data.lastPct) })),
-    SETTINGS_BUTTON_SPACE,
+    0,
     size.height,
     plotMetrics.labelHeight,
     labelGap,
