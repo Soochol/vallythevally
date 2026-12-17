@@ -96,8 +96,6 @@
 .etf-summary-cell dt { display: flex; align-items: center; gap: var(--s1); color: var(--text-3); font-size: var(--fs-xs); }
 .etf-summary-cell dd { margin: var(--s0) 0 0; font-size: var(--fs-l); font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .etf-summary-cell dd.etf-summary-sub { display: flex; flex-direction: column; gap: var(--s1); margin: var(--s1) 0 0; color: var(--text-2); font-size: var(--fs-xs); font-weight: 400; overflow: visible; white-space: normal; }
-.etf-summary-bar { display: block; width: 100%; height: 3px; border-radius: 0; background: var(--line); overflow: hidden; }
-.etf-summary-bar i { display: block; height: 100%; background: var(--accent); }
 
 .etf-help { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: var(--s1); border: 1px solid var(--line-strong); border-radius: var(--r-pill); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; line-height: 1; }
 .etf-help:hover { color: var(--text); }
@@ -618,7 +616,6 @@
   .etf-acc-mini-bar, .etf-acc-stock-cell .etf-row-code { display: none; }
   .etf-acc-search { width: 100%; }
   .etf-acc-insp-actions .btn { flex: 1; }
-  .etf-acc-hint { display: none; }
   .etf-inline-search-wrap { width: 100%; }
   .etf-sort-btn { min-height: var(--touch-min); min-width: var(--touch-min); }
   .etf-help { position: relative; }

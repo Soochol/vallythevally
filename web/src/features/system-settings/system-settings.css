@@ -34,14 +34,11 @@
   .sys-card { display: flex; flex-direction: column; gap: var(--sys-card-gap, var(--s3)); padding: var(--sys-card-pad, var(--s4)); }
   .sys-card-tight { gap: var(--s1); }
   .sys-card-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sys-card-gap, var(--s3)); padding: var(--sys-card-pad, var(--s4)); }
-  .sys-section { display: flex; flex-direction: column; gap: var(--sys-card-gap, var(--s3)); padding-block: var(--sys-card-pad, var(--s4)); }
   .sys-flat { position: relative; margin-inline: calc(-1 * var(--sys-card-pad, var(--s4))); }
   .sys-flat:first-child { margin-top: calc(-1 * var(--sys-card-pad, var(--s4))); }
   .sys-flat:not(:first-child)::before { content: ""; position: absolute; top: 0; inset-inline: var(--sys-card-pad, var(--s4)); border-top: 1px solid var(--line-subtle); }
   .sys-stack > .sys-flat + .sys-flat { margin-top: calc(-1 * var(--sys-stack-gap, var(--s4))); }
-  .sys-section-loose { gap: var(--sys-stack-gap, var(--s4)); }
   .sys-dialog .ui-badge { height: calc(var(--ctrl-fs-sub) + var(--s2)); }
-  .sys-dialog .sys-picker > div > span:last-child { display: flex; width: 100%; flex: 1; }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
     .sys-dialog { --sys-body-px: var(--s4); }
     .sys-nav { width: auto; padding: 0; }

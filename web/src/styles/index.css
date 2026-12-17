@@ -171,7 +171,6 @@
   .btn-ghost:disabled, .btn-ghost[aria-disabled="true"] { background: transparent; }
   .btn-line:disabled, .btn-line[aria-disabled="true"] { box-shadow: none; }
   .num { font-family: var(--font-num); font-feature-settings: var(--num-features); }
-  .tb-sep { width: 1px; height: 20px; background: var(--line); margin: 0 var(--s1); flex: none; }
 
   .conn-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); flex: none; background: var(--text-3); }
   .conn-dot[data-tone="mint"] { background: var(--success); }

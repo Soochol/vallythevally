@@ -146,26 +146,12 @@
   .ui-mode-bar-dot { width:var(--size-6); height:var(--size-6); border-radius:var(--r-round); background:var(--accent); flex:none; }
   .ui-mode-bar-title { font-size:var(--fs-s); font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:var(--size-140); }
   .ui-mode-bar-sub { font-size:var(--fs-xs); font-weight:500; color:var(--text-2); white-space:nowrap; }
-  .ui-mode-bar-note { font-size:var(--fs-xs); color:var(--text-3); white-space:nowrap; }
-  .ui-mode-bar-cta { display:inline-flex; align-items:center; justify-content:center; gap:var(--size-5); height:var(--ctl-s); padding:0 var(--size-6); border:var(--size-1) solid var(--accent); border-radius:var(--r-s); background:var(--accent); color:var(--accent-ink); font-size:var(--fs-xs); font-weight:600; line-height:1; white-space:nowrap; cursor:pointer; transition:filter var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-  .ui-mode-bar-cta:hover:not(:disabled) { filter:brightness(1.08); }
-  .ui-mode-bar-cta:not(:disabled) { animation:ui-mode-bar-halo 2.4s ease-in-out infinite; }
-  .ui-mode-bar-cta:disabled { background:var(--raised); border-color:var(--line); color:var(--text-3); cursor:not-allowed; }
   .ui-mode-bar-sep { width:var(--size-1); height:var(--size-14); background:var(--line); flex:none; }
   .ui-mode-bar-kbd { display:inline-flex; align-items:center; justify-content:center; height:var(--size-16); padding:0 var(--size-5); border:var(--size-1) solid var(--line-strong); border-radius:min(var(--size-4), var(--r-s)); background:var(--raised); color:var(--text-2); font-family:var(--font-mono); font-size:var(--fs-xs); font-weight:600; line-height:1; }
-  .ui-mode-bar-cta .ui-mode-bar-kbd { border-color:color-mix(in srgb, var(--accent-ink) 34%, transparent); background:color-mix(in srgb, var(--accent-ink) 14%, transparent); color:var(--accent-ink); font-weight:600; }
-  .ui-mode-bar-cta:disabled .ui-mode-bar-kbd { border-color:var(--line); background:var(--surface); color:var(--text-3); }
   .ui-mode-bar-exit-wrap { display:inline-flex; align-items:center; gap:var(--size-4); flex:none; }
   .ui-mode-bar-close { display:grid; place-items:center; width:var(--ctl-s); height:var(--ctl-s); flex:none; border-radius:var(--r-s); color:var(--text-3); cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
   .ui-mode-bar-close:hover { background:var(--danger-soft); color:var(--danger); }
   .ui-mode-bar-close:active { background:color-mix(in srgb, var(--danger) 24%, transparent); color:var(--danger); }
-  @keyframes ui-mode-bar-halo {
-    0%, 100% { box-shadow:0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
-    50% { box-shadow:0 0 0 var(--size-2) color-mix(in srgb, var(--accent) 30%, transparent); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ui-mode-bar-cta:not(:disabled) { animation:none; }
-  }
 
   .symbol-mark { display:grid; flex:none; place-items:center; width:var(--list-mark); height:var(--list-mark); overflow:hidden; border-radius:var(--r-round); background:var(--raised); color:var(--text-2); font-size:var(--fs-row-sub); font-weight:600; line-height:1; white-space:nowrap; user-select:none; }
   .symbol-mark > img { width:100%; height:100%; object-fit:cover; }
@@ -186,8 +172,6 @@
   .dock-window-host:where(:not([data-window-kind="chart"])) .ui-badge { height:calc(var(--win-chip-h) + var(--size-2)); font-size:var(--fs-row-sub); }
   .dock-window-host:where(:not([data-window-kind="chart"])) .ui-live-status { font-size:var(--ctrl-fs-s); }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
-    .touch-area { position: relative; }
-    .touch-area::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: max(100%, var(--touch-min)); height: max(100%, var(--touch-min)); transform: translate(-50%, -50%); }
     .ui-seg .ui-seg-item,
     .ui-seg[data-size=sm] .ui-seg-item { min-height: var(--touch-min); min-width: var(--touch-min); }
   }
