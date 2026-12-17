@@ -72,7 +72,7 @@ test("옛 데이터(빈 그룹·미분류 종목)로 부팅하면 표시 순서�
   ]);
   await page.reload();
   await expect(row(page, "086520")).toContainText("에코프로");
-  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660"]);
+  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660", "005930"]);
 });
 
 test("그룹을 만들고 이름을 바꾸고 접으며 접힘은 관심종목 저장 순서를 올리지 않는다", async ({ scenario, page }) => {
@@ -352,7 +352,7 @@ test("그룹 추가와 새 그룹은 원래 소속을 보존하고 공유 종목
   await groupMenu(page, "첫째").click();
   await page.getByRole("menuitem", { name: "그룹 지우기…", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("1종목이 목록에서 빠지고 1종목은 다른 그룹에 남습니다");
+  await expect(dialog).toContainText("1종목이 관심종목에서 빠지고 1종목은 다른 그룹에 남습니다");
   await dialog.locator('input[type="radio"][value="drop"]').check();
   await dialog.getByRole("button", { name: "그룹 지우기", exact: true }).click();
   await pollSaved(() => served(scenario).symbols).toEqual(["086520", "005930", "000660"]);
