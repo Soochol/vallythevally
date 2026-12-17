@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type Ref, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { cellOfList } from "../../layout/windows/watchGrid";
@@ -22,29 +22,31 @@ type PickerMode =
 
 const CLOSED: PickerMode = { kind: "closed" };
 
+export interface WatchListPickerHandle {
+  openCreate(): void;
+}
+
 interface WatchListPickerProps {
+  readonly ref?: Ref<WatchListPickerHandle>;
   readonly windowId: WindowId;
   readonly cellIndex: number;
   readonly lists: readonly Watchlist[];
   readonly slots: readonly (string | null)[];
   readonly inWindowHead?: boolean;
-  readonly createToken?: number;
 }
 
-export function WatchListPicker({ windowId, cellIndex, lists, slots, inWindowHead = false, createToken = 0 }: WatchListPickerProps) {
+export function WatchListPicker({ ref, windowId, cellIndex, lists, slots, inWindowHead = false }: WatchListPickerProps) {
   const [mode, setMode] = useState<PickerMode>(CLOSED);
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
-  const lastCreateToken = useRef(createToken);
+  const atLimit = lists.length >= MAX_WATCHLISTS;
 
-  useEffect(() => {
-    if (createToken === lastCreateToken.current) return;
-    lastCreateToken.current = createToken;
-    if (createToken > 0 && lists.length < MAX_WATCHLISTS) {
-      setMode({ kind: "name", target: { kind: "create" }, value: "", error: null });
-    }
-  }, [createToken, lists.length]);
+  useImperativeHandle(ref, () => ({
+    openCreate: () => {
+      if (!atLimit) setMode({ kind: "name", target: { kind: "create" }, value: "", error: null });
+    },
+  }), [atLimit]);
 
   useEffect(() => {
     if (mode.kind !== "name") return;
@@ -56,7 +58,6 @@ export function WatchListPicker({ windowId, cellIndex, lists, slots, inWindowHea
   const currentId = slots[cellIndex] ?? null;
   const currentList = currentId === null ? null : (listById(lists, currentId) ?? null);
   const knownIds = lists.map((list) => list.id);
-  const atLimit = lists.length >= MAX_WATCHLISTS;
   const open = mode.kind !== "closed";
   const label = currentList === null ? "목록 고르기" : currentList.name;
 

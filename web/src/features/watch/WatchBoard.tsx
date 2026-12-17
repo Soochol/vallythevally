@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { moveRowInCell, rowExists, rowKey, type RowStep, WATCH_COLUMN_LABEL, type WatchExtraColumn, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
@@ -28,8 +28,6 @@ import { WatchCell, type WatchCellHandle } from "./WatchCell";
 import { WatchEmpty } from "./WatchEmpty";
 import { assignWatchCell } from "./watchGridActions";
 import { commitWatchRow, createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRowAfterRemoval, syncWatchActiveRows, useWatchKeys, watchActiveTarget, type WatchRowBoard, watchRowsOf } from "./watchKeys";
-import type { CreateListRequest } from "./Watchlist";
-import { WatchListPicker } from "./WatchListPicker";
 import { removeWatchRow, WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import { WatchSpotMenu, type WatchSpotMenuState } from "./WatchSpotMenu";
 import { type MemoHead, memoHeadsOf, type WatchSectionSlice } from "./watchVirtual";
@@ -77,11 +75,11 @@ interface WatchBoardProps {
   readonly metrics: WatchBoardMetrics;
   readonly boardRef: RefObject<HTMLDivElement | null>;
   readonly probeRef: RefObject<HTMLDivElement | null>;
-  readonly createRequest: CreateListRequest | null;
+  readonly renderPicker: (cell: number) => ReactNode;
   readonly onRequestCreate: (cell: number) => void;
 }
 
-export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metrics, boardRef, probeRef, createRequest, onRequestCreate }: WatchBoardProps) {
+export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metrics, boardRef, probeRef, renderPicker, onRequestCreate }: WatchBoardProps) {
   const queryClient = useQueryClient();
   const { shown: columns, withChange } = fit;
   const panelPrefix = useId();
@@ -425,13 +423,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
             const sections = cells[cell] ?? [];
             const cellHead = framed ? (
               <div className="watch-cell-bar" data-watch-cell-head={cell}>
-                <WatchListPicker
-                  windowId={sender}
-                  cellIndex={cell}
-                  lists={lists}
-                  slots={slots}
-                  createToken={createRequest?.cell === cell ? createRequest.token : 0}
-                />
+                {renderPicker(cell)}
                 {cellList !== null && <span className="watch-cell-count">{cellList.symbols.length}</span>}
               </div>
             ) : null;
