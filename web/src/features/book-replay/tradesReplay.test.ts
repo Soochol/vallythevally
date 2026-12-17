@@ -356,6 +356,21 @@ describe("projectTradesReplay", () => {
     }
   });
 
+  test("체결강도 추이는 고른 시각까지의 누적으로 만들고 마지막 값이 체결강도와 같다", () => {
+    const trendOf = (cursor: WorkspaceReplayCursor, venue: Venue) => {
+      const view = projectTradesReplay(cursor, { data: SAMPLE_DAY, isPending: false, isError: false }, venue, 0);
+      if (view.kind !== "past") throw new Error(view.kind);
+      expect(view.strengthTrend.at(-1)?.value ?? null).toBe(view.strength);
+      return view.strengthTrend;
+    };
+    const combined = trendOf(POINTED, "combined");
+    expect(combined.at(-1)).toEqual({ second: secAt(9, 12, 10), value: 200 });
+    expect(new Set(combined.map((point) => Math.round(point.value)))).toEqual(new Set([500, 67, 200]));
+    expect(trendOf(makePointed(9, 11), "combined").at(-1)).toEqual({ second: secAt(9, 10, 5), value: (10 / 15) * 100 });
+    expect(new Set(trendOf(POINTED, "krx").map((point) => point.value))).toEqual(new Set([500]));
+    expect(trendOf(makePointed(9, 1), "combined")).toEqual([]);
+  });
+
   test("todayTradesRefreshDelayMs mirrors book replay refresh policy for today only", () => {
     const bar = barInterval(unixAt(9, 10), "5m");
     const nowMs = unixAt(10, 0, 0) * 1000;

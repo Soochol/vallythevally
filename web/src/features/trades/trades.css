@@ -34,6 +34,7 @@
   .tr-filter-chip:not(:hover):not(:focus-within) .tr-filter-chip-btn { border-radius:var(--r-s); }
 }
 @container tr (width < 240px) {
+  .tr-toolbar .mw-spark { display:none; }
   .tr-head, .tr-row { grid-template-columns:61px 1fr 1.06fr; }
   .tr-head { padding-inline:var(--s2) calc(var(--s1) + var(--s0)); }
   .tr-row { padding-inline:var(--s1) var(--s0); }

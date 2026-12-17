@@ -357,7 +357,7 @@ test("큰 변화 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
     const row = root.querySelector("[data-testid=program-row][data-hl]")!;
     const rowBox = row.getBoundingClientRect();
     const lastCell = row.lastElementChild!.getBoundingClientRect();
-    const spark = root.querySelector(".pg-spark")!.getBoundingClientRect();
+    const spark = root.querySelector(".mw-spark")!.getBoundingClientRect();
     const priceHead = root.querySelector(".pg-th .pg-price")!.getBoundingClientRect();
     const name = root.querySelector(".win-toolbar .mw-head-name")!;
     return {

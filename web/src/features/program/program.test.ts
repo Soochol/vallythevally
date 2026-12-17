@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ProgramTradePoint } from "../../api/generated/ProgramTradePoint";
-import { boldKeys, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, isNoProgramData, joinHistoryAndLive, keepProgramHistory, liveRow, MAX_LIVE_PROGRAM_LINES, MAX_PROGRAM_TREND_POINTS, millionWonOf, nonZeroChangeLines, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar, type ProgramLine, type ProgramRow } from "./program";
+import { boldKeys, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, isNoProgramData, joinHistoryAndLive, keepProgramHistory, liveRow, MAX_LIVE_PROGRAM_LINES, MAX_PROGRAM_TREND_POINTS, millionWonOf, nonZeroChangeLines, reduceProgramLive, rowsOf, trendSparkPoints, widestSoFar, type ProgramLine, type ProgramRow } from "./program";
 
 const KST_0905 = Date.parse("2026-11-09T09:05:00+09:00") / 1000;
 const point = (time: string, netQuantity: number): ProgramTradePoint => ({ time, price: 70_000, buyQuantity: 10, sellQuantity: 5, netQuantity, buyAmount: 0, sellAmount: 0, netAmount: netQuantity * 70_000_000 });
@@ -110,8 +110,7 @@ test("실시간 프로그램 상태는 행과 추이 길이를 상한 안에 유
   expect(state.lines.length).toBeLessThanOrEqual(MAX_LIVE_PROGRAM_LINES);
   expect(state.droppedLines).toBe(50);
   expect(state.trend.length).toBeLessThanOrEqual(MAX_PROGRAM_TREND_POINTS);
-  const vertices = sparklinePoints(Array.from({ length: 2_000 }, (_, i) => Math.sin(i / 10) * 100), 100, 16).split(" ");
-  expect(vertices.length).toBeLessThanOrEqual(200);
+  expect(trendSparkPoints(Array.from({ length: 2_000 }, (_, i) => Math.sin(i / 10) * 100), 200).length).toBeLessThanOrEqual(200);
 });
 
 test("잘린 이력은 가장 오래된 기준 행의 증감을 0으로 두고 다음 행부터 실제 증감을 계산한다", () => {

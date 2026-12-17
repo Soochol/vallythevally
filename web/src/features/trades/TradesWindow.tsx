@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type UIEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
@@ -22,6 +22,7 @@ import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { Notice } from "../ui/Notice";
 import { RatioBar } from "../market-window/parts";
+import { TrendSpark } from "../market-window/TrendSpark";
 import { formatQuantity } from "../market-window/format";
 import { scrollAction } from "../market-window/recentTrades";
 import { useWindowedRows } from "../market-window/useWindowedRows";
@@ -33,11 +34,15 @@ import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import type { MinAmountFocusRequest } from "./MinAmountField";
 import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
+import { prependStrengths, type StrengthPoint } from "../../feed/strengthTrend";
+import { useDayStrength } from "./useDayStrength";
 import { useOlderTrades } from "./useOlderTrades";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
 
 const BUSY_SCAN_ROWS = 32;
+const BALANCED_STRENGTH = 100;
+const NO_STRENGTH_TREND: readonly StrengthPoint[] = [];
 
 function isBusy(entries: readonly TapeEntry[]): boolean {
   const recent = entries.slice(0, BUSY_SCAN_ROWS).map((entry) => (entry.kind === "trade" && entry.origin === "live" ? entry.receivedAt : 0));
@@ -53,6 +58,7 @@ interface TradesContentSnapshot {
   readonly mode: "live" | "past";
   readonly entries: readonly TapeEntry[];
   readonly strength: number | null;
+  readonly strengthTrend: readonly StrengthPoint[];
   readonly cumulative: number | null;
   readonly previousClose: number | null;
   readonly integratedOnly: boolean;
@@ -78,6 +84,8 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const [dayVolumeAnchor, setDayVolumeAnchor] = useState<DayVolumeAnchor | null>(null);
   const activeDayAnchor = syncDayVolumeAnchor(dayVolumeAnchor, effectiveVenue, quote.volume, quote.updatedAt, state.liveTotals);
   if (activeDayAnchor !== dayVolumeAnchor) setDayVolumeAnchor(activeDayAnchor);
+  const dayStrength = useDayStrength(code, state.lastTrade?.t ?? quote.tradedAt, windowVisible && isLive && effectiveVenue === "combined");
+  const liveStrengthTrend = useMemo(() => prependStrengths(dayStrength, state.strengthTrend), [dayStrength, state.strengthTrend]);
   const replay = useTradesReplay(code, cursor, venue, minWon, id);
   const previousClose =
     replay.kind === "past"
@@ -103,6 +111,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           mode: "past",
           entries: replay.entries,
           strength: replay.strength,
+          strengthTrend: replay.strengthTrend,
           cumulative: replay.cumVolume,
           previousClose,
           integratedOnly: replay.venue === "combined" && venue !== "combined",
@@ -112,6 +121,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
             mode: "live",
             entries: liveView!.entries,
             strength: state.strength,
+            strengthTrend: liveStrengthTrend,
             cumulative: cumulativeDayVolume(state, effectiveVenue, quote.volume, activeDayAnchor?.liveTotals),
             previousClose,
             integratedOnly: state.historyVenue === "combined" && venue !== "combined",
@@ -134,6 +144,9 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const blocked = liveView?.blocked ?? false;
   const pendingCount = isLive ? pendingTradeCount(state, effectiveVenue, minWon) : 0;
   const strength = shownContent?.strength ?? null;
+  const strengthTone = strength === null ? null : strength >= BALANCED_STRENGTH ? "up" : "down";
+  const strengthTrend = shownContent?.strengthTrend ?? NO_STRENGTH_TREND;
+  const strengthSpark = useMemo(() => strengthTrend.map(({ second, value }) => ({ at: second, value })), [strengthTrend]);
   const cumulative = shownContent?.cumulative ?? null;
   const shownPreviousClose = shownContent?.previousClose ?? previousClose;
   const integratedOnly = shownContent?.integratedOnly ?? false;
@@ -232,6 +245,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
         className="tr-toolbar"
         trailing={
           <>
+            {strengthSpark.length > 1 && <TrendSpark points={strengthSpark} direction={strengthTone ?? "flat"} label="체결강도 추이" testId="trade-strength-trend" />}
             {integratedOnly && <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다"><span>통합</span><span className="tr-detail"> 기준</span></span>}
             <TradesSettingsPopover
               open={settingsOpen}
@@ -276,9 +290,9 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
         <MarketSymbolName windowId={id} code={code} />
       </WindowToolbar>
       <WindowSummary className="tr-summary">
-        {strength !== null && (
-          <Figure label="체결강도" tone={strength >= 100 ? "up" : "down"} data-figure="strength">
-            <span data-testid="trade-strength" data-dir={strength >= 100 ? "up" : "down"}>{`${formatDecimal(strength)}%`}</span>
+        {strength !== null && strengthTone !== null && (
+          <Figure label="체결강도" tone={strengthTone} data-figure="strength">
+            <span data-testid="trade-strength" data-dir={strengthTone}>{`${formatDecimal(strength)}%`}</span>
           </Figure>
         )}
         <RatioBar buy={split.buy} sell={split.sell} label="최근 체결의 매수·매도 비율" />

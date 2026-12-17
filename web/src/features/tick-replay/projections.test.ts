@@ -210,6 +210,8 @@ describe("tick-replay projections", () => {
     expect(all.strength).toBe(180);
     expect(all.venueScope).toBeUndefined();
 
+    expect(all.strengthTrend).toEqual([{ second: 540 * 60 + 10, value: 180 }]);
+
     const big = projectTickReplayTrades(makeActive({ isArchive: true }), makeFrame(), 30_000_000);
     expect(big.kind).toBe("past");
     if (big.kind !== "past") return;

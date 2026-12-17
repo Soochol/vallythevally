@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { ClientMessage } from "../src/api/generated/ClientMessage";
 import type { FeedTrade } from "../src/api/generated/FeedTrade";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { TapeVelocityPage } from "../src/api/generated/TapeVelocityPage";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import type { Venue } from "../src/api/generated/Venue";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved } from "./harness";
@@ -90,6 +91,29 @@ test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시
   await expect(rows(page).first().locator(".tr-qty")).toHaveCSS("font-weight", "600");
   await expect(rows(page).first().locator(".tr-qty")).toHaveText("500");
   await expect(page.locator(".tr-qty-bar, .tr-big, [data-big]")).toHaveCount(0);
+});
+
+test("체결강도 추이선은 하루 분별 자료에 실시간 값을 이어 그리고 색은 체결강도와 같다", async ({ page, scenario }, info) => {
+  const minuteStrengths = [150, 132, 118, 124, 109, 96, 88, 93, 101, 97];
+  const body: TapeVelocityPage = {
+    symbol: "005930",
+    period: "1m",
+    state: "ready",
+    points: minuteStrengths.map((strength, index) => ({ t: at("09:00:00") + index * 360, tps: 1, turnoverMillionWon: 1, buyRatioPct: 50, strength })),
+  };
+  tradesOf(scenario, "combined");
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/tape-velocity", { body });
+  const sub = await openTradesWindow(page, scenario);
+  emit(scenario, sub, [live("10:00:04", 71_400, 5, "krx", 95)]);
+  const trend = page.getByRole("img", { name: "체결강도 추이" });
+  const vertices = () => trend.locator("polyline").getAttribute("points").then((points) => points!.split(" ").length);
+  await expect(trend).toHaveAttribute("data-direction", "down");
+  await expect.poll(vertices).toBe(minuteStrengths.length + 1);
+
+  emit(scenario, sub, [live("10:00:05", 71_500, 400, "krx", 104.5)]);
+  await expect(trend).toHaveAttribute("data-direction", "up");
+  await expect.poll(vertices).toBe(minuteStrengths.length + 2);
+  await page.getByTestId("trades-window").screenshot({ path: info.outputPath("strength-trend.png") });
 });
 
 test("큰 체결 강조 기준을 넘은 줄에만 배경색이 있고 일반 줄은 배경이 없다", async ({ page, scenario }) => {
@@ -389,6 +413,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
   const TALL_WINDOW_HEIGHT = 320;
   const NARROW_STRIP_WIDTHS = [220, 240, 280, 300, 330, 360, 420];
   const LONG_STRENGTH = 123.45;
+  const SPARK_MIN_WIDTH = 240;
   const LONG_QUANTITY = 12_000_000;
   const printOf = (second: number): TradePrint => ({ time: `10:00:${String(second).padStart(2, "0")}`, price: 71_000 + 100 * second, quantity: 10 + second, exchange: "krx" });
 
@@ -438,7 +463,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
   });
 
   const stripFit = (page: Page) =>
-    page.getByTestId("trades-window").evaluate((window, padX) => {
+    page.getByTestId("trades-window").evaluate((window, { padX, sparkMinWidth }) => {
       const win = window.getBoundingClientRect();
       const box = (selector: string) => window.querySelector<HTMLElement>(selector);
       const rectOf = (element: HTMLElement | null) => (element === null ? null : element.getBoundingClientRect());
@@ -447,6 +472,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
       const within = (item: DOMRect | null, row: DOMRect) => item !== null && item.width > 0 && item.left >= row.left - 0.5 && item.right <= row.right + 0.5 && item.left >= win.left - 0.5 && item.right <= win.right + 0.5;
       const toolbarItems = {
         name: rectOf(box("[data-testid=market-symbol-name]")),
+        spark: rectOf(box("[data-testid=trade-strength-trend]")),
         badge: rectOf(box("[data-testid=trade-integrated-only]")),
         chip: rectOf(box("[data-testid=trade-filter-chip]")),
         gear: rectOf(box("[data-testid=trades-settings-button]")),
@@ -476,6 +502,8 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
         summaryHeight: summary.height,
         nameInside: within(toolbarItems.name, toolbar),
         badgeInside: toolbarItems.badge === null ? null : within(toolbarItems.badge, toolbar),
+        sparkInside: within(toolbarItems.spark, toolbar),
+        sparkAllowed: window.clientWidth >= sparkMinWidth,
         gearInside: within(toolbarItems.gear, toolbar),
         strengthInside: within(summaryItems.strength, summary),
         cumulativeInside: within(summaryItems.cumulative, summary),
@@ -492,7 +520,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
         toolbarLeft: toolbarItems.name === null ? null : Math.round(toolbarItems.name.left - win.left),
         padX,
       };
-    }, WINDOW_PAD_X);
+    }, { padX: WINDOW_PAD_X, sparkMinWidth: SPARK_MIN_WIDTH });
 
   const feedSubOf = (scenario: Scenario): string | undefined => {
     const request = scenario.live.messages.filter((message) => message.type === "subscribe_feed" && message.kind === "trades").at(-1);
@@ -501,7 +529,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
 
   async function feedLongFigures(page: Page, scenario: Scenario) {
     await pollSaved(() => feedSubOf(scenario)).toBeDefined();
-    scenario.live.emit({ type: "feed_trades", sub: feedSubOf(scenario)!, seq: 1, trades: [{ t: scenario.now / 1000 + 1, price: 71_500, qty: LONG_QUANTITY, venue: null, strength: LONG_STRENGTH }] });
+    scenario.live.emit({ type: "feed_trades", sub: feedSubOf(scenario)!, seq: 1, trades: [{ t: scenario.now / 1000 + 1, price: 71_500, qty: 1, venue: null, strength: LONG_STRENGTH - 1 }, { t: scenario.now / 1000 + 2, price: 71_500, qty: LONG_QUANTITY, venue: null, strength: LONG_STRENGTH }] });
     await expect(page.getByTestId("trade-strength")).toHaveText("123.45%");
   }
 
@@ -512,6 +540,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     const fit = await stripFit(page);
     const note = `${where} ${JSON.stringify(fit)}`;
     expect(fit.summaryHeight, note).toBe(SUMMARY_HEIGHT);
+    expect(fit.sparkInside, note).toBe(fit.sparkAllowed);
     expect(fit.symbolNameText, note).toBe("삼성전자");
     expect(fit.nameLabels, note).toEqual(["체결강도", "누적"]);
     expect(fit.toolbarOverlaps, note).toEqual([]);

@@ -5,6 +5,7 @@ import type { Venue } from "../../api/generated/Venue";
 import type { BarInterval } from "../../chart/crosshairSync";
 import { gapContaining, kstDayBounds } from "../brokers/history";
 import { resolveHistoryEdgeNotice, type HistoryEdge } from "../../lib/historyEdge";
+import type { StrengthPoint } from "../../feed/strengthTrend";
 import { secondOfDay, type GapRow, type TapeEntry, type TradeRow, type TradeSide } from "../../feed/tradeTape";
 import { kstDateOf, remainingRefreshDelayMs, REPLAY_REASON } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
@@ -20,6 +21,7 @@ export type TradesReplayView =
       readonly previousClose: number | null;
       readonly cumVolume: number;
       readonly strength: number | null;
+      readonly strengthTrend: readonly StrengthPoint[];
       readonly entries: readonly TapeEntry[];
     };
 
@@ -33,6 +35,7 @@ export type BookReplayTradeTuple = readonly [number, number, number, number, num
 
 export const MAX_REPLAY_TRADES = 200;
 const MAX_TRADE_STRENGTH = 500;
+const STRENGTH_TREND_STEPS = 200;
 const WON_30M = 30_000_000;
 const WON_100M = 100_000_000;
 const SIDE_BUY = 1;
@@ -163,6 +166,44 @@ function upperBoundInt32(indices: Int32Array, maxTradeIndex: number): number {
     else hi = mid;
   }
   return lo;
+}
+
+interface CumulativeTrades {
+  readonly volume: number;
+  readonly buy: number;
+  readonly sell: number;
+}
+
+const NO_CUMULATIVE_TRADES: CumulativeTrades = { volume: 0, buy: 0, sell: 0 };
+
+function cumulativeTrades(index: TradesDayIndex, endCount: number, venue: Venue): CumulativeTrades {
+  if (endCount === 0) return NO_CUMULATIVE_TRADES;
+  const pos = endCount - 1;
+  const krx = { volume: index.krxVol[pos]!, buy: index.krxBuy[pos]!, sell: index.krxSell[pos]! };
+  if (venue === "krx") return krx;
+  const nxt = { volume: index.nxtVol[pos]!, buy: index.nxtBuy[pos]!, sell: index.nxtSell[pos]! };
+  if (venue === "nxt") return nxt;
+  return { volume: krx.volume + nxt.volume, buy: krx.buy + nxt.buy, sell: krx.sell + nxt.sell };
+}
+
+function strengthOf({ buy, sell }: CumulativeTrades): number | null {
+  if (sell > 0) return Math.min((buy / sell) * 100, MAX_TRADE_STRENGTH);
+  return buy > 0 ? MAX_TRADE_STRENGTH : null;
+}
+
+function strengthTrendUntil(trades: readonly BookReplayTradeTuple[], index: TradesDayIndex, endCount: number, venue: Venue): readonly StrengthPoint[] {
+  if (endCount === 0) return [];
+  const from = trades[0]![0];
+  const to = trades[endCount - 1]![0];
+  const step = Math.max(1, (to - from) / STRENGTH_TREND_STEPS);
+  const trend: StrengthPoint[] = [];
+  const pushAt = (second: number) => {
+    const value = strengthOf(cumulativeTrades(index, countTradesAtOrBeforeSecond(trades, second), venue));
+    if (value !== null) trend.push({ second, value });
+  };
+  for (let second = from + step; second < to; second += step) pushAt(Math.floor(second));
+  pushAt(to);
+  return trend;
 }
 
 export function resolveReplayTradeVenue(requested: Venue, data: Pick<BookReplayTradesDay, "nxtEnabled" | "venueScope">): Venue {
@@ -348,33 +389,7 @@ export function projectTradesReplay(
   const index = tradesDayIndexOf(data);
   const endCount = countTradesAtOrBeforeSecond(data.trades, cursor.secondOfDay);
 
-  let cumVolume = 0;
-  let cumBuyQty = 0;
-  let cumSellQty = 0;
-  if (endCount > 0) {
-    const pos = endCount - 1;
-    if (venue === "krx") {
-      cumVolume = index.krxVol[pos]!;
-      cumBuyQty = index.krxBuy[pos]!;
-      cumSellQty = index.krxSell[pos]!;
-    } else if (venue === "nxt") {
-      cumVolume = index.nxtVol[pos]!;
-      cumBuyQty = index.nxtBuy[pos]!;
-      cumSellQty = index.nxtSell[pos]!;
-    } else {
-      cumVolume = index.krxVol[pos]! + index.nxtVol[pos]!;
-      cumBuyQty = index.krxBuy[pos]! + index.nxtBuy[pos]!;
-      cumSellQty = index.krxSell[pos]! + index.nxtSell[pos]!;
-    }
-  }
-
-  const strength =
-    cumSellQty > 0
-      ? Math.min((cumBuyQty / cumSellQty) * 100, MAX_TRADE_STRENGTH)
-      : cumBuyQty > 0
-        ? MAX_TRADE_STRENGTH
-        : null;
-
+  const cumulative = cumulativeTrades(index, endCount, venue);
   const picked = collectPickedIndices(data.trades, index, endCount, venue, minWon);
   const entries = buildReplayEntries(data.trades, picked, index.sortedGapsDesc, cursor.date, cursor.at);
 
@@ -384,8 +399,9 @@ export function projectTradesReplay(
     venue,
     venueScope: data.venueScope,
     previousClose: data.previousClose ?? null,
-    cumVolume,
-    strength,
+    cumVolume: cumulative.volume,
+    strength: strengthOf(cumulative),
+    strengthTrend: strengthTrendUntil(data.trades, index, endCount, venue),
     entries,
   };
 }

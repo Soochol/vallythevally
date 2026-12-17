@@ -23,16 +23,15 @@ import { useShownRejection } from "../market-window/feedStatus";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { type FeedGapCause, recordFeedGap } from "../../feed/lossGate";
 import { priceTone } from "../market-window/PriceLadder";
+import { MAX_SPARK_POINTS, TrendSpark } from "../market-window/TrendSpark";
 import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
 import { Figure, WindowSummary, WindowToolbar } from "../ui/WindowRows";
-import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramRow, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar } from "./program";
+import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramRow, reduceProgramLive, rowsOf, trendSparkPoints, widestSoFar } from "./program";
 
-const SPARK_WIDTH = 100;
-const SPARK_HEIGHT = 16;
 const CLOCK_TICK_MS = 60_000;
 const PROGRAM_HISTORY_STALE_MS = 15_000;
 const PROGRAM_HISTORY_GC_MS = 5 * 60_000;
@@ -115,7 +114,7 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
   const amount = eokFromMillionWon(latest?.netAmountMillionWon ?? 0);
   const direction = net > 0 ? "up" : net < 0 ? "down" : "flat";
   const amountDirection = amount > 0 ? "up" : amount < 0 ? "down" : undefined;
-  const points = useMemo(() => sparklinePoints(trend, SPARK_WIDTH, SPARK_HEIGHT), [trend]);
+  const points = useMemo(() => trendSparkPoints(trend, MAX_SPARK_POINTS), [trend]);
   const buy = latest?.buyQty ?? 0;
   const sell = latest?.sellQty ?? 0;
   const netText = withSign(net, formatQuantity(Math.abs(net)));
@@ -132,9 +131,7 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
                 {fallbackLabel}<span className="pg-date-suffix"> 마감</span>
               </span>
             )}
-            <svg className="pg-spark" data-direction={direction} viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label="순매수 누적 추이" data-testid="program-trend">
-              {points && <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" />}
-            </svg>
+            <TrendSpark points={points} direction={direction} label="순매수 누적 추이" testId="program-trend" />
           </>
         }
       >
