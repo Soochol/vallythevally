@@ -212,18 +212,13 @@ function withElementMetrics(metrics: Readonly<Record<"clientWidth" | "clientHeig
   }
 }
 
-test("여러 칸에서 칸의 빈 바닥에 외부 종목을 드롭하면 그 칸의 마지막 그룹 끝에 추가된다", () => {
+test("여러 칸에서 칸의 빈 바닥에 외부 종목을 드롭하면 그 칸의 목록 마지막 그룹 끝에 추가된다", () => {
   const winId = windowId("watchlist");
-  useLayoutStore.getState().setWindowWatchGrid(winId, { cols: 2, rows: 1, cells: [["g1"], ["g2"]] });
-  seedWatchlist({
-    id: "L",
-    name: "기본",
-    symbols: ["005930", "000660", "086520"],
-    groups: [
-      { id: "g1", name: "반도체", symbols: ["005930", "000660"] },
-      { id: "g2", name: "2차전지", symbols: ["086520"] },
-    ],
-  });
+  useLayoutStore.getState().setWindowWatchGrid(winId, { cols: 2, rows: 1, slots: ["L1", "L2"] });
+  useWatchlistStore.getState().load([
+    { id: "L1", name: "반도체", symbols: ["005930", "000660"], groups: [{ id: "g1", name: "반도체", symbols: ["005930", "000660"] }] },
+    { id: "L2", name: "2차전지", symbols: ["086520"], groups: [{ id: "g2", name: "2차전지", symbols: ["086520"] }] },
+  ], 10);
   renderWithProviders(<WatchPanel id={winId} />);
   const tail = document.querySelector<HTMLElement>('[data-watch-cell="0"] [data-watch-cell-tail]')!;
 
@@ -234,7 +229,8 @@ test("여러 칸에서 칸의 빈 바닥에 외부 종목을 드롭하면 그 �
   fireEvent.dragOver(tail, { dataTransfer });
   expect(tail.getAttribute("data-symbol-drop-target")).toBe("cell-tail");
   fireEvent.drop(tail, { dataTransfer });
-  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.symbols)).toEqual([["005930", "000660", "035420"], ["086520"]]);
+  expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["005930", "000660", "035420"]);
+  expect(useWatchlistStore.getState().lists[1]!.groups[0]!.symbols).toEqual(["086520"]);
   expect(tail.hasAttribute("data-symbol-drop-target")).toBe(false);
 });
 

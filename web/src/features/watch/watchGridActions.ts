@@ -13,6 +13,8 @@ import {
   placeWatchGroups,
   resizeWatchGrid,
   resizeWatchGridSlots,
+  resolveCellSlots,
+  watchCellCount,
   type WatchGrid,
 } from "../../layout/windows/watchGrid";
 import { toward } from "../../lib/josa";
@@ -35,7 +37,20 @@ export const useWatchGrid = (id: WindowId): WatchGrid => useLayoutStore((s) => g
 const groupIdsOf = (list: Watchlist): string[] => list.groups.map((group) => group.id);
 
 export function assignWatchCell(id: WindowId, cell: number, listId: string | null, knownIds: readonly string[]): void {
-  writeWatchGrid(id, assignCellSlot(readWatchGrid(id), cell, listId, knownIds));
+  const previous = readWatchGrid(id);
+  const resolved = resolveCellSlots(previous, knownIds);
+  const was = resolved[cell] ?? null;
+  if (was === listId) return;
+  const count = watchCellCount(previous);
+  const other = listId === null ? -1 : resolved.indexOf(listId);
+  writeWatchGrid(id, assignCellSlot(previous, cell, listId, knownIds));
+  if (listId === null) return;
+  const swapped = other >= 0 && other !== cell && other < count && was !== null;
+  const name = useWatchlistStore.getState().lists.find((list) => list.id === listId)?.name ?? "";
+  const text = swapped
+    ? `칸 ${cell + 1}과 칸 ${other + 1}의 자리를 바꿨습니다`
+    : `칸 ${cell + 1}에 ${name} 목록을 놓았습니다`;
+  useSelectionStore.getState().showToast(text, undoUntilLayoutChanges(() => writeWatchGrid(id, previous)));
 }
 
 export function resizeWatchSlots(id: WindowId, cols: number, rows: number, knownIds: readonly string[]): void {

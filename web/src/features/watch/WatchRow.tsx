@@ -24,6 +24,7 @@ import { removalUndo } from "./removalUndo";
 import type { ActiveRowStore, RowPreviewStore } from "./watchKeys";
 
 export interface WatchRowMenuState {
+  listId: string;
   row: WatchRowRef;
   name: string;
   x: number;
@@ -31,9 +32,9 @@ export interface WatchRowMenuState {
 }
 
 export interface RowDrag {
-  start(row: WatchRowRef): void;
-  over(e: React.DragEvent, row: WatchRowRef): void;
-  drop(e: React.DragEvent, row: WatchRowRef, index: number): void;
+  start(listId: string, row: WatchRowRef): void;
+  over(e: React.DragEvent, listId: string, row: WatchRowRef): void;
+  drop(e: React.DragEvent, listId: string, row: WatchRowRef, index: number): void;
   end(): void;
 }
 
@@ -51,8 +52,8 @@ interface RowProps {
   menuOpen: boolean;
   dropBefore: boolean;
   dragging: boolean;
-  onMoveRow(row: WatchRowRef, step: RowStep): void;
-  onOpenMenu(row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null): void;
+  onMoveRow(listId: string, row: WatchRowRef, step: RowStep): void;
+  onOpenMenu(listId: string, row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null): void;
   drag: RowDrag;
 }
 
@@ -119,7 +120,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
   };
   const remove = (wholeList = false) => removeWatchRow(list, row, name, wholeList);
   const compare = () => compareWatchSymbol(code, name);
-  const context = (x: number, y: number, trigger: HTMLElement | null) => { trigger?.focus(); onOpenMenu(row, name, x, y, trigger); };
+  const context = (x: number, y: number, trigger: HTMLElement | null) => { trigger?.focus(); onOpenMenu(list.id, row, name, x, y, trigger); };
 
   return (
     <li
@@ -139,10 +140,10 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
           e.dataTransfer.setDragImage(emptyDragImage(), 0, 0);
         }
         useSymbolDragStore.getState().start({ code, name, sourceWindow: sender });
-        drag.start(row);
+        drag.start(list.id, row);
       }}
-      onDragOver={(e) => drag.over(e, row)}
-      onDrop={(e) => drag.drop(e, row, index)}
+      onDragOver={(e) => drag.over(e, list.id, row)}
+      onDrop={(e) => drag.drop(e, list.id, row, index)}
       onDragEnd={() => {
         useSymbolDragStore.getState().end();
         drag.end();
@@ -172,12 +173,12 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
           }
           if (e.key === "Delete") { e.preventDefault(); remove(); return; }
           if (e.shiftKey && e.key === "Enter") { e.preventDefault(); compare(); return; }
-          if (e.altKey && e.key === "Home") { e.preventDefault(); onMoveRow(row, "top"); return; }
+          if (e.altKey && e.key === "Home") { e.preventDefault(); onMoveRow(list.id, row, "top"); return; }
           if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
           if (e.ctrlKey || e.metaKey || e.shiftKey) return;
           if (e.altKey) {
             e.preventDefault();
-            onMoveRow(row, e.key === "ArrowUp" ? -1 : 1);
+            onMoveRow(list.id, row, e.key === "ArrowUp" ? -1 : 1);
           }
         }}
         style={template}
@@ -232,7 +233,7 @@ export function WatchRowMenu({ list, menu, at, root, focusTarget, onMoveRow, onE
     { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveRow(list, row, name) },
     { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, at, row)) },
     { kind: "separator" },
-    { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: "Alt+Home", disabled: onTop, onSelect: () => onMoveRow(row, "top") },
+    { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: "Alt+Home", disabled: onTop, onSelect: () => onMoveRow(list.id, row, "top") },
     common.copyCode,
     { kind: "separator" },
     ...(multiMembership ? [{ kind: "action", label: "여기서만 빼기", icon: <CloseIcon />, hint: "Del", onSelect: () => remove() } satisfies MenuItem] : []),

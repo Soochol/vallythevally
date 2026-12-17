@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { RefObject } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { PlusIcon, TrashIcon } from "../../ui/icons";
@@ -21,14 +21,12 @@ interface WatchSpotMenuProps {
   readonly y: number;
   readonly root: RefObject<HTMLElement | null>;
   readonly focusTarget: RefObject<HTMLElement | null>;
-  readonly header?: ReactNode;
   readonly className?: string;
-  readonly onHide?: (() => void) | null;
   readonly onEdit: (id: string | null) => void;
   readonly onClose: (restoreFocus: boolean) => void;
 }
 
-export function WatchSpotMenu({ list, memo, at, x, y, root, focusTarget, header, className = "", onHide, onEdit, onClose }: WatchSpotMenuProps) {
+export function WatchSpotMenu({ list, memo, at, x, y, root, focusTarget, className = "", onEdit, onClose }: WatchSpotMenuProps) {
   const items: MenuItem[] = memo === null
     ? [
         { kind: "action", label: "종목 추가…", icon: <PlusIcon />, onSelect: () => searchAtEnd(list, at) },
@@ -39,7 +37,6 @@ export function WatchSpotMenu({ list, memo, at, x, y, root, focusTarget, header,
         { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEdit(insertMemoAboveMemo(list, at, memo.id)) },
         { kind: "separator" },
         { kind: "action", label: "글자·아이콘 바꾸기", onSelect: () => onEdit(memo.id) },
-        ...(onHide === undefined ? [] : [{ kind: "action", label: "이 창에서 숨기기", disabled: onHide === null, onSelect: () => onHide?.() } satisfies MenuItem]),
         { kind: "separator" },
         { kind: "action", label: "빈칸/메모 지우기", icon: <TrashIcon />, hint: "Del", danger: true, onSelect: () => eraseMemo(list, at, memo) },
       ];
@@ -51,7 +48,6 @@ export function WatchSpotMenu({ list, memo, at, x, y, root, focusTarget, header,
       focusTarget={focusTarget}
       style={{ left: x, top: y }}
       className={`overflow-auto ${className}`}
-      header={header}
       onClose={onClose}
     />
   );

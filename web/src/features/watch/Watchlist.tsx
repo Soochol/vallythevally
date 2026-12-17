@@ -1,12 +1,12 @@
-import { useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { watchExtraColumns } from "../../lib/watchlist";
+import { allWatchlistSymbols, watchExtraColumns } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
-import { placeWatchGroups, type WatchPlacement } from "../../layout/windows/watchGrid";
+import { visibleCellSlots } from "../../layout/windows/watchGrid";
 import { densitySpec } from "../../persist/density";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useDensity, useUiStore } from "../../stores/ui";
-import { useWatchlist } from "../../stores/watchlist";
+import { listById, useWatchlists } from "../../stores/watchlist";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { PlusIcon } from "../../ui/icons";
 import { useBeforeConnect } from "../status/beforeConnect";
@@ -17,13 +17,19 @@ import { WatchBoard } from "./WatchBoard";
 import { watchBoardMetrics } from "./watchBoardLayout";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { useWatchGrid } from "./watchGridActions";
+import { WatchListPicker } from "./WatchListPicker";
 
 const ADD_BUTTON = "btn-ghost btn-sm h-[var(--ctl-s)] flex-none gap-1 text-[length:var(--ctrl-fs-s)] phone:h-11 phone:px-3";
+
+export interface CreateListRequest {
+  readonly cell: number;
+  readonly token: number;
+}
 
 export function WatchPanel({ id }: { id: WindowId }) {
   const board = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLDivElement>(null);
-  const list = useWatchlist();
+  const lists = useWatchlists();
   const grid = useWatchGrid(id);
   const preferred = useUiStore((s) => s.prefs.watchColumns);
   const chosen = useMemo(() => watchExtraColumns(preferred), [preferred]);
@@ -31,51 +37,94 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const cap = useWatchlistSymbolCap();
   const fit = useWatchFit(probe, chosen, spec);
   const metrics = watchBoardMetrics(spec, fit.scrollbarPx, chosen.length > 0);
-  const placement = useMemo(() => placeWatchGroups(grid, list.groups.map((group) => group.id)), [grid, list.groups]);
+  const [createRequest, setCreateRequest] = useState<CreateListRequest | null>(null);
+  const requestCreate = useCallback((cell: number) => {
+    setCreateRequest((prev) => ({ cell, token: (prev?.token ?? 0) + 1 }));
+  }, []);
+
+  const knownIds = useMemo(() => lists.map((list) => list.id), [lists]);
+  const slots = useMemo(() => visibleCellSlots(grid, knownIds), [grid, knownIds]);
+  const cellCount = grid.cols * grid.rows;
+  const framed = cellCount > 1;
+  const cellLists = useMemo(
+    () => slots.map((slotId) => (slotId === null ? null : (listById(lists, slotId) ?? null))),
+    [slots, lists],
+  );
+  const shownSymbolCount = useMemo(
+    () => new Set(cellLists.flatMap((list) => list?.symbols ?? [])).size,
+    [cellLists],
+  );
+  const totalSymbolCount = useMemo(() => allWatchlistSymbols(lists).size, [lists]);
+  const addTarget = cellLists.find((list): list is Watchlist => list !== null) ?? lists[0];
+
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <WatchHead list={list} placement={placement}>
-        <WatchArrayControls window={id} list={list} grid={grid} metrics={metrics} board={board} />
+      <WatchHead
+        picker={framed ? null : (
+          <WatchListPicker
+            windowId={id}
+            cellIndex={0}
+            lists={lists}
+            slots={slots}
+            inWindowHead
+            createToken={createRequest?.cell === 0 ? createRequest.token : 0}
+          />
+        )}
+        shownSymbolCount={shownSymbolCount}
+        totalSymbolCount={totalSymbolCount}
+        onAdd={() => { if (addTarget) openWatchSearch(addTarget); }}
+      >
+        <WatchArrayControls window={id} knownIds={knownIds} grid={grid} metrics={metrics} board={board} />
         <WatchColumnPicker hidden={fit.hidden} />
       </WatchHead>
-      {cap !== null && list.symbols.length > cap && (
+      {cap !== null && totalSymbolCount > cap && (
         <div role="status" data-testid="watchlist-over-cap" className="flex-none border-b border-line-subtle bg-[var(--warning-soft)] px-[var(--win-pad-x)] py-1 text-xs text-warning">
           {watchlistOverCapNotice(cap)}
         </div>
       )}
       <WatchBoard
         sender={id}
-        list={list}
+        lists={lists}
+        slots={slots}
+        cellLists={cellLists}
         shape={grid}
-        placement={placement}
         fit={fit}
         metrics={metrics}
         boardRef={board}
         probeRef={probe}
+        createRequest={createRequest}
+        onRequestCreate={requestCreate}
       />
     </aside>
   );
 }
 
-function WatchHead({ list, placement, children }: { list: Watchlist; placement: WatchPlacement; children: React.ReactNode }) {
+interface WatchHeadProps {
+  readonly picker: ReactNode;
+  readonly shownSymbolCount: number;
+  readonly totalSymbolCount: number;
+  readonly onAdd: () => void;
+  readonly children: ReactNode;
+}
+
+function WatchHead({ picker, shownSymbolCount, totalSymbolCount, onAdd, children }: WatchHeadProps) {
   const offline = useBeforeConnect() !== null;
   const cap = useWatchlistSymbolCap();
-  const shownGroups = placement.flat();
-  const shownSymbols = new Set(list.groups.filter((group) => shownGroups.includes(group.id)).flatMap((group) => group.symbols)).size;
   return (
     <div className="flex h-[var(--win-head-h)] flex-none items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-x)] pr-[var(--win-gap)] phone:h-[52px]">
       <h2 className="sr-only">관심종목</h2>
+      {picker}
       {cap === null ? (
-        <span className="flex-none text-[length:var(--ctrl-fs-s)] text-text-3">{shownSymbols}종목</span>
+        <span className="flex-none text-[length:var(--ctrl-fs-s)] text-text-3">{shownSymbolCount}종목</span>
       ) : (
-        <span data-testid="watchlist-cap" className={`flex-none text-[length:var(--ctrl-fs-s)] ${list.symbols.length >= cap ? "text-warning" : "text-text-3"}`}>
-          {list.symbols.length} / {cap}종목
+        <span data-testid="watchlist-cap" className={`flex-none text-[length:var(--ctrl-fs-s)] ${totalSymbolCount >= cap ? "text-warning" : "text-text-3"}`}>
+          {totalSymbolCount} / {cap}종목
         </span>
       )}
       {offline && <span className="min-w-0 shrink-[8] truncate pl-2 text-[length:var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
       <span className="flex-1" />
       {children}
-      <button type="button" className={ADD_BUTTON} title="관심종목에 넣기 (종목 검색)" aria-label="관심종목에 넣기" aria-haspopup="dialog" onClick={() => openWatchSearch(list, shownGroups)}>
+      <button type="button" className={ADD_BUTTON} title="관심종목에 넣기 (종목 검색)" aria-label="관심종목에 넣기" aria-haspopup="dialog" onClick={onAdd}>
         <span className="text-accent"><PlusIcon size={14} /></span>
         종목
       </button>
