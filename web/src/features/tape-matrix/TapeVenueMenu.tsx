@@ -24,11 +24,10 @@ export function TapeVenueMenu({ windowId, index, cell, anchor, onClose }: Props)
   const nxtTrades = info?.nxtEnabled === true;
   const choose = (venue: Venue | null) => () => chooseTapeCellVenue(windowId, index, venue);
   const items: MenuItem[] = [
-    { kind: "heading", label: `${tapeSymbolName(queryClient, cell.symbol)} · ${index + 1}번 칸 거래소` },
     { kind: "radio", label: "앱 전체 따름", hint: `지금 ${VENUE_LABEL[appVenue]}`, checked: cell.venue === undefined, onSelect: choose(null) },
     { kind: "radio", label: VENUE_LABEL.combined, hint: "KRX+NXT", checked: cell.venue === "combined", onSelect: choose("combined") },
     { kind: "radio", label: VENUE_LABEL.krx, checked: cell.venue === "krx", onSelect: choose("krx") },
     { kind: "radio", label: VENUE_LABEL.nxt, hint: nxtTrades ? undefined : NXT_UNAVAILABLE, disabled: !nxtTrades, checked: cell.venue === "nxt", onSelect: choose("nxt") },
   ];
-  return <Menu label="이 칸의 거래소" items={items} root={anchor} onClose={onClose} className="tm-venue-menu" />;
+  return <Menu label="이 칸의 거래소" items={items} root={anchor} onClose={onClose} className="tm-venue-menu" frame={{ title: "거래소", aside: `${index + 1}번 칸 · ${tapeSymbolName(queryClient, cell.symbol)}` }} />;
 }

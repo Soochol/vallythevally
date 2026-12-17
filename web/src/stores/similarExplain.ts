@@ -329,7 +329,7 @@ export function formatCompactRange(start: KstDate, end: KstDate): string {
   const sd = start.slice(8, 10);
   const em = end.slice(5, 7);
   const ed = end.slice(8, 10);
-  if (sy === ey) return `${sy} ${sm}.${sd}–${em}.${ed}`;
+  if (sy === ey) return `${sy}.${sm}.${sd}–${em}.${ed}`;
   return `${sy}.${sm}.${sd}–${ey}.${em}.${ed}`;
 }
 

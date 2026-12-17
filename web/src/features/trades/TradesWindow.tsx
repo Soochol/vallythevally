@@ -28,6 +28,7 @@ import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
+import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import type { MinAmountFocusRequest } from "./MinAmountField";
@@ -226,38 +227,25 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
 
   return (
     <div className="tr-window" data-testid="trades-window" data-symbol={code} data-replay={replay.kind === "live" ? undefined : replay.kind}>
-      <div className="mw-head tr-strips">
-        <MarketSymbolName windowId={id} code={code} />
-        <span className="mw-head-div" aria-hidden="true" />
-        <div className="tr-strip-metrics">
-          {strength !== null && (
-            <span className="tr-figure" data-figure="strength" title="체결강도">
-              <span className="tr-name">강도</span>
-              <b data-testid="trade-strength" data-dir={strength >= 100 ? "up" : "down"}>{`${formatDecimal(strength)}%`}</b>
-            </span>
-          )}
-          <RatioBar buy={split.buy} sell={split.sell} label="최근 체결의 매수·매도 비율" />
-          <span className="tr-figure" data-figure="cumulative">
-            <span className="tr-name">누적</span>
-            <b data-testid="trade-cumulative">{cumulative === null ? "—" : formatQuantity(cumulative)}</b>
-          </span>
-        </div>
-        <div className="tr-strip-controls">
-          {integratedOnly && <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다"><span>통합</span><span className="tr-detail"> 기준</span></span>}
-          <TradesSettingsPopover
-            open={settingsOpen}
-            focusOnOpen={filterFocus}
-            onOpenChange={(next) => {
-              setSettingsOpen(next);
-              if (!next) setFilterFocus(null);
-            }}
-            leading={
-              minWon > 0 ? (
-                <span className="tr-filter-chip" data-testid="trade-filter-chip">
-                  <button
-                    type="button"
-                    className="tr-filter-chip-btn"
-                    title={`최소 체결 금액 ${formatThresholdWon(minWon)} 원 이상 · 모든 체결창 · 눌러서 바꾸기`}
+      <WindowToolbar
+        className="tr-toolbar"
+        trailing={
+          <>
+            {integratedOnly && <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다"><span>통합</span><span className="tr-detail"> 기준</span></span>}
+            <TradesSettingsPopover
+              open={settingsOpen}
+              focusOnOpen={filterFocus}
+              onOpenChange={(next) => {
+                setSettingsOpen(next);
+                if (!next) setFilterFocus(null);
+              }}
+              leading={
+                minWon > 0 ? (
+                  <span className="tr-filter-chip" data-testid="trade-filter-chip">
+                    <button
+                      type="button"
+                      className="tr-filter-chip-btn"
+                      title={`최소 체결 금액 ${formatThresholdWon(minWon)} 원 이상 · 모든 체결창 · 눌러서 바꾸기`}
                       onClick={() => {
                         setFilterFocus((previous) => ({
                           target: presetOf(minWon) === "custom" ? "input" : "preset",
@@ -265,24 +253,38 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                         }));
                         setSettingsOpen(true);
                       }}
-                  >
-                    {formatThresholdWon(minWon)}↑
-                  </button>
-                  <button
-                    type="button"
-                    className="tr-filter-chip-clear"
-                    aria-label="필터 끄기"
-                    title="필터 끄기"
-                    onClick={() => setMinWon(0)}
-                  >
-                    ✕
-                  </button>
-                </span>
-              ) : null
-            }
-          />
-        </div>
-      </div>
+                    >
+                      {formatThresholdWon(minWon)}↑
+                    </button>
+                    <button
+                      type="button"
+                      className="tr-filter-chip-clear"
+                      aria-label="필터 끄기"
+                      title="필터 끄기"
+                      onClick={() => setMinWon(0)}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ) : null
+              }
+            />
+          </>
+        }
+      >
+        <MarketSymbolName windowId={id} code={code} />
+      </WindowToolbar>
+      <WindowSummary className="tr-summary">
+        {strength !== null && (
+          <Figure label="체결강도" tone={strength >= 100 ? "up" : "down"} data-figure="strength">
+            <span data-testid="trade-strength" data-dir={strength >= 100 ? "up" : "down"}>{`${formatDecimal(strength)}%`}</span>
+          </Figure>
+        )}
+        <RatioBar buy={split.buy} sell={split.sell} label="최근 체결의 매수·매도 비율" />
+        <Figure label="누적" data-figure="cumulative">
+          <span data-testid="trade-cumulative">{cumulative === null ? "—" : formatQuantity(cumulative)}</span>
+        </Figure>
+      </WindowSummary>
       <RelayLimitNotice code={code} />
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}
       <div className="tr-body" data-testid="trade-body">
@@ -353,9 +355,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                           : `${formatThresholdWon(minWon)} 원 이상 체결이 아직 없습니다`}
                   </p>
                   {minWon > 0 && history !== "loading" && (
-                    <button type="button" className="ts-link tr-empty-reset" onClick={() => setMinWon(0)}>
-                      필터 끄기
-                    </button>
+                    <TextButton onClick={() => setMinWon(0)}>필터 끄기</TextButton>
                   )}
                 </div>
               )}

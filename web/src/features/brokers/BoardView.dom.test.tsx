@@ -27,6 +27,20 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
+test("외국계 창구에만 외국계 이름표가 붙고 순위는 작은 숫자 하나다", () => {
+  const tracks: readonly BrokerTrack[] = [
+    { ...TRACKS[0]!, code: "033", name: "JP모간" },
+    { ...TRACKS[0]!, code: "151", name: "키움" },
+  ];
+  render(<BoardView tracks={tracks} axis={AXIS} gaps={[]} mode="bars" cursor={null} onCursor={() => {}} />);
+
+  const cards = screen.getAllByTestId("broker-card");
+  expect(cards.map((card) => card.querySelector(".win-tag")?.textContent ?? null)).toEqual(["외국계", null]);
+  expect(cards.every((card) => card.classList.contains("win-card"))).toBe(true);
+  expect(screen.getAllByTestId("broker-rank").map((rank) => rank.textContent)).toEqual(["1", "2"]);
+  expect(screen.queryByText("외", { exact: true })).toBeNull();
+});
+
 test("같은 분 구간 안의 포인터 이동은 onCursor를 중복 호출하지 않고 커서 위치만 갱신한다", () => {
   const frames: FrameRequestCallback[] = [];
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
@@ -161,10 +175,8 @@ test("막대 모드는 순위 배지·규모 막대·축척 표지·정각 눈�
   expect(grid.style.gridTemplateRows).toBe("");
 
   const ranks = screen.getAllByTestId("broker-rank");
-  expect(ranks.map((el) => el.textContent)).toEqual(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]);
-  expect(ranks[0]!.hasAttribute("data-top")).toBe(true);
-  expect(ranks[2]!.hasAttribute("data-top")).toBe(true);
-  expect(ranks[3]!.hasAttribute("data-top")).toBe(false);
+  expect(ranks.map((el) => el.textContent)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+  expect(ranks.some((el) => el.hasAttribute("data-top"))).toBe(false);
 
   const mags = screen.getAllByTestId("broker-magnitude");
   expect(mags).toHaveLength(10);
@@ -174,19 +186,17 @@ test("막대 모드는 순위 배지·규모 막대·축척 표지·정각 눈�
 
   const scales = screen.getAllByTestId("broker-bar-scale");
   expect(scales).toHaveLength(10);
-  expect(scales[0]!.textContent).toBe("±500");
+  expect(scales[0]!.textContent).toBe("최대 500");
 
   expect(screen.getAllByTestId("broker-hour-line")).toHaveLength(50);
 
   const axes = screen.getAllByTestId("broker-time-axis");
-  expect(axes).toHaveLength(5);
-  expect(axes[0]!.textContent).toBe("09:0014:30");
+  expect(axes).toHaveLength(10);
+  for (const axisStart of axes) expect(axisStart.textContent).toBe("09:00");
   const cards = screen.getAllByTestId("broker-card");
-  for (const index of [0, 1, 2, 3, 4]) {
-    expect(cards[index]!.querySelector('[data-testid="broker-time-axis"]')).toBeNull();
-  }
-  for (const index of [5, 6, 7, 8, 9]) {
-    expect(cards[index]!.querySelector('[data-testid="broker-time-axis"]')).not.toBeNull();
+  for (const card of cards) {
+    expect(card.querySelector('[data-testid="broker-time-axis"]')).not.toBeNull();
+    expect(card.querySelector('[data-testid="broker-bar-scale"]')).not.toBeNull();
   }
 });
 

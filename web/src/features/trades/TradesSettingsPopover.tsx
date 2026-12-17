@@ -3,6 +3,8 @@ import { DEFAULT_TRADE_HIGHLIGHT, sameTradeHighlight } from "../../layout/window
 import { useTradeHighlight, useTradesMinWon, useUiStore } from "../../stores/ui";
 import { CogIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
+import { TextButton } from "../ui/WindowRows";
 import { MinAmountField, type MinAmountFocusRequest } from "./MinAmountField";
 import { TradeHighlightField } from "./TradeHighlightField";
 
@@ -32,18 +34,16 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
   return (
     <div ref={groupRef} className="tr-settings">
       {leading}
-      <button
-        type="button"
+      <TextButton
         ref={opener}
-        className="od-gear bk-gear tr-gear"
         data-testid="trades-settings-button"
         aria-label="체결 설정"
-        aria-expanded={open}
+        expanded={open}
         title="체결 설정"
         onClick={() => setOpen(!open)}
       >
         <CogIcon size={14} />
-      </button>
+      </TextButton>
       {open && (
         <Popover
           solid
@@ -53,17 +53,14 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
           onClose={() => setOpen(false)}
           role="dialog"
           aria-label="체결 설정"
-          className="od-settings-pop ts-pop"
+          className="ts-pop"
           data-testid="trades-settings"
         >
-          <MinAmountField focusOnOpen={focusOnOpen} resetEpoch={resetEpoch} />
-          <TradeHighlightField standalone minWon={minWon} resetEpoch={resetEpoch} />
-          <div className="ts-foot">
-            <span className="ts-cap">바꾸면 바로 적용</span>
-            {isDirty && (
-              <button
-                type="button"
-                className="ts-link"
+          <PopoverFrame
+            head={{ title: "체결 설정", aside: "바꾸면 바로 적용" }}
+            footer={isDirty ? (
+              <TextButton
+                className="ts-reset"
                 onClick={() => {
                   setMinWon(0);
                   setHighlight(DEFAULT_TRADE_HIGHLIGHT);
@@ -71,9 +68,12 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
                 }}
               >
                 기본값으로
-              </button>
-            )}
-          </div>
+              </TextButton>
+            ) : undefined}
+          >
+            <MinAmountField focusOnOpen={focusOnOpen} resetEpoch={resetEpoch} />
+            <TradeHighlightField standalone minWon={minWon} resetEpoch={resetEpoch} />
+          </PopoverFrame>
         </Popover>
       )}
     </div>

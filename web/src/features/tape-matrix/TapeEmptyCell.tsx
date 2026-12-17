@@ -1,6 +1,7 @@
 import { memo, useRef } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
+import { PlusIcon } from "../../ui/icons";
 import { TapeDropLabel } from "./TapeDropLabel";
 import { useTapeCellDrop } from "./useTapeCellDrop";
 
@@ -12,18 +13,17 @@ export const TapeEmptyCell = memo(function TapeEmptyCell({ windowId, index }: { 
     <button
       ref={ref}
       type="button"
-      className="tm-card tm-empty"
+      className="win-card tm-card tm-empty"
       data-testid={`tape-cell-${index}`}
       data-tape-cell={index}
       data-tape-window={windowId}
       data-state="empty"
       data-drop-over={dropped ? "" : undefined}
-      aria-label={`${number}번 빈 호가창, 종목 넣기`}
+      title="끌어다 놓거나 눌러서 검색"
       onClick={() => useSelectionStore.getState().openTapeCellSearch({ windowId, index })}
     >
-      <b className="tm-empty-plus" aria-hidden="true">+</b>
-      <span className="tm-empty-title">{number}번 빈 호가창</span>
-      <span className="tm-empty-hint">끌어다 놓거나 눌러서 검색</span>
+      <PlusIcon size={16} />
+      <span className="tm-empty-title">{number}번 칸에 종목 넣기</span>
       {dropped && <TapeDropLabel currentName={null} />}
     </button>
   );

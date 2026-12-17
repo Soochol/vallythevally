@@ -18,7 +18,6 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/api/outage/upstreamOutage.ts": "vendor_text_filter",
   "/src/features/system-settings/kiwoomKeys.ts": "server_message_match",
   "/src/features/search/commands.ts": "hidden_search_keyword",
-  "/src/features/brokers/transfer.ts": "member_firm_data_match",
 };
 
 const FIXED_BY_FUTURES_LEDGER_READ = "/src/features/market-page/FlowCard.tsx";

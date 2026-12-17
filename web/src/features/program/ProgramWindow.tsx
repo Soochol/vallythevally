@@ -30,6 +30,7 @@ import { useWindowedRows } from "../market-window/useWindowedRows";
 import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
+import { Figure, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramRow, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar } from "./program";
 
 const SPARK_WIDTH = 100;
@@ -141,27 +142,36 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
   const amountText = withSign(amount, formatEokAmount(Math.abs(amount)));
   const fallbackLabel = fallbackDate === null ? null : formatMonthDay(fallbackDate);
   return (
-    <div className="mw-head pg-head" data-direction={direction} title={`순매수 ${netText}주 (${amountText}) · 매수 ${formatQuantity(buy)}주 · 매도 ${formatQuantity(sell)}주`}>
-      <MarketSymbolName windowId={windowId} code={code} />
-      <span className="mw-head-div" aria-hidden="true" />
-      <span className="pg-net">
-        <span className="pg-cap">순매수</span>
-        <b data-testid="program-net-qty">{netText}</b>
-        <span className="pg-unit">주</span>
-        <span className="pg-amount" data-dir={amountDirection} data-testid="program-net-amount">{amountText}</span>
-      </span>
-      <span className="pg-totals">
-        <span>매수 <b data-testid="program-buy-qty">{formatQuantity(buy)}</b> · 매도 <b data-testid="program-sell-qty">{formatQuantity(sell)}</b></span>
-      </span>
-      {fallbackLabel !== null && (
-        <span className="pg-date" data-testid="program-fallback-date" title={`${fallbackLabel} 마감`}>
-          {fallbackLabel}<span className="pg-date-suffix"> 마감</span>
+    <>
+      <WindowToolbar
+        className="pg-toolbar"
+        trailing={
+          <>
+            {fallbackLabel !== null && (
+              <span className="pg-date" data-testid="program-fallback-date" title={`${fallbackLabel} 마감`}>
+                {fallbackLabel}<span className="pg-date-suffix"> 마감</span>
+              </span>
+            )}
+            <svg className="pg-spark" data-direction={direction} viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label="순매수 누적 추이" data-testid="program-trend">
+              {points && <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" />}
+            </svg>
+          </>
+        }
+      >
+        <MarketSymbolName windowId={windowId} code={code} />
+      </WindowToolbar>
+      <WindowSummary className="pg-summary" data-direction={direction} title={`순매수 ${netText}주 (${amountText}) · 매수 ${formatQuantity(buy)}주 · 매도 ${formatQuantity(sell)}주`}>
+        <Figure label="순매수" tone={direction === "flat" ? undefined : direction}>
+          <span data-testid="program-net-qty">{netText}</span>주
+        </Figure>
+        <Figure label="금액" data-figure="amount" tone={amountDirection}>
+          <span data-testid="program-net-amount" data-dir={amountDirection}>{amountText}</span>
+        </Figure>
+        <span className="pg-totals">
+          <span>매수 <b data-testid="program-buy-qty">{formatQuantity(buy)}</b> · 매도 <b data-testid="program-sell-qty">{formatQuantity(sell)}</b></span>
         </span>
-      )}
-      <svg className="pg-spark" viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label="순매수 누적 추이" data-testid="program-trend">
-        {points && <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" />}
-      </svg>
-    </div>
+      </WindowSummary>
+    </>
   );
 });
 
@@ -183,7 +193,7 @@ const Table = memo(function Table({
   const bold = useMemo(() => boldKeys(rows), [rows]);
   const widths = useWidestColumns(rows);
   const windowed = useWindowedRows(visible.length);
-  const style = { "--pg-time": `${widths[0]}ch`, "--pg-price": `${widths[1]}ch` } as CSSProperties;
+  const style = { "--pg-time": `${widths[0]}ch`, "--pg-change": `${widths[2]}ch` } as CSSProperties;
   const truncatedText = droppedLines > 0 ? `이전 ${droppedLines}줄은 보이지 않습니다` : "이전 줄 중 일부는 보이지 않습니다";
   return (
     <div className="pg-table" role="table" aria-label="프로그램 체결" style={style}>
@@ -196,7 +206,7 @@ const Table = memo(function Table({
                 <span className="pg-gap-label">{line.time} 끊김<span className="pg-gap-detail"> · 이 사이 비어 있음</span></span>
               </div>
             ) : (
-              <div key={line.row.key} className="pg-tr" role="row" data-testid="program-row" data-source={line.row.source} data-bold={bold.has(line.row.key) ? "" : undefined} title={`${line.row.time} · 현재가 ${priceText(line.row)}`}>
+              <div key={line.row.key} className="pg-tr" role="row" data-testid="program-row" data-source={line.row.source} data-hl={bold.has(line.row.key) ? "" : undefined} data-side={line.row.netQtyChange > 0 ? "buy" : "sell"} title={`${line.row.time} · 현재가 ${priceText(line.row)}`}>
                 <span role="cell" className="pg-time">{line.row.time}</span>
                 <span role="cell" className={`pg-price pg-num ${line.row.price === null ? "" : TONE_CLASS[priceTone(line.row.price, previousClose)] ?? ""}`}>{priceText(line.row)}</span>
                 <span role="cell" className="pg-change pg-num" data-testid="program-change">
@@ -318,7 +328,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   if (replay.kind === "none") {
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="none">
-        <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>
+        <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>
         {replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />}
         {statusBar}
       </div>
@@ -329,7 +339,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     if (replay.rowCount === 0) {
       return (
         <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
-          <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>
+          <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>
           <EmptyState
             title={
               replay.venueScope === "krx_archive"
@@ -357,7 +367,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     : <Table lines={lines} previousClose={effectivePreviousClose} truncated={history.data?.truncated === true} droppedLines={live.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>
-      {showData ? <Summary windowId={id} code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} /> : <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>}
+      {showData ? <Summary windowId={id} code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} /> : <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>}
       {content}
       {statusBar}
     </div>

@@ -2,11 +2,9 @@ import type { Bar } from "../../api/generated/Bar";
 import type { FeedBroker } from "../../api/generated/FeedBroker";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { isForeignBroker } from "./board";
 import { priceAt } from "./history";
 import type { TransferMode, TransferRangePreset } from "../../layout/windows/brokerPrefs";
 
-export type BrokerGroupKind = "foreign" | "retail" | "domestic" | "other";
 export type TransferConfidence = "high" | "medium" | "low";
 
 export interface TransferRange {
@@ -67,7 +65,6 @@ export interface TransferEvent {
 export interface SankeyNodeLayout {
   readonly side: "src" | "dst";
   readonly name: string;
-  readonly group: BrokerGroupKind;
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -83,8 +80,6 @@ export interface SankeyLinkLayout {
   readonly path: string;
   readonly srcSharePct: number;
   readonly dstSharePct: number;
-  readonly srcGroup: BrokerGroupKind;
-  readonly dstGroup: BrokerGroupKind;
 }
 
 export interface TransferSankeyLayout {
@@ -97,7 +92,6 @@ export interface TransferSankeyLayout {
 
 export const OTHER_BROKER_LABEL = "기타(6위↓)";
 
-const RETAIL_HINTS: readonly string[] = ["키움", "토스", "카카오페이"];
 const BAR_PERIOD_SECONDS = 60;
 const EVENT_WINDOW_HALF_SECONDS = 180;
 const EVENT_MIN_GAP_SECONDS = 180;
@@ -128,14 +122,6 @@ export function resolveTransferPresetRange(
       return _exhaustive;
     }
   }
-}
-
-export function brokerGroupOf(name: string): BrokerGroupKind {
-  if (name === OTHER_BROKER_LABEL) return "other";
-  if (isForeignBroker(name)) return "foreign";
-  const upper = name.toUpperCase();
-  if (RETAIL_HINTS.some((hint) => upper.includes(hint.toUpperCase()))) return "retail";
-  return "domestic";
 }
 
 function brokerQtyByCode(rows: readonly FeedBroker[]): Map<string, number> {
@@ -529,7 +515,6 @@ function buildSideNodes(
     const node: SankeyNodeLayout = {
       side,
       name,
-      group: brokerGroupOf(name),
       x,
       y,
       width: nodeW,
@@ -620,8 +605,6 @@ export function layoutSankey(
       path,
       srcSharePct: (edge.qty / srcNode.qty) * 100,
       dstSharePct: (edge.qty / dstNode.qty) * 100,
-      srcGroup: srcNode.group,
-      dstGroup: dstNode.group,
     });
   }
 

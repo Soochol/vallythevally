@@ -15,7 +15,6 @@ import {
   formatVolumeValue,
   formatWon,
   kstYyyymmdd,
-  mondayEpochDay,
   nearestBandAt,
   nearestPointAt,
   pointVolumeValue,
@@ -53,7 +52,7 @@ describe("premarket logic", () => {
     expect(formatSecOfDay(PREMARKET_START_SEC)).toBe("08:50:00");
     expect(formatSecOfDay(PREMARKET_END_SEC, false)).toBe("09:00");
     expect(formatSignedPct(3.5)).toBe("+3.50%");
-    expect(formatSignedPct(-1.2, 1)).toBe("-1.2%");
+    expect(formatSignedPct(-1.2, 1)).toBe("−1.2%");
     expect(formatSignedPct(null)).toBe("—");
     expect(formatWon(73250)).toBe("73,250");
     expect(formatQty(25400)).toBe("2.5만주");
@@ -107,7 +106,7 @@ describe("premarket logic", () => {
     expect(start.avgVol).toBeCloseTo(20000, 3);
   });
 
-  test("classifies breakout states and builds excess fill polygons", () => {
+  test("classifies breakout states and builds breakout segments", () => {
     const pastA = makeDay("20261125", [
       { sec: 31800, pct: 0.0, qty: 10000, turnover: 700 },
       { sec: 32400, pct: 1.0, qty: 30000, turnover: 2100 },
@@ -143,7 +142,6 @@ describe("premarket logic", () => {
     );
     expect(priceSegs).toHaveLength(2);
     expect(priceSegs[0]!.state).toBe("above");
-    expect(priceSegs[0]!.excessPoly).not.toBeNull();
     expect(priceSegs[1]!.state).toBe("above");
 
     const volSegs = buildBreakoutSegments(
@@ -156,7 +154,6 @@ describe("premarket logic", () => {
       geom.yVolOf,
     );
     expect(volSegs[0]!.state).toBe("above");
-    expect(volSegs[0]!.excessPoly).not.toBeNull();
 
     const endBand = nearestBandAt(band, 32400);
     expect(classifyBreakout(4.0, endBand, (bp) => bp.minPct, (bp) => bp.maxPct)).toBe("above");
@@ -173,7 +170,7 @@ describe("premarket logic", () => {
       geom.xOf,
       geom.yOf,
     );
-    expect(soloSegs.every((seg) => seg.state === "solo" && seg.excessPoly === null)).toBe(true);
+    expect(soloSegs.every((seg) => seg.state === "solo")).toBe(true);
     expect(nearestPointAt(today.points, 32050)?.secOfDay).toBe(32100);
 
     const earlyDay = makeDay("20261124", [
@@ -192,13 +189,11 @@ describe("premarket logic", () => {
     expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-28T08:15:00+09:00"))).toBe(false);
   });
 
-  test("formats short dates, Korean weekdays, week boundaries, and compare pill offset", () => {
+  test("formats short dates, Korean weekdays, and compare label offset", () => {
     expect(formatShortDate("20261127")).toBe("11/27");
     expect(formatShortDate("bad")).toBe("bad");
     expect(formatKoreanWeekday("20261123")).toBe("월");
     expect(formatKoreanWeekday("20261127")).toBe("금");
-    expect(mondayEpochDay("20261123")).toBe(mondayEpochDay("20261127"));
-    expect(mondayEpochDay("20261120")).not.toBe(mondayEpochDay("20261123"));
 
     expect(resolveComparePillY(100, null, 20, 200)).toBe(100);
     expect(resolveComparePillY(100, 140, 20, 200)).toBe(100);
@@ -231,13 +226,13 @@ describe("premarket logic", () => {
     const sameDay = resolveFocusDayMeta("20261127", "20261127", 9);
     expect(sameDay.isActualToday).toBe(true);
     expect(sameDay.badgeLabel).toBe("오늘");
-    expect(sameDay.helpTitle).toBe("과거 9일 범위 대비 오늘");
+    expect(sameDay.helpTitle).toBe("과거 9일");
 
     const weekend = resolveFocusDayMeta("20261127", "20261128", 9);
     expect(weekend.isActualToday).toBe(false);
     expect(weekend.badgeLabel).toBe("최근");
     expect(weekend.shortDate).toBe("11/27");
-    expect(weekend.helpTitle).toBe("과거 9일 범위 대비 11/27");
+    expect(weekend.helpTitle).toBe("과거 9일");
 
     const soloWeekend = resolveFocusDayMeta("20261127", "20261128", 0);
     expect(soloWeekend.helpTitle).toBe("11/27 예상체결 추이");

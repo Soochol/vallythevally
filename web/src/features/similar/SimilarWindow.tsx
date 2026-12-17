@@ -13,6 +13,8 @@ import { SimilarMatchList } from "./SimilarMatchList";
 import { SimilarRefCard } from "./SimilarRefCard";
 import { SimilarSaveModal } from "./SimilarSaveModal";
 import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
+import { ChevronIcon } from "../../ui/icons";
+import { TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import "./similar.css";
 
 export function SimilarWindow({ id }: { id: WindowId }) {
@@ -36,6 +38,8 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const [saveOpen, setSaveOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const libraryTriggerRef = useRef<HTMLButtonElement>(null);
+  const saveTriggerRef = useRef<HTMLButtonElement>(null);
+  const helpTriggerRef = useRef<HTMLButtonElement>(null);
 
   const layoutId = useLayoutStore((s) => s.layout.id);
   const restoredRefKey = useRef<string | null>(null);
@@ -258,36 +262,31 @@ export function SimilarWindow({ id }: { id: WindowId }) {
       tabIndex={0}
       onKeyDown={handleKeyDown}
     >
-      <div className="sim-topbar">
-        <span className="sim-topbar-hint">
-          {entry.status === "loading" ? "닮은 구간을 찾는 중..." : "차트 구간 선택 또는 최근 5봉"}
-        </span>
-        <div className="sim-topbar-right">
-          <button
-            type="button"
-            className="sim-btn-ghost"
-            data-testid="similar-recent-5"
-            onClick={() => void runRecentFiveSearch(id)}
-            title="연동 차트 종목의 최근 5봉으로 찾기 (R)"
-          >
-            최근 5봉
-          </button>
-          <button
-            ref={libraryTriggerRef}
-            type="button"
-            className="sim-btn-ghost"
-            data-testid="similar-library-trigger"
-            aria-haspopup="dialog"
-            aria-expanded={libraryOpen}
-            onClick={() => {
-              if (!libraryOpen) void refreshLibrary();
-              setLibraryOpen((prev) => !prev);
-            }}
-          >
-            저장된 패턴 {libraryCount} ▾
-          </button>
-        </div>
-      </div>
+      <WindowToolbar
+        className="sim-toolbar"
+        trailing={
+          <>
+            <TextButton data-testid="similar-recent-5" title="연동 차트 종목의 최근 5봉으로 찾기 (R)" onClick={() => void runRecentFiveSearch(id)}>
+              최근 5봉
+            </TextButton>
+            <TextButton
+              ref={libraryTriggerRef}
+              data-testid="similar-library-trigger"
+              aria-haspopup="dialog"
+              expanded={libraryOpen}
+              onClick={() => {
+                if (!libraryOpen) void refreshLibrary();
+                setLibraryOpen((prev) => !prev);
+              }}
+            >
+              <span>저장된 패턴 {libraryCount}</span>
+              <ChevronIcon size={12} />
+            </TextButton>
+          </>
+        }
+      >
+        <span className="sim-toolbar-hint">{entry.status === "loading" ? "닮은 구간을 찾는 중..." : "차트에서 구간 고르기"}</span>
+      </WindowToolbar>
 
       {entry.error && (
         <div className="sim-error-bar" role="alert" data-testid="similar-error">
@@ -303,7 +302,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
           </p>
           <button
             type="button"
-            className="sim-btn-primary"
+            className="btn-primary btn-sm"
             data-testid="similar-empty-recent-5"
             onClick={() => void runRecentFiveSearch(id)}
           >
@@ -314,6 +313,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
         <>
           <div className="sim-top-section">
             <SimilarRefCard
+              saveRef={saveTriggerRef}
               session={session}
               hasHistory={entry.history.length > 0}
               onSwapHistory={() => {
@@ -361,29 +361,21 @@ export function SimilarWindow({ id }: { id: WindowId }) {
             }}
           />
 
-          <div className="sim-footer">
-            <span>↑↓ 훑기 · [ ] 사례 · B ★ · S 저장 · L 목록</span>
-            <div className="sim-footer-right">
-              <button
-                type="button"
-                className="sim-footer-help-btn"
-                data-testid="similar-help-btn"
-                onClick={() => setHelpOpen(true)}
-                title="유사 패턴 단축키 (?)"
-              >
-                ?
-              </button>
-              <span className="sim-footer-pos" data-testid="similar-footer-pos">
-                {view.cursorIndex >= 0 ? `${view.cursorIndex + 1} / ${view.rows.length}` : `${view.rows.length}건`}
-              </span>
-            </div>
-          </div>
+          <WindowSummary className="sim-footer">
+            <span className="sim-footer-pos" data-testid="similar-footer-pos">
+              {view.cursorIndex >= 0 ? `${view.cursorIndex + 1} / ${view.rows.length}` : `${view.rows.length}건`}
+            </span>
+            <TextButton ref={helpTriggerRef} data-testid="similar-help-btn" aria-haspopup="dialog" title="유사 패턴 단축키 (?)" onClick={() => setHelpOpen(true)}>
+              단축키
+            </TextButton>
+          </WindowSummary>
         </>
       )}
 
       {session && (
         <SimilarSaveModal
           open={saveOpen}
+          anchorRef={saveTriggerRef}
           winId={id}
           session={session}
           onClose={() => setSaveOpen(false)}
@@ -400,7 +392,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
         onOpenSave={() => setSaveOpen(true)}
       />
 
-      <SimilarShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <SimilarShortcutHelp open={helpOpen} anchorRef={session ? helpTriggerRef : libraryTriggerRef} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

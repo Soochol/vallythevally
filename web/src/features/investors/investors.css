@@ -1,4 +1,5 @@
 .inv {
+  container: inv / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -7,70 +8,43 @@
   color: var(--text);
 }
 
-.inv .inv-head {
+.inv-head {
   display: flex;
-  align-items: center;
-  gap: var(--ctrl-gap-s);
+  flex: none;
+  min-width: 0;
+}
+
+.inv-head-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.inv-head .inv-head-controls {
+  flex: 1 1 0;
   flex-wrap: wrap;
-  min-height: var(--win-head-h);
+  justify-content: flex-end;
   height: auto;
-  overflow: visible;
-  padding-top: var(--s0);
-  padding-bottom: var(--s0);
+  min-height: var(--win-toolbar-h);
+  padding-block: var(--s0);
+  row-gap: var(--s0);
 }
 
-.inv-controls {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--ctrl-gap-s);
-  flex-wrap: wrap;
-}
+@container inv (width < 520px) {
+  .inv-head {
+    flex-direction: column;
+  }
 
-.inv-seg {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--line);
-  border-radius: var(--r-s);
-  background: var(--bg);
-  overflow: hidden;
-}
-
-.inv-seg-btn {
-  height: var(--ctl-s);
-  padding: 0 var(--ctrl-gap-s);
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--ctrl-fs-sub);
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.inv-seg-btn:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.inv-seg-btn[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--text);
-  font-weight: 600;
-}
-
-.inv-seg-btn:disabled, .inv-seg-btn:disabled * {
-  color: var(--text-off);
-  cursor: not-allowed;
+  .inv-head .inv-head-controls {
+    flex: none;
+    justify-content: flex-start;
+  }
 }
 
 .inv-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--win-gap);
-  padding: var(--win-gap) var(--win-pad-xs);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  gap: var(--s2);
+  padding: var(--s1) var(--win-pad-x) var(--s2);
   flex-shrink: 0;
 }
 
@@ -78,51 +52,45 @@
   display: flex;
   flex-direction: column;
   gap: var(--s0);
+  padding: var(--s2);
   min-width: 0;
 }
 
 .inv-summary-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--s0);
+  column-gap: var(--s1);
   font-size: var(--fs-row-sub);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.inv-summary-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--s0);
-  min-width: 0;
-  overflow: hidden;
-}
-
-.inv-summary-streak {
-  font-size: var(--fs-row-sub);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .inv-summary-label {
   color: var(--text-2);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .inv-summary-val {
   font-size: var(--ctrl-fs-s);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.inv-summary-note {
+  min-width: 0;
   overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-row-sub);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .inv-bar-track {
   position: relative;
   height: 4px;
+  margin-top: var(--s1);
   border-radius: var(--r-s);
   background: var(--line-subtle);
   overflow: hidden;
@@ -227,6 +195,26 @@
   text-overflow: ellipsis;
 }
 
+.inv-cell:first-child {
+  padding-left: var(--win-pad-x);
+}
+
+.inv-cell:last-child {
+  padding-right: var(--win-pad-x);
+}
+
+.inv-table[data-resolved-preset="summary-narrow"] .inv-cell {
+  padding-inline: var(--s1);
+}
+
+.inv-table[data-resolved-preset="summary-narrow"] .inv-cell:first-child {
+  padding-left: var(--win-pad-x);
+}
+
+.inv-table[data-resolved-preset="summary-narrow"] .inv-cell:last-child {
+  padding-right: var(--win-pad-x);
+}
+
 .inv-cell-num {
   justify-content: flex-end;
   text-align: right;
@@ -236,10 +224,6 @@
   justify-content: flex-start;
   color: var(--text-2);
   gap: var(--s0);
-}
-
-.inv-cell-group {
-  border-left: 1px solid var(--line);
 }
 
 .inv-tone-up {
@@ -255,14 +239,14 @@
 }
 
 .inv-footer {
-  padding: var(--win-gap) var(--win-pad-xs);
+  padding: var(--win-gap) var(--win-pad-x);
   text-align: center;
   font-size: var(--fs-row-sub);
   color: var(--text-3);
 }
 
 .inv-notice {
-  padding: var(--s0) var(--win-pad-xs);
+  padding: var(--s0) var(--win-pad-x);
   font-size: var(--fs-row-sub);
   color: var(--text-2);
   background: var(--warning-soft);

@@ -39,14 +39,6 @@
   touch-action: none;
 }
 
-.idx-settings-btn {
-  position: absolute;
-  top: var(--s0);
-  right: var(--s1);
-  width: var(--ctl-s);
-  height: var(--ctl-s);
-}
-
 .idx-axis-text,
 .idx-badge-text {
   font-size: var(--fs-row-sub);
@@ -126,53 +118,51 @@
   width: 300px;
   max-width: calc(100vw - 24px);
   max-height: min(520px, calc(100vh - 72px));
-  overflow-y: auto;
-  padding: var(--ctrl-pad);
+}
+
+.idx-series + .idx-series {
+  margin-top: var(--s1);
+}
+
+.idx-series[data-hidden="true"] .idx-series-swatch {
+  opacity: 0.5;
+}
+
+.idx-series-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.idx-series-top > .pop-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.idx-series-swatch {
+  flex: none;
+  width: var(--ctl-s);
+  height: var(--ctl-s);
+  border-radius: var(--r-s);
+  cursor: pointer;
+}
+
+.idx-series-swatch[aria-expanded="true"] {
+  box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--accent);
+}
+
+.idx-series-style {
   display: flex;
   flex-direction: column;
-  gap: var(--ctrl-gap-s);
-}
-
-.idx-series-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ctrl-gap-s);
-  min-height: var(--ctl-s);
-  flex: 1;
-  min-width: 0;
-  font-size: var(--ctrl-fs-s);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.idx-width-group {
-  display: grid;
-  width: 100%;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s1);
-}
-
-.idx-width-btn {
-  display: grid;
-  place-items: center;
-  height: var(--ctl-s);
-  border-radius: var(--r-m);
-  background: var(--hover);
-  cursor: pointer;
-}
-
-.idx-width-btn[aria-pressed="true"] {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  gap: var(--s2);
+  margin-top: var(--s1);
+  padding: var(--s2);
 }
 
 .idx-width-bar {
-  width: 24px;
+  display: block;
+  width: var(--s5);
   border-radius: var(--r-round);
-}
-
-.idx-settings-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: var(--s2);
+  background: currentColor;
 }

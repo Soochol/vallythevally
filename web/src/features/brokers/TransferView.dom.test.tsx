@@ -74,7 +74,41 @@ test("TransferView는 집계 단위 전환 없이 개별 창구 기준으로 동
   expect(screen.queryByTestId("broker-transfer-events")).toBeNull();
   expect(screen.queryByTestId("broker-transfer-pairs")).toBeNull();
   expect(screen.queryByTestId("broker-transfer-details-toggle")).toBeNull();
-  expect(screen.getByTestId("broker-transfer-legend")).toBeTruthy();
+  expect(screen.queryByTestId("broker-transfer-legend")).toBeNull();
+});
+
+test("이동 보기의 노드와 링크 색은 매도와 매수 두 가지뿐이고 피크와 확인 비율은 남는다", () => {
+  const { container } = render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
+
+  const fills = screen
+    .getAllByTestId("broker-transfer-node")
+    .filter((node) => node.getAttribute("data-name") !== OTHER_BROKER_LABEL)
+    .map((node) => [node.getAttribute("data-side"), node.querySelector("rect")!.getAttribute("fill")]);
+  expect(fills.length).toBeGreaterThan(0);
+  for (const [side, fill] of fills) expect(fill).toBe(side === "src" ? "var(--down)" : "var(--up)");
+
+  expect(container.querySelector("linearGradient")).toBeNull();
+  const linkFills = screen
+    .getAllByTestId("broker-transfer-link")
+    .filter((link) => link.getAttribute("data-src") !== OTHER_BROKER_LABEL && link.getAttribute("data-dst") !== OTHER_BROKER_LABEL)
+    .map((link) => link.getAttribute("fill"));
+  expect(linkFills.length).toBeGreaterThan(0);
+  expect(new Set(linkFills)).toEqual(new Set(["var(--down)"]));
+
+  expect(screen.getByTestId("broker-transfer-preset-peak").textContent).toBe("피크");
+  expect(screen.getByTestId("broker-transfer-kpi").textContent).toMatch(/확인\d+%/);
+});
+
+test("이동 보기의 도구 줄과 요약 줄은 공용 줄 부품이고 선택 단추는 모두 같은 글자 단추다", () => {
+  const { container } = render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
+
+  expect(container.querySelector(".br-tr-bar")!.classList.contains("win-toolbar")).toBe(true);
+  expect(screen.getByTestId("broker-transfer-kpi").classList.contains("win-summary")).toBe(true);
+  const rangeGroup = screen.getByRole("group", { name: "시간 범위" });
+  expect(rangeGroup.getAttribute("data-variant")).toBe("plain");
+  expect([...rangeGroup.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["전체", "60분", "30분", "10분"]);
+  expect(screen.getByTestId("broker-transfer-preset-peak").classList.contains("win-text-btn")).toBe(true);
+  expect(screen.getByTestId("broker-transfer-toggle-other").classList.contains("win-text-btn")).toBe(true);
 });
 
 test("포커스한 노드가 필터 전환으로 사라지면 모든 링크와 노드가 기본 투명도로 복귀한다", () => {
@@ -109,7 +143,7 @@ test("포커스한 노드가 필터 전환으로 사라지면 모든 링크와 �
   const links = screen.getAllByTestId("broker-transfer-link");
   expect(links.length).toBeGreaterThan(0);
   for (const link of links) {
-    expect(link.getAttribute("fill-opacity")).toBe("0.52");
+    expect(link.getAttribute("fill-opacity")).toBe("0.28");
   }
   for (const node of screen.getAllByTestId("broker-transfer-node")) {
     expect(node.getAttribute("opacity")).toBe("1");
@@ -255,4 +289,72 @@ test("이벤트 핀은 키보드로 포커스해 Enter·Space로 고를 수 있�
   for (const link of screen.getAllByTestId("broker-transfer-link")) {
     expect(link.getAttribute("aria-label")).toMatch(/에서 .+로 .+ 추정 이동/);
   }
+});
+
+const OTHER_SNAPSHOTS: readonly FeedBrokers[] = [
+  { t: at("09:20:00"), sells: [entry("141", "삼성", 100)], buys: [entry("151", "키움", 50)] },
+  { t: at("09:22:00"), sells: [entry("141", "삼성", 300)], buys: [entry("151", "키움", 100)] },
+  { t: at("09:24:00"), sells: [entry("141", "삼성", 500)], buys: [entry("151", "키움", 150)] },
+];
+const OTHER_BARS: readonly Bar[] = OTHER_SNAPSHOTS.map((snap) => ({ t: snap.t, o: 71_000, h: 71_100, l: 70_900, c: 71_000, v: 500 }));
+
+function renderWithOther() {
+  return render(
+    <TransferView
+      snapshots={OTHER_SNAPSHOTS}
+      gapBefore={OTHER_SNAPSHOTS.map(() => false)}
+      gaps={[]}
+      bars={OTHER_BARS}
+      axis={{ from: at("09:20:00"), to: at("09:24:00") }}
+    />,
+  );
+}
+
+test("이동 보기의 제목은 공급·매도 증가와 흡수·매수 증가이고 이름 글자는 보통 굵기다", () => {
+  const { container } = render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
+
+  const sankeyText = [...container.querySelectorAll("[data-testid=broker-transfer-sankey] text")];
+  expect(sankeyText.map((text) => text.textContent)).toEqual(expect.arrayContaining(["공급 · 매도 증가", "흡수 · 매수 증가"]));
+  const names = screen.getAllByTestId("broker-transfer-node").flatMap((node) => [...node.querySelectorAll("text")]);
+  expect(names.length).toBeGreaterThan(0);
+  for (const name of names) expect(name.getAttribute("font-weight")).not.toBe("600");
+});
+
+test("기타(6위 아래)는 빗금·점선 없이 무채색 옅은 면 하나와 공급·흡수 비율 글 하나로 보인다", () => {
+  const { container } = renderWithOther();
+
+  expect(container.querySelector("[data-testid=broker-transfer-sankey] pattern")).toBeNull();
+  const face = screen.getByTestId("broker-transfer-other-face");
+  expect(face.textContent).toMatch(/^기타\(6위 아래\) 공급 \d+% · 흡수 \d+%$/);
+  expect(container.querySelectorAll("[data-testid=broker-transfer-other-face]")).toHaveLength(1);
+
+  const otherNodes = screen.getAllByTestId("broker-transfer-node").filter((node) => node.getAttribute("data-name") === OTHER_BROKER_LABEL);
+  expect(otherNodes).toHaveLength(2);
+  for (const node of otherNodes) {
+    expect(node.querySelector("text")).toBeNull();
+    const rect = node.querySelector("rect")!;
+    expect(rect.getAttribute("fill")).toBe("var(--text-3)");
+    expect(rect.getAttribute("stroke-dasharray")).toBeNull();
+  }
+  const otherLinks = screen
+    .getAllByTestId("broker-transfer-link")
+    .filter((link) => link.getAttribute("data-src") === OTHER_BROKER_LABEL || link.getAttribute("data-dst") === OTHER_BROKER_LABEL);
+  expect(otherLinks.length).toBeGreaterThan(0);
+  for (const link of otherLinks) {
+    expect(link.getAttribute("fill")).toBe("var(--text-3)");
+    expect(link.getAttribute("stroke-dasharray")).toBeNull();
+    expect(link.getAttribute("stroke")).toBeNull();
+  }
+});
+
+test("기타를 숨기면 기타 글이 사라진다", () => {
+  renderWithOther();
+  fireEvent.click(screen.getByTestId("broker-transfer-toggle-other"));
+  expect(screen.queryByTestId("broker-transfer-other-face")).toBeNull();
+});
+
+test("시간 구간 선택 막대에는 흰 테두리가 없다", () => {
+  render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
+  const selection = screen.getByTestId("broker-transfer-brush").querySelector(".br-tr-brush-sel")!;
+  expect(selection.getAttribute("stroke")).toBeNull();
 });

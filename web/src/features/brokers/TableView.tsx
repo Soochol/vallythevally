@@ -3,8 +3,9 @@ import type { FeedBroker } from "../../api/generated/FeedBroker";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { MINUS } from "../../lib/format";
-import { formatClock, formatQuantity, withSign } from "../market-window/format";
+import { formatQuantity, withSign } from "../market-window/format";
 import { ColHead } from "../ui/ColHead";
+import { Figure, WindowSummary } from "../ui/WindowRows";
 import { isForeignBroker } from "./board";
 import { snapshotAtOrBefore } from "./model";
 
@@ -48,7 +49,6 @@ interface TableViewProps {
 
 export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableViewProps) {
   const active = useMemo(() => snapshotAtOrBefore(snapshots, cursor), [snapshots, cursor]);
-  const firstTime = snapshots[0]?.t ?? null;
 
   const { sells, buys, maxQty, sellTotal, buyTotal, netTotal, foreignNet } = useMemo(() => {
     const sellList = active ? active.sells.slice(0, TOP_SLOTS.length) : [];
@@ -77,7 +77,7 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
       <ColHead className="br-tbl-head" role="row">
         <span className="br-tbl-side-sell">매도 상위 5</span>
         <span className="br-tbl-num">증감</span>
-        <span className="br-tbl-num br-tbl-split">매도량</span>
+        <span className="br-tbl-num">매도량</span>
         <span className="br-tbl-side-buy">매수 상위 5</span>
         <span className="br-tbl-num">증감</span>
         <span className="br-tbl-num">매수량</span>
@@ -96,7 +96,7 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
                 {sell ? (
                   <>
                     <span className="br-tbl-label">{sell.name}</span>
-                    {isForeignBroker(sell.name) && <span className="br-fb">외</span>}
+                    {isForeignBroker(sell.name) && <span className="win-tag">외국계</span>}
                   </>
                 ) : (
                   <span className="br-tbl-empty">-</span>
@@ -105,7 +105,7 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
               <span className="br-tbl-chg" data-tone={sell && sell.qtyChange !== 0 ? "down" : "none"}>
                 {sell ? formatDelta(sell.qtyChange) : "-"}
               </span>
-              <span className="br-tbl-qty br-tbl-split" data-side="sell" data-testid={`${testIdPrefix}-sell-qty`}>
+              <span className="br-tbl-qty" data-side="sell" data-testid={`${testIdPrefix}-sell-qty`}>
                 {sellRatio > 0 && <i className="br-tbl-bar" style={{ width: `${sellRatio}%` }} aria-hidden />}
                 <span>{sell ? formatQuantity(sell.qty) : "-"}</span>
               </span>
@@ -114,7 +114,7 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
                 {buy ? (
                   <>
                     <span className="br-tbl-label">{buy.name}</span>
-                    {isForeignBroker(buy.name) && <span className="br-fb">외</span>}
+                    {isForeignBroker(buy.name) && <span className="win-tag">외국계</span>}
                   </>
                 ) : (
                   <span className="br-tbl-empty">-</span>
@@ -132,36 +132,25 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
         })}
 
         <div className="br-tbl-totals" data-testid={`${testIdPrefix}-table-totals`}>
-          <span className="br-tbl-tot-label">매도합계</span>
-          <span className="br-tbl-tot-val br-tbl-split" data-tone="down">
+          <span className="br-tbl-tot-label">합계</span>
+          <span className="br-tbl-tot-val" data-tone="down">
             {active ? formatQuantity(sellTotal) : "-"}
           </span>
-          <span className="br-tbl-tot-label">매수합계</span>
+          <span className="br-tbl-tot-label">합계</span>
           <span className="br-tbl-tot-val" data-tone="up">
             {active ? formatQuantity(buyTotal) : "-"}
           </span>
         </div>
       </div>
 
-      <div className="br-foot">
-        <span data-testid={`${testIdPrefix}-table-stamp`}>
-          {active !== null
-            ? `기준 ${formatClock(active.t)}`
-            : firstTime !== null
-              ? `첫 스냅샷 ${formatClock(firstTime)}`
-              : "스냅샷 없음"}
-        </span>
-        <span className="br-tbl-foot-net" data-tone={netTone}>
-          {`상위5 순매수 ${active ? signed(netTotal) : "-"}`}
-        </span>
-        <span
-          className="br-foot-r"
-          data-testid={`${testIdPrefix}-table-foreign`}
-          data-tone={foreignTone}
-        >
-          {`외국계 ${foreignNet === null ? "-" : signed(foreignNet)}`}
-        </span>
-      </div>
+      <WindowSummary className="br-foot">
+        <Figure label="상위 5 순매수" tone={netTone === "none" ? undefined : netTone}>
+          {active ? signed(netTotal) : "-"}
+        </Figure>
+        <Figure className="br-foot-foreign" label="외국계 합계" tone={foreignTone === "none" ? undefined : foreignTone} data-testid={`${testIdPrefix}-table-foreign`}>
+          {foreignNet === null ? "-" : signed(foreignNet)}
+        </Figure>
+      </WindowSummary>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { PreMarketDaySeries } from "../../api/generated/PreMarketDaySeries";
 import type { PreMarketPoint } from "../../api/generated/PreMarketPoint";
+import { MINUS } from "../../lib/format";
 
 export const PREMARKET_EARLIEST_SEC = 8 * 3600 + 30 * 60;
 export const PREMARKET_START_SEC = 8 * 3600 + 50 * 60;
@@ -52,7 +53,6 @@ export interface BreakoutSegment {
   readonly y0: number;
   readonly x1: number;
   readonly y1: number;
-  readonly excessPoly: string | null;
 }
 
 export interface ChartGeometry {
@@ -108,7 +108,7 @@ export function resolveFocusDayMeta(focusDate: string | null, todayKst: string, 
   const isActualToday = focusDate !== null && focusDate === todayKst;
   const shortDate = focusDate !== null ? formatShortDate(focusDate) : "";
   const subject = isActualToday || shortDate === "" ? "오늘" : shortDate;
-  const helpTitle = pastCount > 0 ? `과거 ${pastCount}일 범위 대비 ${subject}` : `${subject} 예상체결 추이`;
+  const helpTitle = pastCount > 0 ? `과거 ${pastCount}일` : `${subject} 예상체결 추이`;
   return {
     isActualToday,
     badgeLabel: isActualToday ? "오늘" : "최근",
@@ -132,18 +132,10 @@ export function formatKoreanWeekday(yyyymmdd: string): string {
   return KOREAN_WEEKDAYS[dt.getUTCDay()] ?? "";
 }
 
-export function mondayEpochDay(yyyymmdd: string): number | null {
-  const dt = parseUtcDate(yyyymmdd);
-  if (!dt) return null;
-  const epochDay = Math.floor(dt.getTime() / 86_400_000);
-  const mondayOffset = (dt.getUTCDay() + 6) % 7;
-  return epochDay - mondayOffset;
-}
-
 export function formatSignedPct(value: number | null | undefined, decimals = 2): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(decimals)}%`;
+  return `${sign}${value.toFixed(decimals)}%`.replace("-", MINUS);
 }
 
 export function formatWon(value: number | null | undefined): string {
@@ -352,13 +344,13 @@ export function buildBreakoutSegments(
     const y1 = yOf(v1);
     const key = `${p0.secOfDay}-${p1.secOfDay}`;
     if (!hasBand) {
-      out.push({ key, state: "solo", x0, y0, x1, y1, excessPoly: null });
+      out.push({ key, state: "solo", x0, y0, x1, y1 });
       continue;
     }
     const b0 = nearestBandAt(band, p0.secOfDay);
     const b1 = nearestBandAt(band, p1.secOfDay);
     if (!b0 || !b1) {
-      out.push({ key, state: "inside", x0, y0, x1, y1, excessPoly: null });
+      out.push({ key, state: "inside", x0, y0, x1, y1 });
       continue;
     }
     const mx0 = maxOf(b0);
@@ -367,37 +359,7 @@ export function buildBreakoutSegments(
     const mn1 = minOf(b1);
     const above = v0 > mx0 || v1 > mx1;
     const below = !above && (v0 < mn0 || v1 < mn1);
-    if (above) {
-      const top0 = yOf(Math.max(v0, mx0));
-      const bot0 = yOf(mx0);
-      const top1 = yOf(Math.max(v1, mx1));
-      const bot1 = yOf(mx1);
-      out.push({
-        key,
-        state: "above",
-        x0,
-        y0,
-        x1,
-        y1,
-        excessPoly: `${x0.toFixed(1)},${top0.toFixed(1)} ${x1.toFixed(1)},${top1.toFixed(1)} ${x1.toFixed(1)},${bot1.toFixed(1)} ${x0.toFixed(1)},${bot0.toFixed(1)}`,
-      });
-    } else if (below) {
-      const top0 = yOf(mn0);
-      const bot0 = yOf(Math.min(v0, mn0));
-      const top1 = yOf(mn1);
-      const bot1 = yOf(Math.min(v1, mn1));
-      out.push({
-        key,
-        state: "below",
-        x0,
-        y0,
-        x1,
-        y1,
-        excessPoly: `${x0.toFixed(1)},${top0.toFixed(1)} ${x1.toFixed(1)},${top1.toFixed(1)} ${x1.toFixed(1)},${bot1.toFixed(1)} ${x0.toFixed(1)},${bot0.toFixed(1)}`,
-      });
-    } else {
-      out.push({ key, state: "inside", x0, y0, x1, y1, excessPoly: null });
-    }
+    out.push({ key, state: above ? "above" : below ? "below" : "inside", x0, y0, x1, y1 });
   }
   return out;
 }

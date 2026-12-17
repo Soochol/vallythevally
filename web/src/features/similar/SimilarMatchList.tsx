@@ -9,6 +9,9 @@ import {
   relaxationActions,
   type CaseKey,
 } from "../../stores/similarExplain";
+import { StarIcon } from "../../ui/icons";
+import { Segmented } from "../ui/Segmented";
+import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { computeSharedAtrScale, MiniCandles } from "./MiniCandles";
 
 interface SimilarMatchListProps {
@@ -25,31 +28,15 @@ interface SimilarMatchListProps {
   onResearchToday?: () => void;
 }
 
-function ScoreGauge({ score }: { score: number }) {
-  const safe = Number.isFinite(score) ? score : 0;
-  const rounded = Math.round(safe);
-  const clamped = Math.max(50, Math.min(100, safe));
-  const ratio = (clamped - 50) / 50;
-  const r = 15;
-  const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - ratio);
-  const tone = rounded >= 85 ? "high" : rounded >= 75 ? "mid" : "low";
-
+function ScoreMeter({ score }: { score: number }) {
+  const rounded = Math.round(Number.isFinite(score) ? score : 0);
+  const fill = Math.max(0, Math.min(100, rounded));
   return (
-    <div className="sim-gauge" data-tone={tone} aria-label={`일치도 ${rounded}점`}>
-      <svg width={38} height={38} viewBox="0 0 38 38" aria-hidden="true">
-        <circle className="sim-gauge-track" cx={19} cy={19} r={r} />
-        <circle
-          className="sim-gauge-arc"
-          cx={19}
-          cy={19}
-          r={r}
-          strokeDasharray={circ.toFixed(2)}
-          strokeDashoffset={offset.toFixed(2)}
-          transform="rotate(-90 19 19)"
-        />
-      </svg>
-      <span className="sim-gauge-num">{rounded}</span>
+    <div className="sim-score" aria-label={`일치도 ${rounded}점`}>
+      <b className="sim-score-num">{rounded}</b>
+      <span className="sim-score-bar" aria-hidden="true">
+        <i style={{ width: `${fill}%` }} />
+      </span>
     </div>
   );
 }
@@ -145,50 +132,47 @@ export function SimilarMatchList({
 
   return (
     <div className="sim-list-wrap">
-      <div className="sim-list-head">
-        <div className="sim-list-title-group">
-          <span className="sim-list-title" data-testid="similar-result-count">
-            닮은 사례 {rows.length}
-          </span>
-          {session.scanned.total > 0 && (
-            <span className="sim-list-stats">
-              {session.scanned.total.toLocaleString()}곳 중 {session.scanned.passedFrame.toLocaleString()}곳 비교 · {session.elapsedMs}ms
-            </span>
-          )}
-        </div>
-        <div className="sim-list-controls">
-          <button
-            type="button"
-            className="sim-star-filter"
-            data-testid="similar-starred-filter"
-            aria-pressed={session.starredOnly}
-            onClick={onToggleStarredOnly}
-            title="북마크한 사례만 보기"
+      <WindowToolbar
+        className="sim-results-bar"
+        trailing={
+          <>
+            <TextButton
+              pressed={session.starredOnly}
+              data-testid="similar-starred-filter"
+              title="북마크한 사례만 보기"
+              aria-label="북마크한 사례만"
+              onClick={onToggleStarredOnly}
+            >
+              <StarIcon size={12} />
+              <span>{bookmarkCount}</span>
+            </TextButton>
+            <Segmented
+              label="정렬"
+              mode="pressed"
+              variant="plain"
+              size="sm"
+              value={session.sort}
+              options={[
+                { value: "score", label: "일치도", testId: "similar-sort-score" },
+                { value: "recent", label: "최근", testId: "similar-sort-recent" },
+              ]}
+              onChange={onSortChange}
+            />
+          </>
+        }
+      >
+        <span className="sim-list-title" data-testid="similar-result-count">
+          닮은 사례 {rows.length}
+        </span>
+        {session.scanned.total > 0 && (
+          <span
+            className="sim-list-stats"
+            title={`${session.scanned.total.toLocaleString()}곳 중 ${session.scanned.passedFrame.toLocaleString()}곳 비교 · ${session.elapsedMs}ms`}
           >
-            {session.starredOnly ? "★" : "☆"} {bookmarkCount}
-          </button>
-          <div className="sim-sort-seg" role="group" aria-label="정렬">
-            <button
-              type="button"
-              className="sim-sort-btn"
-              data-testid="similar-sort-score"
-              aria-pressed={session.sort === "score"}
-              onClick={() => onSortChange("score")}
-            >
-              일치도
-            </button>
-            <button
-              type="button"
-              className="sim-sort-btn"
-              data-testid="similar-sort-recent"
-              aria-pressed={session.sort === "recent"}
-              onClick={() => onSortChange("recent")}
-            >
-              최근
-            </button>
-          </div>
-        </div>
-      </div>
+            {session.scanned.total.toLocaleString()}곳에서 찾음
+          </span>
+        )}
+      </WindowToolbar>
 
       {session.snapshotOf && (
         <div className="sim-banner" data-testid="similar-snapshot-banner">
@@ -198,14 +182,9 @@ export function SimilarMatchList({
               : "저장 당시 결과예요"}
           </span>
           {onResearchToday && (
-            <button
-              type="button"
-              className="sim-banner-btn"
-              data-testid="similar-research-today"
-              onClick={onResearchToday}
-            >
+            <TextButton data-testid="similar-research-today" onClick={onResearchToday}>
               ↻ 오늘 시장에서 다시 찾기
-            </button>
+            </TextButton>
           )}
         </div>
       )}
@@ -230,7 +209,7 @@ export function SimilarMatchList({
             {session.starredOnly ? (
               <button
                 type="button"
-                className="sim-relax-btn"
+                className="btn btn-sm"
                 data-testid="similar-clear-starred"
                 onClick={onToggleStarredOnly}
               >
@@ -242,7 +221,7 @@ export function SimilarMatchList({
                   <button
                     key={opt.id}
                     type="button"
-                    className="sim-relax-btn"
+                    className="btn btn-sm"
                     data-testid={`similar-relax-${opt.id}`}
                     onClick={() => onRelaxFilter(opt.patch)}
                   >
@@ -284,19 +263,17 @@ export function SimilarMatchList({
                   data-case-index={idx}
                   data-case-key={row.key}
                   data-testid="similar-match-row"
-                  className={selected ? "sim-row sim-row-selected" : "sim-row"}
+                  className="sim-row"
                   onClick={() => onSelect(row)}
                 >
                   <div className="sim-row-main">
-                    <span className="sim-row-rank">{row.rank}</span>
                     <div className="sim-row-thumb">
                       <MiniCandles
                         bars={match.bars}
                         miniBars={row.extraMeta?.miniBars}
                         coreStartIndex={match.coreStartIndex}
-                        width={84}
-                        height={40}
-                        variant="case"
+                        width={64}
+                        height={36}
                         className="sim-thumb-svg"
                       />
                     </div>
@@ -305,22 +282,23 @@ export function SimilarMatchList({
                         <span className="sim-row-name">{match.name}</span>
                         <span className="sim-row-date">{formatCompactRange(match.start, match.end)}</span>
                         {row.isNew && (
-                          <span className="sim-badge sim-badge-new" data-testid="similar-badge-new">
+                          <span className="win-tag" data-testid="similar-badge-new">
                             NEW
                           </span>
                         )}
                         {row.isSavedOnly && (
-                          <span className="sim-badge sim-badge-saved" data-testid="similar-badge-saved">
+                          <span className="win-tag" data-testid="similar-badge-saved">
                             저장 당시
                           </span>
                         )}
                       </div>
                       <div className="sim-row-reason">{reason}</div>
                     </div>
-                    <ScoreGauge score={match.score} />
+                    <ScoreMeter score={match.score} />
                     <button
                       type="button"
-                      className={row.bookmarked ? "sim-star-btn sim-star-on" : "sim-star-btn"}
+                      className="icon-btn sim-star-btn"
+                      data-on={row.bookmarked ? "" : undefined}
                       data-testid="similar-row-star"
                       aria-pressed={row.bookmarked}
                       aria-label={`${match.name} ${row.bookmarked ? "북마크 해제" : "북마크"}`}
@@ -329,7 +307,7 @@ export function SimilarMatchList({
                         onToggleBookmark(row.key);
                       }}
                     >
-                      {row.bookmarked ? "★" : "☆"}
+                      <StarIcon size={14} />
                     </button>
                   </div>
 
@@ -343,7 +321,6 @@ export function SimilarMatchList({
                             coreStartIndex={session.reference.coreStartIndex}
                             width={132}
                             height={58}
-                            variant="ref"
                             scale={sharedScale}
                           />
                         </div>
@@ -355,7 +332,6 @@ export function SimilarMatchList({
                             coreStartIndex={match.coreStartIndex}
                             width={132}
                             height={58}
-                            variant="case"
                             scale={sharedScale}
                           />
                         </div>
@@ -367,13 +343,7 @@ export function SimilarMatchList({
                         <FactorBar label="이평 위치" value={match.components.maPosition} />
                         <FactorBar label="거래량" value={match.components.volume} />
                       </div>
-                      <div className="sim-fact-chips">
-                        {chips.map((chip) => (
-                          <span key={chip} className="sim-fact-chip">
-                            {chip}
-                          </span>
-                        ))}
-                      </div>
+                      {chips.length > 0 && <p className="sim-row-facts">{chips.join(" · ")}</p>}
                     </div>
                   )}
                 </div>

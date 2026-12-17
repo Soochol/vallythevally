@@ -24,7 +24,6 @@ import {
   eventsUntil,
   formatBrokerShare,
   isBigTrade,
-  isBottomRowCard,
   isForeignBroker,
   TOP_BROKER_LIMIT,
 } from "./board";
@@ -206,8 +205,7 @@ const BrokerCard = memo(function BrokerCard({
   bars,
   axis,
   hourTicks,
-  axisLabels,
-  showAxis,
+  axisStartLabel,
   gapRanges,
   mode,
   binSeconds,
@@ -224,8 +222,7 @@ const BrokerCard = memo(function BrokerCard({
   bars: readonly Bar[];
   axis: BoardAxis;
   hourTicks: readonly UnixSeconds[];
-  axisLabels: readonly string[];
-  showAxis: boolean;
+  axisStartLabel: string;
   gapRanges: readonly AxisGapRange[];
   mode: BrokerCards;
   binSeconds: number;
@@ -275,33 +272,27 @@ const BrokerCard = memo(function BrokerCard({
 
   const plot = (
     <span className="br-plot-wrap">
-      <span className="br-scale" data-testid="broker-bar-scale">±{formatQuantity(peak)}</span>
       <span className="br-bars" data-testid="broker-bars" onPointerMove={handleMove} onPointerLeave={() => onHoverRatio(null)}>
         <CardBarsPlot bins={bins} peak={peak} height={BAR_VIEW_HEIGHT} axis={axis} hourTicks={hourTicks} />
         <CardGapLayer ranges={gapRanges} />
         {dimFuture && showCursor && <span className="br-future" data-testid="broker-future-shade" aria-hidden />}
         {showCursor && <span className="br-cursor" data-testid="broker-cursor" />}
       </span>
-      {showAxis && (
-        <span className="br-axis" data-testid="broker-time-axis">
-          {axisLabels.map((label, index) => (
-            <span key={index}>{label}</span>
-          ))}
-        </span>
-      )}
+      <span className="br-axis">
+        <span className="br-axis-start"><span data-testid="broker-time-axis">{axisStartLabel}</span></span>
+        <span className="br-axis-peak" data-testid="broker-bar-scale">최대 {formatQuantity(peak)}</span>
+      </span>
     </span>
   );
 
   return (
-    <div className="br-card" data-testid="broker-card" data-broker={track.name} data-outside={outside ? "" : undefined} title={mode === "numbers" ? `${track.name} · ${formatQuantity(rows.length)}건` : undefined}>
+    <div className="br-card win-card" data-testid="broker-card" data-broker={track.name} data-outside={outside ? "" : undefined} title={mode === "numbers" ? `${track.name} · ${formatQuantity(rows.length)}건` : undefined}>
       <span className="br-card-name">
+        <span className="br-rank" data-testid="broker-rank">{rank}</span>
         <b title={track.name}>{track.name}</b>
-        {foreign && <span className="br-fb">외</span>}
+        {foreign && <span className="win-tag">외국계</span>}
       </span>
       <div className="br-card-head">
-        <span className="br-rank" data-testid="broker-rank" data-top={rank <= 3 ? "" : undefined}>
-          {String(rank).padStart(2, "0")}
-        </span>
         <span className="br-card-cum" data-testid="broker-cumulative" data-tone={cumulative === null ? "none" : signedTone(cumulative)} title={cumulative === null ? undefined : signed(cumulative)}>
           {cumulative === null ? "-" : signedCompact(cumulative)}
         </span>
@@ -315,8 +306,11 @@ const BrokerCard = memo(function BrokerCard({
       {mode === "both" && (
         <span className="br-both-line" data-testid="broker-numbers" data-mode="both">
           <span><b data-testid="broker-event-count">{formatQuantity(eventCount)}</b>건</span>
-          <span title={(cumulative ?? latestCumulative) < 0 ? "추정매도가" : "추정매수가"} data-testid="broker-est-price">
-            {avgPrice === null ? "-" : formatPrice(avgPrice, false)}
+          <span className="br-both-avg">
+            <span className="br-both-avg-label">평균</span>
+            <span title={(cumulative ?? latestCumulative) < 0 ? "추정매도가" : "추정매수가"} data-testid="broker-est-price">
+              {avgPrice === null ? "-" : formatPrice(avgPrice, false)}
+            </span>
           </span>
         </span>
       )}
@@ -383,11 +377,7 @@ export function BoardView({
     [totalAbs, tracks, overflow],
   );
   const hourTicks = useMemo(() => boardHourTicks(axis), [axis]);
-  const axisLabels = useMemo(() => {
-    const labels = boardAxisLabels(axis);
-    const last = labels[labels.length - 1]!;
-    return labels[0] === last ? [last] : [labels[0]!, last];
-  }, [axis]);
+  const axisStartLabel = useMemo(() => boardAxisLabels(axis)[0]!, [axis]);
   const gapRanges = useMemo(() => axisGapRanges(gaps, axis), [gaps, axis]);
   const span = axis.to - axis.from;
   const cursorRatio = cursor !== null && span > 0 && cursor >= axis.from && cursor <= axis.to ? (cursor - axis.from) / span : null;
@@ -439,8 +429,7 @@ export function BoardView({
             bars={bars}
             axis={axis}
             hourTicks={hourTicks}
-            axisLabels={axisLabels}
-            showAxis={isBottomRowCard(index, tracks.length)}
+            axisStartLabel={axisStartLabel}
             gapRanges={gapRanges}
             mode={mode}
             binSeconds={binSeconds}
@@ -465,8 +454,7 @@ export function BoardView({
                 bars={bars}
                 axis={axis}
                 hourTicks={hourTicks}
-                axisLabels={axisLabels}
-                showAxis={false}
+                axisStartLabel={axisStartLabel}
                 gapRanges={gapRanges}
                 mode={mode}
                 binSeconds={binSeconds}

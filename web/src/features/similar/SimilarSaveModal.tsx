@@ -1,11 +1,14 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { isPublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore, type SearchSession } from "../../stores/similar";
-import { DialogFrame } from "../../ui/DialogParts";
-import { CloseIcon } from "../../ui/icons";
+import { trapTab } from "../../ui/DialogParts";
+import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
+import { Segmented } from "../ui/Segmented";
+import { TextButton } from "../ui/WindowRows";
 import { defaultPatternName, filtersSummaryText } from "../../stores/similarExplain";
 import {
   MAX_PATTERN_MEMO,
@@ -23,12 +26,13 @@ import "./similarLibrary.css";
 
 interface SimilarSaveModalProps {
   open: boolean;
+  anchorRef: RefObject<HTMLElement | null>;
   winId: WindowId;
   session: SearchSession;
   onClose: () => void;
 }
 
-export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveModalProps) {
+export function SimilarSaveModal({ open, anchorRef, winId, session, onClose }: SimilarSaveModalProps) {
   const titleId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
   const accountState = useAccountStore((s) => s.status?.state);
@@ -159,6 +163,7 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
   };
 
   const handleModalKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    trapTab(e);
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !saving) {
       e.preventDefault();
       void submit(canOverwrite ? "overwrite" : "new");
@@ -169,30 +174,70 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
     (chip) => !tags.includes(chip),
   );
 
-  return (
-    <DialogFrame
-      solid
-      panelClassName="dialog-raised"
-      labelledBy={titleId}
-      onClose={onClose}
-      width="w-[min(480px,calc(100vw-32px))]"
-    >
-      <div className="sim-save-modal" data-testid="similar-save-modal" onKeyDown={handleModalKeyDown}>
-        <div className="sim-modal-head">
-          <h3 id={titleId} className="sim-modal-title">
-            {canOverwrite ? "패턴 저장 · 덮어쓰기" : "패턴 저장"}
-          </h3>
-          <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
-            <CloseIcon />
-          </button>
-        </div>
+  const title = canOverwrite ? "패턴 저장 · 덮어쓰기" : "패턴 저장";
 
+  return (
+    <Popover
+      solid
+      anchorRect={() => anchorRef.current?.getBoundingClientRect()}
+      isInside={(target) => anchorRef.current?.contains(target) === true}
+      placement="bottom"
+      onClose={onClose}
+      className="sim-save-pop"
+      data-testid="similar-save-modal"
+      role="dialog"
+      aria-labelledby={titleId}
+      onKeyDown={handleModalKeyDown}
+    >
+      <PopoverFrame
+        head={{ title: <span id={titleId}>{title}</span>, onClose }}
+        footer={
+          <>
+            <TextButton tone="cancel" disabled={saving} onClick={onClose}>
+              취소
+            </TextButton>
+            <div className="sim-save-actions">
+              {canOverwrite ? (
+                <>
+                  <TextButton data-testid="similar-save-new" disabled={saving} onClick={() => void submit("new")}>
+                    새로 저장
+                  </TextButton>
+                  <button type="button" className="btn btn-sm btn-primary" data-testid="similar-save-overwrite" disabled={saving} onClick={() => void submit("overwrite")}>
+                    덮어쓰기
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn btn-sm btn-primary" data-testid="similar-save-submit" disabled={saving} onClick={() => void submit("new")}>
+                  저장
+                </button>
+              )}
+            </div>
+          </>
+        }
+      >
         <div className="sim-save-body">
           {error && (
             <div className="sim-error-bar" role="alert">
               {error}
             </div>
           )}
+
+          <div className="sim-save-summary">
+            <div className="sim-save-preview">
+              <MiniCandles
+                bars={session.reference.bars}
+                coreStartIndex={session.reference.coreStartIndex}
+                width={96}
+                height={48}
+                showMa
+              />
+            </div>
+            <ul className="sim-save-checks">
+              <li>기준 {session.reference.barCount}봉 (모양·특징 그대로 보관)</li>
+              <li>조건: {filtersSummaryText(session.filters)}</li>
+              <li>★ {session.bookmarks.length}건 · 결과 {session.matches.length}건 스냅숏</li>
+            </ul>
+          </div>
 
           <label className="sim-field">
             <span className="sim-field-label">이름</span>
@@ -228,14 +273,9 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
             </span>
             <div className="sim-tag-editor">
               {tags.map((tag) => (
-                <span key={tag} className="sim-tag-chip" data-testid="similar-save-tag-chip">
+                <span key={tag} className="win-tag sim-tag-chip" data-testid="similar-save-tag-chip">
                   <span>#{tag}</span>
-                  <button
-                    type="button"
-                    className="sim-tag-remove"
-                    aria-label={`${tag} 태그 제거`}
-                    onClick={() => removeTag(tag)}
-                  >
+                  <button type="button" className="sim-tag-remove" aria-label={`${tag} 태그 제거`} onClick={() => removeTag(tag)}>
                     ×
                   </button>
                 </span>
@@ -256,108 +296,31 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
             {quickChips.length > 0 && tags.length < MAX_PATTERN_TAGS && (
               <div className="sim-tag-suggestions">
                 {quickChips.slice(0, 6).map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    className="sim-tag-suggest-btn"
-                    onClick={() => addSuggestedTag(chip)}
-                  >
+                  <TextButton key={chip} onClick={() => addSuggestedTag(chip)}>
                     +{chip}
-                  </button>
+                  </TextButton>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="sim-save-summary">
-            <div className="sim-save-preview">
-              <MiniCandles
-                bars={session.reference.bars}
-                coreStartIndex={session.reference.coreStartIndex}
-                width={96}
-                height={48}
-                variant="ref"
-                showMa
-              />
-            </div>
-            <ul className="sim-save-checks">
-              <li>✓ 기준 {session.reference.barCount}봉 (모양·특징 그대로 보관)</li>
-              <li>✓ 조건: {filtersSummaryText(session.filters)}</li>
-              <li>✓ ★ {session.bookmarks.length}건 · 결과 {session.matches.length}건 스냅숏</li>
-            </ul>
-          </div>
-
-          <div className="sim-field">
+          <div className="sim-field sim-field-inline">
             <span className="sim-field-label">저장 위치</span>
-            <div className="sim-target-seg" role="radiogroup" aria-label="저장 위치">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={target === "account"}
-                disabled={!canSync}
-                className="sim-target-btn"
-                data-testid="similar-save-target-account"
-                onClick={() => setTarget("account")}
-              >
-                계정에 동기화
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={target === "local"}
-                className="sim-target-btn"
-                data-testid="similar-save-target-local"
-                onClick={() => setTarget("local")}
-              >
-                이 브라우저만
-              </button>
-            </div>
-            {!canSync && (
-              <span className="sim-field-hint">로그인하면 다른 기기에도 동기화할 수 있어요</span>
-            )}
+            <Segmented<PatternStorageSource>
+              label="저장 위치"
+              variant="plain"
+              size="sm"
+              value={target}
+              options={[
+                { value: "account", label: "계정에 동기화", disabled: !canSync, testId: "similar-save-target-account" },
+                { value: "local", label: "이 브라우저만", testId: "similar-save-target-local" },
+              ]}
+              onChange={setTarget}
+            />
           </div>
+          {!canSync && <span className="sim-field-hint">로그인하면 다른 기기에도 동기화할 수 있어요</span>}
         </div>
-
-        <div className="sim-save-foot">
-          <button type="button" className="sim-btn-ghost" onClick={onClose} disabled={saving}>
-            취소
-          </button>
-          <div className="sim-save-actions">
-            {canOverwrite ? (
-              <>
-                <button
-                  type="button"
-                  className="sim-btn-ghost"
-                  data-testid="similar-save-new"
-                  disabled={saving}
-                  onClick={() => void submit("new")}
-                >
-                  새로 저장
-                </button>
-                <button
-                  type="button"
-                  className="sim-btn-primary"
-                  data-testid="similar-save-overwrite"
-                  disabled={saving}
-                  onClick={() => void submit("overwrite")}
-                >
-                  덮어쓰기
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="sim-btn-primary"
-                data-testid="similar-save-submit"
-                disabled={saving}
-                onClick={() => void submit("new")}
-              >
-                저장
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </DialogFrame>
+      </PopoverFrame>
+    </Popover>
   );
 }

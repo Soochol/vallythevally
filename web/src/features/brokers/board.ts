@@ -286,10 +286,6 @@ export function barBinSeconds(cardWidth: number): number {
   return 60;
 }
 
-export function isBottomRowCard(index: number, count: number): boolean {
-  return count > 0 && (count <= BOARD_COLUMNS || index >= BOARD_COLUMNS);
-}
-
 export function boardHourTicks(axis: BoardAxis): readonly UnixSeconds[] {
   if (axis.to <= axis.from) return [];
   const first = (Math.floor(axis.from / HOUR_SECONDS) + 1) * HOUR_SECONDS;

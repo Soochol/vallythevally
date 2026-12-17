@@ -10,7 +10,11 @@ import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { resolveHistoryEdge } from "../../lib/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
+import { HelpIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { Segmented, type SegmentOption } from "../market-window/parts";
+import { PopoverFrame, PopRow } from "../overlay/PopoverFrame";
+import { Figure, TextButton, WindowToolbar } from "../ui/WindowRows";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Notice } from "../ui/Notice";
 import { useWindowVisible } from "../workspace/windowVisibility";
@@ -31,6 +35,36 @@ import {
 import { OverlayChart } from "./OverlayChart";
 import "./premarket.css";
 import { linkUserText } from "../status/linkText";
+
+type RangeValue = "5" | "10";
+
+const RANGE_OPTIONS: readonly SegmentOption<RangeValue>[] = [
+  { value: "5", label: "5일", testId: "premarket-range-5" },
+  { value: "10", label: "2주", testId: "premarket-range-10" },
+];
+
+const UNIT_OPTIONS: readonly SegmentOption<VolumeUnit>[] = [
+  { value: "qty", label: "주", testId: "premarket-unit-qty" },
+  { value: "turnover", label: "억", testId: "premarket-unit-turnover" },
+];
+
+interface HelpRow {
+  readonly text: string;
+  readonly swatch: "pm-swatch-band" | "pm-swatch-line";
+  readonly tier?: "outer" | "inner";
+  readonly kind?: "price" | "vol" | "compare";
+  readonly state?: "above" | "inside" | "below";
+}
+
+const HELP_ROWS: readonly HelpRow[] = [
+  { text: "과거 최저-최고", swatch: "pm-swatch-band", tier: "outer" },
+  { text: "과거 25-75%", swatch: "pm-swatch-band", tier: "inner" },
+  { text: "과거 최고를 넘은 예상가", swatch: "pm-swatch-line", kind: "price", state: "above" },
+  { text: "과거 최고를 넘은 예상물량", swatch: "pm-swatch-line", kind: "vol", state: "above" },
+  { text: "과거 범위 안", swatch: "pm-swatch-line", kind: "price", state: "inside" },
+  { text: "과거 최저보다 낮음", swatch: "pm-swatch-line", kind: "price", state: "below" },
+  { text: "견주는 날짜", swatch: "pm-swatch-line", kind: "compare" },
+];
 
 interface SymbolDateState {
   readonly symbol: SymbolCode;
@@ -141,164 +175,103 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
     void compareQuery.refetch();
   };
 
+  const headControls =
+    stockSymbol !== null && rangeDates.length > 0 ? (
+      <>
+        <Segmented
+          label="비교 기간"
+          options={RANGE_OPTIONS}
+          value={String(range) as RangeValue}
+          onChange={(next) => setRange(next === "5" ? 5 : 10)}
+        />
+        <Segmented label="물량 단위" options={UNIT_OPTIONS} value={unit} onChange={(next: VolumeUnit) => setUnit(next)} />
+        <TextButton
+          ref={helpBtnRef}
+          className="pm-help-btn"
+          data-testid="premarket-help-btn"
+          aria-label="범위 밴드 설명"
+          expanded={helpOpen}
+          onClick={() => setHelpOpen((prev) => !prev)}
+        >
+          <HelpIcon size={14} />
+        </TextButton>
+        {helpOpen && (
+          <Popover
+            solid
+            anchor={helpBtnRef}
+            releasesClick={(target) => helpBtnRef.current?.contains(target) === true}
+            onClose={() => setHelpOpen(false)}
+            role="dialog"
+            aria-label="장전 동시호가 차트 범례"
+            className="pm-help-popover"
+            data-testid="premarket-help-popover"
+          >
+            <PopoverFrame head={{ title: "범위 밴드 읽는 법", aside: focusMeta.helpTitle }}>
+              {HELP_ROWS.map((row) => (
+                <PopRow
+                  key={row.text}
+                  label={
+                    <span className="pm-help-label">
+                      <span className={row.swatch} data-tier={row.tier} data-kind={row.kind} data-state={row.state} aria-hidden="true" />
+                      <span>{row.text}</span>
+                    </span>
+                  }
+                />
+              ))}
+            </PopoverFrame>
+          </Popover>
+        )}
+      </>
+    ) : null;
+
   return (
     <div
       className="pm"
       data-testid="premarket-window"
       data-symbol={stockSymbol ?? ""}
     >
-      <div className="pm-head">
-        <div className="pm-head-left">
-          <InlineSymbolInput
-            windowId={id}
-            code={stockSymbol}
-            name={symbolInfo.data?.name ?? null}
-            placeholder="종목 미선택"
-            className="pm-sym-name"
-            testId="premarket-symbol-name"
-          />
+      <WindowToolbar className="pm-head" trailing={headControls}>
+        <InlineSymbolInput
+          windowId={id}
+          code={stockSymbol}
+          name={symbolInfo.data?.name ?? null}
+          placeholder="종목 미선택"
+          className="pm-sym-name"
+          testId="premarket-symbol-name"
+        />
 
-          {focusSeries && lastFocusPt ? (
-            <div className="pm-head-metrics" data-testid="premarket-head-metrics">
-              <span className="pm-head-div" aria-hidden="true" />
-              {!focusMeta.isActualToday && focusMeta.shortDate !== "" && (
-                <span className="pm-head-date" data-testid="premarket-focus-date">
-                  {focusMeta.shortDate}
-                </span>
-              )}
-              <span className="pm-hero-price">
-                <span className="pm-hero-pct pm-val" data-tone={valueTone(lastFocusPt.expectedReturnPct)}>
-                  {formatSignedPct(lastFocusPt.expectedReturnPct)}
-                </span>
-                <span className="pm-hero-won">{formatWon(lastFocusPt.expectedPriceWon)}원</span>
+        {focusSeries && lastFocusPt ? (
+          <div className="pm-head-metrics" data-testid="premarket-head-metrics">
+            {!focusMeta.isActualToday && focusMeta.shortDate !== "" && (
+              <span className="win-tag" data-testid="premarket-focus-date">
+                {focusMeta.shortDate}
               </span>
-              <span className="pm-head-div pm-head-div-vol" aria-hidden="true" />
-              <span className="pm-hero-vol">
-                <span className="pm-head-val pm-val" data-tone="accent">
-                  {formatVolumeValue(pointVolumeValue(lastFocusPt, unit), unit)}
-                </span>
+            )}
+            <Figure label="예상가" className="pm-head-price">
+              <span className="pm-head-won">{formatWon(lastFocusPt.expectedPriceWon)}원</span>{" "}
+              <span className="pm-val" data-tone={valueTone(lastFocusPt.expectedReturnPct)}>
+                {formatSignedPct(lastFocusPt.expectedReturnPct)}
               </span>
-              {isFocusLive && (
-                <span className="ui-badge pm-badge" data-tone="accent" data-testid="premarket-live-badge">
-                  <span className="pm-live-dot" aria-hidden="true" />
-                  <span>{formatSecOfDay(lastFocusPt.secOfDay, false)}</span>
-                </span>
-              )}
-            </div>
-          ) : isFocusPending ? (
-            <div className="pm-head-metrics" data-testid="premarket-head-metrics">
-              <span className="pm-head-div" aria-hidden="true" />
-              <span className="ui-badge pm-badge" data-tone="neutral" data-testid="premarket-pending-badge">
+            </Figure>
+            <Figure label="예상물량" className="pm-head-vol">
+              {formatVolumeValue(pointVolumeValue(lastFocusPt, unit), unit)}
+            </Figure>
+            {isFocusLive && (
+              <span className="win-tag pm-live-tag" data-testid="premarket-live-badge">
                 <span className="pm-live-dot" aria-hidden="true" />
-                <span>08:50 대기</span>
+                <span>{formatSecOfDay(lastFocusPt.secOfDay, false)}</span>
               </span>
-            </div>
-          ) : null}
-        </div>
-
-        {stockSymbol !== null && rangeDates.length > 0 && (
-          <div className="pm-head-controls">
-            <div className="ui-seg" data-size="xs" role="group" aria-label="비교 기간">
-              <button
-                type="button"
-                className="ui-seg-item"
-                data-testid="premarket-range-5"
-                aria-pressed={range === 5}
-                onClick={() => setRange(5)}
-              >
-                5일
-              </button>
-              <button
-                type="button"
-                className="ui-seg-item"
-                data-testid="premarket-range-10"
-                aria-pressed={range === 10}
-                onClick={() => setRange(10)}
-              >
-                2주
-              </button>
-            </div>
-
-            <div className="ui-seg" data-size="xs" role="group" aria-label="물량 단위">
-              <button
-                type="button"
-                className="ui-seg-item"
-                data-testid="premarket-unit-qty"
-                aria-pressed={unit === "qty"}
-                onClick={() => setUnit("qty")}
-              >
-                주
-              </button>
-              <button
-                type="button"
-                className="ui-seg-item"
-                data-testid="premarket-unit-turnover"
-                aria-pressed={unit === "turnover"}
-                onClick={() => setUnit("turnover")}
-              >
-                억
-              </button>
-            </div>
-
-            <button
-              ref={helpBtnRef}
-              type="button"
-              className="pm-help-btn"
-              data-testid="premarket-help-btn"
-              aria-label="범위 밴드 설명"
-              aria-expanded={helpOpen}
-              onClick={() => setHelpOpen((prev) => !prev)}
-            >
-              ?
-            </button>
-
-            {helpOpen && (
-              <Popover
-                solid
-                anchor={helpBtnRef}
-                releasesClick={(target) => helpBtnRef.current?.contains(target) === true}
-                onClose={() => setHelpOpen(false)}
-                role="dialog"
-                aria-label="장전 동시호가 차트 범례"
-                className="pm-help-popover"
-                data-testid="premarket-help-popover"
-              >
-                <div className="pm-help-title">
-                  {focusMeta.helpTitle}
-                </div>
-                <div className="pm-help-row">
-                  <span className="pm-swatch-band" data-tier="outer" aria-hidden="true" />
-                  <span>과거 전체 범위 (최저~최고)</span>
-                </div>
-                <div className="pm-help-row">
-                  <span className="pm-swatch-band" data-tier="inner" aria-hidden="true" />
-                  <span>과거 평소 구간 (25~75%)</span>
-                </div>
-                <div className="pm-help-row">
-                  <span className="pm-swatch-line" data-kind="price" data-state="above" aria-hidden="true" />
-                  <span>과거 최고 돌파 (예상가)</span>
-                </div>
-                <div className="pm-help-row">
-                  <span className="pm-swatch-line" data-kind="vol" data-state="above" aria-hidden="true" />
-                  <span>과거 최고 돌파 (예상물량)</span>
-                </div>
-                <div className="pm-help-row">
-                  <span className="pm-swatch-line" data-kind="price" data-state="inside" aria-hidden="true" />
-                  <span>과거 범위 내</span>
-                </div>
-                <div className="pm-help-row">
-                  <span className="pm-swatch-line" data-kind="price" data-state="below" aria-hidden="true" />
-                  <span>과거 최저 하회</span>
-                </div>
-                <div className="pm-help-row">
-                  <span className="pm-swatch-line" data-kind="compare" aria-hidden="true" />
-                  <span>선택·호버 과거일 비교 선</span>
-                </div>
-              </Popover>
             )}
           </div>
-        )}
-      </div>
+        ) : isFocusPending ? (
+          <div className="pm-head-metrics" data-testid="premarket-head-metrics">
+            <span className="win-tag pm-live-tag" data-testid="premarket-pending-badge">
+              <span className="pm-live-dot" aria-hidden="true" />
+              <span>08:50 대기</span>
+            </span>
+          </div>
+        ) : null}
+      </WindowToolbar>
 
       {linkedSymbol === null ? (
         <UnlinkedEmptyState id={id} />
@@ -336,7 +309,6 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
               isFocusToday={focusMeta.isActualToday}
               hoveredDate={hoveredDate}
               pinnedDate={pinnedDate}
-              range={range}
               onHoverDate={handleHoverDate}
               onTogglePin={handleTogglePin}
               onClearPin={handleClearPin}

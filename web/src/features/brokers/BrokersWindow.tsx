@@ -20,13 +20,14 @@ import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { feedDownText } from "../market-window/feedStatus";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
+import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useLiveGate } from "../workspace/windowVisibility";
 import { BoardView } from "./BoardView";
 import { ListView } from "./ListView";
 import { TableView } from "./TableView";
 import { TransferView } from "./TransferView";
-import { boardAxis, brokerTracks, formatBrokerShare, TOP_BROKER_LIMIT, topBrokers, trackRuns, type BrokerTrack, type TrackRun } from "./board";
+import { boardAxis, brokerTracks, foreignSum, formatBrokerShare, TOP_BROKER_LIMIT, topBrokers, trackRuns, type BrokerTrack, type TrackRun } from "./board";
 import { formatMonthDay, gapContaining, kstDateOf, priceAt } from "./history";
 import { type BrokerDayResult, useBrokerDay, useBrokerMinuteBars } from "./useBrokerDay";
 import "./brokers.css";
@@ -49,7 +50,7 @@ const EMPTY_TRACKS: readonly BrokerTrack[] = [];
 const CLOCK_TICK_MS = 60_000;
 const WAITING_SNAPSHOT_REASON = "거래원 스냅샷을 기다리는 중입니다";
 const signedQuantity = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
-const signedTone = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : "none");
+const figureTone = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : undefined);
 
 type BrokerBodyState =
   | { readonly kind: "history_edge"; readonly edge: HistoryEdge }
@@ -308,6 +309,8 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     const total = shownAbs + top.rest.absTotal;
     return { totalAbs: total, topConcentration: total > 0 ? shownAbs / total : 0 };
   }, [top]);
+  const topNet = useMemo(() => top.shown.reduce((sum, track) => sum + (track.cumulative ?? 0), 0), [top]);
+  const foreignNet = useMemo(() => foreignSum(top.shown, null), [top]);
   const runsByCode = useMemo(() => (view === "list" ? trackRuns(grid) : EMPTY_RUNS), [grid, view]);
   const axis = useMemo(
     () => boardAxis(grid.times, Math.floor(nowMs / 1000)),
@@ -369,31 +372,30 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       data-symbol={code}
       data-replay={dataReplay}
     >
-      <div className="mw-head br-bar">
+      <WindowToolbar
+        className="br-bar"
+        trailing={
+          <span className="win-toolbar-reading br-now">
+            {viewState.showArchiveBadge && (
+              <span className="mw-replay-archive" data-testid="brokers-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
+                KRX 단독
+              </span>
+            )}
+            {replayPointed ? (
+              <span className="win-tag br-sync-date" data-testid="brokers-sync-date">{formatMonthDay(activeDate)}</span>
+            ) : isFallback ? (
+              <span className="win-tag br-sync-date" data-testid="brokers-fallback-date">{formatMonthDay(day.date)} 마감</span>
+            ) : null}
+            <span className="br-time" data-testid="brokers-time">{shownTime === null ? "" : formatClock(shownTime).slice(0, 5)}</span>
+            {shownTime !== null && <span className="br-time-label">기준</span>}
+            <b className="br-price" data-testid="brokers-price">{shownPrice === null ? "-" : formatPrice(shownPrice, false)}</b>
+          </span>
+        }
+      >
         <MarketSymbolName windowId={id} code={code} />
         <Segmented label="보기" options={VIEW_OPTIONS} value={view} onChange={changeView} />
-        {view === "board" && (
-          <>
-            <span className="br-cards-seg">
-              <Segmented label="카드 모양" options={CARD_OPTIONS} value={cards} onChange={changeCards} />
-            </span>
-          </>
-        )}
-        <span className="br-now">
-          {viewState.showArchiveBadge && (
-            <span className="mw-replay-archive" data-testid="brokers-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
-              KRX 단독
-            </span>
-          )}
-          {replayPointed ? (
-            <span className="br-sync-date" data-testid="brokers-sync-date">{formatMonthDay(activeDate)}</span>
-          ) : isFallback ? (
-            <span className="br-sync-date" data-testid="brokers-fallback-date">{formatMonthDay(day.date)} 마감</span>
-          ) : null}
-          <span className="br-time" data-testid="brokers-time">{shownTime === null ? "" : formatClock(shownTime).slice(0, 5)}</span>
-          <span className="br-price" data-testid="brokers-price">{shownPrice === null ? "-" : formatPrice(shownPrice, false)}</span>
-        </span>
-      </div>
+        {view === "board" && <Segmented label="카드 모양" options={CARD_OPTIONS} value={cards} onChange={changeCards} />}
+      </WindowToolbar>
       {brokerReplayStrip !== null && <ReplayStrip view={brokerReplayStrip} subject="거래원" showVenueBadge={false} />}
       {body.kind === "tick_error" && <EmptyState kind="failed" title={body.message} />}
       {body.kind === "in_progress" && <EmptyState title={REPLAY_REASON.inProgress} />}
@@ -416,37 +418,33 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             dimFuture={replayPointed}
             onCursor={setLocalCursor}
           />
-          <div className="br-foot">
-            <span className="br-foot-swatches">
-              <span><i className="br-swatch" data-kind="buy" />순매수</span>
-              <span><i className="br-swatch" data-kind="sell" />순매도</span>
-            </span>
+          <WindowSummary className="br-foot">
+            <Figure label={`상위 ${TOP_BROKER_LIMIT} 순매수`} tone={figureTone(topNet)} data-testid="broker-top-net">{signedQuantity(topNet)}</Figure>
             {top.rest.count > 0 && (
               <>
                 <span
-                  className="br-foot-rest"
+                  className="br-foot-group"
                   data-testid="broker-rest-summary"
                   title={`기타 ${top.rest.count}곳 · 순 ${signedQuantity(top.rest.net)} · 매수 ${top.rest.buyers} · 매도 ${top.rest.sellers}`}
                 >
-                  기타 {top.rest.count}곳
-                  <b data-tone={signedTone(top.rest.net)}>순 {signedQuantity(top.rest.net)}</b>
+                  <Figure label={`기타 ${top.rest.count}곳`} tone={figureTone(top.rest.net)}>순 {signedQuantity(top.rest.net)}</Figure>
                   <span className="br-foot-rest-muted">매수 {top.rest.buyers} · 매도 {top.rest.sellers}</span>
                 </span>
-                <span className="br-foot-rest br-foot-top" data-testid="broker-top-share">
-                  상위 {TOP_BROKER_LIMIT} 집중 <b>{formatBrokerShare(topConcentration)}</b>
-                </span>
-                <button
-                  type="button"
+                <Figure className="br-foot-top" label={`상위 ${TOP_BROKER_LIMIT} 집중`} data-testid="broker-top-share">{formatBrokerShare(topConcentration)}</Figure>
+                <TextButton
                   className="br-scope-toggle"
                   data-testid="broker-scope-toggle"
-                  aria-pressed={boardScope === "all"}
+                  pressed={boardScope === "all"}
                   onClick={toggleBoardScope}
                 >
                   {boardScope === "all" ? `상위 ${TOP_BROKER_LIMIT}만` : `전체 ${tracks.length}곳`}
-                </button>
+                </TextButton>
               </>
             )}
-          </div>
+            {foreignNet !== null && (
+              <Figure className="br-foot-foreign" label="외국계 합계" tone={figureTone(foreignNet)} data-testid="broker-foreign-net">{signedQuantity(foreignNet)}</Figure>
+            )}
+          </WindowSummary>
         </>
       )}
       {showContent && view === "list" && (

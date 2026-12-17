@@ -6,6 +6,9 @@ import type { SimilarSlopeFilter } from "../../api/generated/SimilarSlopeFilter"
 import type { SimilarVolumeFilter } from "../../api/generated/SimilarVolumeFilter";
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
 import { countNonDefaultDetailFilters } from "../../stores/similarExplain";
+import { ChevronIcon } from "../../ui/icons";
+import { Segmented } from "../ui/Segmented";
+import { TextButton } from "../ui/WindowRows";
 
 interface SimilarFiltersProps {
   filters: SimilarWindowFilters;
@@ -71,23 +74,18 @@ function SegRow<T extends string>({
   return (
     <div className="sim-detail-row">
       <span className="sim-detail-label">{label}</span>
-      <div className="sim-seg" role="group" aria-label={label}>
-        {options.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            className="sim-seg-btn"
-            data-testid={`${testIdPrefix}-${opt.value}`}
-            aria-pressed={value === opt.value}
-            disabled={disabled}
-            onClick={() => {
-              if (value !== opt.value) onSelect(opt.value);
-            }}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label={label}
+        mode="pressed"
+        variant="plain"
+        size="sm"
+        disabled={disabled}
+        value={value}
+        options={options.map((opt) => ({ value: opt.value, label: opt.label, testId: `${testIdPrefix}-${opt.value}` }))}
+        onChange={(next) => {
+          if (value !== next) onSelect(next);
+        }}
+      />
     </div>
   );
 }
@@ -99,61 +97,43 @@ export function SimilarFilters({ filters, disabled, onChange }: SimilarFiltersPr
   return (
     <div className="sim-filters" data-testid="similar-filters">
       <div className="sim-toggles">
-        <button
-          type="button"
-          className="sim-toggle"
+        <TextButton
           data-testid="similar-toggle-align"
-          aria-pressed={filters.align}
+          pressed={filters.align}
           disabled={disabled}
           title="사례 끝 봉의 5·20·60 배열이 기준과 같아야 함"
           onClick={() => onChange({ align: !filters.align })}
         >
-          <span className="sim-toggle-dot" aria-hidden="true" />
-          <span>이평 배열 같게</span>
-        </button>
-        <button
-          type="button"
-          className="sim-toggle"
+          이평 배열
+        </TextButton>
+        <TextButton
           data-testid="similar-toggle-pos"
-          aria-pressed={filters.pos}
+          pressed={filters.pos}
           disabled={disabled}
           title="봉마다 종가가 5·20선 위·아래인지 같아야 하고 거리도 점수에 넣음"
           onClick={() => onChange({ pos: !filters.pos })}
         >
-          <span className="sim-toggle-dot" aria-hidden="true" />
-          <span>이평선 위치 같게</span>
-        </button>
-        <button
-          type="button"
-          className="sim-toggle"
+          이평선 위치
+        </TextButton>
+        <TextButton
           data-testid="similar-toggle-dtw"
-          aria-pressed={filters.dtw}
+          pressed={filters.dtw}
           disabled={disabled}
           title="한두 봉 늘어나거나 줄어든 같은 모양도 찾음"
           onClick={() => onChange({ dtw: !filters.dtw })}
         >
-          <span className="sim-toggle-dot" aria-hidden="true" />
-          <span>시간 신축</span>
-        </button>
+          시간 신축
+        </TextButton>
+        <TextButton className="sim-detail-toggle" data-testid="similar-detail-toggle" expanded={open} onClick={() => setOpen((prev) => !prev)}>
+          <span>상세 필터</span>
+          {changedCount > 0 && (
+            <span className="win-tag" data-testid="similar-detail-badge">
+              {changedCount}
+            </span>
+          )}
+          <ChevronIcon size={12} />
+        </TextButton>
       </div>
-
-      <button
-        type="button"
-        className="sim-detail-trigger"
-        data-testid="similar-detail-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        <span className="sim-detail-chevron" aria-hidden="true">
-          {open ? "▾" : "›"}
-        </span>
-        <span>상세 필터</span>
-        {changedCount > 0 && (
-          <span className="sim-detail-badge" data-testid="similar-detail-badge">
-            {changedCount}
-          </span>
-        )}
-      </button>
 
       {open && (
         <div className="sim-detail-panel" data-testid="similar-detail-panel">
