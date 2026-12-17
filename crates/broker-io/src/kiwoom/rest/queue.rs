@@ -540,7 +540,7 @@ impl Inner {
                 let totals = q.totals.get(&endpoint).copied().unwrap_or_default();
                 TrUsage {
                     api_id: endpoint.as_str(),
-                    limit: q.rate_windows.windows.get(&endpoint).map_or_else(|| self.default_limit(), |w| w.limit),
+                    limit: q.rate_windows.windows.get(&endpoint).map_or_else(|| self.default_limit(endpoint), |w| w.limit),
                     last_minute: MinuteUsage { sent: minute.sent, max_per_second: minute.max_per_second, max_wait: minute.max_wait, rate_limited: minute.rate_limited, resent: minute.resent },
                     total_sent: totals.sent,
                     total_rate_limited: totals.rate_limited,
@@ -550,9 +550,9 @@ impl Inner {
         Usage { last_minute_started_at: last_minute.map(|m| m.started_at), last_minute_key_max_per_second: last_minute.map_or(0, |m| m.key_max_per_second), total_rate_limited: q.totals.values().map(|t| t.rate_limited).sum(), trs }
     }
 
-    pub(super) fn default_limit(&self) -> u32 {
+    pub(super) fn default_limit(&self, endpoint: Endpoint) -> u32 {
         match self.environment {
-            KiwoomEnvironment::Real => REAL_SENDS_PER_WINDOW,
+            KiwoomEnvironment::Real => broker_core::limit::kiwoom_real_limit(endpoint.as_str()),
             KiwoomEnvironment::Mock => MOCK_SENDS_PER_WINDOW,
         }
     }
@@ -561,7 +561,7 @@ impl Inner {
         if matches!(self.pacing, Pacing::SharedSpacing(_)) && self.environment == KiwoomEnvironment::Mock {
             q.rate_windows.last_send_by_endpoint.insert(endpoint, now);
         }
-        let window = q.rate_windows.window(endpoint, self.default_limit());
+        let window = q.rate_windows.window(endpoint, self.default_limit(endpoint));
         let oldest_in_window = window.record(now, serves_screen);
         let sent_in_window = window.sent_in_window();
         if endpoint != Endpoint::ISSUE
@@ -590,7 +590,7 @@ impl Inner {
         let endpoint = failure.api_id();
         q.counters.entry(endpoint).or_default().rate_limited += 1;
         q.totals.entry(endpoint).or_default().rate_limited += 1;
-        let window = q.rate_windows.window(endpoint, self.default_limit());
+        let window = q.rate_windows.window(endpoint, self.default_limit(endpoint));
         if let Some(limit) = failure.rate_allowance()
             && window.set_limit(limit)
         {

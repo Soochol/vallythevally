@@ -9,6 +9,15 @@ pub const SCREEN_RESERVED_SLOTS: u32 = 2;
 pub const HISTORY_SPARE_SLOTS: u32 = 2;
 pub const SCREEN_ACTIVITY_SPAN_MS: i64 = 10_000;
 pub const ORDER_WRITE_TRS: [&str; 8] = ["kt10000", "kt10001", "kt10002", "kt10003", "kt10006", "kt10007", "kt10008", "kt10009"];
+pub const KIWOOM_THREE_PER_SECOND_LIMIT: u32 = 3;
+pub const KIWOOM_THREE_PER_SECOND_TRS: [&str; 19] = [
+    "ka10004", "ka10060", "ka10066", "ka10080", "ka10081", "ka10082", "ka10083", "ka10086", "ka10094",
+    "ka11081", "ka20005", "ka20006", "ka20007", "ka20008", "ka20019", "ka90005", "ka90008", "ka90010", "ka90013",
+];
+
+pub fn kiwoom_real_limit(tr: &str) -> u32 {
+    if KIWOOM_THREE_PER_SECOND_TRS.contains(&tr) { KIWOOM_THREE_PER_SECOND_LIMIT } else { REAL_SENDS_PER_WINDOW }
+}
 
 const SPAN_MS: i64 = SEND_WINDOW_MS + WINDOW_MARGIN_MS;
 
@@ -97,21 +106,49 @@ impl SendWindow {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum BaseLimit {
+    Fixed(u32),
+    KiwoomReal,
+}
+
+impl BaseLimit {
+    fn for_key(self, key: &WindowKey) -> u32 {
+        match self {
+            BaseLimit::Fixed(limit) => limit,
+            BaseLimit::KiwoomReal => match key {
+                WindowKey::OrderWrites => REAL_SENDS_PER_WINDOW,
+                WindowKey::Tr(tr) => kiwoom_real_limit(tr),
+            },
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct RateWindows {
-    limit: u32,
+    base: BaseLimit,
     windows: HashMap<WindowKey, SendWindow>,
 }
 
 impl Default for RateWindows {
     fn default() -> Self {
-        RateWindows::new(REAL_SENDS_PER_WINDOW)
+        RateWindows::kiwoom_real()
     }
 }
 
 impl RateWindows {
     pub fn new(limit: u32) -> RateWindows {
-        RateWindows { limit: limit.max(1), windows: HashMap::new() }
+        RateWindows { base: BaseLimit::Fixed(limit.max(1)), windows: HashMap::new() }
+    }
+
+    pub fn kiwoom_real() -> RateWindows {
+        RateWindows { base: BaseLimit::KiwoomReal, windows: HashMap::new() }
+    }
+
+    fn window_mut(&mut self, tr: &str) -> &mut SendWindow {
+        let key = WindowKey::of(tr);
+        let limit = self.base.for_key(&key);
+        self.windows.entry(key).or_insert_with(|| SendWindow::new(limit))
     }
 
     pub fn ready_at(&self, tr: &str, priority: Priority, now: i64) -> Option<i64> {
@@ -119,8 +156,7 @@ impl RateWindows {
     }
 
     pub fn try_send(&mut self, tr: &str, priority: Priority, now: i64) -> Result<(), i64> {
-        let limit = self.limit;
-        let window = self.windows.entry(WindowKey::of(tr)).or_insert_with(|| SendWindow::new(limit));
+        let window = self.window_mut(tr);
         if let Some(at) = window.ready_at(now, priority) {
             return Err(at);
         }
@@ -129,8 +165,7 @@ impl RateWindows {
     }
 
     pub fn try_send_sparing(&mut self, tr: &str, spare: u32, now: i64) -> Result<(), i64> {
-        let limit = self.limit;
-        let window = self.windows.entry(WindowKey::of(tr)).or_insert_with(|| SendWindow::new(limit));
+        let window = self.window_mut(tr);
         let spared = window.slot_free_at(now, window.limit.saturating_sub(spare));
         if let Some(at) = window.ready_at(now, Priority::Background).into_iter().chain(spared).max() {
             return Err(at);
@@ -140,8 +175,7 @@ impl RateWindows {
     }
 
     pub fn rate_limited(&mut self, tr: &str, now: i64) {
-        let limit = self.limit;
-        self.windows.entry(WindowKey::of(tr)).or_insert_with(|| SendWindow::new(limit)).hold_until_oldest_leaves(now);
+        self.window_mut(tr).hold_until_oldest_leaves(now);
     }
 
     pub fn set_limit(&mut self, tr: &str, limit: u32) {
@@ -150,9 +184,10 @@ impl RateWindows {
     }
 
     pub fn forget_idle(&mut self, now: i64) {
-        self.windows.retain(|_, window| {
+        let base = self.base;
+        self.windows.retain(|key, window| {
             window.forget_expired(now);
-            !window.sent.is_empty() || window.held_until.is_some_and(|at| at > now) || window.screen_active_until(now).is_some()
+            !window.sent.is_empty() || window.held_until.is_some_and(|at| at > now) || window.screen_active_until(now).is_some() || window.limit != base.for_key(key)
         });
     }
 }

@@ -332,15 +332,15 @@ async fn the_later_pages_of_program_trades_leave_two_slots_in_the_window() {
     let f = Fixture::start(true).await;
     f.script_five_pages("ka90008", "ka90008_005930_AL_p1", "ka90008_005930_AL_p2");
     let walk = f.get_in_background("/api/symbols/005930/program-trades?pages=5");
-    f.until_calls("ka90008", 3).await;
+    f.until_calls("ka90008", 1).await;
     f.settle().await;
-    assert_eq!(f.calls("ka90008").len(), 3, "넷째 쪽은 창이 빌 때까지 나가지 않는다");
+    assert_eq!(f.calls("ka90008").len(), 1, "둘째 쪽은 창이 빌 때까지 나가지 않는다");
     tokio::time::advance(Duration::from_millis(1049)).await;
     f.settle().await;
-    assert_eq!(f.calls("ka90008").len(), 3);
+    assert_eq!(f.calls("ka90008").len(), 1);
     tokio::time::advance(Duration::from_millis(2)).await;
-    f.until_calls("ka90008", 4).await;
-    assert_eq!(f.calls("ka90008")[3].next_key.as_deref(), Some("PAGE4"));
+    f.until_calls("ka90008", 2).await;
+    assert_eq!(f.calls("ka90008")[1].next_key.as_deref(), Some("PAGE2"));
     tokio::time::advance(Duration::from_secs(10)).await;
     assert_eq!(walk.await.unwrap().0, 200);
     assert_eq!(f.calls("ka90008").len(), 5);
@@ -378,12 +378,12 @@ fn program_page_with_rows(count: usize, next_key: Option<&str>) -> Value {
 }
 
 #[tokio::test]
-async fn default_program_trades_stop_at_three_pages_without_waiting_for_window() {
+async fn default_program_trades_stop_at_three_pages_with_ka90008_window_wait() {
     let f = Fixture::start(true).await;
     f.script_five_pages("ka90008", "ka90008_005930_AL_p1", "ka90008_005930_AL_p2");
     let before = tokio::time::Instant::now();
     let (status, body) = f.get("/api/symbols/005930/program-trades").await;
-    assert_eq!(tokio::time::Instant::now(), before);
+    assert!(tokio::time::Instant::now().duration_since(before) >= Duration::from_millis(2_100));
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["points"].as_array().unwrap().len(), 6);
     assert_eq!(body["skippedRows"], 3);

@@ -12,12 +12,39 @@ fn fill(windows: &mut RateWindows, tr: &str, priority: Priority, at: i64, count:
 #[test]
 fn each_tr_sends_five_in_its_last_second_and_waits_for_the_oldest_to_leave() {
     let mut windows = RateWindows::default();
-    fill(&mut windows, "ka10081", Priority::Screen, T0, REAL_SENDS_PER_WINDOW);
-    assert_eq!(windows.try_send("ka10081", Priority::Screen, T0 + 10), Err(T0 + SPAN));
-    assert_eq!(windows.ready_at("ka10081", Priority::Order, T0 + 10), Some(T0 + SPAN));
-    assert_eq!(windows.try_send("ka10080", Priority::Screen, T0 + 10), Ok(()));
-    assert_eq!(windows.try_send("ka10081", Priority::Screen, T0 + SPAN), Ok(()));
-    assert_eq!(windows.try_send("ka10081", Priority::Screen, T0 + SPAN), Err(T0 + 1 + SPAN));
+    fill(&mut windows, "ka10001", Priority::Screen, T0, REAL_SENDS_PER_WINDOW);
+    assert_eq!(windows.try_send("ka10001", Priority::Screen, T0 + 10), Err(T0 + SPAN));
+    assert_eq!(windows.ready_at("ka10001", Priority::Order, T0 + 10), Some(T0 + SPAN));
+    assert_eq!(windows.try_send("ka10003", Priority::Screen, T0 + 10), Ok(()));
+    assert_eq!(windows.try_send("ka10001", Priority::Screen, T0 + SPAN), Ok(()));
+    assert_eq!(windows.try_send("ka10001", Priority::Screen, T0 + SPAN), Err(T0 + 1 + SPAN));
+}
+
+#[test]
+fn all_nineteen_kiwoom_three_per_second_trs_start_at_three() {
+    assert_eq!(KIWOOM_THREE_PER_SECOND_TRS.len(), 19);
+    for tr in KIWOOM_THREE_PER_SECOND_TRS {
+        let mut windows = RateWindows::kiwoom_real();
+        fill(&mut windows, tr, Priority::Screen, T0, KIWOOM_THREE_PER_SECOND_LIMIT);
+        assert_eq!(windows.try_send(tr, Priority::Screen, T0 + 10), Err(T0 + SPAN), "{tr}");
+        assert_eq!(windows.try_send(tr, Priority::Screen, T0 + SPAN), Ok(()), "{tr}");
+    }
+    assert_eq!(kiwoom_real_limit("ka10001"), REAL_SENDS_PER_WINDOW);
+}
+
+#[test]
+fn fixed_rate_windows_keep_kis_fifteen_and_single_slot_limits() {
+    let mut kis = RateWindows::new(KIS_SENDS_PER_WINDOW);
+    fill(&mut kis, KIS_WINDOW, Priority::Screen, T0, KIS_SENDS_PER_WINDOW);
+    assert_eq!(kis.try_send(KIS_WINDOW, Priority::Screen, T0 + 20), Err(T0 + SPAN));
+
+    let mut kis_named = RateWindows::new(KIS_SENDS_PER_WINDOW);
+    fill(&mut kis_named, "ka10081", Priority::Screen, T0, KIS_SENDS_PER_WINDOW);
+    assert_eq!(kis_named.try_send("ka10081", Priority::Screen, T0 + 20), Err(T0 + SPAN));
+
+    let mut single = RateWindows::new(1);
+    single.try_send("ka10081", Priority::Screen, T0).unwrap();
+    assert_eq!(single.try_send("ka10081", Priority::Screen, T0 + 1), Err(T0 + SPAN));
 }
 
 #[test]
@@ -80,4 +107,39 @@ fn idle_windows_are_forgotten() {
     windows.try_send("ka10080", Priority::Background, T0).unwrap();
     windows.forget_idle(T0 + SPAN);
     assert_eq!(windows.ready_at("ka10080", Priority::Background, T0 + SPAN), None);
+}
+
+#[test]
+fn set_limit_overrides_table_values_up_and_down() {
+    let mut windows = RateWindows::kiwoom_real();
+    windows.set_limit("ka10080", 2);
+    fill(&mut windows, "ka10080", Priority::Screen, T0, 2);
+    assert_eq!(windows.try_send("ka10080", Priority::Screen, T0 + 10), Err(T0 + SPAN));
+
+    windows.set_limit("ka10081", 4);
+    fill(&mut windows, "ka10081", Priority::Screen, T0, 4);
+    assert_eq!(windows.try_send("ka10081", Priority::Screen, T0 + 10), Err(T0 + SPAN));
+}
+
+#[test]
+fn forget_idle_keeps_learned_limits_after_ten_seconds() {
+    let mut windows = RateWindows::kiwoom_real();
+    windows.set_limit("ka10001", 3);
+    windows.try_send("ka10001", Priority::Screen, T0).unwrap();
+    windows.set_limit("ka10080", 2);
+    windows.try_send("ka10080", Priority::Screen, T0).unwrap();
+    windows.set_limit("ka10081", 4);
+    windows.try_send("ka10081", Priority::Screen, T0).unwrap();
+
+    let later = T0 + SCREEN_ACTIVITY_SPAN_MS + 1;
+    windows.forget_idle(later);
+
+    fill(&mut windows, "ka10001", Priority::Screen, later, 3);
+    assert_eq!(windows.try_send("ka10001", Priority::Screen, later + 10), Err(later + SPAN));
+
+    fill(&mut windows, "ka10080", Priority::Screen, later, 2);
+    assert_eq!(windows.try_send("ka10080", Priority::Screen, later + 10), Err(later + SPAN));
+
+    fill(&mut windows, "ka10081", Priority::Screen, later, 4);
+    assert_eq!(windows.try_send("ka10081", Priority::Screen, later + 10), Err(later + SPAN));
 }
