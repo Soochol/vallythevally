@@ -96,18 +96,15 @@ test("조회 행 뒤에 실시간 행이 붙고 겹치는 조회 행은 사라�
   expect(await page.locator(".win-summary").evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
 });
 
-test("연결이 끊겼다 이어지면 실시간 행 사이에 끊김 줄이 생긴다", async ({ page, scenario }) => {
+test("장중에 연결이 끊겼다 이어져도 실시간 행 사이에 끊김을 표시하지 않는다", async ({ page, scenario }) => {
   linkStock(scenario, "005930", [point("09:00:00", 10)]);
   await openProgramWindow(page);
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:01:00", 12, 2, 100) }));
   await expect(rowsOf(page)).toHaveCount(2);
-  await expect(page.getByTestId("program-gap")).toHaveCount(0);
   await emitLive(scenario, (sub) => ({ type: "feed_link", sub, live: false, at: kstSeconds("09:02:00") }));
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:03:00", 20, 8, 200) }));
-  await expect(page.getByTestId("program-gap")).toHaveCount(1);
-  await expect(page.getByTestId("program-gap")).toContainText("09:02:00");
-  await expect(page.getByTestId("program-gap")).toHaveAttribute("data-cause", "source_interrupted");
   await expect(rowsOf(page)).toHaveCount(3);
+  await expect(page.getByTestId("program-gap")).toHaveCount(0);
 });
 
 test("작업 영역으로 돌아오면 당일 프로그램 체결을 다시 받는 동안 실시간 행을 그대로 두고 응답이 오면 채운다", async ({ page, scenario }) => {
@@ -257,8 +254,8 @@ test("프로그램 구독 거절은 바닥 상태 자리에 표시하고 링크 
   await expect(rowsOf(page)).toHaveCount(2);
   await emitLive(scenario, (sub) => ({ type: "feed_link", sub, live: false, at: kstSeconds("09:02:00") }));
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:03:00", 25, 5, 1_050) }));
-  await expect(page.getByTestId("program-gap")).toBeVisible();
-  await expect(slot).not.toContainText(/끊김|다시 잇는 중/);
+  await expect(rowsOf(page)).toHaveCount(3);
+  await expect(page.getByTestId("program-window")).not.toContainText(/끊김|다시 잇는 중/);
 });
 
 test.describe("장 마감 뒤", () => {

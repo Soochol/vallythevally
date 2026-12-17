@@ -21,7 +21,6 @@ import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { useShownRejection } from "../market-window/feedStatus";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
-import { type FeedGapCause, recordFeedGap } from "../../feed/lossGate";
 import { priceTone } from "../market-window/PriceLadder";
 import { MAX_SPARK_POINTS, TrendSpark } from "../market-window/TrendSpark";
 import { formatQuantity, withSign } from "../market-window/format";
@@ -67,26 +66,14 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       foldHeld((state) => ({ live: EMPTY_PROGRAM_LIVE, shownUntilHistory: state.shownUntilHistory ?? state.live }));
       setRejected(null);
     }
-    let sawRow = false;
-    const gaps = {
-      open: (at: number, cause: FeedGapCause) => {
-        if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at, cause }));
-      },
-    };
     const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
       if (m.type === "feed_program") {
         if (kstDateOf(m.row.t * 1000) !== today) return;
-        sawRow = true;
         fold((state) => reduceProgramLive(state, { type: "row", row: m.row }));
-      } else if (m.type === "feed_subscribed") {
+      } else if (m.type === "feed_subscribed" || m.type === "resync") {
         setRejected(null);
       } else if (m.type === "sub_error") {
         setRejected(m.code);
-      } else if (m.type === "feed_link") {
-        recordFeedGap(m, gaps);
-      } else if (m.type === "resync") {
-        setRejected(null);
-        recordFeedGap(m, gaps);
       }
     });
     return () => {
@@ -179,7 +166,7 @@ const Table = memo(function Table({
         <div ref={windowed.list} className="pg-rows" style={windowed.spacing}>
           {visible.slice(windowed.range.start, windowed.range.end).map((line) =>
             line.kind === "gap" ? (
-              <div key={line.key} className="pg-gap" role="row" data-testid="program-gap" data-cause={line.cause} title={`${line.time} 끊김 · 연결이 끊겼다 이어진 사이는 비어 있습니다`}>
+              <div key={line.key} className="pg-gap" role="row" data-testid="program-gap" title={`${line.time} 끊김 · 연결이 끊겼다 이어진 사이는 비어 있습니다`}>
                 <span className="pg-gap-label">{line.time} 끊김<span className="pg-gap-detail"> · 이 사이 비어 있음</span></span>
               </div>
             ) : (

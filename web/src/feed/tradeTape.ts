@@ -4,7 +4,6 @@ import type { TradePrint } from "../api/generated/TradePrint";
 import type { TradeTape } from "../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../api/generated/TradeTapeOlder";
 import type { Venue } from "../api/generated/Venue";
-import type { FeedGapCause } from "./protocol";
 import { appendStrengths, replaceStrengthRange, type StrengthPoint } from "./strengthTrend";
 
 export const MAX_TAPE_ROWS = 500;
@@ -48,8 +47,7 @@ export interface GapRow {
   readonly kind: "gap";
   readonly key: string;
   readonly fromSecond: number;
-  readonly toSecond: number | null;
-  readonly cause?: FeedGapCause;
+  readonly toSecond: number;
 }
 
 export type TapeEntry = TradeRow | GapRow;
@@ -136,7 +134,6 @@ export type TapeAction =
   | { type: "older-failed"; untilSecond: number; floorWon: number; cursor?: string }
   | { type: "older-abort" }
   | { type: "live"; trades: readonly FeedTrade[]; receivedAt: number }
-  | { type: "link"; live: boolean; at: number; cause?: FeedGapCause }
   | { type: "hold" }
   | { type: "release" }
   | { type: "reset" };
@@ -534,20 +531,6 @@ function withNewest(state: TapeState, entries: readonly TapeEntry[]): TapeState 
   return pushHead(state, entries);
 }
 
-function newestEntry(state: TapeState): TapeEntry | undefined {
-  return state.pending[0] ?? state.head[0];
-}
-
-function replaceNewest(state: TapeState, entry: TapeEntry): TapeState {
-  if (state.pending.length > 0) {
-    return { ...state, pending: [entry, ...state.pending.slice(1)] };
-  }
-  if (state.head.length > 0) {
-    return { ...state, head: [entry, ...state.head.slice(1)] };
-  }
-  return state;
-}
-
 function lastNumber(trades: readonly FeedTrade[], pick: (trade: FeedTrade) => number | null | undefined): number | null {
   for (let index = trades.length - 1; index >= 0; index--) {
     const value = pick(trades[index]!);
@@ -602,21 +585,6 @@ function liveTrades(state: TapeState, trades: readonly FeedTrade[], receivedAt: 
   const added = withNewest({ ...state, firstLiveSecond, strength, strengthTrend, sameTimeRatio, lastTrade: { price: last.price, t: last.t }, nextKey: state.nextKey + rows.length }, rows.toReversed());
   const next = { ...added, liveTotals: rows.reduce(addTotals, state.liveTotals) };
   return isFirstLive ? settleHistory(next) : next;
-}
-
-function openGap(state: TapeState, at: number, cause?: FeedGapCause): TapeState {
-  const newest = newestEntry(state);
-  if (newest?.kind === "gap" && newest.toSecond === null) return state;
-  const gap: GapRow = cause === undefined
-    ? { kind: "gap", key: `g${state.nextKey}`, fromSecond: secondOfDay(at), toSecond: null }
-    : { kind: "gap", key: `g${state.nextKey}`, fromSecond: secondOfDay(at), toSecond: null, cause };
-  return withNewest({ ...state, nextKey: state.nextKey + 1 }, [gap]);
-}
-
-function closeGap(state: TapeState, at: number): TapeState {
-  const newest = newestEntry(state);
-  if (newest?.kind !== "gap" || newest.toSecond !== null) return state;
-  return replaceNewest(state, { ...newest, toSecond: secondOfDay(at) });
 }
 
 export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
@@ -733,8 +701,6 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
     }
     case "live":
       return liveTrades(state, action.trades, action.receivedAt);
-    case "link":
-      return action.live ? closeGap(state, action.at) : openGap(state, action.at, action.cause);
     case "hold":
       return state.holding ? state : { ...state, holding: true };
     case "release": {
