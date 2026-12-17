@@ -10,7 +10,7 @@ import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { SEATS_PER_KEY, watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
+import { WATCH_SYMBOLS_PER_KEY, watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { SearchDialog } from "../search/SearchDialog";
@@ -119,7 +119,7 @@ test("넣을 곳 알약은 메모가 없으면 관심종목을 보이고 있으�
 });
 
 test("키 수가 줄어 기존 관심종목이 한도를 넘으면 종목을 지우지 않고 한도 표시와 안내를 보인다", async () => {
-  const symbols205 = Array.from({ length: SEATS_PER_KEY + 7 }, (_, i) => String(100000 + i));
+  const symbols205 = Array.from({ length: WATCH_SYMBOLS_PER_KEY + 7 }, (_, i) => String(100000 + i));
   useServerModeStore.setState({ kind: "public", marketClosedToday: null });
   const presence = useKeyPresenceStore.getState();
   presence.setEngine("ready");
@@ -142,7 +142,7 @@ test("키 수가 줄어 기존 관심종목이 한도를 넘으면 종목을 지
   });
 
   renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
-  expect(screen.getByTestId("watchlist-cap").textContent).toBe(`${symbols205.length} / ${SEATS_PER_KEY * 2}종목`);
+  expect(screen.getByTestId("watchlist-cap").textContent).toBe(`${symbols205.length} / ${WATCH_SYMBOLS_PER_KEY * 2}종목`);
   expect(screen.queryByTestId("watchlist-over-cap")).toBeNull();
 
   act(() => {
@@ -150,12 +150,12 @@ test("키 수가 줄어 기존 관심종목이 한도를 넘으면 종목을 지
   });
 
   expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(symbols205.length);
-  expect(screen.getByTestId("watchlist-cap").textContent).toBe(`${symbols205.length} / ${SEATS_PER_KEY}종목`);
-  expect(screen.getByTestId("watchlist-over-cap").textContent).toBe(watchlistOverCapNotice(SEATS_PER_KEY));
+  expect(screen.getByTestId("watchlist-cap").textContent).toBe(`${symbols205.length} / ${WATCH_SYMBOLS_PER_KEY}종목`);
+  expect(screen.getByTestId("watchlist-over-cap").textContent).toBe(watchlistOverCapNotice(WATCH_SYMBOLS_PER_KEY));
 });
 
 test("관심종목 추가 검색 대화상자는 한도 도달·초과 시 상태 안내를 보인다", () => {
-  const symbols198 = Array.from({ length: SEATS_PER_KEY }, (_, i) => String(100000 + i));
+  const atCap = Array.from({ length: WATCH_SYMBOLS_PER_KEY }, (_, i) => String(100000 + i));
   useServerModeStore.setState({ kind: "public", marketClosedToday: null });
   const presence = useKeyPresenceStore.getState();
   presence.setEngine("ready");
@@ -167,21 +167,21 @@ test("관심종목 추가 검색 대화상자는 한도 도달·초과 시 상�
   seedWatchlist({
     id: "L",
     name: "기본",
-    symbols: symbols198,
-    groups: [{ id: "g1", name: "기본", symbols: symbols198 }],
+    symbols: atCap,
+    groups: [{ id: "g1", name: "기본", symbols: atCap }],
   });
   useSelectionStore.getState().openSearch("watch", { listId: "L", groupId: "g1" });
   renderWithProviders(<SearchDialog />);
-  expect(screen.getByTestId("search-watch-cap-notice").textContent).toBe(watchlistAtCapNotice(SEATS_PER_KEY));
+  expect(screen.getByTestId("search-watch-cap-notice").textContent).toBe(watchlistAtCapNotice(WATCH_SYMBOLS_PER_KEY));
 
   act(() => {
-    const symbols200 = [...symbols198, "900001", "900002"];
+    const overCap = [...atCap, "900001", "900002"];
     seedWatchlist({
       id: "L",
       name: "기본",
-      symbols: symbols200,
-      groups: [{ id: "g1", name: "기본", symbols: symbols200 }],
+      symbols: overCap,
+      groups: [{ id: "g1", name: "기본", symbols: overCap }],
     });
   });
-  expect(screen.getByTestId("search-watch-cap-notice").textContent).toBe(watchlistOverCapNotice(SEATS_PER_KEY));
+  expect(screen.getByTestId("search-watch-cap-notice").textContent).toBe(watchlistOverCapNotice(WATCH_SYMBOLS_PER_KEY));
 });

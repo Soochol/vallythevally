@@ -98,7 +98,7 @@ impl Rig {
     }
 
     fn want(&mut self, symbols: &[usize]) -> Vec<Output> {
-        self.command(Command::WantSymbols { symbols: symbols.iter().map(|n| symbol(*n)).collect() })
+        self.command(Command::WantSymbols { symbols: symbols.iter().map(|n| symbol(*n)).collect(), held: Vec::new() })
     }
 
     fn frame(&mut self, n: u8, text: &str) -> Vec<Output> {
@@ -299,6 +299,68 @@ fn an_unanswered_registration_closes_the_socket_after_the_timeout() {
     assert!(events(&out).iter().any(|event| matches!(event, EngineEvent::Session { state: BrokerSessionState::Reconnecting, .. })));
 }
 
+fn refusal(control: &str, code: i64) -> String {
+    serde_json::json!({"trnm": control, "return_code": code, "return_msg": "거절"}).to_string()
+}
+
+#[test]
+fn a_rate_limited_registration_is_sent_once_more_after_a_second_on_the_same_socket() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    let first = market_sends(&rig.want(&[5930]), 1);
+    let out = rig.frame(1, &refusal("REG", 105110));
+    assert!(closes(&out).is_empty() && market_sends(&out, 1).is_empty());
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 1_000));
+    rig.now += 1_000;
+    let resent = rig.send(Input::Tick);
+    assert_eq!(market_sends(&resent, 1), first);
+    rig.frame(1, REG_OK);
+    assert!(events(&rig.frame(1, &trade_frame("005930", 71_200))).iter().any(|event| matches!(event, EngineEvent::Market { .. })));
+}
+
+#[test]
+fn a_refused_registration_gives_up_only_its_symbols_and_asks_again_after_a_minute() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.want(&[5930]);
+    rig.frame(1, REG_OK);
+    rig.want(&[5930, 660]);
+    let out = rig.frame(1, &refusal("REG", 105115));
+    assert!(closes(&out).is_empty());
+    assert!(events(&out).iter().any(|event| matches!(event, EngineEvent::Seats { release, overflow, .. } if *release == [(symbol(660), key_id(1))] && *overflow == [symbol(660)])));
+    assert!(events(&rig.frame(1, &trade_frame("005930", 71_200))).iter().any(|event| matches!(event, EngineEvent::Market { .. })));
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 60_000));
+    rig.now += 60_000;
+    let again = all_registered(&rig.send(Input::Tick), &[1]);
+    assert!(!again.is_empty() && again.iter().all(|(_, _, item)| item.starts_with("000660")), "{again:?}");
+}
+
+#[test]
+fn a_refused_removal_keeps_the_socket_and_goes_on_with_the_next_registration() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.want(&[5930]);
+    rig.frame(1, REG_OK);
+    let mut out = rig.want(&[660]);
+    while market_sends(&out, 1).iter().any(|message| message["trnm"] == "REMOVE") {
+        out = rig.frame(1, &refusal("REMOVE", 305003));
+        assert!(closes(&out).is_empty());
+    }
+    assert!(all_registered(&out, &[1]).iter().any(|(_, _, item)| item.starts_with("000660")));
+}
+
+#[test]
+fn a_refused_vi_feed_keeps_the_socket_and_is_asked_again_after_a_minute() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    assert_eq!(sent(&rig.command(Command::WantVi { wanted: true }), 1).len(), 1);
+    let out = rig.frame(1, &refusal("REG", 105115));
+    assert!(closes(&out).is_empty() && sent(&out, 1).is_empty());
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 60_000));
+    rig.now += 60_000;
+    assert_eq!(sent(&rig.send(Input::Tick), 1).len(), 1);
+}
+
 #[test]
 fn a_market_event_carries_no_secret_word_in_its_json() {
     let mut rig = Rig::new();
@@ -350,7 +412,7 @@ fn registered_types(outputs: &[Output], key: u8) -> Vec<(String, String)> {
 fn an_index_is_registered_as_0j_only_and_its_frame_becomes_an_index_event() {
     let mut rig = Rig::new();
     rig.live(1);
-    let wanted = rig.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)] });
+    let wanted = rig.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new() });
     let first = registered_types(&wanted, 1);
     assert!(first.contains(&("0J".to_owned(), "001".to_owned())));
     assert!(!first.iter().any(|(kind, item)| item == "001" && kind != "0J"));
@@ -396,7 +458,7 @@ fn step_frame_matches_step_ws_frame_for_every_frame_kind() {
     let mut b = Rig::new();
     for r in [&mut a, &mut b] {
         r.live(1);
-        r.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)] });
+        r.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new() });
         r.command(Command::WantVi { wanted: true });
     }
     let frames = [

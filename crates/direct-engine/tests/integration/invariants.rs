@@ -246,7 +246,7 @@ fn rust_repro_6_next_wake_is_never_in_the_past_after_tick() {
     engine.step(now, Input::WsOpened { key: key_id(1) });
     engine.step(now, Input::WsFrame { key: key_id(1), text: LOGIN_OK.to_owned() });
     engine.step(now, Input::WsFrame { key: key_id(1), text: REG_OK.to_owned() });
-    engine.step(now, Input::Command(Command::WantSymbols { symbols: vec![sym("005930")] }));
+    engine.step(now, Input::Command(Command::WantSymbols { symbols: vec![sym("005930")], held: Vec::new() }));
     engine.step(now + 5_000, Input::Http { id: acct_call, result: answer("{}") });
     now += 10_000;
     engine.step(now, Input::Tick);
@@ -259,7 +259,7 @@ fn rust_repro_12_standard_index_name_and_invalid_symbols() {
     let now = 1_000;
     bring_live(&mut engine, now, 1);
 
-    let out = engine.step(now, Input::Command(Command::WantSymbols { symbols: vec![sym("IDX:001"), sym("005930"), sym("BOGUS"), sym("IDX:ABCD"), sym("BOGUS")] }));
+    let out = engine.step(now, Input::Command(Command::WantSymbols { symbols: vec![sym("IDX:001"), sym("005930"), sym("BOGUS"), sym("IDX:ABCD"), sym("BOGUS")], held: Vec::new() }));
     assert!(events(&out).contains(&&EngineEvent::InvalidSymbols { symbols: vec![sym("BOGUS"), sym("IDX:ABCD")] }), "{out:?}");
     assert_eq!(engine.pool().seats_used(&key_id(1)), 2);
     assert_eq!(engine.pool().served_by(&sym("BOGUS")), None);
@@ -426,7 +426,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                         list.push(valid_pool[rng.range(valid_pool.len())].clone());
                     }
                 }
-                Input::Command(Command::WantSymbols { symbols: list })
+                Input::Command(Command::WantSymbols { symbols: list, held: Vec::new() })
             }
             9 => Input::Command(Command::WantVi { wanted: rng.range(2) == 0 }),
             10 => {

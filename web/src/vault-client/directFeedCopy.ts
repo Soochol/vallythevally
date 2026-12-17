@@ -3,6 +3,7 @@ import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { FORBIDDEN_PUBLIC_COPY } from "../lib/publicCopy";
 
 export const SEATS_PER_KEY = 198;
+export const WATCH_SYMBOLS_PER_KEY = 150;
 
 export const OWNER_TITLE = "이 키를 어디서 쓸까요";
 export const OWNER_GENERIC_TEXT = "이 키를 다른 곳에서 쓰고 있습니다";
@@ -131,10 +132,10 @@ export const DIRECT_TEXTS: readonly string[] = [
   IP_LINK_HINT, IP_UNCHECKED_TEXT, SYNC_LINK_HINT, SYNC_SAVED_TEXT, IP_FIGURE_LABEL, IP_COPY_ACTION, IP_COPIED_TEXT, IP_RECHECK_ACTION, IP_PORTAL_TITLE, IP_PORTAL_HINT, IP_RECONNECT_TITLE, IP_RECONNECT_HINT, IP_PASTE_HINT, IP_RECONNECT_AFTER_HINT, ipRegisterLabel("예시", 2), PORTAL_OPEN_ACTION,
   ADD_STEP_ISSUE, ADD_STEP_IP, ADD_STEP_PASTE, KEY_REPLACED_TOAST, KEY_REMOVED_TOAST, ACCOUNT_CONNECTED_TOAST, ipNoticeText, laneSeatsText(SEATS_PER_KEY), laneLimitText(40),
   seatChipText(2), seatOverflowText(2), seatUsageText(3, 2, 1),
-  watchlistCapToast(SEATS_PER_KEY),
-  watchlistOverCapNotice(SEATS_PER_KEY),
-  watchlistAtCapNotice(SEATS_PER_KEY),
-  watchlistPartialAddToast("기본", 2, 3, SEATS_PER_KEY),
+  watchlistCapToast(WATCH_SYMBOLS_PER_KEY),
+  watchlistOverCapNotice(WATCH_SYMBOLS_PER_KEY),
+  watchlistAtCapNotice(WATCH_SYMBOLS_PER_KEY),
+  watchlistPartialAddToast("기본", 2, 3, WATCH_SYMBOLS_PER_KEY),
   ownerText("elsewhere", { place: "app", sinceMs: 1_700_000_000_000 }),
   ownerText("elsewhere", { place: "web" }),
   ownerText("elsewhere", { place: "gateway", sinceMs: 1_700_000_000_000 }),

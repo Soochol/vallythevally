@@ -49,7 +49,7 @@ const ENGINE_SYMBOL = /^[A-Z0-9:]{1,12}$/;
 export const ENGINE_KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
 export type EngineAppCommand =
-  | { readonly type: "want_symbols"; readonly symbols: readonly string[] }
+  | { readonly type: "want_symbols"; readonly symbols: readonly string[]; readonly held?: readonly string[]; readonly windows?: number; readonly hidden?: boolean }
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }
   | { readonly type: "key_in_use_elsewhere"; readonly id: string }
   | { readonly type: "key_owner"; readonly id: string; readonly owned: boolean }
@@ -234,13 +234,17 @@ export function parseSignedResolution(value: unknown): SignedOrderResolution | n
   return typeof value.orderNo === "string" && ORDER_NO.test(value.orderNo) ? { ...signed, idempotencyKey: value.idempotencyKey, orderNo: value.orderNo } : null;
 }
 
+const isSymbolList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length <= ENGINE_MAX_SYMBOLS && value.every((symbol) => typeof symbol === "string" && ENGINE_SYMBOL.test(symbol));
+
 export function parseEngineCommand(value: unknown): EngineAppCommand | null {
   if (typeof value !== "object" || value === null) return null;
-  const { type, symbols, id, disabled, owned } = value as { type?: unknown; symbols?: unknown; id?: unknown; disabled?: unknown; owned?: unknown };
+  const { type, symbols, held, windows, hidden, id, disabled, owned } = value as { type?: unknown; symbols?: unknown; held?: unknown; windows?: unknown; hidden?: unknown; id?: unknown; disabled?: unknown; owned?: unknown };
   if (type === "reconnect") return { type };
   if (type === "want_symbols") {
-    if (!Array.isArray(symbols) || symbols.length > ENGINE_MAX_SYMBOLS) return null;
-    return symbols.every((symbol) => typeof symbol === "string" && ENGINE_SYMBOL.test(symbol)) ? { type, symbols: symbols as string[] } : null;
+    if (!isSymbolList(symbols) || (held !== undefined && !isSymbolList(held)) || (hidden !== undefined && typeof hidden !== "boolean")) return null;
+    if (windows !== undefined && !(Number.isInteger(windows) && (windows as number) >= 0 && (windows as number) <= symbols.length)) return null;
+    return { type, symbols, ...(held === undefined ? {} : { held }), ...(windows === undefined ? {} : { windows: windows as number }), ...(hidden === undefined ? {} : { hidden }) };
   }
   if (typeof id !== "string" || !ENGINE_KEY_ID.test(id)) return null;
   if (type === "set_key_disabled") return typeof disabled === "boolean" ? { type, id, disabled } : null;
