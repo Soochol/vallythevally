@@ -21,7 +21,7 @@ import { useUiStore } from "../../stores/ui";
 import { Menu } from "../menu/Menu";
 import { WatchGroupPickerMenu } from "../watch/WatchGroupPickerMenu";
 import { DashInput, WidthInput } from "./StyleFields";
-import { drawingMenu, emptyAreaMenu, type TickReplayMenuContext } from "./menus";
+import { drawingMenu, framedEmptyAreaMenu, type FramedMenu, type TickReplayMenuContext } from "./menus";
 import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
 import { FavoritesQuickBar } from "./FavoritesQuickBar";
 import { keepDrawingEditor } from "../../chart/drawings/liveEditor";
@@ -72,11 +72,12 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
       pending: daysQuery.isPending,
     };
   }, [available, isMinuteStock, daysQuery.data?.days, daysQuery.isPending]);
-  const menuItems = desktop && surface && cell.popup && !(watchPickerOpen && view)
+  const menu: FramedMenu | null = desktop && surface && cell.popup && !(watchPickerOpen && view)
     ? cell.popup.id === null
-      ? emptyAreaMenu(surface, cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null, tickReplayMenu, () => setWatchPickerOpen(true))
-      : drawingMenu(surface, more, () => setMore((open) => !open))
+      ? framedEmptyAreaMenu(surface, cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null, tickReplayMenu, () => setWatchPickerOpen(true))
+      : { frame: null, items: drawingMenu(surface, more, () => setMore((open) => !open)) }
     : null;
+  const menuItems = menu?.items ?? null;
   const menuEmpty = menuItems !== null && menuItems.length === 0;
   useEffect(() => {
     if (menuEmpty) useDrawingSession.getState().patchCell(cellId, { popup: null });
@@ -111,6 +112,7 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
         label="드로잉 메뉴"
         root={root}
         items={menuItems}
+        frame={menu?.frame ?? undefined}
         className="fixed max-h-[min(600px,85vh)] overflow-y-auto text-s"
         style={{ left: cell.popup.x, top: cell.popup.y, minWidth: 220 }}
         onClose={(restore) => {

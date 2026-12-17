@@ -10,6 +10,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { ClockIcon, MoreIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { scopeKeyOfChart } from "../tick-replay/scope";
 import { useSimilarWindowForCell } from "../similar/linkedSimilar";
@@ -142,7 +143,9 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
               onPointerDown={(event) => event.stopPropagation()}
               onClose={() => setOpen(false)}
             >
-              {tools}
+              <PopoverFrame head={{ title: "차트 도구" }}>
+                <div className="head-tools-row">{tools}</div>
+              </PopoverFrame>
             </Popover>
           ) : !foldExtras && calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
         </>

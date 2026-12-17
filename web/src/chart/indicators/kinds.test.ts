@@ -157,7 +157,7 @@ test("계층별 CVD와 프로그램 수급은 아래 패널의 미세 수급 지
 });
 
 test("이름 끝의 숫자 설정값은 필드 순서의 토큰으로 나누고, 숫자로 끝나지 않는 이름은 그대로 둔다", () => {
-  expect(nameParts({ kind: "ma", method: "sma", period: 20 })).toEqual({ head: "이동평균 단순", tokens: [{ key: "period", text: "20" }] });
+  expect(nameParts({ kind: "ma", method: "sma", period: 20 })).toEqual({ head: "이동평균", tokens: [{ key: "period", text: "20" }] });
   expect(nameParts({ kind: "bollinger", period: 20, k: 2 })).toEqual({ head: "볼린저 밴드", tokens: [{ key: "period", text: "20" }, { key: "k", text: "2" }] });
   expect(nameParts({ kind: "rsi", period: 14, signal: null })).toEqual({ head: "RSI", tokens: [{ key: "period", text: "14" }] });
   expect(nameParts({ kind: "rsi", period: 14, signal: 9 }).tokens.map((token) => token.key)).toEqual(["period", "signal"]);

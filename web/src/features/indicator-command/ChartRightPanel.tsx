@@ -143,7 +143,7 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
       onKeyDown={onPanelKeyDown}
     >
       <header className="crp-head">
-        <div className="crp-tabs" role="tablist" aria-label="차트 우측 패널" onKeyDown={onTabKeyDown}>
+        <div className="ui-seg crp-tabs" data-variant="plain" data-size="sm" role="tablist" aria-label="차트 우측 패널" onKeyDown={onTabKeyDown}>
           {TABS.map((item) => (
             <button
               key={item.id}
@@ -152,11 +152,10 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
               role="tab"
               aria-selected={panel.tab === item.id}
               data-modified={item.id === "settings" && settingsModified ? "true" : undefined}
-              className="crp-tab"
+              className="ui-seg-item crp-tab"
               onClick={() => selectTab(item.id)}
             >
-              <span>{item.label}</span>
-              {item.id === "indicators" && addedCount > 0 && <span className="crp-count tabular-nums">{addedCount}</span>}
+              <span className="tabular-nums">{item.id === "indicators" && addedCount > 0 ? `${item.label} ${addedCount}` : item.label}</span>
               {item.id === "settings" && <span aria-hidden="true" className="crp-mod-dot" />}
             </button>
           ))}

@@ -254,7 +254,7 @@ export const KINDS: Registry = {
     place: "price",
     defaults: { kind: "ma", method: "sma", period: 20 },
     fields: [{ key: "method", label: "계산 방식", type: "method" }, int("period", "기간", "봉")],
-    name: (s) => `이동평균 ${s.method === "sma" ? "단순" : "지수"} ${s.period}`,
+    name: (s) => (s.method === "sma" ? `이동평균 ${s.period}` : `이동평균 지수 ${s.period}`),
     lines: () => ["ma"],
   },
   bollinger: {

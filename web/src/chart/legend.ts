@@ -5,7 +5,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { type Direction, direction, formatChange, formatPercent, formatPrice } from "../lib/format";
 import { PHONE_QUERY } from "../lib/media";
 import type { PaneBounds } from "./indicators/legendRows";
-import { denserTier, legendTier, reserveLegendFields, type LegendField, type LegendProjection, type LegendTier } from "./legendProjection";
+import { denserTier, LEGEND_LEFT, legendTier, reserveLegendFields, type LegendField, type LegendProjection, type LegendTier } from "./legendProjection";
 import { OptionalTrackedValues, TrackedValues, valueShape } from "./legendShapes";
 import type { ChartSettings } from "./settings";
 import { formatBarTime, formatKstClock } from "../lib/time";
@@ -16,7 +16,7 @@ const OHLC_LINE = `relative z-[var(--z-chart-hud)] flex items-center ${ROW_SURFA
 const OHLC = "flex flex-wrap gap-x-3 whitespace-nowrap text-xs text-text-2 phone:gap-x-2";
 const VENUE_AND_OHLC = "flex min-w-0 items-baseline gap-x-2 gap-y-1 [&>:empty]:hidden";
 const OHLC_ALONE = { line: `w-max ${OHLC_LINE}`, group: VENUE_AND_OHLC, values: OHLC };
-const LEGEND_INSET = 20;
+const LEGEND_INSET = LEGEND_LEFT;
 const LEGEND_AXIS_GAP = 2;
 const legendMaxWidth = (leftAxisWidth: number) => `calc(100% - ${leftAxisWidth + AXIS_WIDTH + LEGEND_INSET + LEGEND_AXIS_GAP}px)`;
 const OHLC_ALONE_WITH_CHANGE = { ...OHLC_ALONE, line: `w-fit max-w-full ${OHLC_LINE}` };
@@ -233,7 +233,7 @@ function sameGeometryInputs(first: LegendGeometryInputs, second: LegendGeometryI
  * 휴대폰에서는 머리줄과 가격줄을 휴대폰 머리가 대신하므로 숨긴다(§4).
  */
 export class Legend {
-  readonly root = el("div", "chart-legend pointer-events-none absolute left-5 top-4 flex flex-col gap-1");
+  readonly root = el("div", "chart-legend pointer-events-none absolute left-3 top-4 flex flex-col gap-1");
   readonly body = el("div", "relative z-[calc(var(--z-chart-extreme)+1)] flex min-w-0 flex-col gap-1");
   private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-m font-semibold");
   private readonly nameFallback = el("span", "pointer-events-none truncate");
@@ -345,7 +345,7 @@ export class Legend {
 
   setLeftAxisWidth(width: number): void {
     this.leftAxisWidth = width;
-    const nextLeft = width > 0 ? `${width + 16}px` : "";
+    const nextLeft = width > 0 ? `${width + LEGEND_LEFT}px` : "";
     const nextMaxWidth = legendMaxWidth(width);
     if (this.root.style.left !== nextLeft) this.root.style.left = nextLeft;
     if (this.root.style.maxWidth !== nextMaxWidth) this.root.style.maxWidth = nextMaxWidth;
@@ -361,7 +361,7 @@ export class Legend {
   }
 
   private applyTopRowBudget(): void {
-    const legendLeft = this.leftAxisWidth > 0 ? this.leftAxisWidth + 16 : 20;
+    const legendLeft = this.leftAxisWidth > 0 ? this.leftAxisWidth + LEGEND_LEFT : LEGEND_LEFT;
     const budget = this.topRowMaxRight === null ? "" : `${Math.max(48, this.topRowMaxRight - legendLeft)}px`;
     if (this.head.style.maxWidth !== budget) this.head.style.maxWidth = budget;
   }
@@ -709,13 +709,8 @@ export class Legend {
     root.style.visibility = "hidden";
     root.style.pointerEvents = "none";
     const head = this.head.cloneNode(false) as HTMLElement;
-    const editingSymbol = this.symbolAnchor.querySelector("[data-inline-symbol-editing]") !== null;
     for (const child of this.head.children) {
       if (child === this.price.row) continue;
-      if (child === this.name && editingSymbol) {
-        head.append(el("span", this.name.className, this.lastHeadName));
-        continue;
-      }
       head.append(child.cloneNode(true));
     }
     const body = el("div", this.body.className);

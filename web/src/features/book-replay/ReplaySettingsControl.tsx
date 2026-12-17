@@ -7,6 +7,7 @@ import {
   TICK_REPLAY_RATES,
   WORKSPACE_TIME_SPEEDS,
 } from "../../replay/replayEngine";
+import { PopGroup, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import {
@@ -105,101 +106,90 @@ export function ReplaySettingsControl({ replayKey, open = true }: ReplaySettings
           anchor={triggerRef}
           follow
           placement="bottom"
+          solid
           role="dialog"
           aria-label="재생 설정"
           data-testid="tick-replay-settings-popover"
-          className="topbar-popover replay-settings-popover"
+          className="replay-settings-popover"
           onKeyDown={onPopoverKeyDown}
           onClose={() => setSettingsOpen(false)}
         >
-          <div className="replay-pop-sec">
-            <div className="replay-pop-head">
-              <span>재생 방식</span>
-              <kbd>M</kbd>
-            </div>
-            <div ref={modeSwitchRef} data-testid="tick-replay-mode-switch">
-              <Segmented
-                label="재생 방식"
-                options={PLAYBACK_KIND_OPTIONS}
-                value={prefs.kind}
-                onChange={(kind) => useReplayStore.getState().setPlaybackKind(replayKey, kind)}
-                size="sm"
-                variant="boxed"
-                className="replay-pop-seg"
-              />
-            </div>
-          </div>
-
-          <div className="replay-pop-sec">
-            <div className="replay-pop-head">
-              <span>{prefs.kind === "time" ? "시간 배속" : "초당 틱 속도"}</span>
-              <span>칩 위 휠</span>
-            </div>
-            <div className="replay-pop-grid">
-              {prefs.kind === "time"
-                ? WORKSPACE_TIME_SPEEDS.map((speed) => (
-                  <Chip
-                    key={speed}
-                    size="xs"
-                    pressed={prefs.timeSpeed === speed}
-                    className="replay-pop-speed-chip"
-                    onPressedChange={() => useReplayStore.getState().setTimeSpeed(replayKey, speed)}
-                  >
-                    {`${speed}x`}
-                  </Chip>
-                ))
-                : TICK_REPLAY_RATES.map((rate) => (
-                  <Chip
-                    key={rate}
-                    size="xs"
-                    pressed={prefs.tickRateHz === rate}
-                    className="replay-pop-speed-chip"
-                    onPressedChange={() => useReplayStore.getState().setTickRate(replayKey, rate)}
-                  >
-                    {`${rate}틱/s`}
-                  </Chip>
-                ))}
-            </div>
-          </div>
-
-          {prefs.kind === "time" ? (
-            <div className="replay-pop-sec">
-              <div className="replay-pop-head">
-                <span>시간 옵션</span>
+          <PopoverFrame
+            head={{ title: "재생 설정" }}
+            footer={(
+              <div className="replay-pop-keys">
+                <span><kbd>Esc</kbd> 팝오버 닫기</span>
+                <span className="replay-pop-keys-note">닫은 뒤 Space 재생 · ↑↓ 배속 · ←→ 틱</span>
               </div>
-              <Chip
-                pressed={prefs.skipIdleMs !== null}
-                data-testid="tick-replay-skip-idle"
-                className="replay-pop-toggle"
-                onPressedChange={() => useReplayStore.getState().toggleSkipIdle(replayKey)}
-              >
-                <span>빈 구간 건너뛰기 (2초+)</span>
-                <span>{prefs.skipIdleMs !== null ? "켬" : "끔"}</span>
-              </Chip>
-            </div>
-          ) : (
-            <div className="replay-pop-sec">
-              <div className="replay-pop-head">
-                <span>틱 이벤트 필터</span>
-              </div>
-              <div data-testid="tick-replay-filter">
+            )}
+          >
+            <PopGroup label={<span className="replay-pop-label"><span>재생 방식</span><kbd>M</kbd></span>}>
+              <div ref={modeSwitchRef} data-testid="tick-replay-mode-switch">
                 <Segmented
-                  label="틱 필터"
-                  options={TICK_FILTER_OPTIONS}
-                  value={prefs.tickFilter}
-                  onChange={(filter) => useReplayStore.getState().setTickFilter(replayKey, filter)}
+                  label="재생 방식"
+                  options={PLAYBACK_KIND_OPTIONS}
+                  value={prefs.kind}
+                  onChange={(kind) => useReplayStore.getState().setPlaybackKind(replayKey, kind)}
                   size="sm"
-                  variant="boxed"
+                  variant="plain"
                   className="replay-pop-seg"
                 />
               </div>
-            </div>
-          )}
+            </PopGroup>
 
-          <div className="replay-pop-keys">
-            <span><kbd>Esc</kbd> 팝오버 닫기</span>
-            <span className="replay-pop-keys-note">닫은 뒤 Space 재생 · ↑↓ 배속 · ←→ 틱</span>
-          </div>
+            <PopGroup label={<span className="replay-pop-label"><span>{prefs.kind === "time" ? "시간 배속" : "초당 틱 속도"}</span><span>칩 위 휠</span></span>}>
+              <div className="replay-pop-grid">
+                {prefs.kind === "time"
+                  ? WORKSPACE_TIME_SPEEDS.map((speed) => (
+                    <Chip
+                      key={speed}
+                      size="xs"
+                      pressed={prefs.timeSpeed === speed}
+                      className="replay-pop-speed-chip"
+                      onPressedChange={() => useReplayStore.getState().setTimeSpeed(replayKey, speed)}
+                    >
+                      {`${speed}x`}
+                    </Chip>
+                  ))
+                  : TICK_REPLAY_RATES.map((rate) => (
+                    <Chip
+                      key={rate}
+                      size="xs"
+                      pressed={prefs.tickRateHz === rate}
+                      className="replay-pop-speed-chip"
+                      onPressedChange={() => useReplayStore.getState().setTickRate(replayKey, rate)}
+                    >
+                      {`${rate}틱/s`}
+                    </Chip>
+                  ))}
+              </div>
+            </PopGroup>
+
+            {prefs.kind === "time" ? (
+              <PopGroup label="시간 옵션">
+                <PopSwitchRow
+                  label="빈 구간 건너뛰기 (2초+)"
+                  checked={prefs.skipIdleMs !== null}
+                  testId="tick-replay-skip-idle"
+                  onChange={() => useReplayStore.getState().toggleSkipIdle(replayKey)}
+                />
+              </PopGroup>
+            ) : (
+              <PopGroup label="틱 이벤트 필터">
+                <div data-testid="tick-replay-filter">
+                  <Segmented
+                    label="틱 필터"
+                    options={TICK_FILTER_OPTIONS}
+                    value={prefs.tickFilter}
+                    onChange={(filter) => useReplayStore.getState().setTickFilter(replayKey, filter)}
+                    size="sm"
+                    variant="plain"
+                    className="replay-pop-seg"
+                  />
+                </div>
+              </PopGroup>
+            )}
+          </PopoverFrame>
         </Popover>
       )}
     </>

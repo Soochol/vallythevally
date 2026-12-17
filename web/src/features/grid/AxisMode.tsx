@@ -6,6 +6,8 @@ import { AXIS_LOCKED } from "../indicator-dialog/compareForm";
 import { Select, type SelectOption } from "../menu/Select";
 import type { WindowId } from "../../layout/kinds";
 
+const AXIS_FRAME = { title: "가격축" } as const;
+
 type ScaleShortcut = Extract<HotkeyAction["kind"], "toggleLog">;
 
 const OPTIONS: readonly (SelectOption<PriceScale> & { action?: ScaleShortcut })[] = [
@@ -20,6 +22,6 @@ export function AxisMode({ cellId, corner }: { cellId: WindowId; corner: { width
   const locked = settings.compare.length > 0;
   const options = OPTIONS.map((option) => option.action ? { ...option, shortcut: shortcutOf(keys, option.action) } : option);
   return <div data-chart-control className="absolute bottom-0 right-0 z-[6] flex items-center justify-center phone:hidden" style={{ width: corner.width, height: corner.height }}>
-    <Select label="가격축 방식" value={shownScale(settings)} options={options} placement="top" disabled={locked} title={locked ? AXIS_LOCKED : undefined} className="h-6 rounded-s px-1.5 text-xs text-text-2 hover:bg-hover disabled:text-[var(--text-off)] disabled:hover:bg-transparent" onChange={(scale) => useLayoutStore.getState().setScale(cellId, scale)} />
+    <Select label="가격축 방식" value={shownScale(settings)} options={options} placement="top" frame={AXIS_FRAME} disabled={locked} title={locked ? AXIS_LOCKED : undefined} className="h-6 rounded-s px-1.5 text-xs text-text-2 hover:bg-hover disabled:text-[var(--text-off)] disabled:hover:bg-transparent" onChange={(scale) => useLayoutStore.getState().setScale(cellId, scale)} />
   </div>;
 }

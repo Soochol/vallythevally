@@ -41,3 +41,20 @@ test("기본값 복원은 사용자 기본값이 있으면 그것으로 돌린�
   expect(chartSettings()).toMatchObject({ style: "line", showExtremes: false, compare: ["000660"] });
   expect(reset().disabled).toBe(true);
 });
+
+test("차트 설정 팝오버는 공용 틀의 '차트 설정' 머리와 닫기 단추와 아래 줄 단추를 쓴다", () => {
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, chartPeriodTemplates: {} }, {});
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  let closed = 0;
+  const { container } = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}>
+      <ChartSettingsSections cellId={CELL} onClose={() => { closed += 1; }} />
+    </QueryClientProvider>,
+  );
+  const frame = container.querySelector(".pop-frame")!;
+  expect(frame.querySelector(".pop-frame-head .pop-frame-title")?.textContent).toBe("차트 설정");
+  expect(frame.querySelector(".pop-frame-foot")?.contains(reset())).toBe(true);
+  expect(frame.querySelector("h2")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+  expect(closed).toBe(1);
+});

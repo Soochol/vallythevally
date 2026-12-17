@@ -126,7 +126,7 @@ function PanelPlace({ cellId, config, onClose }: { cellId: WindowId; config: Ind
     </button>
     {open && <div className="ip-place-body">
       {slot !== null && <Row label="Y축">
-        <Segmented label="Y축" mode="pressed" variant="boxed" options={AXIS_OPTIONS} value={slot} onChange={(axis) => store.setIndicatorAxis(cellId, config.id, axis)} />
+        <Segmented label="Y축" mode="pressed" variant="plain" options={AXIS_OPTIONS} value={slot} onChange={(axis) => store.setIndicatorAxis(cellId, config.id, axis)} />
       </Row>}
       <Row label="패널">
         <span role="group" aria-label="패널 순서와 접기" className="ip-chips">

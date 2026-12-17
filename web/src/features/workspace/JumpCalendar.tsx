@@ -5,6 +5,8 @@ import { kstDateOf } from "../../chart/barJump";
 import { calendarMonthGrid, canStepNextMonth, parseKstDate, shiftCalendarMonth } from "../../chart/jumpDate";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
+import { TextButton } from "../ui/WindowRows";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
@@ -42,62 +44,66 @@ export function JumpCalendar({
       className="chart-jump-cal"
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="chart-jump-cal-head">
-        <button
-          type="button"
-          className="chart-jump-cal-nav"
-          aria-label="이전 달"
-          onClick={() => setCursor((current) => shiftCalendarMonth(current.year, current.month, -1))}
-        >
-          <ChevronLeftIcon size={12} />
-        </button>
-        <span className="chart-jump-cal-title">{`${cursor.year}년 ${cursor.month}월`}</span>
-        <button
-          type="button"
-          className="chart-jump-cal-nav"
-          aria-label="다음 달"
-          disabled={!canNext}
-          onClick={() => setCursor((current) => shiftCalendarMonth(current.year, current.month, 1))}
-        >
-          <ChevronRightIcon size={12} />
-        </button>
-      </div>
-      <div className="chart-jump-cal-grid">
-        {WEEKDAYS.map((weekday) => (
-          <span key={weekday} className="chart-jump-cal-dow">{weekday}</span>
-        ))}
-        {grid.cells.map((cell, index) => (
-          cell === null ? (
-            <span key={`empty-${index}`} aria-hidden="true" />
-          ) : (
-            <button
-              key={cell.date}
-              type="button"
-              className="chart-jump-cal-day"
-              disabled={cell.disabled}
-              data-date={cell.date}
-              data-selected={cell.isSelected ? "" : undefined}
-              data-today={cell.isToday ? "" : undefined}
-              aria-pressed={cell.isSelected || undefined}
-              title={cell.reason === "weekend" ? "주말" : cell.reason === "future" ? "미래" : cell.isToday ? "오늘 (실시간)" : cell.date}
-              onClick={() => onSelect(cell.date)}
-            >
-              {cell.day}
-            </button>
-          )
-        ))}
-      </div>
-      <div className="chart-jump-cal-foot">
-        <span className="chart-jump-cal-note">주말·미래 선택 불가</span>
-        <button
-          type="button"
-          className="chart-jump-cal-today"
-          data-jump-cal-today=""
-          onClick={() => onSelect(today)}
-        >
-          오늘(실시간)
-        </button>
-      </div>
+      <PopoverFrame
+        head={{
+          title: `${cursor.year}년 ${cursor.month}월`,
+          aside: (
+            <span className="chart-jump-cal-nav-group">
+              <button
+                type="button"
+                className="chart-jump-cal-nav"
+                aria-label="이전 달"
+                onClick={() => setCursor((current) => shiftCalendarMonth(current.year, current.month, -1))}
+              >
+                <ChevronLeftIcon size={12} />
+              </button>
+              <button
+                type="button"
+                className="chart-jump-cal-nav"
+                aria-label="다음 달"
+                disabled={!canNext}
+                onClick={() => setCursor((current) => shiftCalendarMonth(current.year, current.month, 1))}
+              >
+                <ChevronRightIcon size={12} />
+              </button>
+            </span>
+          ),
+        }}
+        footer={(
+          <>
+            <span className="chart-jump-cal-note">주말·미래 선택 불가</span>
+            <TextButton data-jump-cal-today="" onClick={() => onSelect(today)}>
+              오늘(실시간)
+            </TextButton>
+          </>
+        )}
+      >
+        <div className="chart-jump-cal-grid">
+          {WEEKDAYS.map((weekday) => (
+            <span key={weekday} className="chart-jump-cal-dow">{weekday}</span>
+          ))}
+          {grid.cells.map((cell, index) => (
+            cell === null ? (
+              <span key={`empty-${index}`} aria-hidden="true" />
+            ) : (
+              <button
+                key={cell.date}
+                type="button"
+                className="chart-jump-cal-day"
+                disabled={cell.disabled}
+                data-date={cell.date}
+                data-selected={cell.isSelected ? "" : undefined}
+                data-today={cell.isToday ? "" : undefined}
+                aria-pressed={cell.isSelected || undefined}
+                title={cell.reason === "weekend" ? "주말" : cell.reason === "future" ? "미래" : cell.isToday ? "오늘 (실시간)" : cell.date}
+                onClick={() => onSelect(cell.date)}
+              >
+                {cell.day}
+              </button>
+            )
+          ))}
+        </div>
+      </PopoverFrame>
     </Popover>
   );
 }

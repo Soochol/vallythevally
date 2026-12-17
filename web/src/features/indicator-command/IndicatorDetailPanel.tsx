@@ -5,6 +5,7 @@ import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { type ChartRightPanelDetail, useSelectionStore } from "../../stores/selection";
 import { ChevronLeftIcon } from "../../ui/icons";
+import { TextButton } from "../ui/WindowRows";
 import { IndicatorEditorActions, IndicatorEditorBody, useIndicatorEditor } from "../indicator-dialog/IndicatorEditor";
 import { MaLinesEditor } from "../indicator-dialog/MaLinesEditor";
 import { addDefaultIndicator } from "./maActions";
@@ -173,16 +174,9 @@ function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onBack,
           {sameKind.length > 1 && sameKind.map((item) => {
             const suffix = specName(item.spec).replace(kindInfo.label, "").trim() || kindInfo.label;
             return (
-              <button
-                key={item.id}
-                type="button"
-                className="ui-chip"
-                data-size="xs"
-                aria-pressed={item.id === initial.id}
-                onClick={() => selectInstance(item.id)}
-              >
+              <TextButton key={item.id} pressed={item.id === initial.id} onClick={() => selectInstance(item.id)}>
                 {suffix}
-              </button>
+              </TextButton>
             );
           })}
           {kindInfo.fields.length > 0 && (

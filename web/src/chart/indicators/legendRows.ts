@@ -5,7 +5,7 @@ import { iconMarkup, type MarkupIcon } from "../../ui/icons";
 import { axisSlotLabel, type ResolvedAxisSlot } from "./scales";
 import { type FinancialReport, indicatorErrorText, type IndicatorRow, type PriceLegendValues } from "./layer";
 import type { FinancialDetailRow } from "../financials";
-import { indicatorRowsFoldable, indicatorRowsFolded, type LegendField, type LegendProjection, type LegendTier } from "../legendProjection";
+import { indicatorRowsFoldable, indicatorRowsFolded, LEGEND_LEFT, type LegendField, type LegendProjection, type LegendTier } from "../legendProjection";
 import { sameSlotSignature, type SlotSignature, slotSignature } from "../legendShapes";
 import { indicatorsPinnedOpen, onIndicatorsPinnedChange, setIndicatorsPinnedOpen } from "../legendFold";
 import type { PriceReorderPlace } from "../settings";
@@ -25,8 +25,8 @@ const ROW =
   "group pointer-events-auto flex w-max max-w-full items-center gap-1 overflow-x-clip whitespace-nowrap rounded-s pr-1 text-xs " +
   "bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const BTN = "grid size-[18px] place-items-center rounded-s text-xs text-text-2 hover:bg-raised hover:text-text";
-const FOLD_BUTTON = "pointer-events-auto flex min-h-6 w-max items-center gap-1 rounded-s px-2 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
-const ROWS_BOX = "flex flex-col gap-0.5";
+const FOLD_BUTTON = "pointer-events-auto flex min-h-[var(--win-legend-row-h)] w-max items-center gap-1 rounded-s pl-0 pr-2 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
+const ROWS_BOX = "flex flex-col";
 const TOKEN = "indicator-token";
 
 interface ValueSpan {
@@ -130,13 +130,20 @@ export interface PanelLegendExtent { readonly bottom: number; readonly paneHeigh
 
 type RowKey = "panel" | "price";
 
+function foldLabel(count: number, expanded: boolean): string {
+  return `지표 ${count}개 ${expanded ? "접기" : "펼치기"}`;
+}
+
 function foldButton(): HTMLButtonElement {
   const button = el("button", FOLD_BUTTON);
   button.type = "button";
   button.dataset.chartControl = "";
   button.dataset.indicatorFold = "";
-  button.append(el("span", ""), el("span", "", "▾"));
-  button.lastElementChild?.setAttribute("aria-hidden", "true");
+  const caret = el("span", "");
+  caret.innerHTML = iconMarkup("chevron", 12);
+  caret.dataset.foldCaret = "down";
+  caret.setAttribute("aria-hidden", "true");
+  button.append(el("span", ""), caret);
   return button;
 }
 
@@ -273,10 +280,11 @@ export class IndicatorLegend {
         ? `지표 ${count}개 (숨김 ${hiddenCount}개) · 눌러서 ${expanded ? "접기" : "펼치기"}`
         : "";
     const label = this.fold.firstElementChild;
-    if (label && label.textContent !== `지표 ${count}`) label.textContent = `지표 ${count}`;
+    const nextLabel = foldLabel(count, expanded);
+    if (label && label.textContent !== nextLabel) label.textContent = nextLabel;
     const caret = this.fold.lastElementChild;
-    const nextCaret = expanded ? "▴" : "▾";
-    if (caret && caret.textContent !== nextCaret) caret.textContent = nextCaret;
+    const nextCaret = expanded ? "up" : "down";
+    if (caret instanceof HTMLElement && caret.dataset.foldCaret !== nextCaret) caret.dataset.foldCaret = nextCaret;
   }
 
   openPanelExtents(): ReadonlyMap<string, PanelLegendExtent> {
@@ -332,7 +340,7 @@ export class IndicatorLegend {
     const seen = new Set<string>();
     const panelGroups = new Map<number, { elements: RowEls; panelId: string | undefined; paneTop: number; paneHeight: number; layoutKey: string; slotIndex: number; collapsed: boolean }[]>();
     const dirtyPanels = new Set<number>();
-    const baseLeft = leftAxisWidth > 0 ? leftAxisWidth + 8 : 8;
+    const baseLeft = leftAxisWidth > 0 ? leftAxisWidth + LEGEND_LEFT : LEGEND_LEFT;
     for (const row of rows) {
       seen.add(row.id);
       const r = this.rows.get(row.id) ?? this.build(row.id);
@@ -490,8 +498,8 @@ export class IndicatorLegend {
     root.append(rowsBox);
     if (foldable) {
       const fold = foldButton();
-      fold.firstElementChild!.textContent = `지표 ${count}`;
-      if (fold.lastElementChild) fold.lastElementChild.textContent = folded ? "▾" : "▴";
+      fold.firstElementChild!.textContent = foldLabel(count, !folded);
+      if (fold.lastElementChild instanceof HTMLElement) fold.lastElementChild.dataset.foldCaret = folded ? "down" : "up";
       root.append(fold);
     }
     return { root, fields };
@@ -514,7 +522,7 @@ export class IndicatorLegend {
     if (r.key === key) return;
     r.key = key;
     const panel = key === "panel";
-    r.root.className = panel ? `${ROW} absolute left-2 z-[calc(var(--z-chart-extreme)+1)]` : ROW;
+    r.root.className = panel ? `${ROW} absolute left-3 z-[calc(var(--z-chart-extreme)+1)]` : `${ROW} relative min-h-[var(--win-legend-row-h)]`;
     if (!panel) {
       r.root.style.removeProperty("top");
       r.root.style.removeProperty("left");
@@ -536,14 +544,14 @@ export class IndicatorLegend {
   private build(id: string, interactive = true): RowEls {
     const root = el("div", ROW);
     root.dataset.indicatorRow = id;
-    const grip = el("span", "indicator-grip grid size-3.5 flex-none place-items-center text-text-3");
+    const grip = el("span", "indicator-grip absolute left-0 top-1/2 grid size-3.5 -translate-y-1/2 place-items-center text-text-3");
     grip.innerHTML = iconMarkup("grip", 12);
     grip.dataset.indicatorGrip = "";
     grip.dataset.chartHoverSpace = "";
     grip.dataset.chartControl = "";
     grip.title = "끌어서 패널 합치기 · 분리";
     grip.hidden = true;
-    const swatch = el("span", "h-0.5 w-2.5 flex-none rounded-full");
+    const swatch = el("span", "indicator-swatch h-0.5 w-2.5 flex-none rounded-full");
     const name = el("button", "h-[18px] min-w-0 truncate leading-[18px] text-text-2 hover:text-text");
     name.type = "button";
     name.dataset.chartControl = "";

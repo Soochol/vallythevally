@@ -259,23 +259,23 @@ test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWid
   legend.show({ bar: bar({}), prev: null, isCurrent: false, isIndex: false, period: "D", stalledAt: null });
 
   legend.setTopRowMaxRight(320.8);
-  expect(head.style.maxWidth).toBe("300px");
+  expect(head.style.maxWidth).toBe("308px");
 
   legend.setLeftAxisWidth(60);
-  expect(head.style.maxWidth).toBe("244px");
+  expect(head.style.maxWidth).toBe("248px");
 
   legend.setDisplay({ showLegend: false, showOhlcChange: false });
   expect(head.hidden).toBe(false);
   expect(sub.hidden).toBe(true);
   expect(priceRow.hidden).toBe(true);
   expect((legend.body as unknown as FakeEl).hidden).toBe(true);
-  expect(head.style.maxWidth).toBe("244px");
+  expect(head.style.maxWidth).toBe("248px");
 
   legend.setDisplay({ showLegend: true, showOhlcChange: false });
   expect(sub.hidden).toBe(false);
   expect(priceRow.hidden).toBe(false);
   expect((legend.body as unknown as FakeEl).hidden).toBe(false);
-  expect(head.style.maxWidth).toBe("244px");
+  expect(head.style.maxWidth).toBe("248px");
 
   legend.setTopRowMaxRight(40);
   expect(head.style.maxWidth).toBe("48px");
@@ -355,17 +355,9 @@ test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 
   expect(legend.symbolAnchor.dataset.chartControl).toBe("");
 
   legend.setHead({ name: "삼성전자", sub: "005930" });
-  const editWrap = new RectFakeEl("span", 140);
-  editWrap.dataset.inlineSymbolEditing = "";
-  editWrap.append(new RectFakeEl("input", 140));
-  (legend.symbolAnchor as unknown as RectFakeEl).append(editWrap);
-
   legend.setDisplay({ showLegend: false, showOhlcChange: false });
   const projection = (legend as unknown as { projection(): { root: RectFakeEl } }).projection();
   expect(projection.root.toggled.has("data-bare")).toBe(true);
-  expect(projection.root.querySelector("[data-inline-symbol-editing]")).toBeNull();
-  expect(projection.root.querySelectorAll().some((node) => node.tagName === "input")).toBe(false);
-  expect(projection.root.textContent).toContain("삼성전자");
   legend.dispose();
 });
 

@@ -7,9 +7,10 @@ import { useMarketSource } from "../../stores/kiwoomLink";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys, useUiStore } from "../../stores/ui";
-import { CheckIcon, ChevronIcon } from "../../ui/icons";
+import { ChevronIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { menuIndex } from "../../ui/position";
+import { PopGroup, PopItem, PopoverFrame } from "../overlay/PopoverFrame";
 import { marketFeatureOn } from "../status/marketFeed";
 import type { PeriodDisplay } from "./chartHeadLayout";
 
@@ -121,23 +122,22 @@ function MinuteMenu({ cellId, value, onChange }: { cellId: WindowId; value: Peri
             }
           }}
         >
-          {!offered && <p role="note" className="ui-menu-heading">{NO_MINUTE_BARS_NOTE}</p>}
-          {MINUTE_PERIODS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="menuitemradio"
-              data-option-value={p}
-              aria-checked={value === p}
-              aria-disabled={offered ? undefined : true}
-              aria-keyshortcuts={shortcutOf(keys, periodActionId(p))}
-              onClick={() => choose(p)}
-            >
-              <CheckIcon />
-              <span>{PERIOD_LABEL[p]}</span>
-              {shortcutOf(keys, periodActionId(p)) && <kbd aria-hidden="true">{shortcutOf(keys, periodActionId(p))}</kbd>}
-            </button>
-          ))}
+          <PopoverFrame head={{ title: "분봉" }}>
+            {!offered && <p role="note" className="period-menu-note">{NO_MINUTE_BARS_NOTE}</p>}
+            {MINUTE_PERIODS.map((p) => (
+              <PopItem
+                key={p}
+                data-option-value={p}
+                selected={value === p}
+                aria-disabled={offered ? undefined : true}
+                aria-keyshortcuts={shortcutOf(keys, periodActionId(p))}
+                meta={shortcutOf(keys, periodActionId(p)) ? <kbd aria-hidden="true">{shortcutOf(keys, periodActionId(p))}</kbd> : undefined}
+                onClick={() => choose(p)}
+              >
+                {PERIOD_LABEL[p]}
+              </PopItem>
+            ))}
+          </PopoverFrame>
         </Popover>
       )}
     </>
@@ -183,42 +183,42 @@ function CompactPeriodMenu({ cellId, value, onChange }: { cellId: WindowId; valu
             }
           }}
         >
-          {!offered && <p role="note" className="ui-menu-heading">{NO_MINUTE_BARS_NOTE}</p>}
-          <div className="period-all-row">
-            <span className="period-all-label">분</span>
-            {MINUTE_PERIODS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                role="menuitemradio"
-                className="period-all-item"
-                data-option-value={p}
-                aria-checked={value === p}
-                aria-disabled={offered ? undefined : true}
-                aria-keyshortcuts={shortcutOf(keys, periodActionId(p))}
-                onClick={() => choose(p)}
-              >
-                {PERIOD_LABEL[p]}
-              </button>
-            ))}
-          </div>
-          <div className="period-all-row">
-            <span className="period-all-label">일~연</span>
-            {CALENDAR_PERIODS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                role="menuitemradio"
-                className="period-all-item"
-                data-option-value={p}
-                aria-checked={value === p}
-                aria-keyshortcuts={shortcutOf(keys, periodActionId(p))}
-                onClick={() => choose(p)}
-              >
-                {PERIOD_LABEL[p]}
-              </button>
-            ))}
-          </div>
+          <PopoverFrame head={{ title: "봉 주기" }}>
+            {!offered && <p role="note" className="period-menu-note">{NO_MINUTE_BARS_NOTE}</p>}
+            <PopGroup label="분">
+              <div className="period-all-row">
+                {MINUTE_PERIODS.map((p) => (
+                  <PopItem
+                    key={p}
+                    className="period-all-item"
+                    data-option-value={p}
+                    selected={value === p}
+                    aria-disabled={offered ? undefined : true}
+                    aria-keyshortcuts={shortcutOf(keys, periodActionId(p))}
+                    onClick={() => choose(p)}
+                  >
+                    {PERIOD_LABEL[p]}
+                  </PopItem>
+                ))}
+              </div>
+            </PopGroup>
+            <PopGroup label="일~연">
+              <div className="period-all-row">
+                {CALENDAR_PERIODS.map((p) => (
+                  <PopItem
+                    key={p}
+                    className="period-all-item"
+                    data-option-value={p}
+                    selected={value === p}
+                    aria-keyshortcuts={shortcutOf(keys, periodActionId(p))}
+                    onClick={() => choose(p)}
+                  >
+                    {PERIOD_LABEL[p]}
+                  </PopItem>
+                ))}
+              </div>
+            </PopGroup>
+          </PopoverFrame>
         </Popover>
       )}
     </>

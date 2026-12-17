@@ -111,6 +111,8 @@ function actionLabels(items: readonly MenuItem[]): string[] {
   return items.filter((item): item is Extract<MenuItem, { kind: "action" }> => item.kind === "action").map((item) => item.label);
 }
 
+const IMAGE_LABELS = ["차트 이미지 복사", "차트 이미지 내려받기"];
+
 function headingLabels(items: readonly MenuItem[]): string[] {
   return items.filter((item): item is Extract<MenuItem, { kind: "heading" }> => item.kind === "heading").map((item) => item.label);
 }
@@ -154,10 +156,10 @@ describe("emptyAreaMenu past-view item", () => {
     expect(actionLabel(items[1])).toBe("이 가격에 수평선");
     expect(actionLabel(items[2])).toBe("관심종목에 넣기");
     expect(items[3]?.kind).toBe("separator");
-    expect(items[4]).toEqual({ kind: "heading", label: "시점 · 복기" });
-    expect(actionLabel(items[5])).toBe("이 날로 과거 보기 · 2026-11-05");
-    expect(items[6]?.kind).toBe("separator");
-    expect(items[7]).toEqual({ kind: "heading", label: "이미지" });
+    expect(actionLabel(items[4])).toBe("이 날로 과거 보기 · 2026-11-05");
+    expect(items[5]?.kind).toBe("separator");
+    expect(IMAGE_LABELS).toContain(actionLabel(items[6]));
+    expect(headingLabels(items)).toHaveLength(1);
 
     const pastItem = findPastViewItem(items);
     expect(pastItem).toBeDefined();
@@ -193,14 +195,14 @@ describe("emptyAreaMenu past-view item", () => {
     expect(actionLabel(items[1])).toBe("이 가격에 수평선");
     expect(actionLabel(items[2])).toBe("관심종목에 넣기");
     expect(items[3]?.kind).toBe("separator");
-    expect(items[4]).toEqual({ kind: "heading", label: "시점 · 복기" });
-    expect(actionLabel(items[5])).toBe("이 날로 과거 보기 · 2026-11-06");
-    expect(actionLabel(items[6])).toBe("이 시각부터 틱 복기");
-    expect(items[6]?.kind === "action" ? items[6].hint : undefined).toBe("14:30");
-    expect(actionLabel(items[7])).toBe("이 날 처음부터 틱 복기");
-    expect(items[7]?.kind === "action" ? items[7].hint : undefined).toBe("11-06");
-    expect(items[8]?.kind).toBe("separator");
-    expect(items[9]).toEqual({ kind: "heading", label: "이미지" });
+    expect(actionLabel(items[4])).toBe("이 날로 과거 보기 · 2026-11-06");
+    expect(actionLabel(items[5])).toBe("이 시각부터 틱 복기");
+    expect(items[5]?.kind === "action" ? items[5].hint : undefined).toBe("14:30");
+    expect(actionLabel(items[6])).toBe("이 날 처음부터 틱 복기");
+    expect(items[6]?.kind === "action" ? items[6].hint : undefined).toBe("11-06");
+    expect(items[7]?.kind).toBe("separator");
+    expect(IMAGE_LABELS).toContain(actionLabel(items[8]));
+    expect(headingLabels(items)).toHaveLength(1);
   });
 
   test.each<Period>(["W", "M", "Q", "Y"])("%s 주기에서는 항목을 표시하지 않는다", (period) => {
@@ -217,7 +219,8 @@ describe("emptyAreaMenu past-view item", () => {
     expect(actionLabel(items[1])).toBe("이 가격에 수평선");
     expect(actionLabel(items[2])).toBe("관심종목에 넣기");
     expect(items[3]?.kind).toBe("separator");
-    expect(items[4]).toEqual({ kind: "heading", label: "이미지" });
+    expect(IMAGE_LABELS).toContain(actionLabel(items[4]));
+    expect(headingLabels(items)).toHaveLength(1);
   });
 
   test("일봉 오늘 봉 우클릭 시 항목을 비활성화하고 사유를 표시한다", () => {

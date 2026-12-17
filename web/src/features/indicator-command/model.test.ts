@@ -18,7 +18,7 @@ test("이름만 적으면 그 종류의 스위치 줄만 남는다", () => {
 test("숫자까지 적으면 그 설정값으로 더하는 후보 줄이 된다", () => {
   const rows = addRows(NONE, "이평 60");
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({ kind: "candidate", candidate: { kind: "ma", label: "이동평균 단순 60" } });
+  expect(rows[0]).toMatchObject({ kind: "candidate", candidate: { kind: "ma", label: "이동평균 60" } });
 });
 
 test("설정값이 없는 종류는 숫자를 적어도 스위치 줄로 남는다", () => {
