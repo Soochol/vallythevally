@@ -8,7 +8,7 @@ import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
-import { listById, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { resolveList, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
@@ -44,7 +44,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const { active, liveActive, scrollRef, symbol, onOpenStock, onOpenSearch } = props;
   const lists = useWatchlists();
   const watchListId = usePhoneShellStore((s) => s.watchListId);
-  const list = (watchListId !== null ? listById(lists, watchListId) : undefined) ?? lists[0]!;
+  const list = resolveList(lists, watchListId);
   const totalSymbolCount = useMemo(() => allWatchlistSymbols(lists).size, [lists]);
   const queryClient = useQueryClient();
   const density = usePhoneShellStore((s) => s.density);

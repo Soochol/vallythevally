@@ -1,6 +1,7 @@
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { cellOfList } from "../../layout/windows/watchGrid";
 import { MAX_WATCHLISTS } from "../../lib/watchlist";
+import { watchlistNameError } from "./listActions";
 
 interface EmptyCellProps {
   readonly lists: readonly Watchlist[];
@@ -33,7 +34,7 @@ export function EmptyCell({ lists, slots, cellCount, onPick, onCreate }: EmptyCe
         type="button"
         className="watch-cell-empty-btn"
         disabled={atLimit}
-        title={atLimit ? `목록은 최대 ${MAX_WATCHLISTS}개까지입니다` : undefined}
+        title={atLimit ? watchlistNameError("limit") : undefined}
         onClick={onCreate}
       >
         <span>+ 새 목록</span>

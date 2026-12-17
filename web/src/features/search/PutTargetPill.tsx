@@ -3,7 +3,6 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import {
   createList,
   defaultPutGroup,
-  MAX_WATCHLIST_NAME,
   MAX_WATCHLISTS,
   validateWatchlistName,
 } from "../../lib/watchlist";
@@ -11,6 +10,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { ChevronIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import { watchlistNameError } from "../watch/listActions";
 
 export function PutTargetPill({ list, above, pillRef, onType, onBack }: { list: Watchlist; above?: string; pillRef: RefObject<HTMLButtonElement | null>; onType(char: string): void; onBack(): void }) {
   const lists = useWatchlists();
@@ -32,9 +32,9 @@ export function PutTargetPill({ list, above, pillRef, onType, onBack }: { list: 
   const offersNewList = name !== "" && (validation.ok || validation.reason === "too_long");
   const problem = offersNewList
     ? lists.length >= MAX_WATCHLISTS
-      ? `목록은 ${MAX_WATCHLISTS}개까지입니다`
-      : !validation.ok && validation.reason === "too_long"
-        ? `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`
+      ? watchlistNameError("limit")
+      : !validation.ok
+        ? watchlistNameError(validation.reason)
         : null
     : null;
   const radioItems = lists.filter((candidate) => shown(candidate.name)).map((candidate): MenuItem => ({

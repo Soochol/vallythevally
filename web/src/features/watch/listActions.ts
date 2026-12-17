@@ -15,6 +15,7 @@ import {
   deleteList,
   dropRowAcrossLists,
   MAX_WATCH_GROUPS,
+  MAX_WATCHLIST_NAME,
   MAX_WATCHLISTS,
   moveMemoAcrossLists,
   renameList,
@@ -25,6 +26,18 @@ import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { removalUndo } from "./removalUndo";
+
+export type WatchlistNameError = "empty" | "too_long" | "duplicate" | "limit" | "missing";
+
+export function watchlistNameError(reason: WatchlistNameError): string {
+  switch (reason) {
+    case "empty": return "목록 이름을 입력하세요";
+    case "too_long": return `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`;
+    case "duplicate": return "같은 이름의 목록이 이미 있습니다";
+    case "limit": return `목록은 ${MAX_WATCHLISTS}개까지입니다`;
+    case "missing": return "목록을 찾을 수 없습니다";
+  }
+}
 
 function rawWatchGridOf(windowId: WindowId): WatchGrid | undefined {
   const window = useLayoutStore.getState().layout.windows.find((w) => w.id === windowId);

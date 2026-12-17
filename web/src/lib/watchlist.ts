@@ -126,10 +126,10 @@ export function defaultPutGroup(list: Watchlist, remembered: string | null = nul
   return list.groups[0]?.id ?? null;
 }
 
-const MAX_WATCHLIST_ID_BYTES = 64;
+export const MAX_WATCHLIST_ID_BYTES = 64;
 const utf8 = new TextEncoder();
 
-function clipToBytes(text: string, limit: number): string {
+export function clipToBytes(text: string, limit: number): string {
   let used = 0;
   let clipped = "";
   for (const char of text) {

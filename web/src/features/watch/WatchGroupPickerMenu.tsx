@@ -4,7 +4,6 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import {
   allWatchlistSymbols,
   createList,
-  MAX_WATCHLIST_NAME,
   MAX_WATCHLISTS,
   putSymbol,
   validateWatchlistName,
@@ -16,6 +15,7 @@ import { CloseIcon, PlusIcon } from "../../ui/icons";
 import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { setCollapsed } from "./groupActions";
+import { watchlistNameError } from "./listActions";
 import { removeSymbolFromAllWatchlists, toggleWatchList } from "./membershipActions";
 import { removalUndo } from "./removalUndo";
 
@@ -80,9 +80,9 @@ export function WatchGroupPickerMenu({
   const offersNewList = trimmed !== "" && (validation.ok || validation.reason === "too_long");
   const problem = offersNewList
     ? lists.length >= MAX_WATCHLISTS
-      ? `목록은 ${MAX_WATCHLISTS}개까지입니다`
-      : !validation.ok && validation.reason === "too_long"
-        ? `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`
+      ? watchlistNameError("limit")
+      : !validation.ok
+        ? watchlistNameError(validation.reason)
         : null
     : null;
 

@@ -8,7 +8,7 @@ import { ChevronIcon, PenIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import { createWatchlistInCell, deleteWatchlist, renameWatchlist } from "./listActions";
+import { createWatchlistInCell, deleteWatchlist, renameWatchlist, watchlistNameError } from "./listActions";
 import { assignWatchCell } from "./watchGridActions";
 
 type NameTarget =
@@ -21,21 +21,6 @@ type PickerMode =
   | { readonly kind: "name"; readonly target: NameTarget; readonly value: string; readonly error: string | null };
 
 const CLOSED: PickerMode = { kind: "closed" };
-
-function nameErrorText(reason: "empty" | "too_long" | "duplicate" | "limit" | "missing"): string {
-  switch (reason) {
-    case "empty":
-      return "목록 이름을 입력하세요";
-    case "too_long":
-      return `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`;
-    case "duplicate":
-      return "같은 이름의 목록이 이미 있습니다";
-    case "limit":
-      return `목록은 최대 ${MAX_WATCHLISTS}개까지입니다`;
-    case "missing":
-      return "목록을 찾을 수 없습니다";
-  }
-}
 
 interface WatchListPickerProps {
   readonly windowId: WindowId;
@@ -85,7 +70,7 @@ export function WatchListPicker({ windowId, cellIndex, lists, slots, inWindowHea
     const excludeId = mode.target.kind === "rename" ? mode.target.id : undefined;
     const checked = validateWatchlistName(lists, mode.value, excludeId);
     if (!checked.ok) {
-      setMode({ ...mode, error: nameErrorText(checked.reason) });
+      setMode({ ...mode, error: watchlistNameError(checked.reason) });
       input.current?.focus({ preventScroll: true });
       return;
     }
@@ -93,7 +78,7 @@ export function WatchListPicker({ windowId, cellIndex, lists, slots, inWindowHea
       ? createWatchlistInCell(windowId, cellIndex, checked.name)
       : renameWatchlist(mode.target.id, checked.name);
     if (!result.ok) {
-      setMode({ ...mode, error: nameErrorText(result.reason) });
+      setMode({ ...mode, error: watchlistNameError(result.reason) });
       input.current?.focus({ preventScroll: true });
       return;
     }

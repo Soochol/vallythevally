@@ -209,4 +209,7 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
 
 export const listById = (lists: readonly Watchlist[], id: string): Watchlist | undefined => lists.find((list) => list.id === id);
 
+export const resolveList = (lists: readonly Watchlist[], id: string | null | undefined): Watchlist =>
+  (id !== null && id !== undefined ? listById(lists, id) : undefined) ?? lists[0]!;
+
 export const useWatchlists = (): readonly Watchlist[] => useWatchlistStore((s) => s.lists);
