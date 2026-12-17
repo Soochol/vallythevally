@@ -231,6 +231,19 @@ test("빈 칸은 안 보이는 목록 버튼을 보이고 모두 보이면 안�
   expect(useWatchlistStore.getState().lists.some((l) => l.name === "방산")).toBe(true);
 });
 
+test("한 칸이 비어 있을 때 + 새 목록을 누르면 창 머리 목록 고르기에 입력창이 열린다", () => {
+  seed({ cols: 1, rows: 1, slots: [] }, MULTI_LISTS);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  expect(pickerAt(0).hasAttribute("data-head")).toBe(true);
+  fireEvent.click(within(cellAt(0)).getByRole("button", { name: "+ 새 목록" }));
+  const input = screen.getByRole("textbox", { name: "목록 이름" });
+  fireEvent.change(input, { target: { value: "조선" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.queryByRole("textbox", { name: "목록 이름" })).toBeNull();
+  expect(pickerAt(0).textContent).toContain("조선");
+  expect(useWatchlistStore.getState().lists.some((l) => l.name === "조선")).toBe(true);
+});
+
 test("목록 메뉴에서 이름 바꾸기와 지우기가 동작하고, 마지막 목록은 지울 수 없다", async () => {
   seed(null);
   renderWithProviders(<WatchPanel id={WINDOW} />);
@@ -420,7 +433,7 @@ test("원래 있던 빈칸에서 종목 찾기를 열었다가 닫아도 빈칸�
   useWatchlistStore.setState((s) => ({ ...s, lists: s.lists.map((l) => ({ ...l, groups: [...l.groups, { id: "gap", name: "", symbols: [] }] })) }));
   renderWithProviders(<WatchPanel id={WINDOW} />);
   const list = useWatchlistStore.getState().lists[0]!;
-  act(() => { searchAtEnd(list, { window: WINDOW, cell: 0, ids: list.groups.map((g) => g.id) }); });
+  act(() => { searchAtEnd(list); });
   expect(useSelectionStore.getState().dialog).not.toBeNull();
   act(() => { useSelectionStore.setState({ dialog: null }); });
   expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.id)).toEqual(["chip", "cell", "net", "gap"]);

@@ -9,7 +9,7 @@ import { ArrowIcon, ChartIcon, CloseIcon, PlusIcon } from "../../ui/icons";
 import { symbolRowMenuItems } from "../list/symbolRowMenu";
 import { Menu, type MenuItem } from "../menu/Menu";
 import type { PhoneStockContext } from "../phone-shell";
-import { insertMemoAboveRow, searchAboveRow, type WatchCellRef } from "../watch/memoActions";
+import { insertMemoAboveRow, searchAboveRow } from "../watch/memoActions";
 import { removeSymbolFromWatchlist } from "../watch/membershipActions";
 import { removalUndo } from "../watch/removalUndo";
 
@@ -24,7 +24,6 @@ export interface PhoneWatchRowMenuProps {
   readonly list: Watchlist;
   readonly listSymbols: readonly SymbolCode[];
   readonly menu: PhoneWatchRowMenuState;
-  readonly at: WatchCellRef;
   readonly canArrange: boolean;
   readonly root: RefObject<HTMLElement | null>;
   readonly focusTarget: RefObject<HTMLElement | null>;
@@ -57,7 +56,6 @@ export function PhoneWatchRowMenu({
   list,
   listSymbols,
   menu,
-  at,
   canArrange,
   root,
   focusTarget,
@@ -70,8 +68,8 @@ export function PhoneWatchRowMenu({
   const { code } = row;
   const symbols = list.groups.find((group) => group.id === row.groupId)?.symbols ?? [];
   const index = symbols.indexOf(code);
-  const first = index === 0 && at.ids[0] === row.groupId;
-  const last = index === symbols.length - 1 && at.ids.at(-1) === row.groupId;
+  const first = index === 0 && list.groups[0]?.id === row.groupId;
+  const last = index === symbols.length - 1 && list.groups.at(-1)?.id === row.groupId;
   const multiMembership = list.groups.filter((group) => group.symbols.includes(code)).length > 1;
 
   const openStock = () => {
@@ -94,7 +92,7 @@ export function PhoneWatchRowMenu({
     ...(canArrange
       ? [
           { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveRow(list, row, name) },
-          { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, at, row)) },
+          { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
           { kind: "separator" },
           { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, disabled: first, onSelect: () => onMoveRow(row, "top") },
           { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: first, onSelect: () => onMoveRow(row, -1) },

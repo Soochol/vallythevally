@@ -130,7 +130,7 @@ export function useMemoDrag({ cellLists, collapsed, edge }: UseMemoDragOptions) 
         end();
         if (target === null) return;
         if (target.kind === "line") {
-          moveMemoRow(toList, { window: null, cell, ids: toList.groups.map((g) => g.id) }, collapsed, from.groupId, target.before);
+          moveMemoRow(toList, collapsed, from.groupId, target.before);
         } else if (from.cell === target.cell) {
           const undo = removalUndo(useWatchlistStore.getState().editWithUndo(toList.id, (l) => moveGroupBefore(l, from.groupId, target.before)));
           if (undo) useSelectionStore.getState().showToast("메모를 옮겼습니다", undo);

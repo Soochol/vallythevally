@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { allWatchlistSymbols, watchExtraColumns } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
@@ -17,14 +17,9 @@ import { WatchBoard } from "./WatchBoard";
 import { watchBoardMetrics } from "./watchBoardLayout";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { useWatchGrid } from "./watchGridActions";
-import { WatchListPicker } from "./WatchListPicker";
+import { WatchListPicker, type WatchListPickerHandle } from "./WatchListPicker";
 
 const ADD_BUTTON = "btn-ghost btn-sm h-[var(--ctl-s)] flex-none gap-1 text-[length:var(--ctrl-fs-s)] phone:h-11 phone:px-3";
-
-export interface CreateListRequest {
-  readonly cell: number;
-  readonly token: number;
-}
 
 export function WatchPanel({ id }: { id: WindowId }) {
   const board = useRef<HTMLDivElement>(null);
@@ -37,9 +32,13 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const cap = useWatchlistSymbolCap();
   const fit = useWatchFit(probe, chosen, spec);
   const metrics = watchBoardMetrics(spec, fit.scrollbarPx, chosen.length > 0);
-  const [createRequest, setCreateRequest] = useState<CreateListRequest | null>(null);
+  const pickers = useRef(new Map<number, WatchListPickerHandle>());
+  const registerPicker = useCallback((cell: number, handle: WatchListPickerHandle | null) => {
+    if (handle === null) pickers.current.delete(cell);
+    else pickers.current.set(cell, handle);
+  }, []);
   const requestCreate = useCallback((cell: number) => {
-    setCreateRequest((prev) => ({ cell, token: (prev?.token ?? 0) + 1 }));
+    pickers.current.get(cell)?.openCreate();
   }, []);
 
   const knownIds = useMemo(() => lists.map((list) => list.id), [lists]);
@@ -56,20 +55,21 @@ export function WatchPanel({ id }: { id: WindowId }) {
   );
   const totalSymbolCount = useMemo(() => allWatchlistSymbols(lists).size, [lists]);
   const addTarget = cellLists.find((list): list is Watchlist => list !== null) ?? lists[0];
+  const renderPicker = (cell: number, inWindowHead = false) => (
+    <WatchListPicker
+      register={registerPicker}
+      windowId={id}
+      cellIndex={cell}
+      lists={lists}
+      slots={slots}
+      inWindowHead={inWindowHead}
+    />
+  );
 
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead
-        picker={framed ? null : (
-          <WatchListPicker
-            windowId={id}
-            cellIndex={0}
-            lists={lists}
-            slots={slots}
-            inWindowHead
-            createToken={createRequest?.cell === 0 ? createRequest.token : 0}
-          />
-        )}
+        picker={framed ? null : renderPicker(0, true)}
         shownSymbolCount={shownSymbolCount}
         totalSymbolCount={totalSymbolCount}
         onAdd={() => { if (addTarget) openWatchSearch(addTarget); }}
@@ -92,7 +92,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
         metrics={metrics}
         boardRef={board}
         probeRef={probe}
-        createRequest={createRequest}
+        renderPicker={renderPicker}
         onRequestCreate={requestCreate}
       />
     </aside>

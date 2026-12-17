@@ -8,13 +8,13 @@ import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
-import { listById, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { resolveList, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { setCollapsed } from "../watch/groupActions";
-import { dropVacantMemo, eraseMemo, stepMemo, type WatchCellRef } from "../watch/memoActions";
+import { dropVacantMemo, eraseMemo, stepMemo } from "../watch/memoActions";
 import { MemoEditor } from "../watch/MemoEditor";
 import { applyWatchPackToList } from "../watch/membershipActions";
 import { WATCH_PACKS } from "../../lib/watchPacks";
@@ -44,7 +44,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const { active, liveActive, scrollRef, symbol, onOpenStock, onOpenSearch } = props;
   const lists = useWatchlists();
   const watchListId = usePhoneShellStore((s) => s.watchListId);
-  const list = (watchListId !== null ? listById(lists, watchListId) : undefined) ?? lists[0]!;
+  const list = resolveList(lists, watchListId);
   const totalSymbolCount = useMemo(() => allWatchlistSymbols(lists).size, [lists]);
   const queryClient = useQueryClient();
   const density = usePhoneShellStore((s) => s.density);
@@ -112,7 +112,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     () => collapsedGroups.filter((id) => heads[baseSections.findIndex((section) => section.group.id === id)] !== "none"),
     [collapsedGroups, heads, baseSections],
   );
-  const at: WatchCellRef = { window: null, cell: 0, ids: baseSections.map((section) => section.group.id) };
 
   const collectSnapshots = useCallback((): ReadonlyMap<SymbolCode, WatchSortSnapshot> => {
     const next = new Map<SymbolCode, WatchSortSnapshot>();
@@ -306,7 +305,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const groupOf = (id: string | null | undefined) => list.groups.find((group) => group.id === id) ?? null;
   const editedMemo = groupOf(editingMemo);
   const closeEditor = () => {
-    if (editingMemo !== null) dropVacantMemo(list, at.ids, editingMemo);
+    if (editingMemo !== null) dropVacantMemo(list, editingMemo);
     setEditingMemo(null);
   };
 
@@ -579,8 +578,8 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
                     panelId={panelId}
                     onEdit={() => setEditingMemo(group.id)}
                     onMenu={(x, y, trigger) => openSpotMenu(group.id, x, y, trigger)}
-                    onRemove={() => eraseMemo(list, at, group)}
-                    onStep={(step) => stepMemo(list, at, collapsed, group, step)}
+                    onRemove={() => eraseMemo(list, group)}
+                    onStep={(step) => stepMemo(list, collapsed, group, step)}
                   />
                 )}
                 {!isCollapsed && section.symbols.length > 0 && (
@@ -613,7 +612,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           list={list}
           listSymbols={flatSymbols}
           menu={rowMenu}
-          at={at}
           canArrange={canReorder}
           root={listScrollerRef}
           focusTarget={menuFocusRef}
@@ -627,7 +625,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
         <WatchSpotMenu
           list={list}
           memo={groupOf(spotMenu.memoId)}
-          at={at}
           x={spotMenu.x}
           y={spotMenu.y}
           root={listScrollerRef}
@@ -644,7 +641,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           group={editedMemo}
           root={listScrollerRef}
           onRemove={() => {
-            eraseMemo(list, at, editedMemo);
+            eraseMemo(list, editedMemo);
             setEditingMemo(null);
           }}
           onClose={closeEditor}

@@ -3,7 +3,7 @@ import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { PlusIcon, TrashIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { eraseMemo, insertMemoAboveMemo, insertMemoAtEnd, searchAboveMemo, searchAtEnd, type WatchCellRef } from "./memoActions";
+import { eraseMemo, insertMemoAboveMemo, insertMemoAtEnd, searchAboveMemo, searchAtEnd } from "./memoActions";
 import { memoTitle } from "./MemoRow";
 
 export interface WatchSpotMenuState {
@@ -16,7 +16,6 @@ export interface WatchSpotMenuState {
 interface WatchSpotMenuProps {
   readonly list: Watchlist;
   readonly memo: WatchGroup | null;
-  readonly at: WatchCellRef;
   readonly x: number;
   readonly y: number;
   readonly root: RefObject<HTMLElement | null>;
@@ -26,19 +25,19 @@ interface WatchSpotMenuProps {
   readonly onClose: (restoreFocus: boolean) => void;
 }
 
-export function WatchSpotMenu({ list, memo, at, x, y, root, focusTarget, className = "", onEdit, onClose }: WatchSpotMenuProps) {
+export function WatchSpotMenu({ list, memo, x, y, root, focusTarget, className = "", onEdit, onClose }: WatchSpotMenuProps) {
   const items: MenuItem[] = memo === null
     ? [
-        { kind: "action", label: "종목 추가…", icon: <PlusIcon />, onSelect: () => searchAtEnd(list, at) },
-        { kind: "action", label: "빈칸/메모 추가", onSelect: () => onEdit(insertMemoAtEnd(list, at)) },
+        { kind: "action", label: "종목 추가…", icon: <PlusIcon />, onSelect: () => searchAtEnd(list) },
+        { kind: "action", label: "빈칸/메모 추가", onSelect: () => onEdit(insertMemoAtEnd(list)) },
       ]
     : [
-        { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveMemo(list, at, memo) },
-        { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEdit(insertMemoAboveMemo(list, at, memo.id)) },
+        { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveMemo(list, memo) },
+        { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEdit(insertMemoAboveMemo(list, memo.id)) },
         { kind: "separator" },
         { kind: "action", label: "글자·아이콘 바꾸기", onSelect: () => onEdit(memo.id) },
         { kind: "separator" },
-        { kind: "action", label: "빈칸/메모 지우기", icon: <TrashIcon />, hint: "Del", danger: true, onSelect: () => eraseMemo(list, at, memo) },
+        { kind: "action", label: "빈칸/메모 지우기", icon: <TrashIcon />, hint: "Del", danger: true, onSelect: () => eraseMemo(list, memo) },
       ];
   return (
     <Menu
