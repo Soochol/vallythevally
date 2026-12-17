@@ -1,14 +1,16 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { moveRowInCell, rowExists, rowKey, type RowStep, WATCH_COLUMN_LABEL, type WatchExtraColumn, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { densitySpec } from "../../persist/density";
+import { useLayoutStore } from "../../stores/layout";
 import { quoteBook } from "../../stores/realtime";
 import { useDensity, useUiStore } from "../../stores/ui";
 import { listById, useWatchlistStore } from "../../stores/watchlist";
 import type { ArrayShape } from "../array-picker/arrayShape";
-import { revealElementInScroller } from "../list/listKeys";
+import { isUnlinkedSender, revealElementInScroller } from "../list/listKeys";
 import { LIST_COLUMN_GAP } from "../list/listRow";
 import { ColHead } from "../ui/ColHead";
 import { useWindowVisible } from "../workspace/windowVisibility";
@@ -25,10 +27,10 @@ import { type WatchBoardMetrics, watchBoardMinSize } from "./watchBoardLayout";
 import { WatchCell, type WatchCellHandle } from "./WatchCell";
 import { WatchEmpty } from "./WatchEmpty";
 import { assignWatchCell } from "./watchGridActions";
-import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, syncWatchActiveRows, useWatchKeys, watchActiveTarget, type WatchRowBoard, watchRowsOf } from "./watchKeys";
+import { commitWatchRow, createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRowAfterRemoval, syncWatchActiveRows, useWatchKeys, watchActiveTarget, type WatchRowBoard, watchRowsOf } from "./watchKeys";
 import type { CreateListRequest } from "./Watchlist";
 import { WatchListPicker } from "./WatchListPicker";
-import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
+import { removeWatchRow, WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import { WatchSpotMenu, type WatchSpotMenuState } from "./WatchSpotMenu";
 import { type MemoHead, memoHeadsOf, type WatchSectionSlice } from "./watchVirtual";
 import "./watch.css";
@@ -80,6 +82,7 @@ interface WatchBoardProps {
 }
 
 export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metrics, boardRef, probeRef, createRequest, onRequestCreate }: WatchBoardProps) {
+  const queryClient = useQueryClient();
   const { shown: columns, withChange } = fit;
   const panelPrefix = useId();
   const cellCount = shape.cols * shape.rows;
@@ -158,7 +161,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
   const focusRowByKey = useCallback((key: string) => revealRow(key, true), [revealRow]);
 
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focusRow === null) return;
     focusRowByKey(rowKey(focusRow));
     setFocusRow(null);
@@ -198,6 +201,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
   const menuFocusRef = useRef<HTMLElement | null>(null);
   const pendingMenuCloseRef = useRef<WatchRowRef | null>(null);
   const menuList = menu === null ? undefined : listById(lists, menu.listId);
+  const skipNextMenuFocusRef = useRef(false);
   useEffect(() => {
     if (menu !== null && (menuList === undefined || !rowExists(menuList, menu.row))) setMenu(null);
   }, [menu, menuList]);
@@ -215,11 +219,17 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
   }, [boardRef, menu, rowBoard]);
   const openRowMenu = useCallback((listId: string, row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null) => {
     pendingMenuCloseRef.current = null;
+    skipNextMenuFocusRef.current = false;
     menuFocusRef.current = trigger;
     setMenu({ listId, row, name, x, y });
   }, []);
   const closeRowMenu = useCallback((restoreFocus: boolean) => {
-    pendingMenuCloseRef.current = restoreFocus && menu ? menu.row : null;
+    if (skipNextMenuFocusRef.current) {
+      skipNextMenuFocusRef.current = false;
+      pendingMenuCloseRef.current = null;
+    } else {
+      pendingMenuCloseRef.current = restoreFocus && menu ? menu.row : null;
+    }
     setMenu(null);
   }, [menu]);
 
@@ -231,12 +241,18 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
     setSpotMenu({ listId, state: { memoId: null, cell, x: e.clientX, y: e.clientY } });
   };
 
-  const latestLists = useRef(lists);
+  const preview = useMemo(() => createRowPreviewStore(), []);
+  const selection = useMemo(() => createRowSelectionStore(), []);
+  const activeRow = useMemo(() => createActiveRowStore(watchActiveTarget(sender, preview.get(), selection.get())), []);
+  useLayoutEffect(() => syncWatchActiveRows(activeRow, sender, preview, selection), [activeRow, sender, preview, selection]);
+  useWatchKeys({ enabled: onScreen, sender, board: rowBoard, scroller: boardRef, preview, selection, focusRow: focusRowByKey });
+
+  const latest = useRef({ lists, rowBoard });
   useLayoutEffect(() => {
-    latestLists.current = lists;
+    latest.current = { lists, rowBoard };
   });
   const moveRow = useCallback((listId: string, row: WatchRowRef, step: RowStep) => {
-    const current = listById(latestLists.current, listId);
+    const current = listById(latest.current.lists, listId);
     if (current === undefined) return;
     const moved = moveRowInCell(current, current.groups.map((group) => group.id), row, step);
     if (moved === null) return;
@@ -244,6 +260,23 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
     if (moved.row.groupId !== row.groupId) setCollapsed(moved.row.groupId, false);
     setFocusRow(moved.row);
   }, []);
+  const removeRow = useCallback((listId: string, row: WatchRowRef, name: string, wholeList = false) => {
+    const { lists: currentLists, rowBoard: currentBoard } = latest.current;
+    const current = listById(currentLists, listId);
+    if (current === undefined) return;
+    const next = nextWatchRowAfterRemoval(currentBoard, row, wholeList);
+    const wasActive = activeRow.isActive(row.code, rowKey(row));
+    if (!removeWatchRow(current, row, name, wholeList)) return;
+    skipNextMenuFocusRef.current = true;
+    pendingMenuCloseRef.current = null;
+    preview.set(null);
+    if (wasActive) {
+      if (next !== null) commitWatchRow(sender, next, queryClient, selection);
+      else if (isUnlinkedSender(useLayoutStore.getState().layout, sender)) selection.set(null);
+    }
+    if (next !== null) setFocusRow(next);
+    else boardRef.current?.focus({ preventScroll: true });
+  }, [activeRow, preview, sender, queryClient, selection, boardRef]);
 
   const editedList = editing === null ? undefined : listById(lists, editing.listId);
   const editedGroup = editing === null || editedList === undefined ? undefined : editedList.groups.find((group) => group.id === editing.groupId);
@@ -254,12 +287,6 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
     }
     setEditing(null);
   };
-
-  const preview = useMemo(() => createRowPreviewStore(), []);
-  const selection = useMemo(() => createRowSelectionStore(), []);
-  const activeRow = useMemo(() => createActiveRowStore(watchActiveTarget(sender, preview.get(), selection.get())), []);
-  useLayoutEffect(() => syncWatchActiveRows(activeRow, sender, preview, selection), [activeRow, sender, preview, selection]);
-  useWatchKeys({ enabled: onScreen, sender, board: rowBoard, scroller: boardRef, preview, selection, focusRow: focusRowByKey });
 
   const edge = useEdgeScroll();
   const edgeScroller = useRef<HTMLElement | null>(null);
@@ -297,6 +324,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
       dropBefore={drag.isRowDropBefore(list.id, groupId, code) || memoDrag.isBeforeRow(list.id, groupId, code)}
       dragging={drag.dragged !== null && drag.dragged.listId === list.id && drag.dragged.row.code === code && drag.dragged.row.groupId === groupId}
       onMoveRow={moveRow}
+      onRemoveRow={removeRow}
       onOpenMenu={openRowMenu}
       drag={drag.rowDrag}
     />
@@ -470,6 +498,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
           root={boardRef}
           focusTarget={menuFocusRef}
           onMoveRow={moveRow}
+          onRemoveRow={removeRow}
           onEditMemo={startEditing(menuList.id)}
           onClose={closeRowMenu}
         />

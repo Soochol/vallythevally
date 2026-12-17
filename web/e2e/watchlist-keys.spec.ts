@@ -1,10 +1,11 @@
 import type { Page } from "@playwright/test";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows as resultRows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
-import { activateWindow } from "./harness";
+import { activateWindow, chartOf, pollSaved } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -130,18 +131,86 @@ test("누르고 있다가 0.15초 멈추면 떼지 않아도 그 종목으로 �
   await page.keyboard.up("ArrowDown");
 });
 
-test("다른 창을 누르면 방향키가 관심종목을 바꾸지 않고 관심종목 탭을 누르면 다시 바꾼다", async ({ scenario, page }) => {
+test("연동 색이 같은 차트를 누르거나 끌거나 휠로 움직인 뒤에도 방향키로 관심종목을 이어서 넘긴다", async ({ scenario, page }) => {
   seed(scenario, FOUR);
+  await open(page);
+  await expect(row(page, "000660")).toContainText("SK하이닉스");
+  await pressHead(page, 4);
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, "에코프로");
+
+  const box = (await chartOf(cell(page)).boundingBox())!;
+  const cx = box.x + box.width * 0.5;
+  const cy = box.y + box.height * 0.5;
+
+  await page.mouse.click(cx, cy);
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, "삼성전자우");
+
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 60, cy, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, "SK하이닉스");
+
+  await page.mouse.move(cx, cy);
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.press("ArrowUp");
+  await showsSymbol(page, "삼성전자우");
+
+  await page.mouse.click(cx, cy);
+  await page.keyboard.press("ArrowUp");
+  await showsSymbol(page, "에코프로");
+});
+
+test("호가주문 창이나 연동 색이 다른 차트를 누르면 방향키가 관심종목을 바꾸지 않고 관심종목 탭을 누르면 다시 바꾼다", async ({ scenario, page }) => {
+  seed(scenario, FOUR);
+  const layout = scenario.documents.layout();
+  const chartA = layout.windows.find((w) => w.kind === "chart")!;
+  const watch = layout.windows.find((w) => w.kind === "watchlist")!;
+  const chartB: LayoutWindow = { ...chartA, id: "cell-1", link: "b", symbol: "000660" };
+  const order: LayoutWindow = { id: "order", link: "a", kind: "order", venue: "krx" };
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: [chartA, chartB, watch, order],
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          [chartA.id]: { x: 0, y: 0, w: 0.3, h: 0.95 },
+          [chartB.id]: { x: 0.31, y: 0, w: 0.25, h: 0.95 },
+          [watch.id]: { x: 0.57, y: 0, w: 0.21, h: 0.95 },
+          [order.id]: { x: 0.79, y: 0, w: 0.21, h: 0.95 },
+        },
+        order: [chartA.id, chartB.id, order.id, watch.id],
+      },
+    },
+  });
   await open(page);
   await pressHead(page, 4);
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
-  await cell(page).click();
+
+  await cell(page, 2).click();
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
+
   await activateWindow(page, "관심종목");
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "삼성전자우");
+
+  await page.locator('[data-canvas-window="order"] [aria-label="호가주문 창 머리"]').click();
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, "삼성전자우");
+  await page.keyboard.press("ArrowUp");
+  await showsSymbol(page, "삼성전자우");
+
+  await pressHead(page, 4);
+  await page.keyboard.press("ArrowUp");
+  await showsSymbol(page, "에코프로");
 });
 
 test("스크리너 결과가 있어도 관심종목을 누른 뒤 방향키는 관심종목을 따른다", async ({ scenario, screener, page }) => {
@@ -249,4 +318,189 @@ test("미연결 관심종목에서 방향키를 누르고 있다 떼면 마지�
   await page.keyboard.press("ArrowDown");
   await expect(main(page, "000660")).toHaveAttribute("aria-current", "true");
   await showsSymbol(page, "삼성전자");
+});
+
+function dockWithScreener(scenario: Scenario, extra: readonly LayoutWindow[] = []) {
+  const layout = scenario.documents.layout();
+  const chart = { ...layout.windows.find((w) => w.kind === "chart")!, link: "a" as const };
+  const watch = { ...layout.windows.find((w) => w.kind === "watchlist")!, link: "a" as const };
+  const screen = { ...layout.windows.find((w) => w.kind === "screener")!, link: "a" as const };
+  const firstExtra = extra[0];
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: [chart, watch, screen, ...extra],
+    placement: {
+      v: 1,
+      canvas: null,
+      dock: {
+        floats: [],
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.34,
+          first: { kind: "group", id: "g1", tabs: [chart.id], active: chart.id },
+          second: {
+            kind: "split",
+            dir: "row",
+            ratio: 0.5,
+            first: { kind: "group", id: "g2", tabs: firstExtra ? [watch.id, firstExtra.id] : [watch.id], active: watch.id },
+            second: { kind: "group", id: "g3", tabs: [screen.id], active: screen.id },
+          },
+        },
+      },
+    },
+  });
+}
+
+test("관심종목과 스크리너가 함께 열려 있을 때 관심종목에서 넘기다 차트를 만지고 ↓를 누르면 관심종목의 다음 종목으로 넘어간다", async ({ scenario, screener, page }) => {
+  const result = allResult();
+  seed(scenario, FOUR);
+  scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
+  screener.showResult(result);
+  dockWithScreener(scenario);
+  await open(page);
+  await openScreener(page);
+  await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
+  await waitForUpdateToFinish(page);
+  await rerun(page);
+  await expect(resultRows(page)).toHaveCount(result.rows.length);
+
+  await pressHead(page, 4);
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, "에코프로");
+
+  await cell(page).click();
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, "삼성전자우");
+});
+
+test("스크리너가 열려 있어도 호가주문 창을 누른 뒤 방향키는 종목을 바꾸지 않고 스크리너에서 같은 색 차트를 만진 뒤에는 이어서 넘긴다", async ({ scenario, screener, page }) => {
+  const result = allResult();
+  seed(scenario, THREE);
+  scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
+  screener.showResult(result);
+  dockWithScreener(scenario, [{ id: "order", link: "a", kind: "order", venue: "krx" }]);
+  await open(page);
+  await openScreener(page);
+  await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
+  await waitForUpdateToFinish(page);
+  await rerun(page);
+  await expect(resultRows(page)).toHaveCount(result.rows.length);
+
+  const firstName = (await resultRows(page).nth(0).locator("b").textContent())!;
+  const secondName = (await resultRows(page).nth(1).locator("b").textContent())!;
+  const thirdName = (await resultRows(page).nth(2).locator("b").textContent())!;
+  await resultRows(page).nth(0).getByRole("button").click();
+  await showsSymbol(page, firstName);
+
+  await cell(page).click();
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, secondName);
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, thirdName);
+  await cell(page).click();
+  await page.keyboard.press("ArrowUp");
+  await showsSymbol(page, secondName);
+
+  await activateWindow(page, "호가주문");
+  await page.keyboard.press("ArrowDown");
+  await showsSymbol(page, secondName);
+  await page.keyboard.press("ArrowUp");
+  await showsSymbol(page, secondName);
+});
+
+test("관심종목에서 종목을 누르고 Del을 세 번 누르면 이어진 세 종목이 차례로 빠지고 다음 종목이 선택되며 차트도 바뀐다", async ({ scenario, page }) => {
+  seed(scenario, FOUR);
+  await open(page);
+  await expect(row(page, "000660")).toContainText("SK하이닉스");
+  await main(page, "005930").click();
+  await showsSymbol(page, "삼성전자");
+
+  await page.keyboard.press("Delete");
+  await expect.poll(() => codes(page)).toEqual(["086520", "005935", "000660"]);
+  await expect(main(page, "086520")).toHaveAttribute("aria-current", "true");
+  await expect(main(page, "086520")).toBeFocused();
+  await showsSymbol(page, "에코프로");
+
+  await page.keyboard.press("Delete");
+  await expect.poll(() => codes(page)).toEqual(["005935", "000660"]);
+  await expect(main(page, "005935")).toHaveAttribute("aria-current", "true");
+  await expect(main(page, "005935")).toBeFocused();
+  await showsSymbol(page, "삼성전자우");
+
+  await page.keyboard.press("Delete");
+  await expect.poll(() => codes(page)).toEqual(["000660"]);
+  await expect(main(page, "000660")).toHaveAttribute("aria-current", "true");
+  await expect(main(page, "000660")).toBeFocused();
+  await showsSymbol(page, "SK하이닉스");
+});
+
+test("Del을 누르고 있어도 한 종목만 빠진다", async ({ scenario, page }) => {
+  seed(scenario, FOUR);
+  await open(page);
+  await main(page, "005930").click();
+  await page.keyboard.down("Delete");
+  await page.keyboard.down("Delete");
+  await page.keyboard.down("Delete");
+  await page.keyboard.up("Delete");
+  await expect.poll(() => codes(page)).toEqual(["086520", "005935", "000660"]);
+});
+
+test("우클릭 메뉴로 보던 종목이 아닌 종목을 빼면 차트는 그대로이고 초점은 뺀 자리의 다음 줄로 간다", async ({ scenario, page }) => {
+  seed(scenario, FOUR);
+  await open(page);
+  await expect(row(page, "000660")).toContainText("SK하이닉스");
+  await main(page, "005930").click();
+  await showsSymbol(page, "삼성전자");
+
+  await main(page, "005935").click({ button: "right" });
+  await page.getByRole("menu", { name: "삼성전자우 행 동작" }).getByRole("menuitem", { name: /^관심종목에서 빼기/ }).click();
+  await expect.poll(() => codes(page)).toEqual(["005930", "086520", "000660"]);
+  await showsSymbol(page, "삼성전자");
+  await expect(main(page, "000660")).toBeFocused();
+});
+
+test("차트 드로잉이 선택돼 있으면 방향키는 드로잉을 움직이고 관심종목 종목은 바뀌지 않는다", async ({ scenario, page }) => {
+  seed(scenario, FOUR);
+  await open(page);
+  const chart = chartOf(cell(page));
+  await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  const r = (await chart.boundingBox())!;
+  await cell(page).focus();
+  await page.keyboard.press("H");
+  await page.mouse.click(r.x + r.width * 0.5, r.y + r.height * 0.5);
+  await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);
+  const initialPrice = scenario.documents.drawings("005930")[0]!.points[0]!.price;
+
+  await pressHead(page, 4);
+  await page.mouse.click(r.x + r.width * 0.5, r.y + r.height * 0.5);
+  await page.keyboard.press("ArrowUp");
+  await pollSaved(() => scenario.documents.drawings("005930")[0]!.points[0]!.price).not.toBe(initialPrice);
+  await showsSymbol(page, "삼성전자");
+});
+
+test("Del로 지울 때 메모를 넘어가 다음 종목으로 가고 끝 줄은 위 줄로 가며 모두 지워도 오류가 없다", async ({ scenario, page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  seed(scenario, THREE, [
+    { id: "g1", name: "첫째", symbols: ["005930"] },
+    { id: "g2", name: "둘째", symbols: ["086520", "005935"] },
+  ]);
+  await open(page);
+  await main(page, "005930").click();
+  await page.keyboard.press("Delete");
+  await expect.poll(() => codes(page)).toEqual(["086520", "005935"]);
+  await showsSymbol(page, "에코프로");
+  await expect(main(page, "086520")).toBeFocused();
+
+  await main(page, "005935").click();
+  await page.keyboard.press("Delete");
+  await expect.poll(() => codes(page)).toEqual(["086520"]);
+  await showsSymbol(page, "에코프로");
+  await expect(main(page, "086520")).toBeFocused();
+
+  await page.keyboard.press("Delete");
+  await expect.poll(() => codes(page)).toEqual([]);
+  expect(errors).toEqual([]);
 });

@@ -10,11 +10,13 @@ export const CLEAR_KEYS_UNCONNECTED_REASON = "금고에 연결되지 않아 이 
 const CLEAR_KEYS_TIMEOUT_REASON = "금고 응답이 없어 이 기기의 키를 지우지 못했습니다.";
 const CLEAR_KEYS_NOT_SIGNED_IN_REASON = "로그인 상태를 확인하지 못해 이 기기의 키를 지우지 못했습니다.";
 const CLEAR_KEYS_ACCOUNT_MISMATCH_REASON = "로그인한 계정과 달라 이 기기의 키를 지우지 못했습니다.";
+const CLEAR_KEYS_STORAGE_FAILED_REASON = "브라우저 금고에서 키를 지우지 못했습니다.";
 const CLEAR_KEYS_FALLBACK_REASON = "이 기기의 키를 지우지 못했습니다.";
 
 function clearKeyFailureReason(code: unknown): string {
   if (code === "not_signed_in") return CLEAR_KEYS_NOT_SIGNED_IN_REASON;
   if (code === "account_mismatch") return CLEAR_KEYS_ACCOUNT_MISMATCH_REASON;
+  if (code === "storage_failed") return CLEAR_KEYS_STORAGE_FAILED_REASON;
   if (typeof code === "string" && Object.prototype.hasOwnProperty.call(FAILURE_TEXT, code)) {
     return FAILURE_TEXT[code as keyof typeof FAILURE_TEXT];
   }

@@ -839,28 +839,22 @@ test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전�
   const chart: LayoutWindow = { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS };
   const watch: LayoutWindow = { id: "watchlist", link: "a", kind: "watchlist", list: "L" };
   const rankingWin: LayoutWindow = { id: "ranking", link: "a", kind: "ranking", ranking: TRADE_AMOUNT };
+  const order: LayoutWindow = { id: "order", link: "a", kind: "order", venue: "krx" };
   scenario.documents.saveLayout({
     ...layout,
     revision: layout.revision + 1,
-    windows: [chart, watch, rankingWin],
+    windows: [chart, watch, rankingWin, order],
     placement: {
       v: 1,
-      canvas: null,
-      dock: {
-        floats: [],
-        root: {
-          kind: "split",
-          dir: "row",
-          ratio: 0.4,
-          first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" },
-          second: {
-            kind: "split",
-            dir: "row",
-            ratio: 0.5,
-            first: { kind: "group", id: "g2", tabs: ["watchlist"], active: "watchlist" },
-            second: { kind: "group", id: "g3", tabs: ["ranking"], active: "ranking" },
-          },
+      dock: null,
+      canvas: {
+        rects: {
+          "cell-0": { x: 0, y: 0, w: 0.3, h: 0.95 },
+          watchlist: { x: 0.31, y: 0, w: 0.22, h: 0.95 },
+          ranking: { x: 0.54, y: 0, w: 0.25, h: 0.95 },
+          order: { x: 0.8, y: 0, w: 0.2, h: 0.95 },
         },
+        order: ["cell-0", "order", "watchlist", "ranking"],
       },
     },
   });
@@ -874,7 +868,7 @@ test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전�
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
-  await cell(page, 1).click();
+  await activateWindow(page, "호가주문");
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
@@ -997,4 +991,21 @@ test("다른 페이지로 이동해 작업 영역이 가려진 동안 순위 창
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await page.clock.runFor(100);
   await expect.poll(() => server.calls().length).toBe(beforeHide + 1);
+});
+
+test("순위 창에서 방향키로 넘기다가 연동 색이 같은 차트를 만진 뒤에도 방향키로 이어서 넘긴다", async ({ page, scenario }) => {
+  serveRankings(scenario);
+  openLayout(scenario, "a");
+  await open(page);
+  await rowOf(page, "005930").click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+
+  await cell(page, 1).click({ position: { x: 120, y: 120 } });
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
+
+  await cell(page, 1).click({ position: { x: 140, y: 140 } });
+  await page.keyboard.press("ArrowUp");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 });

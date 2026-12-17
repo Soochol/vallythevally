@@ -2,6 +2,21 @@ import { OVERLAY_GAP, placeOverlay, type Placement, type Rect } from "./position
 interface Layer { panel: HTMLElement; options: LayerOptions }
 const layers: Layer[] = [];
 const PASSTHROUGH = "[data-layer-passthrough]";
+let pressedLayer: Layer | null = null;
+const clearPressedLayer = () => { pressedLayer = null; };
+const trackPressedLayer = (event: MouseEvent) => {
+  if (event.detail <= 0 || !(event.target instanceof Node)) {
+    pressedLayer = null;
+    return;
+  }
+  for (let i = layers.length - 1; i >= 0; i -= 1) {
+    if (layers[i]!.panel.contains(event.target)) {
+      pressedLayer = layers[i]!;
+      return;
+    }
+  }
+  pressedLayer = null;
+};
 export function hasBlockingLayer(): boolean {
   return layers.some((layer) => layer.options.blockChartKeys !== false);
 }
@@ -16,10 +31,33 @@ export function ownsWorkspaceTab(target: EventTarget | null): boolean {
 const onKey = (event: KeyboardEvent) => {
   const top = layers.at(-1);
   if (top && event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
-    event.preventDefault(); event.stopImmediatePropagation(); top.options.onClose("escape");
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (pressedLayer === top) pressedLayer = null;
+    top.options.onClose("escape");
   }
 };
 let outsideClick: AbortController | null = null;
+let dblClickGuard: AbortController | null = null;
+function suppressFollowingDblClick(): void {
+  dblClickGuard?.abort();
+  const guard = new AbortController();
+  dblClickGuard = guard;
+  const clear = () => {
+    guard.abort();
+    if (dblClickGuard === guard) dblClickGuard = null;
+  };
+  const block = (event: MouseEvent) => {
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  };
+  const releaseOnFreshDown = (event: MouseEvent) => {
+    if (event.detail <= 1) clear();
+  };
+  window.addEventListener("dblclick", block, { capture: true, signal: guard.signal });
+  window.addEventListener("mousedown", releaseOnFreshDown, { capture: true, signal: guard.signal });
+  window.addEventListener("blur", clear, { signal: guard.signal });
+  window.addEventListener("pagehide", clear, { signal: guard.signal });
+}
 function consumeOutsidePointer(event: PointerEvent, released?: Node) {
   if (!released) { event.preventDefault(); event.stopPropagation(); }
   outsideClick?.abort();
@@ -44,6 +82,7 @@ const onDown = (event: PointerEvent) => {
   const outside = !top.panel.contains(event.target) && !top.options.trigger?.contains(event.target) && !top.options.isInside?.(event.target) && !(event.target instanceof Element && event.target.closest(PASSTHROUGH) !== null);
   if (outside || (top.options.backdrop && event.target === top.panel)) {
     if (top.options.blockChartKeys !== false) consumeOutsidePointer(event, event.button === 0 && top.options.releasesClick?.(event.target) ? (event.target instanceof Element ? event.target.closest("button") ?? event.target : event.target) : undefined);
+    if (pressedLayer === top) pressedLayer = null;
     top.options.onClose("outside");
   }
 };
@@ -84,11 +123,15 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const focusTarget = options.focusTarget ?? options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   panel.setAttribute("popover", "manual");
   panel.showPopover();
-  const layer = { panel, options };
+  const layer: Layer = { panel, options };
   if (options.dismiss !== false) {
     if (!layers.length) {
       window.addEventListener("keydown", onKey, true);
       document.addEventListener("pointerdown", onDown, true);
+      window.addEventListener("mousedown", trackPressedLayer, true);
+      window.addEventListener("click", trackPressedLayer, true);
+      window.addEventListener("blur", clearPressedLayer);
+      window.addEventListener("pagehide", clearPressedLayer);
     }
     layers.push(layer);
   }
@@ -189,11 +232,19 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
     restyled.disconnect();
     window.removeEventListener("resize", schedulePlace);
     window.removeEventListener("scroll", onScroll, true);
+    if (pressedLayer === layer) {
+      pressedLayer = null;
+      suppressFollowingDblClick();
+    }
     const index = layers.indexOf(layer);
     if (index >= 0) layers.splice(index, 1);
     if (!layers.length) {
       window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("mousedown", trackPressedLayer, true);
+      window.removeEventListener("click", trackPressedLayer, true);
+      window.removeEventListener("blur", clearPressedLayer);
+      window.removeEventListener("pagehide", clearPressedLayer);
     }
     if (panel.matches(":popover-open")) panel.hidePopover();
     if (options.restoreFocus !== false && focusTarget?.isConnected) focusTarget.focus({ preventScroll: true });

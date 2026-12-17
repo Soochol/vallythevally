@@ -7,7 +7,7 @@ import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useWizardStore } from "../../stores/setupWizardOpen";
-import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRow, resolveWatchRow, syncWatchActiveRows, type WatchKeyEvent, watchKeyStep, type WatchRowBoard, watchRowsOf } from "./watchKeys";
+import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRow, nextWatchRowAfterRemoval, resolveWatchRow, syncWatchActiveRows, type WatchKeyEvent, watchKeyStep, type WatchRowBoard, watchRowsOf } from "./watchKeys";
 
 class KeyTarget extends EventTarget {
   constructor(
@@ -314,4 +314,30 @@ test("showToast 같은 무관한 selection 변경 뒤 ActiveRowStore 줄 스냅�
 
   for (const stop of unsubs) stop();
   stopSync();
+});
+
+test("삭제 후 다음 줄은 같은 칸에서 메모를 넘어가 찾고 끝 줄이면 위 줄로 가며 없으면 null이다", () => {
+  const board: WatchRowBoard = {
+    cols: 2,
+    cells: [
+      [
+        { code: "005930", groupId: "g1" },
+        { code: "086520", groupId: "g1" },
+        { code: "086520", groupId: "g2" },
+        { code: "005935", groupId: "g2" },
+      ],
+      [{ code: "000660", groupId: "g3" }],
+    ],
+  };
+  expect(nextWatchRowAfterRemoval(board, { code: "005930", groupId: "g1" })).toEqual({ code: "086520", groupId: "g1" });
+  expect(nextWatchRowAfterRemoval(board, { code: "086520", groupId: "g1" })).toEqual({ code: "086520", groupId: "g2" });
+  expect(nextWatchRowAfterRemoval(board, { code: "086520", groupId: "g1" }, true)).toEqual({ code: "005935", groupId: "g2" });
+  expect(nextWatchRowAfterRemoval(board, { code: "005935", groupId: "g2" })).toEqual({ code: "086520", groupId: "g2" });
+  expect(nextWatchRowAfterRemoval(board, { code: "000660", groupId: "g3" })).toBeNull();
+  expect(nextWatchRowAfterRemoval(oneCell([
+    { code: "005930", groupId: "g1" },
+    { code: "086520", groupId: "g1" },
+    { code: "086520", groupId: "g2" },
+  ]), { code: "086520", groupId: "g1" }, true)).toEqual({ code: "005930", groupId: "g1" });
+  expect(nextWatchRowAfterRemoval(oneCell([]), { code: "005930", groupId: "g1" })).toBeNull();
 });

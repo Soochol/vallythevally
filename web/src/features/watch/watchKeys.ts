@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -266,6 +266,41 @@ export function nextWatchRow(
   return move.axis === "row" ? nextRowBelow(board, at, move.step) : nextRowBeside(board, at, move.step);
 }
 
+export function nextWatchRowAfterRemoval(
+  board: WatchRowBoard,
+  removed: WatchRowRef,
+  wholeList = false,
+): WatchRowRef | null {
+  const at = findRow(board, (row) => rowKey(row) === rowKey(removed));
+  if (at === null) return null;
+  const cellRows = board.cells[at.cell]!;
+  const gone = (row: WatchRowRef) => (wholeList ? row.code === removed.code : rowKey(row) === rowKey(removed));
+  for (let i = at.row + 1; i < cellRows.length; i += 1) {
+    if (!gone(cellRows[i]!)) return cellRows[i]!;
+  }
+  for (let i = at.row - 1; i >= 0; i -= 1) {
+    if (!gone(cellRows[i]!)) return cellRows[i]!;
+  }
+  return null;
+}
+
+export function commitWatchRow(
+  activeSender: WindowId,
+  row: WatchRowRef,
+  queryClient: QueryClient,
+  selection: RowPreviewStore,
+): void {
+  const layoutStore = useLayoutStore.getState();
+  if (isUnlinkedSender(layoutStore.layout, activeSender)) {
+    selection.set(rowKey(row));
+    return;
+  }
+  const cellId = useSelectionStore.getState().activeCell;
+  const info = queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(row.code).queryKey);
+  const { notice } = layoutStore.sendSymbol(activeSender, cellId, info ?? { code: row.code });
+  if (notice) useSelectionStore.getState().showToast(notice);
+}
+
 export function resolveWatchRow(
   sender: WindowId,
   board: WatchRowBoard,
@@ -307,18 +342,6 @@ interface UseWatchKeysOptions {
 export function useWatchKeys({ enabled, sender, board, scroller, preview, selection, focusRow }: UseWatchKeysOptions) {
   const queryClient = useQueryClient();
 
-  const commitRow = (activeSender: WindowId, row: WatchRowRef) => {
-    const layoutStore = useLayoutStore.getState();
-    if (isUnlinkedSender(layoutStore.layout, activeSender)) {
-      selection.set(rowKey(row));
-      return;
-    }
-    const cellId = useSelectionStore.getState().activeCell;
-    const info = queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(row.code).queryKey);
-    const { notice } = layoutStore.sendSymbol(activeSender, cellId, info ?? { code: row.code });
-    if (notice) useSelectionStore.getState().showToast(notice);
-  };
-
   useListKeyNav<WatchRowRef, WatchKeyStep>({
     enabled,
     sender,
@@ -341,7 +364,7 @@ export function useWatchKeys({ enabled, sender, board, scroller, preview, select
       focusRow(key);
     },
     onCommit: (row, fromRepeat) => {
-      if (sender !== null) commitRow(sender, row);
+      if (sender !== null) commitWatchRow(sender, row, queryClient, selection);
       preview.set(null);
       if (!fromRepeat) focusRow(rowKey(row));
     },
