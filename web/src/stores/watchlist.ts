@@ -3,6 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Watchlist } from "../api/generated/Watchlist";
 import {
   addMemo,
+  allWatchlistSymbols,
   createGroupWithSymbols,
   defaultPutGroup,
   DEFAULT_WATCHLISTS,
@@ -25,6 +26,7 @@ import {
   removeSymbol,
   rowExists,
   sameWatchlist,
+  sameWatchlists,
   type WatchRowRef,
 } from "../lib/watchlist";
 import { addWatchPackResult, type WatchPack } from "../lib/watchPacks";
@@ -59,6 +61,7 @@ interface WatchlistState {
   moveToNewMemo(list: string, row: WatchRowRef, id: string): WatchlistRemoval | null;
   editMemo(list: string, id: string, content: MemoContent): void;
   editWithUndo(list: string, transform: (list: Watchlist) => Watchlist): WatchlistRemoval | null;
+  editListsWithUndo(transform: (lists: readonly Watchlist[]) => readonly Watchlist[] | null): WatchlistRemoval | null;
   moveGroupBefore(list: string, id: string, before: string | null): void;
   deleteGroup(list: string, id: string, options?: DeleteGroupOptions): void;
   dropRow(list: string, row: WatchRowRef, target: DropTarget, how: DropHow): WatchlistRemoval | null;
@@ -98,6 +101,24 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
       subscribe: (listener) => useWatchlistStore.subscribe(listener),
     };
   };
+  const editListsWithUndo = (transform: (lists: readonly Watchlist[]) => readonly Watchlist[] | null): WatchlistRemoval | null => {
+    const before = get().lists;
+    const after = transform(before);
+    if (after === null || after === before || sameWatchlists(before, after)) return null;
+    edit(() => after);
+    const revision = get().revision;
+    const available = () => get().revision === revision && get().lists === after;
+    return {
+      available,
+      restore: (lists, allowRestored = false) => {
+        if (!available()) return null;
+        if (allowRestored && sameWatchlists(lists, before)) return [...lists];
+        if (!sameWatchlists(lists, after)) return null;
+        return [...before];
+      },
+      subscribe: (listener) => useWatchlistStore.subscribe(listener),
+    };
+  };
   return {
     lists: DEFAULT_WATCHLISTS,
     revision: 0,
@@ -113,20 +134,22 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     }),
     addAll: (list, codes) => {
       const cap = currentWatchlistSymbolCap();
-      const source = get().lists.find((l) => l.id === list);
+      const lists = get().lists;
+      const source = lists.find((l) => l.id === list);
       if (!source) return { added: 0, blocked: 0, cap };
       const groupId = defaultPutGroup(source);
       if (groupId === null) return { added: 0, blocked: 0, cap };
-      const result = putSymbols(source, codes, groupId, cap);
+      const result = putSymbols(source, codes, groupId, cap, cap === null ? undefined : allWatchlistSymbols(lists));
       if (result.added > 0) editList(list, () => result.list);
       return { added: result.added, blocked: result.blocked, cap };
     },
     remove: (list, code) => editList(list, (l) => removeSymbol(l, code)),
     put: (list, code, groupId, before = null) => {
       const cap = currentWatchlistSymbolCap();
-      const source = get().lists.find((l) => l.id === list);
+      const lists = get().lists;
+      const source = lists.find((l) => l.id === list);
       if (!source) return { outcome: "missing" as const, undo: null, cap };
-      const result = putSymbol(source, code, groupId, before, cap);
+      const result = putSymbol(source, code, groupId, before, cap, cap === null ? undefined : allWatchlistSymbols(lists));
       return {
         outcome: result.outcome,
         undo: result.outcome === "added" || result.outcome === "joined" ? editWithUndo(list, () => result.list) : null,
@@ -135,9 +158,10 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     },
     applyWatchPack: (list, pack, groupId) => {
       const cap = currentWatchlistSymbolCap();
-      const source = get().lists.find((l) => l.id === list);
+      const lists = get().lists;
+      const source = lists.find((l) => l.id === list);
       if (!source) return { changed: false, groupId: null, added: 0, blocked: 0, cap, undo: null };
-      const result = addWatchPackResult(source, pack, groupId, cap);
+      const result = addWatchPackResult(source, pack, groupId, cap, cap === null ? undefined : allWatchlistSymbols(lists));
       if (result.list === source) {
         return { changed: false, groupId: null, added: 0, blocked: result.blocked, cap, undo: null };
       }
@@ -153,9 +177,10 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     },
     createGroupWithSymbols: (list, id, name, codes) => {
       const cap = currentWatchlistSymbolCap();
-      const source = get().lists.find((l) => l.id === list);
+      const lists = get().lists;
+      const source = lists.find((l) => l.id === list);
       if (!source) return { created: false, added: 0, blocked: 0, cap, undo: null };
-      const result = createGroupWithSymbols(source, id, name, codes, cap);
+      const result = createGroupWithSymbols(source, id, name, codes, cap, cap === null ? undefined : allWatchlistSymbols(lists));
       return {
         created: result.created,
         added: result.added,
@@ -175,6 +200,7 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     }),
     editMemo: (list, id, content) => editList(list, (l) => editMemo(l, id, content)),
     editWithUndo,
+    editListsWithUndo,
     moveGroupBefore: (list, id, before) => editList(list, (l) => moveGroupBefore(l, id, before)),
     deleteGroup: (list, id, options) => editList(list, (l) => deleteGroup(l, id, options)),
     dropRow: (list, row, target, how) => editWithUndo(list, (l) => applied(dropRow(l, row, target, how), l)),
@@ -185,4 +211,8 @@ export function watchlistOf(lists: readonly Watchlist[]): Watchlist {
   return lists[0]!;
 }
 
+export const listById = (lists: readonly Watchlist[], id: string): Watchlist | undefined => lists.find((list) => list.id === id);
+
 export const useWatchlist = (): Watchlist => useWatchlistStore((s) => watchlistOf(s.lists));
+
+export const useWatchlists = (): readonly Watchlist[] => useWatchlistStore((s) => s.lists);

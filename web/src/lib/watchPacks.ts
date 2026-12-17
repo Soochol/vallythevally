@@ -67,17 +67,18 @@ export function addWatchPackResult(
   pack: WatchPack,
   groupId: string,
   symbolCap: number | null = null,
+  usedSymbols?: ReadonlySet<SymbolCode>,
 ): WatchPackResult {
   const existing = list.groups.find((group) => group.name === pack.name);
-  if (existing) return putSymbols(list, pack.codes, existing.id, symbolCap);
+  if (existing) return putSymbols(list, pack.codes, existing.id, symbolCap, usedSymbols);
   if (list.groups.length === 1 && list.groups[0]!.symbols.length === 0) {
     const only = list.groups[0]!;
     const renamed = editMemo(list, only.id, { name: pack.name, icon: only.icon });
-    const result = putSymbols(renamed, pack.codes, only.id, symbolCap);
+    const result = putSymbols(renamed, pack.codes, only.id, symbolCap, usedSymbols);
     if (result.added === 0 && result.blocked > 0) return { list, added: 0, blocked: result.blocked };
     return result;
   }
-  const result = createGroupWithSymbols(list, groupId, pack.name, pack.codes, symbolCap);
+  const result = createGroupWithSymbols(list, groupId, pack.name, pack.codes, symbolCap, usedSymbols);
   return { list: result.list, added: result.added, blocked: result.blocked };
 }
 
@@ -86,6 +87,7 @@ export function addWatchPack(
   pack: WatchPack,
   groupId: string,
   symbolCap: number | null = null,
+  usedSymbols?: ReadonlySet<SymbolCode>,
 ): Watchlist {
-  return addWatchPackResult(list, pack, groupId, symbolCap).list;
+  return addWatchPackResult(list, pack, groupId, symbolCap, usedSymbols).list;
 }

@@ -9,8 +9,10 @@ import { putSymbolWithToast, putSymbolInNewMemo } from "./groupActions";
 import {
   applyWatchPackToList,
   createWatchGroupWithSymbol,
+  removeSymbolFromAllWatchlists,
   removeSymbolFromWatchlist,
   toggleWatchGroup,
+  toggleWatchList,
 } from "./membershipActions";
 import { THEME_WATCH_PACKS } from "../../lib/watchPacks";
 
@@ -107,4 +109,46 @@ test("키 사용자 한도에 걸리면 단건·묶음 추가가 중립 안내 �
 
   expect(putSymbolInNewMemo(list, { code: "900004", name: "테스트종목" })).toBeNull();
   expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(WATCH_SYMBOLS_PER_KEY));
+});
+
+test("toggleWatchList는 목록 단위로 넣고 빼며 다른 목록 잔존 여부에 따라 알림 문구를 바꾼다", () => {
+  useWatchlistStore.getState().load([
+    {
+      id: "L1",
+      name: "반도체",
+      symbols: ["005930"],
+      groups: [
+        { id: "g1", name: "", symbols: ["005930"] },
+        { id: "g2", name: "메모", symbols: ["005930"] },
+      ],
+    },
+    {
+      id: "L2",
+      name: "단타",
+      symbols: [],
+      groups: [{ id: "g3", name: "", symbols: [] }],
+    },
+  ]);
+
+  toggleWatchList("missing", "005930", "삼성전자");
+  expect(useSelectionStore.getState().toast).toBeNull();
+
+  toggleWatchList("L2", "005930", "삼성전자");
+  expect(useWatchlistStore.getState().lists[1]!.symbols).toEqual(["005930"]);
+  expect(useSelectionStore.getState().toast?.text).toBe("삼성전자 · 단타에 넣었습니다");
+
+  toggleWatchList("L1", "005930", "삼성전자");
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual([]);
+  expect(useWatchlistStore.getState().lists[0]!.groups.every((g) => g.symbols.length === 0)).toBe(true);
+  expect(useSelectionStore.getState().toast?.text).toBe("반도체에서 뺐습니다: 삼성전자");
+
+  toggleWatchList("L2", "005930", "삼성전자");
+  expect(useWatchlistStore.getState().lists[1]!.symbols).toEqual([]);
+  expect(useSelectionStore.getState().toast?.text).toBe("관심종목에서 뺐습니다: 삼성전자");
+
+  toggleWatchList("L1", "000660", "SK하이닉스");
+  toggleWatchList("L2", "000660", "SK하이닉스");
+  removeSymbolFromAllWatchlists("000660", "SK하이닉스");
+  expect(useWatchlistStore.getState().lists.every((l) => l.symbols.length === 0)).toBe(true);
+  expect(useSelectionStore.getState().toast?.text).toBe("관심종목에서 뺐습니다: SK하이닉스");
 });

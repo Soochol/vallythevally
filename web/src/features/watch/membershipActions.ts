@@ -1,11 +1,49 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { WATCHLIST_TITLE } from "../../lib/watchlist";
+import { defaultPutGroup, removeSymbol, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast, watchlistPartialAddToast } from "../../vault-client/directFeedCopy";
 import { setCollapsed } from "./groupActions";
 import type { WatchPack } from "../../lib/watchPacks";
 import { removalUndo } from "./removalUndo";
+
+export function toggleWatchList(listId: string, code: SymbolCode, symbolName: string) {
+  const store = useWatchlistStore.getState();
+  const list = store.lists.find((l) => l.id === listId);
+  if (!list) return;
+  const selection = useSelectionStore.getState();
+  if (list.symbols.includes(code)) {
+    const undo = removalUndo(store.removeFromListWithUndo(listId, code));
+    if (!undo) return;
+    const stillInOther = useWatchlistStore.getState().lists.some((l) => l.id !== listId && l.symbols.includes(code));
+    selection.showToast(
+      stillInOther ? `${list.name}에서 뺐습니다: ${symbolName}` : `관심종목에서 뺐습니다: ${symbolName}`,
+      undo,
+    );
+    return;
+  }
+  const groupId = defaultPutGroup(list);
+  if (groupId === null) return;
+  const { outcome, undo, cap } = store.put(listId, code, groupId);
+  if (outcome === "limit" && cap !== null) {
+    selection.showToast(watchlistCapToast(cap));
+    return;
+  }
+  if (outcome === "added" || outcome === "joined") {
+    setCollapsed(groupId, false);
+    selection.showToast(`${symbolName} · ${list.name}에 넣었습니다`, removalUndo(undo) ?? undefined);
+  }
+}
+
+export function removeSymbolFromAllWatchlists(code: SymbolCode, symbolName: string) {
+  const store = useWatchlistStore.getState();
+  const removal = store.editListsWithUndo((lists) => {
+    if (!lists.some((l) => l.symbols.includes(code))) return null;
+    return lists.map((l) => removeSymbol(l, code));
+  });
+  const undo = removalUndo(removal);
+  if (undo) useSelectionStore.getState().showToast(`관심종목에서 뺐습니다: ${symbolName}`, undo);
+}
 
 export function toggleWatchGroup(listId: string, groupId: string, code: SymbolCode, symbolName: string) {
   const store = useWatchlistStore.getState();

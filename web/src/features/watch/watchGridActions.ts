@@ -4,6 +4,7 @@ import type { WindowId } from "../../layout/kinds";
 import {
   addGroupToCell,
   arrangeCell,
+  assignCellSlot,
   cellOfGroup,
   DEFAULT_WATCH_GRID,
   followsListOrder,
@@ -11,6 +12,7 @@ import {
   moveGroupToCell,
   placeWatchGroups,
   resizeWatchGrid,
+  resizeWatchGridSlots,
   type WatchGrid,
 } from "../../layout/windows/watchGrid";
 import { toward } from "../../lib/josa";
@@ -32,6 +34,14 @@ export const useWatchGrid = (id: WindowId): WatchGrid => useLayoutStore((s) => g
 
 const groupIdsOf = (list: Watchlist): string[] => list.groups.map((group) => group.id);
 
+export function assignWatchCell(id: WindowId, cell: number, listId: string | null, knownIds: readonly string[]): void {
+  writeWatchGrid(id, assignCellSlot(readWatchGrid(id), cell, listId, knownIds));
+}
+
+export function resizeWatchSlots(id: WindowId, cols: number, rows: number, knownIds: readonly string[]): void {
+  writeWatchGrid(id, resizeWatchGridSlots(readWatchGrid(id), cols, rows, knownIds));
+}
+
 export function resizeWatchCells(id: WindowId, list: Watchlist, cols: number, rows: number): void {
   writeWatchGrid(id, resizeWatchGrid(readWatchGrid(id), groupIdsOf(list), cols, rows));
 }
@@ -46,7 +56,7 @@ export function hideWatchGroup(id: WindowId, list: Watchlist, group: Pick<WatchG
 
 export function settleWatchGrid(id: WindowId, list: Watchlist): void {
   const grid = readWatchGrid(id);
-  if (grid.cells.length > 0 || followsListOrder(grid)) return;
+  if ((grid.cells?.length ?? 0) > 0 || followsListOrder(grid)) return;
   const groupIds = groupIdsOf(list);
   writeWatchGrid(id, arrangeCell(grid, groupIds, 0, placeWatchGroups(grid, groupIds)[0]!));
 }

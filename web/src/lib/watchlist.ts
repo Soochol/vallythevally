@@ -1,7 +1,21 @@
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { WatchGroup } from "../api/generated/WatchGroup";
 import type { Watchlist } from "../api/generated/Watchlist";
+import type { WatchView } from "../api/generated/WatchView";
+import {
+  DEFAULT_WATCH_GRID,
+  normalizeWatchGrid,
+  placeWatchGroups,
+  sameWatchGrid,
+  watchCellCount,
+  watchGridFromView,
+  type WatchGrid,
+} from "../layout/windows/watchGrid";
 
+export const WATCHLISTS_VERSION = 3;
+export const MAX_WATCHLISTS = 20;
+export const REMAINDER_WATCHLIST_NAME = "나머지";
+export const DEFAULT_WATCHLIST_PREFIX = "목록 ";
 export const MAX_WATCHLIST_NAME = 20;
 export const MAX_WATCH_MEMO = 40;
 export const MAX_WATCH_GROUPS = 100;
@@ -94,6 +108,14 @@ export function sameWatchlist(a: Watchlist, b: Watchlist): boolean {
     a.groups.every((g, i) => g.id === b.groups[i]!.id && g.name === b.groups[i]!.name && g.icon === b.groups[i]!.icon && sameCodes(g.symbols, b.groups[i]!.symbols));
 }
 
+export function sameWatchlists(a: readonly Watchlist[], b: readonly Watchlist[]): boolean {
+  return a.length === b.length && a.every((list, index) => sameWatchlist(list, b[index]!));
+}
+
+export function allWatchlistSymbols(lists: readonly Watchlist[]): Set<SymbolCode> {
+  return new Set(lists.flatMap((list) => list.symbols));
+}
+
 const withGroups = (list: Watchlist, f: (groups: readonly WatchGroup[]) => readonly WatchGroup[]): Watchlist => {
   const groups = f(list.groups);
   return groups === list.groups ? list : { ...list, groups: [...groups] };
@@ -167,35 +189,8 @@ export interface WatchlistNormalizationNotice {
   readonly count: number;
 }
 
-const WATCHLIST_GROUP_SEPARATOR = " · ";
-
-function prefixedGroupName(listName: string, groupName: string): string {
-  const room = MAX_WATCHLIST_NAME - [...WATCHLIST_GROUP_SEPARATOR, ...groupName].length;
-  const prefix = [...listName].slice(0, Math.max(0, room)).join("").trim();
-  return prefix === "" ? groupName : `${prefix}${WATCHLIST_GROUP_SEPARATOR}${groupName}`;
-}
-
-export type MergedWatchlists = Readonly<Record<string, readonly string[]>>;
-
-export function mergeWatchlists(lists: readonly Watchlist[]): { readonly list: Watchlist; readonly merged: MergedWatchlists } {
-  const entries = lists.flatMap((list) =>
-    list.groups.map((group) => ({ list, group, plain: list.groups.length === 1 ? list.name : group.name })));
-  const uses = new Map<string, number>();
-  for (const { plain } of entries) uses.set(plain, (uses.get(plain) ?? 0) + 1);
-  const groups: WatchGroup[] = [];
-  for (const { list, group, plain } of entries) {
-    const clashes = uses.get(plain)! > 1 && list.groups.length > 1;
-    groups.push({ ...group, name: plain === "" ? "" : listNameFrom(groups, clashes ? prefixedGroupName(list.name, plain) : plain) });
-  }
-  return {
-    list: { ...lists[0]!, symbols: [...new Set(lists.flatMap((list) => list.symbols))], groups },
-    merged: Object.fromEntries(lists.map((list) => [list.id, list.groups.map((group) => group.id)])),
-  };
-}
-
 export interface NormalizedWatchlists {
   readonly lists: readonly Watchlist[];
-  readonly merged: MergedWatchlists | null;
   readonly changed: boolean;
   readonly cappedMerges: readonly WatchlistNormalizationNotice[];
 }
@@ -220,11 +215,7 @@ export function normalizeWatchlists(
     }
     return normalized;
   });
-  if (next.length > 1) {
-    const { list, merged } = mergeWatchlists(next);
-    return { lists: [list], merged, changed: true, cappedMerges };
-  }
-  return { lists: changed ? next : lists, merged: null, changed, cappedMerges };
+  return { lists: changed ? next : lists, changed, cappedMerges };
 }
 
 export function assertGrouped(list: Watchlist): void {
@@ -249,28 +240,31 @@ export function assertGrouped(list: Watchlist): void {
   }
 }
 
-function remainingSymbolSlots(list: Watchlist, symbolCap: number | null): number {
-  return symbolCap === null ? Number.POSITIVE_INFINITY : Math.max(0, symbolCap - list.symbols.length);
-}
-
 function admitSymbols(
   list: Watchlist,
   codes: readonly SymbolCode[],
   alreadyInTarget: ReadonlySet<SymbolCode>,
   symbolCap: number | null,
+  usedSymbols?: ReadonlySet<SymbolCode>,
 ): { readonly admitted: SymbolCode[]; readonly fresh: SymbolCode[]; readonly blocked: number } {
   const listMembers = new Set(list.symbols);
-  const remaining = remainingSymbolSlots(list, symbolCap);
+  const counted = usedSymbols ?? listMembers;
+  const remaining = symbolCap === null ? Number.POSITIVE_INFINITY : Math.max(0, symbolCap - counted.size);
   const admitted: SymbolCode[] = [];
   const fresh: SymbolCode[] = [];
+  let newlyCounted = 0;
   let blocked = 0;
   for (const code of new Set(codes)) {
     if (alreadyInTarget.has(code)) continue;
     if (listMembers.has(code)) {
       admitted.push(code);
-    } else if (fresh.length < remaining) {
+    } else if (counted.has(code)) {
       admitted.push(code);
       fresh.push(code);
+    } else if (newlyCounted < remaining) {
+      admitted.push(code);
+      fresh.push(code);
+      newlyCounted += 1;
     } else {
       blocked += 1;
     }
@@ -284,12 +278,14 @@ export function putSymbol(
   groupId: string,
   before: SymbolCode | null = null,
   symbolCap: number | null = null,
+  usedSymbols?: ReadonlySet<SymbolCode>,
 ): { list: Watchlist; outcome: PutOutcome } {
   const group = list.groups.find((g) => g.id === groupId);
   if (group === undefined) return { list, outcome: "missing" };
   if (group.symbols.includes(code)) return { list, outcome: "already" };
   const member = list.symbols.includes(code);
-  if (!member && symbolCap !== null && list.symbols.length >= symbolCap) return { list, outcome: "limit" };
+  const counted = usedSymbols ?? new Set(list.symbols);
+  if (!member && !counted.has(code) && symbolCap !== null && counted.size >= symbolCap) return { list, outcome: "limit" };
   return {
     list: { ...list, symbols: member ? list.symbols : [...list.symbols, code], groups: list.groups.map((g) => g === group ? { ...g, symbols: insertBefore(g.symbols, code, before) } : g) },
     outcome: member ? "joined" : "added",
@@ -301,10 +297,11 @@ export function putSymbols(
   codes: readonly SymbolCode[],
   groupId: string,
   symbolCap: number | null = null,
+  usedSymbols?: ReadonlySet<SymbolCode>,
 ): { list: Watchlist; added: number; blocked: number } {
   const group = list.groups.find((g) => g.id === groupId);
   if (!group) return { list, added: 0, blocked: 0 };
-  const { admitted, fresh, blocked } = admitSymbols(list, codes, new Set(group.symbols), symbolCap);
+  const { admitted, fresh, blocked } = admitSymbols(list, codes, new Set(group.symbols), symbolCap, usedSymbols);
   if (admitted.length === 0) return { list, added: 0, blocked };
   return {
     list: {
@@ -480,9 +477,10 @@ export function createGroupWithSymbols(
   name: string,
   codes: readonly SymbolCode[],
   symbolCap: number | null = null,
+  usedSymbols?: ReadonlySet<SymbolCode>,
 ): { list: Watchlist; created: boolean; added: number; blocked: number } {
   if (!canAddGroup(list, id)) return { list, created: false, added: 0, blocked: 0 };
-  const { admitted, fresh, blocked } = admitSymbols(list, codes, new Set(), symbolCap);
+  const { admitted, fresh, blocked } = admitSymbols(list, codes, new Set(), symbolCap, usedSymbols);
   if (codes.length > 0 && admitted.length === 0 && blocked > 0) {
     return { list, created: false, added: 0, blocked };
   }
@@ -564,6 +562,251 @@ export function dropRow(list: Watchlist, row: WatchRowRef, target: DropTarget, h
   if (group.symbols.includes(row.code)) return how === "move-merging" ? { list: leaving } : { refusal: "already-in-group" };
   const joined = insertBefore(group.symbols, row.code, target.before);
   return { list: withGroups(leaving, (gs) => gs.map((g) => g.id === group.id ? { ...g, symbols: joined } : g)) };
+}
+
+export type WatchlistNameValidation =
+  | { readonly ok: true; readonly name: string }
+  | { readonly ok: false; readonly reason: "empty" | "too_long" | "duplicate" };
+
+export function validateWatchlistName(lists: readonly Watchlist[], raw: string, excludeId?: string): WatchlistNameValidation {
+  const name = raw.trim();
+  const length = [...name].length;
+  if (length === 0) return { ok: false, reason: "empty" };
+  if (length > MAX_WATCHLIST_NAME) return { ok: false, reason: "too_long" };
+  if (lists.some((list) => list.id !== excludeId && list.name === name)) return { ok: false, reason: "duplicate" };
+  return { ok: true, name };
+}
+
+export function createList(lists: readonly Watchlist[], id: string, name: string, firstGroupId: string): Watchlist[] | null {
+  if (lists.length >= MAX_WATCHLISTS || lists.some((list) => list.id === id)) return null;
+  const checked = validateWatchlistName(lists, name);
+  if (!checked.ok) return null;
+  return [...lists, { id, name: checked.name, symbols: [], groups: [{ id: firstGroupId, name: DEFAULT_WATCH_GROUP_NAME, symbols: [] }] }];
+}
+
+export function renameList(lists: readonly Watchlist[], id: string, name: string): Watchlist[] | null {
+  const current = lists.find((list) => list.id === id);
+  if (!current) return null;
+  const checked = validateWatchlistName(lists, name, id);
+  if (!checked.ok) return null;
+  return lists.map((list) => (list.id === id ? { ...list, name: checked.name } : list));
+}
+
+export function deleteList(lists: readonly Watchlist[], id: string): Watchlist[] | null {
+  if (lists.length <= 1 || !lists.some((list) => list.id === id)) return null;
+  return lists.filter((list) => list.id !== id);
+}
+
+export function reconcileListSymbols(existing: readonly SymbolCode[], groups: readonly WatchGroup[]): SymbolCode[] {
+  const present = new Set(groups.flatMap((group) => group.symbols));
+  const kept: SymbolCode[] = [];
+  const seen = new Set<SymbolCode>();
+  for (const code of existing) {
+    if (present.has(code) && !seen.has(code)) {
+      seen.add(code);
+      kept.push(code);
+    }
+  }
+  for (const code of present) {
+    if (!seen.has(code)) {
+      seen.add(code);
+      kept.push(code);
+    }
+  }
+  return kept;
+}
+
+export function dropRowAcrossLists(
+  lists: readonly Watchlist[],
+  fromListId: string,
+  row: WatchRowRef,
+  toListId: string,
+  targetGroupId: string,
+  before: SymbolCode | null,
+  how: "copy" | "move",
+): { kind: "ok"; lists: Watchlist[] } | { kind: "refused"; reason: "already" | "missing" } {
+  if (fromListId === toListId) return { kind: "refused", reason: "missing" };
+  const fromList = lists.find((list) => list.id === fromListId);
+  const toList = lists.find((list) => list.id === toListId);
+  if (!fromList || !toList || !rowExists(fromList, row)) return { kind: "refused", reason: "missing" };
+  const targetGroup = toList.groups.find((group) => group.id === targetGroupId);
+  if (!targetGroup) return { kind: "refused", reason: "missing" };
+  if (targetGroup.symbols.includes(row.code)) return { kind: "refused", reason: "already" };
+  const nextTo: Watchlist = {
+    ...toList,
+    symbols: toList.symbols.includes(row.code) ? toList.symbols : [...toList.symbols, row.code],
+    groups: toList.groups.map((group) => (group === targetGroup ? { ...group, symbols: insertBefore(group.symbols, row.code, before) } : group)),
+  };
+  const nextFrom = how === "move" ? removeRow(fromList, row) : fromList;
+  return {
+    kind: "ok",
+    lists: lists.map((list) => (list.id === toListId ? nextTo : list.id === fromListId ? nextFrom : list)),
+  };
+}
+
+export function moveMemoAcrossLists(
+  lists: readonly Watchlist[],
+  fromListId: string,
+  groupId: string,
+  toListId: string,
+  beforeGroupId: string | null,
+  fallbackGroupId: string,
+): { kind: "ok"; lists: Watchlist[] } | { kind: "refused"; reason: "missing" | "limit" } {
+  if (fromListId === toListId) return { kind: "refused", reason: "missing" };
+  const fromList = lists.find((list) => list.id === fromListId);
+  const toList = lists.find((list) => list.id === toListId);
+  if (!fromList || !toList) return { kind: "refused", reason: "missing" };
+  const group = fromList.groups.find((candidate) => candidate.id === groupId);
+  if (!group) return { kind: "refused", reason: "missing" };
+  if (toList.groups.length >= MAX_WATCH_GROUPS) return { kind: "refused", reason: "limit" };
+  const at = beforeGroupId === null ? toList.groups.length : toList.groups.findIndex((candidate) => candidate.id === beforeGroupId);
+  if (at < 0) return { kind: "refused", reason: "missing" };
+  const nextToGroups = [...toList.groups.slice(0, at), group, ...toList.groups.slice(at)];
+  const nextTo: Watchlist = { ...toList, groups: nextToGroups, symbols: reconcileListSymbols(toList.symbols, nextToGroups) };
+  const remainingFrom = fromList.groups.filter((candidate) => candidate.id !== groupId);
+  const nextFromGroups = remainingFrom.length === 0 ? [{ id: fallbackGroupId, name: DEFAULT_WATCH_GROUP_NAME, symbols: [] }] : remainingFrom;
+  const nextFrom: Watchlist = { ...fromList, groups: nextFromGroups, symbols: reconcileListSymbols(fromList.symbols, nextFromGroups) };
+  return {
+    kind: "ok",
+    lists: lists.map((list) => (list.id === toListId ? nextTo : list.id === fromListId ? nextFrom : list)),
+  };
+}
+
+export type LegacyWatchWindow = {
+  readonly id: string;
+  readonly grid?: WatchGrid;
+  readonly view?: WatchView;
+  readonly list?: string;
+};
+
+function cellListIdOf(sourceId: string, index: number, taken: ReadonlySet<string>): string {
+  const candidate = (suffix: string) => `${clipToBytes(sourceId, MAX_WATCHLIST_ID_BYTES - utf8.encode(suffix).length)}${suffix}`;
+  let id = candidate(`:cell-${index}`);
+  for (let n = 2; taken.has(id); n += 1) id = candidate(`:cell-${index}-${n}`);
+  return id;
+}
+
+function firstMemoName(groups: readonly WatchGroup[]): string | null {
+  for (const group of groups) {
+    const candidate = [...group.name.trim()].slice(0, MAX_WATCHLIST_NAME).join("").trim();
+    if (candidate !== "") return candidate;
+  }
+  return null;
+}
+
+function deduplicateSlots(slots: readonly (string | null)[]): (string | null)[] {
+  const seen = new Set<string>();
+  return slots.map((id) => {
+    if (id === null || seen.has(id)) return null;
+    seen.add(id);
+    return id;
+  });
+}
+
+export function migrateWindowGrid(raw: Omit<LegacyWatchWindow, "id">, lists: readonly Watchlist[]): WatchGrid | undefined {
+  if (raw.grid?.slots !== undefined) return normalizeWatchGrid(raw.grid);
+  if (raw.list !== undefined && lists.some((list) => list.id === raw.list)) {
+    return { cols: 1, rows: 1, slots: [raw.list] };
+  }
+  const base = normalizeWatchGrid(raw.grid) ?? watchGridFromView(raw.view);
+  if (base === undefined) return undefined;
+  const groupToList = new Map<string, string>();
+  const allGroupIds: string[] = [];
+  for (const list of lists) {
+    for (const group of list.groups) {
+      groupToList.set(group.id, list.id);
+      allGroupIds.push(group.id);
+    }
+  }
+  const placement = placeWatchGroups(base, allGroupIds);
+  const rawSlots = placement.map((cell) => {
+    for (const groupId of cell) {
+      const listId = groupToList.get(groupId);
+      if (listId !== undefined) return listId;
+    }
+    return null;
+  });
+  return normalizeWatchGrid({ cols: base.cols, rows: base.rows, slots: deduplicateSlots(rawSlots) });
+}
+
+export function migrateWatchlistToCellLists(
+  source: Watchlist,
+  windows: readonly LegacyWatchWindow[],
+  newListId?: (index: number, taken: ReadonlySet<string>) => string,
+): { readonly lists: readonly Watchlist[]; readonly windowGrids: ReadonlyMap<string, WatchGrid>; readonly changed: boolean } {
+  if (windows.length === 0) {
+    const name = firstMemoName(source.groups) ?? `${DEFAULT_WATCHLIST_PREFIX}1`;
+    const list: Watchlist = {
+      id: source.id,
+      name,
+      symbols: reconcileListSymbols(source.symbols, source.groups),
+      groups: [...source.groups],
+    };
+    return { lists: [list], windowGrids: new Map(), changed: !sameWatchlist(source, list) };
+  }
+  const groupById = new Map(source.groups.map((group) => [group.id, group]));
+  const allGroupIds = source.groups.map((group) => group.id);
+  let primary = {
+    window: windows[0]!,
+    grid: normalizeWatchGrid(windows[0]!.grid) ?? watchGridFromView(windows[0]!.view) ?? DEFAULT_WATCH_GRID,
+    placement: [] as readonly (readonly string[])[],
+    visible: -1,
+  };
+  for (const window of windows) {
+    const grid = normalizeWatchGrid(window.grid) ?? watchGridFromView(window.view) ?? DEFAULT_WATCH_GRID;
+    const placement = placeWatchGroups(grid, allGroupIds);
+    const visible = placement.slice(0, watchCellCount(grid)).reduce((count, cell) => count + cell.length, 0);
+    if (visible > primary.visible) primary = { window, grid, placement, visible };
+  }
+  const buckets: { groups: WatchGroup[]; forcedName?: string }[] = [];
+  const cellToBucket = new Map<number, number>();
+  const placedIds = new Set<string>();
+  primary.placement.forEach((cell, cellIndex) => {
+    const groups = cell.map((id) => groupById.get(id)).filter((group): group is WatchGroup => group !== undefined);
+    if (groups.length === 0) return;
+    cellToBucket.set(cellIndex, buckets.length);
+    buckets.push({ groups });
+    for (const group of groups) placedIds.add(group.id);
+  });
+  const hiddenSet = new Set(primary.grid.hidden ?? []);
+  const hiddenGroups = source.groups.filter((group) => hiddenSet.has(group.id) && !placedIds.has(group.id));
+  if (hiddenGroups.length > 0) buckets.push({ groups: hiddenGroups, forcedName: REMAINDER_WATCHLIST_NAME });
+  if (buckets.length > MAX_WATCHLISTS) {
+    const last = buckets[MAX_WATCHLISTS - 1]!;
+    for (let index = MAX_WATCHLISTS; index < buckets.length; index += 1) {
+      last.groups.push(...buckets[index]!.groups);
+    }
+    for (const [cellIndex, bucketIndex] of cellToBucket) {
+      if (bucketIndex >= MAX_WATCHLISTS) cellToBucket.set(cellIndex, MAX_WATCHLISTS - 1);
+    }
+    buckets.length = MAX_WATCHLISTS;
+  }
+  if (buckets.length === 0) buckets.push({ groups: [...source.groups] });
+  const takenIds = new Set<string>([source.id]);
+  const lists: Watchlist[] = [];
+  buckets.forEach((bucket, index) => {
+    const base = bucket.forcedName ?? firstMemoName(bucket.groups) ?? `${DEFAULT_WATCHLIST_PREFIX}${index + 1}`;
+    const name = listNameFrom(lists, base);
+    const id = index === 0 ? source.id : (newListId ? newListId(index, takenIds) : cellListIdOf(source.id, index, takenIds));
+    takenIds.add(id);
+    lists.push({ id, name, symbols: reconcileListSymbols(source.symbols, bucket.groups), groups: bucket.groups });
+  });
+  const windowGrids = new Map<string, WatchGrid>();
+  const primarySlots = deduplicateSlots(Array.from({ length: primary.placement.length }, (_, cellIndex) => {
+    const bucketIndex = cellToBucket.get(cellIndex);
+    return bucketIndex === undefined ? null : lists[bucketIndex]!.id;
+  }));
+  const primaryNext = normalizeWatchGrid({ cols: primary.grid.cols, rows: primary.grid.rows, slots: primarySlots });
+  if (primaryNext !== undefined) windowGrids.set(primary.window.id, primaryNext);
+  for (const window of windows) {
+    if (window.id === primary.window.id) continue;
+    const migrated = migrateWindowGrid(window, lists);
+    if (migrated !== undefined) windowGrids.set(window.id, migrated);
+  }
+  const changed = lists.length !== 1
+    || !sameWatchlist(source, lists[0]!)
+    || windows.some((window) => !sameWatchGrid(window.grid, windowGrids.get(window.id)));
+  return { lists, windowGrids, changed };
 }
 
 interface Named {

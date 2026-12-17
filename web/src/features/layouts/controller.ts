@@ -11,7 +11,7 @@ import { layoutFromPreset, presetById, type LayoutPresetId } from "../../layout/
 import { layoutAutosave } from "../../persist/autosave";
 import { clearBrokerBoardScopes, writeBrokerBoardScopes } from "../../persist/brokerBoardScopes";
 import { clearGroupSymbols, writeGroupSymbols } from "../../persist/groupSymbols";
-import { restoreLayout, type RestoredLayout, watchGroupIds } from "../../persist/restore";
+import { restoreLayout, type RestoredLayout } from "../../persist/restore";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { clearUnsaved, readUnsaved } from "../../persist/unsaved";
 import { useDrawingSession } from "../../stores/drawingSession";
@@ -209,9 +209,6 @@ export const layoutCommands = createLayoutCommands({
   list: fetchLayouts, get: fetchLayout,
   put: (body) => putJson<Layout>(layoutPath(body.id), body),
   delete: (id) => deleteJson(layoutPath(id)),
-  restore: (stored) => restoreLayout(stored, { unsaved: readUnsaved }, {
-    groupIds: watchGroupIds(useWatchlistStore.getState().lists),
-    merged: useUiStore.getState().prefs.mergedWatchLists,
-  }),
+  restore: (stored) => restoreLayout(stored, { unsaved: readUnsaved }, useWatchlistStore.getState().lists),
   install, uuid: () => crypto.randomUUID(),
 });

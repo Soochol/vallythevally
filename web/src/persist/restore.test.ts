@@ -8,7 +8,7 @@ import { clearGrid, patchTapeMatrixFields } from "../layout/windows/tapeMatrixCo
 import { toWireWindow } from "./layoutWire";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
-import { assertGrouped, MAX_WATCH_GROUPS } from "../lib/watchlist";
+import { assertGrouped, MAX_WATCH_GROUPS, WATCHLISTS_VERSION } from "../lib/watchlist";
 import { readDraftWindows, restore, restoreLayout, type RestoreSources } from "./restore";
 import type { Unsaved } from "./saver";
 
@@ -49,7 +49,7 @@ function sources(
       if (!l) throw new ApiRequestError("not_found", "없음");
       return l;
     },
-    watchlists: async () => ({ lists: SERVER_LISTS, revision: 30 }),
+    watchlists: async () => ({ lists: SERVER_LISTS, revision: 30, version: WATCHLISTS_VERSION }),
     unsaved: (target) => opts.unsaved?.[target] ?? null,
   };
 }
@@ -77,7 +77,7 @@ test("R2: 지난 페이지가 남긴 미저장 본문이 서버 것보다 새로
       unsaved: {
         layout: unsaved("/api/layouts/L1", 11, input),
         ui: unsaved("/api/ui-state", 21, { lastLayoutId: "L1", theme: "dark", extraKey: 2 }),
-        watchlist: unsaved("/api/watchlists", 31, { lists: LOCAL_LISTS }),
+        watchlist: unsaved("/api/watchlists", 31, { lists: LOCAL_LISTS, version: WATCHLISTS_VERSION }),
       },
     }),
   );
@@ -174,7 +174,7 @@ test("창별 상태 셋은 서버 레이아웃과 미저장 본문에서 읽고 
   const stored: Layout = { ...layout("L1", cell({})), windows: [cell({}), { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } }, { id: "screener", link: null, kind: "screener" }, { id: "book", link: "a", kind: "book", symbol: "000660" }, { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" }, { id: "trades", link: null, kind: "trades" }] };
   const server = await restore(sources({ layouts: [stored] }));
   expect(server.layout.windows.slice(1)).toEqual([
-    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 4, rows: 1, cells: [] } },
+    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 4, rows: 1, slots: ["W1"] } },
     { id: "screener", link: null, kind: "screener" },
     { id: "book", link: "a", kind: "book", symbol: "000660" },
     { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" },
@@ -432,10 +432,10 @@ test("관심종목 창의 옛 열 수는 같은 열의 배열로 옮기고, 자�
   };
   const r = await restore(sources({ layouts: [stored] }));
   expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([
-    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 4, rows: 1, cells: [] } },
+    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 4, rows: 1, slots: ["W1"] } },
     { id: "watchlist-2", link: null, kind: "watchlist" },
     { id: "watchlist-3", link: null, kind: "watchlist" },
-    { id: "watchlist-4", link: null, kind: "watchlist", grid: { cols: 2, rows: 2, cells: [["g1"], [], ["g2"]] } },
+    { id: "watchlist-4", link: null, kind: "watchlist", grid: { cols: 2, rows: 2, slots: ["W1"] } },
   ]);
 });
 
@@ -480,6 +480,7 @@ test("서버 관심종목에 그룹 없음 종목이 있으면 restore가 정규
         { id: "W1", name: "기본", symbols: ["005930", "000660"], groups: [] },
       ],
       revision: 30,
+      version: WATCHLISTS_VERSION,
     }),
   });
   expect(legacy.watchlistDirty).toBe(true);
@@ -505,6 +506,7 @@ test("서버 관심종목이 그룹 100개 한도이고 미분류 종목이 있�
     watchlists: async () => ({
       lists: [{ id: "W1", name: "한도", symbols: ["005930", "000660"], groups: fullGroups }],
       revision: 30,
+      version: WATCHLISTS_VERSION,
     }),
   });
   expect(r.watchlistDirty).toBe(true);
@@ -695,27 +697,54 @@ test("레이아웃이 없는 첫 실행은 사용자 기본값이 있으면 그�
   expect(chartWindows(r.layout)[0]!.chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: false });
 });
 
-test("여러 목록은 하나로 합치고, 목록을 정해 둔 창은 그 목록의 그룹만 보인다. 나중에 여는 레이아웃도 같다", async () => {
-  const group = (id: string, ...symbols: string[]) => ({ id, name: id, symbols });
+test("version이 없는 단일 목록은 한 번만 칸별 목록으로 옮기고, version 3으로 다시 열면 바꾸지 않는다", async () => {
+  const single = [{
+    id: "W1",
+    name: "기본",
+    symbols: ["005930", "000660"],
+    groups: [
+      { id: "g1", name: "반도체", symbols: ["005930"] },
+      { id: "g2", name: "단타", symbols: ["000660"] },
+    ],
+  }];
+  const stored: Layout = {
+    ...layout("L1", cell({})),
+    windows: [cell({}), { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, cells: [["g1"], ["g2"]] } }],
+  };
+  const first = await restore({ ...sources({ layouts: [stored] }), watchlists: async () => ({ lists: single, revision: 30 }) });
+  expect(first.watchlists.map((l) => [l.id, l.name])).toEqual([["W1", "반도체"], ["W1:cell-1", "단타"]]);
+  expect([first.watchlistDirty, first.layoutDirty]).toEqual([true, true]);
+  expect(first.layout.windows[1]).toEqual({ id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, slots: ["W1", "W1:cell-1"] } });
+
+  const savedLayout: Layout = { ...stored, windows: first.layout.windows.map(toWireWindow) };
+  const second = await restore({
+    ...sources({ layouts: [savedLayout] }),
+    watchlists: async () => ({ lists: [...first.watchlists], revision: 31, version: WATCHLISTS_VERSION }),
+  });
+  expect([second.watchlistDirty, second.layoutDirty]).toEqual([false, false]);
+  expect(second.watchlists).toEqual(first.watchlists);
+
+  const otherLayout: Layout = {
+    ...layout("L2", cell({})),
+    windows: [cell({}), { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, cells: [["g2"], ["g1"]] } }],
+  };
+  const later = await restoreLayout(otherLayout, { unsaved: () => null }, first.watchlists);
+  expect(later.dirty).toBe(true);
+  expect(later.layout.windows[1]).toEqual({ id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, slots: ["W1:cell-1", "W1"] } });
+});
+
+test("여러 목록은 합치지 않고 유지하며 옛 list 창은 해당 목록 slots로 옮긴다", async () => {
   const lists = [
-    { id: "W1", name: "기본", symbols: ["005930"], groups: [group("g1", "005930")] },
-    { id: "W2", name: "단타", symbols: ["000660", "035420"], groups: [group("g2", "000660"), group("g3", "035420")] },
+    { id: "W1", name: "기본", symbols: ["005930"], groups: [{ id: "g1", name: "g1", symbols: ["005930"] }] },
+    { id: "W2", name: "단타", symbols: ["000660", "035420"], groups: [{ id: "g2", name: "g2", symbols: ["000660"] }, { id: "g3", name: "g3", symbols: ["035420"] }] },
   ];
   const windows: LayoutWindow[] = [cell({}), { id: "watchlist", link: null, kind: "watchlist", list: "W2" }, { id: "watchlist-2", link: null, kind: "watchlist" }];
   const stored: Layout = { ...layout("L1", cell({})), windows };
   const first = await restore({ ...sources({ layouts: [stored] }), watchlists: async () => ({ lists, revision: 30 }) });
-  expect(first.watchlists).toHaveLength(1);
-  expect(first.watchlists[0]!.symbols).toEqual(["005930", "000660", "035420"]);
-  expect([first.watchlistDirty, first.layoutDirty, first.uiDirty, first.mergedListCount]).toEqual([true, true, true, 2]);
+  expect(first.watchlists).toHaveLength(2);
+  expect([first.watchlistDirty, first.layoutDirty]).toEqual([true, true]);
   expect(first.layout.windows.slice(1)).toEqual([
-    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 1, rows: 1, cells: [], hidden: ["g1"] } },
+    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 1, rows: 1, slots: ["W2"] } },
     { id: "watchlist-2", link: null, kind: "watchlist" },
   ]);
-
-  const later = await restoreLayout({ ...stored, id: "L2" }, { unsaved: () => null }, {
-    groupIds: first.watchlists[0]!.groups.map((g) => g.id),
-    merged: first.ui.prefs.mergedWatchLists,
-  });
-  expect(later.dirty).toBe(true);
-  expect(later.layout.windows[1]).toEqual({ id: "watchlist", link: null, kind: "watchlist", grid: { cols: 1, rows: 1, cells: [], hidden: ["g1"] } });
 });

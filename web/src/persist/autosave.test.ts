@@ -254,7 +254,6 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
         lastLayoutId: DEFAULT_LAYOUT.id,
         theme: "dark",
         recentSymbols: ["005930"],
-        mergedWatchLists: {},
         watchColumns: ["price", "changeRate"],
         drawing: DEFAULT_UI_PREFS.drawing,
         lastMinute: "3m",
@@ -284,7 +283,7 @@ test("관심종목은 바꾸자마자 보낸다", async () => {
   useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, ["000660"]);
   await vi.advanceTimersByTimeAsync(0);
   expect(puts).toEqual([
-    { path: "/api/watchlists", body: { lists: [firstList(["005930", "000660"])], revision: expect.any(Number) }, keepalive: false },
+    { path: "/api/watchlists", body: { lists: [firstList(["005930", "000660"])], version: 3, revision: expect.any(Number) }, keepalive: false },
   ]);
 });
 
@@ -298,7 +297,7 @@ test("조건부 저장 승인은 자동 저장을 유발하지 않고 다음 로
     vi.unstubAllGlobals();
   }
   await vi.advanceTimersByTimeAsync(0);
-  expect(puts).toEqual([{ path: "/api/watchlists", body: { lists, revision: latest + 1 }, keepalive: false }]);
+  expect(puts).toEqual([{ path: "/api/watchlists", body: { lists, version: 3, revision: latest + 1 }, keepalive: false }]);
   expect(useWatchlistStore.getState().revision).toBe(latest + 1);
   expect(usePersistStore.getState().saves.watchlist.kind).toBe("saved");
   useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, ["000660"]);
@@ -324,6 +323,7 @@ test("메모를 만들고 종목을 옮기면 관심종목 전체를 한 본문�
       { ...firstList(["005930"]), groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: [] }, { id: "G2", name: "반도체", icon: "star", symbols: ["005930"] }] },
     ],
     revision: expect.any(Number),
+    version: 3,
   });
 });
 
@@ -341,6 +341,7 @@ test("옛 한 목록 한도(64KB)에 들던 종목을 가장 긴 감싸개로 �
   expect(puts.at(-1)!.body).toEqual({
     lists: [{ ...list, groups: [{ id: "g-0", name: "기본", symbols: [codes[1], codes[0], ...codes.slice(2)] }] }],
     revision: expect.any(Number),
+    version: 3,
   });
 });
 

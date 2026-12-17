@@ -193,3 +193,22 @@ test("그룹 안 종목을 되돌리면 서버에도 원래 그룹의 원래 자
   await vi.waitFor(() => expect(server.lists[0]).toEqual(grouped));
   expect(useWatchlistStore.getState().lists).toEqual(server.lists);
 });
+
+test("onRestore는 committed일 때만 부르고 conflict일 때는 부르지 않는다", async () => {
+  const onRestore = vi.fn();
+  const undo = removalUndo(useWatchlistStore.getState().removeFromListWithUndo("L", "X"), { onRestore })!;
+  await vi.advanceTimersByTimeAsync(0);
+  undo.run();
+  await vi.waitFor(() => expect(onRestore).toHaveBeenCalledOnce());
+
+  const onConflictRestore = vi.fn();
+  const conflictUndo = removalUndo(useWatchlistStore.getState().removeFromListWithUndo("L", "B"), { onRestore: onConflictRestore })!;
+  await vi.advanceTimersByTimeAsync(0);
+  onRead = () => {
+    onRead = null;
+    server = { revision: server.revision + 1, lists: [{ id: "other", name: "다른 목록", symbols: [], groups: [{ id: "gOther", name: "", symbols: [] }] }] };
+  };
+  conflictUndo.run();
+  await vi.waitFor(() => expect(useSelectionStore.getState().toast?.text).toBe("다른 곳에서 바뀌어 되돌리지 못했습니다"));
+  expect(onConflictRestore).not.toHaveBeenCalled();
+});

@@ -8,6 +8,7 @@ import { chartWindows, type EditableLayout, useLayoutStore } from "../stores/lay
 import { type SaveTarget, usePersistStore } from "../stores/persist";
 import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
+import { WATCHLISTS_VERSION } from "../lib/watchlist";
 import { discardLegacyTapeMatrixConfig, hasStoredTapeMatrixFields, readLegacyTapeMatrixConfig } from "../layout/windows/tapeMatrixConfig";
 import { windowId } from "../layout/kinds";
 import { exceedsLimit, WATCHLISTS_LIMIT_BYTES } from "./bytes";
@@ -81,6 +82,10 @@ export function commitWatchlist(c: Pick<ConditionalCommit<WatchlistsBody>, "next
   if (!active) return Promise.reject(new Error("관심종목 저장이 시작되지 않았습니다"));
   return active.savers.watchlist.commitConditional({
     ...c,
+    next: (latest, previous) => {
+      const value = c.next(latest, previous);
+      return value && { ...value, version: WATCHLISTS_VERSION };
+    },
     read: async () => {
       const { revision, ...value } = await fetchWatchlists();
       return { value, revision };
@@ -168,7 +173,7 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
 
   const watchlist = createSaver<WatchlistsBody>({
     debounceMs: 0,
-    read: () => ({ lists: [...useWatchlistStore.getState().lists] }),
+    read: () => ({ lists: [...useWatchlistStore.getState().lists], version: WATCHLISTS_VERSION }),
     tooLarge: (v) => exceedsLimit({ ...v, revision: Number.MAX_SAFE_INTEGER }, WATCHLISTS_LIMIT_BYTES),
     path: () => WATCHLISTS_PATH,
     revision: deps.revisions.watchlist,

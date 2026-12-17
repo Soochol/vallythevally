@@ -13,7 +13,7 @@ import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
 import { RATE_LIMITED_TEXT } from "../lib/loginFailure";
 import { DEFAULT_WATCH_PACK } from "../lib/watchPacks";
-import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
+import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, WATCHLISTS_VERSION } from "../lib/watchlist";
 
 export type Transport = (path: string, init: RequestInit) => Promise<Response>;
 
@@ -48,6 +48,7 @@ const SINGLETONS: Readonly<Record<string, Singleton>> = {
         groups: [{ id: FIRST_WATCH_GROUP_ID, name: DEFAULT_WATCH_PACK.name, symbols: [...DEFAULT_WATCH_PACK.codes] }],
       }],
       revision: 0,
+      version: WATCHLISTS_VERSION,
     },
     headers: WATCHLISTS_VERSION_HEADER,
   },

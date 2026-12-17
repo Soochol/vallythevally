@@ -1,8 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
   addGroupToCell,
+  assignCellSlot,
+  cellOfList,
+  clearListFromGrid,
   DEFAULT_WATCH_GRID,
   hiddenGroupCount,
+  hiddenSlotCount,
   hideGroup,
   isWatchGrid,
   keepOnlyGroups,
@@ -10,6 +14,10 @@ import {
   normalizeWatchGrid,
   placeWatchGroups,
   resizeWatchGrid,
+  resizeWatchGridSlots,
+  resolveCellSlots,
+  sameWatchGrid,
+  visibleCellSlots,
   type WatchGrid,
 } from "./watchGrid";
 
@@ -138,4 +146,54 @@ test("옛 목록을 보던 창은 그 목록의 그룹만 남기고, 남길 그�
   expect(keepOnlyGroups(undefined, [..."abc"], ["b"])).toEqual({ cols: 1, rows: 1, cells: [], hidden: ["a", "c"] });
   expect(keepOnlyGroups(grid(2, 1), [..."ab"], [..."ab"])).toEqual(grid(2, 1));
   expect(keepOnlyGroups(undefined, [..."ab"], ["z"])).toBeUndefined();
+});
+
+describe("slots 도우미", () => {
+  test("isWatchGrid와 normalizeWatchGrid는 선택적 cells와 slots 중복·꼬리 null·빈 slots를 처리한다", () => {
+    expect(isWatchGrid({ cols: 1, rows: 1 })).toBe(true);
+    expect(isWatchGrid({ cols: 2, rows: 1, slots: ["L1", null] })).toBe(true);
+    expect(isWatchGrid({ cols: 1, rows: 1, slots: [""] })).toBe(false);
+    expect(isWatchGrid({ cols: 1, rows: 1, slots: ["x".repeat(65)] })).toBe(false);
+    expect(isWatchGrid({ cols: 1, rows: 1, slots: Array.from({ length: 49 }, () => null) })).toBe(false);
+
+    expect(normalizeWatchGrid({ cols: 1, rows: 1, slots: [] })).toEqual({ cols: 1, rows: 1, slots: [] });
+    expect(normalizeWatchGrid({ cols: 1, rows: 1, slots: [null, null] })).toEqual({ cols: 1, rows: 1, slots: [] });
+    expect(normalizeWatchGrid({ cols: 2, rows: 2, slots: ["L1", "L2", "L1", null] })).toEqual({ cols: 2, rows: 2, slots: ["L1", "L2"] });
+    expect(sameWatchGrid({ cols: 1, rows: 1, slots: [] }, { cols: 1, rows: 1 })).toBe(false);
+    expect(sameWatchGrid({ cols: 1, rows: 1, slots: ["L1"] }, { cols: 1, rows: 1, slots: ["L1"] })).toBe(true);
+  });
+
+  test("resolveCellSlots와 visibleCellSlots는 미초기화·없는 목록·중복 목록을 정리한다", () => {
+    expect(resolveCellSlots(DEFAULT_WATCH_GRID, ["L1", "L2"])).toEqual(["L1"]);
+    expect(resolveCellSlots(DEFAULT_WATCH_GRID, [])).toEqual([null]);
+    expect(resolveCellSlots({ cols: 2, rows: 2, slots: ["L1", "gone", "L1", "L2"] }, ["L1", "L2"])).toEqual(["L1", null, null, "L2"]);
+    expect(visibleCellSlots({ cols: 2, rows: 1, slots: ["L1", "L2", "L3"] }, ["L1", "L2", "L3"])).toEqual(["L1", "L2"]);
+    expect(visibleCellSlots({ cols: 2, rows: 2, slots: ["L1"] }, ["L1"])).toEqual(["L1", null, null, null]);
+  });
+
+  test("assignCellSlot은 보이는 칸끼리 자리를 바꾸고, 숨은 칸의 목록을 꺼내면 원래 숨은 칸만 비운다", () => {
+    const known = ["L1", "L2", "L3"];
+    const base: WatchGrid = { cols: 2, rows: 1, slots: ["L1", "L2", "L3"] };
+    expect(assignCellSlot(base, 0, "L2", known)).toEqual({ cols: 2, rows: 1, slots: ["L2", "L1", "L3"] });
+    expect(assignCellSlot(base, 0, "L3", known)).toEqual({ cols: 2, rows: 1, slots: ["L3", "L2"] });
+    expect(assignCellSlot(base, 1, null, known)).toEqual({ cols: 2, rows: 1, slots: ["L1", null, "L3"] });
+  });
+
+  test("resizeWatchGridSlots는 줄였다 늘려도 숨은 칸을 보존하고 hiddenSlotCount가 이를 센다", () => {
+    const known = ["L1", "L2", "L3", "L4"];
+    const wide: WatchGrid = { cols: 2, rows: 2, slots: known };
+    const narrow = resizeWatchGridSlots(wide, 1, 1, known);
+    expect(narrow).toEqual({ cols: 1, rows: 1, slots: known });
+    expect(hiddenSlotCount(narrow, 1, 1, known)).toBe(3);
+    expect(resizeWatchGridSlots(narrow, 2, 2, known)).toEqual(wide);
+    expect(resizeWatchGridSlots(DEFAULT_WATCH_GRID, 2, 1, known)).toEqual({ cols: 2, rows: 1, slots: ["L1"] });
+    expect(cellOfList(narrow.slots!, 1, "L1")).toBe(0);
+    expect(cellOfList(narrow.slots!, 1, "L2")).toBeNull();
+  });
+
+  test("clearListFromGrid는 지운 목록을 빈 칸으로 바꾸고 미초기화 첫 목록도 명시적 빈 slots로 만든다", () => {
+    expect(clearListFromGrid({ cols: 2, rows: 1, slots: ["L1", "L2"] }, "L1", ["L1", "L2"])).toEqual({ cols: 2, rows: 1, slots: [null, "L2"] });
+    expect(clearListFromGrid({ cols: 1, rows: 1, slots: ["L1"] }, "L1", ["L1", "L2"])).toEqual({ cols: 1, rows: 1, slots: [] });
+    expect(clearListFromGrid(DEFAULT_WATCH_GRID, "L1", ["L1", "L2"])).toEqual({ cols: 1, rows: 1, slots: [] });
+  });
 });

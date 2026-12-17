@@ -4,7 +4,7 @@ import { WANT_PRIORITY } from "../../feed/seats";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT } from "../../stores/layout";
 import type { EditableLayout, WindowState } from "../../stores/layoutModel";
-import { workspaceSeatsOf } from "./workspaceSeats";
+import { shownWatchlistSymbols, workspaceSeatsOf } from "./workspaceSeats";
 
 const CHART = windowId("chart");
 const layoutOf = (windows: WindowState[]): EditableLayout => ({ ...structuredClone(DEFAULT_LAYOUT), windows });
@@ -36,4 +36,21 @@ test("지수는 차트에서만 세고, 관심종목 창이 있을 때만 관심
     { id: windowId("watch"), link: null, kind: "watchlist" },
   ]);
   expect(workspaceSeatsOf(layout, CHART, {}, ["051910"])).toEqual({ windows: [{ symbol: "IDX:001", priority: WANT_PRIORITY.bars }], watched: ["051910"] });
+});
+
+test("shownWatchlistSymbols는 열린 관심종목 창의 보이는 칸에 놓인 목록 종목만 모으고 숨은 칸·안 보이는 목록은 뺀다", () => {
+  const lists = [
+    { id: "L1", name: "하나", symbols: ["005930", "000660"], groups: [{ id: "g1", name: "", symbols: ["005930", "000660"] }] },
+    { id: "L2", name: "둘", symbols: ["000660", "035420"], groups: [{ id: "g2", name: "", symbols: ["000660", "035420"] }] },
+    { id: "L3", name: "셋", symbols: ["051910"], groups: [{ id: "g3", name: "", symbols: ["051910"] }] },
+  ];
+  const windows: WindowState[] = [
+    chart("005930"),
+    { id: windowId("w1"), link: null, kind: "watchlist", grid: { cols: 1, rows: 1, slots: ["L1", "L3"] } },
+    { id: windowId("w2"), link: null, kind: "watchlist", grid: { cols: 2, rows: 1, slots: [null, "L2"] } },
+  ];
+  expect(shownWatchlistSymbols(windows, lists)).toEqual(["005930", "000660", "035420"]);
+  expect(shownWatchlistSymbols([chart("005930")], lists)).toEqual([]);
+  expect(shownWatchlistSymbols([{ id: windowId("w3"), link: null, kind: "watchlist" }], lists)).toEqual(["005930", "000660"]);
+  expect(shownWatchlistSymbols([{ id: windowId("w4"), link: null, kind: "watchlist", grid: { cols: 1, rows: 1, slots: [] } }], lists)).toEqual([]);
 });

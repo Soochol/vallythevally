@@ -5,29 +5,39 @@ import {
   addSymbols,
   addMemo,
   addMemoAboveRow,
+  allWatchlistSymbols,
   assertGrouped,
   createGroupWithSymbols,
+  createList,
   DEFAULT_WATCHLISTS,
   defaultPutGroup,
   deleteGroup,
+  deleteList,
   displayOrder,
   dropRow,
+  dropRowAcrossLists,
   type DropHow,
   type DropTarget,
   groupLooseSymbols,
   editMemo,
   isBlankMemo,
   listNameFrom,
-  mergeWatchlists,
   MAX_WATCH_GROUPS,
+  MAX_WATCHLISTS,
+  migrateWatchlistToCellLists,
+  migrateWindowGrid,
   moveGroupBefore,
   MAX_WATCH_MEMO,
   memoSpotBy,
   moveMemo,
+  moveMemoAcrossLists,
   moveRowInCell,
   type RowStep,
   removeMemo,
+  renameList,
+  sameWatchlists,
   spotAfter,
+  validateWatchlistName,
   watchGroupLabel,
   moveSymbol,
   moveSymbolBy,
@@ -684,41 +694,134 @@ test("그룹을 다른 그룹 앞이나 목록 끝으로 옮기고, 자리가 �
   expect(moveGroupBefore(list, "없음", "A")).toBe(list);
 });
 
-test("여러 목록은 종목과 그룹을 모두 지키며 하나로 합치고, 어느 목록의 그룹이었는지 남긴다", () => {
-  const group = (id: string, name: string, ...symbols: string[]) => ({ id, name, symbols });
-  const { list, merged } = mergeWatchlists([
-    { id: "A", name: "기본", symbols: ["1", "2"], groups: [group("a1", "반도체", "1", "2"), group("a2", "조선", "2")] },
-    { id: "B", name: "단타", symbols: ["2", "3"], groups: [group("b1", "기본", "3", "2")] },
-    { id: "C", name: "스윙", symbols: ["4"], groups: [group("c1", "반도체", "4"), group("c2", "바이오")] },
-  ]);
-  expect(list.symbols).toEqual(["1", "2", "3", "4"]);
-  expect(list.groups).toEqual([
-    group("a1", "기본 · 반도체", "1", "2"),
-    group("a2", "조선", "2"),
-    group("b1", "단타", "3", "2"),
-    group("c1", "스윙 · 반도체", "4"),
-    group("c2", "바이오"),
-  ]);
-  expect(merged).toEqual({ A: ["a1", "a2"], B: ["b1"], C: ["c1", "c2"] });
-  assertGrouped(list);
+test("normalizeWatchlists는 여러 목록을 합치지 않고 각 목록의 미분류만 정리한다", () => {
+  const many: Watchlist[] = [
+    { id: "A", name: "단타", symbols: ["1"], groups: [{ id: "a1", name: "기본", symbols: ["1"] }] },
+    { id: "B", name: "스윙", symbols: ["2", "3"], groups: [{ id: "b1", name: "", symbols: ["2"] }] },
+  ];
+  const normalized = normalizeWatchlists(many);
+  expect(normalized.changed).toBe(true);
+  expect(normalized.lists).toHaveLength(2);
+  expect(normalized.lists[0]).toBe(many[0]);
+  expect(normalized.lists[1]!.groups.map((g) => g.symbols)).toEqual([["2"], ["3"]]);
+  const stable = normalizeWatchlists(normalized.lists);
+  expect(stable).toEqual({ lists: normalized.lists, changed: false, cappedMerges: [] });
+  expect(stable.lists).toBe(normalized.lists);
 });
 
-test("합친 그룹 이름이 20자를 넘으면 목록 이름부터 줄이고 서로 겹치지 않는다", () => {
-  const long = "가".repeat(18);
-  const lists = ["하나", "둘", "셋"].map((name, index): Watchlist => ({
-    id: name,
-    name,
-    symbols: [],
-    groups: [{ id: `${index}-a`, name: long, symbols: [] }, { id: `${index}-b`, name: "공통", symbols: [] }],
-  }));
-  const { list } = mergeWatchlists(lists);
-  expect(list.groups.filter((group) => group.id.endsWith("b")).map((group) => group.name)).toEqual(["하나 · 공통", "둘 · 공통", "셋 · 공통"]);
-  for (const group of list.groups) expect([...group.name].length).toBeLessThanOrEqual(20);
-  assertGrouped(list);
+test("usedSymbols를 넘기면 전체 목록 합집합 기준으로 종목 상한을 적용한다", () => {
+  const first: Watchlist = { id: "A", name: "하나", symbols: ["1", "2"], groups: [{ id: "a", name: "", symbols: ["1", "2"] }] };
+  const second: Watchlist = { id: "B", name: "둘", symbols: ["2"], groups: [{ id: "b", name: "", symbols: ["2"] }] };
+  const used = allWatchlistSymbols([first, second]);
+  expect(putSymbol(second, "3", "b", null, 2, used).outcome).toBe("limit");
+  expect(putSymbol(second, "1", "b", null, 2, used)).toMatchObject({ outcome: "added", list: { symbols: ["2", "1"] } });
+  const batch = putSymbols(second, ["1", "3", "4"], "b", 3, used);
+  expect(batch.added).toBe(2);
+  expect(batch.blocked).toBe(1);
+  expect(batch.list.symbols).toEqual(["2", "1", "3"]);
+  const groupedAdd = createGroupWithSymbols(second, "g", "새", ["1", "3"], 2, used);
+  expect(groupedAdd).toMatchObject({ created: true, added: 1, blocked: 1 });
+  expect(groupedAdd.list.symbols).toEqual(["2", "1"]);
 });
 
-test("목록이 하나면 합치지 않고 그대로 둔다", () => {
-  const only: Watchlist[] = [{ id: "A", name: "단타", symbols: ["1"], groups: [{ id: "a1", name: "기본", symbols: ["1"] }] }];
-  expect(normalizeWatchlists(only)).toEqual({ lists: only, merged: null, changed: false, cappedMerges: [] });
-  expect(normalizeWatchlists(only).lists).toBe(only);
+test("다중 목록 이름 검증과 생성·이름 변경·삭제가 동작한다", () => {
+  const base: Watchlist[] = [{ id: "A", name: "반도체", symbols: [], groups: [{ id: "a", name: "", symbols: [] }] }];
+  expect(validateWatchlistName(base, "   ")).toEqual({ ok: false, reason: "empty" });
+  expect(validateWatchlistName(base, "가".repeat(21))).toEqual({ ok: false, reason: "too_long" });
+  expect(validateWatchlistName(base, " 반도체 ")).toEqual({ ok: false, reason: "duplicate" });
+  expect(validateWatchlistName(base, "반도체", "A")).toEqual({ ok: true, name: "반도체" });
+  expect(deleteList(base, "A")).toBeNull();
+  const created = createList(base, "B", " 단타 ", "b")!;
+  expect(created).toHaveLength(2);
+  expect(created[1]).toEqual({ id: "B", name: "단타", symbols: [], groups: [{ id: "b", name: "", symbols: [] }] });
+  const renamed = renameList(created, "B", "스윙")!;
+  expect(renamed[1]!.name).toBe("스윙");
+  expect(renameList(created, "B", "반도체")).toBeNull();
+  expect(sameWatchlists(deleteList(renamed, "B")!, base)).toBe(true);
+  const full = Array.from({ length: MAX_WATCHLISTS }, (_, i) => ({ id: `L${i}`, name: `목록 ${i}`, symbols: [], groups: [{ id: `g${i}`, name: "", symbols: [] }] }));
+  expect(createList(full, "extra", "추가", "gx")).toBeNull();
+});
+
+test("dropRowAcrossLists와 moveMemoAcrossLists는 다른 목록 간 종목·메모 이동과 불변식을 지킨다", () => {
+  const lists: Watchlist[] = [
+    { id: "A", name: "하나", symbols: ["1", "2"], groups: [{ id: "a1", name: "메모", icon: "star", symbols: ["1", "2"] }] },
+    { id: "B", name: "둘", symbols: ["3"], groups: [{ id: "b1", name: "", symbols: ["3"] }] },
+  ];
+  const copied = dropRowAcrossLists(lists, "A", { code: "1", groupId: "a1" }, "B", "b1", "3", "copy");
+  expect(copied.kind).toBe("ok");
+  if (copied.kind === "ok") {
+    expect(copied.lists[0]!.symbols).toEqual(["1", "2"]);
+    expect(copied.lists[1]!.groups[0]!.symbols).toEqual(["1", "3"]);
+    expect(dropRowAcrossLists(copied.lists, "A", { code: "1", groupId: "a1" }, "B", "b1", null, "copy")).toEqual({ kind: "refused", reason: "already" });
+  }
+  const moved = dropRowAcrossLists(lists, "A", { code: "2", groupId: "a1" }, "B", "b1", null, "move");
+  expect(moved.kind).toBe("ok");
+  if (moved.kind === "ok") {
+    expect(moved.lists[0]!.symbols).toEqual(["1"]);
+    expect(moved.lists[1]!.symbols).toEqual(["3", "2"]);
+    moved.lists.forEach(assertGrouped);
+  }
+  const memoMoved = moveMemoAcrossLists(lists, "A", "a1", "B", "b1", "fallback");
+  expect(memoMoved.kind).toBe("ok");
+  if (memoMoved.kind === "ok") {
+    expect(memoMoved.lists[0]!.groups).toEqual([{ id: "fallback", name: "", symbols: [] }]);
+    expect(memoMoved.lists[0]!.symbols).toEqual([]);
+    expect(memoMoved.lists[1]!.groups.map((g) => g.id)).toEqual(["a1", "b1"]);
+    expect(memoMoved.lists[1]!.symbols).toEqual(["3", "1", "2"]);
+    memoMoved.lists.forEach(assertGrouped);
+  }
+});
+
+test("migrateWatchlistToCellLists는 단일 목록과 창 배열을 칸별 목록으로 옮기고 불변식을 지킨다", () => {
+  const blank: Watchlist = { id: "W", name: "기본", symbols: [], groups: [{ id: "g1", name: "", symbols: [] }] };
+  expect(migrateWatchlistToCellLists(blank, [{ id: "w1" }]).lists.map((l) => [l.id, l.name])).toEqual([["W", "목록 1"]]);
+
+  const named: Watchlist = { id: "W", name: "기본", symbols: ["1"], groups: [{ id: "g1", name: "반도체", icon: "cpu", symbols: ["1"] }] };
+  const oneCell = migrateWatchlistToCellLists(named, [{ id: "w1" }]);
+  expect(oneCell.lists[0]).toMatchObject({ id: "W", name: "반도체" });
+  expect(oneCell.windowGrids.get("w1")).toEqual({ cols: 1, rows: 1, slots: ["W"] });
+
+  const longName: Watchlist = { id: "W", name: "기본", symbols: [], groups: [{ id: "g1", name: "가".repeat(25), symbols: [] }] };
+  expect(migrateWatchlistToCellLists(longName, []).lists[0]!.name).toBe("가".repeat(20));
+
+  const multi: Watchlist = {
+    id: "W",
+    name: "기본",
+    symbols: ["1", "2", "3", "4"],
+    groups: [
+      { id: "g1", name: "중복", icon: "a", symbols: ["1", "2"] },
+      { id: "g2", name: "보조", symbols: ["2"] },
+      { id: "g3", name: "중복", icon: "b", symbols: ["3"] },
+      { id: "g4", name: "숨김", symbols: ["4"] },
+    ],
+  };
+  const migrated = migrateWatchlistToCellLists(multi, [
+    { id: "small", grid: { cols: 2, rows: 1, cells: [["g1"], ["g2"]], hidden: ["g3", "g4"] } },
+    { id: "primary", grid: { cols: 2, rows: 1, cells: [["g1", "g2"], ["g3"]], hidden: ["g4"] } },
+  ]);
+  expect(migrated.lists.map((l) => l.name)).toEqual(["중복", "중복 2", "나머지"]);
+  expect(migrated.lists[0]!.id).toBe("W");
+  expect(migrated.lists[0]!.groups.map((g) => g.id)).toEqual(["g1", "g2"]);
+  expect(migrated.windowGrids.get("primary")).toEqual({ cols: 2, rows: 1, slots: ["W", "W:cell-1"] });
+  expect(migrated.windowGrids.get("small")).toEqual({ cols: 2, rows: 1, slots: ["W"] });
+  expect(allWatchlistSymbols(migrated.lists)).toEqual(new Set(multi.symbols));
+  migrated.lists.forEach(assertGrouped);
+
+  const shrunk = migrateWatchlistToCellLists(multi, [
+    { id: "only", grid: { cols: 1, rows: 1, cells: [["g1", "g2"], ["g3"]], hidden: ["g4"] } },
+  ]);
+  expect(shrunk.windowGrids.get("only")).toEqual({ cols: 1, rows: 1, slots: ["W", "W:cell-1"] });
+
+  const manyGroups = Array.from({ length: 22 }, (_, i) => ({ id: `g${i}`, name: `메모${i}`, symbols: [String(i)] }));
+  const huge: Watchlist = { id: "W", name: "기본", symbols: manyGroups.map((g) => g.symbols[0]!), groups: manyGroups };
+  const capped = migrateWatchlistToCellLists(huge, [{
+    id: "w",
+    grid: { cols: 6, rows: 4, cells: manyGroups.slice(0, 21).map((g) => [g.id]), hidden: ["g21"] },
+  }]);
+  expect(capped.lists).toHaveLength(MAX_WATCHLISTS);
+  expect(capped.lists[19]!.groups.map((g) => g.id)).toEqual(["g19", "g20", "g21"]);
+  expect(allWatchlistSymbols(capped.lists)).toEqual(new Set(huge.symbols));
+
+  expect(migrateWindowGrid({ list: "W" }, migrated.lists)).toEqual({ cols: 1, rows: 1, slots: ["W"] });
+  expect(migrateWindowGrid({ grid: { cols: 2, rows: 1, slots: ["W", "W:cell-1"] } }, migrated.lists)).toEqual({ cols: 2, rows: 1, slots: ["W", "W:cell-1"] });
 });
