@@ -52,6 +52,7 @@ export interface GroupPlace {
   readonly cell: number;
   moveTo(cell: number): void;
   shift(step: -1 | 1): void;
+  readonly hide: (() => void) | null;
 }
 
 interface GroupHeadProps {
@@ -138,13 +139,14 @@ function GroupMenu({ list, group, place, onRename }: { list: Watchlist; group: W
     { kind: "action", label: "이름 바꾸기", onSelect: onRename },
     { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index <= 0, onSelect: () => place.shift(-1) },
     { kind: "action", label: "아래로 옮기기", icon: <ArrowIcon dir="down" />, disabled: index === stacked.length - 1, onSelect: () => place.shift(1) },
+    { kind: "action", label: "이 창에서 숨기기", disabled: place.hide === null, onSelect: () => place.hide?.() },
     { kind: "separator" },
     {
       kind: "action",
       label: "그룹 지우기…",
       danger: true,
       disabled: onlyGroup,
-      hint: onlyGroup ? "목록에는 그룹이 하나 이상 필요합니다" : undefined,
+      hint: onlyGroup ? "그룹이 하나 이상 필요합니다" : undefined,
       onSelect: () => setDeleting(true),
     },
   ];

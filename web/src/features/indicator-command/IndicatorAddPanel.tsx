@@ -10,7 +10,7 @@ import { symbolSub } from "../../lib/symbol";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import type { AddSection } from "../../stores/selection";
-import { useActiveWatchlist } from "../../stores/watchlist";
+import { useWatchlist } from "../../stores/watchlist";
 import { applyPeriodSettingsToAllWithUndo } from "../chart-settings/applyAll";
 import { ChevronRightIcon, CloseIcon } from "../../ui/icons";
 import { addButton } from "../indicator-dialog/compareForm";
@@ -59,7 +59,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   const comparing = section === "compare";
   const query = normalizeQuery(input);
   const search = useSymbolSearch(comparing ? query : "");
-  const watch = useSymbolInfos(useActiveWatchlist().symbols);
+  const watch = useSymbolInfos(useWatchlist().symbols);
   const compared = useSymbolInfos(settings.compare);
   const symbols = searchList(query, { watch, recent: [] }, search.data);
 

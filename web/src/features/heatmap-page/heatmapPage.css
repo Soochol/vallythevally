@@ -64,8 +64,8 @@
 .hm-add-pop-input { flex: 1; min-width: 0; min-height: 0; height: var(--ctl-s); padding: 0 var(--ctrl-pad-x); font-size: var(--ctrl-fs-s); }
 .hm-add-pop-error { margin: 0; color: var(--danger); font-size: var(--ctrl-fs-sub); }
 .hm-add-pop-sep { height: 1px; background: var(--line); }
-.hm-add-pop-imports { display: flex; flex-direction: column; gap: var(--ctrl-gap-s); }
-.hm-add-pop-import-btn { display: flex; align-items: center; justify-content: space-between; gap: var(--ctrl-gap); width: 100%; height: var(--ctl-m); padding: 0 var(--ctrl-pad-x); border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface); color: var(--text); font-size: var(--ctrl-fs-s); text-align: left; }
+.hm-add-pop-imports { display: flex; flex-direction: column; gap: var(--ctrl-gap-s); max-height: 40vh; overflow-y: auto; }
+.hm-add-pop-import-btn { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--ctrl-gap); width: 100%; height: var(--ctl-m); padding: 0 var(--ctrl-pad-x); border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface); color: var(--text); font-size: var(--ctrl-fs-s); text-align: left; }
 .hm-add-pop-import-btn:hover { border-color: var(--line-strong); background: var(--raised); }
 .hm-add-pop-import-btn small { color: var(--text-3); font-size: var(--ctrl-fs-sub); }
 .hm-add-pop-note { margin: 0; color: var(--text-3); font-size: var(--ctrl-fs-sub); line-height: 1.4; }

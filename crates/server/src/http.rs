@@ -1392,7 +1392,7 @@ mod tests {
         assert_eq!(json(&f.app, "/api/watchlists").await, (StatusCode::OK, grouped.clone()), "그룹 순서와 그룹 안 순서를 그대로 돌려준다");
 
         let body = |groups: Value| json!({"lists": [{"id": "A", "name": "기본", "symbols": ["005930", "000660"], "groups": groups}], "revision": 2}).to_string();
-        let many: Vec<Value> = (0..101).map(|i| group(&format!("G{i}"), &format!("그룹 {i}"), json!([]))).collect();
+        let many: Vec<Value> = (0..=setup::MAX_STORED_WATCH_GROUPS).map(|i| group(&format!("G{i}"), &format!("그룹 {i}"), json!([]))).collect();
         for groups in [
             json!([group("G1", "가", json!(["035420"]))]),
             json!([group("G1", "가", json!(["005930", "005930"]))]),
@@ -1416,8 +1416,8 @@ mod tests {
         let (s, v) = put(&f.app, "/api/watchlists", &across).await;
         assert_eq!((s, code(&v)), (StatusCode::BAD_REQUEST, "bad_request"), "그룹 id는 목록 사이에서도 겹치지 않는다");
         assert_eq!(json(&f.app, "/api/watchlists").await, (StatusCode::OK, grouped), "거절한 PUT은 그룹을 바꾸지 않는다");
-        let hundred: Vec<Value> = many[..100].to_vec();
-        assert_eq!(put(&f.app, "/api/watchlists", &json!({"lists": [{"id": "A", "name": "기본", "symbols": [], "groups": hundred}], "revision": 3})).await.0, StatusCode::OK, "100개까지 받는다");
+        let most: Vec<Value> = many[..setup::MAX_STORED_WATCH_GROUPS].to_vec();
+        assert_eq!(put(&f.app, "/api/watchlists", &json!({"lists": [{"id": "A", "name": "기본", "symbols": [], "groups": most}], "revision": 3})).await.0, StatusCode::OK, "여러 목록을 하나로 합친 그룹 수까지 받는다");
         let groups: Vec<Value> = (0..48).map(|i| group(&format!("G{i}"), &format!("그룹 {i}"), json!(["0158S0", "005930"]))).collect();
         let overlap = json!({"lists": [{"id": "A", "name": "히트맵", "symbols": ["0158S0", "005930"], "groups": groups}], "revision": 4});
         assert_eq!(put(&f.app, "/api/watchlists", &overlap).await, (StatusCode::OK, overlap.clone()));

@@ -4,7 +4,6 @@ import type { Watchlist } from "../api/generated/Watchlist";
 import {
   createGroup,
   createGroupWithSymbols,
-  createWatchlist,
   defaultPutGroup,
   DEFAULT_WATCHLISTS,
   deleteGroup,
@@ -13,9 +12,6 @@ import {
   type DropHow,
   type DropResult,
   type DropTarget,
-  duplicateWatchlist,
-  listNameFrom,
-  MAX_WATCHLISTS,
   moveGroupBefore,
   moveGroupBy,
   moveSymbol,
@@ -29,16 +25,11 @@ import {
   renameGroup,
   rowExists,
   sameWatchlist,
-  type Transfer,
-  transferSymbol,
   type WatchRowRef,
 } from "../lib/watchlist";
 import { addWatchPackResult, type WatchPack } from "../lib/watchPacks";
 import { useServerModeStore } from "../api/serverMode";
 import { useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
-import { useUiStore } from "./ui";
-import { useLayoutStore } from "./layout";
-import type { WindowId } from "../layout/kinds";
 import type { ToastUndo } from "./selection";
 
 const applied = (result: DropResult, unchanged: Watchlist): Watchlist => ("list" in result ? result.list : unchanged);
@@ -56,10 +47,6 @@ interface WatchlistState {
   revision: number;
   loadedRevision: number | null;
   load(lists: readonly Watchlist[], revision?: number): void;
-  create(id: string, name: string): void;
-  duplicate(source: string, id: string): { blocked: boolean; cap: number | null };
-  rename(id: string, name: string): void;
-  removeList(id: string): void;
   addAll(list: string, codes: readonly SymbolCode[]): { added: number; blocked: number; cap: number | null };
   remove(list: string, code: SymbolCode): void;
   put(list: string, code: SymbolCode, groupId: string, before?: SymbolCode | null): { outcome: PutOutcome; undo: WatchlistRemoval | null; cap: number | null };
@@ -69,7 +56,6 @@ interface WatchlistState {
   removeRowWithUndo(list: string, row: WatchRowRef): WatchlistRemoval | null;
   move(list: string, row: WatchRowRef, to: number): void;
   moveBy(list: string, row: WatchRowRef, step: -1 | 1): void;
-  transfer(from: string, to: string, row: WatchRowRef, how: Transfer, targetGroupId?: string | null): { blocked: boolean; cap: number | null };
   createGroup(list: string, id: string, name: string, codes?: readonly SymbolCode[]): void;
   addToNewGroup(list: string, code: SymbolCode, id: string, name: string): { added: boolean; blocked: boolean; cap: number | null };
   moveToNewGroup(list: string, row: WatchRowRef, id: string, name: string): void;
@@ -128,24 +114,6 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
       return next.length === s.lists.length && next.every((l, i) => l === s.lists[i]) && (revision === undefined || (revision === s.revision && revision === s.loadedRevision))
         ? s : { lists: next, ...(revision === undefined ? {} : { revision, loadedRevision: revision }) };
     }),
-    create: (id, name) => edit((lists) => (lists.length >= MAX_WATCHLISTS ? lists : [...lists, createWatchlist(id, name)])),
-    duplicate: (source, id) => {
-      const cap = currentWatchlistSymbolCap();
-      let blocked = false;
-      edit((lists) => {
-        const current = lists.find((l) => l.id === source);
-        if (!current) return lists;
-        if (cap !== null && current.symbols.length > cap) {
-          blocked = true;
-          return lists;
-        }
-        if (lists.length >= MAX_WATCHLISTS) return lists;
-        return [...lists, duplicateWatchlist(current, id, listNameFrom(lists, `${current.name} 복사`), () => crypto.randomUUID())];
-      });
-      return { blocked, cap };
-    },
-    rename: (id, name) => edit((lists) => (lists.some((l) => l.id === id && l.name !== name) ? lists.map((l) => (l.id === id ? { ...l, name } : l)) : lists)),
-    removeList: (id) => edit((lists) => (lists.length <= 1 || !lists.some((l) => l.id === id) ? lists : lists.filter((l) => l.id !== id))),
     addAll: (list, codes) => {
       const cap = currentWatchlistSymbolCap();
       const source = get().lists.find((l) => l.id === list);
@@ -203,16 +171,6 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     removeRowWithUndo: (list, row) => editWithUndo(list, (l) => removeRow(l, row)),
     move: (list, row, to) => editList(list, (l) => moveSymbol(l, row, to)),
     moveBy: (list, row, step) => editList(list, (l) => moveSymbolBy(l, row, step)),
-    transfer: (from, to, row, how, targetGroupId) => {
-      const cap = currentWatchlistSymbolCap();
-      let blocked = false;
-      edit((lists) => {
-        const result = transferSymbol(lists, from, to, row, how, targetGroupId, cap);
-        blocked = result.blocked;
-        return result.lists;
-      });
-      return { blocked, cap };
-    },
     createGroup: (list, id, name, codes) => editList(list, (l) => createGroup(l, id, name, codes)),
     addToNewGroup: (list, code, id, name) => {
       const cap = currentWatchlistSymbolCap();
@@ -236,31 +194,8 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
   };
 });
 
-export function activeWatchlist(lists: readonly Watchlist[], activeId: string | null): Watchlist {
-  return lists.find((l) => l.id === activeId) ?? lists[0]!;
+export function watchlistOf(lists: readonly Watchlist[]): Watchlist {
+  return lists[0]!;
 }
 
-export function useActiveWatchlist(): Watchlist {
-  const lists = useWatchlistStore((s) => s.lists);
-  const activeId = useUiStore((s) => s.prefs.activeWatchlistId);
-  return activeWatchlist(lists, activeId);
-}
-
-export function windowWatchlist(lists: readonly Watchlist[], windowList: string | null, activeId: string | null): Watchlist {
-  return lists.find((l) => l.id === windowList) ?? activeWatchlist(lists, activeId);
-}
-
-const listOfWindow = (windows: readonly { id: string; kind: string; list?: string | null }[], window: WindowId | null): string | null =>
-  window === null ? null : windows.find((w) => w.id === window && w.kind === "watchlist")?.list ?? null;
-
-export function useWindowWatchlist(window: WindowId | null): Watchlist {
-  const lists = useWatchlistStore((s) => s.lists);
-  const activeId = useUiStore((s) => s.prefs.activeWatchlistId);
-  const windowList = useLayoutStore((s) => listOfWindow(s.layout.windows, window));
-  return windowWatchlist(lists, windowList, activeId);
-}
-
-export function chooseWatchlist(window: WindowId | null, id: string) {
-  if (window !== null) useLayoutStore.getState().setWindowList(window, id);
-  useUiStore.getState().setActiveWatchlist(id);
-}
+export const useWatchlist = (): Watchlist => useWatchlistStore((s) => watchlistOf(s.lists));

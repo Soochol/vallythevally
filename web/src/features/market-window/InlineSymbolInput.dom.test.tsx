@@ -549,7 +549,7 @@ describe("InlineSymbolInput", () => {
       lists: [{ id: "all", name: "관심", symbols: ["005930"], groups: [] }],
     });
     useUiStore.setState((s) => ({
-      prefs: { ...s.prefs, activeWatchlistId: "all", recentSymbols: ["035420"] },
+      prefs: { ...s.prefs, recentSymbols: ["035420"] },
     }));
 
     render(

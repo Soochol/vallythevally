@@ -104,13 +104,17 @@ test("다른 창을 닫아도 관심종목 방향키가 이어지고 다시 관�
   await showsSymbol(page, "삼성전자우");
 });
 
-test("관심종목 창이 둘이면 마지막으로 누른 창의 목록만 움직이고 스크리너를 누르면 스크리너가 움직인다", async ({ scenario, screener, page }) => {
+test("관심종목 창이 둘이면 마지막으로 누른 창의 그룹만 움직이고 스크리너를 누르면 스크리너가 움직인다", async ({ scenario, screener, page }) => {
   const result = allResult();
   scenario.documents.saveWatchlists({
     revision: 100,
     lists: [
-      { id: "L1", name: "첫째", symbols: ["005930", "086520"], groups: [] },
-      { id: "L2", name: "둘째", symbols: ["005935", "000660"], groups: [] },
+      {
+        id: "L",
+        name: "기본",
+        symbols: ["005930", "086520", "005935", "000660"],
+        groups: [{ id: "first", name: "첫째", symbols: ["005930", "086520"] }, { id: "second", name: "둘째", symbols: ["005935", "000660"] }],
+      },
     ],
   });
   scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
@@ -119,8 +123,8 @@ test("관심종목 창이 둘이면 마지막으로 누른 창의 목록만 움�
   const layout = scenario.documents.layout();
   const chart: LayoutWindow = { ...layout.windows.find((w) => w.kind === "chart")!, link: "a" };
   const screen: LayoutWindow = { ...layout.windows.find((w) => w.kind === "screener")!, link: "a" };
-  const watch1: LayoutWindow = { id: "watchlist", link: "a", kind: "watchlist", list: "L1" };
-  const watch2: LayoutWindow = { id: "watchlist-2", link: "a", kind: "watchlist", list: "L2" };
+  const watch1: LayoutWindow = { id: "watchlist", link: "a", kind: "watchlist", grid: { cols: 1, rows: 1, cells: [], hidden: ["second"] } };
+  const watch2: LayoutWindow = { id: "watchlist-2", link: "a", kind: "watchlist", grid: { cols: 1, rows: 1, cells: [], hidden: ["first"] } };
   scenario.documents.saveLayout({
     ...layout,
     revision: layout.revision + 1,

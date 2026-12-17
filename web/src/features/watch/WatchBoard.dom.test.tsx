@@ -27,7 +27,7 @@ function seed(grid: WatchGrid | null) {
       { id: "net", name: "인터넷", symbols: ["035420"] },
     ],
   }], 10);
-  useUiStore.setState((s) => ({ ...s, prefs: { ...DEFAULT_UI_PREFS, activeWatchlistId: "L", collapsedWatchGroups: [] } }));
+  useUiStore.setState((s) => ({ ...s, prefs: { ...DEFAULT_UI_PREFS, collapsedWatchGroups: [] } }));
 }
 
 function makeTransfer() {
@@ -85,7 +85,37 @@ test("배열 단추에서 2 × 2를 고르면 그룹이 칸에 차례로 나뉘�
   expect(groupsByCell()).toEqual([["chip"], ["cell"]]);
 
   fireEvent.click(screen.getByRole("button", { name: "가려진 1그룹" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "모두 보이기" }));
   expect(groupsByCell()).toEqual([["chip"], ["cell"], ["net"], []]);
+});
+
+test("그룹 메뉴로 이 창에서 숨기면 자리와 종목은 남고, 가려진 그룹 메뉴나 되돌리기로 다시 보인다", () => {
+  const grid: WatchGrid = { cols: 2, rows: 1, cells: [["chip"], ["cell", "net"]] };
+  seed(grid);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  const hideCell = () => {
+    fireEvent.click(screen.getByRole("button", { name: "2차전지 그룹 메뉴" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "이 창에서 숨기기" }));
+  };
+  hideCell();
+  expect(groupsByCell()).toEqual([["chip"], ["net"]]);
+  expect(symbolsOf("cell")).toEqual(["086520"]);
+  expect(screen.getByText("3종목")).toBeTruthy();
+  act(() => { useSelectionStore.getState().toast!.undo!.run(); });
+  expect(groupsByCell()).toEqual([["chip"], ["cell", "net"]]);
+
+  hideCell();
+  fireEvent.click(screen.getByRole("button", { name: "가려진 1그룹" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^2차전지/ }));
+  expect(groupsByCell()[1]!.toSorted()).toEqual(["cell", "net"]);
+  expect(screen.queryByTestId("watch-hidden-btn")).toBeNull();
+});
+
+test("보이는 그룹이 하나면 숨길 수 없다", () => {
+  seed({ cols: 1, rows: 1, cells: [], hidden: ["cell", "net"] });
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  fireEvent.click(screen.getByRole("button", { name: "반도체 그룹 메뉴" }));
+  expect(screen.getByRole("menuitem", { name: "이 창에서 숨기기" }).hasAttribute("disabled")).toBe(true);
 });
 
 test("종목을 다른 칸의 빈 바닥에 놓으면 그 칸의 마지막 그룹으로 옮기고 되돌리기를 내놓는다", () => {

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WindowId } from "../../layout/kinds";
-import { dropRow, type DropTarget, MAX_WATCH_GROUPS, type WatchRowRef } from "../../lib/watchlist";
+import { dropRow, type DropTarget, MAX_WATCH_GROUPS, type WatchRowRef, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { hasDraggedSymbol, readDraggedSymbol, type SymbolDragPayload, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -182,7 +182,7 @@ export function useWatchDrag({ list, sender, edge, namingIn, onFocusRow }: UseWa
       const how = howFor(e, target);
       if ("list" in dropRow(list, dragged, target, how)) {
         const name = useSymbolDragStore.getState().payload?.name ?? dragged.code;
-        const groupName = list.groups.find((g) => g.id === target.groupId)?.name ?? list.name;
+        const groupName = list.groups.find((g) => g.id === target.groupId)?.name ?? WATCHLIST_TITLE;
         const undo = removalUndo(store.dropRow(list.id, dragged, target, how));
         setCollapsed(target.groupId, false);
         useSelectionStore.getState().showToast(`${how === "copy" ? "복사했습니다" : "옮겼습니다"}: ${name} → ${groupName}`, undo ?? undefined);

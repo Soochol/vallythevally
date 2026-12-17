@@ -4,7 +4,7 @@ import type { Venue } from "../api/generated/Venue";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UiState } from "../api/generated/UiState";
 import { isVenue } from "../lib/venue";
-import { DEFAULT_WATCH_COLUMNS, WATCH_COLUMNS, type WatchColumn } from "../lib/watchlist";
+import { DEFAULT_WATCH_COLUMNS, type MergedWatchlists, WATCH_COLUMNS, type WatchColumn } from "../lib/watchlist";
 import { NO_HOTKEY_OVERRIDES, parseHotkeys, type HotkeyOverrides } from "../lib/hotkeys";
 import { DEFAULT_DRAWING_PREFS, parseDrawingPrefs, type DrawingPrefs } from "../chart/drawings/prefs";
 import { parseChartPeriodTemplates, type PeriodSettingsMap } from "../chart/settings";
@@ -34,7 +34,7 @@ export interface UiPrefs {
   lastLayoutId: string | null;
   theme: Theme;
   recentSymbols: SymbolCode[];
-  activeWatchlistId: string | null;
+  mergedWatchLists: MergedWatchlists;
   watchColumns: readonly WatchColumn[];
   drawing: DrawingPrefs;
   lastMinute: MinutePeriod;
@@ -70,7 +70,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   lastLayoutId: null,
   theme: "dark",
   recentSymbols: [],
-  activeWatchlistId: null,
+  mergedWatchLists: {},
   watchColumns: DEFAULT_WATCH_COLUMNS,
   drawing: DEFAULT_DRAWING_PREFS,
   lastMinute: "3m",
@@ -100,6 +100,7 @@ const isCrosshairSyncPref = (x: unknown): x is CrosshairSyncPref =>
   && isCrosshairScope((x as Record<string, unknown>).scope);
 
 const isStringArray = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === "string");
+const isMergedWatchlists = (x: unknown): x is MergedWatchlists => typeof x === "object" && x !== null && !Array.isArray(x) && Object.values(x).every(isStringArray);
 const isColumns = (x: unknown): x is WatchColumn[] =>
   Array.isArray(x) && x.every((c) => (WATCH_COLUMNS as readonly unknown[]).includes(c)) && new Set(x).size === x.length;
 
@@ -110,7 +111,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -134,7 +135,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     lastLayoutId: pick("lastLayoutId", lastLayoutId, (x): x is string | null => x === null || typeof x === "string", null),
     theme: "dark",
     recentSymbols: pick("recentSymbols", recentSymbols, isStringArray, [], true).slice(0, MAX_RECENT),
-    activeWatchlistId: pick("activeWatchlistId", activeWatchlistId, (x): x is string | null => x === null || typeof x === "string", null, true),
+    mergedWatchLists: pick("mergedWatchLists", mergedWatchLists, isMergedWatchlists, {}, true),
     watchColumns: pick("watchColumns", watchColumns, isColumns, DEFAULT_WATCH_COLUMNS, true),
     drawing: parseDrawingPrefs(drawing),
     placementMode: pick("placementMode", placementMode, (x): x is LayoutMode => x === "dock" || x === "canvas", DEFAULT_UI_PREFS.placementMode, true),

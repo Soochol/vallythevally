@@ -1,7 +1,7 @@
 import { type RefObject, useCallback, useRef, useState } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { groupNameProblem, MAX_WATCH_GROUPS } from "../../lib/watchlist";
+import { groupNameProblem, MAX_WATCH_GROUPS, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ChevronIcon, PlusIcon } from "../../ui/icons";
@@ -24,7 +24,7 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
   const offersNewGroup = name !== "" && !list.groups.some((g) => g.name === name);
   const singleGroup = list.groups.length <= 1;
   const radioItems: MenuItem[] = singleGroup
-    ? (shown(list.name) ? [{ kind: "radio", label: list.name, value: group.id, hint: `${group.symbols.length}`, checked: true, onSelect: () => choose(group.id) }] : [])
+    ? (shown(WATCHLIST_TITLE) ? [{ kind: "radio", label: WATCHLIST_TITLE, value: group.id, hint: `${group.symbols.length}`, checked: true, onSelect: () => choose(group.id) }] : [])
     : list.groups.filter((g) => shown(g.name)).map((g): MenuItem => ({ kind: "radio", label: g.name, value: g.id, hint: `${g.symbols.length}`, checked: g.id === group.id, onSelect: () => choose(g.id) }));
   const items: MenuItem[] = [
     ...radioItems,
@@ -37,7 +37,7 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
       } } satisfies MenuItem,
     ] : []),
   ];
-  const shownName = singleGroup ? list.name : group.name;
+  const shownName = singleGroup ? WATCHLIST_TITLE : group.name;
   return <div ref={root} className="min-w-0 flex-none">
     <button ref={pillRef} type="button" aria-label={`넣을 곳: ${shownName}`} aria-haspopup="menu" aria-expanded={open} title="넣을 곳 바꾸기 (Tab)"
       onClick={() => setOpen((o) => !o)}

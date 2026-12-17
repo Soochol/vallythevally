@@ -1,7 +1,7 @@
 import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { rowExists, rowKey, WATCH_COLUMN_LABEL, type WatchExtraColumn, type WatchRowRef, type WatchSection, watchSections } from "../../lib/watchlist";
+import { rowExists, rowKey, WATCH_COLUMN_LABEL, type WatchExtraColumn, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import type { WatchPlacement } from "../../layout/windows/watchGrid";
 import { densitySpec } from "../../persist/density";
@@ -22,7 +22,7 @@ import { useWatchDrag } from "./useWatchDrag";
 import { type WatchBoardMetrics, watchBoardMinSize } from "./watchBoardLayout";
 import { WatchCell, type WatchCellHandle } from "./WatchCell";
 import { WatchEmpty } from "./WatchEmpty";
-import { moveWatchGroup, placeNewWatchGroup, shiftWatchGroup } from "./watchGridActions";
+import { hideWatchGroup, moveWatchGroup, placeNewWatchGroup, shiftWatchGroup } from "./watchGridActions";
 import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, syncWatchActiveRows, useWatchKeys, watchActiveTarget, type WatchRowBoard, watchRowsOf } from "./watchKeys";
 import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import type { WatchSectionSlice } from "./watchVirtual";
@@ -237,7 +237,7 @@ export function WatchBoard({ sender, list, shape, placement, naming, onNaming, f
 
   const renderSection = (cell: number, { group, symbols: codes }: WatchSection, slice: WatchSectionSlice) => {
     const rows = codes.slice(slice.start, slice.end).map((code, offset) => renderRow(code, group.id, slice.start + offset));
-    if (!grouped) return <ul key={group.id} aria-label={list.name} style={sliceStyle(slice)}>{rows}</ul>;
+    if (!grouped) return <ul key={group.id} aria-label={WATCHLIST_TITLE} style={sliceStyle(slice)}>{rows}</ul>;
     const groupCollapsed = effectiveCollapsed.includes(group.id);
     const dropActive = drag.isSectionDropActive(group.id);
     const panelId = `${panelPrefix}-${group.id}`;
@@ -271,6 +271,7 @@ export function WatchBoard({ sender, list, shape, placement, naming, onNaming, f
               shiftWatchGroup(sender, list, group, step);
               setFocusGroup(group.id);
             },
+            hide: placement.flat().length > 1 ? () => hideWatchGroup(sender, list, group) : null,
           }}
           panelId={panelId}
         />
@@ -296,7 +297,7 @@ export function WatchBoard({ sender, list, shape, placement, naming, onNaming, f
 
   const groupHint = (groupId: string): string | undefined => {
     const cell = cellGroupIds.findIndex((ids) => ids.includes(groupId));
-    if (cell < 0) return "가려진 칸";
+    if (cell < 0) return "가려짐";
     return framed ? `칸 ${cell + 1}` : undefined;
   };
 
@@ -315,7 +316,7 @@ export function WatchBoard({ sender, list, shape, placement, naming, onNaming, f
 
   return (
     <>
-      {symbols.length === 0 && (!framed || list.groups.length === 1) && <WatchEmpty list={list} />}
+      {symbols.length === 0 && (!framed || list.groups.length === 1) && <WatchEmpty list={list} shownGroups={placement.flat()} />}
       <div
         ref={boardRef}
         tabIndex={-1}
@@ -323,7 +324,7 @@ export function WatchBoard({ sender, list, shape, placement, naming, onNaming, f
         data-framed={framed ? "" : undefined}
         data-symbol-drop-target={listDropActive ? "list" : undefined}
         role={framed ? "group" : undefined}
-        aria-label={framed ? list.name : undefined}
+        aria-label={framed ? WATCHLIST_TITLE : undefined}
         className={`watch-board ${listDropActive ? LIST_DROP_ACTIVE : ""}`}
         onDragOverCapture={trackEdges}
         {...drag.areaDropProps(framed ? null : (cellGroupIds[0]?.at(-1) ?? null))}
@@ -342,7 +343,7 @@ export function WatchBoard({ sender, list, shape, placement, naming, onNaming, f
               key={cell}
               index={cell}
               framed={framed}
-              listName={list.name}
+              listName={WATCHLIST_TITLE}
               sections={sections}
               grouped={grouped}
               collapsed={effectiveCollapsed}

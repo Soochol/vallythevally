@@ -88,7 +88,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
                 ))}
               </select>
             </span>
-            <span className="text-xs text-text-2">이미 그 그룹에 있는 종목은 합칩니다. 목록에서 빠지는 종목 0</span>
+            <span className="text-xs text-text-2">이미 그 그룹에 있는 종목은 합칩니다. 관심종목에서 빠지는 종목 0</span>
           </span>
         </label>
         <label className={`flex cursor-pointer items-start gap-2 rounded-m p-2 ${mode === "drop" ? "bg-accent-soft text-text" : "hover:bg-[var(--hover)]"}`}>
@@ -102,7 +102,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
           />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-[600] text-text">종목도 지우기</span>
-            <span className="text-xs text-text-2">{goneCount}종목이 목록에서 빠지고 {stayCount}종목은 다른 그룹에 남습니다</span>
+            <span className="text-xs text-text-2">{goneCount}종목이 관심종목에서 빠지고 {stayCount}종목은 다른 그룹에 남습니다</span>
           </span>
         </label>
       </div>

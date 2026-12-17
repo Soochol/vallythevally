@@ -11,16 +11,12 @@ test.beforeEach(async ({ page }) => {
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${code}"]`);
-const listButton = (page: Page) => panel(page).getByRole("button", { name: /^관심종목 목록: / });
 const codes = (page: Page) => panel(page).locator("li[data-code]").evaluateAll((rows) => rows.map((el) => el.getAttribute("data-code")));
 
 async function seed(scenario: Scenario, symbols = ["005930", "086520", "005935"]) {
   scenario.reply("/api/symbols/0205H0", { body: { code: "0205H0", name: "에스케이증권제14호기업인수목적", kind: "common", market: "kosdaq", nxtEnabled: false } });
   scenario.reply("/api/symbols/0000D0", { body: { code: "0000D0", name: "KODEX 미국배당다우존스타겟커버드콜액티브", kind: "etf", market: "kospi", nxtEnabled: false } });
-  scenario.documents.saveWatchlists({ revision: 100, lists: [
-    { id: "source", name: "기본", symbols },
-    { id: "target", name: "반도체", symbols: [] },
-  ] });
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "source", name: "기본", symbols }] });
 
 }
 
@@ -156,29 +152,22 @@ test("빼기 저장이 처음 실패해도 되돌린 목록을 다시 저장한�
   expect(scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "086520", "005935"]);
 });
 
-test("다른 탭이 복제한 목록을 유지하면서 빠진 종목만 원래 위치에 되돌린다", async ({ scenario, page, context }) => {
+test("다른 탭이 그룹을 더하면 되돌리기는 눌리지 않고 더한 그룹도 남는다", async ({ scenario, page, context }) => {
   await seed(scenario);
   await page.goto("/");
   await expect(row(page, "086520")).toContainText("에코프로");
   await action(page, "086520", "관심종목에서 빼기");
-  await pollSaved(async () => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
   const other = await context.newPage();
   await other.goto("/");
-  await listButton(other).click();
-  await other.getByRole("menuitem", { name: "복제", exact: true }).click();
-  await pollSaved(async () => scenario.documents.watchlists().lists.length).toBe(3);
-  const before = scenario.documents.watchlists();
+  await panel(other).getByRole("button", { name: "관심종목 그룹 더하기" }).click();
+  await panel(other).getByRole("textbox", { name: "그룹 이름" }).press("Enter");
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.length).toBe(2);
   await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
-  await pollSaved(async () => scenario.documents.watchlists().lists).toEqual([
-    {
-      ...before.lists[0],
-      symbols: ["005930", "086520", "005935"],
-      groups: before.lists[0]!.groups.map((g, i) => (i === 0 ? { ...g, symbols: ["005930", "086520", "005935"] } : g)),
-    },
-    ...before.lists.slice(1),
-  ]);
+  await expect(page.getByRole("button", { name: "되돌리기", exact: true })).toBeDisabled();
+  expect(scenario.documents.watchlists().lists[0]).toMatchObject({ symbols: ["005930", "005935"] });
+  expect(scenario.documents.watchlists().lists[0]!.groups).toHaveLength(2);
 });
 
 test("다른 탭이 같은 목록을 바꾸면 빼기 되돌리기를 비활성화한다", async ({ scenario, page, context }) => {
@@ -227,10 +216,6 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
   await expect.poll(() => codes(page)).toEqual(["005930", "086520", "005935"]);
   await row(page, "005935").dragTo(row(page, "005930"));
   await expect.poll(() => codes(page)).toEqual(["005935", "005930", "086520"]);
-  await action(page, "086520", "다른 목록에 복사");
-  await page.getByRole("menu", { name: /다른 목록으로$/ }).getByRole("menuitem", { name: "반도체", exact: true }).last().click();
-  await pollSaved(async () => scenario.documents.watchlists().lists[1]!.symbols).toEqual(["086520"]);
-  await expect.poll(() => codes(page)).toEqual(["005935", "005930", "086520"]);
   const button = row(page, "086520").locator("[data-main]");
   await button.focus();
   await button.press("Shift+F10");
@@ -239,7 +224,7 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
   await expect(button).toBeFocused();
 });
 
-test("빼기 알림은 원래 위치를 복원하고 다른 목록 편집 뒤에는 되돌리지 않는다", async ({ scenario, page }) => {
+test("빼기 알림은 원래 위치를 복원하고 다른 편집 뒤에는 되돌리지 않는다", async ({ scenario, page }) => {
   await seed(scenario);
   await page.goto("/");
   await expect(row(page, "086520")).toContainText("에코프로");
@@ -251,33 +236,6 @@ test("빼기 알림은 원래 위치를 복원하고 다른 목록 편집 뒤에
   await row(page, "005935").locator("[data-main]").press("Alt+ArrowUp");
   await expect(page.getByRole("button", { name: "되돌리기", exact: true })).toBeDisabled();
   await expect.poll(() => codes(page)).toEqual(["005935", "005930"]);
-});
-
-test("목록 복제·이름 바꾸기는 순서를 보존하며 목록 지우기는 확인 뒤에만 실행한다", async ({ scenario, page }) => {
-  await seed(scenario);
-  await page.goto("/");
-  await listButton(page).click();
-  const menu = page.getByRole("menu", { name: "관심종목 목록", exact: true });
-  await expect(menu.getByRole("menuitemradio").first()).toHaveText("기본3");
-  await menu.getByRole("menuitem", { name: "복제", exact: true }).click();
-  await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 기본 복사");
-  await expect.poll(() => codes(page)).toEqual(["005930", "086520", "005935"]);
-  await listButton(page).click();
-  await menu.getByRole("menuitem", { name: "이름 바꾸기", exact: true }).click();
-  const input = panel(page).getByRole("textbox", { name: "목록 이름", exact: true });
-  await input.fill("장기 관찰");
-  await input.press("Enter");
-  await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 장기 관찰");
-  await listButton(page).click();
-  await menu.getByRole("menuitem", { name: "목록 지우기", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "취소", exact: true }).click();
-  await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 장기 관찰");
-  await listButton(page).click();
-  await menu.getByRole("menuitem", { name: "목록 지우기", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "목록 지우기", exact: true }).click();
-  await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 반도체");
-  await page.reload();
-  await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 반도체");
 });
 
 test("관심종목 줄에는 종목 코드가 보이지 않는다", async ({ scenario, page }) => {

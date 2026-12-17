@@ -28,7 +28,7 @@ function seedWatchlist(list: Watchlist, collapsedWatchGroups: string[] = []) {
   useWatchlistStore.getState().load([list], 10);
   useUiStore.setState((s) => ({
     ...s,
-    prefs: { ...DEFAULT_UI_PREFS, activeWatchlistId: list.id, collapsedWatchGroups },
+    prefs: { ...DEFAULT_UI_PREFS, collapsedWatchGroups },
   }));
 }
 

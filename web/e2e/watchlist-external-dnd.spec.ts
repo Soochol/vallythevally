@@ -193,7 +193,7 @@ test("빈 관심종목 목록 영역과 새 그룹 칸에 순위 종목을 드�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(rankingRow(page, "000660")).toBeVisible();
-  await expect(watchPanel(page).getByText("기본에 종목이 없습니다")).toBeVisible();
+  await expect(watchPanel(page).getByText("관심종목이 없습니다")).toBeVisible();
 
   const dropArea = watchPanel(page).locator("[data-watch-drop-area]");
   await hoverDrag(page, rankingRow(page, "000660"), dropArea);

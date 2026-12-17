@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use domain::{Feed, Symbol, Venue};
-use setup::{DocumentKind, JSON_LIMIT, MAX_CHART_WINDOWS, MAX_HEATMAP_THEME_ID_BYTES, MAX_HEATMAP_THEME_NAME_CHARS, MAX_HEATMAP_THEME_SYMBOLS, MAX_HEATMAP_THEMES, MAX_WATCHLIST_ID_BYTES, MAX_WATCHLIST_NAME_CHARS, MAX_WATCHLISTS, MAX_WATCH_GROUPS};
+use setup::{DocumentKind, JSON_LIMIT, MAX_CHART_WINDOWS, MAX_HEATMAP_THEME_ID_BYTES, MAX_HEATMAP_THEME_NAME_CHARS, MAX_HEATMAP_THEME_SYMBOLS, MAX_HEATMAP_THEMES, MAX_WATCHLIST_ID_BYTES, MAX_WATCHLIST_NAME_CHARS, MAX_WATCHLISTS, MAX_STORED_WATCH_GROUPS};
 
 use crate::api::{self, ApiErrorCode, HeatmapThemes, LayoutInput, Screen, Screens, Watchlist, Watchlists, WindowContent};
 use crate::drawing_api::{DrawingInput, PANEL_INDICATOR_ID_BYTES};
@@ -77,8 +77,8 @@ pub(crate) fn check_watchlists(all: &Watchlists) -> Result<(), Refusal> {
 
 fn check_watch_groups<'a>(list: &'a Watchlist, ids: &mut HashSet<&'a str>) -> Result<(), Refusal> {
     let list_name = &list.name;
-    if list.groups.len() > MAX_WATCH_GROUPS {
-        return Err(invalid(format!("관심종목 목록 {list_name}의 그룹은 {MAX_WATCH_GROUPS}개까지입니다: {}개", list.groups.len())));
+    if list.groups.len() > MAX_STORED_WATCH_GROUPS {
+        return Err(invalid(format!("관심종목 목록 {list_name}의 그룹은 {MAX_STORED_WATCH_GROUPS}개까지입니다: {}개", list.groups.len())));
     }
     let members: HashSet<&str> = list.symbols.iter().map(|c| c.0.as_str()).collect();
     let mut names = HashSet::new();
@@ -307,7 +307,7 @@ fn check_index_intraday(
 const MAX_WATCH_GRID_COLS: u8 = 12;
 const MAX_WATCH_GRID_ROWS: u8 = 4;
 const MAX_WATCH_GRID_CELLS: usize = 48;
-const MAX_WATCH_GRID_GROUPS: usize = MAX_WATCHLISTS * MAX_WATCH_GROUPS;
+const MAX_WATCH_GRID_GROUPS: usize = MAX_STORED_WATCH_GROUPS;
 
 fn check_watch_grid(window_id: &str, grid: &api::WatchGrid) -> Result<(), Refusal> {
     if !(1..=MAX_WATCH_GRID_COLS).contains(&grid.cols) {
@@ -327,6 +327,11 @@ fn check_watch_grid(window_id: &str, grid: &api::WatchGrid) -> Result<(), Refusa
     }
     if seen.len() > MAX_WATCH_GRID_GROUPS {
         return Err(invalid(format!("창 {window_id}의 칸에 놓은 그룹은 최대 {MAX_WATCH_GRID_GROUPS}개입니다: {}개", seen.len())));
+    }
+    let hidden = grid.hidden.as_deref().unwrap_or_default();
+    let mut seen_hidden = HashSet::new();
+    if hidden.len() > MAX_WATCH_GRID_GROUPS || hidden.iter().any(|group| group.is_empty() || group.len() > MAX_WATCHLIST_ID_BYTES || !seen_hidden.insert(group.as_str())) {
+        return Err(invalid(format!("창 {window_id}에서 숨긴 그룹 id가 비었거나 길거나 겹치거나 {MAX_WATCH_GRID_GROUPS}개를 넘습니다")));
     }
     Ok(())
 }

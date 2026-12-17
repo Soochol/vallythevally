@@ -163,9 +163,8 @@ export function importWatchlistGroups(themes: readonly HeatmapTheme[], list: Wat
   return { themes: next, report };
 }
 
-export function importNotices(listName: string, groupCount: number, report: ImportReport): string[] {
-  if (groupCount === 0) return [`‘${listName}’ 목록에는 그룹이 없어 가져올 테마가 없습니다.`];
-  const notices = [`‘${listName}’ 목록에서 테마 ${report.imported.length}개를 가져왔습니다.`];
+export function importNotices(report: ImportReport): string[] {
+  const notices = [`관심종목에서 테마 ${report.imported.length}개를 가져왔습니다.`];
   if (report.sameName.length > 0) notices.push(`이름이 같은 테마가 이미 있어 건너뜀: ${report.sameName.join(", ")}`);
   if (report.invalidName.length > 0) notices.push(`이름이 비었거나 ${MAX_THEME_NAME_CHARS}자를 넘어 건너뜀: ${report.invalidName.map((name) => `‘${name}’`).join(", ")}`);
   if (report.overThemeLimit.length > 0) notices.push(`테마가 ${MAX_THEMES}개를 넘어 건너뜀: ${report.overThemeLimit.join(", ")}`);

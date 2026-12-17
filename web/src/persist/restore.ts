@@ -19,11 +19,11 @@ import {
   restoreTapeMatrixFields,
   readLegacyTapeMatrixConfig,
 } from "../layout/windows/tapeMatrixConfig";
-import { isLegacyWatchView, isWatchGrid, normalizeWatchGrid, watchGridFromView } from "../layout/windows/watchGrid";
+import { isLegacyWatchView, isWatchGrid, keepOnlyGroups, normalizeWatchGrid, watchGridFromView } from "../layout/windows/watchGrid";
 import { alignLinks, DEFAULT_LAYOUT, isInvestorView, normalizeInvestorView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
-import { normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
+import { type MergedWatchlists, normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
 import { isPublicMode } from "../api/serverMode";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
@@ -48,6 +48,7 @@ export interface Restored {
   watchlists: readonly Watchlist[];
   watchlistDirty: boolean;
   watchlistNotices: readonly WatchlistNormalizationNotice[];
+  mergedListCount: number;
   serverRevisions: Record<SaveTarget, number>;
   revisions: Record<SaveTarget, number>;
 }
@@ -135,8 +136,10 @@ export async function restore(src: RestoreSources): Promise<Restored> {
   const localLists = localWatch ? parseWatchlists(localWatch.value.lists) : null;
   const normalizedWatch = normalizeWatchlists(localLists ?? serverWatch.lists);
 
+  const mergedWatchLists = normalizedWatch.merged === null ? ui.prefs.mergedWatchLists : { ...ui.prefs.mergedWatchLists, ...normalizedWatch.merged };
+
   const stored = await openLayout(src, ui.prefs.lastLayoutId);
-  const restored = stored ? await restoreLayout(stored, src) : {
+  const restored = stored ? await restoreLayout(stored, src, { groupIds: watchGroupIds(normalizedWatch.lists), merged: mergedWatchLists }) : {
     layout: { ...DEFAULT_LAYOUT, windows: withDefaultChartSettings(DEFAULT_LAYOUT.windows, ui.prefs.chartPeriodTemplates) }, dirty: true, serverCharts: [], revision: 0, serverRevision: 0,
   };
   const { layout } = restored;
@@ -155,9 +158,10 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     ...ui.prefs,
     ...(lastLayoutFixed ? { lastLayoutId: layout.id } : {}),
     ...(migratedCrosshair ? { crosshairSync: layoutCrosshair } : {}),
+    mergedWatchLists,
   };
   const serverRevisions = { layout: stored?.revision ?? 0, ui: serverUi, watchlist: serverWatch.revision };
-  const uiChanged = lastLayoutFixed || migratedCrosshair || nextExtra !== ui.extra;
+  const uiChanged = lastLayoutFixed || migratedCrosshair || nextExtra !== ui.extra || normalizedWatch.merged !== null;
   return {
     layout,
     layoutDirty: restored.dirty,
@@ -167,6 +171,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     watchlists: normalizedWatch.lists,
     watchlistDirty: localLists !== null || normalizedWatch.changed,
     watchlistNotices: normalizedWatch.cappedMerges,
+    mergedListCount: Object.keys(normalizedWatch.merged ?? {}).length,
     serverRevisions,
     revisions: {
       layout: restored.revision,
@@ -184,12 +189,22 @@ export interface RestoredLayout {
   revision: number;
 }
 
-export async function restoreLayout(stored: Layout, src: Pick<RestoreSources, "unsaved">): Promise<RestoredLayout> {
+export interface RetiredWatchLists {
+  readonly groupIds: readonly string[];
+  readonly merged: MergedWatchlists;
+}
+
+export const watchGroupIds = (lists: readonly Watchlist[]): string[] => lists.flatMap((list) => list.groups.map((group) => group.id));
+
+const retiredGroups = (raw: LayoutWindow, retired: RetiredWatchLists): readonly string[] | undefined =>
+  raw.kind === "watchlist" && raw.list ? retired.merged[raw.list] : undefined;
+
+export async function restoreLayout(stored: Layout, src: Pick<RestoreSources, "unsaved">, retired: RetiredWatchLists): Promise<RestoredLayout> {
   const local = newer(src.unsaved("layout"), layoutPath(stored.id), stored.revision);
   const opened = (local && asLayout(local.value, stored)) || stored;
-  let migratedLegacy = false;
+  let migratedLegacy = opened.windows.some((w) => retiredGroups(w, retired) !== undefined);
   const restoredWindows = opened.windows.map((w) => {
-    const restoredWindow = restoreWindow(w);
+    const restoredWindow = restoreWindow(w, retired);
     if (w.kind === "tape_matrix" && !hasStoredTapeMatrixFields(w) && readLegacyTapeMatrixConfig(restoredWindow.id) !== null) migratedLegacy = true;
     return restoredWindow;
   });
@@ -222,14 +237,16 @@ function readBrokerBoardScope(raw: LayoutWindow): BrokerBoardScope | undefined {
   return isBrokerBoardScope(raw.boardScope) && raw.boardScope !== "top" ? raw.boardScope : undefined;
 }
 
-function restoreWindow(raw: LayoutWindow): WindowState {
+function restoreWindow(raw: LayoutWindow, retired: RetiredWatchLists): WindowState {
   const base = { id: windowId(raw.id), link: raw.link };
   switch (raw.kind) {
     case "order":
       return { ...base, kind: raw.kind, venue: raw.venue, ...optional("symbol", raw.symbol) };
     case "watchlist": {
-      const grid = normalizeWatchGrid(raw.grid) ?? watchGridFromView(raw.view);
-      return { ...base, kind: raw.kind, ...optional("list", raw.list), ...(grid ? { grid } : {}) };
+      const stored = normalizeWatchGrid(raw.grid) ?? watchGridFromView(raw.view);
+      const kept = retiredGroups(raw, retired);
+      const grid = kept === undefined ? stored : keepOnlyGroups(stored, retired.groupIds, kept);
+      return { ...base, kind: raw.kind, ...(grid ? { grid } : {}) };
     }
     case "screener":
       return { ...base, kind: raw.kind, ...optional("screen", raw.screen) };

@@ -28,7 +28,7 @@ import {
 import { isTypingTarget } from "../../lib/typingTarget";
 import { quoteBook } from "../../stores/realtime";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
-import { useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlistStore, watchlistOf } from "../../stores/watchlist";
 import type { HeatmapSettings } from "./settings";
 import { createSerialQueue, projectBoardThemes, snapshotVisualThemes, themesFromBoard, type LiveMemberQuote } from "./themeInlineEdit";
 
@@ -55,7 +55,7 @@ export interface InlineEditActions {
   transferStock(fromId: string, toId: string, code: SymbolCode, options?: { copy?: boolean; targetCode?: SymbolCode; after?: boolean }): void;
   addSymbol(themeId: string, code: SymbolCode, symbolName: string): void;
   removeSymbol(themeId: string, code: SymbolCode, symbolName: string): void;
-  importFromWatchlist(listId: string): string[];
+  importFromWatchlist(groupId: string | null): string[];
   importFromCatalog(catalogThemes: readonly CatalogTheme[], pickedIds: ReadonlySet<string>, mode: CatalogImportMode): CatalogImportReport;
 }
 
@@ -480,9 +480,9 @@ export function useHeatmapInlineEdit(
     });
   }, [commit, currentThemes]);
 
-  const importFromWatchlist = useCallback((listId: string): string[] => {
-    const list = useWatchlistStore.getState().lists.find((candidate) => candidate.id === listId);
-    if (!list) return [];
+  const importFromWatchlist = useCallback((groupId: string | null): string[] => {
+    const watchlist = watchlistOf(useWatchlistStore.getState().lists);
+    const list = groupId === null ? watchlist : { ...watchlist, groups: watchlist.groups.filter((group) => group.id === groupId) };
     const base = currentThemes();
     const generatedIds: string[] = [];
     const { themes, report } = importWatchlistGroups(base, list, () => {
@@ -490,7 +490,7 @@ export function useHeatmapInlineEdit(
       generatedIds.push(id);
       return id;
     });
-    const notices = importNotices(list.name, list.groups.length, report);
+    const notices = importNotices(report);
     if (report.imported.length === 0) {
       toast(notices[0] ?? "가져올 테마가 없습니다", undefined, "warning");
       return notices;

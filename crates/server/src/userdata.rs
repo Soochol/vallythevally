@@ -1776,9 +1776,9 @@ mod tests {
         }
     }
 
-    fn watch_grid_window(id: &str, cols: u8, rows: u8, cells: &[&[&str]]) -> LayoutWindow {
+    fn watch_grid_window(id: &str, cols: u8, rows: u8, cells: &[&[&str]], hidden: &[&str]) -> LayoutWindow {
         let cells = cells.iter().map(|groups| groups.iter().map(|group| group.to_string()).collect()).collect();
-        LayoutWindow { id: window_id(id), link: None, content: WindowContent::Watchlist { list: Some("L1".into()), view: None, grid: Some(WatchGrid { cols, rows, cells }) } }
+        LayoutWindow { id: window_id(id), link: None, content: WindowContent::Watchlist { list: Some("L1".into()), view: None, grid: Some(WatchGrid { cols, rows, cells, hidden: Some(hidden.iter().map(|group| group.to_string()).collect()) }) } }
     }
 
     #[tokio::test]
@@ -1787,23 +1787,32 @@ mod tests {
         let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
         let windows = vec![
             chart("c", "005930", Some(Venue::Krx)),
-            watch_grid_window("w-sparse", 2, 2, &[&["g1", "g3"], &[], &["g2"], &[]]),
-            watch_grid_window("w-hidden", 1, 1, &[&["g1"], &["g2"]]),
-            watch_grid_window("w-widest", 12, 4, &[]),
-            watch_grid_window("w-default", 1, 1, &[&[]]),
+            watch_grid_window("w-sparse", 2, 2, &[&["g1", "g3"], &[], &["g2"], &[]], &["g3"]),
+            watch_grid_window("w-hidden", 1, 1, &[&["g1"], &["g2"]], &[]),
+            watch_grid_window("w-widest", 12, 4, &[], &[]),
+            watch_grid_window("w-default", 1, 1, &[&[]], &[]),
+            watch_grid_window("w-group-hidden", 1, 1, &[], &["g1"]),
         ];
         let layout = layout_at("L-grid", "칸", windows, 2);
         assert!(crate::setup_documents::check_layout("L-grid", &layout).is_ok());
         put_layout(&db, &layout, UnixSeconds(100)).await.unwrap();
 
         let reloaded = get_layout(&db, "L-grid").await.unwrap().windows;
-        assert_eq!(reloaded[1], watch_grid_window("w-sparse", 2, 2, &[&["g1", "g3"], &[], &["g2"]]));
-        assert_eq!(reloaded[2], watch_grid_window("w-hidden", 1, 1, &[&["g1"], &["g2"]]));
-        assert_eq!(reloaded[3], watch_grid_window("w-widest", 12, 4, &[]));
+        assert_eq!(reloaded[1], watch_grid_window("w-sparse", 2, 2, &[&["g1", "g3"], &[], &["g2"]], &["g3"]));
+        for (index, cols, rows) in [(2, 1, 1), (3, 12, 4)] {
+            let WindowContent::Watchlist { grid: Some(grid), .. } = &reloaded[index].content else { panic!("배열이 남아야 한다") };
+            assert_eq!((grid.cols, grid.rows, &grid.hidden), (cols, rows, &None));
+        }
+        assert_eq!(reloaded[5], watch_grid_window("w-group-hidden", 1, 1, &[], &["g1"]));
         assert_eq!(reloaded[4].content, WindowContent::Watchlist { list: Some("L1".into()), view: None, grid: None });
         let stored: Vec<Option<String>> =
             sqlx::query_scalar("SELECT watch_grid FROM layout_windows WHERE layout_id = 'L-grid' ORDER BY position").fetch_all(db.read()).await.unwrap();
-        assert_eq!(stored[1].as_deref(), Some(r#"{"cols":2,"rows":2,"cells":[["g1","g3"],[],["g2"]]}"#));
+        assert_eq!(stored[1].as_deref(), Some(r#"{"cols":2,"rows":2,"cells":[["g1","g3"],[],["g2"]],"hidden":["g3"]}"#));
+        let long = "g".repeat(setup::MAX_WATCHLIST_ID_BYTES + 1);
+        for hidden in [&["g1", "g1"][..], &[""], &[long.as_str()]] {
+            let refused = layout_at("L-bad", "칸", vec![chart("c", "005930", Some(Venue::Krx)), watch_grid_window("w", 1, 1, &[], hidden)], 2);
+            assert!(crate::setup_documents::check_layout("L-bad", &refused).is_err(), "{hidden:?}");
+        }
         assert_eq!((stored[0].as_deref(), stored[4].as_deref()), (None, None));
 
         let mut tx = db.begin_write().await.unwrap();

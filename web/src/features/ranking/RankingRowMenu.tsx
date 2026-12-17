@@ -1,7 +1,6 @@
 import type { RefObject } from "react";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import { useUiStore } from "../../stores/ui";
-import { useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlist } from "../../stores/watchlist";
 import { PlusIcon } from "../../ui/icons";
 import { copySymbolCode, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { Menu, type MenuItem } from "../menu/Menu";
@@ -25,8 +24,7 @@ interface Props {
 }
 
 export function RankingRowMenu({ row, menu, root, focusTarget, onWatchlists, onBack, onClose }: Props) {
-  const lists = useWatchlistStore((s) => s.lists);
-  const activeListId = useUiStore((s) => s.prefs.activeWatchlistId);
+  const list = useWatchlist();
   if (menu.kind === "watchlists") {
     return (
       <WatchGroupPickerMenu
@@ -46,7 +44,7 @@ export function RankingRowMenu({ row, menu, root, focusTarget, onWatchlists, onB
   const items: MenuItem[] = row.listed
     ? [
       common.heading,
-      { kind: "action", label: "관심종목에 넣기", icon: <PlusIcon />, hint: symbolMembershipHint(lists, activeListId, row.code), keepOpen: true, onSelect: onWatchlists },
+      { kind: "action", label: "관심종목에 넣기", icon: <PlusIcon />, hint: symbolMembershipHint(list, row.code), keepOpen: true, onSelect: onWatchlists },
       common.copyCode,
     ]
     : [common.heading, { kind: "action", label: "종목코드 복사", onSelect: () => void copySymbolCode(row.code) }];

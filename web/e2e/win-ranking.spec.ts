@@ -575,12 +575,6 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
           { id: "g2", name: "AI", symbols: [] },
         ],
       },
-      {
-        id: "day",
-        name: "단타",
-        symbols: [],
-        groups: [{ id: "d1", name: "오전돌파", symbols: [] }],
-      },
     ],
   });
   serveRankings(scenario);
@@ -595,7 +589,7 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
 
   const picker = page.getByRole("menu", { name: "삼성전자 관심종목에 넣기" });
   await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toHaveAttribute("aria-checked", "true");
-  await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toContainText("끄면 목록에서 빠짐");
+  await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toContainText("끄면 관심종목에서 빠짐");
   await expect(picker.getByRole("menuitemcheckbox", { name: /^AI/ })).toHaveAttribute("aria-checked", "false");
   await expect(picker.getByText("그룹 없음")).toHaveCount(0);
 
@@ -618,28 +612,11 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
     ["주도주", ["005930"]],
   ]);
 
-  await picker.getByRole("tab", { name: /^단타/ }).click();
-  await picker.getByRole("menuitemcheckbox", { name: /^오전돌파/ }).click();
-  await pollSaved(() => scenario.documents.watchlists().lists[1]!.groups.map((g) => [g.name, g.symbols])).toEqual([
-    ["오전돌파", ["005930"]],
-  ]);
-  await picker.getByRole("menuitemcheckbox", { name: /^오전돌파/ }).click();
-  await pollSaved(() => scenario.documents.watchlists().lists[1]!).toMatchObject({
-    symbols: [],
-    groups: [{ name: "오전돌파", symbols: [] }],
-  });
-  await picker.getByRole("menuitemcheckbox", { name: /^오전돌파/ }).click();
-  await pollSaved(() => scenario.documents.watchlists().lists[1]!.symbols).toEqual(["005930"]);
-  await picker.getByRole("menuitem", { name: "단타에서 완전히 빼기" }).click();
+  await picker.getByRole("menuitem", { name: "관심종목에서 완전히 빼기" }).click();
   await expect(picker).toBeVisible();
   await expect(picker.getByRole("textbox", { name: "그룹 찾기" })).toBeFocused();
-  await pollSaved(() => scenario.documents.watchlists().lists[1]!.symbols).toEqual([]);
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual([]);
 
-  await page.keyboard.press("Shift+Tab");
-  await expect(picker.getByRole("tab", { name: /^단타/ })).toBeFocused();
-  await page.keyboard.press("ArrowLeft");
-  await expect(picker.getByRole("tab", { name: /^기본/ })).toBeFocused();
-  await expect(picker.getByRole("tab", { name: /^기본/ })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Shift+Tab");
   await expect(picker.getByRole("button", { name: "뒤로" })).toBeFocused();
   await page.keyboard.press("Enter");

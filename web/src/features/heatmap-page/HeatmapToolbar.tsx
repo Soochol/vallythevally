@@ -4,7 +4,7 @@ import { COLOR_RANGES, legendStops } from "../../lib/heat/colors";
 import { formatCatalogUpdatedDate, isCatalogAvailable } from "../../lib/heatmapCatalog";
 import { MAX_THEME_NAME_CHARS, MAX_THEMES } from "../../lib/heatmapThemes";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlist } from "../../stores/watchlist";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
@@ -24,7 +24,7 @@ interface Props {
   searchInputRef?: Ref<HTMLInputElement>;
   onQueryChange(query: string): void;
   onCreateTheme(name: string): { ok: true; id: string } | { ok: false; problem: string };
-  onImportWatchlist(listId: string): string[];
+  onImportWatchlist(groupId: string | null): string[];
   catalog?: HeatmapCatalog;
   catalogUpdated?: boolean;
   onOpenCatalogImport?(): void;
@@ -102,7 +102,7 @@ function AddThemePopover({
   const titleId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const lists = useWatchlistStore((state) => state.lists);
+  const groups = useWatchlist().groups;
 
   useEffect(() => {
     if (open) input.current?.focus();
@@ -159,19 +159,20 @@ function AddThemePopover({
         <b>관심종목 그룹에서 가져오기</b>
       </div>
       <div className="hm-add-pop-imports" role="group" aria-label="관심종목 그룹에서 가져오기">
-        {lists.map((list) => (
-          <button
-            key={list.id}
-            type="button"
-            className="hm-add-pop-import-btn"
-            onClick={() => setNotices(onImportWatchlist(list.id))}
-          >
-            <span>{list.name}</span>
-            <small>그룹 {list.groups.length}개</small>
+        {groups.length > 1 && (
+          <button type="button" className="hm-add-pop-import-btn" onClick={() => setNotices(onImportWatchlist(null))}>
+            <span>모든 그룹</span>
+            <small>{groups.length}개</small>
+          </button>
+        )}
+        {groups.map((group) => (
+          <button key={group.id} type="button" className="hm-add-pop-import-btn" onClick={() => setNotices(onImportWatchlist(group.id))}>
+            <span>{group.name}</span>
+            <small>{group.symbols.length}종목</small>
           </button>
         ))}
       </div>
-      <p className="hm-add-pop-note">선택한 관심종목 목록의 그룹이 테마로 복사됩니다. 원본 관심종목은 바뀌지 않습니다.</p>
+      <p className="hm-add-pop-note">고른 관심종목 그룹이 테마로 복사됩니다. 원본 관심종목은 바뀌지 않습니다.</p>
       {notices.length > 0 && (
         <ul className="hm-add-pop-notices" role="status" aria-label="가져오기 결과">
           {notices.map((notice) => <li key={notice}>{notice}</li>)}
