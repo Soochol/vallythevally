@@ -24,6 +24,7 @@ const WINDOW_FOLDERS: readonly string[] = [
   "similar",
   "index-intraday",
   "investors",
+  "news",
 ];
 
 const FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {

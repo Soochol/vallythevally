@@ -45,6 +45,11 @@ export interface JumpAnchor {
 
 export const kstDateOf = (t: UnixSeconds): KstDate => formatBarTime(t, "D");
 
+export function barTargetDate(t: UnixSeconds, period: Period, today: KstDate): KstDate {
+  const target = isIntraday(period) || period === "D" ? kstDateOf(t) : kstDateOf(barInterval(t, period).end - 1);
+  return target > today ? today : target;
+}
+
 export function jumpAnchor(bar: Pick<Bar, "t"> | null, period: Period): JumpAnchor | null {
   if (!bar) return null;
   const interval = barInterval(bar.t, period);

@@ -33,7 +33,14 @@ export function dayInterval(date: KstDate): BarInterval {
   return barInterval(Date.parse(`${date}T00:00:00+09:00`) / 1000, "D");
 }
 
-export function calendarMonthGrid(year: number, month: number, today: KstDate, selected: KstDate | null): JumpCalendarMonth {
+export function calendarMonthGrid(
+  year: number,
+  month: number,
+  today: KstDate,
+  selected: KstDate | null,
+  options?: { readonly allowWeekends?: boolean },
+): JumpCalendarMonth {
+  const allowWeekends = options?.allowWeekends === true;
   const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const cells: (JumpCalendarDay | null)[] = [];
@@ -47,7 +54,7 @@ export function calendarMonthGrid(year: number, month: number, today: KstDate, s
     cells.push({
       date,
       day,
-      disabled: reason !== null,
+      disabled: allowWeekends ? isFuture : reason !== null,
       reason,
       isToday: date === today,
       isSelected: selected !== null && date === selected,

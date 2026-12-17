@@ -14,6 +14,7 @@ export const LINK_ROLE_DISPLAY: Readonly<Record<LinkRole, LinkRoleDisplay>> = Ob
 
 export const WINDOW_KEYWORDS: Readonly<Partial<Record<WindowKind, string>>> = Object.freeze({
   investors: "투자자 수급 기관 외국인",
+  news: "뉴스 기사 공시 news",
 });
 
 export function matchesWindowKind(kind: WindowKind, rawQuery: string): boolean {

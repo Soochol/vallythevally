@@ -426,6 +426,9 @@
   color: var(--text-off);
   cursor: not-allowed;
 }
+.chart-jump-cal-day[data-off]:not([data-selected]) {
+  color: var(--text-3);
+}
 .chart-jump-cal-day[data-today] {
   box-shadow: var(--ring-strong);
   color: var(--text);

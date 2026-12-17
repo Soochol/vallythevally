@@ -2,6 +2,7 @@ import type { IndexIntradayView } from "../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../api/generated/IndexSeries";
 import type { InvestorView } from "../api/generated/InvestorView";
 import type { LinkColor } from "../api/generated/LinkColor";
+import type { NewsScope } from "../api/generated/NewsScope";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 import {
@@ -41,6 +42,7 @@ import {
   type SimilarWindowState,
   type WindowState,
   normalizeInvestorView,
+  normalizeNewsScope,
   withSettingsByPeriod,
 } from "./layoutModel";
 
@@ -165,6 +167,14 @@ export function patchInvestorsWindow(w: WindowState, view: InvestorView | null):
   if (same) return w;
   const { view: _old, ...rest } = w;
   return nextView === undefined ? rest : { ...rest, view: nextView };
+}
+
+export function patchNewsWindow(w: WindowState, scope: NewsScope): WindowState {
+  if (w.kind !== "news") return w;
+  const nextScope = normalizeNewsScope(scope);
+  if (w.scope === nextScope) return w;
+  const { scope: _old, ...rest } = w;
+  return nextScope === undefined ? rest : { ...rest, scope: nextScope };
 }
 
 export function applyPeriodSettingsToWindow(
