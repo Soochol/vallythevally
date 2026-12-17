@@ -61,6 +61,7 @@ function minuteOnlyCurrentPart(
   }
   if (
     curSec >= pt.sec + 59
+    && pt.volume > 0
     && pt.open !== null
     && pt.high !== null
     && pt.low !== null
@@ -96,7 +97,7 @@ function resolveMinuteOhlcv(
     }
     return minuteOnlyCurrentPart(session.frames, pt, curMin, curSec);
   }
-  if (pt.open === null || pt.high === null || pt.low === null || pt.close === null) return null;
+  if (pt.volume === 0 || pt.open === null || pt.high === null || pt.low === null || pt.close === null) return null;
   return { open: pt.open, high: pt.high, low: pt.low, close: pt.close, volume: pt.volume };
 }
 
