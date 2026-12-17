@@ -352,6 +352,28 @@ test("교차 동시호가 6호가에서 같은 가격이 두 행에 있어도 �
   await expect(page.locator(".mw-lr[data-current]")).toContainText("70,100");
 });
 
+test("10호가창의 매도 가격 칸은 옅은 파랑, 매수 가격 칸은 옅은 빨강으로 줄 높이를 채우고 상한·하한 줄은 칠하지 않는다", async ({ page, scenario }) => {
+  await open(page, scenario, 70_000);
+  const priceCell = (price: number) => page.locator(`.mw-lr[data-price="${price}"]`);
+  const ask = await tokenColor(page, "--down-soft");
+  const bid = await tokenColor(page, "--up-soft");
+  for (const [price, color] of [[71_000, ask], [70_100, ask], [69_900, bid], [69_100, bid]] as const) {
+    const row = priceCell(price);
+    const cell = row.locator(".mw-px");
+    await expect(cell).toHaveCSS("background-color", color);
+    expect((await cell.boundingBox())!.height).toBeCloseTo((await row.boundingBox())!.height, 0);
+  }
+  for (const kind of ["upper", "lower"]) await expect(page.locator(`[data-limit-row="${kind}"] .mw-px`)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
+test("6호가에서 가격이 없는 줄의 가격 칸은 칠하지 않는다", async ({ page, scenario }) => {
+  await open(page, scenario, 70_000);
+  const bookSub = await subOf(scenario, "book");
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf([[70_100, 30], [70_200, 20], [70_300, 10]], [[70_000, 25], [69_900, 15], [69_800, 5]], [60, 45]) });
+  await expect(ladderRows(page).locator(".mw-px-num")).toHaveCount(6);
+  for (const cell of [page.locator(".mw-lr[data-empty] .mw-px").first(), page.locator(".mw-lr[data-empty] .mw-px").last()]) await expect(cell).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
 test("10호가창의 현재가 줄은 올린 면이고 테두리와 그림자가 없다", async ({ page, scenario }) => {
   await open(page, scenario, 70_000);
   const current = page.locator(".mw-lr[data-current] .mw-px");

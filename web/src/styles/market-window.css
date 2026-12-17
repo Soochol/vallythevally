@@ -82,6 +82,8 @@ button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus)
 .mw-px-num { grid-column:2; position:relative; justify-self:end; padding-right:var(--s0); }
 .mw-px small { grid-column:3; padding-left:var(--s1); font-size:var(--mw-card-fs, var(--fs-row-sub)); font-weight:400; white-space:nowrap; }
 .mw-px-mark { position:absolute; top:50%; right:calc(100% + 4px); width:5px; height:5px; transform:translateY(-50%); border-radius:50%; background:var(--up); pointer-events:none; }
+.mw-lr:not([data-empty], [data-current]) .mw-px { height:100%; background:var(--down-soft); }
+.mw-lr[data-side=bid]:not([data-empty], [data-current]) .mw-px { background:var(--up-soft); }
 .mw-lr[data-current] .mw-px { background:var(--raised); border-radius:var(--r-s); font-weight:600; }
 .mw-lr[data-current] .mw-px[data-limit=up] { background:var(--up-soft); }
 .mw-lr[data-current] .mw-px[data-limit=down] { background:var(--down-soft); }
