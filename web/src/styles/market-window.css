@@ -3,15 +3,12 @@
 .mw-preparing b { color:var(--text); font-size:var(--fs-m); font-weight:600; }
 .mw-integrated { flex:none; padding:0; border-radius:0; background:transparent; color:var(--text-3); font-size:var(--fs-row-sub); font-weight:500; line-height:calc(var(--win-chip-h) + 2px); }
 
-.mw-strip-ratio { position:absolute; top:0; left:0; right:0; display:flex; height:2px; background:var(--line); pointer-events:none; }
-.mw-strip-ratio-ask { height:100%; background:var(--down); transition:width var(--dur-slow) var(--ease); }
-.mw-strip-ratio-bid { height:100%; background:var(--up); transition:width var(--dur-slow) var(--ease); }
 .mw-strip-clock { flex:none; padding:0 var(--win-gap); color:var(--text-2); font-size:var(--fs-row-sub); font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; }
 button.mw-strip-clock { box-sizing:border-box; height:var(--ctl-s); border:0; border-radius:var(--r-s); background:transparent; font-family:inherit; line-height:1; cursor:pointer; user-select:none; transition:background-color var(--dur-fast) var(--ease); }
 button.mw-strip-clock:hover { background:var(--hover); color:var(--text); }
 button.mw-strip-clock[aria-pressed=true] { background:var(--raised); color:var(--text); font-weight:600; }
 button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus); }
-.mw-footer { position:relative; z-index:3; box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--win-gap); height:var(--mw-footer-h, max(calc(var(--win-colhead-h) + 2px), calc(var(--ctl-s) + 4px))); padding:var(--s0) var(--win-pad-x) 0; background:var(--strip-bg, var(--surface)); color:var(--text-3); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap; }
+.mw-footer { position:relative; z-index:3; box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--win-gap); height:var(--mw-footer-h, max(calc(var(--win-colhead-h) + 2px), calc(var(--ctl-s) + 4px))); padding:0 var(--win-pad-x); background:var(--strip-bg, var(--surface)); color:var(--text-3); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap; }
 .mw-footer-side { display:inline-flex; align-items:center; gap:var(--win-pad-xs); min-width:0; }
 .mw-footer-side b { font-size:var(--ctrl-fs-s); font-weight:500; }
 .mw-footer b[data-source="after-hours"] { color:var(--warning); }

@@ -101,7 +101,6 @@ const clockOf = (page: Page, target: Target): Locator => TARGETS[target].root(pa
 const askOf = (page: Page, target: Target): Locator => TARGETS[target].root(page).getByTestId(TARGETS[target].ask);
 const bidOf = (page: Page, target: Target): Locator => TARGETS[target].root(page).getByTestId(TARGETS[target].bid);
 const stripOf = (page: Page, target: Target): Locator => TARGETS[target].root(page).getByTestId(TARGETS[target].totals);
-const ratioOf = (page: Page, target: Target): Locator => stripOf(page, target).locator(".mw-strip-ratio");
 const CLOCK_TEXT = /^\d{2}:\d{2}:\d{2}$/;
 
 for (const target of ["book", "order"] as const) {
@@ -118,14 +117,11 @@ for (const target of ["book", "order"] as const) {
       await expect(clock).toHaveAttribute("data-view", "after-hours");
       await expect(clock).not.toHaveAttribute("aria-pressed");
       await expect(askOf(page, target)).toHaveText("-");
-      await expect(ratioOf(page, target)).toHaveAttribute("data-empty", "");
 
       await emitAfterHours(scenario, { t: scenario.now / 1000, askQty: 13_770, bidQty: 0 });
       await expect(askOf(page, target)).toHaveText("13,770");
       await expect(bidOf(page, target)).toHaveText("0");
       await expect(askOf(page, target)).toHaveAttribute("data-source", "after-hours");
-      await expect(ratioOf(page, target)).not.toHaveAttribute("data-empty", "");
-      await expect(ratioOf(page, target).locator(".mw-strip-ratio-ask")).toHaveAttribute("style", /width: 100%/);
       await expect(T.root(page).getByRole("img", { name: "장전 시간외 매도 총잔량 13,770", exact: true })).toHaveText("13,770");
       await expect(T.root(page).getByRole("img", { name: "장전 시간외 매수 총잔량 0", exact: true })).toHaveText("0");
       await expect(T.root(page).getByRole("button", { name: "장전 시간외 종가 잔량 보는 중 · 누르면 정규장 총잔량", exact: true })).toBeVisible();
@@ -140,7 +136,6 @@ for (const target of ["book", "order"] as const) {
       await expect(askOf(page, target)).toHaveText("1,000");
       await expect(bidOf(page, target)).toHaveText("3,000");
       await expect(askOf(page, target)).toHaveAttribute("data-source", "regular");
-      await expect(ratioOf(page, target).locator(".mw-strip-ratio-ask")).toHaveAttribute("style", /width: 25%/);
       await expect(T.root(page).getByRole("img", { name: "매도 총잔량 1,000", exact: true })).toBeVisible();
       await expect(T.root(page).getByRole("button", { name: /^서버 시각 \d{2}:\d{2}:\d{2} · 누르면 장전 시간외 종가 잔량$/ })).toBeVisible();
       expect((await stripOf(page, target).boundingBox())!.height).toBe(height);
@@ -263,14 +258,13 @@ plainTest.describe("서버에 값이 없는 종목(ETF·ETN)", () => {
     await expect(bidOf(page, "book")).toHaveText("120");
   });
 
-  plainTest("받아 둔 값이 없으면 -이고 비율 막대는 값 없음 모양이다", async ({ page, scenario }) => {
+  plainTest("받아 둔 값이 없으면 -로 보인다", async ({ page, scenario }) => {
     afterHoursClose(scenario, () => null);
     await open(page, scenario, "book", { nxtEnabled: true, kind: "etf" });
     await clockOf(page, "book").click();
     await expect(clockOf(page, "book")).toHaveText("장전 시간외");
     await expect(askOf(page, "book")).toHaveText("-");
     await expect(bidOf(page, "book")).toHaveText("-");
-    await expect(ratioOf(page, "book")).toHaveAttribute("data-empty", "");
   });
 });
 
