@@ -208,6 +208,7 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
             symbol: server::api::SymbolCode("INVALID".into()),
             venue: None,
             period: server::api::Period::Day,
+            regular_hours: false,
         })
         .unwrap()
     };
@@ -241,6 +242,7 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
         symbol: server::api::SymbolCode("005930".into()),
         venue: None,
         period: server::api::Period::Day,
+        regular_hours: false,
     })
     .unwrap();
     socket.send(Message::Text(barrier.into())).await.unwrap();

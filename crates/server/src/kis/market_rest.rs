@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use domain::{Feed, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, SeriesKey, StockCode, TimeOfDay, Venue, Volume, Weekday};
+use domain::{BarSession, Feed, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, REGULAR_OPEN, SeriesKey, StockCode, TimeOfDay, Venue, Volume, Weekday};
 use futures::future::BoxFuture;
 use serde::Deserialize;
 
@@ -41,6 +41,10 @@ const KOSPI200_INDEX_CODE: &str = "2001";
 const WON_PER_EOK: u64 = 100_000_000;
 const WON_PER_MILLION: u64 = 1_000_000;
 const LAST_MINUTE_OF_SESSION: TimeOfDay = match TimeOfDay::hms(19, 59, 0) {
+    Some(t) => t,
+    None => unreachable!(),
+};
+const LAST_MINUTE_OF_REGULAR_SESSION: TimeOfDay = match TimeOfDay::hms(15, 30, 0) {
     Some(t) => t,
     None => unreachable!(),
 };
@@ -203,19 +207,21 @@ impl KisMarket {
         Ok(ChartPage { bars, next })
     }
 
-    fn first_minute_bound(&self, base: KstDate) -> KstTime {
+    fn first_minute_bound(&self, base: KstDate, session: BarSession) -> KstTime {
         let now = self.clock.now();
-        let last = KstTime::from_kst_civil(base, LAST_MINUTE_OF_SESSION);
+        let last = KstTime::from_kst_civil(base, last_minute_of_session(session));
         if base == now.kst_date() { minute_floor(now).min(last) } else { last }
     }
 
-    async fn stock_chart_minutes(&self, code: StockCode, venue: Venue, period: Period, base: KstDate, cursor: Option<Cursor>, priority: Priority) -> Result<ChartPage, SourceError> {
+    async fn stock_chart_minutes(&self, key: SeriesKey, code: StockCode, venue: Venue, base: KstDate, cursor: Option<Cursor>, priority: Priority) -> Result<ChartPage, SourceError> {
+        let period = key.period;
+        let session = BarSession::for_feed(key.feed, key.session.is_regular());
         let (mut at, mut minutes) = match cursor {
             Some(cursor) => match MinuteCursor::decode(cursor.as_str()) {
                 Some(MinuteCursor { position: Position::StockAt { at_unix }, carried }) => (KstTime::from_unix(at_unix), carried),
                 _ => return Err(SourceError::Malformed("한투 분봉 연속조회 키를 읽지 못했습니다".into())),
             },
-            None => (self.first_minute_bound(base), Vec::new()),
+            None => (self.first_minute_bound(base, session), Vec::new()),
         };
         let mut pages = 0;
         let mut empty_days = 0;
@@ -256,14 +262,23 @@ impl KisMarket {
                 if empty_days >= MAX_EMPTY_SESSION_DAYS {
                     exhausted = true;
                 } else {
-                    at = previous_session_end(date);
+                    at = previous_session_end(date, session);
                 }
                 continue;
             }
             empty_days = 0;
             let oldest = rows.iter().map(|m| m.start_unix).min().expect("비지 않았다");
-            at = if received < page_rows { previous_session_end(date) } else { KstTime::from_unix(oldest - 60) };
-            minutes.extend(rows);
+            let oldest_time = KstTime::from_unix(oldest);
+            at = if received < page_rows || (session.is_regular() && oldest_time.kst_date() == date && oldest_time.kst_time_of_day() <= REGULAR_OPEN) {
+                previous_session_end(date, session)
+            } else {
+                KstTime::from_unix(oldest - 60)
+            };
+            if session.is_regular() {
+                minutes.extend(rows.into_iter().filter(|m| session.accepts_trade(KstTime::from_unix(m.start_unix))));
+            } else {
+                minutes.extend(rows);
+            }
         }
     }
 
@@ -444,7 +459,7 @@ impl MarketSource for KisMarket {
             }
             match (key.feed, period.is_intraday()) {
                 (Feed::Stock(code, venue), false) => self.stock_chart_calendar(code, venue, period, base, cursor, priority).await,
-                (Feed::Stock(code, venue), true) => self.stock_chart_minutes(code, venue, period, base, cursor, priority).await,
+                (Feed::Stock(code, venue), true) => self.stock_chart_minutes(key, code, venue, base, cursor, priority).await,
                 (Feed::Index(code), false) => self.index_chart_calendar(code, period, base, cursor, priority).await,
                 (Feed::Index(code), true) => self.index_chart_minutes(code, period, cursor, priority).await,
             }
@@ -643,12 +658,16 @@ fn minute_floor(t: KstTime) -> KstTime {
     t.plus_secs(-(t.unix().rem_euclid(60)))
 }
 
-fn previous_session_end(date: KstDate) -> KstTime {
+fn last_minute_of_session(session: BarSession) -> TimeOfDay {
+    if session.is_regular() { LAST_MINUTE_OF_REGULAR_SESSION } else { LAST_MINUTE_OF_SESSION }
+}
+
+fn previous_session_end(date: KstDate, session: BarSession) -> KstTime {
     let mut previous = date.add_days(-1);
     while matches!(previous.weekday(), Weekday::Sat | Weekday::Sun) {
         previous = previous.add_days(-1);
     }
-    KstTime::from_kst_civil(previous, LAST_MINUTE_OF_SESSION)
+    KstTime::from_kst_civil(previous, last_minute_of_session(session))
 }
 
 fn clock_text(t: KstTime) -> String {

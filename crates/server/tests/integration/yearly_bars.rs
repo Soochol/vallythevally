@@ -22,7 +22,7 @@ async fn yearly_stock_and_index_contracts_use_dedicated_trs_and_normalize_dates(
     symbols.replace(Directory::build(vec![SymbolInfo { symbol: samsung, name: "삼성전자".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
     let bars = BarService::new(rest, symbols, clock);
     for (venue, wire) in [(Venue::Combined, "005930_AL"), (Venue::Krx, "005930"), (Venue::Nxt, "005930_NX")] {
-        let key = SeriesKey { feed: Feed::new(samsung, Some(venue)).unwrap(), period: Period::Year };
+        let key = SeriesKey::all(Feed::new(samsung, Some(venue)).unwrap(), Period::Year);
         let page = bars.page(key, None, 10).await.unwrap();
         assert_eq!(page.bars.len(), 2);
         assert_eq!(page.bars[0].bucket.start().kst_date().yyyymmdd(), "20240101");
@@ -34,7 +34,7 @@ async fn yearly_stock_and_index_contracts_use_dedicated_trs_and_normalize_dates(
         let call = calls.iter().find(|c| c.api_id == "ka10094" && c.body["stk_cd"] == wire).unwrap();
         assert_eq!(call.body, json!({"stk_cd": wire, "base_dt": "20261111", "upd_stkpc_tp": "1"}));
     }
-    let key = SeriesKey { feed: Feed::new(Symbol::parse("IDX:001").unwrap(), None).unwrap(), period: Period::Year };
+    let key = SeriesKey::all(Feed::new(Symbol::parse("IDX:001").unwrap(), None).unwrap(), Period::Year);
     let page = bars.page(key, None, 10).await.unwrap();
     assert_eq!(page.bars.len(), 2);
     assert_eq!(page.bars[1].ohlcv.close().centi(), 1200);

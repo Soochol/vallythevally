@@ -115,7 +115,7 @@ pub async fn quotes_preferring_shared(reads: &crate::http::SourceReads<'_>, book
 }
 
 async fn index_quote(bars: &BarService, code: IndexCode) -> Result<Option<(Symbol, api::Quote)>, BarError> {
-    let key = SeriesKey { feed: Feed::Index(code), period: Period::Day };
+    let key = SeriesKey::all(Feed::Index(code), Period::Day);
     let page = match bars.page(key, None, INDEX_BARS).await {
         Err(BarError::UnknownSymbol) => return Ok(None),
         r => r?,

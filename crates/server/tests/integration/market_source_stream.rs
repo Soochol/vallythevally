@@ -113,7 +113,7 @@ fn kinds(h: &Harness, symbol: Symbol) -> BTreeSet<StreamKind> {
 }
 
 fn chart(i: usize) -> SeriesKey {
-    SeriesKey { feed: Feed::Stock(StockCode::parse(&format!("{:06}", 100_000 + i)).unwrap(), Venue::Combined), period: Period::M1 }
+    SeriesKey::all(Feed::Stock(StockCode::parse(&format!("{:06}", 100_000 + i)).unwrap(), Venue::Combined), Period::M1)
 }
 
 #[tokio::test(start_paused = true)]

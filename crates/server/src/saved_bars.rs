@@ -206,11 +206,12 @@ impl SavedBars {
         let now = self.clock.now();
         let today = now.kst_date();
         let until = before.unwrap_or_else(|| now.plus_secs(86_400));
-        let mut rows: Vec<PeriodBar> = match crate::shared_reads::collected_minutes(&self.shared, now, SeriesKey { feed: Feed::Stock(code, Venue::Krx), period: key.period }, today) {
+        let mut rows: Vec<PeriodBar> = match crate::shared_reads::collected_minutes(&self.shared, now, SeriesKey { feed: Feed::Stock(code, Venue::Krx), period: key.period, session: key.session }, today) {
             Some(today_rows) => today_rows.into_iter().filter(|row| row.bucket.is_confirmed_at(now) && row.bucket.start() < until).collect(),
             None => Vec::new(),
         };
         let period = key.period;
+        let session = key.session;
         let symbol = code.as_str().to_owned();
         let read = tokio::task::spawn_blocking(move || {
             let Some(dir) = shared_dir else { return (Vec::new(), true, None) };
@@ -228,7 +229,12 @@ impl SavedBars {
                 if Some(*day) == newest {
                     written_at = Some(file.written_at);
                 }
-                let mut day_rows: Vec<PeriodBar> = file.stock_bars(&symbol).filter_map(|bar| closed_bar(*day, period, bar)).filter(|row| row.bucket.start() < until).collect();
+                let mut day_rows: Vec<PeriodBar> = file
+                    .stock_bars(&symbol)
+                    .filter(|bar| session.accepts_minute(bar.minute))
+                    .filter_map(|bar| closed_bar(*day, period, bar))
+                    .filter(|row| row.bucket.start() < until)
+                    .collect();
                 day_rows.append(&mut older);
                 older = day_rows;
                 if older.len() >= limit {
@@ -276,7 +282,7 @@ mod tests {
     }
 
     fn samsung(venue: Venue, period: Period) -> SeriesKey {
-        SeriesKey { feed: Feed::Stock(StockCode::parse("005930").unwrap(), venue), period }
+        SeriesKey::all(Feed::Stock(StockCode::parse("005930").unwrap(), venue), period)
     }
 
     fn screener_with(dir: &std::path::Path, days: &[KstDate]) -> Arc<Screener> {
@@ -412,7 +418,7 @@ mod tests {
         let bars = saved(None, Some(tmp.path()), kst(day(30), 10, 0, 0));
         assert!(bars.page(samsung(Venue::Krx, Period::M1), None, 10).await.is_none());
         assert!(bars.page(samsung(Venue::Krx, Period::Day), None, 10).await.is_none());
-        let index = SeriesKey { feed: Feed::Index(domain::IndexCode::parse("001").unwrap()), period: Period::Day };
+        let index = SeriesKey::all(Feed::Index(domain::IndexCode::parse("001").unwrap()), Period::Day);
         assert!(bars.page(index, None, 10).await.is_none());
     }
 

@@ -208,7 +208,7 @@ fn code(text: &str) -> StockCode {
 }
 
 fn samsung_key(venue: Venue, period: Period) -> SeriesKey {
-    SeriesKey { feed: Feed::Stock(code("005930"), venue), period }
+    SeriesKey::all(Feed::Stock(code("005930"), venue), period)
 }
 
 fn weekdays_back_from(end: KstDate, count: usize) -> Vec<KstDate> {
@@ -614,7 +614,7 @@ async fn index_bars_use_the_index_trs_and_follow_the_continuation_header() {
     });
     let source: &dyn MarketSource = rig.market.as_ref();
     let day = friday_morning().kst_date();
-    let key = |period| SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period };
+    let key = |period| SeriesKey::all(Feed::Index(IndexCode::KOSPI), period);
 
     let daily = source.chart_page(key(Period::Day), day, None, Priority::Screen, MergeScope::Shared).await.unwrap();
     assert_eq!(daily.bars.len(), 2);
@@ -639,7 +639,8 @@ async fn the_kis_feature_set_has_no_rankings_overview_investors_or_screener_upda
     let rig = rig(|_| ok("{}"));
     let features: Vec<MarketFeature> = rig.market.features().iter().collect();
     assert_eq!(features, SUPPORTED_FEATURES.to_vec());
-    assert_eq!(features.len(), MarketFeature::ALL.len());
+    assert_eq!(features.len(), MarketFeature::ALL.len() - 1);
+    assert!(!features.contains(&MarketFeature::RegularCalendarBars));
     let labels: Vec<_> = features.iter().map(|f| f.label()).collect();
     for absent in ["순위", "시장 개요", "투자자", "스크리너"] {
         assert!(!labels.iter().any(|label| label.contains(absent)), "{absent}: {labels:?}");
@@ -688,7 +689,7 @@ async fn index_minutes_end_on_an_empty_page() {
         ok_more(format!(r#"{{"rt_cd":"0","output2":[{rows}]}}"#), true)
     });
     let source: &dyn MarketSource = rig.market.as_ref();
-    let key = SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period: Period::M60 };
+    let key = SeriesKey::all(Feed::Index(IndexCode::KOSPI), Period::M60);
     let page = source.chart_page(key, friday_morning().kst_date(), None, Priority::Screen, MergeScope::Shared).await.unwrap();
     assert_eq!(page.bars.len(), 1);
     assert!(page.next.is_none(), "빈 쪽 뒤에는 이어 받을 곳이 없다");
@@ -861,7 +862,7 @@ async fn a_kis_daily_series_that_reached_its_origin_asks_only_the_latest_window_
 #[tokio::test(start_paused = true)]
 async fn kis_index_chart_calendar_stops_when_more_is_true_without_progress_or_empty() {
     let day = friday_morning().kst_date();
-    let key = SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period: Period::Day };
+    let key = SeriesKey::all(Feed::Index(IndexCode::KOSPI), Period::Day);
     for empty_followup in [false, true] {
         let rig = rig_at(friday_morning(), synthetic_master(), move |sent| {
             let row = |date: &str| format!(r#"{{"stck_bsop_date":"{date}","bstp_nmix_prpr":"2705.38","bstp_nmix_oprc":"2700.00","bstp_nmix_hgpr":"2710.10","bstp_nmix_lwpr":"2690.55","acml_vol":"300"}}"#);
@@ -908,13 +909,13 @@ async fn kospi200_index_bars_request_kis_code_2001_for_minute_and_daily() {
     let transport = rig.transport.clone();
     let service = BarService::new(market, symbols, rig.clock.clone());
 
-    let minute_key = SeriesKey { feed: Feed::Index(IndexCode::KOSPI200), period: Period::M1 };
+    let minute_key = SeriesKey::all(Feed::Index(IndexCode::KOSPI200), Period::M1);
     let minute_page = service.page(minute_key, None, 100).await.unwrap();
     assert_eq!(minute_page.bars.len(), 2);
     assert_eq!(minute_page.bars[0].ohlcv.close().centi(), 35_480);
     assert_eq!(minute_page.bars[1].ohlcv.close().centi(), 35_540);
 
-    let daily_key = SeriesKey { feed: Feed::Index(IndexCode::KOSPI200), period: Period::Day };
+    let daily_key = SeriesKey::all(Feed::Index(IndexCode::KOSPI200), Period::Day);
     let daily_page = service.page(daily_key, None, 10).await.unwrap();
     assert_eq!(daily_page.bars.len(), 1);
     assert_eq!(daily_page.bars[0].ohlcv.close().centi(), 35_210);
@@ -926,4 +927,62 @@ async fn kospi200_index_bars_request_kis_code_2001_for_minute_and_daily() {
     let daily_sent = transport.sent_to(KisApiId::IndexChart);
     assert_eq!(daily_sent.len(), 1);
     assert_eq!(daily_sent[0].get("FID_INPUT_ISCD"), "2001");
+}
+
+#[tokio::test(start_paused = true)]
+async fn kis_regular_hours_filters_stock_minutes_to_regular_window_and_keeps_daily_normal() {
+    let today = friday_evening().kst_date();
+    let prev = KstDate::new(2026, 11, 19).unwrap();
+    let rig = rig(move |sent| {
+        if sent.path == KisApiId::TodayMinuteChart.path() {
+            let hour = sent.get("FID_INPUT_HOUR_1");
+            if hour == "153000" {
+                let mut rows = vec![
+                    minute_row(today, 15, 30, 71_000, 100),
+                    minute_row(today, 15, 29, 70_900, 50),
+                ];
+                for m in (1..=28).rev() {
+                    rows.push(minute_row(today, 9, m, 70_000, 10));
+                }
+                return minute_body(&rows);
+            }
+            if hour == "090000" {
+                let mut rows = vec![minute_row(today, 9, 0, 70_000, 10)];
+                for m in (31..=59).rev() {
+                    rows.push(minute_row(today, 8, m, 69_000, 5));
+                }
+                return minute_body(&rows);
+            }
+            return minute_body(&[]);
+        }
+        if sent.path == KisApiId::PastMinuteChart.path() {
+            if sent.get("FID_INPUT_DATE_1") == prev.yyyymmdd() {
+                return minute_body(&[
+                    minute_row(prev, 15, 30, 69_500, 20),
+                    minute_row(prev, 15, 29, 69_400, 20),
+                ]);
+            }
+            return minute_body(&[]);
+        }
+        daily_history(sent)
+    });
+    let source: &dyn MarketSource = rig.market.as_ref();
+    let minute_key = SeriesKey::new(Feed::Stock(code("005930"), Venue::Combined), Period::M1, domain::BarSession::Regular);
+    let page = source.chart_page(minute_key, today, None, Priority::Screen, MergeScope::Shared).await.unwrap();
+    assert!(!page.bars.is_empty());
+    for bar in &page.bars {
+        let tod = bar.bucket.start().kst_time_of_day();
+        assert!(tod >= domain::REGULAR_OPEN && tod <= TimeOfDay::hms(15, 30, 0).unwrap(), "unexpected bar time: {}", bar.bucket.start());
+    }
+    let today_sent = rig.transport.sent_to(KisApiId::TodayMinuteChart);
+    assert_eq!(today_sent[0].get("FID_INPUT_HOUR_1"), "153000");
+    assert_eq!(today_sent[1].get("FID_INPUT_HOUR_1"), "090000");
+    assert_eq!(today_sent.len(), 2);
+    let past_sent = rig.transport.sent_to(KisApiId::PastMinuteChart);
+    assert_eq!(past_sent[0].get("FID_INPUT_DATE_1"), prev.yyyymmdd());
+    assert_eq!(past_sent[0].get("FID_INPUT_HOUR_1"), "153000");
+
+    let daily_key = SeriesKey::new(Feed::Stock(code("005930"), Venue::Combined), Period::Day, domain::BarSession::Regular);
+    let daily = source.chart_page(daily_key, today, None, Priority::Screen, MergeScope::Shared).await.unwrap();
+    assert!(!daily.bars.is_empty());
 }

@@ -144,7 +144,7 @@ async fn bars_come_from_the_injected_source_and_the_kiwoom_transport_sees_no_req
     assert_eq!(status, StatusCode::OK, "{page}");
     let closes: Vec<f64> = page["bars"].as_array().unwrap().iter().map(|b| b["c"].as_f64().unwrap()).collect();
     assert_eq!(closes, [201.0, 193.0]);
-    assert_eq!(source.asked(), [SeriesKey { feed: Feed::Stock(StockCode::parse("005930").unwrap(), Venue::Combined), period: Period::Day }]);
+    assert_eq!(source.asked(), [SeriesKey::all(Feed::Stock(StockCode::parse("005930").unwrap(), Venue::Combined), Period::Day)]);
     assert!(f.kiwoom.sent().is_empty(), "키움 transport에는 요청이 0건이다: {:?}", f.kiwoom.sent());
 }
 
@@ -171,8 +171,8 @@ fn features_report_what_a_source_can_do() {
     let without_minutes = MarketFeatures::ALL.without(MarketFeature::MinuteBars);
     assert!(!without_minutes.contains(MarketFeature::MinuteBars));
     assert_eq!(without_minutes.iter().count(), MarketFeature::ALL.len() - 1);
-    let index_minutes = SeriesKey { feed: Feed::Index(domain::IndexCode::KOSPI), period: Period::M5 };
+    let index_minutes = SeriesKey::all(Feed::Index(domain::IndexCode::KOSPI), Period::M5);
     assert_eq!(MarketFeatures::ALL.first_missing_for(index_minutes), None);
     assert_eq!(without_minutes.first_missing_for(index_minutes), Some(MarketFeature::MinuteBars));
-    assert_eq!(MarketFeatures::NONE.first_missing_for(SeriesKey { feed: Feed::Index(domain::IndexCode::KOSPI), period: Period::Quarter }), Some(MarketFeature::IndexBars));
+    assert_eq!(MarketFeatures::NONE.first_missing_for(SeriesKey::all(Feed::Index(domain::IndexCode::KOSPI), Period::Quarter)), Some(MarketFeature::IndexBars));
 }

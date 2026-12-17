@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use domain::{
-    Aggregator, Applied, BookSideLevel, Bucket, CLOSE_GRACE_SECS, ConfirmedBar, CurrentBar, Feed, FreshWallTracker, KstDate, KstTime, MicroEventDetector, Ohlcv, Price,
+    Aggregator, Applied, BookSideLevel, Bucket, CLOSE_GRACE_SECS, ConfirmedBar, CurrentBar, Feed, FreshWallTracker, IgnoreReason, KstDate, KstTime, MicroEventDetector, Ohlcv, Price,
     SESSION_CLOSE, SeriesKey, StockCode, Symbol, TRADING_OPEN, TimeOfDay, Trade, TradeTimeError, Venue, resolve_trade_time,
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -1769,6 +1769,9 @@ impl MarketHub {
         let trade = Trade { at, price: tick.price, qty: tick.qty };
         let now = self.clock.now();
         for (key, ks) in self.keys.iter_mut().filter(|(k, _)| k.feed.symbol() == tick.symbol && accepts(k.feed, tick.exchange)) {
+            if !key.session.accepts_trade(at) {
+                continue;
+            }
             let agg = match &mut ks.feed {
                 KeyFeed::Live(agg) => agg,
                 KeyFeed::Seeding { last_dropped, .. } => {
@@ -1792,7 +1795,8 @@ impl MarketHub {
                     ks.seq += 1;
                     set_bar(&self.conns, &ks.subs, ks.seq, &cur);
                 }
-                Applied::Ignored(_) => self.counters.late += 1,
+                Applied::Ignored(IgnoreReason::Late) => self.counters.late += 1,
+                Applied::Ignored(IgnoreReason::OutsideSession) => {}
             }
         }
     }
@@ -1900,11 +1904,12 @@ impl MarketHub {
 
 fn start_aggregator(key: SeriesKey, seed: &Seed, now: KstTime) -> Aggregator {
     let newest = seed.tail.last().map(|b| b.bucket);
-    match seed.current {
+    let agg = match seed.current {
         Some(c) if !c.bucket.is_confirmed_at(now) => Aggregator::new(key.period, Some(CurrentBar::seed(c.bucket, c.ohlcv)), newest),
         Some(c) => Aggregator::new(key.period, None, newest.max(Some(c.bucket))),
         None => Aggregator::new(key.period, None, newest),
-    }
+    };
+    agg.with_session(key.session)
 }
 
 fn accepts(feed: Feed, exchange: Option<Exchange>) -> bool {
@@ -2245,7 +2250,7 @@ mod tests {
     }
 
     fn key(code: &str, venue: Venue) -> SeriesKey {
-        SeriesKey { feed: Feed::new(Symbol::parse(code).unwrap(), Some(venue)).unwrap(), period: Period::M1 }
+        SeriesKey::all(Feed::new(Symbol::parse(code).unwrap(), Some(venue)).unwrap(), Period::M1)
     }
 
     fn samsung() -> SeriesKey {

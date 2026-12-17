@@ -106,7 +106,7 @@ impl KiwoomFeed {
     }
 
     async fn source_index_closes_back_to(&self, code: IndexCode, stored_through: Option<KstDate>) -> Result<Vec<(KstDate, u64)>, BarError> {
-        let key = SeriesKey { feed: Feed::Index(code), period: Period::Day };
+        let key = SeriesKey::all(Feed::Index(code), Period::Day);
         let base = self.clock.now().kst_date();
         let mut pages = Vec::new();
         let mut cont = None;
@@ -192,7 +192,7 @@ impl ScreenerFeed for KiwoomFeed {
 
 pub(super) async fn fetch_calendar(bars: &BarService, clock: &Clock, priority: Priority) -> Result<Arc<Calendar>, BarError> {
     let now = clock.now();
-    let page = bars.page_with(SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period: Period::Day }, None, CALENDAR_DAYS, priority).await?;
+    let page = bars.page_with(SeriesKey::all(Feed::Index(IndexCode::KOSPI), Period::Day), None, CALENDAR_DAYS, priority).await?;
     let days = page.bars.iter().map(|b| b.bucket).chain(page.current.map(|c| c.bucket)).map(|b| b.start().kst_date()).collect();
     Ok(Arc::new(Calendar { fetched_at: now, days, source: CalendarSource::Broker }))
 }

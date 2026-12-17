@@ -38,7 +38,7 @@ impl FlowCache {
         if let Some(day) = self.fresh(feed, now) {
             return Ok(day);
         }
-        let page = bars.page(SeriesKey { feed, period: Period::M1 }, None, MINUTE_BARS_WANTED).await?;
+        let page = bars.page(SeriesKey::all(feed, Period::M1), None, MINUTE_BARS_WANTED).await?;
         let weighting = match feed.symbol() {
             Symbol::Stock(_) => Weighting::TradedValue,
             Symbol::Index(_) => Weighting::Excluded,

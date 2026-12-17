@@ -57,7 +57,7 @@ async fn reopening_right_after_the_daily_reset_does_not_reuse_the_pre_reset_resp
     let symbols = Arc::new(SymbolDirectory::default());
     symbols.replace(Directory::build(vec![SymbolInfo { symbol, name: "삼성전자".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
     let bars = Arc::new(BarService::new(rest, symbols, clock.clone()));
-    let key = SeriesKey { feed: Feed::new(symbol, None).unwrap(), period: Period::Day };
+    let key = SeriesKey::all(Feed::new(symbol, None).unwrap(), Period::Day);
 
     let before_reset = tokio::spawn({
         let bars = bars.clone();

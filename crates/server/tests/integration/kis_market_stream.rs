@@ -421,7 +421,7 @@ async fn a_symbol_that_nxt_does_not_trade_still_registers_krx_trades_tr_and_deli
     settle().await;
     out.take(true);
 
-    let key = domain::SeriesKey { feed: domain::Feed::new(samsung, Some(Venue::Krx)).unwrap(), period: domain::Period::M1 };
+    let key = domain::SeriesKey::all(domain::Feed::new(samsung, Some(Venue::Krx)).unwrap(), domain::Period::M1);
     hub.watch(conn, vec![samsung], Venue::Krx);
     hub.subscribe(conn, sub("krx-m1"), key);
     settle().await;
