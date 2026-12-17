@@ -494,7 +494,7 @@ test("RSI를 MACD 패널에 합치면 같은 pane에서 각 축으로 투영되�
   }).toBe(true);
 
   await expect.poll(async () => {
-    const [items, metrics] = await Promise.all([mirror(page), paneMetrics(page, 2, 70, "left")]);
+    const [items, metrics] = await Promise.all([mirror(page), paneMetrics(page, 2, 70, "overlay:rsi")]);
     const y = items.find((item) => item.id === RSI_HLINE_ID)?.points[0]?.y ?? null;
     if (y === null || metrics.chartY === null) return Infinity;
     return Math.abs(y - metrics.chartY);

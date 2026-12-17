@@ -204,6 +204,7 @@ interface LayoutState {
   mergeIndicatorIntoPanel(cellId: WindowId, indicatorId: string, targetPanelId: "price" | Panel["id"]): void;
   splitIndicatorToNewPanel(cellId: WindowId, indicatorId: string, insertAt: number): void;
   setIndicatorAxis(cellId: WindowId, indicatorId: string, axis: IndicatorAxis): void;
+  takeRightAxis(cellId: WindowId, indicatorId: string): void;
   togglePanel(cellId: WindowId, panelId: string): void;
   setPanelStretches(cellId: WindowId, stretches: readonly Panel["stretch"][]): void;
   addCompare(cellId: WindowId, code: SymbolCode): void;
@@ -779,6 +780,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     mergeIndicatorIntoPanel: (cellId, indicatorId, targetPanelId) => patchSettings(cellId, (s) => edit.mergeIndicatorIntoPanel(s, indicatorId, targetPanelId)),
     splitIndicatorToNewPanel: (cellId, indicatorId, insertAt) => patchSettings(cellId, (s) => edit.splitIndicatorToNewPanel(s, indicatorId, insertAt)),
     setIndicatorAxis: (cellId, indicatorId, axis) => patchSettings(cellId, (s) => edit.setIndicatorAxis(s, indicatorId, axis)),
+    takeRightAxis: (cellId, indicatorId) => patchSettings(cellId, (s) => edit.takeRightAxis(s, indicatorId)),
     togglePanel: (cellId, panelId) => patchSettings(cellId, (s) => edit.togglePanel(s, panelId)),
     setPanelStretches: (cellId, stretches) => patchSettings(cellId, (s) => edit.setPanelStretches(s, stretches)),
     addCompare: (cellId, code) => patchCell(cellId, (c) => {

@@ -79,7 +79,6 @@ interface RowEls {
   lastLeft: string;
   lastPaneTop: number | null;
   lastPaneHeight: number | null;
-  lastLeftAxisWidth: number;
   lastTop: string;
   lastBottomInPane: number;
   lastPanelLayoutKey: string;
@@ -330,7 +329,7 @@ export class IndicatorLegend {
     return index !== this.layoutRows.length;
   }
 
-  render(rows: IndicatorRow[], panes: readonly PaneBounds[] | null, axisWidth?: number, leftAxisWidth = 0): void {
+  render(rows: IndicatorRow[], panes: readonly PaneBounds[] | null, axisWidth?: number): void {
     const focused = document.activeElement;
     if (this.priceRowsChanged(rows)) {
       this.layoutRows = rows.filter((row) => !row.panel);
@@ -340,7 +339,6 @@ export class IndicatorLegend {
     const seen = new Set<string>();
     const panelGroups = new Map<number, { elements: RowEls; panelId: string | undefined; paneTop: number; paneHeight: number; layoutKey: string; slotIndex: number; collapsed: boolean }[]>();
     const dirtyPanels = new Set<number>();
-    const baseLeft = leftAxisWidth > 0 ? leftAxisWidth + LEGEND_LEFT : LEGEND_LEFT;
     for (const row of rows) {
       seen.add(row.id);
       const r = this.rows.get(row.id) ?? this.build(row.id);
@@ -349,8 +347,8 @@ export class IndicatorLegend {
       this.fill(r, row);
       if (row.panel) {
         if (r.root.parentElement !== this.overlay) this.overlay.append(r.root);
-        if (axisWidth !== undefined || r.lastLeftAxisWidth !== leftAxisWidth || r.lastMaxWidth === "") {
-          const maxWidth = `calc(100% - ${(axisWidth ?? AXIS_WIDTH) + leftAxisWidth + 16}px)`;
+        if (axisWidth !== undefined || r.lastMaxWidth === "") {
+          const maxWidth = `calc(100% - ${(axisWidth ?? AXIS_WIDTH) + 16}px)`;
           if (r.lastMaxWidth !== maxWidth) {
             r.lastMaxWidth = maxWidth;
             r.root.style.maxWidth = maxWidth;
@@ -371,7 +369,6 @@ export class IndicatorLegend {
           if (
             r.lastPaneTop !== paneTop
             || r.lastPaneHeight !== paneHeight
-            || r.lastLeftAxisWidth !== leftAxisWidth
             || r.lastPanelLayoutKey !== layoutKey
           ) {
             dirtyPanels.add(row.panel.index);
@@ -406,19 +403,18 @@ export class IndicatorLegend {
       });
       for (const group of measuredGroups) {
         let stackY = 0;
-        let stackX = baseLeft;
+        let stackX = LEGEND_LEFT;
         const single = group.length === 1;
         for (const item of group) {
           const { elements, paneTop, paneHeight, layoutKey, height, width, marginTop, collapsed } = item;
           const topPx = single || collapsed
             ? paneTop - marginTop + Math.min(4, Math.max(0, paneHeight - height))
             : paneTop - marginTop + 4 + stackY;
-          const leftPx = collapsed ? stackX : baseLeft;
+          const leftPx = collapsed ? stackX : LEGEND_LEFT;
           const top = `${topPx}px`;
           const left = `${leftPx}px`;
           elements.lastPaneTop = paneTop;
           elements.lastPaneHeight = paneHeight;
-          elements.lastLeftAxisWidth = leftAxisWidth;
           elements.lastBottomInPane = topPx + marginTop - paneTop + height;
           elements.lastPanelLayoutKey = layoutKey;
           if (elements.lastTop !== top) {
@@ -530,7 +526,6 @@ export class IndicatorLegend {
     }
     r.lastPaneTop = null;
     r.lastPaneHeight = null;
-    r.lastLeftAxisWidth = -1;
     r.lastReorderable = null;
     r.lastMemberCount = -1;
     r.lastPanelLayoutKey = "";
@@ -625,7 +620,7 @@ export class IndicatorLegend {
       lastDetailStatus: "", lastDetailSummary: "", lastBadge: "",
       lastDraggable: null, lastReorderable: null, lastMemberCount: 1, lastSlotIndex: 0, lastAxisSlot: null, lastAxisExplicit: null, lastPanelId: "",
       lastMaxWidth: "", lastLeft: "",
-      lastPaneTop: null, lastPaneHeight: null, lastLeftAxisWidth: -1, lastTop: "", lastBottomInPane: 0, lastPanelLayoutKey: "", labelsDirty: true,
+      lastPaneTop: null, lastPaneHeight: null, lastTop: "", lastBottomInPane: 0, lastPanelLayoutKey: "", labelsDirty: true,
     };
     if (interactive) {
       name.addEventListener("keydown", (event) => {
@@ -785,7 +780,7 @@ export class IndicatorLegend {
       r.axis.dataset.axisSlot = axisSlot;
       if (axisExplicit) r.axis.dataset.axisExplicit = "true";
       else delete r.axis.dataset.axisExplicit;
-      labelButton(r.axis, axisSlot === "right" ? "우측 Y축 (클릭하여 전환)" : axisSlot === "left" ? "좌측 Y축 (클릭하여 전환)" : "독립 스케일 (클릭하여 전환)");
+      labelButton(r.axis, axisSlot === "right" ? "우측 Y축 (클릭하여 독립 스케일로 전환)" : axisSlot === "left" ? "좌측 Y축 (클릭하여 우측 Y축으로 전환)" : "독립 스케일 (클릭하여 우측 Y축으로 전환)");
       r.labelsDirty = true;
     }
 

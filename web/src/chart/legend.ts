@@ -18,7 +18,7 @@ const VENUE_AND_OHLC = "flex min-w-0 items-baseline gap-x-2 gap-y-1 [&>:empty]:h
 const OHLC_ALONE = { line: `w-max ${OHLC_LINE}`, group: VENUE_AND_OHLC, values: OHLC };
 const LEGEND_INSET = LEGEND_LEFT;
 const LEGEND_AXIS_GAP = 2;
-const legendMaxWidth = (leftAxisWidth: number) => `calc(100% - ${leftAxisWidth + AXIS_WIDTH + LEGEND_INSET + LEGEND_AXIS_GAP}px)`;
+const LEGEND_MAX_WIDTH = `calc(100% - ${AXIS_WIDTH + LEGEND_INSET + LEGEND_AXIS_GAP}px)`;
 const OHLC_ALONE_WITH_CHANGE = { ...OHLC_ALONE, line: `w-fit max-w-full ${OHLC_LINE}` };
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const STATUS_PILL = "self-center rounded-s px-1 text-xs";
@@ -278,7 +278,6 @@ export class Legend {
   private readonly seenTailShapes = new Map<string, Set<string>>();
   private active = true;
   private deferredFit: LayoutChange | null = null;
-  private leftAxisWidth = 0;
   private topRowMaxRight: number | null = null;
 
   private readonly host: HTMLElement;
@@ -327,7 +326,7 @@ export class Legend {
     this.venueAndOhlc.append(this.ohlc);
     this.ohlcLine.append(this.venueAndOhlc);
     this.body.append(this.ohlcLine);
-    this.root.style.maxWidth = legendMaxWidth(0);
+    this.root.style.maxWidth = LEGEND_MAX_WIDTH;
     this.root.append(this.head, this.body);
     parent.append(this.root);
     this.presentationResize = new ResizeObserver(() => this.fit("geometry"));
@@ -343,15 +342,6 @@ export class Legend {
     void document.fonts.ready.then(this.fontsChanged);
   }
 
-  setLeftAxisWidth(width: number): void {
-    this.leftAxisWidth = width;
-    const nextLeft = width > 0 ? `${width + LEGEND_LEFT}px` : "";
-    const nextMaxWidth = legendMaxWidth(width);
-    if (this.root.style.left !== nextLeft) this.root.style.left = nextLeft;
-    if (this.root.style.maxWidth !== nextMaxWidth) this.root.style.maxWidth = nextMaxWidth;
-    this.applyTopRowBudget();
-  }
-
   setTopRowMaxRight(maxRight: number | null): void {
     const next = maxRight === null ? null : Math.max(0, Math.floor(maxRight));
     if (this.topRowMaxRight === next) return;
@@ -361,8 +351,7 @@ export class Legend {
   }
 
   private applyTopRowBudget(): void {
-    const legendLeft = this.leftAxisWidth > 0 ? this.leftAxisWidth + LEGEND_LEFT : LEGEND_LEFT;
-    const budget = this.topRowMaxRight === null ? "" : `${Math.max(48, this.topRowMaxRight - legendLeft)}px`;
+    const budget = this.topRowMaxRight === null ? "" : `${Math.max(48, this.topRowMaxRight - LEGEND_LEFT)}px`;
     if (this.head.style.maxWidth !== budget) this.head.style.maxWidth = budget;
   }
 

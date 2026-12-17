@@ -1,4 +1,4 @@
-import type { IndicatorConfig, IndicatorAxis, Panel } from "../settings";
+import type { IndicatorConfig, Panel } from "../settings";
 import { isFinancial, isFinancialBar, isFlow, type IndicatorSpec } from "./kinds";
 
 export const SCALE_DOMAINS = [
@@ -74,7 +74,6 @@ export function resolvePanelScales(configs: readonly IndicatorConfig[], panelId:
   const members = configs.filter((config) => config.panel === panelId);
   const resolved = new Map<string, ResolvedScale>();
   let rightDomain: ScaleDomain | null = null;
-  let leftDomain: ScaleDomain | null = null;
 
   for (const config of members) {
     const domain = scaleDomainOf(config.spec);
@@ -83,7 +82,6 @@ export function resolvePanelScales(configs: readonly IndicatorConfig[], panelId:
       if (rightDomain === null) rightDomain = domain;
     } else if (config.axis === "left") {
       resolved.set(config.id, { slot: "left", domain, explicit: true });
-      if (leftDomain === null) leftDomain = domain;
     } else if (config.axis === "overlay") {
       resolved.set(config.id, { slot: "overlay", domain, explicit: true });
     }
@@ -95,21 +93,12 @@ export function resolvePanelScales(configs: readonly IndicatorConfig[], panelId:
     if (rightDomain === null || rightDomain === domain) {
       resolved.set(config.id, { slot: "right", domain, explicit: false });
       rightDomain = domain;
-    } else if (leftDomain === null || leftDomain === domain) {
-      resolved.set(config.id, { slot: "left", domain, explicit: false });
-      leftDomain = domain;
     } else {
       resolved.set(config.id, { slot: "overlay", domain, explicit: false });
     }
   }
 
   return resolved;
-}
-
-export function nextIndicatorAxis(current: ResolvedAxisSlot): Exclude<IndicatorAxis, "auto"> {
-  if (current === "right") return "left";
-  if (current === "left") return "overlay";
-  return "right";
 }
 
 export function axisSlotLabel(slot: ResolvedAxisSlot): string {

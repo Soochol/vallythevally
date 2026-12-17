@@ -118,7 +118,7 @@ describe("ExtremeTags DOM 오프셋", () => {
     vi.unstubAllGlobals();
   });
 
-  test("좌측 가격축이 열리면 루트 변환에 paneLeft·paneTop을 더하고 라벨·지시선은 플롯 안쪽 좌표계를 유지한다", () => {
+  test("루트 변환에 paneTop을 더하고 라벨·지시선은 플롯 안쪽 좌표계를 유지한다", () => {
     const parent = makeFakeElement();
     vi.stubGlobal("document", {
       createElement: () => makeFakeElement(),
@@ -137,29 +137,18 @@ describe("ExtremeTags DOM 오프셋", () => {
         high: { x: 600, y: 120, price: "74,000", change: "+5.00%" },
         low: { x: 4, y: 420, price: "66,000", change: "−5.00%" },
       },
-      { paneLeft: 72, paneTop: 0, paneWidth: 800, paneHeight: 500, avoid: null },
+      { paneTop: 30, paneWidth: 800, paneHeight: 500, avoid: null },
     );
 
-    expect(highRoot.style.transform).toBe("translate(672px, 120px)");
+    expect(highRoot.style.transform).toBe("translate(600px, 150px)");
     expect(highLabel.style.transform).toBe("translate(12px, -30px)");
     expect(highLine.attrs.x2).toBe("12");
     expect(highLine.attrs.y2).toBe("-10");
 
-    expect(lowRoot.style.transform).toBe("translate(76px, 420px)");
+    expect(lowRoot.style.transform).toBe("translate(4px, 450px)");
     expect(lowLabel.style.transform).toBe("translate(12px, 10px)");
     expect(lowLine.attrs.x2).toBe("12");
     expect(lowLine.attrs.y2).toBe("10");
-
-    tags.show(
-      {
-        high: { x: 600, y: 120, price: "74,000", change: "+5.00%" },
-        low: { x: 4, y: 420, price: "66,000", change: "−5.00%" },
-      },
-      { paneLeft: 0, paneTop: 0, paneWidth: 872, paneHeight: 500, avoid: null },
-    );
-
-    expect(highRoot.style.transform).toBe("translate(600px, 120px)");
-    expect(lowRoot.style.transform).toBe("translate(4px, 420px)");
 
     tags.dispose();
   });

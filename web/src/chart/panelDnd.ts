@@ -1,6 +1,6 @@
 import { placementsOf, specName } from "./indicators/kinds";
 import type { PaneBounds, PriceRowBox } from "./indicators/legendRows";
-import { resolvePanelScales, scaleDomainOf } from "./indicators/scales";
+import { resolvePanelScales } from "./indicators/scales";
 import { type IndicatorConfig, MAX_INDICATORS_PER_PANEL, type Panel, type PriceReorderPlace } from "./settings";
 import { indicatorColorValue, type ThemeTokens } from "./theme";
 import { colorLine, lineColor } from "./indicators/kinds";
@@ -187,11 +187,11 @@ export function resolveDropTarget(input: DropHitInput): DropTarget | null {
       };
     }
 
-    const draggedDomain = scaleDomainOf(dragged.spec);
-    const sameDomain = targetMembers.some((member) => scaleDomainOf(member.spec) === draggedDomain);
-    const targetScales = resolvePanelScales(configs, panel.id);
-    const hasLeft = [...targetScales.values()].some((scale) => scale.slot === "left");
-    const tag = sameDomain ? "우측 축 공유" : !hasLeft ? "좌측 Y축(L) 자동 배정" : "독립 스케일 배정";
+    const merged = [...targetMembers, { ...dragged, panel: panel.id, axis: "auto" as const }];
+    const scales = resolvePanelScales(merged, panel.id);
+    const keepsRight = scales.get(dragged.id)?.slot !== "right";
+    const sharesRight = targetMembers.some((member) => scales.get(member.id)?.slot === "right");
+    const tag = keepsRight ? "독립 스케일 · 오른쪽 축 유지" : sharesRight ? "우측 축 공유" : "우측 축 사용";
     return {
       kind: "merge",
       panelId: panel.id,

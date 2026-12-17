@@ -5,7 +5,7 @@ import { type CellStatus, ChartController } from "../../chart/ChartController";
 import { crosshairGroupKey, crosshairSync } from "../../chart/crosshairSync";
 import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
 import type { IndicatorCommand } from "../../chart/indicators/legendRows";
-import { nextIndicatorAxis, resolvePanelScales } from "../../chart/indicators/scales";
+import { resolvePanelScales } from "../../chart/indicators/scales";
 import { readThemeTokens } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
 import { PERIOD_LABEL } from "../../lib/symbol";
@@ -47,7 +47,7 @@ function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<Indi
     case "axis": {
       if (config.panel === "price") return;
       const slot = resolvePanelScales(cell.chartSettings.indicators, config.panel).get(id)?.slot ?? "right";
-      return store.setIndicatorAxis(cellId, id, nextIndicatorAxis(slot));
+      return slot === "right" ? store.setIndicatorAxis(cellId, id, "overlay") : store.takeRightAxis(cellId, id);
     }
   }
 }

@@ -827,7 +827,7 @@ test("기본 설정의 봉 값 줄은 좁은 데스크톱 칸에서도 지금처
   expect(row.height).toBeLessThan(first.height * 1.5);
 });
 
-test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점과 꼬리표는 극값 캔들 자리에 정확히 놓인다", async ({ page, scenario }) => {
+test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최저 점과 꼬리표는 극값 캔들 자리에 정확히 놓인다", async ({ page, scenario }) => {
   const kstAt = (hh: number, mm: number) =>
     Date.parse(`2026-11-06T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`) / 1000;
   const makeBars = (startH: number, startM: number, count: number, highIdx: number, lowIdx: number): Bar[] => {
@@ -880,6 +880,7 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
   const quoteTotalsInd: IndicatorConfig = {
     id: "qt-left-axis",
     spec: { kind: "quoteTotals", unit: "density" },
+    axis: "left",
     panel: volPanelId,
     visible: true,
     style: { colors: ["ind-2", "ind-3"], width: 1 },
@@ -941,13 +942,11 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
       };
     };
     return {
-      leftAxisWidth: chart.priceScale("left").width(),
       high: readSide("high", high),
       low: readSide("low", low),
     };
   });
 
-  await expect.poll(async () => (await measure()).leftAxisWidth).toBeGreaterThan(0);
   const full = await measure();
   for (const side of [full.high, full.low]) {
     expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
@@ -962,7 +961,6 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
   await expect(cell(page).locator("[data-extreme=low] > span")).toBeVisible();
   await expect(async () => {
     const regular = await measure();
-    expect(regular.leftAxisWidth).toBeGreaterThan(0);
     for (const side of [regular.high, regular.low]) {
       expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
       expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);

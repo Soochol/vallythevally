@@ -11,7 +11,13 @@ const MACD = { id: "macd", spec: { kind: "macd", fast: 12, slow: 26, signal: 9 }
 const saved = (scenario: Scenario) => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings);
 const row = (page: Page, id: string) => cell(page).locator(`[data-indicator-row="${id}"]`);
 const paneCount = (page: Page) => page.evaluate(() => window.chartProbe.chart.panes().length);
-const leftAxisVisible = (page: Page) => page.evaluate(() => window.chartProbe.chart.priceScale("left").options().visible);
+const plotWidth = (page: Page) => page.evaluate(() => window.chartProbe.chart.timeScale().width());
+const panesWithLeftAxis = (page: Page) => page.evaluate(() => window.chartProbe.chart.panes().map((pane) => {
+  const overlay = [...pane.getHTMLElement()!.querySelectorAll("td:nth-child(2) canvas")].at(-1) as HTMLCanvasElement;
+  const ratio = overlay.width / overlay.getBoundingClientRect().width;
+  const pixel = overlay.getContext("2d")!.getImageData(Math.round(2 * ratio), overlay.height - Math.round(2 * ratio), 1, 1).data;
+  return pixel[3] === 255;
+}));
 
 async function paneBoxes(page: Page) {
   return page.evaluate(() => {
@@ -53,18 +59,19 @@ async function dragRowTo(page: Page, id: string, targetX: number, targetY: numbe
   await page.mouse.up();
 }
 
-test("보조지표 범례를 다른 패널 중앙에 드롭하면 합쳐지고 좌측 Y축이 자동 활성화되며 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
+test("보조지표 범례를 다른 패널 중앙에 드롭하면 합쳐지고 단위가 다르면 독립 스케일을 쓰며 봉 영역 폭은 새로고침 뒤에도 그대로다", async ({ page, scenario }) => {
   await open(page, scenario);
-  expect(await leftAxisVisible(page)).toBe(false);
+  const widthBefore = await plotWidth(page);
 
   const panes = await paneBoxes(page);
   const volPane = panes[1]!;
   await dragRowTo(page, "rsi", volPane.x + volPane.width * 0.45, volPane.top + volPane.height * 0.5);
 
   await expect.poll(() => paneCount(page)).toBe(3);
-  await expect.poll(() => leftAxisVisible(page)).toBe(true);
+  expect(await plotWidth(page)).toBe(widthBefore);
+  expect(await panesWithLeftAxis(page)).toEqual([false, false, false]);
   await expect(row(page, "volume").locator("[data-indicator-axis]")).toHaveText("R");
-  await expect(row(page, "rsi").locator("[data-indicator-axis]")).toHaveText("L");
+  await expect(row(page, "rsi").locator("[data-indicator-axis]")).toHaveText("독립");
   await pollSaved(() => saved(scenario).panels.map((p) => p.id)).toEqual(["p-volume", "p-macd"]);
   await pollSaved(() => saved(scenario).indicators.map((i) => [i.id, i.panel])).toEqual([
     ["volume", "p-volume"],
@@ -78,28 +85,34 @@ test("보조지표 범례를 다른 패널 중앙에 드롭하면 합쳐지고 �
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => paneCount(page)).toBe(3);
-  await expect.poll(() => leftAxisVisible(page)).toBe(true);
-  await expect(row(page, "rsi").locator("[data-indicator-axis]")).toHaveText("L");
+  expect(await plotWidth(page)).toBe(widthBefore);
+  expect(await panesWithLeftAxis(page)).toEqual([false, false, false]);
+  await expect(row(page, "rsi").locator("[data-indicator-axis]")).toHaveText("독립");
 });
 
-test("합쳐진 패널에서 축 배지를 누르면 L→독립→R 순으로 전환하고 드래그 분리로 독립 패널로 되돌린다", async ({ page, scenario }) => {
+test("합쳐진 패널에서 축 배지는 R과 독립만 오가며 누른 지표가 우측 축을 가져오고 드래그 분리로 독립 패널로 되돌린다", async ({ page, scenario }) => {
   await open(page, scenario, [VOLUME, { ...RSI, panel: "p-volume" }, MACD], [
     { id: "p-volume", stretch: 0.34 },
     { id: "p-macd", stretch: 0.25 },
   ]);
-  await expect.poll(() => leftAxisVisible(page)).toBe(true);
-
   const axisBtn = row(page, "rsi").locator("[data-indicator-axis]");
+  const volumeAxisBtn = row(page, "volume").locator("[data-indicator-axis]");
   await row(page, "rsi").hover();
-  await expect(axisBtn).toHaveText("L");
-  await axisBtn.click();
   await expect(axisBtn).toHaveText("독립");
-  await expect.poll(() => leftAxisVisible(page)).toBe(false);
-  await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "rsi")?.axis).toBe("overlay");
+  await expect(volumeAxisBtn).toHaveText("R");
 
   await axisBtn.click();
   await expect(axisBtn).toHaveText("R");
+  await expect(volumeAxisBtn).toHaveText("독립");
   await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "rsi")?.axis).toBe("right");
+
+  await volumeAxisBtn.click();
+  await expect(volumeAxisBtn).toHaveText("R");
+  await expect(axisBtn).toHaveText("독립");
+
+  await volumeAxisBtn.click();
+  await expect(volumeAxisBtn).toHaveText("독립");
+  await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "volume")?.axis).toBe("overlay");
 
   const panes = await paneBoxes(page);
   const macdPane = panes[2]!;
@@ -107,6 +120,35 @@ test("합쳐진 패널에서 축 배지를 누르면 L→독립→R 순으로 �
   await expect.poll(() => paneCount(page)).toBe(4);
   await pollSaved(() => saved(scenario).panels.length).toBe(3);
   await expect(row(page, "rsi").locator("[data-indicator-axis]")).toBeHidden();
+});
+
+test("지표 설정에서 왼쪽 축을 고르면 그 패널에만 축 띠가 생기고 봉 영역 폭과 범례 자리는 그대로다", async ({ page, scenario }) => {
+  await open(page, scenario, [VOLUME, { ...RSI, panel: "p-volume" }, MACD], [
+    { id: "p-volume", stretch: 0.34 },
+    { id: "p-macd", stretch: 0.25 },
+  ]);
+  const widthClosed = await plotWidth(page);
+  const legendBefore = (await row(page, "rsi").boundingBox())!.x;
+  expect(await panesWithLeftAxis(page)).toEqual([false, false, false]);
+
+  await row(page, "rsi").locator("[data-indicator-edit]").first().click();
+  await page.getByRole("button", { name: "자세히 · 패널" }).click();
+  await expect.poll(() => plotWidth(page)).toBeLessThan(widthClosed);
+  const widthBefore = await plotWidth(page);
+  await page.getByRole("group", { name: "Y축" }).getByRole("button", { name: "왼쪽", exact: true }).click();
+
+  await expect.poll(() => panesWithLeftAxis(page)).toEqual([false, true, false]);
+  expect(await plotWidth(page)).toBe(widthBefore);
+  expect((await row(page, "rsi").boundingBox())!.x).toBe(legendBefore);
+  await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "rsi")?.axis).toBe("left");
+
+  await page.keyboard.press("Escape");
+  await row(page, "rsi").hover();
+  const axisBtn = row(page, "rsi").locator("[data-indicator-axis]");
+  await expect(axisBtn).toHaveText("L");
+  await axisBtn.click();
+  await expect(axisBtn).toHaveText("R");
+  await expect.poll(() => panesWithLeftAxis(page)).toEqual([false, false, false]);
 });
 
 test("합쳐진 지표는 패널 경계선에 드롭해 분리하고 단독 패널은 경계선 드롭으로 순서를 바꾼다", async ({ page, scenario }) => {
