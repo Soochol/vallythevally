@@ -239,25 +239,21 @@ test("십자선을 열 번 움직여도 범례 단계와 가격 패널 위 여�
   expect(await page.evaluate(() => (window as unknown as { legendMutations: string[] }).legendMutations)).toEqual([]);
 });
 
-async function settledExtremeLabel(page: Page, n = 1) {
+async function extremeLabel(page: Page, n = 1) {
   const tag = cell(page, n).locator('.chart-extreme[data-extreme="high"]');
   const labelEl = tag.locator("> span");
   await expect(labelEl).toBeVisible();
-  await expect.poll(async () => {
-    const running = await labelEl.evaluate((element) => element.getAnimations().some((anim) => anim.playState === "running"));
-    return running ? null : await labelEl.boundingBox();
-  }).not.toBeNull();
   const dot = await tag.locator("> i").boundingBox();
   const label = await labelEl.boundingBox();
   if (!dot || !label) throw new Error("최고 꼬리표가 없습니다");
   return { dot, label };
 }
 
-function isApart(box: { x: number; y: number; width: number; height: number }, legend: Rect): boolean {
-  return box.x + box.width <= legend.x || legend.right <= box.x || box.y + box.height <= legend.y || legend.bottom <= box.y;
+function isApart(box: { x: number; y: number; width: number; height: number }, texts: readonly Rect[]): boolean {
+  return texts.every((text) => box.x + box.width <= text.x || text.right <= box.x || box.y + box.height <= text.y || text.bottom <= box.y);
 }
 
-test("화면 내 최고 꼬리표는 범례 상자와 겹치지 않는다", async ({ page, scenario }) => {
+test("화면 내 최고 글자는 범례 글자와 겹치지 않는다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   const source: BarsPage = scenario.market.page({ symbol: "005930", venue: "combined", period: "D", limit: 500 });
   const peak = source.bars.length - 38;
@@ -269,9 +265,9 @@ test("화면 내 최고 꼬리표는 범례 상자와 겹치지 않는다", asyn
   await ready(page);
   await expect(cell(page).locator('.chart-legend [data-indicator-row] > span.font-medium').last()).not.toBeEmpty();
   const measured = await stable(page);
-  const { dot, label } = await settledExtremeLabel(page);
+  const { dot, label } = await extremeLabel(page);
   expect(dot.x + dot.width / 2).toBeLessThan(measured.legend.right);
-  expect(isApart(label, measured.legend)).toBe(true);
+  expect(isApart(label, measured.legendTexts)).toBe(true);
   expect(label.y).toBeGreaterThanOrEqual(measured.chart.y + 8 - 0.5);
   expect(measured.topBarY).not.toBeNull();
   expect(await page.evaluate((time) => window.chartProbe.chart.timeScale().timeToCoordinate(time) !== null, toChartTime(source.bars[peak]!.t))).toBe(true);
@@ -294,8 +290,8 @@ test("지표 계산이 늦게 도착하거나 접혔다가 다시 펼쳐져 범�
   await cell(page).locator('[data-indicator-row="ma240"]').hover();
   const beforeValues = await stable(page);
   const beforeRowBox = (await cell(page).locator('[data-indicator-row="ma240"]').boundingBox())!;
-  const beforeExtreme = await settledExtremeLabel(page);
-  expect(isApart(beforeExtreme.label, beforeValues.legend)).toBe(true);
+  const beforeExtreme = await extremeLabel(page);
+  expect(isApart(beforeExtreme.label, beforeValues.legendTexts)).toBe(true);
 
   await page.evaluate(() => { window.legendSources.holdWorkers = false; window.legendSources.pendingWorkers.splice(0).forEach((send) => send()); });
   await expect(cell(page).locator('[data-indicator-row="ma240"] > span.font-medium')).not.toBeEmpty();
@@ -303,23 +299,23 @@ test("지표 계산이 늦게 도착하거나 접혔다가 다시 펼쳐져 범�
   const expanded = await stable(page);
   const afterRowBox = (await cell(page).locator('[data-indicator-row="ma240"]').boundingBox())!;
   expect(afterRowBox.width).toBeGreaterThan(beforeRowBox.width);
-  const afterValues = await settledExtremeLabel(page);
-  expect(isApart(afterValues.label, expanded.legend)).toBe(true);
+  const afterValues = await extremeLabel(page);
+  expect(isApart(afterValues.label, expanded.legendTexts)).toBe(true);
 
   const pill = cell(page).getByRole("button", { name: /^지표 7/ });
   await pill.click();
   await expect(pill).toHaveAttribute("aria-expanded", "false");
   const folded = await stable(page);
   expect(folded.legend.height).toBeLessThan(expanded.legend.height);
-  const afterFold = await settledExtremeLabel(page);
-  expect(isApart(afterFold.label, folded.legend)).toBe(true);
+  const afterFold = await extremeLabel(page);
+  expect(isApart(afterFold.label, folded.legendTexts)).toBe(true);
 
   await pill.click();
   await expect(pill).toHaveAttribute("aria-expanded", "true");
   const reopened = await stable(page);
   expect(reopened.legend.height).toBeGreaterThan(folded.legend.height);
-  const afterReopen = await settledExtremeLabel(page);
-  expect(isApart(afterReopen.label, reopened.legend)).toBe(true);
+  const afterReopen = await extremeLabel(page);
+  expect(isApart(afterReopen.label, reopened.legendTexts)).toBe(true);
 });
 
 test("바로가기 모드의 칩은 차트 창 머리에 고정되고 캔버스·범례를 밀지 않으며 접기·호버에도 위치가 고정된다", async ({ page, scenario }) => {

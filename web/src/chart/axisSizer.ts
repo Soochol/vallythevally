@@ -26,14 +26,23 @@ import type { ThemeTokens } from "./theme";
 const PRICE_TOP_MARGIN = 0.08;
 const PRICE_TOP_MARGIN_MAX = 0.25;
 const PRICE_BOTTOM_MARGIN = 0.08;
+const PRICE_BOTTOM_MARGIN_MAX = 0.25;
+const PRICE_TOP_MARGIN_WITH_LANE_MAX = 0.4;
 const OHLC_CANDLE_GAP = 4;
 const PANEL_LEGEND_GAP = 4;
 const PANEL_TOP_MARGIN_MAX = 0.5;
 
-export function priceTopMargin(ohlcBottom: number | null, paneHeight: number): number {
-  if (ohlcBottom === null || !(paneHeight > 0)) return PRICE_TOP_MARGIN;
-  const wanted = (ohlcBottom + OHLC_CANDLE_GAP) / paneHeight;
-  return Math.min(Math.max(wanted, 0), PRICE_TOP_MARGIN_MAX);
+export function priceTopMargin(ohlcBottom: number | null, paneHeight: number, extremeLane = 0): number {
+  if (!(paneHeight > 0)) return PRICE_TOP_MARGIN;
+  const lane = extremeLane / paneHeight;
+  if (ohlcBottom === null) return Math.min(Math.max(PRICE_TOP_MARGIN, lane), PRICE_TOP_MARGIN_MAX);
+  const belowOhlc = Math.min(Math.max((ohlcBottom + OHLC_CANDLE_GAP) / paneHeight, 0), PRICE_TOP_MARGIN_MAX);
+  return Math.min(belowOhlc + lane, PRICE_TOP_MARGIN_WITH_LANE_MAX);
+}
+
+export function priceBottomMargin(paneHeight: number, extremeLane: number): number {
+  if (!(paneHeight > 0)) return PRICE_BOTTOM_MARGIN;
+  return Math.min(Math.max(PRICE_BOTTOM_MARGIN, extremeLane / paneHeight), PRICE_BOTTOM_MARGIN_MAX);
 }
 
 export function panelTopMargin({ bottom, paneHeight }: PanelLegendExtent): number {
@@ -58,6 +67,7 @@ export class AxisSizer {
   private readonly narrowMedia: MediaQueryList;
   narrow: boolean;
   private topMargin = PRICE_TOP_MARGIN;
+  private bottomMargin = PRICE_BOTTOM_MARGIN;
 
   private readonly onNarrowChange = (): void => {
     this.narrow = this.narrowMedia.matches;
@@ -125,11 +135,13 @@ export class AxisSizer {
     });
   }
 
-  syncTopMargin(ohlcBottom: number | null, paneHeight: number): void {
-    const next = priceTopMargin(ohlcBottom, paneHeight);
-    if (next === this.topMargin) return;
-    this.topMargin = next;
-    this.host.chart().priceScale("right").applyOptions({ scaleMargins: { top: next, bottom: PRICE_BOTTOM_MARGIN } });
+  syncPriceMargins(ohlcBottom: number | null, paneHeight: number, extremeLane: number): void {
+    const top = priceTopMargin(ohlcBottom, paneHeight, extremeLane);
+    const bottom = priceBottomMargin(paneHeight, extremeLane);
+    if (top === this.topMargin && bottom === this.bottomMargin) return;
+    this.topMargin = top;
+    this.bottomMargin = bottom;
+    this.host.chart().priceScale("right").applyOptions({ scaleMargins: { top, bottom } });
   }
 
   syncPanelTopMargins(extents: ReadonlyMap<string, PanelLegendExtent>): void {
@@ -172,7 +184,7 @@ export class AxisSizer {
         horzLines: { visible: view?.settings.showHorzGrid ?? true, color: t.gridH },
       },
       crosshair: { mode: CrosshairMode.Normal, vertLine: crossLine, horzLine: crossLine },
-      rightPriceScale: { fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: this.topMargin, bottom: PRICE_BOTTOM_MARGIN } },
+      rightPriceScale: { fixedWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: this.topMargin, bottom: this.bottomMargin } },
       timeScale: {
         borderColor: t.line,
         ...(includeRightOffset ? { rightOffset: this.rightOffset() } : {}),

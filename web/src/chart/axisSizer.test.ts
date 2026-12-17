@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { panelTopMargin, priceTopMargin } from "./axisSizer";
+import { panelTopMargin, priceBottomMargin, priceTopMargin } from "./axisSizer";
 
 describe("priceTopMargin", () => {
   it("시·고·저·종 줄 아래 끝에서 4px 밑을 위 여백으로 쓴다", () => {
@@ -17,6 +17,26 @@ describe("priceTopMargin", () => {
 
   it("pane 높이를 모르면 기존 8%다", () => {
     expect(priceTopMargin(36, 0)).toBe(0.08);
+  });
+
+  it("최고·최저를 켜면 봉 값 줄 아래에 글자 한 줄을 더 비운다", () => {
+    expect(priceTopMargin(36, 420, 26)).toBeCloseTo(66 / 420, 10);
+    expect(priceTopMargin(120, 120, 26)).toBe(0.4);
+  });
+
+  it("봉 값 줄이 없으면 8%와 글자 한 줄 가운데 큰 쪽이다", () => {
+    expect(priceTopMargin(null, 700, 26)).toBe(0.08);
+    expect(priceTopMargin(null, 200, 26)).toBeCloseTo(26 / 200, 10);
+  });
+});
+
+describe("priceBottomMargin", () => {
+  it("8%와 글자 한 줄 가운데 큰 쪽이고 25%를 넘지 않는다", () => {
+    expect(priceBottomMargin(700, 0)).toBe(0.08);
+    expect(priceBottomMargin(700, 26)).toBe(0.08);
+    expect(priceBottomMargin(200, 26)).toBeCloseTo(26 / 200, 10);
+    expect(priceBottomMargin(60, 26)).toBe(0.25);
+    expect(priceBottomMargin(0, 26)).toBe(0.08);
   });
 });
 

@@ -237,7 +237,7 @@ test("화면 내 최고·최저 스위치는 보이는 봉의 최고가·최저�
     }
     const won = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
     const pct = (v: number) => { const p = Math.round((v - last) / last * 10000) / 100; return `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p).toFixed(2)}%`; };
-    return { high: `최고 ${won.format(high)} (${pct(high)})`, low: `최저 ${won.format(low)} (${pct(low)})` };
+    return { high: `${won.format(high)} ${pct(high)}`, low: `${won.format(low)} ${pct(low)}` };
   });
   const tagsMatch = async () => {
     const want = await expected();
@@ -327,7 +327,7 @@ test("화면 가장자리에 반쯤 잘린 봉은 최고·최저에서 빼고, �
   const highText = (index: number, lastIndex: number, basis: ChartSettings["extremeBasis"] = "last") => {
     const price = bars[index]!.h;
     const close = bars[lastIndex]!.c;
-    return `최고 ${won(price)} (${basis === "last" ? pct(close, price) : pct(price, close)})`;
+    return `${won(price)} ${basis === "last" ? pct(close, price) : pct(price, close)}`;
   };
   await expect(high).toHaveText(highText(240, 299));
 
@@ -355,7 +355,7 @@ test("화면 가장자리에 반쯤 잘린 봉은 최고·최저에서 빼고, �
   const lowText = (index: number, basis: ChartSettings["extremeBasis"] = "last") => {
     const price = bars[index]!.l;
     const close = bars[index]!.c;
-    return `최저 ${won(price)} (${basis === "last" ? pct(close, price) : pct(price, close)})`;
+    return `${won(price)} ${basis === "last" ? pct(close, price) : pct(price, close)}`;
   };
   await expect(low).toHaveText(lowText(edge.lastShown));
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("historical-visible-close.png") });
@@ -716,7 +716,7 @@ test("봉 값 등락률 스위치는 시·고·저·종 옆에 직전 봉 종가
   }).toPass();
 });
 
-test("화면 내 최고·최저 점은 지름 4px이고 극값 봉의 고가·저가 자리에 가운데가 놓인다", async ({ page, scenario }) => {
+test("화면 내 최고·최저 삼각형은 극값 봉의 최고가 3px 위와 최저가 3px 아래에 놓이고 글자는 그 바깥쪽에 온다", async ({ page, scenario }) => {
   const bars = Array.from({ length: 300 }, (_, i) => {
     const h = 100_000 - i * 100;
     return { t: START + i * DAY, o: h - 200, h, l: h - 500, c: h - 300, v: 1000 };
@@ -737,13 +737,38 @@ test("화면 내 최고·최저 점은 지름 4px이고 극값 봉의 고가·�
       document.body.append(probe);
       const expected = getComputedStyle(probe).color;
       probe.remove();
-      return { width: box.width, height: box.height, dx: Math.abs(box.x + box.width / 2 - frame.x - origin.e), dy: Math.abs(box.y + box.height / 2 - frame.y - origin.f), painted: getComputedStyle(i).backgroundColor === expected };
+      const label = root.querySelector(":scope > span")!.getBoundingClientRect();
+      const high = root.getAttribute("data-extreme") === "high";
+      const price = frame.y + origin.f;
+      return { dx: Math.abs(box.x + box.width / 2 - frame.x - origin.e), gap: high ? price - box.bottom : box.top - price, outside: high ? label.bottom <= box.top : label.top >= box.bottom, painted: getComputedStyle(i).backgroundColor === expected };
     }, token);
-    expect(dot.width).toBeCloseTo(4, 1);
-    expect(dot.height).toBeCloseTo(4, 1);
     expect(dot.dx).toBeLessThanOrEqual(0.5);
-    expect(dot.dy).toBeLessThanOrEqual(0.5);
+    expect(dot.gap).toBeCloseTo(3, 1);
+    expect(dot.outside).toBe(true);
     expect(dot.painted).toBe(true);
+  }
+});
+
+test("최신 봉이 최고가를 찍은 뒤 등락률 부호가 생기고 사라져도 최고 글자는 제자리에 있다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D",
+    chartSettings: { ...saved(scenario), visibleBars: 60, showExtremes: true, extremeBasis: "extreme" } }) });
+  await page.addInitScript(installChartProbe);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await pollSaved(() => scenario.live.subscriptions().map((value) => value.symbol)).toContain("005930");
+  const label = cell(page).locator("[data-extreme=high] > span");
+  const boxes: { x: number; y: number; width: number }[] = [];
+  for (const c of [300_000, 299_500, 300_000, 299_000]) {
+    expect(await scenario.live.update("005930", { c, h: 300_000, v: 1_000 })).toBeGreaterThan(0);
+    await expect(label).toHaveText(`300,000 ${pct(300_000, c)}`);
+    const box = (await label.boundingBox())!;
+    boxes.push({ x: box.x, y: box.y, width: box.width });
+  }
+  for (const box of boxes) {
+    expect(Math.abs(box.x - boxes[0]!.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(box.y - boxes[0]!.y)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(box.width - boxes[0]!.width)).toBeLessThanOrEqual(0.5);
   }
 });
 
@@ -760,8 +785,8 @@ test("최고·최저 등락률을 고가·저가 대비로 바꾸면 꼬리표�
   const lastClose = bars.at(-1)!.c;
   const highBar = bars[240]!;
   const lowBar = bars[299]!;
-  await expect(high).toHaveText(`최고 ${won(highBar.h)} (${pct(lastClose, highBar.h)})`);
-  await expect(low).toHaveText(`최저 ${won(lowBar.l)} (${pct(lastClose, lowBar.l)})`);
+  await expect(high).toHaveText(`${won(highBar.h)} ${pct(lastClose, highBar.h)}`);
+  await expect(low).toHaveText(`${won(lowBar.l)} ${pct(lastClose, lowBar.l)}`);
 
   await openSettings(page, "봉 · 선");
   const current = basisGroup(page).getByRole("button", { name: "현재가 대비", exact: true });
@@ -773,11 +798,11 @@ test("최고·최저 등락률을 고가·저가 대비로 바꾸면 꼬리표�
   await expect(extreme).toHaveAttribute("aria-pressed", "true");
   await pollSaved(() => saved(scenario).extremeBasis).toBe("extreme");
   await closeSettings(page);
-  const extremeTexts = [`최고 ${won(highBar.h)} (${pct(highBar.h, lastClose)})`, `최저 ${won(lowBar.l)} (${pct(lowBar.l, lastClose)})`];
+  const extremeTexts = [`${won(highBar.h)} ${pct(highBar.h, lastClose)}`, `${won(lowBar.l)} ${pct(lowBar.l, lastClose)}`];
   await expect(high).toHaveText(extremeTexts[0]!);
   await expect(low).toHaveText(extremeTexts[1]!);
-  expect(extremeTexts[0]).toContain("(−");
-  expect(extremeTexts[1]).toContain("(+");
+  expect(extremeTexts[0]).toContain(" −");
+  expect(extremeTexts[1]).toContain(" +");
 
   await reload(page);
   await expect(high).toHaveText(extremeTexts[0]!);
@@ -827,7 +852,7 @@ test("기본 설정의 봉 값 줄은 좁은 데스크톱 칸에서도 지금처
   expect(row.height).toBeLessThan(first.height * 1.5);
 });
 
-test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최저 점과 꼬리표는 극값 캔들 자리에 정확히 놓인다", async ({ page, scenario }) => {
+test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최저 삼각형과 글자는 극값 캔들 자리에 정확히 놓인다", async ({ page, scenario }) => {
   const kstAt = (hh: number, mm: number) =>
     Date.parse(`2026-11-06T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`) / 1000;
   const makeBars = (startH: number, startM: number, count: number, highIdx: number, lowIdx: number): Bar[] => {
@@ -924,8 +949,8 @@ test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최�
       if (!bar || !("high" in bar)) continue;
       const x = scale.timeToCoordinate(bar.time);
       if (x === null || x < 0 || x > scale.width()) continue;
-      if (bar.high >= high.price) high = { price: bar.high, time: bar.time as number };
-      if (bar.low <= low.price) low = { price: bar.low, time: bar.time as number };
+      if (bar.high > high.price) high = { price: bar.high, time: bar.time as number };
+      if (bar.low < low.price) low = { price: bar.low, time: bar.time as number };
     }
     const readSide = (side: "high" | "low", target: { price: number; time: number }) => {
       const root = document.querySelector(`.chart-extreme[data-extreme=${side}]`) as HTMLElement;
@@ -935,7 +960,7 @@ test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최�
       const expectedY = canvasRect.top + main.priceToCoordinate(target.price)!;
       return {
         dx: dotRect.left + dotRect.width / 2 - expectedX,
-        dy: dotRect.top + dotRect.height / 2 - expectedY,
+        dy: side === "high" ? dotRect.bottom + 3 - expectedY : dotRect.top - 3 - expectedY,
         labelLeftInPlot: labelRect.left - canvasRect.left,
         labelRightInPlot: labelRect.right - canvasRect.left,
         plotWidth: canvasRect.width,

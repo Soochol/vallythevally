@@ -17,8 +17,8 @@ export function findExtremes(bars: readonly Pick<Bar, "h" | "l">[], from: number
   let high = first;
   let low = first;
   for (let i = first + 1; i <= last; i++) {
-    if (bars[i]!.h >= bars[high]!.h) high = i;
-    if (bars[i]!.l <= bars[low]!.l) low = i;
+    if (bars[i]!.h > bars[high]!.h) high = i;
+    if (bars[i]!.l < bars[low]!.l) low = i;
   }
   return { high: { index: high, price: bars[high]!.h }, low: { index: low, price: bars[low]!.l } };
 }
