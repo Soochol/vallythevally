@@ -4,7 +4,7 @@ import type { AppPort, AppPortState } from "./serviceTypes";
 import type { EngineCommandWire } from "./types";
 
 export class MarketFanout {
-  private appliedWants = "[]";
+  private appliedWants = JSON.stringify({ symbols: [], held: [] });
   private marketFaults = 0;
   private readonly batcher: MarketBatcher;
 
@@ -34,11 +34,15 @@ export class MarketFanout {
   }
 
   syncWants(send: (command: EngineCommandWire) => void): void {
-    const wants = [...new Set([...this.appPorts.values()].flatMap((state) => state.wants))];
-    const encoded = JSON.stringify(wants);
+    const states = [...this.appPorts.values()];
+    const shownFirst = [...states.filter((state) => !state.hidden), ...states.filter((state) => state.hidden)];
+    const wanted = new Set([...shownFirst.flatMap((state) => state.windows), ...states.flatMap((state) => state.wants)]);
+    const symbols = [...wanted];
+    const held = [...new Set(states.flatMap((state) => state.held))].filter((symbol) => !wanted.has(symbol));
+    const encoded = JSON.stringify({ symbols, held });
     if (encoded !== this.appliedWants) {
       this.appliedWants = encoded;
-      send({ type: "want_symbols", symbols: wants });
+      send({ type: "want_symbols", symbols, ...(held.length > 0 ? { held } : {}) });
     }
   }
 

@@ -208,6 +208,10 @@ export function clearGrid(grid: TapeGrid): TapeGrid {
   return grid.cells.length === 0 ? grid : { ...grid, cells: [] };
 }
 
+export function shownSymbols(grid: TapeGrid): SymbolCode[] {
+  return grid.cells.slice(0, visibleCount(grid)).flatMap((cell) => (cell === null ? [] : [cell.symbol]));
+}
+
 export function hiddenSymbolCount(grid: TapeGrid): number {
   return grid.cells.slice(visibleCount(grid)).filter((cell) => cell !== null).length;
 }

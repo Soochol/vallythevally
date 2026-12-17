@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
-import type { FakeFeedHub } from "./fixtures/feed-hub";
+import { setVisible, type FakeFeedHub } from "./fixtures/feed-hub";
 import { bookFrame, exchangeBookFrame, indexFrame, IP_REJECTED, type SyntheticKiwoom, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { fingerprintOf, KEY_ONE } from "./fixtures/vault-engine";
-import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, type Scenario, shellAlert, openShellAlert } from "./harness";
+import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pickDesktopVenue, type Scenario, shellAlert, openShellAlert } from "./harness";
 
 void APP_ORIGIN;
 
@@ -46,6 +46,49 @@ test("키 하나가 주인이 되면 직결로 호가를 받고 허브에는 그
   await expect(page.getByTestId("book-total-bid")).toHaveText("4,200");
   await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
   await expect(chip(page)).toHaveCount(0);
+});
+
+test("다른 화면에 가거나 탭을 가렸다 돌아와도 직결 등록과 소켓을 지키고 허브를 거치지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
+  await showDirectMeta(context);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, true);
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
+  await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
+  await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
+  const sockets = kiwoom.sockets.length;
+  const removals = () => kiwoom.sockets.flatMap((socket) => socket.received).filter((message) => message.trnm === "REMOVE").length;
+  const menu = page.getByRole("navigation", { name: "페이지 메뉴" });
+
+  await menu.getByRole("link", { name: "히트맵", exact: true }).click();
+  await expect(page).toHaveURL(/\/heatmap/);
+  await setVisible(page, false);
+  await fixedWait(page, 1_000, "등록 해제는 50ms 묶음으로 나가므로 해제가 오지 않는지 보려면 실제 시간이 지나야 한다");
+  expect(registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  sendTo(kiwoom, KEY_ONE.appKey, exchangeBookFrame(CODE, 70_000, { ask: 21, bid: 22 }, { ask: 31, bid: 32 }));
+  await setVisible(page, true);
+  await menu.getByRole("link", { name: "작업 영역", exact: true }).click();
+
+  await expect(page.getByTestId("book-total-ask")).not.toHaveText("5,100");
+  expect(hubStreams(hub)).not.toContain(BOOK_KEY);
+  expect(removals()).toBe(0);
+  expect(kiwoom.sockets.length).toBe(sockets);
+});
+
+test("한 번도 앞에 나오지 않은 창의 종목도 작업 영역에 있으면 직결로 등록되고, 창을 누르면 허브를 거치지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
+  await showDirectMeta(context);
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [OTHER] }] });
+  marketLayout(scenario, { chart: { symbol: OTHER, period: "D" } });
+  const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...saved, windows: saved.windows.filter((window) => window.kind !== "trades"), revision: saved.revision + 1 });
+  await openWithKey(page, false);
+  await expect(page.getByTestId("book-window")).toHaveCount(0);
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+
+  await activateWindow(page, /^10호가/);
+  sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
+  await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
+  expect(hubStreams(hub)).not.toContain(BOOK_KEY);
 });
 
 test("KRX·NXT 호가도 통합 등록 하나로 직결에서 받고, 잔량이 없는 거래소의 마지막 호가는 지워지지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {

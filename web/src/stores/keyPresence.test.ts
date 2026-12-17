@@ -341,7 +341,7 @@ describe("키 보유 스토어", () => {
     expect([...liveDirectSeats(state())]).toEqual(["005930", "000660"]);
   });
 
-  test("usableDirectKeyCount와 watchlistSymbolCap은 공개 모드와 사용 가능 키 수에 따라 198×N 또는 null을 돌려준다", () => {
+  test("usableDirectKeyCount와 watchlistSymbolCap은 공개 모드와 사용 가능 키 수에 따라 150×N 또는 null을 돌려준다", () => {
     expect(usableDirectKeyCount(state())).toBe(0);
     expect(watchlistSymbolCap(state(), false)).toBeNull();
     expect(watchlistSymbolCap(state(), true)).toBeNull();
@@ -356,21 +356,21 @@ describe("키 보유 스토어", () => {
     state().setEngine("ready");
     expect(usableDirectKeyCount(state())).toBe(1);
     expect(watchlistSymbolCap(state(), false)).toBeNull();
-    expect(watchlistSymbolCap(state(), true)).toBe(198);
+    expect(watchlistSymbolCap(state(), true)).toBe(150);
 
     state().receiveEvent(view(B, "ready"));
     state().setOwner(B, "owned");
     expect(usableDirectKeyCount(state())).toBe(2);
-    expect(watchlistSymbolCap(state(), true)).toBe(396);
+    expect(watchlistSymbolCap(state(), true)).toBe(300);
 
     state().receiveKeys([LIST[0]!, { ...LIST[1]!, disabled: true }]);
     expect(usableDirectKeyCount(state())).toBe(1);
-    expect(watchlistSymbolCap(state(), true)).toBe(198);
+    expect(watchlistSymbolCap(state(), true)).toBe(150);
 
     state().receiveKeys(LIST);
     state().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "in_use_elsewhere", sinceMs: 1 } });
     expect(usableDirectKeyCount(state())).toBe(1);
-    expect(watchlistSymbolCap(state(), true)).toBe(198);
+    expect(watchlistSymbolCap(state(), true)).toBe(150);
 
     state().receiveEvent(view(B, "ready"));
     state().setOwner(B, "elsewhere");
@@ -383,7 +383,7 @@ describe("키 보유 스토어", () => {
     state().receiveEvent(seats([], [], [], true));
     state().setOwner(B, "owned");
     expect(usableDirectKeyCount(state())).toBe(2);
-    expect(watchlistSymbolCap(state(), true)).toBe(396);
+    expect(watchlistSymbolCap(state(), true)).toBe(300);
   });
 
   test("실시간 자리가 없는 한투 키는 directUsable·countsAsSeatKey·상한에 포함하지 않는다", () => {
@@ -405,7 +405,7 @@ describe("키 보유 스토어", () => {
     state().setOwner(B, "owned");
     expect(directUsable(state())).toBe(true);
     expect(usableDirectKeyCount(state())).toBe(1);
-    expect(watchlistSymbolCap(state(), true)).toBe(198);
+    expect(watchlistSymbolCap(state(), true)).toBe(150);
     expect(state().keys.filter(countsAsSeatKey).map((key) => key.id)).toEqual([B]);
   });
 

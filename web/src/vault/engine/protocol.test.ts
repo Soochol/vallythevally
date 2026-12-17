@@ -20,6 +20,8 @@ describe("금고 인사 명령과 워커 입구 검증", () => {
 
   test("워커 앱 포트 입구는 허용된 엔진 명령만 통과시킨다", () => {
     expect(parseAppPortMessage({ type: "command", id: 2, command: { type: "want_symbols", symbols: ["005930"] } })).toEqual({ type: "command", id: 2, command: { type: "want_symbols", symbols: ["005930"] } });
+    const held = { type: "want_symbols", symbols: ["005930"], held: ["000660"], windows: 1, hidden: true };
+    expect(parseAppPortMessage({ type: "command", id: 2, command: held })).toEqual({ type: "command", id: 2, command: held });
     expect(parseAppPortMessage({ type: "command", id: 3, command: { type: "set_key_disabled", id: ID, disabled: true } })).toEqual({ type: "command", id: 3, command: { type: "set_key_disabled", id: ID, disabled: true } });
     expect(parseAppPortMessage({ type: "command", id: 4, command: { type: "key_in_use_elsewhere", id: ID } })?.type).toBe("command");
     expect(parseAppPortMessage({ type: "command", id: 5, command: { type: "retry_key", id: ID } })?.type).toBe("command");
@@ -40,6 +42,10 @@ describe("금고 인사 명령과 워커 입구 검증", () => {
       { type: "key_owner", id: ID, owned: "true" },
       { type: "want_symbols", symbols: ["lowercase"] },
       { type: "want_symbols", symbols: [5] },
+      { type: "want_symbols", symbols: [], held: ["lowercase"] },
+      { type: "want_symbols", symbols: [], hidden: "yes" },
+      { type: "want_symbols", symbols: ["005930"], windows: 2 },
+      { type: "want_symbols", symbols: ["005930"], windows: 0.5 },
       { type: "want_symbols", symbols: Array.from({ length: ENGINE_MAX_SYMBOLS + 1 }, () => "005930") },
       null,
       "text",

@@ -14,7 +14,11 @@ pub enum Command {
     TokenRejected { id: BrokerKeyFingerprint },
     IpRejected { id: BrokerKeyFingerprint },
     RetryKey { id: BrokerKeyFingerprint },
-    WantSymbols { symbols: Vec<SymbolCode> },
+    WantSymbols {
+        symbols: Vec<SymbolCode>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        held: Vec<SymbolCode>,
+    },
     WantVi { wanted: bool },
     CallRest { request: u64, key: BrokerKeyFingerprint, api_id: String, body: String, continue_key: Option<String> },
     Reconnect,

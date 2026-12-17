@@ -339,6 +339,34 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000660"] }]);
   });
 
+  test("보는 종목을 모든 탭에서 먼저 모으고, 놓은 종목과 가린 탭의 종목은 뒷순위로 붙잡아 시세도 계속 보낸다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const hidden = new FakeAppPort();
+    const shown = new FakeAppPort();
+    await r.start(hidden);
+    await r.attach(new FakeControl(), shown);
+    await r.sendApp(hidden, { type: "command", command: { type: "want_symbols", symbols: ["005930", "000660"], hidden: true } });
+    r.commands.length = 0;
+    await r.sendApp(shown, { type: "command", command: { type: "want_symbols", symbols: ["000660"], held: ["035420"] } });
+    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000660"], held: ["005930", "035420"] }]);
+    r.clock.advance(10);
+    r.emitMarket([{ type: "program", symbol: "005930", rows: [] }]);
+    expect(hidden.got.filter((message) => message.type === "market_bin")).toHaveLength(1);
+    expect(shown.got.filter((message) => message.type === "market_bin")).toHaveLength(0);
+  });
+
+  test("창 종목은 가린 탭 것까지 모든 탭의 관심종목보다 앞세우고, 보이는 탭의 창을 가린 탭의 창보다 앞세운다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const hidden = new FakeAppPort();
+    const shown = new FakeAppPort();
+    await r.start(hidden);
+    await r.attach(new FakeControl(), shown);
+    await r.sendApp(hidden, { type: "command", command: { type: "want_symbols", symbols: ["000001", "000002"], windows: 1, hidden: true } });
+    r.commands.length = 0;
+    await r.sendApp(shown, { type: "command", command: { type: "want_symbols", symbols: ["000003", "000004"], windows: 1 } });
+    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000003", "000001", "000004"], held: ["000002"] }]);
+  });
+
   test("저장소 키 바뀜 신호가 오면 다시 읽어 모든 포트에 방송하고, 잠금 신호도 반영한다", async () => {
     const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
