@@ -96,10 +96,10 @@ function savedIndexWindow(scenario: Scenario) {
   return saved?.kind === "index_intraday" ? saved : undefined;
 }
 
-async function hoverPlot(page: Page, ratio: number) {
-  const box = (await win(page).locator(".idx-plot-wrap").boundingBox())!;
-  const labelLeft = await label(page, "kospi").evaluate((el) => (el as HTMLElement).offsetLeft);
-  await page.mouse.move(box.x + 40 + (labelLeft - 4 - 40) * ratio, box.y + box.height * 0.5);
+async function hoverLine(page: Page, ratio: number) {
+  const plot = (await win(page).locator(".idx-plot-wrap").boundingBox())!;
+  const line = (await win(page).locator('[data-series-line="kospi"]').boundingBox())!;
+  await page.mouse.move(line.x + line.width * ratio, plot.y + plot.height * 0.5);
 }
 
 async function placeIndexWindowCanvas(
@@ -130,7 +130,7 @@ async function placeIndexWindowCanvas(
   await page.goto("/");
 }
 
-test("새 창은 세 지수의 선과 이름표를 하나씩 보이고 칩·읽기 줄·멈추기·선물이 없다", async ({ page, scenario }) => {
+test("새 창은 세 지수의 선과 범례를 하나씩 보이고 칩·읽기 줄·멈추기·선물이 없다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   await page.goto("/");
   await openIndexIntradayWindow(page);
@@ -182,7 +182,7 @@ test("포인터를 올리면 이름표가 그 시각 값으로 바뀌고 나가�
   await placeIndexWindowCanvas(page, scenario, 480);
   await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.42%");
 
-  await hoverPlot(page, 45 / 390);
+  await hoverLine(page, 0.75);
   await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.20%");
   await expect(label(page, "kosdaq")).toHaveAttribute("data-value", "+0.18%");
   await expect(win(page).locator("[data-hover-time-badge]")).toHaveAttribute("data-hover-time-badge", /^09:4\d$/);
@@ -332,7 +332,7 @@ const measureWindow = (page: Page) =>
     };
     const body = root.getBoundingClientRect();
     const labels = [...root.querySelectorAll("[data-series-label]")];
-    const texts = [...root.querySelectorAll("[data-time-tick], [data-hover-time-badge] text, [data-y-tick] text")];
+    const texts = [...root.querySelectorAll("[data-time-tick], [data-time-fold], [data-hover-time-badge] text, [data-y-tick] text")];
     const boxes = [
       ...labels.map((el) => rect(el, el.getAttribute("data-series-label")!)),
       ...texts.map((el) => rect(el, el.textContent!)),
@@ -368,9 +368,9 @@ for (const { name, px, body, price } of WINDOW_WIDTHS) {
     await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
     await expect(win(page).locator(".idx-label-price")).toHaveCount(price ? 3 : 0);
 
-    for (const ratio of [null, 0.02, 0.14]) {
+    for (const ratio of [null, 0.1, 0.5, 0.95]) {
       if (ratio !== null) {
-        await hoverPlot(page, ratio);
+        await hoverLine(page, ratio);
         await expect(win(page).locator("[data-hover-time-badge]")).toHaveCount(1);
       }
       const measured = await measureWindow(page);
@@ -394,30 +394,47 @@ test("390px 폰 화면에서 가로 넘침이 없다", async ({ page, scenario }
   expect(pageOverflow).toBeLessThanOrEqual(1);
 });
 
-const EQUAL_VALUES: typeof DEFAULT_FIXTURES = {
-  "IDX:001": { base: 2650, pcts: [0.0, 0.2, 0.42] },
-  "IDX:101": { base: 730, pcts: [0.0, 0.2, 0.42] },
-  "IDX:201": { base: 352, pcts: [0.0, 0.2, 0.43] },
-};
-
 for (const px of [300, 480, 800]) {
-  test(`두 지수의 값이 같거나 가까워도 ${px}px 창에서 이름표가 겹치지 않고 서로 떨어져 창 안에 있다`, async ({ page, scenario }) => {
-    registerIndexBars(scenario, { fixtures: EQUAL_VALUES });
+  test(`${px}px 창에서 범례는 그래프 위 한 줄에 있고 10:00 자료만 있어도 선이 그래프 폭의 60%를 넘는다`, async ({ page, scenario }) => {
+    registerIndexBars(scenario);
     await placeIndexWindowCanvas(page, scenario, px);
-    await expect(win(page).locator("[data-series-label]")).toHaveCount(3);
-    const measured = await measureWindow(page);
-    const labels = measured.boxes.filter((box) => ["kospi", "kosdaq", "kospi200"].includes(box.name)).sort((a, b) => a.top - b.top);
-    expect(labels).toHaveLength(3);
-    expect(overlappingPairs(measured.boxes)).toEqual([]);
-    expect(measured.outside).toEqual([]);
-    expect(measured.clipped).toBe(0);
-    for (let index = 1; index < labels.length; index += 1) {
-      expect(labels[index]!.top - labels[index - 1]!.bottom).toBeGreaterThanOrEqual(0);
-    }
-    const tops = labels.map((box) => box.top);
-    expect(new Set(tops.map((top) => Math.round(top))).size).toBe(3);
+    await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+    await expect(win(page).locator("[data-time-fold]")).toHaveCount(1);
+    await expect(win(page).locator("[data-time-tick]").last()).toHaveAttribute("data-time-tick", "15:30");
+
+    const plot = (await win(page).locator(".idx-plot-wrap").boundingBox())!;
+    const line = (await win(page).locator('[data-series-line="kospi"]').boundingBox())!;
+    expect(line.width / plot.width).toBeGreaterThan(0.6);
+    const labels = await Promise.all((["kospi", "kosdaq", "kospi200"] as const).map(async (id) => (await label(page, id).boundingBox())!));
+    expect(new Set(labels.map((box) => Math.round(box.y))).size).toBe(1);
+    for (const box of labels) expect(box.y + box.height).toBeLessThanOrEqual(plot.y);
   });
 }
+
+test("장이 끝난 자료는 접힘 없이 09:00~15:30 전체를 편다", async ({ page, scenario }) => {
+  registerIndexBars(scenario, {
+    fixtures: {
+      "IDX:001": { base: 2650, pcts: Array.from({ length: 14 }, (_, i) => i / 10) },
+      "IDX:101": { base: 730, pcts: Array.from({ length: 14 }, (_, i) => i / 20) },
+      "IDX:201": { base: 352, pcts: Array.from({ length: 14 }, (_, i) => i / 12) },
+    },
+  });
+  await placeIndexWindowCanvas(page, scenario, 480);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+  await expect(win(page).locator("[data-time-fold]")).toHaveCount(0);
+  await expect(win(page).locator("[data-time-tick]").last()).toHaveAttribute("data-time-tick", "15:30");
+});
+
+test("범례에 포인터를 올리면 그 지수 선만 또렷하고 나가면 모두 돌아온다", async ({ page, scenario }) => {
+  registerIndexBars(scenario);
+  await placeIndexWindowCanvas(page, scenario, 480);
+  const line = (series: IndexSeries) => win(page).locator(`[data-series-line="${series}"]`);
+  await label(page, "kosdaq").hover();
+  await expect(line("kospi")).toHaveAttribute("opacity", "0.25");
+  await expect(line("kosdaq")).not.toHaveAttribute("opacity");
+  await page.mouse.move(1300, 850);
+  await expect(line("kospi")).not.toHaveAttribute("opacity");
+});
 
 test("설정 단추는 창 제목 줄 오른쪽 끝에 있고 창 안에 설정만 있는 줄이 없으며 설정 창은 공용 틀을 쓴다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
@@ -425,17 +442,17 @@ test("설정 단추는 창 제목 줄 오른쪽 끝에 있고 창 안에 설정�
   const gear = page.getByTestId("index-intraday-settings-button");
   await expect(gear).toHaveCount(1);
   const frame = page.locator('section[data-canvas-window="index_intraday"]');
-  const [frameBox, gearBox, plotBox, winBox] = await Promise.all([
+  const [frameBox, gearBox, legendBox, winBox] = await Promise.all([
     frame.boundingBox(),
     gear.boundingBox(),
-    win(page).locator(".idx-plot-wrap").boundingBox(),
+    win(page).locator(".idx-legend").boundingBox(),
     win(page).boundingBox(),
   ]);
   expect(gearBox!.y + gearBox!.height).toBeLessThanOrEqual(winBox!.y + 0.5);
   expect(gearBox!.x + gearBox!.width).toBeLessThanOrEqual(frameBox!.x + frameBox!.width + 0.5);
   expect(gearBox!.x).toBeGreaterThan(frameBox!.x + frameBox!.width / 2);
   expect(gearBox!.y).toBeGreaterThanOrEqual(frameBox!.y - 0.5);
-  expect(plotBox!.y - winBox!.y).toBeLessThanOrEqual(1);
+  expect(legendBox!.y - winBox!.y).toBeLessThanOrEqual(1);
   await expect(win(page).locator(".idx-settings-btn")).toHaveCount(0);
 
   const dialog = await openSettings(page);
