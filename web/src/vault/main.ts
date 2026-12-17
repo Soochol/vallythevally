@@ -543,6 +543,32 @@ export class Vault {
     if (disabled.includes(id)) await scoped.saveEngineDisabledKeys(disabled.filter((marked) => marked !== id));
   }
 
+  private async saveKeysWithDisabledTransfer(
+    scoped: AccountVaultStore,
+    nextKeys: readonly StoredKey[],
+    transfer: { readonly from: string; readonly to: string } | null,
+  ): Promise<void> {
+    if (transfer === null || transfer.from === transfer.to) {
+      await scoped.saveKeys(nextKeys);
+      return;
+    }
+    let carried = false;
+    try {
+      carried = await this.carryDisabledMark(scoped, transfer.from, transfer.to);
+      await scoped.saveKeys(nextKeys);
+    } catch (error) {
+      if (carried) {
+        try {
+          await this.dropDisabledMark(scoped, transfer.to);
+        } catch {}
+      }
+      throw error;
+    }
+    try {
+      await this.dropDisabledMark(scoped, transfer.from);
+    } catch {}
+  }
+
   private async remove(expectedAccount: VaultAccountId | null, id: string): Promise<void> {
     const account = await this.resolveActiveAccount();
     if (account === null) {
@@ -765,13 +791,21 @@ export class Vault {
       this.note.textContent = "키는 10개까지 저장합니다.";
       return false;
     }
-    const sameBrokerCount = keys.filter((stored) => stored.broker === normalized.broker).length;
+    const sameBroker = keys.filter((stored) => stored.broker === normalized.broker);
+    const replaced =
+      this.viewMode === "keys" && this.formIntent === "replace" && sameBroker.length === 1
+        ? (sameBroker[0] ?? null)
+        : null;
     const remaining =
-      this.viewMode === "keys" && this.formIntent === "replace" && sameBrokerCount === 1
+      replaced !== null
         ? keys.filter((stored) => stored.broker !== normalized.broker)
         : keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey));
     try {
-      await scoped.saveKeys([...remaining, normalized]);
+      const transfer =
+        replaced !== null && replaced.appKey !== normalized.appKey
+          ? { from: await keyIdOf(replaced), to: await keyIdOf(normalized) }
+          : null;
+      await this.saveKeysWithDisabledTransfer(scoped, [...remaining, normalized], transfer);
     } catch {
       this.note.textContent = KEY_SAVE_FAILED;
       return false;
@@ -828,23 +862,15 @@ export class Vault {
       this.note.textContent = "이미 저장된 다른 키와 같은 앱키입니다. 저장하지 않았습니다.";
       return;
     }
-    let carried = false;
     try {
-      if (replacementId !== targetId) carried = await this.carryDisabledMark(scoped, targetId, replacementId);
-      await scoped.saveKeys(keys.map((stored, position) => (position === index ? replacement : stored)));
+      await this.saveKeysWithDisabledTransfer(
+        scoped,
+        keys.map((stored, position) => (position === index ? replacement : stored)),
+        { from: targetId, to: replacementId },
+      );
     } catch {
-      if (carried) {
-        try {
-          await this.dropDisabledMark(scoped, replacementId);
-        } catch {}
-      }
       if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
       return;
-    }
-    if (replacementId !== targetId) {
-      try {
-        await this.dropDisabledMark(scoped, targetId);
-      } catch {}
     }
     const stillShown = isTargetShown();
     if (stillShown) {

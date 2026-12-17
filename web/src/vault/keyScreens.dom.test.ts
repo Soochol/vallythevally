@@ -164,6 +164,119 @@ describe("금고 화면 add", () => {
   });
 });
 
+describe("금고 화면 keys", () => {
+  it("꺼 둔 키 하나를 키 교체로 바꾸면 새 키만 꺼짐 목록에 남고 다른 증권사 표시는 유지된다", async () => {
+    const kis = keyOf("KISK-other-9999", "한투", { broker: "kis", accountNo: "87654321-01" });
+    const firstId = await idOf(FIRST);
+    const kisId = await idOf(kis);
+    const records = recordsOf([FIRST, kis], [firstId, kisId]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    replies.clear();
+
+    buttonNamed(root, "키 교체")?.click();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    const nextId = await idOf({ broker: "kiwoom", appKey: "EEEE-new-5555" });
+    expect(records.get(ACCOUNT_A)?.keys.map((key) => key.appKey)).toEqual([kis.appKey, "EEEE-new-5555"]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([kisId, nextId]);
+    expect(records.get(ACCOUNT_A)?.disabled).not.toContain(firstId);
+  });
+
+  it("켜 둔 키 하나를 키 교체로 바꾸면 새 키도 켜져 있다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    replies.clear();
+
+    buttonNamed(root, "키 교체")?.click();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)?.keys.map((key) => key.appKey)).toEqual(["EEEE-new-5555"]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([]);
+  });
+
+  it("꺼 둔 키를 같은 앱키로 시크릿만 바꾸면 꺼짐 표시가 남는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    replies.clear();
+
+    buttonNamed(root, "키 교체")?.click();
+    submitForm(root, { appKey: FIRST.appKey, appSecret: "secret-rotated" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)?.keys[0]?.appSecret).toBe("secret-rotated");
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
+  });
+
+  it("꺼 둔 키가 있을 때 키 하나 더 추가로 더하면 새 키는 켜져 있다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    replies.clear();
+
+    buttonNamed(root, "키 하나 더 추가")?.click();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)?.keys.map((key) => key.appKey)).toEqual([FIRST.appKey, "EEEE-new-5555"]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
+  });
+
+  it("키 교체에서 saveKeys가 실패하면 옮긴 꺼짐 표시를 되돌리고 기존 상태를 유지한다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, failingSaveStore(records));
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    replies.clear();
+
+    buttonNamed(root, "키 교체")?.click();
+    const unhandled = await captureUnhandledRejections(async () => {
+      submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+      await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("저장하지 못했습니다"));
+    });
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("키 교체에서 꺼짐 표시 저장이 실패하면 saveKeys를 부르지 않고 기존 상태를 유지한다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const store = fakeVaultStore(records);
+    const forAccount = store.forAccount.bind(store);
+    const saveKeys = vi.fn(async () => {});
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    replies.clear();
+    vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+      const scoped = await forAccount(account);
+      vi.spyOn(scoped, "saveEngineDisabledKeys").mockRejectedValue(new DOMException("quota exceeded", "QuotaExceededError"));
+      vi.spyOn(scoped, "saveKeys").mockImplementation(saveKeys);
+      return scoped;
+    });
+
+    buttonNamed(root, "키 교체")?.click();
+    const unhandled = await captureUnhandledRejections(async () => {
+      submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+      await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("저장하지 못했습니다"));
+    });
+
+    expect(saveKeys).not.toHaveBeenCalled();
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(unhandled).toHaveLength(0);
+  });
+});
+
 describe("금고 화면 key", () => {
   it("같은 증권사 키가 둘이어도 지문이 같은 키 하나만 앱키 앞 4자리와 두 조작으로 보인다", async () => {
     const { root, replies } = await openVault(recordsOf([FIRST, SECOND]));
