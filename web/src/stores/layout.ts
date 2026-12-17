@@ -48,7 +48,7 @@ import type { Density } from "../persist/density";
 import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
 import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
 import { writeGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
-import { onWindowTouch } from "./activeWindow";
+import { onWindowTouch, setListOwnerPreserver } from "./activeWindow";
 import {
   chartWindow,
   chartWindows,
@@ -803,6 +803,13 @@ useLayoutStore.subscribe((state, previous) => {
     if (state.lastUsedLink !== null) writeLastLink(state.lastUsedLink);
     else clearLastLink();
   }
+});
+
+setListOwnerPreserver((owner, touched) => {
+  const { windows } = useLayoutStore.getState().layout;
+  const list = windows.find((w) => w.id === owner);
+  const target = windows.find((w) => w.id === touched);
+  return target?.kind === "chart" && list !== undefined && list.link !== null && list.link === target.link;
 });
 
 onWindowTouch((id) => {

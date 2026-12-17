@@ -52,6 +52,7 @@ interface RowProps {
   dropBefore: boolean;
   dragging: boolean;
   onMoveRow(row: WatchRowRef, step: RowStep): void;
+  onRemoveRow(row: WatchRowRef, name: string, wholeList?: boolean): void;
   onOpenMenu(row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null): void;
   drag: RowDrag;
 }
@@ -80,13 +81,10 @@ function compareWatchSymbol(code: SymbolCode, name: string) {
   addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), code, name);
 }
 
-function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, wholeList = false) {
-  if (wholeList) {
-    removeSymbolFromWatchlist(list.id, row.code, name);
-    return;
-  }
+export function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, wholeList = false): boolean {
+  if (wholeList) return removeSymbolFromWatchlist(list.id, row.code, name);
   const undo = removalUndo(useWatchlistStore.getState().removeRowWithUndo(list.id, row));
-  if (!undo) return;
+  if (!undo) return false;
   const updated = useWatchlistStore.getState().lists.find((l) => l.id === list.id);
   const stillInGroup = updated?.groups.some((g) => g.symbols.includes(row.code)) ?? false;
   const place = list.groups.find((g) => g.id === row.groupId)?.name || "이 자리";
@@ -94,9 +92,10 @@ function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, wholeLi
     stillInGroup ? `${place}에서 뺐습니다: ${name}` : `관심종목에서 뺐습니다: ${name}`,
     undo,
   );
+  return true;
 }
 
-function WatchRowFrame({ list, code, groupId, index, columns, withChange, template, sender, activeRow, selection, menuOpen, dropBefore, dragging, onMoveRow, onOpenMenu, drag }: RowProps) {
+function WatchRowFrame({ list, code, groupId, index, columns, withChange, template, sender, activeRow, selection, menuOpen, dropBefore, dragging, onMoveRow, onRemoveRow, onOpenMenu, drag }: RowProps) {
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = useIsActiveRow(activeRow, code, key);
@@ -117,7 +116,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
     const { notice } = layoutStore.sendSymbol(sender, cellId, info ?? { code });
     if (notice) useSelectionStore.getState().showToast(notice);
   };
-  const remove = (wholeList = false) => removeWatchRow(list, row, name, wholeList);
+  const remove = (wholeList = false) => onRemoveRow(row, name, wholeList);
   const compare = () => compareWatchSymbol(code, name);
   const context = (x: number, y: number, trigger: HTMLElement | null) => { trigger?.focus(); onOpenMenu(row, name, x, y, trigger); };
 
@@ -170,7 +169,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
             context(box.x, box.bottom, e.currentTarget);
             return;
           }
-          if (e.key === "Delete") { e.preventDefault(); remove(); return; }
+          if (e.key === "Delete") { e.preventDefault(); if (!e.repeat) remove(); return; }
           if (e.shiftKey && e.key === "Enter") { e.preventDefault(); compare(); return; }
           if (e.altKey && e.key === "Home") { e.preventDefault(); onMoveRow(row, "top"); return; }
           if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
@@ -217,15 +216,16 @@ interface WatchRowMenuProps {
   root: RefObject<HTMLElement | null>;
   focusTarget: RefObject<HTMLElement | null>;
   onMoveRow: RowProps["onMoveRow"];
+  onRemoveRow: RowProps["onRemoveRow"];
   onEditMemo(id: string | null): void;
   onClose(restoreFocus: boolean): void;
 }
 
-export function WatchRowMenu({ list, menu, at, root, focusTarget, onMoveRow, onEditMemo, onClose }: WatchRowMenuProps) {
+export function WatchRowMenu({ list, menu, at, root, focusTarget, onMoveRow, onRemoveRow, onEditMemo, onClose }: WatchRowMenuProps) {
   const { row, name } = menu;
   const multiMembership = list.groups.filter((g) => g.symbols.includes(row.code)).length > 1;
   const onTop = at.ids[0] === row.groupId && list.groups.find((g) => g.id === row.groupId)?.symbols[0] === row.code;
-  const remove = (wholeList = false) => removeWatchRow(list, row, name, wholeList);
+  const remove = (wholeList = false) => onRemoveRow(row, name, wholeList);
   const common = symbolRowMenuItems({ name, code: row.code });
   const items: MenuItem[] = [
     common.heading,

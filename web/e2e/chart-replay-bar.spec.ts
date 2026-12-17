@@ -279,3 +279,44 @@ test("재생 설정 팝오버는 배속 라벨 폭이 바뀐 뒤에도 트리거
   await expect.poll(async () => (await measureDrift()).leftDelta).toBeLessThan(1);
   await expect.poll(async () => (await measureDrift()).gap).toBeLessThan(1);
 });
+
+test("관심종목에서 넘기다 틱 복기 중인 같은 색 차트를 누르고 방향키를 누르면 배속만 바뀌고 종목은 바뀌지 않는다", async ({ page, scenario }) => {
+  seedReplayScenario(scenario);
+  const layout = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: [
+      ...layout.windows.map((w) => (w.kind === "chart" ? { ...w, link: "a" as const } : w)),
+      { id: "watchlist", link: "a", kind: "watchlist", list: "L" },
+    ],
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          "cell-0": { x: 0, y: 0, w: 0.72, h: 0.95 },
+          watchlist: { x: 0.73, y: 0, w: 0.27, h: 0.95 },
+        },
+        order: ["cell-0", "watchlist"],
+      },
+    },
+  });
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    lists: [{ id: "L", name: "기본", symbols: ["005930", "086520", "000660"], groups: [] }],
+  });
+  const bar = await openBar(page);
+  await startTick(page, bar);
+  await expect(speedValue(bar)).toHaveText("1x");
+  const initialLabel = (await cell(page).getAttribute("aria-label"))!;
+
+  await page.getByRole("complementary", { name: "관심종목" }).getByText("3종목", { exact: true }).first().click();
+  await cell(page).click({ position: { x: 120, y: 120 } });
+  await page.keyboard.press("ArrowUp");
+  await expect(speedValue(bar)).toHaveText("2x");
+  await expect(cell(page)).toHaveAttribute("aria-label", initialLabel);
+  await page.keyboard.press("ArrowDown");
+  await expect(speedValue(bar)).toHaveText("1x");
+  await expect(cell(page)).toHaveAttribute("aria-label", initialLabel);
+});

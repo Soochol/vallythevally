@@ -10,7 +10,7 @@ import { resolveHistoryEdge } from "../../lib/historyEdge";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { relayControl } from "../../replay/controlRelay";
 import { ReplayEngine } from "../../replay/replayEngine";
-import { activeListWindow } from "../../stores/activeWindow";
+import { activeListWindow, activeWindowId } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import {
   PHONE_SCOPE_KEY,
@@ -73,7 +73,8 @@ function handleSharedReplayPrefKey(event: KeyboardEvent, key: ReplayScopeKey): b
     return true;
   }
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-    if (activeListWindow() !== null || isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return true;
+    const listOwner = activeListWindow();
+    if ((listOwner !== null && activeWindowId() === listOwner) || isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return true;
     event.preventDefault();
     useReplayStore.getState().stepPlaybackSpeed(key, event.key === "ArrowUp" ? 1 : -1);
     return true;
