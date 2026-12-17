@@ -244,7 +244,7 @@ export class EngineService {
     let state = this.appPorts.get(port);
     if (!state) {
       const target = makeTarget(port, () => this.appPorts.get(port)?.measure === true);
-      state = { wants: [], wantSet: new Set(), tabLock: null, measure, cancelWatch: null, target };
+      state = { windows: [], hidden: false, wants: [], held: [], wantSet: new Set(), tabLock: null, measure, cancelWatch: null, target };
       this.appPorts.set(port, state);
     } else if (measure) {
       state.measure = true;
@@ -412,8 +412,13 @@ export class EngineService {
     if (command.type === "want_symbols") {
       const state = this.appPorts.get(port);
       if (state) {
-        state.wants = command.symbols;
-        state.wantSet = new Set(command.symbols);
+        const held = command.held ?? [];
+        const watched = command.symbols.slice(command.windows ?? 0);
+        state.windows = command.symbols.slice(0, command.windows ?? 0);
+        state.hidden = command.hidden === true;
+        state.wants = state.hidden ? [] : watched;
+        state.held = state.hidden ? [...watched, ...held] : held;
+        state.wantSet = new Set([...command.symbols, ...held]);
       }
       return this.reconcile();
     }

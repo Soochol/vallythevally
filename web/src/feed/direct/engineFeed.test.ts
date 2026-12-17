@@ -193,6 +193,24 @@ describe("엔진 피드", () => {
     first.stop();
     second.stop();
     feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN, 70_100)] }]);
+    const returned = collect(feed, TRADES);
+    await flush();
+    const cached = returned.events[1] as Extract<HubEvent, { type: "frame" }>;
+    expect(cached.frame.kind).toBe("cache");
+    expect((cached.frame.body as { data: TradePrint[] }).data.map((row) => row.price).sort()).toEqual([70_000, 70_100]);
+  });
+
+  test("보는 창이 없는 동안 자리를 잃으면 쌓인 값을 버리고, 다시 얻으면 새로 시작한다", async () => {
+    const { feed } = rig();
+    const left = collect(feed, TRADES);
+    feed.setSeats(new Set(["005930"]), true);
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN, 70_000)] }]);
+    left.stop();
+    feed.setSeats(new Set(), true);
+    feed.setSeats(new Set(["005930"]), true);
+    const returned = collect(feed, TRADES);
+    await flush();
+    expect(returned.events.at(-1)).toMatchObject({ frame: { kind: "snapshot", body: { channel: "trades", data: [] } } });
   });
 
   test("hubFeedRoute에 꽂으면 허브와 같은 FeedEvent가 나온다", async () => {

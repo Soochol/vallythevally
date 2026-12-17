@@ -6,7 +6,7 @@ import { installLedgerWatch, installedLedgerWatch } from "../orders/unresolvedWa
 import { encodeMarketBatch } from "../vault/engine/marketWireEncode.testkit";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
 import { installDirectControls, installedDirectControls } from "./direct/controls";
-import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, HIDDEN_RELEASE_MS, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
+import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
 import { startEnginePort } from "./start";
 
 const ORIGIN = "https://vault.synthetic.test";
@@ -178,27 +178,7 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(rig.port.state).toBe("off");
   });
 
-  test("탭이 60초 넘게 숨으면 종목 구독을 비우고, 다시 보이면 직통 포트로 되돌린다", () => {
-    const rig = new Rig();
-    rig.port.start();
-    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
-    rig.handOff();
-    rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
-    rig.port.command({ type: "want_symbols", symbols: ["005930", "000660"] });
-    rig.workerPort.posted.length = 0;
-
-    rig.setHidden(true);
-    rig.advance(HIDDEN_RELEASE_MS - 1);
-    expect(rig.workerPort.posted).toEqual([]);
-    rig.advance(1);
-    expect(rig.workerPort.posted).toEqual([{ type: "command", id: 3, command: { type: "want_symbols", symbols: [] } }]);
-    rig.port.command({ type: "want_symbols", symbols: ["035420"] });
-    expect(rig.workerPort.posted).toHaveLength(1);
-    rig.setHidden(false);
-    expect(rig.workerPort.posted.at(-1)).toEqual({ type: "command", id: 4, command: { type: "want_symbols", symbols: ["035420"] } });
-  });
-
-  test("숨긴 뒤 want_symbols를 비운 동안 도착한 market_bin은 버리고, 다시 보이면 정상 전달한다", () => {
+  test("탭을 가리면 종목을 그대로 두고 가렸다고만 알리며, 보이면 되돌린다", () => {
     const rig = new Rig();
     const delivered: unknown[] = [];
     rig.port.subscribe({ market: (data) => delivered.push(data) });
@@ -206,51 +186,17 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
     rig.handOff();
     rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
-    rig.port.command({ type: "want_symbols", symbols: ["005930"] });
-    const batch = () => encodeMarketBatch([{ type: "program", symbol: "005930", rows: [] }]);
-
-    rig.setHidden(true);
-    rig.advance(HIDDEN_RELEASE_MS);
-    rig.workerPort.fromWorker({ type: "market_bin", buffer: batch() });
-    expect(delivered).toHaveLength(0);
-
-    rig.setHidden(false);
-    rig.workerPort.fromWorker({ type: "market_bin", buffer: batch() });
-    expect(delivered).toHaveLength(1);
-  });
-
-  test("setWants의 hiddenSymbols는 60초 숨김 뒤에도 유지되고 숨김 중 market_bin은 해당 종목만 전달한다", () => {
-    const rig = new Rig();
-    const delivered: unknown[][] = [];
-    rig.port.subscribe({ market: (data) => delivered.push([...data]) });
-    rig.port.start();
-    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
-    rig.handOff();
-    rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
-    rig.port.setWants(["005930", "000660"], ["005930"]);
+    rig.port.setWants(["005930", "000660"], ["035420"], 1);
     rig.workerPort.posted.length = 0;
 
     rig.setHidden(true);
-    rig.advance(HIDDEN_RELEASE_MS);
-    expect(rig.workerPort.posted).toEqual([{ type: "command", id: 3, command: { type: "want_symbols", symbols: ["005930"] } }]);
-
-    rig.workerPort.fromWorker({
-      type: "market_bin",
-      buffer: encodeMarketBatch([
-        { type: "program", symbol: "005930", rows: [] },
-        { type: "program", symbol: "000660", rows: [] },
-      ]),
-    });
-    expect(delivered).toEqual([[{ type: "program", symbol: "005930", rows: [] }]]);
-
-    rig.workerPort.fromWorker({
-      type: "market_bin",
-      buffer: encodeMarketBatch([{ type: "program", symbol: "000660", rows: [] }]),
-    });
+    rig.advance(24 * 60 * 60_000);
+    expect(rig.workerPort.posted).toEqual([{ type: "command", id: 3, command: { type: "want_symbols", symbols: ["005930", "000660"], held: ["035420"], windows: 1, hidden: true } }]);
+    rig.workerPort.fromWorker({ type: "market_bin", buffer: encodeMarketBatch([{ type: "program", symbol: "000660", rows: [] }]) });
     expect(delivered).toHaveLength(1);
 
     rig.setHidden(false);
-    expect(rig.workerPort.posted.at(-1)).toEqual({ type: "command", id: 4, command: { type: "want_symbols", symbols: ["005930", "000660"] } });
+    expect(rig.workerPort.posted.at(-1)).toEqual({ type: "command", id: 4, command: { type: "want_symbols", symbols: ["005930", "000660"], held: ["035420"], windows: 1 } });
   });
 
   test("키 목록·사건·시세를 워커 포트에서 직접 받고, 측정 표시가 있을 때만 t4·t5를 기록한다", () => {

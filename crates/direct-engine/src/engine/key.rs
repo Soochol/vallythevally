@@ -20,11 +20,11 @@ use kiwoom_core::ws::{AccountFrame, WsFrame, login_message, parse_ws_frame};
 
 use crate::call::{HttpCall, HttpResult, Output};
 use crate::event::{EngineEvent, KeyView};
-use crate::market::Market;
+use crate::market::{Market, Refusal};
 
 use super::origin::OriginShelf;
 use super::reads::Purpose;
-use super::{Engine, Pending, TOKEN_REFRESH_MARGIN_MS};
+use super::{Engine, Pending, REFUSED_SYMBOL_RETRY_MS, TOKEN_REFRESH_MARGIN_MS};
 
 const KIS_TOKEN_API_ID: &str = "oauth2_token";
 const KIS_APPROVAL_API_ID: &str = "oauth2_approval";
@@ -667,12 +667,25 @@ impl Engine {
         }
     }
 
+    fn market_control_refused(&mut self, now_ms: i64, id: KeyId, control: WsControl, rate_limited: bool, out: &mut Vec<Output>) {
+        let refusal = self.keys.get_mut(&id).filter(|entry| entry.socket_is_live()).map(|entry| entry.market.refused(control, rate_limited, now_ms));
+        match refusal {
+            Some(Refusal::ResendLater) => {}
+            Some(Refusal::GaveUp(symbols)) => {
+                let plan = self.states.refuse(id, &symbols, now_ms + REFUSED_SYMBOL_RETRY_MS);
+                self.apply_plan(now_ms, plan, out);
+                self.pump_market(now_ms, id, out);
+            }
+            Some(Refusal::Unexpected) | None => self.close_authed_socket(now_ms, id, out),
+        }
+    }
+
     fn ws_ack(&mut self, now_ms: i64, id: KeyId, control: WsControl, rejection: Option<(Category, Option<u16>)>, out: &mut Vec<Output>) {
         if let Some((category, detail)) = rejection {
             match category {
                 Category::AuthBlocked if detail == Some(8050) => self.reject_ip(now_ms, id, out),
                 Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate => self.block(now_ms, id, BlockReason::TokenRejected, out),
-                _ => self.close_authed_socket(now_ms, id, out),
+                _ => self.market_control_refused(now_ms, id, control, category == Category::RateLimit, out),
             }
             return;
         }

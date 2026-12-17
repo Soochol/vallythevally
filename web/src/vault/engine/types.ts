@@ -144,7 +144,7 @@ export type EngineCommandWire =
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }
   | { readonly type: "key_in_use_elsewhere"; readonly id: string }
   | { readonly type: "retry_key"; readonly id: string }
-  | { readonly type: "want_symbols"; readonly symbols: readonly string[] }
+  | { readonly type: "want_symbols"; readonly symbols: readonly string[]; readonly held?: readonly string[] }
   | { readonly type: "reconnect" };
 
 export const FRAME_MARKET = 1;

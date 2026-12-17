@@ -4,7 +4,7 @@ import { serverNow, useServerClock } from "../api/serverClock";
 import type { HubFeed } from "./client";
 import { type BarRoute, FeedContinuity, type FeedRoute, hubBarRoute, hubFeedRoute } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
-import { keptWhileHidden, type HubEvent, type QuoteTier, type StreamRef, type SubscribeOptions } from "./protocol";
+import { type HubEvent, type QuoteTier, type StreamRef, type SubscribeOptions } from "./protocol";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
 
 export const HANDOVER_MAX_MS = 2_000;
@@ -67,14 +67,13 @@ interface Switching<Request, Event> {
   readonly engine: { readonly presence: PresenceView; readonly wants: Pick<SeatWants, "add"> };
   readonly deps: RouterDeps;
   readonly priority: WantPriority;
-  readonly keepHidden?: boolean;
   readonly handler: (event: Event) => void;
 }
 
 function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const { kinds, deps } = o;
   const isLost = (event: Event): boolean => kinds.linkDown(event) || kinds.rejected(event);
-  const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority, o.keepHidden ? { keepHidden: true } : undefined) : () => {};
+  const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority) : () => {};
   let awaitingDirectDrop = false;
   const markDirectLost = (): void => {
     awaitingDirectDrop = o.engine.presence.direct(o.symbol);
@@ -315,7 +314,7 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
     subscribe: (request, sub, handler) => {
       const continuity = new FeedContinuity(deps.now());
       const continued = (route: FeedRoute): Source<FeedRequest, FeedEvent> => ({ subscribe: (wanted, id, receive) => route.subscribe(wanted, id, receive, continuity) });
-      return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct: continued(direct), fallback: continued(fallback), kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler });
+      return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct: continued(direct), fallback: continued(fallback), kinds: feedKinds, engine, deps, priority: feedPriority(request), handler });
     },
   };
 }
@@ -326,7 +325,7 @@ export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: P
   return {
     handles: () => true,
     subscribe: (key, sub, handler) =>
-      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, keepHidden: keptWhileHidden("bars"), handler }),
+      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, handler }),
   };
 }
 

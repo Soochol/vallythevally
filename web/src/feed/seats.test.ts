@@ -4,9 +4,15 @@ import { MAX_WANTED_SYMBOLS, SeatWants, WANT_DEBOUNCE_MS, WANT_PRIORITY } from "
 
 function rig() {
   const sent: (readonly string[])[] = [];
+  const held: (readonly string[])[] = [];
+  const windows: number[] = [];
   const timers: { at: number; run: () => void; live: boolean }[] = [];
   let now = 0;
-  const wants = new SeatWants((symbols) => sent.push(symbols), {
+  const wants = new SeatWants((symbols, heldSymbols, windowCount) => {
+    sent.push(symbols);
+    held.push(heldSymbols);
+    windows.push(windowCount);
+  }, {
     setTimer: (run, ms) => {
       const timer = { at: now + ms, run, live: true };
       timers.push(timer);
@@ -21,7 +27,7 @@ function rig() {
       timer.run();
     }
   };
-  return { wants, sent, advance };
+  return { wants, sent, held, windows, advance };
 }
 
 describe("원하는 종목 목록", () => {
@@ -132,36 +138,62 @@ describe("원하는 종목 목록", () => {
     expect(ordered.slice(SEATS_PER_KEY)).toEqual([sym(339)]);
   });
 
-  test("keepHidden 종목은 hiddenList로 따로 모아 전달하고 전체 목록이 같아도 hiddenList가 바뀌면 다시 알린다", () => {
-    const pairs: [readonly string[], readonly string[]][] = [];
-    const timers: { at: number; run: () => void; live: boolean }[] = [];
-    let now = 0;
-    const wants = new SeatWants((symbols, hidden) => pairs.push([symbols, hidden]), {
-      setTimer: (run, ms) => {
-        const timer = { at: now + ms, run, live: true };
-        timers.push(timer);
-        return timer;
-      },
-      clearTimer: (handle) => ((handle as { live: boolean }).live = false),
-    });
-    const advance = (ms: number) => {
-      now += ms;
-      for (const timer of timers) if (timer.live && timer.at <= now) {
-        timer.live = false;
-        timer.run();
-      }
-    };
+  test("창이 놓은 종목은 최근에 놓은 순서로 붙잡아 두고 다시 열면 원하는 목록으로 돌아온다", () => {
+    const r = rig();
+    const closeFirst = r.wants.add("000001", WANT_PRIORITY.book);
+    const closeSecond = r.wants.add("000002", WANT_PRIORITY.trades);
+    r.wants.add("000003", WANT_PRIORITY.watch);
+    r.advance(WANT_DEBOUNCE_MS);
+    closeFirst();
+    r.advance(WANT_DEBOUNCE_MS);
+    closeSecond();
+    r.advance(WANT_DEBOUNCE_MS);
+    expect([r.sent.at(-1), r.held.at(-1)]).toEqual([["000003"], ["000002", "000001"]]);
+    r.advance(24 * 60 * 60_000);
+    expect(r.sent).toHaveLength(3);
+    r.wants.add("000001", WANT_PRIORITY.book);
+    r.advance(WANT_DEBOUNCE_MS);
+    expect([r.sent.at(-1), r.held.at(-1)]).toEqual([["000001", "000003"], ["000002"]]);
+  });
 
-    wants.add("005930", WANT_PRIORITY.book);
-    wants.add("000660", WANT_PRIORITY.other, { keepHidden: true });
-    advance(WANT_DEBOUNCE_MS);
-    expect(pairs).toEqual([[["005930", "000660"], ["000660"]]]);
+  test("원하는 종목과 붙잡아 둔 종목을 합쳐 1000종목을 넘으면 놓은 지 오래된 것부터 버린다", () => {
+    const r = rig();
+    const sym = (n: number) => String(n).padStart(6, "0");
+    const closeOld = r.wants.add(sym(1), WANT_PRIORITY.watch);
+    r.advance(WANT_DEBOUNCE_MS);
+    closeOld();
+    r.advance(WANT_DEBOUNCE_MS);
+    const closeNew = r.wants.add(sym(2), WANT_PRIORITY.watch);
+    r.advance(WANT_DEBOUNCE_MS);
+    closeNew();
+    for (let n = 0; n < MAX_WANTED_SYMBOLS - 1; n++) r.wants.add(sym(10 + n), WANT_PRIORITY.watch);
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.sent.at(-1)).toHaveLength(MAX_WANTED_SYMBOLS - 1);
+    expect(r.held.at(-1)).toEqual([sym(2)]);
+  });
 
-    wants.add("005930", WANT_PRIORITY.trades, { keepHidden: true });
-    advance(WANT_DEBOUNCE_MS);
-    expect(pairs).toEqual([
-      [["005930", "000660"], ["000660"]],
-      [["005930", "000660"], ["005930", "000660"]],
-    ]);
+  test("작업 영역 창의 종목은 보지 않아도 보이는 관심종목보다 앞에 두고, 창이 작업 영역에서 빠지면 붙잡아 둔 종목이 된다", () => {
+    const r = rig();
+    r.wants.keepWorkspace({ windows: [{ symbol: "000010", priority: WANT_PRIORITY.other }, { symbol: "000020", priority: WANT_PRIORITY.book }], watched: [] });
+    r.wants.add("000001", WANT_PRIORITY.watch);
+    r.wants.add("000002", WANT_PRIORITY.trades);
+    r.advance(WANT_DEBOUNCE_MS);
+    expect([r.sent.at(-1), r.windows.at(-1)]).toEqual([["000020", "000002", "000010", "000001"], 3]);
+    r.wants.keepWorkspace({ windows: [], watched: [] });
+    r.advance(WANT_DEBOUNCE_MS);
+    expect([r.sent.at(-1), r.held.at(-1), r.windows.at(-1)]).toEqual([["000002", "000001"], ["000020", "000010"], 1]);
+  });
+
+  test("화면 밖으로 나간 작업 영역 관심종목은 더 늦게 닫은 창의 종목보다 앞에 붙잡아 둔다", () => {
+    const r = rig();
+    r.wants.keepWorkspace({ windows: [], watched: ["000001"] });
+    const scrollAway = r.wants.add("000001", WANT_PRIORITY.watch);
+    const close = r.wants.add("000002", WANT_PRIORITY.book);
+    r.advance(WANT_DEBOUNCE_MS);
+    scrollAway();
+    r.advance(WANT_DEBOUNCE_MS);
+    close();
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.held.at(-1)).toEqual(["000001", "000002"]);
   });
 });

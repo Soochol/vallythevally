@@ -9,7 +9,7 @@ import { browserFeedLossDeps, type FeedLossDeps, type ScreenFeedEvent } from "..
 import { readDirectEnabled } from "../feed/direct/config";
 import { serverPastBars, shareMainLoadsWithSeeds } from "../feed/direct/pastBars";
 import { directBarRoute, directFeedRoute, directQuoteSource, hubBarsOrPolling } from "../feed/router";
-import { WANT_PRIORITY } from "../feed/seats";
+import { NO_WORKSPACE_SEATS, WANT_PRIORITY, type WorkspaceSeats } from "../feed/seats";
 import { type BarRoute, combinedBarsOnly, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/hubRoutes";
 import { publicWatchRoute } from "../feed/quotes";
 import { startEnginePort, startHubFeed, type DirectRuntime } from "../feed/start";
@@ -182,12 +182,18 @@ export function bindEnginePort(runtime: Pick<DirectRuntime, "start" | "stop">, a
 }
 
 let directRuntime: DirectRuntime | null = null;
+let workspaceSeats: WorkspaceSeats = NO_WORKSPACE_SEATS;
 let stopEnginePortGate: (() => void) | null = null;
 let stopPublicViGate: (() => void) | null = null;
 let stopPublicWhaleGate: (() => void) | null = null;
 let stopPublicRealtimeGate: (() => void) | null = null;
 
 const serverNowSeconds = (): UnixSeconds => Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
+
+export function keepWorkspaceSeats(seats: WorkspaceSeats): void {
+  workspaceSeats = seats;
+  directRuntime?.engine.wants.keepWorkspace(seats);
+}
 
 export function startRealtime(mode: ServerModeKind): void {
   stopPublicViGate?.();
@@ -210,6 +216,7 @@ export function startRealtime(mode: ServerModeKind): void {
   const vault = readDirectEnabled() ? readVaultLocation() : null;
   if (vault !== null) directRuntime ??= startEnginePort(vault, () => serverNow(useServerClock.getState().serverTimeOrigin));
   const direct = vault !== null ? directRuntime : null;
+  direct?.engine.wants.keepWorkspace(workspaceSeats);
   installPublicMarketRoutes(
     marketSocket,
     { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: publicBarFallback(hubVenueBars, hubFeed, direct?.engine ?? null), hub: hubFeed },

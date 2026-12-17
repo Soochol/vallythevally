@@ -19,7 +19,7 @@ import { encodeMarketBatch } from "../vault/engine/marketWireEncode.testkit";
 import { ENGINE_VERSION } from "../vault/protocol";
 import { HubFeed } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
-import { EnginePort, HIDDEN_RELEASE_MS, type FrameMessageEvent, type WorkerPort } from "./enginePort";
+import { EnginePort, type FrameMessageEvent, type WorkerPort } from "./enginePort";
 import { encodeFeedFrame } from "./frame";
 import { ACCOUNT_SYMBOL_QUOTA, FeedHub, type HubSocketEvents, type TabPort } from "./hub";
 import { hubFeedRoute } from "./hubRoutes";
@@ -31,6 +31,7 @@ import { SeatWants, WANT_DEBOUNCE_MS, WANT_PRIORITY } from "./seats";
 
 const START = Date.parse("2026-12-15T13:06:00+09:00");
 const SERVER_IDLE_EVICT_MS = 30_000;
+const LONG_HIDDEN_MS = 600_000;
 const SYMBOL = "005930" as SymbolCode;
 const OTHER_SYMBOL = "000660" as SymbolCode;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -537,10 +538,10 @@ function createDirectRig() {
   });
   const workerPort: WorkerPort = {
     postMessage: (m: unknown) => {
-      const msg = m as { type?: string; command?: { type?: string; symbols?: readonly string[] } };
+      const msg = m as { type?: string; command?: { type?: string; symbols?: readonly string[]; held?: readonly string[] } };
       if (msg.type === "command" && msg.command?.type === "want_symbols") {
         wantCommands.push(msg.command.symbols ?? []);
-        directSeats = new Set(msg.command.symbols ?? []);
+        directSeats = new Set([...(msg.command.symbols ?? []), ...(msg.command.held ?? [])]);
         feed.setSeats(directSeats, true);
         for (const listener of seatListeners) listener();
       }
@@ -576,7 +577,7 @@ function createDirectRig() {
     },
   });
   port.subscribe({ market: (data) => feed.receiveMarket(data) });
-  const wants = new SeatWants((symbols, hiddenSymbols) => port.setWants(symbols, hiddenSymbols), {
+  const wants = new SeatWants((symbols, held, windows) => port.setWants(symbols, held, windows), {
     setTimer: (run, ms) => {
       const id = nextTimer++;
       timers.set(id, { at: now + ms, run });
@@ -685,7 +686,7 @@ describe("직결 경로 가린 탭 자리 유지와 반납", () => {
 
     pushSample(101);
     r.setHidden(true);
-    r.advance(HIDDEN_RELEASE_MS + 10_000);
+    r.advance(LONG_HIDDEN_MS + 10_000);
     expect(r.hasSeat(SYMBOL)).toBe(true);
     pushSample(102);
     r.advance(60_000);
@@ -698,30 +699,49 @@ describe("직결 경로 가린 탭 자리 유지와 반납", () => {
     expect(seen).toEqual([101, 102, 103]);
   });
 
-  test("직결 경로에서 호가와 관심종목 현재가만 쓰는 종목은 60초 가리면 자리를 놓고 돌아오면 되찾는다", async () => {
+  test("직결 경로에서 호가와 관심종목 현재가만 쓰는 종목도 오래 가려도 자리를 지킨다", async () => {
     const r = createDirectRig();
     const feedRoute = directFeedRoute(r.engine, { handles: () => true, subscribe: () => () => {} }, r.routerDeps);
     const quoteSource = directQuoteSource(r.engine, null, r.routerDeps);
+    const links: boolean[] = [];
 
-    feedRoute.subscribe({ symbol: SYMBOL, kind: "trades", venue: "combined" }, "t1", () => {});
     feedRoute.subscribe({ symbol: OTHER_SYMBOL, kind: "book", venue: "combined" }, "b1", () => {});
-    quoteSource.subscribe({ channel: "quote", venue: "combined", symbol: "035420" as SymbolCode }, () => {}, { priority: WANT_PRIORITY.watch });
+    quoteSource.subscribe({ channel: "quote", venue: "combined", symbol: "035420" as SymbolCode }, (event) => void (event.type === "link" && links.push(event.live)), { priority: WANT_PRIORITY.watch });
     r.advance(WANT_DEBOUNCE_MS);
     await settle();
-    expect(r.hasSeat(SYMBOL)).toBe(true);
-    expect(r.hasSeat(OTHER_SYMBOL)).toBe(true);
-    expect(r.hasSeat("035420")).toBe(true);
 
     r.setHidden(true);
-    r.advance(HIDDEN_RELEASE_MS);
-    expect(r.hasSeat(SYMBOL)).toBe(true);
-    expect(r.hasSeat(OTHER_SYMBOL)).toBe(false);
-    expect(r.hasSeat("035420")).toBe(false);
-
-    r.setHidden(false);
-    expect(r.hasSeat(SYMBOL)).toBe(true);
+    r.advance(LONG_HIDDEN_MS);
     expect(r.hasSeat(OTHER_SYMBOL)).toBe(true);
     expect(r.hasSeat("035420")).toBe(true);
+    r.setHidden(false);
+    expect(links).toEqual([]);
+  });
+
+  test("다른 화면에 갔다 돌아온 창은 허브를 거치지 않고 그동안 받은 최신 값으로 이어진다", async () => {
+    const r = createDirectRig();
+    const hub: string[] = [];
+    const route = directFeedRoute(r.engine, { handles: () => true, subscribe: (request) => { hub.push(request.symbol); return () => {}; } }, r.routerDeps);
+    const request: FeedRequest = { symbol: SYMBOL, kind: "book", venue: "combined" };
+    const pushBook = (price: number) => r.pushMarket([{ type: "book", symbol: SYMBOL, venue: "combined", state: { atMs: r.now(), asks: [{ price, quantity: 1 }], bids: [], totalAskQuantity: 1, totalBidQuantity: 0, expected: null } }]);
+    const leave = route.subscribe(request, "t1", () => {});
+    r.advance(WANT_DEBOUNCE_MS);
+    await settle();
+    pushBook(101);
+    leave();
+    r.advance(LONG_HIDDEN_MS);
+    expect(r.hasSeat(SYMBOL)).toBe(true);
+    pushBook(102);
+    hub.length = 0;
+
+    const seen: (number | undefined)[] = [];
+    route.subscribe(request, "t2", (event) => {
+      if (event.type === "feed_book") seen.push(event.book.asks[0]?.price);
+    });
+    await settle();
+    pushBook(103);
+    expect(hub).toEqual([]);
+    expect(seen).toEqual([102, 103]);
   });
 });
 
@@ -777,7 +797,7 @@ describe("직결 분봉 차트의 빈 구간", () => {
     const c = await directMinuteCharts(1);
     await c.run(10);
     c.rig.setHidden(true);
-    await c.run(HIDDEN_RELEASE_MS / 1000 + 70);
+    await c.run(LONG_HIDDEN_MS / 1000 + 70);
     expect(c.rig.hasSeat(SYMBOL)).toBe(true);
     c.rig.setHidden(false);
     await c.run(5);

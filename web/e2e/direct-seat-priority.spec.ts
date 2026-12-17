@@ -211,7 +211,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   expect(hub.connections).toHaveLength(1);
 });
 
-test("키 사용자가 관심종목을 스크롤하면 소켓 재연결 없이 새 행이 즉시 초기값을 보이고 직결 등록이 교체된다", async ({ page, context, scenario, kiwoom }) => {
+test("키 사용자가 관심종목을 스크롤하면 소켓 재연결 없이 새 행이 즉시 초기값을 보이고, 자리가 남으면 벗어난 행의 직결 등록도 지킨다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   const watchCodes = makeCodes(210_001, 120);
   const topSymbol = watchCodes[0]!;
@@ -238,7 +238,7 @@ test("키 사용자가 관심종목을 스크롤하면 소켓 재연결 없이 �
   await expect(bottomRow).toBeVisible();
   await expect(bottomRow).toContainText(priceForIndex(watchCodes.length - 1).toLocaleString("ko-KR"));
   await expect.poll(() => registeredSymbols(kiwoom).has(bottomSymbol)).toBe(true);
-  await expect.poll(() => registeredSymbols(kiwoom).has(topSymbol)).toBe(false);
+  expect(registeredSymbols(kiwoom).has(topSymbol)).toBe(true);
   expect(kiwoom.sockets.length).toBe(socketsBefore);
 
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(bottomSymbol, 25_500, { "11": "+3600", "13": "1500000" }));
@@ -291,7 +291,7 @@ test("키 없는 사용자가 관심종목을 스크롤하면 허브 소켓 재�
   await expect(bottomRow).toContainText("26,400");
 });
 
-test("키 사용자의 관심종목 한도는 198×쓸 수 있는 키 수이며 키가 줄어도 기존 종목을 지우지 않고 추가만 막는다", async ({ page, context, scenario, kiwoom }) => {
+test("키 사용자의 관심종목 한도는 150×쓸 수 있는 키 수이며 키가 줄어도 기존 종목을 지우지 않고 추가만 막는다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   const initialCodes = makeCodes(500_001, 205);
   const addAllowedCode = "500206";
@@ -308,7 +308,7 @@ test("키 사용자의 관심종목 한도는 198×쓸 수 있는 키 수이며 
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(2);
 
   const capLabel = page.getByTestId("watchlist-cap");
-  await expect(capLabel).toHaveText("205 / 396종목");
+  await expect(capLabel).toHaveText("205 / 300종목");
   await expect(page.getByTestId("watchlist-over-cap")).toHaveCount(0);
 
   await watchPanel(page).getByRole("button", { name: "관심종목에 넣기" }).click();
@@ -318,7 +318,7 @@ test("키 사용자의 관심종목 한도는 198×쓸 수 있는 키 수이며 
   const allowedOption = searchDialog.getByRole("option").filter({ hasText: addAllowedCode });
   await expect(allowedOption).toHaveAttribute("aria-disabled", "false");
   await allowedOption.click();
-  await expect(capLabel).toHaveText("206 / 396종목");
+  await expect(capLabel).toHaveText("206 / 300종목");
   await page.keyboard.press("Escape");
   await expect(searchDialog).toHaveCount(0);
 
@@ -334,9 +334,9 @@ test("키 사용자의 관심종목 한도는 198×쓸 수 있는 키 수이며 
   await expect(settings).toHaveCount(0);
   await expect(page.getByTestId("direct-seat-chip")).toHaveText("실시간 · 계좌 1개 · 198×1");
 
-  await expect(capLabel).toHaveText("206 / 198종목");
+  await expect(capLabel).toHaveText("206 / 150종목");
   await expect(page.getByTestId("watchlist-over-cap")).toBeVisible();
-  await expect(page.getByTestId("watchlist-over-cap")).toContainText("관심종목이 현재 한도(198종목)를 넘었습니다");
+  await expect(page.getByTestId("watchlist-over-cap")).toContainText("관심종목이 현재 한도(150종목)를 넘었습니다");
 
   await watchPanel(page).getByRole("button", { name: "관심종목에 넣기" }).click();
   await expect(searchDialog).toBeVisible();
@@ -346,8 +346,8 @@ test("키 사용자의 관심종목 한도는 198×쓸 수 있는 키 수이며 
   await expect(blockedOption).toHaveAttribute("aria-disabled", "false");
   await blockedOption.click();
 
-  await expect(page.locator(".ui-toast").filter({ hasText: "관심종목은 198종목까지 넣을 수 있습니다" })).toBeVisible();
-  await expect(capLabel).toHaveText("206 / 198종목");
+  await expect(page.locator(".ui-toast").filter({ hasText: "관심종목은 150종목까지 넣을 수 있습니다" })).toBeVisible();
+  await expect(capLabel).toHaveText("206 / 150종목");
 });
 
 const SCREENER_RESULT_COUNT = 60;

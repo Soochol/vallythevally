@@ -68,7 +68,10 @@ export type PortTarget = OrderTarget & QueryTarget;
 export type AppPortTarget = PortTarget & MarketQueryTarget;
 
 export interface AppPortState {
+  windows: readonly string[];
+  hidden: boolean;
   wants: readonly string[];
+  held: readonly string[];
   wantSet: ReadonlySet<string>;
   tabLock: string | null;
   measure: boolean;

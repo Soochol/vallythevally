@@ -5,7 +5,7 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { SEATS_PER_KEY, watchlistCapToast } from "../../vault-client/directFeedCopy";
+import { WATCH_SYMBOLS_PER_KEY, watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { addToWatchlist } from "./themeQuickEdit";
 
 beforeEach(() => {
@@ -66,12 +66,12 @@ test("키 사용자 한도에 차면 빠른 추가를 막고 중립 안내 토�
   presence.receiveEvent({ type: "key", key: keyId, view: { type: "ready" } });
   presence.setOwner(keyId, "owned");
 
-  const full = Array.from({ length: SEATS_PER_KEY }, (_, i) => String(100000 + i));
+  const full = Array.from({ length: WATCH_SYMBOLS_PER_KEY }, (_, i) => String(100000 + i));
   useWatchlistStore.getState().load(
     [{ id: "L", name: "기본", symbols: full, groups: [{ id: "g1", name: "기본", symbols: full }] }],
     1,
   );
   addToWatchlist("999999", "새종목");
-  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(SEATS_PER_KEY);
-  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(WATCH_SYMBOLS_PER_KEY);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(WATCH_SYMBOLS_PER_KEY));
 });

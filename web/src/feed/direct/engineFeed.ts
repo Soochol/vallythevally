@@ -58,16 +58,17 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
       else this.refresh(stream);
     });
     return () => {
-      if (!stream.handlers.delete(handler) || stream.handlers.size > 0) return;
-      stream.producer?.close();
-      this.streams.delete(id);
+      if (stream.handlers.delete(handler)) this.forgetUnseated(id, stream);
     };
   }
 
   setSeats(seated: ReadonlySet<string>, live: boolean): void {
     this.seated = seated;
     this.live = live;
-    for (const stream of [...this.streams.values()]) this.refresh(stream);
+    for (const [id, stream] of [...this.streams]) {
+      this.refresh(stream);
+      this.forgetUnseated(id, stream);
+    }
   }
 
   receiveMarket(data: readonly EngineMarketData[]): void {
@@ -108,6 +109,10 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
     const stream: Stream = { ref, handlers: new Set(), up: false, fresh: true, sequence: 0, cache: null, producer: null };
     this.streams.set(id, stream);
     return stream;
+  }
+
+  private forgetUnseated(id: StreamId, stream: Stream): void {
+    if (!stream.up && stream.handlers.size === 0 && this.streams.get(id) === stream) this.streams.delete(id);
   }
 
   private refresh(stream: Stream): void {

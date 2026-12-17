@@ -5,7 +5,7 @@ import { isBrokerDirectHere } from "../shell";
 import { accountRefOf } from "../orders/orders";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { type EngineState, VAULT_UNKNOWN, type VaultReport } from "../feed/enginePort";
-import { seatTotal } from "../vault-client/directFeedCopy";
+import { WATCH_SYMBOLS_PER_KEY } from "../vault-client/directFeedCopy";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
 import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
 import type { EngineKeyListing } from "../vault/protocol";
@@ -170,7 +170,7 @@ export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "
   usableDirectKeyCount(state) > 0;
 
 const capFromUsableKeys = (usable: number, publicMode: boolean): number | null =>
-  publicMode && usable > 0 ? seatTotal(usable) : null;
+  publicMode && usable > 0 ? WATCH_SYMBOLS_PER_KEY * usable : null;
 
 export function watchlistSymbolCap(
   state: Pick<KeyPresenceState, "engine" | "pool" | "keys">,
