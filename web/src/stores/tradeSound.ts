@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { FeedEvent, FeedRequest } from "../feed/marketSocket";
-import { lastOrderSoundAt } from "./orderSound";
+import { lastOrderSoundAt, subscribeOrderSounds } from "./orderSound";
 import { activeThresholdWon, isTradeHighlightSoundEnabled, type TradeHighlight } from "../layout/windows/tradeHighlight";
-import { EMPTY_SOUND_GATE, gateTradeSound, TRADE_SOUND_TONES, tradeSoundPreviewSteps, type SoundGate } from "./tradeSoundGate";
+import { audibleTradeSides, TRADE_SOUND_MAX_BACKLOG_SEC, TRADE_SOUND_TONES, tradeSoundPreviewSteps } from "./tradeSoundGate";
 import { createTonePlayer, type TonePlayer } from "../lib/sound/tonePlayer";
 import { marketSocket } from "./realtime";
 import { useUiStore } from "./ui";
@@ -15,10 +15,11 @@ export interface TradeSoundSocket {
 
 export interface TradeSoundHubDeps {
   readonly socket: TradeSoundSocket;
-  readonly player: Pick<TonePlayer, "play" | "prime">;
+  readonly player: Pick<TonePlayer, "play" | "prime" | "dropBacklog">;
   readonly getHighlight: () => TradeHighlight;
   readonly subscribeHighlight: (listener: () => void) => () => void;
   readonly lastOrderSoundAt: () => number;
+  readonly subscribeOrderSounds: (listener: () => void) => () => void;
   readonly nowMs?: () => number;
 }
 
@@ -31,7 +32,6 @@ export function createTradeSoundHub(deps: TradeSoundHubDeps): TradeSoundHub {
   const nowMs = deps.nowMs ?? Date.now;
   const counts = new Map<SymbolCode, number>();
   const pinned = new Map<SymbolCode, string>();
-  let gate: SoundGate = EMPTY_SOUND_GATE;
   let detachTap: (() => void) | null = null;
   let disposed = false;
 
@@ -53,18 +53,9 @@ export function createTradeSoundHub(deps: TradeSoundHubDeps): TradeSoundHub {
     }
     if (currentPin !== sub) return;
 
-    const { gate: nextGate, cue } = gateTradeSound(
-      { ...gate, lastOrderAt: deps.lastOrderSoundAt() },
-      request.symbol,
-      event.trades,
-      nowMs(),
-      activeThresholdWon(highlight),
-      highlight.sound,
-    );
-    if (cue === null) return;
-
-    if (deps.player.play(TRADE_SOUND_TONES[cue.side], { requireRunning: true })) {
-      gate = nextGate;
+    for (const side of audibleTradeSides(event.trades, nowMs(), activeThresholdWon(highlight), deps.lastOrderSoundAt())) {
+      const played = deps.player.play(TRADE_SOUND_TONES[side], { requireRunning: true, maxBacklogSec: TRADE_SOUND_MAX_BACKLOG_SEC });
+      if (!played) return;
     }
   };
 
@@ -78,10 +69,12 @@ export function createTradeSoundHub(deps: TradeSoundHubDeps): TradeSoundHub {
       detachTap();
       detachTap = null;
       pinned.clear();
+      deps.player.dropBacklog();
     }
   };
 
   const unsubscribeHighlight = deps.subscribeHighlight(syncTap);
+  const unsubscribeOrderSounds = deps.subscribeOrderSounds(() => deps.player.dropBacklog());
 
   return {
     watch(symbol: SymbolCode): () => void {
@@ -105,6 +98,7 @@ export function createTradeSoundHub(deps: TradeSoundHubDeps): TradeSoundHub {
       if (disposed) return;
       disposed = true;
       unsubscribeHighlight();
+      unsubscribeOrderSounds();
       if (detachTap !== null) {
         detachTap();
         detachTap = null;
@@ -126,6 +120,7 @@ export const tradeSoundHub = createTradeSoundHub({
       if (state.prefs.tradeHighlight !== prev.prefs.tradeHighlight) listener();
     }),
   lastOrderSoundAt,
+  subscribeOrderSounds,
 });
 
 export function useTradeSoundWatch(code: SymbolCode, live: boolean): void {

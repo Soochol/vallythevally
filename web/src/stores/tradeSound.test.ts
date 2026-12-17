@@ -5,6 +5,7 @@ import type { FeedEvent, FeedRequest } from "../feed/marketSocket";
 import { DEFAULT_TRADE_HIGHLIGHT, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import { createTonePlayer, type ToneStep } from "../lib/sound/tonePlayer";
 import { createTradeSoundHub, type TradeSoundSocket } from "./tradeSound";
+import { TRADE_SOUND_TONES } from "./tradeSoundGate";
 
 const SAMSUNG = "005930" as SymbolCode;
 const HYNIX = "000660" as SymbolCode;
@@ -116,6 +117,7 @@ describe("체결 소리 전역 허브", () => {
       socket: net.socket,
       player: {
         prime: vi.fn(),
+        dropBacklog: vi.fn(),
         play: (steps) => {
           played.push(steps);
           return true;
@@ -127,6 +129,7 @@ describe("체결 소리 전역 허브", () => {
         return () => listeners.delete(listener);
       },
       lastOrderSoundAt: () => Number.NEGATIVE_INFINITY,
+      subscribeOrderSounds: () => () => {},
       nowMs: () => 1_700_000_000_000,
     });
 
@@ -160,6 +163,7 @@ describe("체결 소리 전역 허브", () => {
       socket: net.socket,
       player: {
         prime: vi.fn(),
+        dropBacklog: vi.fn(),
         play: (steps) => {
           played.push(steps);
           return true;
@@ -168,6 +172,7 @@ describe("체결 소리 전역 허브", () => {
       getHighlight: () => highlight,
       subscribeHighlight: () => () => {},
       lastOrderSoundAt: () => Number.NEGATIVE_INFINITY,
+      subscribeOrderSounds: () => () => {},
       nowMs: () => now,
     });
 
@@ -212,6 +217,7 @@ describe("체결 소리 전역 허브", () => {
       getHighlight: () => highlight,
       subscribeHighlight: () => () => {},
       lastOrderSoundAt: () => Number.NEGATIVE_INFINITY,
+      subscribeOrderSounds: () => () => {},
       nowMs: () => now,
     });
 
@@ -236,5 +242,48 @@ describe("체결 소리 전역 허브", () => {
     net.emitTrades("sub-samsung", [{ t: now / 1_000, price: 100_000, qty: 3_000, venue: "krx", strength: 120 }], 4);
     expect(audio.oscillatorCount).toBe(1);
     hub.dispose();
+  });
+
+  test("같은 종목에 잇따라 온 큰 체결은 건마다 울리고, 주문 소리가 나면 밀린 체결 소리를 버린다", () => {
+    const net = createSyntheticSocket();
+    const played: (readonly ToneStep[])[] = [];
+    const dropBacklog = vi.fn();
+    const orderSoundListeners = new Set<() => void>();
+    const now = 1_700_000_000_000;
+
+    const hub = createTradeSoundHub({
+      socket: net.socket,
+      player: {
+        prime: vi.fn(),
+        dropBacklog,
+        play: (steps) => {
+          played.push(steps);
+          return true;
+        },
+      },
+      getHighlight: () => ({ ...DEFAULT_TRADE_HIGHLIGHT, sound: true }),
+      subscribeHighlight: () => () => {},
+      lastOrderSoundAt: () => Number.NEGATIVE_INFINITY,
+      subscribeOrderSounds: (listener) => {
+        orderSoundListeners.add(listener);
+        return () => orderSoundListeners.delete(listener);
+      },
+      nowMs: () => now,
+    });
+
+    const unwatch = hub.watch(SAMSUNG);
+    net.addSub("sub-trades", { symbol: SAMSUNG, kind: "trades" });
+    const bigTrade = (qty: number): FeedTrade => ({ t: now / 1_000, price: 100_000, qty, venue: "krx", strength: 110 });
+    net.emitTrades("sub-trades", [bigTrade(300), bigTrade(-300)], 1);
+    net.emitTrades("sub-trades", [bigTrade(300)], 2);
+    expect(played).toEqual([TRADE_SOUND_TONES.buy, TRADE_SOUND_TONES.sell, TRADE_SOUND_TONES.buy]);
+
+    expect(dropBacklog).not.toHaveBeenCalled();
+    for (const listener of orderSoundListeners) listener();
+    expect(dropBacklog).toHaveBeenCalledTimes(1);
+
+    unwatch();
+    hub.dispose();
+    expect(orderSoundListeners.size).toBe(0);
   });
 });
