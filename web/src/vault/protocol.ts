@@ -96,6 +96,7 @@ export type VaultFailure =
   | "rejected"
   | "ip_check_failed"
   | "storage_failed"
+  | "seal_failed"
   | "unsupported"
   | "unknown_command";
 

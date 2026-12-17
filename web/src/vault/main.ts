@@ -20,6 +20,8 @@ const MAX_KEYS = 10;
 const KEY_NOT_FOUND = "키를 찾을 수 없습니다.";
 const KEY_SAVE_FAILED = "키를 저장하지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 const KEY_REMOVE_FAILED = "키를 삭제하지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
+const KEY_READ_FAILED = "키를 불러오지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
+const KEY_SEAL_FAILED = "키를 암호화하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 
 type FormIntent = "append" | "replace" | null;
 
@@ -285,8 +287,16 @@ export class Vault {
           this.clearRenderedKeys();
           return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
         }
-        const scoped = await this.store.forAccount(account);
-        if ((await scoped.keys()).length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
+        let scoped: AccountVaultStore;
+        let initialKeys: StoredKey[];
+        try {
+          scoped = await this.store.forAccount(account);
+          initialKeys = await scoped.keys();
+        } catch {
+          this.note.textContent = KEY_READ_FAILED;
+          return this.reply({ type: "failed", id: command.id, code: "storage_failed", status: this.status() });
+        }
+        if (initialKeys.length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
         const answer = await this.askPassword("seal", account);
         if (answer.kind !== "value") return this.reply({ type: "failed", id: command.id, code: "cancelled", status: this.status() });
         const current = await this.resolveActiveAccount();
@@ -295,10 +305,22 @@ export class Vault {
           return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
         }
         if (current !== account) return this.reply({ type: "failed", id: command.id, code: "account_mismatch", status: this.status() });
-        const keys = await scoped.keys();
+        let keys: StoredKey[];
+        try {
+          keys = await scoped.keys();
+        } catch {
+          this.note.textContent = KEY_READ_FAILED;
+          return this.reply({ type: "failed", id: command.id, code: "storage_failed", status: this.status() });
+        }
         if (keys.length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
         this.note.textContent = "키 목록을 암호화하는 중입니다.";
-        const blob = await sealKeys(keys, answer.password, account, command.version);
+        let blob: Awaited<ReturnType<typeof sealKeys>>;
+        try {
+          blob = await sealKeys(keys, answer.password, account, command.version);
+        } catch {
+          this.note.textContent = KEY_SEAL_FAILED;
+          return this.reply({ type: "failed", id: command.id, code: "seal_failed", status: this.status() });
+        }
         this.note.textContent = "암호문을 만들었습니다. 앱이 서버에 올립니다.";
         return this.reply({ type: "sync_sealed", id: command.id, blob, status: this.status() });
       }
