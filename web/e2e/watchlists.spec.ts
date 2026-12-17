@@ -1,148 +1,61 @@
 import type { Page } from "@playwright/test";
-import { type Scenario, expect, test } from "./harness";
+import { type Scenario, expect, pollSaved, test } from "./harness";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
-const listButton = (page: Page) => panel(page).getByRole("button", { name: /^관심종목 목록: / });
-const menu = (page: Page) => page.getByRole("menu", { name: "관심종목 목록" });
+const openColumns = async (page: Page) => {
+  await panel(page).getByRole("button", { name: "관심종목 열 설정" }).click();
+  const dialog = page.getByRole("dialog", { name: "관심종목 열 설정" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+};
+const groupNames = (page: Page) => panel(page).locator("[data-watch-group]").evaluateAll((groups) => groups.map((group) => group.getAttribute("data-watch-group")));
 
-async function openListMenu(page: Page) {
-  await listButton(page).click();
-  await expect(menu(page)).toBeVisible();
-}
-
-async function addToActiveList(page: Page, query: string, code: string) {
-  await panel(page).getByRole("button", { name: "관심종목에 넣기" }).click();
-  const dialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
-  await dialog.getByRole("combobox", { name: "종목 검색" }).fill(query);
-  await dialog.getByRole("option").filter({ hasText: code }).first().click();
-  await expect(panel(page).locator(`li[data-code="${code}"]`)).toBeVisible();
-  await dialog.getByRole("button", { name: "검색 닫기" }).click();
-  await expect(dialog).toBeHidden();
-}
-
-async function createList(page: Page, name: string) {
-  await openListMenu(page);
-  await menu(page).getByRole("menuitem", { name: "새 목록" }).click();
-  await panel(page).getByRole("textbox", { name: "새 목록 이름" }).fill(name);
-  await panel(page).getByRole("textbox", { name: "새 목록 이름" }).press("Enter");
-  await expect(listButton(page)).toHaveAccessibleName(`관심종목 목록: ${name}`);
-}
-
-async function switchTo(page: Page, name: string) {
-  await openListMenu(page);
-  await menu(page).getByRole("menuitemradio", { name: new RegExp(`^${name}\\s*\\d+$`) }).click();
-  await expect(listButton(page)).toHaveAccessibleName(`관심종목 목록: ${name}`);
-}
-
-const codes = (page: Page) => panel(page).locator("li[data-code]").evaluateAll((li) => li.map((e) => e.getAttribute("data-code")));
-
-test("목록 셋, 목록마다의 순서, 고른 열이 새로고침 뒤에도 그대로다", async ({ page }) => {
-  await page.goto("/");
-  await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 기본");
-  await addToActiveList(page, "에코프로", "086520");
-  await addToActiveList(page, "005930", "005930");
-
-  await createList(page, "반도체");
-  await addToActiveList(page, "005930", "005930");
-
-  await switchTo(page, "기본");
-  await panel(page).locator('li[data-code="086520"]').click({ button: "right" });
-  await page.getByRole("menuitem", { name: "다른 목록에 복사", exact: true }).click();
-  await page.getByRole("menu", { name: /다른 목록으로$/ }).getByRole("menuitem", { name: "반도체" }).nth(1).click();
-  await expect(page.getByText("복사했습니다: 에코프로 → 반도체")).toBeVisible();
-
-  await createList(page, "빈 목록");
-
-  await openListMenu(page);
-  await menu(page).getByRole("menuitemcheckbox", { name: "프로그램" }).click();
-  await expect(menu(page).getByRole("menuitemcheckbox", { name: "프로그램" })).toHaveAttribute("aria-checked", "true");
-  const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
-  await page.keyboard.press("Escape");
-  await uiSaved;
-  await expect(page.getByRole("contentinfo").getByText(/^저장됨$/)).toBeVisible();
-
-  const expectRestored = async () => {
-    await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 빈 목록");
-    await expect(panel(page).getByText("빈 목록에 종목이 없습니다")).toBeVisible();
-    await openListMenu(page);
-    await expect(menu(page).getByRole("menuitemradio")).toHaveText(["기본2", "반도체2", "빈 목록0", "1열", "2열", "3열", "4열", "자동"]);
-    await expect(menu(page).getByRole("menuitemcheckbox", { checked: true })).toHaveText(["프로그램"]);
-    await page.keyboard.press("Escape");
-    await panel(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "400px"; });
-    await expect(panel(page).locator("[data-list-head] > span")).toHaveText(["", "종목", "프로그램", "현재가"]);
-
-    await switchTo(page, "기본");
-    await expect.poll(() => codes(page)).toEqual(["086520", "005930"]);
-    await switchTo(page, "반도체");
-    await expect.poll(() => codes(page)).toEqual(["005930", "086520"]);
-    const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
-    await switchTo(page, "빈 목록");
-    await uiSaved;
-  };
-  await page.reload();
-  await expectRestored();
-
-
-  await page.reload();
-  await expectRestored();
-});
-
-test("마지막 목록은 지울 수 없고, 지운 목록 대신 이웃 목록을 본다", async ({ page }) => {
-  await page.goto("/");
-  await openListMenu(page);
-  await expect(menu(page).getByRole("menuitem", { name: "목록 지우기" })).toBeDisabled();
-  await page.keyboard.press("Escape");
-
-  await createList(page, "지울 목록");
-  await openListMenu(page);
-  await menu(page).getByRole("menuitem", { name: "목록 지우기" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "목록 지우기", exact: true }).click();
-  await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 기본");
-  await openListMenu(page);
-  await expect(menu(page).getByRole("menuitemradio")).toHaveText(["기본0", "1열", "2열", "3열", "4열", "자동"]);
-});
-
-test("이름이 겹치면 만들지 않고 까닭을 보인다", async ({ page }) => {
-  await page.goto("/");
-  await openListMenu(page);
-  await menu(page).getByRole("menuitem", { name: "새 목록" }).click();
-  const input = panel(page).getByRole("textbox", { name: "새 목록 이름" });
-  await input.fill(" 기본 ");
-  await expect(panel(page).getByRole("alert")).toHaveText("같은 이름의 목록이 있습니다");
-  await input.press("Enter");
-  await expect(input).toBeVisible();
-  await input.press("Escape");
-  await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 기본");
-});
-
-async function seed(scenario: Scenario, lists: { id: string; name: string; symbols: string[] }[]) {
+async function seed(scenario: Scenario, lists: { id: string; name: string; symbols: string[]; groups?: { id: string; name: string; symbols: string[] }[] }[]) {
   scenario.documents.saveWatchlists({ lists, revision: 100 });
 }
 
-test("휴대폰에서 목록이 20개여도 옮기기·복사 메뉴의 모든 대상을 누를 수 있다", async ({ scenario, page }) => {
-  const symbols = Array.from({ length: 20 }, (_, i) => String(100_000 + i));
-  await seed(scenario, Array.from({ length: 20 }, (_, i) => ({ id: `L${i}`, name: `목록 ${i}`, symbols: i === 0 ? symbols : [] })));
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
-  const sheet = page.getByRole("region", { name: "관심종목", exact: true });
-  await sheet.getByRole("button", { name: "편집", exact: true }).click();
+test("여러 목록은 종목을 모두 지키며 그룹으로 합쳐 저장하고, 목록을 정해 둔 창은 그 그룹만 보이며 새로고침 뒤에도 그대로다", async ({ scenario, page }) => {
+  await seed(scenario, [
+    { id: "A", name: "기본", symbols: ["005930"], groups: [{ id: "a1", name: "반도체", symbols: ["005930"] }, { id: "a2", name: "공통", symbols: [] }] },
+    { id: "B", name: "단타", symbols: ["086520"], groups: [{ id: "b1", name: "기본", symbols: ["086520"] }] },
+    { id: "C", name: "스윙", symbols: ["005935", "005930"], groups: [{ id: "c1", name: "공통", symbols: ["005935"] }, { id: "c2", name: "관찰", symbols: ["005930"] }] },
+  ]);
+  const layout = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: layout.windows.map((window) => (window.kind === "watchlist" ? { ...window, list: "C" } : window)),
+  });
+  const savedWatch = () => scenario.documents.layout().windows.find((window) => window.kind === "watchlist");
 
-  for (const code of [symbols[0], symbols[6], symbols.at(-1)]) {
-    const actions = sheet.locator(`li[data-code="${code}"]`).getByRole("button", { name: /행 동작$/ });
-    await actions.scrollIntoViewIfNeeded();
-    await actions.click();
-    await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: "다른 목록에 복사", exact: true }).click();
-    const transferMenu = page.getByRole("menu", { name: /다른 목록으로$/ });
-    const box = (await transferMenu.boundingBox())!;
-    expect(box.y, code).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height, code).toBeLessThanOrEqual(844);
-    const targets = transferMenu.getByRole("menuitem");
-    await expect(targets).toHaveCount(38);
-    for (const target of await targets.all()) await target.click({ trial: true, timeout: 2_000 });
-    await targets.last().click();
-    await expect(page.getByText(new RegExp(`^복사했습니다: .+ → 목록 19$`)).last()).toBeVisible();
-  }
+  await page.goto("/");
+  await expect(page.getByText("관심종목 목록 3개를 그룹으로 합쳤습니다")).toBeVisible();
+  await expect.poll(() => groupNames(page)).toEqual(["c1", "c2"]);
+  await pollSaved(() => scenario.documents.watchlists().lists.map((list) => [list.symbols, list.groups.map((group) => [group.name, group.symbols])])).toEqual([[
+    ["005930", "086520", "005935"],
+    [["반도체", ["005930"]], ["기본 · 공통", []], ["단타", ["086520"]], ["스윙 · 공통", ["005935"]], ["관찰", ["005930"]]],
+  ]]);
+  await pollSaved(savedWatch).toMatchObject({ grid: { cols: 1, rows: 1, cells: [], hidden: ["a1", "a2", "b1"] } });
+  expect(savedWatch()).not.toHaveProperty("list");
+
+  await page.reload();
+  await expect.poll(() => groupNames(page)).toEqual(["c1", "c2"]);
+  await expect(page.getByText(/그룹으로 합쳤습니다/)).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "가려진 3그룹" }).click();
+  await page.getByRole("menu", { name: "가려진 그룹" }).getByRole("menuitem", { name: "모두 보이기" }).click();
+  await expect.poll(() => groupNames(page)).toEqual(["a1", "a2", "b1", "c1", "c2"]);
+});
+
+test("켠 열은 새로고침 뒤에도 그대로다", async ({ scenario, page }) => {
+  await seed(scenario, [{ id: "L0", name: "기본", symbols: ["005930"] }]);
+  await page.goto("/");
+  const dialog = await openColumns(page);
+  const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
+  await dialog.getByRole("checkbox", { name: "프로그램" }).click();
+  await uiSaved;
+  await page.reload();
+  await panel(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "400px"; });
+  await expect(panel(page).locator("[data-list-head] > span")).toHaveText(["", "종목", "프로그램", "현재가"]);
 });
 
 test("값 열을 켰다 꺼도 패널의 기본 폭을 유지하고 종목 이름이 보인다", async ({ scenario, page }) => {
@@ -152,12 +65,11 @@ test("값 열을 켰다 꺼도 패널의 기본 폭을 유지하고 종목 이�
   await expect(stock).toContainText("삼성전자");
   const before = (await panel(page).boundingBox())!.width;
 
-  await openListMenu(page);
-  const program = menu(page).getByRole("menuitemcheckbox", { name: /^프로그램/ });
+  const program = (await openColumns(page)).getByRole("checkbox", { name: "프로그램" });
   await program.click();
-  await expect(program).toHaveAttribute("aria-checked", "true");
+  await expect(program).toBeChecked();
   await program.click();
-  await expect(menu(page).getByRole("menuitemcheckbox", { checked: true })).toHaveCount(0);
+  await expect(program).not.toBeChecked();
   await page.keyboard.press("Escape");
 
   await expect.poll(async () => (await panel(page).boundingBox())!.width).toBe(before);

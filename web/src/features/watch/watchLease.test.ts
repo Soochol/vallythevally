@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { LeaseOptions } from "../../stores/quoteBook";
-import { WATCH_LEASE_DEBOUNCE_MS } from "./watchColumns";
-import { WatchLeaseCoordinator, type WatchLeaseTarget } from "./watchLease";
+import { capWatchLeases, WATCH_LEASE_DEBOUNCE_MS, WatchLeaseCoordinator, type WatchLeaseTarget } from "./watchLease";
 
 function createFakeTarget() {
   const calls: (readonly SymbolCode[])[] = [];
@@ -107,4 +106,11 @@ describe("WatchLeaseCoordinator", () => {
 
     coordinator.unregister(winB);
   });
+});
+
+test("여러 칸과 창의 구독을 합칠 때 중복을 빼고, 상한이 있으면 앞쪽만 남긴다", () => {
+  const winA = makeCodes(90, 100_000);
+  const winB = [...winA.slice(0, 20), ...makeCodes(60, 200_000)];
+  expect(capWatchLeases([winA, winB])).toEqual({ leased: [...winA, ...makeCodes(60, 200_000)], overflow: [] });
+  expect(capWatchLeases([winA, winB], 120)).toEqual({ leased: [...winA, ...makeCodes(30, 200_000)], overflow: makeCodes(30, 200_030) });
 });

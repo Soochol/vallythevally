@@ -19,10 +19,11 @@ import {
   restoreTapeMatrixFields,
   readLegacyTapeMatrixConfig,
 } from "../layout/windows/tapeMatrixConfig";
-import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
+import { isLegacyWatchView, isWatchGrid, keepOnlyGroups, normalizeWatchGrid, watchGridFromView } from "../layout/windows/watchGrid";
+import { alignLinks, DEFAULT_LAYOUT, isInvestorView, normalizeInvestorView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
-import { normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
+import { type MergedWatchlists, normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
 import { isPublicMode } from "../api/serverMode";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
@@ -47,6 +48,7 @@ export interface Restored {
   watchlists: readonly Watchlist[];
   watchlistDirty: boolean;
   watchlistNotices: readonly WatchlistNormalizationNotice[];
+  mergedListCount: number;
   serverRevisions: Record<SaveTarget, number>;
   revisions: Record<SaveTarget, number>;
 }
@@ -77,7 +79,11 @@ const PINNABLE_KINDS: readonly WindowKind[] = ["trades", "book", "program", "bro
 
 function isDraftWindow(w: unknown): w is LayoutWindow {
   if (!isFields(w) || typeof w.id !== "string" || !WINDOW_ID.test(w.id) || !DRAFT_LINKS.includes(w.link) || !isWindowKind(w.kind)) return false;
-  if (w.kind === "watchlist") return (absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES)) && (absent(w.view) || isWatchView(w.view));
+  if (w.kind === "watchlist") {
+    return (absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES))
+      && (absent(w.view) || isLegacyWatchView(w.view))
+      && (absent(w.grid) || isWatchGrid(w.grid));
+  }
   if (w.kind === "screener") return absent(w.screen) || isId(w.screen, MAX_SCREEN_ID_BYTES);
   if (PINNABLE_KINDS.includes(w.kind) && !isPin(w.symbol)) return false;
   if (w.kind === "brokers") {
@@ -130,8 +136,10 @@ export async function restore(src: RestoreSources): Promise<Restored> {
   const localLists = localWatch ? parseWatchlists(localWatch.value.lists) : null;
   const normalizedWatch = normalizeWatchlists(localLists ?? serverWatch.lists);
 
+  const mergedWatchLists = normalizedWatch.merged === null ? ui.prefs.mergedWatchLists : { ...ui.prefs.mergedWatchLists, ...normalizedWatch.merged };
+
   const stored = await openLayout(src, ui.prefs.lastLayoutId);
-  const restored = stored ? await restoreLayout(stored, src) : {
+  const restored = stored ? await restoreLayout(stored, src, { groupIds: watchGroupIds(normalizedWatch.lists), merged: mergedWatchLists }) : {
     layout: { ...DEFAULT_LAYOUT, windows: withDefaultChartSettings(DEFAULT_LAYOUT.windows, ui.prefs.chartPeriodTemplates) }, dirty: true, serverCharts: [], revision: 0, serverRevision: 0,
   };
   const { layout } = restored;
@@ -150,9 +158,10 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     ...ui.prefs,
     ...(lastLayoutFixed ? { lastLayoutId: layout.id } : {}),
     ...(migratedCrosshair ? { crosshairSync: layoutCrosshair } : {}),
+    mergedWatchLists,
   };
   const serverRevisions = { layout: stored?.revision ?? 0, ui: serverUi, watchlist: serverWatch.revision };
-  const uiChanged = lastLayoutFixed || migratedCrosshair || nextExtra !== ui.extra;
+  const uiChanged = lastLayoutFixed || migratedCrosshair || nextExtra !== ui.extra || normalizedWatch.merged !== null;
   return {
     layout,
     layoutDirty: restored.dirty,
@@ -162,6 +171,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     watchlists: normalizedWatch.lists,
     watchlistDirty: localLists !== null || normalizedWatch.changed,
     watchlistNotices: normalizedWatch.cappedMerges,
+    mergedListCount: Object.keys(normalizedWatch.merged ?? {}).length,
     serverRevisions,
     revisions: {
       layout: restored.revision,
@@ -179,12 +189,22 @@ export interface RestoredLayout {
   revision: number;
 }
 
-export async function restoreLayout(stored: Layout, src: Pick<RestoreSources, "unsaved">): Promise<RestoredLayout> {
+export interface RetiredWatchLists {
+  readonly groupIds: readonly string[];
+  readonly merged: MergedWatchlists;
+}
+
+export const watchGroupIds = (lists: readonly Watchlist[]): string[] => lists.flatMap((list) => list.groups.map((group) => group.id));
+
+const retiredGroups = (raw: LayoutWindow, retired: RetiredWatchLists): readonly string[] | undefined =>
+  raw.kind === "watchlist" && raw.list ? retired.merged[raw.list] : undefined;
+
+export async function restoreLayout(stored: Layout, src: Pick<RestoreSources, "unsaved">, retired: RetiredWatchLists): Promise<RestoredLayout> {
   const local = newer(src.unsaved("layout"), layoutPath(stored.id), stored.revision);
   const opened = (local && asLayout(local.value, stored)) || stored;
-  let migratedLegacy = false;
+  let migratedLegacy = opened.windows.some((w) => retiredGroups(w, retired) !== undefined);
   const restoredWindows = opened.windows.map((w) => {
-    const restoredWindow = restoreWindow(w);
+    const restoredWindow = restoreWindow(w, retired);
     if (w.kind === "tape_matrix" && !hasStoredTapeMatrixFields(w) && readLegacyTapeMatrixConfig(restoredWindow.id) !== null) migratedLegacy = true;
     return restoredWindow;
   });
@@ -217,14 +237,16 @@ function readBrokerBoardScope(raw: LayoutWindow): BrokerBoardScope | undefined {
   return isBrokerBoardScope(raw.boardScope) && raw.boardScope !== "top" ? raw.boardScope : undefined;
 }
 
-function restoreWindow(raw: LayoutWindow): WindowState {
+function restoreWindow(raw: LayoutWindow, retired: RetiredWatchLists): WindowState {
   const base = { id: windowId(raw.id), link: raw.link };
   switch (raw.kind) {
     case "order":
       return { ...base, kind: raw.kind, venue: raw.venue, ...optional("symbol", raw.symbol) };
     case "watchlist": {
-      const view = normalizeWatchView(raw.view);
-      return { ...base, kind: raw.kind, ...optional("list", raw.list), ...(view ? { view } : {}) };
+      const stored = normalizeWatchGrid(raw.grid) ?? watchGridFromView(raw.view);
+      const kept = retiredGroups(raw, retired);
+      const grid = kept === undefined ? stored : keepOnlyGroups(stored, retired.groupIds, kept);
+      return { ...base, kind: raw.kind, ...(grid ? { grid } : {}) };
     }
     case "screener":
       return { ...base, kind: raw.kind, ...optional("screen", raw.screen) };

@@ -2,10 +2,7 @@ import { WATCH_EXTRA_COLUMNS, type WatchExtraColumn } from "../../lib/watchlist"
 import { fitByPriority } from "../list/fitByPriority";
 import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_NAME_COMFORT, LIST_NAME_MIN, LIST_PRICE_WIDTH, LIST_QUOTE_WIDTH } from "../list/listRow";
 
-export type WatchVariant = "desktop" | "phone";
-
 const EXTRA_WIDTH = 64;
-const AUTO_NAME_WIDTH = 130;
 const BASE_ROW_FONT_PX = 13;
 
 const scaled = (px: number, rowFontPx: number) => Math.ceil((px * Math.max(rowFontPx, BASE_ROW_FONT_PX)) / BASE_ROW_FONT_PX);
@@ -34,11 +31,7 @@ export const changeFittedWidth = (shown: readonly WatchExtraColumn[], rowFontPx:
 
 export const watchMinColumnWidth = (rowFontPx: number, edgePx = LIST_EDGE) => fittedWidth([], rowFontPx, edgePx);
 
-export const watchAutoColumnWidth = (rowFontPx: number, edgePx = LIST_EDGE) =>
-  widthWithName(AUTO_NAME_WIDTH, { shown: [], withChange: false }, rowFontPx, edgePx);
-
 export const WATCH_MIN_COLUMN_WIDTH = watchMinColumnWidth(BASE_ROW_FONT_PX);
-export const WATCH_AUTO_COLUMN_WIDTH = watchAutoColumnWidth(BASE_ROW_FONT_PX);
 
 export function fitWatchRow(chosen: readonly WatchExtraColumn[], width: number, rowFontPx: number, edgePx = LIST_EDGE): WatchFit {
   const shown = fitByPriority(chosen, { keepOrder: WATCH_EXTRA_COLUMNS, fits: (kept) => fittedWidth(kept, rowFontPx, edgePx) <= width });

@@ -5,7 +5,7 @@ import { defaultPutGroup } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useUiStore } from "../../stores/ui";
-import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { getPhoneChart } from "../surface/surfacePort";
@@ -25,7 +25,7 @@ export function StockActionBar({
   alertLineCount,
   onOpenPriceAlert,
 }: StockActionBarProps) {
-  const activeList = useActiveWatchlist();
+  const activeList = useWatchlist();
   const inWatchlist = activeList.symbols.includes(symbol);
   const isIndex = isIndexCode(symbol);
   const replayMode = usePhoneReplayToolbarMode();
@@ -35,7 +35,7 @@ export function StockActionBar({
   const toggleWatchlist = () => {
     if (inWatchlist) {
       useWatchlistStore.getState().remove(activeList.id, symbol);
-      useSelectionStore.getState().showToast(`${activeList.name}에서 뺐습니다: ${info?.name ?? symbol}`);
+      useSelectionStore.getState().showToast(`관심종목에서 뺐습니다: ${info?.name ?? symbol}`);
       return;
     }
     const targetInfo: SymbolInfo = info ?? {

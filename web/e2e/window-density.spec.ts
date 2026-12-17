@@ -534,7 +534,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   await applyDensity(page, "compact");
   await activateWindowById(page, "watchlist");
   const watchAside = page.getByRole("complementary", { name: "관심종목" });
-  await watchAside.evaluate((el) => { el.style.flex = "none"; el.style.width = "400px"; });
+  await watchAside.evaluate((el) => { el.style.flex = "none"; el.style.width = "820px"; });
   const singleHead = watchAside.locator("[data-list-head]").first();
   await expect(singleHead).toBeVisible();
   for (const density of SAMPLE_DENSITIES) {
@@ -547,11 +547,11 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   await applyDensity(page, "compact");
   await watchAside.evaluate((el) => { el.style.flex = ""; el.style.width = ""; });
   await page.getByRole("button", { name: "관심종목 크게 보기", exact: true }).click();
-  await expect(watchAside.locator("[data-watch-column-head]").first()).toBeVisible();
+  await expect(watchAside.locator("[data-list-head]").first()).toBeVisible();
   const watchPadDiffs: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
-    const headPad = (await metricsOf(watchAside.locator("[data-watch-column-head]").first())).paddingLeft;
+    const headPad = (await metricsOf(watchAside.locator("[data-list-head]").first())).paddingLeft;
     const rowPad = (await metricsOf(watchAside.locator("li[data-code] button[data-main]").first())).paddingLeft;
     watchPadDiffs.push(Math.abs(headPad - rowPad));
     const rowOverflow = await watchAside.locator("li[data-code] button[data-main]").first().evaluate((btn) => btn.scrollWidth - btn.clientWidth);

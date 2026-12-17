@@ -9,7 +9,6 @@ import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
-import type { WatchView } from "../api/generated/WatchView";
 import type { IndicatorSpec, Placement as IndicatorPlacement } from "../chart/indicators/kinds";
 import { clearLastLink, readLastLink, writeLastLink } from "../persist/lastLink";
 import * as edit from "../chart/settings";
@@ -44,6 +43,7 @@ import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placem
 import { isIndexCode } from "../lib/symbol";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
 import { addSymbolToTapeMatrixFields, patchTapeMatrixFields, type TapeMatrixAddResult, type TapeMatrixWindowPatch } from "../layout/windows/tapeMatrixConfig";
+import type { WatchGrid } from "../layout/windows/watchGrid";
 import type { Density } from "../persist/density";
 import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
 import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
@@ -96,7 +96,7 @@ import {
   patchIndexIntradayWindow,
   patchInvestorsWindow,
   patchSimilarWindow,
-  patchWatchViewWindow,
+  patchWatchGridWindow,
   restorePeriodSettingsOnWindow,
   returnToArrangementStep,
 } from "./layoutMutations";
@@ -163,8 +163,7 @@ interface LayoutState {
   commitInlineSymbol(windowId: WindowId, target: SymbolTarget): SymbolChange;
   toggleWindowLock(window: WindowId, activeCell: WindowId): void;
   setLink(window: WindowId, link: LinkColor | null, activeCell: WindowId): void;
-  setWindowList(window: WindowId, list: string | null): void;
-  setWindowWatchView(window: WindowId, view: WatchView | null): void;
+  setWindowWatchGrid(window: WindowId, grid: WatchGrid | null): void;
   setWindowScreen(window: WindowId, screen: string | null): void;
   setWindowRanking(window: WindowId, ranking: Ranking): void;
   setWindowSimilar(window: WindowId, patch: { lastRef?: SimilarLastRef | null; filters?: SimilarWindowFilters | null }): void;
@@ -658,8 +657,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         };
       });
     },
-    setWindowList: (id, list) => patchWindows((w) => (w.id === id && w.kind === "watchlist" ? withOptional(w, "list", list) : w)),
-    setWindowWatchView: (id, view) => patchWindows((w) => (w.id === id ? patchWatchViewWindow(w, view) : w)),
+    setWindowWatchGrid: (id, grid) => patchWindows((w) => (w.id === id ? patchWatchGridWindow(w, grid) : w)),
     setWindowScreen: (id, screen) => patchWindows((w) => (w.id === id && w.kind === "screener" ? withOptional(w, "screen", screen) : w)),
     setWindowRanking: (id, ranking) => patchWindows((w) => (w.id === id && w.kind === "ranking" ? { ...w, ranking } : w)),
     setWindowSimilar: (id, patch) => patchWindows((w) => (w.id === id ? patchSimilarWindow(w, patch) : w)),

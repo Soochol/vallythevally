@@ -29,7 +29,6 @@ interface UiStore {
   pushRecent(code: SymbolCode): void;
   clearRecent(): void;
   setLastLayoutId(id: string): void;
-  setActiveWatchlist(id: string): void;
   toggleWatchColumn(column: WatchColumn): void;
   setDrawingPrefs(patch: Partial<DrawingPrefs>): void;
   setWatchGroupCollapsed(id: string, collapsed: boolean, known: readonly string[]): void;
@@ -86,7 +85,6 @@ export const useUiStore = create<UiStore>()((set, get) => {
       ),
     clearRecent: () => edit((p) => (p.recentSymbols.length === 0 ? p : { ...p, recentSymbols: [] })),
     setLastLayoutId: (id) => edit((p) => (p.lastLayoutId === id ? p : { ...p, lastLayoutId: id })),
-    setActiveWatchlist: (id) => edit((p) => (p.activeWatchlistId === id ? p : { ...p, activeWatchlistId: id })),
     setPlacementMode: (placementMode) => edit((p) => (p.placementMode === placementMode ? p : { ...p, placementMode })),
     setOrderSettings: (orderSettings) => edit((p) => (p.orderSettings === orderSettings ? p : { ...p, orderSettings })),
     rememberOrderEntry: (key, entry) => edit((p) => ({ ...p, orderEntries: withOrderEntry(p.orderEntries, key, entry) })),

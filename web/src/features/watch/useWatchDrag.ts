@@ -1,24 +1,24 @@
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WindowId } from "../../layout/kinds";
-import { dropRow, type DropTarget, MAX_WATCH_GROUPS, type WatchRowRef } from "../../lib/watchlist";
+import { dropRow, type DropTarget, MAX_WATCH_GROUPS, type WatchRowRef, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { hasDraggedSymbol, readDraggedSymbol, type SymbolDragPayload, useSymbolDragStore } from "../../stores/symbolDrag";
+import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { type HeadDrop, REFUSAL_NOTE } from "./GroupHead";
 import { type GroupNaming, putSymbolWithToast, setCollapsed, startGroup, startGroupByMove, startGroupWithSymbol } from "./groupActions";
+import { removalUndo } from "./removalUndo";
+import type { EdgeScroll } from "./useEdgeScroll";
 import type { RowDrag } from "./WatchRow";
 
 const COPY_KEY_IS_OPTION = /Mac|iPhone|iPad/.test(navigator.platform);
 const copyKeyHeld = (e: React.DragEvent) => (COPY_KEY_IS_OPTION ? e.altKey : e.ctrlKey);
-const EDGE_SCROLL_ZONE_PX = 24;
-const EDGE_SCROLL_MAX_SPEED_PX = 14;
 
 export type NewGroupSlotOver = "move" | "copy" | "add";
 
 export interface NewGroupSlotProps {
   full: boolean;
-  desktop: boolean;
   over: NewGroupSlotOver | null;
   create(): void;
   dragOver(e: React.DragEvent): void;
@@ -27,29 +27,29 @@ export interface NewGroupSlotProps {
 }
 
 type WatchHover =
-  | { readonly mode: "internal"; readonly target: DropTarget; readonly how: "move" | "copy"; readonly tailKey?: string }
-  | { readonly mode: "internal-slot"; readonly how: "move" | "copy" }
-  | { readonly mode: "external"; readonly target: DropTarget; readonly fromStore: boolean; readonly tailKey?: string; readonly fromArea?: boolean }
-  | { readonly mode: "external-slot"; readonly fromStore: boolean };
+  | { readonly mode: "internal"; readonly target: DropTarget; readonly how: "move" | "copy"; readonly tailCell?: number }
+  | { readonly mode: "internal-slot"; readonly how: "move" | "copy"; readonly cell: number }
+  | { readonly mode: "external"; readonly target: DropTarget; readonly fromStore: boolean; readonly tailCell?: number; readonly fromArea?: boolean }
+  | { readonly mode: "external-slot"; readonly fromStore: boolean; readonly cell: number };
 
 function sameHover(a: WatchHover | null, b: WatchHover): boolean {
   if (a === null || a.mode !== b.mode) return false;
   if (a.mode === "internal" && b.mode === "internal") {
-    return a.how === b.how && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailKey === b.tailKey;
+    return a.how === b.how && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailCell === b.tailCell;
   }
-  if (a.mode === "internal-slot" && b.mode === "internal-slot") return a.how === b.how;
+  if (a.mode === "internal-slot" && b.mode === "internal-slot") return a.how === b.how && a.cell === b.cell;
   if (a.mode === "external" && b.mode === "external") {
-    return a.fromStore === b.fromStore && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailKey === b.tailKey && a.fromArea === b.fromArea;
+    return a.fromStore === b.fromStore && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailCell === b.tailCell && a.fromArea === b.fromArea;
   }
-  if (a.mode === "external-slot" && b.mode === "external-slot") return a.fromStore === b.fromStore;
+  if (a.mode === "external-slot" && b.mode === "external-slot") return a.fromStore === b.fromStore && a.cell === b.cell;
   return false;
 }
 
 interface UseWatchDragOptions {
   readonly list: Watchlist;
   readonly sender: WindowId | null;
-  readonly scroller: RefObject<HTMLDivElement | null>;
-  readonly onNaming: GroupNaming["onNaming"];
+  readonly edge: EdgeScroll;
+  readonly namingIn: (cell: number) => GroupNaming["onNaming"];
   readonly onFocusRow: (row: WatchRowRef) => void;
 }
 
@@ -61,11 +61,10 @@ interface DragHandlersRef {
   end(): void;
 }
 
-export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: UseWatchDragOptions) {
+export function useWatchDrag({ list, sender, edge, namingIn, onFocusRow }: UseWatchDragOptions) {
   const [hover, setHover] = useState<WatchHover | null>(null);
   const [dragged, setDragged] = useState<WatchRowRef | null>(null);
   const draggedRef = useRef<WatchRowRef | null>(null);
-  const edgeScrollRef = useRef<{ raf: number | null; velocity: number }>({ raf: null, velocity: 0 });
   const externalPayload = useSymbolDragStore((s) => (s.payload !== null && s.payload.sourceWindow !== sender ? s.payload : null));
   const isExternalStale =
     hover !== null && (hover.mode === "external" || hover.mode === "external-slot") && hover.fromStore && externalPayload === null;
@@ -78,60 +77,12 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
           ? null
           : hover;
 
-  const stopAutoScroll = () => {
-    const state = edgeScrollRef.current;
-    state.velocity = 0;
-    if (state.raf !== null) {
-      cancelAnimationFrame(state.raf);
-      state.raf = null;
-    }
-  };
-
-  const updateAutoScroll = (clientY: number) => {
-    const box = scroller.current;
-    if (!box || box.scrollHeight <= box.clientHeight) {
-      stopAutoScroll();
-      return;
-    }
-    const rect = box.getBoundingClientRect();
-    let velocity = 0;
-    if (clientY < rect.top + EDGE_SCROLL_ZONE_PX) {
-      const ratio = Math.max(0.15, Math.min(1, (rect.top + EDGE_SCROLL_ZONE_PX - clientY) / EDGE_SCROLL_ZONE_PX));
-      velocity = -Math.ceil(ratio * EDGE_SCROLL_MAX_SPEED_PX);
-    } else if (clientY > rect.bottom - EDGE_SCROLL_ZONE_PX) {
-      const ratio = Math.max(0.15, Math.min(1, (clientY - (rect.bottom - EDGE_SCROLL_ZONE_PX)) / EDGE_SCROLL_ZONE_PX));
-      velocity = Math.ceil(ratio * EDGE_SCROLL_MAX_SPEED_PX);
-    }
-    if (velocity === 0) {
-      stopAutoScroll();
-      return;
-    }
-    edgeScrollRef.current.velocity = velocity;
-    if (edgeScrollRef.current.raf === null) {
-      const step = () => {
-        const currentBox = scroller.current;
-        const speed = edgeScrollRef.current.velocity;
-        if (!currentBox || speed === 0) {
-          edgeScrollRef.current.raf = null;
-          return;
-        }
-        currentBox.scrollTop += speed;
-        edgeScrollRef.current.raf = requestAnimationFrame(step);
-      };
-      edgeScrollRef.current.raf = requestAnimationFrame(step);
-    }
-  };
-
   useEffect(() => {
     if (isExternalStale) {
-      stopAutoScroll();
+      edge.stop();
       setHover(null);
     }
-  }, [isExternalStale]);
-
-  useEffect(() => () => {
-    stopAutoScroll();
-  }, []);
+  }, [edge, isExternalStale]);
 
   const setNextHover = (next: WatchHover) => {
     setHover((now) => (sameHover(now, next) ? now : next));
@@ -144,10 +95,11 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
   };
 
   const endDrag = () => {
-    stopAutoScroll();
+    edge.stop();
     draggedRef.current = null;
     setDragged(null);
     setHover(null);
+    useSymbolDragStore.getState().end();
   };
 
   const isExternalSymbolDrag = (e: React.DragEvent): boolean =>
@@ -167,7 +119,7 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
   };
 
   const finishExternalDrop = (e: React.DragEvent, apply: (payload: SymbolDragPayload) => void) => {
-    stopAutoScroll();
+    edge.stop();
     const payload = readDraggedSymbol(e.dataTransfer);
     if (!payload) return;
     e.preventDefault();
@@ -186,9 +138,9 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
     });
   };
 
-  const dropExternalNewGroup = (e: React.DragEvent) => {
+  const dropExternalNewGroup = (e: React.DragEvent, cell: number) => {
     finishExternalDrop(e, (payload) => {
-      if (!slotFull) startGroupWithSymbol(list, onNaming, payload.code);
+      if (!slotFull) startGroupWithSymbol(list, namingIn(cell), payload.code);
     });
   };
 
@@ -216,7 +168,7 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
   };
 
   const dropOn = (e: React.DragEvent, target: DropTarget, sameSectionIndex: number | null) => {
-    stopAutoScroll();
+    edge.stop();
     if (isExternalSymbolDrag(e)) {
       dropExternalSection(e, target.groupId, target.before);
       return;
@@ -229,8 +181,11 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
     } else if (dragged !== null) {
       const how = howFor(e, target);
       if ("list" in dropRow(list, dragged, target, how)) {
-        store.dropRow(list.id, dragged, target, how);
+        const name = useSymbolDragStore.getState().payload?.name ?? dragged.code;
+        const groupName = list.groups.find((g) => g.id === target.groupId)?.name ?? WATCHLIST_TITLE;
+        const undo = removalUndo(store.dropRow(list.id, dragged, target, how));
         setCollapsed(target.groupId, false);
+        useSelectionStore.getState().showToast(`${how === "copy" ? "복사했습니다" : "옮겼습니다"}: ${name} → ${groupName}`, undo ?? undefined);
         onFocusRow({ code: dragged.code, groupId: target.groupId });
       }
     }
@@ -251,20 +206,16 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
 
   const slotHowFor = (e: React.DragEvent): "move" | "copy" => (dragged !== null && copyKeyHeld(e) ? "copy" : "move");
 
-  const slotOver: NewGroupSlotOver | null =
-    slotFull
-      ? null
-      : activeHover?.mode === "internal-slot"
-        ? activeHover.how
-        : activeHover?.mode === "external-slot"
-          ? "add"
-          : null;
+  const slotOver = (cell: number): NewGroupSlotOver | null => {
+    if (slotFull) return null;
+    if (activeHover?.mode === "internal-slot" && activeHover.cell === cell) return activeHover.how;
+    return activeHover?.mode === "external-slot" && activeHover.cell === cell ? "add" : null;
+  };
 
-  const newGroupSlot: NewGroupSlotProps | null = list.symbols.length === 0 ? null : {
+  const newGroupSlot = (cell: number): NewGroupSlotProps => ({
     full: slotFull,
-    desktop: true,
-    over: slotOver,
-    create: () => startGroup(list, onNaming),
+    over: slotOver(cell),
+    create: () => startGroup(list, namingIn(cell)),
     dragOver: (e) => {
       if (isExternalSymbolDrag(e)) {
         e.stopPropagation();
@@ -273,7 +224,7 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
           setHover(null);
           return;
         }
-        hoverExternal(e, { mode: "external-slot", fromStore: externalFromStore() });
+        hoverExternal(e, { mode: "external-slot", fromStore: externalFromStore(), cell });
         return;
       }
       if (dragged === null) return;
@@ -285,7 +236,7 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
       e.preventDefault();
       const how = slotHowFor(e);
       e.dataTransfer.dropEffect = how;
-      setNextHover({ mode: "internal-slot", how });
+      setNextHover({ mode: "internal-slot", how, cell });
     },
     dragLeave: (e) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -294,17 +245,17 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
     },
     drop: (e) => {
       if (isExternalSymbolDrag(e)) {
-        dropExternalNewGroup(e);
+        dropExternalNewGroup(e, cell);
         return;
       }
       e.preventDefault();
       if (dragged !== null && !slotFull) {
-        if (slotHowFor(e) === "copy") startGroup(list, onNaming, [dragged.code]);
-        else startGroupByMove(list, onNaming, dragged);
+        if (slotHowFor(e) === "copy") startGroup(list, namingIn(cell), [dragged.code]);
+        else startGroupByMove(list, namingIn(cell), dragged);
       }
       endDrag();
     },
-  };
+  });
 
   const internalHover = activeHover?.mode === "internal" ? activeHover : null;
   const externalHover = activeHover?.mode === "external" ? activeHover : null;
@@ -366,10 +317,10 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
     },
   });
 
-  const columnTailDropProps = (tailKey: string, groupId: string, sectionLength: number) => ({
+  const tailDropProps = (tailCell: number, groupId: string, sectionLength: number) => ({
     onDragOver: (e: React.DragEvent) => {
       if (isExternalSymbolDrag(e)) {
-        hoverExternal(e, { mode: "external", target: { groupId, before: null }, fromStore: externalFromStore(), tailKey });
+        hoverExternal(e, { mode: "external", target: { groupId, before: null }, fromStore: externalFromStore(), tailCell });
         return;
       }
       if (dragged === null) return;
@@ -378,7 +329,7 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
       if (dragged.groupId === groupId) {
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
-        setNextHover({ mode: "internal", target, how: "move", tailKey });
+        setNextHover({ mode: "internal", target, how: "move", tailCell });
         return;
       }
       const how = howFor(e, target);
@@ -388,15 +339,15 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
         e.preventDefault();
         e.dataTransfer.dropEffect = how;
       }
-      setNextHover({ mode: "internal", target, how, tailKey });
+      setNextHover({ mode: "internal", target, how, tailCell });
     },
     onDragLeave: (e: React.DragEvent) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-        setHover((now) => (now !== null && (now.mode === "internal" || now.mode === "external") && now.tailKey === tailKey ? null : now));
+        setHover((now) => (now !== null && (now.mode === "internal" || now.mode === "external") && now.tailCell === tailCell ? null : now));
       }
     },
     onDrop: (e: React.DragEvent) => {
-      stopAutoScroll();
+      edge.stop();
       if (isExternalSymbolDrag(e)) {
         dropExternalSection(e, groupId, null);
         return;
@@ -407,59 +358,46 @@ export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: U
     },
   });
 
-  const isColumnTailDropActive = (tailKey: string): boolean => {
-    if (externalHover !== null && externalHover.tailKey === tailKey) return true;
-    if (internalHover !== null && internalHover.tailKey === tailKey && dragged !== null) {
+  const isTailDropActive = (tailCell: number): boolean => {
+    if (externalHover !== null && externalHover.tailCell === tailCell) return true;
+    if (internalHover !== null && internalHover.tailCell === tailCell && dragged !== null) {
       return dragged.groupId === internalHover.target.groupId || (hoverVerdict !== null && "list" in hoverVerdict);
     }
     return false;
   };
 
-  const fallbackGroupId = list.groups[list.groups.length - 1]!.id;
-  const areaDropProps = {
+  const areaDropProps = (fallbackGroupId: string | null) => ({
     onDragOver: (e: React.DragEvent) => {
-      if (isExternalSymbolDrag(e)) {
+      if (fallbackGroupId !== null && isExternalSymbolDrag(e)) {
         hoverExternal(e, { mode: "external", target: { groupId: fallbackGroupId, before: null }, fromStore: externalFromStore(), fromArea: true });
       }
     },
     onDrop: (e: React.DragEvent) => {
-      if (isExternalSymbolDrag(e)) dropExternalSection(e, fallbackGroupId, null);
+      if (fallbackGroupId !== null && isExternalSymbolDrag(e)) dropExternalSection(e, fallbackGroupId, null);
     },
     onDragLeave: (e: React.DragEvent) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-        stopAutoScroll();
+        edge.stop();
         setHover(null);
       }
     },
-  };
+  });
 
-  const scrollerDragOverCapture = (e: React.DragEvent) => {
-    if (draggedRef.current !== null || dragged !== null || isExternalSymbolDrag(e)) {
-      updateAutoScroll(e.clientY);
-    }
-  };
-
-  const scrollerDragLeave = (e: React.DragEvent) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-      stopAutoScroll();
-      setHover((now) => (now !== null && now.mode === "internal" ? null : now));
-    }
-  };
+  const leaveScroller = () => setHover((now) => (now !== null && now.mode === "internal" ? null : now));
 
   return {
-    active: dragged !== null || externalPayload !== null || activeHover !== null,
+    carriesSymbol: (e: React.DragEvent): boolean => draggedRef.current !== null || dragged !== null || isExternalSymbolDrag(e),
     dragged,
     rowDrag,
     newGroupSlot,
     headDrop,
     isRowDropBefore,
-    isSectionDropActive: (groupId: string) => externalHover !== null && externalHover.target.groupId === groupId && externalHover.tailKey === undefined,
-    isListDropActive: (grouped: boolean) => !grouped && externalHover !== null && externalHover.fromArea === true && externalHover.tailKey === undefined,
-    isColumnTailDropActive,
+    isSectionDropActive: (groupId: string) => externalHover !== null && externalHover.target.groupId === groupId && externalHover.tailCell === undefined,
+    isListDropActive: (grouped: boolean) => !grouped && externalHover !== null && externalHover.fromArea === true && externalHover.tailCell === undefined,
+    isTailDropActive,
     sectionDropProps,
-    columnTailDropProps,
+    tailDropProps,
     areaDropProps,
-    scrollerDragOverCapture,
-    scrollerDragLeave,
+    leaveScroller,
   };
 }

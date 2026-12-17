@@ -1,0 +1,107 @@
+.watch-board {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+}
+.watch-board[data-framed] {
+  overflow: auto;
+}
+.watch-board-grid {
+  display: grid;
+  flex: 1 1 0;
+}
+.watch-board[data-framed] .watch-board-grid {
+  gap: calc(var(--win-gap) + var(--s0));
+  padding: calc(var(--win-gap) + var(--s0));
+}
+.watch-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.watch-cell[data-framed] {
+  overflow: hidden;
+  border-radius: var(--r-m);
+  background: var(--hover);
+}
+.watch-cell[data-group-drop]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-sticky);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  box-shadow: inset 0 0 0 var(--s0) var(--accent);
+  pointer-events: none;
+}
+.watch-group {
+  position: relative;
+}
+.watch-group[data-group-dragging] {
+  opacity: 0.5;
+}
+.watch-group[data-group-drop-before]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: var(--z-sticky);
+  height: var(--s0);
+  background: var(--accent);
+  pointer-events: none;
+}
+.watch-group-head-fill {
+  background: var(--surface);
+}
+.watch-cell[data-framed] .watch-group-head-fill {
+  background: linear-gradient(var(--hover), var(--hover)) var(--surface);
+}
+.watch-cell[data-framed] .watch-group:first-child > :first-child {
+  border-top-color: transparent;
+}
+.watch-cell-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  padding: var(--s2);
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  text-align: center;
+}
+.watch-cell-empty[data-symbol-drop-target] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.watch-cell-map-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--watch-cols), var(--ctl-s));
+  gap: var(--s0);
+  padding: var(--s0) var(--ctrl-pad-x) var(--s2);
+  overflow-x: auto;
+}
+.watch-cell-map-grid button {
+  height: var(--ctl-s);
+  border-radius: var(--r-s);
+  background: var(--hover);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.watch-cell-map-grid button[data-filled] {
+  color: var(--text);
+}
+.watch-cell-map-grid button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.watch-cell-map-grid button[aria-current] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}

@@ -2,22 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import {
-  dropRow,
-  type DropTarget,
-  MAX_WATCH_GROUPS,
-  rowExists,
-  rowKey,
-  type WatchRowRef,
-  type WatchSection,
-  watchSections,
-} from "../../lib/watchlist";
+import { dropRow, type DropTarget, MAX_WATCH_GROUPS, rowExists, rowKey, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
-import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { PlusIcon } from "../../ui/icons";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
@@ -50,7 +41,7 @@ const NO_COLLAPSED: readonly string[] = [];
 
 export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const { active, liveActive, scrollRef, symbol, onOpenStock, onOpenSearch } = props;
-  const list = useActiveWatchlist();
+  const list = useWatchlist();
   const queryClient = useQueryClient();
   const density = usePhoneShellStore((s) => s.density);
   const rowHeight = PHONE_DENSITY_HEIGHT[density];
@@ -462,7 +453,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
 
       {list.symbols.length === 0 ? (
         <div ref={listScrollerRef} className="phone-watch-scroll">
-          <EmptyState kind="none" title={`${list.name}에 종목이 없습니다`}>
+          <EmptyState kind="none" title="관심종목이 없습니다">
             <p>관심 있는 종목을 담아 흐름을 한눈에 볼 수 있습니다</p>
             <button type="button" className="btn-primary phone-watch-empty-cta" onClick={openPutSearch}>
               종목 넣기
@@ -518,7 +509,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
             ref={listScrollerRef}
             tabIndex={-1}
             role={grouped ? "group" : undefined}
-            aria-label={grouped ? list.name : undefined}
+            aria-label={grouped ? WATCHLIST_TITLE : undefined}
             className="phone-watch-scroll"
             onScroll={() => {
               if (swipedRowRef.current !== null) setSwipedRow(null);
@@ -527,7 +518,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           >
           {!grouped ? (
             <ul
-              aria-label={list.name}
+              aria-label={WATCHLIST_TITLE}
               style={slicePadding(listPlan.slices[0]!.paddingTop, listPlan.slices[0]!.paddingBottom)}
             >
               {renderSectionRows(sortedSections[0]!, listPlan.slices[0]!.start, listPlan.slices[0]!.end)}

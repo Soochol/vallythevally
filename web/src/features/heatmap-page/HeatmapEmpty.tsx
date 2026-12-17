@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
 import { catalogSymbolCount, formatCatalogUpdatedDate, isCatalogAvailable } from "../../lib/heatmapCatalog";
 import { MAX_THEME_NAME_CHARS } from "../../lib/heatmapThemes";
-import { useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlist } from "../../stores/watchlist";
 import { EmptyState } from "../overlay/State";
 
 const PREVIEW_CHIP_LIMIT = 12;
 
 interface FirstUseEmptyProps {
   onCreate(name: string): { ok: true; id: string } | { ok: false; problem: string };
-  onImport(listId: string): string[];
+  onImport(groupId: string | null): string[];
   catalog?: HeatmapCatalog;
   onImportAllCatalog?(): void;
   onOpenCatalogImport?(): void;
@@ -22,7 +22,7 @@ export function FirstUseEmpty({
   onImportAllCatalog,
   onOpenCatalogImport,
 }: FirstUseEmptyProps) {
-  const lists = useWatchlistStore((state) => state.lists);
+  const groups = useWatchlist().groups;
   const [mode, setMode] = useState<"idle" | "import" | "create">("idle");
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -107,9 +107,14 @@ export function FirstUseEmpty({
         </div>
         {mode === "import" && (
           <div className="hm-empty-panel" role="group" aria-label="관심종목 그룹에서 가져오기">
-            {lists.map((list) => (
-              <button key={list.id} type="button" className="btn btn-sm" onClick={() => setNotices(onImport(list.id))}>
-                {list.name} · 그룹 {list.groups.length}개
+            {groups.length > 1 && (
+              <button type="button" className="btn btn-sm" onClick={() => setNotices(onImport(null))}>
+                모든 그룹 {groups.length}개
+              </button>
+            )}
+            {groups.map((group) => (
+              <button key={group.id} type="button" className="btn btn-sm" onClick={() => setNotices(onImport(group.id))}>
+                {group.name} {group.symbols.length}
               </button>
             ))}
           </div>

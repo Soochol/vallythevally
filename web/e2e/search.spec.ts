@@ -104,7 +104,7 @@ test("Ctrl+Enter로 관심종목을 넣고 빼며 Shift+Enter는 비교에 추�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
-  for (const expected of ["기본에 넣었습니다", "기본에서 뺐습니다"]) {
+  for (const expected of ["관심종목에 넣었습니다", "관심종목에서 뺐습니다"]) {
     await page.keyboard.press("/");
     await dialog.getByRole("combobox").fill("005930");
     await expect(dialog.getByRole("option")).toHaveAttribute("aria-disabled", "false");
@@ -409,7 +409,7 @@ test("관심종목 용도로 연 검색은 바닥 줄의 Enter 안내가 넣기�
 
 const star = (option: Locator, action: string) => option.locator(`[title="${action} · Ctrl+↵"], [aria-description="${action} · Ctrl+↵"]`);
 
-test("검색 별을 누르면 창을 닫지 않고 지금 목록에 넣고 빼며 활성 칸을 바꾸지 않는다", async ({ page }) => {
+test("검색 별을 누르면 창을 닫지 않고 관심종목에 넣고 빼며 활성 칸을 바꾸지 않는다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
@@ -420,18 +420,18 @@ test("검색 별을 누르면 창을 닫지 않고 지금 목록에 넣고 빼�
   const option = dialog.getByRole("option").filter({ hasText: "005930" });
   await expect(option).toHaveAttribute("aria-disabled", "false");
   await option.hover();
-  const addStar = star(option, "기본에 넣기");
+  const addStar = star(option, "관심종목에 넣기");
   await expect(addStar).toBeVisible();
   await addStar.click();
-  await expect(page.getByRole("status").filter({ hasText: "기본에 넣었습니다" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "관심종목에 넣었습니다" })).toBeVisible();
   await expect(dialog).toBeVisible();
   await expect(input).toBeFocused();
   await expect(option).toContainText("관심종목");
-  const removeStar = star(option, "기본에서 빼기");
+  const removeStar = star(option, "관심종목에서 빼기");
   await removeStar.click();
-  await expect(page.getByRole("status").filter({ hasText: "기본에서 뺐습니다" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "관심종목에서 뺐습니다" })).toBeVisible();
   await expect(dialog).toBeVisible();
-  await expect(star(option, "기본에 넣기")).toHaveCount(1);
+  await expect(star(option, "관심종목에 넣기")).toHaveCount(1);
   await expect(cell(page)).toHaveAttribute("aria-label", before!);
 });
 
@@ -447,11 +447,11 @@ test("+종목으로 연 검색에서도 별이 같은 일을 하고 창은 열�
   const option = dialog.getByRole("option").filter({ hasText: "005930" });
   await expect(option).toHaveAttribute("aria-disabled", "false");
   await option.hover();
-  await star(option, "기본에 넣기").click();
+  await star(option, "관심종목에 넣기").click();
   await expect(dialog).toBeVisible();
   await expect(input).toBeFocused();
   await expect(watchlist.locator('li[data-code="005930"]')).toHaveCount(1);
-  await star(option, "기본에서 빼기").click();
+  await star(option, "관심종목에서 빼기").click();
   await expect(watchlist.locator('li[data-code="005930"]')).toHaveCount(0);
   await expect(cell(page)).toHaveAttribute("aria-label", before!);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_ROW_HEIGHT, MIN_CELL_WIDTH, MIN_ROW_HEIGHT, TAPE_DEPTH, tapeCellMinHeight, tapeLayoutNote, tapeRowHeight, tapeScrollAxes, type TapeGridMetrics } from "./tapeGridLayout";
+import { MAX_ROW_HEIGHT, MIN_CELL_WIDTH, MIN_ROW_HEIGHT, TAPE_DEPTH, tapeCellMinHeight, tapeRowHeight, tapeScrollAxes, type TapeGridMetrics } from "./tapeGridLayout";
 
 const METRICS: TapeGridMetrics = { gridPadX: 6, gridPadY: 6, gridGap: 6, cardHeadHeight: 28, cardFootHeight: 18 };
 
@@ -54,20 +54,5 @@ describe("tapeScrollAxes", () => {
     const exact = 3 * MIN_CELL_WIDTH + 2 * METRICS.gridGap + 2 * METRICS.gridPadX;
     expect(tapeScrollAxes({ width: exact, height: 3000 }, { cols: 3, rows: 1 }, true, METRICS).horizontal).toBe(false);
     expect(tapeScrollAxes({ width: exact - 1, height: 3000 }, { cols: 3, rows: 1 }, true, METRICS).horizontal).toBe(true);
-  });
-});
-
-describe("tapeLayoutNote", () => {
-  const none = { horizontal: false, vertical: false };
-
-  it("는 가려지는 종목 수를 먼저 알린다", () => {
-    expect(tapeLayoutNote(3, { horizontal: true, vertical: true })).toBe("3종목이 가려집니다. 다시 늘리면 돌아옵니다.");
-  });
-
-  it("는 가려지는 종목이 없으면 스크롤 방향을 알린다", () => {
-    expect(tapeLayoutNote(0, { horizontal: true, vertical: true })).toBe("지금 창 크기에서는 가로와 세로로 스크롤합니다.");
-    expect(tapeLayoutNote(0, { horizontal: true, vertical: false })).toBe("지금 창 크기에서는 가로로 스크롤합니다.");
-    expect(tapeLayoutNote(0, { horizontal: false, vertical: true })).toBe("지금 창 크기에서는 세로로 스크롤합니다.");
-    expect(tapeLayoutNote(0, none)).toBe("지금 창에 다 들어갑니다.");
   });
 });

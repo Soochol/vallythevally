@@ -253,55 +253,50 @@ test("고정은 새로 고침해도 그대로이고 창 머리 배지에 고정 
 });
 
 const watchPanels = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
-const watchListButton = (page: Page, index: number) => watchPanels(page).nth(index).getByRole("button", { name: /^관심종목 목록:/ });
 const watchRow = (page: Page, index: number, code: string) => watchPanels(page).nth(index).locator(`li[data-code="${code}"]`);
-const savedLists = (scenario: Scenario) => scenario.documents.watchlists().lists.map((l) => [l.id, l.symbols]);
-const watchWindowLists = (scenario: Scenario) => savedWindows(scenario, "watchlist").map((w) => (w.kind === "watchlist" ? w.list ?? null : null));
+const savedGroups = (scenario: Scenario) => scenario.documents.watchlists().lists[0]!.groups.map((group) => [group.id, group.symbols]);
+const hiddenGroups = (scenario: Scenario) => savedWindows(scenario, "watchlist").map((w) => (w.kind === "watchlist" ? w.grid?.hidden ?? null : null));
+const ONLY_A = { cols: 1, rows: 1, cells: [], hidden: ["B"] };
+const ONLY_B = { cols: 1, rows: 1, cells: [], hidden: ["A"] };
 
-function seedWatch(scenario: Scenario, windows: { id: string; list?: string }[], active: string) {
+function seedWatch(scenario: Scenario, windows: { id: string; grid?: typeof ONLY_A }[]) {
   scenario.documents.saveWatchlists({
     revision: 100,
-    lists: [
-      { id: "A", name: "가", symbols: ["005930"], groups: [] },
-      { id: "B", name: "나", symbols: ["000660"], groups: [] },
-      { id: "C", name: "다", symbols: [], groups: [] },
-    ],
+    lists: [{
+      id: "L",
+      name: "기본",
+      symbols: ["005930", "000660"],
+      groups: [{ id: "A", name: "가", symbols: ["005930"] }, { id: "B", name: "나", symbols: ["000660"] }],
+    }],
   });
-  saveWindows(scenario, windows.map((w) => ({ id: w.id, link: null, kind: "watchlist" as const, ...(w.list === undefined ? {} : { list: w.list }) })), "canvas");
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", activeWatchlistId: active });
+  saveWindows(scenario, windows.map((w) => ({ ...w, link: null, kind: "watchlist" as const })), "canvas");
 }
 
-async function chooseWatchList(page: Page, index: number, name: string) {
-  await watchListButton(page, index).dispatchEvent("click");
-  await page.getByRole("menu", { name: "관심종목 목록" }).getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).dispatchEvent("click");
+async function hideGroupIn(page: Page, index: number, name: string) {
+  await watchPanels(page).nth(index).getByRole("button", { name: `${name} 그룹 메뉴` }).dispatchEvent("click");
+  await page.getByRole("menuitem", { name: "이 창에서 숨기기" }).dispatchEvent("click");
 }
 
-test("관심종목 창 둘에서 각자 다른 목록을 고르면 둘이 다른 목록을 보이고 창마다 그 목록이 저장되며 새로 고쳐도 그대로다", async ({ page, scenario }) => {
-  seedWatch(scenario, [{ id: "watchlist" }, { id: "watchlist-2" }], "A");
+test("관심종목 창 둘에서 각자 다른 그룹을 숨기면 창마다 저장되고 새로 고쳐도 그대로다", async ({ page, scenario }) => {
+  seedWatch(scenario, [{ id: "watchlist" }, { id: "watchlist-2" }]);
   await open(page);
-  await chooseWatchList(page, 1, "나");
-  await chooseWatchList(page, 0, "가");
-  await expect(watchListButton(page, 0)).toHaveAccessibleName("관심종목 목록: 가");
-  await expect(watchListButton(page, 1)).toHaveAccessibleName("관심종목 목록: 나");
-  await expect(watchRow(page, 0, "005930")).toHaveCount(1);
-  await expect(watchRow(page, 1, "000660")).toHaveCount(1);
-  await expect(watchRow(page, 0, "000660")).toHaveCount(0);
-  await pollSaved(() => watchWindowLists(scenario)).toEqual(["A", "B"]);
+  await hideGroupIn(page, 0, "나");
+  await hideGroupIn(page, 1, "가");
+  const expectSplit = async () => {
+    await expect(watchRow(page, 0, "005930")).toHaveCount(1);
+    await expect(watchRow(page, 0, "000660")).toHaveCount(0);
+    await expect(watchRow(page, 1, "005930")).toHaveCount(0);
+    await expect(watchRow(page, 1, "000660")).toHaveCount(1);
+  };
+  await expectSplit();
+  await pollSaved(() => hiddenGroups(scenario)).toEqual([["B"], ["A"]]);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(watchListButton(page, 0)).toHaveAccessibleName("관심종목 목록: 가");
-  await expect(watchListButton(page, 1)).toHaveAccessibleName("관심종목 목록: 나");
+  await expectSplit();
 });
 
-test("list가 없는 옛 레이아웃의 관심종목 창은 앱 전체 마지막 목록을 보인다", async ({ page, scenario }) => {
-  seedWatch(scenario, [{ id: "watchlist" }, { id: "watchlist-2" }], "B");
-  await open(page);
-  await expect(watchListButton(page, 0)).toHaveAccessibleName("관심종목 목록: 나");
-  await expect(watchListButton(page, 1)).toHaveAccessibleName("관심종목 목록: 나");
-});
-
-test("둘째 창의 ＋ 검색으로 고른 종목은 둘째 창의 목록에만 들어간다", async ({ page, scenario }) => {
-  seedWatch(scenario, [{ id: "watchlist", list: "A" }, { id: "watchlist-2", list: "B" }], "A");
+test("둘째 창의 ＋ 검색으로 고른 종목은 둘째 창에 보이는 그룹에 들어간다", async ({ page, scenario }) => {
+  seedWatch(scenario, [{ id: "watchlist", grid: ONLY_A }, { id: "watchlist-2", grid: ONLY_B }]);
   await open(page);
   await watchPanels(page).nth(1).getByRole("button", { name: "관심종목에 넣기" }).dispatchEvent("click");
   const dialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
@@ -311,26 +306,14 @@ test("둘째 창의 ＋ 검색으로 고른 종목은 둘째 창의 목록에만
   await expect(dialog.getByRole("option").filter({ hasText: "035420" })).toHaveAttribute("aria-disabled", "false");
   await input.press("Enter");
   await expect(page.locator(".ui-toast")).toContainText("나에 넣었습니다");
-  await pollSaved(() => savedLists(scenario)).toEqual([["A", ["005930"]], ["B", ["000660", "035420"]], ["C", []]]);
+  await pollSaved(() => savedGroups(scenario)).toEqual([["A", ["005930"]], ["B", ["000660", "035420"]]]);
   await dialog.getByRole("button", { name: "검색 닫기" }).click();
   await expect(watchRow(page, 1, "035420")).toHaveCount(1);
   await expect(watchRow(page, 0, "035420")).toHaveCount(0);
 });
 
-test("한 창이 보던 목록을 다른 창이 지우면 그 창은 앱 전체 마지막 목록을 보인다", async ({ page, scenario }) => {
-  seedWatch(scenario, [{ id: "watchlist", list: "A" }, { id: "watchlist-2", list: "B" }], "A");
-  await open(page);
-  await chooseWatchList(page, 0, "나");
-  await watchListButton(page, 0).dispatchEvent("click");
-  await page.getByRole("menu", { name: "관심종목 목록" }).getByRole("menuitem", { name: "목록 지우기" }).dispatchEvent("click");
-  await page.getByRole("button", { name: "목록 지우기", exact: true }).last().click();
-  await pollSaved(() => savedLists(scenario).map(([id]) => id)).toEqual(["A", "C"]);
-  await expect(watchListButton(page, 0)).toHaveAccessibleName("관심종목 목록: 가");
-  await expect(watchListButton(page, 1)).toHaveAccessibleName("관심종목 목록: 가");
-});
-
-test("두 창의 목록에 있는 종목이 모두 구독되고 각 창의 현재가가 실시간으로 바뀐다", async ({ page, scenario }) => {
-  seedWatch(scenario, [{ id: "watchlist", list: "A" }, { id: "watchlist-2", list: "B" }], "A");
+test("두 창이 나눠 보이는 종목이 모두 구독되고 각 창의 현재가가 실시간으로 바뀐다", async ({ page, scenario }) => {
+  seedWatch(scenario, [{ id: "watchlist", grid: ONLY_A }, { id: "watchlist-2", grid: ONLY_B }]);
   await open(page);
   const watched = () => scenario.live.messages.flatMap((m) => (m.type === "watch" ? [[...m.symbols].sort()] : [])).at(-1);
   await pollSaved(watched).toEqual(["000660", "005930"]);

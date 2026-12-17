@@ -12,7 +12,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
-import { useActiveWatchlist } from "../../stores/watchlist";
+import { useWatchlist } from "../../stores/watchlist";
 import { Popover } from "../../ui/Popover";
 import { PopItem, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
 import { highlight, normalizeQuery } from "../search/highlight";
@@ -80,7 +80,7 @@ export function InlineSymbolInput({
   const listboxId = `${ids}-list`;
   const optionId = (index: number) => `${ids}-opt-${index}`;
 
-  const watchlist = useActiveWatchlist();
+  const watchlist = useWatchlist();
   const recentCodes = useUiStore((s) => s.prefs.recentSymbols);
 
   const watch = useSymbolInfos(editing ? watchlist.symbols : []);

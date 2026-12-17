@@ -111,7 +111,7 @@ fn user_data_json_shape() {
     let WindowContent::Chart { feed, chart_settings, .. } = &layout.windows[0].content else { panic!("{:?}", layout.windows[0]) };
     assert_eq!(feed.0, domain::Feed::Stock(domain::StockCode::parse("005930").unwrap(), domain::Venue::Nxt));
     assert_eq!(*chart_settings, json!({"v": 1, "future": [1, 2]}));
-    assert_eq!(layout.windows[1].content, WindowContent::Watchlist { list: None, view: None });
+    assert_eq!(layout.windows[1].content, WindowContent::Watchlist { list: None, view: None, grid: None });
     assert_eq!(layout.revision, Revision(1_794_152_040_123), "Date.now() 크기의 ms도 정확히 받는다");
     let mut expected = body.clone();
     expected["sync"] = json!({"crosshair": true, "scroll": false, "crosshairScope": "all"});

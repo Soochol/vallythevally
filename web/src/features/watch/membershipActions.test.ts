@@ -3,17 +3,14 @@ import { useServerModeStore } from "../../api/serverMode";
 import { DEFAULT_WATCHLISTS, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { SEATS_PER_KEY, watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { putSymbolWithToast, startGroupWithSymbol } from "./groupActions";
 import {
   applyWatchPackToList,
   createWatchGroupWithSymbol,
-  duplicateWatchlistWithToast,
   removeSymbolFromWatchlist,
   toggleWatchGroup,
-  transferWatchSymbolWithToast,
 } from "./membershipActions";
 import { THEME_WATCH_PACKS } from "../../lib/watchPacks";
 
@@ -32,7 +29,6 @@ beforeEach(() => {
   useServerModeStore.setState({ kind: "local", marketClosedToday: null });
   useKeyPresenceStore.getState().setEngine("off");
   useSelectionStore.setState({ toast: null });
-  useUiStore.getState().setActiveWatchlist(FIRST_WATCHLIST_ID);
   useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
 });
 
@@ -112,25 +108,5 @@ test("키 사용자 한도에 걸리면 단건·묶음 추가가 중립 안내 �
   let namedId: string | null = null;
   startGroupWithSymbol(list, (id) => { namedId = id; }, "900004");
   expect(namedId).toBeNull();
-  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
-
-  const bulkCodes = Array.from({ length: SEATS_PER_KEY + 5 }, (_, i) => String(200000 + i));
-  useWatchlistStore.getState().create("full", "새 한도 목록");
-  useWatchlistStore.getState().addAll("full", bulkCodes);
-  const created = useWatchlistStore.getState().lists.find((l) => l.id === "full")!;
-  expect(created.symbols).toHaveLength(SEATS_PER_KEY);
-
-  expect(transferWatchSymbolWithToast(created.id, list, { code: bulkCodes[0]!, groupId: created.groups[0]!.id }, "테스트종목", "move")).toBe(false);
-  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
-
-  useWatchlistStore.getState().load([
-    {
-      id: FIRST_WATCHLIST_ID,
-      name: "초과목록",
-      symbols: bulkCodes,
-      groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: bulkCodes }],
-    },
-  ]);
-  expect(duplicateWatchlistWithToast(FIRST_WATCHLIST_ID, null)).toBe(false);
   expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
 });

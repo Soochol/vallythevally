@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use domain::{Feed, Symbol, Venue};
-use setup::{DocumentKind, JSON_LIMIT, MAX_CHART_WINDOWS, MAX_HEATMAP_THEME_ID_BYTES, MAX_HEATMAP_THEME_NAME_CHARS, MAX_HEATMAP_THEME_SYMBOLS, MAX_HEATMAP_THEMES, MAX_WATCHLIST_ID_BYTES, MAX_WATCHLIST_NAME_CHARS, MAX_WATCHLISTS, MAX_WATCH_GROUPS};
+use setup::{DocumentKind, JSON_LIMIT, MAX_CHART_WINDOWS, MAX_HEATMAP_THEME_ID_BYTES, MAX_HEATMAP_THEME_NAME_CHARS, MAX_HEATMAP_THEME_SYMBOLS, MAX_HEATMAP_THEMES, MAX_WATCHLIST_ID_BYTES, MAX_WATCHLIST_NAME_CHARS, MAX_WATCHLISTS, MAX_STORED_WATCH_GROUPS};
 
 use crate::api::{self, ApiErrorCode, HeatmapThemes, LayoutInput, Screen, Screens, Watchlist, Watchlists, WindowContent};
 use crate::drawing_api::{DrawingInput, PANEL_INDICATOR_ID_BYTES};
@@ -77,8 +77,8 @@ pub(crate) fn check_watchlists(all: &Watchlists) -> Result<(), Refusal> {
 
 fn check_watch_groups<'a>(list: &'a Watchlist, ids: &mut HashSet<&'a str>) -> Result<(), Refusal> {
     let list_name = &list.name;
-    if list.groups.len() > MAX_WATCH_GROUPS {
-        return Err(invalid(format!("관심종목 목록 {list_name}의 그룹은 {MAX_WATCH_GROUPS}개까지입니다: {}개", list.groups.len())));
+    if list.groups.len() > MAX_STORED_WATCH_GROUPS {
+        return Err(invalid(format!("관심종목 목록 {list_name}의 그룹은 {MAX_STORED_WATCH_GROUPS}개까지입니다: {}개", list.groups.len())));
     }
     let members: HashSet<&str> = list.symbols.iter().map(|c| c.0.as_str()).collect();
     let mut names = HashSet::new();
@@ -304,6 +304,38 @@ fn check_index_intraday(
     Ok(())
 }
 
+const MAX_WATCH_GRID_COLS: u8 = 12;
+const MAX_WATCH_GRID_ROWS: u8 = 4;
+const MAX_WATCH_GRID_CELLS: usize = 48;
+const MAX_WATCH_GRID_GROUPS: usize = MAX_STORED_WATCH_GROUPS;
+
+fn check_watch_grid(window_id: &str, grid: &api::WatchGrid) -> Result<(), Refusal> {
+    if !(1..=MAX_WATCH_GRID_COLS).contains(&grid.cols) {
+        return Err(invalid(format!("창 {window_id}의 관심종목 배열 열은 1~{MAX_WATCH_GRID_COLS}여야 합니다: {}", grid.cols)));
+    }
+    if !(1..=MAX_WATCH_GRID_ROWS).contains(&grid.rows) {
+        return Err(invalid(format!("창 {window_id}의 관심종목 배열 행은 1~{MAX_WATCH_GRID_ROWS}여야 합니다: {}", grid.rows)));
+    }
+    if grid.cells.len() > MAX_WATCH_GRID_CELLS {
+        return Err(invalid(format!("창 {window_id}의 관심종목 칸은 최대 {MAX_WATCH_GRID_CELLS}개입니다: {}개", grid.cells.len())));
+    }
+    let mut seen = HashSet::new();
+    for group in grid.cells.iter().flatten() {
+        if group.is_empty() || group.len() > MAX_WATCHLIST_ID_BYTES || !seen.insert(group.as_str()) {
+            return Err(invalid(format!("창 {window_id}의 칸에 놓은 그룹 id가 비었거나 길거나 겹칩니다: {group}")));
+        }
+    }
+    if seen.len() > MAX_WATCH_GRID_GROUPS {
+        return Err(invalid(format!("창 {window_id}의 칸에 놓은 그룹은 최대 {MAX_WATCH_GRID_GROUPS}개입니다: {}개", seen.len())));
+    }
+    let hidden = grid.hidden.as_deref().unwrap_or_default();
+    let mut seen_hidden = HashSet::new();
+    if hidden.len() > MAX_WATCH_GRID_GROUPS || hidden.iter().any(|group| group.is_empty() || group.len() > MAX_WATCHLIST_ID_BYTES || !seen_hidden.insert(group.as_str())) {
+        return Err(invalid(format!("창 {window_id}에서 숨긴 그룹 id가 비었거나 길거나 겹치거나 {MAX_WATCH_GRID_GROUPS}개를 넘습니다")));
+    }
+    Ok(())
+}
+
 const MAX_TAPE_MATRIX_SYMBOLS: usize = 12;
 
 const MAX_TAPE_MATRIX_COLS: u8 = 10;
@@ -363,7 +395,10 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         | WindowContent::Brokers { symbol, .. }
         | WindowContent::Order { symbol, .. }
         | WindowContent::PreMarket { symbol } => check_pinned_symbol(id, symbol),
-        WindowContent::Watchlist { list, .. } => check_id_len(id, "관심종목 목록 id", list.as_deref(), MAX_WATCHLIST_ID_BYTES),
+        WindowContent::Watchlist { list, grid, .. } => {
+            check_id_len(id, "관심종목 목록 id", list.as_deref(), MAX_WATCHLIST_ID_BYTES)?;
+            grid.as_ref().map_or(Ok(()), |grid| check_watch_grid(id, grid))
+        }
         WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
         WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
         WindowContent::IndexIntraday { series, view } => check_index_intraday(id, series, view),
@@ -525,12 +560,12 @@ mod tests {
                 api::WatchColumnCount::Auto,
             ] {
                 let view = api::WatchView { arrange, columns };
-                assert!(check_layout("L1", &make_layout(WindowContent::Watchlist { list: None, view: Some(view) })).is_ok());
+                assert!(check_layout("L1", &make_layout(WindowContent::Watchlist { list: None, view: Some(view), grid: None })).is_ok());
             }
         }
 
         let default_win: api::LayoutWindow = serde_json::from_str(r#"{"id":"w1","link":null,"kind":"watchlist","view":{"arrange":"flow","columns":1}}"#).unwrap();
-        assert_eq!(default_win.content, WindowContent::Watchlist { list: None, view: None });
+        assert_eq!(default_win.content, WindowContent::Watchlist { list: None, view: None, grid: None });
         assert_eq!(serde_json::to_value(&default_win).unwrap(), serde_json::json!({"id": "w1", "link": null, "kind": "watchlist"}));
 
         let non_default: api::LayoutWindow = serde_json::from_value(serde_json::json!({
@@ -542,6 +577,7 @@ mod tests {
             WindowContent::Watchlist {
                 list: None,
                 view: Some(api::WatchView { arrange: api::WatchArrange::Board, columns: api::WatchColumnCount::Auto }),
+                grid: None,
             }
         );
         assert_eq!(
@@ -552,7 +588,7 @@ mod tests {
         let explicit_default = api::LayoutWindow {
             id: api::WindowId::try_from("w1".to_string()).unwrap(),
             link: None,
-            content: WindowContent::Watchlist { list: None, view: Some(api::WatchView::DEFAULT) },
+            content: WindowContent::Watchlist { list: None, view: Some(api::WatchView::DEFAULT), grid: None },
         };
         assert_eq!(serde_json::to_value(&explicit_default).unwrap(), serde_json::json!({"id": "w1", "link": null, "kind": "watchlist"}));
 
@@ -863,6 +899,36 @@ mod tests {
 
     fn tape_cell(symbol: &str, venue: Option<api::Venue>) -> Option<api::TapeMatrixCell> {
         Some(api::TapeMatrixCell { symbol: api::SymbolCode(symbol.into()), venue })
+    }
+
+    fn watch_grid_layout_with(cols: u8, rows: u8, cells: Vec<Vec<String>>) -> api::LayoutInput {
+        serde_json::from_value(serde_json::json!({
+            "id": "L1", "name": "칸", "sync": {}, "placement": {}, "revision": 1,
+            "windows": [
+                {"id": "c1", "link": null, "kind": "chart", "symbol": "005930", "venue": "krx", "period": "D", "chartSettings": {}},
+                {"id": "w1", "link": null, "kind": "watchlist", "grid": {"cols": cols, "rows": rows, "cells": cells}},
+            ],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn watchlist_grid_accepts_its_limits_and_refuses_bad_sizes_and_group_ids() {
+        let group = |id: &str| vec![id.to_owned()];
+        assert!(check_layout("L1", &watch_grid_layout_with(12, 4, (0..48).map(|at| group(&format!("g{at}"))).collect())).is_ok());
+        assert!(check_layout("L1", &watch_grid_layout_with(1, 1, vec![group("a"), vec![], group("b")])).is_ok());
+        for (cols, rows, cells) in [
+            (0, 1, vec![group("a")]),
+            (13, 1, vec![]),
+            (2, 0, vec![]),
+            (2, 5, vec![]),
+            (12, 4, (0..49).map(|at| group(&format!("g{at}"))).collect()),
+            (2, 1, vec![group("")]),
+            (2, 1, vec![group(&"x".repeat(MAX_WATCHLIST_ID_BYTES + 1))]),
+            (2, 1, vec![group("a"), group("a")]),
+        ] {
+            assert!(check_layout("L1", &watch_grid_layout_with(cols, rows, cells.clone())).is_err(), "{cols} x {rows} {cells:?}");
+        }
     }
 
     fn tape_grid_settings(cols: u8, rows: u8, cells: Vec<Option<api::TapeMatrixCell>>) -> api::TapeMatrixSettings {

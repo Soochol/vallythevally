@@ -85,7 +85,7 @@ function trackMaxHubStockSymbols(hub: FakeFeedHub): { max: () => number } {
 }
 
 const watchPanel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
-const watchScroller = (page: Page) => watchPanel(page).locator('[data-watch-drop-area] > div[tabindex="-1"]');
+const watchScroller = (page: Page) => watchPanel(page).locator("[data-watch-scroller]");
 
 async function scrollWatchToBottom(page: Page): Promise<void> {
   await watchScroller(page).evaluate((element) => {
@@ -98,7 +98,7 @@ function seedSingleColumnWatchLayout(scenario: Scenario, watchCodes: readonly st
   const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: CHART_SETTINGS },
-    { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "flow", columns: 1 } },
+    { id: "watchlist", link: null, kind: "watchlist" },
   ];
   scenario.documents.saveLayout({
     ...saved,
@@ -128,6 +128,8 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   const heatmapCodes = makeCodes(400_001, 120);
   registerSyntheticSymbols(scenario, [...watchCodes, ...screenerCodes, ...heatmapCodes]);
 
+  const watchGroups = Array.from({ length: 4 }, (_, index) => ({ id: `quota-${index}`, name: `할당 ${index + 1}`, symbols: watchCodes.slice(index * 30, (index + 1) * 30) }));
+
   const heatmapTable: HeatmapTable = Object.fromEntries(
     [CODE, ...watchCodes, ...screenerCodes, ...heatmapCodes].map((code, index) => [code, { rate: (index % 7) - 3, traded: 100_000 - index * 100 }]),
   );
@@ -139,7 +141,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: CHART_SETTINGS },
-    { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "flow", columns: 4 } },
+    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 4, rows: 1, cells: watchGroups.map((group) => [group.id]) } },
     { id: "screener", link: null, kind: "screener", screen: SEEDED_SCREEN.id },
   ];
   scenario.documents.saveLayout({
@@ -161,7 +163,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   });
   scenario.documents.saveWatchlists({
     revision: 100,
-    lists: [{ id: "L", name: "기본", symbols: watchCodes }],
+    lists: [{ id: "L", name: "기본", symbols: watchCodes, groups: watchGroups }],
   });
   scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
   screenerScenario(scenario, {
@@ -174,7 +176,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   await page.setViewportSize({ width: 1760, height: 1480 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(watchPanel(page).locator("[data-watch-drop-area]")).toHaveAttribute("data-watch-columns", "4");
+  await expect(watchPanel(page).locator("[data-watch-cell]")).toHaveCount(4);
 
   await rerunScreener(page);
   await expect(screenerRows(page).first()).toBeVisible();

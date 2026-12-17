@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { parseDrawingBody, UNSAVED_PREFIX } from "../src/chart/drawings/outbox";
 import { parseJournalRecord, STAGING_PREFIX } from "../src/chart/drawings/journal";
-import { test, expect, cell, chartOf, type Scenario, pollSaved } from "./harness";
+import { test, expect, cell, chartOf, shellAlert, type Scenario, pollSaved } from "./harness";
 import { settledMirror } from "./drawing-probe";
 
 async function selectLine(page: Page) {
@@ -54,7 +54,7 @@ test("startup legacy read failure then late ACK retains revision maximum for bac
     };
   }, original);
   await open(page);
-  await expect(page.getByRole("button", { name: "다시 시도", exact: true }).first()).toBeVisible();
+  await expect(shellAlert(page)).toContainText("저장 실패");
   expect(await page.evaluate(id => JSON.parse(localStorage.getItem(`vv.unsaved.drawing.${id}`) ?? "null"), original.id)).toMatchObject({ v: 1, lastRevision: 0, want: { kind: "put", body: { revision: 0 } } });
   await selectLine(page);
   let releaseDelete = () => {};

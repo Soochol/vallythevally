@@ -163,7 +163,7 @@ describe("importWatchlistGroups", () => {
     const { themes, report } = importWatchlistGroups([theme("a", "반도체", ["1"])], list([{ name: "반도체", symbols: ["005930"] }, { name: "지주", symbols: [] }]), ids());
     expect(themes).toEqual([theme("a", "반도체", ["1"]), theme("new-1", "지주")]);
     expect(report.sameName).toEqual(["반도체"]);
-    expect(importNotices("히트맵", 2, report)).toEqual(["‘히트맵’ 목록에서 테마 1개를 가져왔습니다.", "이름이 같은 테마가 이미 있어 건너뜀: 반도체"]);
+    expect(importNotices(report)).toEqual(["관심종목에서 테마 1개를 가져왔습니다.", "이름이 같은 테마가 이미 있어 건너뜀: 반도체"]);
   });
   it("같은 목록에서 이름이 겹치는 두 그룹은 앞의 것만 가져온다", () => {
     const { themes, report } = importWatchlistGroups([], list([{ name: "반도체", symbols: ["1"] }, { name: "반도체", symbols: ["2"] }]), ids());
@@ -174,13 +174,13 @@ describe("importWatchlistGroups", () => {
     const { themes, report } = importWatchlistGroups([], list([{ name: "많음", symbols: codes(75) }]), ids());
     expect(themes[0]!.symbols).toEqual(codes(60));
     expect(report.truncated).toEqual([{ name: "많음", kept: 60, total: 75 }]);
-    expect(importNotices("히트맵", 1, report)).toContain("‘많음’ 그룹은 종목이 75개라 앞의 60개만 넣었습니다.");
+    expect(importNotices(report)).toContain("‘많음’ 그룹은 종목이 75개라 앞의 60개만 넣었습니다.");
   });
   it("지수는 빼고 알리며 지수를 뺀 뒤의 앞 60개를 넣는다", () => {
     const { themes, report } = importWatchlistGroups([], list([{ name: "섞임", symbols: ["IDX:001", ...codes(61), "IDX:101"] }]), ids());
     expect(themes[0]!.symbols).toEqual(codes(60));
     expect(report.indexDropped).toEqual([{ name: "섞임", count: 2 }]);
-    expect(importNotices("히트맵", 1, report)).toContain("‘섞임’ 그룹의 지수 2개는 뺐습니다.");
+    expect(importNotices(report)).toContain("‘섞임’ 그룹의 지수 2개는 뺐습니다.");
   });
   it("그룹 안 중복 종목은 하나로 합친다", () => {
     const { themes } = importWatchlistGroups([], list([{ name: "겹침", symbols: ["1", "2", "1"] }]), ids());
@@ -196,11 +196,6 @@ describe("importWatchlistGroups", () => {
     const { themes, report } = importWatchlistGroups(existing, list([{ name: "하나", symbols: [] }, { name: "둘", symbols: [] }]), ids());
     expect(themes).toHaveLength(MAX_THEMES);
     expect(report.overThemeLimit).toEqual(["둘"]);
-  });
-  it("그룹이 없는 목록은 가져올 테마가 없다고 알린다", () => {
-    const { themes, report } = importWatchlistGroups([theme("a", "기존")], list([]), ids());
-    expect(themes).toEqual([theme("a", "기존")]);
-    expect(importNotices("빈 목록", 0, report)).toEqual(["‘빈 목록’ 목록에는 그룹이 없어 가져올 테마가 없습니다."]);
   });
   it("관심종목 목록을 바꾸지 않는다", () => {
     const source = list([{ name: "반도체", symbols: ["005930", "IDX:001"] }]);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { type DropRefusal, groupNameProblem, MAX_WATCHLIST_NAME } from "../../lib/watchlist";
+import type { WatchPlacement } from "../../layout/windows/watchGrid";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ArrowIcon, ChevronIcon, CloseIcon, MoreIcon, PlusIcon } from "../../ui/icons";
@@ -10,10 +11,9 @@ import { DeleteGroupDialog } from "./DeleteGroupDialog";
 import { type GroupNaming, setCollapsed } from "./groupActions";
 
 const GROUP_HEAD = "sticky top-0 z-[var(--z-sticky)] flex h-[var(--row-h)] items-center gap-[var(--win-gap)] border-t border-[var(--line-subtle)] pl-1 pr-1 text-row-sub font-[600] text-text-2 phone:h-11 phone:pl-3";
-const FLOW_GROUP_HEAD = "flex h-[var(--row-pair-h)] flex-none items-center gap-[var(--win-gap)] border-t border-[var(--line-subtle)] pl-1 pr-1 text-row-sub font-[600] text-text-2";
 type HeadDropState = "idle" | "accept" | "refuse";
 const HEAD_FILL: Record<HeadDropState, string> = {
-  idle: "bg-surface",
+  idle: "watch-group-head-fill",
   accept: "bg-accent-soft shadow-[inset_0_0_0_1px_var(--accent)]",
   refuse: "bg-[color-mix(in_srgb,var(--danger)_15%,transparent)] shadow-[inset_0_0_0_1px_var(--danger)]",
 };
@@ -46,13 +46,34 @@ function DropNote({ note }: { note: HeadDropNote | null }) {
   return <span className={`flex-none text-xs font-[600] ${DROP_NOTE_TONE[note.tone]}`}>{note.text}</span>;
 }
 
-export function GroupHead({ list, group, collapsed, naming, onNaming, drop, panelId, flow = false }: { list: Watchlist; group: WatchGroup; collapsed: boolean; naming: boolean; onNaming: GroupNaming["onNaming"]; drop: HeadDrop; panelId: string; flow?: boolean }) {
-  const baseClass = flow ? FLOW_GROUP_HEAD : GROUP_HEAD;
-  if (naming) return <div className={`${baseClass} ${HEAD_FILL.idle}`}><GroupNameInput list={list} group={group} onDone={() => onNaming(null)} /></div>;
+export interface GroupPlace {
+  readonly cols: number;
+  readonly cells: WatchPlacement;
+  readonly cell: number;
+  moveTo(cell: number): void;
+  shift(step: -1 | 1): void;
+  readonly hide: (() => void) | null;
+}
+
+interface GroupHeadProps {
+  list: Watchlist;
+  group: WatchGroup;
+  collapsed: boolean;
+  naming: boolean;
+  onNaming: GroupNaming["onNaming"];
+  drop: HeadDrop;
+  dragProps: Pick<React.HTMLAttributes<HTMLDivElement>, "draggable" | "onDragStart" | "onDragEnd">;
+  place: GroupPlace;
+  panelId: string;
+}
+
+export function GroupHead({ list, group, collapsed, naming, onNaming, drop, dragProps, place, panelId }: GroupHeadProps) {
+  if (naming) return <div className={`${GROUP_HEAD} ${HEAD_FILL.idle}`}><GroupNameInput list={list} group={group} onDone={() => onNaming(null)} /></div>;
   return (
-    <div data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`group/head ${baseClass} ${HEAD_FILL[drop.state]}`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
+    <div {...dragProps} data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`group/head ${GROUP_HEAD} ${HEAD_FILL[drop.state]}`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
       <button
         type="button"
+        data-group-toggle=""
         className="flex h-full min-w-0 flex-1 items-center gap-1 text-left"
         aria-label={`${group.name} ${group.symbols.length}종목`}
         aria-expanded={!collapsed}
@@ -74,12 +95,35 @@ export function GroupHead({ list, group, collapsed, naming, onNaming, drop, pane
       >
         <PlusIcon size={14} />
       </button>
-      <GroupMenu list={list} group={group} onRename={() => onNaming(group.id)} />
+      <GroupMenu list={list} group={group} place={place} onRename={() => onNaming(group.id)} />
     </div>
   );
 }
 
-function GroupMenu({ list, group, onRename }: { list: Watchlist; group: WatchGroup; onRename(): void }) {
+function CellMap({ place, onPick }: { place: GroupPlace; onPick(cell: number): void }) {
+  return (
+    <div role="group" aria-label="칸으로 옮기기" className="watch-cell-map">
+      <div className="ui-menu-heading">칸으로 옮기기</div>
+      <div className="watch-cell-map-grid" style={{ "--watch-cols": place.cols } as React.CSSProperties}>
+        {place.cells.map((groups, cell) => (
+          <button
+            key={cell}
+            type="button"
+            aria-label={`칸 ${cell + 1}`}
+            aria-current={cell === place.cell || undefined}
+            data-filled={groups.length > 0 ? "" : undefined}
+            disabled={cell === place.cell}
+            onClick={() => onPick(cell)}
+          >
+            {cell + 1}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GroupMenu({ list, group, place, onRename }: { list: Watchlist; group: WatchGroup; place: GroupPlace; onRename(): void }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -88,20 +132,21 @@ function GroupMenu({ list, group, onRename }: { list: Watchlist; group: WatchGro
     setOpen(false);
     if (restoreFocus) button.current?.focus();
   }, []);
-  const index = list.groups.findIndex((g) => g.id === group.id);
-  const store = useWatchlistStore.getState();
+  const stacked = place.cells[place.cell] ?? [];
+  const index = stacked.indexOf(group.id);
   const onlyGroup = list.groups.length <= 1;
   const items: MenuItem[] = [
     { kind: "action", label: "이름 바꾸기", onSelect: onRename },
-    { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index <= 0, onSelect: () => store.moveGroupBy(list.id, group.id, -1) },
-    { kind: "action", label: "아래로 옮기기", icon: <ArrowIcon dir="down" />, disabled: index === list.groups.length - 1, onSelect: () => store.moveGroupBy(list.id, group.id, 1) },
+    { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index <= 0, onSelect: () => place.shift(-1) },
+    { kind: "action", label: "아래로 옮기기", icon: <ArrowIcon dir="down" />, disabled: index === stacked.length - 1, onSelect: () => place.shift(1) },
+    { kind: "action", label: "이 창에서 숨기기", disabled: place.hide === null, onSelect: () => place.hide?.() },
     { kind: "separator" },
     {
       kind: "action",
       label: "그룹 지우기…",
       danger: true,
       disabled: onlyGroup,
-      hint: onlyGroup ? "목록에는 그룹이 하나 이상 필요합니다" : undefined,
+      hint: onlyGroup ? "그룹이 하나 이상 필요합니다" : undefined,
       onSelect: () => setDeleting(true),
     },
   ];
@@ -119,7 +164,7 @@ function GroupMenu({ list, group, onRename }: { list: Watchlist; group: WatchGro
       >
         <MoreIcon />
       </button>
-      {open && <Menu label={`${group.name} 그룹 메뉴`} items={items} onClose={close} root={root} className="fixed overflow-auto" />}
+      {open && <Menu label={`${group.name} 그룹 메뉴`} items={items} onClose={close} root={root} className="fixed overflow-auto" header={place.cells.length > 1 ? <CellMap place={place} onPick={(cell) => { setOpen(false); place.moveTo(cell); }} /> : undefined} />}
       {deleting && <DeleteGroupDialog list={list} group={group} onClose={() => setDeleting(false)} />}
     </div>
   );

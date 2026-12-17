@@ -287,7 +287,7 @@ describe("emptyAreaMenu past-view item", () => {
   test("관심종목에 넣기는 그룹 수와 담김 여부에 상관없이 keepOpen 피커 콜백을 연다", () => {
     const findWatchItem = (items: readonly MenuItem[]) =>
       items.find((item): item is Extract<MenuItem, { kind: "action" }> => item.kind === "action" && item.label === "관심종목에 넣기");
-    useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, activeWatchlistId: "L" } }));
+    useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs } }));
     const openPicker = vi.fn();
     const watchItem = () => findWatchItem(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 }, null, openPicker));
 
@@ -309,7 +309,7 @@ describe("emptyAreaMenu past-view item", () => {
     const containedItem = watchItem();
     expect(containedItem?.disabled).toBeUndefined();
     expect(containedItem?.keepOpen).toBe(true);
-    expect(containedItem?.hint).toBe(symbolMembershipHint(useWatchlistStore.getState().lists, "L", "005930"));
+    expect(containedItem?.hint).toBe(symbolMembershipHint(useWatchlistStore.getState().lists[0]!, "005930"));
     containedItem?.onSelect();
     expect(openPicker).toHaveBeenCalledTimes(2);
 

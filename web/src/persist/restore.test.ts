@@ -9,12 +9,11 @@ import { toWireWindow } from "./layoutWire";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
 import { assertGrouped, MAX_WATCH_GROUPS } from "../lib/watchlist";
-import { readDraftWindows, restore, type RestoreSources } from "./restore";
+import { readDraftWindows, restore, restoreLayout, type RestoreSources } from "./restore";
 import type { Unsaved } from "./saver";
 
 const SERVER_LISTS = [
   { id: "W1", name: "기본", symbols: ["005930", "IDX:001"], groups: [{ id: "G1", name: "기본", symbols: ["005930", "IDX:001"] }] },
-  { id: "W2", name: "반도체", symbols: ["000660"], groups: [{ id: "G2", name: "기본", symbols: ["000660"] }] },
 ];
 const LOCAL_LISTS = [{ id: "W1", name: "기본", symbols: ["000660"], groups: [{ id: "G1", name: "기본", symbols: ["000660"] }] }];
 
@@ -175,7 +174,7 @@ test("창별 상태 셋은 서버 레이아웃과 미저장 본문에서 읽고 
   const stored: Layout = { ...layout("L1", cell({})), windows: [cell({}), { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } }, { id: "screener", link: null, kind: "screener" }, { id: "book", link: "a", kind: "book", symbol: "000660" }, { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" }, { id: "trades", link: null, kind: "trades" }] };
   const server = await restore(sources({ layouts: [stored] }));
   expect(server.layout.windows.slice(1)).toEqual([
-    { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
+    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 4, rows: 1, cells: [] } },
     { id: "screener", link: null, kind: "screener" },
     { id: "book", link: "a", kind: "book", symbol: "000660" },
     { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" },
@@ -202,6 +201,9 @@ test.each([
   ["모르는 관심종목 배치", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "grid", columns: 2 } }],
   ["범위 밖 관심종목 열 수", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "flow", columns: 5 } }],
   ["문자열 숫자인 관심종목 열 수", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "flow", columns: "2" } }],
+  ["범위 밖 관심종목 배열", { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 13, rows: 1, cells: [] } }],
+  ["행이 빠진 관심종목 배열", { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, cells: [] } }],
+  ["문자열이 아닌 그룹이 든 관심종목 배열", { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, cells: [[7]] } }],
   ["순위 설정이 없는 순위 창", { id: "ranking", link: null, kind: "ranking" }],
   ["모르는 순위 종류", { id: "ranking", link: null, kind: "ranking", ranking: { kind: "nope" } }],
   ["객체가 아닌 순위 설정", { id: "ranking", link: null, kind: "ranking", ranking: "tradeAmount" }],
@@ -417,7 +419,7 @@ test("UiState에 crosshairSync가 없으면 활성 레이아웃이 기본값이�
   expect(r.uiDirty).toBe(true);
 });
 
-test("관심종목 창의 비기본 view는 toWireWindow 왕복에서 유지되고 기본 view는 생략된다", async () => {
+test("관심종목 창의 옛 열 수는 같은 열의 배열로 옮기고, 자동과 1열은 기본 배열이 된다", async () => {
   const stored: Layout = {
     ...layout("L1", cell({})),
     windows: [
@@ -425,19 +427,16 @@ test("관심종목 창의 비기본 view는 toWireWindow 왕복에서 유지되�
       { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
       { id: "watchlist-2", link: null, kind: "watchlist", view: { arrange: "flow", columns: "auto" } },
       { id: "watchlist-3", link: null, kind: "watchlist", view: { arrange: "flow", columns: 1 } },
-      { id: "watchlist-4", link: null, kind: "watchlist" },
+      { id: "watchlist-4", link: null, kind: "watchlist", view: { arrange: "flow", columns: 2 }, grid: { cols: 2, rows: 2, cells: [["g1"], [], ["g2"]] } },
     ],
   };
   const r = await restore(sources({ layouts: [stored] }));
-  const wires = r.layout.windows.slice(1).map(toWireWindow);
-  expect(wires).toEqual([
-    { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
-    { id: "watchlist-2", link: null, kind: "watchlist", view: { arrange: "flow", columns: "auto" } },
+  expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([
+    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 4, rows: 1, cells: [] } },
+    { id: "watchlist-2", link: null, kind: "watchlist" },
     { id: "watchlist-3", link: null, kind: "watchlist" },
-    { id: "watchlist-4", link: null, kind: "watchlist" },
+    { id: "watchlist-4", link: null, kind: "watchlist", grid: { cols: 2, rows: 2, cells: [["g1"], [], ["g2"]] } },
   ]);
-  expect("view" in wires[2]!).toBe(false);
-  expect("view" in wires[3]!).toBe(false);
 });
 
 test("저장된 레이아웃도 화면 상태 문서도 없을 때 공개 모드에서만 coach를 pending으로 적는다", async () => {
@@ -479,7 +478,6 @@ test("서버 관심종목에 그룹 없음 종목이 있으면 restore가 정규
     watchlists: async () => ({
       lists: [
         { id: "W1", name: "기본", symbols: ["005930", "000660"], groups: [] },
-        { id: "W2", name: "혼합", symbols: ["005930", "035420"], groups: [{ id: "g1", name: "반도체", symbols: ["005930"] }] },
       ],
       revision: 30,
     }),
@@ -487,10 +485,6 @@ test("서버 관심종목에 그룹 없음 종목이 있으면 restore가 정규
   expect(legacy.watchlistDirty).toBe(true);
   expect(legacy.watchlistNotices).toEqual([]);
   expect(legacy.watchlists[0]!.groups).toMatchObject([{ name: "기본", symbols: ["005930", "000660"] }]);
-  expect(legacy.watchlists[1]!.groups).toMatchObject([
-    { id: "g1", name: "반도체", symbols: ["005930"] },
-    { name: "기타", symbols: ["035420"] },
-  ]);
   legacy.watchlists.forEach(assertGrouped);
 
   const clean = await restore(base);
@@ -699,4 +693,29 @@ test("레이아웃이 없는 첫 실행은 사용자 기본값이 있으면 그�
   const base = sources({ layouts: [] });
   const r = await restore({ ...base, uiState: async () => ({ revision: 1, chartPeriodTemplates: { D: daily } }) });
   expect(chartWindows(r.layout)[0]!.chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: false });
+});
+
+test("여러 목록은 하나로 합치고, 목록을 정해 둔 창은 그 목록의 그룹만 보인다. 나중에 여는 레이아웃도 같다", async () => {
+  const group = (id: string, ...symbols: string[]) => ({ id, name: id, symbols });
+  const lists = [
+    { id: "W1", name: "기본", symbols: ["005930"], groups: [group("g1", "005930")] },
+    { id: "W2", name: "단타", symbols: ["000660", "035420"], groups: [group("g2", "000660"), group("g3", "035420")] },
+  ];
+  const windows: LayoutWindow[] = [cell({}), { id: "watchlist", link: null, kind: "watchlist", list: "W2" }, { id: "watchlist-2", link: null, kind: "watchlist" }];
+  const stored: Layout = { ...layout("L1", cell({})), windows };
+  const first = await restore({ ...sources({ layouts: [stored] }), watchlists: async () => ({ lists, revision: 30 }) });
+  expect(first.watchlists).toHaveLength(1);
+  expect(first.watchlists[0]!.symbols).toEqual(["005930", "000660", "035420"]);
+  expect([first.watchlistDirty, first.layoutDirty, first.uiDirty, first.mergedListCount]).toEqual([true, true, true, 2]);
+  expect(first.layout.windows.slice(1)).toEqual([
+    { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 1, rows: 1, cells: [], hidden: ["g1"] } },
+    { id: "watchlist-2", link: null, kind: "watchlist" },
+  ]);
+
+  const later = await restoreLayout({ ...stored, id: "L2" }, { unsaved: () => null }, {
+    groupIds: first.watchlists[0]!.groups.map((g) => g.id),
+    merged: first.ui.prefs.mergedWatchLists,
+  });
+  expect(later.dirty).toBe(true);
+  expect(later.layout.windows[1]).toEqual({ id: "watchlist", link: null, kind: "watchlist", grid: { cols: 1, rows: 1, cells: [], hidden: ["g1"] } });
 });

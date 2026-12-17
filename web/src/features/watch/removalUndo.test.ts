@@ -28,7 +28,6 @@ beforeEach(async () => {
   vi.stubGlobal("window", new EventTarget());
   server = { revision: 100, lists: [
     { id: "L", name: "기본", symbols: ["A", "X", "B"], groups: [{ id: "gL", name: "기본", symbols: ["A", "X", "B"] }] },
-    { id: "other", name: "다른 목록", symbols: [], groups: [{ id: "gOther", name: "기본", symbols: [] }] },
   ] };
   reads = []; writes = []; onRead = null; onWrite = null; putFailure = false;
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (_url, init) => {
@@ -73,21 +72,17 @@ async function prepare() {
   return undo;
 }
 
-test("늦은 GET의 revision+1이 거절되면 최신 목록에서 다시 삽입하고 복제 목록을 유지한다", async () => {
+test("늦은 GET의 revision+1이 거절되면 최신 목록에서 다시 삽입하고 그 revision부터 이어 저장한다", async () => {
   const undo = await prepare();
   onRead = () => {
     onRead = null;
-    server = {
-      revision: server.revision + 10,
-      lists: [...server.lists, { id: "copy", name: "복제", symbols: ["A", "B"], groups: [{ id: "gCopy", name: "기본", symbols: ["A", "B"] }] }],
-    };
+    server = { ...server, revision: server.revision + 10 };
   };
   undo.run();
   await vi.waitFor(() => expect(server.lists[0]!.symbols).toEqual(["A", "X", "B"]));
   await vi.waitFor(() => expect(usePersistStore.getState().saves.watchlist.kind).toBe("saved"));
   expect(writes.map((w) => w.revision)).toEqual(reads.map((r) => r + 1));
   expect(writes).toHaveLength(2);
-  expect(server.lists[2]).toEqual({ id: "copy", name: "복제", symbols: ["A", "B"], groups: [{ id: "gCopy", name: "기본", symbols: ["A", "B"] }] });
   expect(useWatchlistStore.getState().revision).toBe(server.revision);
   expect(useWatchlistStore.getState().lists).toEqual(server.lists);
   const accepted = server.revision;
@@ -95,12 +90,11 @@ test("늦은 GET의 revision+1이 거절되면 최신 목록에서 다시 삽입
   await vi.advanceTimersByTimeAsync(0);
   expect(server.revision).toBeGreaterThan(accepted);
   expect(server.lists[0]!.groups[0]!.symbols).toEqual(["A", "B", "X"]);
-  expect(server.lists[2]!.id).toBe("copy");
 });
 
-test("충돌 뒤 L이 삭제되면 다시 쓰지 않고 알림을 남긴다", async () => {
+test("충돌 뒤 L이 다른 목록으로 바뀌면 다시 쓰지 않고 알림을 남긴다", async () => {
   const undo = await prepare();
-  onRead = () => { onRead = null; server = { revision: server.revision + 1, lists: server.lists.slice(1) }; };
+  onRead = () => { onRead = null; server = { revision: server.revision + 1, lists: [{ id: "other", name: "다른 목록", symbols: [], groups: [{ id: "gOther", name: "기본", symbols: [] }] }] }; };
   undo.run();
   await vi.waitFor(() => expect(useSelectionStore.getState().toast?.text).toBe("다른 곳에서 바뀌어 되돌리지 못했습니다"));
   expect(writes).toHaveLength(1);
@@ -132,7 +126,7 @@ test("조건부 PUT 500은 현재 목록과 서버 자료를 그대로 둔다", 
 
 test("다른 곳에서 X가 다시 들어왔으면 충돌 재조회 뒤 덧붙이지 않는다", async () => {
   const undo = await prepare();
-  onRead = () => { onRead = null; server = { revision: server.revision + 1, lists: [{ ...server.lists[0]!, symbols: ["A", "X", "B"] }, server.lists[1]!] }; };
+  onRead = () => { onRead = null; server = { revision: server.revision + 1, lists: [{ ...server.lists[0]!, symbols: ["A", "X", "B"] }] }; };
   undo.run();
   await vi.waitFor(() => expect(useSelectionStore.getState().toast?.text).toBe("다른 곳에서 바뀌어 되돌리지 못했습니다"));
   expect(writes).toHaveLength(1);
@@ -179,7 +173,7 @@ test("그룹 안 종목을 되돌리면 서버에도 원래 그룹의 원래 자
       { id: "H", name: "기타", symbols: ["A"] },
     ],
   };
-  server = { revision: 101, lists: [grouped, server.lists[1]!] };
+  server = { revision: 101, lists: [grouped] };
   useWatchlistStore.getState().load(structuredClone(server.lists), server.revision);
   autosave.stop();
   autosave = startAutosave({
@@ -193,10 +187,9 @@ test("그룹 안 종목을 되돌리면 서버에도 원래 그룹의 원래 자
   expect(server.lists[0]).toMatchObject({ symbols: ["A", "B"], groups: [{ id: "G", symbols: ["B"] }, { id: "H", symbols: ["A"] }] });
   onRead = () => {
     onRead = null;
-    server = { revision: server.revision + 1, lists: [...server.lists, { id: "copy", name: "복제", symbols: [], groups: [{ id: "gCopy", name: "기본", symbols: [] }] }] };
+    server = { ...server, revision: server.revision + 1 };
   };
   undo.run();
   await vi.waitFor(() => expect(server.lists[0]).toEqual(grouped));
-  expect(server.lists[2]!.id).toBe("copy");
   expect(useWatchlistStore.getState().lists).toEqual(server.lists);
 });

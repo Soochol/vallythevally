@@ -2,11 +2,11 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { WatchGroup } from "../api/generated/WatchGroup";
 import type { Watchlist } from "../api/generated/Watchlist";
 
-export const MAX_WATCHLISTS = 20;
 export const MAX_WATCHLIST_NAME = 20;
 export const MAX_WATCH_GROUPS = 100;
 export const FIRST_WATCHLIST_ID = "01900000-0000-7000-8000-000000000002";
 export const FIRST_WATCH_GROUP_ID = "01900000-0000-7000-8000-000000000003";
+export const WATCHLIST_TITLE = "관심종목";
 export const DEFAULT_WATCH_GROUP_NAME = "기본";
 export const LOOSE_WATCH_GROUP_NAME = "기타";
 export const DEFAULT_WATCHLISTS: readonly Watchlist[] = [
@@ -17,15 +17,6 @@ export const DEFAULT_WATCHLISTS: readonly Watchlist[] = [
     groups: [{ id: FIRST_WATCH_GROUP_ID, name: DEFAULT_WATCH_GROUP_NAME, symbols: [] }],
   },
 ];
-
-export function createWatchlist(id: string, name: string, groupId: string = crypto.randomUUID()): Watchlist {
-  return {
-    id,
-    name,
-    symbols: [],
-    groups: [{ id: groupId, name: DEFAULT_WATCH_GROUP_NAME, symbols: [] }],
-  };
-}
 
 export const WATCH_COLUMNS = ["price", "change", "changeRate", "tradedValue", "volume", "program", "whale"] as const;
 export type WatchColumn = (typeof WATCH_COLUMNS)[number];
@@ -166,8 +157,35 @@ export interface WatchlistNormalizationNotice {
   readonly count: number;
 }
 
+const WATCHLIST_GROUP_SEPARATOR = " · ";
+
+function prefixedGroupName(listName: string, groupName: string): string {
+  const room = MAX_WATCHLIST_NAME - [...WATCHLIST_GROUP_SEPARATOR, ...groupName].length;
+  const prefix = [...listName].slice(0, Math.max(0, room)).join("").trim();
+  return prefix === "" ? groupName : `${prefix}${WATCHLIST_GROUP_SEPARATOR}${groupName}`;
+}
+
+export type MergedWatchlists = Readonly<Record<string, readonly string[]>>;
+
+export function mergeWatchlists(lists: readonly Watchlist[]): { readonly list: Watchlist; readonly merged: MergedWatchlists } {
+  const entries = lists.flatMap((list) =>
+    list.groups.map((group) => ({ list, group, plain: list.groups.length === 1 ? list.name : group.name })));
+  const uses = new Map<string, number>();
+  for (const { plain } of entries) uses.set(plain, (uses.get(plain) ?? 0) + 1);
+  const groups: WatchGroup[] = [];
+  for (const { list, group, plain } of entries) {
+    const clashes = uses.get(plain)! > 1 && list.groups.length > 1;
+    groups.push({ ...group, name: listNameFrom(groups, clashes ? prefixedGroupName(list.name, plain) : plain) });
+  }
+  return {
+    list: { ...lists[0]!, symbols: [...new Set(lists.flatMap((list) => list.symbols))], groups },
+    merged: Object.fromEntries(lists.map((list) => [list.id, list.groups.map((group) => group.id)])),
+  };
+}
+
 export interface NormalizedWatchlists {
   readonly lists: readonly Watchlist[];
+  readonly merged: MergedWatchlists | null;
   readonly changed: boolean;
   readonly cappedMerges: readonly WatchlistNormalizationNotice[];
 }
@@ -192,7 +210,11 @@ export function normalizeWatchlists(
     }
     return normalized;
   });
-  return { lists: changed ? next : lists, changed, cappedMerges };
+  if (next.length > 1) {
+    const { list, merged } = mergeWatchlists(next);
+    return { lists: [list], merged, changed: true, cappedMerges };
+  }
+  return { lists: changed ? next : lists, merged: null, changed, cappedMerges };
 }
 
 export function assertGrouped(list: Watchlist): void {
@@ -377,6 +399,16 @@ export function moveGroupBy(list: Watchlist, id: string, step: -1 | 1): Watchlis
   return { ...list, groups };
 }
 
+export function moveGroupBefore(list: Watchlist, id: string, before: string | null): Watchlist {
+  const group = list.groups.find((g) => g.id === id);
+  if (!group || before === id) return list;
+  const groups = list.groups.filter((g) => g !== group);
+  const at = before === null ? groups.length : groups.findIndex((g) => g.id === before);
+  if (at < 0) return list;
+  groups.splice(at, 0, group);
+  return groups.every((g, index) => g === list.groups[index]) ? list : { ...list, groups };
+}
+
 export interface DeleteGroupOptions {
   readonly moveTo?: string | null;
 }
@@ -435,10 +467,6 @@ export function dropRow(list: Watchlist, row: WatchRowRef, target: DropTarget, h
   return { list: withGroups(leaving, (gs) => gs.map((g) => g.id === group.id ? { ...g, symbols: joined } : g)) };
 }
 
-export function duplicateWatchlist(original: Watchlist, id: string, name: string, newId: () => string): Watchlist {
-  return { id, name, symbols: [...original.symbols], groups: original.groups.map((g) => ({ id: newId(), name: g.name, symbols: [...g.symbols] })) };
-}
-
 interface Named {
   id: string;
   name: string;
@@ -448,8 +476,6 @@ function nextName(items: readonly Named[], prefix: string): string {
   const taken = new Set(items.map((l) => l.name));
   for (let n = 1; ; n++) if (!taken.has(`${prefix} ${n}`)) return `${prefix} ${n}`;
 }
-
-export const nextListName = (lists: readonly Watchlist[]): string => nextName(lists, "목록");
 
 export function listNameFrom(lists: readonly { readonly name: string }[], base: string): string {
   const taken = new Set(lists.map((l) => l.name));
@@ -469,42 +495,6 @@ function namingProblem(items: readonly Named[], typed: string, self: string | nu
   if ([...name].length > MAX_WATCHLIST_NAME) return `이름은 ${MAX_WATCHLIST_NAME}자까지입니다`;
   if (items.some((l) => l.name === name && l.id !== self)) return taken;
   return null;
-}
-
-export const nameProblem = (lists: readonly Watchlist[], typed: string, self: string | null): string | null =>
-  namingProblem(lists, typed, self, "같은 이름의 목록이 있습니다");
-
-export type Transfer = "move" | "copy";
-
-export function transferSymbol(
-  lists: readonly Watchlist[],
-  from: string,
-  to: string,
-  row: WatchRowRef,
-  how: Transfer,
-  targetGroupId?: string | null,
-  symbolCap: number | null = null,
-): { readonly lists: readonly Watchlist[]; readonly blocked: boolean } {
-  const source = lists.find((l) => l.id === from);
-  const target = lists.find((l) => l.id === to);
-  if (from === to || !source || !rowExists(source, row) || target === undefined) return { lists, blocked: false };
-  const resolvedGroupId = targetGroupId !== undefined && targetGroupId !== null ? targetGroupId : defaultPutGroup(target);
-  const targetGroup = resolvedGroupId === null ? undefined : target.groups.find((g) => g.id === resolvedGroupId);
-  if (!targetGroup) return { lists, blocked: false };
-  const { code } = row;
-  const alreadyInTargetGroup = targetGroup.symbols.includes(code);
-  if (how === "copy" && alreadyInTargetGroup) return { lists, blocked: false };
-  if (!target.symbols.includes(code) && symbolCap !== null && target.symbols.length >= symbolCap) {
-    return { lists, blocked: true };
-  }
-  return {
-    lists: lists.map((l) => {
-      if (l.id === to) return alreadyInTargetGroup ? l : putSymbol(l, code, targetGroup.id, null, symbolCap).list;
-      if (l.id === from && how === "move") return removeRow(l, row);
-      return l;
-    }),
-    blocked: false,
-  };
 }
 
 const isCodes = (x: unknown): x is SymbolCode[] => Array.isArray(x) && x.every((s) => typeof s === "string");

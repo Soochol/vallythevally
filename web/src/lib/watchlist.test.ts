@@ -7,7 +7,6 @@ import {
   assertGrouped,
   createGroup,
   createGroupWithSymbols,
-  createWatchlist,
   DEFAULT_WATCHLISTS,
   defaultPutGroup,
   deleteGroup,
@@ -15,17 +14,16 @@ import {
   dropRow,
   type DropHow,
   type DropTarget,
-  duplicateWatchlist,
   groupLooseSymbols,
   groupNameProblem,
   listNameFrom,
+  mergeWatchlists,
   MAX_WATCH_GROUPS,
+  moveGroupBefore,
   moveGroupBy,
   moveSymbol,
   moveSymbolBy,
-  nameProblem,
   nextGroupName,
-  nextListName,
   normalizeWatchlists,
   parseWatchlists,
   putSymbol,
@@ -35,7 +33,6 @@ import {
   renameGroup,
   rowExists,
   rowKey,
-  transferSymbol,
   watchSections,
   looseGroupIdOf,
 } from "./watchlist";
@@ -212,21 +209,6 @@ test("같은 구역이나 없는 줄·없는 그룹으로는 놓을 수 없다",
   expect(refusal(l, { code: "5", groupId: "A" }, toEnd("B"))).toBe("missing");
 });
 
-test("목록을 복제하면 그룹도 복제하고 그룹 id는 새로 만든다", () => {
-  let n = 0;
-  const copy = duplicateWatchlist(grouped(), "L2", "기본 복사", () => `new-${++n}`);
-  expect(copy).toEqual({
-    id: "L2",
-    name: "기본 복사",
-    symbols: grouped().symbols,
-    groups: [
-      { id: "new-1", name: "반도체", symbols: ["4", "2"] },
-      { id: "new-2", name: "관찰", symbols: ["5"] },
-      { id: "new-3", name: "기타", symbols: ["1", "3", "6"] },
-    ],
-  });
-});
-
 test("새 그룹 이름은 비어 있는 가장 작은 번호이고, 그룹 이름은 목록 이름과 같은 규칙을 그 목록의 그룹끼리 적용한다", () => {
   expect(nextGroupName(flat)).toBe("그룹 1");
   expect(nextGroupName({ ...flat, groups: [{ id: "a", name: "그룹 1", symbols: [] }, { id: "b", name: "그룹 3", symbols: [] }] })).toBe("그룹 2");
@@ -248,68 +230,6 @@ test("저장해 둔 목록은 그룹 키가 없어도 받고, 그룹의 틀린 �
   expect(parseWatchlists([{ id: "L", name: "기본", symbols: [], groups: {} }])).toBeNull();
 });
 
-const lists = (...xs: [string, string[]][]) => xs.map(([id, symbols]): Watchlist => ({
-  id,
-  name: `이름 ${id}`,
-  symbols,
-  groups: [{ id: `g-${id}`, name: "기본", symbols: [...symbols] }],
-}));
-
-test("옮기기는 대상의 기본 그룹 끝에 붙이고 원래 목록에서 뺀다. 이미 있으면 빼기만 한다", () => {
-  const moved = transferSymbol(lists(["A", ["1", "2"]], ["B", ["3"]]), "A", "B", { code: "1", groupId: "g-A" }, "move");
-  expect(moved.blocked).toBe(false);
-  expect(moved.lists).toEqual(lists(["A", ["2"]], ["B", ["3", "1"]]));
-  moved.lists.forEach(assertGrouped);
-  const dedup = transferSymbol(lists(["A", ["1", "2"]], ["B", ["1"]]), "A", "B", { code: "1", groupId: "g-A" }, "move");
-  expect(dedup.blocked).toBe(false);
-  expect(dedup.lists).toEqual(lists(["A", ["2"]], ["B", ["1"]]));
-  dedup.lists.forEach(assertGrouped);
-});
-
-test("다른 목록으로 옮기면 원래 목록의 그룹에서 빼고 대상의 지정 그룹 또는 첫 그룹에 붙는다", () => {
-  const src: Watchlist = {
-    id: "L",
-    name: "기본",
-    symbols: ["4", "2", "5"],
-    groups: [{ id: "A", name: "반도체", symbols: ["4", "2"] }, { id: "B", name: "관찰", symbols: ["5"] }],
-  };
-  const target: Watchlist = {
-    id: "T",
-    name: "대상",
-    symbols: ["7"],
-    groups: [{ id: "C", name: "가", symbols: ["7"] }, { id: "D", name: "나", symbols: [] }],
-  };
-  const [source, after] = transferSymbol([src, target], "L", "T", { code: "2", groupId: "A" }, "move").lists;
-  expect(source!.groups[0]!.symbols).toEqual(["4"]);
-  expect(source!.symbols).toEqual(["4", "5"]);
-  expect(after).toEqual({ ...target, symbols: ["7", "2"], groups: [{ id: "C", name: "가", symbols: ["7", "2"] }, { id: "D", name: "나", symbols: [] }] });
-  assertGrouped(source!);
-  assertGrouped(after!);
-
-  const [, targeted] = transferSymbol([src, target], "L", "T", { code: "2", groupId: "A" }, "copy", "D").lists;
-  expect(targeted!.groups).toEqual([{ id: "C", name: "가", symbols: ["7"] }, { id: "D", name: "나", symbols: ["2"] }]);
-  assertGrouped(targeted!);
-  const [kept] = transferSymbol([src, target], "L", "T", { code: "2", groupId: "A" }, "copy").lists;
-  expect(kept).toEqual(src);
-});
-
-test("복사는 원래 목록을 그대로 둔다. 이미 대상 그룹에 있거나 원래 목록에 없으면 바꾸지 않는다", () => {
-  const copied = transferSymbol(lists(["A", ["1"]], ["B", []]), "A", "B", { code: "1", groupId: "g-A" }, "copy");
-  expect(copied.blocked).toBe(false);
-  expect(copied.lists).toEqual(lists(["A", ["1"]], ["B", ["1"]]));
-  copied.lists.forEach(assertGrouped);
-  const same = lists(["A", ["1"]], ["B", ["1"]]);
-  expect(transferSymbol(same, "A", "B", { code: "1", groupId: "g-A" }, "copy")).toEqual({ lists: same, blocked: false });
-  expect(transferSymbol(same, "A", "B", { code: "9", groupId: "g-A" }, "move")).toEqual({ lists: same, blocked: false });
-  expect(transferSymbol(same, "A", "A", { code: "1", groupId: "g-A" }, "move")).toEqual({ lists: same, blocked: false });
-  expect(transferSymbol(same, "A", "B", { code: "1", groupId: "g-A" }, "copy", "missing")).toEqual({ lists: same, blocked: false });
-});
-
-test("새 목록 이름은 비어 있는 가장 작은 번호다", () => {
-  expect(nextListName([])).toBe("목록 1");
-  expect(nextListName([{ id: "a", name: "목록 1", symbols: [], groups: [] }, { id: "b", name: "목록 3", symbols: [], groups: [] }])).toBe("목록 2");
-});
-
 test("다른 이름에서 만든 새 목록 이름은 20자로 자르고, 겹치면 뒤에 번호를 붙인다", () => {
   const named = (...names: string[]) => names.map((name, i): Watchlist => ({ id: `${i}`, name, symbols: [], groups: [] }));
   expect(listNameFrom(named("기본"), "  고가 200일 신고가 ")).toBe("고가 200일 신고가");
@@ -320,17 +240,7 @@ test("다른 이름에서 만든 새 목록 이름은 20자로 자르고, 겹치
   expect(cut).toBe("최근 5일 고가 200일 신고가와 거");
   expect([...cut].length).toBeLessThanOrEqual(20);
   expect(listNameFrom(named(cut), long)).toBe("최근 5일 고가 200일 신고가와 2");
-  for (const name of [cut, listNameFrom(named(cut), long)]) expect(nameProblem([], name, null)).toBeNull();
-});
-
-test("이름은 앞뒤 공백을 지우고 비지 않으며 20자까지이며 다른 목록과 겹치지 않는다. 자기 이름은 그대로 둘 수 있다", () => {
-  const two: Watchlist[] = [{ id: "a", name: "기본", symbols: [], groups: [] }, { id: "b", name: "반도체", symbols: [], groups: [] }];
-  expect(nameProblem(two, "  ", null)).toBe("이름을 입력하세요");
-  expect(nameProblem(two, " 기본 ", null)).toBe("같은 이름의 목록이 있습니다");
-  expect(nameProblem(two, "가".repeat(21), null)).toBe("이름은 20자까지입니다");
-  expect(nameProblem(two, "가".repeat(20), null)).toBeNull();
-  expect(nameProblem(two, "반도체", "a")).toBe("같은 이름의 목록이 있습니다");
-  expect(nameProblem(two, "반도체", "b")).toBeNull();
+  for (const name of [cut, listNameFrom(named(cut), long)]) expect([...name].length).toBeLessThanOrEqual(20);
 });
 
 
@@ -357,20 +267,6 @@ test("겹치는 그룹 행은 정렬·빼기·이동에서 서로 독립적이�
   expect(deleteGroup(l, "A")).toMatchObject({ symbols: ["1", "2", "3", "5", "6"], groups: [{ id: "B", symbols: ["5", "2"] }, { id: "C", symbols: ["1", "3", "6"] }] });
   expect(groupsOf(dropped(l, row, toEnd("A"), "move-merging"))).toEqual([["4", "2"], ["5"], ["1", "3", "6"]]);
   assertGrouped(l);
-});
-
-test("다른 목록으로 행을 옮겨도 원래 목록의 다른 그룹 소속은 남는다", () => {
-  const l = dropped(grouped(), { code: "2", groupId: "A" }, toEnd("B"), "copy");
-  const target: Watchlist = createWatchlist("T", "대상", "tg");
-  const after = transferSymbol([l, target], "L", "T", { code: "2", groupId: "A" }, "move").lists;
-  expect(after[0]).toMatchObject({ symbols: l.symbols, groups: [{ symbols: ["4"] }, { symbols: ["5", "2"] }, { symbols: ["1", "3", "6"] }] });
-  expect(after[1]!.symbols).toEqual(["2"]);
-  expect(after[1]!.groups[0]!.symbols).toEqual(["2"]);
-  assertGrouped(after[1]!);
-  const final = transferSymbol(after, "L", "T", { code: "2", groupId: "B" }, "move").lists;
-  expect(final[0]!.symbols).not.toContain("2");
-  expect(final[1]!.symbols).toEqual(["2"]);
-  assertGrouped(final[1]!);
 });
 
 const withGroups = (): Watchlist => ({ id: "L", name: "기본", symbols: ["1", "2"], groups: [{ id: "g", name: "반도체", symbols: ["1"] }, { id: "h", name: "2차전지", symbols: ["2"] }] });
@@ -550,7 +446,7 @@ test("deleteGroup은 옮기고 지우기와 종목도 지우기를 지원하고 
 });
 
 test("모든 공개 연산이 assertGrouped 불변식을 유지한다", () => {
-  let l = createWatchlist("L", "기본", "g0");
+  let l: Watchlist = { id: "L", name: "기본", symbols: [], groups: [{ id: "g0", name: "기본", symbols: [] }] };
   assertGrouped(l);
   expect(defaultPutGroup(l)).toBe("g0");
   l = putSymbol(l, "1", "g0").list;
@@ -577,8 +473,6 @@ test("모든 공개 연산이 assertGrouped 불변식을 유지한다", () => {
   assertGrouped(l);
   l = removeSymbol(l, "4");
   assertGrouped(l);
-  const copy = duplicateWatchlist(l, "L2", "기본 복사", () => crypto.randomUUID());
-  assertGrouped(copy);
 });
 
 test("목록 ID가 길어도 미분류 그룹 ID는 서버 상한 64바이트를 넘지 않고 겹치지 않는다", () => {
@@ -602,24 +496,6 @@ test("미분류 그룹 ID는 목록 ID에서 결정적으로 정해지고 기존
   expect(second.lists[0]!.groups.at(-1)!.id).toBe(first.lists[0]!.groups.at(-1)!.id);
   expect(looseGroupIdOf({ ...loose, groups: [{ id: "L:loose", name: "x", symbols: [] }, { id: "L:loose-2", name: "y", symbols: [] }] })).toBe("L:loose-3");
   assertGrouped(first.lists[0]!);
-});
-
-test("앞 58바이트가 같은 긴 목록 ID 둘도 미분류 그룹 ID가 목록 사이에서 겹치지 않는다", () => {
-  const head = "a".repeat(58);
-  const first: Watchlist = { id: `${head}1`, name: "하나", symbols: ["1"], groups: [] };
-  const second: Watchlist = { id: `${head}2345`, name: "둘", symbols: ["2"], groups: [] };
-  const { lists } = normalizeWatchlists([first, second]);
-  const ids = lists.flatMap((list) => list.groups.map((group) => group.id));
-  expect(new Set(ids).size).toBe(ids.length);
-  expect(ids).toEqual([`${head}:loose`, `${"a".repeat(56)}:loose-2`]);
-  for (const id of ids) expect(new TextEncoder().encode(id).length).toBeLessThanOrEqual(64);
-});
-
-test("다른 목록이 이미 쓰는 그룹 ID와도 겹치지 않게 미분류 그룹 ID를 정한다", () => {
-  const taken: Watchlist = { id: "A", name: "A", symbols: ["1"], groups: [{ id: "L:loose", name: "그룹", symbols: ["1"] }] };
-  const loose: Watchlist = { id: "L", name: "L", symbols: ["2"], groups: [] };
-  const { lists } = normalizeWatchlists([taken, loose]);
-  expect(lists[1]!.groups[0]!.id).toBe("L:loose-2");
 });
 
 test("symbolCap에 도달하거나 넘었을 때 새 종목은 막고 기존 종목의 다른 그룹 합류는 허용한다", () => {
@@ -708,34 +584,6 @@ test("createGroupWithSymbols와 addSymbolToNewGroup은 모든 종목이 한도�
   assertGrouped(existingOverlap);
 });
 
-test("transferSymbol은 대상 목록이 한도에 차면 move여도 원본 목록을 바꾸지 않는다", () => {
-  const lists: readonly Watchlist[] = [
-    { id: "A", name: "A", symbols: ["1", "2"], groups: [{ id: "gA", name: "기본", symbols: ["1", "2"] }] },
-    { id: "B", name: "B", symbols: ["3", "4"], groups: [{ id: "gB", name: "기본", symbols: ["3", "4"] }] },
-  ];
-
-  expect(transferSymbol(lists, "A", "B", { code: "1", groupId: "gA" }, "move", null, 2)).toEqual({ lists, blocked: true });
-  expect(transferSymbol(lists, "A", "B", { code: "1", groupId: "gA" }, "copy", null, 2)).toEqual({ lists, blocked: true });
-
-  const sharedLists: readonly Watchlist[] = [
-    { id: "A", name: "A", symbols: ["3", "2"], groups: [{ id: "gA", name: "기본", symbols: ["3", "2"] }] },
-    {
-      id: "B",
-      name: "B",
-      symbols: ["3", "4"],
-      groups: [
-        { id: "gB1", name: "하나", symbols: ["3"] },
-        { id: "gB2", name: "둘", symbols: ["4"] },
-      ],
-    },
-  ];
-  const movedShared = transferSymbol(sharedLists, "A", "B", { code: "3", groupId: "gA" }, "move", "gB2", 2);
-  expect(movedShared.blocked).toBe(false);
-  expect(movedShared.lists[0]!.symbols).toEqual(["2"]);
-  expect(movedShared.lists[1]!.symbols).toEqual(["3", "4"]);
-  expect(movedShared.lists[1]!.groups[1]!.symbols).toEqual(["4", "3"]);
-});
-
 test("normalizeWatchlists와 parseWatchlists는 종목 수가 많아도 기존 종목을 지우지 않는다", () => {
   const symbols = Array.from({ length: 250 }, (_, i) => String(i + 1).padStart(6, "0"));
   const raw: Watchlist = { id: "L", name: "큰목록", symbols, groups: [] };
@@ -745,4 +593,55 @@ test("normalizeWatchlists와 parseWatchlists는 종목 수가 많아도 기존 �
   expect(normalized.lists[0]!.symbols).toHaveLength(250);
   expect(normalized.lists[0]!.groups[0]!.symbols).toHaveLength(250);
   assertGrouped(normalized.lists[0]!);
+});
+
+test("그룹을 다른 그룹 앞이나 목록 끝으로 옮기고, 자리가 같으면 목록을 그대로 둔다", () => {
+  const list: Watchlist = { id: "L", name: "기본", symbols: [], groups: ["A", "B", "C"].map((id) => ({ id, name: id, symbols: [] })) };
+  const order = (l: Watchlist) => l.groups.map((g) => g.id).join("");
+  expect(order(moveGroupBefore(list, "C", "A"))).toBe("CAB");
+  expect(order(moveGroupBefore(list, "A", "C"))).toBe("BAC");
+  expect(order(moveGroupBefore(list, "A", null))).toBe("BCA");
+  expect(moveGroupBefore(list, "A", "B")).toBe(list);
+  expect(moveGroupBefore(list, "A", "A")).toBe(list);
+  expect(moveGroupBefore(list, "A", "없음")).toBe(list);
+  expect(moveGroupBefore(list, "없음", "A")).toBe(list);
+});
+
+test("여러 목록은 종목과 그룹을 모두 지키며 하나로 합치고, 어느 목록의 그룹이었는지 남긴다", () => {
+  const group = (id: string, name: string, ...symbols: string[]) => ({ id, name, symbols });
+  const { list, merged } = mergeWatchlists([
+    { id: "A", name: "기본", symbols: ["1", "2"], groups: [group("a1", "반도체", "1", "2"), group("a2", "조선", "2")] },
+    { id: "B", name: "단타", symbols: ["2", "3"], groups: [group("b1", "기본", "3", "2")] },
+    { id: "C", name: "스윙", symbols: ["4"], groups: [group("c1", "반도체", "4"), group("c2", "바이오")] },
+  ]);
+  expect(list.symbols).toEqual(["1", "2", "3", "4"]);
+  expect(list.groups).toEqual([
+    group("a1", "기본 · 반도체", "1", "2"),
+    group("a2", "조선", "2"),
+    group("b1", "단타", "3", "2"),
+    group("c1", "스윙 · 반도체", "4"),
+    group("c2", "바이오"),
+  ]);
+  expect(merged).toEqual({ A: ["a1", "a2"], B: ["b1"], C: ["c1", "c2"] });
+  assertGrouped(list);
+});
+
+test("합친 그룹 이름이 20자를 넘으면 목록 이름부터 줄이고 서로 겹치지 않는다", () => {
+  const long = "가".repeat(18);
+  const lists = ["하나", "둘", "셋"].map((name, index): Watchlist => ({
+    id: name,
+    name,
+    symbols: [],
+    groups: [{ id: `${index}-a`, name: long, symbols: [] }, { id: `${index}-b`, name: "공통", symbols: [] }],
+  }));
+  const { list } = mergeWatchlists(lists);
+  expect(list.groups.filter((group) => group.id.endsWith("b")).map((group) => group.name)).toEqual(["하나 · 공통", "둘 · 공통", "셋 · 공통"]);
+  for (const group of list.groups) expect([...group.name].length).toBeLessThanOrEqual(20);
+  assertGrouped(list);
+});
+
+test("목록이 하나면 합치지 않고 그대로 둔다", () => {
+  const only: Watchlist[] = [{ id: "A", name: "단타", symbols: ["1"], groups: [{ id: "a1", name: "기본", symbols: ["1"] }] }];
+  expect(normalizeWatchlists(only)).toEqual({ lists: only, merged: null, changed: false, cappedMerges: [] });
+  expect(normalizeWatchlists(only).lists).toBe(only);
 });

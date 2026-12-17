@@ -4,7 +4,6 @@ import type { InvestorView } from "../api/generated/InvestorView";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
-import type { WatchView } from "../api/generated/WatchView";
 import {
   applyPeriodSettings,
   defaultPeriodSettings,
@@ -22,6 +21,7 @@ import {
   sameIndexIntradayView,
   sameIndexSeries,
 } from "../layout/windows/indexSeries";
+import { normalizeWatchGrid, sameWatchGrid, type WatchGrid } from "../layout/windows/watchGrid";
 import type { DockOrigins } from "../layout/dock/floats";
 import type { GroupSymbols } from "../persist/groupSymbols";
 import {
@@ -41,7 +41,6 @@ import {
   type SimilarWindowState,
   type WindowState,
   normalizeInvestorView,
-  normalizeWatchView,
   withSettingsByPeriod,
 } from "./layoutModel";
 
@@ -96,18 +95,12 @@ export function returnToArrangementStep(
   };
 }
 
-export function patchWatchViewWindow(w: WindowState, view: WatchView | null): WindowState {
+export function patchWatchGridWindow(w: WindowState, grid: WatchGrid | null): WindowState {
   if (w.kind !== "watchlist") return w;
-  const nextView = normalizeWatchView(view);
-  const same =
-    w.view === nextView ||
-    (w.view !== undefined &&
-      nextView !== undefined &&
-      w.view.arrange === nextView.arrange &&
-      w.view.columns === nextView.columns);
-  if (same) return w;
-  const { view: _old, ...rest } = w;
-  return nextView === undefined ? rest : { ...rest, view: nextView };
+  const nextGrid = normalizeWatchGrid(grid);
+  if (sameWatchGrid(w.grid, nextGrid)) return w;
+  const { grid: _old, ...rest } = w;
+  return nextGrid === undefined ? rest : { ...rest, grid: nextGrid };
 }
 
 export function patchSimilarWindow(

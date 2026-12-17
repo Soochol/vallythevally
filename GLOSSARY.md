@@ -442,16 +442,16 @@ _Avoid_: 온보딩, 초기 위자드
 _Avoid_: 비밀번호 찾기, 계정 초기화
 
 **관심종목**:
-사용자가 따로 모아 두는 종목 목록.
-_Avoid_: 워치리스트, 즐겨찾기, 포트폴리오
+사용자가 따로 모아 두는 종목 전체. 하나뿐이고 그 안을 **관심종목 그룹**으로 나눈다([ADR 0100](docs/adr/0100-watchlist-is-one-set-of-groups.md)).
+_Avoid_: 워치리스트, 즐겨찾기, 포트폴리오, 관심종목 목록
 
 **관심종목 그룹**:
-한 관심종목 목록 안에서 이름 붙여 묶은 종목들. 목록에는 그룹이 1개 이상 있고 모든 종목은 1개 이상의 실재 그룹에 속한다([ADR 0076](docs/adr/0076-watch-lists-have-no-ungrouped-symbols.md)). 같은 그룹 안에서는 한 번만 보인다. 그룹이 1개면 머리를 숨겨 평면 목록처럼 보이고, 2개 이상이면 그룹마다 접고 펼 수 있는 머리를 보인다.
+관심종목 안에서 이름 붙여 묶은 종목들. 그룹은 1개 이상 있고 모든 종목은 1개 이상의 실재 그룹에 속한다([ADR 0076](docs/adr/0076-watch-lists-have-no-ungrouped-symbols.md)). 같은 그룹 안에서는 한 번만 보인다. 그룹이 1개면 머리를 숨겨 평면 목록처럼 보이고, 2개 이상이면 그룹마다 접고 펼 수 있는 머리를 보인다.
 _Avoid_: 폴더, 카테고리, 섹션, 그룹 없음. 관심종목 패널 밖에서는 드로잉 **그룹**과 헷갈리지 않게 줄이지 않는다.
 
-**관심종목 배치**:
-관심종목 창 하나가 종목 줄을 여러 열로 나누어 보여 주는 방식(`arrange`: 흐름 `flow` · 그룹 보드 `board`)과 열 수(`columns`: `1`·`2`·`3`·`4`·`auto`). 창별 레이아웃 상태(`WindowContent::Watchlist.view`)에 저장하고 기본값(`flow`·1열)은 생략한다([ADR 0071](docs/adr/0071-watchlist-window-view.md)). 표시 컬럼 선택(`watchColumns`)은 전역 설정으로 남는다.
-_Avoid_: 다열 모드, 관심종목 컬럼(열은 종목 목록을 나누는 단이고, 컬럼은 가격·등락률 같은 시세 칸이다)
+**관심종목 배열**:
+관심종목 창 하나를 나눈 열과 행(최대 12 × 4)과, 칸마다 세로로 쌓은 **관심종목 그룹**. 종목은 자기 그룹이 있는 칸에만 보이고 옆 칸으로 넘치지 않는다. 배열을 줄여 사라진 칸의 그룹은 가려 두었다가 다시 늘리면 제자리에 보인다. 그룹은 창마다 따로 숨길 수 있다(`grid.hidden`). 창별 레이아웃 상태(`WindowContent::Watchlist.grid`)에 저장하고 기본값(1 × 1)은 생략한다([ADR 0071](docs/adr/0071-watchlist-window-view.md)). 표시 컬럼 선택(`watchColumns`)은 전역 설정으로 남는다.
+_Avoid_: 다열 모드, 관심종목 배치, 관심종목 컬럼(컬럼은 가격·등락률 같은 시세 칸이다)
 
 **테마**:
 사용자가 히트맵에서 보려고 직접 고른 종목 묶음. 이름과 순서가 있고 종목 60개까지 담는다. 한 종목이 여러 테마에 들 수 있고, 같은 테마 안에서는 한 번만 든다. 지수는 담지 않는다. **관심종목 그룹**과 따로 저장한다. 키움·한국투자가 주는 테마 분류와 다르다.
@@ -616,11 +616,11 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 자리를 받지 못해 처음 받은 값에 머문 종목. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(200개)을 넘은 종목, 키 사용자에게는 직결 자리 한도를 넘긴 종목이다. 관심종목 줄에는 표시하지 않고 상태 줄 칩의 종목 목록에 보인다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md), [ADR 0100](docs/adr/0100-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
+실시간 자리를 받지 못해 처음 받은 값에 머문 종목. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(200개)을 넘은 종목, 키 사용자에게는 직결 자리 한도를 넘긴 종목이다. 관심종목 줄에는 표시하지 않고 상태 줄 칩의 종목 목록에 보인다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md), [ADR 0101](docs/adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
 _Avoid_: 지연, 오래된 값, 폴링
 
 **실시간 멈춤**:
-받던 실시간이 끊겨 15초 넘게 돌아오지 않은 상태. 창은 마지막 값을 지키고 위 막대의 경고 버튼 한 곳에서만 알린다([ADR 0100](docs/adr/0100-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
+받던 실시간이 끊겨 15초 넘게 돌아오지 않은 상태. 창은 마지막 값을 지키고 위 막대의 경고 버튼 한 곳에서만 알린다([ADR 0101](docs/adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
 _Avoid_: 끊김, 실시간 아님
 
 **지표 종류**:
