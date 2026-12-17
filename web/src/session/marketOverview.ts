@@ -16,6 +16,7 @@ import type { Ranking } from "../api/generated/Ranking";
 import { serverMarketClosedNow } from "../stores/marketClosed";
 import { pollIntervalMs } from "../lib/marketSession";
 import { serverNow, useServerClock } from "../api/serverClock";
+import { fetchBarsPage } from "../api/bars";
 import { getJson } from "../api/http";
 import { fetchRanking } from "../api/rankings";
 import { withReadableFailedParts } from "../api/readableErrorBodies";
@@ -37,6 +38,19 @@ const getCard = async <T,>(url: string, signal: AbortSignal): Promise<T> => with
 
 export const marketIndexQuery = (market: Market) =>
   queryOptions({ queryKey: ["market-overview", "index", market], queryFn: ({ signal }) => getCard<MarketOverviewIndexCard>(path("index", market), signal), ...refreshing });
+
+const INDEX_SYMBOL: Record<Market, string> = { kospi: "IDX:001", kosdaq: "IDX:101" };
+
+export type IndexBarPeriod = "1m" | "D";
+
+const INDEX_BAR_LIMIT: Record<IndexBarPeriod, number> = { "1m": 500, D: 100 };
+
+export const marketIndexBarsQuery = (market: Market, period: IndexBarPeriod) =>
+  queryOptions({
+    queryKey: ["market-overview", "index-bars", market, period],
+    queryFn: ({ signal }) => fetchBarsPage({ symbol: INDEX_SYMBOL[market], venue: null, period, limit: INDEX_BAR_LIMIT[period] }, signal),
+    ...refreshing,
+  });
 
 export const marketSectorsQuery = (market: Market) =>
   queryOptions({ queryKey: ["market-overview", "sectors", market], queryFn: ({ signal }) => getCard<MarketOverviewSectorsCard>(path("sectors", market), signal), ...refreshing });
@@ -86,6 +100,7 @@ export const marketRankingQuery = (ranking: Ranking) =>
 type Gate = { enabled: boolean };
 
 export const useMarketIndex = (market: Market, { enabled }: Gate) => useQuery({ ...marketIndexQuery(market), enabled });
+export const useMarketIndexBars = (market: Market, period: IndexBarPeriod, { enabled }: Gate) => useQuery({ ...marketIndexBarsQuery(market, period), enabled });
 export const useMarketSectors = (market: Market, { enabled }: Gate) => useQuery({ ...marketSectorsQuery(market), enabled });
 export const useMarketFlow = (market: Market, period: MarketOverviewPeriod, { enabled }: Gate) => useQuery({ ...marketFlowQuery(market, period), enabled });
 export const useMarketIntraday = (market: Market, { enabled }: Gate) => useQuery({ ...marketIntradayQuery(market), enabled });

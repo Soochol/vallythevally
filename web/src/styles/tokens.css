@@ -33,6 +33,7 @@
   --up: #FF7272; --down: #6FABFF; --tile-up: #CC3B48; --tile-down: #2F6CE0; --tile-ink-strong: #FFFFFF; --up-vol: rgba(255, 114, 114, 0.32); --down-vol: rgba(111, 171, 255, 0.32); --flat: #A8A59E;
   --series-1: #49D0F2; --series-2: #C549F2; --series-3: #F2B6CA; --series-4: #A69632; --series-5: #32A696;
   --series-6: #D9417E; --series-7: #7C87A6; --series-8: #32A632; --series-9: #A66F4B; --series-10: #BED3FD;
+  --inv-foreign: #D42320; --inv-institution: #43B581; --inv-individual: #4970C6; --inv-program: var(--text-3);
   --crosshair: #85827A; --series-line: #ECEEF1; --series-fill: rgba(236, 238, 241, 0.08);
   --ind-1: #E3BE76; --ind-2: #B9A6FF; --ind-3: #73D0BD; --ind-4: #F49C73; --ind-5: #A8B693; --ind-6: #6EC7F2; --ind-7: #F095C8; --ind-8: #D8DFE8; --ind-9: #00A3B4; --ind-10: #DC62F2; --ind-11: #7EE048; --ind-12: #4D8EFF;
   --ind-13: #987949; --ind-14: #E24701; --ind-15: #7D77AA; --ind-16: #AD7280; --ind-17: #E7249D; --ind-18: #518C00; --ind-19: #058E6D; --ind-20: #FFBCBC; --ind-21: #F2D1FF; --ind-22: #8661FF; --ind-23: #FF1F6C; --ind-24: #FE0132;
@@ -118,6 +119,7 @@
   --up: #B61E31; --down: #1453BD; --tile-up: #EC8491; --tile-down: #82B0F8; --tile-ink-strong: #0B0B0A; --up-vol: rgba(182, 30, 49, 0.30); --down-vol: rgba(20, 83, 189, 0.30); --flat: #5B5851;
   --series-1: #0C6E80; --series-2: #6B3FA0; --series-3: #5C6B14; --series-4: #9E2A6E; --series-5: #0E0038;
   --series-6: #46000E; --series-7: #706262; --series-8: #0E2A00; --series-9: #003846; --series-10: #382A00;
+  --inv-foreign: #B71A18; --inv-institution: #429D72; --inv-individual: #1745C2; --inv-program: var(--text-3);
   --crosshair: #6E6A62; --series-line: #16181C; --series-fill: rgba(22, 24, 28, 0.08);
   --ind-1: #8C6214; --ind-2: #463599; --ind-3: #1A6E5C; --ind-4: #A84A1E; --ind-5: #4F613A; --ind-6: #0D6494; --ind-7: #A32D6D; --ind-8: #424652; --ind-9: #047B8B; --ind-10: #AD14D6; --ind-11: #1C7E12; --ind-12: #3452F9;
   --ind-13: #4A3E13; --ind-14: #642B00; --ind-15: #7A6597; --ind-16: #6B3638; --ind-17: #553156; --ind-18: #727400; --ind-19: #00461A; --ind-20: #985C64; --ind-21: #7F0086; --ind-22: #0000FD; --ind-23: #DB005F; --ind-24: #7E0007;

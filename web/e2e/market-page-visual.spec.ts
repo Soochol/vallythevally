@@ -43,11 +43,11 @@ const rightEdgeOfText = (page: Page, selector: string) =>
 test.describe("1440×900 격자", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("같은 줄의 X-Ray·추세 체력, 기여도·거래대금, 종목·공시는 아래 끝이 같고 수급·업종 지도·RRG는 전체 폭으로 보인다", async ({ page }) => {
+  test("같은 줄의 X-Ray·추세 체력, 종목·공시는 아래 끝이 같고 수급·거래대금·업종 지도·기여도·RRG는 전체 폭으로 보인다", async ({ page }) => {
     await page.goto("/market");
     const index = card(page, "지수·폭");
-    const flow = await revealCard(page, "누가 사고 파나");
-    await expect(flow.getByRole("img", { name: "장중 누적선" })).toBeVisible();
+    const flow = await revealCard(page, "누적 순매수");
+    await expect(flow.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
     const sector = await revealCard(page, "업종 지도");
     await expect(sector.locator(".mk-tile").first()).toBeVisible();
     const rrg = await revealCard(page, "로테이션 RRG");
@@ -62,17 +62,16 @@ test.describe("1440×900 격자", () => {
     expect(flowBox!.width).toBeCloseTo(indexBox!.width, 0);
     expect(sectorBox!.width).toBeCloseTo(indexBox!.width, 0);
     expect(rrgBox!.width).toBeCloseTo(indexBox!.width, 0);
-    const mapBox = (await sector.locator(".mk-map").boundingBox())!;
-    expect(mapBox.height).toBeGreaterThanOrEqual(440);
-    const radarBox = (await index.locator(".mk-radar-svg").boundingBox())!;
-    expect(radarBox.width).toBeGreaterThanOrEqual(200);
-    await expect(index.locator(".mk-radar-vlabel")).toHaveCount(5);
+    const mapBox = (await sector.locator(".mk-map").first().boundingBox())!;
+    expect(mapBox.height).toBeGreaterThanOrEqual(290);
     const rrgSvgBox = (await rrg.locator(".mk-rrg-svg").boundingBox())!;
     expect(rrgSvgBox.height).toBeGreaterThanOrEqual(440);
     const [xrayBox, maBox] = [await card(page, "시장 체력 X-Ray").boundingBox(), await card(page, "시장 추세 체력").boundingBox()];
     expect(xrayBox!.y + xrayBox!.height).toBeCloseTo(maBox!.y + maBox!.height, 0);
     const [attrBox, turnoverBox] = [await card(page, "지수 기여도").boundingBox(), await card(page, "거래대금 추이").boundingBox()];
-    expect(attrBox!.y + attrBox!.height).toBeCloseTo(turnoverBox!.y + turnoverBox!.height, 0);
+    expect(attrBox!.width).toBeCloseTo(indexBox!.width, 0);
+    expect(turnoverBox!.width).toBeCloseTo(indexBox!.width, 0);
+    expect(turnoverBox!.y).toBeGreaterThanOrEqual(flowBox!.y + flowBox!.height);
     const [stocksBox, discBox] = [await card(page, "종목").boundingBox(), await card(page, "핵심 공시 레이더").boundingBox()];
     expect(stocksBox!.y + stocksBox!.height).toBeCloseTo(discBox!.y + discBox!.height, 0);
   });
@@ -91,39 +90,39 @@ test.describe("1440×900 격자", () => {
     });
   });
 
-  test("수급 범례는 선과 같은 색의 표시가 있고 개인 선은 상승색이 아니다", async ({ page }) => {
+  test("누적선은 외국인 빨강·기관 녹색·개인 파랑이고 범례 표시와 색이 같으며 등락색을 쓰지 않는다", async ({ page }) => {
     await page.goto("/market");
-    const flow = await revealCard(page, "누가 사고 파나");
-    const legend = flow.getByRole("list", { name: "누적선 범례" });
+    const column = (await revealCard(page, "누적 순매수")).getByRole("region", { name: "코스피", exact: true });
+    const legend = column.getByRole("list", { name: "누적선 범례" });
     await expect(legend.locator("li")).toHaveCount(4);
-    for (const subject of ["individual", "foreign", "institution", "program"]) {
-      const stroke = await flow.locator(`.mk-line[data-subject="${subject}"]`).evaluate((node) => getComputedStyle(node).stroke);
-      const swatch = await legend.locator(`li[data-subject="${subject}"] .mk-swatch`).evaluate((node) => getComputedStyle(node).borderTopColor);
-      const [a, b] = await rgba(page, [stroke, swatch]);
-      expect(a).toEqual(b);
+    await legend.getByRole("button", { name: "프로그램" }).click();
+    const directions = await rgba(page, [await cssVar(page, "--up"), await cssVar(page, "--down")]);
+    for (const line of ["foreign", "institution", "individual", "program"]) {
+      const stroke = await column.locator(`.mk-line[data-line="${line}"]`).evaluate((node) => getComputedStyle(node).stroke);
+      const swatch = await legend.locator(`li[data-line="${line}"] .mk-swatch`).evaluate((node) => getComputedStyle(node).borderTopColor);
+      const [drawn, shown, token] = await rgba(page, [stroke, swatch, await cssVar(page, `--inv-${line}`)]);
+      expect(drawn).toEqual(shown);
+      expect(drawn).toEqual(token);
+      for (const direction of directions) expect(drawn).not.toEqual(direction);
     }
-    const individual = await flow.locator('.mk-line[data-subject="individual"]').evaluate((node) => getComputedStyle(node).stroke);
-    const [line, up] = await rgba(page, [individual, await cssVar(page, "--up")]);
-    expect(line).not.toEqual(up);
-    await expect(flow.getByRole("list", { name: "선 끝 값" }).locator("li")).toHaveCount(4);
   });
 
-  test("수급 선 위에 포인터를 올리면 세로선과 네 값이 뜬다", async ({ page }) => {
+  test("누적선 위에 포인터를 올리면 그 시각의 지수와 켜진 선의 값이 뜬다", async ({ page }) => {
     await page.goto("/market");
-    const flow = await revealCard(page, "누가 사고 파나");
-    const pointer = flow.getByTestId("flow-pointer");
+    const pointer = (await revealCard(page, "누적 순매수")).getByRole("region", { name: "코스피", exact: true }).getByTestId("flow-pointer");
     await expect(pointer).toBeVisible();
     await pointer.scrollIntoViewIfNeeded();
     const box = (await pointer.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.move(box.x + 2, box.y + box.height / 2);
     const tip = pointer.getByRole("tooltip");
-    await expect(tip).toBeVisible();
-    for (const label of ["개인", "외국인", "기관", "프로그램"]) await expect(tip).toContainText(label);
+    await expect(tip).toContainText(/09:0\d/);
+    for (const label of ["지수", "개인", "외국인", "기관"]) await expect(tip).toContainText(label);
+    await expect(tip).not.toContainText("프로그램");
   });
 
   test("거래대금 막대는 오늘만 강조색이고 평균선 문구가 보인다", async ({ page }) => {
     await page.goto("/market");
-    const turnover = await revealCard(page, "거래대금 추이");
+    const turnover = (await revealCard(page, "거래대금 추이")).getByRole("region", { name: "코스피", exact: true });
     await expect(turnover.getByText(/20일 평균/)).toBeVisible();
     await expect(turnover.locator('li[data-today="true"]')).toHaveCount(1);
     const fills = await turnover.locator(".mk-turnover i").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
@@ -157,7 +156,7 @@ test.describe("1440×900 격자", () => {
   test("카드 요청이 실패하면 오류 글자는 위험색이고 다시 시도에 테두리가 있다", async ({ page, scenario }) => {
     scenario.on((url) => url.pathname === "/api/market-overview/turnover", () => ({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움이 응답하지 않습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
     await page.goto("/market");
-    const alert = (await revealCard(page, "거래대금 추이")).getByRole("alert");
+    const alert = (await revealCard(page, "거래대금 추이")).getByRole("alert").first();
     await expect(alert).toContainText("잠시 뒤 다시 시도하세요");
     const ink = await alert.evaluate((node) => getComputedStyle(node).color);
     const [shown, danger] = await rgba(page, [ink, await cssVar(page, "--danger")]);
@@ -170,9 +169,9 @@ test.describe("1440×900 격자", () => {
     serveMarketRankings(scenario);
     const kospiIndex = scenario.hold((url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === "kospi");
     const kosdaqIndex = scenario.hold((url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === "kosdaq");
-    const routes = ["sectors", "flow", "flow/intraday"].map((route) => ({ route, held: scenario.hold((url) => url.pathname === `/api/market-overview/${route}`) }));
+    const routes = ["sectors", "flow/intraday", "turnover"].map((route) => ({ route, held: scenario.hold((url) => url.pathname === `/api/market-overview/${route}`) }));
     await page.goto("/market");
-    await revealCard(page, "누가 사고 파나");
+    await revealCard(page, "누적 순매수");
     await revealCard(page, "업종 지도");
     await revealCard(page, "종목");
     await Promise.all([kospiIndex.received, kosdaqIndex.received, ...routes.map((entry) => entry.held.received)]);
@@ -182,13 +181,13 @@ test.describe("1440×900 격자", () => {
     kospiIndex.reply(marketOverviewBaseline(new URL("http://host/api/market-overview/index?market=kospi"), "GET")!);
     kosdaqIndex.reply(marketOverviewBaseline(new URL("http://host/api/market-overview/index?market=kosdaq"), "GET")!);
     for (const { route, held } of routes) held.reply(marketOverviewBaseline(new URL(`http://host/api/market-overview/${route}?market=kospi&period=20`), "GET")!);
-    await expect(card(page, "누가 사고 파나").getByRole("img", { name: "장중 누적선" })).toBeVisible();
+    await expect(card(page, "누적 순매수").getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
     await expect(card(page, "업종 지도").locator(".mk-tile").first()).toBeVisible();
     await expect(card(page, "지수·폭").getByText("코스피", { exact: true })).toBeVisible();
     expect(await top()).toEqual(waiting);
   });
 
-  test("지수·폭 카드는 코스피·코스닥을 나란히 28px로 보이고 상한·하한·종목 수 없이 거래대금·VKOSPI·체력 요약을 보인다", async ({ page }) => {
+  test("지수·폭 카드는 코스피·코스닥을 나란히 28px로 보이고 상한·하한·종목 수 없이 거래대금·VKOSPI를 보인다", async ({ page }) => {
     await page.goto("/market");
     const index = card(page, "지수·폭");
     const size = await index.locator(".mk-big").first().evaluate((node) => getComputedStyle(node).fontSize);
@@ -208,7 +207,6 @@ test.describe("1440×900 격자", () => {
     await expect(kospiTile).not.toContainText("보합");
     await expect(kosdaqTile).not.toContainText("상한");
     await expect(kosdaqTile).not.toContainText("보합");
-    await expect(index.getByTestId("market-diagnosis")).toContainText("상승 비중");
   });
 
   test("종목 탭은 화살표 키로 옮기고 업종 칸은 다시 누르면 풀린다", async ({ page }) => {

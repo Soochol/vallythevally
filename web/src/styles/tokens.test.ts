@@ -26,6 +26,7 @@ const CHIP_TEXT_PAIRS = [
 
 const SERIES = Array.from({ length: 10 }, (_, index) => `--series-${index + 1}`);
 const INDICATORS = Array.from({ length: 24 }, (_, index) => `--ind-${index + 1}`);
+const INVESTOR_LINES = ["--inv-foreign", "--inv-institution", "--inv-individual", "--inv-program"] as const;
 const SERIES_NEIGHBOURS = ["--up", "--down", "--danger", "--warning", "--success", "--accent"] as const;
 
 for (const theme of THEME_KEYS) {
@@ -115,6 +116,24 @@ for (const theme of THEME_KEYS) {
 
     it("창 바탕 --bg 위에서 4.5:1 이상이다", () => {
       for (const name of SERIES) expect(ratio(name, surfaces["--bg"]), `${theme} ${name}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    });
+  });
+
+  describe(`[${theme}] 투자자 선 색 --inv-*`, () => {
+    it("창 면과 그래프 바탕 위에서 3:1 이상이다", () => {
+      for (const name of INVESTOR_LINES) {
+        for (const surface of ["--bg", "--surface"] as const) expect(ratio(name, surfaces[surface]), `${theme} ${name} × ${surface}`).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+      }
+    });
+
+    it("네 가지 색각 모두에서 서로 ΔE00 12 이상 떨어진다", () => {
+      for (const vision of COLOR_VISIONS) {
+        for (const [index, first] of INVESTOR_LINES.entries()) {
+          for (const second of INVESTOR_LINES.slice(index + 1)) {
+            expect(deltaE2000(simulateCvd(color(first), vision), simulateCvd(color(second), vision)), `${theme} ${vision} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_INDICATOR_DISTANCE);
+          }
+        }
+      }
     });
   });
 

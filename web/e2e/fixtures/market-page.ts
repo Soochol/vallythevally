@@ -17,4 +17,4 @@ export async function revealCard(page: Page, name: string) {
 }
 
 export const sectorTile = (page: Page, name: string) =>
-  card(page, "업종 지도").getByRole("group", { name: "업종 지도" }).getByRole("button", { name: new RegExp(`^${name}`) });
+  card(page, "업종 지도").getByRole("group", { name: /업종 지도$/ }).getByRole("button", { name: new RegExp(`^${name}`) });

@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeMarketOf,
   applyMarketUrlPatch,
+  marketsOf,
   parseMarketUrlState,
   periodOf,
   rrgModeOf,
   scopeOf,
   sectorCodeOf,
   stockTabOf,
+  unitOf,
 } from "./marketUrlState";
 
 describe("marketUrlState", () => {
@@ -19,11 +20,14 @@ describe("marketUrlState", () => {
     expect(scopeOf("bogus", "bogus")).toBe("all");
     expect(scopeOf(null, null)).toBe("all");
 
-    expect(periodOf("5")).toBe("5");
     expect(periodOf("60")).toBe("60");
     expect(periodOf("20")).toBe("20");
-    expect(periodOf("99")).toBe("20");
-    expect(periodOf(null)).toBe("20");
+    expect(periodOf("5")).toBe("today");
+    expect(periodOf(null)).toBe("today");
+
+    expect(unitOf("week", "60")).toBe("week");
+    expect(unitOf("week", "20")).toBe("day");
+    expect(unitOf(null, "60")).toBe("day");
 
     expect(stockTabOf("gainers")).toBe("gainers");
     expect(stockTabOf("vi")).toBe("vi");
@@ -40,16 +44,17 @@ describe("marketUrlState", () => {
     expect(sectorCodeOf("  ")).toBeNull();
     expect(sectorCodeOf(null)).toBeNull();
 
-    expect(activeMarketOf("all")).toBe("kospi");
-    expect(activeMarketOf("kospi")).toBe("kospi");
-    expect(activeMarketOf("kosdaq")).toBe("kosdaq");
+    expect(marketsOf("all")).toEqual(["kospi", "kosdaq"]);
+    expect(marketsOf("kospi")).toEqual(["kospi"]);
+    expect(marketsOf("kosdaq")).toEqual(["kosdaq"]);
   });
 
   it("기본값인 tab·rrg와 빈 sector는 직렬화에서 빠진다", () => {
     const parsed = parseMarketUrlState(new URLSearchParams("market=kospi&tab=value&rrg=themes&sector="));
     expect(parsed).toEqual({
       scope: "kospi",
-      period: "20",
+      period: "today",
+      unit: "day",
       tab: "value",
       sector: null,
       rrg: "themes",
@@ -58,7 +63,8 @@ describe("marketUrlState", () => {
     const next = applyMarketUrlPatch(new URLSearchParams("market=kospi&tab=value&rrg=themes&sector="), {});
     expect(next.get("market")).toBeNull();
     expect(next.get("scope")).toBe("kospi");
-    expect(next.get("period")).toBe("20");
+    expect(next.has("period")).toBe(false);
+    expect(next.has("unit")).toBe(false);
     expect(next.has("tab")).toBe(false);
     expect(next.has("rrg")).toBe(false);
     expect(next.has("sector")).toBe(false);
@@ -82,10 +88,20 @@ describe("marketUrlState", () => {
     expect(backToAll.get("scope")).toBe("all");
     expect(backToAll.get("sector")).toBe("013");
 
-    const toKosdaq = applyMarketUrlPatch(backToAll, { scope: "kosdaq" });
+    expect(applyMarketUrlPatch(backToAll, { scope: "kosdaq" }).get("sector")).toBe("013");
+
+    const toKosdaq = applyMarketUrlPatch(toKospi, { scope: "kosdaq" });
     expect(toKosdaq.get("scope")).toBe("kosdaq");
     expect(toKosdaq.has("sector")).toBe(false);
     expect(toKosdaq.get("tab")).toBe("gainers");
     expect(toKosdaq.get("rrg")).toBe("sectors");
+  });
+
+  it("주 단위는 60일에서 주소에 남고 기간을 줄이면 빠진다", () => {
+    const weekly = applyMarketUrlPatch(new URLSearchParams("scope=all&period=60"), { unit: "week" });
+    expect(weekly.get("unit")).toBe("week");
+    const shorter = applyMarketUrlPatch(weekly, { period: "20" });
+    expect(shorter.get("period")).toBe("20");
+    expect(shorter.has("unit")).toBe(false);
   });
 });

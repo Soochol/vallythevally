@@ -1,111 +1,57 @@
+import type { Bar } from "../../api/generated/Bar";
+import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
-import type { FuturesSubject } from "./futuresFlow";
+import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
+import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
+import { kstIsoDate } from "../../lib/kst";
+import { formatKstClock } from "../../lib/time";
+import { isLastOfUnit, type FlowUnit } from "./flowPeriod";
 
 export const SUBJECTS = ["individual", "foreign", "institution", "program"] as const;
 export type Subject = (typeof SUBJECTS)[number];
 
 export const SUBJECT_LABEL: Record<Subject, string> = { individual: "개인", foreign: "외국인", institution: "기관", program: "프로그램" };
 
-export const FUTURES_LINE_KEYS = ["futuresForeign", "futuresInstitution", "futuresIndividual"] as const;
-export type FuturesLineKey = (typeof FUTURES_LINE_KEYS)[number];
-
-export const LINE_KEYS = [...SUBJECTS, ...FUTURES_LINE_KEYS] as const;
+export const LINE_KEYS = ["foreign", "institution", "individual", "program", "futuresForeign"] as const;
 export type LineKey = (typeof LINE_KEYS)[number];
 
-export const FUTURES_LINE_SUBJECT: Record<FuturesLineKey, FuturesSubject> = {
-  futuresForeign: "foreign",
-  futuresInstitution: "institution",
-  futuresIndividual: "individual",
-};
+export const LINE_LABEL: Record<LineKey, string> = { ...SUBJECT_LABEL, futuresForeign: "선물 외국인" };
 
-export const LINE_LABEL: Record<LineKey, string> = {
-  ...SUBJECT_LABEL,
-  futuresForeign: "선물 외국인",
-  futuresInstitution: "선물 기관",
-  futuresIndividual: "선물 개인",
-};
-
-const FIELD = {
+const INTRADAY_FIELD = {
   individual: "individualEok",
   foreign: "foreignEok",
   institution: "institutionEok",
   program: "programEok",
   futuresForeign: "futuresForeignEok",
-  futuresInstitution: "futuresInstitutionEok",
-  futuresIndividual: "futuresIndividualEok",
 } as const satisfies Record<LineKey, keyof MarketOverviewIntradayPoint>;
 
-export interface LinePoint {
+const SESSION_OPEN_SECONDS = 9 * 3_600;
+const SESSION_CLOSE_SECONDS = 15.5 * 3_600;
+
+export interface PlotPoint {
   at: number;
-  eok: number;
+  value: number;
 }
 
-export interface CumulativeLines {
+export interface AxisMark {
+  at: number;
+  label: string;
+}
+
+export interface FlowChart {
+  from: number;
+  to: number;
+  stops: readonly AxisMark[];
+  series: Record<LineKey, readonly (readonly PlotPoint[])[]>;
+  levels: readonly PlotPoint[];
+  markLabel: (at: number) => string;
+}
+
+export interface PlotRange {
   from: number;
   to: number;
   min: number;
   max: number;
-  visible: ReadonlySet<LineKey>;
-  series: Record<LineKey, LinePoint[][]>;
-  spotRange: { from: number; to: number } | null;
-}
-
-function valueAt(point: MarketOverviewIntradayPoint, key: LineKey): number | null {
-  const raw = point[FIELD[key]];
-  return raw === null || raw === undefined ? null : Number(raw);
-}
-
-const hasAnyValue = (point: MarketOverviewIntradayPoint, keys: readonly LineKey[]): boolean =>
-  keys.some((key) => valueAt(point, key) !== null);
-
-const byLine = <T>(valueOf: (key: LineKey) => T): Record<LineKey, T> =>
-  Object.fromEntries(LINE_KEYS.map((key) => [key, valueOf(key)])) as Record<LineKey, T>;
-
-function segmentsOf(points: readonly MarketOverviewIntradayPoint[], key: LineKey): LinePoint[][] {
-  const segments: LinePoint[][] = [];
-  let segment: LinePoint[] = [];
-  for (const point of points) {
-    const eok = valueAt(point, key);
-    if (eok === null) {
-      if (segment.length > 0) segments.push(segment);
-      segment = [];
-      continue;
-    }
-    segment.push({ at: point.at, eok });
-  }
-  if (segment.length > 0) segments.push(segment);
-  return segments;
-}
-
-export function cumulativeLines(
-  points: readonly MarketOverviewIntradayPoint[],
-  visible: ReadonlySet<LineKey> = new Set(LINE_KEYS),
-): CumulativeLines | null {
-  const ordered = points.toSorted((a, b) => a.at - b.at);
-  const spotPoints = ordered.filter((point) => hasAnyValue(point, SUBJECTS));
-  const spotRange = spotPoints.length > 0 ? { from: spotPoints[0]!.at, to: spotPoints.at(-1)!.at } : null;
-  const axisKeys = [...SUBJECTS, ...FUTURES_LINE_KEYS.filter((key) => visible.has(key))];
-  const active = ordered.filter((point) => hasAnyValue(point, axisKeys));
-  if (active.length === 0) return null;
-
-  const from = active[0]!.at;
-  const to = active.at(-1)!.at;
-  const span = ordered.filter((point) => point.at >= from && point.at <= to);
-  const series = byLine((key) => (visible.has(key) ? segmentsOf(span, key) : []));
-  const values = LINE_KEYS.flatMap((key) => series[key].flat().map((point) => point.eok));
-  return {
-    from,
-    to,
-    min: values.reduce((low, eok) => Math.min(low, eok), 0),
-    max: values.reduce((high, eok) => Math.max(high, eok), 0),
-    visible,
-    series,
-    spotRange,
-  };
-}
-
-export function drawnFuturesLines(lines: CumulativeLines): FuturesLineKey[] {
-  return FUTURES_LINE_KEYS.filter((key) => lines.series[key].length > 0);
 }
 
 export interface Frame {
@@ -113,76 +59,136 @@ export interface Frame {
   height: number;
 }
 
-function segmentsPath(segments: readonly LinePoint[][], lines: CumulativeLines, frame: Frame): string {
-  const spanX = Math.max(lines.to - lines.from, 1);
-  const spanY = Math.max(lines.max - lines.min, 1);
-  const x = (at: number) => ((at - lines.from) / spanX) * frame.width;
-  const y = (eok: number) => frame.height - ((eok - lines.min) / spanY) * frame.height;
+const byLine = <T>(valueOf: (key: LineKey) => T): Record<LineKey, T> =>
+  Object.fromEntries(LINE_KEYS.map((key) => [key, valueOf(key)])) as Record<LineKey, T>;
+
+function segmentsOf(points: readonly { at: number; value: number | null }[]): PlotPoint[][] {
+  const segments: PlotPoint[][] = [];
+  let segment: PlotPoint[] = [];
+  for (const { at, value } of points) {
+    if (value !== null) {
+      segment.push({ at, value });
+      continue;
+    }
+    if (segment.length > 0) segments.push(segment);
+    segment = [];
+  }
+  if (segment.length > 0) segments.push(segment);
+  return segments;
+}
+
+const intradayValue = (point: MarketOverviewIntradayPoint, key: LineKey): number | null => {
+  const raw = point[INTRADAY_FIELD[key]];
+  return raw === null || raw === undefined ? null : Number(raw);
+};
+
+export function intradayChart(day: KstDate, points: readonly MarketOverviewIntradayPoint[], minuteBars: readonly Bar[]): FlowChart | null {
+  const ordered = points.toSorted((a, b) => a.at - b.at);
+  const series = byLine((key) => segmentsOf(ordered.map((point) => ({ at: point.at, value: intradayValue(point, key) }))));
+  if (LINE_KEYS.every((key) => series[key].length === 0)) return null;
+  const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
+  const [from, to] = [dayStart + SESSION_OPEN_SECONDS, dayStart + SESSION_CLOSE_SECONDS];
+  return {
+    from,
+    to,
+    stops: ordered.map(({ at }) => ({ at, label: formatKstClock(at) })),
+    series,
+    levels: minuteBars.filter((bar) => bar.t >= from && bar.t <= to).map((bar) => ({ at: bar.t, value: bar.c })),
+    markLabel: formatKstClock,
+  };
+}
+
+const dotted = (date: string): string => date.replaceAll("-", ".");
+
+function runningTotals(dates: readonly string[], netByDate: ReadonlyMap<string, number>): { at: number; value: number | null }[] {
+  let total = 0;
+  return [
+    { at: 0, value: 0 },
+    ...dates.map((date, index) => {
+      const net = netByDate.get(date);
+      total += net ?? 0;
+      return { at: index + 1, value: net === undefined ? null : total };
+    }),
+  ];
+}
+
+export function periodChart(
+  investors: readonly MarketOverviewInvestorDay[],
+  program: readonly MarketOverviewProgramDay[] | null,
+  dayBars: readonly Bar[],
+  unit: FlowUnit,
+): FlowChart | null {
+  if (investors.length === 0) return null;
+  const dates = investors.map((day) => day.date);
+  const closeByDate = new Map(dayBars.map((bar) => [kstIsoDate(bar.t), bar.c]));
+  const dateBefore = [...closeByDate.keys()].filter((date) => date < dates[0]!).toSorted().at(-1);
+  const axis = [dateBefore ?? null, ...dates];
+  const kept = new Set(axis.flatMap((_, at) => (at === 0 || isLastOfUnit(dates, at - 1, unit) ? [at] : [])));
+  const lineOf = (netByDate: ReadonlyMap<string, number>) => segmentsOf(runningTotals(dates, netByDate).filter(({ at }) => kept.has(at)));
+  const investorLine = (netOf: (day: MarketOverviewInvestorDay) => bigint) => lineOf(new Map(investors.map((day) => [day.date, Number(netOf(day))])));
+  const labelAt = (at: number): string => axis[at] ?? dates[0]!;
+  return {
+    from: 0,
+    to: dates.length,
+    stops: [...kept].map((at) => ({ at, label: at === 0 && dateBefore === undefined ? "시작" : dotted(labelAt(at)) })),
+    series: {
+      foreign: investorLine((day) => day.foreignEok),
+      institution: investorLine((day) => day.institutionEok),
+      individual: investorLine((day) => day.individualEok),
+      program: program === null || program.length === 0 ? [] : lineOf(new Map(program.map((day) => [day.date, day.totalEok]))),
+      futuresForeign: [],
+    },
+    levels: axis.flatMap((date, at) => {
+      const close = date === null ? undefined : closeByDate.get(date);
+      return close === undefined || !kept.has(at) ? [] : [{ at, value: close }];
+    }),
+    markLabel: (at) => dotted(labelAt(at).slice(5)),
+  };
+}
+
+export const presentKeys = (chart: FlowChart): LineKey[] => LINE_KEYS.filter((key) => chart.series[key].length > 0);
+
+export function linesRange(chart: FlowChart, shown: readonly LineKey[]): PlotRange {
+  const points = shown.flatMap((key) => chart.series[key].flat());
+  return points.reduce<PlotRange>(
+    (range, { at, value }) => ({ from: Math.min(range.from, at), to: Math.max(range.to, at), min: Math.min(range.min, value), max: Math.max(range.max, value) }),
+    { from: chart.from, to: chart.to, min: 0, max: 0 },
+  );
+}
+
+export function levelsRange(chart: FlowChart, { from, to }: PlotRange): PlotRange {
+  const values = chart.levels.map((point) => point.value);
+  return {
+    from,
+    to,
+    min: values.reduce((low, value) => Math.min(low, value), Number.POSITIVE_INFINITY),
+    max: values.reduce((high, value) => Math.max(high, value), Number.NEGATIVE_INFINITY),
+  };
+}
+
+export const xFraction = (range: PlotRange, at: number): number => (at - range.from) / Math.max(range.to - range.from, 1);
+
+export const yFraction = (range: PlotRange, value: number): number => (range.max === range.min ? 0.5 : 1 - (value - range.min) / (range.max - range.min));
+
+const coordinates = ({ at, value }: PlotPoint, range: PlotRange, frame: Frame): string =>
+  `${(xFraction(range, at) * frame.width).toFixed(1)} ${(yFraction(range, value) * frame.height).toFixed(1)}`;
+
+export function linePath(segments: readonly (readonly PlotPoint[])[], range: PlotRange, frame: Frame): string {
   return segments
-    .map((segment) =>
-      (segment.length === 1 ? [segment[0]!, segment[0]!] : segment)
-        .map((point, i) => `${i === 0 ? "M" : "L"}${x(point.at).toFixed(1)} ${y(point.eok).toFixed(1)}`)
-        .join(" "),
-    )
+    .map((segment) => (segment.length === 1 ? [segment[0]!, segment[0]!] : segment).map((point, index) => `${index === 0 ? "M" : "L"}${coordinates(point, range, frame)}`).join(" "))
     .join(" ");
 }
 
-export function linePath(lines: CumulativeLines, key: LineKey, frame: Frame): string {
-  return segmentsPath(lines.series[key], lines, frame);
+export function dotsPath(segments: readonly (readonly PlotPoint[])[], range: PlotRange, frame: Frame): string {
+  return segments.flat().map((point) => `M${coordinates(point, range, frame)}h0`).join(" ");
 }
 
-export function extendedBands(lines: CumulativeLines, frame: Frame): Array<{ x: number; width: number }> {
-  if (drawnFuturesLines(lines).length === 0 || lines.spotRange === null) return [];
-  const spanX = Math.max(lines.to - lines.from, 1);
-  const x = (at: number) => ((at - lines.from) / spanX) * frame.width;
-  const bands: Array<{ x: number; width: number }> = [];
-  if (lines.from < lines.spotRange.from) {
-    bands.push({ x: 0, width: x(lines.spotRange.from) });
-  }
-  if (lines.to > lines.spotRange.to) {
-    const start = x(lines.spotRange.to);
-    bands.push({ x: start, width: frame.width - start });
-  }
-  return bands;
+export function nearestStop(chart: FlowChart, at: number): AxisMark {
+  return chart.stops.reduce((best, stop) => (Math.abs(stop.at - at) < Math.abs(best.at - at) ? stop : best));
 }
 
-export function zeroY(lines: CumulativeLines, frame: Frame): number {
-  const spanY = Math.max(lines.max - lines.min, 1);
-  return frame.height - ((0 - lines.min) / spanY) * frame.height;
-}
+export const valueAt = (chart: FlowChart, key: LineKey, at: number): number | null => chart.series[key].flat().find((point) => point.at === at)?.value ?? null;
 
-export function pointTimes(lines: CumulativeLines): number[] {
-  const times = new Set<number>();
-  for (const key of LINE_KEYS) for (const segment of lines.series[key]) for (const point of segment) times.add(point.at);
-  return [...times].toSorted((a, b) => a - b);
-}
+export const levelAt = (chart: FlowChart, at: number): number | null => chart.levels.findLast((point) => point.at <= at)?.value ?? null;
 
-export function nearestTime(lines: CumulativeLines, at: number): number {
-  const times = pointTimes(lines);
-  return times.reduce((best, time) => (Math.abs(time - at) < Math.abs(best - at) ? time : best), times[0] ?? lines.from);
-}
-
-export function valuesAt(lines: CumulativeLines, at: number): Record<LineKey, number | null> {
-  return byLine((key) => lines.series[key].flat().find((point) => point.at === at)?.eok ?? null);
-}
-
-export function lastValues(lines: CumulativeLines): Record<LineKey, number | null> {
-  return byLine((key) => lines.series[key].at(-1)?.at(-1)?.eok ?? null);
-}
-
-export function yFraction(lines: CumulativeLines, eok: number): number {
-  return 1 - (eok - lines.min) / Math.max(lines.max - lines.min, 1);
-}
-
-export function spreadLabels(fractions: readonly number[], gap: number): number[] {
-  const order = fractions.map((fraction, index) => ({ fraction, index })).toSorted((a, b) => a.fraction - b.fraction);
-  const placed = order.map((entry) => entry.fraction);
-  for (let i = 1; i < placed.length; i += 1) placed[i] = Math.max(placed[i]!, placed[i - 1]! + gap);
-  if ((placed.at(-1) ?? 0) > 1) {
-    placed[placed.length - 1] = 1;
-    for (let i = placed.length - 2; i >= 0; i -= 1) placed[i] = Math.min(placed[i]!, placed[i + 1]! - gap);
-  }
-  const result = new Array<number>(fractions.length).fill(0);
-  order.forEach((entry, i) => { result[entry.index] = placed[i]!; });
-  return result;
-}
+export const lastValue = (chart: FlowChart, key: LineKey): number | null => chart.series[key].at(-1)?.at(-1)?.value ?? null;

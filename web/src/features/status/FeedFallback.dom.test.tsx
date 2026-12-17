@@ -137,7 +137,7 @@ test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·�
 
   useKiwoomLinkStore.getState().receiveSourceSnapshot(KIS_FAILED_KIWOOM_RECEIVES, 0);
   const marketView = renderWithProviders(<MarketPage />);
-  expect(await screen.findByText("코스피")).toBeTruthy();
+  expect((await screen.findAllByText("코스피")).length).toBeGreaterThan(0);
   expect(screen.queryByText("시세 연결 전입니다")).toBeNull();
   marketView.client.clear();
 });

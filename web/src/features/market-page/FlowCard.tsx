@@ -1,419 +1,173 @@
-import { memo, useMemo, useState, type PointerEvent } from "react";
+import { useState, type ReactNode } from "react";
+import type { Bar } from "../../api/generated/Bar";
+import type { BarsPage } from "../../api/generated/BarsPage";
 import type { Market } from "../../api/generated/Market";
-import type { MarketOverviewFuturesFlow } from "../../api/generated/MarketOverviewFuturesFlow";
-import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
-import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketFlow, useMarketIntraday } from "../../session/marketOverview";
-import { formatKstClock } from "../../lib/time";
+import { useMarketFlow, useMarketIndexBars, useMarketIntraday } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
-import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
-import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, SnapshotBadge } from "./CardPart";
-import {
-  cumulativeLines,
-  drawnFuturesLines,
-  extendedBands,
-  FUTURES_LINE_KEYS,
-  FUTURES_LINE_SUBJECT,
-  lastValues,
-  LINE_KEYS,
-  LINE_LABEL,
-  linePath,
-  nearestTime,
-  spreadLabels,
-  SUBJECT_LABEL,
-  SUBJECTS,
-  valuesAt,
-  yFraction,
-  zeroY,
-  type CumulativeLines,
-  type FuturesLineKey,
-  type LineKey,
-  type Subject,
-} from "./cumulativeLines";
-import {
-  FUTURES_SUBJECTS,
-  futuresTotals,
-  hasIntradayFutures,
-  signedContracts,
-  syncVerdict,
-  type FuturesUnit,
-  type SyncVerdict,
-} from "./futuresFlow";
-import { investorTotals } from "./investorTotals";
-import { signedEok, toneOf } from "./marketFormat";
+import { Segmented } from "../ui/Segmented";
+import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, PartView, SnapshotBadge } from "./CardPart";
+import { FlowPlot, LineSwatch } from "./FlowPlot";
+import { MarketColumns, MarketHead } from "./MarketColumns";
+import { intradayChart, lastValue, LINE_LABEL, periodChart, presentKeys, type FlowChart, type LineKey } from "./cumulativeLines";
+import { MARKET_LABEL } from "./derivedFormat";
+import { canUseUnit, FLOW_PERIOD_LABEL, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, type FlowPeriod, type FlowUnit } from "./flowPeriod";
+import { signedEok } from "./marketFormat";
+import { marketsOf } from "./marketUrlState";
 
-const FRAME = { width: 320, height: 120 };
-const GRID_FRACTIONS = [0, 0.5, 1] as const;
-const LABEL_GAP = 0.12;
-const HIDDEN_AT_FIRST: readonly LineKey[] = ["futuresInstitution", "futuresIndividual"];
-const BARS_SKELETON = { shape: "line", minHeight: "var(--mk-skeleton-flow-bars)" } as const;
-const LINES_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-flow-lines)" } as const;
+const HIDDEN_AT_FIRST: readonly LineKey[] = ["program"];
+const FLOW_SKELETON = { shape: "chart", minHeight: "var(--mk-flow-chart)" } as const;
+const PERIOD_OPTIONS = FLOW_PERIODS.map((period) => ({ value: period, label: FLOW_PERIOD_LABEL[period] }));
 
-function isFuturesUnsupported(part: MarketOverviewPart<MarketOverviewFuturesFlow> | undefined): boolean {
-  return part === undefined || (part.status === "failed" && part.error.reason === "unsupported_by_source");
-}
-
-function SubjectBars({ totals }: { totals: Record<Subject, number | null> }) {
-  const largest = Math.max(1, ...SUBJECTS.map((subject) => Math.abs(totals[subject] ?? 0)));
-  return (
-    <ul className="mk-bars" aria-label="주체별 순매수 막대">
-      {SUBJECTS.map((subject) => {
-        const value = totals[subject];
-        return (
-          <li key={subject} className="mk-bar-row" data-subject={subject} data-eok={value ?? undefined}>
-            <span className="mk-bar-label"><i className="mk-swatch" data-series={subject} aria-hidden="true" />{SUBJECT_LABEL[subject]}</span>
-            <span className="mk-bar-track">
-              {value !== null && <i data-side={toneOf(value)} style={{ width: `${(Math.abs(value) / largest) * 50}%`, [value < 0 ? "right" : "left"]: "50%" }} />}
-            </span>
-            <span className="mk-bar-value" data-tone={value === null ? "flat" : toneOf(value)}>{value === null ? "—" : signedEok(value)}</span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function FuturesBars({
-  flow,
-  period,
-  unit,
-  onUnitChange,
-  verdict,
-}: {
-  flow: MarketOverviewFuturesFlow;
-  period: MarketOverviewPeriod;
-  unit: FuturesUnit;
-  onUnitChange: (unit: FuturesUnit) => void;
-  verdict: SyncVerdict;
-}) {
-  const targetDays = Number(period);
-  const totals = useMemo(() => futuresTotals(flow, targetDays), [flow, targetDays]);
-  const values = unit === "contracts" && totals.hasContracts ? totals.contracts : totals.eok;
-  const largest = Math.max(1, ...FUTURES_SUBJECTS.map((subject) => Math.abs(values[subject] ?? 0)));
-  const formatValue = unit === "contracts" && totals.hasContracts ? signedContracts : (v: number | null) => (v === null ? "—" : signedEok(v));
-
-  return (
-    <div className="mk-flow-fut" data-testid="futures-section">
-      <div className="mk-part-head">
-        <h4>코스피200 선물 · 최근 {period}거래일</h4>
-        {totals.coverageDays < totals.targetDays && (
-          <Badge>지수선물 원장 {totals.coverageDays}/{totals.targetDays}일</Badge>
-        )}
-        <span className="mk-fut-sync" data-state={verdict.state} data-testid="futures-sync">{verdict.label}</span>
-        <span className="mk-mini-seg mk-fut-unit" role="group" aria-label="선물 단위">
-          <button type="button" aria-pressed={unit === "eok"} onClick={() => onUnitChange("eok")}>억원</button>
-          <button type="button" aria-pressed={unit === "contracts"} disabled={!totals.hasContracts} onClick={() => onUnitChange("contracts")}>계약</button>
-        </span>
-      </div>
-      {totals.coverageDays === 0 ? (
-        <EmptyNote>원장 쌓는 중</EmptyNote>
-      ) : (
-        <ul className="mk-bars mk-bars-fut" aria-label="선물 주체별 순매수 막대">
-          {FUTURES_SUBJECTS.map((subject) => {
-            const value = values[subject];
-            return (
-              <li key={subject} className="mk-bar-row" data-subject={subject} data-futures="true">
-                <span className="mk-bar-label">
-                  <i className="mk-swatch" data-series={subject} data-futures="true" aria-hidden="true" />
-                  {SUBJECT_LABEL[subject]}
-                </span>
-                <span className="mk-bar-track">
-                  {value !== null && (
-                    <i
-                      data-side={toneOf(value)}
-                      data-futures="true"
-                      style={{ width: `${(Math.abs(value) / largest) * 50}%`, [value < 0 ? "right" : "left"]: "50%" }}
-                    />
-                  )}
-                </span>
-                <span className="mk-bar-value" data-tone={value === null ? "flat" : toneOf(value)}>
-                  {formatValue(value)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function FuturesSwatch({ line }: { line: FuturesLineKey }) {
-  return <i className="mk-swatch" data-series={FUTURES_LINE_SUBJECT[line]} data-futures="true" aria-hidden="true" />;
-}
-
-const LinesPlot = memo(function LinesPlot({ lines }: { lines: CumulativeLines }) {
-  const zero = zeroY(lines, FRAME);
-  const bands = extendedBands(lines, FRAME);
-  return (
-    <svg className="mk-lines-plot" viewBox={`0 0 ${FRAME.width} ${FRAME.height}`} role="img" aria-label="장중 누적선" preserveAspectRatio="none">
-      {bands.map((band, index) => (
-        <rect key={index} className="mk-lines-ext" x={band.x} y={0} width={band.width} height={FRAME.height} />
-      ))}
-      {GRID_FRACTIONS.map((fraction) => (
-        <line key={fraction} className="mk-lines-grid" x1={0} x2={FRAME.width} y1={fraction * FRAME.height} y2={fraction * FRAME.height} vectorEffect="non-scaling-stroke" />
-      ))}
-      <line className="mk-lines-zero" x1={0} x2={FRAME.width} y1={zero} y2={zero} />
-      {SUBJECTS.filter((subject) => lines.visible.has(subject)).map((subject) => (
-        <path key={subject} className="mk-line" data-subject={subject} d={linePath(lines, subject, FRAME)} vectorEffect="non-scaling-stroke" />
-      ))}
-      {drawnFuturesLines(lines).map((key) => (
-        <path key={key} className="mk-line" data-subject={key} data-futures="true" d={linePath(lines, key, FRAME)} vectorEffect="non-scaling-stroke" />
-      ))}
-    </svg>
-  );
-});
-
-function LineEnds({ lines }: { lines: CumulativeLines }) {
-  const ends = useMemo(() => {
-    const last = lastValues(lines);
-    const items = LINE_KEYS.flatMap((key) => {
-      const eok = last[key];
-      return eok === null ? [] : [{ key, eok }];
-    });
-    const spread = spreadLabels(items.map((item) => yFraction(lines, item.eok)), LABEL_GAP);
-    return items.map((item, index) => ({ ...item, top: spread[index]! }));
-  }, [lines]);
-  return (
-    <ul className="mk-lines-ends" aria-label="선 끝 값">
-      {ends.map((end) => (
-        <li key={end.key} data-subject={end.key} style={{ top: `${end.top * 100}%` }}>
-          {LINE_LABEL[end.key]} {signedEok(end.eok)}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function LinesPointer({ lines }: { lines: CumulativeLines }) {
-  const [at, setAt] = useState<number | null>(null);
-  const onMove = (event: PointerEvent<HTMLDivElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / Math.max(box.width, 1)));
-    setAt(nearestTime(lines, lines.from + fraction * (lines.to - lines.from)));
-  };
-  const left = at === null ? 0 : ((at - lines.from) / Math.max(lines.to - lines.from, 1)) * 100;
-  const values = at === null ? null : valuesAt(lines, at);
-  const futuresKeys = drawnFuturesLines(lines);
-  return (
-    <div className="mk-lines-pointer" onPointerMove={onMove} onPointerLeave={() => setAt(null)} data-testid="flow-pointer">
-      {at !== null && values !== null && (
-        <>
-          <span className="mk-lines-cursor" style={{ left: `${left}%` }} />
-          <div className="mk-lines-tip" role="tooltip" data-side={left > 55 ? "left" : "right"} style={{ left: `${left}%` }}>
-            <strong>{formatKstClock(at)}</strong>
-            {SUBJECTS.filter((subject) => lines.visible.has(subject)).map((subject) => (
-              <span key={subject} data-subject={subject}><i className="mk-swatch" data-series={subject} aria-hidden="true" />{SUBJECT_LABEL[subject]} {values[subject] === null ? "—" : signedEok(values[subject])}</span>
-            ))}
-            {futuresKeys.length > 0 && SUBJECTS.some((subject) => lines.visible.has(subject)) && <hr className="mk-lines-tip-sep" />}
-            {futuresKeys.map((key) => (
-              <span key={key} data-subject={key} data-futures="true"><FuturesSwatch line={key} />{LINE_LABEL[key]} {values[key] === null ? "—" : signedEok(values[key])}</span>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function LineLegend({ futures, visible, onToggle }: { futures: boolean; visible: ReadonlySet<LineKey>; onToggle: (key: LineKey) => void }) {
-  return (
-    <ul className="mk-legend" aria-label="누적선 범례">
-      {futures && <li className="mk-legend-caption">현물</li>}
-      {SUBJECTS.map((subject) => (
-        <li key={subject} data-subject={subject}>
-          <Chip size="xs" pressed={visible.has(subject)} onPressedChange={() => onToggle(subject)}>
-            <i className="mk-swatch" data-series={subject} aria-hidden="true" />
-            {SUBJECT_LABEL[subject]}
-          </Chip>
-        </li>
-      ))}
-      {futures && <li className="mk-legend-caption">코스피200 선물</li>}
-      {futures && FUTURES_LINE_KEYS.map((key) => (
-        <li key={key} data-subject={key}>
-          <Chip size="xs" aria-label={LINE_LABEL[key]} pressed={visible.has(key)} onPressedChange={() => onToggle(key)}>
-            <FuturesSwatch line={key} />
-            {SUBJECT_LABEL[FUTURES_LINE_SUBJECT[key]]}
-          </Chip>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function IntradayLines({
-  query,
-  on,
-  futuresDrawable,
-  hidden,
-  onToggle,
-}: {
-  query: ReturnType<typeof useMarketIntraday>;
-  on: boolean;
-  futuresDrawable: boolean;
+interface LineToggle {
   hidden: ReadonlySet<LineKey>;
   onToggle: (key: LineKey) => void;
-}) {
-  const keys: readonly LineKey[] = futuresDrawable ? LINE_KEYS : SUBJECTS;
-  const visible = new Set(keys.filter((key) => !hidden.has(key)));
+}
+
+const barsOf = (page: BarsPage | undefined): readonly Bar[] => (page === undefined ? [] : page.current === null ? page.bars : [...page.bars, page.current]);
+
+function LineLegend({ chart, hidden, onToggle }: { chart: FlowChart } & LineToggle) {
   return (
-    <section className="mk-flow-part mk-flow-lines" aria-label="오늘 누적선">
-      <div className="mk-part-head">
-        <h4>오늘 누적선</h4>
+    <ul className="mk-legend" aria-label="누적선 범례">
+      {presentKeys(chart).map((key) => (
+        <li key={key} data-line={key}>
+          <Chip size="xs" aria-label={LINE_LABEL[key]} pressed={!hidden.has(key)} onPressedChange={() => onToggle(key)}>
+            <LineSwatch line={key} />
+            {LINE_LABEL[key]} <b className="mk-num">{signedEok(Math.round(lastValue(chart, key) ?? 0))}</b>
+          </Chip>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FlowChartView({ chart, label, emptyNote, levelsFailed, hidden, onToggle, children }: { chart: FlowChart | null; label: string; emptyNote: string; levelsFailed: boolean; children?: ReactNode } & LineToggle) {
+  if (chart === null) return <div className="mk-flow-empty"><EmptyNote>{emptyNote}</EmptyNote></div>;
+  return (
+    <>
+      <FlowPlot chart={chart} shown={presentKeys(chart).filter((key) => !hidden.has(key))} label={label} />
+      <LineLegend chart={chart} hidden={hidden} onToggle={onToggle} />
+      {levelsFailed && <p className="mk-hint">지수 선을 받지 못했습니다</p>}
+      {children}
+    </>
+  );
+}
+
+function TodayFlow({ market, enabled, ...toggle }: { market: Market; enabled: boolean } & LineToggle) {
+  const query = useMarketIntraday(market, { enabled });
+  const bars = useMarketIndexBars(market, "1m", { enabled });
+  return (
+    <>
+      <MarketHead market={market}>
         <SnapshotBadge day={query.data?.snapshotDay} />
-      </div>
-      {!on ? (
-        <FeedUnavailable />
-      ) : (
-        <Loaded query={query} label="장중 누적선" skeleton={LINES_SKELETON}>
-          {(flow) => {
-            const lines = cumulativeLines(flow.points, visible);
-            if (lines === null) {
-              return (
-                <>
-                  <EmptyNote>
-                    {flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
-                  </EmptyNote>
-                  {futuresDrawable && <LineLegend futures={futuresDrawable} visible={visible} onToggle={onToggle} />}
-                </>
-              );
-            }
-            const ticks = [lines.max, (lines.max + lines.min) / 2, lines.min];
-            const middle = Math.round((lines.from + lines.to) / 2);
-            return (
-              <div className="mk-lines" data-futures={drawnFuturesLines(lines).length > 0 ? "true" : undefined}>
-                <ul className="mk-lines-yaxis" aria-hidden="true">
-                  {ticks.map((eok, index) => <li key={index}>{signedEok(Math.round(eok))}</li>)}
-                </ul>
-                <div className="mk-lines-body">
-                  <LinesPlot lines={lines} />
-                  <LinesPointer lines={lines} />
-                </div>
-                <LineEnds lines={lines} />
-                <ul className="mk-lines-xaxis" aria-hidden="true">
-                  {[lines.from, middle, lines.to].map((at) => <li key={at}>{formatKstClock(at)}</li>)}
-                </ul>
-                <LineLegend futures={futuresDrawable} visible={visible} onToggle={onToggle} />
-              </div>
-            );
-          }}
-        </Loaded>
-      )}
-    </section>
+      </MarketHead>
+      <Loaded query={query} label="장중 누적선" skeleton={FLOW_SKELETON}>
+        {(flow) => (
+          <FlowChartView
+            chart={intradayChart(flow.day, flow.points, barsOf(bars.data))}
+            label={`${MARKET_LABEL[market]} 오늘`}
+            emptyNote={flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
+            levelsFailed={bars.isError && bars.data === undefined}
+            {...toggle}
+          />
+        )}
+      </Loaded>
+    </>
+  );
+}
+
+function PeriodFlow({ market, period, unit, enabled, ...toggle }: { market: Market; period: MarketOverviewPeriod; unit: FlowUnit; enabled: boolean } & LineToggle) {
+  const query = useMarketFlow(market, period, { enabled });
+  const bars = useMarketIndexBars(market, "D", { enabled });
+  return (
+    <>
+      <MarketHead market={market} />
+      <Loaded query={query} label="기간 누적선" skeleton={FLOW_SKELETON}>
+        {(card) => (
+          <PartView part={card.investors} onRetry={() => void query.refetch()}>
+            {(investors) => (
+              <FlowChartView
+                chart={periodChart(investors, card.program.status === "ok" ? card.program.value : null, barsOf(bars.data), unit)}
+                label={`${MARKET_LABEL[market]} 최근 ${card.period}일`}
+                emptyNote="이 기간의 수급 자료가 없습니다"
+                levelsFailed={bars.isError && bars.data === undefined}
+                {...toggle}
+              >
+                {card.program.status === "failed" && <CardError message={card.program.error.message} code={card.program.error.code} />}
+              </FlowChartView>
+            )}
+          </PartView>
+        )}
+      </Loaded>
+    </>
   );
 }
 
 export function FlowCard({
   scope,
-  market,
   period,
+  unit,
+  onPeriodChange,
+  onUnitChange,
   enabled,
-  onScopeChange,
 }: {
   scope: MarketOverviewScope;
-  market: Market;
-  period: MarketOverviewPeriod;
+  period: FlowPeriod;
+  unit: FlowUnit;
+  onPeriodChange: (next: FlowPeriod) => void;
+  onUnitChange: (next: FlowUnit) => void;
   enabled: boolean;
-  onScopeChange?: (scope: MarketOverviewScope) => void;
 }) {
-  const on = useOverviewOn("flow");
+  const periodOn = useOverviewOn("flow");
   const intradayOn = useOverviewOn("intradayFlow");
-  const query = useMarketFlow(market, period, { enabled: enabled && on });
-  const intradayQuery = useMarketIntraday(market, { enabled: enabled && intradayOn });
-  const [unit, setUnit] = useState<FuturesUnit>("eok");
-  const [hiddenLines, setHiddenLines] = useState<ReadonlySet<LineKey>>(() => new Set(HIDDEN_AT_FIRST));
-  const toggleLine = (key: LineKey) =>
-    setHiddenLines((previous) => {
+  const on = period === "today" ? intradayOn : periodOn;
+  const [firstMarket] = marketsOf(scope);
+  const intradaySource = useMarketIntraday(firstMarket, { enabled: enabled && on && period === "today" }).data?.context.source;
+  const periodSource = useMarketFlow(firstMarket, period === "today" ? "20" : period, { enabled: enabled && on && period !== "today" }).data?.context.source;
+  const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(() => new Set(HIDDEN_AT_FIRST));
+  const onToggle = (key: LineKey) =>
+    setHidden((previous) => {
       const next = new Set(previous);
       if (!next.delete(key)) next.add(key);
       return next;
     });
 
-  const futuresPart = query.data?.futures;
-  const futuresUnsupported = query.data !== undefined && isFuturesUnsupported(futuresPart);
-  const intradayPoints: readonly MarketOverviewIntradayPoint[] = intradayQuery.data?.points ?? [];
-  const verdict = useMemo(() => syncVerdict(intradayPoints), [intradayPoints]);
-  const hasContracts = useMemo(
-    () => (futuresPart?.status === "ok" ? futuresTotals(futuresPart.value, Number(period)).hasContracts : false),
-    [futuresPart, period],
-  );
-  const effectiveUnit: FuturesUnit = unit === "contracts" && hasContracts ? "contracts" : "eok";
-  const futuresDrawable = market === "kospi" && hasIntradayFutures(intradayPoints);
-
   return (
     <CardShell
-      title="누가 사고 파나"
+      title="누적 순매수"
       card="flow"
-      basis={
+      source={period === "today" ? intradaySource : periodSource}
+      controls={
         <>
-          <MarketBasisBadge scope={scope} />
-          <Badge>{period}일</Badge>
-          {query.data?.context.phase === "preMarket" && <Badge>당일 수급 09:00 개시</Badge>}
-          {futuresUnsupported && <Badge>지수선물 자료 준비 중</Badge>}
+          <Segmented label="기간" mode="pressed" size="sm" value={period} options={PERIOD_OPTIONS} onChange={onPeriodChange} />
+          {period !== "today" && (
+            <Segmented
+              label="단위"
+              mode="pressed"
+              size="sm"
+              value={unit}
+              options={FLOW_UNITS.map((value) => ({ value, label: FLOW_UNIT_LABEL[value], disabled: !canUseUnit(period, value) }))}
+              onChange={onUnitChange}
+            />
+          )}
         </>
       }
-      source={query.data?.context.source}
     >
-      <div className="mk-flow">
-        <section className="mk-flow-part" aria-label="주체별 순매수">
-          <h4>주체별 순매수 · 최근 {period}거래일</h4>
-          {!on ? <FeedUnavailable /> : <Loaded query={query} label="주체별 수급" skeleton={BARS_SKELETON}>
-            {(card) => {
-              const investors = card.investors.status === "ok" ? card.investors.value : null;
-              const program = card.program.status === "ok" ? card.program.value : null;
-              const failed = card.investors.status === "failed" ? card.investors.error.message : card.program.status === "failed" ? card.program.error.message : null;
-              const futures = card.futures;
-              const isPreMarket = card.context.phase === "preMarket";
-              return (
-                <>
-                  {isPreMarket && investors !== null && investors.length === 0 && failed === null ? (
-                    <EmptyNote>당일 투자자 수급은 09:00 개시 후 집계합니다</EmptyNote>
-                  ) : (
-                    <>
-                      <SubjectBars totals={investorTotals(investors, program)} />
-                      {isPreMarket && investors !== null && investors.length > 0 && (
-                        <p className="mk-part-note">직전 거래일 확정 기준 · 당일 투자자 수급은 09:00 개시 후 집계합니다</p>
-                      )}
-                    </>
-                  )}
-                  {failed !== null && <CardError message={failed} />}
-                  {futures?.status === "ok" && (
-                    market === "kosdaq" ? (
-                      <div className="mk-fut-fold" data-testid="futures-kosdaq-note">
-                        <span>지수선물은 코스피200 기준입니다 · </span>
-                        <button type="button" className="mk-fut-link" onClick={() => onScopeChange?.("kospi")}>
-                          코스피로 보기
-                        </button>
-                      </div>
-                    ) : (
-                      <FuturesBars
-                        flow={futures.value}
-                        period={period}
-                        unit={effectiveUnit}
-                        onUnitChange={setUnit}
-                        verdict={verdict}
-                      />
-                    )
-                  )}
-                  {futures?.status === "failed" && futures.error.reason !== "unsupported_by_source" && (
-                    <CardError message={futures.error.message} code={futures.error.code} />
-                  )}
-                </>
-              );
-            }}
-          </Loaded>}
-        </section>
-        <IntradayLines
-          query={intradayQuery}
-          on={intradayOn}
-          futuresDrawable={futuresDrawable}
-          hidden={hiddenLines}
-          onToggle={toggleLine}
-        />
-      </div>
+      {!on ? (
+        <FeedUnavailable />
+      ) : (
+        <MarketColumns scope={scope}>
+          {(market) =>
+            period === "today" ? (
+              <TodayFlow market={market} enabled={enabled} hidden={hidden} onToggle={onToggle} />
+            ) : (
+              <PeriodFlow market={market} period={period} unit={unit} enabled={enabled} hidden={hidden} onToggle={onToggle} />
+            )
+          }
+        </MarketColumns>
+      )}
     </CardShell>
   );
 }
