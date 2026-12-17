@@ -84,6 +84,8 @@ test("SymbolDragOverlay는 원본 도크 창 탭 바 영역 위에서는 드래�
     view.getByTestId("source-tabs").dispatchEvent(overSource);
   });
   expect(view.container.querySelector("[data-symbol-drag-chip]")).toBeNull();
+  act(() => { useSymbolDragStore.getState().setVerb("반도체에 복사"); });
+  expect(view.container.querySelector("[data-symbol-drag-chip]")?.textContent).toBe("삼성전자반도체에 복사");
 
   const overTarget = new Event("dragover", { bubbles: true, cancelable: true });
   Object.defineProperty(overTarget, "clientX", { value: 320 });

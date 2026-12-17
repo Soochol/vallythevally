@@ -33,9 +33,11 @@ interface SymbolDragState {
   outsideSource: boolean;
   point: { readonly x: number; readonly y: number } | null;
   target: SymbolDropTarget | null;
+  verb: string | null;
   start(payload: SymbolDragPayload): void;
   move(point: { readonly x: number; readonly y: number }, outsideSource: boolean): void;
   setTarget(target: SymbolDropTarget | null): void;
+  setVerb(verb: string | null): void;
   end(): void;
 }
 
@@ -47,7 +49,8 @@ export const useSymbolDragStore = create<SymbolDragState>((set) => ({
   outsideSource: false,
   point: null,
   target: null,
-  start: (payload) => set({ payload, outsideSource: false, point: null, target: null }),
+  verb: null,
+  start: (payload) => set({ payload, outsideSource: false, point: null, target: null, verb: null }),
   move: (point, outsideSource) =>
     set((s) => (s.payload === null ? s : { point, outsideSource, target: outsideSource ? s.target : null })),
   setTarget: (target) =>
@@ -56,7 +59,8 @@ export const useSymbolDragStore = create<SymbolDragState>((set) => ({
       if (s.target && target && s.target.windowId === target.windowId && s.target.surface === target.surface) return s;
       return { target };
     }),
-  end: () => set({ payload: null, outsideSource: false, point: null, target: null }),
+  setVerb: (verb) => set((s) => (s.verb === verb || s.payload === null ? s : { verb })),
+  end: () => set({ payload: null, outsideSource: false, point: null, target: null, verb: null }),
 }));
 
 export function readDraggedSymbol(dataTransfer: DataTransfer | null): SymbolDragPayload | null {

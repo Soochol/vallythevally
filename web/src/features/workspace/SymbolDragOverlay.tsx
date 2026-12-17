@@ -9,6 +9,7 @@ export function SymbolDragOverlay() {
   const payload = useSymbolDragStore((s) => s.payload);
   const outsideSource = useSymbolDragStore((s) => s.outsideSource);
   const point = useSymbolDragStore((s) => s.point);
+  const verb = useSymbolDragStore((s) => s.verb);
 
   useEffect(() => {
     if (payload === null) return;
@@ -28,7 +29,7 @@ export function SymbolDragOverlay() {
     };
   }, [payload]);
 
-  if (!payload || !outsideSource || !point) return null;
+  if (!payload || !point || (!outsideSource && verb === null)) return null;
   return (
     <div
       data-symbol-drag-chip=""
@@ -37,7 +38,7 @@ export function SymbolDragOverlay() {
       style={{ transform: `translate(${point.x + CHIP_OFFSET}px, ${point.y + CHIP_OFFSET}px)` }}
     >
       <span className="symbol-drag-chip-name">{payload.name}</span>
-      <span className="symbol-drag-chip-code">{payload.code}</span>
+      {outsideSource ? <span className="symbol-drag-chip-code">{payload.code}</span> : <span data-symbol-drag-verb="">{verb}</span>}
     </div>
   );
 }

@@ -50,7 +50,7 @@ const symbolsOf = (groupId: string) => useWatchlistStore.getState().lists[0]!.gr
 const groupHead = (name: RegExp): HTMLElement => screen.getByRole("button", { name }).parentElement!;
 const undoLast = () => act(() => { useSelectionStore.getState().toast!.undo!.run(); });
 
-function dragTo(source: HTMLElement, target: HTMLElement, patch: { ctrlKey?: boolean; clientY?: number } = {}) {
+function dragTo(source: HTMLElement, target: HTMLElement, patch: { ctrlKey?: boolean; shiftKey?: boolean; clientY?: number } = {}) {
   const dataTransfer = makeTransfer();
   fireEvent.dragStart(source, { dataTransfer });
   for (const make of [createEvent.dragOver, createEvent.drop]) {
@@ -118,31 +118,68 @@ test("보이는 그룹이 하나면 숨길 수 없다", () => {
   expect(screen.getByRole("menuitem", { name: "이 창에서 숨기기" }).hasAttribute("disabled")).toBe(true);
 });
 
-test("종목을 다른 칸의 빈 바닥에 놓으면 그 칸의 마지막 그룹으로 옮기고 되돌리기를 내놓는다", () => {
+test("종목을 다른 칸의 빈 바닥에 놓으면 그 칸의 마지막 그룹으로 복사하고 되돌리기를 내놓는다", () => {
   seed({ cols: 2, rows: 1, cells: [["chip"], ["cell", "net"]] });
   renderWithProviders(<WatchPanel id={WINDOW} />);
   const row = cellAt(0).querySelector<HTMLElement>('li[data-code="005930"]')!;
   dragTo(row, cellAt(1).querySelector<HTMLElement>("[data-watch-cell-tail]")!);
 
-  expect(symbolsOf("chip")).toEqual(["000660"]);
+  expect(symbolsOf("chip")).toEqual(["005930", "000660"]);
   expect(symbolsOf("net")).toEqual(["035420", "005930"]);
-  expect(useSelectionStore.getState().toast?.text).toMatch(/^옮겼습니다: .+ → 인터넷$/);
+  expect(useSelectionStore.getState().toast?.text).toMatch(/^복사했습니다: .+ → 인터넷$/);
   expect(useSelectionStore.getState().toast?.undo?.available()).toBe(true);
 });
 
-test("Ctrl을 누른 채 다른 칸의 그룹 머리에 놓으면 복사한다", () => {
+test("Shift를 누른 채 다른 칸의 그룹 머리에 놓으면 옮긴다", () => {
   seed({ cols: 2, rows: 1, cells: [["chip"], ["cell", "net"]] });
   renderWithProviders(<WatchPanel id={WINDOW} />);
-  dragTo(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"]')!, groupHead(/^2차전지 1종목$/), { ctrlKey: true });
-  expect(symbolsOf("chip")).toEqual(["005930", "000660"]);
+  dragTo(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"]')!, groupHead(/^2차전지 1종목$/), { shiftKey: true });
+  expect(symbolsOf("chip")).toEqual(["000660"]);
   expect(symbolsOf("cell")).toEqual(["086520", "005930"]);
 });
 
-test("종목을 빈 칸에 놓으면 그 칸에 새 그룹이 생긴다", () => {
+test.each([
+  ["그냥 놓으면 옮기고", {}, ["000660"]],
+  ["Ctrl을 누르면 복사한다", { ctrlKey: true }, ["005930", "000660"]],
+])("같은 칸의 다른 그룹에 %s", (_, keys, left) => {
+  seed({ cols: 2, rows: 1, cells: [["chip", "cell"], ["net"]] });
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  dragTo(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"]')!, groupHead(/^2차전지 1종목$/), keys);
+  expect(symbolsOf("chip")).toEqual(left);
+  expect(symbolsOf("cell")).toEqual(["086520", "005930"]);
+});
+
+test("끄는 동안 놓을 곳에서 할 일을 알리고, 놓을 수 없는 곳은 까닭을 알린다", () => {
+  seed({ cols: 2, rows: 1, cells: [["chip", "cell"], ["net"]] });
+  act(() => { useWatchlistStore.getState().put("L", "005930", "net", null); });
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  const source = cellAt(0).querySelector<HTMLElement>('li[data-code="000660"]')!;
+  const verbOver = (from: HTMLElement, target: HTMLElement) => {
+    const dataTransfer = makeTransfer();
+    fireEvent.dragStart(from, { dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer });
+    const { verb } = useSymbolDragStore.getState();
+    fireEvent.dragEnd(from, { dataTransfer });
+    return verb;
+  };
+  const first = cellAt(0).querySelector<HTMLElement>('li[data-code="005930"]')!;
+  expect(verbOver(source, first)).toBe("순서 바꾸기");
+  expect(verbOver(source, source)).toBeNull();
+  expect(verbOver(source, groupHead(/^2차전지 1종목$/))).toBe("2차전지로 옮김");
+  expect(verbOver(source, groupHead(/^인터넷 2종목$/))).toBe("인터넷에 복사");
+  expect(verbOver(first, groupHead(/^인터넷 2종목$/))).toBe("인터넷에 이미 있음");
+  expect(useSymbolDragStore.getState().verb).toBeNull();
+});
+
+test.each([
+  ["그냥 놓으면 새 그룹에 복사하고", {}, ["005930", "000660"]],
+  ["Shift를 누르면 새 그룹으로 옮긴다", { shiftKey: true }, ["000660"]],
+])("종목을 빈 칸에 %s 이름 칸을 연다", (_, keys, left) => {
   seed({ cols: 3, rows: 1, cells: [["chip"], [], ["cell", "net"]] });
   renderWithProviders(<WatchPanel id={WINDOW} />);
-  dragTo(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"]')!, cellAt(1).querySelector<HTMLElement>(".watch-cell-empty")!);
+  dragTo(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"]')!, cellAt(1).querySelector<HTMLElement>(".watch-cell-empty")!, keys);
   const created = useWatchlistStore.getState().lists[0]!.groups.at(-1)!;
+  expect(symbolsOf("chip")).toEqual(left);
   expect(created.symbols).toEqual(["005930"]);
   expect(groupsByCell()).toEqual([["chip"], [created.id], ["cell", "net"]]);
   expect(within(cellAt(1)).getByRole("textbox", { name: "그룹 이름" })).toBeTruthy();

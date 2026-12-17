@@ -15,6 +15,7 @@ export interface WatchCellHandle {
 interface WatchCellProps {
   readonly index: number;
   readonly framed: boolean;
+  readonly cols: number;
   readonly listName: string;
   readonly sections: readonly WatchSection[];
   readonly grouped: boolean;
@@ -31,7 +32,7 @@ interface WatchCellProps {
   readonly dropOver: boolean;
 }
 
-export function WatchCell({ index, framed, listName, sections, grouped, collapsed, onScreen, needsMicro, probe, head, foot, register, renderSection, cellProps, onScrollerDragLeave, dropOver }: WatchCellProps) {
+export function WatchCell({ index, framed, cols, listName, sections, grouped, collapsed, onScreen, needsMicro, probe, head, foot, register, renderSection, cellProps, onScrollerDragLeave, dropOver }: WatchCellProps) {
   const root = useRef<HTMLDivElement>(null);
   const ownScroller = useRef<HTMLDivElement>(null);
   const scroller = probe ?? ownScroller;
@@ -97,6 +98,8 @@ export function WatchCell({ index, framed, listName, sections, grouped, collapse
       aria-label={framed ? `칸 ${index + 1}` : undefined}
       data-watch-cell={index}
       data-framed={framed ? "" : undefined}
+      data-first-col={index % cols === 0 ? "" : undefined}
+      data-first-row={index < cols ? "" : undefined}
       data-group-drop={dropOver ? "" : undefined}
       className="watch-cell"
       {...cellProps}
