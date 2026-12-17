@@ -201,9 +201,8 @@ export function IndexCard({
 
   return (
     <CardShell
-      title="지수·폭"
+      title="지수"
       card="index"
-      hint="지수 타일을 누르면 그 시장으로 좁히고, 다시 누르면 전체로 돌아갑니다"
       source={kospiQuery.data?.context.source ?? kosdaqQuery.data?.context.source}
     >
       {!on ? (

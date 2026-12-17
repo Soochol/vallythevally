@@ -39,16 +39,16 @@
 
 | 경로 | 칸 | 키움 호출 |
 |---|---|---|
-| `/api/market-overview/index` | 지수·폭 | `ka20003`, `ka10051` 1건씩(`ka10051`은 60초 캐시) |
+| `/api/market-overview/index` | 지수 | `ka20003`, `ka10051` 1건씩(`ka10051`은 60초 캐시) |
 | `/api/market-overview/sectors` | 업종 지도 | `ka20003`, `ka10051` 1건씩 |
 | `/api/market-overview/flow` | 누적 순매수: 20일·60일 | `ka20006` 1건, 거래일마다 `ka10051`, `ka90010` 1건 |
 | `/api/market-overview/flow/intraday` | 누적 순매수: 오늘 | 없음(장중 표본) |
 | `/api/market-overview/turnover` | 거래대금 추이 | `ka20006` 1건 |
-| `/api/market-overview/streaks` | 연속 매매 | `ka10131` 2건 |
-| `/api/market-overview/derived` | 시장 체력 X-Ray · 지수 기여도 · 시장 추세 체력 | 없음(공용 스냅샷·일봉 저장소 파생) |
+| `/api/market-overview/streaks` | 폰 홈의 연속 매매(시장 종합은 읽지 않음) | `ka10131` 2건 |
+| `/api/market-overview/derived` | 등락 종목 · 이동평균선 위 종목(`attribution`은 화면이 읽지 않음) | 없음(공용 스냅샷·일봉 저장소 파생) |
 | `/api/market-overview/themes` | 장중 키움 테마 | `ka90001`(공용 자료 우선) |
-| `/api/market-overview/vi` | VI 발동 | `ka10054`(공용 자료 우선) |
-| `/api/market-overview/pro` | 로테이션 RRG · 장중 세션 DNA · 창구·호가 압력 · 핵심 공시 레이더 | 없음(공용 자료·일봉·장중 표본·재무 DB 파생) |
+| `/api/market-overview/vi` | 화면이 읽지 않음 | `ka10054`(공용 자료 우선) |
+| `/api/market-overview/pro` | 순환 지도 · 주요 공시 · 업종 패널(`sessionDna`는 화면이 읽지 않고 `brokerBook`은 폰 홈이 읽음) | 없음(공용 자료·일봉·장중 표본·재무 DB 파생) |
 
 화면이 기다리는 호출은 `Priority::Screen`이다. 같은 키움 요청이 동시에 오면 키움 쪽 대기열이 하나로 합친다.
 

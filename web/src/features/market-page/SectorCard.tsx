@@ -198,10 +198,8 @@ export function SectorCard({
         <span className="mk-num">· 거래대금 {formatEok(hovered.tradeValueEok)}</span>
       </span>
     ) : desktop ? (
-      "업종 칸에 올리면 요약이 보이고, 누르면 패널에 주체별 수급이 고정됩니다"
-    ) : (
-      "업종 칸을 누르면 아래 패널에 주체별 수급이 열립니다"
-    );
+      "\u00a0"
+    ) : undefined;
 
   return (
     <CardShell

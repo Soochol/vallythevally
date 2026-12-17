@@ -264,35 +264,6 @@ test.describe("390×844 폰 셸", () => {
     }
     await expectTouchTargets(page);
   });
-
-  test("390×844 폰 /market 탭 버튼이 44px 터치 하한과 가로 클리핑 없음을 지킨다", async ({ scenario, page }) => {
-    seedWorkspace(scenario);
-    await openPhoneWithNano(page, "/market");
-    const mkTabs = page.locator(".mk-tabs button");
-    await expect(mkTabs.first()).toBeVisible();
-
-    const metrics = await page.locator(".mk-tabs").evaluate((list) => {
-      const listStyle = getComputedStyle(list);
-      const buttons = [...list.querySelectorAll<HTMLElement>("button")].map((button) => ({
-        text: (button.textContent ?? "").trim(),
-        height: Math.round(button.getBoundingClientRect().height),
-        clientWidth: button.clientWidth,
-        scrollWidth: button.scrollWidth,
-      }));
-      return {
-        padLeft: parseFloat(listStyle.paddingLeft),
-        padRight: parseFloat(listStyle.paddingRight),
-        buttons,
-      };
-    });
-    expect(metrics.padLeft).toBe(0);
-    expect(metrics.padRight).toBe(0);
-    expect(metrics.buttons.length).toBeGreaterThanOrEqual(4);
-    for (const button of metrics.buttons) {
-      expect(button.height, button.text).toBeGreaterThanOrEqual(44);
-      expect(button.scrollWidth, button.text).toBeLessThanOrEqual(button.clientWidth);
-    }
-  });
 });
 
 test.describe("844×390 가로 폰 셸", () => {

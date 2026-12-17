@@ -23,7 +23,7 @@ function HistogramPlot({ buckets, preMarketNxt }: { buckets: readonly MarketOver
       <div className="mk-hist-meta">
         <span>{preMarketNxt ? `NXT 대상 ${formatCount(totalCount)}종목` : `전체 ${formatCount(totalCount)}종목`}</span>
         <span className="mk-hist-selected" data-testid="histogram-readout">
-          {active === null ? "막대를 눌러 구간별 비중을 확인하세요" : `${active.label} · ${formatCount(active.count)}종목 (${formatPercent(active.sharePct)})`}
+          {active !== null && `${active.label} · ${formatCount(active.count)}종목 (${formatPercent(active.sharePct)})`}
         </span>
       </div>
       <ol className="mk-hist-bars" aria-label="등락률 9구간 막대">
@@ -87,7 +87,7 @@ export function BreadthXrayCard({ scope, enabled }: { scope: MarketOverviewScope
   const preMarketNxt = query.data?.histogramBasis === "nxtPreMarket";
   return (
     <CardShell
-      title="시장 체력 X-Ray"
+      title="등락 종목"
       card="xray"
       basis={
         <>
@@ -96,7 +96,7 @@ export function BreadthXrayCard({ scope, enabled }: { scope: MarketOverviewScope
         </>
       }
     >
-      <Loaded query={query} label="시장 체력 X-Ray" skeleton={XRAY_SKELETON}>
+      <Loaded query={query} label="등락 종목" skeleton={XRAY_SKELETON}>
         {(card) => (
           <div className="mk-xray-grid">
             <section className="mk-xray-part" aria-label="등락률 9구간 분포">

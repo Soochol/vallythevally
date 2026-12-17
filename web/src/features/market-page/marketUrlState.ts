@@ -8,16 +8,12 @@ export const SCOPES = [
   { id: "kosdaq", label: "코스닥" },
 ] as const satisfies readonly { id: MarketOverviewScope; label: string }[];
 
-export const STOCK_TAB_IDS = ["value", "gainers", "losers", "foreign", "institution", "vi"] as const;
-export type StockTab = (typeof STOCK_TAB_IDS)[number];
-
 export const RRG_MODE_IDS = ["themes", "sectors"] as const;
 export type RrgMode = (typeof RRG_MODE_IDS)[number];
 
 const DEFAULT_SCOPE: MarketOverviewScope = "all";
 const DEFAULT_PERIOD: FlowPeriod = "today";
 const DEFAULT_UNIT: FlowUnit = "day";
-const DEFAULT_TAB: StockTab = "value";
 const DEFAULT_RRG: RrgMode = "themes";
 
 export function scopeOf(scopeParam: string | null, legacyMarketParam: string | null): MarketOverviewScope {
@@ -36,11 +32,6 @@ export const marketsOf = (scope: MarketOverviewScope): readonly [Market, ...Mark
 
 const shareMarket = (left: MarketOverviewScope, right: MarketOverviewScope): boolean => marketsOf(left).some((market) => marketsOf(right).includes(market));
 
-export function stockTabOf(value: string | null): StockTab {
-  if (value !== null && (STOCK_TAB_IDS as readonly string[]).includes(value)) return value as StockTab;
-  return DEFAULT_TAB;
-}
-
 export function rrgModeOf(value: string | null): RrgMode {
   if (value === "themes" || value === "sectors") return value;
   return DEFAULT_RRG;
@@ -56,7 +47,6 @@ export interface MarketUrlState {
   readonly scope: MarketOverviewScope;
   readonly period: FlowPeriod;
   readonly unit: FlowUnit;
-  readonly tab: StockTab;
   readonly sector: string | null;
   readonly rrg: RrgMode;
 }
@@ -65,7 +55,6 @@ export interface MarketUrlPatch {
   scope?: MarketOverviewScope;
   period?: FlowPeriod;
   unit?: FlowUnit;
-  tab?: StockTab;
   sector?: string | null;
   rrg?: RrgMode;
 }
@@ -76,7 +65,6 @@ export function parseMarketUrlState(params: URLSearchParams): MarketUrlState {
     scope: scopeOf(params.get("scope"), params.get("market")),
     period,
     unit: unitOf(params.get("unit"), period),
-    tab: stockTabOf(params.get("tab")),
     sector: sectorCodeOf(params.get("sector")),
     rrg: rrgModeOf(params.get("rrg")),
   };
@@ -93,11 +81,11 @@ export function applyMarketUrlPatch(currentParams: URLSearchParams, patch: Marke
         : null;
   const nextPeriod = patch.period ?? current.period;
   const nextUnit = unitOf(patch.unit ?? current.unit, nextPeriod);
-  const nextTab = patch.tab ?? current.tab;
   const nextRrg = patch.rrg ?? current.rrg;
 
   const query = new URLSearchParams(currentParams);
   query.delete("market");
+  query.delete("tab");
   query.set("scope", nextScope);
 
   if (nextPeriod === DEFAULT_PERIOD) query.delete("period");
@@ -105,9 +93,6 @@ export function applyMarketUrlPatch(currentParams: URLSearchParams, patch: Marke
 
   if (nextUnit === DEFAULT_UNIT) query.delete("unit");
   else query.set("unit", nextUnit);
-
-  if (nextTab === DEFAULT_TAB) query.delete("tab");
-  else query.set("tab", nextTab);
 
   if (nextSector === null) query.delete("sector");
   else query.set("sector", nextSector);

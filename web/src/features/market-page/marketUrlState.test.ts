@@ -7,7 +7,6 @@ import {
   rrgModeOf,
   scopeOf,
   sectorCodeOf,
-  stockTabOf,
   unitOf,
 } from "./marketUrlState";
 
@@ -29,12 +28,6 @@ describe("marketUrlState", () => {
     expect(unitOf("week", "20")).toBe("day");
     expect(unitOf(null, "60")).toBe("day");
 
-    expect(stockTabOf("gainers")).toBe("gainers");
-    expect(stockTabOf("vi")).toBe("vi");
-    expect(stockTabOf("foreign")).toBe("foreign");
-    expect(stockTabOf("invalid")).toBe("value");
-    expect(stockTabOf(null)).toBe("value");
-
     expect(rrgModeOf("sectors")).toBe("sectors");
     expect(rrgModeOf("themes")).toBe("themes");
     expect(rrgModeOf("unknown")).toBe("themes");
@@ -49,18 +42,17 @@ describe("marketUrlState", () => {
     expect(marketsOf("kosdaq")).toEqual(["kosdaq"]);
   });
 
-  it("기본값인 tab·rrg와 빈 sector는 직렬화에서 빠진다", () => {
+  it("기본값인 rrg와 빈 sector, 쓰지 않는 tab은 직렬화에서 빠진다", () => {
     const parsed = parseMarketUrlState(new URLSearchParams("market=kospi&tab=value&rrg=themes&sector="));
     expect(parsed).toEqual({
       scope: "kospi",
       period: "today",
       unit: "day",
-      tab: "value",
       sector: null,
       rrg: "themes",
     });
 
-    const next = applyMarketUrlPatch(new URLSearchParams("market=kospi&tab=value&rrg=themes&sector="), {});
+    const next = applyMarketUrlPatch(new URLSearchParams("market=kospi&tab=gainers&rrg=themes&sector="), {});
     expect(next.get("market")).toBeNull();
     expect(next.get("scope")).toBe("kospi");
     expect(next.has("period")).toBe(false);
@@ -70,14 +62,12 @@ describe("marketUrlState", () => {
     expect(next.has("sector")).toBe(false);
   });
 
-  it("기본값이 아닌 tab·rrg·sector는 주소에 남고, 시장이 바뀌면 sector가 빠지고 같은 시장이면 남는다", () => {
+  it("기본값이 아닌 rrg·sector는 주소에 남고, 시장이 바뀌면 sector가 빠지고 같은 시장이면 남는다", () => {
     const withSector = applyMarketUrlPatch(new URLSearchParams("scope=all&period=20"), {
       sector: "013",
-      tab: "gainers",
       rrg: "sectors",
     });
     expect(withSector.get("sector")).toBe("013");
-    expect(withSector.get("tab")).toBe("gainers");
     expect(withSector.get("rrg")).toBe("sectors");
 
     const toKospi = applyMarketUrlPatch(withSector, { scope: "kospi" });
@@ -93,7 +83,6 @@ describe("marketUrlState", () => {
     const toKosdaq = applyMarketUrlPatch(toKospi, { scope: "kosdaq" });
     expect(toKosdaq.get("scope")).toBe("kosdaq");
     expect(toKosdaq.has("sector")).toBe(false);
-    expect(toKosdaq.get("tab")).toBe("gainers");
     expect(toKosdaq.get("rrg")).toBe("sectors");
   });
 

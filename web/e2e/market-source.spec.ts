@@ -3,7 +3,6 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { MarketSourceStatus } from "../src/api/generated/MarketSourceStatus";
 import type { Ranking } from "../src/api/generated/Ranking";
 import { KIS_MARKET_SOURCE, KIS_SOURCE_KIWOOM_FEED, KIWOOM_MARKET_SOURCE, MARKET_FEATURES } from "./fixtures/market-source";
-import { anyMarketOverviewCall, marketOverviewCalls, serveMarketRankings } from "./fixtures/market-data";
 import { rankingCalls, serveRankings } from "./fixtures/ranking-data";
 import { readyStatus } from "./fixtures/screener";
 import { chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
@@ -61,16 +60,15 @@ test("시세 공급원이 한투이고 순위를 키움에서 받으면 순위 �
 
 test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 칸 머리마다 '증권사 1'이 붙고, 키움이면 붙지 않는다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_SOURCE_KIWOOM_FEED;
-  serveMarketRankings(scenario);
   await page.goto("/market");
   const marks = main(page).getByTestId("feed-source-mark");
   await expect(marks.first()).toHaveText("증권사 1");
-  for (const name of ["지수·폭", "거래대금 추이", "누적 순매수", "업종 지도", "종목"]) {
+  for (const name of ["지수", "거래대금 추이", "누적 순매수", "업종 지도"]) {
     const region = main(page).getByRole("region", { name, exact: true });
     await region.scrollIntoViewIfNeeded();
     await expect(region.getByTestId("feed-source-mark")).toHaveText("증권사 1");
   }
-  await expect.poll(() => marks.count()).toBeGreaterThanOrEqual(5);
+  await expect.poll(() => marks.count()).toBeGreaterThanOrEqual(4);
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);
   await expect(marks).toHaveCount(0);
@@ -98,24 +96,6 @@ test("한투로만 받을 때 외국인 연속 순매수 순위 자리에 안내
   await expect(page.getByTestId("ranking-row").first()).toBeVisible();
   await expect(page.getByTestId("ranking-unavailable")).toHaveCount(0);
   await expect(page.getByTestId("ranking-source-mark")).toHaveCount(0);
-});
-
-test("한투로만 받을 때 시장 종합의 연속 매매 카드 자리에 안내와 시스템 설정 이어가기가 보이고 요청이 없다. 다른 칸은 그대로 그려진다", async ({ page, scenario }) => {
-  scenario.live.marketSource = KIS_MARKET_SOURCE;
-  serveMarketRankings(scenario);
-  await page.goto("/market");
-  await expect(main(page).getByRole("region", { name: "지수·폭", exact: true }).getByText("코스피", { exact: true })).toBeVisible();
-  const stocks = main(page).getByRole("region", { name: "종목", exact: true });
-  await stocks.scrollIntoViewIfNeeded();
-  await expect(stocks.getByRole("button", { name: "삼성전자" })).toBeVisible();
-  for (const tab of ["외국인 연속", "기관 연속"]) {
-    await stocks.getByRole("tab", { name: tab }).click();
-    await expect(stocks.getByTestId("feed-unavailable")).toContainText("지금 연결로는 받을 수 없습니다. 다른 증권사 키를 더하면 보입니다");
-  }
-  expect(marketOverviewCalls(scenario, "streaks", "kospi")).toBe(0);
-  expect(anyMarketOverviewCall(scenario)).toBe(true);
-  await stocks.getByTestId("feed-unavailable").getByRole("button", { name: "시스템 설정 이어가기" }).click();
-  await expect(dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ })).toHaveAttribute("aria-selected", "true");
 });
 
 test("한투로 받을 때 많이 본 종목의 30초 기간과 투자자 순매수의 투신은 흐리고 고를 수 없다", async ({ page, scenario }) => {

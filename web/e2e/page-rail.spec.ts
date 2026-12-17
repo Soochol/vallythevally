@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { inkAndFill } from "./contrast";
-import { serveMarketRankings } from "./fixtures/market-data";
 import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
@@ -14,6 +13,11 @@ const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역"
 const brand = (page: Page) => page.getByRole("link", { name: "tikk", exact: true });
 const landing = (page: Page) => page.getByTestId("landing");
 const barRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/bars").length;
+const clickDisclosureOf = async (page: Page, code: string) => {
+  const disclosures = page.getByRole("region", { name: "주요 공시", exact: true });
+  await disclosures.scrollIntoViewIfNeeded();
+  await disclosures.locator(`.mk-disc-item[data-code="${code}"] button`).first().click();
+};
 const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "unsubscribe").length;
 
 test("세로 메뉴의 아이콘을 누르면 그 주소로 이동하고 지금 페이지가 표시된다", async ({ page }) => {
@@ -256,35 +260,27 @@ test.describe("종목 보내기", () => {
     scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
   });
 
-  test("마지막으로 선택한 연동 색의 차트에 종목이 열리고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
-    const ui = scenario.documents.uiState();
-    scenario.documents.saveUiState({ ...ui, recentSymbols: ["028260"], revision: ui.revision + 1 });
-    serveMarketRankings(scenario);
+  test("마지막으로 선택한 연동 색의 차트에 종목이 열리고 새로고침 뒤에도 유지된다", async ({ page }) => {
     await page.goto("/");
     await cell(page, 2).click();
     await railLink(page, "시장 종합").click();
     await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
     await page.reload();
-    await page.getByRole("region", { name: "종목", exact: true }).scrollIntoViewIfNeeded();
-    await page.getByRole("button", { name: "삼성물산", exact: true }).click();
+    await clickDisclosureOf(page, "196170");
     await expect(page).toHaveURL(/\/$/);
-    await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성물산/);
+    await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 알테오젠/);
     await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
     await page.goBack();
     await expect(page).toHaveURL(/\/market$/);
   });
 
-  test("마지막으로 기억된 연동 색의 차트가 레이아웃에 없으면 활성 차트에 열린다", async ({ page, scenario }) => {
-    const ui = scenario.documents.uiState();
-    scenario.documents.saveUiState({ ...ui, recentSymbols: ["028260"], revision: ui.revision + 1 });
-    serveMarketRankings(scenario);
+  test("마지막으로 기억된 연동 색의 차트가 레이아웃에 없으면 활성 차트에 열린다", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("vally.lastUsedLink", "c"));
     await page.goto("/market");
     await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
-    await page.getByRole("region", { name: "종목", exact: true }).scrollIntoViewIfNeeded();
-    await page.getByRole("button", { name: "삼성물산", exact: true }).click();
+    await clickDisclosureOf(page, "196170");
     await expect(page).toHaveURL(/\/$/);
-    await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성물산/);
+    await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 알테오젠/);
     await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: SK하이닉스/);
   });
 });

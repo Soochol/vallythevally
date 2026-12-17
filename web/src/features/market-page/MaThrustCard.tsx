@@ -41,8 +41,8 @@ function MaSparkline({ history }: { history: readonly MarketOverviewMaHistoryPoi
 export function MaThrustCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
   const query = useMarketDerived(scope, { enabled });
   return (
-    <CardShell title="시장 추세 체력" card="ma-thrust" basis={<ScopeBasisBadge scope={scope} />}>
-      <Loaded query={query} label="시장 추세 체력" skeleton={MA_SKELETON}>
+    <CardShell title="이동평균선 위 종목" card="ma-thrust" basis={<ScopeBasisBadge scope={scope} />}>
+      <Loaded query={query} label="이동평균선 위 종목" skeleton={MA_SKELETON}>
         {(card) => (
           <PartView part={card.maThrust} onRetry={() => void query.refetch()}>
             {(thrust) => {

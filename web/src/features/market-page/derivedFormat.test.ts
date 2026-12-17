@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import * as marketSession from "../../lib/marketSession";
-import { attributionBarPercent, bucketTone, formatPercent, formatSnapshotDayLabel, formatViTime, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf, viKindLabel } from "./derivedFormat";
+import { bucketTone, formatPercent, formatSnapshotDayLabel, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf } from "./derivedFormat";
 import { formatClosedFreshness, resolveFreshness, resolveMarketFreshness } from "./MarketPage";
 import { scopeOf } from "./marketUrlState";
 
@@ -23,23 +23,13 @@ describe("derivedFormat", () => {
     expect(bucketTone("≥+10%")).toBe("up");
   });
 
-  it("VI 시각과 유형, 백분율을 서식화한다", () => {
-    expect(formatViTime("101532")).toBe("10:15:32");
-    expect(formatViTime("10:15:32")).toBe("10:15:32");
-    expect(formatViTime("0930")).toBe("09:30");
-    expect(viKindLabel({ staticVi: true, dynamicVi: true })).toBe("정적·동적");
-    expect(viKindLabel({ staticVi: true, dynamicVi: false })).toBe("정적");
-    expect(viKindLabel({ staticVi: false, dynamicVi: true })).toBe("동적");
-    expect(viKindLabel({ staticVi: false, dynamicVi: false })).toBe("VI");
+  it("백분율과 마감 기준일을 서식화한다", () => {
     expect(formatPercent(54.26)).toBe("54.3%");
     expect(formatSnapshotDayLabel("2026-11-06")).toBe("11/06 마감 기준");
     expect(formatSnapshotDayLabel("2026-01-09")).toBe("01/09 마감 기준");
   });
 
-  it("기여도 막대 비율, 추세 톤, MA 스파크라인 경로를 계산한다", () => {
-    expect(attributionBarPercent(6, 12)).toBe(50);
-    expect(attributionBarPercent(-12, 12)).toBe(100);
-    expect(attributionBarPercent(5, 0)).toBe(0);
+  it("추세 톤과 MA 스파크라인 경로를 계산한다", () => {
     expect(thrustToneOf(65)).toBe("up");
     expect(thrustToneOf(35)).toBe("down");
     expect(thrustToneOf(50)).toBe("flat");
