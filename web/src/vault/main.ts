@@ -69,6 +69,7 @@ export class Vault {
   private activeAccount: VaultAccountId | null = null;
   private accountResolved = false;
   private formIntent: FormIntent = null;
+  private formRevision = 0;
   private viewMode: VaultScreen = "list";
   private keyId: string | null = null;
   private keyRows: readonly KeyRow[] = [];
@@ -157,6 +158,7 @@ export class Vault {
 
   private setView(view: VaultScreen, broker?: VaultBroker, keyId: string | null = null): void {
     this.cancelPrompt?.();
+    this.formRevision += 1;
     this.viewMode = view;
     this.keyId = keyId;
     if (broker) this.keysBroker = broker;
@@ -191,6 +193,7 @@ export class Vault {
   }
 
   private openForm(intent: FormIntent): void {
+    this.formRevision += 1;
     this.formIntent = intent;
     this.note.textContent = "";
     const row = this.viewMode === "key" ? this.keyRow() : undefined;
@@ -206,6 +209,7 @@ export class Vault {
   }
 
   private closeForm(): void {
+    this.formRevision += 1;
     this.formIntent = null;
     this.form?.reset();
     this.updateFormFold();
@@ -800,6 +804,11 @@ export class Vault {
   }
 
   private async add(key: StoredKey): Promise<boolean> {
+    const expectedAccount = this.shownAccount;
+    const targetView = this.viewMode;
+    const intent = this.formIntent;
+    const revision = this.formRevision;
+    const isTargetShown = () => this.formRevision === revision && this.shownAccount === expectedAccount;
     const account = await this.resolveActiveAccount();
     if (account === null) {
       this.clearRenderedKeys();
@@ -812,23 +821,23 @@ export class Vault {
       scoped = await this.store.forAccount(account);
       keys = await scoped.keys();
     } catch {
-      this.note.textContent = KEY_SAVE_FAILED;
+      if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
       return false;
     }
     const label = key.label || defaultVaultKeyLabel(keys.map((stored) => stored.label), key.broker);
     const normalized: StoredKey = { ...key, label };
     const problem = keyProblem(normalized);
     if (problem !== null) {
-      this.note.textContent = problem;
+      if (isTargetShown()) this.note.textContent = problem;
       return false;
     }
     if (keys.length >= MAX_KEYS) {
-      this.note.textContent = "키는 10개까지 저장합니다.";
+      if (isTargetShown()) this.note.textContent = "키는 10개까지 저장합니다.";
       return false;
     }
     const sameBroker = keys.filter((stored) => stored.broker === normalized.broker);
     const replaced =
-      this.viewMode === "keys" && this.formIntent === "replace" && sameBroker.length === 1
+      targetView === "keys" && intent === "replace" && sameBroker.length === 1
         ? (sameBroker[0] ?? null)
         : null;
     const remaining =
@@ -842,16 +851,20 @@ export class Vault {
           : null;
       await this.saveKeysWithDisabledTransfer(scoped, [...remaining, normalized], transfer);
     } catch {
-      this.note.textContent = KEY_SAVE_FAILED;
+      if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
       return false;
     }
-    this.formIntent = null;
-    this.syncBrokerFields();
+    const stillShown = isTargetShown();
+    if (stillShown) {
+      this.formIntent = null;
+      this.syncBrokerFields();
+    }
     await this.refresh().catch(() => {});
     this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
-    this.note.textContent = "키를 저장했습니다.";
+    const stillOnTarget = stillShown && this.formRevision === revision && (this.shownAccount === account || this.shownAccount === expectedAccount);
+    if (stillOnTarget) this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
-    return true;
+    return stillOnTarget;
   }
 
   private async replace(draft: StoredKey): Promise<void> {
