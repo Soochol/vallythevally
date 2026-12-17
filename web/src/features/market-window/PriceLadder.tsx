@@ -170,7 +170,7 @@ function Price({ row, previousClose, rateShown, markTitle, dayTags, limit, fixed
     <div className={`mw-px ${TONE[tone]}`} data-limit={fixedLimit ? undefined : limit ?? undefined}>
       {hasTags && (
         <span className="mw-px-tags" data-testid={fixedLimit ? undefined : "ladder-day-tags"} title={tags.map(({ kind }) => DAY_TAG_META[kind].label).join(" · ")}>
-          {limit !== null && <i className="mw-px-limit" data-side={limit} data-testid={fixedLimit ? "limit-row-tag" : "ladder-limit"}>{limit === "up" ? "상한" : "하한"}</i>}
+          {limit !== null && <i className="mw-px-limit" data-side={limit} data-testid={fixedLimit ? "limit-row-tag" : "ladder-limit"}>{limit === "up" ? "상" : "하"}</i>}
           {tags.map(({ kind, renewed }) => (
             <i key={kind} className="mw-px-tag" data-kind={kind} data-renew={renewed ? "" : undefined} data-testid={`ladder-day-tag-${kind}`}>{DAY_TAG_META[kind].short}</i>
           ))}

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { buildLadder } from "./ladder";
-import { expectedInfoItems, expectedItemsOnPage, infoCardRows, type InfoLine, otherInfoPage, placeInfoItems, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
+import { infoCardRows, type InfoLine, otherInfoPage, placeInfoItems, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 
 const known = {
   price: 70_300,
@@ -54,8 +54,6 @@ test("쪽은 둘이고 다른 쪽은 시세와 종목을 오간다", () => {
 });
 
 const base = quoteInfoItems(0, known);
-const EXPECTED = { price: 71_800, qty: 3_279 };
-const expectedItems = expectedInfoItems(EXPECTED);
 
 function rowsWithBidAt(...askRows: number[]) {
   const prices = askRows.map((row) => 71_500 + 100 * (11 - row));
@@ -69,13 +67,6 @@ function rowsWithBidAt(...askRows: number[]) {
   });
 }
 
-test("예상체결 두 항목은 경고색이다", () => {
-  expect(expectedItems).toEqual([
-    { label: "예상체결가", value: "71,800", tone: "warning" },
-    { label: "예상체결량", value: "3,279", tone: "warning" },
-  ]);
-});
-
 test("카드는 사다리 1~10행 자리이고 매수 잔량이 있는 첫 행 위까지만 쓴다", () => {
   expect(infoCardRows(rowsWithBidAt())).toBe(10);
   expect(infoCardRows(rowsWithBidAt(8))).toBe(7);
@@ -83,46 +74,12 @@ test("카드는 사다리 1~10행 자리이고 매수 잔량이 있는 첫 행 �
   expect(infoCardRows(rowsWithBidAt(6, 7, 8))).toBe(5);
 });
 
-test("예상체결이 없으면 탭 줄을 뺀 9줄 자리에 시세 쪽이 다 들어간다", () => {
-  expect(shape(placeInfoItems(rowsWithBidAt(), base, []))).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
-});
-
-test("예상체결이 있으면 시세 쪽 아래 두 줄에 놓인다", () => {
-  expect(shape(placeInfoItems(rowsWithBidAt(), base, expectedItems))).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금", "예상체결가", "예상체결량"]);
-});
-
-test("8행에 매수 잔량이 있으면 카드가 7행으로 줄어 예상체결 두 줄이 그 위 끝에 온다", () => {
-  expect(shape(placeInfoItems(rowsWithBidAt(8), base, expectedItems))).toEqual(["시가", "고가", "저가", "KRX종가", "예상체결가", "예상체결량"]);
-});
-
-test("6행에 매수 잔량이 있으면 카드가 5행이라 시세 두 줄과 예상체결 두 줄만 남는다", () => {
-  expect(shape(placeInfoItems(rowsWithBidAt(6, 7, 8), base, expectedItems))).toEqual(["시가", "고가", "예상체결가", "예상체결량"]);
-});
-
-test("카드에 탭 줄 말고 한 줄만 남으면 예상체결 없이 시세 줄을 보이고 첫 행이 교차면 카드가 없다", () => {
-  expect(shape(placeInfoItems(rowsWithBidAt(3), base, expectedItems))).toEqual(["시가"]);
-  expect(placeInfoItems(rowsWithBidAt(1), base, expectedItems)).toEqual([]);
-});
-
-test("예상체결 항목은 시세 쪽에만 있고 종목 쪽과 예상체결이 없을 때는 비어 있다", () => {
-  expect(expectedItemsOnPage(0, EXPECTED)).toEqual(expectedItems);
-  expect(expectedItemsOnPage(1, EXPECTED)).toEqual([]);
-  expect(expectedItemsOnPage(0, null)).toEqual([]);
-});
-
-test("예상체결가는 바꾸면 기준가 대비 예상 등락이고 예상체결량은 키가 없어 바뀌지 않는다", () => {
-  const flipped = new Set(["expectedPrice"] as const);
-  expect(expectedInfoItems(EXPECTED, 70_000, flipped)).toEqual([
-    { label: "예상 등락", value: "+2.57%", tone: "up" },
-    { label: "예상체결량", value: "3,279", tone: "warning" },
-  ]);
-  expect(expectedInfoItems(EXPECTED, null, flipped)).toEqual([
-    { label: "예상 등락", value: "-", tone: null },
-    { label: "예상체결량", value: "3,279", tone: "warning" },
-  ]);
-  const placed = placeInfoItems(rowsWithBidAt(), base, expectedItemsOnPage(0, EXPECTED, 70_000, flipped));
-  expect(placed.at(-2)).toEqual({ kind: "item", key: "expectedPrice", flipped: true, item: { label: "예상 등락", value: "+2.57%", tone: "up" } });
-  expect(placed.at(-1)).toEqual({ kind: "item", item: { label: "예상체결량", value: "3,279", tone: "warning" } });
+test("탭 줄을 뺀 자리에 시세 쪽이 위에서부터 들어가고 첫 행이 교차면 카드가 없다", () => {
+  const placed = (...askRows: number[]) => shape(placeInfoItems(rowsWithBidAt(...askRows), base));
+  expect(placed()).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
+  expect(placed(6, 7, 8)).toEqual(["시가", "고가", "저가", "KRX종가"]);
+  expect(placed(3)).toEqual(["시가"]);
+  expect(placed(1)).toEqual([]);
 });
 
 test("거래량이 0이면 평균가는 대시고 시가·고가·저가·종가 토글은 넷을 함께 바꾸며 다른 칸은 자기만 바꾼다", () => {

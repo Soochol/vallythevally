@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { basePrice, buildDefaultLadder, buildLadder, buildLadderRows, defaultLadderPrices, gridPrices, isSinglePriceBook, LADDER_ROWS, limitRowsOf, maxBookQuantity, ratioSplit, trimSinglePriceLevels, withVisibleRepeats, type BookLevel } from "./ladder";
-import { expectedInfoItems, infoCardRows, placeInfoItems, quoteInfoItems } from "./quoteInfo";
+import { infoCardRows, placeInfoItems, quoteInfoItems } from "./quoteInfo";
 
 const NO_BOUNDS = { lower: null, upper: null };
 const level = (price: number, quantity: number, change = 0): BookLevel => ({ price, quantity, change });
@@ -144,13 +144,12 @@ test("동시호가 캡처: 매도 3단은 가운데 선 위, 매수 3단은 아�
   expect(rows.slice(10, 13).map((row) => [row.ask, row.bid?.quantity])).toEqual([[null, 3_012], [null, 61], [null, 57]]);
 });
 
-test("동시호가 캡처: 카드는 사다리 1~10행 자리를 다 쓰고 시세 7칸 아래 예상체결 두 줄이 있다", () => {
+test("동시호가 캡처: 카드는 사다리 1~10행 자리를 다 쓰고 시세 7칸을 보인다", () => {
   const rows = auction();
   const info = quoteInfoItems(0, { price: 810_000, previousClose: 810_000, summary: { open: null, high: null, low: null, volume: 0, tradeValueWon: null }, fundamentals: null });
-  const lines = placeInfoItems(rows, info, expectedInfoItems({ price: 819_000, qty: 100 }));
+  const lines = placeInfoItems(rows, info);
   expect(infoCardRows(rows)).toBe(10);
-  expect(lines).toHaveLength(9);
-  expect(lines.slice(-2).map((line) => (line.kind === "item" ? line.item.label : line.kind))).toEqual(["예상체결가", "예상체결량"]);
+  expect(lines).toEqual(info);
 });
 
 test("교차 호가(매도 1호가 70,000, 매수 1호가 70,100)도 매도는 선 위, 매수는 선 아래이고 행 키가 겹치지 않는다", () => {

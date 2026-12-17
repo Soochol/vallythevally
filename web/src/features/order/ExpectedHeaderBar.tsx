@@ -1,18 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { direction as toneOf, formatPercent, formatPrice, formatVolume } from "../../lib/format";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViExpectedPoint, ViViewState } from "../../stores/viSession";
-import { ExpectedInlineSpark } from "../expected-history/ExpectedChart";
-import { ExpectedHistoryPanel } from "../expected-history/ExpectedHistoryPanel";
-import { latestExpectedOf, resolveActiveExpectedSession, resolveExpectedTimer, trapAlertLabel } from "../expected-history/model";
+import { FloatingExpectedPanel } from "../expected-history/ExpectedHistoryPanel";
+import { latestExpectedOf, resolveActiveExpectedSession, resolveExpectedTimer, sessionProgress, trapAlertLabel } from "../expected-history/model";
 import type { ExpectedEndedControl, ExpectedHeaderPanelControl } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
-import { CloseIcon } from "../../ui/icons";
+import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { ColHead } from "../ui/ColHead";
 
-const INLINE_W = 72;
-const INLINE_H = 18;
+function ToggleChevron() {
+  return (
+    <span className="od-xhead-chevron" aria-hidden="true">
+      <ChevronIcon size={12} />
+    </span>
+  );
+}
 
 function buildAriaLabel({
   fullLabel,
@@ -113,7 +117,7 @@ type EndedHeaderProps = {
 export function ExpectedEndedHeaderBar(props: EndedHeaderProps) {
   const { ended, control, variant } = props;
   const { session, previousClose, outcomePrice } = ended;
-  const { latest, sparkDirection } = latestExpectedOf(session, previousClose);
+  const { latest } = latestExpectedOf(session, previousClose);
   const diff = outcomePrice !== null && latest !== null ? outcomePrice - latest.price : null;
   const outcomeTone =
     outcomePrice !== null && previousClose !== null && previousClose > 0
@@ -178,14 +182,7 @@ export function ExpectedEndedHeaderBar(props: EndedHeaderProps) {
             <span className="xh-ended-lbl">{session.badgeShort}</span>
           )}
         </span>
-        <ExpectedInlineSpark
-          series={session.expectedSeries}
-          direction={sparkDirection}
-          width={INLINE_W}
-          height={INLINE_H}
-          className="od-vi-spark od-xbar-spark"
-          ended
-        />
+        <ToggleChevron />
       </button>
       <button
         type="button"
@@ -244,7 +241,6 @@ export function ExpectedHeaderBar(props: Props) {
   const expanded = panelControl ? panelControl.expanded : standaloneOpen;
   const docked = panelControl ? panelControl.docked : false;
   const usesMiniCard = panelControl ? panelControl.usesMiniCard : true;
-  const hideTrapBadge = panelControl ? panelControl.hideTrapBadge : false;
   const handleToggle = panelControl
     ? panelControl.onToggle
     : () => setStandaloneOpenKey((prev) => (prev === activeKey ? null : activeKey));
@@ -259,7 +255,7 @@ export function ExpectedHeaderBar(props: Props) {
     />
   ) : null;
 
-  const { latest, rate, sparkDirection } = latestExpectedOf(session, previousClose);
+  const { latest, rate } = latestExpectedOf(session, previousClose);
   const timer = resolveExpectedTimer(session);
   const isVi = session.kind === "vi";
   const dir = isVi ? (session.direction ?? "unknown") : "auction";
@@ -282,6 +278,7 @@ export function ExpectedHeaderBar(props: Props) {
         data-auction-kind={isVi ? undefined : session.auctionKind}
         data-trap={trap !== null ? "" : undefined}
         data-docked={docked ? "" : undefined}
+        style={{ "--xh-progress": sessionProgress(session) } as CSSProperties}
       >
         <button
           ref={mainRef}
@@ -291,6 +288,11 @@ export function ExpectedHeaderBar(props: Props) {
           aria-expanded={expanded}
           aria-label={ariaLabel}
           onClick={handleToggle}
+          onKeyDown={docked ? (event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            handleToggle();
+          } : undefined}
         >
           <span
             className="ui-badge od-xbar-badge"
@@ -319,12 +321,12 @@ export function ExpectedHeaderBar(props: Props) {
               timer.fullText
             )}
           </span>
-          {trap !== null && !hideTrapBadge && (
+          {trap !== null && (
             <span className="od-xbar-trap" data-testid="order-vi-trap" role="alert">
               {trap}
             </span>
           )}
-          {latest !== null && (
+          {latest !== null && !expanded && (
             <span
               className="od-xbar-latest"
               data-testid={isVi ? "order-vi-expected-latest" : "order-auction-expected-latest"}
@@ -334,23 +336,13 @@ export function ExpectedHeaderBar(props: Props) {
               <small className="od-xbar-qty">{formatVolume(latest.qty)}주</small>
             </span>
           )}
-          {!docked && (
-            <ExpectedInlineSpark
-              series={session.expectedSeries}
-              direction={sparkDirection}
-              width={INLINE_W}
-              height={INLINE_H}
-              className="od-vi-spark od-xbar-spark"
-              testId={isVi ? "order-vi-sparkline" : "order-auction-sparkline"}
-            />
-          )}
+          <ToggleChevron />
         </button>
         {explorerTrail}
       </ColHead>
       {standaloneOpen && (
         <StandaloneMiniPortal anchor={mainRef} onClose={() => setStandaloneOpenKey(null)}>
-          <ExpectedHistoryPanel
-            mode="mini"
+          <FloatingExpectedPanel
             session={session}
             previousClose={previousClose}
             onClose={() => setStandaloneOpenKey(null)}

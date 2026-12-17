@@ -112,7 +112,7 @@ directTest("호가주문창에서 종목을 전환했다 돌아와도 VI 예상�
   scenario.live.emit({ type: "feed_book", sub: sub1, book: liveBook(70_000, triggeredAt + 10, { price: 77_500, qty: 450 }) });
 
   await expect(page.getByTestId("order-vi-top")).toBeVisible();
-  await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(2);
+  await expect(page.getByTestId("order-vi-sparkline").locator("rect.xh-bar")).toHaveCount(2);
   await expect(page.getByTestId("order-vi-expected-latest")).toContainText("77,500");
 
   await switchSymbol(page, HYNIX);
@@ -151,7 +151,7 @@ directTest("호가주문창에서 종목을 전환했다 돌아와도 VI 예상�
   await latestBookSub(scenario, SAMSUNG, beforeReturn);
 
   await expect(page.getByTestId("order-vi-top")).toBeVisible();
-  await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(3);
+  await expect(page.getByTestId("order-vi-sparkline").locator("rect.xh-bar")).toHaveCount(3);
   await expect(page.getByTestId("order-vi-expected-latest")).toContainText("77,900");
 
   scenario.live.emit({
@@ -181,7 +181,7 @@ test("10호가창에도 상단 VI 히스토리 오버레이가 보이고 종목 
   scenario.live.emit({ type: "feed_book", sub: sub1, book: liveBook(70_000, triggeredAt + 9, { price: 77_600, qty: 500 }) });
 
   await expect(page.getByTestId("order-vi-top")).toBeVisible();
-  await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(2);
+  await expect(page.getByTestId("order-vi-sparkline").locator("rect.xh-bar")).toHaveCount(2);
   await expect(page.getByTestId("order-vi-expected-latest")).toContainText("77,600");
 
   await switchSymbol(page, HYNIX);
@@ -193,7 +193,8 @@ test("10호가창에도 상단 VI 히스토리 오버레이가 보이고 종목 
   await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", SAMSUNG);
   await expect(page.getByTestId("order-vi-top")).toBeVisible();
-  await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(2);
+  await page.getByTestId("order-vi-top").locator("button.od-xhead-main").click();
+  await expect(page.getByTestId("order-vi-sparkline").locator("rect.xh-bar")).toHaveCount(2);
   await expect(page.getByTestId("order-vi-expected-latest")).toContainText("77,600");
 
   scenario.live.emit({

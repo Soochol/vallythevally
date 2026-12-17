@@ -49,9 +49,9 @@ test("호가주문창의 상한가·하한가 줄은 사다리 위아래에 구�
   const upper = limitRow(order, "upper");
   const lower = limitRow(order, "lower");
   await expect(upper).toContainText("91,000");
-  await expect(upper.getByTestId("limit-row-tag")).toHaveText("상한");
+  await expect(upper.getByTestId("limit-row-tag")).toHaveText("상");
   await expect(lower).toContainText("49,000");
-  await expect(lower.getByTestId("limit-row-tag")).toHaveText("하한");
+  await expect(lower.getByTestId("limit-row-tag")).toHaveText("하");
   const rows = order.locator(".mw-lr");
   await expect(rows).toHaveCount(20);
   const [top, first, last, bottom, colhead] = await Promise.all([boxOf(upper), boxOf(rows.first()), boxOf(rows.last()), boxOf(lower), boxOf(page.getByTestId("order-colhead"))]);
@@ -342,9 +342,9 @@ test("10호가창의 상한가·하한가 줄은 매도 10단 위와 매수 10�
   const upper = limitRow(window, "upper");
   const lower = limitRow(window, "lower");
   await expect(upper).toContainText("91,000");
-  await expect(upper.getByTestId("limit-row-tag")).toHaveText("상한");
+  await expect(upper.getByTestId("limit-row-tag")).toHaveText("상");
   await expect(lower).toContainText("49,000");
-  await expect(lower.getByTestId("limit-row-tag")).toHaveText("하한");
+  await expect(lower.getByTestId("limit-row-tag")).toHaveText("하");
   await expect(window.locator("[data-order-cell]")).toHaveCount(0);
   const rows = window.locator(".mw-lr");
   const [top, first, last, bottom, frame] = await Promise.all([boxOf(upper), boxOf(rows.first()), boxOf(rows.last()), boxOf(lower), boxOf(window.locator(".bk-ladder"))]);
