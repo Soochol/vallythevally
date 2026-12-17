@@ -1,3 +1,4 @@
+use browser_contract::{WATCHLISTS_CELL_LIST_VERSION, is_legacy_watchlist_merge};
 use contract::documents::{DOCUMENT_ID_BYTES, DRAWING_ITEM_BYTES, DocumentKind, DrawingOp, MAX_DRAWING_ITEMS, MAX_DRAWING_OPS};
 use serde_json::{Map, Value};
 
@@ -29,7 +30,12 @@ pub fn needs_current_body(kind: DocumentKind, current: Option<DocumentMeta>, mut
     }
     match mutation {
         Mutation::Patch { base_version, ops } => kind == DocumentKind::Drawings && !ops.is_empty() && ops.len() <= MAX_DRAWING_OPS && base_version.is_none_or(|base| base == meta.version),
-        Mutation::Put { .. } | Mutation::Delete { .. } => false,
+        Mutation::Put { read_version, body } => {
+            kind == DocumentKind::Watchlists
+                && *read_version == meta.version
+                && incoming_watchlist_shape(body).is_some_and(|(lists, version)| lists == 1 && version.unwrap_or(0) < WATCHLISTS_CELL_LIST_VERSION)
+        }
+        Mutation::Delete { .. } => false,
     }
 }
 
@@ -93,6 +99,22 @@ fn live(current: Option<&DocumentRow>) -> Option<&DocumentRow> {
     current.filter(|row| !row.deleted)
 }
 
+fn incoming_watchlist_shape(body: &Value) -> Option<(usize, Option<u8>)> {
+    let lists = body.get("lists").and_then(Value::as_array)?.len();
+    let version = body.get("version").and_then(Value::as_u64).and_then(|v| u8::try_from(v).ok());
+    Some((lists, version))
+}
+
+fn is_legacy_watchlist_merge_json(current: Option<&DocumentRow>, body: &Value) -> bool {
+    let Some(stored_lists) = live(current).and_then(|row| row.body.as_ref()).and_then(|b| b.get("lists")).and_then(Value::as_array).map(Vec::len) else {
+        return false;
+    };
+    let Some((incoming_lists, incoming_version)) = incoming_watchlist_shape(body) else {
+        return false;
+    };
+    is_legacy_watchlist_merge(stored_lists, incoming_lists, incoming_version)
+}
+
 pub fn decide(kind: DocumentKind, current: Option<&DocumentRow>, mutation: Mutation) -> Decision {
     let current_version = current.map_or(0, |row| row.version);
     let next = |body: Value| match checked_body(kind, body) {
@@ -101,6 +123,9 @@ pub fn decide(kind: DocumentKind, current: Option<&DocumentRow>, mutation: Mutat
     };
     match mutation {
         Mutation::Put { read_version, .. } | Mutation::Delete { read_version } if read_version != current_version => Decision::Conflict,
+        Mutation::Put { body, .. } if kind == DocumentKind::Watchlists && is_legacy_watchlist_merge_json(current, &body) => {
+            Decision::Invalid("옛 화면에서 여러 관심종목 목록을 하나로 합칠 수 없습니다. 새로 고침해 주세요")
+        }
         Mutation::Put { body, .. } => next(body),
         Mutation::Delete { .. } => match live(current) {
             Some(_) => Decision::Write(DocumentRow { version: current_version + 1, deleted: true, body: None, size: 0 }),
@@ -204,5 +229,27 @@ mod tests {
         assert!(matches!(decide(DocumentKind::Drawings, Some(&current), Mutation::Patch { base_version: None, ops: vec![put("one-more", json!(1))] }), Decision::Invalid(_)));
         assert!(matches!(decide(DocumentKind::Settings, None, Mutation::Patch { base_version: None, ops: vec![put("a", json!(1))] }), Decision::Invalid(_)));
         assert!(matches!(decide(DocumentKind::Settings, None, Mutation::Put { read_version: 0, body: json!("x".repeat(DocumentKind::Settings.body_limit())) }), Decision::Invalid(_)));
+    }
+
+    #[test]
+    fn legacy_watchlist_merge_is_rejected_without_version() {
+        let two = row(1, Some(json!({"lists": [{"id": "a"}, {"id": "b"}], "version": 3})));
+        let meta = DocumentMeta { version: 1, deleted: false, size: two.size };
+
+        let legacy = Mutation::Put { read_version: 1, body: json!({"lists": [{"id": "a"}]}) };
+        assert!(needs_current_body(DocumentKind::Watchlists, Some(meta), &legacy));
+        assert!(matches!(decide(DocumentKind::Watchlists, Some(&two), legacy), Decision::Invalid(_)));
+
+        let versioned = Mutation::Put { read_version: 1, body: json!({"lists": [{"id": "a"}], "version": 3}) };
+        assert!(!needs_current_body(DocumentKind::Watchlists, Some(meta), &versioned));
+        assert!(matches!(decide(DocumentKind::Watchlists, Some(&two), versioned), Decision::Write(_)));
+
+        let non_array = Mutation::Put { read_version: 1, body: json!({"owner": "alice"}) };
+        assert!(!needs_current_body(DocumentKind::Watchlists, Some(meta), &non_array));
+        assert!(matches!(decide(DocumentKind::Watchlists, Some(&two), non_array), Decision::Write(_)));
+
+        let non_watchlist = Mutation::Put { read_version: 1, body: json!({"lists": [{"id": "a"}]}) };
+        assert!(!needs_current_body(DocumentKind::Settings, Some(meta), &non_watchlist));
+        assert!(matches!(decide(DocumentKind::Settings, Some(&two), non_watchlist), Decision::Write(_)));
     }
 }

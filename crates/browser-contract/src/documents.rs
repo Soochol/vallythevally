@@ -26,12 +26,21 @@ pub struct Watchlist {
     pub groups: Vec<WatchGroup>,
 }
 
+pub const WATCHLISTS_CELL_LIST_VERSION: u8 = 3;
+
+pub fn is_legacy_watchlist_merge(stored_lists: usize, incoming_lists: usize, incoming_version: Option<u8>) -> bool {
+    stored_lists > 1 && incoming_lists == 1 && incoming_version.unwrap_or(0) < WATCHLISTS_CELL_LIST_VERSION
+}
+
 /// `GET /api/watchlists` 응답이자 `PUT /api/watchlists` 본문. `lists`는 표시 순서대로이고 1~20개다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Watchlists {
     pub lists: Vec<Watchlist>,
     pub revision: Revision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub version: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -312,10 +321,15 @@ fn deserialize_watch_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> 
 pub struct WatchGrid {
     pub cols: u8,
     pub rows: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<Vec<String>>>", optional)]
     pub cells: Vec<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub hidden: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub slots: Option<Vec<Option<String>>>,
 }
 
 impl WatchGrid {
@@ -324,7 +338,12 @@ impl WatchGrid {
             self.cells.pop();
         }
         self.hidden = self.hidden.filter(|groups| !groups.is_empty());
-        if self.cols == 1 && self.rows == 1 && self.cells.is_empty() && self.hidden.is_none() { None } else { Some(self) }
+        if let Some(slots) = &mut self.slots {
+            while slots.last().is_some_and(Option::is_none) {
+                slots.pop();
+            }
+        }
+        if self.cols == 1 && self.rows == 1 && self.cells.is_empty() && self.hidden.is_none() && self.slots.is_none() { None } else { Some(self) }
     }
 }
 

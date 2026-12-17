@@ -18,6 +18,7 @@ pub enum ApiErrorCode {
     PayloadTooLarge,
     /// 저장된 것보다 크지 않은 revision으로 저장하려 했다. 더 새 편집이 이미 저장돼 있다.
     StaleRevision,
+    StaleClient,
     ScreenerNotReady,
     /// 있는 API 경로에 틀린 메서드를 보냈다.
     MethodNotAllowed,

@@ -5,4 +5,4 @@ import type { Watchlist } from "./Watchlist";
 /**
  * `GET /api/watchlists` 응답이자 `PUT /api/watchlists` 본문. `lists`는 표시 순서대로이고 1~20개다.
  */
-export type Watchlists = { lists: Array<Watchlist>, revision: Revision, };
+export type Watchlists = { lists: Array<Watchlist>, revision: Revision, version?: number, };

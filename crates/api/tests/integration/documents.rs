@@ -797,3 +797,23 @@ async fn change_feed_and_put_mutations_do_not_read_existing_bodies() {
     assert_eq!(merged.body, Some(json!({"items": {"a": {"x": 1}, "b": {"x": 2}}})));
     assert_eq!(harness.store.document_body_reads() - before_merge_patch, 1);
 }
+
+#[tokio::test]
+async fn legacy_watchlist_merge_is_rejected_through_the_store() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "watch-merge").await;
+    let path = "/v1/documents/watchlists/main";
+    let two = json!({"lists": [{"id": "a"}, {"id": "b"}], "version": 3});
+    written(put(&mut browser, path, 0, two.clone()).await).await;
+
+    let (status, _) = error_code(put(&mut browser, path, 1, json!({"lists": [{"id": "a"}]})).await).await;
+    assert_eq!(status, 400);
+    let stored: StoredDocument = get(&mut browser, path).await.json().await.unwrap();
+    assert_eq!((stored.version, stored.body), (1, Some(two)));
+
+    let before_versioned = harness.store.document_body_reads();
+    let one = json!({"lists": [{"id": "a"}], "version": 3});
+    let updated = written(put(&mut browser, path, 1, one.clone()).await).await;
+    assert_eq!((updated.version, updated.body), (2, Some(one)));
+    assert_eq!(harness.store.document_body_reads() - before_versioned, 0);
+}
