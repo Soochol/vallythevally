@@ -640,7 +640,8 @@ export function buildReplaySessionFromMeta(input: BuildSessionFromMetaInput): Re
     const high: number | null = ck?.high ?? apiBar?.h ?? lastPrice;
     const low: number | null = ck?.low ?? apiBar?.l ?? lastPrice;
     const close: number | null = ck?.close ?? apiBar?.c ?? lastPrice;
-    const volume = ck ? ck.volume : (apiBar?.v ?? 0);
+    const collectedTrades = ck !== undefined && ck.open !== null;
+    const volume = collectedTrades ? ck.volume : (apiBar?.v ?? 0);
     if (close !== null) lastPrice = close;
 
     if (ck !== undefined) {
