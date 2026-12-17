@@ -128,11 +128,12 @@ type PopItemRole = "menuitemradio" | "radio" | "option" | "menuitem";
 interface PopItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "role" | "aria-checked" | "aria-selected"> {
   readonly selected?: boolean;
   readonly role?: PopItemRole;
+  readonly lead?: ReactNode;
   readonly meta?: ReactNode;
   readonly ref?: Ref<HTMLButtonElement>;
 }
 
-export function PopItem({ selected = false, role = "menuitemradio", meta, className = "", children, ...rest }: PopItemProps) {
+export function PopItem({ selected = false, role = "menuitemradio", lead, meta, className = "", children, ...rest }: PopItemProps) {
   const choice = role === "menuitemradio" || role === "radio";
   return (
     <button
@@ -144,6 +145,7 @@ export function PopItem({ selected = false, role = "menuitemradio", meta, classN
       data-selected={selected ? "" : undefined}
       className={className ? `pop-item ${className}` : "pop-item"}
     >
+      {lead}
       <span className="pop-item-label">{children}</span>
       {meta !== undefined && <span className="pop-item-meta">{meta}</span>}
     </button>

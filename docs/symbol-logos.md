@@ -1,6 +1,6 @@
 # 종목 로고
 
-종목 행 맨 앞의 회사 로고를 모으고 답하는 계약이다. 결정은 [ADR 0097](adr/0097-company-logos-are-collected-once-a-month-and-served-from-our-own-files.md)에 있다.
+종목 행과 차트 범례, 종목 검색의 이름 앞에 보이는 회사 로고를 모으고 답하는 계약이다. 결정은 [ADR 0097](adr/0097-company-logos-are-collected-once-a-month-and-served-from-our-own-files.md)에 있다.
 
 ## `GET /api/symbol-logos?symbols=005930,000660`
 

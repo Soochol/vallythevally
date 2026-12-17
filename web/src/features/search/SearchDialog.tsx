@@ -26,6 +26,7 @@ import { PutTargetPill } from "./PutTargetPill";
 import { COMMAND_GROUPS, COMMAND_GROUP_LABEL, type CommandGroup, type SearchCommand, searchCommandsSnapshot, subscribeSearchCommands } from "../commands/registry";
 import { ChevronIcon, CloseIcon, Icon, ICON_PATHS, LockIcon, SearchIcon } from "../../ui/icons";
 import { RateBadge, type ChangeDirection } from "../list/listRow";
+import { CompanyMark } from "../list/SymbolMark";
 import { formatPercent } from "../../lib/format";
 import { Kbd } from "../ui/Kbd";
 import { CommandFrame } from "../commands/CommandFrame";
@@ -57,7 +58,7 @@ const commandRowsOf = (commands: readonly SearchCommand[], query: string, comman
 const directionOf = (rate: number): ChangeDirection => rate > 0 ? "up" : rate < 0 ? "down" : "flat";
 
 const ROW_GRID = "grid min-h-[36px] cursor-pointer items-center gap-2 rounded-m px-3 text-s phone:text-m";
-const SYMBOL_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_56px_96px_72px] phone:grid-cols-[44px_minmax(0,1fr)_88px_72px]";
+const SYMBOL_COLUMNS = "grid-cols-[20px_var(--mark-result)_minmax(0,1fr)_56px_96px_72px] phone:grid-cols-[44px_var(--mark-result)_minmax(0,1fr)_88px_72px]";
 const COMMAND_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_auto]";
 
 export function SearchDialog() {
@@ -289,8 +290,9 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
               className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)] phone:min-h-[44px]`}>
               {row.kind === "symbol" ? <>
                 <WatchStar included={watchlist.symbols.includes(row.info.code)} disabled={!selectable} addName={putName} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
-                <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="min-w-0 truncate"><Marked text={row.info.name} query={query} strong /></span>
+                <span><CompanyMark code={row.info.code} name={row.info.name} size="result" /></span>
+                <span className="flex min-w-0 items-baseline gap-2 phone:flex-wrap phone:gap-y-0">
+                  <span className="min-w-0 truncate phone:basis-full"><Marked text={row.info.name} query={query} strong /></span>
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
                   {tapeTarget !== null && <TapeHeldCells windowId={tapeTarget.windowId} code={row.info.code} />}
                   {variant.purpose === "watch" && putGroup.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putName}에 있음</span>}

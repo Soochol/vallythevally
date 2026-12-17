@@ -9,3 +9,9 @@ test("글자 원은 이름에서 글자·숫자만 앞 두 자를 대문자로 �
   expect(symbolMarkText("005930", "005930")).toBe("");
   expect(symbolMarkText("IDX:KOSPI", "코스피")).toBe("지수");
 });
+
+test("종목명 옆과 검색 줄의 작은 글자 원은 첫 글자만 쓴다", () => {
+  expect(symbolMarkText("069500", "KODEX 200", "name")).toBe("K");
+  expect(symbolMarkText("005930", "삼성전자", "option")).toBe("삼");
+  expect(symbolMarkText("000660", "SK하이닉스", "result")).toBe("S");
+});

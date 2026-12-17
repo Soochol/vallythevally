@@ -14,6 +14,7 @@ import { symbolDragProps, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlist } from "../../stores/watchlist";
 import { Popover } from "../../ui/Popover";
+import { CompanyMark } from "../list/SymbolMark";
 import { PopItem, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
 import { highlight, normalizeQuery } from "../search/highlight";
 import { GROUP_LABEL, searchList, type SearchRow } from "../search/searchList";
@@ -417,6 +418,7 @@ export function InlineSymbolInput({
                     selected={index === activeIndex}
                     aria-disabled={!list.selectable ? "true" : undefined}
                     className="inline-sym-row"
+                    lead={<span className="inline-sym-row-mark"><CompanyMark code={row.info.code} name={row.info.name} size="option" /></span>}
                     data-stale={!list.selectable ? "" : undefined}
                     data-code={row.info.code}
                     draggable={rowDrag ? true : undefined}

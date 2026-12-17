@@ -21,6 +21,7 @@ import { DrawingOverlay } from "../drawings/DrawingOverlay";
 import { openIndicatorBubble } from "../indicator-command/open";
 import { useShownSettings } from "../indicator-command/preview";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
+import { CompanyMark } from "../list/SymbolMark";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
@@ -207,7 +208,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     >
       <div ref={chartEl} className="isolate absolute inset-0" />
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
-      {symbolAnchor && createPortal(<InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" />, symbolAnchor)}
+      {symbolAnchor && createPortal(<><CompanyMark code={cell.symbol} name={name} size="name" /><InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" /></>, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />

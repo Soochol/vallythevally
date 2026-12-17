@@ -231,7 +231,7 @@ export class Legend {
   readonly body = el("div", "relative z-[calc(var(--z-chart-extreme)+1)] flex min-w-0 flex-col gap-1");
   private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-m font-semibold");
   private readonly nameFallback = el("span", "pointer-events-none truncate");
-  readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 max-w-full items-center");
+  readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 max-w-full items-center gap-1");
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   readonly sourceAnchor = el("span", "pointer-events-auto relative inline-flex flex-none");
