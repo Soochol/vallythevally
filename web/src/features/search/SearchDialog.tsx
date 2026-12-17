@@ -102,7 +102,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
     inputRef.current?.focus();
   }, []);
   const pillRef = useRef<HTMLButtonElement>(null);
-  const targetList = (putTarget ? listById(lists, putTarget.listId) : undefined) ?? lists[0]!;
+  const targetList = (variant.purpose === "watch" && putTarget ? listById(lists, putTarget.listId) : undefined) ?? lists[0]!;
   const hasAbove = variant.purpose === "watch" && putTarget !== null && putTarget.listId === targetList.id && putTarget.above !== undefined;
   const resolvedGroupId = defaultPutGroup(targetList, hasAbove ? putTarget.groupId : null);
   const putGroup = targetList.groups.find((g) => g.id === resolvedGroupId) ?? targetList.groups[0]!;
