@@ -135,8 +135,8 @@ test("종목 허브 호가 구획은 5단(10줄·44px 이상)·10단 확장·체
 
   const tradeRows = page.locator("[data-trade-row]");
   await expect(tradeRows).toHaveCount(2);
-  const tradeHeights = await tradeRows.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
-  for (const height of tradeHeights) expect(height).toBeGreaterThanOrEqual(44);
+  const lowestTradeRow = () => tradeRows.evaluateAll((nodes) => Math.min(...nodes.map((node) => Math.round(node.getBoundingClientRect().height))));
+  await expect.poll(lowestTradeRow).toBeGreaterThanOrEqual(44);
 
   await sectionTabs.getByRole("tab", { name: "정보", exact: true }).click();
   await pollSaved(() => scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === tradeSub)).toBe(true);

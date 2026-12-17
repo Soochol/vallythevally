@@ -519,6 +519,7 @@ test("숨긴 창을 다음 날 다시 열었을 때 첫 호가 프레임의 빈 
 
 test("끊긴 동안 호가를 1초마다 이어받고, 3초 넘게 못 받으면 받지 못함을 알리며 화면은 비우지 않는다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
   const socket = installMockWebSocket(marketSocket);
   let price = 70_000;
   let failing = false;
