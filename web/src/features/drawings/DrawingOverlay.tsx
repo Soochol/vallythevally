@@ -34,7 +34,6 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const cell = useDrawingSession((s) => cellDrawing(s, cellId)); const sync = drawingSync(useQueryClient(), layoutReceipt); useDrawingVersion(sync);
   const hideAll = useUiStore((s) => s.prefs.drawing.hideAll);
-  const activeWatchlistId = useUiStore((s) => s.prefs.activeWatchlistId);
   const root = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const [watchPickerOpen, setWatchPickerOpen] = useState(false);
@@ -96,7 +95,6 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
         code={view.symbol}
         name={symbolInfo?.name ?? view.symbol}
         label={`${symbolInfo?.name ?? view.symbol} 관심종목에 넣기`}
-        initialListId={activeWatchlistId}
         root={root}
         style={{ left: cell.popup.x, top: cell.popup.y }}
         onBack={() => setWatchPickerOpen(false)}

@@ -129,7 +129,7 @@ beforeEach(() => {
     revision: 10,
     lists: [{
       id: "L",
-      name: "히트맵용",
+      name: "기본",
       symbols: ["005930", "028260"],
       groups: [{ id: "g1", name: "반도체", symbols: ["005930"] }, { id: "g2", name: "조선", symbols: ["028260"] }],
     }],
@@ -219,7 +219,7 @@ test("이름 검증·60종목 상한·빈 상태 관심종목 가져오기(원�
   fireEvent.submit(box.closest("form")!);
   expect(within(pop).getByRole("alert")).toBeTruthy();
 
-  fireEvent.click(within(pop).getByRole("button", { name: /히트맵용/ }));
+  fireEvent.click(within(pop).getByRole("button", { name: /^모든 그룹/ }));
   await waitFor(() => expect(env.getDoc().themes.map((t) => t.name)).toEqual(["가득", "반도체", "조선"]));
   expect(useWatchlistStore.getState().lists[0]!.groups).toHaveLength(2);
   view1.client.clear();

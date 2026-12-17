@@ -14,10 +14,7 @@ const toast = (page: Page) => page.locator(".ui-toast").last();
 const DEFAULT_SYMBOLS = ["005930", "086520", "005935", "000660"];
 
 async function seedRaw(scenario: Scenario, groups: WatchGroup[] = [], symbols = DEFAULT_SYMBOLS) {
-  scenario.documents.saveWatchlists({ revision: 100, lists: [
-    { id: "L", name: "기본", symbols, groups },
-    { id: "other", name: "다른 목록", symbols: [], groups: [{ id: "g-other", name: "기본", symbols: [] }] },
-  ] });
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols, groups }] });
 }
 
 async function seed(scenario: Scenario, groups?: WatchGroup[]) {
@@ -49,7 +46,7 @@ test("단일 그룹이면 그룹 머리 없이 한 목록으로 보이고 순서
   await seed(scenario);
   await open(page);
   await expect(panel(page).getByRole("list")).toHaveCount(1);
-  await expect(panel(page).getByRole("list")).toHaveAccessibleName("기본");
+  await expect(panel(page).getByRole("list")).toHaveAccessibleName("관심종목");
   await expect(panel(page).getByText("그룹 없음")).toHaveCount(0);
   await expect(panel(page).getByRole("button", { name: /그룹 메뉴$/ })).toHaveCount(0);
   expect(await codes(page)).toEqual(["005930", "086520", "005935", "000660"]);
@@ -69,14 +66,13 @@ test("옛 데이터(빈 그룹·미분류 종목)로 부팅하면 표시 순서�
   await expect(panel(page).getByText("그룹 없음")).toHaveCount(0);
   await expect(groupHead(page, "반도체")).toHaveAccessibleName("반도체 1종목");
   await expect(groupHead(page, "기타")).toHaveAccessibleName("기타 3종목");
-  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660"]);
+  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660", "005930"]);
   await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.groups.map((g) => [g.name, g.symbols]))).toEqual([
-    [["반도체", ["005935"]], ["기타", ["005930", "086520", "000660"]]],
-    [["기본", ["005930"]]],
+    [["반도체", ["005935"]], ["기타", ["005930", "086520", "000660"]], ["평면", ["005930"]]],
   ]);
   await page.reload();
   await expect(row(page, "086520")).toContainText("에코프로");
-  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660"]);
+  expect(await codes(page)).toEqual(["005935", "005930", "086520", "000660", "005930"]);
 });
 
 test("그룹을 만들고 이름을 바꾸고 접으며 접힘은 관심종목 저장 순서를 올리지 않는다", async ({ scenario, page }) => {
@@ -217,7 +213,7 @@ test("그룹을 옮기고 대화상자에서 옮기고 지우기·종목도 지�
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "005930", "000660"]]]);
   await expect(panel(page).getByText("그룹 없음")).toHaveCount(0);
   await expect(panel(page).getByRole("button", { name: /그룹 메뉴$/ })).toHaveCount(0);
-  await expect(panel(page).getByRole("list")).toHaveAccessibleName("기본");
+  await expect(panel(page).getByRole("list")).toHaveAccessibleName("관심종목");
 });
 
 test("마지막 소속에서 지운 종목은 목록에서도 빠지고 되돌리면 원래 그룹의 원래 자리로 돌아간다", async ({ scenario, page }) => {
@@ -356,7 +352,7 @@ test("그룹 추가와 새 그룹은 원래 소속을 보존하고 공유 종목
   await groupMenu(page, "첫째").click();
   await page.getByRole("menuitem", { name: "그룹 지우기…", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("1종목이 목록에서 빠지고 1종목은 다른 그룹에 남습니다");
+  await expect(dialog).toContainText("1종목이 관심종목에서 빠지고 1종목은 다른 그룹에 남습니다");
   await dialog.locator('input[type="radio"][value="drop"]').check();
   await dialog.getByRole("button", { name: "그룹 지우기", exact: true }).click();
   await pollSaved(() => served(scenario).symbols).toEqual(["086520", "005930", "000660"]);
@@ -419,30 +415,6 @@ test("B 그룹 해제 후 재체크 시 원래 B 행으로 복귀하고, 접힌 
   await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: /^이 그룹에서 빼기/ }).click();
   await expect(membership(page, "둘째", "086520")).toHaveCount(0);
   await expect(membership(page, "기타", "005930").locator("[data-main]")).toBeFocused();
-});
-
-test("다른 목록으로 공유 행을 옮기고 목록을 복제해도 다른 소속과 순서는 남는다", async ({ scenario, page }) => {
-  await seed(scenario, [{ id: "A", name: "첫째", symbols: ["005935", "086520"] }, { id: "B", name: "둘째", symbols: ["086520", "005935", "000660"] }]);
-  await page.goto("/?symbol=005930");
-  await expect(membership(page, "둘째", "086520")).toContainText("에코프로");
-  await membershipAction(page, "둘째", "086520", "다른 목록에 복사");
-  await page.getByRole("menu", { name: /다른 목록으로$/ }).getByRole("menuitem", { name: "다른 목록", exact: true }).last().click();
-  await pollSaved(() => scenario.documents.watchlists().lists[1]!.symbols).toEqual(["086520"]);
-  expect(servedGroups(scenario)).toEqual([["첫째", ["005935", "086520"]], ["둘째", ["086520", "005935", "000660"]]]);
-  await membershipAction(page, "둘째", "086520", "다른 목록에 복사");
-  await page.getByRole("menu", { name: /다른 목록으로$/ }).getByRole("menuitem", { name: "다른 목록", exact: true }).first().click();
-  await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["005935", "086520"]], ["둘째", ["005935", "000660"]]]);
-  expect(served(scenario).symbols).toContain("086520");
-  expect(scenario.documents.watchlists().lists[1]!.symbols).toEqual(["086520"]);
-  await panel(page).getByRole("button", { name: "관심종목 목록: 기본", exact: true }).click();
-  await page.getByRole("menuitem", { name: "복제", exact: true }).click();
-  await pollSaved(() => scenario.documents.watchlists().lists.length).toBe(3);
-  const [original, , copy] = scenario.documents.watchlists().lists;
-  expect(copy!.groups.map((g) => [g.name, g.symbols])).toEqual(original!.groups.map((g) => [g.name, g.symbols]));
-  expect(copy!.groups.every((g) => original!.groups.every((old) => old.id !== g.id))).toBe(true);
-  await page.reload();
-  await expect(panel(page).getByRole("button", { name: "관심종목 목록: 기본 복사", exact: true })).toBeVisible();
-  await expect(membership(page, "첫째", "086520")).toBeVisible();
 });
 
 test("휴대폰의 중복 소속 삭제 버튼은 선택한 그룹만 빼고 마지막 소속을 빼면 목록에서도 제거한다", async ({ scenario, page }) => {
@@ -531,17 +503,14 @@ test("이미 같은 종목이 있는 그룹에는 놓을 수 없고 머리에 �
 
 const head = (page: Page) => panel(page).getByRole("heading", { name: "관심종목", exact: true }).locator("xpath=..");
 const slot = (page: Page) => panel(page).getByRole("button", { name: "새 그룹", exact: true });
-const listMenu = (page: Page) => panel(page).getByRole("button", { name: /^관심종목 목록: / });
 
-test("머리에는 종목 넣기만 있고 새 그룹은 목록 메뉴와 목록 맨 아래 칸에서 만든다", async ({ scenario, page }) => {
+test("새 그룹은 머리 단추와 목록 맨 아래 칸에서 만든다", async ({ scenario, page }) => {
   await seed(scenario);
   await open(page);
   await expect(head(page).getByRole("button", { name: "관심종목에 넣기" })).toHaveCount(1);
-  await expect(head(page).getByRole("button", { name: "새 그룹" })).toHaveCount(0);
   await expect(slot(page)).toHaveCount(1);
 
-  await listMenu(page).click();
-  await page.getByRole("menuitem", { name: "새 그룹", exact: true }).click();
+  await head(page).getByRole("button", { name: "관심종목 그룹 더하기" }).click();
   await expect(panel(page).getByRole("textbox", { name: "그룹 이름" })).toHaveValue("그룹 1");
   await nameGroup(page, "첫째");
   await pollSaved(() => servedGroups(scenario)).toEqual([["기본", DEFAULT_SYMBOLS], ["첫째", []]]);
@@ -587,7 +556,7 @@ test("그룹이 100개면 새 그룹 칸은 비활성이고 이유를 보인다"
 test("종목이 없는 목록에는 새 그룹 칸이 없다", async ({ scenario, page }) => {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "기본", symbols: [] }] }] });
   await page.goto("/?symbol=005930");
-  await expect(panel(page).getByText("기본에 종목이 없습니다")).toBeVisible();
+  await expect(panel(page).getByText("관심종목이 없습니다")).toBeVisible();
   await expect(slot(page)).toHaveCount(0);
 });
 

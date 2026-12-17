@@ -12,7 +12,7 @@ import { PAYLOAD_LIMIT_BYTES } from "./bytes";
 import { ApiRequestError } from "../api/http";
 import { restore } from "./restore";
 import { DEFAULT_UI_PREFS, toUiState } from "./uiState";
-import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLIST_NAME, MAX_WATCHLISTS } from "../lib/watchlist";
+import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLIST_NAME } from "../lib/watchlist";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
 const [CHART, ...OTHER_WINDOWS] = DEFAULT_LAYOUT.windows;
@@ -254,7 +254,7 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
         lastLayoutId: DEFAULT_LAYOUT.id,
         theme: "dark",
         recentSymbols: ["005930"],
-        activeWatchlistId: null,
+        mergedWatchLists: {},
         watchColumns: ["price", "changeRate"],
         drawing: DEFAULT_UI_PREFS.drawing,
         lastMinute: "3m",
@@ -313,39 +313,32 @@ test("자동 저장이 멈춘 뒤의 관심종목 조건부 저장은 보내지 
   expect(puts).toEqual([]);
 });
 
-test("목록을 만들고 종목을 옮기면 목록 전체를 한 본문으로 보낸다", async () => {
+test("그룹을 만들고 종목을 옮기면 관심종목 전체를 한 본문으로 보낸다", async () => {
   const store = useWatchlistStore.getState();
-  store.create("L2", "반도체");
-  store.transfer(FIRST_WATCHLIST_ID, "L2", { code: "005930", groupId: FIRST_WATCH_GROUP_ID }, "move");
+  store.moveToNewGroup(FIRST_WATCHLIST_ID, { code: "005930", groupId: FIRST_WATCH_GROUP_ID }, "G2", "반도체");
   await vi.advanceTimersByTimeAsync(0);
   await vi.advanceTimersByTimeAsync(0);
   expect(puts.at(-1)!.body).toEqual({
     lists: [
-      firstList([]),
-      { id: "L2", name: "반도체", symbols: ["005930"], groups: [{ id: expect.any(String), name: "기본", symbols: ["005930"] }] },
+      { ...firstList(["005930"]), groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: [] }, { id: "G2", name: "반도체", symbols: ["005930"] }] },
     ],
     revision: expect.any(Number),
   });
 });
 
-test("옛 한 목록 한도(64KB)에 들던 종목을 가장 긴 감싸개 20개로 감싸도 순서 변경을 보낸다", async () => {
+test("옛 한 목록 한도(64KB)에 들던 종목을 가장 긴 감싸개로 감싸도 순서 변경을 보낸다", async () => {
   const legacyBytes = (symbols: string[]) => JSON.stringify({ symbols, revision: Number.MAX_SAFE_INTEGER }).length;
   const codes: string[] = [];
   while (legacyBytes(codes) <= PAYLOAD_LIMIT_BYTES) codes.push(String(100_000 + codes.length));
   codes.pop();
   expect(codes.length).toBeGreaterThanOrEqual(7_274);
-  const lists = Array.from({ length: MAX_WATCHLISTS }, (_, i) => ({
-    id: String(i).padStart(64, "0"),
-    name: "𝄞".repeat(MAX_WATCHLIST_NAME - String(i).length) + i,
-    symbols: i === 0 ? codes : [],
-    groups: [{ id: `g-${i}`, name: "기본", symbols: i === 0 ? [...codes] : [] }],
-  }));
-  useWatchlistStore.getState().load(lists);
-  useWatchlistStore.getState().move(lists[0]!.id, { code: codes[1]!, groupId: "g-0" }, 0);
+  const list = { id: "0".repeat(64), name: "𝄞".repeat(MAX_WATCHLIST_NAME), symbols: codes, groups: [{ id: "g-0", name: "기본", symbols: [...codes] }] };
+  useWatchlistStore.getState().load([list]);
+  useWatchlistStore.getState().move(list.id, { code: codes[1]!, groupId: "g-0" }, 0);
   await vi.advanceTimersByTimeAsync(0);
   expect(usePersistStore.getState().saves.watchlist).not.toEqual({ kind: "failed", reason: "too_large" });
   expect(puts.at(-1)!.body).toEqual({
-    lists: [{ ...lists[0], groups: [{ id: "g-0", name: "기본", symbols: [codes[1], codes[0], ...codes.slice(2)] }] }, ...lists.slice(1)],
+    lists: [{ ...list, groups: [{ id: "g-0", name: "기본", symbols: [codes[1], codes[0], ...codes.slice(2)] }] }],
     revision: expect.any(Number),
   });
 });

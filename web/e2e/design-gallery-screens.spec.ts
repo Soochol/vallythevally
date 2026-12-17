@@ -258,7 +258,6 @@ const CHART_POPUPS: readonly (readonly [string, (page: Page) => Locator, (page: 
   ["e01-open-windows", (page) => page.getByRole("button", { name: /^열린 창 \d+/ }), (page) => page.getByRole("dialog", { name: "열린 창", exact: true })],
   ["e01-link-swatch", (page) => page.getByRole("button", { name: /^연동 색: / }).nth(1), (page) => page.getByRole("menu", { name: "연동 색" })],
   ["e01-watch-columns", (page) => page.getByRole("button", { name: "관심종목 열 설정" }).first(), (page) => page.getByRole("dialog", { name: "관심종목 열 설정" })],
-  ["e01-watch-list-menu", (page) => page.getByRole("button", { name: /^관심종목 목록: / }), (page) => page.getByRole("menu", { name: "관심종목 목록" })],
 ];
 
 for (const [name, trigger, opened] of CHART_POPUPS) {

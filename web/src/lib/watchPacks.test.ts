@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import type { Watchlist } from "../api/generated/Watchlist";
-import { assertGrouped, createWatchlist } from "./watchlist";
+import { assertGrouped } from "./watchlist";
 import { useSelectionStore } from "../stores/selection";
 import { useWatchlistStore } from "../stores/watchlist";
 import { applyWatchPackToList } from "../features/watch/membershipActions";
@@ -10,6 +10,8 @@ beforeEach(() => {
   useSelectionStore.setState({ toast: null, toasts: [] });
   useWatchlistStore.getState().load([{ id: "w1", name: "기본", symbols: [], groups: [{ id: "g-default", name: "기본", symbols: [] }] }]);
 });
+
+const createWatchlist = (id: string, name: string, groupId = `${id}-g`): Watchlist => ({ id, name, symbols: [], groups: [{ id: groupId, name: "기본", symbols: [] }] });
 
 test("모든 관심종목 묶음의 코드는 6자리이고 묶음 안에서 겹치지 않는다", () => {
   expect(DEFAULT_WATCH_PACK.codes).toHaveLength(10);

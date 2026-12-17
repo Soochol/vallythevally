@@ -17,7 +17,7 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { type TickReplayStart, useReplayStore } from "../../stores/replay";
 import { currentActionKeys, useUiStore } from "../../stores/ui";
-import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlistStore, watchlistOf } from "../../stores/watchlist";
 import { kstDateOf } from "../book-replay/replay";
 import { controllerFor } from "../grid/controllers";
 import { DRAWING_ICONS, Icon } from "../../ui/icons";
@@ -140,12 +140,10 @@ function chartItems(
   const view = surface.host.view(); const point = surface.pointAt(at);
   if (!view || !point) return [];
   const keys = currentActionKeys();
-  const lists = useWatchlistStore.getState().lists;
-  const watchlist = activeWatchlist(lists, useUiStore.getState().prefs.activeWatchlistId);
   const watchAction: MenuItem = {
     kind: "action",
     label: "관심종목에 넣기",
-    hint: symbolMembershipHint(lists, watchlist.id, view.symbol),
+    hint: symbolMembershipHint(watchlistOf(useWatchlistStore.getState().lists), view.symbol),
     keepOpen: true,
     onSelect: onOpenWatchPicker,
   };

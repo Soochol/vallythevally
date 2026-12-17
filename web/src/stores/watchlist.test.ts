@@ -1,9 +1,9 @@
 import { beforeEach, expect, test } from "vitest";
 import { useServerModeStore } from "../api/serverMode";
-import { assertGrouped, DEFAULT_WATCHLISTS, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLISTS } from "../lib/watchlist";
+import { assertGrouped, DEFAULT_WATCHLISTS, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
 import { THEME_WATCH_PACKS } from "../lib/watchPacks";
 import { useKeyPresenceStore } from "./keyPresence";
-import { activeWatchlist, windowWatchlist, useWatchlistStore, type WatchlistRemoval } from "./watchlist";
+import { useWatchlistStore, type WatchlistRemoval } from "./watchlist";
 
 function commit(undo: WatchlistRemoval) {
   const state = useWatchlistStore.getState();
@@ -34,66 +34,30 @@ beforeEach(() => {
   useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
 });
 
-test("마지막 목록은 지우지 않는다", () => {
-  const before = useWatchlistStore.getState();
-  before.removeList(FIRST_WATCHLIST_ID);
-  expect(useWatchlistStore.getState().lists).toBe(before.lists);
-  expect(useWatchlistStore.getState().revision).toBe(before.revision);
-});
-
-test("목록은 20개까지 만든다", () => {
-  for (let i = 0; i < MAX_WATCHLISTS + 3; i++) useWatchlistStore.getState().create(`L${i}`, `목록 ${i}`);
-  expect(useWatchlistStore.getState().lists).toHaveLength(MAX_WATCHLISTS);
-});
-
-test("종목 편집은 그 목록만 바꾸고 편집마다 revision이 는다", () => {
+test("종목을 실제로 바꾼 편집마다 revision이 는다", () => {
   const s = useWatchlistStore.getState();
-  s.create("L2", "둘");
-  const g2 = useWatchlistStore.getState().lists[1]!.groups[0]!.id;
-  s.addAll("L2", ["005930"]);
-  s.addAll("L2", ["000660"]);
-  s.moveBy("L2", { code: "000660", groupId: g2 }, -1);
-  s.addAll("L2", ["005930"]);
+  s.addAll(FIRST_WATCHLIST_ID, ["005930"]);
+  s.addAll(FIRST_WATCHLIST_ID, ["000660"]);
+  s.moveBy(FIRST_WATCHLIST_ID, { code: "000660", groupId: FIRST_WATCH_GROUP_ID }, -1);
+  s.addAll(FIRST_WATCHLIST_ID, ["005930"]);
   const after = useWatchlistStore.getState();
-  expect(after.lists.map((l) => l.groups[0]!.symbols)).toEqual([[], ["000660", "005930"]]);
-  expect(after.revision - s.revision).toBe(4);
+  expect(after.lists.map((l) => l.groups[0]!.symbols)).toEqual([["000660", "005930"]]);
+  expect(after.revision - s.revision).toBe(3);
   after.lists.forEach(assertGrouped);
 });
 
 test("결과 전체를 한 번에 넣으면 revision은 한 번만 는다", () => {
   const s = useWatchlistStore.getState();
-  s.create("L2", "둘");
-  s.addAll("L2", ["000002"]);
+  s.addAll(FIRST_WATCHLIST_ID, ["000002"]);
   const codes = Array.from({ length: 3960 }, (_, i) => String(i).padStart(6, "0"));
   const before = useWatchlistStore.getState().revision;
-  useWatchlistStore.getState().addAll("L2", codes);
+  useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, codes);
   const after = useWatchlistStore.getState();
   expect(after.revision - before).toBe(1);
-  expect(after.lists[1]!.symbols).toHaveLength(3960);
-  expect(after.lists[1]!.symbols.slice(0, 3)).toEqual(["000002", "000000", "000001"]);
-  useWatchlistStore.getState().addAll("L2", codes);
+  expect(after.lists[0]!.symbols).toHaveLength(3960);
+  expect(after.lists[0]!.symbols.slice(0, 3)).toEqual(["000002", "000000", "000001"]);
+  useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, codes);
   expect(useWatchlistStore.getState().revision).toBe(after.revision);
-});
-
-test("가리키는 목록이 없으면 첫 목록을 본다", () => {
-  const two = [...DEFAULT_WATCHLISTS, { id: "L2", name: "둘", symbols: [], groups: [] }];
-  expect(activeWatchlist(two, "L2").id).toBe("L2");
-  expect(activeWatchlist(two, "gone").id).toBe(FIRST_WATCHLIST_ID);
-  expect(activeWatchlist(two, null).id).toBe(FIRST_WATCHLIST_ID);
-});
-
-test("복제는 이름을 겹치지 않게 만들고 종목 순서를 독립적으로 보존한다", () => {
-  const s = useWatchlistStore.getState();
-  s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
-  s.duplicate(FIRST_WATCHLIST_ID, "copy1");
-  s.duplicate(FIRST_WATCHLIST_ID, "copy2");
-  const copy1Group = useWatchlistStore.getState().lists[1]!.groups[0]!.id;
-  s.move("copy1", { code: "005930", groupId: copy1Group }, 0);
-  expect(useWatchlistStore.getState().lists).toMatchObject([
-    { name: "기본", symbols: ["000660", "005930"], groups: [{ name: "기본", symbols: ["000660", "005930"] }] },
-    { name: "기본 복사", symbols: ["000660", "005930"], groups: [{ name: "기본", symbols: ["005930", "000660"] }] },
-    { name: "기본 복사 2", symbols: ["000660", "005930"], groups: [{ name: "기본", symbols: ["000660", "005930"] }] },
-  ]);
 });
 
 test("빼기 되돌리기는 원래 순서를 한 번만 복원하고 없는 종목은 작업을 만들지 않는다", () => {
@@ -110,13 +74,13 @@ test("빼기 되돌리기는 원래 순서를 한 번만 복원하고 없는 종
   expect(useWatchlistStore.getState().revision).toBe(revision);
 });
 
-test("다른 목록 편집과 서버 재적재 뒤 오래된 빼기 되돌리기는 실행되지 않는다", () => {
+test("다른 그룹 편집과 서버 재적재 뒤 오래된 빼기 되돌리기는 실행되지 않는다", () => {
   const s = useWatchlistStore.getState();
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
   const undo = s.removeFromListWithUndo(FIRST_WATCHLIST_ID, "005930")!;
   const notified = { count: 0 };
   const unsubscribe = undo.subscribe(() => notified.count++);
-  s.create("next", "새 목록");
+  s.createGroup(FIRST_WATCHLIST_ID, "next", "새 그룹");
   expect(notified.count).toBeGreaterThan(0);
   expect(undo.available()).toBe(false);
   commit(undo);
@@ -127,22 +91,6 @@ test("다른 목록 편집과 서버 재적재 뒤 오래된 빼기 되돌리기
   expect(next.available()).toBe(false);
   expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["035420"]);
   unsubscribe();
-});
-
-test("바깥에서 복제한 목록을 유지하며 해당 종목만 원래 위치에 다시 넣는다", () => {
-  const s = useWatchlistStore.getState();
-  s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930", "035420"]);
-  const undo = s.removeFromListWithUndo(FIRST_WATCHLIST_ID, "005930")!;
-  s.load([
-    { id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "035420"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660", "035420"] }] },
-    { id: "copy", name: "기본 복사", symbols: ["000660", "035420"], groups: [{ id: "g-copy", name: "기본", symbols: ["000660", "035420"] }] },
-  ]);
-  expect(undo.available()).toBe(true);
-  commit(undo);
-  expect(useWatchlistStore.getState().lists).toEqual([
-    { id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930", "035420"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660", "005930", "035420"] }] },
-    { id: "copy", name: "기본 복사", symbols: ["000660", "035420"], groups: [{ id: "g-copy", name: "기본", symbols: ["000660", "035420"] }] },
-  ]);
 });
 
 test.each([
@@ -225,22 +173,6 @@ test("그룹 편집은 목록 하나만 바꾸고 편집마다 revision이 늘�
   });
   s.deleteGroup(FIRST_WATCHLIST_ID, FIRST_WATCH_GROUP_ID);
   expect(useWatchlistStore.getState().lists[0]!.groups).toHaveLength(1);
-});
-
-test("목록 복제는 그룹을 새 id로 복제한다", () => {
-  const s = useWatchlistStore.getState();
-  s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
-  s.createGroup(FIRST_WATCHLIST_ID, "G", "반도체", ["005930"]);
-  s.duplicate(FIRST_WATCHLIST_ID, "copy");
-  const copy = useWatchlistStore.getState().lists[1]!;
-  expect(copy).toMatchObject({
-    id: "copy",
-    name: "기본 복사",
-    symbols: ["000660", "005930"],
-    groups: [{ name: "기본", symbols: ["000660", "005930"] }, { name: "반도체", symbols: ["005930"] }],
-  });
-  expect(copy.groups[0]!.id).not.toBe(FIRST_WATCH_GROUP_ID);
-  expect(copy.groups[1]!.id).not.toBe("G");
 });
 
 test("새 그룹으로 행을 옮기면 한 번에 선택한 소속만 바꾸고 오래된 행은 무시한다", () => {
@@ -354,14 +286,6 @@ test("이미 있거나 그룹이 지워졌으면 편집도 되돌리기도 만�
   const { undo } = s.put(FIRST_WATCHLIST_ID, "035420", "g");
   s.addAll(FIRST_WATCHLIST_ID, ["000001"]);
   expect(undo!.available()).toBe(false);
-});
-
-test("창의 목록이 있으면 그 목록을, 없거나 지워졌으면 앱 전체 마지막 목록을 본다", () => {
-  const lists = [...DEFAULT_WATCHLISTS, { id: "L2", name: "둘", symbols: [], groups: [] }, { id: "L3", name: "셋", symbols: [], groups: [] }];
-  expect(windowWatchlist(lists, "L2", "L3").id).toBe("L2");
-  expect(windowWatchlist(lists, null, "L3").id).toBe("L3");
-  expect(windowWatchlist(lists, "gone", "L3").id).toBe("L3");
-  expect(windowWatchlist(lists, "gone", "alsoGone").id).toBe(FIRST_WATCHLIST_ID);
 });
 
 test("새 그룹을 만들며 목록에 없던 종목까지 한 번에 넣고 되돌리면 모두 원상 복구한다", () => {
@@ -502,23 +426,12 @@ test("공개 모드 키 사용자는 사용 가능 키당 198종목 상한을 �
     cap: 198,
     undo: null,
   });
-  expect(s.duplicate(FIRST_WATCHLIST_ID, "copy-blocked")).toEqual({ blocked: true, cap: 198 });
-  expect(useWatchlistStore.getState().lists).toHaveLength(1);
 
   const joined = s.put(FIRST_WATCHLIST_ID, "000001", "g2");
   expect(joined.outcome).toBe("joined");
   expect(joined.cap).toBe(198);
   expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(250);
   expect(useWatchlistStore.getState().lists[0]!.groups[1]!.symbols).toEqual(["000001"]);
-
-  s.create("L2", "대상");
-  s.addAll("L2", codes250.slice(0, 198));
-  expect(s.transfer(FIRST_WATCHLIST_ID, "L2", { code: "000250", groupId: FIRST_WATCH_GROUP_ID }, "move")).toEqual({
-    blocked: true,
-    cap: 198,
-  });
-  expect(useWatchlistStore.getState().lists[0]!.symbols).toContain("000250");
-  expect(useWatchlistStore.getState().lists[1]!.symbols).toHaveLength(198);
 
   for (const code of codes250.slice(197)) s.remove(FIRST_WATCHLIST_ID, code);
   expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(197);

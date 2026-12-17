@@ -6,12 +6,13 @@ import {
   cellOfGroup,
   DEFAULT_WATCH_GRID,
   followsListOrder,
+  hideGroup,
   moveGroupToCell,
   placeWatchGroups,
   resizeWatchGrid,
-  revealHiddenGroups,
+  showAllGroups,
+  showGroup,
   type WatchGrid,
-  type WatchGroupScope,
 } from "../../layout/windows/watchGrid";
 import { useLayoutStore, type WindowState } from "../../stores/layout";
 import { undoUntilLayoutChanges } from "../../stores/layoutUndo";
@@ -29,24 +30,33 @@ const writeWatchGrid = (id: WindowId, grid: WatchGrid): void => useLayoutStore.g
 
 export const useWatchGrid = (id: WindowId): WatchGrid => useLayoutStore((s) => gridOfWindow(s.layout.windows, id));
 
-const scopeOf = (list: Watchlist): WatchGroupScope => ({
-  groupIds: list.groups.map((group) => group.id),
-  knownGroupIds: new Set(useWatchlistStore.getState().lists.flatMap((l) => l.groups.map((group) => group.id))),
-});
+const groupIdsOf = (list: Watchlist): string[] => list.groups.map((group) => group.id);
 
 export function resizeWatchCells(id: WindowId, list: Watchlist, cols: number, rows: number): void {
-  writeWatchGrid(id, resizeWatchGrid(readWatchGrid(id), scopeOf(list), cols, rows));
+  writeWatchGrid(id, resizeWatchGrid(readWatchGrid(id), groupIdsOf(list), cols, rows));
 }
 
-export function revealWatchCells(id: WindowId, list: Watchlist): void {
-  writeWatchGrid(id, revealHiddenGroups(readWatchGrid(id), scopeOf(list)));
+export function showAllWatchGroups(id: WindowId, list: Watchlist): void {
+  writeWatchGrid(id, showAllGroups(readWatchGrid(id), groupIdsOf(list)));
+}
+
+export function showWatchGroup(id: WindowId, list: Watchlist, groupId: string): void {
+  writeWatchGrid(id, showGroup(readWatchGrid(id), groupIdsOf(list), groupId));
+}
+
+export function hideWatchGroup(id: WindowId, list: Watchlist, group: Pick<WatchGroup, "id" | "name">): void {
+  const previous = readWatchGrid(id);
+  const next = hideGroup(previous, groupIdsOf(list), group.id);
+  if (next === previous) return;
+  writeWatchGrid(id, next);
+  useSelectionStore.getState().showToast(`이 창에서 숨겼습니다: ${group.name}`, undoUntilLayoutChanges(() => writeWatchGrid(id, previous)));
 }
 
 export function placeNewWatchGroup(id: WindowId, listId: string, groupId: string, cell: number | null): void {
   const grid = readWatchGrid(id);
   const list = useWatchlistStore.getState().lists.find((l) => l.id === listId);
   if (followsListOrder(grid) || !list?.groups.some((group) => group.id === groupId)) return;
-  writeWatchGrid(id, addGroupToCell(grid, scopeOf(list), groupId, cell));
+  writeWatchGrid(id, addGroupToCell(grid, groupIdsOf(list), groupId, cell));
 }
 
 export function moveWatchGroup(id: WindowId, list: Watchlist, group: Pick<WatchGroup, "id" | "name">, cell: number, before: string | null): void {
@@ -55,15 +65,15 @@ export function moveWatchGroup(id: WindowId, list: Watchlist, group: Pick<WatchG
     useWatchlistStore.getState().moveGroupBefore(list.id, group.id, before);
     return;
   }
-  const scope = scopeOf(list);
-  writeWatchGrid(id, moveGroupToCell(previous, scope, group.id, cell, before));
-  if (cellOfGroup(placeWatchGroups(previous, scope.groupIds), group.id) === cell) return;
+  const groupIds = groupIdsOf(list);
+  writeWatchGrid(id, moveGroupToCell(previous, groupIds, group.id, cell, before));
+  if (cellOfGroup(placeWatchGroups(previous, groupIds), group.id) === cell) return;
   useSelectionStore.getState().showToast(`옮겼습니다: ${group.name} → 칸 ${cell + 1}`, undoUntilLayoutChanges(() => writeWatchGrid(id, previous)));
 }
 
 export function shiftWatchGroup(id: WindowId, list: Watchlist, group: WatchGroup, step: -1 | 1): void {
   const grid = readWatchGrid(id);
-  const placement = placeWatchGroups(grid, list.groups.map((g) => g.id));
+  const placement = placeWatchGroups(grid, groupIdsOf(list));
   const cell = cellOfGroup(placement, group.id);
   const ids = placement[cell] ?? [];
   const at = ids.indexOf(group.id);

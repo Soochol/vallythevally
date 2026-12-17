@@ -20,7 +20,7 @@ import { displayOrder } from "../../lib/watchlist";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { quoteBook, useRealtimeStore, whaleBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
-import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { useIntradaySeries } from "../index-intraday/intradayData";
 import { toneOf } from "../market-page/marketFormat";
 import { usePhoneLive } from "../phone-shell/usePhoneVisibility";
@@ -81,7 +81,7 @@ export function useHomeData({
   const link = useFeedLink();
   const venue = useVenue();
   const publicMode = usePublicMode();
-  const watchlist = useActiveWatchlist();
+  const watchlist = useWatchlist();
   const watchlistLoaded = useWatchlistStore((state) => state.loadedRevision !== null);
 
   const connected = link === null || link.state === "connected";

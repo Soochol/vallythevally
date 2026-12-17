@@ -64,7 +64,7 @@ export interface PeriodApplyAllResult {
   readonly snapshot: PeriodApplyAllSnapshot;
 }
 
-export type WatchlistWindowState = { id: WindowId; link: LinkColor | null; kind: "watchlist"; list?: string; grid?: WatchGrid };
+export type WatchlistWindowState = { id: WindowId; link: LinkColor | null; kind: "watchlist"; grid?: WatchGrid };
 
 export type ScreenerWindowState = { id: WindowId; link: LinkColor | null; kind: "screener"; screen?: string };
 export type { BrokerBoardScope, BrokerCards, BrokerView };

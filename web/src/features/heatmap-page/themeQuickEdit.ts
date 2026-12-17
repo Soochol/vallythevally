@@ -3,10 +3,9 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { changeThemesNow } from "../../api/heatmapThemes";
 import { ApiRequestError } from "../../api/http";
 import { addSymbolToTheme, MAX_THEME_SYMBOLS, removeSymbolFromTheme, type SymbolOutcome } from "../../lib/heatmapThemes";
-import { defaultPutGroup } from "../../lib/watchlist";
+import { defaultPutGroup, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
-import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
-import { useUiStore } from "../../stores/ui";
+import { useWatchlistStore, watchlistOf } from "../../stores/watchlist";
 import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 
 export interface ThemeChoice {
@@ -81,12 +80,12 @@ export async function removeSymbolFromThemeNow(client: QueryClient, theme: Theme
   }
 }
 
-export function addToActiveWatchlist(code: SymbolCode, symbolName: string): void {
-  const watchlist = activeWatchlist(useWatchlistStore.getState().lists, useUiStore.getState().prefs.activeWatchlistId);
+export function addToWatchlist(code: SymbolCode, symbolName: string): void {
+  const watchlist = watchlistOf(useWatchlistStore.getState().lists);
   const putTarget = useSelectionStore.getState().putTarget;
   const groupId = defaultPutGroup(watchlist, putTarget?.listId === watchlist.id ? putTarget.groupId : null);
   const targetGroup = watchlist.groups.find((group) => group.id === groupId) ?? watchlist.groups[0]!;
-  const targetLabel = watchlist.groups.length > 1 ? `${watchlist.name} · ${targetGroup.name}` : watchlist.name;
+  const targetLabel = watchlist.groups.length > 1 ? `${WATCHLIST_TITLE} · ${targetGroup.name}` : WATCHLIST_TITLE;
   const { outcome, cap } = useWatchlistStore.getState().put(watchlist.id, code, targetGroup.id);
   if (outcome === "already") {
     toast(`이미 ${targetLabel}에 있습니다: ${symbolName}`);

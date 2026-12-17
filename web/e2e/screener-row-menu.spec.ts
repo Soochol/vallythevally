@@ -22,10 +22,7 @@ test.beforeEach(async ({ scenario, screener, page }) => {
     windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
   });
   scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
-  scenario.documents.saveWatchlists({ revision: 100, lists: [
-    { id: "base", name: "기본", symbols: [first!.symbol], groups: [{ id: "g1", name: "선도", symbols: [first!.symbol] }, { id: "g2", name: "관찰", symbols: [] }] },
-    { id: "chips", name: "반도체", symbols: [], groups: [{ id: "c1", name: "핵심", symbols: [] }] },
-  ] });
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "base", name: "기본", symbols: [first!.symbol], groups: [{ id: "g1", name: "선도", symbols: [first!.symbol] }, { id: "g2", name: "관찰", symbols: [] }] }] });
   screener.showResult(result);
   await page.goto("/");
   await openScreener(page);
@@ -61,13 +58,6 @@ test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바
     ["선도", [first!.symbol]],
     ["관찰", [first!.symbol]],
   ]);
-  await listMenu(page).getByRole("tab", { name: /^반도체/ }).click();
-  await listMenu(page).getByRole("menuitemcheckbox", { name: /^핵심/ }).click();
-  await expect(toast(page)).toContainText(`${first!.name} · 반도체에 넣었습니다`);
-  await pollSaved(() => scenario.documents.watchlists().lists[1]!).toMatchObject({
-    symbols: [first!.symbol],
-    groups: [{ name: "핵심", symbols: [first!.symbol] }],
-  });
   await page.keyboard.press("Escape");
   await expect(listMenu(page)).toHaveCount(0);
 });

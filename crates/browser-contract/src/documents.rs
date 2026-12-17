@@ -310,6 +310,9 @@ pub struct WatchGrid {
     pub cols: u8,
     pub rows: u8,
     pub cells: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hidden: Option<Vec<String>>,
 }
 
 impl WatchGrid {
@@ -317,7 +320,8 @@ impl WatchGrid {
         while self.cells.last().is_some_and(Vec::is_empty) {
             self.cells.pop();
         }
-        if self.cols == 1 && self.rows == 1 && self.cells.is_empty() { None } else { Some(self) }
+        self.hidden = self.hidden.filter(|groups| !groups.is_empty());
+        if self.cols == 1 && self.rows == 1 && self.cells.is_empty() && self.hidden.is_none() { None } else { Some(self) }
     }
 }
 

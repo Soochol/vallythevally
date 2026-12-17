@@ -4,8 +4,6 @@ import type { WindowId } from "../layout/kinds";
 import type { SettingsPlace } from "../lib/settingsPlace";
 import { onWindowTouch } from "./activeWindow";
 import { type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, type EditableLayout, useLayoutStore } from "./layout";
-import { useUiStore } from "./ui";
-import { activeWatchlist, useWatchlistStore } from "./watchlist";
 
 export interface ToastUndo {
   available(): boolean;
@@ -251,11 +249,6 @@ export function periodTargetCellId(
 ): WindowId {
   return periodTargetChart(layout, selection).id;
 }
-
-useUiStore.subscribe((state, previous) => {
-  const { lists } = useWatchlistStore.getState();
-  if (activeWatchlist(lists, state.prefs.activeWatchlistId).id !== activeWatchlist(lists, previous.prefs.activeWatchlistId).id) useSelectionStore.getState().setPutTarget(null);
-});
 
 onWindowTouch((id) => {
   const { hoveredCell, clearHoveredCell } = useSelectionStore.getState();

@@ -7,7 +7,7 @@ import { PULSE_MS, reducesMotion } from "../../lib/motion";
 import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
-import { useActiveWatchlist } from "../../stores/watchlist";
+import { useWatchlist } from "../../stores/watchlist";
 import { Popover } from "../../ui/Popover";
 import {
   AUCTION_NOTE,
@@ -51,7 +51,7 @@ function useRootFlashStrength(session: MarketSession): void {
 
 function useCloseSummaryToast(): () => () => void {
   const client = useQueryClient();
-  const list = useActiveWatchlist();
+  const list = useWatchlist();
   const listRef = useRef(list);
   listRef.current = list;
   const showToast = useSelectionStore((s) => s.showToast);

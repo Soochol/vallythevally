@@ -30,7 +30,7 @@ function setup(overrides: Partial<Parameters<typeof createLayoutCommands>[0]> = 
     list: async () => [summary(DEFAULT_LAYOUT.id), summary("next")],
     get: async (id) => stored(id),
     put: async (value) => ({ ...value, updatedAt: 0 }), delete: async () => {},
-    restore: (value) => restoreLayout(value, { unsaved: () => null }),
+    restore: (value) => restoreLayout(value, { unsaved: () => null }, { groupIds: [], merged: {} }),
     install, uuid: () => "copy", ...overrides,
   });
 }
@@ -184,7 +184,7 @@ test("거래소 확인을 기다리는 동안의 편집도 마지막 장벽으�
   await vi.advanceTimersByTimeAsync(0);
   expect(normalize).toHaveBeenCalledOnce();
   useLayoutStore.getState().setPeriod(CELL, "W");
-  normalized.resolve(await restoreLayout(stored("next"), { unsaved: () => null }));
+  normalized.resolve(await restoreLayout(stored("next"), { unsaved: () => null }, { groupIds: [], merged: {} }));
   await opening;
   expect(sent.at(-1)).toMatchObject({ id: DEFAULT_LAYOUT.id, windows: [{ period: "W" }, {}, {}] });
   expect(install).toHaveBeenCalledOnce();

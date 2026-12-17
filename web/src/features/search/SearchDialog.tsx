@@ -6,7 +6,7 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { compareRefusal } from "../../chart/settings";
 import { isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
-import { defaultPutGroup } from "../../lib/watchlist";
+import { defaultPutGroup, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import {
   chartWindows,
@@ -17,7 +17,7 @@ import {
 import { type SearchDialogState, useSelectionStore } from "../../stores/selection";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useActionKeys, useUiStore } from "../../stores/ui";
-import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { putSymbolWithToast } from "../watch/groupActions";
 import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
@@ -69,10 +69,8 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const tapeTarget = variant.purpose === "tape-cell" ? variant.target : null;
   const close = useSelectionStore((s) => s.closeDialog);
   const cellId = useSelectionStore((s) => s.activeCell);
-  const activeList = useActiveWatchlist();
-  const lists = useWatchlistStore((s) => s.lists);
   const putTarget = useSelectionStore((s) => s.putTarget);
-  const watchlist = (variant.purpose === "watch" ? lists.find((l) => l.id === putTarget?.listId) : undefined) ?? activeList;
+  const watchlist = useWatchlist();
   const watchCap = useWatchlistSymbolCap();
   const watch = useSymbolInfos(watchlist.symbols);
   const recent = useSymbolInfos(useUiStore((s) => s.prefs.recentSymbols));
@@ -103,7 +101,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const rememberedGroupId = variant.purpose === "watch" && putTarget?.listId === watchlist.id ? putTarget.groupId : null;
   const resolvedGroupId = defaultPutGroup(watchlist, rememberedGroupId);
   const putGroup = watchlist.groups.find((g) => g.id === resolvedGroupId) ?? watchlist.groups[0]!;
-  const putName = watchlist.groups.length > 1 ? putGroup.name : watchlist.name;
+  const putName = watchlist.groups.length > 1 ? putGroup.name : WATCHLIST_TITLE;
   const mode = tapeTarget !== null ? ({ kind: "symbols", query: normalizeQuery(input) } as const) : searchMode(input);
   const query = mode.query;
   const filters = SEARCH_FILTERS[market];
@@ -139,7 +137,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const toggleOrAdd = (info: SymbolInfo, toggle: boolean) => {
     if (toggle && watchlist.symbols.includes(info.code)) {
       useWatchlistStore.getState().remove(watchlist.id, info.code);
-      useSelectionStore.getState().showToast(`${watchlist.name}에서 뺐습니다: ${info.name}`);
+      useSelectionStore.getState().showToast(`관심종목에서 뺐습니다: ${info.name}`);
     } else put(info);
   };
   const chooseSymbol = (info: SymbolInfo, action: "open" | "watch" | "toggleWatch" | "compare" | "page" | "tape-cell") => {
@@ -290,7 +288,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
               onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
               className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)] phone:min-h-[44px]`}>
               {row.kind === "symbol" ? <>
-                <WatchStar included={watchlist.symbols.includes(row.info.code)} disabled={!selectable} addName={putName} removeName={watchlist.name} onToggle={() => toggleOrAdd(row.info, true)} />
+                <WatchStar included={watchlist.symbols.includes(row.info.code)} disabled={!selectable} addName={putName} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="min-w-0 truncate"><Marked text={row.info.name} query={query} strong /></span>
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>

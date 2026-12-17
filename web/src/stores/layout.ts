@@ -163,7 +163,6 @@ interface LayoutState {
   commitInlineSymbol(windowId: WindowId, target: SymbolTarget): SymbolChange;
   toggleWindowLock(window: WindowId, activeCell: WindowId): void;
   setLink(window: WindowId, link: LinkColor | null, activeCell: WindowId): void;
-  setWindowList(window: WindowId, list: string | null): void;
   setWindowWatchGrid(window: WindowId, grid: WatchGrid | null): void;
   setWindowScreen(window: WindowId, screen: string | null): void;
   setWindowRanking(window: WindowId, ranking: Ranking): void;
@@ -658,7 +657,6 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         };
       });
     },
-    setWindowList: (id, list) => patchWindows((w) => (w.id === id && w.kind === "watchlist" ? withOptional(w, "list", list) : w)),
     setWindowWatchGrid: (id, grid) => patchWindows((w) => (w.id === id ? patchWatchGridWindow(w, grid) : w)),
     setWindowScreen: (id, screen) => patchWindows((w) => (w.id === id && w.kind === "screener" ? withOptional(w, "screen", screen) : w)),
     setWindowRanking: (id, ranking) => patchWindows((w) => (w.id === id && w.kind === "ranking" ? { ...w, ranking } : w)),

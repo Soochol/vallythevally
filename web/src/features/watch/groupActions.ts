@@ -1,6 +1,6 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { nextGroupName, type PutOutcome, type WatchRowRef } from "../../lib/watchlist";
+import { nextGroupName, type PutOutcome, type WatchRowRef, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -49,7 +49,7 @@ export function putSymbolWithToast(
 ): PutOutcome {
   const targetGroup = list.groups.find((g) => g.id === groupId);
   if (targetGroup === undefined) return "missing";
-  const targetName = list.groups.length > 1 ? targetGroup.name : list.name;
+  const targetName = list.groups.length > 1 ? targetGroup.name : WATCHLIST_TITLE;
   const { outcome, undo, cap } = useWatchlistStore.getState().put(list.id, symbol.code, targetGroup.id, before);
   const selection = useSelectionStore.getState();
   if (outcome === "already") selection.showToast(`이미 ${targetName}에 있습니다`);
