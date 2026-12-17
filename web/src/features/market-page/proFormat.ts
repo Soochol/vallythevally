@@ -239,8 +239,37 @@ export function filterDisclosures(
   return items.filter((item) => item.category === filter);
 }
 
-export function formatReceiptDate(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length === 8) return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
-  return raw;
+export interface DisclosureDay {
+  receiptDate: string;
+  items: MarketOverviewDisclosureItem[];
+}
+
+export function groupDisclosuresByDay(items: readonly MarketOverviewDisclosureItem[]): DisclosureDay[] {
+  const days = new Map<string, MarketOverviewDisclosureItem[]>();
+  for (const item of items) {
+    const day = days.get(item.receiptDate);
+    if (day === undefined) days.set(item.receiptDate, [item]);
+    else day.push(item);
+  }
+  return [...days].map(([receiptDate, dayItems]) => ({ receiptDate, items: dayItems }));
+}
+
+export function formatReceiptDay(receiptDate: string, todayIso: string): string {
+  if (!/^\d{8}$/.test(receiptDate)) return receiptDate;
+  const today = todayIso.replaceAll("-", "");
+  const year = receiptDate.slice(0, 4);
+  const monthDay = `${receiptDate.slice(4, 6)}.${receiptDate.slice(6)}`;
+  if (receiptDate === today) return `오늘 ${monthDay}`;
+  return year === today.slice(0, 4) ? monthDay : `${year}.${monthDay}`;
+}
+
+const CORRECTION_PREFIX = "[기재정정]";
+
+export function disclosureTitle(reportName: string): string {
+  const name = reportName.trim();
+  return name.startsWith(CORRECTION_PREFIX) ? `정정 · ${name.slice(CORRECTION_PREFIX.length).trim()}` : name;
+}
+
+export function dartReportUrl(receiptNo: string): string | null {
+  return /^\d{14}$/.test(receiptNo) ? `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${receiptNo}` : null;
 }

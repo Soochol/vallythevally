@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import {
   cumulativeLines,
+  drawnFuturesLines,
   extendedBands,
-  futuresLinePath,
-  futuresValueAt,
-  lastFuturesValue,
   lastValues,
   linePath,
   nearestTime,
@@ -33,6 +31,8 @@ const point = (
     programEok: program,
     ...(futuresForeign === undefined ? {} : { futuresForeignEok: futuresForeign }),
   }) as unknown as MarketOverviewIntradayPoint;
+
+const NO_VALUES = { individual: null, foreign: null, institution: null, program: null, futuresForeign: null, futuresInstitution: null, futuresIndividual: null };
 
 const POINTS = [point(120, 100, -50, null, 10), point(0, 0, 0, 0, 0), point(60, 40, -20, 30, null), point(180, 300, -200, 80, 40)];
 
@@ -67,7 +67,7 @@ describe("cumulativeLines", () => {
   it("선물 선을 끄면 선물 전용 시각을 건너뛰어 현물 x축과 범위만 쓴다", () => {
     const spotOnly = cumulativeLines(WITH_FUTURES, SPOT_KEYS)!;
     expect([spotOnly.from, spotOnly.to]).toEqual([540 * 60, 930 * 60]);
-    expect(spotOnly.futuresForeign).toEqual([]);
+    expect(drawnFuturesLines(spotOnly)).toEqual([]);
     expect(spotOnly.max).toBe(180);
 
     expect(cumulativeLines([point(525 * 60, null, null, null, null, 80)], SPOT_KEYS)).toBeNull();
@@ -76,10 +76,10 @@ describe("cumulativeLines", () => {
     const overlay = cumulativeLines(WITH_FUTURES)!;
     expect([overlay.from, overlay.to]).toEqual([525 * 60, 970 * 60]);
     expect(overlay.max).toBe(460);
-    expect(lastFuturesValue(overlay)).toBe(460);
-    expect(futuresValueAt(overlay, 525 * 60)).toBe(80);
+    expect(lastValues(overlay).futuresForeign).toBe(460);
+    expect(valuesAt(overlay, 525 * 60).futuresForeign).toBe(80);
     expect(nearestTime(overlay, 969 * 60)).toBe(970 * 60);
-    expect(futuresLinePath(overlay, { width: 445, height: 100 })).toMatch(/^M0\.0 .+ L445\.0 0\.0$/);
+    expect(linePath(overlay, "futuresForeign", { width: 445, height: 100 })).toMatch(/^M0\.0 .+ L445\.0 0\.0$/);
     const bands = extendedBands(overlay, { width: 445, height: 100 });
     expect(bands).toEqual([
       { x: 0, width: 15 },
@@ -90,8 +90,22 @@ describe("cumulativeLines", () => {
     const lines = cumulativeLines(WITH_FUTURES, new Set<LineKey>(["individual", "program"]))!;
     expect([lines.min, lines.max]).toEqual([0, 90]);
     expect(lines.series.foreign).toEqual([]);
-    expect(lastValues(lines)).toEqual({ individual: 30, foreign: null, institution: null, program: 90 });
-    expect(lastFuturesValue(lines)).toBeNull();
+    expect(lastValues(lines)).toEqual({ ...NO_VALUES, individual: 30, program: 90 });
+  });
+  it("선물 기관·개인만 켜도 선물 시각까지 축을 넓히고 켠 선만 그린다", () => {
+    const points = WITH_FUTURES.map((entry, index) => ({ ...entry, futuresInstitutionEok: -100 * index, futuresIndividualEok: 50 * index }));
+    const institution = cumulativeLines(points, new Set<LineKey>([...SUBJECTS, "futuresInstitution"]))!;
+    expect(drawnFuturesLines(institution)).toEqual(["futuresInstitution"]);
+    expect([institution.from, institution.to, institution.min, institution.max]).toEqual([525 * 60, 970 * 60, -300, 180]);
+    expect(lastValues(institution)).toMatchObject({ futuresForeign: null, futuresInstitution: -300, futuresIndividual: null });
+
+    const individual = cumulativeLines(points, new Set<LineKey>(["futuresIndividual"]))!;
+    expect(drawnFuturesLines(individual)).toEqual(["futuresIndividual"]);
+    expect([individual.min, individual.max]).toEqual([0, 150]);
+  });
+  it("선물을 꺼도 현물이 모두 빈 분에서는 현물 선이 끊긴다", () => {
+    const points = [point(60, 1, 1, 1, 1, 5), point(120, null, null, null, null, 6), point(180, 2, 2, 2, 2, 7)];
+    expect(cumulativeLines(points, SPOT_KEYS)!.series.foreign).toHaveLength(2);
   });
 });
 
@@ -99,11 +113,11 @@ describe("선 끝 이름표와 포인터 값", () => {
   it("가장 가까운 시각의 네 값을 돌려준다", () => {
     const lines = cumulativeLines(POINTS)!;
     expect(nearestTime(lines, 70)).toBe(60);
-    expect(valuesAt(lines, 60)).toEqual({ individual: 40, foreign: -20, institution: 30, program: null });
+    expect(valuesAt(lines, 60)).toEqual({ ...NO_VALUES, individual: 40, foreign: -20, institution: 30 });
   });
   it("마지막 값과 세로 위치를 돌려준다", () => {
     const lines = cumulativeLines(POINTS)!;
-    expect(lastValues(lines)).toEqual({ individual: 300, foreign: -200, institution: 80, program: 40 });
+    expect(lastValues(lines)).toEqual({ ...NO_VALUES, individual: 300, foreign: -200, institution: 80, program: 40 });
     expect(yFraction(lines, 300)).toBe(0);
     expect(yFraction(lines, -200)).toBe(1);
   });

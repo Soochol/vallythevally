@@ -148,11 +148,7 @@ impl SharedJob for OverviewJob {
             if mine.is_empty() {
                 return Ok(());
             }
-            let futures_days = call
-                .peers
-                .contains(&Broker::Kis)
-                .then(|| read_records(&ledger_path(call.shared_dir)).ok().flatten().map(|(rows, _)| rows))
-                .flatten();
+            let futures_days = read_records(&ledger_path(call.shared_dir)).ok().flatten().map(|(rows, _)| rows);
             let is_trading_day = server::calendar::is_trading_day_async(
                 shared_data::CollectorPaths::shared_only(call.shared_dir.to_path_buf()),
                 call.clock.now().kst_date(),
