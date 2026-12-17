@@ -155,9 +155,9 @@ export function quoteInfoItems(page: InfoPage, { price, previousClose, summary, 
     ? plain("value", "회전율", orDash(turnover, decimalPercent), true)
     : plain("value", "거래대금", orDash(summary?.tradeValueWon, formatKoreanWon));
   return [
-    priceOrRate("open", "시가", "시가 등락", summary?.open, base),
-    priceOrRate("high", "고가", "고가 등락", summary?.high, base),
-    priceOrRate("low", "저가", "저가 등락", summary?.low, base),
+    priceOrRate("open", "시가", "시가", summary?.open, base),
+    priceOrRate("high", "고가", "고가", summary?.high, base),
+    priceOrRate("low", "저가", "저가", summary?.low, base),
     priceOrRate("close", "KRX종가", "종가 등락", krxClose, base),
     baseLine,
     volumeLine,

@@ -14,11 +14,11 @@ const PAGE_0 = ["open", "high", "low", "close", "base", "volume", "value"] as co
 const PAGE_1 = ["upper", "lower", "cap"] as const;
 const shown = (lines: readonly InfoLine[]) => lines.map((line) => [line.item.label, line.item.value, line.item.tone]);
 
-test("시세 쪽 칸을 바꾸면 그 칸만 다른 이름·값이 되고 나머지는 그대로다", () => {
+test("시세 쪽 칸을 바꾸면 그 칸만 다른 값이 되고 시가·고가·저가는 이름을 지킨다", () => {
   expect(shown(quoteInfoItems(0, known, new Set(PAGE_0)))).toEqual([
-    ["시가 등락", "+0.14%", "up"],
-    ["고가 등락", "+1.43%", "up"],
-    ["저가 등락", "−1.43%", "down"],
+    ["시가", "+0.14%", "up"],
+    ["고가", "+1.43%", "up"],
+    ["저가", "−1.43%", "down"],
     ["종가 등락", "-", null],
     ["평균가", "70,300", "up"],
     ["동시간비", "93.95%", null],
@@ -27,7 +27,7 @@ test("시세 쪽 칸을 바꾸면 그 칸만 다른 이름·값이 되고 나머
   const before = shown(quoteInfoItems(0, known));
   const after = shown(quoteInfoItems(0, known, new Set(["high"])));
   expect(before.map(([label]) => label)).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
-  expect(after).toEqual(before.map((row) => (row[0] === "고가" ? ["고가 등락", "+1.43%", "up"] : row)));
+  expect(after).toEqual(before.map((row) => (row[0] === "고가" ? ["고가", "+1.43%", "up"] : row)));
 });
 
 test("종목 쪽 칸을 바꾸면 상·하한까지 남은 폭과 상장주식이 된다", () => {
@@ -77,9 +77,9 @@ test("KRX종가는 저가 아래에 한 줄로 나오고 시가·고가·저가�
   const flipped = toggleInfoKey(new Set<InfoKey>(), "close");
   expect([...flipped].sort()).toEqual(["close", "high", "low", "open"]);
   expect(shown(quoteInfoItems(0, withClose, flipped)).slice(0, 4)).toEqual([
-    ["시가 등락", "+0.14%", "up"],
-    ["고가 등락", "+1.43%", "up"],
-    ["저가 등락", "−1.43%", "down"],
+    ["시가", "+0.14%", "up"],
+    ["고가", "+1.43%", "up"],
+    ["저가", "−1.43%", "down"],
     ["종가 등락", "+1.00%", "up"],
   ]);
 });

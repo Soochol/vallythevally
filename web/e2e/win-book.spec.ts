@@ -163,9 +163,9 @@ test("10호가창 정보란 칸을 누르면 바뀌어 강조색 라벨이 되�
   const row = (label: string) => page.getByTestId("ladder-info").and(page.locator(`[data-label="${label}"]`));
 
   await row("시가").click();
-  await expect(row("시가 등락")).toHaveAttribute("data-flipped", "");
-  await expect(row("시가 등락").locator("b")).toHaveText("+1.30%");
-  expect(await colorOf(row("시가 등락").locator("span"))).toBe(await tokenColor(page, "--accent"));
+  await expect(row("시가")).toHaveAttribute("data-flipped", "");
+  await expect(row("시가").locator("b")).toHaveText("+1.30%");
+  expect(await colorOf(row("시가").locator("span"))).toBe(await tokenColor(page, "--accent"));
 
   await infoTab(page, "종목").click();
   await row("상한가").click();
