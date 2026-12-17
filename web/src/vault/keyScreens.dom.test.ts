@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { VaultAccountId } from "./config";
 import { Vault } from "./main";
+import type { VaultStore } from "./store";
 import { ACCOUNT_A, ACCOUNT_B, buttonNamed, type FakeAccountRecords, fakeVaultStore, idOf, keyOf, sendToVault, spyOnVaultReplies, submitForm, vaultConfig } from "./vaultFake.testkit";
 
 installDomShims();
@@ -28,12 +29,38 @@ afterEach(() => {
 const FIRST = keyOf("AAAA-first-1111", "첫째", { accountNo: "12345678-01" });
 const SECOND = keyOf("BBBB-second-2222", "둘째");
 
-async function openVault(records: Map<string, FakeAccountRecords>, account: () => VaultAccountId = () => ACCOUNT_A) {
+async function openVault(records: Map<string, FakeAccountRecords>, account: () => VaultAccountId = () => ACCOUNT_A, store: VaultStore = fakeVaultStore(records)) {
   const replies = spyOnVaultReplies();
   const root = document.createElement("div");
-  const vault = new Vault(vaultConfig(), fakeVaultStore(records), root, false, async () => account());
+  const vault = new Vault(vaultConfig(), store, root, false, async () => account());
   await vault.start();
   return { root, vault, replies };
+}
+
+function failingSaveStore(records: Map<string, FakeAccountRecords>, error = new DOMException("quota exceeded", "QuotaExceededError")): VaultStore {
+  const base = fakeVaultStore(records);
+  const forAccount = base.forAccount.bind(base);
+  vi.spyOn(base, "forAccount").mockImplementation(async (account) => {
+    const scoped = await forAccount(account);
+    vi.spyOn(scoped, "saveKeys").mockRejectedValue(error);
+    return scoped;
+  });
+  return base;
+}
+
+async function captureUnhandledRejections(run: () => Promise<void>): Promise<unknown[]> {
+  const rejected: unknown[] = [];
+  const onRejection = (event: PromiseRejectionEvent) => {
+    rejected.push(event.reason);
+  };
+  window.addEventListener("unhandledrejection", onRejection);
+  try {
+    await run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    window.removeEventListener("unhandledrejection", onRejection);
+  }
+  return rejected;
 }
 
 let nextId = 100;
@@ -70,6 +97,27 @@ describe("금고 화면 add", () => {
 
     expect(records.get(ACCOUNT_A)!.keys.map((key) => key.appKey)).toEqual([FIRST.appKey, "CCCC-third-3333"]);
     expect(replies.ofType("changed")[0]).toMatchObject({ reason: "key_saved" });
+  });
+
+  it("저장소 쓰기가 실패하면 안내를 보이고 기존 키와 쓰지 않음 상태와 미처리 예외 없음을 지킨다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, failingSaveStore(records));
+    await view(replies, { view: "add" });
+    replies.clear();
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
+      await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("저장하지 못했습니다"));
+    });
+
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_A)!.disabled).toEqual([firstId]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(unhandled).toHaveLength(0);
+    expect((root.querySelector('input[name="label"]') as HTMLInputElement).value).toBe("셋째");
+    expect((root.querySelector('input[name="appKey"]') as HTMLInputElement).value).toBe("");
+    expect((root.querySelector('input[name="appSecret"]') as HTMLInputElement).value).toBe("");
   });
 });
 
@@ -163,6 +211,30 @@ describe("금고 화면 key", () => {
 
     expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST, SECOND]);
     expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("교체에서 저장소 쓰기가 실패하면 안내를 보이고 기존 키와 쓰지 않음 상태를 유지하며 changed와 미처리 예외가 없다", async () => {
+    const firstId = await idOf(FIRST);
+    const secondId = await idOf(SECOND);
+    const records = recordsOf([FIRST, SECOND], [firstId, secondId]);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, failingSaveStore(records));
+    await view(replies, { view: "key", key: secondId });
+    replies.clear();
+
+    buttonNamed(root, "새 키로 바꾸기")!.click();
+    const unhandled = await captureUnhandledRejections(async () => {
+      submitForm(root, { label: "새 이름", appKey: "EEEE-new-5555", appSecret: "secret-new" });
+      await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("저장하지 못했습니다"));
+    });
+
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST, SECOND]);
+    expect(records.get(ACCOUNT_A)!.disabled).toEqual([firstId, secondId]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(unhandled).toHaveLength(0);
+    expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(false);
+    expect(root.querySelector("ul.vault-keys li")?.textContent).toContain("BBBB••••");
+    expect((root.querySelector('input[name="appKey"]') as HTMLInputElement).value).toBe("");
+    expect((root.querySelector('input[name="appSecret"]') as HTMLInputElement).value).toBe("");
   });
 
   it("삭제는 지문이 같은 키만 지우고 그 키의 쓰지 않음 표시만 걷는다", async () => {
