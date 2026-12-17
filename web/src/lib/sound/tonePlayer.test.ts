@@ -9,7 +9,7 @@ import {
 
 interface FakeAudioEnv {
   readonly context: AudioContext;
-  readonly oscillators: { readonly frequency: number; readonly startAt: number; readonly stopAt: number }[];
+  readonly oscillators: { readonly frequency: number; readonly startAt: number; stopAt: number }[];
   resumeCalls: number;
   state: AudioContextState;
   currentTime: number;
@@ -40,6 +40,7 @@ function createFakeAudioEnv(initialState: AudioContextState = "running", initial
     createOscillator() {
       let frequency = 0;
       let startAt = 0;
+      let scheduled: FakeAudioEnv["oscillators"][number] | null = null;
       return {
         type: "sine" as OscillatorType,
         frequency: { setValueAtTime(value: number) { frequency = value; } },
@@ -47,7 +48,14 @@ function createFakeAudioEnv(initialState: AudioContextState = "running", initial
         connect() {},
         disconnect() {},
         start(when = 0) { startAt = when; },
-        stop(when = 0) { oscillators.push({ frequency, startAt, stopAt: when }); },
+        stop(when = 0) {
+          if (scheduled !== null) {
+            scheduled.stopAt = when;
+            return;
+          }
+          scheduled = { frequency, startAt, stopAt: when };
+          oscillators.push(scheduled);
+        },
       };
     },
     createGain() {
@@ -119,6 +127,36 @@ describe("공용 tonePlayer", () => {
     expect(player.play(BLIP, { requireRunning: true })).toBe(true);
     expect(env.oscillators).toHaveLength(1);
     expect(player.lastPlayedAt()).toBe(800);
+  });
+
+  it("maxBacklogSec 안에서는 겹치지 않게 이어 예약하고, 넘치면 버렸다가 시간이 지나면 다시 받는다", () => {
+    const env = createFakeAudioEnv("running", 1);
+    const player = createTonePlayer(() => env.context);
+    const playBlip = () => player.play(BLIP, { requireRunning: true, maxBacklogSec: 1 });
+
+    const accepted = Array.from({ length: 30 }, playBlip).filter(Boolean).length;
+    expect(accepted).toBe(15);
+    expect(env.oscillators).toHaveLength(accepted);
+    for (const [index, osc] of env.oscillators.entries()) {
+      if (index > 0) expect(osc.startAt).toBeGreaterThan(env.oscillators[index - 1]!.stopAt);
+    }
+
+    env.currentTime = 1.5;
+    expect(playBlip()).toBe(true);
+  });
+
+  it("dropBacklog은 아직 시작하지 않은 소리만 취소하고 다음 소리를 바로 낸다", () => {
+    const env = createFakeAudioEnv("running", 1);
+    const player = createTonePlayer(() => env.context);
+    for (let i = 0; i < 4; i += 1) player.play(BLIP, { maxBacklogSec: 1 });
+
+    env.currentTime = 1.08;
+    player.dropBacklog();
+    expect(env.oscillators.map((osc) => osc.stopAt > osc.startAt)).toEqual([true, true, false, false]);
+
+    env.currentTime = 1.2;
+    player.play(BLIP, { maxBacklogSec: 1 });
+    expect(env.oscillators.at(-1)!.startAt).toBe(1.2);
   });
 
   it("installSoundPrimer는 조건이 켜져 있을 때만 제스처에서 prime을 호출한다", () => {

@@ -154,8 +154,20 @@ export function installOrderSoundPrimer(target: EventTarget | undefined = typeof
 
 const HAPTIC_OF_SOUND: Readonly<Record<OrderSoundKind, HapticKind>> = { "buy-accepted": "accepted", "sell-accepted": "accepted", filled: "filled" };
 
+const orderSoundListeners = new Set<() => void>();
+
+export function subscribeOrderSounds(listener: () => void): () => void {
+  orderSoundListeners.add(listener);
+  return () => {
+    orderSoundListeners.delete(listener);
+  };
+}
+
 export function playOrderSound(kind: OrderSoundKind): void {
-  if (isSoundEnabled()) orderSoundPlayer.play(kind);
+  if (isSoundEnabled()) {
+    orderSoundPlayer.play(kind);
+    for (const listener of orderSoundListeners) listener();
+  }
   vibrateFor(HAPTIC_OF_SOUND[kind]);
 }
 

@@ -8,11 +8,13 @@ export interface ToneStep {
 
 export interface TonePlayOptions {
   readonly requireRunning?: boolean;
+  readonly maxBacklogSec?: number;
 }
 
 export interface TonePlayer {
   prime(): void;
   play(steps: readonly ToneStep[], options?: TonePlayOptions): boolean;
+  dropBacklog(): void;
   isRunning(): boolean;
   lastPlayedAt(): number;
 }
@@ -90,6 +92,7 @@ export function createTonePlayer(
   let localContext: AudioContext | null = null;
   let nextStart = 0;
   let playedAt = Number.NEGATIVE_INFINITY;
+  const scheduledStarts = new Map<OscillatorNode, number>();
 
   const peek = (): AudioContext | null => {
     const ctx = useShared ? peekSharedAudioContext() : localContext;
@@ -100,6 +103,7 @@ export function createTonePlayer(
     const existing = peek();
     if (existing !== null) return existing;
     nextStart = 0;
+    scheduledStarts.clear();
     try {
       const created = useShared ? sharedAudioContext() : createContext();
       if (!useShared) localContext = created;
@@ -149,7 +153,9 @@ export function createTonePlayer(
           );
         }
         const now = ctx.currentTime;
-        const base = Math.max(now, Math.min(nextStart, now + MAX_QUEUE_SEC));
+        const maxBacklogSec = options?.maxBacklogSec;
+        if (maxBacklogSec !== undefined && nextStart - now > maxBacklogSec) return false;
+        const base = Math.max(now, Math.min(nextStart, now + (maxBacklogSec ?? MAX_QUEUE_SEC)));
         let lastEnd = base;
         for (const step of steps) {
           const start = base + step.delaySec;
@@ -164,11 +170,13 @@ export function createTonePlayer(
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.onended = () => {
+            scheduledStarts.delete(osc);
             osc.disconnect();
             gain.disconnect();
           };
           osc.start(start);
           osc.stop(end);
+          scheduledStarts.set(osc, start);
           if (end > lastEnd) lastEnd = end;
         }
         nextStart = lastEnd + GAP_SEC;
@@ -177,6 +185,17 @@ export function createTonePlayer(
       } catch {
         return false;
       }
+    },
+    dropBacklog(): void {
+      const ctx = peek();
+      if (ctx === null) return;
+      const now = ctx.currentTime;
+      for (const [osc, start] of scheduledStarts) {
+        if (start <= now) continue;
+        osc.stop(now);
+        scheduledStarts.delete(osc);
+      }
+      nextStart = 0;
     },
   };
 }
