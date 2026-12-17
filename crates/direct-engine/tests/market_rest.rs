@@ -289,7 +289,7 @@ fn today_queries_return_valid_browser_contract_dtos() {
 }
 
 #[test]
-fn adr_0035_burst_12_ka10080_never_exceeds_5_in_any_1050ms_window() {
+fn adr_0035_burst_12_ka10080_never_exceeds_3_in_any_1050ms_window() {
     let base_ms = kst_ms(2026, 11, 9, 10, 0, 0);
     let mut rig = Rig::at(base_ms);
     rig.add_authed_key(1);
@@ -303,32 +303,24 @@ fn adr_0035_burst_12_ka10080_never_exceeds_5_in_any_1050ms_window() {
             sent_times.push(rig.now_ms - base_ms);
         }
     }
-    assert_eq!(sent_times, vec![0, 0, 0, 0, 0]);
+    assert_eq!(sent_times, vec![0, 0, 0]);
     assert_eq!(rig.engine.next_wake_ms(), Some(base_ms + 1_050));
 
     let early = rig.tick_at(base_ms + 1_049);
     assert!(http_calls(&early).is_empty());
 
-    let wave2 = rig.tick_at(base_ms + 1_050);
-    for call in http_calls(&wave2) {
-        assert_eq!(call.api_id, "ka10080");
-        sent_times.push(rig.now_ms - base_ms);
+    for wave in 1..=3u64 {
+        let out = rig.tick_at(base_ms + (wave as i64) * 1_050);
+        for call in http_calls(&out) {
+            assert_eq!(call.api_id, "ka10080");
+            sent_times.push(rig.now_ms - base_ms);
+        }
     }
-    assert_eq!(sent_times.len(), 10);
-    assert_eq!(&sent_times[5..10], &[1_050, 1_050, 1_050, 1_050, 1_050]);
-    assert_eq!(rig.engine.next_wake_ms(), Some(base_ms + 2_100));
-
-    let wave3 = rig.tick_at(base_ms + 2_100);
-    for call in http_calls(&wave3) {
-        assert_eq!(call.api_id, "ka10080");
-        sent_times.push(rig.now_ms - base_ms);
-    }
-    assert_eq!(sent_times.len(), 12);
-    assert_eq!(&sent_times[10..12], &[2_100, 2_100]);
+    assert_eq!(sent_times, vec![0, 0, 0, 1_050, 1_050, 1_050, 2_100, 2_100, 2_100, 3_150, 3_150, 3_150]);
 
     for &t in &sent_times {
         let count_in_window = sent_times.iter().filter(|&&x| x >= t && x < t + 1_050).count();
-        assert!(count_in_window <= 5, "window starting at {t} had {count_in_window} sends");
+        assert!(count_in_window <= 3, "window starting at {t} had {count_in_window} sends");
     }
 }
 
@@ -338,10 +330,10 @@ fn cross_tr_is_non_blocking_while_ka10080_is_full() {
     let mut rig = Rig::at(base_ms);
     rig.add_authed_key(1);
 
-    for i in 1..=6u64 {
+    for i in 1..=4u64 {
         let symbol = format!("{:06}", 5930 + i);
         let out = rig.query(i, MarketQuery::Bars { symbol, venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10 });
-        if i <= 5 {
+        if i <= 3 {
             assert_eq!(http_calls(&out).len(), 1);
         } else {
             assert!(http_calls(&out).is_empty());
@@ -427,7 +419,7 @@ fn rate_limit_429_shrinks_window_and_fails_after_third_429() {
 }
 
 #[test]
-fn two_keys_spread_up_to_ten_sends_per_window_with_five_per_key() {
+fn two_keys_spread_up_to_six_sends_per_window_with_three_per_key_for_order_book() {
     let base_ms = kst_ms(2026, 11, 9, 10, 0, 0);
     let mut rig = Rig::at(base_ms);
     rig.add_authed_key(1);
@@ -435,7 +427,7 @@ fn two_keys_spread_up_to_ten_sends_per_window_with_five_per_key() {
 
     let mut per_token = std::collections::BTreeMap::<String, usize>::new();
     let mut immediate = 0usize;
-    for i in 1..=12u64 {
+    for i in 1..=8u64 {
         let out = rig.query(i, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
         for call in http_calls(&out) {
             immediate += 1;
@@ -443,9 +435,9 @@ fn two_keys_spread_up_to_ten_sends_per_window_with_five_per_key() {
             *per_token.entry(token).or_default() += 1;
         }
     }
-    assert_eq!(immediate, 10);
-    assert_eq!(per_token.get("TOKEN-1"), Some(&5));
-    assert_eq!(per_token.get("TOKEN-2"), Some(&5));
+    assert_eq!(immediate, 6);
+    assert_eq!(per_token.get("TOKEN-1"), Some(&3));
+    assert_eq!(per_token.get("TOKEN-2"), Some(&3));
 
     let next_wave = rig.tick_at(base_ms + 1_050);
     assert_eq!(http_calls(&next_wave).len(), 2);
@@ -465,7 +457,7 @@ fn disconnected_ip_rejected_and_cancelled_queries_terminate_cleanly() {
         let out = rig.query(i, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
         calls.extend(http_calls(&out));
     }
-    assert_eq!(calls.len(), 5);
+    assert_eq!(calls.len(), 3);
 
     let cancelled_queued = rig.cancel(16);
     assert_eq!(market_results(&cancelled_queued), vec![(16, MarketQueryOutcome::Err { reason: MarketQueryError::Cancelled })]);
@@ -595,7 +587,8 @@ fn daily_weekly_monthly_quarterly_yearly_and_index_bars_match_dtos() {
     })
     .to_string();
     let out_q2 = rig.reply(call_q1.id, answer_next(&q_p1, "MQ-2"));
-    let call_q2 = http_calls(&out_q2).pop().unwrap();
+    assert!(http_calls(&out_q2).is_empty());
+    let call_q2 = http_calls(&rig.tick_at(rig.now_ms + 1_050)).pop().unwrap();
     assert_eq!(call_q2.api_id, "ka10083");
     assert_eq!(call_q2.continue_key.as_deref(), Some("MQ-2"));
     let q_p2 = serde_json::json!({
@@ -967,6 +960,7 @@ fn concurrent_bars_on_same_series_serialize_reuse_cache_cancel_and_drain() {
     assert_eq!(page2.next_before, None);
     assert_eq!(page3.next_before, None);
 
+    rig.now_ms += 1_100;
     let out10 = rig.query(10, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
     let call10 = http_calls(&out10).pop().unwrap();
     let out11 = rig.query(11, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2 });
@@ -1110,7 +1104,7 @@ fn multi_key_429_does_not_delay_ready_key_wake_and_dispatches_immediately() {
     let mut rig = Rig::at(base_ms);
     rig.add_authed_key(1);
 
-    for i in 1..=5u64 {
+    for i in 1..=3u64 {
         let out = rig.query(i, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
         assert_eq!(http_calls(&out).len(), 1);
     }
@@ -1118,15 +1112,15 @@ fn multi_key_429_does_not_delay_ready_key_wake_and_dispatches_immediately() {
     rig.now_ms = base_ms + 200;
     rig.add_authed_key(2);
     let mut key2_calls = Vec::new();
-    for i in 6..=10u64 {
+    for i in 4..=6u64 {
         let out = rig.query(i, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
         key2_calls.extend(http_calls(&out));
     }
-    assert_eq!(key2_calls.len(), 5);
+    assert_eq!(key2_calls.len(), 3);
     assert_eq!(key2_calls[0].token.as_ref().unwrap().expose(), "TOKEN-2");
 
-    let q11 = rig.query(11, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
-    assert!(http_calls(&q11).is_empty());
+    let q7 = rig.query(7, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
+    assert!(http_calls(&q7).is_empty());
     assert_eq!(rig.engine.next_wake_ms(), Some(base_ms + 1_050));
 
     rig.now_ms = base_ms + 1_050;
@@ -1205,6 +1199,7 @@ fn krx_close_runs_concurrently_with_day_summary_via_ka11081_and_handles_missing_
     assert_eq!(empty.symbol.0, "005935");
     assert_eq!((empty.date, empty.price), (None, None));
 
+    rig.now_ms += 1_100;
     let out_err = rig.query(5, MarketQuery::KrxClose { symbol: "005930".into() });
     let call_err = http_calls(&out_err).pop().unwrap();
     let failed = rig.reply(call_err.id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });

@@ -1488,10 +1488,60 @@ async fn one_tr_sends_five_at_once_and_the_sixth_when_its_window_frees() {
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    all_ok((0..12).map(|i| tr_call(&rest, ApiId::Ka10080, &format!("b{i}"), Priority::Screen)).collect()).await;
+    all_ok((0..12).map(|i| tr_call(&rest, ApiId::Ka10001, &format!("b{i}"), Priority::Screen)).collect()).await;
     let sent = fake.market_sent();
     assert_eq!(at_ms(&sent, origin), [0, 0, 0, 0, 0, 1050, 1050, 1050, 1050, 1050, 2100, 2100]);
     assert_at_most_per_second(&sent, 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn all_nineteen_three_per_second_trs_start_at_three_without_rejection() {
+    let trs = [
+        ApiId::Ka10004, ApiId::Ka10060, ApiId::Ka10066, ApiId::Ka10080, ApiId::Ka10081,
+        ApiId::Ka10082, ApiId::Ka10083, ApiId::Ka10086, ApiId::Ka10094, ApiId::Ka11081,
+        ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019,
+        ApiId::Ka90005, ApiId::Ka90008, ApiId::Ka90010, ApiId::Ka90013,
+    ];
+    let names: Vec<&str> = trs.iter().map(|api| api.as_str()).collect();
+    assert_eq!(names, broker_core::limit::KIWOOM_THREE_PER_SECOND_TRS);
+    for api in trs {
+        let fake = fake_with(Duration::ZERO, |_| list_ok());
+        let rest = real_rest(&fake).await;
+        let origin = Instant::now();
+        all_ok((0..5).map(|i| tr_call(&rest, api, &format!("b{i}"), Priority::Screen)).collect()).await;
+        let sent = fake.market_sent();
+        assert_eq!(at_ms(&sent, origin), [0, 0, 0, 1050, 1050], "{}", api.as_str());
+        assert_at_most_per_second(&sent, 3);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limit_response_overrides_the_three_per_second_table_up_and_down() {
+    for (allowance, expected) in [(2, vec![0, 0, 1050, 1050, 2100]), (4, vec![0, 0, 0, 0, 1050])] {
+        let limited = std::sync::atomic::AtomicBool::new(false);
+        let fake = fake_with(Duration::ZERO, move |s| if s.body == "seed" && !limited.swap(true, Ordering::SeqCst) { limited_with(Some(allowance)) } else { list_ok() });
+        let rest = real_rest(&fake).await;
+        tr_call(&rest, ApiId::Ka10080, "seed", Priority::Screen).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let origin = Instant::now();
+        all_ok((0..5).map(|i| tr_call(&rest, ApiId::Ka10080, &format!("w{i}"), Priority::Screen)).collect()).await;
+        let sent: Vec<_> = sent_of(&fake, ApiId::Ka10080).into_iter().filter(|s| s.at >= origin).collect();
+        assert_eq!(at_ms(&sent, origin), expected, "allowance={allowance}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn mock_environment_keeps_one_per_second_for_both_three_and_five_trs() {
+    for api in [ApiId::Ka10081, ApiId::Ka10001] {
+        let fake = fake_with(Duration::ZERO, |_| list_ok());
+        let rest = rest_in(&fake, KiwoomEnvironment::Mock);
+        rest.issue_token().await.unwrap();
+        let origin = Instant::now();
+        all_ok((0..3).map(|i| tr_call(&rest, api, &format!("m{i}"), Priority::Screen)).collect()).await;
+        let sent = fake.market_sent();
+        assert_eq!(at_ms(&sent, origin), [0, 1050, 2100], "{}", api.as_str());
+        assert_at_most_per_second(&sent, 1);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -1499,12 +1549,12 @@ async fn a_full_tr_does_not_hold_back_other_trs_and_keeps_priority_inside_the_tr
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    let screen = |i: usize| tr_call(&rest, ApiId::Ka10080, &format!("s{i}"), Priority::Screen);
-    let background = |i: usize| tr_call(&rest, ApiId::Ka10080, &format!("b{i}"), Priority::Background);
+    let screen = |i: usize| tr_call(&rest, ApiId::Ka10001, &format!("s{i}"), Priority::Screen);
+    let background = |i: usize| tr_call(&rest, ApiId::Ka10001, &format!("b{i}"), Priority::Background);
     let mut calls: Vec<Call> = (1..=5).map(screen).collect();
     calls.extend((1..=5).map(background));
     calls.push(screen(6));
-    calls.push(tr_call(&rest, ApiId::Ka10081, "other", Priority::Background));
+    calls.push(tr_call(&rest, ApiId::Ka10003, "other", Priority::Background));
     all_ok(calls).await;
     let sent = fake.market_sent();
     let order: Vec<_> = sent.iter().map(|s| s.body.clone()).collect();
@@ -1550,14 +1600,14 @@ async fn window_after_a_limit_response(allowance: Option<u32>) -> (Vec<u64>, Vec
     let limited = std::sync::atomic::AtomicBool::new(false);
     let fake = fake_with(Duration::ZERO, move |s| if s.body == "x2" && !limited.swap(true, Ordering::SeqCst) { limited_with(allowance) } else { list_ok() });
     let rest = real_rest(&fake).await;
-    all_ok((0..3).map(|i| tr_call(&rest, ApiId::Ka10080, &format!("x{i}"), Priority::Screen)).collect()).await;
+    all_ok((0..3).map(|i| tr_call(&rest, ApiId::Ka10001, &format!("x{i}"), Priority::Screen)).collect()).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     let origin = Instant::now();
-    let mut calls: Vec<Call> = (0..6).map(|i| tr_call(&rest, ApiId::Ka10080, &format!("w{i}"), Priority::Screen)).collect();
-    calls.extend((0..6).map(|i| tr_call(&rest, ApiId::Ka10081, &format!("y{i}"), Priority::Screen)));
+    let mut calls: Vec<Call> = (0..6).map(|i| tr_call(&rest, ApiId::Ka10001, &format!("w{i}"), Priority::Screen)).collect();
+    calls.extend((0..6).map(|i| tr_call(&rest, ApiId::Ka10003, &format!("y{i}"), Priority::Screen)));
     all_ok(calls).await;
     let after = |api: ApiId| at_ms(&sent_of(&fake, api).into_iter().filter(|s| s.at >= origin).collect::<Vec<_>>(), origin);
-    (after(ApiId::Ka10080), after(ApiId::Ka10081))
+    (after(ApiId::Ka10001), after(ApiId::Ka10003))
 }
 
 #[tokio::test(start_paused = true)]
@@ -1597,14 +1647,14 @@ async fn the_queue_logs_per_tr_counts_every_minute_and_skips_idle_trs() {
     let limited = std::sync::atomic::AtomicBool::new(false);
     let fake = fake_with(Duration::ZERO, move |s| if s.body == "secret-a2" && !limited.swap(true, Ordering::SeqCst) { limited_with(None) } else { list_ok() });
     let rest = real_rest(&fake).await;
-    let mut calls: Vec<Call> = (0..6).map(|i| tr_call(&rest, ApiId::Ka10080, &format!("secret-a{i}"), Priority::Screen)).collect();
+    let mut calls: Vec<Call> = (0..6).map(|i| tr_call(&rest, ApiId::Ka10001, &format!("secret-a{i}"), Priority::Screen)).collect();
     calls.push(tr_call(&rest, ApiId::Ka10081, "secret-x", Priority::Screen));
     all_ok(calls).await;
     tokio::time::sleep(Duration::from_secs(61)).await;
     let first = logs.counter_lines();
     let find = |api: &str| first.iter().find(|l| l.contains(&format!("api_id=\"{api}\""))).unwrap_or_else(|| panic!("{api}: {first:?}")).to_owned();
     let numbers = |line: String| line.split(" sent=").nth(1).unwrap().to_owned();
-    assert_eq!(numbers(find("ka10080")), "7 rate_limited=1 resent=1 max_wait_ms=1050 max_per_second=5");
+    assert_eq!(numbers(find("ka10001")), "7 rate_limited=1 resent=1 max_wait_ms=1050 max_per_second=5");
     assert_eq!(numbers(find("ka10081")), "1 rate_limited=0 resent=0 max_wait_ms=0 max_per_second=1");
     assert_eq!(numbers(find("au10001")), "1 rate_limited=0 resent=0 max_wait_ms=0 max_per_second=1");
     assert_eq!(first.len(), 3);
@@ -1709,11 +1759,11 @@ async fn with_the_total_window_off_one_tr_stays_at_five_per_window_and_two_trs_d
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    all_ok((0..6).map(|i| tr_call(&rest, ApiId::Ka10081, &format!("a{i}"), Priority::Screen)).collect()).await;
+    all_ok((0..6).map(|i| tr_call(&rest, ApiId::Ka10001, &format!("a{i}"), Priority::Screen)).collect()).await;
     assert_eq!(at_ms(&fake.market_sent(), origin), [0, 0, 0, 0, 0, 1050]);
     tokio::time::sleep(Duration::from_secs(5)).await;
     let second = Instant::now();
-    let both = [ApiId::Ka10001, ApiId::Ka10004].into_iter().flat_map(|api| (0..5).map(move |i| (api, format!("{}{i}", api.as_str()))));
+    let both = [ApiId::Ka10001, ApiId::Ka10003].into_iter().flat_map(|api| (0..5).map(move |i| (api, format!("{}{i}", api.as_str()))));
     all_ok(both.map(|(api, body)| tr_call(&rest, api, &body, Priority::Screen)).collect()).await;
     let later: Vec<_> = fake.market_sent().into_iter().filter(|s| s.at >= second).collect();
     assert_eq!(at_ms(&later, second), [0; 10]);
@@ -1818,10 +1868,10 @@ async fn the_peak_per_second_follows_the_window_for_spaced_and_bursty_sends() {
         tr_call(&rest, ApiId::Ka10080, &format!("s{i}"), Priority::Screen).await.unwrap();
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    all_ok((0..6).map(|i| tr_call(&rest, ApiId::Ka10081, &format!("b{i}"), Priority::Screen)).collect()).await;
+    all_ok((0..6).map(|i| tr_call(&rest, ApiId::Ka10001, &format!("b{i}"), Priority::Screen)).collect()).await;
     let usage = pass_the_first_minute(&rest).await;
     assert_eq!(row(&usage, "ka10080").last_minute.max_per_second, 3);
-    let burst = row(&usage, "ka10081").last_minute;
+    let burst = row(&usage, "ka10001").last_minute;
     assert_eq!((burst.sent, burst.max_per_second), (6, 5));
     assert!(burst.max_wait > Duration::ZERO);
     assert_eq!(row(&usage, "ka10080").last_minute.max_wait, Duration::ZERO);
@@ -1883,13 +1933,13 @@ async fn totals_since_start_carry_across_minutes_and_count_limit_responses_where
 #[tokio::test(start_paused = true)]
 async fn a_limit_response_with_a_count_shows_as_that_trs_limit_in_the_usage() {
     let limited = std::sync::atomic::AtomicBool::new(false);
-    let fake = fake_with(Duration::ZERO, move |s| if s.body == "x2" && !limited.swap(true, Ordering::SeqCst) { limited_with(Some(3)) } else { list_ok() });
+    let fake = fake_with(Duration::ZERO, move |s| if s.body == "x2" && !limited.swap(true, Ordering::SeqCst) { limited_with(Some(2)) } else { list_ok() });
     let rest = real_rest(&fake).await;
     all_ok((0..3).map(|i| tr_call(&rest, ApiId::Ka10080, &format!("x{i}"), Priority::Screen)).collect()).await;
-    tr_call(&rest, ApiId::Ka10081, "y", Priority::Screen).await.unwrap();
+    tr_call(&rest, ApiId::Ka10001, "y", Priority::Screen).await.unwrap();
     let usage = pass_the_first_minute(&rest).await;
-    assert_eq!(row(&usage, "ka10080").limit, 3);
-    assert_eq!(row(&usage, "ka10081").limit, REAL_SENDS_PER_WINDOW);
+    assert_eq!(row(&usage, "ka10080").limit, 2);
+    assert_eq!(row(&usage, "ka10001").limit, REAL_SENDS_PER_WINDOW);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1959,10 +2009,10 @@ async fn probe_fast_symbol_switch_before_and_after_dropping_abandoned_requests()
         println!("빠른 종목 전환 {label}: 전송 {}건, 마지막 종목 전송 {last:?}ms, 마지막 완료 {done}ms", sent.len());
     }
     assert!(kept_done > 2000, "받는 쪽을 버리지 않으면 마지막 완료가 2초를 넘는다: {kept_done}ms");
-    assert_eq!(dropped.len(), 18);
-    let first_five: Vec<_> = dropped.iter().filter(|(body, _)| body.as_str() < "s05").collect();
-    assert_eq!(first_five.len(), 15);
-    assert!(dropped.iter().all(|(body, _)| body.as_str() < "s05" || body == "s14"), "6~14번째 종목의 요청은 나가지 않는다: {dropped:?}");
+    assert_eq!(dropped.len(), 12);
+    let first_three: Vec<_> = dropped.iter().filter(|(body, _)| body.as_str() < "s03").collect();
+    assert_eq!(first_three.len(), 9);
+    assert!(dropped.iter().all(|(body, _)| body.as_str() < "s03" || body == "s14"), "4~14번째 종목의 요청은 나가지 않는다: {dropped:?}");
     assert_eq!(dropped.iter().filter(|(body, _)| body == "s14").map(|(_, at)| *at).collect::<Vec<_>>(), [1050; 3]);
     assert_eq!(dropped_done, 1080);
 }
@@ -2025,19 +2075,19 @@ async fn an_abandoned_request_does_not_take_a_slot_of_its_tr_window() {
     let origin = Instant::now();
     let mut staggered = Vec::new();
     for i in 0..5 {
-        staggered.push(spawn_call(&rest, ApiId::Ka10080, &format!("w{i}")));
+        staggered.push(spawn_call(&rest, ApiId::Ka10001, &format!("w{i}")));
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let abandoned = spawn_call(&rest, ApiId::Ka10080, "abandoned");
+    let abandoned = spawn_call(&rest, ApiId::Ka10001, "abandoned");
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let live = spawn_call(&rest, ApiId::Ka10080, "live");
+    let live = spawn_call(&rest, ApiId::Ka10001, "live");
     tokio::time::sleep(Duration::from_millis(50)).await;
     leave(abandoned).await;
     live.await.unwrap().unwrap();
     for done in staggered {
         done.await.unwrap().unwrap();
     }
-    let sent = sent_of(&fake, ApiId::Ka10080);
+    let sent = sent_of(&fake, ApiId::Ka10001);
     assert_eq!(sent.iter().map(|s| s.body.as_str()).collect::<Vec<_>>(), ["w0", "w1", "w2", "w3", "w4", "live"]);
     assert_eq!(at_ms(&sent[5..], origin), [1050]);
 }
@@ -2062,7 +2112,7 @@ fn timeline(entries: &[(&str, u64)]) -> Vec<(String, u64)> {
 }
 
 fn backgrounds(rest: &KiwoomRest, count: usize) -> Vec<Pending> {
-    (0..count).map(|i| spawn_with(rest, ApiId::Ka10080, &format!("b{i}"), Priority::Background)).collect()
+    (0..count).map(|i| spawn_with(rest, ApiId::Ka10001, &format!("b{i}"), Priority::Background)).collect()
 }
 
 #[test]
@@ -2085,7 +2135,7 @@ async fn background_leaves_two_slots_while_the_screen_uses_the_tr() {
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    tr_call(&rest, ApiId::Ka10080, "s", Priority::Screen).await.unwrap();
+    tr_call(&rest, ApiId::Ka10001, "s", Priority::Screen).await.unwrap();
     finish(backgrounds(&rest, 6)).await;
     assert_eq!(sent_at(&fake, origin), timeline(&[("s", 0), ("b0", 0), ("b1", 0), ("b2", 1050), ("b3", 1050), ("b4", 1050), ("b5", 2100)]));
 }
@@ -2095,10 +2145,10 @@ async fn screen_requests_use_the_reserved_slots_and_the_third_waits_for_the_wind
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    tr_call(&rest, ApiId::Ka10080, "s", Priority::Screen).await.unwrap();
+    tr_call(&rest, ApiId::Ka10001, "s", Priority::Screen).await.unwrap();
     let mut pending = backgrounds(&rest, 6);
     tokio::time::sleep(Duration::from_millis(10)).await;
-    pending.extend((0..3).map(|i| spawn_with(&rest, ApiId::Ka10080, &format!("x{i}"), Priority::Screen)));
+    pending.extend((0..3).map(|i| spawn_with(&rest, ApiId::Ka10001, &format!("x{i}"), Priority::Screen)));
     finish(pending).await;
     let sent = sent_at(&fake, origin);
     let at = |body: &str| sent.iter().find(|(b, _)| b == body).unwrap().1;
@@ -2112,10 +2162,10 @@ async fn order_queries_use_the_reserved_slots_too() {
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    tr_call(&rest, ApiId::Ka10080, "s", Priority::Screen).await.unwrap();
+    tr_call(&rest, ApiId::Ka10001, "s", Priority::Screen).await.unwrap();
     let mut pending = backgrounds(&rest, 4);
     tokio::time::sleep(Duration::from_millis(10)).await;
-    pending.extend((0..2).map(|i| spawn_with(&rest, ApiId::Ka10080, &format!("o{i}"), Priority::Order)));
+    pending.extend((0..2).map(|i| spawn_with(&rest, ApiId::Ka10001, &format!("o{i}"), Priority::Order)));
     finish(pending).await;
     let sent = sent_at(&fake, origin);
     let at = |body: &str| sent.iter().find(|(b, _)| b == body).unwrap().1;
@@ -2127,11 +2177,11 @@ async fn the_reserve_lifts_ten_seconds_after_the_last_screen_send_and_screen_pay
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    tr_call(&rest, ApiId::Ka10080, "s", Priority::Screen).await.unwrap();
+    tr_call(&rest, ApiId::Ka10001, "s", Priority::Screen).await.unwrap();
     tokio::time::sleep(SCREEN_ACTIVITY_SPAN).await;
     let pending = backgrounds(&rest, 6);
     tokio::time::sleep(Duration::from_millis(10)).await;
-    let late_screen = spawn_with(&rest, ApiId::Ka10080, "late", Priority::Screen);
+    let late_screen = spawn_with(&rest, ApiId::Ka10001, "late", Priority::Screen);
     finish(pending).await;
     late_screen.await.unwrap().unwrap();
     let sent = sent_at(&fake, origin);
@@ -2145,7 +2195,7 @@ async fn a_reserve_that_ends_before_a_slot_frees_lets_the_request_go_when_it_end
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    tr_call(&rest, ApiId::Ka10080, "s", Priority::Screen).await.unwrap();
+    tr_call(&rest, ApiId::Ka10001, "s", Priority::Screen).await.unwrap();
     tokio::time::sleep(SCREEN_ACTIVITY_SPAN - Duration::from_millis(100)).await;
     finish(backgrounds(&rest, 4)).await;
     let bodies = sent_at(&fake, origin);
@@ -2157,13 +2207,13 @@ async fn lanes_go_screen_then_screen_bulk_then_recovery_then_background() {
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    finish((0..5).map(|i| spawn_with(&rest, ApiId::Ka10080, &format!("f{i}"), Priority::Screen)).collect()).await;
+    finish((0..5).map(|i| spawn_with(&rest, ApiId::Ka10001, &format!("f{i}"), Priority::Screen)).collect()).await;
     tokio::time::sleep(Duration::from_millis(10)).await;
     finish(vec![
-        spawn_with(&rest, ApiId::Ka10080, "background", Priority::Background),
-        spawn_with(&rest, ApiId::Ka10080, "recovery", Priority::Recovery),
-        spawn_with(&rest, ApiId::Ka10080, "bulk", Priority::ScreenBulk),
-        spawn_with(&rest, ApiId::Ka10080, "screen", Priority::Screen),
+        spawn_with(&rest, ApiId::Ka10001, "background", Priority::Background),
+        spawn_with(&rest, ApiId::Ka10001, "recovery", Priority::Recovery),
+        spawn_with(&rest, ApiId::Ka10001, "bulk", Priority::ScreenBulk),
+        spawn_with(&rest, ApiId::Ka10001, "screen", Priority::Screen),
     ])
     .await;
     let sent = sent_at(&fake, origin);
@@ -2175,12 +2225,12 @@ async fn a_screen_request_that_joins_a_waiting_bulk_request_takes_the_reserved_s
     let fake = fake_with(Duration::ZERO, |_| list_ok());
     let rest = real_rest(&fake).await;
     let origin = Instant::now();
-    tr_call(&rest, ApiId::Ka10080, "s", Priority::Screen).await.unwrap();
+    tr_call(&rest, ApiId::Ka10001, "s", Priority::Screen).await.unwrap();
     let mut pending = backgrounds(&rest, 2);
     tokio::time::sleep(Duration::from_millis(10)).await;
-    pending.push(spawn_with(&rest, ApiId::Ka10080, "shared", Priority::ScreenBulk));
+    pending.push(spawn_with(&rest, ApiId::Ka10001, "shared", Priority::ScreenBulk));
     tokio::time::sleep(Duration::from_millis(10)).await;
-    pending.push(spawn_with(&rest, ApiId::Ka10080, "shared", Priority::Screen));
+    pending.push(spawn_with(&rest, ApiId::Ka10001, "shared", Priority::Screen));
     finish(pending).await;
     let shared: Vec<_> = sent_at(&fake, origin).into_iter().filter(|(body, _)| body == "shared").collect();
     assert_eq!(shared, timeline(&[("shared", 20)]));
@@ -2190,12 +2240,12 @@ async fn bulk_after_a_limit_response(allowance: u32) -> Vec<u64> {
     let limited = std::sync::atomic::AtomicBool::new(false);
     let fake = fake_with(Duration::ZERO, move |s| if s.body == "x2" && !limited.swap(true, Ordering::SeqCst) { limited_with(Some(allowance)) } else { list_ok() });
     let rest = real_rest(&fake).await;
-    all_ok((0..3).map(|i| tr_call(&rest, ApiId::Ka10080, &format!("x{i}"), Priority::Screen)).collect()).await;
+    all_ok((0..3).map(|i| tr_call(&rest, ApiId::Ka10001, &format!("x{i}"), Priority::Screen)).collect()).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     let origin = Instant::now();
-    tr_call(&rest, ApiId::Ka10080, "s", Priority::Screen).await.unwrap();
+    tr_call(&rest, ApiId::Ka10001, "s", Priority::Screen).await.unwrap();
     finish(backgrounds(&rest, 3)).await;
-    let sent = sent_of(&fake, ApiId::Ka10080).into_iter().filter(|s| s.body.starts_with('b')).collect::<Vec<_>>();
+    let sent = sent_of(&fake, ApiId::Ka10001).into_iter().filter(|s| s.body.starts_with('b')).collect::<Vec<_>>();
     at_ms(&sent, origin)
 }
 
@@ -2764,7 +2814,7 @@ async fn background_burst_across_four_trs_measures_dispatch_work() {
     let tokens = token_counter();
     let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
     let (rest, _guards) = rest_with_saved_token(&fake);
-    let trs = [ApiId::Ka10080, ApiId::Ka10081, ApiId::Ka10099, ApiId::Ka10001];
+    let trs = [ApiId::Ka10003, ApiId::Ka10095, ApiId::Ka10099, ApiId::Ka10001];
     let hold = rest.hold_queue();
     let mut calls = Vec::with_capacity(200);
     for i in 0..50 {
@@ -2801,24 +2851,24 @@ async fn mixed_priority_tr_rate_limit_and_abandoned_script_preserves_sent_order(
     let (rest, _guards) = rest_with_saved_token(&fake);
     let hold = rest.hold_queue();
     let spec = [
-        (ApiId::Ka10080, "k80-bg0", Priority::Background, false),
-        (ApiId::Ka10081, "k81-bg0", Priority::Background, false),
-        (ApiId::Ka10080, "k80-ab0", Priority::Screen, true),
-        (ApiId::Ka10080, "k80-s0", Priority::Screen, false),
-        (ApiId::Ka10080, "k80-s1", Priority::Screen, false),
-        (ApiId::Ka10080, "k80-s2", Priority::Screen, false),
-        (ApiId::Ka10080, "k80-s3", Priority::Screen, false),
-        (ApiId::Ka10080, "k80-s4", Priority::Screen, false),
-        (ApiId::Ka10080, "k80-s5", Priority::Screen, false),
+        (ApiId::Ka10003, "k80-bg0", Priority::Background, false),
+        (ApiId::Ka10095, "k81-bg0", Priority::Background, false),
+        (ApiId::Ka10003, "k80-ab0", Priority::Screen, true),
+        (ApiId::Ka10003, "k80-s0", Priority::Screen, false),
+        (ApiId::Ka10003, "k80-s1", Priority::Screen, false),
+        (ApiId::Ka10003, "k80-s2", Priority::Screen, false),
+        (ApiId::Ka10003, "k80-s3", Priority::Screen, false),
+        (ApiId::Ka10003, "k80-s4", Priority::Screen, false),
+        (ApiId::Ka10003, "k80-s5", Priority::Screen, false),
         (ApiId::Ka10099, "k99-ord0", Priority::Order, false),
         (ApiId::Ka10001, "k01-sb0", Priority::ScreenBulk, false),
-        (ApiId::Ka10081, "k81-ab0", Priority::Recovery, true),
-        (ApiId::Ka10081, "k81-rec0", Priority::Recovery, false),
-        (ApiId::Ka10080, "k80-rec0", Priority::Recovery, false),
+        (ApiId::Ka10095, "k81-ab0", Priority::Recovery, true),
+        (ApiId::Ka10095, "k81-rec0", Priority::Recovery, false),
+        (ApiId::Ka10003, "k80-rec0", Priority::Recovery, false),
         (ApiId::Ka10099, "k99-ab0", Priority::Background, true),
         (ApiId::Ka10099, "k99-bg0", Priority::Background, false),
         (ApiId::Ka10001, "k01-bg0", Priority::Background, false),
-        (ApiId::Ka10080, "k80-bg1", Priority::Background, false),
+        (ApiId::Ka10003, "k80-bg1", Priority::Background, false),
     ];
     let mut live = Vec::new();
     let mut abandoned = Vec::new();
@@ -2831,7 +2881,7 @@ async fn mixed_priority_tr_rate_limit_and_abandoned_script_preserves_sent_order(
             live.push(handle);
         }
     }
-    let expected_queued = [(ApiId::Ka10080, 10), (ApiId::Ka10081, 3), (ApiId::Ka10099, 3), (ApiId::Ka10001, 2)];
+    let expected_queued = [(ApiId::Ka10003, 10), (ApiId::Ka10095, 3), (ApiId::Ka10099, 3), (ApiId::Ka10001, 2)];
     while expected_queued.iter().any(|&(tr, n)| rest.queue_depth(tr).queued < n) {
         tokio::task::yield_now().await;
     }
@@ -2839,8 +2889,8 @@ async fn mixed_priority_tr_rate_limit_and_abandoned_script_preserves_sent_order(
         handle.abort();
         let _ = handle.await;
     }
-    while rest.queue_depth(ApiId::Ka10080).abandoned
-        + rest.queue_depth(ApiId::Ka10081).abandoned
+    while rest.queue_depth(ApiId::Ka10003).abandoned
+        + rest.queue_depth(ApiId::Ka10095).abandoned
         + rest.queue_depth(ApiId::Ka10099).abandoned
         + rest.queue_depth(ApiId::Ka10001).abandoned
         < 3
@@ -2855,21 +2905,21 @@ async fn mixed_priority_tr_rate_limit_and_abandoned_script_preserves_sent_order(
     let sent_order: Vec<(ApiId, &str)> = sent.iter().map(|s| (s.api_id.market().unwrap(), s.body.as_str())).collect();
     let expected = [
         (ApiId::Ka10099, "k99-ord0"),
-        (ApiId::Ka10080, "k80-s0"),
-        (ApiId::Ka10080, "k80-s1"),
-        (ApiId::Ka10080, "k80-s2"),
-        (ApiId::Ka10080, "k80-s3"),
-        (ApiId::Ka10080, "k80-s4"),
+        (ApiId::Ka10003, "k80-s0"),
+        (ApiId::Ka10003, "k80-s1"),
+        (ApiId::Ka10003, "k80-s2"),
+        (ApiId::Ka10003, "k80-s3"),
+        (ApiId::Ka10003, "k80-s4"),
         (ApiId::Ka10001, "k01-sb0"),
-        (ApiId::Ka10081, "k81-rec0"),
-        (ApiId::Ka10081, "k81-bg0"),
+        (ApiId::Ka10095, "k81-rec0"),
+        (ApiId::Ka10095, "k81-bg0"),
         (ApiId::Ka10099, "k99-bg0"),
         (ApiId::Ka10001, "k01-bg0"),
-        (ApiId::Ka10080, "k80-s1"),
-        (ApiId::Ka10080, "k80-s5"),
-        (ApiId::Ka10080, "k80-rec0"),
-        (ApiId::Ka10080, "k80-bg0"),
-        (ApiId::Ka10080, "k80-bg1"),
+        (ApiId::Ka10003, "k80-s1"),
+        (ApiId::Ka10003, "k80-s5"),
+        (ApiId::Ka10003, "k80-rec0"),
+        (ApiId::Ka10003, "k80-bg0"),
+        (ApiId::Ka10003, "k80-bg1"),
     ];
     assert_eq!(sent_order, expected);
 }

@@ -264,7 +264,7 @@ impl Engine {
         }
         let broker = key.broker;
         let windows = match broker {
-            Broker::Kiwoom => RateWindows::default(),
+            Broker::Kiwoom => RateWindows::kiwoom_real(),
             Broker::Kis => RateWindows::new(KIS_SENDS_PER_WINDOW),
         };
         self.keys.insert(id, Entry { key, phase: KeyPhase::Parked(ParkReason::Idle), shown: None, market: Market::default(), windows, origins: OriginShelf::default(), buying_powers: HashMap::new(), credit_buying_powers: HashMap::new(), kis_credit_orders: HashSet::new(), kis_approval: None, kis_cipher: None });

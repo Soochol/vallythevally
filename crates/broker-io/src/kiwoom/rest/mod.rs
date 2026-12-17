@@ -1,6 +1,6 @@
 //! 키움 조회 대기열(backend.md §4.2, §4.3). 서버 전체의 키움 REST 요청은 여기 한 곳에서 나간다.
 //!
-//! - TR(api-id)마다 최근 1초 전송 수를 센다. 한도(실전 5, 모의 1) 미만이면 곧바로 보내고, 찼으면 창 안 가장 오래된 전송 + 1초 + 여유(`WINDOW_MARGIN`)에 보낸다. TR 사이에는 간격이 없다.
+//! - TR(api-id)마다 최근 1초 전송 수를 센다. 시작 한도(실전 기본 5·지정 19개 TR 3, 모의 1) 미만이면 곧바로 보내고, 찼으면 창 안 가장 오래된 전송 + 1초 + 여유(`WINDOW_MARGIN`)에 보낸다. TR 사이에는 간격이 없다.
 //!   토큰 발급, 다시 보내기, 연속조회 페이지도 같은 창에 센다.
 //! - `with_total_per_second`로 켜면 TR별 창과 별개로 모든 TR의 합계 창도 지킨다. 기본은 꺼져 있다. 꺼져 있어도 키 전체의 초당 전송 최댓값은 센다.
 //! - 제한 응답은 그 TR만 창이 비는 시각까지 붙잡고 같은 요청을 그때 다시 보낸다. 응답의 `유량=N`이 그 TR의 한도가 된다. 대기열 전체는 멈추지 않는다.
@@ -48,7 +48,7 @@ use domain::KstTime;
 
 pub(super) const SEND_WINDOW: Duration = Duration::from_secs(1);
 pub(super) const WINDOW_MARGIN: Duration = Duration::from_millis(50);
-pub(super) const REAL_SENDS_PER_WINDOW: u32 = 5;
+pub(super) const REAL_SENDS_PER_WINDOW: u32 = broker_core::limit::REAL_SENDS_PER_WINDOW;
 pub(super) const MOCK_SENDS_PER_WINDOW: u32 = 1;
 pub(super) const MOCK_SAME_TR_SPACING: Duration = Duration::from_secs(1);
 pub(super) const SCREEN_RESERVED_SLOTS: u32 = 2;
