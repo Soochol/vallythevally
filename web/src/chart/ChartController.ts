@@ -54,7 +54,7 @@ import { PaneLeftAxes } from "./paneLeftAxis";
 import { cutHistory } from "./dayCutoff";
 import { ohlcSource } from "./drawings/magnet";
 import type { DrawingTarget } from "./drawings/panelTarget";
-import { extremeChange, type ExtremeTag, ExtremeTags } from "./extremeTags";
+import { EXTREME_LANE_PX, extremeChange, type ExtremeTag, ExtremeTags } from "./extremeTags";
 import { FineBars } from "./fineBars";
 import type { JumpBadgeState } from "./jumpBadge";
 import { type FetchJump, JumpableFeed } from "./jumpFeed";
@@ -330,7 +330,7 @@ export class ChartController {
       applyTier: (tier) => this.indicatorLegend.setTier(tier),
       onAvoidChange: () => {
         if (this.disposed) return;
-        this.syncPriceTopMargin();
+        this.syncPriceMargins();
         this.renderExtremes();
       },
     });
@@ -1215,13 +1215,14 @@ export class ChartController {
     if (this.axisLabels.refresh(++this.axisFrame, time)) this.legendScheduler.scheduleFrame();
     this.legendScheduler.renderLegend();
     this.legend.flushPresentation();
-    this.syncPriceTopMargin();
+    this.syncPriceMargins();
     this.renderExtremes();
     this.crosshairMarker.refresh();
   }
 
-  private syncPriceTopMargin(): void {
-    this.axisSizer.syncTopMargin(this.legend.ohlcBottom, this.chart.panes()[0]?.getHeight() ?? 0);
+  private syncPriceMargins(): void {
+    const extremeLane = this.view?.settings.showExtremes ? EXTREME_LANE_PX : 0;
+    this.axisSizer.syncPriceMargins(this.legend.ohlcBottom, this.chart.panes()[0]?.getHeight() ?? 0, extremeLane);
   }
 
   private renderExtremes(): void {
@@ -1244,27 +1245,7 @@ export class ChartController {
     const found = first <= lastIndex ? findExtremes(this.bars, first, lastIndex) : null;
     const last = found ? this.bars[lastIndex] : undefined;
     const paneHeight = this.chart.panes()[0]?.getHeight() ?? 0;
-    const obstacles: { left: number; top: number; right: number; bottom: number }[] = [];
-    if (found && last) {
-      const firstX = xOf(first);
-      const lastX = xOf(lastIndex);
-      const barStep = lastIndex > first && firstX !== null && lastX !== null ? (lastX - firstX) / (lastIndex - first) : 12;
-      const halfWidth = Math.max(2, Math.min(12, barStep * 0.36)) + 2;
-      for (let i = first; i <= lastIndex; i++) {
-        const bar = this.bars[i]!;
-        const cx = xOf(i);
-        const top = this.main.api.priceToCoordinate(bar.h);
-        const bottom = this.main.api.priceToCoordinate(bar.l);
-        if (cx === null || top === null || bottom === null) continue;
-        obstacles.push({
-          left: cx - halfWidth,
-          right: cx + halfWidth,
-          top: Math.min(top, bottom) - 2,
-          bottom: Math.max(top, bottom) + 2,
-        });
-      }
-    }
-    const surface = { paneWidth, paneHeight, avoid: this.legend.avoid, obstacles };
+    const surface = { paneWidth, paneHeight, legend: this.legend.avoidBoxes };
     if (!view || !last || !found) return this.extremeTags.show(null, surface);
     const isIndex = isIndexCode(view.symbol);
     const tag = ({ index, price }: Extreme): ExtremeTag | null => {

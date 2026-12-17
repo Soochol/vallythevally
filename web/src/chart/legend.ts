@@ -281,6 +281,7 @@ export class Legend {
   private tier: LegendTier = "compact";
   private measuringTier: LegendTier | null = null;
   private avoidBox: LegendBox | null = null;
+  private rowsBox: LegendBox | null = null;
   private ohlcBottomInPane: number | null = null;
   private notifyAvoid = true;
   private pointed = false;
@@ -405,8 +406,11 @@ export class Legend {
     this.applyTopRowBudget();
   }
 
-  get avoid(): LegendBox | null {
-    return this.avoidBox;
+  get avoidBoxes(): readonly LegendBox[] {
+    if (!this.avoidBox) return [];
+    if (this.ohlcBottomInPane === null) return [this.avoidBox];
+    const head = { ...this.avoidBox, bottom: this.ohlcBottomInPane };
+    return this.rowsBox ? [head, this.rowsBox] : [head];
   }
 
   get ohlcBottom(): number | null {
@@ -664,6 +668,13 @@ export class Legend {
     return { right: Math.max(box.left, ...boxes.map((rect) => rect.right)), bottom: Math.max(box.top, ...boxes.map((rect) => rect.bottom)) };
   }
 
+  private rowBounds(root: HTMLElement, top: number): Omit<LegendBox, "left"> | null {
+    const leaves = [...root.querySelectorAll("*")].filter((element) => element.childElementCount === 0).map((element) => element.getBoundingClientRect())
+      .filter((rect) => rect.width > 0 && rect.height > 0 && rect.top >= top - 1);
+    if (leaves.length === 0) return null;
+    return { top: Math.min(...leaves.map((rect) => rect.top)), right: Math.max(...leaves.map((rect) => rect.right)), bottom: Math.max(...leaves.map((rect) => rect.bottom)) };
+  }
+
   private projection(): LegendProjection {
     const root = el("div", this.root.className);
     root.dataset.legendProjection = "";
@@ -742,15 +753,17 @@ export class Legend {
     if (this.presentation.kind === "settled" && sameGeometryInputs(this.presentation.inputs, inputs)) return;
     this.presentation = { kind: "invalidated" };
     const previousAvoid = this.avoidBox;
+    const previousRows = this.rowsBox;
     const previousOhlcBottom = this.ohlcBottomInPane;
     const { viewport, chart: chartBox } = inputs;
     if (!viewport.pricePane) {
       delete this.host.dataset.legendDensity;
       delete this.host.dataset.legendTier;
       this.avoidBox = null;
+      this.rowsBox = null;
       this.ohlcBottomInPane = null;
       this.presentation = { kind: "settled", inputs };
-      if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
+      if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || !sameAvoidBox(previousRows, this.rowsBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
       return;
     }
     const paneBottom = chartBox.y + viewport.pricePane.top + viewport.pricePane.height;
@@ -777,12 +790,14 @@ export class Legend {
       this.avoidBox = { left: measured.origin.left - chartBox.x, top: measured.origin.top - chartBox.y, right: measured.content.right - chartBox.x, bottom: measured.content.bottom - chartBox.y };
       const ohlcRect = measured.root.querySelector<HTMLElement>("[data-ohlc-line]")?.getBoundingClientRect();
       this.ohlcBottomInPane = inputs.desktop && ohlcRect && ohlcRect.height > 0 ? ohlcRect.bottom - chartBox.y - viewport.pricePane.top : null;
+      const rows = this.ohlcBottomInPane !== null && ohlcRect ? this.rowBounds(measured.root, ohlcRect.bottom) : null;
+      this.rowsBox = rows && { left: this.avoidBox.left, top: rows.top - chartBox.y, right: rows.right - chartBox.x, bottom: rows.bottom - chartBox.y };
     } finally {
       this.measuringTier = null;
       measured?.root.remove();
     }
     this.presentation = { kind: "settled", inputs };
-    if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
+    if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || !sameAvoidBox(previousRows, this.rowsBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
   }
 
   dispose(): void {

@@ -417,7 +417,7 @@ test("refreshPresentation이 avoid 상자를 바꾸면 onAvoidChange를 부르�
   legend.fit("content");
   for (const cb of [...rafQueue.values()]) cb();
   rafQueue.clear();
-  expect(legend.avoid).toEqual({ left: 0, top: 0, right: 180, bottom: 20 });
+  expect(legend.avoidBoxes).toEqual([{ left: 0, top: 0, right: 180, bottom: 20 }]);
   expect(avoidChanges).toBe(1);
 
   legend.fit("content");
@@ -429,7 +429,7 @@ test("refreshPresentation이 avoid 상자를 바꾸면 onAvoidChange를 부르�
   legend.fit("content");
   for (const cb of [...rafQueue.values()]) cb();
   rafQueue.clear();
-  expect(legend.avoid).toEqual({ left: 0, top: 0, right: 340, bottom: 20 });
+  expect(legend.avoidBoxes).toEqual([{ left: 0, top: 0, right: 340, bottom: 20 }]);
   expect(avoidChanges).toBe(2);
 
   projectedWidth = 420;
@@ -437,7 +437,7 @@ test("refreshPresentation이 avoid 상자를 바꾸면 onAvoidChange를 부르�
   expect(rafQueue.size).toBe(1);
   legend.flushPresentation();
   expect(rafQueue.size).toBe(0);
-  expect(legend.avoid).toEqual({ left: 0, top: 0, right: 420, bottom: 20 });
+  expect(legend.avoidBoxes).toEqual([{ left: 0, top: 0, right: 420, bottom: 20 }]);
   expect(avoidChanges).toBe(2);
 
   legend.dispose();
