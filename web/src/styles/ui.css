@@ -48,7 +48,7 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-dialog { transition:none; }
 }
-.ui-popover { pointer-events:auto; position:fixed; inset:auto; margin:0; max-width:calc(100vw - var(--size-16)); max-height:calc(100dvh - var(--size-16)); overflow:auto; border:0; border-radius:var(--r-m); background:var(--overlay); color:var(--text); box-shadow:var(--shadow-s); font:var(--fs-s)/1.5 var(--font-sans); scrollbar-width:thin; outline:none; }
+.ui-popover { pointer-events:auto; position:fixed; inset:auto; margin:0; max-width:calc(100vw - var(--size-16)); max-height:calc(100dvh - var(--size-16)); overflow:auto; border:0; border-radius:var(--r-m); background:var(--overlay); color:var(--text); box-shadow:var(--shadow-s); font:var(--fs-s)/1.5 var(--font-sans); outline:none; }
 .ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)) { font-size:var(--ctrl-fs-s); }
 .ui-island { background:var(--bg); box-shadow:none; }
 .ui-popover[role=menu] { position:fixed; inset:auto; padding:var(--s1); max-width:min(var(--size-320), calc(100vw - var(--size-16))); }

@@ -101,7 +101,6 @@
 .jrn-v2-plot {
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
 }
 
 .jrn-v2-svg {
@@ -512,7 +511,7 @@
 .jrn-cal-val { font-size: var(--fs-b); font-weight: 600; white-space: nowrap; }
 .jrn-cal-bar { height: 2px; border-radius: var(--r-s); background: currentColor; opacity: 0.72; }
 
-.jrn-tbl { height: 100%; overflow: auto; scrollbar-width: thin; }
+.jrn-tbl { height: 100%; overflow: auto; }
 .jrn-tbl table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
 .jrn-tbl th, .jrn-tbl td { padding: var(--s2) var(--s2); text-align: right; white-space: nowrap; }
 .jrn-tbl th:first-child, .jrn-tbl td:first-child { text-align: left; }
