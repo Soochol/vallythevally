@@ -4,6 +4,7 @@ import type { MarketOverviewFlowCard } from "../../src/api/generated/MarketOverv
 import type { MarketOverviewIndexCard } from "../../src/api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewIntradayFlow } from "../../src/api/generated/MarketOverviewIntradayFlow";
 import type { MarketOverviewProCard } from "../../src/api/generated/MarketOverviewProCard";
+import type { MarketOverviewPeriod } from "../../src/api/generated/MarketOverviewPeriod";
 import type { MarketOverviewScope } from "../../src/api/generated/MarketOverviewScope";
 import type { MarketOverviewSectorsCard } from "../../src/api/generated/MarketOverviewSectorsCard";
 import type { MarketOverviewStreak } from "../../src/api/generated/MarketOverviewStreak";
@@ -65,28 +66,31 @@ export const indexCardWithoutBreadth = (market: Market): Wire<MarketOverviewInde
 
 export const SECTOR_NAMES: Record<Market, readonly [string, string, string]> = { kospi: ["전기전자", "금융업", "의약품"], kosdaq: ["반도체", "제약", "IT부품"] };
 
+export const SECTOR_CODES: Record<Market, readonly [string, string, string]> = { kospi: ["013", "021", "009"], kosdaq: ["213", "221", "224"] };
+
 const sectors = (market: Market): Wire<MarketOverviewSectorsCard> => {
   const [a, b, c] = SECTOR_NAMES[market];
+  const [codeA, codeB, codeC] = SECTOR_CODES[market];
   const flowOf = (code: string, name: string, wholeMarket: boolean, individualEok: number, foreignEok: number, institutionEok: number) => ({ code, name, wholeMarket, individualEok, foreignEok, institutionEok });
   return {
     context: context(market),
     sectors: part([
-      { code: "013", name: a, level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
-      { code: "021", name: b, level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
-      { code: "009", name: c, level: 500.3, changeRate: 0.4, tradeValueEok: 6_000, partOf: null },
+      { code: codeA, name: a, level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
+      { code: codeB, name: b, level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
+      { code: codeC, name: c, level: 500.3, changeRate: 0.4, tradeValueEok: 6_000, partOf: null },
     ]),
     flows: part([
       flowOf("001", `${NAMES[market]} 종합`, true, -1_200, 800, 400),
-      flowOf("013", a, false, -700, 1_500, -800),
-      flowOf("021", b, false, 300, -200, -100),
-      flowOf("009", c, false, 50, 20, -70),
+      flowOf(codeA, a, false, -700, 1_500, -800),
+      flowOf(codeB, b, false, 300, -200, -100),
+      flowOf(codeC, c, false, 50, 20, -70),
     ]),
   };
 };
 
-const flow = (market: Market): Wire<MarketOverviewFlowCard> => ({
+const flow = (market: Market, period: MarketOverviewPeriod): Wire<MarketOverviewFlowCard> => ({
   context: context(market),
-  period: "20",
+  period,
   investors: part([
     { date: "2026-11-05", individualEok: 500, foreignEok: -300, institutionEok: -200 },
     { date: "2026-11-06", individualEok: -100, foreignEok: 600, institutionEok: -500 },
@@ -102,16 +106,16 @@ const intraday = (market: Market): Wire<MarketOverviewIntradayFlow> => ({
   context: context(market),
   day: "2026-11-09",
   points: [
-    { at: 1_794_150_000, individualEok: 0, foreignEok: 0, institutionEok: 0, programEok: 0 },
-    { at: 1_794_150_060, individualEok: 120, foreignEok: -60, institutionEok: -30, programEok: 15 },
-    { at: 1_794_150_120, individualEok: 260, foreignEok: -150, institutionEok: -40, programEok: null },
-    { at: 1_794_150_180, individualEok: 310, foreignEok: -210, institutionEok: 20, programEok: 40 },
+    { at: 1_794_182_400, individualEok: 0, foreignEok: 0, institutionEok: 0, programEok: 0 },
+    { at: 1_794_182_460, individualEok: 120, foreignEok: -60, institutionEok: -30, programEok: 15 },
+    { at: 1_794_182_520, individualEok: 260, foreignEok: -150, institutionEok: -40, programEok: null },
+    { at: 1_794_182_580, individualEok: 310, foreignEok: -210, institutionEok: 20, programEok: 40 },
   ],
 });
 
-const turnover = (market: Market): Wire<MarketOverviewTurnoverCard> => ({
+const turnover = (market: Market, period: MarketOverviewPeriod): Wire<MarketOverviewTurnoverCard> => ({
   context: context(market),
-  period: "20",
+  period,
   days: part([
     { date: "2026-11-05", tradeValueEok: 70_000 },
     { date: "2026-11-06", tradeValueEok: 82_000 },
@@ -408,13 +412,15 @@ const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
   };
 };
 
-const BUILDERS: Record<string, (market: Market) => unknown> = { index, sectors, flow, "flow/intraday": intraday, turnover, streaks };
+const BUILDERS: Record<string, (market: Market, period: MarketOverviewPeriod) => unknown> = { index, sectors, flow, "flow/intraday": intraday, turnover, streaks };
 
 const parseScope = (raw: string | null): MarketOverviewScope | null => {
   if (raw === null || raw === "all") return "all";
   if (raw === "kospi" || raw === "kosdaq") return raw;
   return null;
 };
+
+const parsePeriod = (raw: string | null): MarketOverviewPeriod => (raw === "5" || raw === "60" ? raw : "20");
 
 export function marketOverviewBaseline(url: URL, method: string): FixtureReply | null {
   const route = /^\/api\/market-overview\/(.+)$/.exec(url.pathname)?.[1];
@@ -435,7 +441,7 @@ export function marketOverviewBaseline(url: URL, method: string): FixtureReply |
   const build = BUILDERS[route];
   const market = url.searchParams.get("market");
   if (build === undefined || (market !== "kospi" && market !== "kosdaq")) return null;
-  return { body: build(market) };
+  return { body: build(market, parsePeriod(url.searchParams.get("period"))) };
 }
 
 export const marketOverviewCalls = (scenario: Scenario, route: string, market: Market): number =>

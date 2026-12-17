@@ -13,7 +13,6 @@ import { neutralBrokerName } from "../../lib/brokers";
 import { openSystemSettings } from "../system-settings/open";
 import { Badge } from "../ui/Badge";
 import { formatSnapshotDayLabel, scopeLabel } from "./derivedFormat";
-import { marketBasisOf } from "./marketSections";
 
 const NOT_PREPARED_HINT = "수집기가 장중(평일 08:00–20:00)에 자료를 채우면 1분마다 자동으로 갱신됩니다";
 
@@ -43,18 +42,6 @@ export function SnapshotBadge({ day }: { day: KstDate | undefined }) {
       <Badge tone="warning">{formatSnapshotDayLabel(day)}</Badge>
     </span>
   );
-}
-
-export function MarketBasisBadge({ scope }: { scope: MarketOverviewScope }) {
-  const basis = marketBasisOf(scope);
-  if (basis.fallback) {
-    return (
-      <span className="mk-basis-item" title={basis.tooltip}>
-        <Badge tone="warning">{basis.label}</Badge>
-      </span>
-    );
-  }
-  return <Badge>{basis.label}</Badge>;
 }
 
 export function CardShell({

@@ -41,8 +41,8 @@
 |---|---|---|
 | `/api/market-overview/index` | 지수·폭 | `ka20003`, `ka10051` 1건씩(`ka10051`은 60초 캐시) |
 | `/api/market-overview/sectors` | 업종 지도 | `ka20003`, `ka10051` 1건씩 |
-| `/api/market-overview/flow` | 누가 사고 파나: 기간 | `ka20006` 1건, 거래일마다 `ka10051`, `ka90010` 1건 |
-| `/api/market-overview/flow/intraday` | 누가 사고 파나: 오늘 누적선 | 없음(장중 표본) |
+| `/api/market-overview/flow` | 누적 순매수: 20일·60일 | `ka20006` 1건, 거래일마다 `ka10051`, `ka90010` 1건 |
+| `/api/market-overview/flow/intraday` | 누적 순매수: 오늘 | 없음(장중 표본) |
 | `/api/market-overview/turnover` | 거래대금 추이 | `ka20006` 1건 |
 | `/api/market-overview/streaks` | 연속 매매 | `ka10131` 2건 |
 | `/api/market-overview/derived` | 시장 체력 X-Ray · 지수 기여도 · 시장 추세 체력 | 없음(공용 스냅샷·일봉 저장소 파생) |

@@ -3,7 +3,6 @@ import { useState, type ReactNode } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewStreak } from "../../api/generated/MarketOverviewStreak";
-import type { MarketOverviewStreaksCard } from "../../api/generated/MarketOverviewStreaksCard";
 import type { MarketOverviewViCard } from "../../api/generated/MarketOverviewViCard";
 import type { MarketOverviewViEvent } from "../../api/generated/MarketOverviewViEvent";
 import type { Ranking } from "../../api/generated/Ranking";
@@ -16,10 +15,11 @@ import { useMarketSource } from "../../stores/kiwoomLink";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
 import { Tabs, panelDomId } from "../ui/Tabs";
-import { CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, PartView, ScopeBasisBadge } from "./CardPart";
+import { CardShell, EmptyNote, FeedUnavailable, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { MarketColumns, MarketHead } from "./MarketColumns";
 import { formatViTime, MARKET_LABEL, viKindLabel } from "./derivedFormat";
 import { formatCount, formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
-import type { StockTab } from "./marketUrlState";
+import { marketsOf, type StockTab } from "./marketUrlState";
 import { TableHead } from "../ui/ColHead";
 
 export type { StockTab };
@@ -176,7 +176,8 @@ function StreakRows({ rows, desktop }: { rows: readonly MarketOverviewStreak[]; 
   );
 }
 
-function StreakTable({ query, subject, desktop }: { query: UseQueryResult<MarketOverviewStreaksCard>; subject: "foreign" | "institution"; desktop: boolean }) {
+function MarketStreaks({ market, subject, desktop, enabled }: { market: Market; subject: "foreign" | "institution"; desktop: boolean; enabled: boolean }) {
+  const query = useMarketStreaks(market, { enabled });
   return (
     <Loaded query={query} label="연속 매매" skeleton={STOCK_SKELETON}>
       {(card) => (
@@ -261,13 +262,11 @@ function ViTable({ query, desktop }: { query: UseQueryResult<MarketOverviewViCar
 
 export function StockTabs({
   scope,
-  market,
   tab,
   onTabChange,
   enabled,
 }: {
   scope: MarketOverviewScope;
-  market: Market;
   tab: StockTab;
   onTabChange: (next: StockTab) => void;
   enabled: boolean;
@@ -279,7 +278,7 @@ export function StockTabs({
   const streakTab = tab === "foreign" || tab === "institution";
   const viTab = tab === "vi";
   const rankingTab = !streakTab && !viTab;
-  const streaks = useMarketStreaks(market, { enabled: enabled && streakTab && streaksOn });
+  const streaks = useMarketStreaks(marketsOf(scope)[0], { enabled: enabled && streakTab && streaksOn });
   const vi = useMarketVi(scope, { enabled: enabled && viTab && kiwoomFeedOn });
   const ranking = useMarketRanking(rankingOf(rankingTab ? tab : "value", scope), { enabled: enabled && rankingTab });
   const source = viTab ? (kiwoomFeedOn ? vi.data?.source : undefined) : streakTab ? (streaksOn ? streaks.data?.context.source : undefined) : ranking.data?.source;
@@ -287,7 +286,7 @@ export function StockTabs({
     <CardShell
       title="종목"
       card="stocks"
-      basis={streakTab ? <MarketBasisBadge scope={scope} /> : <ScopeBasisBadge scope={scope} />}
+      basis={streakTab ? undefined : <ScopeBasisBadge scope={scope} />}
       source={source}
     >
       <Tabs label="종목 보기" idPrefix="mk" className="mk-tabs" items={STOCK_TABS.map((entry) => ({ id: entry.id, label: entry.label }))} value={tab} onChange={(id) => onTabChange(id as StockTab)} />
@@ -295,7 +294,18 @@ export function StockTabs({
         {viTab ? (
           kiwoomFeedOn ? <ViTable query={vi} desktop={desktop} /> : <FeedUnavailable />
         ) : streakTab ? (
-          streaksOn ? <StreakTable key={tab} query={streaks} subject={tab} desktop={desktop} /> : <FeedUnavailable />
+          streaksOn ? (
+            <MarketColumns key={tab} scope={scope}>
+              {(market) => (
+                <>
+                  <MarketHead market={market} />
+                  <MarketStreaks market={market} subject={tab} desktop={desktop} enabled={enabled} />
+                </>
+              )}
+            </MarketColumns>
+          ) : (
+            <FeedUnavailable />
+          )
         ) : (
           <RankingTable key={tab} query={ranking} tab={tab} desktop={desktop} />
         )}

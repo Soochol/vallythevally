@@ -34,10 +34,8 @@ import { TurnoverCard } from "./TurnoverCard";
 import { formatSnapshotDayLabel } from "./derivedFormat";
 import { MARKET_SECTIONS, type MarketSectionId } from "./marketSections";
 import {
-  activeMarketOf,
   applyMarketUrlPatch,
   parseMarketUrlState,
-  PERIODS,
   SCOPES,
   type MarketUrlPatch,
 } from "./marketUrlState";
@@ -182,7 +180,6 @@ function scrollBehavior(): ScrollBehavior {
 }
 
 const SCOPE_OPTIONS = SCOPES.map((entry) => ({ value: entry.id, label: entry.label }));
-const PERIOD_OPTIONS = PERIODS.map((id) => ({ value: id, label: `${id}일` }));
 
 export function MarketPage() {
   const [params, setParams] = useSearchParams();
@@ -191,8 +188,7 @@ export function MarketPage() {
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
   const indexEnabled = connected && indexOn;
-  const { scope, period, tab, sector, rrg } = parseMarketUrlState(params);
-  const activeMarket = activeMarketOf(scope);
+  const { scope, period, unit, tab, sector, rrg } = parseMarketUrlState(params);
   const [visibleSections, setVisibleSections] = useState<Record<MarketSectionId, boolean>>(INITIAL_VISIBLE);
   const [rrgPin, setRrgPin] = useState<RrgPinRequest | null>(null);
 
@@ -251,39 +247,21 @@ export function MarketPage() {
             <SectionNav active={activeSection} onSelect={scrollToSection} />
             <div className="mk-controls">
               {desktop ? (
-                <>
-                  <Segmented
-                    label="시장 범위"
-                    mode="pressed"
-                    value={scope}
-                    options={SCOPE_OPTIONS}
-                    onChange={(next) => change({ scope: next })}
-                  />
-                  <Segmented
-                    label="기간"
-                    mode="pressed"
-                    value={period}
-                    options={PERIOD_OPTIONS}
-                    onChange={(next) => change({ period: next })}
-                  />
-                </>
+                <Segmented
+                  label="시장 범위"
+                  mode="pressed"
+                  value={scope}
+                  options={SCOPE_OPTIONS}
+                  onChange={(next) => change({ scope: next })}
+                />
               ) : (
-                <>
-                  <Select
-                    label="시장 범위"
-                    value={scope}
-                    options={SCOPE_OPTIONS}
-                    onChange={(next) => change({ scope: next })}
-                    className="mk-phone-select"
-                  />
-                  <Select
-                    label="기간"
-                    value={period}
-                    options={PERIOD_OPTIONS}
-                    onChange={(next) => change({ period: next })}
-                    className="mk-phone-select"
-                  />
-                </>
+                <Select
+                  label="시장 범위"
+                  value={scope}
+                  options={SCOPE_OPTIONS}
+                  onChange={(next) => change({ scope: next })}
+                  className="mk-phone-select"
+                />
               )}
             </div>
           </div>
@@ -295,7 +273,15 @@ export function MarketPage() {
           <MarketSection section={FLOW_SECTION} onVisibleChange={handleVisibleChange}>
             {(inView) => (
               <>
-                <FlowCard scope={scope} market={activeMarket} period={period} onScopeChange={(next) => change({ scope: next })} enabled={connected && inView} />
+                <FlowCard
+                  scope={scope}
+                  period={period}
+                  unit={unit}
+                  onPeriodChange={(next) => change({ period: next })}
+                  onUnitChange={(next) => change({ unit: next })}
+                  enabled={connected && inView}
+                />
+                <TurnoverCard scope={scope} period={period} unit={unit} enabled={connected && inView} />
                 <SessionDnaCard scope={scope} enabled={connected && inView} />
                 <BrokerBookCard scope={scope} enabled={connected && inView} />
               </>
@@ -308,7 +294,6 @@ export function MarketPage() {
                 <BreadthXrayCard scope={scope} enabled={connected && inView} />
                 <MaThrustCard scope={scope} enabled={connected && inView} />
                 <PointAttributionCard scope={scope} enabled={connected && inView} />
-                <TurnoverCard scope={scope} market={activeMarket} period={period} enabled={connected && inView} />
               </>
             )}
           </MarketSection>
@@ -318,7 +303,6 @@ export function MarketPage() {
               <>
                 <SectorCard
                   scope={scope}
-                  market={activeMarket}
                   selectedSector={sector}
                   onSelectSector={(code) => change({ sector: code })}
                   onJumpRrg={handleJumpRrg}
@@ -340,7 +324,6 @@ export function MarketPage() {
               <>
                 <StockTabs
                   scope={scope}
-                  market={activeMarket}
                   tab={tab}
                   onTabChange={(next) => change({ tab: next })}
                   enabled={connected && inView}

@@ -3,7 +3,7 @@ import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverview
 import * as marketSession from "../../lib/marketSession";
 import { attributionBarPercent, bucketTone, formatPercent, formatSnapshotDayLabel, formatViTime, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf, viKindLabel } from "./derivedFormat";
 import { formatClosedFreshness, resolveFreshness, resolveMarketFreshness } from "./MarketPage";
-import { activeMarketOf, scopeOf } from "./marketUrlState";
+import { scopeOf } from "./marketUrlState";
 
 describe("derivedFormat", () => {
   it("범위 이름과 URL 해석을 처리한다", () => {
@@ -13,8 +13,6 @@ describe("derivedFormat", () => {
     expect(scopeOf("kosdaq", "kospi")).toBe("kosdaq");
     expect(scopeOf(null, "kosdaq")).toBe("kosdaq");
     expect(scopeOf(null, null)).toBe("all");
-    expect(activeMarketOf("all")).toBe("kospi");
-    expect(activeMarketOf("kosdaq")).toBe("kosdaq");
   });
 
   it("히스토그램 구간 라벨의 방향을 가른다", () => {

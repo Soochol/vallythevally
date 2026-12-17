@@ -21,8 +21,6 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/features/news/NewsWindow.tsx": "direct_news_kiwoom_only",
 };
 
-const FIXED_BY_FUTURES_LEDGER_READ = "/src/features/market-page/FlowCard.tsx";
-
 const NAMES_THE_CHOSEN_BROKER: Readonly<Record<string, string>> = {
   "/src/vault-client/keyFlow.ts": "key_wizard",
   "/src/features/key-wizard/BrokerPickerCard.tsx": "broker_picker",
@@ -49,7 +47,7 @@ const filesMatching = (pattern: RegExp): string[] =>
 
 describe("키 설정 화면 밖의 증권사 이름", () => {
   test("문자열에 증권사 이름을 적은 파일은 허용 목록뿐이다", () => {
-    expect(filesMatching(BROKER_NAME_LITERAL).filter((path) => path !== FIXED_BY_FUTURES_LEDGER_READ)).toEqual(Object.keys(NAMED_ON_PURPOSE).sort());
+    expect(filesMatching(BROKER_NAME_LITERAL)).toEqual(Object.keys(NAMED_ON_PURPOSE).sort());
   });
 
   test("증권사 이름표를 꺼내 쓰는 파일은 허용 목록뿐이다", () => {

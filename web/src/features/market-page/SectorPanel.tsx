@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
@@ -6,19 +7,11 @@ import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSec
 import type { MarketOverviewSectorFlow } from "../../api/generated/MarketOverviewSectorFlow";
 import { useMarketPro } from "../../session/marketOverview";
 import type { BadgeTone } from "../ui/Badge";
-import { Segmented, type SegmentedOption } from "../ui/Segmented";
-import { CardError, EmptyNote, FeedUnavailable } from "./CardPart";
-import { ThemeRotationPanel } from "./ThemeRotationPanel";
+import { CardError, EmptyNote } from "./CardPart";
+import { MARKET_LABEL } from "./derivedFormat";
 import { formatCount, formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
 import { formatRrgIndex, rrgQuadrantLabel } from "./proFormat";
 import { rankSectors } from "./sectorPanelModel";
-
-export type SectorPanelMode = "sectors" | "themes";
-
-const PANEL_MODES: readonly SegmentedOption<SectorPanelMode>[] = [
-  { value: "sectors", label: "업종 수급" },
-  { value: "themes", label: "장중 테마" },
-];
 
 const FLOW_SUBJECTS = [
   ["개인", "individualEok"],
@@ -100,11 +93,7 @@ function SectorFlowBars({
 
 export function SectorPanel({
   scope,
-  mode,
-  onModeChange,
-  sectorsOn,
-  themesOn,
-  themeCount = null,
+  market,
   sectors,
   flowsPart,
   phase,
@@ -115,11 +104,7 @@ export function SectorPanel({
   enabled,
 }: {
   scope: MarketOverviewScope;
-  mode: SectorPanelMode;
-  onModeChange: (next: SectorPanelMode) => void;
-  sectorsOn: boolean;
-  themesOn: boolean;
-  themeCount?: number | null;
+  market: Market;
   sectors: readonly MarketOverviewSector[] | null;
   flowsPart: MarketOverviewPart<MarketOverviewSectorFlow[]> | null;
   phase?: MarketOverviewPhase;
@@ -129,7 +114,7 @@ export function SectorPanel({
   onRetry: () => void;
   enabled: boolean;
 }) {
-  const proQuery = useMarketPro(scope, { enabled: enabled && mode === "sectors" && selected !== null });
+  const proQuery = useMarketPro(scope, { enabled: enabled && selected !== null });
   const rrgSectors = proQuery.data?.rrg.status === "ok" ? proQuery.data.rrg.value.sectors : null;
   const rrgMatch = selected !== null && rrgSectors !== null
     ? rrgSectors.find((series) => series.code === selected.code) ?? null
@@ -145,34 +130,15 @@ export function SectorPanel({
     [sectors],
   );
 
-  const metaText =
-    mode === "sectors"
-      ? sectors !== null && sectors.length > 0
-        ? `업종 ${formatCount(sectors.length)}개 · 등락률순`
-        : null
-      : themesOn && themeCount !== null && themeCount > 0
-        ? `테마 ${formatCount(themeCount)}개 · 등락률순`
-        : null;
-
   return (
-    <aside className="mk-sector-panel" data-testid="sector-panel" aria-label="업종 상세 패널">
-      <div className="mk-sector-panel-head">
-        <Segmented
-          label="업종 보기"
-          mode="pressed"
-          size="sm"
-          value={mode}
-          options={PANEL_MODES}
-          onChange={onModeChange}
-        />
-        {metaText !== null && <span className="mk-panel-meta mk-num">{metaText}</span>}
-      </div>
+    <aside className="mk-sector-panel" data-testid="sector-panel" aria-label={`${MARKET_LABEL[market]} 업종 상세 패널`}>
+      {sectors !== null && sectors.length > 0 && (
+        <div className="mk-sector-panel-head">
+          <span className="mk-panel-meta mk-num">업종 {formatCount(sectors.length)}개 · 등락률순</span>
+        </div>
+      )}
 
-      {mode === "themes" ? (
-        themesOn ? <ThemeRotationPanel enabled={enabled && mode === "themes"} /> : <FeedUnavailable />
-      ) : !sectorsOn ? (
-        <FeedUnavailable />
-      ) : sectors === null ? (
+      {sectors === null ? (
         <p className="mk-hint">업종 칸을 누르면 주체별 수급이 고정됩니다.</p>
       ) : ranked.items.length === 0 ? (
         <p className="mk-hint">표시할 업종이 없습니다.</p>
