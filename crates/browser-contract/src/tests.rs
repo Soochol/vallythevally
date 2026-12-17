@@ -149,7 +149,11 @@ fn user_data_json_shape() {
 #[test]
 fn websocket_message_json_shape() {
     let sub: ClientMessage = serde_json::from_value(json!({"type": "subscribe", "sub": "c0", "symbol": "005930", "venue": "krx", "period": "1m"})).unwrap();
-    assert_eq!(sub, ClientMessage::Subscribe { sub: "c0".into(), symbol: SymbolCode("005930".into()), venue: Some(Venue::Krx), period: Period::M1 });
+    assert_eq!(sub, ClientMessage::Subscribe { sub: "c0".into(), symbol: SymbolCode("005930".into()), venue: Some(Venue::Krx), period: Period::M1, regular_hours: false });
+    assert_eq!(serde_json::to_value(&sub).unwrap(), json!({"type": "subscribe", "sub": "c0", "symbol": "005930", "venue": "krx", "period": "1m"}));
+    let reg_sub: ClientMessage = serde_json::from_value(json!({"type": "subscribe", "sub": "c1", "symbol": "005930", "venue": "combined", "period": "D", "regularHours": true})).unwrap();
+    assert_eq!(reg_sub, ClientMessage::Subscribe { sub: "c1".into(), symbol: SymbolCode("005930".into()), venue: Some(Venue::Combined), period: Period::Day, regular_hours: true });
+    assert_eq!(serde_json::to_value(&reg_sub).unwrap(), json!({"type": "subscribe", "sub": "c1", "symbol": "005930", "venue": "combined", "period": "D", "regularHours": true}));
     let feed: ClientMessage = serde_json::from_value(json!({"type": "subscribe_feed", "sub": "f0", "symbol": "005930", "kind": "trades", "venue": "krx"})).unwrap();
     assert_eq!(feed, ClientMessage::SubscribeFeed { sub: "f0".into(), symbol: SymbolCode("005930".into()), kind: FeedKind::Trades, venue: Some(Venue::Krx) });
     let unsub: ClientMessage = serde_json::from_value(json!({"type": "unsubscribe", "sub": "c0"})).unwrap();

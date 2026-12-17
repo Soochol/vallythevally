@@ -14,7 +14,15 @@ use crate::system::{DaemonJudgment, KiwoomLinkStatus, MarketSourceStatus};
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 #[ts(export)]
 pub enum ClientMessage {
-    Subscribe { sub: String, symbol: SymbolCode, venue: Option<Venue>, period: Period },
+    Subscribe {
+        sub: String,
+        symbol: SymbolCode,
+        venue: Option<Venue>,
+        period: Period,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        regular_hours: bool,
+    },
     SubscribeFeed { sub: String, symbol: SymbolCode, kind: FeedKind, venue: Option<Venue> },
     Unsubscribe { sub: String },
     /// 지금 보이는 관심종목 목록 전체, 위에서부터. 받을 때마다 통째로 바꾼다. 빈 배열은 목록을 닫았다는 뜻이다.

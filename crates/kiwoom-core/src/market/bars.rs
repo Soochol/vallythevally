@@ -1,4 +1,4 @@
-use domain::{Bucket, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
+use domain::{BarSession, Bucket, Feed, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
 use serde::{Deserialize, Serialize};
 
 use crate::api_id::ApiId;
@@ -51,24 +51,10 @@ stock_chart!(DailyChart, Ka10081, DailyChartResponse);
 stock_chart!(WeeklyChart, Ka10082, WeeklyChartResponse);
 stock_chart!(MonthlyChart, Ka10083, MonthlyChartResponse);
 stock_chart!(YearlyChart, Ka10094, YearlyChartResponse);
-
-#[derive(Serialize)]
-pub struct RegularDailyChart {
-    stk_cd: String,
-    base_dt: String,
-    upd_stkpc_tp: &'static str,
-}
-
-impl RegularDailyChart {
-    pub fn new(code: StockCode, base_dt: KstDate) -> Self {
-        RegularDailyChart { stk_cd: kiwoom_stock_code(code, Venue::Krx), base_dt: base_dt.yyyymmdd(), upd_stkpc_tp: ADJUSTED_PRICE }
-    }
-}
-
-impl MarketRequest for RegularDailyChart {
-    const API_ID: ApiId = ApiId::Ka11081;
-    type Response = RegularDailyChartResponse;
-}
+stock_chart!(RegularDailyChart, Ka11081, RegularDailyChartResponse);
+stock_chart!(RegularWeeklyChart, Ka11082, RegularWeeklyChartResponse);
+stock_chart!(RegularMonthlyChart, Ka11083, RegularMonthlyChartResponse);
+stock_chart!(RegularYearlyChart, Ka11094, RegularYearlyChartResponse);
 index_chart!(IndexDailyChart, Ka20006, IndexDailyChartResponse);
 index_chart!(IndexWeeklyChart, Ka20007, IndexWeeklyChartResponse);
 index_chart!(IndexMonthlyChart, Ka20008, IndexMonthlyChartResponse);
@@ -96,6 +82,34 @@ impl MinuteChart {
 impl MarketRequest for MinuteChart {
     const API_ID: ApiId = ApiId::Ka10080;
     type Response = MinuteChartResponse;
+}
+
+#[derive(Serialize)]
+pub struct RegularMinuteChart {
+    stk_cd: String,
+    tic_scope: String,
+    upd_stkpc_tp: &'static str,
+    base_dt: String,
+}
+
+impl RegularMinuteChart {
+    pub fn new(code: StockCode, venue: Venue, period: Period, today: KstDate) -> Option<Self> {
+        Some(RegularMinuteChart {
+            stk_cd: kiwoom_stock_code(code, venue),
+            tic_scope: tic_scope(period)?,
+            upd_stkpc_tp: ADJUSTED_PRICE,
+            base_dt: today.yyyymmdd(),
+        })
+    }
+}
+
+impl MarketRequest for RegularMinuteChart {
+    const API_ID: ApiId = ApiId::Ka11080;
+    type Response = RegularMinuteChartResponse;
+}
+
+pub fn uses_regular_chart_tr(feed: Feed, session: BarSession) -> bool {
+    BarSession::for_feed(feed, session.is_regular()).is_regular()
 }
 
 #[derive(Serialize)]
@@ -251,23 +265,33 @@ pub fn index_price(s: &str) -> Result<Price, WireError> {
     Price::from_centi(unsigned(s)?).ok_or_else(|| WireError(format!("가격이 0입니다: {s:?}")))
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct RegularDailyRow {
-    pub dt: String,
-    pub cur_prc: String,
-}
-
 fn null_as_empty<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Vec<T>, D::Error> {
     Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct RegularDailyChartResponse {
-    #[serde(deserialize_with = "null_as_empty")]
-    pub result_list: Vec<RegularDailyRow>,
+macro_rules! regular_chart_body {
+    ($name:ident, $time:ident) => {
+        #[derive(Debug, Default, Deserialize)]
+        #[serde(default)]
+        pub struct $name {
+            #[serde(deserialize_with = "null_as_empty")]
+            pub result_list: Vec<ChartRow>,
+        }
+        impl ChartBody for $name {
+            const SCALE: PriceScale = PriceScale::StockWon;
+            const TIME: RowTime = RowTime::$time;
+            fn into_rows(self) -> Vec<ChartRow> {
+                self.result_list
+            }
+        }
+    };
 }
+
+regular_chart_body!(RegularMinuteChartResponse, DateTime);
+regular_chart_body!(RegularDailyChartResponse, Date);
+regular_chart_body!(RegularWeeklyChartResponse, Date);
+regular_chart_body!(RegularMonthlyChartResponse, Date);
+regular_chart_body!(RegularYearlyChartResponse, Date);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegularCloseRow {

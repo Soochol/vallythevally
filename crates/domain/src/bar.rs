@@ -2,7 +2,8 @@ use std::fmt;
 
 use crate::period::{Bucket, Period};
 use crate::price::{Price, Volume};
-use crate::symbol::Feed;
+use crate::symbol::{Feed, Venue};
+use crate::time::{KstTime, TimeOfDay};
 use crate::trade::Trade;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,11 +104,73 @@ impl ConfirmedBar {
     }
 }
 
+pub const REGULAR_OPEN: TimeOfDay = match TimeOfDay::hms(9, 0, 0) {
+    Some(t) => t,
+    None => unreachable!(),
+};
+
+pub const REGULAR_TRADE_END: TimeOfDay = match TimeOfDay::hms(15, 31, 0) {
+    Some(t) => t,
+    None => unreachable!(),
+};
+
+pub const REGULAR_OPEN_MINUTE: u16 = 9 * 60;
+pub const REGULAR_CLOSE_MINUTE: u16 = 15 * 60 + 30;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BarSession {
+    #[default]
+    All,
+    Regular,
+}
+
+impl BarSession {
+    pub fn for_feed(feed: Feed, regular: bool) -> Self {
+        if regular && matches!(feed, Feed::Stock(_, Venue::Combined | Venue::Krx)) {
+            BarSession::Regular
+        } else {
+            BarSession::All
+        }
+    }
+
+    pub fn is_regular(self) -> bool {
+        matches!(self, BarSession::Regular)
+    }
+
+    pub fn accepts_trade(self, at: KstTime) -> bool {
+        match self {
+            BarSession::All => true,
+            BarSession::Regular => {
+                let tod = at.kst_time_of_day();
+                tod >= REGULAR_OPEN && tod < REGULAR_TRADE_END
+            }
+        }
+    }
+
+    pub fn accepts_minute(self, minute: u16) -> bool {
+        match self {
+            BarSession::All => true,
+            BarSession::Regular => (REGULAR_OPEN_MINUTE..=REGULAR_CLOSE_MINUTE).contains(&minute),
+        }
+    }
+}
+
 /// 캐시 키: (종목, 거래소, 봉 주기). 지수에는 거래소가 없다(ADR 0007).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SeriesKey {
     pub feed: Feed,
     pub period: Period,
+    pub session: BarSession,
+}
+
+impl SeriesKey {
+    pub fn new(feed: Feed, period: Period, session: BarSession) -> Self {
+        SeriesKey { feed, period, session: BarSession::for_feed(feed, session.is_regular()) }
+    }
+
+    pub fn all(feed: Feed, period: Period) -> Self {
+        SeriesKey { feed, period, session: BarSession::All }
+    }
 }
 
 #[cfg(test)]
@@ -125,5 +188,51 @@ mod tests {
         assert!(Ohlcv::try_new(p(130), p(120), p(90), p(110), Volume(5)).is_err());
         assert!(Ohlcv::try_new(p(100), p(120), p(105), p(110), Volume(5)).is_err());
         assert!(Ohlcv::try_new(p(100), p(120), p(90), p(80), Volume(5)).is_err());
+    }
+
+    #[test]
+    fn bar_session_normalizes_by_feed_and_checks_boundaries() {
+        use crate::symbol::{IndexCode, StockCode};
+        use crate::time::KstDate;
+
+        let code = StockCode::parse("005930").unwrap();
+        let combined = Feed::Stock(code, Venue::Combined);
+        let krx = Feed::Stock(code, Venue::Krx);
+        let nxt = Feed::Stock(code, Venue::Nxt);
+        let index = Feed::Index(IndexCode::KOSPI);
+
+        assert_eq!(BarSession::for_feed(combined, true), BarSession::Regular);
+        assert_eq!(BarSession::for_feed(krx, true), BarSession::Regular);
+        assert_eq!(BarSession::for_feed(nxt, true), BarSession::All);
+        assert_eq!(BarSession::for_feed(index, true), BarSession::All);
+        for feed in [combined, krx, nxt, index] {
+            assert_eq!(BarSession::for_feed(feed, false), BarSession::All);
+        }
+        assert_eq!(SeriesKey::new(nxt, Period::M1, BarSession::Regular).session, BarSession::All);
+        assert_eq!(SeriesKey::new(combined, Period::M1, BarSession::Regular).session, BarSession::Regular);
+
+        let day = KstDate::new(2026, 12, 17).unwrap();
+        let at = |h, m, s| KstTime::from_kst_civil(day, TimeOfDay::hms(h, m, s).unwrap());
+        for (h, m, s, expected) in [
+            (8, 30, 0, false),
+            (8, 59, 59, false),
+            (9, 0, 0, true),
+            (15, 30, 0, true),
+            (15, 30, 59, true),
+            (15, 31, 0, false),
+            (15, 35, 0, false),
+            (18, 0, 0, false),
+        ] {
+            assert_eq!(BarSession::Regular.accepts_trade(at(h, m, s)), expected, "{h:02}:{m:02}:{s:02}");
+            assert!(BarSession::All.accepts_trade(at(h, m, s)));
+        }
+
+        assert!(!BarSession::Regular.accepts_minute(539));
+        assert!(BarSession::Regular.accepts_minute(540));
+        assert!(BarSession::Regular.accepts_minute(930));
+        assert!(!BarSession::Regular.accepts_minute(931));
+        for minute in [539, 540, 930, 931] {
+            assert!(BarSession::All.accepts_minute(minute));
+        }
     }
 }

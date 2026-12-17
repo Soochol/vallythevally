@@ -21,8 +21,8 @@ fn each_tr_sends_five_in_its_last_second_and_waits_for_the_oldest_to_leave() {
 }
 
 #[test]
-fn all_nineteen_kiwoom_three_per_second_trs_start_at_three() {
-    assert_eq!(KIWOOM_THREE_PER_SECOND_TRS.len(), 19);
+fn all_kiwoom_three_per_second_trs_start_at_three() {
+    assert_eq!(KIWOOM_THREE_PER_SECOND_TRS.len(), 23);
     for tr in KIWOOM_THREE_PER_SECOND_TRS {
         let mut windows = RateWindows::kiwoom_real();
         fill(&mut windows, tr, Priority::Screen, T0, KIWOOM_THREE_PER_SECOND_LIMIT);

@@ -1,4 +1,4 @@
-use crate::bar::{BarSource, ConfirmedBar, Ohlcv};
+use crate::bar::{BarSession, BarSource, ConfirmedBar, Ohlcv};
 use crate::period::{Bucket, Period};
 use crate::time::KstTime;
 use crate::trade::Trade;
@@ -52,6 +52,7 @@ impl CurrentBar {
 pub enum IgnoreReason {
     /// 확정이 끝난 구간이거나 현재 봉보다 앞 구간의 체결.
     Late,
+    OutsideSession,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +68,7 @@ pub enum Applied {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Aggregator {
     period: Period,
+    session: BarSession,
     current: Option<CurrentBar>,
     closed_through: Option<Bucket>,
     dropped_through: Option<Bucket>,
@@ -76,7 +78,12 @@ impl Aggregator {
     /// newest_confirmed: 키움 조회로 아는 가장 새 확정 봉 구간. 그 구간까지의 체결은 늦은 체결이다.
     pub fn new(period: Period, seed: Option<CurrentBar>, newest_confirmed: Option<Bucket>) -> Self {
         let current = seed.filter(|c| newest_confirmed.is_none_or(|closed| c.bucket > closed));
-        Aggregator { period, current, closed_through: newest_confirmed, dropped_through: None }
+        Aggregator { period, session: BarSession::All, current, closed_through: newest_confirmed, dropped_through: None }
+    }
+
+    pub fn with_session(mut self, session: BarSession) -> Self {
+        self.session = session;
+        self
     }
 
     pub fn confirm_through(&mut self, bucket: Bucket) -> bool {
@@ -101,6 +108,9 @@ impl Aggregator {
     }
 
     pub fn apply(&mut self, trade: &Trade) -> Applied {
+        if !self.session.accepts_trade(trade.at) {
+            return Applied::Ignored(IgnoreReason::OutsideSession);
+        }
         let bucket = self.period.trade_bucket(trade.at);
         if self.closed_through.is_some_and(|closed| bucket <= closed) {
             return Applied::Ignored(IgnoreReason::Late);
@@ -469,5 +479,25 @@ mod tests {
         assert_eq!(agg.close_if_due(at(9, 8, 0)), None);
         assert_eq!(agg.apply(&tr(at(9, 5, 20), 120, 3)), Applied::Updated);
         assert_eq!(agg.current().map(|c| (c.bucket(), *c.ohlcv(), c.is_complete())), Some((bucket(5), ohlcv(120, 120, 120, 120, 3), true)));
+    }
+
+    #[test]
+    fn regular_session_aggregator_ignores_outside_trades_across_periods() {
+        for period in [Period::M1, Period::M60, Period::Day] {
+            let mut agg = fresh(period).with_session(BarSession::Regular);
+            assert_eq!(agg.apply(&tr(at(8, 30, 0), 90, 5)), Applied::Ignored(IgnoreReason::OutsideSession));
+            assert_eq!(agg.apply(&tr(at(8, 59, 59), 95, 5)), Applied::Ignored(IgnoreReason::OutsideSession));
+            assert_eq!(agg.current(), None);
+
+            assert_eq!(agg.apply(&tr(at(15, 30, 0), 100, 2)), Applied::Updated);
+            assert_eq!(agg.apply(&tr(at(15, 30, 59), 110, 3)), Applied::Updated);
+            let expected = (period.bucket(at(15, 30, 0)), ohlcv(100, 110, 100, 110, 5));
+            assert_eq!(agg.current().map(|c| (c.bucket(), *c.ohlcv())), Some(expected), "{period:?}");
+
+            assert_eq!(agg.apply(&tr(at(15, 31, 0), 200, 9)), Applied::Ignored(IgnoreReason::OutsideSession));
+            assert_eq!(agg.apply(&tr(at(15, 35, 0), 50, 9)), Applied::Ignored(IgnoreReason::OutsideSession));
+            assert_eq!(agg.apply(&tr(at(18, 0, 0), 300, 9)), Applied::Ignored(IgnoreReason::OutsideSession));
+            assert_eq!(agg.current().map(|c| (c.bucket(), *c.ohlcv())), Some(expected), "{period:?}");
+        }
     }
 }
