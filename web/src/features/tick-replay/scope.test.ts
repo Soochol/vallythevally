@@ -11,6 +11,8 @@ import {
   planPhoneReplayLifetime,
   planReplayLifetime,
   preservesTickReplay,
+  replayBlockedGroupSymbol,
+  replayBlockedReason,
   resolveOrderLockKey,
   resolveReplayKey,
   scopeKeyOfChart,
@@ -139,10 +141,10 @@ describe("resolveReplayKey", () => {
 describe("resolveOrderLockKey", () => {
   const layout = makeLayout();
 
-  test("색 있는 창은 종목과 상관없이 그 색 키가 켜져 있으면 잠근다", () => {
+  test("색 있는 창은 그 색 키가 켜져 있고 같은 종목이거나 종목이 미정일 때만 잠근다", () => {
     const replays = mapOf(replay("link:a", CELL_A, SAMSUNG, 1));
     expect(resolveOrderLockKey(layout, replays, BOOK_A, SAMSUNG)).toBe("link:a");
-    expect(resolveOrderLockKey(layout, replays, BOOK_A, HYNIX)).toBe("link:a");
+    expect(resolveOrderLockKey(layout, replays, BOOK_A, HYNIX)).toBeNull();
     expect(resolveOrderLockKey(layout, replays, BOOK_A, undefined)).toBe("link:a");
     expect(resolveOrderLockKey(layout, replays, BOOK_B, SAMSUNG)).toBeNull();
   });
@@ -166,11 +168,18 @@ describe("resolveOrderLockKey", () => {
 });
 
 describe("planReplayLifetime", () => {
-  const candidate = (id: WindowId, link: "a" | "b" | null, period: ReplayChartCandidate["period"], symbol: SymbolCode = SAMSUNG): ReplayChartCandidate => ({
+  const candidate = (
+    id: WindowId,
+    link: "a" | "b" | null,
+    period: ReplayChartCandidate["period"],
+    symbol: SymbolCode = SAMSUNG,
+    locked = false,
+  ): ReplayChartCandidate => ({
     id,
     link,
     period,
     symbol,
+    locked,
   });
 
   test("막대 차트가 그대로 분봉 종목 차트면 유지한다", () => {
@@ -205,13 +214,42 @@ describe("planReplayLifetime", () => {
     const charts = [candidate(CELL_A, "a", "1m", HYNIX)];
     expect(planReplayLifetime(replay("link:a", CELL_A, SAMSUNG, 1), charts, { a: HYNIX })).toEqual({ kind: "changeSymbol", symbol: HYNIX });
     expect(planReplayLifetime(replay("link:a", CELL_A, SAMSUNG, 1, true), charts, { a: HYNIX })).toEqual({ kind: "close" });
+    expect(planReplayLifetime(replay("link:a", CELL_A, SAMSUNG, 1), [candidate(CELL_A, "a", "1m")], { a: HYNIX })).toEqual({ kind: "changeSymbol", symbol: HYNIX });
     expect(planReplayLifetime(replay("link:a", CELL_A, SAMSUNG, 1, true), [candidate(CELL_A, "a", "1m")], { a: HYNIX })).toEqual({ kind: "close" });
+  });
+
+  test("고정된 막대 차트가 그룹 종목과 다르면 같은 그룹의 다른 적격 분봉 차트로 옮기거나 닫는다", () => {
+    const explore = replay("link:a", CELL_A, SAMSUNG, 1);
+    const tick = replay("link:a", CELL_A, SAMSUNG, 1, true);
+    const withEligible = [candidate(CELL_A, "a", "1m", HYNIX, true), candidate(CELL_A5, "a", "5m", SAMSUNG)];
+    expect(planReplayLifetime(explore, withEligible, { a: SAMSUNG })).toEqual({ kind: "moveBar", cellId: CELL_A5 });
+    expect(planReplayLifetime(tick, withEligible, { a: SAMSUNG })).toEqual({ kind: "moveBar", cellId: CELL_A5 });
+    expect(planReplayLifetime(explore, [candidate(CELL_A, "a", "1m", HYNIX, true)], { a: SAMSUNG })).toEqual({ kind: "close" });
+    expect(planReplayLifetime(explore, [candidate(CELL_A, "a", "1m", SAMSUNG, true)], { a: HYNIX })).toEqual({ kind: "close" });
+    expect(
+      planReplayLifetime(explore, [candidate(CELL_A, "a", "1m", SAMSUNG, true), candidate(CELL_A5, "a", "5m", SAMSUNG, true)], { a: HYNIX }),
+    ).toEqual({ kind: "close" });
+    expect(planReplayLifetime(explore, [candidate(CELL_A, "a", "1m", SAMSUNG, true)], { a: SAMSUNG })).toEqual({ kind: "keep" });
+  });
+});
+
+describe("replayBlockedGroupSymbol", () => {
+  const layout = makeLayout();
+
+  test("연동 차트가 다른 종목으로 고정돼 있으면 그룹 종목 코드를 돌려준다", () => {
+    expect(replayBlockedGroupSymbol(layout, CELL_A, { a: HYNIX }, [CELL_A])).toBe(HYNIX);
+    expect(replayBlockedGroupSymbol(layout, CELL_A, { a: SAMSUNG }, [CELL_A])).toBeNull();
+    expect(replayBlockedGroupSymbol(layout, CELL_A, { a: HYNIX }, [])).toBeNull();
+    expect(replayBlockedGroupSymbol(layout, CELL_FREE_1, { a: HYNIX }, [CELL_FREE_1])).toBeNull();
+    expect(replayBlockedGroupSymbol(layout, BOOK_A, { a: HYNIX }, [BOOK_A])).toBeNull();
+    expect(replayBlockedGroupSymbol(layout, windowId("ghost"), { a: HYNIX }, [CELL_A])).toBeNull();
+    expect(replayBlockedReason("SK하이닉스")).toBe("연동 종목(SK하이닉스)과 달라 복기할 수 없습니다. 종목 고정을 풀거나 연동을 끄세요.");
   });
 });
 
 describe("planPhoneReplayLifetime", () => {
   test("휴대폰 차트가 없어지면 닫고 종목이 바뀌면 탐색은 종목만 바꾼다", () => {
-    const chart: ReplayChartCandidate = { id: CELL_A, link: null, period: "1m", symbol: SAMSUNG };
+    const chart: ReplayChartCandidate = { id: CELL_A, link: null, period: "1m", symbol: SAMSUNG, locked: false };
     expect(planPhoneReplayLifetime(replay("phone", CELL_A, SAMSUNG, 1), chart)).toEqual({ kind: "keep" });
     expect(planPhoneReplayLifetime(replay("phone", CELL_A, SAMSUNG, 1), null)).toEqual({ kind: "close" });
     expect(planPhoneReplayLifetime(replay("phone", CELL_A, SAMSUNG, 1), { ...chart, symbol: HYNIX })).toEqual({ kind: "changeSymbol", symbol: HYNIX });

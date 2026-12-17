@@ -17,7 +17,7 @@ const controllers = vi.hoisted(() => new Map<string, MockController>());
 const toast = vi.hoisted(() => vi.fn());
 
 vi.mock("../grid/controllers", () => ({ controllerFor: (id: string) => controllers.get(id) }));
-vi.mock("../../stores/layout", () => ({ chartWindows: () => charts.list, useLayoutStore: { getState: () => ({ layout: {} }) } }));
+vi.mock("../../stores/layout", () => ({ chartWindows: () => charts.list, isWindowLocked: () => false, useLayoutStore: { getState: () => ({ layout: {}, lockedWindows: [] }) } }));
 vi.mock("../../stores/selection", () => ({ useSelectionStore: { getState: () => ({ showToast: toast }) } }));
 
 const CELL = windowId("cell-0");
