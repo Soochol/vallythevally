@@ -558,6 +558,18 @@ export type WatchlistNameValidation =
   | { readonly ok: true; readonly name: string }
   | { readonly ok: false; readonly reason: "empty" | "too_long" | "duplicate" };
 
+export type WatchlistNameError = "empty" | "too_long" | "duplicate" | "limit" | "missing";
+
+export function watchlistNameError(reason: WatchlistNameError): string {
+  switch (reason) {
+    case "empty": return "목록 이름을 입력하세요";
+    case "too_long": return `목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`;
+    case "duplicate": return "같은 이름의 목록이 이미 있습니다";
+    case "limit": return `목록은 ${MAX_WATCHLISTS}개까지입니다`;
+    case "missing": return "목록을 찾을 수 없습니다";
+  }
+}
+
 export function validateWatchlistName(lists: readonly Watchlist[], raw: string, excludeId?: string): WatchlistNameValidation {
   const name = raw.trim();
   const length = [...name].length;
@@ -565,6 +577,16 @@ export function validateWatchlistName(lists: readonly Watchlist[], raw: string, 
   if (length > MAX_WATCHLIST_NAME) return { ok: false, reason: "too_long" };
   if (lists.some((list) => list.id !== excludeId && list.name === name)) return { ok: false, reason: "duplicate" };
   return { ok: true, name };
+}
+
+export function newWatchlistOffer(
+  lists: readonly Watchlist[],
+  raw: string,
+): { readonly ok: true; readonly name: string } | { readonly ok: false; readonly problem: string } | null {
+  const validation = validateWatchlistName(lists, raw);
+  if (!validation.ok && validation.reason !== "too_long") return null;
+  if (lists.length >= MAX_WATCHLISTS) return { ok: false, problem: watchlistNameError("limit") };
+  return validation.ok ? validation : { ok: false, problem: watchlistNameError(validation.reason) };
 }
 
 export function createList(lists: readonly Watchlist[], id: string, name: string, firstGroupId: string): Watchlist[] | null {

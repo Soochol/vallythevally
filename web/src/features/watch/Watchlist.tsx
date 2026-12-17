@@ -57,7 +57,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const addTarget = cellLists.find((list): list is Watchlist => list !== null) ?? lists[0];
   const renderPicker = (cell: number, inWindowHead = false) => (
     <WatchListPicker
-      ref={(handle) => registerPicker(cell, handle)}
+      register={registerPicker}
       windowId={id}
       cellIndex={cell}
       lists={lists}

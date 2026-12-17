@@ -1,7 +1,6 @@
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { cellOfList } from "../../layout/windows/watchGrid";
-import { MAX_WATCHLISTS } from "../../lib/watchlist";
-import { watchlistNameError } from "./listActions";
+import { MAX_WATCHLISTS, watchlistNameError } from "../../lib/watchlist";
 
 interface EmptyCellProps {
   readonly lists: readonly Watchlist[];

@@ -1,14 +1,14 @@
-import { type Ref, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { cellOfList } from "../../layout/windows/watchGrid";
 import { listById } from "../../stores/watchlist";
-import { MAX_WATCHLIST_NAME, MAX_WATCHLISTS, validateWatchlistName } from "../../lib/watchlist";
+import { MAX_WATCHLIST_NAME, MAX_WATCHLISTS, validateWatchlistName, watchlistNameError } from "../../lib/watchlist";
 import { ChevronIcon, PenIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import { createWatchlistInCell, deleteWatchlist, renameWatchlist, watchlistNameError } from "./listActions";
+import { createWatchlistInCell, deleteWatchlist, renameWatchlist } from "./listActions";
 import { assignWatchCell } from "./watchGridActions";
 
 type NameTarget =
@@ -27,7 +27,7 @@ export interface WatchListPickerHandle {
 }
 
 interface WatchListPickerProps {
-  readonly ref?: Ref<WatchListPickerHandle>;
+  readonly register?: (cell: number, handle: WatchListPickerHandle | null) => void;
   readonly windowId: WindowId;
   readonly cellIndex: number;
   readonly lists: readonly Watchlist[];
@@ -35,18 +35,24 @@ interface WatchListPickerProps {
   readonly inWindowHead?: boolean;
 }
 
-export function WatchListPicker({ ref, windowId, cellIndex, lists, slots, inWindowHead = false }: WatchListPickerProps) {
+export function WatchListPicker({ register, windowId, cellIndex, lists, slots, inWindowHead = false }: WatchListPickerProps) {
   const [mode, setMode] = useState<PickerMode>(CLOSED);
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const atLimit = lists.length >= MAX_WATCHLISTS;
+  const atLimitRef = useRef(atLimit);
+  atLimitRef.current = atLimit;
 
-  useImperativeHandle(ref, () => ({
-    openCreate: () => {
-      if (!atLimit) setMode({ kind: "name", target: { kind: "create" }, value: "", error: null });
-    },
-  }), [atLimit]);
+  useLayoutEffect(() => {
+    if (register === undefined) return;
+    register(cellIndex, {
+      openCreate: () => {
+        if (!atLimitRef.current) setMode({ kind: "name", target: { kind: "create" }, value: "", error: null });
+      },
+    });
+    return () => register(cellIndex, null);
+  }, [register, cellIndex]);
 
   useEffect(() => {
     if (mode.kind !== "name") return;

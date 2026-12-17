@@ -119,13 +119,13 @@ export function moveMemoRow(list: Watchlist, folded: readonly string[], memoId: 
 }
 
 function moveFoldedMemo(list: Watchlist, memo: WatchGroup, step: -1 | 1): boolean {
-  const currentIds = groupIdsOf(list);
-  const index = currentIds.indexOf(memo.id);
-  const neighbor = list.groups.find((g) => g.id === currentIds[index + step]);
+  const index = list.groups.findIndex((g) => g.id === memo.id);
+  if (index < 0) return false;
+  const neighbor = list.groups[index + step];
   if (neighbor === undefined) return false;
   if (index + step === 0 && isBlankMemo(neighbor) && neighbor.symbols.length === 0) return false;
-  const ids = currentIds.with(index, neighbor.id).with(index + step, memo.id);
-  const undo = removalUndo(useWatchlistStore.getState().editWithUndo(list.id, (l) => moveGroupBefore(l, memo.id, ids[index + step + 1] ?? null)));
+  const before = step === -1 ? neighbor.id : (list.groups[index + 2]?.id ?? null);
+  const undo = removalUndo(useWatchlistStore.getState().editWithUndo(list.id, (l) => moveGroupBefore(l, memo.id, before)));
   if (undo === null) return false;
   toast("메모를 옮겼습니다", undo);
   return true;
