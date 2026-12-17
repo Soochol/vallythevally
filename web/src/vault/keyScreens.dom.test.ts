@@ -84,6 +84,34 @@ async function captureUnhandledRejections(run: () => Promise<void>): Promise<unk
   return rejected;
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+async function openGatedVault(records: Map<string, FakeAccountRecords>, store: VaultStore = fakeVaultStore(records)) {
+  const replies = spyOnVaultReplies();
+  const root = document.createElement("div");
+  let pending: { readonly gate: ReturnType<typeof deferred<VaultAccountId | null>>; readonly entered: ReturnType<typeof deferred<void>> } | null = null;
+  const vault = new Vault(vaultConfig(), store, root, false, async () => {
+    if (pending === null) return ACCOUNT_A;
+    const current = pending;
+    pending = null;
+    current.entered.resolve();
+    return current.gate.promise;
+  });
+  await vault.start();
+  await view(replies, { view: "keys", broker: "kiwoom" });
+  replies.clear();
+  const arm = () => {
+    const next = { gate: deferred<VaultAccountId | null>(), entered: deferred<void>() };
+    pending = next;
+    return { entered: next.entered.promise, release: (account: VaultAccountId | null = ACCOUNT_A) => next.gate.resolve(account) };
+  };
+  return { root, replies, arm };
+}
+
 let nextId = 100;
 async function view(replies: ReturnType<typeof spyOnVaultReplies>, command: Record<string, unknown>): Promise<number> {
   const id = nextId++;
@@ -274,6 +302,136 @@ describe("금고 화면 keys", () => {
     expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
     expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
     expect(replies.ofType("changed")).toHaveLength(0);
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("키 교체 제출 후 계정 조회 대기 중 add 화면으로 옮겨도 중복 추가되지 않고 새 화면을 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const { root, replies, arm } = await openGatedVault(records);
+    buttonNamed(root, "키 교체")?.click();
+    const accountGate = arm();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await accountGate.entered;
+    await view(replies, { view: "add" });
+    const labelInput = root.querySelector<HTMLInputElement>('input[name="label"]');
+    expect(labelInput).not.toBeNull();
+    labelInput!.value = "새 입력";
+
+    accountGate.release();
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+    await Promise.resolve();
+
+    const nextId = await idOf({ broker: "kiwoom", appKey: "EEEE-new-5555" });
+    expect(records.get(ACCOUNT_A)?.keys.map((key) => key.appKey)).toEqual(["EEEE-new-5555"]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([nextId]);
+    expect(root.dataset.view).toBe("add");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(labelInput?.value).toBe("새 입력");
+  });
+
+  it("키 교체 제출 후 저장소 조회 대기 중 다른 증권사 keys 화면으로 옮겨 폼을 열면 그 formIntent와 안내를 유지한다", async () => {
+    const kis = keyOf("KISK-other-9999", "한투", { broker: "kis", accountNo: "87654321-01" });
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST, kis], [firstId]);
+    const store = fakeVaultStore(records);
+    const forAccount = store.forAccount.bind(store);
+    let hold: ReturnType<typeof deferred<void>> | null = null;
+    const holdReached = deferred<void>();
+    vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+      const scoped = await forAccount(account);
+      const readKeys = scoped.keys.bind(scoped);
+      vi.spyOn(scoped, "keys").mockImplementation(async () => {
+        if (hold !== null) {
+          const current = hold;
+          hold = null;
+          holdReached.resolve();
+          await current.promise;
+        }
+        return readKeys();
+      });
+      return scoped;
+    });
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    replies.clear();
+
+    buttonNamed(root, "키 교체")?.click();
+    const keysGate = deferred<void>();
+    hold = keysGate;
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await holdReached.promise;
+
+    await view(replies, { view: "keys", broker: "kis" });
+    buttonNamed(root, "키 교체")?.click();
+    const labelInput = root.querySelector<HTMLInputElement>('input[name="label"]');
+    expect(labelInput).not.toBeNull();
+    labelInput!.value = "한투 새 키";
+
+    keysGate.resolve();
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+    await Promise.resolve();
+
+    const nextId = await idOf({ broker: "kiwoom", appKey: "EEEE-new-5555" });
+    expect(records.get(ACCOUNT_A)?.keys.map((key) => key.appKey)).toEqual([kis.appKey, "EEEE-new-5555"]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([nextId]);
+    expect(root.querySelector<HTMLFormElement>("form.vault-form")?.hidden).toBe(false);
+    expect(root.querySelector(".vault-broker-note")?.textContent).toContain("바꿉니다");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(labelInput?.value).toBe("한투 새 키");
+  });
+
+  it("키 교체 제출 후 다른 화면으로 옮겼다가 같은 증권사에서 폼을 다시 열면 새 formIntent를 지우지 않는다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm } = await openGatedVault(records);
+
+    buttonNamed(root, "키 교체")?.click();
+    const accountGate = arm();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await accountGate.entered;
+
+    await view(replies, { view: "add" });
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    buttonNamed(root, "키 교체")?.click();
+
+    accountGate.release();
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+    await Promise.resolve();
+
+    expect(records.get(ACCOUNT_A)?.keys.map((key) => key.appKey)).toEqual(["EEEE-new-5555"]);
+    expect(root.querySelector<HTMLFormElement>("form.vault-form")?.hidden).toBe(false);
+    expect(root.querySelector(".vault-broker-note")?.textContent).toContain("바꿉니다");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+  });
+
+  it("키 교체 제출 후 다른 화면으로 옮긴 뒤 저장이 실패해도 새 화면의 안내를 덮지 않는다", async () => {
+    const records = recordsOf([FIRST]);
+    const store = fakeVaultStore(records);
+    const forAccount = store.forAccount.bind(store);
+    const saveRejected = deferred<void>();
+    vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+      const scoped = await forAccount(account);
+      vi.spyOn(scoped, "saveKeys").mockImplementation(async () => {
+        saveRejected.resolve();
+        throw new DOMException("quota exceeded", "QuotaExceededError");
+      });
+      return scoped;
+    });
+    const { root, replies, arm } = await openGatedVault(records, store);
+
+    buttonNamed(root, "키 교체")?.click();
+    const accountGate = arm();
+    const unhandled = await captureUnhandledRejections(async () => {
+      submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+      await accountGate.entered;
+      await view(replies, { view: "add" });
+      accountGate.release();
+      await saveRejected.promise;
+    });
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
     expect(unhandled).toHaveLength(0);
   });
 });
