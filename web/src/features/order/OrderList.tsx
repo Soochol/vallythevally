@@ -38,31 +38,6 @@ interface Props {
   onClose: () => void;
 }
 
-let clearDblClickGuard: (() => void) | null = null;
-
-function suppressFollowingDblClick(): void {
-  clearDblClickGuard?.();
-  const block = (e: MouseEvent) => {
-    e.stopImmediatePropagation();
-    e.preventDefault();
-  };
-  const releaseOnFreshDown = (e: MouseEvent) => {
-    if (e.detail <= 1) clear();
-  };
-  const clear = () => {
-    window.removeEventListener("dblclick", block, true);
-    window.removeEventListener("mousedown", releaseOnFreshDown, true);
-    window.removeEventListener("blur", clear);
-    window.removeEventListener("pagehide", clear);
-    if (clearDblClickGuard === clear) clearDblClickGuard = null;
-  };
-  clearDblClickGuard = clear;
-  window.addEventListener("dblclick", block, true);
-  window.addEventListener("mousedown", releaseOnFreshDown, true);
-  window.addEventListener("blur", clear);
-  window.addEventListener("pagehide", clear);
-}
-
 export function OrderList({ label, head, items, footer, drag, root, point, placement, onClose }: Props) {
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("button") ?? null);
   const focusTarget = useRef<HTMLElement | null>(point ? (document.activeElement instanceof HTMLElement ? document.activeElement : null) : trigger.current);
@@ -87,8 +62,7 @@ export function OrderList({ label, head, items, footer, drag, root, point, place
 
   buttons.current = [];
   const register = (el: HTMLButtonElement | null) => { buttons.current.push(el); };
-  const pick = (select: () => void) => (e: React.MouseEvent) => {
-    if (e.detail > 0) suppressFollowingDblClick();
+  const pick = (select: () => void) => () => {
     select();
     onClose();
   };

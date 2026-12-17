@@ -374,3 +374,145 @@ describe("mountLayer maxHeight 안정성", () => {
     expect(inner.scrollTop).toBe(250);
   });
 });
+
+describe("mountLayer 후속 dblclick 억제", () => {
+  const cleanups: (() => void)[] = [];
+
+  afterEach(() => {
+    while (cleanups.length > 0) cleanups.pop()!();
+    window.dispatchEvent(new Event("blur"));
+    vi.restoreAllMocks();
+  });
+
+  function mountTestLayer(onClose: (reason: "escape" | "outside") => void = () => {}, dismiss = true) {
+    const env = installLayerTestEnv(1280, 460);
+    cleanups.push(() => env.restore());
+    const { panel } = setupPanel(() => 200);
+    const item = document.createElement("button");
+    panel.appendChild(item);
+    const underneath = document.createElement("button");
+    document.body.appendChild(underneath);
+    cleanups.push(() => panel.remove());
+    cleanups.push(() => underneath.remove());
+    const onDblClick = vi.fn();
+    underneath.addEventListener("dblclick", onDblClick);
+    const rawUnmount = mountLayer(panel, { dismiss, onClose });
+    let mounted = true;
+    const unmount = () => {
+      if (!mounted) return;
+      mounted = false;
+      rawUnmount();
+    };
+    cleanups.push(unmount);
+    return { item, underneath, onDblClick, unmount };
+  }
+
+  function mouse(type: "mousedown" | "click" | "dblclick", detail: number) {
+    return new MouseEvent(type, { bubbles: true, cancelable: true, detail });
+  }
+
+  it("내부 클릭 뒤 언마운트하면 아래 요소의 dblclick과 detail >= 2 연타를 막는다", () => {
+    const { item, underneath, onDblClick, unmount } = mountTestLayer();
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+    unmount();
+
+    underneath.dispatchEvent(mouse("mousedown", 2));
+    const second = mouse("dblclick", 2);
+    underneath.dispatchEvent(second);
+    underneath.dispatchEvent(mouse("mousedown", 3));
+    const third = mouse("dblclick", 3);
+    underneath.dispatchEvent(third);
+
+    expect(onDblClick).not.toHaveBeenCalled();
+    expect(second.defaultPrevented).toBe(true);
+    expect(third.defaultPrevented).toBe(true);
+  });
+
+  it("detail이 1인 새 mousedown이 들어오면 가드가 해제되어 dblclick이 전달된다", () => {
+    const { item, underneath, onDblClick, unmount } = mountTestLayer();
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+    unmount();
+
+    underneath.dispatchEvent(mouse("mousedown", 1));
+    underneath.dispatchEvent(mouse("dblclick", 2));
+
+    expect(onDblClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("내부 클릭 뒤 Escape로 닫히면 dblclick을 막지 않는다", () => {
+    let close = () => {};
+    const { item, underneath, onDblClick, unmount } = mountTestLayer(() => close());
+    close = unmount;
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    underneath.dispatchEvent(mouse("dblclick", 2));
+
+    expect(onDblClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("바깥 mousedown 뒤 언마운트하면 dblclick을 막지 않는다", () => {
+    const { item, underneath, onDblClick, unmount } = mountTestLayer();
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+    underneath.dispatchEvent(mouse("mousedown", 1));
+    unmount();
+
+    underneath.dispatchEvent(mouse("dblclick", 2));
+
+    expect(onDblClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("blur 이벤트가 가드를 해제한다", () => {
+    const { item, underneath, onDblClick, unmount } = mountTestLayer();
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+    unmount();
+
+    window.dispatchEvent(new Event("blur"));
+    underneath.dispatchEvent(mouse("dblclick", 2));
+
+    expect(onDblClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("내부 클릭 뒤 바깥 pointerdown으로 닫히면 dblclick을 막지 않는다", () => {
+    let close = () => {};
+    const { item, underneath, onDblClick, unmount } = mountTestLayer(() => close());
+    close = unmount;
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+
+    underneath.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true }));
+    underneath.dispatchEvent(mouse("dblclick", 2));
+
+    expect(onDblClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("dismiss가 false인 레이어는 내부 클릭 뒤 언마운트해도 dblclick을 막지 않는다", () => {
+    const { item, underneath, onDblClick, unmount } = mountTestLayer(() => {}, false);
+    item.dispatchEvent(mouse("mousedown", 1));
+    item.dispatchEvent(mouse("click", 1));
+    unmount();
+
+    underneath.dispatchEvent(mouse("dblclick", 2));
+
+    expect(onDblClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("겹친 레이어 B를 클릭한 뒤 A가 닫혀도 A 때문에 dblclick이 막히지 않는다", () => {
+    const first = mountTestLayer();
+    const second = mountTestLayer();
+    first.item.dispatchEvent(mouse("mousedown", 1));
+    first.item.dispatchEvent(mouse("click", 1));
+    second.item.dispatchEvent(mouse("mousedown", 1));
+    second.item.dispatchEvent(mouse("click", 1));
+    first.unmount();
+
+    first.underneath.dispatchEvent(mouse("dblclick", 2));
+
+    expect(first.onDblClick).toHaveBeenCalledTimes(1);
+  });
+});
