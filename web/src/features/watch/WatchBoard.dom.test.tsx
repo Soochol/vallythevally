@@ -420,7 +420,7 @@ test("원래 있던 빈칸에서 종목 찾기를 열었다가 닫아도 빈칸�
   useWatchlistStore.setState((s) => ({ ...s, lists: s.lists.map((l) => ({ ...l, groups: [...l.groups, { id: "gap", name: "", symbols: [] }] })) }));
   renderWithProviders(<WatchPanel id={WINDOW} />);
   const list = useWatchlistStore.getState().lists[0]!;
-  act(() => { searchAtEnd(list, { window: WINDOW, cell: 0, ids: list.groups.map((g) => g.id) }); });
+  act(() => { searchAtEnd(list); });
   expect(useSelectionStore.getState().dialog).not.toBeNull();
   act(() => { useSelectionStore.setState({ dialog: null }); });
   expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.id)).toEqual(["chip", "cell", "net", "gap"]);

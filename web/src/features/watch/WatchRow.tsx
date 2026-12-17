@@ -15,7 +15,7 @@ import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_PAIR_ROW_HEIGHT, PairCell, SymbolName, listRowFill } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { insertMemoAboveRow, searchAboveRow, type WatchCellRef } from "./memoActions";
+import { insertMemoAboveRow, searchAboveRow } from "./memoActions";
 import { removeSymbolFromWatchlist } from "./membershipActions";
 import { QuoteCells, quoteCellIds, TradedValueText } from "./QuoteCells";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
@@ -213,7 +213,6 @@ export const WatchRow = memo(WatchRowFrame);
 interface WatchRowMenuProps {
   list: Watchlist;
   menu: WatchRowMenuState;
-  at: WatchCellRef;
   root: RefObject<HTMLElement | null>;
   focusTarget: RefObject<HTMLElement | null>;
   onMoveRow: RowProps["onMoveRow"];
@@ -222,16 +221,16 @@ interface WatchRowMenuProps {
   onClose(restoreFocus: boolean): void;
 }
 
-export function WatchRowMenu({ list, menu, at, root, focusTarget, onMoveRow, onRemoveRow, onEditMemo, onClose }: WatchRowMenuProps) {
+export function WatchRowMenu({ list, menu, root, focusTarget, onMoveRow, onRemoveRow, onEditMemo, onClose }: WatchRowMenuProps) {
   const { row, name } = menu;
   const multiMembership = list.groups.filter((g) => g.symbols.includes(row.code)).length > 1;
-  const onTop = at.ids[0] === row.groupId && list.groups.find((g) => g.id === row.groupId)?.symbols[0] === row.code;
+  const onTop = list.groups[0]?.id === row.groupId && list.groups[0].symbols[0] === row.code;
   const remove = (wholeList = false) => onRemoveRow(list.id, row, name, wholeList);
   const common = symbolRowMenuItems({ name, code: row.code });
   const items: MenuItem[] = [
     common.heading,
     { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveRow(list, row, name) },
-    { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, at, row)) },
+    { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
     { kind: "separator" },
     { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: "Alt+Home", disabled: onTop, onSelect: () => onMoveRow(list.id, row, "top") },
     common.copyCode,

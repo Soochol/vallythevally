@@ -14,7 +14,7 @@ import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { setCollapsed } from "../watch/groupActions";
-import { dropVacantMemo, eraseMemo, stepMemo, type WatchCellRef } from "../watch/memoActions";
+import { dropVacantMemo, eraseMemo, stepMemo } from "../watch/memoActions";
 import { MemoEditor } from "../watch/MemoEditor";
 import { applyWatchPackToList } from "../watch/membershipActions";
 import { WATCH_PACKS } from "../../lib/watchPacks";
@@ -112,7 +112,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     () => collapsedGroups.filter((id) => heads[baseSections.findIndex((section) => section.group.id === id)] !== "none"),
     [collapsedGroups, heads, baseSections],
   );
-  const at: WatchCellRef = { window: null, cell: 0, ids: baseSections.map((section) => section.group.id) };
 
   const collectSnapshots = useCallback((): ReadonlyMap<SymbolCode, WatchSortSnapshot> => {
     const next = new Map<SymbolCode, WatchSortSnapshot>();
@@ -306,7 +305,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const groupOf = (id: string | null | undefined) => list.groups.find((group) => group.id === id) ?? null;
   const editedMemo = groupOf(editingMemo);
   const closeEditor = () => {
-    if (editingMemo !== null) dropVacantMemo(list, at.ids, editingMemo);
+    if (editingMemo !== null) dropVacantMemo(list, editingMemo);
     setEditingMemo(null);
   };
 
@@ -579,8 +578,8 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
                     panelId={panelId}
                     onEdit={() => setEditingMemo(group.id)}
                     onMenu={(x, y, trigger) => openSpotMenu(group.id, x, y, trigger)}
-                    onRemove={() => eraseMemo(list, at, group)}
-                    onStep={(step) => stepMemo(list, at, collapsed, group, step)}
+                    onRemove={() => eraseMemo(list, group)}
+                    onStep={(step) => stepMemo(list, collapsed, group, step)}
                   />
                 )}
                 {!isCollapsed && section.symbols.length > 0 && (
@@ -613,7 +612,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           list={list}
           listSymbols={flatSymbols}
           menu={rowMenu}
-          at={at}
           canArrange={canReorder}
           root={listScrollerRef}
           focusTarget={menuFocusRef}
@@ -627,7 +625,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
         <WatchSpotMenu
           list={list}
           memo={groupOf(spotMenu.memoId)}
-          at={at}
           x={spotMenu.x}
           y={spotMenu.y}
           root={listScrollerRef}
@@ -644,7 +641,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           group={editedMemo}
           root={listScrollerRef}
           onRemove={() => {
-            eraseMemo(list, at, editedMemo);
+            eraseMemo(list, editedMemo);
             setEditingMemo(null);
           }}
           onClose={closeEditor}
