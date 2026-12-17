@@ -442,19 +442,19 @@ _Avoid_: 온보딩, 초기 위자드
 _Avoid_: 비밀번호 찾기, 계정 초기화
 
 **관심종목**:
-사용자가 따로 모아 두는 종목 전체. 하나뿐이고 종목 줄 사이에 **관심종목 메모**를 넣어 나눈다([ADR 0100](docs/adr/0100-watchlist-is-one-set-of-groups.md)).
-_Avoid_: 워치리스트, 즐겨찾기, 포트폴리오, 관심종목 목록
+사용자가 따로 모아 두는 이름 붙은 종목 목록들(최대 20개). 목록마다 종목 줄 사이에 **관심종목 메모**를 넣어 나눈다([ADR 0103](docs/adr/0103-watchlist-cells-pick-named-lists.md)).
+_Avoid_: 워치리스트, 즐겨찾기, 포트폴리오
 
 **관심종목 메모**:
 관심종목의 종목 줄 사이에 넣는 한 줄. 글자(40자까지)와 아이콘 하나를 적을 수 있고, 둘 다 없으면 **빈칸**이다. 우클릭 메뉴로 넣고, 지워도 아래 종목은 남는다([ADR 0102](docs/adr/0102-watchlist-rows-are-split-by-memos-from-the-row-menu.md)).
 _Avoid_: 그룹 머리, 구분선, 제목 줄
 
 **관심종목 묶음**:
-**관심종목 메모** 하나와 다음 메모 앞까지의 종목. 저장 형식의 `WatchGroup`이다. 묶음은 1개 이상 있고 모든 종목은 1개 이상의 묶음에 든다([ADR 0076](docs/adr/0076-watch-lists-have-no-ungrouped-symbols.md)). 같은 묶음 안에서는 한 번만 보인다. 화면에는 묶음이라는 이름을 앞세우지 않고 메모와 종목 줄만 보인다.
+**관심종목 메모** 하나와 다음 메모 앞까지의 종목. 저장 형식의 `WatchGroup`이다. 목록마다 묶음이 1개 이상 있고 그 목록의 모든 종목은 1개 이상의 묶음에 든다([ADR 0076](docs/adr/0076-watch-lists-have-no-ungrouped-symbols.md), [ADR 0103](docs/adr/0103-watchlist-cells-pick-named-lists.md)). 묶음 id는 모든 목록을 통틀어 겹칠 수 없고, 같은 묶음 안에서는 종목이 한 번만 보인다. 화면에는 묶음이라는 이름을 앞세우지 않고 메모와 종목 줄만 보인다.
 _Avoid_: 관심종목 그룹, 폴더, 카테고리, 섹션
 
 **관심종목 배열**:
-관심종목 창 하나를 나눈 열과 행(최대 12 × 4)과, 칸마다 세로로 쌓은 **관심종목 묶음**. 종목은 자기 묶음이 있는 칸에만 보이고 옆 칸으로 넘치지 않는다. 배열을 줄여 사라진 칸의 묶음은 가려 두었다가 다시 늘리면 제자리에 보인다. 묶음은 창마다 따로 숨길 수 있고(`grid.hidden`), 칸 수를 늘리면 숨긴 묶음도 다시 보인다. 창별 레이아웃 상태(`WindowContent::Watchlist.grid`)에 저장하고 기본값(1 × 1)은 생략한다([ADR 0071](docs/adr/0071-watchlist-window-view.md)). 표시 컬럼 선택(`watchColumns`)은 전역 설정으로 남는다.
+관심종목 창 하나를 나눈 열과 행(최대 12 × 4)과, 칸마다 고른 **관심종목** 목록 하나. 한 창에는 같은 목록이 한 번만 보이고, 다른 칸에 있는 목록을 고르면 두 칸이 자리를 바꾼다. 배열을 줄여 사라진 칸의 목록 자리는 `WatchGrid.slots`에 남아 다시 늘리면 돌아온다. 창별 레이아웃 상태(`WindowContent::Watchlist.grid`)에 저장하고 기본값(1 × 1, `slots` 없음)은 생략한다([ADR 0071](docs/adr/0071-watchlist-window-view.md), [ADR 0103](docs/adr/0103-watchlist-cells-pick-named-lists.md)). 표시 컬럼 선택(`watchColumns`)은 전역 설정으로 남는다.
 _Avoid_: 다열 모드, 관심종목 배치, 관심종목 컬럼(컬럼은 가격·등락률 같은 시세 칸이다)
 
 **테마**:
