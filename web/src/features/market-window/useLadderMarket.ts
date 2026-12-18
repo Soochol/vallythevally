@@ -172,6 +172,10 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const pricesWithheld = ladderWithheld || (replay.kind === "live" && isKrxOnly(code, symbolInfo) && isBeforeRegularOpen(nowSeconds, closedToday));
   const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
   const krxClose = useKrxClose(code, summary?.t ?? null, nowSeconds, windowVisible && replay.kind === "live");
+  const dayPrices = useMemo(
+    () => (pricesWithheld ? NO_DAY_PRICES : krxClose === null ? feed.dayPrices : { ...feed.dayPrices, close: krxClose }),
+    [pricesWithheld, krxClose, feed.dayPrices],
+  );
   const info = quoteInfoItems(
     pager.page,
     { price: pricesWithheld ? null : feed.lastPrice ?? summary?.price ?? null, previousClose: feed.previousClose, summary: pricesWithheld && summary !== null ? { ...summary, ...NO_DAY_PRICES } : summary, fundamentals: fundamentals ?? null, sameTimeRatio: trades.sameTimeRatio, vi: viInfo, krxClose },
@@ -184,7 +188,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     venue,
     trades,
     pricesWithheld,
-    feed: pricesWithheld ? { ...feed, dayPrices: NO_DAY_PRICES } : feed,
+    feed: dayPrices === feed.dayPrices ? feed : { ...feed, dayPrices },
     replayEnabled,
     replay,
     symbolInfo,
