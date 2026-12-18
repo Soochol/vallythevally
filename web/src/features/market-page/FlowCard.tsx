@@ -7,7 +7,7 @@ import { useOverviewOn } from "../status/marketFeed";
 import { Chip } from "../ui/Chip";
 import { Segmented } from "../ui/Segmented";
 import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, PartView, SnapshotBadge } from "./CardPart";
-import { FlowPlot, LineSwatch } from "./FlowPlot";
+import { FlowPlot, LineSwatch, type LevelBase } from "./FlowPlot";
 import { MarketColumns, MarketHead } from "./MarketColumns";
 import { intradayChart, lastValue, LINE_LABEL, periodChart, presentKeys, type FlowChart, type LineKey } from "./cumulativeLines";
 import { MARKET_LABEL } from "./derivedFormat";
@@ -20,9 +20,20 @@ const HIDDEN_AT_FIRST: readonly LineKey[] = ["program"];
 const FLOW_SKELETON = { shape: "chart", minHeight: "var(--mk-flow-chart)" } as const;
 const PERIOD_OPTIONS = FLOW_PERIODS.map((period) => ({ value: period, label: PERIOD_LABEL[period] }));
 
-interface LineToggle {
+export interface LineToggle {
   hidden: ReadonlySet<LineKey>;
   onToggle: (key: LineKey) => void;
+}
+
+export function useLineToggle(): LineToggle {
+  const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(() => new Set(HIDDEN_AT_FIRST));
+  const onToggle = (key: LineKey) =>
+    setHidden((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  return { hidden, onToggle };
 }
 
 function LineLegend({ chart, hidden, onToggle }: { chart: FlowChart } & LineToggle) {
@@ -40,11 +51,11 @@ function LineLegend({ chart, hidden, onToggle }: { chart: FlowChart } & LineTogg
   );
 }
 
-function FlowChartView({ chart, label, emptyNote, levelsFailed, hidden, onToggle, children }: { chart: FlowChart | null; label: string; emptyNote: string; levelsFailed: boolean; children?: ReactNode } & LineToggle) {
+function FlowChartView({ chart, label, emptyNote, levelsFailed, levelBase, hidden, onToggle, children }: { chart: FlowChart | null; label: string; emptyNote: string; levelsFailed: boolean; levelBase?: LevelBase; children?: ReactNode } & LineToggle) {
   if (chart === null) return <div className="mk-flow-empty"><EmptyNote>{emptyNote}</EmptyNote></div>;
   return (
     <>
-      <FlowPlot chart={chart} shown={presentKeys(chart).filter((key) => !hidden.has(key))} label={label} />
+      <FlowPlot chart={chart} shown={presentKeys(chart).filter((key) => !hidden.has(key))} label={label} levelBase={levelBase} />
       <LineLegend chart={chart} hidden={hidden} onToggle={onToggle} />
       {levelsFailed && <p className="mk-hint">지수 선을 받지 못했습니다</p>}
       {children}
@@ -52,25 +63,33 @@ function FlowChartView({ chart, label, emptyNote, levelsFailed, hidden, onToggle
   );
 }
 
-function TodayFlow({ market, enabled, ...toggle }: { market: Market; enabled: boolean } & LineToggle) {
+export function TodayFlowLines({ market, enabled, levelBase, ...toggle }: { market: Market; enabled: boolean; levelBase?: LevelBase } & LineToggle) {
   const query = useMarketIntraday(market, { enabled });
   const bars = useMarketIndexBars(market, "1m", { enabled });
   return (
+    <Loaded query={query} label="장중 누적선" skeleton={FLOW_SKELETON}>
+      {(flow) => (
+        <FlowChartView
+          chart={intradayChart(flow.day, flow.points, barsOf(bars.data))}
+          label={`${MARKET_LABEL[market]} 오늘`}
+          emptyNote={flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
+          levelsFailed={bars.isError && bars.data === undefined}
+          levelBase={levelBase}
+          {...toggle}
+        />
+      )}
+    </Loaded>
+  );
+}
+
+function TodayFlow({ market, enabled, ...toggle }: { market: Market; enabled: boolean } & LineToggle) {
+  const snapshotDay = useMarketIntraday(market, { enabled }).data?.snapshotDay;
+  return (
     <>
       <MarketHead market={market}>
-        <SnapshotBadge day={query.data?.snapshotDay} />
+        <SnapshotBadge day={snapshotDay} />
       </MarketHead>
-      <Loaded query={query} label="장중 누적선" skeleton={FLOW_SKELETON}>
-        {(flow) => (
-          <FlowChartView
-            chart={intradayChart(flow.day, flow.points, barsOf(bars.data))}
-            label={`${MARKET_LABEL[market]} 오늘`}
-            emptyNote={flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
-            levelsFailed={bars.isError && bars.data === undefined}
-            {...toggle}
-          />
-        )}
-      </Loaded>
+      <TodayFlowLines market={market} enabled={enabled} {...toggle} />
     </>
   );
 }
@@ -126,13 +145,7 @@ export function FlowCard({
   const [firstMarket] = marketsOf(scope);
   const intradaySource = useMarketIntraday(firstMarket, { enabled: enabled && on && period === "today" }).data?.context.source;
   const periodSource = useMarketFlow(firstMarket, period === "today" ? "20" : period, { enabled: enabled && on && period !== "today" }).data?.context.source;
-  const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(() => new Set(HIDDEN_AT_FIRST));
-  const onToggle = (key: LineKey) =>
-    setHidden((previous) => {
-      const next = new Set(previous);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const { hidden, onToggle } = useLineToggle();
 
   return (
     <CardShell
