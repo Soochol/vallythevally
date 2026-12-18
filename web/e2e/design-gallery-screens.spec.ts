@@ -203,7 +203,10 @@ async function openPage(page: Page, scenario: Scenario, name: string, url: strin
   serveMarketRankings(scenario);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   if (name === "backtest") serveBacktest(scenario);
-  if (url === "/accumulate") await page.addInitScript(() => { (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {}; });
+  if (url === "/accumulate") {
+    scenario.reply("/v1/documents/accumulate_rules", { body: [] });
+    await page.addInitScript(() => { (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {}; });
+  }
   if (name === "journal" || name === "journal-analytics") {
     await page.goto("/journal");
     await expect(page.getByRole("main").first()).toBeVisible();
