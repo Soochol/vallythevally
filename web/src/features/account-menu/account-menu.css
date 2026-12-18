@@ -36,7 +36,6 @@
 .acct-item { display: flex; align-items: center; justify-content: space-between; gap: var(--ctrl-gap); min-height: var(--ctl-m); padding: 0 var(--ctrl-pad-x); border: 0; border-radius: var(--r-s); background: transparent; color: var(--text); font-size: var(--fs-s); text-align: left; cursor: pointer; }
 .acct-item:hover, .acct-item:focus-visible { background: var(--hover); outline: none; }
 .acct-item-label { display: inline-flex; align-items: center; gap: var(--s2); }
-.acct-item kbd { color: var(--text-3); }
 .acct-logout { color: var(--danger); }
 .acct-theme-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ctrl-gap); padding: var(--ctrl-gap-s) var(--ctrl-pad-x) 0; border-top: 1px solid var(--line-subtle); color: var(--text-2); font-size: var(--fs-s); }
 .acct-theme { display: inline-flex; gap: var(--s0); padding: var(--s0); border-radius: var(--r-m); background: var(--bg); }

@@ -751,12 +751,15 @@ describe("뜨는 화면 틀·면·묶음 이름표 규칙", () => {
     const files: SourceFile[] = [
       { path: "/src/features/a/Good.tsx", text: "<Popover><PopoverFrame>ok</PopoverFrame></Popover>" },
       { path: "/src/features/a/Bad.tsx", text: "<Popover role=\"dialog\">nope</Popover>" },
+      { path: "/src/features/a/Mixed.tsx", text: "<Popover><PopoverFrame>ok</PopoverFrame></Popover><Popover role=\"dialog\">missed</Popover>" },
+      { path: "/src/features/a/Toolbar.tsx", text: "<Popover><PopoverFrame>ok</PopoverFrame></Popover><Popover role=\"toolbar\">strip</Popover>" },
       { path: "/src/features/a/Host.tsx", text: "<Popover><Child /></Popover>" },
       { path: "/src/features/a/Child.tsx", text: "<div>no frame</div>" },
       { path: "/src/features/a/Skip.tsx", text: "<Popover>skip</Popover>" },
     ];
     expect(findPopoverFrameViolations(files, { "/src/features/a/Skip.tsx": "예외" }, { "/src/features/a/Host.tsx": ["/src/features/a/Child.tsx"] })).toEqual([
-      { path: "/src/features/a/Bad.tsx", rule: "PopoverFrame 누락", detail: "/src/features/a/Bad.tsx" },
+      { path: "/src/features/a/Bad.tsx", rule: "PopoverFrame 누락", detail: "/src/features/a/Bad.tsx (0/1)" },
+      { path: "/src/features/a/Mixed.tsx", rule: "PopoverFrame 누락", detail: "/src/features/a/Mixed.tsx (1/2)" },
       { path: "/src/features/a/Host.tsx", rule: "PopoverFrame 위임 대상 누락", detail: "/src/features/a/Child.tsx" },
     ]);
   });
@@ -771,7 +774,7 @@ describe("뜨는 화면 틀·면·묶음 이름표 규칙", () => {
   });
 
   it("팝오버와 대화 상자 배경을 --raised나 --surface로 덮어쓰는 규칙을 잡는다", () => {
-    const css = ".ui-popover.x { background: var(--raised); } .ui-dialog.y { background-color: var(--surface); } .ui-popover.ok { background: var(--overlay); } .ui-dialog .child { background: var(--surface); } .ui-dialog-backdrop { background: var(--surface); }";
+    const css = ".ui-popover.x { background: var(--raised); } .ui-dialog.y { background-color: var(--surface); } .ui-popover.ok { background: var(--overlay); } .ui-popover.alt { background: var(--surface-alt); } .ui-dialog .child { background: var(--surface); } .ui-dialog-backdrop { background: var(--surface); }";
     expect(findOverlaySurfaceViolations([{ path: "/src/a.css", text: css }]).map((v) => v.detail)).toEqual([
       ".ui-popover.x: background: var(--raised)",
       ".ui-dialog.y: background-color: var(--surface)",
@@ -779,10 +782,11 @@ describe("뜨는 화면 틀·면·묶음 이름표 규칙", () => {
     expect(findOverlaySurfaceViolations(sources)).toEqual([]);
   });
 
-  it("메뉴 묶음 이름표(.ui-menu-heading, [data-menu-group-label]) 색이 --text-3이 아니면 잡는다", () => {
-    const css = ".ui-menu-heading { color: var(--text-2); } .x [data-menu-group-label] { color: var(--text); } .ok .ui-menu-heading { color: var(--text-3); }";
+  it("메뉴·팝오버 묶음 이름표(.ui-menu-heading, .pop-group-label, [data-menu-group-label]) 색이 --text-3이 아니면 잡는다", () => {
+    const css = ".ui-menu-heading { color: var(--text-2); } .pop-group-label { color: var(--text-2); } .x [data-menu-group-label] { color: var(--text); } .ok .ui-menu-heading { color: var(--text-3); }";
     expect(findMenuHeadingColorViolations([{ path: "/src/a.css", text: css }]).map((v) => v.detail)).toEqual([
       ".ui-menu-heading: color: var(--text-2) (기대: var(--text-3))",
+      ".pop-group-label: color: var(--text-2) (기대: var(--text-3))",
       ".x [data-menu-group-label]: color: var(--text) (기대: var(--text-3))",
     ]);
     expect(findMenuHeadingColorViolations(sources)).toEqual([]);

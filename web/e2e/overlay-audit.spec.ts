@@ -113,12 +113,12 @@ async function measureOverlay(page: Page, target: Locator, name: string, kind: "
       if (el.matches('input[type="checkbox"], [role="checkbox"]')) checkboxes += 1;
       if (el.matches('[role="switch"]')) switches += 1;
 
-      if (el.matches(".ui-menu-heading")) {
+      if (el.matches(".ui-menu-heading, .pop-group-label")) {
         if (st.color !== tokenText3) menuHeadingNonText3.push(`${(el.textContent ?? "").trim()}:${st.color}`);
       }
 
       if (el.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="tab"], .pop-item, .ow-main, .acct-item, .ws-row')) {
-        if (meta.kind === "dialog" || !el.matches(".ws-act, .acct-theme-item, .acct-key-action")) {
+        if (meta.kind === "dialog" || !el.matches(".ws-act, .acct-theme-item, .acct-key-action, .acct-credit, .layout-mode-segments .ui-seg-item")) {
           rowHeights.add(Math.round(box.height));
         }
         const icon = el.querySelector<HTMLElement>("[data-menu-icon], .ow-icon, svg");
@@ -180,7 +180,15 @@ async function measureOverlay(page: Page, target: Locator, name: string, kind: "
   }, { name, kind });
   console.log(`overlay-measure: ${JSON.stringify(result)}`);
   expect.soft(result.bgToken, `${name} background`).toBe("--overlay");
-  if (kind !== "dialog") expect.soft(result.hasFrame, `${name} PopoverFrame`).toBe(true);
+  if (kind !== "dialog") {
+    expect.soft(result.hasFrame, `${name} PopoverFrame`).toBe(true);
+    if (result.rowHeights.length > 0) {
+      expect.soft(result.rowHeights, `${name} selectable row height 28px`).toEqual([28]);
+    }
+    if (result.textLeftsWithIcon.length > 0) {
+      expect.soft(result.textLeftsWithIcon[0], `${name} icon row text start 36px`).toBe(36);
+    }
+  }
   expect.soft(result.has700, `${name} no 700 weight`).toBe(false);
   expect.soft(result.fontSizes.filter((s) => s === 14 || s === 20), `${name} no 14/20px`).toEqual([]);
   expect.soft(result.menuHeadingNonText3, `${name} menu heading --text-3`).toEqual([]);

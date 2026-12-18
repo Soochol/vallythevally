@@ -20,8 +20,7 @@
 .pop-search-input::placeholder { color:var(--text-3); }
 .pop-frame .ui-colhead { --colhead-bg:transparent; --colhead-line:transparent; padding-inline:0; }
 .pop-group + .pop-group { margin-top:var(--s3); }
-.pop-group-label, .ui-menu-framed .ui-menu-heading { color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }
-.pop-group-label { padding:0 0 var(--s1); }
+.pop-group-label { color:var(--text-3); font-size:var(--fs-xs); font-weight:500; padding:0 0 var(--s1); }
 .pop-row { display:flex; align-items:center; justify-content:space-between; gap:var(--s3); min-height:var(--ctl-m); }
 .pop-row-text { display:flex; flex-direction:column; min-width:0; }
 .pop-row-label { white-space:nowrap; }

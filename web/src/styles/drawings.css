@@ -152,7 +152,7 @@
 }
 .draw-details-body { min-height:0; flex:1 1 auto; overflow-y:auto; padding:var(--ctrl-pad); }
 .draw-panel[hidden] { display:none; }
-.draw-settings-foot { display:flex; align-items:center; gap:var(--ctrl-gap); padding:var(--ctrl-pad-x) var(--ctrl-pad); flex-shrink:0; border-top:1px solid var(--line); background:var(--surface); }
+.draw-settings-foot { display:flex; align-items:center; gap:var(--ctrl-gap); padding:var(--ctrl-pad-x) var(--ctrl-pad); flex-shrink:0; border-top:1px solid var(--line); background:var(--hover); }
 .draw-settings-hint { margin-left:auto; text-align:right; font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .draw-tpl-trigger { display:inline-flex; align-items:center; gap:var(--s1); }
 .draw-tpl-actions { display:flex; flex-direction:column; gap:var(--s0); padding-bottom:var(--s1); border-bottom:1px solid var(--line); }

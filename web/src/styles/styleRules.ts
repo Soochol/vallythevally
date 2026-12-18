@@ -703,12 +703,40 @@ export const POPOVER_FRAME_DELEGATES: Readonly<Record<string, readonly string[]>
   ],
 };
 
-const POPOVER_OPEN_TAG = /<Popover(?=[\s>])/;
-const POPOVER_FRAME_TAG = /<PopoverFrame(?=[\s>])/;
+const POPOVER_OPEN_START = /<Popover(?=[\s>])/g;
+const POPOVER_FRAME_TAG = /<PopoverFrame(?=[\s>])/g;
+const POPOVER_TOOLBAR_ROLE = /\brole=["']toolbar["']/;
+
+function popoverOpeningTags(text: string): string[] {
+  const tags: string[] = [];
+  for (const match of text.matchAll(POPOVER_OPEN_START)) {
+    let i = match.index!;
+    let brace = 0;
+    let quote: string | null = null;
+    while (i < text.length) {
+      const ch = text[i]!;
+      if (quote !== null) {
+        if (ch === "\\") i += 1;
+        else if (ch === quote) quote = null;
+      } else if (ch === "\"" || ch === "'" || ch === "`") {
+        quote = ch;
+      } else if (ch === "{") {
+        brace += 1;
+      } else if (ch === "}") {
+        brace = Math.max(0, brace - 1);
+      } else if (ch === ">" && brace === 0) {
+        tags.push(text.slice(match.index!, i + 1));
+        break;
+      }
+      i += 1;
+    }
+  }
+  return tags;
+}
 const OVERLAY_HOST_CLASSES: ReadonlySet<string> = new Set(["ui-popover", "ui-dialog"]);
 const OVERLAY_SKIP_CLASSES: ReadonlySet<string> = new Set(["ui-dialog-backdrop", "ui-toast-stack", "ui-tooltip", "ip-sheet-host"]);
-const FORBIDDEN_OVERLAY_BG = /\bvar\(--(?:raised|surface)\b/;
-const MENU_HEADING_TOKEN = /(?:\.ui-menu-heading(?![\w-])|\[data-menu-group-label\])/;
+const FORBIDDEN_OVERLAY_BG = /\bvar\(\s*--(?:raised|surface)(?=\s*[,)])/;
+const MENU_HEADING_TOKEN = /(?:\.ui-menu-heading|\.pop-group-label)(?![\w-])|\[data-menu-group-label\]/;
 const COLOR_TEXT3_VALUE = /^var\(--text-3\)$/;
 
 export function findPopoverFrameViolations(
@@ -720,20 +748,23 @@ export function findPopoverFrameViolations(
   const violations: RuleViolation[] = [];
   for (const file of files) {
     if (!file.path.endsWith(".tsx")) continue;
-    if (!POPOVER_OPEN_TAG.test(file.text)) continue;
+    const popoverTags = popoverOpeningTags(file.text);
+    if (popoverTags.length === 0) continue;
     if (file.path in exceptions) continue;
     const delegateTargets = delegates[file.path];
     if (delegateTargets !== undefined) {
       for (const target of delegateTargets) {
         const text = byPath.get(target);
-        if (text === undefined || !POPOVER_FRAME_TAG.test(text)) {
+        if (text === undefined || [...text.matchAll(POPOVER_FRAME_TAG)].length === 0) {
           violations.push({ path: file.path, rule: "PopoverFrame 위임 대상 누락", detail: target });
         }
       }
       continue;
     }
-    if (!POPOVER_FRAME_TAG.test(file.text)) {
-      violations.push({ path: file.path, rule: "PopoverFrame 누락", detail: file.path });
+    const requiredCount = popoverTags.filter((tag) => !POPOVER_TOOLBAR_ROLE.test(tag)).length;
+    const frameCount = [...file.text.matchAll(POPOVER_FRAME_TAG)].length;
+    if (frameCount < requiredCount) {
+      violations.push({ path: file.path, rule: "PopoverFrame 누락", detail: `${file.path} (${frameCount}/${requiredCount})` });
     }
   }
   return violations;

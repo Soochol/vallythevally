@@ -511,7 +511,7 @@ for (const density of ["normal", "spacious"] as const) {
   });
 }
 
-test("1280×420에서 클램프된 minTop 색상 피커가 무진동으로 고정되고 뷰포트 확대·밀도 축소 시 maxHeight가 복원된다", async ({ scenario, page }) => {
+test("1280×340에서 클램프된 minTop 색상 피커가 무진동으로 고정되고 뷰포트 확대·밀도 축소 시 maxHeight가 복원된다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -525,7 +525,7 @@ test("1280×420에서 클램프된 minTop 색상 피커가 무진동으로 고�
   await checkDenseFloors(picker);
 });
 
-test("1280×420에서 클램프된 minTop 색상 피커 내부를 휠 스크롤하면 scrollTop이 유지되고 하단 컨트롤을 누를 수 있다", async ({ scenario, page }) => {
+test("1280×340에서 클램프된 minTop 색상 피커 내부를 휠 스크롤하면 scrollTop이 유지되고 하단 컨트롤을 누를 수 있다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 

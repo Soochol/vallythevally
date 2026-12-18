@@ -138,7 +138,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
           key={preset.id}
           type="button"
           disabled={busy}
-          className="h-[var(--ctl-s)] rounded-full bg-raised px-2 text-xs text-text-2 hover:bg-overlay hover:text-text disabled:text-[var(--text-off)]"
+          className="h-[var(--ctl-s)] rounded-full bg-raised px-2 text-xs text-text-2 hover:bg-hover hover:text-text disabled:text-[var(--text-off)]"
           onClick={() => {
             setPresetVersion((version) => version + 1);
             onChange((current) => {
