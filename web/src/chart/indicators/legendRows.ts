@@ -28,6 +28,44 @@ const BTN = "grid size-[18px] place-items-center rounded-s text-xs text-text-2 h
 const FOLD_BUTTON = "pointer-events-auto flex min-h-[var(--win-legend-row-h)] w-max items-center gap-1 rounded-s pl-0 pr-2 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROWS_BOX = "flex flex-col";
 const TOKEN = "indicator-token";
+const GROUP_BTN = "h-[18px] cursor-pointer rounded-s px-0.5 font-medium tabular-nums hover:bg-raised";
+
+export type PriceLegendItem =
+  | { readonly kind: "row"; readonly row: IndicatorRow }
+  | { readonly kind: "group"; readonly key: string; readonly label: string; readonly items: readonly { readonly row: IndicatorRow; readonly token: string }[] };
+
+interface GroupEls {
+  root: HTMLDivElement;
+  label: HTMLSpanElement;
+  buttons: Map<string, HTMLButtonElement>;
+}
+
+const isGroupable = (row: IndicatorRow): row is IndicatorRow & { readonly group: NonNullable<IndicatorRow["group"]> } =>
+  row.panel === null && row.group !== undefined && row.state !== "spec" && row.state !== "calc";
+
+export function partitionPriceRows(rows: readonly IndicatorRow[]): PriceLegendItem[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (!isGroupable(row)) continue;
+    counts.set(row.group.key, (counts.get(row.group.key) ?? 0) + 1);
+  }
+  const result: PriceLegendItem[] = [];
+  const buckets = new Map<string, { readonly row: IndicatorRow; readonly token: string }[]>();
+  for (const row of rows) {
+    if (isGroupable(row) && (counts.get(row.group.key) ?? 0) >= 2) {
+      let list = buckets.get(row.group.key);
+      if (!list) {
+        list = [];
+        buckets.set(row.group.key, list);
+        result.push({ kind: "group", key: row.group.key, label: row.group.label, items: list });
+      }
+      list.push({ row, token: row.group.token });
+    } else {
+      result.push({ kind: "row", row });
+    }
+  }
+  return result;
+}
 
 interface ValueSpan {
   span: HTMLSpanElement;
@@ -151,6 +189,7 @@ export class IndicatorLegend {
   private readonly rowsBox = el("div", ROWS_BOX);
   private readonly fold = foldButton();
   private readonly rows = new Map<string, RowEls>();
+  private readonly groups = new Map<string, GroupEls>();
   private panelExtents: ReadonlyMap<string, PanelLegendExtent> = new Map();
   private tier: LegendTier = "compact";
   private open = false;
@@ -165,6 +204,9 @@ export class IndicatorLegend {
     readonly name: string;
     readonly state: IndicatorRow["state"];
     readonly hasDetail: boolean;
+    readonly groupKey: string;
+    readonly groupLabel: string;
+    readonly groupToken: string;
     readonly slots: readonly SlotSignature[];
   }[] | null = null;
 
@@ -323,10 +365,74 @@ export class IndicatorLegend {
     for (const row of rows) {
       if (row.panel) continue;
       const prev = this.layoutRows[index];
-      if (!prev || prev.id !== row.id || prev.state !== row.state) return true;
+      if (
+        !prev
+        || prev.id !== row.id
+        || prev.state !== row.state
+        || prev.color !== row.color
+        || prev.name !== row.name
+        || prev.group?.key !== row.group?.key
+        || prev.group?.label !== row.group?.label
+        || prev.group?.token !== row.group?.token
+      ) return true;
       index++;
     }
     return index !== this.layoutRows.length;
+  }
+
+  private syncGroup(
+    item: Extract<PriceLegendItem, { readonly kind: "group" }>,
+    existing: GroupEls | undefined,
+    interactive: boolean,
+  ): GroupEls {
+    let group = existing;
+    if (!group) {
+      const root = el("div", `${ROW} relative min-h-[var(--win-legend-row-h)]`);
+      root.dataset.indicatorGroup = item.key;
+      const label = el("span", "text-text-2", item.label);
+      root.append(label);
+      group = { root, label, buttons: new Map() };
+    } else if (group.label.textContent !== item.label) {
+      group.label.textContent = item.label;
+    }
+    const seenIds = new Set<string>();
+    const children: HTMLElement[] = [group.label];
+    for (const { row, token } of item.items) {
+      seenIds.add(row.id);
+      let button = group.buttons.get(row.id);
+      if (!button) {
+        button = el("button", GROUP_BTN);
+        button.type = "button";
+        button.dataset.chartControl = "";
+        button.dataset.indicatorEdit = row.id;
+        button.dataset.indicatorGroupItem = row.id;
+        if (interactive) {
+          const targetId = row.id;
+          const targetButton = button;
+          button.addEventListener("click", () => this.onCommand(targetId, "edit", targetButton));
+        }
+        group.buttons.set(row.id, button);
+      }
+      if (button.textContent !== token) button.textContent = token;
+      if (button.style.color !== row.color) button.style.color = row.color;
+      if (button.title !== row.name) button.title = row.name;
+      const ariaLabel = `${row.name} 설정 열기`;
+      if (button.getAttribute("aria-label") !== ariaLabel) button.setAttribute("aria-label", ariaLabel);
+      const hidden = row.state === "hidden";
+      button.classList.toggle("opacity-60", hidden);
+      if (hidden) button.dataset.indicatorState = "hidden";
+      else delete button.dataset.indicatorState;
+      children.push(button);
+    }
+    for (const [id, button] of group.buttons) {
+      if (seenIds.has(id)) continue;
+      button.remove();
+      group.buttons.delete(id);
+    }
+    if (group.root.children.length !== children.length || children.some((node, i) => group.root.children[i] !== node)) {
+      group.root.replaceChildren(...children);
+    }
+    return group;
   }
 
   render(rows: IndicatorRow[], panes: readonly PaneBounds[] | null, axisWidth?: number): void {
@@ -337,54 +443,76 @@ export class IndicatorLegend {
       this.syncFold();
     }
     const seen = new Set<string>();
+    const seenGroups = new Set<string>();
+    const priceNodes: HTMLElement[] = [];
+    const priceRows = rows.filter((row) => !row.panel);
+    for (const item of partitionPriceRows(priceRows)) {
+      if (item.kind === "group") {
+        seenGroups.add(item.key);
+        const group = this.syncGroup(item, this.groups.get(item.key), true);
+        this.groups.set(item.key, group);
+        priceNodes.push(group.root);
+      } else {
+        const { row } = item;
+        seen.add(row.id);
+        const r = this.rows.get(row.id) ?? this.build(row.id);
+        this.rows.set(row.id, r);
+        this.place(r, "price");
+        this.fill(r, row);
+        priceNodes.push(r.root);
+      }
+    }
     const panelGroups = new Map<number, { elements: RowEls; panelId: string | undefined; paneTop: number; paneHeight: number; layoutKey: string; slotIndex: number; collapsed: boolean }[]>();
     const dirtyPanels = new Set<number>();
     for (const row of rows) {
+      if (!row.panel) continue;
       seen.add(row.id);
       const r = this.rows.get(row.id) ?? this.build(row.id);
       this.rows.set(row.id, r);
-      this.place(r, row.panel ? "panel" : "price");
+      this.place(r, "panel");
       this.fill(r, row);
-      if (row.panel) {
-        if (r.root.parentElement !== this.overlay) this.overlay.append(r.root);
-        if (axisWidth !== undefined || r.lastMaxWidth === "") {
-          const maxWidth = `calc(100% - ${(axisWidth ?? AXIS_WIDTH) + 16}px)`;
-          if (r.lastMaxWidth !== maxWidth) {
-            r.lastMaxWidth = maxWidth;
-            r.root.style.maxWidth = maxWidth;
-          }
+      if (r.root.parentElement !== this.overlay) this.overlay.append(r.root);
+      if (axisWidth !== undefined || r.lastMaxWidth === "") {
+        const maxWidth = `calc(100% - ${(axisWidth ?? AXIS_WIDTH) + 16}px)`;
+        if (r.lastMaxWidth !== maxWidth) {
+          r.lastMaxWidth = maxWidth;
+          r.root.style.maxWidth = maxWidth;
         }
-        if (panes !== null) {
-          const pane = panes[row.panel.index + 1];
-          const paneTop = pane?.top ?? 0;
-          const paneHeight = pane?.height ?? 0;
-          const slotIndex = row.panel.slotIndex ?? 0;
-          const memberCount = row.panel.memberCount ?? 1;
-          const collapsed = row.panel.collapsed === true;
-          const layoutKey = `${r.lastCollapsed}:${r.lastHasDetail}:${slotIndex}:${memberCount}:${collapsed ? `${r.lastState}:${r.lastName}` : ""}`;
-          const entry = { elements: r, panelId: row.panel.panelId, paneTop, paneHeight, layoutKey, slotIndex, collapsed };
-          const list = panelGroups.get(row.panel.index);
-          if (list) list.push(entry);
-          else panelGroups.set(row.panel.index, [entry]);
-          if (
-            r.lastPaneTop !== paneTop
-            || r.lastPaneHeight !== paneHeight
-            || r.lastPanelLayoutKey !== layoutKey
-          ) {
-            dirtyPanels.add(row.panel.index);
-          }
+      }
+      if (panes !== null) {
+        const pane = panes[row.panel.index + 1];
+        const paneTop = pane?.top ?? 0;
+        const paneHeight = pane?.height ?? 0;
+        const slotIndex = row.panel.slotIndex ?? 0;
+        const memberCount = row.panel.memberCount ?? 1;
+        const collapsed = row.panel.collapsed === true;
+        const layoutKey = `${r.lastCollapsed}:${r.lastHasDetail}:${slotIndex}:${memberCount}:${collapsed ? `${r.lastState}:${r.lastName}` : ""}`;
+        const entry = { elements: r, panelId: row.panel.panelId, paneTop, paneHeight, layoutKey, slotIndex, collapsed };
+        const list = panelGroups.get(row.panel.index);
+        if (list) list.push(entry);
+        else panelGroups.set(row.panel.index, [entry]);
+        if (
+          r.lastPaneTop !== paneTop
+          || r.lastPaneHeight !== paneHeight
+          || r.lastPanelLayoutKey !== layoutKey
+        ) {
+          dirtyPanels.add(row.panel.index);
         }
       }
     }
-    const price = rows.filter((row) => !row.panel).map((row) => this.rows.get(row.id)!.root);
-    if (price.some((root, i) => this.rowsBox.children[i] !== root) || this.rowsBox.children.length !== price.length) {
-      this.rowsBox.replaceChildren(...price);
+    if (priceNodes.some((root, i) => this.rowsBox.children[i] !== root) || this.rowsBox.children.length !== priceNodes.length) {
+      this.rowsBox.replaceChildren(...priceNodes);
     }
     for (const [id, r] of this.rows) {
       if (seen.has(id)) continue;
       r.dispose();
       r.root.remove();
       this.rows.delete(id);
+    }
+    for (const [key, g] of this.groups) {
+      if (seenGroups.has(key)) continue;
+      g.root.remove();
+      this.groups.delete(key);
     }
     if (dirtyPanels.size > 0) {
       const measuredGroups = [...dirtyPanels].map((panelIndex) => {
@@ -450,6 +578,9 @@ export class IndicatorLegend {
       name: row.name,
       state: row.state,
       hasDetail: Boolean(row.detail),
+      groupKey: row.group?.key ?? "",
+      groupLabel: row.group?.label ?? "",
+      groupToken: row.group?.token ?? "",
       slots: (choices.get(row.id) ?? []).map(slotSignature),
     }));
     const prev = this.layoutSignature;
@@ -463,6 +594,9 @@ export class IndicatorLegend {
           || before.name !== next.name
           || before.state !== next.state
           || before.hasDetail !== next.hasDetail
+          || before.groupKey !== next.groupKey
+          || before.groupLabel !== next.groupLabel
+          || before.groupToken !== next.groupToken
           || before.slots.length !== next.slots.length
           || next.slots.some((slot, j) => !sameSlotSignature(before.slots[j]!, slot))
         );
@@ -483,7 +617,12 @@ export class IndicatorLegend {
     rowsBox.dataset.indicatorFoldPanel = "";
     const choices = new Map(this.layoutValues.map((row) => [row.id, row.slots]));
     const fields: LegendField[] = [];
-    for (const row of this.layoutRows) {
+    for (const item of partitionPriceRows(this.layoutRows)) {
+      if (item.kind === "group") {
+        rowsBox.append(this.syncGroup(item, undefined, false).root);
+        continue;
+      }
+      const { row } = item;
       const slots = choices.get(row.id) ?? [];
       const elements = this.build(row.id, false);
       this.place(elements, "price");
@@ -510,6 +649,8 @@ export class IndicatorLegend {
     document.removeEventListener?.("keydown", this.onDocumentKeyDown);
     for (const r of this.rows.values()) { r.dispose(); r.root.remove(); }
     this.rows.clear();
+    for (const g of this.groups.values()) g.root.remove();
+    this.groups.clear();
     this.unsubscribePinned();
     this.priceBox.remove();
   }

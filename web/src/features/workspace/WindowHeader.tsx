@@ -7,7 +7,6 @@ import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
 import { WindowHeadSlotHost } from "./windowHeadSlot";
-import { WindowSubject } from "./WindowSubject";
 
 type HeaderProps = { window: WindowState } & (
   | { action: { kind: "attach"; run(): void }; maximized?: never; onMaximize?: never; alwaysOnTop?: never; onToggleAlwaysOnTop?: never }
@@ -22,7 +21,6 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
     <>
       <span className="window-name">
         <span className="window-title">{name}</span>
-        <WindowSubject window={window} />
       </span>
       <LinkDot window={window} selected />
       {window.kind === "screener" && <ScreenerUpdatingMark />}

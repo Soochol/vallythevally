@@ -160,9 +160,6 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-head:focus-visible { outline:var(--size-2) solid var(--accent); }
 .window-name { display:flex; flex:0 1 auto; align-items:baseline; gap:var(--s1); min-width:0; font-size:var(--fs-s); white-space:nowrap; }
 .window-title { min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
-.window-subject { flex:0 1000 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--text-2); }
-.window-subject::before { content:"· "; color:var(--text-3); }
-@container (width < 300px) { .window-subject { display:none; } }
 .window-actions { display:flex; flex:none; align-items:center; margin-left:auto; gap:var(--s0); }
 .window-head-slot { display:inline-flex; flex:none; align-items:center; gap:var(--s1); }
 .window-head-slot:empty { display:none; }
