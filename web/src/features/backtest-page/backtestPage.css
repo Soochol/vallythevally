@@ -180,7 +180,7 @@
   gap: var(--s3);
   width: 100%;
   min-width: 0;
-  padding: 0 var(--s2) var(--s2);
+  padding: 0 0 var(--s2);
 }
 
 .bt-splitter {
@@ -415,7 +415,7 @@
 }
 
 .bt-status-line[data-error] {
-  padding: var(--s1) var(--s2);
+  padding: var(--s1) 0;
   background: var(--danger-soft);
   color: var(--danger);
 }
@@ -1590,8 +1590,8 @@
 }
 
 .bt-series-badge[data-kind="missing"] {
-  background: var(--down-soft);
-  color: var(--down);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .bt-minute {
@@ -1724,8 +1724,8 @@
 }
 
 .bt-run-pill[data-state="failed"] {
-  background: var(--down-soft);
-  color: var(--down);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .bt-run-bar {

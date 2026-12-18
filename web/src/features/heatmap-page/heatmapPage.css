@@ -25,7 +25,7 @@
 .hm-chip-rate[data-side="down"] { color: var(--down); }
 .hm-chip-rate[data-side="flat"], .hm-chip-rate[data-side="none"] { color: var(--text-2); }
 
-.hm-pinned-scope { --ui-seg-xs-h: var(--ctl-s); display: flex; flex: 1 0 auto; flex-direction: column; min-width: 0; }
+.hm-pinned-scope { display: flex; flex: 1 0 auto; flex-direction: column; min-width: 0; }
 .hm-sticky-head { position: sticky; top: 0; z-index: var(--z-chrome); flex: none; background: var(--hm-bar-bg, var(--bg)); }
 .hm-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s1); min-height: var(--ctl-l); padding: var(--s0) 0; border-bottom: 0; background: var(--hm-bar-bg, var(--bg)); }
 .hm-toolbar-end { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin-left: auto; }
@@ -421,7 +421,7 @@
 @media (width < 56rem) {
   .hm-zoom-layout { grid-template-columns: 1fr; grid-template-rows: auto; }
   .hm-zoom-map-wrap { flex: none; height: 46vh; min-height: 260px; }
-  .hm-zoom-side { overflow-y: visible; padding: var(--s3) var(--s1) 0; }
+  .hm-zoom-side { overflow-y: visible; padding: var(--s3) var(--win-pad-x) 0; }
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

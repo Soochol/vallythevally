@@ -631,8 +631,8 @@ export interface TextTierRule {
 }
 
 const LABEL_TIER_SUFFIX = /-(?:label|unit|desc|description|help|caption|subtitle)$/;
-const AXIS_OR_FLAT_SUFFIX = /-(?:axis|axis-text|tick|ticks|legend|flat)$/;
-const FLAT_TONE_ATTRIBUTE = /\[data-tone=["']?(?:flat|none)["']?\]/;
+const AXIS_OR_FLAT_SUFFIX = /-(?:axis|axis-text|axis-x|axis-y|axis-right|yaxis|xaxis|tick|ticks|legend|flat)$/;
+const FLAT_TONE_ATTRIBUTE = /\[data-(?:tone|side|direction)=["']?(?:flat|none)["']?\]/;
 const TEXT_TIER_PROPERTIES = new Set(["color", "fill"]);
 const TEXT_TIER_VAR = /^var\(\s*(--[\w-]+)(?:\s*,|\s*\))/;
 

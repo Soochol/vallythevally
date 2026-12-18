@@ -243,7 +243,7 @@
   text-align: left;
   padding: var(--s3) var(--s3);
   border-radius: var(--r-m);
-  background: var(--hover);
+  background: var(--bg);
   transition: box-shadow var(--dur-fast), background var(--dur-fast), opacity var(--dur-fast);
 }
 

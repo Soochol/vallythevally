@@ -156,7 +156,7 @@
 .jrn-select {
   height: var(--ctl-m);
   padding: 0 var(--s2);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-s);
   background: var(--surface);
   color: var(--text-2);
