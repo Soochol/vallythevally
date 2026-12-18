@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchBarsPage } from "../../api/bars";
+import { retryDelay, shouldRetry } from "../../api/retry";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -67,6 +68,15 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
   const liveAccumRef = useRef<Partial<Record<IndexSeries, LiveMinuteBuckets>>>({});
   const fetchedSeqRef = useRef<Partial<Record<IndexSeries, number>>>({});
   const controllersRef = useRef<Map<IndexSeries, AbortController>>(new Map());
+  const retryTimersRef = useRef<Map<IndexSeries, number>>(new Map());
+  const autoRetriesRef = useRef<Partial<Record<IndexSeries, number>>>({});
+
+  const cancelAutoRetry = useCallback((id: IndexSeries) => {
+    const timer = retryTimersRef.current.get(id);
+    if (timer !== undefined) window.clearTimeout(timer);
+    retryTimersRef.current.delete(id);
+    delete autoRetriesRef.current[id];
+  }, []);
 
   const activeSymbols = useMemo(() => {
     const out: SymbolCode[] = [];
@@ -79,9 +89,12 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
 
   useEffect(() => {
     const controllers = controllersRef.current;
+    const retryTimers = retryTimersRef.current;
     return () => {
       for (const controller of controllers.values()) controller.abort();
       controllers.clear();
+      for (const timer of retryTimers.values()) window.clearTimeout(timer);
+      retryTimers.clear();
     };
   }, []);
 
@@ -89,6 +102,8 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     if (!visible) {
       for (const controller of controllersRef.current.values()) controller.abort();
       controllersRef.current.clear();
+      for (const id of [...retryTimersRef.current.keys()]) cancelAutoRetry(id);
+      autoRetriesRef.current = {};
       fetchedSeqRef.current = {};
       setLoads((prev) => {
         let changed = false;
@@ -105,6 +120,9 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     }
 
     const activeSet = new Set(availableSelected);
+    for (const id of [...retryTimersRef.current.keys()]) {
+      if (!activeSet.has(id)) cancelAutoRetry(id);
+    }
     for (const [id, controller] of controllersRef.current) {
       if (!activeSet.has(id)) {
         controller.abort();
@@ -127,11 +145,14 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
       const existing = loadsRef.current[id];
       const seq = retrySeq[id] ?? 0;
       const lastSeq = fetchedSeqRef.current[id];
-      const inFlight = controllersRef.current.has(id);
+      const inFlight = controllersRef.current.has(id) || retryTimersRef.current.has(id);
       const settled = existing !== undefined && !existing.loading && (existing.pages !== null || existing.error !== null);
       if ((settled || inFlight) && lastSeq === seq) continue;
 
       controllersRef.current.get(id)?.abort();
+      const timer = retryTimersRef.current.get(id);
+      if (timer !== undefined) window.clearTimeout(timer);
+      retryTimersRef.current.delete(id);
       fetchedSeqRef.current[id] = seq;
 
       const controller = new AbortController();
@@ -154,6 +175,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
             controllersRef.current.delete(id);
           }
           if (controller.signal.aborted) return;
+          delete autoRetriesRef.current[id];
           setLoads((prev) => ({
             ...prev,
             [id]: { loading: false, pages: { minute, daily }, error: null },
@@ -164,6 +186,16 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
             controllersRef.current.delete(id);
           }
           if (controller.signal.aborted) return;
+          const attempt = autoRetriesRef.current[id] ?? 0;
+          if (shouldRetry(attempt, error)) {
+            autoRetriesRef.current[id] = attempt + 1;
+            retryTimersRef.current.set(id, window.setTimeout(() => {
+              retryTimersRef.current.delete(id);
+              setRetrySeq((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+            }, retryDelay(attempt, error)));
+            return;
+          }
+          delete autoRetriesRef.current[id];
           setLoads((prev) => ({
             ...prev,
             [id]: {
@@ -175,7 +207,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
         },
       );
     }
-  }, [visible, availableSelected, retrySeq]);
+  }, [visible, availableSelected, retrySeq, cancelAutoRetry]);
 
   useEffect(() => {
     if (!visible || activeSymbols.length === 0) return;
