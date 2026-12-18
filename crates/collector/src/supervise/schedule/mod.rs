@@ -296,7 +296,11 @@ impl Daemon {
     }
 
     async fn stages(&mut self, day: &mut DayRun, shutdown: &mut watch::Receiver<bool>) -> Result<(), DayEnd> {
-        let backlog_until = if self.clock.now().unix() < day.times.close.unix() { day.times.judge } else { self.schedule.times_of(day.day.add_days(1)).judge };
+        let started_after_close = self.clock.now().unix() >= day.times.close.unix();
+        if started_after_close && !shared_data::credit_days::ledger_path(&self.shared_dir).exists() {
+            self.refresh_credit(day.day, shutdown).await?;
+        }
+        let backlog_until = if started_after_close { self.schedule.times_of(day.day.add_days(1)).judge } else { day.times.judge };
         self.finalize_backlog(day.date, backlog_until, shutdown).await?;
         self.backfill_quote_minutes(backlog_until, shutdown).await?;
         if self.clock.now().unix() >= day.times.close.unix() {
