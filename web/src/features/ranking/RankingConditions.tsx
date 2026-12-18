@@ -4,6 +4,7 @@ import { useMarketSource } from "../../stores/kiwoomLink";
 import { useVenue } from "../../stores/ui";
 import { SlidersIcon } from "../../ui/icons";
 import { Select } from "../menu/Select";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 import { choiceOn, FEED_CHOICE_TOOLTIP, managedExcludable } from "../status/marketFeed";
 import { Chip } from "../ui/Chip";
@@ -61,7 +62,9 @@ function ConditionButton({ ranking, onChange, count }: Props & { count: number }
       </button>
       {open && (
         <Popover anchor={button} role="dialog" aria-label="순위 조건" data-chart-control="" solid onClose={() => setOpen(false)} className="rk-popover">
-          <Conditions ranking={ranking} onChange={onChange} />
+          <PopoverFrame head={{ title: "순위 조건" }}>
+            <Conditions ranking={ranking} onChange={onChange} />
+          </PopoverFrame>
         </Popover>
       )}
     </>

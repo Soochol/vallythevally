@@ -102,7 +102,8 @@
 .etf-help { display: inline-grid; place-items: center; width: var(--ctl-s); height: var(--ctl-s); margin-left: var(--s1); border: 0; border-radius: var(--r-pill); background: var(--hover); color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; line-height: 1; }
 .etf-help:hover { background: var(--raised); color: var(--text); }
 .etf-help[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
-.etf-help-popover { max-width: 260px; padding: var(--s2) var(--s2); color: var(--text); font-size: var(--fs-xs); line-height: 1.5; }
+.etf-help-popover { max-width: 260px; color: var(--text); font-size: var(--fs-xs); line-height: 1.5; }
+.etf-help-popover > .pop-frame > .pop-frame-body { padding: var(--s2) var(--s3); }
 .etf-help-text { margin: 0; color: var(--text); font-size: var(--fs-xs); font-weight: 400; }
 .etf-panel { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s3); min-width: 0; }
 .etf-card { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; padding: var(--s3) var(--win-pad-x); border: 0; border-radius: var(--r-l); background: var(--surface); }

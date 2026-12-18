@@ -9,10 +9,11 @@ import {
   type ScreenerExtraColumn,
 } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
-import { CheckIcon, SlidersIcon } from "../../ui/icons";
+import { SlidersIcon } from "../../ui/icons";
 import { fitByPriority } from "../list/fitByPriority";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
 import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_NAME_MIN, LIST_PRICE_WIDTH } from "../list/listRow";
+import { PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 
 export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
@@ -109,77 +110,46 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
           aria-label="스크리너 열 설정"
           solid
           onClose={() => setOpen(false)}
-          className="ui-pop-pad w-[216px] phone:w-[min(280px,calc(100vw-16px))]"
+          className="w-[232px] phone:w-[min(280px,calc(100vw-16px))]"
         >
-          <div className="ui-pop-head">
-            <span className="font-[600] text-text">결과 열 설정</span>
-            {customized && (
-              <button
-                type="button"
-                className="ui-pop-sub inline-flex min-h-[var(--ctl-s)] items-center rounded-s px-2 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
-                onClick={() => store.resetColumns()}
-              >
-                기본으로
-              </button>
-            )}
-          </div>
-          <ul className="space-y-0.5" aria-label="스크리너 추가 열">
-            {choices.map((column) => {
-              const isAuto = auto.has(column);
-              const checked = active.includes(column);
-              return (
-                <li key={column}>
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    className="ui-pop-row w-full rounded-s text-left hover:bg-[var(--hover)]"
-                    onClick={() => store.toggleColumn(column, isAuto)}
-                  >
-                    <span
-                      className={`grid size-4 flex-none place-items-center rounded-s border ${
-                        checked
-                          ? "border-accent bg-accent text-accent-ink"
-                          : "border-[var(--line-strong)] bg-transparent text-transparent"
-                      }`}
-                    >
-                      <CheckIcon size={11} />
-                    </span>
-                    <span className={checked ? "font-[500] text-text" : "text-text-2"}>
-                      {column === "matchedDate" && hasMinuteMatch ? "기준 봉" : SCREENER_COLUMN_LABEL[column]}
-                    </span>
-                    {hidden.includes(column) ? (
-                      <NarrowHiddenTag />
-                    ) : isAuto ? (
-                      <span className="ui-pop-sub ml-auto text-text-3">조건</span>
-                    ) : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="mt-2 border-t border-line-subtle pt-2">
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={showBars}
-              className="ui-pop-row w-full rounded-s text-left hover:bg-[var(--hover)]"
-              onClick={() => store.setShowBars(!showBars)}
-            >
-              <span
-                className={`grid size-4 flex-none place-items-center rounded-s border ${
-                  showBars
-                    ? "border-accent bg-accent text-accent-ink"
-                    : "border-[var(--line-strong)] bg-transparent text-transparent"
-                }`}
-              >
-                <CheckIcon size={11} />
-              </span>
-              <span className={showBars ? "font-[500] text-text" : "text-text-2"}>
-                비중 강조 바 표시
-              </span>
-            </button>
-          </div>
+          <PopoverFrame
+            head={{
+              title: "결과 열 설정",
+              aside: customized ? (
+                <button
+                  type="button"
+                  className="ui-pop-sub inline-flex min-h-[var(--ctl-s)] items-center rounded-s px-2 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
+                  onClick={() => store.resetColumns()}
+                >
+                  기본으로
+                </button>
+              ) : undefined,
+            }}
+          >
+            <ul className="space-y-0.5" aria-label="스크리너 추가 열">
+              {choices.map((column) => {
+                const isAuto = auto.has(column);
+                const checked = active.includes(column);
+                return (
+                  <li key={column}>
+                    <PopSwitchRow
+                      label={column === "matchedDate" && hasMinuteMatch ? "기준 봉" : SCREENER_COLUMN_LABEL[column]}
+                      checked={checked}
+                      beforeSwitch={hidden.includes(column) ? <NarrowHiddenTag /> : isAuto ? <span className="ui-pop-sub text-text-3">조건</span> : undefined}
+                      onChange={() => store.toggleColumn(column, isAuto)}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-2 border-t border-line-subtle pt-2">
+              <PopSwitchRow
+                label="비중 강조 바 표시"
+                checked={showBars}
+                onChange={(next) => store.setShowBars(next)}
+              />
+            </div>
+          </PopoverFrame>
         </Popover>
       )}
     </>

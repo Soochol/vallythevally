@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { countsAsSeatKey, useDirectUsable, useKeyPresenceStore } from "../../stores/keyPresence";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { REALTIME_STOPPED_LABEL, useRealtimeStopped } from "../status/shellAlerts";
 import { STATUS_BUTTON } from "../status/statusButton";
 import { SymbolNames } from "../status/SymbolNames";
@@ -39,13 +40,17 @@ export function DirectSeatChip() {
         {!stopped && overflow > 0 && <span aria-label="넘침" data-testid="direct-seat-warning" className="conn-dot" data-tone="amber" />}
       </button>
       {open && (
-        <Popover anchor={anchor} role="dialog" aria-label={SEAT_POPOVER_LABEL} placement="top" onClose={() => setOpen(false)} className="flex max-w-[360px] flex-col gap-2 p-3 text-s" data-testid="direct-seat-popover">
-          <p className="font-semibold" data-testid="direct-seat-usage">
-            {seatUsageText(used, keyCount, overflow)}
-          </p>
-          {overflow > 0 && <p data-testid="direct-seat-overflow">{seatOverflowText(keyCount)}</p>}
-          <SymbolNames label={SEAT_OVERFLOW_LABEL} codes={overflowCodes} />
-          <p className="text-text-2">{SEAT_GROW_TEXT}</p>
+        <Popover anchor={anchor} role="dialog" aria-label={SEAT_POPOVER_LABEL} placement="top" onClose={() => setOpen(false)} className="max-w-[360px] text-s" data-testid="direct-seat-popover">
+          <PopoverFrame head={{ title: SEAT_POPOVER_LABEL }}>
+            <div className="flex flex-col gap-2">
+              <p className="font-medium" data-testid="direct-seat-usage">
+                {seatUsageText(used, keyCount, overflow)}
+              </p>
+              {overflow > 0 && <p data-testid="direct-seat-overflow">{seatOverflowText(keyCount)}</p>}
+              <SymbolNames label={SEAT_OVERFLOW_LABEL} codes={overflowCodes} />
+              <p className="text-text-2">{SEAT_GROW_TEXT}</p>
+            </div>
+          </PopoverFrame>
         </Popover>
       )}
     </>
