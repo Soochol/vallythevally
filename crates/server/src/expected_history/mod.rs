@@ -6,7 +6,7 @@ use axum::Router;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Json;
 use axum::routing::get;
-use domain::{KstDate, KstTime, StockCode, Symbol, Venue};
+use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Venue};
 
 use crate::api::{
     self, ExpectedHistoryDay, ExpectedPoint, ExpectedSession, ExpectedSessionKind, ExpectedSessionOutcome, ExpectedViKind, ExpectedViMeta, SymbolCode, UnixSeconds,
@@ -15,11 +15,12 @@ use crate::collected::kind::{CollectedExpectedTrade, CollectedTradeTick, Collect
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::market::expected_history::{
-    BoardSession, CallAuctionKind, ExpectedSessionKey, MAX_CALL_AUCTION_POINTS, MAX_VI_POINTS, exchange_matches_market, won,
+    BoardSession, CallAuctionKind, ExpectedSessionKey, MAX_CALL_AUCTION_POINTS, MAX_VI_POINTS, call_auction_for_expected, exchange_matches_market, won,
 };
 use crate::market::hub::HubHandle;
 use crate::market::vi::{ACTIVE_LIMIT_SECS, api_vi_direction, api_vi_market, markets_for_venue};
 use crate::market_source::vi::{ViMarket, vi_triggers_at};
+use crate::quotes;
 
 pub fn routes() -> Router<Arc<AppState>> {
     routes_for::<AppState>()
@@ -59,8 +60,21 @@ async fn expected_history<H: CollectedHost>(
         let vi_slice = vi_res.map_err(|e| internal_error("VI 수집 이력을 읽지 못했습니다", e))?;
 
         let ctx = DayContext { code: stock, venue, day, nxt_enabled, now };
-        let mut prepared = prepare_sessions(ctx, &expected_slice.snapshots, &vi_slice.snapshots, &live_sessions);
-        if sessions_need_tick_outcomes(&prepared, day, now) {
+        let ticks_slice = if needs_closing_tail_ticks(ctx, &expected_slice.snapshots) {
+            Some(
+                collected
+                    .ticks_day(paths.clone(), stock, day, &date_str, None, now)
+                    .await
+                    .map_err(|e| internal_error("체결 수집 이력을 읽지 못했습니다", e))?,
+            )
+        } else {
+            None
+        };
+        let krx_close_fill = ticks_slice.as_ref().and_then(|slice| first_krx_closing_fill(&slice.snapshots, day));
+        let mut prepared = prepare_sessions(ctx, &expected_slice.snapshots, &vi_slice.snapshots, &live_sessions, krx_close_fill);
+        if let Some(ticks_slice) = ticks_slice {
+            apply_tick_outcomes(&mut prepared, &ticks_slice.snapshots, day, now);
+        } else if sessions_need_tick_outcomes(&prepared, day, now) {
             let ticks_slice = collected
                 .ticks_day(paths, stock, day, &date_str, None, now)
                 .await
@@ -215,11 +229,42 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
         nxt_enabled: input.nxt_enabled,
         now: input.now,
     };
-    let mut prepared = prepare_sessions(ctx, input.collected_expected, input.collected_vi, input.live_sessions);
-    if sessions_need_tick_outcomes(&prepared, input.day, input.now) {
+    let need_tail = needs_closing_tail_ticks(ctx, input.collected_expected);
+    let krx_close_fill = need_tail.then(|| first_krx_closing_fill(input.collected_ticks, input.day)).flatten();
+    let mut prepared = prepare_sessions(ctx, input.collected_expected, input.collected_vi, input.live_sessions, krx_close_fill);
+    if need_tail || sessions_need_tick_outcomes(&prepared, input.day, input.now) {
         apply_tick_outcomes(&mut prepared, input.collected_ticks, input.day, input.now);
     }
     finalize_day(input.code, input.day, input.now, prepared)
+}
+
+fn allow_nxt_after(ctx: DayContext, markets: &[ViMarket]) -> bool {
+    ctx.nxt_enabled.unwrap_or(true) && markets.contains(&ViMarket::Nxt)
+}
+
+fn closing_tail_bounds() -> (TimeOfDay, TimeOfDay) {
+    (CallAuctionKind::Closing.window().1, CallAuctionKind::Closing.hard_end())
+}
+
+fn in_closing_tail(time: TimeOfDay) -> bool {
+    let (start, end) = closing_tail_bounds();
+    time >= start && time < end
+}
+
+fn needs_closing_tail_ticks(ctx: DayContext, collected_expected: &[CollectedExpectedTrade]) -> bool {
+    let markets = markets_for_venue(ctx.venue);
+    if !markets.contains(&ViMarket::Krx) && !allow_nxt_after(ctx, markets) {
+        return false;
+    }
+    collected_expected.iter().any(|row| row.price_won > 0 && in_closing_tail(row.hhmmss))
+}
+
+fn first_krx_closing_fill(collected_ticks: &[CollectedTradeTick], day: KstDate) -> Option<KstTime> {
+    let (start, end) = closing_tail_bounds();
+    let tail_start = KstTime::from_kst_civil(day, start);
+    let tail_end = KstTime::from_kst_civil(day, end);
+    first_tick_outcome(collected_ticks, day, tail_start, Some(tail_end), ViMarket::Krx)
+        .map(|outcome| KstTime::from_unix(outcome.t.0))
 }
 
 fn prepare_sessions(
@@ -227,14 +272,15 @@ fn prepare_sessions(
     collected_expected: &[CollectedExpectedTrade],
     collected_vi: &[CollectedViEvent],
     live_sessions: &[BoardSession],
+    krx_close_fill: Option<KstTime>,
 ) -> BTreeMap<ExpectedSessionKey, MergedSession> {
     let markets = markets_for_venue(ctx.venue);
-    let allow_nxt_after = ctx.nxt_enabled.unwrap_or(true) && markets.contains(&ViMarket::Nxt);
+    let allow_nxt_after = allow_nxt_after(ctx, markets);
     let mut sessions: BTreeMap<ExpectedSessionKey, MergedSession> = BTreeMap::new();
     ingest_collected_vi(&mut sessions, ctx, markets, collected_vi);
     overlay_live_sessions(&mut sessions, ctx, markets, allow_nxt_after, live_sessions);
     finalize_vi_windows(&mut sessions, ctx.now);
-    ingest_collected_expected(&mut sessions, ctx, markets, allow_nxt_after, collected_expected);
+    ingest_collected_expected(&mut sessions, ctx, markets, allow_nxt_after, collected_expected, krx_close_fill);
     sessions
 }
 
@@ -391,7 +437,17 @@ fn ingest_collected_expected(
     markets: &[ViMarket],
     allow_nxt_after: bool,
     collected_expected: &[CollectedExpectedTrade],
+    krx_close_fill: Option<KstTime>,
 ) {
+    let live_closing_fill = sessions
+        .get(&ExpectedSessionKey::CallAuction { code: ctx.code, market: ViMarket::Krx, day: ctx.day, kind: CallAuctionKind::Closing })
+        .and_then(|session| session.outcome)
+        .map(|outcome| KstTime::from_unix(outcome.t.0))
+        .filter(|fill| in_closing_tail(fill.kst_time_of_day()));
+    let closing_fill = match (krx_close_fill, live_closing_fill) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
     let vi_intervals: Vec<(ExpectedSessionKey, KstTime, KstTime, bool)> = sessions
         .iter()
         .filter_map(|(&key, session)| match key {
@@ -422,24 +478,18 @@ fn ingest_collected_expected(
                 }
             }
         }
-        if !matched_krx_vi && markets.contains(&ViMarket::Krx) {
-            let krx_auction = if CallAuctionKind::Opening.contains(row.hhmmss) {
-                Some(CallAuctionKind::Opening)
-            } else if CallAuctionKind::Closing.contains(row.hhmmss) {
-                Some(CallAuctionKind::Closing)
-            } else {
-                None
+        let krx_closed = quotes::krx_closed_at(row.hhmmss, closing_fill);
+        if let Some(kind) = call_auction_for_expected(row.hhmmss, allow_nxt_after, krx_closed) {
+            let market = kind.market();
+            let blocked_by_vi = match market {
+                ViMarket::Krx => matched_krx_vi,
+                ViMarket::Nxt => matched_nxt_vi,
             };
-            if let Some(kind) = krx_auction {
-                let key = ExpectedSessionKey::CallAuction { code: ctx.code, market: ViMarket::Krx, day: ctx.day, kind };
+            if !blocked_by_vi && markets.contains(&market) {
+                let key = ExpectedSessionKey::CallAuction { code: ctx.code, market, day: ctx.day, kind };
                 let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(ctx.code, ctx.day, kind, ctx.now));
                 entry.collector_points.insert(at.unix(), point);
             }
-        }
-        if !matched_nxt_vi && allow_nxt_after && CallAuctionKind::NxtAfter.contains(row.hhmmss) {
-            let key = ExpectedSessionKey::CallAuction { code: ctx.code, market: ViMarket::Nxt, day: ctx.day, kind: CallAuctionKind::NxtAfter };
-            let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(ctx.code, ctx.day, CallAuctionKind::NxtAfter, ctx.now));
-            entry.collector_points.insert(at.unix(), point);
         }
     }
 }
@@ -947,7 +997,7 @@ mod tests {
             nxt_enabled: Some(true),
             now: at(8, 40, 0),
         };
-        let prepared = prepare_sessions(ctx, &collected_expected, &[], &[]);
+        let prepared = prepare_sessions(ctx, &collected_expected, &[], &[], None);
         assert!(!sessions_need_tick_outcomes(&prepared, day(), at(8, 40, 0)));
     }
 
@@ -1162,6 +1212,36 @@ mod tests {
         let live_nxt = live_fill_only.sessions.iter().find(|s| s.kind == ExpectedSessionKind::NxtAfter).expect("live NxtAfter");
         assert_eq!(live_closing.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 10).unix())]);
         assert_eq!(live_nxt.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
+
+        let earlier_collected = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Combined,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 35, 0),
+            collected_expected: &[
+                col_expected(15, 30, 5, 71_050, 80),
+                col_expected(15, 30, 15, 71_120, 120),
+            ],
+            collected_vi: &[],
+            collected_ticks: &[col_tick(15, 30, 10, 71_100, 700, Exchange::Krx)],
+            live_sessions: &[BoardSession {
+                key: ExpectedSessionKey::CallAuction { code: code(SAMSUNG), market: ViMarket::Krx, day: day(), kind: CallAuctionKind::Closing },
+                vi: None,
+                started_at: at(15, 20, 0),
+                ended_at: Some(at(15, 30, 20)),
+                ended_by_expiry: false,
+                active: false,
+                outcome: Some(BoardOutcome { t: at(15, 30, 20), price: price(71_150), qty: Volume(900) }),
+                points: vec![],
+            }],
+        });
+        let reconciled_closing = earlier_collected.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Closing).expect("reconciled Closing");
+        let reconciled_nxt = earlier_collected.sessions.iter().find(|s| s.kind == ExpectedSessionKind::NxtAfter).expect("reconciled NxtAfter");
+        assert_eq!(reconciled_closing.ended_at, Some(UnixSeconds(at(15, 30, 10).unix())));
+        assert_eq!(reconciled_closing.outcome.map(|o| o.t), Some(UnixSeconds(at(15, 30, 10).unix())));
+        assert_eq!(reconciled_closing.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 5).unix())]);
+        assert_eq!(reconciled_nxt.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 15).unix())]);
     }
 
     #[tokio::test]
