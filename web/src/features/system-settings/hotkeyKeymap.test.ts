@@ -42,9 +42,9 @@ describe("조합에 걸린 키", () => {
 
   test("그림에 없는 키는 따로 모은다", () => {
     const keys = actualKeys({ "period:1m": ["Digit1", "Home"], "period:3m": ["Alt+Numpad7"] });
-    expect(keymapOf(keys, NO_MODIFIERS).offPicture.map((o) => [o.key, o.action.id])).toEqual([["Home", "period:1m"]]);
-    expect(keymapOf(keys, alt).offPicture.map((o) => o.key)).toEqual(["Alt+Numpad7"]);
-    expect(keymapOf(DEFAULT_KEYS, NO_MODIFIERS).offPicture).toEqual([]);
+    expect(keymapOf(keys, NO_MODIFIERS).offPicture.map((o) => [o.key, o.action.id])).toEqual([["Home", "period:1m"], ["Delete", "watchRemove"]]);
+    expect(keymapOf(keys, alt).offPicture.map((o) => o.key)).toEqual(["Alt+Numpad7", "Alt+ArrowUp", "Alt+ArrowDown", "Alt+Home"]);
+    expect(keymapOf(DEFAULT_KEYS, NO_MODIFIERS).offPicture.map((o) => o.key)).toEqual(["Delete"]);
   });
 });
 

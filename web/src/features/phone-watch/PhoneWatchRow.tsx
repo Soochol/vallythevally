@@ -6,7 +6,9 @@ import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { ariaShortcutsOf, matchWatchRowHotkey } from "../../lib/hotkeys";
 import { rowKey, type RowStep, type WatchRowRef } from "../../lib/watchlist";
+import { currentActionKeys, useActionKeys } from "../../stores/ui";
 import { useWatchMicro } from "../../stores/watchMicro";
 import { GripIcon, MoreIcon } from "../../ui/icons";
 import { DIRECTION_TEXT, listRowFill, PriceText, RateBadge, SymbolName } from "../list/listRow";
@@ -76,6 +78,8 @@ function symbolSublabel(info: SymbolInfo | undefined): string | null {
   return null;
 }
 
+const PHONE_ROW_ACTION_IDS = ["watchMoveUp", "watchMoveDown", "watchRemove"] as const;
+
 function PhoneWatchRowFrame({
   list,
   listSymbols,
@@ -97,6 +101,7 @@ function PhoneWatchRowFrame({
   onOpenMenu,
   onPointerDragStart,
 }: PhoneWatchRowProps) {
+  const actionKeys = useActionKeys();
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = activeSymbol === code;
@@ -331,7 +336,7 @@ function PhoneWatchRowFrame({
                 ? `${nameId} ${unknownId}`
                 : `${nameId} ${kviId} ${nviId} ${priceId} ${rateId}`
           }
-          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete Shift+F10"
+          aria-keyshortcuts={`${ariaShortcutsOf(actionKeys, PHONE_ROW_ACTION_IDS)} Shift+F10`.trim()}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           className="phone-watch-main"
@@ -354,21 +359,21 @@ function PhoneWatchRowFrame({
               openContext(box.x, box.bottom, event.currentTarget);
               return;
             }
-            if (event.key === "Delete") {
+            const act = matchWatchRowHotkey(event, currentActionKeys());
+            if (act === "remove") {
               event.preventDefault();
               remove();
               return;
             }
-            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-            if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-            const step = event.key === "ArrowUp" ? -1 : 1;
-            if (event.altKey) {
+            if (act === "moveUp" || act === "moveDown") {
               event.preventDefault();
-              onMoveRow(row, step);
-            } else {
-              event.preventDefault();
-              focusNeighbor(event.currentTarget, step);
+              onMoveRow(row, act === "moveUp" ? -1 : 1);
+              return;
             }
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            focusNeighbor(event.currentTarget, event.key === "ArrowUp" ? -1 : 1);
           }}
         >
           <span className={`phone-watch-identity ${unknown ? "opacity-50" : ""}`}>

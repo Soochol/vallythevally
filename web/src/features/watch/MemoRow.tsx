@@ -1,5 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
+import { ariaShortcutsOf, matchWatchRowHotkey } from "../../lib/hotkeys";
+import { currentActionKeys, useActionKeys } from "../../stores/ui";
 import { isMemoColor, memoColorLabel, memoColorToken } from "./memoColors";
 import { MemoIcon, memoIconLabel } from "./memoIcons";
 import type { HeadDrop } from "./useWatchDrag";
@@ -20,6 +22,8 @@ interface MemoRowProps {
   readonly onStep: (step: -1 | 1) => void;
 }
 
+const MEMO_ROW_ACTION_IDS = ["watchMoveUp", "watchMoveDown", "watchRemove"] as const;
+
 export function memoTitle(group: WatchGroup): string {
   const base = group.name !== ""
     ? `메모 ${group.name}`
@@ -34,6 +38,7 @@ export function memoTitle(group: WatchGroup): string {
 export function MemoRow({ group, head, editing, drop, dragProps, trailing, onEdit, onMenu, onRemove, onStep }: MemoRowProps) {
   const color = group.color !== undefined && isMemoColor(group.color) ? group.color : undefined;
   const style = color === undefined ? undefined : ({ "--watch-memo-bg": memoColorToken(color) } as CSSProperties);
+  const keyShortcuts = `${ariaShortcutsOf(useActionKeys(), MEMO_ROW_ACTION_IDS)} Shift+F10`.trim();
   const main = (from: HTMLElement) => from.closest("[data-memo-row]")!.querySelector<HTMLElement>("[data-memo]")!;
   return (
     <div
@@ -60,7 +65,7 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, onEdi
         aria-label={memoTitle(group)}
         aria-haspopup="dialog"
         aria-expanded={editing}
-        aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete Shift+F10"
+        aria-keyshortcuts={keyShortcuts}
         title={group.name === "" ? undefined : group.name}
         onClick={onEdit}
         onKeyDown={(e) => {
@@ -68,13 +73,16 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, onEdi
             e.preventDefault();
             const box = e.currentTarget.getBoundingClientRect();
             onMenu(box.x, box.bottom, e.currentTarget);
-          } else if (e.key === "Delete") {
+            return;
+          }
+          const act = matchWatchRowHotkey(e, currentActionKeys());
+          if (act === "remove") {
             e.preventDefault();
             onRemove();
-          } else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+          } else if (act === "moveUp" || act === "moveDown") {
             e.preventDefault();
             e.stopPropagation();
-            onStep(e.key === "ArrowUp" ? -1 : 1);
+            onStep(act === "moveUp" ? -1 : 1);
           }
         }}
       >

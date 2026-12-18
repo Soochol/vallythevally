@@ -17,10 +17,15 @@ export type HotkeyAction =
   | { kind: "jumpCalendar" }
   | { kind: "jumpLive" };
 
+export type WatchRowAct = "moveUp" | "moveDown" | "moveTop" | "blankAbove" | "remove" | "compare";
+
+export type WatchRowHotkey = { kind: "watchRow"; act: WatchRowAct };
+
 export type DrawingHotkey = { kind: "select" } | { kind: "magnet" } | { kind: "magnetStrength" } | { kind: "keepDrawing" } | { kind: "hideAll" } | { kind: "tool"; tool: DrawingTool };
 
 const DRAWING_HOTKEY_KINDS: ReadonlySet<string> = new Set<DrawingHotkey["kind"]>(["select", "magnet", "magnetStrength", "keepDrawing", "hideAll", "tool"]);
-const isDrawingHotkey = (effect: HotkeyAction | DrawingHotkey): effect is DrawingHotkey => DRAWING_HOTKEY_KINDS.has(effect.kind);
+const isDrawingHotkey = (effect: HotkeyActionDef["effect"]): effect is DrawingHotkey => DRAWING_HOTKEY_KINDS.has(effect.kind);
+const isWatchRowHotkey = (effect: HotkeyActionDef["effect"]): effect is WatchRowHotkey => effect.kind === "watchRow";
 
 export interface KeyLike {
   code: string;
@@ -41,9 +46,9 @@ export interface KeyCombo {
   shift: boolean;
 }
 
-export type HotkeyGroup = "general" | "period" | "chart" | "drawing" | "tool";
+export type HotkeyGroup = "general" | "period" | "chart" | "watch" | "drawing" | "tool";
 
-export const HOTKEY_GROUP_LABEL: Readonly<Record<HotkeyGroup, string>> = { general: "일반", period: "봉 주기", chart: "차트", drawing: "드로잉", tool: "드로잉 도구" };
+export const HOTKEY_GROUP_LABEL: Readonly<Record<HotkeyGroup, string>> = { general: "일반", period: "봉 주기", chart: "차트", watch: "관심종목", drawing: "드로잉", tool: "드로잉 도구" };
 
 export interface HotkeyActionDef {
   readonly id: string;
@@ -51,7 +56,7 @@ export interface HotkeyActionDef {
   readonly group: HotkeyGroup;
   readonly defaults: readonly KeyString[];
   readonly desktopOnly: boolean;
-  readonly effect: HotkeyAction | DrawingHotkey;
+  readonly effect: HotkeyAction | DrawingHotkey | WatchRowHotkey;
 }
 
 export type HotkeyOverrides = Readonly<Record<string, readonly KeyString[]>>;
@@ -102,6 +107,12 @@ export const HOTKEY_ACTIONS: readonly HotkeyActionDef[] = [
   action("jumpLive", "실시간으로 복귀", "chart", ["Alt+End"], { kind: "jumpLive" }),
   action("snapshotDownload", "차트 이미지 내려받기", "chart", ["Alt+KeyS"], { kind: "snapshot", mode: "download" }),
   action("snapshotCopy", "차트 이미지 복사", "chart", ["Alt+Shift+KeyS"], { kind: "snapshot", mode: "copy" }, true),
+  action("watchMoveUp", "줄 위로 옮기기", "watch", ["Alt+ArrowUp"], { kind: "watchRow", act: "moveUp" }),
+  action("watchMoveDown", "줄 아래로 옮기기", "watch", ["Alt+ArrowDown"], { kind: "watchRow", act: "moveDown" }),
+  action("watchMoveTop", "맨 위로 옮기기", "watch", ["Alt+Home"], { kind: "watchRow", act: "moveTop" }),
+  action("watchBlankAbove", "위에 빈칸 넣기", "watch", ["Ctrl+Space"], { kind: "watchRow", act: "blankAbove" }),
+  action("watchRemove", "줄 빼기 · 메모 지우기", "watch", ["Delete"], { kind: "watchRow", act: "remove" }),
+  action("watchCompare", "비교 종목으로 추가", "watch", ["Shift+Enter"], { kind: "watchRow", act: "compare" }),
   action("select", "선택 도구", "drawing", ["KeyV"], { kind: "select" }, true),
   action("magnet", "자석 켜기/끄기", "drawing", ["KeyG"], { kind: "magnet" }, true),
   action("magnetStrength", "자석 세기 바꾸기", "drawing", ["Shift+KeyG"], { kind: "magnetStrength" }, true),
@@ -150,7 +161,15 @@ const ARROW_CODES: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "Arrow
 const CHART_CTRL_CODES: ReadonlySet<string> = new Set(["KeyC", "KeyV", "KeyZ", "KeyY"]);
 const BROWSER_CTRL_CODES: ReadonlySet<string> = new Set(["KeyW", "KeyT", "KeyN", "KeyR", "KeyL"]);
 
-export function isLockedKey({ code, ctrl, alt, shift }: KeyCombo): boolean {
+const WATCH_ROW_FREED_CODES: ReadonlySet<string> = new Set(["Delete", "Backspace"]);
+const ENTER_CODES: ReadonlySet<string> = new Set(["Enter", "NumpadEnter"]);
+
+const freedForWatchRow = ({ code, ctrl, alt, shift }: KeyCombo): boolean =>
+  WATCH_ROW_FREED_CODES.has(code) || (ENTER_CODES.has(code) && (ctrl || alt || shift));
+
+export function isLockedKey(combo: KeyCombo, group?: HotkeyGroup): boolean {
+  if (group === "watch" && freedForWatchRow(combo)) return false;
+  const { code, ctrl, alt, shift } = combo;
   if (LOCKED_CODES.has(code)) return true;
   if (ARROW_CODES.has(code)) return !alt && !ctrl;
   if (ctrl) return CHART_CTRL_CODES.has(code) || (!alt && !shift && BROWSER_CTRL_CODES.has(code));
@@ -159,9 +178,9 @@ export function isLockedKey({ code, ctrl, alt, shift }: KeyCombo): boolean {
 
 export const LOCKED_KEY_LABELS: readonly string[] = ["Esc", "Tab", "Enter", "Delete", "Backspace", "방향키", "Ctrl+C", "Ctrl+V", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Shift+/", "Ctrl+W", "Ctrl+T", "Ctrl+N", "Ctrl+R", "Ctrl+L", "F5", "Ctrl·Alt·Shift만 누른 것"];
 
-const isBindableKey = (key: unknown): key is KeyString => {
+const isBindableKey = (key: unknown, group: HotkeyGroup | undefined): key is KeyString => {
   const combo = parseKey(key);
-  return combo !== null && !isLockedKey(combo);
+  return combo !== null && !isLockedKey(combo, group);
 };
 
 export function keyLabel(key: KeyString): string {
@@ -220,7 +239,12 @@ export function findAction(e: KeyLike, keys: ActionKeys, layout: Layout): Hotkey
 
 export function matchHotkey(e: KeyLike, layout: Layout, keys: ActionKeys): HotkeyAction | null {
   const effect = findAction(e, keys, layout)?.effect;
-  return effect && !isDrawingHotkey(effect) ? effect : null;
+  return effect && !isDrawingHotkey(effect) && !isWatchRowHotkey(effect) ? effect : null;
+}
+
+export function matchWatchRowHotkey(e: KeyLike, keys: ActionKeys): WatchRowAct | null {
+  const effect = ownerOf(keys, keyOf(e))?.effect;
+  return effect && isWatchRowHotkey(effect) ? effect.act : null;
 }
 
 export function matchDrawingHotkey(e: KeyLike, keys: ActionKeys): DrawingHotkey | null {
@@ -243,7 +267,7 @@ function withKeys(overrides: HotkeyOverrides, id: string, keys: readonly KeyStri
 }
 
 export function addKey(overrides: HotkeyOverrides, id: string, key: KeyString): AddKeyResult {
-  if (!isBindableKey(key)) return { kind: "locked" };
+  if (!isBindableKey(key, hotkeyAction(id)?.group)) return { kind: "locked" };
   if (keysOf(overrides, id).includes(key)) return { kind: "owned" };
   const by = ownerOf(actualKeys(overrides), key);
   return by ? { kind: "taken", by } : { kind: "added", hotkeys: withKeys(overrides, id, [...keysOf(overrides, id), key]) };
@@ -280,8 +304,9 @@ export function parseHotkeys(raw: unknown): { hotkeys: HotkeyOverrides; clean: b
   let clean = true;
   const given = new Map<string, readonly KeyString[]>();
   for (const [id, value] of Object.entries(raw)) {
-    if (!ACTION_BY_ID.has(id) || !Array.isArray(value)) { clean = false; continue; }
-    const kept = value.filter((key, i): key is KeyString => isBindableKey(key) && value.indexOf(key) === i);
+    const group = ACTION_BY_ID.get(id)?.group;
+    if (group === undefined || !Array.isArray(value)) { clean = false; continue; }
+    const kept = value.filter((key, i): key is KeyString => isBindableKey(key, group) && value.indexOf(key) === i);
     if (kept.length !== value.length) clean = false;
     given.set(id, kept);
   }
@@ -312,6 +337,19 @@ export const keyTitle = (label: string, keys: ActionKeys, id: string): string =>
   const shortcut = shortcutOf(keys, id);
   return shortcut ? `${label} (${shortcut})` : label;
 };
+
+const ARIA_NAMED_CODES = /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Enter|Space|Tab|Escape|F\d{1,2})$/;
+
+export function ariaKeyShortcut(key: KeyString): string {
+  const combo = parseKey(key);
+  if (!combo) return key;
+  const { code } = combo;
+  const base = ARIA_NAMED_CODES.test(code) ? code : code === "NumpadEnter" ? "Enter" : /^(Key[A-Z]|Digit\d)$/.test(code) ? code.replace(/^(Key|Digit)/, "") : codeLabel(code);
+  return [combo.ctrl && "Control", combo.alt && "Alt", combo.shift && "Shift", base].filter(Boolean).join("+");
+}
+
+export const ariaShortcutsOf = (keys: ActionKeys, ids: readonly string[]): string =>
+  ids.flatMap((id) => keys[id] ?? []).map(ariaKeyShortcut).join(" ");
 
 export const allShortcutsOf = (keys: ActionKeys, id: string): string => (keys[id] ?? []).map(keyLabel).join(" / ");
 

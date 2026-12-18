@@ -1,6 +1,8 @@
 import type { RefObject } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { Watchlist } from "../../api/generated/Watchlist";
+import { shortcutOf } from "../../lib/hotkeys";
+import { useActionKeys } from "../../stores/ui";
 import { PlusIcon, TrashIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { eraseMemo, insertMemoAboveMemo, insertMemoAtEnd, searchAboveMemo, searchAtEnd } from "./memoActions";
@@ -26,6 +28,7 @@ interface WatchSpotMenuProps {
 }
 
 export function WatchSpotMenu({ list, memo, x, y, root, focusTarget, className = "", onEdit, onClose }: WatchSpotMenuProps) {
+  const removeKey = shortcutOf(useActionKeys(), "watchRemove");
   const items: MenuItem[] = memo === null
     ? [
         { kind: "action", label: "종목 추가…", icon: <PlusIcon />, onSelect: () => searchAtEnd(list) },
@@ -37,7 +40,7 @@ export function WatchSpotMenu({ list, memo, x, y, root, focusTarget, className =
         { kind: "separator" },
         { kind: "action", label: "글자·배경색·아이콘 바꾸기", onSelect: () => onEdit(memo.id) },
         { kind: "separator" },
-        { kind: "action", label: "빈칸/메모 지우기", icon: <TrashIcon />, hint: "Del", danger: true, onSelect: () => eraseMemo(list, memo) },
+        { kind: "action", label: "빈칸/메모 지우기", icon: <TrashIcon />, hint: removeKey, danger: true, onSelect: () => eraseMemo(list, memo) },
       ];
   return (
     <Menu
