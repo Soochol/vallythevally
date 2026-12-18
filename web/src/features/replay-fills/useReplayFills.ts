@@ -147,7 +147,6 @@ export function useReplayHolding(code: SymbolCode, moment: ReplayMoment | null, 
     enabled: askable && day.status === "ready" && quantityAtTodayOpen !== null,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 10 * 60 * 1000,
-    retry: false,
     placeholderData: (previous, previousQuery) => {
       const key = previousQuery?.queryKey;
       return key !== undefined && key[1] === ref && key[2] === code && key[3] === date ? previous : undefined;

@@ -25,7 +25,7 @@ export const MARKET_REFRESH_MS = 60_000;
 export const refetchWhileMarketOpen = (refreshMs: number) => (): number =>
   pollIntervalMs(refreshMs, Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000), serverMarketClosedNow());
 
-const refreshingBase = { staleTime: MARKET_REFRESH_MS, refetchInterval: refetchWhileMarketOpen(MARKET_REFRESH_MS), retry: false } as const;
+const refreshingBase = { staleTime: MARKET_REFRESH_MS, refetchInterval: refetchWhileMarketOpen(MARKET_REFRESH_MS) } as const;
 const refreshing = { ...refreshingBase, placeholderData: keepPreviousData } as const;
 
 const path = (route: string, market: Market, period?: MarketOverviewPeriod) =>

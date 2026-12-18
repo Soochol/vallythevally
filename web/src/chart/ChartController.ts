@@ -21,6 +21,7 @@ import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
+import { withReadRetry } from "../api/retry";
 import { formatPrice } from "../lib/format";
 import { isIndexCode, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { venueLabel } from "../lib/venue";
@@ -434,6 +435,7 @@ export class ChartController {
       onReorderPrice: (indicatorId, place) => deps.onPriceIndicatorReorder?.(indicatorId, place),
     });
     const fetchLatest = deps.fetchPage ?? fetchBarsPage;
+    const fetchAuxiliaryPage: FetchPage = (q, signal) => withReadRetry((s) => fetchLatest(q, s ?? signal), signal);
     const fetchFirstFitting: FetchPage = (q, signal) => fetchLatest(this.withFirstPageLimit(q), signal);
     const fetchJump = deps.fetchJump ?? fetchJumpPage;
     const fetchJumpFirstFitting: FetchJump = (q, signal) => fetchJump(this.withFirstPageLimit(q), signal);
@@ -488,10 +490,10 @@ export class ChartController {
         requestFrame: () => this.legendScheduler.requestLegendSources("compare"),
         guard: (draw) => this.viewport.silently(draw),
       },
-      deps.fetchPage ?? fetchBarsPage,
+      fetchAuxiliaryPage,
       deps.socket,
     );
-    this.fineBars = new FineBars(deps.fetchPage ?? fetchBarsPage, deps.socket);
+    this.fineBars = new FineBars(fetchAuxiliaryPage, deps.socket);
     this.unwatch = deps.socket?.watch(() => this.onConnection()) ?? (() => {});
 
     this.chart.subscribeCrosshairMove((p) => {

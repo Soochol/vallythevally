@@ -134,7 +134,6 @@ export function useBookFeed(
     enabled,
     staleTime: 0,
     gcTime: 0,
-    retry: false,
     refetchInterval: polling ? BOOK_POLL_MS : false,
   });
   const receiving = useBookReceiving(polling, snapshot.dataUpdatedAt);

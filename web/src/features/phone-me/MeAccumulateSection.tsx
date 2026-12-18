@@ -16,7 +16,6 @@ export function MeAccumulateSection({ active, onOpenAccumulatePage }: MeAccumula
   const rulesQuery = useQuery({
     queryKey: ACCUMULATE_RULES_QUERY_KEY,
     queryFn: () => fetchRules(),
-    retry: false,
     enabled: active && connected,
   });
   const editButton = (

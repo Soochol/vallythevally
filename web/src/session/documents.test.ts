@@ -430,6 +430,31 @@ describe("요청 한도(429) 전달", () => {
     });
   });
 
+  test("429 본문에 retryAt이 있으면 Retry-After보다 우선하고 Date 헤더를 함께 전달한다", async () => {
+    const serverDate = new Date(NOW_MS).toUTCString();
+    const bodyRetryAt = NOW_MS / 1000 + 3;
+    const limited = new DocumentAdapter(
+      async () =>
+        Response.json(
+          { code: "rate_limited", message: "잠시 뒤", retryAt: bodyRetryAt },
+          { status: 429, headers: { Date: serverDate, "Retry-After": "12" } },
+        ),
+      compilesUnlessSmaa,
+    );
+    const res = await limited.handle("/api/screens", init("GET"));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Date")).toBe(serverDate);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "internal",
+        message: "잠시 뒤",
+        reason: "rate_limited",
+        retryAt: bodyRetryAt,
+        manualActionRequired: false,
+      },
+    });
+  });
+
   test("429 본문이 비어 있어도 중립 문구와 rate_limited 사유를 돌려준다", async () => {
     const limited = new DocumentAdapter(async () => new Response("too many", { status: 429 }), compilesUnlessSmaa);
     const res = await limited.handle("/api/screens", init("GET"));

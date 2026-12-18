@@ -27,6 +27,5 @@ export function askUntilSettled<T>(load: (signal: AbortSignal) => Promise<T>, is
     },
     refetchInterval: (query: ReceivedQuery<T>) => (settled(query) ? (false as const) : RETRY_MS),
     staleTime: (query: ReceivedQuery<T>) => (settled(query) ? Infinity : 0),
-    retry: false,
   };
 }
