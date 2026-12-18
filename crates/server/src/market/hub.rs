@@ -14,7 +14,7 @@ use domain::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::expected_history::{BoardSession, CallAuctionKind, ExpectedHistoryBoard, call_auction_for_expected};
+use super::expected_history::{BoardSession, CallAuctionKind, ExpectedHistoryBoard, call_auction_for_expected, exchange_matches_market};
 use super::outbox::Outbox;
 use super::subscriptions::{Holder, SubscriptionManager};
 use super::venue_volume::{DayTallies, DayVolumes, Fill};
@@ -964,7 +964,7 @@ impl MarketHub {
             _ => None,
         };
         if let (Symbol::Stock(code), Some(exchange)) = (symbol, tick.exchange) {
-            self.last_fill.insert((code, exchange), at);
+            self.last_fill.entry((code, exchange)).and_modify(|prev| *prev = (*prev).max(at)).or_insert(at);
         }
         let mut watchers = self.manager.watchers(symbol).peekable();
         if watchers.peek().is_none() {
@@ -1046,14 +1046,16 @@ impl MarketHub {
             }
         }
         if !book_targets.is_empty() {
+            let krx_closed = self.krx_closed_at(code, at);
             let mut updated_venues: HashMap<Venue, api::FeedBook> = HashMap::new();
             for (conn, sub) in book_targets {
                 let Some(venue) = self.conns.get(&conn).and_then(|c| c.feeds.get(&sub)).map(|f| f.venue) else {
                     continue;
                 };
                 let vi_matches = self.vi.active_accepts_expected(code, venue, at);
-                let auction_matches = quotes::call_auction_window(expected.hhmmss, venue, nxt_enabled).is_some();
-                if !quotes::expected_moves_row(venue, from, nxt_enabled, expected.hhmmss) && !vi_matches && !auction_matches {
+                let auction = quotes::call_auction_window(expected.hhmmss, venue, nxt_enabled, krx_closed);
+                let auction_matches = auction.is_some_and(|window| exchange_matches_market(Some(from), window.market()));
+                if !vi_matches && !auction_matches {
                     continue;
                 }
                 self.last_expected.insert((symbol, venue), (trade, at));
@@ -1350,8 +1352,13 @@ impl MarketHub {
             *book
         } else if let Some((cached, cached_at)) = self.last_expected.get(&(book.symbol, book.venue)).copied()
             && cached_at.kst_date() == book_at.kst_date()
-            && (quotes::call_auction_window(book_at.kst_time_of_day(), book.venue, nxt_enabled)
-                .is_some_and(|window| quotes::call_auction_window(cached_at.kst_time_of_day(), book.venue, nxt_enabled) == Some(window))
+            && (quotes::same_call_auction_window(
+                book_at.kst_time_of_day(),
+                cached_at.kst_time_of_day(),
+                book.venue,
+                nxt_enabled,
+                stock_code.and_then(|code| self.last_fill.get(&(code, Exchange::Krx)).copied().filter(|filled| filled.kst_date() == book_at.kst_date())),
+            )
                 || stock_code.is_some_and(|code| {
                     self.vi.active_accepts_expected(code, book.venue, cached_at)
                         && self.vi.active_accepts_expected(code, book.venue, book_at)
@@ -1653,10 +1660,15 @@ impl MarketHub {
         }
     }
 
+    fn krx_closed_at(&self, code: StockCode, at: KstTime) -> bool {
+        let fill = self.last_fill.get(&(code, Exchange::Krx)).copied().filter(|filled| filled.kst_date() == at.kst_date());
+        quotes::krx_closed_at(at.kst_time_of_day(), fill)
+    }
+
     fn record_stream_expected(&mut self, code: StockCode, from: Exchange, nxt_enabled: bool, expected: ExpectedTrade, at: KstTime) {
         let krx_vi = self.vi.active_trigger_at(code, ViMarket::Krx, at);
         let nxt_vi = self.vi.active_trigger_at(code, ViMarket::Nxt, at);
-        let auction = call_auction_for_expected(at.kst_time_of_day(), nxt_enabled);
+        let auction = call_auction_for_expected(at.kst_time_of_day(), nxt_enabled, self.krx_closed_at(code, at));
         let krx_auction = auction.filter(|kind| kind.market() == ViMarket::Krx);
         let nxt_auction = auction.filter(|kind| kind.market() == ViMarket::Nxt);
         let route_krx_vi = krx_vi.filter(|_| from == Exchange::Krx || nxt_vi.is_none());
@@ -1672,7 +1684,7 @@ impl MarketHub {
     fn record_book_expected(&mut self, code: StockCode, venue: Venue, nxt_enabled: bool, expected: ExpectedTrade, book_at: KstTime) {
         let krx_vi = self.vi.active_trigger_at(code, ViMarket::Krx, book_at);
         let nxt_vi = self.vi.active_trigger_at(code, ViMarket::Nxt, book_at);
-        let auction = quotes::call_auction_window(book_at.kst_time_of_day(), venue, nxt_enabled);
+        let auction = quotes::call_auction_window(book_at.kst_time_of_day(), venue, nxt_enabled, self.krx_closed_at(code, book_at));
         match venue {
             Venue::Krx => {
                 self.record_market_expected(code, ViMarket::Krx, krx_vi, auction, expected, book_at);
@@ -5280,7 +5292,20 @@ mod tests {
 
         let nxt_vi_rel = ViAlert { released: Some(TimeOfDay::hms(15, 26, 0).unwrap()), ..nxt_vi };
         vi_event(&h, nxt_vi_rel).await;
-        h.clock.jump(5 * 60 + 10);
+        h.clock.jump(5 * 60 + 2);
+        let krx_close_tick = RealTick {
+            symbol: samsung_symbol(),
+            hhmmss: TimeOfDay::hms(15, 30, 2).unwrap(),
+            price: won(83_600),
+            qty: Volume(1_000),
+            exchange: Some(Exchange::Krx),
+            day: None,
+            strength_centi: None,
+            same_time_ratio_centi: None,
+            side: None,
+        };
+        h.events.send(StreamEvent::Tick { tick: krx_close_tick, received_at: at(15, 30, 2) }).await.unwrap();
+        h.clock.jump(8);
         let q_after = ExpectedQuote {
             symbol: samsung_symbol(),
             hhmmss: TimeOfDay::hms(15, 30, 10).unwrap(),
@@ -5298,6 +5323,200 @@ mod tests {
         let nxt_sessions = h.hub.expected_history(samsung_code, Venue::Nxt, day).await;
         let nxt_after = nxt_sessions.iter().find(|s| matches!(s.key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::NxtAfter, .. })).expect("15:30:10 NxtAfter 기록");
         assert_eq!(nxt_after.points.len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_auction_tail_routes_to_closing_until_krx_fill_for_krx_only_and_nxt() {
+        use crate::market::expected_history::ExpectedSessionKey;
+        let h = harness(at(15, 29, 55), morning_chart(), Duration::ZERO);
+        live(&h).await;
+        let samsung_code = StockCode::parse(SAMSUNG).unwrap();
+        let krx_only_code = StockCode::parse(NEXTRADE_EXCLUDED).unwrap();
+        let krx_only_sym = Symbol::Stock(krx_only_code);
+        let day = at(15, 29, 55).kst_date();
+        let (conn, out) = connect(&h).await;
+        subscribe_feed(&h, conn, "s-all", FeedKind::Book, Venue::Combined);
+        subscribe_feed(&h, conn, "s-krx", FeedKind::Book, Venue::Krx);
+        subscribe_feed(&h, conn, "s-nxt", FeedKind::Book, Venue::Nxt);
+        h.hub.subscribe_feed(conn, sub("k-krx"), krx_only_sym, FeedKind::Book, Venue::Krx);
+        take(&out).await;
+
+        let push_book = |sym: Symbol, venue: Venue, hms: (u32, u32, u32)| {
+            let StreamEvent::Book { mut book, .. } = book_event_on(&h, venue, 70_100, 10) else { unreachable!() };
+            book.symbol = sym;
+            book.hhmmss = TimeOfDay::hms(hms.0, hms.1, hms.2).unwrap();
+            StreamEvent::Book { book, received_at: at(hms.0, hms.1, hms.2) }
+        };
+        let push_expected = |sym: Symbol, hms: (u32, u32, u32), price_won: u64, qty: u64| StreamEvent::Expected {
+            quote: ExpectedQuote { symbol: sym, hhmmss: TimeOfDay::hms(hms.0, hms.1, hms.2).unwrap(), price: won(price_won), change_centi: 10_000, expected_qty: Volume(qty) },
+            received_at: at(hms.0, hms.1, hms.2),
+        };
+        let push_krx_fill = |sym: Symbol, hms: (u32, u32, u32), price_won: u64| StreamEvent::Tick {
+            tick: RealTick {
+                symbol: sym,
+                hhmmss: TimeOfDay::hms(hms.0, hms.1, hms.2).unwrap(),
+                price: won(price_won),
+                qty: Volume(500),
+                exchange: Some(Exchange::Krx),
+                day: None,
+                strength_centi: None,
+                same_time_ratio_centi: None,
+                side: None,
+            },
+            received_at: at(hms.0, hms.1, hms.2),
+        };
+        let collect_books = |msgs: Vec<ServerMessage>| -> BTreeMap<String, Option<api::FeedExpected>> {
+            msgs.into_iter()
+                .filter_map(|msg| match msg {
+                    ServerMessage::FeedBook { sub, book } => Some((sub, book.expected)),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        for venue in [Venue::Combined, Venue::Krx, Venue::Nxt] {
+            h.events.send(push_book(samsung_symbol(), venue, (15, 29, 55))).await.unwrap();
+        }
+        h.events.send(push_book(krx_only_sym, Venue::Combined, (15, 29, 55))).await.unwrap();
+        take(&out).await;
+
+        h.clock.jump(15);
+        h.events.send(push_expected(samsung_symbol(), (15, 30, 10), 70_200, 300)).await.unwrap();
+        h.events.send(push_expected(krx_only_sym, (15, 30, 10), 50_200, 100)).await.unwrap();
+        let before_fill = collect_books(take(&out).await);
+        assert_eq!(before_fill.get("s-all"), Some(&Some(api::FeedExpected { price: 70_200.0, qty: 300 })));
+        assert_eq!(before_fill.get("s-krx"), Some(&Some(api::FeedExpected { price: 70_200.0, qty: 300 })));
+        assert_eq!(before_fill.get("s-nxt"), None);
+        assert_eq!(before_fill.get("k-krx"), Some(&Some(api::FeedExpected { price: 50_200.0, qty: 100 })));
+
+        h.clock.jump(10);
+        h.events.send(push_krx_fill(samsung_symbol(), (15, 30, 20), 70_200)).await.unwrap();
+        h.events.send(push_krx_fill(krx_only_sym, (15, 30, 20), 50_200)).await.unwrap();
+        take(&out).await;
+
+        h.clock.jump(5);
+        h.events.send(push_expected(samsung_symbol(), (15, 30, 25), 70_400, 120)).await.unwrap();
+        h.events.send(push_expected(krx_only_sym, (15, 30, 25), 50_400, 80)).await.unwrap();
+        let after_fill = collect_books(take(&out).await);
+        assert_eq!(after_fill.get("s-all"), Some(&Some(api::FeedExpected { price: 70_400.0, qty: 120 })));
+        assert_eq!(after_fill.get("s-nxt"), Some(&Some(api::FeedExpected { price: 70_400.0, qty: 120 })));
+        assert_eq!(after_fill.get("s-krx"), None);
+        assert_eq!(after_fill.get("k-krx"), None);
+
+        let s_krx = h.hub.expected_history(samsung_code, Venue::Krx, day).await;
+        assert_eq!(s_krx.len(), 1);
+        assert!(matches!(s_krx[0].key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::Closing, .. }));
+        assert!(!s_krx[0].active);
+        assert_eq!(s_krx[0].ended_at, Some(at(15, 30, 20)));
+        assert_eq!(s_krx[0].points.len(), 1);
+
+        let s_nxt = h.hub.expected_history(samsung_code, Venue::Nxt, day).await;
+        assert_eq!(s_nxt.len(), 1);
+        assert!(matches!(s_nxt[0].key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::NxtAfter, .. }));
+        assert_eq!(s_nxt[0].points.len(), 1);
+
+        let k_krx = h.hub.expected_history(krx_only_code, Venue::Krx, day).await;
+        assert_eq!(k_krx.len(), 1);
+        assert!(!k_krx[0].active);
+        assert_eq!(k_krx[0].ended_at, Some(at(15, 30, 20)));
+        assert_eq!(k_krx[0].points.len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_auction_vi_extension_and_1533_unfilled_cap() {
+        use crate::market::expected_history::ExpectedSessionKey;
+        let h = harness(at(15, 30, 15), morning_chart(), Duration::ZERO);
+        live(&h).await;
+        let samsung_code = StockCode::parse(SAMSUNG).unwrap();
+        let krx_only_code = StockCode::parse(NEXTRADE_EXCLUDED).unwrap();
+        let krx_only_sym = Symbol::Stock(krx_only_code);
+        let day = at(15, 30, 15).kst_date();
+
+        let krx_vi = ViAlert {
+            code: samsung_code,
+            market: ViMarket::Krx,
+            direction: Some(crate::market_source::vi::ViDirection::Up),
+            trigger_price: Some(won(72_000)),
+            static_base: Some(won(70_000)),
+            triggered: TimeOfDay::hms(15, 30, 15).unwrap(),
+            released: None,
+        };
+        vi_event(&h, krx_vi).await;
+
+        h.clock.jump(75);
+        h.events
+            .send(StreamEvent::Expected {
+                quote: ExpectedQuote {
+                    symbol: samsung_symbol(),
+                    hhmmss: TimeOfDay::hms(15, 31, 30).unwrap(),
+                    price: won(72_100),
+                    change_centi: 10_000,
+                    expected_qty: Volume(250),
+                },
+                received_at: at(15, 31, 30),
+            })
+            .await
+            .unwrap();
+        h.hub.ping().await;
+        let during_ext = h.hub.expected_history(samsung_code, Venue::Krx, day).await;
+        assert_eq!(during_ext.len(), 1);
+        assert!(matches!(during_ext[0].key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::Closing, .. }));
+        assert!(during_ext[0].active);
+        assert_eq!(during_ext[0].points.len(), 1);
+
+        h.clock.jump(70);
+        vi_event(&h, ViAlert { released: Some(TimeOfDay::hms(15, 32, 40).unwrap()), ..krx_vi }).await;
+        h.events
+            .send(StreamEvent::Tick {
+                tick: RealTick {
+                    symbol: samsung_symbol(),
+                    hhmmss: TimeOfDay::hms(15, 32, 40).unwrap(),
+                    price: won(72_200),
+                    qty: Volume(900),
+                    exchange: Some(Exchange::Krx),
+                    day: None,
+                    strength_centi: None,
+                    same_time_ratio_centi: None,
+                    side: None,
+                },
+                received_at: at(15, 32, 40),
+            })
+            .await
+            .unwrap();
+        h.hub.ping().await;
+        let after_ext = h.hub.expected_history(samsung_code, Venue::Krx, day).await;
+        assert!(!after_ext[0].active);
+        assert_eq!(after_ext[0].ended_at, Some(at(15, 32, 40)));
+
+        let remaining = at(15, 32, 59).unix() - h.clock.now().unix();
+        if remaining > 0 {
+            h.clock.jump(remaining);
+        }
+        h.events
+            .send(StreamEvent::Expected {
+                quote: ExpectedQuote {
+                    symbol: krx_only_sym,
+                    hhmmss: TimeOfDay::hms(15, 32, 59).unwrap(),
+                    price: won(50_100),
+                    change_centi: 5_000,
+                    expected_qty: Volume(150),
+                },
+                received_at: at(15, 32, 59),
+            })
+            .await
+            .unwrap();
+        h.hub.ping().await;
+        let before_cap = h.hub.expected_history(krx_only_code, Venue::Krx, day).await;
+        assert_eq!(before_cap.len(), 1);
+        assert!(before_cap[0].active);
+        assert_eq!(before_cap[0].ended_at, None);
+
+        h.clock.jump(1);
+        let at_cap = h.hub.expected_history(krx_only_code, Venue::Krx, day).await;
+        assert_eq!(at_cap.len(), 1);
+        assert!(!at_cap[0].active);
+        assert_eq!(at_cap[0].ended_at, Some(at(15, 33, 0)));
+        assert_eq!(at_cap[0].outcome, None);
     }
 
     #[tokio::test(start_paused = true)]

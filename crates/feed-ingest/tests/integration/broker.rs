@@ -231,6 +231,81 @@ fn an_auction_expected_fill_refreshes_the_last_book_and_carries_into_later_books
 }
 
 #[test]
+fn closing_auction_expected_carries_past_1530_until_krx_fill_for_krx_only_and_nxt() {
+    let krx_tick = |hms: (u32, u32, u32), won: u64| {
+        let mut event = tick_at("005930", won, 100, hms, Some(Exchange::Krx));
+        if let StreamEvent::Tick { received_at, .. } = &mut event {
+            *received_at = kst(hms.0, hms.1, hms.2);
+        }
+        event
+    };
+
+    let mut krx_only = Normalizer::default();
+    krx_only.push(plain_book(Venue::Krx, (15, 29, 55), None));
+    let tail_fill = Some(ExpectedFill { price: 71_000, quantity: 300 });
+    assert_eq!(books(&krx_only.push(expected_quote((15, 30, 10), 71_000, 300))), vec![(FeedVenue::Krx, ms(15, 30, 10), tail_fill)]);
+    assert_eq!(books(&krx_only.push(plain_book(Venue::Krx, (15, 30, 15), None))), vec![(FeedVenue::Krx, ms(15, 30, 15), tail_fill)]);
+    krx_only.push(krx_tick((15, 30, 20), 71_000));
+    assert_eq!(books(&krx_only.push(plain_book(Venue::Krx, (15, 30, 21), None))), vec![(FeedVenue::Krx, ms(15, 30, 21), None)]);
+    assert!(books(&krx_only.push(expected_quote((15, 30, 25), 71_200, 50))).is_empty());
+
+    let listing = NxtListing::default();
+    listing.replace([domain::StockCode::parse("005930").unwrap()]);
+    let mut nxt = Normalizer::new(BarWants::default(), listing.clone());
+    nxt.push(plain_book(Venue::Combined, (15, 29, 55), None));
+    nxt.push(plain_book(Venue::Krx, (15, 29, 55), None));
+    nxt.push(plain_book(Venue::Nxt, (15, 30, 5), None));
+    assert_eq!(
+        books(&nxt.push(expected_quote((15, 30, 10), 71_000, 300))),
+        vec![(FeedVenue::Combined, ms(15, 30, 10), tail_fill), (FeedVenue::Krx, ms(15, 30, 10), tail_fill)]
+    );
+    assert_eq!(books(&nxt.push(plain_book(Venue::Combined, (15, 30, 15), None))), vec![(FeedVenue::Combined, ms(15, 30, 15), tail_fill)]);
+    assert_eq!(books(&nxt.push(plain_book(Venue::Krx, (15, 30, 15), None))), vec![(FeedVenue::Krx, ms(15, 30, 15), tail_fill)]);
+    assert_eq!(books(&nxt.push(plain_book(Venue::Nxt, (15, 30, 15), None))), vec![(FeedVenue::Nxt, ms(15, 30, 15), None)]);
+    nxt.push(krx_tick((15, 30, 20), 71_000));
+    assert_eq!(books(&nxt.push(plain_book(Venue::Combined, (15, 30, 21), None))), vec![(FeedVenue::Combined, ms(15, 30, 21), None)]);
+    assert_eq!(books(&nxt.push(plain_book(Venue::Krx, (15, 30, 21), None))), vec![(FeedVenue::Krx, ms(15, 30, 21), None)]);
+    let after_fill = Some(ExpectedFill { price: 71_200, quantity: 50 });
+    assert_eq!(
+        books(&nxt.push(expected_quote((15, 30, 25), 71_200, 50))),
+        vec![(FeedVenue::Combined, ms(15, 30, 25), after_fill), (FeedVenue::Nxt, ms(15, 30, 25), after_fill)]
+    );
+    assert_eq!(books(&nxt.push(plain_book(Venue::Combined, (15, 30, 30), None))), vec![(FeedVenue::Combined, ms(15, 30, 30), after_fill)]);
+    assert_eq!(books(&nxt.push(plain_book(Venue::Nxt, (15, 30, 30), None))), vec![(FeedVenue::Nxt, ms(15, 30, 30), after_fill)]);
+    assert_eq!(books(&nxt.push(plain_book(Venue::Krx, (15, 30, 30), None))), vec![(FeedVenue::Krx, ms(15, 30, 30), None)]);
+
+    let mut vi_ext = Normalizer::new(BarWants::default(), listing);
+    let vi_alert = |released: Option<TimeOfDay>| broker_io::market_source::vi::ViAlert {
+        code: domain::StockCode::parse("005930").unwrap(),
+        market: broker_io::market_source::vi::ViMarket::Krx,
+        direction: None,
+        trigger_price: Some(won_price(71_500)),
+        static_base: Some(won_price(70_000)),
+        triggered: TimeOfDay::hms(15, 30, 15).unwrap(),
+        released,
+    };
+    vi_ext.push(StreamEvent::Vi { signal: ViSignal::Alert(vi_alert(None)), received_at: kst(15, 30, 15) });
+    vi_ext.push(plain_book(Venue::Krx, (15, 30, 16), None));
+    vi_ext.push(plain_book(Venue::Combined, (15, 30, 16), None));
+    vi_ext.push(plain_book(Venue::Nxt, (15, 30, 16), None));
+    let ext_fill = Some(ExpectedFill { price: 71_600, quantity: 80 });
+    assert_eq!(
+        books(&vi_ext.push(expected_quote((15, 31, 30), 71_600, 80))),
+        vec![(FeedVenue::Combined, ms(15, 31, 30), ext_fill), (FeedVenue::Krx, ms(15, 31, 30), ext_fill)]
+    );
+    vi_ext.push(StreamEvent::Vi { signal: ViSignal::Alert(vi_alert(TimeOfDay::hms(15, 32, 40))), received_at: kst(15, 32, 40) });
+    vi_ext.push(krx_tick((15, 32, 40), 71_600));
+    assert_eq!(books(&vi_ext.push(plain_book(Venue::Krx, (15, 32, 45), None))), vec![(FeedVenue::Krx, ms(15, 32, 45), None)]);
+
+    let mut unfilled = Normalizer::default();
+    unfilled.push(plain_book(Venue::Krx, (15, 32, 50), None));
+    let cap_fill = Some(ExpectedFill { price: 71_000, quantity: 100 });
+    assert_eq!(books(&unfilled.push(expected_quote((15, 32, 59), 71_000, 100))), vec![(FeedVenue::Krx, ms(15, 32, 59), cap_fill)]);
+    assert_eq!(books(&unfilled.push(plain_book(Venue::Krx, (15, 33, 0), None))), vec![(FeedVenue::Krx, ms(15, 33, 0), None)]);
+    assert!(books(&unfilled.push(expected_quote((15, 33, 1), 71_050, 100))).is_empty());
+}
+
+#[test]
 fn during_a_vi_the_book_expected_fill_carries_until_the_vi_is_released() {
     let mut normalizer = Normalizer::default();
     let alert = |released: Option<TimeOfDay>| broker_io::market_source::vi::ViAlert {
@@ -309,23 +384,23 @@ fn an_expected_quote_during_a_vi_refreshes_the_book_and_the_vi_lapses_after_its_
 #[test]
 fn an_nxt_tick_marks_the_symbol_as_nxt_listed_but_an_empty_nxt_book_does_not() {
     let mut empty = Normalizer::default();
-    let mut blank = plain_book(Venue::Nxt, (15, 32, 0), None);
+    let mut blank = plain_book(Venue::Nxt, (15, 34, 0), None);
     if let StreamEvent::Book { book, .. } = &mut blank {
         book.asks = [None; stream::BOOK_DEPTH];
     }
     empty.push(blank);
-    empty.push(plain_book(Venue::Krx, (15, 32, 1), None));
-    assert!(books(&empty.push(expected_quote((15, 32, 5), 70_900, 3))).is_empty(), "NXT 종목이 아니면 NXT 칸을 움직이지 않는다");
+    empty.push(plain_book(Venue::Krx, (15, 34, 1), None));
+    assert!(books(&empty.push(expected_quote((15, 34, 5), 70_900, 3))).is_empty(), "NXT 종목이 아니면 NXT 칸을 움직이지 않는다");
 
     let mut seen = Normalizer::default();
-    let mut nxt_tick = tick_at("005930", 70_900, 1, (15, 31, 59), Some(Exchange::Nxt));
+    let mut nxt_tick = tick_at("005930", 70_900, 1, (15, 33, 59), Some(Exchange::Nxt));
     if let StreamEvent::Tick { received_at, .. } = &mut nxt_tick {
-        *received_at = kst(15, 32, 0);
+        *received_at = kst(15, 34, 0);
     }
     seen.push(nxt_tick);
-    seen.push(plain_book(Venue::Nxt, (15, 32, 1), None));
-    seen.push(plain_book(Venue::Krx, (15, 32, 1), None));
-    assert_eq!(books(&seen.push(expected_quote((15, 32, 5), 70_900, 3))).into_iter().map(|(venue, _, _)| venue).collect::<Vec<_>>(), vec![FeedVenue::Nxt]);
+    seen.push(plain_book(Venue::Nxt, (15, 34, 1), None));
+    seen.push(plain_book(Venue::Krx, (15, 34, 1), None));
+    assert_eq!(books(&seen.push(expected_quote((15, 34, 5), 70_900, 3))).into_iter().map(|(venue, _, _)| venue).collect::<Vec<_>>(), vec![FeedVenue::Nxt]);
 }
 
 #[test]
@@ -333,11 +408,11 @@ fn an_nxt_listed_symbol_sends_the_after_market_expected_fill_to_its_nxt_book() {
     let listing = NxtListing::default();
     listing.replace([domain::StockCode::parse("005930").unwrap()]);
     let mut normalizer = Normalizer::new(BarWants::default(), listing);
-    normalizer.push(plain_book(Venue::Nxt, (15, 32, 0), None));
-    normalizer.push(plain_book(Venue::Krx, (15, 32, 0), None));
+    normalizer.push(plain_book(Venue::Nxt, (15, 34, 0), None));
+    normalizer.push(plain_book(Venue::Krx, (15, 34, 0), None));
     let fill = Some(ExpectedFill { price: 70_900, quantity: 3 });
-    assert_eq!(books(&normalizer.push(expected_quote((15, 32, 5), 70_900, 3))), vec![(FeedVenue::Nxt, ms(15, 32, 5), fill)]);
-    assert_eq!(books(&normalizer.push(plain_book(Venue::Nxt, (15, 32, 9), None))), vec![(FeedVenue::Nxt, ms(15, 32, 9), fill)]);
+    assert_eq!(books(&normalizer.push(expected_quote((15, 34, 5), 70_900, 3))), vec![(FeedVenue::Nxt, ms(15, 34, 5), fill)]);
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Nxt, (15, 34, 9), None))), vec![(FeedVenue::Nxt, ms(15, 34, 9), fill)]);
 }
 
 #[test]

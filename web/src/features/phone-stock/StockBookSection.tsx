@@ -5,7 +5,8 @@ import { useFundamentals } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
-import { type CallAuctionViewState, useCallAuctionSession } from "../../stores/callAuctionSession";
+import { type CallAuctionViewState, useCallAuctionSession, useKrxCloseFilledAt } from "../../stores/callAuctionSession";
+import { kstDayOf } from "../../stores/expectedHistory";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
@@ -111,6 +112,7 @@ function StockBookContent({
   const nxtVi = useSymbolVi(code, "nxt");
   const viActive = krxVi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveBookEnabled || replay.kind === "past", liveBookEnabled && viActive);
+  const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), liveBookEnabled);
   const nxtEnabled = info?.nxtEnabled === true;
   const { book, closingNote } = useClosingBook({
     code,
@@ -134,6 +136,7 @@ function StockBookContent({
     nxtEnabled,
     nowSeconds,
     skipSpreadGap: false,
+    krxClosedAt,
   });
 
   const { liveView, view, expected, venueVi: expectedVi, headPrice: lastPrice, headPreviousClose: previousClose } = market;

@@ -7,7 +7,7 @@ import {
   toggleSessionCollapsed,
 } from "./collapseMemory";
 import { computeEmptyRowDock, LADDER_TOP_PAD_PX } from "./emptyRowDock";
-import { resolveViTimer } from "./model";
+import { type ActiveAuctionSession, resolveExpectedTimer, resolveViTimer } from "./model";
 import { ENDED_HOLD_SEC, remainingHoldSeconds } from "./useExpectedSessionLatch";
 
 afterEach(clearCollapseMemory);
@@ -220,6 +220,42 @@ describe("resolveViTimer", () => {
       spoken: "해제 대기 7초 경과",
       late: true,
       overtime: true,
+    });
+  });
+});
+
+describe("resolveExpectedTimer", () => {
+  it("동시호가 awaitingFill이면 카운트다운 대신 체결 대기를 반환한다", () => {
+    const base: ActiveAuctionSession = {
+      kind: "auction",
+      sessionKey: "auction:005930:1:closing",
+      auctionKind: "closing",
+      market: "krx",
+      tone: "warning",
+      badgeFull: "장후동시",
+      badgeShort: "장후",
+      fullLabel: "장후 동시호가 · KRX",
+      startSecond: 15 * 3600 + 20 * 60,
+      endSecond: 15 * 3600 + 30 * 60,
+      remainingSec: 0,
+      durationSec: 600,
+      expectedSeries: [],
+      outcomeLabel: "종가",
+      awaitingFill: true,
+    };
+    expect(resolveExpectedTimer(base)).toEqual({
+      fullText: "체결 대기",
+      shortText: "대기",
+      spoken: "체결 대기",
+      late: true,
+      overtime: true,
+    });
+    expect(resolveExpectedTimer({ ...base, remainingSec: 10, awaitingFill: false })).toEqual({
+      fullText: "00:10",
+      shortText: "00:10",
+      spoken: "남은 시간 10초",
+      late: true,
+      overtime: false,
     });
   });
 });

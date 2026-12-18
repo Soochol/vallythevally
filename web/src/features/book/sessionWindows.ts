@@ -5,7 +5,7 @@ import type { ViState } from "../../api/generated/ViState";
 import { kstDay, kstDayStart } from "../../lib/kst";
 import { CLOSE_MINUTE_END_SECOND, REGULAR_CLOSE_SECOND } from "../../lib/marketSession";
 import { isMarketOpen } from "../../lib/time";
-import { activeCallAuction, clockSec, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
+import { activeCallAuction, clockSec, isKrxCloseFilledOnDay, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
 import { secondOfDay } from "../../feed/tradeTape";
 
 export interface ExpectedFill {
@@ -66,8 +66,8 @@ export function isRegularSession(time: UnixSeconds): boolean {
   return rangeIndexOf(REGULAR_SESSION, time) !== null;
 }
 
-export function isNxtAfterAuction(time: UnixSeconds, venue: Venue = "combined", nxtEnabled = false): boolean {
-  return isNxtAfterAuctionWindow(time, venue, nxtEnabled);
+export function isNxtAfterAuction(time: UnixSeconds, venue: Venue = "combined", nxtEnabled = false, krxClosed = false): boolean {
+  return isNxtAfterAuctionWindow(time, venue, nxtEnabled, krxClosed);
 }
 
 export function visibleExpected(
@@ -77,18 +77,21 @@ export function visibleExpected(
   vi?: (Pick<ViState, "active" | "triggeredAt"> & { readonly market?: ViState["market"] }) | null,
   venue: Venue = "combined",
   nxtEnabled = false,
+  krxClosedAt: UnixSeconds | null = null,
 ): ExpectedFill | null {
   if (frameTime === null || expected === null || !(expected.price > 0) || kstDay(frameTime) !== kstDay(now)) return null;
+  const nowClosed = isKrxCloseFilledOnDay(krxClosedAt, now);
+  const frameClosed = nowClosed && krxClosedAt !== null && frameTime >= krxClosedAt;
   if (
     vi?.active &&
     (vi.triggeredAt === null || frameTime >= vi.triggeredAt) &&
-    !(venue === "combined" && vi.market === "nxt" && isKrxCombinedCallAuction(frameTime))
+    !(venue === "combined" && vi.market === "nxt" && isKrxCombinedCallAuction(frameTime, frameClosed))
   ) {
     return expected;
   }
-  const frameAuction = activeCallAuction(frameTime, venue, nxtEnabled);
+  const frameAuction = activeCallAuction(frameTime, venue, nxtEnabled, frameClosed);
   if (frameAuction === null) return null;
-  const nowAuction = activeCallAuction(now, venue, nxtEnabled);
+  const nowAuction = activeCallAuction(now, venue, nxtEnabled, nowClosed);
   return nowAuction !== null && frameAuction.kind === nowAuction.kind ? expected : null;
 }
 

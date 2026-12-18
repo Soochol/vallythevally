@@ -183,18 +183,27 @@ async fn an_expected_row_does_not_carry_yesterdays_volume() {
 }
 
 #[test]
-fn after_close_tail_window_splits_at_1531_and_uses_krx_close_fill() {
+fn after_close_tail_window_splits_at_1533_and_uses_krx_close_fill() {
     let tod = |h, m, s| TimeOfDay::hms(h, m, s).unwrap();
     assert_eq!(expected_exchange(true, tod(15, 30, 0), None, None), Exchange::Krx);
-    assert_eq!(expected_exchange(true, tod(15, 30, 59), None, None), Exchange::Krx);
-    assert_eq!(expected_exchange(true, tod(15, 30, 59), Some(time((15, 29, 59))), None), Exchange::Krx);
+    assert_eq!(expected_exchange(true, tod(15, 32, 59), None, None), Exchange::Krx);
+    assert_eq!(expected_exchange(true, tod(15, 32, 59), Some(time((15, 29, 59))), None), Exchange::Krx);
     assert_eq!(expected_exchange(true, tod(15, 30, 59), Some(time((15, 30, 0))), None), Exchange::Nxt);
-    assert_eq!(expected_exchange(true, tod(15, 31, 0), None, None), Exchange::Nxt);
-    assert_eq!(expected_exchange(true, tod(15, 31, 0), Some(time((15, 19, 59))), None), Exchange::Nxt);
+    assert_eq!(expected_exchange(true, tod(15, 33, 0), None, None), Exchange::Nxt);
+    assert_eq!(expected_exchange(true, tod(15, 33, 0), Some(time((15, 19, 59))), None), Exchange::Nxt);
     assert_eq!(expected_exchange(true, tod(15, 39, 59), None, None), Exchange::Nxt);
-    assert_eq!(expected_exchange(false, tod(15, 30, 59), None, None), Exchange::Krx);
+    assert_eq!(expected_exchange(false, tod(15, 32, 59), None, None), Exchange::Krx);
     assert_eq!(expected_exchange(false, tod(15, 30, 59), Some(time((15, 30, 0))), None), Exchange::Krx);
-    assert_eq!(expected_exchange(false, tod(15, 31, 0), None, None), Exchange::Krx);
+    assert_eq!(expected_exchange(false, tod(15, 33, 0), None, None), Exchange::Krx);
+}
+
+#[test]
+fn vi_extension_after_1531_keeps_expected_exchange_on_krx_until_fill_or_1533() {
+    let tod = |h, m, s| TimeOfDay::hms(h, m, s).unwrap();
+    assert_eq!(expected_exchange(true, tod(15, 31, 30), None, None), Exchange::Krx);
+    assert_eq!(expected_exchange(true, tod(15, 32, 59), None, None), Exchange::Krx);
+    assert_eq!(expected_exchange(true, tod(15, 32, 40), Some(time((15, 32, 40))), None), Exchange::Nxt);
+    assert_eq!(expected_exchange(true, tod(15, 33, 0), None, None), Exchange::Nxt);
 }
 
 #[test]

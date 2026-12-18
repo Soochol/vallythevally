@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import type { UnixSeconds } from "./generated/UnixSeconds";
-import { CLOSE_BAR_WAIT_END_SECOND, CLOSE_MINUTE_END_SECOND, FIRST_SESSION_SECOND, OPENING_AUCTION_READY_SECOND, REGULAR_CLOSE_SECOND, REGULAR_OPEN_SECOND } from "../lib/marketSession";
+import { CLOSE_BAR_WAIT_END_SECOND, CLOSE_MINUTE_END_SECOND, CLOSING_AUCTION_MAX_END_SECOND, FIRST_SESSION_SECOND, OPENING_AUCTION_READY_SECOND, REGULAR_CLOSE_SECOND, REGULAR_OPEN_SECOND } from "../lib/marketSession";
 
 interface ServerClockState {
   serverTimeOrigin: number | null;
@@ -37,6 +37,7 @@ export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
   kstSec(15, 20),
   REGULAR_CLOSE_SECOND,
   CLOSE_MINUTE_END_SECOND,
+  CLOSING_AUCTION_MAX_END_SECOND,
   CLOSE_BAR_WAIT_END_SECOND,
   kstSec(15, 40),
   kstSec(16, 1),

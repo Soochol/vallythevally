@@ -44,6 +44,7 @@ export interface ActiveAuctionSession {
   readonly expectedSeries: readonly ViExpectedPoint[];
   readonly coverageFrom?: UnixSeconds | null;
   readonly outcomeLabel: string;
+  readonly awaitingFill?: boolean;
 }
 
 export type ActiveExpectedSession = ActiveViSession | ActiveAuctionSession;
@@ -132,6 +133,7 @@ export function resolveActiveExpectedSession(
       expectedSeries,
       coverageFrom: auctionState.coverageFrom ?? null,
       outcomeLabel: auctionOutcomeLabel(auction.kind),
+      awaitingFill: auctionState.awaitingFill,
     };
   }
   return null;
@@ -189,6 +191,15 @@ export function resolveViTimer(elapsedSec: number, remainingSec: number): Expect
 export function resolveExpectedTimer(session: ActiveExpectedSession): ExpectedTimerDisplay {
   if (session.kind === "vi") {
     return resolveViTimer(session.elapsedSec, session.remainingSec);
+  }
+  if (session.awaitingFill) {
+    return {
+      fullText: "체결 대기",
+      shortText: "대기",
+      spoken: "체결 대기",
+      late: true,
+      overtime: true,
+    };
   }
   const clock = formatCountdown(session.remainingSec);
   return {
