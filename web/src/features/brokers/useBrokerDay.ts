@@ -126,7 +126,6 @@ function usePastBrokerDay(code: SymbolCode, date: string | null): BrokerDayResul
     enabled: settledDate !== null && !isIndexCode(code),
     staleTime: Infinity,
     gcTime: PAST_DAY_GC_MS,
-    retry: false,
     placeholderData: keepPreviousData,
   });
 
@@ -209,7 +208,6 @@ export function useBrokerMinuteBars(
     staleTime: isToday ? BARS_REFETCH_MS : Infinity,
     refetchInterval: enabled && isToday && liveRefresh ? BARS_REFETCH_MS : false,
     gcTime: BARS_GC_MS,
-    retry: false,
   });
   return query.data ?? EMPTY_BARS;
 }

@@ -152,7 +152,6 @@ export function useDaySummary(code: SymbolCode, venue: Venue, enabled: boolean):
     queryFn: ({ signal }) => fetchDaySummary(code, venue, signal),
     refetchInterval: ({ state }) => daySummaryRefreshMs(state, read(), serverSeconds()),
     staleTime: 0,
-    retry: false,
     enabled,
   });
   return useMemo(() => data && withLiveQuote(data, day.quote), [data, day.quote]);

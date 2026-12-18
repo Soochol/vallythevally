@@ -15,7 +15,6 @@ export const financialsQuery = (request: FinancialRequest) => queryOptions({
   queryKey: keyOf(request),
   queryFn: ({ signal }) => getJson<FinancialsPage>(urlOf(request), signal),
   staleTime: 0,
-  retry: false,
 });
 
 export function useFinancials(symbol: string, period: FinancialPeriod, enabled: boolean) {
