@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
-import { UNSUPPORTED_TEXT } from "./dragView";
+import { UNSUPPORTED_TEXT } from "./statusText";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
 import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";

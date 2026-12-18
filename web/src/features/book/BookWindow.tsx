@@ -173,16 +173,21 @@ function BookColumnHead({
   readonly endedExpanded: boolean;
   readonly onToggleEnded: () => void;
 }) {
-  if (replayTime === null && endedChip === null) return null;
-  return (
-    <ColHead className="mw-lhead" data-testid="book-column-head">
-      {replayTime !== null ? (
+  if (replayTime !== null) {
+    return (
+      <ColHead className="mw-lhead" data-testid="book-column-head">
         <ReplayHeadTime {...replayTime} />
-      ) : (
-        <ExpectedEndedChip ended={endedChip!} expanded={endedExpanded} onToggle={onToggleEnded} />
-      )}
-    </ColHead>
-  );
+      </ColHead>
+    );
+  }
+  if (endedChip !== null) {
+    return (
+      <ColHead className="mw-lhead" data-testid="book-column-head">
+        <ExpectedEndedChip ended={endedChip} expanded={endedExpanded} onToggle={onToggleEnded} />
+      </ColHead>
+    );
+  }
+  return null;
 }
 
 export function BookWindow({ id }: { id: WindowId }) {

@@ -69,7 +69,7 @@ button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus)
 .mw-px-tag[data-kind=open] { background:transparent; color:var(--warning); }
 .mw-px-tag[data-kind=high] { background:transparent; color:var(--up); }
 .mw-px-tag[data-kind=low] { background:transparent; color:var(--down); }
-.mw-px-tag[data-kind=close] { background:var(--raised); color:var(--text); font-weight:600; border-radius:2px; }
+.mw-px-tag[data-kind=close] { background:var(--raised); color:var(--text); font-weight:600; border-radius:var(--r-s); }
 .mw-px-num { grid-column:2; position:relative; justify-self:end; padding-right:var(--s0); }
 .mw-px small { grid-column:3; padding-left:var(--s1); font-size:var(--mw-card-fs, var(--fs-row-sub)); font-weight:400; white-space:nowrap; }
 .mw-px-mark { position:absolute; top:50%; right:calc(100% + 4px); width:5px; height:5px; transform:translateY(-50%); border-radius:50%; background:var(--up); pointer-events:none; }
@@ -159,9 +159,9 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .mw-unlinked-pull { max-width:100%; min-width:0; }
 .mw-unlinked-pull-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mw-notice { flex:none; border-width:0 0 1px; border-radius:0; }
-.mw-lhead, .od-colhead { box-sizing:border-box; display:grid; flex:none; align-items:center; height:var(--mw-colhead-h, var(--win-colhead-h)); padding:0 var(--win-pad-x); border:0; box-shadow:inset 0 -1px 0 var(--line); }
-.mw-lhead:not(.od-xhead), .od-colhead:not(.od-xhead) { display:flex; justify-content:center; align-items:center; }
-.mw-head-time { justify-self:center; min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--text); font-variant-numeric:tabular-nums; font-weight:400; white-space:nowrap; }
+.mw-lhead, .od-colhead { box-sizing:border-box; display:flex; flex:none; align-items:center; height:var(--mw-colhead-h, var(--win-colhead-h)); padding:0 var(--win-pad-x); border:0; box-shadow:inset 0 -1px 0 var(--line); }
+.mw-lhead:not(.od-xhead), .od-colhead:not(.od-xhead) { justify-content:center; }
+.mw-head-time { min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--text); font-variant-numeric:tabular-nums; font-weight:400; white-space:nowrap; }
 .mw-head-time[data-gap] { color:var(--warning); }
 .mw-gap { display:flex; flex-direction:column; align-items:center; gap:var(--s2); }
 .mw-gap-range { color:var(--text-2); font-variant-numeric:tabular-nums; }

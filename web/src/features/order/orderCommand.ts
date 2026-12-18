@@ -8,7 +8,7 @@ import type { Venue } from "../../api/generated/Venue";
 import { formatPrice } from "../../lib/format";
 import { formatShares } from "../market-window/format";
 import type { AmendBatch } from "./amendBatch";
-import { UNSUPPORTED_TEXT } from "./dragView";
+import { UNSUPPORTED_TEXT } from "./statusText";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";

@@ -106,7 +106,6 @@ test("큰 창에서는 합계 줄이 마지막 호가 행 바로 아래에 붙�
 
   const orderRects = await measure(orderWin, "order-totals", "order-status-slot");
   const bookRects = await measure(bookWin, "book-totals", "book-status-slot");
-  console.log("TALL_RECTS", JSON.stringify({ order: orderRects, book: bookRects }));
 
   expect(Math.abs(orderRects.gapRowToFooter)).toBeLessThanOrEqual(1);
   expect(orderRects.spaceBelowFooter).toBeGreaterThan(20);
@@ -147,19 +146,13 @@ test("낮은 창에서는 사다리가 스크롤되고 합계 줄이 창 안에 
   const bookScroll = await bookWin.locator(".bk-ladder").evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
   const bookWinBox = (await bookWin.boundingBox())!;
   const bookFooterBox = (await bookWin.getByTestId("book-totals").boundingBox())!;
-  console.log("SHORT_RECTS", JSON.stringify({
-    orderWinBottom: orderWinBox.y + orderWinBox.height,
-    orderFooterBottom: orderFooterBox.y + orderFooterBox.height,
-    orderScroll,
-    bookWinBottom: bookWinBox.y + bookWinBox.height,
-    bookFooterBottom: bookFooterBox.y + bookFooterBox.height,
-    bookScroll,
-  }));
+  expect(orderScroll.scrollHeight).toBeGreaterThan(orderScroll.clientHeight);
+  expect(bookScroll.scrollHeight).toBeGreaterThan(bookScroll.clientHeight);
   expect(bookFooterBox.y + bookFooterBox.height).toBeLessThanOrEqual(bookWinBox.y + bookWinBox.height + 1);
 });
 
 for (const theme of ["editorial-light", "editorial-dark"] as const) {
-  test(`호가주문창 ${theme} 테마에서 빈 주문 칸·칩 색과 굵기, 346px 셀 폭, 6자리 칩 축소, 머리 높이와 간격을 확인한다`, async ({ page, scenario }, testInfo) => {
+  test(`호가주문창 ${theme} 테마에서 빈 주문 칸·칩 색과 굵기, 346px 셀 폭, 6자리 칩 축소, 머리 높이와 간격을 확인한다`, async ({ page, scenario }) => {
     await openDockedPair(page, scenario, {
       viewport: { width: 1440, height: 900 },
       theme,
@@ -175,11 +168,11 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
     await expect(chipAt(page, "buy", BASE)).toHaveText("120,000");
     await expect(chipAt(page, "buy", BASE - 100)).toHaveText("12,000");
 
-    const colors = await orderWin.evaluate(() => {
-      const sellEmpty = document.querySelector<HTMLElement>('.od-cell[data-side="sell"][data-price="70100"]')!;
-      const buyEmpty = document.querySelector<HTMLElement>('.od-cell[data-side="buy"][data-price="69800"]')!;
-      const sellChip = document.querySelector<HTMLElement>('.od-chip[data-side="sell"]')!;
-      const buyChip = document.querySelector<HTMLElement>('.od-chip[data-side="buy"]')!;
+    const colors = await orderWin.evaluate((root, prices) => {
+      const sellEmpty = root.querySelector<HTMLElement>(`.od-cell[data-side="sell"][data-price="${prices.sellEmpty}"]`)!;
+      const buyEmpty = root.querySelector<HTMLElement>(`.od-cell[data-side="buy"][data-price="${prices.buyEmpty}"]`)!;
+      const sellChip = root.querySelector<HTMLElement>('.od-chip[data-side="sell"]')!;
+      const buyChip = root.querySelector<HTMLElement>('.od-chip[data-side="buy"]')!;
       return {
         sellCellBg: getComputedStyle(sellEmpty).backgroundImage,
         buyCellBg: getComputedStyle(buyEmpty).backgroundImage,
@@ -188,7 +181,7 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
         sellChipWeight: getComputedStyle(sellChip).fontWeight,
         buyChipWeight: getComputedStyle(buyChip).fontWeight,
       };
-    });
+    }, { sellEmpty: BASE + 100, buyEmpty: BASE - 200 });
     expect(colors.sellCellBg).toContain("linear-gradient");
     expect(colors.buyCellBg).toContain("linear-gradient");
     expect(colors.sellCellBg).not.toBe(colors.buyCellBg);
@@ -210,28 +203,22 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
     expect(cellWidth).toBeGreaterThanOrEqual(33);
     expect(cellWidth).toBeLessThanOrEqual(36);
 
-    const chipMetrics = await orderWin.evaluate(() => {
-      const compact = document.querySelector<HTMLElement>('.od-chip[data-price="70000"]')!;
-      const normal = document.querySelector<HTMLElement>('.od-chip[data-price="69900"]')!;
-      const compactRange = document.createRange();
-      compactRange.selectNodeContents(compact);
+    const chipMetrics = await orderWin.evaluate((root, prices) => {
+      const compact = root.querySelector<HTMLElement>(`.od-chip[data-price="${prices.compact}"]`)!;
+      const normal = root.querySelector<HTMLElement>(`.od-chip[data-price="${prices.normal}"]`)!;
       return {
         compactFont: parseFloat(getComputedStyle(compact).fontSize),
         normalFont: parseFloat(getComputedStyle(normal).fontSize),
-        compactLetterSpacing: getComputedStyle(compact).letterSpacing,
         compactScrollW: compact.scrollWidth,
         compactClientW: compact.clientWidth,
-        compactRectW: compact.getBoundingClientRect().width,
-        compactTextW: compactRange.getBoundingClientRect().width,
-        normalScrollW: normal.scrollWidth,
         compactHasAttr: compact.hasAttribute("data-compact"),
         normalHasAttr: normal.hasAttribute("data-compact"),
       };
-    });
-    const headerMetrics = await orderWin.evaluate(() => {
-      const accountBar = document.querySelector<HTMLElement>(".od-account-bar")!;
-      const summaryRow = document.querySelector<HTMLElement>(".od-summary")!;
-      const tabsRow = document.querySelector<HTMLElement>(".od-tabs-row")!;
+    }, { compact: BASE, normal: BASE - 100 });
+    const headerMetrics = await orderWin.evaluate((root) => {
+      const accountBar = root.querySelector<HTMLElement>(".od-account-bar")!;
+      const summaryRow = root.querySelector<HTMLElement>(".od-summary")!;
+      const tabsRow = root.querySelector<HTMLElement>(".od-tabs-row")!;
       const textEnd = (el: Element): number => {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -242,10 +229,10 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
         range.selectNodeContents(el);
         return range.getBoundingClientRect().left;
       };
-      const openTab = document.querySelector<HTMLElement>('[data-testid="account-tab-open"]')!;
-      const holdTab = document.querySelector<HTMLElement>('[data-testid="account-tab-holdings"]')!;
-      const heldQty = document.querySelector<HTMLElement>('[data-testid="summary-quantity"]')!;
-      const avgFig = document.querySelector<HTMLElement>('[data-testid="summary-average"]')!;
+      const openTab = root.querySelector<HTMLElement>('[data-testid="account-tab-open"]')!;
+      const holdTab = root.querySelector<HTMLElement>('[data-testid="account-tab-holdings"]')!;
+      const heldQty = root.querySelector<HTMLElement>('[data-testid="summary-quantity"]')!;
+      const avgFig = root.querySelector<HTMLElement>('[data-testid="summary-average"]')!;
       return {
         accountH: Math.round(accountBar.getBoundingClientRect().height),
         summaryH: Math.round(summaryRow.getBoundingClientRect().height),
@@ -254,8 +241,6 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
         holdingTextGap: Math.round((textStart(avgFig) - textEnd(heldQty)) * 10) / 10,
       };
     });
-
-    console.log(`THEME_METRICS_${theme}`, JSON.stringify({ colors, cellWidth, chipMetrics, headerMetrics }));
 
     expect(chipMetrics.compactHasAttr).toBe(true);
     expect(chipMetrics.normalHasAttr).toBe(false);
@@ -267,8 +252,5 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
     expect(headerMetrics.tabsH).toBe(24);
     expect(headerMetrics.tabTextGap).toBeLessThanOrEqual(10);
     expect(headerMetrics.holdingTextGap).toBeLessThanOrEqual(10);
-
-    const shotName = theme === "editorial-light" ? "order-light.png" : "order-dark.png";
-    await orderWin.screenshot({ path: testInfo.outputPath(shotName) });
   });
 }

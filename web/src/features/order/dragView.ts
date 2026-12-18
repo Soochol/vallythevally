@@ -11,8 +11,6 @@ export type DragVerdict = "idle" | "modify" | "cancel" | "blocked";
 
 export type Departure = "whole" | number | null;
 
-export const UNSUPPORTED_TEXT = "이 계좌는 정정할 수 없습니다";
-
 const movingQuantity = (source: DragSource, to: number): number =>
   source.kind === "total" ? movingGroups(source.groups, to).reduce((sum, group) => sum + group.quantity, 0) : dragQuantity(source);
 

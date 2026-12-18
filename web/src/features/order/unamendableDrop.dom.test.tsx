@@ -6,7 +6,7 @@ import { BROKERS } from "../../lib/brokers";
 import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { UNSUPPORTED_TEXT } from "./dragView";
+import { UNSUPPORTED_TEXT } from "./statusText";
 import * as orderApi from "./orderApi";
 import { BASE, CODE, setupOrderEnv } from "./orderTestHarness";
 import { OrderWindow } from "./OrderWindow";
@@ -66,6 +66,11 @@ test("정정 불가 계좌에서 칩을 같은 쪽 다른 가격 칸에 놓으�
   act(() => {
     fireEvent.pointerDown(chip, { button: 0, clientX: 325, clientY: 252, pointerId: 1 });
     window.dispatchEvent(new PointerEvent("pointermove", { clientX: 325, clientY: 276, pointerId: 1 }));
+  });
+  expect(ladder.getAttribute("data-drag-verdict")).toBe("blocked");
+  expect(toCell.hasAttribute("data-target")).toBe(false);
+
+  act(() => {
     window.dispatchEvent(new PointerEvent("pointerup", { clientX: 325, clientY: 276, pointerId: 1 }));
   });
 

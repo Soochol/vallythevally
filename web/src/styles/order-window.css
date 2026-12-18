@@ -266,7 +266,7 @@
 
 .od-summary { container:od-summary / inline-size; font-variant-numeric:tabular-nums; }
 .od-now-badge { align-self:center; }
-.win-summary[data-buttons] > .od-then-unknown { margin-inline:var(--s2); }
+.od-account .win-summary[data-buttons] > .od-then-unknown { margin-inline:var(--s1); }
 .od-then-unknown { display:inline-flex; min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-s); white-space:nowrap; }
 .od-held { flex:none; }
 .od-tabs-row .od-buyable-chip { flex:0 1 auto; min-width:0; color:var(--text); font-weight:500; font-variant-numeric:tabular-nums; }

@@ -90,11 +90,11 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "10호가": {
-    toolbar: rows(1, LADDER_PROPOSAL.toolbar), summary: NONE, colhead: rows(1, LADDER_PROPOSAL.colhead), colheadLeading: "cell", pressed: 1,
+    toolbar: rows(1, LADDER_PROPOSAL.toolbar), summary: NONE, colhead: NONE, pressed: 1,
     popovers: [search, { name: "10호가 설정", open: "[data-testid=book-settings-button]" }],
   },
   "호가주문": {
-    toolbar: rows(1, LADDER_PROPOSAL.toolbar), summary: rows(2, LADDER_PROPOSAL.summary), colhead: rows(1, LADDER_PROPOSAL.colhead), colheadLeading: "cell", quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 2,
+    toolbar: rows(1, 28), summary: rows(2, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 2,
     popovers: [
       search,
       { name: "호가주문 설정", open: "[data-testid=order-settings-button]" },
