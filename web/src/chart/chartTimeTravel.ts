@@ -126,7 +126,7 @@ export class ChartTimeTravel {
   private returningToLive = false;
   private extendingJump = false;
   private pendingKeep: PendingKeep | null = null;
-  private settlingKeep = false;
+  private settlingKeep: PendingKeep | null = null;
   private readonly olderFill = new OlderFillSchedule(
     () => {
       this.updateHistoryEnd();
@@ -166,7 +166,7 @@ export class ChartTimeTravel {
   }
 
   isAwaitingKeep(): boolean {
-    return this.settlingKeep || this.pendingKeep !== null;
+    return this.settlingKeep !== null || this.pendingKeep !== null;
   }
 
   clearPendingKeep(): void {
@@ -180,7 +180,7 @@ export class ChartTimeTravel {
   onFocusVisibleRange(): void {
     this.jumpToken += 1;
     this.pendingKeep = null;
-    this.settlingKeep = false;
+    this.settlingKeep = null;
     this.extendingJump = false;
   }
 
@@ -209,7 +209,7 @@ export class ChartTimeTravel {
     const activeCutoff = activeCutoffOf(this.dayCutoffState);
     this.dayCutoffState = activeCutoff !== null ? { kind: "active", cutoff: activeCutoff } : LIVE_DAY_CUTOFF;
     this.pendingKeep = null;
-    this.settlingKeep = false;
+    this.settlingKeep = null;
   }
 
   retryOlder(): void {
@@ -219,7 +219,7 @@ export class ChartTimeTravel {
 
   onOlderFailed(error: ApiRequestError): void {
     this.olderFill.cancelLoading();
-    if (this.settlingKeep || this.enteringJump !== null) return;
+    if (this.settlingKeep !== null || this.enteringJump !== null) return;
     if (this.host.ready() === null) {
       if (this.extendingJump && this.host.bars().length > 0) return;
       this.onFailed(error, false);
@@ -238,7 +238,8 @@ export class ChartTimeTravel {
     const prevJumpInterval = this.jumpInterval;
     const prevEnteringJump = this.enteringJump;
     const prevDayState = this.dayCutoffState;
-    const wasSettlingKeep = this.settlingKeep;
+    const prevSettlingKeep = this.settlingKeep;
+    const wasSettlingKeep = prevSettlingKeep !== null;
     const wasExtendingJump = this.extendingJump;
     const wasReturningToLive = this.returningToLive || this.exitingJump !== null;
     this.jumpToken++;
@@ -249,7 +250,7 @@ export class ChartTimeTravel {
     this.returningToLive = false;
     this.extendingJump = false;
     this.pendingKeep = null;
-    this.settlingKeep = false;
+    this.settlingKeep = null;
     this.dayCutoffState = LIVE_DAY_CUTOFF;
     const periodOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period !== next.period;
     const regularOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period === next.period;
@@ -267,6 +268,12 @@ export class ChartTimeTravel {
       this.dayCutoffState = { kind: "pendingLoad", date: prevDayDate };
       this.jumpInterval = null;
       this.pendingKeep = null;
+      return undefined;
+    }
+    const activeKeep = prevPendingKeep ?? prevSettlingKeep;
+    if (regularOnly && !wasReturningToLive && activeKeep !== null) {
+      this.jumpInterval = activeKeep.interval;
+      this.pendingKeep = activeKeep;
       return undefined;
     }
     const minuteModeDate = !wasReturningToLive ? (activeDate ?? (prevEnteringJump?.forceMode ? prevEnteringJump.date : null)) : null;
@@ -321,7 +328,7 @@ export class ChartTimeTravel {
       this.enteringJump = null;
       this.exitingJump = null;
       this.pendingKeep = null;
-      this.settlingKeep = false;
+      this.settlingKeep = null;
       this.extendingJump = false;
       this.dayCutoffState = LIVE_DAY_CUTOFF;
       if (this.host.rawHistory() !== null) {
@@ -332,7 +339,7 @@ export class ChartTimeTravel {
       return;
     }
     if (feed.activeDate === null) {
-      if (feed.mode === null || this.settlingKeep) return;
+      if (feed.mode === null || this.settlingKeep !== null) return;
       this.jumpToken++;
       this.enteringJump = null;
       this.exitingJump = null;
@@ -348,7 +355,7 @@ export class ChartTimeTravel {
     this.exitingJump = null;
     this.returningToLive = true;
     this.pendingKeep = null;
-    this.settlingKeep = false;
+    this.settlingKeep = null;
     this.extendingJump = false;
     void feed.endMode();
   }
@@ -358,7 +365,7 @@ export class ChartTimeTravel {
       this.endJumpMode();
       return;
     }
-    if (!this.settlingKeep && this.host.bars().length > 0) {
+    if (this.settlingKeep === null && this.host.bars().length > 0) {
       this.host.viewport().showLatest();
     }
   }
@@ -383,7 +390,7 @@ export class ChartTimeTravel {
     if (!view || this.host.disposed()) return "cancelled";
     this.preserveMicroOnReset = false;
     this.pendingKeep = null;
-    this.settlingKeep = false;
+    this.settlingKeep = null;
     this.extendingJump = false;
     this.exitingJump = null;
     this.enteringJump = null;
@@ -470,7 +477,7 @@ export class ChartTimeTravel {
         if (idx === 0) {
           const firstT = bars[0]!.t;
           this.pendingKeep = null;
-          this.settlingKeep = false;
+          this.settlingKeep = null;
           const token = ++this.jumpToken;
           const reached = await this.extendToReach((nextBars) => nextBars.length > 0 && nextBars[0]!.t < firstT, token);
           if (this.host.disposed() || token !== this.jumpToken || reached === "stale") {
@@ -604,7 +611,7 @@ export class ChartTimeTravel {
     const previous = activeCutoffOf(this.dayCutoffState);
     this.preserveMicroOnReset = false;
     this.pendingKeep = null;
-    this.settlingKeep = false;
+    this.settlingKeep = null;
     this.extendingJump = false;
     this.exitingJump = null;
     this.enteringJump = null;
@@ -724,7 +731,7 @@ export class ChartTimeTravel {
     if (step.kind === "moved") {
       this.jumpToken++;
       this.pendingKeep = null;
-      this.settlingKeep = false;
+      this.settlingKeep = null;
       this.extendingJump = false;
       this.applyDayCutoff(step.cutoff, "cutoff");
       return { date: step.cutoff.date, outcome: "moved" };
@@ -734,7 +741,7 @@ export class ChartTimeTravel {
     const firstT = firstBar.t;
     const firstDate = kstDateOf(firstT);
     this.pendingKeep = null;
-    this.settlingKeep = false;
+    this.settlingKeep = null;
     if (activeCutoff === null) {
       this.dayCutoffState = { kind: "entering", date: stepTradingWeekday(firstDate, -1), previous: null };
     }
@@ -912,7 +919,7 @@ export class ChartTimeTravel {
   }
 
   private async settleKeep(keep: PendingKeep, token: number): Promise<void> {
-    this.settlingKeep = true;
+    this.settlingKeep = keep;
     try {
       const outcome = await this.moveTo({ date: keep.date, interval: keep.interval }, token, keep.liveExtend);
       if (this.host.disposed() || token !== this.jumpToken || outcome === "cancelled") return;
@@ -928,7 +935,7 @@ export class ChartTimeTravel {
       this.commitReady(this.isPastView());
     } finally {
       if (token === this.jumpToken) {
-        this.settlingKeep = false;
+        this.settlingKeep = null;
         this.extendingJump = false;
         this.renderBadge();
       }
@@ -1271,7 +1278,7 @@ export class ChartTimeTravel {
 
   ensureOlderCover(): void {
     if (this.host.disposed() || this.host.el.clientWidth === 0) return;
-    if (this.enteringJump !== null || this.extendingJump || this.settlingKeep) return;
+    if (this.enteringJump !== null || this.extendingJump || this.settlingKeep !== null) return;
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") return;
     const tickReplay = this.host.tickReplay();
     if (tickReplay.isActive() && !tickReplay.canLoadPrior()) return;

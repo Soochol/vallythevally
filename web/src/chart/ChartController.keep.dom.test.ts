@@ -349,6 +349,226 @@ describe("ChartController 주기 전환 날짜 유지 회귀", () => {
     expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-08-01T00:00:00")));
     h.controller.dispose();
   });
+
+  test("실시간 분봉 liveExtend settleKeep 진행 중 regularHoursOnly를 전환해도 실시간을 유지하며 기준 구간에 맞춘다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [
+      bar(kst("2026-11-06T14:00:00")),
+      bar(kst("2026-11-09T14:55:00")),
+    ]));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("1m"));
+    const firstToday1m = kst("2026-11-09T09:00:00");
+    const latest1m = kst("2026-11-09T14:59:00");
+    h.normal.shift()!.resolve(pageOf("1m", [bar(firstToday1m), bar(latest1m)], firstToday1m));
+    await flush();
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "1m", before: firstToday1m });
+
+    h.normal.length = 0;
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "1m", regularHours: true });
+    expect(h.normal[0]!.q.before).toBeUndefined();
+
+    h.normal.shift()!.resolve(pageOf("1m", [bar(firstToday1m), bar(latest1m)], firstToday1m));
+    await flush();
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "1m", regularHours: true, before: firstToday1m });
+
+    h.normal.shift()!.resolve(pageOf("1m", [
+      bar(kst("2026-11-06T14:00:00")),
+      bar(kst("2026-11-06T14:04:00")),
+    ], null));
+    await flush();
+
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-06T14:04:00")));
+
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: false }));
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "1m" });
+    expect(h.normal[0]!.q.regularHours).toBeUndefined();
+    const afterSettle = [
+      bar(kst("2026-11-06T14:04:00")),
+      bar(firstToday1m),
+      bar(latest1m),
+    ];
+    h.normal.shift()!.resolve(pageOf("1m", afterSettle, null));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(fakeRange!.to).toBeGreaterThanOrEqual(afterSettle.length - 1);
+    h.controller.dispose();
+  });
+
+  test("실시간 분봉 첫 응답 대기 중 regularHoursOnly를 전환해도 liveExtend 기준 구간을 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [
+      bar(kst("2026-11-06T14:00:00")),
+      bar(kst("2026-11-09T14:55:00")),
+    ]));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("1m"));
+    h.normal.length = 0;
+
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "1m", regularHours: true });
+    h.normal.shift()!.resolve(pageOf("1m", [
+      bar(kst("2026-11-06T14:04:00")),
+      bar(kst("2026-11-09T14:59:00")),
+    ], null));
+    await flush();
+
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-06T14:04:00")));
+    h.controller.dispose();
+  });
+
+  test("주봉 settleKeep 진행 중 regularHoursOnly를 전환해도 재조회 뒤 기준 구간에 맞춘다", async () => {
+    const h = createHarness();
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", [
+      bar(kst("2026-10-01T00:00:00")),
+      bar(kst("2026-11-05T00:00:00")),
+      bar(kst("2026-11-09T00:00:00")),
+    ]));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("W"));
+    const recentWeeks = [
+      bar(kst("2026-11-02T00:00:00")),
+      bar(kst("2026-11-09T00:00:00")),
+    ];
+    h.normal.shift()!.resolve(pageOf("W", recentWeeks, recentWeeks[0]!.t));
+    await flush();
+    expect(h.normal).toHaveLength(1);
+
+    h.normal.length = 0;
+    h.controller.apply(h.view("W", {}, { regularHoursOnly: true }));
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "W", regularHours: true });
+    h.normal.shift()!.resolve(pageOf("W", recentWeeks, recentWeeks[0]!.t));
+    await flush();
+
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "W", regularHours: true, before: recentWeeks[0]!.t });
+    h.normal.shift()!.resolve(pageOf("W", [bar(kst("2026-09-28T00:00:00"))], null));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-09-28T00:00:00")));
+    h.controller.dispose();
+  });
+
+  test("바로가기 모드에서 주봉으로 전환해 settleKeep 진행 중 regularHoursOnly를 전환해도 기준 구간을 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [bar(kst("2026-11-09T14:55:00"))]));
+    await flush();
+
+    const entered = h.controller.jumpToDate("2026-10-01");
+    h.jumps.shift()!.resolve({
+      symbol: "005930",
+      venue: "combined",
+      period: "5m",
+      date: "2026-10-01",
+      bars: [bar(kst("2026-10-01T15:25:00"))],
+      nextBefore: null,
+      unadjustedDays: [],
+    });
+    expect(await entered).toBe("moved");
+
+    h.controller.apply(h.view("W"));
+    const recentWeeks = [
+      bar(kst("2026-11-02T00:00:00")),
+      bar(kst("2026-11-09T00:00:00")),
+    ];
+    h.normal.shift()!.resolve(pageOf("W", recentWeeks, recentWeeks[0]!.t));
+    await flush();
+    expect(h.normal).toHaveLength(1);
+
+    h.normal.length = 0;
+    h.controller.apply(h.view("W", {}, { regularHoursOnly: true }));
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "W", regularHours: true });
+    h.normal.shift()!.resolve(pageOf("W", recentWeeks, recentWeeks[0]!.t));
+    await flush();
+
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "W", regularHours: true, before: recentWeeks[0]!.t });
+    h.normal.shift()!.resolve(pageOf("W", [bar(kst("2026-09-28T00:00:00"))], null));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-09-28T00:00:00")));
+    h.controller.dispose();
+  });
+
+  test("바로가기 모드에서 regularHoursOnly를 전환하면 기존 기준일 모드와 구간을 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [bar(kst("2026-11-09T14:55:00"))]));
+    await flush();
+
+    const entered = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(kst("2026-11-05T14:00:00"), "5m"),
+    });
+    const pastBars = [bar(kst("2026-11-05T14:00:00")), bar(kst("2026-11-05T15:25:00"))];
+    h.jumps.shift()!.resolve({
+      symbol: "005930",
+      venue: "combined",
+      period: "5m",
+      date: "2026-11-05",
+      bars: pastBars,
+      nextBefore: null,
+      unadjustedDays: [],
+    });
+    expect(await entered).toBe("moved");
+
+    h.controller.apply(h.view("5m", {}, { regularHoursOnly: true }));
+    expect(h.normal).toHaveLength(0);
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "5m", date: "2026-11-05", regularHours: true });
+    h.jumps.shift()!.resolve({
+      symbol: "005930",
+      venue: "combined",
+      period: "5m",
+      date: "2026-11-05",
+      bars: pastBars,
+      nextBefore: null,
+      unadjustedDays: [],
+    });
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-05");
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T14:00:00")));
+    h.controller.dispose();
+  });
 });
 
 describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
