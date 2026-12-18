@@ -245,7 +245,7 @@ test("열린 창 팝오버는 상단 바를 덮지 않고 긴 목록 스크롤 �
   expect(focusedQuick.pointerEvents).toBe("auto");
 
   await menu(page).locator("[data-window-row=cell-0] .ow-main").focus();
-  for (let step = 0; step < 8; step += 1) {
+  for (let step = 0; step < 11; step += 1) {
     await page.keyboard.press("ArrowDown");
   }
   const scrollMetrics = await menu(page).locator(".ow-list").evaluate((el) => {
