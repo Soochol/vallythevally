@@ -29,7 +29,7 @@ async function seed(scenario: Scenario, period: "Q" | "Y" = "Y", alsoPeriods: re
 
 async function choosePeriod(page: Page, phone: boolean, label: string) {
   if (phone) {
-    const button = page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: label === "연" ? "년" : label, exact: true });
+    const button = page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: label, exact: true });
     await button.scrollIntoViewIfNeeded();
     await button.click();
   } else {
@@ -91,7 +91,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     if (!phone) await expect(page.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item]')).toHaveCount(SAVED_MA_ROWS);
     await choosePeriod(page, phone, "분기");
     await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + switchedMaRowCount);
-    await choosePeriod(page, phone, "연");
+    await choosePeriod(page, phone, "년");
     if (phone) {
       await addPhoneFinancials(page);
     } else {
@@ -119,7 +119,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
         return parseChartSettings(firstChart(saved).chartSettings).panels.some((p) => p.stretch !== 0.25);
       }).toBe(true);
       await choosePeriod(page, phone, "일");
-      await choosePeriod(page, phone, "연");
+      await choosePeriod(page, phone, "년");
     }
     const revenue = page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ });
     if (phone) {
@@ -212,7 +212,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     await choosePeriod(page, phone, "일");
     if (phone) await cell(page).locator("[data-indicator-fold]:visible").click();
     await expect(row(page, "ma")).toBeVisible();
-    await choosePeriod(page, phone, "연");
+    await choosePeriod(page, phone, "년");
     financial.show();
     await refresh(page);
     await expect(row(page, "revenue")).toContainText("확인 완료");
@@ -291,7 +291,7 @@ test.describe("재무지원 경계", () => {
     await expect(row(page, "revenue")).toContainText("3월 결산");
     await expect(row(page, "revenue")).toContainText("확인 완료");
     release();
-    await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 동화약품 통합 연");
+    await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 동화약품 통합 년");
     await expect(row(page, "revenue")).toContainText("3월 결산");
   });
 
@@ -314,8 +314,8 @@ test.describe("재무지원 경계", () => {
     expect(await page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Custom").flatMap((s) => s.data).some((p) => "connect" in p && p.connect === false))).toBe(true);
     await page.keyboard.press("Escape");
     await expect(row(page, "debt_ratio").locator("details")).not.toHaveAttribute("open", "");
-    await choosePeriod(page, false, "연");
-    await expect(cell(page)).toHaveAttribute("aria-label", /연$/);
+    await choosePeriod(page, false, "년");
+    await expect(cell(page)).toHaveAttribute("aria-label", /년$/);
     const annual = (await data(financial)).series.find((s) => s.metric === "revenue")!.points;
     const overlap = annual.findIndex((p) => p.reason === "period_overlap");
     expect(overlap).toBeGreaterThanOrEqual(0);
@@ -334,7 +334,7 @@ test("서버에 재무자료가 없어도 가격과 기술지표를 사용하고
   await expect(row(page, "ma")).toBeVisible();
   await choosePeriod(page, false, "일");
   await expect(row(page, "revenue")).toHaveCount(0);
-  await choosePeriod(page, false, "연");
+  await choosePeriod(page, false, "년");
   await expect(row(page, "revenue")).toContainText("이 서버에 재무자료가 없습니다");
 });
 

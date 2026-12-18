@@ -164,7 +164,7 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const periods = chartPeriods(page);
   const minutes = periods.getByRole("button", { name: "분봉", exact: true });
-  await expect(periods.getByRole("button")).toHaveText(["10분", "일", "주", "월", "분기", "연"]);
+  await expect(periods.getByRole("button")).toHaveText(["10분", "일", "주", "월", "분기", "년"]);
   await expect(minutes).toHaveAttribute("aria-pressed", "true");
   await pollSaved(async () => scenario.documents.uiState().lastMinute).toBe("10m");
   expect(scenario.documents.uiState()).not.toHaveProperty("pinnedMinutes");

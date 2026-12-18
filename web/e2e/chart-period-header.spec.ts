@@ -24,7 +24,7 @@ test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } 
 const SCREENS = path.resolve("../target/ux-screens");
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const MINUTE_LABELS = ["1분", "3분", "5분", "10분", "15분", "30분", "60분"] as const;
-const CALENDAR_LABELS = ["일", "주", "월", "분기", "연"] as const;
+const CALENDAR_LABELS = ["일", "주", "월", "분기", "년"] as const;
 const WIDTHS = [640, 480, 360, 300] as const;
 
 type Box = { x: number; y: number; width: number; height: number };

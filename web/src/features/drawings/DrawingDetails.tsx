@@ -445,7 +445,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
             </div>
           </div>
           <div className="draw-period-group">
-            <span className="draw-period-title">일 · 주 · 월 · 분기 · 연</span>
+            <span className="draw-period-title">일 · 주 · 월 · 분기 · 년</span>
             <div className="draw-periods">
               {CALENDAR_PERIODS.map((p: Period) => (
                 <label key={p} data-checked={isPeriodChecked(p) || undefined}>

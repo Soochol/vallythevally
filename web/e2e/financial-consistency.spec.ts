@@ -236,7 +236,7 @@ test.describe("같은 재무 키의 응답 순서", () => {
     await expect(row(page)).toHaveCount(0);
     await page.clock.fastForward(1500);
     expect(requests).toEqual([]);
-    await pickChartPeriod(page, "연");
+    await pickChartPeriod(page, "년");
     await expect(row(page)).toContainText("확인 완료");
     await expect.poll(() => series(page)).toEqual(annual);
     await writeFile(info.outputPath("period-switch.json"), JSON.stringify({ annual, quarter, requests }, null, 2));

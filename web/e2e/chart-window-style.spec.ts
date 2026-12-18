@@ -601,14 +601,14 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     expect(await styleOf(other)).toMatchObject({ background: "rgba(0, 0, 0, 0)", weight: "400" });
   });
 
-  test("봉 주기 목록은 '봉 주기' 머리 아래 분 묶음과 일~연 묶음이 같은 일곱 칸 격자에 놓이고 고른 칸만 옅은 강조면이다", async ({ page, scenario }) => {
+  test("봉 주기 목록은 '봉 주기' 머리 아래 분 묶음과 일~년 묶음이 같은 일곱 칸 격자에 놓이고 고른 칸만 옅은 강조면이다", async ({ page, scenario }) => {
     await openSeededReplayChart(page, scenario, 400);
     await chartPeriods(page).getByRole("button", { name: /^봉 주기/ }).click();
     const menu = page.getByRole("menu", { name: "봉 주기", exact: true });
     await expect(menu).toBeVisible();
     await expectFrameHead(menu, "봉 주기");
     const minutes = menu.getByRole("group", { name: "분", exact: true }).getByRole("menuitemradio");
-    const calendar = menu.getByRole("group", { name: "일~연", exact: true }).getByRole("menuitemradio");
+    const calendar = menu.getByRole("group", { name: "일~년", exact: true }).getByRole("menuitemradio");
     await expect(minutes).toHaveCount(7);
     await expect(calendar).toHaveCount(5);
     const minuteBoxes = await Promise.all((await minutes.all()).map(boxOf));

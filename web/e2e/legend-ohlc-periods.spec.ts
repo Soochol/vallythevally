@@ -194,7 +194,7 @@ test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 등락�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expectOhlcMatches(page, dailyBars.at(-1)!, dailyBars.at(-2)!);
 
-  for (const [label, bars] of [["월", monthlyBars], ["분기", quarterlyBars], ["연", yearlyBars]] as const) {
+  for (const [label, bars] of [["월", monthlyBars], ["분기", quarterlyBars], ["년", yearlyBars]] as const) {
     await choosePeriod(page, label);
     await expectOhlcMatches(page, bars.at(-1)!, bars.at(-2)!);
     const hovered = bars.length - 4;

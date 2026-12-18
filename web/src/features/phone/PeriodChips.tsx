@@ -22,14 +22,6 @@ import "./periodBar.css";
 const CALENDAR_CHIPS = ["D", "W", "M", "Q", "Y"] as const satisfies readonly CalendarPeriod[];
 const COMPACT_CALENDAR_CHIPS = ["D", "W", "M"] as const satisfies readonly CalendarPeriod[];
 
-const PHONE_PERIOD_LABEL: Readonly<Record<CalendarPeriod, string>> = {
-  D: "일",
-  W: "주",
-  M: "월",
-  Q: "분기",
-  Y: "년",
-};
-
 export interface PhonePeriodBarProps {
   readonly cellId: WindowId;
   readonly period: Period;
@@ -144,7 +136,7 @@ export function PhonePeriodBar({
             className="phone-period-chip"
             onClick={() => handleCalendarClick(chip)}
           >
-            {PHONE_PERIOD_LABEL[chip]}
+            {PERIOD_LABEL[chip]}
           </button>
         ))}
       </nav>

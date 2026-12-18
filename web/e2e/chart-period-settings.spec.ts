@@ -332,7 +332,7 @@ test("같은 주기에 모두 적용한 값은 새로고침 뒤에도 남고 새
 
 const BOTTOM_BAR_APPLY_GROUPS: readonly { name: string; cases: readonly [string, string][]; minute: boolean }[] = [
   { name: "일·주·월", cases: [["일", "일봉에 모두 적용"], ["주", "주봉에 모두 적용"], ["월", "월봉에 모두 적용"]], minute: false },
-  { name: "분기·연·분", cases: [["분기", "분기봉에 모두 적용"], ["연", "연봉에 모두 적용"]], minute: true },
+  { name: "분기·년·분", cases: [["분기", "분기봉에 모두 적용"], ["년", "연봉에 모두 적용"]], minute: true },
 ];
 
 for (const group of BOTTOM_BAR_APPLY_GROUPS) test(`하단 바 모두 적용 버튼 문구는 ${group.name} 프로필에 맞춰 바뀐다`, async ({ page }) => {
@@ -513,7 +513,7 @@ test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 �
     ["주", "주봉에 모두 적용"],
     ["월", "월봉에 모두 적용"],
     ["분기", "분기봉에 모두 적용"],
-    ["연", "연봉에 모두 적용"],
+    ["년", "연봉에 모두 적용"],
   ];
   for (const [periodBtn, applyLabel] of cases) {
     await pickPeriod(page, periodBtn, false);

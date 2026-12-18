@@ -5,7 +5,7 @@ import { inScope } from "../../chart/drawings/frame";
 import { toolOf } from "../../chart/drawings/tools";
 import type { DrawingBody } from "../../chart/drawings/types";
 import type { WindowId } from "../../layout/kinds";
-import { CALENDAR_PERIODS, isIndexCode, isMinutePeriod, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
+import { CALENDAR_PERIODS, isIndexCode, isMinutePeriod, MINUTE_PERIODS, periodBarLabel } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
@@ -26,7 +26,7 @@ function periodSummary(d: DrawingBody): string {
   if (d.periods === null) return "모든 봉";
   const unique = [...new Set(d.periods)];
   const [only] = unique;
-  if (unique.length === 1 && only !== undefined) return `${PERIOD_LABEL[only]}봉`;
+  if (unique.length === 1 && only !== undefined) return periodBarLabel(only);
   if (unique.length === MINUTE_PERIODS.length && unique.every(isMinutePeriod)) return "분봉";
   if (unique.length === CALENDAR_PERIODS.length && unique.every((p) => !isMinutePeriod(p))) return "일 이상";
   return `${unique.length}개 주기`;
