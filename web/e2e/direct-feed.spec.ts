@@ -81,11 +81,22 @@ test("한 번도 앞에 나오지 않은 창의 종목도 작업 영역에 있�
   marketLayout(scenario, { chart: { symbol: OTHER, period: "D" } });
   const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...saved, windows: saved.windows.filter((window) => window.kind !== "trades"), revision: saved.revision + 1 });
+  let releaseBookWindowCode: () => void = () => {};
+  const bookWindowCodeGate = new Promise<void>((resolve) => { releaseBookWindowCode = resolve; });
+  let bookWindowCodeAsked = false;
+  await page.route(/\/assets\/BookWindow-[^/]+\.js$/, async (route) => {
+    bookWindowCodeAsked = true;
+    await bookWindowCodeGate;
+    await route.continue();
+  });
   await openWithKey(page, false);
+  await expect.poll(() => bookWindowCodeAsked).toBe(true);
   await expect(page.getByTestId("book-window")).toHaveCount(0);
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
 
+  releaseBookWindowCode();
   await activateWindow(page, /^10호가/);
+  await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
   sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
   await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
   expect(hubStreams(hub)).not.toContain(BOOK_KEY);

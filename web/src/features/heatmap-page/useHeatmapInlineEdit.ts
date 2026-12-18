@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HeatmapBoard } from "../../api/generated/HeatmapBoard";
 import type { HeatmapTheme } from "../../api/generated/HeatmapTheme";
+import type { HeatmapThemeOrder } from "../../api/generated/HeatmapThemeOrder";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { CatalogTheme } from "../../api/generated/contract/CatalogTheme";
@@ -94,6 +95,8 @@ export function useHeatmapInlineEdit(
 ) {
   const client = useQueryClient();
   const [optimisticThemes, setOptimisticThemes] = useState<HeatmapTheme[] | null>(null);
+  const [requestedOrder, setRequestedOrder] = useState<HeatmapThemeOrder | null>(null);
+  const [savedThemesAwaitingBoard, setSavedThemesAwaitingBoard] = useState<HeatmapTheme[] | null>(null);
   const [extraNames, setExtraNames] = useState<ReadonlyMap<SymbolCode, string>>(() => new Map());
   const [saveState, setSaveState] = useState<SaveIndicatorState>("idle");
   const [justCreatedId, setJustCreatedId] = useState<string | null>(null);
@@ -115,22 +118,39 @@ export function useHeatmapInlineEdit(
     return quote ? { price: quote.price, changeRate: quote.changeRate, tradedMillionWon: quote.tradedMillionWon } : null;
   }, []);
 
+  useEffect(() => {
+    setRequestedOrder((requested) => (requested === null || requested === settings.order ? requested : settings.order));
+  }, [settings.order]);
+
+  useEffect(() => {
+    if (savedThemesAwaitingBoard === null || boardData?.order !== requestedOrder) return;
+    setSavedThemesAwaitingBoard(null);
+    setRequestedOrder(null);
+  }, [boardData, requestedOrder, savedThemesAwaitingBoard]);
+
+  const shownThemes = optimisticThemes ?? savedThemesAwaitingBoard;
+  const shownOrder = requestedOrder ?? settings.order;
+
   const displayBoard = useMemo(() => {
     if (!boardData) return undefined;
-    if (optimisticThemes === null) return boardData;
-    return projectBoardThemes(boardData, optimisticThemes, settings.order, liveQuoteOf, extraNames);
-  }, [boardData, optimisticThemes, settings.order, liveQuoteOf, extraNames]);
+    if (shownThemes === null) return boardData;
+    return projectBoardThemes(boardData, shownThemes, shownOrder, liveQuoteOf, extraNames);
+  }, [boardData, shownThemes, shownOrder, liveQuoteOf, extraNames]);
 
   const currentThemes = useCallback((): HeatmapTheme[] => {
     if (optimisticRef.current !== null) return optimisticRef.current;
+    if (savedThemesAwaitingBoard !== null) return savedThemesAwaitingBoard;
     return boardData ? themesFromBoard(boardData) : [];
-  }, [boardData]);
+  }, [boardData, savedThemesAwaitingBoard]);
 
   const finishJob = useCallback((failed: boolean) => {
     pendingRef.current = Math.max(0, pendingRef.current - 1);
     if (pendingRef.current > 0) return;
+    const savedThemes = optimisticRef.current;
     optimisticRef.current = null;
     setOptimisticThemes(null);
+    setSavedThemesAwaitingBoard(failed ? null : savedThemes);
+    if (failed || savedThemes === null) setRequestedOrder(null);
     if (failed) {
       setSaveState("error");
       return;
@@ -149,6 +169,7 @@ export function useHeatmapInlineEdit(
     undoStackRef.current = undoStackRef.current.filter((item) => item.id !== entry.id);
     optimisticRef.current = entry.prevThemes;
     setOptimisticThemes(entry.prevThemes);
+    setRequestedOrder(entry.prevSettings.order);
     if (entry.prevSettings.order !== settings.order || entry.prevSettings.sort !== settings.sort) {
       onChangeSettings(entry.prevSettings);
     }
@@ -202,6 +223,7 @@ export function useHeatmapInlineEdit(
     undoStackRef.current = [...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), entry];
     optimisticRef.current = spec.nextThemes;
     setOptimisticThemes(spec.nextThemes);
+    setRequestedOrder(spec.nextSettings?.order ?? settings.order);
     if (spec.nextSettings) onChangeSettings(spec.nextSettings);
     if (savedTimerRef.current !== null) {
       window.clearTimeout(savedTimerRef.current);

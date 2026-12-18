@@ -28,6 +28,27 @@ test("그룹 헤더를 위·아래 절반에 끌어 놓으면 앞·뒤로 옮겨
   await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["지주", "반도체"]);
 });
 
+test("그룹 순서를 바꾼 저장이 내 순서 보드보다 먼저 끝나도 이전 순서로 돌아가지 않는다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, table());
+  let releaseCustomBoard: () => void = () => {};
+  const customBoardGate = new Promise<void>((resolve) => { releaseCustomBoard = resolve; });
+  await page.route((url) => url.pathname === "/api/heatmap/board" && url.searchParams.get("order") === "custom", async (route) => {
+    await customBoardGate;
+    await route.fallback();
+  });
+  await page.goto("/heatmap");
+  await expect.poll(() => groupNames(page)).toEqual(["지주", "반도체"]);
+  await listGroup(page, "반도체").locator(".hm-list-head").dragTo(listGroup(page, "지주"), { targetPosition: { x: 10, y: 12 } });
+  await expect.poll(() => groupNames(page)).toEqual(["반도체", "지주"]);
+  await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["반도체", "지주"]);
+  await expect(page.getByRole("status", { name: "자료 신선도" }).getByRole("status").filter({ hasText: "자동 저장됨" })).toBeVisible();
+  expect(await groupNames(page)).toEqual(["반도체", "지주"]);
+
+  releaseCustomBoard();
+  await page.waitForResponse((response) => response.url().includes("/api/heatmap/board") && response.url().includes("order=custom"));
+  await expect.poll(() => groupNames(page)).toEqual(["반도체", "지주"]);
+});
+
 test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로 자동 전환되고 컨텍스트 메뉴 빼기 뒤 되돌리기로 복원된다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table(), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["005930", "000660", "028260"] }] });
   await page.goto("/heatmap");
