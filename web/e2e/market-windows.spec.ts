@@ -407,7 +407,7 @@ test("시세 창의 도구 줄은 32px, 관심종목·스크리너 창의 안쪽
   await canvasWindow(page, "book").evaluate((el) => { el.style.width = "400px"; });
   const bookMetrics = await headMetrics(page.getByTestId("book-window"));
   expect(bookMetrics.height).toBe(32);
-  expect(await heightOf(page.getByTestId("book-window").locator(".mw-lhead"))).toBe(22);
+  await expect(page.getByTestId("book-window").locator(".mw-lhead")).toHaveCount(0);
 
   await activateWindow(page, "체결");
   await canvasWindow(page, "trades").evaluate((el) => { el.style.width = "400px"; });

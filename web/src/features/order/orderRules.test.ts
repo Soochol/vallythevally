@@ -60,10 +60,14 @@ test("합계 칸: 사다리 밖이면 그 방향 전부 취소, 같은 방향 �
   expect(judge(total, cell("sell", 70_900))).toEqual({ kind: "abort" });
   expect(judge(total, { kind: "ladder" })).toEqual({ kind: "abort" });
   expect(judge(total, { kind: "outside" }, true)).toEqual({ kind: "abort" });
-  for (const source of [chip(), total]) {
-    expect(judge(source, cell("buy", 70_900), false, false)).toEqual({ kind: "abort" });
+  for (const source of [chip(), listed, total]) {
+    expect(judge(source, cell("buy", 70_900), false, false)).toEqual({ kind: "unsupported" });
+    expect(judge(source, cell("sell", 70_900), false, false)).toEqual({ kind: "abort" });
+    expect(judge(source, { kind: "ladder" }, false, false)).toEqual({ kind: "abort" });
     expect(judge(source, { kind: "outside" }, false, false)).toEqual({ kind: "cancel" });
   }
+  expect(judge(chip(), cell("buy", 71_000), false, false)).toEqual({ kind: "abort" });
+  expect(judge({ kind: "total", side: "buy", groups: [chipGroup("buy", 70_900, [3])] }, cell("buy", 70_900), false, false)).toEqual({ kind: "abort" });
 });
 
 test("고스트 수량은 끄는 대상의 잔량이다", () => {

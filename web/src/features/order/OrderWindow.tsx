@@ -30,26 +30,23 @@ import { EmptyState, ErrorState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
-import { DragGhost } from "./DragGhost";
 import { atLivePrice, averageRowPrice, heldNowOf, type HoldingView, holdingOf, holdingsForFunding, type ProfitUnit, remainingToSell, sellOrderQuantity, thenAveragePrice, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../../ui/icons";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
-import { emptyScrollMemory, type ExplorerSource, type HoverCell, type LadderActions, OrderLadder, OrderReplayHead } from "./OrderLadder";
+import { emptyScrollMemory, type HoverCell, type LadderActions, OrderLadder, OrderReplayHead } from "./OrderLadder";
 import { type BuyRatioPercent, type PriceGroup, type PriceKey, typedQuantity } from "./orderRules";
 import { ladderRowHeightPx, type PresetMode } from "../../layout/windows/orderSettings";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { OrderStatusBar } from "./OrderStatusBar";
 import { UnresolvedOrders, useEngineHold, useEngineRoute } from "./UnresolvedOrders";
 import { OrderTotalCell } from "./OrderTotals";
-import { fullRangePrices, hasFullRangeBounds } from "./priceRange";
 import { QuantityRow } from "./QuantityRow";
 import { ReplayLockRow } from "./ReplayLockRow";
 import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
 import { usePickableOrderAccount } from "./useOrderAccount";
-import { bestQuotes } from "./bestQuotes";
 import { canAmend, supportedRoutes } from "../../orders/order/orderCapabilities";
 import { isNewOrderBlockText, useNewOrderBlock } from "./useNewOrderBlock";
 import { useOrderCommands } from "./useOrderCommands";
@@ -60,7 +57,6 @@ import { type OrderAccess, useOrderAccess, useOrderData, useOrderFunding } from 
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 
-const EXPLORER_UNAVAILABLE = "상·하한가를 아직 받지 못했습니다";
 const DEFAULT_ORDER_QUANTITY = 10;
 const EMPTY_ROWS: readonly LadderRow[] = [];
 
@@ -166,7 +162,6 @@ function OrderBody({
   const [buyRatio, setBuyRatio] = useState<BuyRatioPercent | null>(null);
   const [hover] = useState(() => createValueStore<HoverCell | null>(null));
   const [hoveredPrice] = useState(() => createValueStore<number | null>(null));
-  const [exploring, setExploring] = useState(false);
   const [profitUnit, setProfitUnit] = useState<ProfitUnit>("won");
   const ladder = useRef<HTMLDivElement>(null);
   const ladderScroll = useRef(emptyScrollMemory());
@@ -176,17 +171,7 @@ function OrderBody({
   const liveBase = liveQuotes ? basePrice(liveQuotes) : null;
   const liveLadder = liveQuotes ? defaultLadderPrices({ ...liveQuotes, bounds, tickRule, skipSpreadGap: settings.skipSpreadGap }) : null;
   const referencePrice = feed.lastPrice ?? feed.previousClose ?? liveBase;
-  const canExplore = hasFullRangeBounds(bounds);
-  const fullPrices = useMemo(
-    () => (exploring && canExplore ? fullRangePrices(bounds, tickRule) : null),
-    [exploring, canExplore, bounds.lower, bounds.upper, tickRule],
-  );
   const replayViewingPast = replay.kind !== "live";
-  const explorerOn = !replayViewingPast && exploring && fullPrices !== null && liveQuotes !== null;
-  const explorerSource = useMemo<ExplorerSource | null>(
-    () => (explorerOn ? { prices: fullPrices, quotes: liveQuotes, centerPrice: referencePrice } : null),
-    [explorerOn, fullPrices, liveQuotes, referencePrice],
-  );
 
   const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding, settings.includeMarginInBuyRatio);
   const replayMoment = useReplayMoment(useWorkspaceReplayCursor(code, id));
@@ -256,12 +241,11 @@ function OrderBody({
   );
 
   const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
-  const best = bestQuotes(replay.kind === "live" ? liveQuotes : null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const heldLadder = useHeldWhile(liveLadder, dragging, sameLadderPrices);
 
   const liveRows: readonly LadderRow[] =
-    replay.kind === "live" && liveQuotes && heldLadder && !explorerOn
+    replay.kind === "live" && liveQuotes && heldLadder
       ? buildLadderRows(heldLadder.prices, liveQuotes, heldLadder.sidesSplit)
       : EMPTY_ROWS;
   const rows = replay.kind === "past" ? market.pastRows : liveRows;
@@ -274,12 +258,12 @@ function OrderBody({
     },
     [replay, rows, infoPager, market.headPreviousClose, highlightThreshold],
   );
-  const infoSlots = replay.kind === "live" && !explorerOn ? placeInfoItems(rows, market.info) : [];
+  const infoSlots = replay.kind === "live" ? placeInfoItems(rows, market.info) : [];
   const averagePrice = useMemo(() => {
     if (!settings.averageDot) return null;
     if (replayViewingPast) return thenAveragePrice(thenHolding, rows.map((row) => row.price));
-    return replayLocked ? null : averageRowPrice(explorerOn ? fullPrices : rows.map((row) => row.price), holding?.averagePrice ?? null);
-  }, [settings.averageDot, replayViewingPast, thenHolding, replayLocked, explorerOn, fullPrices, rows, holding?.averagePrice]);
+    return replayLocked ? null : averageRowPrice(rows.map((row) => row.price), holding?.averagePrice ?? null);
+  }, [settings.averageDot, replayViewingPast, thenHolding, replayLocked, rows, holding?.averagePrice]);
   const holdingView = useMemo<HoldingView>(
     () => (replayViewingPast ? { kind: "then", holding: thenHolding, price: market.headPrice } : replayLocked ? { kind: "now_during_replay" } : { kind: "live" }),
     [replayViewingPast, thenHolding, market.headPrice, replayLocked],
@@ -298,10 +282,6 @@ function OrderBody({
     if (nextQuantity > 0) rememberEntry(entryKey, { quantity: nextQuantity, usedAt: Date.now() });
   });
   const toggleProfitUnit = useCallback(() => setProfitUnit(toggledUnit), []);
-  const toggleExplorer = useStableCallback(() => {
-    if (replayViewingPast) return;
-    setExploring((was) => !was);
-  });
 
   const ladderActions = useMemo<LadderActions>(
     () => ({ place: commands.place, cancelOne: commands.cancelOne, cancelGroups: commands.cancelGroups }),
@@ -334,8 +314,8 @@ function OrderBody({
   );
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null);
-  const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", !explorerOn && shownLadder, market.liveView?.t ?? null);
-  const auctionState = useCallAuctionSession(code, market.venue, symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && !explorerOn && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
+  const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
+  const auctionState = useCallAuctionSession(code, market.venue, symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
 
   const resolvedLadderDensity = useLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
@@ -392,14 +372,14 @@ function OrderBody({
           onBuyRatio={setBuyRatio}
         />
       )}
-      <div className="bk-ladder od-ladder-wrap" data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-exploring={explorerOn ? "" : undefined} data-state={shownLadder ? undefined : ""}>
+      <div className="bk-ladder od-ladder-wrap" data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-state={shownLadder ? undefined : ""}>
         {replay.kind === "none" ? (
           <>
             {headTime !== null && <OrderReplayHead replayTime={headTime} />}
             {isReplayGap(replay) ? <ReplayGapEmpty at={replay.at} gap={replay.gap} actions={replayActions} /> : <EmptyState title={replay.reason} />}
           </>
         ) : shownLadder ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} scrollMemory={ladderScroll} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={replay.kind === "past" ? ladderFills : null} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} explorerSource={explorerSource} explorerUnavailable={replayViewingPast || referencePrice === null || !canExplore} explorerTitle={replayViewingPast ? undefined : !canExplore ? EXPLORER_UNAVAILABLE : undefined} onToggleExplorer={toggleExplorer} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} />
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} scrollMemory={ladderScroll} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={replay.kind === "past" ? ladderFills : null} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} />
         ) : feed.snapshotFailed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} />
         ) : (
@@ -416,7 +396,6 @@ function OrderBody({
         drag={drag}
       />
       <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} rejection={rejection} replay={market.replayEnabled ? replay : null} closingNote={market.closingNote} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
-      <DragGhost drag={drag} bestAsk={best.ask} bestBid={best.bid} />
       {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>
   );

@@ -33,17 +33,19 @@ export interface DayPrices {
   readonly open: number | null;
   readonly high: number | null;
   readonly low: number | null;
+  readonly close?: number | null;
 }
 
-type DayTagKind = "open" | "high" | "low";
+type DayTagKind = "open" | "high" | "low" | "close";
 
 const DAY_TAG_META: Readonly<Record<DayTagKind, { readonly short: string; readonly label: string }>> = {
   open: { short: "시", label: "시가" },
   high: { short: "고", label: "고가" },
   low: { short: "저", label: "저가" },
+  close: { short: "종", label: "종가" },
 };
 
-const DAY_TAG_ORDER: readonly DayTagKind[] = ["open", "high", "low"];
+const DAY_TAG_ORDER: readonly DayTagKind[] = ["open", "high", "low", "close"];
 
 const RENEW_MARK = "*";
 

@@ -99,14 +99,14 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   expect(await shown(book.locator(".mw-box-layer"))).toBe(0);
   expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
   expect(await shown(book.getByTestId("footer-clock"))).toBe(1);
-  await expect(book.getByTestId("book-column-head")).toBeVisible();
+  await expect(book.getByTestId("book-column-head")).toHaveCount(0);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   expect(await shown(book.locator(".mw-lr[data-side=ask]:not([data-empty])"))).toBeGreaterThanOrEqual(2);
   expect(await clippedTexts(book)).toEqual([]);
   await shot(page, info, "book", "book-220x200");
 
   await resize(page, "book", { w: 340, h: 700 });
-  await expect(book.getByTestId("book-column-head")).toBeVisible();
+  await expect(book.getByTestId("book-column-head")).toHaveCount(0);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
   await expect.poll(() => shown(book.locator(".mw-box-layer"))).toBe(1);
   await expect.poll(() => shown(book.locator(".mw-info-layer"))).toBe(1);
@@ -129,7 +129,7 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await resize(page, "book", { h: 380 });
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(350);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
-  await expect(book.getByTestId("book-column-head")).toBeVisible();
+  await expect(book.getByTestId("book-column-head")).toHaveCount(0);
   await expect.poll(() => shown(ladderRows)).toBe(12);
 });
 

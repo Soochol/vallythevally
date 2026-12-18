@@ -14,7 +14,7 @@ import { BookStatusBar } from "../market-window/MarketStatusBar";
 import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
-import { ladderColumns, PriceLadder } from "../market-window/PriceLadder";
+import { PriceLadder } from "../market-window/PriceLadder";
 import { placeInfoItems, replayInfoItems } from "../market-window/quoteInfo";
 import { isReplayGap, ReplayGapEmpty, ReplayHeadTime, type ReplayHeadTimeView, replayHeadTimeOf } from "../market-window/ReplayHead";
 import { SymbolHead } from "../market-window/SymbolHead";
@@ -175,8 +175,6 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   );
 }
 
-const BOOK_COLUMNS = ladderColumns(false, false);
-
 function BookColumnHead({
   replayTime,
   endedChip,
@@ -188,22 +186,21 @@ function BookColumnHead({
   readonly endedExpanded: boolean;
   readonly onToggleEnded: () => void;
 }) {
-  return (
-    <ColHead className="mw-lhead" role="row" data-testid="book-column-head" style={{ gridTemplateColumns: BOOK_COLUMNS }}>
-      <span role="columnheader">매도잔량</span>
-      {replayTime !== null ? (
+  if (replayTime !== null) {
+    return (
+      <ColHead className="mw-lhead" data-testid="book-column-head">
         <ReplayHeadTime {...replayTime} />
-      ) : endedChip !== null ? (
-        <div className="mw-lhead-center" role="columnheader">
-          <span>호가</span>
-          <ExpectedEndedChip ended={endedChip} expanded={endedExpanded} onToggle={onToggleEnded} />
-        </div>
-      ) : (
-        <span role="columnheader">호가</span>
-      )}
-      <span role="columnheader">매수잔량</span>
-    </ColHead>
-  );
+      </ColHead>
+    );
+  }
+  if (endedChip !== null) {
+    return (
+      <ColHead className="mw-lhead" data-testid="book-column-head">
+        <ExpectedEndedChip ended={endedChip} expanded={endedExpanded} onToggle={onToggleEnded} />
+      </ColHead>
+    );
+  }
+  return null;
 }
 
 export function BookWindow({ id }: { id: WindowId }) {

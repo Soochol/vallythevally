@@ -42,39 +42,13 @@ function buildAriaLabel({
   return parts.join(", ");
 }
 
-export interface OrderExplorerControl {
-  readonly explorerOn: boolean;
-  readonly explorerUnavailable: boolean;
-  readonly explorerTitle: string | undefined;
-  readonly onToggleExplorer: () => void;
-}
-
 type Props = {
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
   readonly previousClose: number | null;
   readonly panelControl?: ExpectedHeaderPanelControl;
-} & (
-  | ({ readonly variant: "order" } & OrderExplorerControl)
-  | { readonly variant: "book" }
-);
-
-function ExplorerTrailButton({ explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer }: OrderExplorerControl) {
-  return (
-    <button
-      type="button"
-      className="od-colhead-explorer"
-      data-testid="order-explorer"
-      aria-pressed={explorerOn}
-      disabled={explorerUnavailable}
-      title={explorerTitle}
-      data-short="전체"
-      onClick={onToggleExplorer}
-    >
-      <i>전체호가</i>
-    </button>
-  );
-}
+  readonly variant: "order" | "book";
+};
 
 export function ExpectedEndedChip({
   ended,
@@ -109,10 +83,8 @@ export function ExpectedEndedChip({
 type EndedHeaderProps = {
   readonly ended: EndedSessionSnapshot;
   readonly control: ExpectedEndedControl;
-} & (
-  | ({ readonly variant: "order" } & OrderExplorerControl)
-  | { readonly variant: "book" }
-);
+  readonly variant: "order" | "book";
+};
 
 export function ExpectedEndedHeaderBar(props: EndedHeaderProps) {
   const { ended, control, variant } = props;
@@ -124,14 +96,6 @@ export function ExpectedEndedHeaderBar(props: EndedHeaderProps) {
       ? toneOf(outcomePrice - previousClose)
       : "flat";
   const headClass = variant === "order" ? "od-colhead od-xhead" : "mw-lhead od-xhead";
-  const explorerTrail = props.variant === "order" ? (
-    <ExplorerTrailButton
-      explorerOn={props.explorerOn}
-      explorerUnavailable={props.explorerUnavailable}
-      explorerTitle={props.explorerTitle}
-      onToggleExplorer={props.onToggleExplorer}
-    />
-  ) : null;
 
   const ariaParts = [`${session.fullLabel} 종료`];
   if (outcomePrice !== null) {
@@ -194,7 +158,6 @@ export function ExpectedEndedHeaderBar(props: EndedHeaderProps) {
       >
         <CloseIcon size={12} />
       </button>
-      {explorerTrail}
     </ColHead>
   );
 }
@@ -246,14 +209,6 @@ export function ExpectedHeaderBar(props: Props) {
     : () => setStandaloneOpenKey((prev) => (prev === activeKey ? null : activeKey));
 
   const headClass = variant === "order" ? "od-colhead od-xhead" : "mw-lhead od-xhead";
-  const explorerTrail = props.variant === "order" ? (
-    <ExplorerTrailButton
-      explorerOn={props.explorerOn}
-      explorerUnavailable={props.explorerUnavailable}
-      explorerTitle={props.explorerTitle}
-      onToggleExplorer={props.onToggleExplorer}
-    />
-  ) : null;
 
   const { latest, rate } = latestExpectedOf(session, previousClose);
   const timer = resolveExpectedTimer(session);
@@ -338,7 +293,6 @@ export function ExpectedHeaderBar(props: Props) {
           )}
           <ToggleChevron />
         </button>
-        {explorerTrail}
       </ColHead>
       {standaloneOpen && (
         <StandaloneMiniPortal anchor={mainRef} onClose={() => setStandaloneOpenKey(null)}>

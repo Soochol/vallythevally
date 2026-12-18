@@ -261,7 +261,7 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
   view.unmount();
 });
 
-test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬롯으로 대체하고 끝 전체호가 버튼과 접근성 라벨을 제공한다", async () => {
+test("호가주문창은 평소 열 머리를 숨기고 VI 활성 시 예상체결 머리 한 슬롯과 접근성 라벨을 제공한다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const regMs = Date.parse("2026-11-09T10:00:00+09:00");
   vi.setSystemTime(regMs);
@@ -271,8 +271,8 @@ test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬
   const env = setupOrderEnv({ priceLimits: { upperLimit: 91_000, lowerLimit: 49_000 } });
   const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
   await screen.findByTestId("price-ladder");
-  expect(screen.getByTestId("order-colhead").classList.contains("ui-colhead")).toBe(true);
-  await waitFor(() => expect(screen.getByTestId("order-explorer").hasAttribute("disabled")).toBe(false));
+  expect(screen.queryByTestId("order-colhead")).toBeNull();
+  expect(screen.queryByTestId("order-explorer")).toBeNull();
   await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
 
   await act(async () => {
@@ -316,15 +316,7 @@ test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬
   expect(mainBtn.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(mainBtn);
   await waitFor(() => expect(screen.queryByTestId("order-expected-popover")).toBeNull());
-
-  const explorerBtn = within(viTop).getByTestId("order-explorer");
-  expect(explorerBtn.getAttribute("data-short")).toBe("전체");
-  expect(explorerBtn.getAttribute("aria-pressed")).toBe("false");
-  fireEvent.click(explorerBtn);
-
-  await waitFor(() => expect(screen.queryByTestId("order-vi-top")).toBeNull());
-  const colhead = screen.getByTestId("order-colhead");
-  expect(within(colhead).getByTestId("order-explorer").getAttribute("aria-pressed")).toBe("true");
+  expect(within(viTop).queryByTestId("order-explorer")).toBeNull();
 
   view.client.clear();
   view.unmount();

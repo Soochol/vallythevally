@@ -283,8 +283,6 @@ const measureBaseline = (frame: Locator, cellAligned: boolean, bodySelectors: re
         if ((cell.textContent ?? "").trim() === "") continue;
         const sort = cell.getAttribute("aria-sort");
         if (sort !== null && sort !== "none") continue;
-        if (cell.matches('.od-colhead-explorer[aria-pressed="true"]')) continue;
-        if (cell.querySelector('.od-colhead-explorer[aria-pressed="true"]') !== null) continue;
         const sortButton = cell.querySelector<HTMLElement>(".ui-colhead-sort");
         const target = sortButton && shown(sortButton) ? sortButton : cell;
         const weight = getComputedStyle(target).fontWeight;

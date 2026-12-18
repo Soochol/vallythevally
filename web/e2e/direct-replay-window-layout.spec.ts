@@ -62,20 +62,35 @@ async function open(page: Page, scenario: Scenario, density: string) {
   await expect(book(page).getByTestId("price-ladder").locator(".mw-lr").first()).toBeVisible();
 }
 
-interface Layout { readonly rows: readonly number[]; readonly head: number; readonly footer: number; readonly lockOrQuantity: number | null }
+interface Layout { readonly rows: readonly number[]; readonly head: number; readonly headHeight: number; readonly footer: number; readonly footerLimit: number; readonly lockOrQuantity: number | null }
 
 const layoutOf = (page: Page, root: "book" | "order") => (root === "book" ? book(page) : win(page)).evaluate((el, which): Layout => {
   const top = (node: Element | null) => node?.getBoundingClientRect().top ?? -1;
   const ladder = el.querySelector('[data-testid="price-ladder"]');
   const lines = ladder ? [...ladder.children].filter((child) => child.classList.contains("mw-lr")) : [];
+  const headEl = el.querySelector(which === "book" ? ".mw-lhead" : ".od-colhead");
+  const headRect = headEl?.getBoundingClientRect() ?? null;
+  const footerRect = el.querySelector(".mw-footer")?.getBoundingClientRect() ?? null;
+  const statusRect = el.querySelector(".mw-status-slot")?.getBoundingClientRect() ?? null;
+  const bottomLimit = statusRect ? statusRect.top : el.getBoundingClientRect().bottom;
   const qty = el.querySelector('[data-testid="order-quantity-row"], [data-testid="order-replay-lock"]');
-  return { rows: lines.map(top), head: top(el.querySelector(which === "book" ? ".mw-lhead" : ".od-colhead")), footer: top(el.querySelector(".mw-footer")), lockOrQuantity: qty ? top(qty) : null };
+  return {
+    rows: lines.map(top),
+    head: headRect?.top ?? -1,
+    headHeight: headRect?.height ?? 0,
+    footer: footerRect?.top ?? -1,
+    footerLimit: bottomLimit - (footerRect?.height ?? 0),
+    lockOrQuantity: qty ? top(qty) : null,
+  };
 }, root);
 
 const shiftFrom = (before: Layout, after: Layout): number => {
   if (before.rows.length !== after.rows.length) return Number.POSITIVE_INFINITY;
-  const rowShifts = before.rows.map((value, index) => Math.abs(value - after.rows[index]!));
-  return Math.max(0, ...rowShifts, Math.abs(before.head - after.head), Math.abs(before.footer - after.footer), Math.abs((before.lockOrQuantity ?? 0) - (after.lockOrQuantity ?? 0)));
+  const expectedOffset = before.head === -1 && after.head !== -1 ? after.headHeight : 0;
+  const rowShifts = before.rows.map((value, index) => Math.abs(after.rows[index]! - value - expectedOffset));
+  const headShift = before.head === -1 && after.head !== -1 ? 0 : Math.abs(before.head - after.head);
+  const expectedFooter = Math.min(before.footer + expectedOffset, after.footerLimit);
+  return Math.max(0, ...rowShifts, headShift, Math.abs(after.footer - expectedFooter), Math.abs((before.lockOrQuantity ?? 0) - (after.lockOrQuantity ?? 0)));
 };
 
 for (const density of ["nano", "compact", "normal", "spacious"]) {

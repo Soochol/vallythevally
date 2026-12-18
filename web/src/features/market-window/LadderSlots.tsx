@@ -19,6 +19,8 @@ const SHORT_INFO_LABEL: Readonly<Record<string, string>> = {
   시가: "시",
   고가: "고",
   저가: "저",
+  KRX종가: "종",
+  종가: "종",
   기준가: "기",
   평균가: "평",
   거래량: "량",

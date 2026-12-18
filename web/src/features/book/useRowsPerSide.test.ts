@@ -3,28 +3,28 @@ import { rowsPerSideFor, visibleLadderRows } from "./useRowsPerSide";
 
 describe("rowsPerSideFor", () => {
   it("높이를 모르는 0은 전체 10단으로 본다", () => expect(rowsPerSideFor(0)).toBe(10));
-  it("20줄과 여백이 들어가는 492px는 10단이다", () => expect(rowsPerSideFor(492)).toBe(10));
+  it("20줄과 여백이 들어가는 484px는 10단이다", () => expect(rowsPerSideFor(484)).toBe(10));
   it("그보다 커도 10단을 넘지 않는다", () => expect(rowsPerSideFor(2000)).toBe(10));
   it("48px가 모자라면 한 단씩 줄어든다", () => {
-    expect(rowsPerSideFor(491)).toBe(9);
-    expect(rowsPerSideFor(444)).toBe(9);
-    expect(rowsPerSideFor(443)).toBe(8);
+    expect(rowsPerSideFor(483)).toBe(9);
+    expect(rowsPerSideFor(436)).toBe(9);
+    expect(rowsPerSideFor(435)).toBe(8);
   });
-  it("가장 낮은 창 높이 108px는 2단이다", () => expect(rowsPerSideFor(108)).toBe(2));
+  it("가장 낮은 창 높이 100px는 2단이다", () => expect(rowsPerSideFor(100)).toBe(2));
   it("그보다 낮아도 2단 밑으로 내려가지 않는다", () => {
-    expect(rowsPerSideFor(107)).toBe(2);
+    expect(rowsPerSideFor(99)).toBe(2);
     expect(rowsPerSideFor(1)).toBe(2);
   });
-  it("초촘촘(16px)이면 332px, 촘촘(20px)이면 412px, 여유(30px)면 612px에 10단이 들어간다", () => {
-    expect(rowsPerSideFor(332, 16)).toBe(10);
-    expect(rowsPerSideFor(331, 16)).toBe(9);
-    expect(rowsPerSideFor(332, 20)).toBe(8);
-    expect(rowsPerSideFor(412, 24)).toBe(8);
-    expect(rowsPerSideFor(412, 20)).toBe(10);
-    expect(rowsPerSideFor(411, 20)).toBe(9);
-    expect(rowsPerSideFor(612, 30)).toBe(10);
-    expect(rowsPerSideFor(611, 30)).toBe(9);
-    expect(rowsPerSideFor(492, 30)).toBe(8);
+  it("초촘촘(16px)이면 324px, 촘촘(20px)이면 404px, 여유(30px)면 604px에 10단이 들어간다", () => {
+    expect(rowsPerSideFor(324, 16)).toBe(10);
+    expect(rowsPerSideFor(323, 16)).toBe(9);
+    expect(rowsPerSideFor(324, 20)).toBe(8);
+    expect(rowsPerSideFor(404, 24)).toBe(8);
+    expect(rowsPerSideFor(404, 20)).toBe(10);
+    expect(rowsPerSideFor(403, 20)).toBe(9);
+    expect(rowsPerSideFor(604, 30)).toBe(10);
+    expect(rowsPerSideFor(603, 30)).toBe(9);
+    expect(rowsPerSideFor(484, 30)).toBe(8);
   });
 });
 

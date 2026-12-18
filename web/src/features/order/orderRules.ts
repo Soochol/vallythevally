@@ -139,6 +139,7 @@ export function sameDragTarget(a: DragTarget, b: DragTarget): boolean {
 export type DragOutcome =
   | { readonly kind: "modify"; readonly price: number }
   | { readonly kind: "cancel" }
+  | { readonly kind: "unsupported" }
   | { readonly kind: "abort" };
 
 export interface DragJudgement {
@@ -178,12 +179,15 @@ export function planAmendAll(groups: ReadonlyMap<string, PriceGroup>, writes: re
 export function judgeDrag({ source, target, escaped, canModify }: DragJudgement): DragOutcome {
   if (escaped) return { kind: "abort" };
   if (target.kind === "outside") return { kind: "cancel" };
-  if (!canModify) return { kind: "abort" };
   if (source.kind === "total") {
-    return target.kind === "cell" && target.side === source.side && movingGroups(source.groups, target.price).length > 0 ? { kind: "modify", price: target.price } : { kind: "abort" };
+    const moves = target.kind === "cell" && target.side === source.side && movingGroups(source.groups, target.price).length > 0;
+    if (!moves) return { kind: "abort" };
+    return canModify ? { kind: "modify", price: target.price } : { kind: "unsupported" };
   }
   const { side, price } = source.kind === "chip" ? source.group : source.order;
-  if (target.kind === "cell" && target.side === side && target.price !== price) return { kind: "modify", price: target.price };
+  if (target.kind === "cell" && target.side === side && target.price !== price) {
+    return canModify ? { kind: "modify", price: target.price } : { kind: "unsupported" };
+  }
   return { kind: "abort" };
 }
 
