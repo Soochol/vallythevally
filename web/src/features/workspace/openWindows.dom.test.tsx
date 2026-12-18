@@ -143,10 +143,10 @@ test("머리에 개수를, 꼬리에 Shift 안내를 두고 일부 가려진 줄
   fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
   const dialog = await screen.findByRole("dialog", { name: "열린 창" });
 
-  expect(dialog.querySelector(".ow-head")?.textContent).toContain("열린 창");
-  expect(dialog.querySelector(".ow-head")?.textContent).toContain("3 / 50");
-  expect(dialog.querySelector(".ow-foot")?.textContent).toContain("Shift");
-  expect(dialog.querySelector(".ow-foot")?.textContent).toContain("누른 채 고르면 열어 둠");
+  expect(dialog.querySelector(".pop-frame-head")?.textContent).toContain("열린 창");
+  expect(dialog.querySelector(".pop-frame-head")?.textContent).toContain("3 / 50");
+  expect(dialog.querySelector(".pop-frame-foot")?.textContent).toContain("Shift");
+  expect(dialog.querySelector(".pop-frame-foot")?.textContent).toContain("누른 채 고르면 열어 둠");
 
   const chartRow = dialog.querySelector<HTMLElement>(`[data-window-row="${chart}"]`);
   expect(chartRow?.getAttribute("title")).toMatch(/^가려짐 \d+%$/);

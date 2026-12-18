@@ -7,6 +7,7 @@ import { useLadderDensity, useUiStore } from "../../stores/ui";
 import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, PenIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
 import { setPlacementMode } from "../workspace/canvasCommands";
 import { rovingTarget } from "../ui/roving";
@@ -162,13 +163,38 @@ export function WorkspaceMenu() {
           className="ws-pop"
           onKeyDown={handleKeyDown}
         >
-          <div className="ws-head">
-            <span className="ws-title">레이아웃</span>
-            <span className="ws-meta">
-              <span className="ws-dot" data-state={dotState} aria-hidden="true" />
-              <span>{statusText}</span>
-            </span>
-          </div>
+          <PopoverFrame
+            head={{
+              title: "레이아웃",
+              aside: (
+                <span className="ws-meta">
+                  <span className="ws-dot" data-state={dotState} aria-hidden="true" />
+                  <span>{statusText}</span>
+                </span>
+              ),
+            }}
+            footer={(
+              <div className="layout-mode-control">
+                <span id={modeLabelId} className="layout-mode-label">창 배치 방식</span>
+                <div role="group" aria-labelledby={modeLabelId} className="ui-seg layout-mode-segments" data-size="sm" data-variant="plain">
+                  {PLACEMENT_MODES.map(({ mode, label, title }) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={placementMode === mode}
+                      className="ui-seg-item"
+                      title={title}
+                      disabled={busy}
+                      onClick={() => setPlacementMode(mode)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          >
           <div className="ws-cur">
             {naming ? (
               <InlineNameForm naming={naming} busy={busy} inputRef={nameInput} />
@@ -273,7 +299,7 @@ export function WorkspaceMenu() {
                     onFocus={() => setPreviewTarget({ kind: "preset", id: preset.id })}
                     onClick={() => { void layoutMenu.createFromPreset(preset.id); }}
                   >
-                    <PlusIcon size={14} />
+                    <span className="grid w-4 flex-none place-items-center" aria-hidden="true"><PlusIcon size={14} /></span>
                     <span className="ws-new-label">새 레이아웃</span>
                     <span className="ws-new-sub">{preset.name} 틀 · 창 {preset.windows.length}</span>
                   </button>
@@ -313,25 +339,7 @@ export function WorkspaceMenu() {
               />
             )}
           </div>
-          <div className="layout-mode-control">
-            <span id={modeLabelId} className="layout-mode-label">창 배치 방식</span>
-            <div role="group" aria-labelledby={modeLabelId} className="ui-seg layout-mode-segments" data-size="sm">
-              {PLACEMENT_MODES.map(({ mode, label, title }) => (
-                <button
-                  key={mode}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={placementMode === mode}
-                  className="ui-seg-item"
-                  title={title}
-                  disabled={busy}
-                  onClick={() => setPlacementMode(mode)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+          </PopoverFrame>
         </Popover>
       )}
     </div>

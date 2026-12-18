@@ -9,6 +9,7 @@ import {
 } from "../../replay/replayEngine";
 import { PopGroup, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
 import { Chip } from "../ui/Chip";
+import { Kbd } from "../ui/Kbd";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import {
   hasActiveReplayOption,
@@ -118,12 +119,12 @@ export function ReplaySettingsControl({ replayKey, open = true }: ReplaySettings
             head={{ title: "재생 설정" }}
             footer={(
               <div className="replay-pop-keys">
-                <span><kbd>Esc</kbd> 팝오버 닫기</span>
+                <span><Kbd>Esc</Kbd> 팝오버 닫기</span>
                 <span className="replay-pop-keys-note">닫은 뒤 Space 재생 · ↑↓ 배속 · ←→ 틱</span>
               </div>
             )}
           >
-            <PopGroup label={<span className="replay-pop-label"><span>재생 방식</span><kbd>M</kbd></span>}>
+            <PopGroup label={<span className="replay-pop-label"><span>재생 방식</span><Kbd>M</Kbd></span>}>
               <div ref={modeSwitchRef} data-testid="tick-replay-mode-switch">
                 <Segmented
                   label="재생 방식"
