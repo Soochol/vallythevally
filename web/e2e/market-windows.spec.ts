@@ -115,19 +115,22 @@ test("네 시세 창 모두 창 안에 종목 이름을 보이고 기본 촘촘 
 
   await addWindow(page, "trades");
   const trades = page.getByTestId("trades-window");
-  await expect(trades.getByTestId("market-symbol-name")).toHaveText(NAME);
+  await expect(trades).toHaveAttribute("data-symbol", CODE);
+  await expect(trades.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(trades.getByTestId("trade-row")).toHaveCount(2);
   await expectRows(trades.getByTestId("trade-row"), ".tr-qty", 21);
 
   await addWindow(page, "program");
   const program = page.locator("[data-canvas-window]").filter({ has: page.getByTestId("program-window") });
-  await expect(program.getByTestId("market-symbol-name")).toHaveText(NAME);
+  await expect(program.getByTestId("program-window")).toHaveAttribute("data-symbol", CODE);
+  await expect(program.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(program.getByTestId("program-row")).toHaveCount(3);
   await expectRows(program.getByTestId("program-row"), ".pg-change em", 21);
 
   await addWindow(page, "brokers");
   const brokers = page.getByTestId("brokers-window");
-  await expect(brokers.getByTestId("market-symbol-name")).toHaveText(NAME);
+  await expect(brokers).toHaveAttribute("data-symbol", CODE);
+  await expect(brokers.getByTestId("market-symbol-name")).toHaveCount(0);
   scenario.live.emit({ type: "feed_brokers", sub: await subOf(scenario, "brokers"), brokers: BROKERS });
   await expect(brokers.getByTestId("broker-card")).toHaveCount(2);
   await brokers.getByRole("group", { name: "보기" }).getByRole("button", { name: "거래원" }).click();
@@ -349,7 +352,7 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
   const program = page.getByTestId("program-window");
   await expect(program).toBeVisible();
   await expect(program).toHaveAttribute("data-symbol", CODE);
-  await expect(program.getByTestId("market-symbol-name")).toHaveText(NAME);
+  await expect(program.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 
   await page.reload();
@@ -359,7 +362,7 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
   const reloaded = page.getByTestId("program-window");
   await expect(reloaded).toBeVisible();
   await expect(reloaded).toHaveAttribute("data-symbol", CODE);
-  await expect(reloaded.getByTestId("market-symbol-name")).toHaveText(NAME);
+  await expect(reloaded.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 });
 
