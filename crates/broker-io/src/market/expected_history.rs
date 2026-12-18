@@ -22,6 +22,7 @@ pub const KRX_OPENING_START: TimeOfDay = clock(8, 30);
 pub const KRX_OPENING_END: TimeOfDay = clock(9, 0);
 pub const KRX_CLOSING_START: TimeOfDay = clock(15, 20);
 pub const KRX_CLOSING_END: TimeOfDay = clock(15, 30);
+pub const KRX_CLOSING_MAX_END: TimeOfDay = clock(15, 33);
 pub const NXT_AFTER_START: TimeOfDay = clock(15, 30);
 pub const NXT_AFTER_END: TimeOfDay = clock(15, 40);
 
@@ -52,6 +53,13 @@ impl CallAuctionKind {
         }
     }
 
+    pub fn hard_end(self) -> TimeOfDay {
+        match self {
+            CallAuctionKind::Closing => KRX_CLOSING_MAX_END,
+            CallAuctionKind::Opening | CallAuctionKind::NxtAfter => self.window().1,
+        }
+    }
+
     pub fn contains(self, time: TimeOfDay) -> bool {
         let (start, end) = self.window();
         time >= start && time < end
@@ -66,11 +74,11 @@ impl CallAuctionKind {
     }
 }
 
-pub fn call_auction_for_expected(time: TimeOfDay, nxt_enabled: bool) -> Option<CallAuctionKind> {
+pub fn call_auction_for_expected(time: TimeOfDay, nxt_enabled: bool, krx_closed: bool) -> Option<CallAuctionKind> {
     if CallAuctionKind::Opening.contains(time) {
         return Some(CallAuctionKind::Opening);
     }
-    if CallAuctionKind::Closing.contains(time) {
+    if CallAuctionKind::Closing.contains(time) || (time >= KRX_CLOSING_END && time < KRX_CLOSING_MAX_END && !krx_closed) {
         return Some(CallAuctionKind::Closing);
     }
     if CallAuctionKind::NxtAfter.contains(time) && nxt_enabled {
@@ -188,9 +196,8 @@ impl StoredSession {
     fn is_active_at(&self, now: KstTime) -> bool {
         match self.key {
             ExpectedSessionKey::CallAuction { day, kind, .. } => {
-                let (_, end_tod) = kind.window();
-                let window_end = KstTime::from_kst_civil(day, end_tod);
-                self.active && now < window_end
+                let hard_end = KstTime::from_kst_civil(day, kind.hard_end());
+                self.active && now < hard_end
             }
             ExpectedSessionKey::Vi { .. } => self.active,
         }
@@ -199,12 +206,11 @@ impl StoredSession {
     fn snapshot(&self, now: KstTime) -> BoardSession {
         let (active, ended_at, ended_by_expiry) = match self.key {
             ExpectedSessionKey::CallAuction { day, kind, .. } => {
-                let (_, end_tod) = kind.window();
-                let window_end = KstTime::from_kst_civil(day, end_tod);
-                if now >= window_end {
-                    (false, self.ended_at.or(Some(window_end)), false)
+                let hard_end = KstTime::from_kst_civil(day, kind.hard_end());
+                if now >= hard_end || !self.active {
+                    (false, self.ended_at.or(Some(hard_end)), false)
                 } else {
-                    (self.active, self.ended_at, false)
+                    (true, self.ended_at, false)
                 }
             }
             ExpectedSessionKey::Vi { .. } => (self.active, self.ended_at, self.ended_by_expiry),
@@ -340,13 +346,17 @@ impl ExpectedHistoryBoard {
     }
 
     pub fn record_call_auction_expected(&mut self, code: StockCode, kind: CallAuctionKind, price: Price, qty: Volume, at: KstTime) -> bool {
-        if price.centi() == 0 || !kind.contains(at.kst_time_of_day()) {
+        let tod = at.kst_time_of_day();
+        let (start_tod, _) = kind.window();
+        if price.centi() == 0 || tod < start_tod || tod >= kind.hard_end() {
             return false;
         }
         let day = at.kst_date();
         let market = kind.market();
-        let (start_tod, _) = kind.window();
         let key = ExpectedSessionKey::CallAuction { code, market, day, kind };
+        if self.sessions.get(&key).is_some_and(|session| !session.active) {
+            return false;
+        }
         let touch = self.next_touch();
         let is_new = !self.sessions.contains_key(&key);
         if is_new {
@@ -410,9 +420,16 @@ impl ExpectedHistoryBoard {
                 ExpectedSessionKey::CallAuction { kind, .. } => {
                     let (_, end_tod) = kind.window();
                     let window_end = KstTime::from_kst_civil(day, end_tod);
-                    if at >= window_end {
+                    let in_window = match kind {
+                        CallAuctionKind::Closing => at >= window_end && at < KstTime::from_kst_civil(day, kind.hard_end()),
+                        CallAuctionKind::Opening | CallAuctionKind::NxtAfter => at >= window_end,
+                    };
+                    if in_window {
                         session.active = false;
-                        session.ended_at = Some(window_end);
+                        session.ended_at = Some(match kind {
+                            CallAuctionKind::Closing => at,
+                            CallAuctionKind::Opening | CallAuctionKind::NxtAfter => window_end,
+                        });
                         session.ended_by_expiry = false;
                         session.outcome = Some(outcome);
                     }
@@ -895,5 +912,47 @@ mod tests {
         board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(false, trig, Some(release)), release.plus_secs(31));
         let session = &board.sessions_for(code(SAMSUNG), Venue::Krx, day(), release.plus_secs(32))[0];
         assert_eq!(session.outcome, Some(BoardOutcome { t: release, price: price(88_400), qty: Volume(100) }));
+    }
+
+    #[test]
+    fn closing_auction_stays_active_past_1530_until_krx_fill_or_1533_cap() {
+        let tod = |h, m, s| TimeOfDay::hms(h, m, s).unwrap();
+        assert_eq!(call_auction_for_expected(tod(15, 30, 0), true, false), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_for_expected(tod(15, 30, 0), true, true), Some(CallAuctionKind::NxtAfter));
+        assert_eq!(call_auction_for_expected(tod(15, 32, 59), false, false), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_for_expected(tod(15, 32, 59), false, true), None);
+        assert_eq!(call_auction_for_expected(tod(15, 33, 0), false, false), None);
+        assert_eq!(call_auction_for_expected(tod(15, 33, 0), true, false), Some(CallAuctionKind::NxtAfter));
+
+        let mut board = ExpectedHistoryBoard::default();
+        assert!(board.record_call_auction_expected(code(SAMSUNG), CallAuctionKind::Closing, price(71_000), Volume(100), at(15, 29, 55)));
+        assert!(board.record_call_auction_expected(code(SAMSUNG), CallAuctionKind::Closing, price(71_100), Volume(200), at(15, 30, 10)));
+        let pending = &board.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(15, 30, 10))[0];
+        assert!(pending.active);
+        assert_eq!(pending.ended_at, None);
+        assert_eq!(pending.points.len(), 2);
+
+        board.record_trade_outcome(code(SAMSUNG), Some(Exchange::Krx), price(71_200), Volume(500), at(15, 30, 20));
+        let closed = &board.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(15, 30, 21))[0];
+        assert!(!closed.active);
+        assert_eq!(closed.ended_at, Some(at(15, 30, 20)));
+        assert_eq!(closed.outcome, Some(BoardOutcome { t: at(15, 30, 20), price: price(71_200), qty: Volume(500) }));
+        assert!(!board.record_call_auction_expected(code(SAMSUNG), CallAuctionKind::Closing, price(71_300), Volume(50), at(15, 30, 25)));
+
+        let mut unfilled = ExpectedHistoryBoard::default();
+        assert!(unfilled.record_call_auction_expected(code(SAMSUNG), CallAuctionKind::Closing, price(71_000), Volume(100), at(15, 32, 59)));
+        assert!(!unfilled.record_call_auction_expected(code(SAMSUNG), CallAuctionKind::Closing, price(71_050), Volume(100), at(15, 33, 0)));
+        let before_cap = &unfilled.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(15, 32, 59))[0];
+        assert!(before_cap.active);
+        assert_eq!(before_cap.ended_at, None);
+        let at_cap = &unfilled.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(15, 33, 0))[0];
+        assert!(!at_cap.active);
+        assert_eq!(at_cap.ended_at, Some(at(15, 33, 0)));
+        assert_eq!(at_cap.outcome, None);
+        unfilled.record_trade_outcome(code(SAMSUNG), Some(Exchange::Krx), price(71_500), Volume(80), at(16, 0, 0));
+        let after_hours = &unfilled.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(16, 0, 1))[0];
+        assert!(!after_hours.active);
+        assert_eq!(after_hours.ended_at, Some(at(15, 33, 0)));
+        assert_eq!(after_hours.outcome, None);
     }
 }

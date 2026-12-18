@@ -13,7 +13,7 @@ use crate::market::venue_volume::DayVolumes;
 use crate::market_source::{MarketFeature, MarketSource, Priority, SourceError};
 use crate::symbols::Directory;
 
-pub use broker_io::market::quote_venue::{OpenExchanges, call_auction_window, exchange_trades_at, expected_exchange, expected_moves_row, open_exchanges};
+pub use broker_io::market::quote_venue::{OpenExchanges, call_auction_window, exchange_trades_at, expected_exchange, expected_moves_row, krx_closed_at, open_exchanges, same_call_auction_window};
 
 const INDEX_BARS: usize = 2;
 

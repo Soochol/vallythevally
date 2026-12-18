@@ -60,12 +60,12 @@ async fn expected_history<H: CollectedHost>(
 
         let ctx = DayContext { code: stock, venue, day, nxt_enabled, now };
         let mut prepared = prepare_sessions(ctx, &expected_slice.snapshots, &vi_slice.snapshots, &live_sessions);
-        if sessions_need_tick_outcomes(&prepared) {
+        if sessions_need_tick_outcomes(&prepared, day, now) {
             let ticks_slice = collected
                 .ticks_day(paths, stock, day, &date_str, None, now)
                 .await
                 .map_err(|e| internal_error("체결 수집 이력을 읽지 못했습니다", e))?;
-            apply_tick_outcomes(&mut prepared, &ticks_slice.snapshots, day);
+            apply_tick_outcomes(&mut prepared, &ticks_slice.snapshots, day, now);
         }
         Ok(Json(finalize_day(stock, day, now, prepared)))
     })
@@ -118,10 +118,10 @@ struct MergedSession {
 
 impl MergedSession {
     fn new_call_auction(code: StockCode, day: KstDate, kind: CallAuctionKind, now: KstTime) -> Self {
-        let (start_tod, end_tod) = kind.window();
+        let (start_tod, _) = kind.window();
         let started_at = KstTime::from_kst_civil(day, start_tod);
-        let window_end = KstTime::from_kst_civil(day, end_tod);
-        let ended_at = (now >= window_end).then_some(window_end);
+        let hard_end = KstTime::from_kst_civil(day, kind.hard_end());
+        let ended_at = (now >= hard_end).then_some(hard_end);
         Self {
             key: ExpectedSessionKey::CallAuction { code, market: kind.market(), day, kind },
             vi: None,
@@ -216,8 +216,8 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
         now: input.now,
     };
     let mut prepared = prepare_sessions(ctx, input.collected_expected, input.collected_vi, input.live_sessions);
-    if sessions_need_tick_outcomes(&prepared) {
-        apply_tick_outcomes(&mut prepared, input.collected_ticks, input.day);
+    if sessions_need_tick_outcomes(&prepared, input.day, input.now) {
+        apply_tick_outcomes(&mut prepared, input.collected_ticks, input.day, input.now);
     }
     finalize_day(input.code, input.day, input.now, prepared)
 }
@@ -444,34 +444,55 @@ fn ingest_collected_expected(
     }
 }
 
-fn sessions_need_tick_outcomes(sessions: &BTreeMap<ExpectedSessionKey, MergedSession>) -> bool {
+fn sessions_need_tick_outcomes(sessions: &BTreeMap<ExpectedSessionKey, MergedSession>, day: KstDate, now: KstTime) -> bool {
+    let closing_window_end = KstTime::from_kst_civil(day, CallAuctionKind::Closing.window().1);
     sessions.values().any(|session| {
-        let Some(ended_at) = session.ended_at else {
-            return false;
-        };
-        if session.next_vi_start.is_some_and(|next| ended_at >= next) {
-            return false;
+        if let Some(ended_at) = session.ended_at {
+            if session.next_vi_start.is_some_and(|next| ended_at >= next) {
+                return false;
+            }
+            return session.outcome.is_none_or(|outcome| outcome.t.0 != ended_at.unix());
         }
-        session.outcome.is_none_or(|outcome| outcome.t.0 != ended_at.unix())
+        matches!(session.key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::Closing, .. })
+            && now >= closing_window_end
+            && session.outcome.is_none()
     })
 }
 
-fn apply_tick_outcomes(sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession>, collected_ticks: &[CollectedTradeTick], day: KstDate) {
+fn apply_tick_outcomes(sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession>, collected_ticks: &[CollectedTradeTick], day: KstDate, now: KstTime) {
+    let closing_window_end = KstTime::from_kst_civil(day, CallAuctionKind::Closing.window().1);
     for session in sessions.values_mut() {
-        let Some(ended_at) = session.ended_at else {
-            continue;
+        let is_closing = matches!(session.key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::Closing, .. });
+        let ended_at = match session.ended_at {
+            Some(ended_at) => ended_at,
+            None if is_closing && now >= closing_window_end => KstTime::from_kst_civil(day, CallAuctionKind::Closing.hard_end()),
+            None => continue,
         };
         if session.next_vi_start.is_some_and(|next| ended_at >= next) {
             continue;
         }
+        let search_from = match session.key {
+            ExpectedSessionKey::CallAuction { kind, .. } => KstTime::from_kst_civil(day, kind.window().1),
+            ExpectedSessionKey::Vi { .. } => ended_at,
+        };
+        let search_before = match session.key {
+            ExpectedSessionKey::CallAuction { kind: CallAuctionKind::Closing, .. } => {
+                let hard_end = KstTime::from_kst_civil(day, CallAuctionKind::Closing.hard_end());
+                Some(session.next_vi_start.map_or(hard_end, |next| next.min(hard_end)))
+            }
+            _ => session.next_vi_start,
+        };
         let market = session.key.market();
-        if let Some(collected) = first_tick_outcome(collected_ticks, day, ended_at, session.next_vi_start, market) {
+        if let Some(collected) = first_tick_outcome(collected_ticks, day, search_from, search_before, market) {
             let take_collected = match session.outcome {
                 None => true,
                 Some(live) => collected.t.0 < live.t.0,
             };
             if take_collected {
                 session.outcome = Some(collected);
+                if is_closing {
+                    session.ended_at = Some(KstTime::from_unix(collected.t.0));
+                }
             }
         }
     }
@@ -866,6 +887,57 @@ mod tests {
     }
 
     #[test]
+    fn closing_backfill_sets_ended_at_to_first_krx_tick_or_1533_cap() {
+        let collected_expected = vec![col_expected(15, 25, 0, 71_000, 1_000)];
+        let with_fill = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Krx,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 35, 0),
+            collected_expected: &collected_expected,
+            collected_vi: &[],
+            collected_ticks: &[col_tick(15, 30, 20, 71_150, 900, Exchange::Krx)],
+            live_sessions: &[],
+        });
+        assert_eq!(with_fill.sessions.len(), 1);
+        assert_eq!(with_fill.sessions[0].ended_at, Some(UnixSeconds(at(15, 30, 20).unix())));
+        assert_eq!(
+            with_fill.sessions[0].outcome,
+            Some(ExpectedSessionOutcome { price: 71_150.0, qty: 900, t: UnixSeconds(at(15, 30, 20).unix()) })
+        );
+
+        let without_fill = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Krx,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 35, 0),
+            collected_expected: &collected_expected,
+            collected_vi: &[],
+            collected_ticks: &[col_tick(16, 0, 0, 71_500, 100, Exchange::Krx)],
+            live_sessions: &[],
+        });
+        assert_eq!(without_fill.sessions.len(), 1);
+        assert_eq!(without_fill.sessions[0].ended_at, Some(UnixSeconds(at(15, 33, 0).unix())));
+        assert_eq!(without_fill.sessions[0].outcome, None);
+
+        let mid_tail = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Krx,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 31, 0),
+            collected_expected: &collected_expected,
+            collected_vi: &[],
+            collected_ticks: &[col_tick(15, 30, 20, 71_150, 900, Exchange::Krx)],
+            live_sessions: &[],
+        });
+        assert_eq!(mid_tail.sessions.len(), 1);
+        assert_eq!(mid_tail.sessions[0].ended_at, Some(UnixSeconds(at(15, 30, 20).unix())));
+    }
+
+    #[test]
     fn active_sessions_skip_tick_outcome_lookup() {
         let collected_expected = vec![col_expected(8, 35, 0, 70_400, 500)];
         let ctx = DayContext {
@@ -876,7 +948,7 @@ mod tests {
             now: at(8, 40, 0),
         };
         let prepared = prepare_sessions(ctx, &collected_expected, &[], &[]);
-        assert!(!sessions_need_tick_outcomes(&prepared));
+        assert!(!sessions_need_tick_outcomes(&prepared, day(), at(8, 40, 0)));
     }
 
     #[test]

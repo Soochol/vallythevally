@@ -1,16 +1,15 @@
 use domain::{KstTime, SESSION_CLOSE, SESSION_OPEN, TimeOfDay, Venue};
 
 use crate::market::expected_history::{
-    CallAuctionKind, KRX_CLOSING_END, KRX_CLOSING_START, KRX_OPENING_END, KRX_OPENING_START, NXT_AFTER_END, NXT_AFTER_START,
+    CallAuctionKind, KRX_CLOSING_END, KRX_CLOSING_MAX_END, KRX_CLOSING_START, KRX_OPENING_END, KRX_OPENING_START, NXT_AFTER_END, NXT_AFTER_START,
 };
 use crate::market_source::stream::Exchange;
 
 const NXT_PRE_OPEN: u32 = 8 * 3600;
 const KRX_OPEN: u32 = 8 * 3600 + 50 * 60;
 const BOTH_OPEN: u32 = 9 * 3600 + 30;
-const KRX_CLOSE_TAIL_END: u32 = 15 * 3600 + 31 * 60;
 
-pub fn call_auction_window(at: TimeOfDay, venue: Venue, nxt_enabled: bool) -> Option<CallAuctionKind> {
+pub fn call_auction_window(at: TimeOfDay, venue: Venue, nxt_enabled: bool, krx_closed: bool) -> Option<CallAuctionKind> {
     let secs = at.secs();
     if (venue == Venue::Krx || (venue == Venue::Combined && !nxt_enabled))
         && (KRX_OPENING_START.secs()..KRX_OPENING_END.secs()).contains(&secs)
@@ -20,7 +19,9 @@ pub fn call_auction_window(at: TimeOfDay, venue: Venue, nxt_enabled: bool) -> Op
     if venue == Venue::Combined && (KRX_OPEN..KRX_OPENING_END.secs()).contains(&secs) {
         return Some(CallAuctionKind::Opening);
     }
-    if (KRX_CLOSING_START.secs()..KRX_CLOSING_END.secs()).contains(&secs) && matches!(venue, Venue::Krx | Venue::Combined) {
+    if matches!(venue, Venue::Krx | Venue::Combined)
+        && ((KRX_CLOSING_START.secs()..KRX_CLOSING_END.secs()).contains(&secs) || (in_krx_close_tail(at) && !krx_closed))
+    {
         return Some(CallAuctionKind::Closing);
     }
     if (NXT_AFTER_START.secs()..NXT_AFTER_END.secs()).contains(&secs) && nxt_enabled && matches!(venue, Venue::Nxt | Venue::Combined) {
@@ -57,22 +58,30 @@ pub fn exchange_trades_at(venue: Venue, at: TimeOfDay) -> bool {
 }
 
 fn in_krx_close_tail(at: TimeOfDay) -> bool {
-    (NXT_AFTER_START.secs()..KRX_CLOSE_TAIL_END).contains(&at.secs())
+    (NXT_AFTER_START.secs()..KRX_CLOSING_MAX_END.secs()).contains(&at.secs())
 }
 
 fn in_nxt_after_auction(at: TimeOfDay) -> bool {
     (NXT_AFTER_START.secs()..NXT_AFTER_END.secs()).contains(&at.secs())
 }
 
-fn filled_at_or_after_krx_close(last_krx_fill: Option<KstTime>) -> bool {
-    last_krx_fill.is_some_and(|krx| krx.kst_time_of_day().secs() >= NXT_AFTER_START.secs())
+pub fn krx_closed_at(at: TimeOfDay, last_krx_fill: Option<KstTime>) -> bool {
+    last_krx_fill.is_some_and(|krx| {
+        let fill = krx.kst_time_of_day();
+        fill >= NXT_AFTER_START && at >= fill
+    })
+}
+
+pub fn same_call_auction_window(a: TimeOfDay, b: TimeOfDay, venue: Venue, nxt_enabled: bool, last_krx_fill: Option<KstTime>) -> bool {
+    call_auction_window(a, venue, nxt_enabled, krx_closed_at(a, last_krx_fill))
+        .is_some_and(|window| call_auction_window(b, venue, nxt_enabled, krx_closed_at(b, last_krx_fill)) == Some(window))
 }
 
 pub fn expected_exchange(nxt_enabled: bool, at: TimeOfDay, last_krx_fill: Option<KstTime>, last_nxt_fill: Option<KstTime>) -> Exchange {
     if !nxt_enabled {
         return Exchange::Krx;
     }
-    if in_krx_close_tail(at) && !filled_at_or_after_krx_close(last_krx_fill) {
+    if in_krx_close_tail(at) && !krx_closed_at(at, last_krx_fill) {
         return Exchange::Krx;
     }
     match open_exchanges(at) {
@@ -115,22 +124,43 @@ mod tests {
     #[test]
     fn call_auction_window_includes_0830_for_krx_and_1530_to_1540_for_nxt_and_combined_only_when_nxt_enabled() {
         let tod = |h, m, s| TimeOfDay::hms(h, m, s).unwrap();
-        assert_eq!(call_auction_window(tod(8, 29, 59), Venue::Krx, true), None);
-        assert_eq!(call_auction_window(tod(8, 30, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
-        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
-        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Combined, true), None);
-        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Combined, false), Some(CallAuctionKind::Opening));
-        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
-        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Combined, true), Some(CallAuctionKind::Opening));
-        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Nxt, true), None);
-        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Krx, true), Some(CallAuctionKind::Closing));
-        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Combined, true), Some(CallAuctionKind::Closing));
-        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Nxt, true), None);
-        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Nxt, true), Some(CallAuctionKind::NxtAfter));
-        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Combined, true), Some(CallAuctionKind::NxtAfter));
-        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Krx, true), None);
-        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Combined, false), None);
-        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Nxt, false), None);
-        assert_eq!(call_auction_window(tod(15, 40, 0), Venue::Nxt, true), None);
+        assert_eq!(call_auction_window(tod(8, 29, 59), Venue::Krx, true, false), None);
+        assert_eq!(call_auction_window(tod(8, 30, 0), Venue::Krx, true, false), Some(CallAuctionKind::Opening));
+        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Krx, true, false), Some(CallAuctionKind::Opening));
+        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Combined, true, false), None);
+        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Combined, false, false), Some(CallAuctionKind::Opening));
+        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Krx, true, false), Some(CallAuctionKind::Opening));
+        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Combined, true, false), Some(CallAuctionKind::Opening));
+        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Nxt, true, false), None);
+        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Krx, true, false), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Combined, true, false), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Nxt, true, false), None);
+        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Nxt, true, false), Some(CallAuctionKind::NxtAfter));
+        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Krx, true, false), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Combined, true, false), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Krx, true, true), None);
+        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Combined, true, true), Some(CallAuctionKind::NxtAfter));
+        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Combined, false, true), None);
+        assert_eq!(call_auction_window(tod(15, 32, 59), Venue::Krx, false, false), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_window(tod(15, 32, 59), Venue::Combined, true, false), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_window(tod(15, 33, 0), Venue::Krx, true, false), None);
+        assert_eq!(call_auction_window(tod(15, 33, 0), Venue::Combined, true, false), Some(CallAuctionKind::NxtAfter));
+        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Combined, true, false), Some(CallAuctionKind::NxtAfter));
+        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Krx, true, false), None);
+        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Combined, false, false), None);
+        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Nxt, false, false), None);
+        assert_eq!(call_auction_window(tod(15, 40, 0), Venue::Nxt, true, false), None);
+    }
+
+    #[test]
+    fn krx_closed_at_checks_fill_at_or_after_1530_and_not_in_future() {
+        let day = domain::KstDate::new(2026, 11, 24).unwrap();
+        let tod = |h, m, s| TimeOfDay::hms(h, m, s).unwrap();
+        let at = |h, m, s| KstTime::from_kst_civil(day, tod(h, m, s));
+        assert!(!krx_closed_at(tod(15, 30, 20), None));
+        assert!(!krx_closed_at(tod(15, 30, 20), Some(at(15, 29, 59))));
+        assert!(!krx_closed_at(tod(15, 30, 19), Some(at(15, 30, 20))));
+        assert!(krx_closed_at(tod(15, 30, 20), Some(at(15, 30, 20))));
+        assert!(krx_closed_at(tod(15, 30, 25), Some(at(15, 30, 20))));
     }
 }
