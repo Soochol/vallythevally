@@ -48,6 +48,7 @@ const BROKER_SPECS = [
   "**/win-order-credit.spec.ts",
   "**/win-order-panels.spec.ts",
   "**/win-order-style.spec.ts",
+  "**/window-baseline.spec.ts",
   "**/workspace-tick-replay.spec.ts",
 ];
 

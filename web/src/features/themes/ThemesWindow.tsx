@@ -177,7 +177,7 @@ export function ThemesWindow({ id }: { id: WindowId }) {
                   title={`상승 ${theme.rising} / 전체 ${theme.stockCount} (${upPct}%)`}
                   onClick={() => setExpanded(isOpen ? null : theme.code)}
                 >
-                  <span className={`thm-meta inline-flex transition-transform duration-[var(--dur-fast)] ${isOpen ? "" : "-rotate-90"}`}><ChevronIcon size={12} /></span>
+                  <span className={`thm-meta inline-flex h-4 w-4 items-center justify-center transition-transform duration-[var(--dur-fast)] ${isOpen ? "" : "-rotate-90"}`}><ChevronIcon size={12} /></span>
                   <span className="thm-name">{theme.name}</span>
                   <span className={`thm-num ${theme.changeRate > 0 ? "thm-up" : theme.changeRate < 0 ? "thm-down" : ""}`}>
                     {formatPercent(theme.changeRate)}
