@@ -1025,4 +1025,206 @@ mod tests {
             .unwrap();
         assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
     }
+
+    #[test]
+    fn closing_tail_backfill_splits_on_first_krx_fill_and_caps_at_1533() {
+        let split_expected = vec![
+            col_expected(15, 30, 10, 71_100, 100),
+            col_expected(15, 30, 20, 71_150, 150),
+            col_expected(15, 30, 30, 71_200, 200),
+        ];
+        let split_ticks = vec![
+            col_tick(15, 30, 5, 71_050, 300, Exchange::Nxt),
+            col_tick(15, 30, 20, 71_150, 900, Exchange::Krx),
+        ];
+        let combined = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Combined,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 35, 0),
+            collected_expected: &split_expected,
+            collected_vi: &[],
+            collected_ticks: &split_ticks,
+            live_sessions: &[],
+        });
+        let closing = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Closing).expect("Closing session");
+        let nxt_after = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::NxtAfter).expect("NxtAfter session");
+        assert_eq!(closing.points, vec![ExpectedPoint { t: UnixSeconds(at(15, 30, 10).unix()), price: 71_100.0, qty: 100 }]);
+        assert_eq!(closing.ended_at, Some(UnixSeconds(at(15, 30, 20).unix())));
+        assert_eq!(
+            closing.outcome,
+            Some(ExpectedSessionOutcome { price: 71_150.0, qty: 900, t: UnixSeconds(at(15, 30, 20).unix()) })
+        );
+        assert_eq!(
+            nxt_after.points,
+            vec![
+                ExpectedPoint { t: UnixSeconds(at(15, 30, 20).unix()), price: 71_150.0, qty: 150 },
+                ExpectedPoint { t: UnixSeconds(at(15, 30, 30).unix()), price: 71_200.0, qty: 200 },
+            ]
+        );
+
+        let nxt_only = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Nxt,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 35, 0),
+            collected_expected: &split_expected,
+            collected_vi: &[],
+            collected_ticks: &split_ticks,
+            live_sessions: &[],
+        });
+        assert_eq!(nxt_only.sessions.len(), 1);
+        assert_eq!(nxt_only.sessions[0].kind, ExpectedSessionKind::NxtAfter);
+        assert_eq!(nxt_only.sessions[0].points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 20).unix()), UnixSeconds(at(15, 30, 30).unix())]);
+
+        let krx_only = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Krx,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 35, 0),
+            collected_expected: &split_expected,
+            collected_vi: &[],
+            collected_ticks: &split_ticks,
+            live_sessions: &[],
+        });
+        assert_eq!(krx_only.sessions.len(), 1);
+        assert_eq!(krx_only.sessions[0].kind, ExpectedSessionKind::Closing);
+        assert_eq!(krx_only.sessions[0].points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 10).unix())]);
+
+        let capped = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Combined,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 35, 0),
+            collected_expected: &[
+                col_expected(15, 30, 10, 71_100, 100),
+                col_expected(15, 32, 59, 71_250, 180),
+                col_expected(15, 33, 0, 71_300, 220),
+            ],
+            collected_vi: &[],
+            collected_ticks: &[
+                col_tick(15, 31, 0, 71_200, 100, Exchange::Nxt),
+                col_tick(15, 35, 0, 71_400, 50, Exchange::Krx),
+            ],
+            live_sessions: &[],
+        });
+        let cap_closing = capped.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Closing).expect("Closing session at cap");
+        let cap_nxt = capped.sessions.iter().find(|s| s.kind == ExpectedSessionKind::NxtAfter).expect("NxtAfter session at cap");
+        assert_eq!(cap_closing.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 10).unix()), UnixSeconds(at(15, 32, 59).unix())]);
+        assert_eq!(cap_closing.ended_at, Some(UnixSeconds(at(15, 33, 0).unix())));
+        assert_eq!(cap_closing.outcome, None);
+        assert_eq!(cap_nxt.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 33, 0).unix())]);
+
+        let mid_tail = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Combined,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 31, 0),
+            collected_expected: &[col_expected(15, 30, 10, 71_100, 100)],
+            collected_vi: &[],
+            collected_ticks: &[],
+            live_sessions: &[],
+        });
+        assert_eq!(mid_tail.sessions.len(), 1);
+        assert_eq!(mid_tail.sessions[0].kind, ExpectedSessionKind::Closing);
+        assert_eq!(mid_tail.sessions[0].ended_at, None);
+        assert_eq!(mid_tail.sessions[0].outcome, None);
+
+        let live_fill_only = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Combined,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 35, 0),
+            collected_expected: &[
+                col_expected(15, 30, 10, 71_100, 100),
+                col_expected(15, 30, 30, 71_200, 200),
+            ],
+            collected_vi: &[],
+            collected_ticks: &[],
+            live_sessions: &[BoardSession {
+                key: ExpectedSessionKey::CallAuction { code: code(SAMSUNG), market: ViMarket::Krx, day: day(), kind: CallAuctionKind::Closing },
+                vi: None,
+                started_at: at(15, 20, 0),
+                ended_at: Some(at(15, 30, 20)),
+                ended_by_expiry: false,
+                active: false,
+                outcome: Some(BoardOutcome { t: at(15, 30, 20), price: price(71_150), qty: Volume(900) }),
+                points: vec![],
+            }],
+        });
+        let live_closing = live_fill_only.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Closing).expect("live Closing");
+        let live_nxt = live_fill_only.sessions.iter().find(|s| s.kind == ExpectedSessionKind::NxtAfter).expect("live NxtAfter");
+        assert_eq!(live_closing.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 10).unix())]);
+        assert_eq!(live_nxt.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
+    }
+
+    #[tokio::test]
+    async fn shared_reads_route_splits_closing_tail_using_collected_krx_ticks() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+
+        use crate::clock::Clock;
+        use crate::shared_data::{CollectorPaths, FlowDescription, FlowRow, FlowWriter, SharedData, flow_path};
+        use crate::shared_reads::CollectedReads;
+        use crate::symbols::SymbolDirectory;
+
+        let temp = tempfile::tempdir().unwrap();
+        let shared_dir = temp.path().to_path_buf();
+        let date_str = "20261124";
+        let expected_path = flow_path(&shared_dir, date_str, "0H", SAMSUNG, "k1");
+        let mut expected_writer = FlowWriter::open(&expected_path, FlowDescription::new("0H", SAMSUNG, date_str, "k1", &[20, 10, 13])).unwrap();
+        expected_writer
+            .append(&[
+                FlowRow { recv_ms: at(15, 30, 10).unix() * 1000, values: vec![Some("153010".into()), Some("+71100".into()), Some("100".into())] },
+                FlowRow { recv_ms: at(15, 30, 30).unix() * 1000, values: vec![Some("153030".into()), Some("+71200".into()), Some("200".into())] },
+            ])
+            .unwrap();
+        let tick_path = flow_path(&shared_dir, date_str, "0B", SAMSUNG, "k1");
+        let mut tick_writer = FlowWriter::open(&tick_path, FlowDescription::new("0B", SAMSUNG, date_str, "k1", &[20, 10, 15, 1313, 9081])).unwrap();
+        tick_writer
+            .append(&[
+                FlowRow { recv_ms: at(15, 30, 5).unix() * 1000, values: vec![Some("153005".into()), Some("71050".into()), Some("+300".into()), None, Some("NXT".into())] },
+                FlowRow { recv_ms: at(15, 30, 20).unix() * 1000, values: vec![Some("153020".into()), Some("71150".into()), Some("+900".into()), None, Some("KRX".into())] },
+            ])
+            .unwrap();
+
+        let shared = SharedData::new();
+        shared.enable(shared_dir.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        let clock = Clock::fake(at(15, 35, 0));
+        let paths = CollectorPaths::new(None, Some(shared_dir));
+        let reads = Arc::new(CollectedReads::new(paths, None, shared, symbols, None, clock));
+        let app = reads.routes().with_state(reads);
+
+        let combined_res = app
+            .clone()
+            .oneshot(Request::get("/api/symbols/005930/expected-history?venue=combined&day=today").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(combined_res.status(), StatusCode::OK);
+        let combined: ExpectedHistoryDay = serde_json::from_slice(&combined_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let closing = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Closing).expect("Closing session");
+        let nxt_after = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::NxtAfter).expect("NxtAfter session");
+        assert_eq!(closing.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 10).unix())]);
+        assert_eq!(closing.outcome.map(|o| o.t), Some(UnixSeconds(at(15, 30, 20).unix())));
+        assert_eq!(nxt_after.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
+
+        let nxt_res = app
+            .oneshot(Request::get("/api/symbols/005930/expected-history?venue=nxt&day=today").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(nxt_res.status(), StatusCode::OK);
+        let nxt_body: ExpectedHistoryDay = serde_json::from_slice(&nxt_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(nxt_body.sessions.len(), 1);
+        assert_eq!(nxt_body.sessions[0].kind, ExpectedSessionKind::NxtAfter);
+        assert_eq!(nxt_body.sessions[0].points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
+    }
 }
