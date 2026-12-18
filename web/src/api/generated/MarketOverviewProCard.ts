@@ -5,7 +5,6 @@ import type { MarketOverviewPart } from "./MarketOverviewPart";
 import type { MarketOverviewPhase } from "./MarketOverviewPhase";
 import type { MarketOverviewRrg } from "./MarketOverviewRrg";
 import type { MarketOverviewScope } from "./MarketOverviewScope";
-import type { MarketOverviewSessionDna } from "./MarketOverviewSessionDna";
 import type { UnixSeconds } from "./UnixSeconds";
 
-export type MarketOverviewProCard = { scope: MarketOverviewScope, phase: MarketOverviewPhase, receivedAt: UnixSeconds | null, rrg: MarketOverviewPart<MarketOverviewRrg>, sessionDna: MarketOverviewPart<MarketOverviewSessionDna>, brokerBook: MarketOverviewPart<MarketOverviewBrokerBook>, disclosures: MarketOverviewPart<MarketOverviewDisclosureRadar>, };
+export type MarketOverviewProCard = { scope: MarketOverviewScope, phase: MarketOverviewPhase, receivedAt: UnixSeconds | null, rrg: MarketOverviewPart<MarketOverviewRrg>, brokerBook: MarketOverviewPart<MarketOverviewBrokerBook>, disclosures: MarketOverviewPart<MarketOverviewDisclosureRadar>, };

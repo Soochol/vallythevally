@@ -53,77 +53,6 @@ fn rrg_trajectory_handles_all_four_quadrants_and_zero_std_dev_without_nan() {
 }
 
 #[test]
-fn session_dna_windows_and_per_market_deltas_are_exact() {
-    let today = day(2026, 11, 9);
-    assert_eq!(active_window_at(at(today, 7, 59, 59)), None);
-    assert_eq!(active_window_at(at(today, 8, 15, 0)), Some(MarketOverviewSessionWindowId::NxtPre));
-    assert_eq!(active_window_at(at(today, 8, 55, 0)), None);
-    assert_eq!(active_window_at(at(today, 9, 10, 0)), Some(MarketOverviewSessionWindowId::KrxOpen));
-    assert_eq!(active_window_at(at(today, 11, 30, 0)), Some(MarketOverviewSessionWindowId::KrxMid));
-    assert_eq!(active_window_at(at(today, 14, 45, 0)), Some(MarketOverviewSessionWindowId::KrxClose));
-    assert_eq!(active_window_at(at(today, 16, 0, 0)), Some(MarketOverviewSessionWindowId::NxtMain));
-    assert_eq!(active_window_at(at(today, 19, 0, 0)), Some(MarketOverviewSessionWindowId::NxtLate));
-    assert_eq!(active_window_at(at(today, 20, 0, 0)), None);
-    assert_eq!(active_window_at(at(day(2026, 11, 14), 10, 0, 0)), None);
-
-    let samples = vec![
-        Sample {
-            at: at(today, 9, 5, 0).unix(),
-            received_at: AS_OF,
-            market: Market::Kospi,
-            value: SampleValue::Investors { individual_eok: -100, foreign_eok: 60, institution_eok: 40 },
-        },
-        Sample {
-            at: at(today, 9, 20, 0).unix(),
-            received_at: AS_OF,
-            market: Market::Kospi,
-            value: SampleValue::Investors { individual_eok: -150, foreign_eok: 100, institution_eok: 50 },
-        },
-        Sample {
-            at: at(today, 11, 0, 0).unix(),
-            received_at: AS_OF,
-            market: Market::Kospi,
-            value: SampleValue::Investors { individual_eok: -250, foreign_eok: 180, institution_eok: 70 },
-        },
-        Sample {
-            at: at(today, 11, 0, 0).unix(),
-            received_at: AS_OF,
-            market: Market::Kospi,
-            value: SampleValue::Program { arbitrage_million_won: Some(1_000), non_arbitrage_million_won: Some(4_000), total_million_won: 5_000 },
-        },
-        Sample {
-            at: at(today, 15, 0, 0).unix(),
-            received_at: AS_OF,
-            market: Market::Kospi,
-            value: SampleValue::Program { arbitrage_million_won: Some(1_000), non_arbitrage_million_won: Some(2_000), total_million_won: 3_000 },
-        },
-        Sample {
-            at: at(today, 9, 25, 0).unix(),
-            received_at: AS_OF,
-            market: Market::Kosdaq,
-            value: SampleValue::Investors { individual_eok: -30, foreign_eok: 20, institution_eok: 10 },
-        },
-    ];
-    let catalog = StockCatalog::default();
-    let dna = build_session_dna(at(today, 15, 10, 0), MarketOverviewScope::All, &samples, None, None, &catalog).unwrap();
-    assert_eq!(dna.active_window, Some(MarketOverviewSessionWindowId::KrxClose));
-    assert_eq!(dna.windows.len(), 6);
-    assert_eq!(dna.windows[0].label, "NXT 프리");
-    assert_eq!(dna.windows[1].label, "장초반");
-    assert!((dna.windows[1].foreign_delta_eok - 120.0).abs() < 1e-9);
-    assert!((dna.windows[1].institution_delta_eok - 60.0).abs() < 1e-9);
-    assert!((dna.windows[1].individual_delta_eok + 180.0).abs() < 1e-9);
-    assert_eq!(dna.windows[1].sample_count, 3);
-    assert!((dna.windows[2].foreign_delta_eok - 80.0).abs() < 1e-9);
-    assert!((dna.windows[2].program_delta_eok - 50.0).abs() < 1e-9);
-    assert!((dna.windows[3].program_delta_eok + 20.0).abs() < 1e-9);
-
-    let kosdaq = build_session_dna(at(today, 15, 10, 0), MarketOverviewScope::Kosdaq, &samples, None, None, &catalog).unwrap();
-    assert!((kosdaq.windows[1].foreign_delta_eok - 20.0).abs() < 1e-9);
-    assert!((kosdaq.windows[2].foreign_delta_eok).abs() < 1e-9);
-}
-
-#[test]
 fn disclosure_classifier_and_radar_filter_sort_dedupe_and_cap() {
     assert_eq!(classify_report("단일판매ㆍ공급계약체결"), Some(MarketOverviewDisclosureCategory::Contract));
     assert_eq!(classify_report("자기주식취득결정"), Some(MarketOverviewDisclosureCategory::Shareholder));
@@ -181,7 +110,7 @@ fn disclosure_classifier_and_radar_filter_sort_dedupe_and_cap() {
 }
 
 #[tokio::test]
-async fn pro_endpoint_serves_all_four_blocks_scopes_properly_and_makes_zero_broker_calls() {
+async fn pro_endpoint_serves_all_three_blocks_scopes_properly_and_makes_zero_broker_calls() {
     let bar_last = day(2026, 11, 6);
     let today = day(2026, 11, 9);
     let days = trading_days_ending(bar_last, 25);
@@ -215,28 +144,6 @@ async fn pro_endpoint_serves_all_four_blocks_scopes_properly_and_makes_zero_brok
             snap_row("005930", "20261109", 120, 114, 6_000),
             snap_row("000660", "20261109", 88, 90, 4_000),
             snap_row("247540", "20261109", 106, 100, 3_000),
-        ],
-        vec![],
-    );
-    write_snap(
-        &h.shared,
-        DataKind::SnapshotKrx,
-        today,
-        AS_OF,
-        vec![
-            snap_row("005930", "20261109", 120, 114, 5_000),
-            snap_row("247540", "20261109", 106, 100, 2_000),
-        ],
-        vec![],
-    );
-    write_snap(
-        &h.shared,
-        DataKind::SnapshotNxt,
-        today,
-        AS_OF,
-        vec![
-            snap_row("005930", "20261109", 120, 114, 1_000),
-            snap_row("247540", "20261109", 106, 100, 500),
         ],
         vec![],
     );
@@ -274,24 +181,6 @@ async fn pro_endpoint_serves_all_four_blocks_scopes_properly_and_makes_zero_brok
         ],
     )
     .await;
-    write_samples_file(
-        &h.shared,
-        today,
-        &[
-            Sample {
-                at: at(today, 9, 15, 0).unix(),
-                received_at: AS_OF,
-                market: Market::Kospi,
-                value: SampleValue::Investors { individual_eok: -50, foreign_eok: 30, institution_eok: 20 },
-            },
-            Sample {
-                at: at(today, 10, 15, 0).unix(),
-                received_at: AS_OF,
-                market: Market::Kosdaq,
-                value: SampleValue::Investors { individual_eok: -20, foreign_eok: 15, institution_eok: 5 },
-            },
-        ],
-    );
 
     let excludes = Excludes { etf_etn: false, preferred: false };
     let bid_ask_kospi = Ranking::BidAskBalance { market: Market::Kospi, venue: Venue::Combined, sort: BalanceSort::NetBuyRemaining, excludes, exclude_managed: false };
@@ -429,12 +318,7 @@ async fn pro_endpoint_serves_all_four_blocks_scopes_properly_and_makes_zero_brok
     assert_eq!(t01["points"].as_array().unwrap().len(), 5);
     assert_eq!(t01["quadrant"], "leading");
     assert_eq!(all["rrg"]["value"]["sectors"].as_array().unwrap().len(), 3);
-
-    assert_eq!(all["sessionDna"]["status"], "ok");
-    assert_eq!(all["sessionDna"]["value"]["activeWindow"], "krxMid");
-    assert_eq!(all["sessionDna"]["value"]["windows"].as_array().unwrap().len(), 6);
-    assert!((all["sessionDna"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
-    assert!((all["sessionDna"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 15.0).abs() < 1e-9);
+    assert!(all.get("sessionDna").is_none(), "{all}");
 
     assert_eq!(all["brokerBook"]["status"], "ok");
     assert_eq!(all["brokerBook"]["value"]["totalBidRemaining"], 550_000);
@@ -482,7 +366,7 @@ async fn pro_endpoint_serves_all_four_blocks_scopes_properly_and_makes_zero_brok
     let (op_status, op_body) = h.get_operator("/api/market-overview/pro?scope=all").await;
     assert_eq!(op_status, 200, "{op_body}");
     assert_eq!(op_body["brokerBook"]["status"], "ok");
-    assert_eq!(op_body["sessionDna"]["status"], "ok");
+    assert!(op_body.get("sessionDna").is_none(), "{op_body}");
 
     assert_eq!(h.broker_calls(), 0);
 }
@@ -496,40 +380,38 @@ async fn pro_endpoint_degrades_each_part_independently_and_returns_zero_broker_c
     assert_eq!(status, 200, "{empty}");
     assert_eq!(empty["receivedAt"], json!(null));
     assert_eq!(empty["rrg"]["status"], "failed");
-    assert_eq!(empty["sessionDna"]["status"], "failed");
+    assert!(empty.get("sessionDna").is_none(), "{empty}");
     assert_eq!(empty["brokerBook"]["status"], "failed");
     assert_eq!(empty["disclosures"]["status"], "failed");
 
-    write_snap(
-        &h.shared,
-        DataKind::SnapshotKrx,
-        today,
-        AS_OF,
-        vec![snap_row("005930", "20261109", 105, 100, 1_000)],
-        vec![],
-    );
-    h.poll().await;
+    let fin_store = FinancialStore::open(&h.financial_db).await.unwrap();
+    fin_store
+        .upsert_market_disclosures(
+            &[market_disclosure("005930", "삼성전자", "단일판매ㆍ공급계약체결", "20261109000101", "20261109", "I", "유")],
+            "20261010",
+            AS_OF,
+            Some("20261109"),
+        )
+        .await
+        .unwrap();
+    h.state.market_overview.set_financial_db_path(Some(h.financial_db.clone()));
 
     let (status, partial) = h.get("/api/market-overview/pro").await;
     assert_eq!(status, 200, "{partial}");
-    assert_eq!(partial["sessionDna"]["status"], "ok");
     assert_eq!(partial["rrg"]["status"], "failed");
     assert_eq!(partial["brokerBook"]["status"], "failed");
-    assert_eq!(partial["disclosures"]["status"], "failed");
+    assert_eq!(partial["disclosures"]["status"], "ok");
     assert_eq!(h.broker_calls(), 0);
 }
 
 struct SyntheticProFixture {
     now: KstTime,
     combined: Loaded<SnapshotBody>,
-    krx: Loaded<SnapshotBody>,
-    nxt: Loaded<SnapshotBody>,
     themes_catalog: StoredCatalog,
     catalog: StockCatalog,
     closes: HashMap<StockCode, Vec<(KstDate, Price)>>,
     last_day: KstDate,
     trading_days: Vec<KstDate>,
-    samples: Vec<Sample>,
     disclosures: Vec<MarketDisclosure>,
 }
 
@@ -540,8 +422,6 @@ fn synthetic_2600_pro_fixture() -> SyntheticProFixture {
     let trading_days = all_days[200..].to_vec();
     let mut listed = Vec::with_capacity(2_600);
     let mut combined_rows = Vec::with_capacity(2_600);
-    let mut krx_rows = Vec::with_capacity(2_600);
-    let mut nxt_rows = Vec::with_capacity(800);
     let mut closes = HashMap::with_capacity(2_600);
     let mut all_codes = Vec::with_capacity(2_600);
     for idx in 0..2_600u32 {
@@ -560,10 +440,6 @@ fn synthetic_2600_pro_fixture() -> SyntheticProFixture {
         let delta_pct = (idx as i64 % 25) - 12;
         let current = ((base as i64 * (100 + delta_pct)) / 100).max(100) as u64;
         combined_rows.push(snap_row(&code_str, "20261109", current, base, 500 + u64::from(idx)));
-        krx_rows.push(snap_row(&code_str, "20261109", current, base, 400 + u64::from(idx)));
-        if idx < 800 {
-            nxt_rows.push(snap_row(&code_str, "20261109", current, base, 100 + u64::from(idx)));
-        }
         let series: Vec<(KstDate, Price)> = all_days
             .iter()
             .rev()
@@ -578,23 +454,6 @@ fn synthetic_2600_pro_fixture() -> SyntheticProFixture {
         themes.push(StoredTheme { code: format!("T{t:03}"), name: format!("테마{t:03}"), members });
     }
     let themes_catalog = StoredCatalog { date: "20261109".into(), collected_at: AS_OF, themes };
-    let mut samples = Vec::with_capacity(300);
-    for minute in 0..150u32 {
-        let h = 9 + minute / 60;
-        let m = minute % 60;
-        for market in [Market::Kospi, Market::Kosdaq] {
-            samples.push(Sample {
-                at: at(today, h, m, 0).unix(),
-                received_at: AS_OF,
-                market,
-                value: SampleValue::Investors {
-                    individual_eok: -(minute as i64 * 2),
-                    foreign_eok: minute as i64,
-                    institution_eok: minute as i64,
-                },
-            });
-        }
-    }
     let mut disclosures = Vec::with_capacity(400);
     for (i, stock_code) in all_codes.iter().enumerate().take(200) {
         let corp_name = format!("종목{i:04}");
@@ -625,14 +484,11 @@ fn synthetic_2600_pro_fixture() -> SyntheticProFixture {
     SyntheticProFixture {
         now: at(today, 11, 30, 0),
         combined: make_loaded(DataKind::SnapshotCombined, combined_rows),
-        krx: make_loaded(DataKind::SnapshotKrx, krx_rows),
-        nxt: make_loaded(DataKind::SnapshotNxt, nxt_rows),
         themes_catalog,
         catalog,
         closes,
         last_day,
         trading_days,
-        samples,
         disclosures,
     }
 }
@@ -646,13 +502,10 @@ fn derive_pro_card_over_2600_stocks_and_100_themes_is_correct_and_fast() {
         scope: MarketOverviewScope::All,
         phase: MarketOverviewPhase::Regular,
         combined: Some(&f.combined),
-        krx: Some(&f.krx),
-        nxt: Some(&f.nxt),
         overview_board: None,
         intraday_themes: None,
         themes_catalog: Some(&f.themes_catalog),
         rankings: None,
-        samples: &f.samples,
         disclosures: Some(&f.disclosures),
         catalog: &f.catalog,
         closes: &f.closes,
@@ -667,10 +520,6 @@ fn derive_pro_card_over_2600_stocks_and_100_themes_is_correct_and_fast() {
             assert!(value.themes.iter().all(|s| s.points.len() == 5));
         }
         MarketOverviewPart::Failed { error } => panic!("rrg failed: {error:?}"),
-    }
-    match card.session_dna {
-        MarketOverviewPart::Ok { value } => assert_eq!(value.windows.len(), 6),
-        MarketOverviewPart::Failed { error } => panic!("session_dna failed: {error:?}"),
     }
     match card.disclosures {
         MarketOverviewPart::Ok { value } => {
@@ -696,13 +545,10 @@ fn perf_derive_pro_card_2600_stocks_p95_under_25ms() {
             scope: MarketOverviewScope::All,
             phase: MarketOverviewPhase::Regular,
             combined: Some(&f.combined),
-            krx: Some(&f.krx),
-            nxt: Some(&f.nxt),
             overview_board: None,
             intraday_themes: None,
             themes_catalog: Some(&f.themes_catalog),
             rankings: None,
-            samples: &f.samples,
             disclosures: Some(&f.disclosures),
             catalog: &f.catalog,
             closes: &f.closes,
@@ -717,7 +563,7 @@ fn perf_derive_pro_card_2600_stocks_p95_under_25ms() {
     let p50 = samples_ms[iterations / 2];
     let p95 = samples_ms[(iterations * 95) / 100];
     let max = *samples_ms.last().unwrap();
-    println!("derive_pro_card(2600 stocks, 100 themes, 300 samples, 200 disclosures): p50={p50:.3}ms p95={p95:.3}ms max={max:.3}ms");
+    println!("derive_pro_card(2600 stocks, 100 themes, 200 disclosures): p50={p50:.3}ms p95={p95:.3}ms max={max:.3}ms");
     assert!(p95 <= 25.0, "p95 {p95:.3}ms exceeded 25ms budget");
 }
 

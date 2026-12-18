@@ -19,7 +19,6 @@ mod samples;
 pub mod sector_rrg;
 mod sector_taxonomy;
 mod session;
-pub mod session_dna;
 mod shared;
 pub mod snapshot_store;
 

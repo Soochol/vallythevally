@@ -240,8 +240,6 @@ const vi = (scope: MarketOverviewScope): Wire<MarketOverviewViCard> => {
 
 const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
   const isKosdaq = scope === "kosdaq";
-  const krxEok = isKosdaq ? 48_000 : scope === "kospi" ? 71_000 : 119_000;
-  const nxtEok = isKosdaq ? 12_000 : scope === "kospi" ? 14_000 : 26_000;
   const allDisclosures = [
     { code: "000660", name: "SK하이닉스", market: "kospi" as const, category: "contract" as const, reportName: "단일판매·공급계약체결(HBM4 장기공급)", receiptNo: "20261109000101", receiptDate: "20261109", filer: "SK하이닉스", remarks: "", changeRate: 4.1 },
     { code: "005930", name: "삼성전자", market: "kospi" as const, category: "shareholder" as const, reportName: "자기주식 취득 및 소각 결정", receiptNo: "20261109000088", receiptDate: "20261109", filer: "삼성전자", remarks: "", changeRate: 2.4 },
@@ -369,20 +367,6 @@ const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
               ],
             },
           ],
-    }),
-    sessionDna: part({
-      day: "2026-11-09",
-      activeWindow: "krxMid",
-      krxTradeValueEok: krxEok,
-      nxtTradeValueEok: nxtEok,
-      windows: [
-        { id: "nxtPre", label: "NXT 프리", timeRange: "08:00–08:50", foreignDeltaEok: 35, institutionDeltaEok: -15, individualDeltaEok: -20, programDeltaEok: 12, sampleCount: 10 },
-        { id: "krxOpen", label: "장초반", timeRange: "09:00–09:30", foreignDeltaEok: 420, institutionDeltaEok: 180, individualDeltaEok: -590, programDeltaEok: 210, sampleCount: 30 },
-        { id: "krxMid", label: "본장", timeRange: "09:30–14:30", foreignDeltaEok: 680, institutionDeltaEok: -240, individualDeltaEok: -410, programDeltaEok: 310, sampleCount: 120 },
-        { id: "krxClose", label: "마감", timeRange: "14:30–15:30", foreignDeltaEok: 0, institutionDeltaEok: 0, individualDeltaEok: 0, programDeltaEok: 0, sampleCount: 0 },
-        { id: "nxtMain", label: "NXT 전반", timeRange: "15:30–18:00", foreignDeltaEok: 0, institutionDeltaEok: 0, individualDeltaEok: 0, programDeltaEok: 0, sampleCount: 0 },
-        { id: "nxtLate", label: "NXT 후반", timeRange: "18:00–20:00", foreignDeltaEok: 0, institutionDeltaEok: 0, individualDeltaEok: 0, programDeltaEok: 0, sampleCount: 0 },
-      ],
     }),
     brokerBook: part({
       totalBidRemaining: isKosdaq ? 1_450_000 : 3_240_000,

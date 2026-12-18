@@ -807,8 +807,8 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
     let (status, derived) = h.get(&h.public, "/api/market-overview/derived?scope=all").await;
     assert_eq!((status, derived["phase"].as_str(), derived["venueShare"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{derived}");
     let (status, pro) = h.get(&h.public, "/api/market-overview/pro?scope=all").await;
-    assert_eq!((status, pro["phase"].as_str(), pro["sessionDna"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{pro}");
-    assert!(pro["sessionDna"]["value"]["activeWindow"].is_null(), "평일 휴장일 activeWindow는 비어 있어야 한다: {pro}");
+    assert_eq!((status, pro["phase"].as_str()), (200, Some("closed")), "{pro}");
+    assert!(pro.get("sessionDna").is_none(), "{pro}");
     let (status, themes) = h.get(&h.public, "/api/market-overview/themes").await;
     assert_eq!((status, themes["phase"].as_str(), themes["themes"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{themes}");
     let (status, vi) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
@@ -818,8 +818,7 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
     let sat_1000 = KstTime::from_kst_civil(saturday, TimeOfDay::hms(10, 0, 0).unwrap());
     h.clock.jump(sat_1000.unix() - h.clock.now().unix());
     let (status, pro_sat) = h.get(&h.public, "/api/market-overview/pro?scope=all").await;
-    assert_eq!((status, pro_sat["phase"].as_str(), pro_sat["sessionDna"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{pro_sat}");
-    assert!(pro_sat["sessionDna"]["value"]["activeWindow"].is_null(), "{pro_sat}");
+    assert_eq!((status, pro_sat["phase"].as_str()), (200, Some("closed")), "{pro_sat}");
 
     std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
     assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": false, "closedDays": ["20261109"], "openOverrides": ["20261107"]})));
@@ -855,8 +854,7 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
         "{derived_open}"
     );
     let (status, pro_open) = h.get(&h.public, "/api/market-overview/pro?scope=all").await;
-    assert_eq!((status, pro_open["phase"].as_str(), pro_open["sessionDna"]["status"].as_str()), (200, Some("regular"), Some("ok")), "{pro_open}");
-    assert_eq!(pro_open["sessionDna"]["value"]["activeWindow"].as_str(), Some("krxMid"), "{pro_open}");
+    assert_eq!((status, pro_open["phase"].as_str()), (200, Some("regular")), "{pro_open}");
     let (status, themes_open) = h.get(&h.public, "/api/market-overview/themes").await;
     assert_eq!((status, themes_open["phase"].as_str(), themes_open["themes"]["status"].as_str()), (200, Some("regular"), Some("ok")), "{themes_open}");
     let (status, vi_open) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;

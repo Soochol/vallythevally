@@ -517,60 +517,6 @@ pub struct MarketOverviewRrg {
     pub sectors: Vec<MarketOverviewRrgSeries>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum MarketOverviewSessionWindowId {
-    NxtPre,
-    KrxOpen,
-    KrxMid,
-    KrxClose,
-    NxtMain,
-    NxtLate,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewSessionFutures {
-    pub individual_delta_eok: f64,
-    pub foreign_delta_eok: f64,
-    pub institution_delta_eok: f64,
-    pub sample_count: u32,
-    pub traded: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewSessionWindow {
-    pub id: MarketOverviewSessionWindowId,
-    pub label: String,
-    pub time_range: String,
-    pub foreign_delta_eok: f64,
-    pub institution_delta_eok: f64,
-    pub individual_delta_eok: f64,
-    pub program_delta_eok: f64,
-    pub sample_count: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub futures: Option<MarketOverviewSessionFutures>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewSessionDna {
-    pub day: KstDate,
-    pub active_window: Option<MarketOverviewSessionWindowId>,
-    pub krx_trade_value_eok: f64,
-    pub nxt_trade_value_eok: f64,
-    pub windows: Vec<MarketOverviewSessionWindow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub snapshot_day: Option<KstDate>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -664,7 +610,6 @@ pub struct MarketOverviewProCard {
     pub phase: MarketOverviewPhase,
     pub received_at: Option<UnixSeconds>,
     pub rrg: MarketOverviewPart<MarketOverviewRrg>,
-    pub session_dna: MarketOverviewPart<MarketOverviewSessionDna>,
     pub broker_book: MarketOverviewPart<MarketOverviewBrokerBook>,
     pub disclosures: MarketOverviewPart<MarketOverviewDisclosureRadar>,
 }

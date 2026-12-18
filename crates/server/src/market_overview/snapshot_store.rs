@@ -17,7 +17,6 @@ pub const SNAPSHOT_SAVE_INTERVAL_SECS: i64 = 5 * 60;
 pub enum SnapshotMetric {
     VenueShare,
     Attribution,
-    SessionDna,
     BrokerBook,
     IntradayFlow,
 }
@@ -27,7 +26,6 @@ impl SnapshotMetric {
         match self {
             SnapshotMetric::VenueShare => "venue_share",
             SnapshotMetric::Attribution => "attribution",
-            SnapshotMetric::SessionDna => "session_dna",
             SnapshotMetric::BrokerBook => "broker_book",
             SnapshotMetric::IntradayFlow => "intraday_flow",
         }

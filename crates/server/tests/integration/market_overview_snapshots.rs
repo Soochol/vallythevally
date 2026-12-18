@@ -326,7 +326,7 @@ async fn fresh_db_without_saved_snapshots_keeps_not_prepared_and_empty_points() 
 
     let (s2, pro) = h.get("/api/market-overview/pro?scope=all").await;
     assert_eq!(s2, 200);
-    assert_eq!(pro["sessionDna"]["status"], "failed");
+    assert!(pro.get("sessionDna").is_none());
     assert_eq!(pro["brokerBook"]["status"], "failed");
 
     let (s3, flow) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
@@ -372,9 +372,6 @@ async fn all_five_metrics_persist_fall_back_after_restart_on_holiday_and_switch_
         assert_eq!(derived["attribution"]["value"]["topPositive"][0]["code"], "005930");
 
         let (_, pro) = h_fri.get("/api/market-overview/pro?scope=all").await;
-        assert_eq!(pro["sessionDna"]["status"], "ok");
-        assert!(pro["sessionDna"]["value"].get("snapshotDay").is_none());
-        assert_eq!(pro["sessionDna"]["value"]["activeWindow"], "krxClose");
         assert_eq!(pro["brokerBook"]["status"], "ok");
         assert!(pro["brokerBook"]["value"].get("snapshotDay").is_none());
         assert_eq!(pro["brokerBook"]["value"]["totalBidRemaining"], 420_000);
@@ -400,10 +397,6 @@ async fn all_five_metrics_persist_fall_back_after_restart_on_holiday_and_switch_
 
         let (s2, pro) = h_sat.get("/api/market-overview/pro?scope=all").await;
         assert_eq!(s2, 200);
-        assert_eq!(pro["sessionDna"]["status"], "ok");
-        assert_eq!(pro["sessionDna"]["value"]["snapshotDay"], "2026-11-06");
-        assert_eq!(pro["sessionDna"]["value"]["day"], "2026-11-06");
-        assert!(pro["sessionDna"]["value"]["activeWindow"].is_null());
         assert_eq!(pro["brokerBook"]["status"], "ok");
         assert_eq!(pro["brokerBook"]["value"]["snapshotDay"], "2026-11-06");
         assert_eq!(pro["brokerBook"]["value"]["totalBidRemaining"], 420_000);
@@ -445,10 +438,6 @@ async fn all_five_metrics_persist_fall_back_after_restart_on_holiday_and_switch_
         assert!(derived["attribution"]["value"].get("snapshotDay").is_none());
 
         let (_, pro) = h_mon.get("/api/market-overview/pro?scope=all").await;
-        assert_eq!(pro["sessionDna"]["status"], "ok");
-        assert!(pro["sessionDna"]["value"].get("snapshotDay").is_none());
-        assert_eq!(pro["sessionDna"]["value"]["day"], "2026-11-09");
-        assert_eq!(pro["sessionDna"]["value"]["activeWindow"], "krxOpen");
         assert_eq!(pro["brokerBook"]["status"], "ok");
         assert!(pro["brokerBook"]["value"].get("snapshotDay").is_none());
         assert_eq!(pro["brokerBook"]["value"]["totalBidRemaining"], 620_000);
@@ -514,8 +503,6 @@ async fn background_snapshot_saver_persists_all_scopes_at_market_close_without_h
         assert_eq!(derived_kosdaq["attribution"]["value"]["topPositive"][0]["code"], "247540");
 
         let (_, pro_kospi) = h_sat.get("/api/market-overview/pro?scope=kospi").await;
-        assert_eq!(pro_kospi["sessionDna"]["status"], "ok");
-        assert_eq!(pro_kospi["sessionDna"]["value"]["snapshotDay"], "2026-11-06");
         assert_eq!(pro_kospi["brokerBook"]["status"], "ok");
         assert_eq!(pro_kospi["brokerBook"]["value"]["snapshotDay"], "2026-11-06");
         assert_eq!(pro_kospi["brokerBook"]["value"]["totalBidRemaining"], 350_000);

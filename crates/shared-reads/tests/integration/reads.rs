@@ -917,27 +917,18 @@ async fn derived_card_reads_the_venue_snapshots_and_keeps_the_last_share_in_memo
 }
 
 #[tokio::test]
-async fn pro_card_builds_session_dna_from_shared_samples_and_needs_no_broker() {
-    let (h, moving) = overview_harness();
-    h.refresh().await;
-    let (status, before) = h.get("/api/market-overview/pro?scope=kospi").await;
-    assert_eq!(status, 200, "{before}");
-    for part in ["rrg", "sessionDna", "brokerBook", "disclosures"] {
-        assert!(part_not_prepared(&before[part]), "{part}: {before}");
-    }
-    write_symbols(h.shared());
-    write_samples(h.shared());
+async fn pro_card_omits_session_dna_and_needs_no_broker() {
+    let (h, _moving) = overview_harness();
     h.refresh().await;
     let inputs = files_under(h.shared());
-    let (status, card) = h.get("/api/market-overview/pro?scope=kospi").await;
-    assert_eq!(status, 200, "{card}");
-    assert_eq!((card["scope"].as_str(), card["sessionDna"]["status"].as_str(), card["sessionDna"]["value"]["day"].as_str()), (Some("kospi"), Some("ok"), Some("2026-11-09")), "{card}");
-    assert!(part_not_prepared(&card["brokerBook"]) && part_not_prepared(&card["disclosures"]), "{card}");
+    let (status, before) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{before}");
+    assert_eq!(before["scope"].as_str(), Some("kospi"));
+    assert!(before.get("sessionDna").is_none(), "{before}");
+    for part in ["rrg", "brokerBook", "disclosures"] {
+        assert!(part_not_prepared(&before[part]), "{part}: {before}");
+    }
     assert_eq!(h.get("/api/market-overview/pro?scope=nyse").await.0, 400);
-    moving.jump(ONE_DAY_SECS);
-    let (status, next_day) = h.get("/api/market-overview/pro?scope=kospi").await;
-    assert_eq!(status, 200, "{next_day}");
-    assert_eq!((next_day["sessionDna"]["status"].as_str(), next_day["sessionDna"]["value"]["snapshotDay"].as_str()), (Some("ok"), Some("2026-11-09")), "{next_day}");
     assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
 }
 
