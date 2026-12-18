@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { installChartProbe } from "./chart-probe";
 import { seedReplayScenario } from "./replay-tick-fixture";
-import { canvasWindow, cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, type Scenario, test } from "./harness";
+import { canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, type Scenario, test } from "./harness";
 import { chartReplayBar, chartReplayToggle } from "./book-replay-seed";
 import { addDialog, detailRegion, openAdd, rightPanel } from "./indicator-ui";
 import { tokenColor } from "./window-probes";
@@ -98,6 +98,30 @@ test("단순 이동평균 여러 개는 한 줄('이동평균 5 20')로 묶이�
   await expect(maGroup.locator("[data-indicator-group-item]")).toHaveText(["5", "20"]);
   await expect(maGroup).not.toContainText("단순");
   await expect(indicatorRow(page, "e60")).toContainText(/^이동평균 지수 60/);
+});
+
+test("묶인 이동평균 줄은 차트에 포인터를 올리면 기간 숫자 뒤에 선마다 값을 선 색으로 보이고, 기간 숫자는 움직이지 않는다", async ({ page, scenario }) => {
+  await openSeeded(page, scenario);
+  await expandIfFolded(page);
+  const maGroup = cell(page).locator('[data-indicator-group="ma:sma"]');
+  const items = maGroup.locator("[data-indicator-group-item]");
+  const values = maGroup.locator("[data-indicator-group-value]");
+  const colorsOf = (locator: Locator) => locator.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color));
+
+  await page.mouse.move(2, 2);
+  await expect(chartOf(cell(page))).toHaveAttribute("data-chart-hover", "false");
+  await expect(values).toHaveCount(2);
+  await expect(values.first()).toBeHidden();
+  const lastItemBefore = await boxOf(items.last());
+
+  const chart = await boxOf(chartOf(cell(page)));
+  await page.mouse.move(chart.x + chart.width * 0.5, chart.y + chart.height * 0.5);
+  await expect(chartOf(cell(page))).toHaveAttribute("data-chart-hover", "true");
+  await expect(values).toHaveText([/^\d[\d,]*$/, /^\d[\d,]*$/]);
+  for (const value of await values.all()) await expect(value).toBeVisible();
+  expect(await colorsOf(values)).toEqual(await colorsOf(items));
+  expect(Math.abs((await boxOf(items.last())).x - lastItemBefore.x), "마지막 기간 숫자 x 차이").toBeLessThanOrEqual(1);
+  expect((await boxOf(values.first())).x).toBeGreaterThanOrEqual(lastItemBefore.x + lastItemBefore.width);
 });
 
 interface LegendExtents { ohlcBottomInPane: number; panelLegendBottomInPane: number }

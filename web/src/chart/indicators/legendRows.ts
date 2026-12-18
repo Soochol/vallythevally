@@ -29,6 +29,7 @@ const FOLD_BUTTON = "pointer-events-auto flex min-h-[var(--win-legend-row-h)] w-
 const ROWS_BOX = "flex flex-col";
 const TOKEN = "indicator-token";
 const GROUP_BTN = "h-[18px] cursor-pointer rounded-s px-0.5 font-medium tabular-nums hover:bg-raised";
+const VALUES = "flex flex-none items-center gap-1 font-medium tabular-nums";
 
 export type PriceLegendItem =
   | { readonly kind: "row"; readonly row: IndicatorRow }
@@ -38,7 +39,19 @@ interface GroupEls {
   root: HTMLDivElement;
   label: HTMLSpanElement;
   buttons: Map<string, HTMLButtonElement>;
+  values: HTMLSpanElement;
+  valueSpans: Map<string, HTMLSpanElement>;
 }
+
+const valuesBox = (): HTMLSpanElement => {
+  const values = el("span", VALUES);
+  values.dataset.indicatorValues = "";
+  values.dataset.chartHoverHide = "";
+  return values;
+};
+
+const withLayoutValues = (row: IndicatorRow, slots: PriceLegendValues["slots"]): IndicatorRow =>
+  ({ ...row, values: slots.map((texts, i) => ({ text: texts[0] ?? "", color: row.values[i]?.color ?? row.color })) });
 
 const PHONE_LEGEND_QUERY = "(width < 48rem), ((height < 30rem) and (pointer: coarse))";
 
@@ -397,12 +410,13 @@ export class IndicatorLegend {
       root.dataset.indicatorGroup = item.key;
       const label = el("span", "text-text-2", item.label);
       root.append(label);
-      group = { root, label, buttons: new Map() };
+      group = { root, label, buttons: new Map(), values: valuesBox(), valueSpans: new Map() };
     } else if (group.label.textContent !== item.label) {
       group.label.textContent = item.label;
     }
     const seenIds = new Set<string>();
     const children: HTMLElement[] = [group.label];
+    const valueNodes: HTMLSpanElement[] = [];
     for (const { row, token } of item.items) {
       seenIds.add(row.id);
       let button = group.buttons.get(row.id);
@@ -429,12 +443,32 @@ export class IndicatorLegend {
       if (hidden) button.dataset.indicatorState = "hidden";
       else delete button.dataset.indicatorState;
       children.push(button);
+      const value = row.values[0];
+      if (!value) continue;
+      let span = group.valueSpans.get(row.id);
+      if (!span) {
+        span = el("span", "");
+        span.dataset.indicatorGroupValue = row.id;
+        group.valueSpans.set(row.id, span);
+      }
+      if (span.textContent !== value.text) span.textContent = value.text;
+      if (span.style.color !== value.color) span.style.color = value.color;
+      valueNodes.push(span);
     }
     for (const [id, button] of group.buttons) {
       if (seenIds.has(id)) continue;
       button.remove();
       group.buttons.delete(id);
     }
+    for (const [id, span] of group.valueSpans) {
+      if (valueNodes.includes(span)) continue;
+      span.remove();
+      group.valueSpans.delete(id);
+    }
+    if (group.values.children.length !== valueNodes.length || valueNodes.some((node, i) => group.values.children[i] !== node)) {
+      group.values.replaceChildren(...valueNodes);
+    }
+    children.push(group.values);
     if (group.root.children.length !== children.length || children.some((node, i) => group.root.children[i] !== node)) {
       group.root.replaceChildren(...children);
     }
@@ -632,14 +666,20 @@ export class IndicatorLegend {
       : partitionPriceRows(this.layoutRows);
     for (const item of items) {
       if (item.kind === "group") {
-        rowsBox.append(this.syncGroup(item, undefined, false).root);
+        const slotsOf = (row: IndicatorRow) => choices.get(row.id) ?? [];
+        const group = this.syncGroup({ ...item, items: item.items.map(({ row, token }) => ({ row: withLayoutValues(row, slotsOf(row)), token })) }, undefined, false);
+        for (const { row } of item.items) {
+          const element = group.valueSpans.get(row.id);
+          if (element) fields.push({ element, alternatives: slotsOf(row)[0] ?? [] });
+        }
+        rowsBox.append(group.root);
         continue;
       }
       const { row } = item;
       const slots = choices.get(row.id) ?? [];
       const elements = this.build(row.id, false);
       this.place(elements, "price");
-      const values = this.fill(elements, { ...row, values: slots.map((texts, i) => ({ text: texts[0] ?? "", color: row.values[i]?.color ?? row.color })) }, false);
+      const values = this.fill(elements, withLayoutValues(row, slots), false);
       fields.push(...values.map((element, i) => ({ element, alternatives: slots[i] ?? [] })));
       rowsBox.append(elements.root);
     }
@@ -708,9 +748,7 @@ export class IndicatorLegend {
     const tokens = el("span", "indicator-tokens");
     tokens.dataset.indicatorTokens = "";
     tokens.hidden = true;
-    const values = el("span", "flex flex-none items-center gap-1 font-medium tabular-nums");
-    values.dataset.indicatorValues = "";
-    values.dataset.chartHoverHide = "";
+    const values = valuesBox();
     const badge = el("span", "flex-none rounded-s bg-raised px-1 text-xs text-text-3");
     const axis = el("button", "ui-chip indicator-axis-pill flex-none");
     axis.type = "button";

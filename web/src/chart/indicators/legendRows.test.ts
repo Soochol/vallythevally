@@ -571,6 +571,9 @@ const groupedMa = (
   };
 };
 
+const groupButtonsOf = (group: FakeElement): FakeElement[] => group.children.filter((child) => "indicatorGroupItem" in child.dataset);
+const groupValuesOf = (group: FakeElement): FakeElement[] => group.children.find((child) => "indicatorValues" in child.dataset)!.children;
+
 test("그룹 키가 같은 이동평균이 1개면 단독 줄로 남는다", () => {
   const legend = newLegend();
   legend.render([groupedMa(20, { color: "var(--ind-1)" })], []);
@@ -597,7 +600,7 @@ test("같은 키의 이동평균이 2개 이상이면 한 줄로 묶이고 기�
   const group = children[0]!;
   expect(group.dataset.indicatorGroup).toBe("ma:sma");
   expect(group.children[0]!.textContent).toBe("이동평균");
-  const buttons = group.children.slice(1);
+  const buttons = groupButtonsOf(group);
   expect(buttons.map((b) => b.textContent)).toEqual(["5", "20", "60", "120"]);
   expect(buttons.map((b) => b.style.color)).toEqual(["var(--ind-1)", "var(--ind-2)", "var(--ind-3)", "var(--ind-4)"]);
   expect(buttons.map((b) => b.dataset.indicatorGroupItem)).toEqual(["sma5", "sma20", "sma60", "sma120"]);
@@ -636,7 +639,7 @@ test("오류 상태(calc)의 이동평균은 묶지 않고 단독 줄로 남긴�
   const children = rowsBoxOf(legend).children;
   expect(children).toHaveLength(2);
   expect(children[0]!.dataset.indicatorGroup).toBe("ma:sma");
-  expect(children[0]!.children.slice(1).map((b) => b.textContent)).toEqual(["5", "60"]);
+  expect(groupButtonsOf(children[0]!).map((b) => b.textContent)).toEqual(["5", "60"]);
   expect(children[1]!.dataset.indicatorRow).toBe("sma20");
   legend.dispose();
 });
@@ -648,8 +651,55 @@ test("숨김 상태의 이동평균은 그룹 안에 남고 data-indicator-state
     groupedMa(20, { state: "hidden" }),
   ], []);
 
-  const buttons = rowsBoxOf(legend).children[0]!.children.slice(1);
+  const buttons = groupButtonsOf(rowsBoxOf(legend).children[0]!);
   expect(buttons[0]!.dataset.indicatorState).toBeUndefined();
   expect(buttons[1]!.dataset.indicatorState).toBe("hidden");
+  legend.dispose();
+});
+
+const valued = (row: IndicatorRow, text: string): IndicatorRow => ({ ...row, values: [{ text, color: row.color }] });
+
+test("묶인 이동평균 줄은 기간 숫자 뒤에 선마다 값을 선 색으로 보이고, 값이 없는 선은 건너뛰며 값이 바뀌면 같은 자리를 고친다", () => {
+  const legend = newLegend();
+  const ma5 = groupedMa(5, { color: "var(--ind-1)" });
+  const ma20 = groupedMa(20, { color: "var(--ind-2)", state: "hidden" });
+  const ma60 = groupedMa(60, { color: "var(--ind-3)" });
+  legend.render([valued(ma5, "71,200"), ma20, valued(ma60, "69,400")], []);
+
+  const group = rowsBoxOf(legend).children[0]!;
+  expect(group.children.map((child) => child.tagName)).toEqual(["span", "button", "button", "button", "span"]);
+  expect("chartHoverHide" in group.lastElementChild!.dataset).toBe(true);
+  const values = [...groupValuesOf(group)];
+  expect(values.map((v) => [v.dataset.indicatorGroupValue, v.textContent, v.style.color])).toEqual([
+    ["sma5", "71,200", "var(--ind-1)"],
+    ["sma60", "69,400", "var(--ind-3)"],
+  ]);
+
+  legend.render([valued(ma5, "71,300"), valued({ ...ma20, state: "ok" }, "70,850"), valued(ma60, "69,400")], []);
+  const next = groupValuesOf(group);
+  expect(next.map((v) => v.textContent)).toEqual(["71,300", "70,850", "69,400"]);
+  expect(next[0]).toBe(values[0]);
+  expect(next[2]).toBe(values[1]);
+  legend.dispose();
+});
+
+test("projection은 묶인 이동평균의 값마다 첫 후보를 적고 폭을 잡을 후보 목록을 함께 낸다", () => {
+  const legend = newLegend();
+  const rows = [groupedMa(5, { color: "var(--ind-1)" }), groupedMa(20, { color: "var(--ind-2)" }), groupedMa(60, { state: "hidden" })];
+  legend.setLayoutRows(rows, [
+    { id: "sma5", slots: [["71,200", "100,000"]] },
+    { id: "sma20", slots: [["70,850", "—"]] },
+    { id: "sma60", slots: [] },
+  ]);
+
+  const { root, fields } = legend.projection("compact");
+  const group = (root as unknown as FakeElement).children[0]!.children[0]!;
+  expect(group.dataset.indicatorGroup).toBe("ma:sma");
+  expect(groupButtonsOf(group).map((b) => b.textContent)).toEqual(["5", "20", "60"]);
+  expect(fields.map(({ element, alternatives }) => [element.textContent, element.style.color, alternatives])).toEqual([
+    ["71,200", "var(--ind-1)", ["71,200", "100,000"]],
+    ["70,850", "var(--ind-2)", ["70,850", "—"]],
+  ]);
+  expect(fields.map(({ element }) => element)).toEqual(groupValuesOf(group));
   legend.dispose();
 });
