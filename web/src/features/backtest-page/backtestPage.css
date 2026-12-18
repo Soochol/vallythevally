@@ -57,7 +57,7 @@
 
 .bt-segment button[aria-pressed="true"] {
   background: var(--accent-soft);
-  color: var(--accent-ink);
+  color: var(--text);
   font-weight: 600;
 }
 
