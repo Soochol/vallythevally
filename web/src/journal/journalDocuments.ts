@@ -4,7 +4,9 @@ import type { DocumentWrite } from "../api/generated/contract/DocumentWrite";
 import type { JournalChartContext } from "../api/generated/contract/JournalChartContext";
 import type { JournalEntry } from "../api/generated/contract/JournalEntry";
 import type { JournalMonth } from "../api/generated/contract/JournalMonth";
-import { ApiRequestError } from "../api/http";
+import { ApiRequestError, responseError } from "../api/http";
+import { withReadRetry } from "../api/retry";
+import { useServerClock } from "../api/serverClock";
 import { journalEntryToContext, monthsInRange } from "../session/documents";
 import { reportSignedOut } from "../session/signedOut";
 import { opaqueAccountRef } from "./opaqueAccount";
@@ -76,15 +78,16 @@ function parseMonthBody(body: unknown): JournalMonth {
   return { revision, entries };
 }
 
-async function readErrorCode(res: Response): Promise<{ readonly code: string; readonly message: string }> {
+async function readErrorCode(res: Response): Promise<{ readonly code: string; readonly message: string; readonly retryAt: number | null }> {
   try {
-    const body = (await res.json()) as { code?: unknown; message?: unknown };
+    const body = (await res.json()) as { code?: unknown; message?: unknown; retryAt?: unknown };
     return {
       code: typeof body.code === "string" ? body.code : "",
       message: typeof body.message === "string" ? body.message : `HTTP ${res.status}`,
+      retryAt: typeof body.retryAt === "number" && Number.isFinite(body.retryAt) ? body.retryAt : null,
     };
   } catch {
-    return { code: "", message: `HTTP ${res.status}` };
+    return { code: "", message: `HTTP ${res.status}`, retryAt: null };
   }
 }
 
@@ -93,11 +96,18 @@ export async function readJournalMonth(
   fetcher: typeof fetch = fetch,
   signal?: AbortSignal,
 ): Promise<LoadedJournalMonth> {
-  const res = await fetcher(`${JOURNAL_DOCUMENT_BASE}/${encodeURIComponent(month)}`, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    signal,
-  });
+  let res: Response;
+  try {
+    res = await fetcher(`${JOURNAL_DOCUMENT_BASE}/${encodeURIComponent(month)}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiRequestError("network", "서버에 연결하지 못했습니다");
+  }
+  useServerClock.getState().observe(res.headers.get("Date"), performance.now());
   if (res.status === 401) {
     reportSignedOut();
     throw new ApiRequestError("signed_out", "로그인이 필요합니다");
@@ -106,8 +116,9 @@ export async function readJournalMonth(
     return { month, version: 0, body: { revision: 0, entries: [] } };
   }
   if (!res.ok) {
+    if (res.status === 429) throw await responseError(res);
     const err = await readErrorCode(res);
-    throw new ApiRequestError("internal", err.message);
+    throw new ApiRequestError("internal", err.message, { retryAt: err.retryAt });
   }
   const doc = (await res.json()) as StoredJournalDocument;
   if (doc.deleted) {
@@ -130,7 +141,7 @@ export function readJournalMonths(
 ): Promise<readonly LoadedJournalMonth[]> {
   const unique = [...new Set(months)].sort();
   if (queryClient === undefined) {
-    return Promise.all(unique.map((month) => readJournalMonth(month, fetcher, signal)));
+    return Promise.all(unique.map((month) => withReadRetry((s) => readJournalMonth(month, fetcher, s), signal)));
   }
   return Promise.all(
     unique.map((month) =>
@@ -138,7 +149,6 @@ export function readJournalMonths(
         queryKey: journalMonthQueryKey(month),
         queryFn: ({ signal: querySignal }) => readJournalMonth(month, fetcher, querySignal),
         staleTime: JOURNAL_MONTH_STALE_MS,
-        retry: false,
       }),
     ),
   );

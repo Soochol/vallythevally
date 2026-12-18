@@ -1,7 +1,8 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { StrategySummary } from "../../api/generated/StrategySummary";
 import { ApiRequestError } from "../../api/http";
+import { withReadRetry } from "../../api/retry";
 import { runBacktest } from "../../api/backtest";
 import { deleteStrategy, fetchStrategies, fetchStrategy, saveStrategy } from "../../api/strategies";
 import { copyName, nameOf, newId, nextRevision, readOpened, runOf, writeOpened, type Opened } from "./drawer";
@@ -33,14 +34,29 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   const [pinning, setPinning] = useState(false);
+  const readAbortRef = useRef<AbortController | null>(null);
+  const readSignal = () => {
+    readAbortRef.current ??= new AbortController();
+    return readAbortRef.current.signal;
+  };
+  useEffect(() => () => {
+    readAbortRef.current?.abort();
+    readAbortRef.current = null;
+  }, []);
   const remember = (next: Opened | null) => {
     setOpened(next);
     writeOpened(next);
   };
-  const refresh = () =>
-    fetchStrategies()
-      .then(setList)
-      .catch((error: unknown) => setNote({ tone: "error", text: reasonOf(error, "저장한 전략을 읽지 못했습니다") }));
+  const refresh = () => {
+    const signal = readSignal();
+    return withReadRetry((s) => fetchStrategies(s), signal)
+      .then((items) => {
+        if (!signal.aborted) setList(items);
+      })
+      .catch((error: unknown) => {
+        if (!signal.aborted) setNote({ tone: "error", text: reasonOf(error, "저장한 전략을 읽지 못했습니다") });
+      });
+  };
   const save = async () => {
     if (busy) return;
     setBusy(true);
@@ -70,33 +86,39 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
     if (next) void refresh();
   };
   const open = async (id: string) => {
+    const signal = readSignal();
     try {
-      const strategy = await fetchStrategy(id);
+      const strategy = await withReadRetry((s) => fetchStrategy(id, s), signal);
+      if (signal.aborted) return;
       onOpen(strategy.source);
       remember({ id: strategy.id, revision: strategy.revision, source: strategy.source });
       setNote({ tone: "ok", text: `「${strategy.name}」을 열었습니다` });
       setListing(false);
     } catch (error: unknown) {
-      setNote({ tone: "error", text: reasonOf(error, "전략을 열지 못했습니다") });
+      if (!signal.aborted) setNote({ tone: "error", text: reasonOf(error, "전략을 열지 못했습니다") });
     }
   };
   const duplicate = async (id: string) => {
+    const signal = readSignal();
     try {
-      const strategy = await fetchStrategy(id);
+      const strategy = await withReadRetry((s) => fetchStrategy(id, s), signal);
+      if (signal.aborted) return;
       const copy = await saveStrategy({ id: newId(), name: copyName(strategy.name), source: strategy.source, lastRun: strategy.lastRun, revision: nextRevision(0) });
       setNote({ tone: "ok", text: `「${copy.name}」을 만들었습니다` });
       void refresh();
     } catch (error: unknown) {
-      setNote({ tone: "error", text: reasonOf(error, "복제하지 못했습니다") });
+      if (!signal.aborted) setNote({ tone: "error", text: reasonOf(error, "복제하지 못했습니다") });
     }
   };
   const pin = async (summary: StrategySummary) => {
     if (pinning) return;
+    const signal = readSignal();
     setNote({ tone: "ok", text: `「${summary.name}」을 돌려 A로 고정하는 중…` });
     setPinning(true);
     onRunning(true);
     try {
-      const strategy = await fetchStrategy(summary.id);
+      const strategy = await withReadRetry((s) => fetchStrategy(summary.id, s), signal);
+      if (signal.aborted) return;
       const response = await runBacktest({ source: strategy.source, params: [], session: pinSession }, new AbortController().signal);
       if (response.kind === "invalid") {
         setNote({ tone: "error", text: `「${strategy.name}」 코드에 오류가 있어 A로 고정하지 못했습니다` });
@@ -105,10 +127,12 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
       onPin(strategy.name, response.result, strategy.source);
       setNote({ tone: "ok", text: `「${strategy.name}」을 A로 고정했습니다` });
     } catch (error: unknown) {
-      setNote({ tone: "error", text: reasonOf(error, "A로 고정하지 못했습니다") });
+      if (!signal.aborted) setNote({ tone: "error", text: reasonOf(error, "A로 고정하지 못했습니다") });
     } finally {
-      setPinning(false);
-      onRunning(false);
+      if (!signal.aborted) {
+        setPinning(false);
+        onRunning(false);
+      }
     }
   };
   const remove = async (summary: StrategySummary) => {

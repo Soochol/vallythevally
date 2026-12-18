@@ -150,7 +150,7 @@ test("요구에 없는 구간도 받은 봉이 덮으면 ready다", async () => 
 test("최신 페이지를 받지 못하면 failed이고, 스스로 다시 받지 않다가 요구가 바뀌면 다시 받는다", async () => {
   let fail = true;
   const f = fixture((q) => {
-    if (fail) throw new ApiRequestError("network", "x");
+    if (fail) throw new ApiRequestError("kiwoom_unavailable", "x");
     return minutePage(q);
   });
   f.store.demand([recent]);
@@ -170,7 +170,7 @@ test("최신 페이지를 받지 못하면 failed이고, 스스로 다시 받지
 test("과거 페이지를 받지 못하면 failed이고, 요구가 바뀌면 과거 페이지부터 다시 받는다", async () => {
   let fail = true;
   const f = fixture((q) => {
-    if (q.before !== undefined && fail) throw new ApiRequestError("network", "x");
+    if (q.before !== undefined && fail) throw new ApiRequestError("kiwoom_unavailable", "x");
     return minutePage(q);
   });
   f.store.demand([recent]);
@@ -218,7 +218,7 @@ test(`받지 못한 과거 페이지는 ${MAX_FINE_PAGES}페이지 한도에 세
   let older = 0;
   let failAt = MAX_FINE_PAGES;
   const f = fixture((q) => {
-    if (q.before !== undefined && ++older === failAt) throw new ApiRequestError("network", "x");
+    if (q.before !== undefined && ++older === failAt) throw new ApiRequestError("kiwoom_unavailable", "x");
     return minutePage(q);
   });
   const far = span(kst(2026, 11, 9));
@@ -233,7 +233,7 @@ test(`받지 못한 과거 페이지는 ${MAX_FINE_PAGES}페이지 한도에 세
   older = 0;
   failAt = 1;
   const g = fixture((q) => {
-    if (q.before !== undefined && ++older === failAt) throw new ApiRequestError("network", "x");
+    if (q.before !== undefined && ++older === failAt) throw new ApiRequestError("kiwoom_unavailable", "x");
     return minutePage(q);
   });
   g.store.demand([span(NOW - 200 * MIN)]);

@@ -26,7 +26,6 @@ export function useStockFlow(code: SymbolCode, enabled: boolean): UseStockFlowRe
     staleTime: STOCK_FLOW_REFRESH_MS,
     refetchInterval: enabled ? STOCK_FLOW_REFRESH_MS : false,
     refetchOnWindowFocus: false,
-    retry: false,
   });
 
   const program = useQuery({
@@ -36,7 +35,6 @@ export function useStockFlow(code: SymbolCode, enabled: boolean): UseStockFlowRe
     staleTime: STOCK_FLOW_REFRESH_MS,
     refetchInterval: enabled ? STOCK_FLOW_REFRESH_MS : false,
     refetchOnWindowFocus: false,
-    retry: false,
   });
 
   const foreignBroker = useQuery({
@@ -46,7 +44,6 @@ export function useStockFlow(code: SymbolCode, enabled: boolean): UseStockFlowRe
     staleTime: STOCK_FLOW_REFRESH_MS,
     refetchInterval: enabled ? STOCK_FLOW_REFRESH_MS : false,
     refetchOnWindowFocus: false,
-    retry: false,
   });
 
   const etf = useQuery({
@@ -55,7 +52,6 @@ export function useStockFlow(code: SymbolCode, enabled: boolean): UseStockFlowRe
     staleTime: STOCK_FLOW_REFRESH_MS,
     refetchInterval: enabled ? STOCK_FLOW_REFRESH_MS : false,
     refetchOnWindowFocus: false,
-    retry: false,
   });
 
   const tapeVelocity = useQuery({
@@ -65,7 +61,6 @@ export function useStockFlow(code: SymbolCode, enabled: boolean): UseStockFlowRe
     staleTime: STOCK_FLOW_REFRESH_MS,
     refetchInterval: enabled ? STOCK_FLOW_REFRESH_MS : false,
     refetchOnWindowFocus: false,
-    retry: false,
   });
 
   const model = useMemo(

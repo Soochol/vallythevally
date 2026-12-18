@@ -1,7 +1,15 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ruleFromDraft } from "../features/accumulate-page/PublicAccumulatePage";
-import { newRuleId, runText } from "./accumulate";
+import { fetchRules, fetchRuns, newRuleId, runText } from "./accumulate";
+import { useServerClock } from "../api/serverClock";
 import { useServerModeStore } from "../api/serverMode";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  useServerClock.setState({ serverTimeOrigin: null });
+  useServerModeStore.setState({ kind: "local" });
+});
 
 test("실행 결과를 사람이 읽을 문장으로 바꾼다", () => {
   expect(runText({ type: "accepted", orderNo: "0000777", duplicate: false })).toBe("주문 접수 0000777");
@@ -61,4 +69,29 @@ test("규칙 저장은 읽은 판 번호로 바로 쓰고, 서버가 기기 키�
     globalThis.fetch = original;
     useServerModeStore.setState({ kind: "local" });
   }
+});
+
+test("fetchRules와 fetchRuns는 signal을 전달하고 fetchRuns는 Date 헤더와 네트워크 오류를 처리한다", async () => {
+  const controller = new AbortController();
+  const serverMs = Date.parse("2026-11-09T10:00:00Z");
+  const rulesFetch = vi.fn(async () => Response.json([]));
+  vi.stubGlobal("fetch", rulesFetch);
+  await expect(fetchRules(controller.signal)).resolves.toEqual([]);
+  expect((rulesFetch.mock.calls[0] as unknown[] | undefined)?.[1]).toMatchObject({ signal: controller.signal });
+
+  const runsFetch = vi.fn(async () =>
+    new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json", Date: new Date(serverMs).toUTCString() } }),
+  );
+  await expect(fetchRuns(runsFetch as unknown as typeof fetch, controller.signal)).resolves.toEqual([]);
+  expect((runsFetch.mock.calls[0] as unknown[] | undefined)?.[1]).toMatchObject({ signal: controller.signal });
+  expect(useServerClock.getState().serverTimeOrigin).not.toBeNull();
+
+  await expect(fetchRuns(vi.fn(async () => { throw new TypeError("offline"); }) as unknown as typeof fetch, controller.signal)).rejects.toMatchObject({
+    code: "network",
+    message: "서버에 연결하지 못했습니다",
+  });
+
+  const abortError = new DOMException("Aborted", "AbortError");
+  controller.abort(abortError);
+  await expect(fetchRuns(vi.fn(async () => { throw abortError; }) as unknown as typeof fetch, controller.signal)).rejects.toBe(abortError);
 });
