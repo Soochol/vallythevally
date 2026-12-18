@@ -8,6 +8,7 @@ import type { Venue } from "../../api/generated/Venue";
 import { formatPrice } from "../../lib/format";
 import { formatShares } from "../market-window/format";
 import type { AmendBatch } from "./amendBatch";
+import { UNSUPPORTED_TEXT } from "./dragView";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";
@@ -349,6 +350,10 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
 
   const drop = (source: DragSource, outcome: DragOutcome) => {
     if (outcome.kind === "abort") return;
+    if (outcome.kind === "unsupported") {
+      sink.say({ tone: "error", text: UNSUPPORTED_TEXT });
+      return;
+    }
     guardReplayLock(() => {
       if (source.kind === "chip") {
         if (outcome.kind === "cancel") cancelGroups([source.group]);

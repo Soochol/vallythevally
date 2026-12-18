@@ -1,7 +1,6 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { createValueStore, type ValueStore } from "../../lib/valueStore";
 import { type DragView, dragVerdict } from "./dragView";
-import { ghostTransform, type Viewport } from "./ghostPlacement";
 import { blockedAt, type Box, boxContains, type LadderGeometry, orderCellIn, readLadderGeometry } from "./nearestCell";
 import { dragSide, type DragOutcome, type DragSource, type DragTarget, judgeDrag, sameDragTarget } from "./orderRules";
 
@@ -17,21 +16,17 @@ export interface OrderDrag {
   readonly views: ValueStore<DragView | null>;
   begin(start: DragStart, event: React.PointerEvent): void;
   abort(): void;
-  attachGhost(node: HTMLElement | null): void;
   remeasure(): void;
 }
 
 interface ActiveDrag {
   finish(escaped: boolean): void;
-  place(): void;
   remeasure(): void;
 }
 
 const MOVE_THRESHOLD_PX = 4;
 export const SLIP_RADIUS_PX = 12;
 export const ORIGIN_HALO_PX = 8;
-
-const viewportSize = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight });
 
 interface Point {
   readonly x: number;
@@ -98,7 +93,6 @@ function swallowReleaseClick(): void {
 export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (source: DragSource, outcome: DragOutcome) => void, canModify = true): OrderDrag {
   const views = useMemo(() => createValueStore<DragView | null>(null), []);
   const active = useRef<ActiveDrag | null>(null);
-  const ghost = useRef<HTMLElement | null>(null);
   const drop = useRef(onDrop);
   const amendable = useRef(canModify);
   useEffect(() => { drop.current = onDrop; });
@@ -114,7 +108,6 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
     const pointerId = event.pointerId;
     const start = { x: event.clientX, y: event.clientY };
     let pointer = start;
-    let viewport = viewportSize();
     let geometry: LadderGeometry | null = null;
     let target: DragTarget = { kind: "ladder" };
     let frame = 0;
@@ -140,15 +133,11 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
       delete area.dataset.dragSide;
       if (root) delete root.dataset.dragSource;
     };
-    const place = () => {
-      if (ghost.current) ghost.current.style.transform = ghostTransform(pointer.x, pointer.y, viewport);
-    };
     const schedule = () => {
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         retarget();
-        place();
       });
     };
     const remeasure = () => {
@@ -197,7 +186,6 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
       finish(true);
     };
     const onResize = () => {
-      viewport = viewportSize();
       remeasure();
     };
     const onScroll = (e: Event) => {
@@ -228,17 +216,11 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
     document.addEventListener("scroll", onScroll, true);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("keydown", onKey, true);
-    active.current = { finish, place, remeasure };
+    active.current = { finish, remeasure };
   }, [ladder, views]);
 
   const abort = useCallback(() => active.current?.finish(true), []);
   const remeasure = useCallback(() => active.current?.remeasure(), []);
-  const attachGhost = useCallback((node: HTMLElement | null) => {
-    ghost.current = node;
-    if (node === null) return;
-    node.showPopover();
-    active.current?.place();
-  }, []);
 
-  return useMemo(() => ({ views, begin, abort, attachGhost, remeasure }), [views, begin, abort, attachGhost, remeasure]);
+  return useMemo(() => ({ views, begin, abort, remeasure }), [views, begin, abort, remeasure]);
 }
