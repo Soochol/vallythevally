@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { MarketSourceStatus } from "../src/api/generated/MarketSourceStatus";
 import type { Ranking } from "../src/api/generated/Ranking";
+import { revealCard } from "./fixtures/market-page";
 import { KIS_MARKET_SOURCE, KIS_SOURCE_KIWOOM_FEED, KIWOOM_MARKET_SOURCE, MARKET_FEATURES } from "./fixtures/market-source";
 import { rankingCalls, serveRankings } from "./fixtures/ranking-data";
 import { readyStatus } from "./fixtures/screener";
@@ -64,11 +65,9 @@ test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 �
   const marks = main(page).getByTestId("feed-source-mark");
   await expect(marks.first()).toHaveText("증권사 1");
   for (const name of ["지수", "거래대금 추이", "누적 순매수", "업종 지도"]) {
-    const region = main(page).getByRole("region", { name, exact: true });
-    await region.scrollIntoViewIfNeeded();
+    const region = await revealCard(page, name);
     await expect(region.getByTestId("feed-source-mark")).toHaveText("증권사 1");
   }
-  await expect.poll(() => marks.count()).toBeGreaterThanOrEqual(4);
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);
   await expect(marks).toHaveCount(0);

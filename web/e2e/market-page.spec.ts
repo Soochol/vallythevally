@@ -24,7 +24,7 @@ test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러
     for (const market of ["kospi", "kosdaq"] as const) await expect.poll(() => marketOverviewCalls(scenario, route, market)).toBeGreaterThan(0);
   }
 
-  const kosdaqTile = index.locator('.mk-market-card[data-market="kosdaq"]');
+  const kosdaqTile = (await revealCard(page, "지수")).locator('.mk-market-card[data-market="kosdaq"]');
   await kosdaqTile.click();
   await expect(page).toHaveURL(/scope=kosdaq/);
   await expect(kosdaqTile).toHaveAttribute("aria-pressed", "true");
@@ -38,7 +38,7 @@ test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러
   await page.reload();
   await expect(page).toHaveURL(/scope=kosdaq/);
   await expect(main(page).getByRole("group", { name: "시장 범위" }).getByRole("button", { name: "코스닥" })).toHaveAttribute("aria-pressed", "true");
-  await expect(card(page, "지수").locator('.mk-market-card[data-market="kosdaq"]')).toHaveAttribute("aria-pressed", "true");
+  await expect((await revealCard(page, "지수")).locator('.mk-market-card[data-market="kosdaq"]')).toHaveAttribute("aria-pressed", "true");
 
   await card(page, "지수").locator('.mk-market-card[data-market="kosdaq"]').click();
   await expect(page).toHaveURL(/scope=all/);
@@ -106,6 +106,8 @@ test("누적 순매수는 시장마다 지수 선과 투자자 선을 그리고 
 
 test("업종 칸을 누르면 수급이 보이고 장중 테마 전환과 주도 종목 차트 이동이 된다", async ({ page }) => {
   await page.goto("/market");
+  const backgroundOf = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const foreignDot = await backgroundOf(card(page, "지수").locator('.mk-inv-dot[data-subject="foreign"]').first());
   const sectorCard = await revealCard(page, "업종 지도");
   const [sector] = SECTOR_NAMES.kospi;
   await sectorTile(page, sector!).click();
@@ -114,8 +116,7 @@ test("업종 칸을 누르면 수급이 보이고 장중 테마 전환과 주도
   await expect(detail.locator('li[data-subject="foreign"]')).toContainText("+1,500억");
   await expect(detail.locator('li[data-subject="individual"]')).toContainText("−700억");
   await expect(detail.locator('li[data-subject="individual"] .mk-panel-bar-val')).not.toHaveAttribute("data-tone");
-  const backgroundOf = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(await backgroundOf(detail.locator('li[data-subject="foreign"] i'))).toBe(await backgroundOf(card(page, "지수").locator('.mk-inv-dot[data-subject="foreign"]').first()));
+  expect(await backgroundOf(detail.locator('li[data-subject="foreign"] i'))).toBe(foreignDot);
 
   await sectorCard.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 테마" }).click();
   await expect(sectorCard.locator(".mk-tile").first()).toBeVisible();
@@ -222,11 +223,12 @@ test("한 경로가 오류로 답하면 그 칸만 오류이고 나머지 칸은
   const failures = (await revealCard(page, "거래대금 추이")).getByRole("alert");
   await expect(failures).toContainText(["잠시 뒤 다시 시도하세요", "잠시 뒤 다시 시도하세요"]);
   await expect(card(page, "거래대금 추이")).not.toContainText(/키움|한투|ka\d{5}/);
-  await expect(card(page, "지수").getByText("코스피", { exact: true })).toBeVisible();
+  await expect(main(page).getByRole("alert")).toHaveCount(2);
+  await expect((await revealCard(page, "지수")).getByText("코스피", { exact: true })).toBeVisible();
   await expect((await revealCard(page, "등락 종목")).locator(".mk-hist-col")).toHaveCount(9);
   await expect((await revealCard(page, "누적 순매수")).getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
   await expect((await revealCard(page, "업종 지도")).locator(".mk-tile").first()).toBeVisible();
-  await expect(main(page).getByRole("alert")).toHaveCount(2);
+  await expect(main(page).getByRole("alert")).toHaveCount(0);
 });
 
 test("파생 경로가 503으로 실패해도 기존 시장 종합 칸들은 그대로 보인다", async ({ page, scenario }) => {
@@ -234,7 +236,7 @@ test("파생 경로가 503으로 실패해도 기존 시장 종합 칸들은 그
   await page.goto("/market");
   await expect((await revealCard(page, "등락 종목")).getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
   await expect(card(page, "이동평균선 위 종목").getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
-  await expect(card(page, "지수").getByText("코스피", { exact: true })).toBeVisible();
+  await expect((await revealCard(page, "지수")).getByText("코스피", { exact: true })).toBeVisible();
   await expect((await revealCard(page, "거래대금 추이")).locator(".mk-turnover li").first()).toBeVisible();
   await expect((await revealCard(page, "누적 순매수")).getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
   await expect((await revealCard(page, "업종 지도")).locator(".mk-tile").first()).toBeVisible();
@@ -576,3 +578,31 @@ test("테마 패널은 40개 전체를 두 줄 목록으로 보이고 주도 종
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스/);
 });
 
+
+test("요약은 지수 분봉 선과 오늘 누적 순매수, 업종 지도를 보이고 기간 단추는 수급 보기에만 있다", async ({ page }) => {
+  await page.goto("/market");
+  for (const market of ["kospi", "kosdaq"]) {
+    const spark = card(page, "지수").locator(`.mk-market-card[data-market="${market}"] .mk-spark`);
+    await expect(spark).toHaveAttribute("data-drawn", "true");
+    await expect(spark.locator("polyline")).toHaveAttribute("points", /^0(\.\d+)?,/);
+  }
+  const flow = card(page, "누적 순매수");
+  await expect(flow.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
+  await expect(flow.getByRole("group", { name: "기간" })).toHaveCount(0);
+  await expect(card(page, "업종 지도").locator(".mk-tile").first()).toBeVisible();
+  await expect((await revealCard(page, "누적 순매수")).getByRole("group", { name: "기간" })).toBeVisible();
+});
+
+test("요약의 업종 패널에서 궤적 보기를 누르면 업종·테마 보기로 넘어가 그 업종을 고정한다", async ({ page }) => {
+  await page.goto("/market");
+  const [sector] = SECTOR_NAMES.kospi;
+  await sectorTile(page, sector!).click();
+  await card(page, "업종 지도").getByRole("region", { name: "코스피", exact: true }).getByTestId("sector-panel").getByRole("button", { name: "궤적 보기" }).click();
+  await expect(page).toHaveURL(/view=rotation/);
+  await expect(page).toHaveURL(/rrg=sectors/);
+  await expect(main(page).getByRole("navigation", { name: "보기" }).getByRole("button", { name: "업종·테마", exact: true })).toHaveAttribute("aria-current", "true");
+  const rrg = card(page, "순환 지도");
+  await expect(rrg.getByTestId("rrg-tooltip")).toContainText(sector!);
+  await expect(rrg.locator('.mk-rrg-chip[data-code="013"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(rrg).toBeInViewport();
+});

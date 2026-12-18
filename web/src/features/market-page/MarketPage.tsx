@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
@@ -36,8 +36,6 @@ import {
   type MarketUrlPatch,
 } from "./marketUrlState";
 import "./marketPage.css";
-
-const [PULSE_SECTION, FLOW_SECTION, ROTATION_SECTION, BREADTH_SECTION] = MARKET_SECTIONS;
 
 export interface ResolvedFreshness {
   phase: MarketOverviewPhase | null;
@@ -162,13 +160,6 @@ function buildMarketFreshness(
   };
 }
 
-const INITIAL_VISIBLE: Record<MarketSectionId, boolean> = {
-  pulse: true,
-  flow: false,
-  rotation: false,
-  breadth: false,
-};
-
 function scrollBehavior(): ScrollBehavior {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "auto";
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
@@ -183,22 +174,9 @@ export function MarketPage() {
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
   const indexEnabled = connected && indexOn;
-  const { scope, period, unit, sector, rrg } = parseMarketUrlState(params);
-  const [visibleSections, setVisibleSections] = useState<Record<MarketSectionId, boolean>>(INITIAL_VISIBLE);
+  const { view, scope, period, unit, sector, rrg } = parseMarketUrlState(params);
   const [rrgPin, setRrgPin] = useState<RrgPinRequest | null>(null);
-
-  const handleVisibleChange = useCallback((id: MarketSectionId, visible: boolean) => {
-    setVisibleSections((current) => (current[id] === visible ? current : { ...current, [id]: visible }));
-  }, []);
-
-  const activeSection: MarketSectionId =
-    MARKET_SECTIONS.find((section) => visibleSections[section.id])?.id ?? PULSE_SECTION.id;
-
-  const scrollToSection = useCallback((id: MarketSectionId) => {
-    const target = document.getElementById(id);
-    if (target === null) return;
-    target.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-  }, []);
+  const rrgScrollPending = useRef(false);
 
   const change = useCallback(
     (patch: MarketUrlPatch) => {
@@ -209,17 +187,68 @@ export function MarketPage() {
 
   const handleJumpRrg = useCallback(
     (code: string) => {
-      change({ rrg: "sectors" });
+      change({ view: "rotation", rrg: "sectors" });
+      rrgScrollPending.current = true;
       setRrgPin((current) => ({ code, seq: (current?.seq ?? 0) + 1 }));
-      const target = document.querySelector<HTMLElement>('[data-card="rrg"]');
-      target?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
     },
     [change],
   );
 
+  useEffect(() => {
+    if (!rrgScrollPending.current || view !== "rotation") return;
+    const target = document.querySelector<HTMLElement>('[data-card="rrg"]');
+    if (target === null) return;
+    rrgScrollPending.current = false;
+    target.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  }, [rrgPin, view]);
+
   const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled && scope !== "kosdaq" });
   const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled && scope !== "kospi" });
   const resolved = resolveFreshness(scope, kospiQuery, kosdaqQuery);
+  const activeSection = MARKET_SECTIONS.find((section) => section.id === view) ?? MARKET_SECTIONS[0];
+  const sectorCard = (
+    <SectorCard
+      scope={scope}
+      selectedSector={sector}
+      onSelectSector={(code) => change({ sector: code })}
+      onJumpRrg={handleJumpRrg}
+      enabled={connected}
+    />
+  );
+  const viewContent: Record<MarketSectionId, ReactNode> = {
+    pulse: (
+      <>
+        <IndexCard scope={scope} onScopeChange={(next) => change({ scope: next })} enabled={connected} />
+        <FlowCard scope={scope} period="today" unit="day" enabled={connected} />
+        {sectorCard}
+      </>
+    ),
+    flow: (
+      <>
+        <FlowCard
+          scope={scope}
+          period={period}
+          unit={unit}
+          picker={{ onPeriodChange: (next) => change({ period: next }), onUnitChange: (next) => change({ unit: next }) }}
+          enabled={connected}
+        />
+        <TurnoverCard scope={scope} period={period} unit={unit} enabled={connected} />
+      </>
+    ),
+    rotation: (
+      <>
+        {sectorCard}
+        <RrgQuadrantCard scope={scope} mode={rrg} onModeChange={(next) => change({ rrg: next })} externalPin={rrgPin} enabled={connected} />
+      </>
+    ),
+    breadth: (
+      <>
+        <BreadthXrayCard scope={scope} enabled={connected} />
+        <MaThrustCard scope={scope} enabled={connected} />
+        <DisclosureRadarCard scope={scope} enabled={connected} />
+      </>
+    ),
+  };
 
   return (
     <PageFrame
@@ -239,7 +268,7 @@ export function MarketPage() {
       ) : (
         <div className="mk-page" data-scope={scope}>
           <div className="mk-bar">
-            <SectionNav active={activeSection} onSelect={scrollToSection} />
+            <SectionNav active={view} onSelect={(next) => change({ view: next })} />
             <div className="mk-controls">
               {desktop ? (
                 <Segmented
@@ -261,56 +290,7 @@ export function MarketPage() {
             </div>
           </div>
 
-          <MarketSection section={PULSE_SECTION} alwaysInView onVisibleChange={handleVisibleChange}>
-            <IndexCard scope={scope} onScopeChange={(next) => change({ scope: next })} enabled={connected} />
-          </MarketSection>
-
-          <MarketSection section={FLOW_SECTION} onVisibleChange={handleVisibleChange}>
-            {(inView) => (
-              <>
-                <FlowCard
-                  scope={scope}
-                  period={period}
-                  unit={unit}
-                  onPeriodChange={(next) => change({ period: next })}
-                  onUnitChange={(next) => change({ unit: next })}
-                  enabled={connected && inView}
-                />
-                <TurnoverCard scope={scope} period={period} unit={unit} enabled={connected && inView} />
-              </>
-            )}
-          </MarketSection>
-
-          <MarketSection section={ROTATION_SECTION} onVisibleChange={handleVisibleChange}>
-            {(inView) => (
-              <>
-                <SectorCard
-                  scope={scope}
-                  selectedSector={sector}
-                  onSelectSector={(code) => change({ sector: code })}
-                  onJumpRrg={handleJumpRrg}
-                  enabled={connected && inView}
-                />
-                <RrgQuadrantCard
-                  scope={scope}
-                  mode={rrg}
-                  onModeChange={(next) => change({ rrg: next })}
-                  externalPin={rrgPin}
-                  enabled={connected && inView}
-                />
-              </>
-            )}
-          </MarketSection>
-
-          <MarketSection section={BREADTH_SECTION} onVisibleChange={handleVisibleChange}>
-            {(inView) => (
-              <>
-                <BreadthXrayCard scope={scope} enabled={connected && inView} />
-                <MaThrustCard scope={scope} enabled={connected && inView} />
-                <DisclosureRadarCard scope={scope} enabled={connected && inView} />
-              </>
-            )}
-          </MarketSection>
+          <MarketSection section={activeSection}>{viewContent[view]}</MarketSection>
         </div>
       )}
     </PageFrame>

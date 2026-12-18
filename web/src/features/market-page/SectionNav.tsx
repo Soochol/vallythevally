@@ -26,7 +26,7 @@ export function SectionNav({
   }, [active]);
 
   return (
-    <nav ref={navRef} className="mk-nav" aria-label="구역">
+    <nav ref={navRef} className="mk-nav" aria-label="보기">
       {MARKET_SECTIONS.map((section) => (
         <button
           key={section.id}

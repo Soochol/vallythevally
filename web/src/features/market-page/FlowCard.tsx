@@ -1,6 +1,4 @@
 import { useState, type ReactNode } from "react";
-import type { Bar } from "../../api/generated/Bar";
-import type { BarsPage } from "../../api/generated/BarsPage";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
@@ -13,6 +11,7 @@ import { FlowPlot, LineSwatch } from "./FlowPlot";
 import { MarketColumns, MarketHead } from "./MarketColumns";
 import { intradayChart, lastValue, LINE_LABEL, periodChart, presentKeys, type FlowChart, type LineKey } from "./cumulativeLines";
 import { MARKET_LABEL } from "./derivedFormat";
+import { barsOf } from "./indexBars";
 import { canUseUnit, FLOW_PERIOD_LABEL, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { signedEok } from "./marketFormat";
 import { marketsOf } from "./marketUrlState";
@@ -25,8 +24,6 @@ interface LineToggle {
   hidden: ReadonlySet<LineKey>;
   onToggle: (key: LineKey) => void;
 }
-
-const barsOf = (page: BarsPage | undefined): readonly Bar[] => (page === undefined ? [] : page.current === null ? page.bars : [...page.bars, page.current]);
 
 function LineLegend({ chart, hidden, onToggle }: { chart: FlowChart } & LineToggle) {
   return (
@@ -105,19 +102,22 @@ function PeriodFlow({ market, period, unit, enabled, ...toggle }: { market: Mark
   );
 }
 
+export interface FlowPicker {
+  onPeriodChange: (next: FlowPeriod) => void;
+  onUnitChange: (next: FlowUnit) => void;
+}
+
 export function FlowCard({
   scope,
   period,
   unit,
-  onPeriodChange,
-  onUnitChange,
+  picker,
   enabled,
 }: {
   scope: MarketOverviewScope;
   period: FlowPeriod;
   unit: FlowUnit;
-  onPeriodChange: (next: FlowPeriod) => void;
-  onUnitChange: (next: FlowUnit) => void;
+  picker?: FlowPicker;
   enabled: boolean;
 }) {
   const periodOn = useOverviewOn("flow");
@@ -140,19 +140,21 @@ export function FlowCard({
       card="flow"
       source={period === "today" ? intradaySource : periodSource}
       controls={
-        <>
-          <Segmented label="기간" mode="pressed" size="sm" value={period} options={PERIOD_OPTIONS} onChange={onPeriodChange} />
-          {period !== "today" && (
-            <Segmented
-              label="단위"
-              mode="pressed"
-              size="sm"
-              value={unit}
-              options={FLOW_UNITS.map((value) => ({ value, label: FLOW_UNIT_LABEL[value], disabled: !canUseUnit(period, value) }))}
-              onChange={onUnitChange}
-            />
-          )}
-        </>
+        picker && (
+          <>
+            <Segmented label="기간" mode="pressed" size="sm" value={period} options={PERIOD_OPTIONS} onChange={picker.onPeriodChange} />
+            {period !== "today" && (
+              <Segmented
+                label="단위"
+                mode="pressed"
+                size="sm"
+                value={unit}
+                options={FLOW_UNITS.map((value) => ({ value, label: FLOW_UNIT_LABEL[value], disabled: !canUseUnit(period, value) }))}
+                onChange={picker.onUnitChange}
+              />
+            )}
+          </>
+        )
       }
     >
       {!on ? (

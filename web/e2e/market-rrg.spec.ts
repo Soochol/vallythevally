@@ -9,6 +9,7 @@ const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exa
 const rrgCard = (page: Page) => main(page).getByRole("region", { name: "순환 지도", exact: true });
 
 async function revealRrg(page: Page) {
+  await main(page).getByRole("navigation", { name: "보기" }).getByRole("button", { name: "업종·테마", exact: true }).click();
   const card = rrgCard(page);
   await card.scrollIntoViewIfNeeded();
   await expect(card.locator(".mk-rrg-svg")).toBeVisible();

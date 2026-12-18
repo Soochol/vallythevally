@@ -4,9 +4,10 @@ import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverview
 import type { MarketOverviewInvestorFlow } from "../../api/generated/MarketOverviewInvestorFlow";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketIndex } from "../../session/marketOverview";
+import { useMarketIndex, useMarketIndexBars } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
+import { barsOf, indexSparkOf } from "./indexBars";
 import { exactSignedEok, formatEok, formatLevel, pointChangeOf, signedEok, signedPoints, signedRate, toneOf } from "./marketFormat";
 
 const BLANK = "\u00a0";
@@ -89,6 +90,21 @@ function InvestorStrip({
   );
 }
 
+function IndexSpark({ market, index, enabled }: { market: Market; index: MarketOverviewIndex; enabled: boolean }) {
+  const bars = useMarketIndexBars(market, "1m", { enabled });
+  const spark = indexSparkOf(barsOf(bars.data), index.level - pointChangeOf(index.level, index.changeRate));
+  return (
+    <svg className="mk-spark" data-tone={toneOf(index.changeRate)} data-drawn={spark !== null} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      {spark !== null && (
+        <>
+          <line className="mk-spark-base" x1="0" x2="100" y1={spark.baseY} y2={spark.baseY} vectorEffect="non-scaling-stroke" />
+          <polyline className="mk-spark-line" points={spark.points} vectorEffect="non-scaling-stroke" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function MarketTilePlaceholder() {
   return (
     <div className="mk-market-card mk-placeholder" aria-hidden="true">
@@ -105,6 +121,7 @@ function MarketTilePlaceholder() {
           </div>
         </div>
       </div>
+      <svg className="mk-spark" aria-hidden="true" />
       <div className="mk-inv-strip">
         <div className="mk-inv-grid">
           {INVESTOR_SUBJECTS.map((subject) => (
@@ -129,6 +146,7 @@ function MarketCommandTile({
   phase,
   focused,
   onToggle,
+  enabled,
 }: {
   market: Market;
   index: MarketOverviewIndex;
@@ -136,6 +154,7 @@ function MarketCommandTile({
   phase: MarketOverviewPhase;
   focused: boolean;
   onToggle: (market: Market) => void;
+  enabled: boolean;
 }) {
   const preMarketNxt = index.basis === "nxtPreMarket";
   const isPreMarket = phase === "preMarket";
@@ -177,6 +196,7 @@ function MarketCommandTile({
           )}
         </div>
       </div>
+      <IndexSpark market={market} index={index} enabled={enabled} />
       <InvestorStrip investors={investors} phase={phase} />
     </button>
   );
@@ -225,6 +245,7 @@ export function IndexCard({
                       phase={card.context.phase}
                       focused={scope === "kospi"}
                       onToggle={toggleMarket}
+                      enabled={enabled}
                     />
                   )}
                 </PartView>
@@ -247,6 +268,7 @@ export function IndexCard({
                       phase={card.context.phase}
                       focused={scope === "kosdaq"}
                       onToggle={toggleMarket}
+                      enabled={enabled}
                     />
                   )}
                 </PartView>

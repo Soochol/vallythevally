@@ -14,6 +14,7 @@ const brand = (page: Page) => page.getByRole("link", { name: "tikk", exact: true
 const landing = (page: Page) => page.getByTestId("landing");
 const barRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/bars").length;
 const clickDisclosureOf = async (page: Page, code: string) => {
+  await page.getByRole("navigation", { name: "보기" }).getByRole("button", { name: "등락·공시", exact: true }).click();
   const disclosures = page.getByRole("region", { name: "주요 공시", exact: true });
   await disclosures.scrollIntoViewIfNeeded();
   await disclosures.locator(`.mk-disc-item[data-code="${code}"] button`).first().click();
@@ -271,7 +272,7 @@ test.describe("종목 보내기", () => {
     await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 알테오젠/);
     await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
     await page.goBack();
-    await expect(page).toHaveURL(/\/market$/);
+    await expect(page).toHaveURL(/\/market(\?[^#]*view=breadth[^#]*)?$/);
   });
 
   test("마지막으로 기억된 연동 색의 차트가 레이아웃에 없으면 활성 차트에 열린다", async ({ page }) => {

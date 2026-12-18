@@ -12,7 +12,7 @@ import { startServerModeMidnightRefresh } from "../session/serverModeLoad";
 import { useKiwoomLinkStore } from "./kiwoomLink";
 import { useRealtimeStore } from "./realtime";
 import { useServerClock } from "../api/serverClock";
-import { stubFetch } from "../test/domHarness";
+import { errorResponse, stubFetch } from "../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { DataAgeNote, STALE_NOTE } from "../features/data-age/DataAgeNote";
 import { MarketPage, resolveMarketFreshnessView } from "../features/market-page/MarketPage";
@@ -21,6 +21,10 @@ import { PageFrame } from "../features/pages/PageFrame";
 import { setPageSlot } from "../features/pages/pageSlot";
 import { TopbarClock } from "../features/topbar/TopbarClock";
 import { resolveServerClosedToday } from "./marketClosed";
+
+const OTHER_MARKET_CARDS = /^\/api\/(bars|market-overview\/(?!index$))/;
+const stubMarketFetch = (handler: Parameters<typeof stubFetch>[0]) =>
+  stubFetch((call) => (OTHER_MARKET_CARDS.test(call.pathname) ? errorResponse("unavailable", { code: "unavailable", status: 503 }) : handler(call)));
 
 const kstSec = (iso: string) => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 const renderWithQuery = (ui: ReactElement) => {
@@ -268,7 +272,7 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
     const fridayClose = kstSec("2026-11-06T19:59:47");
     vi.setSystemTime(Date.parse("2026-11-09T07:59:59+09:00"));
     useServerModeStore.setState({ kind: "public", marketClosedToday: false });
-    stubFetch(({ pathname, url }) => {
+    stubMarketFetch(({ pathname, url }) => {
       if (pathname === "/api/market-overview/index") {
         const market = (url.searchParams.get("market") ?? "kospi") as Market;
         return { body: makeIndexCard(market, "closed", fridayClose) };
@@ -312,7 +316,7 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
     installMarketPageShims();
     vi.setSystemTime(Date.parse("2026-11-09T20:05:00+09:00"));
     useServerModeStore.setState({ kind: "public", marketClosedToday: false });
-    stubFetch(({ pathname, url }) => {
+    stubMarketFetch(({ pathname, url }) => {
       if (pathname === "/api/market-overview/index") {
         const market = (url.searchParams.get("market") ?? "kospi") as Market;
         return { body: makeIndexCard(market, "closed", null) };
@@ -342,7 +346,7 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
     useServerModeStore.setState({ kind: "public", marketClosedToday: false });
 
     let fail = false;
-    stubFetch(({ pathname, url }) => {
+    stubMarketFetch(({ pathname, url }) => {
       if (pathname === "/api/market-overview/index") {
         if (fail) return { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } };
         const market = (url.searchParams.get("market") ?? "kospi") as Market;
@@ -458,7 +462,7 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
     const startMs = Date.parse("2026-11-09T10:00:00+09:00");
     vi.setSystemTime(startMs);
     useServerModeStore.setState({ kind: "public", marketClosedToday: false });
-    stubFetch(({ pathname, url }) => {
+    stubMarketFetch(({ pathname, url }) => {
       if (pathname === "/api/market-overview/index") {
         const market = (url.searchParams.get("market") ?? "kospi") as Market;
         if (market === "kosdaq") return new Promise<Response>(() => {});
@@ -503,7 +507,7 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
     useServerModeStore.setState({ kind: "public", marketClosedToday: null });
 
     let fail = false;
-    stubFetch(({ pathname, url }) => {
+    stubMarketFetch(({ pathname, url }) => {
       if (pathname === "/api/market-overview/index") {
         if (fail) return { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } };
         const market = (url.searchParams.get("market") ?? "kospi") as Market;
