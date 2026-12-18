@@ -1,6 +1,6 @@
 # 히트맵은 키움 테마를 두 번째 출처로 더하고, 구성종목은 하루 한 번 저장한다
 
-히트맵의 묶음은 사용자가 직접 고른 **테마**([ADR 0037](0037-heatmap-themes-are-a-setup-document-apart-from-watchlists.md))이고, 키움이 정한 테마도 두 번째 출처로 본다. 경로 계약은 [키움 테마 서버 경로](../kiwoom-themes-api.md)와 [히트맵 테마 API](../heatmap-themes-api.md)다.
+히트맵의 묶음은 사용자가 직접 고른 **테마**([ADR 0037](0037-heatmap-themes-are-a-setup-document-apart-from-watchlists.md))이고, 키움이 정한 테마도 두 번째 출처로 본다. 경로 계약은 키움 테마 서버 경로(`crates/server/src/kiwoom_themes/`)와 히트맵 테마 API(`crates/setup/src/lib.rs`)다.
 
 ## 정한 것
 

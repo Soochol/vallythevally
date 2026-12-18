@@ -1,6 +1,6 @@
 # 히트맵 테마는 관심종목과 따로, 셋업 문서 하나로 저장한다
 
-히트맵의 묶음은 관심종목과 따로, 사용자가 직접 골라 넣은 종목으로 정한다. 키움·한국투자의 테마 분류는 이 테마가 아니다(키움 테마는 [ADR 0042](0042-heatmap-adds-kiwoom-themes-as-a-second-source.md)의 별도 출처다). 경로 계약은 [히트맵 테마 API](../heatmap-themes-api.md)다.
+히트맵의 묶음은 관심종목과 따로, 사용자가 직접 골라 넣은 종목으로 정한다. 키움·한국투자의 테마 분류는 이 테마가 아니다(키움 테마는 [ADR 0042](0042-heatmap-adds-kiwoom-themes-as-a-second-source.md)의 별도 출처다). 경로 계약은 히트맵 테마 API(`crates/setup/src/lib.rs`)다.
 
 ## 정한 것
 

@@ -1,6 +1,6 @@
 # 유사 패턴은 명시적으로만 다시 찾고, 저장 패턴은 특징 열을 보관하는 셋업 문서다
 
-작업 영역 창 `similar`의 검색 경계와 내 패턴 라이브러리 저장 방식을 정한다. 셋업 문서와 동기화 규칙은 [ADR 0024](0024-setup-storage-and-sync.md), 전략 문서의 선례는 [ADR 0062](0062-strategy-is-python-subset-code-stored-as-a-setup-document.md), 경로 명세는 [`docs/pattern-api.md`](../pattern-api.md)를 따른다.
+작업 영역 창 `similar`의 검색 경계와 내 패턴 라이브러리 저장 방식을 정한다. 셋업 문서와 동기화 규칙은 [ADR 0024](0024-setup-storage-and-sync.md), 전략 문서의 선례는 [ADR 0062](0062-strategy-is-python-subset-code-stored-as-a-setup-document.md), 경로 명세는 `crates/server/src/pattern_run/`를 따른다.
 
 ## 정한 것
 
