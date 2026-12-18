@@ -144,7 +144,7 @@ test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page,
   if ((await detail.getByRole("button", { name: "색 더 보기", exact: true }).count()) > 0) await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
   await expect(colorWindow(page)).toBeVisible();
-  const indicatorTitle = await colorWindow(page).getByRole("heading").first().textContent();
+  const indicatorTitle = await colorWindow(page).locator(".pop-frame-title").textContent();
   await page.keyboard.press("Escape");
   await expect(colorWindow(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -159,7 +159,7 @@ test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page,
   await page.mouse.up();
   await page.getByRole("toolbar", { name: "드로잉 스타일" }).getByRole("button", { name: "선 색 선택", exact: true }).click();
   await expect(colorWindow(page)).toBeVisible();
-  const drawingTitle = await colorWindow(page).getByRole("heading").first().textContent();
+  const drawingTitle = await colorWindow(page).locator(".pop-frame-title").textContent();
   expect(indicatorTitle).toBe("선 색");
   expect(drawingTitle).toBe(indicatorTitle);
   const topbar = (await toolbar(page).boundingBox())!;

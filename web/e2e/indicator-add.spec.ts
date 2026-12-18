@@ -203,20 +203,11 @@ test("우측 패널의 자세히에서 패널 자리 UI는 보이지 않고 합�
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
-test("차트 설정·지표 패널과 팝오버는 popover와 같은 --overlay, 우측 상단 메뉴·단축키 창은 --raised, 시스템 설정 창은 --surface, 메뉴는 --overlay 면을 쓴다", async ({ page, scenario }) => {
+test("차트 설정·지표 패널·팝오버·메뉴·단축키·시스템 설정 창은 모두 --overlay 면을 쓴다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
-  const resolvedRaised = () => page.evaluate(() => {
-    const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--raised)";
-    document.body.append(probe);
-    const color = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return color;
-  });
   const bg = (locator: ReturnType<Page["locator"]>) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
 
-  const raised = await resolvedRaised();
   const resolvedVar = (name: string) => page.evaluate((variable) => {
     const probe = document.createElement("div");
     probe.style.backgroundColor = `var(${variable})`;
@@ -255,14 +246,14 @@ test("차트 설정·지표 패널과 팝오버는 popover와 같은 --overlay, 
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 
-  for (const [buttonName, menuName, surface] of [[/^레이아웃:/, "레이아웃", raised], ["창 더하기", "창 더하기", overlay]] as const) {
+  for (const [buttonName, menuName] of [[/^레이아웃:/, "레이아웃"], ["창 더하기", "창 더하기"]] as const) {
     const trigger = typeof buttonName === "string"
       ? toolbar(page).getByRole("button", { name: buttonName, exact: true })
       : toolbar(page).getByRole("button", { name: buttonName });
     await trigger.click();
     const menu = page.getByRole("menu", { name: menuName, exact: true });
     await expect(menu).toBeVisible();
-    expect(await bg(menu)).toBe(surface);
+    expect(await bg(menu)).toBe(overlay);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
   }
@@ -270,22 +261,14 @@ test("차트 설정·지표 패널과 팝오버는 popover와 같은 --overlay, 
   await page.keyboard.press("Shift+Slash");
   const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(hotkeys).toBeVisible();
-  expect(await bg(hotkeys)).toBe(raised);
+  expect(await bg(hotkeys)).toBe(overlay);
   await page.keyboard.press("Escape");
   await expect(hotkeys).toBeHidden();
 
   await openSystemSettings(page);
   const system = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(system).toBeVisible();
-  const surface = await page.evaluate(() => {
-    const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--surface)";
-    document.body.append(probe);
-    const color = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return color;
-  });
-  expect(await bg(system)).toBe(surface);
+  expect(await bg(system)).toBe(overlay);
 });
 
 const openRightPanel = async (page: Page) => {

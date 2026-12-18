@@ -504,11 +504,11 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   const keyField = dlg.locator(".ui-field-cell .ui-field").first();
   await expect(keyField).toBeVisible();
   expect((await metricsOf(keyField)).paddingRight).toBe(120);
-  expect((await metricsOf(dlg.getByRole("button", { name: "저장하고 연결" }))).fontSize).toBe(14);
+  expect((await metricsOf(dlg.getByRole("button", { name: "저장하고 연결" }))).fontSize).toBe(12);
   await keyField.fill(" sample-key ");
   await keyField.blur();
   await expect(dlg.locator(".ui-field-help").first()).toBeVisible();
-  expect((await metricsOf(dlg.locator(".ui-field-help").first())).fontSize).toBe(12);
+  expect((await metricsOf(dlg.locator(".ui-field-help").first())).fontSize).toBe(11);
   await page.keyboard.press("Escape");
   await expect(dlg).toHaveCount(0);
 

@@ -255,11 +255,13 @@ test("도구 막대: 높이 300px 창에서도 그룹 메뉴는 창 안에 있�
     const m = (await menu.boundingBox())!;
     expect(m.y, label).toBeGreaterThanOrEqual(0);
     expect(m.y + m.height, label).toBeLessThanOrEqual(300);
-    const room = await menu.evaluate((el) => el.scrollHeight - el.clientHeight);
+    const body = menu.locator(".pop-frame-body");
+    const room = await body.evaluate((el) => el.scrollHeight - el.clientHeight);
     if (group === "line") expect(room, "선 도구 메뉴는 넘쳐서 넘긴다").toBeGreaterThan(0);
-    await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+    const b = (await body.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await page.mouse.wheel(0, room + 50);
-    await expect.poll(() => menu.evaluate((el) => el.scrollTop)).toBe(room);
+    await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(room);
     const last = tools.at(-1)!;
     const item = menu.getByRole("menuitem").filter({ hasText: last.label });
     await expect(item).toBeInViewport({ ratio: 1 });
