@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 import { TOOLS } from "../chart/drawings/tools";
 import { PERIODS } from "./symbol";
 import {
-  actualKeys, addKey, DEFAULT_KEYS, findAction, HOTKEY_ACTIONS, hotkeyAction, keyCapsLabel, keyLabel, keyOf, matchDrawingHotkey, matchHotkey,
-  moveKey, parseKey, periodActionId, removeKey, resetAction, resetAllActions, searchTitle, toolActionId, type KeyLike, type HotkeyOverrides,
+  actualKeys, addKey, ariaShortcutsOf, DEFAULT_KEYS, findAction, HOTKEY_ACTIONS, hotkeyAction, keyCapsLabel, keyLabel, keyOf, matchDrawingHotkey, matchHotkey,
+  matchWatchRowHotkey, moveKey, parseHotkeys, parseKey, periodActionId, removeKey, resetAction, resetAllActions, searchTitle, toolActionId, type KeyLike, type HotkeyOverrides,
 } from "./hotkeys";
 
 const key = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({ code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
@@ -27,6 +27,43 @@ describe("동작 목록", () => {
 
   test("10분·분기·연은 기본 키가 없다", () => {
     for (const p of ["10m", "Q", "Y"] as const) expect(DEFAULT_KEYS[periodActionId(p)]).toEqual([]);
+  });
+});
+
+describe("관심종목 줄 키", () => {
+  test("기본 키는 Alt+↑↓, Alt+Home, Ctrl+Space, Delete, Shift+Enter이고 앱 전체 단축키로는 잡히지 않는다", () => {
+    const row = (e: KeyLike) => matchWatchRowHotkey(e, DEFAULT_KEYS);
+    expect(row(key("ArrowUp", { altKey: true }))).toBe("moveUp");
+    expect(row(key("ArrowDown", { altKey: true }))).toBe("moveDown");
+    expect(row(key("Home", { altKey: true }))).toBe("moveTop");
+    expect(row(key("Space", { ctrlKey: true }))).toBe("blankAbove");
+    expect(row(key("Delete"))).toBe("remove");
+    expect(row(key("Enter", { shiftKey: true }))).toBe("compare");
+    expect(row(key("ArrowUp"))).toBeNull();
+    expect(row(key("KeyD"))).toBeNull();
+    for (const e of [key("ArrowUp", { altKey: true }), key("Delete"), key("Space", { ctrlKey: true })]) expect(global(e)).toBeNull();
+    expect(drawing(key("Delete"))).toBeNull();
+  });
+
+  test("바꾼 키를 따르고 원래 키는 더 이상 동작하지 않는다", () => {
+    const keys = actualKeys({ watchBlankAbove: ["Alt+KeyB"], watchRemove: ["Backspace"] });
+    expect(matchWatchRowHotkey(key("KeyB", { altKey: true }), keys)).toBe("blankAbove");
+    expect(matchWatchRowHotkey(key("Space", { ctrlKey: true }), keys)).toBeNull();
+    expect(matchWatchRowHotkey(key("Backspace"), keys)).toBe("remove");
+    expect(matchWatchRowHotkey(key("Delete"), keys)).toBeNull();
+    expect(ariaShortcutsOf(keys, ["watchBlankAbove", "watchRemove", "watchMoveUp"])).toBe("Alt+B Backspace Alt+ArrowUp");
+  });
+
+  test("Delete·Backspace와 수식키를 붙인 Enter는 관심종목 동작에만 넣을 수 있다", () => {
+    expect(addKey({}, "watchCompare", "Backspace").kind).toBe("added");
+    expect(addKey({}, "watchCompare", "Ctrl+Enter").kind).toBe("added");
+    expect(addKey({}, "watchCompare", "Delete")).toMatchObject({ kind: "taken", by: { id: "watchRemove" } });
+    expect(addKey({}, "watchCompare", "Enter").kind).toBe("locked");
+    expect(addKey({}, "watchCompare", "ArrowUp").kind).toBe("locked");
+    expect(addKey({}, periodActionId("10m"), "Backspace").kind).toBe("locked");
+    expect(addKey({}, periodActionId("10m"), "Shift+Enter").kind).toBe("locked");
+    expect(parseHotkeys({ watchRemove: ["Backspace", "Delete"], "period:10m": ["Backspace"] })).toEqual({ hotkeys: { watchRemove: ["Backspace", "Delete"] }, clean: false });
+    expect(parseHotkeys({ watchRemove: ["Backspace"] })).toEqual({ hotkeys: { watchRemove: ["Backspace"] }, clean: true });
   });
 });
 
@@ -187,7 +224,8 @@ describe("키 더하기", () => {
       expect(addKey({}, periodActionId("10m"), k).kind, k).toBe("locked");
     }
     expect(addKey({}, periodActionId("10m"), "Ctrl+Shift+KeyW").kind).toBe("added");
-    expect(addKey({}, periodActionId("10m"), "Alt+ArrowUp").kind).toBe("added");
+    expect(addKey({}, periodActionId("10m"), "Ctrl+ArrowUp").kind).toBe("added");
+    expect(addKey({}, periodActionId("10m"), "Alt+ArrowUp")).toMatchObject({ kind: "taken", by: { id: "watchMoveUp" } });
     expect(addKey({}, periodActionId("10m"), "Alt+ArrowLeft")).toMatchObject({ kind: "taken", by: { id: "jumpPrevDay" } });
   });
 

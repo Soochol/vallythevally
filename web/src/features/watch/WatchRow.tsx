@@ -4,11 +4,13 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
 import { MAX_STAGGERED_ROWS } from "../../lib/motion";
+import { ariaShortcutsOf, matchWatchRowHotkey, shortcutOf } from "../../lib/hotkeys";
 import { type RowStep, type WatchExtraColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
+import { currentActionKeys, useActionKeys } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ArrowIcon, CloseIcon, PlusIcon } from "../../ui/icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
@@ -54,9 +56,12 @@ interface RowProps {
   dragging: boolean;
   onMoveRow(listId: string, row: WatchRowRef, step: RowStep): void;
   onRemoveRow(listId: string, row: WatchRowRef, name: string, wholeList?: boolean): void;
+  onInsertBlankAbove(listId: string, row: WatchRowRef): void;
   onOpenMenu(listId: string, row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null): void;
   drag: RowDrag;
 }
+
+const WATCH_ROW_ACTION_IDS = ["watchMoveUp", "watchMoveDown", "watchMoveTop", "watchBlankAbove", "watchCompare", "watchRemove"] as const;
 
 function useIsActiveRow(activeRow: ActiveRowStore, code: SymbolCode, key: string): boolean {
   const subscribe = useCallback((listener: () => void) => activeRow.subscribe(code, key, listener), [activeRow, code, key]);
@@ -96,7 +101,7 @@ export function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, 
   return true;
 }
 
-function WatchRowFrame({ list, code, groupId, index, columns, withChange, template, sender, activeRow, selection, menuOpen, dropBefore, dragging, onMoveRow, onRemoveRow, onOpenMenu, drag }: RowProps) {
+function WatchRowFrame({ list, code, groupId, index, columns, withChange, template, sender, activeRow, selection, menuOpen, dropBefore, dragging, onMoveRow, onRemoveRow, onInsertBlankAbove, onOpenMenu, drag }: RowProps) {
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = useIsActiveRow(activeRow, code, key);
@@ -108,6 +113,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
   const name = info?.name ?? code;
   const ids = quoteCellIds(useId());
   const unknownId = `${ids.name}-unknown`;
+  const keyShortcuts = `${ariaShortcutsOf(useActionKeys(), WATCH_ROW_ACTION_IDS)} Shift+F10`.trim();
 
   const open = () => {
     const layoutStore = useLayoutStore.getState();
@@ -159,7 +165,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
         data-main
         aria-current={active || undefined}
         aria-labelledby={unknown ? `${ids.name} ${unknownId}` : ids.labelledBy}
-        aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+Home Shift+Enter Delete Shift+F10"
+        aria-keyshortcuts={keyShortcuts}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onClick={open}
@@ -170,15 +176,16 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
             context(box.x, box.bottom, e.currentTarget);
             return;
           }
-          if (e.key === "Delete") { e.preventDefault(); if (!e.repeat) remove(); return; }
-          if (e.shiftKey && e.key === "Enter") { e.preventDefault(); compare(); return; }
-          if (e.altKey && e.key === "Home") { e.preventDefault(); onMoveRow(list.id, row, "top"); return; }
-          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-          if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-          if (e.altKey) {
-            e.preventDefault();
-            onMoveRow(list.id, row, e.key === "ArrowUp" ? -1 : 1);
-          }
+          const act = matchWatchRowHotkey(e, currentActionKeys());
+          if (act === null) return;
+          e.preventDefault();
+          if (act === "moveUp") onMoveRow(list.id, row, -1);
+          else if (act === "moveDown") onMoveRow(list.id, row, 1);
+          else if (act === "moveTop") onMoveRow(list.id, row, "top");
+          else if (act === "compare") compare();
+          else if (e.repeat) return;
+          else if (act === "remove") remove();
+          else onInsertBlankAbove(list.id, row);
         }}
         style={template}
         className={`grid gap-x-2 ${LIST_PAIR_ROW_HEIGHT} w-full items-center px-[var(--win-pad-x)] text-left outline-none`}
@@ -227,16 +234,18 @@ export function WatchRowMenu({ list, menu, root, focusTarget, onMoveRow, onRemov
   const onTop = list.groups[0]?.id === row.groupId && list.groups[0].symbols[0] === row.code;
   const remove = (wholeList = false) => onRemoveRow(list.id, row, name, wholeList);
   const common = symbolRowMenuItems({ name, code: row.code });
+  const keys = useActionKeys();
+  const removeKey = shortcutOf(keys, "watchRemove");
   const items: MenuItem[] = [
     common.heading,
     { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveRow(list, row, name) },
     { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
     { kind: "separator" },
-    { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: "Alt+Home", disabled: onTop, onSelect: () => onMoveRow(list.id, row, "top") },
+    { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: shortcutOf(keys, "watchMoveTop"), disabled: onTop, onSelect: () => onMoveRow(list.id, row, "top") },
     common.copyCode,
     { kind: "separator" },
-    ...(multiMembership ? [{ kind: "action", label: "여기서만 빼기", icon: <CloseIcon />, hint: "Del", onSelect: () => remove() } satisfies MenuItem] : []),
-    { kind: "action", label: "관심종목에서 빼기", icon: <CloseIcon />, hint: multiMembership ? "모든 자리" : "Del", danger: true, onSelect: () => remove(true) },
+    ...(multiMembership ? [{ kind: "action", label: "여기서만 빼기", icon: <CloseIcon />, hint: removeKey, onSelect: () => remove() } satisfies MenuItem] : []),
+    { kind: "action", label: "관심종목에서 빼기", icon: <CloseIcon />, hint: multiMembership ? "모든 자리" : removeKey, danger: true, onSelect: () => remove(true) },
   ];
   return (
     <Menu

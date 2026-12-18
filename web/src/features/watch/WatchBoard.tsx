@@ -16,7 +16,7 @@ import { ColHead } from "../ui/ColHead";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { columnTemplate, type WatchFit } from "./columns";
 import { EmptyCell } from "./EmptyCell";
-import { dropVacantMemo, eraseMemo, stepMemo } from "./memoActions";
+import { dropVacantMemo, eraseMemo, insertMemoAboveRow, stepMemo } from "./memoActions";
 import { MemoEditor } from "./MemoEditor";
 import { MemoRow } from "./MemoRow";
 import { useEdgeScroll } from "./useEdgeScroll";
@@ -239,6 +239,12 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
     useWatchlistStore.getState().editWithUndo(current.id, () => moved.list);
     setFocusRow(moved.row);
   }, []);
+  const insertBlankAbove = useCallback((listId: string, row: WatchRowRef) => {
+    const current = listById(latest.current.lists, listId);
+    if (current === undefined) return;
+    const groupId = insertMemoAboveRow(current, row);
+    if (groupId !== null) setFocusRow({ code: row.code, groupId });
+  }, []);
   const removeRow = useCallback((listId: string, row: WatchRowRef, name: string, wholeList = false) => {
     const { lists: currentLists, rowBoard: currentBoard } = latest.current;
     const current = listById(currentLists, listId);
@@ -304,6 +310,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
       dragging={drag.dragged !== null && drag.dragged.listId === list.id && drag.dragged.row.code === code && drag.dragged.row.groupId === groupId}
       onMoveRow={moveRow}
       onRemoveRow={removeRow}
+      onInsertBlankAbove={insertBlankAbove}
       onOpenMenu={openRowMenu}
       drag={drag.rowDrag}
     />

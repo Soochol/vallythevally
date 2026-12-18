@@ -1,10 +1,10 @@
 import { type ActionKeys, type HotkeyGroup, HOTKEY_ACTIONS, keyLabel } from "../../lib/hotkeys";
 
-export type SheetGroupId = "find" | "chart" | "layout" | "drawing";
+export type SheetGroupId = "find" | "chart" | "watch" | "layout" | "drawing";
 
-export const SHEET_GROUP_LABEL: Readonly<Record<SheetGroupId, string>> = { find: "찾기·이동", chart: "차트", layout: "창 배치", drawing: "드로잉" };
+export const SHEET_GROUP_LABEL: Readonly<Record<SheetGroupId, string>> = { find: "찾기·이동", chart: "차트", watch: "관심종목", layout: "창 배치", drawing: "드로잉" };
 
-const SHEET_GROUPS: readonly SheetGroupId[] = ["find", "chart", "layout", "drawing"];
+const SHEET_GROUPS: readonly SheetGroupId[] = ["find", "chart", "watch", "layout", "drawing"];
 
 export interface SheetRow {
   readonly id: string;
@@ -19,7 +19,7 @@ export interface SheetSection {
   readonly rows: readonly SheetRow[];
 }
 
-const GROUP_OF: Readonly<Record<HotkeyGroup, SheetGroupId>> = { general: "find", period: "chart", chart: "chart", drawing: "drawing", tool: "drawing" };
+const GROUP_OF: Readonly<Record<HotkeyGroup, SheetGroupId>> = { general: "find", period: "chart", chart: "chart", watch: "watch", drawing: "drawing", tool: "drawing" };
 const GROUP_OVERRIDES: Readonly<Record<string, SheetGroupId>> = {
   showWatchlist: "layout",
   jump: "find",
