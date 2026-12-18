@@ -673,7 +673,7 @@ fn bucket_hash_is_the_documented_fnv_1a() {
 
 #[test]
 fn the_format_document_lists_exactly_the_columns_in_the_code() {
-    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/collector-store-format.md");
+    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("collector-store-format.md");
     let document = fs::read_to_string(path).unwrap();
     let kind_name = |kind: ColumnKind| match kind {
         ColumnKind::Int => "정수",

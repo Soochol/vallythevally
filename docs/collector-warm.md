@@ -1,6 +1,6 @@
 # 봉인일 보관 뿌리와 R2
 
-오래된 봉인일의 원본(`store/<YYYYMMDD>/`)을 SSD에서 다른 디스크(HDD)의 보관 뿌리로 옮긴다. 봉인일은 바뀌지 않으므로 읽는 쪽은 어느 디스크에 있는지만 다르다. 목록(`manifest.json`) 형식은 [수집 저장소 형식](collector-store-format.md)에 있다.
+오래된 봉인일의 원본(`store/<YYYYMMDD>/`)을 SSD에서 다른 디스크(HDD)의 보관 뿌리로 옮긴다. 봉인일은 바뀌지 않으므로 읽는 쪽은 어느 디스크에 있는지만 다르다. 목록(`manifest.json`) 형식은 [수집 저장소 형식](../crates/collector/collector-store-format.md)에 있다.
 
 ## 폴더
 

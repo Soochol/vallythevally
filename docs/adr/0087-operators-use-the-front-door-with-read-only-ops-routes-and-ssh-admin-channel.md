@@ -46,7 +46,7 @@
 
 ### 경로 분류의 기계적 검증
 
-- 운영자 라우터의 모든 경로를 `docs/operator-parity.toml`에 `front-door`, `user-pc`, `admin-channel`, `retired` 넷 중 하나로 분류한다. 정문에 아직 없는 `front-door` 항목에는 `pending = "<PR ID>"`를 단다.
+- 운영자 라우터의 모든 경로를 `scripts/operator-parity.toml`에 `front-door`, `user-pc`, `admin-channel`, `retired` 넷 중 하나로 분류한다. 정문에 아직 없는 `front-door` 항목에는 `pending = "<PR ID>"`를 단다.
 - `scripts/operator_parity.py`가 `crates/server/src`(시험·`http_log.rs`·`public/` 제외)에서 `.route("...")`를 뽑아 대조표와 맞대고, 분류 없는 경로가 하나라도 있으면 종료 1로 막는다. `--strict`는 `pending`이 하나라도 남으면 종료 1을 낸다.
 
 ## 받아들인 위험

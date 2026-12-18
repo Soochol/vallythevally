@@ -10,7 +10,7 @@ use support::bars::Synthetic;
 #[test]
 #[ignore]
 fn ten_years_of_daily_bars_for_the_whole_market() {
-    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/strategy-python.md")).unwrap();
+    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/strategy-python.md")).unwrap();
     let start = spec.find("```python\n").unwrap() + "```python\n".len();
     let end = start + spec[start..].find("```").unwrap();
     let program = support::compiled(&spec[start..end]);

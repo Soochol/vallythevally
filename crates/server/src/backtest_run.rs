@@ -1610,7 +1610,7 @@ pub(crate) mod tests {
         let days = open_days(KstDate::new(2016, 1, 4).unwrap(), 2_500);
         let (_dir, store) = market(2_500, &days);
         let edition = Edition::load(&store).unwrap();
-        let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/strategy-python.md")).unwrap();
+        let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../script/strategy-python.md")).unwrap();
         let start = spec.find("```python\n").unwrap() + "```python\n".len();
         let end = start + spec[start..].find("```").unwrap();
         let strategy = Strategy::new(script::compile(&spec[start..end].replace("start=\"2016-01-01\", ", "")).unwrap()).unwrap();

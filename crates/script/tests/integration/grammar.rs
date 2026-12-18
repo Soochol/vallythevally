@@ -6,7 +6,7 @@ use script::program::{Action, Period, Sizing};
 use support::{compiled, with_buy};
 
 fn spec_example() -> String {
-    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/strategy-python.md")).expect("명세 파일");
+    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/strategy-python.md")).expect("명세 파일");
     let start = spec.find("```python\n").expect("명세 예시") + "```python\n".len();
     let end = start + spec[start..].find("```").expect("예시 끝");
     spec[start..end].to_string()
