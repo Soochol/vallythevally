@@ -1,3 +1,4 @@
+import type { MarketOverviewRrgQuadrant } from "../../api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
 import type { Point2D } from "./proFormat";
 import type { PlacedLabel } from "./RrgSeriesMark";
@@ -12,6 +13,13 @@ export const RRG_PAD_R = 26;
 export const RRG_PAD_T = 26;
 export const RRG_PAD_B = 46;
 
+export const QUADRANT_PILL_WIDTH: Record<MarketOverviewRrgQuadrant, number> = {
+  improving: 80,
+  leading: 48,
+  lagging: 48,
+  weakening: 84,
+};
+
 export interface LabelBox {
   x1: number;
   x2: number;
@@ -20,10 +28,10 @@ export interface LabelBox {
 }
 
 export const QUADRANT_BADGE_BOXES: readonly LabelBox[] = [
-  { x1: RRG_PAD_L + 6, x2: RRG_PAD_L + 118, y1: RRG_PAD_T + 6, y2: RRG_PAD_T + 36 },
-  { x1: RRG_SVG_W - RRG_PAD_R - 110, x2: RRG_SVG_W - RRG_PAD_R - 6, y1: RRG_PAD_T + 6, y2: RRG_PAD_T + 36 },
-  { x1: RRG_PAD_L + 6, x2: RRG_PAD_L + 110, y1: RRG_SVG_H - RRG_PAD_B - 36, y2: RRG_SVG_H - RRG_PAD_B - 6 },
-  { x1: RRG_SVG_W - RRG_PAD_R - 122, x2: RRG_SVG_W - RRG_PAD_R - 6, y1: RRG_SVG_H - RRG_PAD_B - 36, y2: RRG_SVG_H - RRG_PAD_B - 6 },
+  { x1: RRG_PAD_L + 6, x2: RRG_PAD_L + 14 + QUADRANT_PILL_WIDTH.improving, y1: RRG_PAD_T + 6, y2: RRG_PAD_T + 36 },
+  { x1: RRG_SVG_W - RRG_PAD_R - 14 - QUADRANT_PILL_WIDTH.leading, x2: RRG_SVG_W - RRG_PAD_R - 6, y1: RRG_PAD_T + 6, y2: RRG_PAD_T + 36 },
+  { x1: RRG_PAD_L + 6, x2: RRG_PAD_L + 14 + QUADRANT_PILL_WIDTH.lagging, y1: RRG_SVG_H - RRG_PAD_B - 36, y2: RRG_SVG_H - RRG_PAD_B - 6 },
+  { x1: RRG_SVG_W - RRG_PAD_R - 14 - QUADRANT_PILL_WIDTH.weakening, x2: RRG_SVG_W - RRG_PAD_R - 6, y1: RRG_SVG_H - RRG_PAD_B - 36, y2: RRG_SVG_H - RRG_PAD_B - 6 },
 ];
 
 export function pickTrailCodes(

@@ -13,7 +13,6 @@ import {
   groupDisclosuresByDay,
   projectRrgPoint,
   rrgArrowPolygon,
-  rrgQuadrantCaption,
   rrgQuadrantLabel,
   rrgTrailSegments,
 } from "./proFormat";
@@ -81,7 +80,9 @@ describe("proFormat", () => {
     expect(arrowCorners[0]).toBe("145.4,100.0");
 
     expect(rrgQuadrantLabel("leading")).toBe("주도");
-    expect(rrgQuadrantCaption("improving")).toBe("개선 (Improving)");
+    expect(rrgQuadrantLabel("improving")).toBe("강해지는 중");
+    expect(rrgQuadrantLabel("weakening")).toBe("힘 빠지는 중");
+    expect(rrgQuadrantLabel("lagging")).toBe("소외");
     expect(formatRrgIndex(101.456)).toBe("101.46");
   });
 

@@ -18,17 +18,14 @@ export interface Point2D {
   y: number;
 }
 
-export const RRG_QUADRANT_LABEL: Record<MarketOverviewRrgQuadrant, { ko: string; en: string }> = {
-  leading: { ko: "주도", en: "Leading" },
-  weakening: { ko: "약화", en: "Weakening" },
-  lagging: { ko: "소외", en: "Lagging" },
-  improving: { ko: "개선", en: "Improving" },
+export const RRG_QUADRANT_LABEL: Record<MarketOverviewRrgQuadrant, string> = {
+  leading: "주도",
+  weakening: "힘 빠지는 중",
+  lagging: "소외",
+  improving: "강해지는 중",
 };
 
-export const rrgQuadrantLabel = (quadrant: MarketOverviewRrgQuadrant): string => RRG_QUADRANT_LABEL[quadrant].ko;
-
-export const rrgQuadrantCaption = (quadrant: MarketOverviewRrgQuadrant): string =>
-  `${RRG_QUADRANT_LABEL[quadrant].ko} (${RRG_QUADRANT_LABEL[quadrant].en})`;
+export const rrgQuadrantLabel = (quadrant: MarketOverviewRrgQuadrant): string => RRG_QUADRANT_LABEL[quadrant];
 
 export const formatRrgIndex = (value: number): string => twoDecimals.format(value);
 
