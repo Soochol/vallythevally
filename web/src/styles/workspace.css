@@ -176,6 +176,10 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .head-tools { display:flex; flex:none; align-items:center; gap:inherit; }
 .ui-popover.head-tools-list { width:fit-content; min-width:180px; }
 .head-tools-row { display:flex; align-items:center; gap:var(--s1); }
+.chart-draw-toggle { flex:none; height:var(--ctl-s); padding:0 var(--s1); border-radius:var(--r-s); color:var(--text-2); font-size:var(--fs-s); font-weight:500; white-space:nowrap; }
+.chart-draw-toggle:hover { background:var(--hover); color:var(--text); }
+.chart-draw-toggle[aria-pressed=true] { background:var(--raised); color:var(--text); font-weight:600; }
+.chart-draw-toggle:focus-visible { outline:none; box-shadow:var(--ring-focus); }
 .chart-period-seg { --period-active-bg:var(--raised); height:var(--ctl-s); padding:0; gap:var(--s0); overflow:visible; border:0; background:transparent; flex:none; }
 .chart-period-seg .ui-seg-item { height:var(--ctl-s); min-width:var(--ctl-s); padding:0 var(--s1); border-block:0; border-radius:var(--r-s); gap:var(--s0); color:var(--text-2); font-size:var(--fs-s); font-weight:500; }
 .chart-period-seg .ui-seg-item:not([aria-pressed="true"]):not([aria-disabled="true"]):hover { background-color:var(--hover); color:var(--text); }

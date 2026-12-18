@@ -109,7 +109,6 @@ export function DrawingToolbar() {
   const mode = useUiStore((s) => s.prefs.placementMode);
   const shown = useLayoutStore((s) => chartShown(s.layout, mode));
   const hidden = useUiStore((s) => s.prefs.drawing.toolbarHidden);
-  const cellId = useSelectionStore((s) => s.activeCell);
   const [help, setHelp] = useState(false);
   const helpAnchor = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!shown) setHelp(false); }, [shown]);
@@ -122,10 +121,7 @@ export function DrawingToolbar() {
   }, [shown]);
   if (!shown) return null;
   const helpDialog = help && <DrawingHelp anchor={helpAnchor} close={() => setHelp(false)} />;
-  if (hidden) return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar drawing-toolbar-hidden phone:hidden">
-    <button ref={helpAnchor} type="button" className="draw-rail-handle" aria-label="드로잉 도구 막대 보이기" title="드로잉 도구 막대 보이기" onClick={() => { setToolbarHidden(false); surfaceFor(cellId)?.focus(); }}><span aria-hidden="true">»</span></button>
-    {helpDialog}
-  </nav>;
+  if (hidden) return helpDialog || null;
   return <DrawingRail help={help} setHelp={setHelp} helpAnchor={helpAnchor} helpDialog={helpDialog} />;
 }
 

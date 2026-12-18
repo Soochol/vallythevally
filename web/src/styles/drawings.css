@@ -1,14 +1,11 @@
 .drawing-toolbar { --rail-w:44px; --draw-btn-w:40px; --draw-btn-min:30px; --draw-btn:32px; --draw-icon:20px; --rail-gap:var(--s0); --rail-pad:var(--s1); --rail-break:var(--s2); container:drawing-rail / size; display:flex; flex-direction:column; align-items:center; flex:none; gap:0; width:var(--rail-w); margin:var(--island-gap) 0 var(--island-gap) var(--island-gap); padding:0; border-radius:0; color:var(--text-3); overflow:hidden; }
 @supports (width: round(down, 1px, 1px)) {
-  .drawing-toolbar:not(.drawing-toolbar-hidden) {
+  .drawing-toolbar {
     --rail-fixed:calc(2 * var(--rail-pad) + 2 * var(--rail-break) + (var(--rail-slots) + 2) * var(--rail-gap) + var(--s1));
     --draw-btn:clamp(var(--draw-btn-min), round(down, calc((100cqh - var(--rail-fixed)) / var(--rail-slots)), 1px), 40px);
     --draw-icon:clamp(20px, round(calc(var(--draw-btn) * 0.66), 2px), 22px);
   }
 }
-.drawing-toolbar-hidden { --rail-w:12px; justify-content:center; padding:0; border-right:0; background:transparent; }
-.draw-rail-handle { display:grid; place-items:center; width:100%; height:64px; border-radius:0; color:var(--text-3); cursor:pointer; background:var(--bg); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.draw-rail-handle:hover { color:var(--text); background:var(--hover); }
 .draw-rail-scroll { --fade-t:0px; --fade-b:0px; display:flex; flex:1 1 auto; flex-direction:column; align-items:center; gap:var(--rail-gap); width:100%; min-height:0; padding:var(--rail-pad) 0 var(--rail-gap); overflow-x:hidden; overflow-y:auto; scrollbar-width:none; -webkit-mask-image:linear-gradient(to bottom, transparent 0, var(--text) var(--fade-t), var(--text) calc(100% - var(--fade-b)), transparent 100%); mask-image:linear-gradient(to bottom, transparent 0, var(--text) var(--fade-t), var(--text) calc(100% - var(--fade-b)), transparent 100%); }
 .draw-rail-scroll::-webkit-scrollbar { display:none; }
 .draw-rail-scroll[data-more~="up"] { --fade-t:20px; }

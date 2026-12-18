@@ -16,7 +16,10 @@ export interface DrawingTemplate {
   fillOpacity?: number;
 }
 
+export const DRAWING_PREFS_VERSION = 2;
+
 export interface DrawingPrefs {
+  readonly version: typeof DRAWING_PREFS_VERSION;
   magnet: boolean;
   magnetStrength: MagnetStrength;
   snapToIndicators: boolean;
@@ -36,9 +39,10 @@ export interface DrawingPrefs {
 export const DEFAULT_PINNED_TOOLS: readonly DrawingTool[] = ["trendline", "hline", "rect", "fib"];
 
 export const DEFAULT_DRAWING_PREFS: DrawingPrefs = {
+  version: DRAWING_PREFS_VERSION,
   magnet: true, magnetStrength: "weak", snapToIndicators: false, keepDrawing: false,
-  lockAll: false, hideAll: false, lastStyle: {}, pinnedTools: [...DEFAULT_PINNED_TOOLS], newScope: "symbol", toolbarHidden: false,
-  favoritesBar: true, favoritesBarAt: null, favoritesBarVertical: false, styleTemplates: [],
+  lockAll: false, hideAll: false, lastStyle: {}, pinnedTools: [...DEFAULT_PINNED_TOOLS], newScope: "symbol", toolbarHidden: true,
+  favoritesBar: false, favoritesBarAt: null, favoritesBarVertical: false, styleTemplates: [],
 };
 
 function readPoint(raw: unknown): { x: number; y: number } | null {
@@ -67,11 +71,12 @@ function readTemplates(raw: unknown): DrawingTemplate[] {
 
 export function parseDrawingPrefs(raw: unknown): DrawingPrefs {
   const { dockAt: _retired, ...o } = readRecord(raw); const d = DEFAULT_DRAWING_PREFS;
-  return { ...o, magnet: readBool(o.magnet, d.magnet), magnetStrength: readOneOf(o.magnetStrength, ["weak", "strong"], d.magnetStrength),
+  const savedBeforeDefaultHidden = typeof o.version !== "number" || o.version < DRAWING_PREFS_VERSION;
+  return { ...o, version: DRAWING_PREFS_VERSION, magnet: readBool(o.magnet, d.magnet), magnetStrength: readOneOf(o.magnetStrength, ["weak", "strong"], d.magnetStrength),
     snapToIndicators: readBool(o.snapToIndicators, false), keepDrawing: readBool(o.keepDrawing, false),
     lockAll: readBool(o.lockAll, false), hideAll: readBool(o.hideAll, false), lastStyle: readRecord(o.lastStyle),
     pinnedTools: Array.isArray(o.pinnedTools) ? [...new Set(o.pinnedTools.filter((value): value is DrawingTool => typeof value === "string" && isDrawingTool(value) && toolOf(value) !== undefined))] : [...d.pinnedTools],
-    newScope: readOneOf(o.newScope, ["symbol", "layout", "cell"], "symbol"), toolbarHidden: readBool(o.toolbarHidden, false),
-    favoritesBar: readBool(o.favoritesBar, true), favoritesBarAt: readPoint(o.favoritesBarAt),
+    newScope: readOneOf(o.newScope, ["symbol", "layout", "cell"], "symbol"), toolbarHidden: savedBeforeDefaultHidden ? true : readBool(o.toolbarHidden, true),
+    favoritesBar: savedBeforeDefaultHidden ? false : readBool(o.favoritesBar, false), favoritesBarAt: readPoint(o.favoritesBarAt),
     favoritesBarVertical: readBool(o.favoritesBarVertical, false), styleTemplates: readTemplates(o.styleTemplates) };
 }
