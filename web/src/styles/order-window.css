@@ -181,7 +181,7 @@
   .od .mw-px { grid-template-columns:auto minmax(0, 1fr); padding:0 var(--size-2); }
   .od .mw-px small { display:none; }
   .od .mw-px-num { justify-self:center; padding-right:0; }
-  .od .mw-qty-value { padding:0; }
+  .od .mw-qty-value { padding:0; font-size:var(--mw-card-fs); }
   .od :is(.mw-lr, .od-colhead, .mw-info-layer, .mw-box-layer, .od-footer) { padding-inline:var(--win-pad-x); }
   .od-colhead-explorer { padding:0 var(--size-4); }
   .od-qty { gap:var(--size-2); padding:0 var(--size-4) 0 var(--win-pad-x); }
@@ -206,7 +206,6 @@
 @container od (width < 300px) {
   .od > * { --od-cell-w:var(--size-32); }
   .od :is(.mw-lr, .od-colhead, .mw-box-layer, .od-footer) { padding-inline:var(--size-2); }
-  .od .mw-qty-value { font-size:var(--mw-card-fs); }
   .od .mw-info-layer { display:none; }
   .od-ladder .mw-trade-price { display:none; }
   .od-ladder .mw-tscroll { grid-template-columns:minmax(0, 1fr); }
