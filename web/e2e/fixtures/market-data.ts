@@ -148,21 +148,6 @@ const derived = (scope: MarketOverviewScope): Wire<MarketOverviewDerivedCard> =>
   const counts = [18, 64, 210, 420, 480, 560, 310, 112, 26].map((value) => Math.max(1, Math.round(value * scale)));
   const total = counts.reduce((sum, count) => sum + count, 0);
   const labels = ["≤-10%", "-10~-5%", "-5~-2%", "-2~-0.5%", "-0.5~+0.5%", "+0.5~+2%", "+2~+5%", "+5~+10%", "≥+10%"];
-  const attributionMarket: Market = scope === "kosdaq" ? "kosdaq" : "kospi";
-  const topPositive =
-    attributionMarket === "kosdaq"
-      ? [
-          { code: "196170", name: "알테오젠", market: "kosdaq" as const, changeRate: 6.4, points: 4.82, capDeltaEok: 8_200 },
-          { code: "086520", name: "에코프로", market: "kosdaq" as const, changeRate: 3.3, points: 2.15, capDeltaEok: 3_600 },
-        ]
-      : [
-          { code: "005930", name: "삼성전자", market: "kospi" as const, changeRate: 2.4, points: 11.42, capDeltaEok: 82_000 },
-          { code: "000660", name: "SK하이닉스", market: "kospi" as const, changeRate: 4.1, points: 7.85, capDeltaEok: 56_000 },
-        ];
-  const topNegative =
-    attributionMarket === "kosdaq"
-      ? [{ code: "058470", name: "리노공업", market: "kosdaq" as const, changeRate: -4.4, points: -1.94, capDeltaEok: -2_900 }]
-      : [{ code: "051910", name: "LG화학", market: "kospi" as const, changeRate: -3.2, points: -3.12, capDeltaEok: -14_000 }];
 
   const krxEok = scope === "kosdaq" ? 48_000 : scope === "kospi" ? 71_000 : 119_000;
   const nxtEok = scope === "kosdaq" ? 12_000 : scope === "kospi" ? 14_000 : 26_000;
@@ -185,13 +170,6 @@ const derived = (scope: MarketOverviewScope): Wire<MarketOverviewDerivedCard> =>
       nxtTradeValueEok: nxtEok,
       krxRatioPct: krxPct,
       nxtRatioPct: nxtPct,
-    }),
-    attribution: part({
-      market: attributionMarket,
-      indexChangePoints: attributionMarket === "kosdaq" ? -2.56 : 22.34,
-      topPositive,
-      topNegative,
-      topTwoConcentrationPct: attributionMarket === "kosdaq" ? 58.2 : 64.5,
     }),
     maThrust: part({
       asOf: "2026-11-09",

@@ -449,8 +449,6 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<TradingSession>(),
         generated::<ViewSpan>(),
         generated::<Won>(),
-        generated::<MarketOverviewAttribution>(),
-        generated::<MarketOverviewAttributionRow>(),
         generated::<MarketOverviewBasis>(),
         generated::<MarketOverviewBreadth>(),
         generated::<MarketOverviewBrokerBook>(),

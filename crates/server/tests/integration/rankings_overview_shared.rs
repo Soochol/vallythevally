@@ -827,13 +827,13 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
         (
             status,
             derived_stale["phase"].as_str(),
-            derived_stale["attribution"]["status"].as_str(),
             derived_stale["histogram"]["status"].as_str(),
             derived_stale["venueShare"]["value"]["snapshotDay"].as_str(),
         ),
-        (200, Some("regular"), Some("failed"), Some("failed"), Some("2026-11-06")),
+        (200, Some("regular"), Some("failed"), Some("2026-11-06")),
         "주말 open override에서 전거래일 보드를 오늘 정규장 라이브로 서빙하면 안 된다: {derived_stale}"
     );
+    assert!(derived_stale.get("attribution").is_none(), "{derived_stale}");
     let (status, themes_stale) = h.get(&h.public, "/api/market-overview/themes").await;
     assert_eq!((status, themes_stale["error"]["code"].as_str()), (404, Some("not_prepared")), "{themes_stale}");
     let (status, vi_stale) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;

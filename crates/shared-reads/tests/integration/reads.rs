@@ -894,7 +894,8 @@ async fn derived_card_reads_the_venue_snapshots_and_keeps_the_last_share_in_memo
     h.refresh().await;
     let (status, before) = h.get("/api/market-overview/derived?scope=all").await;
     assert_eq!(status, 200, "{before}");
-    assert!(part_not_prepared(&before["histogram"]) && part_not_prepared(&before["venueShare"]) && part_not_prepared(&before["attribution"]), "{before}");
+    assert!(part_not_prepared(&before["histogram"]) && part_not_prepared(&before["venueShare"]), "{before}");
+    assert!(before.get("attribution").is_none(), "{before}");
     write_symbols(h.shared());
     write_snapshot(h.shared(), vec![snapshot_row("005930", 71_000, 70_000), snapshot_row("000660", 99_000, 100_000)]);
     write_venue_snapshot(h.shared(), DataKind::SnapshotKrx, vec![venue_row("005930", 30_000), venue_row("000660", 50_000)]);
@@ -2385,7 +2386,6 @@ async fn shared_reads_regular_derived_filters_0859_premarket_boards_until_regula
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["phase"], "regular");
     assert_eq!(body["venueShare"]["status"], "failed", "{body}");
-    assert_eq!(body["attribution"]["status"], "failed", "{body}");
     assert_eq!(body["histogram"]["status"], "failed", "{body}");
 }
 

@@ -376,35 +376,6 @@ pub struct MarketOverviewVenueShare {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct MarketOverviewAttributionRow {
-    pub code: SymbolCode,
-    pub name: String,
-    pub market: Market,
-    pub change_rate: f64,
-    pub points: f64,
-    pub cap_delta_eok: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewAttribution {
-    pub market: Market,
-    pub index_change_points: f64,
-    pub top_positive: Vec<MarketOverviewAttributionRow>,
-    pub top_negative: Vec<MarketOverviewAttributionRow>,
-    pub top_two_concentration_pct: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub snapshot_day: Option<KstDate>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub basis: Option<MarketOverviewBasis>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct MarketOverviewMaHistoryPoint {
     pub date: KstDate,
     pub above_20_pct: f64,
@@ -435,7 +406,6 @@ pub struct MarketOverviewDerivedCard {
     #[ts(optional)]
     pub histogram_basis: Option<MarketOverviewBasis>,
     pub venue_share: MarketOverviewPart<MarketOverviewVenueShare>,
-    pub attribution: MarketOverviewPart<MarketOverviewAttribution>,
     pub ma_thrust: MarketOverviewPart<MarketOverviewMaThrust>,
 }
 
