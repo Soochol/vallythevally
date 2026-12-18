@@ -3,7 +3,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{AccountBalance, AccountFunds, AccountUpdate, BrokerAccountNo, BrokerAccountRef, FillDay, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
+use contract::gateway::{AccountBalance, AccountFunds, AccountUpdate, BrokerAccountNo, BrokerAccountRef, FillDay, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderChange, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
@@ -1026,6 +1026,65 @@ fn a_kiwoom_history_query_takes_one_past_day_only() {
     let mut rig = history_rig();
     for (request, from, to) in [(1, "20261112", "20261113"), (2, "20261119", "20261119"), (3, "2026-11-13", "2026-11-13")] {
         let refusal = rig.command(fills_on(request, from, to));
+        assert!(calls(&refusal).is_empty());
+        assert_eq!(query_result(&refusal, request), vec![refused(GatewayErrorCode::Unsupported)]);
+    }
+}
+
+fn order_events_on(request: u64, day: &str) -> Command {
+    Command::QueryAccount { request, target: target(), query: AccountQuery::OrderEvents { day: day.to_owned() } }
+}
+
+const ORDER_ROWS: &str = r#"{"acnt_ord_cntr_prps_dtl":[{"ord_no":"0000101","stk_cd":"A005930","io_tp_nm":"현금매수","ord_qty":"3","ord_uv":"70000","acpt_tp":"접수","ord_tm":"09:04:00","ori_ord":"0000000","cntr_qty":"3","cntr_uv":"70000","cnfm_tm":""}],"return_code":0,"return_msg":"정상"}"#;
+const DATED_FILLS: &str = r#"{"acnt_ord_cntr_prst_array":[{"ord_no":"0000101","cntr_qty":"3","cntr_uv":"70000","cntr_tm":"09:05:00"}],"return_code":0,"return_msg":"정상"}"#;
+const ORDERED_AT_MS: i64 = 1_794_528_240_000;
+const FILLED_AT_MS: i64 = 1_794_528_300_000;
+
+fn order_changes(outputs: &[Output], request: u64) -> Vec<(i64, OrderChange)> {
+    match &query_result(outputs, request)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::OrderEvents { day, items } }] => {
+            assert_eq!(day, "20261113");
+            items.iter().map(|event| (event.at_ms, event.change)).collect()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_order_events_query_reads_the_order_rows_then_the_dated_fills_of_that_day() {
+    let mut rig = history_rig();
+    let asked = rig.command(order_events_on(1, "20261113"));
+    let rows = calls(&asked)[0];
+    assert_eq!(rows.api_id, "kt00007");
+    assert!(rows.body.expose().contains(r#""ord_dt":"20261113""#) && rows.body.expose().contains(r#""qry_tp":"1""#), "{}", rows.body.expose());
+    let next = rig.reply(rows.id, answer(ORDER_ROWS));
+    assert!(query_result(&next, 1).is_empty());
+    let fills = calls(&next)[0];
+    assert_eq!((fills.api_id.as_str(), fills.path.as_str()), ("kt00009", "/api/dostk/acnt"));
+    assert!(fills.body.expose().contains(r#""ord_dt":"20261113""#), "{}", fills.body.expose());
+    let done = rig.reply(fills.id, answer(DATED_FILLS));
+    assert_eq!(order_changes(&done, 1), vec![(ORDERED_AT_MS, OrderChange::Placed { price: 70_000, quantity: 3 }), (FILLED_AT_MS, OrderChange::Filled { price: 70_000, quantity: 3 })]);
+}
+
+#[test]
+fn refused_dated_fills_leave_the_fill_at_the_order_row_time_and_a_lost_answer_fails_the_query() {
+    let mut rig = history_rig();
+    let asked = rig.command(order_events_on(1, "20261113"));
+    let next = rig.reply(calls(&asked)[0].id, answer(ORDER_ROWS));
+    let done = rig.reply(calls(&next)[0].id, answer(&business(501724)));
+    assert_eq!(order_changes(&done, 1), vec![(ORDERED_AT_MS, OrderChange::Placed { price: 70_000, quantity: 3 }), (ORDERED_AT_MS, OrderChange::Filled { price: 70_000, quantity: 3 })]);
+    rig.now += 2_000;
+    let again = rig.command(order_events_on(2, "20261113"));
+    let next = rig.reply(calls(&again)[0].id, answer(ORDER_ROWS));
+    let lost = rig.reply(calls(&next)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
+    assert_eq!(query_result(&lost, 2), vec![refused(GatewayErrorCode::BrokerUnavailable)]);
+}
+
+#[test]
+fn an_order_events_query_takes_one_compact_day_up_to_today() {
+    let mut rig = history_rig();
+    for (request, day) in [(1, "20261119"), (2, "2026-11-13")] {
+        let refusal = rig.command(order_events_on(request, day));
         assert!(calls(&refusal).is_empty());
         assert_eq!(query_result(&refusal, request), vec![refused(GatewayErrorCode::Unsupported)]);
     }

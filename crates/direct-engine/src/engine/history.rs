@@ -4,6 +4,7 @@ use domain::{KstDate, KstTime};
 use kis_core::account::{KisFillsPage, kis_fill_days};
 use kiwoom_core::account::{KiwoomFillsPage, kiwoom_fills};
 use kiwoom_core::error::{Category, Failure};
+use kiwoom_core::order_events::{KiwoomDayFillsPage, KiwoomOrderRowsPage, kiwoom_order_events};
 
 use super::reads::pages;
 
@@ -62,6 +63,12 @@ pub(super) fn kiwoom_history(bodies: &[String], day: KstDate) -> Option<GatewayR
     let items = kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, kst_noon_ms(day)).ok()?;
     let days = if items.is_empty() { Vec::new() } else { vec![FillDay { day: day.yyyymmdd(), items }] };
     Some(fills_reply(days, None))
+}
+
+pub(super) fn kiwoom_order_events_reply(rows: &[String], fills: &[String], day: KstDate) -> Option<GatewayReply> {
+    let dated = pages::<KiwoomDayFillsPage>(fills).unwrap_or_default();
+    let items = kiwoom_order_events(&pages::<KiwoomOrderRowsPage>(rows)?, &dated, kst_noon_ms(day)).ok()?;
+    Some(GatewayReply::OrderEvents { day: day.yyyymmdd(), items })
 }
 
 pub(super) fn kis_history(bodies: &[String], requested: DaySpan, now_ms: i64) -> Option<GatewayReply> {

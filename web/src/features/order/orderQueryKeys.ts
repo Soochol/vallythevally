@@ -10,6 +10,7 @@ export const accountQueryKey = (account: string | null) => [...ORDER_QUERY_KEY, 
 export const openOrdersQueryKey = (account: string | null) => [...accountQueryKey(account), "open"] as const;
 export const commandsQueryKey = (account: string | null) => [...accountQueryKey(account), "commands"] as const;
 export const executionsQueryKey = (account: string | null) => [...accountQueryKey(account), "executions"] as const;
+export const orderEventsQueryKey = (account: string | null, day: string) => [...accountQueryKey(account), "order-events", day] as const;
 export const balanceQueryKey = (account: string | null) => [...accountQueryKey(account), "balance"] as const;
 export const fundsQueryKey = (account: string | null) => [...accountQueryKey(account), "funds"] as const;
 export const orderableAccountQueryKey = (account: string | null) => [...ORDERABLE_QUERY_KEY, accountScopeOf(account)] as const;

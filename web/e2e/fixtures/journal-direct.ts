@@ -19,15 +19,17 @@ const fillRow = (fill: Fill, index: number) => ({
   dmst_stex_tp: fill.venue.toUpperCase(),
 });
 
+const ORDER_ROWS_QUERY = "1";
+
 export function kiwoomFillsOf(days: readonly FillDay[]): (request: ApiRequest) => ApiAnswer | undefined {
   return (request) => {
-    if (request.apiId !== "kt00007") return undefined;
+    if (request.apiId !== "kt00007" || request.body.qry_tp === ORDER_ROWS_QUERY) return undefined;
     const items = days.find((entry) => entry.day === request.body.ord_dt)?.items ?? [];
     return { body: JSON.stringify({ acnt_ord_cntr_prps_dtl: items.map(fillRow), return_code: 0, return_msg: "정상" }) };
   };
 }
 
-export const fillDaysAsked = (kiwoom: SyntheticKiwoom): string[] => kiwoom.apiRequests.filter((request) => request.apiId === "kt00007").map((request) => request.body.ord_dt ?? "");
+export const fillDaysAsked = (kiwoom: SyntheticKiwoom): string[] => kiwoom.apiRequests.filter((request) => request.apiId === "kt00007" && request.body.qry_tp !== ORDER_ROWS_QUERY).map((request) => request.body.ord_dt ?? "");
 
 export async function openDirectJournal(page: Page, kiwoom: SyntheticKiwoom): Promise<void> {
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };

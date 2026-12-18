@@ -17,6 +17,7 @@ import type { GatewayReply } from "../api/generated/contract/GatewayReply";
 import type { Holding } from "../api/generated/contract/Holding";
 import type { OpenOrder } from "../api/generated/contract/OpenOrder";
 import type { OrderCommand as GatewayCommand } from "../api/generated/contract/OrderCommand";
+import type { OrderEvent } from "../api/generated/contract/OrderEvent";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { OrderVenue } from "../api/generated/contract/OrderVenue";
 import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
@@ -297,7 +298,7 @@ export async function batchCommandId(batchId: string, orderNo: string): Promise<
   return `batch-${base64url(digest)}`;
 }
 
-const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "credit_buying_power", "funds", "fills", "fills_range"]);
+const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "credit_buying_power", "funds", "fills", "fills_range", "order_events"]);
 
 const queryNoteKey = (call: GatewayCall): string | null =>
   "target" in call ? `${accountRefOf(call.target)}|${call.type}` : null;
@@ -496,6 +497,13 @@ export class DirectOrders {
     const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
     if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
     return { fills: reply.days, past: reply.unserved === undefined ? { kind: "full" } : { kind: reply.unserved.type, day: isoOfCompactDay(reply.unserved.day) } };
+  }
+
+  async orderEvents(account: string | null, day: string): Promise<readonly OrderEvent[]> {
+    const target = await this.target(account);
+    const reply = await this.askOrNetwork({ type: "order_events", target, day: day.replaceAll("-", "") });
+    if (reply.type !== "order_events") throw new ApiRequestError("internal", "주문 서버 답이 주문 내역이 아니다");
+    return reply.items;
   }
 
   async executions(account: string | null): Promise<TradingExecutions> {

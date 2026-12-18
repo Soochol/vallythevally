@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
+import type { OrderChange } from "../../api/generated/contract/OrderChange";
+import type { OrderEvent } from "../../api/generated/contract/OrderEvent";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { barInterval } from "../../chart/crosshairSync";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
@@ -15,10 +17,12 @@ import { exitOrderLock } from "../book-replay/useBookReplay";
 import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { ACCOUNT, BASE, defaultOrdersStatus, setupOrderEnv } from "../order/orderTestHarness";
+import { REPLAY_ORDER_TITLE } from "../order/statusText";
 import type { FillAccount, HeldNow, ReplayMoment } from "./useReplayFills";
 
 const replay = vi.hoisted(() => ({
   fills: [] as readonly ReplayFill[],
+  events: null as readonly OrderEvent[] | null,
   holding: null as ReplayHolding | null,
   holdingCalls: [] as { moment: ReplayMoment | null; account: FillAccount | null; heldNow: HeldNow }[],
   dayCalls: [] as { date: string | null; account: FillAccount | null }[],
@@ -38,6 +42,7 @@ vi.mock("../order/useOrderAccount", async (importOriginal) => {
 });
 
 vi.mock("./useReplayFills", () => ({
+  useReplayDayOrderEvents: (_code: SymbolCode, date: string | null, account: FillAccount | null): readonly OrderEvent[] | null => (date === null || account === null ? null : replay.events),
   useReplayDayFills: (_code: SymbolCode, date: string | null, account: FillAccount | null): { fills: readonly ReplayFill[]; clock: FillClock } => {
     replay.dayCalls.push({ date, account });
     return { fills: date === null || account === null ? [] : replay.fills, clock: account === null ? "fill" : fillClockOf(account.broker) };
@@ -54,6 +59,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   replay.fills = [];
+  replay.events = null;
   replay.holding = null;
   replay.holdingCalls.length = 0;
   replay.dayCalls.length = 0;
@@ -156,6 +162,40 @@ test("복기 시각이 체결 시각에 이르면 두 창의 체결 가격 줄�
   await pointAt("09:00:00", "1m");
   await waitFor(() => expect(marksIn(orderWindow())).toEqual([]));
   expect(marksIn(bookWindow())).toEqual([]);
+  view.client.clear();
+});
+
+const orderEvent = (orderNo: string, side: OrderEvent["side"], clock: string, change: OrderChange): OrderEvent => ({ orderNo, symbol: CODE, side, atMs: unixKst(clock) * 1000, change });
+
+const chipsIn = (root: HTMLElement) => within(root).queryAllByTestId("order-chip").map((chip) => ({ side: chip.getAttribute("data-side"), price: Number(chip.getAttribute("data-price")), text: chip.textContent }));
+
+test("복기 시각에 걸려 있던 내 주문은 호가주문창 가격 줄에 칩으로 보이고 체결·취소 시각이 지나면 사라진다", async () => {
+  setup();
+  replay.events = [
+    orderEvent("0000101", "buy", "09:00:30", { type: "placed", price: BASE, quantity: 5 }),
+    orderEvent("0000201", "sell", "09:00:40", { type: "placed", price: BASE + 100, quantity: 3 }),
+    orderEvent("0000101", "buy", "09:02:00", { type: "filled", price: BASE, quantity: 5 }),
+    orderEvent("0000201", "sell", "09:03:00", { type: "withdrawn", quantity: 3 }),
+  ];
+  replay.fills = [{ side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:02:00") }];
+  const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
+  await waitFor(() => expect(within(orderWindow()).getByTestId("order-ladder")).not.toBeNull());
+
+  await pointAt("09:00:00", "1m");
+  await waitFor(() => expect(sorted(chipsIn(orderWindow()))).toEqual([{ side: "buy", price: BASE, text: "5" }, { side: "sell", price: BASE + 100, text: "3" }]));
+  expect(marksIn(orderWindow())).toEqual([]);
+  expect(chipsIn(bookWindow())).toEqual([]);
+  const [chip] = within(orderWindow()).getAllByTestId("order-chip");
+  expect(chip!.getAttribute("title")).toBe(REPLAY_ORDER_TITLE);
+  fireEvent.contextMenu(chip!);
+  expect(screen.queryByText("이 가격 모두 취소")).toBeNull();
+
+  await pointAt("09:00:00");
+  await waitFor(() => expect(chipsIn(orderWindow())).toEqual([]));
+  expect(marksIn(orderWindow()).map(({ side, price, quantity }) => [side, price, quantity])).toEqual([["buy", BASE, 5]]);
+
+  await pointAt("09:00:00", "1m");
+  await waitFor(() => expect(chipsIn(orderWindow())).toHaveLength(2));
   view.client.clear();
 });
 

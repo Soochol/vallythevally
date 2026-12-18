@@ -205,6 +205,8 @@ export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
       return { type: value.type };
     case "fills_range":
       return isCompactDay(value.from) && isCompactDay(value.to) ? { type: "fills_range", from: value.from, to: value.to } : null;
+    case "order_events":
+      return isCompactDay(value.day) ? { type: "order_events", day: value.day } : null;
     case "buying_power":
     case "credit_buying_power":
       return typeof value.symbol === "string" && ORDER_SYMBOL.test(value.symbol) && isUnsigned(value.price, U32_MAX) ? { type: value.type, symbol: value.symbol, price: value.price } : null;

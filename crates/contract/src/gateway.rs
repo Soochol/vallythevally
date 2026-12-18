@@ -285,6 +285,7 @@ pub enum GatewayCall {
     Funds { target: BrokerAccountRef },
     Fills { target: BrokerAccountRef },
     FillsRange { target: BrokerAccountRef, from: String, to: String },
+    OrderEvents { target: BrokerAccountRef, day: String },
     Bars { symbol: SymbolCode, venue: BarVenue, period: String, cursor: Option<String> },
     ResolveOrder { resolution: SignedOrderResolution },
     Detach,
@@ -485,6 +486,38 @@ pub struct OpenOrder {
     pub credit: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderChange {
+    Placed {
+        price: u32,
+        #[ts(type = "number")]
+        quantity: u64,
+    },
+    Filled {
+        price: u32,
+        #[ts(type = "number")]
+        quantity: u64,
+    },
+    Withdrawn {
+        #[ts(type = "number")]
+        quantity: u64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderEvent {
+    pub order_no: OrderNo,
+    pub symbol: SymbolCode,
+    pub side: OrderSide,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    pub change: OrderChange,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
@@ -514,6 +547,7 @@ pub enum GatewayReply {
         #[ts(optional)]
         unserved: Option<UnservedPast>,
     },
+    OrderEvents { day: String, items: Vec<OrderEvent> },
     Bars { bars: Vec<GatewayBar>, current: Option<GatewayBar>, next: Option<String>, unknown_symbol: bool },
     Done,
 }

@@ -77,6 +77,7 @@ pub enum AccountQuery {
     OpenOrders,
     Fills,
     FillsRange { from: String, to: String },
+    OrderEvents { day: String },
     BuyingPower { symbol: SymbolCode, price: u32 },
     CreditBuyingPower { symbol: SymbolCode, price: u32 },
     Funds,

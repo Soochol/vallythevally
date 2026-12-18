@@ -258,6 +258,13 @@ describe("엔진 호출기", () => {
     expect(channel.requests.map((request) => request.message.query)).toEqual([{ type: "fills_range", from: "20261123", to: "20261201" }]);
   });
 
+  test("주문 내역은 하루를 엔진 조회 하나로 바꿔 답을 그대로 돌려준다", async () => {
+    const { caller, channel, answers } = engineRig();
+    answers.order_events = ok({ type: "order_events", day: "20261130", items: [{ orderNo: "0000101", symbol: "328130", side: "buy", atMs: 1, change: { type: "placed", price: 50_000, quantity: 10 } }] });
+    expect(await caller.call({ type: "order_events", target: KIWOOM, day: "20261130" })).toEqual(answers.order_events);
+    expect(channel.requests.map((request) => request.message.query)).toEqual([{ type: "order_events", day: "20261130" }]);
+  });
+
   test("계좌 목록은 열쇠가 아는 계좌와 기능 집합이고, 구독 호출은 보낼 것이 없으며, 엔진에 없는 호출은 지원하지 않는다", async () => {
     const { caller, channel } = engineRig([{ target: KIWOOM, label: "주계좌" }]);
     expect(await caller.call({ type: "accounts" })).toEqual(ok({ type: "accounts", items: [{ target: KIWOOM, label: "주계좌", capabilities: BROKERS.kiwoom.trading }], orderSwitch: true }));
