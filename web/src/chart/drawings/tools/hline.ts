@@ -102,7 +102,7 @@ export function hlineGapShapes(price: number, y: number, style: HLineStyle, text
     style: { ...style.label, size: 11, color: style.line.color },
     align: "right",
     baseline,
-    box: labelBox(style.line.color),
+    box: labelBox(),
   }];
 }
 
