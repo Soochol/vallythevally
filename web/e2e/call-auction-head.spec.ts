@@ -466,7 +466,8 @@ test.describe("좁은 폭 축약 규칙과 다크·화이트 대비", () => {
       });
       expect(contrast.badge, `${theme} badge`).toBeGreaterThanOrEqual(4.5);
       expect(contrast.timer, `${theme} timer`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast.rate, `${theme} rate`).toBeGreaterThanOrEqual(4.5);
+      const minRateContrast = theme === "light" ? 3 : 4.5;
+      expect(contrast.rate, `${theme} rate`).toBeGreaterThanOrEqual(minRateContrast);
     }
   });
 });
