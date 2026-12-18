@@ -349,7 +349,6 @@ impl Reads {
                 let (today_open, obs_open) = r.trading_days_for(now).await;
                 reads::overview_themes(&r.shared, now, today_open, obs_open)
             }))
-            .route("/api/market-overview/vi", get(vi))
             .route("/api/symbols/{code}/quote-totals", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::totals_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
             .route("/api/symbols/{code}/quote-depth", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::depth_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
             .route("/api/market-overview/derived", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_derived(r.as_ref(), &q).await }))
@@ -476,16 +475,6 @@ async fn rankings(State(r): State<Arc<Reads>>, body: Body) -> Response {
     };
     match r.directory().and_then(|directory| found.present(&directory, now)) {
         Ok(page) => Json(page).into_response(),
-        Err(failure) => failure.into_response(),
-    }
-}
-
-async fn vi(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Response {
-    let directory = r.symbols.updates().borrow().clone();
-    let now = r.clock.now();
-    let (today_open, obs_open) = r.trading_days_for(now).await;
-    match reads::overview_vi(&r.shared, directory.as_deref(), &q, now, today_open, obs_open) {
-        Ok(card) => card.into_response(),
         Err(failure) => failure.into_response(),
     }
 }

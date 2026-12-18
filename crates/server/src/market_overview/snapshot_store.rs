@@ -16,8 +16,6 @@ pub const SNAPSHOT_SAVE_INTERVAL_SECS: i64 = 5 * 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SnapshotMetric {
     VenueShare,
-    Attribution,
-    SessionDna,
     BrokerBook,
     IntradayFlow,
 }
@@ -26,8 +24,6 @@ impl SnapshotMetric {
     pub const fn as_str(self) -> &'static str {
         match self {
             SnapshotMetric::VenueShare => "venue_share",
-            SnapshotMetric::Attribution => "attribution",
-            SnapshotMetric::SessionDna => "session_dna",
             SnapshotMetric::BrokerBook => "broker_book",
             SnapshotMetric::IntradayFlow => "intraday_flow",
         }
@@ -368,7 +364,7 @@ mod tests {
         assert!(persist_snapshot(&store, &SnapshotThrottle::default(), params(d1, at(d2, 10, 1, 0)), &v1).await);
         let kept = load_snapshot::<MarketOverviewVenueShare>(&store, SnapshotMetric::VenueShare, SnapshotScope::All).await.unwrap();
         assert_eq!((kept.trading_day, kept.saved_at, kept.value), (d2, at(d2, 10, 0, 0).unix(), v2));
-        assert!(load_snapshot::<MarketOverviewVenueShare>(&store, SnapshotMetric::Attribution, SnapshotScope::All).await.is_none());
+        assert!(load_snapshot::<MarketOverviewVenueShare>(&store, SnapshotMetric::BrokerBook, SnapshotScope::All).await.is_none());
     }
 
     #[tokio::test]

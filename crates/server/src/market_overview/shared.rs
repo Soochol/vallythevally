@@ -54,13 +54,6 @@ pub(super) fn samples(shared: &SharedData, now: KstTime, market: Market) -> Vec<
     samples
 }
 
-pub(super) fn latest_samples(shared: &SharedData, market: Market) -> Vec<Sample> {
-    let Some(latest) = shared.market_samples.current() else { return Vec::new() };
-    let mut samples: Vec<_> = latest.samples.iter().filter(|sample| sample.market == market).cloned().collect();
-    samples.sort_by_key(|sample| sample.at);
-    samples
-}
-
 pub(super) fn broker<H: OverviewHost + ?Sized>(host: &H) -> Broker {
     host.overview_shared().market_overview.current().and_then(|board| broker_of_part(&board.header)).map_or_else(|| host.overview_broker(), to_api_broker)
 }

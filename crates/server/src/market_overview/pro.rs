@@ -7,36 +7,31 @@ use domain::{KstDate, KstTime, Price, StockCode, Symbol};
 use futures::future::join_all;
 
 use super::broker_book::{build_broker_book, build_broker_book_from_live, live_queries_for};
-use super::derived::{StockCatalog, host_store_snapshot, minute_venue_share, not_prepared, parse_scope};
+use super::derived::{StockCatalog, host_store_snapshot, not_prepared, parse_scope};
 use super::disclosures::build_disclosure_radar;
-use super::dto::{MarketOverviewBrokerBook, MarketOverviewPart, MarketOverviewPhase, MarketOverviewProCard, MarketOverviewScope, MarketOverviewSessionDna};
+use super::dto::{MarketOverviewBrokerBook, MarketOverviewPart, MarketOverviewPhase, MarketOverviewProCard, MarketOverviewScope};
 use super::rrg::{RrgInputs, build_rrg};
-use super::samples::Sample;
 use super::sector_rrg::SectorDailyCloses;
 use super::session::{board_matches_day, observation_day, phase_at};
-use super::session_dna::{build_session_dna_for_day, build_session_dna_with_venue_eok};
-use super::{OverviewHost, host_trading_days, shared};
+use super::{OverviewHost, host_trading_days};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use crate::api::{self, ApiErrorCode, Market, SymbolCode, UnixSeconds};
+use crate::api::{self, ApiErrorCode, SymbolCode, UnixSeconds};
 use crate::financials::store::MarketDisclosure;
 use crate::http::{ApiFailure, AppState};
 use crate::kiwoom_themes::{StoredCatalog, StoredTheme};
 use crate::market_source::Priority;
 use crate::market_source::rankings::condition_key;
-use crate::shared_data::{DataKind, IntradayThemesBody, Loaded, MergedRankings, OverviewBody, SharedData, SharedRankingRow, SnapshotBody};
+use crate::shared_data::{DataKind, IntradayThemesBody, Loaded, MergedRankings, OverviewBody, SharedRankingRow, SnapshotBody};
 
 pub struct ProInputs<'a> {
     pub now: KstTime,
     pub scope: MarketOverviewScope,
     pub phase: MarketOverviewPhase,
     pub combined: Option<&'a Loaded<SnapshotBody>>,
-    pub krx: Option<&'a Loaded<SnapshotBody>>,
-    pub nxt: Option<&'a Loaded<SnapshotBody>>,
     pub overview_board: Option<&'a Loaded<OverviewBody>>,
     pub intraday_themes: Option<&'a Loaded<IntradayThemesBody>>,
     pub themes_catalog: Option<&'a StoredCatalog>,
     pub rankings: Option<&'a MergedRankings>,
-    pub samples: &'a [Sample],
     pub disclosures: Option<&'a [MarketDisclosure]>,
     pub catalog: &'a StockCatalog,
     pub closes: &'a HashMap<StockCode, Vec<(KstDate, Price)>>,
@@ -70,18 +65,13 @@ fn live_rates_of(combined: Option<&Loaded<SnapshotBody>>, latest_day: Option<Kst
 }
 
 fn latest_received_at(inputs: &ProInputs<'_>) -> Option<UnixSeconds> {
-    let snapshot_max = [inputs.combined, inputs.krx, inputs.nxt]
-        .into_iter()
-        .flatten()
-        .map(|loaded| loaded.header.as_of)
-        .max();
+    let combined_ts = inputs.combined.map(|loaded| loaded.header.as_of);
     let overview_ts = inputs.overview_board.map(|loaded| loaded.header.as_of);
     let themes_ts = inputs.intraday_themes.map(|loaded| loaded.header.as_of);
-    let samples_ts = inputs.samples.iter().map(|s| s.received_at).max();
     let rankings_ts = inputs
         .rankings
         .and_then(|merged| merged.parts.iter().map(|part| part.as_of).max());
-    [snapshot_max, overview_ts, themes_ts, samples_ts, rankings_ts]
+    [combined_ts, overview_ts, themes_ts, rankings_ts]
         .into_iter()
         .flatten()
         .max()
@@ -106,10 +96,6 @@ pub fn derive_pro_card(inputs: &ProInputs<'_>) -> MarketOverviewProCard {
         Some(value) => MarketOverviewPart::Ok { value },
         None => not_prepared("테마 구성종목과 일봉 자료가 없어 RRG 궤적을 계산할 수 없습니다"),
     };
-    let session_dna = match build_session_dna_for_day(inputs.now, inputs.phase != MarketOverviewPhase::Closed, inputs.scope, inputs.samples, inputs.krx, inputs.nxt, inputs.catalog) {
-        Some(value) => MarketOverviewPart::Ok { value },
-        None => not_prepared("장중 수급 표본과 거래소 스냅샷이 없어 세션 DNA를 계산할 수 없습니다"),
-    };
     let broker_book = match build_broker_book(inputs.rankings, inputs.scope, &live_rates) {
         Some(value) => MarketOverviewPart::Ok { value },
         None => not_prepared("공용 순위 자료가 없어 호가 압력과 외국인·프로그램 집중도를 계산할 수 없습니다"),
@@ -123,35 +109,9 @@ pub fn derive_pro_card(inputs: &ProInputs<'_>) -> MarketOverviewProCard {
         phase: inputs.phase,
         received_at: latest_received_at(inputs),
         rrg,
-        session_dna,
         broker_book,
         disclosures,
     }
-}
-
-fn collect_samples<H: OverviewHost + ?Sized>(host: &H, now: KstTime, scope: MarketOverviewScope, allow_previous_day: bool) -> Vec<Sample> {
-    let markets: &[Market] = match scope {
-        MarketOverviewScope::All => &[Market::Kospi, Market::Kosdaq],
-        MarketOverviewScope::Kospi => &[Market::Kospi],
-        MarketOverviewScope::Kosdaq => &[Market::Kosdaq],
-    };
-    let today = observation_day(now);
-    let live_fallback = host.operator_sources().is_some();
-    let mut out = Vec::new();
-    for &market in markets {
-        if allow_previous_day {
-            if host.overview_shared().any_market_samples_ready() {
-                out.extend(shared::latest_samples(host.overview_shared(), market));
-            } else if live_fallback {
-                out.extend(host.overview_book().samples.samples(now, market));
-            }
-        } else if host.overview_shared().market_samples_ready_for(today) {
-            out.extend(shared::samples(host.overview_shared(), now, market));
-        } else if live_fallback {
-            out.extend(host.overview_book().samples.samples(now, market));
-        }
-    }
-    out
 }
 
 fn max_unix(a: Option<UnixSeconds>, b: Option<UnixSeconds>) -> Option<UnixSeconds> {
@@ -161,18 +121,6 @@ fn max_unix(a: Option<UnixSeconds>, b: Option<UnixSeconds>) -> Option<UnixSecond
         (None, Some(y)) => Some(y),
         (None, None) => None,
     }
-}
-
-fn session_dna_source_day(
-    krx: Option<&Loaded<SnapshotBody>>,
-    nxt: Option<&Loaded<SnapshotBody>>,
-    samples: &[Sample],
-    fallback: KstDate,
-) -> KstDate {
-    let krx_day = krx.and_then(|loaded| KstDate::parse_yyyymmdd(&loaded.header.observation_date));
-    let nxt_day = nxt.and_then(|loaded| KstDate::parse_yyyymmdd(&loaded.header.observation_date));
-    let sample_day = samples.iter().map(|s| observation_day(KstTime::from_unix(s.at))).max();
-    [krx_day, nxt_day, sample_day].into_iter().flatten().max().unwrap_or(fallback)
 }
 
 fn broker_book_source_day(rankings: Option<&MergedRankings>, fallback: KstDate) -> KstDate {
@@ -185,54 +133,13 @@ struct ProSnapshotSync<'a> {
     scope: MarketOverviewScope,
     now: KstTime,
     market_phase: MarketOverviewPhase,
-    krx: Option<&'a Loaded<SnapshotBody>>,
-    nxt: Option<&'a Loaded<SnapshotBody>>,
-    minute_day: Option<KstDate>,
     rankings: Option<&'a MergedRankings>,
-    samples: &'a [Sample],
 }
 
 async fn apply_pro_snapshots<H: OverviewHost + ?Sized>(host: &H, ctx: &ProSnapshotSync<'_>, card: &mut MarketOverviewProCard) {
-    let ProSnapshotSync { scope, now, market_phase, krx, nxt, minute_day, rankings, samples } = *ctx;
+    let ProSnapshotSync { scope, now, market_phase, rankings } = *ctx;
     let today = observation_day(now);
     let scope_key = SnapshotScope::from_scope(scope);
-    match &mut card.session_dna {
-        MarketOverviewPart::Ok { value } => {
-            let source_day = minute_day
-                .into_iter()
-                .chain(std::iter::once(session_dna_source_day(krx, nxt, samples, today)))
-                .max()
-                .unwrap_or(today);
-            value.day = api::KstDate(source_day);
-            if !samples.is_empty() || value.krx_trade_value_eok + value.nxt_trade_value_eok > 0.0 {
-                let mut to_save = value.clone();
-                to_save.active_window = None;
-                to_save.snapshot_day = None;
-                persist_snapshot(
-                    host.overview_snapshots(),
-                    &host.overview_book().snapshot_throttle,
-                    PersistParams { metric: SnapshotMetric::SessionDna, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
-                    &to_save,
-                )
-                .await;
-            }
-            if source_day < today {
-                value.active_window = None;
-                value.snapshot_day = Some(api::KstDate(source_day));
-            }
-        }
-        MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared => {
-            if let Some(stored) = load_snapshot::<MarketOverviewSessionDna>(host.overview_snapshots(), SnapshotMetric::SessionDna, scope_key).await {
-                let mut value = stored.value;
-                value.day = api::KstDate(stored.trading_day);
-                value.active_window = None;
-                value.snapshot_day = Some(api::KstDate(stored.trading_day));
-                card.session_dna = MarketOverviewPart::Ok { value };
-                card.received_at = max_unix(card.received_at, Some(UnixSeconds(stored.saved_at)));
-            }
-        }
-        MarketOverviewPart::Failed { .. } => {}
-    }
     match &mut card.broker_book {
         MarketOverviewPart::Ok { value } => {
             let source_day = broker_book_source_day(rankings, today);
@@ -305,114 +212,30 @@ async fn fetch_live_broker_book(
     Some((book, latest_ts.unwrap_or_else(|| st.clock.now().unix())))
 }
 
-fn matching_minute_venue_share(
-    shared: &SharedData,
-    catalog: &StockCatalog,
-    scope: MarketOverviewScope,
-    expected_day: &str,
-    allow_previous_day: bool,
-) -> Option<(KstDate, f64, f64)> {
-    if !shared.is_ready(DataKind::Minute) {
-        return None;
-    }
-    let (day, share) = minute_venue_share(&shared.minutes, catalog, scope)?;
-    board_matches_day(&day.yyyymmdd(), expected_day, allow_previous_day)
-        .then_some((day, share.krx_trade_value_eok, share.nxt_trade_value_eok))
-}
-
 pub(crate) async fn capture_pro_snapshots(st: &AppState, now: KstTime, force: bool) {
     let today = observation_day(now);
     let expected_day = today.yyyymmdd();
     let (today_open, obs_open) = host_trading_days(st, now).await;
     let allow_previous_day = !obs_open;
-    let combined = st
-        .shared_data
-        .is_ready(DataKind::SnapshotCombined)
-        .then(|| st.shared_data.snapshot_combined.current())
-        .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
-    let krx = st
-        .shared_data
-        .is_ready(DataKind::SnapshotKrx)
-        .then(|| st.shared_data.snapshot_krx.current())
-        .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
-    let nxt = st
-        .shared_data
-        .is_ready(DataKind::SnapshotNxt)
-        .then(|| st.shared_data.snapshot_nxt.current())
-        .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
     let rankings = st
         .shared_data
         .is_ready(DataKind::Rankings)
         .then(|| st.shared_data.rankings.current())
         .flatten()
         .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, allow_previous_day));
-    let all_samples = collect_samples(st, now, MarketOverviewScope::All, allow_previous_day);
-    let has_minutes = st.shared_data.is_ready(DataKind::Minute)
-        && st.shared_data.minutes.day().is_some_and(|day| board_matches_day(&day.yyyymmdd(), &expected_day, allow_previous_day));
-    if krx.is_none() && nxt.is_none() && rankings.is_none() && all_samples.is_empty() && !has_minutes {
+    if rankings.is_none() {
         return;
     }
-    let directory = st.symbols.updates().borrow().clone();
-    let catalog = if krx.is_some() || nxt.is_some() || has_minutes {
-        let store_snapshot = st.market_overview.derived_ma_cache.snapshot(&st.screener).await;
-        if !store_snapshot.catalog.is_empty() {
-            store_snapshot.catalog.clone()
-        } else if let Some(directory) = directory.as_deref() {
-            StockCatalog::from_directory(directory)
-        } else {
-            StockCatalog::default()
-        }
-    } else if let Some(directory) = directory.as_deref() {
-        StockCatalog::from_directory(directory)
-    } else {
-        StockCatalog::default()
-    };
+    let combined = st
+        .shared_data
+        .is_ready(DataKind::SnapshotCombined)
+        .then(|| st.shared_data.snapshot_combined.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
     let live_rates = live_rates_of(combined.as_deref(), None);
     let market_phase = phase_at(now, today_open);
     for scope in [MarketOverviewScope::All, MarketOverviewScope::Kospi, MarketOverviewScope::Kosdaq] {
         let scope_key = SnapshotScope::from_scope(scope);
-        let scoped_samples: Vec<Sample> = match scope {
-            MarketOverviewScope::All => all_samples.clone(),
-            MarketOverviewScope::Kospi => all_samples.iter().filter(|s| s.market == Market::Kospi).cloned().collect(),
-            MarketOverviewScope::Kosdaq => all_samples.iter().filter(|s| s.market == Market::Kosdaq).cloned().collect(),
-        };
-        let minute_venue = if krx.is_none() && nxt.is_none() {
-            matching_minute_venue_share(&st.shared_data, &catalog, scope, &expected_day, allow_previous_day)
-        } else {
-            None
-        };
-        if let Some(mut dna) = build_session_dna_for_day(now, today_open, scope, &scoped_samples, krx.as_deref(), nxt.as_deref(), &catalog)
-            .or_else(|| {
-                let (_, krx_eok, nxt_eok) = minute_venue?;
-                Some(build_session_dna_with_venue_eok(now, today_open, krx_eok, nxt_eok))
-            })
-        {
-            if let Some((_, krx_eok, nxt_eok)) = minute_venue {
-                dna.krx_trade_value_eok = krx_eok;
-                dna.nxt_trade_value_eok = nxt_eok;
-            }
-            if !scoped_samples.is_empty() || dna.krx_trade_value_eok + dna.nxt_trade_value_eok > 0.0 {
-                let source_day = minute_venue
-                    .map(|(day, _, _)| day)
-                    .into_iter()
-                    .chain(std::iter::once(session_dna_source_day(krx.as_deref(), nxt.as_deref(), &scoped_samples, today)))
-                    .max()
-                    .unwrap_or(today);
-                dna.day = api::KstDate(source_day);
-                dna.active_window = None;
-                dna.snapshot_day = None;
-                persist_snapshot(
-                    &st.db,
-                    &st.market_overview.snapshot_throttle,
-                    PersistParams { metric: SnapshotMetric::SessionDna, scope: scope_key, trading_day: source_day, now, phase: market_phase, force },
-                    &dna,
-                )
-                .await;
-            }
-        }
         if let Some(book) = build_broker_book(rankings.as_deref(), scope, &live_rates) {
             let source_day = broker_book_source_day(rankings.as_deref(), today);
             persist_snapshot(
@@ -460,16 +283,6 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         .then(|| shared_data.snapshot_combined.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
-    let krx = shared_data
-        .is_ready(DataKind::SnapshotKrx)
-        .then(|| shared_data.snapshot_krx.current())
-        .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
-    let nxt = shared_data
-        .is_ready(DataKind::SnapshotNxt)
-        .then(|| shared_data.snapshot_nxt.current())
-        .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
     let overview_board = shared_data
         .is_ready(DataKind::MarketOverview)
         .then(|| shared_data.market_overview.current())
@@ -499,7 +312,6 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         .then(|| shared_data.rankings.current())
         .flatten()
         .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, allow_previous_day));
-    let samples = collect_samples(host, now, scope, allow_previous_day);
     let disclosures = host.overview_book().load_market_disclosures().await;
     let sector_closes = host.overview_book().load_sector_daily_closes(shared_data.dir()).await;
     let mut card = derive_pro_card(&ProInputs {
@@ -507,13 +319,10 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         scope,
         phase: market_phase,
         combined: combined.as_deref(),
-        krx: krx.as_deref(),
-        nxt: nxt.as_deref(),
         overview_board: overview_board.as_deref(),
         intraday_themes: intraday_themes.as_deref(),
         themes_catalog: themes_catalog.as_deref(),
         rankings: rankings.as_deref(),
-        samples: &samples,
         disclosures: disclosures.as_deref().map(Vec::as_slice),
         catalog,
         closes: &store_snapshot.closes,
@@ -521,23 +330,6 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         latest_day: store_snapshot.latest_day,
         trading_days: &store_snapshot.trading_days,
     });
-    let minute_venue = if krx.is_none() && nxt.is_none() {
-        matching_minute_venue_share(shared_data, catalog, scope, &expected_day, allow_previous_day)
-    } else {
-        None
-    };
-    if let Some((_, krx_eok, nxt_eok)) = minute_venue {
-        match &mut card.session_dna {
-            MarketOverviewPart::Ok { value } => {
-                value.krx_trade_value_eok = krx_eok;
-                value.nxt_trade_value_eok = nxt_eok;
-            }
-            MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared => {
-                card.session_dna = MarketOverviewPart::Ok { value: build_session_dna_with_venue_eok(now, today_open, krx_eok, nxt_eok) };
-            }
-            MarketOverviewPart::Failed { .. } => {}
-        }
-    }
     if matches!(&card.broker_book, MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared)
         && let Some(st) = host.operator_sources()
     {
@@ -553,11 +345,7 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
             scope,
             now,
             market_phase,
-            krx: krx.as_deref(),
-            nxt: nxt.as_deref(),
-            minute_day: minute_venue.map(|(day, _, _)| day),
             rankings: rankings.as_deref(),
-            samples: &samples,
         },
         &mut card,
     )

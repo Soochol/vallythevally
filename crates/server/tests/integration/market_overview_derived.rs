@@ -19,7 +19,7 @@ use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
 use server::kiwoom::wire::{MillionWon, ScreenerListing};
-use server::market_overview::derived::{DerivedInputs, StockCatalog, TodayOverlay, attribution_of, derive_market_snapshot, histogram_of, ma_thrust_of, venue_share_of};
+use server::market_overview::derived::{DerivedInputs, StockCatalog, TodayOverlay, derive_market_snapshot, histogram_of, ma_thrust_of, venue_share_of};
 use server::market_overview::{MarketOverviewPhase, MarketOverviewScope};
 use server::screener::store::{DayBar, ListedMeta, Write};
 use server::shared_data::{Broker, DataKind, Header, IndexRow, Loaded, SnapshotBody, SnapshotRow, SourceKey, write_snapshot};
@@ -238,42 +238,6 @@ fn venue_share_computes_exact_eok_and_ratios() {
 }
 
 #[test]
-fn attribution_matches_hand_calculated_points_and_top_two_concentration() {
-    let rows = [
-        row("005930", "20261109", 110, 100, 100),
-        row("000660", "20261109", 105, 100, 100),
-        row("035420", "20261109", 95, 100, 100),
-    ];
-    let refs: Vec<&SnapshotRow> = rows.iter().collect();
-    let mut shares = HashMap::new();
-    shares.insert(StockCode::parse("005930").unwrap(), 1_000_000);
-    shares.insert(StockCode::parse("000660").unwrap(), 1_000_000);
-    shares.insert(StockCode::parse("035420").unwrap(), 1_000_000);
-    let mut names = HashMap::new();
-    names.insert(StockCode::parse("005930").unwrap(), "삼성전자".to_owned());
-    names.insert(StockCode::parse("000660").unwrap(), "SK하이닉스".to_owned());
-    names.insert(StockCode::parse("035420").unwrap(), "NAVER".to_owned());
-    let index_base = 3_000.0;
-    let index_level = 3_100.0;
-    let index_change_rate = (index_level - index_base) / index_base * 100.0;
-    let attr = attribution_of(Market::Kospi, index_level, index_change_rate, &refs, &shares, &names).unwrap();
-    assert_eq!(attr.market, Market::Kospi);
-    assert!((attr.index_change_points - 100.0).abs() < 1e-9);
-    assert_eq!(attr.top_positive.len(), 2);
-    assert_eq!(attr.top_negative.len(), 1);
-    assert_eq!(attr.top_positive[0].code.0, "005930");
-    assert!((attr.top_positive[0].points - 100.0).abs() < 1e-9);
-    assert!((attr.top_positive[0].cap_delta_eok - 0.1).abs() < 1e-9);
-    assert_eq!(attr.top_positive[1].code.0, "000660");
-    assert!((attr.top_positive[1].points - 50.0).abs() < 1e-9);
-    assert_eq!(attr.top_negative[0].code.0, "035420");
-    assert!((attr.top_negative[0].points + 50.0).abs() < 1e-9);
-    let sum_points: f64 = attr.top_positive.iter().chain(&attr.top_negative).map(|r| r.points).sum();
-    assert!((sum_points - attr.index_change_points).abs() < 1e-9);
-    assert!((attr.top_two_concentration_pct - 75.0).abs() < 1e-9);
-}
-
-#[test]
 fn ma_thrust_computes_exact_percentages_and_history_with_today_append() {
     let last_bar_day = day(2026, 11, 6);
     let today_day = day(2026, 11, 9);
@@ -306,7 +270,7 @@ fn ma_thrust_computes_exact_percentages_and_history_with_today_append() {
 }
 
 #[tokio::test]
-async fn derived_endpoint_serves_all_four_parts_scopes_properly_and_makes_zero_broker_calls() {
+async fn derived_endpoint_serves_all_three_parts_scopes_properly_and_makes_zero_broker_calls() {
     let bar_last = day(2026, 11, 6);
     let today = day(2026, 11, 9);
     let days = trading_days_ending(bar_last, 220);
@@ -383,10 +347,7 @@ async fn derived_endpoint_serves_all_four_parts_scopes_properly_and_makes_zero_b
     let krx_pct = all["venueShare"]["value"]["krxRatioPct"].as_f64().unwrap();
     let nxt_pct = all["venueShare"]["value"]["nxtRatioPct"].as_f64().unwrap();
     assert!((krx_pct + nxt_pct - 100.0).abs() < 1e-9);
-    assert_eq!(all["attribution"]["status"], "ok");
-    assert_eq!(all["attribution"]["value"]["market"], "kospi");
-    assert_eq!(all["attribution"]["value"]["topPositive"][0]["code"], "005930");
-    assert_eq!(all["attribution"]["value"]["topNegative"][0]["code"], "000660");
+    assert!(all.get("attribution").is_none(), "{all}");
     assert_eq!(all["maThrust"]["status"], "ok");
     assert_eq!(all["maThrust"]["value"]["totalStocks"], 3);
     assert_eq!(all["maThrust"]["value"]["asOf"], "2026-11-09");
@@ -408,8 +369,6 @@ async fn derived_endpoint_serves_all_four_parts_scopes_properly_and_makes_zero_b
     assert_eq!(kosdaq["scope"], "kosdaq");
     let hist_kosdaq: u64 = kosdaq["histogram"]["value"].as_array().unwrap().iter().map(|b| b["count"].as_u64().unwrap()).sum();
     assert_eq!(hist_kosdaq, 1);
-    assert_eq!(kosdaq["attribution"]["value"]["market"], "kosdaq");
-    assert_eq!(kosdaq["attribution"]["value"]["topPositive"][0]["code"], "247540");
     assert_eq!(kosdaq["maThrust"]["value"]["totalStocks"], 1);
     assert!((kosdaq["maThrust"]["value"]["above20Pct"].as_f64().unwrap() - 100.0).abs() < 1e-9);
     assert!((kosdaq["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
@@ -418,7 +377,7 @@ async fn derived_endpoint_serves_all_four_parts_scopes_properly_and_makes_zero_b
     let (op_status, op_all) = h.get_operator("/api/market-overview/derived?scope=all").await;
     assert_eq!(op_status, 200, "{op_all}");
     assert_eq!(op_all["venueShare"]["status"], "ok");
-    assert_eq!(op_all["attribution"]["status"], "ok");
+    assert!(op_all.get("attribution").is_none(), "{op_all}");
 
     let (bad_status, bad_body) = h.get("/api/market-overview/derived?scope=unknown").await;
     assert_eq!((bad_status, bad_body["error"]["code"].as_str()), (400, Some("bad_request")));
@@ -452,7 +411,6 @@ async fn missing_nxt_snapshot_and_empty_bar_store_degrade_per_part_without_broke
     let (status, body) = h.get("/api/market-overview/derived?scope=all").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["histogram"]["status"], "ok");
-    assert_eq!(body["attribution"]["status"], "ok");
     assert_eq!(body["venueShare"]["status"], "failed");
     assert_eq!(body["venueShare"]["error"]["code"], "not_prepared");
     assert_eq!(body["maThrust"]["status"], "failed");
@@ -469,7 +427,7 @@ async fn empty_shared_boards_fail_all_parts_cleanly_with_null_received_at() {
     assert_eq!(body["receivedAt"], json!(null));
     assert_eq!(body["histogram"]["status"], "failed");
     assert_eq!(body["venueShare"]["status"], "failed");
-    assert_eq!(body["attribution"]["status"], "failed");
+    assert!(body.get("attribution").is_none(), "{body}");
     assert_eq!(body["maThrust"]["status"], "failed");
     assert_eq!(h.broker_calls(), 0);
 }
@@ -551,7 +509,6 @@ fn derive_market_snapshot_over_2600_stocks_is_correct_and_fast() {
         combined: Some(&f.combined),
         krx: Some(&f.krx),
         nxt: Some(&f.nxt),
-        overview_index: None,
         catalog: &f.catalog,
         closes: &f.closes,
         latest_day: Some(f.last_day),
@@ -589,7 +546,6 @@ fn perf_derive_market_snapshot_2600_stocks_p95_under_15ms() {
             combined: Some(&f.combined),
             krx: Some(&f.krx),
             nxt: Some(&f.nxt),
-            overview_index: None,
             catalog: &f.catalog,
             closes: &f.closes,
             latest_day: Some(f.last_day),
@@ -607,7 +563,7 @@ fn perf_derive_market_snapshot_2600_stocks_p95_under_15ms() {
 }
 
 #[tokio::test]
-async fn untraded_zero_current_price_rows_do_not_corrupt_histogram_and_attribution() {
+async fn untraded_zero_current_price_rows_do_not_corrupt_histogram() {
     let today = day(2026, 11, 9);
     let listed = vec![
         listing("005930", "삼성전자", Market::Kospi, 1_000_000, vec![]),
@@ -644,7 +600,6 @@ async fn untraded_zero_current_price_rows_do_not_corrupt_histogram_and_attributi
     let buckets = body["histogram"]["value"].as_array().unwrap();
     assert_eq!(buckets[0]["label"], "≤-10%");
     assert_eq!(buckets[0]["count"], 0);
-    assert!(body["attribution"]["value"]["topNegative"].as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -782,23 +737,6 @@ async fn empty_catalog_with_single_market_scope_fails_histogram_and_venue_share(
     assert_eq!(body["venueShare"]["error"]["code"], "not_prepared");
 }
 
-#[test]
-fn attribution_rejects_non_finite_and_invalid_index_inputs() {
-    let rows = [row("005930", "20261109", 110, 100, 100)];
-    let refs: Vec<&SnapshotRow> = rows.iter().collect();
-    let mut shares = HashMap::new();
-    shares.insert(StockCode::parse("005930").unwrap(), 1_000_000);
-    let mut names = HashMap::new();
-    names.insert(StockCode::parse("005930").unwrap(), "삼성전자".to_owned());
-
-    assert!(attribution_of(Market::Kospi, f64::NAN, 1.0, &refs, &shares, &names).is_none());
-    assert!(attribution_of(Market::Kospi, f64::INFINITY, 1.0, &refs, &shares, &names).is_none());
-    assert!(attribution_of(Market::Kospi, 0.0, 1.0, &refs, &shares, &names).is_none());
-    assert!(attribution_of(Market::Kospi, 2_500.0, f64::NAN, &refs, &shares, &names).is_none());
-    assert!(attribution_of(Market::Kospi, 2_500.0, f64::INFINITY, &refs, &shares, &names).is_none());
-    assert!(attribution_of(Market::Kospi, 2_500.0, -100.0, &refs, &shares, &names).is_none());
-}
-
 #[tokio::test]
 async fn daily_bars_backfill_histogram_when_combined_snapshot_is_missing() {
     let bar_last = day(2026, 11, 6);
@@ -864,7 +802,7 @@ async fn minute_book_fills_venue_share_when_venue_snapshots_are_absent() {
 }
 
 #[tokio::test]
-async fn direct_mode_without_shared_data_resolves_attribution_and_venue_share_from_live_kiwoom_and_persists() {
+async fn direct_mode_without_shared_data_resolves_venue_share_from_live_kiwoom_and_persists() {
     let bar_last = day(2026, 11, 6);
     let today = day(2026, 11, 9);
     let days = trading_days_ending(bar_last, 20);
@@ -975,8 +913,6 @@ async fn direct_mode_without_shared_data_resolves_attribution_and_venue_share_fr
 
     let (status, all) = get("/api/market-overview/derived?scope=all").await;
     assert_eq!(status, 200, "{all}");
-    assert_eq!(all["attribution"]["status"], "ok", "{all}");
-    assert_eq!(all["attribution"]["value"]["topPositive"][0]["code"], "005930");
     assert_eq!(all["venueShare"]["status"], "ok", "{all}");
     assert!((all["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 10_000.0).abs() < 1e-9);
     assert!((all["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 2_500.0).abs() < 1e-9);
@@ -997,8 +933,6 @@ async fn direct_mode_without_shared_data_resolves_attribution_and_venue_share_fr
     assert_eq!(status, 200, "{fallback}");
     assert_eq!(fallback["venueShare"]["status"], "ok");
     assert_eq!(fallback["venueShare"]["value"]["snapshotDay"], "2026-11-09");
-    assert_eq!(fallback["attribution"]["status"], "ok");
-    assert_eq!(fallback["attribution"]["value"]["snapshotDay"], "2026-11-06");
 }
 
 #[tokio::test]
@@ -1151,7 +1085,6 @@ async fn shared_mode_rejects_stale_previous_day_derived_snapshots_on_weekday() {
     let (status, body) = h.get("/api/market-overview/derived?scope=all").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["venueShare"]["status"], "failed", "{body}");
-    assert_eq!(body["attribution"]["status"], "failed", "{body}");
     assert_eq!(body["histogram"]["status"], "failed", "{body}");
 }
 
@@ -1187,7 +1120,6 @@ fn derive_market_snapshot_rejects_mismatched_krx_and_nxt_observation_days() {
         combined: None,
         krx: Some(&krx),
         nxt: Some(&nxt),
-        overview_index: None,
         catalog: &catalog,
         closes: &closes,
         latest_day: None,
@@ -1268,13 +1200,10 @@ async fn operator_falls_back_to_live_kiwoom_when_shared_dir_has_no_snapshots_whi
     let (pub_status, pub_body) = h.get("/api/market-overview/derived?scope=all").await;
     assert_eq!(pub_status, 200, "{pub_body}");
     assert_eq!(pub_body["venueShare"]["status"], "failed", "{pub_body}");
-    assert_eq!(pub_body["attribution"]["status"], "failed", "{pub_body}");
     assert_eq!(h.broker_calls(), 0);
 
     let (op_status, op_body) = h.get_operator("/api/market-overview/derived?scope=all").await;
     assert_eq!(op_status, 200, "{op_body}");
-    assert_eq!(op_body["attribution"]["status"], "ok", "{op_body}");
-    assert_eq!(op_body["attribution"]["value"]["topPositive"][0]["code"], "005930");
     assert_eq!(op_body["venueShare"]["status"], "ok", "{op_body}");
     assert!((op_body["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 10_000.0).abs() < 1e-9);
     assert!((op_body["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 2_500.0).abs() < 1e-9);
@@ -1282,7 +1211,7 @@ async fn operator_falls_back_to_live_kiwoom_when_shared_dir_has_no_snapshots_whi
 }
 
 #[tokio::test]
-async fn premarket_derived_uses_nxt_histogram_universe_nxt_only_venue_share_and_previous_close_attribution_base() {
+async fn premarket_derived_uses_nxt_histogram_universe_and_nxt_only_venue_share() {
     let today = day(2026, 11, 9);
     let days = trading_days_ending(day(2026, 11, 6), 25);
     let listed = vec![
@@ -1347,10 +1276,4 @@ async fn premarket_derived_uses_nxt_histogram_universe_nxt_only_venue_share_and_
     assert_eq!(body["venueShare"]["value"]["krxTradeValueEok"], 0.0);
     assert_eq!(body["venueShare"]["value"]["nxtTradeValueEok"], 200.0);
     assert_eq!(body["venueShare"]["value"]["nxtRatioPct"], 100.0);
-
-    assert_eq!(body["attribution"]["status"], "ok", "{body}");
-    assert_eq!(body["attribution"]["value"]["basis"], "nxtPreMarket");
-    assert_eq!(body["attribution"]["value"]["indexChangePoints"], 0.0);
-    let top_pos_points = body["attribution"]["value"]["topPositive"][0]["points"].as_f64().unwrap();
-    assert!((top_pos_points - 60.0).abs() < 1e-6, "전일 종가 지수(3000) 기준 기여도를 계산해야 한다: {top_pos_points}");
 }

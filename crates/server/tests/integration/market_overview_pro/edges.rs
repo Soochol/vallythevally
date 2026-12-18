@@ -44,7 +44,7 @@ async fn broker_book_rejects_stale_previous_day_rankings() {
 }
 
 #[tokio::test]
-async fn session_dna_and_rrg_reject_stale_previous_day_snapshots_and_sectors() {
+async fn rrg_rejects_stale_previous_day_snapshots_and_sectors() {
     let yesterday = day(2026, 11, 6);
     let today = day(2026, 11, 9);
     let yesterday_ts = at(yesterday, 15, 30, 0).unix();
@@ -55,8 +55,6 @@ async fn session_dna_and_rrg_reject_stale_previous_day_snapshots_and_sectors() {
     let h = Harness::start(at(today, 8, 20, 0), listed, bars).await;
 
     write_snap(&h.shared, DataKind::SnapshotCombined, yesterday, yesterday_ts, vec![snap_row("005930", "20261106", 76_300, 70_000, 850_000)], vec![]);
-    write_snap(&h.shared, DataKind::SnapshotKrx, yesterday, yesterday_ts, vec![snap_row("005930", "20261106", 70_000, 68_300, 850_000)], vec![]);
-    write_snap(&h.shared, DataKind::SnapshotNxt, today, today_ts, vec![snap_row("005930", "20261109", 71_000, 70_000, 5_000)], vec![]);
     write_themes(&h.shared, today, today_ts, vec![ThemeEntry { code: "T01".into(), name: "반도체".into(), members: vec!["005930".into()] }]);
     write_overview_sectors(
         &h.shared,
@@ -69,19 +67,8 @@ async fn session_dna_and_rrg_reject_stale_previous_day_snapshots_and_sectors() {
 
     let (status, body) = h.get("/api/market-overview/pro?scope=all").await;
     assert_eq!(status, 200);
-    assert!((body["sessionDna"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 0.0).abs() < 1e-9);
-    assert!((body["sessionDna"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 50.0).abs() < 1e-9);
     assert!(body["rrg"]["value"]["sectors"].as_array().unwrap().is_empty());
     assert!((body["rrg"]["value"]["themes"][0]["changeRate"].as_f64().unwrap() - 0.0).abs() < 1e-9);
-
-    let h_all_stale = Harness::start(at(today, 8, 15, 0), vec![], vec![]).await;
-    write_snap(&h_all_stale.shared, DataKind::SnapshotKrx, yesterday, yesterday_ts, vec![snap_row("005930", "20261106", 105, 100, 5_000)], vec![]);
-    write_snap(&h_all_stale.shared, DataKind::SnapshotNxt, yesterday, yesterday_ts, vec![snap_row("005930", "20261106", 105, 100, 1_000)], vec![]);
-    h_all_stale.poll().await;
-
-    let (status_stale, body_stale) = h_all_stale.get("/api/market-overview/pro").await;
-    assert_eq!(status_stale, 200);
-    assert_eq!(body_stale["sessionDna"]["status"], "failed");
 }
 
 #[tokio::test]
@@ -234,36 +221,6 @@ async fn rrg_retains_theme_when_member_was_halted_on_latest_day_and_resumes_toda
 }
 
 #[test]
-fn session_dna_assigns_1530_regular_close_sample_to_krx_close_window() {
-    let today = day(2026, 11, 9);
-    let close_mark = at(today, 15, 30, 0);
-    assert_eq!(active_window_at(close_mark), Some(MarketOverviewSessionWindowId::KrxClose));
-    assert_eq!(active_window_at(at(today, 15, 31, 0)), Some(MarketOverviewSessionWindowId::NxtMain));
-
-    let samples = vec![
-        Sample {
-            at: at(today, 15, 29, 0).unix(),
-            received_at: close_mark.unix(),
-            market: Market::Kospi,
-            value: SampleValue::Investors { individual_eok: -100, foreign_eok: 100, institution_eok: 0 },
-        },
-        Sample {
-            at: close_mark.unix(),
-            received_at: close_mark.unix(),
-            market: Market::Kospi,
-            value: SampleValue::Investors { individual_eok: -350, foreign_eok: 350, institution_eok: 0 },
-        },
-    ];
-    let dna = build_session_dna(at(today, 15, 35, 0), MarketOverviewScope::Kospi, &samples, None, None, &StockCatalog::default()).unwrap();
-    let krx_close = dna.windows.iter().find(|w| w.id == MarketOverviewSessionWindowId::KrxClose).unwrap();
-    let nxt_main = dna.windows.iter().find(|w| w.id == MarketOverviewSessionWindowId::NxtMain).unwrap();
-    assert!((krx_close.foreign_delta_eok - 350.0).abs() < 1e-9);
-    assert_eq!(krx_close.sample_count, 2);
-    assert!((nxt_main.foreign_delta_eok - 0.0).abs() < 1e-9);
-    assert_eq!(nxt_main.sample_count, 0);
-}
-
-#[test]
 fn disclosure_classifier_marks_rights_plus_bonus_issue_as_capital() {
     assert_eq!(classify_report("유무상증자결정"), Some(MarketOverviewDisclosureCategory::Capital));
     assert_eq!(classify_report("무상증자결정"), Some(MarketOverviewDisclosureCategory::Shareholder));
@@ -277,7 +234,6 @@ async fn weekend_pro_endpoint_retains_latest_friday_closing_boards() {
     let listed = vec![listing("005930", "삼성전자", Market::Kospi, 1_000_000, vec![])];
     let h = Harness::start(at(saturday, 12, 0, 0), listed, vec![]).await;
 
-    write_snap(&h.shared, DataKind::SnapshotKrx, friday, friday_ts, vec![snap_row("005930", "20261106", 70_000, 69_000, 5_000)], vec![]);
     write_overview_sectors(
         &h.shared,
         friday,
@@ -299,8 +255,7 @@ async fn weekend_pro_endpoint_retains_latest_friday_closing_boards() {
 
     let (status, body) = h.get("/api/market-overview/pro?scope=all").await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["sessionDna"]["status"], "ok");
-    assert!((body["sessionDna"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 50.0).abs() < 1e-9);
+    assert!(body.get("sessionDna").is_none(), "{body}");
     assert_eq!(body["rrg"]["status"], "ok");
     assert_eq!(body["rrg"]["value"]["sectors"].as_array().unwrap().len(), 1);
 }
@@ -453,7 +408,6 @@ async fn direct_mode_with_passive_shared_rankings_uses_live_broker_book_fallback
             }],
         )],
     );
-    write_snap(&passive_dir, DataKind::SnapshotKrx, today, AS_OF, vec![snap_row("005930", "20261109", 105, 100, 9_999)], vec![]);
     state.shared_data.poll_once(&passive_dir).await;
     assert!(!state.shared_data.is_enabled());
 
@@ -466,7 +420,7 @@ async fn direct_mode_with_passive_shared_rankings_uses_live_broker_book_fallback
     let body: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(body["brokerBook"]["status"], "ok", "{body}");
     assert!(body["brokerBook"]["value"]["totalBidRemaining"].as_i64().unwrap() > 1, "{body}");
-    assert_eq!(body["sessionDna"]["status"], "failed", "{body}");
+    assert!(body.get("sessionDna").is_none(), "{body}");
     assert!(!fake.calls().is_empty());
 }
 
@@ -551,96 +505,5 @@ async fn operator_falls_back_to_live_broker_book_when_shared_dir_has_no_rankings
     assert_eq!(op_body["brokerBook"]["status"], "ok", "{op_body}");
     assert!(op_body["brokerBook"]["value"]["totalBidRemaining"].as_i64().unwrap() > 0);
     assert!(h.broker_calls() > 0);
-}
-
-#[test]
-fn session_dna_futures_uses_futures_windows_does_not_double_count_all_scope_and_omits_kosdaq() {
-    let today = day(2026, 11, 9);
-    let fut = |h: u32, m: u32, foreign_million: i64| Sample {
-        at: at(today, h, m, 0).unix(),
-        received_at: at(today, h, m, 5).unix(),
-        market: Market::Kospi,
-        value: SampleValue::Futures {
-            index: server::market_source::IndexFutures::Kospi200,
-            individual_million_won: -foreign_million,
-            foreign_million_won: foreign_million,
-            institution_million_won: 0,
-            individual_contracts: None,
-            foreign_contracts: None,
-            institution_contracts: None,
-        },
-    };
-    let spot = |market: Market, h: u32, m: u32, foreign: i64| Sample {
-        at: at(today, h, m, 0).unix(),
-        received_at: at(today, h, m, 5).unix(),
-        market,
-        value: SampleValue::Investors { individual_eok: -foreign, foreign_eok: foreign, institution_eok: 0 },
-    };
-
-    let samples = vec![
-        fut(8, 50, 10_000),
-        spot(Market::Kospi, 9, 15, 50),
-        spot(Market::Kosdaq, 9, 15, 20),
-        fut(9, 15, 25_000),
-        fut(12, 0, 15_000),
-        fut(15, 20, 30_000),
-        fut(15, 45, 36_000),
-        fut(16, 10, 42_000),
-        fut(16, 11, 99_000),
-    ];
-
-    let dna_all = build_session_dna(at(today, 15, 45, 0), MarketOverviewScope::All, &samples, None, None, &StockCatalog::default()).unwrap();
-    let by_id = |dna: &server::market_overview::MarketOverviewSessionDna, id: MarketOverviewSessionWindowId| dna.windows.iter().find(|w| w.id == id).unwrap().clone();
-
-    let pre = by_id(&dna_all, MarketOverviewSessionWindowId::NxtPre);
-    let open = by_id(&dna_all, MarketOverviewSessionWindowId::KrxOpen);
-    let mid = by_id(&dna_all, MarketOverviewSessionWindowId::KrxMid);
-    let close = by_id(&dna_all, MarketOverviewSessionWindowId::KrxClose);
-    let nxt_main = by_id(&dna_all, MarketOverviewSessionWindowId::NxtMain);
-    let nxt_late = by_id(&dna_all, MarketOverviewSessionWindowId::NxtLate);
-
-    assert_eq!(pre.sample_count, 0);
-    assert_eq!(open.sample_count, 2, "현물 표본 수에는 선물 줄을 섞지 않는다");
-    assert_eq!(close.sample_count, 0);
-
-    let pre_f = pre.futures.unwrap();
-    let open_f = open.futures.unwrap();
-    let mid_f = mid.futures.unwrap();
-    let close_f = close.futures.unwrap();
-    let main_f = nxt_main.futures.unwrap();
-    let late_f = nxt_late.futures.unwrap();
-
-    assert!((pre_f.foreign_delta_eok - 100.0).abs() < 1e-9);
-    assert_eq!((pre_f.sample_count, pre_f.traded), (1, true));
-    assert!((open_f.foreign_delta_eok - 150.0).abs() < 1e-9);
-    assert_eq!((open_f.sample_count, open_f.traded), (1, true));
-    assert!((mid_f.foreign_delta_eok - (-100.0)).abs() < 1e-9);
-    assert_eq!((mid_f.sample_count, mid_f.traded), (1, true));
-    assert!((close_f.foreign_delta_eok - 270.0).abs() < 1e-9, "16:10까지 마감 구간에 포함하고 16:11은 뺀다");
-    assert_eq!((close_f.sample_count, close_f.traded), (3, true));
-    assert_eq!((main_f.traded, main_f.sample_count), (false, 0));
-    assert_eq!((late_f.traded, late_f.sample_count), (false, 0));
-
-    let dna_kosdaq = build_session_dna(at(today, 15, 45, 0), MarketOverviewScope::Kosdaq, &samples, None, None, &StockCatalog::default()).unwrap();
-    assert!(dna_kosdaq.windows.iter().all(|w| w.futures.is_none()));
-
-    let legacy_dna: server::market_overview::MarketOverviewSessionDna = serde_json::from_value(json!({
-        "day": "2026-11-09",
-        "activeWindow": null,
-        "krxTradeValueEok": 100.0,
-        "nxtTradeValueEok": 20.0,
-        "windows": [{
-            "id": "krxClose",
-            "label": "마감",
-            "timeRange": "14:30–15:30",
-            "foreignDeltaEok": 10.0,
-            "institutionDeltaEok": -5.0,
-            "individualDeltaEok": -5.0,
-            "programDeltaEok": 2.0,
-            "sampleCount": 1
-        }]
-    }))
-    .unwrap();
-    assert!(legacy_dna.windows[0].futures.is_none());
 }
 

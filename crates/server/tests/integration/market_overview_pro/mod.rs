@@ -31,18 +31,16 @@ use server::market_overview::pro::{ProInputs, derive_pro_card};
 use server::market_overview::rrg::{classify_quadrant, rrg_trajectory_of};
 use server::market_overview::sector_rrg::{SectorDailyCloses, build_sector_rrg_series};
 use server::sector_taxonomy::tracked_sector_codes;
-use server::market_overview::session_dna::{active_window_at, build_session_dna};
 use server::market_overview::{
     MarketOverviewBreadth, MarketOverviewContext, MarketOverviewDisclosureCategory, MarketOverviewIndex, MarketOverviewIndexCard,
     MarketOverviewPart, MarketOverviewPhase, MarketOverviewRrgQuadrant, MarketOverviewScope, MarketOverviewSector, MarketOverviewSectorsCard,
-    MarketOverviewSessionWindowId, Sample, SampleValue,
 };
 use server::market_overview::derived::StockCatalog;
 use server::market_source::rankings::condition_key;
 use server::screener::store::{DayBar, ListedMeta, Write};
 use server::shared_data::{
     Broker, CardValue, ConditionEntry, ConditionState, DataKind, Header, IndexRow, Loaded, MadeCard, OverviewBody, RankingsPartBody, ReceivedRanking,
-    SAMPLES_FOLDER, SharedRankingRow, SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, part_path, write_snapshot, write_snapshot_at,
+    SharedRankingRow, SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, part_path, write_snapshot, write_snapshot_at,
 };
 use server::symbols::{Directory, SymbolDirectory};
 use support::ScriptedTransport;
@@ -159,17 +157,6 @@ async fn write_sector_history_db(shared_dir: &Path, seal_day: KstDate, series: &
 
 fn linear_index_points(days: &[KstDate], start: f64, step: f64) -> Vec<(KstDate, f64)> {
     days.iter().enumerate().map(|(i, &d)| (d, start + step * (i as f64))).collect()
-}
-
-fn write_samples_file(dir: &Path, obs_day: KstDate, samples: &[Sample]) {
-    let folder = dir.join(SAMPLES_FOLDER);
-    std::fs::create_dir_all(&folder).unwrap();
-    let mut text = String::new();
-    for sample in samples {
-        text.push_str(&serde_json::to_string(sample).unwrap());
-        text.push('\n');
-    }
-    std::fs::write(folder.join(format!("{}.jsonl", obs_day.yyyymmdd())), text).unwrap();
 }
 
 fn write_rankings_part(dir: &Path, obs_day: KstDate, as_of: i64, entries: Vec<ConditionEntry>) {

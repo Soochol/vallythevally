@@ -12,7 +12,6 @@ import type { MarketOverviewStreak } from "../../src/api/generated/MarketOvervie
 import type { MarketOverviewStreaksCard } from "../../src/api/generated/MarketOverviewStreaksCard";
 import type { MarketOverviewThemesCard } from "../../src/api/generated/MarketOverviewThemesCard";
 import type { MarketOverviewTurnoverCard } from "../../src/api/generated/MarketOverviewTurnoverCard";
-import type { MarketOverviewViCard } from "../../src/api/generated/MarketOverviewViCard";
 import type { RankingPage } from "../../src/api/generated/RankingPage";
 import type { RankingRequest } from "../../src/api/generated/RankingRequest";
 import type { RankingRow } from "../../src/api/generated/RankingRow";
@@ -148,21 +147,6 @@ const derived = (scope: MarketOverviewScope): Wire<MarketOverviewDerivedCard> =>
   const counts = [18, 64, 210, 420, 480, 560, 310, 112, 26].map((value) => Math.max(1, Math.round(value * scale)));
   const total = counts.reduce((sum, count) => sum + count, 0);
   const labels = ["≤-10%", "-10~-5%", "-5~-2%", "-2~-0.5%", "-0.5~+0.5%", "+0.5~+2%", "+2~+5%", "+5~+10%", "≥+10%"];
-  const attributionMarket: Market = scope === "kosdaq" ? "kosdaq" : "kospi";
-  const topPositive =
-    attributionMarket === "kosdaq"
-      ? [
-          { code: "196170", name: "알테오젠", market: "kosdaq" as const, changeRate: 6.4, points: 4.82, capDeltaEok: 8_200 },
-          { code: "086520", name: "에코프로", market: "kosdaq" as const, changeRate: 3.3, points: 2.15, capDeltaEok: 3_600 },
-        ]
-      : [
-          { code: "005930", name: "삼성전자", market: "kospi" as const, changeRate: 2.4, points: 11.42, capDeltaEok: 82_000 },
-          { code: "000660", name: "SK하이닉스", market: "kospi" as const, changeRate: 4.1, points: 7.85, capDeltaEok: 56_000 },
-        ];
-  const topNegative =
-    attributionMarket === "kosdaq"
-      ? [{ code: "058470", name: "리노공업", market: "kosdaq" as const, changeRate: -4.4, points: -1.94, capDeltaEok: -2_900 }]
-      : [{ code: "051910", name: "LG화학", market: "kospi" as const, changeRate: -3.2, points: -3.12, capDeltaEok: -14_000 }];
 
   const krxEok = scope === "kosdaq" ? 48_000 : scope === "kospi" ? 71_000 : 119_000;
   const nxtEok = scope === "kosdaq" ? 12_000 : scope === "kospi" ? 14_000 : 26_000;
@@ -185,13 +169,6 @@ const derived = (scope: MarketOverviewScope): Wire<MarketOverviewDerivedCard> =>
       nxtTradeValueEok: nxtEok,
       krxRatioPct: krxPct,
       nxtRatioPct: nxtPct,
-    }),
-    attribution: part({
-      market: attributionMarket,
-      indexChangePoints: attributionMarket === "kosdaq" ? -2.56 : 22.34,
-      topPositive,
-      topNegative,
-      topTwoConcentrationPct: attributionMarket === "kosdaq" ? 58.2 : 64.5,
     }),
     maThrust: part({
       asOf: "2026-11-09",
@@ -222,26 +199,8 @@ const themes = (): Wire<MarketOverviewThemesCard> => ({
   ]),
 });
 
-const vi = (scope: MarketOverviewScope): Wire<MarketOverviewViCard> => {
-  const allEvents = [
-    { code: "000660", name: "SK하이닉스", market: "kospi" as const, direction: "up" as const, triggeredAt: "101532", releasedAt: "101732", triggerPrice: 198_500, staticVi: true, dynamicVi: false, dispersionRate: 10.25 },
-    { code: "086520", name: "에코프로", market: "kosdaq" as const, direction: "up" as const, triggeredAt: "102108", releasedAt: null, triggerPrice: 94_200, staticVi: false, dynamicVi: true, dispersionRate: 6.4 },
-    { code: "051910", name: "LG화학", market: "kospi" as const, direction: "down" as const, triggeredAt: "100415", releasedAt: "100615", triggerPrice: 312_000, staticVi: true, dynamicVi: true, dispersionRate: -8.1 },
-  ];
-  const filtered = scope === "all" ? allEvents : allEvents.filter((event) => event.market === scope);
-  return {
-    scope,
-    phase: "regular",
-    receivedAt: RECEIVED_AT,
-    source: "kiwoom",
-    events: part(filtered),
-  };
-};
-
 const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
   const isKosdaq = scope === "kosdaq";
-  const krxEok = isKosdaq ? 48_000 : scope === "kospi" ? 71_000 : 119_000;
-  const nxtEok = isKosdaq ? 12_000 : scope === "kospi" ? 14_000 : 26_000;
   const allDisclosures = [
     { code: "000660", name: "SK하이닉스", market: "kospi" as const, category: "contract" as const, reportName: "단일판매·공급계약체결(HBM4 장기공급)", receiptNo: "20261109000101", receiptDate: "20261109", filer: "SK하이닉스", remarks: "", changeRate: 4.1 },
     { code: "005930", name: "삼성전자", market: "kospi" as const, category: "shareholder" as const, reportName: "자기주식 취득 및 소각 결정", receiptNo: "20261109000088", receiptDate: "20261109", filer: "삼성전자", remarks: "", changeRate: 2.4 },
@@ -370,20 +329,6 @@ const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
             },
           ],
     }),
-    sessionDna: part({
-      day: "2026-11-09",
-      activeWindow: "krxMid",
-      krxTradeValueEok: krxEok,
-      nxtTradeValueEok: nxtEok,
-      windows: [
-        { id: "nxtPre", label: "NXT 프리", timeRange: "08:00–08:50", foreignDeltaEok: 35, institutionDeltaEok: -15, individualDeltaEok: -20, programDeltaEok: 12, sampleCount: 10 },
-        { id: "krxOpen", label: "장초반", timeRange: "09:00–09:30", foreignDeltaEok: 420, institutionDeltaEok: 180, individualDeltaEok: -590, programDeltaEok: 210, sampleCount: 30 },
-        { id: "krxMid", label: "본장", timeRange: "09:30–14:30", foreignDeltaEok: 680, institutionDeltaEok: -240, individualDeltaEok: -410, programDeltaEok: 310, sampleCount: 120 },
-        { id: "krxClose", label: "마감", timeRange: "14:30–15:30", foreignDeltaEok: 0, institutionDeltaEok: 0, individualDeltaEok: 0, programDeltaEok: 0, sampleCount: 0 },
-        { id: "nxtMain", label: "NXT 전반", timeRange: "15:30–18:00", foreignDeltaEok: 0, institutionDeltaEok: 0, individualDeltaEok: 0, programDeltaEok: 0, sampleCount: 0 },
-        { id: "nxtLate", label: "NXT 후반", timeRange: "18:00–20:00", foreignDeltaEok: 0, institutionDeltaEok: 0, individualDeltaEok: 0, programDeltaEok: 0, sampleCount: 0 },
-      ],
-    }),
     brokerBook: part({
       totalBidRemaining: isKosdaq ? 1_450_000 : 3_240_000,
       totalAskRemaining: isKosdaq ? 1_830_000 : 2_036_000,
@@ -440,10 +385,6 @@ export function marketOverviewBaseline(url: URL, method: string): FixtureReply |
   if (route === "derived") {
     const scope = parseScope(url.searchParams.get("scope"));
     return scope === null ? null : { body: derived(scope) };
-  }
-  if (route === "vi") {
-    const scope = parseScope(url.searchParams.get("scope"));
-    return scope === null ? null : { body: vi(scope) };
   }
   if (route === "pro") {
     const scope = parseScope(url.searchParams.get("scope"));

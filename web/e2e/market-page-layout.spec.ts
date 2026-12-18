@@ -461,17 +461,6 @@ test.describe("시장 종합 레이아웃", () => {
             status: "ok",
             value: { krxTradeValueEok: 0, nxtTradeValueEok: 15_000, krxRatioPct: 0, nxtRatioPct: 100 },
           },
-          attribution: {
-            status: "ok",
-            value: {
-              market: "kospi",
-              indexChangePoints: 0,
-              basis: "nxtPreMarket",
-              topPositive: [{ code: "005930", name: "삼성전자", market: "kospi", changeRate: 2.4, points: 11.42, capDeltaEok: 82_000 }],
-              topNegative: [{ code: "051910", name: "LG화학", market: "kospi", changeRate: -1.8, points: -2.1, capDeltaEok: -9_000 }],
-              topTwoConcentrationPct: 64.5,
-            },
-          },
           maThrust: {
             status: "ok",
             value: { asOf: "2026-11-09", totalStocks: 601, above5Pct: 60.0, above20Pct: 55.0, above60Pct: 50.0, above200Pct: 45.0, history20d: [{ date: "2026-11-09", above20Pct: 55.0 }] },

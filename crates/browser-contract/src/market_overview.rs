@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{ApiErrorBody, Broker, IndexFutures, KiwoomTheme, KstDate, Market, SymbolCode, UnixSeconds, ViDirection};
+use crate::{ApiErrorBody, Broker, IndexFutures, KiwoomTheme, KstDate, Market, SymbolCode, UnixSeconds};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -376,35 +376,6 @@ pub struct MarketOverviewVenueShare {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct MarketOverviewAttributionRow {
-    pub code: SymbolCode,
-    pub name: String,
-    pub market: Market,
-    pub change_rate: f64,
-    pub points: f64,
-    pub cap_delta_eok: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewAttribution {
-    pub market: Market,
-    pub index_change_points: f64,
-    pub top_positive: Vec<MarketOverviewAttributionRow>,
-    pub top_negative: Vec<MarketOverviewAttributionRow>,
-    pub top_two_concentration_pct: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub snapshot_day: Option<KstDate>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub basis: Option<MarketOverviewBasis>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct MarketOverviewMaHistoryPoint {
     pub date: KstDate,
     pub above_20_pct: f64,
@@ -435,7 +406,6 @@ pub struct MarketOverviewDerivedCard {
     #[ts(optional)]
     pub histogram_basis: Option<MarketOverviewBasis>,
     pub venue_share: MarketOverviewPart<MarketOverviewVenueShare>,
-    pub attribution: MarketOverviewPart<MarketOverviewAttribution>,
     pub ma_thrust: MarketOverviewPart<MarketOverviewMaThrust>,
 }
 
@@ -447,34 +417,6 @@ pub struct MarketOverviewThemesCard {
     pub received_at: Option<UnixSeconds>,
     pub source: Broker,
     pub themes: MarketOverviewPart<Vec<KiwoomTheme>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewViEvent {
-    pub code: SymbolCode,
-    pub name: String,
-    pub market: Market,
-    pub direction: ViDirection,
-    pub triggered_at: String,
-    pub released_at: Option<String>,
-    #[ts(type = "number | null")]
-    pub trigger_price: Option<u64>,
-    pub static_vi: bool,
-    pub dynamic_vi: bool,
-    pub dispersion_rate: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewViCard {
-    pub scope: MarketOverviewScope,
-    pub phase: MarketOverviewPhase,
-    pub received_at: Option<UnixSeconds>,
-    pub source: Broker,
-    pub events: MarketOverviewPart<Vec<MarketOverviewViEvent>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -515,60 +457,6 @@ pub struct MarketOverviewRrg {
     pub as_of: Option<KstDate>,
     pub themes: Vec<MarketOverviewRrgSeries>,
     pub sectors: Vec<MarketOverviewRrgSeries>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum MarketOverviewSessionWindowId {
-    NxtPre,
-    KrxOpen,
-    KrxMid,
-    KrxClose,
-    NxtMain,
-    NxtLate,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewSessionFutures {
-    pub individual_delta_eok: f64,
-    pub foreign_delta_eok: f64,
-    pub institution_delta_eok: f64,
-    pub sample_count: u32,
-    pub traded: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewSessionWindow {
-    pub id: MarketOverviewSessionWindowId,
-    pub label: String,
-    pub time_range: String,
-    pub foreign_delta_eok: f64,
-    pub institution_delta_eok: f64,
-    pub individual_delta_eok: f64,
-    pub program_delta_eok: f64,
-    pub sample_count: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub futures: Option<MarketOverviewSessionFutures>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct MarketOverviewSessionDna {
-    pub day: KstDate,
-    pub active_window: Option<MarketOverviewSessionWindowId>,
-    pub krx_trade_value_eok: f64,
-    pub nxt_trade_value_eok: f64,
-    pub windows: Vec<MarketOverviewSessionWindow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub snapshot_day: Option<KstDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -664,7 +552,6 @@ pub struct MarketOverviewProCard {
     pub phase: MarketOverviewPhase,
     pub received_at: Option<UnixSeconds>,
     pub rrg: MarketOverviewPart<MarketOverviewRrg>,
-    pub session_dna: MarketOverviewPart<MarketOverviewSessionDna>,
     pub broker_book: MarketOverviewPart<MarketOverviewBrokerBook>,
     pub disclosures: MarketOverviewPart<MarketOverviewDisclosureRadar>,
 }

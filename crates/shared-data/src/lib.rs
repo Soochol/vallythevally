@@ -284,10 +284,6 @@ impl SharedData {
         self.is_enabled() && self.market_samples.current().is_some_and(|loaded| loaded.day == day)
     }
 
-    pub fn any_market_samples_ready(&self) -> bool {
-        self.is_enabled() && self.market_samples.current().is_some()
-    }
-
     pub fn limit_snapshot_age(&self, limit: Duration) {
         let _ = self.snapshot_stale_limit.set(limit);
     }

@@ -86,11 +86,6 @@ pub fn routes(state: Arc<AppState>) -> Router {
             let (today_open, observed_open) = f.trading_days().await;
             reads::overview_themes(&f.0.shared_data, f.0.clock.now(), today_open, observed_open)
         }))
-        .route("/api/market-overview/vi", get(|State(f): Front, Query(q): Params| async move {
-            let (today_open, observed_open) = f.trading_days().await;
-            let directory = f.0.symbols.updates().borrow().clone();
-            reads::overview_vi(&f.0.shared_data, directory.as_deref(), &q, f.0.clock.now(), today_open, observed_open)
-        }))
         .route("/api/market-overview/derived", get(|State(f): Front, Query(q): Params| async move { reads::overview_derived(f.as_ref(), &q).await }))
         .route("/api/market-overview/pro", get(|State(f): Front, Query(q): Params| async move { reads::overview_pro(f.as_ref(), &q).await }))
         .route("/api/market-overview/flow/intraday", get(|State(f): Front, Query(q): Params| async move { reads::overview_intraday_flow(f.as_ref(), &q).await }))

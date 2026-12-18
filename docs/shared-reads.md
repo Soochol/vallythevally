@@ -10,12 +10,12 @@
   - 증권사 없는 스크리너(켰을 때): 스크리너 저장소 **사본**과 `KiwoomHandle::absent()`, 늘 거절하는 시세 공급원 `NoBroker`로 세운다. 공개 모드(`from_shared_data_only`)로만 돌아 자동 재조회를 시작하지 않는다. 분봉 조건은 공용 자료의 오늘 1분봉(`MinuteBook`)과 닫힌 날 분봉 판(`minute-closed/<YYYYMMDD>/<주기>.bin`)만 읽어 증권사를 부르지 않으며, 확정 봉 기준으로 다중 사용자 결과를 재사용한다([ADR 0068](adr/0068-screener-minute-bars-from-collector-closed-editions-and-live-book.md)).
   - ETF 장부(켰을 때): 기존 서버가 모은 PDF·좌수 폴더를 30분마다 다시 읽는다(`EtfBook::read_folders`). 네이버·KRX는 부르지 않는다.
 - **공용 자료만 읽는 계산**은 서버 크레이트의 `server::shared_reads`에 둔다. 순위(`find_ranking`, `SharedRanking::present`), 시장 개요 칸(`overview_*`), 종목 검색·조회(`search_in`, `symbol_in`)다. 운영자 서버의 순위·시장 개요 핸들러도 공용 자료 판을 먼저 읽고, 판에 없을 때만 증권사를 부른다. 형식 타입이 `shared-data` 크레이트에 있고 수집기와 공용 읽기 모두 그 타입을 직접 쓰기 때문이다.
-- **읽는 판**은 기존 서버와 같다(`SharedData::poll_once`가 `DataKind`마다 한 번씩 읽는다): 순위, 장중 테마, VI 발동, 시장 개요, 종목 사전, 시세 스냅샷(스크리너·히트맵 보드), 키움 테마(히트맵 키움 출처), 1분봉(히트맵 흐름·스크리너 오늘 분봉), 장중 호가 칸(`quote-cell-live`, 스크리너 호가벽·호가총잔량 조건), 장중 표본(`market-samples`, 장중 수급·프로 카드). 닫힌 날 분봉 판(`minute-closed`)은 스크리너가 쓰는 주기만 지연 적재해 30분 유휴 시 해제한다.
+- **읽는 판**은 기존 서버와 같다(`SharedData::poll_once`가 `DataKind`마다 한 번씩 읽는다): 순위, 장중 테마, VI 발동, 시장 개요, 종목 사전, 시세 스냅샷(스크리너·히트맵 보드), 키움 테마(히트맵 키움 출처), 1분봉(히트맵 흐름·스크리너 오늘 분봉), 장중 호가 칸(`quote-cell-live`, 스크리너 호가벽·호가총잔량 조건), 장중 표본(`market-samples`, 장중 수급). 닫힌 날 분봉 판(`minute-closed`)은 스크리너가 쓰는 주기만 지연 적재해 30분 유휴 시 해제한다.
 - **ETF 핸들러**는 `EtfHost`(ETF 장부, 스크리너, 종목 사전)에 대해 일반화했다. 기존 서버의 `AppState`와 공용 읽기의 `EtfReads`가 함께 구현한다.
 - **시장 개요 파생·프로·장중 수급**(`derived`·`pro`·`flow/intraday`) 핸들러는 `OverviewHost`(시계, 공용 자료 판, 종목 사전, 스크리너(없을 수 있음), `MarketOverview`의 이평선·공시·표본 캐시, 키움 테마 카탈로그, 스냅샷 저장소, 대체 증권사 표시)에 대해 일반화했다. 기존 서버의 `AppState`와 공용 읽기의 `Reads`가 함께 구현한다.
   - 증권사를 부르는 대체 경로와 서버가 모은 장중 표본은 host가 운영자 실시간 공급원(`operator_sources`: 지수 시세·NXT 거래대금·순위로 만드는 호가 장부)을 줄 때만 쓴다. `AppState`만 주고 `Reads`는 주지 않으므로, 공용 읽기(`server::shared_reads::overview_derived`·`overview_pro`·`overview_intraday_flow`)는 키움에 닿지 않는다.
   - 스크리너 사본이 없으면 이평선·일봉 입력이 빈 것으로 계산한다. 기존 서버에서 저장소가 비었을 때와 같다. 종목 목록은 종목 사전에서 만든다.
-  - 장 마감 뒤에 보여 줄 마지막 값(거래소 비중, 시총 기여, 세션 DNA, 호가 장부, 장중 수급)은 `SnapshotStore`에 둔다. 기존 서버는 운영자 SQLite(`market_overview_snapshots`)에, 공용 읽기는 프로세스 메모리(`MemorySnapshots`)에 둔다. 디스크와 운영자 DB에 쓰지 않는다. 같은 지표·범위는 거래일이 같거나 새로울 때만 바꾸고, 5분 쓰로틀도 같다.
+  - 장 마감 뒤에 보여 줄 마지막 값(거래소 비중, 호가 장부, 장중 수급)은 `SnapshotStore`에 둔다. 기존 서버는 운영자 SQLite(`market_overview_snapshots`)에, 공용 읽기는 프로세스 메모리(`MemorySnapshots`)에 둔다. 디스크와 운영자 DB에 쓰지 않는다. 같은 지표·범위는 거래일이 같거나 새로울 때만 바꾸고, 5분 쓰로틀도 같다.
   - 공시 레이더는 `TIKK_API_FINANCIAL_DB`를 읽기 전용으로 연다(`Store::open_read_only`). 주지 않으면 공시 칸은 `not_prepared`다.
 - **히트맵**은 계정의 `heatmap_themes` 문서를 쓴다. `api`가 `AccountDocuments`로 자기 문서 저장소를 넘기고, 세션 확인이 요청에 계정(`ReadAccount`)을 붙인다.
   - 문서가 없으면 빈 테마다.  - 문서는 읽을 때 기존 서버와 같은 규칙(`check_heatmap_themes`: 테마 100개, 테마마다 종목 60개 등)으로 검사한다. 어기면 `400`이다. 키움 출처(`source=kiwoom`)는 문서를 읽지 않는다.
@@ -87,8 +87,8 @@
 | `GET /api/symbol-logos?symbols=` | 공용 자료의 로고 파일([종목 로고](symbol-logos.md)) |
 | `POST /api/rankings` | 순위 판. 수집기가 미리 만든 조건과 쪽 수만 답하고 나머지는 `404 not_prepared`다. 본문 상한 4 KiB |
 | `GET /api/market-overview/{index,sectors,flow,turnover,streaks}` | 시장 개요 판 |
-| `GET /api/market-overview/themes`, `GET /api/market-overview/vi` | 장중 테마, VI 발동 판(오늘 관측일만) |
-| `GET /api/market-overview/derived?scope=`, `GET /api/market-overview/pro?scope=` | 시세 스냅샷(KRX·NXT·통합), 시장 개요 판, 1분봉, 순위 판, 장중 테마, 키움 테마, 장중 표본, 스크리너 사본(켰을 때), 재무 저장소(켰을 때), 메모리 스냅샷 |
+| `GET /api/market-overview/themes` | 장중 테마 판(오늘 관측일만) |
+| `GET /api/market-overview/derived?scope=`, `GET /api/market-overview/pro?scope=` | 시세 스냅샷(KRX·NXT·통합), 시장 개요 판, 1분봉, 순위 판, 장중 테마, 키움 테마, 스크리너 사본(켰을 때), 재무 저장소(켰을 때), 메모리 스냅샷 |
 | `GET /api/market-overview/flow/intraday?market=` | 장중 표본, 메모리 스냅샷 |
 | `GET /api/symbols/{code}/financials`, `GET /api/symbols/{code}/financial-source` | 재무 저장소(켰을 때만) |
 | `GET /api/screener/status`, `POST /api/screener/run`, `POST /api/screener/live` | 스크리너 저장소 사본, 시세 스냅샷, 오늘 1분봉(`MinuteBook`), 닫힌 날 분봉 판(`minute-closed`)(켰을 때만). 본문 상한 64 KiB |

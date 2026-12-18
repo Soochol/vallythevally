@@ -216,15 +216,16 @@ async fn market_overview_cards_come_from_the_board_and_a_missing_card_is_not_pre
     assert!(not_prepared(&h.get("/api/market-overview/streaks?market=kospi").await));
     assert!(not_prepared(&h.get("/api/market-overview/flow?market=kospi").await));
     assert!(not_prepared(&h.get("/api/market-overview/themes").await));
-    assert!(not_prepared(&h.get("/api/market-overview/vi?scope=all").await));
     assert_eq!(h.get("/api/market-overview/index").await.0, 400);
 }
 
 #[tokio::test]
 async fn only_the_shared_read_routes_exist() {
     let h = Harness::start();
-    for path in ["/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
-        assert_eq!(h.get(path).await.0, 404, "{path}");
+    for path in ["/api/market-overview/vi", "/api/market-overview/vi?scope=all", "/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
+        let answer = h.get(path).await;
+        assert_eq!(answer.0, 404, "{path}");
+        assert!(!not_prepared(&answer), "{path}: {answer:?}");
     }
 }
 
@@ -894,7 +895,8 @@ async fn derived_card_reads_the_venue_snapshots_and_keeps_the_last_share_in_memo
     h.refresh().await;
     let (status, before) = h.get("/api/market-overview/derived?scope=all").await;
     assert_eq!(status, 200, "{before}");
-    assert!(part_not_prepared(&before["histogram"]) && part_not_prepared(&before["venueShare"]) && part_not_prepared(&before["attribution"]), "{before}");
+    assert!(part_not_prepared(&before["histogram"]) && part_not_prepared(&before["venueShare"]), "{before}");
+    assert!(before.get("attribution").is_none(), "{before}");
     write_symbols(h.shared());
     write_snapshot(h.shared(), vec![snapshot_row("005930", 71_000, 70_000), snapshot_row("000660", 99_000, 100_000)]);
     write_venue_snapshot(h.shared(), DataKind::SnapshotKrx, vec![venue_row("005930", 30_000), venue_row("000660", 50_000)]);
@@ -917,27 +919,18 @@ async fn derived_card_reads_the_venue_snapshots_and_keeps_the_last_share_in_memo
 }
 
 #[tokio::test]
-async fn pro_card_builds_session_dna_from_shared_samples_and_needs_no_broker() {
-    let (h, moving) = overview_harness();
-    h.refresh().await;
-    let (status, before) = h.get("/api/market-overview/pro?scope=kospi").await;
-    assert_eq!(status, 200, "{before}");
-    for part in ["rrg", "sessionDna", "brokerBook", "disclosures"] {
-        assert!(part_not_prepared(&before[part]), "{part}: {before}");
-    }
-    write_symbols(h.shared());
-    write_samples(h.shared());
+async fn pro_card_omits_session_dna_and_needs_no_broker() {
+    let (h, _moving) = overview_harness();
     h.refresh().await;
     let inputs = files_under(h.shared());
-    let (status, card) = h.get("/api/market-overview/pro?scope=kospi").await;
-    assert_eq!(status, 200, "{card}");
-    assert_eq!((card["scope"].as_str(), card["sessionDna"]["status"].as_str(), card["sessionDna"]["value"]["day"].as_str()), (Some("kospi"), Some("ok"), Some("2026-11-09")), "{card}");
-    assert!(part_not_prepared(&card["brokerBook"]) && part_not_prepared(&card["disclosures"]), "{card}");
+    let (status, before) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{before}");
+    assert_eq!(before["scope"].as_str(), Some("kospi"));
+    assert!(before.get("sessionDna").is_none(), "{before}");
+    for part in ["rrg", "brokerBook", "disclosures"] {
+        assert!(part_not_prepared(&before[part]), "{part}: {before}");
+    }
     assert_eq!(h.get("/api/market-overview/pro?scope=nyse").await.0, 400);
-    moving.jump(ONE_DAY_SECS);
-    let (status, next_day) = h.get("/api/market-overview/pro?scope=kospi").await;
-    assert_eq!(status, 200, "{next_day}");
-    assert_eq!((next_day["sessionDna"]["status"].as_str(), next_day["sessionDna"]["value"]["snapshotDay"].as_str()), (Some("ok"), Some("2026-11-09")), "{next_day}");
     assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
 }
 
@@ -2252,8 +2245,8 @@ async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_overri
     assert_eq!((status, idx["context"]["phase"].as_str()), (200, Some("closed")), "{idx}");
     let (status, themes) = ask(app.clone(), "/api/market-overview/themes").await;
     assert_eq!((status, themes["phase"].as_str()), (200, Some("closed")), "{themes}");
-    let (status, vi) = ask(app.clone(), "/api/market-overview/vi?scope=all").await;
-    assert_eq!((status, vi["phase"].as_str()), (200, Some("closed")), "{vi}");
+    let vi_res = app.clone().oneshot(Request::get("/api/market-overview/vi?scope=all").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(vi_res.status().as_u16(), 404);
 
     std::fs::write(hoga_cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
     let saturday = KstTime::from_kst_civil(KstDate::new(2026, 11, 7).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap());
@@ -2265,8 +2258,6 @@ async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_overri
     assert_eq!((status, idx["context"]["phase"].as_str()), (200, Some("regular")), "{idx}");
     let (status, themes) = ask(open_app.clone(), "/api/market-overview/themes").await;
     assert_eq!((status, themes["error"]["code"].as_str()), (404, Some("not_prepared")), "{themes}");
-    let (status, vi) = ask(open_app, "/api/market-overview/vi?scope=all").await;
-    assert_eq!((status, vi["error"]["code"].as_str()), (404, Some("not_prepared")), "{vi}");
 }
 
 #[tokio::test]
@@ -2394,7 +2385,6 @@ async fn shared_reads_regular_derived_filters_0859_premarket_boards_until_regula
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["phase"], "regular");
     assert_eq!(body["venueShare"]["status"], "failed", "{body}");
-    assert_eq!(body["attribution"]["status"], "failed", "{body}");
     assert_eq!(body["histogram"]["status"], "failed", "{body}");
 }
 
