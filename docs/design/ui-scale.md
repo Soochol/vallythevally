@@ -55,8 +55,8 @@
 
 - [`pageFrame.css`](../../web/src/features/pages/pageFrame.css)의 `.page-frame`과 `.page-frame[data-full-width]`는 데스크톱에서 모두 가로 안쪽 여백 `--s3`(12px)를 쓴다. `.page-stage`의 바깥 여백 `--island-gap`(8px)과 합쳐 1440×900에서 틀 안쪽 기준선은 20px이며, `.desktop-topbar` 내용 시작선과 같다. `.page-frame-status-strip`에는 아래 구분선을 두지 않는다.
 - 카드·표·도식 묶음 같은 구획은 창(`.window-frame`)과 같이 `background: var(--surface)`, `border: 0`, `border-radius: var(--r-l)`을 쓰고, 구획 사이는 `--bg` 바탕 위 간격으로 나눈다. 구획 테두리와 구획 사이 구분선은 두지 않는다.
-- 구획 안쪽 가로 여백은 `--win-pad-x`(12px)다. 맨 왼쪽 열의 줄 시작 위치는 틀 안쪽 기준선(20px)과 구획 안쪽 기준선(32px) 두 가지로 맞춘다.
-- 굵기 600은 핵심 수치와 고른 상태에만 쓰고, 제목과 값은 500, 이름표·열 머리·본문은 400을 쓴다. 이름표·단위·설명은 `--text-3`, 축 눈금·범례·보합 값은 `--text-2`를 쓴다.
+- 구획 안쪽 가로 여백은 `--win-pad-x`(`tokens.css`의 `[data-density]`를 따르며 기본 `compact` 밀도에서 12px)다. 맨 왼쪽 열의 줄 시작 위치는 1440×900 `compact` 밀도에서 틀 안쪽 기준선(20px)과 구획 안쪽 기준선(32px) 두 가지로 맞춘다.
+- 굵기와 글자색 단은 위 표의 규칙을 따른다.
 
 ## 뜨는 틀과 고르기 단추
 
@@ -89,5 +89,5 @@
 | `src/styles/selRing.test.ts` | 고른 표시에 밑줄·왼쪽 띠가 없다 |
 | `src/styles/scrollbar.test.ts` | 스크롤바 모양이 `index.css` 한 곳에만 있다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
-| `e2e/design-audit.spec.ts` | 작업 영역과 다섯 페이지 모든 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선 |
+| `e2e/design-audit.spec.ts` | 작업 영역과 다섯 페이지 24개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |
