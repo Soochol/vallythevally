@@ -68,6 +68,25 @@ const radians = (degrees: number): number => (degrees * Math.PI) / 180;
 const degrees = (rad: number): number => ((rad * 180) / Math.PI + 360) % 360;
 const POW7_25 = 25 ** 7;
 
+export interface Oklch { l: number; c: number; h: number }
+
+export function toOklch({ r, g, b }: Rgba): Oklch {
+  const [lr, lg, lb] = [linear(r), linear(g), linear(b)];
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const lightness = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const bAxis = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  const c = Math.hypot(a, bAxis);
+  return { l: lightness, c, h: c < 1e-7 ? 0 : degrees(Math.atan2(bAxis, a)) };
+}
+
+export function hueDistance(first: number, second: number): number {
+  const diff = (((first - second) % 360) + 360) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
 export function deltaE2000(first: Rgba, second: Rgba): number {
   const [l1, a1, b1] = lab(first);
   const [l2, a2, b2] = lab(second);

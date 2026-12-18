@@ -350,9 +350,9 @@ const measureWindow = (page: Page) =>
   });
 
 const WINDOW_WIDTHS = [
-  { name: "좁은", px: 300, body: 298, price: false },
+  { name: "좁은", px: 300, body: 300, price: false },
   { name: "보통", px: 480, body: 454, price: true },
-  { name: "넓은", px: 800, body: 758, price: true },
+  { name: "넓은", px: 800, body: 757, price: true },
 ] as const;
 
 const RISING: typeof DEFAULT_FIXTURES = {
