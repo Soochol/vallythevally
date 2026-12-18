@@ -78,6 +78,7 @@ export async function measureUiDetails(page: Page): Promise<UiDetails> {
 
     const invisibleColor = (color: string): boolean => color === "transparent" || color === gridLine || /(?:,\s*|\/\s*)0\)$/.test(color);
     const controlSelector = "button, [role=button], [role=tab], input, select, [role=combobox]";
+    const tileSelector = ".etf-tile, .hm-tile, .mk-tile";
     const sides = [
       ["top", "t"],
       ["right", "r"],
@@ -117,7 +118,7 @@ export async function measureUiDetails(page: Page): Promise<UiDetails> {
           borderGroups.set(key, { selector: name, sides: new Set([short]), color });
         }
       }
-      if (element.matches(controlSelector)) heights.add(Math.round(box.height));
+      if (element.matches(controlSelector) && !element.matches(tileSelector)) heights.add(Math.round(box.height));
       const textNode = Array.from(element.childNodes).find((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
       if (!textNode) continue;
       texts += 1;
@@ -199,7 +200,9 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
     };
 
     const controlSelector = "button, [role=button], [role=tab], input, select, [role=combobox], textarea";
+    const groupSelector = ".ui-seg, .bt-segment, .cm-editor";
     const recordedControls = new Set<Element>();
+    const visitedGroups = new Set<Element>();
     const insideRecordedControl = (element: Element): boolean => {
       let current: Element | null = element;
       while (current && current !== body) {
@@ -210,20 +213,32 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
     };
 
     const items: { x: number; y: number; selector: string; text: string; kind: "control" | "text" }[] = [];
+    const recordControl = (target: Element): void => {
+      const box = target.getBoundingClientRect();
+      if (isInViewport(box) && !isHidden(target) && !isClipped(box, target.parentElement)) {
+        recordedControls.add(target);
+        items.push({
+          x: Math.round(box.left),
+          y: Math.round(box.top + box.height / 2),
+          selector: describeElement(target),
+          text: (target.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 40),
+          kind: "control",
+        });
+      }
+    };
+
     for (const element of body.querySelectorAll("*")) {
-      if (element.closest("svg, canvas") !== null) continue;
-      if (element.matches(controlSelector)) {
-        const box = element.getBoundingClientRect();
-        if (isInViewport(box) && !isHidden(element) && !isClipped(box, element.parentElement)) {
-          recordedControls.add(element);
-          items.push({
-            x: Math.round(box.left),
-            y: Math.round(box.top + box.height / 2),
-            selector: describeElement(element),
-            text: (element.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 40),
-            kind: "control",
-          });
+      if (element.closest("svg, canvas, .mk-lines-yaxis, .mk-lines-xaxis") !== null) continue;
+      const group = element.closest(groupSelector);
+      if (group !== null) {
+        if (!visitedGroups.has(group)) {
+          visitedGroups.add(group);
+          recordControl(group);
         }
+        continue;
+      }
+      if (element.matches(controlSelector)) {
+        recordControl(element);
         continue;
       }
       if (insideRecordedControl(element) || isHidden(element)) continue;
