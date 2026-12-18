@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { isMinutePeriod } from "../src/lib/symbol";
 import { isVenue } from "../src/lib/venue";
 import { cell, chartOf, expect, fixedWait, pickChartPeriod, test, type Scenario, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock, drawingDock, showOnAllPeriods, withDrawingRail } from "./drawing-probe";
+import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock, drawingDock, showOnAllPeriods } from "./drawing-probe";
 
 async function dragBetween(page: Page, from: [number, number], to: [number, number]) {
   const a = await chartPoint(page, ...from);
@@ -27,7 +27,6 @@ async function savedOf(scenario: Scenario, tool: string) {
 test("측정 그룹 네 도구를 골라 놓고, 포지션 목표가 핸들을 끌고, 새로고침 뒤에도 보인다", async ({ page, scenario }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  withDrawingRail(scenario);
   await open(page);
   const bar = await expandDock(page);
   await expect(bar.getByRole("button", { name: "측정 도구 펼치기", exact: true })).toBeVisible();
@@ -130,7 +129,6 @@ test("날짜·가격 범위, 기준봉 VWAP, 구간 거래량 프로파일을 �
   const traded = (symbol: string) => scenario.market.page({ symbol }).bars.some((b) => b.v > 0);
   const symbol = traded("IDX:001") ? "IDX:001" : "005930";
   expect(traded(symbol), `${symbol} 봉의 거래량`).toBe(true);
-  withDrawingRail(scenario);
   await page.goto(symbol === "IDX:001" ? "/" : `/?symbol=${symbol}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   const saved = () => scenario.documents.drawings(symbol);

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, test, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool, expandDock, withDrawingRail } from "./drawing-probe";
+import { chartPoint, drawings, mirror, open, pickTool, expandDock } from "./drawing-probe";
 
 const KST = 9 * 3600;
 const DAY = 86400;
@@ -19,7 +19,6 @@ async function drag(page: Page, from: [number, number], to: [number, number], sh
 test("도형 도구: 사각형·타원·꺾은선·붓을 그리고 새로고침 뒤에도 같은 자리에 보인다", async ({ page, scenario }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  withDrawingRail(scenario);
   await open(page);
   const count = async () => (await drawings(scenario)).length;
 
@@ -129,7 +128,6 @@ test("꺾은선: 꼭짓점 사이에 차트를 확대하면 같은 화면 자리
 test("삼각형: 도형 그룹 메뉴에서 골라 세 점을 찍으면 점 셋이 저장되고 새로고침 뒤에도 같은 자리에 보인다", async ({ page, scenario }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  withDrawingRail(scenario);
   await open(page);
   await pickTool(page, "도형", "삼각형");
   const corners = await Promise.all(([[0.3, 0.7], [0.4, 0.4], [0.5, 0.7]] as const).map(([x, y]) => chartPoint(page, x, y)));

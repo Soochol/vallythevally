@@ -14,11 +14,11 @@ function preset(scenario: Scenario, patch: Record<string, unknown>) {
   scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, ...patch }, revision: state.revision + 1 });
 }
 
-async function open(page: Page, openRail = true) {
+async function open(page: Page) {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-  if (openRail) await expandDock(page);
+  await expandDock(page);
   await page.mouse.move(5, 5);
 }
 
@@ -190,31 +190,23 @@ test("막대 위에서의 우클릭은 연속 그리기를 풀지 않는다", as
   await expect(strength).toBeHidden();
 });
 
-test("막대를 숨겨도 ? 단축키 도움말이 열리고 닫으면 막대와 손잡이가 없다", async ({ page, scenario }) => {
-  preset(scenario, { toolbarHidden: true });
-  await open(page, false);
-  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
-  await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
+test("차트 칸에서 ? 단축키로 도움말이 ? 버튼 바로 옆에 열리고 닫아도 막대가 유지된다", async ({ page }) => {
+  await open(page);
+  const helpBtn = dock(page).getByRole("button", { name: "드로잉 단축키 도움말", exact: true });
+  await expect(helpBtn).toBeVisible();
+  const helpBtnBox = (await helpBtn.boundingBox())!;
   await cell(page).focus();
   await page.keyboard.press("Shift+Slash");
   const help = page.getByRole("dialog", { name: "드로잉 단축키", exact: true });
   await expect(help).toBeVisible();
   const helpBox = (await help.boundingBox())!;
-  expect(helpBox.x).toBeGreaterThan(0);
-  expect(helpBox.y).toBeGreaterThan(0);
+  expect(helpBox.x).toBeGreaterThanOrEqual(helpBtnBox.x + helpBtnBox.width - 1);
+  expect(helpBox.y).toBeGreaterThanOrEqual(0);
+  expect(helpBox.x + helpBox.width).toBeLessThanOrEqual(1440);
+  expect(helpBox.y + helpBox.height).toBeLessThanOrEqual(900);
   await help.getByRole("button", { name: "도움말 닫기", exact: true }).click();
   await expect(help).toBeHidden();
-  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
-});
-
-test("그리기 단추를 키보드로 누르면 막대가 나타나고 초점이 활성 칸으로 간다", async ({ page, scenario }) => {
-  preset(scenario, { toolbarHidden: true });
-  await open(page, false);
-  const toggle = page.getByTestId("chart-drawing-toggle").first();
-  await toggle.focus();
-  await page.keyboard.press("Enter");
-  await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest("section")?.getAttribute("aria-label") ?? document.activeElement?.tagName)).toMatch(/^칸 1/);
+  await expect(dock(page)).toBeVisible();
 });
 
 test("연속 그리기 상태 바는 드래그 핸들로 차트 위에서 옮길 수 있고 도구를 바꿔도 위치를 유지하며 경계 안에 머문다", async ({ page, scenario }) => {

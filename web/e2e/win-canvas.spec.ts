@@ -6,7 +6,6 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { windowId } from "../src/layout/kinds";
 import { parsePlacement } from "../src/layout/placement";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pickChartPeriod, pollSaved, reloadChart, type Scenario, test } from "./harness";
-import { withDrawingRail } from "./drawing-probe";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
@@ -236,7 +235,6 @@ test("크게 본 차트 위에서도 위 막대가 기존 관심종목을 드러
 
 test("뒤 차트를 Enter로 크게 보면 활성 칸이 따라가고 도구 막대는 창 밖에 그대로 있으며 다음 창 요청이 크게 보기를 끝낸다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  withDrawingRail(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await header(page, "cell-1").click({ position: { x: 18, y: 17 } });
@@ -301,7 +299,6 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
 
 test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 닫기 되돌리기가 작동한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  withDrawingRail(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => overlapCount(page)).toBe(1);
@@ -418,7 +415,6 @@ test("머리 키보드 조작과 화면 크기 변경은 비율을 보존하고 
 
 test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시간 봉을 받으며 팝오버는 창 위에 뜬다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  withDrawingRail(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.subscriptions().map((entry) => entry.symbol).sort()).toEqual(["000660", "005930"]);

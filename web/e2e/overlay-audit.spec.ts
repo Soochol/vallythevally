@@ -277,7 +277,6 @@ test("overlay-measure e01 차트 팝오버 1 @measure", async ({ page, scenario 
   await measureOverlay(page, page.getByRole("menu", { name: "가격축 방식" }), "axis-mode", "menu");
   await page.keyboard.press("Escape");
 
-  await page.locator('[data-testid="chart-drawing-toggle"]').first().click();
   await page.getByRole("button", { name: "선 도구 펼치기", exact: true }).click();
   await measureOverlay(page, page.getByRole("menu").first(), "draw-flyout", "menu");
   await page.keyboard.press("Escape");

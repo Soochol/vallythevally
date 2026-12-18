@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, test, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock, withDrawingRail } from "./drawing-probe";
+import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock } from "./drawing-probe";
 
 async function clickAt(page: Page, spots: readonly (readonly [number, number])[]) {
   for (const [fx, fy] of spots) {
@@ -13,7 +13,6 @@ async function clickAt(page: Page, spots: readonly (readonly [number, number])[]
 test("피보나치 되돌림과 확장을 놓고, 수준을 끄고, 새로고침 뒤에도 같은 자리에 보인다", async ({ page, scenario }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  withDrawingRail(scenario);
   await open(page);
 
   await cell(page).focus();
@@ -57,7 +56,6 @@ test("피보나치 되돌림과 확장을 놓고, 수준을 끄고, 새로고침
 test("피보나치 팬·시간대와 갠 팬·상자를 놓고, 핸들을 끌고, 수준을 끄고, 새로고침 뒤에도 같은 자리에 보인다", async ({ page, scenario }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  withDrawingRail(scenario);
   await open(page);
   const r = (await chartOf(cell(page)).boundingBox())!;
   const savedOf = async (tool: string) => (await drawings(scenario)).find((d) => d.tool === tool)!;
