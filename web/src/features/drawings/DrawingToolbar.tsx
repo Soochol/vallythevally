@@ -79,8 +79,6 @@ function useScrollOverflow(scroller: React.RefObject<HTMLElement | null>, pinned
   return more;
 }
 
-const setToolbarHidden = (toolbarHidden: boolean) => useUiStore.getState().setDrawingPrefs({ toolbarHidden });
-
 function usePinnedRoom(run: React.RefObject<HTMLElement | null>, count: number) {
   const [room, setRoom] = useState(Infinity);
   useLayoutEffect(() => {
@@ -110,26 +108,20 @@ function chartShown(layout: EditableLayout, mode: "dock" | "canvas") {
 export function DrawingToolbar() {
   const mode = useUiStore((s) => s.prefs.placementMode);
   const shown = useLayoutStore((s) => chartShown(s.layout, mode));
-  const hidden = useUiStore((s) => s.prefs.drawing.toolbarHidden);
+  if (!shown) return null;
+  return <DrawingRail />;
+}
+
+function DrawingRail() {
   const [help, setHelp] = useState(false);
   const helpAnchor = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (!shown) setHelp(false); }, [shown]);
   useEffect(() => {
-    if (!shown) return;
     const key = (e: KeyboardEvent) => {
       if (!ownsChartKeyboard(e) && e.code === "Slash" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && !isTypingTarget(e.target) && e.target instanceof HTMLElement && e.target.closest("section[aria-label^='칸 ']") && !cellDrawing(useDrawingSession.getState(), useSelectionStore.getState().activeCell).editor) { e.preventDefault(); setHelp((v) => !v); }
     };
     window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
-  }, [shown]);
-  if (!shown) return null;
+  }, []);
   const helpDialog = help && <DrawingHelp anchor={helpAnchor} close={() => setHelp(false)} />;
-  if (hidden) return helpDialog || null;
-  return <DrawingRail help={help} setHelp={setHelp} helpAnchor={helpAnchor} helpDialog={helpDialog} />;
-}
-
-interface RailHelp { help: boolean; setHelp(open: boolean): void; helpAnchor: React.RefObject<HTMLButtonElement | null>; helpDialog: React.ReactNode }
-
-function DrawingRail({ help, setHelp, helpAnchor, helpDialog }: RailHelp) {
   const active = useDrawingSession((s) => s.tool);
   const mode = useDrawingSession((s) => s.mode);
   const pinned = useDrawingSession((s) => s.pinnedTool);
@@ -180,7 +172,6 @@ function DrawingRail({ help, setHelp, helpAnchor, helpDialog }: RailHelp) {
     </div>
     <div className="draw-toolbar-end">
       <button ref={helpAnchor} className="draw-tool" aria-label="드로잉 단축키 도움말" title="드로잉 단축키" onClick={() => setHelp(!help)}>?</button>
-      <button className="draw-tool" aria-label="드로잉 도구 막대 숨기기" title="드로잉 도구 막대 숨기기" onClick={() => action(() => setToolbarHidden(true))}><span aria-hidden="true">«</span></button>
     </div>
     {helpDialog}
   </nav>;
@@ -254,15 +245,7 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
 function DrawingHelp({ anchor, close }: { anchor: React.RefObject<HTMLButtonElement | null>; close(): void }) {
   const keys = useActionKeys();
   const shortcuts = [...toolsByGroup().values()].flat().flatMap((tool) => { const shortcut = allShortcutsOf(keys, toolActionId(tool.tool)); return shortcut ? [{ tool, shortcut }] : []; });
-  const anchorRect = () => {
-    const own = anchor.current?.getBoundingClientRect();
-    if (own && (own.width > 0 || own.height > 0)) return own;
-    const toggle = document.querySelector<HTMLElement>('[data-active-window] [data-testid="chart-drawing-toggle"], [data-testid="chart-drawing-toggle"]')?.getBoundingClientRect();
-    if (toggle && (toggle.width > 0 || toggle.height > 0)) return toggle;
-    const area = document.querySelector<HTMLElement>('main[aria-label="작업 영역"]')?.getBoundingClientRect();
-    return area ? { left: area.left + 8, right: area.left + 8, top: area.top + 8, bottom: area.top + 8 } : undefined;
-  };
-  return <Popover anchor={anchor} anchorRect={anchorRect} follow placement="right" onClose={close} className="drawing-help" role="dialog" aria-label="드로잉 단축키">
+  return <Popover anchor={anchor} follow placement="right" onClose={close} className="drawing-help" role="dialog" aria-label="드로잉 단축키">
     <PopoverFrame head={{ title: "드로잉 단축키", onClose: close, closeLabel: "도움말 닫기" }}>
       <section className="draw-help-tools" aria-label="도구 단축키"><h3>도구</h3><div>{shortcuts.map(({ tool, shortcut }) => <p key={tool.tool}><span>{tool.label}</span><Kbd>{shortcut}</Kbd></p>)}</div></section>
       <div className="draw-help-sections">{gestureSections(registeredModes()).map((section) => <section key={section.title} aria-label={section.title}><h3>{section.title}</h3>{section.rows.map((h) => <p key={h.keys}><Kbd>{h.keys}</Kbd><span>{h.label}</span></p>)}</section>)}</div>

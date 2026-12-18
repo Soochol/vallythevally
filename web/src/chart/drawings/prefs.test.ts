@@ -3,23 +3,33 @@ import { DEFAULT_DRAWING_PREFS, DEFAULT_PINNED_TOOLS, DRAWING_PREFS_VERSION, par
 
 const saved = { magnet: false, magnetStrength: "strong", keepDrawing: true, pinnedTools: ["trendline"], newScope: "cell" };
 
-test("새 설정은 막대와 즐겨찾기 퀵 바를 숨긴 상태로 시작하고 버전을 2로 둔다", () => {
+test("새 설정은 즐겨찾기 퀵 바를 숨긴 상태로 시작하고 버전을 3으로 두며 toolbarHidden을 갖지 않는다", () => {
   expect(DEFAULT_DRAWING_PREFS.version).toBe(DRAWING_PREFS_VERSION);
-  expect(DEFAULT_DRAWING_PREFS.toolbarHidden).toBe(true);
+  expect(DEFAULT_DRAWING_PREFS.version).toBe(3);
   expect(DEFAULT_DRAWING_PREFS.favoritesBar).toBe(false);
+  expect(DEFAULT_DRAWING_PREFS).not.toHaveProperty("toolbarHidden");
   const prefs = parseDrawingPrefs({});
   expect(prefs.version).toBe(DRAWING_PREFS_VERSION);
-  expect(prefs.toolbarHidden).toBe(true);
   expect(prefs.favoritesBar).toBe(false);
+  expect(prefs).not.toHaveProperty("toolbarHidden");
 });
 
-test("version이 없는 옛 저장값은 다른 드로잉 설정을 유지하면서 한 번만 숨김 기본값으로 전환한다", () => {
-  const prefs = parseDrawingPrefs({ ...saved, toolbarHidden: false, favoritesBar: true });
+test.each([
+  ["버전 없음", undefined, true],
+  ["버전 없음", undefined, false],
+  ["버전 1", 1, true],
+  ["버전 1", 1, false],
+  ["NaN", Number.NaN, true],
+  ["NaN", Number.NaN, false],
+])("옛 저장값(%s, toolbarHidden=%s)은 다른 드로잉 설정을 유지하면서 favoritesBar를 끄고 toolbarHidden을 버린다", (_, version, toolbarHidden) => {
+  const raw = version === undefined
+    ? { ...saved, toolbarHidden, favoritesBar: true }
+    : { ...saved, version, toolbarHidden, favoritesBar: true };
+  const prefs = parseDrawingPrefs(raw);
   expect(prefs.version).toBe(DRAWING_PREFS_VERSION);
-  expect(prefs.toolbarHidden).toBe(true);
   expect(prefs.favoritesBar).toBe(false);
+  expect(prefs).not.toHaveProperty("toolbarHidden");
   expect(prefs).toMatchObject(saved);
-  expect(parseDrawingPrefs({ ...saved, version: Number.NaN, toolbarHidden: false }).toolbarHidden).toBe(true);
 });
 
 test("pinnedTools가 비어 있는 새 설정은 기본 추천 즐겨찾기를 쓰고 명시적으로 빈 배열을 저장하면 유지한다", () => {
@@ -27,12 +37,16 @@ test("pinnedTools가 비어 있는 새 설정은 기본 추천 즐겨찾기를 �
   expect(parseDrawingPrefs({ pinnedTools: [] }).pinnedTools).toEqual([]);
 });
 
-test("버전 2 저장값은 toolbarHidden과 favoritesBar를 그대로 읽고 불리언이 아니면 숨김으로 읽는다", () => {
-  const shown = parseDrawingPrefs({ ...saved, version: DRAWING_PREFS_VERSION, toolbarHidden: false, favoritesBar: true });
-  expect(shown.toolbarHidden).toBe(false);
-  expect(shown.favoritesBar).toBe(true);
-  expect(parseDrawingPrefs({ ...saved, version: DRAWING_PREFS_VERSION, toolbarHidden: "yes" }).toolbarHidden).toBe(true);
-  expect(parseDrawingPrefs({ ...saved, version: DRAWING_PREFS_VERSION, favoritesBar: "yes" }).favoritesBar).toBe(false);
+test("버전 2 저장값은 favoritesBar를 유지하고 toolbarHidden을 버리며 불리언이 아니면 끈다", () => {
+  const migrated = parseDrawingPrefs({ ...saved, version: 2, toolbarHidden: true, favoritesBar: true });
+  expect(migrated.version).toBe(DRAWING_PREFS_VERSION);
+  expect(migrated.favoritesBar).toBe(true);
+  expect(migrated).not.toHaveProperty("toolbarHidden");
+  expect(migrated).toMatchObject(saved);
+  expect(parseDrawingPrefs({ ...saved, version: 2, favoritesBar: "yes" }).favoritesBar).toBe(false);
+  const current = parseDrawingPrefs({ ...saved, version: DRAWING_PREFS_VERSION, toolbarHidden: true, favoritesBar: "yes" });
+  expect(current.favoritesBar).toBe(false);
+  expect(current).not.toHaveProperty("toolbarHidden");
 });
 
 test.each([

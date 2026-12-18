@@ -1,16 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
-
-vi.mock("../../stores/ui", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../stores/ui")>();
-  const useUiStore = Object.assign(
-    <T,>(selector?: (state: ReturnType<typeof actual.useUiStore.getState>) => T) =>
-      selector ? selector(actual.useUiStore.getState()) : actual.useUiStore.getState(),
-    actual.useUiStore,
-  );
-  return { ...actual, useUiStore };
-});
+import { expect, test } from "vitest";
 import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
 import { DrawingToolbar } from "./DrawingToolbar";
 import { createDrawingEditor } from "../../chart/drawings/liveEditor";
@@ -19,7 +9,6 @@ import { hlineDefaults } from "../../chart/drawings/tools/hline";
 import type { Tool } from "../../chart/drawings/toolSpec";
 import type { DrawingBody } from "../../chart/drawings/types";
 import { windowId } from "../../layout/kinds";
-import { useUiStore } from "../../stores/ui";
 
 const defaults = hlineDefaults();
 const drawing: DrawingBody = { id: "line", symbol: "005930", tool: "hline", points: [{ t: 1, price: 100 }], text: null, style: { ...defaults, line: { ...defaults.line, color: "#123456" }, label: { ...defaults.label, color: "#123456" } }, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "symbol" }, revision: 1 };
@@ -27,28 +16,25 @@ const drawing: DrawingBody = { id: "line", symbol: "005930", tool: "hline", poin
 const GROUP_LABEL: Record<Tool["group"], string> = { line: "선", fib: "피보나치·갠", shape: "도형", note: "주석", measure: "측정", pattern: "패턴" };
 
 test("드로잉 막대는 도구가 둘 이상인 그룹에 펼침 버튼을 두고 하단 유틸리티를 바로 제공한다", () => {
-  useUiStore.getState().setDrawingPrefs({ toolbarHidden: false });
-  try {
-    const html = renderToStaticMarkup(createElement(DrawingToolbar));
-    expect(html).toContain("data-chart-control");
-    for (const [group, label] of Object.entries(GROUP_LABEL) as [Tool["group"], string][]) {
-      const toggle = `aria-label="${label} 도구 펼치기"`;
-      if ((toolsByGroup().get(group)?.length ?? 0) > 1) expect(html).toContain(toggle);
-      else expect(html).not.toContain(toggle);
-    }
-    const selectPos = html.indexOf('aria-label="선택 도구"');
-    const brushPos = html.indexOf('aria-label="붓"');
-    const trendPos = html.indexOf('aria-label="추세선"');
-    expect(selectPos).toBeGreaterThan(-1);
-    expect(brushPos).toBeGreaterThan(selectPos);
-    expect(trendPos).toBeGreaterThan(brushPos);
-    expect(html.slice(selectPos, brushPos)).not.toContain("도구 펼치기");
-    expect(html).toContain("빠른 측정");
-    expect(html).toContain("드로잉 도구 더 보기");
-    expect(html).not.toContain("draw-separator");
-  } finally {
-    useUiStore.getState().setDrawingPrefs({ toolbarHidden: true });
+  const html = renderToStaticMarkup(createElement(DrawingToolbar));
+  expect(html).toContain("data-chart-control");
+  for (const [group, label] of Object.entries(GROUP_LABEL) as [Tool["group"], string][]) {
+    const toggle = `aria-label="${label} 도구 펼치기"`;
+    if ((toolsByGroup().get(group)?.length ?? 0) > 1) expect(html).toContain(toggle);
+    else expect(html).not.toContain(toggle);
   }
+  const selectPos = html.indexOf('aria-label="선택 도구"');
+  const brushPos = html.indexOf('aria-label="붓"');
+  const trendPos = html.indexOf('aria-label="추세선"');
+  expect(selectPos).toBeGreaterThan(-1);
+  expect(brushPos).toBeGreaterThan(selectPos);
+  expect(trendPos).toBeGreaterThan(brushPos);
+  expect(html.slice(selectPos, brushPos)).not.toContain("도구 펼치기");
+  expect(html).toContain("빠른 측정");
+  expect(html).toContain("드로잉 도구 더 보기");
+  expect(html).toContain("드로잉 단축키 도움말");
+  expect(html).not.toContain("드로잉 도구 막대 숨기기");
+  expect(html).not.toContain("draw-separator");
 });
 
 test("세부 설정 중앙 모달은 기존 글자·좌표·주기와 전체 스타일·템플릿·중앙 복귀를 제공하고 취소·확인 버튼을 두지 않는다", () => {
