@@ -192,7 +192,7 @@ test("시장 표시는 값이 없는 줄도 있는 줄과 같은 왼쪽 끝에 �
     const style = getComputedStyle(root.querySelector("mark")!);
     return { text, color: style.color, background: style.backgroundColor, weight: style.fontWeight };
   });
-  expect(markStyle).toEqual({ text: markStyle.text, color: markStyle.text, background: "rgba(0, 0, 0, 0)", weight: "700" });
+  expect(markStyle).toEqual({ text: markStyle.text, color: markStyle.text, background: "rgba(0, 0, 0, 0)", weight: "600" });
 });
 
 test("코스닥 필터로 결과가 없으면 전체에서 찾기가 보이고 누르면 결과가 나온다", async ({ page }) => {

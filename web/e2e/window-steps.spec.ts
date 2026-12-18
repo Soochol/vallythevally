@@ -93,7 +93,7 @@ test("관심종목은 W0 폭에서 낮은 순위 열을 숨기고 열 설정과 
 
   await watch.getByRole("button", { name: "관심종목 열 설정" }).click();
   const picker = page.getByRole("dialog", { name: "관심종목 열 설정" });
-  await expect(picker.getByRole("checkbox", { name: /프로그램/ })).toContainText("창이 좁아 숨김");
-  await expect(picker.getByRole("checkbox", { name: /고래/ })).toContainText("창이 좁아 숨김");
+  await expect(picker.locator("li", { has: page.getByRole("switch", { name: "프로그램" }) })).toContainText("창이 좁아 숨김");
+  await expect(picker.locator("li", { has: page.getByRole("switch", { name: "고래" }) })).toContainText("창이 좁아 숨김");
   await info.attach("watchlist-W0-picker", { body: await page.screenshot(), contentType: "image/png" });
 });

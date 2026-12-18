@@ -280,7 +280,7 @@ test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설
 
   await panel(page).getByRole("button", { name: "스크리너 열 설정" }).click();
   const pop = page.getByRole("dialog", { name: "스크리너 열 설정" });
-  const programCheck = pop.getByRole("checkbox", { name: "프로그램" });
+  const programCheck = pop.getByRole("switch", { name: "프로그램" });
   await expect(programCheck).toHaveAttribute("aria-checked", "false");
   await expect(programCheck).not.toContainText("조건");
   await programCheck.click();

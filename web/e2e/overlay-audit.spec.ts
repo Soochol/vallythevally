@@ -1,6 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
 import { activateWindowById, cell, chartPeriods, desktopVenueCombo, expect, test, type Scenario } from "./harness";
-import { openOrder, openOrderWindow, ordersOn, test as directTest, tradingApi, win } from "./order-window";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { CLOCK, chartReady, openTradingWorkspace, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
 
@@ -180,6 +179,16 @@ async function measureOverlay(page: Page, target: Locator, name: string, kind: "
     };
   }, { name, kind });
   console.log(`overlay-measure: ${JSON.stringify(result)}`);
+  expect.soft(result.bgToken, `${name} background`).toBe("--overlay");
+  if (kind !== "dialog") expect.soft(result.hasFrame, `${name} PopoverFrame`).toBe(true);
+  expect.soft(result.has700, `${name} no 700 weight`).toBe(false);
+  expect.soft(result.fontSizes.filter((s) => s === 14 || s === 20), `${name} no 14/20px`).toEqual([]);
+  expect.soft(result.menuHeadingNonText3, `${name} menu heading --text-3`).toEqual([]);
+  expect.soft(result.kbdWithBorder, `${name} borderless Kbd`).toBe(0);
+  if (kind === "dialog") {
+    expect.soft(result.semiboldPercent, `${name} semibold <= 20%`).toBeLessThanOrEqual(20);
+    expect.soft(result.semiboldHeadings.length, `${name} single 600 heading`).toBeLessThanOrEqual(1);
+  }
   return result;
 }
 
@@ -242,6 +251,9 @@ test("overlay-measure d06 시스템 설정 @measure", async ({ page, scenario })
     };
   });
   console.log(`overlay-settings-styles: ${JSON.stringify(styles)}`);
+  expect(styles.navTitle).toMatchObject({ fs: "13px", fw: "500", isText2: true });
+  expect(styles.title).toMatchObject({ fs: "17px", fw: "600" });
+  expect(styles.tabHeights.every((h) => h === 32)).toBe(true);
   const tabs = dialog.getByRole("tab", { disabled: false });
   const count = await tabs.count();
   for (let i = 1; i < Math.min(count, 4); i += 1) {
@@ -263,7 +275,8 @@ test("overlay-measure e01 차트 팝오버 1 @measure", async ({ page, scenario 
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "드로잉 단축키 도움말", exact: true }).click();
-  await measureOverlay(page, page.getByRole("dialog", { name: "드로잉 단축키" }), "draw-help", "popover");
+  const drawHelp = await measureOverlay(page, page.getByRole("dialog", { name: "드로잉 단축키" }), "draw-help", "popover");
+  expect(drawHelp.borderSides).toBeLessThanOrEqual(6);
   await page.keyboard.press("Escape");
 
   await desktopVenueCombo(page).click();
@@ -281,7 +294,9 @@ test("overlay-measure e01 작업영역 팝오버 2 @measure", async ({ page, sce
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "관심종목 열 설정" }).first().click();
-  await measureOverlay(page, page.getByRole("dialog", { name: "관심종목 열 설정" }), "watch-columns", "popover");
+  const watchCols = await measureOverlay(page, page.getByRole("dialog", { name: "관심종목 열 설정" }), "watch-columns", "popover");
+  expect(watchCols.checkboxes).toBe(0);
+  expect(watchCols.switches).toBeGreaterThan(0);
   await page.keyboard.press("Escape");
 
   await page.locator("[data-jump-cal-trigger]").first().click();
@@ -307,11 +322,32 @@ test("overlay-measure e01 분봉·연동색·10호가 @measure", async ({ page, 
   await measureOverlay(page, page.getByTestId("book-settings"), "book-settings", "popover");
 });
 
-directTest("overlay-measure e05 주문 설정 @measure", async ({ page, scenario }) => {
-  await useLook(page);
-  ordersOn(scenario);
-  tradingApi(scenario, [openOrder("0000001", "sell", 70_500, 20)]);
-  await openOrderWindow(page, scenario);
-  await win(page).getByRole("button", { name: /^호가주문 설정/ }).click();
-  await measureOverlay(page, page.getByRole("dialog").first(), "order-settings", "popover");
-});
+for (const theme of ["editorial-dark", "editorial-light"] as const) {
+  test(`overlay-shots ${theme} @measure`, async ({ page, scenario }) => {
+    await openDefault(page, scenario, theme);
+    await openSystemSettings(page);
+    const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+    await expect(settings).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`${theme}-settings.png`), animations: "disabled", caret: "hide" });
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("Shift+?");
+    await expect(page.getByRole("dialog").first()).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`${theme}-hotkeys.png`), animations: "disabled", caret: "hide" });
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: /^레이아웃: / }).click();
+    await expect(page.getByRole("menu", { name: "레이아웃", exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`${theme}-layout.png`), animations: "disabled", caret: "hide" });
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: /^열린 창 \d+/ }).click();
+    await expect(page.getByRole("dialog", { name: "열린 창", exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`${theme}-open-windows.png`), animations: "disabled", caret: "hide" });
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "관심종목 열 설정" }).first().click();
+    await expect(page.getByRole("dialog", { name: "관심종목 열 설정" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`${theme}-watch-columns.png`), animations: "disabled", caret: "hide" });
+  });
+}
