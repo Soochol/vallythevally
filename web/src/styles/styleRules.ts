@@ -610,10 +610,18 @@ const WORKSPACE_WINDOW_SHARED_SHEETS = new Set([
   "/src/styles/screener.css",
   "/src/styles/screener-live.css",
 ]);
-const WORKSPACE_WINDOW_FEATURE_SHEET = new RegExp(`^/src/features/(?:${WORKSPACE_WINDOW_FEATURES.join("|")})/.+\\.css$`);
+export const PAGE_TEXT_TIER_FEATURES: readonly string[] = [
+  "pages",
+  "market-page",
+  "heatmap-page",
+  "etf-page",
+  "journal-page",
+  "backtest-page",
+];
+const TEXT_TIER_FEATURE_SHEET = new RegExp(`^/src/features/(?:${[...WORKSPACE_WINDOW_FEATURES, ...PAGE_TEXT_TIER_FEATURES].join("|")})/.+\\.css$`);
 
-const isWorkspaceWindowSheet = (path: string): boolean =>
-  WORKSPACE_WINDOW_SHARED_SHEETS.has(path) || WORKSPACE_WINDOW_FEATURE_SHEET.test(path);
+const isTextTierSheet = (path: string): boolean =>
+  WORKSPACE_WINDOW_SHARED_SHEETS.has(path) || TEXT_TIER_FEATURE_SHEET.test(path);
 
 export interface TextTierRule {
   readonly kind: string;
@@ -649,7 +657,7 @@ export const TEXT_TIER_EXCEPTIONS: ReadonlySet<string> = new Set(["od-account-la
 export function findTextTierViolations(files: readonly SourceFile[]): RuleViolation[] {
   const violations: RuleViolation[] = [];
   for (const file of files) {
-    if (!isStyleSheet(file.path) || !isWorkspaceWindowSheet(file.path)) continue;
+    if (!isStyleSheet(file.path) || !isTextTierSheet(file.path)) continue;
     const css = file.text.replace(BLOCK_COMMENT, "");
     for (const match of css.matchAll(CSS_RULE_BLOCK)) {
       const selectors = splitTopLevel(match[1]!, ",").map((part) => part.trim().replace(/\s+/g, " "));
