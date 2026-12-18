@@ -1,6 +1,8 @@
 import { Popover } from "../../ui/Popover";
 import { Menu } from "../menu/Menu";
-import { Icon, DRAWING_ICONS, CloseIcon, MoreIcon, StarIcon } from "../../ui/icons";
+import { PopoverFrame } from "../overlay/PopoverFrame";
+import { Kbd } from "../ui/Kbd";
+import { Icon, DRAWING_ICONS, MoreIcon, StarIcon } from "../../ui/icons";
 import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { surfaceFor } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
@@ -236,14 +238,15 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
       const index = buttons.findIndex((b) => b === document.activeElement);
       buttons[menuIndex(buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? ""), index, e.key, letters ? typed.current.text : "")]?.focus();
     }}>
-      <div className="draw-tool-menu-head" role="presentation"><span>{label}</span><span>{tools.length}종</span></div>
-      {tools.map((tool) => <div className="draw-tool-choice" key={tool.tool}>
-        <button type="button" role="menuitem" onClick={() => { onChoose(tool); setOpen(false); }}><Icon path={tool.icon} size={16} /><span>{tool.label}</span>{shortcutOf(keys, toolActionId(tool.tool)) && <kbd>{shortcutOf(keys, toolActionId(tool.tool))}</kbd>}</button>
-        {pinnable && <button type="button" role="menuitemcheckbox" aria-label={`${tool.label} 막대에 고정`} aria-checked={pinned.includes(tool.tool)} title="즐겨찾기 고정" onClick={() => {
-          const next = pinned.includes(tool.tool) ? pinned.filter((id) => id !== tool.tool) : [...pinned, tool.tool];
-          useUiStore.getState().setDrawingPrefs({ pinnedTools: next, ...(next.length > pinned.length ? { favoritesBar: true } : {}) });
-        }}><StarIcon size={15} /></button>}
-      </div>)}
+      <PopoverFrame head={{ title: label, aside: `${tools.length}종` }}>
+        {tools.map((tool) => <div className="draw-tool-choice" key={tool.tool}>
+          <button type="button" role="menuitem" onClick={() => { onChoose(tool); setOpen(false); }}><Icon path={tool.icon} size={16} /><span>{tool.label}</span>{shortcutOf(keys, toolActionId(tool.tool)) && <Kbd aria-hidden="true">{shortcutOf(keys, toolActionId(tool.tool))}</Kbd>}</button>
+          {pinnable && <button type="button" role="menuitemcheckbox" aria-label={`${tool.label} 막대에 고정`} aria-checked={pinned.includes(tool.tool)} title="즐겨찾기 고정" onClick={() => {
+            const next = pinned.includes(tool.tool) ? pinned.filter((id) => id !== tool.tool) : [...pinned, tool.tool];
+            useUiStore.getState().setDrawingPrefs({ pinnedTools: next, ...(next.length > pinned.length ? { favoritesBar: true } : {}) });
+          }}><StarIcon size={15} /></button>}
+        </div>)}
+      </PopoverFrame>
     </Popover>}
   </div></div>;
 }
@@ -260,9 +263,10 @@ function DrawingHelp({ anchor, close }: { anchor: React.RefObject<HTMLButtonElem
     return area ? { left: area.left + 8, right: area.left + 8, top: area.top + 8, bottom: area.top + 8 } : undefined;
   };
   return <Popover anchor={anchor} anchorRect={anchorRect} follow placement="right" onClose={close} className="drawing-help" role="dialog" aria-label="드로잉 단축키">
-    <div className="draw-dialog-head"><strong>드로잉 단축키</strong><button className="icon-btn" aria-label="도움말 닫기" onClick={close}><CloseIcon /></button></div>
-    <section className="draw-help-tools" aria-label="도구 단축키"><h3>도구</h3><div>{shortcuts.map(({ tool, shortcut }) => <p key={tool.tool}><span>{tool.label}</span><kbd>{shortcut}</kbd></p>)}</div></section>
-    <div className="draw-help-sections">{gestureSections(registeredModes()).map((section) => <section key={section.title} aria-label={section.title}><h3>{section.title}</h3>{section.rows.map((h) => <p key={h.keys}><kbd>{h.keys}</kbd><span>{h.label}</span></p>)}</section>)}</div>
+    <PopoverFrame head={{ title: "드로잉 단축키", onClose: close, closeLabel: "도움말 닫기" }}>
+      <section className="draw-help-tools" aria-label="도구 단축키"><h3>도구</h3><div>{shortcuts.map(({ tool, shortcut }) => <p key={tool.tool}><span>{tool.label}</span><Kbd>{shortcut}</Kbd></p>)}</div></section>
+      <div className="draw-help-sections">{gestureSections(registeredModes()).map((section) => <section key={section.title} aria-label={section.title}><h3>{section.title}</h3>{section.rows.map((h) => <p key={h.keys}><Kbd>{h.keys}</Kbd><span>{h.label}</span></p>)}</section>)}</div>
+    </PopoverFrame>
   </Popover>;
 }
 

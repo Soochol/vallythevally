@@ -2,7 +2,8 @@ import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FALLBACK_PICKED_COLOR, hexToHsv, hsvToHex, isHexColor, normalizeHex, type HexColor, type HsvColor } from "../../lib/colors";
-import { CheckIcon, ChevronIcon, CloseIcon } from "../../ui/icons";
+import { CheckIcon, ChevronIcon } from "../../ui/icons";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Switch } from "../ui/Switch";
 import { ColorGrid } from "./ColorGrid";
 
@@ -236,15 +237,16 @@ export function ColorDialog({ label, initial, width, trigger, confirmRef, startC
           e.stopPropagation();
         }
       }}>
-      <div className="color-picker-head">
-        <h3 id={`${id}-title`}>{label}</h3>
-        <div className="color-picker-head-actions">
-          {toggle && (
+      <PopoverFrame
+        head={{
+          title: <span id={`${id}-title`}>{label}</span>,
+          aside: toggle ? (
             <Switch ariaLabel={toggle.label} checked={toggle.checked} className="draw-switch" onChange={(checked) => { dirtyAny.current = true; toggle.onChange(checked); }} />
-          )}
-          <button type="button" className="icon-btn" aria-label="색상 선택 닫기" onClick={confirm}><CloseIcon size={14} /></button>
-        </div>
-      </div>
+          ) : undefined,
+          onClose: confirm,
+          closeLabel: "색상 선택 닫기",
+        }}
+      >
       <div className="color-picker-tabs" role="tablist" aria-label="색상 선택 방식" onKeyDown={(e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setCustom(!custom); e.currentTarget.querySelector<HTMLElement>(custom ? "[data-tab=palette]" : "[data-tab=custom]")?.focus(); } }}>
         <button type="button" data-tab="palette" id={`${id}-palette-tab`} role="tab" aria-selected={!custom} aria-controls={`${id}-palette`} tabIndex={custom ? -1 : 0} onClick={() => setCustom(false)}>기본 색상</button>
         <button type="button" data-tab="custom" id={`${id}-custom-tab`} role="tab" aria-selected={custom} aria-controls={`${id}-custom`} tabIndex={custom ? 0 : -1} onClick={() => setCustom(true)}>사용자 지정</button>
@@ -274,6 +276,7 @@ export function ColorDialog({ label, initial, width, trigger, confirmRef, startC
       )}
       <div className="color-recent"><span>최근</span><div className="color-grid" aria-label="최근 쓴 색상">{recent.length ? recent.map((c) => swatch(c, "최근 색상")) : <p>고른 색이 여기에 모입니다</p>}</div></div>
       <div className="color-picker-sample"><span>선 샘플</span><div><i style={{ background: color, height: width, opacity: opacity ? opacity.value : 1 }} /></div><span>{width} px</span></div>
+      </PopoverFrame>
     </Popover>
   );
 }

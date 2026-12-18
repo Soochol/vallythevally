@@ -1,6 +1,7 @@
 import { type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { panelDomId, tabDomId, Tabs } from "../ui/Tabs";
 import { CheckIcon, CloseIcon, DRAWING_ICONS, Icon } from "../../ui/icons";
 import type { Period } from "../../api/generated/Period";
@@ -137,43 +138,41 @@ function DetailsTemplateMenu({ cellId, editor }: { cellId: WindowId; editor: Dra
       </button>
       {open && (
         <Popover data-chart-control anchor={anchor} solid placement="top" role="dialog" aria-label="스타일 템플릿" className="draw-quick-pop" onClose={() => setOpen(false)}>
-          <div className="draw-quick-head">
-            <strong>템플릿</strong>
-            <button type="button" className="icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><CloseIcon size={13} /></button>
-          </div>
-          <div className="draw-tpl-actions">
-            <button type="button" className="draw-tpl-apply" onClick={resetDefault}>기본 스타일로</button>
-            <button type="button" className="draw-tpl-apply" onClick={saveAsToolDefault}>현재 스타일을 기본값으로 저장</button>
-          </div>
-          {hasBarStyle && (
-            <>
-              <div className="draw-tpl-list">
-                {all.map((tpl) => {
-                  const isUser = saved.some((s) => s.id === tpl.id);
-                  const matched = matchesTemplate(editor.draft, tpl);
-                  return (
-                    <div key={tpl.id} className="draw-tpl-row">
-                      <button type="button" className="draw-tpl-apply" data-active={matched || undefined} aria-pressed={matched} onClick={() => { applyEditorPatch(cellId, { style: applyTemplateStyle(editor.draft, tpl) }); setOpen(false); }}>
-                        <span className="draw-tpl-sample" style={{ borderTopColor: drawingColor(tpl.color), borderTopWidth: tpl.width, borderTopStyle: tpl.dash }} />
-                        <span className="draw-tpl-name">{tpl.name}</span>
-                        {isSemanticToken(tpl.color) && <span className="draw-tpl-token">테마</span>}
-                        {matched && <span className="draw-tpl-check" aria-hidden="true"><CheckIcon size={12} /></span>}
-                      </button>
-                      {isUser && (
-                        <button type="button" className="icon-btn" aria-label={`${tpl.name} 삭제`} onClick={() => useUiStore.getState().setDrawingPrefs({ styleTemplates: saved.filter((s) => s.id !== tpl.id) })}>
-                          <CloseIcon size={12} />
+          <PopoverFrame head={{ title: "템플릿", onClose: () => setOpen(false) }}>
+            <div className="draw-tpl-actions">
+              <button type="button" className="draw-tpl-apply" onClick={resetDefault}>기본 스타일로</button>
+              <button type="button" className="draw-tpl-apply" onClick={saveAsToolDefault}>현재 스타일을 기본값으로 저장</button>
+            </div>
+            {hasBarStyle && (
+              <>
+                <div className="draw-tpl-list">
+                  {all.map((tpl) => {
+                    const isUser = saved.some((s) => s.id === tpl.id);
+                    const matched = matchesTemplate(editor.draft, tpl);
+                    return (
+                      <div key={tpl.id} className="draw-tpl-row">
+                        <button type="button" className="draw-tpl-apply" data-active={matched || undefined} aria-pressed={matched} onClick={() => { applyEditorPatch(cellId, { style: applyTemplateStyle(editor.draft, tpl) }); setOpen(false); }}>
+                          <span className="draw-tpl-sample" style={{ borderTopColor: drawingColor(tpl.color), borderTopWidth: tpl.width, borderTopStyle: tpl.dash }} />
+                          <span className="draw-tpl-name">{tpl.name}</span>
+                          {isSemanticToken(tpl.color) && <span className="draw-tpl-token">테마</span>}
+                          {matched && <span className="draw-tpl-check" aria-hidden="true"><CheckIcon size={12} /></span>}
                         </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="draw-tpl-save">
-                <input type="text" className="draw-input" aria-label="새 템플릿 이름" placeholder="프리셋 이름…" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); savePreset(); } }} />
-                <button type="button" className="btn-primary" onClick={savePreset}>{willOverwrite ? "덮어쓰기" : "저장"}</button>
-              </div>
-            </>
-          )}
+                        {isUser && (
+                          <button type="button" className="icon-btn" aria-label={`${tpl.name} 삭제`} onClick={() => useUiStore.getState().setDrawingPrefs({ styleTemplates: saved.filter((s) => s.id !== tpl.id) })}>
+                            <CloseIcon size={12} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="draw-tpl-save">
+                  <input type="text" className="draw-input" aria-label="새 템플릿 이름" placeholder="프리셋 이름…" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); savePreset(); } }} />
+                  <button type="button" className="btn-primary" onClick={savePreset}>{willOverwrite ? "덮어쓰기" : "저장"}</button>
+                </div>
+              </>
+            )}
+          </PopoverFrame>
         </Popover>
       )}
     </>
@@ -340,6 +339,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
       role="dialog"
       aria-label={`${tool.label} 세부 설정`}
     >
+      <PopoverFrame>
       <div
         className="draw-dialog-head"
         onPointerDown={startDrag}
@@ -461,6 +461,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
         <DetailsTemplateMenu cellId={cellId} editor={editor} />
         <span className="draw-settings-hint">변경 즉시 저장 · Esc 되돌리기</span>
       </div>
+      </PopoverFrame>
     </Popover>
   );
 }
@@ -494,29 +495,31 @@ export function DrawingTextEditor({ cellId, editor }: { cellId: WindowId; editor
         onClose={(reason) => (reason === "escape" ? revertDrawingEditor(cellId) : keepDrawingEditor(cellId))}
         className="draw-text-editor"
       >
-        <textarea
-          ref={ref}
-          className={INPUT}
-          aria-label="드로잉 글자"
-          rows={3}
-          value={editor.draft.text ?? ""}
-          onChange={(e) => applyEditorPatch(cellId, { text: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              keepDrawingEditor(cellId);
-            }
-            if (e.key === "Escape") {
-              e.preventDefault();
-              revertDrawingEditor(cellId);
-            }
-          }}
-        />
-        <div>
-          <span>Enter 닫기 · Shift+Enter 줄바꿈 · Esc 되돌리기</span>
-          <button type="button" className="btn btn-sm" onClick={() => switchEditorKind(cellId, "settings")}>세부 설정</button>
-        </div>
+        <PopoverFrame>
+          <textarea
+            ref={ref}
+            className={INPUT}
+            aria-label="드로잉 글자"
+            rows={3}
+            value={editor.draft.text ?? ""}
+            onChange={(e) => applyEditorPatch(cellId, { text: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                keepDrawingEditor(cellId);
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                revertDrawingEditor(cellId);
+              }
+            }}
+          />
+          <div>
+            <span>Enter 닫기 · Shift+Enter 줄바꿈 · Esc 되돌리기</span>
+            <button type="button" className="btn btn-sm" onClick={() => switchEditorKind(cellId, "settings")}>세부 설정</button>
+          </div>
+        </PopoverFrame>
       </Popover>
     </>
   );
