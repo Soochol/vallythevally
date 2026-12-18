@@ -303,7 +303,7 @@ test.describe("탭 줄", () => {
     const strip = await boxOf(stripOf(page, "g1"));
     const second = await boxOf(tabSlot(page, "cell-1"));
     const button = await boxOf(tabButton(page, "cell-0"));
-    const start = { x: button.x + button.width / 2, y: strip.y + strip.height - 3 };
+    const start = { x: button.x + button.width / 2, y: button.y + button.height - 3 };
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await dragTo(page, { x: start.x + 10, y: strip.y + 2 });

@@ -195,9 +195,9 @@ function expectInsideAndNonOverlapping(headerBox: Box, boxes: readonly Box[], la
   }
 }
 
-async function expectHeaderGeometry(page: Page, header: Locator, selectors: readonly string[], label: string): Promise<void> {
+async function expectHeaderGeometry(page: Page, header: Locator, selectors: readonly string[], height: number, label: string): Promise<void> {
   const headerBox = await boxOf(header);
-  expect(Math.abs(headerBox.height - 28), `${label} 머리 높이`).toBeLessThanOrEqual(1);
+  expect(Math.abs(headerBox.height - height), `${label} 머리 높이`).toBeLessThanOrEqual(1);
   expectInsideAndNonOverlapping(headerBox, await visibleBoxes(header, selectors), label);
   const periodButtons = await visibleBoxes(chartPeriods(page), [":scope > button"]);
   expectInsideAndNonOverlapping(headerBox, periodButtons, `${label} 봉 주기 버튼`);
@@ -338,7 +338,8 @@ test("차트 두 개의 머리 봉 주기는 서로 독립적으로 바뀌고 �
 });
 
 for (const mode of ["dock", "canvas"] as const) {
-  test(`${mode} 차트 머리는 640·480·360·300px 일반과 과거 보기에서 높이 28px을 지키고 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
+  const headHeight = mode === "dock" ? 32 : 28;
+  test(`${mode} 차트 머리는 640·480·360·300px 일반과 과거 보기에서 높이 ${headHeight}px을 지키고 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
     await page.clock.setFixedTime(new Date("2026-11-04T06:00:00Z"));
     if (mode === "dock") seedDock(scenario, "D");
     else seedCanvas(scenario, "D", false);
@@ -357,7 +358,7 @@ for (const mode of ["dock", "canvas"] as const) {
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);
-      await expectHeaderGeometry(page, header, selectors, `${mode} 일반 ${width}px`);
+      await expectHeaderGeometry(page, header, selectors, headHeight, `${mode} 일반 ${width}px`);
     }
 
     await resize(640);
@@ -370,7 +371,7 @@ for (const mode of ["dock", "canvas"] as const) {
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);
-      await expectHeaderGeometry(page, header, selectors, `${mode} 과거보기 ${width}px`);
+      await expectHeaderGeometry(page, header, selectors, headHeight, `${mode} 과거보기 ${width}px`);
     }
   });
 }
