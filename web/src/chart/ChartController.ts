@@ -1190,6 +1190,7 @@ export class ChartController {
     this.history = h;
     this.realtimeSeen = true;
     const tail = prevLen > 0 && isHistoryTailChange(prev, h, bar);
+    const awaitingKeep = this.timeTravel.isAwaitingKeep();
     if (tail) {
       const nextLen = displayLength(h);
       const appendedBar = nextLen !== prevLen || prevLastT !== bar.t;
@@ -1203,7 +1204,7 @@ export class ChartController {
     } else {
       this.viewport.silently(() => {
         this.setBars(copyDisplayBars(h), true);
-        if (prevLen === 0) this.viewport.showLatest();
+        if (prevLen === 0 && !awaitingKeep) this.viewport.showLatest();
       });
     }
     this.indicators.advance(h, bar, kind);
@@ -1212,8 +1213,8 @@ export class ChartController {
     } else {
       this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     }
-    this.refreshReady();
-    if (!tail && prevLen === 0 && this.bars.length > 0) this.notifyViewport();
+    if (!awaitingKeep) this.refreshReady();
+    if (!tail && prevLen === 0 && this.bars.length > 0 && !awaitingKeep) this.notifyViewport();
   }
 
   private onConnection(): void {

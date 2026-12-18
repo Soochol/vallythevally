@@ -73,13 +73,13 @@ export function periodKeepAnchor(bars: readonly Bar[], edge: UnixSeconds | null,
 
 export type JumpRoute = "view" | "mode" | "extend";
 
-export function jumpRoute(input: { period: Period; date: KstDate; today: KstDate; held: boolean; modeDate?: KstDate | null; forceMode?: boolean }): JumpRoute {
+export function jumpRoute(input: { period: Period; date: KstDate; today: KstDate; held: boolean; modeDate?: KstDate | null; forceMode?: boolean; liveExtend?: boolean }): JumpRoute {
   if (input.forceMode && isIntraday(input.period) && input.date < input.today) {
     if (input.modeDate === input.date) return input.held ? "view" : "extend";
     return "mode";
   }
   if (input.held || input.date >= input.today) return "view";
-  if (input.modeDate === input.date) return "extend";
+  if (input.modeDate === input.date || input.liveExtend) return "extend";
   return isIntraday(input.period) ? "mode" : "extend";
 }
 
@@ -133,4 +133,8 @@ export function jumpNotice(results: readonly JumpResult[], date: KstDate): strin
 export function periodKeepNotice(outcome: JumpOutcome, date: KstDate, period: Period): string | null {
   if (outcome === "moved" || outcome === "cancelled") return null;
   return jumpNotice([{ period, outcome }], date);
+}
+
+export function periodKeepCappedNotice(date: KstDate, period: Period): string {
+  return `${date} ${barKind(period)}은 이어 받기 한도를 넘어 최신 봉을 보입니다`;
 }

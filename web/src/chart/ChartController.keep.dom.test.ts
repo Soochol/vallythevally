@@ -8,6 +8,8 @@ import type { Period } from "../api/generated/Period";
 import { shownVenue } from "../lib/venue";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { barInterval } from "./crosshairSync";
+import { periodKeepCappedNotice, periodKeepNotice } from "./barJump";
+import type { NoticeAction } from "./chartTypes";
 import { SAVED_CHART_BASE_SETTINGS, type ChartSettings } from "./settings";
 import { readThemeTokens } from "./theme";
 import { toChartTime } from "../lib/time";
@@ -139,12 +141,16 @@ function createHarness() {
   document.body.append(el);
   const statuses: CellStatus[] = [];
   const notices: string[] = [];
+  const noticeActions: (NoticeAction | undefined)[] = [];
   const normal: Pending<BarsQuery, BarsPage>[] = [];
   const jumps: Pending<JumpQuery, JumpBarsPage>[] = [];
   const controller = new ChartController(el, {
     tokens: readThemeTokens(),
     onStatus: (status) => { statuses.push(status); },
-    onNotice: (message) => { notices.push(message); },
+    onNotice: (message, action) => {
+      notices.push(message);
+      noticeActions.push(action);
+    },
     fetchPage: (q) => new Promise((resolve, reject) => { normal.push({ q, resolve, reject }); }),
     fetchJump: (q) => new Promise((resolve, reject) => { jumps.push({ q, resolve, reject }); }),
     indicators: () => ({ chart: 1, post: () => {}, close: () => {} }),
@@ -158,7 +164,7 @@ function createHarness() {
     keepDateOnPeriodChange: true,
     ...overrides,
   });
-  return { el, controller, statuses, notices, normal, jumps, view };
+  return { el, controller, statuses, notices, noticeActions, normal, jumps, view };
 }
 
 beforeEach(() => {
@@ -562,7 +568,7 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     h.controller.dispose();
   });
 
-  test("Q2: keepDateOnPeriodChange가 켜져 있으면 분봉끼리 전환은 과거 날이면 바로가기 모드로 직행하고 오늘 과거 시각은 위치를 유지한다", async () => {
+  test("Q2: keepDateOnPeriodChange가 켜져 있으면 실시간 분봉끼리 전환은 과거 날도 일반 조회로 이어 받아 실시간을 유지하고 위치를 맞춘다", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
     const h = createHarness();
     const bars5m = [
@@ -594,13 +600,226 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
 
     fakeRange = { from: 0, to: 0 };
     h.controller.apply(h.view("1m", { keepDateOnPeriodChange: true }));
-    expect(h.jumps).toHaveLength(1);
-    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-06" });
-    const past1m = [bar(kst("2026-11-06T14:00:00")), bar(kst("2026-11-06T14:04:00")), bar(kst("2026-11-06T15:30:00"))];
-    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-06", past1m, null));
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "1m" });
+    const latest1m = kst("2026-11-09T14:59:00");
+    const firstToday1m = kst("2026-11-09T09:00:00");
+    h.normal.shift()!.resolve(pageOf("1m", [bar(firstToday1m), bar(latest1m)], firstToday1m));
     await flush();
-    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-06");
+
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "1m", before: firstToday1m });
+    const past1m = [bar(kst("2026-11-06T14:00:00")), bar(kst("2026-11-06T14:04:00"))];
+    h.normal.shift()!.resolve(pageOf("1m", past1m, null));
+    await flush();
+
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
     expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-06T14:04:00")));
+    expect(fakeTimes.at(-1)).toBe(toChartTime(latest1m));
+    expect(h.statuses.at(-1)).toMatchObject({ kind: "ready", latest: { t: latest1m } });
+    h.controller.dispose();
+  });
+
+  test("실시간 분봉 1m->3m->5m를 로딩·정착 중 빠르게 전환해도 실시간을 유지하며 최초 과거 구간에 맞춘다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const bars1m = [
+      bar(kst("2026-11-06T14:00:00")),
+      bar(kst("2026-11-06T14:02:00")),
+      bar(kst("2026-11-09T14:59:00")),
+    ];
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", bars1m));
+    await flush();
+
+    fakeRange = { from: 0, to: 1 };
+    h.controller.apply(h.view("3m"));
+    expect(h.jumps).toHaveLength(0);
+    const today3m = kst("2026-11-09T09:00:00");
+    h.normal.shift()!.resolve(pageOf("3m", [bar(today3m), bar(kst("2026-11-09T14:57:00"))], today3m));
+    await flush();
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "3m", before: today3m });
+
+    h.controller.apply(h.view("5m"));
+    expect(h.jumps).toHaveLength(0);
+    const req5m = h.normal.find((pending) => pending.q.period === "5m")!;
+    const bars5m = [
+      bar(kst("2026-11-06T13:55:00")),
+      bar(kst("2026-11-06T14:00:00")),
+      bar(kst("2026-11-09T14:55:00")),
+    ];
+    req5m.resolve(pageOf("5m", bars5m, null));
+    await flush();
+
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-06T14:00:00")));
+
+    h.normal.length = 0;
+    fakeRange = { from: 0, to: 1 };
+    h.controller.apply(h.view("3m"));
+    expect(h.normal).toHaveLength(1);
+    expect(h.jumps).toHaveLength(0);
+    h.controller.apply(h.view("1m"));
+    expect(h.jumps).toHaveLength(0);
+    const req1m = h.normal.find((pending) => pending.q.period === "1m")!;
+    req1m.resolve(pageOf("1m", bars1m, null));
+    await flush();
+
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-06T14:02:00")));
+    h.controller.dispose();
+  });
+
+  test("실시간 분봉 이어 받기가 12페이지 한도를 넘으면 최신 봉으로 돌아가고 토스트 버튼으로 바로가기 모드에 진입한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const targetDate = "2026-10-15";
+    const targetT = kst("2026-10-15T10:00:00");
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(targetT), bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("3m"));
+    const initialBars3m = Array.from({ length: 80 }, (_, i) => bar(kst("2026-11-09T11:00:00") + i * 180));
+    const initial3m = initialBars3m[0]!.t;
+    h.normal.shift()!.resolve(pageOf("3m", initialBars3m, initial3m));
+    await flush();
+
+    let cursor = initial3m;
+    let olderRequests = 0;
+    for (let i = 0; i < 12; i += 1) {
+      expect(h.normal).toHaveLength(1);
+      expect(h.normal[0]!.q).toMatchObject({ period: "3m", before: cursor });
+      olderRequests += 1;
+      cursor -= 180;
+      h.normal.shift()!.resolve(pageOf("3m", [bar(cursor)], cursor));
+      await flush();
+    }
+
+    expect(olderRequests).toBe(12);
+    expect(h.normal).toHaveLength(0);
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(fakeRange!.to).toBeGreaterThanOrEqual(fakeTimes.length - 1);
+    expect(h.notices).toEqual([periodKeepCappedNotice(targetDate, "3m")]);
+    expect(h.noticeActions[0]?.label).toBe(`${targetDate}로 이동`);
+
+    h.noticeActions[0]!.run();
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "3m", date: targetDate });
+    const jumped3m = [
+      bar(kst("2026-10-15T09:57:00")),
+      bar(kst("2026-10-15T10:00:00")),
+      bar(kst("2026-10-15T15:27:00")),
+    ];
+    h.jumps.shift()!.resolve(jumpPage("3m", targetDate, jumped3m, null));
+    await flush();
+
+    expect(h.controller.jumpBadgeState()?.date).toBe(targetDate);
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-10-15T10:00:00")));
+    h.controller.dispose();
+  });
+
+  test("12번째 과거 페이지의 nextBefore가 null이면 한도 초과가 아니라 empty 알림을 버튼 없이 띄운다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const targetDate = "2026-10-15";
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-10-15T10:00:00")), bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("3m"));
+    const initial3m = kst("2026-11-09T14:00:00");
+    h.normal.shift()!.resolve(pageOf("3m", [bar(initial3m)], initial3m));
+    await flush();
+
+    let cursor = initial3m;
+    for (let i = 0; i < 12; i += 1) {
+      expect(h.normal).toHaveLength(1);
+      cursor -= 180;
+      h.normal.shift()!.resolve(pageOf("3m", [bar(cursor)], i === 11 ? null : cursor));
+      await flush();
+    }
+
+    expect(h.normal).toHaveLength(0);
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.notices).toEqual([periodKeepNotice("empty", targetDate, "3m")]);
+    expect(h.noticeActions[0]).toBeUndefined();
+    h.controller.dispose();
+  });
+
+  test("한도 초과 토스트 버튼은 종목을 바꾼 뒤 눌러도 바로가기를 요청하지 않는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-10-15T10:00:00")), bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("3m"));
+    const initial3m = kst("2026-11-09T14:00:00");
+    h.normal.shift()!.resolve(pageOf("3m", [bar(initial3m)], initial3m));
+    await flush();
+
+    let cursor = initial3m;
+    for (let i = 0; i < 12; i += 1) {
+      cursor -= 180;
+      h.normal.shift()!.resolve(pageOf("3m", [bar(cursor)], cursor));
+      await flush();
+    }
+
+    const action = h.noticeActions[0]!;
+    h.controller.apply(h.view("3m", { symbol: "000660" }));
+    const nextSymbolReq = h.normal.find((pending) => pending.q.symbol === "000660")!;
+    nextSymbolReq.resolve({ ...pageOf("3m", [bar(initial3m)], null), symbol: "000660" });
+    await flush();
+
+    action.run();
+    expect(h.jumps).toHaveLength(0);
+    h.controller.dispose();
+  });
+
+  test("12번째 과거 페이지 요청이 실패하면 한도 초과가 아니라 failed 알림을 버튼 없이 띄운다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const targetDate = "2026-10-15";
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-10-15T10:00:00")), bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("3m"));
+    const initial3m = kst("2026-11-09T14:00:00");
+    h.normal.shift()!.resolve(pageOf("3m", [bar(initial3m)], initial3m));
+    await flush();
+
+    let cursor = initial3m;
+    for (let i = 0; i < 12; i += 1) {
+      expect(h.normal).toHaveLength(1);
+      if (i === 11) {
+        h.normal.shift()!.reject(new Error("network"));
+      } else {
+        cursor -= 180;
+        h.normal.shift()!.resolve(pageOf("3m", [bar(cursor)], cursor));
+      }
+      await flush();
+    }
+
+    expect(h.normal).toHaveLength(0);
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.notices).toEqual([periodKeepNotice("failed", targetDate, "3m")]);
+    expect(h.noticeActions[0]).toBeUndefined();
     h.controller.dispose();
   });
 

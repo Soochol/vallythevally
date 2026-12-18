@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { MAX_TOASTS, useSelectionStore, visibleToasts, type ToastUndo } from "./selection";
+import { MAX_TOASTS, useSelectionStore, visibleToasts, type ToastAction, type ToastUndo } from "./selection";
 
 const store = () => useSelectionStore.getState();
 const texts = () => visibleToasts(store()).map((toast) => toast.text);
@@ -65,4 +65,13 @@ test("error가 셋 쌓인 뒤에 온 알림은 밀려나지 않고 가장 오래
   for (const text of ["가", "나", "다"]) store().showToast(text, { tone: "error" });
   store().showToast("관심종목에서 뺐습니다", undo);
   expect(texts()).toEqual(["나", "다", "관심종목에서 뺐습니다"]);
+});
+
+test("action 옵션은 ToastUndo로 오인하지 않고 알림 항목에 그대로 담는다", () => {
+  const action: ToastAction = { label: "2026-10-15로 이동", run: () => undefined };
+  store().showToast("한도를 넘었습니다", { action });
+  const [entry] = visibleToasts(store());
+  expect(entry?.tone).toBe("info");
+  expect(entry?.undo).toBeUndefined();
+  expect(entry?.action).toBe(action);
 });
