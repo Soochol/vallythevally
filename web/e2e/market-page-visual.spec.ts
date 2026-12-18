@@ -39,11 +39,11 @@ test.describe("1440×900 격자", () => {
   test("보기마다 칸은 전체 폭이고, 등락 종목·이동평균선 위 종목만 한 줄을 나눠 아래 끝이 같다", async ({ page }) => {
     await page.goto("/market");
     const widthOf = async (name: string) => (await card(page, name).boundingBox())!.width;
-    const index = card(page, "지수");
-    await expect(index.locator(".mk-market-card").first()).toBeVisible();
-    const full = await widthOf("지수");
+    const pulse = card(page, "지수 · 누적 순매수");
+    await expect(pulse.locator("button.mk-index-summary").first()).toBeVisible();
+    const full = await widthOf("지수 · 누적 순매수");
     await expect(card(page, "업종 지도").locator(".mk-tile").first()).toBeVisible();
-    for (const name of ["누적 순매수", "업종 지도"]) expect(await widthOf(name), name).toBeCloseTo(full, 0);
+    expect(await widthOf("업종 지도")).toBeCloseTo(full, 0);
 
     const flow = await revealCard(page, "누적 순매수");
     await expect(flow.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
@@ -144,24 +144,26 @@ test.describe("1440×900 격자", () => {
     const routes = ["sectors", "flow/intraday"].map((route) => ({ route, held: scenario.hold((url) => url.pathname === `/api/market-overview/${route}`) }));
     await page.goto("/market");
     await Promise.all([kospiIndex.received, kosdaqIndex.received, ...routes.map((entry) => entry.held.received)]);
-    const top = async () => [(await card(page, "누적 순매수").boundingBox())!.y, (await card(page, "업종 지도").boundingBox())!.y];
+    const top = async () => [(await card(page, "지수 · 누적 순매수").boundingBox())!.y, (await card(page, "업종 지도").boundingBox())!.y];
     const waiting = await top();
     kospiIndex.reply(marketOverviewBaseline(new URL("http://host/api/market-overview/index?market=kospi"), "GET")!);
     kosdaqIndex.reply(marketOverviewBaseline(new URL("http://host/api/market-overview/index?market=kosdaq"), "GET")!);
     for (const { route, held } of routes) held.reply(marketOverviewBaseline(new URL(`http://host/api/market-overview/${route}?market=kospi`), "GET")!);
-    await expect(card(page, "누적 순매수").getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
+    await expect(card(page, "지수 · 누적 순매수").getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
     await expect(card(page, "업종 지도").locator(".mk-tile").first()).toBeVisible();
-    await expect(card(page, "지수").getByText("코스피", { exact: true })).toBeVisible();
+    await expect(card(page, "지수 · 누적 순매수").getByText("코스피", { exact: true })).toBeVisible();
     expect(await top()).toEqual(waiting);
   });
 
-  test("지수 카드는 코스피·코스닥을 나란히 28px로 보이고 상한·하한·종목 수 없이 거래대금·VKOSPI를 보인다", async ({ page }) => {
+  test("지수 머리는 코스피·코스닥을 나란히 28px로 보이고 상한·하한·종목 수 없이 거래대금·VKOSPI를 보인다", async ({ page }) => {
     await page.goto("/market");
-    const index = card(page, "지수");
+    const index = card(page, "지수 · 누적 순매수");
     const size = await index.locator(".mk-big").first().evaluate((node) => getComputedStyle(node).fontSize);
     expect(size).toBe("28px");
-    const kospiTile = index.locator('.mk-market-card[data-market="kospi"]');
-    const kosdaqTile = index.locator('.mk-market-card[data-market="kosdaq"]');
+    const kospiTile = index.locator('.mk-index-summary[data-market="kospi"]');
+    const kosdaqTile = index.locator('.mk-index-summary[data-market="kosdaq"]');
+    const [kospiBox, kosdaqBox] = [(await kospiTile.boundingBox())!, (await kosdaqTile.boundingBox())!];
+    expect(Math.abs(kospiBox.y - kosdaqBox.y)).toBeLessThanOrEqual(1);
     await expect(kospiTile.locator('[data-cell="level"]')).toContainText("(+0.85%)");
     await expect(kospiTile.locator('[data-cell="value"]')).toContainText("8.5조");
     await expect(kospiTile.locator('[data-cell="vkospi"]')).toContainText("18.40");

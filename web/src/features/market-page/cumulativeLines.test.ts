@@ -52,6 +52,13 @@ describe("intradayChart", () => {
     expect(levelAt(chart, at("08:59"))).toBeNull();
     expect(levelsRange(chart, linesRange(chart, ["foreign"]))).toMatchObject({ min: 2_600, max: 2_610 });
   });
+
+  it("지수 범위는 전일 종가를 넣으면 넓어지고 지수 선이 없으면 넣은 값도 쓰지 않는다", () => {
+    const chart = intradayChart(DAY, POINTS, [bar(at("09:00"), 2_600), bar(at("09:02"), 2_610)])!;
+    expect(levelsRange(chart, linesRange(chart, ["foreign"]), [2_590])).toMatchObject({ min: 2_590, max: 2_610 });
+    const bare = intradayChart(DAY, POINTS, [])!;
+    expect(levelsRange(bare, linesRange(bare, ["foreign"]), [2_590])).toMatchObject({ min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY });
+  });
 });
 
 describe("periodChart", () => {

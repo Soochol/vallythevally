@@ -10,7 +10,7 @@ const PER_MARKET_CARDS = ["누적 순매수", "거래대금 추이", "업종 지
 
 test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러 범위를 좁히고 다시 누르면 전체로 돌아간다", async ({ page, scenario }) => {
   await page.goto("/market");
-  const index = card(page, "지수");
+  const index = card(page, "지수 · 누적 순매수");
   await expect(index.getByText("코스피", { exact: true })).toBeVisible();
   await expect(index.getByText("코스닥", { exact: true })).toBeVisible();
   await expect(main(page).getByRole("group", { name: "시장 범위" }).getByRole("button", { name: "전체" })).toHaveAttribute("aria-pressed", "true");
@@ -24,7 +24,7 @@ test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러
     for (const market of ["kospi", "kosdaq"] as const) await expect.poll(() => marketOverviewCalls(scenario, route, market)).toBeGreaterThan(0);
   }
 
-  const kosdaqTile = (await revealCard(page, "지수")).locator('.mk-market-card[data-market="kosdaq"]');
+  const kosdaqTile = (await revealCard(page, "지수 · 누적 순매수")).locator('.mk-index-summary[data-market="kosdaq"]');
   await kosdaqTile.click();
   await expect(page).toHaveURL(/scope=kosdaq/);
   await expect(kosdaqTile).toHaveAttribute("aria-pressed", "true");
@@ -38,9 +38,9 @@ test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러
   await page.reload();
   await expect(page).toHaveURL(/scope=kosdaq/);
   await expect(main(page).getByRole("group", { name: "시장 범위" }).getByRole("button", { name: "코스닥" })).toHaveAttribute("aria-pressed", "true");
-  await expect((await revealCard(page, "지수")).locator('.mk-market-card[data-market="kosdaq"]')).toHaveAttribute("aria-pressed", "true");
+  await expect((await revealCard(page, "지수 · 누적 순매수")).locator('.mk-index-summary[data-market="kosdaq"]')).toHaveAttribute("aria-pressed", "true");
 
-  await card(page, "지수").locator('.mk-market-card[data-market="kosdaq"]').click();
+  await card(page, "지수 · 누적 순매수").locator('.mk-index-summary[data-market="kosdaq"]').click();
   await expect(page).toHaveURL(/scope=all/);
   await expect(main(page).getByRole("group", { name: "시장 범위" }).getByRole("button", { name: "전체" })).toHaveAttribute("aria-pressed", "true");
 });
@@ -48,8 +48,8 @@ test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러
 test("지수 종목 수가 없어도 지수·거래대금을 정상으로 보이고 상한·하한과 종목 수 줄은 그리지 않는다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/market-overview/index", { body: indexCardWithoutBreadth("kospi") });
   await page.goto("/market");
-  const index = card(page, "지수");
-  const kospiTile = index.locator('.mk-market-card[data-market="kospi"]');
+  const index = card(page, "지수 · 누적 순매수");
+  const kospiTile = index.locator('.mk-index-summary[data-market="kospi"]');
   await expect(kospiTile.getByText("코스피", { exact: true })).toBeVisible();
   await expect(kospiTile.locator('[data-cell="value"]')).toContainText("8.5조");
   await expect(kospiTile.locator('[data-cell="limit"]')).toHaveCount(0);
@@ -144,7 +144,7 @@ test("누적 순매수는 시장마다 지수 선과 투자자 선을 그리고 
 test("업종 칸을 누르면 수급이 보이고 장중 테마 전환과 주도 종목 차트 이동이 된다", async ({ page }) => {
   await page.goto("/market");
   const backgroundOf = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor);
-  const foreignDot = await backgroundOf(card(page, "지수").locator('.mk-inv-dot[data-subject="foreign"]').first());
+  const foreignDot = await card(page, "지수 · 누적 순매수").locator('.mk-legend li[data-line="foreign"] .mk-swatch').first().evaluate((element) => getComputedStyle(element).borderTopColor);
   const sectorCard = await revealCard(page, "업종 지도");
   const [sector] = SECTOR_NAMES.kospi;
   await sectorTile(page, sector!).click();
@@ -240,7 +240,7 @@ test("주요 공시는 유형별 필터링과 공시 원문 링크, 종목 차�
 test("프로 인텔리전스 경로가 503으로 실패해도 기존 시장 종합 칸들은 그대로 보인다", async ({ page, scenario }) => {
   scenario.on((url) => url.pathname === "/api/market-overview/pro", () => ({ status: 503, body: { error: { code: "not_prepared", message: "프로 지표 자료가 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await page.goto("/market");
-  await expect(card(page, "지수").getByText("코스피", { exact: true })).toBeVisible();
+  await expect(card(page, "지수 · 누적 순매수").getByText("코스피", { exact: true })).toBeVisible();
   await expect((await revealCard(page, "등락 종목")).locator(".mk-hist-col")).toHaveCount(9);
   for (const title of ["순환 지도", "주요 공시"]) {
     const target = await revealCard(page, title);
@@ -271,7 +271,7 @@ test("한 경로가 오류로 답하면 그 칸만 오류이고 나머지 칸은
   await expect(failures).toContainText(["잠시 뒤 다시 시도하세요", "잠시 뒤 다시 시도하세요"]);
   await expect(card(page, "거래대금 추이")).not.toContainText(/키움|한투|ka\d{5}/);
   await expect(main(page).getByRole("alert")).toHaveCount(2);
-  await expect((await revealCard(page, "지수")).getByText("코스피", { exact: true })).toBeVisible();
+  await expect((await revealCard(page, "지수 · 누적 순매수")).getByText("코스피", { exact: true })).toBeVisible();
   await expect((await revealCard(page, "등락 종목")).locator(".mk-hist-col")).toHaveCount(9);
   await expect((await revealCard(page, "누적 순매수")).getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
   await expect((await revealCard(page, "업종 지도")).locator(".mk-tile").first()).toBeVisible();
@@ -283,7 +283,7 @@ test("파생 경로가 503으로 실패해도 기존 시장 종합 칸들은 그
   await page.goto("/market");
   await expect((await revealCard(page, "등락 종목")).getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
   await expect(card(page, "이동평균선 위 종목").getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
-  await expect((await revealCard(page, "지수")).getByText("코스피", { exact: true })).toBeVisible();
+  await expect((await revealCard(page, "지수 · 누적 순매수")).getByText("코스피", { exact: true })).toBeVisible();
   await expect((await revealCard(page, "거래대금 추이")).locator(".mk-turnover li").first()).toBeVisible();
   await expect((await revealCard(page, "누적 순매수")).getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
   await expect((await revealCard(page, "업종 지도")).locator(".mk-tile").first()).toBeVisible();
@@ -293,10 +293,10 @@ test("키움 연결 전이면 요청 없이 연결 안내를 보이고 연결되
   scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, state: "disconnected", message: "키움에 연결하지 않았습니다" };
   await page.goto("/market");
   await expect(main(page).getByText("시세 연결 전입니다")).toBeVisible();
-  await expect(card(page, "지수")).toHaveCount(0);
+  await expect(card(page, "지수 · 누적 순매수")).toHaveCount(0);
   expect(anyMarketOverviewCall(scenario)).toBe(false);
   scenario.live.link(CONNECTED_KIWOOM);
-  await expect(card(page, "지수").getByText("코스피", { exact: true })).toBeVisible();
+  await expect(card(page, "지수 · 누적 순매수").getByText("코스피", { exact: true })).toBeVisible();
 });
 
 
@@ -404,7 +404,7 @@ test("전체 범위에서 코스피 지수만 503으로 실패해도 코스닥�
     () => ({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "코스피 지연", reason: null, retryAt: null, manualActionRequired: false } } }),
   );
   await page.goto("/market");
-  await expect(card(page, "지수").getByText("코스닥", { exact: true })).toBeVisible();
+  await expect(card(page, "지수 · 누적 순매수").getByText("코스닥", { exact: true })).toBeVisible();
   const freshness = page.getByLabel("자료 신선도");
   await expect(freshness).not.toHaveAttribute("data-tone", "failed");
   await expect(freshness).not.toContainText("받지 못함");
@@ -626,18 +626,25 @@ test("테마 패널은 40개 전체를 두 줄 목록으로 보이고 주도 종
 });
 
 
-test("요약은 지수 분봉 선과 오늘 누적 순매수, 업종 지도를 보이고 기간 단추는 수급 보기에만 있다", async ({ page }) => {
+test("요약은 시장마다 지수 머리 아래 지수 분봉 선과 오늘 누적선을 한 칸에 그리고 기간 단추는 수급 보기에만 있다", async ({ page }) => {
   await page.goto("/market");
-  for (const market of ["kospi", "kosdaq"]) {
-    const spark = card(page, "지수").locator(`.mk-market-card[data-market="${market}"] .mk-spark`);
-    await expect(spark).toHaveAttribute("data-drawn", "true");
-    await expect(spark.locator("polyline")).toHaveAttribute("points", /^0(\.\d+)?,/);
+  const pulse = card(page, "지수 · 누적 순매수");
+  for (const [market, tone] of [["코스피", "up"], ["코스닥", "down"]] as const) {
+    const column = pulse.getByRole("region", { name: market, exact: true });
+    await expect(column.locator("button.mk-index-summary")).toBeVisible();
+    await expect(column.getByRole("img", { name: `${market} 오늘 지수` })).toBeVisible();
+    await expect(column.locator('.mk-line[data-line="level"]')).toHaveAttribute("d", /^M/);
+    await expect(column.locator('.mk-line[data-line="level"]')).toHaveAttribute("data-tone", tone);
+    await expect(column.locator(".mk-lines-base")).toHaveCount(1);
+    await expect(column.getByRole("img", { name: `${market} 오늘 누적 순매수` })).toBeVisible();
   }
-  const flow = card(page, "누적 순매수");
-  await expect(flow.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
-  await expect(flow.getByRole("group", { name: "기간" })).toHaveCount(0);
+  await expect(main(page).locator(".mk-spark, .mk-inv-strip")).toHaveCount(0);
+  await expect(pulse.getByRole("group", { name: "기간" })).toHaveCount(0);
   await expect(card(page, "업종 지도").locator(".mk-tile").first()).toBeVisible();
-  await expect((await revealCard(page, "누적 순매수")).getByRole("group", { name: "기간" })).toBeVisible();
+  const flow = await revealCard(page, "누적 순매수");
+  await expect(flow.getByRole("group", { name: "기간" })).toBeVisible();
+  await expect(flow.locator('.mk-line[data-line="level"]').first()).toHaveAttribute("d", /^M/);
+  await expect(flow.locator(".mk-lines-base")).toHaveCount(0);
 });
 
 test("요약의 업종 패널에서 궤적 보기를 누르면 업종·테마 보기로 넘어가 그 업종을 고정한다", async ({ page }) => {
