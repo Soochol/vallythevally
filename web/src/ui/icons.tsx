@@ -413,7 +413,8 @@ export const BellIcon = ({ size = 16 }: P) => (
 export const ClockIcon = ({ size = 12 }: P) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="8.5" />
-    <path d="M12 7.5V12l3 2" />
+    <path className="clock-hand-minute" d="M12 7.5V12" />
+    <path className="clock-hand-hour" d="M12 12l3 2" />
   </Icon>
 );
 export const UndoIcon = ({ size = 16 }: P) => <Icon size={size} path="M9 8H15a4.5 4.5 0 0 1 0 9H8M9 4 5 8l4 4" />;

@@ -23,6 +23,31 @@ function JumpEndIcon({ size = 12 }: { size?: number }) {
   return <Icon size={size} path="M4 12h12M11 7l5 5-5 5M20 5v14" />;
 }
 
+const REWIND_PATHS = (
+  <>
+    <path d="M4 12a8 8 0 1 0 8-8 8.6 8.6 0 0 0-6 2.5L4 8.5" />
+    <path d="M4 4v4.5h4.5" />
+  </>
+);
+
+function RewindIcon({ size = 12 }: { size?: number }) {
+  return (
+    <Icon size={size} className="flex-none chart-jump-rewind-icon">
+      {REWIND_PATHS}
+    </Icon>
+  );
+}
+
+function ReturnLiveIcon({ size = 12 }: { size?: number }) {
+  return (
+    <Icon size={size} className="flex-none chart-jump-sync-icon">
+      <g transform="matrix(-1 0 0 1 24 0)">
+        {REWIND_PATHS}
+      </g>
+    </Icon>
+  );
+}
+
 export function CellJumpCalendar({ cellId, anchor, selectedDate }: { cellId: WindowId; anchor: RefObject<HTMLElement | null>; selectedDate: KstDate | null }) {
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   return <JumpCalendar anchor={anchor} selectedDate={selectedDate} onSelect={(date) => void jumpCellToDate(cellId, date)} onClose={closeCalendar} />;
@@ -114,6 +139,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         data-chart-control=""
         data-jump-chip={cellId}
         data-receiving={state.receiving ? "" : undefined}
+        data-returning={state.returningToLive ? "" : undefined}
         data-compare-hidden={state.compareHidden ? "" : undefined}
         data-unadjusted={hasUnadjusted ? "" : undefined}
         aria-label={`과거 보기 ${state.date}`}
@@ -130,7 +156,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           data-jump-prev=""
           aria-label="전 거래일"
           title={keyTitle("전 거래일", actionKeys, "jumpPrevDay")}
-          onClick={() => { activateCell(); void stepCellJumpDate(cellId, -1); }}
+          onClick={() => { if (state.returningToLive) return; activateCell(); void stepCellJumpDate(cellId, -1); }}
         >
           <ChevronLeftIcon size={12} />
         </button>
@@ -146,8 +172,9 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           title={keyTitle("날짜 선택", actionKeys, "jumpCalendar")}
           onFocus={() => { if (!calOpen) setTooltipOpen(true); }}
           onBlur={() => setTooltipOpen(false)}
-          onClick={() => { activateCell(); setTooltipOpen(false); toggleCalendar(cellId); }}
+          onClick={() => { if (state.returningToLive) return; activateCell(); setTooltipOpen(false); toggleCalendar(cellId); }}
         >
+          <RewindIcon size={12} />
           <span className="chart-jump-date-full">{dateParts.full}</span>
           <span className="chart-jump-date-short" aria-hidden="true">{dateParts.compact}</span>
           <span className="chart-jump-date-xs" aria-hidden="true">{dateParts.narrow}</span>
@@ -161,7 +188,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           data-jump-next=""
           aria-label="다음 거래일"
           title={keyTitle("다음 거래일", actionKeys, "jumpNextDay")}
-          onClick={() => { activateCell(); void stepCellJumpDate(cellId, 1); }}
+          onClick={() => { if (state.returningToLive) return; activateCell(); void stepCellJumpDate(cellId, 1); }}
         >
           <ChevronRightIcon size={12} />
         </button>
@@ -173,7 +200,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           title={keyTitle("실시간으로 복귀", actionKeys, "jumpLive")}
           onClick={() => { activateCell(); setTooltipOpen(false); exitCellJumpMode(cellId); }}
         >
-          <JumpEndIcon size={12} />
+          {state.returningToLive ? <ReturnLiveIcon size={12} /> : <JumpEndIcon size={12} />}
           <span className="chart-jump-live-label">실시간</span>
         </button>
       </div>

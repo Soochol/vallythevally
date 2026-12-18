@@ -10,6 +10,7 @@ const sample: JumpBadgeState = {
   date: "2026-02-25",
   viewingDate: "2026-02-25",
   receiving: false,
+  returningToLive: false,
   unadjustedDays: [],
   compareHidden: false,
 };

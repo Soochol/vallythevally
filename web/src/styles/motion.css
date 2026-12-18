@@ -5,8 +5,12 @@
   --pulse: 600ms;
   --dur-move: 120ms;
   --ease-out-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-linear: linear;
   --flash-strength: 1;
   --enter-stagger: 40ms;
+  --spin-mode: 6s;
+  --spin-play: 2s;
+  --spin-return: 1.2s;
 }
 
 :root[data-flash="soft"] { --flash-strength: 0.5; }
@@ -76,9 +80,18 @@
 
 [data-enter] { animation: row-enter var(--dur-slow) var(--ease) backwards; animation-delay: calc(var(--enter-index, 0) * var(--enter-stagger)); }
 
+@keyframes mode-spin { to { transform: rotate(360deg); } }
+@keyframes mode-spin-reverse { to { transform: rotate(-360deg); } }
+
+[data-clock-spin] { --clock-spin-dur: var(--spin-mode); }
+[data-clock-spin="playing"] { --clock-spin-dur: var(--spin-play); }
+[data-clock-spin] .clock-hand-minute { transform-box: view-box; transform-origin: 12px 12px; animation: mode-spin var(--clock-spin-dur) var(--ease-linear) infinite; }
+[data-clock-spin] .clock-hand-hour { transform-box: view-box; transform-origin: 12px 12px; animation: mode-spin calc(var(--clock-spin-dur) * 12) var(--ease-linear) infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .tick-flash[data-flash][data-flash-turn], .tick-digits[data-flash][data-flash-turn] { animation-timing-function: steps(1, end); }
   [data-vi-onset] { animation: none; outline: var(--size-2) solid var(--warning); }
   [data-enter] { animation-name: row-enter-fade; transform: none; }
+  [data-clock-spin] .clock-hand-minute, [data-clock-spin] .clock-hand-hour { animation: none; }
   @keyframes row-enter-fade { from { opacity: 0; } to { opacity: 1; } }
 }

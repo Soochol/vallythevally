@@ -144,6 +144,9 @@ export interface AttachTickReplayEngineInput {
 
 export type ReplayMap = ReadonlyMap<ReplayScopeKey, GroupReplay>;
 
+export const isReplayPlaying = (replay: GroupReplay | undefined): boolean =>
+  replay?.phase.kind === "tick" && replay.phase.control.playing;
+
 interface ReplayStore {
   readonly replays: ReplayMap;
   readonly lastPrefs: ReplayPlaybackPrefs;

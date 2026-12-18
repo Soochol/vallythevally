@@ -90,7 +90,7 @@ describe("ChartPeriodPicker", () => {
     expect(screen.queryByRole("menu", { name: "분봉" })).toBeNull();
   });
 
-  test("compact 모드에서는 버튼 하나를 표시하고 누르면 분·일~연 12개 메뉴를 연다", () => {
+  test("compact 모드에서는 버튼 하나를 표시하고 누르면 분·일~년 12개 메뉴를 연다", () => {
     seedTwoCharts("3m", "D");
     render(<ChartPeriodPicker cellId={CELL_1} display="compact" />);
     const group = screen.getByRole("group", { name: "봉 주기" });
@@ -107,6 +107,8 @@ describe("ChartPeriodPicker", () => {
     const items = within(menu).getAllByRole("menuitemradio");
     expect(items).toHaveLength(12);
     expect(items.find((item) => item.getAttribute("data-option-value") === "3m")?.getAttribute("aria-checked")).toBe("true");
+    expect(within(menu).getByRole("group", { name: "일~년" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitemradio", { name: "년" }).getAttribute("data-option-value")).toBe("Y");
 
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "주" }));
     expect(periodOf(CELL_1)).toBe("W");
@@ -160,7 +162,7 @@ describe("ChartPeriodPicker", () => {
     expect(useSelectionStore.getState().activeCell).toBe(CELL_2);
   });
 
-  test("접힌 2줄 메뉴에서 위아래 화살표는 분봉 줄과 일~연 줄 사이를 오간다", () => {
+  test("접힌 2줄 메뉴에서 위아래 화살표는 분봉 줄과 일~년 줄 사이를 오간다", () => {
     render(<ChartPeriodPicker cellId={CELL_1} display="compact" />);
     fireEvent.click(screen.getByRole("button", { name: "봉 주기 일" }));
     const menu = screen.getByRole("menu", { name: "봉 주기" });

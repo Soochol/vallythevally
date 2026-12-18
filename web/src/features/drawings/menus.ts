@@ -10,7 +10,7 @@ import type { ScreenPoint } from "../../chart/drawings/types";
 import { formatBarTime, formatKstClock, isIntraday } from "../../lib/time";
 import type { WindowId } from "../../layout/kinds";
 import { shortcutOf, shortcutPreferringAlt, toolActionId } from "../../lib/hotkeys";
-import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
+import { CALENDAR_PERIODS, MINUTE_PERIODS, periodBarLabel } from "../../lib/symbol";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -109,7 +109,7 @@ function tickReplayItems(
 function jumpTargetName(periods: readonly Period[]): string {
   if (periods.every(isIntraday)) return "분봉";
   const [first, ...others] = new Set(periods);
-  return first !== undefined && others.length === 0 ? `${PERIOD_LABEL[first]}봉` : "짧은 주기 ";
+  return first !== undefined && others.length === 0 ? periodBarLabel(first) : "짧은 주기 ";
 }
 
 function jumpItems(surface: DrawingSurface, period: Period, barTime: number | null): MenuItem[] {
@@ -177,7 +177,7 @@ export function emptyAreaMenu(
   const all = symbol ? surface.sync.drawings(symbol) : [];
   const here = view ? all.filter((d) => inScope(d.scope, layoutId, surface.cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
   const removable = here.filter((d) => !d.locked && !prefs.lockAll);
-  const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
+  const periodLabel = view ? periodBarLabel(view.period) : "이 주기";
   const chartSection = at ? chartItems(surface, at, tickReplay, onOpenWatchPicker) : [];
   const showDrawings = here.length > 0 || all.length > 0 || prefs.hideAll || prefs.lockAll || Boolean(session.clip);
   const drawingSection: MenuItem[] = showDrawings ? [

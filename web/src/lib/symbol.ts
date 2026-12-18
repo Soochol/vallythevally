@@ -51,5 +51,7 @@ export const PERIOD_LABEL: Record<Period, string> = {
   W: "주",
   M: "월",
   Q: "분기",
-  Y: "연",
+  Y: "년",
 };
+
+export const periodBarLabel = (period: Period): string => (period === "Y" ? "연봉" : `${PERIOD_LABEL[period]}봉`);

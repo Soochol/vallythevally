@@ -168,7 +168,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
         expect(box!.x + box!.width).toBeLessThanOrEqual(chartBox!.x + chartBox!.width - right);
       }
     } else {
-      await pickChartPeriod(page, "연");
+      await pickChartPeriod(page, "년");
     }
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     if (viewport.width < 768) await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);

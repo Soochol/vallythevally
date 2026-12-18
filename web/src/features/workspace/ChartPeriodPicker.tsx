@@ -203,7 +203,7 @@ function CompactPeriodMenu({ cellId, value, onChange }: { cellId: WindowId; valu
                 ))}
               </div>
             </PopGroup>
-            <PopGroup label="일~연">
+            <PopGroup label="일~년">
               <div className="period-all-row">
                 {CALENDAR_PERIODS.map((p) => (
                   <PopItem

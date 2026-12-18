@@ -60,19 +60,19 @@ describe("resolveChartHeadLayout", () => {
   });
 
   test("과거 보기에서는 창 종류와 유사 차트·호가 복기 도구 유무에 따라 봉 주기를 더 넓은 폭까지 접는다", () => {
-    expect(resolveChartHeadLayout(base({ width: 579, variant: "dock", pastView: true }))).toEqual({ period: "compact", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 580, variant: "dock", pastView: true }))).toEqual({ period: "expanded", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 619, variant: "window", pastView: true }))).toEqual({ period: "compact", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 620, variant: "window", pastView: true }))).toEqual({ period: "expanded", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 607, variant: "dock", pastView: true, hasReplay: true }))).toEqual({ period: "compact", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 608, variant: "dock", pastView: true, hasReplay: true }))).toEqual({ period: "expanded", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 709, variant: "dock", pastView: true, hasSimilar: true }))).toEqual({ period: "compact", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 710, variant: "dock", pastView: true, hasSimilar: true }))).toEqual({ period: "expanded", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 777, variant: "window", pastView: true, hasSimilar: true, hasReplay: true }))).toEqual({
+    expect(resolveChartHeadLayout(base({ width: 595, variant: "dock", pastView: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 596, variant: "dock", pastView: true }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 635, variant: "window", pastView: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 636, variant: "window", pastView: true }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 623, variant: "dock", pastView: true, hasReplay: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 624, variant: "dock", pastView: true, hasReplay: true }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 725, variant: "dock", pastView: true, hasSimilar: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 726, variant: "dock", pastView: true, hasSimilar: true }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 793, variant: "window", pastView: true, hasSimilar: true, hasReplay: true }))).toEqual({
       period: "compact",
       tools: "inline",
     });
-    expect(resolveChartHeadLayout(base({ width: 778, variant: "window", pastView: true, hasSimilar: true, hasReplay: true }))).toEqual({
+    expect(resolveChartHeadLayout(base({ width: 794, variant: "window", pastView: true, hasSimilar: true, hasReplay: true }))).toEqual({
       period: "expanded",
       tools: "inline",
     });

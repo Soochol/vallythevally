@@ -3,7 +3,7 @@ import { useBookReplayDay, useBookReplayDays, useBookReplayMeta } from "../../ap
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
-import { type ReplayScopeKey, useReplayStore } from "../../stores/replay";
+import { isReplayPlaying, type ReplayScopeKey, useReplayStore } from "../../stores/replay";
 import { projectTickReplayBook, sameBookFrame } from "../tick-replay/projections";
 import { resolveOrderLockKey, useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { isPhoneSurface, useIsPhoneSurface } from "../surface/surfacePort";
@@ -20,10 +20,19 @@ function orderLockKeyNow(code: SymbolCode, windowId: WindowId): ReplayScopeKey |
   return resolveOrderLockKey(useLayoutStore.getState().layout, useReplayStore.getState().replays, windowId, code, isPhoneSurface());
 }
 
-export function useBookReplayOrderLock(code?: SymbolCode, windowId?: WindowId): boolean {
+function useOrderLockKey(code?: SymbolCode, windowId?: WindowId): ReplayScopeKey | null {
   const layout = useLayoutStore((s) => s.layout);
   const phone = useIsPhoneSurface();
-  return useReplayStore((s) => resolveOrderLockKey(layout, s.replays, windowId, code, phone) !== null);
+  return useReplayStore((s) => resolveOrderLockKey(layout, s.replays, windowId, code, phone));
+}
+
+export function useBookReplayOrderLock(code?: SymbolCode, windowId?: WindowId): boolean {
+  return useOrderLockKey(code, windowId) !== null;
+}
+
+export function useBookReplayOrderLockPlaying(code?: SymbolCode, windowId?: WindowId): boolean {
+  const key = useOrderLockKey(code, windowId);
+  return useReplayStore((s) => key !== null && isReplayPlaying(s.replays.get(key)));
 }
 
 export function isOrderLockedNow(code: SymbolCode, windowId: WindowId): boolean {

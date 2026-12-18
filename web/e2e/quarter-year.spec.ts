@@ -9,7 +9,7 @@ import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, dragTowa
 
 test.use({ clockStart: "20261109100030" });
 
-const PERIODS = [{ period: "Q", label: "분기" }, { period: "Y", label: "연" }] as const;
+const PERIODS = [{ period: "Q", label: "분기", bar: "분기봉" }, { period: "Y", label: "년", bar: "연봉" }] as const;
 const FAILURE = { error: { code: "kiwoom_unavailable", message: "입력값 오류[1501:입력값을 확인하세요]", reason: null, retryAt: null, manualActionRequired: false } };
 const kst = (date: string) => Date.parse(`${date}T00:00:00+09:00`) / 1000;
 
@@ -68,9 +68,8 @@ for (const phone of [false, true]) {
         await ready(page, `${name} 일`);
         const group = phone ? page.getByRole("navigation", { name: "봉 주기" }) : chartPeriods(page);
         for (const { period, label } of PERIODS) {
-          const buttonLabel = phone && label === "연" ? "년" : label;
           const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/bars" && new URL(r.url()).searchParams.get("period") === period && r.ok());
-          await choose(group, buttonLabel);
+          await choose(group, label);
           const data: BarsPage = await (await loaded).json();
           expect(data.symbol).toBe(symbol);
           expect(data.venue).toBe(index ? null : "combined");
@@ -102,17 +101,16 @@ for (const phone of [false, true]) {
           }).toBe("Y");
         }
         await page.reload();
-        await ready(page, `${name} 연`);
-        const yearLabel = phone ? "년" : "연";
-        await expect(group.getByRole("button", { name: yearLabel, exact: true })).toHaveAttribute("aria-pressed", "true");
-        await expect(group.getByRole("button", { name: yearLabel, exact: true })).toBeInViewport();
+        await ready(page, `${name} 년`);
+        await expect(group.getByRole("button", { name: "년", exact: true })).toHaveAttribute("aria-pressed", "true");
+        await expect(group.getByRole("button", { name: "년", exact: true })).toBeInViewport();
       });
     }
   });
 }
 
-for (const { period, label } of PERIODS) {
-  test(`${label}봉 5봉 이동평균·비교·드로잉·패널 설정을 저장하고 새로고침 뒤 복원한다`, async ({ page, scenario }) => {
+for (const { period, label, bar } of PERIODS) {
+  test(`${bar} 5봉 이동평균·비교·드로잉·패널 설정을 저장하고 새로고침 뒤 복원한다`, async ({ page, scenario }) => {
     seedBars(scenario, period);
     seedBars(scenario, period, true);
     const settings = await seed(scenario, period);
@@ -163,7 +161,7 @@ for (const { period, label } of PERIODS) {
     expect(drawings[0]).toMatchObject(drawing);
   });
 
-  test(`${label}봉 최초 조회 실패는 빈 차트와 재시도를 보이며 다른 종목은 사용할 수 있다`, async ({ page, scenario }) => {
+  test(`${bar} 최초 조회 실패는 빈 차트와 재시도를 보이며 다른 종목은 사용할 수 있다`, async ({ page, scenario }) => {
     const match = (url: URL) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === period;
     const first = scenario.hold(match);
     await page.goto(`/?symbol=005930&period=${period}`);
@@ -189,7 +187,7 @@ for (const { period, label } of PERIODS) {
     await expect(alert).toBeHidden();
   });
 
-  test(`${label}봉 과거 조회 도중 실패는 받은 봉을 유지하고 로딩·재시도로 이어 받는다`, async ({ page, scenario }) => {
+  test(`${bar} 과거 조회 도중 실패는 받은 봉을 유지하고 로딩·재시도로 이어 받는다`, async ({ page, scenario }) => {
     const initial = reply(period, false, 501, 0, true);
     scenario.reply(url => url.pathname === "/api/bars" && !url.searchParams.has("before"), { body: initial });
     const pastMatch = (url: URL) => url.pathname === "/api/bars" && url.searchParams.has("before");
@@ -216,11 +214,11 @@ for (const { period, label } of PERIODS) {
   });
 }
 
-test("월·분기·연 주기를 앞뒤로 이동하고 연봉에서 다음 이동이 멈춘다", async ({ page, scenario }) => {
+test("월·분기·년 주기를 앞뒤로 이동하고 연봉에서 다음 이동이 멈춘다", async ({ page, scenario }) => {
   for (const { period } of PERIODS) seedBars(scenario, period);
   await page.goto("/?symbol=005930&period=M");
   await ready(page, "삼성전자 통합 월");
-  for (const label of ["분기", "연", "연"]) {
+  for (const label of ["분기", "년", "년"]) {
     await page.keyboard.press("]");
     await ready(page, `삼성전자 통합 ${label}`);
   }

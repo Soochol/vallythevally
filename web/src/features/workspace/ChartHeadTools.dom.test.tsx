@@ -60,6 +60,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });
@@ -87,6 +88,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });
@@ -187,15 +189,28 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     const toggle = await screen.findByTestId("chart-replay-toggle");
     expect(toggle.getAttribute("aria-label")).toBe("호가 복기");
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle.getAttribute("data-clock-spin")).toBeNull();
 
     fireEvent.click(toggle);
     expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(CELL);
     expect(useSelectionStore.getState().activeCell).toBe(CELL);
     expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("chart-replay-toggle").getAttribute("data-clock-spin")).toBe("active");
+
+    const runId = useReplayStore.getState().startTick("link:a", { date: "2026-11-05", start: { kind: "dayStart" }, autoPlay: false });
+    useReplayStore.getState().setControl("link:a", runId, {
+      playing: true,
+      buffering: false,
+      mode: { kind: "time", speed: 1, skipIdleMs: null },
+      activeSecond: 32400,
+      loadedSpanCount: 1,
+    });
+    await waitFor(() => expect(screen.getByTestId("chart-replay-toggle").getAttribute("data-clock-spin")).toBe("playing"));
 
     fireEvent.click(screen.getByTestId("chart-replay-toggle"));
     expect(useReplayStore.getState().replays.size).toBe(0);
     expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByTestId("chart-replay-toggle").getAttribute("data-clock-spin")).toBeNull();
   });
 
   test("마우스로 누르면 포커스를 놓아 이어지는 Space·화살표가 복기 키 처리로 가고 키보드로 누르면 포커스를 둔다", async () => {
@@ -218,6 +233,7 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     renderTools(<ChartHeadTools cellId={CELL} variant="window" />);
     const toggle = await screen.findByTestId("chart-replay-toggle");
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle.getAttribute("data-clock-spin")).toBeNull();
     fireEvent.click(toggle);
     expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(CELL);
     expect(useReplayStore.getState().replays.size).toBe(1);
@@ -229,6 +245,7 @@ describe("ChartHeadTools 호가 복기 토글", () => {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });

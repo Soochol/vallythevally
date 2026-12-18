@@ -7,6 +7,7 @@ export interface JumpBadgeState {
   readonly date: KstDate;
   readonly viewingDate: KstDate | null;
   readonly receiving: boolean;
+  readonly returningToLive: boolean;
   readonly unadjustedDays: readonly KstDate[];
   readonly compareHidden: boolean;
 }
@@ -72,7 +73,7 @@ export function jumpBadgeTooltipLines(state: JumpBadgeState): JumpBadgeTooltipLi
 export function jumpBadgeEqual(a: JumpBadgeState | null, b: JumpBadgeState | null): boolean {
   if (a === b) return true;
   if (a === null || b === null) return false;
-  if (a.date !== b.date || a.viewingDate !== b.viewingDate || a.receiving !== b.receiving || a.compareHidden !== b.compareHidden) return false;
+  if (a.date !== b.date || a.viewingDate !== b.viewingDate || a.receiving !== b.receiving || a.returningToLive !== b.returningToLive || a.compareHidden !== b.compareHidden) return false;
   if (a.unadjustedDays.length !== b.unadjustedDays.length) return false;
   return a.unadjustedDays.every((day, index) => day === b.unadjustedDays[index]);
 }

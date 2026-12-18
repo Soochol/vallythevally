@@ -795,7 +795,7 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
   await expect(current.locator('[data-indicator-row="q-bb"] [data-indicator-values]')).toHaveText("———");
   await expect(current.locator('[data-indicator-row="q-ichi"] [data-indicator-values]')).toHaveText("—————");
 
-  await pickToolbarPeriod(page, "연");
+  await pickToolbarPeriod(page, "년");
   await expect(foldBtn).toBeVisible();
   await expect(foldBtn).toContainText("지표 4");
   await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
@@ -887,7 +887,7 @@ test("좁은 폭 최소 단계에서 열린 지표 목록은 Escape와 단축키
   await expect(foldBtn).toContainText("지표 4");
 
   await page.keyboard.press("BracketRight");
-  await expect(current).toHaveAttribute("aria-label", / 연$/);
+  await expect(current).toHaveAttribute("aria-label", / 년$/);
   await ready(page);
   await expect(foldBox).not.toHaveAttribute("data-open", "");
   await expect(foldBtn).toBeVisible();

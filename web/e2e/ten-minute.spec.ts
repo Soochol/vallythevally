@@ -68,7 +68,7 @@ test.describe("데스크톱", () => {
     await page.goto("/?symbol=005930");
     const periods = chartPeriods(page);
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
-    await expect(periods.getByRole("button")).toHaveText(["분", "일", "주", "월", "분기", "연"]);
+    await expect(periods.getByRole("button")).toHaveText(["분", "일", "주", "월", "분기", "년"]);
 
     await choose(periods, "10분");
     await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });

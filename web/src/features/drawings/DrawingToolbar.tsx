@@ -18,7 +18,7 @@ import { useActionKeys, useUiStore } from "../../stores/ui";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { menuIndex } from "../../ui/position";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { PERIOD_LABEL } from "../../lib/symbol";
+import { periodBarLabel } from "../../lib/symbol";
 import { allShortcutsOf, keyTitle, shortcutOf, toolActionId, type ActionKeys } from "../../lib/hotkeys";
 
 export function toolTitle(tool: Tool, keys: ActionKeys, note?: string) {
@@ -311,7 +311,7 @@ function MoreButton({ cellId, action, keys, treeOpen }: { cellId: ReturnType<typ
   const all = view && surface ? surface.sync.drawings(view.symbol) : [];
   const here = view ? all.filter((d) => inScope(d.scope, layoutId, cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
   const unlocked = here.filter((d) => !d.locked && !prefs.lockAll);
-  const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
+  const periodLabel = view ? periodBarLabel(view.period) : "이 주기";
   const setPrefs = useUiStore.getState().setDrawingPrefs;
   const removeAll = (targets: typeof here) => action(() => {
     if (!surface || targets.length === 0) return;

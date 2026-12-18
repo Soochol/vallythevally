@@ -1,5 +1,6 @@
 import type { Bar } from "../../../api/generated/Bar";
-import { PERIOD_LABEL } from "../../../lib/symbol";
+import type { Period } from "../../../api/generated/Period";
+import { periodBarLabel } from "../../../lib/symbol";
 import type { FineBarsRead } from "../finePeriod";
 import { at, readBool, readFill, readNumber, readRecord, readStroke, strokeFields } from "../styleKit";
 import { type AxisLabel, defineTool, type Shape, type ToolContext } from "../toolSpec";
@@ -138,7 +139,7 @@ interface Basis {
   label: string;
 }
 
-const periodBasis = (period: keyof typeof PERIOD_LABEL) => `${PERIOD_LABEL[period]}봉 기준`;
+const periodBasis = (period: Period) => `${periodBarLabel(period)} 기준`;
 
 function basisLabel(read: FineBarsRead, ctx: ToolContext): string {
   const chart = periodBasis(ctx.period);

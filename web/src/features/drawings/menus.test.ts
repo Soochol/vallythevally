@@ -263,6 +263,7 @@ describe("emptyAreaMenu past-view item", () => {
       date: "2026-11-06",
       viewingDate: "2026-11-06",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });

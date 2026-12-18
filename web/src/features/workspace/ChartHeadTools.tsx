@@ -7,7 +7,7 @@ import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
 import { useSymbolInfo } from "../../api/queries";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
-import { useReplayStore } from "../../stores/replay";
+import { isReplayPlaying, useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
@@ -46,6 +46,10 @@ function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; v
   const cell = useCell(cellId);
   const key = useLayoutStore((s) => scopeKeyOfChart(s.layout, cellId));
   const barCellId = useReplayStore((s) => s.replays.get(key)?.barCellId ?? null);
+  const playing = useReplayStore((s) => {
+    const replay = s.replays.get(key);
+    return replay?.barCellId === cellId && isReplayPlaying(replay);
+  });
   const blockedGroupCode = useLayoutStore((s) => replayBlockedGroupSymbol(s.layout, cellId, s.groupSymbols, s.lockedWindows));
   const blockedGroupInfo = useSymbolInfo(available ? blockedGroupCode : null);
   if (!available) return null;
@@ -68,6 +72,7 @@ function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; v
       type="button"
       className={variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden"}
       data-testid="chart-replay-toggle"
+      data-clock-spin={blockedReason === null && barHere ? (playing ? "playing" : "active") : undefined}
       aria-label="호가 복기"
       aria-pressed={blockedReason === null ? barHere : undefined}
       aria-disabled={blockedReason === null ? undefined : "true"}
