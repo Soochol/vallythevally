@@ -29,7 +29,7 @@
   .data-import-box { padding: var(--s3); border-radius: var(--r-m); background: var(--overlay); color: var(--text-2); font-size: var(--fs-s); }
   .data-import-box h3 { margin: 0 0 var(--s1); color: var(--text); font-size: var(--fs-s); font-weight: 500; }
   .data-import-box ul { display: grid; gap: var(--s0); margin: 0; padding: 0; list-style: none; }
-  .data-import-foot { position: sticky; bottom: calc(-1 * var(--sys-body-px)); z-index: var(--z-sticky); display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--s2); margin: var(--s3) calc(-1 * var(--sys-body-px)) calc(-1 * var(--sys-body-px)); padding: var(--s3) var(--sys-body-px); border-top: 1px solid var(--line-subtle); background: var(--surface); }
+  .data-import-foot { position: sticky; bottom: calc(-1 * var(--sys-body-px)); z-index: var(--z-sticky); display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--s2); margin: var(--s3) calc(-1 * var(--sys-body-px)) calc(-1 * var(--sys-body-px)); padding: var(--s3) var(--sys-body-px); border-top: 1px solid var(--line-subtle); background: var(--overlay); }
   .data-import-hint { flex: 1; color: var(--text-2); font-size: var(--fs-s); }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
     .data-pack { grid-template-columns: 1fr; gap: var(--s3); }

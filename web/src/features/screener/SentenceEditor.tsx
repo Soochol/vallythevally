@@ -2,7 +2,6 @@ import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useLayout
 import { isTypingTarget } from "../../lib/typingTarget";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import "./sentenceEditor.css";
 import { SCREENER_QUICK_PRESETS, type ScreenerQuickPreset } from "../../lib/screener";
 import type { MenuItem } from "../menu/Menu";
 import { ChevronIcon, CloseIcon, PenIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../../ui/icons";
