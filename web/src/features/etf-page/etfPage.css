@@ -159,7 +159,7 @@
 .etf-curve-dot { fill: var(--accent); }
 .etf-curve-hover-line { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 2; }
 .etf-curve-hover-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
-.etf-curve-hover-label { fill: var(--accent); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.etf-curve-hover-label { fill: var(--text); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .etf-table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
 .etf-sr-label .ui-field-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: calc(-1 * var(--s0)); overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }

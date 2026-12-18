@@ -14,6 +14,8 @@ const STAGE = { w: VIEWPORT.width - 122, h: VIEWPORT.height - 86 };
 const PAD_X = 12;
 const TOLERANCE = 0.5;
 const CELL_ALIGNED_KINDS: readonly WindowKind[] = ["book", "order", "themes"];
+const BODY_OPTIONAL_KINDS: ReadonlySet<WindowKind> = new Set(["news"]);
+const DEFAULT_BOOK_WIDTH_SIZE: Size = { w: 300, h: 420 };
 
 const BODY_SELECTORS: readonly string[] = [
   "li[data-code] .symbol-mark",
@@ -351,7 +353,7 @@ for (const scene of ALL_SCENES) {
   run.describe(`기준선 ${scene.kind}`, () => {
     run.use({ viewport: VIEWPORT, clockStart: scene.clockStart ?? DEFAULT_CLOCK });
     run(`${scene.name}: 왼쪽 기준선 12px·제목 500·연동 점 뒤·열 머리 400`, async ({ page, scenario }) => {
-      const size = scene.kind === "book" ? { w: 300, h: 420 } : scene.size;
+      const size = scene.kind === "book" ? DEFAULT_BOOK_WIDTH_SIZE : scene.size;
       const frame = await openScene(page, scenario, scene, size);
       const report = await measureBaseline(frame, CELL_ALIGNED_KINDS.includes(scene.kind), BODY_SELECTORS);
       console.log(`baseline[${scene.kind}]: ${JSON.stringify(report)}`);
@@ -371,6 +373,8 @@ for (const scene of ALL_SCENES) {
 
       if (report.body !== null) {
         expectLead(report.body.lead, `body ${report.body.selector}`);
+      } else if (!BODY_OPTIONAL_KINDS.has(scene.kind)) {
+        expect.soft(report.body, `${scene.name} 본문 첫 줄 존재`).not.toBeNull();
       }
     });
   });

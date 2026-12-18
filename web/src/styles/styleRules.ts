@@ -516,11 +516,13 @@ function sharedHeadClasses(files: readonly SourceFile[]): Set<string> {
 const SELECTOR_COMBINATOR = /(?<![(\s])\s*[>+~]\s*|\s+(?![^()]*\))/;
 
 const lastCompoundOf = (selector: string): string => selector.trim().split(SELECTOR_COMBINATOR).at(-1) ?? "";
+const stripPseudoWrappers = (compound: string): string => compound.replace(NEGATION, "").replace(/:where\(\)/g, "");
+const targetCompoundOf = (selector: string): string => stripPseudoWrappers(lastCompoundOf(selector));
 
 function targetsColumnHead(selector: string, headClasses: ReadonlySet<string>): boolean {
   const compounds = selector.trim().split(SELECTOR_COMBINATOR);
   const written = compounds.at(-1) ?? "";
-  const compound = written.replace(NEGATION, "").replace(/:where\(\)/g, "");
+  const compound = stripPseudoWrappers(written);
   if (ROW_HEADER.test(compound) || BODY_CELL_COMPOUND.test(compound) || OUTSIDE_THEAD.test(selector)) return false;
   const isHeadName = (name: string) => headClasses.has(name) || HEAD_COMPOUND.test(`.${name}`);
   const excludesHead = [...written.matchAll(NEGATION)].some((negation) => classNamesIn(negation[0]).some(isHeadName));
@@ -642,7 +644,7 @@ export const TEXT_TIER_RULES: readonly TextTierRule[] = [
   },
 ];
 
-export const TEXT_TIER_EXCEPTIONS: ReadonlySet<string> = new Set([".od-account-label"]);
+export const TEXT_TIER_EXCEPTIONS: ReadonlySet<string> = new Set(["od-account-label"]);
 
 export function findTextTierViolations(files: readonly SourceFile[]): RuleViolation[] {
   const violations: RuleViolation[] = [];
@@ -653,8 +655,8 @@ export function findTextTierViolations(files: readonly SourceFile[]): RuleViolat
       const selectors = splitTopLevel(match[1]!, ",").map((part) => part.trim().replace(/\s+/g, " "));
       const declarations = declarationsOf(match[2]!, true);
       for (const selector of selectors) {
-        if (TEXT_TIER_EXCEPTIONS.has(selector)) continue;
-        const compound = lastCompoundOf(selector).replace(NEGATION, "").replace(/:where\(\)/g, "");
+        const compound = targetCompoundOf(selector);
+        if (classNamesIn(compound).some((name) => TEXT_TIER_EXCEPTIONS.has(name))) continue;
         const rule = TEXT_TIER_RULES.find((candidate) => candidate.matchesCompound(compound));
         if (rule === undefined) continue;
         for (const { property, value } of declarations) {

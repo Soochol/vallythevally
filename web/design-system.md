@@ -47,7 +47,7 @@ UI 테마와 공통 컴포넌트를 쓰고 고치는 방법을 설명한다. 색
 | 탭 | `Tabs`(고른 탭은 `--accent-soft` 면과 아래 2px `--sel-edge` 가장자리, `tablist`·`tab`, 좌우 화살표·Home·End) | `tabDomId`·`panelDomId`로 탭과 `tabpanel`을 잇는다. 값 고르기는 `Segmented` |
 | 입력 | `Field` · `SecretField` | 높이 36px. 라벨·도움말·오류를 `aria-describedby`로, 오류를 `aria-invalid`로 잇는다. `SecretField`는 칸 안에 보기·붙여넣기를 두고 앞뒤 공백을 자른다. 좁은 폭에서 세로로 쌓여도 높이는 줄지 않는다 |
 | 배지·키캡 | `Badge`(neutral·accent·success·warning·danger) · `Kbd` | 배지 11px, 높이 18px. 키 하나에 `Kbd` 하나 |
-| 상태 판 | `EmptyState` · `ErrorState`(`detail`은 "자세히" 안) · `Skeleton`(`rows`·`shape`·`minHeight`) | 가운데 정렬, 아이콘 24px, 제목 14px/600, 설명 12px `--text-2`, 버튼은 `.btn`. 뼈대는 움직이지 않고 0.4초 뒤에 보인다. 자료 전체가 없을 때만 처음 `Skeleton` → 실패 `ErrorState`(다시 시도) → 없음 `EmptyState`를 쓰고, 자료가 이미 있는데 갱신·실시간만 실패하면 내용을 지우지 않고 `Notice` 띠나 `MarketStatusLine`으로 알린다 |
+| 상태 판 | `EmptyState` · `ErrorState`(`detail`은 "자세히" 안) · `Skeleton`(`rows`·`shape`·`minHeight`) | 가운데 정렬, 아이콘 24px, 제목 14px/500, 설명 12px `--text-3`, 버튼은 `.btn`. 뼈대는 움직이지 않고 0.4초 뒤에 보인다. 자료 전체가 없을 때만 처음 `Skeleton` → 실패 `ErrorState`(다시 시도) → 없음 `EmptyState`를 쓰고, 자료가 이미 있는데 갱신·실시간만 실패하면 내용을 지우지 않고 `Notice` 띠나 `MarketStatusLine`으로 알린다 |
 | 실시간 상태 | `LiveStatus`(상태 점·받은 시각·멈추기/이어 받기 아이콘 버튼) | 버튼은 `aria-label`("멈추기"/"이어 받기")만 두고 `aria-pressed`를 쓰지 않는다 |
 | 알림 띠 | `Notice`(info·warning·danger) | 아이콘, 문장, 버튼 하나 |
 | 알림 | `showToast(text, { tone, undo })` | `tone`은 info(기본)·success·warning·error. 아래 가운데(상태 줄 위 12px)에 셋까지 쌓이고 닫기 버튼이 있다. error는 저절로 사라지지 않는다. 포인터를 올리거나 초점이 있으면 시간을 멈춘다. 둘째 인수로 되돌리기만 주는 옛 호출도 된다 |
