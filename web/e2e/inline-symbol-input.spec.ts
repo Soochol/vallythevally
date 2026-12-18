@@ -6,6 +6,7 @@ import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario } from "./harness";
+import { withDrawingRail } from "./drawing-probe";
 import { FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -165,32 +166,29 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(page.getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "000660");
 
-  await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
-  const bookInput = page.getByTestId("market-symbol-name-input");
-  await bookInput.fill("035420");
-  await bookInput.press("Enter");
-  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
-  await expect(page.getByTestId("order-symbol-name")).toHaveText("NAVER");
+  await expect(page.getByTestId("book-window").getByTestId("market-symbol-name")).toHaveCount(0);
+  await expect(page.getByTestId("trades-window").getByTestId("market-symbol-name")).toHaveCount(0);
+  await expect(page.getByTestId("program-window").getByTestId("market-symbol-name")).toHaveCount(0);
+  await expect(page.getByTestId("brokers-window").getByTestId("market-symbol-name")).toHaveCount(0);
+  await expect(page.getByTestId("premarket-symbol-name")).toHaveCount(0);
 
   await page.getByTestId("order-symbol-name").click();
   await expect(page.getByTestId("order-symbol-name-input")).toBeFocused();
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
+
+  await page.getByTestId("order-symbol-name").click();
+  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /NAVER/ }).click();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: NAVER /);
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
+  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "035420");
+  await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "035420");
+  await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "035420");
   await expect(page.getByTestId("order-symbol-name")).toHaveText("NAVER");
+  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "035420");
 
-  await page.getByTestId("trades-window").getByTestId("market-symbol-name").click();
-  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /삼성전자/ }).click();
-  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
-  await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "005930");
-
-  await page.getByTestId("program-window").getByTestId("market-symbol-name").click();
-  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /SK하이닉스/ }).click();
-  await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "000660");
-
-  await page.getByTestId("brokers-window").getByTestId("market-symbol-name").click();
-  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /카카오/ }).click();
-  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "035720");
-
-  await page.getByTestId("premarket-symbol-name").click();
+  await cell(page, 2).locator("[data-inline-symbol-trigger]").click();
   await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /삼성전자/ }).click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
@@ -203,7 +201,7 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
       { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: BARE_SETTINGS },
       { id: "cell-1", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "W", chartSettings: SETTINGS },
       { id: "book", link: null, kind: "book" },
-      { id: "premarket", link: "b", kind: "premarket" },
+      { id: "premarket", link: null, kind: "premarket" },
     ],
     {
       "cell-0": { x: 0.0, y: 0.0, w: 0.49, h: 0.49 },
@@ -281,11 +279,12 @@ test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주�
       order: { x: 0.62, y: 0.0, w: 0.35, h: 0.49 },
     },
   );
+  withDrawingRail(scenario);
 
   await page.goto("/");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
-  await expect(canvasWindow(page, "book").getByTestId("market-symbol-name")).toHaveText("코스피");
+  await expect(canvasWindow(page, "book").getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(canvasWindow(page, "book")).toContainText("이 창은 주식만 보입니다");
 
   await page.getByRole("navigation", { name: "드로잉 도구" }).getByRole("button", { name: "추세선", exact: true }).click();
@@ -330,10 +329,10 @@ test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서�
           indicators: [{ id: "ma-left", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, axis: "left", style: { colors: ["ind-2"], width: 1 } }],
         },
       },
-      { id: "trades", link: "a", kind: "trades" },
-      { id: "book", link: "a", kind: "book" },
-      { id: "program", link: "a", kind: "program" },
-      { id: "brokers", link: "a", kind: "brokers" },
+      { id: "trades", link: null, kind: "trades", symbol: "005930" },
+      { id: "book", link: null, kind: "book", symbol: "005930" },
+      { id: "program", link: null, kind: "program", symbol: "005930" },
+      { id: "brokers", link: null, kind: "brokers", symbol: "005930" },
     ],
     {
       "cell-0": { x: 0.0, y: 0.0, w: 0.19, h: 0.48 },
@@ -405,7 +404,7 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
     ...layout,
     windows: [
       { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
-      { id: "book", link: "a", kind: "book" },
+      { id: "book", link: null, kind: "book", symbol: "005930" },
       { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS },
       { id: "watchlist", link: "a", kind: "watchlist" },
     ],

@@ -557,7 +557,7 @@ test("복기 중 체결창 최소 금액 필터와 거래소 전환이 하루치
   await expect(tradesWin(page).getByTestId("trade-integrated-only")).toHaveCount(0);
   await pollSaved(() => tradesDayRequests).toBe(1);
 
-  await tradesWin(page).getByTestId("trades-settings-button").click();
+  await page.getByTestId("trades-settings-button").click();
   const minGroup = page.getByTestId("trades-settings").getByRole("group", { name: "최소 체결 금액" });
   await minGroup.getByRole("button", { name: "3천만" }).click();
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(2);

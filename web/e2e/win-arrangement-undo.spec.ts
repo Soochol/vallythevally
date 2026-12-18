@@ -37,9 +37,9 @@ async function open(page: Page) {
 
 async function moveWindow(page: Page, id: string, dx: number, dy: number) {
   const header = await boxOf(windowHeaderById(page, id));
-  await page.mouse.move(header.x + 60, header.y + header.height / 2);
+  await page.mouse.move(header.x + 18, header.y + header.height / 2);
   await page.mouse.down();
-  await page.mouse.move(header.x + 60 + dx, header.y + header.height / 2 + dy, { steps: 8 });
+  await page.mouse.move(header.x + 18 + dx, header.y + header.height / 2 + dy, { steps: 8 });
   await page.mouse.up();
 }
 
@@ -142,7 +142,7 @@ test("창을 끄는 중의 Ctrl+Z는 배치를 되돌리지 않고 이어 놓으
   const frame = canvasWindow(page, "watchlist");
   const before = await boxOf(frame);
   const header = await boxOf(windowHeaderById(page, "watchlist"));
-  await page.mouse.move(header.x + 60, header.y + header.height / 2);
+  await page.mouse.move(header.x + 18, header.y + header.height / 2);
   await page.mouse.down();
   await page.mouse.move(header.x - 40, header.y + header.height / 2 + 60, { steps: 10 });
   await page.keyboard.press("Control+z");

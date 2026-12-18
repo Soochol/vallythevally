@@ -445,7 +445,7 @@ test("겹친 자리: 내 체결 패널 종목 이름을 주문 칸 위에서 더
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.executions = SAMPLE_SYMBOLS.map((symbol, index) => makeFill(symbol.code, symbol.name, index));
-  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 412);
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 397);
   await page.getByTestId("account-tab-fills").click();
   const panel = page.getByTestId("account-panel");
   await expect(panel).toBeVisible();
