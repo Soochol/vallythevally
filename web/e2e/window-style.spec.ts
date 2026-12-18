@@ -8,7 +8,7 @@ import { test as orderTest } from "./order-window";
 import { CHART_WINDOW, SCENES, type Size, type WindowScene } from "./window-style-scenes";
 
 const VIEWPORT = { width: 1600, height: 1300 };
-const STAGE = { w: VIEWPORT.width - 72, h: VIEWPORT.height - 86 };
+const STAGE = { w: VIEWPORT.width - 130, h: VIEWPORT.height - 86 };
 const THEMES = [{ name: "다크", key: "editorial-dark" }, { name: "화이트", key: "editorial-light" }] as const;
 const DENSITIES: readonly Density[] = DENSITY_SCALE.map((spec) => spec.value);
 const DEFAULT_DENSITY_FOR_STYLE: Density = "compact";

@@ -377,6 +377,7 @@ async function switchToLineFromRightPanel(rightPanel: Locator) {
 test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설정과 비교 종목을 보존한 채 지표와 패널만 적용하고 되돌리기를 지원한다", async ({ page, scenario }) => {
   await openThreeLinkedCharts(page, scenario, { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 130 });
   const rightPanel = await addMinuteIndicatorsFromRightPanel(page);
+  await cell(page, 1).getByRole("button", { name: "지표 5개 펼치기", exact: true }).click();
 
   await ma9Button(page, 1).click();
   const maDetail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
@@ -386,6 +387,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await maDetail.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
   await page.keyboard.press("Escape");
   await expect(maDetail).toHaveCount(0);
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
 
   await switchToLineFromRightPanel(rightPanel);
 

@@ -275,7 +275,8 @@ test("compact controls support hover, keyboard, venue, settings, collapse, toolb
     const box = chart.chartElement().getBoundingClientRect();
     const x = chart.timeScale().timeToCoordinate(time);
     if (x === null) throw new Error("가리킬 봉이 화면에 없습니다");
-    return { x: box.x + x, y: box.y + (chart.panes()[0]?.getHeight() ?? 78) / 2 };
+    const paneHeight = chart.panes()[0]?.getHeight() ?? 78;
+    return { x: box.x + x, y: box.y + Math.max(paneHeight / 2, paneHeight - 24) };
   }, toChartTime(hoverBar.t));
   await page.mouse.move(target.x, target.y);
   await expect(ohlc).not.toHaveText(before ?? "");
