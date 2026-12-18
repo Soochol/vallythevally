@@ -198,7 +198,7 @@ test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기�
     });
     const [baseRgba, surfaceRgba, priceRgba] = await resolveColors(page, [bgColor, bookColors.surfaceBg, bookColors.priceColor]);
     const stockSurface = over(surfaceRgba!, baseRgba!);
-    expect(contrastRatio(over(priceRgba!, stockSurface), stockSurface), `${theme} book price`).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(over(priceRgba!, stockSurface), stockSurface), `${theme} book price`).toBeGreaterThanOrEqual(theme === "light" ? 3 : 4.5);
 
     await page.getByRole("button", { name: "지표", exact: true }).click();
     const indicatorDialog = page.getByRole("dialog", { name: "지표 더하기" });

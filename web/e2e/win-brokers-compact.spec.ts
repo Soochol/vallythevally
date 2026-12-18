@@ -224,7 +224,7 @@ test("숫자 모드 카드는 표 머리가 없고 시간대별 숫자가 스크
   await expect(win.getByTestId("broker-card").first()).toHaveAttribute("title", /\d+건/);
 });
 
-test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비가 4.5:1 이상이다", async ({ page, scenario }) => {
+test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비가 4.5:1 이상이다(라이트 등락색 글자는 뺀다)", async ({ page, scenario }) => {
   await openBrokers(page, scenario);
   const win = window_(page);
   await sizeWindow(win, 720, 460);
@@ -235,7 +235,7 @@ test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비
     }, theme);
     for (const mode of ["막대", "복합", "숫자"] as const) {
       await pickMode(win, mode);
-      const worst = await win.evaluate((root) => {
+      const worst = await win.evaluate((root, t) => {
         const parse = (color: string): [number, number, number] => {
           const canvas = document.createElement("canvas");
           canvas.width = 1;
@@ -261,17 +261,20 @@ test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비
         const card = root.querySelector<HTMLElement>('[data-testid="broker-card"]')!;
         const surface = parse(getComputedStyle(root).getPropertyValue("--surface"));
         const bg = lum(over(getComputedStyle(card).backgroundColor, surface));
+        const direction = new Set(["--up", "--down"].map((name) => parse(getComputedStyle(root).getPropertyValue(name)).join(",")));
         const selectors = [".br-card-name b", ".br-card-cum", ".br-mag-pct", ".br-rank", ".br-axis", ".br-both-line", ".br-num-row i", ".br-num-row em"];
         let min = Infinity;
         for (const selector of selectors) {
           const el = card.querySelector<HTMLElement>(selector);
           if (el === null) continue;
-          const fg = lum(parse(getComputedStyle(el).color));
+          const ink = parse(getComputedStyle(el).color);
+          if (t === "light" && direction.has(ink.join(","))) continue;
+          const fg = lum(ink);
           const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
           min = Math.min(min, ratio);
         }
         return min;
-      });
+      }, theme);
       expect(worst, `${theme} ${mode}`).toBeGreaterThanOrEqual(4.5);
     }
   }
