@@ -123,8 +123,8 @@ test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이�
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
 
-  expect(menu.querySelector(".ws-head")?.textContent).toContain("레이아웃");
-  expect(menu.querySelector(".ws-head")?.textContent).toContain("자동 저장됨");
+  expect(menu.querySelector(".pop-frame-head")?.textContent).toContain("레이아웃");
+  expect(menu.querySelector(".pop-frame-head")?.textContent).toContain("자동 저장됨");
 
   const currentSection = menu.querySelector(".ws-cur");
   expect(currentSection?.textContent).toContain("지금 레이아웃");

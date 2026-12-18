@@ -12,6 +12,7 @@ import { Popover } from "../../ui/Popover";
 import { menuIndex } from "../../ui/position";
 import { PopGroup, PopItem, PopoverFrame } from "../overlay/PopoverFrame";
 import { marketFeatureOn } from "../status/marketFeed";
+import { Kbd } from "../ui/Kbd";
 import type { PeriodDisplay } from "./chartHeadLayout";
 
 export const NO_MINUTE_BARS_NOTE = "이 시세 공급원은 분봉을 주지 않습니다";
@@ -131,7 +132,7 @@ function MinuteMenu({ cellId, value, onChange }: { cellId: WindowId; value: Peri
                 selected={value === p}
                 aria-disabled={offered ? undefined : true}
                 aria-keyshortcuts={shortcutOf(keys, periodActionId(p))}
-                meta={shortcutOf(keys, periodActionId(p)) ? <kbd aria-hidden="true">{shortcutOf(keys, periodActionId(p))}</kbd> : undefined}
+                meta={shortcutOf(keys, periodActionId(p)) ? <Kbd aria-hidden="true">{shortcutOf(keys, periodActionId(p))}</Kbd> : undefined}
                 onClick={() => choose(p)}
               >
                 {PERIOD_LABEL[p]}

@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { SCREENER_QUICK_PRESETS, type ScreenerQuickPreset } from "../../lib/screener";
 import type { MenuItem } from "../menu/Menu";
 import { ChevronIcon, CloseIcon, PenIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../../ui/icons";
@@ -74,11 +75,13 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, blocke
       <EditConditionsButton ref={opener} count={draft.conditions.length} expanded={editing} onClick={() => onEditingChange(!editing)} />
       {tools}
     </div>
-    {rename !== null && <Popover anchor={head} focusTarget={renameOpener} role="dialog" aria-label="조건식 이름 바꾸기" onClose={() => setRename(null)} className="p-3">
-      <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); change((d) => ({ ...d, name: rename })); setRename(null); }}>
-        <label className="text-s">조건식 이름<input autoFocus aria-label="조건식 이름" value={rename} onChange={(e) => setRename(e.target.value)} className="ui-field mt-1 w-full px-2" /></label>
-        <button type="submit" className="btn-primary h-[var(--ctl-m)]">적용</button>
-      </form>
+    {rename !== null && <Popover anchor={head} focusTarget={renameOpener} role="dialog" aria-label="조건식 이름 바꾸기" onClose={() => setRename(null)}>
+      <PopoverFrame head={{ title: "조건식 이름 바꾸기" }}>
+        <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); change((d) => ({ ...d, name: rename })); setRename(null); }}>
+          <label className="text-s">조건식 이름<input autoFocus aria-label="조건식 이름" value={rename} onChange={(e) => setRename(e.target.value)} className="ui-field mt-1 w-full px-2" /></label>
+          <button type="submit" className="btn-primary h-[var(--ctl-m)]">적용</button>
+        </form>
+      </PopoverFrame>
     </Popover>}
     {blocked && blockedHint && <p className="px-3 pb-2 text-xs text-warning">{BLOCKED_HINT}</p>}
     {!editing && nameError && <p role="alert" className="px-3 pb-2 text-xs text-danger">{nameError}</p>}
@@ -124,8 +127,9 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
     else if (!command && !event.altKey && event.key.toLowerCase() === "n" && !isTypingTarget(event.target)) { event.preventDefault(); event.currentTarget.querySelector<HTMLButtonElement>("[data-add-condition]")?.click(); }
   };
   return <Popover role="dialog" aria-label="조건 편집 창" anchor={opener} anchorRect={beside} placement="left" focus={false} blockChartKeys={false} onClose={onClose} onKeyDown={onKeyDown} solid className="sentence-editor-window flex w-[476px] flex-col">
+    <PopoverFrame>
     <header className="flex flex-none items-center gap-2 border-b border-line-subtle py-2 pl-3 pr-2">
-      <input aria-label="조건식 이름" aria-invalid={nameError !== null} disabled={busy} autoComplete="off" value={draft.name} onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))} className="min-w-0 flex-1 rounded-m border border-transparent bg-transparent px-2 py-1 text-l font-semibold text-text outline-none hover:border-line focus:border-accent aria-invalid:border-danger" />
+      <input aria-label="조건식 이름" aria-invalid={nameError !== null} disabled={busy} autoComplete="off" value={draft.name} onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))} className="min-w-0 flex-1 rounded-m border border-transparent bg-transparent px-2 py-1 text-b font-medium text-text outline-none hover:border-line focus:border-accent aria-invalid:border-danger" />
       <button type="button" className="icon-btn flex-none" aria-label="닫기" onClick={onClose}><CloseIcon /></button>
     </header>
     <div role="group" aria-label="빠른 조건 프리셋" className="flex flex-none flex-wrap items-center gap-1 px-3 py-1">
@@ -134,7 +138,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
           key={preset.id}
           type="button"
           disabled={busy}
-          className="h-[var(--ctl-s)] rounded-full bg-raised px-2 text-xs text-text-2 hover:bg-overlay hover:text-text disabled:text-[var(--text-off)]"
+          className="h-[var(--ctl-s)] rounded-full bg-raised px-2 text-xs text-text-2 hover:bg-hover hover:text-text disabled:text-[var(--text-off)]"
           onClick={() => {
             setPresetVersion((version) => version + 1);
             onChange((current) => {
@@ -157,5 +161,6 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
       </div>
       <button type="button" title="저장 (Ctrl+S)" aria-keyshortcuts="Control+S Meta+S" className="btn-primary btn-sm flex-none" disabled={!canSave} onClick={onSave}>{busy ? "저장 중" : "저장"}</button>
     </footer>
+    </PopoverFrame>
   </Popover>;
 }

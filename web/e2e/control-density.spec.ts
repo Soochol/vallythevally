@@ -178,7 +178,7 @@ async function openFibDetails(page: Page): Promise<Locator> {
 
 async function openClampedFibColorPicker(page: Page): Promise<Locator> {
   const details = await openFibDetails(page);
-  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.setViewportSize({ width: 1280, height: 340 });
   await applyDensityAttr(page, "normal");
   await details.locator(".color-trigger").first().click();
   const picker = colorPop(page);
@@ -217,12 +217,9 @@ test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 
     const pop = await boxMetrics(menu);
     byDensity[density] = { height: item.height, fontSize: item.fontSize, pad: pop.paddingTop };
   }
-  expect(byDensity.micro).toEqual({ height: 36, fontSize: 11, pad: 5 });
-  expect(byDensity.ultra).toEqual({ height: 36, fontSize: 12, pad: 6 });
-  expect(byDensity.compact).toEqual({ height: 36, fontSize: 13, pad: 8 });
-  expect(byDensity.normal).toEqual({ height: 36, fontSize: 14, pad: 12 });
-  expect(byDensity.spacious).toEqual(byDensity.normal);
-  expect(byDensity.nano).toEqual(byDensity.micro);
+  for (const density of ALL_TIERS) {
+    expect(byDensity[density], density).toEqual({ height: 28, fontSize: 12, pad: 0 });
+  }
 });
 
 test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카드 대칭 패딩·단축키 키 빼기 단추 크기·가로 넘침 없음을 유지한다", async ({ scenario, page }) => {
@@ -240,12 +237,9 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
     const m = await boxMetrics(navTab);
     tabByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
-  expect(tabByDensity.micro).toEqual({ height: 36, fontSize: 12 });
-  expect(tabByDensity.ultra).toEqual({ height: 36, fontSize: 13 });
-  expect(tabByDensity.compact).toEqual({ height: 36, fontSize: 14 });
-  expect(tabByDensity.normal).toEqual({ height: 36, fontSize: 14 });
-  expect(tabByDensity.spacious).toEqual(tabByDensity.normal);
-  expect(tabByDensity.nano).toEqual(tabByDensity.micro);
+  for (const density of ALL_TIERS) {
+    expect(tabByDensity[density], density).toEqual({ height: 32, fontSize: 13 });
+  }
 
   await dialog.getByRole("tab", { name: /^데이터/ }).click();
   await applyDensityAttr(page, "compact");
@@ -284,12 +278,9 @@ test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", 
     const m = await boxMetrics(ctxMenu.locator("[data-menu-item]").first());
     menuByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
-  expect(menuByDensity.micro).toEqual({ height: 24, fontSize: 11 });
-  expect(menuByDensity.ultra).toEqual({ height: 28, fontSize: 12 });
-  expect(menuByDensity.compact).toEqual({ height: 28, fontSize: 13 });
-  expect(menuByDensity.normal).toEqual({ height: 38, fontSize: 14 });
-  expect(menuByDensity.spacious).toEqual(menuByDensity.normal);
-  expect(menuByDensity.nano).toEqual(menuByDensity.micro);
+  for (const density of ALL_TIERS) {
+    expect(menuByDensity[density], density).toEqual({ height: 28, fontSize: 12 });
+  }
 });
 
 test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높이는 모든 밀도에서 같고 조각 글자와 안쪽 간격만 밀도를 따른다", async ({ scenario, page }) => {
@@ -520,7 +511,7 @@ for (const density of ["normal", "spacious"] as const) {
   });
 }
 
-test("1280×420에서 클램프된 minTop 색상 피커가 무진동으로 고정되고 뷰포트 확대·밀도 축소 시 maxHeight가 복원된다", async ({ scenario, page }) => {
+test("1280×340에서 클램프된 minTop 색상 피커가 무진동으로 고정되고 뷰포트 확대·밀도 축소 시 maxHeight가 복원된다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -534,7 +525,7 @@ test("1280×420에서 클램프된 minTop 색상 피커가 무진동으로 고�
   await checkDenseFloors(picker);
 });
 
-test("1280×420에서 클램프된 minTop 색상 피커 내부를 휠 스크롤하면 scrollTop이 유지되고 하단 컨트롤을 누를 수 있다", async ({ scenario, page }) => {
+test("1280×340에서 클램프된 minTop 색상 피커 내부를 휠 스크롤하면 scrollTop이 유지되고 하단 컨트롤을 누를 수 있다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -755,7 +746,7 @@ test("최대 밀집에서 시스템 설정의 수집 현황판 형제 카드와 
     padTop: parseFloat(getComputedStyle(el).paddingTop),
     headingFs: parseFloat(getComputedStyle(el.querySelector("h3")!).fontSize),
   }));
-  expect(dataCard).toEqual({ padTop: 10, headingFs: 12 });
+  expect(dataCard).toEqual({ padTop: 10, headingFs: 13 });
 
   await settingsDialog(page).getByRole("tab", { name: /^수집 현황판/ }).click();
   const todaySection = settingsDialog(page).locator('section[aria-labelledby="collector-today"]');
@@ -775,6 +766,6 @@ test("최대 밀집에서 시스템 설정의 수집 현황판 형제 카드와 
       coverage: read('section[aria-labelledby="collector-coverage"]'),
     };
   });
-  expect(collectorCards.today).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 11 });
-  expect(collectorCards.coverage).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 11 });
+  expect(collectorCards.today).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 12 });
+  expect(collectorCards.coverage).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 12 });
 });

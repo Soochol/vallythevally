@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { AccountAvatar } from "./AccountAvatar";
 import { AccountMenuBody } from "./AccountMenu";
 import { useAccountMenuView } from "./useAccountMenuView";
@@ -48,7 +49,9 @@ export function AccountMenuButton({ disabled = false }: { disabled?: boolean } =
           onKeyDown={closeOnTabOut}
           onClose={() => setOpen(false)}
         >
-          <AccountMenuBody view={view} panel={panel} onDone={() => setOpen(false)} />
+          <PopoverFrame>
+            <AccountMenuBody view={view} panel={panel} onDone={() => setOpen(false)} />
+          </PopoverFrame>
         </Popover>
       )}
     </div>

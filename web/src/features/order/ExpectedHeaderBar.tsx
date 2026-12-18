@@ -8,6 +8,7 @@ import type { ExpectedEndedControl, ExpectedHeaderPanelControl } from "../expect
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { ColHead } from "../ui/ColHead";
 
 function ToggleChevron() {
@@ -179,7 +180,7 @@ function StandaloneMiniPortal({
       onClose={onClose}
       className="xh-standalone-anchor"
     >
-      {children}
+      <PopoverFrame>{children}</PopoverFrame>
     </Popover>
   );
 }

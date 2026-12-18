@@ -10,7 +10,7 @@
 .bt-dialog-head h2 {
   margin: 0;
   font-size: var(--fs-l);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .bt-dialog-head .bt-tool:last-child {

@@ -1,7 +1,8 @@
 @layer components {
 .ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:where(:not([data-window-kind="chart"])), .page-frame { --ui-gap-s:var(--ctrl-gap-s); --ui-gap:var(--ctrl-gap); --ui-dlg-pad:var(--ctrl-dlg-pad); --ui-seg-min-w:var(--ctl-s); --ui-seg-px:var(--ctrl-pad-x); --ui-seg-px-sm:var(--ctrl-gap-s); --ui-seg-xs-h:var(--ctl-s); --ui-chip-min-w:var(--ctl-s); --ui-chip-px:var(--ctrl-pad-x); --ui-field-py:var(--ctrl-gap-s); --ui-field-px:var(--ctrl-pad-x); --ui-btn-px:var(--ctrl-pad); --ui-btn-sm-px:var(--ctrl-pad-x); --ui-notice-gap:var(--ctrl-gap); --ui-notice-px:var(--ctrl-pad); --ui-switch-min-h:var(--ctl-s); --ui-fs-sub:var(--ctrl-fs-sub); --ui-fs-s:var(--ctrl-fs-s); --ui-fs-b:var(--ctrl-fs-b); --ui-fs-m:var(--ctrl-fs-m); }
+.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog { --ui-fs-b:var(--fs-b); --ui-fs-m:var(--fs-b); }
 .ui-dialog-backdrop { padding:var(--size-24); align-items:center; }
-.ui-dialog { max-height:calc(100dvh - var(--size-48)); border:0; background:var(--overlay); box-shadow:var(--shadow); }
+.ui-dialog { max-height:calc(100dvh - var(--size-48)); border:0; background:var(--overlay); box-shadow:var(--shadow); font-size:var(--fs-b); }
 .ui-dialog[data-size=compact] .ui-dialog-head { padding:var(--ui-dlg-pad); border-bottom:0; }
 .ui-dialog[data-size=compact] .ui-dialog-foot { padding:var(--ui-gap) var(--ui-dlg-pad) var(--ui-dlg-pad); border-top:0; }
 .ui-dialog-head { display:flex; flex:none; align-items:center; gap:var(--ui-dlg-pad); padding:var(--ui-dlg-pad) calc(var(--ui-dlg-pad) + var(--ctrl-pad-x)); border-bottom:var(--size-1) solid var(--line-subtle); }
@@ -49,13 +50,14 @@
   .ui-dialog { transition:none; }
 }
 .ui-popover { pointer-events:auto; position:fixed; inset:auto; margin:0; max-width:calc(100vw - var(--size-16)); max-height:calc(100dvh - var(--size-16)); overflow:auto; border:0; border-radius:var(--r-m); background:var(--overlay); color:var(--text); box-shadow:var(--shadow-s); font:var(--fs-s)/1.5 var(--font-sans); outline:none; }
-.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)) { font-size:var(--ctrl-fs-s); }
+.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)) { font-size:var(--fs-s); }
+:where(.ui-popover, .ui-dialog) :where(b, strong) { font-weight:600; }
 .ui-island { background:var(--bg); box-shadow:none; }
 .ui-popover[role=menu] { position:fixed; inset:auto; padding:var(--s1); max-width:min(var(--size-320), calc(100vw - var(--size-16))); }
-.ui-menu { display:flex; min-width:var(--size-120); flex-direction:column; white-space:nowrap; padding:var(--s1); font-size:var(--ctrl-fs-b); }
-.ui-menu-item { display:flex; min-height:var(--menu-row); flex-shrink:0; align-items:center; gap:var(--ctrl-gap); border-radius:var(--r-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); line-height:1.35; text-align:left; }
+.ui-menu { display:flex; min-width:var(--size-120); flex-direction:column; white-space:nowrap; padding:var(--s1); font-size:var(--fs-s); }
+.ui-menu-item { display:flex; min-height:var(--ctl-m); flex-shrink:0; align-items:center; gap:var(--s2); border-radius:var(--r-s); padding:0 var(--ctrl-pad-x); font-size:var(--fs-s); line-height:1.35; text-align:left; }
 .ui-menu-filter { margin-bottom:var(--ctrl-gap-s); height:var(--ctl-m); flex:none; border-radius:var(--r-s); border:var(--size-1) solid var(--line); background:var(--bg); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); color:var(--text); outline:none; }
-.ui-menu-heading { padding:var(--s2) var(--ctrl-pad-x) var(--s0); font-size:var(--fs-xs); color:var(--text-2); }
+.ui-menu-heading { padding:var(--s2) var(--ctrl-pad-x) var(--s0); font-size:var(--fs-xs); font-weight:500; color:var(--text-3); }
 .ui-menu-separator { margin-block:var(--s1); border-top:var(--size-1) solid var(--line-subtle); }
 .ui-menu-separator:has(+ .ui-menu-heading, + [role=group] > .ui-menu-heading) { margin-block:0; border-top:0; }
 .ui-menu-hint { margin-left:auto; padding-left:var(--ctrl-dlg-pad); font-size:var(--ctrl-fs-sub); color:var(--text-2); }
@@ -97,6 +99,7 @@
 .ui-switch[data-size=sm][aria-checked=true] .ui-switch-track>span { left:var(--size-14); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .ui-switch { min-height:var(--touch-min); }
+  .ui-switch[data-size=sm] { min-width:var(--touch-min); justify-content:flex-end; }
 }
 }
 

@@ -136,11 +136,9 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, headExtra, re
                       onClick={() => open({ at: "menu", menu: m.id })}
                       className="sys-nav-tab"
                     >
-                      <span aria-hidden="true" className="flex-none">{m.icon}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate">{m.label}</span>
-                        {!m.ready && <span className="text-xs block">준비 중</span>}
-                      </span>
+                      <span aria-hidden="true" className="grid w-4 flex-none place-items-center">{m.icon}</span>
+                      <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                      {!m.ready && <span className="ml-auto flex-none text-xs text-text-3">준비 중</span>}
                       {menuMark?.(m.id)}
                     </button>
                   ))}

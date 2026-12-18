@@ -72,7 +72,7 @@ test("열 설정은 순위 조건이 있을 때만 그 순위 열을 조건 열�
   const { unmount } = renderWithProviders(<ScreenerColumnPicker conditions={SCREEN.conditions} />);
   fireEvent.click(screen.getByRole("button", { name: "스크리너 열 설정" }));
   const list = screen.getByRole("list", { name: "스크리너 추가 열" });
-  expect(within(list).getAllByRole("checkbox").map((box) => [box.textContent, box.getAttribute("aria-checked")])).toEqual([
+  expect(within(list).getAllByRole("listitem").map((item) => [item.textContent, within(item).getByRole("switch").getAttribute("aria-checked")])).toEqual([
     ["거래대금 순위조건", "true"],
     ["상승률 순위조건", "true"],
     ["거래대금", "false"],
@@ -81,17 +81,17 @@ test("열 설정은 순위 조건이 있을 때만 그 순위 열을 조건 열�
     ["VI", "false"],
     ["매칭일", "false"],
   ]);
-  fireEvent.click(within(list).getByRole("checkbox", { name: /^상승률 순위/ }));
+  fireEvent.click(within(list).getByRole("switch", { name: /^상승률 순위/ }));
   expect(useScreenerStore.getState().hiddenAutoColumns).toEqual(["rankGain"]);
-  expect(within(list).getByRole("checkbox", { name: /^상승률 순위/ }).getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(within(list).getByRole("checkbox", { name: /^상승률 순위/ }));
+  expect(within(list).getByRole("switch", { name: /^상승률 순위/ }).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(within(list).getByRole("switch", { name: /^상승률 순위/ }));
   expect(useScreenerStore.getState().hiddenAutoColumns).toEqual([]);
   unmount();
 
   renderWithProviders(<ScreenerColumnPicker conditions={[]} />);
   fireEvent.click(screen.getByRole("button", { name: "스크리너 열 설정" }));
   const plain = screen.getByRole("list", { name: "스크리너 추가 열" });
-  expect(within(plain).getAllByRole("checkbox").map((box) => box.textContent)).toEqual(["거래대금", "프로그램", "고래", "VI", "매칭일"]);
+  expect(within(plain).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["거래대금", "프로그램", "고래", "VI", "매칭일"]);
 });
 
 test("휴대폰 결과 표도 순위 열을 '2위' 꼴로 보이고 머리를 눌러 순위 오름차순으로 정렬을 요청한다", () => {

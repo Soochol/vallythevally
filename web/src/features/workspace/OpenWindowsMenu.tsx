@@ -4,6 +4,7 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { CloseIcon, Icon, PinIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { KIND_ICONS } from "./kindIcons";
@@ -103,10 +104,15 @@ export function OpenWindowsMenu() {
           onClose={close}
           onKeyDown={handleKeyDown}
         >
-          <div className="ow-head">
-            <span className="ow-title">열린 창</span>
-            <span className="ow-count">{view.rows.length} / {MAX_WINDOWS}</span>
-          </div>
+          <PopoverFrame
+            head={{ title: "열린 창", aside: <span className="ow-count">{view.rows.length} / {MAX_WINDOWS}</span> }}
+            footer={(
+              <span className="ow-hint">
+                <Kbd variant="box">Shift</Kbd>
+                <span>누른 채 고르면 열어 둠</span>
+              </span>
+            )}
+          >
           {searchable && (
             <input
               type="text"
@@ -198,12 +204,7 @@ export function OpenWindowsMenu() {
             })}
             {rows.length === 0 && <li className="ow-empty">&ldquo;{query.trim()}&rdquo;에 맞는 창이 없습니다</li>}
           </ul>
-          <div className="ow-foot">
-            <span className="ow-hint">
-              <Kbd variant="box">Shift</Kbd>
-              <span>누른 채 고르면 열어 둠</span>
-            </span>
-          </div>
+          </PopoverFrame>
         </Popover>
       )}
     </div>

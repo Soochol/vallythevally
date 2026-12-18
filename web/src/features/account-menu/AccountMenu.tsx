@@ -6,6 +6,7 @@ import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
 import { ExternalLinkIcon, GearIcon, InfoIcon, KeyboardIcon, MoonIcon, SunIcon, UserIcon, WalletIcon } from "../../ui/icons";
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { openSystemSettings } from "../system-settings/open";
+import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { ATTRIBUTION_URL } from "../status/attribution";
 import { AccountAvatar } from "./AccountAvatar";
@@ -113,19 +114,19 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
           const Glyph = ITEM_GLYPHS[item.id];
           return (
             <button key={item.id} type="button" role={itemRole} className="acct-item" onClick={() => run(() => openSystemSettings(item.menu))}>
-              <span className="acct-item-label"><Glyph size={14} />{item.label}</span>
-              {variant.showKeyHints && item.hint && <kbd>{item.hint}</kbd>}
+              <span className="acct-item-label"><span className="grid w-4 flex-none place-items-center" aria-hidden="true"><Glyph size={14} /></span>{item.label}</span>
+              {variant.showKeyHints && item.hint && <Kbd aria-hidden="true">{item.hint}</Kbd>}
             </button>
           );
         })}
         {variant.showHotkeys && (
           <button type="button" role={itemRole} className="acct-item" onClick={() => run(() => openSystemSettings("hotkeys"))}>
-            <span className="acct-item-label"><KeyboardIcon size={14} />단축키</span>
+            <span className="acct-item-label"><span className="grid w-4 flex-none place-items-center" aria-hidden="true"><KeyboardIcon size={14} /></span>단축키</span>
           </button>
         )}
         {showReplay && (
           <button type="button" role={itemRole} className="acct-item" onClick={() => run(replayCoachTour)}>
-            <span className="acct-item-label"><InfoIcon size={14} />화면 안내 다시 보기</span>
+            <span className="acct-item-label"><span className="grid w-4 flex-none place-items-center" aria-hidden="true"><InfoIcon size={14} /></span>화면 안내 다시 보기</span>
           </button>
         )}
       </div>
@@ -143,7 +144,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
       {view.canLogout && (
         <div className="acct-items acct-items-last">
           <button ref={logoutItem} type="button" role={itemRole} className="acct-item acct-logout" onClick={() => setConfirmingLogout(true)}>
-            <span className="acct-item-label"><ExternalLinkIcon size={14} />로그아웃</span>
+            <span className="acct-item-label"><span className="grid w-4 flex-none place-items-center" aria-hidden="true"><ExternalLinkIcon size={14} /></span>로그아웃</span>
           </button>
         </div>
       )}

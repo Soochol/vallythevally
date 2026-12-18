@@ -19,9 +19,9 @@ function HotkeySheetBody() {
   const [query, setQuery] = useState("");
   const titleId = useId();
   const sections = sheetSections(keys, query);
-  return <DialogFrame solid panelClassName="dialog-raised" labelledBy={titleId} onClose={close} width="h-[min(640px,80dvh)] w-[min(720px,calc(100vw-32px))] phone:h-[85dvh]">
+  return <DialogFrame solid labelledBy={titleId} onClose={close} width="h-[min(640px,80dvh)] w-[min(720px,calc(100vw-32px))] phone:h-[85dvh]">
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="ui-pop-pad flex flex-none items-center gap-3 border-b border-line focus-within:border-accent">
+      <div className="flex flex-none items-center gap-3 border-b border-line px-4 py-3 focus-within:border-line-strong">
         <h2 id={titleId} className="text-l font-semibold">단축키</h2>
         <label className="flex min-w-0 flex-1 items-center gap-2 text-text-3">
           <SearchIcon size={16} />
@@ -33,7 +33,7 @@ function HotkeySheetBody() {
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
         {sections.length === 0 ? <EmptyState title="맞는 단축키가 없습니다">동작 이름이나 키로 다시 찾아 보세요.</EmptyState> : sections.map((section) => <section key={section.group} aria-label={section.label}>
-          <h3 className="ui-menu-heading pt-3">{section.label}</h3>
+          <h3 className="ui-menu-heading px-0 pt-3">{section.label}</h3>
           <ul>{section.rows.map((row) => <SheetLine key={row.id} row={row} />)}</ul>
         </section>)}
       </div>
@@ -42,7 +42,7 @@ function HotkeySheetBody() {
 }
 
 function SheetLine({ row }: { row: SheetRow }) {
-  return <li className="ui-pop-row grid grid-cols-[minmax(0,1fr)_auto] rounded-m py-1 hover:bg-hover">
+  return <li className="-mx-2 flex min-h-[var(--ctl-m)] items-center justify-between gap-2 rounded-s px-2 py-1 text-b hover:bg-hover">
     <span className="min-w-0 truncate text-text">{row.name}</span>
     <span className="flex flex-wrap items-center justify-end gap-1 text-text-3">
       {row.labels.map((label, i) => <Fragment key={label}>

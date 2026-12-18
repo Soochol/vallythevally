@@ -52,15 +52,15 @@ export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy,
     <section aria-label={label} className="sys-card sys-flat">
       {heading && (
         <div className="flex flex-col gap-0.5">
-          <h3 className="text-m font-semibold">{heading}</h3>
+          <h3 className="text-m font-medium">{heading}</h3>
           {description && <p className="text-s text-text-2">{description}</p>}
         </div>
       )}
       {header}
       <div className="flex items-center gap-2">
         <span aria-hidden="true" className="conn-dot" data-tone={linkDotTone(status)} />
-        <h3 className="text-m font-semibold">{STAGE_TITLES[view.stage]}</h3>
-        {status?.environment === "mock" && <span className="ui-badge mock-badge" data-tone="warning" data-testid="kiwoom-environment">모의투자</span>}
+        <h3 className="text-m font-medium">{STAGE_TITLES[view.stage]}</h3>
+        {status?.environment === "mock" && <span className="ui-badge font-medium" data-tone="warning" data-testid="kiwoom-environment">모의투자</span>}
       </div>
       {status && view.stage !== "inUseElsewhere" && <p className="text-m leading-relaxed text-text-2">{status.message}</p>}
       {view.stage === "inUseElsewhere" && <p className="text-m leading-relaxed text-text" data-testid="in-use-elsewhere">{IN_USE_ELSEWHERE_NOTICE}</p>}
@@ -99,7 +99,7 @@ function FirstSteps() {
     <ol aria-label="처음 연결하는 순서" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
       {FIRST_STEPS.map((step, index) => (
         <li key={step} className="text-m flex items-center gap-2 rounded-m bg-raised px-3 py-2">
-          <span aria-hidden="true" className="text-xs grid size-5 flex-none place-items-center rounded-full bg-accent-soft font-semibold text-text">{index + 1}</span>
+          <span aria-hidden="true" className="text-xs grid size-5 flex-none place-items-center rounded-full bg-accent-soft font-medium text-text">{index + 1}</span>
           <span className="min-w-0">{step}</span>
         </li>
       ))}

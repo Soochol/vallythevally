@@ -225,7 +225,7 @@ test.describe("390×844 폰 셸", () => {
     await screenerColBtn.click();
     const screenerPop = page.getByRole("dialog", { name: "스크리너 열 설정", exact: true });
     await expect(screenerPop).toBeVisible();
-    await screenerPop.getByRole("checkbox").first().click();
+    await screenerPop.getByRole("switch").first().click();
     await expect(screenerPop.getByRole("button", { name: "기본으로", exact: true })).toBeVisible();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);

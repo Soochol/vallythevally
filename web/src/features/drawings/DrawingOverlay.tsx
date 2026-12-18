@@ -1,5 +1,7 @@
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
 import { ErrorState } from "../overlay/State";
+import { Kbd } from "../ui/Kbd";
 import { Icon, DRAWING_ICONS, CheckIcon, CopyIcon, MoreIcon, CloseIcon, GripIcon } from "../../ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -263,7 +265,7 @@ export function KeepDrawingHud({ cellId }: { cellId: WindowId }) {
       </span>
       <span className="ui-mode-bar-sep" aria-hidden="true" />
       <span className="ui-mode-bar-exit-wrap">
-        <kbd className="ui-mode-bar-kbd" aria-hidden="true">Esc</kbd>
+        <Kbd className="ui-mode-bar-kbd" aria-hidden="true">Esc</Kbd>
         <button
           type="button"
           className="ui-mode-bar-close"
@@ -472,26 +474,27 @@ function TemplatePicker({ first, change }: { first: DrawingBody; change(update: 
       <Icon path={DRAWING_ICONS.presets} />
     </button>
     {open && <Popover data-chart-control anchor={anchor} solid placement="bottom" role="dialog" aria-label="스타일 템플릿" className="draw-quick-pop" onClose={() => setOpen(false)}>
-      <div className="draw-quick-head"><strong>스타일 템플릿</strong><button type="button" className="icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><CloseIcon size={13} /></button></div>
-      <div className="draw-tpl-list">
-        {all.map((tpl) => {
-          const isUser = saved.some((s) => s.id === tpl.id);
-          const matched = matchesTemplate(first, tpl);
-          return <div key={tpl.id} className="draw-tpl-row">
-            <button type="button" className="draw-tpl-apply" data-active={matched || undefined} aria-pressed={matched} onClick={() => applyTemplate(tpl)}>
-              <span className="draw-tpl-sample" style={{ borderTopColor: drawingColor(tpl.color), borderTopWidth: tpl.width, borderTopStyle: tpl.dash }} />
-              <span className="draw-tpl-name">{tpl.name}</span>
-              {isSemanticToken(tpl.color) && <span className="draw-tpl-token">테마</span>}
-              {matched && <span className="draw-tpl-check" aria-hidden="true"><CheckIcon size={12} /></span>}
-            </button>
-            {isUser && <button type="button" className="icon-btn" aria-label={`${tpl.name} 삭제`} onClick={() => useUiStore.getState().setDrawingPrefs({ styleTemplates: saved.filter((s) => s.id !== tpl.id) })}><CloseIcon size={12} /></button>}
-          </div>;
-        })}
-      </div>
-      <div className="draw-tpl-save">
-        <input type="text" className="draw-input" aria-label="새 템플릿 이름" placeholder="현재 스타일 저장 이름…" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveCurrent(); } }} />
-        <button type="button" className="btn-primary" onClick={saveCurrent}>{willOverwrite ? "덮어쓰기" : "저장"}</button>
-      </div>
+      <PopoverFrame head={{ title: "스타일 템플릿", onClose: () => setOpen(false) }}>
+        <div className="draw-tpl-list">
+          {all.map((tpl) => {
+            const isUser = saved.some((s) => s.id === tpl.id);
+            const matched = matchesTemplate(first, tpl);
+            return <div key={tpl.id} className="draw-tpl-row">
+              <button type="button" className="draw-tpl-apply" data-active={matched || undefined} aria-pressed={matched} onClick={() => applyTemplate(tpl)}>
+                <span className="draw-tpl-sample" style={{ borderTopColor: drawingColor(tpl.color), borderTopWidth: tpl.width, borderTopStyle: tpl.dash }} />
+                <span className="draw-tpl-name">{tpl.name}</span>
+                {isSemanticToken(tpl.color) && <span className="draw-tpl-token">테마</span>}
+                {matched && <span className="draw-tpl-check" aria-hidden="true"><CheckIcon size={12} /></span>}
+              </button>
+              {isUser && <button type="button" className="icon-btn" aria-label={`${tpl.name} 삭제`} onClick={() => useUiStore.getState().setDrawingPrefs({ styleTemplates: saved.filter((s) => s.id !== tpl.id) })}><CloseIcon size={12} /></button>}
+            </div>;
+          })}
+        </div>
+        <div className="draw-tpl-save">
+          <input type="text" className="draw-input" aria-label="새 템플릿 이름" placeholder="현재 스타일 저장 이름…" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveCurrent(); } }} />
+          <button type="button" className="btn-primary" onClick={saveCurrent}>{willOverwrite ? "덮어쓰기" : "저장"}</button>
+        </div>
+      </PopoverFrame>
     </Popover>}
   </>;
 }
@@ -507,26 +510,27 @@ function QuickFibButton({ first, change }: { first: DrawingBody; change(update: 
   return <>
     <button ref={anchor} type="button" className="icon-btn draw-bar-chip" aria-label="피보나치 수준 빠른 설정" title="레벨 체크·가격 표시·반전" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>수준</button>
     {open && <Popover data-chart-control anchor={anchor} solid placement="bottom" role="dialog" aria-label="피보나치 수준" className="draw-quick-pop" onClose={() => setOpen(false)}>
-      <div className="draw-quick-head"><strong>피보나치 수준</strong><button type="button" className="icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><CloseIcon size={13} /></button></div>
-      <div className="draw-fib-grid">
-        {levels.map((lv, idx) => (
-          <label key={`${lv.value}-${idx}`} className="draw-fib-chip" data-on={lv.on || undefined}>
-            <input type="checkbox" checked={lv.on} onChange={(e) => change((d) => {
-              const lens = toolOf(d.tool)?.bar.levels;
-              if (!lens) return d;
-              const cur = lens.get(d.style);
-              return { ...d, style: lens.set(d.style, cur.map((item, j) => (j === idx ? { ...item, on: e.target.checked } : item))) };
-            })} />
-            <i style={{ background: drawingColor(lv.color) }} />
-            <span>{lv.value}</span>
-          </label>
-        ))}
-      </div>
-      {labels && bar.fibLabels && <div className="draw-quick-toggles">
-        <label><input type="checkbox" checked={labels.price} onChange={(e) => change((d) => { const l = toolOf(d.tool)?.bar.fibLabels; return l ? { ...d, style: l.set(d.style, { ...l.get(d.style), price: e.target.checked }) } : d; })} /> 가격 표시</label>
-        <label><input type="checkbox" checked={labels.ratio} onChange={(e) => change((d) => { const l = toolOf(d.tool)?.bar.fibLabels; return l ? { ...d, style: l.set(d.style, { ...l.get(d.style), ratio: e.target.checked }) } : d; })} /> 비율 표시</label>
-        {bar.fibReverse && <label><input type="checkbox" checked={reverse} onChange={(e) => change((d) => { const l = toolOf(d.tool)?.bar.fibReverse; return l ? { ...d, style: l.set(d.style, e.target.checked) } : d; })} /> 뒤집기</label>}
-      </div>}
+      <PopoverFrame head={{ title: "피보나치 수준", onClose: () => setOpen(false) }}>
+        <div className="draw-fib-grid">
+          {levels.map((lv, idx) => (
+            <label key={`${lv.value}-${idx}`} className="draw-fib-chip" data-on={lv.on || undefined}>
+              <input type="checkbox" checked={lv.on} onChange={(e) => change((d) => {
+                const lens = toolOf(d.tool)?.bar.levels;
+                if (!lens) return d;
+                const cur = lens.get(d.style);
+                return { ...d, style: lens.set(d.style, cur.map((item, j) => (j === idx ? { ...item, on: e.target.checked } : item))) };
+              })} />
+              <i style={{ background: drawingColor(lv.color) }} />
+              <span>{lv.value}</span>
+            </label>
+          ))}
+        </div>
+        {labels && bar.fibLabels && <div className="draw-quick-toggles">
+          <PopSwitchRow label="가격 표시" checked={labels.price} onChange={(price) => change((d) => { const l = toolOf(d.tool)?.bar.fibLabels; return l ? { ...d, style: l.set(d.style, { ...l.get(d.style), price }) } : d; })} />
+          <PopSwitchRow label="비율 표시" checked={labels.ratio} onChange={(ratio) => change((d) => { const l = toolOf(d.tool)?.bar.fibLabels; return l ? { ...d, style: l.set(d.style, { ...l.get(d.style), ratio }) } : d; })} />
+          {bar.fibReverse && <PopSwitchRow label="뒤집기" checked={reverse} onChange={(checked) => change((d) => { const l = toolOf(d.tool)?.bar.fibReverse; return l ? { ...d, style: l.set(d.style, checked) } : d; })} />}
+        </div>}
+      </PopoverFrame>
     </Popover>}
   </>;
 }
@@ -546,19 +550,20 @@ function QuickRiskButton({ first, change }: { first: DrawingBody; change(update:
       <Icon path={DRAWING_ICONS.calculator} />
     </button>
     {open && <Popover data-chart-control anchor={anchor} solid placement="bottom" role="dialog" aria-label="리스크 수량 계산" className="draw-quick-pop" onClose={() => setOpen(false)}>
-      <div className="draw-quick-head"><strong>리스크·수량 계산기</strong><button type="button" className="icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><CloseIcon size={13} /></button></div>
-      <label className="draw-risk-input">
-        <span>허용 손실액 (원)</span>
-        <input type="number" className="draw-input" min={0} step={100000} value={budget || ""} placeholder="예: 500000" onChange={(e) => {
-          const val = Number.isFinite(e.target.valueAsNumber) ? Math.max(0, e.target.valueAsNumber) : 0;
-          change((d) => { const lens = toolOf(d.tool)?.bar.riskBudget; return lens ? { ...d, style: lens.set(d.style, val) } : d; });
-        }} />
-      </label>
-      <div className="draw-risk-summary">
-        <div><span>추천 수량</span><strong>{qty.toLocaleString("ko-KR")}주</strong></div>
-        <div><span>총 투입 금액</span><strong>{entry ? Math.round(qty * entry.price).toLocaleString("ko-KR") : 0}원</strong></div>
-        <div><span>목표 도달 시 수익</span><strong>+{Math.round(qty * rewardPerShare).toLocaleString("ko-KR")}원</strong></div>
-      </div>
+      <PopoverFrame head={{ title: "리스크·수량 계산기", onClose: () => setOpen(false) }}>
+        <label className="draw-risk-input">
+          <span>허용 손실액 (원)</span>
+          <input type="number" className="draw-input" min={0} step={100000} value={budget || ""} placeholder="예: 500000" onChange={(e) => {
+            const val = Number.isFinite(e.target.valueAsNumber) ? Math.max(0, e.target.valueAsNumber) : 0;
+            change((d) => { const lens = toolOf(d.tool)?.bar.riskBudget; return lens ? { ...d, style: lens.set(d.style, val) } : d; });
+          }} />
+        </label>
+        <div className="draw-risk-summary">
+          <div><span>추천 수량</span><strong>{qty.toLocaleString("ko-KR")}주</strong></div>
+          <div><span>총 투입 금액</span><strong>{entry ? Math.round(qty * entry.price).toLocaleString("ko-KR") : 0}원</strong></div>
+          <div><span>목표 도달 시 수익</span><strong>+{Math.round(qty * rewardPerShare).toLocaleString("ko-KR")}원</strong></div>
+        </div>
+      </PopoverFrame>
     </Popover>}
   </>;
 }

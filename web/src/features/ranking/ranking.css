@@ -13,7 +13,7 @@
 .rk-changed { display:flex; flex:1; justify-content:flex-end; gap:var(--win-gap); min-width:0; overflow:hidden; }
 .rk-mini { flex:none; padding:0 var(--ctrl-pad-x); border-radius:var(--r-pill); background:var(--raised); font-size:var(--fs-row-sub); line-height:calc(var(--win-chip-h) + 2px); color:var(--text-2); white-space:nowrap; }
 .rk-condition-button { flex:none; gap:var(--s1); }
-.rk-popover { display:flex; flex-direction:column; gap:var(--ctrl-gap); width:max-content; max-width:calc(100vw - var(--s5)); padding:var(--ctrl-pad); }
+.rk-popover { display:flex; flex-direction:column; gap:var(--ctrl-gap); width:max-content; max-width:calc(100vw - var(--s5)); }
 .rk-conditions { display:flex; flex-direction:column; gap:var(--ctrl-gap); }
 .rk-field { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); font-size:var(--ctrl-fs-s); color:var(--text-2); }
 .rk-field .ui-field { min-height:var(--ctl-m); min-width:120px; padding-block:0; font-size:var(--ctrl-fs-s); }

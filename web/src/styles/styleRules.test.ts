@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMenuHeadingColorViolations, findMotionLiteralViolations, findOverlaySurfaceViolations, findPopoverFrameViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, POPOVER_FRAME_EXCEPTIONS, TITLE_HEAD_CLASSES, type SourceFile } from "./styleRules";
 
 import DESIGN_SYSTEM from "../../design-system.md?raw";
 
@@ -743,5 +743,52 @@ describe("글자 위계 규칙", () => {
     expect(rawSources["/src/chart/crosshairMarker.ts"]).toMatch(/color:\s*"var\(--text-2\)"/);
     expect(rawSources["/src/chart/legend.ts"]).toMatch(/flat:\s*"text-text-2"/);
     expect(rawSources["/src/chart/legend.ts"]).toMatch(/el\("i",\s*"[^"]*\btext-text-3\b[^"]*",\s*label\)/);
+  });
+});
+
+describe("뜨는 화면 틀·면·묶음 이름표 규칙", () => {
+  it("예외·위임 목록 밖의 Popover가 PopoverFrame을 쓰지 않으면 잡는다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/a/Good.tsx", text: "<Popover><PopoverFrame>ok</PopoverFrame></Popover>" },
+      { path: "/src/features/a/Bad.tsx", text: "<Popover role=\"dialog\">nope</Popover>" },
+      { path: "/src/features/a/Mixed.tsx", text: "<Popover><PopoverFrame>ok</PopoverFrame></Popover><Popover role=\"dialog\">missed</Popover>" },
+      { path: "/src/features/a/Toolbar.tsx", text: "<Popover><PopoverFrame>ok</PopoverFrame></Popover><Popover role=\"toolbar\">strip</Popover>" },
+      { path: "/src/features/a/Host.tsx", text: "<Popover><Child /></Popover>" },
+      { path: "/src/features/a/Child.tsx", text: "<div>no frame</div>" },
+      { path: "/src/features/a/Skip.tsx", text: "<Popover>skip</Popover>" },
+    ];
+    expect(findPopoverFrameViolations(files, { "/src/features/a/Skip.tsx": "예외" }, { "/src/features/a/Host.tsx": ["/src/features/a/Child.tsx"] })).toEqual([
+      { path: "/src/features/a/Bad.tsx", rule: "PopoverFrame 누락", detail: "/src/features/a/Bad.tsx (0/1)" },
+      { path: "/src/features/a/Mixed.tsx", rule: "PopoverFrame 누락", detail: "/src/features/a/Mixed.tsx (1/2)" },
+      { path: "/src/features/a/Host.tsx", rule: "PopoverFrame 위임 대상 누락", detail: "/src/features/a/Child.tsx" },
+    ]);
+  });
+
+  it("지금 저장소의 모든 Popover 사용처가 PopoverFrame·위임·예외 규칙을 지키고 예외 표에 낡은 항목이 없다", () => {
+    expect(findPopoverFrameViolations(sources)).toEqual([]);
+    const stale = Object.keys(POPOVER_FRAME_EXCEPTIONS).filter((path) => {
+      const text = rawSources[path];
+      return text === undefined || !/<Popover(?=[\s>])/.test(text) || /<PopoverFrame(?=[\s>])/.test(text);
+    });
+    expect(stale).toEqual([]);
+  });
+
+  it("팝오버와 대화 상자 배경을 --raised나 --surface로 덮어쓰는 규칙을 잡는다", () => {
+    const css = ".ui-popover.x { background: var(--raised); } .ui-dialog.y { background-color: var(--surface); } .ui-popover.ok { background: var(--overlay); } .ui-popover.alt { background: var(--surface-alt); } .ui-dialog .child { background: var(--surface); } .ui-dialog-backdrop { background: var(--surface); }";
+    expect(findOverlaySurfaceViolations([{ path: "/src/a.css", text: css }]).map((v) => v.detail)).toEqual([
+      ".ui-popover.x: background: var(--raised)",
+      ".ui-dialog.y: background-color: var(--surface)",
+    ]);
+    expect(findOverlaySurfaceViolations(sources)).toEqual([]);
+  });
+
+  it("메뉴·팝오버 묶음 이름표(.ui-menu-heading, .pop-group-label, [data-menu-group-label]) 색이 --text-3이 아니면 잡는다", () => {
+    const css = ".ui-menu-heading { color: var(--text-2); } .pop-group-label { color: var(--text-2); } .x [data-menu-group-label] { color: var(--text); } .ok .ui-menu-heading { color: var(--text-3); }";
+    expect(findMenuHeadingColorViolations([{ path: "/src/a.css", text: css }]).map((v) => v.detail)).toEqual([
+      ".ui-menu-heading: color: var(--text-2) (기대: var(--text-3))",
+      ".pop-group-label: color: var(--text-2) (기대: var(--text-3))",
+      ".x [data-menu-group-label]: color: var(--text) (기대: var(--text-3))",
+    ]);
+    expect(findMenuHeadingColorViolations(sources)).toEqual([]);
   });
 });

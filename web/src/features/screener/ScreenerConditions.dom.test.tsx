@@ -148,8 +148,8 @@ test("프로그램 순매수와 신고가 조건식을 만들고 실행해 프�
 
   fireEvent.click(screen.getByRole("button", { name: "스크리너 열 설정" }));
   const colDialog = await screen.findByRole("dialog", { name: "스크리너 열 설정" });
-  expect(within(colDialog).queryByRole("checkbox", { name: "거래대금" })).toBeNull();
-  fireEvent.click(within(colDialog).getByRole("checkbox", { name: "고래" }));
+  expect(within(colDialog).queryByRole("switch", { name: "거래대금" })).toBeNull();
+  fireEvent.click(within(colDialog).getByRole("switch", { name: "고래" }));
   expect(screen.getByRole("columnheader", { name: "고래" })).toBeTruthy();
 
   expect(screen.queryByRole("searchbox")).toBeNull();

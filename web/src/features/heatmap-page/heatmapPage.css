@@ -34,7 +34,8 @@
 .hm-value-btn { height: var(--ctl-s); gap: var(--s1); padding: 0 var(--s2); font-size: var(--fs-s); white-space: nowrap; }
 .hm-value-name { color: var(--text-3); }
 .hm-value-now { color: var(--text); font-weight: 500; }
-.hm-value-pop { display: flex; flex-direction: column; gap: var(--s3); min-width: 220px; padding: var(--s3); }
+.hm-value-pop { min-width: 220px; }
+.hm-value-pop > .pop-frame > .pop-frame-body { display: flex; flex-direction: column; gap: var(--s3); }
 .hm-value-pop .hm-toolbar-ctl { flex-direction: column; align-items: stretch; gap: var(--s1); }
 .hm-toolbar-note { color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; }
 .hm-search-count { flex: none; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -56,6 +57,8 @@
 .hm-legend-bar span { display: grid; flex: 1; place-items: center; color: var(--text-2); font-size: var(--fs-xs); line-height: 1; }
 
 .hm-add-pop { display: flex; flex-direction: column; gap: var(--ctrl-gap); width: 300px; padding: var(--ctrl-pad); }
+.hm-add-pop:has(> .pop-frame) { gap: 0; padding: 0; }
+.hm-add-pop > .pop-frame > .pop-frame-body { display: flex; flex-direction: column; gap: var(--ctrl-gap); }
 .hm-add-pop-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ctrl-gap); font-size: var(--ctrl-fs-sub); color: var(--text-2); }
 .hm-add-pop-head b { font-weight: 500; color: var(--text); }
 .hm-add-pop-head-label { display: inline-flex; align-items: center; gap: var(--s1); }

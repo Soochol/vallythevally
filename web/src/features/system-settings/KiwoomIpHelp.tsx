@@ -42,7 +42,7 @@ export function KiwoomIpHelp({ status, openByItself, checked, onChecked, command
   return (
     <section ref={section} aria-label="IP 도움" className={inline ? "flex flex-col gap-3 border-t border-line-subtle pt-3" : "sys-flat"}>
       {!inline && (
-        <button type="button" aria-expanded={open} className="flex h-11 w-full items-center justify-between rounded-m px-[var(--sys-card-pad,var(--s4))] text-left font-semibold hover:bg-hover" onClick={() => setUserChoice(!open)}>
+        <button type="button" aria-expanded={open} className="flex h-11 w-full items-center justify-between rounded-m px-[var(--sys-card-pad,var(--s4))] text-left font-medium hover:bg-hover" onClick={() => setUserChoice(!open)}>
           <span>공인 IP 확인 · 포털 안내</span>
           <span aria-hidden="true" className={`text-text-3 transition-transform ${open ? "" : "-rotate-90"}`}><ChevronIcon /></span>
         </button>
@@ -51,7 +51,7 @@ export function KiwoomIpHelp({ status, openByItself, checked, onChecked, command
         <div className={inline ? "flex flex-col gap-[var(--sys-stack-gap,var(--s4))]" : "flex flex-col gap-[var(--sys-stack-gap,var(--s4))] px-[var(--sys-card-pad,var(--s4))] pb-[var(--sys-card-pad,var(--s4))]"}>
           <IpCheck status={status} checked={checked} command={command} onCheck={check} checkButton={checkButton} />
           <div className="flex flex-col gap-2">
-            {inline && <p className="font-semibold">포털에 등록</p>}
+            {inline && <p className="font-medium">포털에 등록</p>}
             <KiwoomPortalSteps />
             <a className="btn self-start" href={KIWOOM_PORTAL_URL} target="_blank" rel="noopener noreferrer">키움 포털 열기 (새 탭) <ExternalLinkIcon size={14} /></a>
           </div>

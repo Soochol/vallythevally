@@ -43,7 +43,7 @@ export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle
       <button type="button" aria-expanded={expanded} className="flex min-h-11 w-full items-center gap-x-2 rounded-m px-2 py-2 text-left hover:bg-hover max-md:flex-wrap" onClick={onToggle}>
         <span className="flex min-w-0 flex-1 items-center gap-2 max-md:basis-full">
           <span aria-hidden="true" className="conn-dot flex-none" data-tone={linkDotTone(entry.link)} />
-          <span className="min-w-0 truncate font-semibold text-text">{entry.alias}</span>
+          <span className="min-w-0 truncate font-medium text-text">{entry.alias}</span>
           {entry.market && <Badge tone="accent">시세</Badge>}
           {entry.disabled && <Badge>쓰지 않음</Badge>}
           {entry.source === "env" && <Badge>{mock ? "모의투자" : ".env"}</Badge>}
@@ -63,7 +63,7 @@ export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <h4 className="text-s font-semibold text-text-2">{title}</h4>
+      <h4 className="text-s font-medium text-text-2">{title}</h4>
       {children}
     </div>
   );

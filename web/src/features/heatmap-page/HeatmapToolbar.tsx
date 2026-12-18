@@ -8,6 +8,7 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import type { TradedState } from "./arrange";
@@ -251,7 +252,7 @@ function AddThemePopover({
       {open && (
         desktop ? (
           <Popover anchor={button} role="dialog" aria-label="테마 추가" onClose={close} className="hm-add-pop">
-            {content}
+            <PopoverFrame head={{ title: "테마 추가" }}>{content}</PopoverFrame>
           </Popover>
         ) : (
           <DialogFrame labelledBy={titleId} width="w-[420px] max-w-full" onClose={close}>
@@ -403,7 +404,7 @@ function ValuePopover({ name, current, title, children }: { name: string; curren
       </button>
       {open && (
         <Popover anchor={button} role="dialog" aria-label={name} releasesClick={(target) => target instanceof Element && target.closest(".hm-value-btn") !== null} onClose={() => setOpen(false)} className="hm-value-pop">
-          {children}
+          <PopoverFrame head={{ title: name }}>{children}</PopoverFrame>
         </Popover>
       )}
     </>

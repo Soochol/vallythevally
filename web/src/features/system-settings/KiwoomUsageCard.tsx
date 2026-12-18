@@ -19,7 +19,7 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
   const open = userChoice ?? limited;
   const summary = (
     <>
-      <span className="text-m font-semibold">호출 한도</span>
+      <span className="text-m font-medium">호출 한도</span>
       <span className="text-s text-text-2">
         <span data-testid="usage-minute">지난 1분({view.lastMinute})</span> · <span data-testid="usage-total-limited">서버를 켠 뒤 제한 응답 {view.totalRateLimited}건</span>
       </span>
@@ -56,8 +56,8 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
                       <th scope="row" className="whitespace-nowrap px-2 py-1 text-left font-normal">
                         <span className="font-mono">{row.apiId}</span>
                         {row.meaning !== null && <span className="ml-2">{row.meaning}</span>}
-                        {row.hitLimit && <span className="ml-2 font-semibold">{HIT_LIMIT_LABEL}</span>}
-                        {row.warning && <span className="ml-2 font-semibold">{RATE_LIMITED_LABEL}</span>}
+                        {row.hitLimit && <span className="ml-2 font-medium">{HIT_LIMIT_LABEL}</span>}
+                        {row.warning && <span className="ml-2 font-medium">{RATE_LIMITED_LABEL}</span>}
                       </th>
                       <td className="px-2 py-1 text-right">{row.sent}</td>
                       <td className="px-2 py-1 text-right">{row.peak}</td>

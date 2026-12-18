@@ -46,7 +46,7 @@ export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditin
   return (
     <section aria-label="증권사 키" className="sys-card sys-flat">
       <div className="flex items-center gap-2">
-        <h3 className="text-m font-semibold">키</h3>
+        <h3 className="text-m font-medium">키</h3>
         {status.keySource === "env" && <Badge>.env에서 읽음 · 읽기 전용</Badge>}
       </div>
       <p className="text-s text-text-3">접속 대상: {targetText(target, false)}</p>
@@ -111,7 +111,7 @@ export function ReadOnlyRow({ label, value }: { label: string; value: string }) 
 function MockKeyNotice({ target }: { target: SystemSettings["kiwoomTarget"] | undefined }) {
   return (
     <section aria-label="증권사 키" className="sys-card sys-flat">
-      <h3 className="text-m font-semibold">키</h3>
+      <h3 className="text-m font-medium">키</h3>
       <p className="text-s text-text-3">접속 대상: {targetText(target, true)}</p>
       <p className="text-m text-text" data-testid="mock-key-notice">{MOCK_KEY_NOTICE}</p>
     </section>

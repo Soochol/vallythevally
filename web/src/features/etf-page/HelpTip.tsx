@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 
 export function HelpTip({ label, text }: { label: string; text: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -39,7 +40,9 @@ export function HelpTip({ label, text }: { label: string; text: string }) {
             if (reason === "escape") trigger.current?.focus();
           }}
         >
-          <p className="etf-help-text">{text}</p>
+          <PopoverFrame>
+            <p className="etf-help-text">{text}</p>
+          </PopoverFrame>
         </Popover>
       )}
     </>

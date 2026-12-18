@@ -246,7 +246,7 @@ test("켠 열은 새로고침 뒤에도 그대로다", async ({ scenario, page }
   await page.goto("/");
   const dialog = await openColumns(page);
   const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
-  await dialog.getByRole("checkbox", { name: "프로그램" }).click();
+  await dialog.getByRole("switch", { name: "프로그램" }).click();
   await uiSaved;
   await page.reload();
   await panel(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "400px"; });
@@ -260,7 +260,7 @@ test("값 열을 켰다 꺼도 패널의 기본 폭을 유지하고 종목 이�
   await expect(stock).toContainText("삼성전자");
   const before = (await panel(page).boundingBox())!.width;
 
-  const program = (await openColumns(page)).getByRole("checkbox", { name: "프로그램" });
+  const program = (await openColumns(page)).getByRole("switch", { name: "프로그램" });
   await program.click();
   await expect(program).toBeChecked();
   await program.click();
@@ -284,9 +284,9 @@ test("열 설정 팝오버에서 켠 수급(프로그램·고래) 열은 켠 순
   await panel(page).getByRole("button", { name: "관심종목 열 설정" }).click();
   const dialog = page.getByRole("dialog", { name: "관심종목 열 설정" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("checkbox", { name: "고래" }).click();
+  await dialog.getByRole("switch", { name: "고래" }).click();
   const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
-  await dialog.getByRole("checkbox", { name: "프로그램" }).click();
+  await dialog.getByRole("switch", { name: "프로그램" }).click();
   await expect(panel(page).locator("[data-list-head] > span")).toHaveText(["", "종목", "프로그램", "고래", "현재가"]);
   const stock = panel(page).locator('li[data-code="005930"]');
   await expect(stock.locator('[data-cell="program"]')).toHaveText("+3.5억");
