@@ -715,14 +715,17 @@ describe("글자 위계 규칙", () => {
     ]);
   });
 
-  it("맞는 토큰·배경·자식 요소·작업 공간 창 밖 시트는 통과한다", () => {
+  it("맞는 토큰·배경·자식 요소·작업 공간 창과 다섯 페이지 밖 시트는 통과한다", () => {
     const text = ".x-label { color: var(--text-3); background: var(--text-2); } .x-label b { color: var(--text); } .x-axis { color: var(--text-2); } .x-axis-text { fill: var(--text-2); } .x-val[data-tone=flat] { color: var(--text-2); } .x-end-label[data-tone=flat] { fill: var(--text-2); } .od .od-account-label:hover { color: var(--text-2); }";
     expect(findTextTierViolations(windowCss(text))).toEqual([]);
-    expect(findTextTierViolations(windowCss(".x-label { color: var(--text-2); }", "/src/features/market-page/a.css"))).toEqual([]);
+    expect(findTextTierViolations(windowCss(".x-label { color: var(--text-2); }", "/src/features/accumulate-page/a.css"))).toEqual([]);
     expect(findTextTierViolations(windowCss(".x-label { color: var(--text-2); }", "/src/styles/landing.css"))).toEqual([]);
+    expect(findTextTierViolations(windowCss(".x-label { color: var(--text-2); }", "/src/features/market-page/a.css")).map((violation) => violation.detail)).toEqual([
+      ".x-label: color: var(--text-2) (기대: var(--text-3))",
+    ]);
   });
 
-  it("지금 저장소의 작업 공간 창 시트는 글자 위계 위반이 0건이다", () => {
+  it("지금 저장소의 작업 공간 창과 다섯 페이지 시트는 글자 위계 위반이 0건이다", () => {
     expect(findTextTierViolations(sources)).toEqual([]);
   });
 

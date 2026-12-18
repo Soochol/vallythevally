@@ -204,8 +204,20 @@ async function openPage(page: Page, scenario: Scenario, name: string, url: strin
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   if (name === "backtest") serveBacktest(scenario);
   if (url === "/accumulate") await page.addInitScript(() => { (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {}; });
-  await page.goto(url);
-  await expect(page.getByRole("main").first()).toBeVisible();
+  if (name === "journal" || name === "journal-analytics") {
+    await page.goto("/journal");
+    await expect(page.getByRole("main").first()).toBeVisible();
+    const enableDemo = page.getByTestId("journal-enable-demo");
+    await enableDemo.click();
+    await expect(enableDemo).toBeHidden();
+    if (name === "journal-analytics") {
+      await page.getByTestId("journal-go-analytics").click();
+      await expect(page.getByTestId("journal-analytics-view")).toBeVisible();
+    }
+  } else {
+    await page.goto(url);
+    await expect(page.getByRole("main").first()).toBeVisible();
+  }
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
@@ -223,6 +235,25 @@ test("e06 시장 종합 화이트 @measure", async ({ page, scenario }) => {
   await openPage(page, scenario, "market", "/market");
   await shot(page, "e06-market-light");
 });
+
+const LIGHT_PAGES: readonly (readonly [string, string])[] = [
+  ["heatmap-board", "/heatmap?view=board&map=themes"],
+  ["heatmap-list", "/heatmap?view=list"],
+  ["etf", "/etf"],
+  ["etf-fund", "/etf?code=444200&tab=holdings"],
+  ["etf-flows", "/etf?tab=flows"],
+  ["journal", "/journal"],
+  ["journal-analytics", "/journal/analytics"],
+  ["backtest", "/backtest"],
+];
+
+for (const [name, url] of LIGHT_PAGES) {
+  test(`e06 페이지 ${name} 화이트 @measure`, async ({ page, scenario }) => {
+    await useLook(page, "editorial-light");
+    await openPage(page, scenario, name, url);
+    await shot(page, `e06-${name}-light`);
+  });
+}
 
 test("d09 소개와 로그인 @measure", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);

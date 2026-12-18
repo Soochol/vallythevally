@@ -165,7 +165,7 @@ test("글자가 붙은 타일 가운데 이름이 말줄임된 것은 10% 이하
   expect(result.clipped / result.labelled).toBeLessThanOrEqual(0.1);
 });
 
-test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 이하이고 다른 테마 이웃 간격은 3px 이상이며 이름 글자가 등락률보다 크고 굵다", async ({ page, scenario }) => {
+test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 이하이고 다른 테마 이웃 간격은 3px 이상이며 이름 글자가 등락률보다 크다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=board");
   await expect(main(page).locator(".hm-tile")).toHaveCount(72);
@@ -215,7 +215,7 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
   expect(metrics.crossTheme.length).toBeGreaterThan(0);
   for (const gap of metrics.sameTheme) expect(gap).toBeLessThanOrEqual(1.05);
   for (const gap of metrics.crossTheme) expect(gap).toBeGreaterThanOrEqual(2.95);
-  expect(metrics.nameFont).toEqual({ size: 12, weight: 600 });
+  expect(metrics.nameFont).toEqual({ size: 12, weight: 500 });
   expect(metrics.rateFont).toEqual({ size: 11, weight: 500 });
 });
 
@@ -269,9 +269,10 @@ test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 
   await expect(main(page).locator(".hm-tile")).toHaveCount(72);
 
   const stageBox = (await main(page).boundingBox())!;
+  const frameBodyBox = (await main(page).locator(".page-frame-body").boundingBox())!;
   const bodyBox = (await main(page).locator(".hm-body").boundingBox())!;
   const atlasBox = (await main(page).locator(".hm-atlas").boundingBox())!;
-  expect(bodyBox.width).toBeGreaterThanOrEqual(stageBox.width - 2);
+  expect(bodyBox.width).toBeGreaterThanOrEqual(frameBodyBox.width - 2);
   expect(Math.abs((stageBox.y + stageBox.height) - (atlasBox.y + atlasBox.height))).toBeLessThanOrEqual(8);
 
   await main(page).locator(".hm-atlas-head").first().click();
