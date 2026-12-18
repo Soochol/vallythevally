@@ -71,7 +71,7 @@ function readTemplates(raw: unknown): DrawingTemplate[] {
 
 export function parseDrawingPrefs(raw: unknown): DrawingPrefs {
   const { dockAt: _retired, ...o } = readRecord(raw); const d = DEFAULT_DRAWING_PREFS;
-  const savedBeforeDefaultHidden = typeof o.version !== "number" || o.version < DRAWING_PREFS_VERSION;
+  const savedBeforeDefaultHidden = !(typeof o.version === "number" && o.version >= DRAWING_PREFS_VERSION);
   return { ...o, version: DRAWING_PREFS_VERSION, magnet: readBool(o.magnet, d.magnet), magnetStrength: readOneOf(o.magnetStrength, ["weak", "strong"], d.magnetStrength),
     snapToIndicators: readBool(o.snapToIndicators, false), keepDrawing: readBool(o.keepDrawing, false),
     lockAll: readBool(o.lockAll, false), hideAll: readBool(o.hideAll, false), lastStyle: readRecord(o.lastStyle),

@@ -43,7 +43,7 @@ export function ChartPopHost() {
 function IndicatorBubble({ pop, onClose }: { pop: Extract<ChartPop, { kind: "indicator" }>; onClose(): void }) {
   const selectIndicator = (indicatorId: string) => {
     const nextAnchor = document.querySelector<HTMLElement>(
-      `${cellSelector(pop.cellId)} [data-indicator-row="${CSS.escape(indicatorId)}"] [data-indicator-edit]`,
+      `${cellSelector(pop.cellId)} [data-indicator-edit="${CSS.escape(indicatorId)}"]`,
     ) ?? pop.anchor;
     useSelectionStore.getState().openChartPop({
       kind: "indicator",

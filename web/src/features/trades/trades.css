@@ -25,20 +25,25 @@
 @container tr (width < 480px) {
   .tr-summary .mw-ratio { flex:0 0 24px; }
 }
+.dock-tab-group .window-head-slot .tr-detail { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; }
 @container tr (width < 360px) {
   .tr-summary .mw-ratio { display:none; }
   .tr-toolbar .tr-detail { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; }
 }
-@container tr (width < 320px) {
-  .tr-summary .mw-spark { display:none; }
+@container (width < 360px) {
+  .window-head-slot .tr-detail { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; }
 }
 @container tr (width < 300px) {
   .tr-head, .tr-row { grid-template-columns:64px 1fr 1fr; }
   .tr-filter-chip:not(:hover):not(:focus-within) .tr-filter-chip-clear { display:none; }
   .tr-filter-chip:not(:hover):not(:focus-within) .tr-filter-chip-btn { border-radius:var(--r-s); }
 }
+@container (width < 300px) {
+  .window-head-slot .tr-filter-chip:not(:hover):not(:focus-within) .tr-filter-chip-clear { display:none; }
+  .window-head-slot .tr-filter-chip:not(:hover):not(:focus-within) .tr-filter-chip-btn { border-radius:var(--r-s); }
+}
 @container tr (width < 240px) {
-  .tr-toolbar .mw-spark { display:none; }
+  .tr-toolbar .mw-spark, .tr-summary .mw-spark { display:none; }
   .tr-head, .tr-row { grid-template-columns:61px 1fr 1.06fr; }
   .tr-head { padding-inline:var(--s2) calc(var(--s1) + var(--s0)); }
   .tr-row { padding-inline:var(--s1) var(--s0); }

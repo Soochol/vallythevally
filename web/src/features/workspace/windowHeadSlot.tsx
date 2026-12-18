@@ -60,7 +60,7 @@ export function WindowHeadSlotHost({
   );
 }
 
-export function useWindowHeadSlot(windowId: WindowId, slot: WindowHeadSlotKind): HTMLElement | null {
+function useWindowHeadSlot(windowId: WindowId, slot: WindowHeadSlotKind): HTMLElement | null {
   const key = slotKey(windowId, slot);
   return useSyncExternalStore(
     useCallback((listener) => subscribe(key, listener), [key]),

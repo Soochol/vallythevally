@@ -40,6 +40,11 @@ interface GroupEls {
   buttons: Map<string, HTMLButtonElement>;
 }
 
+const PHONE_LEGEND_QUERY = "(width < 48rem), ((height < 30rem) and (pointer: coarse))";
+
+const isPhoneLegend = (): boolean =>
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(PHONE_LEGEND_QUERY).matches;
+
 const isGroupable = (row: IndicatorRow): row is IndicatorRow & { readonly group: NonNullable<IndicatorRow["group"]> } =>
   row.panel === null && row.group !== undefined && row.state !== "spec" && row.state !== "calc";
 
@@ -345,7 +350,8 @@ export class IndicatorLegend {
     const boxes: PriceRowBox[] = [];
     for (const child of this.rowsBox.children) {
       if (!(child instanceof HTMLElement)) continue;
-      const id = child.dataset.indicatorRow;
+      const id = child.dataset.indicatorRow
+        ?? (child.dataset.indicatorGroup ? child.querySelector<HTMLElement>("[data-indicator-group-item]")?.dataset.indicatorGroupItem : undefined);
       if (!id) continue;
       const rect = child.getBoundingClientRect();
       if (rect.height <= 0 || rect.width <= 0) continue;
@@ -437,16 +443,19 @@ export class IndicatorLegend {
 
   render(rows: IndicatorRow[], panes: readonly PaneBounds[] | null, axisWidth?: number): void {
     const focused = document.activeElement;
+    const priceRows = rows.filter((row) => !row.panel);
     if (this.priceRowsChanged(rows)) {
-      this.layoutRows = rows.filter((row) => !row.panel);
+      this.layoutRows = priceRows;
       this.layoutSignature = null;
       this.syncFold();
     }
     const seen = new Set<string>();
     const seenGroups = new Set<string>();
     const priceNodes: HTMLElement[] = [];
-    const priceRows = rows.filter((row) => !row.panel);
-    for (const item of partitionPriceRows(priceRows)) {
+    const items = isPhoneLegend()
+      ? priceRows.map((row): PriceLegendItem => ({ kind: "row", row }))
+      : partitionPriceRows(priceRows);
+    for (const item of items) {
       if (item.kind === "group") {
         seenGroups.add(item.key);
         const group = this.syncGroup(item, this.groups.get(item.key), true);
@@ -572,15 +581,16 @@ export class IndicatorLegend {
 
   setLayoutRows(rows: readonly IndicatorRow[], values: readonly PriceLegendValues[]): boolean {
     const priceRows = rows.filter((row) => !row.panel);
+    const grouped = !isPhoneLegend();
     const choices = new Map(values.map((row) => [row.id, row.slots]));
     const nextSignature = priceRows.map((row) => ({
       id: row.id,
       name: row.name,
       state: row.state,
       hasDetail: Boolean(row.detail),
-      groupKey: row.group?.key ?? "",
-      groupLabel: row.group?.label ?? "",
-      groupToken: row.group?.token ?? "",
+      groupKey: grouped ? row.group?.key ?? "" : "",
+      groupLabel: grouped ? row.group?.label ?? "" : "",
+      groupToken: grouped ? row.group?.token ?? "" : "",
       slots: (choices.get(row.id) ?? []).map(slotSignature),
     }));
     const prev = this.layoutSignature;
@@ -617,7 +627,10 @@ export class IndicatorLegend {
     rowsBox.dataset.indicatorFoldPanel = "";
     const choices = new Map(this.layoutValues.map((row) => [row.id, row.slots]));
     const fields: LegendField[] = [];
-    for (const item of partitionPriceRows(this.layoutRows)) {
+    const items = isPhoneLegend()
+      ? this.layoutRows.map((row): PriceLegendItem => ({ kind: "row", row }))
+      : partitionPriceRows(this.layoutRows);
+    for (const item of items) {
       if (item.kind === "group") {
         rowsBox.append(this.syncGroup(item, undefined, false).root);
         continue;

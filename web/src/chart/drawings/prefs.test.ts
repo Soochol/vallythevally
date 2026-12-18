@@ -19,6 +19,7 @@ test("version이 없는 옛 저장값은 다른 드로잉 설정을 유지하면
   expect(prefs.toolbarHidden).toBe(true);
   expect(prefs.favoritesBar).toBe(false);
   expect(prefs).toMatchObject(saved);
+  expect(parseDrawingPrefs({ ...saved, version: Number.NaN, toolbarHidden: false }).toolbarHidden).toBe(true);
 });
 
 test("pinnedTools가 비어 있는 새 설정은 기본 추천 즐겨찾기를 쓰고 명시적으로 빈 배열을 저장하면 유지한다", () => {
