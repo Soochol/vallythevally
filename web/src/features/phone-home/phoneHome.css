@@ -127,7 +127,7 @@
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
-  color: var(--flat);
+  color: var(--text-2);
 }
 
 .ph-card {
@@ -269,7 +269,7 @@
   font-size: var(--fs-s);
   font-weight: 600;
   white-space: nowrap;
-  color: var(--flat);
+  color: var(--text-2);
 }
 
 .ph-movers-body {

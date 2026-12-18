@@ -168,7 +168,7 @@ function CheckItem({ number, title, done, show = true, children }: { number: num
   return (
     <li className="flex flex-col gap-3 rounded-m bg-raised p-3">
       <div className="flex items-center gap-2">
-        <span aria-hidden="true" className="grid size-5 flex-none place-items-center rounded-round bg-accent-soft text-xs font-semibold text-accent">
+        <span aria-hidden="true" className="grid size-5 flex-none place-items-center rounded-round bg-accent-soft text-xs font-semibold text-text">
           {number}
         </span>
         <h3 className="text-m font-semibold">{title}</h3>

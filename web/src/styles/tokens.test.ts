@@ -14,7 +14,7 @@ const MIN_DIRECTION_DISTANCE = 20;
 
 const MEANING_COLORS = ["--up", "--down", "--success", "--warning", "--danger"] as const;
 
-const TEXT_TOKENS = ["--text", "--text-name", "--text-price", "--text-2", "--danger", "--warning", "--success", "--accent"] as const;
+const TEXT_TOKENS = ["--text", "--text-2", "--danger", "--warning", "--success", "--accent"] as const;
 
 const DIRECTION_TOKENS = ["--up", "--down"] as const;
 
@@ -257,10 +257,6 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("보합색 --flat이 창 바탕 --surface 위에서 4.5:1 이상이다", () => {
-      expect(ratio("--flat", surfaces["--surface"]), theme).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
-    });
-
     it("강조색 --accent가 상승·하락·성공·경고·위험색과 네 가지 색각 모두에서 ΔE00 14 이상 떨어진다", () => {
       for (const vision of COLOR_VISIONS) {
         for (const meaning of MEANING_COLORS) {
@@ -386,13 +382,6 @@ describe("공통 치수 토큰", () => {
       const chartBg = parseColor(properties.get("--chart-bg")!);
       const faint = (name: string) => contrastRatio(over(parseColor(properties.get(name)!), chartBg), chartBg);
       expect(faint("--line-subtle"), theme).toBeCloseTo(faint("--grid-h"), 2);
-    }
-  });
-
-  it("이름·가격 글자색은 본문 글자색 하나다", () => {
-    for (const theme of THEME_KEYS) {
-      const properties = parseThemeProperties(tokensCss, theme);
-      expect([properties.get("--text-name"), properties.get("--text-price")], theme).toEqual(["var(--text)", "var(--text)"]);
     }
   });
 

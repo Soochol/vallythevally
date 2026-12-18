@@ -80,8 +80,8 @@
 .mk-market-level { display: flex; flex-direction: column; gap: var(--s0); min-width: 0; }
 .mk-market-title-row { display: flex; align-items: center; gap: var(--s1); }
 .mk-market-name { color: var(--text-2); font-size: var(--fs-s); font-weight: 600; }
-.mk-premarket-tag { padding: 0 var(--s1); border-radius: var(--r-s); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); font-weight: 600; line-height: 1.5; }
-.mk-focus-tag { padding: 0; background: transparent; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; }
+.mk-premarket-tag { padding: 0 var(--s1); border-radius: var(--r-s); background: var(--accent-soft); color: var(--text); font-size: var(--fs-xs); font-weight: 600; line-height: 1.5; }
+.mk-focus-tag { padding: 0; background: transparent; color: var(--text); font-size: var(--fs-xs); font-weight: 600; }
 .mk-market-basis-note { color: var(--text-3); font-size: var(--fs-xs); line-height: 1.3; }
 .mk-big { font-size: var(--fs-xl); font-weight: 600; line-height: 1.15; letter-spacing: -0.03em; }
 .mk-mid { font-size: var(--fs-l); font-weight: 600; line-height: 1.2; }
@@ -210,7 +210,7 @@
 .mk-theme-line2 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .mk-theme-leaders { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .mk-leader-btn { padding: 0; border: 0; border-bottom: 1px solid var(--line-strong); background: transparent; color: var(--text); font-size: var(--fs-xs); cursor: pointer; }
-.mk-leader-btn:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.mk-leader-btn:hover { color: var(--text); border-bottom-color: var(--accent); }
 .mk-leader-btn:disabled, .mk-leader-btn:disabled * { color: var(--text-off); cursor: wait; }
 .mk-xray-grid { display: flex; flex-direction: column; gap: var(--s3); flex: 1; min-width: 0; }
 .mk-xray-part { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }

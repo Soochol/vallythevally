@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
 
 import DESIGN_SYSTEM from "../../design-system.md?raw";
 
@@ -91,7 +91,7 @@ describe("정의되지 않은 토큰 규칙", () => {
   });
 
   it("삭제한 별칭은 tokens.css에 없어 다시 쓰면 실패한다", () => {
-    const removed = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctl-xs", "--glass", "--glass-solid", "--glass-blur"];
+    const removed = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctl-xs", "--glass", "--glass-solid", "--glass-blur", "--text-name", "--text-price", "--flat"];
     const text = `.a { ${removed.map((name) => `width: var(${name});`).join(" ")} }`;
     expect(findUndefinedTokens([{ path: "/src/features/a/a.css", text }], TOKENS_PATH, rawSources[TOKENS_PATH]!).map((violation) => violation.detail)).toEqual(removed);
   });
@@ -657,5 +657,88 @@ describe("열 머리 공용 모양 규칙", () => {
 
   it("지금 저장소의 features 시트는 규칙을 지킨다", () => {
     expect(findColumnHeadViolations(sources)).toEqual([]);
+  });
+});
+
+describe("강조색 글자 사용 금지 규칙", () => {
+  it("CSS와 TSX에서 --accent를 글자색으로 쓰면 잡는다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/a.css", text: ".a { color: var(--accent); } .b { color: var(--accent) !important; }" },
+      { path: "/src/A.tsx", text: `const a = <span className="text-accent hover:text-accent text-[var(--accent)] text-(--accent)" style={{ color: "var(--accent)" }} />;` },
+    ];
+    expect(findAccentTextViolations(files).map((violation) => violation.detail)).toEqual([
+      "color: var(--accent)",
+      "color: var(--accent) !important",
+      "text-accent",
+      "text-accent",
+      "text-[var(--accent)]",
+      "text-(--accent)",
+      "color: var(--accent)",
+    ]);
+  });
+
+  it("테두리·배경·accent-color·--accent-ink와 주석은 통과한다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/a.css", text: "/* color: var(--accent); */ .a { border-color: var(--accent); background-color: var(--accent); accent-color: var(--accent); outline-color: var(--accent); caret-color: var(--accent); text-decoration-color: var(--accent); color: var(--accent-ink); color: var(--text); }" },
+      { path: "/src/A.tsx", text: `// text-accent\nconst a = <span className="bg-accent border-accent ring-accent text-accent-ink text-text text-[var(--accent-ink)] text-(--accent-soft)" style={{ borderColor: "var(--accent)", color: "var(--accent-ink)" }} />;` },
+    ];
+    expect(findAccentTextViolations(files)).toEqual([]);
+  });
+
+  it("지금 저장소에서 --accent 글자색 사용이 0건이다", () => {
+    expect(findAccentTextViolations(sources)).toEqual([]);
+  });
+});
+
+describe("글자 위계 규칙", () => {
+  const windowCss = (text: string, path = "/src/features/brokers/sample.css"): SourceFile[] => [{ path, text }];
+
+  it("이름표·단위·설명 접미사 선택자가 --text-2를 쓰면 잡는다", () => {
+    const text = ".x-label { color: var(--text-2); } .x-unit { fill: var(--text-2); } .x-desc { color: var(--text-2) !important; } .x-help, .x-caption { color: var(--text-2); }";
+    expect(findTextTierViolations(windowCss(text)).map((violation) => violation.detail)).toEqual([
+      ".x-label: color: var(--text-2) (기대: var(--text-3))",
+      ".x-unit: fill: var(--text-2) (기대: var(--text-3))",
+      ".x-desc: color: var(--text-2) (기대: var(--text-3))",
+      ".x-help: color: var(--text-2) (기대: var(--text-3))",
+      ".x-caption: color: var(--text-2) (기대: var(--text-3))",
+    ]);
+  });
+
+  it("축 눈금·범례·보합 값 선택자가 --text-3이나 --text를 쓰면 잡는다", () => {
+    const text = ".x-axis { color: var(--text-3); } .x-axis-text { fill: var(--text); } .x-flat { color: var(--text-3); } .x-val[data-tone=\"flat\"] { color: var(--text-3); } .x-val[data-tone=none] { color: var(--text); }";
+    expect(findTextTierViolations(windowCss(text)).map((violation) => violation.detail)).toEqual([
+      ".x-axis: color: var(--text-3) (기대: var(--text-2))",
+      ".x-axis-text: fill: var(--text) (기대: var(--text-2))",
+      ".x-flat: color: var(--text-3) (기대: var(--text-2))",
+      ".x-val[data-tone=\"flat\"]: color: var(--text-3) (기대: var(--text-2))",
+      ".x-val[data-tone=none]: color: var(--text) (기대: var(--text-2))",
+    ]);
+  });
+
+  it("맞는 토큰·배경·자식 요소·작업 공간 창 밖 시트는 통과한다", () => {
+    const text = ".x-label { color: var(--text-3); background: var(--text-2); } .x-label b { color: var(--text); } .x-axis { color: var(--text-2); } .x-axis-text { fill: var(--text-2); } .x-val[data-tone=flat] { color: var(--text-2); } .x-end-label[data-tone=flat] { fill: var(--text-2); } .od .od-account-label:hover { color: var(--text-2); }";
+    expect(findTextTierViolations(windowCss(text))).toEqual([]);
+    expect(findTextTierViolations(windowCss(".x-label { color: var(--text-2); }", "/src/features/market-page/a.css"))).toEqual([]);
+    expect(findTextTierViolations(windowCss(".x-label { color: var(--text-2); }", "/src/styles/landing.css"))).toEqual([]);
+  });
+
+  it("지금 저장소의 작업 공간 창 시트는 글자 위계 위반이 0건이다", () => {
+    expect(findTextTierViolations(sources)).toEqual([]);
+  });
+
+  it("tokens.css의 .ui-colhead는 굵기 400과 --text-3 색을 쓴다", () => {
+    const tokensText = rawSources[TOKENS_PATH]!;
+    const block = tokensText.match(/\.ui-colhead\s*\{([^}]*)\}/)?.[1];
+    expect(block).toBeDefined();
+    expect(block).toMatch(/--colhead-fw:\s*400\b/);
+    expect(block).toMatch(/--colhead-color:\s*var\(--text-3\)/);
+  });
+
+  it("차트 축과 범례가 정해진 글자 위계 토큰을 쓴다", () => {
+    expect(rawSources["/src/chart/axisSizer.ts"]).toMatch(/textColor:\s*t\.text2\b/);
+    expect(rawSources["/src/chart/paneLeftAxis.ts"]).toMatch(/fillStyle\s*=\s*tokens\.text2\b/);
+    expect(rawSources["/src/chart/crosshairMarker.ts"]).toMatch(/color:\s*"var\(--text-2\)"/);
+    expect(rawSources["/src/chart/legend.ts"]).toMatch(/flat:\s*"text-text-2"/);
+    expect(rawSources["/src/chart/legend.ts"]).toMatch(/el\("i",\s*"[^"]*\btext-text-3\b[^"]*",\s*label\)/);
   });
 });

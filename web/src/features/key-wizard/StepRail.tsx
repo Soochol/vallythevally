@@ -19,7 +19,7 @@ export function StepRail({ steps, current, facts }: StepRailProps) {
               key={step.id}
               aria-current={mark === "current" ? "step" : undefined}
               data-mark={mark}
-              className="flex min-w-0 flex-col gap-1 break-keep text-s text-text-3 data-[mark=current]:font-semibold data-[mark=current]:text-accent data-[mark=done]:text-success data-[mark=later]:text-warning"
+              className="flex min-w-0 flex-col gap-1 break-keep text-s text-text-3 data-[mark=current]:font-semibold data-[mark=current]:text-text data-[mark=done]:text-success data-[mark=later]:text-warning"
             >
               <span aria-hidden="true" className="h-1 rounded-round bg-current opacity-60" />
               <span className="phone:sr-only">{position + 1}. {step.label}</span>

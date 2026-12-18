@@ -529,10 +529,10 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             role="img"
             aria-label="거래원 추정 물량 이동 다이어그램"
           >
-            <text className="br-tr-svg-sub" x={leftHeadX} y={metrics.headY} textAnchor="end" fill="var(--down)" fontWeight={600}>
+            <text className="br-tr-svg-sub" x={leftHeadX} y={metrics.headY} textAnchor="end" fill="var(--down)" fontWeight={400}>
               공급 · 매도 증가
             </text>
-            <text className="br-tr-svg-sub" x={rightHeadX} y={metrics.headY} textAnchor="start" fill="var(--up)" fontWeight={600}>
+            <text className="br-tr-svg-sub" x={rightHeadX} y={metrics.headY} textAnchor="start" fill="var(--up)" fontWeight={400}>
               흡수 · 매수 증가
             </text>
 

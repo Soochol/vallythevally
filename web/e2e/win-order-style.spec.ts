@@ -312,7 +312,7 @@ test("호가주문의 프리셋 기준은 공용 흰 Segmented이고 수량 칸 
   expect(unitBox.right).toBeLessThanOrEqual(inputBox.right);
   expect(Math.abs(centerY(unitBox) - centerY(inputBox))).toBeLessThanOrEqual(2);
   await expect(page.getByTestId("summary-quantity")).toHaveText("보유120주");
-  await expect(page.locator(".od-gear-route")).toHaveCSS("font-weight", "600");
+  await expect(page.locator(".od-gear-route")).toHaveCSS("font-weight", "500");
 });
 
 test("요약 줄의 보유와 수량 입력 칸은 창 왼쪽에서 같은 간격에서 시작한다", async ({ page, scenario }) => {

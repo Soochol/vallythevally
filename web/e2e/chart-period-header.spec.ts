@@ -38,8 +38,8 @@ const DOCK_HEAD_SELECTORS = [
 ] as const;
 
 const WINDOW_HEAD_SELECTORS = [
-  ":scope > .link-dot",
   ":scope > .window-name",
+  ":scope > .link-dot",
   ":scope > .window-actions > .head-tools > *",
   ":scope > .window-actions > .window-frame-ctl > *",
 ] as const;

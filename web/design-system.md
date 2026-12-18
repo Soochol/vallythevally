@@ -20,7 +20,7 @@ UI 테마와 공통 컴포넌트를 쓰고 고치는 방법을 설명한다. 색
 
 기준 스타일은 "잉크 원장"(키 `editorial`)이고 색약 검사를 통과하는 규칙을 아래처럼 정한다. 화면을 새로 만들거나 고칠 때 이 규칙을 따른다.
 
-1. **색의 역할은 넷이다.** 시장(`--up`·`--down`·`--flat`), 상태(`--success`·`--warning`·`--danger`, 늘 아이콘·문장과 함께), 범주(`--series-*`·`--ind-*`·`--link-*`), 잉크(나머지 전부)다. 강조·고른 상태·초점·주요 버튼은 잉크(`--accent`, 본문색)다. 색 있는 강조색은 등락색·상태색과 색약에서 겹치므로(민트↔성공 ΔE00 1.4) 어느 스타일에서도 쓰지 않는다. `tokens.test.ts`가 `--accent`와 다섯 의미색의 색약 ΔE00 14 이상, 상승↔하락의 색약 ΔE00 20 이상을 지킨다.
+1. **색의 역할은 넷이다.** 시장(`--up`·`--down`, 보합은 `--text-2`), 상태(`--success`·`--warning`·`--danger`, 늘 아이콘·문장과 함께), 범주(`--series-*`·`--ind-*`·`--link-*`), 잉크(나머지 전부)다. 강조·고른 상태·초점·주요 버튼은 잉크(`--accent`, 본문색)다. 색 있는 강조색은 등락색·상태색과 색약에서 겹치므로(민트↔성공 ΔE00 1.4) 어느 스타일에서도 쓰지 않는다. `tokens.test.ts`가 `--accent`와 다섯 의미색의 색약 ΔE00 14 이상, 상승↔하락의 색약 ΔE00 20 이상을 지킨다.
 2. **고른 상태는 면이다.** 옅은 면(`--accent-soft`)이나 올린 면(`--raised`)에 굵기 600(휴대폰 하단 탭 700)을 더해 가린다. 목록 줄 왼쪽 띠, 버튼 밑줄, 활성 창 외곽선은 쓰지 않는다. 가로 탭(`ui/Tabs`)은 아래, 휴대폰 하단 탭 줄은 위에만 2px `--sel-edge` 가장자리를 더한다. `--sel-edge`는 `--surface` 위에서 3:1 이상이다.
 3. **숫자는 `.num` 하나다.** `font-family: var(--font-num)`(Pretendard)에 `font-feature-settings: var(--num-features)`(`"tnum" 1, "case" 1`)이다. 가격은 굵기 600, 보조 숫자는 400을 쓴다. `--font-mono`는 전략 코드 편집기·키 표시 같은 코드에만 쓴다. 숫자를 `--font-mono`로 그리던 곳은 창 묶음별 작업에서 `.num`으로 옮긴다. 빼기 부호와 ▲▼ 표기는 숫자 표기 규칙을 따른다.
 4. **글자 크기 역할.** 11px는 열 머리·배지·보조 숫자, 12px는 메타와 상태 줄, 13px는 촘촘한 행과 창 본문, 14px는 대화상자 본문과 모바일 행, 17·20·28px는 제목과 큰 숫자다. 한글 문장을 11px로 쓰지 않는다. 허용 크기는 `.ui2` 표식 폴더 규칙(11·12·13·14·17·20·28)과 같다.
@@ -28,12 +28,12 @@ UI 테마와 공통 컴포넌트를 쓰고 고치는 방법을 설명한다. 색
 6. **반경은 세 단이다.** `--r-s`·`--r-m`·`--r-l` = 4/6/8px이고 `--r-pill`은 `--r-s`다. 원형은 `--r-round`다.
 7. **그림자는 뜨는 것에만 쓴다.** 메뉴·팝오버·대화상자는 `--shadow`(1px 테두리 + 깊은 그림자)다. 캔버스 창과 도킹 묶음은 1px `--line-subtle` 테두리를 늘 두르고, 활성 창과 활성 칸도 테두리를 바꾸지 않는다. 캔버스의 맨 앞 창만 `--shadow-s`를 더한다. 도킹의 떠 있는 창은 이 캔버스 규칙을 받지 않는다.
 8. **아이콘은 `Icon`(24 격자, 1.5px, `currentColor`)이다.** 크기는 14·16·20px만 쓴다. 활성은 채움이 아니라 색과 가장자리로 나타낸다.
-9. **방향은 색 + 모양으로 알린다.** 등락률은 ▲▼ 또는 부호를 늘 붙인다. 보합은 `--flat`이다.
+9. **방향은 색 + 모양으로 알린다.** 등락률은 ▲▼ 또는 부호를 늘 붙인다. 보합은 `--text-2`이다.
 10. **라이트는 종이 위 밝은 창이다.** 바탕 `--bg`는 #F5F6F8, 창 `--surface`·차트 칸 `--chart-bg`는 그보다 조금 밝은 #F8F9FB이다. 라이트에서 `--raised`는 창보다 어둡고 `--overlay`는 흰색이다.
 
 스타일 갈래는 없다. 테마는 `editorial-dark`·`editorial-light` 둘이다. 옛 `bento`·`carbon`·`glass`·`forest` 저장값(`vally.theme`)은 읽을 때 같은 모드의 테마로 바꾸고 다시 저장한다. 페이지 레일과 시스템 설정 메뉴는 가장자리 없는 면 + 글자색 + 굵기로 고른 상태를 가린다.
 
-`--sel-edge`(고른 상태 가장자리), `--flat`(보합색), `--font-num`·`--num-features`(숫자) 토큰이 있다. Tailwind에는 `sel-edge`·`flat` 색과 `font-num`으로 연결한다.
+`--sel-edge`(고른 상태 가장자리), `--font-num`·`--num-features`(숫자) 토큰이 있다. Tailwind에는 `sel-edge` 색과 `font-num`으로 연결한다.
 
 ## 화면과 대화상자 추가하기
 
@@ -47,7 +47,7 @@ UI 테마와 공통 컴포넌트를 쓰고 고치는 방법을 설명한다. 색
 | 탭 | `Tabs`(고른 탭은 `--accent-soft` 면과 아래 2px `--sel-edge` 가장자리, `tablist`·`tab`, 좌우 화살표·Home·End) | `tabDomId`·`panelDomId`로 탭과 `tabpanel`을 잇는다. 값 고르기는 `Segmented` |
 | 입력 | `Field` · `SecretField` | 높이 36px. 라벨·도움말·오류를 `aria-describedby`로, 오류를 `aria-invalid`로 잇는다. `SecretField`는 칸 안에 보기·붙여넣기를 두고 앞뒤 공백을 자른다. 좁은 폭에서 세로로 쌓여도 높이는 줄지 않는다 |
 | 배지·키캡 | `Badge`(neutral·accent·success·warning·danger) · `Kbd` | 배지 11px, 높이 18px. 키 하나에 `Kbd` 하나 |
-| 상태 판 | `EmptyState` · `ErrorState`(`detail`은 "자세히" 안) · `Skeleton`(`rows`·`shape`·`minHeight`) | 가운데 정렬, 아이콘 24px, 제목 14px/600, 설명 12px `--text-2`, 버튼은 `.btn`. 뼈대는 움직이지 않고 0.4초 뒤에 보인다. 자료 전체가 없을 때만 처음 `Skeleton` → 실패 `ErrorState`(다시 시도) → 없음 `EmptyState`를 쓰고, 자료가 이미 있는데 갱신·실시간만 실패하면 내용을 지우지 않고 `Notice` 띠나 `MarketStatusLine`으로 알린다 |
+| 상태 판 | `EmptyState` · `ErrorState`(`detail`은 "자세히" 안) · `Skeleton`(`rows`·`shape`·`minHeight`) | 가운데 정렬, 아이콘 24px, 제목 14px/500, 설명 12px `--text-3`, 버튼은 `.btn`. 뼈대는 움직이지 않고 0.4초 뒤에 보인다. 자료 전체가 없을 때만 처음 `Skeleton` → 실패 `ErrorState`(다시 시도) → 없음 `EmptyState`를 쓰고, 자료가 이미 있는데 갱신·실시간만 실패하면 내용을 지우지 않고 `Notice` 띠나 `MarketStatusLine`으로 알린다 |
 | 실시간 상태 | `LiveStatus`(상태 점·받은 시각·멈추기/이어 받기 아이콘 버튼) | 버튼은 `aria-label`("멈추기"/"이어 받기")만 두고 `aria-pressed`를 쓰지 않는다 |
 | 알림 띠 | `Notice`(info·warning·danger) | 아이콘, 문장, 버튼 하나 |
 | 알림 | `showToast(text, { tone, undo })` | `tone`은 info(기본)·success·warning·error. 아래 가운데(상태 줄 위 12px)에 셋까지 쌓이고 닫기 버튼이 있다. error는 저절로 사라지지 않는다. 포인터를 올리거나 초점이 있으면 시간을 멈춘다. 둘째 인수로 되돌리기만 주는 옛 호출도 된다 |

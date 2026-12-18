@@ -19,11 +19,11 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
   const showChartControls = window.kind === "chart";
   return (
     <>
-      <LinkDot window={window} selected />
       <span className="window-name">
         <span className="window-title">{name}</span>
         <WindowSubject window={window} />
       </span>
+      <LinkDot window={window} selected />
       {window.kind === "screener" && <ScreenerUpdatingMark />}
       <IntegratedBadge id={window.id} kind={window.kind} />
       <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}{window.kind === "index_intraday" && <IndexIntradayHeadTools windowId={window.id} variant="window" />}

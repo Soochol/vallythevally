@@ -48,7 +48,7 @@ const HEIGHT_LABELS: Readonly<Record<ChartHeightTier, string>> = {
   expanded: "차트 크게",
 };
 
-const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
+const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 
 export default function PhoneStockScreen({
   active,

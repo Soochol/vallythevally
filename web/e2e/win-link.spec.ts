@@ -450,13 +450,13 @@ test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 �
   await expect(page.getByTestId("unlinked-empty-state").getByRole("button", { name: "종목 검색" })).toBeVisible();
 });
 
-test("연동 색 점은 캔버스 창 머리에서 창 이름보다 왼쪽에 놓인다", async ({ page, scenario }) => {
+test("연동 색 점은 캔버스 창 머리에서 창 이름보다 오른쪽에 놓인다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await ready(page);
   for (const id of ["cell-0", "watchlist", "screener"]) {
     const canvasHead = headOf(page, id);
     const dot = await boxOf(canvasHead.locator(".link-dot"));
     const title = await boxOf(canvasHead.locator(".window-title"));
-    expect(dot.x + dot.width).toBeLessThanOrEqual(title.x);
+    expect(dot.x).toBeGreaterThanOrEqual(title.x + title.width);
   }
 });

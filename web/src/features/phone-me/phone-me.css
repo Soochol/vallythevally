@@ -720,7 +720,7 @@
 .phone-me-bal-profit {
   font-size: var(--fs-m);
   font-weight: 600;
-  color: var(--flat);
+  color: var(--text-2);
 }
 
 .phone-me-rate-pill {
@@ -729,7 +729,7 @@
   padding: var(--s0) var(--s1);
   border-radius: var(--r-s);
   background: var(--raised);
-  color: var(--flat);
+  color: var(--text-2);
   font-size: var(--fs-s);
   font-weight: 600;
 }

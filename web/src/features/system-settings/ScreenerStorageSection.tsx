@@ -164,7 +164,7 @@ export function ScreenerStorageSection() {
       {updating && update && (
         <div role="status" className="flex flex-col gap-1 rounded-s bg-raised px-3 py-2">
           <div className="text-s flex items-center gap-2">
-            <span className="text-accent">
+            <span className="text-text">
               <SpinnerIcon />
             </span>
             <span className="min-w-0 flex-1 truncate font-semibold">
@@ -203,7 +203,7 @@ export function ScreenerStorageSection() {
           <dt className="text-text-2">저장 기준</dt>
           <dd className="min-w-0 text-text max-md:mb-2">
             <span>{coverageText}</span>
-            {status.lastDay !== null && <span className={today ? "text-accent" : "text-text-2"}> · {dayStatusNote}</span>}
+            {status.lastDay !== null && <span className={today ? "text-text" : "text-text-2"}> · {dayStatusNote}</span>}
           </dd>
         </div>
         <div className="contents">

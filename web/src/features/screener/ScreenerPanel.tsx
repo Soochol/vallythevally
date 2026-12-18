@@ -95,7 +95,7 @@ export function ScreenerUpdatingMark() {
   const status = useStoreStatus(RAIL_POLL_MS).data;
   if (!isUpdating(status) && status?.writer?.state !== "updating") return null;
   return (
-    <span className="text-accent">
+    <span className="text-text">
       <SpinnerIcon size={10} />
       <span className="sr-only">업데이트 중</span>
     </span>
@@ -307,7 +307,7 @@ export function ScreenerPanel({
   }, [screenEditing]);
   return (
     <aside ref={panel} aria-label="스크리너" data-chart-control className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; if (id !== null) touchWindow(id); }}>
-      {offline && status?.lastDay && <p className="flex-none border-b border-line-subtle px-3 py-1 text-xs text-text-2">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
+      {offline && status?.lastDay && <p className="flex-none border-b border-line-subtle px-3 py-1 text-xs text-text-3">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
           {statusQuery.isError && <StatusErrorBand message={statusQuery.error.message} onRetry={() => void statusQuery.refetch()} />}
@@ -316,9 +316,11 @@ export function ScreenerPanel({
             <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} onRun={runNow} />
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} panelItems={panelItems} summary={summary} tools={tools} />
+          ) : desktop && id !== null ? (
+            <h2 className="sr-only">스크리너</h2>
           ) : (
             <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:h-[52px]">
-              <h2 className={desktop && id !== null ? "sr-only" : "text-b font-[600]"}>스크리너</h2>
+              <h2 className="text-b font-[500]">스크리너</h2>
             </header>
           )}
         </div>
@@ -456,7 +458,7 @@ function ScreenPicker({ windowId, screenEditing, entries, chosen, panelItems }: 
         onClick={menu.toggle}
         className="flex min-w-0 max-w-full items-center gap-1 rounded-m px-2 py-1 hover:bg-raised phone:min-h-11"
       >
-        <span className="truncate text-l font-[600]">{name}</span>
+        <span className="truncate text-l font-[500]">{name}</span>
         <ChevronIcon />
       </button>
       {menu.open && (

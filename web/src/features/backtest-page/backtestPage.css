@@ -632,7 +632,7 @@
 }
 
 .bt-checks li[data-tone="info"] .bt-check-tone {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .bt-editor {
@@ -660,7 +660,7 @@
 }
 
 .bt-cm-tip code {
-  color: var(--accent);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -670,12 +670,12 @@
 }
 
 .bt-tok-keyword {
-  color: var(--accent);
+  color: var(--text);
   font-weight: 600;
 }
 
 .bt-tok-strategy {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .bt-tok-builtin {
@@ -741,7 +741,7 @@
 
 .bt-periods button[aria-pressed="true"] {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -1225,7 +1225,7 @@
   padding: var(--s0) var(--s2);
   border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  color: var(--text);
 }
 
 .bt-diff {

@@ -26,14 +26,14 @@
 .draw-tool[data-tone=warn][aria-pressed=true] { color:var(--warning); background:var(--warning-soft); }
 .draw-tool[data-tone=warn]:not([aria-pressed]) { color:var(--warning); }
 .draw-tool[data-pinned-run]::after { content:""; position:absolute; top:3px; right:3px; width:4px; height:4px; border-radius:var(--r-pill); background:var(--accent); }
-.draw-util-badge { position:absolute; right:1px; bottom:1px; min-width:14px; height:14px; padding:0 var(--s0); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:600; line-height:14px; text-align:center; pointer-events:none; background:var(--accent); color:var(--accent-ink); }
+.draw-util-badge { position:absolute; right:1px; bottom:1px; min-width:14px; height:14px; padding:0 var(--s0); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:400; line-height:14px; text-align:center; pointer-events:none; background:var(--accent); color:var(--accent-ink); }
 .draw-util-badge[data-strength=strong] { background:var(--warning); color:var(--on-data); }
 .draw-group { display:flex; position:relative; align-items:center; width:100%; justify-content:center; }
 .draw-group-toggle { position:absolute; right:0; top:2px; bottom:2px; display:flex; align-items:center; }
 .draw-group-dot { display:grid; place-items:center; width:10px; height:100%; color:var(--text-3); border-radius:var(--r-s); opacity:.55; transition:opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .draw-group:hover .draw-group-dot, .draw-group[data-open] .draw-group-dot, .draw-group-dot:focus-visible { opacity:1; }
 .draw-group-dot:hover { color:var(--text); background:var(--hover); }
-.draw-group[data-open] .draw-group-dot { color:var(--accent); background:var(--accent-soft); }
+.draw-group[data-open] .draw-group-dot { color:var(--text); background:var(--accent-soft); }
 .draw-tool-menu { min-width:calc(240px + 8px); max-height:calc(100dvh - 16px); overflow:auto; padding:var(--s1); }
 .draw-tool-menu-head { display:flex; align-items:center; justify-content:space-between; padding:var(--s1) var(--s2) var(--s1); margin-bottom:var(--s1); font-size:var(--fs-xs); font-weight:600; color:var(--text-3); }
 .draw-tool-choice { display:flex; align-items:center; gap:var(--s0); }
@@ -57,7 +57,7 @@
 .draw-fav-grip:active { cursor:grabbing; }
 .draw-fav-btn { display:grid; place-items:center; width:var(--ctl-m); height:var(--ctl-m); border-radius:var(--r-s); color:var(--text-2); cursor:pointer; transition:background var(--dur-fast), color var(--dur-fast); }
 .draw-fav-btn:hover { background:var(--hover); color:var(--text); }
-.draw-fav-btn[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }
+.draw-fav-btn[aria-pressed=true] { background:var(--accent-soft); color:var(--text); }
 .draw-fav-sep { width:1px; height:16px; background:var(--line); margin:0 var(--s0); }
 .draw-fav-bar[data-vertical] .draw-fav-sep { width:16px; height:1px; margin:var(--s0) 0; }
 .draw-fav-mini { display:grid; place-items:center; width:var(--ctl-s); height:var(--ctl-s); border-radius:var(--r-s); color:var(--text-3); font-size:var(--fs-xs); }
@@ -96,11 +96,11 @@
 
 .drawing-overlay { position:absolute; inset:0; z-index:var(--z-chart-drawing); pointer-events:none; }
 .draw-keep-hud { position:absolute; top:8px; left:50%; transform:translateX(-50%); z-index:var(--z-chart-quickbar); max-width:calc(100% - 16px); pointer-events:auto; }
-.draw-bar-count { display:inline-flex; align-items:center; height:var(--ctl-s); padding:0 var(--s2); border-radius:var(--r-pill); background:var(--accent-soft); color:var(--accent); font-size:var(--fs-xs); font-weight:600; white-space:nowrap; }
+.draw-bar-count { display:inline-flex; align-items:center; height:var(--ctl-s); padding:0 var(--s2); border-radius:var(--r-pill); background:var(--accent-soft); color:var(--text); font-size:var(--fs-xs); font-weight:500; white-space:nowrap; }
 .drawing-floating { display:flex; align-items:center; gap:var(--s1); min-height:38px; padding:var(--s1) var(--s1); max-width:calc(100dvw - 16px); flex-wrap:wrap; pointer-events:auto; white-space:nowrap; }
 .ui-popover.drawing-floating { max-width:min(calc(100dvw - 16px), var(--floating-max, 100dvw)); }
 .drawing-floating .icon-btn { width:var(--ctl-m); height:var(--ctl-m); }
-.drawing-floating .icon-btn[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }
+.drawing-floating .icon-btn[aria-pressed=true] { background:var(--accent-soft); color:var(--text); }
 .drawing-floating .icon-btn svg { width:16px; height:16px; }
 .drawing-floating .draw-bar-chip { width:auto; padding:0 var(--s2); font-size:var(--fs-xs); font-weight:600; font-family:var(--font-mono); }
 .drawing-floating .draw-input { width:auto; max-width:calc(84px + 12px); min-height:var(--ctl-s); padding:var(--s0) var(--s2); font-size:var(--fs-s); }
@@ -118,10 +118,10 @@
 .draw-tpl-row .draw-tpl-apply { flex:1; }
 .draw-tpl-actions .draw-tpl-apply { flex:0 0 auto; width:100%; }
 .draw-tpl-apply:hover { background:var(--hover); }
-.draw-tpl-apply[data-active] { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+.draw-tpl-apply[data-active] { background:var(--accent-soft); color:var(--text); font-weight:600; }
 .draw-tpl-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .draw-tpl-token { padding:0 var(--s1); border-radius:var(--r-s); background:var(--raised); color:var(--text-3); font-size:var(--ctrl-fs-sub); flex:none; }
-.draw-tpl-check { display:inline-grid; place-items:center; color:var(--accent); flex:none; }
+.draw-tpl-check { display:inline-grid; place-items:center; color:var(--text); flex:none; }
 .draw-tpl-sample { width:20px; height:0; flex:none; border-top:2px solid var(--draw); }
 .draw-tpl-save { display:flex; align-items:center; gap:var(--ctrl-gap-s); padding-top:var(--ctrl-gap-s); border-top:1px solid var(--line); }
 .draw-tpl-save .draw-input { flex:1; min-height:var(--ctl-s); height:var(--ctl-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
@@ -145,7 +145,7 @@
 .draw-dialog-head { display:flex; flex-shrink:0; align-items:center; gap:var(--ctrl-gap); padding:var(--ctrl-pad-x) var(--ctrl-pad); cursor:grab; touch-action:none; user-select:none; }
 .draw-dialog-head:active { cursor:grabbing; }
 .draw-dialog-grip { display:grid; place-items:center; color:var(--text-3); flex:none; }
-.draw-dialog-icon { display:grid; place-items:center; width:26px; height:26px; border-radius:var(--r-s); background:var(--accent-soft); color:var(--accent); flex:none; }
+.draw-dialog-icon { display:grid; place-items:center; width:26px; height:26px; border-radius:var(--r-s); background:var(--accent-soft); color:var(--text); flex:none; }
 .draw-dialog-title { display:flex; flex-direction:column; gap:var(--s0); min-width:0; flex:1; }
 .draw-dialog-title strong { font-size:var(--ctrl-fs-m); line-height:1.2; color:var(--text); }
 .draw-dialog-sub { font-size:var(--ctrl-fs-sub); color:var(--text-3); }

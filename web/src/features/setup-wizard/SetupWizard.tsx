@@ -289,7 +289,7 @@ function LocalConnectStages({ status }: { status: NonNullable<ReturnType<typeof 
             key={item.step}
             aria-current={state === "run" ? "step" : undefined}
             data-stage-state={state}
-            className="flex flex-col gap-1 text-s text-text-3 data-[stage-state=done]:text-success data-[stage-state=fail]:text-danger data-[stage-state=run]:font-semibold data-[stage-state=run]:text-accent"
+            className="flex flex-col gap-1 text-s text-text-3 data-[stage-state=done]:text-success data-[stage-state=fail]:text-danger data-[stage-state=run]:font-semibold data-[stage-state=run]:text-text"
           >
             <span aria-hidden="true" className="h-1 rounded-round bg-current opacity-60" />
             <span>{index + 1}. {item.label}</span>

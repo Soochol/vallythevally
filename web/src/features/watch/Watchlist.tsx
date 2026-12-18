@@ -125,7 +125,7 @@ function WatchHead({ picker, shownSymbolCount, totalSymbolCount, onAdd, children
       <span className="flex-1" />
       {children}
       <button type="button" className={ADD_BUTTON} title="관심종목에 넣기 (종목 검색)" aria-label="관심종목에 넣기" aria-haspopup="dialog" onClick={onAdd}>
-        <span className="text-accent"><PlusIcon size={14} /></span>
+        <span className="text-text"><PlusIcon size={14} /></span>
         종목
       </button>
     </div>

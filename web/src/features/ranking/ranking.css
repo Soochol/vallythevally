@@ -9,7 +9,7 @@
 .rk-kinds { display:flex; flex:0 1 auto; gap:var(--win-gap); }
 .rk-kind { height:var(--ctl-s); padding:0 var(--ctrl-pad-x); border-radius:var(--r-pill); font-size:var(--ctrl-fs-s); color:var(--text-2); white-space:nowrap; }
 .rk-kind:hover { background:var(--hover); color:var(--text); }
-.rk-kind[aria-selected="true"] { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+.rk-kind[aria-selected="true"] { background:var(--accent-soft); color:var(--text); font-weight:600; }
 .rk-changed { display:flex; flex:1; justify-content:flex-end; gap:var(--win-gap); min-width:0; overflow:hidden; }
 .rk-mini { flex:none; padding:0 var(--ctrl-pad-x); border-radius:var(--r-pill); background:var(--raised); font-size:var(--fs-row-sub); line-height:calc(var(--win-chip-h) + 2px); color:var(--text-2); white-space:nowrap; }
 .rk-condition-button { flex:none; gap:var(--s1); }

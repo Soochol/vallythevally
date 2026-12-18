@@ -12,7 +12,7 @@ import { removeChosen } from "./useScreenEditing";
 import { draftOf, type ScreenDraft } from "../screen-dialog/screenForm";
 
 export function EditConditionsButton({ count, expanded, onClick, ref }: { count: number; expanded?: boolean; onClick(): void; ref?: Ref<HTMLButtonElement> }) {
-  return <button ref={ref} type="button" aria-haspopup="dialog" aria-expanded={expanded} aria-label={`조건 ${count}개 편집`} title="조건 고치기" className="btn btn-sm flex flex-none items-center gap-1 aria-expanded:text-accent phone:h-11 phone:min-w-11" onClick={onClick}><PenIcon size={12} />조건 {count}개</button>;
+  return <button ref={ref} type="button" aria-haspopup="dialog" aria-expanded={expanded} aria-label={`조건 ${count}개 편집`} title="조건 고치기" className="btn btn-sm flex flex-none items-center gap-1 aria-expanded:text-text phone:h-11 phone:min-w-11" onClick={onClick}><PenIcon size={12} />조건 {count}개</button>;
 }
 
 const BLOCKED_HINT = "자료가 준비되면 저절로 찾습니다";
@@ -67,7 +67,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, blocke
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line-subtle">
     <div ref={head} data-chart-control data-save-shown={saveShown || undefined} className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
-        <ScreenerMenu label={CHOOSER} items={chooserItems}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[600]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
+        <ScreenerMenu label={CHOOSER} items={chooserItems}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[500]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
       </fieldset>
       {summary}
       {saveShown && <button type="button" title="저장 (Ctrl+S)" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" disabled={!canSave} onClick={save}>{busy ? "저장 중" : "저장"}</button>}

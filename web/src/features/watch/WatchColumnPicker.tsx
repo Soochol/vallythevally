@@ -22,7 +22,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColum
         type="button"
         className={`btn-ghost btn-sm h-[var(--ctl-s)] flex-none gap-1 rounded-m text-[length:var(--ctrl-fs-s)] phone:h-11 phone:min-w-11 phone:px-2 ${
           open || hasMicro
-            ? "bg-accent-soft text-accent"
+            ? "bg-accent-soft text-text"
             : ""
         }`}
         title="관심종목 표시 열 설정"

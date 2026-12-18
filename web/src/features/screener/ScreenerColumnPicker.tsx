@@ -92,7 +92,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
         ref={trigger}
         type="button"
         data-chart-control
-        className={`icon-btn flex-none phone:h-11 phone:w-11 ${open || customized ? "text-accent" : ""}`}
+        className={`icon-btn flex-none phone:h-11 phone:w-11 ${open || customized ? "text-text" : ""}`}
         title="보일 열 고르기"
         aria-label="스크리너 열 설정"
         aria-haspopup="dialog"

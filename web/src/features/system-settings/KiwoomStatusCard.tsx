@@ -99,7 +99,7 @@ function FirstSteps() {
     <ol aria-label="처음 연결하는 순서" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
       {FIRST_STEPS.map((step, index) => (
         <li key={step} className="text-m flex items-center gap-2 rounded-m bg-raised px-3 py-2">
-          <span aria-hidden="true" className="text-xs grid size-5 flex-none place-items-center rounded-full bg-accent-soft font-semibold text-accent">{index + 1}</span>
+          <span aria-hidden="true" className="text-xs grid size-5 flex-none place-items-center rounded-full bg-accent-soft font-semibold text-text">{index + 1}</span>
           <span className="min-w-0">{step}</span>
         </li>
       ))}
@@ -112,7 +112,7 @@ function Steps({ step }: { step: KiwoomLinkStatus["step"] }) {
   return (
     <ol aria-label="연결 단계" className="grid grid-cols-4 gap-2 max-md:grid-cols-2">
       {CONNECT_STEPS.map((s, i) => (
-        <li key={s.step} aria-current={i === at ? "step" : undefined} data-done={i < at} className="text-s flex flex-col gap-1 text-text-3 aria-[current=step]:text-accent data-[done=true]:text-success">
+        <li key={s.step} aria-current={i === at ? "step" : undefined} data-done={i < at} className="text-s flex flex-col gap-1 text-text-3 aria-[current=step]:text-text data-[done=true]:text-success">
           <span aria-hidden="true" className="h-1 rounded-full bg-current opacity-60" />
           <span>{i + 1}. {s.label}</span>
         </li>

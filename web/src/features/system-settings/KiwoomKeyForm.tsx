@@ -94,7 +94,7 @@ export function SaveNote({ note, onOpenIpHelp }: { note: ReturnType<typeof keySa
   return (
     <p className="text-s text-text-2">
       저장하면 바로 연결합니다. 포털에 지금 공인 IP를 먼저 등록하세요.{" "}
-      {onOpenIpHelp && <button type="button" className="text-accent underline underline-offset-2" onClick={onOpenIpHelp}>공인 IP 확인 · 포털 안내 열기</button>}
+      {onOpenIpHelp && <button type="button" className="text-text underline underline-offset-2" onClick={onOpenIpHelp}>공인 IP 확인 · 포털 안내 열기</button>}
     </p>
   );
 }

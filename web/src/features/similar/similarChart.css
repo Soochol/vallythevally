@@ -80,7 +80,7 @@
   border: 1px solid var(--line-strong);
   color: var(--text);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   pointer-events: none;
   box-shadow: var(--shadow-s);
@@ -177,7 +177,7 @@
   border: 1px solid var(--case);
   color: var(--case);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   box-shadow: var(--shadow-s);
   font-variant-numeric: tabular-nums;
@@ -252,7 +252,7 @@
 }
 
 .sim-nav-pos {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
   padding: 0 var(--s0);
   font-variant-numeric: tabular-nums;
@@ -276,19 +276,19 @@
 }
 
 .sim-nav-name {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .sim-nav-dates {
-  color: var(--text-2);
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 
 .sim-nav-score {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--case);
   font-variant-numeric: tabular-nums;
 }
@@ -311,7 +311,7 @@
 }
 
 .sim-nav-free-text {
-  color: var(--text-2);
+  color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -369,7 +369,7 @@
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sim-nav-btn-primary:hover {

@@ -25,11 +25,11 @@ const RATE_MARK: Record<ChangeDirection, string> = { up: "▲", down: "▼", fla
 export const listRowFill = (active: boolean) => (active ? "bg-accent-soft" : "hover:bg-[var(--hover)]");
 
 export function SymbolName({ name, id }: { name: string; id?: string }) {
-  return <b id={id} title={name} className="block min-w-0 truncate text-row font-[500] tracking-[-0.01em] text-text-name">{name}</b>;
+  return <b id={id} title={name} className="block min-w-0 truncate text-row font-[500] tracking-[-0.01em] text-text">{name}</b>;
 }
 
 export function PriceText({ children, direction, id }: { children: ReactNode; direction?: ChangeDirection; id?: string }) {
-  return <span id={id} className={`block whitespace-nowrap text-right text-row font-[500] ${direction ? DIRECTION_TEXT[direction] : "text-text-price"}`}>{children}</span>;
+  return <span id={id} className={`block whitespace-nowrap text-right text-row font-[500] ${direction ? DIRECTION_TEXT[direction] : "text-text"}`}>{children}</span>;
 }
 
 const PAIR_LINE = "flex min-w-0 items-center gap-1";

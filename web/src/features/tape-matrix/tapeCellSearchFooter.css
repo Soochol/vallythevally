@@ -35,7 +35,7 @@
 }
 .tm-search-target strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .tm-search-sp {
   flex: 1;

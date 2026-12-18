@@ -17,7 +17,7 @@ import {
 } from "./flowModel";
 import { useStockFlow } from "./useStockFlow";
 
-const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
+const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const DIR_GLYPH = { up: "▲", down: "▼", flat: "" } as const;
 
 export interface StockFlowSectionProps {
@@ -198,7 +198,7 @@ function FlowStripCard({
     const rootStyle = getComputedStyle(document.documentElement);
     const upColor = rootStyle.getPropertyValue("--up").trim() || "currentColor";
     const downColor = rootStyle.getPropertyValue("--down").trim() || "currentColor";
-    const flatColor = rootStyle.getPropertyValue("--flat").trim() || "currentColor";
+    const flatColor = rootStyle.getPropertyValue("--text-2").trim() || "currentColor";
     const lineColor = rootStyle.getPropertyValue("--line").trim() || "currentColor";
     const surfaceColor = rootStyle.getPropertyValue("--surface").trim() || "transparent";
 

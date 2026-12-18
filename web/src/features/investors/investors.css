@@ -66,14 +66,14 @@
 }
 
 .inv-summary-label {
-  color: var(--text-2);
-  font-weight: 500;
+  color: var(--text-3);
+  font-weight: 400;
   white-space: nowrap;
 }
 
 .inv-summary-val {
   font-size: var(--ctrl-fs-s);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -235,7 +235,7 @@
 }
 
 .inv-tone-flat {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .inv-footer {
@@ -248,7 +248,7 @@
 .inv-notice {
   padding: var(--s0) var(--win-pad-x);
   font-size: var(--fs-row-sub);
-  color: var(--text-2);
+  color: var(--text-3);
   background: var(--warning-soft);
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;

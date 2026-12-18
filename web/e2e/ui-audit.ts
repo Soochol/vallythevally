@@ -11,7 +11,7 @@ export const UI_CEILINGS: UiMetrics = {
   borderSides: 14,
   controlHeights: 9,
   directionTextPercent: 26,
-  semiboldTextPercent: 15,
+  semiboldTextPercent: 9,
 };
 
 export async function measureUi(page: Page): Promise<UiMetrics> {

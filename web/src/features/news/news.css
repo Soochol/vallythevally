@@ -23,7 +23,7 @@
   overflow: hidden;
   color: var(--text);
   font-size: var(--ctrl-fs-b);
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -175,11 +175,11 @@
 }
 
 .news-day-label {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .news-return {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .news-return[data-tone="up"] {
@@ -191,7 +191,7 @@
 }
 
 .news-return[data-tone="flat"] {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .news-day-empty {
@@ -302,7 +302,7 @@
 
 .news-body strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .news-body em {
@@ -364,7 +364,7 @@
 
 @container win (width < 300px) {
   .news-toolbar {
-    padding-inline: var(--s2) var(--s1);
+    padding-inline: var(--win-pad-x) var(--s1);
   }
 
   .news-search {
