@@ -30,14 +30,6 @@
 python3 scripts/dev.py serve
 ```
 
-이 명령은 다음 순서로 동작한다.
-
-1. `vally-server`를 개발 캐시로 준비한다. 이미 빌드한 실행 파일을 바로 쓰려면 `--no-build`를 붙인다.
-2. 부모 셸의 모든 `VALLY_*` 변수와 `OPENDART_API_KEY`를 지우고 모의 투자구분 전용 환경 변수만 채운다.
-3. `127.0.0.1:8082`에서 서버를 띄우고 `/api/screener/status`가 200을 돌려줄 때까지 최대 30초 기다린다.
-4. `VITE_FAKE_API=0`과 `VITE_API_TARGET=http://127.0.0.1:8082`로 `web/` Vite 개발 서버(`127.0.0.1:5173`)를 띄운다.
-5. `Ctrl+C`(SIGINT)나 SIGTERM을 받으면 서버와 Vite 프로세스 그룹을 모두 종료한다.
-
 주요 옵션은 다음과 같다.
 
 - `--port <번호>`: 백엔드 루프백 포트를 바꾼다. 기본값은 `8082`다.
@@ -57,12 +49,6 @@ python3 scripts/dev.py sync-sample --host <서버 PC> --days 2
 ```
 
 `VALLY_PREVIEW_HOST` 환경 변수를 설정해 두면 `--host`를 생략할 수 있다. 실제 복사 없이 명령만 확인하려면 `--dry-run`을 붙인다.
-
-내려받는 대상은 다음과 같다.
-
-- `server/screener.duckdb`를 `~/vally-data/dev-local/screener.duckdb`로 복사한다.
-- 최근 N일(`--days`, 1~5일)의 `hoga/store/<날짜>/`
-- 최근 N일의 `hoga/shared/quote-minutes/<날짜>/`, `quote-minutes-live/<날짜>/`, `minute/<날짜>/`, `trade-minute/<날짜>/`, `symbol-flow/<날짜>/`
 
 `vally.db`, `server.env`, `kiwoom-*.json`, `token*.json`, `financials.db`는 복사 대상에 넣지 않는다.
 
@@ -102,16 +88,6 @@ scripts/dev-preview.sh --host <서버 PC> --status
 scripts/dev-preview.sh --host <서버 PC> --stop
 ```
 
-## 프리뷰 격리와 모의 시세 환경 보호
-
-개발·프리뷰 환경이 실서버의 비밀·상태·실전 시세 환경과 섞이지 않도록 다섯 단계로 격리한다.
-
-1. 환경 변수 초기화와 `VALLY_KIWOOM_ENV=mock` 고정. `scripts/dev.py serve`는 부모 셸의 모든 `VALLY_*` 변수와 `OPENDART_API_KEY`를 지우고 `VALLY_KIWOOM_ENV=mock`을 강제한다. `deploy/systemd/vally-dev.service`도 `VALLY_KIWOOM_ENV=mock`을 고정한다.
-2. 실서버 비밀과 알림 미연결. `deploy/systemd/vally-dev.service`는 `VALLY_ENV_FILE`, `VALLY_COLLECTOR_SOCKET`, `VALLY_COLLECTOR_TELEGRAM`을 넣지 않는다.
-3. 상태와 DB 경로 분리. 프리뷰는 `~/vally-data/dev/vally.db`, `%t/vallythevally/dev/server.lock`, `~/.local/state/vallythevally/dev/token.json`, `kiwoom-key.json`을 쓰고, 로컬 개발은 `dev-local` 폴더를 쓴다. 실서버 비밀값과 DB 파일을 덮지 않는다. 프리뷰는 실서버의 재무 DB와 수집 저장소(`VALLY_HOGA_DATA_DIR`, 공용 자료 포함)를 읽고, 스크리너는 실서버 `screener.duckdb`를 프리뷰 폴더로 복사한 사본을 쓴다.
-4. 배포 스크립트 이름·포트 거부 가드. `scripts/dev-preview.sh`는 `VALLY_PREVIEW_SERVICE=vally-server.service`, `VALLY_PREVIEW_PORT=8080`, `VALLY_PREVIEW_HTTPS_PORT=443`이 들어오면 SSH 실행 전에 종료 코드 2로 거부한다.
-5. 기동 직후 모의 투자구분 검증. `scripts/dev-preview.sh`는 재시작 뒤 `http://127.0.0.1:8082/api/system/kiwoom` 응답에 `"environment":"mock"`이 없으면 서비스를 즉시 중지하고 실패한다.
-
 ## 키움 상류 상태 보기
 
 키움이 점검 페이지나 502·503·504로 답하면 조회는 공유 관문(Outage 관문)으로 늦춰지고 스스로 복구한다([ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)). `vally-server`의 관문은 그 서버의 루프백 주소에서 본다. 아래 `8082`는 로컬 개발과 프리뷰의 기본 포트다.
@@ -119,10 +95,6 @@ scripts/dev-preview.sh --host <서버 PC> --stop
 ```sh
 curl -sS http://127.0.0.1:8082/api/system/kiwoom/health
 ```
-
-- `health.phase`: `up`·`suspect`·`outage`·`probing`·`recovering`. `nextProbeMs`는 다음 확인 시각(Unix 밀리초)이다.
-- `gates.shared`: 공유 관문이 닫혔으면 사유(`reason`), 열리는 시각(`until`, Unix 초), 확인 요청 중인지(`probing`). 열려 있으면 `null`이다. `upstreamDownSince`는 상류 장애를 처음 본 시각이다.
-- `gates.paths`: TR(`apiId`)마다 닫힌 경로 관문(`stopped: false`)과 멈춘 경로(`stopped: true`). 칸은 `shared`와 같다.
 
 멈춘 경로를 원인을 고친 뒤 바로 풀려면 서버를 다시 켜는 대신:
 

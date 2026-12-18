@@ -4,35 +4,13 @@
 
 ## 구성
 
-`deploy/multiuser/Caddyfile` 한 파일이 입구 둘을 담는다. 호스트별 처리(`app-site`·`vault-site`·`rt-site`)는 두 입구가 같은 snippet을 쓴다. 받는 이름은 `tikk.trading`·`rt.tikk.trading`·`vault.tikk.trading` 셋이다.
+`deploy/multiuser/Caddyfile` 한 파일이 입구 둘을 담는다. 직접 입구는 모든 주소의 `:8444`(`TIKK_ENTRY_HTTPS_PORT`)에서 TLS를 끝내고, 터널 입구는 루프백 `:8081`에서 평문으로 받는다(TLS는 Cloudflare가 한다). 받는 이름은 `tikk.trading`·`rt.tikk.trading`·`vault.tikk.trading` 셋이다.
 
-| 입구 | 듣는 곳 | 하는 일 | 클라이언트 IP |
-| --- | --- | --- | --- |
-| 직접 | 모든 주소의 `:8444`(`TIKK_ENTRY_HTTPS_PORT`) | TLS 종단(Let's Encrypt, TLS-ALPN-01), 압축, 본문 8MiB·헤더 16KB·유휴 2분 상한, HTTP/1.1·2 | TCP 원격 주소 |
-| 터널 | `127.0.0.1`·`::1`의 `:8081` | 평문. TLS와 압축은 Cloudflare가 한다 | 루프백에서 온 `CF-Connecting-IP` |
-
-- 80은 듣지 않는다. 직접 길에서 `http://`로 시작한 접속은 연결되지 않는다. 한 번 `https`로 들어온 브라우저는 HSTS로 `https`를 쓴다.
-- 모든 상류 넘김은 `X-Tikk-Client-Ip`와 `CF-Connecting-IP`를 위 표의 클라이언트 IP로 덮어쓴다. 바깥에서 보낸 같은 이름의 헤더는 상류에 닿지 않는다.
-- 관리 소켓(`unix//tmp/caddy-admin.sock`)과 `vault-csp.caddy` import는 그대로라서 `deploy/multiuser-install`의 재적재 절차가 바뀌지 않는다.
+- 80은 듣지 않는다. 직접 길에서 `http://`로 시작한 접속은 연결되지 않는다.
 - 터널 입구는 루프백에만 묶는다. LAN·tailnet 주소의 8081로 직접 들어오던 접속은 끊긴다.
-- `gw.tikk.trading`은 게이트웨이와 함께 퇴역해 사이트를 두지 않는다([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 터널 길로 온 요청에는 Caddy가 어느 사이트에도 맞지 않는 이름에 주는 빈 `200`을 돌려주고 아무 데도 넘기지 않는다. 직접 길에는 이 이름의 인증서가 없다. 앱 CSP의 `connect-src`에도 이 이름이 없다.
+- `gw.tikk.trading`은 게이트웨이와 함께 퇴역해 사이트를 두지 않는다([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
 
-## 파일
-
-| 파일 | 맡은 것 |
-| --- | --- |
-| `deploy/entry/caddyctl` | 검증, 전환, 되돌리기, 재적재, 시험 이름, 상태 확인 |
-| `deploy/entry/entry.env.example` | 서버 PC `~/.config/vally/tikk-entry.env`(권한 600)의 모양 |
-| `deploy/entry/test-host.caddy` | DNS 전환 전에 쓰는 시험 이름 하나의 틀 |
-| `deploy/entry/entrydns` | DDNS, 방패 모드 켜기·끄기, DNS 상태 |
-| `deploy/entry/vally-entry-ddns.service`·`.timer` | DDNS를 1분마다 실행 |
-| `deploy/entry/vally-entry-shield@.service` | 방패 모드 명령 하나를 실행 |
-| `scripts/test-entry-dns.py` | 루프백의 가짜 DNS API로 DDNS·방패를 확인(실제 Cloudflare를 부르지 않는다) |
-| `scripts/test-entry-caddy.py` | 로컬 Docker의 실제 Caddy로 두 입구와 전환·되돌리기를 확인 |
-
-`tikk-entry.env`는 Docker의 `--env-file`로 읽으므로 따옴표를 쓰지 않는다. DNS 토큰은 이 파일에 넣지 않는다.
-
-서버 PC의 Caddy 자료는 `~/vally-data/tikk-caddy/` 아래에 있다. 전환 뒤 컨테이너는 `data/`(인증서·계정 키), `config/`, `entry.d/`(시험 이름)를 더 묶는다.
+스크립트는 `deploy/entry/caddyctl`(검증·전환·되돌리기·재적재·시험 이름·상태), `deploy/entry/entrydns`(DDNS·방패 모드·DNS 상태), `deploy/entry/vally-entry-*` 유닛이다. 설정 파일은 서버 PC `~/.config/vally/tikk-entry.env`(권한 600)이고 모양은 `deploy/entry/entry.env.example`이다. `tikk-entry.env`는 Docker의 `--env-file`로 읽으므로 따옴표를 쓰지 않는다. DNS 토큰은 이 파일에 넣지 않는다. 서버 PC의 Caddy 자료는 `~/vally-data/tikk-caddy/` 아래에 있다.
 
 ## 전환 전 확인
 
@@ -51,7 +29,7 @@ deploy/entry/caddyctl check
 deploy/entry/caddyctl apply
 ```
 
-`apply`는 새 파일을 검증하고 지금 터널 길이 응답하는지 본 뒤, 지금 컨테이너를 `tikk-caddy-prev`로 멈춰 두고 새 컨테이너를 띄운다. 열려 있던 연결과 WebSocket은 한 번 끊긴다. 새 입구가 응답하지 않으면 스스로 이전 파일과 컨테이너를 되살린다. 확인 범위는 터널 길의 다섯 응답, 직접 포트가 듣는지, 관리 소켓 재적재다. 직접 입구의 인증서는 확인하지 않는다.
+`apply`는 실패하면 스스로 이전 파일과 컨테이너를 되살린다. 열려 있던 연결과 WebSocket은 한 번 끊긴다. 직접 입구의 인증서는 확인하지 않는다.
 
 터널 길의 다섯 응답은 전환 전 확인, 전환 뒤, `rollback` 뒤에 같다.
 
@@ -63,7 +41,7 @@ deploy/entry/caddyctl apply
 | `rt.tikk.trading` | `/v1/feed` | `400`·`401`·`426` 가운데 하나 |
 | `gw.tikk.trading` | `/internal/probe` | `200`이고 본문 0바이트(사이트 없음) |
 
-`gw`가 `404`·`502`이거나 본문이 있으면 지금 설정에 `gw` 사이트나 모든 이름을 받는 사이트가 남은 것이다. `apply`는 아무것도 바꾸지 않으므로 지금 Caddyfile에서 무엇이 답하는지 먼저 확인한다.
+`gw`가 `404`·`502`이거나 본문이 있으면 지금 설정에 `gw` 사이트나 모든 이름을 받는 사이트가 남은 것이다.
 
 전환 뒤 바깥에서 `https://tikk.trading/api/server-mode`와 로그인·시세를 확인하고 `docker rm tikk-caddy-prev`로 확정한다.
 
@@ -71,14 +49,7 @@ deploy/entry/caddyctl apply
 
 ## 클라이언트 IP를 api에 알리기
 
-`tikk-api`의 IP 한도(guard G1)는 `TIKK_API_CLIENT_IP_HEADER`가 가리키는 헤더 하나를 읽는다.
-
-운영 값은 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`다. Caddy 전환 전, 전환 뒤, `rollback` 뒤 어느 때나 맞기 때문이다.
-
-| 값 | 전환 전 | 전환 뒤 | `rollback` 뒤 |
-| --- | --- | --- | --- |
-| `CF-Connecting-IP` | 터널이 준 값 | Caddy가 덮어쓴 값 | 터널이 준 값 |
-| `X-Tikk-Client-Ip` | 아무도 채우지 않고, 보낸 사람이 꾸밀 수 있다 | Caddy가 덮어쓴 값 | 아무도 채우지 않고, 보낸 사람이 꾸밀 수 있다 |
+운영 값은 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`다. Caddy 전환 전, 전환 뒤, `rollback` 뒤 어느 때나 맞다. `X-Tikk-Client-Ip`는 전환 전과 `rollback` 뒤에 아무도 채우지 않아 보낸 사람이 꾸밀 수 있다.
 
 직접 입구를 바깥에 열기 전에 guard G1이 배포돼 이 값이 설정돼 있어야 한다.
 
@@ -112,7 +83,7 @@ python3 scripts/entry-probe.py --base https://direct.tikk.trading --ws-url wss:/
 6. `deploy/entry/caddyctl test-host off`를 하고 `TIKK_ENTRY_DNS_NAMES`에서 시험 이름을 뺀 뒤, 대시보드에서 시험 이름 레코드를 지운다.
 7. 장 밖에서 방패 모드를 한 번 켜고 끄며 바깥에서 길이 바뀌는 시간을 잰다.
 
-전환 전의 Caddy는 세 호스트의 인증서를 받으려다 실패하고 간격을 늘려 다시 시도한다. DNS가 아직 Cloudflare를 가리키기 때문이며 로그의 실패는 예상한 것이다. 5번의 `reload`는 기다리지 않고 다시 시도하게 하려는 것이다. 실제 인증서 발급과 `reload` 뒤의 재시도는 로컬에서 확인할 수 없었으므로 3번의 시험 이름에서 먼저 확인한다.
+전환 전의 Caddy는 세 호스트의 인증서를 받으려다 실패하고 간격을 늘려 다시 시도한다. DNS가 아직 Cloudflare를 가리키기 때문이며 로그의 실패는 예상한 것이다. 5번의 `reload`는 기다리지 않고 다시 시도하게 하려는 것이다.
 
 어느 호스트든 `vally-entry-shield@on:<이름>`을 실행하면 그 호스트는 전환 전 길이다.
 
@@ -130,7 +101,6 @@ python3 scripts/entry-probe.py --base https://direct.tikk.trading --ws-url wss:/
 
 타이머가 1분마다 `entrydns ddns`를 실행한다.
 
-- 서로 다른 두 곳(`api.ipify.org`, `checkip.amazonaws.com`)이 같은 공인 IPv4를 답할 때만 쓴다.
 - 프록시가 꺼진 A 레코드 하나인 이름만 고친다. 프록시가 켜진 이름은 방패 모드이므로 건너뛴다. 방패 상태는 DNS 레코드가 전부이고 서버에 따로 적지 않는다.
 - 레코드가 없거나 모양이 다르면 만들거나 지우지 않고 유닛이 실패한다.
 - 로그에는 공인 IP를 적지 않는다. 바뀐 횟수는 `journalctl --user -u vally-entry-ddns`의 고친 줄로 센다.

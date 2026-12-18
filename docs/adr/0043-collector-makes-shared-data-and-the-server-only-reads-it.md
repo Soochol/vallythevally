@@ -1,6 +1,6 @@
 # 공용 자료는 수집 데몬이 만들고 서버는 읽기만 하며, 키는 일 단위 배정표로 나눈다
 
-순위, 시장 개요, 스크리너, 히트맵 같은 공용 자료는 요청마다 키움을 부르면 사용자 수와 키움 호출 수가 함께 늘어난다. 그래서 [감독 데몬](0026-collector-supervisor-collects-common-and-preferred-stocks.md)이 정해진 주기에 한 번 만들고, `vally-server`는 그 결과를 읽기만 한다. 파일 형식은 [공용 자료 문서](../collector-shared-data.md)에 있다.
+순위, 시장 개요, 스크리너, 히트맵 같은 공용 자료는 요청마다 키움을 부르면 사용자 수와 키움 호출 수가 함께 늘어난다. 그래서 [감독 데몬](0026-collector-supervisor-collects-common-and-preferred-stocks.md)이 정해진 주기에 한 번 만들고, `vally-server`는 그 결과를 읽기만 한다. 파일 형식은 `crates/shared-data/src/`에 있다.
 
 ## 결정
 
