@@ -170,7 +170,7 @@ function readQuoted(input: string, index: number): { value: string; next: number
   return { value, next: input.length };
 }
 
-function parseCustomProps(blockBody: string): Map<string, string> {
+function parseDeclarations(blockBody: string, includeStandardProps: boolean): Map<string, string> {
   const props = new Map<string, string>();
   const cleaned = stripCommentsPreserveStrings(blockBody);
   let start = 0;
@@ -178,9 +178,11 @@ function parseCustomProps(blockBody: string): Map<string, string> {
     const trimmed = raw.trim();
     const colon = trimmed.indexOf(":");
     if (colon < 0) return;
-    const name = trimmed.slice(0, colon).trim();
+    const rawName = trimmed.slice(0, colon).trim();
     const value = trimmed.slice(colon + 1).trim();
-    if (name.startsWith("--") && value) props.set(name, value);
+    if (!rawName || !value) return;
+    const name = rawName.startsWith("--") ? rawName : rawName.toLowerCase();
+    if (includeStandardProps || name.startsWith("--")) props.set(name, value);
   };
   while (start < cleaned.length) {
     const stop = scanTopLevelStop(cleaned, start, ";{");
@@ -308,7 +310,8 @@ export function parseSelectorList(prelude: string): ComplexSelector[] {
   return result;
 }
 
-export function parseStylesheet(css: string): CssRule[] {
+export function parseStylesheet(css: string, options?: { readonly includeStandardProps?: boolean }): CssRule[] {
+  const includeStandardProps = options?.includeStandardProps ?? false;
   const rules: CssRule[] = [];
   let order = 0;
 
@@ -334,7 +337,7 @@ export function parseStylesheet(css: string): CssRule[] {
       } else {
         const selectors = parseSelectorList(chunk.slice(index, stop));
         if (selectors.length > 0) {
-          rules.push({ order, media, selectors, props: parseCustomProps(body) });
+          rules.push({ order, media, selectors, props: parseDeclarations(body, includeStandardProps) });
           order += 1;
         }
       }
@@ -481,6 +484,17 @@ function resolveExprPx(expr: string, props: ReadonlyMap<string, string>, seen: R
     return fn[1]!.toLowerCase() === "min" ? Math.min(...nums) : Math.max(...nums);
   }
   return null;
+}
+
+export function resolveCssVar(raw: string, props: ReadonlyMap<string, string>, seen: ReadonlySet<string> = new Set()): string | null {
+  const trimmed = raw.trim();
+  const ref = EXACT_VAR_REF.exec(trimmed);
+  const name = ref?.[1];
+  if (name === undefined) return trimmed;
+  if (seen.has(name)) return null;
+  const next = props.get(name);
+  if (next === undefined) return null;
+  return resolveCssVar(next, props, new Set([...seen, name]));
 }
 
 export function resolveCssPx(name: string, props: ReadonlyMap<string, string>, seen = new Set<string>()): number | null {
