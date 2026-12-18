@@ -539,7 +539,12 @@ test("재조회가 실패해도 이미 받은 수집 호가는 유지되고 20�
   expect(requests).toBe(1);
 
   await page.clock.fastForward(25_000);
+  const failedResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === `/api/symbols/${CODE}/book-replay` && url.searchParams.get("date") === "20261123" && response.status() === 500;
+  });
   await page.mouse.move(bar0905.x, bar0905.y);
+  await (await failedResponse).finished();
   await frames(page);
   await pollSaved(() => requests).toBe(2);
   await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("아직 수집되지 않은 구간입니다");
