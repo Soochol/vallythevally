@@ -384,7 +384,7 @@ async fn trading_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
     Ok(days)
 }
 
-fn live_period_of(period: MarketOverviewPeriod) -> MarketOverviewPeriod {
+pub(crate) fn live_period_of(period: MarketOverviewPeriod) -> MarketOverviewPeriod {
     if period.reads_ledger() { MarketOverviewPeriod::LONGEST_LIVE } else { period }
 }
 
