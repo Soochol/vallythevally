@@ -316,9 +316,11 @@ export function ScreenerPanel({
             <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} onRun={runNow} />
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} panelItems={panelItems} summary={summary} tools={tools} />
+          ) : desktop && id !== null ? (
+            <h2 className="sr-only">스크리너</h2>
           ) : (
             <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:h-[52px]">
-              <h2 className={desktop && id !== null ? "sr-only" : "text-b font-[600]"}>스크리너</h2>
+              <h2 className="text-b font-[600]">스크리너</h2>
             </header>
           )}
         </div>

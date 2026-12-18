@@ -182,7 +182,7 @@
   align-items: center;
   gap: var(--s1);
   height: var(--ctl-m);
-  padding: 0 var(--s2) 0 var(--s1);
+  padding: 0 var(--s2) 0 calc(var(--win-pad-x) - min(var(--s2), var(--win-pad-x)));
   border-bottom: 1px solid var(--line-subtle);
   color: var(--text-3);
   font-size: var(--fs-s);
@@ -238,7 +238,7 @@
   flex: 1;
   flex-direction: column;
   gap: var(--s1);
-  padding: var(--s4) var(--s3);
+  padding: var(--s4) var(--win-pad-x);
   color: var(--text-3);
   font-size: var(--fs-s);
 }

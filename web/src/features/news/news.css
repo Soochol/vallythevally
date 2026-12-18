@@ -364,7 +364,7 @@
 
 @container win (width < 300px) {
   .news-toolbar {
-    padding-inline: var(--s2) var(--s1);
+    padding-inline: var(--win-pad-x) var(--s1);
   }
 
   .news-search {

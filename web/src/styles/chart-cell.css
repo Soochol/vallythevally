@@ -260,7 +260,7 @@
 @container (max-width: 320px) {
   .window-head {
     gap: var(--s0);
-    padding: 0 var(--s1);
+    padding: 0 var(--s1) 0 var(--win-pad-x);
   }
   .window-head .window-actions {
     gap: var(--s0);
@@ -271,7 +271,7 @@
   }
   .dock-tabs {
     gap: var(--s0);
-    padding: 0 var(--s1);
+    padding: 0 var(--s1) 0 calc(var(--win-pad-x) - min(var(--s2), var(--win-pad-x)));
   }
   .dock-tabs .dock-tabs-lead {
     gap: var(--s0);

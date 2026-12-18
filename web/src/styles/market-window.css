@@ -207,17 +207,20 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
   .mw-lhead.od-xhead[data-trap] .od-xbar-qty { display:none; }
 }
 @container book (width < 300px) {
-  .bk .mw-head { gap:var(--s1); padding-inline:var(--s1); }
+  .bk .mw-head { gap:var(--s1); padding-inline:var(--win-pad-x) var(--s1); }
   .bk .mw-head-price { margin-left:0; }
   .bk .mw-head-margin { display:none; }
   .bk > * { --mw-price-col:calc(72px + 4px); }
   .bk :is(.mw-qty-change, .mw-info-layer, .mw-box-layer, .mw-strip-clock-lead, .mw-strip-clock-sec) { display:none; }
-  .bk :is(.mw-lr, .mw-lhead, .mw-footer) { padding-inline:var(--s0); }
+  .bk :is(.mw-lr, .mw-lhead, .mw-footer) { padding-inline:var(--win-pad-x); }
   .bk .mw-px { padding:0 var(--s0); }
   .bk .mw-qty-value { padding:0; font-size:var(--mw-card-fs); }
   .mw-lhead.od-xhead { padding:0 var(--s1) 0 0; }
-  .mw-lhead.od-xhead .od-xhead-main { gap:var(--s1); padding-left:var(--s1); }
+  .mw-lhead.od-xhead .od-xhead-main { gap:var(--s1); padding-left:var(--win-pad-x); }
   .mw-lhead.od-xhead .od-xbar-qty, .mw-lhead.od-xhead .xh-ended-diff, .mw-lhead.od-xhead[data-trap] .od-xbar-latest span { display:none; }
+}
+@container book (width < 240px) {
+  .bk :is(.mw-lr, .mw-lhead) { padding-inline:var(--s0); }
 }
 @container win (height < 360px) {
   .bk > .mw-status-slot:empty { height:0; }
