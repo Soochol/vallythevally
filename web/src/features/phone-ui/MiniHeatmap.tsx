@@ -124,7 +124,7 @@ function readCanvasPalette(element: HTMLElement): CanvasThemePalette {
     surface: token("--surface") || token("--bg"),
     tileUp: token("--tile-up") || token("--up"),
     tileDown: token("--tile-down") || token("--down"),
-    flat: token("--flat") || token("--text-3"),
+    flat: token("--text-2") || token("--text-3"),
     ink: token("--tile-ink-strong") || token("--text"),
     fontSans: token("--font-sans") || "sans-serif",
   };

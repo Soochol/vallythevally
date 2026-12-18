@@ -2,7 +2,7 @@
 .cs-mod-dot { width:6px; height:6px; flex:none; border-radius:var(--r-round); background:var(--accent); opacity:0; transition:opacity var(--dur-fast) var(--ease); }
 .cs-dock-pill[data-modified=true] .cs-mod-dot { opacity:1; }
 .cs-reset { margin-left:calc(-1 * var(--s2)); }
-.cs-apply-all-btn { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:var(--s1); min-height:var(--ctl-s); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); border-radius:var(--r-s); background:var(--accent-soft); font-size:var(--ctrl-fs-sub); font-weight:600; color:var(--accent); white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.cs-apply-all-btn { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:var(--s1); min-height:var(--ctl-s); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); border-radius:var(--r-s); background:var(--accent-soft); font-size:var(--ctrl-fs-sub); font-weight:600; color:var(--text); white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .cs-apply-all-btn:hover:not(:disabled) { background:var(--accent); color:var(--accent-ink); }
 .cs-foot-actions { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); width:100%; }
 .cs-dock-pills { display:grid; flex:none; grid-template-columns:repeat(3, minmax(0, 1fr)); width:auto; margin:var(--ctrl-pad-x) var(--ctrl-pad) 0; }

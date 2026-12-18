@@ -29,8 +29,7 @@
 - 숫자라는 이유로 색을 칠하지 않는다. 등락 방향이 없는 값은 글자색 3단이다.
 - 배경 흐림(`backdrop-filter`)을 쓰지 않는다. 뜨는 면은 불투명하다.
 - `--size-*`, 원시 px 간격, 700 이상 굵기, 숫자로 적은 `z-index`를 새로 쓰지 않는다. 간격 척도 밖의 Tailwind 숫자 단계(`gap-1.5`, `p-px`)와 간격에 쓰는 사용자 속성에 담은 px도 원시 px 간격이다.
-- `--text-name`, `--text-price`는 남은 별칭이다. 새로 쓰지 않는다.
-- 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`다.
+- 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`, `--text-name`, `--text-price`, `--flat`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`, 보합은 `--text-2`다.
 - 스크롤바 모양을 부품에서 따로 정하지 않는다. `scrollbar-width: none`으로 숨기는 것만 된다. Chrome은 `scrollbar-width`나 `scrollbar-color`가 있으면 공통 규칙(`::-webkit-scrollbar`)을 무시한다.
 - 스타일 갈래(`data-style`)를 만들지 않는다.
 - 고른 상태를 밑줄이나 왼쪽 띠로 나타내지 않는다. 고른 것은 면(`--accent-soft`, `--raised`)과 굵기로 나타낸다. 활성 창도 외곽선을 바꾸지 않는다.

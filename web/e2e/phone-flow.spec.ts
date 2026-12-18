@@ -293,7 +293,7 @@ test.describe("모바일 수급 화면 (390×844)", () => {
       return {
         up: resolveColor("--up"),
         down: resolveColor("--down"),
-        flat: resolveColor("--flat"),
+        flat: resolveColor("--text-2"),
         hynix: fillOf("000660"),
         samsung: fillOf("005930"),
         naver: fillOf("035420"),

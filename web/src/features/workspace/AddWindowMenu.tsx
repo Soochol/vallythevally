@@ -127,7 +127,7 @@ export function AddWindowMenu({ targetGroup }: { targetGroup?: string }) {
     <div ref={root} className="contents">
       <button
         type="button"
-        className={targetGroup ? "dock-add aria-expanded:bg-accent-soft aria-expanded:text-accent" : "ws-add"}
+        className={targetGroup ? "dock-add aria-expanded:bg-accent-soft aria-expanded:text-text" : "ws-add"}
         aria-label={targetGroup ? "이 묶음에 창 더하기" : "창 더하기"}
         aria-haspopup="menu"
         aria-expanded={open}

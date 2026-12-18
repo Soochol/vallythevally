@@ -52,7 +52,7 @@ export function WizardShell({
       <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-8">
         <header className="flex w-full max-w-140 items-center justify-between">
           <span className="flex items-center gap-2 text-l">
-            <span className="text-accent"><BrandIcon size={24} /></span>
+            <span className="text-text"><BrandIcon size={24} /></span>
             <BrandWordmark />
           </span>
           {onLater && (

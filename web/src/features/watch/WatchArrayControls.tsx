@@ -31,7 +31,7 @@ export function WatchArrayControls({ window, knownIds, grid, metrics, board }: W
       <button
         ref={trigger}
         type="button"
-        className={`${HEAD_BUTTON} ${open ? "bg-accent-soft text-accent" : ""}`}
+        className={`${HEAD_BUTTON} ${open ? "bg-accent-soft text-text" : ""}`}
         data-testid="watch-array-btn"
         title="배열"
         aria-label={`배열 ${grid.cols}열 ${grid.rows}행`}

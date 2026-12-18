@@ -12,7 +12,7 @@ import { removeChosen } from "./useScreenEditing";
 import { draftOf, type ScreenDraft } from "../screen-dialog/screenForm";
 
 export function EditConditionsButton({ count, expanded, onClick, ref }: { count: number; expanded?: boolean; onClick(): void; ref?: Ref<HTMLButtonElement> }) {
-  return <button ref={ref} type="button" aria-haspopup="dialog" aria-expanded={expanded} aria-label={`조건 ${count}개 편집`} title="조건 고치기" className="btn btn-sm flex flex-none items-center gap-1 aria-expanded:text-accent phone:h-11 phone:min-w-11" onClick={onClick}><PenIcon size={12} />조건 {count}개</button>;
+  return <button ref={ref} type="button" aria-haspopup="dialog" aria-expanded={expanded} aria-label={`조건 ${count}개 편집`} title="조건 고치기" className="btn btn-sm flex flex-none items-center gap-1 aria-expanded:text-text phone:h-11 phone:min-w-11" onClick={onClick}><PenIcon size={12} />조건 {count}개</button>;
 }
 
 const BLOCKED_HINT = "자료가 준비되면 저절로 찾습니다";

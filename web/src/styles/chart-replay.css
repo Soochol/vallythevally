@@ -3,7 +3,7 @@
 .chart-replay-btn { display:inline-flex; flex:none; align-items:center; justify-content:center; width:var(--ctl-s); height:var(--ctl-s); padding:0; border-radius:var(--r-s); color:var(--text-2); cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .chart-replay-btn:hover:not(:disabled) { background:var(--hover); color:var(--text); }
 .chart-replay-btn:disabled, .chart-replay-btn:disabled * { color:var(--text-off); cursor:not-allowed; }
-.chart-replay-btn[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); }
+.chart-replay-btn[aria-pressed="true"] { background:var(--accent-soft); color:var(--text); }
 .chart-replay-play { background:var(--accent); color:var(--accent-ink); }
 .chart-replay-play:hover:not(:disabled) { background:var(--accent); color:var(--accent-ink); filter:brightness(1.08); }
 .chart-replay-play:disabled, .chart-replay-play:disabled * { background:var(--raised); color:var(--text-off); }

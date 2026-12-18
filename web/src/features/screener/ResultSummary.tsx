@@ -24,7 +24,7 @@ export function ResultSummary({ result, status, diff, filtered }: ResultSummaryP
       <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap">
         {(diff.enteredCount > 0 || diff.exitedCount > 0) && (
           <span data-diff-counts className="inline-flex flex-none items-center gap-1 text-row-sub font-[600] tabular-nums">
-            {diff.enteredCount > 0 && <span className="text-accent">+{count(diff.enteredCount)}</span>}
+            {diff.enteredCount > 0 && <span className="text-text">+{count(diff.enteredCount)}</span>}
             {diff.exitedCount > 0 && <span className="text-text-3">−{count(diff.exitedCount)}</span>}
           </span>
         )}

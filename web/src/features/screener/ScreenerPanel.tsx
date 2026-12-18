@@ -95,7 +95,7 @@ export function ScreenerUpdatingMark() {
   const status = useStoreStatus(RAIL_POLL_MS).data;
   if (!isUpdating(status) && status?.writer?.state !== "updating") return null;
   return (
-    <span className="text-accent">
+    <span className="text-text">
       <SpinnerIcon size={10} />
       <span className="sr-only">업데이트 중</span>
     </span>

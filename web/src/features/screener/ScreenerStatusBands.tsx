@@ -37,7 +37,7 @@ export function StatePanel({ title, children, action, tone, icon, busy }: { titl
   const defaultIcon = tone === "danger" || tone === "warning" ? <WarningIcon size={24} /> : tone === "info" ? <SpinnerIcon size={20} /> : <EmptyBoxIcon />;
   return (
     <div role={role} data-tone={tone} className="ui-state min-h-0 flex-1 justify-start pt-8">
-      <span className={`ui-state-icon ${tone === "info" ? "text-accent" : tone === "warning" ? "text-warning" : ""}`}>{icon ?? defaultIcon}</span>
+      <span className={`ui-state-icon ${tone === "info" ? "text-text" : tone === "warning" ? "text-warning" : ""}`}>{icon ?? defaultIcon}</span>
       <p className="ui-state-title">{title}</p>
       {children && <div className="ui-state-body">{children}</div>}
       {action}
@@ -135,7 +135,7 @@ export function writerNotice(status: ScreenerStatus, writer: ScreenerWriter): Wr
 }
 
 const NOTICE_TONE: Record<WriterNotice["tone"], { text: string; dot: "amber" | "red" | null }> = {
-  accent: { text: "text-accent", dot: null },
+  accent: { text: "text-text", dot: null },
   warning: { text: "text-warning", dot: "amber" },
   danger: { text: "text-danger", dot: "red" },
 };
@@ -182,7 +182,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
     return (
       <section aria-label="업데이트" role="status" className={frame}>
         <div className="flex items-center gap-2">
-          <span className="text-accent">
+          <span className="text-text">
             <SpinnerIcon />
           </span>
           <span className="min-w-0 truncate text-s font-[600]">

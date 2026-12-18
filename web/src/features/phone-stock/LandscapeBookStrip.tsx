@@ -12,7 +12,7 @@ import { useShownVenue } from "../market-window/useShownVenue";
 import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 
-const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
+const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const LONG_PRESS_MS = 450;
 const MOVE_CANCEL_PX = 10;
 

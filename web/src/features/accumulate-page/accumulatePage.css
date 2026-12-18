@@ -352,7 +352,7 @@ button.acc-badge:hover:not(:disabled) {
 .acc-chip[aria-pressed="true"] {
   background: var(--accent-soft);
   border-color: transparent;
-  color: var(--accent);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -456,7 +456,7 @@ button.acc-badge:hover:not(:disabled) {
 }
 
 .acc-tl-kind[data-outcome="pending"] {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .acc-tl-kind[data-outcome="skipped"] {

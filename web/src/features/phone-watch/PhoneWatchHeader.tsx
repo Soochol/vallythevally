@@ -58,7 +58,7 @@ export function PhoneWatchHeader({
         aria-haspopup="dialog"
         onClick={() => openSearch("watch", { listId: list.id, groupId: putGroupForPhoneList(list) })}
       >
-        <span className="text-accent">
+        <span className="text-text">
           <PlusIcon size={14} />
         </span>
         <span>종목</span>

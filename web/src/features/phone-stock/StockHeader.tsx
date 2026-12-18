@@ -24,7 +24,7 @@ import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import { VenueFallbackBadge, VenuePicker } from "../venue/VenuePicker";
 import { ChartJumpChip } from "../workspace/ChartJumpChip";
 
-const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
+const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const DIR_GLYPH = { up: "▲", down: "▼", flat: "" } as const;
 
 const NEUTRAL_CONSENSUS: readonly ConsensusAxisPoint[] = [

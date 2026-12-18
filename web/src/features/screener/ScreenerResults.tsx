@@ -147,9 +147,9 @@ export function Results({
     if (reason === "refetch_started") {
       return (
         <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-accent-soft px-3 py-2">
-          <span className="mt-0.5 flex-none text-accent"><SpinnerIcon size={12} /></span>
+          <span className="mt-0.5 flex-none text-text"><SpinnerIcon size={12} /></span>
           <span className="min-w-0 flex-1 text-s">
-            <span className="block font-[600] text-accent">수정 이력 업데이트를 자동으로 시작했습니다</span>
+            <span className="block font-[600] text-text">수정 이력 업데이트를 자동으로 시작했습니다</span>
             <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
           </span>
         </div>
@@ -158,9 +158,9 @@ export function Results({
     if (reason === "refetch_in_progress") {
       return (
         <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-accent-soft px-3 py-2">
-          <span className="mt-0.5 flex-none text-accent"><SpinnerIcon size={12} /></span>
+          <span className="mt-0.5 flex-none text-text"><SpinnerIcon size={12} /></span>
           <span className="min-w-0 flex-1 text-s">
-            <span className="block font-[600] text-accent">수정 이력 업데이트가 진행 중입니다</span>
+            <span className="block font-[600] text-text">수정 이력 업데이트가 진행 중입니다</span>
             <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
           </span>
           <RetryButton disabled onClick={onRun} />
@@ -385,7 +385,7 @@ function ResultList({
             <span className="text-text-3">일봉 {result.asOf.slice(5).replace("-", "/")} 현재 봉</span>
           )}
           {minuteBasis.periods.map((item) => (
-            <span key={item.period} className="rounded-s bg-accent-soft px-2 py-0.5 font-[500] text-accent">
+            <span key={item.period} className="rounded-s bg-accent-soft px-2 py-0.5 font-[500] text-text">
               {minutePeriodBadge(item, minuteBasis.session, result.asOf)}
             </span>
           ))}

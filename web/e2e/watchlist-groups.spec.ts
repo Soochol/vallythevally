@@ -462,7 +462,7 @@ test("관심종목 머리는 데스크톱과 휴대폰 폭에서 넘치지 않�
   expect(await sheet.locator(".phone-watch-head").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-test("메모 글자는 --text-2로 보이고 종목 이름(--text-name)과 현재가(--text-price)는 본문색 하나다", async ({ scenario, page }) => {
+test("메모 글자는 --text-2로 보이고 종목 이름과 현재가는 본문색(--text) 하나다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "A", name: "첫째", symbols: ["005935", "086520"] },
     { id: "B", name: "둘째", symbols: ["005930"] },
@@ -473,20 +473,15 @@ test("메모 글자는 --text-2로 보이고 종목 이름(--text-name)과 현�
     const probe = (token: string) => { const el = document.createElement("i"); el.style.color = `var(${token})`; document.body.append(el); const c = getComputedStyle(el).color; el.remove(); return c; };
     return {
       text2: probe("--text-2"),
-      name: probe("--text-name"),
-      price: probe("--text-price"),
       text: probe("--text"),
-      rawName: root.getPropertyValue("--text-name").trim(),
-      rawPrice: root.getPropertyValue("--text-price").trim(),
+      rawText: root.getPropertyValue("--text").trim(),
     };
   });
-  expect(colors.rawName.toLowerCase()).toBe("#eceef1");
-  expect(colors.rawPrice.toLowerCase()).toBe("#eceef1");
+  expect(colors.rawText.toLowerCase()).toBe("#eceef1");
   await expect(memo(page, "첫째").getByText("첫째")).toHaveCSS("color", colors.text2);
   const name = row(page, "086520").locator("b");
-  await expect(name).toHaveCSS("color", colors.name);
+  await expect(name).toHaveCSS("color", colors.text);
   const price = row(page, "086520").locator('[data-cell="price"] > span');
-  await expect(price).toHaveCSS("color", colors.price);
-  expect(colors.name).not.toBe(colors.text2);
-  expect([colors.name, colors.price]).toEqual([colors.text, colors.text]);
+  await expect(price).toHaveCSS("color", colors.text);
+  expect(colors.text).not.toBe(colors.text2);
 });

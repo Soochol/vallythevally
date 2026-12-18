@@ -527,6 +527,38 @@ function targetsColumnHead(selector: string, headClasses: ReadonlySet<string>): 
     || (TABLE_ROW.test(compound) && compounds.slice(0, -1).some((ancestor) => INSIDE_THEAD.test(ancestor)));
 }
 
+const ACCENT_VAR_VALUE = /^var\(\s*--accent\s*(?:,|\))/;
+const ACCENT_TEXT_UTILITY = /(?<![\w-])text-(?:accent(?![\w-])|\[\s*var\(\s*--accent\s*(?:,[^)]*)?\)\s*\]|\(\s*--accent\s*\))/g;
+const SCRIPT_COLOR_VALUE = /(?<![\w-])color\s*[:=]\s*(?:\{\s*)?(["'`])([^"'`]*)\1/g;
+
+export function findAccentTextViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (isStyleSheet(file.path)) {
+      const css = file.text.replace(BLOCK_COMMENT, "");
+      for (const { property, value } of declarationsOf(css, true)) {
+        if (property === "color" && ACCENT_VAR_VALUE.test(withoutImportant(value))) {
+          violations.push({ path: file.path, rule: "강조색 글자 사용 금지", detail: `color: ${value.trim()}` });
+        }
+      }
+      continue;
+    }
+    const scanned = scanScript(file.text);
+    for (const literal of scanned.literals) {
+      for (const match of literal.matchAll(ACCENT_TEXT_UTILITY)) {
+        violations.push({ path: file.path, rule: "강조색 글자 사용 금지", detail: match[0] });
+      }
+    }
+    for (const match of scanned.code.matchAll(SCRIPT_COLOR_VALUE)) {
+      const value = match[2]!.trim();
+      if (ACCENT_VAR_VALUE.test(withoutImportant(value))) {
+        violations.push({ path: file.path, rule: "강조색 글자 사용 금지", detail: `color: ${value}` });
+      }
+    }
+  }
+  return violations;
+}
+
 export function findColumnHeadViolations(files: readonly SourceFile[]): RuleViolation[] {
   const violations: RuleViolation[] = [];
   const headClasses = sharedHeadClasses(files);

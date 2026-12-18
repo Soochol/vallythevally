@@ -17,7 +17,7 @@ export function LandingBar({ signedOut, restoring = false, loginOpen, loginRef, 
   return (
     <header className="landing-bar">
       <span className="flex items-center gap-2 text-xl">
-        <span className="text-accent"><BrandIcon size={24} /></span>
+        <span className="text-text"><BrandIcon size={24} /></span>
         <BrandWordmark />
       </span>
       {signedOut ? (

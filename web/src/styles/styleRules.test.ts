@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
 
 import DESIGN_SYSTEM from "../../design-system.md?raw";
 
@@ -91,7 +91,7 @@ describe("정의되지 않은 토큰 규칙", () => {
   });
 
   it("삭제한 별칭은 tokens.css에 없어 다시 쓰면 실패한다", () => {
-    const removed = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctl-xs", "--glass", "--glass-solid", "--glass-blur"];
+    const removed = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctl-xs", "--glass", "--glass-solid", "--glass-blur", "--text-name", "--text-price", "--flat"];
     const text = `.a { ${removed.map((name) => `width: var(${name});`).join(" ")} }`;
     expect(findUndefinedTokens([{ path: "/src/features/a/a.css", text }], TOKENS_PATH, rawSources[TOKENS_PATH]!).map((violation) => violation.detail)).toEqual(removed);
   });
@@ -657,5 +657,35 @@ describe("열 머리 공용 모양 규칙", () => {
 
   it("지금 저장소의 features 시트는 규칙을 지킨다", () => {
     expect(findColumnHeadViolations(sources)).toEqual([]);
+  });
+});
+
+describe("강조색 글자 사용 금지 규칙", () => {
+  it("CSS와 TSX에서 --accent를 글자색으로 쓰면 잡는다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/a.css", text: ".a { color: var(--accent); } .b { color: var(--accent) !important; }" },
+      { path: "/src/A.tsx", text: `const a = <span className="text-accent hover:text-accent text-[var(--accent)] text-(--accent)" style={{ color: "var(--accent)" }} />;` },
+    ];
+    expect(findAccentTextViolations(files).map((violation) => violation.detail)).toEqual([
+      "color: var(--accent)",
+      "color: var(--accent) !important",
+      "text-accent",
+      "text-accent",
+      "text-[var(--accent)]",
+      "text-(--accent)",
+      "color: var(--accent)",
+    ]);
+  });
+
+  it("테두리·배경·accent-color·--accent-ink와 주석은 통과한다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/a.css", text: "/* color: var(--accent); */ .a { border-color: var(--accent); background-color: var(--accent); accent-color: var(--accent); outline-color: var(--accent); caret-color: var(--accent); text-decoration-color: var(--accent); color: var(--accent-ink); color: var(--text); }" },
+      { path: "/src/A.tsx", text: `// text-accent\nconst a = <span className="bg-accent border-accent ring-accent text-accent-ink text-text text-[var(--accent-ink)] text-(--accent-soft)" style={{ borderColor: "var(--accent)", color: "var(--accent-ink)" }} />;` },
+    ];
+    expect(findAccentTextViolations(files)).toEqual([]);
+  });
+
+  it("지금 저장소에서 --accent 글자색 사용이 0건이다", () => {
+    expect(findAccentTextViolations(sources)).toEqual([]);
   });
 });

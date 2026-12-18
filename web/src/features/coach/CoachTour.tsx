@@ -233,7 +233,7 @@ export function CoachTour() {
         onKeyDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
-          <span data-coach-progress="" className="text-xs font-semibold tabular-nums text-accent">
+          <span data-coach-progress="" className="text-xs font-semibold tabular-nums text-text">
             {activeIndex + 1} / {COACH_STEPS.length}
           </span>
           <button

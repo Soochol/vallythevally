@@ -61,7 +61,7 @@ export function LoginPopover({ anchor, failure, leaving, error, desktopApp = isD
           );
         })}
       </div>
-      {leavingText && <p role="status" className="text-m text-accent">{leavingText}</p>}
+      {leavingText && <p role="status" className="text-m text-text">{leavingText}</p>}
       <p className="text-s text-text-2">
         로그인하면{" "}
         <a href={LEGAL_PATHS.terms} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-text">이용약관</a>

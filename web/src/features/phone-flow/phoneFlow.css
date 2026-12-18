@@ -149,7 +149,7 @@
 }
 
 .phone-flow-dot[data-tone="flat"] {
-  fill: var(--flat);
+  fill: var(--text-2);
 }
 
 .phone-flow-dot-label {
@@ -184,7 +184,7 @@
 }
 
 .phone-flow-tone-flat {
-  color: var(--flat);
+  color: var(--text-2);
 }
 
 .phone-flow-stream-wrap {

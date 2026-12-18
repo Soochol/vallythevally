@@ -21,7 +21,7 @@
 }
 .indicator-grip { opacity: 0; transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .indicator-grip[hidden] { display: none; }
-[data-indicator-row]:hover .indicator-grip { opacity: 1; color: var(--accent); }
+[data-indicator-row]:hover .indicator-grip { opacity: 1; color: var(--text); }
 [data-indicator-row]:hover:has(> .indicator-grip:not([hidden])) > .indicator-swatch { visibility: hidden; }
 [data-indicator-row] [data-indicator-tools] > button[data-fade] { opacity: 0; }
 [data-indicator-row]:is(:hover, :has(:focus-visible)) [data-indicator-tools] > button[data-fade] { opacity: 1; }
@@ -38,7 +38,7 @@
 .indicator-axis-pill[data-axis-slot="right"] {
   border-color: color-mix(in srgb, var(--accent) 48%, transparent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  color: var(--text);
 }
 .indicator-axis-pill[data-axis-slot="left"] {
   border-color: color-mix(in srgb, var(--ind-2) 55%, transparent);
@@ -97,7 +97,7 @@
   padding: var(--s0) var(--s2);
   border-radius: var(--r-pill);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text);
   font-size: var(--fs-xs);
   font-weight: 600;
 }
@@ -360,7 +360,7 @@
 }
 [data-jump-cal-trigger][aria-expanded="true"] {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text);
 }
 .chart-jump-cal {
   width: 240px;

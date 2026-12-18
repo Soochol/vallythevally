@@ -184,7 +184,7 @@
 }
 
 .phone-spark[data-direction="flat"] {
-  color: var(--flat);
+  color: var(--text-2);
 }
 
 .phone-spark-fill {
@@ -242,7 +242,7 @@
 }
 
 .phone-dirbar-fill[data-direction="flat"] {
-  background: var(--flat);
+  background: var(--text-2);
 }
 
 .phone-consensus {
@@ -268,7 +268,7 @@
 }
 
 .phone-consensus-dot[data-direction="flat"] {
-  background: var(--flat);
+  background: var(--text-2);
 }
 
 .phone-minimap {
@@ -617,7 +617,7 @@ button.phone-matrix-cell {
   .phone-me-chart-pnl,
   .phone-me-chart-ret
 ):is([data-tone="flat"], [data-direction="flat"]) {
-  color: var(--flat);
+  color: var(--text-2);
 }
 
 .phone-me-rate-pill:is([data-direction="up"], [data-tone="up"]) {

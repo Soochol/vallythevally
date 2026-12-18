@@ -29,7 +29,7 @@ import { BeforeConnectCard } from "../status/BeforeConnectCard";
 import { VenueFallbackBadge } from "../venue/VenuePicker";
 import { ColHead } from "../ui/ColHead";
 
-const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
+const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_PX = 10;
 

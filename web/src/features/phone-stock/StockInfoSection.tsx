@@ -10,7 +10,7 @@ import { EmptyState, PhoneTable, type PhoneTableColumn, Skeleton } from "../phon
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
 
-const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
+const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const DIR_GLYPH = { up: "▲", down: "▼", flat: "" } as const;
 
 function formatCapWon(won: number | null): string {

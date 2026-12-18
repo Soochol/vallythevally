@@ -22,7 +22,7 @@
   --ring-line: inset 0 0 0 var(--size-1) var(--line); --ring-strong: inset 0 0 0 var(--size-1) var(--line-strong); --ring-focus: inset 0 0 0 var(--size-2) var(--accent);
     --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --ease: cubic-bezier(0.2, 0, 0, 1);
   --bg: #0E1013; --chart-bg: #111316; --surface: #111316; --strip-cover: var(--surface); --raised: #23282F; --overlay: #2A2F36; --line: rgba(255, 255, 255, 0.1); --line-subtle: rgba(255, 255, 255, 0.04); --line-strong: rgba(255, 255, 255, 0.18); --pane-line: rgba(255, 255, 255, 0.16); --grid: rgba(255, 255, 255, 0.03); --grid-h: rgba(255, 255, 255, 0.04);
-  --text: #ECEEF1; --text-name: var(--text); --text-price: var(--text); --text-2: #B0B6BF; --text-3: #929AA5; --text-off: color-mix(in srgb, var(--text-3) 55%, var(--surface));
+  --text: #ECEEF1; --text-2: #B0B6BF; --text-3: #929AA5; --text-off: color-mix(in srgb, var(--text-3) 55%, var(--surface));
   --accent: #ECEEF1; --accent-ink: #08090B; --accent-soft: rgba(236, 238, 241, 0.10); --sel-edge: var(--accent); --hover: rgba(255, 255, 255, 0.045);
   --memo-gray: #31363E; --memo-yellow: #40350F; --memo-orange: #4A2A12; --memo-green: #173B22; --memo-teal: #0F3B3F; --memo-purple: #352B5C; --memo-pink: #4A1F3C;
   --success: #76DB9E; --warning: #EBC470; --danger: #FFA347; --on-data: #0B0B0B;
@@ -30,7 +30,7 @@
   --danger-soft: rgba(255, 163, 71, 0.14); --warning-soft: rgba(235, 196, 112, 0.14); --success-soft: rgba(118, 219, 158, 0.14); --up-soft: rgba(255, 114, 114, 0.13); --down-soft: rgba(111, 171, 255, 0.13);
   --hl-strong: 16%;
   --candle-up: var(--up); --candle-down: var(--down); --candle-up-vol: var(--up-vol); --candle-down-vol: var(--down-vol);
-  --up: #FF7272; --down: #6FABFF; --tile-up: #CC3B48; --tile-down: #2F6CE0; --tile-ink-strong: #FFFFFF; --up-vol: rgba(255, 114, 114, 0.32); --down-vol: rgba(111, 171, 255, 0.32); --flat: #A8A59E;
+  --up: #FF7272; --down: #6FABFF; --tile-up: #CC3B48; --tile-down: #2F6CE0; --tile-ink-strong: #FFFFFF; --up-vol: rgba(255, 114, 114, 0.32); --down-vol: rgba(111, 171, 255, 0.32);
   --series-1: #49D0F2; --series-2: #C549F2; --series-3: #F2B6CA; --series-4: #A69632; --series-5: #32A696;
   --series-6: #D9417E; --series-7: #7C87A6; --series-8: #32A632; --series-9: #A66F4B; --series-10: #BED3FD;
   --inv-foreign: #D42320; --inv-institution: #43B581; --inv-individual: #4970C6; --inv-program: var(--text-3);
@@ -116,7 +116,7 @@
   --danger-soft: rgba(158, 62, 0, 0.12); --warning-soft: rgba(122, 79, 0, 0.12); --success-soft: rgba(18, 99, 61, 0.12); --up-soft: rgba(248, 75, 84, 0.10); --down-soft: rgba(54, 137, 247, 0.10);
   --hl-strong: 12%;
   --candle-up: var(--up); --candle-down: var(--down); --candle-up-vol: var(--up-vol); --candle-down-vol: var(--down-vol);
-  --up: #F84B54; --down: #3689F7; --tile-up: #EC8491; --tile-down: #82B0F8; --tile-ink-strong: #0B0B0A; --up-vol: rgba(248, 75, 84, 0.30); --down-vol: rgba(54, 137, 247, 0.30); --flat: #5B5851;
+  --up: #F84B54; --down: #3689F7; --tile-up: #EC8491; --tile-down: #82B0F8; --tile-ink-strong: #0B0B0A; --up-vol: rgba(248, 75, 84, 0.30); --down-vol: rgba(54, 137, 247, 0.30);
   --series-1: #0C6E80; --series-2: #6B3FA0; --series-3: #5C6B14; --series-4: #9E2A6E; --series-5: #0E0038;
   --series-6: #46000E; --series-7: #706262; --series-8: #0E2A00; --series-9: #003846; --series-10: #382A00;
   --inv-foreign: #B71A18; --inv-institution: #429D72; --inv-individual: #1745C2; --inv-program: var(--text-3);
