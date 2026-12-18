@@ -6,6 +6,7 @@ import { CHART_SETTINGS, CODE, OTHER, registeredSymbols, seedVaultKeys, showDire
 import type { ApiAnswer, ApiRequest, SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
 import { canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, SEARCH_BUTTON_TITLE, type Scenario } from "./harness";
+import { withDrawingRail } from "./drawing-probe";
 
 test.use({ clockStart: "20261109100500" });
 
@@ -594,6 +595,7 @@ test("같은 그룹 차트 봉 클릭은 뉴스 날짜를 옮기고 드래그와
     return undefined;
   };
   setupDockLayout(scenario, true, 0.7);
+  withDrawingRail(scenario);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now);
   const chart = cell(page).locator("[data-bar-count]");
