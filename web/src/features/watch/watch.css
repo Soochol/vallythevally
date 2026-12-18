@@ -65,7 +65,7 @@
   min-height: var(--s5);
 }
 .watch-memo {
-  --watch-memo-h: var(--row-h);
+  --watch-memo-h: var(--row-pair-h);
   display: flex;
   align-items: center;
   height: var(--watch-memo-h);
@@ -74,9 +74,6 @@
   font-size: var(--fs-s);
   font-weight: 500;
   cursor: grab;
-}
-.watch-memo[data-memo-row="blank"] {
-  --watch-memo-h: calc(var(--s4) + var(--s0));
 }
 .watch-memo:is(:hover, :focus-within, [data-editing]) {
   background: var(--hover);

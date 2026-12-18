@@ -1,11 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { rowKey, type WatchSection } from "../../lib/watchlist";
-import { findWatchRowTop, memoHeadsOf, planWatchVirtual, WATCH_BLANK_HEIGHT, WATCH_DEFAULT_ROW_HEIGHT } from "./watchVirtual";
+import { findWatchRowTop, memoHeadsOf, planWatchVirtual, WATCH_DEFAULT_ROW_HEIGHT } from "./watchVirtual";
+
+const BLANK_HEIGHT = 18;
 
 const METRICS = {
   rowHeight: WATCH_DEFAULT_ROW_HEIGHT,
   memoHeight: WATCH_DEFAULT_ROW_HEIGHT,
-  blankHeight: WATCH_BLANK_HEIGHT,
+  blankHeight: BLANK_HEIGHT,
 };
 
 describe("watchVirtual", () => {
@@ -62,7 +64,7 @@ describe("watchVirtual", () => {
     const heads = memoHeadsOf(sections, null);
     expect(heads).toEqual(["memo", "memo", "blank"]);
     const topOfG3First = findWatchRowTop(sections, heads, rowKey({ code: g3[0]!, groupId: "g3" }), METRICS);
-    expect(topOfG3First).toBe(102 * WATCH_DEFAULT_ROW_HEIGHT + WATCH_BLANK_HEIGHT);
+    expect(topOfG3First).toBe(102 * WATCH_DEFAULT_ROW_HEIGHT + BLANK_HEIGHT);
 
     const plan = planWatchVirtual(sections, heads, { ...METRICS, top: topOfG3First!, height: 320 }, 4);
     expect(plan.slices[1]!.start).toBe(46);

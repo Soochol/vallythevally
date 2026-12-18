@@ -4,7 +4,7 @@ import { listRowHeightPx, PAIR_ROW_EXTRA_PX } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { useInView } from "../market-page/useInView";
 import { useWatchWindowLease } from "./watchLease";
-import { findWatchRowTop, type MemoHead, memoHeadsOf, planWatchVirtual, sameSymbols, WATCH_BLANK_HEIGHT, WATCH_FIRST_PAINT_HEIGHT, type WatchSectionSlice, type WatchViewport } from "./watchVirtual";
+import { findWatchRowTop, type MemoHead, memoHeadsOf, planWatchVirtual, sameSymbols, WATCH_FIRST_PAINT_HEIGHT, type WatchSectionSlice, type WatchViewport } from "./watchVirtual";
 
 const CELL_IN_VIEW = { rootMargin: "0px", initial: true } as const;
 
@@ -44,21 +44,20 @@ export function WatchCell({ index, framed, cols, listName, sections, editing, on
     top: 0,
     height: WATCH_FIRST_PAINT_HEIGHT,
     rowHeight: listRowHeight + PAIR_ROW_EXTRA_PX,
-    memoHeight: listRowHeight,
-    blankHeight: WATCH_BLANK_HEIGHT,
+    memoHeight: listRowHeight + PAIR_ROW_EXTRA_PX,
+    blankHeight: listRowHeight + PAIR_ROW_EXTRA_PX,
   }));
 
   const measureViewport = useCallback(() => {
     const element = scroller.current;
     if (!element) return;
-    const memoHeight = parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || listRowHeight;
-    const rowHeight = memoHeight + PAIR_ROW_EXTRA_PX;
+    const rowHeight = (parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || listRowHeight) + PAIR_ROW_EXTRA_PX;
     const top = Math.floor(Math.max(0, element.scrollTop) / rowHeight) * rowHeight;
     const height = element.clientHeight > 0 ? element.clientHeight : WATCH_FIRST_PAINT_HEIGHT;
     setViewport((prev) =>
-      prev.top === top && prev.height === height && prev.rowHeight === rowHeight && prev.memoHeight === memoHeight
+      prev.top === top && prev.height === height && prev.rowHeight === rowHeight
         ? prev
-        : { top, height, rowHeight, memoHeight, blankHeight: WATCH_BLANK_HEIGHT },
+        : { top, height, rowHeight, memoHeight: rowHeight, blankHeight: rowHeight },
     );
   }, [listRowHeight, scroller]);
 

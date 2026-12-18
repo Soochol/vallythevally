@@ -19,7 +19,7 @@ const TRADE_AMOUNT: Ranking = {
 const watchPanel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const watchGroup = (page: Page, groupId: string) => watchPanel(page).locator(`[data-watch-group="${groupId}"]`);
 const watchMemoRow = (page: Page, name: string) => watchPanel(page).getByRole("button", { name: `메모 ${name}`, exact: true }).locator("xpath=..");
-const LOWER_HALF = { targetPosition: { x: 40, y: 18 } };
+const LOWER_HALF = { targetPosition: { x: 40, y: 36 } };
 const watchMembership = (page: Page, groupName: string, code: string) =>
   watchPanel(page).getByRole("list", { name: groupName, exact: true }).locator(`li[data-code="${code}"]`);
 const rankingRow = (page: Page, code: string) => page.locator(`[data-testid=ranking-row][data-code="${code}"]`);
