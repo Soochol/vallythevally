@@ -907,7 +907,7 @@ test("아래로 스크롤해 hold 중일 때 실시간 체결이 와도 첫 보�
 
   const firstVisibleRow = () =>
     tape.evaluate((element) => {
-      const head = element.querySelector<HTMLElement>(".tr-head")!.getBoundingClientRect();
+      const head = element.ownerDocument.querySelector<HTMLElement>("[data-testid=trades-window] .tr-head")!.getBoundingClientRect();
       const visible = [...element.querySelectorAll<HTMLElement>("[data-testid=trade-row]")].find((row) => row.getBoundingClientRect().bottom > head.bottom + 1);
       return visible ? { time: visible.querySelector(".tr-time")?.textContent ?? "", price: visible.dataset.price ?? "" } : null;
     });
@@ -918,6 +918,9 @@ test("아래로 스크롤해 hold 중일 때 실시간 체결이 와도 첫 보�
   const pill = page.getByTestId("trade-new-pill");
   await expect(pill).toHaveText("새 체결 2건 ▲");
   expect(await firstVisibleRow()).toEqual(anchored);
+  const pillTop = (await pill.boundingBox())!.y;
+  const headBottom = await page.getByTestId("trades-window").locator(".tr-head").evaluate((head) => head.getBoundingClientRect().bottom);
+  expect(pillTop).toBeGreaterThanOrEqual(headBottom);
 
   await pill.click();
   await expect(pill).toHaveCount(0);
@@ -933,6 +936,41 @@ const clockOf = (sec: number): string => {
   const ss = String(sec % 60).padStart(2, "0");
   return `${hh}:${mm}:${ss}`;
 };
+
+test("열 머리는 스크롤 상자 밖에 있어 스크롤바가 그 아래에서 시작하고, 스크롤바가 있든 없든 열 끝이 행과 맞는다", async ({ page, scenario }) => {
+  const many: TradePrint[] = Array.from({ length: 30 }, (_, index) => print(clockOf(36_000 - index), 70_000 + index * 10, 10 + index, "krx"));
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: many, skippedRows: 0 } });
+  await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+
+  const frame = canvasWindow(page, "trades");
+  const measure = () => page.getByTestId("trades-window").evaluate((win) => {
+    const tape = win.querySelector<HTMLElement>("[data-testid=trade-tape]")!;
+    const head = win.querySelector<HTMLElement>(".tr-head")!;
+    const row = tape.querySelector<HTMLElement>("[data-testid=trade-row]")!;
+    const headCells = [...head.querySelectorAll<HTMLElement>("[role=columnheader]")].map((cell) => cell.getBoundingClientRect());
+    const rowCells = [...row.querySelectorAll<HTMLElement>(":scope > span")].slice(0, 3).map((cell) => cell.getBoundingClientRect());
+    return {
+      overflowing: tape.scrollHeight > tape.clientHeight + 1,
+      headInTape: tape.contains(head),
+      tapeTopMinusHeadBottom: Math.round(tape.getBoundingClientRect().top - head.getBoundingClientRect().bottom),
+      leftGap: Math.round(Math.abs(headCells[0]!.left - rowCells[0]!.left)),
+      rightGaps: [1, 2].map((index) => Math.round(Math.abs(headCells[index]!.right - rowCells[index]!.right))),
+    };
+  });
+  const aligned = { headInTape: false, tapeTopMinusHeadBottom: 0, leftGap: 0, rightGaps: [0, 0] };
+
+  await frame.evaluate((element) => {
+    element.style.width = "360px";
+    element.style.height = "320px";
+  });
+  await expect.poll(measure).toEqual({ overflowing: true, ...aligned });
+
+  await frame.evaluate((element) => {
+    element.style.height = "860px";
+  });
+  await expect.poll(measure).toEqual({ overflowing: false, ...aligned });
+});
 
 test("바닥까지 스크롤하면 /trades/older를 이어 불러 시각이 단조 감소하고 중복 없이 장 시작 문구가 뜬다", async ({ page, scenario }) => {
   const initial: TradePrint[] = Array.from({ length: 120 }, (_, index) => print(clockOf(36_000 - index), 71_000 - index, 10, "krx"));

@@ -335,68 +335,70 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                 새 체결 {formatQuantity(pendingCount)}건 ▲
               </button>
             )}
-            <div ref={windowed.scroller} className="tr-tape" data-testid="trade-tape" data-held={isLive && state.holding ? "" : undefined} role="table" aria-label="체결 내역" onScroll={onTapeScroll}>
+            <div className="tr-table" role="table" aria-label="체결 내역">
               <ColHead role="row" className="tr-head">
                 <span role="columnheader">시각</span>
                 <span role="columnheader">체결가</span>
                 <span role="columnheader">체결량</span>
               </ColHead>
-              <div ref={windowed.list} className="tr-rows" style={windowed.spacing} data-busy={isBusy(entries) ? "" : undefined}>
-                {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
-                  entry.kind === "gap" ? (
-                    <div key={entry.key} role="row" className="tr-gap" data-testid="trade-gap">
-                      끊김 {formatSecond(entry.fromSecond)} → 이어짐 {formatSecond(entry.toSecond)}
-                    </div>
-                  ) : (
-                    <TradeRow key={entry.key} row={entry} previousClose={shownPreviousClose} thresholdWon={highlightThreshold} />
-                  ),
+              <div ref={windowed.scroller} className="tr-tape" data-testid="trade-tape" data-held={isLive && state.holding ? "" : undefined} onScroll={onTapeScroll}>
+                <div ref={windowed.list} className="tr-rows" style={windowed.spacing} data-busy={isBusy(entries) ? "" : undefined}>
+                  {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
+                    entry.kind === "gap" ? (
+                      <div key={entry.key} role="row" className="tr-gap" data-testid="trade-gap">
+                        끊김 {formatSecond(entry.fromSecond)} → 이어짐 {formatSecond(entry.toSecond)}
+                      </div>
+                    ) : (
+                      <TradeRow key={entry.key} row={entry} previousClose={shownPreviousClose} thresholdWon={highlightThreshold} />
+                    ),
+                  )}
+                </div>
+                {isLive && historyDone && bottom !== null && bottom.kind !== "idle" && bottom.kind !== "more" && (
+                  <div className="tr-older" data-testid="trade-older" data-state={bottom.kind}>
+                    {bottom.kind === "loading" && (
+                      <>
+                        <span className="tr-older-spin" aria-hidden="true" />
+                        <span>이전 체결 불러오는 중</span>
+                      </>
+                    )}
+                    {bottom.kind === "failed" && (
+                      <>
+                        <span>이전 체결을 불러오지 못했습니다</span>
+                        <button type="button" className="tr-older-retry" onClick={() => loadOlder(bottom.untilSecond, bottom.floorWon, bottom.cursor)}>
+                          다시 시도
+                        </button>
+                      </>
+                    )}
+                    {bottom.kind === "start-of-day" && <span>09:00:00 장 시작까지 모두 봤습니다</span>}
+                    {bottom.kind === "capped" && <span>최근 5,000건까지 이어 봅니다 · 더 이전은 호가 복기</span>}
+                    {bottom.kind === "unavailable" && (
+                      <span>
+                        {bottom.reason === "symbol_not_collected"
+                          ? HISTORY_EDGE_TITLE.noSymbolData
+                          : HISTORY_EDGE_TITLE.missingDay}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {empty && (shownContent?.mode === "past" || history !== "failed") && (
+                  <div className="tr-empty">
+                    <p>
+                      {shownContent?.mode === "past"
+                        ? minWon === 0
+                          ? "이 시각까지 기록된 체결이 없습니다"
+                          : `${formatThresholdWon(minWon)} 원 이상 체결이 이 시각까지 없습니다`
+                        : history === "loading"
+                          ? "당일 체결을 불러오는 중입니다"
+                          : minWon === 0
+                            ? "체결이 아직 없습니다"
+                            : `${formatThresholdWon(minWon)} 원 이상 체결이 아직 없습니다`}
+                    </p>
+                    {minWon > 0 && history !== "loading" && (
+                      <TextButton onClick={() => setMinWon(0)}>필터 끄기</TextButton>
+                    )}
+                  </div>
                 )}
               </div>
-              {isLive && historyDone && bottom !== null && bottom.kind !== "idle" && bottom.kind !== "more" && (
-                <div className="tr-older" data-testid="trade-older" data-state={bottom.kind}>
-                  {bottom.kind === "loading" && (
-                    <>
-                      <span className="tr-older-spin" aria-hidden="true" />
-                      <span>이전 체결 불러오는 중</span>
-                    </>
-                  )}
-                  {bottom.kind === "failed" && (
-                    <>
-                      <span>이전 체결을 불러오지 못했습니다</span>
-                      <button type="button" className="tr-older-retry" onClick={() => loadOlder(bottom.untilSecond, bottom.floorWon, bottom.cursor)}>
-                        다시 시도
-                      </button>
-                    </>
-                  )}
-                  {bottom.kind === "start-of-day" && <span>09:00:00 장 시작까지 모두 봤습니다</span>}
-                  {bottom.kind === "capped" && <span>최근 5,000건까지 이어 봅니다 · 더 이전은 호가 복기</span>}
-                  {bottom.kind === "unavailable" && (
-                    <span>
-                      {bottom.reason === "symbol_not_collected"
-                        ? HISTORY_EDGE_TITLE.noSymbolData
-                        : HISTORY_EDGE_TITLE.missingDay}
-                    </span>
-                  )}
-                </div>
-              )}
-              {empty && (shownContent?.mode === "past" || history !== "failed") && (
-                <div className="tr-empty">
-                  <p>
-                    {shownContent?.mode === "past"
-                      ? minWon === 0
-                        ? "이 시각까지 기록된 체결이 없습니다"
-                        : `${formatThresholdWon(minWon)} 원 이상 체결이 이 시각까지 없습니다`
-                      : history === "loading"
-                        ? "당일 체결을 불러오는 중입니다"
-                        : minWon === 0
-                          ? "체결이 아직 없습니다"
-                          : `${formatThresholdWon(minWon)} 원 이상 체결이 아직 없습니다`}
-                  </p>
-                  {minWon > 0 && history !== "loading" && (
-                    <TextButton onClick={() => setMinWon(0)}>필터 끄기</TextButton>
-                  )}
-                </div>
-              )}
             </div>
           </>
         )}
