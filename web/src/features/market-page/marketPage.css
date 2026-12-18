@@ -33,9 +33,7 @@
 .mk-nav-btn[aria-current="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 .mk-nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mk-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: auto; padding: var(--s1) 0; }
-.mk-section { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; scroll-margin-top: 54px; }
-.mk-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); }
-.mk-section-head h2 { margin: 0; color: var(--text); font-size: var(--fs-l); font-weight: 600; letter-spacing: -0.01em; }
+.mk-section { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .mk-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--mk-gap); align-items: stretch; }
 .mk-grid > [data-card="index"] { grid-column: 1 / -1; }
 .mk-grid > [data-card="xray"] { grid-column: span 6; }
@@ -92,6 +90,9 @@
 .mk-mid, .mk-blank-mid { font-size: var(--fs-l); font-weight: 600; line-height: 1.2; }
 .mk-market-delta { font-size: var(--fs-s); font-weight: 500; }
 .mk-market-metrics { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: flex-end; }
+.mk-spark { display: block; width: 100%; height: 56px; overflow: visible; }
+.mk-spark-base { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
+.mk-spark-line { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; }
 .mk-metric { display: flex; flex-direction: column; gap: var(--s0); text-align: right; }
 .mk-metric-label { color: var(--text-3); font-size: var(--fs-xs); }
 .mk-metric-sub { font-size: var(--fs-xs); }
@@ -414,7 +415,6 @@
   .mk-bar { flex-direction: column; align-items: stretch; gap: var(--s1); }
   .mk-nav { width: 100%; }
   .mk-controls { margin-left: 0; gap: var(--s2); }
-  .mk-section { scroll-margin-top: 96px; }
   .mk-grid > [data-card="xray"], .mk-grid > [data-card="ma-thrust"] { grid-column: 1 / -1; }
 }
 
@@ -474,7 +474,6 @@
     font-size: var(--fs-s);
     font-weight: 600;
   }
-  .mk-section { scroll-margin-top: 120px; }
   .mk-dual-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
   .mk-market-card { min-height: auto; padding: var(--s2); gap: var(--s2); }
   .mk-market-top { flex-direction: column; gap: var(--s1); }

@@ -45,6 +45,7 @@ describe("marketUrlState", () => {
   it("기본값인 rrg와 빈 sector, 쓰지 않는 tab은 직렬화에서 빠진다", () => {
     const parsed = parseMarketUrlState(new URLSearchParams("market=kospi&tab=value&rrg=themes&sector="));
     expect(parsed).toEqual({
+      view: "pulse",
       scope: "kospi",
       period: "today",
       unit: "day",
@@ -92,5 +93,13 @@ describe("marketUrlState", () => {
     const shorter = applyMarketUrlPatch(weekly, { period: "20" });
     expect(shorter.get("period")).toBe("20");
     expect(shorter.has("unit")).toBe(false);
+  });
+
+  it("보기는 요약이면 주소에서 빠지고, 다른 보기는 남는다", () => {
+    expect(parseMarketUrlState(new URLSearchParams("view=breadth")).view).toBe("breadth");
+    const toFlow = applyMarketUrlPatch(new URLSearchParams("scope=all"), { view: "flow" });
+    expect(toFlow.get("view")).toBe("flow");
+    expect(applyMarketUrlPatch(toFlow, { scope: "kospi" }).get("view")).toBe("flow");
+    expect(applyMarketUrlPatch(toFlow, { view: "pulse" }).has("view")).toBe(false);
   });
 });

@@ -7,3 +7,7 @@ export const MARKET_SECTIONS = [
 
 export type MarketSectionId = (typeof MARKET_SECTIONS)[number]["id"];
 export type MarketSectionDef = (typeof MARKET_SECTIONS)[number];
+
+export const DEFAULT_SECTION: MarketSectionId = "pulse";
+
+export const sectionOf = (value: string | null): MarketSectionId => MARKET_SECTIONS.find((section) => section.id === value)?.id ?? DEFAULT_SECTION;

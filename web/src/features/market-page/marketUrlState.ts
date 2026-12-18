@@ -1,6 +1,7 @@
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { canUseUnit, FLOW_PERIODS, type FlowPeriod, type FlowUnit } from "./flowPeriod";
+import { DEFAULT_SECTION, sectionOf, type MarketSectionId } from "./marketSections";
 
 export const SCOPES = [
   { id: "all", label: "전체" },
@@ -44,6 +45,7 @@ export function sectorCodeOf(value: string | null): string | null {
 }
 
 export interface MarketUrlState {
+  readonly view: MarketSectionId;
   readonly scope: MarketOverviewScope;
   readonly period: FlowPeriod;
   readonly unit: FlowUnit;
@@ -52,6 +54,7 @@ export interface MarketUrlState {
 }
 
 export interface MarketUrlPatch {
+  view?: MarketSectionId;
   scope?: MarketOverviewScope;
   period?: FlowPeriod;
   unit?: FlowUnit;
@@ -62,6 +65,7 @@ export interface MarketUrlPatch {
 export function parseMarketUrlState(params: URLSearchParams): MarketUrlState {
   const period = periodOf(params.get("period"));
   return {
+    view: sectionOf(params.get("view")),
     scope: scopeOf(params.get("scope"), params.get("market")),
     period,
     unit: unitOf(params.get("unit"), period),
@@ -82,11 +86,15 @@ export function applyMarketUrlPatch(currentParams: URLSearchParams, patch: Marke
   const nextPeriod = patch.period ?? current.period;
   const nextUnit = unitOf(patch.unit ?? current.unit, nextPeriod);
   const nextRrg = patch.rrg ?? current.rrg;
+  const nextView = patch.view ?? current.view;
 
   const query = new URLSearchParams(currentParams);
   query.delete("market");
   query.delete("tab");
   query.set("scope", nextScope);
+
+  if (nextView === DEFAULT_SECTION) query.delete("view");
+  else query.set("view", nextView);
 
   if (nextPeriod === DEFAULT_PERIOD) query.delete("period");
   else query.set("period", nextPeriod);
