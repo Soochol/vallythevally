@@ -1,6 +1,6 @@
 # 히트맵 테마 CLI
 
-`scripts/themes.py`는 히트맵 **테마**를 명령 하나씩 바꾼다. AI 에이전트가 테마를 넣고 빼고 고칠 때 쓴다. 테마 원본은 운영자 계정의 `heatmap_themes/main` 문서(작업 공간)이고 CLI는 `tikk-api`의 [내부 경로](heatmap-catalog-api.md#내부-경로-cli)만 부른다. 테마 모양과 상한은 [히트맵 테마 API](heatmap-themes-api.md)와 같다. 그 경로를 curl로 직접 `PUT`하지 않는다. 문서 전체를 갈아 끼우므로 테마 하나를 빠뜨리면 그 테마가 지워진다.
+`scripts/themes.py`는 히트맵 **테마**를 명령 하나씩 바꾼다. AI 에이전트가 테마를 넣고 빼고 고칠 때 쓴다. 테마 원본은 운영자 계정의 `heatmap_themes/main` 문서(작업 공간)이고 CLI는 `tikk-api`의 내부 경로(`crates/api/src/heatmap_catalog.rs`)만 부른다. 테마 모양과 상한은 히트맵 테마 API(`crates/setup/src/lib.rs`)와 같다. 그 경로를 curl로 직접 `PUT`하지 않는다. 문서 전체를 갈아 끼우므로 테마 하나를 빠뜨리면 그 테마가 지워진다.
 
 ## 명령
 

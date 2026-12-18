@@ -33,7 +33,7 @@
 
 ## 사용자 읽기 한도(`tikk-api`)
 
-로그인한 계정의 공용 읽기 한도는 `api` 한 곳에서 건다. 묶음·값·거절 모양은 [계정별 읽기 한도](shared-reads.md#계정별-읽기-한도)에 있다.
+로그인한 계정의 공용 읽기 한도는 `api` 한 곳에서 건다. 묶음·값·거절 모양은 계정별 읽기 한도(`crates/api/src/read_limit.rs`)에 있다.
 
 - **설정.** 시세 원천 묶음만 `TIKK_API_QUERY_PER_SECOND`(기본 20)·`TIKK_API_QUERY_BURST`(기본 120)로 바꾸고 재시작한다. 이미 넣어 둔 값은 그대로 읽는다. 몰아 받는 수를 120보다 낮추면 큰 작업 공간을 열 때 거절이 날 수 있다.
 - **확인.** 거절이 있으면 `journalctl`에 `계정 읽기 한도로 거절했습니다` 경고가 계정·묶음마다 분당 한 번 남는다(`account`는 지문, `class`는 묶음). 누적 수는 `GET /v1/ops/status`의 `reads.rejections`다. 재시작하면 0부터다.
@@ -72,7 +72,7 @@
 | 칸 | 내용 |
 |---|---|
 | `accounts` | 가입 상한 `limit`과 계정 수 `count` |
-| `reads.rejections` | 이 프로세스가 시작한 뒤 [계정별 읽기 한도](shared-reads.md#계정별-읽기-한도)로 거절한 수. 분류는 `source`, `shared`, `pattern_search`, `backtest`, `backtest_sweep`이고, `client_ip`는 IP 요청 한도로 거절한 수다 |
+| `reads.rejections` | 이 프로세스가 시작한 뒤 계정별 읽기 한도(`crates/api/src/read_limit.rs`)로 거절한 수. 분류는 `source`, `shared`, `pattern_search`, `backtest`, `backtest_sweep`이고, `client_ip`는 IP 요청 한도로 거절한 수다 |
 | `reads.queryLanes` | 조회 풀 차선의 열림·냉각 수. 수집 감독 데몬의 상태에서 읽으며, 데몬이 없거나 정상이 아니면 `unknown` |
 | `reads.backtest` | 실행 중·대기 중인 백테스트 수 |
 | `sharedData` | 공용 자료 종류별 마지막 판의 시각 `asOf`. 읽은 판이 없으면 `null` |
@@ -89,7 +89,7 @@
 
 ### 수집 현황 `GET /v1/ops/collector/{status,coverage,disk}`
 
-수집 감독 데몬의 [상태 API](collector-status-api.md)를 읽어, 운영자 리스너의 `/api/collector/*`와 같은 모양으로 답한다. 읽기 요청만 보내며 `access` 경로는 없다(화면은 세션의 `roles`로 판단한다).
+수집 감독 데몬의 상태 API(`crates/collector/src/supervise/status.rs`)를 읽어, 운영자 리스너의 `/api/collector/*`와 같은 모양으로 답한다. 읽기 요청만 보내며 `access` 경로는 없다(화면은 세션의 `roles`로 판단한다).
 
 - **설정.** `TIKK_API_COLLECTOR_SOCKET`에 데몬 소켓의 절대 경로를 적는다. 비우면 세 경로는 `404` `not_prepared`다. `tikk-api`를 돌리는 사용자가 그 소켓(권한 600)을 열 수 있어야 한다. 지금 운영 배치는 `tikk-api`가 수집기와 같은 사용자의 user 유닛이고 샌드박스가 없어 이 값만 주면 닿는다. 저장소의 `deploy/multiuser/tikk-api.service`(`DynamicUser=yes`, `ProtectHome=yes`) 배치로 옮길 때만, 수집 사용자로 도는 `systemd-socket-proxyd`가 그룹이 접근할 수 있는 소켓(0660)을 `/run` 아래에 열어 넘기고 `tikk-api`에 `SupplementaryGroups`를 주어야 한다.
 - **제한 시간.** 데몬이 2초 안에 답하지 않거나 요청을 거절하면 `503` `collector_unavailable`과 `retryAt`이다.
@@ -99,7 +99,7 @@
 
 ### 테마 CLI 작업 공간
 
-`scripts/themes.py`([히트맵 테마 CLI](heatmap-themes-cli.md))가 쓰는 [내부 경로](heatmap-catalog-api.md#내부-경로-cli)다. `TIKK_API_CATALOG_TOKEN`과 `TIKK_API_CATALOG_WORKSPACE`(작업 공간 계정 하나, 운영자나 카탈로그 편집자)를 주고 재시작한다. `/internal/*`은 공개 호스트에서 404이므로 개발 PC에서는 SSH 포워드로 닿는다.
+`scripts/themes.py`([히트맵 테마 CLI](heatmap-themes-cli.md))가 쓰는 내부 경로(`crates/api/src/heatmap_catalog.rs`)다. `TIKK_API_CATALOG_TOKEN`과 `TIKK_API_CATALOG_WORKSPACE`(작업 공간 계정 하나, 운영자나 카탈로그 편집자)를 주고 재시작한다. `/internal/*`은 공개 호스트에서 404이므로 개발 PC에서는 SSH 포워드로 닿는다.
 
 ## 받아들일 한계
 

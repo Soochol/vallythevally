@@ -159,7 +159,7 @@ systemctl --user is-active vally-screener.service
 
 ### ETF 유닛 첫 설치
 
-ETF 원자료(구성내역 PDF와 상장좌수)는 수집기의 별도 프로세스 `collector etf run`이 장 마감 뒤에 모은다([ETF API](etf-api.md#일별-구성내역-수집)). `collector-install`은 키 파일 전제가 필요한 `vally-etf.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 거래소 자료 키 파일(`~/.config/vally/krx-api-key`, 권한 600)이 준비되고 `~/vally-data/server/etf-pdf`·`etf-shares`에 쓰는 다른 프로세스가 없어야 한다.
+ETF 원자료(구성내역 PDF와 상장좌수)는 수집기의 별도 프로세스 `collector etf run`이 장 마감 뒤에 모은다(`crates/collector/src/etf/`). `collector-install`은 키 파일 전제가 필요한 `vally-etf.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 거래소 자료 키 파일(`~/.config/vally/krx-api-key`, 권한 600)이 준비되고 `~/vally-data/server/etf-pdf`·`etf-shares`에 쓰는 다른 프로세스가 없어야 한다.
 
 ```sh
 cp ~/apps/vallythevally/deploy/systemd/vally-etf.service ~/.config/systemd/user/

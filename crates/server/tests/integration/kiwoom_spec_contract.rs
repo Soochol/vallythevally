@@ -484,7 +484,7 @@ const KNOWN: &[Known] = &[
         tr: "ka20003",
         kind: Kind::UndocumentedRequestField,
         field: "mrkt_tp",
-        reason: "코스닥을 가르려고 보낸다(docs/market-overview-api.md). 명세 request에는 inds_cd뿐이다. 명세 불일치로 보고하고 오케스트레이터가 정한다",
+        reason: "코스닥을 가르려고 보낸다(crates/server/src/market_overview). 명세 request에는 inds_cd뿐이다. 명세 불일치로 보고하고 오케스트레이터가 정한다",
     },
     Known {
         tr: "ka10054",
@@ -514,7 +514,7 @@ const KNOWN: &[Known] = &[
 
 const OFFICIAL_RULES_ABSENT_FROM_SPEC: &[(u16, &str)] = &[
     (1518, "연속조회 키 형식 오류. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1518:...] 꼴로만 온다. 직결 엔진 시험(direct-engine scenarios)이 이 응답을 다룬다"),
-    (1904, "NXT 주문 불가 종목. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1904:...] 꼴로만 온다. 직결 엔진이 중립 문구로 바꿔 화면에 보인다(docs/vault.md)"),
+    (1904, "NXT 주문 불가 종목. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1904:...] 꼴로만 온다. 직결 엔진이 중립 문구로 바꿔 화면에 보인다(crates/kiwoom-core/src/error/table.rs)"),
 ];
 
 const TRS_ABSENT_FROM_SPEC: &[(&str, &str)] = &[
