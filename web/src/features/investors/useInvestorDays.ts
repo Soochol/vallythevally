@@ -183,6 +183,7 @@ export function useInvestorDays(
     enabled: enabled && windowVisible,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
+    retry: false,
   });
 
   useEffect(() => {

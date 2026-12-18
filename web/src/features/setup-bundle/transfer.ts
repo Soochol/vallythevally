@@ -1,9 +1,6 @@
 import type { DocumentConflict } from "../../api/generated/contract/DocumentConflict";
 import type { DocumentWrite } from "../../api/generated/contract/DocumentWrite";
 import type { StoredDocument } from "../../api/generated/contract/StoredDocument";
-import { ApiRequestError } from "../../api/http";
-import { withReadRetry } from "../../api/retry";
-import { useServerClock } from "../../api/serverClock";
 import { documentPath, DOCUMENTS_PATH, isRecord, itemsOf, SINGLETON_ID } from "../../session/documents";
 import { bodyWithRevision, documentsToBundle, hashDocuments, specForDocumentKind, type HashableDocument } from "./codec";
 import {
@@ -101,41 +98,22 @@ function failureReason(status: number, code: string, message: string): string {
 
 async function readKindDocuments(kind: SupportedDocumentKind, fetcher: typeof fetch, signal?: AbortSignal): Promise<StoredDocument[]> {
   const spec = specForDocumentKind(kind);
-  const path = spec.singleton ? documentPath(kind, SINGLETON_ID) : `${DOCUMENTS_PATH}/${kind}`;
-  const pending: { wrapped: { readonly sentinel: ApiRequestError; readonly bundle: BundleError } | null } = { wrapped: null };
-  try {
-    return await withReadRetry(async (attemptSignal) => {
-      let res: Response;
-      try {
-        res = await fetcher(path, { method: "GET", headers: { Accept: "application/json" }, signal: attemptSignal });
-      } catch (error) {
-        if (attemptSignal?.aborted) throw error;
-        const sentinel = new ApiRequestError("network", "서버에 연결하지 못했습니다");
-        pending.wrapped = { sentinel, bundle: new BundleError("network", "서버에 연결하지 못했습니다") };
-        throw sentinel;
-      }
-      useServerClock.getState().observe(res.headers.get("Date"), performance.now());
-      if (res.ok) {
-        if (spec.singleton) {
-          const doc = (await res.json()) as StoredDocument;
-          return [doc];
-        }
-        return (await res.json()) as StoredDocument[];
-      }
-      const err = await readErrorBody(res);
-      if (spec.singleton && (res.status === 404 || err.code === "document_not_found")) return [];
-      const bundle = new BundleError("network", failureReason(res.status, err.code, err.message));
-      const sentinel = new ApiRequestError("internal", err.message, {
-        reason: res.status === 429 ? "rate_limited" : null,
-        retryAt: err.retryAt,
-      });
-      pending.wrapped = { sentinel, bundle };
-      throw sentinel;
-    }, signal);
-  } catch (error) {
-    if (pending.wrapped !== null && error === pending.wrapped.sentinel) throw pending.wrapped.bundle;
-    throw error;
+  if (spec.singleton) {
+    const res = await fetcher(documentPath(kind, SINGLETON_ID), { method: "GET", headers: { Accept: "application/json" }, signal });
+    if (res.ok) {
+      const doc = (await res.json()) as StoredDocument;
+      return [doc];
+    }
+    const err = await readErrorBody(res);
+    if (res.status === 404 || err.code === "document_not_found") return [];
+    throw new BundleError("network", failureReason(res.status, err.code, err.message));
   }
+  const res = await fetcher(`${DOCUMENTS_PATH}/${kind}`, { method: "GET", headers: { Accept: "application/json" }, signal });
+  if (!res.ok) {
+    const err = await readErrorBody(res);
+    throw new BundleError("network", failureReason(res.status, err.code, err.message));
+  }
+  return (await res.json()) as StoredDocument[];
 }
 
 export async function readAllAccountDocuments(deps: BundleTransferDeps = {}): Promise<ExistingDocumentSnapshot> {

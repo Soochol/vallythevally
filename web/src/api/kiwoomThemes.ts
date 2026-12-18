@@ -21,6 +21,7 @@ export function kiwoomThemesQuery(periodDays = 1, enabled = true, polling = enab
     enabled,
     staleTime: LIST_STALE_MS,
     refetchInterval: polling ? 45_000 : false,
+    retry: false,
   });
 }
 
@@ -31,6 +32,7 @@ export function kiwoomThemeMembersQuery(code: string, enabled: boolean, periodDa
     enabled,
     staleTime: MEMBERS_STALE_MS,
     refetchInterval: polling ? 30_000 : false,
+    retry: false,
   });
 }
 

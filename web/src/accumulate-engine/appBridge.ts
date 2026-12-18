@@ -4,7 +4,6 @@ import type { AccumulateRunRecord } from "../api/generated/contract/AccumulateRu
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
 import { getJson } from "../api/http";
-import { withReadRetry } from "../api/retry";
 import { fetchQuotes } from "../api/userData";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
 import { bindDeviceKey, browserDeviceSigner, type DeviceSigner } from "../feed/ticket";
@@ -27,7 +26,7 @@ export { useAccumulateWorkerStore, type AccumulateWorkerStoreState };
 const KST_OFFSET_MS = 9 * 3_600_000;
 
 export interface AccumulateAppBridgeDeps {
-  readonly fetchRules?: (signal?: AbortSignal) => Promise<readonly SignedAccumulateRule[]>;
+  readonly fetchRules?: () => Promise<readonly SignedAccumulateRule[]>;
   readonly fetchMarketContext?: (symbol: string, needOrderBook: boolean) => Promise<AccumulateMarketContext>;
   readonly signer?: DeviceSigner;
   readonly bindDeviceKey?: (signer: DeviceSigner) => Promise<void>;
@@ -85,7 +84,7 @@ export async function defaultFetchMarketContext(
 }
 
 export class AccumulateAppBridge {
-  private readonly loadRules: (signal?: AbortSignal) => Promise<readonly SignedAccumulateRule[]>;
+  private readonly loadRules: () => Promise<readonly SignedAccumulateRule[]>;
   private readonly loadMarketContext: (symbol: string, needOrderBook: boolean) => Promise<AccumulateMarketContext>;
   private readonly signer: DeviceSigner;
   private readonly bindKey: (signer: DeviceSigner) => Promise<void>;
@@ -100,7 +99,6 @@ export class AccumulateAppBridge {
   private unsubServerMode: (() => void) | null = null;
   private unsubServerCalendar: (() => void) | null = null;
   private midnightTimer: unknown = null;
-  private rulesAbort: AbortController | null = null;
   private engineReady = false;
   private stopped = false;
 
@@ -108,7 +106,7 @@ export class AccumulateAppBridge {
     private readonly port: AccumulatePortChannel,
     deps: AccumulateAppBridgeDeps = {},
   ) {
-    this.loadRules = deps.fetchRules ?? (async (signal) => (await fetchRules(signal)).map((item) => item.signed));
+    this.loadRules = deps.fetchRules ?? (async () => (await fetchRules()).map((item) => item.signed));
     this.loadMarketContext = deps.fetchMarketContext ?? ((symbol, needOrderBook) => defaultFetchMarketContext(symbol, needOrderBook));
     this.signer = deps.signer ?? browserDeviceSigner();
     this.bindKey = deps.bindDeviceKey ?? ((signer) => bindDeviceKey(signer, fetch, Date.now));
@@ -133,8 +131,6 @@ export class AccumulateAppBridge {
           this.scheduleMidnightSync();
           void this.refreshRules();
         } else if (!this.engineReady) {
-          this.rulesAbort?.abort();
-          this.rulesAbort = null;
           this.clearMidnightTimer();
           useAccumulateWorkerStore.getState().setSnapshot(null);
         }
@@ -151,8 +147,6 @@ export class AccumulateAppBridge {
 
   stop(): void {
     this.stopped = true;
-    this.rulesAbort?.abort();
-    this.rulesAbort = null;
     this.clearMidnightTimer();
     this.unsubPort?.();
     this.unsubPort = null;
@@ -189,19 +183,13 @@ export class AccumulateAppBridge {
   }
 
   async refreshRules(): Promise<void> {
-    this.rulesAbort?.abort();
-    this.rulesAbort = null;
     if (this.stopped || !this.engineReady) return;
-    const controller = new AbortController();
-    this.rulesAbort = controller;
     try {
-      const rules = await withReadRetry((s) => this.loadRules(s), controller.signal);
-      if (this.stopped || !this.engineReady || controller.signal.aborted) return;
+      const rules = await this.loadRules();
+      if (this.stopped || !this.engineReady) return;
       this.send("sync_rules", { rules });
     } catch {
       return;
-    } finally {
-      if (this.rulesAbort === controller) this.rulesAbort = null;
     }
   }
 

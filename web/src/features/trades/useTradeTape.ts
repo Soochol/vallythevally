@@ -4,7 +4,6 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
-import { withReadRetry } from "../../api/retry";
 import type { MarketSocketLike } from "../../feed/marketSocket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "../../feed/tradeTape";
@@ -111,14 +110,10 @@ export function useTradeTape(
       dispatch({ type: "history", tape, floorWon });
       setHistory("ready");
     };
-    const fetchTape = (pages?: number, retry = true) => {
-      const load = (s?: AbortSignal) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, floorWon), s);
-      return retry ? withReadRetry(load, controller.signal) : load(controller.signal);
-    };
+    const fetchTape = (pages?: number) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, floorWon), controller.signal);
     if (historyPages !== undefined) {
       fetchTape(historyPages).then(
         (tape) => {
-          if (controller.signal.aborted) return;
           settle(tape);
           setHistoryDone(true);
         },
@@ -132,7 +127,7 @@ export function useTradeTape(
       );
     } else {
       let fullSettled = false;
-      fetchTape(1, false).then(
+      fetchTape(1).then(
         (tape) => {
           if (!fullSettled) settle(tape);
         },

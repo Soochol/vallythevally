@@ -7,7 +7,6 @@ import type { SimilarPattern } from "../../api/generated/SimilarPattern";
 import type { SimilarPatternInput } from "../../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../../api/generated/SimilarPatternSummary";
 import { ApiRequestError } from "../../api/http";
-import { withReadRetry } from "../../api/retry";
 import {
   deleteSimilarPattern,
   fetchSimilarPattern,
@@ -335,7 +334,7 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
       return;
     }
     try {
-      const summaries = await withReadRetry((s) => fetchSimilarPatterns(s), controller.signal);
+      const summaries = await fetchSimilarPatterns(controller.signal);
       if (controller.signal.aborted || seq !== refreshSeq || mutationAtStart !== libraryMutationSeq) {
         if (seq === refreshSeq) set({ loading: false });
         return;
@@ -383,7 +382,7 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
       get().touchOpened(id);
       return existing.full;
     }
-    const full = await withReadRetry((s) => fetchSimilarPattern(id, s));
+    const full = await fetchSimilarPattern(id);
     set((s) => ({
       accountItems: s.accountItems.map((item) =>
         item.id === id ? { ...item, summary: similarPatternToSummary(full), full } : item,

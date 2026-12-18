@@ -39,7 +39,7 @@ async function appOnlyAccounts(): Promise<readonly OrdersAccount[]> {
 
 function useAppOnlyAccounts(): readonly OrdersAccount[] {
   const signature = useKeyPresenceStore(accountSignatureOf);
-  return useQuery({ queryKey: [...APP_ONLY_ACCOUNTS_KEY, signature], queryFn: appOnlyAccounts, staleTime: Infinity, refetchOnWindowFocus: false }).data ?? NO_ACCOUNTS;
+  return useQuery({ queryKey: [...APP_ONLY_ACCOUNTS_KEY, signature], queryFn: appOnlyAccounts, staleTime: Infinity, retry: false, refetchOnWindowFocus: false }).data ?? NO_ACCOUNTS;
 }
 
 interface NoticedKey {

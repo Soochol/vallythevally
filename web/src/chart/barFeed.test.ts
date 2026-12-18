@@ -340,13 +340,13 @@ describe("BarFeed 실시간", () => {
   test("최신 페이지를 받지 못하면 쌓은 메시지를 버린다", async () => {
     const { feed, calls, events, flush, push } = realtime();
     feed.open(key("005930", "1m"));
-    calls[0]!.reject(new ApiRequestError("kiwoom_unavailable", "잠시 뒤 다시 시도하세요"));
+    calls[0]!.reject(new ApiRequestError("network", "서버에 연결하지 못했습니다"));
     await flush();
     push({ type: "bar", sub: "s1", seq: 1, bar: bar(60, 1) });
     feed.reload();
     calls[1]!.resolve(page([bar(0)], null));
     await flush();
-    expect(events).toEqual(["failed kiwoom_unavailable", "reset 1"]);
+    expect(events).toEqual(["failed network", "reset 1"]);
   });
 });
 
@@ -472,7 +472,7 @@ describe("BarFeed", () => {
     calls[0]!.resolve(page([bar(10)], 10));
     await flush();
     feed.needOlder();
-    calls[1]!.reject(new ApiRequestError("kiwoom_unavailable", "잠시 뒤 다시 시도하세요"));
+    calls[1]!.reject(new ApiRequestError("network", "서버에 연결하지 못했습니다"));
     await flush();
     feed.reload();
     calls[2]!.resolve(page([bar(10)], 10));
@@ -669,83 +669,5 @@ describe("BarFeed fillOlder", () => {
     await vi.advanceTimersByTimeAsync(FILL_PARTIAL_MS * 2);
     expect(signals[2]!.aborted).toBe(true);
     expect(events).toEqual(["reset 500"]);
-  });
-
-  test("429 retryAt 응답은 오류 없이 대기 후 재시도해 성공하고 3연속이면 실패하며 dispose 시 중단한다", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
-    try {
-      const events: string[] = [];
-      let count = 0;
-      const feed = new BarFeed(
-        async () => {
-          count += 1;
-          if (count === 1 || count === 3) throw limited();
-          return count === 2 ? page([bar(10)], 10) : page([bar(5)], null);
-        },
-        {
-          reset: (h) => events.push(`reset ${h.bars.length}`),
-          prepended: (_h, added) => events.push(`prepend ${added}`),
-          failed: (e) => events.push(`failed ${e.code}`),
-          olderFailed: (e) => events.push(`olderFailed ${e.code}`),
-          live: () => {},
-          confirmed: () => {},
-          subError: () => {},
-        },
-      );
-      feed.open(key("005930", "D"));
-      await Promise.resolve();
-      expect(events).toEqual([]);
-      await vi.advanceTimersByTimeAsync(3_500);
-      expect(count).toBe(2);
-      expect(events).toEqual(["reset 1"]);
-
-      feed.needOlder();
-      await Promise.resolve();
-      expect(events).toEqual(["reset 1"]);
-      await vi.advanceTimersByTimeAsync(3_500);
-      expect(count).toBe(4);
-      expect(events).toEqual(["reset 1", "prepend 1"]);
-      feed.dispose();
-
-      const failEvents: string[] = [];
-      let failCount = 0;
-      const failFeed = new BarFeed(
-        async () => {
-          failCount += 1;
-          throw limited();
-        },
-        {
-          reset: () => {},
-          prepended: () => {},
-          failed: (e) => failEvents.push(`failed ${e.code}`),
-          olderFailed: () => {},
-          live: () => {},
-          confirmed: () => {},
-          subError: () => {},
-        },
-      );
-      failFeed.open(key("005930", "D"));
-      for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(3_500);
-      expect(failCount).toBe(3);
-      expect(failEvents).toEqual(["failed rate_limited"]);
-      failFeed.dispose();
-
-      let abortedCount = 0;
-      const abortFeed = new BarFeed(
-        async () => {
-          abortedCount += 1;
-          throw limited();
-        },
-        { reset: () => {}, prepended: () => {}, failed: () => {}, olderFailed: () => {}, live: () => {}, confirmed: () => {}, subError: () => {} },
-      );
-      abortFeed.open(key("005930", "D"));
-      await Promise.resolve();
-      abortFeed.dispose();
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(abortedCount).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

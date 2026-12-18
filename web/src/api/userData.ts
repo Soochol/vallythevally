@@ -59,6 +59,7 @@ export const krxDayOpenQuery = (code: SymbolCode, kstDate: string) => ({
   queryKey: ["vi-krx-day-open", code, kstDate] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchDaySummary(code, "krx", signal),
   staleTime: Infinity,
+  retry: false,
   refetchInterval: (query: { state: { data?: SymbolDaySummary } }) => (query.state.data?.open == null ? VI_RETRY_MS : false as const),
 });
 
@@ -66,4 +67,5 @@ export const krxReleaseBarsQuery = (code: SymbolCode, releasedAt: UnixSeconds) =
   queryKey: ["vi-krx-release-bars", code, releasedAt] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBarsPage({ symbol: code, venue: "krx", period: "1m" }, signal),
   staleTime: Infinity,
+  retry: false,
 });

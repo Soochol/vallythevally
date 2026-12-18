@@ -27,6 +27,7 @@ export const krxCloseDailyQuery = (code: SymbolCode, windowDay: number) => ({
   },
   staleTime: (query: { readonly state: { readonly data?: Received<SymbolKrxClose> } }) =>
     query.state.data !== undefined && isDailyCloseSettled(query.state.data, windowDay) ? Infinity : DAILY_UNSETTLED_STALE_MS,
+  retry: false,
 });
 
 export const krxCloseBarsQuery = (code: SymbolCode, kstDay: number) => ({

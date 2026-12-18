@@ -78,6 +78,7 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     enabled: nativeLoadEnabled,
     staleTime: Infinity,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 
   const daySummary = useDaySummary(code, "combined", nativeLoadEnabled && isToday);
@@ -95,6 +96,7 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     enabled: nativeLoadEnabled && isoDate !== null,
     staleTime: isToday ? 60_000 : Infinity,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 
   const quoteTotalsQuery = useQuery({
@@ -108,6 +110,7 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     enabled: nativeLoadEnabled && isoDate !== null,
     staleTime: isToday ? 60_000 : Infinity,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 
   const programQuery = useQuery({
@@ -122,6 +125,7 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     enabled: nativeLoadEnabled,
     staleTime: isToday ? 60_000 : Infinity,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 
   const previousClose = useMemo(() => {

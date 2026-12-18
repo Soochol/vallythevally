@@ -57,40 +57,6 @@ export function retryDelay(failureCount: number, error: unknown, now = currentNo
   return scheduledByServer ? wait + Math.floor(random() * RETRY_JITTER_MS) : wait;
 }
 
-function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException("Aborted", "AbortError");
-}
-
-function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(abortReason(signal));
-  return new Promise((resolve, reject) => {
-    let onAbort: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, delayMs);
-    if (signal) {
-      onAbort = () => {
-        clearTimeout(timer);
-        reject(abortReason(signal));
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-  });
-}
-
-export async function withReadRetry<T>(run: (signal?: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
-  for (let attempt = 0; ; attempt += 1) {
-    if (signal?.aborted) throw abortReason(signal);
-    try {
-      return await run(signal);
-    } catch (error) {
-      if (signal?.aborted || !shouldRetry(attempt, error)) throw error;
-      await waitForRetry(retryDelay(attempt, error), signal);
-    }
-  }
-}
-
 function isRecoverableQuoteError(error: unknown): error is ApiRequestError {
   if (!(error instanceof ApiRequestError) || error.manualActionRequired) return false;
   if (TERMINAL_RECOVERY_CODES.has(error.code)) return false;

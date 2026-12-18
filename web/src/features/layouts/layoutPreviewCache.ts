@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { Layout } from "../../api/generated/Layout";
 import type { LayoutSummary } from "../../api/generated/LayoutSummary";
 import { fetchLayout } from "../../api/userData";
-import { withReadRetry } from "../../api/retry";
 import { windowId, type WindowIdentity } from "../../layout/kinds";
 import { parsePlacement, type Placement } from "../../layout/placement";
 
@@ -59,7 +58,7 @@ export function useHoveredLayoutPreview(options: {
     const timer = setTimeout(() => {
       controller = new AbortController();
       const { signal } = controller;
-      void withReadRetry((s) => fetcher(targetId, s), signal).then(
+      void fetcher(targetId, signal).then(
         (layout) => {
           if (signal.aborted) return;
           const entry = toPreviewEntry(targetUpdatedAt, layout);

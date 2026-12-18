@@ -4,7 +4,6 @@ import type { Layout } from "../../api/generated/Layout";
 import type { LayoutInput } from "../../api/generated/LayoutInput";
 import type { LayoutSummary } from "../../api/generated/LayoutSummary";
 import { ApiRequestError, deleteJson, putJson } from "../../api/http";
-import { withReadRetry } from "../../api/retry";
 import { fetchLayout, fetchLayouts, layoutPath } from "../../api/userData";
 import { tidyCanvas } from "../workspace/canvasCommands";
 import { defaultDock } from "../../layout/dock/fit";
@@ -207,8 +206,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
 }
 
 export const layoutCommands = createLayoutCommands({
-  list: () => withReadRetry((s) => fetchLayouts(s)),
-  get: (id) => withReadRetry((s) => fetchLayout(id, s)),
+  list: fetchLayouts, get: fetchLayout,
   put: (body) => putJson<Layout>(layoutPath(body.id), body),
   delete: (id) => deleteJson(layoutPath(id)),
   restore: (stored) => restoreLayout(stored, { unsaved: readUnsaved }, useWatchlistStore.getState().lists),
