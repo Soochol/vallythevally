@@ -19,8 +19,8 @@
 .bt-drawdown {
   display: block;
   width: 100%;
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--r-s);
+  border: 0;
+  border-radius: var(--r-m);
   background: var(--surface);
 }
 
@@ -65,6 +65,8 @@
 
 .bt-legend input {
   order: -1;
+  width: 16px;
+  height: 16px;
   margin: 0;
 }
 
@@ -117,6 +119,10 @@
   list-style: none;
 }
 
+.bt-legend {
+  color: var(--text-2);
+}
+
 .bt-plot {
   position: relative;
   display: grid;
@@ -142,7 +148,7 @@
 .bt-axis-x {
   position: relative;
   min-width: 0;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-xs);
 }
 
@@ -191,10 +197,11 @@
   gap: var(--s0);
   margin: 0 var(--s2);
   padding: var(--s1) var(--s1);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-s);
-  background: var(--surface);
+  background: var(--overlay);
   color: var(--text);
+  box-shadow: var(--shadow-s);
   pointer-events: none;
   white-space: nowrap;
 }
@@ -213,7 +220,8 @@
 .bt-episode-rank[data-mark] {
   position: absolute;
   transform: translate(-50%, -50%);
-  border: 1px solid var(--surface);
+  border: 0;
+  box-shadow: 0 0 0 1px var(--surface);
   pointer-events: none;
 }
 
@@ -221,8 +229,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
-  padding: var(--s0) var(--s1);
-  border: 1px solid transparent;
+  min-height: var(--ctl-s);
+  padding: 0 var(--s1);
+  border: 0;
   border-radius: var(--r-s);
   background: none;
   color: inherit;
@@ -232,7 +241,7 @@
 
 .bt-episode:hover,
 .bt-episode:focus-visible {
-  border-color: var(--line);
+  background: var(--hover);
 }
 
 .bt-episode [data-dir="down"] {

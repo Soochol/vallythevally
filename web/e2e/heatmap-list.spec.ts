@@ -85,10 +85,10 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
       titleFontWeight: title.fontWeight,
     };
   });
-  expect(headStyle.borderTopWidth).toBe("2px");
+  expect(headStyle.borderTopWidth).toBe("0px");
   expect(headStyle.boxShadow).toBe("none");
   expect(headStyle.titleFontSize).toBe("13px");
-  expect(headStyle.titleFontWeight).toBe("600");
+  expect(headStyle.titleFontWeight).toBe("500");
 
   const groupPaddingTop = await listGroup(page, "반도체").evaluate((el) => getComputedStyle(el).paddingTop);
   expect(groupPaddingTop).toBe("0px");

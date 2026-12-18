@@ -4,8 +4,8 @@
   .jrn-band-primary { padding-left: var(--s5); }
   .jrn-band-spark { padding-right: var(--s5); }
   .jrn-studio { grid-template-columns: 1fr; height: auto; max-height: none; }
-  .jrn-list-col { border-right: 0; border-bottom: 1px solid var(--line-subtle); padding: var(--s4) var(--s5); }
-  .jrn-detail-col { padding: var(--s4) var(--s5) var(--s6); }
+  .jrn-list-col { border-right: 0; padding: var(--s4) var(--win-pad-x); }
+  .jrn-detail-col { padding: var(--s4) var(--win-pad-x) var(--s6); }
   .jrn-where { padding: var(--s6) var(--s5) calc(var(--s6) + var(--s5)); }
   .jrn-ec { padding: var(--s4) var(--s5); }
   .jrn-rows { max-height: 340px; }
@@ -18,10 +18,10 @@
   .jrn-top-inner { padding: var(--s2) var(--s3); flex-wrap: wrap; gap: var(--s2); }
   .jrn-quiet-summary, .jrn-vsep { display: none; }
   .jrn-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .jrn-band-cell { border-left: 0; border-top: 1px solid var(--line-subtle); padding: var(--s2) var(--s4); }
+  .jrn-band-cell { border-left: 0; padding: var(--s2) var(--s4); }
   .jrn-band-primary { grid-column: 1 / -1; border-top: 0; padding-left: var(--s4); }
   .jrn-band-spark { grid-column: 1 / -1; padding-right: var(--s4); }
-  .jrn-list-col, .jrn-detail-col { padding: var(--s3) var(--s4) var(--s5); }
+  .jrn-list-col, .jrn-detail-col { padding: var(--s3) var(--win-pad-x) var(--s5); }
   .jrn-where { padding: var(--s5) var(--s4) calc(var(--s6) + var(--s4)); }
   .jrn-ec { padding: var(--s4) var(--s4); }
   .jrn-v2-card-hd { padding: var(--s4) var(--s4) var(--s3); }
@@ -33,7 +33,7 @@
   .jrn-pt-conds { grid-template-columns: minmax(0, 1fr); }
   .jrn-pt-cols, .jrn-pt-row { grid-template-columns: minmax(0, 1.2fr) minmax(40px, 0.8fr) 24px 36px minmax(60px, 1fr); gap: var(--s1); }
   .jrn-pt-pv i { display: none; }
-  .jrn-an-page { padding: 0 var(--s4) calc(var(--s6) + var(--s4)); }
+  .jrn-an-page { padding: 0 0 calc(var(--s6) + var(--s4)); }
   .jrn-h-net { font-size: var(--fs-xl); }
   .jrn-d-foot { grid-template-columns: 1fr; gap: var(--s5); }
   .jrn-cal-months { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -117,7 +117,7 @@
 .jrn-forensics-head h3 {
   margin: 0;
   font-size: var(--fs-s);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
 }
 

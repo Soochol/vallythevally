@@ -49,6 +49,15 @@
 | 이름표 | `--win-tag-h` 16px | `.win-tag` |
 | 카드 | 안쪽 여백은 쓰는 곳이 정한다 | `.win-card`. `--r-m` 반경, `--hover` 면 |
 
+## 페이지 여백과 구획 면
+
+시장 종합, 히트맵, ETF, 매매 복기, 백테스트 다섯 페이지는 아래 틀과 구획 규칙을 따른다.
+
+- [`pageFrame.css`](../../web/src/features/pages/pageFrame.css)의 `.page-frame`과 `.page-frame[data-full-width]`는 데스크톱에서 모두 가로 안쪽 여백 `--s3`(12px)를 쓴다. `.page-stage`의 바깥 여백 `--island-gap`(8px)과 합쳐 1440×900에서 틀 안쪽 기준선은 20px이며, `.desktop-topbar` 내용 시작선과 같다. `.page-frame-status-strip`에는 아래 구분선을 두지 않는다.
+- 카드·표·도식 묶음 같은 구획은 창(`.window-frame`)과 같이 `background: var(--surface)`, `border: 0`, `border-radius: var(--r-l)`을 쓰고, 구획 사이는 `--bg` 바탕 위 간격으로 나눈다. 구획 테두리와 구획 사이 구분선은 두지 않는다.
+- 구획 안쪽 가로 여백은 `--win-pad-x`(`tokens.css`의 `[data-density]`를 따르며 기본 `compact` 밀도에서 12px)다. 맨 왼쪽 열의 줄 시작 위치는 1440×900 `compact` 밀도에서 틀 안쪽 기준선(20px)과 구획 안쪽 기준선(32px) 두 가지로 맞춘다.
+- 굵기와 글자색 단은 위 표의 규칙을 따른다.
+
 ## 뜨는 틀과 고르기 단추
 
 뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 `frame`을 주면 같은 틀로 그린다.
@@ -76,9 +85,9 @@
 | --- | --- |
 | `src/styles/scaleRules.test.ts` | 척도 밖 값이 영역별 기준 파일과 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준 파일은 `src/styles/*.css`는 시트마다 `src/styles/scale-baseline/<시트 이름>.json`, `src/features/<기능>/`과 `src`의 다른 폴더는 그 폴더의 `scale-baseline.json`, `src` 바로 아래 파일은 `src/scale-baseline.json`이다. 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다(위반이 0이 된 영역의 파일은 지워진다) |
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
-| `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양 |
+| `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양, 글자 위계(창과 다섯 페이지) |
 | `src/styles/selRing.test.ts` | 고른 표시에 밑줄·왼쪽 띠가 없다 |
 | `src/styles/scrollbar.test.ts` | 스크롤바 모양이 `index.css` 한 곳에만 있다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
-| `e2e/design-audit.spec.ts` | 테두리 변·조작부 높이 가짓수·등락색 글자·600 굵기의 상한 |
+| `e2e/design-audit.spec.ts` | 작업 영역과 다섯 페이지 24개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |

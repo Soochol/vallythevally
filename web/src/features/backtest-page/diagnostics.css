@@ -23,14 +23,15 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2);
+  color: var(--text-2);
 }
 
 .bt-diag-scatter {
   width: 100%;
   max-width: 760px;
   aspect-ratio: 2 / 1;
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--r-s);
+  border: 0;
+  border-radius: var(--r-m);
   background: var(--surface);
   cursor: pointer;
 }
@@ -48,8 +49,8 @@
 .bt-diag-hist {
   width: 100%;
   height: 120px;
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--r-s);
+  border: 0;
+  border-radius: var(--r-m);
   background: var(--surface);
 }
 
@@ -78,7 +79,7 @@
 .bt-diag-axis {
   position: relative;
   height: 16px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-xs);
 }
 
@@ -99,7 +100,7 @@
 .bt-diag-sub {
   margin: var(--s1) 0 0;
   font-size: var(--fs-s);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .bt-diag-grid {

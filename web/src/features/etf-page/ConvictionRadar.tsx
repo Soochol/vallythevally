@@ -305,26 +305,28 @@ export function ConvictionRadar({
         </span>
         <span className="etf-radar-tool-group" role="group" aria-label="구간 줌">
           <span className="etf-radar-tool-label">구간</span>
-          {ZOOM_PRESETS.map((preset) => (
-            <Chip
-              key={preset}
-              size="xs"
-              pressed={brush === null && zoom === preset}
-              onPressedChange={() => onZoomChange(preset)}
-            >
-              {zoomLabel(preset, direction, nullLabel)}
-            </Chip>
-          ))}
-          {brush !== null && (
-            <Chip size="xs" pressed onPressedChange={() => onResetZoom()}>
-              직접 확대 ✕
-            </Chip>
-          )}
-          {isZoomed && (
-            <button type="button" className="btn btn-sm" onClick={onResetZoom}>
-              리셋
-            </button>
-          )}
+          <span className="etf-radar-tool-chips">
+            {ZOOM_PRESETS.map((preset) => (
+              <Chip
+                key={preset}
+                size="xs"
+                pressed={brush === null && zoom === preset}
+                onPressedChange={() => onZoomChange(preset)}
+              >
+                {zoomLabel(preset, direction, nullLabel)}
+              </Chip>
+            ))}
+            {brush !== null && (
+              <Chip size="xs" pressed onPressedChange={() => onResetZoom()}>
+                직접 확대 ✕
+              </Chip>
+            )}
+            {isZoomed && (
+              <button type="button" className="btn btn-sm" onClick={onResetZoom}>
+                리셋
+              </button>
+            )}
+          </span>
         </span>
       </div>
       <div
