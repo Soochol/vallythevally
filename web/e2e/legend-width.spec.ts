@@ -12,7 +12,7 @@ test.use({ clockStart: "20261109100000" });
 const NOV9 = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
 const AVERAGES: ChartSettings["indicators"] = [
   { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
-  { id: "ma20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+  { id: "ema20", spec: { kind: "ma", method: "ema", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
 ];
 
 async function frames(page: Page, count: number) {

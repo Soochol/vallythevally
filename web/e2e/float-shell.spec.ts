@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { selectOption } from "./select-option";
 import { activateWindow, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
+import { expandDock } from "./drawing-probe";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -20,6 +21,11 @@ async function open(page: Page) {
 test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 띄우며 상태 줄은 화면 바닥의 얇은 줄이다", async ({ page }, info) => {
   await open(page);
   const bar = await boxOf(toolbar(page));
+  const pages = await boxOf(page.getByRole("navigation", { name: "페이지 메뉴" }));
+  const hiddenArea = await boxOf(workspace(page));
+  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
+  expect(hiddenArea).toMatchObject({ x: GAP, y: GAP * 2 + 44, width: 1440 - GAP * 2 - pages.width - GAP });
+  await expandDock(page);
   const area = await boxOf(workspace(page));
   const status = page.getByRole("contentinfo");
   const strip = await boxOf(status);
@@ -29,7 +35,6 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 
   expect(bar).toMatchObject({ x: GAP, y: GAP, width: 1440 - GAP * 2, height: 44 });
   const rail = await boxOf(page.getByRole("navigation", { name: "드로잉 도구" }));
   expect(rail).toMatchObject({ x: GAP, y: area.y, height: area.height });
-  const pages = await boxOf(page.getByRole("navigation", { name: "페이지 메뉴" }));
   expect(pages).toMatchObject({ x: 1440 - GAP - pages.width, y: area.y, height: area.height });
   expect(area).toMatchObject({ x: rail.x + rail.width + GAP, y: GAP * 2 + 44, width: 1440 - GAP * 2 - rail.width - GAP - pages.width - GAP });
   expect(area.x + area.width + GAP).toBe(pages.x);

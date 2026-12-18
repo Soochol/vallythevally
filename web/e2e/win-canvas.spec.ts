@@ -6,6 +6,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { windowId } from "../src/layout/kinds";
 import { parsePlacement } from "../src/layout/placement";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pickChartPeriod, pollSaved, reloadChart, type Scenario, test } from "./harness";
+import { withDrawingRail } from "./drawing-probe";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
@@ -36,7 +37,7 @@ async function screenshot(page: Page, name: string) {
 
 async function drag(page: Page, target: Locator, dx: number, dy: number, drop = true) {
   const box = await boxOf(target);
-  const x = box.x + Math.min(60, box.width / 2), y = box.y + box.height / 2;
+  const x = box.x + Math.min(18, box.width / 2), y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 8 });
@@ -203,7 +204,7 @@ test("활성 차트를 닫은 알림의 되돌리기 한 번은 남은 차트가
   seedCanvas(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await header(page, "cell-1").click({ position: { x: 60, y: 17 } });
+  await header(page, "cell-1").click({ position: { x: 18, y: 17 } });
   await expect(frame(page, "cell-1")).toHaveAttribute("data-active-cell", "");
   const before = saved(scenario).canvas;
   const closing = await boxOf(frame(page, "cell-1"));
@@ -229,15 +230,16 @@ test("크게 본 차트 위에서도 위 막대가 기존 관심종목을 드러
   await expect(frame(page, "cell-1")).not.toHaveAttribute("data-maximized");
   expect(await boxOf(frame(page, "cell-1"))).toEqual(original);
   const requested = await boxOf(header(page, "watchlist"));
-  await expect.poll(() => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-canvas-window]")?.getAttribute("data-canvas-window"), { x: requested.x + 60, y: requested.y + 17 })).toBe("watchlist");
+  await expect.poll(() => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-canvas-window]")?.getAttribute("data-canvas-window"), { x: requested.x + 18, y: requested.y + 17 })).toBe("watchlist");
   expect(saved(scenario).canvas!.rects).toEqual(before);
 });
 
 test("뒤 차트를 Enter로 크게 보면 활성 칸이 따라가고 도구 막대는 창 밖에 그대로 있으며 다음 창 요청이 크게 보기를 끝낸다", async ({ page, scenario }) => {
   seedCanvas(scenario);
+  withDrawingRail(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await header(page, "cell-1").click({ position: { x: 60, y: 17 } });
+  await header(page, "cell-1").click({ position: { x: 18, y: 17 } });
   await expect(frame(page, "cell-1")).toHaveAttribute("data-active-cell", "");
   const before = saved(scenario).canvas!.rects;
   await header(page, "cell-0").focus();
@@ -299,16 +301,17 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
 
 test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 닫기 되돌리기가 작동한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
+  withDrawingRail(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => overlapCount(page)).toBe(1);
   await screenshot(page, "overlap");
-  await header(page, "cell-0").click({ position: { x: 60, y: 17 } });
+  await header(page, "cell-0").click({ position: { x: 18, y: 17 } });
   expect(Number(await frame(page, "cell-0").evaluate((el) => el.style.zIndex))).toBeGreaterThan(Number(await frame(page, "cell-1").evaluate((el) => el.style.zIndex)));
   await expect(frame(page, "cell-0")).toHaveAttribute("data-active-cell", "");
   const original = await boxOf(frame(page, "cell-0"));
   const originalPlacement = saved(scenario).canvas;
-  await header(page, "cell-0").dblclick({ position: { x: 60, y: 17 } });
+  await header(page, "cell-0").dblclick({ position: { x: 18, y: 17 } });
   expect(await boxOf(frame(page, "cell-0"))).toEqual(await boxOf(stage(page)));
   expect(saved(scenario).canvas).toEqual(originalPlacement);
   await cell(page).focus();
@@ -415,6 +418,7 @@ test("머리 키보드 조작과 화면 크기 변경은 비율을 보존하고 
 
 test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시간 봉을 받으며 팝오버는 창 위에 뜬다", async ({ page, scenario }) => {
   seedCanvas(scenario);
+  withDrawingRail(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.subscriptions().map((entry) => entry.symbol).sort()).toEqual(["000660", "005930"]);
@@ -442,7 +446,7 @@ test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시
   await expect(first).toHaveAttribute("data-last-close", "56700");
   await drag(page, header(page, "cell-1"), 400, 200);
   await expect(first).toHaveAttribute("data-last-close", "56700");
-  await header(page, "cell-0").click({ position: { x: 60, y: 17 } });
+  await header(page, "cell-0").click({ position: { x: 18, y: 17 } });
   const toolbar = page.getByRole("navigation", { name: "드로잉 도구" });
   await expect(toolbar).toBeVisible();
   const toolbarBox = await boxOf(toolbar), frameBox = await boxOf(frame(page, "cell-0"));
@@ -512,7 +516,7 @@ test("포인터 취소·캡처 상실·초점 상실·작업 영역 변경은 �
   await page.mouse.up();
   await expect(stage(page)).not.toHaveAttribute("data-canvas-dragging");
   expect(saved(scenario).canvas).toEqual(persisted);
-  await header(page, "cell-1").click({ position: { x: 60, y: 17 } });
+  await header(page, "cell-1").click({ position: { x: 18, y: 17 } });
   await expect(frame(page, "cell-1")).toHaveAttribute("data-active-cell", "");
 });
 
@@ -647,7 +651,7 @@ test("6px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
   const leftInitial = await boxOf(frame(page, "cell-0"));
   const rightInitial = await boxOf(frame(page, "cell-1"));
   await drag(page, header(page, "cell-1"), (leftInitial.x + leftInitial.width + 6) - rightInitial.x + 3, 0);
-  await header(page, "cell-0").click({ position: { x: 60, y: 17 } });
+  await header(page, "cell-0").click({ position: { x: 18, y: 17 } });
 
   const leftBox = await boxOf(frame(page, "cell-0"));
   const rightBox = await boxOf(frame(page, "cell-1"));
@@ -714,7 +718,7 @@ test("항상 위를 켠 창은 다른 일반 창을 눌러도 위에 머물고 �
   expect(await zIndexOf("watchlist")).toBeGreaterThan(await zIndexOf("cell-0"));
   expect(await zIndexOf("cell-0")).toBeGreaterThan(await zIndexOf("cell-1"));
 
-  await header(page, "cell-0").click({ position: { x: 60, y: 17 } });
+  await header(page, "cell-0").click({ position: { x: 18, y: 17 } });
   expect(await zIndexOf("cell-0")).toBeGreaterThan(await zIndexOf("watchlist"));
   expect(await zIndexOf("watchlist")).toBeGreaterThan(await zIndexOf("cell-1"));
 

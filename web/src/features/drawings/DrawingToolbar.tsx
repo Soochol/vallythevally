@@ -109,7 +109,6 @@ export function DrawingToolbar() {
   const mode = useUiStore((s) => s.prefs.placementMode);
   const shown = useLayoutStore((s) => chartShown(s.layout, mode));
   const hidden = useUiStore((s) => s.prefs.drawing.toolbarHidden);
-  const cellId = useSelectionStore((s) => s.activeCell);
   const [help, setHelp] = useState(false);
   const helpAnchor = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!shown) setHelp(false); }, [shown]);
@@ -122,10 +121,7 @@ export function DrawingToolbar() {
   }, [shown]);
   if (!shown) return null;
   const helpDialog = help && <DrawingHelp anchor={helpAnchor} close={() => setHelp(false)} />;
-  if (hidden) return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar drawing-toolbar-hidden phone:hidden">
-    <button ref={helpAnchor} type="button" className="draw-rail-handle" aria-label="드로잉 도구 막대 보이기" title="드로잉 도구 막대 보이기" onClick={() => { setToolbarHidden(false); surfaceFor(cellId)?.focus(); }}><span aria-hidden="true">»</span></button>
-    {helpDialog}
-  </nav>;
+  if (hidden) return helpDialog || null;
   return <DrawingRail help={help} setHelp={setHelp} helpAnchor={helpAnchor} helpDialog={helpDialog} />;
 }
 
@@ -255,7 +251,15 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
 function DrawingHelp({ anchor, close }: { anchor: React.RefObject<HTMLButtonElement | null>; close(): void }) {
   const keys = useActionKeys();
   const shortcuts = [...toolsByGroup().values()].flat().flatMap((tool) => { const shortcut = allShortcutsOf(keys, toolActionId(tool.tool)); return shortcut ? [{ tool, shortcut }] : []; });
-  return <Popover anchor={anchor} follow placement="right" onClose={close} className="drawing-help" role="dialog" aria-label="드로잉 단축키">
+  const anchorRect = () => {
+    const own = anchor.current?.getBoundingClientRect();
+    if (own && (own.width > 0 || own.height > 0)) return own;
+    const toggle = document.querySelector<HTMLElement>('[data-active-window] [data-testid="chart-drawing-toggle"], [data-testid="chart-drawing-toggle"]')?.getBoundingClientRect();
+    if (toggle && (toggle.width > 0 || toggle.height > 0)) return toggle;
+    const area = document.querySelector<HTMLElement>('main[aria-label="작업 영역"]')?.getBoundingClientRect();
+    return area ? { left: area.left + 8, right: area.left + 8, top: area.top + 8, bottom: area.top + 8 } : undefined;
+  };
+  return <Popover anchor={anchor} anchorRect={anchorRect} follow placement="right" onClose={close} className="drawing-help" role="dialog" aria-label="드로잉 단축키">
     <div className="draw-dialog-head"><strong>드로잉 단축키</strong><button className="icon-btn" aria-label="도움말 닫기" onClick={close}><CloseIcon /></button></div>
     <section className="draw-help-tools" aria-label="도구 단축키"><h3>도구</h3><div>{shortcuts.map(({ tool, shortcut }) => <p key={tool.tool}><span>{tool.label}</span><kbd>{shortcut}</kbd></p>)}</div></section>
     <div className="draw-help-sections">{gestureSections(registeredModes()).map((section) => <section key={section.title} aria-label={section.title}><h3>{section.title}</h3>{section.rows.map((h) => <p key={h.keys}><kbd>{h.keys}</kbd><span>{h.label}</span></p>)}</section>)}</div>

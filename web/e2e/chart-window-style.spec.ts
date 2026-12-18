@@ -78,7 +78,8 @@ test("범례의 머리·OHLC·지표 줄·접기 단추는 모두 같은 x에서
   await openSeeded(page, scenario);
   await expandIfFolded(page);
   const head = await boxOf(headLine(page));
-  const lines = [ohlcLine(page), indicatorRow(page, "m5"), indicatorRow(page, "m20"), indicatorRow(page, "e60"), indicatorRow(page, "vol"), foldButton(page)];
+  const maGroup = cell(page).locator('[data-indicator-group="ma:sma"]');
+  const lines = [ohlcLine(page), maGroup, indicatorRow(page, "e60"), indicatorRow(page, "vol"), foldButton(page)];
   for (const line of lines) {
     await expect(line).toBeVisible();
     expect(Math.abs((await boxOf(line)).x - head.x), "왼쪽 줄 x 차이").toBeLessThanOrEqual(1);
@@ -88,13 +89,15 @@ test("범례의 머리·OHLC·지표 줄·접기 단추는 모두 같은 x에서
   expect(head.x - frame.x).toBeLessThanOrEqual(frame.width / 4);
 });
 
-test("단순 이동평균은 '이동평균 5'로, 지수 이동평균은 종류를 넣어 '이동평균 지수 60'으로 읽는다", async ({ page, scenario }) => {
+test("단순 이동평균 여러 개는 한 줄('이동평균 5 20')로 묶이고 지수 이동평균은 단독 줄('이동평균 지수 60')로 읽는다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   await expandIfFolded(page);
-  await expect(indicatorRow(page, "m5")).toContainText(/^이동평균 5/);
-  await expect(indicatorRow(page, "m20")).toContainText(/^이동평균 20/);
+  const maGroup = cell(page).locator('[data-indicator-group="ma:sma"]');
+  await expect(maGroup).toBeVisible();
+  await expect(maGroup).toContainText("이동평균");
+  await expect(maGroup.locator("[data-indicator-group-item]")).toHaveText(["5", "20"]);
+  await expect(maGroup).not.toContainText("단순");
   await expect(indicatorRow(page, "e60")).toContainText(/^이동평균 지수 60/);
-  await expect(indicatorRow(page, "m5")).not.toContainText("단순");
 });
 
 interface LegendExtents { ohlcBottomInPane: number; panelLegendBottomInPane: number }
@@ -116,9 +119,10 @@ for (const density of DENSITIES) {
     const heights = async (locator: Locator) => (await boxOf(locator)).height;
     expect(await heights(ohlcLine(page)), "시·고·저·종 줄 높이").toBeCloseTo(OHLC_LINE_HEIGHT, 0);
     expect(await heights(indicatorRow(page, "vol")), "아래 패널 지표 줄 높이").toBeCloseTo(PANEL_ROW_HEIGHT, 0);
-    for (const id of ["m5", "m20", "e60"]) expect(await heights(indicatorRow(page, id)), "위 패널 지표 줄 높이").toBeCloseTo(PRICE_PANE_ROW_HEIGHT, 0);
+    const maGroup = cell(page).locator('[data-indicator-group="ma:sma"]');
+    for (const row of [maGroup, indicatorRow(page, "e60")]) expect(await heights(row), "위 패널 지표 줄 높이").toBeCloseTo(PRICE_PANE_ROW_HEIGHT, 0);
     const boxes: Box[] = [];
-    for (const row of [ohlcLine(page), indicatorRow(page, "m5"), indicatorRow(page, "m20"), indicatorRow(page, "e60")]) boxes.push(await boxOf(row));
+    for (const row of [ohlcLine(page), maGroup, indicatorRow(page, "e60")]) boxes.push(await boxOf(row));
     for (const [index, box] of boxes.entries()) {
       const previous = boxes[index - 1];
       if (previous) expect(box.y, `${index}번째 줄이 앞줄과 겹침`).toBeGreaterThanOrEqual(previous.y + previous.height - 1);
@@ -222,7 +226,7 @@ test("이동평균 기간 단추는 TextButton pressed에 작은 색 점이고 �
 
 test("이동평균 설정 화면의 기간 단추와 단순·지수 선택은 plain이다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
-  await indicatorRow(page, "m5").locator("[data-indicator-edit]").click();
+  await cell(page).getByRole("button", { name: "이동평균 5 설정 열기", exact: true }).click();
   const detail = detailRegion(page, "이동평균 설정");
   await expect(detail).toBeVisible();
   const group = detail.getByRole("group", { name: "이동평균 기간" });

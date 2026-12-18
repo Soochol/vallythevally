@@ -58,7 +58,7 @@ for (const { kind, name } of KINDS) {
     await addWindow(page, name);
     await expect(headOf(page, kind)).toContainText(new RegExp(`^.*${name}`));
     if (!(kind in READY_BODIES)) await expect(preparing(page)).toContainText(`${name} 준비 중`);
-    if (kind === "brokers") await expect(body(page, kind)).toContainText("삼성전자");
+    if (kind === "brokers") await expect(body(page, kind).getByTestId("market-symbol-name")).toHaveCount(0);
     await expect(body(page, kind)).toHaveAttribute("data-symbol", "005930");
     await expect(dotOf(page, kind)).toHaveAccessibleName("연동 색: A");
     await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === kind)).toEqual([{ id: kind, link: "a", kind }]);
@@ -66,7 +66,7 @@ for (const { kind, name } of KINDS) {
     await dotOf(page, kind).click();
     await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^B/ }).click();
     await expect(dotOf(page, kind)).toHaveAccessibleName("연동 색: B");
-    if (kind === "brokers") await expect(body(page, kind)).toContainText("SK하이닉스");
+    if (kind === "brokers") await expect(body(page, kind).getByTestId("market-symbol-name")).toHaveCount(0);
     await expect(body(page, kind)).toHaveAttribute("data-symbol", "000660");
     await pollSaved(() => savedWindows(scenario).find((w) => w.kind === kind)?.link).toBe("b");
 

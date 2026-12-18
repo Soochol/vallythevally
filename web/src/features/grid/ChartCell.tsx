@@ -202,7 +202,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       delete active.dataset.indicatorEditing;
     }
     if (editingIndicatorId === null) return;
-    const row = root.querySelector<HTMLElement>(`[data-indicator-row="${CSS.escape(editingIndicatorId)}"]`);
+    const escaped = CSS.escape(editingIndicatorId);
+    const row = root.querySelector<HTMLElement>(`[data-indicator-row="${escaped}"], [data-indicator-group-item="${escaped}"]`);
     if (row) row.dataset.indicatorEditing = "true";
     return () => {
       if (row) delete row.dataset.indicatorEditing;

@@ -110,12 +110,12 @@ test("명령 팔레트에서 투자자로 일별 투자자 창을 열고 연동 
   const win = page.getByTestId("investors-window");
   await expect(win).toBeVisible();
   await expect(win).toHaveAttribute("data-symbol", "005930");
-  await expect(win.getByTestId("market-symbol-name")).toContainText("삼성전자");
+  await expect(win.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(win.getByTestId("investors-table")).toBeVisible();
 
   await selectSymbol(page, "000660");
   await expect(win).toHaveAttribute("data-symbol", "000660");
-  await expect(win.getByTestId("market-symbol-name")).toContainText("SK하이닉스");
+  await expect(win.getByTestId("market-symbol-name")).toHaveCount(0);
 });
 
 test("연동 종목이 없으면 미연동 안내, 지수를 따르면 지수 안내를 보인다", async ({ page, scenario }) => {
@@ -378,7 +378,7 @@ test("투자자 이력 끝과 빈 종목은 공급원 이름 없이 MM/DD부터 
   await expect(win).not.toContainText("키움");
 });
 
-async function openInvestorsAt(page: Page, scenario: Scenario, targetWidth: number) {
+async function openInvestorsAt(page: Page, scenario: Scenario, targetWidth: number, link: "a" | null = "a") {
   registerInvestorDays(scenario);
   const base = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chart = base.windows.find((w) => w.kind === "chart");
@@ -391,7 +391,7 @@ async function openInvestorsAt(page: Page, scenario: Scenario, targetWidth: numb
     revision: base.revision + 1,
     windows: [
       { ...chart, link: "a" as const, symbol: "005930" },
-      { id: "investors", link: "a" as const, kind: "investors" as const },
+      { id: "investors", link, kind: "investors" as const },
     ],
     placement: {
       v: 1 as const,
@@ -439,7 +439,7 @@ test("요약은 개인·외국인·기관계 세 칸으로 이름·금액·연�
 });
 
 test("일별 투자자 도구 줄의 종목 이름은 굵기 500이고 고른 보기 항목은 본문색이다", async ({ page, scenario }) => {
-  await openInvestorsAt(page, scenario, 640);
+  await openInvestorsAt(page, scenario, 640, null);
   const win = page.getByTestId("investors-window");
   const look = await win.evaluate((root) => {
     const name = root.querySelector(".win-toolbar .mw-head-name")!;
@@ -463,7 +463,7 @@ test("일별 투자자 도구 줄의 종목 이름은 굵기 500이고 고른 �
 });
 
 test("일별 투자자의 줄과 단추는 최소 폭과 모든 밀도에서 겹치거나 잘리지 않고 왼쪽 여백은 12px이다", async ({ page, scenario }) => {
-  await openInvestorsAt(page, scenario, 300);
+  await openInvestorsAt(page, scenario, 300, null);
   const win = page.getByTestId("investors-window");
   const frame = page.locator('section[data-canvas-window="investors"]');
   const measure = () => win.evaluate((root) => {

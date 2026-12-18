@@ -55,7 +55,10 @@ async function addIndicator(page: Page, label: string, name: string) {
   if ((await option.getAttribute("aria-selected")) === "true") await dialog.getByRole("button", { name: `${label} 하나 더`, exact: true }).click();
   else await option.click();
   await page.keyboard.press("Escape");
-  await expect(page.locator("[data-indicator-row]").filter({ hasText: name }).last()).toBeVisible();
+  const entry = label === "이동평균"
+    ? page.locator('[data-indicator-group="ma:sma"]').getByRole("button", { name: `${name} 설정 열기`, exact: true }).last()
+    : page.locator("[data-indicator-row]").filter({ hasText: name }).last();
+  await expect(entry).toBeVisible();
 }
 
 async function assertDrawing(page: Page, errors: string[]) {

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Drawing } from "../src/api/generated/Drawing";
 import { cell, expect, test } from "./harness";
+import { withDrawingRail } from "./drawing-probe";
 import { tokenColor } from "./window-probes";
 
 async function expectOverlayMenu(page: Page, menu: Locator): Promise<void> {
@@ -47,6 +48,7 @@ for (const outside of ["거래량 영역", "가격축"] as const) {
 
 test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이트 테마 모두 불투명 --overlay 배경을 쓰고 kbd는 --raised로 구분된다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "default", name: "기본", symbols: ["005930"] }] });
+  withDrawingRail(scenario);
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const box = await cell(page).boundingBox();

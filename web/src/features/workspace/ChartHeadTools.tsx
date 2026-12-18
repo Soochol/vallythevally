@@ -1,4 +1,5 @@
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
+import { surfaceFor } from "../../chart/drawings/DrawingSurface";
 import { isPastViewPeriod } from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
@@ -8,6 +9,7 @@ import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { ClockIcon, MoreIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
@@ -85,6 +87,27 @@ function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; v
   );
 }
 
+function DrawingToggleButton({ cellId }: { readonly cellId: WindowId }) {
+  const hidden = useUiStore((s) => s.prefs.drawing.toolbarHidden);
+  return (
+    <button
+      type="button"
+      className="chart-draw-toggle phone:hidden"
+      data-testid="chart-drawing-toggle"
+      aria-pressed={!hidden}
+      title={hidden ? "그리기 도구 보이기" : "그리기 도구 숨기기"}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        useUiStore.getState().setDrawingPrefs({ toolbarHidden: !hidden });
+        if (event.detail > 0) event.currentTarget.blur();
+        else if (hidden) surfaceFor(cellId)?.focus();
+      }}
+    >
+      그리기
+    </button>
+  );
+}
+
 export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
   const root = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -111,6 +134,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   if (!folded && open) setOpen(false);
   const tools = (
     <>
+      <DrawingToggleButton cellId={cellId} />
       <SimilarChartHeadTools cellId={cellId} />
       <ChartReplayToggle cellId={cellId} variant={variant} available={hasReplay} />
       {!foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}

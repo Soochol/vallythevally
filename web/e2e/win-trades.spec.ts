@@ -116,26 +116,39 @@ test("체결강도 추이선은 하루 분별 자료에 실시간 값을 이어 
   await page.getByTestId("trades-window").screenshot({ path: info.outputPath("strength-trend.png") });
 });
 
-test("큰 체결 강조 기준을 넘은 줄에만 배경색이 있고 일반 줄은 배경이 없다", async ({ page, scenario }) => {
+test("큰 체결 강조 기준을 넘은 줄에도 바탕 띠가 없고 체결량만 600 굵기다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
   const paints = await rows(page).evaluateAll((nodes) => nodes.map((node) => {
     const style = getComputedStyle(node);
-    return { highlighted: node.hasAttribute("data-hl"), shadow: style.boxShadow, background: style.backgroundColor };
+    const qty = node.querySelector<HTMLElement>(".tr-qty")!;
+    const time = node.querySelector<HTMLElement>(".tr-time")!;
+    const price = node.children[1] as HTMLElement;
+    return {
+      highlighted: node.hasAttribute("data-hl"),
+      shadow: style.boxShadow,
+      background: style.backgroundColor,
+      qtyWeight: getComputedStyle(qty).fontWeight,
+      timeWeight: getComputedStyle(time).fontWeight,
+      priceWeight: getComputedStyle(price).fontWeight,
+    };
   }));
   expect(paints.filter((paint) => paint.highlighted)).toHaveLength(1);
   for (const paint of paints) {
+    expect(paint.shadow).toBe("none");
+    expect(paint.background).toBe("rgba(0, 0, 0, 0)");
+    expect(paint.timeWeight).not.toBe("600");
+    expect(paint.priceWeight).not.toBe("600");
     if (paint.highlighted) {
-      expect(paint.shadow).not.toBe("none");
+      expect(paint.qtyWeight).toBe("600");
     } else {
-      expect(paint.shadow).toBe("none");
-      expect(paint.background).toBe("rgba(0, 0, 0, 0)");
+      expect(paint.qtyWeight).not.toBe("600");
     }
   }
 });
 
-test("큰 체결 줄은 창 가장자리에서 4px 들어간 둥근 면이고 글자는 12px에 있으며 툴바 종목명은 600이다", async ({ page, scenario }) => {
+test("큰 체결 줄은 창 가장자리에서 4px 들어간 둥근 면이고 글자는 12px에 있으며 연동 창은 종목 줄이 없다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
@@ -145,20 +158,19 @@ test("큰 체결 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
     const row = root.querySelector("[data-testid=trade-row][data-hl]")!;
     const rowBox = row.getBoundingClientRect();
     const textBox = row.firstElementChild!.getBoundingClientRect();
-    const name = root.querySelector(".win-toolbar .mw-head-name")!;
     return {
       left: rowBox.left - box.left,
       right: box.right - rowBox.right,
       textLeft: textBox.left - box.left,
       radius: getComputedStyle(row).borderTopLeftRadius,
-      nameWeight: getComputedStyle(name).fontWeight,
+      hasToolbar: root.querySelector(".win-toolbar") !== null,
     };
   });
   expect(look.left).toBe(4);
   expect(look.right).toBe(4);
   expect(look.textLeft).toBe(12);
   expect(look.radius).toBe("4px");
-  expect(look.nameWeight).toBe("500");
+  expect(look.hasToolbar).toBe(false);
 });
 
 test("체결 설정 미리보기는 실제 체결 창처럼 가격은 기본 글자색이고 체결량에만 방향 색이 있다", async ({ page, scenario }) => {
@@ -555,7 +567,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     }
   }
 
-  test("연동한 체결 창도 가장 좁은 폭에서 종목명을 보인다", async ({ page, scenario }) => {
+  test("연동한 체결 창은 가장 좁은 폭에서도 종목 줄을 숨기고 설정 단추를 창 머리에 둔다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario, "a");
     const frame = canvasWindow(page, "trades");
     await feedLongFigures(page, scenario);
@@ -564,7 +576,9 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
       element.style.height = `${size.height}px`;
     }, { width: NARROW_STRIP_WIDTHS[0]!, height: SHORT_WINDOW_HEIGHT });
     await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(NARROW_STRIP_WIDTHS[0]!);
-    await expectNarrowStrip(page, "연동 캔버스 최소 폭", false);
+    await expect(page.getByTestId("trades-window").locator(".win-toolbar")).toHaveCount(0);
+    await expect(page.getByTestId("trades-window").getByTestId("market-symbol-name")).toHaveCount(0);
+    await expect(frame.locator("[data-window-header]").getByTestId("trades-settings-button")).toBeVisible();
   });
 
   test("체결 창 도구 줄과 요약 줄은 좁은 폭에서도 겹치지 않고 값과 통합 기준을 보인다", async ({ page, scenario }) => {

@@ -8,7 +8,7 @@ import { test as orderTest } from "./order-window";
 import { CHART_WINDOW, SCENES, type Size, type WindowScene } from "./window-style-scenes";
 
 const VIEWPORT = { width: 1600, height: 1300 };
-const STAGE = { w: VIEWPORT.width - 122, h: VIEWPORT.height - 86 };
+const STAGE = { w: VIEWPORT.width - 72, h: VIEWPORT.height - 86 };
 const THEMES = [{ name: "다크", key: "editorial-dark" }, { name: "화이트", key: "editorial-light" }] as const;
 const DENSITIES: readonly Density[] = DENSITY_SCALE.map((spec) => spec.value);
 const DEFAULT_DENSITY_FOR_STYLE: Density = "compact";
@@ -90,8 +90,8 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "10호가": {
-    toolbar: rows(1, LADDER_PROPOSAL.toolbar), summary: NONE, colhead: rows(1, LADDER_PROPOSAL.colhead), colheadLeading: "cell", pressed: 1,
-    popovers: [search, { name: "10호가 설정", open: "[data-testid=book-settings-button]" }],
+    toolbar: NONE, summary: NONE, colhead: rows(1, LADDER_PROPOSAL.colhead), colheadLeading: "cell", pressed: 1,
+    popovers: [{ name: "10호가 설정", open: "[data-testid=book-settings-button]" }],
   },
   "호가주문": {
     toolbar: rows(1, LADDER_PROPOSAL.toolbar), summary: rows(2, LADDER_PROPOSAL.summary), colhead: rows(1, LADDER_PROPOSAL.colhead), colheadLeading: "cell", quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 2,
@@ -109,12 +109,12 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "체결": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), pressed: 0,
-    popovers: [search, link, { name: "체결 설정", open: "[data-testid=trades-settings-button]" }],
+    toolbar: NONE, summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), pressed: 0,
+    popovers: [link, { name: "체결 설정", open: "[data-testid=trades-settings-button]" }],
   },
   "프로그램 체결": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), pressed: 0,
-    popovers: [search],
+    toolbar: NONE, summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), pressed: 0,
+    popovers: [],
   },
   "고래 체결": {
     toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 1,
@@ -122,7 +122,7 @@ const STYLE: Record<string, WindowStyle> = {
   },
   "거래원 입체": {
     toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: NONE, pressed: 2,
-    popovers: [search],
+    popovers: [],
   },
   "거래원 거래원": {
     toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), pressed: 1,
@@ -138,7 +138,7 @@ const STYLE: Record<string, WindowStyle> = {
   },
   "장전": {
     toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 2,
-    popovers: [search, { name: "장전 도움말", open: "[data-testid=premarket-help-btn]" }],
+    popovers: [{ name: "장전 도움말", open: "[data-testid=premarket-help-btn]" }],
   },
   "테마": {
     toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), colheadLeading: "cell", pressed: 1,
@@ -165,8 +165,8 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [{ name: "지수 당일 설정", open: '[aria-label="지수 당일 설정"]' }],
   },
   "일별 투자자": {
-    toolbar: rows(2, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 3,
-    popovers: [search],
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 3,
+    popovers: [],
   },
 };
 

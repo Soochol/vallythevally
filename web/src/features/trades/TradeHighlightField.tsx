@@ -64,7 +64,7 @@ function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; 
       </div>
       <p className="ts-cap">
         미리보기: {anyFiltered ? "흐린 줄은 걸러져 안 보임" : "걸러진 체결 없음"}
-        {highlight.enabled ? " · 진한 줄은 강조" : ""}
+        {highlight.enabled ? " · 굵은 체결량은 강조" : ""}
       </p>
     </>
   );

@@ -1,5 +1,6 @@
 import type { CDPSession, Page } from "@playwright/test";
-import { cell, chartPeriods, expect, test } from "./harness";
+import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
+import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -168,9 +169,26 @@ test("마우스를 올린 동안 화면이 title을 바꾸거나 지우면 툴�
   await expect(tip).toHaveCount(0);
 });
 
-test("차트 지표 범례의 이름과 단추에 마우스를 올리면 커스텀 툴팁만 하나 뜨고 조상에 기본 title이 남지 않는다", async ({ page }) => {
+test("차트 지표 범례의 이름과 단추에 마우스를 올리면 커스텀 툴팁만 하나 뜨고 조상에 기본 title이 남지 않는다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, {
+      symbol: "005930",
+      venue: "combined",
+      period: "D",
+      chartSettings: {
+        ...SAVED_CHART_BASE_SETTINGS,
+        indicators: [
+          ...SAVED_CHART_BASE_SETTINGS.indicators,
+          { id: "ema20", spec: { kind: "ma", method: "ema", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-5"], width: 1 } },
+        ],
+      },
+    }),
+  });
   await open(page);
-  const row = cell(page).locator("[data-indicator-row]").first();
+  const row = cell(page).locator('[data-indicator-row="ema20"]');
   await expect(row).toBeVisible();
   await expect(row).not.toHaveAttribute("title");
   const name = row.locator("[data-indicator-edit]").first();
@@ -189,10 +207,19 @@ test("차트 지표 범례의 이름과 단추에 마우스를 올리면 커스�
   await expect(tip).toHaveText("숨기기");
   expect(await toggle.evaluate((node) => node.closest("[title]") !== null)).toBe(false);
 
+  const groupedItem = cell(page).locator('[data-indicator-group="ma:sma"] [data-indicator-edit]').first();
+  const groupedLabel = (await groupedItem.getAttribute("title")) ?? "";
+  expect(groupedLabel).toBe("이동평균 5");
+  await groupedItem.hover();
+  await expect(tip).toHaveCount(1);
+  await expect(tip).toHaveText(groupedLabel);
+  expect(await groupedItem.evaluate((node) => node.closest("[title]") !== null)).toBe(false);
+
   await page.mouse.move(AWAY.x, AWAY.y);
   await expect(tip).toHaveCount(0);
   await expect(name).toHaveAttribute("title", label);
   await expect(toggle).toHaveAttribute("title", "숨기기");
+  await expect(groupedItem).toHaveAttribute("title", groupedLabel);
 });
 
 test("중첩된 title 요소의 자식에 마우스를 올리면 조상의 기본 title도 함께 숨겨 툴팁이 두 개 뜨지 않고 떠나면 둘 다 복원된다", async ({ page }) => {

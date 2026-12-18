@@ -26,6 +26,7 @@ import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { ladderRowHeightPx } from "../../layout/windows/orderSettings";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { Badge } from "../ui/Badge";
 import { ColHead } from "../ui/ColHead";
 import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
@@ -33,6 +34,8 @@ import { useOrderWindowAccount } from "../order/useOrderAccount";
 import { useFillAccount } from "../replay-fills/useFillAccount";
 import { useLadderFills, useReplayMoment } from "../replay-fills/useLadderFills";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
+import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
+import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
 import { useRowsPerSide, visibleLadderRows } from "./useRowsPerSide";
@@ -49,6 +52,7 @@ function PastPriceLadder({ id, code, tickRule, ...ladder }: PastPriceLadderProps
 }
 
 function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: InfoPager }) {
+  const collapsed = useSymbolRowCollapsed(id);
   const windowVisible = useWindowVisible();
   const ladderBox = useRef<HTMLDivElement>(null);
   const settings = useOrderSettings();
@@ -110,7 +114,16 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
 
   return (
     <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected || market.feedClosed ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
-      {replay.kind === "live" ? (
+      {collapsed ? (
+        <>
+          <WindowHeadSlot windowId={id} slot="badges">
+            {market.symbolInfo?.nxtEnabled === true && (
+              <span className="mw-head-nxt" data-testid="market-symbol-nxt"><Badge>NXT</Badge></span>
+            )}
+          </WindowHeadSlot>
+          <WindowHeadSlot windowId={id} slot="tools">{settingsPopover}</WindowHeadSlot>
+        </>
+      ) : replay.kind === "live" ? (
         <MarketHead windowId={id} code={code} venue={market.venue} lastPrice={feed.lastPrice} priceWithheld={market.pricesWithheld} previousClose={feed.previousClose} badges trailing={settingsPopover} />
       ) : (
         <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} marginRate={market.symbolInfo?.marginRate} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />

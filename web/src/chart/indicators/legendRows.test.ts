@@ -553,3 +553,103 @@ test("가격 패널 지표 이름 버튼의 Alt+ArrowUp·Alt+ArrowDown은 이동
   expect(priceName.getAttribute("aria-keyshortcuts")).toBeNull();
   legend.dispose();
 });
+
+const groupedMa = (
+  period: number,
+  options: { method?: "sma" | "ema"; color?: string; state?: IndicatorRow["state"] } = {},
+): IndicatorRow => {
+  const method = options.method ?? "sma";
+  const label = method === "sma" ? "이동평균" : "이동평균 지수";
+  return {
+    id: `${method}${period}`,
+    name: `${label} ${period}`,
+    color: options.color ?? "#111",
+    values: [],
+    state: options.state ?? "ok",
+    panel: null,
+    group: { key: `ma:${method}`, label, token: String(period) },
+  };
+};
+
+test("그룹 키가 같은 이동평균이 1개면 단독 줄로 남는다", () => {
+  const legend = newLegend();
+  legend.render([groupedMa(20, { color: "var(--ind-1)" })], []);
+
+  const children = rowsBoxOf(legend).children;
+  expect(children).toHaveLength(1);
+  expect(children[0]!.dataset.indicatorRow).toBe("sma20");
+  expect(children[0]!.dataset.indicatorGroup).toBeUndefined();
+  legend.dispose();
+});
+
+test("같은 키의 이동평균이 2개 이상이면 한 줄로 묶이고 기간 버튼을 누르면 edit 명령을 보낸다", () => {
+  const calls: [string, string, unknown][] = [];
+  const legend = new IndicatorLegend(document.createElement("div"), (id, cmd, anchor) => calls.push([id, cmd, anchor]));
+  legend.render([
+    groupedMa(5, { color: "var(--ind-1)" }),
+    groupedMa(20, { color: "var(--ind-2)" }),
+    groupedMa(60, { color: "var(--ind-3)" }),
+    groupedMa(120, { color: "var(--ind-4)" }),
+  ], []);
+
+  const children = rowsBoxOf(legend).children;
+  expect(children).toHaveLength(1);
+  const group = children[0]!;
+  expect(group.dataset.indicatorGroup).toBe("ma:sma");
+  expect(group.children[0]!.textContent).toBe("이동평균");
+  const buttons = group.children.slice(1);
+  expect(buttons.map((b) => b.textContent)).toEqual(["5", "20", "60", "120"]);
+  expect(buttons.map((b) => b.style.color)).toEqual(["var(--ind-1)", "var(--ind-2)", "var(--ind-3)", "var(--ind-4)"]);
+  expect(buttons.map((b) => b.dataset.indicatorGroupItem)).toEqual(["sma5", "sma20", "sma60", "sma120"]);
+
+  buttons[2]!.dispatch("click");
+  expect(calls).toEqual([["sma60", "edit", buttons[2]]]);
+  legend.dispose();
+});
+
+test("서로 다른 그룹 키(ma:sma, ma:ema)는 분리된다", () => {
+  const legend = newLegend();
+  legend.render([
+    groupedMa(5, { method: "sma" }),
+    groupedMa(10, { method: "ema" }),
+    groupedMa(20, { method: "sma" }),
+    groupedMa(30, { method: "ema" }),
+  ], []);
+
+  const children = rowsBoxOf(legend).children;
+  expect(children).toHaveLength(2);
+  expect(children[0]!.dataset.indicatorGroup).toBe("ma:sma");
+  expect(children[0]!.children[0]!.textContent).toBe("이동평균");
+  expect(children[1]!.dataset.indicatorGroup).toBe("ma:ema");
+  expect(children[1]!.children[0]!.textContent).toBe("이동평균 지수");
+  legend.dispose();
+});
+
+test("오류 상태(calc)의 이동평균은 묶지 않고 단독 줄로 남긴다", () => {
+  const legend = newLegend();
+  legend.render([
+    groupedMa(5),
+    groupedMa(20, { state: "calc" }),
+    groupedMa(60),
+  ], []);
+
+  const children = rowsBoxOf(legend).children;
+  expect(children).toHaveLength(2);
+  expect(children[0]!.dataset.indicatorGroup).toBe("ma:sma");
+  expect(children[0]!.children.slice(1).map((b) => b.textContent)).toEqual(["5", "60"]);
+  expect(children[1]!.dataset.indicatorRow).toBe("sma20");
+  legend.dispose();
+});
+
+test("숨김 상태의 이동평균은 그룹 안에 남고 data-indicator-state=hidden을 가진다", () => {
+  const legend = newLegend();
+  legend.render([
+    groupedMa(5),
+    groupedMa(20, { state: "hidden" }),
+  ], []);
+
+  const buttons = rowsBoxOf(legend).children[0]!.children.slice(1);
+  expect(buttons[0]!.dataset.indicatorState).toBeUndefined();
+  expect(buttons[1]!.dataset.indicatorState).toBe("hidden");
+  legend.dispose();
+});

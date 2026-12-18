@@ -13,6 +13,7 @@ import { useGroupDateStore } from "../../stores/groupDate";
 import { directKiwoomUsable, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useLayoutStore } from "../../stores/layout";
 import { UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
+import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -126,6 +127,7 @@ function NewsBody({ nodes }: { readonly nodes: readonly SafeNewsNode[] }) {
 }
 
 export function NewsWindow({ id }: { readonly id: WindowId }) {
+  const collapsed = useSymbolRowCollapsed(id);
   const scope = useLayoutStore<NewsScope>((s) => {
     const win = s.layout.windows.find((w) => w.id === id);
     return win?.kind === "news" && win.scope === "all" ? "all" : "symbol";
@@ -642,11 +644,14 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     );
   };
 
+  const hideSymbolTitle = collapsed && scope === "symbol";
+
   return (
     <div className="news-window">
       <WindowToolbar
         className="news-toolbar"
         data-testid="news-toolbar"
+        buttons={hideSymbolTitle && directUsable && selectedDate === null}
         trailing={
           <>
             {renderDateTrigger()}
@@ -671,9 +676,11 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
           </>
         }
       >
-        <span className="news-title-label" title={headingText}>
-          {headingText}
-        </span>
+        {!hideSymbolTitle && (
+          <span className="news-title-label" title={headingText}>
+            {headingText}
+          </span>
+        )}
       </WindowToolbar>
       {calendarOpen && directUsable && (
         <JumpCalendar

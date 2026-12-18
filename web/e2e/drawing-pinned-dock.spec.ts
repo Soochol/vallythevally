@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { cell, chartOf, expect, test, type Scenario } from "./harness";
 import { TOOLS } from "../src/chart/drawings/tools";
+import { DRAWING_PREFS_VERSION } from "../src/chart/drawings/prefs";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -18,7 +19,7 @@ async function load(context: BrowserContext, scenario: Scenario, height: number,
     await open.close();
   }
   const state = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: pinned }, revision: state.revision + 1 });
+  scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, version: DRAWING_PREFS_VERSION, toolbarHidden: false, pinnedTools: pinned }, revision: state.revision + 1 });
   const page = await context.newPage();
   await page.setViewportSize({ width: 1440, height });
   await page.goto(`/?symbol=${symbol}`);

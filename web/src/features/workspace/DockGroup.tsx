@@ -20,6 +20,7 @@ import { closeWindow, LAST_CHART_REASON } from "./manage";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
 import { focusWithoutActivation, revealTab } from "./focus";
 import { windowTabLabel } from "./tabLabel";
+import { WindowHeadSlotHost } from "./windowHeadSlot";
 
 export const tabId = (window: WindowId) => `window-tab-${window}`;
 const panelId = (group: string) => `window-panel-${group}`;
@@ -249,6 +250,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
                       <TabLabel window={window} />
                     </button>
                     <LinkDot window={window} selected={selected} />
+                    {selected && <WindowHeadSlotHost windowId={window.id} slot="badges" />}
                     <CloseTab window={window} selected={selected} onClosed={() => focusShownTab(group.id)} />
                   </span>
                 );
@@ -262,6 +264,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
           {stripOverflow.overflowing && <TabListMenu group={group} onSelect={select} />}
           {shown.kind === "chart" && <ChartHeadTools key={shown.id} cellId={shown.id} variant="dock" />}
           {shown.kind === "index_intraday" && <IndexIntradayHeadTools key={shown.id} windowId={shown.id} variant="dock" />}
+          <WindowHeadSlotHost windowId={shown.id} slot="tools" />
           {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
         </span>
       </div>

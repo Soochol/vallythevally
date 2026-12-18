@@ -79,7 +79,7 @@ async function boundedFields(page: Page) {
 const priceIndicators: ChartSettings["indicators"] = [
   { id: "ma", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
   { id: "ichi", spec: { kind: "ichimoku", conversion: 3, base: 5, spanB: 8, displacement: 6 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
-  { id: "hidden", spec: { kind: "ma", method: "sma", period: 7 }, panel: "price", visible: false, style: { colors: ["ind-3"], width: 1 } },
+  { id: "hidden", spec: { kind: "ma", method: "ema", period: 7 }, panel: "price", visible: false, style: { colors: ["ind-3"], width: 1 } },
 ];
 
 test("all legend owners bound native main and shifted future fields without hover source or fit work", async ({ page, scenario }, testInfo) => {

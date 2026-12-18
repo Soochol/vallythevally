@@ -19,6 +19,7 @@ import { formatHistoryStart, NO_SYMBOL_DATA_EDGE } from "../../lib/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
+import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
@@ -326,11 +327,13 @@ function InvestorsStockBody({
   id,
   code,
   view,
+  collapsed,
   onUpdateView,
 }: {
   readonly id: WindowId;
   readonly code: SymbolCode;
   readonly view: InvestorView;
+  readonly collapsed: boolean;
   readonly onUpdateView: (patch: Partial<InvestorView>) => void;
 }) {
   const windowVisible = useWindowVisible();
@@ -440,9 +443,11 @@ function InvestorsStockBody({
       data-period={view.period}
     >
       <div className="inv-head">
-        <WindowToolbar className="inv-head-name">
-          <MarketSymbolName windowId={id} code={code} />
-        </WindowToolbar>
+        {!collapsed && (
+          <WindowToolbar className="inv-head-name">
+            <MarketSymbolName windowId={id} code={code} />
+          </WindowToolbar>
+        )}
         <WindowToolbar className="inv-head-controls">{controls}</WindowToolbar>
       </div>
       {body}
@@ -451,6 +456,7 @@ function InvestorsStockBody({
 }
 
 export function InvestorsWindow({ id }: { id: WindowId }) {
+  const collapsed = useSymbolRowCollapsed(id);
   const code = useLinkedSymbol(id);
   const symbolName = useSymbolInfo(code).data?.name ?? null;
   const [view, updateView] = useInvestorView(id);
@@ -465,16 +471,18 @@ export function InvestorsWindow({ id }: { id: WindowId }) {
         data-preset={view.preset}
         data-period={view.period}
       >
-        <WindowToolbar>
-          <InlineSymbolInput
-            windowId={id}
-            code={code}
-            name={symbolName}
-            placeholder="종목 미선택"
-            className="mw-head-name"
-            testId="market-symbol-name"
-          />
-        </WindowToolbar>
+        {!collapsed && (
+          <WindowToolbar>
+            <InlineSymbolInput
+              windowId={id}
+              code={code}
+              name={symbolName}
+              placeholder="종목 미선택"
+              className="mw-head-name"
+              testId="market-symbol-name"
+            />
+          </WindowToolbar>
+        )}
         {code === null ? (
           <UnlinkedEmptyState id={id} />
         ) : (
@@ -492,6 +500,7 @@ export function InvestorsWindow({ id }: { id: WindowId }) {
       id={id}
       code={code}
       view={view}
+      collapsed={collapsed}
       onUpdateView={updateView}
     />
   );

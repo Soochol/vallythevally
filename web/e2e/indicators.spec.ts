@@ -95,9 +95,10 @@ test("열기만 하면 v1 차트 설정을 서버에 쓰지 않고, 기본 거�
   expect(firstChart(saved).chartSettings).toMatchObject({ v: 1, indicators: [] });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(page.locator("[data-indicator-row]")).toHaveCount(5);
+  await expect(page.locator("[data-indicator-row]")).toHaveCount(1);
   await expect(page.locator("[data-indicator-row]", { hasText: "거래량" })).toHaveCount(1);
-  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 5" })).toHaveCount(1);
+  await expect(page.locator('[data-indicator-group="ma:sma"]')).toContainText("이동평균");
+  await expect(page.getByRole("button", { name: "이동평균 5 설정 열기", exact: true })).toBeVisible();
   await page.clock.runFor(2500);
   expect(puts).toEqual([]);
   const after: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -353,7 +354,7 @@ test("범례 설정 패널에서 테마 색을 고르면 토큰을, 색상표의
   await pollSaved(saved).toEqual([...baseMaColors, ["ind-5"], ["ind-6"]]);
 
   const openMaStyle = async (name: string, period: number) => {
-    await page.locator("[data-indicator-row]", { hasText: name }).locator("[data-indicator-edit]").click();
+    await page.getByRole("button", { name: `${name} 설정 열기`, exact: true }).click();
     const panel = detailRegion(page, "이동평균 설정");
     await expect(panel).toBeVisible();
     const dot = panel.getByRole("button", { name: `이동평균 ${period} 색·굵기`, exact: true });
@@ -747,9 +748,9 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
 
   await pollSaved(savedMaColors).toEqual(["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6"]);
 
-  const ma20Row = page.locator("[data-indicator-row]", { hasText: "이동평균 20" });
-  await expect(ma20Row).toBeVisible();
-  await ma20Row.locator("[data-indicator-edit]").click();
+  const ma20Btn = page.getByRole("button", { name: "이동평균 20 설정 열기", exact: true });
+  await expect(ma20Btn).toBeVisible();
+  await ma20Btn.click();
   const panel = detailRegion(page, "이동평균 설정");
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
@@ -761,9 +762,8 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await expect(rightPanel(page)).toBeHidden();
 
   const legendContrast = () =>
-    ma20Row.evaluate((row) => {
-      const valueSpan = row.querySelector<HTMLElement>("[data-indicator-values] > span");
-      const fg = valueSpan ? getComputedStyle(valueSpan).color : "";
+    ma20Btn.evaluate((btn) => {
+      const fg = getComputedStyle(btn).color;
       const bg = getComputedStyle(document.documentElement).getPropertyValue("--chart-bg").trim();
       const parseRgb = (text: string): [number, number, number] | null => {
         const full = /^#[0-9a-f]{3}$/i.test(text) ? text.replace(/[0-9a-f]/gi, "$&$&") : text;
@@ -797,7 +797,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await expect.poll(async () => (await legendContrast()).ratio).toBeGreaterThanOrEqual(3.5);
   expect(savedMaColors()).toEqual(["ind-1", "#F6E3A0", "ind-3", "ind-4", "ind-5", "ind-6"]);
 
-  await ma20Row.locator("[data-indicator-edit]").click();
+  await ma20Btn.click();
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
   await expect(panel.getByText(/테마 대비 자동 보정 표시/)).toBeVisible();

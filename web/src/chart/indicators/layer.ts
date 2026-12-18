@@ -93,6 +93,12 @@ export interface IndicatorPanelInfo {
   axisExplicit?: boolean;
 }
 
+export interface IndicatorRowGroup {
+  readonly key: string;
+  readonly label: string;
+  readonly token: string;
+}
+
 export interface IndicatorRow {
   id: string;
   name: string;
@@ -103,6 +109,7 @@ export interface IndicatorRow {
   detail?: { status: string; summary: string; rows: readonly FinancialDetailRow[]; reports: readonly FinancialReport[] };
   panel: IndicatorPanelInfo | null;
   draggable?: boolean;
+  group?: IndicatorRowGroup;
 }
 
 export interface FinancialReport { readonly label: string; readonly rows: readonly FinancialDetailRow[] }
@@ -1065,6 +1072,14 @@ export class IndicatorLayer {
                 return { text: this.legendText(config, pt), color };
               });
       const primary = lines.findIndex((l) => !isBarLine(l));
+      const group: IndicatorRowGroup | undefined =
+        config.panel === "price" && config.spec.kind === "ma"
+          ? {
+              key: `ma:${config.spec.method}`,
+              label: config.spec.method === "sma" ? "이동평균" : "이동평균 지수",
+              token: String(config.spec.period),
+            }
+          : undefined;
       return {
         id: config.id,
         name: specName(config.spec),
@@ -1076,6 +1091,7 @@ export class IndicatorLayer {
         state,
         panel: panelInfo,
         draggable,
+        ...(group === undefined ? {} : { group }),
       };
     });
   }

@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
-import { cell, chartPeriods, expect, test, pollSaved } from "./harness";
+import { cell, chartPeriods, expect, pollSaved, reloadChart, test } from "./harness";
 import { expandDock } from "./drawing-probe";
 
 test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지막 분봉 복원을 지원한다", async ({ scenario, page }) => {
@@ -61,7 +61,7 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await page.getByRole("menuitemradio", { name: "강", exact: true }).click();
   await expect(magnet).toBeFocused();
   await pollSaved(async () => scenario.documents.uiPrefs().drawing.magnetStrength).toBe("strong");
-  await page.reload(); await expandDock(page); await magnet.click({ button: "right" });
+  await reloadChart(page); await expandDock(page); await magnet.click({ button: "right" });
   await expect(page.getByRole("menuitemradio", { name: "강", exact: true })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape"); await expect(magnet).toBeFocused();
   await magnet.hover(); await page.mouse.down();
