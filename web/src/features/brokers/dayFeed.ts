@@ -4,6 +4,7 @@ import type { BrokerDaySource } from "../../api/generated/BrokerDaySource";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { withReadRetry } from "../../api/retry";
 import { recordFeedGap, type ScreenFeedEvent } from "../../feed/lossGate";
 import { appendSnapshots, type BrokerEvent, type BrokerState, compactBrokerState, EMPTY_BROKER_STATE, reduceBrokerEvents } from "./model";
 
@@ -297,7 +298,9 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
     const { signal } = controller;
     const fallback = initial && allowFallback && liveState.grid.times.length === 0 ? "latest" : undefined;
     try {
-      const reply = await deps.fetchDay(code, date, initial ? undefined : cursor, signal, fallback);
+      const reply = initial
+        ? await withReadRetry((s) => deps.fetchDay(code, date, undefined, s ?? signal, fallback), signal)
+        : await deps.fetchDay(code, date, cursor, signal, fallback);
       if (disposed || sessionId !== expectedSession || signal.aborted) return;
       inFlight = false;
       if (reply.source === "none") {

@@ -13,6 +13,7 @@ import {
 } from "lightweight-charts";
 import { useEffect, useRef, useState } from "react";
 import { fetchBarsPage, fetchJumpPage } from "../../api/bars";
+import { withReadRetry } from "../../api/retry";
 import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
 import type { Venue } from "../../api/generated/Venue";
@@ -673,8 +674,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     };
 
     const feed = new JumpableFeed(
-      (q, signal) => fetchBarsPage(q, signal),
-      (q, signal) => fetchJumpPage(q, signal),
+      (q, signal) => withReadRetry((s) => fetchBarsPage(q, s ?? signal), signal),
+      (q, signal) => withReadRetry((s) => fetchJumpPage(q, s ?? signal), signal),
       {
         reset: (history) => handleHistory(history, "reset"),
         jumpEntered: (history) => handleHistory(history, "jump"),

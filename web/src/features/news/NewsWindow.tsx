@@ -5,6 +5,7 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { NewsItem } from "../../api/generated/NewsItem";
 import type { NewsScope } from "../../api/generated/NewsScope";
 import { useSymbolInfo } from "../../api/queries";
+import { withReadRetry } from "../../api/retry";
 import { kstDateOf } from "../../chart/barJump";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
@@ -280,8 +281,12 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     const limit = Math.min(200, Math.max(40, daySpanBetween(minDate, maxDate) + 15));
     const before = maxDate < currentKstDate() ? nextDayUnixSec(maxDate) : undefined;
 
-    void fetchBarsPage(
-      { symbol: targetCode, venue: "combined", period: "D", ...(before !== undefined ? { before } : {}), limit },
+    void withReadRetry(
+      (s) =>
+        fetchBarsPage(
+          { symbol: targetCode, venue: "combined", period: "D", ...(before !== undefined ? { before } : {}), limit },
+          s,
+        ),
       controller.signal,
     )
       .then((page) => {

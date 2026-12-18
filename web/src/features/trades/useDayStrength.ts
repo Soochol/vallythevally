@@ -26,7 +26,6 @@ export function useDayStrength(code: SymbolCode, tradedAt: UnixSeconds | null, e
     enabled: enabled && date !== null,
     staleTime: DAY_STRENGTH_STALE_MS,
     refetchOnWindowFocus: false,
-    retry: false,
   });
   return query.data ?? NO_STRENGTHS;
 }

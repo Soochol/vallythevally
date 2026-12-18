@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as backtestApi from "../../../api/backtest";
+import * as barsApi from "../../../api/bars";
 import type { BarsPage } from "../../../api/generated/BarsPage";
-import { fetchMinute, type PageSource, type StockProgress, type ViSource } from "./fetch";
+import { ApiRequestError } from "../../../api/http";
+import { apiPages, apiVi, fetchMinute, type PageSource, type StockProgress, type ViSource } from "./fetch";
 import { kstStartSeconds } from "./limits";
 
 const DAY = kstStartSeconds("2026-11-02");
@@ -54,5 +57,47 @@ describe("분봉 받기", () => {
       ["005930", 2, null],
       ["000660", null, "VI 기록을 읽지 못해 VI 구간 없이 돕니다: 수집 저장소 없음"],
     ]);
+  });
+
+  it("apiPages와 apiVi는 429 retryAt 뒤 재시도해 성공하고 3연속 실패하면 예외를 던진다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+    const ac = new AbortController();
+    try {
+      let pageCalls = 0;
+      vi.spyOn(barsApi, "fetchBarsPage").mockImplementation(async () => {
+        pageCalls += 1;
+        if (pageCalls === 1) throw limited();
+        return { symbol: "005930", venue: "krx", period: "60m", bars: [bar(DAY)], current: null, nextBefore: null, seq: null };
+      });
+      const p1 = apiPages("005930", "60m", undefined, ac.signal);
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect((await p1).bars).toHaveLength(1);
+      expect(pageCalls).toBe(2);
+
+      let viCalls = 0;
+      vi.spyOn(backtestApi, "fetchBacktestVi").mockImplementation(async () => {
+        viCalls += 1;
+        if (viCalls === 1) throw limited();
+        return { code: "005930", covered: ["2026-11-02"], days: [] };
+      });
+      const p2 = apiVi("005930", { from: "2026-11-02", to: "2026-11-02" }, ac.signal);
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect((await p2).covered).toEqual(["2026-11-02"]);
+      expect(viCalls).toBe(2);
+
+      let failCalls = 0;
+      vi.spyOn(barsApi, "fetchBarsPage").mockImplementation(async () => {
+        failCalls += 1;
+        throw limited();
+      });
+      const p3 = apiPages("005930", "60m", undefined, ac.signal).catch((e: unknown) => e);
+      for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(3_500);
+      expect(failCalls).toBe(3);
+      expect(await p3).toBeInstanceOf(ApiRequestError);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 });

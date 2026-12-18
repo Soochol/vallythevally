@@ -1,5 +1,6 @@
 import { fetchBarsPage } from "../../../api/bars";
 import { fetchBacktestVi } from "../../../api/backtest";
+import { withReadRetry } from "../../../api/retry";
 import type { BacktestVi } from "../../../api/generated/BacktestVi";
 import type { BarsPage } from "../../../api/generated/BarsPage";
 import type { MinutePeriod } from "../../../lib/symbol";
@@ -20,9 +21,9 @@ export type PageSource = (code: string, period: MinutePeriod, before: number | u
 
 export type ViSource = (code: string, range: MinuteRange, signal: AbortSignal) => Promise<BacktestVi>;
 
-export const apiVi: ViSource = (code, range, signal) => fetchBacktestVi(code, range.from, range.to, signal);
+export const apiVi: ViSource = (code, range, signal) => withReadRetry((s) => fetchBacktestVi(code, range.from, range.to, s ?? signal), signal);
 
-export const apiPages: PageSource = (code, period, before, signal) => fetchBarsPage({ symbol: code, venue: "krx", period, limit: PAGE_BARS, before }, signal);
+export const apiPages: PageSource = (code, period, before, signal) => withReadRetry((s) => fetchBarsPage({ symbol: code, venue: "krx", period, limit: PAGE_BARS, before }, s ?? signal), signal);
 
 export async function fetchStock(code: string, period: MinutePeriod, range: MinuteRange, pages: PageSource, signal: AbortSignal, onProgress: (p: StockProgress) => void, vi: ViSource = apiVi): Promise<MinuteBars> {
   const from = kstStartSeconds(range.from);

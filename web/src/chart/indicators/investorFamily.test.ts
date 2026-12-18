@@ -1,9 +1,10 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { DayHistory } from "../../api/generated/DayHistory";
 import type { InvestorNetSharesDay } from "../../api/generated/InvestorNetSharesDay";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { ApiRequestError } from "../../api/http";
 import type { IndicatorConfig } from "../settings";
 import type { ThemeTokens } from "../theme";
 import { InvestorFlowController } from "./investorFamily";
@@ -160,5 +161,50 @@ describe("InvestorFlowController", () => {
     expect(ctl.feedState()).toBe("failed");
     expect(ctl.row(FOREIGN_CONFIG, t1, TOKENS, null).values.map((v) => v.text)).toEqual(["투자자 수급 조회 실패"]);
     ctl.dispose();
+  });
+
+  test("retries after 429 retryAt without failed state and marks failed after 3 consecutive 429s", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+    const t1 = kstSec("2026-11-16T00:00:00");
+    const bars: Bar[] = [{ t: t1, o: 50_000, h: 51_000, l: 49_500, c: 50_000, v: 100_000 }];
+    try {
+      let calls = 0;
+      const ctl = new InvestorFlowController(
+        { bars: () => bars, tokens: () => TOKENS, configs: () => [FOREIGN_CONFIG], onInvestorChanged: () => {} },
+        {
+          fetchInvestorNetShares: async () => {
+            calls += 1;
+            if (calls === 1) throw limited();
+            return makePage([]);
+          },
+        },
+      );
+      ctl.setTarget({ symbol: "005930", period: "D" });
+      await Promise.resolve();
+      expect(ctl.feedState()).toBe("loading");
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(calls).toBe(2);
+      expect(ctl.feedState()).toBe("ready");
+      ctl.dispose();
+
+      let failCalls = 0;
+      const failCtl = new InvestorFlowController(
+        { bars: () => bars, tokens: () => TOKENS, configs: () => [FOREIGN_CONFIG], onInvestorChanged: () => {} },
+        {
+          fetchInvestorNetShares: async () => {
+            failCalls += 1;
+            throw limited();
+          },
+        },
+      );
+      failCtl.setTarget({ symbol: "005930", period: "D" });
+      for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(3_500);
+      expect(failCalls).toBe(3);
+      expect(failCtl.feedState()).toBe("failed");
+      failCtl.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

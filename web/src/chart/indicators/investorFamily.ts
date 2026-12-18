@@ -6,6 +6,7 @@ import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { fetchInvestorNetShares } from "../../api/investors";
+import { withReadRetry } from "../../api/retry";
 import { isIndexCode } from "../../lib/symbol";
 import { kstDateOf } from "../barJump";
 import { earliestHistoryDay } from "../../session/sharedLimits";
@@ -278,7 +279,7 @@ export class InvestorFlowController {
     const ac = new AbortController();
     this.fetching = true;
     this.abort = ac;
-    this.fetchHistory(symbol, from, gap.to, ac.signal).then(
+    withReadRetry((s) => this.fetchHistory(symbol, from, gap.to, s ?? ac.signal), ac.signal).then(
       (page) => {
         if (this.disposed || gen !== this.gen) return;
         this.fetching = false;

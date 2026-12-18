@@ -70,7 +70,6 @@ function usePhoneSymbolProgram(code: SymbolCode, live: boolean, active: boolean)
     enabled: historyEnabled,
     staleTime: PROGRAM_HISTORY_STALE_MS,
     refetchOnWindowFocus: false,
-    retry: false,
   });
 
   useEffect(() => {
