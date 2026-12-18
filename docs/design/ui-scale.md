@@ -60,11 +60,23 @@
 
 ## 뜨는 틀과 고르기 단추
 
-뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 `frame`을 주면 같은 틀로 그린다.
+뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 제목이 필요 없는 메뉴나 보조 판은 `head`를 생략한다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 항상 `PopoverFrame`으로 그린다. `Popover` 예외 목록(풍선 도움말, 토스트, 대화 상자 바탕, 휴대폰, 소개 페이지)에 이름이 없는 파일은 `PopoverFrame`을 직접 쓰거나 `PopoverFrame`을 그리는 자식에 위임해야 한다.
 
+| 항목 | 팝오버·메뉴 | 대화 상자 |
+| --- | --- | --- |
+| 배경 면 | `--overlay` | `--overlay` |
+| 왼쪽 시작선 | 12px(아이콘 있는 줄은 아이콘 12px, 글자 36px) | 단마다 16px(아이콘 있는 줄은 글자 40px) |
+| 제목 | 13px(`--fs-b`) · 500 | 17px(`--fs-l`) · 600(대화 상자마다 하나) |
+| 본문 글자 | 12px(`--fs-s`) | 13px(`--fs-b`) |
+| 줄 높이 | 고르는 줄 28px(`--ctl-m`) | 시스템 설정 갈래 줄 32px(`--s6`) |
+| 묶음 이름표 | 11px(`--fs-xs`) · 500 · `--text-3` | 500 · `--text-3` |
+
+- 뜨는 화면에는 14px·20px 글자와 700 굵기를 쓰지 않는다. 대화 상자의 600 굵기 글자 비율은 20% 이하다.
 - 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 고른 조각은 `--raised` 면과 600 굵기로 나타내고 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다.
 - 목록형 고른 줄(`PopItem` `selected`)은 `--accent-soft` 면과 600 굵기로 나타내고 확인 표시를 따로 두지 않는다. 역할은 `menuitemradio`(기본) · `radio` · `option` · `menuitem` 중에서 고른다.
 - 켜고 끄는 한 줄은 `PopSwitchRow`이고 역할은 `switch`다. 이름표와 스위치가 같은 라벨에 묶인다.
+- 단축키 표시는 `ui/Kbd` 하나로 그리고 테두리 없는 `--raised` 면을 쓴다.
+- 시스템 설정 왼쪽 `시스템 설정` 이름표는 13px 500 `--text-2`이고, 오른쪽 갈래 제목은 17px 600이다.
 
 ## 공용 부품
 
@@ -85,7 +97,7 @@
 | --- | --- |
 | `src/styles/scaleRules.test.ts` | 척도 밖 값이 영역별 기준 파일과 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준 파일은 `src/styles/*.css`는 시트마다 `src/styles/scale-baseline/<시트 이름>.json`, `src/features/<기능>/`과 `src`의 다른 폴더는 그 폴더의 `scale-baseline.json`, `src` 바로 아래 파일은 `src/scale-baseline.json`이다. 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다(위반이 0이 된 영역의 파일은 지워진다) |
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
-| `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양, 글자 위계(창과 다섯 페이지) |
+| `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양, 글자 위계(창과 다섯 페이지), 뜨는 화면 `PopoverFrame`·`--overlay`·묶음 이름표 색 |
 | `src/styles/selRing.test.ts` | 고른 표시에 밑줄·왼쪽 띠가 없다 |
 | `src/styles/scrollbar.test.ts` | 스크롤바 모양이 `index.css` 한 곳에만 있다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
