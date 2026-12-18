@@ -46,6 +46,7 @@ export const READ_CLASS_LABEL: Readonly<Record<OpsReadClass, string>> = {
   pattern_search: "유사 패턴 검색",
   backtest: "백테스트",
   backtest_sweep: "백테스트 탐색",
+  client_ip: "IP 요청 한도",
 };
 
 export interface AgeDisplay {

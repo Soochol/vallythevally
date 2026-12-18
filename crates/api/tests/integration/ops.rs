@@ -347,7 +347,7 @@ async fn status_of(browser: &mut Browser) -> OpsStatus {
 }
 
 fn idle_status(hub: OpsCell<OpsHubStatus>, generated_at: i64) -> OpsStatus {
-    let rejections = ["source", "shared", "pattern_search", "backtest", "backtest_sweep"].map(|class| serde_json::from_value(json!({ "class": class, "count": 0 })).unwrap());
+    let rejections = ["source", "shared", "pattern_search", "backtest", "backtest_sweep", "client_ip"].map(|class| serde_json::from_value(json!({ "class": class, "count": 0 })).unwrap());
     OpsStatus {
         accounts: OpsAccounts { count: OpsCell::Known(2), limit: 100 },
         reads: contract::ops::OpsReads { rejections: rejections.to_vec(), query_lanes: OpsCell::Unknown, backtest: OpsCell::Unknown },
@@ -446,7 +446,7 @@ async fn status_reports_reads_boards_upstream_and_assist_without_broker_names() 
 
     let body = answer(&mut front.operator, Method::GET, STATUS).await.2;
     let status: OpsStatus = serde_json::from_str(&body).unwrap();
-    assert_eq!(status.reads.rejections.iter().map(|row| row.count).collect::<Vec<_>>(), [1, 0, 0, 0, 0]);
+    assert_eq!(status.reads.rejections.iter().map(|row| row.count).collect::<Vec<_>>(), [1, 0, 0, 0, 0, 0]);
     assert_eq!(status.reads.backtest, OpsCell::Known(OpsBacktestQueue { running: 0, waiting: 0 }));
     assert_eq!(status.upstream, OpsCell::Known(OpsUpstream { phase: OpsSourcePhase::Outage, observed_at: now.unix() }));
     let unused = OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 });

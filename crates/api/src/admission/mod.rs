@@ -3,7 +3,7 @@ pub(crate) mod signup;
 #[cfg(test)]
 mod tests;
 
-use crate::app::{AppState, Shared};
+use crate::app::Shared;
 use crate::config::ConfigError;
 use crate::error::ApiError;
 use axum::extract::{Request, State};
@@ -11,10 +11,12 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use buckets::{Limiter, Rate};
+use buckets::{Limiter, PRUNE_ABOVE_BUCKETS, Rate};
 use contract::ticket::AccountId;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const CLIENT_IP_HEADER_NAME: &str = "TIKK_API_CLIENT_IP_HEADER";
 const LEGAL_READY_NAME: &str = "TIKK_API_LEGAL_READY";
@@ -129,16 +131,36 @@ enum Refused {
 pub(crate) struct Admission {
     limits: Option<Limits>,
     settings: GuardSettings,
+    refused_requests: AtomicU64,
+    warned_at_ms: Mutex<HashMap<IpAddr, i64>>,
     pub(crate) signup_changes: tokio::sync::Mutex<()>,
 }
 
 impl Admission {
     pub(crate) fn unlimited() -> Admission {
-        Admission { limits: None, settings: GuardSettings::default(), signup_changes: tokio::sync::Mutex::new(()) }
+        Admission { limits: None, settings: GuardSettings::default(), refused_requests: AtomicU64::new(0), warned_at_ms: Mutex::default(), signup_changes: tokio::sync::Mutex::new(()) }
     }
 
     pub(crate) fn limited(settings: GuardSettings) -> Admission {
-        Admission { limits: Some(Limits::new()), settings, signup_changes: tokio::sync::Mutex::new(()) }
+        Admission { limits: Some(Limits::new()), settings, refused_requests: AtomicU64::new(0), warned_at_ms: Mutex::default(), signup_changes: tokio::sync::Mutex::new(()) }
+    }
+
+    pub(crate) fn refused_requests(&self) -> u64 {
+        self.refused_requests.load(Ordering::Relaxed)
+    }
+
+    fn note_refused_request(&self, address: IpAddr, path: &str, now_ms: i64) {
+        self.refused_requests.fetch_add(1, Ordering::Relaxed);
+        let mut warned = self.warned_at_ms.lock().expect("IP 한도 경고 잠금");
+        if warned.len() > PRUNE_ABOVE_BUCKETS {
+            warned.retain(|_, at_ms| now_ms - *at_ms < crate::read_limit::REJECTION_WARN_EVERY_MS);
+        }
+        if warned.get(&address).is_some_and(|at_ms| now_ms - *at_ms < crate::read_limit::REJECTION_WARN_EVERY_MS) {
+            return;
+        }
+        warned.insert(address, now_ms);
+        drop(warned);
+        tracing::warn!(client = %client_fingerprint(address), route = %route_of(path), "IP 요청 한도로 거절했습니다");
     }
 
     pub(crate) fn legal_ready(&self) -> bool {
@@ -160,17 +182,19 @@ impl Admission {
         limits.account(write).admit(account, now_ms).map_err(ApiError::too_many_requests_after)
     }
 
-    fn check(&self, state: &AppState, method: &Method, path: &str, headers: &HeaderMap) -> Result<(), Refused> {
+    fn check(&self, now_ms: i64, method: &Method, path: &str, headers: &HeaderMap) -> Result<(), Refused> {
         if path.starts_with("/internal/") && self.came_through_ingress(headers) {
             return Err(Refused::NotFound);
         }
         let Some(limits) = &self.limits else { return Ok(()) };
-        let now_ms = state.clock.now_ms();
         if let Some(address) = self.client_ip(headers) {
             let login = matches!(*method, Method::GET | Method::HEAD).then(|| LoginStep::of(path)).flatten();
-            limits.requests.admit(address, now_ms).map_err(|wait_ms| match login {
-                Some(_) => Refused::LoginPage { wait_ms },
-                None => Refused::Request { retry_at_ms: now_ms + wait_ms, wait_ms },
+            limits.requests.admit(address, now_ms).map_err(|wait_ms| {
+                self.note_refused_request(address, path, now_ms);
+                match login {
+                    Some(_) => Refused::LoginPage { wait_ms },
+                    None => Refused::Request { retry_at_ms: now_ms + wait_ms, wait_ms },
+                }
             })?;
             if let Some(step) = login {
                 limits.login(step).admit(address, now_ms).map_err(|wait_ms| Refused::LoginPage { wait_ms })?;
@@ -178,6 +202,14 @@ impl Admission {
         }
         Ok(())
     }
+}
+
+fn client_fingerprint(address: IpAddr) -> String {
+    crate::secrets::sha256(&address.to_string()).iter().take(4).map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn route_of(path: &str) -> String {
+    path.split('/').take(3).collect::<Vec<_>>().join("/")
 }
 
 fn retry_after(mut response: Response, wait_ms: i64) -> Response {
@@ -196,7 +228,7 @@ fn login_limited_page() -> Response {
 
 pub(crate) async fn gate(State(state): Shared, request: Request, next: Next) -> Response {
     let (parts, body) = request.into_parts();
-    match state.admission.check(&state, &parts.method, parts.uri.path(), &parts.headers) {
+    match state.admission.check(state.clock.now_ms(), &parts.method, parts.uri.path(), &parts.headers) {
         Ok(()) => next.run(Request::from_parts(parts, body)).await,
         Err(Refused::NotFound) => ApiError::not_found().into_response(),
         Err(Refused::Request { retry_at_ms, wait_ms }) => state.vault_cors(&parts.headers, retry_after(ApiError::too_many_requests_until(retry_at_ms).into_response(), wait_ms)),

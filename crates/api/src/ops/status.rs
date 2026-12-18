@@ -68,7 +68,11 @@ impl StatusBoard {
         OpsStatus {
             accounts: OpsAccounts { count: accounts.into(), limit: state.max_accounts() },
             reads: OpsReads {
-                rejections: READ_CLASSES.iter().map(|(class, shown)| OpsRejections { class: *shown, count: state.rejected_reads(*class) }).collect(),
+                rejections: READ_CLASSES
+                    .iter()
+                    .map(|(class, shown)| OpsRejections { class: *shown, count: state.rejected_reads(*class) })
+                    .chain([OpsRejections { class: OpsReadClass::ClientIp, count: state.admission.refused_requests() }])
+                    .collect(),
                 query_lanes: query_lanes.into(),
                 backtest: reads.map(backtest_queue).into(),
             },
