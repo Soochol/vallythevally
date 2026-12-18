@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { basePrice, buildDefaultLadder, buildLadder, buildLadderRows, defaultLadderPrices, gridPrices, isSinglePriceBook, LADDER_ROWS, limitRowsOf, maxBookQuantity, ratioSplit, trimSinglePriceLevels, withVisibleRepeats, type BookLevel } from "./ladder";
+import { basePrice, buildDefaultLadder, buildLadder, buildLadderRows, defaultLadderPrices, gridPrices, isSinglePriceBook, LADDER_ROWS, maxBookQuantity, ratioSplit, trimSinglePriceLevels, withVisibleRepeats, type BookLevel } from "./ladder";
 import { infoCardRows, placeInfoItems, quoteInfoItems } from "./quoteInfo";
 
 const NO_BOUNDS = { lower: null, upper: null };
@@ -379,46 +379,4 @@ test("단일가 호가 절삭은 매도 최우선 3단과 매수 최우선 3단�
   const bids = Array.from({ length: 10 }, (_, i) => level(70_000 - 100 * i, 20 + i));
   expect(trimSinglePriceLevels(asks, "ask").map((l) => l.price)).toEqual([70_100, 70_200, 70_300]);
   expect(trimSinglePriceLevels(bids, "bid").map((l) => l.price)).toEqual([70_000, 69_900, 69_800]);
-});
-
-test("상한가·하한가 줄은 10단 밖의 가격만 갖고 등락률을 붙인다", () => {
-  const rows = build({ lastPrice: 70_000, previousClose: 70_000 });
-  const limits = limitRowsOf(rows, { lower: 49_000, upper: 91_000 }, 70_000);
-  expect([limits.upper.price, limits.lower.price]).toEqual([91_000, 49_000]);
-  expect([limits.upper.rate, limits.lower.rate]).toEqual([30, -30]);
-  expect([limits.upper.key, limits.lower.key]).toEqual(["limit-upper", "limit-lower"]);
-  expect([limits.upper.ask, limits.upper.bid, limits.lower.ask, limits.lower.bid]).toEqual([null, null, null, null]);
-});
-
-test("상한가 근처에서는 10단 안의 상한가를 줄에서 비워 같은 가격이 두 번 나오지 않는다", () => {
-  const bounds = { lower: 49_000, upper: 71_000 };
-  const rows = build({ lastPrice: 70_800, previousClose: 70_000, bounds });
-  const limits = limitRowsOf(rows, bounds, 70_000);
-  expect(limits.upper.price).toBeNull();
-  expect(limits.lower.price).toBe(49_000);
-  const shown = [...prices(rows), limits.upper.price, limits.lower.price].filter((price) => price !== null);
-  expect(new Set(shown).size).toBe(shown.length);
-});
-
-test("하한가 근처에서는 10단 안의 하한가를 줄에서 비운다", () => {
-  const bounds = { lower: 69_100, upper: 91_000 };
-  const rows = build({ lastPrice: 69_300, previousClose: 70_000, bounds });
-  const limits = limitRowsOf(rows, bounds, 70_000);
-  expect(limits.lower.price).toBeNull();
-  expect(limits.upper.price).toBe(91_000);
-});
-
-test("사다리 줄이 줄어 상한가가 보이는 줄에 없으면 상한가 줄이 가격을 갖는다", () => {
-  const bounds = { lower: 49_000, upper: 71_000 };
-  const rows = build({ lastPrice: 70_800, previousClose: 70_000, bounds }).slice(8);
-  expect(limitRowsOf(rows, bounds, 70_000).upper.price).toBeNull();
-  expect(limitRowsOf(rows.slice(4), bounds, 70_000).upper.price).toBe(71_000);
-});
-
-test("가격을 받지 못했거나 쓸 수 없으면 줄은 비어 있다", () => {
-  const rows = build({ lastPrice: 70_000 });
-  for (const limits of [null, NO_BOUNDS, { lower: 0, upper: Number.NaN }]) {
-    const empty = limitRowsOf(rows, limits, 70_000);
-    expect([empty.upper.price, empty.lower.price, empty.upper.rate, empty.lower.rate]).toEqual([null, null, null, null]);
-  }
 });

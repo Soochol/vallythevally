@@ -877,7 +877,7 @@ test("주문 입력은 한 줄로 사다리 위에, 총잔량 띠와 그 위 접
   const topsInLine = await Promise.all(inputLine.map(topOf));
   expect(new Set(topsInLine.map(Math.round)).size).toBe(1);
   expect(Math.round(await topOf(page.getByTestId("order-settings-button")))).toBeLessThan(Math.round(topsInLine[0]!));
-  const firstRow = win(page).locator('[data-limit-row="upper"]');
+  const firstRow = ladderRows(page).first();
   await expect(page.getByTestId("order-status")).toHaveCount(0);
   await expect(win(page)).not.toContainText("호가 칸을 더블클릭해 주문합니다");
   const quantityBottom = await page.getByRole("textbox", { name: "수량" }).evaluate((element) => element.getBoundingClientRect().bottom);

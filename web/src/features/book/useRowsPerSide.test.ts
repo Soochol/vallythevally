@@ -28,20 +28,6 @@ describe("rowsPerSideFor", () => {
   });
 });
 
-describe("rowsPerSideFor 상·하한가 줄", () => {
-  it("고정 줄 두 개만큼 더 높아야 같은 단수가 들어간다", () => {
-    expect(rowsPerSideFor(540, 24, 2)).toBe(10);
-    expect(rowsPerSideFor(539, 24, 2)).toBe(9);
-    expect(rowsPerSideFor(492, 24, 2)).toBe(9);
-    expect(rowsPerSideFor(491, 24, 2)).toBe(8);
-  });
-  it("가장 낮은 창 높이 156px는 2단이고 그보다 낮아도 2단 밑으로 내려가지 않는다", () => {
-    expect(rowsPerSideFor(156, 24, 2)).toBe(2);
-    expect(rowsPerSideFor(155, 24, 2)).toBe(2);
-  });
-  it("높이를 모르는 0은 고정 줄이 있어도 전체 10단이다", () => expect(rowsPerSideFor(0, 24, 2)).toBe(10));
-});
-
 describe("visibleLadderRows", () => {
   const rows = Array.from({ length: 20 }, (_, index) => index);
   it("10단이면 전체를 그대로 준다", () => expect(visibleLadderRows(rows, 10)).toBe(rows));

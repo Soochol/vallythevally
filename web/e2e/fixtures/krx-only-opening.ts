@@ -165,28 +165,18 @@ export async function expectDayPrices(app: OpeningApp, head: string, day: DayPri
   }
 }
 
-async function expectLimitRows(ladder: Locator, prices: { readonly upper: string; readonly lower: string }): Promise<void> {
-  for (const kind of ["upper", "lower"] as const) {
-    const price = ladder.locator(`[data-limit-row="${kind}"] .mw-px`);
-    if (prices[kind] === "") await expect(price).toBeEmpty();
-    else await expect(price.locator(".mw-px-num")).toHaveText(prices[kind]);
-  }
-}
-
 export async function expectBlankLadders(app: OpeningApp, day: DayPrices = YESTERDAY_BEFORE_OPEN): Promise<void> {
   await expectDayPrices(app, "-", day);
   for (const ladder of ladders(app)) {
     await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
     await expect(ladder.locator(".mw-lr[data-price]")).toHaveCount(0);
     await expect(ladder.locator(".mw-lr .mw-qty-value")).toHaveCount(0);
-    await expectLimitRows(ladder, { upper: "", lower: "" });
   }
 }
 
 export async function expectFilledLadders(app: OpeningApp, bestAsk: number, bestBid: number): Promise<void> {
   for (const ladder of ladders(app)) {
     await expect(ladder.locator(".mw-lr .mw-qty-value")).toHaveCount(LEVELS * 2);
-    await expectLimitRows(ladder, { upper: "46,020", lower: "24,780" });
     await expect(ladder.locator(`.mw-lr[data-price="${bestAsk}"] .mw-qty[data-side="ask"] .mw-qty-value`)).toHaveText("100");
     await expect(ladder.locator(`.mw-lr[data-price="${bestBid}"] .mw-qty[data-side="bid"] .mw-qty-value`)).toHaveText("100");
   }

@@ -91,33 +91,6 @@ const markup = (fills: ReturnType<typeof ladderFillsOf>, rowSlots?: LadderRowSlo
 const marks = (html: string) => [...html.matchAll(/<span class="fill-mark" role="img" data-testid="ladder-fill" data-side="(\w+)" data-price="(\d+)" data-quantity="(\d+)"[^>]*title="([^"]*)"/g)].map((m) => ({ side: m[1], price: Number(m[2]), quantity: Number(m[3]), title: m[4] }));
 
 
-const fixedBounds = { lower: 49_000, upper: 91_000 };
-const fixedMarkup = (fills: ReturnType<typeof ladderFillsOf>) =>
-  renderToStaticMarkup(createElement(PriceLadder, { rows: slotRows, previousClose: 70_000, fills, limitRows: true, limitRowBounds: fixedBounds }));
-const fixedRow = (html: string, kind: "upper" | "lower") => {
-  const start = html.indexOf(`<div class="mw-limit" data-limit-row="${kind}"`);
-  const next = html.slice(start + 1).search(/<div class="mw-(lr|limit|current-layer)/);
-  return html.slice(start, next < 0 ? undefined : start + 1 + next);
-};
-
-describe("고정 상·하한가 줄 체결 표시", () => {
-  test("상한가 줄에는 그 가격의 매수·매도가, 하한가 줄에는 그 가격의 체결이 붙는다", () => {
-    const html = fixedMarkup(ladderFillsOf([fill("buy", 91_000, 5), fill("sell", 91_000, 2), fill("sell", 49_000, 7)], "fill", "stock"));
-    expect(marks(fixedRow(html, "upper"))).toEqual([
-      { side: "sell", price: 91_000, quantity: 2, title: "매도 2" },
-      { side: "buy", price: 91_000, quantity: 5, title: "매수 5" },
-    ]);
-    expect(marks(fixedRow(html, "lower"))).toEqual([{ side: "sell", price: 49_000, quantity: 7, title: "매도 7" }]);
-    expect(marks(html)).toHaveLength(3);
-  });
-
-  test("상·하한가 줄 가격이 아닌 체결은 고정 줄에 붙지 않는다", () => {
-    const html = fixedMarkup(ladderFillsOf([fill("buy", 70_000, 5)], "fill", "stock"));
-    expect(marks(fixedRow(html, "upper"))).toEqual([]);
-    expect(marks(fixedRow(html, "lower"))).toEqual([]);
-  });
-});
-
 describe("10호가창 체결 표시", () => {
   test("매수와 매도가 각자의 호가 줄에 방향·가격·수량과 함께 나타난다", () => {
     const html = markup(ladderFillsOf([fill("buy", 70_000, 5), fill("sell", 70_300, 7)], "fill", "stock"));

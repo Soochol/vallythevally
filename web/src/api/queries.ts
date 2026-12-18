@@ -3,7 +3,7 @@ import { useContext, useEffect, useState } from "react";
 import type { Fundamentals } from "./generated/Fundamentals";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { SymbolInfo } from "./generated/SymbolInfo";
-import { fundamentalsEpoch, limitsUsable } from "./fundamentalsFreshness";
+import { fundamentalsEpoch } from "./fundamentalsFreshness";
 import { getJson } from "./http";
 import { useMarketSessionSeconds } from "./serverClock";
 
@@ -98,7 +98,7 @@ interface ReceivedFundamentals extends Fundamentals {
   readonly receivedEpoch: string;
 }
 
-export function useFundamentalsWithFreshness(code: SymbolCode) {
+export function useFundamentals(code: SymbolCode) {
   const nowSeconds = useMarketSessionSeconds(true, false);
   const epoch = fundamentalsEpoch(nowSeconds);
   const query = useQuery({
@@ -115,9 +115,5 @@ export function useFundamentalsWithFreshness(code: SymbolCode) {
   useEffect(() => {
     if (!received) void refetch({ cancelRefetch: false });
   }, [received, epoch, refetch]);
-  return { query, limitsUsable: limitsUsable(nowSeconds, received) };
-}
-
-export function useFundamentals(code: SymbolCode) {
-  return useFundamentalsWithFreshness(code).query;
+  return query;
 }

@@ -254,26 +254,6 @@ export function buildLadderRows(
   });
 }
 
-export type LimitKind = "upper" | "lower";
-
-export const LIMIT_ROW_COUNT = 2;
-
-export interface LimitRows {
-  readonly upper: LadderRow;
-  readonly lower: LadderRow;
-}
-
-export function limitRowsOf(rows: readonly LadderRow[], limits: PriceBounds | null, previousClose: number | null): LimitRows {
-  const listed = new Set<number>();
-  for (const row of rows) if (row.price !== null) listed.add(row.price);
-  const rowOf = (kind: LimitKind): LadderRow => {
-    const limit = limits?.[kind] ?? null;
-    const price = usablePrice(limit) && !listed.has(limit) ? limit : null;
-    return { key: `limit-${kind}`, price, ask: null, bid: null, askRatio: 0, bidRatio: 0, current: false, repeat: false, rate: rateOf(price, previousClose) };
-  };
-  return { upper: rowOf("upper"), lower: rowOf("lower") };
-}
-
 export function buildLadder(input: LadderInput): LadderRow[] {
   return buildLadderRows(gridPrices(basePrice(input), input.bounds, input.tickRule), input);
 }

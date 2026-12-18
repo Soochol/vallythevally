@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Venue } from "../../api/generated/Venue";
-import { useFundamentalsWithFreshness, useSymbolInfo } from "../../api/queries";
+import { useFundamentals, useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { isBeforeRegularOpen, isKrxOnly } from "../../lib/krxOpening";
@@ -25,7 +25,7 @@ import { useTradeTape } from "../trades/useTradeTape";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
 import { type FooterView, footerTotals, footerViewOf, type TotalsChoice } from "./footerView";
-import { type LadderBounds, type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
+import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 import { useKrxClose } from "./useKrxClose";
 import { tradeRows } from "./recentTrades";
@@ -34,7 +34,6 @@ import { useViInfo } from "./useViInfo";
 
 const HISTORY_PAGES = 1;
 const NO_DAY_PRICES = { open: null, high: null, low: null } as const;
-const NO_LIMIT_ROW_BOUNDS: LadderBounds = { lower: null, upper: null };
 
 export interface InfoPager {
   readonly page: InfoPage;
@@ -79,7 +78,6 @@ export interface LadderMarket extends ResolvedLadderMarket {
   readonly replay: ReplayView;
   readonly symbolInfo: SymbolInfo | undefined;
   readonly info: readonly InfoLine[];
-  readonly limitRowBounds: LadderBounds;
   readonly closingNote: string | null;
   readonly feedClosed: boolean;
   readonly footer: LadderFooterModel;
@@ -116,8 +114,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const feedClosed = isSymbolRegularClosed(symbolInfo, nowSeconds, closedToday);
   const tradingNow = describeMarketDay(nowSeconds, closedToday).openNow && !feedClosed;
   const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled, { pollWhileCut: options?.pollWhileCut === true && liveClock && tradingNow });
-  const { query: fundamentalsQuery, limitsUsable } = useFundamentalsWithFreshness(code);
-  const fundamentals = fundamentalsQuery.data;
+  const fundamentals = useFundamentals(code).data;
   const summary = useDaySummary(code, venue, windowVisible) ?? null;
 
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
@@ -188,7 +185,6 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     replay,
     symbolInfo,
     info,
-    limitRowBounds: limitsUsable && !ladderWithheld ? resolved.bounds : NO_LIMIT_ROW_BOUNDS,
     closingNote,
     feedClosed,
     footer,

@@ -172,7 +172,7 @@
   .od-presets { padding-left:var(--size-3); }
   .od-preset { min-width:max-content; }
   .od-ladder .mw-qty-change { display:none; }
-  .od :is(.mw-lr, .mw-limit, .od-colhead, .mw-info-layer, .mw-box-layer, .od-footer) { padding-inline:var(--size-6); }
+  .od :is(.mw-lr, .od-colhead, .mw-info-layer, .mw-box-layer, .od-footer) { padding-inline:var(--size-6); }
   .od-colhead [data-short] > i { display:none; }
   .od-colhead [data-short]::before { content:attr(data-short); }
 }
@@ -182,7 +182,7 @@
   .od .mw-px small { display:none; }
   .od .mw-px-num { justify-self:center; padding-right:0; }
   .od .mw-qty-value { padding:0; }
-  .od :is(.mw-lr, .mw-limit, .od-colhead, .mw-info-layer, .mw-box-layer, .od-footer) { padding-inline:var(--size-4); }
+  .od :is(.mw-lr, .od-colhead, .mw-info-layer, .mw-box-layer, .od-footer) { padding-inline:var(--size-4); }
   .od-colhead-explorer { padding:0 var(--size-4); }
   .od-qty { gap:var(--size-2); padding:0 var(--size-4); }
   .od-preset-mode { display:none; }
@@ -205,7 +205,7 @@
 }
 @container od (width < 300px) {
   .od > * { --od-cell-w:var(--size-32); }
-  .od :is(.mw-lr, .mw-limit, .od-colhead, .mw-box-layer, .od-footer) { padding-inline:var(--size-2); }
+  .od :is(.mw-lr, .od-colhead, .mw-box-layer, .od-footer) { padding-inline:var(--size-2); }
   .od .mw-qty-value { font-size:var(--mw-card-fs); }
   .od .mw-info-layer { display:none; }
   .od-ladder .mw-trade-price { display:none; }

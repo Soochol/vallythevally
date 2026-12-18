@@ -8,7 +8,6 @@ export interface OrderCellRect {
   readonly right: number;
   readonly top: number;
   readonly bottom: number;
-  readonly pinned?: boolean;
 }
 
 export interface ResolvedOrderCell {
@@ -47,12 +46,11 @@ export function findNearestOrderCell(cells: readonly OrderCellRect[], x: number,
     const dy = verticalGap(y, cell);
     if (dy > VERTICAL_EDGE_TOLERANCE_PX) continue;
     const center = Math.abs(y - (cell.top + cell.bottom) / 2);
-    const overPinned = best !== null && cell.pinned === true && best.pinned !== true;
-    const samePin = best !== null && (cell.pinned === true) === (best.pinned === true);
     if (
       best === null
       || dy < bestGap
-      || (dy === bestGap && (overPinned || (samePin && (center < bestCenter || (center === bestCenter && dx < bestDx)))))
+      || (dy === bestGap && center < bestCenter)
+      || (dy === bestGap && center === bestCenter && dx < bestDx)
     ) {
       best = cell;
       bestGap = dy;
@@ -102,7 +100,6 @@ function readOrderCells(container: HTMLElement): OrderCellRect[] {
       right: rect.right,
       top: rect.top,
       bottom: rect.bottom,
-      pinned: node.closest("[data-limit-row]") !== null,
     });
   }
   return rects;
@@ -119,8 +116,6 @@ export function readLadderGeometry(container: HTMLElement): LadderGeometry {
 export const blockedAt = (geometry: LadderGeometry, x: number, y: number): boolean => geometry.blocked.some((box) => hits(box, x, y));
 
 export function orderCellIn(geometry: LadderGeometry, x: number, y: number): ResolvedOrderCell | null {
-  const pinned = geometry.cells.find((cell) => cell.pinned === true && hits(cell, x, y));
-  if (pinned) return { side: pinned.side, price: pinned.price, rowKey: pinned.rowKey };
   if (blockedAt(geometry, x, y)) return null;
   const direct = geometry.cells.find((cell) => hits(cell, x, y));
   if (direct) return { side: direct.side, price: direct.price, rowKey: direct.rowKey };
