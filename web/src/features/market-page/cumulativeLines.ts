@@ -185,8 +185,8 @@ export function linesRange(chart: FlowChart, shown: readonly LineKey[]): PlotRan
   );
 }
 
-export function levelsRange(chart: FlowChart, { from, to }: PlotRange): PlotRange {
-  const values = chart.levels.map((point) => point.value);
+export function levelsRange(chart: FlowChart, { from, to }: PlotRange, including: readonly number[] = []): PlotRange {
+  const values = chart.levels.length === 0 ? [] : [...chart.levels.map((point) => point.value), ...including];
   return {
     from,
     to,

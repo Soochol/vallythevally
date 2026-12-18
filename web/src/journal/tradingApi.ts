@@ -32,7 +32,6 @@ export function tradingExecutionsQuery(accountRef: string | null, enabled: boole
     enabled,
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
-    retry: false,
   });
 }
 
@@ -61,7 +60,6 @@ export function tradingExecutionHistoryQuery(
     enabled,
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
-    retry: false,
   });
 }
 

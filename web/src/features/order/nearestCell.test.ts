@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { findNearestOrderCell, type LadderGeometry, orderCellIn, type OrderCellRect } from "./nearestCell";
+import { findNearestOrderCell, type OrderCellRect } from "./nearestCell";
 
 const sellCell = (price: number, top: number): OrderCellRect => ({
   side: "sell",
@@ -59,23 +59,4 @@ test("사다리 위아래 끝 4px 경계는 첫·마지막 칸을 고르고 멀�
   expect(findNearestOrderCell(cells, 40, 151)?.price).toBe(70_100);
   expect(findNearestOrderCell(cells, 40, 95)).toBeNull();
   expect(findNearestOrderCell(cells, 40, 153)).toBeNull();
-});
-
-test("고정 줄에 가려진 일반 칸이 아니라 고정 줄의 칸이 눌린다", () => {
-  const covered = buyCell(70_300, 100);
-  const pinned: OrderCellRect = { ...buyCell(91_000, 100), rowKey: "limit-upper", pinned: true };
-  expect(findNearestOrderCell([covered, pinned], 380, 112)).toEqual({ side: "buy", price: 91_000, rowKey: "limit-upper" });
-  expect(findNearestOrderCell([pinned, covered], 380, 112)).toEqual({ side: "buy", price: 91_000, rowKey: "limit-upper" });
-  expect(findNearestOrderCell([covered, pinned, buyCell(70_200, 124)], 380, 130)?.price).toBe(70_200);
-});
-
-test("고정 줄 아래에 가려진 빈 줄이 고정 줄의 칸을 막지 않는다", () => {
-  const pinned: OrderCellRect = { ...sellCell(91_000, 100), rowKey: "limit-upper", pinned: true };
-  const geometry: LadderGeometry = {
-    bounds: { left: 0, right: 420, top: 0, bottom: 400 },
-    blocked: [{ left: 0, right: 420, top: 90, bottom: 130 }],
-    cells: [sellCell(70_100, 100), pinned],
-  };
-  expect(orderCellIn(geometry, 40, 112)).toEqual({ side: "sell", price: 91_000, rowKey: "limit-upper" });
-  expect(orderCellIn(geometry, 40, 140)).toBeNull();
 });

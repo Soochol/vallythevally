@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Layout } from "../../api/generated/Layout";
 import type { LayoutInput } from "../../api/generated/LayoutInput";
 import { ApiRequestError } from "../../api/http";
+import * as userData from "../../api/userData";
 import { type Autosave, startAutosave } from "../../persist/autosave";
 import { brokerBoardScopesKey, readBrokerBoardScopes } from "../../persist/brokerBoardScopes";
 import { groupSymbolsKey, readGroupSymbols } from "../../persist/groupSymbols";
@@ -9,7 +10,7 @@ import { toWireWindow } from "../../persist/layoutWire";
 import { restoreLayout } from "../../persist/restore";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
-import { createLayoutCommands, layoutNameProblem, nextPresetLayoutName, useLayoutsStore } from "./controller";
+import { createLayoutCommands, layoutCommands, layoutNameProblem, nextPresetLayoutName, useLayoutsStore } from "./controller";
 import { createLayoutReceipt } from "../../persist/layoutReceipt";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
@@ -471,4 +472,33 @@ test("createFromPreset은 현재 레이아웃의 대기 중 저장이 끝난 뒤
 
   expect(sent.length).toBeGreaterThan(0);
   expect(created[0]?.name).toBe("기본 2");
+});
+
+test("layoutCommands의 list와 get은 429 retryAt 뒤 재시도해 성공하고 3연속이면 실패한다", async () => {
+  const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+  try {
+    let listCalls = 0;
+    vi.spyOn(userData, "fetchLayouts").mockImplementation(async () => {
+      listCalls += 1;
+      if (listCalls === 1) throw limited();
+      return [summary(DEFAULT_LAYOUT.id), summary("retried")];
+    });
+    const refreshDone = layoutCommands.refresh();
+    await vi.advanceTimersByTimeAsync(3_500);
+    await refreshDone;
+    expect(listCalls).toBe(2);
+    expect(useLayoutsStore.getState().layouts.map((l) => l.id)).toEqual([DEFAULT_LAYOUT.id, "retried"]);
+
+    let getCalls = 0;
+    vi.spyOn(userData, "fetchLayout").mockImplementation(async () => {
+      getCalls += 1;
+      throw limited();
+    });
+    const openErr = layoutCommands.open("retried").catch((e: unknown) => e);
+    for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(3_500);
+    expect(getCalls).toBe(3);
+    expect(await openErr).toBeInstanceOf(ApiRequestError);
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

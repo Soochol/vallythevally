@@ -11,7 +11,7 @@ export const main = (page: Page) => page.getByRole("main", { name: "시장 종�
 export const card = (page: Page, name: string) => main(page).getByRole("region", { name, exact: true });
 
 const VIEW_OF_CARD: Record<string, string> = {
-  지수: "요약",
+  "지수 · 누적 순매수": "요약",
   "누적 순매수": "수급",
   "거래대금 추이": "수급",
   "신용융자 잔고": "수급",

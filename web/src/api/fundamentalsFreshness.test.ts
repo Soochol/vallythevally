@@ -1,15 +1,7 @@
 import { expect, test } from "vitest";
-import { fundamentalsEpoch, limitsUsable } from "./fundamentalsFreshness";
+import { fundamentalsEpoch } from "./fundamentalsFreshness";
 
 const kst = (iso: string): number => Date.parse(`${iso}+09:00`) / 1000;
-
-test("상·하한가는 08:00 전에는 받았어도 쓰지 않고 08:00부터 그 뒤에 받은 값일 때만 쓴다", () => {
-  expect(limitsUsable(kst("2026-12-16T00:00:00"), true)).toBe(false);
-  expect(limitsUsable(kst("2026-12-16T07:59:59"), true)).toBe(false);
-  expect(limitsUsable(kst("2026-12-16T08:00:00"), false)).toBe(false);
-  expect(limitsUsable(kst("2026-12-16T08:00:00"), true)).toBe(true);
-  expect(limitsUsable(kst("2026-12-16T23:59:59"), true)).toBe(true);
-});
 
 test("받은 때를 가르는 구간은 KST 날짜가 바뀔 때와 08:00에 바뀌고 장 시작 전에는 같다", () => {
   const epoch = (iso: string): string => fundamentalsEpoch(kst(iso));

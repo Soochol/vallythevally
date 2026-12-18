@@ -288,7 +288,7 @@ const layoutOf = (root: Locator): Promise<Layout> =>
   root.evaluate((el): Layout => {
     const top = (node: Element | null) => node?.getBoundingClientRect().top ?? -1;
     const ladder = el.querySelector('[data-testid="price-ladder"]');
-    const lines = ladder ? [...ladder.children].filter((child) => child.classList.contains("mw-lr") || child.classList.contains("mw-limit")) : [];
+    const lines = ladder ? [...ladder.children].filter((child) => child.classList.contains("mw-lr")) : [];
     return { rows: lines.map(top), head: top(el.querySelector(".mw-lhead, .od-colhead")), footer: top(el.querySelector(".mw-footer")) };
   });
 

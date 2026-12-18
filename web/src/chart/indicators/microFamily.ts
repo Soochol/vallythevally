@@ -21,6 +21,7 @@ import {
   fetchTickCvd,
   type MicroRange,
 } from "../../api/microSeries";
+import { withReadRetry } from "../../api/retry";
 import { isIndexCode } from "../../lib/symbol";
 import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { kstDateOf } from "../barJump";
@@ -1150,7 +1151,10 @@ export class MicroIndicatorController {
     const ac = new AbortController();
     store.fetching = true;
     store.abort = ac;
-    this.fetchCvd(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, ac.signal).then(
+    withReadRetry(
+      (s) => this.fetchCvd(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, s ?? ac.signal),
+      ac.signal,
+    ).then(
       (page) => {
         if (this.disposed || gen !== store.gen) return;
         store.fetching = false;
@@ -1212,7 +1216,10 @@ export class MicroIndicatorController {
     store.fetching = true;
     store.abort = ac;
     this.beginProgramFetchTurnover(chunk);
-    this.fetchProgram(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, ac.signal).then(
+    withReadRetry(
+      (s) => this.fetchProgram(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, s ?? ac.signal),
+      ac.signal,
+    ).then(
       (page) => {
         if (this.disposed || gen !== store.gen) return;
         store.fetching = false;
@@ -1285,7 +1292,10 @@ export class MicroIndicatorController {
     const ac = new AbortController();
     store.fetching = true;
     store.abort = ac;
-    this.fetchTape(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, ac.signal).then(
+    withReadRetry(
+      (s) => this.fetchTape(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, s ?? ac.signal),
+      ac.signal,
+    ).then(
       (page) => {
         if (this.disposed || gen !== store.gen) return;
         store.fetching = false;
@@ -1346,7 +1356,10 @@ export class MicroIndicatorController {
     const ac = new AbortController();
     store.fetching = true;
     store.abort = ac;
-    this.fetchForeignBroker(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, ac.signal).then(
+    withReadRetry(
+      (s) => this.fetchForeignBroker(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, s ?? ac.signal),
+      ac.signal,
+    ).then(
       (page) => {
         if (this.disposed || gen !== store.gen) return;
         store.fetching = false;

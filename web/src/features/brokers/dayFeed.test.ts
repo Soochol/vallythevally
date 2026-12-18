@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BrokerDay } from "../../api/brokers";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { ApiRequestError } from "../../api/http";
 import type { FeedEvent } from "../../feed/marketSocket";
 import { createFeedLossGate, type FeedLossDeps } from "../../feed/lossGate";
 import { createTodayBrokerFeed, FALLBACK_RECHECK_MS, TODAY_POLL_MS, type TodayBrokerFeedDeps } from "./dayFeed";
@@ -366,5 +367,44 @@ describe("createTodayBrokerFeed", () => {
     expect(h.socketListeners.size).toBe(0);
 
     feed.dispose();
+  });
+
+  it("초기 조회만 429 retryAt 뒤 재시도하고 3연속 실패면 failed를 알리며 폴링은 재시도하지 않는다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+    try {
+      const h = createHarness();
+      const feed = createTodayBrokerFeed(CODE, h.deps);
+      feed.configure({ date: DATE, enabled: true, active: true, allowLiveFallback: false });
+      await h.rejectFetch(limited());
+      expect(feed.snapshot().mode).toBe("loading");
+      expect(feed.snapshot().failed).toBe(false);
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(h.fetchCalls).toHaveLength(2);
+      await h.resolveFetch(replyOf({ source: "flow", cursor: "c1", snapshots: [snapshot(100, 10)] }));
+      expect(feed.snapshot().mode).toBe("collected");
+      expect(feed.snapshot().failed).toBe(false);
+
+      h.flushTimers();
+      expect(h.fetchCalls).toHaveLength(3);
+      await h.rejectFetch(limited());
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(h.fetchCalls).toHaveLength(3);
+      expect(h.timers.size).toBe(1);
+      feed.dispose();
+
+      const h2 = createHarness();
+      const failFeed = createTodayBrokerFeed(CODE, h2.deps);
+      failFeed.configure({ date: DATE, enabled: true, active: true, allowLiveFallback: false });
+      for (let i = 0; i < 3; i += 1) {
+        await h2.rejectFetch(limited());
+        await vi.advanceTimersByTimeAsync(3_500);
+      }
+      expect(h2.fetchCalls).toHaveLength(3);
+      expect(failFeed.snapshot().failed).toBe(true);
+      failFeed.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

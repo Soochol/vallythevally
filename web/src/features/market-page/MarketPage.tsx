@@ -21,9 +21,9 @@ import { BreadthXrayCard } from "./BreadthXrayCard";
 import { DisclosureRadarCard } from "./DisclosureRadarCard";
 import { CreditCard } from "./CreditCard";
 import { FlowCard } from "./FlowCard";
-import { IndexCard } from "./IndexCard";
 import { MaThrustCard } from "./MaThrustCard";
 import { MarketSection } from "./MarketSection";
+import { PulseCard } from "./PulseCard";
 import { RrgQuadrantCard, type RrgPinRequest } from "./RrgQuadrantCard";
 import { SectionNav } from "./SectionNav";
 import { SectorCard } from "./SectorCard";
@@ -219,8 +219,7 @@ export function MarketPage() {
   const viewContent: Record<MarketSectionId, ReactNode> = {
     pulse: (
       <>
-        <IndexCard scope={scope} onScopeChange={(next) => change({ scope: next })} enabled={connected} />
-        <FlowCard scope={scope} period="today" unit="day" enabled={connected} />
+        <PulseCard scope={scope} onScopeChange={(next) => change({ scope: next })} enabled={connected} />
         {sectorCard}
       </>
     ),

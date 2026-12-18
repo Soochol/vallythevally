@@ -352,7 +352,7 @@ test("교차 동시호가 6호가에서 같은 가격이 두 행에 있어도 �
   await expect(page.locator(".mw-lr[data-current]")).toContainText("70,100");
 });
 
-test("10호가창의 매도 가격 칸은 옅은 파랑, 매수 가격 칸은 옅은 빨강으로 줄 높이를 채우고 상한·하한 줄은 칠하지 않는다", async ({ page, scenario }) => {
+test("10호가창의 매도 가격 칸은 옅은 파랑, 매수 가격 칸은 옅은 빨강으로 줄 높이를 채운다", async ({ page, scenario }) => {
   await open(page, scenario, 70_000);
   const priceCell = (price: number) => page.locator(`.mw-lr[data-price="${price}"]`);
   const ask = await tokenColor(page, "--down-soft");
@@ -363,7 +363,6 @@ test("10호가창의 매도 가격 칸은 옅은 파랑, 매수 가격 칸은 �
     await expect(cell).toHaveCSS("background-color", color);
     expect((await cell.boundingBox())!.height).toBeCloseTo((await row.boundingBox())!.height, 0);
   }
-  for (const kind of ["upper", "lower"]) await expect(page.locator(`[data-limit-row="${kind}"] .mw-px`)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
 test("6호가에서 가격이 없는 줄의 가격 칸은 칠하지 않는다", async ({ page, scenario }) => {
@@ -1308,8 +1307,7 @@ test.describe("10호가 창 높이 축소", () => {
       group.setAttribute("style", value === null ? group.dataset.originalStyle : `${group.dataset.originalStyle};flex:none;height:${value}px`);
     }, height);
   const ladderHeight = (page: Page) => page.locator(".bk-ladder").evaluate((ladder) => ladder.clientHeight);
-  const LIMIT_ROWS = 2;
-  const expectedRowsPerSide = (ladderHeightPx: number) => Math.min(10, Math.max(2, Math.floor((ladderHeightPx - 12 - LIMIT_ROWS * LADDER_ROW_HEIGHT) / (2 * LADDER_ROW_HEIGHT))));
+  const expectedRowsPerSide = (ladderHeightPx: number) => Math.min(10, Math.max(2, Math.floor((ladderHeightPx - 12) / (2 * LADDER_ROW_HEIGHT))));
   const ladderFit = (page: Page) =>
     page.getByTestId("book-window").evaluate((el) => {
       const frame = el.getBoundingClientRect();
@@ -1405,7 +1403,7 @@ test.describe("10호가 창 높이 축소", () => {
     await page.keyboard.press("Escape");
     await expect(pop).toHaveCount(0);
 
-    await setBookGroupHeight(page, 632);
+    await setBookGroupHeight(page, 590);
     await page.getByTestId("book-settings-button").click();
     await pickLadderSpacing(pop, "normal");
     await expect.poll(rowHeight).toBe(24);
@@ -1417,7 +1415,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(async () => (await ladderFit(page)).total).toBe(FULL_LADDER_ROWS);
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
 
-    await setBookGroupHeight(page, 572);
+    await setBookGroupHeight(page, 530);
     await expect.poll(async () => (await ladderFit(page)).total).toBeLessThan(FULL_LADDER_ROWS);
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
 

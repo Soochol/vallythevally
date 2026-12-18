@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Layout } from "../../api/generated/Layout";
 import type { LayoutSummary } from "../../api/generated/LayoutSummary";
+import { ApiRequestError } from "../../api/http";
 import { clearLayoutPreviewCache, LAYOUT_PREVIEW_DELAY_MS, useHoveredLayoutPreview } from "./layoutPreviewCache";
 
 const CURRENT_ID = "01900000-0000-7000-8000-000000000001";
@@ -187,4 +188,37 @@ test("실패 항목에서 다른 항목으로 곧바로 옮겼다가 돌아와�
   expect(screen.getByTestId("preview").textContent).toBe("loading");
   await act(async () => { resolveRetry?.(makeLayout(OTHER_ID, "스캘핑", 1000, 4)); });
   expect(screen.getByTestId("preview").textContent).toBe("4@1000");
+});
+
+test("429 retryAt 응답은 loading을 유지한 채 재시도해 성공하고 3연속이면 error를 보이며 언마운트 시 중단한다", async () => {
+  const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+  let calls = 0;
+  const fetcher = vi.fn(async (id: string) => {
+    calls += 1;
+    if (calls === 1) throw limited();
+    return makeLayout(id, "스캘핑", 1000, 4);
+  });
+  const other: LayoutSummary = { id: OTHER_ID, name: "스캘핑", updatedAt: 1000 };
+  const first = render(<Harness active target={other} fetcher={fetcher} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_500); });
+  expect(calls).toBe(2);
+  expect(screen.getByTestId("preview").textContent).toBe("4@1000");
+  first.unmount();
+
+  clearLayoutPreviewCache();
+  let failCalls = 0;
+  const failFetcher = vi.fn(async () => {
+    failCalls += 1;
+    throw limited();
+  });
+  const second = render(<Harness active target={other} fetcher={failFetcher} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
+  for (let i = 0; i < 3; i += 1) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_500); });
+  }
+  expect(failCalls).toBe(3);
+  expect(screen.getByTestId("preview").textContent).toBe("error");
+  second.unmount();
 });
