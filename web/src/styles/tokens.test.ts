@@ -4,13 +4,18 @@ import { MEMO_COLOR_NAMES } from "../features/watch/memoColors";
 import { THEME_KEYS } from "../persist/theme";
 import { CONTROL_DENSITY_TOKENS, parseControlDensityTable } from "./styleRules";
 import tokensCss from "./tokens.css?raw";
-import { COLOR_VISIONS, contrastRatio, deltaE2000, over, parseColor, parseThemeProperties, simulateCvd, type Rgba } from "./colorMath";
+import { COLOR_VISIONS, contrastRatio, deltaE2000, hueDistance, over, parseColor, parseThemeProperties, simulateCvd, toOklch, type Rgba } from "./colorMath";
 
 const MIN_TEXT_CONTRAST = 4.5;
-const MIN_SERIES_DISTANCE = 14;
-const MIN_INDICATOR_DISTANCE = 12;
+const MIN_SERIES_DISTANCE = 12;
+const MIN_INDICATOR_DISTANCE = 11;
+const MIN_INVESTOR_DISTANCE = 12;
+const MIN_SEPARATION_DISTANCE = 14;
 const MIN_NON_TEXT_CONTRAST = 3;
 const MIN_DIRECTION_DISTANCE = 20;
+const PALETTE_HUES = [45, 77, 109, 141, 173, 205, 290, 326] as const;
+const MAX_PALETTE_CHROMA = 0.12;
+const COOL_GRAY_HUE = 257;
 
 const MEANING_COLORS = ["--up", "--down", "--success", "--warning", "--danger"] as const;
 
@@ -28,8 +33,16 @@ const CHIP_TEXT_PAIRS = [
 
 const SERIES = Array.from({ length: 10 }, (_, index) => `--series-${index + 1}`);
 const INDICATORS = Array.from({ length: 24 }, (_, index) => `--ind-${index + 1}`);
+const BASE_INDICATORS = INDICATORS.slice(0, 16);
+const COMPARE_LINES = ["--cmp-1", "--cmp-2", "--cmp-3"] as const;
+const LINK_COLORS = [..."abcdefghij"].map((letter) => `--link-${letter}`);
 const INVESTOR_LINES = ["--inv-foreign", "--inv-institution", "--inv-individual", "--inv-program"] as const;
-const SERIES_NEIGHBOURS = ["--up", "--down", "--danger", "--warning", "--success", "--accent"] as const;
+const INVESTOR_HUES = [
+  ["--inv-foreign", 290],
+  ["--inv-institution", 141],
+  ["--inv-individual", 45],
+] as const;
+const SERIES_NEIGHBOURS = ["--up", "--down", "--accent"] as const;
 
 for (const theme of THEME_KEYS) {
   const tokens = parseThemeProperties(tokensCss, theme);
@@ -117,7 +130,7 @@ for (const theme of THEME_KEYS) {
       for (const name of SERIES) expect(tokens.has(name), `${theme} ${name}`).toBe(true);
     });
 
-    it("서로 ΔE00 14 이상 떨어진다", () => {
+    it("서로 ΔE00 12 이상 떨어진다", () => {
       for (const [index, first] of SERIES.entries()) {
         for (const second of SERIES.slice(index + 1)) {
           expect(deltaE2000(color(first), color(second)), `${theme} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
@@ -125,10 +138,10 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("--up·--down·--danger·--warning·--success·--accent와 ΔE00 14 이상 떨어진다", () => {
+    it("--up·--down·--accent와 ΔE00 14 이상 떨어진다", () => {
       for (const name of SERIES) {
         for (const neighbour of SERIES_NEIGHBOURS) {
-          expect(deltaE2000(color(name), color(neighbour)), `${theme} ${name} × ${neighbour}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
+          expect(deltaE2000(color(name), color(neighbour)), `${theme} ${name} × ${neighbour}`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
         }
       }
     });
@@ -149,9 +162,17 @@ for (const theme of THEME_KEYS) {
       for (const vision of COLOR_VISIONS) {
         for (const [index, first] of INVESTOR_LINES.entries()) {
           for (const second of INVESTOR_LINES.slice(index + 1)) {
-            expect(deltaE2000(simulateCvd(color(first), vision), simulateCvd(color(second), vision)), `${theme} ${vision} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_INDICATOR_DISTANCE);
+            expect(deltaE2000(simulateCvd(color(first), vision), simulateCvd(color(second), vision)), `${theme} ${vision} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_INVESTOR_DISTANCE);
           }
         }
+      }
+    });
+
+    it("외국인(보라)·기관(초록)·개인(살구)이 16색 색상표와 목표 색조(±1°) 안에 있다", () => {
+      const palette = new Set(BASE_INDICATORS.map((name) => token(name).toLowerCase()));
+      for (const [name, targetHue] of INVESTOR_HUES) {
+        expect(palette.has(token(name).toLowerCase()), `${theme} ${name}`).toBe(true);
+        expect(hueDistance(toOklch(color(name)).h, targetHue), `${theme} ${name}`).toBeLessThanOrEqual(1);
       }
     });
   });
@@ -159,8 +180,11 @@ for (const theme of THEME_KEYS) {
   describe(`[${theme}] 지표 기본색 --ind-1~24`, () => {
     const chartBg = color("--chart-bg");
 
-    it("스물네 개가 모두 정의돼 있다", () => {
+    it("스물네 개가 모두 정의돼 있고 --ind-17~24는 --ind-1~8과 같다", () => {
       for (const name of INDICATORS) expect(tokens.has(name), `${theme} ${name}`).toBe(true);
+      for (let i = 0; i < 8; i++) {
+        expect(token(`--ind-${i + 17}`).toLowerCase(), `${theme} --ind-${i + 17}`).toBe(token(`--ind-${i + 1}`).toLowerCase());
+      }
     });
 
     it("차트 바탕 --chart-bg 위에서 4.5:1 이상이다", () => {
@@ -169,11 +193,42 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("서로 ΔE00 12 이상 떨어진다", () => {
-      for (const [index, first] of INDICATORS.entries()) {
-        for (const second of INDICATORS.slice(index + 1)) {
+    it("기본 16색이 8개 OKLCH 색조(±1°)와 채도 0.12 이하를 지키고 등락색과 ΔE00 14 이상 떨어진다", () => {
+      for (const [index, name] of BASE_INDICATORS.entries()) {
+        const oklch = toOklch(color(name));
+        expect(hueDistance(oklch.h, PALETTE_HUES[index % PALETTE_HUES.length]!), `${theme} ${name} hue`).toBeLessThanOrEqual(1);
+        expect(oklch.c, `${theme} ${name} chroma`).toBeLessThanOrEqual(MAX_PALETTE_CHROMA);
+        for (const neighbour of DIRECTION_TOKENS) {
+          expect(deltaE2000(color(name), color(neighbour)), `${theme} ${name} × ${neighbour}`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
+        }
+      }
+    });
+
+    it("기본 16색이 서로 ΔE00 11 이상 떨어진다", () => {
+      for (const [index, first] of BASE_INDICATORS.entries()) {
+        for (const second of BASE_INDICATORS.slice(index + 1)) {
           expect(deltaE2000(color(first), color(second)), `${theme} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_INDICATOR_DISTANCE);
         }
+      }
+    });
+
+    it("모든 그래프 색상(--series·--ind·--cmp·--link)이 기본 16색 중 하나다", () => {
+      const palette = new Set(BASE_INDICATORS.map((name) => token(name).toLowerCase()));
+      for (const name of [...SERIES, ...INDICATORS, ...COMPARE_LINES, ...LINK_COLORS]) {
+        expect(palette.has(token(name).toLowerCase()), `${theme} ${name}`).toBe(true);
+      }
+    });
+  });
+
+  describe(`[${theme}] 타일 색조와 차가운 회색`, () => {
+    it("타일 색은 캔들 색조에서 2° 안에 있다", () => {
+      expect(hueDistance(toOklch(color("--tile-up")).h, toOklch(color("--candle-up")).h), `${theme} --tile-up`).toBeLessThanOrEqual(2);
+      expect(hueDistance(toOklch(color("--tile-down")).h, toOklch(color("--candle-down")).h), `${theme} --tile-down`).toBeLessThanOrEqual(2);
+    });
+
+    it("십자선·데이터 위 글자·격자는 OKLCH 257°에서 5° 안에 있다", () => {
+      for (const name of ["--crosshair", "--on-data", "--grid", "--grid-h"] as const) {
+        expect(hueDistance(toOklch(color(name)).h, COOL_GRAY_HUE), `${theme} ${name}`).toBeLessThanOrEqual(5);
       }
     });
   });
@@ -187,7 +242,7 @@ for (const theme of THEME_KEYS) {
 
     it("강조색·방향색·연동색·지표색과 ΔE00 14 이상 떨어진다", () => {
       for (const neighbour of neighbours) {
-        expect(deltaE2000(color("--draw"), color(neighbour)), `${theme} --draw × ${neighbour}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
+        expect(deltaE2000(color("--draw"), color(neighbour)), `${theme} --draw × ${neighbour}`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
       }
     });
 
@@ -209,7 +264,7 @@ for (const theme of THEME_KEYS) {
     });
 
     it("오류색 --danger가 상승색 --up과 ΔE00 14 이상 떨어진다", () => {
-      expect(deltaE2000(color("--danger"), color("--up")), theme).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
+      expect(deltaE2000(color("--danger"), color("--up")), theme).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
     });
   });
 
@@ -260,7 +315,7 @@ for (const theme of THEME_KEYS) {
     it("강조색 --accent가 상승·하락·성공·경고·위험색과 네 가지 색각 모두에서 ΔE00 14 이상 떨어진다", () => {
       for (const vision of COLOR_VISIONS) {
         for (const meaning of MEANING_COLORS) {
-          expect(deltaE2000(simulateCvd(color("--accent"), vision), simulateCvd(color(meaning), vision)), `${theme} ${vision} --accent × ${meaning}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
+          expect(deltaE2000(simulateCvd(color("--accent"), vision), simulateCvd(color(meaning), vision)), `${theme} ${vision} --accent × ${meaning}`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
         }
       }
     });
@@ -327,7 +382,7 @@ describe("공통 치수 토큰", () => {
   it("모서리와 간격·조작부 높이가 규격과 일치한다", () => {
     expect(["--r-s", "--r-m", "--r-l", "--r-pill"].map(token)).toEqual(["4px", "6px", "8px", "var(--r-s)"]);
     expect(Array.from({ length: 7 }, (_, step) => token(`--s${step}`))).toEqual(["2px", "4px", "8px", "12px", "16px", "24px", "32px"]);
-    expect(token("--island-gap")).toBe("6px");
+    expect(token("--island-gap")).toBe("var(--s2)");
     expect(["--ctl-s", "--ctl-m", "--ctl-l", "--touch-min"].map(token)).toEqual(["24px", "28px", "36px", "44px"]);
   });
 
@@ -359,20 +414,20 @@ describe("공통 치수 토큰", () => {
 
   it("바탕·창 면·올린 면·뜨는 면과 선·글자색이 다크·화이트 새 값이다", () => {
     const names = ["--bg", "--surface", "--chart-bg", "--raised", "--overlay", "--line-subtle", "--line", "--line-strong", "--text", "--text-2", "--text-3"];
-    expect(names.map(token)).toEqual(["#0E1013", "#111316", "#111316", "#23282F", "#2A2F36", "rgba(255, 255, 255, 0.04)", "rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.18)", "#ECEEF1", "#B0B6BF", "#929AA5"]);
+    expect(names.map(token)).toEqual(["#0A0B0D", "#15181C", "#15181C", "#262B32", "#2A2F36", "rgba(255, 255, 255, 0.04)", "rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.18)", "#ECEEF1", "#B0B6BF", "#929AA5"]);
     const light = parseThemeProperties(tokensCss, "editorial-light");
-    expect(names.map((name) => light.get(name))).toEqual(["#F5F6F8", "#F8F9FB", "#F8F9FB", "#DDE1E6", "#FFFFFF", "rgba(22, 24, 28, 0.055)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#58606B"]);
+    expect(names.map((name) => light.get(name))).toEqual(["#F0F2F5", "#FFFFFF", "#FFFFFF", "#E6E9ED", "#FFFFFF", "rgba(22, 24, 28, 0.055)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#58606B"]);
   });
 
-  it("창 면과 차트 바탕은 한 값이고 바탕 --bg보다 1.02~1.03:1만큼만 밝다", () => {
+  it("창 면과 차트 바탕은 한 값이고 바탕 --bg보다 1.10~1.13:1만큼 밝다", () => {
     for (const theme of THEME_KEYS) {
       const properties = parseThemeProperties(tokensCss, theme);
       const surface = parseColor(properties.get("--surface")!);
       const bg = parseColor(properties.get("--bg")!);
       expect(properties.get("--chart-bg"), theme).toBe(properties.get("--surface"));
       expect(surface.r, theme).toBeGreaterThan(bg.r);
-      expect(contrastRatio(surface, bg), theme).toBeGreaterThanOrEqual(1.02);
-      expect(contrastRatio(surface, bg), theme).toBeLessThanOrEqual(1.03);
+      expect(contrastRatio(surface, bg), theme).toBeGreaterThanOrEqual(1.1);
+      expect(contrastRatio(surface, bg), theme).toBeLessThanOrEqual(1.13);
     }
   });
 

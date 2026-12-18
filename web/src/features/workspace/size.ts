@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useState } from "react";
 import type { Size } from "../../layout/dock/geometry";
 
-export const DOCK_GAP = 6;
+export const DOCK_GAP = 8;
 
 export const currentDockGap = (): number => DOCK_GAP;
 

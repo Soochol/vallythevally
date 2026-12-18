@@ -161,6 +161,8 @@ export type SpecOf<K extends IndicatorKind> = Extract<IndicatorSpec, { kind: K }
 export type Placement = "price" | "panel";
 export type Validate = (spec: IndicatorSpec) => SpecValidation;
 
+export const INDICATOR_TIER_SIZE = 8;
+export const INDICATOR_BASE_COUNT = INDICATOR_TIER_SIZE * 2;
 export const INDICATOR_COLORS = [
   "ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6",
   "ind-7", "ind-8", "ind-9", "ind-10", "ind-11", "ind-12",
@@ -173,6 +175,8 @@ export type SemanticColorToken = (typeof SEMANTIC_COLORS)[number];
 export type ThemeColorToken = IndicatorToken | SemanticColorToken;
 export type IndicatorColor = ThemeColorToken | HexColor;
 export const isIndicatorToken = (value: unknown): value is IndicatorToken => INDICATOR_COLORS.some((c) => c === value);
+export const isDashedIndicatorColor = (color: IndicatorColor): boolean =>
+  isIndicatorToken(color) && INDICATOR_COLORS.indexOf(color) >= INDICATOR_BASE_COUNT;
 export const isSemanticColor = (value: unknown): value is SemanticColorToken => SEMANTIC_COLORS.some((c) => c === value);
 export const isThemeColorToken = (value: unknown): value is ThemeColorToken => isIndicatorToken(value) || isSemanticColor(value);
 export const isIndicatorColor = (value: unknown): value is IndicatorColor => isHexColor(value) || isThemeColorToken(value);
@@ -572,10 +576,8 @@ export function colorLine(spec: IndicatorSpec): number | null {
   return i < 0 ? null : i;
 }
 
-const INDICATOR_GROUP_SIZE = 12;
-
 const wrap = (i: number, groupOffset = 0): IndicatorToken =>
-  INDICATOR_COLORS[groupOffset + (((i % INDICATOR_GROUP_SIZE) + INDICATOR_GROUP_SIZE) % INDICATOR_GROUP_SIZE)]!;
+  INDICATOR_COLORS[groupOffset + (((i % INDICATOR_TIER_SIZE) + INDICATOR_TIER_SIZE) % INDICATOR_TIER_SIZE)]!;
 
 export function partsOf(spec: IndicatorSpec): readonly ColorPart[] {
   const declared = KINDS[spec.kind].parts;
@@ -611,7 +613,7 @@ function derivedSlotColor(base: IndicatorColor, slot: number, primarySlot: numbe
     return wrap(offset + slot - primarySlot - 2);
   }
   const baseIndex = INDICATOR_COLORS.indexOf(base);
-  const groupOffset = baseIndex >= INDICATOR_GROUP_SIZE ? INDICATOR_GROUP_SIZE : 0;
+  const groupOffset = Math.floor(baseIndex / INDICATOR_TIER_SIZE) * INDICATOR_TIER_SIZE;
   return wrap(baseIndex - groupOffset + slot - primarySlot, groupOffset);
 }
 

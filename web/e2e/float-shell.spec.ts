@@ -6,7 +6,7 @@ import { expandDock } from "./drawing-probe";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
-const GAP = 6;
+const GAP = 8;
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
 const axisMode = (page: Page) => cell(page).getByRole("combobox", { name: "가격축 방식" });
@@ -18,7 +18,7 @@ async function open(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 띄우며 상태 줄은 화면 바닥의 얇은 줄이다", async ({ page }, info) => {
+test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 8px 띄우며 상태 줄은 화면 바닥의 얇은 줄이다", async ({ page }, info) => {
   await open(page);
   const bar = await boxOf(toolbar(page));
   const pages = await boxOf(page.getByRole("navigation", { name: "페이지 메뉴" }));
@@ -45,8 +45,8 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 
   expect(Math.abs(chartFrame.y - area.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(chartFrame.height - area.height)).toBeLessThanOrEqual(1);
   expect(sideFrame.x).toBeGreaterThanOrEqual(chartFrame.x + chartFrame.width - 1);
-  expect(Math.abs(chart.x - (chartFrame.x + 1))).toBeLessThanOrEqual(1);
-  expect(Math.abs(chart.width - (chartFrame.width - 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(chart.x - chartFrame.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(chart.width - chartFrame.width)).toBeLessThanOrEqual(1);
   await expect(status).not.toContainText("Charts by TradingView");
   await expect(status.getByLabel("장 상태", { exact: true })).toHaveCount(0);
   await expect(page.locator("footer")).toHaveCount(1);

@@ -1,6 +1,6 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
-import { indicatorCssColor } from "../../chart/indicators/kinds";
+import { indicatorCssColor, isDashedIndicatorColor } from "../../chart/indicators/kinds";
 import { type Density, densitySpec } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { readDensityCssPx } from "../../styles/cssDensity";
@@ -236,6 +236,7 @@ export function IntradayPlot({ entries, chartBg, priorDayLabel, onSendSymbol, on
               fill="none"
               stroke={indicatorCssColor(entry.color, chartBg)}
               strokeWidth={entry.width}
+              strokeDasharray={isDashedIndicatorColor(entry.color) ? "4 3" : undefined}
               strokeLinejoin="round"
               strokeLinecap="round"
               opacity={lineOpacity(entry.id)}
