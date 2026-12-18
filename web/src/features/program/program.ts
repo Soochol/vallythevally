@@ -70,6 +70,27 @@ export function historyRows(points: readonly ProgramTradePoint[], truncated = fa
   });
 }
 
+export type ProgramOlderBottom =
+  | { readonly kind: "more"; readonly cursor: string }
+  | { readonly kind: "loading"; readonly cursor: string }
+  | { readonly kind: "failed"; readonly cursor: string }
+  | { readonly kind: "cut" }
+  | { readonly kind: "end" };
+
+export function olderBottomOf(page: { readonly nextCursor?: string; readonly truncated?: boolean } | undefined, requested?: string): ProgramOlderBottom {
+  if (page?.nextCursor !== undefined && page.nextCursor !== requested) return { kind: "more", cursor: page.nextCursor };
+  return page?.truncated === true ? { kind: "cut" } : { kind: "end" };
+}
+
+const pointKey = (point: ProgramTradePoint): string => `${point.time}|${point.netQuantity}|${point.buyQuantity}|${point.sellQuantity}`;
+
+export function withOlderPoints(base: readonly ProgramTradePoint[], older: readonly ProgramTradePoint[]): readonly ProgramTradePoint[] {
+  if (older.length === 0 || base.length === 0) return base.length === 0 ? older : base;
+  const earliest = base.reduce((min, point) => (point.time < min ? point.time : min), base[0]!.time);
+  const baseKeys = new Set(base.map(pointKey));
+  return [...older.filter((point) => point.time <= earliest && !baseKeys.has(pointKey(point))), ...base];
+}
+
 export function keepProgramHistory(
   history: readonly ProgramRow[],
   firstLiveTime: string | null,

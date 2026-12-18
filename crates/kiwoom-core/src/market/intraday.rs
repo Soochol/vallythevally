@@ -180,6 +180,35 @@ impl MarketRequest for StockProgramTrades {
     type Response = StockProgramTradesResponse;
 }
 
+const MAX_PROGRAM_CURSOR_PIN_BYTES: usize = 64;
+const MAX_PROGRAM_CURSOR_NEXT_KEY_BYTES: usize = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramTradesCursor {
+    pub date: KstDate,
+    pub pin: Option<String>,
+    pub next_key: String,
+}
+
+impl ProgramTradesCursor {
+    pub fn parse(raw: &str) -> Option<Self> {
+        let (date, rest) = raw.split_once(':')?;
+        let (pin, next_key) = rest.split_once(':')?;
+        let date = KstDate::parse_yyyymmdd(date)?;
+        if pin.len() > MAX_PROGRAM_CURSOR_PIN_BYTES || !pin.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return None;
+        }
+        if next_key.is_empty() || next_key.len() > MAX_PROGRAM_CURSOR_NEXT_KEY_BYTES || next_key.chars().any(char::is_control) {
+            return None;
+        }
+        Some(ProgramTradesCursor { date, pin: (!pin.is_empty()).then(|| pin.to_owned()), next_key: next_key.to_owned() })
+    }
+
+    pub fn encode(&self) -> String {
+        format!("{}:{}:{}", self.date.yyyymmdd(), self.pin.as_deref().unwrap_or(""), self.next_key)
+    }
+}
+
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct StockProgramTradesResponse {
     stk_tm_prm_trde_trnsn: Vec<ProgramTradeRow>,

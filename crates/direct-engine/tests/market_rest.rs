@@ -264,7 +264,7 @@ fn today_queries_return_valid_browser_contract_dtos() {
     assert_eq!(tape.trades[1].quantity, -3);
     assert_eq!(tape.trades[1].exchange, Some(Venue::Nxt));
 
-    let out = rig.query(6, MarketQuery::ProgramTrades { symbol: "005930".into(), pages: None });
+    let out = rig.query(6, MarketQuery::ProgramTrades { symbol: "005930".into(), pages: None, cursor: None });
     let today_call = http_calls(&out).pop().unwrap();
     assert_eq!(today_call.api_id, "ka90008");
     assert!(today_call.body.expose().contains("\"date\":\"20261109\""));
@@ -1452,5 +1452,72 @@ fn news_article_fetches_body_and_handles_missing_keys_and_invalid_inputs() {
         let res = rig.query(req, query);
         assert!(http_calls(&res).is_empty(), "req {req}");
         assert_eq!(market_results(&res), vec![(req, MarketQueryOutcome::Err { reason: MarketQueryError::InvalidRequest })], "req {req}");
+    }
+}
+
+fn program_page_json(rows: &[(&str, &str)]) -> String {
+    let rows: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|(tm, net)| serde_json::json!({ "tm": tm, "cur_prc": "+70000", "prm_sell_qty": "100", "prm_buy_qty": "300", "prm_netprps_qty": net, "prm_sell_amt": "7", "prm_buy_amt": "21", "prm_netprps_amt": "+14" }))
+        .collect();
+    serde_json::json!({ "return_code": 0, "return_msg": "", "stk_tm_prm_trde_trnsn": rows }).to_string()
+}
+
+fn sent_call(rig: &mut Rig, out: Vec<Output>) -> HttpCall {
+    if let Some(call) = http_calls(&out).pop() {
+        return call;
+    }
+    let at = rig.now_ms + 1_050;
+    http_calls(&rig.tick_at(at)).pop().expect("요청이 나가야 한다")
+}
+
+#[test]
+fn program_trades_hand_back_a_cursor_that_continues_on_the_same_key_for_the_same_day() {
+    let t0 = kst_ms(2026, 11, 9, 14, 0, 0);
+    let mut rig = Rig::at(t0);
+    rig.add_authed_key(1);
+    rig.add_authed_key(2);
+
+    let out = rig.query(1, MarketQuery::ProgramTrades { symbol: "005930".into(), pages: Some(1), cursor: None });
+    let head_call = sent_call(&mut rig, out);
+    let head_token = head_call.token.as_ref().unwrap().expose().to_owned();
+    let head: ProgramTradeTimeline = ok_dto(&rig.reply(head_call.id, answer_next(&program_page_json(&[("140000", "+300"), ("135900", "+200")]), "PRG-2")), 1);
+    assert_eq!(head.points.len(), 2);
+    assert_eq!(head.truncated, Some(true));
+    let cursor = head.next_cursor.expect("다음 묶음 커서");
+    assert!(cursor.starts_with("20261109:") && cursor.ends_with(":PRG-2"), "{cursor}");
+
+    let out = rig.query(2, MarketQuery::ProgramTrades { symbol: "005930".into(), pages: None, cursor: Some(cursor) });
+    let older_call = sent_call(&mut rig, out);
+    assert_eq!(older_call.api_id, "ka90008");
+    assert_eq!(older_call.continue_key.as_deref(), Some("PRG-2"));
+    assert_eq!(older_call.token.as_ref().unwrap().expose(), head_token);
+    assert!(older_call.body.expose().contains("\"date\":\"20261109\""));
+    let older: ProgramTradeTimeline = ok_dto(&rig.reply(older_call.id, answer(&program_page_json(&[("135800", "+100"), ("090000", "+10")]))), 2);
+    assert_eq!(older.points.iter().map(|p| p.time.as_str()).collect::<Vec<_>>(), vec!["13:58:00", "09:00:00"]);
+    assert_eq!((older.date, older.truncated, older.next_cursor), (None, None, None));
+}
+
+#[test]
+fn a_program_cursor_reads_only_its_own_day_and_rejects_malformed_cursors() {
+    let t0 = kst_ms(2026, 11, 9, 8, 0, 0);
+    let mut rig = Rig::at(t0);
+    rig.add_authed_key(1);
+
+    let out = rig.query(1, MarketQuery::ProgramTrades { symbol: "005930".into(), pages: None, cursor: Some("20261106::FRI-2".into()) });
+    let call = sent_call(&mut rig, out);
+    assert_eq!(call.continue_key.as_deref(), Some("FRI-2"));
+    assert!(call.body.expose().contains("\"date\":\"20261106\""));
+    let res = rig.reply(call.id, answer(&program_page_json(&[])));
+    assert!(http_calls(&res).is_empty(), "커서 요청은 앞 거래일로 넘어가지 않는다");
+    let empty: ProgramTradeTimeline = ok_dto(&res, 1);
+    assert!(empty.points.is_empty());
+    assert_eq!((empty.date.as_deref(), empty.next_cursor), (Some("20261106"), None));
+
+    for (idx, bad) in ["", "FRI-2", "20261106:FRI-2", "20261106:not.b64:FRI-2", "20261106::"].into_iter().enumerate() {
+        let req = 10 + idx as u64;
+        let res = rig.query(req, MarketQuery::ProgramTrades { symbol: "005930".into(), pages: None, cursor: Some(bad.into()) });
+        assert!(http_calls(&res).is_empty(), "{bad:?}");
+        assert_eq!(market_results(&res), vec![(req, MarketQueryOutcome::Err { reason: MarketQueryError::InvalidRequest })], "{bad:?}");
     }
 }

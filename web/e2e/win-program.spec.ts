@@ -410,3 +410,62 @@ test("크게 움직인 줄에도 바탕 띠가 없고 체결량만 600 굵기다
     }
   }
 });
+
+test("맨 아래에 닿으면 이전 프로그램 체결을 커서로 이어 받고 실패하면 다시 시도할 수 있다", async ({ page, scenario }) => {
+  const cursor = "20261109::C1";
+  const isOlder = (url: URL) => url.pathname === "/api/symbols/005930/program-trades" && url.searchParams.get("cursor") === cursor;
+  linkStock(scenario, "005930", []);
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/program-trades" && !url.searchParams.has("cursor"), {
+    body: { symbol: "005930", points: [point("09:01:00", 20), point("09:02:00", 30)], skippedRows: 0, truncated: true, nextCursor: cursor },
+  });
+  const failing = scenario.hold(isOlder);
+  await openProgramWindow(page);
+  await failing.received;
+  await expect(page.getByTestId("program-older")).toHaveAttribute("data-state", "loading");
+  await expect(rowsOf(page)).toHaveCount(1);
+
+  failing.reply({ status: 500, body: { error: { code: "internal", message: "끊김" } } });
+  const older = page.getByTestId("program-older");
+  await expect(older).toHaveAttribute("data-state", "failed");
+  await expect(page.getByTestId("program-truncated")).toHaveCount(0);
+
+  const retried = scenario.hold(isOlder);
+  await older.getByRole("button", { name: "다시 시도" }).click();
+  await retried.received;
+  retried.reply({ body: { symbol: "005930", points: [point("09:00:00", 8)], skippedRows: 0 } });
+
+  await expect(rowsOf(page)).toHaveCount(3);
+  await expect(rowsOf(page).evaluateAll((rows) => rows.map((row) => `${row.querySelector(".pg-time")?.textContent} ${row.querySelector("em")?.textContent}`))).resolves.toEqual([
+    "09:02:00 +10",
+    "09:01:00 +12",
+    "09:00:00 +8",
+  ]);
+  await expect(page.getByTestId("program-older")).toHaveCount(0);
+  await expect(page.getByTestId("program-truncated")).toHaveCount(0);
+});
+
+test("이전 프로그램 체결은 목록 끝 근처까지 내려야 받는다", async ({ page, scenario }) => {
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const recent = Array.from({ length: 200 }, (_, i) => point(`09:${pad2(10 + Math.floor(i / 60))}:${pad2(i % 60)}`, (i + 2) * 10));
+  const isOlder = (url: URL) => url.pathname === "/api/symbols/005930/program-trades" && url.searchParams.has("cursor");
+  linkStock(scenario, "005930", []);
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/program-trades" && !url.searchParams.has("cursor"), {
+    body: { symbol: "005930", points: recent, skippedRows: 0, truncated: true, nextCursor: "20261109::C1" },
+  });
+  const olderRequest = scenario.hold(isOlder);
+  await openProgramWindow(page);
+  await expect(rowsOf(page).first()).toContainText("09:13:19");
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(scenario.requests.filter((request) => isOlder(new URL(request.url())))).toHaveLength(0);
+
+  await page.locator(".pg-body").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await olderRequest.received;
+  olderRequest.reply({ body: { symbol: "005930", points: [point("09:05:00", 5), point("09:00:00", 1)], skippedRows: 0 } });
+  await page.locator(".pg-body").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(page.getByTestId("program-window").locator(".pg-time", { hasText: "09:00:00" })).toBeVisible();
+  await expect(page.getByTestId("program-truncated")).toHaveCount(0);
+});

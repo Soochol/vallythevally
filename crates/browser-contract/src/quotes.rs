@@ -511,6 +511,9 @@ pub struct ProgramTradeTimeline {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub truncated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, ts_rs::TS)]

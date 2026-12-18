@@ -7,7 +7,7 @@ use super::bars::{
     RegularDailyChart, RegularDailyChartResponse, RegularMinuteChart, RegularMinuteChartResponse, RegularMonthlyChart, RegularMonthlyChartResponse, RegularWeeklyChart,
     RegularWeeklyChartResponse, RegularYearlyChart, RegularYearlyChartResponse, parse_chart, parse_chart_observing, parse_regular_close,
 };
-use super::intraday::{StockOrderBook, StockOrderBookResponse, StockProgramTrades, StockProgramTradesResponse, StockTrades, StockTradesResponse};
+use super::intraday::{ProgramTradesCursor, StockOrderBook, StockOrderBookResponse, StockProgramTrades, StockProgramTradesResponse, StockTrades, StockTradesResponse};
 use super::investors::{InvestorUnit, StockForeignHoldings, StockForeignHoldingsResponse, StockInvestorDays, StockInvestorDaysResponse, into_net_shares_history, is_intraday_session};
 use super::quotes::{DaySummaryRow, StockBasicInfo, StockBasicInfoResponse, StockQuotes, StockQuotesResponse, parse_day_summary, parse_fundamentals, parse_quotes};
 use super::themes::{LimitMove, THEME_PERIOD_DAYS, ThemeGroups, ThemeGroupsResponse, ThemeMembers, ThemeMembersResponse};
@@ -374,4 +374,20 @@ fn regular_chart_requests_and_responses_parse_ohlcv_across_periods() {
         {"dt": "20260102", "open_pric": "100", "high_pric": "150", "low_pric": "80", "cur_prc": "140", "trde_qty": "20"}
     ]})).unwrap();
     assert!(matches!(parse_chart(yearly, Period::Year).unwrap(), ChartRows::Rows(rows) if rows.len() == 1));
+}
+
+#[test]
+fn program_trades_cursor_round_trips_with_and_without_a_pinned_key_and_rejects_malformed_text() {
+    let pinned = ProgramTradesCursor { date: day(2026, 11, 9), pin: Some("a-B_9".into()), next_key: "20261109130000:x".into() };
+    assert_eq!(pinned.encode(), "20261109:a-B_9:20261109130000:x");
+    assert_eq!(ProgramTradesCursor::parse(&pinned.encode()), Some(pinned));
+
+    let unpinned = ProgramTradesCursor { date: day(2026, 11, 6), pin: None, next_key: "NEXT".into() };
+    assert_eq!(unpinned.encode(), "20261106::NEXT");
+    assert_eq!(ProgramTradesCursor::parse(&unpinned.encode()), Some(unpinned));
+
+    let too_long = format!("20261109::{}", "k".repeat(257));
+    for bad in ["", "20261109", "20261109:NEXT", "2026119::NEXT", "20261332::NEXT", "20261109::", "20261109:a.b:NEXT", "20261109::NE\nXT", too_long.as_str()] {
+        assert_eq!(ProgramTradesCursor::parse(bad), None, "{bad:?}");
+    }
 }

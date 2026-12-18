@@ -9,7 +9,7 @@ export type EngineMarketQuery =
   | { readonly type: "day_summary"; readonly symbol: string; readonly venue: Venue }
   | { readonly type: "krx_close"; readonly symbol: string }
   | { readonly type: "fundamentals"; readonly symbol: string }
-  | { readonly type: "program_trades"; readonly symbol: string; readonly pages: number | null }
+  | { readonly type: "program_trades"; readonly symbol: string; readonly pages: number | null; readonly cursor?: string }
   | { readonly type: "foreign_holdings"; readonly symbol: string; readonly from: string; readonly to: string }
   | { readonly type: "investor_net_shares"; readonly symbol: string; readonly from: string; readonly to: string }
   | { readonly type: "investor_days"; readonly symbol: string; readonly from: string; readonly to: string; readonly unit: InvestorUnit }
@@ -61,6 +61,7 @@ const THEME_CODE = /^[A-Za-z0-9]{1,6}$/;
 const KST_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SIGNED_INT = /^-?\d+$/;
 const UNSIGNED_INT = /^\d+$/;
+const MAX_PROGRAM_CURSOR_LENGTH = 340;
 const VENUES: ReadonlySet<string> = new Set<Venue>(["combined", "krx", "nxt"]);
 const INTRADAY_PERIODS: ReadonlySet<string> = new Set<Period>(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
 const PERIODS: ReadonlySet<string> = new Set<Period>(["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M", "Q", "Y"]);
@@ -228,10 +229,12 @@ function classifySymbolSubpath(code: string, rest: readonly string[], params: UR
       return direct({ type: "fundamentals", symbol: code });
     case "program-trades": {
       const rawPages = params.get("pages");
-      if (rawPages === null) return direct({ type: "program_trades", symbol: code, pages: null });
-      const pages = parseUnsignedInt(rawPages);
-      if (pages === null || pages < 1 || pages > 30) return frontDoor("other");
-      return direct({ type: "program_trades", symbol: code, pages });
+      const pages = rawPages === null ? null : parseUnsignedInt(rawPages);
+      if (rawPages !== null && (pages === null || pages < 1 || pages > 30)) return frontDoor("other");
+      const cursor = params.get("cursor");
+      if (cursor === null) return direct({ type: "program_trades", symbol: code, pages });
+      if (cursor.length === 0 || cursor.length > MAX_PROGRAM_CURSOR_LENGTH) return frontDoor("other");
+      return direct({ type: "program_trades", symbol: code, pages, cursor });
     }
     case "foreign-holdings": {
       const range = parseDateRange(params);

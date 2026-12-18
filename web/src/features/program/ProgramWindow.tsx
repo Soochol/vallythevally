@@ -29,8 +29,10 @@ import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
-import { Figure, WindowSummary, WindowToolbar } from "../ui/WindowRows";
-import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramRow, reduceProgramLive, rowsOf, trendSparkPoints, widestSoFar } from "./program";
+import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
+import { LOAD_AHEAD_ROWS } from "../../feed/tradeTape";
+import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramOlderBottom, type ProgramRow, reduceProgramLive, rowsOf, trendSparkPoints, widestSoFar, withOlderPoints } from "./program";
+import { useOlderProgram } from "./useOlderProgram";
 
 const CLOCK_TICK_MS = 60_000;
 const PROGRAM_HISTORY_STALE_MS = 15_000;
@@ -148,15 +150,19 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
 
 const TONE_CLASS = { up: "mw-up", down: "mw-down", flat: undefined } as const;
 
+const NO_OLDER: ProgramOlderBottom = { kind: "end" };
+
 const Table = memo(function Table({
   lines,
   previousClose,
-  truncated = false,
+  bottom = NO_OLDER,
+  onMore,
   droppedLines = 0,
 }: {
   lines: readonly ProgramLine[];
   previousClose: number | null;
-  truncated?: boolean;
+  bottom?: ProgramOlderBottom;
+  onMore?: (cursor: string) => void;
   droppedLines?: number;
 }) {
   const visible = useMemo(() => nonZeroChangeLines(lines).reverse(), [lines]);
@@ -166,6 +172,12 @@ const Table = memo(function Table({
   const windowed = useWindowedRows(visible.length);
   const style = { "--pg-time": `${widths[0]}ch`, "--pg-change": `${widths[2]}ch` } as CSSProperties;
   const truncatedText = droppedLines > 0 ? `이전 ${droppedLines}줄은 보이지 않습니다` : "이전 줄 중 일부는 보이지 않습니다";
+  const showsCut = droppedLines > 0 || bottom.kind === "cut" || (bottom.kind === "more" && onMore === undefined);
+  const moreCursor = bottom.kind === "more" ? bottom.cursor : null;
+  useEffect(() => {
+    if (moreCursor === null || onMore === undefined) return;
+    if (windowed.range.end >= visible.length - LOAD_AHEAD_ROWS) onMore(moreCursor);
+  }, [moreCursor, onMore, windowed.range.end, visible.length]);
   return (
     <div className="pg-table" role="table" aria-label="프로그램 체결" style={style}>
       <ColHead className="pg-tr pg-th" role="row"><span role="columnheader">시각</span><span role="columnheader" className="pg-price pg-num">현재가</span><span role="columnheader" className="pg-num">순매수 증감</span></ColHead>
@@ -187,11 +199,20 @@ const Table = memo(function Table({
             ),
           )}
         </div>
-        {(droppedLines > 0 || truncated) && (
+        {showsCut ? (
           <div className="pg-truncated" data-testid="program-truncated" title={truncatedText}>
             <span className="pg-truncated-label">{truncatedText}</span>
           </div>
-        )}
+        ) : bottom.kind === "loading" ? (
+          <div className="pg-older" data-testid="program-older" data-state="loading">
+            <span className="pg-truncated-label">이전 줄 불러오는 중</span>
+          </div>
+        ) : bottom.kind === "failed" ? (
+          <div className="pg-older" data-testid="program-older" data-state="failed">
+            <span className="pg-truncated-label">이전 줄을 불러오지 못했습니다</span>
+            <TextButton onClick={() => onMore?.(bottom.cursor)}>다시 시도</TextButton>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -257,7 +278,11 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     void history.refetch();
   }, [liveActive, hasLive, isFallbackHistory, today, history.refetch]);
 
-  const past = useMemo(() => historyRows(history.data?.points ?? [], history.data?.truncated === true), [history.data]);
+  const older = useOlderProgram(code, history.data, `${code}:${history.dataUpdatedAt}`);
+  const olderRemains = older.bottom.kind !== "end";
+  const historyPoints = useMemo(() => withOlderPoints(history.data?.points ?? [], older.points), [history.data, older.points]);
+  const past = useMemo(() => historyRows(historyPoints, olderRemains), [historyPoints, olderRemains]);
+  const loadsOlder = liveActive && !(isFallbackHistory && live.firstLiveTime !== null);
   const historyAheadOfLive = useMemo(() => isHistoryFresherThanLive(past, live, isFallbackHistory), [past, live, isFallbackHistory]);
   const keptHistory = useMemo(
     () => (historyAheadOfLive ? past : keepProgramHistory(past, live.firstLiveTime, isFallbackHistory)),
@@ -335,7 +360,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const content = history.isPending && !hasLive ? <Skeleton label="프로그램 매매 불러오는 중" />
     : history.isError && !hasLive ? <ErrorState message="프로그램 매매를 불러오지 못했습니다" retry={() => void history.refetch()} />
     : history.isSuccess && past.length === 0 && !hasLive ? <HistoryEdgeEmpty edge={NO_SYMBOL_DATA_EDGE} />
-    : <Table lines={lines} previousClose={effectivePreviousClose} truncated={history.data?.truncated === true} droppedLines={live.droppedLines} />;
+    : <Table lines={lines} previousClose={effectivePreviousClose} bottom={older.bottom} onMore={loadsOlder ? older.load : undefined} droppedLines={live.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>
       {showData ? <Summary windowId={id} code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} collapsed={collapsed} /> : !collapsed && <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>}
