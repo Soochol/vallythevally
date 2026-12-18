@@ -269,13 +269,13 @@ export class BarFeed {
       const step = (): void => {
         const h = this.history;
         if (gen !== this.generation || !h) return resolve("stale");
+        if (requested && this.olderFailed) return resolve("failed");
         if (reached(h)) return resolve("reached");
         if (h.nextBefore === null) return resolve("exhausted");
         if (!requested) {
           requested = true;
           this.olderFailed = false;
         }
-        if (this.olderFailed) return resolve("failed");
         this.olderWaiters.add(step);
         this.needOlder();
       };

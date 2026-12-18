@@ -1,6 +1,6 @@
 import { Popover } from "../../ui/Popover";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useSelectionStore, visibleToasts, type ToastEntry, type ToastTone, type ToastUndo } from "../../stores/selection";
+import { useSelectionStore, visibleToasts, type ToastAction, type ToastEntry, type ToastTone, type ToastUndo } from "../../stores/selection";
 import { CheckCircleIcon, CloseIcon, InfoIcon, WarningIcon } from "../../ui/icons";
 import { Kbd } from "../ui/Kbd";
 
@@ -74,6 +74,7 @@ function ToastItem({ toast }: { toast: ToastEntry }) {
         <span className="ui-toast-icon">{TONE_ICON[toast.tone]()}</span>
         <span className="ui-toast-text">{toast.text}</span>
         {toast.undo && <UndoButton action={toast.undo} close={leave} />}
+        {toast.action && <ActionButton action={toast.action} close={leave} />}
         <button type="button" className="icon-btn ui-toast-close" aria-label="알림 닫기" onClick={leave}><CloseIcon /></button>
         {!persistent && <span className="ui-toast-timer" aria-hidden="true" />}
       </div>
@@ -84,4 +85,8 @@ function ToastItem({ toast }: { toast: ToastEntry }) {
 function UndoButton({ action, close }: { action: ToastUndo; close(): void }) {
   const enabled = useSyncExternalStore(action.subscribe, action.available);
   return <button type="button" className="btn-ghost btn-sm gap-1.5" disabled={!enabled} aria-keyshortcuts={action.shortcut === undefined ? undefined : "Control+Z Meta+Z"} onClick={() => { action.run(); close(); }}>되돌리기{action.shortcut && <Kbd aria-hidden="true">{action.shortcut}</Kbd>}</button>;
+}
+
+function ActionButton({ action, close }: { action: ToastAction; close(): void }) {
+  return <button type="button" className="btn-ghost btn-sm" onClick={() => { action.run(); close(); }}>{action.label}</button>;
 }

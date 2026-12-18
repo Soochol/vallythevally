@@ -409,7 +409,7 @@ for (const { key, period, name } of [
   });
 }
 
-test("토글 켜짐에서 과거 날짜로 스크롤한 5분봉을 1분·15분으로 바꾸면 날짜를 유지하고 바로가기 모드에 든다", async ({ page, scenario }) => {
+test("토글 켜짐에서 과거 날짜로 스크롤한 5분봉을 1분·15분으로 바꾸면 실시간을 유지한 채 구간에 맞춘다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "5m" }], true);
   await ready(page);
 
@@ -427,24 +427,28 @@ test("토글 켜짐에서 과거 날짜로 스크롤한 5분봉을 1분·15분�
   await page.keyboard.press("1");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /1분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(badge(page, 1)).toContainText(pastDate);
-  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, pastDate, "1m")));
+  await expect(badge(page, 1)).toBeHidden();
+  expect(jumpCalls(scenario)).toEqual([]);
+  const latest1m = scenario.market.page({ symbol: SYMBOL, period: "1m" }).current!.t;
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(latest1m));
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBeLessThan(scrolledInterval.end);
   expect((await viewOf(page, 1)).edgeT!).toBeGreaterThanOrEqual(scrolledInterval.start);
 
   await page.keyboard.press("Shift+Digit1");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /15분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(badge(page, 1)).toContainText(pastDate);
-  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, pastDate, "15m")));
+  await expect(badge(page, 1)).toBeHidden();
+  expect(jumpCalls(scenario)).toEqual([]);
+  const latest15m = scenario.market.page({ symbol: SYMBOL, period: "15m" }).current!.t;
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(latest15m));
+  await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe(pastDate);
 
   const expectedDailyT = dailyBars(scenario).find((b) => formatBarTime(b.t, "D") === pastDate)!.t;
   await page.keyboard.press("d");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /일$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(badge(page, 1)).toContainText(pastDate);
-  await expect(badge(page, 1)).toHaveAttribute("aria-label", new RegExp(pastDate));
-  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(expectedDailyT));
+  await expect(badge(page, 1)).toBeHidden();
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(dailyBars(scenario).at(-1)!.t));
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expectedDailyT);
 
   await page.keyboard.press("w");
@@ -455,4 +459,88 @@ test("토글 켜짐에서 과거 날짜로 스크롤한 5분봉을 1분·15분�
   const expectedWeeklyT = weeklyPage.bars.filter((bar) => bar.t <= expectedDailyT).at(-1)!.t;
   expect(expectedWeeklyT).toBeLessThan(weeklyPage.current!.t);
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expectedWeeklyT);
+});
+
+test("토글 켜짐에서 2거래일 전으로 스크롤한 1분봉을 3분봉으로 바꾸면 실시간 구독과 위치를 유지한다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "1m" }], true);
+  const targetDate = dateBack(scenario, 2);
+  const wide1m = scenario.market.page({ symbol: SYMBOL, period: "1m", limit: 3000 });
+  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m" && !url.searchParams.has("before"), () => ({ body: wide1m }));
+  await ready(page);
+
+  const all1m = wide1m.current ? [...wide1m.bars, wide1m.current] : wide1m.bars;
+  const targetIdx = all1m.findLastIndex((b) => formatBarTime(b.t, "D") === targetDate);
+  expect(targetIdx).toBeGreaterThanOrEqual(SHOW);
+  await scrollTo(page, 1, all1m.length - 1 - targetIdx);
+  await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe(targetDate);
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("3");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /3분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 1)).toBeHidden();
+  expect(jumpCalls(scenario)).toEqual([]);
+  await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe(targetDate);
+  await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "3m")).toBe(true);
+
+  const latest3m = scenario.market.page({ symbol: SYMBOL, period: "3m" }).current!;
+  const nextBar = { ...latest3m, t: latest3m.t + 180 };
+  scenario.live.bar(SYMBOL, nextBar, "confirmed");
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(nextBar.t));
+});
+
+test("토글 켜짐에서 실시간 분봉 이어 받기가 한도를 넘으면 최신 봉을 보이고 토스트 버튼으로 바로가기 모드에 든다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "1m" }], true);
+  const targetDate = dateBack(scenario, 20);
+  const targetT = lastBarOfDate(scenario, targetDate, "1m");
+  const latest1mPage = scenario.market.page({ symbol: SYMBOL, period: "1m" });
+  const synthetic1mBars: Bar[] = [
+    ...Array.from({ length: SHOW + 1 }, (_, i) => ({ t: targetT - (SHOW - i) * 60, o: 70_000, h: 70_100, l: 69_900, c: 70_000, v: 100 })),
+    ...latest1mPage.bars,
+  ];
+  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m" && !url.searchParams.has("before"), () => ({
+    body: { ...latest1mPage, bars: synthetic1mBars, nextBefore: null },
+  }));
+
+  const latest3mPage = scenario.market.page({ symbol: SYMBOL, period: "3m" });
+  const latest3m = latest3mPage.current!;
+  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "3m", (req) => {
+    const beforeParam = new URL(req.url()).searchParams.get("before");
+    if (beforeParam === null) {
+      return { body: { ...latest3mPage, nextBefore: latest3mPage.bars[0]!.t } };
+    }
+    const prevT = Number(beforeParam) - 180;
+    return {
+      body: {
+        symbol: SYMBOL,
+        venue: "combined",
+        period: "3m",
+        bars: [{ t: prevT, o: 70_000, h: 70_100, l: 69_900, c: 70_000, v: 100 }],
+        current: null,
+        nextBefore: prevT,
+        seq: null,
+      },
+    };
+  });
+
+  await ready(page);
+  const total1m = synthetic1mBars.length + (latest1mPage.current ? 1 : 0);
+  await scrollTo(page, 1, total1m - 1 - SHOW);
+  await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe(targetDate);
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("3");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /3분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 1)).toBeHidden();
+  expect(jumpCalls(scenario)).toEqual([]);
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(latest3m.t));
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(latest3m.t);
+
+  const toast = page.locator(".ui-toast");
+  await expect(toast).toContainText(targetDate);
+  await expect(toast).toContainText("이어 받기 한도");
+  await toast.getByRole("button", { name: `${targetDate}로 이동` }).click();
+  await expect(badge(page, 1)).toBeVisible();
+  await expect(badge(page, 1)).toContainText(targetDate);
 });

@@ -223,4 +223,39 @@ describe("ChartController 첫 현재 봉·확정 봉 뷰포트 알림", () => {
       h.controller.dispose();
     }
   });
+
+  test("실시간 분봉 liveExtend 정착 중 실시간 봉이 와도 완료 전 ready를 방출하지 않고 최신 봉에만 반영한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const t = (iso: string) => Date.parse(`${iso}+09:00`) / 1000;
+    const candle = (time: number, close = 70_000) => ({ t: time, o: close, h: close + 100, l: close - 100, c: close, v: 10 });
+    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: true }));
+    h.normal.shift()!.resolve(pageOf("1m", [candle(t("2026-11-06T14:00:00")), candle(t("2026-11-09T14:59:00"))]));
+    await flush();
+
+    mockChartState.range = { from: 0, to: 0 };
+    h.controller.apply(h.view("3m", { keepDateOnPeriodChange: true }));
+    const todayStart = t("2026-11-09T09:00:00");
+    const todayEnd = t("2026-11-09T14:57:00");
+    h.normal.shift()!.resolve(pageOf("3m", [candle(todayStart), candle(todayEnd, 70_000)], todayStart));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.normal).toHaveLength(1);
+    const statusCountDuringSettle = h.statuses.length;
+
+    const updatedBar = candle(todayEnd, 71_500);
+    h.emitLive({ type: "bar", sub: "sub-1", seq: 1, bar: updatedBar });
+    await flush();
+
+    expect(h.statuses.slice(statusCountDuringSettle).some((status) => status.kind === "ready")).toBe(false);
+    expect(h.controller.viewportSnapshot()?.ready).toBe(false);
+
+    h.normal.shift()!.resolve(pageOf("3m", [candle(t("2026-11-06T14:00:00"))], null));
+    await flush();
+
+    expect(h.statuses.at(-1)).toMatchObject({ kind: "ready", latest: { t: todayEnd, c: 71_500 } });
+    expect(h.controller.viewportSnapshot()?.ready).toBe(true);
+    h.controller.dispose();
+  });
 });

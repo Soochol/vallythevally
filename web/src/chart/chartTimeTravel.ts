@@ -6,10 +6,10 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import { isIntraday } from "../lib/time";
 import { copyDisplayBars, displayBars, type History } from "./barFeed";
-import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepNotice } from "./barJump";
+import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepCappedNotice, periodKeepNotice } from "./barJump";
 import type { AxisSizer } from "./axisSizer";
 import type { ChartTickReplay } from "./chartTickReplay";
-import { barIndexAt, type CellStatus, type CellView, type HistoryEnd, type JumpRequest, type ReadyStatus } from "./chartTypes";
+import { barIndexAt, type CellStatus, type CellView, type HistoryEnd, type JumpRequest, type NoticeAction, type ReadyStatus } from "./chartTypes";
 import type { ChartViewport } from "./chartViewport";
 import type { CompareLayer } from "./compare";
 import type { BarInterval } from "./crosshairSync";
@@ -70,6 +70,12 @@ function enteringDateOf(state: DayCutoffState): KstDate | null {
   }
 }
 
+interface PendingKeep extends PeriodKeepAnchor {
+  readonly liveExtend?: boolean;
+}
+
+type KeepFallback = "capped" | "empty" | "failed";
+
 export interface ChartTimeTravelHost {
   readonly el: HTMLElement;
   readonly disposed: () => boolean;
@@ -100,7 +106,7 @@ export interface ChartTimeTravelHost {
   readonly notifyViewport: () => void;
   readonly onStatus: (status: CellStatus) => void;
   readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
-  readonly onNotice?: (message: string) => void;
+  readonly onNotice?: (message: string, action?: NoticeAction) => void;
   readonly feed: () => JumpableFeed;
   readonly viewport: () => ChartViewport;
   readonly savedMode: () => SavedMode;
@@ -119,7 +125,7 @@ export class ChartTimeTravel {
   private exitingJump: number | null = null;
   private returningToLive = false;
   private extendingJump = false;
-  private pendingKeep: PeriodKeepAnchor | null = null;
+  private pendingKeep: PendingKeep | null = null;
   private settlingKeep = false;
   private readonly olderFill = new OlderFillSchedule(
     () => {
@@ -157,6 +163,10 @@ export class ChartTimeTravel {
 
   isCutoffBlockingRealtime(): boolean {
     return this.dayCutoffState.kind !== "live";
+  }
+
+  isAwaitingKeep(): boolean {
+    return this.settlingKeep || this.pendingKeep !== null;
   }
 
   clearPendingKeep(): void {
@@ -279,11 +289,12 @@ export class ChartTimeTravel {
     const keep = wasReturningToLive
       ? null
       : preservedKeep ?? (keepEnabled ? periodKeepAnchor(bars, this.rightEdgeT(prev.period), prev.period, liveAtEnd) : null);
+    const liveExtend = intradayPair && !wasInJumpMode && pendingDirectEnter === null && !wasArchiveTickReplay;
     const directJumpDate = pendingDirectEnter !== null
       ? pendingDirectEnter.date
       : carryDayToIntraday
         ? prevDayDate
-        : !keepsJump && keepEnabled && keep !== null && isIntraday(next.period) && keep.date < today
+        : !keepsJump && !liveExtend && keepEnabled && keep !== null && isIntraday(next.period) && keep.date < today
           ? keep.date
           : undefined;
     const carriedPendingKeep = prevPendingKeep ?? (wasSettlingKeep ? preservedKeep : null);
@@ -297,7 +308,7 @@ export class ChartTimeTravel {
       this.pendingKeep = { date: prevDayDate, interval: carriedInterval };
     } else {
       this.jumpInterval = keep?.interval ?? null;
-      this.pendingKeep = !keepEnabled ? null : keepsJump ? carriedPendingKeep : keep;
+      this.pendingKeep = !keepEnabled ? null : keepsJump ? carriedPendingKeep : keep === null ? null : { date: keep.date, interval: keep.interval, liveExtend };
     }
     return directJumpDate;
   }
@@ -752,6 +763,7 @@ export class ChartTimeTravel {
     let checks = 0;
     return this.host.feed().olderUntil((history) => {
       if (reaches(displayBars(raw ? history : this.host.deriveHistory(history)))) return true;
+      if (history.nextBefore === null) return false;
       checks += 1;
       return checks > MAX_JUMP_PRESERVE_PAGES;
     });
@@ -776,14 +788,14 @@ export class ChartTimeTravel {
     }
   }
 
-  private async moveTo(request: JumpRequest, token: number): Promise<JumpOutcome> {
+  private async moveTo(request: JumpRequest, token: number, liveExtend = false): Promise<JumpOutcome> {
     const view = this.host.view();
     if (!view || this.host.disposed() || token !== this.jumpToken) return "cancelled";
     const today = kstDateOf(nowSeconds());
     const feed = this.host.feed();
     const modeDate = feed.activeDate;
     const held = jumpHeld({ bars: this.host.bars(), interval: request.interval, date: request.date, modeDate });
-    const route = jumpRoute({ period: view.period, date: request.date, today, held, modeDate, forceMode: request.forceMode });
+    const route = jumpRoute({ period: view.period, date: request.date, today, held, modeDate, forceMode: request.forceMode, liveExtend });
     if (route === "mode") {
       const pending = { date: request.date, interval: request.interval, forceMode: Boolean(request.forceMode) };
       this.enteringJump = pending;
@@ -852,11 +864,34 @@ export class ChartTimeTravel {
     this.olderFill.coverNextFrame();
   }
 
-  private fallbackPendingKeep(keep: PeriodKeepAnchor, outcome: "empty" | "failed"): void {
+  private cappedNoticeAction(keep: PeriodKeepAnchor): NoticeAction | undefined {
+    const view = this.host.view();
+    if (!view || keep.date >= kstDateOf(nowSeconds()) || !isIntraday(this.host.period())) return undefined;
+    const { symbol, venue } = view;
+    return {
+      label: `${keep.date}로 이동`,
+      run: () => {
+        const current = this.host.view();
+        if (this.host.disposed() || this.host.tickReplay().isActive()) return;
+        if (!current || current.symbol !== symbol || current.venue !== venue || !isIntraday(current.period)) return;
+        void this.jumpTo({ date: keep.date, interval: keep.interval, forceMode: true }).then((next) => {
+          if (this.host.disposed() || next === "moved" || next === "cancelled") return;
+          const fallback = periodKeepNotice(next, keep.date, this.host.period());
+          if (fallback) this.host.onNotice?.(fallback);
+        });
+      },
+    };
+  }
+
+  private fallbackPendingKeep(keep: PeriodKeepAnchor, outcome: KeepFallback): void {
     this.pendingKeep = null;
     this.jumpInterval = null;
-    const notice = periodKeepNotice(outcome, keep.date, this.host.period());
-    if (notice) this.host.onNotice?.(notice);
+    if (outcome === "capped") {
+      this.host.onNotice?.(periodKeepCappedNotice(keep.date, this.host.period()), this.cappedNoticeAction(keep));
+    } else {
+      const notice = periodKeepNotice(outcome, keep.date, this.host.period());
+      if (notice) this.host.onNotice?.(notice);
+    }
     const feed = this.host.feed();
     if (feed.activeDate !== null) {
       this.returningToLive = true;
@@ -876,13 +911,16 @@ export class ChartTimeTravel {
     this.host.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
   }
 
-  private async settleKeep(keep: PeriodKeepAnchor, token: number): Promise<void> {
+  private async settleKeep(keep: PendingKeep, token: number): Promise<void> {
     this.settlingKeep = true;
     try {
-      const outcome = await this.moveTo({ date: keep.date, interval: keep.interval }, token);
+      const outcome = await this.moveTo({ date: keep.date, interval: keep.interval }, token, keep.liveExtend);
       if (this.host.disposed() || token !== this.jumpToken || outcome === "cancelled") return;
       if (outcome === "empty" || outcome === "failed") {
-        this.fallbackPendingKeep(keep, outcome);
+        const fallback: KeepFallback = outcome === "empty" && keep.liveExtend && this.host.history()?.nextBefore !== null
+          ? "capped"
+          : outcome;
+        this.fallbackPendingKeep(keep, fallback);
         return;
       }
       const notice = periodKeepNotice(outcome, keep.date, this.host.period());
@@ -1159,7 +1197,7 @@ export class ChartTimeTravel {
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") {
       return;
     }
-    const wasLoadingEmpty = this.host.ready() === null && this.host.bars().length === 0;
+    const wasLoadingEmpty = this.host.ready() === null && (this.host.bars().length === 0 || this.pendingKeep !== null);
     const prevLen = this.host.bars().length;
     const h = this.host.deriveHistory(raw);
     this.host.setHistory(h);

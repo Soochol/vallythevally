@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import { windowId } from "../layout/kinds";
-import { barAtRightEdge, jumpAnchor, jumpHeld, jumpNotice, jumpRoute, type JumpChart, jumpTargets, lastBarBefore, periodKeepAnchor, periodKeepNotice } from "./barJump";
+import { barAtRightEdge, jumpAnchor, jumpHeld, jumpNotice, jumpRoute, type JumpChart, jumpTargets, lastBarBefore, periodKeepAnchor, periodKeepCappedNotice, periodKeepNotice } from "./barJump";
 import { barInterval } from "./crosshairSync";
 
 const kst = (text: string) => Date.parse(`${text}+09:00`) / 1000;
@@ -158,6 +158,13 @@ describe("길 고르기", () => {
     expect(jumpRoute({ ...base, period: "D", date: "2026-11-18", held: true, modeDate: null, forceMode: true })).toBe("view");
     expect(jumpRoute({ ...base, period: "D", date: "2026-11-18", held: false, modeDate: null, forceMode: true })).toBe("extend");
   });
+
+  test("liveExtend가 켜진 분봉 과거 날짜는 미보유 시 바로가기 모드 대신 이어 받기를 고른다", () => {
+    expect(jumpRoute({ ...base, period: "1m", date: "2026-11-18", held: false, liveExtend: true })).toBe("extend");
+    expect(jumpRoute({ ...base, period: "1m", date: "2026-11-18", held: true, liveExtend: true })).toBe("view");
+    expect(jumpRoute({ ...base, period: "1m", date: "2026-11-19", held: false, liveExtend: true })).toBe("view");
+    expect(jumpRoute({ ...base, period: "1m", date: "2026-11-18", held: false, forceMode: true, liveExtend: true })).toBe("mode");
+  });
 });
 
 describe("오른쪽 끝 봉", () => {
@@ -247,5 +254,10 @@ describe("결과 알림", () => {
     expect(periodKeepNotice("empty", "2024-11-29", "D")).toBe("2024-11-29 일봉을 받을 수 없습니다");
     expect(periodKeepNotice("failed", "2026-11-09", "5m")).toBe("분봉을 받지 못했습니다");
     expect(periodKeepNotice("failed", "2026-11-09", "D")).toBe("일봉을 받지 못했습니다");
+  });
+
+  test("이어 받기 한도 초과 알림은 날짜와 봉 종류를 담는다", () => {
+    expect(periodKeepCappedNotice("2026-10-15", "3m")).toBe("2026-10-15 분봉은 이어 받기 한도를 넘어 최신 봉을 보입니다");
+    expect(periodKeepCappedNotice("2026-10-15", "D")).toBe("2026-10-15 일봉은 이어 받기 한도를 넘어 최신 봉을 보입니다");
   });
 });

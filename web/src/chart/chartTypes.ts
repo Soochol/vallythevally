@@ -60,6 +60,11 @@ export interface JumpRequest {
   forceMode?: boolean;
 }
 
+export interface NoticeAction {
+  readonly label: string;
+  readonly run: () => void;
+}
+
 export interface ChartTickReplayConfig {
   readonly session: ReplaySession;
   readonly engine: ReplayEngine;
@@ -120,7 +125,7 @@ export interface ControllerDeps {
   onCompareRemove?: (code: SymbolCode) => void;
   onCorner?: (corner: { width: number; height: number }) => void;
   onJumpBadge?: (state: JumpBadgeState | null) => void;
-  onNotice?: (message: string) => void;
+  onNotice?: (message: string, action?: NoticeAction) => void;
   onSource?: (source: ChartSource | null) => void;
 }
 
