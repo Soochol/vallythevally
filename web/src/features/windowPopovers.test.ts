@@ -29,12 +29,7 @@ const WINDOW_FOLDERS: readonly string[] = [
 
 const FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "/src/features/indicator-command/ChartPopHost.tsx": "지표 더하기와 차트 설정의 틀은 IndicatorAddPanel과 ChartSettingsSections가 그린다. 오른쪽 패널과 같은 본문을 나눠 쓰기 때문이다",
-  "/src/features/drawings/DrawingDetails.tsx": "그린 도형 편집은 창 공용 틀을 쓰지 않는다",
-  "/src/features/drawings/DrawingToolbar.tsx": "그린 도형 도구 메뉴와 단축키 도움말은 창 공용 틀을 쓰지 않는다",
-  "/src/features/color/ColorPicker.tsx": "색 고르기 판은 틀 없는 전용 판이다",
   "/src/features/workspace/ChartJumpChip.tsx": "과거 날짜 알림은 풍선말(role=tooltip)이다",
-  "/src/features/workspace/OpenWindowsMenu.tsx": "열린 창 목록은 13종 창이 아니라 작업 영역 부품이다",
-  "/src/features/order/ExpectedHeaderBar.tsx": "예상체결 추이의 틀은 안에 들어가는 ExpectedHistoryPanel이 그린다",
 };
 
 const POPOVER_TAG = /<Popover(?=[\s>])/;

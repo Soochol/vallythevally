@@ -682,3 +682,107 @@ export function findTextTierViolations(files: readonly SourceFile[]): RuleViolat
   }
   return violations;
 }
+
+export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
+  "/src/features/overlay/Tooltip.tsx": "풍선 도움말",
+  "/src/features/toast/Toast.tsx": "토스트",
+  "/src/ui/DialogParts.tsx": "대화 상자 바탕",
+  "/src/features/phone/PeriodChips.tsx": "휴대폰",
+  "/src/features/landing/LoginPopover.tsx": "소개 페이지",
+  "/src/features/workspace/ChartJumpChip.tsx": "풍선 도움말(role=tooltip)",
+  "/src/features/session-moments/SessionMoments.tsx": "토스트·상태 안내(pointer-events: none)",
+};
+
+export const POPOVER_FRAME_DELEGATES: Readonly<Record<string, readonly string[]>> = {
+  "/src/features/indicator-command/ChartPopHost.tsx": [
+    "/src/features/indicator-command/IndicatorAddPanel.tsx",
+    "/src/features/chart-settings/ChartSettingsDialog.tsx",
+  ],
+  "/src/features/status/ShellAlertButton.tsx": [
+    "/src/features/status/ShellAlertPanel.tsx",
+  ],
+};
+
+const POPOVER_OPEN_TAG = /<Popover(?=[\s>])/;
+const POPOVER_FRAME_TAG = /<PopoverFrame(?=[\s>])/;
+const OVERLAY_HOST_CLASSES: ReadonlySet<string> = new Set(["ui-popover", "ui-dialog"]);
+const OVERLAY_SKIP_CLASSES: ReadonlySet<string> = new Set(["ui-dialog-backdrop", "ui-toast-stack", "ui-tooltip", "ip-sheet-host"]);
+const FORBIDDEN_OVERLAY_BG = /\bvar\(--(?:raised|surface)\b/;
+const MENU_HEADING_TOKEN = /(?:\.ui-menu-heading(?![\w-])|\[data-menu-group-label\])/;
+const COLOR_TEXT3_VALUE = /^var\(--text-3\)$/;
+
+export function findPopoverFrameViolations(
+  files: readonly SourceFile[],
+  exceptions: Readonly<Record<string, string>> = POPOVER_FRAME_EXCEPTIONS,
+  delegates: Readonly<Record<string, readonly string[]>> = POPOVER_FRAME_DELEGATES,
+): RuleViolation[] {
+  const byPath = new Map(files.map((file) => [file.path, file.text]));
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!file.path.endsWith(".tsx")) continue;
+    if (!POPOVER_OPEN_TAG.test(file.text)) continue;
+    if (file.path in exceptions) continue;
+    const delegateTargets = delegates[file.path];
+    if (delegateTargets !== undefined) {
+      for (const target of delegateTargets) {
+        const text = byPath.get(target);
+        if (text === undefined || !POPOVER_FRAME_TAG.test(text)) {
+          violations.push({ path: file.path, rule: "PopoverFrame 위임 대상 누락", detail: target });
+        }
+      }
+      continue;
+    }
+    if (!POPOVER_FRAME_TAG.test(file.text)) {
+      violations.push({ path: file.path, rule: "PopoverFrame 누락", detail: file.path });
+    }
+  }
+  return violations;
+}
+
+export function findOverlaySurfaceViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selectors = splitTopLevel(match[1]!, ",").map((part) => part.trim().replace(/\s+/g, " "));
+      const declarations = declarationsOf(match[2]!, true);
+      for (const selector of selectors) {
+        if (selector.includes("::backdrop")) continue;
+        const compound = targetCompoundOf(selector);
+        const classes = classNamesIn(compound);
+        if (!classes.some((name) => OVERLAY_HOST_CLASSES.has(name))) continue;
+        if (classes.some((name) => OVERLAY_SKIP_CLASSES.has(name))) continue;
+        for (const { property, value } of declarations) {
+          if (property !== "background" && property !== "background-color") continue;
+          if (!FORBIDDEN_OVERLAY_BG.test(value)) continue;
+          violations.push({ path: file.path, rule: "뜨는 면 배경 금지", detail: `${selector}: ${property}: ${value.trim()}` });
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+export function findMenuHeadingColorViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selectors = splitTopLevel(match[1]!, ",").map((part) => part.trim().replace(/\s+/g, " "));
+      const declarations = declarationsOf(match[2]!, true);
+      for (const selector of selectors) {
+        const compound = targetCompoundOf(selector);
+        if (!MENU_HEADING_TOKEN.test(compound)) continue;
+        for (const { property, value } of declarations) {
+          if (property !== "color") continue;
+          const cleaned = withoutImportant(value).trim();
+          if (COLOR_TEXT3_VALUE.test(cleaned)) continue;
+          violations.push({ path: file.path, rule: "묶음 이름표 색", detail: `${selector}: color: ${cleaned} (기대: var(--text-3))` });
+        }
+      }
+    }
+  }
+  return violations;
+}
