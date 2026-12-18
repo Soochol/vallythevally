@@ -6,6 +6,7 @@ import type { BarsPage } from "../../api/generated/BarsPage";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { ApiRequestError } from "../../api/http";
 import { quoteBook } from "../../stores/realtime";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
 import { type IntradayFeedResult, useIntradaySeries } from "./intradayData";
@@ -227,5 +228,80 @@ describe("useIntradaySeries", () => {
       { minute: 10 * 60 + 3, close: 2655 },
       { minute: 11 * 60 + 30, close: 2672 },
     ]);
+  });
+  test("요청 한도 거절은 오류 판 없이 서버가 준 시각 뒤에 다시 받는다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
+    vi.spyOn(quoteBook, "subscribe").mockReturnValue(() => {});
+    const limited = () => new ApiRequestError("internal", "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+    let refusals = 1;
+    fetchBarsPageMock.mockImplementation((params: { symbol: SymbolCode; period: "1m" | "D" }) => {
+      if (params.period === "1m" && refusals > 0) {
+        refusals -= 1;
+        return Promise.reject(limited());
+      }
+      return defaultBarsHandler(params);
+    });
+
+    const latest: { current: IntradayFeedResult | null } = { current: null };
+    try {
+      await act(async () => {
+        render(
+          <WindowVisibleProvider value={true}>
+            <Harness selected={["kospi"]} onResult={(r) => { latest.current = r; }} />
+          </WindowVisibleProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(latest.current?.series.kospi?.error).toBeNull();
+      expect(latest.current?.series.kospi?.loading).toBe(true);
+      expect(latest.current?.allFailed).toBe(false);
+      expect(fetchBarsPageMock).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+
+      expect(fetchBarsPageMock).toHaveBeenCalledTimes(4);
+      expect(latest.current?.series.kospi?.error).toBeNull();
+      expect(latest.current?.series.kospi?.data?.points).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("요청 한도 거절이 자동 재시도 횟수를 넘으면 오류를 보인다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
+    vi.spyOn(quoteBook, "subscribe").mockReturnValue(() => {});
+    fetchBarsPageMock.mockImplementation(() =>
+      Promise.reject(new ApiRequestError("internal", "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 })),
+    );
+
+    const latest: { current: IntradayFeedResult | null } = { current: null };
+    try {
+      await act(async () => {
+        render(
+          <WindowVisibleProvider value={true}>
+            <Harness selected={["kospi"]} onResult={(r) => { latest.current = r; }} />
+          </WindowVisibleProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      for (let round = 0; round < 3; round += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3_000);
+        });
+      }
+
+      expect(fetchBarsPageMock).toHaveBeenCalledTimes(6);
+      expect(latest.current?.series.kospi?.error).toBe("요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.");
+      expect(latest.current?.allFailed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
