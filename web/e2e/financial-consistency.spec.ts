@@ -11,7 +11,7 @@ import { type ChartSettings, extractPeriodSettings, serializeChartSettingsBundle
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved } from "./harness";
-import { expandDock } from "./drawing-probe";
+import { expandDock, withDrawingRail } from "./drawing-probe";
 
 const kst = (date: string) => Date.parse(`${date}T00:00:00+09:00`) / 1000;
 const markerId = "01900000-0000-7000-8000-000000000901";
@@ -135,7 +135,7 @@ test.describe("재무 시각과 가격 시각", () => {
   });
 
   test("재무 차트에서 자석 스냅과 핸들 드래그는 실제 가격 시각을 저장한다", async ({ page, scenario }, info) => {
-    await seed(scenario); await years(scenario); await marker(scenario); await open(page);
+    await seed(scenario); years(scenario); marker(scenario); withDrawingRail(scenario); await open(page);
     await expect(row(page)).toContainText("확인 완료");
     await page.evaluate(() => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 0, to: 13 }));
     await frames(page);
@@ -162,7 +162,7 @@ test.describe("재무 시각과 가격 시각", () => {
   });
 
   test("재무 과거·미래 여백 영역에 그린 드로잉도 실제 시각을 저장한다", async ({ page, scenario }, info) => {
-    await seed(scenario); await years(scenario); await marker(scenario); await open(page);
+    await seed(scenario); years(scenario); marker(scenario); withDrawingRail(scenario); await open(page);
     await expect(row(page)).toContainText("확인 완료");
     await page.evaluate(() => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 0, to: 13 }));
     await frames(page);

@@ -428,11 +428,7 @@ test("최소 폭 480px에서 거래원 창 머리글의 종목명이 잘리지 �
     target.style.maxWidth = "480px";
   });
 
-  const symName = win.getByTestId("market-symbol-name");
-  await expect(symName).toBeVisible();
-  const symBox = await symName.boundingBox();
-  expect(symBox).not.toBeNull();
-  expect(symBox!.width).toBeGreaterThanOrEqual(48);
+  await expect(win.getByTestId("market-symbol-name")).toHaveCount(0);
 
   const headOverflow = await win.locator(".br-bar").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(headOverflow).toBeLessThanOrEqual(1);

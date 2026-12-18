@@ -30,7 +30,7 @@ function singlePriceBook(base: number, t: number, expected: { price: number; qty
   };
 }
 
-async function openOrderAndBook(page: Page, scenario: Scenario, extra?: { replay?: boolean }): Promise<void> {
+async function openOrderAndBook(page: Page, scenario: Scenario, extra?: { replay?: boolean; lockBook?: boolean }): Promise<void> {
   ordersOn(scenario);
   tradingApi(scenario);
   pinQuote(scenario, CODE, BASE);
@@ -71,7 +71,7 @@ async function openOrderAndBook(page: Page, scenario: Scenario, extra?: { replay
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: extra?.replay ? "5m" : "D", chartSettings: SETTINGS },
     { id: "order", link: "a", kind: "order", venue: "krx" },
-    { id: "book", link: "a", kind: "book" },
+    { id: "book", link: "a", kind: "book", ...(extra?.lockBook ? { symbol: CODE } : {}) },
   ];
   scenario.documents.saveLayout({
     ...layout,
@@ -712,7 +712,7 @@ test.describe("종료 결과 60초 표시와 결과 칩 접기", () => {
 
   test("09:00 시가 체결이 1초 타이머 틱보다 먼저 도착해도 이후 정규 체결가가 시가 결과를 덮어쓰지 않는다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
-    await openOrderAndBook(page, scenario);
+    await openOrderAndBook(page, scenario, { lockBook: true });
 
     const orderWin = page.getByTestId("order-window");
     const bookWin = page.getByTestId("book-window");

@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { daySummaryQueryKey } from "../../api/userData";
-import { windowId } from "../../layout/kinds";
+import { windowId, type WindowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useServerClock } from "../../api/serverClock";
@@ -14,6 +14,7 @@ import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { BASE, CODE, setupOrderEnv } from "../order/orderTestHarness";
 import { TradesWindow } from "../trades/TradesWindow";
+import { WindowHeadSlotHost } from "../workspace/windowHeadSlot";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
 
 afterEach(() => {
@@ -26,6 +27,16 @@ resetDomAfterEach();
 
 const infoSlotEl = (label: string) =>
   screen.getAllByTestId("ladder-info").find((el) => el.getAttribute("data-label") === label);
+
+function WithHeadSlots({ id, children }: { readonly id: WindowId; readonly children: ReactNode }) {
+  return (
+    <>
+      <WindowHeadSlotHost windowId={id} slot="badges" />
+      <WindowHeadSlotHost windowId={id} slot="tools" />
+      {children}
+    </>
+  );
+}
 
 test("정보란 칸 클릭·Enter·Space 뒤집기, 종목 탭 왕복 유지 및 거래량↔동시간비 유지", async () => {
   const env = setupOrderEnv();
@@ -484,8 +495,8 @@ test("체결창·10호가창·호가주문창은 실시간 체결에 data-hl을 
   }));
   const { client, unmount } = renderWithProviders(
     <>
-      <TradesWindow id={windowId("trades")} />
-      <BookWindow id={windowId("book")} />
+      <WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>
+      <WithHeadSlots id={windowId("book")}><BookWindow id={windowId("book")} /></WithHeadSlots>
       <OrderWindow id={windowId("order")} />
     </>,
   );
@@ -555,8 +566,8 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   }));
   const { client, unmount } = renderWithProviders(
     <>
-      <TradesWindow id={windowId("trades")} />
-      <BookWindow id={windowId("book")} />
+      <WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>
+      <WithHeadSlots id={windowId("book")}><BookWindow id={windowId("book")} /></WithHeadSlots>
       <OrderWindow id={windowId("order")} />
     </>,
   );
@@ -587,7 +598,7 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   await waitFor(() => expect(hlOf(tradesWin, "trade-row")).toEqual(["", "", null]));
 
-  fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+  fireEvent.click(screen.getByTestId("trades-settings-button"));
   const tradesPop = await screen.findByTestId("trades-settings");
   expect(tradesPop.textContent).toContain("걸러 보기");
   expect(tradesPop.textContent).toContain("모든 체결창");
@@ -650,9 +661,9 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   expect(hlOf(tradesWin, "trade-row")).toEqual([null, null, null]);
   expect(hlOf(bookWin, "ladder-trade")).toEqual([null, null, null]);
   expect(hlOf(orderWin, "ladder-trade")).toEqual([null, null, null]);
-  fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+  fireEvent.click(screen.getByTestId("trades-settings-button"));
 
-  fireEvent.click(within(bookWin).getByTestId("book-settings-button"));
+  fireEvent.click(screen.getByTestId("book-settings-button"));
   const bookPop = await screen.findByTestId("book-settings");
   expect(bookPop.textContent).toContain("호가주문창에도 적용");
   const bookToggle = within(bookPop).getByRole("switch", { name: "큰 체결 강조" });
@@ -661,7 +672,7 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   expect(hlOf(tradesWin, "trade-row")).toEqual(["", null, null]);
   expect(hlOf(bookWin, "ladder-trade")).toEqual(["", null, null]);
   expect(hlOf(orderWin, "ladder-trade")).toEqual(["", null, null]);
-  fireEvent.click(within(bookWin).getByTestId("book-settings-button"));
+  fireEvent.click(screen.getByTestId("book-settings-button"));
 
   fireEvent.click(within(orderWin).getByTestId("order-settings-button"));
   const orderPop = await screen.findByTestId("order-settings");
@@ -669,7 +680,7 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   expect(within(orderPop).getByRole("switch", { name: "큰 체결 강조" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(within(orderWin).getByTestId("order-settings-button"));
 
-  fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+  fireEvent.click(screen.getByTestId("trades-settings-button"));
   const resetPop = await screen.findByTestId("trades-settings");
   fireEvent.click(within(within(resetPop).getByTestId("trade-min-field")).getByRole("button", { name: "1억" }));
   fireEvent.click(within(resetPop).getByRole("button", { name: "기본값으로" }));
@@ -732,10 +743,10 @@ test("체결 소리 설정은 끄기·켜기 전환, suspended 상태 안내와 
         windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
       },
     }));
-    const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
-    const tradesWin = await screen.findByTestId("trades-window");
+    const { client, unmount } = renderWithProviders(<WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>);
+    await screen.findByTestId("trades-window");
 
-    fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+    fireEvent.click(screen.getByTestId("trades-settings-button"));
     const pop = await screen.findByTestId("trades-settings");
 
     const soundSwitch = within(pop).getByRole("switch", { name: "큰 체결 소리" });
@@ -775,7 +786,7 @@ test("체결창은 day-summary 캐시가 갱신돼도 이전 실시간 체결량
       windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
     },
   }));
-  const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+  const { client, unmount } = renderWithProviders(<WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>);
   await screen.findByTestId("trades-window");
   await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,000"));
   await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThan(0));
@@ -841,7 +852,7 @@ test("체결창은 거래소가 통합으로 내려오면 day-summary도 effecti
       windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
     },
   }));
-  const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+  const { client, unmount } = renderWithProviders(<WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>);
   await screen.findByTestId("trades-window");
   await waitFor(() => expect(screen.getByTestId("trade-integrated-only")).toBeTruthy());
   await waitFor(() => expect(env.daySummaryCalls("combined")).toBeGreaterThan(0));

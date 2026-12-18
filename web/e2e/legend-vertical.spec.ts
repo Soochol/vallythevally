@@ -10,9 +10,9 @@ import { PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
 
-const MA = (id: string, period: number, color: IndicatorColor): IndicatorConfig => ({
+const MA = (id: string, period: number, color: IndicatorColor, method: "sma" | "ema" = "sma"): IndicatorConfig => ({
   id,
-  spec: { kind: "ma", method: "sma", period },
+  spec: { kind: "ma", method, period },
   panel: "price",
   visible: true,
   style: { colors: [color], width: 1 },
@@ -24,6 +24,14 @@ const BB = (id: string): IndicatorConfig => ({
   panel: "price",
   visible: true,
   style: { colors: ["ind-4", "ind-4", "ind-4"], width: 1 },
+});
+
+const ICHI = (id: string): IndicatorConfig => ({
+  id,
+  spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 },
+  panel: "price",
+  visible: true,
+  style: { colors: ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"], width: 1 },
 });
 
 const VOLUME_PANEL: IndicatorConfig = {
@@ -118,7 +126,7 @@ test("가격 패널 지표는 세로 한 줄씩 전체 이름으로 쌓이고 �
   await page.addInitScript(installChartProbe);
   seedWindows(scenario, [
     chartWindow("cell-0", {
-      indicators: [VOLUME_PANEL, MA("ma5", 5, "ind-1"), MA("ma20", 20, "ind-2"), MA("ma60", 60, "ind-3"), BB("bb")],
+      indicators: [VOLUME_PANEL, MA("ma5", 5, "ind-1", "sma"), MA("ma20", 20, "ind-2", "ema"), BB("bb"), ICHI("ichi")],
       panels: [{ id: "p-vol", stretch: 0.25 }],
     }),
   ]);
@@ -149,16 +157,16 @@ test("가격 패널 지표는 세로 한 줄씩 전체 이름으로 쌓이고 �
       truncated: edit.scrollWidth > edit.clientWidth + 1,
     };
   }));
-  expect(boxes.map((b) => b.id)).toEqual(["ma5", "ma20", "ma60", "bb"]);
+  expect(boxes.map((b) => b.id)).toEqual(["ma5", "ma20", "bb", "ichi"]);
   for (let i = 1; i < boxes.length; i++) {
     expect(Math.abs(boxes[i]!.x - boxes[0]!.x)).toBeLessThanOrEqual(1);
     expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i - 1]!.bottom - 0.5);
   }
   for (const box of boxes) expect(box.truncated, `${box.id} 이름 잘림`).toBe(false);
   expect(boxes[0]!.text).toContain("이동평균");
-  expect(boxes[1]!.text).toContain("이동평균");
-  expect(boxes[2]!.text).toContain("이동평균");
-  expect(boxes[3]!.text).toContain("볼린저 밴드");
+  expect(boxes[1]!.text).toContain("이동평균 지수");
+  expect(boxes[2]!.text).toContain("볼린저 밴드");
+  expect(boxes[3]!.text).toContain("일목균형표");
 
   const expandedFoldBox = (await foldBtn.boundingBox())!;
   const lastRow = boxes[boxes.length - 1]!;
@@ -197,10 +205,9 @@ test("가격 패널 지표 드래그 순서 변경·삽입선·Esc/영역 밖 �
   seedWindows(scenario, [
     chartWindow("cell-0", {
       indicators: [
-        MA("ma5", 5, normalizeHex("#FF1111")!),
-        MA("ma20", 20, normalizeHex("#22CC22")!),
+        MA("ma5", 5, normalizeHex("#FF1111")!, "sma"),
+        MA("ma20", 20, normalizeHex("#22CC22")!, "ema"),
         BB("bb"),
-        MA("ma60", 60, normalizeHex("#3366FF")!),
       ],
       panels: [],
     }),
@@ -210,20 +217,17 @@ test("가격 패널 지표 드래그 순서 변경·삽입선·Esc/영역 밖 �
   await waitReady(page);
 
   const c = cell(page);
-  await expect.poll(() => priceSeriesColorsInOrder(page).then((colors) => colors.length)).toBe(6);
+  await expect.poll(() => priceSeriesColorsInOrder(page).then((colors) => colors.length)).toBe(5);
   const initialColors = await priceSeriesColorsInOrder(page);
   expect(initialColors[0]).toBe("#FF1111");
   expect(initialColors[1]).toBe("#22CC22");
-  expect(initialColors.at(-1)).toBe("#3366FF");
 
   const ma5Row = c.locator('[data-indicator-row="ma5"]');
   const bbRow = c.locator('[data-indicator-row="bb"]');
-  const ma60Row = c.locator('[data-indicator-row="ma60"]');
   await ma5Row.hover();
 
   const gripBox = (await ma5Row.locator("[data-indicator-grip]").boundingBox())!;
   const bbBox = (await bbRow.boundingBox())!;
-  const ma60Box = (await ma60Row.boundingBox())!;
 
   await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
   await page.mouse.down();
@@ -234,7 +238,7 @@ test("가격 패널 지표 드래그 순서 변경·삽입선·Esc/영역 밖 �
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect(c.locator('[data-pane-dnd-reorder][data-visible="true"]')).toHaveCount(0);
-  expect(await priceRowIds(page)).toEqual(["ma5", "ma20", "bb", "ma60"]);
+  expect(await priceRowIds(page)).toEqual(["ma5", "ma20", "bb"]);
 
   await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
   await page.mouse.down();
@@ -243,38 +247,38 @@ test("가격 패널 지표 드래그 순서 변경·삽입선·Esc/영역 밖 �
   await expect(c.locator('[data-pane-dnd-merge][data-visible="true"]')).toHaveCount(0);
   await expect(c.locator('[data-pane-dnd-split][data-visible="true"]')).toHaveCount(0);
   await page.mouse.up();
-  expect(await priceRowIds(page)).toEqual(["ma5", "ma20", "bb", "ma60"]);
+  expect(await priceRowIds(page)).toEqual(["ma5", "ma20", "bb"]);
 
   await ma5Row.hover();
   const grip2 = (await ma5Row.locator("[data-indicator-grip]").boundingBox())!;
   await page.mouse.move(grip2.x + grip2.width / 2, grip2.y + grip2.height / 2);
   await page.mouse.down();
-  await page.mouse.move(ma60Box.x + 40, ma60Box.y + ma60Box.height - 2, { steps: 8 });
+  await page.mouse.move(bbBox.x + 40, bbBox.y + bbBox.height - 2, { steps: 8 });
   await expect(c.locator('[data-pane-dnd-reorder][data-visible="true"]')).toHaveCount(1);
   await page.mouse.up();
 
-  await expect.poll(() => priceRowIds(page)).toEqual(["ma20", "bb", "ma60", "ma5"]);
-  await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma20", "bb", "ma60", "ma5"]);
+  await expect.poll(() => priceRowIds(page)).toEqual(["ma20", "bb", "ma5"]);
+  await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma20", "bb", "ma5"]);
   await expect.poll(() => priceSeriesColorsInOrder(page).then((colors) => [colors[0], colors.at(-1)])).toEqual(["#22CC22", "#FF1111"]);
 
   await c.focus();
   await page.keyboard.press("Control+z");
-  await expect.poll(() => priceRowIds(page)).toEqual(["ma5", "ma20", "bb", "ma60"]);
-  await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma5", "ma20", "bb", "ma60"]);
-  await expect.poll(() => priceSeriesColorsInOrder(page).then((colors) => [colors[0], colors.at(-1)])).toEqual(["#FF1111", "#3366FF"]);
+  await expect.poll(() => priceRowIds(page)).toEqual(["ma5", "ma20", "bb"]);
+  await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma5", "ma20", "bb"]);
+  await expect.poll(() => priceSeriesColorsInOrder(page).then((colors) => [colors[0], colors[1]])).toEqual(["#FF1111", "#22CC22"]);
 
   await ma5Row.hover();
   const grip3 = (await ma5Row.locator("[data-indicator-grip]").boundingBox())!;
-  const ma60Box2 = (await ma60Row.boundingBox())!;
+  const bbBox2 = (await bbRow.boundingBox())!;
   await page.mouse.move(grip3.x + grip3.width / 2, grip3.y + grip3.height / 2);
   await page.mouse.down();
-  await page.mouse.move(ma60Box2.x + 40, ma60Box2.y + ma60Box2.height - 2, { steps: 8 });
+  await page.mouse.move(bbBox2.x + 40, bbBox2.y + bbBox2.height - 2, { steps: 8 });
   await page.mouse.up();
-  await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma20", "bb", "ma60", "ma5"]);
+  await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma20", "bb", "ma5"]);
 
   await page.reload();
   await waitReady(page);
-  expect(await priceRowIds(page)).toEqual(["ma20", "bb", "ma60", "ma5"]);
+  expect(await priceRowIds(page)).toEqual(["ma20", "bb", "ma5"]);
   await expect.poll(() => priceSeriesColorsInOrder(page).then((colors) => [colors[0], colors.at(-1)])).toEqual(["#22CC22", "#FF1111"]);
 });
 
@@ -282,7 +286,7 @@ test("가격 패널 지표 이름 버튼에서 Alt+ArrowDown·Alt+ArrowUp으로 
   await page.addInitScript(installChartProbe);
   seedWindows(scenario, [
     chartWindow("cell-0", {
-      indicators: [MA("ma5", 5, "ind-1"), MA("ma20", 20, "ind-2"), BB("bb")],
+      indicators: [MA("ma5", 5, "ind-1", "sma"), MA("ma20", 20, "ind-2", "ema"), BB("bb")],
       panels: [],
     }),
   ]);
@@ -313,8 +317,8 @@ test("가격 패널에 겹친 거래량은 목록 안에서 순서를 바꾸고 
   seedWindows(scenario, [
     chartWindow("cell-0", {
       indicators: [
-        MA("ma5", 5, "ind-1"),
-        MA("ma20", 20, "ind-2"),
+        MA("ma5", 5, "ind-1", "sma"),
+        MA("ma20", 20, "ind-2", "ema"),
         { id: "vol", spec: { kind: "volume", maPeriod: null }, panel: "price", visible: true, style: { colors: ["ind-3"], width: 1 } },
       ],
       panels: [],
@@ -367,8 +371,8 @@ test("데스크톱 두 차트에서 호버한 차트만 지표·비교 값과 �
     [
       chartWindow("cell-0", {
         indicators: [
-          MA("ma5", 5, "ind-1"),
-          MA("ma20", 20, "ind-2"),
+          MA("ma5", 5, "ind-1", "sma"),
+          MA("ma20", 20, "ind-2", "ema"),
           MA("bad", 0, "ind-3"),
           VOLUME_PANEL,
           RSI_PANEL,
@@ -381,7 +385,7 @@ test("데스크톱 두 차트에서 호버한 차트만 지표·비교 값과 �
         compare: ["000660"],
       }),
       chartWindow("cell-1", {
-        indicators: [MA("ma5", 5, "ind-1"), MA("ma20", 20, "ind-2"), VOLUME_PANEL],
+        indicators: [MA("ma5", 5, "ind-1", "sma"), MA("ma20", 20, "ind-2", "ema"), VOLUME_PANEL],
         panels: [{ id: "p-vol", stretch: 0.25 }],
       }),
     ],

@@ -1,7 +1,7 @@
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { cell, expect, pollSaved, test } from "./harness";
-import { chartPoint, drawingDock, drawings, mirror, open } from "./drawing-probe";
+import { chartPoint, drawingDock, drawings, mirror, open, withDrawingRail } from "./drawing-probe";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -188,7 +188,8 @@ test("새로 그린 추세선의 색은 강조색이 아니다", async ({ page, 
   expect(resolved.drawn).not.toBe(resolved.accent);
 });
 
-test("그룹 버튼을 누르면 마지막 도구가 골라지고 우클릭이나 길게 누르면 그룹 메뉴가 열린다", async ({ page }) => {
+test("그룹 버튼을 누르면 마지막 도구가 골라지고 우클릭이나 길게 누르면 그룹 메뉴가 열린다", async ({ page, scenario }) => {
+  withDrawingRail(scenario);
   await open(page);
   const dock = drawingDock(page);
   const menu = page.getByRole("menu", { name: "선 도구", exact: true });
@@ -223,7 +224,8 @@ test("그룹 버튼을 누르면 마지막 도구가 골라지고 우클릭이�
   await expect(menu).toBeVisible();
 });
 
-test("단축키 도움말은 480px 폭 안에서 도구 표와 묶음 넷으로 나뉜다", async ({ page }, testInfo) => {
+test("단축키 도움말은 480px 폭 안에서 도구 표와 묶음 넷으로 나뉜다", async ({ page, scenario }, testInfo) => {
+  withDrawingRail(scenario);
   await open(page);
   await drawingDock(page).getByRole("button", { name: "드로잉 단축키 도움말", exact: true }).click();
   const help = page.getByRole("dialog", { name: "드로잉 단축키", exact: true });

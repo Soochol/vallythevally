@@ -327,9 +327,14 @@ const FILLED_EVERY_ROW = Array.from({ length: 20 }, (_, row) => 189_400 + row * 
   hynix(String(1002 + row * 2).padStart(7, "0"), "sell", 120, price, "090110"),
 ]);
 
+const narrowPlanForStage = (width: number) => {
+  const base = narrowPlan(width);
+  return { ...base, rects: { ...base.rects!, "book-b": { ...base.rects!["book-b"]!, w: (width + 2) / 1928 } } };
+};
+
 for (const { width, quantityHidden } of [{ width: 320, quantityHidden: 4 }, { width: 240, quantityHidden: 0 }]) {
   test(`${width}px 10호가창에서도 체결 표시가 숨지 않고 다른 숫자와 겹치지 않으며 정보 카드와 겹치는 줄만 수량을 줄인다`, async ({ page, scenario }) => {
-    await openFills(page, scenario, { plan: narrowPlan(width), history: { [TODAY]: BOUGHT_TODAY, [DATE]: FILLED_EVERY_ROW } });
+    await openFills(page, scenario, { plan: narrowPlanForStage(width), history: { [TODAY]: BOUGHT_TODAY, [DATE]: FILLED_EVERY_ROW } });
     await openExplore(page, CHART);
     await pointMinute(page, 9, 6);
     const book = bookOf(page, "book-b");
@@ -344,7 +349,7 @@ for (const { width, quantityHidden } of [{ width: 320, quantityHidden: 4 }, { wi
 
 test("기본 폭 10호가창의 체결 목록은 매도 표시가 있는 줄만 자리를 내주고 나머지 줄의 가격을 그대로 보인다", async ({ page, scenario }) => {
   const held = holdExecutionDay(scenario, DATE);
-  await openFills(page, scenario, { plan: narrowPlan(320), history: { [TODAY]: BOUGHT_TODAY, [DATE]: [hynix("0000501", "sell", 5, 190_000, "090110")] } });
+  await openFills(page, scenario, { plan: narrowPlanForStage(320), history: { [TODAY]: BOUGHT_TODAY, [DATE]: [hynix("0000501", "sell", 5, 190_000, "090110")] } });
   await openExplore(page, CHART);
   await pointMinute(page, 9, 6);
   await held.received;

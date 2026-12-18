@@ -9,8 +9,8 @@ const shownIds = (keys = DEFAULT_KEYS, fold = NO_FOLD_STATE, group = "period") =
     .shown.map((a) => a.id);
 
 describe("단축키 찾기", () => {
-  test("비어 있으면 묶음 다섯이 순서대로 모두 나온다", () => {
-    expect(groupViews(DEFAULT_KEYS, "").map((g) => g.label)).toEqual(["일반", "봉 주기", "차트", "드로잉", "드로잉 도구"]);
+  test("비어 있으면 묶음 여섯이 순서대로 모두 나온다", () => {
+    expect(groupViews(DEFAULT_KEYS, "").map((g) => g.label)).toEqual(["일반", "봉 주기", "차트", "관심종목", "드로잉", "드로잉 도구"]);
   });
 
   test("Alt+S는 차트 이미지 내려받기만 남긴다", () => {

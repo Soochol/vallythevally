@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, test, type Scenario, pollSaved } from "./harness";
-import { chartPoint, drawingDock as dock } from "./drawing-probe";
+import { chartPoint, drawingDock as dock, expandDock } from "./drawing-probe";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -14,10 +14,11 @@ function preset(scenario: Scenario, patch: Record<string, unknown>) {
   scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, ...patch }, revision: state.revision + 1 });
 }
 
-async function open(page: Page) {
+async function open(page: Page, openRail = true) {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  if (openRail) await expandDock(page);
   await page.mouse.move(5, 5);
 }
 
@@ -189,24 +190,28 @@ test("막대 위에서의 우클릭은 연속 그리기를 풀지 않는다", as
   await expect(strength).toBeHidden();
 });
 
-test("막대를 숨겨도 ? 단축키 도움말이 열리고 닫으면 보이기 손잡이만 남는다", async ({ page, scenario }) => {
+test("막대를 숨겨도 ? 단축키 도움말이 열리고 닫으면 막대와 손잡이가 없다", async ({ page, scenario }) => {
   preset(scenario, { toolbarHidden: true });
-  await open(page);
-  await expect(dock(page).getByRole("button", { name: "드로잉 도구 막대 보이기", exact: true })).toBeVisible();
+  await open(page, false);
+  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
+  await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
   await cell(page).focus();
   await page.keyboard.press("Shift+Slash");
   const help = page.getByRole("dialog", { name: "드로잉 단축키", exact: true });
   await expect(help).toBeVisible();
+  const helpBox = (await help.boundingBox())!;
+  expect(helpBox.x).toBeGreaterThan(0);
+  expect(helpBox.y).toBeGreaterThan(0);
   await help.getByRole("button", { name: "도움말 닫기", exact: true }).click();
   await expect(help).toBeHidden();
-  await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
 });
 
-test("보이기 손잡이를 키보드로 누르면 막대가 나타나고 초점이 활성 칸으로 간다", async ({ page, scenario }) => {
+test("그리기 단추를 키보드로 누르면 막대가 나타나고 초점이 활성 칸으로 간다", async ({ page, scenario }) => {
   preset(scenario, { toolbarHidden: true });
-  await open(page);
-  const handle = dock(page).getByRole("button", { name: "드로잉 도구 막대 보이기", exact: true });
-  await handle.focus();
+  await open(page, false);
+  const toggle = page.getByTestId("chart-drawing-toggle").first();
+  await toggle.focus();
   await page.keyboard.press("Enter");
   await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest("section")?.getAttribute("aria-label") ?? document.activeElement?.tagName)).toMatch(/^칸 1/);

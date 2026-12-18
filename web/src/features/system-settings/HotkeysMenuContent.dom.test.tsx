@@ -219,9 +219,9 @@ test("키를 방금 뺀 줄과 키를 기다리는 줄은 접힌 묶음에서도
 test("바꿀 수 없는 키는 N개 보기로 접혀 있고 펼치면 이유가 보인다", () => {
   const { client } = mountHotkeys();
   const region = group("바꿀 수 없는 키");
-  expect(within(region).queryByText("고른 드로잉 지우기")).toBeNull();
+  expect(within(region).queryByText(/^고른 드로잉 지우기/)).toBeNull();
   fireEvent.click(within(region).getByRole("button", { name: /^\d+개 보기$/ }));
-  expect(within(region).getByText("고른 드로잉 지우기")).toBeTruthy();
+  expect(within(region).getByText(/^고른 드로잉 지우기/)).toBeTruthy();
   client.clear();
 });
 
@@ -297,9 +297,11 @@ test("걸린 키를 누르면 오른쪽에 동작 이름이 나오고 빈 키는
 
 test("그림에 없는 키에 걸린 동작은 개수로 알린다", () => {
   const { client } = mountHotkeys();
-  expect(screen.getByRole("status").textContent).not.toContain("그림에 없는 키");
-  act(() => useUiStore.getState().setHotkeys({ "period:1m": ["Digit1", "Home"] }));
   expect(screen.getByRole("status").textContent).toContain("그림에 없는 키 1개");
+  act(() => useUiStore.getState().setHotkeys({ "period:1m": ["Digit1", "Home"] }));
+  expect(screen.getByRole("status").textContent).toContain("그림에 없는 키 2개");
+  act(() => useUiStore.getState().setHotkeys({ watchRemove: [] }));
+  expect(screen.getByRole("status").textContent).not.toContain("그림에 없는 키");
   client.clear();
 });
 

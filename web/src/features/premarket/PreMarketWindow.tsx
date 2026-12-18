@@ -10,6 +10,7 @@ import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { resolveHistoryEdge } from "../../lib/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
+import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { HelpIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { Segmented, type SegmentOption } from "../market-window/parts";
@@ -72,6 +73,7 @@ interface SymbolDateState {
 }
 
 export function PreMarketWindow({ id }: { id: WindowId }) {
+  const collapsed = useSymbolRowCollapsed(id);
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const linkedSymbol = useLinkedSymbol(id);
@@ -224,23 +226,29 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
       </>
     ) : null;
 
+  const hasHeadMetrics = Boolean((focusSeries && lastFocusPt) || isFocusPending);
+  const showHead = !collapsed || hasHeadMetrics || headControls !== null;
+
   return (
     <div
       className="pm"
       data-testid="premarket-window"
       data-symbol={stockSymbol ?? ""}
     >
-      <WindowToolbar className="pm-head" trailing={headControls}>
-        <InlineSymbolInput
-          windowId={id}
-          code={stockSymbol}
-          name={symbolInfo.data?.name ?? null}
-          placeholder="종목 미선택"
-          className="pm-sym-name"
-          testId="premarket-symbol-name"
-        />
+      {showHead && (
+        <WindowToolbar className="pm-head" trailing={headControls}>
+          {!collapsed && (
+            <InlineSymbolInput
+              windowId={id}
+              code={stockSymbol}
+              name={symbolInfo.data?.name ?? null}
+              placeholder="종목 미선택"
+              className="pm-sym-name"
+              testId="premarket-symbol-name"
+            />
+          )}
 
-        {focusSeries && lastFocusPt ? (
+          {focusSeries && lastFocusPt ? (
           <div className="pm-head-metrics" data-testid="premarket-head-metrics">
             {!focusMeta.isActualToday && focusMeta.shortDate !== "" && (
               <span className="win-tag" data-testid="premarket-focus-date">
@@ -271,7 +279,8 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
             </span>
           </div>
         ) : null}
-      </WindowToolbar>
+        </WindowToolbar>
+      )}
 
       {linkedSymbol === null ? (
         <UnlinkedEmptyState id={id} />

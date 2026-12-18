@@ -1,9 +1,11 @@
 import type { RefObject } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
+import { shortcutOf } from "../../lib/hotkeys";
 import type { RowStep, WatchRowRef } from "../../lib/watchlist";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useActionKeys } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ArrowIcon, ChartIcon, CloseIcon, PlusIcon } from "../../ui/icons";
 import { symbolRowMenuItems } from "../list/symbolRowMenu";
@@ -85,6 +87,7 @@ export function PhoneWatchRowMenu({
   };
 
   const common = symbolRowMenuItems({ name, code });
+  const removeKey = shortcutOf(useActionKeys(), "watchRemove");
   const items: MenuItem[] = [
     common.heading,
     { kind: "action", label: "이 칸에 열기", icon: <ChartIcon />, hint: "↵", onSelect: openStock },
@@ -107,7 +110,7 @@ export function PhoneWatchRowMenu({
             kind: "action",
             label: "여기서만 빼기",
             icon: <CloseIcon />,
-            hint: "Del",
+            hint: removeKey,
             onSelect: () => removePhoneWatchRow(list, row, name),
           } satisfies MenuItem,
         ]
@@ -116,7 +119,7 @@ export function PhoneWatchRowMenu({
       kind: "action",
       label: "관심종목에서 빼기",
       icon: <CloseIcon />,
-      hint: multiMembership ? "모든 자리" : "Del",
+      hint: multiMembership ? "모든 자리" : removeKey,
       danger: true,
       onSelect: () => removePhoneWatchRow(list, row, name, true),
     },

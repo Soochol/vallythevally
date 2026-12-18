@@ -3,7 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test } from "./harness";
-import { chartPoint, drawingDock, expandDock, settledMirror } from "./drawing-probe";
+import { chartPoint, drawingDock, expandDock, settledMirror, withDrawingRail } from "./drawing-probe";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -188,6 +188,7 @@ test("칸 2를 눌러도 칸 1의 선택은 남고 칸 2에서 Delete를 눌러�
 });
 
 test("레이아웃을 바꿨다 돌아오면 어느 칸에도 스타일 막대가 없다", async ({ page, scenario }) => {
+  withDrawingRail(scenario);
   await ready(page, scenario);
   await trendline(page, 1);
   await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);

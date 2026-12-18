@@ -28,6 +28,8 @@ test("즐겨찾기 퀵 바, 1클릭 연장·템플릿 프리셋, 개체 트리�
   await open(page);
   const rail = await expandDock(page);
   const favBar = page.getByRole("toolbar", { name: "즐겨찾기 빠른 도구", exact: true });
+  await expect(favBar).toHaveCount(0);
+  await chooseMore(page, rail, "즐겨찾기 퀵 바");
   await expect(favBar).toBeVisible();
   const favBox = (await favBar.boundingBox())!;
   const axisBox = await page.getByRole("combobox", { name: "가격축 방식" }).boundingBox();
@@ -37,7 +39,7 @@ test("즐겨찾기 퀵 바, 1클릭 연장·템플릿 프리셋, 개체 트리�
   }
   await rail.getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true }).click();
   await expect(favBar).toBeVisible();
-  await rail.getByRole("button", { name: "드로잉 도구 막대 보이기", exact: true }).click();
+  await page.getByTestId("chart-drawing-toggle").first().click();
 
   await rail.getByRole("button", { name: "선 도구 펼치기", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "수직선 막대에 고정", exact: true }).click();
@@ -148,9 +150,10 @@ test("멀티 선택 배지·개체 트리 Ctrl 다중 선택·템플릿 일괄 �
   await chooseMore(page, rail, "개체 트리");
 
   const items = await settledMirror(page);
+  const after = (await chartOf(cell(page)).boundingBox())!;
   const trend = items.find((item) => item.tool === "trendline")!;
-  const midX = r.x + (trend.points[0]!.x + trend.points[1]!.x) / 2;
-  const midY = r.y + (trend.points[0]!.y + trend.points[1]!.y) / 2;
+  const midX = after.x + (trend.points[0]!.x + trend.points[1]!.x) / 2;
+  const midY = after.y + (trend.points[0]!.y + trend.points[1]!.y) / 2;
   await page.keyboard.down("Control");
   await page.mouse.move(midX, midY);
   await page.mouse.down();

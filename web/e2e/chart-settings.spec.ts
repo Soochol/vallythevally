@@ -472,7 +472,7 @@ function showFallbackBadge(scenario: Scenario) {
 const legendRows = (page: Page) => ({
   name: cell(page).locator(".chart-legend [role=heading]"),
   priceRow: cell(page).locator("[data-price-row]"),
-  maRow: cell(page).locator(`[data-indicator-row="${PRICE_MA.id}"]`),
+  maRow: cell(page).locator(`[data-indicator-row="${PRICE_MA.id}"], [data-indicator-group-item="${PRICE_MA.id}"]`),
   compareRow: cell(page).locator(`[data-compare-row="000660"]`),
 });
 const middle = async (locator: ReturnType<Page["locator"]>) => {

@@ -5,6 +5,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, activateWindow, canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeaderById } from "./harness";
+import { withDrawingRail } from "./drawing-probe";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -95,6 +96,7 @@ test("차트 창 두 개는 각자 봉을 그리고, 실시간 봉은 그 종목
 
 test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉 수가 둘째 차트를 따르고 드로잉 도구 막대는 칸 밖 한 자리에서 활성 칸에만 적용된다", async ({ page, scenario }) => {
   twoCharts(scenario, "a");
+  withDrawingRail(scenario);
   const lists = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["000810"] } : list)), revision: lists.revision + 1 });
   const drawing: DrawingInput = { id: "01900000-0000-7000-8000-0000000000c1", symbol: "000660", tool: "hline", points: [{ t: NOV9, price: 100_000 }], style: {}, text: null, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "symbol" }, revision: 0 };

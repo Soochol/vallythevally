@@ -132,7 +132,7 @@ test("수평선 도구가 켜져도 지표 범례 버튼은 조작하고 드로�
   const parsed = parseChartSettings(current.chartSettings);
   const settings = {
     ...parsed,
-    indicators: [...parsed.indicators, { id: "control-ma", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    indicators: [...parsed.indicators, { id: "control-ma", spec: { kind: "ma", method: "ema", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
   };
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D", chartSettings: settings }) });
   await page.goto("/");

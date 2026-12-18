@@ -2,13 +2,13 @@ import { type ActionKeys, type HotkeyActionDef, type HotkeyGroup, type HotkeyOve
 
 export const LOCKED_KEY_ROWS: readonly (readonly [keys: string, what: string])[] = [
   ["Esc", "그리기 끝내기 · 창 닫기"],
-  ["Delete · Backspace", "고른 드로잉 지우기"],
+  ["Delete · Backspace", "고른 드로잉 지우기 (관심종목 동작에는 넣을 수 있음)"],
   ["Ctrl+C · Ctrl+V", "드로잉 복사 · 붙여넣기 (Shift·Alt를 더한 것 포함)"],
   ["Ctrl+Z · Ctrl+Y", "되돌리기 · 다시 하기 (Shift·Alt를 더한 것 포함)"],
   ["방향키", "고른 드로잉 옮기기"],
   ["Shift+/", "단축키 판 열기 · 차트 위에서는 드로잉 단축키 도움말"],
   ["Ctrl+W · T · N · R · L · F5", "브라우저가 쓰는 키"],
-  ["Tab · Enter", "화면 이동과 선택"],
+  ["Tab · Enter", "화면 이동과 선택 (Shift·Ctrl·Alt+Enter는 관심종목 동작에 넣을 수 있음)"],
 ];
 
 const squeeze = (text: string) => text.toLowerCase().replaceAll(/\s+/g, "");

@@ -130,7 +130,7 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(350);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   await expect(book.getByTestId("book-column-head")).toHaveCount(0);
-  await expect.poll(() => shown(ladderRows)).toBe(10);
+  await expect.poll(() => shown(ladderRows)).toBe(12);
 });
 
 for (const density of ["spacious", "micro", "nano"] as const) {
@@ -264,7 +264,8 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   }).toEqual({ w: 200, h: 268 });
   await expect.poll(() => hostSize(page, "program")).toEqual({ w: 198, h: 238 });
 
-  await expect(program.getByTestId("market-symbol-name")).toBeVisible();
+  await expect(program.getByTestId("market-symbol-name")).toHaveCount(0);
+  await expect(program.locator(".pg-toolbar")).toHaveCount(0);
   await expect(program.getByTestId("program-net-qty")).toBeVisible();
   await expect(program.getByTestId("program-net-amount")).toBeHidden();
   await expect(program.getByTestId("program-trend")).toBeHidden();
@@ -273,17 +274,13 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe("11-06");
   await expect(program.getByTestId("program-truncated")).toBeVisible();
 
-  const [nameBox, netBox, dateBox, toolbarBox, summaryBox] = await Promise.all([
-    program.getByTestId("market-symbol-name").boundingBox(),
+  const [netBox, dateBox, summaryBox] = await Promise.all([
     program.getByTestId("program-net-qty").boundingBox(),
     program.getByTestId("program-fallback-date").boundingBox(),
-    program.locator(".pg-toolbar").boundingBox(),
     program.locator(".pg-summary").boundingBox(),
   ]);
-  expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(dateBox!.x + 0.5);
-  expect(dateBox!.x + dateBox!.width).toBeLessThanOrEqual(toolbarBox!.x + toolbarBox!.width + 0.5);
-  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(netBox!.y + 0.5);
-  expect(netBox!.x + netBox!.width).toBeLessThanOrEqual(summaryBox!.x + summaryBox!.width + 0.5);
+  expect(netBox!.x + netBox!.width).toBeLessThanOrEqual(dateBox!.x + 0.5);
+  expect(dateBox!.x + dateBox!.width).toBeLessThanOrEqual(summaryBox!.x + summaryBox!.width + 0.5);
 
   const overflows = await program.evaluate((root) =>
     [root, ...root.querySelectorAll<HTMLElement>(".pg-toolbar, .pg-summary, .pg-table, .pg-body, .pg-th, .pg-tr, .pg-truncated")]

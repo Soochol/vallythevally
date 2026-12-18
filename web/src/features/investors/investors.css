@@ -29,6 +29,10 @@
   row-gap: var(--s0);
 }
 
+.inv-head:not(:has(.inv-head-name)) .inv-head-controls {
+  justify-content: flex-start;
+}
+
 @container inv (width < 520px) {
   .inv-head {
     flex-direction: column;

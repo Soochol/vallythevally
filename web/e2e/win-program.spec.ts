@@ -92,8 +92,8 @@ test("조회 행 뒤에 실시간 행이 붙고 겹치는 조회 행은 사라�
   await expect(sellChange).toHaveClass(/mw-down/);
   await expect(buyChange).toHaveText(/^\+5/);
   await expect(buyChange).toHaveClass(/mw-up/);
-  expect(await page.locator(".win-toolbar").evaluate((el) => el.getBoundingClientRect().height)).toBe(32);
-  expect(await page.locator(".win-summary").evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
+  await expect(page.getByTestId("program-window").locator(".win-toolbar")).toHaveCount(0);
+  expect(await page.getByTestId("program-window").locator(".win-summary").evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
 });
 
 test("장중에 연결이 끊겼다 이어져도 실시간 행 사이에 끊김을 표시하지 않는다", async ({ page, scenario }) => {
@@ -179,8 +179,8 @@ test("장 종료 후 직전 마감일 폴백을 배지와 함께 보이고 실�
   await expect(rowsOf(page)).toHaveCount(2);
   await expect(page.getByTestId("program-net-qty")).toHaveText("+80");
   await expect(page.getByTestId("program-fallback-date")).toHaveText("11-06 마감");
-  expect(await page.locator(".win-toolbar").evaluate((el) => el.getBoundingClientRect().height)).toBe(32);
-  expect(await page.locator(".win-summary").evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
+  await expect(page.getByTestId("program-window").locator(".win-toolbar")).toHaveCount(0);
+  expect(await page.getByTestId("program-window").locator(".win-summary").evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
 
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:01:00", 15, 15, 105) }));
   await expect(page.getByTestId("program-fallback-date")).toHaveCount(0);
@@ -356,7 +356,6 @@ test("큰 변화 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
     const lastCell = row.lastElementChild!.getBoundingClientRect();
     const spark = root.querySelector(".mw-spark")!.getBoundingClientRect();
     const priceHead = root.querySelector(".pg-th .pg-price")!.getBoundingClientRect();
-    const name = root.querySelector(".win-toolbar .mw-head-name")!;
     return {
       width: box.width,
       left: rowBox.left - box.left,
@@ -365,7 +364,7 @@ test("큰 변화 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
       sparkRight: box.right - spark.right,
       priceRight: priceHead.right - box.left,
       radius: getComputedStyle(row).borderTopLeftRadius,
-      nameWeight: getComputedStyle(name).fontWeight,
+      hasToolbar: root.querySelector(".win-toolbar") !== null,
     };
   });
   const note = JSON.stringify(look);
@@ -375,10 +374,10 @@ test("큰 변화 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
   expect(look.sparkRight, note).toBeGreaterThanOrEqual(12);
   expect(Math.abs(look.priceRight / look.width - 206 / 315), note).toBeLessThan(0.02);
   expect(look.radius).toBe("4px");
-  expect(look.nameWeight).toBe("500");
+  expect(look.hasToolbar).toBe(false);
 });
 
-test("크게 움직인 줄에만 체결창과 같은 배경색이 있다", async ({ page, scenario }) => {
+test("크게 움직인 줄에도 바탕 띠가 없고 체결량만 600 굵기다", async ({ page, scenario }) => {
   const nets = [10, 12, 14, 16, 18, 20, 22, 24, 26, 60];
   linkStock(scenario, "005930", nets.map((net, index) => point(`09:${String(index).padStart(2, "0")}:00`, net)));
   await openProgramWindow(page);
@@ -386,15 +385,28 @@ test("크게 움직인 줄에만 체결창과 같은 배경색이 있다", async
   await expect(rowsOf(page)).toHaveCount(10);
   const paints = await rowsOf(page).evaluateAll((rows) => rows.map((row) => {
     const style = getComputedStyle(row);
-    return { highlighted: row.hasAttribute("data-hl"), shadow: style.boxShadow, background: style.backgroundColor };
+    const qty = row.querySelector<HTMLElement>(".pg-change em")!;
+    const time = row.querySelector<HTMLElement>(".pg-time")!;
+    const price = row.querySelector<HTMLElement>(".pg-price");
+    return {
+      highlighted: row.hasAttribute("data-hl"),
+      shadow: style.boxShadow,
+      background: style.backgroundColor,
+      qtyWeight: getComputedStyle(qty).fontWeight,
+      timeWeight: getComputedStyle(time).fontWeight,
+      priceWeight: price ? getComputedStyle(price).fontWeight : "400",
+    };
   }));
   expect(paints.filter((paint) => paint.highlighted)).toHaveLength(1);
   for (const paint of paints) {
+    expect(paint.shadow).toBe("none");
+    expect(paint.background).toBe("rgba(0, 0, 0, 0)");
+    expect(paint.timeWeight).not.toBe("600");
+    expect(paint.priceWeight).not.toBe("600");
     if (paint.highlighted) {
-      expect(paint.shadow).not.toBe("none");
+      expect(paint.qtyWeight).toBe("600");
     } else {
-      expect(paint.shadow).toBe("none");
-      expect(paint.background).toBe("rgba(0, 0, 0, 0)");
+      expect(paint.qtyWeight).not.toBe("600");
     }
   }
 });

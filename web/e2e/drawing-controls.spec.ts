@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Drawing } from "../src/api/generated/Drawing";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
-import { cell, chartOf, expect, test, type Scenario, pollSaved } from "./harness";
+import { cell, chartOf, expect, openChart, pollSaved, reloadChart, test, type Scenario } from "./harness";
 import { selectOption } from "./select-option";
 import { expandDock, mirror, settledMirror } from "./drawing-probe";
 
@@ -66,7 +66,7 @@ test("추세선 작은 막대의 색·굵기·잠금·복제·삭제 되돌리�
 });
 
 test("드로잉 그룹의 별표 고정은 새로고침 뒤 도구와 메뉴에 복원된다", async ({ scenario, page }) => {
-  await page.goto("/");
+  await openChart(page);
   await expandDock(page);
   await page.getByRole("button", { name: "선 도구 펼치기", exact: true }).click();
   const pinned = page.getByRole("menuitemcheckbox", { name: "수직선 막대에 고정", exact: true });
@@ -77,7 +77,7 @@ test("드로잉 그룹의 별표 고정은 새로고침 뒤 도구와 메뉴에 
   await expect(page.getByRole("button", { name: "수직선 고정 도구", exact: true })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("저장됨");
   await pollSaved(async () => scenario.documents.uiPrefs().drawing.pinnedTools).toContain("vline");
-  await page.reload();
+  await reloadChart(page);
   await expandDock(page);
   await page.getByRole("button", { name: "수직선 고정 도구", exact: true }).click();
   await expect(page.getByRole("button", { name: "수직선 고정 도구", exact: true })).toHaveAttribute("aria-pressed", "true");

@@ -27,7 +27,7 @@ async function box(locator: Locator) {
 
 async function dragHeadTo(page: Page, source: Locator, to: { x: number; y: number }) {
   const rect = await box(source);
-  await page.mouse.move(rect.x + Math.min(60, rect.width / 2), rect.y + rect.height / 2);
+  await page.mouse.move(rect.x + Math.min(18, rect.width / 2), rect.y + rect.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 10 });
   await page.mouse.up();

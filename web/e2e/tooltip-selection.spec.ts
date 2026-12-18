@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { ApiError } from "../src/api/generated/ApiError";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, openShellAlert } from "./harness";
+import { withDrawingRail } from "./drawing-probe";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { openSystemSettings } from "./system-menu";
@@ -91,6 +92,7 @@ test("관심종목 이름은 코드 없이 잘린 이름만 툴팁으로 보인�
 test("끌기 안내와 닫기 단추에는 툴팁이 없고 단축키와 닫을 수 없는 이유는 뜬다", async ({ page, scenario }) => {
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
+  withDrawingRail(scenario);
   await open(page);
   await freeze(page);
   await hoverPastDelay(page, watchlist(page).locator("[data-list-head]"));

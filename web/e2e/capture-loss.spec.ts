@@ -43,7 +43,7 @@ test.describe("잡기를 잃으면 다음 포인터 이벤트 없이도 끌기�
     seedCanvas(scenario);
     await page.goto("/");
     await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-    await pressAndMove(page, header(page, "cell-1"), 100, 80, 60);
+    await pressAndMove(page, header(page, "cell-1"), 100, 80, 18);
     await expect(stage(page)).toHaveAttribute("data-canvas-dragging", "");
     await loseCapture(header(page, "cell-1"));
     await expect(stage(page)).not.toHaveAttribute("data-canvas-dragging");

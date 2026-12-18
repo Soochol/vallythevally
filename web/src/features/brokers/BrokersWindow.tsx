@@ -16,6 +16,7 @@ import { formatHistoryEdgeLine, resolveHistoryEdgeNotice, type HistoryEdge } fro
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
+import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
@@ -189,6 +190,7 @@ export function BrokersWindow({ id }: { id: WindowId }) {
 }
 
 function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
+  const collapsed = useSymbolRowCollapsed(id);
   const tickMatch = useTickReplayMatch(id, code);
   const replayEnabled = useBookReplayEnabled(code, id);
   const replayCursor = useWorkspaceReplayCursor(code, id);
@@ -390,7 +392,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
           </span>
         }
       >
-        <MarketSymbolName windowId={id} code={code} />
+        {!collapsed && <MarketSymbolName windowId={id} code={code} />}
         <Segmented label="보기" options={VIEW_OPTIONS} value={view} onChange={changeView} />
         {view === "board" && <Segmented label="카드 모양" options={CARD_OPTIONS} value={cards} onChange={changeCards} />}
       </WindowToolbar>

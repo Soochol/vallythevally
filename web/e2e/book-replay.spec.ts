@@ -73,7 +73,7 @@ function seedLayout(scenario: Scenario, extraWindows: LayoutWindow[] = []) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SETTINGS },
-    { id: "book-0", link: "a", kind: "book" },
+    { id: "book-0", link: "a", kind: "book", symbol: CODE },
     ...extraWindows,
   ];
   const leftTabs = ["cell-0", ...extraWindows.map((w) => w.id)];

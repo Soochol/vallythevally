@@ -13,6 +13,7 @@ import { WindowToolbar } from "../ui/WindowRows";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowReplayKey } from "../tick-replay/scope";
 import { InlineSymbolInput } from "./InlineSymbolInput";
+import { useSymbolRowCollapsed } from "./useSymbolRowCollapsed";
 import { linkUserText } from "../status/linkText";
 
 export function useLinkedSymbol(id: WindowId): SymbolCode | null {
@@ -101,9 +102,10 @@ export function StockSymbolGate({
   code: SymbolCode | null;
   testId?: string;
 }) {
+  const collapsed = useSymbolRowCollapsed(id);
   return (
     <div className="mw-frame">
-      <GateSymbolHead id={id} code={code} testId={testId} />
+      {!collapsed && <GateSymbolHead id={id} code={code} testId={testId} />}
       {code === null ? (
         <UnlinkedEmptyState id={id} />
       ) : (

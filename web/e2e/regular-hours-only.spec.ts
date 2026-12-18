@@ -89,7 +89,7 @@ test("분봉에서 정규장만 보기를 켜고 끄면 regular=1을 붙여 재�
   );
   seedChart(scenario, "3m", {
     visibleBars: 240,
-    indicators: [...SAVED_CHART_BASE_SETTINGS.indicators, SMA5_INDICATOR],
+    indicators: [SAVED_CHART_BASE_SETTINGS.indicators[0]!, SMA5_INDICATOR],
     compare: ["000660"],
   });
 

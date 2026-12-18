@@ -418,13 +418,13 @@ test("색이 있는 메모를 지우면 색도 지워지고, 되돌리기를 누
     },
   ]);
   renderWithProviders(<WatchPanel id={WINDOW} />);
-  fireEvent.keyDown(screen.getByRole("button", { name: "메모 2차전지, 노랑 배경" }), { key: "Delete" });
+  fireEvent.keyDown(screen.getByRole("button", { name: "메모 2차전지, 노랑 배경" }), { key: "Delete", code: "Delete" });
   expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.color])).toEqual([["chip", "purple"], ["net", undefined]]);
   undoLast();
   await waitFor(() => {
     expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.color])).toEqual([["chip", "purple"], ["cell", "yellow"], ["net", undefined]]);
   });
-  fireEvent.keyDown(screen.getByRole("button", { name: "메모 반도체, 보라 배경" }), { key: "Delete" });
+  fireEvent.keyDown(screen.getByRole("button", { name: "메모 반도체, 보라 배경" }), { key: "Delete", code: "Delete" });
   expect(useWatchlistStore.getState().lists[0]!.groups[0]).toEqual({ id: "chip", name: "", symbols: ["005930", "000660"] });
   undoLast();
   await waitFor(() => {
@@ -478,6 +478,43 @@ test("종목 메뉴의 위에 빈칸/메모 추가는 그 줄 위에 빈칸을 �
   expect(screen.queryByRole("textbox", { name: "메모 글자" })).toBeNull();
   expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "메모 관찰", "000660"]);
   expect(useWatchlistStore.getState().lists[0]!.groups[1]).toMatchObject({ name: "관찰", icon: "star", symbols: ["000660"] });
+});
+
+test("종목 줄에서 Ctrl+Space를 누르면 그 줄 위에 빈칸만 넣고 포커스는 그 종목에 남는다", () => {
+  seed(null);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  const row = cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!;
+  row.focus();
+  fireEvent.keyDown(row, { key: " ", code: "Space", ctrlKey: true });
+  expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
+  expect(screen.queryByRole("textbox", { name: "메모 글자" })).toBeNull();
+  expect(useSelectionStore.getState().toast).toMatchObject({ text: "빈칸을 넣었습니다" });
+  expect(document.activeElement?.closest("li")?.dataset.code).toBe("000660");
+
+  fireEvent.keyDown(document.activeElement!, { key: " ", code: "Space" });
+  expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
+});
+
+test("관심종목 줄 키는 단축키 설정에서 바꾼 키를 따른다", () => {
+  seed(null);
+  act(() => useUiStore.getState().setHotkeys({ watchBlankAbove: ["Alt+KeyB"], watchRemove: ["KeyX"] }));
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  const row = () => cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!;
+  expect(row().getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown Alt+Home Alt+B Shift+Enter X Shift+F10");
+
+  fireEvent.keyDown(row(), { key: " ", code: "Space", ctrlKey: true });
+  fireEvent.keyDown(row(), { key: "Delete", code: "Delete" });
+  expect(memosByCell()[0]!.slice(0, 3)).toEqual(["메모 반도체", "005930", "000660"]);
+
+  fireEvent.keyDown(row(), { key: "b", code: "KeyB", altKey: true });
+  expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
+
+  fireEvent.contextMenu(row());
+  expect(screen.getByRole("menuitem", { name: /^관심종목에서 빼기/ }).textContent).toContain("X");
+  fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
+
+  fireEvent.keyDown(row(), { key: "x", code: "KeyX" });
+  expect(useWatchlistStore.getState().lists[0]!.symbols).not.toContain("000660");
 });
 
 test("메모를 지우면 아래 종목은 위에 붙고 되돌릴 수 있다", () => {

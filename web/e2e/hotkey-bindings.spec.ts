@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
-import { drawingDock as dock } from "./drawing-probe";
+import { drawingDock as dock, withDrawingRail } from "./drawing-probe";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -51,6 +51,7 @@ test("일을 Q로 바꿔 심으면 Q가 활성 칸을 일로 바꾸고 D는 아�
 
 test("추세선을 없음으로 심으면 T가 추세선 도구를 고르지 않고 도구 막대 제목에 키 글자가 없다", async ({ page, scenario }) => {
   seed(scenario, { "tool:trendline": [] });
+  withDrawingRail(scenario);
   await open(page);
   await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toHaveAttribute("title", "추세선");
   await cell(page).focus();
@@ -63,6 +64,7 @@ test("추세선을 없음으로 심으면 T가 추세선 도구를 고르지 않
 
 test("피보나치 팬을 Alt+P로 심으면 Alt+P가 피보나치 팬 도구를 고른다", async ({ page, scenario }) => {
   seed(scenario, { "tool:fibfan": ["Alt+KeyP"] });
+  withDrawingRail(scenario);
   await open(page);
   await cell(page).focus();
   await page.keyboard.press("Alt+KeyP");

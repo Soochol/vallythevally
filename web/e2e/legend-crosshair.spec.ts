@@ -15,7 +15,14 @@ const NOV9 = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
 const COLORS = ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"] as const;
 
 function movingAverages(count: number): ChartSettings["indicators"] {
-  return [5, 10, 20, 60, 120].slice(0, count).map((period, i) => ({ id: `ma${period}`, spec: { kind: "ma", method: "sma", period }, panel: "price", visible: true, style: { colors: [COLORS[i]!], width: 1 } }));
+  const candidates: ChartSettings["indicators"] = [
+    { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: [COLORS[0]], width: 1 } },
+    { id: "ma10", spec: { kind: "ma", method: "ema", period: 10 }, panel: "price", visible: true, style: { colors: [COLORS[1]], width: 1 } },
+    { id: "bb20", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style: { colors: [COLORS[2], COLORS[2], COLORS[2]], width: 1 } },
+    { id: "ichi", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: { colors: [COLORS[0], COLORS[1], COLORS[2], COLORS[3], COLORS[4]], width: 1 } },
+    { id: "vol", spec: { kind: "volume", maPeriod: 20 }, panel: "price", visible: true, style: { colors: [COLORS[4]], width: 1 } },
+  ];
+  return candidates.slice(0, count);
 }
 
 function seed(scenario: Scenario, count: number) {

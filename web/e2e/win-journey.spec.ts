@@ -5,6 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/lib/time";
 import { parsePlacement } from "../src/layout/placement";
 import { installChartProbe } from "./chart-probe";
+import { withDrawingRail } from "./drawing-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, pickChartPeriod, expect, type Scenario, test, pollSaved, shellAlert, openShellAlert } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
@@ -60,7 +61,7 @@ async function addChart(page: Page) {
 
 async function drag(page: Page, source: Locator, to: { x: number; y: number }, drop = true) {
   const box = await boxOf(source);
-  await page.mouse.move(box.x + Math.min(60, box.width / 2), box.y + box.height / 2);
+  await page.mouse.move(box.x + Math.min(18, box.width / 2), box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 10 });
   if (drop) await page.mouse.up();
@@ -304,6 +305,7 @@ test("빈 옛 placement는 기본으로 열고 첫 배치 편집을 새 모양�
 for (const viewport of VIEWPORTS) {
   test(`${viewport.width}x${viewport.height}에서 위 막대·드로잉·창 머리를 모두 쓴다`, async ({ page, scenario }, testInfo) => {
     seed(scenario, 1);
+    withDrawingRail(scenario);
     await page.setViewportSize(viewport);
     await page.goto("/");
     await ready(page);
@@ -362,7 +364,7 @@ test("기본 휴대폰 화면과 데스크톱 캔버스의 여러 차트는 활�
   seed(scenario, 3);
   await page.goto("/");
   await ready(page, 3);
-  await head(page, "cell-2").click({ position: { x: 60, y: 17 } });
+  await head(page, "cell-2").click({ position: { x: 18, y: 17 } });
   await expect(frame(page, "cell-2")).toHaveAttribute("data-active-cell", "");
   const before = placement(scenario);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -430,7 +432,7 @@ for (const media of [
     await expect(head(page, "cell-0")).toHaveCSS("backdrop-filter", "none");
     await expect(head(page, "cell-0").getByRole("button", { name: "연동 색: A" })).toHaveText("A");
     const first = await boxOf(frame(page, "cell-0")), second = await boxOf(frame(page, "cell-1"));
-    await drag(page, head(page, "cell-1"), { x: first.x + 64, y: second.y + 47 }, false);
+    await drag(page, head(page, "cell-1"), { x: first.x + 22, y: second.y + 47 }, false);
     const guide = page.locator('[data-canvas-guide="x"]');
     await expect(guide).toBeVisible();
     await expect(guide).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
