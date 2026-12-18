@@ -6,7 +6,8 @@ import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
 import { VENUE_LABEL, shownVenue } from "../../lib/venue";
-import { viForExpected } from "../../stores/expectedHistory";
+import { useKrxCloseFilledAt } from "../../stores/callAuctionSession";
+import { isKrxCloseFilledOnDay, kstDayOf, viForExpected } from "../../stores/expectedHistory";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { quoteBook } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
@@ -171,9 +172,12 @@ export const TapeCell = memo(function TapeCell({
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
   const nowSeconds = useMarketSessionSeconds(active, shown === "combined" && nxtVi?.active === true);
+  const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), active && shown === "combined");
+  const krxClosed = isKrxCloseFilledOnDay(krxClosedAt, nowSeconds);
 
   const view = feed.book.phase === "empty" ? null : feed.book.view;
-  const activeVi = viForExpected(shown, krxVi, nxtVi, nowSeconds, view?.t ?? null);
+  const frameKrxClosed = krxClosed && krxClosedAt !== null && view !== null && view.t !== null && view.t >= krxClosedAt;
+  const activeVi = viForExpected(shown, krxVi, nxtVi, nowSeconds, view?.t ?? null, krxClosed, frameKrxClosed);
   const viActive = activeVi?.active === true;
   const rawAsks = view?.asks ?? [];
   const rawBids = view?.bids ?? [];

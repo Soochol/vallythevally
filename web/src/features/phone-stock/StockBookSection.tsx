@@ -6,7 +6,8 @@ import type { WindowId } from "../../layout/kinds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { type CallAuctionViewState, useCallAuctionSession, useKrxCloseFilledAt } from "../../stores/callAuctionSession";
-import { kstDayOf } from "../../stores/expectedHistory";
+import { activeCallAuction, isKrxCloseFilledOnDay, kstDayOf } from "../../stores/expectedHistory";
+import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
@@ -114,6 +115,13 @@ function StockBookContent({
   const nowSeconds = useMarketSessionSeconds(liveBookEnabled || replay.kind === "past", liveBookEnabled && viActive);
   const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), liveBookEnabled);
   const nxtEnabled = info?.nxtEnabled === true;
+  const watchClosingTrades =
+    liveBookEnabled &&
+    activeCallAuction(nowSeconds, venue, nxtEnabled, isKrxCloseFilledOnDay(krxClosedAt, nowSeconds))?.kind === "closing";
+  useEffect(() => {
+    if (!watchClosingTrades) return;
+    return marketSocket.subscribeFeed({ symbol: code, kind: "trades", venue }, () => {});
+  }, [watchClosingTrades, code, venue]);
   const { book, closingNote } = useClosingBook({
     code,
     venue,
