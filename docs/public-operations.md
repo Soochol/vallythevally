@@ -19,7 +19,7 @@
 
 정문 `tikk-api` 기준 이름(닉네임)과 이메일은 로그인할 때마다 최신 값으로 계정 행(`accounts.nickname`, `accounts.email`)을 덮어쓴다. 공급자가 값을 주지 않거나 Google 이메일이 미확인(`email_verified != true`)이면 비워 둔다. 이름 값이 왔지만 쓸 수 없으면 기존에 저장한 이름을 그대로 둔다. 이메일로 다른 계정을 잇지 않는다. 로그·감사 기록에는 이름(닉네임)과 이메일을 남기지 않고, 계정을 지우면 행과 함께 사라진다.
 
-- **클라이언트 IP**: 다중 사용자 `tikk-api`의 IP 한도는 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`로 켜며, `deploy/multiuser/Caddyfile`이 직접 입구와 터널 입구 모두에서 그 헤더를 덮어쓴다. 한도를 넘은 요청은 `429`와 평탄한 `{"code", "message", "retryAt"}`, `Retry-After`를 받고, 웹은 `retryAt` 뒤에 조회를 다시 보낸다. 로그인 경로는 JSON 대신 안내 화면을 받는다. 거절하면 `journalctl`에 `IP 요청 한도로 거절했습니다` 경고가 IP마다 분당 한 번 남는다. IP는 지문(`client`, 해시 앞 8자리)으로만, 경로는 앞 두 마디(`route`, 예: `/api/bars`)만 적는다. 누적 수는 `GET /v1/ops/status`의 `reads.rejections`에서 `client_ip`다.
+- **클라이언트 IP**: 다중 사용자 `tikk-api`의 IP 한도는 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`로 켜며, `deploy/multiuser/Caddyfile`이 직접 입구와 터널 입구 모두에서 그 헤더를 덮어쓴다. 한도는 IP당 초당 50, 몰아 200이다. 한도를 넘은 요청은 `429`와 평탄한 `{"code", "message", "retryAt"}`, `Retry-After`를 받고, 웹은 `retryAt` 뒤에 조회를 다시 보낸다. 로그인 경로는 JSON 대신 안내 화면을 받는다. 거절하면 `journalctl`에 `IP 요청 한도로 거절했습니다` 경고가 IP마다 분당 한 번 남는다. IP는 지문(`client`, 해시 앞 8자리)으로만, 경로는 앞 두 마디(`route`, 예: `/api/bars`)만 적는다. 누적 수는 `GET /v1/ops/status`의 `reads.rejections`에서 `client_ip`다.
 - **터널 입구의 TLS 종료**: [직접 입구](cloud-entry.md)는 서버 PC의 Caddy가 TLS를 끝낸다. 방패 모드로 터널을 쓰는 동안에는 Cloudflare 엣지가 TLS를 끝내므로 쿠키와 토큰이 엣지를 평문으로 지난다.
 
 ## 데스크톱 앱 로그인 넘겨주기(`tikk-api`)

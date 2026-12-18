@@ -277,7 +277,7 @@ async fn login_start_and_callback_are_limited_per_client_address() {
 #[tokio::test]
 async fn every_request_from_one_address_shares_a_per_second_budget() {
     let server = server(Some(behind_ingress(false))).await;
-    for _ in 0..50 {
+    for _ in 0..200 {
         assert_eq!(server.visit_as("/v1/ticket-key", "2001:db8::1").await.status(), 200);
     }
     let refused = server.visit_as("/no-such-route", "2001:db8::1").await;
@@ -298,7 +298,7 @@ fn refused_requests_are_counted_and_warned_once_a_minute_per_address() {
         headers
     };
     let (busy, other) = (from("203.0.113.7"), from("203.0.113.8"));
-    for _ in 0..50 {
+    for _ in 0..200 {
         assert!(admission.check(START_MS, &Method::GET, "/api/bars", &busy).is_ok());
     }
     assert!(admission.check(START_MS, &Method::GET, "/api/bars", &busy).is_err());
@@ -526,7 +526,7 @@ async fn login_start_returns_html_even_under_global_ip_limit_and_all_internal_ro
         assert_eq!(tunneled.status(), 404, "{method} {path}");
         assert_eq!(tunneled.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"), "{method} {path}");
     }
-    for _ in 0..50 {
+    for _ in 0..200 {
         assert_eq!(server.visit_as("/v1/ticket-key", "203.0.113.55").await.status(), 200);
     }
     let refused = server.visit_as("/v1/auth/google/start", "203.0.113.55").await;

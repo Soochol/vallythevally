@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const CLIENT_IP_HEADER_NAME: &str = "TIKK_API_CLIENT_IP_HEADER";
 const LEGAL_READY_NAME: &str = "TIKK_API_LEGAL_READY";
 
-static REQUESTS_PER_IP: [Rate; 1] = [Rate::per_second(50, 50)];
+static REQUESTS_PER_IP: [Rate; 1] = [Rate::per_second(50, 200)];
 static LOGINS_PER_IP: [Rate; 2] = [Rate::per_minute(10), Rate::per_hour(60)];
 static DOCUMENT_WRITES: [Rate; 1] = [Rate::per_second(5, 30)];
 static VAULT_WRITES: [Rate; 1] = [Rate::per_minute(6)];
