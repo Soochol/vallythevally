@@ -94,7 +94,7 @@ function PointerLayer({ chart, range, shown }: { chart: FlowChart; range: PlotRa
   );
 }
 
-export function FlowPlot({ chart, shown, label }: { chart: FlowChart; shown: readonly LineKey[]; label: string }) {
+export function FlowPlot({ chart, shown, label, seriesLabel = "누적 순매수" }: { chart: FlowChart; shown: readonly LineKey[]; label: string; seriesLabel?: string }) {
   const range = linesRange(chart, shown);
   const levels = levelsRange(chart, range);
   const dotted = chart.stops.length <= MAX_DOTTED_STOPS;
@@ -111,7 +111,7 @@ export function FlowPlot({ chart, shown, label }: { chart: FlowChart; shown: rea
       </div>
       <div className="mk-lines-flow">
         <AxisLabels ticks={flowTicks(range)} range={range} />
-        <Plot label={`${label} 누적 순매수`} lines={shown.map((key) => ({ key, segments: chart.series[key] }))} range={range} dotted={dotted} zero />
+        <Plot label={`${label} ${seriesLabel}`} lines={shown.map((key) => ({ key, segments: chart.series[key] }))} range={range} dotted={dotted} zero />
       </div>
       <PointerLayer chart={chart} range={range} shown={shown} />
       <ul className="mk-lines-xaxis" aria-hidden="true">

@@ -339,6 +339,7 @@ impl Reads {
                 let directory = r.symbols.updates().borrow().clone();
                 reads::overview_turnover(&r.shared, directory.as_deref(), &q, now, r.is_trading_day_async(now.kst_date()).await)
             }))
+            .route("/api/market-overview/credit", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_credit(&r.shared, &q) }))
             .route("/api/market-overview/streaks", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
                 reads::overview_streaks(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)

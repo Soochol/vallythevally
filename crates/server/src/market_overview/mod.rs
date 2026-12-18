@@ -1,6 +1,8 @@
 pub mod broker_book;
 mod cards;
+mod credit;
 pub(crate) use cards::{Params as OverviewParams, apply_premarket_index, apply_premarket_nxt_turnover, lengthen_flow, lengthen_turnover, live_period_of};
+pub(crate) use credit::shared_credit;
 pub(crate) use events::{shared_themes, shared_vi};
 pub(crate) use shared::card as shared_card;
 pub mod derived;
@@ -166,6 +168,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/market-overview/flow", get(cards::flow))
         .route("/api/market-overview/flow/intraday", get(cards::intraday_flow::<AppState>))
         .route("/api/market-overview/turnover", get(cards::turnover))
+        .route("/api/market-overview/credit", get(credit::credit))
         .route("/api/market-overview/streaks", get(cards::streaks))
         .route("/api/market-overview/derived", get(derived::derived::<AppState>))
         .route("/api/market-overview/pro", get(pro::pro::<AppState>))

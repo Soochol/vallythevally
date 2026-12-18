@@ -19,6 +19,7 @@ import { openSystemSettings } from "../system-settings/open";
 import { Segmented } from "../ui/Segmented";
 import { BreadthXrayCard } from "./BreadthXrayCard";
 import { DisclosureRadarCard } from "./DisclosureRadarCard";
+import { CreditCard } from "./CreditCard";
 import { FlowCard } from "./FlowCard";
 import { IndexCard } from "./IndexCard";
 import { MaThrustCard } from "./MaThrustCard";
@@ -233,6 +234,7 @@ export function MarketPage() {
           enabled={connected}
         />
         <TurnoverCard scope={scope} period={period} unit={unit} enabled={connected} />
+        <CreditCard scope={scope} period={period} unit={unit} enabled={connected} />
       </>
     ),
     rotation: (

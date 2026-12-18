@@ -794,6 +794,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 | 시각 | 단계(상태 `phase`) | 하는 일 | 이미 끝난 것으로 보는 조건 |
 |---|---|---|---|
 | 07:20 | 판단(`off_hours`) | 특일정보와 수정 파일로 그날 관측일을 판단하고 `observation_judged`를 적는다 | 항상 다시 한다 |
+| 판단 직후 | 〃 | 관측일이면 같은 서비스 키로 금융투자협회 신용공여 잔고를 받아 `<공용 자료>/market-credit-days/days.jsonl`에 합친다([ADR 0105](adr/0105-credit-balance-comes-from-kofia-public-data-in-the-daemon-morning.md)). 실패하면 경보(`stage_failed`)만 남기고 이어 간다 | 항상 다시 한다(원장 마지막 날 10일 전부터 받는다) |
 | 07:20 뒤 | 종목·업종 목록(`morning_prep`) | 예비 키 토큰으로 `ka10099`를 받아 `universe/<날짜>.json`을 쓰고, `ka10101`(코스피·코스닥·코스피200)로 업종 코드를 받아 `sectors/<날짜>.json`을 쓴다. `ka10101`이 실패하면 직전 `sectors/*.json`으로 대체하고 경보하며, 대체 파일도 없으면 경보만 남기고 `0J`·`0U` 없이 종목 수집은 계속한다 | 각각 그 파일이 있거나 오늘 계획 파일이 있다 |
 | 07:35 | 계획(`morning_prep`) | 직전 관측일 `store/<날짜>/complete.json`의 종목별 `messages` 합을 부하로, `universe/<날짜>.json`과 `sectors/<날짜>.json`으로 계획을 세워 `plan/<날짜>.json`을 쓴다(없으면 빈 부하·빈 업종) | 그 파일이 있다. 있으면 읽어 쓰고 다시 쓰지 않는다 |
 | 07:55 | 장중(`collecting`) | `Supervisor`로 자식 띄우기, 토큰, 등록, 감시, 인계 | 20:05가 지났으면 건너뛴다 |
@@ -811,7 +812,7 @@ REST용 키는 키 목록의 예비 키이고, 예비 키가 없으면 첫 활�
 
 - 판단이 쉬는 날이면 그날 단계를 돌리지 않는다. 상태는 `off_hours`이고 `observation_day.reasons`에 근거가 보이며 자식, `ka10099`, 계획·목록 파일이 없다.
 - 판단이 모름이면 관측일로 보고 돈다. 경보 `observation_unknown`에 근거 문장을 담고 사건 기록의 `treated_as`에 `observed`를 적는다. `observation_day.verdict`는 `unknown` 그대로이고 `reasons` 끝에 "관측일로 보고 돌린다"가 붙는다.
-- 특일정보 서비스 키 파일(`--holiday-key`)을 읽지 못해도 데몬은 뜬다. 그날은 캐시만 쓰고 경보(`stage_failed`)를 낸다.
+- 특일정보 서비스 키 파일(`--holiday-key`)을 읽지 못해도 데몬은 뜬다. 그날은 캐시만 쓰고 경보(`stage_failed`)를 내며 신용공여 잔고는 받지 않는다.
 
 ### `0s` 대조
 
@@ -1033,7 +1034,7 @@ collector screener cancel|pause|resume [--state <폴더>]
 
 ### 공공데이터포털 서비스 키
 
-데몬은 한국천문연구원 특일정보로 휴장일을 판단한다. 공공데이터포털에서 "특일 정보" 활용 신청을 해 서비스 키를 받는다. 키 파일에는 **Decoding 키**를 적는다(Encoding 키는 이중으로 인코딩돼 서비스 오류가 난다).
+데몬은 한국천문연구원 특일정보로 휴장일을 판단하고, 같은 키로 금융투자협회 신용공여 잔고를 받는다. 공공데이터포털에서 "특일 정보"와 "금융위원회_금융투자협회종합통계정보" 활용 신청을 해 서비스 키를 받는다. 키 파일에는 **Decoding 키**를 적는다(Encoding 키는 이중으로 인코딩돼 서비스 오류가 난다).
 
 ```sh
 install -m 600 /dev/null ~/.config/vally/holiday-service-key

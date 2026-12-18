@@ -21,6 +21,7 @@ use super::status::{AlertKind, DaemonStatus, DayPhase};
 use super::tokens::IssueLane;
 use super::telegram::AlertTelegram;
 use crate::calendar::{Calendar, HolidayTransport, Judgment};
+use crate::credit::CreditTransport;
 use crate::finalize::{COMPLETE_FILE_NAME, recover_all_interrupted_quote_swaps, recover_all_interrupted_swaps, store_dir};
 use crate::keys::{ActiveKey, KeyRole};
 use crate::protocol::QueryLane;
@@ -93,6 +94,7 @@ pub struct Daemon {
     launcher: Arc<dyn Launcher>,
     transport: Arc<dyn Transport>,
     holidays: Arc<dyn HolidayTransport>,
+    credit: Option<Arc<dyn CreditTransport>>,
     finalizer: Arc<dyn FinalizeRunner>,
     clock: Clock,
     lane: IssueLane,
@@ -171,6 +173,7 @@ impl Daemon {
             launcher: injected.launcher,
             transport: injected.transport,
             holidays: injected.holidays,
+            credit: None,
             finalizer: injected.finalizer,
             lane: IssueLane::new(std::time::Duration::ZERO),
             reporter,
@@ -196,6 +199,11 @@ impl Daemon {
 
     pub fn with_shared_jobs(mut self, jobs: SharedJobs) -> Daemon {
         self.shared = Some(SharedSetup { store: AssignmentStore::new(jobs.assignment_path, &self.data_dir), kis_transport: jobs.kis_transport });
+        self
+    }
+
+    pub fn with_credit(mut self, credit: Arc<dyn CreditTransport>) -> Daemon {
+        self.credit = Some(credit);
         self
     }
 
@@ -296,6 +304,7 @@ impl Daemon {
         }
         self.wait(shutdown, day.times.judge).await?;
         self.judge(day, shutdown).await?;
+        self.refresh_credit(day.day, shutdown).await?;
         self.reporter.phase(DayPhase::MorningPrep);
         let universe = self.morning_universe(day, shutdown).await?;
         let sectors = self.morning_sectors(day, shutdown).await?;

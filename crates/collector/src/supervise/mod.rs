@@ -10,6 +10,7 @@ use tokio::sync::watch;
 
 use crate::args::{ArgSpec, Arguments};
 use crate::calendar::ReqwestHolidayTransport;
+use crate::credit::ReqwestCreditTransport;
 use crate::collect::child::is_loopback_ws;
 use crate::collect::config::{Variables, default_state_folder, process_variables};
 use crate::collect::start::{KIWOOM_BASE_URL, forward_termination_signals, init_logging};
@@ -333,6 +334,10 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
             Ok(holidays) => holidays,
             Err(error) => return usage_error(format_args!("특일정보 HTTP 클라이언트를 만들지 못했습니다: {error}")),
         };
+        let credit = match ReqwestCreditTransport::new() {
+            Ok(credit) => credit,
+            Err(error) => return usage_error(format_args!("신용공여 잔고 HTTP 클라이언트를 만들지 못했습니다: {error}")),
+        };
         let injected = DaemonInjected {
             launcher: Arc::new(query_launcher(TokioLauncher::new(executable.clone(), data_dir.clone(), &process).with_shared_dir(shared_dir.clone()).with_hub_tap_dir(arguments.value("hub-tap").map(PathBuf::from)), arguments, &socket)),
             transport: Arc::new(transport),
@@ -350,6 +355,7 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
         let daemon = match Daemon::start(inputs, injected) {
             Ok(daemon) => daemon
                 .with_shared_dir(shared_dir)
+                .with_credit(Arc::new(credit))
                 .with_shared_jobs(SharedJobs { assignment_path: shared_config, kis_transport })
                 .with_telegram(telegram.map(|telegram| AlertTelegram::spawn(telegram, &state_folder)))
                 .with_query_pool(arguments.flag("query-pool")),

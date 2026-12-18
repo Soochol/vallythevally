@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use collector::finalize::RetentionSettings;
 use collector::calendar::{HolidayRequest, HolidayTransport, TransportError as HolidayError};
+use collector::credit::{CreditRequest, CreditTransport};
 use collector::keys::{ActiveKey, KeyIdentity, KeyRole};
 use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, read_plan, write_plan};
 use collector::protocol::{Command, Event, KeyName, LaneHealth, LaneLine, QueryLane, SessionState};
@@ -325,6 +326,25 @@ enum Holidays {
     Down,
 }
 
+struct FakeCredit {
+    fails: bool,
+    calls: Mutex<Vec<(String, String)>>,
+}
+
+impl CreditTransport for FakeCredit {
+    fn fetch<'a>(&'a self, request: CreditRequest<'a>) -> BoxFuture<'a, Result<String, HolidayError>> {
+        self.calls.lock().unwrap().push((request.begin.yyyymmdd(), request.service_key.expose().clone()));
+        let reply = if self.fails {
+            Err(HolidayError::HttpStatus(503))
+        } else {
+            Ok(format!(
+                r#"{{"response":{{"header":{{"resultCode":"00"}},"body":{{"totalCount":1,"items":{{"item":[{{"basDt":"{PREVIOUS_DATE}","crdTrFingScrs":"19286252672661","crdTrFingKosdaq":"6108126873102"}}]}}}}}}}}"#
+            ))
+        };
+        Box::pin(async move { reply })
+    }
+}
+
 struct FakeHolidays {
     kind: Holidays,
     calls: Mutex<Vec<String>>,
@@ -408,6 +428,7 @@ struct Config {
     schedule: ScheduleSettings,
     telegram: Option<AlertTelegram>,
     query_pool: bool,
+    credit_fails: bool,
 }
 
 impl Default for Config {
@@ -429,6 +450,7 @@ impl Default for Config {
             schedule: ScheduleSettings::default(),
             telegram: None,
             query_pool: false,
+            credit_fails: false,
         }
     }
 }
@@ -441,6 +463,7 @@ struct Harness {
     kiwoom: Arc<FakeKiwoom>,
     launcher: Arc<FakeLauncher>,
     holidays: Arc<FakeHolidays>,
+    credit: Arc<FakeCredit>,
     finalizer: Arc<RealFinalize>,
     status: watch::Receiver<DaemonStatus>,
     stop: watch::Sender<bool>,
@@ -524,6 +547,7 @@ impl Harness {
         });
         let launcher = Arc::new(FakeLauncher { recorder: recorder.clone(), open_at: config.open_at, spawned: Mutex::default() });
         let holidays = Arc::new(FakeHolidays { kind: config.holidays, calls: Mutex::default() });
+        let credit = Arc::new(FakeCredit { fails: config.credit_fails, calls: Mutex::default() });
         let finalizer = Arc::new(RealFinalize { recorder: recorder.clone(), hold: config.hold_finalize, forced_exit: config.forced_exit, runs: Mutex::default(), quote_backfill_runs: Mutex::default(), finished: AtomicUsize::new(0), done: Notify::new() });
         let socket_path = sockets.path().join("run").join("supervise.sock");
         let daemon = Daemon::start(
@@ -538,11 +562,12 @@ impl Harness {
         )
         .unwrap_or_else(|error| panic!("시작하지 못했다: {error}"))
         .with_telegram(config.telegram)
-        .with_query_pool(config.query_pool);
+        .with_query_pool(config.query_pool)
+        .with_credit(credit.clone());
         let status = daemon.status();
         let (stop, shutdown) = watch::channel(false);
         let done = tokio::spawn(daemon.run(shutdown));
-        Harness { folder, sockets, clock, recorder, kiwoom, launcher, holidays, finalizer, status, stop, done }
+        Harness { folder, sockets, clock, recorder, kiwoom, launcher, holidays, credit, finalizer, status, stop, done }
     }
 
     fn data(&self) -> PathBuf {
@@ -730,6 +755,28 @@ async fn a_weekday_runs_every_stage_in_order_and_ends_with_the_complete_file() {
     assert!(position("market_open_seen") < position("index_checked"));
     assert!(position("index_checked") < events.iter().rposition(|event| event == "token_issued").unwrap());
     harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_morning_judgment_is_followed_by_the_credit_balance_in_the_shared_ledger() {
+    let harness = Harness::start(Config::default());
+    harness.until(at(7, 34, 0)).await;
+    assert_eq!(*harness.credit.calls.lock().unwrap(), vec![("20211101".to_owned(), SERVICE_KEY.to_owned())]);
+    let ledger = std::fs::read_to_string(harness.data().join("shared").join("market-credit-days").join("days.jsonl")).unwrap();
+    let rows: Vec<Value> = ledger.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(rows, vec![json!({"day": "2026-11-17", "market": "kospi", "balance_eok": 192_863}), json!({"day": "2026-11-17", "market": "kosdaq", "balance_eok": 61_081})]);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_credit_balance_only_alerts_and_the_morning_goes_on() {
+    let failing = Harness::start(Config { credit_fails: true, ..Config::default() });
+    failing.until(at(7, 36, 0)).await;
+    assert!(failing.data().join("universe").join(format!("{DATE}.json")).is_file());
+    assert!(read_plan(&failing.data(), DATE).is_ok());
+    let alerts = failing.status_now().alerts;
+    assert!(alerts.iter().any(|alert| alert.message.contains("신용융자 잔고를 받지 못했습니다") && alert.message.contains("HTTP 503")), "{alerts:?}");
+    failing.finish().await;
 }
 
 #[tokio::test(start_paused = true)]

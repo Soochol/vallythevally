@@ -6,6 +6,7 @@ use domain::KstDate;
 use serde::{Deserialize, Serialize};
 
 use super::board::Signature;
+use super::credit_days::CreditDayRecord;
 use super::flow_days::FlowDayRecord;
 use super::futures_days::FuturesDayRecord;
 use browser_contract::market_overview::{
@@ -247,6 +248,7 @@ pub trait Ledger: Sized + Send + Sync + 'static {
 
 pub type FuturesDaysBoard = LedgerBoard<FuturesDayRecord>;
 pub type FlowDaysBoard = LedgerBoard<FlowDayRecord>;
+pub type CreditDaysBoard = LedgerBoard<CreditDayRecord>;
 
 pub struct LedgerBoard<R> {
     current: RwLock<Option<Arc<Vec<R>>>>,

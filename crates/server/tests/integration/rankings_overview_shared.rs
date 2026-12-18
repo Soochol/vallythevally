@@ -427,6 +427,37 @@ async fn long_periods_put_the_older_ledger_days_in_front_of_the_shared_sixty_day
 }
 
 #[tokio::test]
+async fn the_credit_card_reads_the_credit_ledger_on_both_servers() {
+    let h = Harness::start(true).await;
+    h.poll().await;
+    for app in [&h.operator, &h.public] {
+        let (status, body) = h.get(app, "/api/market-overview/credit?market=kospi").await;
+        assert_eq!((status, body["error"]["code"].as_str()), (404, Some("not_prepared")), "{body}");
+    }
+    let folder = h.shared.join("market-credit-days");
+    std::fs::create_dir_all(&folder).unwrap();
+    let ledger = [
+        json!({"day": "2026-11-04", "market": "kospi", "balance_eok": 190_000}),
+        json!({"day": "2026-11-05", "market": "kospi", "balance_eok": 191_000}),
+        json!({"day": "2026-11-05", "market": "kosdaq", "balance_eok": 61_000}),
+    ];
+    std::fs::write(folder.join("days.jsonl"), ledger.iter().map(|line| format!("{line}\n")).collect::<String>()).unwrap();
+    h.poll().await;
+
+    for app in [&h.operator, &h.public] {
+        let (status, body) = h.get(app, "/api/market-overview/credit?market=kospi&period=3y").await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body, json!({"market": "kospi", "period": "3y", "days": [{"date": "2026-11-04", "balanceEok": 190_000}, {"date": "2026-11-05", "balanceEok": 191_000}]}));
+        let (_, kosdaq) = h.get(app, "/api/market-overview/credit?market=kosdaq").await;
+        assert_eq!(kosdaq["period"], "20");
+        assert_eq!(kosdaq["days"], json!([{"date": "2026-11-05", "balanceEok": 61_000}]));
+        let (status, _) = h.get(app, "/api/market-overview/credit?market=kospi&period=7").await;
+        assert_eq!(status, 400);
+    }
+    assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn before_the_daemon_wrote_the_overview_public_is_not_prepared_and_operator_falls_back_to_kiwoom() {
     let h = Harness::start(true).await;
     h.poll().await;

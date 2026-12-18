@@ -24,7 +24,7 @@ test.describe("시장 종합 레이아웃", () => {
 
   const LOADED_MARKERS: Record<string, readonly [string, string][]> = {
     요약: [["지수", ".mk-market-card"], ["누적 순매수", ".mk-line"], ["업종 지도", ".mk-tile"]],
-    수급: [["누적 순매수", ".mk-line"], ["거래대금 추이", ".mk-turnover li"]],
+    수급: [["누적 순매수", ".mk-line"], ["거래대금 추이", ".mk-turnover li"], ["신용융자 잔고", ".mk-line"]],
     "업종·테마": [["업종 지도", ".mk-tile"], ["순환 지도", ".mk-rrg-svg"]],
     "등락·공시": [["등락 종목", ".mk-hist-col"], ["이동평균선 위 종목", ".mk-ma-gauge"], ["주요 공시", ".mk-disc-item"]],
   };

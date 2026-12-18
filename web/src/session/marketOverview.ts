@@ -1,5 +1,6 @@
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import type { Market } from "../api/generated/Market";
+import type { MarketOverviewCreditCard } from "../api/generated/MarketOverviewCreditCard";
 import type { MarketOverviewDerivedCard } from "../api/generated/MarketOverviewDerivedCard";
 import type { MarketOverviewFlowCard } from "../api/generated/MarketOverviewFlowCard";
 import type { MarketOverviewIndexCard } from "../api/generated/MarketOverviewIndexCard";
@@ -78,6 +79,9 @@ export const marketIntradayQuery = (market: Market) =>
 export const marketTurnoverQuery = (market: Market, period: MarketOverviewPeriod) =>
   queryOptions({ queryKey: ["market-overview", "turnover", market, period], queryFn: ({ signal }) => getCard<MarketOverviewTurnoverCard>(path("turnover", market, period), signal), ...refreshing });
 
+export const marketCreditQuery = (market: Market, period: MarketOverviewPeriod) =>
+  queryOptions({ queryKey: ["market-overview", "credit", market, period], queryFn: ({ signal }) => getCard<MarketOverviewCreditCard>(path("credit", market, period), signal), ...refreshing });
+
 export const marketStreaksQuery = (market: Market) =>
   queryOptions({ queryKey: ["market-overview", "streaks", market], queryFn: ({ signal }) => getCard<MarketOverviewStreaksCard>(path("streaks", market), signal), ...refreshing });
 
@@ -108,6 +112,7 @@ export const useMarketSectors = (market: Market, { enabled }: Gate) => useQuery(
 export const useMarketFlow = (market: Market, period: MarketOverviewPeriod, { enabled }: Gate) => useQuery({ ...marketFlowQuery(market, period), enabled });
 export const useMarketIntraday = (market: Market, { enabled }: Gate) => useQuery({ ...marketIntradayQuery(market), enabled });
 export const useMarketTurnover = (market: Market, period: MarketOverviewPeriod, { enabled }: Gate) => useQuery({ ...marketTurnoverQuery(market, period), enabled });
+export const useMarketCredit = (market: Market, period: MarketOverviewPeriod, { enabled }: Gate) => useQuery({ ...marketCreditQuery(market, period), enabled });
 export const useMarketStreaks = (market: Market, { enabled }: Gate) => useQuery({ ...marketStreaksQuery(market), enabled });
 export const useMarketDerived = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketDerivedQuery(scope), enabled });
 export const useMarketThemes = ({ enabled }: Gate) => useQuery({ ...marketThemesQuery(), enabled });

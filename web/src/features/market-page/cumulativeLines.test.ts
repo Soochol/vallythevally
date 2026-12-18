@@ -3,7 +3,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
 import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
-import { dotsPath, intradayChart, lastValue, levelAt, levelsRange, linePath, linesRange, nearestStop, periodChart, presentKeys, valueAt, yFraction } from "./cumulativeLines";
+import { creditChart, dotsPath, intradayChart, lastValue, levelAt, levelsRange, linePath, linesRange, nearestStop, periodChart, presentKeys, valueAt, yFraction } from "./cumulativeLines";
 
 const DAY = "2026-11-09";
 const at = (clock: string, day = DAY) => Date.parse(`${day}T${clock}:00+09:00`) / 1000;
@@ -93,6 +93,33 @@ describe("periodChart", () => {
 
   it("거래일이 없으면 그래프가 없다", () => {
     expect(periodChart([], null, BARS, "day")).toBeNull();
+  });
+});
+
+describe("creditChart", () => {
+  const DAYS = ["2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10"];
+  const CREDIT = DAYS.map((date, index) => ({ date, balanceEok: 190_000 + index * 500 }));
+  const BARS = DAYS.map((day, index) => bar(at("00:00", day), 2_500 + index));
+
+  it("앞날 잔고를 0으로 놓고 그 뒤 잔고의 차이를 그리며 지수 종가를 같은 날에 둔다", () => {
+    const chart = creditChart(CREDIT.toReversed(), BARS, "day")!;
+    expect(presentKeys(chart)).toEqual(["credit"]);
+    expect(chart.series.credit).toEqual([[0, 500, 1_000, 1_500, 2_000].map((value, at) => ({ at, value }))]);
+    expect(chart.stops.map((stop) => stop.label)).toEqual(["2026.11.04", "2026.11.05", "2026.11.06", "2026.11.09", "2026.11.10"]);
+    expect(chart.levels.map((level) => level.value)).toEqual([2_500, 2_501, 2_502, 2_503, 2_504]);
+    expect(chart.markLabel(chart.to)).toBe("11.10");
+  });
+
+  it("주 단위는 그 주 마지막 날만 남기고 해를 넘는 축은 연도를 붙인다", () => {
+    expect(creditChart(CREDIT, BARS, "week")!.series.credit.flat().map((p) => p.value)).toEqual([0, 1_000, 2_000]);
+    const chart = creditChart([{ date: "2025-12-30", balanceEok: 100 }, { date: "2026-01-02", balanceEok: 90 }], [], "day")!;
+    expect(chart.series.credit.flat().map((p) => p.value)).toEqual([0, -10]);
+    expect(chart.markLabel(0)).toBe("25.12.30");
+  });
+
+  it("하루뿐이면 그날을 0으로 두고 하나도 없으면 그래프가 없다", () => {
+    expect(creditChart([CREDIT[0]!], [], "day")!.series.credit).toEqual([[{ at: 0, value: 0 }, { at: 1, value: 0 }]]);
+    expect(creditChart([], BARS, "day")).toBeNull();
   });
 });
 

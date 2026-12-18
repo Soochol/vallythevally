@@ -44,6 +44,7 @@
 | `/api/market-overview/flow` | 누적 순매수: 20일·60일 | `ka20006` 1건, 거래일마다 `ka10051`, `ka90010` 1건 |
 | `/api/market-overview/flow/intraday` | 누적 순매수: 오늘 | 없음(장중 표본) |
 | `/api/market-overview/turnover` | 거래대금 추이 | `ka20006` 1건 |
+| `/api/market-overview/credit` | 신용융자 잔고 | 없음(수집기의 신용 원장) |
 | `/api/market-overview/streaks` | 폰 홈의 연속 매매(시장 종합은 읽지 않음) | `ka10131` 2건 |
 | `/api/market-overview/derived` | 등락 종목 · 이동평균선 위 종목(`attribution`은 화면이 읽지 않음) | 없음(공용 스냅샷·일봉 저장소 파생) |
 | `/api/market-overview/themes` | 장중 키움 테마 | `ka90001`(공용 자료 우선) |
@@ -92,6 +93,10 @@
 ### `turnover`
 
 `days`: 기간의 거래일별 거래대금(`tradeValueEok`, 억원)을 오래된 날부터. `ka20006`의 `trde_prica`(백만원)에서 바꾼다. 60거래일보다 긴 기간은 `flow`와 같이 원장의 `trade_value_eok`를 앞에 붙인다.
+
+### `credit`
+
+`{market, period, days}`이다. `days`는 날짜별 신용거래융자 잔고(`balanceEok`, 억원 정수)를 오래된 날부터 기간 거래일 수에 하루를 더한 만큼 준다. 앞의 하루는 화면이 기간 증감의 기준으로 쓴다. 키움을 부르지 않고 감독 데몬이 쌓은 신용 원장(`market-credit-days/days.jsonl`, [ADR 0105](adr/0105-credit-balance-comes-from-kofia-public-data-in-the-daemon-morning.md))만 읽으며, 공개 서버도 같은 함수로 답한다. 원장에 그 시장의 날이 없으면 `404 not_prepared`다. 금융투자협회가 거래일보다 이틀쯤 늦게 올리므로 마지막 날은 대개 오늘보다 앞선다.
 
 ### `streaks`
 
