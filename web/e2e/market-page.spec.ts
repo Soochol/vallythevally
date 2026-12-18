@@ -186,13 +186,23 @@ test("순환 지도는 4분면 SVG 궤적을 그리고 테마·업종 전환과 
   const rrg = await revealCard(page, "순환 지도");
   await expect(rrg.locator(".mk-rrg-svg")).toBeVisible();
   await expect(rrg.locator(".mk-rrg-bg")).toHaveCount(4);
+  for (const [quadrant, label] of [
+    ["improving", "강해지는 중"],
+    ["leading", "주도"],
+    ["lagging", "소외"],
+    ["weakening", "힘 빠지는 중"],
+  ] as const) {
+    await expect(rrg.locator(`.mk-rrg-quad-text[data-quadrant="${quadrant}"]`)).toHaveText(label);
+    await expect(rrg.locator(`.mk-rrg-filter-btn[data-quadrant="${quadrant}"]`)).toContainText(label);
+  }
   await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(4);
   await expect(rrg.locator(".mk-rrg-arrow")).toHaveCount(4);
 
   await rrg.locator('.mk-rrg-chip[data-code="304"]').click();
   const tip = rrg.getByTestId("rrg-tooltip");
   await expect(tip).toContainText("바이오 신약");
-  await expect(tip).toContainText("개선 (Improving)");
+  await expect(tip).toContainText("강해지는 중");
+  await expect(tip).not.toContainText("Improving");
   await expect(tip).toContainText("99.50");
   await expect(tip).toContainText("101.30");
   await expect(tip).toContainText("+1.42%");

@@ -18,14 +18,15 @@ import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardP
 import { formatCount, signedRate, toneOf } from "./marketFormat";
 import type { RrgMode } from "./marketUrlState";
 import {
+  RRG_QUADRANT_LABEL,
   computeRrgBounds,
   formatRrgIndex,
   projectRrgPoint,
-  rrgQuadrantCaption,
   rrgQuadrantLabel,
   type Point2D,
 } from "./proFormat";
 import {
+  QUADRANT_PILL_WIDTH,
   RRG_PAD_B,
   RRG_PAD_L,
   RRG_PAD_R,
@@ -65,10 +66,10 @@ const TRAIL_LIMIT_OPTIONS: readonly SegmentedOption<TrailLimitOption>[] = [
 
 const QUADRANT_FILTERS: readonly { id: QuadrantFilter; label: string }[] = [
   { id: "all", label: "전체" },
-  { id: "leading", label: "주도" },
-  { id: "improving", label: "개선" },
-  { id: "weakening", label: "약화" },
-  { id: "lagging", label: "소외" },
+  { id: "leading", label: RRG_QUADRANT_LABEL.leading },
+  { id: "improving", label: RRG_QUADRANT_LABEL.improving },
+  { id: "weakening", label: RRG_QUADRANT_LABEL.weakening },
+  { id: "lagging", label: RRG_QUADRANT_LABEL.lagging },
 ];
 
 function parseTrailLimit(value: TrailLimitOption): RrgTrailLimit {
@@ -448,20 +449,20 @@ function RrgPlot({
           </g>
 
           <g className="mk-rrg-quad-pill" data-quadrant="improving">
-            <rect x={RRG_PAD_L + 10} y={RRG_PAD_T + 10} width={104} height={22} rx={2} />
-            <text className="mk-rrg-quad-text" data-quadrant="improving" x={RRG_PAD_L + 62} y={RRG_PAD_T + 25} textAnchor="middle">개선 Improving</text>
+            <rect x={RRG_PAD_L + 10} y={RRG_PAD_T + 10} width={QUADRANT_PILL_WIDTH.improving} height={22} rx={2} />
+            <text className="mk-rrg-quad-text" data-quadrant="improving" x={RRG_PAD_L + 10 + QUADRANT_PILL_WIDTH.improving / 2} y={RRG_PAD_T + 25} textAnchor="middle">{rrgQuadrantLabel("improving")}</text>
           </g>
           <g className="mk-rrg-quad-pill" data-quadrant="leading">
-            <rect x={RRG_SVG_W - RRG_PAD_R - 106} y={RRG_PAD_T + 10} width={96} height={22} rx={2} />
-            <text className="mk-rrg-quad-text" data-quadrant="leading" x={RRG_SVG_W - RRG_PAD_R - 58} y={RRG_PAD_T + 25} textAnchor="middle">주도 Leading</text>
+            <rect x={RRG_SVG_W - RRG_PAD_R - 10 - QUADRANT_PILL_WIDTH.leading} y={RRG_PAD_T + 10} width={QUADRANT_PILL_WIDTH.leading} height={22} rx={2} />
+            <text className="mk-rrg-quad-text" data-quadrant="leading" x={RRG_SVG_W - RRG_PAD_R - 10 - QUADRANT_PILL_WIDTH.leading / 2} y={RRG_PAD_T + 25} textAnchor="middle">{rrgQuadrantLabel("leading")}</text>
           </g>
           <g className="mk-rrg-quad-pill" data-quadrant="lagging">
-            <rect x={RRG_PAD_L + 10} y={RRG_SVG_H - RRG_PAD_B - 32} width={96} height={22} rx={2} />
-            <text className="mk-rrg-quad-text" data-quadrant="lagging" x={RRG_PAD_L + 58} y={RRG_SVG_H - RRG_PAD_B - 17} textAnchor="middle">소외 Lagging</text>
+            <rect x={RRG_PAD_L + 10} y={RRG_SVG_H - RRG_PAD_B - 32} width={QUADRANT_PILL_WIDTH.lagging} height={22} rx={2} />
+            <text className="mk-rrg-quad-text" data-quadrant="lagging" x={RRG_PAD_L + 10 + QUADRANT_PILL_WIDTH.lagging / 2} y={RRG_SVG_H - RRG_PAD_B - 17} textAnchor="middle">{rrgQuadrantLabel("lagging")}</text>
           </g>
           <g className="mk-rrg-quad-pill" data-quadrant="weakening">
-            <rect x={RRG_SVG_W - RRG_PAD_R - 118} y={RRG_SVG_H - RRG_PAD_B - 32} width={108} height={22} rx={2} />
-            <text className="mk-rrg-quad-text" data-quadrant="weakening" x={RRG_SVG_W - RRG_PAD_R - 64} y={RRG_SVG_H - RRG_PAD_B - 17} textAnchor="middle">약화 Weakening</text>
+            <rect x={RRG_SVG_W - RRG_PAD_R - 10 - QUADRANT_PILL_WIDTH.weakening} y={RRG_SVG_H - RRG_PAD_B - 32} width={QUADRANT_PILL_WIDTH.weakening} height={22} rx={2} />
+            <text className="mk-rrg-quad-text" data-quadrant="weakening" x={RRG_SVG_W - RRG_PAD_R - 10 - QUADRANT_PILL_WIDTH.weakening / 2} y={RRG_SVG_H - RRG_PAD_B - 17} textAnchor="middle">{rrgQuadrantLabel("weakening")}</text>
           </g>
 
           <text className="mk-rrg-axis-caption" x={(RRG_PAD_L + RRG_SVG_W - RRG_PAD_R) / 2} y={RRG_SVG_H - 10} textAnchor="middle">RS-Ratio (상대강도 · 100 기준)</text>
@@ -514,7 +515,7 @@ function RrgPlot({
               data-quadrant={activeSeries.quadrant}
               data-tone={activeSeries.quadrant === "leading" ? "up" : activeSeries.quadrant === "weakening" ? "warning" : activeSeries.quadrant === "lagging" ? "down" : "neutral"}
             >
-              {rrgQuadrantCaption(activeSeries.quadrant)}
+              {rrgQuadrantLabel(activeSeries.quadrant)}
             </span>
           </div>
           <dl className="mk-rrg-metrics">
