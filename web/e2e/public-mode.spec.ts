@@ -288,7 +288,9 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 6개를 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /삼성전자/);
-  await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(6);
+  await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(1);
+  await expect(cell(page).locator("[data-indicator-row]", { hasText: "거래량" })).toHaveCount(1);
+  await expect(cell(page).locator('[data-indicator-group="ma:sma"] [data-indicator-group-item]')).toHaveCount(5);
   for (const winId of ["cell-0", "watchlist", "screener"]) {
     await expect(windowHeaderById(page, winId).locator(".link-dot")).toHaveAccessibleName("연동 색: A");
   }

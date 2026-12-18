@@ -386,7 +386,7 @@ test("범례의 숫자 토큰을 누르면 우측 패널의 그 입력칸에 초
   await expect(detail.locator('input[data-field="period"]')).toBeFocused();
 });
 
-test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바꾸고 숨기고 지우며, 알림의 되돌리기로 살려도 범례는 선마다 한 줄이다", async ({ page, scenario }) => {
+test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바꾸고 숨기고 지우며, 알림의 되돌리기로 살려도 범례 한 줄에 기간 버튼이 모인다", async ({ page, scenario }) => {
   const ma60 = line("m60", { kind: "ma", method: "sma", period: 60 }, "ind-3");
   seed(scenario, [MA20, ma60]);
   await open(page);
@@ -396,9 +396,11 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
   const detail = detailRegion(page, "이동평균 설정");
   await expect(detail).toBeVisible();
 
+  const group = page.locator('[data-indicator-group="ma:sma"]');
   const lineRow = detail.locator('[data-ma-line="m20"]');
   await lineRow.locator('input[data-field="period"]').fill("25");
-  await expect(row(page, "m20")).toContainText("이동평균 25");
+  await expect(group.locator('[data-indicator-group-item="m20"]')).toHaveText("25");
+  await expect(group.locator('[data-indicator-group-item="m20"]')).toHaveAttribute("aria-label", "이동평균 25 설정 열기");
 
   await lineRow.getByRole("button", { name: "이동평균 25 색·굵기", exact: true }).click();
   await lineRow.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
@@ -409,19 +411,22 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
   });
 
   await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+  await expect(group.locator('[data-indicator-group-item="m20"]')).toHaveAttribute("data-indicator-state", "hidden");
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "m20")?.visible).toBe(false);
 
   await lineRow.getByRole("button", { name: "지표 지우기", exact: true }).click();
   await pollSaved(() => settings(scenario).indicators.map((item) => item.id)).toEqual(["m60"]);
+  await expect(row(page, "m60")).toBeVisible();
 
   await page.getByRole("button", { name: "되돌리기", exact: true }).click();
   await pollSaved(() => specs(scenario)).toEqual([
     { kind: "ma", method: "sma", period: 60 },
     { kind: "ma", method: "sma", period: 25 },
   ]);
-  await expect(page.locator("[data-indicator-row]")).toHaveCount(2);
-  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 60" })).toBeVisible();
-  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 25" })).toBeVisible();
+  await expect(page.locator("[data-indicator-row]")).toHaveCount(0);
+  await expect(group.locator("[data-indicator-group-item]")).toHaveCount(2);
+  await expect(group.getByRole("button", { name: "이동평균 60 설정 열기", exact: true })).toBeVisible();
+  await expect(group.getByRole("button", { name: "이동평균 25 설정 열기", exact: true })).toBeVisible();
 });
 
 test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·구름대 불투명도·기간 프리셋이 패널에서 바로 반영되고 새로고침 뒤에도 남는다", async ({ page, scenario }) => {

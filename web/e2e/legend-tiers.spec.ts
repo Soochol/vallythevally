@@ -190,7 +190,14 @@ test("여덟 칸에서는 범례가 가격 패널의 30%를 넘지 않고 날짜
 
 test("폭 280px 칸의 범례는 한 줄과 지표 알약이고 알약을 누르면 지표 값이 펼쳐진다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
-  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(4) })], { keepOthers: true });
+  seedCharts(scenario, [chartWindow("cell-0", {
+    indicators: [
+      { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
+      { id: "ema10", spec: { kind: "ma", method: "ema", period: 10 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+      { id: "bb20", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style: { colors: ["ind-3", "ind-3", "ind-3"], width: 1 } },
+      { id: "ichi", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"], width: 1 } },
+    ],
+  })], { keepOthers: true });
   saveChartShare(scenario, 0.22);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -259,11 +266,17 @@ test("화면 내 최고 글자는 범례 글자와 겹치지 않는다", async (
   const peak = source.bars.length - 38;
   const bars = source.bars.map((bar, i) => (i === peak ? { ...bar, h: Math.round(bar.h * 1.35) } : bar));
   scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930", () => ({ body: { ...source, bars } }));
-  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(7), showExtremes: true })]);
+  seedCharts(scenario, [chartWindow("cell-0", {
+    indicators: [
+      ...movingAverages(6),
+      { id: "ma240", spec: { kind: "ma", method: "ema", period: 240 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+    ],
+    showExtremes: true,
+  })]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await ready(page);
-  await expect(cell(page).locator('.chart-legend [data-indicator-row] > span.font-medium').last()).not.toBeEmpty();
+  await expect(cell(page).locator('.chart-legend [data-indicator-row="ma240"] > span.font-medium')).not.toBeEmpty();
   const measured = await stable(page);
   const { dot, label } = await extremeLabel(page);
   expect(dot.x + dot.width / 2).toBeLessThan(measured.legend.right);
@@ -280,7 +293,13 @@ test("지표 계산이 늦게 도착하거나 접혔다가 다시 펼쳐져 범�
   const peak = source.bars.length - 38;
   const bars = source.bars.map((bar, i) => (i === peak ? { ...bar, h: Math.round(bar.h * 1.35) } : bar));
   scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930", () => ({ body: { ...source, bars } }));
-  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(7), showExtremes: true })]);
+  seedCharts(scenario, [chartWindow("cell-0", {
+    indicators: [
+      ...movingAverages(6),
+      { id: "ma240", spec: { kind: "ma", method: "ema", period: 240 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+    ],
+    showExtremes: true,
+  })]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await ready(page);
@@ -435,13 +454,19 @@ test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 �
     await expect(ohlc.locator(":scope > span")).toHaveCount(4);
     await expect(ohlc).toContainText(/시.+고.+저.+종/);
     await expect(ohlc).not.toContainText("량");
-    await expect(current.locator('[data-indicator-row="ma5"] > [data-indicator-edit]')).toBeVisible();
+    await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma5"]')).toBeVisible();
   }
 });
 
 test("지표 4개는 기본 펼침으로 시작하고 버튼 1클릭으로 접고 다시 펼치며 접힌 상태에서 호버로 열리지 않는다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
-  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(4) }, "D")]);
+  seedCharts(scenario, [chartWindow("cell-0", {
+    indicators: [
+      ...movingAverages(2),
+      { id: "ma20", spec: { kind: "ma", method: "ema", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-3"], width: 1 } },
+      { id: "ma60", spec: { kind: "ma", method: "sma", period: 60 }, panel: "price", visible: true, style: { colors: ["ind-4"], width: 1 } },
+    ],
+  }, "D")]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await ready(page);
@@ -502,8 +527,8 @@ test("두 차트 칸 중 한 칸만 지표를 접어도 다른 칸은 펼쳐진 
   const secondFoldBox = second.locator("[data-indicator-fold-box]");
   const firstPill = first.getByRole("button", { name: /^지표 4/ });
   const secondPill = second.getByRole("button", { name: /^지표 4/ });
-  const firstRow = first.locator('[data-indicator-row="ma20"]');
-  const secondRow = second.locator('[data-indicator-row="ma20"]');
+  const firstRow = first.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma20"]');
+  const secondRow = second.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma20"]');
 
   await expect(firstPill).toHaveAttribute("aria-expanded", "true");
   await expect(secondPill).toHaveAttribute("aria-expanded", "true");
@@ -544,12 +569,18 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
   await expect(pill).not.toHaveAttribute("data-all-hidden", "");
   await expect(pill).toHaveAttribute("aria-expanded", "true");
 
+  const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const detail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
+  await current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma5"]').click();
+  await expect(detail).toBeVisible();
   for (const period of [5, 10, 20]) {
-    const row = current.locator(`[data-indicator-row="ma${period}"]`);
-    await row.hover();
-    await row.getByRole("button", { name: /숨기기/ }).click();
-    await expect(row.getByRole("button", { name: /보이기/ })).toBeVisible();
+    const lineRow = detail.locator(`[data-ma-line="ma${period}"]`);
+    await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+    await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
+    await expect(current.locator(`[data-indicator-group-item="ma${period}"]`)).toHaveAttribute("data-indicator-state", "hidden");
   }
+  await page.keyboard.press("Escape");
+  await expect(rightPanel).toBeHidden();
 
   await expect(pill).toBeVisible();
   await expect(pill).toHaveAttribute("data-all-hidden", "");
@@ -558,7 +589,7 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
   await pill.click();
   await expect(foldBox).toHaveAttribute("data-folded", "");
   await expect(pill).toHaveAttribute("aria-expanded", "false");
-  await expect(current.locator('[data-indicator-row="ma5"]')).toBeHidden();
+  await expect(current.locator('[data-indicator-group="ma:sma"]')).toBeHidden();
 
   await page.reload();
   await ready(page);
@@ -568,10 +599,13 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
 
   await pill.click();
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
-  const ma5Row = current.locator('[data-indicator-row="ma5"]');
-  await expect(ma5Row).toBeVisible();
-  await ma5Row.getByRole("button", { name: /보이기/ }).click();
-  await expect(ma5Row.getByRole("button", { name: /숨기기/ })).toHaveCount(1);
+  const ma5Item = current.locator('[data-indicator-group-item="ma5"]');
+  await expect(ma5Item).toBeVisible();
+  await ma5Item.click();
+  await expect(detail).toBeVisible();
+  await detail.locator('[data-ma-line="ma5"]').getByRole("button", { name: "지표 보이기", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(ma5Item).not.toHaveAttribute("data-indicator-state", "hidden");
   await expect(pill).toBeVisible();
   await expect(pill).not.toHaveAttribute("data-all-hidden", "");
 });
@@ -588,12 +622,17 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
   const pill = current.getByRole("button", { name: /^지표 4/ });
   await expect(pill).toBeVisible();
 
+  const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const detail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
+  await current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma5"]').click();
+  await expect(detail).toBeVisible();
   for (const period of [5, 10, 20, 60]) {
-    const row = current.locator(`[data-indicator-row="ma${period}"]`);
-    await row.hover();
-    await row.getByRole("button", { name: /숨기기/ }).click();
-    await expect(row.getByRole("button", { name: /보이기/ })).toBeVisible();
+    const lineRow = detail.locator(`[data-ma-line="ma${period}"]`);
+    await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+    await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
   }
+  await page.keyboard.press("Escape");
+  await expect(rightPanel).toBeHidden();
 
   await expect(pill).toBeVisible();
   await expect(pill).toHaveAttribute("data-all-hidden", "");
@@ -603,19 +642,25 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
 
   await pill.click();
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
-  const ma20Row = current.locator('[data-indicator-row="ma20"]');
-  await expect(ma20Row).toBeVisible();
-  await ma20Row.locator("[data-indicator-edit]").click();
-  await expect(page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "이동평균 설정", exact: true })).toBeVisible();
+  const ma20Item = current.locator('[data-indicator-group-item="ma20"]');
+  await expect(ma20Item).toBeVisible();
+  await ma20Item.click();
+  await expect(detail).toBeVisible();
+  await detail.locator('[data-ma-line="ma20"]').getByRole("button", { name: "지표 보이기", exact: true }).click();
   await page.keyboard.press("Escape");
-  await ma20Row.getByRole("button", { name: /보이기/ }).click();
   await expect(pill).toBeVisible();
   await expect(pill).not.toHaveAttribute("data-all-hidden", "");
 });
 
-test("좁은 폭에서 넘쳐 최소 단계가 된 3개 이동평균선을 드롭다운에서 연속 숨김해도 목록이 닫히지 않고 모두 숨긴 뒤에도 지표 3 버튼이 남는다", async ({ page, scenario }) => {
+test("좁은 폭에서 넘쳐 최소 단계가 된 3개 지표를 드롭다운에서 연속 숨김해도 목록이 닫히지 않고 모두 숨긴 뒤에도 지표 3 버튼이 남는다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
-  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(3) }, "D")], { keepOthers: true });
+  seedCharts(scenario, [chartWindow("cell-0", {
+    indicators: [
+      { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
+      { id: "ma10", spec: { kind: "ma", method: "ema", period: 10 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+      { id: "bb20", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style: { colors: ["ind-3", "ind-3", "ind-3"], width: 1 } },
+    ],
+  }, "D")], { keepOthers: true });
   saveChartShare(scenario, 0.25);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -628,8 +673,8 @@ test("좁은 폭에서 넘쳐 최소 단계가 된 3개 이동평균선을 드�
   await pill.click();
   await expect(pill).toHaveAttribute("aria-expanded", "true");
 
-  for (const period of [5, 10, 20]) {
-    const row = current.locator(`[data-indicator-row="ma${period}"]`);
+  for (const id of ["ma5", "ma10", "bb20"]) {
+    const row = current.locator(`[data-indicator-row="${id}"]`);
     await expect(row).toBeVisible();
     await row.hover();
     await row.getByRole("button", { name: /숨기기/ }).click();
@@ -691,14 +736,18 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
     M: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60], { visible: false, prefix: "m-ma" }))),
     Q: extractPeriodSettings(periodChartSettings(
       [
-        ...maIndicators([5, 20, 60, 120, 240], { prefix: "q-ma" }),
+        { id: "q-ma5", spec: { kind: "ma", method: "ema", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
+        ...maIndicators([20, 60, 120, 240], { prefix: "q-ma" }),
         { id: "q-bb", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2", "ind-3"], width: 1 } },
         { id: "q-ichi", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"], width: 1 } },
         { id: "fin-rev", spec: { kind: "revenue" }, panel: "p-rev", visible: true, style: { colors: ["ind-1"], width: 1 } },
       ],
       { panels: [...SAVED_CHART_BASE_SETTINGS.panels, { id: "p-rev", stretch: 0.3 }] },
     )),
-    Y: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60, 120], { prefix: "y-ma" }))),
+    Y: extractPeriodSettings(periodChartSettings([
+      { id: "y-ma5", spec: { kind: "ma", method: "ema", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
+      ...maIndicators([20, 60, 120], { prefix: "y-ma" }),
+    ])),
   };
   const daily = periodChartSettings(maIndicators([5, 10, 20, 60], { prefix: "d-ma" }));
   const bundle = serializeChartSettingsBundle(daily, "D", byPeriod);
@@ -721,11 +770,11 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
   await expect(foldBtn).toContainText("지표 3");
   await expect(foldBox).toHaveAttribute("data-folded", "");
   await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
-  await expect(current.locator('[data-indicator-row="w-ma20"]')).toBeHidden();
+  await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="w-ma20"]')).toBeHidden();
   await foldBtn.click();
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
   await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
-  await expect(current.locator('[data-indicator-row="w-ma20"]')).toBeVisible();
+  await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="w-ma20"]')).toBeVisible();
   await foldBtn.click();
   await expect(foldBox).toHaveAttribute("data-folded", "");
 
@@ -742,10 +791,7 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
   await foldBtn.click();
   await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
   await expect(current.locator('[data-indicator-row="q-ma5"] [data-indicator-values]')).not.toHaveText("—");
-  await expect(current.locator('[data-indicator-row="q-ma20"] [data-indicator-values]')).toHaveText("—");
-  await expect(current.locator('[data-indicator-row="q-ma60"] [data-indicator-values]')).toHaveText("—");
-  await expect(current.locator('[data-indicator-row="q-ma120"] [data-indicator-values]')).toHaveText("—");
-  await expect(current.locator('[data-indicator-row="q-ma240"] [data-indicator-values]')).toHaveText("—");
+  await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item]')).toHaveCount(4);
   await expect(current.locator('[data-indicator-row="q-bb"] [data-indicator-values]')).toHaveText("———");
   await expect(current.locator('[data-indicator-row="q-ichi"] [data-indicator-values]')).toHaveText("—————");
 
@@ -753,13 +799,22 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
   await expect(foldBtn).toBeVisible();
   await expect(foldBtn).toContainText("지표 4");
   await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
-  for (const period of [5, 20, 60, 120]) {
-    const row = current.locator(`[data-indicator-row="y-ma${period}"]`);
-    await expect(row.locator("[data-indicator-values]")).toHaveText("—");
-    await row.hover();
-    await row.getByRole("button", { name: /숨기기/ }).click();
-    await expect(row.getByRole("button", { name: /보이기/ })).toBeVisible();
+  const yMa5Row = current.locator('[data-indicator-row="y-ma5"]');
+  await expect(yMa5Row.locator("[data-indicator-values]")).toHaveText("—");
+  await yMa5Row.hover();
+  await yMa5Row.getByRole("button", { name: /숨기기/ }).click();
+  await expect(yMa5Row.getByRole("button", { name: /보이기/ })).toBeVisible();
+  const yPanel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const yDetail = yPanel.getByRole("region", { name: "이동평균 설정", exact: true });
+  await current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="y-ma20"]').click();
+  await expect(yDetail).toBeVisible();
+  for (const period of [20, 60, 120]) {
+    const lineRow = yDetail.locator(`[data-ma-line="y-ma${period}"]`);
+    await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+    await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
   }
+  await page.keyboard.press("Escape");
+  await expect(yPanel).toBeHidden();
   await expect(foldBtn).toBeVisible();
   await expect(foldBtn).toHaveAttribute("data-all-hidden", "");
   await foldBtn.click();
@@ -881,19 +936,19 @@ test("가격 오버레이 지표가 1~3개인 주·일·월봉에서도 접기 �
   await expect(foldBtn).toContainText("지표 2");
   await expect(foldBox).toHaveAttribute("data-folded", "");
   await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
-  await expect(current.locator('[data-indicator-row="d-ma20"]')).toBeHidden();
+  await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="d-ma20"]')).toBeHidden();
 
   await foldBtn.click();
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
   await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
-  await expect(current.locator('[data-indicator-row="d-ma20"]')).toBeVisible();
+  await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="d-ma20"]')).toBeVisible();
 
   await pickToolbarPeriod(page, "월");
   await expect(foldBtn).toBeVisible();
   await expect(foldBtn).toContainText("지표 3");
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
   await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
-  await expect(current.locator('[data-indicator-row="m-ma60"]')).toBeVisible();
+  await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="m-ma60"]')).toBeVisible();
 
   await foldBtn.click();
   await expect(foldBox).toHaveAttribute("data-folded", "");

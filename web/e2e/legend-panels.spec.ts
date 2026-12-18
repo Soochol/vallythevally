@@ -266,7 +266,7 @@ test.describe("범례 패널 회귀", () => {
   const openPanels = async (page: Page, scenario: Scenario, height = 900, stretches = Array.from({ length: 6 }, () => 0.25)) => {
     const saved = await layoutOf(scenario);
     const chartSettings = { v: 2, style: "candle", scale: "normal", compare: [], indicators: [
-      ...[5, 20].map((period, i) => ({ id: `ma${i}`, spec: { kind: "ma", method: "sma", period }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } })),
+      ...[5, 20].map((period, i) => ({ id: `ma${i}`, spec: { kind: "ma", method: i === 0 ? "sma" : "ema", period }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } })),
       ...stretches.map((_, i) => ({ id: `rsi${i}`, spec: { kind: "rsi", period: 14, signal: null }, panel: `p${i}`, visible: true, style: { colors: ["ind-2"], width: 1 } })),
     ], panels: stretches.map((stretch, i) => ({ id: `p${i}`, stretch })) };
     scenario.documents.saveLayout({ ...saved, revision: saved.revision + 1, windows: withFirstChart(saved, { symbol: "005930", venue: "combined", period: "D", chartSettings }) });
