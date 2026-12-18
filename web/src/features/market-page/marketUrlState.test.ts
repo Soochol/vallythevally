@@ -27,6 +27,9 @@ describe("marketUrlState", () => {
     expect(unitOf("week", "60")).toBe("week");
     expect(unitOf("week", "20")).toBe("day");
     expect(unitOf(null, "60")).toBe("day");
+    expect(periodOf("5y")).toBe("5y");
+    expect(unitOf("day", "5y")).toBe("week");
+    expect(unitOf("month", "1y")).toBe("month");
 
     expect(rrgModeOf("sectors")).toBe("sectors");
     expect(rrgModeOf("themes")).toBe("themes");
@@ -93,6 +96,10 @@ describe("marketUrlState", () => {
     const shorter = applyMarketUrlPatch(weekly, { period: "20" });
     expect(shorter.get("period")).toBe("20");
     expect(shorter.has("unit")).toBe(false);
+    const yearly = applyMarketUrlPatch(shorter, { period: "5y" });
+    expect(yearly.get("period")).toBe("5y");
+    expect(yearly.has("unit")).toBe(false);
+    expect(applyMarketUrlPatch(yearly, { unit: "month" }).get("unit")).toBe("month");
   });
 
   it("보기는 요약이면 주소에서 빠지고, 다른 보기는 남는다", () => {

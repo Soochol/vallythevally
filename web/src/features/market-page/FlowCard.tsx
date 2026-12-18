@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketFlow, useMarketIndexBars, useMarketIntraday } from "../../session/marketOverview";
+import { INDEX_BAR_LIMIT, useMarketFlow, useMarketIndexBars, useMarketIntraday } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { Chip } from "../ui/Chip";
 import { Segmented } from "../ui/Segmented";
@@ -12,13 +12,13 @@ import { MarketColumns, MarketHead } from "./MarketColumns";
 import { intradayChart, lastValue, LINE_LABEL, periodChart, presentKeys, type FlowChart, type LineKey } from "./cumulativeLines";
 import { MARKET_LABEL } from "./derivedFormat";
 import { barsOf } from "./indexBars";
-import { canUseUnit, FLOW_PERIOD_LABEL, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, type FlowPeriod, type FlowUnit } from "./flowPeriod";
+import { canUseUnit, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, indexDaysOf, PERIOD_LABEL, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { signedEok } from "./marketFormat";
 import { marketsOf } from "./marketUrlState";
 
 const HIDDEN_AT_FIRST: readonly LineKey[] = ["program"];
 const FLOW_SKELETON = { shape: "chart", minHeight: "var(--mk-flow-chart)" } as const;
-const PERIOD_OPTIONS = FLOW_PERIODS.map((period) => ({ value: period, label: FLOW_PERIOD_LABEL[period] }));
+const PERIOD_OPTIONS = FLOW_PERIODS.map((period) => ({ value: period, label: PERIOD_LABEL[period] }));
 
 interface LineToggle {
   hidden: ReadonlySet<LineKey>;
@@ -77,7 +77,7 @@ function TodayFlow({ market, enabled, ...toggle }: { market: Market; enabled: bo
 
 function PeriodFlow({ market, period, unit, enabled, ...toggle }: { market: Market; period: MarketOverviewPeriod; unit: FlowUnit; enabled: boolean } & LineToggle) {
   const query = useMarketFlow(market, period, { enabled });
-  const bars = useMarketIndexBars(market, "D", { enabled });
+  const bars = useMarketIndexBars(market, "D", { enabled }, indexDaysOf(period, INDEX_BAR_LIMIT.D));
   return (
     <>
       <MarketHead market={market} />
@@ -87,7 +87,7 @@ function PeriodFlow({ market, period, unit, enabled, ...toggle }: { market: Mark
             {(investors) => (
               <FlowChartView
                 chart={periodChart(investors, card.program.status === "ok" ? card.program.value : null, barsOf(bars.data), unit)}
-                label={`${MARKET_LABEL[market]} 최근 ${card.period}일`}
+                label={`${MARKET_LABEL[market]} 최근 ${PERIOD_LABEL[card.period]}`}
                 emptyNote="이 기간의 수급 자료가 없습니다"
                 levelsFailed={bars.isError && bars.data === undefined}
                 {...toggle}

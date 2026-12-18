@@ -54,7 +54,7 @@
  "jobs": {"probe": {"keys": ["rest-01", "rest-02"], "period_secs": 30, "options": {"calls_per_tr": 4}}}}
 ```
 
-- `jobs`의 이름은 닫힌 열거형이다(`crates/collector/src/shared/mod.rs`의 `JobName`). 지금은 시험용 `probe`와 `snapshot`, `kiwoom_themes`, `overview`, `intraday_samples`, `rankings`다. 뒤 작업이 자기 일을 한 줄씩 더한다.
+- `jobs`의 이름은 닫힌 열거형이다(`crates/collector/src/shared/mod.rs`의 `JobName`). 지금은 시험용 `probe`와 `snapshot`, `kiwoom_themes`, `overview`, `intraday_samples`, `market_flow_days`, `rankings`다. 뒤 작업이 자기 일을 한 줄씩 더한다.
 - 일마다 `keys`(순서가 우선순위), `period_secs`(1 이상, 없으면 일의 기본값. `rankings`는 10), `options`(일이 정하는 선택값, 없으면 일의 기본값)를 둔다. `keys`의 키는 모두 활성 `rest` 키여야 하고 그 일이 받는 증권사여야 한다. 같은 키를 두 번 적을 수 없다.
 - 같은 일에 키가 여럿이면 일이 나눌 단위를 키 수로 나눠 그 키들이 동시에 부른다. 키 `i`가 단위 `u`를 `u % 키 수 == i`일 때 맡는다. 키 하나가 멈추면(재시작 한도, 8050 등) 남은 키들이 몫을 다시 나눠 갖는다. 마지막 키까지 멈추면 그 일은 서고 상태 API에 경보가 난다.
 - `keys.<이름>.total_per_second`(선택)를 적으면 그 키의 `KiwoomRest` 합계 창을 그 값으로 켜서 모든 TR의 1초 전송 합계가 그 값을 넘지 않게 한다. 적지 않으면 TR별 창(5)만 지킨다.
@@ -260,6 +260,8 @@ TR 줄:
 - 한투 키의 자식은 데몬이 넘긴 한투 전송과 토큰으로 `KisRest`를 만든다. 한투 연결이 없는 자식에서는 그 키가 이 일의 자기 칸을 `이 한투 키의 공용 자료 자식에는 한투 세션이 없습니다` 오류로 쓴다.
 
 일 `intraday_samples`(08:45~16:11, 매 분)는 ADR 0034 줄 형식 그대로 `market-samples/<관측일>.jsonl`에 장중 표본을 덧붙인다. 형식은 `shared_data::Sample`이다. 정규장(09:00~15:30)에는 시장마다 투자자·프로그램을 한 줄씩 쓰고(한 분 4줄), 한투 키가 배정된 경우 08:45~16:10에 코스피200 지수선물 수급 표본(`kind: "futures"`)을 한 줄씩 같은 파일에 함께 쓴다. 16:10(선물 투자자 집계 마감) 이후 다음 관측일 07:45 롤오버 전 틱에서는 그날 원장 줄이 아직 기록되지 않았을 때 15:45(선물 거래 종료) 이후의 마지막 선물 표본으로 `market-futures-days/days.jsonl`에 확정 일별 원장 한 줄을 멱등하게 기록한다(지수별 최근 120거래일 보관, [ADR 0073](adr/0073-index-futures-day-ledger.md)). 일의 이름은 `overview`, `intraday_samples`이고 키움·한투 키를 받는다.
+
+일 `market_flow_days`(16:20~20:00, 키움 키만)는 시장 수급 원장 `market-flow-days/days.jsonl`을 채운다([ADR 0104](adr/0104-market-flow-days-are-kept-five-years-by-the-collector.md)). 형식과 읽기·합치기는 `crates/shared-data/src/flow_days.rs`, 일은 `crates/collector/src/shared/overview/flow_days.rs`에 있다. 관측일의 첫 실행에서 시장마다 `ka20006`(거래대금)과 `ka90010`(프로그램)을 전 거래일부터 기준일을 하루씩 앞당기며 과거로 걷고, 원장에 이미 있는 날에 닿았고 원장이 이미 1,300거래일을 채웠으면 멈춘다(한 번에 16쪽까지). 그 뒤 실행마다 원장에서 투자자 순매수가 빠진 날을 최근 날부터 20건씩 `ka10051`로 채운다. 키움이 종합 행을 주지 않은 날은 그 관측일 동안 다시 묻지 않는다. 호출이 실패하면 남은 날을 다음 실행으로 미루고 실패한 날은 줄 맨 뒤로 보낸다. 오늘은 쓰지 않으며, 시장마다 최근 1,300거래일만 남긴다. 키가 여럿이면 첫 키만 일하고, 그 키가 멈추면 남은 키 가운데 첫 키가 이어 한다. 선택값은 없다.
 
 ## 순위 (`rankings`)
 

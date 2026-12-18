@@ -10,7 +10,7 @@
 |---|---|---|
 | `market` | `kospi`, `kosdaq` | 단일 시장 경로(`index`, `sectors`, `flow`, `flow/intraday`, `turnover`, `streaks`)에서 필수 |
 | `scope` | `all`, `kospi`, `kosdaq` | 범위 경로(`derived`, `vi`, `pro`)에서 사용. 없으면 `all` |
-| `period` | `5`, `20`, `60` | 거래일 수. 없으면 `20`. `flow`와 `turnover`만 쓰고, 다른 경로는 받아도 무시한다 |
+| `period` | `5`, `20`, `60`, `120`, `1y`, `3y`, `5y` | 기간. 숫자는 거래일 수이고 `1y`·`3y`·`5y`는 250·750·1,250거래일이다. 없으면 `20`. `flow`와 `turnover`만 쓰고, 다른 경로는 받아도 무시한다 |
 
 그 밖의 값은 `400 bad_request`이고 키움을 부르지 않는다.
 
@@ -74,6 +74,7 @@
 
 - `investors`: 기간의 거래일마다 개인·외국인·기관 순매수(억원)를 오래된 날부터 준다. 거래일은 `ka20006`이 정하고, 날마다 `ka10051`을 `base_dt`로 불러 종합 행을 읽는다. 거래일 중 하나라도 실패하면 구역 전체가 실패한다. 오늘보다 앞선 날은 그 관측일 동안 서버 메모리에 두므로 다시 부르지 않는다. 처음 부르는 60일은 키움 호출 60건(차례로, 초당 4건 한도)이다.
 - `program`: `ka90010`의 가장 최근 `period`개 거래일의 프로그램 순매수(억원). `arbitrageEok`(차익), `nonArbitrageEok`(비차익), `totalEok`(전체).
+- 60거래일보다 긴 기간(`120`, `1y`, `3y`, `5y`)은 60일 카드를 만든 뒤 그 첫날보다 앞선 날을 수집기의 시장 수급 원장(`market-flow-days/days.jsonl`, [ADR 0104](adr/0104-market-flow-days-are-kept-five-years-by-the-collector.md))에서 붙인다. 원장에 투자자나 프로그램 값이 없는 날은 그 구역에서 빠지고, 60일 카드의 구역이 실패면 그 구역은 실패 그대로다. `futures`는 붙인 거래일로 다시 맞춘다. 원장이 없으면 60일만 온다.
 - `futures`: 코스피200 지수선물 기간 순매수(`MarketOverviewPart<MarketOverviewFuturesFlow>`, 구버전 판 호환을 위한 선택 필드). 자체 일별 원장(`market-futures-days/days.jsonl`, [ADR 0073](adr/0073-index-futures-day-ledger.md))에서 기간 거래일과 일치하는 확정 일만 돌려준다(`index: "kospi200"`, `days`: `{date, individualEok, foreignEok, institutionEok, individualContracts?, foreignContracts?, institutionContracts?}`, `coverageDays`). 오늘 장중 잠정치는 포함하지 않는다. 원장은 공용 자료 모드면 공용 자료 폴더에서 읽는다. 아니면 `<VALLY_HOGA_DATA_DIR>/shared`의 수집기 원장을 먼저 읽고(서버의 한투 보조 공급원이 필요 없다), 그 원장이 없을 때만 한투 보조 공급원이 있는 서버가 자기 상태 폴더의 원장을 읽는다. 읽을 원장이 없으면 `failed(unsupported_by_source)`다. 원장 파일은 있으나 아직 비어 있으면 `ok({index: "kospi200", days: [], coverageDays: 0})`다.
 
 외국인은 키움이 `내국인대우외국인`을 따로 주므로 그 값은 합치지 않는다. `foreignEok`은 키움의 외국인 열이다.
@@ -90,7 +91,7 @@
 
 ### `turnover`
 
-`days`: 기간의 거래일별 거래대금(`tradeValueEok`, 억원)을 오래된 날부터. `ka20006`의 `trde_prica`(백만원)에서 바꾼다.
+`days`: 기간의 거래일별 거래대금(`tradeValueEok`, 억원)을 오래된 날부터. `ka20006`의 `trde_prica`(백만원)에서 바꾼다. 60거래일보다 긴 기간은 `flow`와 같이 원장의 `trade_value_eok`를 앞에 붙인다.
 
 ### `streaks`
 

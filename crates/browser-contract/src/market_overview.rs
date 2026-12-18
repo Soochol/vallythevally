@@ -15,6 +15,18 @@ pub enum MarketOverviewPeriod {
     #[serde(rename = "60")]
     #[ts(rename = "60")]
     Days60,
+    #[serde(rename = "120")]
+    #[ts(rename = "120")]
+    Days120,
+    #[serde(rename = "1y")]
+    #[ts(rename = "1y")]
+    Year1,
+    #[serde(rename = "3y")]
+    #[ts(rename = "3y")]
+    Year3,
+    #[serde(rename = "5y")]
+    #[ts(rename = "5y")]
+    Year5,
 }
 
 impl MarketOverviewPeriod {
@@ -23,7 +35,17 @@ impl MarketOverviewPeriod {
             MarketOverviewPeriod::Days5 => 5,
             MarketOverviewPeriod::Days20 => 20,
             MarketOverviewPeriod::Days60 => 60,
+            MarketOverviewPeriod::Days120 => 120,
+            MarketOverviewPeriod::Year1 => 250,
+            MarketOverviewPeriod::Year3 => 750,
+            MarketOverviewPeriod::Year5 => 1_250,
         }
+    }
+
+    pub const LONGEST_LIVE: MarketOverviewPeriod = MarketOverviewPeriod::Days60;
+
+    pub const fn reads_ledger(self) -> bool {
+        self.days() > Self::LONGEST_LIVE.days()
     }
 }
 
