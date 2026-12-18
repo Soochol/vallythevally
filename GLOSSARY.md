@@ -305,7 +305,7 @@ _Avoid_: 관리자 등급, 어드민 권한
 _Avoid_: 백도어, 운영자 뒷문, 관리자 포털
 
 **공용 자료**:
-운영자 쪽이 운영자 키(수집 키 포함)로 만들어 로그인한 모든 **사용자**에게 주는 자료. 종목 목록, 일봉 저장소, 스크리너, 재무, ETF, 순위, 시장 개요, 히트맵이 든다. **감독 데몬**이 정해진 주기에 `rest` 역할 키로 만들어 공용 자료 폴더에 파일로 쓰고 서버는 그것을 읽어 주기만 한다. 파일 형식·쓰기·읽기·판은 `shared-data`(`crates/shared-data`) 크레이트에 있다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md), 형식은 [`docs/collector-shared-data.md`](docs/collector-shared-data.md)).
+운영자 쪽이 운영자 키(수집 키 포함)로 만들어 로그인한 모든 **사용자**에게 주는 자료. 종목 목록, 일봉 저장소, 스크리너, 재무, ETF, 순위, 시장 개요, 히트맵이 든다. **감독 데몬**이 정해진 주기에 `rest` 역할 키로 만들어 공용 자료 폴더에 파일로 쓰고 서버는 그것을 읽어 주기만 한다. 파일 형식·쓰기·읽기·판은 `shared-data`(`crates/shared-data`) 크레이트에 있다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md), 형식은 `crates/shared-data/src/`).
 _Avoid_: 공유 데이터, 공통 시세
 
 **키 배정표**:

@@ -2,40 +2,25 @@
 
 `api`와 시세 노드를 한 호스트에 올리는 절차다([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 이 문서는 실행 파일과 비밀값을 어떻게 놓는지만 정한다.
 
-## 실행 파일
+## 실행 파일과 배포 단계
 
-| 파일 | 크레이트 | 하는 일 |
-|---|---|---|
-| `/opt/tikk/bin/tikk-api` | `api` | 로그인·문서·감사·입장권·주문 장부 |
-| `/opt/tikk/bin/feed-hub` | `feed-hub` + `feed-ingest` | 시세 노드 하나. 허브와 수집을 한 프로세스에서 채널로 잇는다 |
-
-`deploy/multiuser-build`(`flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" env CARGO_BUILD_JOBS=4 cargo build --locked --release -p server -p api -p feed-hub`)로 만든다.
-
-## 서버 PC 배포 단계
+`/opt/tikk/bin/tikk-api`(`crates/api`)와 `/opt/tikk/bin/feed-hub`(`crates/feed-hub` + `feed-ingest`, 허브와 수집을 한 프로세스에서 잇는 시세 노드)다. `deploy/multiuser-build`가 만든다.
 
 서버 PC 배포(`scripts/deploy.py`, [서버 PC 실서버 운영](server-operations.md#배포))가 공개용 묶음을 바꾼다. 다음 둘이 그 단계에 든다.
 
-| 단계 | 스크립트 | 하는 일 |
-|---|---|---|
-| `multiuser-build` | `deploy/multiuser-build` | 배포 checkout에서 `tikk-api`(복구 도구 포함)·`feed-hub` release 빌드(컴파일 잠금 공유). `api`가 `server`를 기본 기능 없이 쓰므로 `-p server`를 같은 빌드에 넣어 내장 DuckDB 기능을 합친다 |
-| `multiuser-install` | `deploy/multiuser-install` | `web/dist`를 복사해 `index.html`에 `tikk-vault`·`tikk-rt-feed`·`tikk-direct` meta를 넣고(`TIKK_DIRECT`는 `on`만 받는다) 공개 웹 폴더(`TIKK_WEB_DIR`, 기본 `~/vally-data/tikk-web`)에 맞춘 뒤 `tikk-api`·`tikk-feed` 사용자 서비스를 다시 띄우고 Caddy 입구(`TIKK_EDGE_URL`, `Host: TIKK_PUBLIC_HOST`)가 응답하는지 본다. 응답하면 남아 있는 `tikk-gw` 사용자 유닛을 중지·비활성화하고 `api` 도구와 설치돼 있는 백업·복제·감시 유닛도 맞춘다([서버 PC에 설치](#서버-pc에-설치)) |
+- `multiuser-build`(`deploy/multiuser-build`): 배포 checkout에서 `tikk-api`(복구 도구 포함)·`feed-hub` release 빌드. `api`가 `server`를 기본 기능 없이 쓰므로 `-p server`를 같은 빌드에 넣는다.
+- `multiuser-install`(`deploy/multiuser-install`): `web/dist`를 공개 웹 폴더(`TIKK_WEB_DIR`, 기본 `~/vally-data/tikk-web`)에 맞추고 `tikk-api`·`tikk-feed` 사용자 서비스를 다시 띄우고 Caddy 입구(`TIKK_EDGE_URL`, `Host: TIKK_PUBLIC_HOST`)가 응답하는지 본다. 응답하면 남아 있는 `tikk-gw` 사용자 유닛을 중지·비활성화하고 `api` 도구와 설치돼 있는 백업·복제·감시 유닛도 맞춘다([서버 PC에 설치](#서버-pc에-설치)).
 
-`multiuser-install`은 `vault-csp.caddy`가 바뀌었을 때 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`, 서버 PC의 Caddy는 `tikk-caddy` 컨테이너로 돈다)로 Caddy를 다시 읽히고, 재적재·재시작이 실패하거나 관리 소켓이 살아나지 않으면 웹 폴더와 이전 `vault-csp.caddy`를 모두 되돌리고 실패한다(이전 파일이 없던 첫 롤아웃은 `import vault-csp-direct` 파일을 남긴다). 관리 소켓이 아직 없는 첫 전환은 `docker restart tikk-caddy`를 한 번 한다. `multiuser-install`은 `web-build` 뒤에 둔다. 공개 웹 폴더는 Caddy 컨테이너가 bind mount로 거는 폴더라 폴더를 바꿔치지 않고 내용만 `rsync`로 맞춘다.
+`multiuser-install`은 `vault-csp.caddy`가 바뀌었을 때 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`)로 Caddy를 다시 읽힌다. 재적재·재시작이 실패하거나 관리 소켓이 살아나지 않으면 웹 폴더와 이전 `vault-csp.caddy`를 되돌리고 실패한다. 관리 소켓이 아직 없는 첫 전환은 `docker restart tikk-caddy`를 한 번 한다. `multiuser-install`은 `web-build` 뒤에 둔다. 공개 웹 폴더는 Caddy 컨테이너가 bind mount로 거는 폴더라 폴더를 바꿔치지 않고 내용만 `rsync`로 맞춘다.
 
 ## 비밀값 놓기
 
 - env 파일은 `/etc/tikk/api.env`, `/etc/tikk/feed/<허브 번호>.env`다. 소유자 root, 권한 600. 예시는 `deploy/multiuser/api.env.example`과 `deploy/multiuser/feed.env.example`이다.
-- 두 실행 파일은 env 파일 읽기·권한 검사·출처 검사·종료 신호(SIGTERM·SIGINT에 연결을 마저 끝내고 멈춤)를 `crates/service-env` 하나로 쓴다.
 - 유닛은 `LoadCredential`로 파일을 넘긴다. 프로세스는 `$CREDENTIALS_DIRECTORY`의 0400 사본만 읽고, 권한이 다른 사용자에게 열린 파일은 거절한다.
 
 ## 프로세스 제약
 
-`deploy/multiuser/tikk-api.service`와 `deploy/multiuser/tikk-feed@.service`가 건다.
-
-- `DynamicUser=yes`: `tikk-api.service`에 건다. 시세 노드(`tikk-feed@.service`)만 예외로 수집기와 같은 사용자(`User=server`)로 돈다(수집 탭 소켓이 0600·폴더 0700이라서다).
-- `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`: 쓸 수 있는 경로가 없다. 예외는 `api`의 상태 폴더(`StateDirectory=tikk-api`) 하나다. `api`와 시세 노드(`tikk-feed@.service`)만 공용 자료 폴더(`/srv/tikk/shared`)를 읽기 전용으로 본다.
-- `LimitCORE=0`, `ProtectProc=invisible`, `NoNewPrivileges`, `CapabilityBoundingSet=`(빈 값).
-- seccomp: `SystemCallFilter=@system-service`에서 `@privileged @resources @mount @debug @cpu-emulation @obsolete`를 뺀다.
+`deploy/multiuser/tikk-api.service`와 `deploy/multiuser/tikk-feed@.service`가 건다(`DynamicUser`, `ProtectSystem=strict`, seccomp 등). 시세 노드만 예외로 수집기와 같은 사용자(`User=server`)로 돈다(수집 탭 소켓이 0600·폴더 0700이라서다). `api`가 쓸 수 있는 경로는 `StateDirectory=tikk-api` 하나다.
 
 ## api 운영 설정
 
@@ -89,8 +74,6 @@ sudo ls -ln /var/lib/tikk-api/
 
 설정은 [`deploy/multiuser/litestream.yml`](../deploy/multiuser/litestream.yml)이다. 10초마다 바뀐 쪽을 복제 폴더에 쓰고, 하루 한 번 전체 스냅샷을 뜨며, 48시간을 남긴다. 오래된 구간일수록 되돌릴 수 있는 지점의 간격이 성겨진다. DB 폴더에 Litestream의 상태 폴더 `.api.db-litestream`이 생긴다. 복제본은 **암호화하지 않은** 사용자 자료이므로 폴더를 700으로 두고 서버 PC 밖으로 그대로 옮기지 않는다.
 
-암호화한 연속 복제를 R2에 보내지 않는 이유: age를 지원하는 Litestream 0.3.x는 서버에 공개키만 두면 다시 시작한 뒤 `cannot determine replica position`만 남기고 복제를 멈추고(0.3.14로 재현), 0.5.x는 age를 지원하지 않는다.
-
 실행 파일은 한 번 놓는다.
 
 ```sh
@@ -102,13 +85,10 @@ tar -xzf litestream-0.5.19-linux-x86_64.tar.gz litestream && install -m 755 lite
 
 ### 스냅샷
 
-`deploy/backup`은 SQLite 온라인 백업 API로 사본을 뜨고 `integrity_check`가 `ok`일 때만 gzip으로 줄여 남긴다. `api`가 쓰는 중에도 돈다.
+`deploy/backup`이 `integrity_check`가 `ok`일 때만 gzip으로 줄여 남긴다. `api`가 쓰는 중에도 돈다.
 
-| 부르는 곳 | 하는 일 |
-|---|---|
-| `deploy/backup`(배포 단계) | `vally.db` 백업에 이어 `api.db`가 있으면 로컬 스냅샷을 뜬다. 기본 위치에 파일이 없으면 건너뛴다. `TIKK_API_DB_PATH`를 줬는데 파일이 없으면 실패한다 |
-| `deploy/backup api`(`tikk-backup.timer`, 한 시간마다) | `api.db`만 스냅샷을 뜨고, 원격 보관 설정이 있으면 암호화해 올린다. 파일이 없으면 실패한다 |
-
+- `deploy/backup`(배포 단계): `vally.db` 백업에 이어 `api.db`가 있으면 로컬 스냅샷을 뜬다. 기본 위치에 파일이 없으면 건너뛰고, `TIKK_API_DB_PATH`를 줬는데 파일이 없으면 실패한다.
+- `deploy/backup api`(`tikk-backup.timer`, 한 시간마다): `api.db`만 스냅샷을 뜨고, 원격 보관 설정이 있으면 암호화해 올린다.
 - 로컬에는 `<VALLY_DATA_DIR>/backups/tikk-api/daily/api-<날짜>.db.gz`를 **날짜마다 하나, 최근 7개** 둔다. 같은 날의 다음 실행이 덮어쓴다. 폴더 700, 파일 600. 시간 단위의 과거 시점은 ①과 ②가 맡는다.
 - 실행마다 압축 전 사본 하나만큼의 빈 공간을 잠깐 더 쓴다.
 
@@ -200,25 +180,13 @@ tar -xzf litestream-0.5.19-linux-x86_64.tar.gz litestream && install -m 755 lite
 
 ## 감시와 알림
 
-`tikk-watch.timer`가 1분마다 [`deploy/systemd/tikk-watch`](../deploy/systemd/tikk-watch)를 돌리고 수집기와 같은 텔레그램 알림 스크립트로 보낸다. 같은 알림은 한 시간에 한 번이다(원격 보관 꺼짐·AI 예산·설정 파일 문제는 하루에 한 번). 보내지 못하면 다음 실행에서 다시 보낸다.
+`tikk-watch.timer`가 1분마다 [`deploy/systemd/tikk-watch`](../deploy/systemd/tikk-watch)를 돌리고 수집기와 같은 텔레그램 알림 스크립트로 보낸다. 같은 알림은 한 시간에 한 번이다(원격 보관 꺼짐·AI 예산·설정 파일 문제는 하루에 한 번). 보내지 못하면 다음 실행에서 다시 보낸다. 대상과 기준은 스크립트에 있다(유닛, `api` health, 저장소 점유·크기, 디스크 여유, 스냅샷·원격 보관·복제 지연, 가입·동시 접속·AI 예산).
 
-| 대상 | 알리는 조건 |
-|---|---|
-| 유닛 | `tikk-api`·`tikk-feed`·`cloudflared-tikk`·`tikk-litestream`·`tikk-backup.timer`가 `active`가 아님 |
-| `api` health | 응답 없음 |
-| 저장소 | 쓰기 점유율 50% 초과 또는 쓰기 대기 p99 10ms 초과가 5번 연속(p99는 직전 확인 뒤 작업이 100건 이상일 때), 묶음 확정 실패 |
-| 크기 | DB 5,120MB 초과, WAL 파일 512MB 초과 |
-| 디스크 여유 | 15% 아래 경고. **10% 아래면 가입을 `paused`로 바꾼다.** 다시 여는 것은 사람이 한다 |
-| 스냅샷 | 로컬 스냅샷이 2시간 넘게 새로 뜨지 않음, 하루 한 번 최신 스냅샷을 풀어 `tikk-api-restore check`(실패하면 그날 안에 한 시간마다) |
-| 원격 보관 | 설정 없음(꺼짐), 또는 업로드가 2시간 넘게 성공하지 않음 |
-| 복제 지연 | 복제본이 마지막 쓰기보다 5분 넘게 뒤처짐, 복제본 없음 |
-| 가입 | 계정 수가 상한의 80% |
-| 동시 접속 | 시세 노드 포트(8792)의 연결 수가 300의 80%. |
-| AI 예산 | 오늘(KST) 사용액이 `api`의 경고 비율(`TIKK_API_AI_BUDGET_WARN_PERCENT`)에 닿음 |
+**디스크 여유가 10% 아래면 가입을 `paused`로 바꾼다.** 다시 여는 것은 사람이 한다.
 
 `tikk-watch status`는 알림·가입 변경·상태 저장 없이 지금 값을 보여 준다. 기준을 바꾸려면 `tikk-ops.env`에 `TIKK_WATCH_UNITS`, `TIKK_WATCH_SQLITE_UNITS`, `TIKK_WATCH_MAX_CONNECTIONS`, `TIKK_WATCH_FEED_PORT`, `TIKK_WATCH_DB_MB`, `TIKK_WATCH_WAL_MB`, `TIKK_WATCH_DISK_WARN_PERCENT`, `TIKK_WATCH_DISK_PAUSE_PERCENT`를 적는다.
 
-`tikk-*` 유닛이 실패하면 `OnFailure=`가 `tikk-watch-alert@`로 바로 알린다. 개발 PC의 systemd 259에서는 `Restart=`가 있는 유닛의 첫 실패에도 불렸다. 버전이 달라 재시작 한도에 닿아야 불리더라도 1분 감시가 끊김을 잡는다. 유닛 하나의 알림은 두 경로를 합쳐 한 시간에 한 번이다.
+`tikk-*` 유닛이 실패하면 `OnFailure=`가 `tikk-watch-alert@`로 바로 알린다. 유닛 하나의 알림은 두 경로를 합쳐 한 시간에 한 번이다.
 
 **외부 감시.** 서버 PC나 집 회선이 통째로 끊기면 안에서 보내는 알림은 오지 않는다. 집 밖에서 `https://tikk.trading/api/server-mode`가 200인지 1분마다 보는 감시를 하나 둔다. 무료 가동 감시 서비스(넘기는 것은 이 URL 하나)를 쓰거나 집 밖의 장비에 타이머를 둔다. 등록은 사용자가 한다.
 
@@ -234,11 +202,7 @@ auth | curl --config - -s http://127.0.0.1:8790/internal/v1/signup
 auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"paused"}' http://127.0.0.1:8790/internal/v1/signup
 ```
 
-| 경로 | 본문과 응답 |
-|---|---|
-| `GET /internal/v1/signup` | `{"signup":"open"\|"paused","maxAccounts":n,"accounts":n,"legalReady":bool}` |
-| `POST /internal/v1/signup` | `{"signup"?: "open"\|"paused", "maxAccounts"?: n\|null}`. 뺀 값은 그대로, `maxAccounts: null`은 env의 `TIKK_API_MAX_ACCOUNTS`로 돌아간다. 재시작 없이 바로 걸린다. `TIKK_API_LEGAL_READY=1`이 아니면 100 이상은 거절한다 |
-| `POST /internal/v1/ai/limits` | `{"account":"<계정 ID base64url>","tier":"free"\|"plus"\|"blocked","dayCalls"?,"monthCalls"?,"dayTokens"?,"monthTokens"?}` → 204 |
+경로는 `GET·POST /internal/v1/signup`(가입 `open`·`paused`, `maxAccounts`. `maxAccounts: null`은 env의 `TIKK_API_MAX_ACCOUNTS`로 돌아가며 `TIKK_API_LEGAL_READY=1`이 아니면 100 이상은 거절한다)와 `POST /internal/v1/ai/limits`(`crates/api`)다.
 
 ## 배포 되돌리기
 
@@ -248,28 +212,19 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 
 `tikk-feed@<허브 번호>.service`가 `/etc/tikk/feed/<허브 번호>.env`(600)를 읽는다. 예시는 `deploy/multiuser/feed.env.example`이다.
 
-- `TIKK_FEED_TAP_DIR`는 수집기 `--hub-tap` 폴더의 절대 경로다(필수). 노드는 키마다 `hub-tap-v1/<키 이름>.sock`에 붙는다. 노드는 증권사에 접속하지 않으므로 증권사 키를 두지 않는다.
-- `TIKK_FEED_KEYS`와 `TIKK_FEED_SOURCE`는 받지 않는다. env에 남아 있으면 노드가 값을 찍지 않고 시작을 거부한다.
-- `TIKK_FEED_MAX_CONNECTIONS`는 노드 프로세스 하나가 동시에 유지하는 전체 WebSocket 연결 상한이다(기본 300, 1 이상 정수). 계정 상한 거절은 전역 자리를 쓰지 않고, 전체 상한에 닿은 새 연결은 WebSocket 업그레이드 전에 HTTP `503`으로 거절하며 연결이 끝나면 자리를 바로 돌려준다.
-- `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`는 노드 프로세스 하나에서 계정당 허용하는 최대 WebSocket 연결 수다(기본 5, 1 이상 정수). 상한을 넘은 새 연결은 업그레이드 뒤 `4029 connection_limit`로 닫고 기존 연결은 유지한다. 노드가 여럿이면 노드마다 따로 센다.
-- `TIKK_FEED_SHARED_DIR`는 수집기가 기록하는 공용 자료 폴더의 절대 경로다(선택, 예 `/srv/tikk/shared`). 설정하면 시세 노드가 `whales/<관측일>/*.jsonl`·`flow_links/<관측일>/*.jsonl`·종목 목록(`symbols`)을 읽기 전용으로 꼬리 읽어 `WHALE:ALL` 스트림을 내고, 비워 두면 `WHALE:ALL` 구독을 `unsupported_stream`으로 거절한다.
-- `TIKK_FEED_ACCOUNT_SYMBOLS`는 계정당 허용하는 서로 다른 주식 수다(기본값 200, 1 이상 정수). 같은 계정의 모든 연결·채널을 합쳐 센다. 규칙은 `crates/feed-hub/src/quota.rs`에 있다.
-- `TIKK_FEED_COLLECTOR_PLAN_DIR`는 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로다(필수). 그날 배정 파일에 없는 주식 구독을 `not_collected`로 거절한다. 파일 읽기와 파일이 없을 때의 동작은 `crates/feed-hub/src/collected.rs`에 있다.
-- NXT 상장 목록(`NxtListing`)은 비어 있는 채로 시작한다. NXT 예상 체결 이어 붙이기는 NXT 체결을 한 번 받은 종목부터 쓴다.
-- 노드 설정은 `crates/feed-hub/tests/node.rs`, 수집 경로는 합성 소켓 시험이 확인한다.
+- `TIKK_FEED_TAP_DIR`: 수집기 `--hub-tap` 폴더의 절대 경로(필수). 노드는 증권사에 접속하지 않으므로 증권사 키를 두지 않는다.
+- `TIKK_FEED_COLLECTOR_PLAN_DIR`: 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로(필수).
+- `TIKK_FEED_SHARED_DIR`: 수집기가 기록하는 공용 자료 폴더의 절대 경로(선택, 예 `/srv/tikk/shared`). 비워 두면 `WHALE:ALL` 구독을 거절한다.
+- `TIKK_FEED_MAX_CONNECTIONS`(기본 300)·`TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`(기본 5)·`TIKK_FEED_ACCOUNT_SYMBOLS`(기본 200): 노드 프로세스마다 센다. 규칙은 `crates/feed-hub/src/quota.rs`에 있다.
+- `TIKK_FEED_KEYS`와 `TIKK_FEED_SOURCE`는 받지 않는다. env에 남아 있으면 노드가 시작을 거부한다.
 
 ### 수집기와 함께 놓는 조건
 
 - 허브와 수집기의 실행 사용자가 같아야 한다. 수집 탭 소켓은 0600, 폴더는 0700이라 다르면 붙지 못한다. 시세 노드 유닛은 `User=server`다. 소켓 경로는 108바이트 미만이어야 한다.
 - 유닛이 `ProtectHome=tmpfs`라 `/home` 아래가 비어 보인다. 드롭인(`systemctl edit tikk-feed@<번호>`)의 `BindReadOnlyPaths=`에 배정 폴더와 소켓 폴더만 연다. 수집기 키 파일 등 다른 경로는 열지 않는다.
 - 그날 배정 파일 `<수집 데이터>/plan/<YYYYMMDD>.json`이 없으면 시작 때 모든 주식 구독이 `not_collected`가 된다. 키움 정기 단절 시간은 [`kiwoom-scheduled-disconnects.md`](kiwoom-scheduled-disconnects.md)를 따른다.
-- 수집기 상태의 `hub_connected`·`hub_sent`·`hub_dropped`로 키마다 허브 연결과 전달을 볼 수 있다. 수집기 `hub_tap=false`로 전달을 끈다.
+- 수집기 상태의 `hub_connected`·`hub_sent`·`hub_dropped`로 키마다 허브 연결과 전달을 볼 수 있다.
 
 ## 원본 서버
 
-`deploy/multiuser/Caddyfile`이 호스트별 처리와 헤더를 맡는다. 입구는 둘이다. 직접 TLS(`:8444`)와 루프백 평문(`:8081`, `cloudflared` 터널)이며 호스트별 처리는 같다. 서버 PC에 적용하는 절차, 클라이언트 IP 헤더, DDNS·방패 모드는 [공개 입구](cloud-entry.md)를 따른다. 파일을 서버에 손으로 복사하지 않는다. 헤더 값은 `web/src/vault/headers.test.ts`가 `headers.ts`와 대조하고, 두 입구의 동작은 `scripts/test-entry-caddy.py`가 로컬 Docker의 Caddy로 확인한다.
-
-- `tikk.trading`: 정적 번들(`/opt/tikk/web`)과 `api`(`/v1/*`, `/api/*`). `/internal/*`과 `/vault.html`은 404다. 앱 CSP는 `rt.`·금고 출처를 연다. `gw.tikk.trading`에는 사이트가 없다.
-- `vault.tikk.trading`: `vault.html`·`/assets/*`·`vault-config.json`(`/etc/tikk/vault`)만 내준다. 금고 CSP와 `Origin-Agent-Cluster: ?1`은 금고 문서에 건다.
-- `rt.tikk.trading`: `/v1/feed`만 시세 노드(`127.0.0.1:8792`)로 넘긴다.
-- `api`의 공용 읽기에는 계정별 한도가 있다(`crates/api/src/read_limit.rs`).
+`deploy/multiuser/Caddyfile`이 호스트별 처리와 헤더를 맡는다. 입구는 직접 TLS(`:8444`)와 루프백 평문(`:8081`, `cloudflared` 터널) 둘이다. 서버 PC에 적용하는 절차, 클라이언트 IP 헤더, DDNS·방패 모드는 [공개 입구](cloud-entry.md)를 따른다. 파일을 서버에 손으로 복사하지 않는다.

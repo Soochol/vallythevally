@@ -39,32 +39,8 @@ VALLY_ENV_FILE=$HOME/.config/vallythevally/mock.env target/dev/bin/vally-server
 
 ## 기본 경로
 
-경로 설정을 주지 않으면 투자구분이 기본값을 정한다. 설정을 주면 그 값이 앞선다.
-
-| 설정 | 실전 기본 | 모의 기본 |
-|---|---|---|
-| `VALLY_LOCK_PATH` | `$XDG_RUNTIME_DIR/vallythevally/server.lock` | `$XDG_RUNTIME_DIR/vallythevally/mock/server.lock` |
-| `VALLY_TOKEN_PATH` | `$XDG_STATE_HOME/vallythevally/token.json` | `$XDG_STATE_HOME/vallythevally/mock/token.json` |
-| `VALLY_KIWOOM_KEY_PATH` | `$XDG_STATE_HOME/vallythevally/kiwoom-key.json` | `$XDG_STATE_HOME/vallythevally/mock/kiwoom-key.json` |
-| `VALLY_DB_PATH` | `data/vally.db` | `data/mock/vally.db` |
-| `VALLY_SCREENER_DB_PATH` | `data/screener.duckdb` | `data/mock/screener.duckdb` |
-| `VALLY_FINANCIAL_DB_PATH` | DB 옆 `financials.db` | DB 옆 `financials.db` |
-| `VALLY_BIND` | `127.0.0.1:8080` | `127.0.0.1:8081` |
-| `VALLY_SCREENER_UPDATE_ON_START` | `on` | `off` |
-
-`XDG_RUNTIME_DIR`이 없으면 잠금은 `/tmp/vallythevally-<uid>/` 아래, `XDG_STATE_HOME`이 없으면 `$HOME/.local/state` 아래다. 등록 IP 기록(`kiwoom-ip.json`)은 키 파일과 같은 폴더다.
+경로 설정을 주지 않으면 투자구분이 기본값을 정한다(`crates/server/src/config.rs`). 모의 서버의 기본 포트는 `8081`이다.
 
 ## 실전과 함께 띄우기
 
 실전 서버는 지금 하던 대로 기본 설정으로 켠다(포트 8080). 모의 서버는 위 설정 파일로 켠다(포트 8081). 잠금·토큰·DB가 따로라 서로 기다리거나 덮지 않는다. 키가 달라서 토큰을 가진 프로세스가 키마다 하나라는 규칙도 그대로다.
-
-## 투자구분 표시와 섞임 방지
-
-경로를 덮어써서 모의가 실전 파일을 가리켜도 열리지 않도록 파일에 투자구분이 적힌다.
-
-- 토큰 파일: 다른 투자구분의 파일은 읽지도 쓰지도 않는다. 읽지 못한 것으로 보고 조회와 발급을 멈춘다.
-- 사용자 자료 DB: 다른 투자구분의 DB는 서버가 뜨지 않는다. 표시 없는 기존 DB는 실전이다.
-
-## 확인 기록
-
-아직 없다. 병합 뒤 수동 확인을 하면 날짜와 통과·실패만 별도 PR로 더한다. 계좌번호·키는 적지 않는다.
