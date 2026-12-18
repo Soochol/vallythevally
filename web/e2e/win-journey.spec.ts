@@ -432,7 +432,7 @@ for (const media of [
     await expect(head(page, "cell-0")).toHaveCSS("backdrop-filter", "none");
     await expect(head(page, "cell-0").getByRole("button", { name: "연동 색: A" })).toHaveText("A");
     const first = await boxOf(frame(page, "cell-0")), second = await boxOf(frame(page, "cell-1"));
-    await drag(page, head(page, "cell-1"), { x: first.x + 64, y: second.y + 47 }, false);
+    await drag(page, head(page, "cell-1"), { x: first.x + 22, y: second.y + 47 }, false);
     const guide = page.locator('[data-canvas-guide="x"]');
     await expect(guide).toBeVisible();
     await expect(guide).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

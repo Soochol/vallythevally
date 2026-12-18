@@ -28,7 +28,7 @@ import {
 const popover = settingsPanel;
 const closeSettings = closeChartSettings;
 const activePeriodButton = (page: Page, n = 1) => chartPeriods(page, n).locator('button[aria-pressed="true"]');
-const ma9Button = (page: Page, n = 1) => cell(page, n).locator('[data-indicator-group="ma:sma"]').getByRole("button", { name: "이동평균 9 설정 열기", exact: true });
+const ma9Button = (page: Page, n = 1) => cell(page, n).locator('[data-indicator-group="ma:sma"] [aria-label="이동평균 9 설정 열기"]');
 
 async function pickPeriod(page: Page, label: string, closeFirst = true, n = 1) {
   if (closeFirst) await closeSettings(page);

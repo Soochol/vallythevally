@@ -199,6 +199,9 @@ test("막대를 숨겨도 ? 단축키 도움말이 열리고 닫으면 막대와
   await page.keyboard.press("Shift+Slash");
   const help = page.getByRole("dialog", { name: "드로잉 단축키", exact: true });
   await expect(help).toBeVisible();
+  const helpBox = (await help.boundingBox())!;
+  expect(helpBox.x).toBeGreaterThan(0);
+  expect(helpBox.y).toBeGreaterThan(0);
   await help.getByRole("button", { name: "도움말 닫기", exact: true }).click();
   await expect(help).toBeHidden();
   await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);

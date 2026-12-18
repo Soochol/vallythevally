@@ -583,7 +583,7 @@ test("복기 중 체결창 최소 금액 필터와 거래소 전환이 하루치
   await replayToggle(page).click();
   await hoverBar(page, at(9, 0));
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
-  await expect(tradesWin(page).getByTestId("trade-integrated-only")).toHaveText("통합 기준");
+  await expect(page.getByTestId("trade-integrated-only")).toHaveText("통합 기준");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(3);
   await pollSaved(() => activeFeedSubs(scenario, "trades")).toHaveLength(0);
   expect(tradesDayRequests).toBe(1);

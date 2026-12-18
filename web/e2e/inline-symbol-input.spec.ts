@@ -201,7 +201,7 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
       { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: BARE_SETTINGS },
       { id: "cell-1", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "W", chartSettings: SETTINGS },
       { id: "book", link: null, kind: "book" },
-      { id: "premarket", link: null, kind: "premarket" },
+      { id: "premarket", link: "b", kind: "premarket" },
     ],
     {
       "cell-0": { x: 0.0, y: 0.0, w: 0.49, h: 0.49 },
@@ -255,14 +255,8 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("이 창만 변경");
   await page.keyboard.press("Escape");
 
-  const pmTrigger = page.getByTestId("premarket-symbol-name");
-  await expect(pmTrigger).toHaveText("종목 미선택");
-  await pmTrigger.click();
-  const pmInput = page.getByTestId("premarket-symbol-name-input");
-  await pmInput.fill("005930");
-  await pmInput.press("Enter");
-  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
-  await expect(pmTrigger).toHaveText("삼성전자");
+  await expect(page.getByTestId("premarket-symbol-name")).toHaveCount(0);
+  await expect(page.getByTestId("premarket-window").getByTestId("unlinked-empty-state")).toBeVisible();
 });
 
 test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주문 창에서도 인라인 종목 입력이 간섭이나 잘림 없이 동작한다", async ({ page, scenario }) => {
