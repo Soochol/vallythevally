@@ -72,6 +72,7 @@ pub enum OpsReadClass {
     PatternSearch,
     Backtest,
     BacktestSweep,
+    ClientIp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

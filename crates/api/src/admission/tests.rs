@@ -289,6 +289,27 @@ async fn every_request_from_one_address_shares_a_per_second_budget() {
     assert_eq!(server.visit_as("/v1/ticket-key", "2001:db8::1").await.status(), 200);
 }
 
+#[test]
+fn refused_requests_are_counted_and_warned_once_a_minute_per_address() {
+    let admission = Admission::limited(behind_ingress(false));
+    let from = |address: &str| {
+        let mut headers = HeaderMap::new();
+        headers.insert(IP_HEADER, HeaderValue::from_str(address).unwrap());
+        headers
+    };
+    let (busy, other) = (from("203.0.113.7"), from("203.0.113.8"));
+    for _ in 0..50 {
+        assert!(admission.check(START_MS, &Method::GET, "/api/bars", &busy).is_ok());
+    }
+    assert!(admission.check(START_MS, &Method::GET, "/api/bars", &busy).is_err());
+    assert!(admission.check(START_MS, &Method::GET, "/api/bars", &busy).is_err());
+    assert!(admission.check(START_MS, &Method::GET, "/api/bars", &other).is_ok());
+    assert_eq!(admission.refused_requests(), 2);
+    assert_eq!(admission.warned_at_ms.lock().unwrap().get(&"203.0.113.7".parse::<IpAddr>().unwrap()), Some(&START_MS));
+    assert_eq!(Admission::unlimited().refused_requests(), 0);
+    assert_eq!((route_of("/api/symbols/005930/trades"), route_of("/api/bars"), route_of("/")), ("/api/symbols".to_owned(), "/api/bars".to_owned(), "/".to_owned()));
+}
+
 #[tokio::test]
 async fn each_kind_of_account_write_has_its_own_budget() {
     let server = server(Some(GuardSettings::default())).await;
