@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
-import { useFundamentalsWithFreshness } from "./queries";
+import { useFundamentals } from "./queries";
 import { useServerClock } from "./serverClock";
 
 resetDomAfterEach();
@@ -26,27 +26,24 @@ function openAt(time: string) {
   const { calls } = stubFetch(() => ({ ...reply }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  const view = renderHook(() => useFundamentalsWithFreshness("005930"), { wrapper });
+  const view = renderHook(() => useFundamentals("005930"), { wrapper });
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   return { view, reply, calls, pass };
 }
 
-test.each(["08:29:50", "08:59:50"])("%s 뒤 경계의 재조회가 실패하면 이전 값은 남고 상·하한가 줄만 막히며 다시 받으면 풀린다", async (start) => {
+test.each(["08:29:50", "08:59:50"])("%s 뒤 경계의 재조회가 실패하면 이전 값이 남고 다시 받으면 새 값으로 바뀐다", async (start) => {
   const { view, reply, pass } = openAt(start);
   await pass(1_000);
-  expect(view.result.current.query.data?.upperLimit).toBe(91_000);
-  expect(view.result.current.limitsUsable).toBe(true);
+  expect(view.result.current.data?.upperLimit).toBe(91_000);
 
   reply.status = 500;
   await pass(12_000);
-  expect(view.result.current.query.data?.upperLimit).toBe(91_000);
-  expect(view.result.current.limitsUsable).toBe(false);
+  expect(view.result.current.data?.upperLimit).toBe(91_000);
 
   reply.status = 200;
   reply.body = { ...TODAY, upperLimit: 92_000 };
   await pass(31_000);
-  expect(view.result.current.query.data?.upperLimit).toBe(92_000);
-  expect(view.result.current.limitsUsable).toBe(true);
+  expect(view.result.current.data?.upperLimit).toBe(92_000);
 });
 
 test("받은 뒤에는 다음 경계까지 다시 묻지 않는다", async () => {

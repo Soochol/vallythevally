@@ -67,7 +67,7 @@ interface Layout { readonly rows: readonly number[]; readonly head: number; read
 const layoutOf = (page: Page, root: "book" | "order") => (root === "book" ? book(page) : win(page)).evaluate((el, which): Layout => {
   const top = (node: Element | null) => node?.getBoundingClientRect().top ?? -1;
   const ladder = el.querySelector('[data-testid="price-ladder"]');
-  const lines = ladder ? [...ladder.children].filter((child) => child.classList.contains("mw-lr") || child.classList.contains("mw-limit")) : [];
+  const lines = ladder ? [...ladder.children].filter((child) => child.classList.contains("mw-lr")) : [];
   const qty = el.querySelector('[data-testid="order-quantity-row"], [data-testid="order-replay-lock"]');
   return { rows: lines.map(top), head: top(el.querySelector(which === "book" ? ".mw-lhead" : ".od-colhead")), footer: top(el.querySelector(".mw-footer")), lockOrQuantity: qty ? top(qty) : null };
 }, root);
@@ -83,7 +83,7 @@ for (const density of ["nano", "compact", "normal", "spacious"]) {
     await page.setViewportSize({ width: 1440, height: 1500 });
     await open(page, scenario, density);
     const off = { book: await layoutOf(page, "book"), order: await layoutOf(page, "order") };
-    expect(off.order.rows).toHaveLength(22);
+    expect(off.order.rows).toHaveLength(20);
     const steady = async (label: string) => {
       for (const root of ["book", "order"] as const) {
         await expect.poll(async () => shiftFrom(off[root], await layoutOf(page, root)), { message: `${root} ${label}` }).toBeLessThanOrEqual(MAX_SHIFT_PX);

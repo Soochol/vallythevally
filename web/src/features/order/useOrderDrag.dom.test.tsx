@@ -161,37 +161,4 @@ describe("useOrderDrag", () => {
     expect(onDrop).toHaveBeenCalledTimes(1);
     expect(onDrop).toHaveBeenCalledWith(SOURCE, { kind: "cancel" });
   });
-
-  for (const { name, price, outcome } of [
-    { name: "가격이 있는 고정 줄이면 그 가격으로 정정한다", price: 91_000, outcome: { kind: "modify", price: 91_000 } },
-    { name: "가격이 없는 고정 줄이면 막는다", price: null, outcome: { kind: "abort" } },
-  ]) {
-    test(`빈 일반 줄이 고정 줄 밑에 가려진 자리에 놓을 때 ${name}`, () => {
-      const onDrop = vi.fn();
-      const { drag, ladder } = mountDrag(onDrop);
-      const place = (node: HTMLElement, parent: HTMLElement) => {
-        node.getBoundingClientRect = () => rect(236, 100, 300, 124);
-        parent.append(node);
-      };
-      const covered = document.createElement("div");
-      covered.dataset.empty = "";
-      place(covered, ladder);
-      const pinnedRow = document.createElement("div");
-      pinnedRow.dataset.limitRow = "upper";
-      place(pinnedRow, ladder);
-      const pinned = document.createElement("div");
-      if (price === null) pinned.dataset.empty = "";
-      else Object.assign(pinned.dataset, { orderCell: "", side: "buy", price: String(price), rowKey: "limit-upper" });
-      place(pinned, pinnedRow);
-
-      startMovedDrag(drag, 21);
-      act(() => {
-        window.dispatchEvent(new PointerEvent("pointermove", { clientX: 268, clientY: 112, pointerId: 21 }));
-        window.dispatchEvent(new PointerEvent("pointerup", { clientX: 268, clientY: 112, pointerId: 21 }));
-      });
-
-      expect(onDrop).toHaveBeenCalledTimes(1);
-      expect(onDrop).toHaveBeenCalledWith(SOURCE, expect.objectContaining(outcome));
-    });
-  }
 });

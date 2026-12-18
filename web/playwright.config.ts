@@ -18,7 +18,6 @@ const BROKER_SPECS = [
   "**/journal-public.spec.ts",
   "**/krx-only-opening.spec.ts",
   "**/ladder-follows-density.spec.ts",
-  "**/limit-rows.spec.ts",
   "**/multi-broker-order-capabilities.spec.ts",
   "**/mw-render.spec.ts",
   "**/operator-parity.spec.ts",
