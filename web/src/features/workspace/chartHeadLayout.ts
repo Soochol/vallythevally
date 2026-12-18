@@ -18,8 +18,8 @@ export interface ChartHeadLayoutInput {
 }
 
 const PAST_VIEW_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {
-  dock: 580,
-  window: 620,
+  dock: 596,
+  window: 636,
 };
 
 const LIVE_SIMILAR_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {

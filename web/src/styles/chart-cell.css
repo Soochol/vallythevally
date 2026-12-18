@@ -202,6 +202,12 @@
   animation: chart-jump-progress 1.2s linear infinite;
   pointer-events: none;
 }
+.chart-jump-chip:not([data-returning]) .chart-jump-rewind-icon {
+  animation: mode-spin-reverse var(--spin-mode) var(--ease-linear) infinite;
+}
+.chart-jump-chip[data-returning] .chart-jump-sync-icon {
+  animation: mode-spin var(--spin-return) var(--ease-linear) infinite;
+}
 .chart-jump-date-short,
 .chart-jump-date-xs {
   display: none;
@@ -282,7 +288,8 @@
   }
 }
 @container (width < 300px) {
-  :is(.window-head, .dock-tabs) .chart-jump-date-short {
+  :is(.window-head, .dock-tabs) .chart-jump-date-short,
+  :is(.window-head, .dock-tabs) .chart-jump-rewind-icon {
     display: none;
   }
   :is(.window-head, .dock-tabs) .chart-jump-date-xs {
@@ -488,6 +495,10 @@
     animation: none;
     background: var(--warning);
     opacity: 0.6;
+  }
+  .chart-jump-chip:not([data-returning]) .chart-jump-rewind-icon,
+  .chart-jump-chip[data-returning] .chart-jump-sync-icon {
+    animation: none;
   }
 }
 .chart-legend [data-compare-row]>button { width:var(--ctl-s); height:var(--ctl-s); }

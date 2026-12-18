@@ -18,7 +18,7 @@ import { useReplayHolding } from "../replay-fills/useReplayFills";
 import { isReplayGap, ReplayGapEmpty, replayHeadTimeOf } from "../market-window/ReplayHead";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
-import { exitOrderLock, isOrderLockedNow } from "../book-replay/useBookReplay";
+import { exitOrderLock, isOrderLockedNow, useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
 import { useShownRejection } from "../market-window/feedStatus";
 import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
 import { infoSlot, replayInfoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
@@ -152,6 +152,7 @@ function OrderBody({
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: access.open });
   const { feed, replay, replayLocked, liveView, liveQuotes, bounds, tickRule, footer, trades, symbolInfo } = market;
+  const replayPlaying = useBookReplayOrderLockPlaying(code, id);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const accountRef = choice.current?.ref ?? null;
   const headTime = replayHeadTimeOf(replay);
@@ -355,7 +356,7 @@ function OrderBody({
         funds={bandFunds}
       />
       {replayLocked ? (
-        <ReplayLockRow onExit={exitReplay} />
+        <ReplayLockRow playing={replayPlaying} onExit={exitReplay} />
       ) : (
         <QuantityRow
           input={input}

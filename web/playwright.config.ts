@@ -8,6 +8,7 @@ const BROKER_SPECS = [
   "**/book-replay-order.spec.ts",
   "**/call-auction-closing-tail.spec.ts",
   "**/call-auction-head.spec.ts",
+  "**/chart-mode-spin.spec.ts",
   "**/crossed-book.spec.ts",
   "**/crossed-chips.spec.ts",
   "**/design-gallery-screens.spec.ts",

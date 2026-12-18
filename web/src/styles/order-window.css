@@ -105,7 +105,7 @@
 .od-qty-lock { color:var(--text); font-size:var(--ctrl-fs-sub); white-space:nowrap; }
 .od-qty-lock-icon { display:inline-flex; flex:none; color:var(--warning); }
 .od-qty-lock-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
-.od-qty-lock-exit { flex:none; margin-left:auto; }
+.od-qty-lock-exit { flex:none; gap:var(--s1); margin-left:auto; }
 .od[data-replay-locked] .od-cell { background:transparent; }
 .od-now-badge { flex:none; }
 .od-qty-field { position:relative; display:flex; flex:1 1 var(--size-60); min-width:var(--size-60); max-width:var(--size-84); }
