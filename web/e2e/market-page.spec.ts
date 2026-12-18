@@ -107,6 +107,21 @@ test("5년을 고르면 주 단위로 바뀌고 일 단위는 막히며 월 단�
   }
 });
 
+test("신용융자 잔고는 시장마다 지수 선과 기간 증감 선을 그리고 마지막 잔고와 증감을 적는다", async ({ page, scenario }) => {
+  await page.goto("/market?view=flow&period=120");
+  const credit = await revealCard(page, "신용융자 잔고");
+  for (const [market, balance] of [["코스피", "19.1조"], ["코스닥", "6.2조"]] as const) {
+    const column = credit.getByRole("region", { name: market });
+    await expect(column.getByRole("img", { name: `${market} 최근 120일 신용융자 잔고 증감` })).toBeVisible();
+    await expect(column.locator('.mk-line[data-line="credit"]')).toHaveAttribute("d", /^M/);
+    await expect(column.getByTestId("credit-latest")).toContainText(balance);
+    await expect(column.getByTestId("credit-latest")).toContainText("+1,200억");
+  }
+  for (const market of ["kospi", "kosdaq"] as const) {
+    await expect.poll(() => scenario.requests.some((r) => r.url().includes(`/credit?market=${market}&period=120`))).toBe(true);
+  }
+});
+
 test("누적 순매수는 시장마다 지수 선과 투자자 선을 그리고 범례로 켜고 끈 선이 두 시장에 함께 적용된다", async ({ page }) => {
   await page.goto("/market");
   const flow = await revealCard(page, "누적 순매수");

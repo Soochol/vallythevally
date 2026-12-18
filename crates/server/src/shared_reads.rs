@@ -6,7 +6,7 @@ use domain::KstTime;
 use crate::http::ApiFailure;
 use crate::market_overview::derived::parse_scope;
 use crate::market_overview::{
-    MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, apply_premarket_index,
+    MarketOverviewCreditCard, MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, apply_premarket_index,
     apply_premarket_nxt_turnover, lengthen_flow, lengthen_turnover, live_period_of, phase_at, shared_card, shared_themes, shared_vi,
 };
 use crate::shared_data::SharedData;
@@ -48,6 +48,10 @@ pub fn overview_turnover(shared: &SharedData, directory: Option<&Directory>, que
     }
     apply_premarket_nxt_turnover(&mut card, shared, directory, now);
     Ok(Json(card))
+}
+
+pub fn overview_credit(shared: &SharedData, query: &HashMap<String, String>) -> Result<Json<MarketOverviewCreditCard>, ApiFailure> {
+    crate::market_overview::shared_credit(shared, query)
 }
 
 pub fn overview_streaks(shared: &SharedData, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {

@@ -498,6 +498,8 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MarketOverviewThemesCard>(),
         generated::<MarketOverviewTurnoverCard>(),
         generated::<MarketOverviewTurnoverDay>(),
+        generated::<MarketOverviewCreditCard>(),
+        generated::<MarketOverviewCreditDay>(),
         generated::<MarketOverviewVenueShare>(),
         generated::<MarketOverviewViCard>(),
         generated::<MarketOverviewViEvent>(),

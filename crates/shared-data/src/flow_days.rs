@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use browser_contract::{self as api, Market};
@@ -38,6 +37,16 @@ impl FlowDayRecord {
     pub fn blank(market: Market, day: domain::KstDate) -> FlowDayRecord {
         FlowDayRecord { day: api::KstDate(day), market, investors: None, program: None, trade_value_eok: None }
     }
+}
+
+impl super::day_ledger::DayRow for FlowDayRecord {
+    fn market(&self) -> Market {
+        self.market
+    }
+
+    fn day(&self) -> api::KstDate {
+        self.day
+    }
 
     fn absorb(&mut self, newer: &FlowDayRecord) {
         self.investors = newer.investors.or(self.investors);
@@ -58,77 +67,20 @@ impl super::overview::Ledger for FlowDayRecord {
     }
 }
 
-type Key = (u8, api::KstDate);
-
-const fn market_order(market: Market) -> u8 {
-    match market {
-        Market::Kospi => 0,
-        Market::Kosdaq => 1,
-    }
-}
-
-fn key_of(record: &FlowDayRecord) -> Key {
-    (market_order(record.market), record.day)
-}
-
 pub fn ledger_path(root: &Path) -> PathBuf {
     root.join(FLOW_DAYS_FOLDER).join(FLOW_DAYS_FILE)
 }
 
-fn fold(records: impl IntoIterator<Item = FlowDayRecord>, into: &mut BTreeMap<Key, FlowDayRecord>) {
-    for record in records {
-        into.entry(key_of(&record)).and_modify(|kept| kept.absorb(&record)).or_insert(record);
-    }
-}
-
 pub fn parse_records(text: &str) -> (Vec<FlowDayRecord>, u64) {
-    let (finished, mut errors) = super::jsonl::finished_lines(text);
-    let mut parsed = Vec::new();
-    for line in finished.lines().filter(|line| !line.trim().is_empty()) {
-        match serde_json::from_str::<FlowDayRecord>(line) {
-            Ok(record) => parsed.push(record),
-            Err(_) => errors += 1,
-        }
-    }
-    let mut by_key = BTreeMap::new();
-    fold(parsed, &mut by_key);
-    (by_key.into_values().collect(), errors)
+    super::day_ledger::parse_rows(text)
 }
 
 pub fn read_records(path: &Path) -> std::io::Result<Option<(Vec<FlowDayRecord>, u64)>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(parse_records(&text))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
+    super::day_ledger::read_rows(path)
 }
 
 pub fn merge_days(path: &Path, incoming: impl IntoIterator<Item = FlowDayRecord>) -> std::io::Result<usize> {
-    let existing = read_records(path)?.map(|(rows, _)| rows).unwrap_or_default();
-    let mut by_key = BTreeMap::new();
-    fold(existing, &mut by_key);
-    let before = by_key.clone();
-    fold(incoming, &mut by_key);
-    let changed = by_key.iter().filter(|(key, record)| before.get(key) != Some(record)).count();
-    if changed == 0 {
-        return Ok(0);
-    }
-    let kept = retain_latest(by_key);
-    super::jsonl::write_atomic(path, &kept)?;
-    Ok(changed)
-}
-
-fn retain_latest(by_key: BTreeMap<Key, FlowDayRecord>) -> Vec<FlowDayRecord> {
-    let mut per_market: BTreeMap<u8, Vec<FlowDayRecord>> = BTreeMap::new();
-    for ((order, _), record) in by_key {
-        per_market.entry(order).or_default().push(record);
-    }
-    let mut kept: Vec<FlowDayRecord> = per_market.into_values().flat_map(|rows| {
-        let drop = rows.len().saturating_sub(MAX_RETAINED_DAYS);
-        rows.into_iter().skip(drop)
-    }).collect();
-    kept.sort_by_key(|record| (record.day, market_order(record.market)));
-    kept
+    super::day_ledger::merge_rows(path, incoming, MAX_RETAINED_DAYS)
 }
 
 #[cfg(test)]

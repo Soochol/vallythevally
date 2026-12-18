@@ -10,6 +10,7 @@ use tokio::sync::watch;
 
 use super::rest::{Attempt, RestSession};
 use super::{Daemon, DayEnd, DayRun, Halt, SharedJobsNotice, StageResult, date_number, stoppable};
+use crate::credit::refresh_credit;
 use crate::calendar::{
     CachedHolidaysOnly, Calendar, CrossCheck, DEFAULT_OPEN_MINUTE, Day, Judgment, Mismatch, Verdict, cross_check, read_service_key,
 };
@@ -126,6 +127,22 @@ impl Daemon {
         }
         if !self.rest_key().1 {
             self.reporter.alert(AlertKind::PlanNote, "예비 키가 없어 첫 활성 키로 REST를 부릅니다".to_owned());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn refresh_credit(&mut self, today: domain::KstDate, shutdown: &mut watch::Receiver<bool>) -> Result<(), DayEnd> {
+        let Some(credit) = self.credit.clone() else {
+            return Ok(());
+        };
+        let Ok(service_key) = read_service_key(&self.holiday_key_path) else {
+            return Ok(());
+        };
+        let shared_dir = self.shared_dir.clone();
+        let refreshed = stoppable(shutdown, async move { refresh_credit(credit.as_ref(), &service_key, &shared_dir, today).await }).await.map_err(|_| DayEnd::Stopped)?;
+        match refreshed {
+            Ok(changed) => tracing::info!(changed, "신용융자 잔고 원장을 갱신했다"),
+            Err(error) => self.reporter.alert(AlertKind::StageFailed, format!("신용융자 잔고를 받지 못했습니다: {error}. 다음 관측일 아침에 다시 받습니다")),
         }
         Ok(())
     }

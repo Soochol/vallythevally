@@ -1,5 +1,6 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
+import type { MarketOverviewCreditDay } from "../../api/generated/MarketOverviewCreditDay";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
 import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
@@ -12,10 +13,10 @@ export type Subject = (typeof SUBJECTS)[number];
 
 export const SUBJECT_LABEL: Record<Subject, string> = { individual: "개인", foreign: "외국인", institution: "기관", program: "프로그램" };
 
-export const LINE_KEYS = ["foreign", "institution", "individual", "program", "futuresForeign"] as const;
+export const LINE_KEYS = ["foreign", "institution", "individual", "program", "futuresForeign", "credit"] as const;
 export type LineKey = (typeof LINE_KEYS)[number];
 
-export const LINE_LABEL: Record<LineKey, string> = { ...SUBJECT_LABEL, futuresForeign: "선물 외국인" };
+export const LINE_LABEL: Record<LineKey, string> = { ...SUBJECT_LABEL, futuresForeign: "선물 외국인", credit: "신용융자" };
 
 const INTRADAY_FIELD = {
   individual: "individualEok",
@@ -23,7 +24,7 @@ const INTRADAY_FIELD = {
   institution: "institutionEok",
   program: "programEok",
   futuresForeign: "futuresForeignEok",
-} as const satisfies Record<LineKey, keyof MarketOverviewIntradayPoint>;
+} as const satisfies Record<Exclude<LineKey, "credit">, keyof MarketOverviewIntradayPoint>;
 
 const SESSION_OPEN_SECONDS = 9 * 3_600;
 const SESSION_CLOSE_SECONDS = 15.5 * 3_600;
@@ -78,6 +79,7 @@ function segmentsOf(points: readonly { at: number; value: number | null }[]): Pl
 }
 
 const intradayValue = (point: MarketOverviewIntradayPoint, key: LineKey): number | null => {
+  if (key === "credit") return null;
   const raw = point[INTRADAY_FIELD[key]];
   return raw === null || raw === undefined ? null : Number(raw);
 };
@@ -138,12 +140,38 @@ export function periodChart(
       individual: investorLine((day) => day.individualEok),
       program: program === null || program.length === 0 ? [] : lineOf(new Map(program.map((day) => [day.date, day.totalEok]))),
       futuresForeign: [],
+      credit: [],
     },
     levels: axis.flatMap((date, at) => {
       const close = date === null ? undefined : closeByDate.get(date);
       return close === undefined || !kept.has(at) ? [] : [{ at, value: close }];
     }),
     markLabel: (at) => dotted(labelAt(at).slice(dayStart)),
+  };
+}
+
+export function creditChart(days: readonly MarketOverviewCreditDay[], dayBars: readonly Bar[], unit: FlowUnit): FlowChart | null {
+  const ordered = days.toSorted((a, b) => a.date.localeCompare(b.date));
+  const base = ordered[0];
+  if (base === undefined) return null;
+  const shown = ordered.length > 1 ? ordered.slice(1) : ordered;
+  const dates = shown.map((day) => day.date);
+  const axis = [base.date, ...dates];
+  const kept = new Set(axis.flatMap((_, at) => (at === 0 || isLastOfUnit(dates, at - 1, unit) ? [at] : [])));
+  const changes = [{ at: 0, value: 0 }, ...shown.map((day, index) => ({ at: index + 1, value: day.balanceEok - base.balanceEok }))];
+  const closeByDate = new Map(dayBars.map((bar) => [kstIsoDate(bar.t), bar.c]));
+  const empty = byLine((): PlotPoint[][] => []);
+  const dayStart = crossesYear(base.date, dates.at(-1)!) ? 2 : 5;
+  return {
+    from: 0,
+    to: dates.length,
+    stops: [...kept].map((at) => ({ at, label: dotted(axis[at]!) })),
+    series: { ...empty, credit: segmentsOf(changes.filter(({ at }) => kept.has(at))) },
+    levels: axis.flatMap((date, at) => {
+      const close = closeByDate.get(date);
+      return close === undefined || !kept.has(at) ? [] : [{ at, value: close }];
+    }),
+    markLabel: (at) => dotted(axis[at]!.slice(dayStart)),
   };
 }
 

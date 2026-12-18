@@ -40,6 +40,7 @@
 .mk-grid > [data-card="ma-thrust"] { grid-column: span 6; }
 .mk-grid > [data-card="turnover"] { grid-column: 1 / -1; }
 .mk-grid > [data-card="flow"] { grid-column: 1 / -1; }
+.mk-grid > [data-card="credit"] { grid-column: 1 / -1; }
 .mk-grid > [data-card="sector"] { grid-column: 1 / -1; }
 .mk-grid > [data-card="rrg"] { grid-column: 1 / -1; }
 .mk-grid > [data-card="disclosures"] { grid-column: 1 / -1; }
@@ -122,10 +123,13 @@
 .mk-swatch[data-line="individual"] { border-top-color: var(--inv-individual); }
 .mk-swatch[data-line="program"] { border-top-color: var(--inv-program); border-top-style: dashed; }
 .mk-swatch[data-line="futuresForeign"] { border-top-style: dotted; }
+.mk-swatch[data-line="credit"] { border-top-color: var(--series-2); }
+.mk-credit-latest { color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.mk-credit-latest b { font-weight: 500; color: var(--text); }
 .mk-markets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); min-width: 0; }
 .mk-markets[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
 .mk-market { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-.mk-card[data-card="flow"] .mk-market { min-height: calc(var(--mk-flow-chart) + 88px); }
+.mk-card[data-card="flow"] .mk-market, .mk-card[data-card="credit"] .mk-market { min-height: calc(var(--mk-flow-chart) + 88px); }
 .mk-flow-empty { display: grid; flex: 1; place-items: center; }
 .mk-lines { position: relative; display: flex; flex-direction: column; gap: var(--s4); padding-bottom: var(--s5); }
 .mk-lines-level, .mk-lines-flow { position: relative; margin-left: var(--mk-axis-w); }
@@ -152,6 +156,7 @@
 .mk-line[data-line="program"], .mk-line-dots[data-line="program"] { stroke: var(--inv-program); }
 .mk-line[data-line="program"] { stroke-dasharray: 5 4; }
 .mk-line[data-line="futuresForeign"] { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.mk-line[data-line="credit"], .mk-line-dots[data-line="credit"] { stroke: var(--series-2); }
 .mk-lines-pointer { position: absolute; top: 0; right: 0; left: var(--mk-axis-w); height: var(--mk-flow-chart); }
 .mk-lines-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--crosshair); pointer-events: none; }
 .mk-lines-tip { position: absolute; top: var(--s1); z-index: var(--z-sticky); display: grid; gap: var(--s0); padding: var(--s1) var(--s2); border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--overlay); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; transform: translateX(8px); font-variant-numeric: tabular-nums; }

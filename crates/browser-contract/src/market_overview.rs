@@ -286,6 +286,24 @@ pub struct MarketOverviewTurnoverDay {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct MarketOverviewCreditDay {
+    pub date: KstDate,
+    #[ts(type = "number")]
+    pub balance_eok: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketOverviewCreditCard {
+    pub market: Market,
+    pub period: MarketOverviewPeriod,
+    pub days: Vec<MarketOverviewCreditDay>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct MarketOverviewTurnoverCard {
     pub context: MarketOverviewContext,
     pub period: MarketOverviewPeriod,

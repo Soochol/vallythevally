@@ -263,6 +263,8 @@ TR 줄:
 
 일 `market_flow_days`(16:20~20:00, 키움 키만)는 시장 수급 원장 `market-flow-days/days.jsonl`을 채운다([ADR 0104](adr/0104-market-flow-days-are-kept-five-years-by-the-collector.md)). 형식과 읽기·합치기는 `crates/shared-data/src/flow_days.rs`, 일은 `crates/collector/src/shared/overview/flow_days.rs`에 있다. 관측일의 첫 실행에서 시장마다 `ka20006`(거래대금)과 `ka90010`(프로그램)을 전 거래일부터 기준일을 하루씩 앞당기며 과거로 걷고, 원장에 이미 있는 날에 닿았고 원장이 이미 1,300거래일을 채웠으면 멈춘다(한 번에 16쪽까지). 그 뒤 실행마다 원장에서 투자자 순매수가 빠진 날을 최근 날부터 20건씩 `ka10051`로 채운다. 키움이 종합 행을 주지 않은 날은 그 관측일 동안 다시 묻지 않는다. 호출이 실패하면 남은 날을 다음 실행으로 미루고 실패한 날은 줄 맨 뒤로 보낸다. 오늘은 쓰지 않으며, 시장마다 최근 1,300거래일만 남긴다. 키가 여럿이면 첫 키만 일하고, 그 키가 멈추면 남은 키 가운데 첫 키가 이어 한다. 선택값은 없다.
 
+신용 원장 `market-credit-days/days.jsonl`은 공용 자료 일이 아니라 감독 데몬이 관측일 아침 판단 직후 채운다([ADR 0105](adr/0105-credit-balance-comes-from-kofia-public-data-in-the-daemon-morning.md), `crates/collector/src/credit.rs`). 한 줄은 `{day, market, balance_eok}`이고 형식과 합치기는 `crates/shared-data/src/credit_days.rs`에 있다. 두 원장의 읽기·합치기·보관(시장마다 1,300일)은 `crates/shared-data/src/day_ledger.rs`가 같이 맡는다. 서버는 `SharedData::credit_days`로 파일 서명이 바뀐 때만 다시 읽는다.
+
 ## 순위 (`rankings`)
 
 수집 데몬이 배정표에 적은 조건의 순위를 10초(기본)마다 미리 받아 파일로 쓰고, 서버는 읽기만 한다. 서버가 읽는 일은 따로 한다. 서버 쪽 읽기는 `crates/shared-data/src/rankings.rs`다.

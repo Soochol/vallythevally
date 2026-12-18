@@ -1,4 +1,5 @@
 import type { Market } from "../../src/api/generated/Market";
+import type { MarketOverviewCreditCard } from "../../src/api/generated/MarketOverviewCreditCard";
 import type { MarketOverviewDerivedCard } from "../../src/api/generated/MarketOverviewDerivedCard";
 import type { MarketOverviewFlowCard } from "../../src/api/generated/MarketOverviewFlowCard";
 import type { MarketOverviewIndexCard } from "../../src/api/generated/MarketOverviewIndexCard";
@@ -121,6 +122,14 @@ const turnover = (market: Market, period: MarketOverviewPeriod): Wire<MarketOver
     { date: "2026-11-06", tradeValueEok: 82_000 },
     { date: "2026-11-09", tradeValueEok: 91_000 },
   ]),
+});
+
+const CREDIT_BASE: Record<Market, number> = { kospi: 190_000, kosdaq: 61_000 };
+
+const credit = (market: Market, period: MarketOverviewPeriod): Wire<MarketOverviewCreditCard> => ({
+  market,
+  period,
+  days: ["2026-11-04", "2026-11-05", "2026-11-06"].map((date, index) => ({ date, balanceEok: CREDIT_BASE[market] + index * 600 })),
 });
 
 const streak = (code: string, name: string, days: number): Wire<MarketOverviewStreak> => ({ code, name, days, netEok: days * 40, netShares: days * 1000, periodChangeRate: days * 0.5 });
@@ -412,7 +421,7 @@ const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
   };
 };
 
-const BUILDERS: Record<string, (market: Market, period: MarketOverviewPeriod) => unknown> = { index, sectors, flow, "flow/intraday": intraday, turnover, streaks };
+const BUILDERS: Record<string, (market: Market, period: MarketOverviewPeriod) => unknown> = { index, sectors, flow, "flow/intraday": intraday, turnover, credit, streaks };
 
 const parseScope = (raw: string | null): MarketOverviewScope | null => {
   if (raw === null || raw === "all") return "all";

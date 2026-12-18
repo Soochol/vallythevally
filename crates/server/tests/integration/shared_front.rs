@@ -80,6 +80,7 @@ pub fn routes(state: Arc<AppState>) -> Router {
             let directory = f.0.symbols.updates().borrow().clone();
             reads::overview_turnover(&f.0.shared_data, directory.as_deref(), &q, f.0.clock.now(), f.trading_days().await.0)
         }))
+        .route("/api/market-overview/credit", get(|State(f): Front, Query(q): Params| async move { reads::overview_credit(&f.0.shared_data, &q) }))
         .route("/api/market-overview/streaks", get(|State(f): Front, Query(q): Params| async move { reads::overview_streaks(&f.0.shared_data, &q, f.0.clock.now(), f.trading_days().await.0) }))
         .route("/api/market-overview/themes", get(|State(f): Front| async move {
             let (today_open, observed_open) = f.trading_days().await;
