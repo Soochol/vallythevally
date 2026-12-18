@@ -14,9 +14,9 @@ import { formatRrgIndex, rrgQuadrantLabel } from "./proFormat";
 import { rankSectors } from "./sectorPanelModel";
 
 const FLOW_SUBJECTS = [
-  ["개인", "individualEok"],
-  ["외국인", "foreignEok"],
-  ["기관", "institutionEok"],
+  { id: "foreign", label: "외국인", key: "foreignEok" },
+  { id: "institution", label: "기관", key: "institutionEok" },
+  { id: "individual", label: "개인", key: "individualEok" },
 ] as const;
 
 const QUADRANT_BADGE_TONE: Record<"leading" | "weakening" | "lagging" | "improving", BadgeTone> = {
@@ -57,29 +57,28 @@ function SectorFlowBars({
     );
   }
 
-  const values = FLOW_SUBJECTS.map(([, key]) => Number(flow[key]));
+  const values = FLOW_SUBJECTS.map(({ key }) => Number(flow[key]));
   const maxAbs = Math.max(1, ...values.map((value) => Math.abs(value)));
 
   return (
     <div className="mk-sector-flow-panel" role="region" aria-label={`${sector.name} 주체별 수급`}>
       <h4 className="mk-panel-subhead">주체별 순매수</h4>
       <ul className="mk-panel-bars">
-        {FLOW_SUBJECTS.map(([label, key], index) => {
+        {FLOW_SUBJECTS.map(({ id, label, key }, index) => {
           const value = values[index]!;
-          const tone = toneOf(value);
           const widthPct = (Math.abs(value) / maxAbs) * 50;
           return (
-            <li key={key} className="mk-panel-bar-row" data-subject={key}>
+            <li key={key} className="mk-panel-bar-row" data-subject={id}>
               <span className="mk-panel-bar-label">{label}</span>
               <span className="mk-bar-track">
                 {value !== 0 && (
                   <i
-                    data-side={tone}
+                    data-subject={id}
                     style={{ width: `${widthPct}%`, [value < 0 ? "right" : "left"]: "50%" }}
                   />
                 )}
               </span>
-              <span className="mk-panel-bar-val mk-num" data-tone={tone}>{signedEok(value)}</span>
+              <span className="mk-panel-bar-val mk-num">{signedEok(value)}</span>
               {whole !== null && (
                 <span className="mk-panel-whole mk-num">시장 전체 {signedEok(Number(whole[key]))}</span>
               )}
@@ -166,7 +165,7 @@ export function SectorPanel({
 
               {rrgMatch !== null && rrgLast !== undefined && (
                 <div className="mk-panel-rrg">
-                  <h4 className="mk-panel-subhead">로테이션</h4>
+                  <h4 className="mk-panel-subhead">순환 지도</h4>
                   <div className="mk-panel-rrg-box">
                     <span
                       className="ui-badge mk-rrg-quad-badge"
@@ -183,7 +182,7 @@ export function SectorPanel({
                       className="btn btn-sm mk-panel-rrg-btn"
                       onClick={() => onJumpRrg(selected.code)}
                     >
-                      RRG 궤적 보기
+                      궤적 보기
                     </button>
                   </div>
                 </div>

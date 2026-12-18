@@ -18,18 +18,14 @@ import { useOverviewOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
 import { Segmented } from "../ui/Segmented";
 import { BreadthXrayCard } from "./BreadthXrayCard";
-import { BrokerBookCard } from "./BrokerBookCard";
 import { DisclosureRadarCard } from "./DisclosureRadarCard";
 import { FlowCard } from "./FlowCard";
 import { IndexCard } from "./IndexCard";
 import { MaThrustCard } from "./MaThrustCard";
 import { MarketSection } from "./MarketSection";
-import { PointAttributionCard } from "./PointAttributionCard";
 import { RrgQuadrantCard, type RrgPinRequest } from "./RrgQuadrantCard";
 import { SectionNav } from "./SectionNav";
 import { SectorCard } from "./SectorCard";
-import { SessionDnaCard } from "./SessionDnaCard";
-import { StockTabs } from "./StockTabs";
 import { TurnoverCard } from "./TurnoverCard";
 import { formatSnapshotDayLabel } from "./derivedFormat";
 import { MARKET_SECTIONS, type MarketSectionId } from "./marketSections";
@@ -41,7 +37,7 @@ import {
 } from "./marketUrlState";
 import "./marketPage.css";
 
-const [PULSE_SECTION, FLOW_SECTION, BREADTH_SECTION, ROTATION_SECTION, STOCKS_SECTION] = MARKET_SECTIONS;
+const [PULSE_SECTION, FLOW_SECTION, ROTATION_SECTION, BREADTH_SECTION] = MARKET_SECTIONS;
 
 export interface ResolvedFreshness {
   phase: MarketOverviewPhase | null;
@@ -169,9 +165,8 @@ function buildMarketFreshness(
 const INITIAL_VISIBLE: Record<MarketSectionId, boolean> = {
   pulse: true,
   flow: false,
-  breadth: false,
   rotation: false,
-  stocks: false,
+  breadth: false,
 };
 
 function scrollBehavior(): ScrollBehavior {
@@ -188,7 +183,7 @@ export function MarketPage() {
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
   const indexEnabled = connected && indexOn;
-  const { scope, period, unit, tab, sector, rrg } = parseMarketUrlState(params);
+  const { scope, period, unit, sector, rrg } = parseMarketUrlState(params);
   const [visibleSections, setVisibleSections] = useState<Record<MarketSectionId, boolean>>(INITIAL_VISIBLE);
   const [rrgPin, setRrgPin] = useState<RrgPinRequest | null>(null);
 
@@ -282,18 +277,6 @@ export function MarketPage() {
                   enabled={connected && inView}
                 />
                 <TurnoverCard scope={scope} period={period} unit={unit} enabled={connected && inView} />
-                <SessionDnaCard scope={scope} enabled={connected && inView} />
-                <BrokerBookCard scope={scope} enabled={connected && inView} />
-              </>
-            )}
-          </MarketSection>
-
-          <MarketSection section={BREADTH_SECTION} onVisibleChange={handleVisibleChange}>
-            {(inView) => (
-              <>
-                <BreadthXrayCard scope={scope} enabled={connected && inView} />
-                <MaThrustCard scope={scope} enabled={connected && inView} />
-                <PointAttributionCard scope={scope} enabled={connected && inView} />
               </>
             )}
           </MarketSection>
@@ -319,15 +302,11 @@ export function MarketPage() {
             )}
           </MarketSection>
 
-          <MarketSection section={STOCKS_SECTION} onVisibleChange={handleVisibleChange}>
+          <MarketSection section={BREADTH_SECTION} onVisibleChange={handleVisibleChange}>
             {(inView) => (
               <>
-                <StockTabs
-                  scope={scope}
-                  tab={tab}
-                  onTabChange={(next) => change({ tab: next })}
-                  enabled={connected && inView}
-                />
+                <BreadthXrayCard scope={scope} enabled={connected && inView} />
+                <MaThrustCard scope={scope} enabled={connected && inView} />
                 <DisclosureRadarCard scope={scope} enabled={connected && inView} />
               </>
             )}

@@ -34,7 +34,6 @@ export function MarketSection({
     >
       <header className="mk-section-head">
         <h2 id={`mk-sec-${section.id}`}>{section.title}</h2>
-        <p>{section.subtitle}</p>
       </header>
       <div className="mk-grid">
         {typeof children === "function" ? children(inView) : children}

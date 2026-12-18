@@ -1,15 +1,9 @@
-import type { MarketOverviewBrokerBook } from "../../api/generated/MarketOverviewBrokerBook";
 import type { MarketOverviewDisclosureCategory } from "../../api/generated/MarketOverviewDisclosureCategory";
 import type { MarketOverviewDisclosureItem } from "../../api/generated/MarketOverviewDisclosureItem";
 import type { MarketOverviewRrgPoint } from "../../api/generated/MarketOverviewRrgPoint";
 import type { MarketOverviewRrgQuadrant } from "../../api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
-import type { MarketOverviewSessionWindow } from "../../api/generated/MarketOverviewSessionWindow";
-import type { MarketOverviewSessionWindowId } from "../../api/generated/MarketOverviewSessionWindowId";
-import { MINUS } from "../../lib/format";
 
-const whole = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-const oneDecimal = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const twoDecimals = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export interface RrgBounds {
@@ -130,78 +124,6 @@ export function rrgArrowPolygon(
   const py = ux * halfWidth;
   return `${tipX.toFixed(1)},${tipY.toFixed(1)} ${(baseX + px).toFixed(1)},${(baseY + py).toFixed(1)} ${(baseX - px).toFixed(1)},${(baseY - py).toFixed(1)}`;
 }
-
-export const SESSION_SUBJECTS = [
-  { key: "foreignDeltaEok", id: "foreign", label: "외국인" },
-  { key: "institutionDeltaEok", id: "institution", label: "기관" },
-  { key: "individualDeltaEok", id: "individual", label: "개인" },
-  { key: "programDeltaEok", id: "program", label: "프로그램" },
-] as const;
-
-export type SessionSubjectKey = (typeof SESSION_SUBJECTS)[number]["key"];
-
-export function sessionMaxAbsEok(windows: readonly MarketOverviewSessionWindow[]): number {
-  let maxAbs = 0;
-  for (const window of windows) {
-    for (const subject of SESSION_SUBJECTS) {
-      const value = Math.abs(window[subject.key]);
-      if (Number.isFinite(value) && value > maxAbs) maxAbs = value;
-    }
-  }
-  return maxAbs > 0 ? maxAbs : 1;
-}
-
-export function sessionBarPercent(deltaEok: number, maxAbs: number): number {
-  if (!Number.isFinite(deltaEok) || maxAbs <= 0) return 0;
-  const raw = (Math.abs(deltaEok) / maxAbs) * 100;
-  return Math.min(100, Math.max(deltaEok === 0 ? 0 : 4, raw));
-}
-
-export const SESSION_FUTURES_SUBJECTS = [
-  { key: "foreignDeltaEok", id: "foreign", label: "선물·외" },
-] as const;
-
-export type SessionFuturesSubjectKey = (typeof SESSION_FUTURES_SUBJECTS)[number]["key"];
-
-export function sessionFuturesMaxAbsEok(windows: readonly MarketOverviewSessionWindow[]): number {
-  let maxAbs = 0;
-  for (const window of windows) {
-    const futures = window.futures;
-    if (futures === undefined || !futures.traded) continue;
-    for (const subject of SESSION_FUTURES_SUBJECTS) {
-      const value = Math.abs(futures[subject.key]);
-      if (Number.isFinite(value) && value > maxAbs) maxAbs = value;
-    }
-  }
-  return maxAbs > 0 ? maxAbs : 1;
-}
-
-export function sessionFuturesWindowNote(id: MarketOverviewSessionWindowId): string {
-  if (id === "nxtPre") return "선물 08:45–";
-  if (id === "krxClose") return "선물 ~16:10";
-  return "";
-}
-
-export function orderbookPressureOf(
-  book: Pick<MarketOverviewBrokerBook, "totalBidRemaining" | "totalAskRemaining" | "buyPressurePct">,
-): { buyPct: number; sellPct: number } {
-  if (book.totalBidRemaining <= 0 && book.totalAskRemaining <= 0) {
-    return { buyPct: 0, sellPct: 0 };
-  }
-  const buyPct = Math.min(100, Math.max(0, Number.isFinite(book.buyPressurePct) ? book.buyPressurePct : 0));
-  const sellPct = Math.round((100 - buyPct) * 10) / 10;
-  return { buyPct, sellPct };
-}
-
-export function formatShares(shares: number): string {
-  const abs = Math.abs(shares);
-  const sign = shares < 0 ? MINUS : "";
-  if (abs >= 100_000_000) return `${sign}${oneDecimal.format(abs / 100_000_000)}억주`;
-  if (abs >= 10_000) return `${sign}${oneDecimal.format(abs / 10_000)}만주`;
-  return `${sign}${whole.format(abs)}주`;
-}
-
-export const signedShares = (shares: number): string => (shares > 0 ? "+" : "") + formatShares(shares);
 
 export type DisclosureFilter = "all" | MarketOverviewDisclosureCategory;
 

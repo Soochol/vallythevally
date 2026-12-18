@@ -6,7 +6,7 @@ import { marketOverviewBaseline, marketOverviewScopedCalls } from "./fixtures/ma
 import { expect, test } from "./harness";
 
 const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
-const rrgCard = (page: Page) => main(page).getByRole("region", { name: "로테이션 RRG", exact: true });
+const rrgCard = (page: Page) => main(page).getByRole("region", { name: "순환 지도", exact: true });
 
 async function revealRrg(page: Page) {
   const card = rrgCard(page);
@@ -106,7 +106,7 @@ test("점이 하나뿐인 업종 계열은 화살표 대신 머리 동그라미�
 
   await page.goto("/market");
   const rrg = await revealRrg(page);
-  await rrg.getByRole("group", { name: "RRG 대상" }).getByRole("button", { name: "업종" }).click();
+  await rrg.getByRole("group", { name: "순환 지도 대상" }).getByRole("button", { name: "업종" }).click();
 
   await expect(rrg.locator(".mk-rrg-series")).toHaveCount(singlePointSectors.length);
   await expect(rrg.locator(".mk-rrg-head")).toHaveCount(singlePointSectors.length);
@@ -222,7 +222,7 @@ test("테마 60개에서 상위 12 궤적과 나머지 48 흐린 점을 그리�
   await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(47);
   expect(marketOverviewScopedCalls(scenario, "pro", "all")).toBe(1);
 
-  await rrg.getByRole("group", { name: "RRG 대상" }).getByRole("button", { name: "업종" }).click();
+  await rrg.getByRole("group", { name: "순환 지도 대상" }).getByRole("button", { name: "업종" }).click();
   await expect(trailCtl).toHaveCount(0);
 });
 

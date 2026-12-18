@@ -11,14 +11,11 @@ import type { MarketOverviewSectorsCard } from "../api/generated/MarketOverviewS
 import type { MarketOverviewStreaksCard } from "../api/generated/MarketOverviewStreaksCard";
 import type { MarketOverviewThemesCard } from "../api/generated/MarketOverviewThemesCard";
 import type { MarketOverviewTurnoverCard } from "../api/generated/MarketOverviewTurnoverCard";
-import type { MarketOverviewViCard } from "../api/generated/MarketOverviewViCard";
-import type { Ranking } from "../api/generated/Ranking";
 import { serverMarketClosedNow } from "../stores/marketClosed";
 import { pollIntervalMs } from "../lib/marketSession";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { fetchBarsPage } from "../api/bars";
 import { getJson } from "../api/http";
-import { fetchRanking } from "../api/rankings";
 import { withReadableFailedParts } from "../api/readableErrorBodies";
 
 export const MARKET_REFRESH_MS = 60_000;
@@ -78,14 +75,6 @@ export const marketDerivedQuery = (scope: MarketOverviewScope) =>
 export const marketThemesQuery = () =>
   queryOptions({ queryKey: ["market-overview", "themes"], queryFn: ({ signal }) => getCard<MarketOverviewThemesCard>("/api/market-overview/themes", signal), ...refreshing });
 
-export const marketViQuery = (scope: MarketOverviewScope) =>
-  queryOptions({
-    queryKey: ["market-overview", "vi", scope],
-    queryFn: ({ signal }) => getCard<MarketOverviewViCard>(scopedPath("vi", scope), signal),
-    ...refreshingBase,
-    placeholderData: (previous) => (previous !== undefined && previous.scope === scope ? previous : undefined),
-  });
-
 export const marketProQuery = (scope: MarketOverviewScope) =>
   queryOptions({
     queryKey: ["market-overview", "pro", scope],
@@ -93,9 +82,6 @@ export const marketProQuery = (scope: MarketOverviewScope) =>
     ...refreshingBase,
     placeholderData: (previous) => (previous !== undefined && previous.scope === scope ? previous : undefined),
   });
-
-export const marketRankingQuery = (ranking: Ranking) =>
-  queryOptions({ queryKey: ["market-overview", "ranking", ranking], queryFn: () => fetchRanking(ranking, 1, "user"), ...refreshing });
 
 type Gate = { enabled: boolean };
 
@@ -108,6 +94,4 @@ export const useMarketTurnover = (market: Market, period: MarketOverviewPeriod, 
 export const useMarketStreaks = (market: Market, { enabled }: Gate) => useQuery({ ...marketStreaksQuery(market), enabled });
 export const useMarketDerived = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketDerivedQuery(scope), enabled });
 export const useMarketThemes = ({ enabled }: Gate) => useQuery({ ...marketThemesQuery(), enabled });
-export const useMarketVi = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketViQuery(scope), enabled });
 export const useMarketPro = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketProQuery(scope), enabled });
-export const useMarketRanking = (ranking: Ranking, { enabled }: Gate) => useQuery({ ...marketRankingQuery(ranking), enabled });

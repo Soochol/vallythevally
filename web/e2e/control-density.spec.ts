@@ -638,7 +638,7 @@ test("창 안 plain Segmented 모양과 DrawingDetails 탭 모양이 깨지지 �
   });
 });
 
-test("데스크톱에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호가주문창 빈 상태가 가로로 넘치지 않는다", async ({ scenario, page }) => {
+test("데스크톱에서 362px 호가주문창 빈 상태가 가로로 넘치지 않는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, (w) => w, false);
   await page.evaluate(() => {
@@ -656,15 +656,6 @@ test("데스크톱에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호�
     clientWidth: el.clientWidth,
   }));
   expect(winOverflow.scrollWidth).toBeLessThanOrEqual(winOverflow.clientWidth);
-
-  await page.goto("/market");
-  const mkTabs = page.locator(".mk-tabs");
-  await expect(mkTabs).toBeVisible();
-  const mkPad = await mkTabs.evaluate((el) => ({
-    padLeft: parseFloat(getComputedStyle(el).paddingLeft),
-    padTop: parseFloat(getComputedStyle(el).paddingTop),
-  }));
-  expect(mkPad).toEqual({ padLeft: 0, padTop: 0 });
 });
 
 test("데스크톱 최대 밀집에서 좁은 체결창 톱니·조건식 토큰이 24px 하한을 지키고 시스템 설정 IP 칩이 버튼 높이와 맞는다", async ({ scenario, page }) => {

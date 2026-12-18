@@ -1,7 +1,6 @@
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewMaHistoryPoint } from "../../api/generated/MarketOverviewMaHistoryPoint";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import type { MarketOverviewViEvent } from "../../api/generated/MarketOverviewViEvent";
 
 const oneDecimal = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -32,25 +31,6 @@ export function bucketTone(label: string): "up" | "down" | "flat" {
   if (trimmed.startsWith("+") || trimmed.startsWith("≥+")) return "up";
   if (trimmed.startsWith("-") || trimmed.startsWith("≤-") || trimmed.startsWith("−")) return "down";
   return "flat";
-}
-
-export function formatViTime(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length === 6) return `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4, 6)}`;
-  if (digits.length === 4) return `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
-  return raw;
-}
-
-export function viKindLabel(event: Pick<MarketOverviewViEvent, "staticVi" | "dynamicVi">): string {
-  if (event.staticVi && event.dynamicVi) return "정적·동적";
-  if (event.staticVi) return "정적";
-  if (event.dynamicVi) return "동적";
-  return "VI";
-}
-
-export function attributionBarPercent(points: number, maxAbs: number): number {
-  if (maxAbs <= 0) return 0;
-  return Math.min(100, (Math.abs(points) / maxAbs) * 100);
 }
 
 export function thrustToneOf(percent: number): "up" | "down" | "flat" {

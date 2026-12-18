@@ -107,7 +107,7 @@ export function DisclosureRadarCard({ scope, enabled }: { scope: MarketOverviewS
 
   return (
     <CardShell
-      title="핵심 공시 레이더"
+      title="주요 공시"
       card="disclosures"
       basis={
         <>
@@ -124,7 +124,7 @@ export function DisclosureRadarCard({ scope, enabled }: { scope: MarketOverviewS
         </>
       }
     >
-      <Loaded query={query} label="핵심 공시 레이더" skeleton={PRO_SKELETON}>
+      <Loaded query={query} label="주요 공시" skeleton={PRO_SKELETON}>
         {(card) => (
           <PartView part={card.disclosures} onRetry={() => void query.refetch()}>
             {(radar) => <DisclosureRadarBody radar={radar} />}

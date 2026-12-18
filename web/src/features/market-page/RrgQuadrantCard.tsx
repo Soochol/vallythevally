@@ -368,7 +368,7 @@ function RrgPlot({
   );
 
   if (seriesList.length === 0 || activeSeries === undefined) {
-    return <EmptyNote>표시할 RRG 궤적 자료가 없습니다</EmptyNote>;
+    return <EmptyNote>표시할 궤적 자료가 없습니다</EmptyNote>;
   }
 
   const activeLast = activeSeries.points.at(-1);
@@ -402,7 +402,7 @@ function RrgPlot({
           viewBox={`0 0 ${RRG_SVG_W} ${RRG_SVG_H}`}
           data-has-active={activeCode !== null ? "true" : "false"}
           role="img"
-          aria-label={`로테이션 RRG 4분면 그래프 ${plotList.length}개 궤적`}
+          aria-label={`순환 지도 4분면 그래프 ${plotList.length}개 궤적`}
           onPointerOver={handlePointerOver}
           onPointerOut={handlePointerOut}
           onFocus={handleFocus}
@@ -585,7 +585,7 @@ function RrgPlot({
 
         <ul
           className="mk-rrg-chips"
-          aria-label="RRG 궤적 목록"
+          aria-label="궤적 목록"
           onPointerOver={handlePointerOver}
           onPointerOut={handlePointerOut}
           onFocus={handleFocus}
@@ -651,17 +651,17 @@ export function RrgQuadrantCard({
 
   return (
     <CardShell
-      title="로테이션 RRG"
+      title="순환 지도"
       card="rrg"
       basis={<ScopeBasisBadge scope={scope} />}
       controls={
         <>
-          <Segmented label="RRG 대상" mode="pressed" size="sm" value={mode} options={RRG_MODES} onChange={onModeChange} />
+          <Segmented label="순환 지도 대상" mode="pressed" size="sm" value={mode} options={RRG_MODES} onChange={onModeChange} />
           {asOf !== null && <span className="mk-card-meta mk-num">{asOf}</span>}
         </>
       }
     >
-      <Loaded query={query} label="로테이션 RRG" skeleton={RRG_SKELETON}>
+      <Loaded query={query} label="순환 지도" skeleton={RRG_SKELETON}>
         {(card) => (
           <PartView part={card.rrg} onRetry={() => void query.refetch()}>
             {(rrg) => <RrgContent rrg={rrg} mode={mode} externalPin={externalPin} />}
