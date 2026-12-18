@@ -230,7 +230,7 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   await pickChartPeriod(page, "주");
   await pollSaved(() => scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}`).length).toBeGreaterThan(0);
   await pending.received;
-  const source = head(page, "watchlist");
+  const source = head(page, "watchlist").locator(".window-title");
   const original = await boxOf(frame(page, "watchlist"));
   const target = await boxOf(head(page, "cell-0"));
   await drag(page, source, { x: target.x + 150, y: target.y + target.height / 2 }, false);
