@@ -63,7 +63,7 @@
   background: color-mix(in srgb, var(--overlay) 88%, transparent);
   color: var(--text);
   font-size: var(--fs-s);
-  font-weight: 600;
+  font-weight: 500;
   text-align: center;
   pointer-events: none;
 }
@@ -95,7 +95,7 @@
   flex: 0 1 auto;
   min-width: 28px;
   font-size: var(--ctrl-fs-s);
-  font-weight: 600;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -108,7 +108,7 @@
   padding: 0 var(--s1);
   border-radius: var(--r-s);
   font-size: var(--fs-row-sub);
-  font-weight: 600;
+  font-weight: 500;
   line-height: max(14px, calc(var(--win-chip-h) - 2px));
   background: var(--warning-soft);
   color: var(--warning);
@@ -357,7 +357,7 @@
   overflow: hidden;
 }
 .tm-foot-side b {
-  font-weight: 600;
+  font-weight: 500;
 }
 .tm-foot-mid {
   flex: none;

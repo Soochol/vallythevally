@@ -67,7 +67,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, blocke
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line-subtle">
     <div ref={head} data-chart-control data-save-shown={saveShown || undefined} className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
-        <ScreenerMenu label={CHOOSER} items={chooserItems}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[600]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
+        <ScreenerMenu label={CHOOSER} items={chooserItems}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[500]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
       </fieldset>
       {summary}
       {saveShown && <button type="button" title="저장 (Ctrl+S)" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" disabled={!canSave} onClick={save}>{busy ? "저장 중" : "저장"}</button>}
@@ -125,7 +125,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
   };
   return <Popover role="dialog" aria-label="조건 편집 창" anchor={opener} anchorRect={beside} placement="left" focus={false} blockChartKeys={false} onClose={onClose} onKeyDown={onKeyDown} solid className="sentence-editor-window flex w-[476px] flex-col">
     <header className="flex flex-none items-center gap-2 border-b border-line-subtle py-2 pl-3 pr-2">
-      <input aria-label="조건식 이름" aria-invalid={nameError !== null} disabled={busy} autoComplete="off" value={draft.name} onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))} className="min-w-0 flex-1 rounded-m border border-transparent bg-transparent px-2 py-1 text-l font-semibold text-text outline-none hover:border-line focus:border-accent aria-invalid:border-danger" />
+      <input aria-label="조건식 이름" aria-invalid={nameError !== null} disabled={busy} autoComplete="off" value={draft.name} onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))} className="min-w-0 flex-1 rounded-m border border-transparent bg-transparent px-2 py-1 text-l font-medium text-text outline-none hover:border-line focus:border-accent aria-invalid:border-danger" />
       <button type="button" className="icon-btn flex-none" aria-label="닫기" onClick={onClose}><CloseIcon /></button>
     </header>
     <div role="group" aria-label="빠른 조건 프리셋" className="flex flex-none flex-wrap items-center gap-1 px-3 py-1">

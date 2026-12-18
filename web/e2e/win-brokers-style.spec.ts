@@ -439,9 +439,9 @@ test("기본 보기는 두 쪽 모두 오른쪽 끝에서 왼쪽으로 자라는
   expect(look.bars.some((bar) => bar.side === "buy"), note).toBe(true);
   for (const bar of look.bars) expect(bar.gap, note).toBeLessThanOrEqual(0);
   expect(look.bars.every((bar) => bar.gap === look.bars[0]!.gap), note).toBe(true);
-  expect(look.heads, note).toEqual(["600", "600"]);
+  expect(look.heads, note).toEqual(["400", "400"]);
   expect(look.totals.map((cell) => cell.text.replace(/[\d,]+/, "")), note).toEqual(["합계", "", "합계", ""]);
-  expect([look.totals[1]!.weight, look.totals[3]!.weight], note).toEqual(["600", "600"]);
+  expect([look.totals[1]!.weight, look.totals[3]!.weight], note).toEqual(["500", "500"]);
   expect([look.totals[1]!.color, look.totals[3]!.color], note).toEqual([look.down, look.up]);
   expect(look.stamps, note).toBe(0);
   expect(look.tagGaps.length, note).toBeGreaterThan(0);

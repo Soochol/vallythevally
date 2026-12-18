@@ -44,7 +44,7 @@
   font-size: var(--fs-row-sub);
   font-variant-numeric: tabular-nums;
   user-select: none;
-  fill: var(--text-3);
+  fill: var(--text-2);
 }
 
 .idx-badge-text {
@@ -107,7 +107,7 @@
 
 .idx-label-pct {
   font-size: var(--fs-row);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-2);
 }
 

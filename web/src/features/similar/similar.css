@@ -72,7 +72,7 @@
   min-width: 0;
   overflow: hidden;
   font-size: var(--fs-m);
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -93,7 +93,7 @@
 }
 
 .sim-ref-range {
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: var(--fs-s);
   font-variant-numeric: tabular-nums;
 }
@@ -105,7 +105,7 @@
 
 .sim-ref-flow {
   overflow: hidden;
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: var(--fs-s);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -127,7 +127,7 @@
 .sim-lib-dirty {
   flex-shrink: 0;
   color: var(--case);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sim-filters {
@@ -167,7 +167,7 @@
 
 .sim-detail-label {
   flex: none;
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: var(--fs-s);
 }
 
@@ -181,7 +181,7 @@
 .sim-list-title {
   flex: none;
   font-size: var(--fs-s);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sim-list-stats {
@@ -306,7 +306,7 @@
 
 .sim-score-num {
   font-size: var(--fs-m);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -392,7 +392,7 @@
 }
 
 .sim-factor-val {
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -432,14 +432,14 @@
 .sim-empty-title {
   margin: 0;
   font-size: var(--fs-m);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
 }
 
 .sim-empty-desc {
   margin: 0;
   font-size: var(--fs-s);
-  color: var(--text-2);
+  color: var(--text-3);
   max-width: 280px;
 }
 

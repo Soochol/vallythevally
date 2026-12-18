@@ -16,7 +16,7 @@
   background-color: var(--accent-soft);
   color: var(--text);
   font-size: var(--fs-row-sub);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.1;
   white-space: nowrap;
 }

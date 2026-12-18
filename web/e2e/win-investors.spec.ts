@@ -438,7 +438,7 @@ test("요약은 개인·외국인·기관계 세 칸으로 이름·금액·연�
   expect(lines.groupEdges).toBe(0);
 });
 
-test("일별 투자자 도구 줄의 종목 이름은 굵기 600이고 고른 보기 항목은 본문색이다", async ({ page, scenario }) => {
+test("일별 투자자 도구 줄의 종목 이름은 굵기 500이고 고른 보기 항목은 본문색이다", async ({ page, scenario }) => {
   await openInvestorsAt(page, scenario, 640);
   const win = page.getByTestId("investors-window");
   const look = await win.evaluate((root) => {
@@ -457,7 +457,7 @@ test("일별 투자자 도구 줄의 종목 이름은 굵기 600이고 고른 �
     };
   });
   const note = JSON.stringify(look);
-  expect(look.nameWeight, note).toBe("600");
+  expect(look.nameWeight, note).toBe("500");
   expect(look.selectedColor, note).toBe(look.text);
   expect(look.selectedWeight, note).toBe("600");
 });

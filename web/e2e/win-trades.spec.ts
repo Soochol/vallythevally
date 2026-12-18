@@ -158,7 +158,7 @@ test("큰 체결 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
   expect(look.right).toBe(4);
   expect(look.textLeft).toBe(12);
   expect(look.radius).toBe("4px");
-  expect(look.nameWeight).toBe("600");
+  expect(look.nameWeight).toBe("500");
 });
 
 test("체결 설정 미리보기는 실제 체결 창처럼 가격은 기본 글자색이고 체결량에만 방향 색이 있다", async ({ page, scenario }) => {

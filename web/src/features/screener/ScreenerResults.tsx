@@ -127,8 +127,8 @@ export function Results({
       return (
         <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
-            <span className="block font-[600] text-warning">분봉 조건을 실행할 수 없습니다</span>
-            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+            <span className="block font-[500] text-warning">분봉 조건을 실행할 수 없습니다</span>
+            <span className="block text-xs text-text-3">{message} {KEPT_RESULT}</span>
           </span>
         </div>
       );
@@ -137,8 +137,8 @@ export function Results({
       return (
         <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
-            <span className="block font-[600] text-warning">분봉 수집이 지연되고 있습니다</span>
-            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+            <span className="block font-[500] text-warning">분봉 수집이 지연되고 있습니다</span>
+            <span className="block text-xs text-text-3">{message} {KEPT_RESULT}</span>
           </span>
           <RetryButton disabled={block !== null} onClick={onRun} />
         </div>
@@ -149,8 +149,8 @@ export function Results({
         <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-accent-soft px-3 py-2">
           <span className="mt-0.5 flex-none text-text"><SpinnerIcon size={12} /></span>
           <span className="min-w-0 flex-1 text-s">
-            <span className="block font-[600] text-text">수정 이력 업데이트를 자동으로 시작했습니다</span>
-            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+            <span className="block font-[500] text-text">수정 이력 업데이트를 자동으로 시작했습니다</span>
+            <span className="block text-xs text-text-3">{message} {KEPT_RESULT}</span>
           </span>
         </div>
       );
@@ -160,8 +160,8 @@ export function Results({
         <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-accent-soft px-3 py-2">
           <span className="mt-0.5 flex-none text-text"><SpinnerIcon size={12} /></span>
           <span className="min-w-0 flex-1 text-s">
-            <span className="block font-[600] text-text">수정 이력 업데이트가 진행 중입니다</span>
-            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+            <span className="block font-[500] text-text">수정 이력 업데이트가 진행 중입니다</span>
+            <span className="block text-xs text-text-3">{message} {KEPT_RESULT}</span>
           </span>
           <RetryButton disabled onClick={onRun} />
         </div>
@@ -171,8 +171,8 @@ export function Results({
       return (
         <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
-            <span className="block font-[600] text-warning">확정 이력 확인이 필요합니다</span>
-            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+            <span className="block font-[500] text-warning">확정 이력 확인이 필요합니다</span>
+            <span className="block text-xs text-text-3">{message} {KEPT_RESULT}</span>
           </span>
           {!copyMode && (
             <button
@@ -192,7 +192,7 @@ export function Results({
       <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle px-3 py-2">
         <span className="min-w-0 flex-1 text-s">
           <span className="block text-danger">실행하지 못했습니다: {message}</span>
-          <span className="block text-xs text-text-2">{KEPT_RESULT}</span>
+          <span className="block text-xs text-text-3">{KEPT_RESULT}</span>
         </span>
         <RetryButton disabled={block !== null} onClick={onRun} />
       </div>
@@ -411,10 +411,10 @@ function ResultList({
         >
           <span className="conn-dot mt-1 flex-none" data-tone="amber" />
           <div className="min-w-0 flex-1">
-            <p className="font-[600] text-warning">
+            <p className="font-[500] text-warning">
               수정 이력 불일치 지속 {count(refetch.persistentMismatchCount)}종목 제외 ({formatMismatchSample(refetch.persistentMismatches, refetch.persistentMismatchCount)})
             </p>
-            <p className="mt-0.5 leading-[1.45] text-text-2">
+            <p className="mt-0.5 leading-[1.45] text-text-3">
               재조회 뒤에도 확정 일봉이 오늘 기준가와 맞지 않아 판정에서 뺐습니다. 나머지 종목은 정상 판정했습니다.
             </p>
           </div>

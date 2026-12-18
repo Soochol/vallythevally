@@ -229,7 +229,7 @@ function sameGeometryInputs(first: LegendGeometryInputs, second: LegendGeometryI
 export class Legend {
   readonly root = el("div", "chart-legend pointer-events-none absolute left-3 top-4 flex flex-col gap-1");
   readonly body = el("div", "relative z-[calc(var(--z-chart-extreme)+1)] flex min-w-0 flex-col gap-1");
-  private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-m font-semibold");
+  private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-m font-medium");
   private readonly nameFallback = el("span", "pointer-events-none truncate");
   readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 max-w-full items-center gap-1");
   private readonly sub = el("span", "flex-none text-s text-text-3");

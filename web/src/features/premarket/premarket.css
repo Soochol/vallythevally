@@ -4,11 +4,11 @@
 }
 .pm { container:pm / inline-size; --pm-side-w:calc(120px + var(--win-pad-x)); display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; background:var(--strip-bg, var(--surface)); color:var(--text); font-family:var(--font-sans); font-variant-numeric:tabular-nums; }
 .pm-head-metrics { display:flex; flex:0 1 auto; align-items:center; gap:var(--s3); min-width:0; overflow:hidden; white-space:nowrap; }
-.pm-sym-name { flex:0 1 auto; min-width:42px; overflow:hidden; color:var(--text); font-size:var(--fs-b); font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.pm-sym-name { flex:0 1 auto; min-width:42px; overflow:hidden; color:var(--text); font-size:var(--fs-b); font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
 .pm-head-price, .pm-head-vol { flex:0 1 auto; }
 .pm-live-tag { gap:var(--s1); }
 .pm-help-popover { min-width:240px; }
-.pm-help-label { display:inline-flex; align-items:center; gap:var(--s2); color:var(--text-2); }
+.pm-help-label { display:inline-flex; align-items:center; gap:var(--s2); color:var(--text-3); }
 .pm-swatch-band { display:inline-block; width:14px; height:8px; border-radius:var(--r-s); flex:none; }
 .pm-swatch-band[data-tier=outer] { background:color-mix(in srgb, var(--text-3) 14%, transparent); }
 .pm-swatch-band[data-tier=inner] { background:color-mix(in srgb, var(--text-3) 26%, transparent); }
@@ -71,9 +71,9 @@
 .pm-spoof-zone { fill:color-mix(in srgb, var(--warning) 5%, transparent); }
 .pm-grid-line { stroke:var(--grid-h); stroke-width:1; }
 .pm-zero-line { stroke:var(--line-strong); stroke-width:1.1; stroke-dasharray:4 3; }
-.pm-panel-tag { fill:var(--text-3); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-weight:600; }
-.pm-axis-text { fill:var(--text-3); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; }
-.pm-axis-zero { fill:var(--text-2); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-weight:600; font-variant-numeric:tabular-nums; }
+.pm-panel-tag { fill:var(--text-3); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-weight:400; }
+.pm-axis-text { fill:var(--text-2); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; }
+.pm-axis-zero { fill:var(--text-2); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-weight:400; font-variant-numeric:tabular-nums; }
 .pm-band-group { transition:opacity var(--dur) var(--ease); }
 .pm-band-group[data-dimmed=true] { opacity:0.58; }
 .pm-band-outer { fill:color-mix(in srgb, var(--text-3) 10%, transparent); }
@@ -92,7 +92,7 @@
 .pm-cmp-area { fill:color-mix(in srgb, var(--series-1) 12%, transparent); }
 .pm-cmp-line { fill:none; stroke:var(--series-1); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .pm-cmp-dot { fill:var(--series-1); stroke:var(--chart-bg); stroke-width:1.5; }
-.pm-cmp-label { fill:var(--series-1); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-weight:600; font-variant-numeric:tabular-nums; }
+.pm-cmp-label { fill:var(--series-1); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-weight:500; font-variant-numeric:tabular-nums; }
 .pm-live-guide { stroke:color-mix(in srgb, var(--text-2) 28%, transparent); stroke-width:1; stroke-dasharray:2 3; }
 .pm-focus-dot { stroke:var(--chart-bg); stroke-width:1.5; }
 .pm-focus-dot[data-kind=price][data-state=above] { fill:var(--up); }
@@ -101,7 +101,7 @@
 .pm-focus-dot[data-state=inside] { fill:color-mix(in srgb, var(--text) 82%, transparent); }
 .pm-focus-dot[data-kind=price][data-state=solo] { fill:var(--ind-1); }
 .pm-focus-dot[data-kind=vol][data-state=solo] { fill:var(--accent); }
-.pm-end-label { fill:var(--text); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-weight:600; font-variant-numeric:tabular-nums; }
+.pm-end-label { fill:var(--text); font-family:var(--font-sans); font-size:var(--fs-row-sub); font-weight:500; font-variant-numeric:tabular-nums; }
 .pm-end-label[data-tone=up] { fill:var(--up); }
 .pm-end-label[data-tone=down] { fill:var(--down); }
 .pm-end-label[data-tone=flat] { fill:var(--text-2); }

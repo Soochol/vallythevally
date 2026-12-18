@@ -134,7 +134,7 @@
 
 [data-density] { --row-ctl-h: min(var(--ctl-s), calc(var(--row-h) - var(--size-2))); --row-pair-h: calc(var(--row-h) + var(--size-20)); }
 .hm-pinned-scope { --hm-bar-bg: var(--bg); }
-.ui-colhead { --colhead-h: var(--win-colhead-h); --colhead-fs: var(--fs-row-sub); --colhead-fw: 500; --colhead-color: var(--text-3); --colhead-bg: var(--strip-cover); --colhead-line: var(--line-subtle); }
+.ui-colhead { --colhead-h: var(--win-colhead-h); --colhead-fs: var(--fs-row-sub); --colhead-fw: 400; --colhead-color: var(--text-3); --colhead-bg: var(--strip-cover); --colhead-line: var(--line-subtle); }
 .ui-colhead[data-surface="phone"] { --colhead-fs: var(--fs-xs); }
 .ui-colhead[data-surface="page"] { --colhead-h: var(--colhead-h-page); --colhead-fs: var(--fs-xs); --colhead-bg: transparent; }
 

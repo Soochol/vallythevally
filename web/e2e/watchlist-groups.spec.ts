@@ -343,13 +343,13 @@ test("휴대폰에서 두 자리에 있는 종목은 고른 자리에서만 빼�
   await expect(toast(page)).toContainText("관심종목에서 뺐습니다: 에코프로");
 });
 
-test("메모 글자는 굵기 600이고 종목 줄은 들여쓰지 않고 창 여백에서 시작한다", async ({ scenario, page }) => {
+test("메모 글자는 굵기 500이고 종목 줄은 들여쓰지 않고 창 여백에서 시작한다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "g1", name: "반도체", symbols: ["005930", "000660"] },
     { id: "g2", name: "2차전지", symbols: ["086520"] },
   ]);
   await open(page);
-  await expect(memo(page, "반도체").getByText("반도체")).toHaveCSS("font-weight", "600");
+  await expect(memo(page, "반도체").getByText("반도체")).toHaveCSS("font-weight", "500");
   const indent = await row(page, "005930").evaluate((el) => el.querySelector(".symbol-mark")!.getBoundingClientRect().left - el.getBoundingClientRect().left);
   expect(Math.round(indent)).toBe(12);
 });

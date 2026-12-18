@@ -1,6 +1,6 @@
 .win-toolbar { box-sizing:border-box; display:flex; flex:none; align-items:center; gap:var(--s1); height:var(--win-toolbar-h); padding:0 var(--s1) 0 var(--win-pad-x); min-width:0; }
 .win-toolbar .inline-sym-trigger { display:inline-flex; align-items:center; height:var(--ctl-s); }
-.win-toolbar .mw-head-name { font-size:var(--ctrl-fs-b); font-weight:600; }
+.win-toolbar .mw-head-name { font-size:var(--ctrl-fs-b); font-weight:500; }
 .win-toolbar[data-buttons] { padding-left:calc(var(--win-pad-x) - min(var(--s2), var(--win-pad-x))); }
 .win-toolbar-trailing { display:flex; flex:none; align-items:center; gap:var(--s1); margin-left:auto; }
 .win-summary { box-sizing:border-box; display:flex; flex:none; align-items:center; gap:var(--s3); height:var(--win-summary-h); padding:0 var(--win-pad-x); min-width:0; overflow:hidden; font-size:var(--fs-s); white-space:nowrap; }
@@ -9,7 +9,7 @@
 .win-summary[data-buttons] > .win-tag { margin-inline:var(--s2); }
 .win-figure { display:inline-flex; flex:0 1 auto; align-items:baseline; gap:var(--s1); min-width:0; font-size:var(--fs-s); white-space:nowrap; }
 .win-figure-label { flex:none; color:var(--text-3); font-size:var(--fs-s); font-weight:400; }
-.win-figure-value { min-width:0; overflow:hidden; color:var(--text); font-weight:600; text-overflow:ellipsis; }
+.win-figure-value { min-width:0; overflow:hidden; color:var(--text); font-weight:500; text-overflow:ellipsis; }
 .win-figure-value[data-tone=up] { color:var(--up); }
 .win-figure-value[data-tone=down] { color:var(--down); }
 .win-text-btn { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:var(--s1); height:var(--ctl-s); padding:0 var(--s2); border:0; border-radius:var(--r-s); background:transparent; color:var(--text-2); font:inherit; font-size:var(--fs-s); font-weight:500; line-height:1; white-space:nowrap; cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
@@ -23,7 +23,7 @@
 .win-text-btn:focus-visible { outline:none; box-shadow:var(--ring-focus); }
 .win-text-btn:disabled { color:var(--text-off); cursor:not-allowed; }
 .win-card { min-width:0; border-radius:var(--r-m); background:var(--hover); }
-.win-tag { display:inline-flex; flex:none; align-items:center; height:var(--win-tag-h); padding:0 var(--s1); border-radius:var(--r-s); background:var(--raised); color:var(--text-2); font-size:var(--fs-xs); font-weight:500; line-height:1; white-space:nowrap; }
+.win-tag { display:inline-flex; flex:none; align-items:center; height:var(--win-tag-h); padding:0 var(--s1); border-radius:var(--r-s); background:var(--raised); color:var(--text-2); font-size:var(--fs-xs); font-weight:400; line-height:1; white-space:nowrap; }
 .win-toolbar-reading { display:inline-flex; align-items:center; gap:var(--s1); padding-right:var(--s2); color:var(--text-3); font-size:var(--fs-s); white-space:nowrap; }
 .win-figure-btn { align-items:center; height:var(--ctl-s); padding:0 var(--s1); border:0; border-radius:var(--r-s); background:transparent; font:inherit; font-size:var(--fs-s); cursor:pointer; transition:background-color var(--dur-fast) var(--ease); }
 .win-figure-btn:hover:not(:disabled) { background:var(--hover); }

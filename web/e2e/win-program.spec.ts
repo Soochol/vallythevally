@@ -375,7 +375,7 @@ test("큰 변화 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
   expect(look.sparkRight, note).toBeGreaterThanOrEqual(12);
   expect(Math.abs(look.priceRight / look.width - 206 / 315), note).toBeLessThan(0.02);
   expect(look.radius).toBe("4px");
-  expect(look.nameWeight).toBe("600");
+  expect(look.nameWeight).toBe("500");
 });
 
 test("크게 움직인 줄에만 체결창과 같은 배경색이 있다", async ({ page, scenario }) => {

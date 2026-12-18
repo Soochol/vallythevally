@@ -5,13 +5,13 @@
 .thm-col-breadth { grid-column:4 / -1; padding-left:var(--s3); }
 .thm-ratio-compact { display:none; }
 .thm-meta { font-size:var(--fs-row-sub); color:var(--text-3); }
-.thm-stale { flex:none; font-size:var(--fs-row-sub); font-weight:600; color:var(--warning); }
+.thm-stale { flex:none; font-size:var(--fs-row-sub); font-weight:500; color:var(--warning); }
 .thm-incomplete { color:var(--warning); }
 .thm-members-stale { display:flex; align-items:center; justify-content:space-between; gap:var(--win-gap); padding:var(--s0) var(--s2); font-size:var(--fs-row-sub); color:var(--warning); }
 .thm-body { flex:1; min-height:0; overflow:auto; }
 .thm-row { width:100%; height:var(--row-h); padding:0 var(--win-pad-x); text-align:left; font-size:var(--fs-row); font-variant-numeric:tabular-nums; }
 .thm-row:hover, .thm-row:focus-visible, .thm-row[aria-expanded=true] { background:var(--hover); outline:none; }
-.thm-name { overflow:hidden; font-weight:600; color:var(--text); text-overflow:ellipsis; white-space:nowrap; }
+.thm-name { overflow:hidden; font-weight:500; color:var(--text); text-overflow:ellipsis; white-space:nowrap; }
 .thm-num { text-align:right; font-variant-numeric:tabular-nums; }
 .thm-ratio { white-space:nowrap; }
 .thm-up { color:var(--up); }

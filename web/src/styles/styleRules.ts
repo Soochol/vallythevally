@@ -513,8 +513,12 @@ function sharedHeadClasses(files: readonly SourceFile[]): Set<string> {
   return new Set(names);
 }
 
+const SELECTOR_COMBINATOR = /(?<![(\s])\s*[>+~]\s*|\s+(?![^()]*\))/;
+
+const lastCompoundOf = (selector: string): string => selector.trim().split(SELECTOR_COMBINATOR).at(-1) ?? "";
+
 function targetsColumnHead(selector: string, headClasses: ReadonlySet<string>): boolean {
-  const compounds = selector.trim().split(/(?<![(\s])\s*[>+~]\s*|\s+(?![^()]*\))/);
+  const compounds = selector.trim().split(SELECTOR_COMBINATOR);
   const written = compounds.at(-1) ?? "";
   const compound = written.replace(NEGATION, "").replace(/:where\(\)/g, "");
   if (ROW_HEADER.test(compound) || BODY_CELL_COMPOUND.test(compound) || OUTSIDE_THEAD.test(selector)) return false;
@@ -571,6 +575,98 @@ export function findColumnHeadViolations(files: readonly SourceFile[]): RuleViol
       for (const { property, value } of declarationsOf(match[2]!, true)) {
         if (!HEAD_LOOK_PROPERTIES.has(property) || SHARED_HEAD_VALUE.test(withoutImportant(value))) continue;
         violations.push({ path: file.path, rule: "열 머리 모양 직접 정하기", detail: `${selectors.join(", ")}: ${property}` });
+      }
+    }
+  }
+  return violations;
+}
+
+const WORKSPACE_WINDOW_FEATURES: readonly string[] = [
+  "book",
+  "brokers",
+  "index-intraday",
+  "investors",
+  "market-window",
+  "news",
+  "order",
+  "premarket",
+  "program",
+  "ranking",
+  "screener",
+  "similar",
+  "tape-matrix",
+  "themes",
+  "trades",
+  "watch",
+  "whale",
+];
+const WORKSPACE_WINDOW_SHARED_SHEETS = new Set([
+  "/src/styles/market-window.css",
+  "/src/styles/order-window.css",
+  "/src/styles/window-rows.css",
+  "/src/styles/chart-cell.css",
+  "/src/styles/screener.css",
+  "/src/styles/screener-live.css",
+]);
+const WORKSPACE_WINDOW_FEATURE_SHEET = new RegExp(`^/src/features/(?:${WORKSPACE_WINDOW_FEATURES.join("|")})/.+\\.css$`);
+
+const isWorkspaceWindowSheet = (path: string): boolean =>
+  WORKSPACE_WINDOW_SHARED_SHEETS.has(path) || WORKSPACE_WINDOW_FEATURE_SHEET.test(path);
+
+export interface TextTierRule {
+  readonly kind: string;
+  readonly matchesCompound: (compound: string) => boolean;
+  readonly forbiddenTokens: ReadonlySet<string>;
+  readonly expectedToken: string;
+}
+
+const LABEL_TIER_SUFFIX = /-(?:label|unit|desc|description|help|caption|subtitle)$/;
+const AXIS_OR_FLAT_SUFFIX = /-(?:axis|axis-text|tick|ticks|legend|flat)$/;
+const FLAT_TONE_ATTRIBUTE = /\[data-tone=["']?(?:flat|none)["']?\]/;
+const TEXT_TIER_PROPERTIES = new Set(["color", "fill"]);
+const TEXT_TIER_VAR = /^var\(\s*(--[\w-]+)(?:\s*,|\s*\))/;
+
+export const TEXT_TIER_RULES: readonly TextTierRule[] = [
+  {
+    kind: "축 눈금·범례·보합 값",
+    matchesCompound: (compound) =>
+      classNamesIn(compound).some((name) => AXIS_OR_FLAT_SUFFIX.test(name)) || FLAT_TONE_ATTRIBUTE.test(compound),
+    forbiddenTokens: new Set(["--text-3", "--text"]),
+    expectedToken: "--text-2",
+  },
+  {
+    kind: "이름표·단위·설명",
+    matchesCompound: (compound) => classNamesIn(compound).some((name) => LABEL_TIER_SUFFIX.test(name)),
+    forbiddenTokens: new Set(["--text-2"]),
+    expectedToken: "--text-3",
+  },
+];
+
+export const TEXT_TIER_EXCEPTIONS: ReadonlySet<string> = new Set([".od-account-label"]);
+
+export function findTextTierViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path) || !isWorkspaceWindowSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selectors = splitTopLevel(match[1]!, ",").map((part) => part.trim().replace(/\s+/g, " "));
+      const declarations = declarationsOf(match[2]!, true);
+      for (const selector of selectors) {
+        if (TEXT_TIER_EXCEPTIONS.has(selector)) continue;
+        const compound = lastCompoundOf(selector).replace(NEGATION, "").replace(/:where\(\)/g, "");
+        const rule = TEXT_TIER_RULES.find((candidate) => candidate.matchesCompound(compound));
+        if (rule === undefined) continue;
+        for (const { property, value } of declarations) {
+          if (!TEXT_TIER_PROPERTIES.has(property)) continue;
+          const token = TEXT_TIER_VAR.exec(withoutImportant(value))?.[1];
+          if (token === undefined || !rule.forbiddenTokens.has(token)) continue;
+          violations.push({
+            path: file.path,
+            rule: `글자 위계(${rule.kind})`,
+            detail: `${selector}: ${property}: var(${token}) (기대: var(${rule.expectedToken}))`,
+          });
+        }
       }
     }
   }

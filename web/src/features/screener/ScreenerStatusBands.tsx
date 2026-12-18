@@ -95,10 +95,10 @@ export function StatusErrorBand({ message, onRetry }: { message: string; onRetry
     <section aria-label="저장소 상태 오류" role="alert" className="flex-none border-b border-line-subtle bg-surface px-3 py-3">
       <div className="flex items-center gap-2">
         <span className="conn-dot flex-none" data-tone="red" />
-        <span className="min-w-0 flex-1 text-s font-[600] text-danger">저장소 상태를 읽지 못했습니다</span>
+        <span className="min-w-0 flex-1 text-s font-[500] text-danger">저장소 상태를 읽지 못했습니다</span>
         <RetryButton onClick={onRetry} />
       </div>
-      {message && <p className="mt-1 text-xs leading-[1.45] text-text-2">{message}</p>}
+      {message && <p className="mt-1 text-xs leading-[1.45] text-text-3">{message}</p>}
     </section>
   );
 }
@@ -185,7 +185,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="text-text">
             <SpinnerIcon />
           </span>
-          <span className="min-w-0 truncate text-s font-[600]">
+          <span className="min-w-0 truncate text-s font-[500]">
             {update.full ? "전체 다시 받기 · " : isAutoRefetch ? "자동 · " : ""}
             {PHASE_LABEL[update.phase]}
           </span>
@@ -212,7 +212,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
         >
           <span className="block h-full origin-left bg-accent" style={{ transform: `scaleX(${percent / 100})` }} />
         </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-3">
           {runningNote}
         </p>
       </section>
@@ -224,7 +224,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
       <section aria-label="업데이트" role="alert" className={frame}>
         <div className="flex items-center gap-2">
           <span className="conn-dot" data-tone="red" />
-          <span className="text-s font-[600]">업데이트가 멈췄습니다</span>
+          <span className="text-s font-[500]">업데이트가 멈췄습니다</span>
           <span className="flex-1" />
           {retry.kind !== "operator" && (
             <button
@@ -242,7 +242,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
         <p className="mt-2 text-xs leading-[1.45] text-danger">
           {PHASE_LABEL[update.phase]} {progressText(update)}에서 멈춤: {update.error.message}
         </p>
-        <p className="mt-0.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-0.5 text-xs leading-[1.45] text-text-3">
           {stored}
           {retry.kind === "ready" && ` ${retry.note}`}
         </p>
@@ -271,7 +271,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
       <section aria-label="업데이트" className={frame}>
         <div className="flex items-center gap-2">
           <span className="conn-dot" data-tone="amber" />
-          <span className="min-w-0 truncate text-s font-[600]">{title}</span>
+          <span className="min-w-0 truncate text-s font-[500]">{title}</span>
           <span className="flex-1" />
           <button
             type="button"
@@ -284,7 +284,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
             {waitLabel("지금 업데이트")}
           </button>
         </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">{description}</p>
+        <p className="mt-2 text-xs leading-[1.45] text-text-3">{description}</p>
       </section>
     );
   }
@@ -294,13 +294,13 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
       <section aria-label="업데이트" className={frame}>
         <div className="flex items-center gap-2">
           <span className="conn-dot" data-tone="amber" />
-          <span className="text-s font-[600]">아직 받은 KRX 일봉이 없습니다</span>
+          <span className="text-s font-[500]">아직 받은 KRX 일봉이 없습니다</span>
           <span className="flex-1" />
           <button type="button" className="btn-line btn-sm flex-none phone:h-11 phone:min-w-11" disabled={cannotUpdate} title={refreshTitle} aria-label={offline ? "처음 받기 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
             {waitLabel("처음 받기")}
           </button>
         </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-3">
           스크리너는 서버에 모아 둔 KRX 일봉으로 찾습니다. 처음에는 종목마다 최근 600관측일을 먼저 받아 짧은 조건부터 쓸 수 있고, 전체 과거는 그 뒤에 이어 받습니다.
         </p>
       </section>
@@ -312,13 +312,13 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
       <section aria-label="업데이트" className={frame}>
         <div className="flex items-center gap-2">
           <span className="conn-dot" data-tone="amber" />
-          <span className="text-s font-[600]">자료가 모자랍니다</span>
+          <span className="text-s font-[500]">자료가 모자랍니다</span>
           <span className="flex-1" />
           <button type="button" className="btn-line btn-sm flex-none phone:h-11 phone:min-w-11" disabled={cannotUpdate} title={refreshTitle} aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
             {waitLabel("업데이트")}
           </button>
         </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-3">
           {stored} 실행하려면 {dayLabel(status.needDay, status.needDay)} 자료가 있어야 합니다. {todayNote(status)}
         </p>
       </section>
