@@ -158,8 +158,7 @@ test.describe("1440×900 격자", () => {
   test("지수 머리는 코스피·코스닥을 나란히 28px로 보이고 상한·하한·종목 수 없이 거래대금·VKOSPI를 보인다", async ({ page }) => {
     await page.goto("/market");
     const index = card(page, "지수 · 누적 순매수");
-    const size = await index.locator(".mk-big").first().evaluate((node) => getComputedStyle(node).fontSize);
-    expect(size).toBe("28px");
+    await expect(index.locator(".mk-big").first()).toHaveCSS("font-size", "28px");
     const kospiTile = index.locator('.mk-index-summary[data-market="kospi"]');
     const kosdaqTile = index.locator('.mk-index-summary[data-market="kosdaq"]');
     const [kospiBox, kosdaqBox] = [(await kospiTile.boundingBox())!, (await kosdaqTile.boundingBox())!];
