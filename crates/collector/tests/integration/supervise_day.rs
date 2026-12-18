@@ -1128,6 +1128,25 @@ async fn a_daemon_started_after_the_close_with_a_complete_file_only_reissues_tok
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_daemon_started_after_the_close_without_a_credit_ledger_fills_it_before_the_next_morning() {
+    let harness = Harness::start_with(Config { start: at(21, 0, 0), ..Config::default() }, |data| {
+        write(&data.join("store").join(DATE.to_string()).join("complete.json"), &complete_json(DATE, json!([])));
+    });
+    harness.until(at(21, 1, 0)).await;
+    assert_eq!(*harness.credit.calls.lock().unwrap(), vec![("20211101".to_owned(), SERVICE_KEY.to_owned())]);
+    assert!(harness.data().join("shared").join("market-credit-days").join("days.jsonl").is_file());
+    harness.finish().await;
+
+    let restarted = Harness::start_with(Config { start: at(21, 0, 0), ..Config::default() }, |data| {
+        write(&data.join("store").join(DATE.to_string()).join("complete.json"), &complete_json(DATE, json!([])));
+        write(&data.join("shared").join("market-credit-days").join("days.jsonl"), "");
+    });
+    restarted.until(at(21, 1, 0)).await;
+    assert!(restarted.credit.calls.lock().unwrap().is_empty());
+    restarted.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_supervisor_started_after_its_end_time_launches_nothing_and_asks_for_no_token() {
     let folder = tempfile::tempdir().unwrap();
     let clock = Clock::fake(at(21, 0, 0));

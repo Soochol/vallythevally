@@ -794,7 +794,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 | 시각 | 단계(상태 `phase`) | 하는 일 | 이미 끝난 것으로 보는 조건 |
 |---|---|---|---|
 | 07:20 | 판단(`off_hours`) | 특일정보와 수정 파일로 그날 관측일을 판단하고 `observation_judged`를 적는다 | 항상 다시 한다 |
-| 판단 직후 | 〃 | 관측일이면 같은 서비스 키로 금융투자협회 신용공여 잔고를 받아 `<공용 자료>/market-credit-days/days.jsonl`에 합친다([ADR 0105](adr/0105-credit-balance-comes-from-kofia-public-data-in-the-daemon-morning.md)). 실패하면 경보(`stage_failed`)만 남기고 이어 간다 | 항상 다시 한다(원장 마지막 날 10일 전부터 받는다) |
+| 판단 직후 | 〃 | 관측일이면 같은 서비스 키로 금융투자협회 신용공여 잔고를 받아 `<공용 자료>/market-credit-days/days.jsonl`에 합친다([ADR 0105](adr/0105-credit-balance-comes-from-kofia-public-data-in-the-daemon-morning.md)). 실패하면 경보(`stage_failed`)만 남기고 이어 간다. 마감 뒤에 뜬 데몬은 원장 파일이 없으면 마감 뒤 정리 전에 한 번 받는다 | 항상 다시 한다(원장 마지막 날 10일 전부터 받는다) |
 | 07:20 뒤 | 종목·업종 목록(`morning_prep`) | 예비 키 토큰으로 `ka10099`를 받아 `universe/<날짜>.json`을 쓰고, `ka10101`(코스피·코스닥·코스피200)로 업종 코드를 받아 `sectors/<날짜>.json`을 쓴다. `ka10101`이 실패하면 직전 `sectors/*.json`으로 대체하고 경보하며, 대체 파일도 없으면 경보만 남기고 `0J`·`0U` 없이 종목 수집은 계속한다 | 각각 그 파일이 있거나 오늘 계획 파일이 있다 |
 | 07:35 | 계획(`morning_prep`) | 직전 관측일 `store/<날짜>/complete.json`의 종목별 `messages` 합을 부하로, `universe/<날짜>.json`과 `sectors/<날짜>.json`으로 계획을 세워 `plan/<날짜>.json`을 쓴다(없으면 빈 부하·빈 업종) | 그 파일이 있다. 있으면 읽어 쓰고 다시 쓰지 않는다 |
 | 07:55 | 장중(`collecting`) | `Supervisor`로 자식 띄우기, 토큰, 등록, 감시, 인계 | 20:05가 지났으면 건너뛴다 |
