@@ -1,6 +1,6 @@
 # 호가 복기 수집기
 
-`crates/collector`의 실행 파일 `collector`는 하위 명령 다섯(`collect`, `build`, `verify`, `serve`, `finalize`)을 가진다. 구간 파일 형식은 [`hoga-format.md`](hoga-format.md)에 있다. 이 문서는 절마다 채우는 작업이 다르다.
+`crates/collector`의 실행 파일 `collector`는 하위 명령 다섯(`collect`, `build`, `verify`, `serve`, `finalize`)을 가진다. 구간 파일 형식은 `crates/hoga-format/`에 있다. 이 문서는 절마다 채우는 작업이 다르다.
 
 상시 운영(감독 데몬을 systemd 사용자 서비스로 돌리는 것)은 [운영](#운영) 절을 따른다. "실제 수집 절차"는 프로토타입(`collect --items`) 절차로 남긴다.
 
@@ -660,7 +660,7 @@ data/hoga/calendar/
 
 `collector supervise --date YYYYMMDD --keys <키 목록 설정> [--state <폴더>] [--data <폴더>]`는 감독 데몬([ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md))이다. 그날 계획(`plan/<YYYYMMDD>.json`)을 받아 수집 키마다 `collect --child` 자식을 띄우고, 토큰을 발급하고, 감시하고, 다시 띄우고, 인계한다. 이 입구(`--date`)는 그날 하나를 돌리는 시험용이다. 운영은 `--date` 없이 계속 도는 [감독 데몬](#감독-데몬)이 하루 일정 안에서 같은 `Supervisor`를 부른다. 코드는 `collector::supervise`다.
 
-`--socket`은 읽기 전용 상태 API의 unix socket 경로다(기본은 `--state` 폴더 아래 `supervise.sock`, 계약은 [수집 감독 데몬 상태 API](collector-status-api.md)). `collector status`는 그 소켓에 한 번 물어 표로 찍는다.
+`--socket`은 읽기 전용 상태 API의 unix socket 경로다(기본은 `--state` 폴더 아래 `supervise.sock`, 계약은 수집 감독 데몬 상태 API(`crates/collector/src/supervise/status.rs`)). `collector status`는 그 소켓에 한 번 물어 표로 찍는다.
 
 `--state`는 키마다 기본 토큰·잠금 파일 경로의 바탕 폴더다. 없으면 `collect`와 같은 규칙(`$XDG_STATE_HOME` 또는 `$HOME/.local/state` 아래 `vallythevally/collector`)이다. 종료 코드는 0(SIGTERM·SIGINT 또는 종료 시각으로 끝남), 1(시작하지 못함), 2(인수·설정 오류)다.
 
@@ -752,7 +752,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 - 07:55 자식 띄우기 때 배정표에 든 `rest` 키마다 `collector shared --child --key <이름> --broker <kiwoom|kis> --data <폴더> --shared <폴더> [--total-per-second N]` 하나를 띄운다. 환경변수는 `collect` 자식과 같게 비우고 일부만 넘긴다. 수집 계획과 `collect` 자식에는 `rest` 키가 들지 않는다. 같은 `Settings`(`heartbeat_timeout`, `restart_delays`, `restart_limit`, `shutdown_grace`, 종료 시각)를 쓴다. 자식에는 `PR_SET_PDEATHSIG`를 건다.
 - 토큰은 데몬이 발급한다. 키움 키는 `KeyTokens`(키 잠금과 토큰 파일), 한투 키는 `broker_io::kis::auth::KisAuth`와 키별 토큰 파일(`Daemon::with_shared_jobs`로 한투 transport를 준다)이다. `hello`가 오면 `token`을 stdin으로 보내고 그 뒤에 `assign`을 보낸다. 자식은 키·시크릿을 알지 못하고 발급하지도 않는다. 토큰이 무효가 되면(`token_invalid`, 만료 가까움) 데몬이 다시 발급해 새 `token`을 보낸다.
 - 자식이 하트비트를 잃거나 끝나면 `collect` 자식과 같은 간격과 한도로 다시 띄운다. 한도를 넘거나 키가 막히면(8050 등) 그 키를 멈춤으로 하고 그 키가 맡던 일을 배정표에서 같은 일의 남은 키들에 다시 나눠 `assign`을 새로 보낸다. 사건 기록에 `key_stopped`와 `shared_job_moved`를 남기고 상태 API에 `shared_job_moved` 경보를 낸다.
-- 상태 API의 키 항목에 `rest` 역할 키가 나오고 지난 1분 사용량이 실린다([상태 API](collector-status-api.md)).
+- 상태 API의 키 항목에 `rest` 역할 키가 나오고 지난 1분 사용량이 실린다(`crates/collector/src/supervise/status.rs`).
 - 데몬 쪽 REST(예비 키)도 1분 카운터를 5초마다 보고 닫힌 분을 `<--data>/usage/`에 쓴다.
 
 ### 일
@@ -772,7 +772,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 - 차선은 키움 수집 키(`collecting`)마다 하나다. 예비 키와 `rest` 키는 넣지 않는다. 데몬은 `hello`를 받으면 `lanes` 명령으로 차선 목록(키 이름, 토큰 파일 경로, 앱키 해시)을 stdin에 보낸다. 앱키·시크릿·토큰은 보내지 않는다.
 - 자식은 `rest-pool`의 `RestPool`을 만들고 토큰 파일을 1초마다 잠금 없이 읽어 따라간다. 발급하지 않으므로 조회 풀의 8005는 데몬의 발급으로 이어지지 않는다. 데몬 쪽 자리는 `lanes` 말고는 자식에게 보내는 것이 없고 자식의 `token_invalid`도 듣지 않는다.
 - 자식은 5초마다 `lanes` 사건(차선마다 `name`, `health`, `in_flight`)을 보내고 이것이 하트비트다. 데몬은 하트비트를 잃거나 자식이 끝나면 `collect` 자식과 같은 간격(1·2·5·10·30초)으로 다시 띄우되, 종일 도는 일이라 재시작 한도는 두지 않는다. 자식에는 `PR_SET_PDEATHSIG`를 건다.
-- 상태 API `status.query_pool`과 `collector status` 표에 자식 상태와 차선마다 건강 상태가 나온다([상태 API](collector-status-api.md)).
+- 상태 API `status.query_pool`과 `collector status` 표에 자식 상태와 차선마다 건강 상태가 나온다(`crates/collector/src/supervise/status.rs`).
 - 자식은 1초마다 풀의 차선 보고를 `SourceMonitor`(`src/query/health.rs`)에 먹여 원천 상태(`up`·`suspect`·`outage`·`probing`·`recovering`)를 판단한다. 차선이 쉬기 시작하면 실패, 쉰 차선이 다시 열리면 성공으로 `broker_io::market_source::health::BrokerHealth`(`REST_POLICY`)에 넣는다. 토큰 없음·정지(`NoToken`·`Halted`)는 원천 문제가 아니라서 넣지 않는다. 열린 차선을 한 번도 못 본 동안은 상태를 말하지 않는다. 상태가 바뀌면 `source` 사건을 바로, 아니면 5초 하트비트에 `lanes`와 함께 보내고, 데몬은 그것을 `query_pool.source`에 싣는다. 자식이 끝나거나 다시 뜨면 비운다.
 - `query.sock`의 모든 응답에는 상태를 알 때 머리말 `x-tikk-source-health: kiwoom=<phase>`가 붙는다(`HealthBoard::absorb_header`가 받는 형식). 상태를 모르면 머리말이 없고, 받는 쪽은 없음을 모름(Unknown)으로 읽는다. 풀과 tikk-api 사이의 형식이다. 브라우저로 가는 응답에는 `QueryForward`가 증권사 이름을 빼고 `x-tikk-source-health: primary=<phase>`로 바꿔 싣는다(모르는 값이면 뺀다).
 - 쉼의 원인(한도 초과인지 응답 없음인지)은 풀이 구분해 알려 주지 않아서, 차선이 쉬는 것은 모두 원천 응답 없음의 근거로 센다.
@@ -953,7 +953,7 @@ collector screener cancel|pause|resume [--state <폴더>]
 | [`vally-financials.service`](../deploy/systemd/vally-financials.service) | `collector financials run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#재무-유닛-첫-설치)를 따른다 |
 | [`vally-screener.service`](../deploy/systemd/vally-screener.service) | `collector screener run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#스크리너-유닛-첫-설치)를 따른다 |
 | [`vally-history.service`](../deploy/systemd/vally-history.service) | `collector history run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 미설치 호스트에서도 `collector-install`이 첫 설치·`enable`하고 `collector-restart`가 처음 기동한다 |
-| [`vally-logo.service`](../deploy/systemd/vally-logo.service) | `collector logo run`을 띄워 [종목 로고](symbol-logos.md)를 받는다. 설치·기동·재시작 규칙은 `vally-history.service`와 같다. 로고가 없어도 화면은 글자 원을 보이므로 텔레그램 경보는 없다 |
+| [`vally-logo.service`](../deploy/systemd/vally-logo.service) | `collector logo run`을 띄워 종목 로고(`crates/collector/src/logo/`)를 받는다. 설치·기동·재시작 규칙은 `vally-history.service`와 같다. 로고가 없어도 화면은 글자 원을 보이므로 텔레그램 경보는 없다 |
 
 - 경보처는 journal의 `vally-collector-alert` 줄과 텔레그램이다(아래 "텔레그램 경보"). 메일 같은 다른 경보처는 없다.
 - `OnFailure=`만으로는 한 번 죽고 다시 뜬 경우를 알릴 수 없다. systemd는 `Restart=`로 다시 뜨는 동안 유닛을 failed로 보지 않고 재시작 한도를 넘긴 뒤에야 `OnFailure=`를 부른다. 그래서 `ExecStopPost=`가 비정상 종료마다 같은 경보 유닛을 부른다. 한도를 넘기면 두 경로가 모두 불러 경보 줄이 두 번 나올 수 있다.
@@ -1123,7 +1123,7 @@ collector restart-window --data ~/vally-data/hoga
 | 하루 일정, 인계, 재시작 기록 | `<데이터 폴더>/plan/<YYYYMMDD>.events.jsonl` |
 | 정리 결과, 대조 | `<데이터 폴더>/store/<YYYYMMDD>/complete.json`, `verify.json` |
 
-- `collector status`는 데몬의 상태 소켓을 읽는다. 소켓이 없으면 "데몬 꺼짐", 연결됐는데 5초 안에 답이 없으면 "데몬 응답 없음"이고 종료 코드는 1이다. 응답 모양은 [`collector-status-api.md`](collector-status-api.md)를 따른다.
+- `collector status`는 데몬의 상태 소켓을 읽는다. 소켓이 없으면 "데몬 꺼짐", 연결됐는데 5초 안에 답이 없으면 "데몬 응답 없음"이고 종료 코드는 1이다. 응답 모양은 `crates/collector/src/supervise/status.rs`를 따른다.
 - 앱 브라우저의 수집 현황판은 커넥터가 같은 상태를 읽어 보여 준다. 수집 관리 계정 허용 목록에 든 계정만 본다. 데몬 꺼짐이나 응답 없음이면 맨 위에 경고가 뜬다. 현황판은 읽기 전용이다.
 - 경보는 상태의 `alerts`와 현황판에 나온다. 종류는 `observation_unknown`(관측일 판단 모름), `market_open_missing`(관측일인데 `0s`가 오지 않음), `stage_failed`(한 단계가 실패), `plan_note`(예비 키 없음 등)다.
 

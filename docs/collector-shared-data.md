@@ -37,7 +37,7 @@
 
 데몬이 어느 `rest` 키가 어느 일을 받을지 정하는 설정 파일이다(`collector supervise --shared-config <경로>`, 기본 `~/.config/vally/collector-shared.json`). 데몬은 뜰 때와 매일 07:35 계획 때 읽는다. 읽지 못하거나 검사에 걸리면 직전에 읽은 배정(직전 사본은 `<--data>/plan/shared-assignment.last.json`)을 쓰고 상태 API에 `stage_failed` 경보를 낸다. 바뀐 배정은 다음 관측일 자식부터 쓴다. 장중에는 읽지 않는다.
 
-공용 자료 일이 꺼져 있으면 상태 API의 `shared_jobs`가 `{"state": "off", "reason": …}`로 그 이유를 보인다([상태 API](collector-status-api.md)). 아래 셋은 설정을 빠뜨린 것이므로 경고한다. 데몬이 뜨자마자 로그에 한 줄을 남기고, 꺼져 있는 동안 상태 API `alerts`에 `shared_jobs_off` 한 줄을 둔다(경보 200개 상한에 밀리지 않는다). 텔레그램은 관측일 계획 시각(07:35. 그 뒤에 뜬 데몬은 아침 판단 직후)의 판정에서 처음 꺼졌을 때 한 번 보낸다. 밤에 뜬 데몬의 판정은 텔레그램으로 보내지 않아 야간 지연 경고로 미뤄지지 않고, 다음 관측일 계획 때 경로와 이유가 담긴 경고로 나간다. 날이 바뀌거나 데몬이 다시 떠도 같은 경고를 다시 보내지 않는다. 실제로 켜지면 복구 알림을 한 번 보내고, `jobs`를 비워 일부러 끄면 알림 없이 경고를 정리한다.
+공용 자료 일이 꺼져 있으면 상태 API의 `shared_jobs`가 `{"state": "off", "reason": …}`로 그 이유를 보인다(`crates/collector/src/supervise/status.rs`). 아래 셋은 설정을 빠뜨린 것이므로 경고한다. 데몬이 뜨자마자 로그에 한 줄을 남기고, 꺼져 있는 동안 상태 API `alerts`에 `shared_jobs_off` 한 줄을 둔다(경보 200개 상한에 밀리지 않는다). 텔레그램은 관측일 계획 시각(07:35. 그 뒤에 뜬 데몬은 아침 판단 직후)의 판정에서 처음 꺼졌을 때 한 번 보낸다. 밤에 뜬 데몬의 판정은 텔레그램으로 보내지 않아 야간 지연 경고로 미뤄지지 않고, 다음 관측일 계획 때 경로와 이유가 담긴 경고로 나간다. 날이 바뀌거나 데몬이 다시 떠도 같은 경고를 다시 보내지 않는다. 실제로 켜지면 복구 알림을 한 번 보내고, `jobs`를 비워 일부러 끄면 알림 없이 경고를 정리한다.
 
 | `reason` | 뜻 | 경고 |
 |---|---|---|
@@ -124,11 +124,11 @@ TR 줄:
 | `kiwoomThemes` | `kiwoom-themes/` | `kiwoom-themes/<YYYYMMDD>.json` | | `ThemesBody`, `ThemeEntry` |
 | `symbols` (종목 사전) | `symbols/` | `symbols/<YYYYMMDD>.json` | | `SymbolsBody`, `ListedRow` |
 
-날짜별 자료가 아닌 종목 로고는 `symbol-logos/`에 따로 둔다([종목 로고](symbol-logos.md#파일)).
+날짜별 자료가 아닌 종목 로고는 `symbol-logos/`에 따로 둔다(`crates/collector/src/logo/`).
 
 ## 종목 사전 (`symbols`)
 
-공용 자료 일 `symbols`(키움 `rest` 키)가 관측일마다 07:30 뒤 한 번 키움 `ka10099`(거래소·코스닥)로 전체 종목 행을 받아 `symbols/<YYYYMMDD>.json`에 쓴다. 본문은 행을 원문 글자 그대로 담는다(`ListedRow`: `code`, `name`, `marketCode`, `companyClassName`, `nxtEnable`, `regDay`, `auditInfo`, `state`, `listCount`. `state` 열이 없는 파일은 빈 글자로 읽는다). 읽는 쪽은 `server::symbols::directory_of_body`로 서버와 같은 분류(`domain::classify`)를 거쳐 종목 사전을 만든다. 서버의 키움 종목 목록도 같은 함수(`directory_of`)를 쓴다. 오늘 파일이 있으면 다시 받지 않고, 받지 못하면 5분 뒤 다시 묻는다. 연속조회가 쪽 한도에서 잘렸거나 가장 최근 파일보다 3%를 넘게 줄었으면(종목 목록 파일과 같은 기준) 쓰지 않고 5분 뒤 다시 묻는다. 증권사 키 없이 종목 검색·조회를 하는 [공용 읽기](shared-reads.md)가 이 파일을 쓴다.
+공용 자료 일 `symbols`(키움 `rest` 키)가 관측일마다 07:30 뒤 한 번 키움 `ka10099`(거래소·코스닥)로 전체 종목 행을 받아 `symbols/<YYYYMMDD>.json`에 쓴다. 본문은 행을 원문 글자 그대로 담는다(`ListedRow`: `code`, `name`, `marketCode`, `companyClassName`, `nxtEnable`, `regDay`, `auditInfo`, `state`, `listCount`. `state` 열이 없는 파일은 빈 글자로 읽는다). 읽는 쪽은 `server::symbols::directory_of_body`로 서버와 같은 분류(`domain::classify`)를 거쳐 종목 사전을 만든다. 서버의 키움 종목 목록도 같은 함수(`directory_of`)를 쓴다. 오늘 파일이 있으면 다시 받지 않고, 받지 못하면 5분 뒤 다시 묻는다. 연속조회가 쪽 한도에서 잘렸거나 가장 최근 파일보다 3%를 넘게 줄었으면(종목 목록 파일과 같은 기준) 쓰지 않고 5분 뒤 다시 묻는다. 증권사 키 없이 종목 검색·조회를 하는 공용 읽기(`crates/shared-reads/`)가 이 파일을 쓴다.
 
 ## 1분봉
 
@@ -295,7 +295,7 @@ TR 줄:
 
 ## 종목 흐름
 
-`collect` 자식이 받은 실시간 프레임 가운데 종류 표(`crates/collector/src/shared/flow/mod.rs`의 `FLOW_KINDS`)에 든 타입을 종목마다 1초 묶음으로 `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`에 덧붙인다. `--shared`가 없으면 쓰지 않는다. 종목코드는 `_AL`을 뗀 글자다. 형식과 쓰기·읽기 타입(`FlowDescription`, `FlowRow`, `FlowBlock`, `FlowWriter`, `FlowCursor`)은 `crates/shared-data/src/symbol_flow.rs`에 있다. 종목마다 파일이 나뉘므로 `DataKind`와 서버의 `SharedData` 주기 폴링에는 넣지 않는다. 서버는 거래원(`0F`) 흐름을 요청한 종목에 한해 읽어 준다([수집 거래원 API](collected-brokers-api.md)). 시간외 잔량(`0E`)은 `GET /api/symbols/{code}/after-hours?date=YYYYMMDD&session=pre|post`가 오늘은 이 흐름에서, 닫힌 날은 정리된 `store`의 `0E` 표에서 읽고, 지난 날의 `store`가 아직 없으면 남아 있는 이 흐름에서 읽는다. 응답은 호가시간(FID 21)이 구간 안인 마지막 행의 매도·매수 총잔량이며, 구간은 `pre` 08:30:00~08:40:59, `post` 15:30:00~16:00:59다. 0도 값이고, 그날 그 구간의 행이 없으면 `totals`가 `null`이다(200). 지수와 잘못된 `date`·`session`은 400이다.
+`collect` 자식이 받은 실시간 프레임 가운데 종류 표(`crates/collector/src/shared/flow/mod.rs`의 `FLOW_KINDS`)에 든 타입을 종목마다 1초 묶음으로 `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`에 덧붙인다. `--shared`가 없으면 쓰지 않는다. 종목코드는 `_AL`을 뗀 글자다. 형식과 쓰기·읽기 타입(`FlowDescription`, `FlowRow`, `FlowBlock`, `FlowWriter`, `FlowCursor`)은 `crates/shared-data/src/symbol_flow.rs`에 있다. 종목마다 파일이 나뉘므로 `DataKind`와 서버의 `SharedData` 주기 폴링에는 넣지 않는다. 서버는 거래원(`0F`) 흐름을 요청한 종목에 한해 읽어 준다(`crates/server/src/brokers.rs`). 시간외 잔량(`0E`)은 `GET /api/symbols/{code}/after-hours?date=YYYYMMDD&session=pre|post`가 오늘은 이 흐름에서, 닫힌 날은 정리된 `store`의 `0E` 표에서 읽고, 지난 날의 `store`가 아직 없으면 남아 있는 이 흐름에서 읽는다. 응답은 호가시간(FID 21)이 구간 안인 마지막 행의 매도·매수 총잔량이며, 구간은 `pre` 08:30:00~08:40:59, `post` 15:30:00~16:00:59다. 0도 값이고, 그날 그 구간의 행이 없으면 `totals`가 `null`이다(200). 지수와 잘못된 `date`·`session`은 400이다.
 
 - **경로**:
   - 흐름 파일: `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow` (`flow_path`)

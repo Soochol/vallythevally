@@ -1,6 +1,6 @@
 # 수집기는 전종목을 날마다 모아 저장하고, 정리가 끝난 날은 앱이 그 저장소에서 보여 준다
 
-수집기는 정규장을 포함해 상시 운영하며 시세를 모으고 정리해 저장만 한다. 하루의 시세를 누가 보여 주는지는 **그날의 정리가 끝났는지**로 나눈다. 수집기의 구성·키·종목·계획·하루 순서는 [ADR 0026](0026-collector-supervisor-collects-common-and-preferred-stocks.md)을 따른다. 차트 호가 복기가 장중 오늘 자료를 수집 자식의 1분 파일에서 읽는 경로는 [ADR 0050](0050-chart-book-replay-reads-the-collected-store.md), 당일 거래원 이력이 수집 자식의 종목 흐름(`symbol-flow`, [수집기 공용 자료](../collector-shared-data.md))에서 읽히는 경로는 [수집 거래원 API](../collected-brokers-api.md)를 따른다.
+수집기는 정규장을 포함해 상시 운영하며 시세를 모으고 정리해 저장만 한다. 하루의 시세를 누가 보여 주는지는 **그날의 정리가 끝났는지**로 나눈다. 수집기의 구성·키·종목·계획·하루 순서는 [ADR 0026](0026-collector-supervisor-collects-common-and-preferred-stocks.md)을 따른다. 차트 호가 복기가 장중 오늘 자료를 수집 자식의 1분 파일에서 읽는 경로는 [ADR 0050](0050-chart-book-replay-reads-the-collected-store.md), 당일 거래원 이력이 수집 자식의 종목 흐름(`symbol-flow`, [수집기 공용 자료](../collector-shared-data.md))에서 읽히는 경로는 수집 거래원 API(`crates/server/src/brokers.rs`)를 따른다.
 
 ## 분담
 

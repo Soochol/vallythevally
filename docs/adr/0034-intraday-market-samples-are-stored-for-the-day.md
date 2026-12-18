@@ -1,6 +1,6 @@
 # 장중 시장 표본은 하루 단위 파일에 쌓고, 지난 관측일 파일은 07:45에 지운다
 
-시장 종합 페이지의 누적선이 장중 표본의 쓰임새다. 경로 계약은 [시장 종합 서버 경로](../market-overview-api.md)다. [ADR 0025](0025-collector-stores-closed-days-for-the-app.md)가 당일 저장소의 형식은 따로 정한다고 남긴 것 가운데 시장 종합의 장중 수급 표본만 이 ADR이 정한다.
+시장 종합 페이지의 누적선이 장중 표본의 쓰임새다. 경로 계약은 시장 종합 서버 경로(`crates/server/src/market_overview/`)다. [ADR 0025](0025-collector-stores-closed-days-for-the-app.md)가 당일 저장소의 형식은 따로 정한다고 남긴 것 가운데 시장 종합의 장중 수급 표본만 이 ADR이 정한다.
 
 ## 정한 것
 

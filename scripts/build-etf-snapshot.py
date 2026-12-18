@@ -41,7 +41,7 @@ def render(data):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="hoga-ops ETF 스냅샷을 서버 내장 자료 형식으로 바꾼다. 자세한 내용은 docs/etf-api.md")
+    parser = argparse.ArgumentParser(description="hoga-ops ETF 스냅샷을 서버 내장 자료 형식으로 바꾼다.")
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path, nargs="?", default=DEFAULT_OUTPUT)
     args = parser.parse_args()

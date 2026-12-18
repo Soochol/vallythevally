@@ -39,7 +39,7 @@ Backtest Studio의 자연어 연동은 0층 오프라인 해석기와 1층 서�
 ### 공급자·모델·한도
 
 - 공급자는 Anthropic(Claude API) 하나다. 모델은 `tikk-api`에서 `TIKK_API_AI_MODEL`, 단일 사용자 서버에서 `VALLY_LLM_MODEL`로 정하고 기본값은 `claude-haiku-5-5`다.
-- 기본 한도는 계정당 하루 10회·한 달 100회, 하루 300,000토큰·한 달 3,000,000토큰, 회당 출력 4,000토큰이다. 재질의도 1회로 센다. 값은 설정으로 바꾼다. 원장·예산·차단기는 [ADR 0077](0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md), 설정 이름과 경로는 [`docs/backtest-api.md`](../backtest-api.md)에 있다.
+- 기본 한도는 계정당 하루 10회·한 달 100회, 하루 300,000토큰·한 달 3,000,000토큰, 회당 출력 4,000토큰이다. 재질의도 1회로 센다. 값은 설정으로 바꾼다. 원장·예산·차단기는 [ADR 0077](0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md), 설정 이름과 경로는 `crates/server/src/backtest_run.rs`에 있다.
 - 운영자 키는 실서버 환경변수 `ANTHROPIC_API_KEY`(`tikk-api`는 `TIKK_API_ANTHROPIC_API_KEY`)에만 둔다.
 
 ## 버린 안
