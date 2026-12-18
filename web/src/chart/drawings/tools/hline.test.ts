@@ -70,4 +70,10 @@ describe("수평선", () => {
       { axis: "price", value: 65.5, text: "65.50", color: "$draw" },
     ]);
   });
+
+  test("현재가 괴리율 라벨 상자에는 세로 띠가 없다", () => {
+    const gap = hline.shapes({ points: at, style, text: null, selected: false }, { ...ctx, lastPrice: 100 }).find((s) => s.kind === "text" && s.text.includes("%"));
+    if (gap?.kind !== "text") throw new Error("no gap label");
+    expect(gap.box?.band).toBeUndefined();
+  });
 });
