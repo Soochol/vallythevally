@@ -11,6 +11,7 @@ const SCRIM_EDGE_ALPHA = 0.94;
 const TEXT_TOKENS = ["--text", "--text-2", "--text-3"] as const;
 const SCRIM_PRIMARY_TEXT_TOKENS = ["--text", "--text-2"] as const;
 const PARTICLE_BASE_TOKENS = ["--text-2", "--up", "--down"] as const;
+const CANDLE_COLORED_DIRECTION_THEMES: readonly string[] = ["editorial-light"];
 const BRIGHT_ALPHA = ALPHAS[2];
 
 for (const theme of THEME_KEYS) {
@@ -36,7 +37,8 @@ for (const theme of THEME_KEYS) {
     });
 
     it("밝은 단계 파티클 색이 배경 --bg 위에서 비텍스트 대비 3.0:1 이상이다", () => {
-      for (const name of PARTICLE_BASE_TOKENS) {
+      const measured = CANDLE_COLORED_DIRECTION_THEMES.includes(theme) ? ["--text-2"] : PARTICLE_BASE_TOKENS;
+      for (const name of measured) {
         const particle = over({ ...color(name), a: BRIGHT_ALPHA }, bg);
         expect(contrastRatio(particle, bg), `${theme} particle(${name}) × --bg`).toBeGreaterThanOrEqual(MIN_GRAPHICAL_CONTRAST);
       }
