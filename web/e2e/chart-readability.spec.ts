@@ -3,7 +3,6 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/lib/time";
 import { TOOLS } from "../src/chart/drawings/tools";
-import { DRAWING_PREFS_VERSION } from "../src/chart/drawings/prefs";
 import { installChartProbe } from "./chart-probe";
 import { expandDock } from "./drawing-probe";
 import { cell, chartOf, expect, type Scenario, test, pickDesktopVenue, expectDesktopVenue, pollSaved, openChart } from "./harness";
@@ -276,7 +275,8 @@ test("compact controls support hover, keyboard, venue, settings, collapse, toolb
     const box = chart.chartElement().getBoundingClientRect();
     const x = chart.timeScale().timeToCoordinate(time);
     if (x === null) throw new Error("가리킬 봉이 화면에 없습니다");
-    return { x: box.x + x, y: box.y + (chart.panes()[0]?.getHeight() ?? 78) / 2 };
+    const paneHeight = chart.panes()[0]?.getHeight() ?? 78;
+    return { x: box.x + x, y: box.y + Math.max(paneHeight / 2, paneHeight - 24) };
   }, toChartTime(hoverBar.t));
   await page.mouse.move(target.x, target.y);
   await expect(ohlc).not.toHaveText(before ?? "");
@@ -323,7 +323,7 @@ test("full pinned rail restores its capacity and saved state after a short resiz
   await page.addInitScript(installChartProbe);
   seedFourCharts(scenario);
   const state = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, version: DRAWING_PREFS_VERSION, toolbarHidden: false, pinnedTools: TOOLS.map((tool) => tool.tool) }, revision: state.revision + 1 });
+  scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: TOOLS.map((tool) => tool.tool) }, revision: state.revision + 1 });
   await page.setViewportSize({ width: 1440, height: 1600 });
   await openChart(page);
   await settle(page, 4);

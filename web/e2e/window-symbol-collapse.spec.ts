@@ -135,15 +135,11 @@ test.describe("차트 제목·이동평균 범례·그리기 단추", () => {
     const colors = await items.evaluateAll((buttons) => buttons.map((b) => getComputedStyle(b).color));
     expect(new Set(colors).size).toBe(4);
 
-    await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "드로잉 도구", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("navigation", { name: "드로잉 도구", exact: true })).toBeVisible();
+    await expect(page.getByTestId("chart-drawing-toggle")).toHaveCount(0);
     await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
     await expect(page.getByRole("toolbar", { name: "즐겨찾기 빠른 도구" })).toHaveCount(0);
-    if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
-      await page.screenshot({ path: info.outputPath("workspace-draw-off.png"), animations: "disabled", caret: "hide" });
-    }
-
-    await page.getByTestId("chart-drawing-toggle").first().click();
-    await expect(page.getByRole("navigation", { name: "드로잉 도구", exact: true })).toBeVisible();
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
       await page.screenshot({ path: info.outputPath("workspace-draw-on.png"), animations: "disabled", caret: "hide" });
     }

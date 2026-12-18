@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { DrawingBody } from "../src/chart/drawings/types";
 import { completionKey } from "../src/chart/drawings/journal";
-import { chartPoint, drawings, mirror, open, settledMirror as settled, expandDock, showOnAllPeriods, foldedMenuItems, withDrawingRail, type Mirror } from "./drawing-probe";
+import { chartPoint, drawings, mirror, open, settledMirror as settled, expandDock, showOnAllPeriods, foldedMenuItems, type Mirror } from "./drawing-probe";
 import { installChartProbe } from "./chart-probe";
 
 async function draw(page: Page, tool = "T", shift = false) {
@@ -215,7 +215,6 @@ test("drawing engine: settings preview, cancellation, coordinates and text", asy
 });
 
 test("drawing engine: Alt tool aliases consume browser shortcuts and text fields keep their keys", async ({ page, scenario }) => {
-  withDrawingRail(scenario);
   await open(page); const r = await draw(page, "Alt+t");
   await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
   await cell(page).focus(); await page.keyboard.press("Alt+h"); await page.mouse.click(r.x + r.width * 0.84, r.y + r.height * 0.5);

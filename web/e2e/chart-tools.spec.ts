@@ -7,7 +7,6 @@ import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
-import { withDrawingRail } from "./drawing-probe";
 import { openAdd } from "./indicator-ui";
 import { selectOption } from "./select-option";
 
@@ -200,7 +199,6 @@ test.describe("차트 도구 후속", () => {
 
   test("길게 눌러 그룹 메뉴를 연 뒤 버튼 밖에서 놓아도 다음 키보드 활성화가 먹는다", async ({ page, scenario }) => {
     seedFollowup(scenario, {});
-    withDrawingRail(scenario);
     await openFollowup(page);
     const group = rail(page).locator(".draw-group").filter({ has: page.getByRole("button", { name: "선 도구 펼치기", exact: true }) });
     const tool = group.locator("button[aria-haspopup=menu]").first();

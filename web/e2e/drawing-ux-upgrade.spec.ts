@@ -37,9 +37,7 @@ test("즐겨찾기 퀵 바, 1클릭 연장·템플릿 프리셋, 개체 트리�
     const overlaps = favBox.x < axisBox.x + axisBox.width && axisBox.x < favBox.x + favBox.width && favBox.y < axisBox.y + axisBox.height && axisBox.y < favBox.y + favBox.height;
     expect(overlaps).toBe(false);
   }
-  await rail.getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true }).click();
   await expect(favBar).toBeVisible();
-  await page.getByTestId("chart-drawing-toggle").first().click();
 
   await rail.getByRole("button", { name: "선 도구 펼치기", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "수직선 막대에 고정", exact: true }).click();

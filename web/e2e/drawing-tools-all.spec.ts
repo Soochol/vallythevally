@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, pickChartPeriod, saveChartShare, SEARCH_BUTTON_TITLE, test, type Scenario, pollSaved } from "./harness";
-import { bodyAlong, chartPoint, drawings, expandDock, mirror, open, pickTool, settledMirror, showOnAllPeriods, withDrawingRail } from "./drawing-probe";
+import { bodyAlong, chartPoint, drawings, expandDock, mirror, open, pickTool, settledMirror, showOnAllPeriods } from "./drawing-probe";
 import { TOOLS, toolsByGroup } from "../src/chart/drawings/tools";
 import type { Tool } from "../src/chart/drawings/toolSpec";
 
@@ -130,7 +130,6 @@ for (const [sliceIndex, slice] of SLICES.entries()) {
   test(`모든 도구 ${slice.name}: 도구 막대에서 골라 놓고, 새로고침 뒤에도 ${slice.placed.length}개가 저장된 드로잉에 도구 이름으로 남고, 휴대폰 폭에서는 보이되 편집 조작은 없다`, async ({ page, scenario }) => {
     const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
     saveChartShare(scenario, 0.642);
-    withDrawingRail(scenario);
     await page.setViewportSize({ width: 1280, height: 940 });
     await open(page);
     await placeSlice(page, scenario, slice);
@@ -204,8 +203,7 @@ for (const [sliceIndex, slice] of SLICES.entries()) {
 }
 
 for (const width of [1280, 800]) {
-  test(`도구 막대: 창 폭 ${width}px에서 차트 밖 왼쪽에 머물고 모든 버튼과 그룹 메뉴에 닿는다`, async ({ page, scenario }) => {
-    withDrawingRail(scenario);
+  test(`도구 막대: 창 폭 ${width}px에서 차트 밖 왼쪽에 머물고 모든 버튼과 그룹 메뉴에 닿는다`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await open(page);
     const bar = page.getByRole("navigation", { name: "드로잉 도구" });
@@ -272,8 +270,7 @@ test("도구 막대: 높이 300px 창에서도 그룹 메뉴는 창 안에 있�
   }
 });
 
-test("도구 막대: 단축키로 고른 도구를 그룹 버튼이 기억한다", async ({ page, scenario }) => {
-  withDrawingRail(scenario);
+test("도구 막대: 단축키로 고른 도구를 그룹 버튼이 기억한다", async ({ page }) => {
   await open(page);
   const bar = page.getByRole("navigation", { name: "드로잉 도구" });
   await cell(page).focus(); await page.keyboard.press("Alt+j");

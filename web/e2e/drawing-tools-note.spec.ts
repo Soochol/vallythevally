@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, expect, test, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool, withDrawingRail } from "./drawing-probe";
+import { chartPoint, drawings, mirror, open, pickTool } from "./drawing-probe";
 
 async function drag(page: Page, from: [number, number], to: [number, number]) {
   const a = await chartPoint(page, ...from); const b = await chartPoint(page, ...to);
@@ -14,7 +14,6 @@ async function click(page: Page, at: [number, number]) {
 
 test("주석 도구: 글자·말풍선·가격 라벨·화살표를 놓고 새로고침 뒤에도 같은 자리에 보인다", async ({ page, scenario }, testInfo) => {
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
-  withDrawingRail(scenario);
   await open(page);
 
   await cell(page).focus(); await page.keyboard.press("X");

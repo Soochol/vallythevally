@@ -163,6 +163,35 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     );
     expect(screen.getByRole("group", { name: "봉 주기" })).toBeTruthy();
   });
+
+  test("넓은 창·도킹 헤더와 좁은 창의 더 보기 팝오버 안팎 어디에도 그리기 토글 버튼이 없다", () => {
+    const wide = document.createElement("div");
+    wide.className = "window-surface";
+    Object.defineProperty(wide, "clientWidth", { value: 600, configurable: true });
+    document.body.append(wide);
+    const { unmount: unmountWide } = renderTools(<ChartHeadTools cellId={CELL} variant="window" />, wide);
+    expect(wide.querySelectorAll('[data-testid="chart-drawing-toggle"]')).toHaveLength(0);
+    unmountWide();
+
+    const dock = document.createElement("div");
+    dock.className = "dock-group";
+    Object.defineProperty(dock, "clientWidth", { value: 600, configurable: true });
+    document.body.append(dock);
+    const { unmount: unmountDock } = renderTools(<ChartHeadTools cellId={CELL} variant="dock" />, dock);
+    expect(dock.querySelectorAll('[data-testid="chart-drawing-toggle"]')).toHaveLength(0);
+    unmountDock();
+
+    const narrow = document.createElement("div");
+    narrow.className = "window-surface";
+    Object.defineProperty(narrow, "clientWidth", { value: 280, configurable: true });
+    document.body.append(narrow);
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, narrow);
+    expect(document.querySelectorAll('[data-testid="chart-drawing-toggle"]')).toHaveLength(0);
+
+    fireEvent.click(within(narrow).getByTestId("chart-head-more"));
+    expect(screen.getByTestId("chart-head-tools")).toBeTruthy();
+    expect(document.querySelectorAll('[data-testid="chart-drawing-toggle"]')).toHaveLength(0);
+  });
 });
 
 describe("ChartHeadTools 호가 복기 토글", () => {

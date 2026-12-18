@@ -396,7 +396,7 @@ const FILLED_EVERY_ROW = Array.from({ length: 20 }, (_, row) => 189_400 + row * 
 
 const narrowPlanForStage = (width: number) => {
   const base = narrowPlan(width);
-  return { ...base, rects: { ...base.rects!, "book-b": { ...base.rects!["book-b"]!, w: width / 1922 } } };
+  return { ...base, rects: { ...base.rects!, "book-b": { ...base.rects!["book-b"]!, w: width / 1870 } } };
 };
 
 for (const { width, quantityHidden } of [{ width: 320, quantityHidden: 4 }, { width: 240, quantityHidden: 0 }]) {

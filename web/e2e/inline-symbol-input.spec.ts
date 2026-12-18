@@ -6,7 +6,6 @@ import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario } from "./harness";
-import { withDrawingRail } from "./drawing-probe";
 import { FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -273,7 +272,6 @@ test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주�
       order: { x: 0.62, y: 0.0, w: 0.35, h: 0.49 },
     },
   );
-  withDrawingRail(scenario);
 
   await page.goto("/");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");

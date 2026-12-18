@@ -99,7 +99,7 @@ test("호가주문 창 최소 폭은 등락률과 무관하게 280px이고 그 �
 });
 
 test("등락률을 끈 10호가 창은 W0(300px) 위에서 정보란이 남고 최소 폭 220px에서는 등락률을 끄고 켜도 넓어지지 않는다", async ({ page, scenario }) => {
-  await canvasWith(page, scenario, { book: { x: 0.22, y: 0.01, w: 0.264, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
+  await canvasWith(page, scenario, { book: { x: 0.22, y: 0.01, w: 0.274, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
   const before = await width(book(page));
   expect(before).toBeGreaterThanOrEqual(350);
   expect(before).toBeLessThan(368);

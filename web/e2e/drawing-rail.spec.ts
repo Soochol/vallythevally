@@ -2,9 +2,8 @@ import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, reloadChart, test } from "./harness";
 import { TOOLS } from "../src/chart/drawings/tools";
-import { DRAWING_PREFS_VERSION } from "../src/chart/drawings/prefs";
 import { chartPoint, drawingDock, expandDock, settledMirror } from "./drawing-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -37,33 +36,30 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function ready(page: Page, scenario: Scenario, openRail = true) {
+async function ready(page: Page, scenario: Scenario) {
   seedCharts(scenario);
   await page.goto("/");
   for (const n of [1, 2]) {
     await expect(cell(page, n)).toHaveAttribute("aria-busy", "false");
     await expect(chartOf(cell(page, n))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   }
-  if (openRail) await expandDock(page);
+  await expandDock(page);
 }
 
 const rail = drawingDock;
-const drawToggle = (page: Page) => page.getByTestId("chart-drawing-toggle").first();
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
 const placed = async (page: Page) => { const box = (await rail(page).boundingBox())!; return `${box.x},${box.y},${box.width},${box.height}`; };
 
-test("그리기 도구 줄과 떠 있는 막대는 처음에 숨겨져 있고 그리기 단추로 켜면 작업 영역 왼쪽에 나온다", async ({ page, scenario }) => {
-  await ready(page, scenario, false);
-  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
+test("그리기 도구 줄은 처음부터 작업 영역 왼쪽에 보이고 숨기기·토글·손잡이가 없다", async ({ page, scenario }) => {
+  await ready(page, scenario);
+  await expect(page.getByRole("navigation", { name: "드로잉 도구", exact: true })).toHaveCount(1);
+  await expect(rail(page)).toBeVisible();
+  await expect(page.getByTestId("chart-drawing-toggle")).toHaveCount(0);
   await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "즐겨찾기 빠른 도구" })).toHaveCount(0);
-  await expect(drawToggle(page)).toHaveText("그리기");
-  await expect(drawToggle(page)).toHaveAttribute("aria-pressed", "false");
-
-  const wide = (await workspace(page).boundingBox())!.width;
-  await drawToggle(page).click();
-  await expect(drawToggle(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("navigation", { name: "드로잉 도구", exact: true })).toHaveCount(1);
+  await expect(rail(page).locator(".draw-toolbar-end button")).toHaveCount(1);
+  await expect(rail(page).getByRole("button", { name: "드로잉 단축키 도움말", exact: true })).toBeVisible();
+  await expect(rail(page).getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true })).toHaveCount(0);
   for (const n of [1, 2]) await expect(page.locator("section").filter({ has: cell(page, n) }).getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
   await expect(workspace(page).getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
   await page.mouse.move(800, 5);
@@ -72,7 +68,6 @@ test("그리기 도구 줄과 떠 있는 막대는 처음에 숨겨져 있고 �
   const area = (await workspace(page).boundingBox())!;
   expect(bar.x).toBeLessThan(area.x);
   expect(bar.x + bar.width).toBeLessThanOrEqual(area.x);
-  expect(area.width).toBeLessThan(wide);
 });
 
 test("초기 막대의 첫 그룹 도구는 붓이고 도형 도구 메뉴 맨 위에 붓과 형광펜이 있다", async ({ page, scenario }) => {
@@ -122,31 +117,19 @@ test("묶음 메뉴는 막대 오른쪽으로 열리고 고른 도구가 막대�
   await expect(rail(page).getByRole("button", { name: "수평선", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("켜면 새로고침 뒤에도 유지되고 숨기면 보이기 손잡이 없이 작업 영역이 넓어진다", async ({ page, scenario }) => {
-  await ready(page, scenario, false);
-  const wide = (await workspace(page).boundingBox())!.width;
-  await drawToggle(page).click();
+test("새로고침 뒤에도 그리기 도구 막대가 보이고 숨기기·토글 버튼은 없다", async ({ page, scenario }) => {
+  await ready(page, scenario);
+  await reloadChart(page);
+  await expect(rail(page)).toBeVisible();
   await expect(rail(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
-  const narrow = (await workspace(page).boundingBox())!.width;
-  expect(narrow).toBeLessThan(wide);
-  await pollSaved(() => {
-    const d = scenario.documents.uiState().drawing as { version?: number; toolbarHidden?: boolean } | undefined;
-    return d?.version === DRAWING_PREFS_VERSION && d?.toolbarHidden === false;
-  }).toBe(true);
-  await page.reload();
-  await expect(rail(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
-  await expect(drawToggle(page)).toHaveAttribute("aria-pressed", "true");
-  await rail(page).getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true }).click();
-  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
-  await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
-  await expect(drawToggle(page)).toHaveAttribute("aria-pressed", "false");
-  await expect.poll(async () => (await workspace(page).boundingBox())!.width).toBe(wide);
+  await expect(rail(page).getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("chart-drawing-toggle")).toHaveCount(0);
 });
 
 test("짧은 창에서도 고정 도구는 마지막 칸에 접혀 눌러 고를 수 있다", async ({ page, scenario }) => {
   seedCharts(scenario);
   const state = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, version: DRAWING_PREFS_VERSION, toolbarHidden: false, pinnedTools: TOOLS.slice(0, 6).map((tool) => tool.tool) }, revision: state.revision + 1 });
+  scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: TOOLS.slice(0, 6).map((tool) => tool.tool) }, revision: state.revision + 1 });
   await page.setViewportSize({ width: 1600, height: 400 });
   await page.goto("/");
   await expect(rail(page).getByRole("button", { name: "드로잉 단축키 도움말", exact: true })).toBeAttached();
@@ -157,27 +140,48 @@ test("짧은 창에서도 고정 도구는 마지막 칸에 접혀 눌러 고를
   await expect(page.getByRole("menu", { name: "고정 도구", exact: true })).toBeVisible();
 });
 
-test("옛 설정의 toolbarHidden: false는 처음 열 때 한 번 숨김으로 바뀌고 다시 켜면 유지된다", async ({ page, scenario }) => {
-  seedCharts(scenario);
-  const state = scenario.documents.uiState();
-  const { version: _v, ...legacy } = scenario.documents.uiPrefs().drawing;
-  scenario.documents.saveUiState({ ...state, drawing: { ...legacy, toolbarHidden: false, favoritesBar: true, dockAt: { x: 0.8, y: 0.8 } }, revision: state.revision + 1 } as typeof state);
-  await page.goto("/");
-  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
-  await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
-  await expect(page.getByRole("toolbar", { name: "즐겨찾기 빠른 도구" })).toHaveCount(0);
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
+for (const legacyCase of [
+  { label: "버전 없음", version: undefined, favoritesVisible: false },
+  { label: "버전 1", version: 1, favoritesVisible: false },
+  { label: "버전 2", version: 2, favoritesVisible: true },
+] as const) {
+  test(`옛 설정(${legacyCase.label})의 toolbarHidden: true여도 막대가 보이고 경고 없이 불러온다`, async ({ page, scenario }) => {
+    seedCharts(scenario);
+    const state = scenario.documents.uiState();
+    const { version: _v, ...legacy } = scenario.documents.uiPrefs().drawing;
+    const drawing = {
+      ...legacy,
+      ...(legacyCase.version === undefined ? {} : { version: legacyCase.version }),
+      toolbarHidden: true,
+      favoritesBar: true,
+      dockAt: { x: 0.8, y: 0.8 },
+    };
+    scenario.documents.saveUiState({ ...state, drawing, revision: state.revision + 1 } as typeof state);
+    await page.goto("/");
+    await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+    await expect(rail(page)).toBeVisible();
+    await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
+    const favorites = page.getByRole("toolbar", { name: "즐겨찾기 빠른 도구" });
+    if (legacyCase.favoritesVisible) await expect(favorites).toBeVisible();
+    else await expect(favorites).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator(".ui-toast")).toHaveCount(0);
+  });
+}
 
-  await drawToggle(page).click();
-  await expect(rail(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
-  await pollSaved(() => {
-    const d = scenario.documents.uiState().drawing as { version?: number; toolbarHidden?: boolean } | undefined;
-    return d?.version === DRAWING_PREFS_VERSION && d?.toolbarHidden === false;
-  }).toBe(true);
-  await page.reload();
-  await expect(rail(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
+test("보이는 차트 창이 없으면 막대가 없다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "watchlist", link: null, kind: "watchlist" },
+  ];
+  const root = { kind: "group", id: "g1", tabs: ["cell-0", "watchlist"], active: "watchlist" };
+  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: { root, floats: [] }, canvas: null }, revision: layout.revision + 1 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "dock" });
+  await page.goto("/");
+  await expect(workspace(page)).toBeVisible();
+  await expect(page.getByRole("tab", { name: "관심종목" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
 });
 
 test("휴대폰 폭에는 막대가 없다", async ({ page }) => {
@@ -247,24 +251,26 @@ test("1600×640에서는 스크롤 없이 모든 버튼이 보이고 좌우가 �
   });
   expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
   expect(metrics.clipped).toEqual([]);
-  for (const name of ["드로잉 단축키 도움말", "드로잉 도구 막대 숨기기"]) {
-    const box = (await rail(page).getByRole("button", { name, exact: true }).boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(640);
-  }
+  const end = rail(page).locator(".draw-toolbar-end");
+  await expect(end.locator("button")).toHaveCount(1);
+  await expect(end.getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true })).toHaveCount(0);
+  const helpBox = (await end.getByRole("button", { name: "드로잉 단축키 도움말", exact: true }).boundingBox())!;
+  expect(helpBox.y).toBeGreaterThanOrEqual(0);
+  expect(helpBox.y + helpBox.height).toBeLessThanOrEqual(640);
   await expectHorizontalFit(page);
 });
 
-test("1600×480에서는 도움말·숨기기 버튼이 고정되고 스크롤 가장자리 표시와 더 보기 메뉴가 동작한다", async ({ page, scenario }) => {
+test("1600×480에서는 도움말 버튼만 고정되고 스크롤 가장자리 표시와 더 보기 메뉴가 동작한다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1600, height: 480 });
   await ready(page, scenario);
-  for (const name of ["드로잉 단축키 도움말", "드로잉 도구 막대 숨기기"]) {
-    const btn = rail(page).getByRole("button", { name, exact: true });
-    await expect(btn).toBeVisible();
-    const box = (await btn.boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(480);
-  }
+  const end = rail(page).locator(".draw-toolbar-end");
+  await expect(end.locator("button")).toHaveCount(1);
+  await expect(end.getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true })).toHaveCount(0);
+  const helpBtn = end.getByRole("button", { name: "드로잉 단축키 도움말", exact: true });
+  await expect(helpBtn).toBeVisible();
+  const helpBox = (await helpBtn.boundingBox())!;
+  expect(helpBox.y).toBeGreaterThanOrEqual(0);
+  expect(helpBox.y + helpBox.height).toBeLessThanOrEqual(480);
   const scroll = rail(page).locator(".draw-rail-scroll");
   await expect(scroll).toHaveAttribute("data-more", "down");
   await expectHorizontalFit(page);

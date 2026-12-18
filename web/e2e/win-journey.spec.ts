@@ -5,7 +5,6 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/lib/time";
 import { parsePlacement } from "../src/layout/placement";
 import { installChartProbe } from "./chart-probe";
-import { withDrawingRail } from "./drawing-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, pickChartPeriod, expect, type Scenario, test, pollSaved, shellAlert, openShellAlert } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
@@ -305,7 +304,6 @@ test("빈 옛 placement는 기본으로 열고 첫 배치 편집을 새 모양�
 for (const viewport of VIEWPORTS) {
   test(`${viewport.width}x${viewport.height}에서 위 막대·드로잉·창 머리를 모두 쓴다`, async ({ page, scenario }, testInfo) => {
     seed(scenario, 1);
-    withDrawingRail(scenario);
     await page.setViewportSize(viewport);
     await page.goto("/");
     await ready(page);
