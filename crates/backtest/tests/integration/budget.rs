@@ -45,7 +45,7 @@ fn columns(len: usize, seed: u64) -> Columns {
 #[test]
 #[ignore]
 fn the_whole_market_over_ten_years_runs_within_the_budget() {
-    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/strategy-python.md")).unwrap();
+    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../script/strategy-python.md")).unwrap();
     let start = spec.find("```python\n").unwrap() + "```python\n".len();
     let end = start + spec[start..].find("```").unwrap();
     let source = spec[start..end].replace("start=\"2016-01-01\", ", "");

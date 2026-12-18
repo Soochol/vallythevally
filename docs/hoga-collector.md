@@ -60,7 +60,7 @@ collector verify [--data <폴더>]  --date YYYYMMDD
 
 ## finalize
 
-`finalize`가 그날 원문을 관측일·타입별 Parquet으로 정리하고, Parquet을 다시 읽어 원문과 대조한다. 코드는 `collector::finalize`이고 파일 형식은 [`collector-store-format.md`](collector-store-format.md)가 계약이다.
+`finalize`가 그날 원문을 관측일·타입별 Parquet으로 정리하고, Parquet을 다시 읽어 원문과 대조한다. 코드는 `collector::finalize`이고 파일 형식은 [`collector-store-format.md`](../crates/collector/collector-store-format.md)가 계약이다.
 
 ### 명령
 
@@ -268,7 +268,7 @@ data/hoga/calendar/
 | 원문 보관, 그 뒤 | 1관측일 | `--keep N`(1 이상) |
 | 처음 기간의 길이 | 10관측일 | `--early-period N`(0 이상) |
 
-시각은 `judge_at < plan_at < launch_at < close_at`이어야 한다. 보관 옵션 세 개는 `finalize --prune`에 그대로 넘어가 원문을 지울 날을 가른다(조건은 [`collector-store-format.md`](collector-store-format.md)의 "원문 지우기"). 잘못된 값은 시작 오류(종료 코드 2)다. 이 옵션들은 `--date`와 함께 쓸 수 없다.
+시각은 `judge_at < plan_at < launch_at < close_at`이어야 한다. 보관 옵션 세 개는 `finalize --prune`에 그대로 넘어가 원문을 지울 날을 가른다(조건은 [`collector-store-format.md`](../crates/collector/collector-store-format.md)의 "원문 지우기"). 잘못된 값은 시작 오류(종료 코드 2)다. 이 옵션들은 `--date`와 함께 쓸 수 없다.
 
 ## 재무 프로세스
 
@@ -533,7 +533,7 @@ collector restart-window --data ~/vally-data/hoga
 
 ### 저장 위치와 디스크
 
-원문, 정리 결과, 계획, 달력은 모두 데이터 폴더 아래에 있다(위 "데이터 폴더", [`collector-store-format.md`](collector-store-format.md)). 토큰, 잠금, 상태 소켓은 상태 폴더에 있다. 둘 다 저장소 밖에 둔다.
+원문, 정리 결과, 계획, 달력은 모두 데이터 폴더 아래에 있다(위 "데이터 폴더", [`collector-store-format.md`](../crates/collector/collector-store-format.md)). 토큰, 잠금, 상태 소켓은 상태 폴더에 있다. 둘 다 저장소 밖에 둔다.
 
 **원문 지우기.** 하루 원문이 수십 GB라 사람이 지우지 않는다. `finalize --prune`이 두 조건을 **모두** 만족한 날의 원문만 지운다.
 

@@ -4,7 +4,7 @@ import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../la
 import { DENSITY_SCALE } from "../persist/density";
 import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
 
-import DESIGN_SYSTEM from "../../../docs/design-system.md?raw";
+import DESIGN_SYSTEM from "../../design-system.md?raw";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";

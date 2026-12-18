@@ -42,7 +42,7 @@ fn if_and_for_statements_round_trip_with_their_comments() {
 
 #[test]
 fn the_specification_example_round_trips() {
-    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/strategy-python.md")).unwrap();
+    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/strategy-python.md")).unwrap();
     let start = spec.find("```python\n").unwrap() + "```python\n".len();
     let end = start + spec[start..].find("```").unwrap();
     let example = &spec[start..end];

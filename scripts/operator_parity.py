@@ -8,7 +8,7 @@ from typing import Literal, TextIO
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SRC = REPO_ROOT / "crates" / "server" / "src"
-DEFAULT_TABLE = REPO_ROOT / "docs" / "operator-parity.toml"
+DEFAULT_TABLE = REPO_ROOT / "scripts" / "operator-parity.toml"
 
 VALID_CLASSES = frozenset({"front-door", "user-pc", "admin-channel", "retired"})
 VALID_RULE_KEYS = frozenset({"path", "prefix", "class", "where", "pending"})
