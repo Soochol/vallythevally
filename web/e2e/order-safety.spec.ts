@@ -174,6 +174,12 @@ interface CellOverlap {
   readonly position: { readonly x: number; readonly y: number };
 }
 
+async function stretchSellCellsToJustBefore(page: Page, item: Locator): Promise<void> {
+  const itemLeft = (await item.boundingBox())!.x;
+  const sellLeft = await page.getByTestId("order-ladder").locator("[data-order-cell][data-side='sell']").first().evaluate((cell) => cell.getBoundingClientRect().left);
+  await page.addStyleTag({ content: `.od.od > * { --od-cell-w: ${Math.floor(itemLeft - sellLeft) - 1}px; }` });
+}
+
 async function overlapPointInOrderCell(page: Page, items: Locator): Promise<CellOverlap> {
   const count = await items.count();
   const boxes: Array<{ index: number; text: string; box: { x: number; y: number; width: number; height: number } }> = [];
@@ -450,6 +456,7 @@ test("겹친 자리: 내 체결 패널 종목 이름을 주문 칸 위에서 더
   const panel = page.getByTestId("account-panel");
   await expect(panel).toBeVisible();
   const target = panel.locator(".od-symbol", { hasText: "삼성전자" });
+  await stretchSellCellsToJustBefore(page, target);
   const box = await target.boundingBox();
   expect(box).not.toBeNull();
   const position = { x: 0.5, y: box!.height / 2 };

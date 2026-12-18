@@ -168,7 +168,7 @@ test("호가주문창의 매도 가격 칸은 옅은 파랑, 매수 가격 칸�
   }
 });
 
-test("현재가 줄은 올린 면이고 흰 테두리가 없으며 주문 칸 띠는 색이 없고 칩은 옅은 채움이다", async ({ page, scenario }) => {
+test("현재가 줄은 올린 면이고 흰 테두리가 없으며 주문 칸 띠는 매도 옅은 파랑·매수 옅은 빨강이고 칩은 옅은 채움이다", async ({ page, scenario }) => {
   await openScene(page, scenario);
   const raised = await page.evaluate(() => {
     const probe = document.createElement("div");
@@ -185,11 +185,16 @@ test("현재가 줄은 올린 면이고 흰 테두리가 없으며 주문 칸 �
   await expect(win(page).locator(".mw-current-box")).toHaveCSS("box-shadow", "none");
 
   const band = (target: Locator) => target.evaluate((el) => getComputedStyle(el).backgroundImage);
-  const sellBand = await band(cellAt(page, "sell", 70_300));
-  expect(sellBand).toContain("linear-gradient");
-  expect(await band(cellAt(page, "buy", 69_800))).toBe(sellBand);
-  const [red, green, blue] = sellBand.match(/[\d.]+/g)!.slice(0, 3);
-  expect([red, green]).toEqual([blue, blue]);
+  const tint = (token: string) => page.evaluate((name) => {
+    const probe = document.createElement("div");
+    probe.style.backgroundImage = `linear-gradient(color-mix(in srgb, var(${name}) 7%, transparent) 0 0)`;
+    document.body.append(probe);
+    const image = getComputedStyle(probe).backgroundImage;
+    probe.remove();
+    return image;
+  }, token);
+  expect(await band(cellAt(page, "sell", 70_300))).toBe(await tint("--down"));
+  expect(await band(cellAt(page, "buy", 69_800))).toBe(await tint("--up"));
 
   const chip = chipAt(page, "buy", 70_000);
   await expect(chip).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
