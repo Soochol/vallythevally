@@ -127,6 +127,7 @@ export function useHomeData({
     placeholderData: keepPreviousData,
     staleTime: HOME_SNAPSHOT_STALE_MS,
     refetchInterval: liveGate && !publicMode ? HOME_SNAPSHOT_STALE_MS : false,
+    retry: false,
   });
 
   const microQuery = useQuery({
@@ -135,6 +136,7 @@ export function useHomeData({
     enabled: liveGate && candidates.length > 0,
     staleTime: HOME_SNAPSHOT_STALE_MS,
     refetchInterval: liveGate && !publicMode ? HOME_SNAPSHOT_STALE_MS : false,
+    retry: false,
   });
 
   const quotesSettled = quotesQuery.data !== undefined && !quotesQuery.isPlaceholderData;

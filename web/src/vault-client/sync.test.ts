@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { useServerClock } from "../api/serverClock";
 import type { DeviceSigner } from "../feed/ticket";
-import { deleteBlob, deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput, VaultSyncError, vaultSyncProblemText } from "./sync";
+import { deleteBlob, deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput, vaultSyncProblemText } from "./sync";
 
 const BLOB = { format: 1, version: 2, kdf: { kind: "pbkdf2_sha256" as const, iterations: 600_000 }, salt: "AAAAAAAAAAAAAAAAAAAAAA", iv: "AAAAAAAAAAAAAAAA", ciphertext: "eA" };
 const signer: DeviceSigner = { publicKey: async () => new Uint8Array(65), sign: async () => new Uint8Array(64) };
@@ -56,64 +55,6 @@ describe("키 암호화 서버 저장 요청", () => {
 
     const bare429 = await putBlob(signer, 0, { ...BLOB, version: 1 }, (async () => new Response("", { status: 429 })) as unknown as typeof fetch, () => 100).catch((error: unknown) => error);
     expect(vaultSyncProblemText(bare429)).toBe("요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.");
-  });
-
-  test("fetchBlob은 retryAt이 있는 429·503을 재시도하고 3번 연속이면 VaultSyncError를 던진다", async () => {
-    const nowMs = 1_800_000_000_000;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: nowMs });
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    useServerClock.setState({ serverTimeOrigin: null });
-    try {
-      let calls = 0;
-      const view = { blob: BLOB, updatedAtMs: 5 };
-      const retryFetcher = vi.fn(async () => {
-        calls += 1;
-        if (calls === 1) {
-          return Response.json(
-            { code: "rate_limited", retryAt: Math.floor(Date.now() / 1000) + 1 },
-            { status: 429, headers: { Date: new Date(Date.now()).toUTCString() } },
-          );
-        }
-        return Response.json(view);
-      });
-      const pending = fetchBlob(signer, retryFetcher as unknown as typeof fetch, () => Date.now());
-      await vi.advanceTimersByTimeAsync(1_000);
-      await expect(pending).resolves.toEqual(view);
-      expect(calls).toBe(2);
-      expect(useServerClock.getState().serverTimeOrigin).not.toBeNull();
-
-      let failCalls = 0;
-      const failFetcher = vi.fn(async () => {
-        failCalls += 1;
-        return Response.json(
-          { code: "rate_limited", retryAt: Math.floor(Date.now() / 1000) + 1 },
-          { status: 429, headers: { Date: new Date(Date.now()).toUTCString() } },
-        );
-      });
-      const failing = fetchBlob(signer, failFetcher as unknown as typeof fetch, () => Date.now());
-      const caught = failing.catch((error: unknown) => error);
-      await vi.advanceTimersByTimeAsync(5_000);
-      const err = await caught;
-      expect(err).toBeInstanceOf(VaultSyncError);
-      expect(err).toMatchObject({ status: 429, code: "rate_limited" });
-      expect(failCalls).toBe(3);
-
-      let netCalls = 0;
-      const netError = new TypeError("offline");
-      const netFetcher = vi.fn(async () => {
-        netCalls += 1;
-        throw netError;
-      });
-      const netPending = fetchBlob(signer, netFetcher as unknown as typeof fetch, () => Date.now());
-      const netCaught = netPending.catch((error: unknown) => error);
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(await netCaught).toBe(netError);
-      expect(netCalls).toBe(3);
-    } finally {
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-      useServerClock.setState({ serverTimeOrigin: null });
-    }
   });
 });
 

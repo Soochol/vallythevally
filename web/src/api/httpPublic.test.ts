@@ -79,16 +79,4 @@ describe("공개 모드의 요청", () => {
     await expect(getJson("/api/local-hold")).rejects.toBeInstanceOf(ApiRequestError);
     expect(send).toHaveBeenCalledTimes(2);
   });
-
-  test("로컬 모드에서도 평탄한 429 본문의 retryAt과 사유를 읽는다", async () => {
-    useServerModeStore.setState({ kind: "local" });
-    const retryAt = SERVER_NOW_MS / 1000 + 2;
-    vi.stubGlobal("fetch", vi.fn(async () => json(429, { code: "rate_limited", message: "잠시 뒤 다시 시도", retryAt })));
-    await expect(getJson("/api/server-mode")).rejects.toMatchObject({
-      code: "internal",
-      reason: "rate_limited",
-      serverCode: "rate_limited",
-      retryAt,
-    });
-  });
 });

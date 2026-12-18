@@ -77,7 +77,6 @@ interface Failure {
   message: string;
   body: unknown;
   retryAt: number | null;
-  date: string | null;
 }
 
 interface DrawingSnapshot {
@@ -104,12 +103,11 @@ function legacyFailure(
   status: number,
   code: ApiErrorCode,
   message: string,
-  extra: { reason?: ApiErrorReason | null; retryAt?: number | null; date?: string | null } = {},
+  extra: { reason?: ApiErrorReason | null; retryAt?: number | null } = {},
 ): Response {
-  const headers = extra.date ? { Date: extra.date } : undefined;
   return Response.json(
     { error: { code, message, reason: extra.reason ?? null, retryAt: extra.retryAt ?? null, manualActionRequired: false } },
-    headers === undefined ? { status } : { status, headers },
+    { status },
   );
 }
 
@@ -137,9 +135,8 @@ async function readFailure(res: Response): Promise<Failure> {
   const code = isRecord(body) && typeof body.code === "string" ? body.code : res.status === 429 ? "rate_limited" : "internal";
   const rawMessage = isRecord(body) && typeof body.message === "string" && body.message.trim() !== "" ? body.message : null;
   const message = rawMessage ?? (res.status === 429 ? RATE_LIMITED_TEXT : `서버 응답을 읽지 못했습니다 (HTTP ${res.status})`);
-  const bodyRetryAt = isRecord(body) && typeof body.retryAt === "number" && Number.isFinite(body.retryAt) ? body.retryAt : null;
-  const retryAt = res.status === 429 ? (bodyRetryAt ?? parseRetryAfter(res.headers)) : null;
-  return { status: res.status, code, message, body, retryAt, date: res.headers.get("Date") };
+  const retryAt = res.status === 429 ? parseRetryAfter(res.headers) : null;
+  return { status: res.status, code, message, body, retryAt };
 }
 
 const refusalOf = (failure: Failure) =>
@@ -147,7 +144,6 @@ const refusalOf = (failure: Failure) =>
     legacyFailure(failure.status, LEGACY_CODES[failure.code] ?? "internal", failure.message, {
       reason: failure.status === 429 || failure.code === "rate_limited" ? "rate_limited" : null,
       retryAt: failure.retryAt,
-      date: failure.date,
     }),
   );
 

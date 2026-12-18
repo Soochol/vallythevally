@@ -38,6 +38,7 @@ export function SearchPreview({ info, quote }: { info: SymbolInfo; quote: Quote 
     queryKey: ["search-trend", info.code, venue],
     queryFn: ({ signal }) => getJson<BarsPage>(`/api/bars?${new URLSearchParams({ symbol: info.code, period: "D", limit: "60", ...(venue === null ? {} : { venue }) })}`, signal),
     staleTime: 60_000,
+    retry: false,
   });
   const bars = trend.data ? [...trend.data.bars, ...(trend.data.current ? [trend.data.current] : [])].slice(-60) : [];
   const values = bars.map((bar) => bar.c);

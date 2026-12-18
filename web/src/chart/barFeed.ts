@@ -4,7 +4,6 @@ import type { BarsPage } from "../api/generated/BarsPage";
 import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
-import { withReadRetry } from "../api/retry";
 import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import { FILL_PARTIAL_MS, MAX_FILL_PAGES, OLDER_PAGE_MAX, olderPageLimit } from "./olderCover";
 import { isRegularHours } from "../lib/time";
@@ -220,17 +219,13 @@ export class BarFeed {
     );
   }
 
-  private readPage(q: BarsQuery, signal: AbortSignal): Promise<FetchedPage> {
-    return withReadRetry((s) => this.fetchPage(q, s ?? signal), signal);
-  }
-
   private async fetchLatestCovering(key: SeriesKey, gen: number, signal: AbortSignal): Promise<FetchedPage> {
-    let page = await this.readPage(key, signal);
+    let page = await this.fetchPage(key, signal);
     for (let pages = 0; pages < MAX_FILL_PAGES && gen === this.generation; pages++) {
       const coverFrom = this.listener.reloadCoverFrom?.() ?? null;
       const first = page.bars[0];
       if (coverFrom === null || !first || first.t <= coverFrom || page.nextBefore === null) break;
-      const older = await this.readPage({ ...key, before: page.nextBefore, limit: OLDER_PAGE_MAX }, signal);
+      const older = await this.fetchPage({ ...key, before: page.nextBefore, limit: OLDER_PAGE_MAX }, signal);
       const bars = barsBefore(older.bars, first);
       if (bars.length === 0 && older.nextBefore === page.nextBefore) break;
       page = { ...page, bars: bars.concat(page.bars), nextBefore: older.nextBefore };
@@ -303,7 +298,7 @@ export class BarFeed {
   private fetchOlder(key: SeriesKey, fill: OlderFill): void {
     if (this.fill !== fill) return;
     const limit = olderPageLimit(fill.wanted - fill.bars.length);
-    this.readPage({ ...key, before: fill.nextBefore, limit }, this.abort.signal).then(
+    this.fetchPage({ ...key, before: fill.nextBefore, limit }, this.abort.signal).then(
       (page) => {
         if (this.fill !== fill || !this.history) return;
         const older = barsBefore(page.bars, fill.bars[0] ?? this.history.bars[0] ?? this.history.current);

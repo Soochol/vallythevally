@@ -145,7 +145,7 @@ async function parseError(res: Response): Promise<ApiRequestError> {
         }
       }
     }
-    if ((isPublicMode() || res.status === 429) && typeof body === "object" && body !== null && "code" in body && typeof (body as { code: unknown }).code === "string") {
+    if (isPublicMode() && typeof body === "object" && body !== null && "code" in body && typeof (body as { code: unknown }).code === "string") {
       const { code, message, retryAt } = body as { code: string; message?: unknown; retryAt?: unknown };
       return flatError(res.status, code, typeof message === "string" ? message : `요청이 ${res.status}로 끝났습니다`, retryAt);
     }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAccumulateWorkerStore } from "../../accumulate-engine/workerStore";
 import type { Broker } from "../../api/generated/contract/Broker";
-import { withReadRetry } from "../../api/retry";
 import type { EngineState, VaultReport } from "../../feed/enginePort";
 import { accountRefOf } from "../../orders/orders";
 import { ordersRuntime } from "../../orders/start";
@@ -34,7 +33,7 @@ export interface LogoutOrdersSource {
 export interface LogoutPreflightDeps {
   readonly orders?: () => LogoutOrdersSource | null;
   readonly isDesktopApp?: () => boolean;
-  readonly fetchRules?: (signal?: AbortSignal) => Promise<readonly StoredRule[]>;
+  readonly fetchRules?: () => Promise<readonly StoredRule[]>;
   readonly now?: () => number;
   readonly isBrokerDirectHere?: (broker: Broker) => boolean;
 }
@@ -206,18 +205,18 @@ export function useLogoutPreflight(deps?: LogoutPreflightDeps): LogoutPreflight 
       setRuleState(null);
       return;
     }
-    const controller = new AbortController();
+    let cancelled = false;
     const loadRules = depsRef.current?.fetchRules ?? fetchRules;
-    void withReadRetry((s) => loadRules(s), controller.signal).then(
+    void loadRules().then(
       (rules) => {
-        if (!controller.signal.aborted) setRuleState({ status: "loaded", rules });
+        if (!cancelled) setRuleState({ status: "loaded", rules });
       },
       () => {
-        if (!controller.signal.aborted) setRuleState({ status: "failed" });
+        if (!cancelled) setRuleState({ status: "failed" });
       },
     );
     return () => {
-      controller.abort();
+      cancelled = true;
     };
   }, [desktop, paused]);
 

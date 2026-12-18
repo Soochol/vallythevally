@@ -1,7 +1,6 @@
 import type { LayoutInput } from "../api/generated/LayoutInput";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import { ApiRequestError } from "../api/http";
-import { withReadRetry } from "../api/retry";
 import type { UiState } from "../api/generated/UiState";
 import type { Watchlists } from "../api/generated/Watchlists";
 import { fetchWatchlists, layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
@@ -88,7 +87,7 @@ export function commitWatchlist(c: Pick<ConditionalCommit<WatchlistsBody>, "next
       return value && { ...value, version: WATCHLISTS_VERSION };
     },
     read: async () => {
-      const { revision, ...value } = await withReadRetry((s) => fetchWatchlists(s));
+      const { revision, ...value } = await fetchWatchlists();
       return { value, revision };
     },
     accept: (saved) => useWatchlistStore.getState().load(saved.lists, saved.revision),

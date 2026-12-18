@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssistRefusedError, askAssist, fetchAssistStatus } from "../../api/scriptAssist";
-import { withReadRetry } from "../../api/retry";
 import type { ScriptAssistResponse } from "../../api/generated/ScriptAssistResponse";
 import { AssistPreview } from "./AssistPreview";
 import {
@@ -63,31 +62,21 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
   const [turn, setTurn] = useState<Turn>({ kind: "idle" });
   const panel = useRef<HTMLElement>(null);
   const controller = useRef<AbortController | null>(null);
-  const statusAbortRef = useRef<AbortController | null>(null);
-  const mountedRef = useRef(true);
   const latest = useRef(source);
   latest.current = source;
   const asking = turn.kind === "asking";
-  const loadStatus = useCallback(() => {
-    if (!mountedRef.current) return;
-    statusAbortRef.current?.abort();
-    const status = new AbortController();
-    statusAbortRef.current = status;
-    withReadRetry((s) => fetchAssistStatus(s), status.signal)
-      .then((next) => {
-        if (!status.signal.aborted) setAvailability(availabilityFromStatus(next));
-      })
+  const loadStatus = useCallback((signal?: AbortSignal) => {
+    fetchAssistStatus(signal)
+      .then((status) => setAvailability(availabilityFromStatus(status)))
       .catch((error: unknown) => {
-        if (!status.signal.aborted) setAvailability(availabilityFromError(error));
+        if (!signal?.aborted) setAvailability(availabilityFromError(error));
       });
   }, []);
   useEffect(() => {
-    mountedRef.current = true;
-    loadStatus();
+    const status = new AbortController();
+    loadStatus(status.signal);
     return () => {
-      mountedRef.current = false;
-      statusAbortRef.current?.abort();
-      statusAbortRef.current = null;
+      status.abort();
       controller.current?.abort();
     };
   }, [loadStatus]);

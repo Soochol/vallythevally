@@ -4,7 +4,6 @@ import type { AccumulateRunReply } from "../api/generated/contract/AccumulateRun
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import { ApiRequestError, getJson, putJson, responseError, sendNoContent } from "../api/http";
-import { useServerClock } from "../api/serverClock";
 import { bindDeviceKey, type DeviceSigner } from "../feed/ticket";
 import { signAccumulateRule } from "../orders/signing";
 
@@ -21,8 +20,8 @@ export interface StoredRule {
   readonly signed: SignedAccumulateRule;
 }
 
-export async function fetchRules(signal?: AbortSignal): Promise<StoredRule[]> {
-  const documents = await getJson<StoredDocument[]>("/v1/documents/accumulate_rules", signal);
+export async function fetchRules(): Promise<StoredRule[]> {
+  const documents = await getJson<StoredDocument[]>("/v1/documents/accumulate_rules");
   return documents.filter((document) => !document.deleted && document.body !== null).map((document) => ({ version: Number(document.version), signed: document.body as SignedAccumulateRule }));
 }
 
@@ -42,16 +41,8 @@ export async function deleteRule(rule: StoredRule): Promise<void> {
   await sendNoContent("DELETE", `/v1/documents/accumulate_rules/${encodeURIComponent(rule.signed.rule.id)}`, JSON.stringify({ readVersion: rule.version }));
 }
 
-export async function fetchRuns(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<AccumulateRunRecord[]> {
-  let response: Response;
-  try {
-    response = await fetcher("/v1/accumulate/runs", { credentials: "include", signal });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    throw new ApiRequestError("network", "서버에 연결하지 못했습니다");
-  }
-  useServerClock.getState().observe(response.headers.get("Date"), performance.now());
-  return readJson<AccumulateRunRecord[]>(response);
+export async function fetchRuns(fetcher: typeof fetch = fetch): Promise<AccumulateRunRecord[]> {
+  return readJson<AccumulateRunRecord[]>(await fetcher("/v1/accumulate/runs", { credentials: "include" }));
 }
 
 export function newRuleId(random: () => number = Math.random): string {

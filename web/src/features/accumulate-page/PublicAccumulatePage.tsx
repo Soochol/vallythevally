@@ -215,8 +215,8 @@ export function PublicAccumulatePage() {
   const workerSnapshot = useAccumulateWorkerStore((state) => state.snapshot);
   const detailReasons = useAccumulateWorkerStore((state) => state.detailReasons);
   const directKeys = useKeyPresenceStore((state) => state.keys);
-  const rules = useQuery({ queryKey: RULES_QUERY_KEY, queryFn: () => fetchRules() });
-  const runs = useQuery({ queryKey: RUNS_QUERY_KEY, queryFn: () => fetchRuns(), refetchInterval: RUNS_POLL_MS });
+  const rules = useQuery({ queryKey: RULES_QUERY_KEY, queryFn: () => fetchRules(), retry: false });
+  const runs = useQuery({ queryKey: RUNS_QUERY_KEY, queryFn: () => fetchRuns(), retry: false, refetchInterval: RUNS_POLL_MS });
   const [deleting, setDeleting] = useState<string | null>(null);
   const [removeProblem, setRemoveProblem] = useState<string | null>(null);
 

@@ -78,7 +78,7 @@ export class DrawingSync {
   load(symbol: string): Promise<unknown> {
     const loading = this.loads.get(symbol);
     if (loading) return loading;
-    const task = this.client.fetchQuery({ queryKey: key(symbol), queryFn: ({ signal }) => getJson<Drawing[]>(`/api/drawings?symbol=${encodeURIComponent(symbol)}`, signal), staleTime: 0 })
+    const task = this.client.fetchQuery({ queryKey: key(symbol), queryFn: ({ signal }) => getJson<Drawing[]>(`/api/drawings?symbol=${encodeURIComponent(symbol)}`, signal), staleTime: 0, retry: false })
       .then(() => { this.errors.delete(symbol); })
       .catch((e: unknown) => { if (!isCancelledError(e)) this.errors.set(symbol, e instanceof Error ? e.message : "드로잉을 불러오지 못했습니다"); })
       .finally(() => { this.loads.delete(symbol); this.emit(); });

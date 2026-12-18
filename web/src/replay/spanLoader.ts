@@ -1,6 +1,3 @@
-import { ApiRequestError, responseError } from "../api/http";
-import { withReadRetry } from "../api/retry";
-import { useServerClock } from "../api/serverClock";
 import { decodeHogaSpan, type DecodedSpanPayload, openHogaSpan, type OpenedHogaSpan } from "./hogaDecode";
 
 const DEFAULT_CACHE_LIMIT = 24;
@@ -19,7 +16,6 @@ export class HogaSpanLoader {
   private readonly failed = new Map<string, string>();
   private readonly inFlight = new Map<string, number>();
   private readonly pendingById = new Map<number, string>();
-  private readonly controllers = new Map<number, AbortController>();
   private readonly backgroundKeys = new Set<string>();
   private protectedKeys = new Set<string>();
   private worker: Worker | null = null;
@@ -98,8 +94,6 @@ export class HogaSpanLoader {
   }
 
   clear(): void {
-    for (const controller of this.controllers.values()) controller.abort();
-    this.controllers.clear();
     this.cache.clear();
     this.failed.clear();
     this.inFlight.clear();
@@ -116,31 +110,20 @@ export class HogaSpanLoader {
   }
 
   private async fetchInline(id: number, key: string, url: string): Promise<void> {
-    const controller = new AbortController();
-    this.controllers.set(id, controller);
     try {
       const buffer = this.fetcher
         ? await this.fetcher(url)
-        : await withReadRetry(async (signal) => {
-            let response: Response;
-            try {
-              response = await fetch(url, { credentials: "same-origin", signal });
-            } catch (error) {
-              if (signal?.aborted) throw error;
-              throw new ApiRequestError("network", "서버에 연결하지 못했습니다");
-            }
-            useServerClock.getState().observe(response.headers.get("Date"), performance.now());
-            if (!response.ok) throw await responseError(response);
+        : await (async () => {
+            const response = await fetch(url, { credentials: "same-origin" });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             return response.arrayBuffer();
-          }, controller.signal);
+          })();
       if (this.disposed || this.pendingById.get(id) !== key) return;
       const payload = decodeHogaSpan(buffer);
       this.finishSuccess(id, payload);
     } catch (error) {
       if (this.disposed || this.pendingById.get(id) !== key) return;
       this.finishError(id, String(error instanceof Error ? error.message : error));
-    } finally {
-      this.controllers.delete(id);
     }
   }
 

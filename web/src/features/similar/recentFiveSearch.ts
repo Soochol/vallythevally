@@ -1,5 +1,4 @@
 import { fetchBarsPage } from "../../api/bars";
-import { withReadRetry } from "../../api/retry";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { WindowId } from "../../layout/kinds";
 import { kstIsoDate } from "../../lib/kst";
@@ -20,7 +19,7 @@ export async function runRecentFiveSearch(winId: WindowId, preferredCellId?: Win
     return;
   }
   try {
-    const page = await withReadRetry((s) => fetchBarsPage({ symbol: chart.symbol, venue: "combined", period: "D", limit: 15 }, s));
+    const page = await fetchBarsPage({ symbol: chart.symbol, venue: "combined", period: "D", limit: 15 });
     const bars = page.bars;
     if (bars.length < RECENT_BAR_COUNT) {
       useSelectionStore.getState().showToast("최근 5봉 일봉 데이터가 부족해요");

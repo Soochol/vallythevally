@@ -3,7 +3,6 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
 import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
-import { withReadRetry } from "../../api/retry";
 import { OLDER_PAGE_ROWS, type TapeAction } from "../../feed/tradeTape";
 
 export const olderTradesPath = (code: SymbolCode, venue: Venue, untilSecond: number, minWon: number, limit = OLDER_PAGE_ROWS, cursor?: string): string =>
@@ -39,10 +38,7 @@ export function useOlderTrades(
       const controller = new AbortController();
       inFlightRef.current = { key, controller };
       dispatch({ type: "older-start", untilSecond, floorWon });
-      withReadRetry(
-        (s) => getJson<TradeTapeOlder>(olderTradesPath(code, venue, untilSecond, floorWon, OLDER_PAGE_ROWS, cursor), s),
-        controller.signal,
-      ).then(
+      getJson<TradeTapeOlder>(olderTradesPath(code, venue, untilSecond, floorWon, OLDER_PAGE_ROWS, cursor), controller.signal).then(
         (page) => {
           if (controller.signal.aborted) return;
           if (inFlightRef.current?.controller === controller) inFlightRef.current = null;

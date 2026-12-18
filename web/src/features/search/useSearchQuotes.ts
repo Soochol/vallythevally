@@ -34,6 +34,7 @@ export function useSearchQuotes(contents: string) {
     queryFn: ({ signal }) => fetchQuotes(symbols.split(","), venue, signal),
     enabled: symbols !== "",
     staleTime: 30_000,
+    retry: false,
   });
   return { list, quotes, bySymbol: new Map(quotes.data?.map((q) => [q.symbol, q])) };
 }

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KiwoomTheme } from "../../api/generated/KiwoomTheme";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { getJson } from "../../api/http";
-import { withReadRetry } from "../../api/retry";
 import { useMarketThemes } from "../../session/marketOverview";
 import { useSelectionStore } from "../../stores/selection";
 import { useSendSymbol } from "../pages/sendSymbol";
@@ -107,29 +106,20 @@ export function ThemeRotationPanel({ enabled }: { enabled: boolean }) {
   const send = useSendSymbol();
   const [busyLeader, setBusyLeader] = useState<string | null>(null);
   const requestIdRef = useRef(0);
-  const requestAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      requestAbortRef.current?.abort();
-      requestAbortRef.current = null;
     };
   }, []);
 
   const openLeader = useCallback(async (leaderName: string) => {
-    requestAbortRef.current?.abort();
-    const controller = new AbortController();
-    requestAbortRef.current = controller;
     const requestId = ++requestIdRef.current;
     setBusyLeader(leaderName);
     try {
-      const rows = await withReadRetry(
-        (s) => getJson<SymbolInfo[]>(`/api/symbols?q=${encodeURIComponent(leaderName)}`, s),
-        controller.signal,
-      );
+      const rows = await getJson<SymbolInfo[]>(`/api/symbols?q=${encodeURIComponent(leaderName)}`);
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       const exact = rows.find((row) => row.name === leaderName) ?? rows[0];
       if (exact !== undefined) {
@@ -138,11 +128,10 @@ export function ThemeRotationPanel({ enabled }: { enabled: boolean }) {
         useSelectionStore.getState().showToast("종목 정보를 찾지 못했습니다");
       }
     } catch {
-      if (mountedRef.current && requestId === requestIdRef.current && !controller.signal.aborted) {
+      if (mountedRef.current && requestId === requestIdRef.current) {
         useSelectionStore.getState().showToast("종목 정보를 찾지 못했습니다");
       }
     } finally {
-      if (requestAbortRef.current === controller) requestAbortRef.current = null;
       if (mountedRef.current && requestId === requestIdRef.current) {
         setBusyLeader(null);
       }

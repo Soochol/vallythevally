@@ -11,7 +11,6 @@ import type { Venue } from "../api/generated/Venue";
 import type { ViMarket } from "../api/generated/ViMarket";
 import type { ViState } from "../api/generated/ViState";
 import { getJson } from "../api/http";
-import { withReadRetry } from "../api/retry";
 import type { FeedEvent, FeedRequest, MarketSocket, ViEvent } from "../feed/marketSocket";
 import { isMarketOpen } from "../lib/time";
 import { secondOfDay } from "../feed/tradeTape";
@@ -493,7 +492,7 @@ export class ExpectedHistoryStore {
     const generation = this.resetGeneration;
     const startViVersion = this.viEventVersion;
     const abort = new AbortController();
-    const promise = withReadRetry((s) => this.fetcher(code, venue, s ?? abort.signal), abort.signal)
+    const promise = this.fetcher(code, venue, abort.signal)
       .then((day) => {
         if (this.resetGeneration !== generation || abort.signal.aborted) return;
         this.applyDay(day, this.viEventVersion !== startViVersion);

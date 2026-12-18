@@ -16,6 +16,7 @@ export const heatmapCatalogQuery = (enabled: boolean = isPublicMode()) =>
     queryFn: ({ signal }) => getJson<HeatmapCatalog>(HEATMAP_CATALOG_PATH, signal),
     staleTime: HEATMAP_CATALOG_STALE_MS,
     enabled,
+    retry: false,
   });
 
 export type PublishCatalogResult =

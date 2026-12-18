@@ -169,6 +169,7 @@ async function cachedRead<T>(
       queryKey,
       queryFn: ({ signal: querySignal }) => run(querySignal),
       staleTime: MARKET_STALE_MS,
+      retry: false,
     });
   } catch (error) {
     if (signal?.aborted) throw error;

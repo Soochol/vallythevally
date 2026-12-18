@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { useServerClock } from "../../api/serverClock";
 import type { DocumentKind } from "../../api/generated/contract/DocumentKind";
 import type { StoredDocument } from "../../api/generated/contract/StoredDocument";
 import { canonicalJson, hashDocuments, parseBundleText, readBundleFile } from "./codec";
-import { defaultOverlapPolicies, executeImport, exportBundle, inspectImport, readAllAccountDocuments } from "./transfer";
+import { defaultOverlapPolicies, executeImport, exportBundle, inspectImport } from "./transfer";
 import { BundleError, DESKTOP_ONLY_MESSAGE, MAX_BUNDLE_BYTES, type SetupBundle } from "./types";
 
 const NOW_MS = 1_800_000_000_000;
@@ -414,76 +413,5 @@ describe("겹침 정책·스로틀·재시도·대조 해시", () => {
       "existing",
       "incoming",
     ]);
-  });
-
-  test("문서 일괄 읽기는 retryAt이 있는 429를 재시도하고 3번 연속이면 BundleError를 던지며 abort 시 중단한다", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: NOW_MS });
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    useServerClock.setState({ serverTimeOrigin: null });
-    try {
-      const api = new FakeDocumentApi();
-      api.seed("watchlists", "main", { lists: [], revision: 1 });
-      let firstKindCalls = 0;
-      const retryFetcher: typeof fetch = async (input, init) => {
-        if (String(input).includes("/watchlists/")) {
-          firstKindCalls += 1;
-          if (firstKindCalls === 1) {
-            return Response.json(
-              { code: "rate_limited", message: "잠시 뒤", retryAt: Math.floor(Date.now() / 1000) + 1 },
-              { status: 429, headers: { Date: new Date(Date.now()).toUTCString() } },
-            );
-          }
-        }
-        return api.fetch(input, init);
-      };
-      const pending = readAllAccountDocuments({ fetcher: retryFetcher });
-      await vi.advanceTimersByTimeAsync(1_000);
-      const snapshot = await pending;
-      expect(snapshot.byKind.get("watchlists")?.has("main")).toBe(true);
-      expect(firstKindCalls).toBe(2);
-
-      let failCalls = 0;
-      const failFetcher: typeof fetch = async (input, init) => {
-        if (String(input).includes("/watchlists/")) {
-          failCalls += 1;
-          return Response.json(
-            { code: "rate_limited", message: "한도 초과", retryAt: Math.floor(Date.now() / 1000) + 1 },
-            { status: 429, headers: { Date: new Date(Date.now()).toUTCString() } },
-          );
-        }
-        return api.fetch(input, init);
-      };
-      const failing = readAllAccountDocuments({ fetcher: failFetcher });
-      const caught = failing.catch((error: unknown) => error);
-      await vi.advanceTimersByTimeAsync(5_000);
-      const err = await caught;
-      expect(err).toBeInstanceOf(BundleError);
-      expect(err).toMatchObject({ kind: "network", message: "한도 초과" });
-      expect(failCalls).toBe(3);
-
-      let abortCalls = 0;
-      const controller = new AbortController();
-      const abortFetcher: typeof fetch = async (input, init) => {
-        if (String(input).includes("/watchlists/")) {
-          abortCalls += 1;
-          return Response.json(
-            { code: "rate_limited", message: "잠시 뒤", retryAt: Math.floor(Date.now() / 1000) + 10 },
-            { status: 429, headers: { Date: new Date(Date.now()).toUTCString() } },
-          );
-        }
-        return api.fetch(input, init);
-      };
-      const aborting = readAllAccountDocuments({ fetcher: abortFetcher, signal: controller.signal });
-      const abortCaught = aborting.catch((error: unknown) => error);
-      await vi.advanceTimersByTimeAsync(100);
-      controller.abort();
-      await expect(abortCaught).resolves.toMatchObject({ name: "AbortError" });
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(abortCalls).toBe(1);
-    } finally {
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-      useServerClock.setState({ serverTimeOrigin: null });
-    }
   });
 });

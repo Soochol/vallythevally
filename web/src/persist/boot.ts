@@ -1,5 +1,4 @@
 import { ApiRequestError, sendJson } from "../api/http";
-import { withReadRetry } from "../api/retry";
 import { fetchLayout, layoutPath, fetchLayouts, fetchOtherLayoutWindows, fetchUiState, fetchWatchlists } from "../api/userData";
 import { MAX_WATCH_GROUPS } from "../lib/watchlist";
 import { followLastMinute } from "../stores/lastMinute";
@@ -20,12 +19,9 @@ export const OFFLINE_MESSAGE = "서버에 연결하지 못해 기본 화면으�
 let running: Autosave | null = null;
 let suspended = false;
 let visibilityListener: (() => void) | null = null;
-let bootAbort: AbortController | null = null;
 
 export function suspendSetup() {
   suspended = true;
-  bootAbort?.abort();
-  bootAbort = null;
   if (visibilityListener !== null) {
     document.removeEventListener("visibilitychange", visibilityListener);
     visibilityListener = null;
@@ -42,26 +38,22 @@ function openWithDefaults(message: string) {
 
 export async function boot() {
   if (suspended) return;
-  bootAbort?.abort();
-  bootAbort = null;
   const toast = (text: string) => useSelectionStore.getState().showToast(text);
   if (takeDefaultOpenRequest()) {
     openWithDefaults(DEFAULT_OPEN_MESSAGE);
     toast(DEFAULT_OPEN_MESSAGE);
     return;
   }
-  const controller = new AbortController();
-  bootAbort = controller;
   const { setPhase } = usePersistStore.getState();
   try {
     const restored = await restore({
-      uiState: () => withReadRetry((s) => fetchUiState(s), controller.signal),
-      layouts: () => withReadRetry((s) => fetchLayouts(s), controller.signal),
-      layout: (id) => withReadRetry((s) => fetchLayout(id, s), controller.signal),
-      watchlists: () => withReadRetry((s) => fetchWatchlists(s), controller.signal),
+      uiState: () => fetchUiState(),
+      layouts: () => fetchLayouts(),
+      layout: (id) => fetchLayout(id),
+      watchlists: () => fetchWatchlists(),
       unsaved: readUnsaved,
     });
-    if (suspended || controller.signal.aborted) return;
+    if (suspended) return;
     useLayoutStore.getState().load(restored.layout);
     useSelectionStore.setState({ activeCell: chartWindows(restored.layout)[0]!.id, hoveredCell: null });
     useUiStore.getState().load(restored.ui.prefs, restored.ui.extra);
@@ -84,12 +76,9 @@ export async function boot() {
     if (restored.uiDirty) autosave.savers.ui.changed();
     if (restored.watchlistDirty) autosave.savers.watchlist.changed();
   } catch (e) {
-    if (suspended || controller.signal.aborted) return;
     console.warn("마지막 화면을 되살리지 못했습니다", e);
     const reason = e instanceof ApiRequestError ? e.message : String(e);
     openWithDefaults(`${OFFLINE_MESSAGE} (${reason})`);
     toast(OFFLINE_MESSAGE);
-  } finally {
-    if (bootAbort === controller) bootAbort = null;
   }
 }

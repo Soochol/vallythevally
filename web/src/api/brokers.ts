@@ -36,5 +36,6 @@ export function useBrokerDays(symbol: SymbolCode, enabled = true) {
     staleTime: DAYS_STALE_MS,
     refetchInterval: active ? DAYS_STALE_MS : false,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 }

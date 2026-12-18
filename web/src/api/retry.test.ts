@@ -1,11 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiRequestError } from "./http";
-import { RETRY_JITTER_MS, nextQuoteRetryPlan, retryDelay, shouldRetry, withReadRetry } from "./retry";
+import { RETRY_JITTER_MS, nextQuoteRetryPlan, retryDelay, shouldRetry } from "./retry";
 import { useServerClock } from "./serverClock";
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
   useServerClock.setState({ serverTimeOrigin: null });
 });
 
@@ -87,52 +86,4 @@ test("시각을 주지 않으면 PC 시계가 빨라도 서버 시계로 retryAt
   const gated = kiwoom({ reason: "rate_limited", retryAt: at(1), manualActionRequired: false });
   expect(retryDelay(0, gated, undefined, () => 0)).toBe(1_000);
   expect(nextQuoteRetryPlan(0, gated, undefined, false, () => 0)).toEqual({ delayMs: 1_000, emptyOnly: false });
-});
-
-test("withReadRetry는 첫 429에 retryAt이 있으면 기다린 뒤 성공한다", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: NOW });
-  vi.spyOn(Math, "random").mockReturnValue(0);
-  const run = vi
-    .fn<() => Promise<string>>()
-    .mockRejectedValueOnce(new ApiRequestError("rate_limited", "요청이 너무 잦습니다", { reason: "rate_limited", retryAt: at(1) }))
-    .mockResolvedValueOnce("ok");
-  const pending = withReadRetry(run);
-  await Promise.resolve();
-  expect(run).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(1_000);
-  await expect(pending).resolves.toBe("ok");
-  expect(run).toHaveBeenCalledTimes(2);
-});
-
-test("withReadRetry는 3번 연속 429면 마지막 오류를 던진다", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: NOW });
-  vi.spyOn(Math, "random").mockReturnValue(0);
-  const run = vi.fn<() => Promise<string>>().mockImplementation(() => Promise.reject(new ApiRequestError("rate_limited", "요청이 너무 잦습니다", { reason: "rate_limited", retryAt: Math.floor(Date.now() / 1000) + 1 })));
-  const pending = withReadRetry(run);
-  const caught = pending.catch((e: unknown) => e);
-  await vi.advanceTimersByTimeAsync(3_000);
-  await expect(caught).resolves.toBeInstanceOf(ApiRequestError);
-  expect(run).toHaveBeenCalledTimes(3);
-});
-
-test("withReadRetry는 대기 중 abort되면 타이머를 취소하고 다시 호출하지 않는다", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: NOW });
-  vi.spyOn(Math, "random").mockReturnValue(0);
-  const controller = new AbortController();
-  const run = vi.fn<() => Promise<string>>().mockRejectedValue(new ApiRequestError("rate_limited", "요청이 너무 잦습니다", { reason: "rate_limited", retryAt: at(10) }));
-  const pending = withReadRetry(run, controller.signal);
-  const caught = pending.catch((e: unknown) => e);
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(run).toHaveBeenCalledTimes(1);
-  controller.abort();
-  await expect(caught).resolves.toMatchObject({ name: "AbortError" });
-  await vi.advanceTimersByTimeAsync(20_000);
-  expect(run).toHaveBeenCalledTimes(1);
-});
-
-test("withReadRetry는 retryAt이 없거나 manualActionRequired면 바로 실패한다", async () => {
-  const run = vi.fn<() => Promise<string>>().mockRejectedValue(new ApiRequestError("bad_request", "잘못된 요청"));
-  await expect(withReadRetry(run)).rejects.toMatchObject({ code: "bad_request" });
-  expect(run).toHaveBeenCalledTimes(1);
 });

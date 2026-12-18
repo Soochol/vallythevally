@@ -305,52 +305,6 @@ test("조건부 저장 승인은 자동 저장을 유발하지 않고 다음 로
   expect(puts[1]!.body).toMatchObject({ revision: latest + 2, lists: [firstList(["005930", "086520", "000660"])] });
 });
 
-test("조건부 저장은 관심종목 조회가 retryAt이 있는 429면 재시도해 커밋하고 3번 연속이면 실패한다", async () => {
-  vi.spyOn(Math, "random").mockReturnValue(0);
-  const latest = Date.now() + 100_000;
-  const lists = [firstList(["005930", "086520"])];
-  let calls = 0;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn<typeof fetch>(async () => {
-      calls += 1;
-      if (calls === 1) {
-        return Response.json(
-          { code: "rate_limited", message: "잠시 뒤", retryAt: Math.floor(Date.now() / 1000) + 1 },
-          { status: 429 },
-        );
-      }
-      return Response.json({ lists, revision: latest });
-    }),
-  );
-  try {
-    const pending = commitWatchlist({ next: (server) => ({ lists: [...server.lists] }), still: () => true });
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(await pending).toBe("committed");
-    expect(calls).toBe(2);
-
-    let failCalls = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async () => {
-        failCalls += 1;
-        return Response.json(
-          { code: "rate_limited", message: "잠시 뒤", retryAt: Math.floor(Date.now() / 1000) + 1 },
-          { status: 429 },
-        );
-      }),
-    );
-    const failing = commitWatchlist({ next: (server) => ({ lists: [...server.lists] }), still: () => true });
-    const caught = failing.catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(await caught).toBeInstanceOf(ApiRequestError);
-    expect(failCalls).toBe(3);
-  } finally {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  }
-});
-
 test("자동 저장이 멈춘 뒤의 관심종목 조건부 저장은 보내지 않고 reject한다", async () => {
   autosave.stop();
   await expect(commitWatchlist({ next: (server) => server, still: () => true })).rejects.toThrow();

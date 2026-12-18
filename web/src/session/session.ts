@@ -2,7 +2,6 @@ import { create } from "zustand";
 import type { AccountProvider, AccountStatus, SyncStatus } from "../api/accountTypes";
 import type { Role } from "../api/generated/contract/Role";
 import { ApiRequestError } from "../api/http";
-import { useServerClock } from "../api/serverClock";
 import { RATE_LIMITED_TEXT } from "../lib/loginFailure";
 import { normalizeProviderNickname } from "../persist/profile";
 import { useAccountStore } from "../stores/account";
@@ -165,15 +164,8 @@ export function isOperator(): boolean {
   return capabilitiesMatchAccount(isPublicMode(), account, caps) && caps.roles.includes("operator");
 }
 
-export async function readSession(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<AccountStatus> {
-  let res: Response;
-  try {
-    res = await fetcher(SESSION_PATH, { method: "GET", headers: { Accept: "application/json" }, signal });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    throw new ApiRequestError("network", "서버에 연결하지 못했습니다");
-  }
-  useServerClock.getState().observe(res.headers.get("Date"), performance.now());
+export async function readSession(fetcher: typeof fetch = fetch): Promise<AccountStatus> {
+  const res = await fetcher(SESSION_PATH, { method: "GET", headers: { Accept: "application/json" } });
   if (res.status === 401) {
     useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
     useSessionProfileStore.setState(NO_PROFILE);
@@ -181,11 +173,7 @@ export async function readSession(fetcher: typeof fetch = fetch, signal?: AbortS
   }
   if (res.status === 429) {
     const body: unknown = await res.json().catch(() => null);
-    const retryAt =
-      typeof body === "object" && body !== null && "retryAt" in body && typeof body.retryAt === "number" && Number.isFinite(body.retryAt)
-        ? body.retryAt
-        : null;
-    throw new ApiRequestError("internal", rateLimitMessage(body), { reason: "rate_limited", serverCode: "rate_limited", retryAt });
+    throw new ApiRequestError("internal", rateLimitMessage(body), { reason: "rate_limited", serverCode: "rate_limited" });
   }
   if (!res.ok) throw new ApiRequestError("internal", `로그인 상태를 읽지 못했습니다 (HTTP ${res.status})`);
   const parsed = parseSessionView(await res.json());

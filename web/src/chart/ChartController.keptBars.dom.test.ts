@@ -164,7 +164,7 @@ function open(extra: Partial<ControllerDeps> = {}, period: Period = "D") {
 }
 
 describe("ChartController 새로 받기 실패", () => {
-  const maintenance = () => new ApiRequestError("kiwoom_unavailable", "점검", { reason: "kiwoom_error", retryAt: null });
+  const maintenance = () => new ApiRequestError("kiwoom_unavailable", "점검", { reason: "kiwoom_error", retryAt: 1_000 });
   const t0 = kst("2026-11-23T00:00:00");
 
   test("처음 받기가 실패하면 칸 오류로 알린다", async () => {

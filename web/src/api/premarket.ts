@@ -48,6 +48,7 @@ export function usePreMarketDays(symbol: SymbolCode | null, enabled = true) {
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
     refetchInterval: () => (active && isKstPreMarketDaysPollWindow() ? DAYS_BOUNDARY_POLL_MS : false),
+    retry: false,
   });
 }
 
@@ -65,6 +66,7 @@ export function usePreMarketCompare(symbol: SymbolCode | null, days: readonly st
     gcTime: GC_TIME_MS,
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[2] === symbol ? previousData : undefined,
+    retry: false,
   });
   const today = useQuery({
     queryKey: ["premarket", "compare", symbol, "today", todayDays.join(",")],
@@ -76,6 +78,7 @@ export function usePreMarketCompare(symbol: SymbolCode | null, days: readonly st
       previousQuery?.queryKey[2] === symbol ? previousData : undefined,
     refetchInterval: (query) =>
       active && query.state.data?.series.some((s) => s.source === "flow") ? LIVE_FLOW_POLL_MS : false,
+    retry: false,
   });
 
   const pastData = past.data;
@@ -110,5 +113,6 @@ export function usePreMarketSnapshot(date: string | undefined, enabled = true) {
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
     refetchInterval: (query) => (enabled && query.state.data?.source === "flow" ? LIVE_FLOW_POLL_MS : false),
+    retry: false,
   });
 }

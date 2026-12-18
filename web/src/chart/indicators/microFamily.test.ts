@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerSeriesPage";
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
@@ -8,7 +8,6 @@ import type { TickCvdPage } from "../../api/generated/TickCvdPage";
 import type { TickCvdPoint } from "../../api/generated/TickCvdPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { MicroRange } from "../../api/microSeries";
-import { ApiRequestError } from "../../api/http";
 import { kstDateOf } from "../barJump";
 import { MAX_RANGE_DAYS } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
@@ -1027,89 +1026,5 @@ describe("MicroIndicatorController", () => {
     expect(ctl.applyLiveProgram("005930", { t: t1535, price: 100_000, sellQty: 0, sellAmount: 0, buyQty: 10, buyAmount: 1, netQty: 10, netQtyChange: 10, netAmount: 1, netAmountChange: 1 })).toBe(false);
     expect(ctl.programLiveLatestT()).toBeNull();
     ctl.dispose();
-  });
-
-  test("retries all four micro fetchers after 429 retryAt and stops after 3 consecutive 429s or dispose", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
-    const t0 = Math.floor(Date.parse("2026-11-24T09:00:00+09:00") / 1000);
-    const bars: Bar[] = [{ t: t0, o: 100, h: 101, l: 99, c: 100, v: 1000 }];
-    const tapeConfig: IndicatorConfig = { id: "tv", spec: { kind: "tapeVelocity", metric: "tps", showStrength: true }, panel: "p-tv", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } };
-    const brokerConfig: IndicatorConfig = { id: "fb", spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" }, panel: "p-fb", visible: true, style: { colors: ["ind-3", "ind-4"], width: 1 } };
-    try {
-      const counts = { cvd: 0, program: 0, tape: 0, broker: 0 };
-      const ctl = new MicroIndicatorController(
-        {
-          bars: () => bars,
-          tokens: () => TOKENS,
-          configs: () => [CVD_CONFIG, PROGRAM_CONFIG, tapeConfig, brokerConfig],
-          onTickCvdChanged: () => {},
-          onProgramChanged: () => {},
-          onTapeVelocityChanged: () => {},
-          onForeignBrokerChanged: () => {},
-        },
-        {
-          fetchTickCvd: async (symbol, period): Promise<TickCvdPage> => {
-            counts.cvd += 1;
-            if (counts.cvd === 1) throw limited();
-            return { symbol, period, state: "ready", points: [] };
-          },
-          fetchProgramSeries: async (symbol, period): Promise<ProgramSeriesPage> => {
-            counts.program += 1;
-            if (counts.program === 1) throw limited();
-            return { symbol, period, state: "ready", points: [] };
-          },
-          fetchTapeVelocity: async (symbol, period): Promise<TapeVelocityPage> => {
-            counts.tape += 1;
-            if (counts.tape === 1) throw limited();
-            return { symbol, period, state: "ready", points: [] };
-          },
-          fetchForeignBrokerSeries: async (symbol, period): Promise<ForeignBrokerSeriesPage> => {
-            counts.broker += 1;
-            if (counts.broker === 1) throw limited();
-            return { symbol, period, state: "ready", points: [] };
-          },
-        },
-      );
-      ctl.setTarget({ symbol: "005930", period: "1m" });
-      await Promise.resolve();
-      expect(ctl.cvdState()).toBe("loading");
-      expect(ctl.programState()).toBe("loading");
-      expect(ctl.tapeState()).toBe("loading");
-      expect(ctl.foreignBrokerState()).toBe("loading");
-      await vi.advanceTimersByTimeAsync(3_500);
-      expect(counts).toEqual({ cvd: 2, program: 2, tape: 2, broker: 2 });
-      expect(ctl.cvdState()).toBe("ready");
-      expect(ctl.programState()).toBe("ready");
-      expect(ctl.tapeState()).toBe("ready");
-      expect(ctl.foreignBrokerState()).toBe("ready");
-      ctl.dispose();
-
-      let failCalls = 0;
-      const failCtl = new MicroIndicatorController(
-        {
-          bars: () => bars,
-          tokens: () => TOKENS,
-          configs: () => [CVD_CONFIG],
-          onTickCvdChanged: () => {},
-          onProgramChanged: () => {},
-          onTapeVelocityChanged: () => {},
-          onForeignBrokerChanged: () => {},
-        },
-        {
-          fetchTickCvd: async () => {
-            failCalls += 1;
-            throw limited();
-          },
-        },
-      );
-      failCtl.setTarget({ symbol: "005930", period: "1m" });
-      for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(3_500);
-      expect(failCalls).toBe(3);
-      expect(failCtl.cvdState()).toBe("failed");
-      failCtl.dispose();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

@@ -53,7 +53,7 @@ export async function otherDeviceDownload(signer: DeviceSigner, page: (after: nu
 export function VaultSyncControls({ client, signer, ready, onStatus }: { client: VaultClient; signer: DeviceSigner; ready: boolean; onStatus: (status: VaultStatus) => void }) {
   const status = useAccountStore((state) => state.status);
   const identity = status === null ? "unknown" : status.state === "signed_in" ? `${status.provider}:${status.accountId}:${status.signedInAt}` : status.state;
-  const session = useQuery({ queryKey: [...VAULT_SYNC_SESSION_KEY, identity], queryFn: () => readSession(), staleTime: 0, gcTime: 0 });
+  const session = useQuery({ queryKey: [...VAULT_SYNC_SESSION_KEY, identity], queryFn: () => readSession(), retry: false, staleTime: 0, gcTime: 0 });
   const account = session.data?.state === "signed_in" && session.data.accountId !== "" ? session.data.accountId : null;
   const queryClient = useQueryClient();
   const [version, setVersion] = useState<number | null>(() => (account === null ? null : rememberedVersion(account)));

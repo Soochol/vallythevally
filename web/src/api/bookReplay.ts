@@ -21,6 +21,7 @@ function accessQueryOptions(enabled: boolean) {
     enabled,
     staleTime: Infinity,
     gcTime: GC_TIME_MS,
+    retry: false,
   };
 }
 
@@ -61,6 +62,7 @@ export function useBookReplayDay(
       return options.isToday ? TODAY_REFETCH_MS : Infinity;
     },
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 }
 
@@ -77,6 +79,7 @@ export function useBookReplayMeta(code: SymbolCode, date: string | null, options
     enabled: options.enabled && date !== null,
     staleTime: options.isToday ? TODAY_REFETCH_MS : Infinity,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 }
 
@@ -89,6 +92,7 @@ export function useBookReplayDays(code: SymbolCode, enabled: boolean) {
     staleTime: DAYS_STALE_MS,
     refetchInterval: active ? DAYS_REFETCH_MS : false,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 }
 
@@ -104,6 +108,7 @@ export function useBookReplayTradesDay(
     enabled: options.enabled && date !== null,
     staleTime: options.isToday ? TODAY_REFETCH_MS : Infinity,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 }
 
@@ -120,5 +125,6 @@ export function useBookReplayProgramDay(
     placeholderData: (prev) => (prev && prev.symbol === code && prev.date === date ? prev : undefined),
     staleTime: options.isToday ? TODAY_REFETCH_MS : Infinity,
     gcTime: GC_TIME_MS,
+    retry: false,
   });
 }
