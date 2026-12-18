@@ -541,7 +541,7 @@ test("잡기를 잃으면 다음 포인터 이벤트 없이도 끌기를 확정 
   expect(saved(scenario).canvas).toEqual(persisted);
 });
 
-test("다른 창 근처로 끌면 6px 간격으로 달라붙고 0px로는 달라붙지 않는다", async ({ page, scenario }) => {
+test("다른 창 근처로 끌면 8px 간격으로 달라붙고 0px로는 달라붙지 않는다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -554,12 +554,12 @@ test("다른 창 근처로 끌면 6px 간격으로 달라붙고 0px로는 달라
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const left = await boxOf(frame(page, "cell-0"));
   const right = await boxOf(frame(page, "cell-1"));
-  const gapDx = (left.x + left.width + 6) - right.x + 3;
+  const gapDx = (left.x + left.width + 8) - right.x + 3;
   await drag(page, header(page, "cell-1"), gapDx, 0, false);
   await expect(page.locator('[data-canvas-guide="x"]')).toBeVisible();
   await page.mouse.up();
   const snapped = await boxOf(frame(page, "cell-1"));
-  expect(Math.abs(snapped.x - (left.x + left.width + 6))).toBeLessThanOrEqual(1);
+  expect(Math.abs(snapped.x - (left.x + left.width + 8))).toBeLessThanOrEqual(1);
   const zeroTouchPastDx = (left.x + left.width - 3) - snapped.x;
   await drag(page, header(page, "cell-1"), zeroTouchPastDx, 0, false);
   await expect(page.locator('[data-canvas-guide="x"]')).toHaveCount(0);
@@ -568,7 +568,7 @@ test("다른 창 근처로 끌면 6px 간격으로 달라붙고 0px로는 달라
   expect(Math.abs(dropped.x - (left.x + left.width - 3))).toBeLessThanOrEqual(1);
 });
 
-test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 커서와 닫기 버튼·최소 크기·6px 간격을 지킨다", async ({ page, scenario }) => {
+test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 커서와 닫기 버튼·최소 크기·8px 간격을 지킨다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -612,14 +612,14 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
   const neighbor = await boxOf(frame(page, "watchlist"));
   const beforeSnap = await boxOf(frame(page, "cell-0"));
   const nwHandle = await boxOf(frame(page, "cell-0").locator('[data-resize-handle="nw"]'));
-  const snapDx = (neighbor.x + neighbor.width + 6) - beforeSnap.x + 3;
+  const snapDx = (neighbor.x + neighbor.width + 8) - beforeSnap.x + 3;
   await page.mouse.move(nwHandle.x + nwHandle.width / 2, nwHandle.y + nwHandle.height / 2);
   await page.mouse.down();
   await page.mouse.move(nwHandle.x + nwHandle.width / 2 + snapDx, nwHandle.y + nwHandle.height / 2, { steps: 6 });
   await expect(page.locator('[data-canvas-guide="x"]')).toBeVisible();
   await page.mouse.up();
   const snapped = await boxOf(frame(page, "cell-0"));
-  expect(Math.abs(snapped.x - (neighbor.x + neighbor.width + 6))).toBeLessThanOrEqual(1);
+  expect(Math.abs(snapped.x - (neighbor.x + neighbor.width + 8))).toBeLessThanOrEqual(1);
 
   const nwMin = await boxOf(frame(page, "cell-0").locator('[data-resize-handle="nw"]'));
   await page.mouse.move(nwMin.x + nwMin.width / 2, nwMin.y + nwMin.height / 2);
@@ -636,7 +636,7 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
   await expect(frame(page, "watchlist")).toHaveCount(0);
 });
 
-test("6px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 핸들을 가로채거나 빈 틈을 남기지 않는다", async ({ page, scenario }) => {
+test("8px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 핸들을 가로채거나 빈 틈을 남기지 않는다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -650,12 +650,12 @@ test("6px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
 
   const leftInitial = await boxOf(frame(page, "cell-0"));
   const rightInitial = await boxOf(frame(page, "cell-1"));
-  await drag(page, header(page, "cell-1"), (leftInitial.x + leftInitial.width + 6) - rightInitial.x + 3, 0);
+  await drag(page, header(page, "cell-1"), (leftInitial.x + leftInitial.width + 8) - rightInitial.x + 3, 0);
   await header(page, "cell-0").click({ position: { x: 18, y: 17 } });
 
   const leftBox = await boxOf(frame(page, "cell-0"));
   const rightBox = await boxOf(frame(page, "cell-1"));
-  expect(Math.round(rightBox.x - (leftBox.x + leftBox.width))).toBe(6);
+  expect(Math.round(rightBox.x - (leftBox.x + leftBox.width))).toBe(8);
 
   const rightNw = await boxOf(frame(page, "cell-1").locator('[data-resize-handle="nw"]'));
   const grabX = rightBox.x - 2;
