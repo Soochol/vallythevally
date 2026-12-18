@@ -59,6 +59,10 @@ describe("directMarketRoute", () => {
       route: "direct",
       query: { type: "program_trades", symbol: "005930", pages: 5 },
     });
+    expect(classifyMarketRequest("GET", `/api/symbols/005930/program-trades?cursor=${encodeURIComponent("20261109:a-B_1:NEXT:2")}`, NOW_SEC)).toEqual({
+      route: "direct",
+      query: { type: "program_trades", symbol: "005930", pages: null, cursor: "20261109:a-B_1:NEXT:2" },
+    });
     expect(classifyMarketRequest("GET", "/api/symbols/005930/foreign-holdings?from=2026-11-01&to=2026-11-09", NOW_SEC)).toEqual({
       route: "direct",
       query: { type: "foreign_holdings", symbol: "005930", from: "2026-11-01", to: "2026-11-09" },
@@ -155,6 +159,8 @@ describe("directMarketRoute", () => {
       ["GET", "/api/symbols/005930/trades?pages=31"],
       ["GET", "/api/symbols/005930/program-trades?pages=0"],
       ["GET", "/api/symbols/005930/program-trades?pages=31"],
+      ["GET", "/api/symbols/005930/program-trades?cursor="],
+      ["GET", `/api/symbols/005930/program-trades?cursor=${"k".repeat(341)}`],
       ["GET", "/api/symbols/005930/foreign-holdings?from=2026-11-10&to=2026-11-09"],
       ["GET", "/api/symbols/005930/foreign-holdings?from=2026-02-31&to=2026-03-01"],
       ["GET", "/api/symbols/005930/investor-days?from=2026-11-01&to=2026-11-09&unit=invalid"],

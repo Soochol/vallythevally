@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ProgramTradePoint } from "../../api/generated/ProgramTradePoint";
-import { boldKeys, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, isNoProgramData, joinHistoryAndLive, keepProgramHistory, liveRow, MAX_LIVE_PROGRAM_LINES, MAX_PROGRAM_TREND_POINTS, millionWonOf, nonZeroChangeLines, reduceProgramLive, rowsOf, trendSparkPoints, widestSoFar, type ProgramLine, type ProgramRow } from "./program";
+import { boldKeys, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, isNoProgramData, joinHistoryAndLive, keepProgramHistory, liveRow, MAX_LIVE_PROGRAM_LINES, MAX_PROGRAM_TREND_POINTS, millionWonOf, nonZeroChangeLines, olderBottomOf, reduceProgramLive, rowsOf, trendSparkPoints, widestSoFar, withOlderPoints, type ProgramLine, type ProgramRow } from "./program";
 
 const KST_0905 = Date.parse("2026-11-09T09:05:00+09:00") / 1000;
 const point = (time: string, netQuantity: number): ProgramTradePoint => ({ time, price: 70_000, buyQuantity: 10, sellQuantity: 5, netQuantity, buyAmount: 0, sellAmount: 0, netAmount: netQuantity * 70_000_000 });
@@ -141,4 +141,22 @@ test("오늘 이력이 실시간 스냅샷보다 최신이면 과거 스냅샷�
   });
   expect(isHistoryFresherThanLive(past, live, false)).toBe(true);
   expect(isHistoryFresherThanLive(past, live, true)).toBe(false);
+});
+
+test("이전 묶음은 첫 묶음보다 이르거나 같은 시각의 새 행만 붙고 증감은 이어진 누적으로 다시 계산된다", () => {
+  const base = [point("09:02:00", 30), point("09:01:00", 20)];
+  const older = [point("09:03:00", 99), point("09:01:00", 20), point("09:00:30", 15), point("09:00:00", 10)];
+  const merged = withOlderPoints(base, older);
+  expect(merged.map((p) => p.time)).toEqual(["09:00:30", "09:00:00", "09:02:00", "09:01:00"]);
+  expect(historyRows(merged, false).map((r) => [r.time, r.netQtyChange])).toEqual([["09:00:00", 10], ["09:00:30", 5], ["09:01:00", 5], ["09:02:00", 10]]);
+  expect(withOlderPoints(base, [])).toBe(base);
+  expect(withOlderPoints([], older)).toBe(older);
+});
+
+test("다음 커서가 있으면 더 받고, 같은 커서가 되돌아오거나 커서 없이 잘렸으면 끊김, 아니면 끝이다", () => {
+  expect(olderBottomOf({ nextCursor: "c2", truncated: true })).toEqual({ kind: "more", cursor: "c2" });
+  expect(olderBottomOf({ nextCursor: "c2", truncated: true }, "c2")).toEqual({ kind: "cut" });
+  expect(olderBottomOf({ truncated: true })).toEqual({ kind: "cut" });
+  expect(olderBottomOf({})).toEqual({ kind: "end" });
+  expect(olderBottomOf(undefined)).toEqual({ kind: "end" });
 });

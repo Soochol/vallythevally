@@ -395,6 +395,27 @@ async fn default_program_trades_stop_at_three_pages_with_ka90008_window_wait() {
 }
 
 #[tokio::test]
+async fn a_program_trades_cursor_continues_from_its_next_key_and_a_malformed_one_is_refused() {
+    let f = Fixture::start(true).await;
+    f.fake.respond_with("ka90008", 200, program_page_with_rows(DEFAULT_PROGRAM_LIMIT + 1, Some("PAGE2")));
+    f.fake.respond_with_for_key("ka90008", "PAGE2", 200, program_page_with_rows(2, None));
+    let (status, head) = f.get("/api/symbols/005930/program-trades").await;
+    assert_eq!(status, 200, "{head}");
+    let cursor = head["nextCursor"].as_str().expect("다음 묶음 커서").to_owned();
+    assert!(cursor.ends_with("::PAGE2"), "{cursor}");
+
+    let (status, older) = f.get(&format!("/api/symbols/005930/program-trades?cursor={cursor}")).await;
+    assert_eq!(status, 200, "{older}");
+    assert_eq!(older["points"].as_array().unwrap().len(), 2);
+    assert_eq!((older.get("nextCursor"), older.get("truncated"), older.get("date")), (None, None, None));
+    assert_eq!(f.calls("ka90008").iter().map(|c| c.next_key.clone()).collect::<Vec<_>>(), [None, Some("PAGE2".to_owned())]);
+
+    let (status, body) = f.get("/api/symbols/005930/program-trades?cursor=PAGE2").await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(f.calls("ka90008").len(), 2);
+}
+
+#[tokio::test]
 async fn default_program_trades_stop_after_one_page_when_first_page_reaches_default_limit() {
     let f = Fixture::start(true).await;
     let first_page_rows = DEFAULT_PROGRAM_LIMIT + 1;

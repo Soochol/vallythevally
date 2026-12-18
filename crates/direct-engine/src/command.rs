@@ -54,7 +54,12 @@ pub enum MarketQuery {
     DaySummary { symbol: String, venue: browser_contract::Venue },
     KrxClose { symbol: String },
     Fundamentals { symbol: String },
-    ProgramTrades { symbol: String, pages: Option<u32> },
+    ProgramTrades {
+        symbol: String,
+        pages: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
     ForeignHoldings { symbol: String, from: String, to: String },
     InvestorNetShares { symbol: String, from: String, to: String },
     InvestorDays { symbol: String, from: String, to: String, unit: browser_contract::InvestorUnit },

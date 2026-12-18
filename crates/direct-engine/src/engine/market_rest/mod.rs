@@ -239,7 +239,7 @@ impl Engine {
             MarketQuery::DaySummary { symbol, venue } => DaySummaryJob::start(&symbol, venue).map(|(job, spec)| (JobState::DaySummary(job), JobStep::Call(spec))),
             MarketQuery::KrxClose { symbol } => KrxCloseJob::start(now_ms, &symbol).map(|(job, spec)| (JobState::KrxClose(job), JobStep::Call(spec))),
             MarketQuery::Fundamentals { symbol } => FundamentalsJob::start(&symbol).map(|(job, spec)| (JobState::Fundamentals(job), JobStep::Call(spec))),
-            MarketQuery::ProgramTrades { symbol, pages } => ProgramTradesJob::start(now_ms, &symbol, pages).map(|(job, spec)| (JobState::ProgramTrades(Box::new(job)), JobStep::Call(spec))),
+            MarketQuery::ProgramTrades { symbol, pages, cursor } => ProgramTradesJob::start(now_ms, &symbol, pages, cursor.as_deref()).map(|(job, spec)| (JobState::ProgramTrades(Box::new(job)), JobStep::Call(spec))),
             MarketQuery::ForeignHoldings { symbol, from, to } => {
                 ForeignHoldingsJob::start(&symbol, &from, &to).map(|(job, spec)| (JobState::ForeignHoldings(Box::new(job)), JobStep::Call(spec)))
             }

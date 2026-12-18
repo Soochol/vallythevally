@@ -12,6 +12,8 @@ use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, Lookup};
 use crate::market_source::{Cursor, GenerationScoped, GenerationTicket, MarketFeature, MarketSource, Priority, SourceError, SourceGeneration};
 
+use kiwoom_core::market::intraday::ProgramTradesCursor;
+
 use super::{format_hms, listed_stock, pages_param, require, symbol_code};
 
 pub const DEFAULT_PROGRAM_LIMIT: usize = 300;
@@ -26,6 +28,7 @@ struct CachedProgramTrades {
     points: Vec<api::ProgramTradePoint>,
     skipped_rows: u32,
     truncated: bool,
+    next_cursor: Option<String>,
     shown_date: Option<String>,
 }
 
@@ -91,6 +94,7 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
         let Symbol::Stock(stock) = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
             return Err(ApiFailure::bad_request("지수에는 호가·체결·프로그램매매 자료가 없습니다"));
         };
+        let cursor = program_cursor_param(&q)?;
         let custom_pages = pages_param(&q)?.filter(|_| st.source_budget().takes_custom_pages());
         let max_pages = custom_pages.unwrap_or(DEFAULT_PROGRAM_MAX_PAGES);
         let target_rows = custom_pages.is_none().then_some(DEFAULT_PROGRAM_LIMIT + 1);
@@ -98,17 +102,32 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
         let now = st.clock().now();
         let today = now.kst_date();
         let today_str = today.yyyymmdd();
+        if let Some(cursor) = cursor {
+            listed_stock(st, &code).await?;
+            require(st, Lookup::ProgramTrades, MarketFeature::ProgramTrades)?;
+            let walk = walk_program_trades(st.source_reads().source, stock, cursor.date, max_pages, target_rows, Some(Cursor::new(cursor.next_key)))
+                .await
+                .map_err(|err| Lookup::ProgramTrades.failure(err.into(), st.clock().now()))?;
+            return Ok(Json(api::ProgramTradeTimeline {
+                symbol: symbol_code(stock),
+                points: walk.points,
+                skipped_rows: walk.skipped_rows,
+                date: (cursor.date != today).then(|| cursor.date.yyyymmdd()),
+                truncated: walk.truncated.then_some(true),
+                next_cursor: walk.next.and_then(|next| next_program_cursor(cursor.date, next)),
+            }));
+        }
         if let Err(err) = listed_stock(st, &code).await {
             let listed = st.listing().as_ref().is_none_or(|dir| dir.get(Symbol::Stock(stock)).is_some());
             if listed && let Some((resolved_date, points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
                 let date = (resolved_date != today_str).then_some(resolved_date);
-                return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date, truncated: None }));
+                return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date, truncated: None, next_cursor: None }));
             }
             return Err(err);
         }
         if use_cache {
             if let Some(points) = collected_today_program(st, stock, today, &today_str, now).await {
-                return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date: None, truncated: None }));
+                return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date: None, truncated: None, next_cursor: None }));
             }
             if let Some(cached) = st.services().program_trades.get(stock, today, now) {
                 return Ok(Json(api::ProgramTradeTimeline {
@@ -117,6 +136,7 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
                     skipped_rows: cached.skipped_rows,
                     date: cached.shown_date,
                     truncated: cached.truncated.then_some(true),
+                    next_cursor: cached.next_cursor,
                 }));
             }
         }
@@ -124,11 +144,11 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
         if let Err(source_error) = require(st, Lookup::ProgramTrades, MarketFeature::ProgramTrades) {
             if let Some((resolved_date, points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
                 let date = (resolved_date != today_str).then_some(resolved_date);
-                return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date, truncated: None }));
+                return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date, truncated: None, next_cursor: None }));
             }
             return Err(source_error);
         }
-        let walk = match walk_program_trades(st.source_reads().source, stock, today, max_pages, target_rows).await {
+        let walk = match walk_program_trades(st.source_reads().source, stock, today, max_pages, target_rows, None).await {
             Ok(result) => result,
             Err(SourceError::Failed(failure)) if failure.kiwoom_unusable() => {
                 if let Some((resolved_date, fallback_points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
@@ -139,6 +159,7 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
                         skipped_rows: 0,
                         date,
                         truncated: None,
+                        next_cursor: None,
                     }));
                 }
                 return Err(Lookup::ProgramTrades.failure(SourceError::Failed(failure).into(), st.clock().now()));
@@ -146,6 +167,7 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
             Err(err) => return Err(Lookup::ProgramTrades.failure(err.into(), st.clock().now())),
         };
         if !walk.points.is_empty() {
+            let next_cursor = walk.next.clone().and_then(|next| next_program_cursor(today, next));
             if use_cache {
                 st.services().program_trades.insert(
                     cache_ticket,
@@ -156,6 +178,7 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
                         points: walk.points.clone(),
                         skipped_rows: walk.skipped_rows,
                         truncated: walk.truncated,
+                        next_cursor: next_cursor.clone(),
                         shown_date: None,
                     },
                     st.clock().now(),
@@ -167,12 +190,13 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
                 skipped_rows: walk.skipped_rows,
                 date: None,
                 truncated: walk.truncated.then_some(true),
+                next_cursor,
             }));
         }
         let fallback = collected_program_fallback(st, stock, today, &today_str, now).await.map(|(resolved_date, points)| ((resolved_date != today_str).then_some(resolved_date), points));
         if use_cache && st.source_budget().caches_empty_program_days() {
             let (shown_date, points) = fallback.clone().unwrap_or_default();
-            st.services().program_trades.insert(cache_ticket, stock, CachedProgramTrades { date: today, fetched_at: now, points, skipped_rows: walk.skipped_rows, truncated: false, shown_date }, st.clock().now());
+            st.services().program_trades.insert(cache_ticket, stock, CachedProgramTrades { date: today, fetched_at: now, points, skipped_rows: walk.skipped_rows, truncated: false, next_cursor: None, shown_date }, st.clock().now());
         }
         if let Some((date, fallback_points)) = fallback {
             return Ok(Json(api::ProgramTradeTimeline {
@@ -181,6 +205,7 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
                 skipped_rows: walk.skipped_rows,
                 date,
                 truncated: None,
+                next_cursor: None,
             }));
         }
         if st.source_budget().walks_past_days()
@@ -191,8 +216,9 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
                 symbol: symbol_code(stock),
                 points: fallback_walk.points,
                 skipped_rows: fallback_walk.skipped_rows,
-                date: Some(resolved_date),
+                date: Some(resolved_date.yyyymmdd()),
                 truncated: fallback_walk.truncated.then_some(true),
+                next_cursor: fallback_walk.next.and_then(|next| next_program_cursor(resolved_date, next)),
             }));
         }
         Ok(Json(api::ProgramTradeTimeline {
@@ -201,15 +227,26 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
             skipped_rows: walk.skipped_rows,
             date: None,
             truncated: None,
+            next_cursor: None,
         }))
     })
     .await
+}
+
+fn program_cursor_param(q: &HashMap<String, String>) -> Result<Option<ProgramTradesCursor>, ApiFailure> {
+    q.get("cursor").map(|raw| ProgramTradesCursor::parse(raw).ok_or_else(|| ApiFailure::bad_request("cursor 형식이 올바르지 않습니다"))).transpose()
+}
+
+fn next_program_cursor(date: KstDate, next: Cursor) -> Option<String> {
+    let next_key = next.as_str();
+    (!next_key.is_empty()).then(|| ProgramTradesCursor { date, pin: None, next_key: next_key.to_owned() }.encode())
 }
 
 struct ProgramWalk {
     points: Vec<api::ProgramTradePoint>,
     skipped_rows: u32,
     truncated: bool,
+    next: Option<Cursor>,
 }
 
 async fn walk_program_trades(
@@ -218,23 +255,25 @@ async fn walk_program_trades(
     date: KstDate,
     max_pages: usize,
     target_rows: Option<usize>,
+    start: Option<Cursor>,
 ) -> Result<ProgramWalk, SourceError> {
-    let (mut points, mut skipped_rows, mut truncated) = (Vec::new(), 0, false);
-    let mut seen_keys = HashSet::new();
-    let mut cont: Option<Cursor> = None;
+    let (mut points, mut skipped_rows, mut truncated, mut next_page) = (Vec::new(), 0, false, None);
+    let mut seen_keys: HashSet<Cursor> = start.iter().cloned().collect();
+    let mut cont = start;
     for page_index in 0..max_pages {
-        let priority = if cont.is_none() { Priority::Screen } else { Priority::ScreenBulk };
+        let priority = if page_index == 0 { Priority::Screen } else { Priority::ScreenBulk };
         let page = source.program_trades_page(stock, date, cont.clone(), priority).await?;
         points.extend(page.rows);
         skipped_rows += page.skipped;
-        let has_more = page.next.is_some();
         if target_rows.is_some_and(|limit| points.len() >= limit) {
-            truncated = has_more;
+            truncated = page.next.is_some();
+            next_page = page.next;
             break;
         }
         match page.next {
-            Some(_) if page_index + 1 == max_pages => {
+            Some(next) if page_index + 1 == max_pages => {
                 truncated = true;
+                next_page = Some(next);
                 break;
             }
             Some(next) if seen_keys.insert(next.clone()) => cont = Some(next),
@@ -246,7 +285,7 @@ async fn walk_program_trades(
             None => break,
         }
     }
-    Ok(ProgramWalk { points, skipped_rows, truncated })
+    Ok(ProgramWalk { points, skipped_rows, truncated, next: next_page })
 }
 
 async fn past_program_trades_fallback(
@@ -255,7 +294,7 @@ async fn past_program_trades_fallback(
     today: KstDate,
     max_pages: usize,
     target_rows: Option<usize>,
-) -> Option<(String, ProgramWalk)> {
+) -> Option<(KstDate, ProgramWalk)> {
     let mut candidate = today;
     let mut checked = 0usize;
     while checked < MAX_PAST_PROGRAM_DAYS {
@@ -264,8 +303,8 @@ async fn past_program_trades_fallback(
             continue;
         }
         checked += 1;
-        match walk_program_trades(source, stock, candidate, max_pages, target_rows).await {
-            Ok(walk) if !walk.points.is_empty() => return Some((candidate.yyyymmdd(), walk)),
+        match walk_program_trades(source, stock, candidate, max_pages, target_rows, None).await {
+            Ok(walk) if !walk.points.is_empty() => return Some((candidate, walk)),
             Ok(_) => {}
             Err(reason) => {
                 tracing::warn!(
@@ -359,6 +398,7 @@ mod tests {
             }],
             skipped_rows: 0,
             truncated: false,
+            next_cursor: None,
             shown_date: None,
         }
     }
