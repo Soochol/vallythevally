@@ -112,6 +112,8 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<AccountBalance>(),
         generated::<Holding>(),
         generated::<OpenOrder>(),
+        generated::<OrderChange>(),
+        generated::<OrderEvent>(),
         generated::<UnservedPast>(),
         generated::<GatewayReply>(),
         generated::<GatewayErrorCode>(),

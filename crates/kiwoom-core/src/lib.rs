@@ -4,6 +4,7 @@ pub mod classify;
 pub mod error;
 pub mod market;
 pub mod order;
+pub mod order_events;
 pub mod realtime;
 pub mod secret;
 pub mod transport;

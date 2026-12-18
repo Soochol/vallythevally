@@ -13,6 +13,7 @@ pub enum TradingApiId {
     Kt00012,
     Kt20017,
     Kt00007,
+    Kt00009,
     Kt10000,
     Kt10001,
     Kt10002,
@@ -41,7 +42,7 @@ impl TradingApiId {
 
     pub const fn path(self) -> &'static str {
         match self {
-            TradingApiId::Ka00001 | TradingApiId::Kt00001 | TradingApiId::Kt00018 | TradingApiId::Ka10075 | TradingApiId::Kt00011 | TradingApiId::Kt00012 | TradingApiId::Kt00007 => ACCOUNT_PATH,
+            TradingApiId::Ka00001 | TradingApiId::Kt00001 | TradingApiId::Kt00018 | TradingApiId::Ka10075 | TradingApiId::Kt00011 | TradingApiId::Kt00012 | TradingApiId::Kt00007 | TradingApiId::Kt00009 => ACCOUNT_PATH,
             TradingApiId::Kt20017 => STOCK_INFO_PATH,
             TradingApiId::Kt10000 | TradingApiId::Kt10001 | TradingApiId::Kt10002 | TradingApiId::Kt10003 => ORDER_PATH,
             TradingApiId::Kt10006 | TradingApiId::Kt10007 | TradingApiId::Kt10008 | TradingApiId::Kt10009 => CREDIT_ORDER_PATH,
@@ -58,6 +59,7 @@ impl TradingApiId {
             TradingApiId::Kt00012 => "kt00012",
             TradingApiId::Kt20017 => "kt20017",
             TradingApiId::Kt00007 => "kt00007",
+            TradingApiId::Kt00009 => "kt00009",
             TradingApiId::Kt10000 => "kt10000",
             TradingApiId::Kt10001 => "kt10001",
             TradingApiId::Kt10002 => "kt10002",

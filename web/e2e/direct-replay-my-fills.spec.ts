@@ -5,7 +5,7 @@ import {
 } from "./group-replay-fixture";
 import { judgeFillMarks } from "./fill-mark-judgement";
 import { expect } from "./harness";
-import { accountData, holdExecutionDay, ordersOn, otherAccount, SECOND_ACCOUNT, test } from "./order-window";
+import { accountData, holdExecutionDay, type KiwoomRow, ordersOn, otherAccount, SECOND_ACCOUNT, test } from "./order-window";
 import { BOUGHT_TODAY, CHART, chartMarksOf, dotSecondsOf, hynix, narrowPlan, openFills, HOLDING_PLAN, rowPlan, type Shown, seekTick, shownIn, TODAY, WIDE_CHART } from "./replay-fills-fixture";
 
 test.use({ clockStart: CLOCK_START });
@@ -139,6 +139,73 @@ test("호가 복기의 평단가 점은 그 시각의 평단가 줄에 찍히고
   await expect.poll(() => markRowsOf(order)).toEqual([{ price: "191000", title: "평단가" }]);
   await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("3주");
   await expect(order.getByTestId("summary-average").locator("b")).toHaveText("191,000");
+});
+
+const orderRow = (orderNo: string, side: "buy" | "sell", quantity: number, price: number, orderedAt: string, rest: KiwoomRow = {}): KiwoomRow => ({
+  ord_no: orderNo,
+  stk_cd: `A${GROUP_B.code}`,
+  trde_tp: "보통",
+  io_tp_nm: side === "buy" ? "현금매수" : "현금매도",
+  ord_qty: String(quantity),
+  ord_uv: String(price),
+  cnfm_qty: "0",
+  acpt_tp: "접수",
+  ord_tm: orderedAt,
+  ori_ord: "0000000",
+  cntr_qty: "0",
+  cntr_uv: "0",
+  mdfy_cncl: "",
+  cnfm_tm: "",
+  ...rest,
+});
+
+const chipsIn = (root: Locator): Promise<{ side: string | null; price: number; title: string | null; text: string | null }[]> =>
+  root.getByTestId("order-chip").evaluateAll((chips) => chips.map((chip) => ({ side: chip.getAttribute("data-side"), price: Number(chip.getAttribute("data-price")), title: chip.getAttribute("title"), text: chip.textContent })));
+
+test("호가 복기 시각에 걸려 있던 내 주문은 호가주문창에 수량으로 보이고 체결되거나 취소된 시각이 지나면 사라지며 되감으면 다시 보인다", async ({ page, scenario }) => {
+  await openFills(page, scenario, {
+    history: { [TODAY]: BOUGHT_TODAY, [DATE]: [hynix("0000101", "buy", 5, 190_000, "090030")] },
+    arrange: (api) => {
+      api.orderRows = {
+        [DATE]: [
+          orderRow("0000101", "buy", 5, 190_000, "09:00:30", { cntr_qty: "5", cntr_uv: "190000" }),
+          orderRow("0000102", "sell", 4, 190_200, "09:01:30"),
+          orderRow("0000103", "sell", 4, 190_200, "09:03:10", { mdfy_cncl: "취소", ori_ord: "0000102", cnfm_qty: "4" }),
+        ],
+      };
+      api.dayFills = {
+        [DATE]: [
+          { ord_no: "0000101", cntr_qty: "2", cntr_uv: "190000", cntr_tm: "09:01:10" },
+          { ord_no: "0000101", cntr_qty: "3", cntr_uv: "190000", cntr_tm: "09:01:20" },
+        ],
+      };
+    },
+  });
+  const order = orderOf(page, "order-b");
+  const resting = (side: string, price: number, quantity: number) => ({ side, price, title: "당시 미체결 주문", text: String(quantity) });
+  await expect(order.getByTestId("order-chip")).toHaveCount(1);
+
+  await openExplore(page, CHART);
+  await pointMinute(page, 9, 0);
+  await expect.poll(() => chipsIn(order)).toEqual([resting("buy", 190_000, 5)]);
+  await expect.poll(() => shownIn(order)).toEqual([]);
+
+  await pointMinute(page, 9, 1);
+  await expect.poll(() => chipsIn(order)).toEqual([resting("sell", 190_200, 4)]);
+  await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_000, quantity: 5 }]);
+  await order.getByTestId("order-chip").click({ button: "right" });
+  await expect(page.getByText("이 가격 모두 취소")).toHaveCount(0);
+
+  await pointMinute(page, 9, 3);
+  await expect.poll(() => chipsIn(order)).toEqual([]);
+  await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_000, quantity: 5 }]);
+
+  await pointMinute(page, 9, 0);
+  await expect.poll(() => chipsIn(order)).toEqual([resting("buy", 190_000, 5)]);
+  await saveShot(page, "replay-my-orders-1-resting");
+
+  await order.getByTestId("order-replay-exit").click();
+  await expect.poll(() => chipsIn(order).then((chips) => chips.map((chip) => chip.price))).toEqual([GROUP_B.openOrderPrice]);
 });
 
 const CARRIED: Record<string, ReturnType<typeof hynix>[]> = {

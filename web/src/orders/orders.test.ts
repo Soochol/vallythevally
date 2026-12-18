@@ -367,6 +367,16 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(history).toMatchObject({ accountRef: KIWOOM_REF, from: "2025-11-24", to: "2025-11-30", pendingDays: 0, days: [{ day: "2025-11-28", executions: [{ orderNo: "0000401", name: "삼성전자", time: "10:00:00", venue: "combined" }] }] });
   });
 
+  test("주문 내역은 하루를 order_events 한 번으로 받아 변화 목록을 그대로 돌려준다", async () => {
+    const placed = { orderNo: "0000101", symbol: "005930", side: "buy" as const, atMs: Date.parse("2025-11-28T09:10:00+09:00"), change: { type: "placed" as const, price: 70_000, quantity: 10 } };
+    const { orders, calls } = harness(() => ok({ type: "order_events", day: "20251128", items: [placed] }));
+    expect(await orders.orderEvents(KIWOOM_REF, "2025-11-28")).toEqual([placed]);
+    expect(calls).toEqual([{ type: "order_events", target: { broker: "kiwoom", brokerAccount: "1234567890" }, day: "20251128" }]);
+
+    const other = harness(() => ok({ type: "done" }));
+    await expect(other.orders.orderEvents(KIWOOM_REF, "2025-11-28")).rejects.toMatchObject({ code: "internal" });
+  });
+
   test("체결·주문 가능 금액 자리에 다른 답이 오면 내부 오류로 알린다", async () => {
     const { orders } = harness(() => ok({ type: "done" }));
     await expect(orders.executions(KIWOOM_REF)).rejects.toMatchObject({ code: "internal" });

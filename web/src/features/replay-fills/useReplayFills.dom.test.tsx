@@ -4,6 +4,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { BrokerExecutionHistory } from "../../api/executionHistory";
+import type { OrderEvent } from "../../api/generated/contract/OrderEvent";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useServerClock } from "../../api/serverClock";
@@ -13,7 +14,8 @@ import * as publicHistory from "../../journal/publicHistory";
 import * as ordersStart from "../../orders/start";
 import { createTestQueryClient } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { type FillAccount, type HeldNow, type ReplayMoment, useReplayDayFills, useReplayHolding } from "./useReplayFills";
+import { executionsQueryKey } from "../order/orderQueryKeys";
+import { type FillAccount, type HeldNow, type ReplayMoment, useReplayDayFills, useReplayDayOrderEvents, useReplayHolding } from "./useReplayFills";
 
 resetDomAfterEach();
 
@@ -36,7 +38,7 @@ const trade = (code: string, side: "buy" | "sell", quantity: number, price: numb
 
 type History = (accountRef: string, range: readonly [string, string]) => Promise<BrokerExecutionHistory>;
 
-function installWorld(options: { readonly days?: Readonly<Record<string, readonly TradingExecution[]>>; readonly today?: readonly TradingExecution[]; readonly history?: History } = {}) {
+function installWorld(options: { readonly days?: Readonly<Record<string, readonly TradingExecution[]>>; readonly today?: readonly TradingExecution[]; readonly history?: History; readonly events?: readonly OrderEvent[] } = {}) {
   const asked: string[] = [];
   const store = createMemoryHistoryStore();
   const serve: History = async (accountRef, [from, to]) => {
@@ -57,8 +59,9 @@ function installWorld(options: { readonly days?: Readonly<Record<string, readonl
   };
   vi.spyOn(publicHistory, "fetchPublicExecutionHistory").mockImplementation((ref, range, signal) => publicHistory.fetchPublicExecutionHistoryWith(deps, ref, range, signal));
   const todayFetch = vi.fn(async () => ({ accountRef: ACCOUNT.ref, day: "2026-12-17", executions: [...(options.today ?? [])] }));
-  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({ orders: { executions: todayFetch } } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
-  return { asked, store, todayFetch };
+  const eventsFetch = vi.fn(async (_account: string | null, _day: string) => [...(options.events ?? [])]);
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({ orders: { executions: todayFetch, orderEvents: eventsFetch } } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
+  return { asked, store, todayFetch, eventsFetch };
 }
 
 const withClient = (client: QueryClient) =>
@@ -94,6 +97,30 @@ describe("useReplayDayFills", () => {
     const first = result.current;
     rerender();
     expect(result.current).toBe(first);
+  });
+
+  test("주문 내역이 그날 체결을 주면 체결 시각을 거기서 얻고 주지 않으면 체결 내역을 쓴다", async () => {
+    const filledAtMs = Date.parse("2026-12-15T09:07:00+09:00");
+    const dated: OrderEvent = { orderNo: "0000101", symbol: CODE, side: "buy", atMs: filledAtMs, change: { type: "filled", price: 190_100, quantity: 10 } };
+    const elsewhere: OrderEvent = { ...dated, orderNo: "0000901", symbol: OTHER };
+    const world = installWorld({ days: WORLD, events: [dated, elsewhere] });
+    const { result } = renderHook(() => useReplayDayFills(CODE, DAY, ACCOUNT), { wrapper: withClient(createTestQueryClient()) });
+    await waitFor(() => expect(result.current.fills).toEqual([{ side: "buy", quantity: 10, price: 190_100, secondOfDay: at(9, 7) }]));
+    expect(world.eventsFetch.mock.calls).toEqual([[ACCOUNT.ref, "2026-12-15"]]);
+
+    installWorld({ days: WORLD, events: [elsewhere] });
+    const plain = renderHook(() => useReplayDayFills(CODE, DAY, ACCOUNT), { wrapper: withClient(createTestQueryClient()) });
+    await waitFor(() => expect(plain.result.current.fills).toHaveLength(2));
+    expect(plain.result.current.fills.map((fill) => fill.price)).toEqual([190_000, 190_200]);
+  });
+
+  test("한투 계좌에는 주문 내역을 묻지 않는다", async () => {
+    const world = installWorld({ days: WORLD });
+    const kis: FillAccount = { ref: "kis:12345678-01", broker: "kis" };
+    const { result } = renderHook(() => ({ events: useReplayDayOrderEvents(CODE, DAY, kis), day: useReplayDayFills(CODE, DAY, kis) }), { wrapper: withClient(createTestQueryClient()) });
+    await waitFor(() => expect(result.current.day.fills).toHaveLength(2));
+    expect(result.current.events).toBeNull();
+    expect(world.eventsFetch).not.toHaveBeenCalled();
   });
 
   test("한투 계좌는 주문 시각 기준이다", async () => {
@@ -241,7 +268,7 @@ describe("useReplayHolding", () => {
 
     world.todayFetch.mockRejectedValue(new Error("끊김"));
     await client.refetchQueries({ queryKey: ["order"] });
-    await waitFor(() => expect(client.getQueryCache().findAll({ queryKey: ["order"] }).map((query) => query.state.status)).toEqual(["error"]));
+    await waitFor(() => expect(client.getQueryCache().findAll({ queryKey: executionsQueryKey(ACCOUNT.ref) }).map((query) => query.state.status)).toEqual(["error"]));
     expect(result.current.holding).toEqual(known);
     expect(result.current.day.fills).toHaveLength(1);
   });

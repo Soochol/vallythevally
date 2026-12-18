@@ -2,18 +2,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import type { Broker } from "../../api/generated/Broker";
+import type { OrderEvent } from "../../api/generated/contract/OrderEvent";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { inLane } from "../../journal/historyLane";
 import { normalizeDay } from "../../journal/historyPlan";
 import { traceOpeningPosition } from "../../journal/openingPosition";
 import { type FillClock, fillClockOf, fillsOfSymbol, fillsThrough, positionAfter, type ReplayFill, type ReplayHolding } from "../../journal/replayFills";
+import { eventsOfSymbol, replayFillsOf, servesOrderEvents } from "../../journal/replayOrders";
 import { settleTodayOpen, type TodayOpen } from "../../journal/todayOpen";
 import { fetchTradingExecutionHistory, tradingExecutionHistoryQuery } from "../../journal/tradingApi";
 import { kstDateOf } from "../../lib/time";
 import { isIndexCode } from "../../lib/symbol";
 import { ordersRuntime } from "../../orders/start";
+import { fetchOrderEvents } from "../order/orderApi";
 import { orderExecutionsQuery } from "../order/orderExecutionsQuery";
+import { orderEventsQueryKey } from "../order/orderQueryKeys";
 import { useIsPhoneSurface } from "../surface/surfacePort";
 
 export interface FillAccount {
@@ -38,6 +42,7 @@ export interface ReplayDayFills {
 
 const NO_FILLS: readonly ReplayFill[] = [];
 const NO_EXECUTIONS: readonly TradingExecution[] = [];
+const TODAY_ORDER_EVENTS_MS = 30_000;
 const LOADING: ReplayHolding = { kind: "loading" };
 const HISTORY_FAILED: ReplayHolding = { kind: "unknown", reason: "history_failed" };
 const BALANCE_FAILED: ReplayHolding = { kind: "unknown", reason: "balance_failed" };
@@ -95,17 +100,40 @@ function useDayExecutions(date: string | null, today: string, account: FillAccou
   }, [enabled, date, day, isToday, failed, todayExecutions, past]);
 }
 
-function useFillsOf(day: DayExecutions, code: SymbolCode): readonly ReplayFill[] {
+function useDayOrderEvents(code: SymbolCode, date: string | null, today: string, account: FillAccount | null, enabled: boolean): readonly OrderEvent[] | null {
+  const day = date === null ? "" : normalizeDay(date);
+  const isToday = date !== null && day === normalizeDay(today);
+  const ref = account?.ref ?? null;
+  const served = enabled && date !== null && account !== null && servesOrderEvents(account.broker);
+  const query = useQuery({
+    queryKey: orderEventsQueryKey(ref, day),
+    queryFn: () => fetchOrderEvents(ref, day),
+    enabled: served,
+    staleTime: isToday ? TODAY_ORDER_EVENTS_MS : Number.POSITIVE_INFINITY,
+    refetchInterval: isToday ? TODAY_ORDER_EVENTS_MS : false,
+    retry: false,
+  });
+  const events = served ? query.data : undefined;
+  return useMemo(() => (events === undefined ? null : eventsOfSymbol(events, code)), [events, code]);
+}
+
+function useFillsOf(day: DayExecutions, code: SymbolCode, events: readonly OrderEvent[] | null): readonly ReplayFill[] {
   const executions = day.status === "ready" ? day.executions : undefined;
-  const fills = useMemo(() => (executions === undefined ? NO_FILLS : fillsOfSymbol(executions, code)), [executions, code]);
+  const fills = useMemo(() => replayFillsOf(events, executions === undefined ? null : fillsOfSymbol(executions, code)), [events, executions, code]);
   return useStableFills(fills);
+}
+
+export function useReplayDayOrderEvents(code: SymbolCode, date: string | null, account: FillAccount | null): readonly OrderEvent[] | null {
+  const askable = useAskable(code, account);
+  const today = useTodayKst();
+  return useDayOrderEvents(code, date, today, account, askable && date !== null);
 }
 
 export function useReplayDayFills(code: SymbolCode, date: string | null, account: FillAccount | null): ReplayDayFills {
   const askable = useAskable(code, account);
   const today = useTodayKst();
   const day = useDayExecutions(date, today, account, askable && date !== null);
-  const fills = useFillsOf(day, code);
+  const fills = useFillsOf(day, code, useDayOrderEvents(code, date, today, account, askable && date !== null));
   const clock = account === null ? "fill" : fillClockOf(account.broker);
   return useMemo(() => ({ fills, clock }), [fills, clock]);
 }
@@ -127,7 +155,7 @@ export function useReplayHolding(code: SymbolCode, moment: ReplayMoment | null, 
   const date = moment?.date ?? null;
   const today = moment?.today ?? "";
   const day = useDayExecutions(date, today, account, askable);
-  const dayFills = useFillsOf(day, code);
+  const dayFills = useFillsOf(day, code, useDayOrderEvents(code, date, today, account, askable));
   const todayQuery = useTodayExecutions(account, askable);
   const todayExecutions = todayQuery.data?.executions;
   const todayFills = useMemo(() => (todayExecutions === undefined ? null : fillsOfSymbol(todayExecutions, code)), [todayExecutions, code]);

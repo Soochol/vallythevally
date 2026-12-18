@@ -58,7 +58,7 @@ export class EngineTransport {
   }
 
   query(target: EngineAccountTarget, query: EngineAccountQuery): Promise<EngineAnswer> {
-    return this.send("query", { type: "query", target, query }, query.type === "fills_range" ? HISTORY_WAIT_MS : QUERY_WAIT_MS, false);
+    return this.send("query", { type: "query", target, query }, query.type === "fills_range" || query.type === "order_events" ? HISTORY_WAIT_MS : QUERY_WAIT_MS, false);
   }
 
   order(order: SignedOrder): Promise<EngineAnswer> {
@@ -213,6 +213,8 @@ export class EngineCaller implements OrderCaller {
         return unsupported();
       case "fills_range":
         return this.runQuery(call.target, { type: "fills_range", from: call.from, to: call.to });
+      case "order_events":
+        return this.runQuery(call.target, { type: "order_events", day: call.day });
       case "accounts":
         return { status: "ok", reply: { type: "accounts", items: this.items(), orderSwitch: true } };
       case "watch_account":
@@ -244,6 +246,7 @@ function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
     case "funds":
     case "fills":
     case "fills_range":
+    case "order_events":
       return call.target;
     case "order":
       return call.order.command.target;

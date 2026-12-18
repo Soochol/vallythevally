@@ -17,7 +17,7 @@ import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "./
 import { ReplayHeadTime, type ReplayHeadTimeView } from "../market-window/ReplayHead";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText } from "./orderRules";
 import { SIDE_LABEL } from "../../lib/orderSide";
-import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT } from "./statusText";
+import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_ORDER_TITLE } from "./statusText";
 import { LADDER_ROW_HEIGHT_PX } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";
 import { useFilledGhosts } from "./useFilledGhosts";
@@ -54,6 +54,7 @@ interface Props {
   readonly rows: readonly LadderRow[];
   readonly previousClose: number | null;
   readonly groups: ReadonlyMap<string, PriceGroup>;
+  readonly replayGroups?: ReadonlyMap<string, PriceGroup> | null;
   readonly writable: boolean;
   readonly replayLocked?: boolean;
   readonly amendable?: boolean;
@@ -279,7 +280,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
     >
       {group
         ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-compact={group.quantity >= 100_000 ? "" : undefined} data-disabled={canEdit ? undefined : ""} data-departing={departure === null ? undefined : ""} data-failed={group.failed ? "" : undefined} data-pending={group.pending} data-settled={settled ? "" : undefined} data-fill={fill?.kind} style={fill ? { "--fill-ratio": fill.ratio } as CSSProperties : undefined}
-            title={replayLocked ? REPLAY_LOCKED_TEXT : CHIP_TITLE}
+            title={replayLocked ? REPLAY_ORDER_TITLE : CHIP_TITLE}
             aria-label={`${SIDE_LABEL[side]} ${formatPrice(price, false)}원 ${formatShares(group.quantity)} 주문${group.pending ? ` ${PENDING_TEXT[group.pending]}` : ""}`}
             onPointerDown={(e) => {
               if (group.pending || !writable) return;
@@ -290,18 +291,18 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
               api.drag.begin({ source: { kind: "chip", group }, origin: null }, e);
             }}
             onClick={(e) => {
-              if (e.detail !== 0 || group.pending) return;
+              if (e.detail !== 0 || group.pending || replayLocked) return;
               e.stopPropagation();
               openChipMenuAt(e.currentTarget, group, api.openMenu);
             }}
             onKeyDown={(e) => {
-              if (group.pending) return;
+              if (group.pending || replayLocked) return;
               if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
               e.preventDefault();
               e.stopPropagation();
               openChipMenuAt(e.currentTarget, group, api.openMenu);
             }}
-            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!group.pending) api.openMenu({ x: e.clientX, y: e.clientY, group }); }}>
+            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!group.pending && !replayLocked) api.openMenu({ x: e.clientX, y: e.clientY, group }); }}>
             {group.quantity.toLocaleString("ko-KR")}{typeof departure === "number" && ` → ${departure.toLocaleString("ko-KR")}`}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}{settled && <span className="od-chip-check" aria-hidden="true">✓</span>}
           </button>
         : showsPreview
@@ -312,7 +313,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -382,12 +383,13 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
 
   const filledGhosts = useFilledGhosts(groups);
   const shownGroups = replayLocked ? EMPTY_GROUPS : groups;
+  const cellGroups = replayLocked ? (replayGroups ?? EMPTY_GROUPS) : groups;
   const repeated = repeatedPrices(rows);
   const cell = (slot: "left" | "right") => (row: LadderRow): ReactNode => {
     const side = SIDE_OF_SLOT[slot];
     if (row.price === null) return <div className="od-cell" data-empty="" data-side={side} />;
     const key = groupKey(side, row.price);
-    const live = chipVisible(side, row, repeated) ? shownGroups.get(key) : undefined;
+    const live = chipVisible(side, row, repeated) ? cellGroups.get(key) : undefined;
     const ghost = !replayLocked && live === undefined && chipVisible(side, row, repeated) ? filledGhosts.get(key) : undefined;
     const group = live ?? ghost;
     const fill = group === undefined ? undefined : fillViewOf(group, ghost !== undefined);

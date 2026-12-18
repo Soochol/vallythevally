@@ -78,6 +78,10 @@ export interface AccountData {
 
 export type Seen = { path: string; account: string | null };
 
+export type KiwoomRow = Readonly<Record<string, string>>;
+
+const ORDER_ROWS_QUERY = "1";
+
 export interface Api {
   open: TradingOpenOrder[];
   openOrdersFail?: boolean;
@@ -103,6 +107,8 @@ export interface Api {
   history?: Record<string, TradingExecution[]>;
   failingDays?: readonly string[];
   servedFrom?: string;
+  orderRows?: Record<string, readonly KiwoomRow[]>;
+  dayFills?: Record<string, readonly KiwoomRow[]>;
   accounts: Record<string, AccountData>;
   seen: Seen[];
 }
@@ -792,6 +798,12 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
           return_msg: "정상",
         }),
       };
+    }
+    if (request.apiId === "kt00007" && request.body.qry_tp === ORDER_ROWS_QUERY) {
+      return { body: JSON.stringify({ acnt_ord_cntr_prps_dtl: api.orderRows?.[request.body.ord_dt ?? ""] ?? [], return_code: 0, return_msg: "정상" }) };
+    }
+    if (request.apiId === "kt00009") {
+      return { body: JSON.stringify({ acnt_ord_cntr_prst_array: api.dayFills?.[request.body.ord_dt ?? ""] ?? [], return_code: 0, return_msg: "정상" }) };
     }
     if (request.apiId === "kt00007") {
       api.seen.push({ path: "/api/trading/executions", account: ref });
