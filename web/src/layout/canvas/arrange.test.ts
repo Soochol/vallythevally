@@ -228,10 +228,10 @@ describe("가지런히", () => {
     expect(countOverlaps(Object.values(rects))).toBe(0);
     Object.values(rects).forEach((rect) => expectInside(rect, AREA));
     expect(undersized).toBe(0);
-    expect(rects[id("c1")]).toEqual({ x: 0, y: 0, w: 644, h: 305 });
-    expect(rects[id("c2")]).toEqual({ x: 0, y: 311, w: 644, h: 305 });
-    expect(rects[id("w")]).toEqual({ x: 650, y: 0, w: 300, h: 275 });
-    expect(rects[id("s")]).toEqual({ x: 650, y: 281, w: 300, h: 335 });
+    expect(rects[id("c1")]).toEqual({ x: 0, y: 0, w: 640, h: 304 });
+    expect(rects[id("c2")]).toEqual({ x: 0, y: 312, w: 640, h: 304 });
+    expect(rects[id("w")]).toEqual({ x: 648, y: 0, w: 300, h: 274 });
+    expect(rects[id("s")]).toEqual({ x: 648, y: 282, w: 300, h: 334 });
     expect(rects[id("o")]).toEqual({ x: 956, y: 0, w: 300, h: 616 });
   });
 
@@ -247,8 +247,8 @@ describe("가지런히", () => {
 
   test("열은 창 사이 간격까지 넣어 최소 높이를 지킬 수 있을 때만 함께 쓴다", () => {
     const charts = [win("c1", "chart"), win("c2", "chart")];
-    expect(tidyWindows(charts, area(1256, 382)).rects[id("c2")]).toMatchObject({ x: 0, y: 194 });
-    expect(tidyWindows(charts, area(1256, 381)).rects[id("c2")]).toMatchObject({ y: 0 });
+    expect(tidyWindows(charts, area(1256, 384)).rects[id("c2")]).toMatchObject({ x: 0, y: 196 });
+    expect(tidyWindows(charts, area(1256, 383)).rects[id("c2")]).toMatchObject({ y: 0 });
   });
 
   test("높이만 모자라도 최소 크기를 못 지킨 창으로 센다", () => {
@@ -277,7 +277,7 @@ describe("작업 영역 크기가 바뀔 때", () => {
       expect(rect.h).toBeGreaterThanOrEqual(min.h);
       expectInside(rect, half);
     }
-    expectRectClose(drawn[id("c1")], { x: 0, y: 0, w: 322, h: minWindowSize("chart").h });
+    expectRectClose(drawn[id("c1")], { x: 0, y: 0, w: 320, h: minWindowSize("chart").h });
     expect(placement).toEqual(saved);
   });
 

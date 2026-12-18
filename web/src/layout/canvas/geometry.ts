@@ -8,7 +8,7 @@ export type Area = Size & { readonly __brand: "Area" };
 export const workArea = (w: number, h: number): Area | null => (w >= 1 && h >= 1 && Number.isFinite(w) && Number.isFinite(h) ? ({ w, h } as Area) : null);
 
 export const SNAP_DISTANCE = 8;
-export const WINDOW_GAP = 6;
+export const WINDOW_GAP = 8;
 export const HEAD_GRIP = 80;
 
 export const toPx = (rect: Rect, area: Area): Rect => ({ x: rect.x * area.w, y: rect.y * area.h, w: rect.w * area.w, h: rect.h * area.h });
