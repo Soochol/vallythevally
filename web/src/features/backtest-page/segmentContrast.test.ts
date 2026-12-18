@@ -11,7 +11,7 @@ import {
   type ElementState,
 } from "../../styles/cssCascade";
 import tokensCss from "../../styles/tokens.css?raw";
-import backtestPageCss from "./backtestPage.css?raw";
+import backtestFrameCss from "./backtestFrame.css?raw";
 
 const MIN_TEXT_CONTRAST = 4.5;
 const BASE_SURFACES: readonly string[] = ["--bg", "--surface"];
@@ -66,7 +66,7 @@ function resolveRequired(raw: string, tokens: ReadonlyMap<string, string>, theme
   return resolved;
 }
 
-const topRules = groupMediaRules(parseStylesheet(backtestPageCss, { includeStandardProps: true })).topRules;
+const topRules = groupMediaRules(parseStylesheet(backtestFrameCss, { includeStandardProps: true })).topRules;
 const cascaded = collectCascadedProps(topRules, matchesPressedSegmentButton);
 
 for (const theme of THEME_KEYS) {
