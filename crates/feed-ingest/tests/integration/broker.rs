@@ -231,6 +231,15 @@ fn an_auction_expected_fill_refreshes_the_last_book_and_carries_into_later_books
 }
 
 #[test]
+fn closing_auction_expected_carries_past_1530_until_krx_fill_for_krx_only_and_nxt() {
+    let mut krx_only = Normalizer::default();
+    krx_only.push(plain_book(Venue::Krx, (15, 29, 55), None));
+    let tail_fill = Some(ExpectedFill { price: 71_000, quantity: 300 });
+    assert_eq!(books(&krx_only.push(expected_quote((15, 30, 10), 71_000, 300))), vec![(FeedVenue::Krx, ms(15, 30, 10), tail_fill)]);
+    assert_eq!(books(&krx_only.push(plain_book(Venue::Krx, (15, 30, 15), None))), vec![(FeedVenue::Krx, ms(15, 30, 15), tail_fill)]);
+}
+
+#[test]
 fn during_a_vi_the_book_expected_fill_carries_until_the_vi_is_released() {
     let mut normalizer = Normalizer::default();
     let alert = |released: Option<TimeOfDay>| broker_io::market_source::vi::ViAlert {
