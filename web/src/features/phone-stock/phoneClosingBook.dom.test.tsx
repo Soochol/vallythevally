@@ -4,6 +4,8 @@ import { type ReactElement, useState } from "react";
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
+import type { ClientMessage } from "../../api/generated/ClientMessage";
+import type { FeedBook } from "../../api/generated/FeedBook";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
@@ -13,6 +15,7 @@ import { useServerClock } from "../../api/serverClock";
 import { barInterval } from "../../chart/crosshairSync";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { clearCallAuctionCache } from "../../stores/callAuctionSession";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { marketSocket } from "../../stores/realtime";
@@ -141,6 +144,9 @@ function setupPhoneBookEnv(clock: string, opts: { readonly nxtEnabled?: boolean;
   };
   const api = stubFetch(({ pathname, url }) => {
     if (pathname === `/api/symbols/${CODE}`) return { body: symbolInfoOf(nxtEnabled) };
+    if (pathname === `/api/symbols/${CODE}/expected-history`) {
+      return { body: { symbol: CODE, day: "2026-11-09", asOf: kst(clock), sessions: [] } };
+    }
     if (pathname === `/api/symbols/${CODE}/order-book`) return { body: state.orderBook };
     if (pathname === `/api/symbols/${CODE}/quote-depth`) {
       return {
@@ -200,12 +206,41 @@ function setupPhoneBookEnv(clock: string, opts: { readonly nxtEnabled?: boolean;
   });
 }
 
-async function emitBook(env: PhoneBookEnv, book: ReturnType<typeof depthFrame>) {
+async function emitBook(env: PhoneBookEnv, book: FeedBook) {
   await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
   await act(async () => {
     for (const sub of env.socket.subsOf("book", CODE)) env.socket.emit({ type: "feed_book", sub, book });
   });
 }
+
+let tradeSeq = 0;
+
+function openTradesSubs(env: PhoneBookEnv): string[] {
+  const closed = new Set(
+    env.socket.sent
+      .filter((message): message is Extract<ClientMessage, { type: "unsubscribe" }> => message.type === "unsubscribe")
+      .map((message) => message.sub),
+  );
+  return env.socket.subsOf("trades", CODE).filter((sub) => !closed.has(sub));
+}
+
+async function emitTrade(env: PhoneBookEnv, clock: string, venue: "krx" | "nxt") {
+  const subs = openTradesSubs(env);
+  expect(subs.length).toBeGreaterThan(0);
+  tradeSeq += 1;
+  await act(async () => {
+    for (const sub of subs) {
+      env.socket.emit({
+        type: "feed_trades",
+        sub,
+        seq: tradeSeq,
+        trades: [{ t: kst(clock), price: BASE + 100, qty: 100, venue, strength: 100 }],
+      });
+    }
+  });
+}
+
+const expectedHeadLabel = (): string | null => document.querySelector("button.od-xhead-main")?.getAttribute("aria-label") ?? null;
 
 async function emitAfterHoursTotals(env: PhoneBookEnv, clock: string, askQty: number, bidQty: number) {
   await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
@@ -269,6 +304,8 @@ installPhoneSurfaceHooks();
 
 afterEach(() => {
   for (const client of activeClients.splice(0)) client.clear();
+  tradeSeq = 0;
+  clearCallAuctionCache();
   vi.useRealTimers();
   unpointAllForTest();
   resetReplayStores();
@@ -411,4 +448,43 @@ test("StockBookSection: 복기 실시간 모드에서는 복기 줄과 마감 �
   await waitFor(() => expect(screen.getByTestId("replay-strip").getAttribute("data-kind")).toBe("past"));
   expect(screen.queryByTestId("closing-book-note")).toBeNull();
   expect(screen.queryByTestId("closing-book")).toBeNull();
+});
+
+test("StockBookSection: 10:00:00 정규장에서는 체결 피드를 구독하지 않는다", async () => {
+  const env = setupPhoneBookEnv("10:00:00");
+  mountView(SURFACES[0]!.element(false));
+  await screen.findByTestId("phone-book-ladder");
+  await emitBook(env, depthFrame("10:00:00", 1));
+  await waitFor(() => expect(portraitTotal("매도 총잔량")).toBe("900"));
+  expect(env.socket.subsOf("trades", CODE)).toEqual([]);
+});
+
+test("StockBookSection: NXT 미지원 종목은 15:30 이후 KRX 체결이 오면 15:33 전에 체결 대기를 끝내고 체결 구독을 닫는다", async () => {
+  const env = setupPhoneBookEnv("15:30:05", { nxtEnabled: false });
+  mountView(SURFACES[0]!.element(false, true));
+  await screen.findByTestId("phone-book-ladder");
+  await emitBook(env, { ...depthFrame("15:30:05", 1), expected: { price: BASE + 100, qty: 100 } });
+  await waitFor(() => expect(expectedHeadLabel()).toContain("체결 대기"));
+  await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThan(0));
+
+  await emitTrade(env, "15:30:10", "krx");
+  await waitFor(() => expect(screen.getByTestId("phone-book-colhead")).toBeTruthy());
+  expect(document.querySelector("button.od-xhead-main")).toBeNull();
+  await waitFor(() => expect(openTradesSubs(env)).toEqual([]));
+});
+
+test("StockBookSection: NXT 지원 통합 호가는 NXT 체결은 무시하고 KRX 체결이 오면 애프터 동시호가로 넘어가며 체결 구독을 닫는다", async () => {
+  const env = setupPhoneBookEnv("15:30:05", { nxtEnabled: true });
+  mountView(SURFACES[0]!.element(true, true));
+  await screen.findByTestId("phone-book-ladder");
+  await emitBook(env, { ...depthFrame("15:30:05", 1), expected: { price: BASE + 100, qty: 100 } });
+  await waitFor(() => expect(expectedHeadLabel()).toContain("체결 대기"));
+  await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThan(0));
+
+  await emitTrade(env, "15:30:08", "nxt");
+  expect(expectedHeadLabel()).toContain("체결 대기");
+
+  await emitTrade(env, "15:30:10", "krx");
+  await waitFor(() => expect(expectedHeadLabel()).toMatch(/애프터 동시호가/));
+  await waitFor(() => expect(openTradesSubs(env)).toEqual([]));
 });

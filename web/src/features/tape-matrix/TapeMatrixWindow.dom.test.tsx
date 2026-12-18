@@ -6,13 +6,14 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViMarket } from "../../api/generated/ViMarket";
 import type { ViState } from "../../api/generated/ViState";
+import { useServerClock } from "../../api/serverClock";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { type WindowId, windowId } from "../../layout/kinds";
 import { type TapeGrid, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { resetActiveWindow } from "../../stores/activeWindow";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
-import { marketSocket, quoteBook, viBook } from "../../stores/realtime";
+import { expectedHistoryStore, marketSocket, quoteBook, viBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useSymbolDragStore } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
@@ -97,13 +98,13 @@ function idleFeed(overrides: Partial<BookFeed> = {}): BookFeed {
   };
 }
 
-function bookOf(basePrice: number, levels = 10, quantityUnit = 100): BookFeed["book"] {
+function bookOf(basePrice: number, levels = 10, quantityUnit = 100, t = 1): BookFeed["book"] {
   const asks = Array.from({ length: levels }, (_, i) => ({ price: basePrice + (i + 1) * 100, quantity: (i + 1) * quantityUnit, change: 0 }));
   const bids = Array.from({ length: levels }, (_, i) => ({ price: basePrice - i * 100, quantity: (i + 1) * quantityUnit * 2, change: 0 }));
   return {
     phase: "live",
     view: {
-      t: 1,
+      t,
       asks,
       bids,
       totalAsk: asks.reduce((sum, l) => sum + l.quantity, 0),
@@ -182,6 +183,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  expectedHistoryStore.clear();
+  useServerClock.setState({ serverTimeOrigin: null });
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -617,6 +620,60 @@ describe("칸별 거래소", () => {
       viOf(["nxt"]);
       renderWindow();
       expect([1, 2].map(hasVi)).toEqual([false, true]);
+    });
+
+    const kst = (clock: string) => Math.floor(Date.parse(`2026-11-09T${clock}+09:00`) / 1000);
+
+    const recordKrxCloseFill = (fillClock: string, asOfClock: string) => {
+      const fillAt = kst(fillClock);
+      expectedHistoryStore.applyDay({
+        symbol: "005930",
+        day: "2026-11-09",
+        asOf: kst(asOfClock),
+        sessions: [
+          {
+            id: "005930:krx:2026-11-09:closing",
+            symbol: "005930",
+            market: "krx",
+            kind: "closing",
+            vi: null,
+            startedAt: kst("15:20:00"),
+            endedAt: fillAt,
+            outcome: { t: fillAt, price: 70_000, qty: 500 },
+            points: [],
+          },
+        ],
+      });
+    };
+
+    const mockNxtViAt = (triggeredClock: string) => {
+      const state: ViState = { ...VI_STATES.nxt, triggeredAt: kst(triggeredClock), releasedAt: null };
+      return vi.spyOn(viBook, "get").mockImplementation((code, market) => (code === "005930" && market === "nxt" ? state : null));
+    };
+
+    it("통합 칸은 KRX 종가 체결 전에는 NXT VI를 숨기고 체결 후 프레임이면 VI를 보인다", () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(Date.parse("2026-11-09T15:30:20+09:00"));
+      feeds.set("005930:combined", idleFeed({ book: bookOf(70_000, 10, 100, kst("15:30:20")), lastPrice: 70_000, previousClose: 69_000 }));
+      mockNxtViAt("15:29:30");
+
+      renderWindow();
+      expect(screen.queryByTestId("tape-badge-0")).toBeNull();
+
+      act(() => recordKrxCloseFill("15:30:10", "15:30:20"));
+      expect(screen.getByTestId("tape-badge-0").textContent).toBe("VI");
+      expect(screen.getByTestId("tape-expected-0").textContent).toContain("VI 발동");
+    });
+
+    it("통합 칸은 KRX 종가 체결이 기록되어도 체결 전 시각의 오래된 프레임이면 NXT VI를 숨긴다", () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(Date.parse("2026-11-09T15:30:20+09:00"));
+      feeds.set("005930:combined", idleFeed({ book: bookOf(70_000, 10, 100, kst("15:30:05")), lastPrice: 70_000, previousClose: 69_000 }));
+      mockNxtViAt("15:29:30");
+      recordKrxCloseFill("15:30:10", "15:30:20");
+
+      renderWindow();
+      expect(screen.queryByTestId("tape-badge-0")).toBeNull();
     });
   });
 
