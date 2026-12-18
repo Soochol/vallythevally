@@ -7,7 +7,6 @@ export const WATCH_LEASE_OVERSCAN_ROWS = 0;
 export const WATCH_VIRTUAL_THRESHOLD = 60;
 export const WATCH_DEFAULT_ROW_HEIGHT = 32;
 export const WATCH_PHONE_ROW_HEIGHT = 56;
-export const WATCH_BLANK_HEIGHT = 18;
 export const WATCH_PHONE_MEMO_HEIGHT = 44;
 export const WATCH_PHONE_BLANK_HEIGHT = 24;
 export const WATCH_FIRST_PAINT_HEIGHT = 600;

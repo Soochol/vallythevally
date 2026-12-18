@@ -16,6 +16,7 @@ interface MemoRowProps {
   readonly drop?: HeadDrop;
   readonly dragProps?: MemoDragProps;
   readonly trailing?: ReactNode;
+  readonly editOnPress?: boolean;
   readonly onEdit: () => void;
   readonly onMenu: (x: number, y: number, trigger: HTMLElement) => void;
   readonly onRemove: () => void;
@@ -23,6 +24,8 @@ interface MemoRowProps {
 }
 
 const MEMO_ROW_ACTION_IDS = ["watchMoveUp", "watchMoveDown", "watchRemove"] as const;
+
+const isKeyboardActivation = (e: React.MouseEvent): boolean => e.detail === 0;
 
 export function memoTitle(group: WatchGroup): string {
   const base = group.name !== ""
@@ -35,7 +38,7 @@ export function memoTitle(group: WatchGroup): string {
   return color === null ? base : `${base}, ${color} 배경`;
 }
 
-export function MemoRow({ group, head, editing, drop, dragProps, trailing, onEdit, onMenu, onRemove, onStep }: MemoRowProps) {
+export function MemoRow({ group, head, editing, drop, dragProps, trailing, editOnPress = false, onEdit, onMenu, onRemove, onStep }: MemoRowProps) {
   const color = group.color !== undefined && isMemoColor(group.color) ? group.color : undefined;
   const style = color === undefined ? undefined : ({ "--watch-memo-bg": memoColorToken(color) } as CSSProperties);
   const keyShortcuts = `${ariaShortcutsOf(useActionKeys(), MEMO_ROW_ACTION_IDS)} Shift+F10`.trim();
@@ -67,7 +70,9 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, onEdi
         aria-expanded={editing}
         aria-keyshortcuts={keyShortcuts}
         title={group.name === "" ? undefined : group.name}
-        onClick={onEdit}
+        onClick={(e) => {
+          if (editOnPress || isKeyboardActivation(e)) onEdit();
+        }}
         onKeyDown={(e) => {
           if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
             e.preventDefault();

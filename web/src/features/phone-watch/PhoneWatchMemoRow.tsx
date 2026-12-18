@@ -71,6 +71,7 @@ export function PhoneWatchMemoRow({ group, head, editing, onEdit, onMenu, onRemo
         head={head}
         editing={editing}
         trailing={head === "memo" ? <AverageRate codes={group.symbols} /> : undefined}
+        editOnPress
         onEdit={onEdit}
         onMenu={onMenu}
         onRemove={onRemove}

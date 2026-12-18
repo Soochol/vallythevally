@@ -7,7 +7,7 @@ const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${c
 const codes = (page: Page) => panel(page).locator("li[data-code]").evaluateAll((rows) => rows.map((el) => el.getAttribute("data-code")));
 const memo = (page: Page, name: string) => panel(page).getByRole("button", { name: `메모 ${name}`, exact: true });
 const tail = (page: Page) => panel(page).locator("[data-watch-cell-tail]");
-const LOWER_HALF = { targetPosition: { x: 40, y: 18 } };
+const LOWER_HALF = { targetPosition: { x: 40, y: 36 } };
 const served = (scenario: Scenario) => scenario.documents.watchlists().lists[0]!;
 const servedGroups = (scenario: Scenario) => served(scenario).groups.map((g) => [g.name, g.symbols]);
 const toast = (page: Page) => page.locator(".ui-toast").last();
@@ -121,7 +121,7 @@ test("메모 팝오버에 글자·배경색·아이콘 순서로 있고 8색 중
   ]);
   await open(page);
   const stockBgBefore = await row(page, "005930").evaluate((el) => getComputedStyle(el).backgroundColor);
-  await memo(page, "반도체").click();
+  await memoAction(page, "반도체", "글자·배경색·아이콘 바꾸기");
   const dialog = page.getByRole("dialog", { name: "빈칸/메모 고치기" });
   const input = dialog.getByRole("textbox", { name: "메모 글자" });
   const colorGroup = dialog.getByRole("group", { name: "배경색" });
@@ -156,6 +156,25 @@ test("메모 팝오버에 글자·배경색·아이콘 순서로 있고 8색 중
   await pollSaved(() => served(scenario).groups[0]!.color).toBeUndefined();
 });
 
+test("메모와 빈칸은 눌러도 팝오버가 열리지 않고 Enter로 열리며, 높이는 종목 줄과 같다", async ({ scenario, page }) => {
+  await seed(scenario, [
+    { id: "A", name: "반도체", symbols: ["005930", "000660"] },
+    { id: "B", name: "", symbols: ["086520"] },
+  ]);
+  await open(page);
+  const dialog = page.getByRole("dialog", { name: "빈칸/메모 고치기" });
+  const blank = panel(page).getByRole("button", { name: "빈칸", exact: true });
+  const rowHeight = Math.round((await row(page, "005930").boundingBox())!.height);
+  for (const target of [memo(page, "반도체"), blank]) {
+    await target.click();
+    await expect(target).toBeFocused();
+    await expect(dialog).toHaveCount(0);
+    expect(await target.evaluate((button) => Math.round(button.closest("[data-memo-row]")!.getBoundingClientRect().height))).toBe(rowHeight);
+  }
+  await memo(page, "반도체").press("Enter");
+  await expect(dialog.getByRole("textbox", { name: "메모 글자" })).toBeFocused();
+});
+
 test("글자와 아이콘 없이 색만 고른 빈칸은 칸 맨 위에서도 빈칸 높이의 색 띠로 보인다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "A", name: "", symbols: ["005930", "000660"] },
@@ -173,7 +192,7 @@ test("글자와 아이콘 없이 색만 고른 빈칸은 칸 맨 위에서도 �
   const topBox = (await topStrip.boundingBox())!;
   const midBox = (await panel(page).locator('[data-watch-group="B"] [data-memo-row]').boundingBox())!;
   expect(Math.round(topBox.height)).toBe(Math.round(midBox.height));
-  expect(Math.round(topBox.height)).toBe(18);
+  expect(Math.round(topBox.height)).toBe(Math.round((await row(page, "005930").boundingBox())!.height));
   await pollSaved(() => served(scenario).groups[0]!.color).toBe("teal");
 });
 

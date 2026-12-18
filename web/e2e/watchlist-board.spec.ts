@@ -137,7 +137,7 @@ const THREE_SLOTS: WatchGrid = { cols: 3, rows: 1, slots: ["L1", "L2", "L3"] };
 
 const watchCell = (page: Page, number: number) => panel(page).getByRole("group", { name: `칸 ${number}`, exact: true });
 const memo = (page: Page, name: string) => panel(page).getByRole("button", { name: `메모 ${name}`, exact: true });
-const LOWER_HALF = { targetPosition: { x: 40, y: 18 } };
+const LOWER_HALF = { targetPosition: { x: 40, y: 36 } };
 const arrayButton = (page: Page) => page.getByTestId("watch-array-btn");
 const savedGroups = (scenario: Scenario) => scenario.documents.watchlists().lists.flatMap((list) => list.groups.map((group) => [group.name, group.symbols]));
 const savedListGroups = (scenario: Scenario) => scenario.documents.watchlists().lists.map((list) => [list.id, list.groups.map((group) => [group.name, group.symbols])]);
