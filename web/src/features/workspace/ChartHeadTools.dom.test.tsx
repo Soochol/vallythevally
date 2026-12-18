@@ -60,6 +60,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });
@@ -87,6 +88,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });
@@ -229,6 +231,7 @@ describe("ChartHeadTools 호가 복기 토글", () => {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });

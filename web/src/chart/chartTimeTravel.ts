@@ -198,18 +198,25 @@ export class ChartTimeTravel {
       && !this.host.tickReplay().isActive();
   }
 
+  private clearReturningToLive(): boolean {
+    if (!this.returningToLive) return false;
+    this.returningToLive = false;
+    this.renderBadge();
+    return true;
+  }
+
   onReloadReset(preserveMicro = false): void {
     this.reloadingShownBars = this.host.feed().activeDate === null && this.keepsViewOnReset();
     this.preserveMicroOnReset = preserveMicro;
     this.jumpToken++;
     this.enteringJump = null;
     this.exitingJump = null;
-    this.returningToLive = false;
     this.extendingJump = false;
     const activeCutoff = activeCutoffOf(this.dayCutoffState);
     this.dayCutoffState = activeCutoff !== null ? { kind: "active", cutoff: activeCutoff } : LIVE_DAY_CUTOFF;
     this.pendingKeep = null;
     this.settlingKeep = null;
+    this.clearReturningToLive();
   }
 
   retryOlder(): void {
@@ -241,17 +248,17 @@ export class ChartTimeTravel {
     const prevSettlingKeep = this.settlingKeep;
     const wasSettlingKeep = prevSettlingKeep !== null;
     const wasExtendingJump = this.extendingJump;
-    const wasReturningToLive = this.returningToLive || this.exitingJump !== null;
+    const wasExitingJump = this.exitingJump !== null;
     this.jumpToken++;
     this.reloadingShownBars = false;
     this.preserveMicroOnReset = false;
     this.enteringJump = null;
     this.exitingJump = null;
-    this.returningToLive = false;
     this.extendingJump = false;
     this.pendingKeep = null;
     this.settlingKeep = null;
     this.dayCutoffState = LIVE_DAY_CUTOFF;
+    const wasReturningToLive = this.clearReturningToLive() || wasExitingJump;
     const periodOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period !== next.period;
     const regularOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period === next.period;
     this.preserveMicroOnReset = regularOnly && isIntraday(next.period);
@@ -952,7 +959,7 @@ export class ChartTimeTravel {
     const preserveMicro = this.preserveMicroOnReset;
     this.reloadingShownBars = false;
     this.preserveMicroOnReset = false;
-    this.returningToLive = false;
+    this.clearReturningToLive();
     this.host.setRawHistory(raw);
     if (this.host.tickReplay().onReset(raw)) return;
     const fromExitingJump = this.exitingJump !== null && this.exitingJump === this.jumpToken;
@@ -1047,7 +1054,7 @@ export class ChartTimeTravel {
 
   onJumpEntered(raw: History): void {
     this.preserveMicroOnReset = false;
-    this.returningToLive = false;
+    this.clearReturningToLive();
     this.host.setRawHistory(raw);
     const feed = this.host.feed();
     if (this.host.tickReplay().isActive()) {
@@ -1170,6 +1177,7 @@ export class ChartTimeTravel {
           date: mode.date,
           viewingDate: rightBar ? kstDateOf(rightBar.t) : null,
           receiving: mode.entering || this.extendingJump || this.host.ready()?.olderLoading === true,
+          returningToLive: this.returningToLive,
           unadjustedDays: mode.unadjustedDays,
           compareHidden: feed.activeDate !== null && compareEntries(view).length > 0,
         };
@@ -1178,6 +1186,7 @@ export class ChartTimeTravel {
           date: enteringDay,
           viewingDate: null,
           receiving: true,
+          returningToLive: false,
           unadjustedDays: [],
           compareHidden: false,
         };
@@ -1187,9 +1196,12 @@ export class ChartTimeTravel {
           date: activeCutoff.date,
           viewingDate: rightBar ? kstDateOf(rightBar.t) : null,
           receiving: this.extendingJump || this.host.ready()?.olderLoading === true,
+          returningToLive: false,
           unadjustedDays: [],
           compareHidden: false,
         };
+      } else if (this.returningToLive && this.lastJumpBadge !== null) {
+        next = { ...this.lastJumpBadge, receiving: false, returningToLive: true };
       }
     }
     if (jumpBadgeEqual(this.lastJumpBadge, next)) return;
@@ -1318,8 +1330,8 @@ export class ChartTimeTravel {
 
   onFailed(error: ApiRequestError, clearRaw = true): void {
     this.preserveMicroOnReset = false;
-    const leavingJump = this.returningToLive || this.exitingJump !== null;
-    this.returningToLive = false;
+    const wasExitingJump = this.exitingJump !== null;
+    const leavingJump = this.clearReturningToLive() || wasExitingJump;
     if (this.host.tickReplay().onFailed(error)) return;
     if (this.pendingKeep !== null && this.host.feed().activeDate !== null) {
       this.fallbackPendingKeep(this.pendingKeep, "failed");

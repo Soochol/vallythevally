@@ -78,6 +78,7 @@ describe("ChartJumpChip", () => {
       date: "2026-11-05",
       viewingDate: "2026-11-03",
       receiving: true,
+      returningToLive: false,
       unadjustedDays: ["2026-11-03"],
       compareHidden: true,
     });
@@ -135,6 +136,7 @@ describe("ChartJumpChip", () => {
       date: "2026-11-05",
       viewingDate: "2026-11-05",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });

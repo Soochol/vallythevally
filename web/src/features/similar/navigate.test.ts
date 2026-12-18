@@ -400,7 +400,7 @@ describe("similar navigate state machine", () => {
       focusVisibleRange,
       jumpBadgeState: () =>
         activeCutoff
-          ? { date: "2026-09-11", viewingDate: "2026-09-11", receiving: false, unadjustedDays: [], compareHidden: false }
+          ? { date: "2026-09-11", viewingDate: "2026-09-11", receiving: false, returningToLive: false, unadjustedDays: [], compareHidden: false }
           : null,
       endJumpMode,
       loadDailyDate,

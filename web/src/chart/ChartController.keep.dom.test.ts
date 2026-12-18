@@ -1104,10 +1104,11 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
 
     const nextStep = await h.controller.stepJumpDate(1);
     expect(nextStep).toEqual({ date: "2026-11-09", outcome: "live" });
-    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-06", receiving: false, returningToLive: true });
     expect(h.normal).toHaveLength(1);
     h.normal.shift()!.resolve(pageOf("5m", normalBars));
     await flush();
+    expect(h.controller.jumpBadgeState()).toBeNull();
     expect(h.statuses.at(-1)?.kind).toBe("ready");
     h.controller.dispose();
   });
@@ -1131,8 +1132,11 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-06");
 
     expect(await h.controller.jumpToDate("2026-11-09")).toBe("live");
-    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-06", receiving: false, returningToLive: true });
     expect(h.normal).toHaveLength(1);
+    h.normal.shift()!.resolve(pageOf("5m", normalBars));
+    await flush();
+    expect(h.controller.jumpBadgeState()).toBeNull();
     h.controller.dispose();
   });
 
@@ -1356,11 +1360,13 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     fakeRange = { from: 0, to: 0 };
 
     h.controller.returnToLive();
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", receiving: false, returningToLive: true });
     expect(h.normal).toHaveLength(1);
     expect(h.normal[0]!.q.period).toBe("5m");
     expect(h.jumps).toHaveLength(0);
 
     h.controller.apply(h.view("1m"));
+    expect(h.controller.jumpBadgeState()).toBeNull();
     expect(h.jumps).toHaveLength(0);
     expect(h.normal.map((pending) => pending.q.period)).toEqual(["5m", "1m"]);
     h.normal[1]!.resolve(pageOf("1m", [bar(kst("2026-11-09T14:59:00"))]));
@@ -1492,6 +1498,53 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     await flush();
     expect(h.controller.jumpBadgeState()).toBeNull();
     expect(h.statuses.at(-1)?.kind).toBe("ready");
+    h.controller.dispose();
+  });
+
+  test("분봉 과거 보기 returnToLive는 실시간 응답 대기 중 returningToLive를 유지하고 완료·실패 시 비운다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const liveBars = [bar(kst("2026-11-09T14:55:00"))];
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", liveBars));
+    await flush();
+
+    const first = h.controller.jumpToDate("2026-11-05");
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-05", [bar(kst("2026-11-05T15:25:00"))], null));
+    expect(await first).toBe("moved");
+    expect(h.controller.jumpBadgeState()?.returningToLive).toBe(false);
+
+    h.controller.returnToLive();
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", receiving: false, returningToLive: true });
+    h.normal.shift()!.resolve(pageOf("5m", liveBars));
+    await flush();
+    expect(h.controller.jumpBadgeState()).toBeNull();
+
+    const second = h.controller.jumpToDate("2026-11-06");
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-06", [bar(kst("2026-11-06T15:25:00"))], null));
+    expect(await second).toBe("moved");
+
+    h.controller.returnToLive();
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-06", receiving: false, returningToLive: true });
+    h.normal.shift()!.reject(new Error("network"));
+    await flush();
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    h.controller.dispose();
+  });
+
+  test("일봉 시점 차단 returnToLive는 요청 없이 즉시 배지를 비운다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", [bar(kst("2026-11-05T00:00:00")), bar(kst("2026-11-06T00:00:00")), bar(kst("2026-11-09T00:00:00"))]));
+    await flush();
+
+    expect(await h.controller.jumpToDate("2026-11-05")).toBe("moved");
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", returningToLive: false });
+
+    h.controller.returnToLive();
+    expect(h.normal).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
     h.controller.dispose();
   });
 });

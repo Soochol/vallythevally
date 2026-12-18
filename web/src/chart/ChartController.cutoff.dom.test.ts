@@ -55,6 +55,7 @@ describe("ChartController 일봉 시점 차단", () => {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });
@@ -220,6 +221,7 @@ describe("ChartController 일봉 시점 차단", () => {
       date: "2026-11-05",
       viewingDate: "2026-11-05",
       receiving: false,
+      returningToLive: false,
       unadjustedDays: [],
       compareHidden: false,
     });
@@ -457,7 +459,7 @@ describe("ChartController 일봉 시점 차단", () => {
     h.jumps.shift()!.resolve(jumpPageOf("5m", "2024-06-03", [], null));
     await flush();
 
-    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2024-06-03", receiving: false, returningToLive: true });
     expect(h.notices.length).toBeGreaterThan(0);
     expect(h.normal).toHaveLength(1);
     h.normal.shift()!.resolve(pageOf("5m", [minBar("2026-11-09T14:55:00")]));
@@ -488,7 +490,7 @@ describe("ChartController 일봉 시점 차단", () => {
     h.jumps[1]!.resolve(jumpPageOf("5m", "2024-06-03", [], null));
     await flush();
 
-    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2024-06-03", receiving: false, returningToLive: true });
     expect(h.notices.length).toBeGreaterThan(0);
     expect(h.normal).toHaveLength(1);
     expect(h.normal[0]!.q.period).toBe("5m");

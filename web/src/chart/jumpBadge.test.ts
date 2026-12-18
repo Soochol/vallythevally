@@ -15,6 +15,7 @@ const baseState: JumpBadgeState = {
   date: "2026-10-28",
   viewingDate: "2026-10-28",
   receiving: false,
+  returningToLive: false,
   unadjustedDays: [],
   compareHidden: false,
 };
@@ -56,6 +57,7 @@ describe("jumpBadge", () => {
       date: "2026-10-28",
       viewingDate: "2026-10-22",
       receiving: true,
+      returningToLive: false,
       unadjustedDays: ["2026-10-20", "2026-10-21"],
       compareHidden: true,
     };
@@ -77,6 +79,7 @@ describe("jumpBadge", () => {
     expect(jumpBadgeEqual(baseState, { ...baseState, viewingDate: "2026-10-27" })).toBe(false);
     expect(jumpBadgeEqual(baseState, { ...baseState, viewingDate: null })).toBe(false);
     expect(jumpBadgeEqual(baseState, { ...baseState, receiving: true })).toBe(false);
+    expect(jumpBadgeEqual(baseState, { ...baseState, returningToLive: true })).toBe(false);
     expect(jumpBadgeEqual(baseState, { ...baseState, compareHidden: true })).toBe(false);
     expect(
       jumpBadgeEqual(
