@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as barsApi from "../../api/bars";
+import { ApiRequestError } from "../../api/http";
 import type { EngineMarketQuery } from "../../api/directMarketRoute";
 import { installDirectMarketCaller } from "../../api/directNews";
 import type { NewsArticle } from "../../api/generated/NewsArticle";
@@ -348,5 +349,41 @@ describe("NewsWindow", () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(listCalls).toBe(afterPastJump);
+  });
+
+  test("retries daily bars fetch on 429 retryAt and renders return rate without error", async () => {
+    setKiwoomReady(true);
+    installDirectMarketCaller(async () => okPage([makeItem("1", "등락률 기사", "2026-12-18")]));
+    const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+    let barCalls = 0;
+    barsSpy.mockImplementation(async () => {
+      barCalls += 1;
+      if (barCalls === 1) throw limited();
+      return {
+        symbol: "005930",
+        venue: "combined",
+        period: "D",
+        bars: [
+          { t: Math.floor(Date.parse("2026-12-17T00:00:00+09:00") / 1000), o: 100, h: 100, l: 100, c: 100, v: 10 },
+          { t: Math.floor(Date.parse("2026-12-18T00:00:00+09:00") / 1000), o: 100, h: 110, l: 100, c: 110, v: 10 },
+        ],
+        current: null,
+        nextBefore: null,
+        seq: null,
+      };
+    });
+
+    render(
+      <WindowVisibleProvider value={true}>
+        <NewsWindow id={NEWS_ID} />
+      </WindowVisibleProvider>,
+    );
+    await flush();
+    expect(barCalls).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_500);
+    });
+    expect(barCalls).toBe(2);
+    expect(screen.getByText("+10.00%")).toBeTruthy();
   });
 });

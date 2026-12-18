@@ -289,6 +289,7 @@ describe("similar libraryStore helpers", () => {
         error: null,
       });
       vi.spyOn(api, "saveSimilarPattern").mockImplementationOnce(async (input) => ({ ...input, updatedAt: 2000 }));
+      vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValueOnce([]);
       const toastSpy = vi.spyOn(useSelectionStore.getState(), "showToast").mockImplementation(() => {});
       const result = await useSimilarLibraryStore.getState().migrateLocalToAccount();
       expect(result).toEqual({ migrated: 1, failed: 0 });
@@ -296,6 +297,61 @@ describe("similar libraryStore helpers", () => {
       expect(toastSpy).toHaveBeenCalledWith(expect.stringContaining("임시 목록"), expect.objectContaining({ tone: "warning" }));
     } finally {
       Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+    }
+  });
+
+  it("retries refresh and loadFull after 429 retryAt and surfaces error after 3 consecutive 429s", async () => {
+    vi.restoreAllMocks();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const limited = () => new ApiRequestError("rate_limited", "요청이 너무 잦습니다", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+    useAccountStore.setState({ status: { state: "signed_in", user: { id: "u1", email: "a@b.c", name: "u" } } as never });
+    const session = makeSession();
+    const doc: SimilarPattern = {
+      ...buildSimilarPatternInput(session, { id: "pat-429", name: "한도 테스트", memo: "", tags: [], revision: 1 }),
+      updatedAt: 1000,
+    };
+    const sum = similarPatternToSummary(doc);
+    try {
+      let listCalls = 0;
+      vi.spyOn(api, "fetchSimilarPatterns").mockImplementation(async () => {
+        listCalls += 1;
+        if (listCalls === 1) throw limited();
+        return [sum];
+      });
+      const p1 = useSimilarLibraryStore.getState().refresh();
+      await Promise.resolve();
+      expect(useSimilarLibraryStore.getState().error).toBeNull();
+      expect(useSimilarLibraryStore.getState().loading).toBe(true);
+      await vi.advanceTimersByTimeAsync(3_500);
+      await p1;
+      expect(listCalls).toBe(2);
+      expect(useSimilarLibraryStore.getState().error).toBeNull();
+      expect(useSimilarLibraryStore.getState().accountItems.map((e) => e.id)).toEqual(["pat-429"]);
+
+      let fullCalls = 0;
+      vi.spyOn(api, "fetchSimilarPattern").mockImplementation(async () => {
+        fullCalls += 1;
+        if (fullCalls === 1) throw limited();
+        return doc;
+      });
+      const p2 = useSimilarLibraryStore.getState().loadFull("pat-429", "account");
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect((await p2)?.id).toBe("pat-429");
+      expect(fullCalls).toBe(2);
+
+      let failCalls = 0;
+      vi.spyOn(api, "fetchSimilarPatterns").mockImplementation(async () => {
+        failCalls += 1;
+        throw limited();
+      });
+      const p3 = useSimilarLibraryStore.getState().refresh();
+      for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(3_500);
+      await p3;
+      expect(failCalls).toBe(3);
+      expect(useSimilarLibraryStore.getState().error).toBe("요청이 너무 잦습니다");
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
     }
   });
 });

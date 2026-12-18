@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ExpectedHistoryDay } from "../api/generated/ExpectedHistoryDay";
 import type { ServerMessage } from "../api/generated/ServerMessage";
 import type { ViState } from "../api/generated/ViState";
+import { ApiRequestError } from "../api/http";
 import { type Connect, MarketSocket, type TransportEvents } from "../feed/marketSocket";
 import {
   activeCallAuction,
@@ -513,5 +514,66 @@ describe("ExpectedHistoryStore", () => {
 
     expect(store.getCallAuction(SAMSUNG, "krx", kstDayOf(t152500), "closing")).toEqual([{ t: t152500, price: 70_800, qty: 250 }]);
     expect(store.get(SAMSUNG, "nxt", nxtViTrig)).toEqual([]);
+  });
+
+  test("hydrate retries after 429 retryAt, stops after 3 consecutive 429s, and aborts on clear", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
+    const day: ExpectedHistoryDay = {
+      symbol: SAMSUNG,
+      day: DAY1,
+      asOf: VI_1 + 10,
+      sessions: [
+        {
+          id: `${SAMSUNG}:krx:${DAY1}:vi:${VI_1}`,
+          symbol: SAMSUNG,
+          market: "krx",
+          kind: "vi",
+          vi: { direction: "up", staticOrDynamic: "static", triggerPrice: 77_000, base: 70_000 },
+          startedAt: VI_1,
+          endedAt: null,
+          outcome: null,
+          points: [{ t: VI_1 + 5, price: 77_100, qty: 100 }],
+        },
+      ],
+    };
+    try {
+      let calls = 0;
+      const store = new ExpectedHistoryStore(undefined, undefined, async () => {
+        calls += 1;
+        if (calls === 1) throw limited();
+        return day;
+      });
+      const done = store.hydrate(SAMSUNG, "krx");
+      await vi.advanceTimersByTimeAsync(3_500);
+      await done;
+      expect(calls).toBe(2);
+      expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([{ t: VI_1 + 5, price: 77_100, qty: 100 }]);
+
+      let failCalls = 0;
+      const failStore = new ExpectedHistoryStore(undefined, undefined, async () => {
+        failCalls += 1;
+        throw limited();
+      });
+      const failed = failStore.hydrate(SAMSUNG, "krx");
+      for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(3_500);
+      await failed;
+      expect(failCalls).toBe(3);
+      expect(failStore.get(SAMSUNG, "krx", VI_1)).toEqual([]);
+
+      let abortCalls = 0;
+      const abortStore = new ExpectedHistoryStore(undefined, undefined, async () => {
+        abortCalls += 1;
+        throw limited();
+      });
+      const pending = abortStore.hydrate(SAMSUNG, "krx");
+      await Promise.resolve();
+      abortStore.clear();
+      await pending;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(abortCalls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
