@@ -279,7 +279,7 @@
 .etf-matrix { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: var(--fs-s); table-layout: fixed; }
 .etf-matrix th { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .etf-matrix th[scope="row"] { color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
-.etf-matrix-cell { width: 100%; min-height: var(--ctl-l); padding: var(--s2) var(--s1); border-radius: var(--r-m); background: color-mix(in srgb, var(--accent) var(--heat), var(--etf-inset)); color: var(--text); font-variant-numeric: tabular-nums; }
+.etf-matrix-cell { width: 100%; min-height: var(--ctl-l); padding: var(--s2) var(--s1); border-radius: var(--r-m); background: color-mix(in srgb, var(--accent) var(--heat), var(--bg)); color: var(--text); font-variant-numeric: tabular-nums; }
 .etf-matrix-cell:disabled { background: transparent; color: var(--text-2); }
 .etf-matrix-cell[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
 

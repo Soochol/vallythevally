@@ -388,7 +388,7 @@
     --mk-skeleton-map: max(300px, 100cqw * 0.56);
     --mk-skeleton-sector: calc(var(--mk-skeleton-map) + var(--mk-gap) + 320px);
     --mk-skeleton-pro: 460px;
-    --mk-skeleton-rrg: 845px;
+    --mk-skeleton-rrg: 853px;
   }
   .mk-sector-layout, .mk-sector-body[data-view="themes"]:not([data-scope="all"]) { grid-template-columns: minmax(0, 1fr); }
   .mk-sector-panel { min-height: 320px; max-height: none; overflow: hidden; }
