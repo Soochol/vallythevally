@@ -255,7 +255,7 @@ describe("ExpectedHistoryStore", () => {
 
     const t085959 = kstUnix(DAY1, "08:59:59");
     const t152010 = kstUnix(DAY1, "15:20:10");
-    const t153100 = kstUnix(DAY1, "15:31:00");
+    const t153500 = kstUnix(DAY1, "15:35:00");
 
     store.recordCallAuction(SAMSUNG, "closing", { price: 70_100, qty: 100 }, t085959);
     expect(store.getCallAuction(SAMSUNG, "krx", kstDayOf(t152010), "closing")).toEqual([]);
@@ -268,18 +268,18 @@ describe("ExpectedHistoryStore", () => {
     receive({
       type: "feed_book",
       sub: "s1",
-      book: { t: t153100, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_200, qty: 50 } },
+      book: { t: t153500, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_200, qty: 50 } },
     });
-    expect(store.getCallAuction(SAMSUNG, "nxt", kstDayOf(t153100), "nxt_after")).toEqual([]);
+    expect(store.getCallAuction(SAMSUNG, "nxt", kstDayOf(t153500), "nxt_after")).toEqual([]);
 
     store.setNxtEnabled(SAMSUNG, true);
     receive({
       type: "feed_book",
       sub: "s1",
-      book: { t: t153100, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_200, qty: 50 } },
+      book: { t: t153500, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_200, qty: 50 } },
     });
-    expect(store.getCallAuction(SAMSUNG, "nxt", kstDayOf(t153100), "nxt_after")).toEqual([
-      { t: t153100, price: 71_200, qty: 50 },
+    expect(store.getCallAuction(SAMSUNG, "nxt", kstDayOf(t153500), "nxt_after")).toEqual([
+      { t: t153500, price: 71_200, qty: 50 },
     ]);
     stop();
   });
@@ -513,5 +513,99 @@ describe("ExpectedHistoryStore", () => {
 
     expect(store.getCallAuction(SAMSUNG, "krx", kstDayOf(t152500), "closing")).toEqual([{ t: t152500, price: 70_800, qty: 250 }]);
     expect(store.get(SAMSUNG, "nxt", nxtViTrig)).toEqual([]);
+  });
+
+  test("records closing auction past 15:30, ignores NXT trades, stops on KRX fill, hydrates outcome, and clears on advanceDay/clear", () => {
+    const { socket, store, receive } = setup();
+    const stopBook = socket.subscribeFeed({ symbol: SAMSUNG, kind: "book", venue: "combined" }, () => undefined);
+    const stopTrades = socket.subscribeFeed({ symbol: SAMSUNG, kind: "trades", venue: "combined" }, () => undefined);
+    store.setNxtEnabled(SAMSUNG, true);
+    const listener = vi.fn();
+    const unsubscribe = store.subscribe(SAMSUNG, listener);
+    receive(HELLO);
+
+    const t153010 = kstUnix(DAY1, "15:30:10");
+    const t153012 = kstUnix(DAY1, "15:30:12");
+    const t153015 = kstUnix(DAY1, "15:30:15");
+    const t153020 = kstUnix(DAY1, "15:30:20");
+    const t153025 = kstUnix(DAY1, "15:30:25");
+    const day1 = kstDayOf(t153010);
+
+    receive({
+      type: "feed_book",
+      sub: "s1",
+      book: { t: t153010, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_300, qty: 400 } },
+    });
+    expect(store.isKrxCloseFilled(SAMSUNG, day1)).toBe(false);
+    expect(store.getCallAuction(SAMSUNG, "krx", day1, "closing")).toEqual([{ t: t153010, price: 71_300, qty: 400 }]);
+
+    receive({
+      type: "feed_trades",
+      sub: "s2",
+      seq: 1,
+      trades: [
+        { t: t153012, price: 71_350, qty: 10, venue: "nxt", strength: 100 },
+        { t: t153012, price: 71_350, qty: 10, venue: null, strength: 100 },
+      ],
+    });
+    expect(store.isKrxCloseFilled(SAMSUNG, day1)).toBe(false);
+
+    receive({
+      type: "feed_book",
+      sub: "s1",
+      book: { t: t153015, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_350, qty: 500 } },
+    });
+    expect(store.getCallAuction(SAMSUNG, "krx", day1, "closing")).toHaveLength(2);
+
+    const callsBeforeFill = listener.mock.calls.length;
+    receive({
+      type: "feed_trades",
+      sub: "s2",
+      seq: 2,
+      trades: [{ t: t153020, price: 71_400, qty: 1_000, venue: "krx", strength: 101 }],
+    });
+    expect(store.krxCloseFilledAtFor(SAMSUNG, day1)).toBe(t153020);
+    expect(store.isKrxCloseFilled(SAMSUNG, day1)).toBe(true);
+    expect(listener.mock.calls.length).toBe(callsBeforeFill + 1);
+
+    receive({
+      type: "feed_book",
+      sub: "s1",
+      book: { t: t153025, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_500, qty: 600 } },
+    });
+    expect(store.getCallAuction(SAMSUNG, "krx", day1, "closing")).toHaveLength(2);
+    expect(store.getCallAuction(SAMSUNG, "nxt", day1, "nxt_after")).toEqual([{ t: t153025, price: 71_500, qty: 600 }]);
+
+    store.clear();
+    expect(store.isKrxCloseFilled(SAMSUNG, day1)).toBe(false);
+
+    const hynixFill = kstUnix(DAY1, "15:30:18");
+    store.applyDay({
+      symbol: HYNIX,
+      day: DAY1,
+      asOf: t153025,
+      sessions: [
+        {
+          id: `${HYNIX}:krx:${DAY1}:closing`,
+          symbol: HYNIX,
+          market: "krx",
+          kind: "closing",
+          vi: null,
+          startedAt: kstUnix(DAY1, "15:20:00"),
+          endedAt: hynixFill,
+          outcome: { t: hynixFill, price: 200_000, qty: 500 },
+          points: [{ t: t153010, price: 199_500, qty: 300 }],
+        },
+      ],
+    });
+    expect(store.krxCloseFilledAtFor(HYNIX, day1)).toBe(hynixFill);
+
+    store.recordCallAuction(HYNIX, "opening", { price: 201_000, qty: 100 }, kstUnix(DAY2, "08:30:05"));
+    expect(store.krxCloseFilledAtFor(HYNIX, day1)).toBeNull();
+    expect(store.isKrxCloseFilled(HYNIX, kstDayOf(DAY2_0905))).toBe(false);
+
+    unsubscribe();
+    stopBook();
+    stopTrades();
   });
 });

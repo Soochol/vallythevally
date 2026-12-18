@@ -47,6 +47,11 @@ describe("activeCallAuction", () => {
     expect(activeCallAuction(tail, "combined", true)?.kind).toBe("closing");
     expect(activeCallAuction(tail, "nxt", true)?.kind).toBe("nxt_after");
 
+    expect(activeCallAuction(tail, "krx", false, true)).toBeNull();
+    expect(activeCallAuction(tail, "combined", false, true)).toBeNull();
+    expect(activeCallAuction(tail, "combined", true, true)?.kind).toBe("nxt_after");
+    expect(activeCallAuction(kstUnix(15, 29, 59), "krx", false, true)?.kind).toBe("closing");
+
     const cap = kstUnix(15, 33, 0);
     expect(activeCallAuction(cap, "krx", false)).toBeNull();
     expect(activeCallAuction(cap, "combined", true)?.kind).toBe("nxt_after");

@@ -29,7 +29,21 @@ export type CallAuctionViewState =
       readonly endAt: UnixSeconds;
       readonly expectedSeries: readonly ExpectedPoint[];
       readonly coverageFrom?: UnixSeconds | null;
+      readonly awaitingFill?: boolean;
     };
+
+const EMPTY_SUBSCRIBE = () => () => {};
+
+export function useKrxCloseFilledAt(code: SymbolCode, kstDay: number, enabled: boolean): UnixSeconds | null {
+  const subscribe = useCallback(
+    (listener: () => void) => expectedHistoryStore.subscribe(code, listener),
+    [code],
+  );
+  return useSyncExternalStore(
+    enabled ? subscribe : EMPTY_SUBSCRIBE,
+    () => (enabled ? expectedHistoryStore.krxCloseFilledAtFor(code, kstDay) : null),
+  );
+}
 
 export function clearCallAuctionCache(): void {
   expectedHistoryStore.clear();
@@ -45,11 +59,13 @@ export function useCallAuctionSession(
 ): CallAuctionViewState {
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
   const boundarySec = useMarketSessionSeconds(enabled, false);
-  const inAuction = enabled && activeCallAuction(boundarySec, venue, nxtEnabled) !== null;
+  const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(boundarySec), enabled);
+  const krxClosed = krxClosedAt !== null;
+  const inAuction = enabled && activeCallAuction(boundarySec, venue, nxtEnabled, krxClosed) !== null;
   const fastSec = useServerSeconds(inAuction);
   const nowSec = inAuction ? fastSec : boundarySec;
 
-  const auction = enabled ? activeCallAuction(nowSec, venue, nxtEnabled) : null;
+  const auction = enabled ? activeCallAuction(nowSec, venue, nxtEnabled, krxClosed) : null;
   const kstDay = kstDayOf(nowSec);
   const sessionKey = auction === null ? null : `${code}:${kstDay}:${auction.kind}`;
 
@@ -79,6 +95,7 @@ export function useCallAuctionSession(
     const second = secondOfDay(nowSec);
     const remainingSec = Math.max(0, auction.endSecond - second);
     const endAt = kstDay * DAY_SECS - KST_OFFSET_SECS + auction.endSecond;
+    const awaitingFill = auction.kind === "closing" && second >= auction.endSecond;
     return {
       kind: "active",
       sessionKey,
@@ -87,6 +104,7 @@ export function useCallAuctionSession(
       endAt,
       expectedSeries,
       coverageFrom: expectedSeries[0]?.t ?? null,
+      awaitingFill,
     };
   }, [auction, sessionKey, kstDay, nowSec, expectedSeries]);
 }

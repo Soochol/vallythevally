@@ -344,18 +344,19 @@ describe("resolveLadderMarket", () => {
     };
 
     const boundaries = [
-      { now: at("15:19:59"), frame: at("15:20:00"), trig: at("15:19:30") },
-      { now: at("15:30:00"), frame: at("15:29:59"), trig: at("15:29:30") },
-      { now: at("08:49:59"), frame: at("08:50:00"), trig: at("08:49:30") },
-      { now: at("09:00:00"), frame: at("08:59:59"), trig: at("08:59:30") },
+      { now: at("15:19:59"), frame: at("15:20:00"), trig: at("15:19:30"), krxClosedAt: null },
+      { now: at("15:30:00"), frame: at("15:29:59"), trig: at("15:29:30"), krxClosedAt: at("15:30:00") },
+      { now: at("08:49:59"), frame: at("08:50:00"), trig: at("08:49:30"), krxClosedAt: null },
+      { now: at("09:00:00"), frame: at("08:59:59"), trig: at("08:59:30"), krxClosedAt: null },
     ];
-    for (const { now, frame, trig } of boundaries) {
+    for (const { now, frame, trig, krxClosedAt } of boundaries) {
       const nxtVi = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: trig, releasedAt: null };
       const resolved = resolveLadderMarket({
         ...base,
         book: { phase: "live", view: { ...LIVE_VIEW, t: frame } },
         nxtVi,
         nowSeconds: now,
+        krxClosedAt,
       });
       expect(resolved.activeVi).toBeNull();
       expect(resolved.venueVi).toBeNull();
@@ -368,8 +369,54 @@ describe("resolveLadderMarket", () => {
       book: { phase: "live", view: { ...LIVE_VIEW, t: at("15:30:00") } },
       nxtVi: nxtViPost,
       nowSeconds: at("15:30:00"),
+      krxClosedAt: at("15:30:00"),
     });
     expect(afterClose.activeVi).toBe(nxtViPost);
     expect(afterClose.expected).toEqual(LIVE_VIEW.expected);
+  });
+
+  it("15:30:10 KRX 종가 체결 전에는 combined(nxtEnabled)가 10호가를 유지하고 체결 후 3호가로 축소하며 체결 전 예상가를 누출하지 않는다", () => {
+    const at = (clock: string) => Date.parse(`2026-11-18T${clock}+09:00`) / 1000;
+    const t153010 = at("15:30:10");
+    const t153020 = at("15:30:20");
+    const tenLevelView: BookView = {
+      asks: Array.from({ length: 10 }, (_, i) => ({ price: 70_100 + 100 * i, quantity: 100 + i, change: 0 })),
+      bids: Array.from({ length: 10 }, (_, i) => ({ price: 70_000 - 100 * i, quantity: 200 + i, change: 0 })),
+      totalAsk: 1_000,
+      totalBid: 2_000,
+      expected: { price: 71_300, qty: 300 },
+      t: t153010,
+    };
+    const base = {
+      book: { phase: "live", view: tenLevelView } as BookState,
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common" as const,
+      replay: { kind: "live" as const },
+      vi: null,
+      nxtVi: null,
+      venue: "combined" as const,
+      nxtEnabled: true,
+      skipSpreadGap: false,
+    };
+
+    const waiting = resolveLadderMarket({ ...base, nowSeconds: t153010, krxClosedAt: null });
+    expect(waiting.liveQuotes!.asks).toHaveLength(10);
+    expect(waiting.liveQuotes!.bids).toHaveLength(10);
+    expect(waiting.expected).toEqual({ price: 71_300, qty: 300 });
+
+    const filledStaleFrame = resolveLadderMarket({ ...base, nowSeconds: t153020, krxClosedAt: t153020 });
+    expect(filledStaleFrame.liveQuotes!.asks).toHaveLength(3);
+    expect(filledStaleFrame.liveQuotes!.bids).toHaveLength(3);
+    expect(filledStaleFrame.expected).toBeNull();
+
+    const filledFreshFrame = resolveLadderMarket({
+      ...base,
+      book: { phase: "live", view: { ...tenLevelView, t: t153020, expected: { price: 71_500, qty: 120 } } },
+      nowSeconds: t153020,
+      krxClosedAt: t153020,
+    });
+    expect(filledFreshFrame.expected).toEqual({ price: 71_500, qty: 120 });
   });
 });

@@ -33,9 +33,17 @@ test("종가 동시호가 15:25에는 보인다", () => {
   expect(visibleExpected(time, time, EXPECTED)).toEqual(EXPECTED);
 });
 
-test("15:30:00은 보이지 않는다", () => {
-  const time = at(WEDNESDAY, "15:30:00");
-  expect(visibleExpected(time, time, EXPECTED)).toBeNull();
+test("15:30:00은 KRX 체결 전 15:33까지 보이고 체결 후에는 보이지 않는다", () => {
+  const t1530 = at(WEDNESDAY, "15:30:00");
+  const t153010 = at(WEDNESDAY, "15:30:10");
+  const t153020 = at(WEDNESDAY, "15:30:20");
+  const t1533 = at(WEDNESDAY, "15:33:00");
+  expect(visibleExpected(t1530, t1530, EXPECTED)).toEqual(EXPECTED);
+  expect(visibleExpected(t153010, t153010, EXPECTED)).toEqual(EXPECTED);
+  expect(visibleExpected(t1530, t1530, EXPECTED, null, "combined", false, t1530)).toBeNull();
+  expect(visibleExpected(t1533, t1533, EXPECTED)).toBeNull();
+  expect(visibleExpected(t153010, t153020, EXPECTED, null, "combined", true, t153020)).toBeNull();
+  expect(visibleExpected(t153020, t153020, EXPECTED, null, "combined", true, t153020)).toEqual(EXPECTED);
 });
 
 test("시가 동시호가 프레임이 종가 동시호가의 지금에는 보이지 않는다", () => {

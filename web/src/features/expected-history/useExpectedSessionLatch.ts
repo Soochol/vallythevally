@@ -105,6 +105,7 @@ export function useExpectedSessionLatch({
       }
       if (
         activeSession.kind === "auction" &&
+        activeSession.awaitingFill !== true &&
         activeSession.endAt !== undefined &&
         lastPrice !== null &&
         lastPriceAt !== undefined &&

@@ -7,7 +7,9 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { isBeforeRegularOpen, isKrxOnly } from "../../lib/krxOpening";
 import { describeMarketDay, isSymbolRegularClosed } from "../../lib/marketSession";
+import { useKrxCloseFilledAt } from "../../stores/callAuctionSession";
 import { useDaySummary } from "../../stores/daySummary";
+import { kstDayOf } from "../../stores/expectedHistory";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
@@ -112,6 +114,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const nxtVi = useSymbolVi(code, "nxt");
   const viActive = vi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveClock, viActive);
+  const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), liveClock);
   const closedToday = useServerMarketClosed();
   const feedClosed = isSymbolRegularClosed(symbolInfo, nowSeconds, closedToday);
   const tradingNow = describeMarketDay(nowSeconds, closedToday).openNow && !feedClosed;
@@ -148,8 +151,9 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
         nowSeconds,
         skipSpreadGap,
         awaitingOpening,
+        krxClosedAt,
       }),
-    [book, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap, awaitingOpening],
+    [book, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap, awaitingOpening, krxClosedAt],
   );
 
   const calendar = useTradingCalendar();
