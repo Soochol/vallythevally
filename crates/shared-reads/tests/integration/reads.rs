@@ -223,7 +223,9 @@ async fn market_overview_cards_come_from_the_board_and_a_missing_card_is_not_pre
 async fn only_the_shared_read_routes_exist() {
     let h = Harness::start();
     for path in ["/api/market-overview/vi", "/api/market-overview/vi?scope=all", "/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
-        assert_eq!(h.get(path).await.0, 404, "{path}");
+        let answer = h.get(path).await;
+        assert_eq!(answer.0, 404, "{path}");
+        assert!(!not_prepared(&answer), "{path}: {answer:?}");
     }
 }
 
