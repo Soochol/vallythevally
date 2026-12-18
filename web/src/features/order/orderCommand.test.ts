@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
+import { UNSUPPORTED_TEXT } from "./dragView";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
 import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
@@ -185,6 +186,20 @@ describe("createOrderCommands", () => {
     expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
     commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "cancel" });
     expect(sink.cancelOne).toHaveBeenCalledWith("ORD-1");
+  });
+
+  it("정정 불가 드롭 결과(unsupported)를 받으면 주문하지 않고 상태바에 UNSUPPORTED_TEXT를 알린다", () => {
+    const ctx = makeContext({ capabilities: { ...BROKERS.kiwoom.trading, amend: "none" } });
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => ctx, sink, NEVER_LOCKED);
+    const group = { side: "buy" as const, price: 70_000, quantity: 10, orders: [SAMPLE_ORDER] };
+    commands.drop({ kind: "chip", group }, { kind: "unsupported" });
+    commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "unsupported" });
+    commands.drop({ kind: "total", side: "buy", groups: [group] }, { kind: "unsupported" });
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.amendAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledTimes(3);
+    expect(sink.say).toHaveBeenLastCalledWith({ tone: "error", text: UNSUPPORTED_TEXT });
   });
 
   it("가격만 정정하는 계좌에서는 정정 드롭이 그대로 나간다", () => {

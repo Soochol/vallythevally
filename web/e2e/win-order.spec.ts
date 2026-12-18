@@ -247,12 +247,13 @@ test("접수 주문이 없으면 두 칸이 0 (0)이고 메뉴는 안내만 보�
   await expect(menu.getByRole("menuitem")).toHaveCount(0);
 });
 
-test("칩을 같은 방향 칸으로 끌면 정정이고 고스트가 새 가격을 보인다", async ({ page, scenario }) => {
+test("칩을 같은 방향 칸으로 끌면 정정이고 놓을 칸에 표시가 보인다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5)]);
   await openOrderWindow(page, scenario);
   await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 69_800)), false);
-  await expect(page.getByTestId("order-ghost")).toContainText("정정 → 69,800");
+  await expect(cellAt(page, "buy", 69_800).getByTestId("order-drop")).toHaveText("+5");
+  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "modify")).toHaveLength(1);
   expect(writesTo(api, "modify")[0]!.body).toMatchObject({ orderNo: "0000001", price: 69_800 });
@@ -265,10 +266,11 @@ test("칩을 사다리 밖으로 끌면 그 가격 일괄 취소이고 Esc는 �
   await openOrderWindow(page, scenario);
 
   await dragChip(page, chipAt(page, "buy", 69_900), { x: 5, y: 5 }, false);
-  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 1건 취소");
+  await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
+  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
+  await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-dragging", "");
   expect(api.writes).toHaveLength(0);
 
   await dragChip(page, chipAt(page, "buy", 70_000), { x: 5, y: 5 });
@@ -629,12 +631,13 @@ test("결과 미확인 알림은 잠겨 있다가 확인이 끝나면 풀린다"
 
 const SAMPLE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 70_000, 7), openOrder("0000003", "buy", 69_900, 3), openOrder("0000004", "sell", 70_100, 4)];
 
-test("같은 가격 두 건의 칩을 사다리 밖에 놓으면 고스트가 건수를 알리고 그 가격 일괄 취소가 한 번 나간다", async ({ page, scenario }) => {
+test("같은 가격 두 건의 칩을 사다리 밖에 놓으면 취소 표시가 뜨고 그 가격 일괄 취소가 한 번 나간다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, SAMPLE());
   await openOrderWindow(page, scenario);
   await dragChip(page, chipAt(page, "buy", 70_000), { x: 5, y: 5 }, false);
-  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 2건 취소");
+  await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
+  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(2);
   expect(writesTo(api, "cancel").map((w) => w.body.orderNo).sort()).toEqual(["0000001", "0000002"]);
@@ -648,7 +651,8 @@ test("칩 우클릭 목록의 주문 항목을 사다리 밖으로 끌면 목록
   const menu = page.getByRole("menu", { name: "주문 목록" });
   await dragChip(page, menu.getByRole("menuitem", { name: "7 취소" }), { x: 5, y: 5 }, false);
   await expect(menu).toHaveCount(0);
-  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 1건 취소");
+  await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
+  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
   expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000002" });
@@ -661,7 +665,8 @@ test("칩 우클릭 목록의 주문 항목을 같은 방향 다른 가격 칸�
   await openOrderWindow(page, scenario);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   await dragChip(page, page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: "7 취소" }), await center(cellAt(page, "buy", 70_300)), false);
-  await expect(page.getByTestId("order-ghost")).toContainText("1건 정정 → 70,300");
+  await expect(cellAt(page, "buy", 70_300).getByTestId("order-drop")).toHaveText("+7");
+  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "modify")).toHaveLength(1);
   expect(writesTo(api, "modify")[0]!.body).toMatchObject({ orderNo: "0000002", price: 70_300 });
@@ -683,7 +688,8 @@ test("매수 합계 칸을 사다리 밖으로 끌면 매수 가격마다 일괄
   const api = tradingApi(scenario, SAMPLE());
   await openOrderWindow(page, scenario);
   await dragChip(page, page.getByTestId("order-total-buy"), { x: 5, y: 5 }, false);
-  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 매수 3건 모두 취소");
+  await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
+  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(3);
   expect(writesTo(api, "cancel").map((w) => w.body.orderNo).sort()).toEqual(["0000001", "0000002", "0000003"]);
@@ -714,22 +720,22 @@ test("합계 칸 목록의 주문 항목을 사다리 밖으로 끌면 그 주�
   await expect(menu).toHaveCount(0);
 });
 
-test("합계 칸이나 목록 항목을 끄는 중 Esc를 누르면 고스트가 사라지고 요청이 없다", async ({ page, scenario }) => {
+test("합계 칸이나 목록 항목을 끄는 중 Esc를 누르면 끌기가 중단되고 요청이 없다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, SAMPLE());
   await openOrderWindow(page, scenario);
   await dragChip(page, page.getByTestId("order-total-buy"), { x: 5, y: 5 }, false);
-  await expect(page.getByTestId("order-ghost")).toBeVisible();
+  await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
+  await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-dragging", "");
 
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   await dragChip(page, page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: "7 취소" }), { x: 5, y: 5 }, false);
-  await expect(page.getByTestId("order-ghost")).toBeVisible();
+  await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
+  await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-dragging", "");
   expect(api.writes).toHaveLength(0);
 });
 
@@ -765,7 +771,7 @@ test("합계 칸을 끌다가 Esc로 중단하고 그 칸 위에서 놓아도 �
   await openOrderWindow(page, scenario);
   const total = page.getByTestId("order-total-buy");
   await dragChip(page, total, { x: 5, y: 5 }, false);
-  await expect(page.getByTestId("order-ghost")).toBeVisible();
+  await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
   await page.keyboard.press("Escape");
   const at = await center(total);
   await page.mouse.move(at.x, at.y, { steps: 6 });

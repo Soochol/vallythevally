@@ -64,9 +64,8 @@ test("10호가창과 호가주문창은 끊겨도 화면을 그대로 두고 구
   expect(within(order).getByTestId("order-totals").classList.contains("mw-footer")).toBe(true);
   expect(within(book).getByTestId("book-status-slot").classList.contains("mw-status-slot")).toBe(true);
   expect(within(order).getByTestId("order-status-slot").classList.contains("mw-status-slot")).toBe(true);
-  expect(within(order).getByTestId("order-colhead").getAttribute("role")).toBe("row");
-  expect(within(order).getByTestId("order-colhead").classList.contains("ui-colhead")).toBe(true);
-  expect(within(book).getByTestId("book-column-head").classList.contains("ui-colhead")).toBe(true);
+  expect(within(order).queryByTestId("order-colhead")).toBeNull();
+  expect(within(book).queryByTestId("book-column-head")).toBeNull();
 
   await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
 

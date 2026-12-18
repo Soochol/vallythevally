@@ -130,25 +130,17 @@ async function tradeSubs(scenario: Scenario): Promise<string[]> {
   return [...new Set(subs)];
 }
 
-test.describe("장전 동시호가 전환 점프 0과 전체호가 접근", () => {
+test.describe("장전 동시호가 전환", () => {
   test.use({ clockStart: "20261118084800" });
 
-  test("동시호가 전환 전후로 호가주문창과 10호가창의 사다리 세로 위치와 슬롯 높이가 같고 전체호가 전환이 동작한다", async ({ page, scenario }) => {
+  test("평소에는 열 머리가 없고 동시호가 전환 시 두 창에 예상체결 머리가 나타난다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
     const orderWin = page.getByTestId("order-window");
     const bookWin = page.getByTestId("book-window");
-    const orderColhead = orderWin.getByTestId("order-colhead");
-    const bookColhead = bookWin.getByTestId("book-column-head");
-    await expect(orderColhead).toBeVisible();
-    await expect(bookColhead).toBeVisible();
-
-    const orderHeadBefore = (await orderColhead.boundingBox())!;
-    const bookHeadBefore = (await bookColhead.boundingBox())!;
-    const orderLadderBefore = (await orderWin.getByTestId("order-ladder").boundingBox())!;
-    const orderRowBefore = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
-    const bookRowBefore = (await bookWin.getByTestId("price-ladder").locator(".mw-lr").first().boundingBox())!;
+    await expect(orderWin.getByTestId("order-colhead")).toHaveCount(0);
+    await expect(bookWin.getByTestId("book-column-head")).toHaveCount(0);
 
     await page.clock.fastForward(155_000);
 
@@ -166,23 +158,9 @@ test.describe("장전 동시호가 전환 점프 0과 전체호가 접근", () =
     }
     await expect(orderAuction.getByTestId("order-auction-expected-latest")).toContainText("71,200");
 
-    const orderHeadAfter = (await orderAuction.boundingBox())!;
-    const bookHeadAfter = (await bookAuction.boundingBox())!;
-    const orderRowAfter = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
-    const bookRowAfter = (await bookWin.getByTestId("price-ladder").locator(".mw-lr").first().boundingBox())!;
-
-    expect(Math.abs(orderHeadAfter.y - orderHeadBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(orderHeadAfter.height - orderHeadBefore.height)).toBeLessThanOrEqual(1);
-    expect(Math.abs(orderRowAfter.y - orderRowBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(orderRowAfter.height - orderRowBefore.height)).toBeLessThanOrEqual(1);
-
-    expect(Math.abs(bookHeadAfter.y - bookHeadBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(bookHeadAfter.height - bookHeadBefore.height)).toBeLessThanOrEqual(1);
-    expect(Math.abs(bookRowAfter.y - bookRowBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(bookRowAfter.height - bookRowBefore.height)).toBeLessThanOrEqual(1);
-
     await expect(orderAuction.locator("button button")).toHaveCount(0);
     await expect(bookAuction.locator("button button")).toHaveCount(0);
+    await expect(orderAuction.getByTestId("order-explorer")).toHaveCount(0);
 
     const mainBtn = orderAuction.locator("button.od-xhead-main");
     await expect(mainBtn).toHaveAttribute("aria-haspopup", "dialog");
@@ -199,42 +177,20 @@ test.describe("장전 동시호가 전환 점프 0과 전체호가 접근", () =
     await expect(mainBtn).toHaveAttribute("aria-expanded", "true");
     await mainBtn.click();
     await expect(page.getByTestId("order-expected-popover")).toHaveCount(0);
-
-    const explorerInHead = orderAuction.getByTestId("order-explorer");
-    await expect(explorerInHead).toHaveAttribute("aria-pressed", "false");
-    await expect(explorerInHead).toHaveAttribute("data-short", "전체");
-    await explorerInHead.click();
-
-    await expect(orderWin.getByTestId("order-auction-top")).toHaveCount(0);
-    await expect(orderWin.getByTestId("order-colhead")).toBeVisible();
-    await expect(orderWin.getByTestId("order-colhead").getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "true");
-    const orderLadderExploring = (await orderWin.getByTestId("order-ladder").boundingBox())!;
-    const colheadExploring = (await orderWin.getByTestId("order-colhead").boundingBox())!;
-    expect(Math.abs(orderLadderExploring.y - orderLadderBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(colheadExploring.y - orderHeadBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(colheadExploring.height - orderHeadBefore.height)).toBeLessThanOrEqual(1);
-
-    await orderWin.getByTestId("order-colhead").getByTestId("order-explorer").click();
-    await expect(orderWin.getByTestId("order-auction-top")).toBeVisible();
-    const orderRowReturned = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
-    expect(Math.abs(orderRowReturned.y - orderRowBefore.y)).toBeLessThanOrEqual(1);
   });
 });
 
-test.describe("정규장 VI 발동 점프 0과 함정 접근성", () => {
+test.describe("정규장 VI 발동과 함정 접근성", () => {
   test.use({ clockStart: "20261118100000" });
 
-  test("VI 발동 전후로 두 창의 사다리 위치와 슬롯 높이가 같고 함정 경보와 전체호가 전환이 동작한다", async ({ page, scenario }) => {
+  test("평소에는 열 머리가 없고 VI 발동 시 두 창에 예상체결 머리와 함정 경보가 나타난다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
     const orderWin = page.getByTestId("order-window");
     const bookWin = page.getByTestId("book-window");
-    const orderHeadBefore = (await orderWin.getByTestId("order-colhead").boundingBox())!;
-    const bookHeadBefore = (await bookWin.getByTestId("book-column-head").boundingBox())!;
-    const orderLadderBefore = (await orderWin.getByTestId("order-ladder").boundingBox())!;
-    const orderRowBefore = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
-    const bookRowBefore = (await bookWin.getByTestId("price-ladder").locator(".mw-lr").first().boundingBox())!;
+    await expect(orderWin.getByTestId("order-colhead")).toHaveCount(0);
+    await expect(bookWin.getByTestId("book-column-head")).toHaveCount(0);
 
     const subs = await bookSubs(scenario);
     const nowSec = Math.floor(scenario.now / 1000);
@@ -254,26 +210,12 @@ test.describe("정규장 VI 발동 점프 0과 함정 접근성", () => {
     await expect(bookVi).toBeVisible();
     await expect(orderWin.getByTestId("order-colhead")).toHaveCount(0);
     await expect(bookWin.getByTestId("book-column-head")).toHaveCount(0);
+    await expect(orderVi.getByTestId("order-explorer")).toHaveCount(0);
 
     const trap = orderVi.getByTestId("order-vi-trap");
     await expect(trap).toBeVisible();
     await expect(trap).toHaveAttribute("role", "alert");
     await expect(trap).toHaveText("막판급락");
-
-    const orderHeadAfter = (await orderVi.boundingBox())!;
-    const bookHeadAfter = (await bookVi.boundingBox())!;
-    const orderRowAfter = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
-    const bookRowAfter = (await bookWin.getByTestId("price-ladder").locator(".mw-lr").first().boundingBox())!;
-
-    expect(Math.abs(orderHeadAfter.y - orderHeadBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(orderHeadAfter.height - orderHeadBefore.height)).toBeLessThanOrEqual(1);
-    expect(Math.abs(orderRowAfter.y - orderRowBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(orderRowAfter.height - orderRowBefore.height)).toBeLessThanOrEqual(1);
-
-    expect(Math.abs(bookHeadAfter.y - bookHeadBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(bookHeadAfter.height - bookHeadBefore.height)).toBeLessThanOrEqual(1);
-    expect(Math.abs(bookRowAfter.y - bookRowBefore.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(bookRowAfter.height - bookRowBefore.height)).toBeLessThanOrEqual(1);
 
     await expect(orderVi.locator("button button")).toHaveCount(0);
     const mainBtn = orderVi.locator("button.od-xhead-main");
@@ -284,12 +226,6 @@ test.describe("정규장 VI 발동 점프 0과 함정 접근성", () => {
     expect(label).toContain("%");
     expect(label).toContain("500주");
     expect(label).toContain("막판급락");
-
-    await orderVi.getByTestId("order-explorer").click();
-    await expect(orderWin.getByTestId("order-vi-top")).toHaveCount(0);
-    await expect(orderWin.getByTestId("order-colhead").getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "true");
-    const orderLadderExploring = (await orderWin.getByTestId("order-ladder").boundingBox())!;
-    expect(Math.abs(orderLadderExploring.y - orderLadderBefore.y)).toBeLessThanOrEqual(1);
   });
 });
 

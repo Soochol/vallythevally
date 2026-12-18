@@ -105,9 +105,10 @@ test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 수량 
   expect(await win(page).locator(".od-ladder-wrap").evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
   await expect(win(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
   await expect(lockRow(page)).toBeVisible();
+  const replayHead = (await win(page).getByTestId("order-colhead").boundingBox())!;
   const ladderDuring = (await win(page).getByTestId("order-ladder").boundingBox())!;
   expect(Math.abs(ladderDuring.y - ladderBefore.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(ladderDuring.height - ladderBefore.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(ladderDuring.height - (ladderBefore.height + replayHead.height))).toBeLessThanOrEqual(1);
   await expect(win(page).getByTestId("order-total-ask")).toHaveText("1,234");
   await expect(win(page).getByTestId("order-total-bid")).toHaveText("2,345");
   await expect(win(page).getByTestId("footer-ratio")).toHaveText("매도/매수 0.53");
@@ -244,27 +245,6 @@ test("수집 호가가 없는 봉이면 호가주문창 사다리를 비우고 �
 });
 
 test.describe("호가 복기 주문 추가", () => {
-  test("과거 호가 동안 전체호가는 꺼지고 호가 복기를 끄면 전 상태로 돌아온다", async ({ page, scenario }) => {
-    await openReady(page, scenario, { replayOn: false });
-    const explorer = win(page).getByTestId("order-explorer");
-    await explorer.click();
-    await expect(explorer).toHaveAttribute("aria-pressed", "true");
-    await expect(win(page).getByTestId("order-ladder")).toHaveAttribute("data-explorer", "");
-
-    await replayToggle(page).click();
-    await expect(lockRow(page)).toBeVisible();
-
-    await pointAt(page, at(9, 0));
-    await expect(win(page)).toHaveAttribute("data-replay", "past");
-    await expect(win(page).getByTestId("order-ladder")).not.toHaveAttribute("data-explorer");
-
-    await exploreToolbar(page).getByTestId("explore-replay-exit").click();
-    await expect(win(page)).not.toHaveAttribute("data-replay");
-    await expect(explorer).toBeEnabled();
-    await expect(explorer).toHaveAttribute("aria-pressed", "true");
-    await expect(win(page).getByTestId("order-ladder")).toHaveAttribute("data-explorer", "");
-  });
-
   test("과거 호가 동안 사다리 칩은 그려지지 않고 계좌 미체결 목록 취소가 비활성이다", async ({ page, scenario }) => {
     const api = await openReady(page, scenario);
     await pointAt(page, at(9, 0));

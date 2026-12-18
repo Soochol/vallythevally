@@ -100,60 +100,6 @@ test("보유가 없는 종목의 매입수량 칸에는 툴팁이 없다", async
 });
 
 const scrollLadder = (page: Page, top: number | "end") => page.getByTestId("order-ladder").evaluate((element, target) => { element.scrollTop = target === "end" ? element.scrollHeight : target; }, top);
-const fullTickCount = 431;
-
-test("전체 호가는 상한부터 하한까지 스크롤하고 다시 누르면 20행이다", async ({ page, scenario }) => {
-  ordersOn(scenario);
-  tradingApi(scenario);
-  await openOrderWindow(page, scenario);
-  lastTrade(scenario, BASE);
-  await page.getByTestId("order-explorer").click();
-  await expect(page.getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "true");
-  const ladder = page.getByTestId("order-ladder");
-  const current = cellAt(page, "buy", BASE);
-  await expect(current).toBeVisible();
-  const area = (await ladder.boundingBox())!;
-  const middle = (await current.boundingBox())!;
-  expect(Math.abs(middle.y + middle.height / 2 - (area.y + area.height / 2))).toBeLessThan(30);
-  const rendered = await ladderRows(page).count();
-  expect(rendered).toBeGreaterThan(20);
-  expect(rendered).toBeLessThan(fullTickCount);
-  expect(await ladder.evaluate((element) => element.scrollHeight)).toBeGreaterThanOrEqual(fullTickCount * 20);
-
-  await scrollLadder(page, "end");
-  await expect(cellAt(page, "buy", 49_000)).toBeVisible();
-  await scrollLadder(page, 0);
-  await expect(cellAt(page, "sell", 91_000)).toBeVisible();
-
-  await page.getByTestId("order-explorer").click();
-  await expect(page.getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "false");
-  await expect(ladderRows(page)).toHaveCount(20);
-  await expect(cellAt(page, "buy", BASE)).toBeVisible();
-});
-
-test("전체 호가에서 스크롤한 자리의 칸을 더블클릭하면 그 가격으로 신규가 나간다", async ({ page, scenario }) => {
-  ordersOn(scenario);
-  const api = tradingApi(scenario);
-  await openOrderWindow(page, scenario);
-  lastTrade(scenario, BASE);
-  await page.getByTestId("order-explorer").click();
-  await expect(cellAt(page, "buy", BASE)).toBeVisible();
-  const before = await page.getByTestId("order-ladder").evaluate((element) => element.scrollTop);
-  await scrollLadder(page, before + 30 * 24);
-  const target = cellAt(page, "buy", 67_000);
-  await expect(target).toBeVisible();
-  await target.dblclick();
-  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
-  expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "buy", price: 67_000, quantity: 10 });
-});
-
-test("상·하한가를 받지 못하면 전체 호가 단추가 꺼지고 이유를 툴팁으로 보인다", async ({ page, scenario }) => {
-  ordersOn(scenario);
-  tradingApi(scenario);
-  await openOrderWindow(page, scenario, false, "krx", { upper: null, lower: null });
-  await expect(page.getByTestId("order-explorer")).toBeDisabled();
-  await expect(page.getByTestId("order-explorer")).toHaveAttribute("title", "상·하한가를 아직 받지 못했습니다");
-});
 
 test("평단가 점은 평단가에 가장 가까운 가격 행의 가격 칸 안 가격 숫자 왼쪽에 하나 있고 숫자 x와 행 높이는 다른 행과 같다", async ({ page, scenario }) => {
   ordersOn(scenario);
@@ -182,7 +128,7 @@ test("칩을 끄는 동안 매도 1호가가 바뀌어도 행의 가격이 움�
   const before = await prices();
   expect(before[0]).toBe("71,000");
   await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 69_800)), false);
-  await expect(page.getByTestId("order-ghost")).toBeVisible();
+  await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-dragging", "");
   const movedAsks = Array.from({ length: 10 }, (_, i) => ({ price: 70_300 + 100 * i, qty: 10 + i }));
   const movedBids = Array.from({ length: 10 }, (_, i) => ({ price: 70_200 - 100 * i, qty: 20 + i }));
   await emitSingleBook(scenario, movedAsks, movedBids);
@@ -220,7 +166,7 @@ test("설정 ⚙의 값이 창 설정으로 저장되고 새로고침해도 유�
   expect(publicLayout(scenario).windows.some((w) => w.kind === "order")).toBe(true);
 });
 
-test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드·전체호가 높이가 바뀌고 새로고침해도 유지된다", async ({ page, scenario }) => {
+test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드가 바뀌고 새로고침해도 유지된다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
@@ -248,34 +194,12 @@ test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드·�
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ ladderDensity: "spacious" });
 
   await page.keyboard.press("Escape");
-  lastTrade(scenario, BASE);
-  const ladder = page.getByTestId("order-ladder");
-  await page.getByTestId("order-explorer").click();
-  await expect(page.getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(() => ladder.evaluate((el) => el.scrollHeight)).toBeGreaterThanOrEqual(fullTickCount * 28);
-  await page.getByTestId("order-explorer").click();
-  await expect(page.getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "false");
-
   await openSettings(page);
   await pickLadderSpacing(pop, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(rowHeight).toBe(18);
   await expect.poll(cardHeight).toBe(180);
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ ladderDensity: "ultra" });
-
-  await page.keyboard.press("Escape");
-  await page.getByTestId("order-explorer").click();
-  await expect(page.getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(() => ladder.evaluate((el) => el.scrollHeight)).toBeGreaterThanOrEqual(fullTickCount * 18);
-  await expect.poll(() => ladder.evaluate((el) => el.scrollHeight)).toBeLessThan(fullTickCount * 21);
-  const current = cellAt(page, "buy", BASE);
-  await expect(current).toBeVisible();
-  await expect.poll(async () => {
-    const area = await ladder.boundingBox();
-    const middle = await current.boundingBox();
-    if (!area || !middle) return Number.POSITIVE_INFINITY;
-    return Math.abs(middle.y + middle.height / 2 - (area.y + area.height / 2));
-  }).toBeLessThan(30);
 
   await page.reload();
   await expect(win(page)).toBeVisible();
@@ -406,10 +330,10 @@ test("등락률을 켠 280px 호가주문 창은 좁은 폭에서 등락률을 �
   }
   const band = (target: typeof sell) => target.evaluate((el) => getComputedStyle(el).backgroundImage);
   const sellBand = await band(sell);
+  const buyBand = await band(buy);
   expect(sellBand).toContain("linear-gradient");
-  expect(await band(buy)).toBe(sellBand);
-  const [red, green, blue] = sellBand.match(/[\d.]+/g)!.slice(0, 3);
-  expect([red, green]).toEqual([blue, blue]);
+  expect(buyBand).toContain("linear-gradient");
+  expect(buyBand).not.toBe(sellBand);
   await sell.dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "sell", price: 70_100 });
@@ -881,9 +805,8 @@ test("주문 입력은 한 줄로 사다리 위에, 총잔량 띠와 그 위 접
   await expect(page.getByTestId("order-status")).toHaveCount(0);
   await expect(win(page)).not.toContainText("호가 칸을 더블클릭해 주문합니다");
   const quantityBottom = await page.getByRole("textbox", { name: "수량" }).evaluate((element) => element.getBoundingClientRect().bottom);
-  const columnHead = (await page.getByTestId("order-colhead").boundingBox())!;
-  expect(columnHead.y - quantityBottom).toBeLessThan(16);
-  expect((await topOf(firstRow)) - (columnHead.y + columnHead.height)).toBeLessThan(8);
+  await expect(page.getByTestId("order-colhead")).toHaveCount(0);
+  expect((await topOf(firstRow)) - quantityBottom).toBeLessThan(16);
   expect(await topOf(page.getByTestId("order-total-ask"))).toBeGreaterThanOrEqual(ladderBottom);
   expect(await topOf(page.getByTestId("order-total-sell"))).toBeGreaterThanOrEqual(ladderBottom);
   expect(Math.abs((await topOf(page.getByTestId("order-total-sell"))) - (await topOf(page.getByTestId("order-total-ask"))))).toBeLessThanOrEqual(6);
@@ -1265,7 +1188,7 @@ test("단일가 호가에서 칩을 끄는 도중 단 가격이 바뀌어도 놓
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");
   await expect(chipAt(page, "buy", 69_500)).toBeVisible();
   await dragChip(page, chipAt(page, "buy", 69_500), await center(cellAt(page, "buy", 69_400)), false);
-  await expect(page.getByTestId("order-ghost")).toContainText("1건 정정 → 69,400");
+  await expect(cellAt(page, "buy", 69_400).getByTestId("order-drop")).toHaveText("+5");
   await emitSingleBook(scenario, SINGLE_PRICE_ASKS.map((l) => ({ ...l, price: l.price + 100 })), [{ price: 69_600, qty: 11 }, { price: 69_500, qty: 777 }, { price: 69_400, qty: 22 }]);
   await expect(ladderRows(page).nth(10).locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveText("777");
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");
@@ -1877,46 +1800,6 @@ test("보내는 중에 미체결을 다시 읽어도 같은 가격 보내는 중
   await expect(chipAt(page, "buy", 69_800)).toHaveText("7");
   await expectHeldFill(page, "40");
   held.reply({ body: commandOf("sell", { price: 70_800, quantity: 30 }) });
-});
-
-test("100만원대 고가 ETF 전체 호가는 5원 틱 전 구간을 가상화해 기준가 가운데 정렬·매수/매도 구분·상하한 도달이 된다", async ({ page, scenario }) => {
-  ordersOn(scenario);
-  tradingApi(scenario);
-  const etfPrice = 1_000_000;
-  const etfBook = {
-    symbol: CODE,
-    asks: Array.from({ length: 10 }, (_, i) => ({ price: etfPrice + 5 * (i + 1), quantity: 10 + i })),
-    bids: Array.from({ length: 10 }, (_, i) => ({ price: etfPrice - 5 * i, quantity: 20 + i })),
-    totalAskQuantity: 1000,
-    totalBidQuantity: 3000,
-    afterHoursAskQuantity: null,
-    afterHoursBidQuantity: null,
-    bookTime: null,
-    expected: null,
-  };
-  scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "금리ETF", kind: "etf", market: "kospi", nxtEnabled: false } });
-  await openOrderWindow(page, scenario, false, "krx", { upper: 1_300_000, lower: 700_000 }, false, etfBook);
-  lastTrade(scenario, etfPrice);
-  await page.getByTestId("order-explorer").click();
-  await expect(page.getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "true");
-
-  const ladder = page.getByTestId("order-ladder");
-  const current = cellAt(page, "buy", etfPrice);
-  await expect(current).toBeVisible();
-  const area = (await ladder.boundingBox())!;
-  const middle = (await current.boundingBox())!;
-  expect(Math.abs(middle.y + middle.height / 2 - (area.y + area.height / 2))).toBeLessThan(30);
-
-  await expect(page.locator('.mw-lr[data-price="1000005"]')).toHaveAttribute("data-side", "ask");
-  await expect(page.locator('.mw-lr[data-price="1000000"]')).toHaveAttribute("data-side", "bid");
-  const rendered = await ladderRows(page).count();
-  expect(rendered).toBeGreaterThan(20);
-  expect(rendered).toBeLessThan(200);
-
-  await scrollLadder(page, "end");
-  await expect(cellAt(page, "buy", 700_000)).toBeVisible();
-  await scrollLadder(page, 0);
-  await expect(cellAt(page, "sell", 1_300_000)).toBeVisible();
 });
 
 test("280px 호가주문 창 보유종목 팝오버는 40px 두 줄 행으로 삼성전자·SK하이닉스·신용 수량을 잘림과 가로 스크롤 없이 보이고 현재 종목을 면과 굵기로 구분한다", async ({ page, scenario }) => {

@@ -99,7 +99,7 @@ test.describe("정규장 마감 뒤", () => {
     await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
 
     await info(page, "KRX종가").click();
-    await expect(info(page, "종가 등락")).toBeVisible();
+    await expect(info(page, "종가")).toBeVisible();
     await expect(info(page, "시가")).toHaveAttribute("data-flipped", "");
     await info(page, "저가").click();
     await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");

@@ -147,3 +147,10 @@ test("시가·고가·저가가 맞는 가격 행 왼쪽에 시·고·저 뱃지
   expect(html).toContain('data-testid="ladder-day-tags" title="시가 · 저가"><i class="mw-px-tag" data-kind="open" data-testid="ladder-day-tag-open">시</i><i class="mw-px-tag" data-kind="low" data-testid="ladder-day-tag-low">저</i></span><span class="mw-px-num">71,500</span>');
   expect(html.match(/data-testid="ladder-day-tags"/g)).toHaveLength(2);
 });
+
+test("종가가 주어지면 해당 가격 행에 종 뱃지가 붙고 시·고·저와 같으면 나란히 보인다", () => {
+  const html = render({ dayPrices: { open: 71_500, high: 71_700, low: 71_500, close: 71_700 } });
+  expect(html).toContain('data-testid="ladder-day-tags" title="고가 · 종가"><i class="mw-px-tag" data-kind="high" data-testid="ladder-day-tag-high">고</i><i class="mw-px-tag" data-kind="close" data-testid="ladder-day-tag-close">종</i></span><span class="mw-px-num">71,700</span>');
+  const solo = render({ dayPrices: { open: null, high: null, low: null, close: 71_600 } });
+  expect(solo).toContain('data-testid="ladder-day-tags" title="종가"><i class="mw-px-tag" data-kind="close" data-testid="ladder-day-tag-close">종</i></span><span class="mw-px-num">71,600</span>');
+});
