@@ -15,7 +15,7 @@ import { formatPrice, formatVolume } from "../../lib/format";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { QuoteState, QuoteView } from "../quotes/feed";
-import { specLines } from "./kinds";
+import { INDICATOR_COLORS, specLines } from "./kinds";
 import { IndicatorLayer } from "./layer";
 import type { FromWorker, LineDraw, ToWorker } from "./protocol";
 
@@ -2145,5 +2145,29 @@ test("가격 패널 지표는 2개 이상이거나 패널 배치가 가능할 �
   expect(f.series).toHaveLength(createdBefore);
   expect(f.active).toEqual([ma5Series, ma20Series]);
   expect(ma20Series!.order).toBeLessThan(ma5Series!.order!);
+  f.layer.dispose();
+});
+
+test("17번째 지표(--ind-17)는 --ind-1과 같은 색의 점선이고 1~16번째는 실선이다", () => {
+  const ind = Object.fromEntries(
+    INDICATOR_COLORS.map((token, index) => [token, `#${String((index % 16) + 1).padStart(6, "0")}`]),
+  ) as ThemeTokens["ind"];
+  const configs: IndicatorConfig[] = INDICATOR_COLORS.slice(0, 17).map((color, index) => ({
+    id: `ma-${index + 1}`,
+    spec: { kind: "ma", method: "sma", period: index + 5 },
+    panel: "price",
+    visible: true,
+    style: { colors: [color], width: 1 },
+  }));
+  const f = fixture("1m", [], []);
+  f.theme.tokens = { ...TOKENS, ind } as ThemeTokens;
+  f.layer.setConfigs(configs, []);
+
+  for (let i = 0; i < 16; i++) {
+    expect(optionOf(f.series[i]!, "lineStyle")).toBe("solid");
+    expect(optionOf(f.series[i]!, "color")).toBe(ind[INDICATOR_COLORS[i]!]);
+  }
+  expect(optionOf(f.series[16]!, "lineStyle")).toBe("dashed");
+  expect(optionOf(f.series[16]!, "color")).toBe(ind["ind-1"]);
   f.layer.dispose();
 });

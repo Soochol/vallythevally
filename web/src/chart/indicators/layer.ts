@@ -27,7 +27,7 @@ import { copyDisplayBars, displayBarAt, displayLength, type History } from "../b
 import { TrackedValues } from "../legendShapes";
 import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
-import { resolvePartColor, type ThemeTokens } from "../theme";
+import { indicatorColorValue, resolvePartColor, type ThemeTokens } from "../theme";
 import { toChartTime } from "../../lib/time";
 import type { MagnetCandidate, MagnetSource } from "../drawings/magnet";
 import type { DrawingTarget } from "../drawings/panelTarget";
@@ -37,7 +37,7 @@ import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
-import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
+import { isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
@@ -1652,15 +1652,16 @@ export class IndicatorLayer {
     const palette = ichimokuPalette(tokens, config.style.colors);
     const opacities = ichimokuLineOpacities(tokens.chartBg);
     const baseWidth = config.style.width;
+    const lineStyle = isDashedIndicatorColor(partColor(config.spec, config.style.colors, id)) ? ("dashed" as const) : ("solid" as const);
     switch (id) {
       case "conversion":
-        return { visible: config.visible && style.showConversion, color: palette.conversion, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "solid" as const, opacity: opacities.conversion };
+        return { visible: config.visible && style.showConversion, color: palette.conversion, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle, opacity: opacities.conversion };
       case "base":
-        return { visible: config.visible && style.showBase, color: palette.base, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "solid" as const, opacity: opacities.base };
+        return { visible: config.visible && style.showBase, color: palette.base, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle, opacity: opacities.base };
       case "spanA":
-        return { visible: config.visible && style.showSpanA, color: palette.spanA, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "solid" as const, opacity: opacities.spanA };
+        return { visible: config.visible && style.showSpanA, color: palette.spanA, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle, opacity: opacities.spanA };
       case "spanB":
-        return { visible: config.visible && style.showSpanB, color: palette.spanB, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "solid" as const, opacity: opacities.spanB };
+        return { visible: config.visible && style.showSpanB, color: palette.spanB, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle, opacity: opacities.spanB };
       case "lagging":
         return { visible: config.visible && style.showLagging, color: palette.lagging, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "dashed" as const, opacity: opacities.lagging };
       default:
@@ -1714,9 +1715,10 @@ export class IndicatorLayer {
       const ichi = this.ichimokuLineStyle(config, id);
       if (ichi) return { ...common, ...ichi, halo: config.id === this.previewId, ...(isOverlay(config, id) ? { autoscaleInfoProvider } : {}) };
     }
-    const color = resolvePartColor(config, id, this.host.tokens());
+    const colorToken = partColor(config.spec, config.style.colors, id);
+    const color = indicatorColorValue(this.host.tokens(), colorToken);
     if (isBarLine(id) || (isFinancial(config.spec) && isFinancialBar(config.spec.kind))) return common;
-    const line = { ...common, color, lineWidth: config.style.width, lineStyle: "solid" as const, opacity: 1 };
+    const line = { ...common, color, lineWidth: config.style.width, lineStyle: isDashedIndicatorColor(colorToken) ? ("dashed" as const) : ("solid" as const), opacity: 1 };
     return isOverlay(config, id) ? { ...line, halo: config.id === this.previewId, autoscaleInfoProvider } : { ...line, crosshairMarkerVisible: false };
   }
 

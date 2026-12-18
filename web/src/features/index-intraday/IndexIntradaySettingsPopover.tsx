@@ -1,7 +1,7 @@
 import { type RefObject, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { IndexIntradayView } from "../../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
-import { INDICATOR_COLORS, indicatorCssColor, type IndicatorToken } from "../../chart/indicators/kinds";
+import { INDICATOR_COLORS, indicatorCssColor, isDashedIndicatorColor, type IndicatorToken } from "../../chart/indicators/kinds";
 import { readChartBackgroundHex } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
 import {
@@ -29,6 +29,7 @@ const INDEX_THEME_SWATCHES: readonly ThemeSwatch<IndicatorToken>[] = INDICATOR_C
   name: `테마 ${i + 1}`,
   value: token,
   css: indicatorCssColor(token),
+  dashed: isDashedIndicatorColor(token),
 }));
 
 const WIDTH_OPTIONS = INDEX_LINE_WIDTHS.map((width) => ({

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
-import { applyPrimaryColor, colorLine, editablePartsOf, INDICATOR_COLORS, indicatorCssColor, isFlow, KINDS, partColor, setPartColor, shownColor, type ThemeColorToken } from "../../chart/indicators/kinds";
+import { applyPrimaryColor, colorLine, editablePartsOf, INDICATOR_COLORS, indicatorCssColor, isDashedIndicatorColor, isFlow, KINDS, partColor, setPartColor, shownColor, type ThemeColorToken } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
 import { readChartBackgroundHex } from "../../chart/theme";
@@ -44,6 +44,7 @@ const PRIMARY_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = INDICATO
   name: `테마 ${i + 1}`,
   value: token,
   css: indicatorCssColor(token),
+  dashed: isDashedIndicatorColor(token),
 }));
 
 const PART_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = [
@@ -103,7 +104,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
   return <div className="@container ind-form">
     {notice && <p className="ind-form-note">{notice}</p>}
     {showLine && lineSample && <svg role="img" aria-label="선 미리보기" className="h-[60px] w-full flex-none rounded-m bg-chart-bg shadow-[inset_0_0_0_1px_var(--line)]" viewBox="0 0 636 60" preserveAspectRatio="none" fill="none">
-      <path d="M0 44 C 50 42, 80 18, 140 24 S 230 48, 290 38 S 390 8, 450 16 S 560 34, 636 12" stroke={css} strokeWidth={draft.width} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d="M0 44 C 50 42, 80 18, 140 24 S 230 48, 290 38 S 390 8, 450 16 S 560 34, 636 12" stroke={css} strokeWidth={draft.width} strokeDasharray={isDashedIndicatorColor(color) ? "4 3" : undefined} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>}
     <div className={showValues && showColors ? "ind-form-grid @min-[600px]:grid-cols-[minmax(0,1fr)_320px]" : "ind-form-cols"}>
       {showValues && <section aria-labelledby={`${ids}-values`} className="ind-form-sec">

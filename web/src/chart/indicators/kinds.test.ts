@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { applyPrimaryColor, colorsFrom, editablePartsOf, firstUnusedColor, initialColorsFor, isFinancial, isFlow, isForeignFlow, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, partsOf, placementsOf, setPartColor, shownColor, specLines, specName, nameParts, VOLUME_PROFILE_BINS_MAX, VOLUME_PROFILE_BINS_MIN, VOLUME_PROFILE_VA_MAX, VOLUME_PROFILE_VA_MIN } from "./kinds";
+import { normalizeHex } from "../../lib/colors";
+import { applyPrimaryColor, colorsFrom, editablePartsOf, firstUnusedColor, INDICATOR_COLORS, initialColorsFor, isDashedIndicatorColor, isFinancial, isFlow, isForeignFlow, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, partsOf, placementsOf, setPartColor, shownColor, specLines, specName, nameParts, VOLUME_PROFILE_BINS_MAX, VOLUME_PROFILE_BINS_MIN, VOLUME_PROFILE_VA_MAX, VOLUME_PROFILE_VA_MIN } from "./kinds";
 import { validateNonTechnicalSpec } from "./validate";
 
 test("기본값은 backend.md §9.5 표를 따른다", () => {
@@ -54,11 +55,19 @@ test("안 쓴 첫 색, 선이 늘어나면 대표 색에서 이어 칠한다", (
     ]),
   ).toBe("#FFA3AB");
   const rsi = { kind: "rsi", period: 14, signal: 9 } as const;
-  expect(lineColor(rsi, ["ind-12"], 1)).toBe("ind-1");
-  expect(colorsFrom({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-10")).toEqual(["ind-10", "ind-11", "ind-12", "ind-1", "ind-2"]);
-  expect(lineColor(rsi, ["ind-24"], 1)).toBe("ind-13");
-  expect(colorsFrom({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-22")).toEqual(["ind-22", "ind-23", "ind-24", "ind-13", "ind-14"]);
-  expect(colorsFrom({ kind: "volume", maPeriod: 20 }, "ind-13")).toEqual(["ind-24", "ind-13"]);
+  const ichimoku = { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 } as const;
+  expect(lineColor(rsi, ["ind-8"], 1)).toBe("ind-1");
+  expect(colorsFrom(ichimoku, "ind-6")).toEqual(["ind-6", "ind-7", "ind-8", "ind-1", "ind-2"]);
+  expect(lineColor(rsi, ["ind-16"], 1)).toBe("ind-9");
+  expect(colorsFrom({ kind: "volume", maPeriod: 20 }, "ind-9")).toEqual(["ind-16", "ind-9"]);
+  expect(lineColor(rsi, ["ind-24"], 1)).toBe("ind-17");
+  expect(colorsFrom(ichimoku, "ind-22")).toEqual(["ind-22", "ind-23", "ind-24", "ind-17", "ind-18"]);
+  expect(colorsFrom({ kind: "volume", maPeriod: 20 }, "ind-17")).toEqual(["ind-24", "ind-17"]);
+  for (const token of INDICATOR_COLORS.slice(0, 16)) expect(isDashedIndicatorColor(token)).toBe(false);
+  for (const token of INDICATOR_COLORS.slice(16)) expect(isDashedIndicatorColor(token)).toBe(true);
+  expect(isDashedIndicatorColor(normalizeHex("#FEC1A6")!)).toBe(false);
+  expect(isDashedIndicatorColor("up")).toBe(false);
+  expect(isDashedIndicatorColor("down")).toBe(false);
 });
 
 test("총잔량은 호가지표이고 선 둘을 아래 패널에 그린다", () => {

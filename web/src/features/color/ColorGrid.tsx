@@ -1,7 +1,7 @@
 import { COLOR_TABLE, sameColor, type HexColor } from "../../lib/colors";
 
-export function Swatch({ name, css, hex, pressed, onClick }: { name: string; css: string; hex: HexColor; pressed: boolean; onClick(): void }) {
-  return <button type="button" className="color-cell" style={{ background: css }} aria-label={`${name} ${hex}`} aria-pressed={pressed} onClick={onClick} />;
+export function Swatch({ name, css, hex, dashed, pressed, onClick }: { name: string; css: string; hex: HexColor; dashed?: boolean; pressed: boolean; onClick(): void }) {
+  return <button type="button" className="color-cell" style={{ backgroundColor: css }} data-dashed={dashed ? "" : undefined} aria-label={`${name} ${hex}`} aria-pressed={pressed} onClick={onClick} />;
 }
 
 export function ColorGrid({ label, selected, onChoose }: { label: string; selected: string; onChoose(color: HexColor): void }) {

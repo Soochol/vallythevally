@@ -9,7 +9,7 @@ import { ChevronIcon } from "../../ui/icons";
 import { type ColorMore } from "./colorMore";
 import { ColorDialog, rememberColor, resolvedColor, useRecentColors } from "./ColorPicker";
 
-export interface ThemeSwatch<T extends string> { name: string; value: T; css: string }
+export interface ThemeSwatch<T extends string> { name: string; value: T; css: string; dashed?: boolean }
 
 export function ColorTable<T extends string = never>({ label, value, theme = [], width = 1, more, adaptContrast = false, onChange }: {
   label: string;
@@ -70,7 +70,7 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
       <div role="group" aria-label="테마 색" className="color-table-row">
         <span aria-hidden="true">테마</span>
         <div className="color-table-swatches">
-          {theme.map((swatch) => <Swatch key={swatch.value} name={swatch.name} css={swatch.css} hex={resolvedColor(swatch.css)} pressed={swatch.value === value} onClick={() => onChange(swatch.value)} />)}
+          {theme.map((swatch) => <Swatch key={swatch.value} name={swatch.name} css={swatch.css} hex={resolvedColor(swatch.css)} dashed={swatch.dashed} pressed={swatch.value === value} onClick={() => onChange(swatch.value)} />)}
         </div>
       </div>
     </>}
