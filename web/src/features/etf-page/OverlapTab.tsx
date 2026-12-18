@@ -22,7 +22,7 @@ import { TableHead } from "../ui/ColHead";
 
 export type { OverlapPair } from "./etfUrlState";
 
-const MAX_HEAT_PERCENT = 38;
+const MAX_HEAT_PERCENT = 35;
 const FULL_BPS = 10_000;
 const UNIQUE_VISIBLE = 10;
 

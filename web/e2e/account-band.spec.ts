@@ -51,8 +51,8 @@ async function openBand(page: Page, scenario: Scenario, { others = false, longAl
   await expect(tab(page, "holdings")).toContainText("2");
 }
 
-const TOOLBAR_PX = 32;
-const SUMMARY_PX = 28;
+const TOOLBAR_PX = 28;
+const SUMMARY_PX = 24;
 const ROWS = [".od-account-bar", '[data-testid="order-summary"]', ".od-tabs-row"] as const;
 
 async function crowdedIn(page: Page, selector: string): Promise<string[]> {
