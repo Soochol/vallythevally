@@ -65,7 +65,7 @@ test("기간과 단위는 누적 순매수에서 바꾸고 두 시장의 누적�
   await expect(periods.getByRole("button", { name: "오늘" })).toHaveAttribute("aria-pressed", "true");
   await expect(units).toHaveCount(0);
 
-  await periods.getByRole("button", { name: "20일" }).click();
+  await periods.getByRole("button", { name: "20일", exact: true }).click();
   await expect(units.getByRole("button", { name: "주" })).toBeDisabled();
   await periods.getByRole("button", { name: "60일" }).click();
   await expect(page).toHaveURL(/period=60/);
@@ -83,6 +83,28 @@ test("기간과 단위는 누적 순매수에서 바꾸고 두 시장의 누적�
   await expect(turnover.getByRole("list", { name: "주별 하루 평균 거래대금" })).toHaveCount(2);
   await page.reload();
   await expect((await revealCard(page, "누적 순매수")).getByRole("group", { name: "단위" }).getByRole("button", { name: "주" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("5년을 고르면 주 단위로 바뀌고 일 단위는 막히며 월 단위를 고르면 거래대금도 달마다 묶는다", async ({ page, scenario }) => {
+  await page.goto("/market?view=flow&period=60&unit=day");
+  const flow = await revealCard(page, "누적 순매수");
+  const periods = flow.getByRole("group", { name: "기간" });
+  const units = flow.getByRole("group", { name: "단위" });
+  await periods.getByRole("button", { name: "5년" }).click();
+  await expect(page).toHaveURL(/period=5y/);
+  await expect(page).not.toHaveURL(/unit=/);
+  await expect(units.getByRole("button", { name: "주" })).toHaveAttribute("aria-pressed", "true");
+  await expect(units.getByRole("button", { name: "일" })).toBeDisabled();
+  for (const market of ["코스피", "코스닥"]) await expect(flow.getByRole("img", { name: `${market} 최근 5년 누적 순매수` })).toBeVisible();
+  await expect.poll(() => scenario.requests.some((r) => /\/api\/bars\?symbol=IDX%3A001&period=D&limit=1000$/.test(r.url()))).toBe(true);
+
+  await units.getByRole("button", { name: "월" }).click();
+  await expect(page).toHaveURL(/unit=month/);
+  const turnover = await revealCard(page, "거래대금 추이");
+  await expect(turnover.getByRole("list", { name: "월별 하루 평균 거래대금" })).toHaveCount(2);
+  for (const market of ["kospi", "kosdaq"]) {
+    await expect.poll(() => scenario.requests.some((r) => r.url().includes(`/turnover?market=${market}&period=5y`))).toBe(true);
+  }
 });
 
 test("누적 순매수는 시장마다 지수 선과 투자자 선을 그리고 범례로 켜고 끈 선이 두 시장에 함께 적용된다", async ({ page }) => {
@@ -463,7 +485,7 @@ test("선물 외국인 선은 코스피의 오늘에만 있고 켜면 가로축�
   await expect(topTick).toHaveText("+720억");
 
   await futuresChip.click();
-  await flow.getByRole("group", { name: "기간" }).getByRole("button", { name: "20일" }).click();
+  await flow.getByRole("group", { name: "기간" }).getByRole("button", { name: "20일", exact: true }).click();
   await expect(flow.getByRole("img", { name: "코스피 최근 20일 누적 순매수" })).toBeVisible();
   await expect(futuresLine).toHaveCount(0);
   await expect(futuresChip).toHaveCount(0);

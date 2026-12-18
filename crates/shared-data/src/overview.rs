@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -6,7 +6,8 @@ use domain::KstDate;
 use serde::{Deserialize, Serialize};
 
 use super::board::Signature;
-use super::futures_days::{FuturesDayRecord, ledger_path, parse_records};
+use super::flow_days::FlowDayRecord;
+use super::futures_days::FuturesDayRecord;
 use browser_contract::market_overview::{
     MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewPeriod, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewTurnoverCard,
 };
@@ -237,24 +238,34 @@ fn newest_samples_file(folder: &Path) -> Option<(KstDate, std::path::PathBuf)> {
         .max_by_key(|(day, _)| *day)
 }
 
-pub struct FuturesDaysBoard {
-    current: RwLock<Option<Arc<Vec<FuturesDayRecord>>>>,
+pub trait Ledger: Sized + Send + Sync + 'static {
+    const NAME: &'static str;
+
+    fn path(root: &Path) -> PathBuf;
+    fn parse(text: &str) -> (Vec<Self>, u64);
+}
+
+pub type FuturesDaysBoard = LedgerBoard<FuturesDayRecord>;
+pub type FlowDaysBoard = LedgerBoard<FlowDayRecord>;
+
+pub struct LedgerBoard<R> {
+    current: RwLock<Option<Arc<Vec<R>>>>,
     seen: Mutex<Option<Signature>>,
     errors: AtomicU64,
 }
 
-impl Default for FuturesDaysBoard {
+impl<R: Ledger> Default for LedgerBoard<R> {
     fn default() -> Self {
-        FuturesDaysBoard::new()
+        LedgerBoard::new()
     }
 }
 
-impl FuturesDaysBoard {
+impl<R: Ledger> LedgerBoard<R> {
     pub fn new() -> Self {
-        FuturesDaysBoard { current: RwLock::new(None), seen: Mutex::new(None), errors: AtomicU64::new(0) }
+        LedgerBoard { current: RwLock::new(None), seen: Mutex::new(None), errors: AtomicU64::new(0) }
     }
 
-    pub fn current(&self) -> Option<Arc<Vec<FuturesDayRecord>>> {
+    pub fn current(&self) -> Option<Arc<Vec<R>>> {
         self.current.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
@@ -263,13 +274,13 @@ impl FuturesDaysBoard {
     }
 
     pub fn poll(&self, dir: &Path) {
-        let path = ledger_path(dir);
+        let path = R::path(dir);
         let meta = match std::fs::metadata(&path) {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
             Err(e) => {
                 self.errors.fetch_add(1, Ordering::Relaxed);
-                tracing::warn!(path = %path.display(), error = %e, "지수선물 일별 원장을 확인하지 못해 이전 값을 둡니다");
+                tracing::warn!(ledger = R::NAME, path = %path.display(), error = %e, "일별 원장을 확인하지 못해 이전 값을 둡니다");
                 return;
             }
         };
@@ -282,7 +293,7 @@ impl FuturesDaysBoard {
         }
         match std::fs::read_to_string(&path) {
             Ok(text) => {
-                let (records, parse_errors) = parse_records(&text);
+                let (records, parse_errors) = R::parse(&text);
                 if parse_errors > 0 {
                     self.errors.fetch_add(parse_errors, Ordering::Relaxed);
                 }
@@ -291,7 +302,7 @@ impl FuturesDaysBoard {
             }
             Err(e) => {
                 self.errors.fetch_add(1, Ordering::Relaxed);
-                tracing::warn!(path = %path.display(), error = %e, "지수선물 일별 원장을 읽지 못해 이전 값을 둡니다");
+                tracing::warn!(ledger = R::NAME, path = %path.display(), error = %e, "일별 원장을 읽지 못해 이전 값을 둡니다");
             }
         }
     }

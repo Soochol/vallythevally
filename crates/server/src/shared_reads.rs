@@ -5,7 +5,10 @@ use domain::KstTime;
 
 use crate::http::ApiFailure;
 use crate::market_overview::derived::parse_scope;
-use crate::market_overview::{MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, apply_premarket_index, apply_premarket_nxt_turnover, phase_at, shared_card, shared_themes, shared_vi};
+use crate::market_overview::{
+    MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, apply_premarket_index,
+    apply_premarket_nxt_turnover, lengthen_flow, lengthen_turnover, live_period_of, phase_at, shared_card, shared_themes, shared_vi,
+};
 use crate::shared_data::SharedData;
 use crate::symbols::Directory;
 
@@ -27,12 +30,22 @@ pub fn overview_sectors(shared: &SharedData, query: &HashMap<String, String>, no
 
 pub fn overview_flow(shared: &SharedData, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
     let params = OverviewParams::parse(query)?;
-    shared_card(shared, params.market, "수급 칸", phase_at(now, is_trading_day), |cards| cards.flow.iter().find(|card| card.period == params.period), |card| &mut card.context)
+    let live_period = live_period_of(params.period);
+    let Json(mut card) = shared_card(shared, params.market, "수급 칸", phase_at(now, is_trading_day), |cards| cards.flow.iter().find(|card| card.period == live_period), |card| &mut card.context)?;
+    if params.period.reads_ledger() {
+        let futures_days = shared.futures_days.current();
+        lengthen_flow(&mut card, &shared.flow_days.current().unwrap_or_default(), params.period, futures_days.as_deref().map(Vec::as_slice));
+    }
+    Ok(Json(card))
 }
 
 pub fn overview_turnover(shared: &SharedData, directory: Option<&Directory>, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
     let params = OverviewParams::parse(query)?;
-    let Json(mut card) = shared_card(shared, params.market, "거래대금 칸", phase_at(now, is_trading_day), |cards| cards.turnover.iter().find(|card| card.period == params.period), |card| &mut card.context)?;
+    let live_period = live_period_of(params.period);
+    let Json(mut card) = shared_card(shared, params.market, "거래대금 칸", phase_at(now, is_trading_day), |cards| cards.turnover.iter().find(|card| card.period == live_period), |card| &mut card.context)?;
+    if params.period.reads_ledger() {
+        lengthen_turnover(&mut card, &shared.flow_days.current().unwrap_or_default(), params.period);
+    }
     apply_premarket_nxt_turnover(&mut card, shared, directory, now);
     Ok(Json(card))
 }

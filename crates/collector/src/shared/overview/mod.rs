@@ -15,9 +15,11 @@ use shared_data::{Broker, CardValue, MadeCard};
 use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob, Slice};
 use crate::universe::read_listing_upto;
 
+mod flow_days;
 mod parts;
 mod samples;
 
+pub(super) use flow_days::FlowDaysJob;
 pub(super) use samples::IntradaySamplesJob;
 
 const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {

@@ -8,6 +8,7 @@ use domain::{KstDate, KstTime, StockCode, Symbol, SymbolKind};
 
 use super::dto::*;
 use super::futures_days::FuturesDayRecord;
+use crate::shared_data::flow_days::FlowDayRecord;
 use super::samples::{Sample, SampleValue};
 use super::sector_taxonomy::filter_sectors_card;
 use super::session::{FUTURES_OPENS, FUTURES_TALLY_CLOSES, observation_day, phase_at};
@@ -54,7 +55,11 @@ impl Params {
             Some("5") => MarketOverviewPeriod::Days5,
             Some("20") => MarketOverviewPeriod::Days20,
             Some("60") => MarketOverviewPeriod::Days60,
-            Some(other) => return Err(ApiFailure::bad_request(format!("period는 5, 20, 60입니다: {other}"))),
+            Some("120") => MarketOverviewPeriod::Days120,
+            Some("1y") => MarketOverviewPeriod::Year1,
+            Some("3y") => MarketOverviewPeriod::Year3,
+            Some("5y") => MarketOverviewPeriod::Year5,
+            Some(other) => return Err(ApiFailure::bad_request(format!("period는 5, 20, 60, 120, 1y, 3y, 5y입니다: {other}"))),
         };
         Ok(Params { market, period })
     }
@@ -379,16 +384,80 @@ async fn trading_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
     Ok(days)
 }
 
+pub(crate) fn live_period_of(period: MarketOverviewPeriod) -> MarketOverviewPeriod {
+    if period.reads_ledger() { MarketOverviewPeriod::LONGEST_LIVE } else { period }
+}
+
+fn ledger_of(st: &AppState) -> Arc<Vec<FlowDayRecord>> {
+    st.shared_data.flow_days.current().unwrap_or_default()
+}
+
+fn keep_last<T>(mut rows: Vec<T>, count: usize) -> Vec<T> {
+    let cut = rows.len().saturating_sub(count);
+    rows.split_off(cut)
+}
+
+fn prepend_older<T>(rows: &mut Vec<T>, older: impl Iterator<Item = T>, period: MarketOverviewPeriod) {
+    let mut days: Vec<T> = older.collect();
+    days.append(rows);
+    *rows = keep_last(days, period.days());
+}
+
+fn ledger_before(ledger: &[FlowDayRecord], market: Market, first: Option<KstDate>) -> impl Iterator<Item = &FlowDayRecord> {
+    ledger.iter().filter(move |record| record.market == market && first.is_none_or(|first| record.day.0 < first))
+}
+
+pub(crate) fn lengthen_turnover(card: &mut MarketOverviewTurnoverCard, ledger: &[FlowDayRecord], period: MarketOverviewPeriod) {
+    if let MarketOverviewPart::Ok { value: days } = &mut card.days {
+        let first = days.first().map(|day| day.date.0);
+        let older = ledger_before(ledger, card.context.market, first).filter_map(|record| record.trade_value_eok.map(|trade_value_eok| MarketOverviewTurnoverDay { date: record.day, trade_value_eok }));
+        prepend_older(days, older, period);
+    }
+    card.period = period;
+}
+
+pub(crate) fn lengthen_flow(card: &mut MarketOverviewFlowCard, ledger: &[FlowDayRecord], period: MarketOverviewPeriod, futures_days: Option<&[FuturesDayRecord]>) {
+    let market = card.context.market;
+    if let MarketOverviewPart::Ok { value: rows } = &mut card.investors {
+        let first = rows.first().map(|row| row.date.0);
+        let older = ledger_before(ledger, market, first).filter_map(|record| {
+            record.investors.map(|net| MarketOverviewInvestorDay { date: record.day, individual_eok: net.individual_eok, foreign_eok: net.foreign_eok, institution_eok: net.institution_eok })
+        });
+        prepend_older(rows, older, period);
+    }
+    if let MarketOverviewPart::Ok { value: rows } = &mut card.program {
+        let first = rows.first().map(|row| row.date.0);
+        let older = ledger_before(ledger, market, first).filter_map(|record| {
+            record.program.map(|net| MarketOverviewProgramDay { date: record.day, arbitrage_eok: net.arbitrage_eok, non_arbitrage_eok: net.non_arbitrage_eok, total_eok: net.total_eok })
+        });
+        prepend_older(rows, older, period);
+    }
+    card.futures = Some(build_futures_flow(futures_days, trading_dates_of(&card.investors, &card.program).as_deref(), period));
+    card.period = period;
+}
+
+fn trading_dates_of(investors: &MarketOverviewPart<Vec<MarketOverviewInvestorDay>>, program: &MarketOverviewPart<Vec<MarketOverviewProgramDay>>) -> Option<Vec<KstDate>> {
+    match (investors, program) {
+        (MarketOverviewPart::Ok { value: rows }, _) => Some(rows.iter().map(|r| r.date.0).collect()),
+        (_, MarketOverviewPart::Ok { value: rows }) => Some(rows.iter().map(|r| r.date.0).collect()),
+        _ => None,
+    }
+}
+
 pub async fn turnover(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    let mut card = match shared::answer(&st, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == params.period), |card| &mut card.context).await {
+    let live_period = live_period_of(params.period);
+    let mut card = match shared::answer(&st, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == live_period), |card| &mut card.context).await {
         Some(Json(card)) => card,
         None => {
             let picked = overview_source(&st);
             let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
-            turnover_card(&env_of(&st, &picked, None, is_trading_day), params.market, params.period).await
+            turnover_card(&env_of(&st, &picked, None, is_trading_day), params.market, live_period).await
         }
     };
+    if params.period.reads_ledger() {
+        lengthen_turnover(&mut card, &ledger_of(&st), params.period);
+    }
     let directory = st.symbols.updates().borrow().clone();
     apply_premarket_nxt_turnover(&mut card, &st.shared_data, directory.as_deref(), st.clock.now());
     Ok(Json(card))
@@ -402,13 +471,26 @@ pub async fn turnover_card(env: &CardEnv<'_>, market: Market, period: MarketOver
 
 pub async fn flow(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == params.period), |card| &mut card.context).await {
+    let live_period = live_period_of(params.period);
+    let shared_card = shared::answer(&st, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == live_period), |card| &mut card.context).await;
+    if !params.period.reads_ledger()
+        && let Some(shared) = shared_card
+    {
         return Ok(shared);
     }
-    let picked = overview_source(&st);
     let loaded_futures = local_futures_days(&st).await;
-    let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
-    Ok(Json(flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice), is_trading_day), params.market, params.period).await))
+    let mut card = match shared_card {
+        Some(Json(card)) => card,
+        None => {
+            let picked = overview_source(&st);
+            let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
+            flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice), is_trading_day), params.market, live_period).await
+        }
+    };
+    if params.period.reads_ledger() {
+        lengthen_flow(&mut card, &ledger_of(&st), params.period, loaded_futures.as_deref().map(Vec::as_slice));
+    }
+    Ok(Json(card))
 }
 
 fn build_futures_flow(records: Option<&[FuturesDayRecord]>, trading_dates: Option<&[KstDate]>, period: MarketOverviewPeriod) -> MarketOverviewPart<MarketOverviewFuturesFlow> {
@@ -446,14 +528,10 @@ fn futures_day_dto(r: &FuturesDayRecord) -> MarketOverviewFuturesDay {
 pub async fn flow_card(env: &CardEnv<'_>, market: Market, period: MarketOverviewPeriod) -> MarketOverviewFlowCard {
     let (mut investor_answers, mut program_answers) = (Answers::new(env.broker), Answers::new(env.broker));
     let (investors, program) = tokio::join!(investor_days(env, market, period, &mut investor_answers), program_days(env, market, period, &mut program_answers));
-    let trading_dates: Option<Vec<KstDate>> = match (&investors, &program) {
-        (Ok(rows), _) => Some(rows.iter().map(|r| r.date.0).collect()),
-        (Err(_), Ok(rows)) => Some(rows.iter().map(|r| r.date.0).collect()),
-        (Err(_), Err(_)) => None,
-    };
-    let futures = Some(build_futures_flow(env.futures_days, trading_dates.as_deref(), period));
+    let (investors, program) = (part(investors), part(program));
+    let futures = Some(build_futures_flow(env.futures_days, trading_dates_of(&investors, &program).as_deref(), period));
     let latest = investor_answers.latest.max(program_answers.latest);
-    MarketOverviewFlowCard { context: Answers { latest, source: env.broker }.context(env, market), period, investors: part(investors), program: part(program), futures }
+    MarketOverviewFlowCard { context: Answers { latest, source: env.broker }.context(env, market), period, investors, program, futures }
 }
 
 async fn investor_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewPeriod, answers: &mut Answers) -> Result<Vec<MarketOverviewInvestorDay>, ApiErrorBody> {
@@ -637,4 +715,72 @@ fn streak_board(rows: &[StreakRow], direction: i64, shown: &(dyn Fn(&StreakRow) 
         }).collect()
     };
     MarketOverviewStreakBoard { foreign: pick(|row| row.foreign), institution: pick(|row| row.institution) }
+}
+
+#[cfg(test)]
+mod ledger_tests {
+    use super::*;
+    use crate::shared_data::flow_days::{FlowInvestors, FlowProgram};
+
+    fn day(offset: i64) -> KstDate {
+        KstDate::new(2026, 1, 1).unwrap().add_days(offset)
+    }
+
+    fn context() -> MarketOverviewContext {
+        MarketOverviewContext { market: Market::Kospi, phase: MarketOverviewPhase::Closed, received_at: None, source: Broker::Kiwoom }
+    }
+
+    fn investor_day(offset: i64, foreign_eok: i64) -> MarketOverviewInvestorDay {
+        MarketOverviewInvestorDay { date: api::KstDate(day(offset)), individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 }
+    }
+
+    fn ledger_day(market: Market, offset: i64, foreign_eok: i64) -> FlowDayRecord {
+        FlowDayRecord {
+            investors: Some(FlowInvestors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 }),
+            program: Some(FlowProgram { arbitrage_eok: 0.0, non_arbitrage_eok: 1.0, total_eok: 1.0 }),
+            trade_value_eok: Some(100.0 + offset as f64),
+            ..FlowDayRecord::blank(market, day(offset))
+        }
+    }
+
+    #[test]
+    fn long_flow_puts_older_ledger_days_before_the_live_days_and_keeps_the_period() {
+        let mut card = MarketOverviewFlowCard {
+            context: context(),
+            period: MarketOverviewPeriod::Days60,
+            investors: MarketOverviewPart::Ok { value: vec![investor_day(10, 7), investor_day(11, 8)] },
+            program: MarketOverviewPart::Failed { error: unsupported_futures_error() },
+            futures: None,
+        };
+        let mut ledger: Vec<FlowDayRecord> = (0..12).map(|offset| ledger_day(Market::Kospi, offset, 1)).collect();
+        ledger.push(ledger_day(Market::Kosdaq, 5, 99));
+        ledger[3].investors = None;
+
+        lengthen_flow(&mut card, &ledger, MarketOverviewPeriod::Days120, None);
+
+        let MarketOverviewPart::Ok { value: rows } = &card.investors else { panic!("투자자 칸이 있어야 한다") };
+        assert_eq!(rows.len(), 11);
+        assert_eq!(rows.first().unwrap().date.0, day(0));
+        assert_eq!(rows.iter().rev().take(2).map(|row| row.foreign_eok).collect::<Vec<_>>(), vec![8, 7]);
+        assert!(rows.iter().all(|row| row.foreign_eok != 99));
+        assert!(matches!(card.program, MarketOverviewPart::Failed { .. }));
+        assert_eq!(card.period, MarketOverviewPeriod::Days120);
+        assert!(matches!(card.futures, Some(MarketOverviewPart::Failed { .. })));
+    }
+
+    #[test]
+    fn long_turnover_keeps_only_the_newest_days_of_the_period() {
+        let live: Vec<MarketOverviewTurnoverDay> = (300..360).map(|offset| MarketOverviewTurnoverDay { date: api::KstDate(day(offset)), trade_value_eok: 1.0 }).collect();
+        let mut card = MarketOverviewTurnoverCard { context: context(), period: MarketOverviewPeriod::Days60, days: MarketOverviewPart::Ok { value: live }, basis: None };
+        let ledger: Vec<FlowDayRecord> = (0..330).map(|offset| ledger_day(Market::Kospi, offset, 1)).collect();
+
+        lengthen_turnover(&mut card, &ledger, MarketOverviewPeriod::Year1);
+
+        let MarketOverviewPart::Ok { value: days } = &card.days else { panic!("거래대금 칸이 있어야 한다") };
+        assert_eq!(days.len(), MarketOverviewPeriod::Year1.days());
+        assert_eq!(days.first().unwrap().date.0, day(110));
+        assert_eq!(days[189].trade_value_eok, 399.0);
+        assert_eq!(days[190].trade_value_eok, 1.0);
+        assert_eq!(card.period, MarketOverviewPeriod::Year1);
+    }
 }

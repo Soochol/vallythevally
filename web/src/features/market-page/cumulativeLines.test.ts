@@ -76,6 +76,15 @@ describe("periodChart", () => {
     expect(presentKeys(chart)).not.toContain("program");
   });
 
+  it("월 단위는 그 달 마지막 거래일만 남기고 해를 넘는 축은 연도를 붙인다", () => {
+    const dates = ["2025-12-30", "2026-01-02", "2026-01-30", "2026-02-02"];
+    const chart = periodChart(dates.map((date) => investor(date, 10)), null, [], "month")!;
+    expect(chart.stops.map((stop) => stop.label)).toEqual(["시작", "2025.12.30", "2026.01.30", "2026.02.02"]);
+    expect(chart.series.foreign.flat().map((p) => p.value)).toEqual([0, 10, 30, 40]);
+    expect(chart.markLabel(chart.to)).toBe("26.02.02");
+    expect(periodChart(INVESTORS, null, BARS, "day")!.markLabel(4)).toBe("11.10");
+  });
+
   it("지수 일봉이 없어도 누적선을 그리고 첫 점은 시작이라고 적는다", () => {
     const chart = periodChart(INVESTORS, null, [], "day")!;
     expect(chart.levels).toEqual([]);

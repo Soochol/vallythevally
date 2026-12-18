@@ -15,6 +15,7 @@ import { serverMarketClosedNow } from "../stores/marketClosed";
 import { pollIntervalMs } from "../lib/marketSession";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { fetchBarsPage } from "../api/bars";
+import type { BarsPage } from "../api/generated/BarsPage";
 import { getJson } from "../api/http";
 import { withReadableFailedParts } from "../api/readableErrorBodies";
 
@@ -40,12 +41,28 @@ const INDEX_SYMBOL: Record<Market, string> = { kospi: "IDX:001", kosdaq: "IDX:10
 
 export type IndexBarPeriod = "1m" | "D";
 
-const INDEX_BAR_LIMIT: Record<IndexBarPeriod, number> = { "1m": 500, D: 100 };
+export const INDEX_BAR_LIMIT: Record<IndexBarPeriod, number> = { "1m": 500, D: 100 };
 
-export const marketIndexBarsQuery = (market: Market, period: IndexBarPeriod) =>
+const MAX_BARS_PER_PAGE = 1000;
+
+async function fetchIndexBars(market: Market, period: IndexBarPeriod, count: number, signal: AbortSignal): Promise<BarsPage> {
+  const symbol = INDEX_SYMBOL[market];
+  const latest = await fetchBarsPage({ symbol, venue: null, period, limit: Math.min(count, MAX_BARS_PER_PAGE) }, signal);
+  let bars = latest.bars;
+  let before = latest.nextBefore;
+  for (let page = 1; page < Math.ceil(count / MAX_BARS_PER_PAGE) && before !== null; page += 1) {
+    const older = await fetchBarsPage({ symbol, venue: null, period, limit: Math.min(count - bars.length, MAX_BARS_PER_PAGE), before }, signal).catch(() => null);
+    if (older === null) break;
+    bars = [...older.bars, ...bars];
+    before = older.nextBefore;
+  }
+  return { ...latest, bars, nextBefore: before };
+}
+
+export const marketIndexBarsQuery = (market: Market, period: IndexBarPeriod, count: number = INDEX_BAR_LIMIT[period]) =>
   queryOptions({
-    queryKey: ["market-overview", "index-bars", market, period],
-    queryFn: ({ signal }) => fetchBarsPage({ symbol: INDEX_SYMBOL[market], venue: null, period, limit: INDEX_BAR_LIMIT[period] }, signal),
+    queryKey: ["market-overview", "index-bars", market, period, count],
+    queryFn: ({ signal }) => fetchIndexBars(market, period, count, signal),
     ...refreshing,
   });
 
@@ -86,7 +103,7 @@ export const marketProQuery = (scope: MarketOverviewScope) =>
 type Gate = { enabled: boolean };
 
 export const useMarketIndex = (market: Market, { enabled }: Gate) => useQuery({ ...marketIndexQuery(market), enabled });
-export const useMarketIndexBars = (market: Market, period: IndexBarPeriod, { enabled }: Gate) => useQuery({ ...marketIndexBarsQuery(market, period), enabled });
+export const useMarketIndexBars = (market: Market, period: IndexBarPeriod, { enabled }: Gate, count?: number) => useQuery({ ...marketIndexBarsQuery(market, period, count), enabled });
 export const useMarketSectors = (market: Market, { enabled }: Gate) => useQuery({ ...marketSectorsQuery(market), enabled });
 export const useMarketFlow = (market: Market, period: MarketOverviewPeriod, { enabled }: Gate) => useQuery({ ...marketFlowQuery(market, period), enabled });
 export const useMarketIntraday = (market: Market, { enabled }: Gate) => useQuery({ ...marketIntradayQuery(market), enabled });

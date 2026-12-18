@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use browser_contract::{self as api, IndexFutures};
 use domain::KstDate;
@@ -12,8 +10,6 @@ use super::overview::{Sample, SampleValue};
 pub const FUTURES_DAYS_FOLDER: &str = "market-futures-days";
 pub const FUTURES_DAYS_FILE: &str = "days.jsonl";
 pub const MAX_RETAINED_DAYS: usize = 120;
-
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn default_index() -> IndexFutures {
     IndexFutures::Kospi200
@@ -64,20 +60,26 @@ impl FuturesDayRecord {
     }
 }
 
+impl super::overview::Ledger for FuturesDayRecord {
+    const NAME: &'static str = "지수선물";
+
+    fn path(root: &Path) -> PathBuf {
+        ledger_path(root)
+    }
+
+    fn parse(text: &str) -> (Vec<Self>, u64) {
+        parse_records(text)
+    }
+}
+
 pub fn ledger_path(root: &Path) -> PathBuf {
     root.join(FUTURES_DAYS_FOLDER).join(FUTURES_DAYS_FILE)
 }
 
 pub fn parse_records(text: &str) -> (Vec<FuturesDayRecord>, u64) {
-    let mut errors = 0_u64;
-    let finished = if text.is_empty() || text.ends_with('\n') {
-        text.len()
-    } else {
-        errors += 1;
-        text.rfind('\n').map_or(0, |end| end + 1)
-    };
+    let (finished, mut errors) = super::jsonl::finished_lines(text);
     let mut by_key: BTreeMap<(api::KstDate, u8), FuturesDayRecord> = BTreeMap::new();
-    for line in text[..finished].lines().filter(|line| !line.trim().is_empty()) {
+    for line in finished.lines().filter(|line| !line.trim().is_empty()) {
         match serde_json::from_str::<FuturesDayRecord>(line) {
             Ok(record) => {
                 by_key.entry((record.day, index_order(record.index))).or_insert(record);
@@ -111,7 +113,7 @@ pub fn record_day(path: &Path, record: FuturesDayRecord) -> std::io::Result<bool
     }
     records.push(record);
     let kept = retain_latest_per_index(records, MAX_RETAINED_DAYS);
-    write_atomic(path, &kept)?;
+    super::jsonl::write_atomic(path, &kept)?;
     Ok(true)
 }
 
@@ -138,20 +140,6 @@ fn retain_latest_per_index(records: Vec<FuturesDayRecord>, max_days: usize) -> V
     }
     out.sort_by_key(|r| (r.day, index_order(r.index)));
     out
-}
-
-fn write_atomic(path: &Path, records: &[FuturesDayRecord]) -> std::io::Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = parent.join(format!("{FUTURES_DAYS_FILE}.tmp.{}.{seq}", std::process::id()));
-    let mut file = std::fs::File::create(&tmp)?;
-    for record in records {
-        let line = serde_json::to_string(record).map_err(std::io::Error::other)?;
-        file.write_all(line.as_bytes())?;
-        file.write_all(b"\n")?;
-    }
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]

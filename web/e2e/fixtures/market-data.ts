@@ -420,7 +420,9 @@ const parseScope = (raw: string | null): MarketOverviewScope | null => {
   return null;
 };
 
-const parsePeriod = (raw: string | null): MarketOverviewPeriod => (raw === "5" || raw === "60" ? raw : "20");
+const PERIODS: readonly MarketOverviewPeriod[] = ["5", "20", "60", "120", "1y", "3y", "5y"];
+
+const parsePeriod = (raw: string | null): MarketOverviewPeriod => PERIODS.find((period) => period === raw) ?? "20";
 
 export function marketOverviewBaseline(url: URL, method: string): FixtureReply | null {
   const route = /^\/api\/market-overview\/(.+)$/.exec(url.pathname)?.[1];

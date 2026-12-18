@@ -1,6 +1,6 @@
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { canUseUnit, FLOW_PERIODS, type FlowPeriod, type FlowUnit } from "./flowPeriod";
+import { canUseUnit, defaultUnitOf, FLOW_PERIODS, FLOW_UNITS, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { DEFAULT_SECTION, sectionOf, type MarketSectionId } from "./marketSections";
 
 export const SCOPES = [
@@ -14,7 +14,6 @@ export type RrgMode = (typeof RRG_MODE_IDS)[number];
 
 const DEFAULT_SCOPE: MarketOverviewScope = "all";
 const DEFAULT_PERIOD: FlowPeriod = "today";
-const DEFAULT_UNIT: FlowUnit = "day";
 const DEFAULT_RRG: RrgMode = "themes";
 
 export function scopeOf(scopeParam: string | null, legacyMarketParam: string | null): MarketOverviewScope {
@@ -25,7 +24,7 @@ export function scopeOf(scopeParam: string | null, legacyMarketParam: string | n
 
 export const periodOf = (value: string | null): FlowPeriod => FLOW_PERIODS.find((period) => period === value) ?? DEFAULT_PERIOD;
 
-export const unitOf = (value: string | null, period: FlowPeriod): FlowUnit => (value === "week" && canUseUnit(period, "week") ? "week" : DEFAULT_UNIT);
+export const unitOf = (value: string | null, period: FlowPeriod): FlowUnit => FLOW_UNITS.find((unit) => unit === value && canUseUnit(period, unit)) ?? defaultUnitOf(period);
 
 const MARKETS_OF_SCOPE: Record<MarketOverviewScope, readonly [Market, ...Market[]]> = { all: ["kospi", "kosdaq"], kospi: ["kospi"], kosdaq: ["kosdaq"] };
 
@@ -99,7 +98,7 @@ export function applyMarketUrlPatch(currentParams: URLSearchParams, patch: Marke
   if (nextPeriod === DEFAULT_PERIOD) query.delete("period");
   else query.set("period", nextPeriod);
 
-  if (nextUnit === DEFAULT_UNIT) query.delete("unit");
+  if (nextUnit === defaultUnitOf(nextPeriod)) query.delete("unit");
   else query.set("unit", nextUnit);
 
   if (nextSector === null) query.delete("sector");

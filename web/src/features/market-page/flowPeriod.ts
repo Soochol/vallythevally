@@ -2,28 +2,57 @@ import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPer
 import type { MarketOverviewTurnoverDay } from "../../api/generated/MarketOverviewTurnoverDay";
 import { DAY_SECONDS } from "../../lib/kst";
 
-export const FLOW_PERIODS = ["today", "20", "60"] as const satisfies readonly ("today" | MarketOverviewPeriod)[];
+export const FLOW_PERIODS = ["today", "20", "60", "120", "1y", "3y", "5y"] as const satisfies readonly ("today" | MarketOverviewPeriod)[];
 export type FlowPeriod = (typeof FLOW_PERIODS)[number];
 
-export const FLOW_UNITS = ["day", "week"] as const;
+export const FLOW_UNITS = ["day", "week", "month"] as const;
 export type FlowUnit = (typeof FLOW_UNITS)[number];
 
-export const FLOW_PERIOD_LABEL: Record<FlowPeriod, string> = { today: "오늘", "20": "20일", "60": "60일" };
-export const FLOW_UNIT_LABEL: Record<FlowUnit, string> = { day: "일", week: "주" };
+export const PERIOD_LABEL: Record<"today" | MarketOverviewPeriod, string> = {
+  today: "오늘",
+  "5": "5일",
+  "20": "20일",
+  "60": "60일",
+  "120": "120일",
+  "1y": "1년",
+  "3y": "3년",
+  "5y": "5년",
+};
+export const FLOW_UNIT_LABEL: Record<FlowUnit, string> = { day: "일", week: "주", month: "월" };
 
-const UNITS_OF_PERIOD: Record<FlowPeriod, readonly FlowUnit[]> = { today: ["day"], "20": ["day"], "60": ["day", "week"] };
+export const PERIOD_DAYS: Record<MarketOverviewPeriod, number> = { "5": 5, "20": 20, "60": 60, "120": 120, "1y": 250, "3y": 750, "5y": 1250 };
+
+const INDEX_DAYS_MARGIN = 10;
+
+export const indexDaysOf = (period: MarketOverviewPeriod, atLeast: number): number => Math.max(atLeast, PERIOD_DAYS[period] + INDEX_DAYS_MARGIN);
+
+const UNITS_OF_PERIOD: Record<FlowPeriod, readonly [FlowUnit, ...FlowUnit[]]> = {
+  today: ["day"],
+  "20": ["day"],
+  "60": ["day", "week"],
+  "120": ["day", "week"],
+  "1y": ["day", "week", "month"],
+  "3y": ["week", "month"],
+  "5y": ["week", "month"],
+};
 
 export const canUseUnit = (period: FlowPeriod, unit: FlowUnit): boolean => UNITS_OF_PERIOD[period].includes(unit);
 
+export const defaultUnitOf = (period: FlowPeriod): FlowUnit => UNITS_OF_PERIOD[period][0];
+
 export const turnoverPeriodOf = (period: FlowPeriod): MarketOverviewPeriod => (period === "today" ? "20" : period);
+
+export const crossesYear = (first: string, last: string): boolean => first.slice(0, 4) !== last.slice(0, 4);
 
 const MONDAY_OFFSET_DAYS = 3;
 
 const weekOf = (date: string): number => Math.floor((Date.parse(date) / 1000 / DAY_SECONDS + MONDAY_OFFSET_DAYS) / 7);
 
+const BUCKET_OF: Record<FlowUnit, (date: string) => string | number> = { day: (date) => date, week: weekOf, month: (date) => date.slice(0, 7) };
+
 export function isLastOfUnit(dates: readonly string[], index: number, unit: FlowUnit): boolean {
   const next = dates[index + 1];
-  return unit === "day" || next === undefined || weekOf(dates[index]!) !== weekOf(next);
+  return next === undefined || BUCKET_OF[unit](dates[index]!) !== BUCKET_OF[unit](next);
 }
 
 export interface TurnoverBar {

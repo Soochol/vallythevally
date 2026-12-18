@@ -5,7 +5,7 @@ import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOvervi
 import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
 import { kstIsoDate } from "../../lib/kst";
 import { formatKstClock } from "../../lib/time";
-import { isLastOfUnit, type FlowUnit } from "./flowPeriod";
+import { crossesYear, isLastOfUnit, type FlowUnit } from "./flowPeriod";
 
 export const SUBJECTS = ["individual", "foreign", "institution", "program"] as const;
 export type Subject = (typeof SUBJECTS)[number];
@@ -127,6 +127,7 @@ export function periodChart(
   const lineOf = (netByDate: ReadonlyMap<string, number>) => segmentsOf(runningTotals(dates, netByDate).filter(({ at }) => kept.has(at)));
   const investorLine = (netOf: (day: MarketOverviewInvestorDay) => bigint) => lineOf(new Map(investors.map((day) => [day.date, Number(netOf(day))])));
   const labelAt = (at: number): string => axis[at] ?? dates[0]!;
+  const dayStart = crossesYear(labelAt(0), dates.at(-1)!) ? 2 : 5;
   return {
     from: 0,
     to: dates.length,
@@ -142,7 +143,7 @@ export function periodChart(
       const close = date === null ? undefined : closeByDate.get(date);
       return close === undefined || !kept.has(at) ? [] : [{ at, value: close }];
     }),
-    markLabel: (at) => dotted(labelAt(at).slice(5)),
+    markLabel: (at) => dotted(labelAt(at).slice(dayStart)),
   };
 }
 

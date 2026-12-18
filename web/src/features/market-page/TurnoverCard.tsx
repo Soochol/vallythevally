@@ -6,13 +6,15 @@ import { useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
 import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MarketColumns, MarketHead } from "./MarketColumns";
-import { averageEok, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit, type TurnoverBar } from "./flowPeriod";
+import { averageEok, crossesYear, PERIOD_LABEL, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit, type TurnoverBar } from "./flowPeriod";
 import { formatEok } from "./marketFormat";
 import { marketsOf } from "./marketUrlState";
 
 const TURNOVER_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-turnover)" } as const;
 
-const shortDate = (date: string): string => date.slice(5).replace("-", ".");
+const TURNOVER_LIST_LABEL: Record<FlowUnit, string> = { day: "일별 거래대금", week: "주별 하루 평균 거래대금", month: "월별 하루 평균 거래대금" };
+
+const shortDate = (date: string, withYear: boolean): string => (withYear ? date.slice(2) : date.slice(5)).replaceAll("-", ".");
 
 const barLabel = (bar: TurnoverBar): string => {
   const value = formatEok(Math.round(bar.averageEok));
@@ -32,11 +34,12 @@ function MarketTurnover({ market, period, unit, enabled }: { market: Market; per
               const largest = Math.max(1, ...bars.map((bar) => bar.averageEok));
               const average = averageEok(days);
               const middle = days[Math.floor((days.length - 1) / 2)];
+              const withYear = days.length > 0 && crossesYear(days[0]!.date, days.at(-1)!.date);
               return (
                 <div className="mk-turnover-chart">
                   <span className="mk-turnover-max">최대 {formatEok(Math.round(largest))}</span>
                   <div className="mk-turnover-plot">
-                    <ol className="mk-turnover" aria-label={unit === "day" ? "일별 거래대금" : "주별 하루 평균 거래대금"}>
+                    <ol className="mk-turnover" aria-label={TURNOVER_LIST_LABEL[unit]}>
                       {bars.map((bar, index) => {
                         const latest = index === bars.length - 1;
                         const label = `${barLabel(bar)}${bar.to === days.at(-1)?.date && card.basis === "nxtPreMarket" ? " (NXT 장전)" : ""}`;
@@ -49,14 +52,14 @@ function MarketTurnover({ market, period, unit, enabled }: { market: Market; per
                       })}
                     </ol>
                     <span className="mk-turnover-average" style={{ bottom: `${(average / largest) * 100}%` }}>
-                      <span>{card.period}일 평균 {formatEok(Math.round(average))}</span>
+                      <span>{PERIOD_LABEL[card.period]} 평균 {formatEok(Math.round(average))}</span>
                     </span>
                   </div>
                   {days.length > 0 && (
                     <div className="mk-turnover-dates" aria-hidden="true">
-                      <span>{shortDate(days[0]!.date)}</span>
-                      <span>{middle === undefined ? "" : shortDate(middle.date)}</span>
-                      <span>{shortDate(days.at(-1)!.date)}</span>
+                      <span>{shortDate(days[0]!.date, withYear)}</span>
+                      <span>{middle === undefined ? "" : shortDate(middle.date, withYear)}</span>
+                      <span>{shortDate(days.at(-1)!.date, withYear)}</span>
                     </div>
                   )}
                 </div>

@@ -396,6 +396,37 @@ fn script_market_index(fake: &ScriptedTransport) {
 }
 
 #[tokio::test]
+async fn long_periods_put_the_older_ledger_days_in_front_of_the_shared_sixty_day_card() {
+    let h = Harness::start(true).await;
+    write_overview(&h.shared, json!({"kospi": market_cards("kospi", 2500.0), "kosdaq": market_cards("kosdaq", 800.0)}));
+    let ledger = [
+        json!({"day": "2026-11-04", "market": "kospi", "investors": {"individual_eok": 4, "foreign_eok": 0, "institution_eok": 0}, "trade_value_eok": 4.0}),
+        json!({"day": "2026-11-05", "market": "kospi", "investors": {"individual_eok": 5, "foreign_eok": 0, "institution_eok": 0}, "trade_value_eok": 5.0}),
+        json!({"day": "2026-11-06", "market": "kospi", "investors": {"individual_eok": 999, "foreign_eok": 0, "institution_eok": 0}, "trade_value_eok": 999.0}),
+        json!({"day": "2026-11-05", "market": "kosdaq", "trade_value_eok": 7.0}),
+    ];
+    let folder = h.shared.join("market-flow-days");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("days.jsonl"), ledger.iter().map(|line| format!("{line}\n")).collect::<String>()).unwrap();
+    h.poll().await;
+
+    for app in [&h.operator, &h.public] {
+        let (status, turnover) = h.get(app, "/api/market-overview/turnover?market=kospi&period=1y").await;
+        assert_eq!(status, 200, "{turnover}");
+        assert_eq!(turnover["period"], "1y");
+        assert_eq!(turnover["days"]["value"], json!([{"date": "2026-11-04", "tradeValueEok": 4.0}, {"date": "2026-11-05", "tradeValueEok": 5.0}, {"date": "2026-11-06", "tradeValueEok": 60.0}]));
+        let (status, flow) = h.get(app, "/api/market-overview/flow?market=kospi&period=3y").await;
+        assert_eq!(status, 200, "{flow}");
+        assert_eq!(flow["period"], "3y");
+        let investors: Vec<(&str, i64)> = flow["investors"]["value"].as_array().unwrap().iter().map(|row| (row["date"].as_str().unwrap(), row["individualEok"].as_i64().unwrap())).collect();
+        assert_eq!(investors, vec![("2026-11-04", 4), ("2026-11-05", 5), ("2026-11-06", 60)]);
+        let (_, kosdaq) = h.get(app, "/api/market-overview/turnover?market=kosdaq&period=120").await;
+        assert_eq!(kosdaq["days"]["value"], json!([{"date": "2026-11-05", "tradeValueEok": 7.0}, {"date": "2026-11-06", "tradeValueEok": 60.0}]));
+    }
+    assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn before_the_daemon_wrote_the_overview_public_is_not_prepared_and_operator_falls_back_to_kiwoom() {
     let h = Harness::start(true).await;
     h.poll().await;

@@ -313,6 +313,18 @@ async fn the_turnover_card_lists_the_last_days_in_eok() {
 }
 
 #[tokio::test]
+async fn long_periods_start_from_the_live_sixty_days_and_name_the_asked_period() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "30000000"), ("20261106", "20000000")]));
+    for period in ["120", "1y", "3y", "5y"] {
+        let body = h.ok(&format!("/api/market-overview/turnover?market=kospi&period={period}")).await;
+        assert_eq!(body["period"], period);
+        assert_eq!(body["days"]["value"].as_array().unwrap().len(), 2);
+    }
+    assert_eq!(h.calls("ka20006").iter().filter(|call| call.body["base_dt"] == "20261109").count(), h.calls("ka20006").len());
+}
+
+#[tokio::test]
 async fn the_streaks_card_splits_by_direction_actor_and_hides_etfs() {
     let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
     h.fake.respond_with("ka10131", 200, streaks());
