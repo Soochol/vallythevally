@@ -113,6 +113,13 @@ impl Harness {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (status, serde_json::from_slice(&bytes).unwrap())
     }
+
+    async fn get_raw(&self, app: &Router, path: &str) -> (u16, String) {
+        let response = app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
 }
 
 fn write_themes_board(shared: &std::path::Path) {
@@ -193,7 +200,7 @@ fn write_vi_board(shared: &std::path::Path) {
 }
 
 #[tokio::test]
-async fn shared_mode_serves_themes_and_vi_from_boards_with_zero_broker_calls() {
+async fn shared_mode_serves_themes_from_board_with_zero_broker_calls_and_vi_route_is_404() {
     let h = Harness::start(true, true).await;
     write_themes_board(&h.shared);
     write_vi_board(&h.shared);
@@ -209,32 +216,17 @@ async fn shared_mode_serves_themes_and_vi_from_boards_with_zero_broker_calls() {
         assert_eq!(themes["themes"]["value"].as_array().unwrap().len(), 2);
         assert_eq!(themes["themes"]["value"][0]["code"], "319");
 
-        let (status, all_vi) = h.get(app, "/api/market-overview/vi").await;
-        assert_eq!(status, 200, "{all_vi}");
-        assert_eq!(all_vi["scope"], "all");
-        assert_eq!(all_vi["receivedAt"], RECEIVED_AT);
-        assert_eq!(all_vi["events"]["status"], "ok");
-        assert_eq!(all_vi["events"]["value"].as_array().unwrap().len(), 2);
-
-        let (status, kospi_vi) = h.get(app, "/api/market-overview/vi?scope=kospi").await;
-        assert_eq!(status, 200, "{kospi_vi}");
-        assert_eq!(kospi_vi["scope"], "kospi");
-        assert_eq!(kospi_vi["events"]["value"].as_array().unwrap().len(), 1);
-        assert_eq!(kospi_vi["events"]["value"][0]["code"], "005930");
-        assert_eq!(kospi_vi["events"]["value"][0]["direction"], "up");
-
-        let (status, kosdaq_vi) = h.get(app, "/api/market-overview/vi?scope=kosdaq").await;
-        assert_eq!(status, 200, "{kosdaq_vi}");
-        assert_eq!(kosdaq_vi["scope"], "kosdaq");
-        assert_eq!(kosdaq_vi["events"]["value"].as_array().unwrap().len(), 1);
-        assert_eq!(kosdaq_vi["events"]["value"][0]["code"], "247540");
-        assert_eq!(kosdaq_vi["events"]["value"][0]["direction"], "down");
+        for path in ["/api/market-overview/vi", "/api/market-overview/vi?scope=all"] {
+            let (status, body) = h.get_raw(app, path).await;
+            assert_eq!(status, 404, "{path}: {body}");
+            assert!(!body.contains("not_prepared"), "{path}: {body}");
+        }
     }
 
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
 }
 
-fn script_live_events(fake: &ScriptedTransport) {
+fn script_live_themes(fake: &ScriptedTransport) {
     fake.respond_with(
         "ka90001",
         200,
@@ -242,16 +234,6 @@ fn script_live_events(fake: &ScriptedTransport) {
             "return_code": 0,
             "thema_grp": [
                 {"thema_grp_cd": "501", "thema_nm": "방산", "stk_num": "5", "flu_sig": "2", "flu_rt": "+4.20", "rising_stk_num": "5", "fall_stk_num": "0", "dt_prft_rt": "+4.20", "main_stk": "한화에어로스페이스"}
-            ]
-        }),
-    );
-    fake.respond_with(
-        "ka10054",
-        200,
-        json!({
-            "return_code": 0,
-            "motn_stk": [
-                {"stk_cd": "005930", "motn_pric": "75000", "trde_cntr_proc_time": "101000", "virelis_time": "000000", "static_stdpc": "68000", "static_dispty_rt": "+10.29", "dynm_dispty_rt": "0.00"}
             ]
         }),
     );
@@ -265,228 +247,52 @@ async fn shared_mode_returns_not_prepared_on_public_and_falls_back_on_operator_w
     let (status, themes) = h.get(&h.public, "/api/market-overview/themes").await;
     assert_eq!(status, 404, "{themes}");
     assert_eq!(themes["error"]["code"], "not_prepared");
-
-    let (status, vi) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
-    assert_eq!(status, 404, "{vi}");
-    assert_eq!(vi["error"]["code"], "not_prepared");
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
 
-    script_live_events(&h.fake);
+    script_live_themes(&h.fake);
     let (status, themes) = h.get(&h.operator, "/api/market-overview/themes").await;
     assert_eq!(status, 200, "{themes}");
     assert_eq!(themes["themes"]["status"], "ok");
     assert_eq!(themes["themes"]["value"][0]["name"], "방산");
-
-    let (status, vi) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
-    assert_eq!(status, 200, "{vi}");
-    assert_eq!(vi["events"]["status"], "ok");
-    assert_eq!(vi["events"]["value"][0]["code"], "005930");
-    assert_eq!(h.kiwoom_calls(), vec!["ka90001", "ka10054"]);
+    assert_eq!(h.kiwoom_calls(), vec!["ka90001"]);
 }
 
 #[tokio::test]
-async fn invalid_vi_scope_returns_bad_request() {
-    let h = Harness::start(true, true).await;
-    let (status, body) = h.get(&h.operator, "/api/market-overview/vi?scope=konex").await;
-    assert_eq!(status, 400, "{body}");
-    assert_eq!(body["error"]["code"], "bad_request");
-    assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
-}
-
-#[tokio::test]
-async fn direct_mode_fetches_live_kiwoom_themes_and_vi_and_handles_disconnect() {
+async fn direct_mode_fetches_live_kiwoom_themes_and_handles_disconnect() {
     let h = Harness::start(false, true).await;
-    h.fake.respond_with(
-        "ka90001",
-        200,
-        json!({
-            "return_code": 0,
-            "thema_grp": [
-                {"thema_grp_cd": "501", "thema_nm": "방산", "stk_num": "5", "flu_sig": "2", "flu_rt": "+4.20", "rising_stk_num": "5", "fall_stk_num": "0", "dt_prft_rt": "+4.20", "main_stk": "한화에어로스페이스"}
-            ]
-        }),
-    );
-    h.fake.respond_with(
-        "ka10054",
-        200,
-        json!({
-            "return_code": 0,
-            "motn_stk": [
-                {"stk_cd": "005930", "motn_pric": "75000", "trde_cntr_proc_time": "101000", "virelis_time": "000000", "static_stdpc": "68000", "static_dispty_rt": "+10.29", "dynm_dispty_rt": "0.00"},
-                {"stk_cd": "247540", "motn_pric": "182000", "trde_cntr_proc_time": "093000", "virelis_time": "093200", "static_stdpc": "0", "static_dispty_rt": "0.00", "dynm_dispty_rt": "-6.00"}
-            ]
-        }),
-    );
+    script_live_themes(&h.fake);
 
     let (status, themes) = h.get(&h.operator, "/api/market-overview/themes").await;
     assert_eq!(status, 200, "{themes}");
     assert_eq!(themes["themes"]["status"], "ok");
     assert_eq!(themes["themes"]["value"][0]["name"], "방산");
-
-    let (status, vi_kosdaq) = h.get(&h.operator, "/api/market-overview/vi?scope=kosdaq").await;
-    assert_eq!(status, 200, "{vi_kosdaq}");
-    assert_eq!(vi_kosdaq["events"]["status"], "ok");
-    assert_eq!(vi_kosdaq["events"]["value"].as_array().unwrap().len(), 1);
-    assert_eq!(vi_kosdaq["events"]["value"][0]["code"], "247540");
-    assert_eq!(vi_kosdaq["events"]["value"][0]["name"], "에코프로비엠");
-    assert_eq!(vi_kosdaq["events"]["value"][0]["market"], "kosdaq");
-    assert_eq!(h.kiwoom_calls(), vec!["ka90001", "ka10054"]);
+    assert_eq!(h.kiwoom_calls(), vec!["ka90001"]);
 
     h.rest.set_access(Access::Closed);
     let (status, failed_themes) = h.get(&h.operator, "/api/market-overview/themes").await;
     assert_eq!(status, 200, "{failed_themes}");
     assert_eq!(failed_themes["themes"]["status"], "failed");
     assert_eq!(failed_themes["receivedAt"], Value::Null);
-
-    let (status, failed_vi) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
-    assert_eq!(status, 200, "{failed_vi}");
-    assert_eq!(failed_vi["events"]["status"], "failed");
-    assert_eq!(failed_vi["receivedAt"], Value::Null);
 }
 
 #[tokio::test]
-async fn shared_mode_rejects_stale_previous_day_themes_and_vi_boards_on_public_and_falls_back_on_operator() {
+async fn shared_mode_rejects_stale_previous_day_themes_board_on_public_and_falls_back_on_operator() {
     let next_day = KstDate::new(2026, 11, 24).unwrap();
     let now = KstTime::from_kst_civil(next_day, TimeOfDay::hms(10, 30, 0).unwrap());
     let h = Harness::start_at(now, true, true).await;
     write_themes_board(&h.shared);
-    write_vi_board(&h.shared);
     h.poll().await;
 
     let (themes_status, themes_body) = h.get(&h.public, "/api/market-overview/themes").await;
-    let (vi_status, vi_body) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
     assert_eq!(themes_status, 404);
     assert_eq!(themes_body["error"]["code"], "not_prepared");
-    assert_eq!(vi_status, 404);
-    assert_eq!(vi_body["error"]["code"], "not_prepared");
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
 
-    script_live_events(&h.fake);
+    script_live_themes(&h.fake);
     let (themes_status, themes_body) = h.get(&h.operator, "/api/market-overview/themes").await;
-    let (vi_status, vi_body) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
     assert_eq!(themes_status, 200, "{themes_body}");
     assert_eq!(themes_body["themes"]["value"][0]["name"], "방산");
-    assert_eq!(vi_status, 200, "{vi_body}");
-    assert_eq!(vi_body["events"]["value"][0]["code"], "005930");
-    assert_eq!(h.kiwoom_calls(), vec!["ka90001", "ka10054"]);
-}
-
-#[tokio::test]
-async fn direct_mode_vi_walks_ka10054_continuation_pages() {
-    let h = Harness::start(false, true).await;
-    h.fake.respond_with(
-        "ka10054",
-        200,
-        json!({
-            "_headers": {"cont-yn": "Y", "next-key": "P2"},
-            "return_code": 0,
-            "motn_stk": [{
-                "stk_cd": "005930",
-                "stk_nm": "삼성전자",
-                "mrkt_nm": "코스피",
-                "motn_pric": "75000",
-                "trde_cntr_proc_time": "101000",
-                "virelis_time": "000000",
-                "static_stdpc": "68000",
-                "static_dispty_rt": "+10.29",
-                "dynm_dispty_rt": "0.00"
-            }]
-        }),
-    );
-    h.fake.respond_with_for_key(
-        "ka10054",
-        "P2",
-        200,
-        json!({
-            "_headers": {"cont-yn": "N", "next-key": ""},
-            "return_code": 0,
-            "motn_stk": [{
-                "stk_cd": "247540",
-                "stk_nm": "에코프로비엠",
-                "mrkt_nm": "코스닥",
-                "motn_pric": "182000",
-                "trde_cntr_proc_time": "093000",
-                "virelis_time": "093200",
-                "static_stdpc": "0",
-                "static_dispty_rt": "0.00",
-                "dynm_dispty_rt": "-6.00"
-            }]
-        }),
-    );
-
-    let (status, vi) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
-    assert_eq!(status, 200, "{vi}");
-    let codes: Vec<&str> = vi["events"]["value"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["code"].as_str().unwrap())
-        .collect();
-    assert_eq!(h.kiwoom_calls(), vec!["ka10054", "ka10054"]);
-    assert_eq!(codes, vec!["005930", "247540"]);
-}
-
-#[tokio::test]
-async fn shared_mode_vi_prefers_symbol_directory_market_and_name() {
-    let h = Harness::start(true, false).await;
-    let header = Header::new(
-        DataKind::ViEvents,
-        trading_day(),
-        RECEIVED_AT,
-        RECEIVED_AT,
-        vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }],
-    );
-    let body = ViEventsBody {
-        events: vec![ViEventRow {
-            code: "247540".into(),
-            name: "".into(),
-            market: ApiMarket::Kospi,
-            direction: ViDirection::Down,
-            triggered_at: "09:30:00".into(),
-            released_at: None,
-            trigger_price: Some(182_000),
-            static_vi: false,
-            dynamic_vi: true,
-            dispersion_rate: Some(-6.0),
-        }],
-    };
-    write_snapshot(&h.shared, header, body).unwrap();
-    h.poll().await;
-
-    let (status_kq, body_kq) = h.get(&h.operator, "/api/market-overview/vi?scope=kosdaq").await;
-    let (status_kp, body_kp) = h.get(&h.operator, "/api/market-overview/vi?scope=kospi").await;
-    assert_eq!(status_kq, 200);
-    assert_eq!(status_kp, 200);
-    assert_eq!(body_kq["events"]["value"].as_array().unwrap().len(), 1);
-    assert_eq!(body_kq["events"]["value"][0]["name"], "에코프로비엠");
-    assert_eq!(body_kq["events"]["value"][0]["market"], "kosdaq");
-    assert_eq!(body_kp["events"]["value"].as_array().unwrap().len(), 0);
-}
-
-#[tokio::test]
-async fn direct_mode_vi_normalizes_al_and_nx_suffixed_stock_codes() {
-    let h = Harness::start(false, true).await;
-    h.fake.respond_with(
-        "ka10054",
-        200,
-        json!({
-            "return_code": 0,
-            "motn_stk": [
-                {"stk_cd": "005930_AL", "stk_nm": "삼성전자", "mrkt_nm": "코스피", "motn_pric": "75000", "trde_cntr_proc_time": "101000", "virelis_time": "000000", "static_stdpc": "68000", "static_dispty_rt": "+10.29", "dynm_dispty_rt": "0.00"},
-                {"stk_cd": "247540_NX", "stk_nm": "에코프로비엠", "mrkt_nm": "코스닥", "motn_pric": "182000", "trde_cntr_proc_time": "093000", "virelis_time": "093200", "static_stdpc": "0", "static_dispty_rt": "0.00", "dynm_dispty_rt": "-6.00"}
-            ]
-        }),
-    );
-
-    let (status, body) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
-    assert_eq!(status, 200, "{body}");
-    let codes: Vec<&str> = body["events"]["value"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["code"].as_str().unwrap())
-        .collect();
-    assert_eq!(codes, vec!["005930", "247540"]);
+    assert_eq!(h.kiwoom_calls(), vec!["ka90001"]);
 }
 
 fn kis_fixture(group: &str, name: &str) -> String {
@@ -523,7 +329,7 @@ impl MasterDownload for ListedMaster {
 }
 
 #[tokio::test]
-async fn direct_mode_kis_only_themes_and_vi_report_unsupported_by_source() {
+async fn direct_mode_kis_only_themes_reports_unsupported_by_source() {
     let kiwoom = ScriptedTransport::new();
     kiwoom.set_krx_market(KrxMarket::sample(KstDate::new(2026, 11, 6).unwrap()));
     let tmp = tempfile::tempdir().unwrap();
@@ -565,9 +371,6 @@ async fn direct_mode_kis_only_themes_and_vi_report_unsupported_by_source() {
     let themes_resp = http.get(format!("{base}/api/market-overview/themes")).send().await.unwrap();
     let themes_status = themes_resp.status().as_u16();
     let themes: Value = themes_resp.json().await.unwrap();
-    let vi_resp = http.get(format!("{base}/api/market-overview/vi?scope=all")).send().await.unwrap();
-    let vi_status = vi_resp.status().as_u16();
-    let vi: Value = vi_resp.json().await.unwrap();
     server.stop().await;
 
     assert_eq!(themes_status, 200);
@@ -575,10 +378,4 @@ async fn direct_mode_kis_only_themes_and_vi_report_unsupported_by_source() {
     assert_eq!(themes["themes"]["status"], "failed");
     assert_eq!(themes["themes"]["error"]["code"], "bad_request");
     assert_eq!(themes["themes"]["error"]["reason"], "unsupported_by_source");
-
-    assert_eq!(vi_status, 200);
-    assert_eq!(vi["source"], "kis");
-    assert_eq!(vi["events"]["status"], "failed");
-    assert_eq!(vi["events"]["error"]["code"], "bad_request");
-    assert_eq!(vi["events"]["error"]["reason"], "unsupported_by_source");
 }

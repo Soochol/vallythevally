@@ -216,14 +216,13 @@ async fn market_overview_cards_come_from_the_board_and_a_missing_card_is_not_pre
     assert!(not_prepared(&h.get("/api/market-overview/streaks?market=kospi").await));
     assert!(not_prepared(&h.get("/api/market-overview/flow?market=kospi").await));
     assert!(not_prepared(&h.get("/api/market-overview/themes").await));
-    assert!(not_prepared(&h.get("/api/market-overview/vi?scope=all").await));
     assert_eq!(h.get("/api/market-overview/index").await.0, 400);
 }
 
 #[tokio::test]
 async fn only_the_shared_read_routes_exist() {
     let h = Harness::start();
-    for path in ["/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
+    for path in ["/api/market-overview/vi", "/api/market-overview/vi?scope=all", "/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
         assert_eq!(h.get(path).await.0, 404, "{path}");
     }
 }
@@ -2244,8 +2243,8 @@ async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_overri
     assert_eq!((status, idx["context"]["phase"].as_str()), (200, Some("closed")), "{idx}");
     let (status, themes) = ask(app.clone(), "/api/market-overview/themes").await;
     assert_eq!((status, themes["phase"].as_str()), (200, Some("closed")), "{themes}");
-    let (status, vi) = ask(app.clone(), "/api/market-overview/vi?scope=all").await;
-    assert_eq!((status, vi["phase"].as_str()), (200, Some("closed")), "{vi}");
+    let vi_res = app.clone().oneshot(Request::get("/api/market-overview/vi?scope=all").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(vi_res.status().as_u16(), 404);
 
     std::fs::write(hoga_cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
     let saturday = KstTime::from_kst_civil(KstDate::new(2026, 11, 7).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap());
@@ -2257,8 +2256,6 @@ async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_overri
     assert_eq!((status, idx["context"]["phase"].as_str()), (200, Some("regular")), "{idx}");
     let (status, themes) = ask(open_app.clone(), "/api/market-overview/themes").await;
     assert_eq!((status, themes["error"]["code"].as_str()), (404, Some("not_prepared")), "{themes}");
-    let (status, vi) = ask(open_app, "/api/market-overview/vi?scope=all").await;
-    assert_eq!((status, vi["error"]["code"].as_str()), (404, Some("not_prepared")), "{vi}");
 }
 
 #[tokio::test]

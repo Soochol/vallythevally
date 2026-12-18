@@ -495,8 +495,6 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MarketOverviewCreditCard>(),
         generated::<MarketOverviewCreditDay>(),
         generated::<MarketOverviewVenueShare>(),
-        generated::<MarketOverviewViCard>(),
-        generated::<MarketOverviewViEvent>(),
         generated::<MarketOverviewVolatility>(),
         generated::<QuoteDayInfo>(),
         generated::<QuoteDayState>(),

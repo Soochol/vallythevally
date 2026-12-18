@@ -17,7 +17,7 @@ use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
 use server::market_source::rankings::condition_key;
-use server::shared_data::{Broker, ConditionEntry, ConditionState, DataKind, Header, IntradayThemesBody, OverviewBody, RankingsPartBody, ReceivedRanking, SAMPLES_FOLDER, SharedRankingRow, SnapshotBody, SnapshotRow, SourceKey, ViEventRow, ViEventsBody, data_path, part_path, write_snapshot_at};
+use server::shared_data::{Broker, ConditionEntry, ConditionState, DataKind, Header, IntradayThemesBody, OverviewBody, RankingsPartBody, ReceivedRanking, SAMPLES_FOLDER, SharedRankingRow, SnapshotBody, SnapshotRow, SourceKey, data_path, part_path, write_snapshot_at};
 use server::symbols::{Directory, SymbolDirectory};
 use support::ScriptedTransport;
 use tower::ServiceExt;
@@ -742,7 +742,7 @@ async fn shared_overview_and_server_mode_report_closed_on_weekday_holiday_from_c
 }
 
 #[tokio::test]
-async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_override() {
+async fn derived_pro_themes_follow_calendar_on_holiday_weekend_and_open_override() {
     let h = Harness::start(true).await;
     h.state.collector_paths.configure(server::shared_data::CollectorPaths::shared_only(h.shared.clone()));
     let friday = KstDate::new(2026, 11, 6).unwrap();
@@ -782,21 +782,6 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
             skipped: 0,
         };
         write_snapshot_at(data_path(shared, DataKind::IntradayThemes, &day_str, "json"), hdr(DataKind::IntradayThemes), themes).unwrap();
-        let vi = ViEventsBody {
-            events: vec![ViEventRow {
-                code: "005930".into(),
-                name: "삼성전자".into(),
-                market: api::Market::Kospi,
-                direction: api::ViDirection::Up,
-                triggered_at: "14:00:00".into(),
-                released_at: None,
-                trigger_price: Some(70000),
-                static_vi: true,
-                dynamic_vi: false,
-                dispersion_rate: None,
-            }],
-        };
-        write_snapshot_at(data_path(shared, DataKind::ViEvents, &day_str, "json"), hdr(DataKind::ViEvents), vi).unwrap();
     };
     write_day(&h.shared, friday, friday_ts);
     let cal = h.shared.join("calendar");
@@ -811,8 +796,6 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
     assert!(pro.get("sessionDna").is_none(), "{pro}");
     let (status, themes) = h.get(&h.public, "/api/market-overview/themes").await;
     assert_eq!((status, themes["phase"].as_str(), themes["themes"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{themes}");
-    let (status, vi) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
-    assert_eq!((status, vi["phase"].as_str(), vi["events"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{vi}");
 
     let saturday = KstDate::new(2026, 11, 7).unwrap();
     let sat_1000 = KstTime::from_kst_civil(saturday, TimeOfDay::hms(10, 0, 0).unwrap());
@@ -836,8 +819,6 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
     assert!(derived_stale.get("attribution").is_none(), "{derived_stale}");
     let (status, themes_stale) = h.get(&h.public, "/api/market-overview/themes").await;
     assert_eq!((status, themes_stale["error"]["code"].as_str()), (404, Some("not_prepared")), "{themes_stale}");
-    let (status, vi_stale) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
-    assert_eq!((status, vi_stale["error"]["code"].as_str()), (404, Some("not_prepared")), "{vi_stale}");
 
     write_day(&h.shared, saturday, sat_1000.unix());
     h.poll().await;
@@ -857,6 +838,4 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
     assert_eq!((status, pro_open["phase"].as_str()), (200, Some("regular")), "{pro_open}");
     let (status, themes_open) = h.get(&h.public, "/api/market-overview/themes").await;
     assert_eq!((status, themes_open["phase"].as_str(), themes_open["themes"]["status"].as_str()), (200, Some("regular"), Some("ok")), "{themes_open}");
-    let (status, vi_open) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
-    assert_eq!((status, vi_open["phase"].as_str(), vi_open["events"]["status"].as_str()), (200, Some("regular"), Some("ok")), "{vi_open}");
 }

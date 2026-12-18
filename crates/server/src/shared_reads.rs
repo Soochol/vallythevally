@@ -4,10 +4,9 @@ use axum::response::Json;
 use domain::KstTime;
 
 use crate::http::ApiFailure;
-use crate::market_overview::derived::parse_scope;
 use crate::market_overview::{
-    MarketOverviewCreditCard, MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, apply_premarket_index,
-    apply_premarket_nxt_turnover, lengthen_flow, lengthen_turnover, live_period_of, phase_at, shared_card, shared_themes, shared_vi,
+    MarketOverviewCreditCard, MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, OverviewParams, apply_premarket_index,
+    apply_premarket_nxt_turnover, lengthen_flow, lengthen_turnover, live_period_of, phase_at, shared_card, shared_themes,
 };
 use crate::shared_data::SharedData;
 use crate::symbols::Directory;
@@ -61,10 +60,6 @@ pub fn overview_streaks(shared: &SharedData, query: &HashMap<String, String>, no
 
 pub fn overview_themes(shared: &SharedData, now: KstTime, is_trading_day: bool, obs_is_trading_day: bool) -> Result<Json<MarketOverviewThemesCard>, ApiFailure> {
     shared_themes(shared, now, is_trading_day, obs_is_trading_day)
-}
-
-pub fn overview_vi(shared: &SharedData, directory: Option<&Directory>, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool, obs_is_trading_day: bool) -> Result<Json<MarketOverviewViCard>, ApiFailure> {
-    shared_vi(shared, directory, parse_scope(query)?, now, is_trading_day, obs_is_trading_day)
 }
 
 pub use crate::market_overview::snapshot_store::{MemorySnapshots, SnapshotStore};

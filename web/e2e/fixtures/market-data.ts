@@ -12,7 +12,6 @@ import type { MarketOverviewStreak } from "../../src/api/generated/MarketOvervie
 import type { MarketOverviewStreaksCard } from "../../src/api/generated/MarketOverviewStreaksCard";
 import type { MarketOverviewThemesCard } from "../../src/api/generated/MarketOverviewThemesCard";
 import type { MarketOverviewTurnoverCard } from "../../src/api/generated/MarketOverviewTurnoverCard";
-import type { MarketOverviewViCard } from "../../src/api/generated/MarketOverviewViCard";
 import type { RankingPage } from "../../src/api/generated/RankingPage";
 import type { RankingRequest } from "../../src/api/generated/RankingRequest";
 import type { RankingRow } from "../../src/api/generated/RankingRow";
@@ -200,22 +199,6 @@ const themes = (): Wire<MarketOverviewThemesCard> => ({
   ]),
 });
 
-const vi = (scope: MarketOverviewScope): Wire<MarketOverviewViCard> => {
-  const allEvents = [
-    { code: "000660", name: "SK하이닉스", market: "kospi" as const, direction: "up" as const, triggeredAt: "101532", releasedAt: "101732", triggerPrice: 198_500, staticVi: true, dynamicVi: false, dispersionRate: 10.25 },
-    { code: "086520", name: "에코프로", market: "kosdaq" as const, direction: "up" as const, triggeredAt: "102108", releasedAt: null, triggerPrice: 94_200, staticVi: false, dynamicVi: true, dispersionRate: 6.4 },
-    { code: "051910", name: "LG화학", market: "kospi" as const, direction: "down" as const, triggeredAt: "100415", releasedAt: "100615", triggerPrice: 312_000, staticVi: true, dynamicVi: true, dispersionRate: -8.1 },
-  ];
-  const filtered = scope === "all" ? allEvents : allEvents.filter((event) => event.market === scope);
-  return {
-    scope,
-    phase: "regular",
-    receivedAt: RECEIVED_AT,
-    source: "kiwoom",
-    events: part(filtered),
-  };
-};
-
 const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
   const isKosdaq = scope === "kosdaq";
   const allDisclosures = [
@@ -402,10 +385,6 @@ export function marketOverviewBaseline(url: URL, method: string): FixtureReply |
   if (route === "derived") {
     const scope = parseScope(url.searchParams.get("scope"));
     return scope === null ? null : { body: derived(scope) };
-  }
-  if (route === "vi") {
-    const scope = parseScope(url.searchParams.get("scope"));
-    return scope === null ? null : { body: vi(scope) };
   }
   if (route === "pro") {
     const scope = parseScope(url.searchParams.get("scope"));
