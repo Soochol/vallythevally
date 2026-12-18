@@ -14,11 +14,13 @@ const MIN_DIRECTION_DISTANCE = 20;
 
 const MEANING_COLORS = ["--up", "--down", "--success", "--warning", "--danger"] as const;
 
-const TEXT_TOKENS = ["--text", "--text-name", "--text-price", "--text-2", "--up", "--down", "--danger", "--warning", "--success", "--accent"] as const;
+const TEXT_TOKENS = ["--text", "--text-name", "--text-price", "--text-2", "--danger", "--warning", "--success", "--accent"] as const;
+
+const DIRECTION_TOKENS = ["--up", "--down"] as const;
+
+const CANDLE_COLORED_DIRECTION_THEMES: readonly string[] = ["editorial-light"];
 
 const CHIP_TEXT_PAIRS = [
-  ["--on-data", "--up"],
-  ["--on-data", "--down"],
   ["--on-data", "--accent"],
   ["--on-data", "--draw"],
   ["--accent-ink", "--accent"],
@@ -50,6 +52,7 @@ for (const theme of THEME_KEYS) {
 
   const windowAndPickedSurfaces = Object.entries(surfaces) as [string, Rgba][];
   const ratio = (foreground: string, background: Rgba): number => contrastRatio(color(foreground), background);
+  const directionText: readonly string[] = CANDLE_COLORED_DIRECTION_THEMES.includes(theme) ? [] : DIRECTION_TOKENS;
 
   describe(`[${theme}] 글자·바탕 대비`, () => {
     it("흐린 글자가 창 바탕과 고른 면 위에서 4.5:1 이상이다", () => {
@@ -59,7 +62,7 @@ for (const theme of THEME_KEYS) {
     });
 
     it("본문·강조·방향·상태 글자가 창 바탕, 올린 면, 고른 면, 뜨는 면 위에서 4.5:1 이상이다", () => {
-      for (const name of TEXT_TOKENS) {
+      for (const name of [...TEXT_TOKENS, ...directionText]) {
         for (const [surface, background] of windowAndPickedSurfaces) {
           expect(ratio(name, background), `${theme} ${name} × ${surface}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
         }
@@ -67,7 +70,7 @@ for (const theme of THEME_KEYS) {
     });
 
     it("색 칩 위 글자가 4.5:1 이상이다", () => {
-      for (const [foreground, background] of CHIP_TEXT_PAIRS) {
+      for (const [foreground, background] of [...CHIP_TEXT_PAIRS, ...directionText.map((name) => ["--on-data", name] as const)]) {
         expect(contrastRatio(color(foreground), color(background)), `${theme} ${foreground} × ${background}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
     });
@@ -85,10 +88,26 @@ for (const theme of THEME_KEYS) {
       const alpha = Number(strong.replace("%", "")) / 100;
       for (const side of ["--up", "--down"] as const) {
         const bg = over({ ...color(side), a: alpha }, surfaces["--surface"]);
-        expect(ratio("--up", bg), `${theme} --up × highlight ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
-        expect(ratio("--down", bg), `${theme} --down × highlight ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        for (const name of directionText) {
+          expect(ratio(name, bg), `${theme} ${name} × highlight ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        }
         expect(ratio("--text", bg), `${theme} --text × highlight ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
         expect(ratio("--text-2", bg), `${theme} --text-2 × highlight ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    });
+  });
+
+  describe(`[${theme}] 등락색과 캔들색`, () => {
+    it("등락색이 캔들색과 같다", () => {
+      expect(token("--up"), theme).toBe(token("--candle-up"));
+      expect(token("--down"), theme).toBe(token("--candle-down"));
+    });
+
+    it("등락색이 창 바탕, 창 면, 뜨는 면 위에서 3:1 이상이다", () => {
+      for (const name of DIRECTION_TOKENS) {
+        for (const surface of ["--bg", "--surface", "--overlay"] as const) {
+          expect(ratio(name, surfaces[surface]), `${theme} ${name} × ${surface}`).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+        }
       }
     });
   });
@@ -232,7 +251,7 @@ for (const theme of THEME_KEYS) {
       expect(ratio("--text", picked), `${theme} --text × --accent-soft`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       expect(ratio("--text-2", picked), `${theme} --text-2 × --accent-soft`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       for (const tint of ["--up-soft", "--down-soft"] as const) {
-        for (const name of ["--up", "--down", "--text", "--warning"] as const) {
+        for (const name of [...directionText, "--text", "--warning"]) {
           expect(ratio(name, over(color(tint), surfaces["--surface"])), `${theme} ${name} × ${tint}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
         }
       }
@@ -274,7 +293,7 @@ for (const theme of THEME_KEYS) {
       for (const name of MEMO_COLOR_NAMES) {
         const bgName = `--memo-${name}`;
         const bg = color(bgName);
-        for (const fg of ["--text", "--text-2", "--up", "--down"] as const) {
+        for (const fg of ["--text", "--text-2", ...directionText]) {
           expect(ratio(fg, bg), `${theme} ${fg} × ${bgName}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
         }
       }
