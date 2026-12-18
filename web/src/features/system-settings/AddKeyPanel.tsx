@@ -50,7 +50,7 @@ export function AddKeyPanel({ list, now, onOpenIpHelp }: { list: KiwoomKeyList; 
             const full = atLimit(list, broker);
             return (
               <button key={broker} type="button" disabled={full} className="flex min-h-16 flex-col items-start gap-0.5 rounded-m bg-accent-soft p-3 text-left hover:bg-hover disabled:cursor-not-allowed disabled:bg-transparent disabled:text-text-3" onClick={() => { dispatch({ type: "reset", alias: defaultAlias(list.keys, broker) }); setPhase({ step: "input", broker }); }}>
-                <span className="font-semibold">{BROKERS[broker].name}</span>
+                <span className="font-medium">{BROKERS[broker].name}</span>
                 <span className="text-s text-text-2">{BROKERS[broker].blurb}</span>
                 <span className="text-s text-text-3">{full ? `${list.limit}개까지입니다` : `남은 자리 ${list.limit - brokerKeys(list, broker).length}개`}</span>
               </button>
@@ -67,7 +67,7 @@ export function AddKeyPanel({ list, now, onOpenIpHelp }: { list: KiwoomKeyList; 
     const result = added ? addResult(added.link, now, added.broker) : null;
     return (
       <div role="status" className="flex flex-col gap-2" data-testid="add-result">
-        {added && result && <p className="text-m text-text"><span className="font-semibold">{added.alias}</span> · <span data-tone={result.tone} className="data-[tone=error]:text-danger data-[tone=ok]:text-success data-[tone=wait]:text-warning">{result.text}</span></p>}
+        {added && result && <p className="text-m text-text"><span className="font-medium">{added.alias}</span> · <span data-tone={result.tone} className="data-[tone=error]:text-danger data-[tone=ok]:text-success data-[tone=wait]:text-warning">{result.text}</span></p>}
         {added && kisListingOf(added) !== null && kisMissingHtsId(kisListingOf(added)) && <p className="text-s text-text-2">HTS ID가 없어 체결 알림은 받지 않습니다</p>}
         <FormActions>
           <button type="button" className="btn" onClick={close}>닫기</button>
@@ -95,7 +95,7 @@ export function AddKeyPanel({ list, now, onOpenIpHelp }: { list: KiwoomKeyList; 
 
   return (
     <form aria-label="키 더하기" className="flex flex-col gap-3" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (canAdd(entry, inputBroker) && !command.busy) void save(); }}>
-      {brokers.length > 1 && <p className="text-s font-semibold text-text-2" data-testid="add-broker">{BROKERS[inputBroker].name}</p>}
+      {brokers.length > 1 && <p className="text-s font-medium text-text-2" data-testid="add-broker">{BROKERS[inputBroker].name}</p>}
       <KeyPortalNote broker={inputBroker} />
       <KeyFields entry={entry} dispatch={dispatch} disabled={command.busy} errors={errors} />
       {takesAccountNumber(inputBroker) && <KisAccountFields entry={entry} dispatch={dispatch} disabled={command.busy} errors={errors} />}

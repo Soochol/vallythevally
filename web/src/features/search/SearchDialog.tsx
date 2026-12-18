@@ -58,9 +58,9 @@ const commandRowsOf = (commands: readonly SearchCommand[], query: string, comman
 
 const directionOf = (rate: number): ChangeDirection => rate > 0 ? "up" : rate < 0 ? "down" : "flat";
 
-const ROW_GRID = "grid min-h-[36px] cursor-pointer items-center gap-2 rounded-m px-3 text-s phone:text-m";
-const SYMBOL_COLUMNS = "grid-cols-[20px_var(--mark-result)_minmax(0,1fr)_56px_96px_72px] phone:grid-cols-[44px_var(--mark-result)_minmax(0,1fr)_88px_72px]";
-const COMMAND_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_auto]";
+const ROW_GRID = "grid min-h-[36px] cursor-pointer items-center gap-2 rounded-m px-3 text-b phone:text-m";
+const SYMBOL_COLUMNS = "grid-cols-[16px_var(--mark-result)_minmax(0,1fr)_56px_96px_72px] phone:grid-cols-[44px_var(--mark-result)_minmax(0,1fr)_88px_72px]";
+const COMMAND_COLUMNS = "grid-cols-[16px_minmax(0,1fr)_auto]";
 
 export function SearchDialog() {
   const dialog = useSelectionStore((s) => s.dialog);
@@ -265,7 +265,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
           {allSymbols.size > watchCap ? watchlistOverCapNotice(watchCap) : watchlistAtCapNotice(watchCap)}
         </div>
       )}
-      <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-accent phone-land:py-1">
+      <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-line-strong phone-land:py-1">
         <label className="flex min-w-[180px] flex-1 items-center gap-2 text-l text-text-3">
           <SearchIcon size={20} />
           <input ref={inputRef} onKeyDown={onKeyDown} autoFocus value={input} onChange={(e) => setInput(e.target.value)}
@@ -280,7 +280,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
         </div>}
       </div>
       {offline ? <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-m text-text">시세에 연결하면 검색할 수 있습니다</p>
+        <p className="text-b text-text">시세에 연결하면 검색할 수 있습니다</p>
         {beforeConnect && <BeforeConnectButton notice={beforeConnect} />}
       </div> : <div className="flex min-h-0 flex-1">
         <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={variant.purpose === "watch" ? "관심종목에 넣을 종목" : tapeTarget !== null ? "미니 그리드에 넣을 종목" : query === "" ? "관심종목과 최근 본 종목" : "검색 결과"}
@@ -318,7 +318,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
         </ul>
         {selected?.kind === "symbol" ? <SearchPreview key={selected.info.code} info={selected.info} quote={bySymbol.get(selected.info.code)} />
           : commandMode ? null
-          : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-semibold text-text">{tapeTarget !== null ? "종목 찾기" : "종목·명령 찾기"}</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p>{tapeTarget === null && <p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p>}</aside>}
+          : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-medium text-text">{tapeTarget !== null ? "종목 찾기" : "종목·명령 찾기"}</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p>{tapeTarget === null && <p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p>}</aside>}
       </div>}
       {tapeTarget !== null ? <TapeCellSearchFooter target={tapeTarget} hints={(filled) => <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{filled ? "바꾸기" : "넣고 다음 빈 칸"}</Hint><Hint keys={["Esc"]}>닫기</Hint></>} onRetarget={(index) => { useSelectionStore.getState().setTapeCellSearchTarget(index); inputRef.current?.focus(); }} />
       : variant.purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
@@ -349,15 +349,15 @@ function QuoteCells({ quote }: { quote: Quote | undefined }) {
 function Marked({ text, query, strong = false }: { text: string; query: string; strong?: boolean }) {
   const segments = highlight(text, query);
   const matched = segments.some((seg) => seg.match);
-  const rest = matched ? "font-medium text-text-2" : strong ? "font-semibold text-text" : "";
-  return segments.map((seg, i) => seg.match ? <mark key={i} className="bg-transparent font-bold text-text">{seg.text}</mark> : <span key={i} className={rest}>{seg.text}</span>);
+  const rest = matched ? "font-medium text-text-2" : strong ? "font-medium text-text" : "";
+  return segments.map((seg, i) => seg.match ? <mark key={i} className="bg-transparent font-semibold text-text">{seg.text}</mark> : <span key={i} className={rest}>{seg.text}</span>);
 }
 
 function WatchStar({ included, disabled, addName, removeName, onToggle }: { included: boolean; disabled: boolean; addName: string; removeName: string; onToggle: () => void }) {
   return <><span className="sr-only">{included ? "관심종목" : ""}</span><span aria-hidden="true" title={disabled ? undefined : `${included ? `${removeName}에서 빼기` : `${addName}에 넣기`} · Ctrl+↵`}
     onPointerMove={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}
     onClick={(e) => { e.stopPropagation(); if (!disabled) onToggle(); }}
-    className={`group/star flex h-5 w-5 flex-none items-center justify-center rounded-s phone:h-11 phone:w-11 [@media(hover:none)]:h-11 [@media(hover:none)]:w-11 ${disabled ? "" : "hover:bg-hover"} ${included ? "text-warning" : "text-text-3 opacity-0 group-hover/row:opacity-100 group-aria-selected/row:opacity-100 phone:opacity-100 [@media(hover:none)]:opacity-100"} ${disabled ? "" : "hover:text-warning"}`}>
+    className={`group/star flex h-4 w-4 flex-none items-center justify-center rounded-s phone:h-11 phone:w-11 [@media(hover:none)]:h-11 [@media(hover:none)]:w-11 ${disabled ? "" : "hover:bg-hover"} ${included ? "text-warning" : "text-text-3 opacity-0 group-hover/row:opacity-100 group-aria-selected/row:opacity-100 phone:opacity-100 [@media(hover:none)]:opacity-100"} ${disabled ? "" : "hover:text-warning"}`}>
     <Icon size={14} path={ICON_PATHS.star} fill={included ? "currentColor" : "none"} />
   </span></>;
 }

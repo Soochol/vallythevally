@@ -158,7 +158,7 @@ export function MetricSheet({ metrics, benchmark }: { metrics: BacktestMetrics; 
 export function MetricsDrawer({ metrics, benchmark, onClose }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null; onClose: () => void }) {
   const titleId = useId();
   return (
-    <DialogFrame variant="drawer" solid panelClassName="dialog-raised bt-dialog bt-metrics-drawer" labelledBy={titleId} onClose={onClose} width="w-[min(560px,calc(100vw-24px))] h-full">
+    <DialogFrame variant="drawer" solid panelClassName="bt-dialog bt-metrics-drawer" labelledBy={titleId} onClose={onClose} width="w-[min(560px,calc(100vw-24px))] h-full">
       <div className="bt-dialog-head">
         <h2 id={titleId}>전체 지표</h2>
         <button type="button" className="bt-tool" onClick={onClose}>

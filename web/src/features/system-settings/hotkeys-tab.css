@@ -10,17 +10,17 @@
   .hk-cap[aria-pressed="true"] { background: var(--accent); box-shadow: none; color: var(--accent-ink); font-weight: 600; }
   .hk-cap:focus-visible { box-shadow: var(--ring-focus); outline: none; }
   .hk-info { align-self: center; min-width: 0; }
-  .hk-info b { display: block; margin-top: var(--s1); font-weight: 600; }
+  .hk-info b { display: block; margin-top: var(--s1); font-weight: 500; }
   .hk-info p { margin: var(--s1) 0 0; font-size: var(--fs-s); color: var(--text-2); }
   .hk-info .hk-off { color: var(--text-3); }
-  .hk-num { font-size: var(--fs-xl); font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .hk-num { font-size: var(--fs-xl); font-weight: 500; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .hk-pieces { display: inline-flex; align-items: center; gap: var(--s0); }
   .hk-combo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); min-height: calc(var(--fs-xl) * 1.15); }
   .hk-combo .ui-kbd { min-width: var(--ctl-m); height: var(--ctl-m); padding-inline: var(--s2); font-size: var(--fs-m); font-weight: 500; }
   .hk-key .ui-kbd, .hk-locked .ui-kbd { font-weight: 500; }
   .hk-tools { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-inline: calc(-1 * var(--sys-body-px)); padding: var(--s1) var(--sys-body-px) var(--s2); background: var(--surface); }
   .hk-group { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-  .hk-group-title { width: 100%; padding-bottom: var(--s1); font-size: var(--fs-s); font-weight: 600; color: var(--text-2); }
+  .hk-group-title { width: 100%; padding-bottom: var(--s1); font-size: var(--fs-s); font-weight: 500; color: var(--text-3); }
   .hk-rows { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
   .hk-row { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-s); padding-inline: var(--s2); margin-inline: calc(-1 * var(--s2)); }
   .hk-row:hover { background: var(--hover); }

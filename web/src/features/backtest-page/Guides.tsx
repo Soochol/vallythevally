@@ -91,7 +91,7 @@ export function TemplateGallery({ busy, generation, onPick, onClose }: { busy: b
   const failed = usePreviews(busy, generation);
   const groups = Object.keys(GROUP_LABEL) as TemplateGroup[];
   return (
-    <DialogFrame solid panelClassName="dialog-raised bt-dialog" labelledBy={titleId} onClose={onClose} width="w-[min(960px,calc(100vw-32px))] h-[min(760px,88dvh)]">
+    <DialogFrame solid panelClassName="bt-dialog" labelledBy={titleId} onClose={onClose} width="w-[min(960px,calc(100vw-32px))] h-[min(760px,88dvh)]">
       <div className="bt-dialog-head">
         <h2 id={titleId}>템플릿</h2>
         <span className="bt-muted">고르면 지금 코드를 바꾸고, 「되돌리기」로 돌아갈 수 있습니다.</span>
@@ -150,7 +150,7 @@ export function TemplateGallery({ busy, generation, onPick, onClose }: { busy: b
 export function KeySheet({ onAllKeys, onClose }: { onAllKeys: () => void; onClose: () => void }) {
   const titleId = useId();
   return (
-    <DialogFrame solid panelClassName="dialog-raised bt-dialog" labelledBy={titleId} onClose={onClose} width="w-[min(560px,calc(100vw-32px))] max-h-[88dvh]">
+    <DialogFrame solid panelClassName="bt-dialog" labelledBy={titleId} onClose={onClose} width="w-[min(560px,calc(100vw-32px))] max-h-[88dvh]">
       <div className="bt-dialog-head">
         <h2 id={titleId}>백테스트 단축키</h2>
         <button type="button" className="bt-tool" onClick={onClose}>

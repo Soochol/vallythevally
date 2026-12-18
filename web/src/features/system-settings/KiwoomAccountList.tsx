@@ -69,7 +69,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
       {list.keyFileProblem && <Notice tone="danger">{list.keyFileProblem}</Notice>}
       {list.ipHalt !== null && <IpHaltNotice list={list} onOpenIpHelp={onOpenIpHelp} />}
       <div className="flex flex-col gap-0.5">
-        <h3 className="text-m font-semibold" data-testid="account-count">계좌 {list.keys.length}개</h3>
+        <h3 className="text-m font-medium" data-testid="account-count">계좌 {list.keys.length}개</h3>
         <p className="text-s text-text-2">{KEY_LIST_HINT}</p>
       </div>
       {brokersShown(list).map((broker) => {
@@ -77,7 +77,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
         return (
           <div key={broker} className="flex flex-col">
             <div className="flex items-baseline gap-2 pb-1">
-              <h3 className="text-m font-semibold">{BROKERS[broker].name}</h3>
+              <h3 className="text-m font-medium">{BROKERS[broker].name}</h3>
               <span className="text-s text-text-2" aria-label={`${keys.length}개 / 상한 ${list.limit}개`}>{keys.length} / {list.limit}</span>
             </div>
             <ul className="flex flex-col">

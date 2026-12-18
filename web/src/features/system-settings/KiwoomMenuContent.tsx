@@ -46,7 +46,7 @@ export function KiwoomMenuContent() {
       {canLaunchWizard && (
         <section aria-label="키 등록 마법사" data-testid="kiwoom-wizard-callout" className="sys-card-row sys-flat">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h3 className="text-m font-semibold">
+            <h3 className="text-m font-medium">
               {pausedStep > 1 ? `키 등록을 ${pausedStep}단계에서 멈췄습니다` : "처음 연결이라면 마법사로 차례대로 설정하세요"}
             </h3>
             <p className="text-s text-text-2">공인 IP 등록, 앱키 입력, 연결 테스트와 원인별 복구를 한 흐름으로 안내합니다.</p>

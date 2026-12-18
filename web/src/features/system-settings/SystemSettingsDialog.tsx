@@ -70,7 +70,7 @@ function SystemSettingsBody({ place }: { place: SettingsPlace }) {
       firstMenu={FIRST_MENU}
       menus={menus}
       menuMark={(id) => (id === "kiwoom" ? <span aria-hidden="true" className="conn-dot" data-tone={tone} /> : null)}
-      headExtra={mock ? <span className="ui-badge mock-badge flex-none" data-tone="warning">모의투자</span> : null}
+      headExtra={mock ? <span className="ui-badge flex-none font-medium" data-tone="warning">모의투자</span> : null}
       renderMenu={renderMenu}
       renderDetail={(detail) => <SettingsDetailBody detail={detail} vault={null} />}
     />

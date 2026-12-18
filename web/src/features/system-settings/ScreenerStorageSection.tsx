@@ -104,7 +104,7 @@ export function ScreenerStorageSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <span aria-hidden="true" className="conn-dot flex-none" data-tone={dotTone} />
-          <h3 className="text-m font-semibold">KRX 일봉 저장소</h3>
+          <h3 className="text-m font-medium">KRX 일봉 저장소</h3>
         </div>
         {updating && update ? (
           <button
@@ -167,7 +167,7 @@ export function ScreenerStorageSection() {
             <span className="text-text">
               <SpinnerIcon />
             </span>
-            <span className="min-w-0 flex-1 truncate font-semibold">
+            <span className="min-w-0 flex-1 truncate font-medium">
               {update.full ? "전체 다시 받기 · " : update.origin === "auto_refetch" ? "자동 · " : ""}
               {PHASE_LABEL[update.phase]}
             </span>
@@ -189,7 +189,7 @@ export function ScreenerStorageSection() {
 
       {stopped && update?.error && retry && (
         <div role="alert" className="text-s flex flex-col gap-1 rounded-s bg-raised px-3 py-2">
-          <p className="font-semibold text-danger">
+          <p className="font-medium text-danger">
             {PHASE_LABEL[update.phase]} {progressText(update)}에서 업데이트가 멈췄습니다: {update.error.message}
           </p>
           <p className="text-xs text-text-2">
