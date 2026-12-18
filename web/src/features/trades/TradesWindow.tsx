@@ -27,6 +27,8 @@ import { formatQuantity } from "../market-window/format";
 import { scrollAction } from "../market-window/recentTrades";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState } from "../overlay/State";
+import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
+import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
 import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
@@ -65,6 +67,7 @@ interface TradesContentSnapshot {
 }
 
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
+  const collapsed = useSymbolRowCollapsed(id);
   const windowVisible = useWindowVisible();
   const density = useDensity();
   const highlightThreshold = useTradeHighlightThreshold();
@@ -239,56 +242,75 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     dispatch({ type: "release" });
   };
 
+  const strengthTrendSpark = strengthSpark.length > 1 && (
+    <TrendSpark points={strengthSpark} direction={strengthTone ?? "flat"} label="체결강도 추이" testId="trade-strength-trend" />
+  );
+  const integratedBadge = integratedOnly && (
+    <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다">
+      <span>통합</span><span className="tr-detail"> 기준</span>
+    </span>
+  );
+  const settingsPopover = (
+    <TradesSettingsPopover
+      open={settingsOpen}
+      focusOnOpen={filterFocus}
+      onOpenChange={(next) => {
+        setSettingsOpen(next);
+        if (!next) setFilterFocus(null);
+      }}
+      leading={
+        minWon > 0 ? (
+          <span className="tr-filter-chip" data-testid="trade-filter-chip">
+            <button
+              type="button"
+              className="tr-filter-chip-btn"
+              title={`최소 체결 금액 ${formatThresholdWon(minWon)} 원 이상 · 모든 체결창 · 눌러서 바꾸기`}
+              onClick={() => {
+                setFilterFocus((previous) => ({
+                  target: presetOf(minWon) === "custom" ? "input" : "preset",
+                  seq: (previous?.seq ?? 0) + 1,
+                }));
+                setSettingsOpen(true);
+              }}
+            >
+              {formatThresholdWon(minWon)}↑
+            </button>
+            <button
+              type="button"
+              className="tr-filter-chip-clear"
+              aria-label="필터 끄기"
+              title="필터 끄기"
+              onClick={() => setMinWon(0)}
+            >
+              ✕
+            </button>
+          </span>
+        ) : null
+      }
+    />
+  );
+
   return (
     <div className="tr-window" data-testid="trades-window" data-symbol={code} data-replay={replay.kind === "live" ? undefined : replay.kind}>
-      <WindowToolbar
-        className="tr-toolbar"
-        trailing={
-          <>
-            {strengthSpark.length > 1 && <TrendSpark points={strengthSpark} direction={strengthTone ?? "flat"} label="체결강도 추이" testId="trade-strength-trend" />}
-            {integratedOnly && <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다"><span>통합</span><span className="tr-detail"> 기준</span></span>}
-            <TradesSettingsPopover
-              open={settingsOpen}
-              focusOnOpen={filterFocus}
-              onOpenChange={(next) => {
-                setSettingsOpen(next);
-                if (!next) setFilterFocus(null);
-              }}
-              leading={
-                minWon > 0 ? (
-                  <span className="tr-filter-chip" data-testid="trade-filter-chip">
-                    <button
-                      type="button"
-                      className="tr-filter-chip-btn"
-                      title={`최소 체결 금액 ${formatThresholdWon(minWon)} 원 이상 · 모든 체결창 · 눌러서 바꾸기`}
-                      onClick={() => {
-                        setFilterFocus((previous) => ({
-                          target: presetOf(minWon) === "custom" ? "input" : "preset",
-                          seq: (previous?.seq ?? 0) + 1,
-                        }));
-                        setSettingsOpen(true);
-                      }}
-                    >
-                      {formatThresholdWon(minWon)}↑
-                    </button>
-                    <button
-                      type="button"
-                      className="tr-filter-chip-clear"
-                      aria-label="필터 끄기"
-                      title="필터 끄기"
-                      onClick={() => setMinWon(0)}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                ) : null
-              }
-            />
-          </>
-        }
-      >
-        <MarketSymbolName windowId={id} code={code} />
-      </WindowToolbar>
+      {collapsed ? (
+        <>
+          <WindowHeadSlot windowId={id} slot="badges">{integratedBadge}</WindowHeadSlot>
+          <WindowHeadSlot windowId={id} slot="tools">{settingsPopover}</WindowHeadSlot>
+        </>
+      ) : (
+        <WindowToolbar
+          className="tr-toolbar"
+          trailing={
+            <>
+              {strengthTrendSpark}
+              {integratedBadge}
+              {settingsPopover}
+            </>
+          }
+        >
+          <MarketSymbolName windowId={id} code={code} />
+        </WindowToolbar>
+      )}
       <WindowSummary className="tr-summary">
         {strength !== null && strengthTone !== null && (
           <Figure label="체결강도" tone={strengthTone} data-figure="strength">
@@ -299,6 +321,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
         <Figure label="누적" data-figure="cumulative">
           <span data-testid="trade-cumulative">{cumulative === null ? "—" : formatQuantity(cumulative)}</span>
         </Figure>
+        {collapsed && strengthTrendSpark}
       </WindowSummary>
       <RelayLimitNotice code={code} />
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}

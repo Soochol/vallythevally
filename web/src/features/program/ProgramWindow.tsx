@@ -25,6 +25,7 @@ import { priceTone } from "../market-window/PriceLadder";
 import { MAX_SPARK_POINTS, TrendSpark } from "../market-window/TrendSpark";
 import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
+import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
@@ -96,7 +97,7 @@ function useWidestColumns(rows: readonly ProgramRow[]): ColumnWidths {
   }, [rows]);
 }
 
-const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackDate }: { windowId: WindowId; code: SymbolCode; latest: ProgramRow | undefined; trend: readonly number[]; fallbackDate: string | null }) {
+const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackDate, collapsed }: { windowId: WindowId; code: SymbolCode; latest: ProgramRow | undefined; trend: readonly number[]; fallbackDate: string | null; collapsed: boolean }) {
   const net = latest?.netQty ?? 0;
   const amount = eokFromMillionWon(latest?.netAmountMillionWon ?? 0);
   const direction = net > 0 ? "up" : net < 0 ? "down" : "flat";
@@ -107,23 +108,27 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
   const netText = withSign(net, formatQuantity(Math.abs(net)));
   const amountText = withSign(amount, formatEokAmount(Math.abs(amount)));
   const fallbackLabel = fallbackDate === null ? null : formatMonthDay(fallbackDate);
+  const fallbackBadge = fallbackLabel !== null && (
+    <span className="pg-date" data-testid="program-fallback-date" title={`${fallbackLabel} 마감`}>
+      {fallbackLabel}<span className="pg-date-suffix"> 마감</span>
+    </span>
+  );
+  const trendSpark = <TrendSpark points={points} direction={direction} label="순매수 누적 추이" testId="program-trend" />;
   return (
     <>
-      <WindowToolbar
-        className="pg-toolbar"
-        trailing={
-          <>
-            {fallbackLabel !== null && (
-              <span className="pg-date" data-testid="program-fallback-date" title={`${fallbackLabel} 마감`}>
-                {fallbackLabel}<span className="pg-date-suffix"> 마감</span>
-              </span>
-            )}
-            <TrendSpark points={points} direction={direction} label="순매수 누적 추이" testId="program-trend" />
-          </>
-        }
-      >
-        <MarketSymbolName windowId={windowId} code={code} />
-      </WindowToolbar>
+      {!collapsed && (
+        <WindowToolbar
+          className="pg-toolbar"
+          trailing={
+            <>
+              {fallbackBadge}
+              {trendSpark}
+            </>
+          }
+        >
+          <MarketSymbolName windowId={windowId} code={code} />
+        </WindowToolbar>
+      )}
       <WindowSummary className="pg-summary" data-direction={direction} title={`순매수 ${netText}주 (${amountText}) · 매수 ${formatQuantity(buy)}주 · 매도 ${formatQuantity(sell)}주`}>
         <Figure label="순매수" tone={direction === "flat" ? undefined : direction}>
           <span data-testid="program-net-qty">{netText}</span>주
@@ -134,6 +139,8 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
         <span className="pg-totals">
           <span>매수 <b data-testid="program-buy-qty">{formatQuantity(buy)}</b> · 매도 <b data-testid="program-sell-qty">{formatQuantity(sell)}</b></span>
         </span>
+        {collapsed && fallbackBadge}
+        {collapsed && trendSpark}
       </WindowSummary>
     </>
   );
@@ -191,6 +198,7 @@ const Table = memo(function Table({
 });
 
 function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
+  const collapsed = useSymbolRowCollapsed(id);
   const windowVisible = useWindowVisible();
   const replayEnabled = useBookReplayEnabled(code, id);
   const cursor = useWorkspaceReplayCursor(code, id);
@@ -291,7 +299,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   if (replay.kind === "none") {
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="none">
-        <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>
+        {!collapsed && <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>}
         {replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />}
         {statusBar}
       </div>
@@ -302,7 +310,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     if (replay.rowCount === 0) {
       return (
         <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
-          <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>
+          {!collapsed && <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>}
           <EmptyState
             title={
               replay.venueScope === "krx_archive"
@@ -316,7 +324,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     }
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
-        <Summary windowId={id} code={code} latest={replay.latest} trend={replay.trend} fallbackDate={null} />
+        <Summary windowId={id} code={code} latest={replay.latest} trend={replay.trend} fallbackDate={null} collapsed={collapsed} />
         <Table lines={replay.lines} previousClose={effectivePreviousClose} />
         {statusBar}
       </div>
@@ -330,7 +338,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     : <Table lines={lines} previousClose={effectivePreviousClose} truncated={history.data?.truncated === true} droppedLines={live.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>
-      {showData ? <Summary windowId={id} code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} /> : <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>}
+      {showData ? <Summary windowId={id} code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} collapsed={collapsed} /> : !collapsed && <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>}
       {content}
       {statusBar}
     </div>

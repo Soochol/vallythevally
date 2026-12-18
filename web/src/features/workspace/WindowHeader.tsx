@@ -6,6 +6,7 @@ import { ChartHeadTools } from "./ChartHeadTools";
 import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
+import { WindowHeadSlotHost } from "./windowHeadSlot";
 import { WindowSubject } from "./WindowSubject";
 
 type HeaderProps = { window: WindowState } & (
@@ -26,7 +27,9 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
       <LinkDot window={window} selected />
       {window.kind === "screener" && <ScreenerUpdatingMark />}
       <IntegratedBadge id={window.id} kind={window.kind} />
+      <WindowHeadSlotHost windowId={window.id} slot="badges" />
       <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}{window.kind === "index_intraday" && <IndexIntradayHeadTools windowId={window.id} variant="window" />}
+        <WindowHeadSlotHost windowId={window.id} slot="tools" />
         <span className="window-frame-ctl">{action ? (
           <button type="button" className="window-action" aria-label={`${name} 붙이기`} title="붙이기" onClick={action.run}><DockIcon size={14} /></button>
         ) : (

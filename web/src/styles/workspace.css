@@ -164,6 +164,9 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-subject::before { content:"· "; color:var(--text-3); }
 @container (width < 300px) { .window-subject { display:none; } }
 .window-actions { display:flex; flex:none; align-items:center; margin-left:auto; gap:var(--s0); }
+.window-head-slot { display:inline-flex; flex:none; align-items:center; gap:var(--s1); }
+.window-head-slot:empty { display:none; }
+.window-head-slot .bk-settings { margin-left:0; padding-left:0; }
 .window-action { position:relative; display:grid; place-items:center; width:var(--size-24); height:var(--size-24); border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .window-action:hover:not(:disabled):not([aria-disabled=true]) { background:var(--hover); color:var(--text); }
 .window-action[aria-pressed=true] { background:var(--accent-soft); color:var(--text); }

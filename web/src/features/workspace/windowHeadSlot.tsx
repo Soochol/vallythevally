@@ -1,0 +1,83 @@
+import { type ReactNode, useCallback, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import type { WindowId } from "../../layout/kinds";
+
+export type WindowHeadSlotKind = "badges" | "tools";
+
+const slots = new Map<string, HTMLElement>();
+const listeners = new Map<string, Set<() => void>>();
+
+const slotKey = (windowId: WindowId, slot: WindowHeadSlotKind): string => `${windowId}:${slot}`;
+
+function notify(key: string): void {
+  const bucket = listeners.get(key);
+  if (!bucket) return;
+  for (const listener of bucket) listener();
+}
+
+function subscribe(key: string, listener: () => void): () => void {
+  let bucket = listeners.get(key);
+  if (!bucket) {
+    bucket = new Set();
+    listeners.set(key, bucket);
+  }
+  bucket.add(listener);
+  return () => {
+    bucket.delete(listener);
+    if (bucket.size === 0) listeners.delete(key);
+  };
+}
+
+export function WindowHeadSlotHost({
+  windowId,
+  slot,
+}: {
+  readonly windowId: WindowId;
+  readonly slot: WindowHeadSlotKind;
+}) {
+  const key = slotKey(windowId, slot);
+  const register = useCallback(
+    (node: HTMLSpanElement | null) => {
+      if (node === null) return;
+      slots.set(key, node);
+      notify(key);
+      return () => {
+        if (slots.get(key) === node) {
+          slots.delete(key);
+          notify(key);
+        }
+      };
+    },
+    [key],
+  );
+  return (
+    <span
+      ref={register}
+      className="window-head-slot"
+      data-head-slot={slot}
+      onPointerDown={slot === "tools" ? (event) => event.stopPropagation() : undefined}
+    />
+  );
+}
+
+export function useWindowHeadSlot(windowId: WindowId, slot: WindowHeadSlotKind): HTMLElement | null {
+  const key = slotKey(windowId, slot);
+  return useSyncExternalStore(
+    useCallback((listener) => subscribe(key, listener), [key]),
+    () => slots.get(key) ?? null,
+    () => null,
+  );
+}
+
+export function WindowHeadSlot({
+  windowId,
+  slot,
+  children,
+}: {
+  readonly windowId: WindowId;
+  readonly slot: WindowHeadSlotKind;
+  readonly children: ReactNode;
+}) {
+  const target = useWindowHeadSlot(windowId, slot);
+  return target === null ? null : createPortal(children, target);
+}

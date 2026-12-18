@@ -17,6 +17,15 @@
   min-width: 0;
 }
 
+.news-toolbar:not(:has(.news-title-label)) .win-toolbar-trailing {
+  margin-left: 0;
+  width: 100%;
+}
+
+.news-toolbar:not(:has(.news-title-label)) .news-scope {
+  margin-left: auto;
+}
+
 .news-title-label {
   flex: 1 1 auto;
   min-width: 0;
