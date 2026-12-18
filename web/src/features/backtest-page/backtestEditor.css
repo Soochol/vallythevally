@@ -257,7 +257,7 @@
 .bt-speech-input {
   flex: 1 1 16rem;
   min-width: 0;
-  min-height: var(--touch-min);
+  min-height: var(--ctl-m);
   padding: 0 var(--s2);
   border: 0;
   border-radius: var(--r-m);

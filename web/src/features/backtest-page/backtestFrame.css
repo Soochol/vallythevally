@@ -53,7 +53,7 @@
 }
 
 .bt-segment button {
-  min-height: var(--touch-min);
+  min-height: var(--ctl-m);
   padding: 0 var(--s3);
   border: 0;
   background: var(--surface);
@@ -300,7 +300,6 @@
   .bt-command .bt-segment button,
   .bt-command .bt-periods button,
   .bt-command .bt-tool {
-    min-height: var(--ctl-m);
     padding: 0 var(--s2);
   }
 
@@ -362,7 +361,7 @@
 }
 
 .bt-tabs [role="tab"] {
-  min-height: var(--touch-min);
+  min-height: var(--ctl-m);
   padding: 0 var(--s3);
   border: 0;
   border-radius: var(--r-s);
@@ -480,7 +479,7 @@
 }
 
 .bt-periods button {
-  min-height: var(--touch-min);
+  min-height: var(--ctl-m);
   padding: 0 var(--s3);
   border: 0;
   border-radius: var(--r-pill);
@@ -548,7 +547,7 @@
 }
 
 .bt-tool {
-  min-height: var(--touch-min);
+  min-height: var(--ctl-m);
   padding: 0 var(--s3);
   border: 0;
   border-radius: var(--r-pill);
