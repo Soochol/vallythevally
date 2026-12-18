@@ -342,7 +342,7 @@
 .od-confirm-side { font-size:var(--fs-l); font-weight:600; color:var(--text-2); }
 .od-confirm-side[data-side=buy] { color:var(--up); }
 .od-confirm-side[data-side=sell] { color:var(--down); }
-.od-confirm-amount { margin-left:auto; color:var(--text); font-size:var(--fs-l); font-weight:700; font-variant-numeric:tabular-nums; }
+.od-confirm-amount { margin-left:auto; color:var(--text); font-size:var(--fs-l); font-weight:600; font-variant-numeric:tabular-nums; }
 .od-confirm-facts { display:flex; flex-direction:column; gap:var(--s2); margin:0; font-size:var(--fs-s); }
 .od-confirm-facts > div { display:flex; justify-content:space-between; gap:var(--s3); }
 .od-confirm-facts dt { color:var(--text-2); }

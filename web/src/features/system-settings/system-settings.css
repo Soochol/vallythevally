@@ -55,5 +55,3 @@
     .sys-dialog .ui-chip { min-height: var(--touch-min); min-width: var(--touch-min); }
   }
 }
-
-.ui-popover.ui-dialog-backdrop .ui-dialog.sys-window[data-solid] { background: var(--surface); }

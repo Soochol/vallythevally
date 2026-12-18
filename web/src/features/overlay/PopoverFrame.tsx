@@ -8,7 +8,7 @@ type PopoverHead =
   | { readonly search: ReactNode };
 
 interface PopoverFrameProps {
-  readonly head: PopoverHead;
+  readonly head?: PopoverHead;
   readonly footer?: ReactNode;
   readonly className?: string;
   readonly children?: ReactNode;
@@ -17,7 +17,7 @@ interface PopoverFrameProps {
 export function PopoverFrame({ head, footer, className = "", children }: PopoverFrameProps) {
   return (
     <div className={className ? `pop-frame ${className}` : "pop-frame"}>
-      {"search" in head ? (
+      {head !== undefined && ("search" in head ? (
         <div className="pop-frame-search">{head.search}</div>
       ) : (
         <div className="pop-frame-head">
@@ -29,7 +29,7 @@ export function PopoverFrame({ head, footer, className = "", children }: Popover
             </button>
           )}
         </div>
-      )}
+      ))}
       <div className="pop-frame-body">{children}</div>
       {footer !== undefined && <div className="pop-frame-foot">{footer}</div>}
     </div>
@@ -145,7 +145,7 @@ export function PopItem({ selected = false, role = "menuitemradio", lead, meta, 
       data-selected={selected ? "" : undefined}
       className={className ? `pop-item ${className}` : "pop-item"}
     >
-      {lead}
+      {lead !== undefined && <span className="pop-item-lead" aria-hidden="true">{lead}</span>}
       <span className="pop-item-label">{children}</span>
       {meta !== undefined && <span className="pop-item-meta">{meta}</span>}
     </button>

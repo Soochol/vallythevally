@@ -51,6 +51,14 @@ test("보조 글과 닫기와 아래 동작은 주었을 때만 생기고 search
   expect(childClasses(container.firstElementChild!)).toEqual(["pop-frame-search", "pop-frame-body"]);
   expect(container.querySelector(".pop-frame-head")).toBeNull();
   expect(screen.getByRole("textbox", { name: "종목 입력" }).getAttribute("placeholder")).toBe("종목 이름이나 코드");
+
+  rerender(<PopoverFrame>본문만</PopoverFrame>);
+  expect(childClasses(container.firstElementChild!)).toEqual(["pop-frame-body"]);
+  expect(container.querySelector(".pop-frame-head")).toBeNull();
+  expect(container.querySelector(".pop-frame-search")).toBeNull();
+
+  rerender(<PopoverFrame footer={<span>아래</span>}>본문</PopoverFrame>);
+  expect(childClasses(container.firstElementChild!)).toEqual(["pop-frame-body", "pop-frame-foot"]);
 });
 
 test("PopGroup은 이름표가 붙은 group이고 PopRow는 이름, 설명, 조작 순서다", () => {
@@ -111,6 +119,12 @@ test("PopItem은 고른 줄에 역할에 맞는 속성과 data-selected를 두�
   const item = screen.getByRole("menuitem", { name: "삼성전자" });
   expect(item.hasAttribute("aria-checked")).toBe(false);
   expect(item.hasAttribute("aria-selected")).toBe(false);
+
+  rerender(<PopItem role="menuitem" lead={<svg data-testid="lead-icon" />}>삼성전자</PopItem>);
+  const withLead = screen.getByRole("menuitem", { name: "삼성전자" });
+  const lead = withLead.querySelector(".pop-item-lead");
+  expect(lead?.getAttribute("aria-hidden")).toBe("true");
+  expect(lead?.querySelector("[data-testid=lead-icon]")).not.toBeNull();
 });
 
 function MenuHost({ framed }: { framed: boolean }) {
@@ -150,7 +164,9 @@ test("frame이 없는 RadioMenu는 지금 모양 그대로 체크 표시 칸을 
   render(<MenuHost framed={false} />);
   const menu = screen.getByRole("menu", { name: "가격축" });
   expect(menu.classList.contains("ui-menu-framed")).toBe(false);
-  expect(menu.querySelector(".pop-frame")).toBeNull();
+  const frame = menu.querySelector(".pop-frame");
+  expect(frame).not.toBeNull();
+  expect(frame?.querySelector(".pop-frame-head")).toBeNull();
   expect(menu.querySelectorAll("[data-menu-icon]")).toHaveLength(2);
   expect(menu.querySelector("[aria-checked=true] svg")).not.toBeNull();
 });
@@ -178,4 +194,27 @@ test("frame을 준 Menu의 action 항목은 아이콘이 있을 때만 아이콘
   expect(menu.querySelectorAll("[data-menu-icon]")).toHaveLength(1);
   expect(within(menu).getByRole("menuitem", { name: /이 가격에 수평선/ }).querySelector("[data-menu-icon]")).toBeNull();
   expect(within(menu).getByTestId("icon")).toBeTruthy();
+});
+
+test("frame이 없는 글자 전용 action Menu는 빈 아이콘 칸을 두지 않고 아이콘이 섞이면 함께 둔다", () => {
+  function Host({ withIcon }: { withIcon: boolean }) {
+    const root = useRef<HTMLDivElement>(null);
+    return (
+      <div ref={root}>
+        <Menu
+          label="문맥 메뉴"
+          root={root}
+          onClose={() => {}}
+          items={[
+            { kind: "action", label: "복사", icon: withIcon ? <svg data-testid="ctx-icon" /> : undefined, onSelect: () => {} },
+            { kind: "action", label: "삭제", onSelect: () => {} },
+          ]}
+        />
+      </div>
+    );
+  }
+  const { rerender } = render(<Host withIcon={false} />);
+  expect(screen.getByRole("menu", { name: "문맥 메뉴" }).querySelector("[data-menu-icon]")).toBeNull();
+  rerender(<Host withIcon />);
+  expect(screen.getByRole("menu", { name: "문맥 메뉴" }).querySelectorAll("[data-menu-icon]")).toHaveLength(2);
 });

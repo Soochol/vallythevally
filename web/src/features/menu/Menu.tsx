@@ -221,6 +221,8 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
     };
   };
 
+  const framed = frame !== undefined;
+  const hasLeadingIcon = !framed && items.some((it) => it.kind === "action" ? it.icon !== undefined : it.kind === "group" ? it.items.some((g) => g.kind === "action" ? g.icon !== undefined : true) : it.kind === "radio" || it.kind === "check");
   const nextKey = makeKeyFactory();
   const renderedItems = items.map((item) => {
     const key = itemKey(item, nextKey);
@@ -243,9 +245,9 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
       currentRunCol = 0;
       const groupRowStart = gridRows.current.length;
       const registers = item.items.map((_, index) => registerGroupEntry(index, groupRowStart));
-      return <MenuGroup key={key} item={item} columns={gridCols} framed={frame !== undefined} onClose={onClose} onAfterKeepOpen={afterKeepOpen} registers={registers} />;
+      return <MenuGroup key={key} item={item} columns={gridCols} framed={framed} hasLeadingIcon={hasLeadingIcon} onClose={onClose} onAfterKeepOpen={afterKeepOpen} registers={registers} />;
     }
-    return <MenuButton key={key} item={item} framed={frame !== undefined} onClose={onClose} onAfterKeepOpen={afterKeepOpen} register={registerTopLevel()} />;
+    return <MenuButton key={key} item={item} showIconSlot={framed ? item.kind === "action" && item.icon !== undefined : hasLeadingIcon} onClose={onClose} onAfterKeepOpen={afterKeepOpen} register={registerTopLevel()} />;
   });
 
   const content = (
@@ -278,7 +280,7 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
       style={{ minWidth: style?.minWidth }}
       className={`ui-menu ${frame ? "ui-menu-framed " : ""}${className ?? ""}`}
     >
-      {frame ? <PopoverFrame head={{ title: frame.title, aside: frame.aside }}>{content}</PopoverFrame> : content}
+      <PopoverFrame head={frame ? { title: frame.title, aside: frame.aside } : undefined}>{content}</PopoverFrame>
     </Popover>
   );
 }
@@ -290,12 +292,12 @@ function MenuFilterInput({ filter, inputRef }: { filter: MenuFilter; inputRef: R
     className="ui-menu-filter placeholder:text-text-3 focus:border-accent phone:h-11 phone:text-l" />;
 }
 
-function MenuGroup({ item, columns, framed, onClose, onAfterKeepOpen, registers }: { item: Extract<MenuItem, { kind: "group" }>; columns: number; framed: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
+function MenuGroup({ item, columns, framed, hasLeadingIcon, onClose, onAfterKeepOpen, registers }: { item: Extract<MenuItem, { kind: "group" }>; columns: number; framed: boolean; hasLeadingIcon: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
   const labelId = useId();
   const nextKey = makeKeyFactory();
   const isGrid = columns > 1;
   const entries = item.items.map((entry, index) => (
-    <MenuButton key={itemKey(entry, nextKey)} item={entry} framed={framed} onClose={onClose} onAfterKeepOpen={onAfterKeepOpen} register={registers[index] ?? (() => {})} />
+    <MenuButton key={itemKey(entry, nextKey)} item={entry} showIconSlot={framed ? entry.kind === "action" && entry.icon !== undefined : hasLeadingIcon} onClose={onClose} onAfterKeepOpen={onAfterKeepOpen} register={registers[index] ?? (() => {})} />
   ));
   return (
     <div role="group" className={`flex flex-col ${isGrid ? "col-span-full" : ""}`} {...(item.labelShown ? { "aria-labelledby": labelId } : { "aria-label": item.label })}>
@@ -313,7 +315,7 @@ function MenuGroup({ item, columns, framed, onClose, onAfterKeepOpen, registers 
   );
 }
 
-function MenuButton({ item, framed, onClose, onAfterKeepOpen, register }: { item: Focusable; framed: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; register(el: HTMLButtonElement | null): void }) {
+function MenuButton({ item, showIconSlot, onClose, onAfterKeepOpen, register }: { item: Focusable; showIconSlot: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; register(el: HTMLButtonElement | null): void }) {
   const checkable = item.kind !== "action";
   const labelId = useId();
   const reasonId = useId();
@@ -343,7 +345,7 @@ function MenuButton({ item, framed, onClose, onAfterKeepOpen, register }: { item
         else onClose(true);
       }}
     >
-      {(!framed || (item.kind === "action" && item.icon)) && (
+      {showIconSlot && (
         <span data-menu-icon="" className="grid w-4 place-items-center">{item.kind === "action" ? item.icon : item.checked && <CheckIcon />}</span>
       )}
       {item.kind !== "action" && item.icon}
