@@ -1,6 +1,9 @@
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import type { VaultBlobConflict } from "../api/generated/contract/VaultBlobConflict";
 import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
+import { ApiRequestError } from "../api/http";
+import { withReadRetry } from "../api/retry";
+import { useServerClock } from "../api/serverClock";
 import { base64url, bindDeviceKey, type DeviceSigner } from "../feed/ticket";
 import { kdfText } from "../vault/sync";
 
@@ -63,12 +66,20 @@ function conflictLatest(body: unknown): VaultBlobView | null {
   return null;
 }
 
+function retryAtOf(body: unknown): number | null {
+  if (body !== null && typeof body === "object" && "retryAt" in body && typeof body.retryAt === "number" && Number.isFinite(body.retryAt)) {
+    return body.retryAt;
+  }
+  return null;
+}
+
 async function signedSend(signer: DeviceSigner, send: (signedAtMs: number) => Promise<Response>, fetcher: typeof fetch, now: () => number): Promise<SendResult> {
   let last = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     const signedAtMs = Math.max(now(), last + 1);
     last = signedAtMs;
     const response = await send(signedAtMs);
+    useServerClock.getState().observe(response.headers.get("Date"), performance.now());
     if (response.ok) return { ok: true, response };
     const body = await readJsonBody(response);
     const code = errorCodeOf(body);
@@ -81,12 +92,45 @@ async function signedSend(signer: DeviceSigner, send: (signedAtMs: number) => Pr
 const json = { "Content-Type": "application/json" };
 
 export async function fetchBlob(signer: DeviceSigner, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<VaultBlobView | null> {
-  const result = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { credentials: "include", headers: { "x-tikk-signed-at": String(signedAtMs), "x-tikk-signature": base64url(await signer.sign(readSigningInput(signedAtMs))) } }), fetcher, now);
-  if (!result.ok) {
-    if (result.status === 404) return null;
-    throw new VaultSyncError(result.status, result.code);
+  const pending: { wrapped: { readonly sentinel: ApiRequestError; readonly original: unknown } | null } = { wrapped: null };
+  try {
+    return await withReadRetry(async () => {
+      const result = await signedSend(
+        signer,
+        async (signedAtMs) => {
+          const signature = base64url(await signer.sign(readSigningInput(signedAtMs)));
+          try {
+            return await fetcher(PATH, { credentials: "include", headers: { "x-tikk-signed-at": String(signedAtMs), "x-tikk-signature": signature } });
+          } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") throw error;
+            const sentinel = new ApiRequestError("network", "서버에 연결하지 못했습니다");
+            pending.wrapped = { sentinel, original: error };
+            throw sentinel;
+          }
+        },
+        fetcher,
+        now,
+      );
+      if (!result.ok) {
+        if (result.status === 404) return null;
+        const retryAt = result.status === 429 || result.status === 503 ? retryAtOf(result.body) : null;
+        const original = new VaultSyncError(result.status, result.code);
+        if (retryAt !== null) {
+          const sentinel = new ApiRequestError(result.status === 503 ? "collector_unavailable" : "internal", result.code ?? (result.status === 429 ? "rate_limited" : "unavailable"), {
+            reason: result.status === 429 ? "rate_limited" : null,
+            retryAt,
+          });
+          pending.wrapped = { sentinel, original };
+          throw sentinel;
+        }
+        throw original;
+      }
+      return (await result.response.json()) as VaultBlobView;
+    });
+  } catch (error) {
+    if (pending.wrapped !== null && error === pending.wrapped.sentinel) throw pending.wrapped.original;
+    throw error;
   }
-  return (await result.response.json()) as VaultBlobView;
 }
 
 export async function putBlob(signer: DeviceSigner, readVersion: number, blob: VaultBlob, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {

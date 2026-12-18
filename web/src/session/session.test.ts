@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiRequestError } from "../api/http";
+import { useServerClock } from "../api/serverClock";
 import { useAccountStore } from "../stores/account";
 import { useServerModeStore } from "../api/serverMode";
 import { isOperator, loginStartPath, parseRoles, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
@@ -11,6 +12,11 @@ beforeEach(() => {
   useAccountStore.setState({ status: null });
   useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
   useSessionProfileStore.setState({ nickname: null, email: null });
+  useServerClock.setState({ serverTimeOrigin: null });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("세션 응답을 계정 상태로 바꾼다", () => {
@@ -49,6 +55,41 @@ describe("로그인 상태 읽기", () => {
       reason: "rate_limited",
       message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.",
     });
+  });
+
+  test("429 응답은 retryAt과 Date 헤더를 보존하고 스스로 재시도하지 않는다", async () => {
+    const serverMs = Date.parse("2026-11-09T10:00:00Z");
+    const retryAt = serverMs / 1000 + 2;
+    const fetcher = vi.fn(async () =>
+      new Response(JSON.stringify({ code: "rate_limited", message: "요청이 너무 잦습니다", retryAt }), {
+        status: 429,
+        headers: { Date: new Date(serverMs).toUTCString() },
+      }),
+    );
+    await expect(readSession(fetcher as unknown as typeof fetch)).rejects.toMatchObject({
+      reason: "rate_limited",
+      retryAt,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(useServerClock.getState().serverTimeOrigin).not.toBeNull();
+  });
+
+  test("네트워크 오류는 ApiRequestError(network)로 감싸고 중단 시에는 원래 오류를 넘긴다", async () => {
+    const controller = new AbortController();
+    let receivedSignal: AbortSignal | null | undefined;
+    const failing = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      receivedSignal = init?.signal;
+      throw new TypeError("failed to fetch");
+    });
+    await expect(readSession(failing as unknown as typeof fetch, controller.signal)).rejects.toMatchObject({
+      code: "network",
+      message: "서버에 연결하지 못했습니다",
+    });
+    expect(receivedSignal).toBe(controller.signal);
+
+    const abortError = new DOMException("Aborted", "AbortError");
+    controller.abort(abortError);
+    await expect(readSession(vi.fn(async () => { throw abortError; }) as unknown as typeof fetch, controller.signal)).rejects.toBe(abortError);
   });
 
   test("세션 경로를 GET으로 부른다", async () => {
