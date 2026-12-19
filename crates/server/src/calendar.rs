@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
@@ -7,6 +8,22 @@ use domain::{KstDate, Weekday};
 use serde::Deserialize;
 
 use crate::shared_data::CollectorPaths;
+
+pub const DEFAULT_OPEN_MINUTE: u16 = 9 * 60;
+pub const DEFAULT_CLOSE_MINUTE: u16 = 15 * 60 + 30;
+const NEW_YEAR_OPEN_MINUTE: u16 = 10 * 60;
+const MIN_OPEN_MINUTE: u16 = 30;
+const MAX_CLOSE_MINUTE: u16 = 24 * 60 - 31;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TradingHours {
+    pub open_minute: u16,
+    pub close_minute: u16,
+}
+
+impl TradingHours {
+    pub const DEFAULT: Self = Self { open_minute: DEFAULT_OPEN_MINUTE, close_minute: DEFAULT_CLOSE_MINUTE };
+}
 
 #[derive(Deserialize)]
 struct CachedHolidaysFile {
@@ -30,6 +47,64 @@ struct CalendarOverridesFile {
 struct CalendarOverrideEntry {
     kind: String,
     date: u32,
+    #[serde(default)]
+    time: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DayOverride {
+    closed: bool,
+    hours: Option<TradingHours>,
+}
+
+fn parse_hhmm(raw: &str) -> Option<u16> {
+    let (hour, minute) = raw.split_once(':')?;
+    let two_digits = |text: &str| text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit());
+    if !two_digits(hour) || !two_digits(minute) {
+        return None;
+    }
+    let hour: u16 = hour.parse().ok()?;
+    let minute: u16 = minute.parse().ok()?;
+    if hour >= 24 || minute >= 60 {
+        return None;
+    }
+    Some(hour * 60 + minute)
+}
+
+fn parse_shifted_hours(raw: &str) -> Option<TradingHours> {
+    let open_minute = parse_hhmm(raw)?;
+    let shift = i32::from(open_minute) - i32::from(DEFAULT_OPEN_MINUTE);
+    let close_minute = i32::from(DEFAULT_CLOSE_MINUTE) + shift;
+    if open_minute < MIN_OPEN_MINUTE || close_minute <= i32::from(open_minute) || close_minute > i32::from(MAX_CLOSE_MINUTE) {
+        return None;
+    }
+    Some(TradingHours { open_minute, close_minute: close_minute as u16 })
+}
+
+fn parse_overrides_file(raw: &str) -> HashMap<u32, DayOverride> {
+    let Ok(file) = serde_json::from_str::<CalendarOverridesFile>(raw) else {
+        return HashMap::new();
+    };
+    if file.version != 1 {
+        return HashMap::new();
+    }
+    let mut map = HashMap::new();
+    for entry in file.days {
+        match entry.kind.as_str() {
+            "open" => {
+                map.entry(entry.date).or_insert(DayOverride { closed: false, hours: None });
+            }
+            "closed" => {
+                map.entry(entry.date).or_insert(DayOverride { closed: true, hours: None });
+            }
+            "open_at" => {
+                let hours = entry.time.as_deref().and_then(parse_shifted_hours);
+                map.entry(entry.date).or_insert(DayOverride { closed: false, hours });
+            }
+            _ => {}
+        }
+    }
+    map
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,14 +142,14 @@ impl FileStamp {
 
 #[derive(Default)]
 struct CalendarFileCache {
-    overrides: HashMap<PathBuf, (FileStamp, HashMap<u32, bool>)>,
-    holidays: HashMap<PathBuf, (FileStamp, i32, HashSet<u32>)>,
+    overrides: HashMap<PathBuf, (FileStamp, HashMap<u32, DayOverride>)>,
+    holidays: HashMap<PathBuf, (FileStamp, i32, Option<HashSet<u32>>)>,
     #[cfg(test)]
     parse_count: usize,
 }
 
 impl CalendarFileCache {
-    fn override_for(&mut self, path: &Path, target: u32) -> Option<bool> {
+    fn override_for(&mut self, path: &Path, target: u32) -> Option<DayOverride> {
         let Some(stamp) = FileStamp::of(path) else {
             self.overrides.remove(path);
             return None;
@@ -92,53 +167,47 @@ impl CalendarFileCache {
         {
             self.parse_count += 1;
         }
-        let parsed = match serde_json::from_str::<CalendarOverridesFile>(&raw) {
-            Ok(file) if file.version == 1 => {
-                let mut map = HashMap::new();
-                for entry in file.days {
-                    if entry.kind == "open" {
-                        map.entry(entry.date).or_insert(false);
-                    } else if entry.kind == "closed" {
-                        map.entry(entry.date).or_insert(true);
-                    }
-                }
-                map
-            }
-            _ => HashMap::new(),
-        };
+        let parsed = parse_overrides_file(&raw);
         let answer = parsed.get(&target).copied();
         self.overrides.insert(path.to_path_buf(), (stamp, parsed));
         answer
     }
 
-    fn holiday_for(&mut self, path: &Path, year: i32, target: u32) -> bool {
+    fn load_holidays(&mut self, path: &Path, year: i32) -> Option<&HashSet<u32>> {
         let Some(stamp) = FileStamp::of(path) else {
             self.holidays.remove(path);
-            return false;
+            return None;
         };
-        if let Some((cached_stamp, cached_year, dates)) = self.holidays.get(path)
-            && *cached_stamp == stamp
-            && *cached_year == year
-        {
-            return dates.contains(&target);
-        }
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            self.holidays.remove(path);
-            return false;
-        };
-        #[cfg(test)]
-        {
-            self.parse_count += 1;
-        }
-        let parsed = match serde_json::from_str::<CachedHolidaysFile>(&raw) {
-            Ok(file) if file.version == 1 && file.year == year && !file.holidays.is_empty() => {
-                file.holidays.into_iter().map(|entry| entry.date).collect()
+        let is_hit = self
+            .holidays
+            .get(path)
+            .is_some_and(|(cached_stamp, cached_year, _)| *cached_stamp == stamp && *cached_year == year);
+        if !is_hit {
+            let Ok(raw) = std::fs::read_to_string(path) else {
+                self.holidays.remove(path);
+                return None;
+            };
+            #[cfg(test)]
+            {
+                self.parse_count += 1;
             }
-            _ => HashSet::new(),
-        };
-        let answer = parsed.contains(&target);
-        self.holidays.insert(path.to_path_buf(), (stamp, year, parsed));
-        answer
+            let parsed = match serde_json::from_str::<CachedHolidaysFile>(&raw) {
+                Ok(file) if file.version == 1 && file.year == year && !file.holidays.is_empty() => {
+                    Some(file.holidays.into_iter().map(|entry| entry.date).collect())
+                }
+                _ => None,
+            };
+            self.holidays.insert(path.to_path_buf(), (stamp, year, parsed));
+        }
+        self.holidays.get(path).and_then(|(_, _, dates)| dates.as_ref())
+    }
+
+    fn holiday_for(&mut self, path: &Path, year: i32, target: u32) -> bool {
+        self.load_holidays(path, year).is_some_and(|dates| dates.contains(&target))
+    }
+
+    fn has_loaded_holidays(&mut self, path: &Path, year: i32) -> bool {
+        self.load_holidays(path, year).is_some()
     }
 }
 
@@ -184,24 +253,16 @@ fn calendar_dirs(paths: &CollectorPaths) -> Vec<PathBuf> {
     dirs
 }
 
-pub fn is_closed_by_calendar_files(paths: &CollectorPaths, date: KstDate) -> Option<bool> {
-    if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
-        return None;
-    }
+fn is_closed_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date: KstDate) -> Option<bool> {
     let target = date_yyyymmdd_u32(date);
     let year = date.year();
-    let dirs = calendar_dirs(paths);
-    if dirs.is_empty() {
-        return None;
-    }
-    let mut guard = cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    for dir in &dirs {
+    for dir in dirs {
         let path = dir.join("overrides.json");
-        if let Some(closed) = guard.override_for(&path, target) {
-            return Some(closed);
+        if let Some(ov) = guard.override_for(&path, target) {
+            return Some(ov.closed);
         }
     }
-    for dir in &dirs {
+    for dir in dirs {
         let path = dir.join(format!("holidays-{year}.json"));
         if guard.holiday_for(&path, year, target) {
             return Some(true);
@@ -210,32 +271,97 @@ pub fn is_closed_by_calendar_files(paths: &CollectorPaths, date: KstDate) -> Opt
     None
 }
 
+fn is_trading_day_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date: KstDate) -> bool {
+    match is_closed_in_dirs(guard, dirs, date) {
+        Some(closed) => !closed,
+        None => is_weekday(date),
+    }
+}
+
+fn has_loaded_holidays_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], year: i32) -> bool {
+    dirs.iter().any(|dir| guard.has_loaded_holidays(&dir.join(format!("holidays-{year}.json")), year))
+}
+
+pub fn is_closed_by_calendar_files(paths: &CollectorPaths, date: KstDate) -> Option<bool> {
+    if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
+        return None;
+    }
+    let dirs = calendar_dirs(paths);
+    if dirs.is_empty() {
+        return None;
+    }
+    let mut guard = cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    is_closed_in_dirs(&mut guard, &dirs, date)
+}
+
+pub fn trading_hours_for(paths: &CollectorPaths, date: KstDate) -> TradingHours {
+    if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
+        return TradingHours::DEFAULT;
+    }
+    let dirs = calendar_dirs(paths);
+    if dirs.is_empty() {
+        return TradingHours::DEFAULT;
+    }
+    let target = date_yyyymmdd_u32(date);
+    let mut guard = cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for dir in &dirs {
+        let path = dir.join("overrides.json");
+        if let Some(ov) = guard.override_for(&path, target) {
+            if ov.closed {
+                return TradingHours::DEFAULT;
+            }
+            if let Some(hours) = ov.hours {
+                return hours;
+            }
+            break;
+        }
+    }
+    if date.month() == 1
+        && has_loaded_holidays_in_dirs(&mut guard, &dirs, date.year())
+        && is_trading_day_in_dirs(&mut guard, &dirs, date)
+        && (1..date.day()).all(|day| KstDate::new(date.year(), 1, day).is_some_and(|earlier| !is_trading_day_in_dirs(&mut guard, &dirs, earlier)))
+    {
+        return TradingHours { open_minute: NEW_YEAR_OPEN_MINUTE, close_minute: DEFAULT_CLOSE_MINUTE };
+    }
+    TradingHours::DEFAULT
+}
+
+pub async fn trading_hours_async(paths: CollectorPaths, date: KstDate) -> TradingHours {
+    if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
+        return TradingHours::DEFAULT;
+    }
+    tokio::task::spawn_blocking(move || trading_hours_for(&paths, date))
+        .await
+        .unwrap_or(TradingHours::DEFAULT)
+}
+
 pub struct TradingDayCalendar {
     overrides: HashMap<u32, bool>,
+    open_hours: HashMap<u32, TradingHours>,
     holidays: HashSet<u32>,
+    loaded_holiday_years: HashSet<i32>,
 }
 
 impl TradingDayCalendar {
     pub fn load(paths: &CollectorPaths, years: impl IntoIterator<Item = i32>) -> Self {
         let dirs = calendar_dirs(paths);
         let mut overrides = HashMap::new();
+        let mut open_hours = HashMap::new();
         for dir in &dirs {
             let path = dir.join("overrides.json");
             let Ok(raw) = std::fs::read_to_string(&path) else { continue };
-            let Ok(file) = serde_json::from_str::<CalendarOverridesFile>(&raw) else { continue };
-            if file.version != 1 {
-                continue;
-            }
-            for entry in file.days {
-                if entry.kind == "open" {
-                    overrides.entry(entry.date).or_insert(false);
-                } else if entry.kind == "closed" {
-                    overrides.entry(entry.date).or_insert(true);
+            for (date, ov) in parse_overrides_file(&raw) {
+                if let Entry::Vacant(slot) = overrides.entry(date) {
+                    slot.insert(ov.closed);
+                    if let Some(hours) = ov.hours {
+                        open_hours.insert(date, hours);
+                    }
                 }
             }
         }
         let unique_years: HashSet<i32> = years.into_iter().collect();
         let mut holidays = HashSet::new();
+        let mut loaded_holiday_years = HashSet::new();
         for year in unique_years {
             for dir in &dirs {
                 let path = dir.join(format!("holidays-{year}.json"));
@@ -244,12 +370,13 @@ impl TradingDayCalendar {
                 if file.version != 1 || file.year != year || file.holidays.is_empty() {
                     continue;
                 }
+                loaded_holiday_years.insert(year);
                 for entry in file.holidays {
                     holidays.insert(entry.date);
                 }
             }
         }
-        Self { overrides, holidays }
+        Self { overrides, open_hours, holidays, loaded_holiday_years }
     }
 
     pub fn is_trading_day(&self, date: KstDate) -> bool {
@@ -261,6 +388,28 @@ impl TradingDayCalendar {
             return false;
         }
         !matches!(date.weekday(), Weekday::Sat | Weekday::Sun)
+    }
+
+    fn first_trading_day_of_year(&self, year: i32) -> Option<KstDate> {
+        (1..=31).filter_map(|day| KstDate::new(year, 1, day)).find(|&date| self.is_trading_day(date))
+    }
+
+    fn is_first_trading_day_of_year(&self, date: KstDate) -> bool {
+        date.month() == 1 && self.first_trading_day_of_year(date.year()) == Some(date)
+    }
+
+    pub fn trading_hours(&self, date: KstDate) -> TradingHours {
+        let target = date_yyyymmdd_u32(date);
+        if let Some(&hours) = self.open_hours.get(&target) {
+            return hours;
+        }
+        if date.month() == 1
+            && self.loaded_holiday_years.contains(&date.year())
+            && self.is_first_trading_day_of_year(date)
+        {
+            return TradingHours { open_minute: NEW_YEAR_OPEN_MINUTE, close_minute: DEFAULT_CLOSE_MINUTE };
+        }
+        TradingHours::DEFAULT
     }
 
     pub fn snapshot_days(&self) -> (Vec<String>, Vec<String>) {
@@ -280,6 +429,34 @@ impl TradingDayCalendar {
         let format = |date: u32| format!("{date:08}");
         (closed.into_iter().map(format).collect(), open.into_iter().map(format).collect())
     }
+
+    pub fn snapshot_trading_hours(&self) -> Vec<crate::api::TradingHoursOverride> {
+        let mut by_date: HashMap<u32, TradingHours> = HashMap::new();
+        for (&raw_date, &hours) in &self.open_hours {
+            let Some(date) = parse_yyyymmdd_u32(raw_date) else { continue };
+            if self.is_trading_day(date) && hours != TradingHours::DEFAULT {
+                by_date.insert(raw_date, hours);
+            }
+        }
+        for &year in &self.loaded_holiday_years {
+            if let Some(first) = self.first_trading_day_of_year(year) {
+                let raw_date = date_yyyymmdd_u32(first);
+                if !self.open_hours.contains_key(&raw_date) {
+                    by_date.insert(raw_date, TradingHours { open_minute: NEW_YEAR_OPEN_MINUTE, close_minute: DEFAULT_CLOSE_MINUTE });
+                }
+            }
+        }
+        let mut entries: Vec<(u32, TradingHours)> = by_date.into_iter().collect();
+        entries.sort_unstable_by_key(|(date, _)| *date);
+        entries
+            .into_iter()
+            .map(|(date, hours)| crate::api::TradingHoursOverride {
+                date: format!("{date:08}"),
+                open_minute: hours.open_minute,
+                close_minute: hours.close_minute,
+            })
+            .collect()
+    }
 }
 
 pub fn is_trading_day(paths: &CollectorPaths, date: KstDate) -> bool {
@@ -294,11 +471,17 @@ pub struct CalendarSnapshot {
     pub market_closed_today: bool,
     pub closed_days: Option<Vec<String>>,
     pub open_overrides: Option<Vec<String>>,
+    pub trading_hours: Option<Vec<crate::api::TradingHoursOverride>>,
 }
 
 impl CalendarSnapshot {
     pub fn weekdays_only(date: KstDate) -> Self {
-        Self { market_closed_today: !is_weekday(date), closed_days: None, open_overrides: None }
+        Self {
+            market_closed_today: !is_weekday(date),
+            closed_days: None,
+            open_overrides: None,
+            trading_hours: None,
+        }
     }
 
     pub fn server_mode(self, mode: crate::api::ServerModeKind) -> crate::api::ServerMode {
@@ -307,6 +490,7 @@ impl CalendarSnapshot {
             market_closed_today: self.market_closed_today,
             closed_days: self.closed_days,
             open_overrides: self.open_overrides,
+            trading_hours: self.trading_hours,
         }
     }
 
@@ -318,10 +502,12 @@ impl CalendarSnapshot {
         tokio::task::spawn_blocking(move || {
             let calendar = TradingDayCalendar::load(&paths, [year - 1, year, year + 1]);
             let (closed_days, open_overrides) = calendar.snapshot_days();
+            let trading_hours = calendar.snapshot_trading_hours();
             Self {
                 market_closed_today: !calendar.is_trading_day(date),
                 closed_days: (!closed_days.is_empty()).then_some(closed_days),
                 open_overrides: (!open_overrides.is_empty()).then_some(open_overrides),
+                trading_hours: (!trading_hours.is_empty()).then_some(trading_hours),
             }
         })
         .await
@@ -397,10 +583,12 @@ mod tests {
 
     #[test]
     fn server_mode_copies_calendar_snapshot_fields() {
+        let hours = vec![crate::api::TradingHoursOverride { date: "20261119".to_owned(), open_minute: 600, close_minute: 990 }];
         let snapshot = CalendarSnapshot {
             market_closed_today: true,
             closed_days: Some(vec!["20261225".to_owned()]),
             open_overrides: Some(vec!["20261231".to_owned()]),
+            trading_hours: Some(hours.clone()),
         };
         assert_eq!(
             snapshot.server_mode(crate::api::ServerModeKind::Public),
@@ -409,7 +597,107 @@ mod tests {
                 market_closed_today: true,
                 closed_days: Some(vec!["20261225".to_owned()]),
                 open_overrides: Some(vec!["20261231".to_owned()]),
+                trading_hours: Some(hours),
             }
         );
+    }
+
+    #[tokio::test]
+    async fn open_at_shifts_close_minute_and_surfaces_in_snapshot_and_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        let cal = dir.path().join("calendar");
+        std::fs::create_dir_all(&cal).unwrap();
+        std::fs::write(
+            cal.join("overrides.json"),
+            r#"{"version":1,"days":[{"kind":"open_at","date":20261119,"time":"10:00","reason":"수능"}]}"#,
+        )
+        .unwrap();
+        let paths = CollectorPaths::shared_only(dir.path().to_path_buf());
+
+        let expected = TradingHours { open_minute: 600, close_minute: 990 };
+        assert_eq!(trading_hours_for(&paths, day(2026, 11, 19)), expected);
+        assert_eq!(trading_hours_for(&paths, day(2026, 11, 20)), TradingHours::DEFAULT);
+        assert!(is_trading_day(&paths, day(2026, 11, 19)));
+
+        let snapshot = CalendarSnapshot::load_async(paths, day(2026, 11, 19)).await;
+        assert_eq!(snapshot.open_overrides, Some(vec!["20261119".to_owned()]));
+        assert_eq!(
+            snapshot.trading_hours,
+            Some(vec![crate::api::TradingHoursOverride { date: "20261119".to_owned(), open_minute: 600, close_minute: 990 }])
+        );
+        let mode = snapshot.server_mode(crate::api::ServerModeKind::Local);
+        assert_eq!(
+            mode.trading_hours,
+            Some(vec![crate::api::TradingHoursOverride { date: "20261119".to_owned(), open_minute: 600, close_minute: 990 }])
+        );
+    }
+
+    #[tokio::test]
+    async fn new_year_first_trading_day_delays_open_only_when_holidays_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let cal = dir.path().join("calendar");
+        std::fs::create_dir_all(&cal).unwrap();
+        let paths = CollectorPaths::shared_only(dir.path().to_path_buf());
+
+        assert_eq!(trading_hours_for(&paths, day(2026, 1, 2)), TradingHours::DEFAULT);
+        let before = CalendarSnapshot::load_async(paths.clone(), day(2026, 1, 2)).await;
+        assert_eq!(before.trading_hours, None);
+
+        std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20260101}]}"#).unwrap();
+        assert_eq!(trading_hours_for(&paths, day(2026, 1, 2)), TradingHours { open_minute: 600, close_minute: 930 });
+        assert_eq!(trading_hours_for(&paths, day(2026, 1, 5)), TradingHours::DEFAULT);
+
+        let after = CalendarSnapshot::load_async(paths, day(2026, 1, 2)).await;
+        assert_eq!(
+            after.trading_hours,
+            Some(vec![crate::api::TradingHoursOverride { date: "20260102".to_owned(), open_minute: 600, close_minute: 930 }])
+        );
+    }
+
+    #[test]
+    fn malformed_open_at_times_are_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let cal = dir.path().join("calendar");
+        std::fs::create_dir_all(&cal).unwrap();
+        std::fs::write(
+            cal.join("overrides.json"),
+            r#"{"version":1,"days":[
+                {"kind":"open_at","date":20261116,"time":"25:00"},
+                {"kind":"open_at","date":20261117,"time":"00:10"},
+                {"kind":"open_at","date":20261118,"time":"23:20"},
+                {"kind":"open_at","date":20261119,"time":"9:00"},
+                {"kind":"open_at","date":20261120}
+            ]}"#,
+        )
+        .unwrap();
+        let paths = CollectorPaths::shared_only(dir.path().to_path_buf());
+
+        for d in [day(2026, 11, 16), day(2026, 11, 17), day(2026, 11, 18), day(2026, 11, 19), day(2026, 11, 20)] {
+            assert_eq!(trading_hours_for(&paths, d), TradingHours::DEFAULT);
+        }
+        let calendar = TradingDayCalendar::load(&paths, [2026]);
+        assert!(calendar.snapshot_trading_hours().is_empty());
+    }
+
+    #[tokio::test]
+    async fn explicit_default_open_at_overrides_new_year_delay_and_is_omitted_from_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let cal = dir.path().join("calendar");
+        std::fs::create_dir_all(&cal).unwrap();
+        std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20260101}]}"#).unwrap();
+        std::fs::write(
+            cal.join("overrides.json"),
+            r#"{"version":1,"days":[{"kind":"open_at","date":20260102,"time":"09:00"}]}"#,
+        )
+        .unwrap();
+        let paths = CollectorPaths::shared_only(dir.path().to_path_buf());
+
+        assert_eq!(trading_hours_for(&paths, day(2026, 1, 2)), TradingHours::DEFAULT);
+        let calendar = TradingDayCalendar::load(&paths, [2026]);
+        assert_eq!(calendar.trading_hours(day(2026, 1, 2)), TradingHours::DEFAULT);
+        assert!(calendar.snapshot_trading_hours().is_empty());
+
+        let snapshot = CalendarSnapshot::load_async(paths, day(2026, 1, 2)).await;
+        assert_eq!(snapshot.trading_hours, None);
     }
 }

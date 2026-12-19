@@ -476,6 +476,15 @@ pub enum ServerModeKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct TradingHoursOverride {
+    pub date: String,
+    pub open_minute: u16,
+    pub close_minute: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ServerMode {
     pub mode: ServerModeKind,
     #[serde(default)]
@@ -486,4 +495,7 @@ pub struct ServerMode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub open_overrides: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trading_hours: Option<Vec<TradingHoursOverride>>,
 }
