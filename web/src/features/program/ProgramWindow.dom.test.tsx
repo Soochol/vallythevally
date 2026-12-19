@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { barInterval } from "../../chart/crosshairSync";
 import { windowId } from "../../layout/kinds";
@@ -71,12 +71,23 @@ test("순매수 수량이 양수이고 금액이 음수면 금액 표식은 down
   useSelectionStore.setState({ activeCell: cell });
 
   const { client } = renderWithProviders(<ProgramWindow id={programId} />);
-  const amount = await screen.findByTestId("program-net-amount");
-  const head = amount.closest(".pg-summary");
+  expect(await screen.findByTestId("program-net-qty")).toBeTruthy();
+  expect(screen.queryByTestId("program-net-amount")).toBeNull();
+  const toggle = screen.getByTestId("program-net-toggle");
+  const head = toggle.closest(".pg-summary");
+  expect(head?.getAttribute("data-direction")).toBe("up");
 
+  fireEvent.click(toggle);
+  const amount = screen.getByTestId("program-net-amount");
   expect(head?.getAttribute("data-direction")).toBe("up");
   expect(amount.getAttribute("data-dir")).toBe("down");
   expect(amount.textContent).toBe("−1.23억원");
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(toggle);
+  expect(screen.getByTestId("program-net-qty")).toBeTruthy();
+  expect(screen.queryByTestId("program-net-amount")).toBeNull();
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
   client.clear();
 });
 

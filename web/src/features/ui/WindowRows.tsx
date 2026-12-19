@@ -27,7 +27,7 @@ export function WindowSummary({ buttons = false, className = "", ...rest }: Wind
 }
 
 interface FigureProps extends Omit<HTMLAttributes<HTMLSpanElement>, "children"> {
-  label: ReactNode;
+  label?: ReactNode;
   tone?: FigureTone;
   children: ReactNode;
 }
@@ -35,7 +35,7 @@ interface FigureProps extends Omit<HTMLAttributes<HTMLSpanElement>, "children"> 
 export function Figure({ label, tone, className = "", children, ...rest }: FigureProps) {
   return (
     <span {...rest} className={className ? `win-figure ${className}` : "win-figure"}>
-      <span className="win-figure-label">{label}</span>
+      {label !== undefined && <span className="win-figure-label">{label}</span>}
       <b className="win-figure-value" data-tone={tone}>{children}</b>
     </span>
   );
