@@ -380,47 +380,44 @@ export function removeMemo(list: Watchlist, id: string, above: string | null): W
 
 export type RowStep = -1 | 1 | "top";
 
-export function moveRowInCell(list: Watchlist, cell: readonly string[], row: WatchRowRef, step: RowStep): { readonly list: Watchlist; readonly row: WatchRowRef } | null {
-  const at = cell.indexOf(row.groupId);
-  const symbols = list.groups.find((g) => g.id === row.groupId)?.symbols ?? [];
-  const index = symbols.indexOf(row.code);
-  if (at < 0 || index < 0) return null;
-  const within = step === "top" ? at === 0 : index + step >= 0 && index + step < symbols.length;
+export function moveRowInCell(list: Watchlist, row: WatchRowRef, step: RowStep): { readonly list: Watchlist; readonly row: WatchRowRef } | null {
+  const at = list.groups.findIndex((g) => g.id === row.groupId);
+  const group = list.groups[at];
+  if (group === undefined) return null;
+  const index = group.symbols.indexOf(row.code);
+  if (index < 0) return null;
+  const within = step === "top" ? at === 0 : index + step >= 0 && index + step < group.symbols.length;
   if (within) {
     const next = moveSymbol(list, row, step === "top" ? 0 : index + step);
     return next === list ? null : { list: next, row };
   }
-  const groupId = cell[step === "top" ? 0 : at + step];
-  if (groupId === undefined) return null;
-  const before = step === -1 ? null : (list.groups.find((g) => g.id === groupId)?.symbols[0] ?? null);
-  const dropped = dropRow(list, row, { groupId, before }, step === "top" ? "move-merging" : "move");
-  return "list" in dropped ? { list: dropped.list, row: { code: row.code, groupId } } : null;
+  const target = list.groups[step === "top" ? 0 : at + step];
+  if (target === undefined) return null;
+  const before = step === -1 ? null : (target.symbols[0] ?? null);
+  const dropped = dropRow(list, row, { groupId: target.id, before }, step === "top" ? "move-merging" : "move");
+  return "list" in dropped ? { list: dropped.list, row: { code: row.code, groupId: target.id } } : null;
 }
 
 export type MemoSpot = { readonly groupId: string; readonly code: SymbolCode | null } | null;
 
-type CellLine = { readonly memo: WatchGroup; readonly code: null } | { readonly memo: WatchGroup; readonly code: SymbolCode };
+type MemoLine = { readonly memo: WatchGroup; readonly code: null } | { readonly memo: WatchGroup; readonly code: SymbolCode };
 
-const cellLines = (list: Watchlist, cell: readonly string[]): CellLine[] =>
-  cell.flatMap((id) => {
-    const memo = list.groups.find((g) => g.id === id);
-    if (memo === undefined) return [];
-    return [{ memo, code: null }, ...memo.symbols.map((code) => ({ memo, code }))];
-  });
+const memoLines = (list: Watchlist): MemoLine[] =>
+  list.groups.flatMap((memo): MemoLine[] => [{ memo, code: null }, ...memo.symbols.map((code) => ({ memo, code }))]);
 
-const spotOf = (line: CellLine | undefined): MemoSpot => (line === undefined ? null : { groupId: line.memo.id, code: line.code });
+const spotOf = (line: MemoLine | undefined): MemoSpot => (line === undefined ? null : { groupId: line.memo.id, code: line.code });
 
-const lineAt = (lines: readonly CellLine[], spot: MemoSpot): number =>
+const lineAt = (lines: readonly MemoLine[], spot: MemoSpot): number =>
   spot === null ? lines.length : lines.findIndex((line) => line.memo.id === spot.groupId && line.code === spot.code);
 
-export function spotAfter(list: Watchlist, cell: readonly string[], spot: MemoSpot): MemoSpot {
-  const lines = cellLines(list, cell);
+export function spotAfter(list: Watchlist, spot: MemoSpot): MemoSpot {
+  const lines = memoLines(list);
   const at = lineAt(lines, spot);
   return at < 0 ? null : spotOf(lines[at + 1]);
 }
 
-export function memoSpotBy(list: Watchlist, cell: readonly string[], id: string, step: -1 | 1): MemoSpot | undefined {
-  const lines = cellLines(list, cell);
+export function memoSpotBy(list: Watchlist, id: string, step: -1 | 1): MemoSpot | undefined {
+  const lines = memoLines(list);
   const at = lineAt(lines, { groupId: id, code: null });
   if (at < 0) return undefined;
   const firstRow = isPlainBlankMemo(lines[0]!.memo) ? 1 : 0;
@@ -428,13 +425,8 @@ export function memoSpotBy(list: Watchlist, cell: readonly string[], id: string,
   return at + 1 >= lines.length ? undefined : spotOf(lines[at + 2]);
 }
 
-export interface MovedMemo {
-  readonly list: Watchlist;
-  readonly cell: readonly string[];
-}
-
-export function moveMemo(list: Watchlist, cell: readonly string[], id: string, before: MemoSpot, spareId: string): MovedMemo | null {
-  const lines = cellLines(list, cell);
+export function moveMemo(list: Watchlist, id: string, before: MemoSpot, spareId: string): Watchlist | null {
+  const lines = memoLines(list);
   const from = lineAt(lines, { groupId: id, code: null });
   const to = lineAt(lines, before);
   if (from < 0 || to < 0 || to === from || to === from + 1) return null;
@@ -452,17 +444,9 @@ export function moveMemo(list: Watchlist, cell: readonly string[], id: string, b
   }
   const lead = rebuilt[0]!;
   if (rebuilt.length > 1 && lead.symbols.length === 0 && lead.memo !== null && isPlainBlankMemo(lead.memo)) rebuilt.shift();
-  if (list.groups.length - lines.filter((line) => line.code === null).length + rebuilt.length > MAX_WATCH_GROUPS) return null;
+  if (rebuilt.length > MAX_WATCH_GROUPS) return null;
   const next = rebuilt.map(({ id: groupId, memo, symbols }): WatchGroup => ({ ...(memo ?? { id: groupId, name: "" }), symbols }));
-  const inCell = new Set(cell);
-  const queue = [...next];
-  let slots = list.groups.filter((g) => inCell.has(g.id)).length;
-  const groups = list.groups.flatMap((g) => {
-    if (!inCell.has(g.id)) return [g];
-    slots -= 1;
-    return slots === 0 ? queue.splice(0) : queue.splice(0, 1);
-  });
-  return { list: { ...list, groups }, cell: next.map((g) => g.id) };
+  return { ...list, groups: next };
 }
 
 export function createGroupWithSymbols(

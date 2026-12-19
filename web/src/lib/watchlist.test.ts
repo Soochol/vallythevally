@@ -197,32 +197,37 @@ test("묶음의 이름은 메모 글자이고, 빈칸이면 첫 종목과 나머
 
 test("종목은 칸 안에서 메모를 넘어 한 줄씩 옮기고 맨 위로도 간다", () => {
   const l = grouped();
-  const cell = ["A", "B", "C"];
   const step = (code: string, groupId: string, by: RowStep) => {
-    const moved = moveRowInCell(l, cell, { code, groupId }, by);
+    const moved = moveRowInCell(l, { code, groupId }, by);
     if (moved !== null) assertGrouped(moved.list);
     return moved && { groups: moved.list.groups.map((g) => g.symbols.join("")), groupId: moved.row.groupId };
   };
   expect(step("2", "A", -1)).toEqual({ groups: ["24", "5", "136"], groupId: "A" });
   expect(step("2", "A", 1)).toEqual({ groups: ["4", "25", "136"], groupId: "B" });
   expect(step("1", "C", -1)).toEqual({ groups: ["42", "51", "36"], groupId: "B" });
+  expect(step("2", "A", "top")).toEqual({ groups: ["24", "5", "136"], groupId: "A" });
   expect(step("3", "C", "top")).toEqual({ groups: ["342", "5", "16"], groupId: "A" });
   expect(step("4", "A", -1)).toBeNull();
   expect(step("4", "A", "top")).toBeNull();
   expect(step("6", "C", 1)).toBeNull();
-  expect(moveRowInCell(l, ["A"], { code: "2", groupId: "A" }, 1)).toBeNull();
+  expect(moveRowInCell({ ...l, groups: [l.groups[0]!] }, { code: "2", groupId: "A" }, 1)).toBeNull();
+  const overlap = dropped(l, { code: "4", groupId: "A" }, { groupId: "B", before: "5" }, "copy");
+  expect(moveRowInCell(overlap, { code: "4", groupId: "B" }, -1)).toBeNull();
+  expect(moveRowInCell(overlap, { code: "4", groupId: "B" }, "top")?.list.groups.map((g) => g.symbols.join(""))).toEqual(["42", "5", "136"]);
 });
 
 test("메모 줄만 옮기면 종목 순서와 배경색은 그대로이고 묶음의 경계만 바뀐다", () => {
   const l = editMemo(grouped(), "C", { name: "기타", icon: undefined, color: "green" });
-  const cell = ["A", "B", "C"];
-  const moved = moveMemo(l, cell, "C", { groupId: "A", code: "2" }, "spare")!;
-  expect(moved.cell).toEqual(["A", "C", "B"]);
-  expect(moved.list.groups.map((g) => [g.name, g.color, g.symbols.join("")])).toEqual([["반도체", undefined, "4"], ["기타", "green", "2"], ["관찰", undefined, "5136"]]);
-  expect(displayOrder(moved.list)).toEqual(displayOrder(l));
-  assertGrouped(moved.list);
-  expect(moveMemo(l, cell, "B", { groupId: "B", code: null }, "spare")).toBeNull();
-  expect(moveMemo(l, cell, "B", { groupId: "B", code: "5" }, "spare")).toBeNull();
+  const moved = moveMemo(l, "C", { groupId: "A", code: "2" }, "spare")!;
+  expect(moved.groups.map((g) => g.id)).toEqual(["A", "C", "B"]);
+  expect(moved.groups.map((g) => [g.name, g.color, g.symbols.join("")])).toEqual([["반도체", undefined, "4"], ["기타", "green", "2"], ["관찰", undefined, "5136"]]);
+  expect(displayOrder(moved)).toEqual(displayOrder(l));
+  assertGrouped(moved);
+  const toBottom = moveMemo(l, "B", null, "spare")!;
+  expect(toBottom.groups.map((g) => [g.id, g.symbols.join("")])).toEqual([["A", "425"], ["C", "136"], ["B", ""]]);
+  assertGrouped(toBottom);
+  expect(moveMemo(l, "B", { groupId: "B", code: null }, "spare")).toBeNull();
+  expect(moveMemo(l, "B", { groupId: "B", code: "5" }, "spare")).toBeNull();
 });
 
 test("parseWatchlists는 색 필드가 없는 옛 문서를 색 없음으로 읽고 색이 있으면 보존한다", () => {
@@ -251,25 +256,41 @@ test("parseWatchlists는 색 필드가 없는 옛 문서를 색 없음으로 읽
 });
 
 test("맨 위 메모를 아래로 내리면 위에 남은 종목은 새 빈칸 묶음이 되고, 색 있는 빈칸은 지워지지 않는다", () => {
-  const moved = moveMemo(editMemo(grouped(), "A", { name: "반도체", icon: undefined, color: "orange" }), ["A", "B", "C"], "A", { groupId: "A", code: "2" }, "spare")!;
-  expect(moved.list.groups.map((g) => [g.id, g.name, g.color, g.symbols.join("")])).toEqual([["spare", "", undefined, "4"], ["A", "반도체", "orange", "2"], ["B", "관찰", undefined, "5"], ["C", "기타", undefined, "136"]]);
-  assertGrouped(moved.list);
+  const moved = moveMemo(editMemo(grouped(), "A", { name: "반도체", icon: undefined, color: "orange" }), "A", { groupId: "A", code: "2" }, "spare")!;
+  expect(moved.groups.map((g) => [g.id, g.name, g.color, g.symbols.join("")])).toEqual([["spare", "", undefined, "4"], ["A", "반도체", "orange", "2"], ["B", "관찰", undefined, "5"], ["C", "기타", undefined, "136"]]);
+  assertGrouped(moved);
   const coloredTop = editMemo(grouped(), "A", { name: "", icon: undefined, color: "teal" });
-  const kept = moveMemo(coloredTop, ["A", "B", "C"], "B", { groupId: "A", code: "4" }, "spare")!;
-  expect(kept.list.groups[0]).toEqual({ id: "A", name: "", color: "teal", symbols: [] });
+  const kept = moveMemo(coloredTop, "B", { groupId: "A", code: "4" }, "spare")!;
+  expect(kept.groups[0]).toEqual({ id: "A", name: "", color: "teal", symbols: [] });
+  const plainTop = editMemo(grouped(), "A", { name: "", icon: undefined, color: undefined });
+  const droppedBlank = moveMemo(plainTop, "B", { groupId: "A", code: "4" }, "spare")!;
+  expect(droppedBlank.groups.map((g) => [g.id, g.symbols.join("")])).toEqual([["B", "425"], ["C", "136"]]);
+  assertGrouped(droppedBlank);
+  const fullGroups = Array.from({ length: MAX_WATCH_GROUPS }, (_, i) => ({
+    id: `G${i}`,
+    name: `M${i}`,
+    symbols: i === 0 ? ["1", "2"] : [],
+  }));
+  const full: Watchlist = { id: "L", name: "가득", symbols: ["1", "2"], groups: fullGroups };
+  expect(moveMemo(full, "G0", { groupId: "G0", code: "2" }, "spare")).toBeNull();
 });
 
 test("메모를 한 줄씩 옮길 자리는 위·아래 줄이고, 색 없는 맨 위 빈칸 위로는 가지 않는다", () => {
   const l = grouped();
-  const cell = ["A", "B", "C"];
-  expect(memoSpotBy(l, cell, "B", -1)).toEqual({ groupId: "A", code: "2" });
-  expect(memoSpotBy(l, cell, "B", 1)).toEqual({ groupId: "C", code: null });
-  expect(memoSpotBy(l, cell, "A", -1)).toBeUndefined();
-  expect(spotAfter(l, cell, { groupId: "A", code: null })).toEqual({ groupId: "A", code: "4" });
+  expect(memoSpotBy(l, "B", -1)).toEqual({ groupId: "A", code: "2" });
+  expect(memoSpotBy(l, "B", 1)).toEqual({ groupId: "C", code: null });
+  expect(memoSpotBy(l, "A", -1)).toBeUndefined();
+  expect(memoSpotBy(l, "C", 1)).toEqual({ groupId: "C", code: "3" });
+  expect(memoSpotBy({ ...l, groups: l.groups.map((g) => (g.id === "C" ? { ...g, symbols: ["1"] } : g)) }, "C", 1)).toBeNull();
+  expect(memoSpotBy({ ...l, groups: l.groups.map((g) => (g.id === "C" ? { ...g, symbols: [] } : g)) }, "C", 1)).toBeUndefined();
+  expect(spotAfter(l, { groupId: "A", code: null })).toEqual({ groupId: "A", code: "4" });
+  expect(spotAfter(l, { groupId: "A", code: "2" })).toEqual({ groupId: "B", code: null });
+  expect(spotAfter(l, { groupId: "C", code: "6" })).toBeNull();
+  expect(spotAfter(l, null)).toBeNull();
   const blankTop = editMemo(l, "A", { name: "", icon: undefined, color: undefined });
-  expect(memoSpotBy({ ...blankTop, groups: blankTop.groups.map((g) => (g.id === "A" ? { ...g, symbols: [] } : g)) }, cell, "B", -1)).toBeUndefined();
+  expect(memoSpotBy({ ...blankTop, groups: blankTop.groups.map((g) => (g.id === "A" ? { ...g, symbols: [] } : g)) }, "B", -1)).toBeUndefined();
   const coloredBlankTop = editMemo(l, "A", { name: "", icon: undefined, color: "pink" });
-  expect(memoSpotBy({ ...coloredBlankTop, groups: coloredBlankTop.groups.map((g) => (g.id === "A" ? { ...g, symbols: [] } : g)) }, cell, "B", -1)).toEqual({ groupId: "A", code: null });
+  expect(memoSpotBy({ ...coloredBlankTop, groups: coloredBlankTop.groups.map((g) => (g.id === "A" ? { ...g, symbols: [] } : g)) }, "B", -1)).toEqual({ groupId: "A", code: null });
 });
 
 test("그룹을 지우면 그 그룹에만 있던 종목도 빠진다", () => {
