@@ -4,7 +4,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { VaultAccountId } from "./config";
 import { Vault } from "./main";
 import { sealKeys } from "./sync";
-import { ACCOUNT_A, ACCOUNT_B, afterSaveStore, buttonNamed, captureUnhandledRejections, type FakeAccountRecords, failingSaveStore, fakeVaultStore, gatedFailingSaveStore, gatedKeysStore, idOf, keyOf, nextCommandId, openGatedVault, openVault, recordsOf, sendToVault, spyOnVaultReplies, submitForm, vaultConfig, view } from "./vaultFake.testkit";
+import { ACCOUNT_A, ACCOUNT_B, afterSaveStore, buttonNamed, captureUnhandledRejections, type FakeAccountRecords, failingSaveStore, fakeVaultStore, gatedFailingSaveStore, gatedKeysStore, idOf, keyOf, nextCommandId, openGatedVault, openVault, recordsOf, sendToVault, spyOnVaultReplies, stubBroadcastChannel, submitForm, vaultConfig, view } from "./vaultFake.testkit";
 
 installDomShims();
 resetDomAfterEach();
@@ -208,6 +208,69 @@ describe("금고 화면 add", () => {
     expect(records.get(ACCOUNT_A)?.keys.map((key) => key.appKey)).toEqual(expectedAppKeys);
     expect(root.querySelector(".vault-note")?.textContent).toBe("");
     expect(root.querySelector<HTMLInputElement>('input[name="label"]')?.value).toBe("보존할 이름");
+  });
+
+  it("저장소 쓰기 대기 중 다른 탭 방송으로 계정이 A에서 B를 거쳐 A로 돌아오면 이전 실패 안내가 화면을 덮지 않는다", async () => {
+    const channel = stubBroadcastChannel();
+    try {
+      const records = new Map<string, FakeAccountRecords>([
+        [ACCOUNT_A, { keys: [FIRST], disabled: [] }],
+        [ACCOUNT_B, { keys: [SECOND], disabled: [] }],
+      ]);
+      const { store, entered, release } = gatedFailingSaveStore(records);
+      let current: VaultAccountId = ACCOUNT_A;
+      const { root, replies } = await openVault(records, () => current, store);
+      await view(replies, { view: "keys", broker: "kiwoom" });
+      replies.clear();
+
+      buttonNamed(root, "키 하나 더 추가")?.click();
+      const unhandled = await captureUnhandledRejections(async () => {
+        submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
+        await entered;
+
+        current = ACCOUNT_B;
+        channel.deliver({ type: "account", account: ACCOUNT_B });
+        await vi.waitFor(() => expect(root.querySelector("ul.vault-keys")?.textContent).toContain("둘째"));
+
+        current = ACCOUNT_A;
+        channel.deliver({ type: "account", account: ACCOUNT_A });
+        await vi.waitFor(() => expect(root.querySelector("ul.vault-keys")?.textContent).toContain("첫째"));
+
+        release();
+      });
+
+      expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+      expect(records.get(ACCOUNT_B)?.keys).toEqual([SECOND]);
+      expect(replies.ofType("changed")).toHaveLength(0);
+      expect(root.querySelector(".vault-note")?.textContent).toBe("");
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      channel.restore();
+    }
+  });
+
+  it("초기 미로그인에서 첫 로그인 저장 직후 방송 refresh가 완료돼도 진행 중인 첫 로그인 저장의 완료 안내와 폼 초기화를 깨지 않는다", async () => {
+    const channel = stubBroadcastChannel();
+    try {
+      const records = new Map<string, FakeAccountRecords>();
+      let current: VaultAccountId | null = null;
+      const store = afterSaveStore(records, () => {
+        channel.deliver({ type: "account", account: ACCOUNT_A });
+      });
+      const { root, replies } = await openVault(records, () => current, store);
+      await view(replies, { view: "add" });
+      replies.clear();
+
+      current = ACCOUNT_A;
+      submitForm(root, { label: "첫키", appKey: "CCCC-third-3333", appSecret: "secret-3" });
+      await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+      expect(records.get(ACCOUNT_A)?.keys.map((key) => key.appKey)).toEqual(["CCCC-third-3333"]);
+      expect(root.querySelector(".vault-note")?.textContent).toContain("저장했습니다");
+      expect(root.querySelector<HTMLInputElement>('input[name="label"]')?.value).toBe("");
+    } finally {
+      channel.restore();
+    }
   });
 });
 
@@ -446,6 +509,39 @@ describe("금고 화면 keys", () => {
 
     expect(records.get(ACCOUNT_B)?.keys.map((key) => key.appKey)).toEqual([SECOND.appKey, "EEEE-new-5555"]);
     expect(brokerNoteAfterLogout).not.toContain("바꿉니다");
+  });
+
+  it("키 교체 폼을 연 상태에서 다른 탭 방송으로 다른 계정으로 직접 전환되면 폼이 접히고 교체 의도와 안내 문구가 초기화된다", async () => {
+    const channel = stubBroadcastChannel();
+    try {
+      const records = new Map<string, FakeAccountRecords>([
+        [ACCOUNT_A, { keys: [FIRST], disabled: [] }],
+        [ACCOUNT_B, { keys: [SECOND], disabled: [] }],
+      ]);
+      let current: VaultAccountId = ACCOUNT_A;
+      const { root, replies } = await openVault(records, () => current);
+      await view(replies, { view: "keys", broker: "kiwoom" });
+      replies.clear();
+
+      buttonNamed(root, "키 교체")?.click();
+      expect(root.querySelector<HTMLFormElement>("form.vault-form")?.hidden).toBe(false);
+      expect(root.querySelector(".vault-broker-note")?.textContent).toContain("바꿉니다");
+
+      current = ACCOUNT_B;
+      channel.deliver({ type: "account", account: ACCOUNT_B });
+      await vi.waitFor(() => expect(root.querySelector("ul.vault-keys")?.textContent).toContain("둘째"));
+
+      expect(root.querySelector<HTMLFormElement>("form.vault-form")?.hidden).toBe(true);
+      expect(root.querySelector(".vault-broker-note")?.textContent).not.toContain("바꿉니다");
+
+      submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+      await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+      expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+      expect(records.get(ACCOUNT_B)?.keys.map((key) => key.appKey)).toEqual([SECOND.appKey, "EEEE-new-5555"]);
+    } finally {
+      channel.restore();
+    }
   });
 });
 
@@ -783,6 +879,28 @@ describe("금고 화면 key", () => {
     expect(root.dataset.view).toBe("keys");
     expect(root.querySelector(".vault-note")?.textContent).toBe("");
     expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("교체 제출 후 계정 조회 대기 중 다른 계정으로 바뀌면 두 계정의 키를 바꾸지 않고 폼을 접으며 계정 전환 안내를 보인다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = new Map<string, FakeAccountRecords>([
+      [ACCOUNT_A, { keys: [FIRST], disabled: [] }],
+      [ACCOUNT_B, { keys: [SECOND], disabled: [] }],
+    ]);
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "key", key: firstId });
+
+    buttonNamed(root, "새 키로 바꾸기")?.click();
+    const accountGate = arm();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await accountGate.entered;
+    accountGate.release(ACCOUNT_B);
+
+    await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("계정이 바뀌어"));
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_B)?.keys).toEqual([SECOND]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(root.querySelector<HTMLFormElement>("form.vault-form")?.hidden).toBe(true);
+    expect(root.querySelector(".vault-broker-note")?.textContent).not.toContain("바꿉니다");
   });
 
   it("교체 대상 키가 사라진 뒤 화면이 바뀌면 새 화면의 안내를 덮지 않는다", async () => {

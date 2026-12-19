@@ -212,6 +212,34 @@ export function afterSaveStore(records: Map<string, FakeAccountRecords>, afterSa
   return store;
 }
 
+export function stubBroadcastChannel() {
+  const previous = globalThis.BroadcastChannel;
+  let channel: { onmessage: ((event: MessageEvent) => void) | null; closed: boolean } | null = null;
+  class FakeChannel {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    closed = false;
+    constructor() {
+      channel = this;
+    }
+    postMessage() {}
+    close() {
+      this.closed = true;
+    }
+  }
+  vi.stubGlobal("BroadcastChannel", FakeChannel);
+  return {
+    deliver: (data: unknown) => {
+      expect(channel?.closed).toBe(false);
+      expect(channel?.onmessage).toBeTypeOf("function");
+      channel?.onmessage?.(new MessageEvent("message", { data }));
+    },
+    restore: () => {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, "BroadcastChannel");
+      else vi.stubGlobal("BroadcastChannel", previous);
+    },
+  };
+}
+
 type RejectionListener = (reason: unknown) => void;
 
 interface RejectionEmitter {
