@@ -701,3 +701,61 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
     }
   });
 });
+
+describe("vault main() 시작", () => {
+  it("VaultStore.open이 거부되면 오류 문구를 표시하고 unavailable을 보내며 미처리 예외가 없다", async () => {
+    const root = document.createElement("main");
+    root.id = "vault";
+    document.body.append(root);
+    const parentPostMessage = vi.fn();
+    const parentWindow = { postMessage: parentPostMessage };
+    const parentDescriptor = Object.getOwnPropertyDescriptor(window, "parent");
+    Object.defineProperty(window, "parent", {
+      configurable: true,
+      get: () => parentWindow,
+    });
+    let onOpenErrorFired!: () => void;
+    const openErrorFired = new Promise<void>((resolve) => {
+      onOpenErrorFired = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(configOf()), { status: 200, headers: { "content-type": "application/json" } })),
+    );
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const req = {
+          error: new DOMException("indexedDB open failed", "SecurityError"),
+          onerror: null as (() => void) | null,
+          onsuccess: null as (() => void) | null,
+          onupgradeneeded: null as (() => void) | null,
+        };
+        queueMicrotask(() => {
+          req.onerror?.();
+          onOpenErrorFired();
+        });
+        return req;
+      },
+    });
+    try {
+      const unhandled = await captureUnhandledRejections(async () => {
+        vi.resetModules();
+        await import("./main");
+        await openErrorFired;
+      });
+
+      expect(unhandled).toEqual([]);
+      expect(parentPostMessage).toHaveBeenCalledTimes(1);
+      expect(parentPostMessage).toHaveBeenCalledWith({ type: "unavailable" }, configOf().appOrigin);
+      expect(root.textContent).toContain("금고 저장소를 열지 못했습니다");
+    } finally {
+      root.remove();
+      if (parentDescriptor) {
+        Object.defineProperty(window, "parent", parentDescriptor);
+      } else {
+        Reflect.deleteProperty(window, "parent");
+      }
+      vi.unstubAllGlobals();
+    }
+  });
+});
