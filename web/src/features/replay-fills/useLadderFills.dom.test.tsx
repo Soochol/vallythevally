@@ -5,13 +5,17 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { FillClock, ReplayFill } from "../../journal/replayFills";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_PLAYBACK_PREFS, type GroupReplay } from "../../stores/replay";
-import { replaySpeedOf, useLadderFills, useLadderFillSummary } from "./useLadderFills";
+import { replaySpeedOf } from "../tick-replay/scope";
+import { useLadderFills, useLadderFillSummary, useLadderFillsWithSummary } from "./useLadderFills";
 import type { FillAccount, ReplayMoment } from "./useReplayFills";
 
-const day = vi.hoisted(() => ({ fills: [] as readonly ReplayFill[], clock: "fill" as FillClock }));
+const day = vi.hoisted(() => ({ fills: [] as readonly ReplayFill[], clock: "fill" as FillClock, calls: 0 }));
 
 vi.mock("./useReplayFills", () => ({
-  useReplayDayFills: () => ({ fills: day.fills, clock: day.clock }),
+  useReplayDayFills: () => {
+    day.calls += 1;
+    return { fills: day.fills, clock: day.clock };
+  },
   useReplayHolding: () => null,
 }));
 
@@ -74,6 +78,25 @@ test("useLadderFillSummary는 복기 시각까지의 당일 누적 수량·건�
 
   rerender({ moment: null });
   expect(result.current).toBeNull();
+});
+
+test("useLadderFillsWithSummary는 하루 체결을 한 번만 구독해 잔상과 누적을 안정된 참조로 돌려준다", () => {
+  day.clock = "fill";
+  day.fills = [fill(33_000, 5, "buy"), fill(33_010, 3, "sell")];
+  day.calls = 0;
+  const { result, rerender } = renderHook(
+    ({ ladderMoment, summaryMoment, speed }) => useLadderFillsWithSummary(CODE, ladderMoment, summaryMoment, ACCOUNT, "stock", speed),
+    { initialProps: { ladderMoment: at(33_001) as ReplayMoment | null, summaryMoment: at(33_001) as ReplayMoment | null, speed: 1 } },
+  );
+  expect(day.calls).toBe(1);
+  const first = result.current;
+  expect(first.fills?.byPrice.get(70_000)).toEqual({ buy: { quantity: 5, opacity: 0.75 }, sell: null });
+  expect(first.summary).toEqual({ buy: { quantity: 5, count: 1 }, sell: { quantity: 0, count: 0 }, note: null });
+
+  rerender({ ladderMoment: null, summaryMoment: at(33_002), speed: 1 });
+  expect(day.calls).toBe(2);
+  expect(result.current.fills).toBeNull();
+  expect(result.current.summary).toBe(first.summary);
 });
 
 test("replaySpeedOf는 시간 배속 틱 복기에서만 배속을 읽고 나머지는 1이다", () => {

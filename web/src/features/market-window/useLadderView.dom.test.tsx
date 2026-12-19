@@ -124,7 +124,7 @@ test("실시간 사다리는 매도 1호가를 가운데 선 바로 위에 두�
   expect(ladder.firstBidIndex).toBe(10);
   expect(ladder.rowSlots.infoCard).toBeDefined();
   expect(ladder.rowSlots.bottomLeft).toBeDefined();
-  expect(fills()).toEqual({ moment: null, account: { ref: ACCOUNT, broker: "kiwoom" }, speed: 1, fills: null, summary: null });
+  expect(fills()).toEqual({ moment: null, account: { ref: ACCOUNT, broker: "kiwoom" }, speed: 1, ghostGate: { kind: "off" }, fills: null, summary: null });
   expect(fillDays.asked.every((date) => date === null)).toBe(true);
   rendered.client.clear();
 });

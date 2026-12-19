@@ -153,7 +153,7 @@ function OrderBody({
   const { mock, venue: orderVenue } = route;
   const replayFills = useLadderReplayFills(market, code, id, choice.current);
   const thenHolding = useReplayHolding(code, replayFills.moment, replayFills.account, heldNowOf(balance, choice.current === null || access.open, code));
-  const ladderOrders = useLadderOrders(code, replay.kind === "past" ? replayFills.moment : null, replayFills.account, replayFills.speed);
+  const ladderOrders = useLadderOrders(code, replay.kind === "past" ? replayFills.moment : null, replayFills.account, replayFills.ghostGate);
   const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const { body, rows, expected, headTime } = useLadderView(market, { code, windowId: id, pager: infoPager, pickSource: "order", holdRows: dragging });

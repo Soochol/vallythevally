@@ -212,13 +212,17 @@ test("복기 시각에 걸려 있던 내 주문은 호가주문창 가격 줄에
   view.client.clear();
 });
 
-test("틱 복기에서 앞으로 진행하며 미체결 주문이 체결되면 900ms 체결 고스트가 뜨고 취소나 되감기에는 뜨지 않는다", async () => {
+test("틱 복기에서 재생으로 진행하며 미체결 주문이 체결되면 900ms 체결 고스트가 뜨고 탐색·시크·되감기에는 뜨지 않는다", async () => {
   setup();
   replay.events = [
     orderEvent("0000101", "buy", "09:00:01", { type: "placed", price: BASE, quantity: 5 }),
     orderEvent("0000201", "sell", "09:00:01", { type: "placed", price: BASE + 100, quantity: 3 }),
     orderEvent("0000101", "buy", "09:00:03", { type: "filled", price: BASE, quantity: 5 }),
     orderEvent("0000201", "sell", "09:00:03", { type: "withdrawn", quantity: 3 }),
+    orderEvent("0000301", "buy", "09:00:05", { type: "placed", price: BASE, quantity: 2 }),
+    orderEvent("0000301", "buy", "09:00:07", { type: "filled", price: BASE, quantity: 2 }),
+    orderEvent("0000401", "buy", "09:00:50", { type: "placed", price: BASE, quantity: 4 }),
+    orderEvent("0000401", "buy", "09:00:58", { type: "filled", price: BASE, quantity: 4 }),
   ];
   replay.fills = [{ side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:00:03") }];
   const session = buildReplaySession({
@@ -239,7 +243,9 @@ test("틱 복기에서 앞으로 진행하며 미체결 주문이 체결되면 9
   await waitFor(() => expect(sorted(chipsIn(orderWindow()))).toEqual([{ side: "buy", price: BASE, text: "5" }, { side: "sell", price: BASE + 100, text: "3" }]));
 
   await act(async () => {
-    engine.seekSec(secondOf("09:00:03"));
+    engine.setPlaying(true);
+    engine.stepFrameForTest(1_000);
+    engine.setPlaying(false);
     useReplayStore.getState().setControl("link:a", runId, engine.getControlState());
   });
   await waitFor(() => {
@@ -255,11 +261,28 @@ test("틱 복기에서 앞으로 진행하며 미체결 주문이 체결되면 9
   await waitFor(() => expect(within(orderWindow()).queryAllByTestId("order-chip")).toHaveLength(0));
 
   await act(async () => {
-    engine.seekSec(secondOf("09:00:02"));
+    engine.seekSec(secondOf("09:00:06"));
     useReplayStore.getState().setControl("link:a", runId, engine.getControlState());
   });
-  await waitFor(() => expect(within(orderWindow()).queryAllByTestId("order-chip")).toHaveLength(2));
-  expect(within(orderWindow()).queryAllByTestId("order-chip").every((chip) => chip.getAttribute("data-fill") === null)).toBe(true);
+  await waitFor(() => expect(chipsIn(orderWindow())).toEqual([{ side: "buy", price: BASE, text: "2" }]));
+
+  await act(async () => {
+    engine.seekSec(secondOf("09:00:07"));
+    useReplayStore.getState().setControl("link:a", runId, engine.getControlState());
+  });
+  await waitFor(() => expect(within(orderWindow()).queryAllByTestId("order-chip")).toHaveLength(0));
+
+  await act(async () => {
+    engine.seekSec(secondOf("09:00:57"));
+    useReplayStore.getState().setControl("link:a", runId, engine.getControlState());
+  });
+  await waitFor(() => expect(chipsIn(orderWindow())).toEqual([{ side: "buy", price: BASE, text: "4" }]));
+
+  await act(async () => {
+    useReplayStore.getState().returnToExplore("link:a");
+  });
+  await waitFor(() => expect(within(orderWindow()).queryAllByTestId("order-chip")).toHaveLength(0));
+
   view.client.clear();
 });
 

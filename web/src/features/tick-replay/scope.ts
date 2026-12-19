@@ -18,6 +18,12 @@ import {
 import type { ReplayChartCandidate } from "../surface/workspaceSurface";
 import { useIsPhoneSurface } from "../surface/surfacePort";
 
+export function replaySpeedOf(replay: GroupReplay | null): number {
+  return replay?.phase.kind === "tick" && replay.phase.control.mode.kind === "time"
+    ? replay.phase.control.mode.speed
+    : 1;
+}
+
 export function preservesTickReplay(
   prev: { readonly symbol: SymbolCode; readonly venue: ShownVenue | null } | null,
   next: { readonly symbol: SymbolCode; readonly venue: ShownVenue | null; readonly period: Period },
