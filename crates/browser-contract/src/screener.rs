@@ -294,7 +294,23 @@ pub enum Condition {
     NearExtreme { period: ScreenPeriod, recent_bars: RecentBars, extreme: Extreme, n: u32, within_pct: f64 },
     Surge { period: ScreenPeriod, recent_bars: RecentBars, field: SurgeField, n: u32, times: f64 },
     VolumePercent { period: ScreenPeriod, recent_bars: RecentBars, min_pct: f64 },
-    VolumePivotBreakout { period: ScreenPeriod, recent_bars: RecentBars, n: u32 },
+    VolumePivotBreakout {
+        period: ScreenPeriod,
+        recent_bars: RecentBars,
+        n: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        streak: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        within: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        close_vs_pivot_min_pct: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        close_vs_pivot_max_pct: Option<f64>,
+    },
     MaPosition { period: ScreenPeriod, recent_bars: RecentBars, field: PriceField, method: indicators::MaMethod, length: u16, side: Side },
     MaAlignment { period: ScreenPeriod, recent_bars: RecentBars, method: indicators::MaMethod, lengths: Vec<u16>, order: MaOrder },
     MaCross { period: ScreenPeriod, recent_bars: RecentBars, method: indicators::MaMethod, fast: Option<u16>, slow: u16, direction: Direction },
@@ -547,4 +563,101 @@ pub struct ScreenerStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, inline)]
     pub writer: Option<ScreenerWriterStatus>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ScreenerHistorySort {
+    #[default]
+    DayDesc,
+    DayAsc,
+    ChangeRateDesc,
+    ChangeRateAsc,
+    CloseDesc,
+    CloseAsc,
+    TradedDesc,
+    TradedAsc,
+    NameAsc,
+    NameDesc,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerHistoryRequest {
+    pub screen: Screen,
+    pub from: KstDate,
+    pub to: KstDate,
+    #[serde(default)]
+    #[ts(as = "Option<ScreenerHistorySort>", optional)]
+    pub sort: ScreenerHistorySort,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerHistoryRow {
+    pub symbol: SymbolCode,
+    pub name: String,
+    pub day: KstDate,
+    pub close: f64,
+    pub change_rate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional)]
+    pub traded_million_won: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ScreenerHistoryRefusalTarget {
+    Exclude { exclude: ExcludeKind },
+    Condition { index: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerHistoryRefusal {
+    pub target: ScreenerHistoryRefusalTarget,
+    pub reason: String,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerHistoryExcluded {
+    #[serde(default)]
+    pub refused: Vec<ScreenerHistoryRefusal>,
+    #[serde(default)]
+    pub no_data: u32,
+    #[serde(default)]
+    pub listed_too_short: u32,
+    #[serde(default)]
+    pub history_short: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerHistoryResult {
+    pub from: KstDate,
+    pub to: KstDate,
+    pub total: u32,
+    pub symbols: u32,
+    pub rows: Vec<ScreenerHistoryRow>,
+    pub truncated: bool,
+    pub excluded: ScreenerHistoryExcluded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerHistoryRefused {
+    pub error: ApiErrorBody,
+    pub refused: Vec<ScreenerHistoryRefusal>,
 }

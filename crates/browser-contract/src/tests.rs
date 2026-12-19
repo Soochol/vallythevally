@@ -428,3 +428,171 @@ fn normal_order_window_json_shape() {
     let decoded: LayoutWindow = serde_json::from_value(json!({"id": "no2", "link": null, "kind": "normal_order"})).unwrap();
     assert_eq!(decoded.content, WindowContent::NormalOrder);
 }
+
+#[test]
+fn volume_pivot_breakout_options_round_trip_and_stay_backward_compatible() {
+    let legacy = json!({"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 20});
+    let parsed: Condition = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(
+        parsed,
+        Condition::VolumePivotBreakout {
+            period: ScreenPeriod::Day,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            n: 20,
+            streak: None,
+            within: None,
+            close_vs_pivot_min_pct: None,
+            close_vs_pivot_max_pct: None,
+        }
+    );
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), legacy);
+
+    let full = json!({
+        "kind": "volume_pivot_breakout",
+        "period": "D",
+        "recentBars": 3,
+        "n": 20,
+        "streak": 2,
+        "within": 10,
+        "closeVsPivotMinPct": -2.5,
+        "closeVsPivotMaxPct": 8.0
+    });
+    let parsed_full: Condition = serde_json::from_value(full.clone()).unwrap();
+    assert_eq!(
+        parsed_full,
+        Condition::VolumePivotBreakout {
+            period: ScreenPeriod::Day,
+            recent_bars: RecentBars::try_from(3).unwrap(),
+            n: 20,
+            streak: Some(2),
+            within: Some(10),
+            close_vs_pivot_min_pct: Some(-2.5),
+            close_vs_pivot_max_pct: Some(8.0),
+        }
+    );
+    assert_eq!(serde_json::to_value(&parsed_full).unwrap(), full);
+}
+
+#[test]
+fn screener_history_dtos_json_shape() {
+    let day = |y, m, d| KstDate(domain::KstDate::new(y, m, d).unwrap());
+    let screen = Screen {
+        id: "S1".into(),
+        name: "돌파".into(),
+        markets: vec![Market::Kospi],
+        exclude: vec![ExcludeKind::Etf],
+        conditions: vec![Condition::VolumePivotBreakout {
+            period: ScreenPeriod::Day,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            n: 20,
+            streak: Some(2),
+            within: None,
+            close_vs_pivot_min_pct: None,
+            close_vs_pivot_max_pct: None,
+        }],
+        minute_bars: MinuteBarMode::Confirmed,
+    };
+
+    let req: ScreenerHistoryRequest = serde_json::from_value(json!({
+        "screen": serde_json::to_value(&screen).unwrap(),
+        "from": "2025-01-02",
+        "to": "2026-12-18"
+    })).unwrap();
+    assert_eq!(req.sort, ScreenerHistorySort::DayDesc);
+    assert_eq!(req.limit, None);
+
+    for (variant, wire) in [
+        (ScreenerHistorySort::DayDesc, "day_desc"),
+        (ScreenerHistorySort::DayAsc, "day_asc"),
+        (ScreenerHistorySort::ChangeRateDesc, "change_rate_desc"),
+        (ScreenerHistorySort::ChangeRateAsc, "change_rate_asc"),
+        (ScreenerHistorySort::CloseDesc, "close_desc"),
+        (ScreenerHistorySort::CloseAsc, "close_asc"),
+        (ScreenerHistorySort::TradedDesc, "traded_desc"),
+        (ScreenerHistorySort::TradedAsc, "traded_asc"),
+        (ScreenerHistorySort::NameAsc, "name_asc"),
+        (ScreenerHistorySort::NameDesc, "name_desc"),
+    ] {
+        assert_eq!(serde_json::to_value(variant).unwrap(), json!(wire));
+        assert_eq!(serde_json::from_value::<ScreenerHistorySort>(json!(wire)).unwrap(), variant);
+    }
+
+    let refusal_exclude = ScreenerHistoryRefusal {
+        target: ScreenerHistoryRefusalTarget::Exclude { exclude: ExcludeKind::TradingHalted },
+        reason: "거래정지 제외는 과거 실행에서 지원하지 않습니다".into(),
+    };
+    let refusal_cond = ScreenerHistoryRefusal {
+        target: ScreenerHistoryRefusalTarget::Condition { index: 1 },
+        reason: "시가총액 조건은 과거 실행에서 지원하지 않습니다".into(),
+    };
+    assert_eq!(
+        serde_json::to_value(&refusal_exclude).unwrap(),
+        json!({"target": {"kind": "exclude", "exclude": "trading_halted"}, "reason": "거래정지 제외는 과거 실행에서 지원하지 않습니다"})
+    );
+    assert_eq!(
+        serde_json::to_value(&refusal_cond).unwrap(),
+        json!({"target": {"kind": "condition", "index": 1}, "reason": "시가총액 조건은 과거 실행에서 지원하지 않습니다"})
+    );
+
+    let result = ScreenerHistoryResult {
+        from: day(2025, 1, 2),
+        to: day(2026, 12, 18),
+        total: 1,
+        symbols: 1,
+        rows: vec![ScreenerHistoryRow {
+            symbol: SymbolCode("005930".into()),
+            name: "삼성전자".into(),
+            day: day(2026, 5, 4),
+            close: 75_000.0,
+            change_rate: Some(2.5),
+            traded_million_won: Some(150_000),
+        }],
+        truncated: false,
+        excluded: ScreenerHistoryExcluded {
+            refused: vec![],
+            no_data: 3,
+            listed_too_short: 4,
+            history_short: 5,
+        },
+    };
+    let result_json = serde_json::to_value(&result).unwrap();
+    assert_eq!(
+        result_json,
+        json!({
+            "from": "2025-01-02",
+            "to": "2026-12-18",
+            "total": 1,
+            "symbols": 1,
+            "rows": [{
+                "symbol": "005930",
+                "name": "삼성전자",
+                "day": "2026-05-04",
+                "close": 75_000.0,
+                "changeRate": 2.5,
+                "tradedMillionWon": 150_000
+            }],
+            "truncated": false,
+            "excluded": {
+                "refused": [],
+                "noData": 3,
+                "listedTooShort": 4,
+                "historyShort": 5
+            }
+        })
+    );
+    assert_eq!(serde_json::from_value::<ScreenerHistoryResult>(result_json).unwrap(), result);
+
+    let refused = ScreenerHistoryRefused {
+        error: ApiErrorBody {
+            code: ApiErrorCode::BadRequest,
+            message: "과거 실행 불가".into(),
+            reason: Some(ApiErrorReason::Unsupported),
+            retry_at: None,
+            manual_action_required: false,
+            link_closure: LinkClosure::NotClosed,
+        },
+        refused: vec![refusal_exclude, refusal_cond],
+    };
+    let refused_json = serde_json::to_value(&refused).unwrap();
+    assert_eq!(serde_json::from_value::<ScreenerHistoryRefused>(refused_json).unwrap(), refused);
+}
