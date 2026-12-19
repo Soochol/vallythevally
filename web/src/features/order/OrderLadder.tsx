@@ -81,6 +81,7 @@ interface Props {
   readonly expectedPrice?: number | null;
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
+  readonly onPriceClick?: (price: number) => void;
 }
 
 type MenuState = { readonly x: number; readonly y: number; readonly group: PriceKey | null };
@@ -313,7 +314,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -468,7 +469,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
         onClose={expectedPanel.onClosePanel}
       />
       <div className="xh-stage">
-        <PriceLadder rows={rows} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={rowSlots} mark={{ price: averagePrice, label: averageLabel }} dayPrices={dayPrices} limits={limits} expectedPrice={expectedPrice} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} />
+        <PriceLadder rows={rows} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={rowSlots} mark={{ price: averagePrice, label: averageLabel }} dayPrices={dayPrices} limits={limits} expectedPrice={expectedPrice} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} onPriceClick={onPriceClick} />
         <ExpectedDockedPanel
           view={expectedPanel.view}
           previousClose={previousClose}

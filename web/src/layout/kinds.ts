@@ -25,6 +25,7 @@ export const WINDOW_KINDS = Object.freeze({
   program: { name: "프로그램 체결", minSize: { w: 200, h: 240 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   brokers: { name: "거래원 입체분석", minSize: { w: 480, h: 320 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide" },
   order: { name: "호가주문", minSize: { w: 280, h: 360 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
+  normal_order: { name: "일반주문", minSize: { w: 280, h: 360 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   ranking: { name: "순위", minSize: { w: 320, h: 240 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   premarket: { name: "장전 동시호가", minSize: { w: 420, h: 320 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide" },
   themes: { name: "테마 리더보드", minSize: { w: 300, h: 240 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },

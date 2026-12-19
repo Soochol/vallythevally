@@ -934,6 +934,8 @@ pub enum WindowContent {
         #[ts(optional)]
         scope: Option<NewsScope>,
     },
+    #[serde(rename = "normal_order")]
+    NormalOrder,
 }
 
 fn is_default_news_scope(scope: &Option<NewsScope>) -> bool {

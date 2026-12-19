@@ -1,8 +1,10 @@
-import { type ComponentProps, useMemo, useRef } from "react";
+import { type ComponentProps, useCallback, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TickRule } from "../../lib/tick";
 import type { WindowId } from "../../layout/kinds";
 import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
+import { useLayoutStore } from "../../stores/layout";
+import { publishPricePick, useHasMatchingNormalOrder } from "../../stores/pricePick";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
@@ -63,6 +65,11 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
   const otherLinkTickReplay = useOtherLinkTickReplay(id, code);
+  const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
+  const hasMatchingNormalOrder = useHasMatchingNormalOrder(id, code);
+  const handlePriceClick = useCallback((price: number) => {
+    publishPricePick({ symbol: code, link: windowLink, price, sourceKind: "book" });
+  }, [code, windowLink]);
   const { feed, replay, footer, view, liveView, trades } = market;
   const replayActions = useWindowReplayActions(code, id);
   const headTime = replayHeadTimeOf(replay);
@@ -109,7 +116,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     }
     if (liveView === null || market.liveQuotes === null) return feed.snapshotFailed ? <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} /> : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
     const infoSlots = placeInfoItems(liveRows, market.info);
-    return <PriceLadder rows={liveRows} firstBidIndex={rowsPerSide} previousClose={feed.previousClose} dayPrices={feed.dayPrices} limits={market.bounds} rateShown={rate} expectedPrice={market.expected?.price ?? null} rowSlots={{ infoCard: infoSlot(infoSlots, pager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} />;
+    return <PriceLadder rows={liveRows} firstBidIndex={rowsPerSide} previousClose={feed.previousClose} dayPrices={feed.dayPrices} limits={market.bounds} rateShown={rate} expectedPrice={market.expected?.price ?? null} rowSlots={{ infoCard: infoSlot(infoSlots, pager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} onPriceClick={hasMatchingNormalOrder ? handlePriceClick : undefined} />;
   })();
 
   return (

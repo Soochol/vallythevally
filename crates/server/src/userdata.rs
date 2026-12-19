@@ -495,7 +495,7 @@ impl WindowRowColumns {
                 symbol: symbol.as_ref().map(|s| s.0.clone()),
                 ..Self::default()
             },
-            WindowContent::Themes | WindowContent::Whale => Self::default(),
+            WindowContent::Themes | WindowContent::Whale | WindowContent::NormalOrder => Self::default(),
         }
     }
 }
@@ -1289,6 +1289,16 @@ mod tests {
         assert_eq!(kinds(&read).iter().map(|(_, kind, _)| kind.as_str()).collect::<Vec<_>>(), ["chart", "trades", "book", "program", "brokers", "order"]);
     }
 
+    #[tokio::test]
+    async fn normal_order_window_round_trips() {
+        let db = AppDb::test_temp().await;
+        let windows = vec![chart("c", "005930", Some(Venue::Krx)), LayoutWindow { id: window_id("no1"), link: Some(LinkColor::A), content: WindowContent::NormalOrder }];
+        put_layout(&db, &layout("L-NO", "일반주문", windows.clone()), UnixSeconds(100)).await.unwrap();
+        let read = get_layout(&db, "L-NO").await.unwrap();
+        assert_eq!(read.windows, windows);
+        assert_eq!(kinds(&read).iter().map(|(_, kind, _)| kind.as_str()).collect::<Vec<_>>(), ["chart", "normal_order"]);
+    }
+
     fn every_ranking() -> Vec<Ranking> {
         let excludes = Excludes { etf_etn: true, preferred: false };
         let kept = Excludes { etf_etn: false, preferred: true };
@@ -1395,7 +1405,7 @@ mod tests {
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
                     WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
-                    WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } | WindowContent::News { .. } => unreachable!(),
+                    WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } | WindowContent::News { .. } | WindowContent::NormalOrder => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     .bind(w.id.as_str()).bind(position as i64).bind(window_kind(&w.content)).bind(w.link.as_ref().map(wire_name)).bind(symbol).bind(venue).bind(period).bind(chart_settings).bind(list).bind(screen)

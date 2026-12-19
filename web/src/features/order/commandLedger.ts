@@ -89,7 +89,10 @@ registerWindowReclaim<WindowResends>({
   restore: (_layoutId, windowId, resends) => orderLedger.restoreWindowResends(windowId, resends),
 });
 
-export const placeAction = (code: string, side: string, price: number, quantity: number, venue: string): string => `place|${code}|${side}|${price}|${quantity}|${venue}`;
+export const placeAction = (code: string, side: string, price: number, quantity: number, venue: string, orderType: string = "limit"): string =>
+  orderType === "limit"
+    ? `place|${code}|${side}|${price}|${quantity}|${venue}`
+    : `place|${code}|${side}|${orderType}|${quantity}|${venue}`;
 export const modifyAction = (orderNo: string, price: number): string => `modify|${orderNo}|${price}`;
 export const cancelAction = (orderNo: string): string => `cancel|${orderNo}`;
 export const amendBatchAction = (code: string, side: string, price: number, orderNos: readonly string[]): string => `batch|amend|${code}|${side}|${price}|${[...orderNos].sort().join(",")}`;

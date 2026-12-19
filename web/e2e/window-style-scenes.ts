@@ -70,7 +70,7 @@ const brokersScene = (view: string, marker: string): WindowScene => ({
 
 const tapeWindow = { id: "tape_matrix", link: null, kind: "tape_matrix", grid: { cols: 3, rows: 2, cells: [...TAPE_CODES.slice(0, 5).map((symbol) => ({ symbol })), null] } } as LayoutWindow;
 
-const orderPrepare = async (page: Page, scenario: Scenario) => {
+export const orderPrepare = async (page: Page, scenario: Scenario) => {
   ordersOn(scenario, [otherAccount()]);
   const api = tradingApi(scenario, [
     openOrder("0000001", "sell", 70_200, 30),

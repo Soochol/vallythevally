@@ -1,6 +1,7 @@
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import type { OrderSide } from "../../api/generated/OrderSide";
+import type { OrderType } from "../../api/generated/OrderType";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
@@ -13,7 +14,7 @@ import type { OrderConfirmRequest } from "./OrderConfirm";
 import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";
 import type { CurrentAccount } from "./orderAccount";
-import { AMEND_UNSUPPORTED_TEXT, canAmend } from "../../orders/order/orderCapabilities";
+import { AMEND_UNSUPPORTED_TEXT, canAmend, priceKindSupported } from "../../orders/order/orderCapabilities";
 import {
   amendBuyProblem,
   buyBlock,
@@ -76,6 +77,7 @@ export interface OrderCommandSink {
 
 export interface OrderCommands {
   readonly place: (side: OrderSide, price: number, cappedQuantity?: number) => void;
+  readonly placeTyped: (side: OrderSide, orderType: OrderType, price: number | null, quantity: number, referencePrice: number | null, upperLimit: number | null) => void;
   readonly modifyOrders: (side: OrderSide, price: number, orders: readonly TradingOpenOrder[], to: number) => void;
   readonly amendSide: (side: OrderSide, to: number, only?: ReadonlySet<string>) => void;
   readonly cancelOne: (orderNo: string) => void;
@@ -369,5 +371,82 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  return { place, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
+  const placeTyped = (side: OrderSide, orderType: OrderType, price: number | null, orderQuantity: number, referencePrice: number | null, upperLimit: number | null) => {
+    guardNewOrder(() => {
+      const ctx = readContext();
+      if (ctx.nxtNotTraded) {
+        sink.say({ tone: "error", text: REJECT_TEXT.nxt_unavailable });
+        return;
+      }
+      if (isEtfOrEtnAfterHours(Math.floor(sink.nowMs() / 1000), ctx.symbolInfo ?? null)) {
+        sink.say({ tone: "error", text: ETF_ETN_AFTER_HOURS_TEXT });
+        return;
+      }
+      if (!priceKindSupported(ctx.capabilities, orderType)) {
+        sink.say({ tone: "error", text: "이 계좌는 선택한 주문 유형을 지원하지 않습니다" });
+        return;
+      }
+      if (orderType === "limit" && (price === null || !(price > 0))) {
+        sink.say({ tone: "error", text: "가격을 입력하세요" });
+        return;
+      }
+      const problem = capacityProblem(side, orderQuantity, ctx.capacity);
+      if (problem) {
+        sink.say({ tone: "error", text: problem });
+        return;
+      }
+      const evalPrice = orderType === "limit"
+        ? price!
+        : orderType === "market" && side === "buy"
+          ? (upperLimit ?? referencePrice ?? 0)
+          : (referencePrice ?? 0);
+      if (side === "buy" && evalPrice > 0) {
+        const block = buyBlock(evalPrice, orderQuantity, ctx.capacity.buying);
+        if (block) {
+          sink.say({
+            tone: "error",
+            text: block.text,
+            action: block.maxQuantity > 0
+              ? { label: `${withDirectionJosa(block.maxQuantity)} 보내기`, run: () => placeTyped(side, orderType, price, block.maxQuantity, referencePrice, upperLimit) }
+              : undefined,
+          });
+          return;
+        }
+      }
+      const displayPrice = orderType === "limit" ? price! : (referencePrice ?? 0);
+      const funding = ctx.funding ?? "cash";
+      const margin = side === "buy" && evalPrice > 0 ? marginOf(orderAmount(evalPrice, orderQuantity), ctx.capacity.buying) : 0;
+      const send = (confirmHighValue: boolean) => {
+        guardNewOrder(() => {
+          const latest = readContext();
+          const listedWhenIn = side === "sell" && orderType === "limit"
+            ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price!, latest.openOrdersListedAt) + orderQuantity
+            : 0;
+          sink.place({ side, orderType, price: orderType === "limit" ? price! : 0, quantity: orderQuantity, confirmHighValue, margin, listedWhenIn, funding });
+          if (latest.keepLastEntry) sink.rememberEntry(orderQuantity, sink.nowMs());
+        });
+      };
+      const highValue = displayPrice > 0 && needsHighValueConfirm(displayPrice, orderQuantity);
+      if (highValue || ctx.confirmOrders) {
+        const detail = orderType === "limit"
+          ? `${formatShares(orderQuantity)} · ${formatPrice(price!, false)}원`
+          : `${formatShares(orderQuantity)} · ${orderType === "market" ? "시장가" : "최유리"}`;
+        ask(ctx, {
+          route: routeLabel(ctx.orderVenue),
+          side,
+          credit: funding === "credit",
+          verb: "주문",
+          detail,
+          amount: displayPrice > 0 ? displayPrice * orderQuantity : null,
+          count: 1,
+          highValue,
+          run: () => send(highValue),
+        });
+      } else {
+        send(false);
+      }
+    });
+  };
+
+  return { place, placeTyped, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
 }

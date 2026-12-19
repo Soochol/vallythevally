@@ -15,6 +15,7 @@ export const KIND_FAMILIES: Readonly<Record<WindowKind, WindowFamily>> = Object.
   index_intraday: "chart",
   book: "tape",
   order: "tape",
+  normal_order: "tape",
   trades: "tape",
   whale: "tape",
   tape_matrix: "tape",
