@@ -80,10 +80,13 @@ test("계좌 연결은 세 단계 그림과 금고 칸 하나를 보이고 금�
   vi.useFakeTimers();
   try {
     const detail = renderWithProviders(<AccountAddDetail vault={VAULT} />);
-    const steps = within(detail.container).getAllByRole("listitem");
-    expect(steps.map((step) => step.textContent)).toEqual([expect.stringContaining("포털에서 앱키 발급"), expect.stringContaining("이 PC의 IP 등록"), "3아래에 붙여넣기"]);
-    expect(within(detail.container).getByRole("link", { name: "키움 포털" }).getAttribute("href")).toMatch(/^https:\/\//);
-    expect(within(detail.container).getByRole("link", { name: "한국투자 포털" }).getAttribute("href")).toBe("https://apiportal.koreainvestment.com");
+    const steps = within(within(detail.container).getByRole("list", { name: "연결 순서" })).getAllByRole("listitem").filter((item) => item.parentElement?.getAttribute("aria-label") === "연결 순서");
+    expect(steps.map((step) => step.querySelector("b")?.textContent)).toEqual(["이 PC의 IP 확인", "포털에서 따라 하기", "아래에 붙여넣기"]);
+    const kiwoom = within(detail.container).getByRole("group", { name: "키움" });
+    expect(within(kiwoom).getByRole("link", { name: /포털 열기/ }).getAttribute("href")).toBe("https://openapi.kiwoom.com/mgmt/VOpenApiRegView");
+    expect(within(kiwoom).getByRole("heading", { level: 4 }).textContent).toBe("로그인");
+    const kis = within(detail.container).getByRole("group", { name: "한국투자" });
+    expect(within(kis).getByRole("link", { name: "포털 열기" }).getAttribute("href")).toBe("https://apiportal.koreainvestment.com");
     expect(detail.container.querySelectorAll("iframe")).toHaveLength(1);
     expect(within(detail.container).getByTitle("증권사 키 금고").getAttribute("src")).toBe(VAULT.url);
     act(() => {

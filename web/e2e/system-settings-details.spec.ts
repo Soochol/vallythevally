@@ -71,6 +71,39 @@ test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("계좌가 있어도 계좌 연결에서 키움 포털과 안내 창을 함께 띄우고, 상세를 떠나면 안내 창이 닫힌다", async ({ page, context, gateway, scenario }) => {
+  await showDirectMeta(context, gateway);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await seedVaultKeys(page, [KEY_ONE]);
+  await context.route("https://openapi.kiwoom.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>portal</title>" }));
+  await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await openSystemSettings(page);
+  await page.getByRole("button", { name: "계좌 연결" }).click();
+  await expectDetail(page, "계좌 연결");
+  await dialog(page).getByRole("button", { name: "IP 확인", exact: true }).click();
+  await expect(dialog(page).getByTestId("add-ip-value")).toHaveText("203.0.113.7");
+
+  const kiwoom = dialog(page).getByRole("group", { name: "키움" });
+  await kiwoom.getByRole("link", { name: "포털 열고 안내 띄우기" }).click();
+  await expect.poll(() => context.pages().map((opened) => opened.url())).toEqual(expect.arrayContaining(["https://openapi.kiwoom.com/mgmt/VOpenApiRegView", "about:blank"]));
+  const guide = context.pages().find((opened) => opened.url() === "about:blank")!;
+  const region = guide.getByRole("region", { name: "포털 안내" });
+  await expect(region).toBeVisible();
+  await expect(kiwoom.getByRole("link", { name: "포털 다시 열기" })).toBeVisible();
+
+  const next = guide.getByRole("button", { name: "다음" });
+  for (let step = 1; step < 6; step += 1) await next.click();
+  await expect(guide.getByRole("heading", { level: 4 })).toHaveText("IP 확인");
+  await expect(region).toContainText("203.0.113.7");
+
+  await backButton(page, "증권사 · 계좌").click();
+  await expectBrokerMenu(page);
+  await expect.poll(() => guide.isClosed()).toBe(true);
+});
+
 test("금고 칸 안의 Esc는 한 단계 위로 가고, 마지막 단추에서 Tab을 눌러도 초점은 설정 창 안에 남는다", async ({ page, context, gateway, scenario }) => {
   await showDirectMeta(context, gateway);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
@@ -134,6 +167,7 @@ test.describe("휴대폰", () => {
       await opener.click();
       await expect(dialog(page).getByRole("heading", { name: title, level: 2 })).toBeFocused();
       if (vaultView !== null) {
+        await dialog(page).locator("iframe").scrollIntoViewIfNeeded();
         const frame = await waitVaultFrame(dialog(page), vaultView);
         const heights = await frame.locator("button:visible, input:visible, select:visible").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
         expect(Math.min(...heights), title).toBeGreaterThanOrEqual(44);
