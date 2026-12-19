@@ -135,4 +135,36 @@ describe("FlowCard and PulseCard snapshot fallback display", () => {
       expect(chart?.getAttribute("aria-label")).toBe("코스피 오늘 누적 순매수");
     }
   });
+
+  test("shows a single basis-date badge on PulseCard when index fails initially or during background refetch", () => {
+    stubOverviewHooks("2026-11-06", "2026-11-06");
+    vi.spyOn(marketOverview, "useMarketIndex").mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new Error("unavailable"),
+      refetch: vi.fn(),
+    } as never);
+
+    const { unmount } = render(<PulseCard scope="kospi" onScopeChange={vi.fn()} enabled />);
+    const initialSection = screen.getByRole("region", { name: "지수 · 누적 순매수" });
+    const initialBadges = initialSection.querySelectorAll('[data-testid="snapshot-fallback-badge"]');
+    expect(initialBadges).toHaveLength(1);
+    expect(initialBadges[0]?.textContent).toContain("11/06 마감 기준");
+    unmount();
+
+    vi.spyOn(marketOverview, "useMarketIndex").mockReturnValue({
+      data: makeIndexCard("kospi", "2026-11-06", "2026-11-06"),
+      isPending: false,
+      isError: true,
+      error: new Error("transient refetch failure"),
+      refetch: vi.fn(),
+    } as never);
+
+    render(<PulseCard scope="kospi" onScopeChange={vi.fn()} enabled />);
+    const refetchSection = screen.getByRole("region", { name: "지수 · 누적 순매수" });
+    const refetchBadges = refetchSection.querySelectorAll('[data-testid="snapshot-fallback-badge"]');
+    expect(refetchBadges).toHaveLength(1);
+    expect(refetchBadges[0]?.textContent).toContain("11/06 마감 기준");
+  });
 });

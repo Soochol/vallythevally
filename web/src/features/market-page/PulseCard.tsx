@@ -1,3 +1,4 @@
+import type { KstDate } from "../../api/generated/KstDate";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewIndex } from "../../api/generated/MarketOverviewIndex";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
@@ -7,7 +8,7 @@ import { useOverviewOn } from "../status/marketFeed";
 import { CardShell, FeedUnavailable, Loaded, PartView, SnapshotBadge } from "./CardPart";
 import { TodayFlowLines, useLineToggle, type LineToggle } from "./FlowCard";
 import type { LevelBase } from "./FlowPlot";
-import { MarketColumns } from "./MarketColumns";
+import { MarketColumns, MarketHead } from "./MarketColumns";
 import { MARKET_LABEL } from "./derivedFormat";
 import { formatEok, formatLevel, pointChangeOf, signedPoints, signedRate, toneOf } from "./marketFormat";
 import { marketsOf } from "./marketUrlState";
@@ -48,7 +49,7 @@ function IndexHead({
   index: MarketOverviewIndex;
   phase: MarketOverviewPhase;
   focused: boolean;
-  snapshotDay: string | undefined;
+  snapshotDay: KstDate | undefined;
   onFocus: (market: Market) => void;
 }) {
   const preMarketNxt = index.basis === "nxtPreMarket";
@@ -106,6 +107,8 @@ function PulseMarket({
   const snapshotDay = useMarketIntraday(market, { enabled: enabled && flowOn }).data?.snapshotDay;
   const indexPart = indexQuery.data?.index;
   const levelBase = indexPart?.status === "ok" ? levelBaseOf(indexPart.value) : undefined;
+  const indexHeadUnavailable = !indexOn || (indexQuery.isError && indexQuery.data === undefined) || indexPart?.status === "failed";
+  const showFlowHeadBadge = flowOn && snapshotDay !== undefined && indexHeadUnavailable;
   return (
     <>
       {indexOn && (
@@ -116,6 +119,11 @@ function PulseMarket({
             </PartView>
           )}
         </Loaded>
+      )}
+      {showFlowHeadBadge && (
+        <MarketHead market={market}>
+          <SnapshotBadge day={snapshotDay} />
+        </MarketHead>
       )}
       <div className="mk-pulse-flow">{flowOn ? <TodayFlowLines market={market} enabled={enabled} levelBase={levelBase} {...toggle} /> : <FeedUnavailable />}</div>
     </>

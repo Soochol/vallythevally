@@ -468,7 +468,7 @@ async fn the_days_samples_continue_after_a_restart_and_go_after_the_next_0745() 
     second.minute().await;
     assert_eq!(files_in(dir.path()), ["20261109.jsonl"], "07:44에는 아직 그 관측일이다");
     second.minute().await;
-    assert_eq!(files_in(dir.path()), Vec::<String>::new(), "07:45가 지나면 지난날 표본을 지운다");
+    assert_eq!(files_in(dir.path()), ["20261109.jsonl"], "07:45가 지나도 직전 거래일 표본 파일 1개는 남긴다");
     let next = second.ok_from_storage("/api/market-overview/flow/intraday?market=kospi").await;
     assert_eq!((&next["day"], &next["snapshotDay"]), (&json!("2026-11-09"), &json!("2026-11-09")));
     assert!(!minutes_of(&next).is_empty());
@@ -478,11 +478,12 @@ async fn the_days_samples_continue_after_a_restart_and_go_after_the_next_0745() 
 async fn a_restart_drops_older_days_files_and_ignores_a_torn_last_line() {
     let dir = tempfile::tempdir().unwrap();
     let sample = |at: i64| json!({"at": at, "received_at": at, "market": "kospi", "value": {"kind": "investors", "individual_eok": 1, "foreign_eok": 2, "institution_eok": 3}}).to_string();
+    std::fs::write(dir.path().join("20261105.jsonl"), format!("{}\n", sample(at(5, 10, 0, 0).unix()))).unwrap();
     std::fs::write(dir.path().join("20261106.jsonl"), format!("{}\n", sample(at(6, 10, 0, 0).unix()))).unwrap();
     std::fs::write(dir.path().join("memo.txt"), "남긴다").unwrap();
     std::fs::write(dir.path().join("20261109.jsonl"), format!("{}\n{{\"at\": 17", sample(at(MONDAY, 10, 0, 0).unix()))).unwrap();
     let h = Harness::start_with_samples(at(MONDAY, 10, 0, 30), dir.path()).await;
-    assert_eq!(files_in(dir.path()), ["20261109.jsonl", "memo.txt"]);
+    assert_eq!(files_in(dir.path()), ["20261106.jsonl", "20261109.jsonl", "memo.txt"]);
     assert_eq!(minutes_of(&h.ok("/api/market-overview/flow/intraday?market=kospi").await), [at(MONDAY, 10, 0, 0).unix()]);
 }
 

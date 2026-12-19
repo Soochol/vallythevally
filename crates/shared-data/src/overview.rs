@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -167,9 +168,30 @@ pub struct DaySamples {
     pub samples: Vec<Sample>,
 }
 
+impl DaySamples {
+    pub fn samples_for(&self, market: Market) -> Vec<Sample> {
+        filter_market_samples(&self.samples, market)
+    }
+}
+
+pub fn filter_market_samples(samples: &[Sample], market: Market) -> Vec<Sample> {
+    let mut filtered: Vec<_> = samples.iter().filter(|sample| sample.market == market).cloned().collect();
+    filtered.sort_by_key(|sample| sample.at);
+    filtered
+}
+
+pub fn sample_day_of_file(name: &str) -> Option<KstDate> {
+    name.strip_suffix(SAMPLES_EXTENSION).filter(|stem| stem.len() == 8).and_then(KstDate::parse_yyyymmdd)
+}
+
+struct SampleSlots {
+    newest: Arc<DaySamples>,
+    previous: Option<Arc<DaySamples>>,
+}
+
 pub struct SampleBoard {
-    current: RwLock<Option<Arc<DaySamples>>>,
-    seen: Mutex<Option<Signature>>,
+    slots: RwLock<Option<SampleSlots>>,
+    seen: Mutex<HashMap<PathBuf, (Signature, Arc<DaySamples>)>>,
     errors: AtomicU64,
 }
 
@@ -181,11 +203,21 @@ impl Default for SampleBoard {
 
 impl SampleBoard {
     pub fn new() -> Self {
-        SampleBoard { current: RwLock::new(None), seen: Mutex::new(None), errors: AtomicU64::new(0) }
+        SampleBoard { slots: RwLock::new(None), seen: Mutex::new(HashMap::new()), errors: AtomicU64::new(0) }
     }
 
     pub fn current(&self) -> Option<Arc<DaySamples>> {
-        self.current.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.slots.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|slots| slots.newest.clone())
+    }
+
+    pub fn latest_before(&self, day: KstDate) -> Option<Arc<DaySamples>> {
+        let slots = self.slots.read().unwrap_or_else(|e| e.into_inner());
+        let slots = slots.as_ref()?;
+        [Some(&slots.newest), slots.previous.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|loaded| loaded.day < day && !loaded.samples.is_empty())
+            .cloned()
     }
 
     pub fn errors(&self) -> u64 {
@@ -193,20 +225,53 @@ impl SampleBoard {
     }
 
     pub fn poll(&self, dir: &Path) {
-        let Some((day, path)) = newest_samples_file(&dir.join(SAMPLES_FOLDER)) else { return };
-        let Ok(meta) = std::fs::metadata(&path) else { return };
-        let signature = Signature::of(path.clone(), &meta);
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
-        if seen.as_ref() == Some(&signature) {
+        let files = sample_files(&dir.join(SAMPLES_FOLDER));
+        if files.is_empty() {
             return;
         }
-        *seen = Some(signature);
-        drop(seen);
-        match std::fs::read_to_string(&path) {
-            Ok(text) => *self.current.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(DaySamples { day, samples: self.parse(&path, &text) })),
+        let listed: HashSet<PathBuf> = files.iter().map(|(_, path)| path.clone()).collect();
+        self.seen.lock().unwrap_or_else(|e| e.into_inner()).retain(|path, _| listed.contains(path));
+
+        let mut newest: Option<Arc<DaySamples>> = None;
+        let mut previous: Option<Arc<DaySamples>> = None;
+        for (day, path) in files {
+            let Some(loaded) = self.load_file(day, &path) else { continue };
+            if newest.is_none() {
+                newest = Some(loaded);
+            } else if !loaded.samples.is_empty() {
+                previous = Some(loaded);
+                break;
+            }
+        }
+        if let Some(newest) = newest {
+            *self.slots.write().unwrap_or_else(|e| e.into_inner()) = Some(SampleSlots { newest, previous });
+        }
+    }
+
+    fn load_file(&self, day: KstDate, path: &Path) -> Option<Arc<DaySamples>> {
+        let meta = match std::fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(_) => return self.seen.lock().unwrap_or_else(|e| e.into_inner()).get(path).map(|(_, cached)| cached.clone()),
+        };
+        let signature = Signature::of(path.to_path_buf(), &meta);
+        {
+            let seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((saved_sig, cached)) = seen.get(path)
+                && saved_sig == &signature
+            {
+                return Some(cached.clone());
+            }
+        }
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                let loaded = Arc::new(DaySamples { day, samples: self.parse(path, &text) });
+                self.seen.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), (signature, loaded.clone()));
+                Some(loaded)
+            }
             Err(e) => {
                 self.errors.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!(path = %path.display(), error = %e, "장중 표본 파일을 읽지 못해 이전 표본을 둡니다");
+                self.seen.lock().unwrap_or_else(|e| e.into_inner()).get(path).map(|(_, cached)| cached.clone())
             }
         }
     }
@@ -227,16 +292,17 @@ impl SampleBoard {
     }
 }
 
-fn newest_samples_file(folder: &Path) -> Option<(KstDate, std::path::PathBuf)> {
-    std::fs::read_dir(folder)
-        .ok()?
+fn sample_files(folder: &Path) -> Vec<(KstDate, PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let mut files: Vec<(KstDate, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let stem = name.strip_suffix(SAMPLES_EXTENSION).filter(|stem| stem.len() == 8)?;
-            Some((KstDate::parse_yyyymmdd(stem)?, entry.path()))
+            Some((sample_day_of_file(&name)?, entry.path()))
         })
-        .max_by_key(|(day, _)| *day)
+        .collect();
+    files.sort_by(|(left, _), (right, _)| right.cmp(left));
+    files
 }
 
 pub trait Ledger: Sized + Send + Sync + 'static {
@@ -312,5 +378,64 @@ impl<R: Ledger> LedgerBoard<R> {
     pub fn clear(&self) {
         *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn investor_sample(at: i64, foreign_eok: i64) -> Sample {
+        Sample {
+            at,
+            received_at: at + 1,
+            market: Market::Kospi,
+            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 },
+        }
+    }
+
+    fn write_day_file(root: &Path, yyyymmdd: &str, samples: &[Sample]) {
+        let folder = root.join(SAMPLES_FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let body: String = samples.iter().map(|s| format!("{}\n", serde_json::to_string(s).unwrap())).collect();
+        std::fs::write(folder.join(format!("{yyyymmdd}.jsonl")), body).unwrap();
+    }
+
+    #[test]
+    fn sample_board_latest_before_tracks_previous_day_skips_empty_and_ignores_future() {
+        let fri = KstDate::new(2026, 11, 6).unwrap();
+        let sat = KstDate::new(2026, 11, 7).unwrap();
+        let mon = KstDate::new(2026, 11, 9).unwrap();
+        let tue = KstDate::new(2026, 11, 10).unwrap();
+
+        let two_days = tempfile::tempdir().unwrap();
+        write_day_file(two_days.path(), "20261106", &[investor_sample(100, 400)]);
+        write_day_file(two_days.path(), "20261109", &[investor_sample(200, 700)]);
+        let board = SampleBoard::new();
+        board.poll(two_days.path());
+        assert_eq!(board.current().unwrap().day, mon);
+        let prev = board.latest_before(mon).unwrap();
+        assert_eq!(prev.day, fri);
+        assert_eq!(prev.samples.len(), 1);
+        assert_eq!(board.latest_before(fri), None);
+
+        let empty_newer = tempfile::tempdir().unwrap();
+        write_day_file(empty_newer.path(), "20261106", &[investor_sample(100, 400)]);
+        write_day_file(empty_newer.path(), "20261107", &[]);
+        write_day_file(empty_newer.path(), "20261109", &[]);
+        let board_empty = SampleBoard::new();
+        board_empty.poll(empty_newer.path());
+        assert_eq!(board_empty.current().unwrap().day, mon);
+        assert!(board_empty.current().unwrap().samples.is_empty());
+        assert_eq!(board_empty.latest_before(mon).unwrap().day, fri);
+        assert_eq!(board_empty.latest_before(sat).unwrap().day, fri);
+
+        let future_only = tempfile::tempdir().unwrap();
+        write_day_file(future_only.path(), "20261110", &[investor_sample(300, 900)]);
+        let board_future = SampleBoard::new();
+        board_future.poll(future_only.path());
+        assert_eq!(board_future.current().unwrap().day, tue);
+        assert_eq!(board_future.latest_before(mon), None);
+        assert_eq!(board_future.latest_before(tue), None);
     }
 }

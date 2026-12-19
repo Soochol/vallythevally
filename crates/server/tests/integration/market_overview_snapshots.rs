@@ -1091,7 +1091,7 @@ async fn holiday_intraday_flow_falls_back_to_shared_and_local_sample_files_when_
         let db_path = tmp.path().join("case_c.db");
         {
             let h_fri = Harness::boot(&db_path, at(friday, 10, 0, 0), &[]).await;
-            write_samples_file(&h_fri.shared, friday, &[kospi_early.clone()]);
+            write_samples_file(&h_fri.shared, friday, std::slice::from_ref(&kospi_early));
             h_fri.poll().await;
             let (status, fri_flow) = h_fri.get("/api/market-overview/flow/intraday?market=kospi").await;
             assert_eq!(status, 200, "{fri_flow}");

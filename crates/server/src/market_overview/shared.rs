@@ -1,5 +1,5 @@
 use axum::response::Json;
-use domain::KstTime;
+use domain::{KstDate, KstTime};
 
 use super::dto::{MarketOverviewContext, MarketOverviewPhase};
 use super::samples::Sample;
@@ -47,11 +47,31 @@ pub(super) fn samples_with_broker<H: OverviewHost + ?Sized>(host: &H, now: KstTi
     }
 }
 
+pub(super) fn previous_samples_with_broker<H: OverviewHost + ?Sized>(host: &H, now: KstTime, market: Market) -> Option<(KstDate, Vec<Sample>, Broker)> {
+    let today = observation_day(now);
+    let shared_prev = if host.overview_shared().is_enabled() {
+        host.overview_shared().market_samples.latest_before(today).and_then(|loaded| {
+            let filtered = loaded.samples_for(market);
+            (!filtered.is_empty()).then(|| (loaded.day, filtered, broker(host)))
+        })
+    } else {
+        None
+    };
+    let local_prev = if host.operator_sources().is_some() {
+        host.overview_book().samples.previous_samples(now, market).map(|(day, samples)| (day, samples, host.overview_broker()))
+    } else {
+        None
+    };
+    match (shared_prev, local_prev) {
+        (Some(shared), Some(local)) if local.0 > shared.0 => Some(local),
+        (Some(shared), _) => Some(shared),
+        (None, local) => local,
+    }
+}
+
 pub(super) fn samples(shared: &SharedData, now: KstTime, market: Market) -> Vec<Sample> {
     let Some(today) = shared.market_samples.current().filter(|today| today.day == observation_day(now)) else { return Vec::new() };
-    let mut samples: Vec<_> = today.samples.iter().filter(|sample| sample.market == market).cloned().collect();
-    samples.sort_by_key(|sample| sample.at);
-    samples
+    today.samples_for(market)
 }
 
 pub(super) fn broker<H: OverviewHost + ?Sized>(host: &H) -> Broker {

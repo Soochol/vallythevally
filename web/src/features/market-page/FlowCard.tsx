@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import type { KstDate } from "../../api/generated/KstDate";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
@@ -10,7 +11,7 @@ import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, PartView, Sna
 import { FlowPlot, LineSwatch, type LevelBase } from "./FlowPlot";
 import { MarketColumns, MarketHead } from "./MarketColumns";
 import { intradayChart, lastValue, LINE_LABEL, periodChart, presentKeys, type FlowChart, type LineKey } from "./cumulativeLines";
-import { MARKET_LABEL } from "./derivedFormat";
+import { formatSnapshotDayLabel, MARKET_LABEL } from "./derivedFormat";
 import { barsOf } from "./indexBars";
 import { canUseUnit, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, indexDaysOf, PERIOD_LABEL, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { signedEok } from "./marketFormat";
@@ -63,6 +64,10 @@ function FlowChartView({ chart, label, emptyNote, levelsFailed, levelBase, hidde
   );
 }
 
+function intradayChartLabel(market: Market, snapshotDay: KstDate | undefined): string {
+  return snapshotDay === undefined ? `${MARKET_LABEL[market]} 오늘` : `${MARKET_LABEL[market]} ${formatSnapshotDayLabel(snapshotDay)}`;
+}
+
 export function TodayFlowLines({ market, enabled, levelBase, ...toggle }: { market: Market; enabled: boolean; levelBase?: LevelBase } & LineToggle) {
   const query = useMarketIntraday(market, { enabled });
   const bars = useMarketIndexBars(market, "1m", { enabled });
@@ -71,7 +76,7 @@ export function TodayFlowLines({ market, enabled, levelBase, ...toggle }: { mark
       {(flow) => (
         <FlowChartView
           chart={intradayChart(flow.day, flow.points, barsOf(bars.data))}
-          label={`${MARKET_LABEL[market]} 오늘`}
+          label={intradayChartLabel(market, flow.snapshotDay)}
           emptyNote={flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
           levelsFailed={bars.isError && bars.data === undefined}
           levelBase={levelBase}

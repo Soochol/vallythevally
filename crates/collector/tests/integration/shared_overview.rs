@@ -440,8 +440,15 @@ async fn samples_are_four_per_regular_minute_once_resume_after_a_restart_and_old
     let tuesday = monday().add_days(1);
     clock.jump(at(tuesday, 9, 0, 0).unix() - clock.now().unix());
     run_once(job.as_ref(), Market::Kiwoom(&rest), Seat { shared: &shared, day: tuesday, clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: &name }).await.unwrap();
-    assert!(!shared.join("market-samples/20261109.jsonl").exists(), "관측일이 바뀌면 지난 날 파일을 지운다");
+    assert!(shared.join("market-samples/20261109.jsonl").exists(), "관측일이 바뀌어도 직전 거래일 파일 1개는 남긴다");
     assert_eq!(samples_file(&shared, "20261110").len(), 4);
+
+    let wednesday = tuesday.add_days(1);
+    clock.jump(at(wednesday, 9, 0, 0).unix() - clock.now().unix());
+    run_once(job.as_ref(), Market::Kiwoom(&rest), Seat { shared: &shared, day: wednesday, clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: &name }).await.unwrap();
+    assert!(!shared.join("market-samples/20261109.jsonl").exists(), "새 거래일이 쌓인 다음 롤오버에서는 그보다 앞선 파일을 지운다");
+    assert!(shared.join("market-samples/20261110.jsonl").exists(), "직전 거래일 파일 1개는 남긴다");
+    assert_eq!(samples_file(&shared, "20261111").len(), 4);
     sleep(Duration::from_millis(1)).await;
 }
 
