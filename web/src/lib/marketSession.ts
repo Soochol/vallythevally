@@ -2,7 +2,7 @@ import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { isEtfOrEtn } from "./symbol";
 import { isMarketOpen } from "./time";
-import { DAY_SECONDS, KST_OFFSET_SECONDS } from "./kst";
+import { DAY_SECONDS, KST_OFFSET_SECONDS, kstDay, kstIsoDateOf } from "./kst";
 
 export type MarketSession = "closed" | "preMarket" | "openingAuction" | "regular" | "closingAuction" | "nxtAfter";
 
@@ -26,6 +26,43 @@ export const CLOSE_MINUTE_BOOK_READY_SECOND = clockSec(15, 32);
 export const CLOSING_AUCTION_MAX_END_SECOND = clockSec(15, 33);
 export const CLOSE_BAR_WAIT_END_SECOND = clockSec(15, 35);
 export const CLOSE_RETRY_END_SECOND = clockSec(16, 0);
+
+export interface TradingHours {
+  readonly openMinute: number;
+  readonly closeMinute: number;
+}
+
+export type TradingHoursByDate = Readonly<Record<string, TradingHours>>;
+
+export const DEFAULT_REGULAR_OPEN_MINUTE = 9 * 60;
+export const DEFAULT_REGULAR_CLOSE_MINUTE = 15 * 60 + 30;
+export const DEFAULT_TRADING_HOURS: TradingHours = Object.freeze({
+  openMinute: DEFAULT_REGULAR_OPEN_MINUTE,
+  closeMinute: DEFAULT_REGULAR_CLOSE_MINUTE,
+});
+
+export function isValidTradingHours(openMinute: number, closeMinute: number): boolean {
+  return (
+    Number.isInteger(openMinute) &&
+    Number.isInteger(closeMinute) &&
+    openMinute >= 30 &&
+    openMinute < closeMinute &&
+    closeMinute <= 24 * 60 - 31
+  );
+}
+
+export function tradingHoursForDate(date: string, byDate?: TradingHoursByDate): TradingHours {
+  if (byDate === undefined || !Object.hasOwn(byDate, date)) return DEFAULT_TRADING_HOURS;
+  return byDate[date] ?? DEFAULT_TRADING_HOURS;
+}
+
+export function tradingHoursForDay(day: number, byDate?: TradingHoursByDate): TradingHours {
+  return tradingHoursForDate(kstIsoDateOf(day).replaceAll("-", ""), byDate);
+}
+
+export function tradingHoursForTime(time: UnixSeconds, byDate?: TradingHoursByDate): TradingHours {
+  return tradingHoursForDay(kstDay(time), byDate);
+}
 
 const SESSION_STARTS: readonly (readonly [number, MarketSession])[] = [
   [FIRST_SESSION_SECOND, "preMarket"],

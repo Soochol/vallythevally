@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { clearAfterHoursCache, readAfterHours, recordAfterHours } from "./afterHoursCache";
 
 const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
@@ -33,6 +34,7 @@ describe("afterHoursCache", () => {
 
   afterEach(() => {
     clearAfterHoursCache();
+    useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
     vi.unstubAllGlobals();
   });
 
@@ -119,6 +121,21 @@ describe("afterHoursCache", () => {
     expect(readAfterHours("100000", "pre")).toBeNull();
     expect(readAfterHours("100069", "pre")).not.toBeNull();
     expect(Object.keys(JSON.parse(backing.store.get("tikk.afterHours.v1")!))).toHaveLength(64);
+  });
+
+  it("개장 지연일(수능) 시각의 잔량을 저장하고 tradingHours가 늦게 로드돼도 복원한다", () => {
+    const csatHours = { "20261119": { openMinute: 600, closeMinute: 990 } };
+    const pre = { t: at("2026-11-19", "09:35:00"), askQty: 250, bidQty: 10 };
+    const post = { t: at("2026-11-19", "16:59:58"), askQty: 800, bidQty: 90 };
+    recordAfterHours("069500", pre, csatHours);
+    recordAfterHours("069500", post, csatHours);
+    clearMemoryOnly();
+
+    expect(readAfterHours("069500", "pre", {})).toBeNull();
+    expect(readAfterHours("069500", "post", {})).toBeNull();
+
+    expect(readAfterHours("069500", "pre", csatHours)).toEqual(pre);
+    expect(readAfterHours("069500", "post", csatHours)).toEqual(post);
   });
 
   function clearMemoryOnly() {

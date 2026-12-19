@@ -1,7 +1,19 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import type { UnixSeconds } from "./generated/UnixSeconds";
-import { CLOSE_BAR_WAIT_END_SECOND, CLOSE_MINUTE_END_SECOND, CLOSING_AUCTION_MAX_END_SECOND, FIRST_SESSION_SECOND, OPENING_AUCTION_READY_SECOND, REGULAR_CLOSE_SECOND, REGULAR_OPEN_SECOND } from "../lib/marketSession";
+import { useServerCalendarStore } from "./serverMode";
+import {
+  CLOSE_BAR_WAIT_END_SECOND,
+  CLOSE_MINUTE_END_SECOND,
+  CLOSING_AUCTION_MAX_END_SECOND,
+  DEFAULT_TRADING_HOURS,
+  FIRST_SESSION_SECOND,
+  OPENING_AUCTION_READY_SECOND,
+  REGULAR_CLOSE_SECOND,
+  REGULAR_OPEN_SECOND,
+  type TradingHours,
+  tradingHoursForTime,
+} from "../lib/marketSession";
 
 interface ServerClockState {
   serverTimeOrigin: number | null;
@@ -46,6 +58,28 @@ export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
   kstSec(20, 0),
 ]);
 
+export function afterHoursBoundariesKst(hours: TradingHours): readonly number[] {
+  return [
+    (hours.openMinute - 30) * 60,
+    (hours.openMinute - 20) * 60,
+    (hours.openMinute - 19) * 60,
+    hours.closeMinute * 60,
+    (hours.closeMinute + 10) * 60,
+    (hours.closeMinute + 30) * 60,
+    (hours.closeMinute + 31) * 60,
+  ];
+}
+
+export function marketSessionBoundariesFor(hours: TradingHours): readonly number[] {
+  if (
+    hours.openMinute === DEFAULT_TRADING_HOURS.openMinute &&
+    hours.closeMinute === DEFAULT_TRADING_HOURS.closeMinute
+  ) {
+    return MARKET_SESSION_BOUNDARIES_KST;
+  }
+  return Array.from(new Set([...MARKET_SESSION_BOUNDARIES_KST, ...afterHoursBoundariesKst(hours)])).sort((a, b) => a - b);
+}
+
 const EMPTY_SUBSCRIBE = () => () => {};
 
 function readServerSecond(origin: number | null = useServerClock.getState().serverTimeOrigin): UnixSeconds {
@@ -66,10 +100,14 @@ export function nextBoundaryDelayMs(nowMs: number, boundariesKstSec: readonly nu
   return Math.max(16, targetMs - nowMs);
 }
 
-function createServerClockStore(nextDelayMs: (nowMs: number) => number) {
+function createServerClockStore(
+  nextDelayMs: (nowMs: number) => number,
+  subscribeInvalidation?: (onInvalidate: () => void) => () => void,
+) {
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let unsubscribeOrigin: (() => void) | undefined;
+  let unsubscribeInvalidation: (() => void) | undefined;
   let active = false;
   let currentSecond = readServerSecond();
 
@@ -113,6 +151,9 @@ function createServerClockStore(nextDelayMs: (nowMs: number) => number) {
       unsubscribeOrigin = useServerClock.subscribe(() => {
         syncAndSchedule();
       });
+      unsubscribeInvalidation = subscribeInvalidation?.(() => {
+        syncAndSchedule();
+      });
     }
     return () => {
       listeners.delete(listener);
@@ -121,6 +162,8 @@ function createServerClockStore(nextDelayMs: (nowMs: number) => number) {
         clearTimer();
         unsubscribeOrigin?.();
         unsubscribeOrigin = undefined;
+        unsubscribeInvalidation?.();
+        unsubscribeInvalidation = undefined;
       }
     };
   };
@@ -134,7 +177,17 @@ function createServerClockStore(nextDelayMs: (nowMs: number) => number) {
 }
 
 const serverSecondsStore = createServerClockStore(nextSecondDelayMs);
-const marketBoundaryStore = createServerClockStore((nowMs) => nextBoundaryDelayMs(nowMs, MARKET_SESSION_BOUNDARIES_KST));
+const marketBoundaryStore = createServerClockStore(
+  (nowMs) =>
+    nextBoundaryDelayMs(
+      nowMs,
+      marketSessionBoundariesFor(tradingHoursForTime(Math.floor(nowMs / 1000), useServerCalendarStore.getState().tradingHours)),
+    ),
+  (onInvalidate) =>
+    useServerCalendarStore.subscribe((state, prev) => {
+      if (state.tradingHours !== prev.tradingHours) onInvalidate();
+    }),
+);
 
 function useClockStore(store: ReturnType<typeof createServerClockStore>, enabled: boolean): UnixSeconds {
   const origin = useServerClock((s) => s.serverTimeOrigin);

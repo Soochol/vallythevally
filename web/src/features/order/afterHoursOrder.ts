@@ -2,15 +2,13 @@ import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
-import { secondOfKstDay } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, secondOfKstDay, type TradingHours } from "../../lib/marketSession";
 import { priceKindSupported } from "../../orders/order/orderCapabilities";
-
-const clockSecond = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
 const clockText = (second: number): string =>
   `${String(Math.floor(second / 3600)).padStart(2, "0")}:${String(Math.floor((second % 3600) / 60)).padStart(2, "0")}`;
 
-interface AfterHoursOrderRule {
+export interface AfterHoursOrderRule {
   readonly lead: string;
   readonly name: string;
   readonly basis: string;
@@ -19,10 +17,28 @@ interface AfterHoursOrderRule {
   readonly fillsFrom: number | null;
 }
 
-export const AFTER_HOURS_ORDER_RULES: Readonly<Record<AfterHoursSession, AfterHoursOrderRule>> = {
-  pre: { lead: "장전", name: "장전 시간외", basis: "전일 종가", from: clockSecond(8, 30), until: clockSecond(8, 40), fillsFrom: null },
-  post: { lead: "장후", name: "장후 시간외", basis: "당일 종가", from: clockSecond(15, 30), until: clockSecond(16, 0), fillsFrom: clockSecond(15, 40) },
-};
+export function afterHoursOrderRules(hours: TradingHours = DEFAULT_TRADING_HOURS): Readonly<Record<AfterHoursSession, AfterHoursOrderRule>> {
+  return {
+    pre: {
+      lead: "장전",
+      name: "장전 시간외",
+      basis: "전일 종가",
+      from: (hours.openMinute - 30) * 60,
+      until: (hours.openMinute - 20) * 60,
+      fillsFrom: null,
+    },
+    post: {
+      lead: "장후",
+      name: "장후 시간외",
+      basis: "당일 종가",
+      from: hours.closeMinute * 60,
+      until: (hours.closeMinute + 30) * 60,
+      fillsFrom: (hours.closeMinute + 10) * 60,
+    },
+  };
+}
+
+export const AFTER_HOURS_ORDER_RULES: Readonly<Record<AfterHoursSession, AfterHoursOrderRule>> = afterHoursOrderRules();
 
 const SESSIONS: readonly AfterHoursSession[] = ["pre", "post"];
 
@@ -38,21 +54,23 @@ export interface AfterHoursOrderGateInput {
   readonly now: UnixSeconds;
   readonly closedToday: boolean;
   readonly capabilities: TradingCapabilities;
+  readonly hours?: TradingHours;
 }
 
-function opensText(second: number): string {
-  const next = SESSIONS.map((session) => AFTER_HOURS_ORDER_RULES[session]).find((rule) => second < rule.from);
+function opensText(second: number, rules: Readonly<Record<AfterHoursSession, AfterHoursOrderRule>>): string {
+  const next = SESSIONS.map((session) => rules[session]).find((rule) => second < rule.from);
   if (next === undefined) return NEXT_DAY_OPENS_TEXT;
   return `${next.name}는 ${clockText(next.from)}에 열립니다 (${clockText(next.from)}~${clockText(next.until)})`;
 }
 
-export function afterHoursOrderGate({ now, closedToday, capabilities }: AfterHoursOrderGateInput): AfterHoursOrderGate {
+export function afterHoursOrderGate({ now, closedToday, capabilities, hours = DEFAULT_TRADING_HOURS }: AfterHoursOrderGateInput): AfterHoursOrderGate {
   if (!priceKindSupported(capabilities, "after_hours_close")) return { kind: "closed", reason: "unsupported", title: UNSUPPORTED_AFTER_HOURS_TEXT };
   if (closedToday) return { kind: "closed", reason: "hours", title: `휴장일에는 낼 수 없습니다 · ${NEXT_DAY_OPENS_TEXT}` };
+  const rules = afterHoursOrderRules(hours);
   const second = secondOfKstDay(now);
-  const session = SESSIONS.find((candidate) => second >= AFTER_HOURS_ORDER_RULES[candidate].from && second < AFTER_HOURS_ORDER_RULES[candidate].until);
-  if (session === undefined) return { kind: "closed", reason: "hours", title: opensText(second) };
-  const rule = AFTER_HOURS_ORDER_RULES[session];
+  const session = SESSIONS.find((candidate) => second >= rules[candidate].from && second < rules[candidate].until);
+  if (session === undefined) return { kind: "closed", reason: "hours", title: opensText(second, rules) };
+  const rule = rules[session];
   return { kind: "open", session, fillsFrom: rule.fillsFrom !== null && second < rule.fillsFrom ? clockText(rule.fillsFrom) : null, until: clockText(rule.until) };
 }
 

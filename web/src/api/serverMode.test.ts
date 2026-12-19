@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useServerClock } from "./serverClock";
-import { isPublicMode, parseServerMode, parseServerModePayload, useServerModeStore } from "./serverMode";
+import { extractServerCalendar, isPublicMode, parseServerMode, parseServerModePayload, useServerCalendarStore, useServerModeStore } from "./serverMode";
 import { loadServerMode, msUntilNextKstMidnight, refreshServerMode, startServerModeMidnightRefresh } from "../session/serverModeLoad";
 
 beforeEach(() => {
   useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+  useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
   useServerClock.setState({ serverTimeOrigin: null });
 });
 
@@ -312,5 +313,61 @@ describe("서버 모드 읽기", () => {
     } finally {
       stop();
     }
+  });
+});
+
+describe("서버 달력과 거래시간 해석", () => {
+  test("extractServerCalendar는 tradingHours만 있어도 달력을 추출하고 잘못된 항목은 버린다", () => {
+    expect(
+      extractServerCalendar({
+        mode: "public",
+        tradingHours: [
+          { date: "20261119", openMinute: 600, closeMinute: 990 },
+          { date: "20260102", openMinute: 600, closeMinute: 930 },
+          { date: "2026-11-19", openMinute: 600, closeMinute: 990 },
+          { date: "20261120", openMinute: 29, closeMinute: 930 },
+          { date: "20261121", openMinute: 600, closeMinute: 1410 },
+          { date: "20261122", openMinute: 930, closeMinute: 930 },
+          { date: "20261123", openMinute: 960, closeMinute: 930 },
+          { date: "20261124", openMinute: 600.5, closeMinute: 990 },
+          null,
+          "bad",
+        ],
+      }),
+    ).toEqual({
+      closedDays: [],
+      openOverrides: [],
+      tradingHours: {
+        "20261119": { openMinute: 600, closeMinute: 990 },
+        "20260102": { openMinute: 600, closeMinute: 930 },
+      },
+    });
+    expect(extractServerCalendar({ mode: "public" })).toBeNull();
+    expect(extractServerCalendar({ mode: "public", tradingHours: "bad" })).toBeNull();
+  });
+
+  test("loadServerMode와 refreshServerMode는 tradingHours를 달력 저장소에 반영한다", async () => {
+    await loadServerMode(async () => ({
+      mode: "public",
+      marketClosedToday: false,
+      tradingHours: [{ date: "20261119", openMinute: 600, closeMinute: 990 }],
+    }));
+    expect(useServerCalendarStore.getState()).toEqual({
+      closedDays: [],
+      openOverrides: [],
+      tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+    });
+
+    await refreshServerMode(async () => ({
+      mode: "public",
+      marketClosedToday: false,
+      closedDays: ["20261225"],
+      tradingHours: [{ date: "20270104", openMinute: 600, closeMinute: 930 }],
+    }));
+    expect(useServerCalendarStore.getState()).toEqual({
+      closedDays: ["20261225"],
+      openOverrides: [],
+      tradingHours: { "20270104": { openMinute: 600, closeMinute: 930 } },
+    });
   });
 });

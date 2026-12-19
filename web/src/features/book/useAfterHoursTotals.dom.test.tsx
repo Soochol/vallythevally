@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { kstDay } from "../../lib/kst";
 import { createTestQueryClient, jsonResponse, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -16,6 +17,7 @@ const closeBody = (askQty: number) => ({ symbol: "005930", date: "20261118", ses
 
 afterEach(() => {
   clearAfterHoursCache();
+  useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
   vi.unstubAllGlobals();
 });
 
@@ -45,4 +47,27 @@ test("구간이 끝나 다시 물어도 같은 종목·구간의 앞 서버 값�
 
   release();
   await waitFor(() => expect(result.current?.askQty).toBe(22));
+});
+
+test("개장 지연일(수능) 다음 날 아침에도 전일 16:59 장후 잔량을 서버 응답에서 표시한다", async () => {
+  installDomShims();
+  useServerCalendarStore.setState({
+    closedDays: [],
+    openOverrides: [],
+    tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+  });
+  const csatDay = kstDay(Date.parse("2026-11-19T12:00:00+09:00") / 1000);
+  const csatPost = { t: Date.parse("2026-11-19T16:59:58+09:00") / 1000, askQty: 4_200, bidQty: 100 };
+  stubFetch(async (call) => {
+    if (call.pathname !== "/api/symbols/005930/after-hours") return jsonResponse({}, 404);
+    return jsonResponse({ symbol: "005930", date: "20261119", session: "post", totals: csatPost });
+  });
+  const client = createTestQueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const csatShown: ShownAfterHours = { slot: { session: "post", day: csatDay }, live: false };
+  const { result } = renderHook(
+    () => useAfterHoursTotals({ code: "005930", shown: csatShown, feed: null, asking: true }),
+    { wrapper },
+  );
+  await waitFor(() => expect(result.current).toEqual(csatPost));
 });

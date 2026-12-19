@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { MARKET_SESSION_BOUNDARIES_KST, useMarketSessionSeconds, useServerClock, useServerSeconds } from "./serverClock";
+import { MARKET_SESSION_BOUNDARIES_KST, afterHoursBoundariesKst, useMarketSessionSeconds, useServerClock, useServerSeconds } from "./serverClock";
+import { useServerCalendarStore } from "./serverMode";
 import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
 import { useLayoutStore } from "../stores/layout";
@@ -17,6 +18,7 @@ resetDomAfterEach();
 afterEach(() => {
   vi.useRealTimers();
   useServerClock.setState({ serverTimeOrigin: null });
+  useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
   marketSocket.stop();
 });
 
@@ -77,6 +79,42 @@ test("useMarketSessionSeconds는 정규장에서 60초 동안 깨지 않고 KST 
     expect(hook.result.current).toBe(targetSec);
     hook.unmount();
   }
+});
+
+test("useMarketSessionSeconds는 개장 지연일(수능) 시간외 경계에 깨고 tradingHours 갱신 시 즉시 다시 예약한다", async () => {
+  vi.useFakeTimers();
+  const csatHours = { openMinute: 600, closeMinute: 990 };
+  const dayStartMs = Date.parse("2026-11-19T00:00:00+09:00");
+  useServerCalendarStore.setState({
+    closedDays: [],
+    openOverrides: [],
+    tradingHours: { "20261119": csatHours },
+  });
+
+  for (const boundaryTod of afterHoursBoundariesKst(csatHours)) {
+    const targetSec = Math.floor(dayStartMs / 1000) + boundaryTod;
+    const beforeMs = (targetSec - 1) * 1000;
+    vi.setSystemTime(beforeMs);
+    useServerClock.setState({ serverTimeOrigin: beforeMs - performance.now() });
+    const hook = renderHook(() => useMarketSessionSeconds(true, false));
+    expect(hook.result.current).toBe(targetSec - 1);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(hook.result.current).toBe(targetSec);
+    hook.unmount();
+  }
+
+  useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
+  const beforeCsatPreMs = Date.parse("2026-11-19T09:29:59+09:00");
+  vi.setSystemTime(beforeCsatPreMs);
+  useServerClock.setState({ serverTimeOrigin: beforeCsatPreMs - performance.now() });
+  const dynamicHook = renderHook(() => useMarketSessionSeconds(true, false));
+  expect(dynamicHook.result.current).toBe(Math.floor(beforeCsatPreMs / 1000));
+  await act(() => {
+    useServerCalendarStore.setState({ tradingHours: { "20261119": csatHours } });
+  });
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(dynamicHook.result.current).toBe(Math.floor(beforeCsatPreMs / 1000) + 1);
+  dynamicHook.unmount();
 });
 
 test("BookWindow는 VI가 꺼진 정규장 60초 동안 타이머 재계산을 0번만 수행한다", async () => {

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { MARKET_SESSION_BOUNDARIES_KST } from "../../api/serverClock";
+import { MARKET_SESSION_BOUNDARIES_KST, marketSessionBoundariesFor } from "../../api/serverClock";
 import { capabilitiesOf } from "../../orders/order/orderCapabilities";
 import {
   AFTER_HOURS_ORDER_RULES,
   afterHoursAcceptedText,
   afterHoursButtonText,
   afterHoursOrderGate,
+  afterHoursOrderRules,
   afterHoursPriceHint,
   afterHoursQuantityReference,
   afterHoursTypeHint,
@@ -45,6 +46,34 @@ describe("afterHoursOrderGate", () => {
 
   test("시간외 종가를 지원하지 않는 계좌는 시각과 상관없이 이유와 함께 잠긴다", () => {
     expect(afterHoursOrderGate({ now: kst(15, 45), closedToday: false, capabilities: KIS })).toEqual({ kind: "closed", reason: "unsupported", title: UNSUPPORTED_AFTER_HOURS_TEXT });
+  });
+
+  test("개장 지연일(수능 10:00~16:30)은 장전·장후 접수와 체결 시작 시각이 모두 1시간 늦춰진다", () => {
+    const csat = { openMinute: 600, closeMinute: 990 };
+    const csatAt = (hour: number, minute: number, second = 0) =>
+      afterHoursOrderGate({ now: kst(hour, minute, second), closedToday: false, capabilities: KIWOOM, hours: csat });
+    expect(csatAt(8, 35)).toEqual({ kind: "closed", reason: "hours", title: "장전 시간외는 09:30에 열립니다 (09:30~09:40)" });
+    expect(csatAt(9, 30)).toEqual({ kind: "open", session: "pre", fillsFrom: null, until: "09:40" });
+    expect(csatAt(9, 39, 59)).toEqual({ kind: "open", session: "pre", fillsFrom: null, until: "09:40" });
+    expect(csatAt(9, 40)).toEqual({ kind: "closed", reason: "hours", title: "장후 시간외는 16:30에 열립니다 (16:30~17:00)" });
+    expect(csatAt(15, 45)).toEqual({ kind: "closed", reason: "hours", title: "장후 시간외는 16:30에 열립니다 (16:30~17:00)" });
+    expect(csatAt(16, 30)).toEqual({ kind: "open", session: "post", fillsFrom: "16:40", until: "17:00" });
+    expect(csatAt(16, 39, 59)).toEqual({ kind: "open", session: "post", fillsFrom: "16:40", until: "17:00" });
+    expect(csatAt(16, 40)).toEqual({ kind: "open", session: "post", fillsFrom: null, until: "17:00" });
+    expect(csatAt(16, 59, 59)).toEqual({ kind: "open", session: "post", fillsFrom: null, until: "17:00" });
+    expect(csatAt(17, 0)).toEqual({ kind: "closed", reason: "hours", title: "다음 거래일 08:30 장전 시간외에 열립니다" });
+  });
+
+  test("신년 첫 거래일(10:00~15:30)은 장전만 09:30~09:40으로 밀리고 장후는 15:30~16:00을 유지한다", () => {
+    const newYear = { openMinute: 600, closeMinute: 930 };
+    const at = (hour: number, minute: number, second = 0) =>
+      afterHoursOrderGate({ now: kst(hour, minute, second), closedToday: false, capabilities: KIWOOM, hours: newYear });
+    expect(at(8, 35)).toEqual({ kind: "closed", reason: "hours", title: "장전 시간외는 09:30에 열립니다 (09:30~09:40)" });
+    expect(at(9, 30)).toEqual({ kind: "open", session: "pre", fillsFrom: null, until: "09:40" });
+    expect(at(9, 40)).toEqual({ kind: "closed", reason: "hours", title: "장후 시간외는 15:30에 열립니다 (15:30~16:00)" });
+    expect(at(15, 35)).toEqual({ kind: "open", session: "post", fillsFrom: "15:40", until: "16:00" });
+    expect(at(15, 45)).toEqual({ kind: "open", session: "post", fillsFrom: null, until: "16:00" });
+    expect(at(16, 0)).toEqual({ kind: "closed", reason: "hours", title: "다음 거래일 08:30 장전 시간외에 열립니다" });
   });
 });
 
@@ -103,6 +132,16 @@ describe("접수 구간과 시장 경계 시계", () => {
   test("접수 시작·마감·체결 시작 시각은 모두 시장 경계 시계에 들어 있어 그 순간 화면이 바뀐다", () => {
     const boundaries = new Set(MARKET_SESSION_BOUNDARIES_KST);
     const seconds = Object.values(AFTER_HOURS_ORDER_RULES).flatMap((rule) => [rule.from, rule.until, rule.fillsFrom]).filter((second) => second !== null);
+    expect(seconds).toHaveLength(5);
+    for (const second of seconds) expect(boundaries.has(second), String(second)).toBe(true);
+  });
+
+  test("개장 지연일(수능)의 접수 시작·마감·체결 시작 시각 5개가 모두 해당 날짜 경계 시계에 들어 있다", () => {
+    const csat = { openMinute: 600, closeMinute: 990 };
+    const boundaries = new Set(marketSessionBoundariesFor(csat));
+    const seconds = Object.values(afterHoursOrderRules(csat))
+      .flatMap((rule) => [rule.from, rule.until, rule.fillsFrom])
+      .filter((second) => second !== null);
     expect(seconds).toHaveLength(5);
     for (const second of seconds) expect(boundaries.has(second), String(second)).toBe(true);
   });

@@ -4,11 +4,13 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useFundamentals } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
+import { tradingHoursForTime } from "../../lib/marketSession";
 import { isIndexCode } from "../../lib/symbol";
 import { type CallAuctionViewState, useKrxCloseFilledAt } from "../../stores/callAuctionSession";
 import { activeCallAuction, isKrxCloseFilledOnDay, kstDayOf } from "../../stores/expectedHistory";
 import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import type { ViViewState } from "../../stores/viSession";
@@ -149,7 +151,11 @@ function StockBookContent({
   });
 
   const { view, headPrice: lastPrice, headPreviousClose: previousClose } = market;
-  const afterHours = replay.kind === "live" ? visibleAfterHours(feed.afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled) : null;
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const afterHours =
+    replay.kind === "live"
+      ? visibleAfterHours(feed.afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled, tradingHoursForTime(nowSeconds, tradingHours))
+      : null;
   const { viState, auctionState } = useExpectedSessions({ code, venue, nxtEnabled, market, tracking: liveBookEnabled });
 
   return (

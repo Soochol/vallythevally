@@ -38,6 +38,22 @@ describe("shownAfterHours", () => {
     expect(shownAfterHours(at("2026-11-18", "08:35:00"), { ...OPEN, closedToday: true })).toEqual({ slot: slot("post", "2026-11-17"), live: false });
     expect(shownAfterHours(at("2026-11-21", "08:35:00"), { ...OPEN, openOverrides: ["20261121"] })).toEqual({ slot: slot("pre", "2026-11-21"), live: true });
   });
+
+  it("개장 지연일(수능)은 09:30~09:41 장전, 16:30~17:01 장후를 보이고 그 전에는 직전 거래일 장후를 유지한다", () => {
+    const csat: TradingCalendar = {
+      ...OPEN,
+      tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+    };
+    expect(shownAfterHours(at("2026-11-19", "08:35:00"), csat)).toEqual({ slot: slot("post", "2026-11-18"), live: false });
+    expect(shownAfterHours(at("2026-11-19", "09:30:00"), csat)).toEqual({ slot: slot("pre", "2026-11-19"), live: true });
+    expect(shownAfterHours(at("2026-11-19", "09:40:59"), csat)).toEqual({ slot: slot("pre", "2026-11-19"), live: true });
+    expect(shownAfterHours(at("2026-11-19", "09:41:00"), csat)).toEqual({ slot: slot("pre", "2026-11-19"), live: false });
+    expect(shownAfterHours(at("2026-11-19", "15:45:00"), csat)).toEqual({ slot: slot("pre", "2026-11-19"), live: false });
+    expect(shownAfterHours(at("2026-11-19", "16:30:00"), csat)).toEqual({ slot: slot("post", "2026-11-19"), live: true });
+    expect(shownAfterHours(at("2026-11-19", "17:00:59"), csat)).toEqual({ slot: slot("post", "2026-11-19"), live: true });
+    expect(shownAfterHours(at("2026-11-19", "17:01:00"), csat)).toEqual({ slot: slot("post", "2026-11-19"), live: false });
+    expect(shownAfterHours(at("2026-11-20", "08:10:00"), csat)).toEqual({ slot: slot("post", "2026-11-19"), live: false });
+  });
 });
 
 describe("slotDate", () => {
@@ -96,5 +112,14 @@ describe("afterHoursValue", () => {
     expect(afterHoursValue(pre, { ...none, feed: state })).toBeNull();
     const served = { t: at("2026-11-18", "08:30:30"), askQty: 1, bidQty: 1 };
     expect(afterHoursValue(preLive, { feed: state, stored: null, served })).toEqual(served);
+  });
+
+  it("개장 지연일(수능) 다음 날 아침에도 전일 16:59 장후 잔량을 그 슬롯 값으로 인정한다", () => {
+    const csatHours = { "20261119": { openMinute: 600, closeMinute: 990 } };
+    const csatPost = { slot: slot("post", "2026-11-19"), live: false };
+    const totals = { t: at("2026-11-19", "16:59:58"), askQty: 4_200, bidQty: 100 };
+    expect(afterHoursValue(csatPost, { ...none, served: totals }, csatHours)).toEqual(totals);
+    expect(afterHoursValue(csatPost, { ...none, stored: totals }, csatHours)).toEqual(totals);
+    expect(afterHoursValue(csatPost, { ...none, served: totals })).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import {
   tryParseServerModePayload,
   useServerCalendarStore,
   useServerModeStore,
+  type ServerCalendarState,
   type ServerModePayload,
 } from "../api/serverMode";
 import { readVaultLocation } from "../vault-client/config";
@@ -39,7 +40,7 @@ export function msUntilNextKstMidnight(nowMs: number): number {
 
 export async function loadServerMode(read: ReadMode = readFromServer): Promise<ServerModeKind> {
   let parsed: ServerModePayload | null = null;
-  let calendar = { closedDays: [] as readonly string[], openOverrides: [] as readonly string[] };
+  let calendar: ServerCalendarState = { closedDays: [], openOverrides: [], tradingHours: {} };
   try {
     const raw = await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS));
     parsed = tryParseServerModePayload(raw);

@@ -195,3 +195,21 @@ test("주말에는 휴대폰 시간외 잔량이 보이지 않는다", () => {
 test("주말에는 시간외 구간이 없다", () => {
   expect(afterHoursSessionAt(at(SATURDAY, "08:35:00"))).toBeNull();
 });
+
+test("개장 지연일(수능 10:00~16:30)은 시간외 구간과 노출 창이 09:30~09:41과 16:30~17:01로 이동한다", () => {
+  const csat = { openMinute: 600, closeMinute: 990 };
+  expect(afterHoursSessionAt(at(WEDNESDAY, "08:35:00"), csat)).toBeNull();
+  expect(afterHoursSessionAt(at(WEDNESDAY, "09:30:00"), csat)).toBe("pre");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "09:40:59"), csat)).toBe("pre");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "09:41:00"), csat)).toBeNull();
+  expect(afterHoursSessionAt(at(WEDNESDAY, "15:45:00"), csat)).toBeNull();
+  expect(afterHoursSessionAt(at(WEDNESDAY, "16:30:00"), csat)).toBe("post");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "17:00:59"), csat)).toBe("post");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "17:01:00"), csat)).toBeNull();
+
+  const pre = totalsAt(WEDNESDAY, "09:35:00");
+  const post = totalsAt(WEDNESDAY, "16:45:00");
+  expect(visibleAfterHours(pre, pre.t, "combined", false, csat)).toEqual(pre);
+  expect(visibleAfterHours(post, post.t, "combined", false, csat)).toEqual(post);
+  expect(visibleAfterHours(totalsAt(WEDNESDAY, "15:45:00"), at(WEDNESDAY, "15:45:00"), "combined", false, csat)).toBeNull();
+});
