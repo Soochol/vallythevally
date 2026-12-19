@@ -256,10 +256,6 @@ impl ApiFailure {
         ApiFailure { reason: Some(api::ApiErrorReason::RateLimited), ..ApiFailure::new(api::ApiErrorCode::RateLimited, message) }
     }
 
-    pub(crate) fn code(&self) -> api::ApiErrorCode {
-        self.code
-    }
-
     pub(crate) fn reason(&self) -> Option<api::ApiErrorReason> {
         self.reason
     }
@@ -367,6 +363,20 @@ impl IntoResponse for ApiFailure {
         let status = status_of(self.code);
         (status, Json(api::ApiError { error: self.into_body() })).into_response()
     }
+}
+
+pub(crate) fn sanitize_shared_error(error: api::ApiErrorBody, now: KstTime) -> api::ApiErrorBody {
+    ApiFailure {
+        code: error.code,
+        message: error.message,
+        reason: error.reason,
+        retry_at: error.retry_at.map(|t| KstTime::from_unix(t.0)),
+        manual_action_required: error.manual_action_required,
+        link_closure: error.link_closure,
+    }
+    .for_shared_users(now)
+    .0
+    .into_body()
 }
 
 pub struct SharedFailure(ApiFailure);

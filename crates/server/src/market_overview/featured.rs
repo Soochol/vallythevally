@@ -6,9 +6,9 @@ use domain::{KstTime, StockCode, Symbol};
 
 use super::dto::{MarketFeatured, MarketFeaturedList, MarketFeaturedNote, MarketFeaturedStock, MarketOverviewPart};
 use super::list_cache::ListCache;
-use super::session::{board_matches_day, observation_day};
+use super::shared;
 use super::stock_quotes::StockQuotes;
-use super::{OverviewHost, host_trading_days, overview_source};
+use super::{OverviewHost, overview_source};
 use crate::api::{ApiErrorCode, ApiErrorReason, Broker, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
 use crate::clock::Clock;
@@ -35,20 +35,17 @@ fn present_note(note: &FeaturedNote, today: KstTime) -> MarketFeaturedNote {
     }
 }
 
-fn present_list(list: &FeaturedList, quotes: Option<&StockQuotes>, fetched_at: KstTime) -> MarketFeaturedList {
+fn present_list(list: &FeaturedList, fetched_at: KstTime) -> MarketFeaturedList {
     let shown = list
         .stocks
         .iter()
         .take(FEATURED_SHOWN)
-        .map(|stock| {
-            let quote = quotes.and_then(|q| q.get(stock.code));
-            MarketFeaturedStock {
-                code: SymbolCode(Symbol::Stock(stock.code).as_wire()),
-                name: stock.name.clone(),
-                price: stock.price.or(quote.map(|quote| quote.price)),
-                change_rate: stock.change_rate.or(quote.map(|quote| quote.change_rate)),
-                note: present_note(&stock.note, fetched_at),
-            }
+        .map(|stock| MarketFeaturedStock {
+            code: SymbolCode(Symbol::Stock(stock.code).as_wire()),
+            name: stock.name.clone(),
+            price: stock.price,
+            change_rate: stock.change_rate,
+            note: present_note(&stock.note, fetched_at),
         })
         .collect();
     MarketFeaturedList { total: u32::try_from(list.stocks.len()).unwrap_or(u32::MAX), truncated: list.truncated, stocks: shown }
@@ -69,32 +66,27 @@ fn fill_quotes(card: &mut MarketFeatured, quotes: &StockQuotes) {
     }
 }
 
-pub async fn fetch_featured(source: &dyn OverviewSource, broker: Broker, priority: Priority, clock: &Clock) -> FetchedFeatured {
-    let ask = |kind: FeaturedKind| async move {
-        let result = source.featured_list(kind, priority).await;
-        let at = clock.now();
-        result.map(|list| (at, list))
-    };
-    let (limit_up, limit_down, new_high, new_low, volume_surge, vi) = tokio::join!(
-        ask(FeaturedKind::LimitUp),
-        ask(FeaturedKind::LimitDown),
-        ask(FeaturedKind::NewHigh),
-        ask(FeaturedKind::NewLow),
-        ask(FeaturedKind::VolumeSurge),
-        ask(FeaturedKind::Vi),
-    );
-    let received_at = [&limit_up, &limit_down, &new_high, &new_low, &volume_surge, &vi]
-        .into_iter()
+fn sanitize_failed_parts(card: &mut MarketFeatured, now: KstTime) {
+    for part in [&mut card.limit_up, &mut card.limit_down, &mut card.new_high, &mut card.new_low, &mut card.volume_surge, &mut card.vi] {
+        if let MarketOverviewPart::Failed { error } = part {
+            *error = crate::http::sanitize_shared_error(error.clone(), now);
+        }
+    }
+}
+
+fn build_featured_card(parts: [Result<(KstTime, FeaturedList), SourceError>; 6], broker: Broker, now: KstTime) -> FetchedFeatured {
+    let received_at = parts
+        .iter()
         .filter_map(|result| result.as_ref().ok().map(|(fetched_at, _)| fetched_at.unix()))
         .max()
         .map(UnixSeconds);
-    let now = clock.now();
+    let [limit_up, limit_down, new_high, new_low, volume_surge, vi] = parts;
     let mut ok_count = 0usize;
     let mut failed_count = 0usize;
     let mut present_part = |result: Result<(KstTime, FeaturedList), SourceError>| match result {
         Ok((fetched_at, list)) => {
             ok_count += 1;
-            MarketOverviewPart::Ok { value: present_list(&list, None, fetched_at) }
+            MarketOverviewPart::Ok { value: present_list(&list, fetched_at) }
         }
         Err(error) => {
             failed_count += 1;
@@ -114,28 +106,45 @@ pub async fn fetch_featured(source: &dyn OverviewSource, broker: Broker, priorit
     FetchedFeatured { card, ok_count, failed_count }
 }
 
-pub(crate) async fn shared_featured<H: OverviewHost + ?Sized>(host: &H) -> Result<Json<MarketFeatured>, ApiFailure> {
-    let now = host.overview_clock().now();
-    let (_, obs_open) = host_trading_days(host, now).await;
-    let expected_day = observation_day(now).yyyymmdd();
-    let shared = host.overview_shared();
-    let board = shared
-        .is_ready(DataKind::MarketFeatured)
-        .then(|| shared.market_featured.current())
-        .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, !obs_open));
-    let Some(loaded) = board else {
-        return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 특징 종목 목록을 만들지 않았습니다"));
+pub async fn fetch_featured(source: &dyn OverviewSource, broker: Broker, priority: Priority, clock: &Clock) -> FetchedFeatured {
+    let ask = |kind: FeaturedKind| async move {
+        let result = source.featured_list(kind, priority).await;
+        let at = clock.now();
+        result.map(|list| (at, list))
     };
+    let (limit_up, limit_down, new_high, new_low, volume_surge, vi) = tokio::join!(
+        ask(FeaturedKind::LimitUp),
+        ask(FeaturedKind::LimitDown),
+        ask(FeaturedKind::NewHigh),
+        ask(FeaturedKind::NewLow),
+        ask(FeaturedKind::VolumeSurge),
+        ask(FeaturedKind::Vi),
+    );
+    build_featured_card([limit_up, limit_down, new_high, new_low, volume_surge, vi], broker, clock.now())
+}
+
+async fn shared_featured_card<H: OverviewHost + ?Sized>(host: &H) -> Option<MarketFeatured> {
+    let now = host.overview_clock().now();
+    let (loaded, today_open, obs_open) = shared::fresh_board(host, DataKind::MarketFeatured, &host.overview_shared().market_featured, now).await?;
     let mut card = loaded.body.card.clone();
-    let quotes = StockQuotes::read(host, now).await;
+    let quotes = StockQuotes::read_with_days(host.overview_shared(), now, today_open, obs_open);
     fill_quotes(&mut card, &quotes);
-    Ok(Json(card))
+    if host.operator_sources().is_none() {
+        sanitize_failed_parts(&mut card, now);
+    }
+    Some(card)
+}
+
+pub(crate) async fn shared_featured<H: OverviewHost + ?Sized>(host: &H) -> Result<Json<MarketFeatured>, ApiFailure> {
+    shared_featured_card(host)
+        .await
+        .map(Json)
+        .ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 특징 종목 목록을 만들지 않았습니다"))
 }
 
 pub async fn featured(State(st): State<Arc<AppState>>) -> Result<Json<MarketFeatured>, ApiFailure> {
-    if let Ok(card) = shared_featured(st.as_ref()).await {
-        return Ok(card);
+    if let Some(card) = shared_featured_card(st.as_ref()).await {
+        return Ok(Json(card));
     }
     let picked = overview_source(&st);
     let book = &st.market_overview;
@@ -149,30 +158,15 @@ pub async fn featured(State(st): State<Arc<AppState>>) -> Result<Json<MarketFeat
         fetch(FeaturedKind::VolumeSurge),
         fetch(FeaturedKind::Vi),
     );
+    let parts = [limit_up, limit_down, new_high, new_low, volume_surge, vi];
     let is_unsupported = |result: &Result<(KstTime, FeaturedList), SourceError>| matches!(result, Err(SourceError::Failed(failure)) if failure.reason == ApiErrorReason::UnsupportedBySource);
-    if [&limit_up, &limit_down, &new_high, &new_low, &volume_surge, &vi].into_iter().all(is_unsupported) {
-        let error = limit_up.unwrap_err();
-        return Err(Lookup::MarketOverview.failure(BarError::from(error), st.clock.now()));
+    if parts.iter().all(is_unsupported) {
+        let [first, ..] = parts;
+        return Err(Lookup::MarketOverview.failure(BarError::from(first.unwrap_err()), st.clock.now()));
     }
-    let received_at = [&limit_up, &limit_down, &new_high, &new_low, &volume_surge, &vi]
-        .into_iter()
-        .filter_map(|result| result.as_ref().ok().map(|(fetched_at, _)| fetched_at.unix()))
-        .max()
-        .map(UnixSeconds);
     let now = st.clock.now();
+    let mut card = build_featured_card(parts, picked.broker, now).card;
     let quotes = StockQuotes::read(st.as_ref(), now).await;
-    let present_part = |result: Result<(KstTime, FeaturedList), SourceError>| match result {
-        Ok((fetched_at, list)) => MarketOverviewPart::Ok { value: present_list(&list, Some(&quotes), fetched_at) },
-        Err(error) => MarketOverviewPart::Failed { error: Lookup::MarketOverview.failure(BarError::from(error), now).into_body() },
-    };
-    Ok(Json(MarketFeatured {
-        received_at,
-        source: picked.broker,
-        limit_up: present_part(limit_up),
-        limit_down: present_part(limit_down),
-        new_high: present_part(new_high),
-        new_low: present_part(new_low),
-        volume_surge: present_part(volume_surge),
-        vi: present_part(vi),
-    }))
+    fill_quotes(&mut card, &quotes);
+    Ok(Json(card))
 }

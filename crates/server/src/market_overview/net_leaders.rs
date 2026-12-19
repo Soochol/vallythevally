@@ -3,15 +3,16 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::response::Json;
-use domain::{KstTime, StockCode, Symbol};
+use domain::{StockCode, Symbol};
 
 use super::dto::{MarketNetLeaderRow, MarketNetLeaderSides, MarketNetLeaders};
 use super::list_cache::ListCache;
-use super::session::{board_matches_day, observation_day};
+use super::shared;
 use super::stock_quotes::StockQuotes;
-use super::{OverviewHost, host_trading_days, overview_source};
+use super::{OverviewHost, overview_source};
 use crate::api::{ApiErrorCode, Broker, Market, RankingInvestor, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
+use crate::clock::Clock;
 use crate::http::{ApiFailure, AppState, Lookup};
 use crate::market_source::{NetLeader, NetLeaderSide, OverviewSource, Priority, SourceError};
 use crate::shared_data::DataKind;
@@ -52,7 +53,7 @@ async fn fetch_board(source: &dyn OverviewSource, investor: RankingInvestor, pri
     Ok(NetLeaderBoard { kospi: SideBoard { net_buy: kospi_buy, net_sell: kospi_sell }, kosdaq: SideBoard { net_buy: kosdaq_buy, net_sell: kosdaq_sell } })
 }
 
-fn present_side(side: &SideBoard, quotes: Option<&StockQuotes>) -> MarketNetLeaderSides {
+fn present_side(side: &SideBoard) -> MarketNetLeaderSides {
     let rows = |leaders: &[NetLeader]| {
         leaders
             .iter()
@@ -60,7 +61,7 @@ fn present_side(side: &SideBoard, quotes: Option<&StockQuotes>) -> MarketNetLead
                 code: SymbolCode(Symbol::Stock(leader.code).as_wire()),
                 name: leader.name.clone(),
                 net_eok: leader.net_eok,
-                change_rate: quotes.and_then(|q| q.get(leader.code)).map(|quote| quote.change_rate),
+                change_rate: None,
             })
             .collect()
     };
@@ -80,44 +81,40 @@ pub async fn fetch_net_leaders(
     broker: Broker,
     investor: RankingInvestor,
     priority: Priority,
-    now: KstTime,
+    clock: &Clock,
 ) -> Result<MarketNetLeaders, SourceError> {
     let board = fetch_board(source, investor, priority).await?;
     Ok(MarketNetLeaders {
         investor,
-        received_at: UnixSeconds(now.unix()),
+        received_at: UnixSeconds(clock.now().unix()),
         source: broker,
-        kospi: present_side(&board.kospi, None),
-        kosdaq: present_side(&board.kosdaq, None),
+        kospi: present_side(&board.kospi),
+        kosdaq: present_side(&board.kosdaq),
     })
+}
+
+async fn shared_net_leaders_for<H: OverviewHost + ?Sized>(host: &H, investor: RankingInvestor) -> Option<MarketNetLeaders> {
+    let now = host.overview_clock().now();
+    let (loaded, today_open, obs_open) = shared::fresh_board(host, DataKind::MarketNetLeaders, &host.overview_shared().market_net_leaders, now).await?;
+    let mut card = loaded.body.find(investor).cloned()?;
+    let quotes = StockQuotes::read_with_days(host.overview_shared(), now, today_open, obs_open);
+    fill_rates(&mut card, &quotes);
+    Some(card)
 }
 
 pub(crate) async fn shared_net_leaders<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<MarketNetLeaders>, ApiFailure> {
     let investor = parse_investor(query)?;
-    let now = host.overview_clock().now();
-    let (_, obs_open) = host_trading_days(host, now).await;
-    let expected_day = observation_day(now).yyyymmdd();
-    let shared = host.overview_shared();
-    let board = shared
-        .is_ready(DataKind::MarketNetLeaders)
-        .then(|| shared.market_net_leaders.current())
-        .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, !obs_open));
-    let Some(mut card) = board.and_then(|loaded| loaded.body.find(investor).cloned()) else {
-        return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 순매수 상위 종목을 만들지 않았습니다"));
-    };
-    let quotes = StockQuotes::read(host, now).await;
-    fill_rates(&mut card, &quotes);
-    Ok(Json(card))
+    shared_net_leaders_for(host, investor)
+        .await
+        .map(Json)
+        .ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 순매수 상위 종목을 만들지 않았습니다"))
 }
 
 pub async fn net_leaders(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketNetLeaders>, ApiFailure> {
-    match shared_net_leaders(st.as_ref(), &query).await {
-        Ok(card) => return Ok(card),
-        Err(err) if err.code() == ApiErrorCode::BadRequest => return Err(err),
-        Err(_) => {}
-    }
     let investor = parse_investor(&query)?;
+    if let Some(card) = shared_net_leaders_for(st.as_ref(), investor).await {
+        return Ok(Json(card));
+    }
     let picked = overview_source(&st);
     let book = &st.market_overview;
     let (fetched_at, board) = book
@@ -125,12 +122,14 @@ pub async fn net_leaders(State(st): State<Arc<AppState>>, Query(query): Query<Ha
         .get_or_fetch((picked.broker, investor), &st.clock, || book.ticket(), || fetch_board(picked.source.as_ref(), investor, Priority::Screen))
         .await
         .map_err(|e| Lookup::MarketOverview.failure(BarError::from(e), st.clock.now()))?;
-    let quotes = StockQuotes::read(st.as_ref(), st.clock.now()).await;
-    Ok(Json(MarketNetLeaders {
+    let mut card = MarketNetLeaders {
         investor,
         received_at: UnixSeconds(fetched_at.unix()),
         source: picked.broker,
-        kospi: present_side(&board.kospi, Some(&quotes)),
-        kosdaq: present_side(&board.kosdaq, Some(&quotes)),
-    }))
+        kospi: present_side(&board.kospi),
+        kosdaq: present_side(&board.kosdaq),
+    };
+    let quotes = StockQuotes::read(st.as_ref(), st.clock.now()).await;
+    fill_rates(&mut card, &quotes);
+    Ok(Json(card))
 }

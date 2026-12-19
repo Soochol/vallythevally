@@ -57,6 +57,7 @@ mod market_overview;
 mod market_overview_derived;
 mod market_overview_events;
 mod market_overview_lists;
+mod market_overview_lists_shared;
 mod market_overview_pro;
 mod market_overview_snapshots;
 mod market_source_stream;

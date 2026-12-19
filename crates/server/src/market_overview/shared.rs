@@ -1,13 +1,15 @@
+use std::sync::Arc;
+
 use axum::response::Json;
 use domain::{KstDate, KstTime};
 
 use super::dto::{MarketOverviewContext, MarketOverviewPhase};
 use super::samples::Sample;
-use super::session::{observation_day, phase_at};
-use super::{OverviewHost, host_is_trading_day};
+use super::session::{board_matches_day, observation_day, phase_at};
+use super::{OverviewHost, host_is_trading_day, host_trading_days};
 use crate::api::{ApiErrorCode, Broker, Market};
 use crate::http::{ApiFailure, AppState};
-use crate::shared_data::{DataKind, MarketCards, SharedData, broker_of_part, to_api_broker};
+use crate::shared_data::{Board, DataKind, Loaded, MarketCards, SharedData, broker_of_part, to_api_broker};
 
 pub(crate) fn card<T: Clone>(
     shared: &SharedData,
@@ -76,4 +78,20 @@ pub(super) fn samples(shared: &SharedData, now: KstTime, market: Market) -> Vec<
 
 pub(super) fn broker<H: OverviewHost + ?Sized>(host: &H) -> Broker {
     host.overview_shared().market_overview.current().and_then(|board| broker_of_part(&board.header)).map_or_else(|| host.overview_broker(), to_api_broker)
+}
+
+pub(crate) async fn fresh_board<H, B>(
+    host: &H,
+    kind: DataKind,
+    board: &Board<B>,
+    now: KstTime,
+) -> Option<(Arc<Loaded<B>>, bool, bool)>
+where
+    H: OverviewHost + ?Sized,
+    B: serde::de::DeserializeOwned,
+{
+    let loaded = host.overview_shared().is_ready(kind).then(|| board.current()).flatten()?;
+    let (today_open, obs_open) = host_trading_days(host, now).await;
+    let expected_day = observation_day(now).yyyymmdd();
+    board_matches_day(&loaded.header.observation_date, &expected_day, !obs_open).then_some((loaded, today_open, obs_open))
 }

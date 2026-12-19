@@ -85,24 +85,30 @@ impl SharedJob for NetLeadersJob {
                 return Ok(());
             }
             self.sync_day(call.shared_dir, call.observation_date);
+            let source_ref = source.as_ref();
+            let results = futures::future::join_all(NET_LEADER_INVESTORS.into_iter().map(|investor| async move {
+                (investor, fetch_net_leaders(source_ref, ApiBroker::Kiwoom, investor, Priority::Background, call.clock).await)
+            }))
+            .await;
+            let mut ok_count = 0usize;
             let mut failed = 0usize;
-            for investor in NET_LEADER_INVESTORS {
-                match fetch_net_leaders(source.as_ref(), ApiBroker::Kiwoom, investor, Priority::Background, call.clock.now()).await {
-                    Ok(board) => {
-                        let mut state = self.last_good.lock().unwrap_or_else(|e| e.into_inner());
-                        state.boards.insert(investor, board);
-                    }
-                    Err(error) => {
-                        failed += 1;
-                        tracing::warn!(?investor, %error, "순매수 상위 종목 주체를 받지 못해 이전 판을 둡니다");
+            let boards: Vec<MarketNetLeaders> = {
+                let mut state = self.last_good.lock().unwrap_or_else(|e| e.into_inner());
+                for (investor, result) in results {
+                    match result {
+                        Ok(board) => {
+                            ok_count += 1;
+                            state.boards.insert(investor, board);
+                        }
+                        Err(error) => {
+                            failed += 1;
+                            tracing::warn!(?investor, %error, "순매수 상위 종목 주체를 받지 못해 이전 판을 둡니다");
+                        }
                     }
                 }
-            }
-            let boards: Vec<MarketNetLeaders> = {
-                let state = self.last_good.lock().unwrap_or_else(|e| e.into_inner());
                 NET_LEADER_INVESTORS.iter().filter_map(|investor| state.boards.get(investor).cloned()).collect()
             };
-            if !boards.is_empty() {
+            if ok_count > 0 {
                 let now = call.clock.now().unix();
                 let as_of = boards.iter().map(|board| board.received_at.0).max().unwrap_or(now);
                 let header = Header::new(
