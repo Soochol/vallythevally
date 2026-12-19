@@ -1,4 +1,4 @@
-use contract::gateway::OrderFunding;
+use contract::gateway::{AfterHoursSession, OrderFunding};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -129,6 +129,9 @@ pub struct TradingOpenOrder {
     pub venue: Venue,
     #[serde(default)]
     pub credit: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub after_hours: Option<AfterHoursSession>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -353,6 +356,9 @@ pub struct OrderPlaceInput {
     #[serde(default)]
     #[ts(as = "Option<OrderFunding>", optional)]
     pub funding: OrderFunding,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub after_hours: Option<AfterHoursSession>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
