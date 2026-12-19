@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { useServerCalendarStore } from "../../api/serverMode";
 import type { Bar } from "../../api/generated/Bar";
 import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerSeriesPage";
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
@@ -1029,6 +1030,75 @@ describe("MicroIndicatorController", () => {
     expect(ctl.applyLiveProgram("005930", { t: t1535, price: 100_000, sellQty: 0, sellAmount: 0, buyQty: 10, buyAmount: 1, netQty: 10, netQtyChange: 10, netAmount: 1, netAmountChange: 1 })).toBe(false);
     expect(ctl.programLiveLatestT()).toBeNull();
     ctl.dispose();
+  });
+
+  test("개장 지연일 regularHoursOnly는 09:30과 16:31 체결·프로그램·거래원을 막고 16:30:59까지 통과시킨다", async () => {
+    const t0930 = Math.floor(Date.parse("2026-11-19T09:30:00+09:00") / 1000);
+    const t1000 = Math.floor(Date.parse("2026-11-19T10:00:00+09:00") / 1000);
+    const t1630 = Math.floor(Date.parse("2026-11-19T16:30:00+09:00") / 1000);
+    const t1631 = Math.floor(Date.parse("2026-11-19T16:31:00+09:00") / 1000);
+    const bars: Bar[] = [{ t: t1000, o: 100, h: 101, l: 99, c: 100, v: 1000 }];
+    const cvdConfig: IndicatorConfig = {
+      id: "cvd",
+      spec: { kind: "tickCvd", showWhale: true, showLarge: false, showMid: false, showRetail: true },
+      panel: "p-cvd",
+      visible: true,
+      style: { colors: ["ind-1", "ind-2", "ind-3", "ind-4"], width: 1 },
+    };
+    const programConfig: IndicatorConfig = {
+      id: "pf",
+      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
+      panel: "p-pf",
+      visible: true,
+      style: { colors: ["ind-1", "ind-2"], width: 1 },
+    };
+    const brokerConfig: IndicatorConfig = {
+      id: "fb",
+      spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+      panel: "p-fb",
+      visible: true,
+      style: { colors: ["ind-3", "ind-4"], width: 1 },
+    };
+    useServerCalendarStore.setState({
+      closedDays: [],
+      openOverrides: [],
+      tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+    });
+    const ctl = new MicroIndicatorController(
+      {
+        bars: () => bars,
+        tokens: () => TOKENS,
+        configs: () => [cvdConfig, programConfig, brokerConfig],
+        regularHoursOnly: () => true,
+        onTickCvdChanged: () => {},
+        onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
+      },
+      {
+        fetchTickCvd: async (symbol, period): Promise<TickCvdPage> => ({ symbol, period, state: "ready", points: [] }),
+        fetchProgramSeries: async (symbol, period): Promise<ProgramSeriesPage> => ({ symbol, period, state: "ready", points: [] }),
+        fetchForeignBrokerSeries: async (symbol, period): Promise<ForeignBrokerSeriesPage> => ({ symbol, period, state: "ready", points: [] }),
+      },
+    );
+    try {
+      ctl.setTarget({ symbol: "005930", period: "1m" });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(ctl.applyLiveTrades("005930", [{ t: t0930 + 10, price: 100_000, qty: 10, venue: "krx", strength: 100 }])).toBe(false);
+      expect(ctl.applyLiveTrades("005930", [{ t: t1630 + 59, price: 100_000, qty: 10, venue: "krx", strength: 100 }])).toBe(true);
+      expect(ctl.applyLiveProgram("005930", { t: t1630 + 30, price: 100_000, sellQty: 0, sellAmount: 0, buyQty: 10, buyAmount: 1, netQty: 10, netQtyChange: 10, netAmount: 1, netAmountChange: 1 })).toBe(true);
+      expect(ctl.applyLiveBrokers("005930", { t: t1630 + 30, buys: [], sells: [], foreignEstNetQty: 500 })).toBe(true);
+      expect(ctl.applyLiveTrades("005930", [{ t: t1631, price: 100_000, qty: 10, venue: "nxt", strength: 100 }])).toBe(false);
+      expect(ctl.applyLiveProgram("005930", { t: t1631, price: 100_000, sellQty: 0, sellAmount: 0, buyQty: 10, buyAmount: 1, netQty: 10, netQtyChange: 10, netAmount: 1, netAmountChange: 1 })).toBe(false);
+      expect(ctl.applyLiveBrokers("005930", { t: t1631, buys: [], sells: [], foreignEstNetQty: 600 })).toBe(false);
+      expect(ctl.programLiveLatestT()).toBe(t1630);
+      expect(ctl.foreignBrokerLiveLatestT()).toBe(t1630);
+    } finally {
+      ctl.dispose();
+      useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
+    }
   });
 
   test("retries all four micro fetchers after 429 retryAt and stops after 3 consecutive 429s or dispose", async () => {

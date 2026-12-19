@@ -8,6 +8,7 @@ vi.mock("lightweight-charts", async (importOriginal) => {
 });
 
 import { ChartController } from "./ChartController";
+import { useServerCalendarStore } from "../api/serverMode";
 import {
   createChartControllerHarness,
   dayBar,
@@ -257,5 +258,33 @@ describe("ChartController 첫 현재 봉·확정 봉 뷰포트 알림", () => {
     expect(h.statuses.at(-1)).toMatchObject({ kind: "ready", latest: { t: todayEnd, c: 71_500 } });
     expect(h.controller.viewportSnapshot()?.ready).toBe(true);
     h.controller.dispose();
+  });
+
+  test("개장 지연일 정규장 필터는 10:00~16:30 봉과 실시간 봉을 통과시키고 09:00~09:59·16:31을 제외하며 tradingHours 갱신 시 다시 거른다", async () => {
+    const t = (clock: string) => Date.parse(`2026-11-19T${clock}+09:00`) / 1000;
+    const candle = (clock: string, close: number) => ({ t: t(clock), o: close, h: close, l: close, c: close, v: 10 });
+    const csatHours = { openMinute: 600, closeMinute: 990 };
+    const h = createHarness();
+    try {
+      h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+      h.normal.shift()!.resolve(
+        pageOf("1m", [candle("09:30:00", 70_000), candle("10:00:00", 71_000), candle("16:29:00", 72_000)]),
+      );
+      await flush();
+
+      expect(h.controller.barsView()?.bars.map((b) => b.t)).toEqual([t("09:30:00"), t("10:00:00")]);
+
+      useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: { "20261119": csatHours } });
+      expect(h.controller.barsView()?.bars.map((b) => b.t)).toEqual([t("10:00:00"), t("16:29:00")]);
+
+      h.emitLive({ type: "bar", sub: "sub-1", seq: 1, bar: candle("16:30:00", 73_000) });
+      expect(h.controller.barsView()?.bars.map((b) => b.t)).toEqual([t("10:00:00"), t("16:29:00"), t("16:30:00")]);
+
+      h.emitLive({ type: "bar", sub: "sub-1", seq: 2, bar: candle("16:31:00", 74_000) });
+      expect(h.controller.barsView()?.bars.map((b) => b.t)).toEqual([t("10:00:00"), t("16:29:00"), t("16:30:00")]);
+    } finally {
+      useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
+      h.controller.dispose();
+    }
   });
 });

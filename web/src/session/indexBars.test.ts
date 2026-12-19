@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { useServerCalendarStore } from "../api/serverMode";
 import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { Period } from "../api/generated/Period";
@@ -236,6 +237,39 @@ describe("조회와 실시간 맞추기", () => {
     h.push(2_501, kst("15:30:20"));
     h.push(2_501, kst("15:32:59"));
     expect(h.events).toEqual([{ type: "subscribed", sub: "c1", seq: expect.any(Number), current: null }]);
+  });
+
+  test("개장 지연일에는 09:30 값으로 일봉을 열지 않고 10:00:01에 열며 16:30 분봉을 통과시키고 16:31을 막는다", async () => {
+    useServerCalendarStore.setState({
+      closedDays: [],
+      openOverrides: [],
+      tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+    });
+    try {
+      const prevDayT = sec("00:00:00", "2026-11-18");
+      const dayH = harness("D", kst("15:29:00", "2026-11-18"), () => page([], bar(prevDayT, [2_500, 2_510, 2_490, 2_500], 9_000)));
+      await settle();
+      dayH.push(2_500);
+      const beforeDay = dayH.events.length;
+      dayH.push(2_520, kst("09:30:00", "2026-11-19"));
+      expect(dayH.events).toHaveLength(beforeDay);
+      dayH.push(2_521, kst("10:00:01", "2026-11-19"));
+      expect(dayH.events.slice(beforeDay).map((event) => event.type)).toEqual(["confirmed", "bar"]);
+      expect(dayH.last()).toMatchObject({ bar: bar(sec("00:00:00", "2026-11-19"), [2_521, 2_521, 2_521, 2_521], 1) });
+
+      const closed = bar(sec("16:29:00", "2026-11-19"), [2_500, 2_500, 2_500, 2_500], 10);
+      const minH = harness("1m", kst("16:29:30", "2026-11-19"), () => page([closed], null));
+      await settle();
+      minH.push(2_500, kst("16:29:40", "2026-11-19"));
+      minH.push(2_505, kst("16:30:05", "2026-11-19"));
+      expect(minH.last()).toMatchObject({ type: "bar", bar: { t: sec("16:30:00", "2026-11-19"), c: 2_505 } });
+
+      const beforeAfterClose = minH.events.length;
+      minH.push(2_510, kst("16:31:05", "2026-11-19"));
+      expect(minH.events).toHaveLength(beforeAfterClose);
+    } finally {
+      useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
+    }
   });
 
   test("실시간이 한 구간 넘게 비면 봉을 다시 받게 한다", async () => {

@@ -10,6 +10,7 @@ import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useServerClock } from "../../api/serverClock";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { useUiStore } from "../../stores/ui";
 import { installMockWebSocket, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -572,4 +573,59 @@ test("F14: BrokersWindow skips /brokers/days request while tickLoadOverride is e
   expect(brokerDaysCalls).toBe(0);
   view.unmount();
   view.client.clear();
+});
+
+test("개장 지연일에는 BrokersWindow 축 시작 시각이 10:00을 따른다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-19T17:00:00+09:00"));
+  useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-19T17:00:00+09:00") - performance.now() });
+  useServerCalendarStore.setState({
+    closedDays: [],
+    openOverrides: [],
+    tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+  });
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
+        { id: windowId("brokers-0"), link: "a", kind: "brokers" },
+      ],
+    },
+  }));
+  installMockWebSocket(marketSocket, { serverTime: unixKst("2026-11-19", "17:00:00") });
+  stubFetch(({ pathname }) => {
+    if (pathname === `/api/symbols/${CODE}`) {
+      return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: true } };
+    }
+    if (pathname === `/api/symbols/${CODE}/brokers`) {
+      const body: BrokerDay = {
+        symbol: CODE,
+        date: "20261119",
+        source: "store",
+        coverage: "collected",
+        snapshots: [sampleSnapshot("2026-11-19", "10:05:00"), sampleSnapshot("2026-11-19", "16:25:00")],
+        gaps: [],
+        live: false,
+        cursor: "s:0",
+        reset: true,
+      };
+      return { body };
+    }
+    if (pathname === `/api/symbols/${CODE}/bars`) {
+      return { body: { symbol: CODE, venue: "combined", period: "1m", bars: [], current: null, nextBefore: null, seq: null } };
+    }
+    return { body: {} };
+  });
+
+  const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
+  try {
+    await waitFor(() => expect(screen.getAllByTestId("broker-time-axis").length).toBeGreaterThan(0));
+    expect(screen.getAllByTestId("broker-time-axis")[0]!.textContent).toBe("10:00");
+  } finally {
+    useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
+    view.unmount();
+    view.client.clear();
+  }
 });
