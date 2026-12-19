@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { createOrderCommands, type OrderCommandContext, type OrderCommands } from "./orderCommand";
+import { cashBuyReserve, reservedCashFor } from "./cashBuyReserve";
 import { pendingWrites } from "./pendingWrites";
 import type { OrderWrites } from "./useOrderWrites";
 
@@ -45,6 +46,11 @@ export function useOrderCommands(
         clearBuyRatio: () => clearBuyRatioRef.current(),
         disableBookReplay: () => disableBookReplayRef.current(),
         readPending: () => pendingWrites.snapshot(),
+        readExtraCashReserved: (account, basis) => {
+          if (basis === undefined) return 0;
+          const live = reservedCashFor(cashBuyReserve.snapshot(), account, basis.fetchedSeq);
+          return Math.max(0, live - basis.reserved);
+        },
         nowMs: () => Date.now(),
       }, () => replayLockedNowRef.current()),
     [],
