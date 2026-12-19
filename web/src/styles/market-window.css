@@ -19,8 +19,10 @@ button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus)
   .bk .mw-footer-side > b { min-width:0; height:auto; padding:0; background:none; }
 }
 
-.mw-status-slot { flex:none; margin-top:auto; box-sizing:border-box; height:var(--mw-status-h, max(var(--win-colhead-h), var(--ctl-s))); background:var(--strip-bg, var(--surface)); }
-.mw-status { box-sizing:border-box; display:flex; align-items:center; gap:var(--win-pad-xs); height:100%; padding:0 var(--win-pad-x); color:var(--text-2); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; }
+.mw-status-slot, .mw-status { box-sizing:border-box; flex:none; height:var(--mw-status-h, max(var(--win-colhead-h), var(--ctl-s))); }
+.mw-status-slot { margin-top:auto; background:var(--strip-bg, var(--surface)); }
+.mw-status { display:flex; align-items:center; gap:var(--win-pad-xs); padding:0 var(--win-pad-x); color:var(--text-2); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; }
+.mw-status-slot > .mw-status { height:100%; }
 .mw-status[data-tone=error] { background:var(--danger-soft); }
 .mw-status[data-tone=warn] { background:var(--warning-soft); }
 .mw-status[data-tone=replay] { background:var(--accent-soft); color:var(--text); font-weight:500; }
