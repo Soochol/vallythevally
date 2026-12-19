@@ -9,6 +9,7 @@ import type { Density } from "../src/persist/density";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
 import { type Api, accountData, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
+import { useLook } from "./ui-audit-data";
 
 const HOLDING: TradingHolding = { code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 };
 const FILL: TradingExecution = { orderNo: "0000010", code: CODE, name: "삼성전자", side: "buy", quantity: 5, price: 70_000, time: "093015", venue: "krx" };
@@ -339,20 +340,41 @@ test("등락률을 켠 280px 호가주문 창은 좁은 폭에서 등락률을 �
   expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "sell", price: 70_100 });
 });
 
-for (const ladderDensity of ["nano", "micro", "ultra", "spacious"] as const) test(`${ladderDensity} 간격 호가주문 창은 280·300·320px에서도 8자리 잔량·1억 넘는 손익 요약·미체결 합계 단추 글자가 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
-  await openNarrowest(page, scenario, { rate: true, ladderDensity, levelQuantity: 12_345_678 });
+async function assertNarrowOrderWidths(
+  page: Page,
+  widths: readonly number[],
+  padAt300Plus: string,
+  extra?: (width: number) => Promise<void>,
+): Promise<void> {
   const frame = page.locator('[data-canvas-window="order"]');
-  for (const width of [280, 300, 320]) {
+  await expect(win(page).locator(".mw-qty").first()).toBeVisible();
+  for (const width of widths) {
     await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
     await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
+    expect(await win(page).locator(".mw-lr").first().evaluate((row) => getComputedStyle(row).paddingLeft), `${width}`).toBe(width < 300 ? "2px" : padAt300Plus);
     expect(await cutTexts(win(page)), `${width}`).toEqual([]);
+    const qtyOverflow = await win(page).locator(".mw-qty").evaluateAll((cells) => cells.filter((qty) => qty.scrollWidth > qty.clientWidth).map((qty) => `${qty.textContent?.trim()}:${qty.scrollWidth}>${qty.clientWidth}`));
+    expect(qtyOverflow, `${width}`).toEqual([]);
+    if (extra) await extra(width);
+  }
+}
+
+for (const ladderDensity of ["nano", "micro", "ultra", "compact", "normal", "spacious"] as const) test(`${ladderDensity} 간격 호가주문 창은 280–320px에서 300px 여백 기준선을 지키며 8자리 잔량·1억 넘는 손익 요약·미체결 합계 단추 글자가 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
+  await openNarrowest(page, scenario, { rate: true, ladderDensity, levelQuantity: 12_345_678 });
+  await assertNarrowOrderWidths(page, [280, 299, 300, 302, 310, 320], "12px", async (width) => {
     expect(await overlappingTexts(page.getByTestId("order-summary")), `${width}`).toEqual([]);
     expect(await win(page).locator(".mw-qty-value").first().evaluate((value) => getComputedStyle(value).paddingLeft), `${width}`).toBe("0px");
     await expect(page.getByTestId("summary-quantity"), `${width}`).toContainText("1,234,567");
     for (const total of await win(page).locator(".od-total").all()) {
       expect(await total.evaluate((button) => button.scrollWidth <= button.clientWidth), `${width}`).toBe(true);
     }
-  }
+  });
+});
+
+test("여유 밀도의 여유 간격 호가주문 창은 299–320px에서도 300px 기준선(14px)을 지키고 8자리 잔량이 칸을 넘지 않는다", async ({ page, scenario }) => {
+  await useLook(page, "editorial-dark", "spacious");
+  await openNarrowest(page, scenario, { rate: true, ladderDensity: "spacious", levelQuantity: 12_345_678 });
+  await assertNarrowOrderWidths(page, [299, 300, 302, 310, 320], "14px");
 });
 
 test("합계 줄은 320–400px에서 양쪽 여러 건 큰 미체결 단추와 8자리 총잔량이 함께 있어도 단추가 줄지 않고 창 안에 다 보인다", async ({ page, scenario }) => {
