@@ -146,18 +146,76 @@ test("장전(08:00~09:00)에는 지수 카드·등락 종목·거래대금에 NX
   }
 });
 
-test("공개 서버에서는 순매수 상위·특징 종목이 요청 없이 미지원 안내를 보이고 장중 테마는 그대로 그린다", async ({ page, scenario }) => {
+test("공개 서버에서도 순매수 상위·특징 종목과 장중 테마를 받아 그린다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/market");
   await expect(section(page, "top").locator("button.mk-icard").first()).toBeVisible();
-  for (const id of ["leaders", "featured"]) {
-    await expect(section(page, id).getByTestId("public-unsupported")).toContainText("공개 서버는 이 목록을 제공하지 않습니다");
-    await expect(section(page, id).getByRole("alert")).toHaveCount(0);
-    await expect(section(page, id).getByTestId("feed-unavailable")).toHaveCount(0);
+
+  const leaders = section(page, "leaders");
+  await leaders.scrollIntoViewIfNeeded();
+  const leaderColumns = leaders.getByTestId("net-leaders").locator("section.mk-quad-col");
+  await expect(leaderColumns).toHaveCount(4);
+  expect(await leaderColumns.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")))).toEqual([
+    "코스피 순매수",
+    "코스피 순매도",
+    "코스닥 순매수",
+    "코스닥 순매도",
+  ]);
+  await expect(leaders.locator(".mk-rank-row")).toHaveCount(20);
+  await expect(leaders.getByTestId("public-unsupported")).toHaveCount(0);
+  await expect(leaders.getByTestId("feed-unavailable")).toHaveCount(0);
+  await expect(leaders.getByRole("alert")).toHaveCount(0);
+
+  await leaders.getByRole("button", { name: "기관계", exact: true }).click();
+  await expect(leaders.getByRole("button", { name: "기관계", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => scenario.requests.some((request) => request.url().includes("/api/market-overview/net-leaders?investor=institution"))).toBe(true);
+  await expect(leaders.locator(".mk-rank-row")).toHaveCount(20);
+
+  const featuredSection = section(page, "featured");
+  await featuredSection.scrollIntoViewIfNeeded();
+  const featuredCards = featuredSection.getByTestId("featured").locator("section.mk-card");
+  await expect(featuredCards).toHaveCount(4);
+  expect(await featuredCards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")))).toEqual([
+    "상한가",
+    "신고가",
+    "거래량 급증",
+    "VI 발동",
+  ]);
+  for (let at = 0; at < 4; at += 1) {
+    await expect(featuredCards.nth(at).getByTestId("featured-total")).toContainText("종목");
+    await expect(featuredCards.nth(at).locator(".mk-rank-row").first()).toBeVisible();
   }
+  await expect(featuredSection.getByTestId("public-unsupported")).toHaveCount(0);
+  await expect(featuredSection.getByTestId("feed-unavailable")).toHaveCount(0);
+  await expect(featuredSection.getByRole("alert")).toHaveCount(0);
+
   await expect(section(page, "themes").locator(".mk-rank-row").first()).toBeVisible();
   await expect(main(page).getByRole("alert")).toHaveCount(0);
   const paths = scenario.requests.map((request) => new URL(request.url()).pathname);
-  expect(paths).not.toContain("/api/market-overview/net-leaders");
-  expect(paths).not.toContain("/api/market-overview/featured");
+  expect(paths).toContain("/api/market-overview/net-leaders");
+  expect(paths).toContain("/api/market-overview/featured");
+});
+
+test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)면 준비 전 안내와 다시 확인을 보이고 나머지는 유지한다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(PUBLIC_SESSION);
+  scenario.on(
+    (url) => url.pathname === "/api/market-overview/net-leaders",
+    () => ({ status: 404, body: { error: { code: "not_prepared", message: "순매수 상위 자료가 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }),
+  );
+  scenario.on(
+    (url) => url.pathname === "/api/market-overview/featured",
+    () => ({ status: 404, body: { error: { code: "not_prepared", message: "특징 종목 자료가 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }),
+  );
+
+  await page.goto("/market");
+  await expect(section(page, "top").locator("button.mk-icard").first()).toBeVisible();
+  await expect(section(page, "themes").locator(".mk-rank-row").first()).toBeVisible();
+
+  for (const id of ["leaders", "featured"] as const) {
+    const target = section(page, id);
+    await target.scrollIntoViewIfNeeded();
+    await expect(target.locator('[data-kind="not-prepared"]')).toBeVisible();
+    await expect(target.getByRole("button", { name: "다시 확인" })).toBeVisible();
+  }
+  await expect(main(page).getByRole("alert")).toHaveCount(2);
 });
