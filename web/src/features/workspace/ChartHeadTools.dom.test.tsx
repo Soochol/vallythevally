@@ -192,6 +192,57 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(screen.getByTestId("chart-head-tools")).toBeTruthy();
     expect(document.querySelectorAll('[data-testid="chart-drawing-toggle"]')).toHaveLength(0);
   });
+
+  test("넓은 창에서 가변 도구는 봉 주기 앞, 설정 버튼은 봉 주기 뒤에 놓인다", async () => {
+    const layout = structuredClone(useLayoutStore.getState().layout);
+    layout.windows = layout.windows.map((w) => (w.id === CELL && w.kind === "chart" ? { ...w, period: "1m" as const, symbol: "005930" } : w));
+    useLayoutStore.setState({ layout });
+
+    for (const variant of ["dock", "window"] as const) {
+      const surface = document.createElement("div");
+      surface.className = variant === "dock" ? "dock-group" : "window-surface";
+      Object.defineProperty(surface, "clientWidth", { value: 760, configurable: true });
+      document.body.append(surface);
+
+      const { unmount } = renderTools(<ChartHeadTools cellId={CELL} variant={variant} />, surface);
+      const periods = within(surface).getByRole("group", { name: "봉 주기" });
+      const similar = within(surface).getByTestId("chart-similar-select-toggle");
+      const replay = await within(surface).findByTestId("chart-replay-toggle");
+      const calendar = surface.querySelector(`[data-jump-cal-trigger="${CELL}"]`);
+      const settings = within(surface).getByRole("button", { name: "차트 설정 패널" });
+
+      expect(calendar).not.toBeNull();
+      expect(similar.compareDocumentPosition(periods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(replay.compareDocumentPosition(periods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(calendar!.compareDocumentPosition(periods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(periods.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      unmount();
+    }
+  });
+
+  test("좁은 창 과거 보기에서는 날짜 칩이 봉 주기 앞, 더 보기 버튼이 봉 주기 뒤에 놓인다", () => {
+    useJumpBadgeStore.getState().setJumpBadge(CELL, {
+      date: "2026-11-04",
+      viewingDate: "2026-11-04",
+      receiving: false,
+      returningToLive: false,
+      unadjustedDays: [],
+      compareHidden: false,
+    });
+    const surface = document.createElement("div");
+    surface.className = "window-surface";
+    Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
+    document.body.append(surface);
+
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
+    const chip = surface.querySelector(`[data-jump-chip="${CELL}"]`);
+    const periods = within(surface).getByRole("group", { name: "봉 주기" });
+    const more = within(surface).getByTestId("chart-head-more");
+
+    expect(chip).not.toBeNull();
+    expect(chip!.compareDocumentPosition(periods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(periods.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });
 
 describe("ChartHeadTools 호가 복기 토글", () => {

@@ -114,20 +114,25 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const foldExtras = layout.tools === "more-keep-jump";
   const folded = layout.tools !== "inline";
   if (!folded && open) setOpen(false);
-  const tools = (
+  const leadingTools = (
     <>
       <SimilarChartHeadTools cellId={cellId} />
       <ChartReplayToggle cellId={cellId} variant={variant} available={hasReplay} />
       {!foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
-      <ChartSettingsButton cellId={cellId} variant={variant} />
     </>
   );
   return (
     <span ref={root} className="head-tools">
-      <ChartPeriodPicker cellId={cellId} display={layout.period} />
-      {!folded ? tools : (
+      {!folded ? (
+        <>
+          {leadingTools}
+          <ChartPeriodPicker cellId={cellId} display={layout.period} />
+          <ChartSettingsButton cellId={cellId} variant={variant} />
+        </>
+      ) : (
         <>
           {foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
+          <ChartPeriodPicker cellId={cellId} display={layout.period} />
           <button
             ref={more}
             type="button"
@@ -158,7 +163,10 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
               onClose={() => setOpen(false)}
             >
               <PopoverFrame head={{ title: "차트 도구" }}>
-                <div className="head-tools-row">{tools}</div>
+                <div className="head-tools-row">
+                  {leadingTools}
+                  <ChartSettingsButton cellId={cellId} variant={variant} />
+                </div>
               </PopoverFrame>
             </Popover>
           ) : !foldExtras && calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
