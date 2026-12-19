@@ -479,6 +479,20 @@ test.describe("탭 줄", () => {
     expect(root.kind === "split" && root.first.kind === "group" ? root.first.tabs : null).toEqual(["cell-0"]);
   });
 
+  test("모든 밀도에서 첫 탭 배경은 창 왼쪽과 위쪽 경계선에서 4px 떨어진다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    for (const density of ["nano", "micro", "ultra", "compact", "normal", "spacious"] as const) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.density = value;
+      }, density);
+      const group = await boxOf(dockGroup(page, "g1"));
+      const tab = await boxOf(tabSlot(page, "cell-0"));
+      expect(Math.round(tab.x - group.x), `${density} 왼쪽 여백`).toBe(4);
+      expect(Math.round(tab.y - group.y), `${density} 위쪽 여백`).toBe(4);
+    }
+  });
+
   test("Alt+←·Alt+→는 탭 순서를 한 칸씩 바꾼다", async ({ page, scenario }) => {
     seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
     await open(page);
