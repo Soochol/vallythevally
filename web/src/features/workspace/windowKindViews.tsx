@@ -54,7 +54,7 @@ const IndexTools: HeadPart = ({ windowId, host }) => <IndexIntradayHeadTools win
 export const WINDOW_KIND_VIEWS: { readonly [K in WindowKind]: WindowKindView } = {
   chart: { Icon: ChartIcon, content: eagerWindow(ChartWindow), head: { tools: ChartTools } },
   watchlist: { Icon: ListIcon, content: eagerWindow(WatchPanel) },
-  screener: { Icon: FunnelIcon, content: eagerWindow(ScreenerPanel), head: { nameBadges: ScreenerUpdatingMark } },
+  screener: { Icon: FunnelIcon, content: eagerWindow(ScreenerPanel), head: { nameBadges: ScreenerUpdatingMark, tools: BodyTools } },
   trades: { Icon: TradesIcon, content: lazyWindow(() => import("../trades/TradesWindow"), "TradesWindow"), head: { bodyBadges: BodyBadges, tools: BodyTools } },
   book: { Icon: BookIcon, content: lazyWindow(() => import("../book/BookWindow"), "BookWindow"), head: { nameBadges: FollowingVenue, bodyBadges: BodyBadges, tools: BodyTools } },
   program: { Icon: ProgramIcon, content: lazyWindow(() => import("../program/ProgramWindow"), "ProgramWindow") },

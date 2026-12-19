@@ -116,6 +116,16 @@ describe("창 머리 도구", () => {
     }
   });
 
+  test("조건 검색 창은 본문이 머리로 올린 도구만 틀과 도킹 탭 모두에 놓고 배지는 받지 않는다", () => {
+    const id = windowId("screener");
+    for (const host of HOSTS) {
+      const { head, tools, unmount } = renderHead(host, id, <BodyHead id={id} />);
+      expect(tools).toEqual(["본문 설정"]);
+      expect(within(head).queryByTestId("body-badge")).toBeNull();
+      unmount();
+    }
+  });
+
   test("본문 자리를 두지 않은 종류는 본문이 머리로 올린 내용을 받지 않는다", () => {
     for (const host of HOSTS) {
       const { head, unmount } = renderHead(host, windowId("watchlist"), <BodyHead id={windowId("watchlist")} />);
