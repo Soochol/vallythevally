@@ -377,6 +377,27 @@ test("여유 밀도의 여유 간격 호가주문 창은 299–320px에서도 30
   await assertNarrowOrderWidths(page, [299, 300, 302, 310, 320], "14px");
 });
 
+test("여유 간격 호가주문 창은 360px 이상 경계 폭에서도 등락률을 유지하며 8자리 잔량이 잔량 칸을 넘지 않는다", async ({ page, scenario }) => {
+  await openNarrowest(page, scenario, { rate: true, ladderDensity: "spacious", levelQuantity: 12_345_678, openOrders: [openOrder("0000001", "buy", 69_900, 120_000)] });
+  await assertNarrowOrderWidths(page, [360, 380, 409, 410, 411, 429, 430, 468, 480], "12px", async (width) => {
+    await expect(win(page).locator(".mw-px small").first(), `${width}`).toBeVisible();
+  });
+});
+
+test("여유 밀도의 여유 간격 호가주문 창은 360px 이상 경계 폭에서도 등락률을 유지하며 8자리 잔량이 잔량 칸을 넘지 않는다", async ({ page, scenario }) => {
+  await useLook(page, "editorial-dark", "spacious");
+  await openNarrowest(page, scenario, { rate: true, ladderDensity: "spacious", levelQuantity: 12_345_678, openOrders: [openOrder("0000001", "buy", 69_900, 120_000)] });
+  await assertNarrowOrderWidths(page, [360, 380, 409, 410, 411, 429, 430, 468, 480], "14px", async (width) => {
+    await expect(win(page).locator(".mw-px small").first(), `${width}`).toBeVisible();
+  });
+});
+
+test("등락률을 끈 여유 밀도의 여유 간격 호가주문 창은 360px 이상 경계 폭에서도 8자리 잔량이 잔량 칸을 넘지 않는다", async ({ page, scenario }) => {
+  await useLook(page, "editorial-dark", "spacious");
+  await openNarrowest(page, scenario, { rate: false, ladderDensity: "spacious", levelQuantity: 12_345_678 });
+  await assertNarrowOrderWidths(page, [360, 409, 410, 411, 429, 430], "14px");
+});
+
 test("합계 줄은 320–400px에서 양쪽 여러 건 큰 미체결 단추와 8자리 총잔량이 함께 있어도 단추가 줄지 않고 창 안에 다 보인다", async ({ page, scenario }) => {
   const sells = [70_100, 70_200, 70_300].map((price, index) => openOrder(`000010${index}`, "sell", price, 4_115_226));
   const buys = [69_900, 69_800, 69_700].map((price, index) => openOrder(`000020${index}`, "buy", price, 4_115_226));
