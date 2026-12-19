@@ -36,6 +36,18 @@ export function scopeKeyOfChart(layout: EditableLayout, cellId: WindowId, phone 
   return link !== null ? `link:${link}` : `cell:${cellId}`;
 }
 
+export function resolveChartScopeKey(
+  layout: EditableLayout,
+  cellId: WindowId,
+  groupSymbols: GroupSymbols,
+  lockedWindows: readonly WindowId[],
+  phone = false,
+): ReplayScopeKey | null {
+  if (phone) return PHONE_SCOPE_KEY;
+  if (replayBlockedGroupSymbol(layout, cellId, groupSymbols, lockedWindows) !== null) return null;
+  return scopeKeyOfChart(layout, cellId, false);
+}
+
 function followsSymbol(replays: ReplayMap, key: ReplayScopeKey, code: SymbolCode): boolean {
   return replays.get(key)?.symbol === code;
 }

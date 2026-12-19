@@ -18,9 +18,11 @@ import type { DrawingBody, Extend } from "../../chart/drawings/types";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
+import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { Menu } from "../menu/Menu";
+import { replayBlockedGroupSymbol } from "../tick-replay/scope";
 import { WatchGroupPickerMenu } from "../watch/WatchGroupPickerMenu";
 import { DashInput, WidthInput } from "./StyleFields";
 import { drawingMenu, framedEmptyAreaMenu, type FramedMenu, type TickReplayMenuContext } from "./menus";
@@ -66,13 +68,16 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
   const access = useBookReplayAccess();
   const available = bookReplayAvailable(access);
   const daysQuery = useBookReplayDays(view?.symbol ?? "", desktop && available && isMinuteStock);
+  const blockedGroupCode = useLayoutStore((s) => replayBlockedGroupSymbol(s.layout, cellId, s.groupSymbols, s.lockedWindows));
+  const blockedGroupInfo = useSymbolInfo(desktop && available && isMinuteStock ? blockedGroupCode : null);
   const tickReplayMenu = useMemo<TickReplayMenuContext | null>(() => {
     if (!available || !isMinuteStock) return null;
     return {
       days: new Set(daysQuery.data?.days ?? []),
       pending: daysQuery.isPending,
+      blockedGroupName: blockedGroupCode === null ? null : (blockedGroupInfo.data?.name ?? blockedGroupCode),
     };
-  }, [available, isMinuteStock, daysQuery.data?.days, daysQuery.isPending]);
+  }, [available, isMinuteStock, daysQuery.data?.days, daysQuery.isPending, blockedGroupCode, blockedGroupInfo.data?.name]);
   const menu: FramedMenu | null = desktop && surface && cell.popup && !(watchPickerOpen && view)
     ? cell.popup.id === null
       ? framedEmptyAreaMenu(surface, cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null, tickReplayMenu, () => setWatchPickerOpen(true))

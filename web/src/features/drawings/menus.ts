@@ -23,7 +23,7 @@ import { controllerFor } from "../grid/controllers";
 import { DRAWING_ICONS, Icon } from "../../ui/icons";
 import { jumpCellToDate } from "../jump/jumpDateAction";
 import { isPhoneSurface } from "../surface/surfacePort";
-import { scopeKeyOfChart } from "../tick-replay/scope";
+import { replayBlockedGroupSymbol, replayBlockedReason, resolveChartScopeKey } from "../tick-replay/scope";
 import { jumpToAnchor } from "../jump/jumpToBar";
 import type { MenuFrame, MenuItem } from "../menu/Menu";
 import { formatShortDay } from "../../replay/replayModel";
@@ -34,6 +34,7 @@ import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
 export interface TickReplayMenuContext {
   readonly days: ReadonlySet<string>;
   readonly pending: boolean;
+  readonly blockedGroupName?: string | null;
 }
 
 const action = (label: string, onSelect: () => void): MenuItem => ({ kind: "action", label, onSelect });
@@ -67,7 +68,9 @@ function pastViewItems(
 }
 
 function startTickReplay(cellId: WindowId, symbol: SymbolCode, date: string, start: TickReplayStart): void {
-  const key = scopeKeyOfChart(useLayoutStore.getState().layout, cellId, isPhoneSurface());
+  const { layout, groupSymbols, lockedWindows } = useLayoutStore.getState();
+  const key = resolveChartScopeKey(layout, cellId, groupSymbols, lockedWindows, isPhoneSurface());
+  if (key === null) return;
   const store = useReplayStore.getState();
   if (store.replays.get(key)?.symbol !== symbol) store.close(key);
   if (useReplayStore.getState().replays.has(key)) useReplayStore.getState().moveBar(key, cellId);
@@ -85,13 +88,17 @@ function tickReplayItems(
   if (tickReplay === null || pointT === null) return [];
   const date = kstDateOf(pointT);
   const hasData = tickReplay.days.has(date);
-  const disabledReason = !hasData ? (tickReplay.pending ? "수집 여부 확인 중" : "수집 데이터 없음") : undefined;
+  const { layout, groupSymbols, lockedWindows } = useLayoutStore.getState();
+  const blockedCode = isPhoneSurface() ? null : replayBlockedGroupSymbol(layout, surface.cellId, groupSymbols, lockedWindows);
+  const blockedReason = blockedCode === null ? null : replayBlockedReason(tickReplay.blockedGroupName ?? blockedCode);
+  const disabled = blockedReason !== null || !hasData;
+  const disabledReason = blockedReason ?? (!hasData ? (tickReplay.pending ? "수집 여부 확인 중" : "수집 데이터 없음") : undefined);
   return [
     {
       kind: "action",
       label: "이 시각부터 틱 복기",
       hint: formatKstClock(pointT),
-      disabled: !hasData,
+      disabled,
       disabledReason,
       onSelect: () => startTickReplay(surface.cellId, symbol, date, { kind: "atSec", sec: secondOfDay(pointT) }),
     },
@@ -99,7 +106,7 @@ function tickReplayItems(
       kind: "action",
       label: "이 날 처음부터 틱 복기",
       hint: formatShortDay(date),
-      disabled: !hasData,
+      disabled,
       disabledReason,
       onSelect: () => startTickReplay(surface.cellId, symbol, date, { kind: "dayStart" }),
     },

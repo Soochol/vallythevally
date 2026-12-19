@@ -684,6 +684,121 @@ describe("TickReplayHost 그룹별 키보드 라우팅", () => {
       view.client.clear();
     }
   });
+
+  test("그룹 종목과 다른 종목으로 고정한 차트가 활성 창이면 단축키가 그룹 복기를 끄거나 제어하지 않고, 고정 해제·연동 해제 뒤 다시 동작한다", () => {
+    const HYNIX: SymbolCode = "000660";
+    stubReplayApis();
+    const { first, second } = prepareTwoGroupCharts();
+    const layoutStore = useLayoutStore.getState();
+    layoutStore.setLink(second, "a", first);
+    layoutStore.setSymbol(second, { code: SYMBOL });
+    layoutStore.toggleWindowLock(second, first);
+    layoutStore.setSymbol(first, { code: HYNIX });
+    useLayoutStore.setState({ groupSymbols: { a: HYNIX } });
+
+    const groupA = startActiveReplayWithFakeEngine(first, HYNIX);
+    useSelectionStore.setState({ activeCell: second });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div data-testid="canvas-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      const canvas = screen.getByTestId("canvas-area");
+      expect(fireEvent.keyDown(canvas, { key: " " })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "m", code: "KeyM" })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "ArrowUp" })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "ArrowDown" })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "ArrowLeft" })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "ArrowRight" })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "ArrowRight", shiftKey: true })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "Escape" })).toBe(true);
+
+      expect(groupA.togglePlay).not.toHaveBeenCalled();
+      expect(groupA.stepTick).not.toHaveBeenCalled();
+      expect(groupA.stepSec).not.toHaveBeenCalled();
+      expect(groupA.setMode).not.toHaveBeenCalled();
+      expect(groupA.dispose).not.toHaveBeenCalled();
+      expect(prefsOf("link:a").kind).toBe("time");
+      expect(prefsOf("link:a").timeSpeed).toBe(1);
+      expect(useReplayStore.getState().replays.has("link:a")).toBe(true);
+
+      act(() => {
+        useLayoutStore.getState().toggleWindowLock(second, first);
+      });
+      expect(fireEvent.keyDown(canvas, { key: " " })).toBe(false);
+      expect(groupA.togglePlay).toHaveBeenCalledTimes(1);
+      expect(fireEvent.keyDown(canvas, { key: "m", code: "KeyM" })).toBe(false);
+      expect(prefsOf("link:a").kind).toBe("tick");
+      expect(fireEvent.keyDown(canvas, { key: "ArrowUp" })).toBe(false);
+      expect(fireEvent.keyDown(canvas, { key: "ArrowRight" })).toBe(false);
+      expect(groupA.stepTick).toHaveBeenCalledWith(1);
+
+      act(() => {
+        useLayoutStore.getState().setWindowSymbol(second, { code: SYMBOL });
+      });
+      expect(fireEvent.keyDown(canvas, { key: " " })).toBe(true);
+      expect(groupA.togglePlay).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        useLayoutStore.getState().setLink(second, null, first);
+      });
+      let unlinkedReplay!: ReturnType<typeof startActiveReplayWithFakeEngine>;
+      act(() => {
+        unlinkedReplay = startActiveReplayWithFakeEngine(second, SYMBOL);
+        useSelectionStore.setState({ activeCell: second });
+      });
+
+      expect(fireEvent.keyDown(canvas, { key: " " })).toBe(false);
+      expect(unlinkedReplay.togglePlay).toHaveBeenCalledTimes(1);
+      expect(groupA.togglePlay).toHaveBeenCalledTimes(1);
+      expect(fireEvent.keyDown(canvas, { key: "Escape" })).toBe(false);
+      expect(useReplayStore.getState().replays.has(unlinkedReplay.key)).toBe(false);
+      expect(useReplayStore.getState().replays.has("link:a")).toBe(true);
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("탐색 복기 중에도 고정 불일치 차트가 활성 창이면 Esc·Space·M·화살표가 그룹 복기를 건드리지 않는다", () => {
+    const HYNIX: SymbolCode = "000660";
+    stubReplayApis();
+    const { first, second } = prepareTwoGroupCharts();
+    const layoutStore = useLayoutStore.getState();
+    layoutStore.setLink(second, "a", first);
+    layoutStore.setSymbol(second, { code: SYMBOL });
+    layoutStore.toggleWindowLock(second, first);
+    layoutStore.setSymbol(first, { code: HYNIX });
+    useLayoutStore.setState({ groupSymbols: { a: HYNIX } });
+
+    useReplayStore.getState().open("link:a", first, HYNIX);
+    useSelectionStore.setState({ activeCell: second });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div data-testid="canvas-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      const canvas = screen.getByTestId("canvas-area");
+      expect(fireEvent.keyDown(canvas, { key: "m", code: "KeyM" })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "ArrowUp" })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: " " })).toBe(true);
+      expect(fireEvent.keyDown(canvas, { key: "Escape" })).toBe(true);
+
+      const replay = useReplayStore.getState().replays.get("link:a");
+      expect(replay?.phase.kind).toBe("explore");
+      expect(replay?.prefs.kind).toBe("time");
+      expect(replay?.prefs.timeSpeed).toBe(1);
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
 });
 
 describe("TickReplayHost 스페이스 규칙", () => {
