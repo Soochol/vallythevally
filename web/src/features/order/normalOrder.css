@@ -149,6 +149,13 @@
   overflow: hidden;
 }
 
+.no-field-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+
 .no-field-label {
   flex: none;
   font-size: var(--fs-xs);
@@ -269,10 +276,6 @@
   box-shadow: inset 0 0 0 1px var(--line-subtle);
 }
 
-.no-num-box[data-tone="danger"] {
-  box-shadow: inset 0 0 0 1px var(--danger);
-}
-
 .no-num-box[data-flash] {
   box-shadow: var(--ring-focus);
   background: var(--accent-soft);
@@ -300,13 +303,6 @@
 .no-unit {
   flex: none;
   font-size: var(--fs-s);
-  color: var(--text-3);
-}
-
-.no-prefix {
-  flex: none;
-  font-size: var(--fs-xs);
-  font-weight: 500;
   color: var(--text-3);
 }
 
@@ -379,81 +375,6 @@
   background: var(--line-subtle);
   color: var(--text-off);
   cursor: not-allowed;
-}
-
-.no-limit-strip {
-  height: var(--s6);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  flex: none;
-}
-
-.no-gauge {
-  height: var(--s1);
-  border-radius: var(--r-round);
-  background: var(--raised);
-  overflow: hidden;
-  display: flex;
-}
-
-.no-gauge-seg {
-  height: 100%;
-  transition: width var(--dur) var(--ease);
-}
-
-.no-gauge-seg[data-kind="cash"] { background: var(--text-2); }
-.no-gauge-seg[data-kind="sell"] { background: var(--down); }
-.no-gauge-seg[data-kind="margin"] { background: var(--warning); }
-.no-gauge-seg[data-kind="over"] { background: var(--danger); }
-
-.no-limit-row {
-  height: var(--ctl-s);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
-  flex-wrap: nowrap;
-  overflow: hidden;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-
-.no-limit-left {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.no-limit-left b,
-.no-limit-right b {
-  color: var(--text-2);
-  font-weight: 500;
-}
-
-.no-limit-left[data-danger] {
-  color: var(--danger);
-  font-weight: 500;
-}
-
-.no-limit-right {
-  flex: none;
-  white-space: nowrap;
-}
-
-.no-limit-fix {
-  flex: none;
-  border: 0;
-  cursor: pointer;
-  height: var(--ctl-s);
-  padding: 0 var(--s2);
-  border-radius: var(--r-s);
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .no-cta {

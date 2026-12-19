@@ -22,22 +22,29 @@ test("일반주문창에서 지정가·시장가·최유리 주문을 전송한�
   expect(api.kiwoomOrders[2]!.body.trde_tp).toBe("6");
 });
 
-test("한도 초과 시 버튼을 잠그고 최대로 맞추기로 수량을 조정한다", async ({ page, scenario }) => {
+test("총 주문 금액과 한도 띠 없이 수량 줄에 가능 수량을 보이고 한도 초과 시 버튼을 잠그고 전량으로 맞춘다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.orderable = { amount: 2_100_000, cashAmount: 2_100_000, quantity: 30, cashQuantity: 30, unpaid: 0, deposit: 2_100_000, appliedRate: 100 };
   const win = await openNormalOrderRig(page, scenario);
 
+  await expect(win.getByTestId("normal-order-amount-input")).toHaveCount(0);
+  await expect(win.getByTestId("normal-order-limit-strip")).toHaveCount(0);
+  await expect(win.getByTestId("normal-order-qty-max")).toHaveText("최대 30주");
+
   await win.getByTestId("normal-order-qty-input").fill("50");
   await expect(win.getByTestId("normal-order-submit")).toBeDisabled();
-  await expect(win.getByTestId("normal-order-limit-danger")).toContainText("한도 초과");
+  await expect(win.getByTestId("normal-order-submit")).toHaveText("주문 가능 한도 초과");
 
-  await win.getByTestId("normal-order-limit-fix").click();
+  await win.getByTestId("normal-order-ratio-100").click();
   await expect(win.getByTestId("normal-order-qty-input")).toHaveValue("30");
   await expect(win.getByTestId("normal-order-submit")).toBeEnabled();
+
+  await win.getByTestId("normal-order-tab-sell").click();
+  await expect(win.getByTestId("normal-order-qty-max")).toHaveText("매도가능 100,000주");
 });
 
-test("현금 한도를 넘고 미수로 가능하면 현금+미수로 바꾸기로 주문 구분을 바꿔 보낸다", async ({ page, scenario }) => {
+test("현금 한도를 넘고 미수로 가능하면 계좌 자금 팝오버에서 현금+미수로 바꿔 보낸다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.orderable = { cashAmount: 2_100_000, cashQuantity: 30, marginAmount: 5_250_000, marginQuantity: 75, deposit: 2_100_000, unpaid: 0, stockRate: 40, accountRate: 40, appliedRate: 40 };
@@ -45,12 +52,14 @@ test("현금 한도를 넘고 미수로 가능하면 현금+미수로 바꾸기�
 
   await win.getByTestId("normal-order-qty-input").fill("50");
   await expect(win.getByTestId("normal-order-submit")).toBeDisabled();
-  await expect(win.getByTestId("normal-order-limit-danger")).toContainText("한도 초과");
-  await expect(win.getByTestId("normal-order-limit-fix")).toHaveText("현금+미수로 바꾸기");
+  await expect(win.getByTestId("normal-order-submit")).toHaveText("주문 가능 한도 초과");
 
-  await win.getByTestId("normal-order-limit-fix").click();
+  await win.getByTestId("summary-buyable").click();
+  await page.getByTestId("funds-cash_margin").click();
+  await page.keyboard.press("Escape");
+
+  await expect(win.getByTestId("normal-order-qty-max")).toHaveText("최대 75주");
   await expect(win.getByTestId("normal-order-qty-input")).toHaveValue("50");
-  await expect(win.getByTestId("normal-order-limit-danger")).toHaveCount(0);
   await expect(win.getByTestId("normal-order-submit")).toBeEnabled();
 
   await win.getByTestId("normal-order-submit").click();

@@ -1,11 +1,7 @@
-import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderType } from "../../api/generated/OrderType";
 import { tickSize, type PriceBounds, type TickRule } from "../../lib/tick";
 import { AMOUNT_UNIT_WON } from "../../layout/windows/orderSettings";
-import { formatWon } from "../market-window/format";
-import { FUNDING_LABEL } from "../../orders/order/funds";
-import { FIX_LABEL, isEntryBlock, type OrderBlock, type OrderCheck, type OrderFix, type OrderUsage } from "./orderCheck";
 
 export const NORMAL_RATIO_PRESETS = [
   { percent: 10, label: "10%" },
@@ -105,85 +101,4 @@ export function quantityForWon(won: number, price: number | null): number {
 
 export function amountForPreset(man: number, price: number | null): number {
   return quantityForWon(man * AMOUNT_UNIT_WON, price);
-}
-
-export interface LimitStripModel {
-  readonly cashPct: number;
-  readonly marginPct: number;
-  readonly overPct: number;
-  readonly sellMode: boolean;
-  readonly leftLabel: string;
-  readonly leftValue: string;
-  readonly rightLabel: string;
-  readonly rightValue: string;
-  readonly dangerText: string | null;
-  readonly dangerTitle: string | null;
-  readonly fixLabel: string | null;
-  readonly fix: OrderFix | null;
-}
-
-export function formatManCompact(won: number): string {
-  const man = Math.floor(won / AMOUNT_UNIT_WON);
-  return man >= 1 ? `${man.toLocaleString("ko-KR")}만` : formatWon(won);
-}
-
-const percentOf = (part: number, total: number): number => (part / total) * 100;
-
-function fixLabelOf(fix: OrderFix | null, side: OrderSide): string | null {
-  if (fix === null) return null;
-  if (fix.kind === "fit_quantity") return side === "buy" ? "최대로 맞추기" : "가능 수량 맞춤";
-  return FIX_LABEL[fix.kind];
-}
-
-function dangerTextOf(block: OrderBlock, usage: OrderUsage | null): string {
-  if (block.kind === "over_limit" && usage !== null) return `한도 초과 · ${formatManCompact(usage.over)} 부족`;
-  if (block.kind === "over_sellable" && usage !== null) return `매도가능 ${usage.limit.toLocaleString("ko-KR")}주 초과`;
-  return block.label;
-}
-
-function idleLabels(check: OrderCheck, side: OrderSide, funding: OrderFunding, holdingQuantity: number) {
-  const { usage } = check;
-  if (side === "sell") {
-    return { leftLabel: "보유", leftValue: `${holdingQuantity.toLocaleString("ko-KR")}주`, rightLabel: "매도가능", rightValue: `${(usage?.limit ?? 0).toLocaleString("ko-KR")}주` };
-  }
-  if (usage === null) return { leftLabel: FUNDING_LABEL[funding], leftValue: "-", rightLabel: "한도", rightValue: "-" };
-  if (funding === "credit") {
-    return { leftLabel: "신용", leftValue: formatManCompact(check.requiredAmount), rightLabel: "신용 한도", rightValue: formatManCompact(usage.limit) };
-  }
-  return {
-    leftLabel: "현금",
-    leftValue: formatManCompact(usage.cashLimit),
-    rightLabel: usage.limit > usage.cashLimit ? "미수 포함" : "한도",
-    rightValue: formatManCompact(usage.limit),
-  };
-}
-
-export function buildLimitStripModel({
-  check,
-  side,
-  funding,
-  holdingQuantity,
-}: {
-  readonly check: OrderCheck;
-  readonly side: OrderSide;
-  readonly funding: OrderFunding;
-  readonly holdingQuantity: number;
-}): LimitStripModel {
-  const { usage } = check;
-  const total = usage === null ? 1 : Math.max(usage.limit, usage.within + usage.margin + usage.over, 1);
-  const block = isEntryBlock(check.block) ? null : check.block;
-  const wholeBlock = block !== null && (block.kind === "nxt_not_traded" || block.kind === "credit_ineligible");
-  const bars = wholeBlock || usage === null
-    ? { cashPct: 0, marginPct: 0, overPct: wholeBlock ? 100 : 0 }
-    : { cashPct: percentOf(usage.within, total), marginPct: percentOf(usage.margin, total), overPct: percentOf(usage.over, total) };
-  const labels = block === null ? idleLabels(check, side, funding, holdingQuantity) : { leftLabel: "", leftValue: "", rightLabel: "", rightValue: "" };
-  return {
-    ...bars,
-    ...labels,
-    sellMode: side === "sell",
-    dangerText: block === null ? null : dangerTextOf(block, usage),
-    dangerTitle: block === null ? null : block.text,
-    fixLabel: block === null ? null : fixLabelOf(block.fix, side),
-    fix: block === null ? null : block.fix,
-  };
 }

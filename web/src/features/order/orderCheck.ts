@@ -56,20 +56,10 @@ export interface OrderBlock {
   readonly fix: OrderFix | null;
 }
 
-export interface OrderUsage {
-  readonly unit: "won" | "shares";
-  readonly limit: number;
-  readonly cashLimit: number;
-  readonly within: number;
-  readonly margin: number;
-  readonly over: number;
-}
-
 export interface OrderCheck {
   readonly evaluationPrice: number;
   readonly requiredAmount: number;
   readonly maxQuantity: number | null;
-  readonly usage: OrderUsage | null;
   readonly margin: number;
   readonly block: OrderBlock | null;
 }
@@ -104,22 +94,9 @@ function maxBuyQuantity(buying: BuyingPower | null, price: number): number | nul
   return Math.floor(buying.amount / price);
 }
 
-function buyUsage(buying: BuyingPower | null, price: number, required: number): OrderUsage | null {
-  if (buying === null || !(price > 0)) return null;
-  const cashLimit = buying.funding === "credit" ? buying.amount : buying.cashAmount;
-  return {
-    unit: "won",
-    limit: buying.amount,
-    cashLimit,
-    within: Math.min(required, cashLimit),
-    margin: Math.max(0, Math.min(required, buying.amount) - cashLimit),
-    over: Math.max(0, required - buying.amount),
-  };
-}
-
-function sellUsage(sellable: number | null, quantity: number): OrderUsage | null {
-  if (sellable === null) return null;
-  return { unit: "shares", limit: sellable, cashLimit: sellable, within: Math.min(quantity, sellable), margin: 0, over: Math.max(0, quantity - sellable) };
+function buyMargin(buying: BuyingPower | null, price: number, required: number): number {
+  if (buying === null || !(price > 0) || buying.funding === "credit") return 0;
+  return Math.max(0, Math.min(required, buying.amount) - buying.cashAmount);
 }
 
 function overLimitBlock(buying: BuyingPower, maxQuantity: number, required: number): OrderBlock {
@@ -136,8 +113,8 @@ const NO_CLOSE_BLOCK: OrderBlock = { kind: "no_close", label: NO_CLOSE_PRICE_TEX
 
 export const afterHoursPriceBlock = (price: number | null): OrderBlock | null => (positive(price) === null ? NO_CLOSE_BLOCK : null);
 
-function blockOf(entry: OrderEntry, context: OrderCheckContext, usage: OrderUsage | null, maxQuantity: number | null, required: number): OrderBlock | null {
-  const { buying } = context;
+function blockOf(entry: OrderEntry, context: OrderCheckContext, price: number, maxQuantity: number | null, required: number): OrderBlock | null {
+  const { buying, sellable } = context;
   const buy = entry.side === "buy";
   if (context.nxtNotTraded) return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
   if (buy && buying !== null && creditIneligible(buying)) {
@@ -149,13 +126,16 @@ function blockOf(entry: OrderEntry, context: OrderCheckContext, usage: OrderUsag
     if (noClose !== null) return noClose;
   }
   if (!(entry.quantity > 0)) return { kind: "no_quantity", label: ENTER_QUANTITY_TEXT, text: ENTER_QUANTITY_TEXT, fix: null };
-  if (usage === null || usage.over <= 0) return null;
-  if (buy) return buying === null ? null : overLimitBlock(buying, maxQuantity ?? 0, required);
+  if (buy) {
+    if (buying === null || !(price > 0) || required <= buying.amount) return null;
+    return overLimitBlock(buying, maxQuantity ?? 0, required);
+  }
+  if (sellable === null || entry.quantity <= sellable) return null;
   return {
     kind: "over_sellable",
     label: "매도가능 수량 초과",
-    text: `매도 가능 수량(${usage.limit.toLocaleString("ko-KR")})을 넘습니다`,
-    fix: usage.limit > 0 ? { kind: "fit_quantity", quantity: usage.limit } : null,
+    text: `매도 가능 수량(${sellable.toLocaleString("ko-KR")})을 넘습니다`,
+    fix: sellable > 0 ? { kind: "fit_quantity", quantity: sellable } : null,
   };
 }
 
@@ -165,14 +145,13 @@ export function checkOrder(entry: OrderEntry, context: OrderCheckContext): Order
   const quantity = Math.max(0, entry.quantity);
   const requiredAmount = buy ? price * quantity : 0;
   const maxQuantity = buy ? maxBuyQuantity(context.buying, price) : context.sellable;
-  const usage = buy ? buyUsage(context.buying, price, requiredAmount) : sellUsage(context.sellable, quantity);
+  const margin = buy ? buyMargin(context.buying, price, requiredAmount) : 0;
   return {
     evaluationPrice: price,
     requiredAmount,
     maxQuantity,
-    usage,
-    margin: usage?.margin ?? 0,
-    block: blockOf(entry, context, usage, maxQuantity, requiredAmount),
+    margin,
+    block: blockOf(entry, context, price, maxQuantity, requiredAmount),
   };
 }
 
