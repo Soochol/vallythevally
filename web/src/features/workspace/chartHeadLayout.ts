@@ -13,39 +13,37 @@ export interface ChartHeadLayoutInput {
   readonly variant: "dock" | "window";
   readonly pastView: boolean;
   readonly matchedDay?: boolean;
-  readonly hasPastViewAction: boolean;
   readonly hasSimilar: boolean;
-  readonly hasReplay: boolean;
+  readonly hasReplaySlot: boolean;
 }
 
 const PAST_VIEW_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {
-  dock: 596,
-  window: 636,
+  dock: 652,
+  window: 692,
 };
 
 const LIVE_SIMILAR_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {
-  dock: 510,
-  window: 550,
+  dock: 538,
+  window: 578,
 };
 
 const REPLAY_TOOL_WIDTH = 28;
 const SIMILAR_TOOLS_WIDTH = 80;
 
 export function resolveChartHeadLayout(input: ChartHeadLayoutInput): ChartHeadLayout {
-  const { width, variant, pastView, matchedDay = false, hasPastViewAction, hasSimilar, hasReplay } = input;
+  const { width, variant, pastView, matchedDay = false, hasSimilar, hasReplaySlot } = input;
   if (width === null) return { period: "expanded", tools: "inline" };
 
-  const narrow = width < WINDOW_WIDTH_STEPS.W2;
   const hasPinnedChip = pastView || matchedDay;
+  const toolsMinWidth = WINDOW_WIDTH_STEPS.W2 + (hasPinnedChip && hasReplaySlot ? REPLAY_TOOL_WIDTH : 0);
+  const narrow = width < toolsMinWidth;
   const tools: ToolsDisplay = !narrow
     ? "inline"
     : hasPinnedChip
       ? "more-keep-jump"
-      : hasPastViewAction || hasSimilar || hasReplay
-        ? "more-all"
-        : "inline";
+      : "more-all";
 
-  const extraReplay = hasReplay ? REPLAY_TOOL_WIDTH : 0;
+  const extraReplay = hasReplaySlot ? REPLAY_TOOL_WIDTH : 0;
   const pastMinWidth = PAST_VIEW_MIN_WIDTH[variant] + extraReplay + (hasSimilar ? SIMILAR_TOOLS_WIDTH : 0);
   const liveSimilarMinWidth = LIVE_SIMILAR_MIN_WIDTH[variant] + extraReplay;
   const period: PeriodDisplay =

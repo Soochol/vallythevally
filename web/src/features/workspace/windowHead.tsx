@@ -17,6 +17,10 @@ export function WindowBodyBadges(props: WindowHeadProps) {
   return <KindHeadPart {...props} part="bodyBadges" />;
 }
 
+export function WindowHeadLeadTools(props: WindowHeadProps) {
+  return <KindHeadPart {...props} part="leadTools" />;
+}
+
 export function WindowHeadTools(props: WindowHeadProps) {
   return <KindHeadPart {...props} part="tools" />;
 }

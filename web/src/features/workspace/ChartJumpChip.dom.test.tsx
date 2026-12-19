@@ -10,7 +10,7 @@ import { windowId } from "../../layout/kinds";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { useLayoutStore } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { ChartJumpChip } from "./ChartJumpChip";
+import { ChartCalendarTrigger, ChartJumpChip } from "./ChartJumpChip";
 
 interface MockController {
   jumpToDate: ReturnType<typeof vi.fn<(date: KstDate) => Promise<JumpOutcome | "live">>>;
@@ -185,14 +185,21 @@ describe("ChartJumpChip", () => {
     expect(screen.queryByRole("dialog", { name: "과거 날짜 선택" })).toBeNull();
   });
 
-  test("실시간 분봉과 일봉에서는 과거 보기 칩 없이 달력 트리거 버튼을 렌더링하고 날짜 선택으로 바로 진입한다", () => {
+  test("실시간 분봉과 일봉에서는 ChartJumpChip은 비우고 ChartCalendarTrigger가 달력 팝오버를 연다", () => {
     const ctrl = registerController();
-    const { container, unmount } = render(<ChartJumpChip cellId={CELL} />);
+    const { container, unmount } = render(
+      <>
+        <ChartJumpChip cellId={CELL} />
+        <ChartCalendarTrigger cellId={CELL} variant="dock" />
+      </>,
+    );
 
     expect(container.querySelector("[data-jump-chip]")).toBeNull();
     const trigger = container.querySelector<HTMLButtonElement>(`[data-jump-cal-trigger="${CELL}"]`);
     expect(trigger).not.toBeNull();
     expect(trigger?.getAttribute("aria-label")).toBe("과거 날짜 선택");
+    expect(trigger?.getAttribute("aria-pressed")).toBe("false");
+    expect(trigger?.getAttribute("aria-disabled")).toBeNull();
 
     fireEvent.click(trigger!);
     const dialog = screen.getByRole("dialog", { name: "과거 날짜 선택" });
@@ -201,7 +208,12 @@ describe("ChartJumpChip", () => {
     unmount();
 
     seedLayoutPeriod("D");
-    const daily = render(<ChartJumpChip cellId={CELL} />);
+    const daily = render(
+      <>
+        <ChartJumpChip cellId={CELL} />
+        <ChartCalendarTrigger cellId={CELL} variant="window" />
+      </>,
+    );
     expect(daily.container.querySelector("[data-jump-chip]")).toBeNull();
     const dailyTrigger = daily.container.querySelector<HTMLButtonElement>(`[data-jump-cal-trigger="${CELL}"]`);
     expect(dailyTrigger).not.toBeNull();
@@ -211,12 +223,48 @@ describe("ChartJumpChip", () => {
     expect(ctrl.jumpToDate).toHaveBeenCalledWith("2026-11-03");
   });
 
-  test("실시간 주봉이나 폰 헤더에서는 ChartJumpChip 안에 달력 트리거 버튼을 렌더링하지 않는다", () => {
-    seedLayoutPeriod("W");
-    const weekly = render(<ChartJumpChip cellId={CELL} />);
-    expect(weekly.container.querySelector("[data-jump-chip]")).toBeNull();
-    expect(weekly.container.querySelector("[data-jump-cal-trigger]")).toBeNull();
-    weekly.unmount();
+  test("과거 보기 중에는 ChartCalendarTrigger가 눌린 상태이고 달력은 ChartJumpChip 쪽 하나만 열린다", () => {
+    registerController();
+    useJumpBadgeStore.getState().setJumpBadge(CELL, {
+      date: "2026-11-05",
+      viewingDate: "2026-11-05",
+      receiving: false,
+      returningToLive: false,
+      unadjustedDays: [],
+      compareHidden: false,
+    });
+    const { container } = render(
+      <>
+        <ChartJumpChip cellId={CELL} />
+        <ChartCalendarTrigger cellId={CELL} variant="dock" />
+      </>,
+    );
+    const trigger = container.querySelector<HTMLButtonElement>(`[data-jump-cal-trigger="${CELL}"]`)!;
+    expect(trigger.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(trigger);
+    expect(screen.getAllByRole("dialog", { name: "과거 날짜 선택" })).toHaveLength(1);
+  });
+
+  test("실시간 주·월·분기·년에서는 ChartCalendarTrigger가 비활성 상태로 자리를 지키며 눌러도 열리지 않는다", () => {
+    for (const period of ["W", "M", "Q", "Y"] as const) {
+      seedLayoutPeriod(period);
+      const { container, unmount } = render(
+        <>
+          <ChartJumpChip cellId={CELL} />
+          <ChartCalendarTrigger cellId={CELL} variant="dock" />
+        </>,
+      );
+      expect(container.querySelector("[data-jump-chip]")).toBeNull();
+      const trigger = container.querySelector<HTMLButtonElement>(`[data-jump-cal-trigger="${CELL}"]`);
+      expect(trigger).not.toBeNull();
+      expect(trigger?.getAttribute("aria-disabled")).toBe("true");
+      expect(trigger?.getAttribute("title")).toBe("분·일봉에서 쓸 수 있습니다");
+      expect(trigger?.hasAttribute("aria-pressed")).toBe(false);
+      expect(trigger?.hasAttribute("aria-expanded")).toBe(false);
+      fireEvent.click(trigger!);
+      expect(screen.queryByRole("dialog", { name: "과거 날짜 선택" })).toBeNull();
+      unmount();
+    }
 
     seedLayoutPeriod("5m");
     const phone = render(<ChartJumpChip cellId={CELL} variant="phone" />);

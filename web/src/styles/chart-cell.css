@@ -358,13 +358,6 @@
 .chart-jump-pill-live:focus-visible {
   color: var(--text);
 }
-.chart-jump-anchor {
-  display: inline-block;
-  flex: none;
-  width: 0;
-  height: var(--ctl-s);
-  align-self: center;
-}
 [data-jump-cal-trigger][aria-expanded="true"] {
   background: var(--accent-soft);
   color: var(--text);

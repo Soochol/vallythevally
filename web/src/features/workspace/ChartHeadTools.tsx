@@ -1,6 +1,6 @@
-import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KstDate } from "../../api/generated/KstDate";
-import { isPastViewPeriod, jumpBadgeWeekday } from "../../chart/jumpBadge";
+import { jumpBadgeWeekday } from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
 import { useMatchedDay } from "../../stores/matchedDay";
@@ -20,13 +20,14 @@ import { replayBlockedGroupSymbol, replayBlockedReason, scopeKeyOfChart } from "
 import { useSimilarWindowForCell } from "../similar/linkedSimilar";
 import { SimilarChartHeadTools } from "../similar/SimilarChartHeadTools";
 import { resolveChartHeadLayout } from "./chartHeadLayout";
-import { CellJumpCalendar, ChartJumpChip } from "./ChartJumpChip";
+import { CellJumpCalendar, ChartCalendarTrigger, ChartJumpChip } from "./ChartJumpChip";
 import { ChartPeriodPicker } from "./ChartPeriodPicker";
 import { ChartSettingsButton } from "./ChartSettingsButton";
 
-function useWindowWidth(probe: RefObject<HTMLElement | null>): number | null {
+function useWindowWidth(probe: RefObject<HTMLElement | null>, enabled = true): number | null {
   const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
+    if (!enabled) return;
     const box =
       probe.current?.closest<HTMLElement>(".window-frame, .dock-group")
       ?? probe.current?.closest<HTMLElement>(".window-surface");
@@ -39,11 +40,71 @@ function useWindowWidth(probe: RefObject<HTMLElement | null>): number | null {
     const observer = new ResizeObserver(read);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [probe]);
-  return width;
+  }, [probe, enabled]);
+  return enabled ? width : null;
 }
 
-function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; variant: "dock" | "window"; available: boolean }) {
+function useChartHeadLayout(probe: RefObject<HTMLElement | null>, cellId: WindowId, variant: "dock" | "window", observeWidth = true) {
+  const pastView = useJumpBadge(cellId) !== null;
+  const matchedDay = useMatchedDay(cellId);
+  const visibleMatchedDay = pastView ? null : matchedDay;
+  const hasSimilar = useSimilarWindowForCell(cellId) !== null;
+  const replaySlot = bookReplayAvailable(useBookReplayAccess());
+  const width = useWindowWidth(probe, observeWidth);
+  const layout = resolveChartHeadLayout({
+    width,
+    variant,
+    pastView,
+    matchedDay: visibleMatchedDay !== null,
+    hasSimilar,
+    hasReplaySlot: replaySlot,
+  });
+  return { layout, pastView, visibleMatchedDay, hasSimilar, replaySlot };
+}
+
+type ReplayToggleState =
+  | { readonly kind: "hidden" }
+  | { readonly kind: "unavailable"; readonly reason: string }
+  | { readonly kind: "blocked"; readonly reason: string }
+  | { readonly kind: "ready"; readonly barHere: boolean; readonly playing: boolean; readonly hasOtherBar: boolean };
+
+function resolveReplayToggleState(args: {
+  slotAvailable: boolean;
+  symbol: string;
+  period: Parameters<typeof isMinutePeriod>[0];
+  blockedReason: string | null;
+  barCellId: WindowId | null;
+  cellId: WindowId;
+  playing: boolean;
+}): ReplayToggleState {
+  if (!args.slotAvailable) return { kind: "hidden" };
+  if (isIndexCode(args.symbol)) return { kind: "unavailable", reason: "종목 분봉에서 쓸 수 있습니다" };
+  if (!isMinutePeriod(args.period)) return { kind: "unavailable", reason: "분봉에서 쓸 수 있습니다" };
+  if (args.blockedReason !== null) return { kind: "blocked", reason: args.blockedReason };
+  return {
+    kind: "ready",
+    barHere: args.barCellId === args.cellId,
+    playing: args.playing,
+    hasOtherBar: args.barCellId !== null && args.barCellId !== args.cellId,
+  };
+}
+
+function replayToggleTitle(state: Exclude<ReplayToggleState, { readonly kind: "hidden" }>): string {
+  switch (state.kind) {
+    case "unavailable":
+    case "blocked":
+      return state.reason;
+    case "ready":
+      if (state.barHere) return "호가 복기 끄기";
+      return state.hasOtherBar ? "호가 복기 막대를 이 차트로 옮기기" : "호가 복기 켜기";
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+}
+
+function ChartReplayToggle({ cellId, variant, slotAvailable }: { cellId: WindowId; variant: "dock" | "window"; slotAvailable: boolean }) {
   const cell = useCell(cellId);
   const key = useLayoutStore((s) => scopeKeyOfChart(s.layout, cellId));
   const barCellId = useReplayStore((s) => s.replays.get(key)?.barCellId ?? null);
@@ -51,12 +112,24 @@ function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; v
     const replay = s.replays.get(key);
     return replay?.barCellId === cellId && isReplayPlaying(replay);
   });
+  const eligible = slotAvailable && !isIndexCode(cell.symbol) && isMinutePeriod(cell.period);
   const blockedGroupCode = useLayoutStore((s) => replayBlockedGroupSymbol(s.layout, cellId, s.groupSymbols, s.lockedWindows));
-  const blockedGroupInfo = useSymbolInfo(available ? blockedGroupCode : null);
-  if (!available) return null;
+  const blockedGroupInfo = useSymbolInfo(eligible ? blockedGroupCode : null);
   const blockedReason = blockedGroupCode === null ? null : replayBlockedReason(blockedGroupInfo.data?.name ?? blockedGroupCode);
-  const barHere = barCellId === cellId;
-  const toggle = () => {
+
+  const state = resolveReplayToggleState({
+    slotAvailable,
+    symbol: cell.symbol,
+    period: cell.period,
+    blockedReason,
+    barCellId,
+    cellId,
+    playing,
+  });
+
+  if (state.kind === "hidden") return null;
+
+  const toggle = (barHere: boolean) => {
     const store = useReplayStore.getState();
     if (barHere) {
       closeReplay(key);
@@ -67,24 +140,25 @@ function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; v
     store.touch(key);
     useSelectionStore.getState().setActiveCell(cellId);
   };
-  const title = blockedReason ?? (barHere ? "호가 복기 끄기" : barCellId === null ? "호가 복기 켜기" : "호가 복기 막대를 이 차트로 옮기기");
+
   return (
     <button
       type="button"
       className={variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden"}
       data-testid="chart-replay-toggle"
-      data-clock-spin={blockedReason === null && barHere ? (playing ? "playing" : "active") : undefined}
+      data-clock-spin={state.kind === "ready" && state.barHere ? (state.playing ? "playing" : "active") : undefined}
       aria-label="호가 복기"
-      aria-pressed={blockedReason === null ? barHere : undefined}
-      aria-disabled={blockedReason === null ? undefined : "true"}
-      title={title}
+      aria-pressed={state.kind === "ready" ? state.barHere : undefined}
+      aria-disabled={state.kind === "ready" ? undefined : "true"}
+      title={replayToggleTitle(state)}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
-        if (blockedReason !== null) {
-          useSelectionStore.getState().showToast(blockedReason);
+        if (state.kind === "unavailable") return;
+        if (state.kind === "blocked") {
+          useSelectionStore.getState().showToast(state.reason);
           return;
         }
-        toggle();
+        toggle(state.barHere);
         if (event.detail > 0) event.currentTarget.blur();
       }}
     >
@@ -123,57 +197,47 @@ function ChartMatchedDayChip({ cellId, date }: { cellId: WindowId; date: KstDate
   );
 }
 
+export function ChartHeadLeadTools({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
+  const root = useRef<HTMLSpanElement>(null);
+  const hasSimilar = useSimilarWindowForCell(cellId) !== null;
+  const { layout, visibleMatchedDay } = useChartHeadLayout(root, cellId, variant, hasSimilar);
+  const folded = layout.tools !== "inline";
+  return (
+    <span ref={root} className="head-lead-tools">
+      <ChartJumpChip cellId={cellId} variant={variant} />
+      {visibleMatchedDay !== null && <ChartMatchedDayChip cellId={cellId} date={visibleMatchedDay} />}
+      {hasSimilar && !folded && <SimilarChartHeadTools cellId={cellId} />}
+    </span>
+  );
+}
+
 export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
   const root = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const cell = useCell(cellId);
   const settingsModified = useChartSettingsModified(cell);
-  const pastView = useJumpBadge(cellId) !== null;
-  const matchedDay = useMatchedDay(cellId);
-  const showMatchedDayChip = matchedDay !== null && !pastView;
   const calendarOpen = useJumpCalendarOpen(cellId);
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
-  const hasSimilar = useSimilarWindowForCell(cellId) !== null;
-  const hasReplay = bookReplayAvailable(useBookReplayAccess()) && isMinutePeriod(cell.period) && !isIndexCode(cell.symbol);
-  const width = useWindowWidth(root);
+  const { layout, pastView, replaySlot } = useChartHeadLayout(root, cellId, variant);
   const [open, setOpen] = useState(false);
-  const layout = resolveChartHeadLayout({
-    width,
-    variant,
-    pastView,
-    matchedDay: showMatchedDayChip,
-    hasPastViewAction: isPastViewPeriod(cell.period),
-    hasSimilar,
-    hasReplay,
-  });
-  const foldExtras = layout.tools === "more-keep-jump";
   const folded = layout.tools !== "inline";
-  const pinJumpChip = foldExtras && pastView;
-  const pinMatchedDayChip = foldExtras && showMatchedDayChip;
-  const calendarFolded = folded && !pinJumpChip;
-  if (!folded && open) setOpen(false);
-  const leadingTools = (
-    <>
-      <SimilarChartHeadTools cellId={cellId} />
-      <ChartReplayToggle cellId={cellId} variant={variant} available={hasReplay} />
-      {showMatchedDayChip && !pinMatchedDayChip && <ChartMatchedDayChip cellId={cellId} date={matchedDay} />}
-      {!pinJumpChip && <ChartJumpChip cellId={cellId} variant={variant} />}
-    </>
-  );
+  const menuOpen = folded && open;
+  const calendarFolded = folded && !pastView;
+  useEffect(() => {
+    if (!folded) setOpen(false);
+  }, [folded]);
   return (
     <span ref={root} className="head-tools">
+      <ChartPeriodPicker cellId={cellId} display={layout.period} />
       {!folded ? (
         <>
-          {leadingTools}
-          <ChartPeriodPicker cellId={cellId} display={layout.period} />
+          <ChartReplayToggle cellId={cellId} variant={variant} slotAvailable={replaySlot} />
+          <ChartCalendarTrigger cellId={cellId} variant={variant} />
           <ChartSettingsButton cellId={cellId} variant={variant} />
         </>
       ) : (
         <>
-          {pinMatchedDayChip && <ChartMatchedDayChip cellId={cellId} date={matchedDay} />}
-          {pinJumpChip && <ChartJumpChip cellId={cellId} variant={variant} />}
-          <ChartPeriodPicker cellId={cellId} display={layout.period} />
           <button
             ref={more}
             type="button"
@@ -183,15 +247,15 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
             aria-label="차트 도구"
             title="창이 좁아 접은 차트 도구"
             aria-haspopup="true"
-            aria-expanded={open || (calendarFolded && calendarOpen)}
-            aria-controls={open ? listId : undefined}
+            aria-expanded={menuOpen || (calendarFolded && calendarOpen)}
+            aria-controls={menuOpen ? listId : undefined}
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => (calendarFolded && calendarOpen && !open ? closeCalendar() : setOpen(!open))}
+            onClick={() => (calendarFolded && calendarOpen && !menuOpen ? closeCalendar() : setOpen((now) => !now))}
           >
             <MoreIcon size={14} />
             <span aria-hidden="true" className="dock-chart-settings-dot" />
           </button>
-          {open ? (
+          {menuOpen ? (
             <Popover
               id={listId}
               anchor={more}
@@ -205,7 +269,9 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
             >
               <PopoverFrame head={{ title: "차트 도구" }}>
                 <div className="head-tools-row">
-                  {leadingTools}
+                  <SimilarChartHeadTools cellId={cellId} />
+                  <ChartReplayToggle cellId={cellId} variant={variant} slotAvailable={replaySlot} />
+                  <ChartCalendarTrigger cellId={cellId} variant={variant} />
                   <ChartSettingsButton cellId={cellId} variant={variant} />
                 </div>
               </PopoverFrame>

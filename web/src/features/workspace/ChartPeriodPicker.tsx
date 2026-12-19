@@ -88,7 +88,7 @@ function MinuteMenu({ cellId, value, onChange }: { cellId: WindowId; value: Peri
       <button
         ref={trigger}
         type="button"
-        className="ui-seg-item"
+        className="ui-seg-item chart-period-minute"
         aria-disabled={offered ? undefined : true}
         title={offered ? undefined : NO_MINUTE_BARS_NOTE}
         aria-label="분봉"
@@ -102,8 +102,8 @@ function MinuteMenu({ cellId, value, onChange }: { cellId: WindowId; value: Peri
           else onChange(lastMinute);
         }}
       >
-        {minute ? PERIOD_LABEL[value] : "분"}
-        {minute && <ChevronIcon size={10} />}
+        <span>{PERIOD_LABEL[minute ? value : lastMinute]}</span>
+        <ChevronIcon size={10} />
       </button>
       {open && (
         <Popover
@@ -252,7 +252,7 @@ export function ChartPeriodPicker({ cellId, display }: { cellId: WindowId; displ
             <button
               key={p}
               type="button"
-              className="ui-seg-item"
+              className={p === "Q" ? "ui-seg-item chart-period-wide" : "ui-seg-item"}
               aria-pressed={cell.period === p}
               title={keyTitle(PERIOD_LABEL[p], keys, periodActionId(p))}
               onClick={() => changePeriod(p)}

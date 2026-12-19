@@ -173,14 +173,19 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-action.head-more[aria-expanded=true] { background:var(--hover); color:var(--text); }
 .window-action:disabled, .window-action:disabled *, .window-action[aria-disabled=true], .window-action[aria-disabled=true] * { color: var(--text-off); cursor:not-allowed; }
 @media (hover:hover) and (pointer:fine) {
-  .window-frame:not([data-active-window], :hover, :focus-within) .window-head:not(:has([aria-expanded=true])) .window-actions :is(.window-action, .sim-head-btn):not(.window-frame-ctl > *) { opacity:0; }
+  .window-frame:not([data-active-window], :hover, :focus-within) .window-head:not(:has([aria-expanded=true])) :is(.window-actions .window-action:not(.window-frame-ctl > *), .head-lead-tools .sim-head-btn) { opacity:0; }
   .window-frame:not([data-active-window], :hover, :focus-within) .window-resize-se::after { opacity:0; }
 }
+.head-lead-tools { display:inline-flex; flex:none; align-items:center; gap:var(--s1); }
+.head-lead-tools:empty { display:none; }
 .head-tools { display:flex; flex:none; align-items:center; gap:inherit; }
 .ui-popover.head-tools-list { width:fit-content; min-width:180px; }
 .head-tools-row { display:flex; align-items:center; gap:var(--s1); }
 .chart-period-seg { --period-active-bg:var(--raised); height:var(--ctl-s); padding:0; gap:var(--s0); overflow:visible; border:0; background:transparent; flex:none; }
-.chart-period-seg .ui-seg-item { height:var(--ctl-s); min-width:var(--ctl-s); padding:0 var(--s1); border-block:0; border-radius:var(--r-s); gap:var(--s0); color:var(--text-2); font-size:var(--fs-s); font-weight:500; }
+.chart-period-seg .ui-seg-item { width:var(--ctl-s); height:var(--ctl-s); min-width:var(--ctl-s); padding:0 var(--s1); border-block:0; border-radius:var(--r-s); gap:var(--s0); color:var(--text-2); font-size:var(--fs-s); font-weight:500; }
+.chart-period-seg .chart-period-wide { width:36px; }
+.chart-period-seg .chart-period-minute { width:54px; justify-content:space-between; padding:0 var(--s1) 0 var(--s2); font-variant-numeric:tabular-nums; }
+.chart-period-seg .chart-period-compact { width:auto; min-width:var(--ctl-s); }
 .chart-period-seg .ui-seg-item:not([aria-pressed="true"]):not([aria-disabled="true"]):hover { background-color:var(--hover); color:var(--text); }
 .chart-period-seg .ui-seg-item[aria-pressed="true"] { background-color:var(--period-active-bg); color:var(--text); font-weight:600; box-shadow:none; }
 .chart-period-seg .ui-seg-item:focus-visible { outline:none; box-shadow:var(--ring-focus); }

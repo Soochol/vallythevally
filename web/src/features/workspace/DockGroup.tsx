@@ -16,7 +16,7 @@ import { closeWindow } from "./manage";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
 import { focusWithoutActivation, revealTab } from "./focus";
 import { windowTabLabel } from "./tabLabel";
-import { useCloseAvailability, WindowBodyBadges, WindowHeadTools, WindowNameBadges } from "./windowHead";
+import { useCloseAvailability, WindowBodyBadges, WindowHeadLeadTools, WindowHeadTools, WindowNameBadges } from "./windowHead";
 
 export const tabId = (window: WindowId) => `window-tab-${window}`;
 const panelId = (group: string) => `window-panel-${group}`;
@@ -243,6 +243,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
             </div>
           </div>
           <AddWindowMenu targetGroup={group.id} />
+          <WindowHeadLeadTools window={shown} host="dock" />
         </div>
         <span className="dock-tab-actions">
           {stripOverflow.overflowing && <TabListMenu group={group} onSelect={select} />}

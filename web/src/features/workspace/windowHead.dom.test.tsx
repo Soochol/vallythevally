@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, within } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { GroupNode } from "../../layout/dock/tree";
 import { windowId, type WindowId } from "../../layout/kinds";
+import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { blankWindow, chartWindows, closeAvailability, DEFAULT_LAYOUT, useLayoutStore, type WindowState } from "../../stores/layout";
 import { createTestQueryClient, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -86,16 +87,63 @@ function BodyHead({ id }: { id: WindowId }) {
 beforeEach(() => {
   installDomShims();
   stubFetch(() => ({ body: {} }));
+  useJumpBadgeStore.setState({ byCell: {}, calendarCellId: null });
   seed();
 });
 
 resetDomAfterEach();
 
 describe("창 머리 도구", () => {
-  test("차트 창은 틀과 도킹 탭에 같은 차트 머리 도구를 보인다", () => {
-    const shown = toolsInBothHosts(CHART);
-    expect(shown.window).toContain("일");
-    expect(shown.dock).toEqual(shown.window);
+  test("차트 창은 틀과 도킹 탭에 봉 주기·도구 순서를 같게 보인다", async () => {
+    const withoutReplay = toolsInBothHosts(CHART);
+    expect(withoutReplay.window).toEqual(["분봉", "일", "주", "월", "분기", "년", "과거 날짜 선택", "차트 설정 패널"]);
+    expect(withoutReplay.dock).toEqual(withoutReplay.window);
+
+    stubFetch((call) => (call.pathname === "/api/book-replay/access" ? { body: { available: true } } : { body: {} }));
+    for (const host of HOSTS) {
+      const { head, unmount } = renderHead(host, CHART);
+      await waitFor(() => {
+        const selector = host === "window" ? ".window-actions button" : ".dock-tab-actions button";
+        const labels = [...head.querySelectorAll<HTMLButtonElement>(selector)]
+          .filter((button) => !button.closest(".window-frame-ctl, .dock-tab-list, .dock-restore"))
+          .map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
+        expect(labels).toEqual(["분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "차트 설정 패널"]);
+      });
+      unmount();
+    }
+  });
+
+  test("차트 앞 자리 도구는 창 제목 뒤와 도킹 탭 줄 끝에 놓이고 오른쪽 동작 묶음 밖이다", () => {
+    useJumpBadgeStore.getState().setJumpBadge(CHART, {
+      date: "2026-11-05",
+      viewingDate: "2026-11-05",
+      receiving: false,
+      returningToLive: false,
+      unadjustedDays: [],
+      compareHidden: false,
+    });
+
+    const win = renderHead("window", CHART);
+    const winLead = win.head.querySelector<HTMLElement>(".head-lead-tools")!;
+    const winTitle = win.head.querySelector<HTMLElement>(".window-name")!;
+    const winActions = win.head.querySelector<HTMLElement>(".window-actions")!;
+    expect(winLead.querySelector(`[data-jump-chip="${CHART}"]`)).not.toBeNull();
+    expect(winLead.closest(".window-actions")).toBeNull();
+    expect(winTitle.compareDocumentPosition(winLead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(winLead.compareDocumentPosition(winActions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    win.unmount();
+
+    const dock = renderHead("dock", CHART);
+    const dockLead = dock.head.querySelector<HTMLElement>(".head-lead-tools")!;
+    const dockTabsLead = dock.head.querySelector<HTMLElement>(".dock-tabs-lead")!;
+    const dockActions = dock.head.querySelector<HTMLElement>(".dock-tab-actions")!;
+    expect(dockLead.querySelector(`[data-jump-chip="${CHART}"]`)).not.toBeNull();
+    expect(dockLead.closest(".dock-tabs-lead")).toBe(dockTabsLead);
+    expect(dockLead.closest(".dock-tab-group")).toBeNull();
+    expect(dockLead.closest(".dock-tab-scroll")).toBeNull();
+    expect(dockLead.closest(".dock-tab-actions")).toBeNull();
+    expect(dockLead.compareDocumentPosition(dockActions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    dock.unmount();
   });
 
   test("지수 당일 창은 틀과 도킹 탭에 같은 설정 단추를 보인다", () => {

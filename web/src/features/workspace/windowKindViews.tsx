@@ -5,7 +5,7 @@ import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerPanel, ScreenerUpdatingMark } from "../screener/ScreenerPanel";
 import { WatchPanel } from "../watch/Watchlist";
-import { ChartHeadTools } from "./ChartHeadTools";
+import { ChartHeadLeadTools, ChartHeadTools } from "./ChartHeadTools";
 import { ChartWindow } from "./ChartWindow";
 import { WindowHeadSlotHost } from "./windowHeadSlot";
 
@@ -18,6 +18,7 @@ type HeadPart = ComponentType<{ readonly windowId: WindowId; readonly host: Wind
 export interface KindHead {
   readonly nameBadges?: HeadPart;
   readonly bodyBadges?: HeadPart;
+  readonly leadTools?: HeadPart;
   readonly tools?: HeadPart;
 }
 
@@ -48,11 +49,12 @@ const eagerWindow = (Content: WindowBody): WindowContent => ({ Content, overflow
 const BodyBadges: HeadPart = ({ windowId }) => <WindowHeadSlotHost windowId={windowId} slot="badges" />;
 const BodyTools: HeadPart = ({ windowId }) => <WindowHeadSlotHost windowId={windowId} slot="tools" />;
 const FollowingVenue: HeadPart = ({ windowId }) => <IntegratedBadge id={windowId} />;
+const ChartLeadTools: HeadPart = ({ windowId, host }) => <ChartHeadLeadTools cellId={windowId} variant={host} />;
 const ChartTools: HeadPart = ({ windowId, host }) => <ChartHeadTools cellId={windowId} variant={host} />;
 const IndexTools: HeadPart = ({ windowId, host }) => <IndexIntradayHeadTools windowId={windowId} variant={host} />;
 
 export const WINDOW_KIND_VIEWS: { readonly [K in WindowKind]: WindowKindView } = {
-  chart: { Icon: ChartIcon, content: eagerWindow(ChartWindow), head: { tools: ChartTools } },
+  chart: { Icon: ChartIcon, content: eagerWindow(ChartWindow), head: { leadTools: ChartLeadTools, tools: ChartTools } },
   watchlist: { Icon: ListIcon, content: eagerWindow(WatchPanel) },
   screener: { Icon: FunnelIcon, content: eagerWindow(ScreenerPanel), head: { nameBadges: ScreenerUpdatingMark, tools: BodyTools } },
   trades: { Icon: TradesIcon, content: lazyWindow(() => import("../trades/TradesWindow"), "TradesWindow"), head: { bodyBadges: BodyBadges, tools: BodyTools } },

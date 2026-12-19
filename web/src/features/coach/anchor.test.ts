@@ -59,4 +59,5 @@ test("모든 투어 단계에 선택자 규칙이 있고 레이아웃 단계는 
   }
   expect(selectorsForCoachStep("layout", false).selectors).toEqual(["[data-layout-trigger]"]);
   expect(selectorsForCoachStep("layout", true).selectors).toEqual(["[data-layout-trigger]", ".ws-pop"]);
+  expect(selectorsForCoachStep("replay", false).selectors[0]).toBe('[data-testid="chart-replay-toggle"]:not([aria-disabled="true"])');
 });
