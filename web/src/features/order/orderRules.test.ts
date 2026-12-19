@@ -3,7 +3,8 @@ import type { TradingCreditOrderable } from "../../api/generated/TradingCreditOr
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { PendingWrite } from "./pendingWrites";
-import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, type DragSource, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
+import { cashMarginLimit } from "../../orders/order/funds";
+import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, deductBuyingPower, deductOrderable, type DragSource, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
 
 const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number, code = "005930", credit = false): TradingOpenOrder => ({
   orderNo, code, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "090000", originalOrderNo: null, venue: "krx", credit,
@@ -367,4 +368,114 @@ test("걸린 주문과 보내는 중인 주문이 같은 가격에 있어도 취
   expect(planCancel(groups, writes, "005930", [{ side: "buy", price: 70_000 }, { side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 3, sendingQuantity: 1 });
   expect(planCancel(groups, writes, "005930", [{ side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 1, sendingQuantity: 0 });
   expect(planCancel(groups, writes, "000660", [{ side: "buy", price: 70_000 }])).toMatchObject({ kind: "ready", sendingQuantity: 0 });
+});
+
+test("deductOrderable deducts cash while preserving margin availability semantics", () => {
+  expect(deductOrderable(null, 1_000_000)).toBeNull();
+
+  const kiwoomMargin: TradingOrderable = {
+    accountRef: "kiwoom:12345678",
+    code: "005930",
+    side: "buy",
+    price: 72_000,
+    amount: 21_495_000,
+    quantity: 298,
+    cashAmount: 8_596_000,
+    cashQuantity: 119,
+    marginAmount: 21_495_000,
+    marginQuantity: 298,
+    deposit: 8_596_000,
+    unpaid: 0,
+    stockRate: 40,
+    accountRate: 40,
+    appliedRate: 40,
+  };
+  expect(deductOrderable(kiwoomMargin, 0)).toBe(kiwoomMargin);
+  expect(deductOrderable(kiwoomMargin, -500)).toBe(kiwoomMargin);
+
+  const afterBuy = deductOrderable(kiwoomMargin, 7_200_000)!;
+  expect(afterBuy.cashAmount).toBe(1_396_000);
+  expect(afterBuy.cashQuantity).toBe(19);
+  expect(afterBuy.marginAmount).toBe(21_495_000);
+  expect(afterBuy.marginQuantity).toBe(298);
+  expect(afterBuy.amount).toBe(21_495_000);
+  expect(afterBuy.quantity).toBe(298);
+  expect(cashMarginLimit(afterBuy).marginAvailable).toBe(true);
+
+  const kisNoMargin: TradingOrderable = {
+    ...kiwoomMargin,
+    accountRef: "kis:12345678",
+    amount: 8_596_000,
+    quantity: 119,
+    marginAmount: 8_596_000,
+    marginQuantity: 119,
+    accountRate: null,
+    appliedRate: null,
+  };
+  expect(cashMarginLimit(kisNoMargin).marginAvailable).toBe(false);
+  const kisDeducted = deductOrderable(kisNoMargin, 7_200_000)!;
+  expect(kisDeducted.cashAmount).toBe(1_396_000);
+  expect(kisDeducted.cashQuantity).toBe(19);
+  expect(kisDeducted.marginAmount).toBe(1_396_000);
+  expect(kisDeducted.marginQuantity).toBe(19);
+  expect(kisDeducted.amount).toBe(1_396_000);
+  expect(kisDeducted.quantity).toBe(19);
+  expect(cashMarginLimit(kisDeducted).marginAvailable).toBe(false);
+
+  const nullMargin: TradingOrderable = {
+    ...kiwoomMargin,
+    amount: 8_596_000,
+    quantity: 119,
+    marginAmount: null,
+    marginQuantity: null,
+    accountRate: null,
+    appliedRate: 100,
+  };
+  const nullMarginDeducted = deductOrderable(nullMargin, 9_000_000)!;
+  expect(nullMarginDeducted.cashAmount).toBe(0);
+  expect(nullMarginDeducted.cashQuantity).toBe(0);
+  expect(nullMarginDeducted.marginAmount).toBeNull();
+  expect(nullMarginDeducted.marginQuantity).toBeNull();
+  expect(nullMarginDeducted.amount).toBe(0);
+  expect(nullMarginDeducted.quantity).toBe(0);
+});
+
+test("deductBuyingPower deducts cash and cash_margin limits without touching credit", () => {
+  expect(deductBuyingPower(null, 500_000)).toBeNull();
+  const credit: BuyingPower = {
+    funding: "credit",
+    amount: 5_000_000,
+    marginAmount: null,
+    cashAmount: 0,
+    creditEligible: true,
+    creditUnavailableReason: null,
+  };
+  expect(deductBuyingPower(credit, 500_000)).toBe(credit);
+
+  const cash = cashPower(8_596_000, 8_596_000, 21_495_000);
+  expect(deductBuyingPower(cash, 0)).toBe(cash);
+  expect(deductBuyingPower(cash, 7_200_000)).toEqual({
+    ...cash,
+    amount: 1_396_000,
+    cashAmount: 1_396_000,
+  });
+  expect(deductBuyingPower(cash, 20_000_000)).toEqual({
+    ...cash,
+    amount: 0,
+    cashAmount: 0,
+  });
+
+  const cashMargin: BuyingPower = { ...cash, funding: "cash_margin", amount: 21_495_000 };
+  expect(deductBuyingPower(cashMargin, 7_200_000)).toEqual({
+    ...cashMargin,
+    amount: 21_495_000,
+    cashAmount: 1_396_000,
+  });
+
+  const cashMarginLocked: BuyingPower = { ...cashNoMargin, funding: "cash_margin" };
+  expect(deductBuyingPower(cashMarginLocked, 400_000)).toEqual({
+    ...cashMarginLocked,
+    amount: 600_000,
+    cashAmount: 600_000,
+  });
 });

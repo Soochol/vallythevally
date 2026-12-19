@@ -29,9 +29,9 @@ use crate::event::EngineEvent;
 
 use super::credit_sell::CreditSellRequest;
 use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, kiwoom_order_events_reply, served_from};
-use super::key::{AccountPhase, Entry, KeyPhase};
+use super::key::{AccountPhase, BuyingPowerState, Entry, KeyPhase};
 use super::lifecycle::Rejection;
-use super::orders::CREDIT_INELIGIBLE_TEXT;
+use super::orders::{CREDIT_INELIGIBLE_TEXT, CashLimitCheckRequest};
 use super::origin::{Sharers, names};
 use super::view::failed;
 use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
@@ -78,6 +78,7 @@ pub(super) struct Read {
     pub(super) resends: u8,
     pub(super) confirming: bool,
     pub(super) revoked: bool,
+    pub(super) sent_seq: u64,
     pub(super) purpose: Purpose,
 }
 
@@ -90,6 +91,7 @@ pub(super) enum Purpose {
     CreditPower { request: u64, symbol: SymbolCode },
     CreditEligible { request: u64, symbol: SymbolCode, power: CreditBuyingPower },
     CreditLots(CreditSellRequest),
+    CashLimitCheck(CashLimitCheckRequest),
     Origin(Sharers),
     Open { entry: IdempotencyKey },
     Fills { entry: IdempotencyKey, open: Vec<OpenOrder> },
@@ -113,11 +115,11 @@ impl Read {
     }
 
     pub(super) fn kiwoom(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
-        Read { key, spec: ReadSpec::Kiwoom { api, body, cursor: None, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, confirming: false, revoked: false, purpose }
+        Read { key, spec: ReadSpec::Kiwoom { api, body, cursor: None, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, confirming: false, revoked: false, sent_seq: 0, purpose }
     }
 
     pub(super) fn kis(key: KeyId, api: KisTradingApiId, account: KisAccountParts, kind: KisReadKind, purpose: Purpose) -> Read {
-        Read { key, spec: ReadSpec::Kis { api, account, kind, cursor: KisCursor::default(), next_page: false, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, confirming: false, revoked: false, purpose }
+        Read { key, spec: ReadSpec::Kis { api, account, kind, cursor: KisCursor::default(), next_page: false, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, confirming: false, revoked: false, sent_seq: 0, purpose }
     }
 
     pub(super) fn kis_open_orders(key: KeyId, account: KisAccountParts, purpose: Purpose) -> Read {
@@ -214,7 +216,7 @@ impl Engine {
         let limit_result = self.keys.get_mut(&read.key).map(|entry| {
             let window = read.spec.window_key();
             match read.purpose {
-                Purpose::Origin(_) | Purpose::CreditLots(_) => entry.windows.try_send(window, Priority::Order, now_ms),
+                Purpose::Origin(_) | Purpose::CreditLots(_) | Purpose::CashLimitCheck(_) => entry.windows.try_send(window, Priority::Order, now_ms),
                 Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } => entry.windows.try_send_sparing(window, HISTORY_SPARE_SLOTS, now_ms),
                 _ => entry.windows.try_send(window, Priority::Recovery, now_ms),
             }
@@ -226,6 +228,7 @@ impl Engine {
             self.queued_reads.push((at_ms, read));
             return;
         }
+        read.sent_seq = self.keys.get(&read.key).map_or(0, |entry| entry.order_accept_seq);
         self.note_unsettled_changes(&mut read);
         let call_id = self.fresh_id();
         if matches!(read.purpose, Purpose::Account) {
@@ -421,6 +424,7 @@ impl Engine {
                 }
                 self.unsent(request.idempotency, code, out);
             }
+            Purpose::CashLimitCheck(request) => self.unsent(request.idempotency, code, out),
             Purpose::Origin(sharers) => {
                 for change in sharers.into_changes() {
                     self.unsent(change.idempotency, code, out);
@@ -431,7 +435,7 @@ impl Engine {
     }
 
     fn read_done(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
-        let Read { key, spec, bodies, purpose, revoked, .. } = read;
+        let Read { key, spec, bodies, purpose, revoked, sent_seq, .. } = read;
         match purpose {
             Purpose::Account => self.account_found(now_ms, key, &bodies, out),
             Purpose::Query { request, query, broker, account, changed_meanwhile } => {
@@ -458,7 +462,11 @@ impl Engine {
                 {
                     match (&query, &reply) {
                         (AccountQuery::BuyingPower { symbol, .. }, Some(GatewayReply::BuyingPower { power })) => {
-                            entry.buying_powers.insert(symbol.clone(), *power);
+                            if entry.order_accept_seq == sent_seq {
+                                entry.buying_powers.insert(symbol.clone(), BuyingPowerState::Fresh(*power));
+                            } else if !matches!(entry.buying_powers.get(symbol), Some(BuyingPowerState::Deducted { .. } | BuyingPowerState::NeedsRefresh)) {
+                                entry.buying_powers.insert(symbol.clone(), BuyingPowerState::NeedsRefresh);
+                            }
                         }
                         (AccountQuery::CreditBuyingPower { symbol, .. }, Some(GatewayReply::CreditBuyingPower { power })) => {
                             entry.credit_buying_powers.insert(symbol.clone(), power.clone());
@@ -518,6 +526,13 @@ impl Engine {
                 }
             }
             Purpose::CreditLots(request) => self.credit_lots_read(now_ms, key, revoked, request, &bodies, out),
+            Purpose::CashLimitCheck(request) => {
+                if revoked {
+                    self.unsent(request.idempotency, GatewayErrorCode::NotConnected, out);
+                } else {
+                    self.cash_limit_checked(now_ms, key, sent_seq, request, &bodies, out);
+                }
+            }
             Purpose::Origin(sharers) => self.origins_read(now_ms, key, revoked, sharers, &bodies, out),
             Purpose::Open { entry } => {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };

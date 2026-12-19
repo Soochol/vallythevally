@@ -21,6 +21,8 @@ import {
   buyRatioLabel,
   type BuyRatioPercent,
   type Capacity,
+  type CashReserveBasis,
+  deductBuyingPower,
   type DragOutcome,
   type DragSource,
   needsHighValueConfirm,
@@ -69,6 +71,7 @@ export interface OrderCommandSink {
   readonly clearBuyRatio: () => void;
   readonly disableBookReplay: () => void;
   readonly readPending: () => readonly PendingWrite[];
+  readonly readExtraCashReserved?: (account: string | null, basis: CashReserveBasis | undefined) => number;
   readonly nowMs: () => number;
 }
 
@@ -144,6 +147,21 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
+  const liveCapacity = (ctx: OrderCommandContext): Capacity => {
+    const extra = sink.readExtraCashReserved?.(ctx.currentAccount?.ref ?? null, ctx.capacity.cashReserveBasis) ?? 0;
+    if (!(extra > 0)) return ctx.capacity;
+    return {
+      ...ctx.capacity,
+      buying: deductBuyingPower(ctx.capacity.buying, extra),
+      ...(ctx.capacity.cashBuying === undefined ? {} : { cashBuying: deductBuyingPower(ctx.capacity.cashBuying, extra) }),
+    };
+  };
+
+  const liveCheckContext = (ctx: OrderCommandContext, quotes?: OrderQuotes): OrderCheckContext => {
+    const capacity = liveCapacity(ctx);
+    return { buying: capacity.buying, sellable: capacity.sellableQuantity, nxtNotTraded: ctx.nxtNotTraded, quotes };
+  };
+
   const refuse = (ctx: OrderCommandContext, block: OrderBlock, resend: (quantity: number) => void) => {
     const fix = block.fix;
     const accountRef = ctx.currentAccount?.ref ?? null;
@@ -155,14 +173,19 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     sink.say({ tone: "error", text: block.text, action });
   };
 
-  const submit = (ctx: OrderCommandContext, side: OrderSide, price: number, quantity: number, usedBuyRatio: boolean, margin: number) => {
+  const submit = (ctx: OrderCommandContext, side: OrderSide, price: number, quantity: number, usedBuyRatio: boolean) => {
     const funding = ctx.funding ?? "cash";
     const send = (confirmHighValue: boolean) => {
       guardNewOrder(() => {
         const latest = readContext();
+        const latestCheck = checkOrder({ side, orderType: "limit", price, quantity }, liveCheckContext(latest));
+        if (latestCheck.block !== null) {
+          refuse(latest, latestCheck.block, (nextQuantity) => place(side, price, nextQuantity));
+          return;
+        }
         const listedWhenIn =
           side === "sell" ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price, latest.openOrdersListedAt) + quantity : 0;
-        sink.place({ side, price, quantity, confirmHighValue, margin, listedWhenIn, funding });
+        sink.place({ side, price, quantity, confirmHighValue, margin: latestCheck.margin, listedWhenIn, funding });
         if (usedBuyRatio) sink.clearBuyRatio();
         else if (latest.keepLastEntry) sink.rememberEntry(quantity, sink.nowMs());
       });
@@ -192,21 +215,23 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         sink.say({ tone: "error", text: ETF_ETN_AFTER_HOURS_TEXT });
         return;
       }
+      const capacity = liveCapacity(ctx);
       const activeBuyRatio = cappedQuantity === undefined && side === "buy" ? (ctx.buyRatio ?? null) : null;
-      const dynamicBuyRatio = activeBuyRatio !== null && ctx.capacity.buying !== null;
-      const orderQuantity = cappedQuantity ?? orderQuantityForPrice(side, price, ctx.quantity, ctx.capacity.buying, activeBuyRatio);
+      const dynamicBuyRatio = activeBuyRatio !== null && capacity.buying !== null;
+      const orderQuantity = cappedQuantity ?? orderQuantityForPrice(side, price, ctx.quantity, capacity.buying, activeBuyRatio);
       const entry: OrderEntry = { side, orderType: "limit", price, quantity: orderQuantity };
+      const checkCtx = { buying: capacity.buying, sellable: capacity.sellableQuantity, nxtNotTraded: ctx.nxtNotTraded };
       if (dynamicBuyRatio && orderQuantity === 0) {
-        const block = checkOrder({ ...entry, quantity: 1 }, checkContextOf(ctx)).block;
+        const block = checkOrder({ ...entry, quantity: 1 }, checkCtx).block;
         sink.say({ tone: "error", text: block?.text ?? `${buyRatioLabel(activeBuyRatio)} 계산 결과가 1주 미만입니다` });
         return;
       }
-      const check = checkOrder(entry, checkContextOf(ctx));
+      const check = checkOrder(entry, checkCtx);
       if (check.block !== null) {
         refuse(ctx, check.block, (quantity) => place(side, price, quantity));
         return;
       }
-      submit(ctx, side, price, orderQuantity, dynamicBuyRatio, check.margin);
+      submit(ctx, side, price, orderQuantity, dynamicBuyRatio);
     });
   };
 
@@ -218,7 +243,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const totalOpen = orders.reduce((sum, order) => sum + order.openQuantity, 0);
-      const problem = side === "buy" ? amendBuyProblem(orders, to, ctx.capacity) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, liveCapacity(ctx)) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -260,7 +285,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const { orders } = plan;
-      const problem = side === "buy" ? amendBuyProblem(orders, to, ctx.capacity) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, liveCapacity(ctx)) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -381,7 +406,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         sink.say({ tone: "error", text: "이 계좌는 선택한 주문 유형을 지원하지 않습니다" });
         return;
       }
-      const check = checkOrder(entry, checkContextOf(ctx, quotes));
+      const check = checkOrder(entry, liveCheckContext(ctx, quotes));
       if (check.block !== null) {
         refuse(ctx, check.block, (quantity) => placeTyped({ ...entry, quantity }, quotes));
         return;
@@ -392,10 +417,15 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       const send = (confirmHighValue: boolean) => {
         guardNewOrder(() => {
           const latest = readContext();
+          const latestCheck = checkOrder(entry, liveCheckContext(latest, quotes));
+          if (latestCheck.block !== null) {
+            refuse(latest, latestCheck.block, (quantity) => placeTyped({ ...entry, quantity }, quotes));
+            return;
+          }
           const listedWhenIn = side === "sell" && orderType === "limit"
             ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price!, latest.openOrdersListedAt) + orderQuantity
             : 0;
-          sink.place({ side, orderType, price: orderType === "limit" ? price! : 0, quantity: orderQuantity, confirmHighValue, margin: check.margin, listedWhenIn, funding });
+          sink.place({ side, orderType, price: orderType === "limit" ? price! : 0, quantity: orderQuantity, confirmHighValue, margin: latestCheck.margin, listedWhenIn, funding });
           if (latest.keepLastEntry) sink.rememberEntry(orderQuantity, sink.nowMs());
         });
       };

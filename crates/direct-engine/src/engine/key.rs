@@ -85,6 +85,13 @@ pub(super) enum Drain {
     IpScoped,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum BuyingPowerState {
+    Fresh(BuyingPower),
+    Deducted { cash_won: u64 },
+    NeedsRefresh,
+}
+
 pub(super) struct Entry {
     pub(super) key: BrokerKey,
     pub(super) phase: KeyPhase,
@@ -92,7 +99,8 @@ pub(super) struct Entry {
     pub(super) market: Market,
     pub(super) windows: RateWindows,
     pub(super) origins: OriginShelf,
-    pub(super) buying_powers: HashMap<SymbolCode, BuyingPower>,
+    pub(super) buying_powers: HashMap<SymbolCode, BuyingPowerState>,
+    pub(super) order_accept_seq: u64,
     pub(super) credit_buying_powers: HashMap<SymbolCode, CreditBuyingPower>,
     pub(super) kis_credit_orders: HashSet<OrderNo>,
     pub(super) kis_approval: Option<SecretText>,
@@ -100,23 +108,40 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    pub(super) fn invalidate_buying_power(&mut self, symbol: Option<&SymbolCode>) {
-        match symbol {
-            Some(symbol) => {
-                self.buying_powers.remove(symbol);
-                self.credit_buying_powers.remove(symbol);
-            }
-            None => {
-                self.buying_powers.clear();
-                self.credit_buying_powers.clear();
+    pub(super) fn deduct_buying_power(&mut self, spent: u64, symbol: &SymbolCode) {
+        self.order_accept_seq = self.order_accept_seq.wrapping_add(1);
+        for state in self.buying_powers.values_mut() {
+            match state {
+                BuyingPowerState::Fresh(power) => {
+                    *state = BuyingPowerState::Deducted { cash_won: power.cash_won.saturating_sub(spent) };
+                }
+                BuyingPowerState::Deducted { cash_won } => {
+                    *cash_won = cash_won.saturating_sub(spent);
+                }
+                BuyingPowerState::NeedsRefresh => {}
             }
         }
+        self.credit_buying_powers.remove(symbol);
+    }
+
+    pub(super) fn invalidate_buying_power(&mut self) {
+        self.order_accept_seq = self.order_accept_seq.wrapping_add(1);
+        for state in self.buying_powers.values_mut() {
+            *state = BuyingPowerState::NeedsRefresh;
+        }
+        self.credit_buying_powers.clear();
+    }
+
+    pub(super) fn clear_buying_power(&mut self) {
+        self.order_accept_seq = self.order_accept_seq.wrapping_add(1);
+        self.buying_powers.clear();
+        self.credit_buying_powers.clear();
     }
 
     fn reset_socket_state(&mut self) {
         self.market.reset();
         self.origins = OriginShelf::default();
-        self.invalidate_buying_power(None);
+        self.invalidate_buying_power();
         self.kis_approval = None;
         self.kis_cipher = None;
     }
@@ -305,7 +330,7 @@ impl Engine {
                 entry.reset_socket_state();
             }
         }
-        entry.invalidate_buying_power(None);
+        entry.clear_buying_power();
         entry.kis_credit_orders.clear();
     }
 
@@ -615,7 +640,7 @@ impl Engine {
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
                     self.forget_origin(id, order_no.as_ref());
                     if let Some(entry) = self.keys.get_mut(&id) {
-                        entry.invalidate_buying_power(None);
+                        entry.invalidate_buying_power();
                     }
                     out.push(Output::Event(EngineEvent::Account { target: target.clone(), update: AccountUpdate::OrderChanged { order_no, filled_quantity: notice.quantity, order: None } }));
                 }
@@ -645,7 +670,7 @@ impl Engine {
             let update = match frame.kind {
                 AccountKind::Balance => {
                     if let Some(entry) = self.keys.get_mut(&id) {
-                        entry.invalidate_buying_power(frame.holding.as_ref().map(|holding| &holding.symbol));
+                        entry.invalidate_buying_power();
                     }
                     AccountUpdate::BalanceChanged { holding: frame.holding.clone() }
                 }
@@ -658,7 +683,7 @@ impl Engine {
                         self.forget_origin(id, Some(original));
                     }
                     if let Some(entry) = self.keys.get_mut(&id) {
-                        entry.invalidate_buying_power(frame.order.as_ref().map(|order| &order.symbol));
+                        entry.invalidate_buying_power();
                     }
                     AccountUpdate::OrderChanged { order_no, filled_quantity: frame.fill.as_ref().and_then(|fill| fill.quantity), order: frame.order.clone() }
                 }
