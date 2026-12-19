@@ -53,15 +53,17 @@ afterEach(() => {
 resetDomAfterEach();
 
 describe("ChartPeriodPicker", () => {
-  test("달력 봉 차트에서는 '분' 버튼을 표시하고 누르면 마지막 분봉으로 즉시 전환한다", () => {
+  test("달력 봉 차트에서도 분 버튼은 마지막 분봉 값과 화살표를 유지하고 누르면 마지막 분봉으로 즉시 전환한다", () => {
     render(<ChartPeriodPicker cellId={CELL_1} display="expanded" />);
     const group = screen.getByRole("group", { name: "봉 주기" });
     const minuteBtn = within(group).getByRole("button", { name: "분봉" });
-    expect(minuteBtn.textContent).toBe("분");
-    expect(minuteBtn.querySelector("svg")).toBeNull();
+    expect(minuteBtn.textContent).toBe("5분");
+    expect(minuteBtn.querySelector("svg")).not.toBeNull();
+    expect(minuteBtn.classList.contains("chart-period-minute")).toBe(true);
     expect(minuteBtn.getAttribute("aria-pressed")).toBe("false");
     expect(minuteBtn.getAttribute("data-value")).toBe("");
     expect(within(group).getByRole("button", { name: "일" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(group).getByRole("button", { name: "분기" }).classList.contains("chart-period-wide")).toBe(true);
 
     fireEvent.click(minuteBtn);
     expect(periodOf(CELL_1)).toBe("5m");

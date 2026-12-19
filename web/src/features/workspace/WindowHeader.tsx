@@ -2,7 +2,7 @@ import { useWindowName, type WindowState } from "../../stores/layout";
 import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon, PinIcon } from "../../ui/icons";
 import { LinkDot } from "./LinkDot";
 import { closeWindow } from "./manage";
-import { useCloseAvailability, WindowBodyBadges, WindowHeadTools, WindowNameBadges } from "./windowHead";
+import { useCloseAvailability, WindowBodyBadges, WindowHeadLeadTools, WindowHeadTools, WindowNameBadges } from "./windowHead";
 
 type HeaderProps = { window: WindowState } & (
   | { action: { kind: "attach"; run(): void }; maximized?: never; onMaximize?: never; alwaysOnTop?: never; onToggleAlwaysOnTop?: never }
@@ -20,6 +20,7 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
       <LinkDot window={window} selected />
       <WindowNameBadges window={window} host="window" />
       <WindowBodyBadges window={window} host="window" />
+      <WindowHeadLeadTools window={window} host="window" />
       <span className="window-actions"><WindowHeadTools window={window} host="window" />
         <span className="window-frame-ctl">{action ? (
           <button type="button" className="window-action" aria-label={`${name} 붙이기`} title="붙이기" onClick={action.run}><DockIcon size={14} /></button>

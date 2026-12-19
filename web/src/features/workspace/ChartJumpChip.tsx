@@ -48,12 +48,20 @@ function ReturnLiveIcon({ size = 12 }: { size?: number }) {
   );
 }
 
+type CalendarTriggerState =
+  | { readonly kind: "disabled"; readonly title: string }
+  | { readonly kind: "ready"; readonly pressed: boolean; readonly expanded: boolean; readonly title: string };
+
+function activateChartCell(cellId: WindowId) {
+  if (getWorkspaceSurface().supportsWindowLayout) useSelectionStore.getState().setActiveCell(cellId);
+}
+
 export function CellJumpCalendar({ cellId, anchor, selectedDate }: { cellId: WindowId; anchor: RefObject<HTMLElement | null>; selectedDate: KstDate | null }) {
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   return <JumpCalendar anchor={anchor} selectedDate={selectedDate} onSelect={(date) => void jumpCellToDate(cellId, date)} onClose={closeCalendar} />;
 }
 
-export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; variant?: "dock" | "window" | "phone" }) {
+export function ChartCalendarTrigger({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
   const state = useJumpBadge(cellId);
   const calOpen = useJumpCalendarOpen(cellId);
   const toggleCalendar = useJumpBadgeStore((s) => s.toggleCalendar);
@@ -62,11 +70,53 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
     const w = s.layout.windows.find((win) => win.id === cellId);
     return w?.kind === "chart" ? w.period : null;
   });
+  const btnRef = useRef<HTMLButtonElement>(null);
+
+  const triggerState: CalendarTriggerState =
+    period === null || !isPastViewPeriod(period)
+      ? { kind: "disabled", title: "분·일봉에서 쓸 수 있습니다" }
+      : { kind: "ready", pressed: state !== null, expanded: calOpen, title: keyTitle("과거 날짜 선택", actionKeys, "jumpCalendar") };
+
+  const triggerClass = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className={triggerClass}
+        data-chart-control=""
+        data-jump-cal-trigger={cellId}
+        aria-label="과거 날짜 선택"
+        aria-disabled={triggerState.kind === "disabled" ? "true" : undefined}
+        aria-pressed={triggerState.kind === "ready" ? triggerState.pressed : undefined}
+        aria-haspopup={triggerState.kind === "ready" ? "dialog" : undefined}
+        aria-expanded={triggerState.kind === "ready" ? triggerState.expanded : undefined}
+        title={triggerState.title}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          if (triggerState.kind === "ready") activateChartCell(cellId);
+        }}
+        onClick={() => {
+          if (triggerState.kind !== "ready" || state?.returningToLive) return;
+          activateChartCell(cellId);
+          toggleCalendar(cellId);
+        }}
+      >
+        <CalendarIcon size={13} />
+      </button>
+      {calOpen && state === null && <CellJumpCalendar cellId={cellId} anchor={btnRef} selectedDate={null} />}
+    </>
+  );
+}
+
+export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; variant?: "dock" | "window" | "phone" }) {
+  const state = useJumpBadge(cellId);
+  const calOpen = useJumpCalendarOpen(cellId);
+  const toggleCalendar = useJumpBadgeStore((s) => s.toggleCalendar);
+  const actionKeys = useActionKeys();
 
   const pillRef = useRef<HTMLDivElement>(null);
   const dateBtnRef = useRef<HTMLButtonElement>(null);
-  const liveCalBtnRef = useRef<HTMLButtonElement>(null);
-  const fallbackAnchorRef = useRef<HTMLSpanElement>(null);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const tooltipId = useId();
 
@@ -74,53 +124,9 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
     if (state === null || calOpen) setTooltipOpen(false);
   }, [state, calOpen]);
 
-  const activateCell = () => {
-    if (getWorkspaceSurface().supportsWindowLayout) useSelectionStore.getState().setActiveCell(cellId);
-  };
+  if (state === null) return null;
 
-  const renderCalendar = (anchor: RefObject<HTMLElement | null>, selectedDate: KstDate | null) =>
-    calOpen ? <CellJumpCalendar cellId={cellId} anchor={anchor} selectedDate={selectedDate} /> : null;
-
-  if (state === null) {
-    const supportsCalendar = period !== null && isPastViewPeriod(period);
-    if (variant !== "phone" && supportsCalendar) {
-      const triggerClass = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
-      return (
-        <>
-          <button
-            ref={liveCalBtnRef}
-            type="button"
-            className={triggerClass}
-            data-chart-control=""
-            data-jump-cal-trigger={cellId}
-            aria-label="과거 날짜 선택"
-            aria-haspopup="dialog"
-            aria-expanded={calOpen}
-            title={keyTitle("과거 날짜 선택", actionKeys, "jumpCalendar")}
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              activateCell();
-            }}
-            onClick={() => {
-              activateCell();
-              toggleCalendar(cellId);
-            }}
-          >
-            <CalendarIcon size={13} />
-          </button>
-          {renderCalendar(liveCalBtnRef, null)}
-        </>
-      );
-    }
-    if (variant === "phone") return null;
-    if (!calOpen) return null;
-    return (
-      <>
-        <span ref={fallbackAnchorRef} className="chart-jump-anchor" />
-        {renderCalendar(fallbackAnchorRef, null)}
-      </>
-    );
-  }
+  const activateCell = () => activateChartCell(cellId);
 
   const dateParts = jumpBadgeDateParts(state.date);
   const lines = jumpBadgeTooltipLines(state);
@@ -227,7 +233,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           <div className="chart-jump-tooltip-foot">날짜 클릭: 달력 선택 · 실시간 클릭: 오늘로 복귀</div>
         </Popover>
       )}
-      {renderCalendar(dateBtnRef, state.date)}
+      {calOpen && <CellJumpCalendar cellId={cellId} anchor={dateBtnRef} selectedDate={state.date} />}
     </>
   );
 }

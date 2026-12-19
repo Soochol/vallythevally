@@ -106,7 +106,7 @@ test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 �
   const periods = chartPeriods(page);
   const minutes = periods.getByRole("button", { name: "분봉", exact: true });
   const menu = page.getByRole("menu", { name: "분봉", exact: true });
-  await expect(minutes).toHaveText("분");
+  await expect(minutes).toHaveText("3분");
   await expect(minutes).toHaveAttribute("aria-pressed", "false");
   await minutes.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
@@ -134,7 +134,7 @@ test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 �
   await expect(minutes).toHaveText("10분");
 
   await periods.getByRole("button", { name: "일", exact: true }).click();
-  await expect(minutes).toHaveText("분");
+  await expect(minutes).toHaveText("10분");
   await expect(minutes).toHaveAttribute("aria-pressed", "false");
   await minutes.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 10분$/);
@@ -146,10 +146,10 @@ test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 �
   await expect(minutes).toHaveText("60분");
   await page.keyboard.press("KeyD");
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
-  await expect(minutes).toHaveText("분");
+  await expect(minutes).toHaveText("60분");
   await pollSaved(async () => scenario.documents.uiState().lastMinute).toBe("60m");
   await page.reload();
-  await expect(minutes).toHaveText("분");
+  await expect(minutes).toHaveText("60분");
   await minutes.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 60분$/);
   await expect(minutes).toHaveText("60분");
@@ -172,7 +172,7 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
   await pollSaved(async () => firstChart(scenario.documents.layout()).period).toBe("D");
   await page.reload();
-  await expect(minutes).toHaveText("분");
+  await expect(minutes).toHaveText("10분");
   await expect(minutes).toHaveAttribute("aria-pressed", "false");
   await minutes.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 10분$/);

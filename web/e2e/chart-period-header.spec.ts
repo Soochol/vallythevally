@@ -15,6 +15,7 @@ import {
   pickChartPeriod,
   reloadChart,
   type Scenario,
+  SEARCH_BUTTON_TITLE,
   test,
   windowHeaderById,
 } from "./harness";
@@ -32,6 +33,7 @@ type Box = { x: number; y: number; width: number; height: number };
 const DOCK_HEAD_SELECTORS = [
   ":scope > .dock-tabs-lead > .dock-tab-viewport",
   ":scope > .dock-tabs-lead .dock-add",
+  ":scope > .dock-tabs-lead > .head-lead-tools > *",
   ":scope > .dock-tab-actions > .dock-tab-list",
   ":scope > .dock-tab-actions > .head-tools > *",
   ":scope > .dock-tab-actions > .dock-restore",
@@ -40,6 +42,7 @@ const DOCK_HEAD_SELECTORS = [
 const WINDOW_HEAD_SELECTORS = [
   ":scope > .window-name",
   ":scope > .link-dot",
+  ":scope > .head-lead-tools > *",
   ":scope > .window-actions > .head-tools > *",
   ":scope > .window-actions > .window-frame-ctl > *",
 ] as const;
@@ -114,12 +117,12 @@ async function saveScreen(page: Page, filename: string): Promise<void> {
   await page.screenshot({ path: path.join(SCREENS, filename) });
 }
 
-async function expectExpandedSelectedSurface(page: Page): Promise<void> {
+async function expectExpandedSelectedSurface(page: Page, minuteLabel = "3분"): Promise<void> {
   const periods = chartPeriods(page);
   await expect(periods).toBeVisible();
   await expect(periods).not.toHaveAttribute("data-compact", "");
   const buttons = periods.getByRole("button");
-  await expect(buttons).toHaveText(["분", ...CALENDAR_LABELS]);
+  await expect(buttons).toHaveText([minuteLabel, ...CALENDAR_LABELS]);
   const pressed = periods.locator('[aria-pressed="true"]');
   await expect(pressed).toHaveCount(1);
   await expect(pressed).toHaveText("일");
@@ -217,7 +220,7 @@ async function enterPastView(page: Page, scenario: Scenario): Promise<void> {
 }
 
 for (const placement of ["dock", "float", "canvas"] as const) {
-  test(`480px 이상 ${placement} 차트 머리 오른쪽에 펼친 봉 주기 6개가 달력 오른쪽·설정 왼쪽에 놓이고 다크·화이트에서 고른 주기만 채운 면이다`, async ({ page, scenario }) => {
+  test(`480px 이상 ${placement} 차트 머리 오른쪽에 펼친 봉 주기 6개가 달력·설정 왼쪽에 놓이고 다크·화이트에서 고른 주기만 채운 면이다`, async ({ page, scenario }) => {
     if (placement === "dock") seedDock(scenario, "D");
     else if (placement === "float") seedFloat(scenario, "D");
     else seedCanvas(scenario, "D");
@@ -235,9 +238,9 @@ for (const placement of ["dock", "float", "canvas"] as const) {
     const leadBox = await boxOf(lead);
     const calendarBox = await boxOf(frame.getByRole("button", { name: "과거 날짜 선택", exact: true }));
     const settingsBox = await boxOf(frame.getByRole("button", { name: "차트 설정 패널", exact: true }));
-    expect(calendarBox.x).toBeGreaterThanOrEqual(leadBox.x + leadBox.width - 1);
-    expect(calendarBox.x + calendarBox.width).toBeLessThanOrEqual(periodsBox.x + 1);
-    expect(periodsBox.x + periodsBox.width).toBeLessThanOrEqual(settingsBox.x + 1);
+    expect(periodsBox.x).toBeGreaterThanOrEqual(leadBox.x + leadBox.width - 1);
+    expect(periodsBox.x + periodsBox.width).toBeLessThanOrEqual(calendarBox.x + 1);
+    expect(calendarBox.x + calendarBox.width).toBeLessThanOrEqual(settingsBox.x + 1);
 
     await saveScreen(page, `period-${placement}-dark.png`);
 
@@ -288,6 +291,9 @@ test("차트 폭 480px에서 펼침, 479px에서 1개 콤팩트 메뉴, 300px에
   await expect(compactButton).toBeVisible();
   const more = frame.getByTestId("chart-head-more");
   await expect(more).toBeVisible();
+  const compactBox = await boxOf(compactButton);
+  const moreBox = await boxOf(more);
+  expect(compactBox.x + compactBox.width).toBeLessThanOrEqual(moreBox.x + 1);
   await saveScreen(page, "period-widths-300.png");
 
   await more.click();
@@ -314,7 +320,8 @@ test("차트 두 개의 머리 봉 주기는 서로 독립적으로 바뀌고 �
   const firstPeriods = chartPeriods(page, 1);
   const secondPeriods = chartPeriods(page, 2);
   await expect(firstPeriods.getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(firstPeriods.getByRole("button", { name: "분봉", exact: true })).toHaveText("분");
+  await expect(firstPeriods.getByRole("button", { name: "분봉", exact: true })).toHaveText("3분");
+  await expect(firstPeriods.getByRole("button", { name: "분봉", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(secondPeriods.getByRole("button", { name: "분봉", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(secondPeriods.getByRole("button", { name: "분봉", exact: true })).toHaveText("3분");
 
@@ -330,7 +337,7 @@ test("차트 두 개의 머리 봉 주기는 서로 독립적으로 바뀌고 �
   await secondPeriods.getByRole("button", { name: "월", exact: true }).click();
   await expect(second).toHaveAttribute("aria-label", / 월$/);
   await expect(secondPeriods.getByRole("button", { name: "월", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(secondPeriods.getByRole("button", { name: "분봉", exact: true })).toHaveText("분");
+  await expect(secondPeriods.getByRole("button", { name: "분봉", exact: true })).toHaveText("3분");
   await expect(secondPeriods.getByRole("button", { name: "분봉", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(first).toHaveAttribute("aria-label", / 주$/);
   await expect(firstPeriods.getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -361,13 +368,13 @@ for (const mode of ["dock", "canvas"] as const) {
       await expectHeaderGeometry(page, header, selectors, headHeight, `${mode} 일반 ${width}px`);
     }
 
-    await resize(640);
+    await resize(760);
     await enterPastView(page, scenario);
 
-    for (const width of WIDTHS) {
+    for (const width of [760, ...WIDTHS]) {
       await resize(width);
       await expect(frame.locator("[data-jump-chip]")).toBeVisible();
-      if (width <= 480) await expect(chartPeriods(page)).toHaveAttribute("data-compact", "");
+      if (width <= 640) await expect(chartPeriods(page)).toHaveAttribute("data-compact", "");
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);
@@ -376,7 +383,109 @@ for (const mode of ["dock", "canvas"] as const) {
   });
 }
 
-test("도킹 차트에서 분·일·주 전환과 과거 보기 진입 시 일~년 버튼 x 좌표가 고정되고 좁은 창에서도 봉 주기 우측 끝이 고정된다", async ({ page, scenario }) => {
+test("860px 차트 창에서 주기·분기·과거 보기·실시간 복귀·종목 전환을 거쳐도 9개 버튼 x 좌표가 0.5px 이내로 고정되고 과거 보기 칩은 제목 뒤에 놓인다", async ({ page, scenario }, testInfo) => {
+  await page.clock.setFixedTime(new Date("2026-11-04T06:00:00Z"));
+  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  seedCanvas(scenario, "3m", false);
+  await openChart(page);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const frame = canvasWindow(page, "cell-0");
+  await resizeCanvasWindow(page, "cell-0", 860);
+
+  const periods = chartPeriods(page);
+  const minuteBtn = periods.getByRole("button", { name: "분봉", exact: true });
+  const replay = frame.getByTestId("chart-replay-toggle");
+  const calendar = frame.getByRole("button", { name: "과거 날짜 선택", exact: true });
+  const settings = frame.getByRole("button", { name: "차트 설정 패널", exact: true });
+
+  await expect(replay).toBeVisible();
+  await expect(calendar).toBeVisible();
+  await expect(settings).toBeVisible();
+
+  const keys = ["분", "일", "주", "월", "분기", "년", "⏱", "📅", "⚙"] as const;
+  const readXs = async (): Promise<Record<(typeof keys)[number], number>> => {
+    const frameX = (await boxOf(frame)).x;
+    const entries: Record<string, number> = {
+      "분": (await boxOf(minuteBtn)).x - frameX,
+      "⏱": (await boxOf(replay)).x - frameX,
+      "📅": (await boxOf(calendar)).x - frameX,
+      "⚙": (await boxOf(settings)).x - frameX,
+    };
+    for (const label of CALENDAR_LABELS) {
+      entries[label] = (await boxOf(periods.getByRole("button", { name: label, exact: true }))).x - frameX;
+    }
+    return entries as Record<(typeof keys)[number], number>;
+  };
+
+  const baseline = await readXs();
+  const rows: { step: string; xs: Record<(typeof keys)[number], number> }[] = [{ step: "3분 (기준)", xs: baseline }];
+  const recordAndAssert = async (step: string) => {
+    const current = await readXs();
+    rows.push({ step, xs: current });
+    for (const k of keys) {
+      expect(Math.abs(current[k] - baseline[k]), `${step} · ${k} 버튼 x 좌표`).toBeLessThan(0.5);
+    }
+  };
+
+  await minuteBtn.click();
+  const minuteMenu = page.getByRole("menu", { name: "분봉", exact: true });
+  await minuteMenu.getByRole("menuitemradio", { name: "60분", exact: true }).click();
+  await expect(minuteBtn).toHaveText("60분");
+  expect(await minuteBtn.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await recordAndAssert("60분");
+
+  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await expect(replay).toHaveAttribute("aria-disabled", "true");
+  await expect(calendar).not.toHaveAttribute("aria-disabled", "true");
+  await expect(minuteBtn).toHaveText("60분");
+  await recordAndAssert("일");
+
+  await periods.getByRole("button", { name: "주", exact: true }).click();
+  await expect(replay).toHaveAttribute("aria-disabled", "true");
+  await expect(calendar).toHaveAttribute("aria-disabled", "true");
+  await recordAndAssert("주");
+
+  await periods.getByRole("button", { name: "분기", exact: true }).click();
+  await expect(periods.getByRole("button", { name: "분기", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await recordAndAssert("분기");
+
+  await periods.getByRole("button", { name: "년", exact: true }).click();
+  await expect(calendar).toHaveAttribute("aria-disabled", "true");
+  await recordAndAssert("년");
+
+  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await enterPastView(page, scenario);
+  await expect(periods).not.toHaveAttribute("data-compact", "");
+  await expect(calendar).toHaveAttribute("aria-pressed", "true");
+  const titleBox = await boxOf(windowHeaderById(page, "cell-0").locator(".window-name"));
+  const chipBox = await boxOf(frame.locator("[data-jump-chip]"));
+  const periodsBox = await boxOf(periods);
+  expect(chipBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width - 1);
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(periodsBox.x + 1);
+  await recordAndAssert("일봉 과거 보기");
+
+  await mkdir(SCREENS, { recursive: true });
+  const pastViewShot = path.join(SCREENS, "chart-head-past-view-860.png");
+  await frame.screenshot({ path: pastViewShot });
+  await testInfo.attach("chart-head-past-view-860", { path: pastViewShot, contentType: "image/png" });
+
+  await frame.locator("[data-jump-live]").click();
+  await expect(frame.locator("[data-jump-chip]")).toHaveCount(0);
+  await expect(calendar).toHaveAttribute("aria-pressed", "false");
+  await recordAndAssert("실시간 복귀");
+
+  await page.getByTitle(SEARCH_BUTTON_TITLE).click();
+  const dialog = page.getByRole("dialog", { name: "종목 검색" });
+  await dialog.getByRole("combobox", { name: "종목 검색" }).fill("0000D0");
+  await dialog.getByRole("option").filter({ hasText: "0000D0" }).click();
+  await expect(cell(page)).toHaveAttribute("aria-label", /TIGER 엔비디아/);
+  await recordAndAssert("종목 전환(긴 이름)");
+
+  console.log("CHART_HEAD_860_X_COORDS=" + JSON.stringify(rows));
+});
+
+test("도킹 차트에서도 주기 전환·과거 보기 진입 시 모든 버튼 x 좌표가 고정되고 좁은 창에서 콤팩트 주기 버튼이 ⋯ 왼쪽에 놓인다", async ({ page, scenario }) => {
   await page.clock.setFixedTime(new Date("2026-11-04T06:00:00Z"));
   scenario.reply("/api/book-replay/access", { body: { available: true } });
   seedDock(scenario, "3m");
@@ -385,58 +494,71 @@ test("도킹 차트에서 분·일·주 전환과 과거 보기 진입 시 일~�
 
   const frame = chartFrame(page);
   const periods = chartPeriods(page);
+  const minuteBtn = periods.getByRole("button", { name: "분봉", exact: true });
   const replay = frame.getByTestId("chart-replay-toggle");
   const calendar = frame.getByRole("button", { name: "과거 날짜 선택", exact: true });
+  const settings = frame.getByRole("button", { name: "차트 설정 패널", exact: true });
 
   await expect(replay).toBeVisible();
   await expect(calendar).toBeVisible();
 
+  const allLabels = ["분", ...CALENDAR_LABELS, "⏱", "📅", "⚙"] as const;
   const readXs = async () => {
-    const entries: Record<string, number> = {};
+    const entries: Record<string, number> = {
+      "분": (await boxOf(minuteBtn)).x,
+      "⏱": (await boxOf(replay)).x,
+      "📅": (await boxOf(calendar)).x,
+      "⚙": (await boxOf(settings)).x,
+    };
     for (const label of CALENDAR_LABELS) {
       entries[label] = (await boxOf(periods.getByRole("button", { name: label, exact: true }))).x;
     }
     return entries;
   };
   const expectSameXs = (actual: Record<string, number>, baseline: Record<string, number>, step: string) => {
-    for (const label of CALENDAR_LABELS) {
-      expect(Math.abs(actual[label]! - baseline[label]!), `${step} ${label} 버튼 x 좌표`).toBeLessThanOrEqual(0.5);
+    for (const label of allLabels) {
+      expect(Math.abs(actual[label]! - baseline[label]!), `${step} ${label} 버튼 x 좌표`).toBeLessThan(0.5);
     }
   };
 
   const baseline = await readXs();
 
   await periods.getByRole("button", { name: "일", exact: true }).click();
-  await expect(replay).toHaveCount(0);
-  await expect(calendar).toBeVisible();
+  await expect(replay).toHaveAttribute("aria-disabled", "true");
+  await expect(calendar).not.toHaveAttribute("aria-disabled", "true");
   expectSameXs(await readXs(), baseline, "일봉 전환");
 
   await periods.getByRole("button", { name: "주", exact: true }).click();
-  await expect(replay).toHaveCount(0);
-  await expect(calendar).toHaveCount(0);
+  await expect(replay).toHaveAttribute("aria-disabled", "true");
+  await expect(calendar).toHaveAttribute("aria-disabled", "true");
   expectSameXs(await readXs(), baseline, "주봉 전환");
 
-  await periods.getByRole("button", { name: "분봉", exact: true }).click();
-  await expect(replay).toBeVisible();
-  await expect(calendar).toBeVisible();
+  await minuteBtn.click();
+  await expect(replay).not.toHaveAttribute("aria-disabled", "true");
+  await expect(calendar).not.toHaveAttribute("aria-disabled", "true");
   expectSameXs(await readXs(), baseline, "분봉 복귀");
 
   await periods.getByRole("button", { name: "일", exact: true }).click();
-  await expect(replay).toHaveCount(0);
   await enterPastView(page, scenario);
   await expect(periods).not.toHaveAttribute("data-compact", "");
+  await expect(calendar).toHaveAttribute("aria-pressed", "true");
   expectSameXs(await readXs(), baseline, "과거 보기 진입");
 
   await periods.getByRole("button", { name: "주", exact: true }).click();
   await resizeDockChart(page, 340);
   await expect(periods).toHaveAttribute("data-compact", "");
   const compactButton = periods.getByRole("button");
-  const weekRight = await boxOf(compactButton).then((b) => b.x + b.width);
+  const more = frame.getByTestId("chart-head-more");
+  await expect(more).toBeVisible();
+  const compactBox = await boxOf(compactButton);
+  const moreBox = await boxOf(more);
+  expect(compactBox.x + compactBox.width).toBeLessThanOrEqual(moreBox.x + 1);
+  const weekRight = compactBox.x + compactBox.width;
 
   await compactButton.click();
   const menu = page.getByRole("menu", { name: "봉 주기", exact: true });
   await menu.getByRole("menuitemradio", { name: "3분", exact: true }).click();
-  await expect(frame.getByTestId("chart-head-more")).toBeVisible();
+  await expect(more).toBeVisible();
   const minuteRight = await boxOf(compactButton).then((b) => b.x + b.width);
   expect(Math.abs(minuteRight - weekRight)).toBeLessThanOrEqual(0.5);
 });

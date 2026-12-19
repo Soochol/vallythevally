@@ -125,7 +125,8 @@ test("폰에서 종목·주기·지표를 바꿔도 PC 작업 영역의 활성 �
   await expect(cell(page)).not.toHaveAttribute("aria-label", /SK하이닉스/);
   await expect(cell(page)).toHaveAttribute("aria-label", /일$/);
   const desktopMinute = chartPeriods(page).getByRole("button", { name: "분봉", exact: true });
-  await expect(desktopMinute).toHaveText("분");
+  await expect(desktopMinute).toHaveText("3분");
+  await expect(desktopMinute).toHaveAttribute("aria-pressed", "false");
   await desktopMinute.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
   await expect(desktopMinute).toHaveText("3분");

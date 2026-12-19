@@ -17,7 +17,7 @@ import type { ChartController } from "../../chart/ChartController";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { TooltipHost } from "../overlay/Tooltip";
 import { Toast } from "../toast/Toast";
-import { ChartHeadTools } from "./ChartHeadTools";
+import { ChartHeadLeadTools, ChartHeadTools } from "./ChartHeadTools";
 import { DockGroup } from "./DockGroup";
 
 const CELL = windowId("cell-0");
@@ -58,8 +58,18 @@ afterEach(() => {
   resetReplayStores();
 });
 
+function renderHeaderParts(cellId: typeof CELL, variant: "dock" | "window", container?: HTMLElement) {
+  return renderTools(
+    <>
+      <ChartHeadLeadTools cellId={cellId} variant={variant} />
+      <ChartHeadTools cellId={cellId} variant={variant} />
+    </>,
+    container,
+  );
+}
+
 describe("ChartHeadTools F11 좁은 폭 접기", () => {
-  test("최소폭 280px 창에서 과거 보기 진입 시 날짜 칩만 인라인으로 남기고 보조 도구는 더 보기 팝오버에 접는다", () => {
+  test("최소폭 280px 창에서 과거 보기 진입 시 날짜 칩만 앞 자리에 남기고 보조 도구는 더 보기 팝오버에 접는다", () => {
     useJumpBadgeStore.getState().setJumpBadge(CELL, {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
@@ -74,9 +84,9 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
     document.body.append(surface);
 
-    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
+    renderHeaderParts(CELL, "window", surface);
 
-    expect(surface.querySelector(`[data-jump-chip="${CELL}"]`)).not.toBeNull();
+    expect(surface.querySelector(`.head-lead-tools [data-jump-chip="${CELL}"]`)).not.toBeNull();
     expect(screen.getByTestId("chart-head-more")).toBeTruthy();
     expect(screen.queryByTestId("chart-similar-select-toggle")).toBeNull();
     expect(screen.queryByRole("button", { name: /지표·차트 설정/ })).toBeNull();
@@ -87,7 +97,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(popover.querySelector(`[data-jump-chip="${CELL}"]`)).toBeNull();
   });
 
-  test("넓은 420px 창에서는 과거 보기 진입 시 모든 도구를 인라인으로 노출한다", () => {
+  test("넓은 420px 창에서는 과거 보기 진입 시 앞 자리와 인라인 도구를 모두 노출한다", () => {
     useJumpBadgeStore.getState().setJumpBadge(CELL, {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
@@ -102,11 +112,11 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     Object.defineProperty(surface, "clientWidth", { value: 420, configurable: true });
     document.body.append(surface);
 
-    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
+    renderHeaderParts(CELL, "window", surface);
 
-    expect(surface.querySelector(`[data-jump-chip="${CELL}"]`)).not.toBeNull();
+    expect(surface.querySelector(`.head-lead-tools [data-jump-chip="${CELL}"]`)).not.toBeNull();
     expect(screen.queryByTestId("chart-head-more")).toBeNull();
-    expect(screen.getByTestId("chart-similar-select-toggle")).toBeTruthy();
+    expect(surface.querySelector('.head-lead-tools [data-testid="chart-similar-select-toggle"]')).not.toBeNull();
   });
 
   test("480px에서는 봉 주기 6버튼을 펼치고 479px와 300px에서는 하나로 접되 더 보기 팝오버 안으로는 넣지 않는다", () => {
@@ -197,7 +207,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(document.querySelectorAll('[data-testid="chart-drawing-toggle"]')).toHaveLength(0);
   });
 
-  test("넓은 창에서 가변 도구는 봉 주기 앞, 설정 버튼은 봉 주기 뒤에 놓인다", async () => {
+  test("넓은 창에서 오른쪽 도구 묶음은 분~년 · 호가 복기 · 과거 날짜 · 차트 설정 순서이고 유사 차트 도구는 앞 자리에 놓인다", async () => {
     const layout = structuredClone(useLayoutStore.getState().layout);
     layout.windows = layout.windows.map((w) => (w.id === CELL && w.kind === "chart" ? { ...w, period: "1m" as const, symbol: "005930" } : w));
     useLayoutStore.setState({ layout });
@@ -208,23 +218,23 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
       Object.defineProperty(surface, "clientWidth", { value: 760, configurable: true });
       document.body.append(surface);
 
-      const { unmount } = renderTools(<ChartHeadTools cellId={CELL} variant={variant} />, surface);
-      const periods = within(surface).getByRole("group", { name: "봉 주기" });
-      const similar = within(surface).getByTestId("chart-similar-select-toggle");
-      const replay = await within(surface).findByTestId("chart-replay-toggle");
-      const calendar = surface.querySelector(`[data-jump-cal-trigger="${CELL}"]`);
-      const settings = within(surface).getByRole("button", { name: "차트 설정 패널" });
+      const { unmount } = renderHeaderParts(CELL, variant, surface);
+      await within(surface).findByTestId("chart-replay-toggle");
 
-      expect(calendar).not.toBeNull();
-      expect(similar.compareDocumentPosition(periods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(replay.compareDocumentPosition(periods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(calendar!.compareDocumentPosition(periods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(periods.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const lead = surface.querySelector<HTMLElement>(".head-lead-tools")!;
+      const tools = surface.querySelector<HTMLElement>(".head-tools")!;
+      expect(within(lead).getByTestId("chart-similar-select-toggle")).toBeTruthy();
+      expect(lead.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      const labels = [...tools.querySelectorAll<HTMLButtonElement>("button")].map(
+        (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
+      );
+      expect(labels).toEqual(["분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "차트 설정 패널"]);
       unmount();
     }
   });
 
-  test("좁은 창 과거 보기에서는 날짜 칩이 봉 주기 앞, 더 보기 버튼이 봉 주기 뒤에 놓인다", () => {
+  test("좁은 창 과거 보기에서는 날짜 칩이 앞 자리에 남고 오른쪽 도구 묶음은 봉 주기 뒤에 더 보기 버튼이 놓인다", () => {
     useJumpBadgeStore.getState().setJumpBadge(CELL, {
       date: "2026-11-04",
       viewingDate: "2026-11-04",
@@ -238,8 +248,8 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
     document.body.append(surface);
 
-    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
-    const chip = surface.querySelector(`[data-jump-chip="${CELL}"]`);
+    renderHeaderParts(CELL, "window", surface);
+    const chip = surface.querySelector(`.head-lead-tools [data-jump-chip="${CELL}"]`);
     const periods = within(surface).getByRole("group", { name: "봉 주기" });
     const more = within(surface).getByTestId("chart-head-more");
 
@@ -261,8 +271,43 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     useLayoutStore.setState({ layout });
   }
 
-  test("분봉 종목 차트에만 보이고 일봉에서는 없다", async () => {
+  test("일봉·지수 차트에서는 호가 복기가 비활성 상태로 자리를 지키고 툴팁을 보이며 눌러도 반응하지 않는다", async () => {
     seedMinuteCharts("D");
+    const { unmount } = renderTools(<><ChartHeadTools cellId={CELL} variant="dock" /><TooltipHost /><Toast /></>);
+    const dailyToggle = await screen.findByTestId("chart-replay-toggle");
+    expect(dailyToggle.getAttribute("aria-disabled")).toBe("true");
+    expect(dailyToggle.hasAttribute("aria-pressed")).toBe(false);
+    expect(dailyToggle.getAttribute("title")).toBe("분봉에서 쓸 수 있습니다");
+    fireEvent.pointerOver(dailyToggle);
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("분봉에서 쓸 수 있습니다"));
+    fireEvent.click(dailyToggle);
+    expect(useReplayStore.getState().replays.size).toBe(0);
+    expect(screen.queryByRole("status")).toBeNull();
+    unmount();
+
+    const layout = structuredClone(DEFAULT_LAYOUT);
+    const base = layout.windows.find((w) => w.id === CELL);
+    if (base === undefined || base.kind !== "chart") throw new Error("기본 차트가 필요합니다");
+    layout.windows = [{ ...base, link: "a" as const, period: "1m" as const, symbol: "IDX:001" }];
+    useLayoutStore.setState({ layout });
+    renderTools(<><ChartHeadTools cellId={CELL} variant="window" /><TooltipHost /><Toast /></>);
+    const indexToggle = await screen.findByTestId("chart-replay-toggle");
+    expect(indexToggle.getAttribute("aria-disabled")).toBe("true");
+    expect(indexToggle.hasAttribute("aria-pressed")).toBe(false);
+    expect(indexToggle.getAttribute("title")).toBe("종목 분봉에서 쓸 수 있습니다");
+    fireEvent.pointerOver(indexToggle);
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("종목 분봉에서 쓸 수 있습니다"));
+    fireEvent.click(indexToggle);
+    expect(useReplayStore.getState().replays.size).toBe(0);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("호가 복기 권한이 없으면 버튼을 렌더링하지 않는다", async () => {
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") return { body: { available: false } };
+      return { body: {} };
+    });
+    seedMinuteCharts("1m");
     renderTools(<ChartHeadTools cellId={CELL} variant="dock" />);
     await waitFor(() => expect(screen.queryByTestId("chart-replay-toggle")).toBeNull());
   });
@@ -440,8 +485,8 @@ describe("ChartHeadTools 매칭일 칩", () => {
       Object.defineProperty(surface, "clientWidth", { value: 640, configurable: true });
       document.body.append(surface);
 
-      renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
-      const chip = surface.querySelector(`[data-matched-day="2026-11-18"]`);
+      renderHeaderParts(CELL, "window", surface);
+      const chip = surface.querySelector(`.head-lead-tools [data-matched-day="2026-11-18"]`);
       expect(chip).not.toBeNull();
       expect(chip?.textContent).toContain("매칭일 2026-11-18 수");
 
@@ -461,8 +506,8 @@ describe("ChartHeadTools 매칭일 칩", () => {
     Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
     document.body.append(surface);
 
-    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
-    expect(surface.querySelector(`[data-matched-day="2026-11-18"]`)).not.toBeNull();
+    renderHeaderParts(CELL, "window", surface);
+    expect(surface.querySelector(`.head-lead-tools [data-matched-day="2026-11-18"]`)).not.toBeNull();
     expect(within(surface).getByTestId("chart-head-more")).toBeTruthy();
 
     fireEvent.click(within(surface).getByTestId("chart-head-more"));
@@ -478,7 +523,7 @@ describe("ChartHeadTools 매칭일 칩", () => {
     });
     await waitFor(() => {
       expect(surface.querySelector(`[data-matched-day="2026-11-18"]`)).toBeNull();
-      expect(surface.querySelector(`[data-jump-chip="${CELL}"]`)).not.toBeNull();
+      expect(surface.querySelector(`.head-lead-tools [data-jump-chip="${CELL}"]`)).not.toBeNull();
     });
   });
 });
