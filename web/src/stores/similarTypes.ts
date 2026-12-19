@@ -148,7 +148,53 @@ export function buildSavedSnapshotFromSession(session: SearchSession): SavedPatt
   return snapshot;
 }
 
-export function visibleMatchesOf(session: SearchSession): { rows: VisibleMatchRow[]; cursorIndex: number } {
+interface VisibleMatches {
+  rows: VisibleMatchRow[];
+  cursorIndex: number;
+}
+
+interface VisibleMatchesMemo {
+  readonly savedExtras: SearchSession["savedExtras"];
+  readonly bookmarks: SearchSession["bookmarks"];
+  readonly extraMeta: SearchSession["extraMeta"];
+  readonly sort: SearchSession["sort"];
+  readonly starredOnly: boolean;
+  readonly newAfterDay: SearchSession["newAfterDay"];
+  readonly cursorKey: SearchSession["cursorKey"];
+  readonly result: VisibleMatches;
+}
+
+const visibleMatchesMemo = new WeakMap<SearchSession["matches"], VisibleMatchesMemo>();
+
+export function visibleMatchesOf(session: SearchSession): VisibleMatches {
+  const memo = visibleMatchesMemo.get(session.matches);
+  if (
+    memo !== undefined &&
+    memo.savedExtras === session.savedExtras &&
+    memo.bookmarks === session.bookmarks &&
+    memo.extraMeta === session.extraMeta &&
+    memo.sort === session.sort &&
+    memo.starredOnly === session.starredOnly &&
+    memo.newAfterDay === session.newAfterDay &&
+    memo.cursorKey === session.cursorKey
+  ) {
+    return memo.result;
+  }
+  const result = computeVisibleMatches(session);
+  visibleMatchesMemo.set(session.matches, {
+    savedExtras: session.savedExtras,
+    bookmarks: session.bookmarks,
+    extraMeta: session.extraMeta,
+    sort: session.sort,
+    starredOnly: session.starredOnly,
+    newAfterDay: session.newAfterDay,
+    cursorKey: session.cursorKey,
+    result,
+  });
+  return result;
+}
+
+function computeVisibleMatches(session: SearchSession): VisibleMatches {
   const bookmarkSet = new Set<CaseKey>(session.bookmarks);
   const sortList = (list: readonly PatternMatchItem[]): PatternMatchItem[] => {
     const copy = [...list];
