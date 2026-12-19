@@ -1,0 +1,61 @@
+import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
+import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
+import type { OrderSide } from "../../api/generated/OrderSide";
+import type { OrderType } from "../../api/generated/OrderType";
+import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
+import type { Venue } from "../../api/generated/Venue";
+import { afterHoursAcceptedText } from "./afterHoursOrder";
+import { placeAction } from "./commandLedger";
+import { orderSideLabel } from "./orderRules";
+import { type OrderStatus, statusOfSending, statusOfSendingAfterHours } from "./statusText";
+import type { PlaceRequest } from "./useOrderWrites";
+
+export const openOrderOf = (orderNo: string, code: string, venue: Venue, side: OrderSide, price: number, quantity: number, credit = false, afterHours?: AfterHoursSession): TradingOpenOrder =>
+  ({ orderNo, code, name: "", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "", originalOrderNo: null, venue, credit, ...(afterHours === undefined ? {} : { afterHours }) });
+
+export interface PlacePlan {
+  readonly venue: Venue;
+  readonly action: string;
+  readonly flightPrice: number;
+  readonly reservePrice: number;
+  readonly afterHours: AfterHoursSession | undefined;
+  readonly starting: OrderStatus;
+  readonly typeFields: Pick<OrderPlaceInput, "price" | "orderType" | "afterHours">;
+  readonly accepted: (reported: OrderStatus) => OrderStatus;
+  readonly listed: (orderNo: string) => TradingOpenOrder | null;
+}
+
+function afterHoursPlan(r: PlaceRequest, code: string): PlacePlan {
+  const placement = r.afterHours!;
+  const venue: Venue = "krx";
+  return {
+    venue,
+    action: placeAction(code, r.side, r.price, r.quantity, venue, `after_hours_close:${placement.session}`),
+    flightPrice: 0,
+    reservePrice: placement.closePrice ?? 0,
+    afterHours: placement.session,
+    starting: statusOfSendingAfterHours(r.side, r.quantity, placement.session),
+    typeFields: { afterHours: placement.session },
+    accepted: (reported) => ({ ...reported, text: afterHoursAcceptedText(orderSideLabel(r.side, r.funding === "credit"), r.quantity, placement) }),
+    listed: (orderNo) => openOrderOf(orderNo, code, venue, r.side, 0, r.quantity, r.funding === "credit", placement.session),
+  };
+}
+
+function regularPlan(r: PlaceRequest, code: string, venue: Venue): PlacePlan {
+  const orderType: OrderType = r.orderType ?? "limit";
+  const isLimit = orderType === "limit";
+  const limitPrice = isLimit ? r.price : 0;
+  return {
+    venue,
+    action: placeAction(code, r.side, r.price, r.quantity, venue, orderType),
+    flightPrice: limitPrice,
+    reservePrice: limitPrice,
+    afterHours: undefined,
+    starting: statusOfSending(r.side, r.quantity, r.price, orderType),
+    typeFields: r.orderType === undefined ? { price: r.price } : isLimit ? { price: r.price, orderType: "limit" } : { orderType },
+    accepted: (reported) => reported,
+    listed: (orderNo) => (isLimit ? openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity, r.funding === "credit") : null),
+  };
+}
+
+export const placePlanOf = (r: PlaceRequest, code: string, venue: Venue): PlacePlan => (r.afterHours === undefined ? regularPlan(r, code, venue) : afterHoursPlan(r, code));

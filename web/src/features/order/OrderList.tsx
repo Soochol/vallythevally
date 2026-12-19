@@ -4,7 +4,7 @@ import { Popover } from "../../ui/Popover";
 import { menuIndex, type Placement } from "../../ui/position";
 import { PopItem, PopoverFrame } from "../overlay/PopoverFrame";
 import { TextButton } from "../ui/WindowRows";
-import { isAfterHoursOrder, openOrderPriceText } from "./orderRules";
+import { isAmendableOrder, openOrderPriceText } from "./orderRules";
 import type { OrderDrag } from "./useOrderDrag";
 
 export type OrderListItem =
@@ -99,7 +99,7 @@ export function OrderList({ label, head, items, footer, drag, root, point, place
             );
           }
           const cancelName = `${openOrderPriceText(item.order)} · ${item.order.openQuantity.toLocaleString("ko-KR")}`;
-          const draggable = !isAfterHoursOrder(item.order);
+          const draggable = isAmendableOrder(item.order);
           return (
             <div key={i} role="presentation" className="od-list-row od-list-order" data-testid="order-list-row" data-disabled={item.disabled ? "" : undefined} title={item.disabled ? item.title : undefined}
               onPointerDown={(e) => {

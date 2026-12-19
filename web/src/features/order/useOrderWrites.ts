@@ -14,7 +14,7 @@ import { EXECUTION_FORENSICS_QUERY_KEY } from "../../journal/tradingApi";
 import { type AmendBatch, type AmendBatchResult, type AmendOutcome, runAmendBatch, statusOfAmendBatch, statusOfAmendingAll, unansweredIdOf } from "./amendBatch";
 import { type CancelBatchResult } from "../../orders/orders";
 import { OrderNotSent } from "../../orders/notSent";
-import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, cancelPricesAction, modifyAction, newIdFor, orderLedger, placeAction, type Settlement } from "./commandLedger";
+import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, cancelPricesAction, modifyAction, newIdFor, orderLedger, type Settlement } from "./commandLedger";
 import { cashBuyReserve } from "./cashBuyReserve";
 import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
 import { cancelAccepted, cancelOrder, type CancelRoute, cancelRoute, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
@@ -23,11 +23,12 @@ import { type CancelSweep, createCancelSweep, type PlaceFlight, placeFlights, ty
 import { noticesOf } from "./orderLive";
 import { ORDER_QUERY_KEY } from "./orderQueryKeys";
 import { refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
-import { afterHoursAcceptedText, type AfterHoursPlacement } from "./afterHoursOrder";
-import { needsHighValueConfirm, orderSideLabel, type PriceGroup } from "./orderRules";
+import type { AfterHoursPlacement } from "./afterHoursOrder";
+import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
+import { openOrderOf, placePlanOf } from "./placePlan";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "../../stores/orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
-import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCancelProgress, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, statusOfSendingAfterHours, withMargin } from "./statusText";
+import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCancelProgress, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, withMargin } from "./statusText";
 import { holdsOrders, settledKey, useUnresolvedStore } from "../../orders/order/unresolved";
 import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 
@@ -144,15 +145,14 @@ export interface OrderWrites {
   place(request: PlaceRequest): void;
   modifyAll(orders: readonly TradingOpenOrder[], price: number): void;
   amendAll(batch: AmendBatch): void;
-  cancelOne(orderNo: string): void;
+  cancelOne(orderNo: string, afterHours?: AfterHoursSession): void;
   cancelPrices(targets: readonly PriceGroup[]): void;
   reconcile(): void;
   say(status: OrderStatus): void;
   dismiss(): void;
 }
 
-const openOrderOf = (orderNo: string, code: string, venue: Venue, side: OrderSide, price: number, quantity: number, credit = false, afterHours?: AfterHoursSession): TradingOpenOrder =>
-  ({ orderNo, code, name: "", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "", originalOrderNo: null, venue, credit, ...(afterHours === undefined ? {} : { afterHours }) });
+const afterHoursStamp = (afterHours: AfterHoursSession | undefined): { readonly afterHours?: AfterHoursSession } => (afterHours === undefined ? {} : { afterHours });
 
 const amendKey = (orderNo: string): string => `amend|${orderNo}`;
 const failedKey = (orderNo: string): string => `failed|${orderNo}`;
@@ -355,7 +355,7 @@ export function useOrderWrites(
 
   const holdKeyOf = useCallback((orderNo: string) => actionInAccount(cancelAction(orderNo), accountRef), [accountRef]);
 
-  const cancelListed: (sweep: CancelSweep | null, orderNo: string, quantity: number, finished: "gone" | "filled") => void = useCallback((sweep: CancelSweep | null, orderNo: string, quantity: number, finished: "gone" | "filled") => {
+  const cancelListed: (sweep: CancelSweep | null, orderNo: string, quantity: number, finished: "gone" | "filled", afterHours?: AfterHoursSession) => void = useCallback((sweep: CancelSweep | null, orderNo: string, quantity: number, finished: "gone" | "filled", afterHours?: AfterHoursSession) => {
     if (cancelHolds.held(holdKeyOf(orderNo))) {
       sweep?.settle(1, []);
       return;
@@ -369,7 +369,7 @@ export function useOrderWrites(
       lanes: [orderNo],
       holds: [holdKeyOf(orderNo)],
       ...(sweep === null ? {} : { sweepShare: { sweep, units: 1 } }),
-      mark: { kind: "canceling", key: action, code, orderNo },
+      mark: { kind: "canceling", key: action, code, orderNo, ...afterHoursStamp(afterHours) },
       starting: sweep?.status() ?? statusOfCanceling(),
       call: (commandId) => cancelAccepted({ ...accountField(accountRef), batchId: sweep?.batchId ?? commandId, code, orderNo, quantity }),
       describe: (result) => sweep?.status() ?? statusOfBatch(result, result.alreadyDone),
@@ -382,7 +382,7 @@ export function useOrderWrites(
         if (sweep === null) return null;
         sweep.settle(1, failedCancelShare(error, (renewed) => {
           renewed.expect(1);
-          cancelListed(renewed, orderNo, quantity, finished);
+          cancelListed(renewed, orderNo, quantity, finished, afterHours);
         }));
         return sweep.status();
       },
@@ -391,40 +391,28 @@ export function useOrderWrites(
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();
-    const afterHours = r.afterHours;
-    const orderType: OrderType = r.orderType ?? "limit";
-    const isLimit = afterHours === undefined && orderType === "limit";
-    const sendVenue: Venue = afterHours === undefined ? venue : "krx";
-    const action = placeAction(code, r.side, r.price, r.quantity, sendVenue, afterHours === undefined ? orderType : `after_hours_close:${afterHours.session}`);
-    const reservePrice = afterHours === undefined ? (isLimit ? r.price : 0) : (afterHours.closePrice ?? 0);
-    const cashReserveAmount = r.side === "buy" && r.funding !== "credit" && reservePrice > 0 && r.quantity > 0
-      ? reservePrice * r.quantity
+    const plan = placePlanOf(r, code, venue);
+    const cashReserveAmount = r.side === "buy" && r.funding !== "credit" && plan.reservePrice > 0 && r.quantity > 0
+      ? plan.reservePrice * r.quantity
       : 0;
     let flight: PlaceFlight | null = null;
     const sweepOf = (): CancelSweep | null => flight?.sweep ?? null;
     enqueue<NotedCommand>({
-      action,
+      action: plan.action,
       sweepNow: sweepOf,
       symbolCode: code,
       symbolName,
       coalesce: false,
       cashReserveAmount,
       reserveAccepted: (command) => command.state === "accepted" || command.state === "unknown",
-      mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: isLimit ? r.price : 0, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit", ...(afterHours === undefined ? {} : { afterHours: afterHours.session }) },
-      starting: afterHours === undefined ? statusOfSending(r.side, r.quantity, r.price, orderType) : statusOfSendingAfterHours(r.side, r.quantity, afterHours.session),
+      mark: { kind: "sending", key: `${plan.action}|${++placeSequence}`, code, side: r.side, price: plan.flightPrice, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit", ...afterHoursStamp(plan.afterHours) },
+      starting: plan.starting,
       call: async (commandId) => {
-        const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: isLimit ? r.price : 0 });
+        const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: plan.flightPrice });
         flight = mine;
         try {
           const funding = r.funding === undefined || r.funding === "cash" ? {} : { funding: r.funding };
-          const typeFields = afterHours !== undefined
-            ? { afterHours: afterHours.session }
-            : r.orderType === undefined
-              ? { price: r.price }
-              : isLimit
-                ? { price: r.price, orderType: "limit" as const }
-                : { orderType };
-          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, venue: sendVenue, confirmHighValue: r.confirmHighValue, ...typeFields, ...funding }, mine);
+          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, venue: plan.venue, confirmHighValue: r.confirmHighValue, ...plan.typeFields, ...funding }, mine);
         } finally {
           mine.land();
         }
@@ -436,17 +424,13 @@ export function useOrderWrites(
         const noted = command.note !== undefined;
         const filled = orderNo === null || accountRef === null || (r.margin ?? 0) > 0 || noted ? null : noticesOf(queryClient).fillSeen(accountRef, orderNo);
         const reported = statusOfCommand(command);
-        const shown = afterHours !== undefined && command.state === "accepted" && !noted ? { ...reported, text: afterHoursAcceptedText(orderSideLabel(r.side, r.funding === "credit"), r.quantity, afterHours) } : reported;
+        const shown = command.state === "accepted" && !noted ? plan.accepted(reported) : reported;
         return filled === null ? withMargin(shown, r.margin ?? 0) : statusOfFill(filled);
       },
       settled: (command) => {
-        if (!isLimit && afterHours === undefined) return [];
         const orderNo = acceptedOrderNo(command);
-        if (orderNo === null) return [];
-        const order = afterHours === undefined
-          ? openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity, r.funding === "credit")
-          : openOrderOf(orderNo, code, sendVenue, r.side, 0, r.quantity, r.funding === "credit", afterHours.session);
-        return [{ kind: "placed", code, order }];
+        const order = orderNo === null ? null : plan.listed(orderNo);
+        return order === null ? [] : [{ kind: "placed", code, order }];
       },
       onResult: (command) => {
         const sweep = sweepOf();
@@ -456,7 +440,7 @@ export function useOrderWrites(
         if (sweep === null) return;
         const orderNo = acceptedOrderNo(command);
         if (orderNo === null) sweep.settle(1, placeOutcomes(command));
-        else cancelListed(sweep, orderNo, r.quantity, "filled");
+        else cancelListed(sweep, orderNo, r.quantity, "filled", plan.afterHours);
       },
       failed: (error) => {
         const sweep = sweepOf();
@@ -535,7 +519,7 @@ export function useOrderWrites(
     });
   }, [code, symbolName, enqueue, accountRef, accountText, queryClient]);
 
-  const cancelOne = useCallback((orderNo: string) => {
+  const cancelOne = useCallback((orderNo: string, afterHours?: AfterHoursSession) => {
     const action = cancelAction(orderNo);
     enqueue<OrderCommand>({
       action,
@@ -544,7 +528,7 @@ export function useOrderWrites(
       coalesce: true,
       lanes: [orderNo],
       holds: [actionInAccount(cancelAction(orderNo), accountRef)],
-      mark: { kind: "canceling", key: action, code, orderNo },
+      mark: { kind: "canceling", key: action, code, orderNo, ...afterHoursStamp(afterHours) },
       starting: statusOfCanceling(),
       call: (commandId) => cancelOrder({ ...accountField(accountRef), commandId, orderNo }),
       describe: (command) => statusOfAmendOrCancel(command),

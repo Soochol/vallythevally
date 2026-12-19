@@ -429,7 +429,7 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
                 </span>
                 <span className="phone-me-row-right num">
                   <span className="phone-me-row-val">
-                    {openOrderPriceText(order, "")} × {order.openQuantity.toLocaleString("ko-KR")}
+                    {openOrderPriceText(order, (price) => formatPrice(price, false))} × {order.openQuantity.toLocaleString("ko-KR")}
                   </span>
                 </span>
               </li>

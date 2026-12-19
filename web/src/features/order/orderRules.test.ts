@@ -4,7 +4,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { PendingWrite } from "./pendingWrites";
 import { cashMarginLimit } from "../../orders/order/funds";
-import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, deductBuyingPower, deductOrderable, type DragSource, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, splitAfterHours, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
+import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, deductBuyingPower, deductOrderable, type DragSource, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, isAmendableOrder, splitAfterHours, judgeDrag, needsHighValueConfirm, openOrderPriceText, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
 
 const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number, code = "005930", credit = false): TradingOpenOrder => ({
   orderNo, code, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "090000", originalOrderNo: null, venue: "krx", credit,
@@ -487,7 +487,7 @@ test("시간외 주문은 미체결과 접수 표시 모두에서 나머지와 �
     { kind: "sending", key: "send-1", code: "005930", since: 1, side: "sell", price: 0, quantity: 2, listedWhenIn: 0, afterHours: "post" },
     { kind: "sending", key: "send-2", code: "005930", since: 1, side: "buy", price: 71_000, quantity: 1, listedWhenIn: 0 },
     { kind: "placed", code: "005930", since: 1, order: afterHoursOrder("0000010", "buy", 4) },
-    { kind: "canceling", key: "cancel-1", code: "005930", since: 1, orderNo: "0000003" },
+    { kind: "canceling", key: "cancel-1", code: "005930", since: 1, orderNo: "0000003", afterHours: "pre" },
     { kind: "canceling", key: "cancel-2", code: "005930", since: 1, orderNo: "0000001" },
     { kind: "canceling-price", key: "cancel-3", code: "005930", since: 1, side: "buy", price: 71_000 },
   ];
@@ -503,4 +503,26 @@ test("시간외 주문은 미체결과 접수 표시 모두에서 나머지와 �
   expect(sideTotal(regular, "sell")).toEqual({ quantity: 0, count: 0 });
   expect(sideTotal(afterHours, "sell")).toEqual({ quantity: 3, count: 1 });
   expect(sideTotal(afterHours, "buy")).toEqual({ quantity: 4, count: 1 });
+});
+
+test("목록에서 사라진 시간외 주문의 취소·사라짐 쓰기도 시간외 표식으로 시간외에 남고 정규로 새지 않는다", () => {
+  const writes: PendingWrite[] = [
+    { kind: "canceling", key: "cancel-1", code: "005930", since: 1, orderNo: "0000003", afterHours: "post" },
+    { kind: "gone", code: "005930", since: 1, orderNo: "0000004", afterHours: "post" },
+    { kind: "canceling", key: "cancel-2", code: "005930", since: 1, orderNo: "0000001" },
+  ];
+  const split = splitAfterHours([order("0000001", "buy", 71_000, 5)], writes);
+  expect(split.afterHours.writes.map((w) => ("key" in w ? w.key : w.kind))).toEqual(["cancel-1", "gone"]);
+  expect(split.regular.writes.map((w) => ("key" in w ? w.key : w.kind))).toEqual(["cancel-2"]);
+});
+
+test("정정할 수 있는 주문은 시간외가 아닌 주문이다", () => {
+  expect(isAmendableOrder(order("0000001", "buy", 71_000, 5))).toBe(true);
+  expect(isAmendableOrder(afterHoursOrder("0000003", "sell", 3))).toBe(false);
+});
+
+test("openOrderPriceText는 시간외에는 종가를, 아니면 호출처가 정한 모양의 가격을 준다", () => {
+  expect(openOrderPriceText(order("0000001", "buy", 71_000, 5))).toBe("71,000원");
+  expect(openOrderPriceText(order("0000001", "buy", 71_000, 5), (price) => String(price))).toBe("71000");
+  expect(openOrderPriceText(afterHoursOrder("0000003", "sell", 3), (price) => String(price))).toBe("종가");
 });

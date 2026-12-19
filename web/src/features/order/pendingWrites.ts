@@ -11,6 +11,7 @@ interface Stamped {
   readonly since: number;
   readonly owner?: string;
   readonly scope?: string;
+  readonly afterHours?: AfterHoursSession;
 }
 
 export type PendingWriteFilter =
@@ -19,7 +20,7 @@ export type PendingWriteFilter =
   | { readonly scope: string; readonly code?: string; readonly owner?: string };
 
 export type PendingWrite = Stamped & (
-  | { readonly kind: "sending"; readonly key: string; readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly listedWhenIn: number; readonly credit?: boolean; readonly afterHours?: AfterHoursSession }
+  | { readonly kind: "sending"; readonly key: string; readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly listedWhenIn: number; readonly credit?: boolean }
   | { readonly kind: "canceling"; readonly key: string; readonly orderNo: string }
   | { readonly kind: "canceling-price"; readonly key: string; readonly side: OrderSide; readonly price: number }
   | { readonly kind: "modifying"; readonly key: string; readonly orderNo: string }
@@ -92,6 +93,7 @@ export function createPendingWrites(now: () => number = Date.now): PendingWrites
       const inherited = {
         ...(live.owner !== undefined ? { owner: live.owner } : {}),
         ...(live.scope !== undefined ? { scope: live.scope } : {}),
+        ...(live.afterHours !== undefined ? { afterHours: live.afterHours } : {}),
       };
       set([...writes.filter((write) => keyOf(write) !== key), ...replacements.map((draft) => stamp({ ...inherited, ...draft }))]);
       remember(replacements);

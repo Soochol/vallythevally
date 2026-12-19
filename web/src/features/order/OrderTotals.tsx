@@ -7,7 +7,7 @@ import { formatShares } from "../market-window/format";
 import { OrderList, type OrderListItem } from "./OrderList";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { afterHoursName } from "./afterHoursOrder";
-import { type PriceGroup, type PriceKey, sideTotal } from "./orderRules";
+import { isAmendableOrder, type PriceGroup, type PriceKey, sideTotal } from "./orderRules";
 import type { OrderDrag } from "./useOrderDrag";
 
 const COMPACT_FROM = 10_000;
@@ -91,7 +91,7 @@ export function AfterHoursTotalCell({ side, session, groups, writable, lockedTit
   const title = lockedTitle !== null ? `${lockedTitle}${listHint}` : writable ? orderTitle : AFTER_HOURS_LOCKED_TEXT;
   return (
     <>
-      <button ref={button} type="button" className="od-total" data-testid={`order-total-${side}`} data-side={side} data-drag-disabled="" aria-haspopup="menu" aria-expanded={open}
+      <button ref={button} type="button" className="od-total" data-testid={`order-total-${side}`} data-side={side} data-drag-disabled={orders.some(isAmendableOrder) ? undefined : ""} aria-haspopup="menu" aria-expanded={open}
         data-ah-order={locked ? undefined : ""} data-ah-closed={locked ? "" : undefined} aria-disabled={locked ? true : undefined}
         title={title} aria-label={title}
         onClick={() => { if (!locked) onPlace(side); }}

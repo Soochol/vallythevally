@@ -31,8 +31,14 @@ export const groupKey = (side: OrderSide, price: number): string => `${side}:${p
 
 export const isAfterHoursOrder = (order: TradingOpenOrder): boolean => order.afterHours !== undefined;
 
-export const openOrderPriceText = (order: TradingOpenOrder, won = "원"): string =>
-  isAfterHoursOrder(order) ? "종가" : `${formatPrice(order.price, false)}${won}`;
+export const isAmendableOrder = (order: TradingOpenOrder): boolean => !isAfterHoursOrder(order);
+
+export const AFTER_HOURS_PRICE_TEXT = "종가";
+
+const wonText = (price: number): string => `${formatPrice(price, false)}원`;
+
+export const openOrderPriceText = (order: TradingOpenOrder, format: (price: number) => string = wonText): string =>
+  isAfterHoursOrder(order) ? AFTER_HOURS_PRICE_TEXT : format(order.price);
 
 export interface OrderSet {
   readonly orders: readonly TradingOpenOrder[];
@@ -44,26 +50,9 @@ export interface AfterHoursSplit {
   readonly afterHours: OrderSet;
 }
 
+const isAfterHoursWrite = (write: PendingWrite): boolean => (write.kind === "placed" ? isAfterHoursOrder(write.order) : write.afterHours !== undefined);
+
 export function splitAfterHours(orders: readonly TradingOpenOrder[], writes: readonly PendingWrite[]): AfterHoursSplit {
-  const afterHoursNos = new Set([
-    ...orders.filter(isAfterHoursOrder).map((order) => order.orderNo),
-    ...writes.flatMap((write) => (write.kind === "placed" && isAfterHoursOrder(write.order) ? [write.order.orderNo] : [])),
-  ]);
-  const isAfterHoursWrite = (write: PendingWrite): boolean => {
-    switch (write.kind) {
-      case "sending":
-        return write.afterHours !== undefined;
-      case "placed":
-        return isAfterHoursOrder(write.order);
-      case "canceling":
-      case "modifying":
-      case "failed":
-      case "gone":
-        return afterHoursNos.has(write.orderNo);
-      case "canceling-price":
-        return false;
-    }
-  };
   return {
     regular: { orders: orders.filter((order) => !isAfterHoursOrder(order)), writes: writes.filter((write) => !isAfterHoursWrite(write)) },
     afterHours: { orders: orders.filter(isAfterHoursOrder), writes: writes.filter(isAfterHoursWrite) },

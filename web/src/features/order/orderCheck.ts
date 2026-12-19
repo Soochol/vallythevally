@@ -8,6 +8,7 @@ export const CREDIT_INELIGIBLE_TEXT = "이 종목은 신용으로 살 수 없습
 export const ENTER_QUANTITY_TEXT = "수량을 입력하세요";
 export const ENTER_PRICE_TEXT = "가격을 입력하세요";
 export const NO_BUYABLE_QUANTITY_TEXT = "살 수 있는 수량이 없습니다";
+export const NO_CLOSE_PRICE_TEXT = "종가를 확인하지 못했습니다";
 
 export const FIX_LABEL = {
   route_sor: "SOR 변경",
@@ -21,16 +22,10 @@ export type OrderEntryType = OrderType | typeof AFTER_HOURS_CLOSE_ENTRY;
 
 export interface OrderEntry {
   readonly side: OrderSide;
-  readonly orderType: OrderType;
+  readonly orderType: OrderEntryType;
   readonly price: number | null;
   readonly quantity: number;
 }
-
-export interface AfterHoursEntry extends Omit<OrderEntry, "orderType"> {
-  readonly orderType: typeof AFTER_HOURS_CLOSE_ENTRY;
-}
-
-export type CheckedEntry = OrderEntry | AfterHoursEntry;
 
 export interface OrderQuotes {
   readonly ask1: number | null;
@@ -52,7 +47,7 @@ export type OrderFix =
   | { readonly kind: "funding_cash_margin" }
   | { readonly kind: "fit_quantity"; readonly quantity: number };
 
-export type OrderBlockKind = "nxt_not_traded" | "credit_ineligible" | "no_price" | "no_quantity" | "over_limit" | "over_sellable";
+export type OrderBlockKind = "nxt_not_traded" | "credit_ineligible" | "no_price" | "no_close" | "no_quantity" | "over_limit" | "over_sellable";
 
 export interface OrderBlock {
   readonly kind: OrderBlockKind;
@@ -137,14 +132,22 @@ function overLimitBlock(buying: BuyingPower, maxQuantity: number, required: numb
   };
 }
 
-function blockOf(entry: CheckedEntry, context: OrderCheckContext, usage: OrderUsage | null, maxQuantity: number | null, required: number): OrderBlock | null {
+const NO_CLOSE_BLOCK: OrderBlock = { kind: "no_close", label: NO_CLOSE_PRICE_TEXT, text: NO_CLOSE_PRICE_TEXT, fix: null };
+
+export const afterHoursPriceBlock = (price: number | null): OrderBlock | null => (positive(price) === null ? NO_CLOSE_BLOCK : null);
+
+function blockOf(entry: OrderEntry, context: OrderCheckContext, usage: OrderUsage | null, maxQuantity: number | null, required: number): OrderBlock | null {
   const { buying } = context;
   const buy = entry.side === "buy";
-  if (context.nxtNotTraded && entry.orderType !== AFTER_HOURS_CLOSE_ENTRY) return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
+  if (context.nxtNotTraded) return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
   if (buy && buying !== null && creditIneligible(buying)) {
     return { kind: "credit_ineligible", label: "신용 불가 종목", text: buying.creditUnavailableReason ?? CREDIT_INELIGIBLE_TEXT, fix: { kind: "funding_cash" } };
   }
   if (entry.orderType === "limit" && positive(entry.price) === null) return { kind: "no_price", label: ENTER_PRICE_TEXT, text: ENTER_PRICE_TEXT, fix: null };
+  if (entry.orderType === AFTER_HOURS_CLOSE_ENTRY) {
+    const noClose = afterHoursPriceBlock(entry.price);
+    if (noClose !== null) return noClose;
+  }
   if (!(entry.quantity > 0)) return { kind: "no_quantity", label: ENTER_QUANTITY_TEXT, text: ENTER_QUANTITY_TEXT, fix: null };
   if (usage === null || usage.over <= 0) return null;
   if (buy) return buying === null ? null : overLimitBlock(buying, maxQuantity ?? 0, required);
@@ -156,7 +159,7 @@ function blockOf(entry: CheckedEntry, context: OrderCheckContext, usage: OrderUs
   };
 }
 
-export function checkOrder(entry: CheckedEntry, context: OrderCheckContext): OrderCheck {
+export function checkOrder(entry: OrderEntry, context: OrderCheckContext): OrderCheck {
   const buy = entry.side === "buy";
   const price = evaluationPrice(entry.side, entry.orderType, entry.price, context.quotes);
   const quantity = Math.max(0, entry.quantity);
@@ -173,7 +176,7 @@ export function checkOrder(entry: CheckedEntry, context: OrderCheckContext): Ord
   };
 }
 
-export const isEntryBlock = (block: OrderBlock | null): boolean => block !== null && (block.kind === "no_price" || block.kind === "no_quantity");
+export const isEntryBlock = (block: OrderBlock | null): boolean => block !== null && (block.kind === "no_price" || block.kind === "no_close" || block.kind === "no_quantity");
 
 export type PreviewTone = "over" | "margin";
 

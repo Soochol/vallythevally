@@ -102,7 +102,7 @@ export function useOrderSessionAccount(id: WindowId, code: SymbolCode): OrderSes
   return { choice, pickAccount: pick, route, access, funding, balance, writes, exitReplay };
 }
 
-const referencePriceOf = (feed: OrderSessionMarket["feed"], liveQuotes: LadderQuotes | null): number | null =>
+export const referencePriceOf = (feed: OrderSessionMarket["feed"], liveQuotes: LadderQuotes | null): number | null =>
   feed.lastPrice ?? feed.previousClose ?? (liveQuotes === null ? null : basePrice(liveQuotes) ?? liveQuotes.asks[0]?.price ?? null);
 
 const keepBuyRatio = (): void => {};
@@ -241,7 +241,7 @@ function useBoundCommands(context: OrderCommandContext, writes: OrderWrites, cal
         place: (request) => latest.current.writes.place(request),
         modifyAll: (orders, price) => latest.current.writes.modifyAll(orders, price),
         amendAll: (batch) => latest.current.writes.amendAll(batch),
-        cancelOne: (orderNo) => latest.current.writes.cancelOne(orderNo),
+        cancelOne: (orderNo, afterHours) => latest.current.writes.cancelOne(orderNo, afterHours),
         cancelPrices: (targets) => latest.current.writes.cancelPrices(targets),
         say: (status) => latest.current.writes.say(status),
         setConfirm: (request) => setConfirm(request),

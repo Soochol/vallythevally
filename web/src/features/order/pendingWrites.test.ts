@@ -145,3 +145,10 @@ test("소유자와 범위로 지우면 다른 창의 같은 종목·다른 종�
   store.clear({ owner: "win-1", scope: "on|acc-1" });
   expect(store.snapshot()).toEqual([]);
 });
+
+test("시간외 표식이 있는 취소 중 표시가 접수 기억이나 사라짐으로 바뀌어도 표식이 이어진다", () => {
+  const { store } = clocked();
+  store.begin({ kind: "canceling", key: "cancel", code: "005930", orderNo: "0000099", afterHours: "post" });
+  store.resolve("cancel", [{ kind: "gone", code: "005930", orderNo: "0000099" }]);
+  expect(store.snapshot()).toMatchObject([{ kind: "gone", orderNo: "0000099", afterHours: "post" }]);
+});
