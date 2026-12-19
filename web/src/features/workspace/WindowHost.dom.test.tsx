@@ -8,15 +8,17 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
 let renderCount = 0;
 
-vi.mock("./contents", () => ({
-  WINDOW_CONTENT: {
+vi.mock("./windowKindViews", () => ({
+  WINDOW_KIND_VIEWS: {
     trades: {
-      Content: ({ id }: { id: string }) => {
-        renderCount += 1;
-        return <div data-testid={`probe-${id}`} />;
+      content: {
+        Content: ({ id }: { id: string }) => {
+          renderCount += 1;
+          return <div data-testid={`probe-${id}`} />;
+        },
+        overflow: "hidden",
+        preload: () => {},
       },
-      overflow: "hidden",
-      preload: () => {},
     },
   },
 }));

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { toWireWindow } from "../persist/layoutWire";
+import { toWireWindow } from "../persist/windowStates";
 import { readDraftWindows } from "../persist/restore";
 import { WINDOW_KINDS, type WindowKind } from "./kinds";
 import { parsePlacement } from "./placement";

@@ -7,9 +7,9 @@ import { belowTopbar } from "../../ui/position";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
-import { KIND_ICONS } from "./kindIcons";
 import { closeWindow } from "./manage";
 import { focusOpenWindow, openWindowsLabel, statusLabel, toggleOpenWindowPin, useOpenWindowDetails, useOpenWindows, type OpenWindowRow } from "./openWindows";
+import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { matchesWindowKind } from "./windowPalette";
 
 const SEARCH_THRESHOLD = 8;
@@ -131,7 +131,7 @@ export function OpenWindowsMenu() {
             }}
           >
             {rows.map((row, index) => {
-              const KindIcon = KIND_ICONS[row.kind];
+              const KindIcon = WINDOW_KIND_VIEWS[row.kind].Icon;
               const subtitle = details.get(row.id) || undefined;
               const status = statusLabel(row);
               const closing = closeAvailability(layout, row);

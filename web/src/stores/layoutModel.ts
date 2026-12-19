@@ -35,7 +35,7 @@ import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/window
 import { withDefaultChartSettings } from "../layout/chartDefaults";
 import type { DockOrigins } from "../layout/dock/floats";
 import type { Size } from "../layout/dock/geometry";
-import { windowId, WINDOW_KINDS, type WindowId, type WindowIdentity } from "../layout/kinds";
+import { windowId, WINDOW_KINDS, type PinnedSymbolKind, type WindowId, type WindowIdentity, type WindowKind } from "../layout/kinds";
 import type { Placement } from "../layout/placement";
 import { defaultRanking } from "../layout/ranking";
 import type { GroupSymbols } from "../persist/groupSymbols";
@@ -65,19 +65,44 @@ export interface PeriodApplyAllResult {
   readonly snapshot: PeriodApplyAllSnapshot;
 }
 
-export type WatchlistWindowState = { id: WindowId; link: LinkColor | null; kind: "watchlist"; grid?: WatchGrid };
+type PinnedSymbol = { symbol?: SymbolCode };
+type NoFields = Record<never, never>;
 
-export type ScreenerWindowState = { id: WindowId; link: LinkColor | null; kind: "screener"; screen?: string };
+interface OtherWindowFields {
+  watchlist: { grid?: WatchGrid };
+  screener: { screen?: string };
+  trades: PinnedSymbol;
+  book: PinnedSymbol;
+  program: PinnedSymbol;
+  brokers: PinnedSymbol & { view?: BrokerView; cards?: BrokerCards; boardScope?: BrokerBoardScope };
+  order: PinnedSymbol & { venue: Venue };
+  normal_order: NoFields;
+  ranking: { ranking: Ranking };
+  premarket: PinnedSymbol;
+  themes: NoFields;
+  tape_matrix: { grid?: TapeGrid; show?: TapeMatrixShow };
+  whale: NoFields;
+  similar: { lastRef?: SimilarLastRef; filters?: SimilarWindowFilters };
+  index_intraday: { series?: IndexSeries[]; view?: IndexIntradayView };
+  investors: { view?: InvestorView };
+  news: { scope?: NewsScope };
+}
+
+export type OtherWindowState = { [K in OtherWindowKind]: { id: WindowId; link: LinkColor | null; kind: K } & OtherWindowFields[K] }[OtherWindowKind];
+export type WindowStateOf<K extends WindowKind> = Extract<WindowState, { kind: K }>;
+
 export type { BrokerBoardScope, BrokerCards, BrokerView };
-export type PinnableKind = "trades" | "book" | "program" | "premarket";
-export type PinnableWindowState = { id: WindowId; link: LinkColor | null; kind: PinnableKind; symbol?: SymbolCode };
-export type BrokersWindowState = { id: WindowId; link: LinkColor | null; kind: "brokers"; symbol?: SymbolCode; view?: BrokerView; cards?: BrokerCards; boardScope?: BrokerBoardScope };
-export type OrderWindowState = { id: WindowId; link: LinkColor | null; kind: "order"; venue: Venue; symbol?: SymbolCode };
-export type RankingWindowState = { id: WindowId; link: LinkColor | null; kind: "ranking"; ranking: Ranking };
-export type SimilarWindowState = { id: WindowId; link: LinkColor | null; kind: "similar"; lastRef?: SimilarLastRef; filters?: SimilarWindowFilters };
-export type IndexIntradayWindowState = { id: WindowId; link: LinkColor | null; kind: "index_intraday"; series?: IndexSeries[]; view?: IndexIntradayView };
-export type InvestorsWindowState = { id: WindowId; link: LinkColor | null; kind: "investors"; view?: InvestorView };
-export type NewsWindowState = { id: WindowId; link: LinkColor | null; kind: "news"; scope?: NewsScope };
+export type WatchlistWindowState = WindowStateOf<"watchlist">;
+export type ScreenerWindowState = WindowStateOf<"screener">;
+export type PinnableWindowState = WindowStateOf<PinnedSymbolKind>;
+export type BrokersWindowState = WindowStateOf<"brokers">;
+export type OrderWindowState = WindowStateOf<"order">;
+export type RankingWindowState = WindowStateOf<"ranking">;
+export type SimilarWindowState = WindowStateOf<"similar">;
+export type IndexIntradayWindowState = WindowStateOf<"index_intraday">;
+export type InvestorsWindowState = WindowStateOf<"investors">;
+export type NewsWindowState = WindowStateOf<"news">;
+export type TapeMatrixWindowState = WindowStateOf<"tape_matrix">;
 export type { InvestorPeriod, InvestorPreset, InvestorView, InvestorViewUnit, NewsScope };
 
 export function isNewsScope(value: unknown): value is NewsScope {
@@ -111,21 +136,6 @@ export function normalizeInvestorView(view: InvestorView | null | undefined): In
   if (view === null || view === undefined || isDefaultInvestorView(view)) return undefined;
   return { unit: view.unit, preset: view.preset, period: view.period };
 }
-
-export type TapeMatrixWindowState = { id: WindowId; link: LinkColor | null; kind: "tape_matrix"; grid?: TapeGrid; show?: TapeMatrixShow };
-export type OtherWindowState =
-  | { id: WindowId; link: LinkColor | null; kind: "themes" | "whale" | "normal_order" }
-  | WatchlistWindowState
-  | ScreenerWindowState
-  | PinnableWindowState
-  | BrokersWindowState
-  | OrderWindowState
-  | RankingWindowState
-  | SimilarWindowState
-  | IndexIntradayWindowState
-  | InvestorsWindowState
-  | NewsWindowState
-  | TapeMatrixWindowState;
 
 export const DEFAULT_ORDER_VENUE: Venue = "krx";
 

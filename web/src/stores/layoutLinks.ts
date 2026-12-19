@@ -1,23 +1,14 @@
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { LINK_COLORS } from "../api/linkColors";
-import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
+import { carriesPinnedSymbol, WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
 import { isIndexCode } from "../lib/symbol";
 import { readGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
 import { activeWindowId } from "./activeWindow";
-import type {
-  BrokersWindowState,
-  ChartWindowState,
-  EditableLayout,
-  OrderWindowState,
-  PinnableWindowState,
-  WindowState,
-} from "./layoutModel";
+import type { ChartWindowState, EditableLayout, PinnableWindowState, WindowState } from "./layoutModel";
 
 export const DEFAULT_LINK_COLOR: LinkColor = "a";
 export const LOCKED_WINDOW_NOTICE = "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.";
-
-const PINNABLE: ReadonlySet<WindowKind> = new Set<WindowKind>(["trades", "book", "program", "brokers", "order", "premarket"]);
 
 export const isChartWindow = (w: WindowState): w is ChartWindowState => w.kind === "chart";
 
@@ -97,7 +88,7 @@ export const linkedWindowCount = (windows: readonly WindowState[], link: LinkCol
 const senderLink = (layout: EditableLayout, sender: WindowId | null): LinkColor | null =>
   sender === null ? null : (layout.windows.find((w) => w.id === sender)?.link ?? null);
 
-export const isPinnableWindow = (w: WindowState): w is PinnableWindowState | BrokersWindowState | OrderWindowState => PINNABLE.has(w.kind);
+export const isPinnableWindow = (w: WindowState): w is PinnableWindowState => carriesPinnedSymbol(w.kind);
 
 export const isFollowsWindow = (w: WindowState): boolean => WINDOW_KINDS[w.kind].link === "follows";
 

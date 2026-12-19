@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { lazyWindow } from "./contents";
+import { lazyWindow } from "./windowKindViews";
 
 const Body = () => null;
 

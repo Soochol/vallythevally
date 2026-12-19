@@ -5,7 +5,7 @@ import { ApiRequestError } from "../api/http";
 import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../chart/settings";
 import { windowId } from "../layout/kinds";
 import { clearGrid, patchTapeMatrixFields } from "../layout/windows/tapeMatrixConfig";
-import { toWireWindow } from "./layoutWire";
+import { toWireWindow } from "./windowStates";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
 import { assertGrouped, MAX_WATCH_GROUPS, WATCHLISTS_VERSION } from "../lib/watchlist";

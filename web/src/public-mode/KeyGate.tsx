@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { canCreateWindow, type WindowKind } from "../layout/kinds";
+import { canCreateWindow, kindSpec, type WindowKind } from "../layout/kinds";
 import { readWizardProgress, type WizardStoredProgress } from "../vault-client/keyFlow";
 import { openKeyWizard, useWizardStore } from "../stores/setupWizardOpen";
 import { readDirectEnabled } from "../feed/direct/config";
@@ -13,8 +13,6 @@ import { openSystemSettings } from "../features/system-settings/open";
 
 export const KEY_GATE_TITLE = "주문하려면 증권사 키를 연결하세요";
 export const KEY_GATE_DESCRIPTION = "주문·잔고·미체결은 내 증권사 키로만 읽습니다.";
-
-export const KEY_GATED_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>(["order"]);
 
 export type KeyGateActionState = "connect" | "resume" | "restore";
 
@@ -37,7 +35,7 @@ function startKeyGateAction(state: KeyGateActionState): void {
 
 export function isKeyGated(kind: WindowKind, publicMode: boolean, hasAccount = false): boolean {
   if (!publicMode) return false;
-  if (KEY_GATED_KINDS.has(kind)) return !hasAccount;
+  if (kindSpec(kind).needsBrokerKey === true) return !hasAccount;
   return !canCreateWindow(kind);
 }
 

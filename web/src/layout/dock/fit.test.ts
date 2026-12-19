@@ -96,7 +96,7 @@ const lowGroups = (dock: DockPlacement, space: DockSpace) =>
     .filter(({ group: node, rect }) => rect.h < WINDOW_KINDS[kindOf(space.windows, node.active)].minSize.h + WINDOW_HEAD_HEIGHT)
     .map(({ group: node, rect }) => [node.active, rect.h]);
 
-test("빈 레이아웃에 창 열 가지를 차례로 더해도 어느 묶음도 고른 탭 종류의 최소 높이보다 낮게 그려지지 않는다", () => {
+test("빈 레이아웃에 모든 종류의 창을 차례로 더해도 어느 묶음도 고른 탭 종류의 최소 높이보다 낮게 그려지지 않는다", () => {
   const area = { w: 1392, h: 790 };
   let windows: WindowList = [c1];
   let dock = fitDock(null, windows);
@@ -106,17 +106,19 @@ test("빈 레이아웃에 창 열 가지를 차례로 더해도 어느 묶음도
     dock = selectTab(fitDock(dock, windows), added.id);
     expect({ kind, low: lowGroups(dock, { area, gap: 6, windows }) }).toEqual({ kind, low: [] });
   }
-  expect(listGroups(dock.root).flatMap((node) => node.tabs)).toHaveLength(19);
+  expect(listGroups(dock.root).flatMap((node) => node.tabs)).toHaveLength(WINDOW_KIND_LIST.length + 1);
 });
 
-test("창 열여섯 가지를 한꺼번에 기본 배치해도 어느 묶음도 고른 탭 종류의 최소 높이보다 낮게 그려지지 않는다", () => {
+test("모든 종류의 창을 한꺼번에 기본 배치해도 어느 묶음도 고른 탭 종류의 최소 높이보다 낮게 그려지지 않는다", () => {
   const windows: WindowList = [c1, ...WINDOW_KIND_LIST.filter((kind) => kind !== "chart").map((kind) => ref(kind, kind))];
   const area = { w: 1392, h: 790 };
-  const sideTabs = ["watchlist", "screener", "trades", "book", "program", "order", "normal_order", "ranking", "themes", "whale", "similar", "index_intraday", "investors", "news"];
+  const others = WINDOW_KIND_LIST.filter((kind) => kind !== "chart");
+  const wideTabs = others.filter((kind) => WINDOW_KINDS[kind].home === "wide");
+  const sideTabs = others.filter((kind) => WINDOW_KINDS[kind].home === "side");
   const unconstrained = defaultDock(windows);
-  expect(listGroups(unconstrained.root).map((node) => node.tabs)).toEqual([["c1"], ["brokers"], ["premarket"], ["tape_matrix"], sideTabs]);
+  expect(listGroups(unconstrained.root).map((node) => node.tabs)).toEqual([["c1"], ...wideTabs.map((kind) => [kind]), sideTabs]);
   const fitted = defaultDock(windows, { h: area.h, gap: 6 });
-  expect(listGroups(fitted.root).map((node) => node.tabs)).toEqual([["c1"], ["brokers", "premarket", "tape_matrix"], sideTabs]);
+  expect(listGroups(fitted.root).map((node) => node.tabs)).toEqual([["c1"], wideTabs, sideTabs]);
   expect(lowGroups(fitted, { area, gap: 6, windows })).toEqual([]);
 });
 

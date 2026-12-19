@@ -30,6 +30,14 @@ describe("windowPalette", () => {
     expect(matchesWindowKind("chart", "수급")).toBe(false);
   });
 
+  test("고른 종류만 묶음 순서와 묶음 안 순서대로 나누고 빈 묶음은 뺀다", () => {
+    expect(filterWindowKindGroups("", ["themes", "program", "chart", "watchlist"])).toEqual([
+      { family: "chart", label: "차트·분석", kinds: ["chart"] },
+      { family: "flow", label: "수급", kinds: ["program"] },
+      { family: "find", label: "종목 찾기", kinds: ["watchlist", "themes"] },
+    ]);
+  });
+
   test("별칭 검색으로 일별 투자자 창을 찾는다", () => {
     expect(filterWindowKindGroups("수급")).toEqual([
       { family: "flow", label: "수급", kinds: ["investors"] },

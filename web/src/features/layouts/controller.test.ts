@@ -6,7 +6,7 @@ import * as userData from "../../api/userData";
 import { type Autosave, startAutosave } from "../../persist/autosave";
 import { brokerBoardScopesKey, readBrokerBoardScopes } from "../../persist/brokerBoardScopes";
 import { groupSymbolsKey, readGroupSymbols } from "../../persist/groupSymbols";
-import { toWireWindow } from "../../persist/layoutWire";
+import { toWireWindow } from "../../persist/windowStates";
 import { restoreLayout } from "../../persist/restore";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";

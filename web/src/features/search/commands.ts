@@ -3,7 +3,7 @@ import { FIX_INVALID, type RunOutcome, type ScreenEditing } from "../screener/sc
 import { firstScreenerWindow, screenEditingFor } from "../screener/useScreenEditing";
 import { HOTKEY_ACTIONS, shortcutOf, type ActionKeys } from "../../lib/hotkeys";
 import { DESKTOP_QUERY } from "../../lib/media";
-import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS } from "../../layout/kinds";
+import { CREATABLE_WINDOW_KINDS, kindSpec, WINDOW_KINDS } from "../../layout/kinds";
 import { layoutCommands, useLayoutsStore } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
@@ -11,9 +11,8 @@ import { BacktestIcon, CameraIcon, CopyIcon, DockIcon, EtfIcon, FunnelIcon, Gear
 import { isPublicMode } from "../../api/serverMode";
 import { isOperator } from "../../session/session";
 import { railPagesFor } from "../page-rail/pages";
-import { KIND_ICONS } from "../workspace/kindIcons";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
-import { WINDOW_KEYWORDS } from "../workspace/windowPalette";
+import { WINDOW_KIND_VIEWS } from "../workspace/windowKindViews";
 import { applyArrangementHistory, leaveChartCellAfterDialogCloses } from "../workspace/useArrangementKeys";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { openSystemSettings } from "../system-settings/open";
@@ -50,9 +49,9 @@ const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: Heat
 const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS.map((kind): SearchCommand => ({
   id: `add-window-${kind}`,
   label: `${WINDOW_KINDS[kind].name} 창 더하기`,
-  keywords: WINDOW_KEYWORDS[kind] ? `창 추가 add ${kind} ${WINDOW_KEYWORDS[kind]}` : `창 추가 add ${kind}`,
+  keywords: ["창 추가 add", kind, kindSpec(kind).keywords].filter(Boolean).join(" "),
   group: "window",
-  icon: KIND_ICONS[kind],
+  icon: WINDOW_KIND_VIEWS[kind].Icon,
   run: () => {
     if (!getWorkspaceSurface().supportsWindowLayout) return;
     if (addWindow(kind, workspaceRoom()) === null) useSelectionStore.getState().showToast(kind === "chart" ? CHART_LIMIT_REASON : WINDOW_LIMIT_REASON);
