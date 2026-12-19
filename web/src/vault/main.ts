@@ -908,7 +908,9 @@ export class Vault {
   private async replace(draft: StoredKey): Promise<void> {
     const expectedAccount = this.shownAccount;
     const targetId = this.keyId;
-    const isTargetShown = () => this.viewMode === "key" && this.keyId === targetId && this.shownAccount === expectedAccount;
+    const revision = this.formRevision;
+    const isTargetShown = () =>
+      this.formRevision === revision && this.viewMode === "key" && this.keyId === targetId && this.shownAccount === expectedAccount;
     const account = await this.resolveActiveAccount();
     if (account === null) {
       this.clearRenderedKeys();
@@ -916,8 +918,15 @@ export class Vault {
       return;
     }
     if (account !== expectedAccount || targetId === null) {
+      if (this.formRevision === revision) {
+        this.formIntent = null;
+        this.syncBrokerFields();
+        this.updateFormFold();
+      }
       await this.refresh().catch(() => {});
-      this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
+      if (this.formRevision === revision && this.shownAccount === account) {
+        this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
+      }
       return;
     }
     let scoped: AccountVaultStore;
@@ -932,20 +941,25 @@ export class Vault {
     }
     const index = ids.indexOf(targetId);
     if (index < 0) {
+      if (isTargetShown()) {
+        this.formIntent = null;
+        this.syncBrokerFields();
+        this.updateFormFold();
+      }
       await this.refresh().catch(() => {});
-      this.note.textContent = KEY_NOT_FOUND;
+      if (isTargetShown()) this.note.textContent = KEY_NOT_FOUND;
       return;
     }
     const current = keys[index]!;
     const replacement: StoredKey = { ...draft, broker: current.broker, label: draft.label || current.label };
     const problem = keyProblem(replacement);
     if (problem !== null) {
-      this.note.textContent = problem;
+      if (isTargetShown()) this.note.textContent = problem;
       return;
     }
     const replacementId = await keyIdOf(replacement);
     if (ids.some((id, other) => other !== index && id === replacementId)) {
-      this.note.textContent = "이미 저장된 다른 키와 같은 앱키입니다. 저장하지 않았습니다.";
+      if (isTargetShown()) this.note.textContent = "이미 저장된 다른 키와 같은 앱키입니다. 저장하지 않았습니다.";
       return;
     }
     try {
@@ -966,7 +980,9 @@ export class Vault {
     }
     await this.refresh().catch(() => {});
     this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
-    if (stillShown) this.note.textContent = "키를 바꿨습니다.";
+    if (stillShown && this.formRevision === revision && this.viewMode === "key" && this.keyId === replacementId && this.shownAccount === account) {
+      this.note.textContent = "키를 바꿨습니다.";
+    }
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
   }
 }
