@@ -264,9 +264,10 @@ export class ChartTimeTravel {
     this.preserveMicroOnReset = regularOnly && isIntraday(next.period);
     const activeDate = this.host.feed().activeDate;
     const wasInJumpMode = activeDate !== null;
+    const activeKeep = prevPendingKeep ?? prevSettlingKeep;
     if (regularOnly && wasInJumpMode && !wasReturningToLive && isIntraday(next.period)) {
-      this.jumpInterval = prevJumpInterval;
-      this.pendingKeep = prevPendingKeep;
+      this.jumpInterval = activeKeep?.interval ?? prevJumpInterval;
+      this.pendingKeep = activeKeep;
       return activeDate;
     }
     const today = kstDateOf(nowSeconds());
@@ -277,7 +278,6 @@ export class ChartTimeTravel {
       this.pendingKeep = null;
       return undefined;
     }
-    const activeKeep = prevPendingKeep ?? prevSettlingKeep;
     if (regularOnly && !wasReturningToLive && activeKeep !== null) {
       this.jumpInterval = activeKeep.interval;
       this.pendingKeep = activeKeep;
