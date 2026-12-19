@@ -8,7 +8,8 @@ use crate::api::{BarField, Extreme, MinuteBarMode, QuoteTotalsMode, QuoteWallBas
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::Indicator;
 use crate::screener::line::{
-    Cell, Kind, Line, QuoteTotalsState, QuoteWallBar, QuoteWallPeak, extreme_field, kst_day_index, near, quote_wall_matches, stored_exponent, totals_state, within,
+    Cell, Kind, Line, PivotBreakoutOptions, PivotBreakoutState, QuoteTotalsState, QuoteWallBar, QuoteWallPeak, extreme_field, kst_day_index, near,
+    quote_wall_matches, stored_exponent, totals_state, within,
 };
 use crate::screener::memory::fold::{KindKey, PreviewBuf, build_bar_input, max_positive_shift};
 use crate::screener::minute::{
@@ -287,7 +288,7 @@ enum StockKindState {
     Plain,
     Extreme(VecDeque<usize>),
     Surge(u128),
-    Pivot { window: VecDeque<usize>, pivot_high: Option<u128> },
+    Pivot { window: VecDeque<usize>, state: PivotBreakoutState },
     Indicator(Vec<Folded>),
     QuoteTotals(QuoteTotalsState),
 }
@@ -363,7 +364,7 @@ impl StockMinuteFold {
                 build_extreme(&view, len, extreme, extreme_field(extreme), n as usize, Some(within_pct), recent_bars)
             }
             Kind::Surge { field, n, times } => build_surge(&view, len, field, n as usize, times, recent_bars),
-            Kind::VolumePivotBreakout { n } => build_volume_pivot_breakout(&view, len, n as usize, recent_bars),
+            Kind::VolumePivotBreakout(options) => build_volume_pivot_breakout(&view, len, &options, recent_bars),
             Kind::ValueRange { field, min, max } => {
                 let recent = len.saturating_sub(recent_bars);
                 let exp = stored_exponent(line.period, field);
@@ -467,15 +468,13 @@ impl StockMinuteFold {
                     }
                 }
             }
-            (Kind::VolumePivotBreakout { n }, StockKindState::Pivot { window, pivot_high }) => {
-                let n = *n as usize;
+            (Kind::VolumePivotBreakout(options), StockKindState::Pivot { window, state }) => {
+                let n = options.n as usize;
                 for i in old_len..new_len {
                     push_extreme_window(window, &view, i, BarField::Volume, Extreme::High, n);
-                    if pivot_high.is_some_and(|pivot| view.field_at(i, BarField::High) > pivot) {
+                    let is_new_vol_high = i + 1 >= n && view.field_at(i, BarField::Volume) == view.field_at(window[0], BarField::Volume);
+                    if state.step(options, i, view.field_at(i, BarField::High), view.field_at(i, BarField::Close), is_new_vol_high) {
                         self.last_hit = Some((i as u32, view.cell_at(i)));
-                    }
-                    if i + 1 >= n && view.field_at(i, BarField::Volume) == view.field_at(window[0], BarField::Volume) {
-                        *pivot_high = Some(view.field_at(i, BarField::High));
                     }
                 }
             }
@@ -664,22 +663,22 @@ impl StockMinuteFold {
                 }
                 hit
             }
-            (Kind::VolumePivotBreakout { n }, StockKindState::Pivot { window, pivot_high }) => {
+            (Kind::VolumePivotBreakout(options), StockKindState::Pivot { window, state }) => {
                 if unconfirmed_len == 1 {
                     let i = confirmed_len;
-                    return pivot_high.filter(|&pivot| full.field_at(i, BarField::High) > pivot).map(|_| full.cell_at(i));
+                    return state
+                        .preview_matches(options, i, full.field_at(i, BarField::High), full.field_at(i, BarField::Close))
+                        .then(|| full.cell_at(i));
                 }
-                let n = *n as usize;
+                let n = options.n as usize;
                 let mut tmp = window.clone();
-                let mut pivot = *pivot_high;
+                let mut tmp_state = *state;
                 let mut hit = None;
                 for i in confirmed_len..confirmed_len + unconfirmed_len {
-                    if i >= recent && pivot.is_some_and(|p| full.field_at(i, BarField::High) > p) {
-                        hit = Some(full.cell_at(i));
-                    }
                     push_extreme_window(&mut tmp, full, i, BarField::Volume, Extreme::High, n);
-                    if i + 1 >= n && full.field_at(i, BarField::Volume) == full.field_at(tmp[0], BarField::Volume) {
-                        pivot = Some(full.field_at(i, BarField::High));
+                    let is_new_vol_high = i + 1 >= n && full.field_at(i, BarField::Volume) == full.field_at(tmp[0], BarField::Volume);
+                    if tmp_state.step(options, i, full.field_at(i, BarField::High), full.field_at(i, BarField::Close), is_new_vol_high) && i >= recent {
+                        hit = Some(full.cell_at(i));
                     }
                 }
                 hit
@@ -949,24 +948,22 @@ fn build_surge(
 fn build_volume_pivot_breakout(
     view: &MinuteBarsView<'_>,
     len: usize,
-    n: usize,
+    options: &PivotBreakoutOptions,
     recent_bars: usize,
 ) -> (Option<(u32, Cell)>, StockKindState) {
+    let n = options.n as usize;
     let mut window = VecDeque::new();
-    let mut pivot_high = None;
+    let mut state = PivotBreakoutState::default();
     let mut last = None;
     let recent = len.saturating_sub(recent_bars);
     for i in 0..len {
         push_extreme_window(&mut window, view, i, BarField::Volume, Extreme::High, n);
-        let bar_high = view.field_at(i, BarField::High);
-        if i >= recent && pivot_high.is_some_and(|pivot| bar_high > pivot) {
+        let is_new_vol_high = i + 1 >= n && view.field_at(i, BarField::Volume) == view.field_at(window[0], BarField::Volume);
+        if state.step(options, i, view.field_at(i, BarField::High), view.field_at(i, BarField::Close), is_new_vol_high) && i >= recent {
             last = Some((i as u32, view.cell_at(i)));
         }
-        if i + 1 >= n && view.field_at(i, BarField::Volume) == view.field_at(window[0], BarField::Volume) {
-            pivot_high = Some(bar_high);
-        }
     }
-    (last, StockKindState::Pivot { window, pivot_high })
+    (last, StockKindState::Pivot { window, state })
 }
 
 fn build_indicator(
@@ -1461,5 +1458,58 @@ mod tests {
         assert_eq!(res_ema_no_cut, vec![None]);
         let res_ema_cut_d2 = ema_entry.evaluate_batch(&ema_line, &[(0, cut_d2)], &mut buf);
         assert_eq!(res_ema_cut_d2, vec![Some(today_midnight_unix(today) + 542 * 60)]);
+    }
+
+    #[test]
+    fn minute_pivot_breakout_options_match_across_advance_and_unconfirmed_preview() {
+        let prev = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let code = StockCode::parse("005930").unwrap();
+        let base = KstTime::from_kst_civil(prev, TimeOfDay::hms(9, 0, 0).unwrap()).unix();
+        let closed = Arc::new(ClosedPeriodEdition::from_stocks(
+            MinutePeriod::M5,
+            Some(prev),
+            [ClosedStockBars {
+                code,
+                bar_starts: vec![base, base + 300, base + 600, base + 900],
+                open_won: vec![1_000, 1_100, 1_200, 10_000],
+                high_won: vec![1_000, 1_100, 1_200, 10_000],
+                low_won: vec![1_000, 1_100, 1_200, 9_900],
+                close_won: vec![1_000, 1_100, 1_200, 9_950],
+                volume: vec![10, 20, 30, 100],
+                value_won: vec![10_000, 22_000, 36_000, 1_000_000],
+            }],
+        ));
+        let line = Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::VolumePivotBreakout(PivotBreakoutOptions {
+                n: 4,
+                streak: Some(2),
+                within: Some(2),
+                close_min_pct: Decimal::of(1.0),
+                close_max_pct: Decimal::of(10.0),
+            }),
+        };
+        let mut buf = PreviewBuf::default();
+        let (_, entry) = closed.fold_cache().get_or_create(1, today, 0, &line, 1);
+
+        let snap1 = live_snapshot(today, code, &[(540, 10_200.0, 200), (545, 10_500.0, 50)]);
+        let ctx_curr = make_ctx(today, time(today, 9, 6, 0), MinuteBarMode::Current, snap1.clone(), closed.clone());
+        let slices_curr = StockMinuteSlices::of(Some(&closed), &ctx_curr, MinutePeriod::M5, &code, None);
+        assert_eq!((slices_curr.today_confirmed.len(), slices_curr.today_unconfirmed.len()), (1, 1));
+        assert_eq!(entry.evaluate_batch(&line, &[(0, slices_curr)], &mut buf), vec![Some(today_midnight_unix(today) + 545 * 60)]);
+
+        let ctx_two_unconfirmed = make_ctx(today, time(today, 9, 5, 5), MinuteBarMode::Current, snap1.clone(), closed.clone());
+        let slices_two = StockMinuteSlices::of(Some(&closed), &ctx_two_unconfirmed, MinutePeriod::M5, &code, None);
+        assert_eq!((slices_two.today_confirmed.len(), slices_two.today_unconfirmed.len()), (0, 2));
+        let (_, fresh_entry) = closed.fold_cache().get_or_create(2, today, 0, &line, 1);
+        assert_eq!(fresh_entry.evaluate_batch(&line, &[(0, slices_two)], &mut buf), vec![Some(today_midnight_unix(today) + 545 * 60)]);
+
+        let snap2 = live_snapshot(today, code, &[(540, 10_200.0, 200), (545, 10_500.0, 50), (550, 9_800.0, 30)]);
+        let ctx_adv = make_ctx(today, time(today, 9, 11, 0), MinuteBarMode::Confirmed, snap2, closed.clone());
+        let slices_adv = StockMinuteSlices::of(Some(&closed), &ctx_adv, MinutePeriod::M5, &code, None);
+        assert_eq!(slices_adv.today_confirmed.len(), 2);
+        assert_eq!(entry.evaluate_batch(&line, &[(0, slices_adv)], &mut buf), vec![Some(today_midnight_unix(today) + 545 * 60)]);
     }
 }

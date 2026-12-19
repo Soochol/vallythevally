@@ -7,7 +7,9 @@ use indicators::{BarInput, Folded, Memory, PreviewScratch, StepValues, ValidSpec
 use crate::api::{BarField, Extreme, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest};
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::{INPUT_CLOSE, INPUT_HIGH, INPUT_LOW, INPUT_OPEN, INPUT_VOLUME, Indicator, IndicatorKey};
-use crate::screener::line::{Cell, Kind, Line, extreme_field, natural_value, near, stored_exponent, within};
+use crate::screener::line::{
+    Cell, Kind, Line, PivotBreakoutOptions, PivotBreakoutState, extreme_field, natural_value, near, stored_exponent, within,
+};
 use crate::screener::memory::{Bar, Edition, PeriodBars};
 use crate::screener::period::CalendarPeriod;
 
@@ -149,7 +151,7 @@ pub(crate) enum KindKey {
     NearExtreme(u8, u32, String),
     Surge(u8, u32, String),
     VolumePercent(String),
-    VolumePivotBreakout(u32),
+    VolumePivotBreakout(u32, Option<u32>, Option<u32>, Option<String>, Option<String>),
     Indicator(IndicatorKey),
     QuoteWall(u8, u8, u8, Option<u64>),
     QuoteTotals(u8, Option<String>, Option<u64>),
@@ -164,7 +166,13 @@ impl KindKey {
             Kind::NearExtreme { extreme, n, within_pct } => KindKey::NearExtreme(extreme_key(extreme), n, decimal_key(within_pct)),
             Kind::Surge { field, n, times } => KindKey::Surge(bar_field_key(field), n, decimal_key(times)),
             Kind::VolumePercent { min_pct } => KindKey::VolumePercent(decimal_key(min_pct)),
-            Kind::VolumePivotBreakout { n } => KindKey::VolumePivotBreakout(n),
+            Kind::VolumePivotBreakout(options) => KindKey::VolumePivotBreakout(
+                options.n,
+                options.streak,
+                options.within,
+                options.close_min_pct.map(decimal_key),
+                options.close_max_pct.map(decimal_key),
+            ),
             Kind::Indicator(ref indicator) => KindKey::Indicator(indicator.key()),
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
                 KindKey::QuoteWall(quote_wall_side_key(side), quote_wall_basis_key(basis), quote_wall_test_key(test), min_wall_won)
@@ -213,7 +221,7 @@ pub(crate) enum LineFold {
     },
     PivotTail {
         last_hits: Vec<Option<u32>>,
-        tail_pivot_high: Vec<Option<u128>>,
+        tail_state: Vec<PivotBreakoutState>,
     },
     Indicator {
         spec_count: usize,
@@ -430,16 +438,17 @@ fn build_volume_pivot_breakout(
     edition: &Edition,
     period: CalendarPeriod,
     split_open_bucket: bool,
-    n: u32,
+    options: PivotBreakoutOptions,
     recent_bars: usize,
 ) -> LineFold {
     let bars = edition.bars(period);
     let volume = bars.column(BarField::Volume);
     let high = bars.column(BarField::High);
-    let n = n as usize;
+    let close = bars.column(BarField::Close);
+    let n = options.n as usize;
     let stocks = edition.stocks.len();
     let mut last_hits = vec![None; stocks];
-    let mut tail_pivot_high = vec![None; stocks];
+    let mut tail_state = vec![PivotBreakoutState::default(); stocks];
     let mut window: VecDeque<usize> = VecDeque::new();
     for s in 0..stocks {
         if edition.stocks[s].delisted_on.is_some() {
@@ -449,7 +458,7 @@ fn build_volume_pivot_breakout(
         let len = range.len();
         let recent = len.saturating_sub(recent_bars);
         window.clear();
-        let mut pivot_high = None;
+        let mut state = PivotBreakoutState::default();
         let mut last = None;
         for i in 0..len {
             let val = volume.at(range.start + i);
@@ -460,18 +469,17 @@ fn build_volume_pivot_breakout(
             while window.front().is_some_and(|&j| i - j >= n) {
                 window.pop_front();
             }
+            let is_new_vol_high = i + 1 >= n && window[0] == i;
             let bar_high = high.at(range.start + i);
-            if i >= recent && pivot_high.is_some_and(|pivot| bar_high > pivot) {
+            let bar_close = close.at(range.start + i);
+            if state.step(&options, i, bar_high, bar_close, is_new_vol_high) && i >= recent {
                 last = Some(i as u32);
-            }
-            if i + 1 >= n && val == volume.at(range.start + window[0]) {
-                pivot_high = Some(bar_high);
             }
         }
         last_hits[s] = last;
-        tail_pivot_high[s] = pivot_high;
+        tail_state[s] = state;
     }
-    LineFold::PivotTail { last_hits, tail_pivot_high }
+    LineFold::PivotTail { last_hits, tail_state }
 }
 
 fn build_indicator(
@@ -563,7 +571,7 @@ impl LineFold {
             Kind::NewExtreme { extreme, field, n } => build_new_extreme(edition, period, split_open_bucket, extreme, field, n, recent_bars),
             Kind::NearExtreme { extreme, n, within_pct } => build_near_extreme(edition, period, split_open_bucket, extreme, n, within_pct, recent_bars),
             Kind::Surge { field, n, times } => build_surge(edition, period, split_open_bucket, field, n, times, recent_bars),
-            Kind::VolumePivotBreakout { n } => build_volume_pivot_breakout(edition, period, split_open_bucket, n, recent_bars),
+            Kind::VolumePivotBreakout(options) => build_volume_pivot_breakout(edition, period, split_open_bucket, options, recent_bars),
             Kind::ValueRange { field, min, max } => {
                 let col = bars.column(field);
                 let mut last_hits = vec![None; stocks];
@@ -734,8 +742,8 @@ impl LineFold {
                 let prev = bars.column(BarField::Volume).at(closed_range.end - 1);
                 prev > 0 && Exact::new(false, active_bar.field(BarField::Volume), 2) >= min_pct.times(prev)
             }
-            (Kind::VolumePivotBreakout { .. }, LineFold::PivotTail { tail_pivot_high, .. }) => {
-                tail_pivot_high[stock].is_some_and(|pivot| active_bar.field(BarField::High) > pivot)
+            (Kind::VolumePivotBreakout(options), LineFold::PivotTail { tail_state, .. }) => {
+                tail_state[stock].preview_matches(options, closed_len, active_bar.field(BarField::High), active_bar.field(BarField::Close))
             }
             (Kind::Indicator(indicator), LineFold::Indicator { spec_count, states, .. }) => {
                 let folded_slice = &states[stock * spec_count..(stock + 1) * spec_count];
@@ -769,10 +777,10 @@ impl LineFold {
                     + last_hits.capacity() * size_of::<Option<u32>>()
                     + tail_sum.capacity() * size_of::<Option<u128>>()
             }
-            LineFold::PivotTail { last_hits, tail_pivot_high } => {
+            LineFold::PivotTail { last_hits, tail_state } => {
                 size_of::<Self>()
                     + last_hits.capacity() * size_of::<Option<u32>>()
-                    + tail_pivot_high.capacity() * size_of::<Option<u128>>()
+                    + tail_state.capacity() * size_of::<PivotBreakoutState>()
             }
             LineFold::Indicator { last_hits, states, .. } => {
                 let folded_bytes: usize = states.iter().map(Folded::bytes).sum();
@@ -952,11 +960,56 @@ mod tests {
     }
 
     fn pivot_breakout_with_active(closed: &[(u64, u64)], active_high: u64, recent_bars: u64) -> Option<Cell> {
+        pivot_breakout_with_options(
+            closed,
+            active_high,
+            active_high,
+            recent_bars,
+            PivotBreakoutOptions { n: 4, streak: None, within: None, close_min_pct: None, close_max_pct: None },
+        )
+    }
+
+    fn pivot_breakout_with_options(
+        closed: &[(u64, u64)],
+        active_high: u64,
+        active_close: u64,
+        recent_bars: u64,
+        options: PivotBreakoutOptions,
+    ) -> Option<Cell> {
         let (_dir, edition) = pivot_edition(closed);
-        let line = Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(recent_bars).unwrap(), kind: Kind::VolumePivotBreakout { n: 4 } };
+        let line = Line {
+            period: ScreenPeriod::Day,
+            recent_bars: RecentBars::try_from(recent_bars).unwrap(),
+            kind: Kind::VolumePivotBreakout(options),
+        };
         let fold = LineFold::build(&edition, CalendarPeriod::Day, false, &line);
-        let active = ActiveBar::from_bar(Bar { open: active_high, high: active_high, low: active_high, close: active_high, volume: 1, traded: 1 });
+        let active = ActiveBar::from_bar(Bar {
+            open: active_close,
+            high: active_high,
+            low: active_close.min(active_high),
+            close: active_close,
+            volume: 1,
+            traded: 1,
+        });
         fold.last_candidate(&edition, false, &line, 0, Some((999, active)), &mut PreviewBuf::default())
+    }
+
+    #[test]
+    fn active_bar_preview_respects_pivot_breakout_streak_within_and_close_range() {
+        let closed = [(1_000, 1), (1_100, 2), (1_200, 3), (10_000, 10), (9_500, 4), (10_500, 20)];
+        let options = PivotBreakoutOptions {
+            n: 4,
+            streak: Some(2),
+            within: Some(2),
+            close_min_pct: Decimal::of(2.0),
+            close_max_pct: Decimal::of(10.0),
+        };
+        assert_eq!(pivot_breakout_with_options(&closed, 10_600, 10_500, 1, options), Some(999));
+        assert_eq!(pivot_breakout_with_options(&closed, 10_600, 10_100, 1, options), None);
+        assert_eq!(pivot_breakout_with_options(&closed, 10_600, 11_100, 1, options), None);
+        assert_eq!(pivot_breakout_with_options(&closed, 10_000, 10_000, 1, options), None);
+        let tight = PivotBreakoutOptions { within: Some(1), ..options };
+        assert_eq!(pivot_breakout_with_options(&closed, 10_600, 10_500, 1, tight), None);
     }
 
     #[test]

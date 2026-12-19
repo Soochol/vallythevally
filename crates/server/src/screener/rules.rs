@@ -2,7 +2,7 @@ use std::fmt;
 
 use super::exact::Decimal;
 use super::indicator::Indicator;
-use super::line::{Kind, Line};
+use super::line::{Kind, Line, PivotBreakoutOptions};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
 use super::minute::QuoteColumnNeeds;
@@ -214,9 +214,44 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
             let min_pct = Allowed::Positive.decimal("minPct", min_pct)?;
             line(period, recent_bars, Kind::VolumePercent { min_pct })
         }
-        Condition::VolumePivotBreakout { period, recent_bars, n } => {
+        Condition::VolumePivotBreakout {
+            period,
+            recent_bars,
+            n,
+            streak,
+            within,
+            close_vs_pivot_min_pct,
+            close_vs_pivot_max_pct,
+        } => {
             at_least_one("n", n)?;
-            line(period, recent_bars, Kind::VolumePivotBreakout { n })
+            if let Some(s) = streak {
+                at_least_one("streak", s)?;
+            }
+            if let Some(w) = within {
+                at_least_one("within", w)?;
+            }
+            let close_min_pct = close_vs_pivot_min_pct
+                .map(|v| Allowed::Any.decimal("closeVsPivotMinPct", v))
+                .transpose()?;
+            let close_max_pct = close_vs_pivot_max_pct
+                .map(|v| Allowed::Any.decimal("closeVsPivotMaxPct", v))
+                .transpose()?;
+            if let (Some(lo), Some(hi)) = (close_vs_pivot_min_pct, close_vs_pivot_max_pct)
+                && lo > hi
+            {
+                return Err(format!("closeVsPivotMinPct는 closeVsPivotMaxPct 이하여야 합니다: min={lo}, max={hi}"));
+            }
+            line(
+                period,
+                recent_bars,
+                Kind::VolumePivotBreakout(PivotBreakoutOptions {
+                    n,
+                    streak,
+                    within,
+                    close_min_pct,
+                    close_max_pct,
+                }),
+            )
         }
         Condition::MaPosition { period, recent_bars, field, method, length, side } => {
             indicator_length("length", length)?;
@@ -418,6 +453,18 @@ mod tests {
             (example("volume_pivot_breakout"), Ok(())),
             (with("volume_pivot_breakout", "n", json!(1)), Ok(())),
             (with("volume_pivot_breakout", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
+            (with("volume_pivot_breakout", "streak", json!(2)), Ok(())),
+            (with("volume_pivot_breakout", "streak", json!(0)), refused("streak는 1 이상이어야 합니다")),
+            (with("volume_pivot_breakout", "within", json!(5)), Ok(())),
+            (with("volume_pivot_breakout", "within", json!(0)), refused("within는 1 이상이어야 합니다")),
+            (
+                json!({"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 20, "streak": 2, "within": 10, "closeVsPivotMinPct": -3.0, "closeVsPivotMaxPct": 15.0}),
+                Ok(()),
+            ),
+            (
+                json!({"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 20, "closeVsPivotMinPct": 10.0, "closeVsPivotMaxPct": 5.0}),
+                refused("closeVsPivotMinPct는 closeVsPivotMaxPct 이하여야 합니다: min=10, max=5"),
+            ),
         ];
         for (condition, expected) in cases {
             assert_eq!(judged(condition.clone()), expected, "{condition}");
