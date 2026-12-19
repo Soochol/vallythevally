@@ -1101,11 +1101,7 @@ export class ChartTimeTravel {
       }
       const end = this.jumpInterval ? lastBarBefore(bars, this.jumpInterval) : null;
       if (end === null && this.jumpInterval !== null && h.nextBefore !== null) {
-        this.host.setReady(null);
-        this.extendingJump = true;
-        this.host.onStatus({ kind: "loading" });
-        this.renderBadge();
-        void this.extendJumpToInterval(this.jumpInterval, this.jumpToken);
+        this.startJumpExtend(this.jumpInterval);
       } else {
         this.publishReady({ kind: "ready", latest, prev: bars[bars.length - 2] ?? null, isCurrent: false, olderError: null, olderLoading: false, historyEnd: null });
         if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
@@ -1128,6 +1124,14 @@ export class ChartTimeTravel {
     this.host.legendScheduler().renderLegend();
     this.updateHistoryEnd();
     this.host.notifyViewport();
+  }
+
+  private startJumpExtend(target: BarInterval): void {
+    this.host.setReady(null);
+    this.extendingJump = true;
+    this.host.onStatus({ kind: "loading" });
+    this.renderBadge();
+    void this.extendJumpToInterval(target, this.jumpToken);
   }
 
   private async extendJumpToInterval(target: BarInterval, token: number): Promise<void> {
@@ -1240,7 +1244,6 @@ export class ChartTimeTravel {
         this.host.viewport().silently(() => {
           this.host.setBars(bars, true);
           this.host.indicators().reset(h);
-          if (pendingKeep === null) this.host.viewport().showLatest();
         });
         if (pendingKeep !== null) {
           this.host.setReady(null);
@@ -1248,19 +1251,24 @@ export class ChartTimeTravel {
           void this.settleKeep(pendingKeep, this.jumpToken);
           return;
         }
+        const inJumpMode = this.host.feed().activeDate !== null;
+        const end = inJumpMode && this.jumpInterval !== null ? lastBarBefore(bars, this.jumpInterval) : null;
+        if (inJumpMode && this.jumpInterval !== null && end === null && h.nextBefore !== null) {
+          this.startJumpExtend(this.jumpInterval);
+          return;
+        }
+        if (end === null) this.host.viewport().silently(() => this.host.viewport().showLatest());
         this.publishReady({
           kind: "ready",
           latest,
           prev: bars[bars.length - 2] ?? null,
-          isCurrent: h.current !== null && latest.t === h.current.t,
+          isCurrent: !inJumpMode && h.current !== null && latest.t === h.current.t,
           olderError: null,
           olderLoading: false,
           historyEnd: null,
         });
-        if (this.host.feed().activeDate !== null && this.jumpInterval) {
-          const end = lastBarBefore(bars, this.jumpInterval);
-          if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
-        }
+        if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
+        if (inJumpMode) this.renderBadge();
         this.host.compare().coverFrom(this.host.legendScheduler().leftT());
         this.host.legendScheduler().renderLegend();
         this.updateHistoryEnd();
