@@ -4,7 +4,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { PendingWrite } from "./pendingWrites";
 import { cashMarginLimit } from "../../orders/order/funds";
-import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, deductBuyingPower, deductOrderable, type DragSource, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
+import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, deductBuyingPower, deductOrderable, type DragSource, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, splitAfterHours, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
 
 const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number, code = "005930", credit = false): TradingOpenOrder => ({
   orderNo, code, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "090000", originalOrderNo: null, venue: "krx", credit,
@@ -478,4 +478,29 @@ test("deductBuyingPower deducts cash and cash_margin limits without touching cre
     amount: 600_000,
     cashAmount: 600_000,
   });
+});
+
+const afterHoursOrder = (orderNo: string, side: "buy" | "sell", quantity: number, afterHours: "pre" | "post" = "post"): TradingOpenOrder => ({ ...order(orderNo, side, 0, quantity), afterHours });
+
+test("시간외 주문은 미체결과 접수 표시 모두에서 나머지와 가른다. 사다리 칩과 시계 합계는 나머지만, 시간외 합계는 시간외만 센다", () => {
+  const writes: PendingWrite[] = [
+    { kind: "sending", key: "send-1", code: "005930", since: 1, side: "sell", price: 0, quantity: 2, listedWhenIn: 0, afterHours: "post" },
+    { kind: "sending", key: "send-2", code: "005930", since: 1, side: "buy", price: 71_000, quantity: 1, listedWhenIn: 0 },
+    { kind: "placed", code: "005930", since: 1, order: afterHoursOrder("0000010", "buy", 4) },
+    { kind: "canceling", key: "cancel-1", code: "005930", since: 1, orderNo: "0000003" },
+    { kind: "canceling", key: "cancel-2", code: "005930", since: 1, orderNo: "0000001" },
+    { kind: "canceling-price", key: "cancel-3", code: "005930", since: 1, side: "buy", price: 71_000 },
+  ];
+  const split = splitAfterHours([order("0000001", "buy", 71_000, 5), afterHoursOrder("0000003", "sell", 3, "pre")], writes);
+  expect(split.regular.orders.map((o) => o.orderNo)).toEqual(["0000001"]);
+  expect(split.afterHours.orders.map((o) => o.orderNo)).toEqual(["0000003"]);
+  expect(split.regular.writes.map((w) => ("key" in w ? w.key : w.kind))).toEqual(["send-2", "cancel-2", "cancel-3"]);
+  expect(split.afterHours.writes.map((w) => ("key" in w ? w.key : w.kind))).toEqual(["send-1", "placed", "cancel-1"]);
+
+  const regular = groupWithPending(split.regular.orders, split.regular.writes, "005930");
+  const afterHours = groupWithPending(split.afterHours.orders, split.afterHours.writes, "005930");
+  expect(sideTotal(regular, "buy")).toEqual({ quantity: 5, count: 1 });
+  expect(sideTotal(regular, "sell")).toEqual({ quantity: 0, count: 0 });
+  expect(sideTotal(afterHours, "sell")).toEqual({ quantity: 3, count: 1 });
+  expect(sideTotal(afterHours, "buy")).toEqual({ quantity: 4, count: 1 });
 });

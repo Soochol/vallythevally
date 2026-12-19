@@ -15,7 +15,7 @@ import type { BookFeed } from "../book/useBookFeed";
 import { useShownRejection } from "../market-window/feedStatus";
 import { basePrice, type LadderQuotes } from "../market-window/ladder";
 import { cashBuyReserve, reservedCashFor } from "./cashBuyReserve";
-import { atLivePrice, holdingOf, holdingsForFunding, sellOrderQuantity } from "./holdingSummary";
+import { atLivePrice, holdingOf, holdingsForFunding } from "./holdingSummary";
 import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { createOrderCommands, type OrderCommandContext, type OrderCommands } from "./orderCommand";
@@ -27,7 +27,7 @@ import { useEngineHold, useEngineRoute } from "./UnresolvedOrders";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
 import { isNewOrderBlockText, useNewOrderBlock } from "./useNewOrderBlock";
 import { usePickableOrderAccount } from "./useOrderAccount";
-import { type OrderAccess, type OrderBoardData, useOrderAccess, useOrderData, useOrderFunding } from "./useOrderData";
+import { type OrderAccess, type OrderBoardData, sellOrderedOf, useOrderAccess, useOrderData, useOrderFunding } from "./useOrderData";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 
@@ -184,7 +184,7 @@ export function useOrderSession(
     },
   );
 
-  const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt, funding === "credit");
+  const sellOrdered = sellOrderedOf(data, code, funding === "credit");
   const rejection = useShownRejection(feed.rejected, market.feedClosed);
   const statusBar: OrderStatusBarProps = {
     status: writes.status,

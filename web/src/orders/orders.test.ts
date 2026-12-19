@@ -114,6 +114,24 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(sentOrders()[0]!.command).toMatchObject({ price: { kind: "best_limit" } });
   });
 
+  test("시간외 종가 주문은 가격 없이 접수 구간을 담아 보내고, 지원하지 않는 계좌와 미체결 표시에 그 구간이 남는다", async () => {
+    const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000556", symbol: "005930", side: "sell", price: { kind: "after_hours_close", session: "post" }, quantity: 10, remainingQuantity: 10, placedAtMs: Date.UTC(2026, 11, 1, 6, 35, 0), credit: false }] };
+    const { orders, sentOrders } = harness((call) => (call.type === "order" ? ok({ type: "order_accepted", orderNo: "0000779", duplicate: false }) : call.type === "open_orders" ? ok(open) : ok(ACCOUNTS)));
+    const command = await orders.place({ ...place, commandId: "cmd-afterhours-00001", afterHours: "post", price: undefined, venue: "krx" });
+    expect([command.state, command.price, command.venue]).toEqual(["accepted", null, "krx"]);
+    expect(sentOrders()[0]!.command).toMatchObject({ venue: "krx", price: { kind: "after_hours_close", session: "post" } });
+    const listed = await orders.openOrders(KIWOOM_REF);
+    expect(listed.orders).toMatchObject([{ orderNo: "0000556", price: 0, afterHours: "post" }]);
+
+    const narrow: TradingCapabilities = { ...BROKERS.kiwoom.trading, prices: ["limit"] };
+    const narrowAccounts: GatewayReply = { type: "accounts", items: [{ target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "좁은 계좌", capabilities: narrow }], orderSwitch: true };
+    const refusing = harness(() => ok(narrowAccounts));
+    await refusing.orders.status();
+    const refused = await refusing.orders.place({ ...place, commandId: "cmd-afterhours-00002", afterHours: "pre", price: undefined, venue: "krx" });
+    expect([refused.state, refused.reason]).toEqual(["rejected", "invalid_order"]);
+    expect(refusing.sentOrders()).toHaveLength(0);
+  });
+
   test("계좌 기능 집합 밖의 가격 종류·경로·정정은 게이트웨이에 보내지 않고 거절한다", async () => {
     const narrow: TradingCapabilities = { ...BROKERS.kiwoom.trading, prices: ["limit"], venues: ["krx"], amend: "none" };
     const accounts: GatewayReply = { type: "accounts", items: [{ target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "좁은 계좌", capabilities: narrow }], orderSwitch: true };

@@ -28,6 +28,44 @@ export interface PriceGroup {
 
 export const groupKey = (side: OrderSide, price: number): string => `${side}:${price}`;
 
+export const isAfterHoursOrder = (order: TradingOpenOrder): boolean => order.afterHours !== undefined;
+
+export interface OrderSet {
+  readonly orders: readonly TradingOpenOrder[];
+  readonly writes: readonly PendingWrite[];
+}
+
+export interface AfterHoursSplit {
+  readonly regular: OrderSet;
+  readonly afterHours: OrderSet;
+}
+
+export function splitAfterHours(orders: readonly TradingOpenOrder[], writes: readonly PendingWrite[]): AfterHoursSplit {
+  const afterHoursNos = new Set([
+    ...orders.filter(isAfterHoursOrder).map((order) => order.orderNo),
+    ...writes.flatMap((write) => (write.kind === "placed" && isAfterHoursOrder(write.order) ? [write.order.orderNo] : [])),
+  ]);
+  const isAfterHoursWrite = (write: PendingWrite): boolean => {
+    switch (write.kind) {
+      case "sending":
+        return write.afterHours !== undefined;
+      case "placed":
+        return isAfterHoursOrder(write.order);
+      case "canceling":
+      case "modifying":
+      case "failed":
+      case "gone":
+        return afterHoursNos.has(write.orderNo);
+      case "canceling-price":
+        return false;
+    }
+  };
+  return {
+    regular: { orders: orders.filter((order) => !isAfterHoursOrder(order)), writes: writes.filter((write) => !isAfterHoursWrite(write)) },
+    afterHours: { orders: orders.filter(isAfterHoursOrder), writes: writes.filter(isAfterHoursWrite) },
+  };
+}
+
 export interface PriceKey {
   readonly side: OrderSide;
   readonly price: number;

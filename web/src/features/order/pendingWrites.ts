@@ -1,3 +1,4 @@
+import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 
@@ -18,7 +19,7 @@ export type PendingWriteFilter =
   | { readonly scope: string; readonly code?: string; readonly owner?: string };
 
 export type PendingWrite = Stamped & (
-  | { readonly kind: "sending"; readonly key: string; readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly listedWhenIn: number; readonly credit?: boolean }
+  | { readonly kind: "sending"; readonly key: string; readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly listedWhenIn: number; readonly credit?: boolean; readonly afterHours?: AfterHoursSession }
   | { readonly kind: "canceling"; readonly key: string; readonly orderNo: string }
   | { readonly kind: "canceling-price"; readonly key: string; readonly side: OrderSide; readonly price: number }
   | { readonly kind: "modifying"; readonly key: string; readonly orderNo: string }
