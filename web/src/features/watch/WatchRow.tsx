@@ -17,12 +17,10 @@ import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_PAIR_ROW_HEIGHT, PairCell, SymbolName, listRowFill } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { insertMemoAboveRow, searchAboveRow } from "./memoActions";
-import { removeSymbolFromWatchlist } from "./membershipActions";
+import { insertMemoAboveRow, searchAboveRow } from "./watchlistEdits";
 import { QuoteCells, quoteCellIds, TradedValueText } from "./QuoteCells";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { WatchViBadge } from "./WatchViBadge";
-import { removalUndo } from "./removalUndo";
 import type { ActiveRowStore, RowPreviewStore } from "./watchKeys";
 
 export interface WatchRowMenuState {
@@ -85,20 +83,6 @@ const isEnteringFilledList = (listId: string, index: number): boolean =>
 function compareWatchSymbol(code: SymbolCode, name: string) {
   const cellId = useSelectionStore.getState().activeCell;
   addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), code, name);
-}
-
-export function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, wholeList = false): boolean {
-  if (wholeList) return removeSymbolFromWatchlist(list.id, row.code, name);
-  const undo = removalUndo(useWatchlistStore.getState().removeRowWithUndo(list.id, row));
-  if (!undo) return false;
-  const updated = useWatchlistStore.getState().lists.find((l) => l.id === list.id);
-  const stillInGroup = updated?.groups.some((g) => g.symbols.includes(row.code)) ?? false;
-  const place = list.groups.find((g) => g.id === row.groupId)?.name || "이 자리";
-  useSelectionStore.getState().showToast(
-    stillInGroup ? `${place}에서 뺐습니다: ${name}` : `관심종목에서 뺐습니다: ${name}`,
-    undo,
-  );
-  return true;
 }
 
 function WatchRowFrame({ list, code, groupId, index, columns, withChange, template, sender, activeRow, selection, menuOpen, dropBefore, dragging, onMoveRow, onRemoveRow, onInsertBlankAbove, onOpenMenu, drag }: RowProps) {

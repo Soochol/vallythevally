@@ -1,14 +1,14 @@
 import { type RefObject, useCallback, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import {
-  createList,
   defaultPutGroup,
   newWatchlistOffer,
 } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
-import { useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { useWatchlists } from "../../stores/watchlist";
 import { ChevronIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import { createWatchlistAsPutTarget } from "../watch/watchlistEdits";
 
 export function PutTargetPill({ list, above, pillRef, onType, onBack }: { list: Watchlist; above?: string; pillRef: RefObject<HTMLButtonElement | null>; onType(char: string): void; onBack(): void }) {
   const lists = useWatchlists();
@@ -46,13 +46,7 @@ export function PutTargetPill({ list, above, pillRef, onType, onBack }: { list: 
         disabled: !offer.ok,
         hint: offer.ok ? undefined : offer.problem,
         onSelect: () => {
-          if (!offer.ok) return;
-          const listId = crypto.randomUUID();
-          const firstGroupId = crypto.randomUUID();
-          const removal = useWatchlistStore.getState().editListsWithUndo((current) => createList(current, listId, offer.name, firstGroupId));
-          if (removal !== null) {
-            useSelectionStore.getState().setPutTarget({ listId, groupId: firstGroupId });
-          }
+          if (offer.ok) createWatchlistAsPutTarget(offer.name);
         },
       } satisfies MenuItem,
     ] : []),

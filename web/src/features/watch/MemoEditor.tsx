@@ -1,11 +1,11 @@
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import { MAX_WATCH_MEMO } from "../../lib/watchlist";
-import { useWatchlistStore } from "../../stores/watchlist";
 import { Popover } from "../../ui/Popover";
 import { PopGroup, PopoverFrame } from "../overlay/PopoverFrame";
 import { MEMO_COLOR_NAMES, MEMO_COLORS, memoColorToken } from "./memoColors";
 import { MEMO_ICON_NAMES, MEMO_ICONS, MemoIcon } from "./memoIcons";
+import { editMemo } from "./watchlistEdits";
 
 interface MemoEditorProps {
   readonly listId: string;
@@ -25,7 +25,7 @@ export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEdito
     },
   }));
   const edit = (name: string, icon: string | undefined, color: string | undefined) =>
-    useWatchlistStore.getState().editMemo(listId, group.id, { name, icon, color });
+    editMemo(listId, group.id, { name, icon, color });
   return (
     <Popover anchor={row} follow role="dialog" aria-label="빈칸/메모 고치기" className="watch-memo-pop" onClose={onClose} onKeyDown={(e) => e.stopPropagation()}>
       <PopoverFrame

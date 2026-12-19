@@ -2,22 +2,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import { allWatchlistSymbols, dropRow, type DropTarget, moveRowInCell, rowExists, rowKey, type RowStep, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
+import { allWatchlistSymbols, dropRow, type DropTarget, rowExists, rowKey, type RowStep, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { watchMicroBook } from "../../stores/watchMicro";
-import { resolveList, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { resolveList, useWatchlists } from "../../stores/watchlist";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
-import { dropVacantMemo, eraseMemo, stepMemo } from "../watch/memoActions";
 import { MemoEditor } from "../watch/MemoEditor";
-import { applyWatchPackToList } from "../watch/membershipActions";
 import { WATCH_PACKS } from "../../lib/watchPacks";
 import { useWatchWindowLease } from "../watch/watchLease";
 import { WatchSpotMenu, type WatchSpotMenuState } from "../watch/WatchSpotMenu";
+import { applyWatchPackToList, dropVacantMemo, dropWatchRow, eraseMemo, reorderWatchRow, stepMemo, stepWatchRow } from "../watch/watchlistEdits";
 import { memoHeadsOf, sameSymbols, WATCH_FIRST_PAINT_HEIGHT, WATCH_PHONE_BLANK_HEIGHT, WATCH_PHONE_MEMO_HEIGHT } from "../watch/watchVirtual";
 import {
   type PhoneWatchSortState,
@@ -280,11 +279,8 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   }, []);
 
   const moveRow = useCallback((row: WatchRowRef, step: RowStep) => {
-    const current = listRef.current;
-    const moved = moveRowInCell(current, current.groups.map((group) => group.id), row, step);
-    if (moved === null) return;
-    useWatchlistStore.getState().editWithUndo(current.id, () => moved.list);
-    setFocusRow(moved.row);
+    const moved = stepWatchRow(listRef.current, row, step);
+    if (moved !== null) setFocusRow(moved);
   }, []);
 
   const openSpotMenu = (memoId: string | null, x: number, y: number, trigger: HTMLElement | null) => {
@@ -305,7 +301,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     dragCleanupRef.current?.();
   }, []);
 
-  const startPointerDrag = useCallback((pointerId: number, initialY: number, row: WatchRowRef, onHoldRelease?: () => void) => {
+  const startPointerDrag = useCallback((pointerId: number, initialY: number, row: WatchRowRef, name: string, onHoldRelease?: () => void) => {
     dragCleanupRef.current?.();
     setSwipedRow(null);
     setDragged(row);
@@ -376,13 +372,12 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       detach();
       if (hadPendingFrame && event.type === "pointerup") updateTarget();
       if (event.type === "pointerup" && targetHit !== null) {
-        const currentList = listRef.current;
-        const store = useWatchlistStore.getState();
+        const listId = listRef.current.id;
         const { target, index: targetIndex } = targetHit;
         if (row.groupId === target.groupId) {
-          if (targetIndex !== null) store.move(currentList.id, row, targetIndex);
-        } else if ("list" in dropRow(currentList, row, target, "move")) {
-          store.dropRow(currentList.id, row, target, "move");
+          if (targetIndex !== null) reorderWatchRow(listId, row, targetIndex);
+        } else {
+          dropWatchRow(listId, row, listId, target, "move", name);
         }
       }
       setDragged(null);

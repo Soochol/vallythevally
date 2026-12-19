@@ -20,7 +20,8 @@ import { balanceColumns, groupLines, keepColumns, type ListLayout, planListColum
 import type { HeatmapSettings } from "./settings";
 import { rateIntensityLevel } from "./themeInlineEdit";
 import { TileMenu, type TileMenuState } from "./TileMenu";
-import { addToWatchlist, type ThemeChoice } from "./themeQuickEdit";
+import type { ThemeChoice } from "./themeQuickEdit";
+import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
 import { useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 
@@ -779,7 +780,7 @@ const ListGroup = memo(function ListGroup({
           menu={menu}
           root={root}
           onSend={() => send({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
-          onAddToWatchlist={() => addToWatchlist(menu.code, names.get(menu.code) ?? menu.code)}
+          onAddToWatchlist={() => putWatchSymbolAtPutTarget({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
           onShowThemes={() => setMenu({ ...menu, kind: "themes" })}
           onBack={() => setMenu({ ...menu, kind: "actions" })}
           onAdd={(target) => edit.addSymbol(target.id, menu.code, names.get(menu.code) ?? menu.code)}

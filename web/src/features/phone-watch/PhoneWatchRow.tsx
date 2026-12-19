@@ -18,7 +18,7 @@ import { useWatchQuote } from "../../stores/watchQuote";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { WatchViBadge } from "../watch/WatchViBadge";
 import { deriveWatchConsensus } from "./model";
-import { removePhoneWatchRow } from "./PhoneWatchRowMenu";
+import { removeWatchRow } from "../watch/watchlistEdits";
 import { usePhoneSparkline } from "./sparklineBook";
 import { LONG_PRESS_MOVE_PX, LONG_PRESS_MS } from "./useLongPress";
 
@@ -67,7 +67,7 @@ export interface PhoneWatchRowProps {
   ) => void;
   readonly onMoveRow: (row: WatchRowRef, step: RowStep) => void;
   readonly onOpenMenu: (row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null) => void;
-  readonly onPointerDragStart: (pointerId: number, clientY: number, row: WatchRowRef, onHoldRelease?: () => void) => void;
+  readonly onPointerDragStart: (pointerId: number, clientY: number, row: WatchRowRef, name: string, onHoldRelease?: () => void) => void;
 }
 
 function symbolSublabel(info: SymbolInfo | undefined): string | null {
@@ -184,7 +184,7 @@ function PhoneWatchRowFrame({
         swipeRef.current = null;
         suppressClickRef.current = true;
         const openMenu = () => openContext(startX, startY, buttonRef.current);
-        if (canReorder) onPointerDragStart(pointerId, startY, row, openMenu);
+        if (canReorder) onPointerDragStart(pointerId, startY, row, name, openMenu);
         else openMenu();
       }, LONG_PRESS_MS);
       holdRef.current = { pointerId, startX, startY, timer };
@@ -266,7 +266,7 @@ function PhoneWatchRowFrame({
     });
   };
 
-  const remove = () => removePhoneWatchRow(list, row, name, false);
+  const remove = () => removeWatchRow(list, row, name);
 
   const openContext = (x: number, y: number, trigger: HTMLElement | null) => {
     trigger?.focus();
@@ -445,7 +445,7 @@ function PhoneWatchRowFrame({
             onPointerDown={(event) => {
               if (event.button > 0) return;
               event.preventDefault();
-              onPointerDragStart(event.pointerId, event.clientY, row);
+              onPointerDragStart(event.pointerId, event.clientY, row, name);
             }}
             onKeyDown={(event) => {
               if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;

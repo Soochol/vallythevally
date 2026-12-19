@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { type MemoSpot, moveMemo, spotAfter } from "../../lib/watchlist";
-import { moveMemoAcrossListsAction } from "./listActions";
-import { moveMemoRow } from "./memoActions";
+import { moveMemoRow, moveMemoToList } from "./watchlistEdits";
 import type { MemoDragProps } from "./MemoRow";
 import type { EdgeScroll } from "./useEdgeScroll";
 
@@ -123,7 +122,7 @@ export function useMemoDrag({ cellLists, edge }: UseMemoDragOptions) {
         if (target.kind === "line") {
           moveMemoRow(toList, from.groupId, target.before);
         } else {
-          moveMemoAcrossListsAction(from.listId, from.groupId, toList.id, target.before);
+          moveMemoToList(from.listId, from.groupId, toList.id, target.before);
         }
       },
       onDragLeave: (e: React.DragEvent) => {

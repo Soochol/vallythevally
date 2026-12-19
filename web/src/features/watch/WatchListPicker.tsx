@@ -8,7 +8,7 @@ import { ChevronIcon, PenIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import { createWatchlistInCell, deleteWatchlist, renameWatchlist } from "./listActions";
+import { createWatchlistInCell, deleteWatchlist, renameWatchlist } from "./watchlistEdits";
 import { assignWatchCell } from "./watchGridActions";
 
 type NameTarget =

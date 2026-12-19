@@ -2,7 +2,7 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { WATCH_PACKS } from "../../lib/watchPacks";
 import { EmptyState } from "../overlay/State";
 import { Kbd } from "../ui/Kbd";
-import { applyWatchPackToList } from "./membershipActions";
+import { applyWatchPackToList } from "./watchlistEdits";
 import { openWatchSearch } from "./openWatchSearch";
 
 export function WatchEmpty({ list }: { list: Watchlist }) {
