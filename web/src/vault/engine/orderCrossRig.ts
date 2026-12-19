@@ -594,7 +594,7 @@ export class CrossRun {
     const store: WorkerStore = {
       keys: () => Promise.resolve([STORED]),
       engineDisabledKeys: () => Promise.resolve([]),
-      saveEngineDisabledKeys: () => Promise.resolve(),
+      setEngineKeyDisabled: () => Promise.resolve(),
       dropOrderJournal: () => Promise.resolve(),
       dropOrderSwitch: () => Promise.resolve(),
       dropAccumulateState: () => Promise.resolve(),

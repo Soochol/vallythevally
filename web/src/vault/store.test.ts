@@ -219,11 +219,56 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     const storeA = await store.forAccount(ACCOUNT_A);
     const storeB = await store.forAccount(ACCOUNT_B);
 
-    await storeA.saveEngineDisabledKeys(["fp-a-1"]);
-    await storeB.saveEngineDisabledKeys(["fp-b-1", "fp-b-2"]);
+    await storeA.setEngineKeyDisabled("fp-a-1", true);
+    await storeB.setEngineKeyDisabled("fp-b-1", true);
+    await storeB.setEngineKeyDisabled("fp-b-2", true);
 
     expect(await storeA.engineDisabledKeys()).toEqual(["fp-a-1"]);
     expect(await storeB.engineDisabledKeys()).toEqual(["fp-b-1", "fp-b-2"]);
+  });
+
+  test("setEngineKeyDisabled는 멱등하게 토글하고 변화가 없으면 쓰기 트랜잭션을 열지 않는다", async () => {
+    const idb = installFakeIndexedDb();
+    const store = await VaultStore.open();
+    const storeA = await store.forAccount(ACCOUNT_A);
+    const storeB = await store.forAccount(ACCOUNT_B);
+
+    const rwBeforeAbsent = idb.readwriteTxCount();
+    await storeA.setEngineKeyDisabled("fp-missing", false);
+    expect(idb.readwriteTxCount() - rwBeforeAbsent).toBe(0);
+    expect(idb.records.has("engineDisabledKeys")).toBe(false);
+    expect(await storeA.engineDisabledKeys()).toEqual([]);
+
+    const rwBeforeEnable = idb.readwriteTxCount();
+    await storeA.setEngineKeyDisabled("fp-a", true);
+    expect(idb.readwriteTxCount() - rwBeforeEnable).toBe(1);
+    expect(await storeA.engineDisabledKeys()).toEqual(["fp-a"]);
+
+    const rwBeforeDuplicate = idb.readwriteTxCount();
+    const sealedAfterEnable = idb.records.get("engineDisabledKeys");
+    await storeA.setEngineKeyDisabled("fp-a", true);
+    expect(idb.readwriteTxCount() - rwBeforeDuplicate).toBe(0);
+    expect(idb.records.get("engineDisabledKeys")).toBe(sealedAfterEnable);
+    expect(await storeA.engineDisabledKeys()).toEqual(["fp-a"]);
+
+    const rwBeforeDisable = idb.readwriteTxCount();
+    await storeA.setEngineKeyDisabled("fp-a", false);
+    expect(idb.readwriteTxCount() - rwBeforeDisable).toBe(1);
+    expect(await storeA.engineDisabledKeys()).toEqual([]);
+
+    const rwBeforeRepeatOff = idb.readwriteTxCount();
+    await storeA.setEngineKeyDisabled("fp-a", false);
+    expect(idb.readwriteTxCount() - rwBeforeRepeatOff).toBe(0);
+
+    await storeA.setEngineKeyDisabled("fp-a-drop", true);
+    await Promise.all([
+      storeA.setEngineKeyDisabled("fp-a-keep", true),
+      storeB.setEngineKeyDisabled("fp-b-1", true),
+      storeA.setEngineKeyDisabled("fp-a-drop", false),
+      storeB.setEngineKeyDisabled("fp-b-2", true),
+    ]);
+    expect(await storeA.engineDisabledKeys()).toEqual(["fp-a-keep"]);
+    expect((await storeB.engineDisabledKeys()).sort()).toEqual(["fp-b-1", "fp-b-2"]);
   });
 
   test("옛 모으기 상태 레코드는 계정으로 옮기지 않고 dropAccumulateState로 지운다", async () => {
@@ -276,8 +321,8 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     await Promise.all([
       storeA.saveKeys([KEY_A]),
       storeB.saveKeys([KEY_B_SECOND]),
-      storeA.saveEngineDisabledKeys(["fp-a"]),
-      storeB.saveEngineDisabledKeys(["fp-b"]),
+      storeA.setEngineKeyDisabled("fp-a", true),
+      storeB.setEngineKeyDisabled("fp-b", true),
     ]);
 
     expect(await storeA.keys()).toEqual([KEY_A]);
@@ -294,8 +339,8 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
 
     await storeA.saveKeys([KEY_A]);
     await storeB.saveKeys([KEY_B_SAME_APPKEY, KEY_B_SECOND]);
-    await storeA.saveEngineDisabledKeys(["fp-a-1"]);
-    await storeB.saveEngineDisabledKeys(["fp-b-1"]);
+    await storeA.setEngineKeyDisabled("fp-a-1", true);
+    await storeB.setEngineKeyDisabled("fp-b-1", true);
 
     const rwBefore = idb.readwriteTxCount();
     await storeA.clearKeys();
@@ -320,8 +365,9 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
 
     await storeA.saveKeys([KEY_A]);
     await storeB.saveKeys([KEY_B_SAME_APPKEY]);
-    await storeA.saveEngineDisabledKeys(["fp-from", "fp-other"]);
-    await storeB.saveEngineDisabledKeys(["fp-b-1"]);
+    await storeA.setEngineKeyDisabled("fp-from", true);
+    await storeA.setEngineKeyDisabled("fp-other", true);
+    await storeB.setEngineKeyDisabled("fp-b-1", true);
 
     const rwBefore = idb.readwriteTxCount();
     await storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-from", to: "fp-to" });
@@ -344,7 +390,8 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(idb.records.has("engineDisabledKeys")).toBe(false);
     expect(await storeA.engineDisabledKeys()).toEqual([]);
 
-    await storeA.saveEngineDisabledKeys(["fp-a", "fp-b"]);
+    await storeA.setEngineKeyDisabled("fp-a", true);
+    await storeA.setEngineKeyDisabled("fp-b", true);
     const disabledBeforeSame = idb.records.get("engineDisabledKeys");
     await storeA.saveKeys([KEY_A], { kind: "transfer", from: "fp-a", to: "fp-a" });
     expect(idb.records.get("engineDisabledKeys")).toBe(disabledBeforeSame);
@@ -370,8 +417,9 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(idb.records.has("engineDisabledKeys")).toBe(false);
 
     await storeA.saveKeys([KEY_A, KEY_B_SECOND]);
-    await storeA.saveEngineDisabledKeys(["fp-a", "fp-keep"]);
-    await storeB.saveEngineDisabledKeys(["fp-b"]);
+    await storeA.setEngineKeyDisabled("fp-a", true);
+    await storeA.setEngineKeyDisabled("fp-keep", true);
+    await storeB.setEngineKeyDisabled("fp-b", true);
 
     const rwBefore = idb.readwriteTxCount();
     await storeA.saveKeys([KEY_B_SECOND], { kind: "drop", id: "fp-a" });
@@ -388,72 +436,192 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(await storeA.engineDisabledKeys()).toEqual(["fp-keep"]);
   });
 
-  test("saveEngineDisabledKeys 직후 이어진 saveKeys transfer·drop이 락 안에서 최신 꺼짐 목록을 읽어 반영한다", async () => {
+  test.each([
+    {
+      name: "토글 후 transfer(다른 키)",
+      initialKeys: [KEY_A],
+      initialDisabled: ["fp-old"],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          setEngineKeyDisabled(storeA, "fp-other", true),
+          storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
+        ]),
+      expectedKeys: [KEY_B_SECOND],
+      expectedDisabled: ["fp-new", "fp-other"],
+    },
+    {
+      name: "transfer 후 토글(다른 키)",
+      initialKeys: [KEY_A],
+      initialDisabled: ["fp-old"],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
+          setEngineKeyDisabled(storeA, "fp-other", true),
+        ]),
+      expectedKeys: [KEY_B_SECOND],
+      expectedDisabled: ["fp-new", "fp-other"],
+    },
+    {
+      name: "같은 키 꺼짐 직후 transfer",
+      initialKeys: [KEY_A],
+      initialDisabled: [] as string[],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          setEngineKeyDisabled(storeA, "fp-old", true),
+          storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
+        ]),
+      expectedKeys: [KEY_B_SECOND],
+      expectedDisabled: ["fp-new"],
+    },
+    {
+      name: "같은 키 켜짐 직후 transfer",
+      initialKeys: [KEY_A],
+      initialDisabled: ["fp-old"],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          setEngineKeyDisabled(storeA, "fp-old", false),
+          storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
+        ]),
+      expectedKeys: [KEY_B_SECOND],
+      expectedDisabled: [] as string[],
+    },
+    {
+      name: "토글 후 drop(다른 키)",
+      initialKeys: [KEY_A],
+      initialDisabled: ["fp-old"],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          setEngineKeyDisabled(storeA, "fp-other", true),
+          storeA.saveKeys([], { kind: "drop", id: "fp-old" }),
+        ]),
+      expectedKeys: [] as StoredKey[],
+      expectedDisabled: ["fp-other"],
+    },
+    {
+      name: "drop 후 토글(다른 키)",
+      initialKeys: [KEY_A],
+      initialDisabled: ["fp-old"],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          storeA.saveKeys([], { kind: "drop", id: "fp-old" }),
+          setEngineKeyDisabled(storeA, "fp-other", true),
+        ]),
+      expectedKeys: [] as StoredKey[],
+      expectedDisabled: ["fp-other"],
+    },
+    {
+      name: "같은 키 꺼짐 직후 drop",
+      initialKeys: [KEY_A],
+      initialDisabled: [] as string[],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          setEngineKeyDisabled(storeA, "fp-old", true),
+          storeA.saveKeys([], { kind: "drop", id: "fp-old" }),
+        ]),
+      expectedKeys: [] as StoredKey[],
+      expectedDisabled: [] as string[],
+    },
+    {
+      name: "동시 두 키 꺼짐 토글",
+      initialKeys: [] as StoredKey[],
+      initialDisabled: [] as string[],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          setEngineKeyDisabled(storeA, "fp-first", true),
+          setEngineKeyDisabled(storeA, "fp-second", true),
+        ]),
+      expectedKeys: [] as StoredKey[],
+      expectedDisabled: ["fp-first", "fp-second"],
+    },
+    {
+      name: "동시 다른 키 꺼짐·켜짐 토글",
+      initialKeys: [] as StoredKey[],
+      initialDisabled: ["fp-first"],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          setEngineKeyDisabled(storeA, "fp-second", true),
+          setEngineKeyDisabled(storeA, "fp-first", false),
+        ]),
+      expectedKeys: [] as StoredKey[],
+      expectedDisabled: ["fp-second"],
+    },
+    {
+      name: "동시 같은 키 꺼짐·켜짐 토글",
+      initialKeys: [] as StoredKey[],
+      initialDisabled: [] as string[],
+      run: (storeA: Awaited<ReturnType<VaultStore["forAccount"]>>) =>
+        Promise.all([
+          setEngineKeyDisabled(storeA, "fp-same", true),
+          setEngineKeyDisabled(storeA, "fp-same", false),
+        ]),
+      expectedKeys: [] as StoredKey[],
+      expectedDisabled: [] as string[],
+    },
+  ])("setEngineKeyDisabled 겹침($name)에서 토글·이동·삭제가 유실되거나 되살아나지 않는다", async ({ initialKeys, initialDisabled, run, expectedKeys, expectedDisabled }) => {
     installFakeIndexedDb();
     const store = await VaultStore.open();
     const storeA = await store.forAccount(ACCOUNT_A);
 
-    await storeA.saveKeys([KEY_A]);
-    await storeA.saveEngineDisabledKeys(["fp-old"]);
+    if (initialKeys.length > 0) await storeA.saveKeys(initialKeys);
+    for (const id of initialDisabled) await storeA.setEngineKeyDisabled(id, true);
 
-    await Promise.all([
-      storeA.saveEngineDisabledKeys(["fp-old", "fp-keep"]),
-      storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
-    ]);
+    await run(storeA);
 
-    expect(await storeA.keys()).toEqual([KEY_B_SECOND]);
-    expect(await storeA.engineDisabledKeys()).toEqual(["fp-keep", "fp-new"]);
-
-    await Promise.all([
-      storeA.saveEngineDisabledKeys(["fp-keep", "fp-new", "fp-added"]),
-      storeA.saveKeys([], { kind: "drop", id: "fp-new" }),
-    ]);
-
-    expect(await storeA.keys()).toEqual([]);
-    expect(await storeA.engineDisabledKeys()).toEqual(["fp-keep", "fp-added"]);
+    expect(await storeA.keys()).toEqual(expectedKeys);
+    expect((await storeA.engineDisabledKeys()).sort()).toEqual(expectedDisabled);
   });
 
-  test("setEngineKeyDisabled가 saveKeys transfer·drop과 어느 순서로 겹쳐도 토글·이동·삭제가 유실되지 않는다", async () => {
+  test("navigator.locks가 있을 때도 setEngineKeyDisabled와 saveKeys가 하나의 쓰기 락으로 직렬화된다", async () => {
     installFakeIndexedDb();
+    const lockQueues = new Map<string, Promise<void>>();
+    const activeByLock = new Map<string, number>();
+    let maxWriteConcurrency = 0;
+    const requestedLocks: string[] = [];
+
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: <T>(name: string, callback: () => Promise<T>): Promise<T> => {
+          requestedLocks.push(name);
+          const prev = lockQueues.get(name) ?? Promise.resolve();
+          const next = prev.then(async () => {
+            const active = (activeByLock.get(name) ?? 0) + 1;
+            activeByLock.set(name, active);
+            if (name === "tikk-vault-write") {
+              maxWriteConcurrency = Math.max(maxWriteConcurrency, active);
+            }
+            try {
+              return await callback();
+            } finally {
+              activeByLock.set(name, (activeByLock.get(name) ?? 1) - 1);
+            }
+          });
+          lockQueues.set(
+            name,
+            next.then(
+              () => undefined,
+              () => undefined,
+            ),
+          );
+          return next;
+        },
+      },
+    });
+
     const store = await VaultStore.open();
     const storeA = await store.forAccount(ACCOUNT_A);
-
     await storeA.saveKeys([KEY_A]);
-    await storeA.saveEngineDisabledKeys(["fp-old"]);
+    await storeA.setEngineKeyDisabled("fp-old", true);
+    requestedLocks.length = 0;
 
-    await Promise.all([
-      setEngineKeyDisabled(storeA, "fp-other", true),
-      storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
-    ]);
-    expect((await storeA.engineDisabledKeys()).sort()).toEqual(["fp-new", "fp-other"]);
-
-    await storeA.saveEngineDisabledKeys(["fp-old"]);
     await Promise.all([
       storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
       setEngineKeyDisabled(storeA, "fp-other", true),
     ]);
+
+    expect(maxWriteConcurrency).toBe(1);
+    expect(requestedLocks).toEqual(["tikk-vault-write", "tikk-vault-write"]);
+    expect(await storeA.keys()).toEqual([KEY_B_SECOND]);
     expect((await storeA.engineDisabledKeys()).sort()).toEqual(["fp-new", "fp-other"]);
-
-    await storeA.saveEngineDisabledKeys(["fp-old"]);
-    await Promise.all([
-      setEngineKeyDisabled(storeA, "fp-other", true),
-      storeA.saveKeys([], { kind: "drop", id: "fp-old" }),
-    ]);
-    expect(await storeA.engineDisabledKeys()).toEqual(["fp-other"]);
-
-    await storeA.saveEngineDisabledKeys(["fp-old"]);
-    await Promise.all([
-      storeA.saveKeys([], { kind: "drop", id: "fp-old" }),
-      setEngineKeyDisabled(storeA, "fp-other", true),
-    ]);
-    expect(await storeA.engineDisabledKeys()).toEqual(["fp-other"]);
-
-    await storeA.saveEngineDisabledKeys([]);
-    await Promise.all([
-      setEngineKeyDisabled(storeA, "fp-first", true),
-      setEngineKeyDisabled(storeA, "fp-second", true),
-    ]);
-    expect((await storeA.engineDisabledKeys()).sort()).toEqual(["fp-first", "fp-second"]);
   });
 
   test.each([
@@ -487,7 +655,8 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     const storeA = await store.forAccount(ACCOUNT_A);
 
     await storeA.saveKeys([KEY_A]);
-    await storeA.saveEngineDisabledKeys(["fp-old", "fp-keep"]);
+    await storeA.setEngineKeyDisabled("fp-old", true);
+    await storeA.setEngineKeyDisabled("fp-keep", true);
     const keysSealedBefore = idb.records.get("keys");
     const disabledSealedBefore = idb.records.get("engineDisabledKeys");
 
@@ -498,5 +667,22 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(idb.records.get("engineDisabledKeys")).toBe(disabledSealedBefore);
     expect(await storeA.keys()).toEqual([KEY_A]);
     expect(await storeA.engineDisabledKeys()).toEqual(["fp-old", "fp-keep"]);
+  });
+
+  test("setEngineKeyDisabled 쓰기가 실패하면 이전 상태를 유지하고 다음 락 요청을 막지 않는다", async () => {
+    const idb = installFakeIndexedDb();
+    const store = await VaultStore.open();
+    const storeA = await store.forAccount(ACCOUNT_A);
+
+    await storeA.setEngineKeyDisabled("fp-keep", true);
+    const sealedBefore = idb.records.get("engineDisabledKeys");
+
+    idb.failNextPutOn("engineDisabledKeys", new DOMException("quota exceeded", "QuotaExceededError"));
+    await expect(storeA.setEngineKeyDisabled("fp-failed", true)).rejects.toThrow();
+    expect(idb.records.get("engineDisabledKeys")).toBe(sealedBefore);
+    expect(await storeA.engineDisabledKeys()).toEqual(["fp-keep"]);
+
+    await storeA.setEngineKeyDisabled("fp-next", true);
+    expect((await storeA.engineDisabledKeys()).sort()).toEqual(["fp-keep", "fp-next"]);
   });
 });

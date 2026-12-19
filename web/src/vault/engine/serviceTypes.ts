@@ -3,7 +3,7 @@ import type { VaultAccountId } from "../config";
 import type { VaultFailure } from "../protocol";
 import type { BatcherDeps, BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
-import type { EngineKeySource, VaultBroadcastMessage } from "./keys";
+import type { EngineDisabledKeyStore, EngineKeySource, VaultBroadcastMessage } from "./keys";
 import type { KisBridgeConfig } from "./kisBridge";
 import type { MarketQueryTarget } from "./marketQueries";
 import type { ModuleRelay } from "./moduleRelay";
@@ -27,9 +27,7 @@ export interface RunningEngine {
   dispose(): void;
 }
 
-export interface WorkerStore extends EngineKeySource, RetiredOrderStorage {
-  saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void>;
-}
+export interface WorkerStore extends EngineKeySource, EngineDisabledKeyStore, RetiredOrderStorage {}
 
 export interface EngineStartHooks {
   readonly measure: () => boolean;
