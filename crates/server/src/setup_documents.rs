@@ -425,7 +425,8 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         | WindowContent::Themes
         | WindowContent::Whale
         | WindowContent::Investors { .. }
-        | WindowContent::News { .. } => Ok(()),
+        | WindowContent::News { .. }
+        | WindowContent::NormalOrder => Ok(()),
     }
 }
 

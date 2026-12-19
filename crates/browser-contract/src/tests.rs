@@ -420,3 +420,11 @@ fn news_window_and_dto_json_shape() {
     };
     assert_eq!(serde_json::from_value::<NewsPage>(serde_json::to_value(&page).unwrap()).unwrap(), page);
 }
+
+#[test]
+fn normal_order_window_json_shape() {
+    let win = LayoutWindow { id: WindowId::try_from("no1".to_string()).unwrap(), link: Some(LinkColor::A), content: WindowContent::NormalOrder };
+    assert_eq!(serde_json::to_value(&win).unwrap(), json!({"id": "no1", "link": "a", "kind": "normal_order"}));
+    let decoded: LayoutWindow = serde_json::from_value(json!({"id": "no2", "link": null, "kind": "normal_order"})).unwrap();
+    assert_eq!(decoded.content, WindowContent::NormalOrder);
+}
