@@ -1,18 +1,32 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use domain::{Price, TimeOfDay, Volume};
 use http_body_util::BodyExt;
+use tokio::sync::mpsc;
 use tower::ServiceExt;
 
+use crate::bars::BarService;
 use crate::clock::{Clock, kst};
+use crate::collected_host::{CollectedHost, CollectedServices, SourceBudget};
+use crate::http::{SharedFailure, SourceReads};
+use crate::kiwoom::auth::KiwoomAuth;
+use crate::kiwoom::rest::KiwoomRest;
+use crate::kiwoom::rest::testing::FakeTransport;
+use crate::kiwoom::stream::KiwoomStream;
+use crate::kiwoom::transport::TransportError;
 use crate::market::expected_history::{BoardOutcome, BoardPoint, BoardViMeta};
-use crate::market_source::stream::Exchange;
+use crate::market::hub::MarketHub;
+use crate::market_source::OverviewSource;
+use crate::market_source::route::Picked;
+use crate::market_source::stream::{Exchange, ExpectedQuote, RealTick, StreamEvent};
 use crate::market_source::vi::ViDirection;
+use crate::screener::Screener;
 use crate::shared_data::{CollectorPaths, FlowDescription, FlowRow, FlowWriter, SharedData, flow_path};
 use crate::shared_reads::CollectedReads;
-use crate::symbols::SymbolDirectory;
+use crate::symbols::{Directory, SymbolDirectory};
 
 use super::*;
 
@@ -688,5 +702,191 @@ async fn shared_reads_route_splits_closing_tail_using_collected_krx_ticks() {
     let nxt_body = get_expected_history(app, "/api/symbols/005930/expected-history?venue=nxt&day=today").await;
     assert_eq!(nxt_body.sessions.len(), 1);
     assert_eq!(nxt_body.sessions[0].kind, ExpectedSessionKind::NxtAfter);
+    assert_eq!(nxt_body.sessions[0].points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
+}
+
+struct LiveCollectedHost {
+    reads: CollectedReads,
+    hub: HubHandle,
+}
+
+impl CollectedHost for LiveCollectedHost {
+    type Failure = SharedFailure;
+
+    fn fail(&self, failure: ApiFailure) -> Self::Failure {
+        self.reads.fail(failure)
+    }
+
+    fn clock(&self) -> &Clock {
+        self.reads.clock()
+    }
+
+    fn collector_paths(&self) -> CollectorPaths {
+        self.reads.collector_paths()
+    }
+
+    fn services(&self) -> CollectedServices<'_> {
+        self.reads.services()
+    }
+
+    fn listing(&self) -> Option<Arc<Directory>> {
+        self.reads.listing()
+    }
+
+    fn source_reads(&self) -> SourceReads<'_> {
+        self.reads.source_reads()
+    }
+
+    fn source_budget(&self) -> SourceBudget {
+        self.reads.source_budget()
+    }
+
+    fn overview_source(&self) -> Option<Picked<dyn OverviewSource>> {
+        self.reads.overview_source()
+    }
+
+    fn screener(&self) -> Option<&Screener> {
+        self.reads.screener()
+    }
+
+    fn live_expected_history(&self) -> Option<&HubHandle> {
+        Some(&self.hub)
+    }
+}
+
+fn live_reads_app(shared_dir: PathBuf, clock: Clock) -> (Router, HubHandle, mpsc::Sender<StreamEvent>) {
+    let shared = SharedData::new();
+    shared.enable(shared_dir.clone());
+    let symbols = Arc::new(SymbolDirectory::default());
+    let paths = CollectorPaths::new(None, Some(shared_dir));
+    let reads = CollectedReads::new(paths, None, shared, symbols.clone(), None, clock.clone());
+    let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| Err(TransportError::refused())));
+    let rest = KiwoomRest::new(Arc::new(fake), KiwoomAuth::keyless(None), clock.clone());
+    let bars = Arc::new(BarService::new(rest, symbols, clock.clone()));
+    let (stream, _desired) = KiwoomStream::detached();
+    let (event_tx, event_rx) = mpsc::channel(64);
+    let hub = MarketHub::spawn(bars, Arc::new(stream), event_rx, clock);
+    let host = Arc::new(LiveCollectedHost { reads, hub: hub.clone() });
+    let app = routes_for::<LiveCollectedHost>().with_state(host);
+    (app, hub, event_tx)
+}
+
+#[test]
+fn nxt_venue_uses_live_krx_closing_fill_boundary_without_leaking_krx_session() {
+    let collected_expected = vec![
+        col_expected(15, 30, 10, 71_100, 100),
+        col_expected(15, 30, 30, 71_200, 200),
+    ];
+    let live_closing = BoardSession {
+        key: ExpectedSessionKey::CallAuction { code: code(SAMSUNG), market: ViMarket::Krx, day: day(), kind: CallAuctionKind::Closing },
+        vi: None,
+        started_at: at(15, 20, 0),
+        ended_at: Some(at(15, 30, 20)),
+        ended_by_expiry: false,
+        active: false,
+        outcome: Some(BoardOutcome { t: at(15, 30, 20), price: price(71_150), qty: Volume(900) }),
+        points: vec![],
+    };
+
+    let nxt = merge_day(MergeDayInput {
+        code: code(SAMSUNG),
+        venue: Venue::Nxt,
+        day: day(),
+        nxt_enabled: Some(true),
+        now: at(15, 35, 0),
+        collected_expected: &collected_expected,
+        collected_vi: &[],
+        collected_ticks: &[],
+        live_sessions: std::slice::from_ref(&live_closing),
+    });
+    assert_eq!(nxt.sessions.len(), 1);
+    assert_eq!(nxt.sessions[0].kind, ExpectedSessionKind::NxtAfter);
+    assert_eq!(nxt.sessions[0].market, api::ViMarket::Nxt);
+    assert_eq!(nxt.sessions[0].points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
+
+    let other_symbol = merge_day(MergeDayInput {
+        code: code(SAMSUNG),
+        venue: Venue::Nxt,
+        day: day(),
+        nxt_enabled: Some(true),
+        now: at(15, 35, 0),
+        collected_expected: &collected_expected,
+        collected_vi: &[],
+        collected_ticks: &[],
+        live_sessions: &[BoardSession {
+            key: ExpectedSessionKey::CallAuction { code: code("000660"), market: ViMarket::Krx, day: day(), kind: CallAuctionKind::Closing },
+            vi: None,
+            started_at: at(15, 20, 0),
+            ended_at: Some(at(15, 30, 20)),
+            ended_by_expiry: false,
+            active: false,
+            outcome: Some(BoardOutcome { t: at(15, 30, 20), price: price(200_000), qty: Volume(100) }),
+            points: vec![],
+        }],
+    });
+    assert!(other_symbol.sessions.is_empty());
+}
+
+#[tokio::test]
+async fn live_route_splits_closing_tail_for_nxt_and_combined_from_live_krx_closing_fill() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared_dir = temp.path().to_path_buf();
+    write_flow(
+        &shared_dir,
+        "0H",
+        &[20, 10, 13],
+        &[
+            FlowRow { recv_ms: at(15, 30, 10).unix() * 1000, values: vec![Some("153010".into()), Some("+71100".into()), Some("100".into())] },
+            FlowRow { recv_ms: at(15, 30, 30).unix() * 1000, values: vec![Some("153030".into()), Some("+71200".into()), Some("200".into())] },
+        ],
+    );
+
+    let clock = Clock::fake(at(15, 25, 0));
+    let (app, hub, events) = live_reads_app(shared_dir, clock.clone());
+    events.send(StreamEvent::Live { since: at(15, 25, 0) }).await.unwrap();
+    events
+        .send(StreamEvent::Expected {
+            quote: ExpectedQuote {
+                symbol: Symbol::Stock(code(SAMSUNG)),
+                hhmmss: tod(15, 25, 0),
+                price: price(71_000),
+                change_centi: 100_000,
+                expected_qty: Volume(1_000),
+            },
+            received_at: at(15, 25, 0),
+        })
+        .await
+        .unwrap();
+    clock.jump(at(15, 30, 20).unix() - at(15, 25, 0).unix());
+    events
+        .send(StreamEvent::Tick {
+            tick: RealTick {
+                symbol: Symbol::Stock(code(SAMSUNG)),
+                hhmmss: tod(15, 30, 20),
+                price: price(71_150),
+                qty: Volume(900),
+                exchange: Some(Exchange::Krx),
+                day: None,
+                strength_centi: None,
+                same_time_ratio_centi: None,
+                side: None,
+            },
+            received_at: at(15, 30, 20),
+        })
+        .await
+        .unwrap();
+    clock.jump(at(15, 35, 0).unix() - at(15, 30, 20).unix());
+    hub.ping().await;
+
+    let combined = get_expected_history(app.clone(), "/api/symbols/005930/expected-history?venue=combined&day=today").await;
+    let closing = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Closing).expect("Closing session");
+    let nxt_after = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::NxtAfter).expect("NxtAfter session");
+    assert_eq!(closing.outcome.map(|o| o.t), Some(UnixSeconds(at(15, 30, 20).unix())));
+    assert_eq!(nxt_after.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
+
+    let nxt_body = get_expected_history(app, "/api/symbols/005930/expected-history?venue=nxt&day=today").await;
+    assert_eq!(nxt_body.sessions.len(), 1);
+    assert_eq!(nxt_body.sessions[0].kind, ExpectedSessionKind::NxtAfter);
+    assert_eq!(nxt_body.sessions[0].market, api::ViMarket::Nxt);
     assert_eq!(nxt_body.sessions[0].points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
 }
