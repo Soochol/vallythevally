@@ -77,6 +77,14 @@ pub async fn overview_intraday_flow<H: OverviewHost + ?Sized>(host: &H, query: &
     crate::market_overview::intraday_flow_card(host, query).await
 }
 
+pub async fn overview_net_leaders<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<crate::market_overview::MarketNetLeaders>, ApiFailure> {
+    crate::market_overview::shared_net_leaders(host, query).await
+}
+
+pub async fn overview_featured<H: OverviewHost + ?Sized>(host: &H) -> Result<Json<crate::market_overview::MarketFeatured>, ApiFailure> {
+    crate::market_overview::shared_featured(host).await
+}
+
 pub fn not_prepared(message: impl Into<String>) -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, message)
 }

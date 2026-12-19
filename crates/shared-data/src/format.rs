@@ -26,10 +26,12 @@ pub enum DataKind {
     MinuteClosed,
     Symbols,
     QuoteCellLive,
+    MarketNetLeaders,
+    MarketFeatured,
 }
 
 impl DataKind {
-    pub const ALL: [DataKind; 15] = [
+    pub const ALL: [DataKind; 17] = [
         DataKind::Probe,
         DataKind::KiwoomThemes,
         DataKind::IntradayThemes,
@@ -45,6 +47,8 @@ impl DataKind {
         DataKind::MinuteClosed,
         DataKind::Symbols,
         DataKind::QuoteCellLive,
+        DataKind::MarketNetLeaders,
+        DataKind::MarketFeatured,
     ];
 
     pub fn folder(self) -> &'static str {
@@ -64,6 +68,8 @@ impl DataKind {
             DataKind::MinuteClosed => "minute-closed",
             DataKind::Symbols => "symbols",
             DataKind::QuoteCellLive => "quote-cell-live",
+            DataKind::MarketNetLeaders => "market-net-leaders",
+            DataKind::MarketFeatured => "market-featured",
         }
     }
 }

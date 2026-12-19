@@ -256,6 +256,10 @@ impl ApiFailure {
         ApiFailure { reason: Some(api::ApiErrorReason::RateLimited), ..ApiFailure::new(api::ApiErrorCode::RateLimited, message) }
     }
 
+    pub(crate) fn code(&self) -> api::ApiErrorCode {
+        self.code
+    }
+
     pub(crate) fn reason(&self) -> Option<api::ApiErrorReason> {
         self.reason
     }
