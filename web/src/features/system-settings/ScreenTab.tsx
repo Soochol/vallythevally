@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { DensitySection } from "./DensitySection";
 import { LadderSpacingSection } from "./LadderSpacingSection";
+import { PlacementModeSection } from "./PlacementModeSection";
 import { ScreenSpecimen } from "./ScreenSpecimen";
 import { ThemeSection } from "./ThemeSection";
 import { ZoomHintSection } from "./ZoomHintSection";
@@ -23,6 +24,7 @@ export function ScreenTab({ rowsBefore, rowsAfter }: Props) {
         <ThemeSection />
         <div className="sys-screen-rows">
           {rowsBefore}
+          <PlacementModeSection />
           <ZoomHintSection />
           {rowsAfter}
         </div>

@@ -1,5 +1,4 @@
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { LayoutMode } from "../../layout/modes";
 import { LAYOUT_PRESETS, presetById, type LayoutPresetId } from "../../layout/presets";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
@@ -9,7 +8,6 @@ import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
-import { setPlacementMode } from "../workspace/canvasCommands";
 import { rovingTarget } from "../ui/roving";
 import { useLayoutsStore } from "./controller";
 import { formatLayoutUpdatedAt, LayoutPreview } from "./LayoutPreview";
@@ -17,11 +15,6 @@ import { useHoveredLayoutPreview } from "./layoutPreviewCache";
 import { acknowledgeLayoutMenuFocus, layoutMenu, type LayoutNaming, useLayoutMenuPresentation } from "./presentation";
 
 const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]';
-
-const PLACEMENT_MODES: readonly { readonly mode: LayoutMode; readonly label: string; readonly title: string }[] = [
-  { mode: "dock", label: "도킹", title: "묶음이 작업 영역을 빈틈없이 나눠 씁니다" },
-  { mode: "canvas", label: "캔버스", title: "창을 아무 자리에 아무 크기로 겹쳐 놓습니다" },
-];
 
 type PreviewTarget =
   | { readonly kind: "saved"; readonly id: string }
@@ -36,7 +29,6 @@ export function WorkspaceMenu() {
   const canvasArea = useLayoutStore((s) => s.canvasArea);
   const placementMode = useUiStore((s) => s.prefs.placementMode);
   const density = useLadderDensity();
-  const modeLabelId = useId();
   const persistPhase = usePersistStore((s) => s.phase);
   const layoutSave = usePersistStore((s) => s.saves.layout);
   const { phase, layouts } = useLayoutsStore();
@@ -127,8 +119,6 @@ export function WorkspaceMenu() {
   };
 
   const nowSec = Math.floor(Date.now() / 1000);
-  const currentSummary = layouts.find((entry) => entry.id === layout.id);
-  const currentUpdatedLabel = currentSummary ? formatLayoutUpdatedAt(currentSummary.updatedAt, nowSec) : "";
   const dotState = saving || saveFailed ? "saving" : "saved";
   const statusText = saving ? "저장 중" : saveFailed ? "저장 실패" : "자동 저장됨";
 
@@ -173,27 +163,6 @@ export function WorkspaceMenu() {
                 </span>
               ),
             }}
-            footer={(
-              <div className="layout-mode-control">
-                <span id={modeLabelId} className="layout-mode-label">창 배치 방식</span>
-                <div role="group" aria-labelledby={modeLabelId} className="ui-seg layout-mode-segments" data-size="sm" data-variant="plain">
-                  {PLACEMENT_MODES.map(({ mode, label, title }) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={placementMode === mode}
-                      className="ui-seg-item"
-                      title={title}
-                      disabled={busy}
-                      onClick={() => setPlacementMode(mode)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           >
           <div className="ws-cur">
             {naming ? (
@@ -309,7 +278,6 @@ export function WorkspaceMenu() {
             {hoveredPreset ? (
               <LayoutPreview
                 name={hoveredPreset.name}
-                updatedLabel="틀"
                 windows={hoveredPreset.windows}
                 placement={hoveredPreset.placement}
                 mode={placementMode}
@@ -319,7 +287,6 @@ export function WorkspaceMenu() {
             ) : previewSummary && previewSummary.id !== layout.id ? (
               <LayoutPreview
                 name={previewSummary.name}
-                updatedLabel={formatLayoutUpdatedAt(previewSummary.updatedAt, nowSec)}
                 windows={remotePreview.status === "ready" ? remotePreview.entry.windows : undefined}
                 placement={remotePreview.status === "ready" ? remotePreview.entry.placement : undefined}
                 loadState={remotePreview.status === "error" ? "error" : "loading"}
@@ -330,7 +297,6 @@ export function WorkspaceMenu() {
             ) : (
               <LayoutPreview
                 name={layout.name}
-                updatedLabel={currentUpdatedLabel}
                 windows={layout.windows}
                 placement={layout.placement}
                 mode={placementMode}

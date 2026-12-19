@@ -387,15 +387,15 @@ pub enum SimilarDirectionFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum SimilarPeriodFilter {
-    #[default]
-    #[serde(rename = "all")]
-    All,
+    #[serde(rename = "1y", alias = "6m")]
+    OneYear,
+    #[serde(rename = "2y")]
+    TwoYears,
     #[serde(rename = "3y")]
     ThreeYears,
-    #[serde(rename = "1y")]
-    OneYear,
-    #[serde(rename = "6m")]
-    SixMonths,
+    #[default]
+    #[serde(rename = "5y", alias = "all")]
+    FiveYears,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
@@ -446,7 +446,7 @@ impl Default for SimilarWindowFilters {
             slope60: false,
             bar_position: false,
             dir: SimilarDirectionFilter::All,
-            period: SimilarPeriodFilter::All,
+            period: SimilarPeriodFilter::FiveYears,
             scope: SimilarScopeFilter::All,
         }
     }

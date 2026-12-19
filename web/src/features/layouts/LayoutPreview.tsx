@@ -5,7 +5,7 @@ import { presetPlacementFor } from "../../layout/presets";
 import { layoutDock } from "../../layout/dock/geometry";
 import { canvasFromDock, dockFromCanvas } from "../../layout/modes";
 import { DOCK_GAP } from "../workspace/size";
-import { isLadderKind, WINDOW_KINDS, type WindowIdentity, type WindowKind, type WindowRef } from "../../layout/kinds";
+import { isLadderKind, WINDOW_KINDS, type WindowIdentity, type WindowRef } from "../../layout/kinds";
 import type { Placement, Rect } from "../../layout/placement";
 import { kstDay, KST_OFFSET_SECONDS } from "../../lib/kst";
 import type { Density } from "../../persist/density";
@@ -23,11 +23,6 @@ export interface PreviewBox {
   readonly label: string;
 }
 
-export interface WindowKindCount {
-  readonly kind: WindowKind;
-  readonly name: string;
-  readonly count: number;
-}
 
 const DEFAULT_CANVAS_AREA = workArea(1280, 720)!;
 const DOCK_VIRTUAL_AREA = { w: 1000, h: 600 };
@@ -112,11 +107,6 @@ export function previewBoxes(input: {
   return boxes;
 }
 
-export function summarizeWindowKinds(windows: readonly WindowIdentity[]): WindowKindCount[] {
-  const counts = new Map<WindowKind, number>();
-  for (const window of windows) counts.set(window.kind, (counts.get(window.kind) ?? 0) + 1);
-  return [...counts.entries()].map(([kind, count]) => ({ kind, name: WINDOW_KINDS[kind].name, count }));
-}
 
 export function formatLayoutUpdatedAt(updatedAt: number, nowSec: number): string {
   if (!Number.isFinite(updatedAt) || updatedAt <= 0) return "";
@@ -135,7 +125,6 @@ export function formatLayoutUpdatedAt(updatedAt: number, nowSec: number): string
 
 export interface LayoutPreviewProps {
   name: string;
-  updatedLabel: string;
   windows?: readonly WindowIdentity[];
   placement?: Placement;
   loadState?: "loading" | "error";
@@ -144,11 +133,9 @@ export interface LayoutPreviewProps {
   density?: Density;
 }
 
-export function LayoutPreview({ name, updatedLabel, windows, placement, loadState = "loading", mode, canvasArea, density }: LayoutPreviewProps) {
+export function LayoutPreview({ name, windows, placement, loadState = "loading", mode, canvasArea, density }: LayoutPreviewProps) {
   const ready = windows !== undefined && placement !== undefined;
   const boxes = ready ? previewBoxes({ windows, placement, mode, canvasArea, density }) : [];
-  const kinds = ready ? summarizeWindowKinds(windows) : [];
-  const metaParts = [ready ? `창 ${windows.length}` : null, updatedLabel || null].filter((part): part is string => part !== null);
 
   return (
     <div className="ws-prev" data-layout-preview="">
@@ -176,14 +163,6 @@ export function LayoutPreview({ name, updatedLabel, windows, placement, loadStat
         </div>
       ) : null}
       <strong className="ws-prev-name">{name}</strong>
-      {metaParts.length > 0 && <div className="ws-prev-meta">{metaParts.join(" · ")}</div>}
-      {kinds.length > 0 && (
-        <div className="ws-prev-chips">
-          {kinds.map((entry) => (
-            <span key={entry.kind}>{entry.count > 1 ? `${entry.name} ${entry.count}` : entry.name}</span>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

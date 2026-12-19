@@ -1,13 +1,13 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { ChartBarsView } from "../../chart/chartTypes";
-import { resolveBandScene, sceneEquals, type BandDates, type SimilarBandScene } from "./similarBands";
+import { EMPTY_BAND_SCENE, resolveBandScene, sceneEquals, type BandDates, type SimilarBandScene } from "./similarBands";
 
 export interface WantedBandScene {
   readonly symbol: SymbolCode;
   readonly caseDates: BandDates | null;
   readonly refDates: BandDates | null;
-  readonly afterFlowBars: number;
+  readonly afterFlowDays: number;
 }
 
 interface BarsStamp {
@@ -53,14 +53,18 @@ export function createBandSceneResolver(
     const next = stampOf(view);
     if (stampEquals(stamp, next)) return scene;
     stamp = next;
-    const matchesChart = view.period === "D" && view.symbol === wanted.symbol;
-    const resolved = resolveBandScene({
-      bars: view.bars,
-      hasOlderBars: view.hasOlderBars,
-      caseDates: matchesChart ? wanted.caseDates : null,
-      refDates: matchesChart ? wanted.refDates : null,
-      afterFlowBars: wanted.afterFlowBars,
-    });
+    const period = view.period;
+    const resolved =
+      period !== null && view.symbol === wanted.symbol
+        ? resolveBandScene({
+            bars: view.bars,
+            hasOlderBars: view.hasOlderBars,
+            caseDates: wanted.caseDates,
+            refDates: wanted.refDates,
+            afterFlowDays: wanted.afterFlowDays,
+            period,
+          })
+        : EMPTY_BAND_SCENE;
     if (!sceneEquals(scene, resolved)) scene = resolved;
     return scene;
   };

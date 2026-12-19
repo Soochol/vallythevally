@@ -3,23 +3,25 @@ import type { PatternMatchItem } from "../../api/generated/PatternMatchItem";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { kstIsoDate } from "../../lib/kst";
-import { chartWindows, useLayoutStore } from "../../stores/layout";
+import { isIntraday } from "../../lib/time";
+import { chartWindows, useLayoutStore, type SimilarWindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { onSimilarLayoutSwitch, useSimilarStore, visibleMatchesOf, type SearchSession } from "../../stores/similar";
+import { isChartLinkedToSimilar, onSimilarLayoutSwitch, useSimilarStore, visibleMatchesOf, type SearchSession } from "../../stores/similar";
 import { controllerFor } from "../grid/controllers";
-import { focusControllerDateRange } from "./chartBridge";
+import { focusControllerDateRange, type FocusCoverage } from "./chartBridge";
 import { caseKeyOf, type CaseKey } from "../../stores/similarExplain";
 import { findTargetChartForSimilar } from "./linkedSimilar";
 
-export const AFTER_FLOW_BARS = 10;
-const REF_RIGHT_PAD_BARS = 6;
+export const AFTER_FLOW_DAYS = 10;
+const REF_RIGHT_PAD_DAYS = 6;
 const LOCKED_CHART_NOTICE = "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.";
+const MISSING_BARS_NOTICE = "이 주기에는 그 날짜의 봉이 없어 받은 곳까지만 보여 줍니다";
 
 interface PendingFocus {
   readonly code: SymbolCode;
   readonly start: KstDate;
   readonly end: KstDate;
-  readonly rightPadBars: number;
+  readonly rightPadDays: number;
   readonly seq: number;
   jumped: boolean;
 }
@@ -52,82 +54,80 @@ export function findMatchByKey(session: SearchSession, key: CaseKey): PatternMat
   return null;
 }
 
+function focusPending(cellId: WindowId, pending: PendingFocus, coverage: FocusCoverage = "whole"): boolean {
+  const ctl = controllerFor(cellId);
+  const snap = ctl?.viewportSnapshot();
+  if (!ctl || !snap || snap.symbol !== pending.code) return false;
+  applyingFocusCells.add(cellId);
+  try {
+    return focusControllerDateRange(ctl, pending.start, pending.end, pending.rightPadDays, coverage);
+  } finally {
+    applyingFocusCells.delete(cellId);
+  }
+}
+
+function isCurrentPending(cellId: WindowId, seq: number): PendingFocus | null {
+  const current = pendingFocusByCell.get(cellId);
+  return current && current.seq === seq ? current : null;
+}
+
+async function loadPendingRange(cellId: WindowId, pending: PendingFocus, initialDate: KstDate, intraday: boolean): Promise<void> {
+  const seq = pending.seq;
+  const outcome = await controllerFor(cellId)?.loadDate(initialDate);
+  const current = isCurrentPending(cellId, seq);
+  if (!current) return;
+  let focused = focusPending(cellId, current);
+  if (!focused && !intraday && initialDate !== current.start) {
+    const snap = controllerFor(cellId)?.viewportSnapshot();
+    if (snap && snap.bars.length > 0 && snap.hasOlderBars && (kstIsoDate(snap.bars[0]!.t) as KstDate) > current.start) {
+      await controllerFor(cellId)?.loadDate(current.start);
+      const after = isCurrentPending(cellId, seq);
+      if (!after) return;
+      focused = focusPending(cellId, after);
+    }
+  }
+  if (!focused && focusPending(cellId, current, "loaded")) {
+    useSelectionStore.getState().showToast(MISSING_BARS_NOTICE);
+  } else if (!focused && (outcome === "empty" || outcome === "failed")) {
+    useSelectionStore.getState().showToast(MISSING_BARS_NOTICE);
+  }
+  if (isCurrentPending(cellId, seq)) pendingFocusByCell.delete(cellId);
+}
+
 export function applyPendingFocus(cellId: WindowId): boolean {
   if (applyingFocusCells.has(cellId)) return false;
   const pending = pendingFocusByCell.get(cellId);
   if (!pending) return false;
   const ctl = controllerFor(cellId);
   const snap = ctl?.viewportSnapshot();
-  if (!ctl || !snap || !snap.ready) return false;
-  if (snap.symbol !== pending.code || snap.period !== "D") return false;
+  if (!ctl || !snap || !snap.ready || snap.period === null) return false;
+  if (snap.symbol !== pending.code) return false;
   if (snap.bars.length === 0) return false;
+  if (pending.jumped) return false;
 
   applyingFocusCells.add(cellId);
+  let activeSnap: typeof snap | null;
   try {
     if (ctl.jumpBadgeState() !== null) {
       ctl.endJumpMode();
     }
-    const activeSnap = ctl.viewportSnapshot();
-    if (!activeSnap || !activeSnap.ready || activeSnap.bars.length === 0) return false;
-    const focused = focusControllerDateRange(ctl, pending.start, pending.end, pending.rightPadBars);
-    if (focused) {
-      if (pendingFocusByCell.get(cellId)?.seq === pending.seq) {
-        pendingFocusByCell.delete(cellId);
-      }
-      return true;
-    }
-
-    if (!pending.jumped) {
-      pending.jumped = true;
-      const targetSeq = pending.seq;
-      const firstDate = kstIsoDate(activeSnap.bars[0]!.t) as KstDate;
-      const lastDate = kstIsoDate(activeSnap.bars[activeSnap.bars.length - 1]!.t) as KstDate;
-      const initialJumpDate =
-        pending.start < firstDate && pending.end <= lastDate ? pending.start : pending.end;
-      void ctl.loadDailyDate(initialJumpDate).then(async () => {
-        const current = pendingFocusByCell.get(cellId);
-        if (!current || current.seq !== targetSeq) return;
-        const latestCtl = controllerFor(cellId);
-        const latestSnap = latestCtl?.viewportSnapshot();
-        if (latestCtl && latestSnap && latestSnap.symbol === current.code && latestSnap.period === "D") {
-          let focused = false;
-          applyingFocusCells.add(cellId);
-          try {
-            focused = focusControllerDateRange(latestCtl, current.start, current.end, current.rightPadBars);
-          } finally {
-            applyingFocusCells.delete(cellId);
-          }
-          if (
-            !focused &&
-            initialJumpDate !== current.start &&
-            latestSnap.bars.length > 0 &&
-            latestSnap.hasOlderBars &&
-            (kstIsoDate(latestSnap.bars[0]!.t) as KstDate) > current.start
-          ) {
-            await latestCtl.loadDailyDate(current.start);
-            const afterCurrent = pendingFocusByCell.get(cellId);
-            if (!afterCurrent || afterCurrent.seq !== targetSeq) return;
-            const afterCtl = controllerFor(cellId);
-            const afterSnap = afterCtl?.viewportSnapshot();
-            if (afterCtl && afterSnap && afterSnap.symbol === afterCurrent.code && afterSnap.period === "D") {
-              applyingFocusCells.add(cellId);
-              try {
-                focusControllerDateRange(afterCtl, afterCurrent.start, afterCurrent.end, afterCurrent.rightPadBars);
-              } finally {
-                applyingFocusCells.delete(cellId);
-              }
-            }
-          }
-        }
-        if (pendingFocusByCell.get(cellId)?.seq === targetSeq) {
-          pendingFocusByCell.delete(cellId);
-        }
-      });
-    }
-    return false;
+    activeSnap = ctl.viewportSnapshot();
   } finally {
     applyingFocusCells.delete(cellId);
   }
+  if (!activeSnap || !activeSnap.ready || activeSnap.bars.length === 0 || activeSnap.period === null) return false;
+  if (focusPending(cellId, pending)) {
+    if (isCurrentPending(cellId, pending.seq)) pendingFocusByCell.delete(cellId);
+    return true;
+  }
+
+  pending.jumped = true;
+  const intraday = isIntraday(activeSnap.period);
+  const firstDate = kstIsoDate(activeSnap.bars[0]!.t) as KstDate;
+  const lastDate = kstIsoDate(activeSnap.bars[activeSnap.bars.length - 1]!.t) as KstDate;
+  const initialDate = !intraday && pending.start < firstDate && pending.end <= lastDate ? pending.start : pending.end;
+  void loadPendingRange(cellId, pending, initialDate, intraday);
+  return false;
 }
 
 export function clearPendingFocus(cellId: WindowId): void {
@@ -139,7 +139,7 @@ export function jumpChartToRange(
   code: SymbolCode,
   start: KstDate,
   end: KstDate,
-  rightPadBars: number,
+  rightPadDays: number,
 ): boolean {
   const layoutState = useLayoutStore.getState();
   const chart = chartWindows(layoutState.layout).find((c) => c.id === cellId);
@@ -155,7 +155,7 @@ export function jumpChartToRange(
     code,
     start,
     end,
-    rightPadBars,
+    rightPadDays,
     seq: nextSeq,
     jumped: false,
   });
@@ -174,11 +174,7 @@ export function jumpChartToRange(
       if (after?.symbol !== code) {
         if (result.notice) useSelectionStore.getState().showToast(result.notice);
         symbolAccepted = false;
-        return;
       }
-    }
-    if (current.period !== "D") {
-      useLayoutStore.getState().setPeriod(cellId, "D");
     }
   });
 
@@ -193,17 +189,28 @@ export function jumpChartToRange(
   return true;
 }
 
+function endSelectModeOfLinkedCharts(winId: WindowId): void {
+  const layout = useLayoutStore.getState().layout;
+  const simWin = layout.windows.find((w): w is SimilarWindowState => w.id === winId && w.kind === "similar");
+  if (!simWin) return;
+  const similar = useSimilarStore.getState();
+  for (const chart of chartWindows(layout)) {
+    if (isChartLinkedToSimilar(chart, simWin)) similar.setSelectMode(chart.id, false);
+  }
+}
+
 export function navigateToCase(winId: WindowId, key: CaseKey, explicitCellId?: WindowId): boolean {
   const entry = useSimilarStore.getState().windows[winId];
   if (!entry?.session) return false;
   const match = findMatchByKey(entry.session, key);
   if (!match) return false;
+  endSelectModeOfLinkedCharts(winId);
   const cellId = findTargetChartForSimilar(winId, explicitCellId)?.id ?? null;
   if (!cellId) {
     useSimilarStore.getState().selectCase(winId, key);
     return true;
   }
-  if (!jumpChartToRange(cellId, match.code, match.start, match.end, AFTER_FLOW_BARS)) {
+  if (!jumpChartToRange(cellId, match.code, match.start, match.end, AFTER_FLOW_DAYS)) {
     return false;
   }
   useSimilarStore.getState().selectCase(winId, key, cellId);
@@ -232,7 +239,7 @@ export function navigateToRef(winId: WindowId, explicitCellId?: WindowId): boole
   const cellId = findTargetChartForSimilar(winId, explicitCellId)?.id ?? null;
   const { code, start, end } = entry.session.reference;
   if (cellId && code && start && end) {
-    if (!jumpChartToRange(cellId, code, start, end, REF_RIGHT_PAD_BARS)) {
+    if (!jumpChartToRange(cellId, code, start, end, REF_RIGHT_PAD_DAYS)) {
       return false;
     }
     useSimilarStore.getState().dismissOtherBarsOnCell(cellId, winId);
@@ -262,7 +269,7 @@ export function restoreHydratedCaseNav(winId: WindowId): boolean {
   if (!match) return false;
   const cellId = findTargetChartForSimilar(winId)?.id ?? null;
   if (!cellId) return false;
-  return jumpChartToRange(cellId, match.code, match.start, match.end, AFTER_FLOW_BARS);
+  return jumpChartToRange(cellId, match.code, match.start, match.end, AFTER_FLOW_DAYS);
 }
 
 export function installSimilarLayoutWatcher(): () => void {

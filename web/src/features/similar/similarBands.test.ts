@@ -98,7 +98,8 @@ describe("resolveBandScene", () => {
       hasOlderBars: false,
       caseDates: { start: "2026-10-12", end: "2026-10-16" },
       refDates: { start: "2026-10-26", end: "2026-10-30" },
-      afterFlowBars: 10,
+      afterFlowDays: 10,
+      period: "D",
     });
     expect(scene.caseRange).toEqual({ startIdx: 7, endIdx: 11 });
     expect(scene.afterEndIdx).toBe(21);
@@ -111,7 +112,8 @@ describe("resolveBandScene", () => {
       hasOlderBars: false,
       caseDates: { start: "2026-10-28", end: "2026-11-01" },
       refDates: null,
-      afterFlowBars: 10,
+      afterFlowDays: 10,
+      period: "D",
     });
     expect(capped.caseRange).toEqual({ startIdx: 23, endIdx: 27 });
     expect(capped.afterEndIdx).toBe(29);
@@ -120,7 +122,8 @@ describe("resolveBandScene", () => {
       hasOlderBars: false,
       caseDates: { start: "2026-11-01", end: "2026-11-03" },
       refDates: null,
-      afterFlowBars: 10,
+      afterFlowDays: 10,
+      period: "D",
     });
     expect(lastOnly.caseRange).toEqual({ startIdx: 27, endIdx: 29 });
     expect(lastOnly.afterEndIdx).toBeNull();
@@ -132,7 +135,8 @@ describe("resolveBandScene", () => {
       hasOlderBars: true,
       caseDates: { start: "2026-09-28", end: "2026-10-08" },
       refDates: { start: "2026-09-28", end: "2026-10-08" },
-      afterFlowBars: 10,
+      afterFlowDays: 10,
+      period: "D",
     });
     expect(scene).toEqual(EMPTY_BAND_SCENE);
   });

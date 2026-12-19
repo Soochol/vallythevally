@@ -291,6 +291,7 @@ describe("similar link isolation in UI and hotkeys", () => {
           nav: { kind: "case", key: "000660@2026-09-11", cellId: chartB },
           status: "idle",
           error: null,
+          retryAt: null,
         },
       },
     });
@@ -315,6 +316,7 @@ describe("similar link isolation in UI and hotkeys", () => {
           nav: { kind: "free", resume: { kind: "case", key: "000660@2026-09-11" }, cellId: chartOff },
           status: "idle",
           error: null,
+          retryAt: null,
         },
       },
     });
@@ -329,6 +331,7 @@ describe("similar link isolation in UI and hotkeys", () => {
           nav: { kind: "case", key: "000660@2026-09-11", cellId: chartA },
           status: "idle",
           error: null,
+          retryAt: null,
         },
       },
     });

@@ -19,7 +19,7 @@ export const DEFAULT_SIMILAR_FILTERS: SimilarWindowFilters = Object.freeze({
   slope60: false,
   barPosition: false,
   dir: "all",
-  period: "all",
+  period: "5y",
   scope: "all",
 });
 
@@ -244,8 +244,8 @@ export function relaxationActions(filters: SimilarWindowFilters): RelaxationOpti
   if (filters.scope !== "all") {
     actions.push({ id: "scope-all", label: "전 종목으로", patch: { scope: "all" } });
   }
-  if (filters.period !== "all") {
-    actions.push({ id: "period-all", label: "전체 기간으로", patch: { period: "all" } });
+  if (filters.period !== "5y") {
+    actions.push({ id: "period-5y", label: "5년으로", patch: { period: "5y" } });
   }
   if (filters.vol !== "off") {
     actions.push({ id: "vol-off", label: "거래량 조건 끄기", patch: { vol: "off" } });

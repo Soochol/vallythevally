@@ -20,7 +20,7 @@ import { useSelectionStore, type ToastUndo } from "../../stores/selection";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { buildSavedSnapshotFromSession, useSimilarStore, type SearchSession } from "../../stores/similar";
 import { caseKeyOf, suggestedTagsOf, type CaseKey } from "../../stores/similarExplain";
-import { isSimilarWindowFilters } from "../../layout/windows/similarShape";
+import { isSimilarWindowFilters, readSimilarWindowFilters } from "../../layout/windows/similarShape";
 
 export { buildSavedSnapshotFromSession };
 
@@ -75,6 +75,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function upgradeLocalPattern(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const filters = readSimilarWindowFilters(value.filters);
+  return filters ? { ...value, filters } : value;
+}
+
 function isValidLocalPattern(value: unknown): value is SimilarPattern {
   if (!isRecord(value)) return false;
   if (typeof value.id !== "string" || value.id.length === 0) return false;
@@ -117,7 +123,7 @@ export function readLocalPatterns(): SimilarPattern[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isValidLocalPattern);
+    return parsed.map(upgradeLocalPattern).filter(isValidLocalPattern);
   } catch {
     return [];
   }

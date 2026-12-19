@@ -1290,8 +1290,8 @@ export class ChartController {
     return this.timeTravel.jumpTo(request);
   }
 
-  loadDailyDate(date: KstDate): Promise<JumpOutcome> {
-    return this.timeTravel.loadDailyDate(date);
+  loadDate(date: KstDate): Promise<JumpOutcome> {
+    return this.timeTravel.loadDate(date);
   }
 
   jumpToDate(date: KstDate): Promise<JumpOutcome | "live"> {

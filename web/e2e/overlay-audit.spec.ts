@@ -118,7 +118,7 @@ async function measureOverlay(page: Page, target: Locator, name: string, kind: "
       }
 
       if (el.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="tab"], .pop-item, .ow-main, .acct-item, .ws-row')) {
-        if (meta.kind === "dialog" || !el.matches(".ws-act, .acct-theme-item, .acct-key-action, .acct-credit, .layout-mode-segments .ui-seg-item")) {
+        if (meta.kind === "dialog" || !el.matches(".ws-act, .acct-theme-item, .acct-key-action, .acct-credit")) {
           rowHeights.add(Math.round(box.height));
         }
         const icon = el.querySelector<HTMLElement>("[data-menu-icon], .ow-icon, svg");

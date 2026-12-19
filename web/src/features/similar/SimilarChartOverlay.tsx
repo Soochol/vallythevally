@@ -13,7 +13,7 @@ import { createBandSceneResolver } from "./bandSceneResolver";
 import { useBandInputs } from "./chartBandInputs";
 import { isPointInsidePlot, logicalIndexAtX } from "./chartBridge";
 import { useSimilarWindowForCell } from "./linkedSimilar";
-import { AFTER_FLOW_BARS, applyPendingFocus } from "./navigate";
+import { AFTER_FLOW_DAYS, applyPendingFocus } from "./navigate";
 import {
   clampDragRange,
   clampResizeRange,
@@ -133,7 +133,7 @@ function useResolvedBandScene(
       setScene(EMPTY_BAND_SCENE);
       return;
     }
-    const resolve = createBandSceneResolver({ symbol, caseDates, refDates, afterFlowBars: AFTER_FLOW_BARS }, currentRef.current);
+    const resolve = createBandSceneResolver({ symbol, caseDates, refDates, afterFlowDays: AFTER_FLOW_DAYS }, currentRef.current);
     return withController(controllerRef, (ctl) => {
       const onViewport = () => {
         const view = ctl.barsView();
@@ -187,9 +187,9 @@ function commitSelection(
   const start = kstIsoDate(startBar.t) as KstDate;
   const end = kstIsoDate(endBar.t) as KstDate;
   const refine = mode !== "new";
-  void useSimilarStore
-    .getState()
-    .searchByBars(targetWinId, { code: expectedSymbol, start, end }, { refine, keepBookmarks: refine });
+  const similar = useSimilarStore.getState();
+  similar.setSelectMode(cellId, false);
+  void similar.searchByBars(targetWinId, { code: expectedSymbol, start, end }, { refine, keepBookmarks: refine });
 }
 
 function draftTagFor(snap: ChartViewportSnapshot, draft: DraftSelection): DraftTag | null {
@@ -348,8 +348,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
   const cell = useCell(cellId);
   const selectMode = useSimilarStore((s) => s.selectModeByCell[cellId] ?? false);
   const simWinId = simWin?.id ?? null;
-  const isDaily = cell.period === "D";
-  const bandInputs = useBandInputs(cellId, simWinId, cell.symbol, isDaily);
+  const bandInputs = useBandInputs(cellId, simWinId, cell.symbol);
   const drawingBusy = useDrawingSession((s) => {
     const drawing = cellDrawing(s, cellId);
     return s.tool !== null || s.mode !== null || drawing.editor !== null || drawing.selected.length > 0;

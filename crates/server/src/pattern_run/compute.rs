@@ -11,7 +11,7 @@ use pattern::{
 use super::dto::{PatternMatchItem, PatternReferenceSummary, PatternSearchStats, PatternSimilarResult};
 use super::index::StockBarIndicators;
 use super::request::{ParsedReference, ParsedRequest};
-use super::{ONE_YEAR_BARS, SEARCH_MAX_THREADS, SIX_MONTHS_BARS, THREE_YEARS_BARS};
+use super::{FIVE_YEARS_BARS, ONE_YEAR_BARS, SEARCH_MAX_THREADS, THREE_YEARS_BARS, TWO_YEARS_BARS};
 use crate::api::{
     self, SimilarDirectionFilter, SimilarPeriodFilter, SimilarScopeFilter, SimilarSlopeFilter,
     SimilarVolumeFilter, SimilarWindowFilters,
@@ -246,10 +246,10 @@ pub(super) fn compute(
     };
 
     let min_cell = match parsed.filters.period {
-        SimilarPeriodFilter::All => 0,
-        SimilarPeriodFilter::ThreeYears => until_cell.saturating_sub(THREE_YEARS_BARS),
         SimilarPeriodFilter::OneYear => until_cell.saturating_sub(ONE_YEAR_BARS),
-        SimilarPeriodFilter::SixMonths => until_cell.saturating_sub(SIX_MONTHS_BARS),
+        SimilarPeriodFilter::TwoYears => until_cell.saturating_sub(TWO_YEARS_BARS),
+        SimilarPeriodFilter::ThreeYears => until_cell.saturating_sub(THREE_YEARS_BARS),
+        SimilarPeriodFilter::FiveYears => until_cell.saturating_sub(FIVE_YEARS_BARS),
     };
     let search_filters = build_search_filters(&parsed.filters, Some((min_cell as u32, until_cell as u32)), stock_scope);
     let scoring = ScoringConfig {

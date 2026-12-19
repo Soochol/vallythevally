@@ -80,19 +80,31 @@ test("공개 모드에서 검색한 패턴을 저장·목록·삭제하면 계�
   expect(scenario.requests.map(pathOf).filter((p) => p.startsWith("/api/setup/similar-patterns"))).toEqual([]);
 });
 
-test("공개 모드에서 검색 한도(429)에 걸리면 기다릴 시간을 안내한다", async ({ page, scenario }) => {
+test("공개 모드에서 검색 한도(429)에 걸리면 남은 시간을 세다가 0초가 되면 같은 검색을 다시 보낸다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   setSamsungChart(scenario);
-  const retryAt = Math.floor(scenario.now / 1000) + 8;
-  scenario.on("/api/patterns/similar", () => ({
-    status: 429,
-    headers: { "retry-after": "8" },
-    body: { error: { code: "kiwoom_unavailable", message: "유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요", reason: "rate_limited", retryAt, manualActionRequired: false } },
-  }));
+  let calls = 0;
+  const retryAt = Math.floor(scenario.now / 1000) + 5;
+  scenario.on("/api/patterns/similar", () => {
+    calls += 1;
+    if (calls === 1) {
+      return {
+        status: 429,
+        headers: { "retry-after": "4" },
+        body: { error: { code: "kiwoom_unavailable", message: "유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요", reason: "rate_limited", retryAt, manualActionRequired: false } },
+      };
+    }
+    return { body: searchResponse() };
+  });
 
   await page.goto("/");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-error")).toHaveText(/^유사 패턴 검색이 너무 잦습니다\. [1-8]초 뒤 다시 검색하세요$/);
-  await expect(page.getByTestId("similar-result-count")).toHaveCount(0);
+  const notice = page.getByTestId("similar-error");
+  await expect(notice).toHaveText(/^유사 패턴 검색이 너무 잦습니다\. [1-8]초 뒤 다시 검색합니다$/);
+  const first = Number(await notice.getAttribute("data-retry-seconds"));
+  await expect.poll(async () => Number((await notice.getAttribute("data-retry-seconds")) ?? 0)).toBeLessThan(first);
+  await expect(page.getByTestId("similar-result-count")).toContainText("1건", { timeout: 12_000 });
+  await expect(notice).toHaveCount(0);
+  expect(calls).toBe(2);
 });

@@ -374,7 +374,7 @@ test("similar 창의 미저장 초안에 달력에 없는 날짜나 잘못된 fi
     slope60: false,
     barPosition: false,
     dir: "all",
-    period: "all",
+    period: "5y",
     scope: "all",
   };
   const validDraft = {

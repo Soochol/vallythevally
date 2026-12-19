@@ -3,7 +3,7 @@ import { collectorAllowed, useCollectorAccess } from "../session/collectorApi";
 import { DESKTOP_QUERY, useMediaQuery } from "../lib/media";
 import { useReplayCoachTour } from "../features/coach/useReplayCoachTour";
 import { CollectorBoard } from "../features/collector-board/CollectorBoard";
-import { ChartIcon, CogIcon, DatabaseIcon, KeyboardIcon, UserIcon, WalletIcon } from "../ui/icons";
+import { ChartIcon, DatabaseIcon, KeyboardIcon, MonitorIcon, UserIcon, WalletIcon } from "../ui/icons";
 import { SetupBundleSection } from "../features/setup-bundle/SetupBundleSection";
 import { CoachReplaySection } from "../features/system-settings/CoachReplaySection";
 import { HotkeysMenuContent } from "../features/system-settings/HotkeysMenuContent";
@@ -23,7 +23,7 @@ type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "data" | "coll
 
 const MENUS: readonly (ShellMenu & { readonly id: PublicMenuId })[] = [
   { id: "kiwoom", label: "증권사 · 계좌", icon: <WalletIcon />, ready: true, group: "연결" },
-  { id: "general", label: "화면", icon: <CogIcon />, ready: true, group: "화면" },
+  { id: "general", label: "화면", icon: <MonitorIcon />, ready: true, group: "화면" },
   { id: "hotkeys", label: "단축키", icon: <KeyboardIcon />, ready: true, group: "화면" },
   { id: "account", label: "계정", icon: <UserIcon />, ready: true, group: "계정" },
   { id: "data", label: "데이터", icon: <DatabaseIcon />, ready: true, group: "계정" },

@@ -160,9 +160,12 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   await expect(sceneBand(page)).toHaveAttribute("data-scene-selection", /^\d+-\d+$/);
   await expect(sceneBand(page)).not.toHaveAttribute("data-scene-draft", "true");
   await expect(page.getByTestId("similar-sel-tag")).toHaveCount(0);
+  await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "false");
   mkdirSync(SHOT_DIR, { recursive: true });
   await chart.screenshot({ path: path.join(SHOT_DIR, "reference-box-after-select.png") });
 
+  await page.getByTestId("chart-similar-select-toggle").click();
+  await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "true");
   const rightEdge = await selectionPoint(page, "right-edge");
   await page.mouse.move(rightEdge.x, rightEdge.y);
   await expect(chart).toHaveAttribute("data-similar-cursor", "resize");
@@ -177,7 +180,9 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
     expect(seen[1].ref.end > seen[0].ref.end).toBe(true);
   }
   await expect(page.getByTestId("similar-prev-search")).toHaveCount(0);
+  await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "false");
 
+  await page.getByTestId("chart-similar-select-toggle").click();
   await expect(sceneBand(page)).not.toHaveAttribute("data-scene-draft", "true");
   const body = await selectionPoint(page, "body");
   await page.mouse.move(body.x, body.y);
@@ -194,8 +199,6 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
     expect(seen[2].ref.end < seen[1].ref.end).toBe(true);
   }
   await expect(page.getByTestId("similar-prev-search")).toHaveCount(0);
-
-  await page.getByTestId("chart-similar-select-toggle").click();
   await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "false");
 
   await page.keyboard.down("Shift");

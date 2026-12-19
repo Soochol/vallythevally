@@ -236,6 +236,13 @@ export const CogIcon = ({ size = 16 }: P) => (
   </Icon>
 );
 
+export const MonitorIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <rect x="3" y="4" width="18" height="12.5" rx="1.8" />
+    <path d="M9 20.5h6M12 16.5v4" />
+  </Icon>
+);
+
 export const WorkspaceIcon = ({ size }: P) => (
   <Icon size={size}>
     <rect x="3" y="4" width="18" height="16" rx="2" />

@@ -28,7 +28,7 @@ const wanted: WantedBandScene = {
   symbol: SYMBOL,
   caseDates: { start: "2026-09-01", end: "2026-09-11" },
   refDates: { start: "2026-11-02", end: "2026-11-06" },
-  afterFlowBars: 10,
+  afterFlowDays: 10,
 };
 
 function viewOf(bars: readonly Bar[], overrides: Partial<ChartBarsView> = {}): ChartBarsView {
@@ -82,12 +82,13 @@ describe("band scene resolver", () => {
     expect(scene.selection?.range).toEqual({ startIdx: 164, endIdx: 168 });
   });
 
-  it("leaves the scene empty for a chart that is not the daily chart of the wanted symbol", () => {
+  it("places bands on a chart of any period and leaves another symbol's chart empty", () => {
     const resolve = createBandSceneResolver(wanted, EMPTY_BAND_SCENE);
     const bars = dailyBars(200, "2026-06-01");
 
-    expect(resolve(viewOf(bars, { period: "1m" }))).toBe(EMPTY_BAND_SCENE);
+    expect(resolve(viewOf(bars, { period: "W" })).caseRange).not.toBeNull();
     expect(resolve(viewOf(bars, { symbol: "000660" }))).toBe(EMPTY_BAND_SCENE);
+    expect(resolve(viewOf(bars, { period: null }))).toBe(EMPTY_BAND_SCENE);
   });
 
   it("keeps handing back the scene it was started with while the result is the same", () => {

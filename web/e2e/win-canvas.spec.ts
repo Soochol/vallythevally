@@ -95,7 +95,7 @@ test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔�
   await layoutButton(page).click();
   await expect(page.getByRole("menu", { name: "레이아웃", exact: true })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^가지런히/ })).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "창 배치 방식" }).getByRole("menuitemradio", { name: "캔버스" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menu", { name: "레이아웃", exact: true }).getByRole("group", { name: "창 배치 방식" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "크기 모두 고르게" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
@@ -113,14 +113,17 @@ test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔�
 const PLACED = ["cell-0", "cell-1", "watchlist"];
 
 async function choosePlacementMode(page: Page, name: "도킹" | "캔버스") {
-  await layoutButton(page).click();
-  const group = page.getByRole("menu", { name: "레이아웃", exact: true }).getByRole("group", { name: "창 배치 방식" });
-  await group.getByRole("menuitemradio", { name }).click();
-  await expect(group.getByRole("menuitemradio", { name })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Alt+Comma");
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await settings.getByRole("tab", { name: /^화면/ }).click();
+  const group = settings.getByRole("radiogroup", { name: "창 배치 방식" });
+  await group.getByRole("radio", { name }).click();
+  await expect(group.getByRole("radio", { name })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
 }
 
-test("레이아웃 메뉴에서 도킹과 캔버스를 오가면 방식마다 마지막 배치로 돌아가고 고른 방식은 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
+test("시스템 설정 화면에서 도킹과 캔버스를 오가면 방식마다 마지막 배치로 돌아가고 고른 방식은 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   const canvasBefore = saved(scenario).canvas;
   await openChart(page);

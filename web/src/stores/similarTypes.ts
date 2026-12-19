@@ -6,6 +6,7 @@ import type { PatternSearchStats } from "../api/generated/PatternSearchStats";
 import type { SavedMiniBar } from "../api/generated/SavedMiniBar";
 import type { SavedPatternSnapshotItem } from "../api/generated/SavedPatternSnapshotItem";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { caseKeyOf, lastBarLabelOf, toMiniBars, type CaseKey } from "./similarExplain";
 import type { WindowId } from "../layout/kinds";
 import type { ChartWindowState, SimilarWindowState } from "./layout";
@@ -65,6 +66,7 @@ export interface SimilarWindowEntry {
   readonly nav: SimilarNav;
   readonly status: "idle" | "loading" | "error";
   readonly error: string | null;
+  readonly retryAt: UnixSeconds | null;
 }
 
 export interface VisibleMatchRow {
@@ -83,6 +85,7 @@ export const EMPTY_SIMILAR_ENTRY: SimilarWindowEntry = Object.freeze({
   nav: { kind: "ref" as const },
   status: "idle" as const,
   error: null,
+  retryAt: null,
 });
 
 export function isChartLinkedToSimilar(chart: ChartWindowState, sim: SimilarWindowState): boolean {
