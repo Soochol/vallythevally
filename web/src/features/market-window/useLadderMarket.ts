@@ -83,6 +83,7 @@ export interface LadderMarket extends ResolvedLadderMarket {
   readonly closingNote: string | null;
   readonly feedClosed: boolean;
   readonly footer: LadderFooterModel;
+  readonly skipSpreadGap: boolean;
 }
 
 export interface LadderMarketOptions {
@@ -196,5 +197,6 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     closingNote,
     feedClosed,
     footer,
+    skipSpreadGap,
   };
 }
