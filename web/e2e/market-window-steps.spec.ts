@@ -372,14 +372,20 @@ test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 
   await expect(tools).toHaveCount(0);
 });
 
-test("주봉 차트 창은 좁아도 설정 단추 하나라 접지 않는다", async ({ page, scenario }) => {
+test("주봉 차트 창도 300px에서 비활성 달력과 설정을 ⋯ 하나로 접는다", async ({ page, scenario }) => {
   seed(scenario, SPREAD, "normal", "W");
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const head = frame(page, "cell-0").locator(".window-head");
+  const more = head.getByTestId("chart-head-more");
   await resize(page, "cell-0", { w: 300 });
-  await expect(head.getByRole("button", { name: "차트 설정 패널" })).toBeVisible();
-  await expect(head.getByTestId("chart-head-more")).toHaveCount(0);
+  await expect(more).toBeVisible();
+  await expect(head.getByRole("button", { name: "차트 설정 패널" })).toHaveCount(0);
+  await more.click();
+  const tools = page.getByTestId("chart-head-tools");
+  await expect(tools).toBeVisible();
+  await expect(tools.getByRole("button", { name: "과거 날짜 선택" })).toHaveAttribute("aria-disabled", "true");
+  await expect(tools.getByRole("button", { name: "차트 설정 패널" })).toBeVisible();
 });
 
 test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 ⋯ 아래에 달력을 연다", async ({ page, scenario }) => {

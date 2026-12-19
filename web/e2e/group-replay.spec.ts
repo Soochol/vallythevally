@@ -14,12 +14,21 @@ const headerPlan: Plan = {
   viewport: { width: 1600, height: 1000 },
 };
 
-test("호가 복기 버튼은 종목 분봉 차트 머리에만 있고 누르면 시간축 아래에 36px 막대가 올라왔다 사라지며 상단 바에는 없다", async ({ page, scenario }) => {
+test("호가 복기 버튼은 종목 분봉에서만 활성이고 일봉·지수는 비활성으로 자리를 지키며 상단 바에는 없다", async ({ page, scenario }) => {
   await openPlan(page, scenario, headerPlan);
   await expect(toggleOf(page, "cell-0")).toBeVisible();
-  await expect(toggleOf(page, "cell-3")).toHaveCount(0);
-  await expect(toggleOf(page, "cell-4")).toHaveCount(0);
-  await expect(page.getByTestId("chart-replay-toggle")).toHaveCount(1);
+  await expect(toggleOf(page, "cell-0")).not.toHaveAttribute("aria-disabled", "true");
+  await expect(toggleOf(page, "cell-3")).toBeVisible();
+  await expect(toggleOf(page, "cell-3")).toHaveAttribute("aria-disabled", "true");
+  await expect(toggleOf(page, "cell-3")).toHaveAttribute("title", "분봉에서 쓸 수 있습니다");
+  await expect(toggleOf(page, "cell-4")).toBeVisible();
+  await expect(toggleOf(page, "cell-4")).toHaveAttribute("aria-disabled", "true");
+  await expect(toggleOf(page, "cell-4")).toHaveAttribute("title", "종목 분봉에서 쓸 수 있습니다");
+  await expect(page.getByTestId("chart-replay-toggle")).toHaveCount(3);
+  await toggleOf(page, "cell-3").click({ force: true });
+  await toggleOf(page, "cell-4").click({ force: true });
+  await expect(barOf(page, "cell-3")).toHaveCount(0);
+  await expect(barOf(page, "cell-4")).toHaveCount(0);
   const topbar = page.locator("header[role='toolbar']");
   await expect(topbar.getByRole("button", { name: "호가 복기" })).toHaveCount(0);
   await expect(topbar.getByTestId("tick-replay-play")).toHaveCount(0);

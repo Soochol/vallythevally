@@ -51,7 +51,8 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
   await pollSaved(async () => scenario.documents.uiState().lastMinute).toBe("5m");
   await page.reload();
-  await expect(minutes).toHaveText("분");
+  await expect(minutes).toHaveText("5분");
+  await expect(minutes).toHaveAttribute("aria-pressed", "false");
   await minutes.click();
   await expect(minutes).toHaveText("5분");
   await expect(cell(page)).toHaveAttribute("aria-label", /5분/);
