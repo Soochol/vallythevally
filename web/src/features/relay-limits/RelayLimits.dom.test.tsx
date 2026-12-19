@@ -1,15 +1,26 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { BookReplayDay } from "../../api/generated/BookReplayDay";
+import type { BookReplayTradesDay } from "../../api/generated/BookReplayTradesDay";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { symbolInfoQuery } from "../../api/queries";
 import { useServerClock } from "../../api/serverClock";
 import { useServerModeStore } from "../../api/serverMode";
+import { barInterval } from "../../chart/crosshairSync";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
+import { windowId } from "../../layout/kinds";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { marketSocket } from "../../stores/realtime";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
 import { useWizardStore } from "../../stores/setupWizardOpen";
-import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
+import { createTestQueryClient, installMockWebSocket, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { pointForTest, resetReplayStores } from "../../test/replayFixtures";
+import { BookWindow } from "../book/BookWindow";
+import { TradesWindow } from "../trades/TradesWindow";
 import { QuoteCells, quoteCellIds } from "../watch/QuoteCells";
 import { RelayLimitChip } from "./RelayLimitChip";
 import { RelayLimitNotice } from "./RelayLimitNotice";
@@ -44,6 +55,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  marketSocket.stop();
+  resetReplayStores();
   vi.useRealTimers();
 });
 
@@ -137,4 +150,118 @@ test("실시간 자리를 받지 못한 관심종목 줄도 배지·점 없이 �
   expect(container.textContent).not.toContain("실시간");
   expect(container.querySelector(".bg-warning")).toBeNull();
   expect(container.querySelector('[data-cell="price"] > span')?.className).toBe("text-text");
+});
+
+const REPLAY_CODE = "005930" as SymbolCode;
+const unixKst = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
+const REPLAY_BOOK_DAY: BookReplayDay = {
+  symbol: REPLAY_CODE,
+  date: "20261109",
+  coverage: "collected",
+  previousClose: 70_000,
+  covered: [[540, 560]],
+  books: [
+    { minute: 540, asks: [[71_100, 100]], bids: [[71_000, 120]], totalAsk: 100, totalBid: 120 },
+  ],
+  trades: [[540, 540 * 60 + 10, 71_100, 10]],
+};
+const REPLAY_TRADES_DAY: BookReplayTradesDay = {
+  symbol: REPLAY_CODE,
+  date: "20261109",
+  coverage: "collected",
+  previousClose: 70_000,
+  nxtEnabled: true,
+  gaps: [[unixKst("09:25:00"), unixKst("09:40:00")]],
+  trades: [[541 * 60 + 5, 71_000, 100, 1, 1]],
+};
+
+test("호가창과 체결창은 과거 복기 모드에서 실시간 아님 안내를 숨기고 실시간으로 돌아오면 다시 보인다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
+  installMockWebSocket(marketSocket);
+  useRelayLimitsStore.setState({ reasons: { [REPLAY_CODE]: "not_collected" } });
+  stubFetch((call) => {
+    if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}`) {
+      return { body: { code: REPLAY_CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true } };
+    }
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}/fundamentals`) {
+      return { body: { symbol: REPLAY_CODE, upperLimit: 91_000, lowerLimit: 49_000, marketCap: null, listedShares: null, per: null, pbr: null, roe: null, eps: null, bps: null, foreignExhaustionRate: null, high52w: null, low52w: null } };
+    }
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}/order-book`) {
+      return { body: { symbol: REPLAY_CODE, asks: [{ price: 71_100, quantity: 10 }], bids: [{ price: 71_000, quantity: 20 }], totalAskQuantity: 100, totalBidQuantity: 200, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null } };
+    }
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}/trades`) {
+      return { body: { symbol: REPLAY_CODE, venue: "combined", trades: [], skippedRows: 0 } };
+    }
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}/day-summary`) {
+      return { body: { symbol: REPLAY_CODE, venue: "combined", price: 71_000, previousClose: 70_000, open: 70_500, high: 71_200, low: 70_300, volume: 100_000, tradeValueWon: 7_100_000_000, t: null } };
+    }
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}/book-replay/meta`) return { status: 404, body: {} };
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}/book-replay/days`) return { body: { symbol: REPLAY_CODE, days: ["20261109"] } };
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}/book-replay`) return { body: REPLAY_BOOK_DAY };
+    if (call.pathname === `/api/symbols/${REPLAY_CODE}/book-replay/trades-day`) return { body: REPLAY_TRADES_DAY };
+    return { body: {} };
+  });
+
+  useLayoutStore.setState({
+    layout: {
+      ...structuredClone(DEFAULT_LAYOUT),
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: REPLAY_CODE, period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
+        { id: windowId("book"), link: "a", kind: "book" },
+        { id: windowId("trades"), link: "a", kind: "trades" },
+      ],
+    },
+  });
+
+  const view = renderWithProviders(
+    <>
+      <BookWindow id={windowId("book")} />
+      <TradesWindow id={windowId("trades")} />
+    </>,
+  );
+
+  const book = () => screen.getByTestId("book-window");
+  const trades = () => screen.getByTestId("trades-window");
+  const expectedLine = "실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 처음 받은 값만 보입니다";
+
+  await waitFor(() => {
+    expect(within(book()).getByTestId("relay-limit-notice").textContent).toBe(expectedLine);
+    expect(within(trades()).getByTestId("relay-limit-notice").textContent).toBe(expectedLine);
+  });
+
+  await act(async () => {
+    pointForTest(REPLAY_CODE, barInterval(unixKst("09:00:00"), "5m"), null, windowId("cell-0"));
+  });
+
+  await waitFor(() => {
+    expect(book().getAttribute("data-replay")).toBe("past");
+    expect(trades().getAttribute("data-replay")).toBe("past");
+  });
+  expect(within(book()).queryByTestId("relay-limit-notice")).toBeNull();
+  expect(within(trades()).queryByTestId("relay-limit-notice")).toBeNull();
+
+  await act(async () => {
+    pointForTest(REPLAY_CODE, barInterval(unixKst("09:30:00"), "5m"), null, windowId("cell-0"));
+  });
+
+  await waitFor(() => {
+    expect(book().getAttribute("data-replay")).toBe("none");
+    expect(trades().getAttribute("data-replay")).toBe("none");
+  });
+  expect(within(book()).queryByTestId("relay-limit-notice")).toBeNull();
+  expect(within(trades()).queryByTestId("relay-limit-notice")).toBeNull();
+
+  await act(async () => {
+    resetReplayStores();
+  });
+
+  await waitFor(() => {
+    expect(book().getAttribute("data-replay")).toBeNull();
+    expect(trades().getAttribute("data-replay")).toBeNull();
+    expect(within(book()).getByTestId("relay-limit-notice").textContent).toBe(expectedLine);
+    expect(within(trades()).getByTestId("relay-limit-notice").textContent).toBe(expectedLine);
+  });
+  view.client.clear();
 });

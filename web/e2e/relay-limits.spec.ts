@@ -1,10 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
+import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
+import type { BookReplayTradesDay } from "../src/api/generated/BookReplayTradesDay";
 import type { FeedRejectReason } from "../src/api/generated/contract/FeedRejectReason";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { StreamRef } from "../src/feed/protocol";
+import { toChartTime } from "../src/lib/time";
+import { chartReplayToggle, seedBookReplay } from "./book-replay-seed";
+import { installChartProbe } from "./chart-probe";
 import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import type { PublicSession } from "./fixtures/public-mode-data";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base, shellAlert, openShellAlert } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, openChart, pickDesktopVenue, test as base, shellAlert, openShellAlert } from "./harness";
 
 const CODE = "005930";
 const OTHER = "000660";
@@ -161,6 +167,108 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     const limitedTradeBodyBox = await tradesWin.getByTestId("trade-body").boundingBox();
     expect(limitedTradeBodyBox).not.toBeNull();
     expect(Math.abs(baselineTradeBodyBox!.height - limitedTradeBodyBox!.height - tradesNoticeH)).toBeLessThanOrEqual(2);
+  });
+
+  test("과거 복기 중에는 호가·체결 창의 실시간 아님 안내를 숨기고 복기를 끄면 다시 보인다", async ({ page, scenario, hub, rejects }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    rejects.set(CODE, "not_collected");
+    marketWindows(scenario);
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [
+      { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: { ...SETTINGS, visibleBars: 40 } },
+      { id: "book", link: "a", kind: "book", symbol: CODE },
+      { id: "trades", link: "a", kind: "trades", symbol: CODE },
+    ];
+    const root = {
+      kind: "split",
+      dir: "row",
+      ratio: 0.56,
+      first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" },
+      second: {
+        kind: "split",
+        dir: "col",
+        ratio: 0.5,
+        first: { kind: "group", id: "g2", tabs: ["book"], active: "book" },
+        second: { kind: "group", id: "g3", tabs: ["trades"], active: "trades" },
+      },
+    };
+    scenario.documents.saveLayout({
+      ...layout,
+      windows,
+      placement: { v: 1, dock: { root, floats: [] }, canvas: null },
+      revision: layout.revision + 1,
+    });
+
+    const barStart = at("09:00:00") / 1000;
+    const bars: Bar[] = Array.from({ length: 12 }, (_, i) => ({
+      t: barStart + i * 300,
+      o: 71_000 + i * 50,
+      h: 71_300 + i * 50,
+      l: 70_900 + i * 50,
+      c: 71_200 + i * 50,
+      v: 1_000 + i * 10,
+    }));
+    scenario.reply((url) => url.pathname === "/api/bars", {
+      body: { symbol: CODE, venue: "combined", period: "5m", bars, current: null, nextBefore: barStart - 300, seq: null },
+    });
+
+    const replayBookDay: BookReplayDay = {
+      symbol: CODE,
+      date: "20261109",
+      coverage: "collected",
+      previousClose: 70_000,
+      covered: [[540, 560]],
+      books: [
+        { minute: 540, asks: [[71_500, 100]], bids: [[71_400, 200]], totalAsk: 1_200, totalBid: 2_400 },
+      ],
+      trades: [[540, 540 * 60 + 10, 71_500, 10]],
+    };
+    const replayTradesDay: BookReplayTradesDay = {
+      symbol: CODE,
+      date: "20261109",
+      coverage: "collected",
+      previousClose: 70_000,
+      nxtEnabled: true,
+      gaps: [],
+      trades: [[541 * 60 + 5, 71_400, 100, 1, 1]],
+    };
+    seedBookReplay(scenario, CODE, [replayBookDay]);
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: replayBookDay });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, { body: replayTradesDay });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(installChartProbe);
+    await openChart(page);
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect.poll(() => subscribes(hub, TRADES).length + subscribes(hub, BOOK).length).toBeGreaterThanOrEqual(1);
+
+    const bookWindow = page.getByTestId("book-window");
+    const tradesWindow = page.getByTestId("trades-window");
+    const line = "실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 처음 받은 값만 보입니다";
+    await expect(bookWindow.getByTestId("relay-limit-notice")).toHaveText(line);
+    await expect(tradesWindow.getByTestId("relay-limit-notice")).toHaveText(line);
+
+    await chartReplayToggle(page).click();
+    const pos = await page.evaluate((time) => {
+      const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+      if (!probe) throw new Error("차트 좌표가 없습니다");
+      const x = probe.chart.timeScale().timeToCoordinate(time);
+      const box = probe.chart.chartElement().getBoundingClientRect();
+      if (x === null || x < 0 || x > probe.chart.timeScale().width()) throw new Error("가리킬 봉이 화면 밖입니다");
+      return { x: box.x + x, y: box.y + box.height * 0.55 };
+    }, toChartTime(barStart));
+    await page.mouse.move(pos.x, pos.y);
+
+    await expect(bookWindow).toHaveAttribute("data-replay", "past");
+    await expect(tradesWindow).toHaveAttribute("data-replay", "past");
+    await expect(bookWindow.getByTestId("relay-limit-notice")).toHaveCount(0);
+    await expect(tradesWindow.getByTestId("relay-limit-notice")).toHaveCount(0);
+
+    await chartReplayToggle(page).click();
+    await expect(bookWindow).not.toHaveAttribute("data-replay");
+    await expect(tradesWindow).not.toHaveAttribute("data-replay");
+    await expect(bookWindow.getByTestId("relay-limit-notice")).toHaveText(line);
+    await expect(tradesWindow.getByTestId("relay-limit-notice")).toHaveText(line);
   });
 
   test("200종목 몫을 넘은 종목은 몫 초과 문구를 보이고 거절이 풀리면 사라진다", async ({ page, scenario, hub, rejects }) => {
