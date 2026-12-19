@@ -131,7 +131,9 @@ async fn fill(machine: &Machine) {
     ]);
     machine.saved("/api/watchlists", &watchlists).await;
     machine.saved("/api/screens", &screens).await;
-    machine.saved(&format!("/api/layouts/{LAYOUT_ONE}"), &layout(LAYOUT_ONE, "하나", 1_794_152_040_003_i64, json!([charts[0], charts[2]]))).await;
+    let mut every_kind = vec![charts[0].clone(), charts[2].clone()];
+    every_kind.extend(crate::layout_window_state::every_kind_windows());
+    machine.saved(&format!("/api/layouts/{LAYOUT_ONE}"), &layout(LAYOUT_ONE, "하나", 1_794_152_040_003_i64, Value::Array(every_kind))).await;
     machine.saved(&format!("/api/layouts/{LAYOUT_TWO}"), &layout(LAYOUT_TWO, "둘", 1_794_152_040_004_i64, charts)).await;
     machine.saved("/api/ui-state", &json!({"lastLayoutId": LAYOUT_TWO, "theme": "light", "watchCollapsed": true, "revision": 1_794_152_040_005_i64})).await;
     let mut d1 = drawing("D1", "005930", json!({"kind": "symbol"}), 1_794_152_040_006_i64);

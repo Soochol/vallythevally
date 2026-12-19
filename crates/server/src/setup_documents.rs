@@ -39,7 +39,7 @@ pub(crate) fn too_large_text(what: &str, limit: usize) -> String {
     format!("{what}는 {}KB를 넘을 수 없습니다", limit / 1024)
 }
 
-fn invalid(why: impl Into<String>) -> Refusal {
+pub(crate) fn invalid(why: impl Into<String>) -> Refusal {
     Refusal::Invalid(why.into())
 }
 
@@ -157,7 +157,7 @@ pub fn check_heatmap_themes(all: &HeatmapThemes) -> Result<(), Refusal> {
 const MAX_SCREENS: usize = 50;
 const MAX_SCREEN_NAME_CHARS: usize = 40;
 const MAX_SCREEN_CONDITIONS: usize = 10;
-const MAX_SCREEN_ID_BYTES: usize = 64;
+pub(crate) const MAX_SCREEN_ID_BYTES: usize = 64;
 
 pub(crate) fn check_screens(all: &Screens) -> Result<(), Refusal> {
     if all.screens.len() > MAX_SCREENS {
@@ -244,7 +244,7 @@ pub(crate) fn check_layout(path_id: &str, input: &LayoutInput) -> Result<Vec<Sym
         return Err(invalid(format!("차트 창은 1~{MAX_CHART_WINDOWS}개여야 합니다: {charts}개")));
     }
     for w in &input.windows {
-        check_window_state(w)?;
+        crate::window_state::check(w.id.as_str(), &w.content)?;
     }
     let mut nxt = Vec::new();
     for w in &input.windows {
@@ -253,181 +253,6 @@ pub(crate) fn check_layout(path_id: &str, input: &LayoutInput) -> Result<Vec<Sym
         }
     }
     Ok(nxt)
-}
-
-fn check_pinned_symbol(window_id: &str, symbol: &Option<api::SymbolCode>) -> Result<(), Refusal> {
-    if let Some(symbol) = symbol.as_ref().filter(|s| domain::StockCode::parse(&s.0).is_err()) {
-        return Err(invalid(format!("창 {window_id}의 고정 종목은 주식 코드여야 합니다: {}", symbol.0)));
-    }
-    Ok(())
-}
-
-fn check_id_len(window_id: &str, label: &str, value: Option<&str>, max_bytes: usize) -> Result<(), Refusal> {
-    if let Some(id) = value.filter(|v| v.is_empty() || v.len() > max_bytes) {
-        return Err(invalid(format!("창 {window_id}의 {label}는 1~{max_bytes}바이트여야 합니다: {id}")));
-    }
-    Ok(())
-}
-
-fn check_similar_ref(window_id: &str, last_ref: &Option<api::SimilarLastRef>) -> Result<(), Refusal> {
-    let Some(last) = last_ref else {
-        return Ok(());
-    };
-    if domain::StockCode::parse(&last.code.0).is_err() {
-        return Err(invalid(format!("창 {window_id}의 기준 종목은 주식 코드여야 합니다: {}", last.code.0)));
-    }
-    if last.start > last.end {
-        return Err(invalid(format!("창 {window_id}의 기준 시작일({})이 종료일({})보다 늦습니다", last.start.0, last.end.0)));
-    }
-    Ok(())
-}
-
-fn check_index_intraday(
-    window_id: &str,
-    series: &Option<Vec<api::IndexSeries>>,
-    view: &Option<api::IndexIntradayView>,
-) -> Result<(), Refusal> {
-    if let Some(items) = series {
-        let mut seen = HashSet::new();
-        if let Some(dup) = items.iter().find(|s| !seen.insert(**s)) {
-            return Err(invalid(format!("창 {window_id}의 지수 목록에 {}가 두 번 있습니다", wire_name(dup))));
-        }
-    }
-    if let Some(styles) = view.as_ref().and_then(|v| v.styles.as_ref()) {
-        for (item, style) in styles {
-            if let Some(color) = &style.color
-                && !api::is_valid_index_series_color(color)
-            {
-                return Err(invalid(format!("창 {window_id}의 {} 선 색이 올바르지 않습니다: {color}", wire_name(item))));
-            }
-            if let Some(width) = style.width
-                && !(1..=4).contains(&width)
-            {
-                return Err(invalid(format!("창 {window_id}의 {} 선 굵기는 1~4여야 합니다: {width}", wire_name(item))));
-            }
-        }
-    }
-    Ok(())
-}
-
-const MAX_WATCH_GRID_COLS: u8 = 12;
-const MAX_WATCH_GRID_ROWS: u8 = 4;
-const MAX_WATCH_GRID_CELLS: usize = 48;
-const MAX_WATCH_GRID_GROUPS: usize = MAX_STORED_WATCH_GROUPS;
-
-fn check_watch_grid(window_id: &str, grid: &api::WatchGrid) -> Result<(), Refusal> {
-    if !(1..=MAX_WATCH_GRID_COLS).contains(&grid.cols) {
-        return Err(invalid(format!("창 {window_id}의 관심종목 배열 열은 1~{MAX_WATCH_GRID_COLS}여야 합니다: {}", grid.cols)));
-    }
-    if !(1..=MAX_WATCH_GRID_ROWS).contains(&grid.rows) {
-        return Err(invalid(format!("창 {window_id}의 관심종목 배열 행은 1~{MAX_WATCH_GRID_ROWS}여야 합니다: {}", grid.rows)));
-    }
-    if grid.cells.len() > MAX_WATCH_GRID_CELLS {
-        return Err(invalid(format!("창 {window_id}의 관심종목 칸은 최대 {MAX_WATCH_GRID_CELLS}개입니다: {}개", grid.cells.len())));
-    }
-    let mut seen = HashSet::new();
-    for group in grid.cells.iter().flatten() {
-        if group.is_empty() || group.len() > MAX_WATCHLIST_ID_BYTES || !seen.insert(group.as_str()) {
-            return Err(invalid(format!("창 {window_id}의 칸에 놓은 그룹 id가 비었거나 길거나 겹칩니다: {group}")));
-        }
-    }
-    if seen.len() > MAX_WATCH_GRID_GROUPS {
-        return Err(invalid(format!("창 {window_id}의 칸에 놓은 그룹은 최대 {MAX_WATCH_GRID_GROUPS}개입니다: {}개", seen.len())));
-    }
-    let hidden = grid.hidden.as_deref().unwrap_or_default();
-    let mut seen_hidden = HashSet::new();
-    if hidden.len() > MAX_WATCH_GRID_GROUPS || hidden.iter().any(|group| group.is_empty() || group.len() > MAX_WATCHLIST_ID_BYTES || !seen_hidden.insert(group.as_str())) {
-        return Err(invalid(format!("창 {window_id}에서 숨긴 그룹 id가 비었거나 길거나 겹치거나 {MAX_WATCH_GRID_GROUPS}개를 넘습니다")));
-    }
-    if let Some(slots) = &grid.slots {
-        if slots.len() > MAX_WATCH_GRID_CELLS {
-            return Err(invalid(format!("창 {window_id}의 관심종목 칸 목록은 최대 {MAX_WATCH_GRID_CELLS}개입니다: {}개", slots.len())));
-        }
-        let mut seen_slots = HashSet::new();
-        for list_id in slots.iter().flatten() {
-            if list_id.is_empty() || list_id.len() > MAX_WATCHLIST_ID_BYTES || !seen_slots.insert(list_id.as_str()) {
-                return Err(invalid(format!("창 {window_id}의 칸에 놓은 목록 id가 비었거나 길거나 겹칩니다: {list_id}")));
-            }
-        }
-    }
-    Ok(())
-}
-
-const MAX_TAPE_MATRIX_SYMBOLS: usize = 12;
-
-const MAX_TAPE_MATRIX_COLS: u8 = 10;
-const MAX_TAPE_MATRIX_ROWS: u8 = 5;
-const MAX_TAPE_MATRIX_CELLS: usize = 50;
-
-fn check_tape_matrix(window_id: &str, settings: &api::TapeMatrixSettings) -> Result<(), Refusal> {
-    if let Some(grid) = &settings.grid {
-        check_tape_matrix_grid(window_id, grid)?;
-    }
-    check_tape_matrix_symbols(window_id, &settings.symbols)
-}
-
-fn check_tape_matrix_grid(window_id: &str, grid: &api::TapeMatrixGrid) -> Result<(), Refusal> {
-    if !(1..=MAX_TAPE_MATRIX_COLS).contains(&grid.cols) {
-        return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 열은 1~{MAX_TAPE_MATRIX_COLS}여야 합니다: {}", grid.cols)));
-    }
-    if !(1..=MAX_TAPE_MATRIX_ROWS).contains(&grid.rows) {
-        return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 행은 1~{MAX_TAPE_MATRIX_ROWS}여야 합니다: {}", grid.rows)));
-    }
-    if grid.cells.len() > MAX_TAPE_MATRIX_CELLS {
-        return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 칸은 최대 {MAX_TAPE_MATRIX_CELLS}개입니다: {}개", grid.cells.len())));
-    }
-    for cell in grid.cells.iter().flatten() {
-        if domain::StockCode::parse(&cell.symbol.0).is_err() {
-            return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목은 주식 코드여야 합니다: {}", cell.symbol.0)));
-        }
-    }
-    Ok(())
-}
-
-fn check_tape_matrix_symbols(window_id: &str, symbols: &Option<Vec<api::SymbolCode>>) -> Result<(), Refusal> {
-    let Some(items) = symbols else {
-        return Ok(());
-    };
-    if items.len() > MAX_TAPE_MATRIX_SYMBOLS {
-        return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목은 최대 {MAX_TAPE_MATRIX_SYMBOLS}개입니다: {}개", items.len())));
-    }
-    let mut seen = HashSet::new();
-    for code in items {
-        if domain::StockCode::parse(&code.0).is_err() {
-            return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목은 주식 코드여야 합니다: {}", code.0)));
-        }
-        if !seen.insert(code.0.as_str()) {
-            return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목에 {}가 두 번 있습니다", code.0)));
-        }
-    }
-    Ok(())
-}
-
-fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
-    let id = w.id.as_str();
-    match &w.content {
-        WindowContent::Trades { symbol }
-        | WindowContent::Book { symbol }
-        | WindowContent::Program { symbol }
-        | WindowContent::Brokers { symbol, .. }
-        | WindowContent::Order { symbol, .. }
-        | WindowContent::PreMarket { symbol } => check_pinned_symbol(id, symbol),
-        WindowContent::Watchlist { list, grid, .. } => {
-            check_id_len(id, "관심종목 목록 id", list.as_deref(), MAX_WATCHLIST_ID_BYTES)?;
-            grid.as_ref().map_or(Ok(()), |grid| check_watch_grid(id, grid))
-        }
-        WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
-        WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
-        WindowContent::IndexIntraday { series, view } => check_index_intraday(id, series, view),
-        WindowContent::TapeMatrix(settings) => check_tape_matrix(id, settings),
-        WindowContent::Chart { .. }
-        | WindowContent::Ranking { .. }
-        | WindowContent::Themes
-        | WindowContent::Whale
-        | WindowContent::Investors { .. }
-        | WindowContent::News { .. }
-        | WindowContent::NormalOrder => Ok(()),
-    }
 }
 
 const GROUP_CHARS: std::ops::RangeInclusive<usize> = 1..=100;
