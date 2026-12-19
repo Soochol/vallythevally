@@ -1,8 +1,10 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+const NESTED_ZERO_DELAY_TIMER_MS = 1;
+
 export async function expectFreshnessTone(page: Page, freshness: Locator, tone: "ok" | "closed") {
   await expect(async () => {
-    await page.clock.runFor(0);
+    await page.clock.runFor(NESTED_ZERO_DELAY_TIMER_MS);
     await expect(freshness).toHaveAttribute("data-tone", tone, { timeout: 500 });
   }).toPass();
 }
