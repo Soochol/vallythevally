@@ -56,8 +56,6 @@ export function afterHoursOrderGate({ now, closedToday, capabilities }: AfterHou
   return { kind: "open", session, fillsFrom: rule.fillsFrom !== null && second < rule.fillsFrom ? clockText(rule.fillsFrom) : null, until: clockText(rule.until) };
 }
 
-export const isAfterHoursOpen = (gate: AfterHoursOrderGate): gate is Extract<AfterHoursOrderGate, { kind: "open" }> => gate.kind === "open";
-
 export const afterHoursName = (session: AfterHoursSession): string => AFTER_HOURS_ORDER_RULES[session].name;
 
 export const afterHoursBasis = (session: AfterHoursSession): string => AFTER_HOURS_ORDER_RULES[session].basis;

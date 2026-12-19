@@ -1,6 +1,6 @@
 use broker_core::account::*;
 use contract::SymbolCode;
-use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, CreditBuyingPower, Fill, Holding, AfterHoursSession, OpenOrder, OrderNo, OrderPrice, same_account_digits};
+use contract::gateway::{AccountBalance, AccountFunds, AfterHoursSession, BrokerAccountNo, BuyingPower, CreditBuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, same_account_digits};
 use serde::Deserialize;
 
 pub const KIWOOM_BALANCE_BODY: &str = r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#;
