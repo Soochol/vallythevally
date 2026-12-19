@@ -270,6 +270,9 @@ function dropWatchRowInList(listId: string, row: WatchRowRef, target: DropTarget
   return true;
 }
 
+const rowTransferToast = (how: WatchRowDrop, name: string, listName: string): string =>
+  how === "move" ? `${name} · ${toward(listName)} 옮겼습니다` : `${name} · ${listName}에 넣었습니다`;
+
 function dropWatchRowIntoList(fromListId: string, row: WatchRowRef, toListId: string, target: DropTarget, how: WatchRowDrop, name: string): boolean {
   const toList = listById(watchlists().lists, toListId);
   if (!toList) return false;
@@ -286,7 +289,7 @@ function dropWatchRowIntoList(fromListId: string, row: WatchRowRef, toListId: st
     if (refusal === "already") toast(`이미 ${toList.name}에 있습니다`);
     return false;
   }
-  toast(how === "move" ? `${name} · ${toward(toList.name)} 옮겼습니다` : `${name} · ${toList.name}에 넣었습니다`, undoOf(edit));
+  toast(rowTransferToast(how, name, toList.name), undoOf(edit));
   return true;
 }
 
@@ -302,12 +305,12 @@ export function sendWatchRowToList(fromListId: string, row: WatchRowRef, toListI
     }
     const edit = watchlists().removeRowWithUndo(fromListId, row);
     if (!edit) return false;
-    toast(`${name} · ${toward(toList.name)} 옮겼습니다`, undoOf(edit));
+    toast(rowTransferToast("move", name, toList.name), undoOf(edit));
     return true;
   }
   const groupId = defaultPutGroup(toList);
   if (groupId === null) return false;
-  return dropWatchRow(fromListId, row, toListId, { groupId, before: null }, how, name);
+  return dropWatchRowIntoList(fromListId, row, toListId, { groupId, before: null }, how, name);
 }
 
 export function sendWatchRowToNewList(fromListId: string, row: WatchRowRef, listName: string, how: WatchRowDrop, name: string): boolean {
@@ -324,7 +327,7 @@ export function sendWatchRowToNewList(fromListId: string, row: WatchRowRef, list
     return result.lists;
   });
   if (edit === null) return false;
-  toast(how === "move" ? `${name} · ${toward(createdName)} 옮겼습니다` : `${name} · ${createdName}에 넣었습니다`, undoOf(edit));
+  toast(rowTransferToast(how, name, createdName), undoOf(edit));
   return true;
 }
 

@@ -6,7 +6,8 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { symbolMembershipHint, WatchGroupPickerMenu, WatchRowTransferMenu } from "./WatchGroupPickerMenu";
+import { symbolMembershipHint, WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
+import { WatchRowTransferMenu } from "./WatchRowTransferMenu";
 
 const LISTS: readonly Watchlist[] = [
   {

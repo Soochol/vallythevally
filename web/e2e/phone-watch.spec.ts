@@ -313,6 +313,8 @@ test("휴대폰 관심종목 행 메뉴에서 다른 목록으로 옮기기·복
   const rowMenu = page.getByRole("menu", { name: "삼성전자 행 동작" });
   await expect(rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ })).toBeVisible();
   await expect(rowMenu.getByRole("menuitem", { name: /^다른 목록에 복사/ })).toBeVisible();
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
     await mkdir(path.resolve("../target/ux-screens"), { recursive: true });
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-phone-row-menu.png") });
@@ -321,6 +323,8 @@ test("휴대폰 관심종목 행 메뉴에서 다른 목록으로 옮기기·복
   await rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }).click();
   const moveMenu = page.getByRole("menu", { name: "삼성전자 다른 목록으로 옮기기" });
   await expect(moveMenu).toContainText("삼성전자 · 옮길 곳");
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-phone-move-picker.png") });
   }
