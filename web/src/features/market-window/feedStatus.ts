@@ -14,7 +14,7 @@ export function feedRejectionText(code: ShownRejection, subject: FeedSubject = "
   const particle = SUBJECT_PARTICLE[subject];
   switch (code) {
     case "realtime_limit":
-      return `실시간 자리가 부족해 ${particle.ga} 갱신되지 않습니다`;
+      return `실시간 종목 수를 넘어 ${particle.ga} 갱신되지 않습니다`;
     case "unknown_symbol":
       return "알 수 없는 종목입니다";
     case "bad_request":

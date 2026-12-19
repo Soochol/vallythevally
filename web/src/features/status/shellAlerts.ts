@@ -3,9 +3,11 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useOutageStore } from "../../api/outage/outageStore";
 import { outageBannerDetail, outageBannerText } from "../../api/outage/upstreamOutage";
 import { usePublicMode } from "../../api/serverMode";
-import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { readDirectEnabled } from "../../feed/direct/config";
+import { countsAsSeatKey, useDirectUsable, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomStore } from "../../stores/kiwoom";
 import { type ConfirmedStops, expectsDirectFeed, hasStops, useRealtimeStopsStore } from "../../stores/realtimeStops";
+import { CONNECT_ACCOUNT_ACTION, seatOverflowText, seatUsageText } from "../../vault-client/directFeedCopy";
 import { conditionOfKey } from "../../vault-client/keyStates";
 import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
 import { useBrowserOffline } from "../session-moments/useConnectionMoments";
@@ -16,13 +18,20 @@ import { useConnectKiwoom } from "./useConnectKiwoom";
 import { useRealtimeFlowing } from "./useRealtimeFlowing";
 import { useServerTime } from "./useServerTime";
 
-export type ShellAlertId = "orders" | "ip" | "key" | "stopped" | "connection" | "offline" | "realtime" | "outage" | "save";
+export type ShellAlertId = "orders" | "ip" | "key" | "stopped" | "connection" | "offline" | "realtime" | "outage" | "slow" | "save" | "overflow";
 
 export type ShellAlertTone = "warning" | "danger";
 
 export interface ShellAlertAction {
   readonly label: string;
   readonly run: () => void;
+  readonly closeOnRun?: boolean;
+}
+
+export interface ShellAlertSymbols {
+  readonly label: string;
+  readonly codes: readonly SymbolCode[];
+  readonly showTime: boolean;
 }
 
 export interface ShellAlert {
@@ -31,7 +40,8 @@ export interface ShellAlert {
   readonly label: string;
   readonly title: string;
   readonly text: string;
-  readonly stopped: readonly SymbolCode[];
+  readonly meta: string | null;
+  readonly symbols: ShellAlertSymbols | null;
   readonly reconnecting: boolean;
   readonly action: ShellAlertAction | null;
 }
@@ -40,9 +50,13 @@ export const REALTIME_STOPPED_LABEL = "실시간 멈춤";
 export const ORDERS_BLOCKED_LABEL = "새 주문 막힘";
 export const IP_NEEDED_LABEL = "IP 등록 필요";
 export const KEY_CHECK_LABEL = "키 확인 필요";
+export const SLOW_NOTICE_LABEL = "시세 응답 지연";
 export const SAVE_FAILED_LABEL = "저장 실패";
 
-const QUIET = { stopped: [], reconnecting: false, action: null } as const;
+const QUIET = { meta: null, symbols: null, reconnecting: false, action: null } as const;
+
+const stoppedSymbols = (codes: readonly SymbolCode[]): ShellAlertSymbols | null =>
+  codes.length > 0 ? { label: `멈춘 종목 ${codes.length}개`, codes, showTime: true } : null;
 
 interface RealtimeSituation {
   readonly browserOffline: boolean;
@@ -62,7 +76,8 @@ export function realtimeAlert(stops: ConfirmedStops, situation: RealtimeSituatio
     label: REALTIME_STOPPED_LABEL,
     title: "실시간 시세가 멈췄습니다",
     text: realtimeStopText(stops, situation),
-    stopped: stops.symbols,
+    meta: null,
+    symbols: stoppedSymbols(stops.symbols),
     reconnecting: true,
     action: null,
   };
@@ -74,7 +89,8 @@ export const ordersAlert = (stopped: readonly SymbolCode[]): ShellAlert => ({
   label: ORDERS_BLOCKED_LABEL,
   title: "호가가 멈춰 새 주문을 막았습니다",
   text: "호가를 다시 받으면 바로 풀립니다. 주문 취소는 막지 않습니다.",
-  stopped,
+  meta: null,
+  symbols: stoppedSymbols(stopped),
   reconnecting: true,
   action: null,
 });
@@ -86,7 +102,7 @@ export const ipAlert = (stopped: readonly SymbolCode[]): ShellAlert => ({
   label: IP_NEEDED_LABEL,
   title: "이 PC의 IP가 등록되지 않았습니다",
   text: "실시간 시세가 멈췄고 주문도 할 수 없습니다.",
-  stopped,
+  symbols: stoppedSymbols(stopped),
 });
 
 export function keyAlert(rejectedKeyIds: readonly string[], stopped: readonly SymbolCode[]): ShellAlert {
@@ -98,11 +114,41 @@ export function keyAlert(rejectedKeyIds: readonly string[], stopped: readonly Sy
     label: KEY_CHECK_LABEL,
     title: "증권사 키를 확인해야 합니다",
     text: `증권사가 받지 않는 키가 ${rejectedKeyIds.length}개 있습니다. 이 키로는 실시간 시세와 주문을 쓸 수 없습니다.`,
-    stopped,
+    symbols: stoppedSymbols(stopped),
     action: {
       label: "키 설정 열기",
       run: () => openSystemSettings(onlyKey !== undefined && others.length === 0 ? { kind: "account", keyId: onlyKey } : "kiwoom"),
+      closeOnRun: true,
     },
+  };
+}
+
+export const slowAlert = (notice: string): ShellAlert => ({
+  ...QUIET,
+  id: "slow",
+  tone: "warning",
+  label: SLOW_NOTICE_LABEL,
+  title: "시세 응답이 늦습니다",
+  text: notice,
+});
+
+export interface OverflowAlertInput {
+  readonly used: number;
+  readonly keyCount: number;
+  readonly overflowCodes: readonly SymbolCode[];
+}
+
+export function overflowAlert({ used, keyCount, overflowCodes }: OverflowAlertInput): ShellAlert {
+  return {
+    id: "overflow",
+    tone: "warning",
+    label: `실시간으로 못 보는 종목 ${overflowCodes.length}`,
+    title: `실시간으로 못 보는 종목 ${overflowCodes.length}개`,
+    text: seatOverflowText(keyCount),
+    meta: seatUsageText(used, keyCount),
+    symbols: { label: `실시간으로 못 보는 종목 ${overflowCodes.length}개`, codes: overflowCodes, showTime: false },
+    reconnecting: false,
+    action: { label: CONNECT_ACCOUNT_ACTION, run: () => openSystemSettings("kiwoom"), closeOnRun: true },
   };
 }
 
@@ -142,7 +188,7 @@ function useConnectionAlert(): ShellAlert | null {
       label: "시세 조회 멈춤",
       title: "시세 조회가 멈췄습니다",
       text: stopped,
-      action: { label: "시스템 설정 열기", run: () => openSystemSettings("kiwoom") },
+      action: { label: "시스템 설정 열기", run: () => openSystemSettings("kiwoom"), closeOnRun: true },
     };
   }
   if (publicMode || view.tone !== "red") return null;
@@ -165,6 +211,13 @@ function useOutageAlert(): ShellAlert | null {
   if (!outage) return null;
   const headline = flowing ? "일부 조회 지연" : "시세 조회 지연";
   return { ...QUIET, id: "outage", tone: "warning", label: headline, title: headline, text: `${outageBannerText(outage, flowing)} ${outageBannerDetail(outage, now, flowing)}` };
+}
+
+function useSlowAlert(): ShellAlert | null {
+  const stopped = useKiwoomStore((s) => s.stopped);
+  const notice = useKiwoomStore((s) => s.notice);
+  if (stopped || notice === null) return null;
+  return slowAlert(notice);
 }
 
 function useSaveAlert(): ShellAlert | null {
@@ -193,7 +246,20 @@ function useSaveAlert(): ShellAlert | null {
   };
 }
 
-const URGENCY: readonly ShellAlertId[] = ["orders", "ip", "key", "stopped", "connection", "offline", "realtime", "outage", "save"];
+function useOverflowAlert(): ShellAlert | null {
+  const enabled = readDirectEnabled();
+  const usable = useDirectUsable();
+  const keyCount = useKeyPresenceStore((state) => state.keys.filter(countsAsSeatKey).length);
+  const used = useKeyPresenceStore((state) => state.seats.size);
+  const overflow = useKeyPresenceStore((state) => state.overflow);
+  const overflowCodes = useMemo(() => [...overflow].sort(), [overflow]);
+  return useMemo(() => {
+    if (!enabled || !usable || keyCount === 0 || overflowCodes.length === 0) return null;
+    return overflowAlert({ used, keyCount, overflowCodes });
+  }, [enabled, usable, keyCount, used, overflowCodes]);
+}
+
+const URGENCY: readonly ShellAlertId[] = ["orders", "ip", "key", "stopped", "connection", "offline", "realtime", "outage", "slow", "save", "overflow"];
 
 export const byUrgency = (alerts: readonly (ShellAlert | null)[]): readonly ShellAlert[] =>
   alerts.filter((alert) => alert !== null).sort((a, b) => URGENCY.indexOf(a.id) - URGENCY.indexOf(b.id));
@@ -202,11 +268,8 @@ export function useShellAlerts(): readonly ShellAlert[] {
   const connection = useConnectionAlert();
   const feed = useFeedAlert(connection !== null);
   const outage = useOutageAlert();
+  const slow = useSlowAlert();
   const save = useSaveAlert();
-  return byUrgency([connection, feed, outage, save]);
-}
-
-export function useRealtimeStopped(): boolean {
-  const ipNeeded = useIpRegistrationNeeded();
-  return useRealtimeStopsStore((s) => hasStops(s.confirmed) || s.blockedBooks.size > 0) || ipNeeded;
+  const overflow = useOverflowAlert();
+  return byUrgency([connection, feed, outage, slow, save, overflow]);
 }

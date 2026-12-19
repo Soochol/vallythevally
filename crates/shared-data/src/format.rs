@@ -28,10 +28,11 @@ pub enum DataKind {
     QuoteCellLive,
     MarketNetLeaders,
     MarketFeatured,
+    GlobalIndices,
 }
 
 impl DataKind {
-    pub const ALL: [DataKind; 17] = [
+    pub const ALL: [DataKind; 18] = [
         DataKind::Probe,
         DataKind::KiwoomThemes,
         DataKind::IntradayThemes,
@@ -49,6 +50,7 @@ impl DataKind {
         DataKind::QuoteCellLive,
         DataKind::MarketNetLeaders,
         DataKind::MarketFeatured,
+        DataKind::GlobalIndices,
     ];
 
     pub fn folder(self) -> &'static str {
@@ -70,6 +72,7 @@ impl DataKind {
             DataKind::QuoteCellLive => "quote-cell-live",
             DataKind::MarketNetLeaders => "market-net-leaders",
             DataKind::MarketFeatured => "market-featured",
+            DataKind::GlobalIndices => "global-indices",
         }
     }
 }

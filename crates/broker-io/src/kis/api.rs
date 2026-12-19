@@ -26,10 +26,12 @@ pub enum KisApiId {
     CreditBalance,
     HtsTopView,
     OvertimeVolume,
+    OverseasIndexMinuteChart,
+    OverseasIndexDailyChart,
 }
 
 impl KisApiId {
-    pub const ALL: [KisApiId; 26] = [
+    pub const ALL: [KisApiId; 28] = [
         KisApiId::CurrentPrice,
         KisApiId::MultiPrice,
         KisApiId::DailyChart,
@@ -56,6 +58,8 @@ impl KisApiId {
         KisApiId::CreditBalance,
         KisApiId::HtsTopView,
         KisApiId::OvertimeVolume,
+        KisApiId::OverseasIndexMinuteChart,
+        KisApiId::OverseasIndexDailyChart,
     ];
 
     pub fn tr_id(self) -> &'static str {
@@ -86,6 +90,8 @@ impl KisApiId {
             KisApiId::CreditBalance => "FHKST17010000",
             KisApiId::HtsTopView => "HHMCM000100C0",
             KisApiId::OvertimeVolume => "FHPST02350000",
+            KisApiId::OverseasIndexMinuteChart => "FHKST03030200",
+            KisApiId::OverseasIndexDailyChart => "FHKST03030100",
         }
     }
 
@@ -117,6 +123,8 @@ impl KisApiId {
             KisApiId::CreditBalance => "/uapi/domestic-stock/v1/ranking/credit-balance",
             KisApiId::HtsTopView => "/uapi/domestic-stock/v1/ranking/hts-top-view",
             KisApiId::OvertimeVolume => "/uapi/domestic-stock/v1/ranking/overtime-volume",
+            KisApiId::OverseasIndexMinuteChart => "/uapi/overseas-price/v1/quotations/inquire-time-indexchartprice",
+            KisApiId::OverseasIndexDailyChart => "/uapi/overseas-price/v1/quotations/inquire-daily-chartprice",
         }
     }
 }
@@ -157,7 +165,12 @@ mod tests {
         for api in KisApiId::ALL {
             assert!(seen.insert(api.tr_id()), "{api:?}");
             assert!(paths.insert(api.path()), "{api:?}");
-            assert!(api.path().starts_with("/uapi/domestic-stock/v1/quotations/") || api.path().starts_with("/uapi/domestic-stock/v1/ranking/"), "{api:?}");
+            assert!(
+                api.path().starts_with("/uapi/domestic-stock/v1/quotations/")
+                    || api.path().starts_with("/uapi/domestic-stock/v1/ranking/")
+                    || api.path().starts_with("/uapi/overseas-price/v1/quotations/"),
+                "{api:?}"
+            );
         }
     }
 }

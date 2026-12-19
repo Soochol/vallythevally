@@ -32,7 +32,7 @@ test("관심종목에서 뺀 활성 종목은 굳은 시세 대신 이름만 제
   await panel.locator('li[data-code="005930"]').click({ button: "right" });
   await page.getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
   await expect(panel.locator('li[data-code="005930"]')).toHaveCount(0);
-  await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").at(-1)?.symbols).toEqual([]);
+  await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").at(-1)?.symbols).toEqual(["IDX:001", "IDX:101", "IDX:201"]);
   scenario.live.update("005930", { c: 69_000 });
   await expect(chartOf(cell(page))).toHaveAttribute("data-last-close", "69000");
   await page.clock.fastForward(5000);
@@ -52,7 +52,12 @@ test("시세 구독이 없는 종목은 요청을 늘리지 않고 이름만 제
   await page.clock.install({ time: scenario.now });
   await page.goto("/?symbol=005930");
   await expect.poll(() => page.title()).toBe("삼성전자 · tikk");
-  expect(scenario.requests.filter((request) => new URL(request.url()).pathname === "/api/quotes")).toHaveLength(0);
+  expect(
+    scenario.requests.filter((request) => {
+      const url = new URL(request.url());
+      return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes("005930");
+    }),
+  ).toHaveLength(0);
 });
 
 test("차트가 아닌 페이지의 제목에는 종목이 들어가지 않는다", async ({ page, scenario }) => {

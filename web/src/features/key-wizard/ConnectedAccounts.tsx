@@ -1,5 +1,5 @@
 import { maskedAccount } from "../direct-feed/accountNumber";
-import { seatTotal } from "../../vault-client/directFeedCopy";
+import { laneSeatsText, seatTotal } from "../../vault-client/directFeedCopy";
 
 export interface ConnectedAccount {
   readonly id: string;
@@ -21,7 +21,7 @@ export function ConnectedAccounts({ accounts, seatKeys, place }: { accounts: rea
         ))}
       </ul>
       <p className="text-s text-text-2">
-        {seatKeys > 0 ? `실시간 자리 ${seatTotal(seatKeys)} · 시세와 잔고를 ${place}에서 받습니다.` : `잔고를 ${place}에서 받습니다.`}
+        {seatKeys > 0 ? `${laneSeatsText(seatTotal(seatKeys))} · 시세와 잔고를 ${place}에서 받습니다.` : `잔고를 ${place}에서 받습니다.`}
       </p>
     </div>
   );

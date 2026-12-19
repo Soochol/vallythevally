@@ -1,5 +1,5 @@
 use domain::{KstDate, TimeOfDay};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use super::api::KisApiId;
 use super::error::Category;
@@ -53,6 +53,24 @@ pub fn signed_whole(text: &str) -> Option<i64> {
 pub fn float(text: &str) -> Option<f64> {
     let text = text.trim();
     (!text.is_empty()).then(|| text.parse::<f64>().ok()).flatten().filter(|v| v.is_finite())
+}
+
+pub fn one_or_many<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany<T> {
+        Many(Vec<T>),
+        One(T),
+    }
+    Ok(match Option::<OneOrMany<T>>::deserialize(deserializer)? {
+        Some(OneOrMany::Many(rows)) => rows,
+        Some(OneOrMany::One(row)) => vec![row],
+        None => Vec::new(),
+    })
 }
 
 pub fn parse_body<T: for<'de> Deserialize<'de>>(api: KisApiId, page: &KisPage) -> Result<T, SourceError> {

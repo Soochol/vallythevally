@@ -671,3 +671,35 @@ pub struct MarketFeatured {
     pub volume_surge: MarketOverviewPart<MarketFeaturedList>,
     pub vi: MarketOverviewPart<MarketFeaturedList>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GlobalIndexId {
+    UsdKrw,
+    Nasdaq,
+    Sp500,
+    Dow,
+    Sox,
+    Russell2000,
+    Vix,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GlobalIndexQuote {
+    pub id: GlobalIndexId,
+    pub price: f64,
+    pub change: f64,
+    pub change_rate: f64,
+    pub as_of: UnixSeconds,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GlobalIndicesSnapshot {
+    pub updated_at: Option<UnixSeconds>,
+    pub items: Vec<GlobalIndexQuote>,
+}

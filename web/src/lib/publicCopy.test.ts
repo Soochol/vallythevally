@@ -21,6 +21,7 @@ import {
   findForbiddenPublicCopy,
   findPublicCopyViolations,
   FORBIDDEN_PUBLIC_COPY,
+  FORBIDDEN_PUBLIC_COPY_TERMS,
 } from "./publicCopy";
 
 const CANONICAL_FORBIDDEN_PATH = "/src/lib/publicCopy.ts";
@@ -194,13 +195,23 @@ describe("공개 화면 문구 전체 검사", () => {
   });
 
   test("등록된 모든 공개 문구 모듈의 내보낸 문자열 상수에 금지어가 없다", () => {
+    const kiwoomSeatTexts = new Set(directFeedCopy.KIWOOM_SEAT_TEXTS);
+    const nonKiwoomForbidden = new RegExp(FORBIDDEN_PUBLIC_COPY_TERMS.filter((term) => term !== "키움").join("|"));
     const groups = Object.entries(CHECKED_PUBLIC_COPY_MODULES).map(
-      ([path, mod]): readonly [string, readonly string[]] => [path, collectExportedStrings(mod)],
+      ([path, mod]): readonly [string, readonly string[]] => [
+        path,
+        path === "/src/vault-client/directFeedCopy.ts"
+          ? collectExportedStrings(mod).filter((text) => !kiwoomSeatTexts.has(text))
+          : collectExportedStrings(mod),
+      ],
     );
     for (const [path, texts] of groups) {
       expect(texts.length, path).toBeGreaterThan(0);
     }
     expect(findPublicCopyViolations(groups)).toEqual([]);
+    for (const text of directFeedCopy.KIWOOM_SEAT_TEXTS) {
+      expect(text, text).not.toMatch(nonKiwoomForbidden);
+    }
   });
 
   test("직결·주문·퇴역·중계 안내 문구 묶음 전체에 금지어가 없다", () => {

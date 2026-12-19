@@ -6,10 +6,11 @@ import { type Scenario, cell, expect, test, pickDesktopVenue, pollSaved } from "
 test.use({ clockStart: "20261109100000" });
 
 const WATCHED = ["005930", "005935", "IDX:001"];
+const EXPECTED_SUBSCRIBED = ["IDX:001", "IDX:101", "IDX:201", "005930", "005935"];
 const PRICES: Record<Venue, Record<string, number>> = {
-  combined: { "005930": 71_000, "005935": 52_000, "IDX:001": 2_600 },
-  krx: { "005930": 70_500, "005935": 51_500, "IDX:001": 2_600 },
-  nxt: { "005930": 70_800, "005935": 52_000, "IDX:001": 2_600 },
+  combined: { "005930": 71_000, "005935": 52_000, "IDX:001": 2_600, "IDX:101": 850, "IDX:201": 356 },
+  krx: { "005930": 70_500, "005935": 51_500, "IDX:001": 2_600, "IDX:101": 850, "IDX:201": 356 },
+  nxt: { "005930": 70_800, "005935": 52_000, "IDX:001": 2_600, "IDX:101": 850, "IDX:201": 356 },
 };
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
@@ -64,8 +65,8 @@ test("앱 전체 거래소가 통합이면 시세 조회와 watch가 통합으�
   await page.goto("/");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 71,000 /);
   await expect(main(page, "005935")).toHaveAccessibleName(/^삼성전자우 52,000 /);
-  expect(served.requests).toEqual([{ symbols: WATCHED, venue: "combined" }]);
-  await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: WATCHED, venue: "combined" });
+  expect(served.requests).toEqual([{ symbols: EXPECTED_SUBSCRIBED, venue: "combined" }]);
+  await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: EXPECTED_SUBSCRIBED, venue: "combined" });
   for (const code of WATCHED) await expect(fallbackBadge(page, code)).toHaveCount(0);
 });
 
@@ -77,8 +78,8 @@ test("위 막대에서 KRX를 누르면 시세 조회와 watch가 KRX로 다시 
 
   const release = served.holdUntilReleased("krx");
   await pickDesktopVenue(page, "KRX");
-  await pollSaved(() => served.requests.at(-1)).toEqual({ symbols: WATCHED, venue: "krx" });
-  await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: WATCHED, venue: "krx" });
+  await pollSaved(() => served.requests.at(-1)).toEqual({ symbols: EXPECTED_SUBSCRIBED, venue: "krx" });
+  await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: EXPECTED_SUBSCRIBED, venue: "krx" });
   await expect(main(page, "005930")).toHaveAccessibleName("삼성전자");
   await expect(row(page, "005930")).not.toContainText("71,000");
   await expect(row(page, "005930").getByText("—")).not.toHaveCount(0);
@@ -111,8 +112,8 @@ test("NXT를 누르면 NXT 불가 종목의 관심종목 줄에도 통합 글자
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 71,000 /);
 
   await pickDesktopVenue(page, "NXT");
-  await pollSaved(() => served.requests.at(-1)).toEqual({ symbols: WATCHED, venue: "nxt" });
-  await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: WATCHED, venue: "nxt" });
+  await pollSaved(() => served.requests.at(-1)).toEqual({ symbols: EXPECTED_SUBSCRIBED, venue: "nxt" });
+  await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: EXPECTED_SUBSCRIBED, venue: "nxt" });
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 70,800 /);
   await expect(main(page, "005935")).toHaveAccessibleName(/^삼성전자우 52,000 /);
   for (const code of WATCHED) {
@@ -133,8 +134,8 @@ test("새로고침하면 저장된 앱 전체 거래소로 시세를 묻는다",
   served.requests.length = 0;
   await page.reload();
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 70,500 /);
-  expect(served.requests).toEqual([{ symbols: WATCHED, venue: "krx" }]);
-  await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: WATCHED, venue: "krx" });
+  expect(served.requests).toEqual([{ symbols: EXPECTED_SUBSCRIBED, venue: "krx" }]);
+  await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: EXPECTED_SUBSCRIBED, venue: "krx" });
 });
 
 test("종목 검색을 열면 시세를 앱 전체 거래소로 묻고, 거래소를 바꾸면 같은 결과도 다시 묻는다", async ({ page, scenario }) => {

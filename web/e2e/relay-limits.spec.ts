@@ -86,7 +86,7 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    await expect(chip(page)).toHaveText("실시간 · 상위 종목 200까지 · 0.1초 묶음");
+    await expect(chip(page)).toHaveText("실시간 200종목까지");
 
     await chip(page).click();
     const explanation = page.getByRole("dialog", { name: "실시간 안내" });

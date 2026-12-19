@@ -19,7 +19,7 @@ use broker_io::kis::api::KisApiId;
 use broker_io::kis::transport::{HttpRequest as KisHttpRequest, HttpResponse as KisHttpResponse, Transport as KisTransport, TransportError as KisTransportError};
 use broker_io::kiwoom::token_file::credential_id;
 use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use shared_data::{Board, Broker, DataKind, OverviewBody};
+use shared_data::{Board, Broker, DataKind, GlobalIndicesBody, OverviewBody, SNAPSHOT_EXTENSION, data_path, read_snapshot};
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
 
@@ -50,6 +50,8 @@ impl Transport for UnusedKiwoom {
 #[derive(Clone)]
 struct RecordedKisCall {
     path: &'static str,
+    tr_id: Option<String>,
+    query: Vec<(String, String)>,
     app_key: Option<String>,
     app_secret: Option<String>,
     authorization: Option<String>,
@@ -83,7 +85,8 @@ impl FakeKis {
     }
 }
 
-fn kis_reply(path: &str) -> Value {
+fn kis_reply(path: &str, query: &[(&str, String)]) -> Value {
+    let code = query.iter().find(|(k, _)| *k == "FID_INPUT_ISCD").map(|(_, v)| v.as_str());
     match path {
         "/uapi/domestic-stock/v1/quotations/inquire-index-price" => json!({
             "rt_cd": "0",
@@ -101,6 +104,24 @@ fn kis_reply(path: &str) -> Value {
                 "lslm_issu_cnt": "0"
             }
         }),
+        "/uapi/overseas-price/v1/quotations/inquire-time-indexchartprice" => match code {
+            Some("COMP") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "19500.25", "ovrs_nmix_prdy_vrss": "120.50", "prdy_vrss_sign": "2", "prdy_ctrt": "0.62", "ovrs_nmix_prdy_clpr": "19379.75"}}),
+            Some("SPX") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "5950.10", "ovrs_nmix_prdy_vrss": "42.30", "prdy_vrss_sign": "5", "prdy_ctrt": "0.71", "ovrs_nmix_prdy_clpr": "5992.40"}}),
+            Some(".DJI") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "0.00", "ovrs_nmix_prdy_vrss": "0", "prdy_vrss_sign": "3", "prdy_ctrt": "0"}}),
+            Some("SOX") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "5120.00", "ovrs_nmix_prdy_vrss": "80.00", "prdy_vrss_sign": "2", "prdy_ctrt": "1.59", "ovrs_nmix_prdy_clpr": "5040.00"}}),
+            Some("VIX") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "14.80", "ovrs_nmix_prdy_vrss": "0.00", "prdy_vrss_sign": "3", "prdy_ctrt": "0.00", "ovrs_nmix_prdy_clpr": "14.80"}}),
+            Some("FX@KRW") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "1435.50", "ovrs_nmix_prdy_vrss": "6.50", "prdy_vrss_sign": "2", "prdy_ctrt": "0.45", "ovrs_nmix_prdy_clpr": "1429.00"}}),
+            _ => json!({"rt_cd": "1", "msg_cd": "EGW00000", "msg1": "알 수 없는 코드"}),
+        },
+        "/uapi/overseas-price/v1/quotations/inquire-daily-chartprice" => match code {
+            Some(".DJI") => json!({
+                "rt_cd": "0",
+                "msg_cd": "MCA00000",
+                "output1": {"ovrs_nmix_prpr": "43828.06", "ovrs_nmix_prdy_vrss": "86.06", "prdy_vrss_sign": "5", "prdy_ctrt": "0.20", "ovrs_nmix_prdy_clpr": "43914.12"},
+                "output2": []
+            }),
+            _ => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {}, "output2": []}),
+        },
         _ => json!({"rt_cd": "1", "msg_cd": "EGW00000", "msg1": "시험용 거절"}),
     }
 }
@@ -109,6 +130,8 @@ impl KisTransport for FakeKis {
     fn send(&self, request: KisHttpRequest) -> BoxFuture<'static, Result<KisHttpResponse, KisTransportError>> {
         self.calls.lock().unwrap().push(RecordedKisCall {
             path: request.path,
+            tr_id: request.header("tr_id").map(str::to_owned),
+            query: request.query.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect(),
             app_key: request.header("appkey").map(str::to_owned),
             app_secret: request.header("appsecret").map(str::to_owned),
             authorization: request.header("authorization").map(str::to_owned),
@@ -131,7 +154,7 @@ impl KisTransport for FakeKis {
                 body: json!({"rt_cd": "1", "msg_cd": "EGW00123", "msg1": "기간이 만료된 token 입니다."}).to_string(),
             }
         } else {
-            KisHttpResponse { status: 200, tr_cont: None, body: kis_reply(request.path).to_string() }
+            KisHttpResponse { status: 200, tr_cont: None, body: kis_reply(request.path, &request.query).to_string() }
         };
         Box::pin(async move { Ok(response) })
     }
@@ -435,11 +458,14 @@ impl KisTransport for ScriptedKis {
         let bearer_token = auth.as_deref().and_then(|value| value.strip_prefix("Bearer ")).unwrap_or_default().to_owned();
         let call = RecordedKisCall {
             path: request.path,
+            tr_id: request.header("tr_id").map(str::to_owned),
+            query: request.query.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect(),
             app_key: request.header("appkey").map(str::to_owned),
             app_secret: request.header("appsecret").map(str::to_owned),
             authorization: auth,
         };
         let path = request.path;
+        let query = request.query.clone();
         let should_yield = self.yield_before_send.load(Ordering::SeqCst);
         let token_status = *self.token_status.lock().unwrap();
         let rejected = self.rejected_tokens.lock().unwrap().contains(&bearer_token);
@@ -468,7 +494,7 @@ impl KisTransport for ScriptedKis {
             }
             let body = match ranking_fixture_name(path) {
                 Some(name) => server_fixture(&format!("kis/rankings/{name}")),
-                None => kis_reply(path).to_string(),
+                None => kis_reply(path, &query).to_string(),
             };
             Ok(KisHttpResponse { status: 200, tr_cont: None, body })
         })
@@ -695,4 +721,75 @@ async fn shared_supervisor_retries_transient_502_on_kis_token_endpoint_and_recov
 
     stop.send(true).unwrap();
     tokio::time::timeout(Duration::from_secs(30), done).await.expect("감독이 끝나지 않았다").unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn kis_shared_child_runs_global_indices_with_daily_fallback_and_writes_snapshot() {
+    use browser_contract::market_overview::GlobalIndexId;
+    use std::collections::BTreeSet;
+
+    let folder = tempfile::tempdir().unwrap();
+    let shared_dir = folder.path().join("data").join("shared");
+    std::fs::create_dir_all(&shared_dir).unwrap();
+    let clock = Clock::fake(at(10, 0, 0));
+    let kis = FakeKis::new();
+    let (command_tx, commands) = mpsc::unbounded_channel::<Incoming>();
+    let (event_sink, _event_source) = std::sync::mpsc::channel();
+    let (stop, shutdown) = watch::channel(false);
+
+    let task = tokio::spawn(run_shared(SharedParts {
+        key: key_name("rest-kis"),
+        broker: Broker::Kis,
+        shared_dir: shared_dir.clone(),
+        transport: Arc::new(UnusedKiwoom),
+        kis_transport: Some(kis.clone()),
+        clock: clock.clone(),
+        total_per_second: None,
+        commands,
+        events: Events::to(event_sink),
+        shutdown,
+    }));
+
+    sleep(Duration::from_millis(10)).await;
+    command_tx
+        .send(Ok(token_cmd("FAKE-GLOBAL-TOKEN-1", 1, at(10, 0, 0).plus_secs(3600).unix(), Some(KIS_APP_KEY), Some(KIS_APP_SECRET))))
+        .unwrap();
+    command_tx
+        .send(Ok(Command::Assign {
+            date: DATE,
+            jobs: vec![AssignedJob { job: JobName::GlobalIndices, period_secs: 30, slice_index: 0, slice_count: 1, peers: vec![Broker::Kis], options: Value::Null }],
+        }))
+        .unwrap();
+
+    sleep(Duration::from_secs(5)).await;
+    let calls = kis.calls();
+    let minute_codes: BTreeSet<String> = calls
+        .iter()
+        .filter(|call| call.tr_id.as_deref() == Some("FHKST03030200"))
+        .filter_map(|call| call.query.iter().find(|(k, _)| k == "FID_INPUT_ISCD").map(|(_, v)| v.clone()))
+        .collect();
+    let expected_codes: BTreeSet<String> = ["COMP", "SPX", ".DJI", "SOX", "VIX", "FX@KRW"].into_iter().map(str::to_owned).collect();
+    assert_eq!(minute_codes, expected_codes);
+
+    let daily_codes: BTreeSet<String> = calls
+        .iter()
+        .filter(|call| call.tr_id.as_deref() == Some("FHKST03030100"))
+        .filter_map(|call| call.query.iter().find(|(k, _)| k == "FID_INPUT_ISCD").map(|(_, v)| v.clone()))
+        .collect();
+    assert_eq!(daily_codes, BTreeSet::from([".DJI".to_owned()]));
+
+    let path = data_path(&shared_dir, DataKind::GlobalIndices, &DATE.to_string(), SNAPSHOT_EXTENSION);
+    let loaded = read_snapshot::<GlobalIndicesBody>(&path, DataKind::GlobalIndices).expect("해외 지수 스냅샷이 쓰였다");
+    assert_eq!(loaded.header.kind, DataKind::GlobalIndices);
+    assert_eq!(loaded.header.sources.len(), 1);
+    assert_eq!((loaded.header.sources[0].key_name.as_str(), loaded.header.sources[0].broker), ("rest-kis", Broker::Kis));
+    assert_eq!(loaded.body.items.len(), 6);
+
+    let dow = loaded.body.items.iter().find(|item| item.id == GlobalIndexId::Dow).unwrap();
+    assert_eq!((dow.price, dow.change, dow.change_rate), (43828.06, -86.06, -0.2));
+    let usd_krw = loaded.body.items.iter().find(|item| item.id == GlobalIndexId::UsdKrw).unwrap();
+    assert_eq!((usd_krw.price, usd_krw.change, usd_krw.change_rate), (1435.5, 6.5, 0.45));
+
+    stop.send(true).unwrap();
+    task.await.unwrap();
 }

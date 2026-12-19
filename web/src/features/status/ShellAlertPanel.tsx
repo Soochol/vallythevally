@@ -4,29 +4,34 @@ import { formatKstClockSeconds } from "../../lib/time";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { IpRegisterSteps } from "../direct-feed/IpRegisterSteps";
 import { PopGroup, PopoverFrame } from "../overlay/PopoverFrame";
-import type { ShellAlert, ShellAlertAction } from "./shellAlerts";
+import type { ShellAlert, ShellAlertAction, ShellAlertSymbols } from "./shellAlerts";
 
-const SHOWN_STOPPED_SYMBOLS = 8;
+const SHOWN_ALERT_SYMBOLS = 8;
 
-function StoppedSymbolRow({ code }: { readonly code: SymbolCode }) {
-  const name = useSymbolInfo(code).data?.name ?? code;
+function AlertSymbolTime({ code }: { readonly code: SymbolCode }) {
   const { quote } = useWatchQuote(code);
+  if (quote === undefined) return null;
+  return <span className="num">{formatKstClockSeconds(quote.t)} 값</span>;
+}
+
+function AlertSymbolRow({ code, showTime }: { readonly code: SymbolCode; readonly showTime: boolean }) {
+  const name = useSymbolInfo(code).data?.name ?? code;
   return (
     <li>
       <span className="shell-alert-symbol">{name}</span>
-      {quote !== undefined && <span className="num">{formatKstClockSeconds(quote.t)} 값</span>}
+      {showTime && <AlertSymbolTime code={code} />}
     </li>
   );
 }
 
-function StoppedSymbols({ codes }: { readonly codes: readonly SymbolCode[] }) {
-  if (codes.length === 0) return null;
-  const hidden = codes.length - SHOWN_STOPPED_SYMBOLS;
+function AlertSymbols({ symbols }: { readonly symbols: ShellAlertSymbols }) {
+  if (symbols.codes.length === 0) return null;
+  const hidden = symbols.codes.length - SHOWN_ALERT_SYMBOLS;
   return (
-    <PopGroup label={`멈춘 종목 ${codes.length}개`} data-testid="shell-alert-stopped">
+    <PopGroup label={symbols.label} data-testid="shell-alert-stopped">
       <ul className="shell-alert-symbols">
-        {codes.slice(0, SHOWN_STOPPED_SYMBOLS).map((code) => (
-          <StoppedSymbolRow key={code} code={code} />
+        {symbols.codes.slice(0, SHOWN_ALERT_SYMBOLS).map((code) => (
+          <AlertSymbolRow key={code} code={code} showTime={symbols.showTime} />
         ))}
         {hidden > 0 && <li>외 {hidden}개</li>}
       </ul>
@@ -34,9 +39,9 @@ function StoppedSymbols({ codes }: { readonly codes: readonly SymbolCode[] }) {
   );
 }
 
-function ActionButton({ action }: { readonly action: ShellAlertAction }) {
+function ActionButton({ action, onRun }: { readonly action: ShellAlertAction; readonly onRun: () => void }) {
   return (
-    <button type="button" className="btn btn-sm flex-none" onClick={action.run}>
+    <button type="button" className="btn btn-sm flex-none" onClick={onRun}>
       {action.label}
     </button>
   );
@@ -46,8 +51,13 @@ function AlertBody({ alert }: { readonly alert: ShellAlert }) {
   return (
     <>
       <p className="shell-alert-text">{alert.text}</p>
+      {alert.meta !== null && (
+        <p className="shell-alert-meta" data-testid="shell-alert-meta">
+          {alert.meta}
+        </p>
+      )}
       {alert.id === "ip" && <IpRegisterSteps />}
-      <StoppedSymbols codes={alert.stopped} />
+      {alert.symbols !== null && <AlertSymbols symbols={alert.symbols} />}
     </>
   );
 }
@@ -55,10 +65,14 @@ function AlertBody({ alert }: { readonly alert: ShellAlert }) {
 export function ShellAlertPanel({ alerts, onClose }: { readonly alerts: readonly ShellAlert[]; readonly onClose: () => void }) {
   const only = alerts.length === 1 ? alerts[0]! : null;
   const reconnecting = alerts.some((alert) => alert.reconnecting);
+  const runAction = (action: ShellAlertAction) => {
+    if (action.closeOnRun) onClose();
+    action.run();
+  };
   const footer = reconnecting || (only !== null && only.action !== null) ? (
     <>
       <span className="text-text-2">{reconnecting ? "다시 연결하는 중" : ""}</span>
-      {only !== null && only.action !== null && <ActionButton action={only.action} />}
+      {only !== null && only.action !== null && <ActionButton action={only.action} onRun={() => runAction(only.action!)} />}
     </>
   ) : undefined;
   return (
@@ -70,7 +84,7 @@ export function ShellAlertPanel({ alerts, onClose }: { readonly alerts: readonly
           <section key={alert.id} className="shell-alert-section" data-alert={alert.id} aria-label={alert.label}>
             <div className="shell-alert-section-head">
               <strong>{alert.label}</strong>
-              {alert.action !== null && <ActionButton action={alert.action} />}
+              {alert.action !== null && <ActionButton action={alert.action} onRun={() => runAction(alert.action!)} />}
             </div>
             <AlertBody alert={alert} />
           </section>

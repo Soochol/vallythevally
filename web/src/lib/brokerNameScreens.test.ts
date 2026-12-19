@@ -18,6 +18,7 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/features/system-settings/kiwoomKeys.ts": "server_message_match",
   "/src/features/search/commands.ts": "hidden_search_keyword",
   "/src/features/news/NewsWindow.tsx": "direct_news_kiwoom_only",
+  "/src/vault-client/directFeedCopy.ts": "direct_seats_kiwoom_only",
 };
 
 const NAMES_THE_CHOSEN_BROKER: Readonly<Record<string, string>> = {

@@ -3,7 +3,7 @@ import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type Syn
 import { CODE, hubStreams, kstMs, marketLayout, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
 import { clickVaultButton, leaveSavedKeyStep, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
-import { activateWindow, cell, expect, fixedWait, type Scenario } from "./harness";
+import { activateWindow, cell, expect, fixedWait, openShellAlert, shellAlert, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
 import { connectAccountFromSettings } from "./system-menu";
 
@@ -80,7 +80,7 @@ function suite(withGateway: boolean): void {
       expect(gwTickets).toEqual([]);
     });
 
-    test("키 주인이 되어 토큰 1회로 호가가 직결로 오고 허브 구독이 없으며 자리 칩은 계좌 1개 · 198이다", async ({ page, context, scenario, kiwoom, hub, owners }) => {
+    test("키 주인이 되어 토큰 1회로 호가가 직결로 오고 허브 구독이 없으며 하단 자리 칩은 없다", async ({ page, context, scenario, kiwoom, hub, owners }) => {
       await showDirectMeta(context);
       marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
       await openMarket(page, true);
@@ -90,7 +90,7 @@ function suite(withGateway: boolean): void {
       sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
       await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
       await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
-      await expect(page.getByTestId("direct-seat-chip")).toHaveText("실시간 · 계좌 1개 · 198×1");
+      await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
       expect(kiwoom.tokenRequests).toHaveLength(1);
     });
 
@@ -163,23 +163,21 @@ function suite(withGateway: boolean): void {
       expect(count(kiwoom, "kt10000")).toBe(1);
     });
 
-    test("발급이 막히면 IP 카드가 뜨고 확인한 뒤 다시 연결하면 직결로 돌아온다", async ({ page, context, scenario, kiwoom }) => {
+    test("발급이 막히면 위 막대 경고가 뜨고 IP 확인 뒤 다시 연결하면 직결로 돌아온다", async ({ page, context, scenario, kiwoom }) => {
       await showDirectMeta(context);
       await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
       kiwoom.tokenBody = () => IP_REJECTED;
       marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
       await openMarket(page, true);
-      const chip = page.getByTestId("direct-ip-chip");
-      await expect(chip).toHaveText("실시간 멈춤");
-      await chip.click();
-      const card = page.getByTestId("direct-ip-card");
-      const detail = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-      await detail.getByRole("button", { name: "IP 확인" }).click();
-      await expect(detail.getByTestId("ip-value")).toHaveText("203.0.113.7");
+      await expect(shellAlert(page)).toHaveText("IP 등록 필요");
+      const panel = await openShellAlert(page);
+      const steps = panel.getByTestId("ip-register-steps");
+      await steps.getByRole("button", { name: "IP 확인" }).click();
+      await expect(steps).toContainText("203.0.113.7");
       kiwoom.tokenBody = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
-      await detail.getByRole("button", { name: "다시 연결" }).click();
-      await expect(card).toHaveCount(0);
+      await steps.getByRole("button", { name: "다시 연결" }).click();
       await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+      await expect(shellAlert(page)).toHaveCount(0);
       sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
       await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
     });

@@ -242,7 +242,8 @@ test("200종목을 넘는 현재가는 먼저 온 청크부터 보이고 실패�
   let failSecond: (reply: FixtureReply) => void = () => {};
   const secondChunk = new Promise<FixtureReply>((resolve) => { failSecond = resolve; });
   scenario.on("/api/quotes", (request) => {
-    const symbols = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",");
+    const symbols = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter((symbol) => symbol in rows);
+    if (symbols.length === 0) return { body: [] };
     asked.push(symbols);
     const shortPages = asked.filter((page) => page.length < 200).length;
     if (symbols.length < 200 && shortPages === 1) return secondChunk;

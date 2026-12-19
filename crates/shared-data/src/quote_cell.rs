@@ -1306,7 +1306,7 @@ mod tests {
         assert_eq!(DataKind::QuoteCellLive.folder(), "quote-cell-live");
         assert_eq!(serde_json::to_string(&DataKind::QuoteCellLive).unwrap(), "\"quoteCellLive\"");
         assert!(DataKind::ALL.contains(&DataKind::QuoteCellLive));
-        assert_eq!(DataKind::ALL.len(), 17);
+        assert_eq!(DataKind::ALL.len(), 18);
         let shared = SharedData::new();
         shared.enable(PathBuf::from("/tmp/shared"));
         assert!(!shared.is_ready(DataKind::QuoteCellLive));

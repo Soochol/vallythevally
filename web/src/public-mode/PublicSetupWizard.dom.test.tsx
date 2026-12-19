@@ -425,7 +425,7 @@ test("직결 모드 마법사는 gw 입장권과 connect 명령을 보내지 않
     const connected = screen.getByRole("list", { name: "연결한 계좌" });
     expect(connected.textContent).toContain("주계좌");
     expect(connected.textContent).toContain("****-**01");
-    expect(document.body.textContent).toContain("실시간 자리 198 · 시세와 잔고를 이 브라우저에서 받습니다.");
+    expect(document.body.textContent).toContain("실시간 198종목 · 시세와 잔고를 이 브라우저에서 받습니다.");
     expect(document.body.textContent).not.toContain("5000000100");
     expect(document.body.textContent).not.toContain("게이트웨이");
     expect(vault.sent.filter((m) => m.type === "connect")).toEqual([]);
@@ -498,8 +498,8 @@ test("직결 모드에서 저장된 한투 키로 마법사를 다시 열면 증
 });
 
 test.each([
-  { name: "한투만 있으면 실시간 자리를 적지 않는다", brokers: ["kis"] as const, summary: "잔고를 이 앱에서 받습니다.", seats: null },
-  { name: "키움과 한투가 하나씩이면 키움 자리만 센다", brokers: ["kiwoom", "kis"] as const, summary: "실시간 자리 198 · 시세와 잔고를 이 앱에서 받습니다.", seats: "198" },
+  { name: "한투만 있으면 실시간 종목 수를 적지 않는다", brokers: ["kis"] as const, summary: "잔고를 이 앱에서 받습니다.", seats: null },
+  { name: "키움과 한투가 하나씩이면 키움 종목 수만 센다", brokers: ["kiwoom", "kis"] as const, summary: "실시간 198종목 · 시세와 잔고를 이 앱에서 받습니다.", seats: "198" },
 ])("데스크톱 앱 완료 화면은 $name", async ({ brokers, summary, seats }) => {
   const cleanupMetas = installVaultMetas();
   Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true, writable: true });
@@ -522,7 +522,7 @@ test.each([
     const connected = await screen.findByRole("list", { name: "연결한 계좌" });
     expect(connected.querySelectorAll("li")).toHaveLength(brokers.length);
     expect(connected.nextElementSibling?.textContent).toBe(summary);
-    expect(document.body.textContent?.match(/실시간 자리 (\d+)/)?.[1] ?? null).toBe(seats);
+    expect(document.body.textContent?.match(/실시간 (\d+)종목/)?.[1] ?? null).toBe(seats);
     client.clear();
   } finally {
     useKeyPresenceStore.getState().setEngine("off");

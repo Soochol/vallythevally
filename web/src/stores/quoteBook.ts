@@ -10,7 +10,6 @@ import type { MarketSocketLike, QuoteEvent } from "../feed/marketSocket";
 import type { QuoteTier } from "../feed/protocol";
 import { isIndexCode } from "../lib/symbol";
 
-/** 관심종목 한 줄의 값. `limited`는 서버가 실시간 자리를 주지 못한 종목이다. */
 export interface WatchQuote {
   readonly quote: Quote | undefined;
   readonly limited: boolean;

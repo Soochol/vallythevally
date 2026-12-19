@@ -3,7 +3,7 @@ import { retryFailedSaves } from "../../persist/autosave";
 import { type SaveIndicator, saveIndicator } from "../../persist/saveStatus";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { usePersistStore } from "../../stores/persist";
-import { CheckIcon, WarningIcon } from "../../ui/icons";
+import { CheckIcon } from "../../ui/icons";
 import { useDrawingSave } from "../../chart/drawings/sync";
 import { STATUS_BUTTON } from "./statusButton";
 
@@ -32,16 +32,11 @@ export function saveFailureText(indicator: SaveIndicator): string | null {
 export function SaveStatus() {
   const { indicator, offline } = useSaveView();
   const origin = useServerClock((s) => s.serverTimeOrigin);
-  if (offline) {
-    return (
-      <span className="flex min-w-0 items-center gap-1.5 text-warning" title={offline}>
-        <WarningIcon size={12} />
-        <span className="truncate">저장 안 됨</span>
-      </span>
-    );
-  }
+  if (offline) return null;
   switch (indicator.kind) {
     case "hidden":
+    case "failed":
+    case "tooLarge":
       return null;
     case "busy":
       return <span className="text-text-3">저장 중…</span>;
@@ -50,14 +45,6 @@ export function SaveStatus() {
         <span className="flex items-center gap-1.5" title={`마지막 저장 ${savedClock(indicator.at, origin)}`}>
           <CheckIcon size={12} />
           저장됨
-        </span>
-      );
-    case "failed":
-    case "tooLarge":
-      return (
-        <span className="flex items-center gap-1.5 text-warning" title={saveFailureText(indicator) ?? undefined}>
-          <WarningIcon size={12} />
-          저장 실패
         </span>
       );
   }

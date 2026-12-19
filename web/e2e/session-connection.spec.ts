@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, pollSaved, test } from "./harness";
+import { expect, pollSaved, shellAlert, test } from "./harness";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
@@ -26,12 +26,13 @@ test("인터넷이 끊기면 바로 위험색 인터넷 연결 없음이고 돌�
   await expect(sentence(page)).toHaveText("실시간 연결됨");
 
   await context.setOffline(true);
-  await expect(sentence(page)).toHaveText("인터넷 연결 없음");
-  await expect(dot(page)).toHaveAttribute("data-tone", "red");
-  await expect(dot(page)).toHaveAttribute("data-pulse-count", "3");
+  await expect(shellAlert(page)).toHaveText("인터넷 연결 없음");
+  await expect(shellAlert(page)).toHaveAttribute("data-tone", "danger");
+  await expect(statusBar(page).locator(".conn-dot")).toHaveCount(0);
 
   await page.clock.runFor(12_000);
   await context.setOffline(false);
+  await expect(shellAlert(page)).toHaveCount(0);
   await expect(sentence(page)).toHaveText("다시 연결됨 · 12초 끊김 메움");
   await expect(dot(page)).toHaveAttribute("data-tone", "mint");
 
@@ -65,7 +66,7 @@ test("움직임 줄이기에서도 같은 문장과 복구 알림이 나온다",
   await pauseClock(page);
   await expect(sentence(page)).toHaveText("실시간 연결됨");
   await context.setOffline(true);
-  await expect(sentence(page)).toHaveText("인터넷 연결 없음");
+  await expect(shellAlert(page)).toHaveText("인터넷 연결 없음");
   await context.setOffline(false);
   await expect(sentence(page)).toHaveText(/^다시 연결됨 · \d+초 끊김 메움$/);
 });

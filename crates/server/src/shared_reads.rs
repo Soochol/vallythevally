@@ -85,6 +85,10 @@ pub async fn overview_featured<H: OverviewHost + ?Sized>(host: &H) -> Result<Jso
     crate::market_overview::shared_featured(host).await
 }
 
+pub fn overview_global_indices(shared: &SharedData) -> Json<crate::market_overview::GlobalIndicesSnapshot> {
+    crate::market_overview::shared_global_indices(shared)
+}
+
 pub fn not_prepared(message: impl Into<String>) -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, message)
 }

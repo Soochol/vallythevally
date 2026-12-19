@@ -1,6 +1,6 @@
 import { postToEngine, registeredSymbols, test, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { BALANCE_HOLDING, captureOpening, DAY_MS, type DayPrices, ETF, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade, YESTERDAY, YESTERDAY_BEFORE_OPEN } from "./fixtures/krx-only-opening";
-import { cell, expect } from "./harness";
+import { cell, expect, shellAlert } from "./harness";
 
 const minutes = (count: number): number => count * 60_000;
 
@@ -34,26 +34,26 @@ for (const clock of ["08:37:00", "08:45:00"]) {
   });
 }
 
-test.describe("08:37:00 장전 실시간 자리 안내", () => {
+test.describe("08:37:00 장전 실시간 종목 수 안내", () => {
   test.use({ clockStart: tradingStamp("08:37:00") });
 
-  test("08:37:00 직결 자리가 있는 ETF는 호가·체결 프레임 없이도 10호가창과 차트에 자리 부족 안내를 보이지 않고, 자리에서 밀리면 창은 그대로 두고 상태 줄 칩에만 보인다", async ({ page, scenario, kiwoom, hub }) => {
+  test("08:37:00 직결이 가능한 ETF는 호가·체결 프레임 없이도 10호가창과 차트에 종목 수 초과 안내를 보이지 않고, 밀리면 창은 그대로 두고 위 경고에만 보인다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub });
-    await expect(app.book).not.toContainText("실시간 자리가 부족해");
+    await expect(app.book).not.toContainText("실시간 종목 수를 넘어");
     await expect(cell(page)).not.toContainText("실시간 한도 초과");
 
     await expect.poll(() => registeredSymbols(kiwoom).has(BALANCE_HOLDING)).toBe(true);
     const fillers = Array.from({ length: 200 }, (_, index) => `${100_000 + index}`);
     await postToEngine(page, { type: "command", id: 900, command: { type: "want_symbols", symbols: [...fillers, ETF] } });
     await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(false);
-    await expect(page.getByTestId("direct-seat-warning")).toBeVisible();
-    await expect(app.book).not.toContainText("실시간 자리가 부족해");
+    await expect(shellAlert(page)).toHaveAttribute("data-alert", "overflow");
+    await expect(app.book).not.toContainText("실시간 종목 수를 넘어");
     await expect(cell(page)).not.toContainText("실시간 한도 초과");
 
     await postToEngine(page, { type: "command", id: 901, command: { type: "want_symbols", symbols: [ETF] } });
     await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
-    await expect(page.getByTestId("direct-seat-warning")).toHaveCount(0);
-    await expect(app.book).not.toContainText("실시간 자리가 부족해");
+    await expect(shellAlert(page)).toHaveCount(0);
+    await expect(app.book).not.toContainText("실시간 종목 수를 넘어");
     await expect(cell(page)).not.toContainText("실시간 한도 초과");
   });
 

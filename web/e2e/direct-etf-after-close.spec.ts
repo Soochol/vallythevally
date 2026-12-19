@@ -319,14 +319,14 @@ test.describe("장 마감 뒤 ETF 시세·호가 표시", () => {
 
     for (const win of [bookWin, orderWin, tradesWin]) {
       await expect(win.getByTestId("feed-rejected")).toHaveCount(0);
-      await expect(win).not.toContainText("실시간 자리가 부족해");
+      await expect(win).not.toContainText("실시간 종목 수를 넘어");
     }
     await expect(cell(page)).not.toContainText("실시간 한도 초과");
 
     await pickDesktopVenue(page, "KRX");
     for (const win of [bookWin, orderWin, tradesWin]) {
       await expect(win.getByTestId("feed-rejected")).toHaveCount(0);
-      await expect(win).not.toContainText("실시간 자리가 부족해");
+      await expect(win).not.toContainText("실시간 종목 수를 넘어");
     }
     await expect(cell(page)).not.toContainText("실시간 한도 초과");
   });
