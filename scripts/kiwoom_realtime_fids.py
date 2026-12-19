@@ -30,9 +30,30 @@ def kind_of(real_type, fid, name):
     return "int"
 
 
-def extract(spec_path):
-    with open(spec_path, encoding="utf-8") as stream:
-        apis = json.load(stream)["apis"]
+def extract_portal(spec):
+    found = {}
+    for real_type in REAL_TYPES:
+        api = spec.get(real_type)
+        if not api:
+            continue
+        fids = []
+        seen = set()
+        for row in api.get("responseIo", []):
+            item_id = row.get("itemId", "")
+            if not item_id.startswith("- - "):
+                continue
+            fid = int(item_id[4:])
+            if fid in seen:
+                raise SystemExit(f"{real_type}의 FID {fid}가 두 번 나온다")
+            seen.add(fid)
+            name = row["itemNm"]
+            fids.append({"fid": fid, "name": name, "kind": kind_of(real_type, fid, name)})
+        found[real_type] = {"type": real_type, "name": api.get("apiNm", ""), "fids": fids}
+    return found
+
+
+def extract_legacy(spec):
+    apis = spec["apis"]
     found = {}
     for title, api in apis.items():
         match = re.search(r"\((\w+)\)$", title)
@@ -52,6 +73,13 @@ def extract(spec_path):
             seen.add(fid)
             fids.append({"fid": fid, "name": row["한글명"], "kind": kind_of(real_type, fid, row["한글명"])})
         found[real_type] = {"type": real_type, "name": title.rsplit("(", 1)[0], "fids": fids}
+    return found
+
+
+def extract(spec_path):
+    with open(spec_path, encoding="utf-8") as stream:
+        spec = json.load(stream)
+    found = extract_legacy(spec) if "apis" in spec else extract_portal(spec)
     missing = [t for t in REAL_TYPES if t not in found]
     if missing:
         raise SystemExit(f"명세에 없는 타입: {missing}")

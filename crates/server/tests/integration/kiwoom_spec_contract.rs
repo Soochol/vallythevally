@@ -57,12 +57,21 @@ impl SpecTr {
 fn spec_fields(elements: &Value) -> BTreeMap<String, SpecField> {
     let mut fields = BTreeMap::new();
     let mut parents: Vec<String> = Vec::new();
-    for element in elements.as_array().into_iter().flatten().filter(|element| element["is_section"] != true) {
-        let depth = element["depth"].as_u64().unwrap_or(0) as usize;
+    for element in elements.as_array().into_iter().flatten() {
+        let kind = element["type"].as_str().unwrap_or("");
+        if kind.is_empty() {
+            continue;
+        }
+        let mut raw = element["itemId"].as_str().expect("명세 필드에 itemId가 있다");
+        let mut depth = 0usize;
+        while let Some(rest) = raw.strip_prefix("- ") {
+            raw = rest;
+            depth += 1;
+        }
         parents.truncate(depth);
-        let name = element["element"].as_str().expect("명세 필드에 element가 있다").to_owned();
+        let name = raw.to_owned();
         let path = parents.iter().chain([&name]).cloned().collect::<Vec<_>>().join(".");
-        fields.insert(path, SpecField { kind: element["type"].as_str().unwrap_or("").to_owned(), required: element["required"] == "Y" });
+        fields.insert(path, SpecField { kind: kind.to_owned(), required: element["required"] == "Y" });
         parents.push(name);
     }
     fields
@@ -72,22 +81,22 @@ fn spec() -> &'static Spec {
     static SPEC: OnceLock<Spec> = OnceLock::new();
     SPEC.get_or_init(|| {
         let root: Value = serde_json::from_str(&std::fs::read_to_string(SPEC_PATH).expect("third_party/kiwoom-rest-api/kiwoom_api_spec.json을 읽는다")).unwrap();
-        let trs = root["apis"]
+        let trs = root
             .as_object()
             .unwrap()
-            .values()
-            .map(|api| {
-                let id = api["meta"]["API ID"].as_str().unwrap().to_owned();
+            .iter()
+            .filter(|(id, _)| id.as_str() != "errorCodeList")
+            .map(|(id, api)| {
                 let tr = SpecTr {
-                    url: api["meta"]["URL"].as_str().unwrap_or("").to_owned(),
-                    method: api["meta"]["Method"].as_str().unwrap_or("").to_owned(),
-                    request: spec_fields(&api["request"]["body"]),
-                    response: spec_fields(&api["response"]["body"]),
+                    url: api["url"].as_str().unwrap_or("").to_owned(),
+                    method: api["method"].as_str().unwrap_or("").to_owned(),
+                    request: spec_fields(&api["requestIo"]),
+                    response: spec_fields(&api["responseIo"]),
                 };
-                (id, tr)
+                (id.clone(), tr)
             })
             .collect();
-        let error_codes = root["error_codes"].as_array().unwrap().iter().map(|row| row["오류코드"].as_str().unwrap().parse().unwrap()).collect();
+        let error_codes = root["errorCodeList"].as_array().unwrap().iter().map(|row| row["errCode"].as_str().unwrap().parse().unwrap()).collect();
         Spec { trs, error_codes }
     })
 }
@@ -499,12 +508,24 @@ const KNOWN: &[Known] = &[
         field: "motn_stk.mrkt_nm",
         reason: "행 해석 구조체가 읽지만 명세 응답에 없다. serde(default)라 없어도 안전하다. 명세 불일치로 보고한다",
     },
+    Known {
+        tr: "ka10101",
+        kind: Kind::ResponseNotReadable,
+        field: "list.marketCode",
+        reason: "명세 메타데이터에 List<Map>으로 잘못 적혀 있지만 responseExample과 실제 응답은 문자열 코드(\"0\")다",
+    },
     Known { tr: "ka10080", kind: Kind::UndocumentedResponseField, field: "stk_min_pole_chart_qry.dt", reason: SHARED_CHART_ROW },
     Known { tr: "ka10080", kind: Kind::UndocumentedResponseField, field: "stk_min_pole_chart_qry.trde_prica", reason: SHARED_CHART_ROW },
     Known { tr: "ka10081", kind: Kind::UndocumentedResponseField, field: "stk_dt_pole_chart_qry.cntr_tm", reason: SHARED_CHART_ROW },
     Known { tr: "ka10082", kind: Kind::UndocumentedResponseField, field: "stk_stk_pole_chart_qry.cntr_tm", reason: SHARED_CHART_ROW },
     Known { tr: "ka10083", kind: Kind::UndocumentedResponseField, field: "stk_mth_pole_chart_qry.cntr_tm", reason: SHARED_CHART_ROW },
     Known { tr: "ka10094", kind: Kind::UndocumentedResponseField, field: "stk_yr_pole_chart_qry.cntr_tm", reason: SHARED_CHART_ROW },
+    Known { tr: "ka11080", kind: Kind::UndocumentedResponseField, field: "result_list.dt", reason: SHARED_CHART_ROW },
+    Known { tr: "ka11080", kind: Kind::UndocumentedResponseField, field: "result_list.trde_prica", reason: SHARED_CHART_ROW },
+    Known { tr: "ka11081", kind: Kind::UndocumentedResponseField, field: "result_list.cntr_tm", reason: SHARED_CHART_ROW },
+    Known { tr: "ka11082", kind: Kind::UndocumentedResponseField, field: "result_list.cntr_tm", reason: SHARED_CHART_ROW },
+    Known { tr: "ka11083", kind: Kind::UndocumentedResponseField, field: "result_list.cntr_tm", reason: SHARED_CHART_ROW },
+    Known { tr: "ka11094", kind: Kind::UndocumentedResponseField, field: "result_list.cntr_tm", reason: SHARED_CHART_ROW },
     Known { tr: "ka20005", kind: Kind::UndocumentedResponseField, field: "inds_min_pole_qry.dt", reason: SHARED_CHART_ROW },
     Known { tr: "ka20005", kind: Kind::UndocumentedResponseField, field: "inds_min_pole_qry.trde_prica", reason: SHARED_CHART_ROW },
     Known { tr: "ka20006", kind: Kind::UndocumentedResponseField, field: "inds_dt_pole_qry.cntr_tm", reason: SHARED_CHART_ROW },
@@ -513,20 +534,9 @@ const KNOWN: &[Known] = &[
     Known { tr: "ka20019", kind: Kind::UndocumentedResponseField, field: "inds_yr_pole_qry.cntr_tm", reason: SHARED_CHART_ROW },
 ];
 
-const OFFICIAL_RULES_ABSENT_FROM_SPEC: &[(u16, &str)] = &[
-    (1518, "연속조회 키 형식 오류. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1518:...] 꼴로만 온다. 직결 엔진 시험(direct-engine scenarios)이 이 응답을 다룬다"),
-    (1904, "NXT 주문 불가 종목. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1904:...] 꼴로만 온다. 직결 엔진이 중립 문구로 바꿔 화면에 보인다(crates/kiwoom-core/src/error/table.rs)"),
-];
+const OFFICIAL_RULES_ABSENT_FROM_SPEC: &[(u16, &str)] = &[];
 
-const TRS_ABSENT_FROM_SPEC: &[(&str, &str)] = &[
-    ("ka11080", "주식분봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
-    ("ka11081", "주식일봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
-    ("ka11082", "주식주봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
-    ("ka11083", "주식월봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
-    ("ka11094", "주식년봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
-    ("ka07020", "뉴스 리스트 조회. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
-    ("ka07021", "뉴스 정보 상세 조회. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
-];
+const TRS_ABSENT_FROM_SPEC: &[(&str, &str)] = &[];
 
 fn key(tr: &str, kind: Kind, field: &str) -> String {
     format!("{tr} {kind:?} {field}")
@@ -676,7 +686,7 @@ fn response_types_expose_their_fields_and_list_rows() {
             continue;
         };
         for path in &paths {
-            let is_list = tr.response.get(path).is_some_and(|spec_field| spec_field.kind == "LIST");
+            let is_list = tr.response.get(path).is_some_and(|spec_field| spec_field.kind == "List<Map>");
             if is_list && !paths.iter().any(|row| row.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('.'))) {
                 found.insert(key(sample.api.as_str(), Kind::ResponseNotReadable, path));
             }
@@ -729,6 +739,11 @@ fn section_headers_in_the_spec_are_not_fields() {
     let fields = &spec().trs["ka10173"].response;
     assert!(fields.contains_key("data.jmcode"), "{:?}", fields.keys().collect::<Vec<_>>());
     assert!(!fields.contains_key("조회 데이터") && !fields.contains_key("실시간 데이터"));
+    let daily = &spec().trs["ka10081"];
+    for header in ["api-id", "authorization", "cont-yn", "next-key"] {
+        assert!(!daily.request.contains_key(header), "{header}");
+        assert!(!daily.response.contains_key(header), "{header}");
+    }
 }
 
 #[test]

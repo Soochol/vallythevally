@@ -54,7 +54,13 @@ def our_tr_ids():
     return ids
 
 
+def is_portal_spec(spec):
+    return "errorCodeList" in spec and "apis" not in spec
+
+
 def apis_by_tr_id(spec):
+    if is_portal_spec(spec):
+        return {tr_id: api for tr_id, api in spec.items() if tr_id != "errorCodeList"}
     by_id = {}
     for key, api in spec["apis"].items():
         match = API_KEY.search(key)
@@ -69,15 +75,34 @@ def field_tree(elements):
     for element in elements:
         if element.get("is_section"):
             continue
-        depth = element.get("depth", 0)
+        if "itemId" in element:
+            field_type = element.get("type", "")
+            if not field_type:
+                continue
+            name = element["itemId"]
+            depth = 0
+            while name.startswith("- "):
+                name = name[2:]
+                depth += 1
+        else:
+            field_type = element.get("type", "")
+            name = element["element"]
+            depth = element.get("depth", 0)
         del parents[depth:]
-        path = ".".join([*parents, element["element"]])
-        fields[path] = {"type": element.get("type", ""), "required": element.get("required", "")}
-        parents.append(element["element"])
+        path = ".".join([*parents, name])
+        fields[path] = {"type": field_type, "required": element.get("required", "")}
+        parents.append(name)
     return fields
 
 
 def tr_shape(api):
+    if "requestIo" in api:
+        return {
+            "url": api.get("url"),
+            "method": api.get("method"),
+            "request": field_tree(api.get("requestIo", [])),
+            "response": field_tree(api.get("responseIo", [])),
+        }
     meta = api["meta"]
     return {
         "url": meta.get("URL"),
@@ -85,6 +110,12 @@ def tr_shape(api):
         "request": field_tree(api["request"].get("body", [])),
         "response": field_tree(api["response"].get("body", [])),
     }
+
+
+def error_codes_map(spec):
+    if is_portal_spec(spec):
+        return {row["errCode"]: row["errMsg"] for row in spec["errorCodeList"]}
+    return {row["오류코드"]: row["오류메시지"] for row in spec["error_codes"]}
 
 
 def diff_fields(label, before, after, report):
@@ -123,8 +154,8 @@ def diff_specs(saved, latest, tr_ids):
         if lines:
             report.append(f"{tr_id}:")
             report.extend(lines)
-    saved_codes = {row["오류코드"]: row["오류메시지"] for row in saved["error_codes"]}
-    latest_codes = {row["오류코드"]: row["오류메시지"] for row in latest["error_codes"]}
+    saved_codes = error_codes_map(saved)
+    latest_codes = error_codes_map(latest)
     for code in sorted(latest_codes.keys() - saved_codes.keys()):
         report.append(f"오류코드 추가: {code} {latest_codes[code]}")
     for code in sorted(saved_codes.keys() - latest_codes.keys()):
@@ -150,7 +181,22 @@ def source_text(sha, spec_bytes):
         f"- 받은 날짜: {today}\n"
         f"- 명세 파일: `{SPEC_PATH_IN_REPO}` -> `kiwoom_api_spec.json` (수정 없이 그대로)\n"
         f"- 명세 파일 SHA-256: `{hashlib.sha256(spec_bytes).hexdigest()}`\n\n"
-        "갱신은 `python3 scripts/kiwoom-spec.py update`로 한다. 설명은 `docs/kiwoom-official-spec.md`에 있다.\n"
+        "갱신은 `python3 scripts/kiwoom-spec.py update` 또는 `python3 scripts/kiwoom-spec.py import <명세.json>`으로 한다. 설명은 `docs/kiwoom-official-spec.md`에 있다.\n"
+    )
+
+
+def portal_source_text(spec_bytes, spec_data):
+    today = datetime.date.today().isoformat()
+    tr_count = len(apis_by_tr_id(spec_data))
+    error_count = len(error_codes_map(spec_data))
+    return (
+        "# 키움 공식 REST API 명세 출처\n\n"
+        f"- 출처: 키움 공식 REST API 명세 JSON (최신 포털 명세 스냅샷, TR {tr_count}개 · 오류코드 {error_count}개)\n"
+        "- 라이선스: Apache-2.0 (`LICENSE`, `NOTICE`)\n"
+        f"- 받은 날짜: {today}\n"
+        "- 명세 파일: `kiwoom_api_spec.json` (수정 없이 그대로)\n"
+        f"- 명세 파일 SHA-256: `{hashlib.sha256(spec_bytes).hexdigest()}`\n\n"
+        "갱신은 `python3 scripts/kiwoom-spec.py import <명세.json>` 또는 `python3 scripts/kiwoom-spec.py diff --offline`으로 한다. 설명은 `docs/kiwoom-official-spec.md`에 있다.\n"
     )
 
 
@@ -186,6 +232,19 @@ def command_update(arguments):
     print(f"갱신: {sha}")
 
 
+def command_import(arguments):
+    incoming_path = Path(arguments.path)
+    incoming_bytes = incoming_path.read_bytes()
+    incoming = json.loads(incoming_bytes)
+    saved = json.loads(SPEC_FILE.read_text(encoding="utf-8")) if SPEC_FILE.exists() else None
+    if saved is not None:
+        report = diff_specs(saved, incoming, our_tr_ids())
+        print("\n".join(report) if report else "우리가 쓰는 TR과 오류코드는 그대로입니다.")
+    note = portal_source_text(incoming_bytes, incoming) if is_portal_spec(incoming) else source_text("local", incoming_bytes)
+    replace_vendor_dir({"kiwoom_api_spec.json": incoming_bytes, SOURCE_FILE.name: note.encode("utf-8")})
+    print(f"반영: {incoming_path} ({hashlib.sha256(incoming_bytes).hexdigest()})")
+
+
 def command_diff(arguments):
     saved_bytes = SPEC_FILE.read_bytes()
     saved = json.loads(saved_bytes)
@@ -214,6 +273,9 @@ def main():
     update = commands.add_parser("update", help="최신 명세를 받아 파일과 SOURCE.md를 바꾼다")
     update.add_argument("--ref", default="main")
     update.set_defaults(run=command_update)
+    import_cmd = commands.add_parser("import", help="로컬 명세 JSON으로 파일과 SOURCE.md를 바꾼다")
+    import_cmd.add_argument("path")
+    import_cmd.set_defaults(run=command_import)
     diff = commands.add_parser("diff", help="받아 둔 명세와 최신 명세의 차이를 우리 TR만 요약한다")
     diff.add_argument("--ref", default="main")
     diff.add_argument("--offline", action="store_true", help="네트워크 없이 받아 둔 파일의 무결성과 우리 TR 존재만 확인한다")
