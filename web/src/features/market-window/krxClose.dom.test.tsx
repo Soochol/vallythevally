@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { Venue } from "../../api/generated/Venue";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { windowId } from "../../layout/kinds";
 import { marketSocket } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
@@ -14,6 +15,7 @@ import { BASE, CODE, setupOrderEnv } from "../order/orderTestHarness";
 
 afterEach(() => {
   vi.useRealTimers();
+  useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
   marketSocket.stop();
 });
 
@@ -390,3 +392,30 @@ for (const { label, date, clock } of [
     view.unmount();
   });
 }
+
+test("개장 지연일(수능 10:00~16:30) 15:31에는 KRX종가를 확정하지 않고 16:31 마감 뒤에만 확정한다", async () => {
+  useServerCalendarStore.setState({
+    closedDays: [],
+    openOverrides: [],
+    tradingHours: { "20261109": { openMinute: 600, closeMinute: 990 } },
+  });
+  const csatBars = [bar("16:18:00", 188_300), bar("16:29:00", 188_500), bar("16:30:00", 188_700)];
+  const env = await openAt("15:31:00", csatBars, "2026-11-09", { date: "2026-11-09", price: 170_500 });
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(infoSlotEl("저가")).toBeTruthy());
+
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+  expect(env.krxCloseCalls()).toBe(0);
+  expect(env.barsCalls()).toBe(0);
+
+  env.krxClose = DAILY_CLOSE;
+  await act(async () => {
+    vi.advanceTimersByTime(60 * 60_000);
+  });
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("171,700"));
+  expect(env.krxCloseCalls()).toBe(1);
+  expect(env.barsCalls()).toBe(0);
+  view.client.clear();
+  view.unmount();
+});
