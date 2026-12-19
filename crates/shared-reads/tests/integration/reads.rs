@@ -2433,3 +2433,119 @@ async fn a_logo_request_takes_only_stock_codes_and_at_most_a_hundred() {
     assert_eq!(h.get(&format!("/api/symbol-logos?symbols={}", codes(100))).await.0, 200);
     assert_eq!(h.get(&format!("/api/symbol-logos?symbols={}", codes(101))).await.0, 400);
 }
+
+fn snapshot_tree(root: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    files_under(root)
+        .into_iter()
+        .map(|path| {
+            let rel = path.strip_prefix(root).unwrap().to_owned();
+            let bytes = std::fs::read(&path).unwrap();
+            (rel, bytes)
+        })
+        .collect()
+}
+
+fn write_shared_sample_day(shared_dir: &Path, day_yyyymmdd: &str, samples: &[shared_data::Sample]) {
+    let folder = shared_dir.join(shared_data::SAMPLES_FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    let lines: String = samples.iter().map(|sample| format!("{}\n", serde_json::to_string(sample).unwrap())).collect();
+    std::fs::write(folder.join(format!("{day_yyyymmdd}.jsonl")), lines).unwrap();
+}
+
+#[tokio::test]
+async fn holiday_intraday_flow_falls_back_to_previous_market_samples_without_writing_to_disk() {
+    let fri_kospi_at = at("20261106", 15, 20).unix();
+    let fri_kosdaq_at = at("20261106", 15, 20).unix();
+    let fri_samples = vec![
+        shared_data::Sample {
+            at: fri_kospi_at,
+            received_at: fri_kospi_at + 1,
+            market: browser_contract::Market::Kospi,
+            value: shared_data::SampleValue::Investors { individual_eok: -420, foreign_eok: 400, institution_eok: 20 },
+        },
+        shared_data::Sample {
+            at: fri_kosdaq_at,
+            received_at: fri_kosdaq_at + 2,
+            market: browser_contract::Market::Kosdaq,
+            value: shared_data::SampleValue::Investors { individual_eok: -60, foreign_eok: 45, institution_eok: 15 },
+        },
+    ];
+
+    {
+        let dir = work_dir();
+        let sat_noon = KstTime::from_kst_civil(KstDate::new(2026, 11, 7).unwrap(), TimeOfDay::hms(12, 0, 0).unwrap());
+        let reads = Reads::new(&config(dir.path()), Clock::frozen(sat_noon)).unwrap();
+        let h = Harness { app: reads.router(None), reads, dir };
+
+        write_shared_sample_day(h.shared(), "20261106", &fri_samples);
+        let before = snapshot_tree(h.shared());
+
+        h.refresh().await;
+
+        let (kospi_status, kospi) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+        assert_eq!(kospi_status, 200, "{kospi}");
+        assert_eq!(kospi["day"], "2026-11-06", "{kospi}");
+        assert_eq!(kospi["snapshotDay"], "2026-11-06", "{kospi}");
+        assert_eq!(kospi["context"]["phase"], "closed", "{kospi}");
+        assert_eq!(
+            kospi["points"],
+            json!([{"at": fri_kospi_at, "individualEok": -420, "foreignEok": 400, "institutionEok": 20, "programEok": null}]),
+            "{kospi}"
+        );
+
+        let (kosdaq_status, kosdaq) = h.get("/api/market-overview/flow/intraday?market=kosdaq").await;
+        assert_eq!(kosdaq_status, 200, "{kosdaq}");
+        assert_eq!(kosdaq["day"], "2026-11-06", "{kosdaq}");
+        assert_eq!(kosdaq["snapshotDay"], "2026-11-06", "{kosdaq}");
+        assert_eq!(kosdaq["context"]["phase"], "closed", "{kosdaq}");
+        assert_eq!(
+            kosdaq["points"],
+            json!([{"at": fri_kosdaq_at, "individualEok": -60, "foreignEok": 45, "institutionEok": 15, "programEok": null}]),
+            "{kosdaq}"
+        );
+
+        assert_eq!(snapshot_tree(h.shared()), before);
+    }
+
+    {
+        let dir = work_dir();
+        let mon_0845 = KstTime::from_kst_civil(KstDate::new(2026, 11, 9).unwrap(), TimeOfDay::hms(8, 45, 0).unwrap());
+        let reads = Reads::new(&config(dir.path()), Clock::frozen(mon_0845)).unwrap();
+        let h = Harness { app: reads.router(None), reads, dir };
+
+        write_shared_sample_day(h.shared(), "20261106", &fri_samples);
+        write_shared_sample_day(
+            h.shared(),
+            "20261109",
+            &[shared_data::Sample {
+                at: mon_0845.unix(),
+                received_at: mon_0845.unix(),
+                market: browser_contract::Market::Kospi,
+                value: shared_data::SampleValue::Futures {
+                    index: browser_contract::IndexFutures::Kospi200,
+                    individual_million_won: -10_000,
+                    foreign_million_won: 20_000,
+                    institution_million_won: -10_000,
+                    individual_contracts: None,
+                    foreign_contracts: None,
+                    institution_contracts: None,
+                },
+            }],
+        );
+        let before = snapshot_tree(h.shared());
+
+        h.refresh().await;
+
+        let (kosdaq_status, kosdaq) = h.get("/api/market-overview/flow/intraday?market=kosdaq").await;
+        assert_eq!(kosdaq_status, 200, "{kosdaq}");
+        assert_eq!(kosdaq["day"], "2026-11-06", "{kosdaq}");
+        assert_eq!(kosdaq["snapshotDay"], "2026-11-06", "{kosdaq}");
+        assert_eq!(
+            kosdaq["points"],
+            json!([{"at": fri_kosdaq_at, "individualEok": -60, "foreignEok": 45, "institutionEok": 15, "programEok": null}]),
+            "{kosdaq}"
+        );
+
+        assert_eq!(snapshot_tree(h.shared()), before);
+    }
+}

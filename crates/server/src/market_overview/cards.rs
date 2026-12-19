@@ -645,12 +645,29 @@ pub async fn intraday_flow<H: OverviewHost>(State(host): State<Arc<H>>, Query(qu
     intraday_flow_card(host.as_ref(), &query).await
 }
 
+struct IntradayFallback {
+    day: KstDate,
+    points: Vec<MarketOverviewIntradayPoint>,
+    latest: Option<KstTime>,
+    source: Broker,
+}
+
+fn latest_received_at(samples: &[Sample]) -> Option<KstTime> {
+    samples.iter().map(|s| s.received_at).max().map(KstTime::from_unix)
+}
+
 pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
     let params = Params::parse(query)?;
     let clock = host.overview_clock();
     let now = clock.now();
     let today = observation_day(now);
     let market_phase = phase_at(now, host_is_trading_day(host, now.kst_date()).await);
+    let context = |latest: Option<KstTime>, source: Broker| MarketOverviewContext {
+        market: params.market,
+        phase: market_phase,
+        received_at: latest.map(|t| api::UnixSeconds(t.unix())),
+        source,
+    };
     let (samples, source) = shared::samples_with_broker(host, now, params.market);
     let points = build_intraday_points(&samples);
     let scope_key = SnapshotScope::from_market(params.market);
@@ -662,20 +679,30 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             &points,
         )
         .await;
-        let latest = samples.iter().map(|s| s.received_at).max().map(KstTime::from_unix);
-        return Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest, source }.context_with_phase(params.market, market_phase), day: api::KstDate(today), points, snapshot_day: None }));
+        return Ok(Json(MarketOverviewIntradayFlow { context: context(latest_received_at(&samples), source), day: api::KstDate(today), points, snapshot_day: None }));
     }
-    if let Some(stored) = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key).await
-        && !stored.value.is_empty()
-    {
+    let stored = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key)
+        .await
+        .filter(|saved| !saved.value.is_empty())
+        .map(|saved| IntradayFallback {
+            day: saved.trading_day,
+            points: saved.value,
+            latest: Some(KstTime::from_unix(saved.saved_at)),
+            source,
+        });
+    let previous = shared::previous_samples_with_broker(host, now, params.market).and_then(|(day, prev_samples, prev_source)| {
+        let prev_points = build_intraday_points(&prev_samples);
+        (!prev_points.is_empty()).then(|| IntradayFallback { day, points: prev_points, latest: latest_received_at(&prev_samples), source: prev_source })
+    });
+    if let Some(chosen) = [stored, previous].into_iter().flatten().max_by_key(|candidate| (candidate.day, candidate.points.len())) {
         return Ok(Json(MarketOverviewIntradayFlow {
-            context: Answers { latest: Some(KstTime::from_unix(stored.saved_at)), source }.context_with_phase(params.market, market_phase),
-            day: api::KstDate(stored.trading_day),
-            points: stored.value,
-            snapshot_day: Some(api::KstDate(stored.trading_day)),
+            context: context(chosen.latest, chosen.source),
+            day: api::KstDate(chosen.day),
+            points: chosen.points,
+            snapshot_day: Some(api::KstDate(chosen.day)),
         }));
     }
-    Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest: None, source }.context_with_phase(params.market, market_phase), day: api::KstDate(today), points, snapshot_day: None }))
+    Ok(Json(MarketOverviewIntradayFlow { context: context(None, source), day: api::KstDate(today), points, snapshot_day: None }))
 }
 
 const MILLION_WON_PER_EOK: f64 = 100.0;

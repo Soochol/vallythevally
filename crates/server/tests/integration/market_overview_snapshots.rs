@@ -1015,3 +1015,104 @@ async fn regular_derived_http_response_filters_0859_premarket_boards_and_falls_b
     assert!((body["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
     assert_eq!(body["histogram"]["status"], "failed", "{body}");
 }
+
+#[tokio::test]
+async fn holiday_intraday_flow_falls_back_to_shared_and_local_sample_files_when_sqlite_snapshot_is_empty() {
+    let friday = day(2026, 11, 6);
+    let saturday = day(2026, 11, 7);
+    let fri_1000 = at(friday, 10, 0, 0).unix();
+    let fri_1520 = at(friday, 15, 20, 0).unix();
+    let kospi_early = Sample {
+        at: fri_1000,
+        received_at: fri_1000 + 1,
+        market: Market::Kospi,
+        value: SampleValue::Investors { individual_eok: -100, foreign_eok: 80, institution_eok: 20 },
+    };
+    let kospi_close = Sample {
+        at: fri_1520,
+        received_at: fri_1520 + 1,
+        market: Market::Kospi,
+        value: SampleValue::Investors { individual_eok: -420, foreign_eok: 400, institution_eok: 20 },
+    };
+    let kosdaq_close = Sample {
+        at: fri_1520,
+        received_at: fri_1520 + 2,
+        market: Market::Kosdaq,
+        value: SampleValue::Investors { individual_eok: -30, foreign_eok: 15, institution_eok: 15 },
+    };
+
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("case_a.db");
+        let h = Harness::boot(&db_path, at(saturday, 12, 0, 0), &[]).await;
+        write_samples_file(&h.shared, friday, &[kospi_close.clone(), kosdaq_close.clone()]);
+        h.poll().await;
+
+        let (status, flow) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+        assert_eq!(status, 200, "{flow}");
+        assert_eq!(flow["day"], "2026-11-06", "{flow}");
+        assert_eq!(flow["snapshotDay"], "2026-11-06", "{flow}");
+        assert_eq!(
+            flow["points"],
+            json!([{"at": fri_1520, "individualEok": -420, "foreignEok": 400, "institutionEok": 20, "programEok": null}]),
+            "{flow}"
+        );
+    }
+
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("case_b.db");
+        let h = Harness::boot(&db_path, at(saturday, 12, 0, 0), &[]).await;
+        let own_samples = tmp.path().join("own-samples");
+        std::fs::create_dir_all(&own_samples).unwrap();
+        let lines = format!(
+            "{}\n{}\n",
+            serde_json::to_string(&kospi_close).unwrap(),
+            serde_json::to_string(&kosdaq_close).unwrap(),
+        );
+        std::fs::write(own_samples.join("20261106.jsonl"), lines).unwrap();
+
+        h.state.market_overview.samples.open(own_samples.clone(), at(saturday, 12, 0, 0)).await;
+        assert!(own_samples.join("20261106.jsonl").exists());
+
+        let (status, flow) = h.get_operator("/api/market-overview/flow/intraday?market=kospi").await;
+        assert_eq!(status, 200, "{flow}");
+        assert_eq!(flow["day"], "2026-11-06", "{flow}");
+        assert_eq!(flow["snapshotDay"], "2026-11-06", "{flow}");
+        assert_eq!(
+            flow["points"],
+            json!([{"at": fri_1520, "individualEok": -420, "foreignEok": 400, "institutionEok": 20, "programEok": null}]),
+            "{flow}"
+        );
+    }
+
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("case_c.db");
+        {
+            let h_fri = Harness::boot(&db_path, at(friday, 10, 0, 0), &[]).await;
+            write_samples_file(&h_fri.shared, friday, std::slice::from_ref(&kospi_early));
+            h_fri.poll().await;
+            let (status, fri_flow) = h_fri.get("/api/market-overview/flow/intraday?market=kospi").await;
+            assert_eq!(status, 200, "{fri_flow}");
+            assert_eq!(fri_flow["points"].as_array().unwrap().len(), 1, "{fri_flow}");
+        }
+
+        let h_sat = Harness::boot(&db_path, at(saturday, 12, 0, 0), &[]).await;
+        write_samples_file(&h_sat.shared, friday, &[kospi_early, kospi_close]);
+        h_sat.poll().await;
+
+        let (status, sat_flow) = h_sat.get("/api/market-overview/flow/intraday?market=kospi").await;
+        assert_eq!(status, 200, "{sat_flow}");
+        assert_eq!(sat_flow["day"], "2026-11-06", "{sat_flow}");
+        assert_eq!(sat_flow["snapshotDay"], "2026-11-06", "{sat_flow}");
+        assert_eq!(
+            sat_flow["points"],
+            json!([
+                {"at": fri_1000, "individualEok": -100, "foreignEok": 80, "institutionEok": 20, "programEok": null},
+                {"at": fri_1520, "individualEok": -420, "foreignEok": 400, "institutionEok": 20, "programEok": null}
+            ]),
+            "{sat_flow}"
+        );
+    }
+}

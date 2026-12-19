@@ -7,6 +7,7 @@ use tokio::io::AsyncWriteExt;
 use super::session::observation_day;
 use crate::api::Market;
 use crate::market_source::{GenerationTicket, IndexFutures, SourceGeneration};
+use crate::shared_data::{DaySamples, filter_market_samples, sample_day_of_file};
 
 pub use crate::shared_data::{Sample, SampleValue};
 
@@ -22,12 +23,14 @@ struct Today {
     dir: Option<PathBuf>,
     day: Option<KstDate>,
     samples: Vec<Sample>,
+    previous: Option<DaySamples>,
     confirmed_futures: Vec<IndexFutures>,
 }
 
 #[derive(Default)]
 pub struct SampleBook {
     today: Mutex<Today>,
+    roll_over_lock: tokio::sync::Mutex<()>,
     generation: SourceGeneration,
 }
 
@@ -37,13 +40,15 @@ fn file_name(day: KstDate) -> String {
     format!("{}{FILE_SUFFIX}", day.yyyymmdd())
 }
 
-fn day_of_file(name: &str) -> Option<KstDate> {
-    name.strip_suffix(FILE_SUFFIX).filter(|stem| stem.len() == 8).and_then(KstDate::parse_yyyymmdd)
+enum PruneOutcome {
+    UnreadableDir,
+    Empty,
+    Kept(DaySamples),
 }
 
 impl SampleBook {
     pub fn with_generation(generation: SourceGeneration) -> SampleBook {
-        SampleBook { today: Mutex::default(), generation }
+        SampleBook { today: Mutex::default(), roll_over_lock: tokio::sync::Mutex::new(()), generation }
     }
 
     pub fn ticket(&self) -> GenerationTicket {
@@ -61,22 +66,41 @@ impl SampleBook {
 
     pub async fn roll_over(&self, now: KstTime) {
         let day = observation_day(now);
+        if self.today.lock().expect("표본 잠금").day == Some(day) {
+            return;
+        }
+        let _guard = self.roll_over_lock.lock().await;
         let dir = {
             let mut today = self.today.lock().expect("표본 잠금");
             if today.day == Some(day) {
                 return;
             }
+            if let Some(old_day) = today.day
+                && old_day < day
+                && !today.samples.is_empty()
+            {
+                today.previous = Some(DaySamples { day: old_day, samples: std::mem::take(&mut today.samples) });
+            } else {
+                today.samples.clear();
+            }
+            if today.previous.as_ref().is_some_and(|prev| prev.day >= day) {
+                today.previous = None;
+            }
             today.day = Some(day);
-            today.samples.clear();
             today.confirmed_futures.clear();
             today.dir.clone()
         };
         let Some(dir) = dir else { return };
-        remove_days_before(&dir, day).await;
+        let pruned = prune_days_before(&dir, day).await;
         let loaded = read_day(&dir, day).await;
         let mut today = self.today.lock().expect("표본 잠금");
         if today.day == Some(day) {
             today.samples = loaded;
+            match pruned {
+                PruneOutcome::Kept(previous) => today.previous = Some(previous),
+                PruneOutcome::Empty => today.previous = None,
+                PruneOutcome::UnreadableDir => {}
+            }
         }
     }
 
@@ -105,9 +129,23 @@ impl SampleBook {
         if today.day != Some(observation_day(now)) {
             return Vec::new();
         }
-        let mut samples: Vec<_> = today.samples.iter().filter(|s| s.market == market).cloned().collect();
-        samples.sort_by_key(|s| s.at);
-        samples
+        filter_market_samples(&today.samples, market)
+    }
+
+    pub fn previous_samples(&self, now: KstTime, market: Market) -> Option<(KstDate, Vec<Sample>)> {
+        let today_day = observation_day(now);
+        let today = self.today.lock().expect("표본 잠금");
+        let candidates = [
+            today.day.filter(|day| *day < today_day).map(|day| (day, today.samples.as_slice())),
+            today.previous.as_ref().filter(|prev| prev.day < today_day).map(|prev| (prev.day, prev.samples.as_slice())),
+        ];
+        for (day, samples) in candidates.into_iter().flatten() {
+            let filtered = filter_market_samples(samples, market);
+            if !filtered.is_empty() {
+                return Some((day, filtered));
+            }
+        }
+        None
     }
 
     pub fn latest_futures(&self, now: KstTime, index: IndexFutures) -> Option<Sample> {
@@ -136,22 +174,60 @@ impl SampleBook {
     }
 }
 
-async fn remove_days_before(dir: &Path, day: KstDate) {
+async fn prune_days_before(dir: &Path, day: KstDate) -> PruneOutcome {
     let mut entries = match tokio::fs::read_dir(dir).await {
         Ok(entries) => entries,
         Err(e) => {
-            tracing::error!(path = %dir.display(), error = %e, "시장 표본 폴더를 읽지 못해 지난날 표본을 지우지 못했습니다");
-            return;
+            tracing::error!(path = %dir.display(), error = %e, "시장 표본 폴더를 읽지 못해 지난날 표본을 정리하지 못했습니다");
+            return PruneOutcome::UnreadableDir;
         }
     };
+    let mut past = Vec::new();
     while let Ok(Some(entry)) = entries.next_entry().await {
-        let Some(old) = entry.file_name().to_str().and_then(day_of_file).filter(|old| *old < day) else { continue };
-        if let Err(e) = tokio::fs::remove_file(entry.path()).await {
-            tracing::error!(path = %entry.path().display(), error = %e, "지난날 시장 표본을 지우지 못했습니다");
+        let Some(old) = entry.file_name().to_str().and_then(sample_day_of_file).filter(|old| *old < day) else { continue };
+        past.push((old, entry.path()));
+    }
+    past.sort_by(|(left, _), (right, _)| right.cmp(left));
+
+    let mut kept: Option<DaySamples> = None;
+    for (old, path) in past {
+        if kept.is_none() {
+            match tokio::fs::read_to_string(&path).await {
+                Ok(text) => {
+                    let samples = parse_samples(&text);
+                    if !samples.is_empty() {
+                        kept = Some(DaySamples { day: old, samples });
+                        continue;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    tracing::error!(path = %path.display(), error = %e, "지난날 시장 표본을 읽지 못해 그대로 둡니다");
+                    continue;
+                }
+            }
+        }
+        if let Err(e) = tokio::fs::remove_file(&path).await {
+            tracing::error!(path = %path.display(), error = %e, "지난날 시장 표본을 지우지 못했습니다");
         } else {
             tracing::info!(day = %old, "지난날 시장 표본을 지웠습니다");
         }
     }
+    match kept {
+        Some(previous) => PruneOutcome::Kept(previous),
+        None => PruneOutcome::Empty,
+    }
+}
+
+fn parse_samples(text: &str) -> Vec<Sample> {
+    let mut samples = Vec::new();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        match serde_json::from_str::<Sample>(line) {
+            Ok(sample) => samples.push(sample),
+            Err(e) => tracing::warn!(error = %e, "읽을 수 없는 표본 줄을 건너뜁니다(쓰다 끊긴 줄일 수 있습니다)"),
+        }
+    }
+    samples
 }
 
 async fn read_day(dir: &Path, day: KstDate) -> Vec<Sample> {
@@ -166,14 +242,7 @@ async fn read_day(dir: &Path, day: KstDate) -> Vec<Sample> {
     if !text.is_empty() && !text.ends_with('\n') && let Err(e) = terminate_line(dir, day).await {
         tracing::error!(path = %dir.display(), error = %e, "끊긴 마지막 줄을 닫지 못했습니다");
     }
-    let mut samples = Vec::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        match serde_json::from_str::<Sample>(line) {
-            Ok(sample) => samples.push(sample),
-            Err(e) => tracing::warn!(error = %e, "읽을 수 없는 표본 줄을 건너뜁니다(쓰다 끊긴 줄일 수 있습니다)"),
-        }
-    }
-    samples
+    parse_samples(&text)
 }
 
 async fn terminate_line(dir: &Path, day: KstDate) -> std::io::Result<()> {
@@ -295,5 +364,58 @@ mod tests {
         assert_eq!(saved[0], investors(10));
         assert!(saved.iter().any(|s| matches!(s.value, SampleValue::Futures { index: IndexFutures::Kospi200, .. })));
         assert!(saved.iter().any(|s| matches!(s.value, SampleValue::Futures { index: IndexFutures::Kosdaq150, .. })));
+    }
+
+    #[tokio::test]
+    async fn roll_over_keeps_only_the_newest_non_empty_previous_trading_day_across_holidays() {
+        let dir = tempfile::tempdir().unwrap();
+        let make_time = |y, m, d, h, min| {
+            KstTime::from_kst_civil(KstDate::new(y, m, d).unwrap(), domain::TimeOfDay::hms(h, min, 0).unwrap())
+        };
+        let sample_at = |at: i64, foreign_eok: i64| Sample {
+            at,
+            received_at: at,
+            market: Market::Kospi,
+            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 },
+        };
+        let thu_sample = sample_at(make_time(2026, 11, 5, 15, 20).unix(), 100);
+        let fri_sample = sample_at(make_time(2026, 11, 6, 15, 20).unix(), 200);
+        std::fs::write(dir.path().join("20261105.jsonl"), format!("{}\n", serde_json::to_string(&thu_sample).unwrap())).unwrap();
+        std::fs::write(dir.path().join("20261106.jsonl"), format!("{}\n", serde_json::to_string(&fri_sample).unwrap())).unwrap();
+        std::fs::write(dir.path().join("20261107.jsonl"), "{}\n").unwrap();
+        std::fs::write(dir.path().join("memo.txt"), "keep").unwrap();
+
+        let book = SampleBook::default();
+        let sat_0800 = make_time(2026, 11, 7, 8, 0);
+        book.open(dir.path().to_path_buf(), sat_0800).await;
+        assert!(dir.path().join("20261106.jsonl").exists());
+        assert!(!dir.path().join("20261105.jsonl").exists());
+        assert!(dir.path().join("memo.txt").exists());
+
+        let sun_0800 = make_time(2026, 11, 8, 8, 0);
+        book.roll_over(sun_0800).await;
+        assert!(dir.path().join("20261106.jsonl").exists());
+        assert!(!dir.path().join("20261107.jsonl").exists());
+        assert!(dir.path().join("memo.txt").exists());
+
+        let mon_0745 = make_time(2026, 11, 9, 7, 45);
+        book.roll_over(mon_0745).await;
+        let mon_0905 = make_time(2026, 11, 9, 9, 5);
+        let ticket = book.ticket();
+        book.record(mon_0905, sample_at(mon_0905.unix(), 300), ticket).await;
+        assert!(dir.path().join("20261106.jsonl").exists());
+        assert!(dir.path().join("20261109.jsonl").exists());
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["20261106.jsonl", "20261109.jsonl", "memo.txt"]);
+
+        let tue_0745 = make_time(2026, 11, 10, 7, 45);
+        book.roll_over(tue_0745).await;
+        assert!(dir.path().join("20261109.jsonl").exists());
+        assert!(!dir.path().join("20261106.jsonl").exists());
+        assert!(dir.path().join("memo.txt").exists());
     }
 }

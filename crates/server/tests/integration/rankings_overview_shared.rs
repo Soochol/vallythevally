@@ -533,10 +533,25 @@ async fn intraday_flow_is_read_from_the_days_sample_file_and_skips_a_torn_last_l
 #[tokio::test]
 async fn a_sample_file_of_another_day_gives_no_points() {
     let h = Harness::start(true).await;
-    write_samples(&h.shared, "20261106", &[sample_line(monday(9, 1), "kospi", json!({"kind": "investors", "individual_eok": 1, "foreign_eok": 2, "institution_eok": 3}))], None);
+    let fri_at = KstTime::from_kst_civil(KstDate::new(2026, 11, 6).unwrap(), TimeOfDay::hms(9, 1, 0).unwrap());
+    write_samples(&h.shared, "20261106", &[sample_line(fri_at, "kospi", json!({"kind": "investors", "individual_eok": 1, "foreign_eok": 2, "institution_eok": 3}))], None);
     h.poll().await;
     let (status, flow) = h.get(&h.operator, "/api/market-overview/flow/intraday?market=kospi").await;
-    assert_eq!((status, flow["points"].clone()), (200, json!([])), "{flow}");
+    assert_eq!(status, 200, "{flow}");
+    assert_eq!(flow["day"], "2026-11-06", "{flow}");
+    assert_eq!(flow["snapshotDay"], "2026-11-06", "{flow}");
+    assert_eq!(
+        flow["points"],
+        json!([{"at": fri_at.unix(), "individualEok": 1, "foreignEok": 2, "institutionEok": 3, "programEok": null}]),
+        "{flow}"
+    );
+
+    let future = Harness::start(true).await;
+    let tue_at = KstTime::from_kst_civil(KstDate::new(2026, 11, 10).unwrap(), TimeOfDay::hms(9, 1, 0).unwrap());
+    write_samples(&future.shared, "20261110", &[sample_line(tue_at, "kospi", json!({"kind": "investors", "individual_eok": 1, "foreign_eok": 2, "institution_eok": 3}))], None);
+    future.poll().await;
+    let (status, future_flow) = future.get(&future.operator, "/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((status, future_flow["points"].clone(), future_flow.get("snapshotDay")), (200, json!([]), None), "{future_flow}");
 }
 
 async fn requests_after_a_sampling_minute(shared_dir: bool, with_todays_shared_samples: bool) -> (usize, Harness) {

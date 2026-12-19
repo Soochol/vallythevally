@@ -307,8 +307,12 @@ test.describe("시장 종합 레이아웃", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/market");
 
+    const pulse = card(page, "지수 · 누적 순매수");
+    await expect(pulse.getByRole("img", { name: "코스피 11/06 마감 기준 누적 순매수" })).toBeVisible();
+    await expect(pulse.getByRole("region", { name: "코스피", exact: true }).getByTestId("snapshot-fallback-badge").locator(".ui-badge")).toHaveText("11/06 마감 기준");
+
     const flow = await revealCard(page, "누적 순매수");
-    await expect(flow.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
+    await expect(flow.getByRole("img", { name: "코스피 11/06 마감 기준 누적 순매수" })).toBeVisible();
     await expect(flow.getByRole("region", { name: "코스피", exact: true }).getByTestId("snapshot-fallback-badge").locator(".ui-badge")).toHaveText("11/06 마감 기준");
 
     const xray = await revealCard(page, "등락 종목");
@@ -321,8 +325,13 @@ test.describe("시장 종합 레이아웃", () => {
     scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: intradayBase });
 
     await page.reload();
-    await revealCard(page, "누적 순매수");
-    await expect(card(page, "누적 순매수").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
+    const livePulse = await revealCard(page, "지수 · 누적 순매수");
+    await expect(livePulse.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
+    await expect(livePulse.getByTestId("snapshot-fallback-badge")).toHaveCount(0);
+
+    const liveFlow = await revealCard(page, "누적 순매수");
+    await expect(liveFlow.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
+    await expect(liveFlow.getByTestId("snapshot-fallback-badge")).toHaveCount(0);
     await expect((await revealCard(page, "등락 종목")).locator('.mk-venue-cell[data-venue="krx"]')).toContainText("82.1%");
     await expect(card(page, "등락 종목").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
   });
