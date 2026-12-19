@@ -77,3 +77,11 @@ export function canStepNextMonth(year: number, month: number, today: KstDate): b
   const next = shiftCalendarMonth(year, month, 1);
   return next.year < todayParts.year || (next.year === todayParts.year && next.month <= todayParts.month);
 }
+
+export function canStepPrevMonth(year: number, month: number, minDate: KstDate | null): boolean {
+  if (minDate === null) return true;
+  const minParts = parseKstDate(minDate);
+  if (!minParts) return true;
+  const prev = shiftCalendarMonth(year, month, -1);
+  return prev.year > minParts.year || (prev.year === minParts.year && prev.month >= minParts.month);
+}

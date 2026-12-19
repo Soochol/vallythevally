@@ -27,7 +27,8 @@ import { venueLabel } from "../lib/venue";
 import { type ShownRejection, shownRejection } from "../feed/shownRejection";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
-import { barAtRightEdge, type JumpAnchor, type JumpOutcome } from "./barJump";
+import { type JumpAnchor, type JumpOutcome } from "./barJump";
+import { ChartMatchedDay } from "./chartMatchedDay";
 import { ChartTickReplay } from "./chartTickReplay";
 import { ChartTimeTravel } from "./chartTimeTravel";
 import { ChartMicroFeeds } from "./microFeeds";
@@ -69,7 +70,6 @@ import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
 import { isHistoryTailChange } from "./indicators/sync";
 import { Legend, legendParts } from "./legend";
-import { findMatchedBarIndex, MatchedDayBandPrimitive, positionMatchedDayRange } from "./matchedDayBand";
 import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
 import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
@@ -118,7 +118,6 @@ export class ChartController {
   private readonly legend: Legend;
   private readonly extremeTags: ExtremeTags;
   private readonly daySeparators: DaySeparators;
-  private readonly matchedDayBand: MatchedDayBandPrimitive;
   private readonly paneLeftAxes: PaneLeftAxes;
   private readonly crosshairMarker: CrosshairMarker;
   private readonly pointedListeners = new Set<PointedBarListener>();
@@ -160,29 +159,18 @@ export class ChartController {
   private microFeedsActive = true;
   private readonly tickReplay: ChartTickReplay;
   private readonly timeTravel: ChartTimeTravel;
+  private readonly matchedDayCoordinator: ChartMatchedDay;
   private readonly resize: ResizeObserver;
   private readonly hostResize: ResizeObserver;
   private readonly axisSizer: AxisSizer;
   private readonly legendScheduler: LegendScheduler;
   private readonly onCorner: ControllerDeps["onCorner"];
-  private readonly onMatchedDay: ControllerDeps["onMatchedDay"];
-  private matchedDayValue: KstDate | null = null;
-  private matchedDayToken = 0;
-  private extendingMatchedDay = false;
-  private pendingMatchedDay: {
-    readonly symbol: SymbolCode;
-    readonly day: KstDate;
-    readonly token: number;
-    readonly preservedSpan: number | null;
-  } | null = null;
-  private lastVisibleSpan: number | null = null;
   private readonly savedMode: SavedMode;
 
   constructor(el: HTMLElement, deps: ControllerDeps) {
     this.el = el;
     this.el.dataset.chartHover = "false";
     this.onCorner = deps.onCorner;
-    this.onMatchedDay = deps.onMatchedDay;
     this.tokens = deps.tokens;
     this.onStatus = deps.onStatus;
     this.elVisible = crosshairVisible(el);
@@ -257,10 +245,7 @@ export class ChartController {
       notifyViewport: () => this.notifyViewport(),
       onStatus: (status) => this.onStatus(status),
       onJumpBadge: deps.onJumpBadge,
-      hasPendingMatchedDay: () => this.hasMatchingPendingMatchedDay(),
-      onMatchedDayLoaded: () => this.onMatchedDayLoaded(),
-      isExtendingMatchedDay: () => this.extendingMatchedDay,
-      clearMatchedDay: () => this.clearMatchedDayState(),
+      liveFocus: () => this.matchedDayCoordinator,
       onNotice: deps.onNotice,
       feed: () => this.feed,
       viewport: () => this.viewport,
@@ -340,12 +325,27 @@ export class ChartController {
     // 주 시리즈를 바꿔 붙이는 동안 가격 pane이 비어도 라이브러리가 지우지 않게 한다. 지우면 지표 패널이 0번이 된다.
     this.chart.panes()[0]?.setPreserveEmptyPane(true);
     this.main = addMainSeries(this.chart, "candle", this.tokens, false, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
-    this.matchedDayBand = new MatchedDayBandPrimitive({
-      bars: () => this.bars,
-      period: () => this.period(),
-      timeScale: () => this.chart.timeScale(),
-    }, this.tokens);
-    this.main.api.attachPrimitive(this.matchedDayBand);
+    this.matchedDayCoordinator = new ChartMatchedDay(
+      {
+        disposed: () => this.disposed,
+        chart: () => this.chart,
+        view: () => this.view,
+        period: () => this.period(),
+        bars: () => this.bars,
+        history: () => this.history,
+        ready: () => this.ready,
+        feed: () => this.feed,
+        viewport: () => this.viewport,
+        timeTravel: () => this.timeTravel,
+        axisSizer: () => this.axisSizer,
+        compare: () => this.compare,
+        legendScheduler: () => this.legendScheduler,
+        notifyViewport: () => this.notifyViewport(),
+        onMatchedDay: deps.onMatchedDay,
+      },
+      this.tokens,
+    );
+    this.matchedDayCoordinator.attach(this.main.api);
     this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.bars, period: () => this.period() });
     el.addEventListener("pointerenter", this.onPointerEnter);
     el.addEventListener("pointermove", this.onPointerMove, { passive: true });
@@ -573,9 +573,9 @@ export class ChartController {
     this.view = next;
     if (prev?.symbol !== next.symbol) {
       this.lastSubError = null;
-      this.clearMatchedDayState();
+      this.matchedDayCoordinator.clearState();
     } else if (isIntraday(next.period)) {
-      this.clearMatchedDayState();
+      this.matchedDayCoordinator.clearState();
     }
     const isIndex = isIndexCode(next.symbol);
     const prevRegular = prev !== null && this.regularSeriesActiveFor(prev);
@@ -615,8 +615,7 @@ export class ChartController {
         this.tickReplay.detach();
       }
       if (!preserveTickReplay) {
-        const currentSpan = this.liveVisibleSpan();
-        if (currentSpan !== null) this.lastVisibleSpan = currentSpan;
+        this.matchedDayCoordinator.captureVisibleSpan();
         const directJumpDate = this.timeTravel.prepareTargetChange(prev, next, wasArchiveTickReplay);
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
           this.main.api.applyOptions({ priceFormat: priceFormat(isIndex, this.axisSizer.priceAxisGeometry()) });
@@ -916,7 +915,7 @@ export class ChartController {
     this.indicators.setTheme();
     this.compare.setTheme();
     this.daySeparators.sync();
-    this.matchedDayBand.setTheme(tokens);
+    this.matchedDayCoordinator.setTheme(tokens);
     this.priceAlertLines.sync(this.main.api, this.tokens.accent, this.el);
     this.legendScheduler.requestLegendSources("indicators", "compare");
     this.legendScheduler.renderLegend();
@@ -932,8 +931,7 @@ export class ChartController {
 
   dispose(): void {
     this.disposed = true;
-    this.clearMatchedDayState();
-    this.main.api.detachPrimitive(this.matchedDayBand);
+    this.matchedDayCoordinator.dispose(this.main.api);
     this.timeTravel.dispose();
     this.rawFinancials = null;
     this.tickReplay.detach();
@@ -1134,11 +1132,11 @@ export class ChartController {
     this.viewport.keep(() => {
       const replaced = this.main;
       this.indicators.detachMainSeries(replaced.api);
-      replaced.api.detachPrimitive(this.matchedDayBand);
+      this.matchedDayCoordinator.detach(replaced.api);
       this.main = addMainSeries(this.chart, this.view?.settings.style ?? "candle", this.tokens, isIndex, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
       this.chart.removeSeries(replaced.api);
       this.indicators.attachMainSeries(this.main.api);
-      this.main.api.attachPrimitive(this.matchedDayBand);
+      this.matchedDayCoordinator.attach(this.main.api);
       this.priceAlertLines.reattach(this.main.api, this.tokens.accent, this.el);
       this.extensions.forEach((ext) => ext.reattach());
       this.notifyDrawingTargets();
@@ -1155,7 +1153,7 @@ export class ChartController {
     setMainData(this.main, bars);
     this.compare.realign(bars);
     this.exposeBarsToE2e();
-    if (this.matchedDayValue !== null) this.matchedDayBand.refresh();
+    this.matchedDayCoordinator.refreshBandIfActive();
     this.savedMode?.sync();
     this.notifyViewport();
   }
@@ -1305,161 +1303,19 @@ export class ChartController {
   }
 
   matchedDay(): KstDate | null {
-    return this.matchedDayValue;
+    return this.matchedDayCoordinator.matchedDay();
   }
 
   visibleLastBarTime(): UnixSeconds | null {
-    return barAtRightEdge(this.bars, this.timeTravel.rightEdgeT())?.t ?? null;
+    return this.matchedDayCoordinator.visibleLastBarTime();
   }
 
-  async focusMatchedDay(day: KstDate): Promise<void> {
-    const view = this.view;
-    if (this.disposed || !view || isIntraday(view.period)) return;
-    const preservedSpan = this.currentVisibleSpan();
-    const wasFeedJump = this.feed.activeDate !== null;
-    if (this.timeTravel.isPastView() || this.timeTravel.isCutoffBlockingRealtime() || this.feed.mode !== null) {
-      this.timeTravel.endJumpMode();
-    }
-    const token = ++this.matchedDayToken;
-    this.extendingMatchedDay = false;
-    this.setActiveMatchedDay(day);
-    const liveReady = !wasFeedJump && this.ready !== null && this.bars.length > 0 && !this.timeTravel.isPastView() && this.feed.mode === null;
-    if (!liveReady) {
-      this.pendingMatchedDay = { symbol: view.symbol, day, token, preservedSpan };
-      return;
-    }
-    this.pendingMatchedDay = null;
-    await this.settleMatchedDay(day, token, preservedSpan);
+  focusMatchedDay(day: KstDate): Promise<void> {
+    return this.matchedDayCoordinator.focusMatchedDay(day);
   }
 
   clearMatchedDay(opts?: { returnToLatest?: boolean }): void {
-    this.clearMatchedDayState();
-    if (!opts?.returnToLatest || this.disposed || this.bars.length === 0) return;
-    const scale = this.chart.timeScale();
-    const cur = scale.getVisibleLogicalRange();
-    const last = this.bars[this.bars.length - 1];
-    const lastIdx = last ? scale.timeToIndex(toChartTime(last.t), false) : null;
-    if (cur !== null && Number.isFinite(cur.from) && Number.isFinite(cur.to) && cur.to > cur.from && lastIdx !== null && Number.isFinite(lastIdx)) {
-      const span = cur.to - cur.from;
-      const to = lastIdx + this.axisSizer.rightOffset();
-      this.lastVisibleSpan = span;
-      this.viewport.showRange({ from: to - span, to });
-    } else {
-      this.viewport.showLatest();
-    }
-    this.compare.coverFrom(this.legendScheduler.leftT());
-    this.timeTravel.updateHistoryEnd();
-    this.notifyViewport();
-    this.legendScheduler.scheduleFrame();
-  }
-
-  private setActiveMatchedDay(day: KstDate | null): void {
-    const changed = this.matchedDayValue !== day;
-    this.matchedDayValue = day;
-    this.matchedDayBand.setMatchedDay(day);
-    if (changed) this.onMatchedDay?.(day);
-  }
-
-  private clearMatchedDayState(): void {
-    this.matchedDayToken += 1;
-    this.pendingMatchedDay = null;
-    this.extendingMatchedDay = false;
-    this.setActiveMatchedDay(null);
-  }
-
-  private liveVisibleSpan(): number | null {
-    const range = this.chart.timeScale().getVisibleLogicalRange();
-    if (range !== null && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from) {
-      return range.to - range.from;
-    }
-    return null;
-  }
-
-  private currentVisibleSpan(): number | null {
-    return this.liveVisibleSpan() ?? this.lastVisibleSpan;
-  }
-
-  private defaultVisibleSpan(): number {
-    return this.view?.settings.visibleBars ?? (this.axisSizer.narrow ? 90 : 130);
-  }
-
-  private hasMatchingPendingMatchedDay(): boolean {
-    const pending = this.pendingMatchedDay;
-    return (
-      pending !== null &&
-      this.view !== null &&
-      !isIntraday(this.view.period) &&
-      pending.symbol === this.view.symbol &&
-      pending.token === this.matchedDayToken
-    );
-  }
-
-  private onMatchedDayLoaded(): void {
-    const pending = this.pendingMatchedDay;
-    this.pendingMatchedDay = null;
-    if (!pending || !this.view || isIntraday(this.view.period) || pending.symbol !== this.view.symbol || pending.token !== this.matchedDayToken) {
-      if (this.bars.length > 0) {
-        this.viewport.showLatest();
-        this.timeTravel.commitReady(this.timeTravel.isPastView());
-        this.timeTravel.renderBadge();
-      }
-      return;
-    }
-    void this.settleMatchedDay(pending.day, pending.token, pending.preservedSpan);
-  }
-
-  private applyMatchedDayPosition(day: KstDate, preservedSpan: number | null): boolean {
-    const scale = this.chart.timeScale();
-    const current = scale.getVisibleLogicalRange();
-    const effectiveRange = preservedSpan !== null ? { from: 0, to: preservedSpan } : current;
-    const range = positionMatchedDayRange({
-      bars: this.bars,
-      matchedDay: day,
-      period: this.period(),
-      currentRange: effectiveRange,
-      fallbackSpan: this.defaultVisibleSpan(),
-      timeToIndex: (time) => scale.timeToIndex(time, false),
-    });
-    if (!range) return false;
-    this.lastVisibleSpan = range.to - range.from;
-    this.viewport.showRange(range);
-    return true;
-  }
-
-  private async settleMatchedDay(day: KstDate, token: number, preservedSpan: number | null): Promise<void> {
-    const view = this.view;
-    if (this.disposed || token !== this.matchedDayToken || !view || isIntraday(view.period)) return;
-    const period = view.period;
-    if (findMatchedBarIndex(this.bars, day, period) < 0 && this.history?.nextBefore !== null && this.history?.nextBefore !== undefined) {
-      this.extendingMatchedDay = true;
-      try {
-        await this.timeTravel.extendLiveOlderUntil((bars) => findMatchedBarIndex(bars, day, period) >= 0);
-      } finally {
-        if (token === this.matchedDayToken) this.extendingMatchedDay = false;
-      }
-      if (this.disposed || token !== this.matchedDayToken || !this.view || isIntraday(this.view.period)) return;
-    }
-    const positioned = this.applyMatchedDayPosition(day, preservedSpan);
-    if (!positioned && this.ready === null && this.bars.length > 0) {
-      const span = preservedSpan ?? this.defaultVisibleSpan();
-      const firstBar = this.bars[0]!;
-      const firstLogical = this.chart.timeScale().timeToIndex(toChartTime(firstBar.t), false);
-      if (firstLogical !== null && Number.isFinite(firstLogical)) {
-        this.viewport.showRange({ from: firstLogical, to: firstLogical + span });
-      } else {
-        this.viewport.showLatest();
-      }
-    }
-    if (this.ready === null && this.bars.length > 0) {
-      this.timeTravel.commitReady(false);
-      this.timeTravel.renderBadge();
-    } else if (positioned) {
-      this.compare.coverFrom(this.legendScheduler.leftT());
-      this.timeTravel.updateHistoryEnd();
-      this.notifyViewport();
-      this.legendScheduler.scheduleFrame();
-    }
-    this.matchedDayBand.refresh();
+    this.matchedDayCoordinator.clearMatchedDay(opts);
   }
 
   setActive(active: boolean, microFeedsActive = active): void {

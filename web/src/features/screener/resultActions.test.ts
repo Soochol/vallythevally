@@ -207,15 +207,16 @@ test("과거 결과 열기는 일봉 차트에 focusCellMatchedDay, 분봉 차�
   }
 });
 
-test("연동이 꺼진 스크리너에서 과거 결과를 열면 활성 칸 차트로 보내고, 누르면 매칭일로 이동이 꺼져 있으면 종목만 보낸다", async () => {
+test("연동이 꺼진 스크리너에서 과거 결과를 열면 활성 칸 차트로 보내고, 누르면 매칭일로 이동이 꺼져 있으면 종목만 보내고 기존 매칭일 표시를 지운다", async () => {
   const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
   const jumpToDate = vi.fn().mockResolvedValue("moved");
+  const clearMatchedDay = vi.fn();
   const layoutStore = useLayoutStore.getState();
   const screener = layoutStore.layout.windows.find((w) => w.kind === "screener")!.id;
   layoutStore.setLink(screener, null, CELL);
   layoutStore.setLink(CELL, null, CELL);
   layoutStore.setPeriod(CELL, "D");
-  const detach = attachController(CELL, { jumpToDate, returnToLive: vi.fn() } as unknown as Parameters<typeof attachController>[1]);
+  const detach = attachController(CELL, { jumpToDate, returnToLive: vi.fn(), clearMatchedDay } as unknown as Parameters<typeof attachController>[1]);
   try {
     const query = client();
     query.setQueryData(["symbol", "000660"], symbol("000660"));
@@ -228,14 +229,47 @@ test("연동이 꺼진 스크리너에서 과거 결과를 열면 활성 칸 차
     expect(focusSpy).toHaveBeenCalledWith(CELL, "2026-11-18");
 
     focusSpy.mockClear();
+    clearMatchedDay.mockClear();
     useScreenerStore.setState({ followPastDay: false });
     await openResult(query, "035420", screener, { pastDay: "2026-10-02" });
     await Promise.resolve();
     expect(cell()).toMatchObject({ symbol: "035420", period: "D" });
     expect(focusSpy).not.toHaveBeenCalled();
     expect(jumpToDate).not.toHaveBeenCalled();
+    expect(clearMatchedDay).toHaveBeenCalledWith({ returnToLatest: false });
   } finally {
     detach();
     focusSpy.mockRestore();
+  }
+});
+
+test("누르면 매칭일로 이동이 꺼진 상태에서 과거 결과를 열면 대상 일봉 차트의 기존 매칭일 표시를 지우고 분봉 차트는 건드리지 않는다", async () => {
+  const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
+  const clearSpy = vi.spyOn(matchedDayAction, "clearCellMatchedDay").mockImplementation(() => {});
+  const layoutStore = useLayoutStore.getState();
+  const screener = layoutStore.layout.windows.find((w) => w.kind === "screener")!.id;
+  const dailyId = CELL;
+  const minuteId = layoutStore.addChart(CELL, null, undefined, { link: "a" })!;
+  layoutStore.setLink(screener, "a", CELL);
+  layoutStore.setLink(dailyId, "a", CELL);
+  layoutStore.setPeriod(dailyId, "D");
+  layoutStore.setPeriod(minuteId, "5m");
+  layoutStore.setSymbol(dailyId, { code: "005930" });
+  layoutStore.setSymbol(minuteId, { code: "005930" });
+
+  try {
+    useScreenerStore.setState({ followPastDay: false });
+    const query = client();
+    query.setQueryData(["symbol", "005930"], symbol("005930"));
+
+    await openResult(query, "005930", screener, { pastDay: "2026-11-18" });
+    await Promise.resolve();
+
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(clearSpy).toHaveBeenCalledWith(dailyId, { returnToLatest: false });
+  } finally {
+    focusSpy.mockRestore();
+    clearSpy.mockRestore();
   }
 });

@@ -58,17 +58,23 @@ export function dropPendingOpen() {
   openSeq += 1;
 }
 
-function targetChartIds(sender: WindowId | null, cellId: WindowId): WindowId[] {
+function targetCharts(sender: WindowId | null, cellId: WindowId, opts?: { readonly fallbackToActiveCell?: boolean }) {
   const { layout, lockedWindows } = useLayoutStore.getState();
-  if (sender === null) {
-    const chart = chartWindows(layout).find((w) => w.id === cellId);
-    if (!chart) return [];
-    if (chart.link !== null) return chartWindows(layout).filter((w) => w.link === chart.link && !isWindowLocked(w, lockedWindows)).map((w) => w.id);
-    return isWindowLocked(chart, lockedWindows) ? [] : [chart.id];
+  const charts = chartWindows(layout);
+  const unlocked = (chart: (typeof charts)[number]) => !isWindowLocked(chart, lockedWindows);
+  if (sender !== null) {
+    const link = layout.windows.find((w) => w.id === sender)?.link ?? null;
+    if (link !== null) return charts.filter((w) => w.link === link && unlocked(w));
+    if (!opts?.fallbackToActiveCell) return [];
+    const active = charts.find((w) => w.id === cellId);
+    return active && unlocked(active) ? [active] : [];
   }
-  const link = layout.windows.find((w) => w.id === sender)?.link ?? null;
-  if (link === null) return [];
-  return chartWindows(layout).filter((w) => w.link === link && !isWindowLocked(w, lockedWindows)).map((w) => w.id);
+  const active = charts.find((w) => w.id === cellId);
+  if (!active) return [];
+  if (!opts?.fallbackToActiveCell && active.link !== null) {
+    return charts.filter((w) => w.link === active.link && unlocked(w));
+  }
+  return unlocked(active) ? [active] : [];
 }
 
 function ensureQuoteTotalsShares(chartId: WindowId): void {
@@ -87,16 +93,6 @@ function ensureQuoteTotalsShares(chartId: WindowId): void {
   }
   if (existing.spec.kind === "quoteTotals" && existing.spec.unit === "shares" && existing.visible) return;
   useLayoutStore.getState().updateIndicator(chartId, existing.id, { spec, visible: true });
-}
-
-function pastTargetCharts(sender: WindowId | null, cellId: WindowId) {
-  const { layout, lockedWindows } = useLayoutStore.getState();
-  const senderLink = sender === null ? null : (layout.windows.find((w) => w.id === sender)?.link ?? null);
-  if (senderLink !== null) {
-    return chartWindows(layout).filter((w) => w.link === senderLink && !isWindowLocked(w, lockedWindows));
-  }
-  const active = chartWindows(layout).find((w) => w.id === cellId);
-  return active && !isWindowLocked(active, lockedWindows) ? [active] : [];
 }
 
 function scheduleAfterOpen(seq: number, action: () => void) {
@@ -131,19 +127,23 @@ export async function openResult(
   pendingOpen = null;
   const { notice } = useLayoutStore.getState().sendSymbol(effectiveSender, cellId, target);
   if (pastDay !== undefined) {
-    if (useScreenerStore.getState().followPastDay) {
-      for (const chart of pastTargetCharts(sender, cellId)) {
-        const chartId = chart.id;
+    const followPastDay = useScreenerStore.getState().followPastDay;
+    for (const chart of targetCharts(sender, cellId, { fallbackToActiveCell: true })) {
+      const chartId = chart.id;
+      if (followPastDay) {
         if (isIntraday(chart.period)) {
           scheduleAfterOpen(seq, () => void jumpCellToDate(chartId, pastDay));
         } else {
           scheduleAfterOpen(seq, () => focusCellMatchedDay(chartId, pastDay));
         }
+      } else if (!isIntraday(chart.period)) {
+        scheduleAfterOpen(seq, () => clearCellMatchedDay(chartId, { returnToLatest: false }));
       }
     }
   } else if (minuteSync && useScreenerStore.getState().followMinutePeriod) {
     if (minuteSync.venue === "krx") useUiStore.getState().setVenue("krx");
-    for (const chartId of targetChartIds(sender, cellId)) {
+    for (const chart of targetCharts(sender, cellId)) {
+      const chartId = chart.id;
       useLayoutStore.getState().setPeriod(chartId, minuteSync.period);
       if (minuteSync.quoteTotalsShares) ensureQuoteTotalsShares(chartId);
       if (minuteSync.jumpDate) {
@@ -154,7 +154,8 @@ export async function openResult(
       }
     }
   } else {
-    for (const chartId of targetChartIds(sender, cellId)) {
+    for (const chart of targetCharts(sender, cellId)) {
+      const chartId = chart.id;
       scheduleAfterOpen(seq, () => clearCellMatchedDay(chartId, { returnToLatest: false }));
     }
   }

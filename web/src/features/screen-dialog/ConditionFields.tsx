@@ -344,35 +344,31 @@ export function KindFields({ ui, line, onChange }: KindProps) {
       const hasStreak = hasPivotBreakoutOption(line, "streak");
       const hasWithin = hasPivotBreakoutOption(line, "within");
       const hasCloseRange = hasPivotBreakoutOption(line, "closeRange");
-      if (!hasStreak && !hasWithin && !hasCloseRange) {
-        return (
-          <>
-            <span>고가가</span>
-            <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
-            <span>신고거래량 봉 중 가장 최근 봉의 고가를 돌파한</span>
-          </>
-        );
-      }
+      const verb = hasWithin || hasCloseRange ? "돌파했고," : "돌파한";
       return (
         <>
           <span>고가가</span>
           <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
-          <span>신고거래량 봉 중 가장 최근 봉의 고가를</span>
-          {hasStreak && (
-            <span className="sentence-word scr-opt">
-              {number("streak", line.streak!, (streak) => onChange({ ...line, streak }))}봉 연속
-              <button
-                type="button"
-                className="scr-opt-x"
-                aria-label="연속 돌파 빼기"
-                title="연속 돌파 빼기"
-                onClick={() => onChange(togglePivotBreakoutOption(line, "streak", false))}
-              >
-                <CloseIcon size={10} />
-              </button>
-            </span>
+          {hasStreak ? (
+            <>
+              <span>신고거래량 봉 중 가장 최근 봉의 고가를</span>
+              <span className="sentence-word scr-opt">
+                {number("streak", line.streak!, (streak) => onChange({ ...line, streak }))}봉 연속
+                <button
+                  type="button"
+                  className="scr-opt-x"
+                  aria-label="연속 돌파 빼기"
+                  title="연속 돌파 빼기"
+                  onClick={() => onChange(togglePivotBreakoutOption(line, "streak", false))}
+                >
+                  <CloseIcon size={10} />
+                </button>
+              </span>
+              <span>{verb}</span>
+            </>
+          ) : (
+            <span>신고거래량 봉 중 가장 최근 봉의 고가를 {verb}</span>
           )}
-          <span>{hasWithin || hasCloseRange ? "돌파했고," : "돌파한"}</span>
           {hasWithin && (
             <span className="sentence-word scr-opt">
               첫 돌파는 기준봉 뒤

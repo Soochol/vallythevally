@@ -358,3 +358,89 @@ test("AC #15: 거래량 기준봉 고가 돌파 3개 옵션을 조건 메뉴 체
     }),
   );
 });
+
+test("잘린 과거 결과에서 정렬을 바꾸면 새 정렬 기준으로 서버를 다시 조회한다", async () => {
+  const truncatedResult: ScreenerHistoryResult = { ...HISTORY_RESULT, truncated: true };
+  const env = setupServer([DAILY_SCREEN], truncatedResult);
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+  await waitFor(() => expect(env.historyReqs).toHaveLength(1));
+
+  fireEvent.click(await screen.findByRole("button", { name: "정렬: 매칭일 내림차순" }));
+  const sortMenu = await screen.findByRole("menu", { name: "과거 결과 정렬" });
+  fireEvent.click(within(sortMenu).getByRole("menuitemradio", { name: "등락률" }));
+
+  await waitFor(() => expect(env.historyReqs).toHaveLength(2));
+  expect(env.historyReqs[1]?.sort).toBe("change_rate_desc");
+});
+
+test("서버 422 거부 뒤 조건을 고치면 거부 띠가 바로 사라지고 검색 버튼이 다시 열린다", async () => {
+  setupServer([DAILY_SCREEN]);
+  useScreenerStore.setState({
+    pastWindows: {
+      [SCREENER_WIN]: {
+        mode: "past",
+        range: null,
+        sort: "day_desc",
+        selected: null,
+        run: {
+          kind: "refused",
+          screen: DAILY_SCREEN,
+          from: "2025-12-19",
+          to: "2026-12-18",
+          sort: "day_desc",
+          shown: null,
+          message: "거부됨",
+          refused: [{ target: { kind: "condition", index: 0 }, reason: "서버 거부 사유" }],
+        },
+      },
+    },
+  });
+  renderWindowedPanel();
+
+  const alertBand = await screen.findByRole("alert", { name: "과거 실행 불가" });
+  expect(alertBand.textContent).toContain("서버 거부 사유");
+  expect((screen.getByRole("button", { name: "검색" }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.click(within(alertBand).getByRole("button", { name: "조건 고치기" }));
+  const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "조건 1 메뉴" }));
+  const condMenu = await screen.findByRole("menu", { name: "조건 1 메뉴" });
+  fireEvent.click(within(condMenu).getByRole("menuitemcheckbox", { name: "연속 돌파" }));
+  fireEvent.keyDown(condMenu, { key: "Escape" });
+
+  await waitFor(() => expect(screen.queryByRole("alert", { name: "과거 실행 불가" })).toBeNull());
+  expect((screen.getByRole("button", { name: "검색" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("과거 결과 표는 많은 행이 들어와도 뷰포트 근처 행과 날짜 머리글만 가상화해서 그린다", async () => {
+  const manyRows = Array.from({ length: 200 }, (_, i) => ({
+    symbol: String(100000 + i),
+    name: `종목${i}`,
+    day: `2026-10-${String(31 - Math.floor(i / 10)).padStart(2, "0")}`,
+    close: 10000 + i * 100,
+    changeRate: 1.5,
+    tradedMillionWon: 50000 - i,
+  }));
+  const largeResult: ScreenerHistoryResult = {
+    ...HISTORY_RESULT,
+    total: manyRows.length,
+    symbols: manyRows.length,
+    rows: manyRows,
+  };
+  setupServer([DAILY_SCREEN], largeResult);
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+
+  await screen.findByText(/200건/);
+  const renderedRows = document.querySelectorAll("tbody tr[data-row-key]");
+  expect(renderedRows.length).toBeGreaterThan(0);
+  expect(renderedRows.length).toBeLessThan(80);
+  expect(document.querySelector('tbody tr.scr-day[data-day-group="2026-10-31"]')).toBeTruthy();
+});

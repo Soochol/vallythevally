@@ -8,7 +8,7 @@ import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow"
 import type { ScreenerHistorySort } from "../../api/generated/ScreenerHistorySort";
 import { parseKstDate, formatKstDate } from "../../lib/kstDate";
 import { EXCLUDE_LABEL, isBarCondition, isBarKind, isMinutePeriod, KIND_LABEL, type PastDateRange, type PastRangePreset, PERIOD_NAME, RANK_LABEL } from "../../lib/screener";
-import type { ConditionDraft, ScreenDraft } from "../screen-dialog/screenForm";
+import type { ScreenDraft } from "../screen-dialog/screenForm";
 
 export const PAST_STATUS_EXCLUDE_REASON = "오늘 지정 상태라 지난 날짜에는 알 수 없습니다";
 export const PAST_RANK_REASON = "순위 조건은 지난 날짜에는 실행할 수 없습니다";
@@ -64,41 +64,55 @@ function conditionBlockLabel(index: number, kind: Screen["conditions"][number]["
   return `조건 ${index + 1} (${detail ?? KIND_LABEL[kind]})`;
 }
 
-export function checkPastScreen(screen: Pick<Screen, "exclude" | "conditions">): PastEligibility {
+function conditionDetail(
+  kind: Screen["conditions"][number]["kind"],
+  period: ScreenPeriod | null,
+  rankBy?: keyof typeof RANK_LABEL,
+): string {
+  if (kind === "rank" && rankBy !== undefined) return RANK_LABEL[rankBy];
+  if (kind === "quote_wall" || kind === "quote_totals") return KIND_LABEL[kind];
+  if (period !== null) return PERIOD_NAME[period];
+  return KIND_LABEL[kind];
+}
+
+interface EligibilityConditionInfo {
+  readonly kind: Screen["conditions"][number]["kind"];
+  readonly period: ScreenPeriod | null;
+  readonly detail: string;
+}
+
+function evaluatePastEligibility<C>(
+  exclude: readonly ExcludeKind[],
+  conditions: readonly C[],
+  inspect: (condition: C) => EligibilityConditionInfo,
+): PastEligibility {
   const blocks: PastBlock[] = [];
   const marketCapConditionIndices = new Set<number>();
   const excludeReasons = new Map<ExcludeKind, string>();
   const conditionReasons = new Map<number, string>();
 
-  for (const exclude of screen.exclude) {
-    if (!STATUS_EXCLUDES.has(exclude)) continue;
-    excludeReasons.set(exclude, PAST_STATUS_EXCLUDE_REASON);
+  for (const item of exclude) {
+    if (!STATUS_EXCLUDES.has(item)) continue;
+    excludeReasons.set(item, PAST_STATUS_EXCLUDE_REASON);
     blocks.push({
-      target: { kind: "exclude", exclude },
-      label: EXCLUDE_LABEL[exclude],
+      target: { kind: "exclude", exclude: item },
+      label: EXCLUDE_LABEL[item],
       reason: PAST_STATUS_EXCLUDE_REASON,
     });
   }
 
-  screen.conditions.forEach((condition, index) => {
-    if (condition.kind === "market_cap") {
+  conditions.forEach((condition, index) => {
+    const { kind, period, detail } = inspect(condition);
+    if (kind === "market_cap") {
       marketCapConditionIndices.add(index);
       return;
     }
-    const period = isBarCondition(condition) ? condition.period : null;
-    const detail = condition.kind === "rank"
-      ? RANK_LABEL[condition.by]
-      : condition.kind === "quote_wall" || condition.kind === "quote_totals"
-        ? KIND_LABEL[condition.kind]
-        : period !== null
-          ? PERIOD_NAME[period]
-          : KIND_LABEL[condition.kind];
-    const reason = checkConditionReason(condition.kind, period);
+    const reason = checkConditionReason(kind, period);
     if (reason === null) return;
     conditionReasons.set(index, reason);
     blocks.push({
       target: { kind: "condition", index },
-      label: conditionBlockLabel(index, condition.kind, detail),
+      label: conditionBlockLabel(index, kind, detail),
       reason,
     });
   });
@@ -106,47 +120,20 @@ export function checkPastScreen(screen: Pick<Screen, "exclude" | "conditions">):
   return { blocks, marketCapConditionIndices, excludeReasons, conditionReasons };
 }
 
-function draftConditionDetail(line: ConditionDraft): string {
-  if (line.kind === "rank") return RANK_LABEL[line.by];
-  if (line.kind === "quote_wall" || line.kind === "quote_totals") return KIND_LABEL[line.kind];
-  if (isBarKind(line.kind)) return PERIOD_NAME[line.period];
-  return KIND_LABEL[line.kind];
+export function checkPastScreen(screen: Pick<Screen, "exclude" | "conditions">): PastEligibility {
+  return evaluatePastEligibility(screen.exclude, screen.conditions, (condition) => {
+    const period = isBarCondition(condition) ? condition.period : null;
+    const rankBy = condition.kind === "rank" ? condition.by : undefined;
+    return { kind: condition.kind, period, detail: conditionDetail(condition.kind, period, rankBy) };
+  });
 }
 
 export function checkPastDraft(draft: Pick<ScreenDraft, "exclude" | "conditions">): PastEligibility {
-  const blocks: PastBlock[] = [];
-  const marketCapConditionIndices = new Set<number>();
-  const excludeReasons = new Map<ExcludeKind, string>();
-  const conditionReasons = new Map<number, string>();
-
-  for (const exclude of draft.exclude) {
-    if (!STATUS_EXCLUDES.has(exclude)) continue;
-    excludeReasons.set(exclude, PAST_STATUS_EXCLUDE_REASON);
-    blocks.push({
-      target: { kind: "exclude", exclude },
-      label: EXCLUDE_LABEL[exclude],
-      reason: PAST_STATUS_EXCLUDE_REASON,
-    });
-  }
-
-  draft.conditions.forEach((line, index) => {
-    if (line.kind === "market_cap") {
-      marketCapConditionIndices.add(index);
-      return;
-    }
+  return evaluatePastEligibility(draft.exclude, draft.conditions, (line) => {
     const period = isBarKind(line.kind) ? line.period : null;
-    const detail = draftConditionDetail(line);
-    const reason = checkConditionReason(line.kind, period);
-    if (reason === null) return;
-    conditionReasons.set(index, reason);
-    blocks.push({
-      target: { kind: "condition", index },
-      label: conditionBlockLabel(index, line.kind, detail),
-      reason,
-    });
+    const rankBy = line.kind === "rank" ? line.by : undefined;
+    return { kind: line.kind, period, detail: conditionDetail(line.kind, period, rankBy) };
   });
-
-  return { blocks, marketCapConditionIndices, excludeReasons, conditionReasons };
 }
 
 export function blocksFromRefusals(
@@ -202,7 +189,8 @@ export function shiftDays(day: KstDate, deltaDays: number): KstDate {
 }
 
 export function minPastStartFor(endDay: KstDate): KstDate {
-  return shiftCalendarMonths(endDay, -24);
+  const candidate = shiftCalendarMonths(endDay, -24);
+  return shiftCalendarMonths(candidate, 24) < endDay ? shiftDays(candidate, 1) : candidate;
 }
 
 export function isRangeOverTwoYears(from: KstDate, to: KstDate): boolean {
@@ -244,30 +232,40 @@ export const pastRowKey = (row: Pick<ScreenerHistoryRow, "symbol" | "day">): str
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+const cmpNullsLast = (a: number | null | undefined, b: number | null | undefined, descending: boolean): number => {
+  const aMissing = a === null || a === undefined;
+  const bMissing = b === null || b === undefined;
+  if (aMissing || bMissing) return Number(aMissing) - Number(bMissing);
+  return descending ? b - a : a - b;
+};
+
+const tieBreak = (a: ScreenerHistoryRow, b: ScreenerHistoryRow): number =>
+  byText(b.day, a.day) || byText(a.symbol, b.symbol);
+
 export function sortPastRows(rows: readonly ScreenerHistoryRow[], sort: ScreenerHistorySort): ScreenerHistoryRow[] {
   const copy = [...rows];
   copy.sort((a, b) => {
     switch (sort) {
       case "day_desc":
-        return byText(b.day, a.day) || (b.tradedMillionWon ?? -1) - (a.tradedMillionWon ?? -1) || byText(a.symbol, b.symbol);
+        return byText(b.day, a.day) || cmpNullsLast(a.tradedMillionWon, b.tradedMillionWon, true) || byText(a.symbol, b.symbol);
       case "day_asc":
-        return byText(a.day, b.day) || (b.tradedMillionWon ?? -1) - (a.tradedMillionWon ?? -1) || byText(a.symbol, b.symbol);
+        return byText(a.day, b.day) || cmpNullsLast(a.tradedMillionWon, b.tradedMillionWon, true) || byText(a.symbol, b.symbol);
       case "change_rate_desc":
-        return Number(a.changeRate === null) - Number(b.changeRate === null) || (b.changeRate ?? 0) - (a.changeRate ?? 0) || byText(b.day, a.day) || byText(a.symbol, b.symbol);
+        return cmpNullsLast(a.changeRate, b.changeRate, true) || tieBreak(a, b);
       case "change_rate_asc":
-        return Number(a.changeRate === null) - Number(b.changeRate === null) || (a.changeRate ?? 0) - (b.changeRate ?? 0) || byText(b.day, a.day) || byText(a.symbol, b.symbol);
+        return cmpNullsLast(a.changeRate, b.changeRate, false) || tieBreak(a, b);
       case "close_desc":
-        return b.close - a.close || byText(b.day, a.day) || byText(a.symbol, b.symbol);
+        return b.close - a.close || tieBreak(a, b);
       case "close_asc":
-        return a.close - b.close || byText(b.day, a.day) || byText(a.symbol, b.symbol);
+        return a.close - b.close || tieBreak(a, b);
       case "traded_desc":
-        return Number(a.tradedMillionWon === undefined) - Number(b.tradedMillionWon === undefined) || (b.tradedMillionWon ?? 0) - (a.tradedMillionWon ?? 0) || byText(b.day, a.day) || byText(a.symbol, b.symbol);
+        return cmpNullsLast(a.tradedMillionWon, b.tradedMillionWon, true) || tieBreak(a, b);
       case "traded_asc":
-        return Number(a.tradedMillionWon === undefined) - Number(b.tradedMillionWon === undefined) || (a.tradedMillionWon ?? 0) - (b.tradedMillionWon ?? 0) || byText(b.day, a.day) || byText(a.symbol, b.symbol);
+        return cmpNullsLast(a.tradedMillionWon, b.tradedMillionWon, false) || tieBreak(a, b);
       case "name_asc":
-        return a.name.localeCompare(b.name, "ko") || byText(b.day, a.day) || byText(a.symbol, b.symbol);
+        return a.name.localeCompare(b.name, "ko") || tieBreak(a, b);
       case "name_desc":
-        return b.name.localeCompare(a.name, "ko") || byText(b.day, a.day) || byText(a.symbol, b.symbol);
+        return b.name.localeCompare(a.name, "ko") || tieBreak(a, b);
     }
   });
   return copy;

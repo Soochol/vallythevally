@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
+import type { ScreenerHistorySort } from "../../api/generated/ScreenerHistorySort";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useUpdateCommands } from "../../api/screener";
@@ -163,8 +164,9 @@ export function ScreenerPanel({
     () => pastWindow.range ?? defaultPastRange(maxPastDay, "1y"),
     [pastWindow.range, maxPastDay],
   );
+  const currentScreenKey = useMemo(() => (screen ? screenKey(screen) : null), [screen]);
   const pastRunForScreen: PastRun =
-    pastWindow.run.kind !== "idle" && screen !== null && pastWindow.run.screen.id === screen.id
+    pastWindow.run.kind !== "idle" && currentScreenKey !== null && screenKey(pastWindow.run.screen) === currentScreenKey
       ? pastWindow.run
       : { kind: "idle" };
   const pastResult = pastShownResult(pastRunForScreen);
@@ -349,8 +351,21 @@ export function ScreenerPanel({
   const summary = isPast
     ? <PastResultSummary result={pastResult} />
     : <ResultSummary result={result} status={status} diff={tableDiff} filtered={onlyBothBuy ? { shown: filteredRows.length, total: rows.length } : null} />;
+  const handlePastSort = useCallback((next: ScreenerHistorySort) => {
+    setPastSort(windowKey, next);
+    if (!pastResult?.truncated || !chosen || chosen.saving || !chosen.runnable.ok) return;
+    if (checkPastScreen(chosen.screen).blocks.length > 0) return;
+    const from = pastRunForScreen.kind !== "idle" ? pastRunForScreen.from : pastRange.from;
+    const to = pastRunForScreen.kind !== "idle" ? pastRunForScreen.to : pastRange.to;
+    void runHistory(windowKey, {
+      screen: chosen.screen,
+      from,
+      to,
+      sort: next,
+    });
+  }, [setPastSort, windowKey, pastResult, chosen, pastRunForScreen, pastRange.from, pastRange.to, runHistory]);
   const tools = isPast
-    ? screen && pastRows.length > 0 && <PastResultSortMenu sort={pastWindow.sort} onSort={(next) => setPastSort(windowKey, next)} />
+    ? screen && pastRows.length > 0 && <PastResultSortMenu sort={pastWindow.sort} onSort={handlePastSort} />
     : screen && rows.length > 0 && (
         <>
           {pairRows && <ResultSortMenu sort={sort} extra={[...columns.shown, ...columns.hidden]} minute={minuteResult} onSort={setSort} />}

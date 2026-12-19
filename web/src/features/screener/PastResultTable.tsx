@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryResult } from "../../api/generated/ScreenerHistoryResult";
@@ -6,11 +6,11 @@ import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow"
 import type { ScreenerHistorySort } from "../../api/generated/ScreenerHistorySort";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice } from "../../lib/format";
-import { densitySpec } from "../../persist/density";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { densitySpec, listRowHeightPx, PAIR_ROW_EXTRA_PX } from "../../persist/density";
 import { type PastRun, pastShownResult } from "../../stores/screener";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
-import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { PenIcon, SpinnerIcon } from "../../ui/icons";
 import {
   LIST_COLUMN_GAP,
@@ -24,6 +24,7 @@ import {
   SymbolName,
 } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
+import { visibleRowRange } from "../order/priceRange";
 import { TableHead } from "../ui/ColHead";
 import { RetryButton, StatePanel } from "./ScreenerStatusBands";
 import {
@@ -36,6 +37,10 @@ import "./screenerPast.css";
 
 const CELL_AFTER_FIRST = "pl-2";
 const DAY_COLUMN_WIDTH = 64;
+const PHONE_ROW_HEIGHT = 48;
+const DAY_HEADER_HEIGHT = 26;
+const FIRST_PAINT_HEIGHT = 600;
+const VIRTUAL_OVERSCAN = 12;
 const count = (n: number) => n.toLocaleString("ko-KR");
 
 export interface PastKeyboardFocusRequest {
@@ -43,8 +48,63 @@ export interface PastKeyboardFocusRequest {
   readonly seq: number;
 }
 
+type PastTableItem =
+  | { readonly kind: "day"; readonly day: KstDate; readonly count: number }
+  | { readonly kind: "row"; readonly row: ScreenerHistoryRow; readonly rowIndex: number };
+
 function blockKey(block: PastBlock): string {
   return block.target.kind === "exclude" ? `ex:${block.target.exclude}` : `cond:${block.target.index}`;
+}
+
+function buildPastTableItems(rows: readonly ScreenerHistoryRow[], grouped: boolean): readonly PastTableItem[] {
+  if (!grouped) {
+    return rows.map((row, rowIndex) => ({ kind: "row", row, rowIndex }));
+  }
+  const items: PastTableItem[] = [];
+  let rowIndex = 0;
+  for (const group of groupPastRowsByDay(rows)) {
+    items.push({ kind: "day", day: group.day, count: group.rows.length });
+    for (const row of group.rows) {
+      items.push({ kind: "row", row, rowIndex });
+      rowIndex += 1;
+    }
+  }
+  return items;
+}
+
+function visibleGroupedRange(
+  offsets: readonly number[],
+  itemCount: number,
+  scrollTop: number,
+  viewportHeight: number,
+  overscan: number,
+): { readonly start: number; readonly end: number; readonly topSpacerHeight: number; readonly bottomSpacerHeight: number } {
+  const top = Math.max(0, scrollTop);
+  const bottom = top + Math.max(0, viewportHeight);
+  let lo = 0;
+  let hi = itemCount;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid + 1]! <= top) lo = mid + 1;
+    else hi = mid;
+  }
+  const first = lo;
+  hi = itemCount;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid]! < bottom) lo = mid + 1;
+    else hi = mid;
+  }
+  const last = lo;
+  const start = Math.max(0, first - overscan);
+  const end = Math.min(itemCount, last + overscan);
+  const totalHeight = offsets[itemCount] ?? 0;
+  return {
+    start,
+    end,
+    topSpacerHeight: offsets[start] ?? 0,
+    bottomSpacerHeight: Math.max(0, totalHeight - (offsets[end] ?? totalHeight)),
+  };
 }
 
 export function PastBlockBand({ blocks, onEdit }: { readonly blocks: readonly PastBlock[]; readonly onEdit: () => void }) {
@@ -175,20 +235,98 @@ export const PastResultTable = memo(function PastResultTable({
   const handledSeq = useRef(keyboardFocus?.seq ?? 0);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
+  const desktopRowHeight = listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
   const edgePx = densitySpec(density).winPadXPx;
   const grouped = sort === "day_desc" || sort === "day_asc";
   const referenceYear = result.to.slice(0, 4);
-  const groups = useMemo(() => (grouped ? groupPastRowsByDay(rows) : null), [grouped, rows]);
   const colCount = grouped ? 3 : 4;
+
+  const [viewport, setViewport] = useState(() => ({
+    top: 0,
+    height: FIRST_PAINT_HEIGHT,
+    rowHeight: desktop ? desktopRowHeight : PHONE_ROW_HEIGHT,
+  }));
+
+  const resolveScroller = useCallback((): HTMLElement | null => {
+    return table.current?.closest<HTMLElement>("[data-screener-scroll]") ?? null;
+  }, []);
+
+  const measureViewport = useCallback(() => {
+    const scroller = resolveScroller();
+    const cssRowHeight = scroller ? parseFloat(getComputedStyle(scroller).getPropertyValue("--row-h")) : 0;
+    const rowHeight = !desktop ? PHONE_ROW_HEIGHT : cssRowHeight > 0 ? cssRowHeight + PAIR_ROW_EXTRA_PX : desktopRowHeight;
+    if (!scroller) {
+      setViewport((prev) => (prev.rowHeight === rowHeight ? prev : { ...prev, rowHeight }));
+      return;
+    }
+    const top = Math.floor(Math.max(0, scroller.scrollTop) / rowHeight) * rowHeight;
+    const height = scroller.clientHeight > 0 ? scroller.clientHeight : FIRST_PAINT_HEIGHT;
+    setViewport((prev) => (prev.top === top && prev.height === height && prev.rowHeight === rowHeight ? prev : { top, height, rowHeight }));
+  }, [desktop, desktopRowHeight, resolveScroller]);
+
+  useLayoutEffect(() => {
+    measureViewport();
+    const scroller = resolveScroller();
+    if (!scroller) return;
+    scroller.addEventListener("scroll", measureViewport, { passive: true });
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureViewport) : null;
+    observer?.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", measureViewport);
+      observer?.disconnect();
+    };
+  }, [measureViewport, resolveScroller]);
+
+  const items = useMemo(() => buildPastTableItems(rows, grouped), [rows, grouped]);
+
+  const itemOffsets = useMemo(() => {
+    if (!grouped) return null;
+    const offsets = new Array<number>(items.length + 1);
+    offsets[0] = 0;
+    for (let i = 0; i < items.length; i += 1) {
+      offsets[i + 1] = offsets[i]! + (items[i]!.kind === "day" ? DAY_HEADER_HEIGHT : viewport.rowHeight);
+    }
+    return offsets;
+  }, [grouped, items, viewport.rowHeight]);
+
+  const slice = useMemo(() => {
+    if (itemOffsets) {
+      return visibleGroupedRange(itemOffsets, items.length, viewport.top, viewport.height, VIRTUAL_OVERSCAN);
+    }
+    const range = visibleRowRange(viewport.top, viewport.height, items.length, viewport.rowHeight, VIRTUAL_OVERSCAN);
+    return {
+      start: range.start,
+      end: range.end,
+      topSpacerHeight: range.start * viewport.rowHeight,
+      bottomSpacerHeight: (items.length - range.end) * viewport.rowHeight,
+    };
+  }, [itemOffsets, items.length, viewport.top, viewport.height, viewport.rowHeight]);
+
+  const visibleItems = useMemo(() => items.slice(slice.start, slice.end), [items, slice.start, slice.end]);
 
   useEffect(() => {
     if (!keyboardFocus || keyboardFocus.seq === handledSeq.current) return;
     handledSeq.current = keyboardFocus.seq;
-    const rowEl = table.current?.querySelector<HTMLTableRowElement>(`tr[data-row-key="${CSS.escape(keyboardFocus.key)}"]`);
-    if (!rowEl) return;
-    rowEl.scrollIntoView({ block: "nearest" });
-    rowEl.querySelector<HTMLButtonElement>("button[data-result-row]")?.focus({ preventScroll: true });
-  }, [keyboardFocus]);
+    const escapedKey = CSS.escape(keyboardFocus.key);
+    const existing = table.current?.querySelector<HTMLTableRowElement>(`tr[data-row-key="${escapedKey}"]`);
+    if (existing) {
+      existing.scrollIntoView({ block: "nearest" });
+      existing.querySelector<HTMLButtonElement>("button[data-result-row]")?.focus({ preventScroll: true });
+      return;
+    }
+    const scroller = resolveScroller();
+    const index = items.findIndex((item) => item.kind === "row" && pastRowKey(item.row) === keyboardFocus.key);
+    if (!scroller || index < 0) return;
+    const itemTop = itemOffsets ? itemOffsets[index]! : index * viewport.rowHeight;
+    const itemBottom = itemTop + viewport.rowHeight;
+    const headHeight = table.current?.tHead?.getBoundingClientRect().height ?? 0;
+    if (itemTop < scroller.scrollTop + headHeight) scroller.scrollTop = Math.max(0, itemTop - headHeight);
+    else if (itemBottom > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = Math.max(0, itemBottom - scroller.clientHeight);
+    measureViewport();
+    requestAnimationFrame(() => {
+      table.current?.querySelector<HTMLButtonElement>(`tr[data-row-key="${escapedKey}"] button[data-result-row]`)?.focus({ preventScroll: true });
+    });
+  }, [keyboardFocus, items, itemOffsets, viewport.rowHeight, resolveScroller, measureViewport]);
 
   return (
     <table
@@ -211,83 +349,35 @@ export const PastResultTable = memo(function PastResultTable({
         </tr>
       </TableHead>
       <tbody>
-        {groups
-          ? groups.map((group) => (
-              <PastDaySection
-                key={group.day}
-                day={group.day}
-                rows={group.rows}
-                colCount={colCount}
-                referenceYear={referenceYear}
-                windowId={windowId}
-                desktop={desktop}
-                selectedKey={selectedKey}
-                onSelect={onSelect}
-              />
-            ))
-          : rows.map((row) => {
-              const key = pastRowKey(row);
-              return (
-                <PastResultRow
-                  key={key}
-                  windowId={windowId}
-                  row={row}
-                  active={selectedKey !== null && key === selectedKey}
-                  desktop={desktop}
-                  showDayColumn
-                  referenceYear={referenceYear}
-                  onSelect={onSelect}
-                />
-              );
-            })}
+        {slice.topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: slice.topSpacerHeight }}><td colSpan={colCount} className="p-0" /></tr>}
+        {visibleItems.map((item) => {
+          if (item.kind === "day") {
+            return (
+              <tr key={`day:${item.day}`} className="scr-day" data-day-group={item.day}>
+                <td colSpan={colCount}>
+                  <span>{formatPastDayHeading(item.day, referenceYear)}</span>
+                  <span className="scr-day-n">{count(item.count)}</span>
+                </td>
+              </tr>
+            );
+          }
+          const key = pastRowKey(item.row);
+          return (
+            <PastResultRow
+              key={key}
+              windowId={windowId}
+              row={item.row}
+              active={selectedKey !== null && key === selectedKey}
+              desktop={desktop}
+              showDayColumn={!grouped}
+              referenceYear={referenceYear}
+              onSelect={onSelect}
+            />
+          );
+        })}
+        {slice.bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: slice.bottomSpacerHeight }}><td colSpan={colCount} className="p-0" /></tr>}
       </tbody>
     </table>
-  );
-});
-
-const PastDaySection = memo(function PastDaySection({
-  day,
-  rows,
-  colCount,
-  referenceYear,
-  windowId,
-  desktop,
-  selectedKey,
-  onSelect,
-}: {
-  readonly day: KstDate;
-  readonly rows: readonly ScreenerHistoryRow[];
-  readonly colCount: number;
-  readonly referenceYear: string;
-  readonly windowId: WindowId | null;
-  readonly desktop: boolean;
-  readonly selectedKey: string | null;
-  readonly onSelect: (row: ScreenerHistoryRow) => void;
-}) {
-  return (
-    <>
-      <tr className="scr-day" data-day-group={day}>
-        <td colSpan={colCount}>
-          <span>{formatPastDayHeading(day, referenceYear)}</span>
-          <span className="scr-day-n">{count(rows.length)}</span>
-        </td>
-      </tr>
-      {rows.map((row) => {
-        const key = pastRowKey(row);
-        return (
-          <PastResultRow
-            key={key}
-            windowId={windowId}
-            row={row}
-            active={selectedKey !== null && key === selectedKey}
-            desktop={desktop}
-            showDayColumn={false}
-            referenceYear={referenceYear}
-            onSelect={onSelect}
-          />
-        );
-      })}
-    </>
   );
 });
 
@@ -305,99 +395,109 @@ export interface PastResultsProps {
   readonly onSelect: (row: ScreenerHistoryRow) => void;
 }
 
-export function PastResults({
-  windowId,
-  screen,
-  run,
-  rows,
-  sort,
-  blocks,
-  selectedKey,
-  keyboardFocus,
-  onSearch,
-  onEdit,
-  onSelect,
-}: PastResultsProps) {
-  const result = pastShownResult(run);
-  const searching = run.kind === "running";
-  const failed = run.kind === "failed" ? run : null;
+function renderPastBody(
+  props: PastResultsProps,
+  result: ScreenerHistoryResult | null,
+  searching: boolean,
+  failed: Extract<PastRun, { kind: "failed" }> | null,
+) {
+  if (result) {
+    if (props.rows.length === 0) {
+      return (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel
+            title="결과 없음"
+            action={<button type="button" className="btn btn-sm phone:h-11" onClick={props.onEdit}><PenIcon size={14} />조건식 고치기</button>}
+          >
+            {result.from} ~ {result.to} 기간에 조건을 모두 만족한 종목이 없습니다.
+          </StatePanel>
+        </div>
+      );
+    }
+    return (
+      <>
+        {result.truncated && (
+          <p role="status" className="flex-none border-b border-line-subtle px-3 py-1 text-xs text-text-3">
+            전체 {count(result.total)}건 가운데 {count(result.rows.length)}건을 보입니다.
+          </p>
+        )}
+        <div data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
+          <PastResultTable
+            windowId={props.windowId}
+            screen={props.screen}
+            result={result}
+            rows={props.rows}
+            sort={props.sort}
+            selectedKey={props.selectedKey}
+            keyboardFocus={props.keyboardFocus}
+            onSelect={props.onSelect}
+          />
+        </div>
+      </>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <StatePanel
+          title="검색하지 못했습니다"
+          tone="danger"
+          action={<RetryButton disabled={props.blocks.length > 0} onClick={props.onSearch} />}
+        >
+          {failed.error.message}
+        </StatePanel>
+      </div>
+    );
+  }
+  if (searching) {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <p role="status" className="flex h-[var(--ctl-m)] flex-none items-center gap-2 px-3 text-s text-text-2">
+          <SpinnerIcon size={12} />과거 기간을 찾는 중
+        </p>
+        <div aria-hidden="true">
+          {Array.from({ length: 6 }, (_, index) => (
+            <div key={index} className="flex h-[var(--row-pair-h)] items-center gap-2 px-3">
+              <span className="size-[var(--list-mark)] flex-none rounded-full bg-raised" />
+              <span className="h-3 flex-1 rounded-s bg-raised" style={{ maxWidth: `${60 - (index % 3) * 12}%` }} />
+              <span className="h-3 w-16 rounded-s bg-raised" />
+              <span className="h-4 w-16 rounded-s bg-raised" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (props.blocks.length === 0) {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <StatePanel title="기간을 고르고 검색을 누르세요">
+          같은 종목은 처음 든 날만 나옵니다. Ctrl+Enter로 바로 검색할 수 있습니다.
+        </StatePanel>
+      </div>
+    );
+  }
+  return null;
+}
+
+export function PastResults(props: PastResultsProps) {
+  const result = pastShownResult(props.run);
+  const searching = props.run.kind === "running";
+  const failed = props.run.kind === "failed" ? props.run : null;
 
   return (
     <section aria-label="과거 결과" aria-busy={searching} className="flex min-h-0 flex-1 flex-col">
-      <PastBlockBand blocks={blocks} onEdit={onEdit} />
+      <PastBlockBand blocks={props.blocks} onEdit={props.onEdit} />
       {failed && result && (
         <div role="alert" className="flex flex-none items-start gap-2 border-b border-line-subtle px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
             <span className="block text-danger">검색하지 못했습니다: {failed.error.message}</span>
             <span className="block text-xs text-text-3">이전 결과를 그대로 보입니다</span>
           </span>
-          <RetryButton disabled={blocks.length > 0} onClick={onSearch} />
+          <RetryButton disabled={props.blocks.length > 0} onClick={props.onSearch} />
         </div>
       )}
-      {result ? (
-        rows.length === 0 ? (
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <StatePanel
-              title="결과 없음"
-              action={<button type="button" className="btn btn-sm phone:h-11" onClick={onEdit}><PenIcon size={14} />조건식 고치기</button>}
-            >
-              {result.from} ~ {result.to} 기간에 조건을 모두 만족한 종목이 없습니다.
-            </StatePanel>
-          </div>
-        ) : (
-          <>
-            {result.truncated && (
-              <p role="status" className="flex-none border-b border-line-subtle px-3 py-1 text-xs text-text-3">
-                전체 {count(result.total)}건 가운데 {count(result.rows.length)}건을 보입니다.
-              </p>
-            )}
-            <div data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
-              <PastResultTable
-                windowId={windowId}
-                screen={screen}
-                result={result}
-                rows={rows}
-                sort={sort}
-                selectedKey={selectedKey}
-                keyboardFocus={keyboardFocus}
-                onSelect={onSelect}
-              />
-            </div>
-          </>
-        )
-      ) : failed ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <StatePanel
-            title="검색하지 못했습니다"
-            tone="danger"
-            action={<RetryButton disabled={blocks.length > 0} onClick={onSearch} />}
-          >
-            {failed.error.message}
-          </StatePanel>
-        </div>
-      ) : searching ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <p role="status" className="flex h-[var(--ctl-m)] flex-none items-center gap-2 px-3 text-s text-text-2">
-            <SpinnerIcon size={12} />과거 기간을 찾는 중
-          </p>
-          <div aria-hidden="true">
-            {Array.from({ length: 6 }, (_, index) => (
-              <div key={index} className="flex h-[var(--row-pair-h)] items-center gap-2 px-3">
-                <span className="size-[var(--list-mark)] flex-none rounded-full bg-raised" />
-                <span className="h-3 flex-1 rounded-s bg-raised" style={{ maxWidth: `${60 - (index % 3) * 12}%` }} />
-                <span className="h-3 w-16 rounded-s bg-raised" />
-                <span className="h-4 w-16 rounded-s bg-raised" />
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : blocks.length === 0 ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <StatePanel title="기간을 고르고 검색을 누르세요">
-            같은 종목은 처음 든 날만 나옵니다. Ctrl+Enter로 바로 검색할 수 있습니다.
-          </StatePanel>
-        </div>
-      ) : null}
+      {renderPastBody(props, result, searching, failed)}
     </section>
   );
 }

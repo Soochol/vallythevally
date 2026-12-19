@@ -8,6 +8,7 @@ import {
   formatPastDayHeading,
   groupPastRowsByDay,
   isRangeOverTwoYears,
+  minPastStartFor,
   PAST_MINUTE_REASON,
   PAST_QUOTE_REASON,
   PAST_RANK_REASON,
@@ -82,6 +83,12 @@ test("기본 과거 기간은 6개월·1년·2년을 계산하고 2년 초과 �
   expect(isRangeOverTwoYears("2024-12-17", "2026-12-18")).toBe(true);
   expect(clampPastRange("2023-01-01", "2026-12-18")).toEqual({ from: "2024-12-18", to: "2026-12-18" });
   expect(clampPastRange("2026-12-20", "2026-12-18")).toEqual({ from: "2026-12-18", to: "2026-12-18" });
+});
+
+test("윤일(2024-02-29) 끝일의 최소 시작일은 2022-03-01이고 2022-02-28은 2년 초과로 판정한다", () => {
+  expect(minPastStartFor("2024-02-29")).toBe("2022-03-01");
+  expect(isRangeOverTwoYears(minPastStartFor("2024-02-29"), "2024-02-29")).toBe(false);
+  expect(isRangeOverTwoYears("2022-02-28", "2024-02-29")).toBe(true);
 });
 
 test("날짜 묶음 머리글과 과거 결과 정렬·묶기가 동작한다", () => {
