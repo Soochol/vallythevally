@@ -417,6 +417,35 @@ describe("createOrderCommands", () => {
     okSink.confirms[0]?.run();
     expect(okSink.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 70_000, quantity: 10, funding: "credit" }));
   });
+
+  it("주문 확인 창이 열린 동안 현금이 예약되면 확인을 눌러도 남은 현금 한도로 막는다", () => {
+    let extraReserved = 0;
+    const { sink, confirms } = makeSink();
+    const liveSink = { ...sink, readExtraCashReserved: () => extraReserved };
+    const ctx = makeContext({
+      confirmOrders: true,
+      quantity: 30,
+      capacity: { sellableQuantity: 0, buying: cashBuying(8_596_000) },
+    });
+    const commands = createOrderCommands(() => ctx, liveSink, NEVER_LOCKED);
+
+    commands.place("buy", 72_000);
+    expect(confirms).toHaveLength(1);
+    extraReserved = 7_200_000;
+    confirms[0]?.run();
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(vi.mocked(sink.say).mock.calls[0]?.[0].text).toContain("현금 한도 1,396,000원을 넘습니다");
+
+    commands.placeTyped(
+      { side: "buy", orderType: "limit", price: 72_000, quantity: 10 },
+      { ask1: null, bid1: null, upperLimit: 93_600, referencePrice: 72_000 },
+    );
+    expect(confirms).toHaveLength(2);
+    extraReserved = 8_000_000;
+    confirms[1]?.run();
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(vi.mocked(sink.say).mock.calls[1]?.[0].text).toContain("현금 한도 596,000원을 넘습니다");
+  });
 });
 
 const groupOf = (...orders: TradingOpenOrder[]) => ({ side: orders[0]!.side, price: orders[0]!.price, quantity: orders.reduce((sum, order) => sum + order.openQuantity, 0), orders });

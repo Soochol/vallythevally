@@ -14,7 +14,8 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { CreditFundsState } from "../../orders/order/funds";
 import { isNotCreditAccountError } from "../../orders/orders";
 import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
-import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from "./orderRules";
+import { buyingPowerOf, type Capacity, deductOrderable, groupWithPending, type PriceGroup } from "./orderRules";
+import { cashBuyReserve, reservedCashFor } from "./cashBuyReserve";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchCreditOrderable, fetchOpenOrders, fetchOrderable, getOrderFunding, subscribeOrderFunding } from "./orderApi";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
@@ -140,7 +141,18 @@ export function useOrderData(
   const commands = useQuery({ queryKey: commandsQueryKey(account), queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: live, refetchInterval: live ? pollMs : false, staleTime: 0, ...ORDER_READ_RETRY });
   const executions = useQuery({ ...orderExecutionsQuery(client, account), enabled: live, refetchInterval: live ? slowPollMs : false });
   const orderableEnabled = live && referencePrice !== null;
-  const buyable = useQuery({ queryKey: [...orderableAccountQueryKey(account), code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: live ? slowPollMs : false, staleTime: POLL_MS, ...ORDER_READ_RETRY });
+  const buyable = useQuery({
+    queryKey: [...orderableAccountQueryKey(account), code, "buy"],
+    queryFn: ({ signal }) => guardOrders(async () => {
+      const fetchedSeq = cashBuyReserve.markRead();
+      const data = await fetchOrderable(account, code, "buy", referencePrice!, signal);
+      return { data, fetchedSeq };
+    }),
+    enabled: orderableEnabled,
+    refetchInterval: live ? slowPollMs : false,
+    staleTime: POLL_MS,
+    ...ORDER_READ_RETRY,
+  });
   const creditOrderableEnabled = orderableEnabled && creditSupported;
   const creditBuyable = useQuery({ queryKey: [...creditOrderableAccountQueryKey(account), code], queryFn: ({ signal }) => guardOrders(() => fetchCreditOrderable(account, code, referencePrice!, signal)), enabled: creditOrderableEnabled, refetchInterval: (query) => (live && !isNotCreditAccountError(query.state.error) ? slowPollMs : false), staleTime: POLL_MS, ...ORDER_READ_RETRY });
   const wasLiveRef = useRef(live);
@@ -159,9 +171,19 @@ export function useOrderData(
   const balance = balanceState.data;
   const orders = openOrders.data?.orders;
   const writes = useSyncExternalStore(pendingWrites.subscribe, pendingWrites.snapshot);
+  const reservations = useSyncExternalStore(cashBuyReserve.subscribe, cashBuyReserve.snapshot);
   const fetchedAt = openOrders.dataUpdatedAt;
   useEffect(() => { if (orders) pendingWrites.observe(code, { orders, at: fetchedAt }); }, [orders, fetchedAt, code]);
   const groups = useMemo(() => groupWithPending(orders ?? NONE, writes, code), [orders, writes, code]);
+  const orderableFetchedSeq = buyable.data?.fetchedSeq ?? 0;
+  const reservedCash = useMemo(
+    () => reservedCashFor(reservations, account, orderableFetchedSeq),
+    [reservations, account, orderableFetchedSeq],
+  );
+  const effectiveOrderable = useMemo(
+    () => deductOrderable(buyable.data?.data ?? null, reservedCash),
+    [buyable.data?.data, reservedCash],
+  );
   const credit = useMemo<CreditFundsState>(() => {
     if (!creditSupported) return { kind: "unavailable", cause: "unsupported_account", reason: CREDIT_UNSUPPORTED_TEXT };
     if (isNotCreditAccountError(creditBuyable.error)) return { kind: "unavailable", cause: "not_credit_account", reason: NOT_CREDIT_ACCOUNT_TEXT };
@@ -176,16 +198,17 @@ export function useOrderData(
     return { kind: "loading" };
   }, [creditSupported, creditBuyable.isError, creditBuyable.error, creditBuyable.data]);
   const buyingPowers = useMemo(() => ({
-    cash: buyingPowerOf(funding === "credit" ? "cash_margin" : funding, buyable.data ?? null, credit),
-    credit: buyingPowerOf("credit", buyable.data ?? null, credit),
-  }), [buyable.data, credit, funding]);
+    cash: buyingPowerOf(funding === "credit" ? "cash_margin" : funding, effectiveOrderable, credit),
+    credit: buyingPowerOf("credit", effectiveOrderable, credit),
+  }), [effectiveOrderable, credit, funding]);
   const sellable = sellableQuantityOf(balance, code, funding, sellOrderQuantity(groups, writes, code, fetchedAt, funding === "credit"));
   const capacity = useMemo<Capacity>(() => ({
     sellableQuantity: sellable,
     buying: funding === "credit" ? buyingPowers.credit : buyingPowers.cash,
     cashBuying: buyingPowers.cash,
     creditBuying: buyingPowers.credit,
-  }), [buyingPowers, funding, sellable]);
+    cashReserveBasis: { fetchedSeq: orderableFetchedSeq, reserved: reservedCash },
+  }), [buyingPowers, funding, sellable, orderableFetchedSeq, reservedCash]);
 
   const problem: OrderDataProblem | null = (() => {
     if (!open) return null;
@@ -218,7 +241,7 @@ export function useOrderData(
     openOrdersListedAt: fetchedAt,
     balance,
     executions: executions.data?.executions ?? NONE,
-    orderable: buyable.data ?? null,
+    orderable: effectiveOrderable,
     credit,
     capacity,
     buyableProblem: open ? (buyable.error?.message ?? null) : null,

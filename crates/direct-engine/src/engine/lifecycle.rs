@@ -267,7 +267,7 @@ impl Engine {
             Broker::Kiwoom => RateWindows::kiwoom_real(),
             Broker::Kis => RateWindows::new(KIS_SENDS_PER_WINDOW),
         };
-        self.keys.insert(id, Entry { key, phase: KeyPhase::Parked(ParkReason::Idle), shown: None, market: Market::default(), windows, origins: OriginShelf::default(), buying_powers: HashMap::new(), credit_buying_powers: HashMap::new(), kis_credit_orders: HashSet::new(), kis_approval: None, kis_cipher: None });
+        self.keys.insert(id, Entry { key, phase: KeyPhase::Parked(ParkReason::Idle), shown: None, market: Market::default(), windows, origins: OriginShelf::default(), buying_powers: HashMap::new(), order_accept_seq: 0, credit_buying_powers: HashMap::new(), kis_credit_orders: HashSet::new(), kis_approval: None, kis_cipher: None });
         let plan = self.states.add(id, broker);
         self.apply_optional_plan(now_ms, plan, out);
         if self.usable(id) {

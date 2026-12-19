@@ -11,11 +11,13 @@ import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { useReplayStore } from "../../stores/replay";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
 import { attachController } from "../grid/controllers";
 import type { MenuItem } from "../menu/Menu";
+import { replayBlockedReason } from "../tick-replay/scope";
 import { drawingMenu, emptyAreaMenu } from "./menus";
 
 const jumpCellToDate = vi.hoisted(() => vi.fn(async () => {}));
@@ -128,7 +130,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-09T10:00:00+09:00"));
   jumpCellToDate.mockClear();
   useJumpBadgeStore.setState({ byCell: {}, calendarCellId: null });
-  useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
+  useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT), lockedWindows: [], groupSymbols: {} });
+  useReplayStore.getState().closeAll();
   useUiStore.getState().load(structuredClone(DEFAULT_UI_PREFS), {});
   useDrawingSession.setState({ tool: null, mode: null, pinnedTool: null, clip: null, cells: {} });
   detachController = null;
@@ -435,5 +438,107 @@ describe("emptyAreaMenu reorganized groups and diet", () => {
     useDrawingSession.setState({ clip: null });
     expect(emptyAreaMenu(surface, { x: 100, y: 120 })).toEqual([]);
     expect(emptyAreaMenu(surface, null)).toEqual([]);
+  });
+});
+
+describe("emptyAreaMenu 고정 불일치 차트 틱 복기 차단", () => {
+  const minuteBars = [
+    barAt("2026-11-06T14:30:00+09:00"),
+    barAt("2026-11-09T09:05:00+09:00"),
+  ];
+
+  function seedLockedMismatch() {
+    const template = chartWindows(DEFAULT_LAYOUT)[0]!;
+    useLayoutStore.setState({
+      layout: {
+        ...structuredClone(DEFAULT_LAYOUT),
+        windows: [
+          { ...template, id: CELL, symbol: "005930", period: "5m", link: "a" },
+          { ...template, id: CELL_1, symbol: "000660", period: "1m", link: "a" },
+        ],
+      },
+      lockedWindows: [CELL],
+      groupSymbols: { a: "000660" },
+    });
+  }
+
+  function findTickReplayItems(items: readonly MenuItem[]) {
+    return items.filter(
+      (item): item is Extract<MenuItem, { kind: "action" }> =>
+        item.kind === "action" && (item.label === "이 시각부터 틱 복기" || item.label === "이 날 처음부터 틱 복기"),
+    );
+  }
+
+  test("그룹 종목과 다른 종목으로 고정한 차트는 틱 복기 두 항목이 비활성화되고 replayBlockedReason을 보이며 선택해도 그룹 복기를 건드리지 않는다", () => {
+    seedLockedMismatch();
+    useReplayStore.getState().open("link:a", CELL_1, "000660");
+    const items = emptyAreaMenu(
+      makeSurface({ period: "5m", bars: minuteBars, barTime: minuteBars[0]!.t }),
+      { x: 100, y: 120 },
+      { days: new Set(["20261106"]), pending: false },
+    );
+    const replayItems = findTickReplayItems(items);
+    expect(replayItems).toHaveLength(2);
+    for (const item of replayItems) {
+      expect(item.disabled).toBe(true);
+      expect(item.disabledReason).toBe(replayBlockedReason("000660"));
+      item.onSelect();
+    }
+    const namedItems = findTickReplayItems(
+      emptyAreaMenu(
+        makeSurface({ period: "5m", bars: minuteBars, barTime: minuteBars[0]!.t }),
+        { x: 100, y: 120 },
+        { days: new Set(["20261106"]), pending: false, blockedGroupName: "SK하이닉스" },
+      ),
+    );
+    expect(namedItems).toHaveLength(2);
+    for (const item of namedItems) {
+      expect(item.disabled).toBe(true);
+      expect(item.disabledReason).toBe(replayBlockedReason("SK하이닉스"));
+      item.onSelect();
+    }
+    const replay = useReplayStore.getState().replays.get("link:a");
+    expect(replay?.symbol).toBe("000660");
+    expect(replay?.barCellId).toBe(CELL_1);
+    expect(replay?.phase.kind).toBe("explore");
+  });
+
+  test("종목 고정을 풀거나 연동을 끄면 우클릭 틱 복기 두 항목이 다시 활성화되어 복기를 시작한다", () => {
+    seedLockedMismatch();
+    useLayoutStore.getState().toggleWindowLock(CELL, CELL_1);
+    const unlockedItems = findTickReplayItems(
+      emptyAreaMenu(
+        makeSurface({ period: "5m", bars: minuteBars, barTime: minuteBars[0]!.t }),
+        { x: 100, y: 120 },
+        { days: new Set(["20261106"]), pending: false },
+      ),
+    );
+    expect(unlockedItems).toHaveLength(2);
+    for (const item of unlockedItems) {
+      expect(item.disabled).toBe(false);
+      expect(item.disabledReason).toBeUndefined();
+    }
+    unlockedItems[0]!.onSelect();
+    expect(useReplayStore.getState().replays.get("link:a")?.barCellId).toBe(CELL);
+    expect(useReplayStore.getState().replays.get("link:a")?.phase.kind).toBe("tick");
+
+    useReplayStore.getState().closeAll();
+    seedLockedMismatch();
+    useLayoutStore.getState().setLink(CELL, null, CELL_1);
+    const unlinkedItems = findTickReplayItems(
+      emptyAreaMenu(
+        makeSurface({ period: "5m", bars: minuteBars, barTime: minuteBars[0]!.t }),
+        { x: 100, y: 120 },
+        { days: new Set(["20261106"]), pending: false },
+      ),
+    );
+    expect(unlinkedItems).toHaveLength(2);
+    for (const item of unlinkedItems) {
+      expect(item.disabled).toBe(false);
+      expect(item.disabledReason).toBeUndefined();
+    }
+    unlinkedItems[1]!.onSelect();
+    expect(useReplayStore.getState().replays.get(`cell:${CELL}`)?.barCellId).toBe(CELL);
+    expect(useReplayStore.getState().replays.get(`cell:${CELL}`)?.phase.kind).toBe("tick");
   });
 });

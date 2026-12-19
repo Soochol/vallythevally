@@ -123,6 +123,15 @@ const pageOf = (period: Period, bars: Bar[], nextBefore: number | null = null): 
   nextBefore,
   seq: null,
 });
+const jumpPage = (period: Period, date: string, bars: Bar[], nextBefore: number | null = null): JumpBarsPage => ({
+  symbol: "005930",
+  venue: "combined",
+  period,
+  date,
+  bars,
+  nextBefore,
+  unadjustedDays: [],
+});
 
 interface Pending<Q, R> {
   q: Q;
@@ -569,18 +578,107 @@ describe("ChartController 주기 전환 날짜 유지 회귀", () => {
     expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T14:00:00")));
     h.controller.dispose();
   });
+
+  async function startRegularToggleDuringJumpSettle() {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [bar(kst("2026-11-09T14:55:00"))]));
+    await flush();
+
+    const entering = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(kst("2026-11-05T09:30:00"), "5m"),
+      forceMode: true,
+    });
+    h.jumps.length = 0;
+
+    h.controller.apply(h.view("1m"));
+    expect(await entering).toBe("cancelled");
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05" });
+
+    const afternoonT = kst("2026-11-05T14:00:00");
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(afternoonT), bar(kst("2026-11-05T15:29:00"))], afternoonT));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05", before: afternoonT });
+
+    h.jumps.length = 0;
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    expect(h.normal).toHaveLength(0);
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05", regularHours: true });
+    expect(h.jumps[0]!.q.before).toBeUndefined();
+
+    const afterHoursT = kst("2026-11-05T15:40:00");
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(afterHoursT)], afterHoursT));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05", regularHours: true, before: afterHoursT });
+    return { h, afternoonT };
+  }
+
+  test("바로가기 모드 settleKeep 진행 중 regularHoursOnly를 전환해 첫 페이지가 필터로 비어도 목표 구간까지 이어 받은 뒤 ready를 낸다", async () => {
+    const { h, afternoonT } = await startRegularToggleDuringJumpSettle();
+
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(afternoonT), bar(kst("2026-11-05T14:01:00"))], afternoonT));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05", regularHours: true, before: afternoonT });
+
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(kst("2026-11-05T09:30:00")), bar(kst("2026-11-05T09:34:00"))], null));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-05");
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T09:34:00")));
+    expect(h.notices).toEqual([]);
+    h.controller.dispose();
+  });
+
+  test("바로가기 모드 settleKeep 진행 중 regularHoursOnly를 전환했을 때 목표 구간이 없으면 periodKeepNotice를 내고 실시간으로 돌아간다", async () => {
+    const { h, afternoonT } = await startRegularToggleDuringJumpSettle();
+
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(afternoonT)], null));
+    await flush();
+
+    expect(h.notices).toEqual([periodKeepNotice("empty", "2026-11-05", "1m")]);
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "1m", regularHours: true });
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-11-09T14:59:00"))], null));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    h.controller.dispose();
+  });
+
+  test("바로가기 모드 settleKeep 진행 중 regularHoursOnly를 전환했을 때 목표 구간 직전 봉만 있으면 periodKeepNotice를 내고 그 봉에 맞춘다", async () => {
+    const { h, afternoonT } = await startRegularToggleDuringJumpSettle();
+
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(afternoonT)], afternoonT));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.jumps).toHaveLength(1);
+
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(kst("2026-11-05T09:10:00"))], null));
+    await flush();
+
+    expect(h.notices).toEqual([periodKeepNotice("previous", "2026-11-05", "1m")]);
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-05");
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T09:10:00")));
+    h.controller.dispose();
+  });
 });
 
 describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
-  const jumpPage = (period: Period, date: string, bars: Bar[], nextBefore: number | null = null): JumpBarsPage => ({
-    symbol: "005930",
-    venue: "combined",
-    period,
-    date,
-    bars,
-    nextBefore,
-    unadjustedDays: [],
-  });
 
   test("mode 진입 첫 페이지에 목표 시각이 없으면 이전 페이지를 기다린 뒤 위치를 맞추고 moved를 반환한다", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));

@@ -14,6 +14,7 @@ import { exitOrderLock, isOrderLockedNow } from "../book-replay/useBookReplay";
 import type { BookFeed } from "../book/useBookFeed";
 import { useShownRejection } from "../market-window/feedStatus";
 import { basePrice, type LadderQuotes } from "../market-window/ladder";
+import { cashBuyReserve, reservedCashFor } from "./cashBuyReserve";
 import { atLivePrice, holdingOf, holdingsForFunding, sellOrderQuantity } from "./holdingSummary";
 import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
 import type { OrderConfirmRequest } from "./OrderConfirm";
@@ -248,6 +249,11 @@ function useBoundCommands(context: OrderCommandContext, writes: OrderWrites, cal
         clearBuyRatio: () => latest.current.callbacks.clearBuyRatio(),
         disableBookReplay: () => latest.current.callbacks.disableBookReplay(),
         readPending: () => pendingWrites.snapshot(),
+        readExtraCashReserved: (account, basis) => {
+          if (basis === undefined) return 0;
+          const live = reservedCashFor(cashBuyReserve.snapshot(), account, basis.fetchedSeq);
+          return Math.max(0, live - basis.reserved);
+        },
         nowMs: () => Date.now(),
       }, () => latest.current.callbacks.isReplayLockedNow()),
     [],

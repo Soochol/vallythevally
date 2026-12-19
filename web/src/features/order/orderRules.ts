@@ -236,11 +236,36 @@ export interface BuyingPower {
   readonly creditUnavailableReason: string | null;
 }
 
+export interface CashReserveBasis {
+  readonly fetchedSeq: number;
+  readonly reserved: number;
+}
+
 export interface Capacity {
   readonly sellableQuantity: number | null;
   readonly buying: BuyingPower | null;
   readonly cashBuying?: BuyingPower | null;
   readonly creditBuying?: BuyingPower | null;
+  readonly cashReserveBasis?: CashReserveBasis;
+}
+
+export function deductOrderable(orderable: TradingOrderable | null, reserved: number): TradingOrderable | null {
+  if (orderable === null || !(reserved > 0)) return orderable;
+  const hadMargin = cashMarginLimit(orderable).marginAvailable;
+  const cashAmount = Math.max(0, orderable.cashAmount - reserved);
+  const cashQuantity = orderable.price > 0 ? Math.floor(cashAmount / orderable.price) : 0;
+  const marginAmount = orderable.marginAmount === null ? null : hadMargin ? orderable.marginAmount : cashAmount;
+  const marginQuantity = orderable.marginQuantity === null ? null : hadMargin ? orderable.marginQuantity : cashQuantity;
+  const amount = hadMargin && marginAmount !== null ? marginAmount : cashAmount;
+  const quantity = hadMargin && marginQuantity !== null ? marginQuantity : cashQuantity;
+  return { ...orderable, amount, quantity, cashAmount, cashQuantity, marginAmount, marginQuantity };
+}
+
+export function deductBuyingPower(buying: BuyingPower | null, reserved: number): BuyingPower | null {
+  if (buying === null || buying.funding === "credit" || !(reserved > 0)) return buying;
+  const cashAmount = Math.max(0, buying.cashAmount - reserved);
+  const amount = buying.funding === "cash" || buying.marginAmount === null ? cashAmount : buying.amount;
+  return { ...buying, amount, cashAmount };
 }
 
 export function buyingForOrder(capacity: Capacity, credit: boolean): BuyingPower | null {

@@ -1,11 +1,14 @@
 import type { Page } from "@playwright/test";
+import { toChartTime } from "../src/lib/time";
 import { expect, pollSaved } from "./harness";
 import { type Api, test, writesTo } from "./order-window";
 import {
+  atSec,
   barOf,
   chartRegion,
   chartWindow,
   clickTimelineAtSecond,
+  clockOf,
   CLOCK_START,
   frame,
   GROUP_A,
@@ -14,10 +17,14 @@ import {
   openPlan,
   orderOf,
   type Plan,
+  playOf,
   releaseFocus,
   saveShot,
   secOfDay,
+  secondOf,
+  startTick,
   toggleOf,
+  touchChart,
 } from "./group-replay-fixture";
 
 test.use({ clockStart: CLOCK_START });
@@ -174,4 +181,74 @@ test("좁은 창에서 접힌 복기 버튼도 비활성화되고 누르면 복�
   await expect(barOf(page, "cell-0")).toBeVisible();
   await expect(barOf(page, "cell-2")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: BLOCKED_REASON })).toBeVisible();
+});
+
+async function rightClickCellBar(page: Page, id: string, unixTime: number) {
+  const point = await page.evaluate(({ id, time }) => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("[data-canvas-window]")?.getAttribute("data-canvas-window") === id);
+    if (!probe) throw new Error("차트 좌표가 없습니다");
+    const x = probe.chart.timeScale().timeToCoordinate(time as never);
+    const box = probe.chart.chartElement().getBoundingClientRect();
+    if (x === null || x < 0 || x > probe.chart.timeScale().width()) throw new Error("가리킬 봉이 화면 밖입니다");
+    return { x: box.x + x, y: box.y + box.height * 0.5 };
+  }, { id, time: toChartTime(unixTime) });
+  await page.mouse.move(point.x, point.y);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+test("다른 종목으로 고정된 차트의 우클릭 틱 복기 메뉴와 단축키는 그룹 복기를 건드리지 않고 고정을 풀면 다시 동작한다", async ({ page, scenario }) => {
+  await openPlan(page, scenario, FIXED_SYMBOL_PLAN);
+  await setWindowLocked(page, "cell-2", true);
+  await switchCellSymbol(page, "cell-0", GROUP_B.code);
+  await expect(chartRegion(page, "cell-0")).toHaveAttribute("aria-label", new RegExp(`^칸 \\d+: ${GROUP_B.name} `));
+
+  const blockedMenu = await rightClickCellBar(page, "cell-2", atSec(9, 0));
+  const atTimeItem = blockedMenu.getByRole("menuitem", { name: /이 시각부터 틱 복기/ });
+  const dayStartItem = blockedMenu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ });
+  await expect(atTimeItem).toBeDisabled();
+  await expect(atTimeItem).toContainText(BLOCKED_REASON);
+  await expect(dayStartItem).toBeDisabled();
+  await expect(dayStartItem).toContainText(BLOCKED_REASON);
+  await page.keyboard.press("Escape");
+  await expect(blockedMenu).toBeHidden();
+
+  await startTick(page, "cell-0", secOfDay(9, 2, 30));
+  await playOf(page, "cell-0").click();
+  await expect(playOf(page, "cell-0")).toHaveAttribute("data-playing", "false");
+  const secBefore = await secondOf(clockOf(page, "cell-0"));
+  const speedBefore = await barOf(page, "cell-0").getByTestId("tick-replay-speed-value").textContent();
+
+  await touchChart(page, "cell-2");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("KeyM");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+
+  await expect(barOf(page, "cell-0")).toBeVisible();
+  await expect(barOf(page, "cell-0")).toHaveAttribute("data-mode", "tick");
+  await expect(playOf(page, "cell-0")).toHaveAttribute("data-playing", "false");
+  expect(await secondOf(clockOf(page, "cell-0"))).toBe(secBefore);
+  expect(await barOf(page, "cell-0").getByTestId("tick-replay-speed-value").textContent()).toBe(speedBefore);
+  await expect(chartRegion(page, "cell-2")).toHaveAttribute("aria-label", new RegExp(`^칸 \\d+: ${GROUP_A.name} 통합 월$`));
+
+  await setWindowLocked(page, "cell-2", false);
+  await expect(chartRegion(page, "cell-2")).toHaveAttribute("aria-label", new RegExp(`^칸 \\d+: ${GROUP_B.name} `));
+  await touchChart(page, "cell-2");
+  await page.keyboard.press("Escape");
+  await expect(barOf(page, "cell-0")).toHaveCount(0);
+
+  await frame(page, "cell-2").getByRole("button", { name: "분봉" }).click();
+  await expect(chartRegion(page, "cell-2")).toHaveAttribute("aria-label", new RegExp(`^칸 \\d+: ${GROUP_B.name} 통합 \\d+분$`));
+  const unlockedMenu = await rightClickCellBar(page, "cell-2", atSec(9, 0));
+  await expect(unlockedMenu.getByRole("menuitem", { name: /이 시각부터 틱 복기/ })).toBeEnabled();
+  await expect(unlockedMenu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(unlockedMenu).toBeHidden();
 });

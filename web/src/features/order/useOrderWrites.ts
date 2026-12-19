@@ -14,6 +14,7 @@ import { type AmendBatch, type AmendBatchResult, type AmendOutcome, runAmendBatc
 import { type CancelBatchResult } from "../../orders/orders";
 import { OrderNotSent } from "../../orders/notSent";
 import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, cancelPricesAction, modifyAction, newIdFor, orderLedger, placeAction, type Settlement } from "./commandLedger";
+import { cashBuyReserve } from "./cashBuyReserve";
 import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
 import { cancelAccepted, cancelOrder, type CancelRoute, cancelRoute, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { cancelHolds, createOrderLanes } from "./orderLanes";
@@ -69,6 +70,8 @@ interface Plan<T> {
   sweepNow?(): CancelSweep | null;
   readonly starting: OrderStatus;
   readonly coalesce: boolean;
+  readonly cashReserveAmount?: number;
+  reserveAccepted?(result: T): boolean;
   call(id: string, report: (status: OrderStatus) => void): Promise<T>;
   describe(result: T): OrderStatus;
   settled(result: T): readonly PendingDraft[];
@@ -263,6 +266,8 @@ export function useOrderWrites(
     setStatusEntry((prev) => (prev?.status.action ? null : prev));
     const marks = [plan.mark, ...(plan.alsoMarks ?? [])];
     for (const mark of marks) pendingWrites.begin({ ...mark, owner: windowId, scope: writeScope });
+    const reserveAmount = plan.cashReserveAmount ?? 0;
+    if (reserveAmount > 0) cashBuyReserve.begin(commandId, accountRef, reserveAmount);
     const unmark = () => {
       for (const mark of marks) pendingWrites.resolve(mark.key, []);
     };
@@ -274,6 +279,7 @@ export function useOrderWrites(
     };
     lanes.run(plan.lanes ?? [], async () => {
       if (guardRef.current?.isBlocked()) {
+        if (reserveAmount > 0) cashBuyReserve.release(commandId);
         release();
         unmark();
         if (coalesced) orderLedger.settle(ledgerKey, "answered");
@@ -298,6 +304,10 @@ export function useOrderWrites(
         const result = await plan.call(commandId, (progress) => {
           if (writeScopeRef.current === callWriteScope) setForPlan(plan, progress);
         });
+        if (reserveAmount > 0) {
+          if (plan.reserveAccepted?.(result) === true) cashBuyReserve.accept(commandId);
+          else cashBuyReserve.release(commandId);
+        }
         plan.onResult?.(result);
         const notices = noticesOf(queryClient);
         pendingWrites.resolve(plan.mark.key, plan.settled(result).filter((draft) => !(draft.kind === "placed" && accountRef !== null && notices.finished(accountRef, draft.order.orderNo))));
@@ -307,6 +317,10 @@ export function useOrderWrites(
           setForPlan(plan, plan.describe(result), unansweredId !== null, unansweredId ?? undefined);
         }
       } catch (error) {
+        if (reserveAmount > 0) {
+          if (isUnanswered(error) && !(error instanceof OrderNotSent)) cashBuyReserve.accept(commandId);
+          else cashBuyReserve.release(commandId);
+        }
         invalidateOrdersOnStaleError(queryClient, error);
         const unanswered = isUnanswered(error);
         if (unanswered) settlement = "unanswered";
@@ -377,6 +391,9 @@ export function useOrderWrites(
     const orderType: OrderType = r.orderType ?? "limit";
     const isLimit = orderType === "limit";
     const action = placeAction(code, r.side, r.price, r.quantity, venue, orderType);
+    const cashReserveAmount = r.side === "buy" && isLimit && r.funding !== "credit" && r.price > 0 && r.quantity > 0
+      ? r.price * r.quantity
+      : 0;
     let flight: PlaceFlight | null = null;
     const sweepOf = (): CancelSweep | null => flight?.sweep ?? null;
     enqueue<NotedCommand>({
@@ -385,6 +402,8 @@ export function useOrderWrites(
       symbolCode: code,
       symbolName,
       coalesce: false,
+      cashReserveAmount,
+      reserveAccepted: (command) => command.state === "accepted" || command.state === "unknown",
       mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: isLimit ? r.price : 0, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit" },
       starting: statusOfSending(r.side, r.quantity, r.price, orderType),
       call: async (commandId) => {

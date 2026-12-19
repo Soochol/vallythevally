@@ -10,6 +10,7 @@ import { useUiStore } from "../../stores/ui";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { OrderWindow } from "./OrderWindow";
+import { ORDERABLE_QUERY_KEY } from "./orderQueryKeys";
 import { ACCOUNT, BASE, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 
 const SECOND_ACCOUNT = "kiwoom:87654321";
@@ -445,10 +446,14 @@ test("매수 비율 실시간 호버 미리보기·직접 편집 해제·매도 
   expect(btnFull.getAttribute("aria-pressed")).toBe("false");
   expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
   expect(qtyInput.value).toBe("15");
+  await waitFor(() => expect(screen.getByTestId("summary-buyable").textContent).toContain("35,000,000원"));
 
   fireEvent.dblClick(cellAtBase);
   await waitFor(() => expect(env.placedBodies()).toHaveLength(2));
   expect(env.placedBodies()[1]).toMatchObject({ side: "buy", price: BASE, quantity: 15 });
+  await waitFor(() => expect(screen.getByTestId("order-status").textContent).toContain("접수 · 매수 15"));
+  await client.invalidateQueries({ queryKey: ORDERABLE_QUERY_KEY });
+  await waitFor(() => expect(screen.getByTestId("summary-buyable").textContent).toContain("35,000,000원"));
 
   fireEvent.click(btn50);
   expect(btn50.getAttribute("aria-pressed")).toBe("true");

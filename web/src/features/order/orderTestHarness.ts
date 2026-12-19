@@ -45,6 +45,7 @@ import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";
 import { errorResponse, installMockWebSocket, stubFetch, type MockSocketController } from "../../test/domHarness";
 import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
+import { cashBuyReserve } from "./cashBuyReserve";
 import { pendingWrites } from "./pendingWrites";
 
 export const ACCOUNT = "kiwoom:12345678";
@@ -161,6 +162,7 @@ export interface OrderTestEnv {
 
 export function resetOrderStores(envType: "real" | "mock" = "real", accounts?: OrdersAccount[]) {
   pendingWrites.clear();
+  cashBuyReserve.clear();
   expectedHistoryStore.clear();
   const link = connectedKiwoom(envType);
   const source: MarketSourceStatus = {

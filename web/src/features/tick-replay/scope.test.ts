@@ -13,6 +13,7 @@ import {
   preservesTickReplay,
   replayBlockedGroupSymbol,
   replayBlockedReason,
+  resolveChartScopeKey,
   resolveOrderLockKey,
   resolveReplayKey,
   scopeKeyOfChart,
@@ -244,6 +245,14 @@ describe("replayBlockedGroupSymbol", () => {
     expect(replayBlockedGroupSymbol(layout, BOOK_A, { a: HYNIX }, [BOOK_A])).toBeNull();
     expect(replayBlockedGroupSymbol(layout, windowId("ghost"), { a: HYNIX }, [CELL_A])).toBeNull();
     expect(replayBlockedReason("SK하이닉스")).toBe("연동 종목(SK하이닉스)과 달라 복기할 수 없습니다. 종목 고정을 풀거나 연동을 끄세요.");
+  });
+
+  test("resolveChartScopeKey는 고정 불일치 데스크톱 차트에서 null을 돌려주고 그 밖에는 차트 스코프 키를 돌려준다", () => {
+    expect(resolveChartScopeKey(layout, CELL_A, { a: HYNIX }, [CELL_A])).toBeNull();
+    expect(resolveChartScopeKey(layout, CELL_A, { a: SAMSUNG }, [CELL_A])).toBe("link:a");
+    expect(resolveChartScopeKey(layout, CELL_A, { a: HYNIX }, [])).toBe("link:a");
+    expect(resolveChartScopeKey(layout, CELL_FREE_1, { a: HYNIX }, [CELL_FREE_1])).toBe(cellKey("cell-free-1"));
+    expect(resolveChartScopeKey(layout, CELL_A, { a: HYNIX }, [CELL_A], true)).toBe("phone");
   });
 });
 
