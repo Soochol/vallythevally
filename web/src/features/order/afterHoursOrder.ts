@@ -75,6 +75,8 @@ export const afterHoursTypeHint = (gate: Extract<AfterHoursOrderGate, { kind: "o
 
 export const afterHoursPriceHint = (session: AfterHoursSession): string => `${AFTER_HOURS_ORDER_RULES[session].basis} · KRX`;
 
+export const afterHoursHintOf = (gate: AfterHoursOrderGate): string => (gate.kind === "open" ? afterHoursTypeHint(gate) : gate.title);
+
 export const afterHoursTypeTitle = (gate: AfterHoursOrderGate): string =>
   gate.kind === "open" ? `${afterHoursName(gate.session)} 종가 주문 · ${gate.until}까지` : gate.title;
 

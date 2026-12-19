@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { MARKET_SESSION_BOUNDARIES_KST } from "../../api/serverClock";
 import { capabilitiesOf } from "../../orders/order/orderCapabilities";
 import {
+  AFTER_HOURS_ORDER_RULES,
   afterHoursAcceptedText,
   afterHoursButtonText,
   afterHoursOrderGate,
@@ -94,5 +96,14 @@ describe("afterHoursQuantityReference", () => {
 
   test("종가를 아직 모르면 현재가를 기준가로 둔다", () => {
     expect(afterHoursQuantityReference({ afterHoursView: true, gate: open, closes: { previousClose: 70_000, krxClose: null }, currentPrice: 70_000 }).closeBasis).toBeNull();
+  });
+});
+
+describe("접수 구간과 시장 경계 시계", () => {
+  test("접수 시작·마감·체결 시작 시각은 모두 시장 경계 시계에 들어 있어 그 순간 화면이 바뀐다", () => {
+    const boundaries = new Set(MARKET_SESSION_BOUNDARIES_KST);
+    const seconds = Object.values(AFTER_HOURS_ORDER_RULES).flatMap((rule) => [rule.from, rule.until, rule.fillsFrom]).filter((second) => second !== null);
+    expect(seconds).toHaveLength(5);
+    for (const second of seconds) expect(boundaries.has(second), String(second)).toBe(true);
   });
 });

@@ -28,14 +28,15 @@ import { ChevronIcon } from "../../ui/icons";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
 import { emptyScrollMemory, type HoverCell, type LadderActions, OrderLadder, OrderReplayHead } from "./OrderLadder";
-import { type BuyRatioPercent, buyQuantityForRatio, type PriceGroup, type PriceKey, typedQuantity } from "./orderRules";
-import { ladderRowHeightPx, type PresetMode } from "../../layout/windows/orderSettings";
+import { type BuyRatioPercent, orderQuantityForPrice, type PriceGroup, type PriceKey, quantityForAmount, typedQuantity } from "./orderRules";
+import { AMOUNT_UNIT_WON, ladderRowHeightPx, type PresetMode } from "../../layout/windows/orderSettings";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { OrderStatusBar } from "./OrderStatusBar";
 import { UnresolvedOrders } from "./UnresolvedOrders";
 import { AfterHoursTotalCell, type AfterHoursCellProps, OrderTotalCell } from "./OrderTotals";
 import { afterHoursBasis, afterHoursName, afterHoursQuantityReference, closePriceOf } from "./afterHoursOrder";
-import { useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
+import { afterHoursGateNow, useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
+import { afterHoursPriceBlock } from "./orderCheck";
 import { QuantityRow } from "./QuantityRow";
 import { ReplayLockRow } from "./ReplayLockRow";
 import { REPLAY_LOCKED_TEXT } from "./statusText";
@@ -43,9 +44,14 @@ import { canAmend, supportedRoutes } from "../../orders/order/orderCapabilities"
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
-import { type OrderSessionAccount, useOrderSession, useOrderSessionAccount } from "./useOrderSession";
+import { type OrderSessionAccount, referencePriceOf, useOrderSession, useOrderSessionAccount } from "./useOrderSession";
 
 const DEFAULT_ORDER_QUANTITY = 10;
+interface AmountPick {
+  readonly man: number;
+  readonly closeMode: boolean;
+  readonly quantity: number;
+}
 
 type AfterHoursFooter = Omit<AfterHoursCellProps, "side" | "drag" | "orderTitle" | "onPlace"> & { readonly orderTitle: (side: OrderSide) => string; readonly place: (side: OrderSide) => void };
 
@@ -131,6 +137,7 @@ function OrderBody({
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, id, code));
   const [kept] = useState(() => { const { prefs } = useUiStore.getState(); return prefs.orderSettings.keepLastEntry ? prefs.orderEntries[entryKey] ?? null : null; });
   const [input, setInput] = useState(kept === null ? String(DEFAULT_ORDER_QUANTITY) : String(kept.quantity));
+  const [amountPick, setAmountPick] = useState<AmountPick | null>(null);
   const [buyRatio, setBuyRatio] = useState<BuyRatioPercent | null>(null);
   const [hover] = useState(() => createValueStore<HoverCell | null>(null));
   const [hoveredPrice] = useState(() => createValueStore<number | null>(null));
@@ -140,19 +147,26 @@ function OrderBody({
   if (replayLocked) ladderScroll.current.restore = true;
 
   const replayViewingPast = replay.kind !== "live";
-  const quantity = typedQuantity(input);
+  const afterHoursGate = useAfterHoursOrderGate(account.route.capabilities);
+  const closes = useMemo(() => ({ previousClose: feed.previousClose, krxClose: market.krxClose }), [feed.previousClose, market.krxClose]);
+  const afterHoursView = footer.view.kind === "afterHours";
+  const quantityReference = afterHoursQuantityReference({ afterHoursView, gate: afterHoursGate, closes, currentPrice: referencePriceOf(feed, market.liveQuotes) });
+  const closeMode = quantityReference.closeBasis !== null;
+  const pickedQuantity = amountPick === null
+    ? null
+    : amountPick.closeMode === closeMode
+      ? amountPick.quantity
+      : quantityForAmount(amountPick.man * AMOUNT_UNIT_WON, quantityReference.price);
+  const shownInput = pickedQuantity === null ? input : String(pickedQuantity);
+  const quantity = typedQuantity(shownInput);
   const buyRatioActive = settings.presetMode === "buy" ? buyRatio : null;
   const clearBuyRatio = useCallback(() => setBuyRatio(null), []);
   const session = useOrderSession(account, { id, code, market, entry: { quantity, buyRatio: buyRatioActive, onBuyRatioSpent: clearBuyRatio } });
-  const { choice, route, access, funding, balance, data, holding, sellOrdered, writable, canOrder, commands, accountRef, accountText, referencePrice, nxtNotTraded, exitReplay } = session;
+  const { choice, route, access, funding, balance, data, holding, sellOrdered, writable, canOrder, commands, accountRef, accountText, nxtNotTraded, exitReplay } = session;
   const { mock, venue: orderVenue } = route;
   const replayFills = useLadderReplayFills(market, code, id, choice.current);
   const thenHolding = useReplayHolding(code, replayFills.moment, replayFills.account, heldNowOf(balance, choice.current === null || access.open, code));
   const ladderOrders = useLadderOrders(code, replay.kind === "past" ? replayFills.moment : null, replayFills.account);
-  const afterHoursGate = useAfterHoursOrderGate(route.capabilities);
-  const closes = useMemo(() => ({ previousClose: feed.previousClose, krxClose: market.krxClose }), [feed.previousClose, market.krxClose]);
-  const afterHoursView = footer.view.kind === "afterHours";
-  const quantityReference = afterHoursQuantityReference({ afterHoursView, gate: afterHoursGate, closes, currentPrice: referencePrice });
   const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const { body, rows, expected, headTime } = useLadderView(market, { code, windowId: id, pager: infoPager, pickSource: "order", holdRows: dragging });
@@ -168,11 +182,22 @@ function OrderBody({
 
   const changePresetMode = useStableCallback((presetMode: PresetMode) => {
     setBuyRatio(null);
+    if (amountPick !== null) {
+      setInput(shownInput);
+      setAmountPick(null);
+    }
     const { prefs } = useUiStore.getState();
     setSettings({ ...prefs.orderSettings, presetMode });
   });
+  const pickAmount = useStableCallback((man: number) => {
+    const picked = quantityForAmount(man * AMOUNT_UNIT_WON, quantityReference.price) ?? 0;
+    setBuyRatio(null);
+    setAmountPick({ man, closeMode, quantity: picked });
+    if (picked > 0 && useUiStore.getState().prefs.orderSettings.keepLastEntry) rememberEntry(entryKey, { quantity: picked, usedAt: Date.now() });
+  });
   const changeInput = useStableCallback((nextInput: string) => {
     setBuyRatio(null);
+    setAmountPick(null);
     setInput(nextInput);
     if (!useUiStore.getState().prefs.orderSettings.keepLastEntry) return;
     const nextQuantity = typedQuantity(nextInput);
@@ -188,18 +213,18 @@ function OrderBody({
     () => ({ cancelOne: commands.cancelOne, cancelGroups: commands.cancelGroups }),
     [commands.cancelOne, commands.cancelGroups],
   );
-  const buyingAmount = data.capacity.buying?.amount ?? null;
+  const buying = data.capacity.buying;
+  const capabilities = route.capabilities;
   const afterHoursFooter = useMemo<AfterHoursFooter | null>(() => {
     if (footer.view.kind !== "afterHours") return null;
     const gate = afterHoursGate;
     const close = gate.kind === "open" ? closePriceOf(gate.session, closes) : null;
-    const quantityFor = (side: OrderSide): number =>
-      side === "buy" && buyRatioActive !== null && buyingAmount !== null && close !== null ? buyQuantityForRatio(close, buyingAmount, buyRatioActive) : quantity;
+    const quantityFor = (side: OrderSide): number => orderQuantityForPrice(side, close ?? 0, quantity, buying, buyRatioActive);
     return {
       session: footer.view.session,
       groups: data.afterHoursGroups,
       writable: canOrder,
-      lockedTitle: gate.kind === "open" ? null : gate.title,
+      lockedTitle: gate.kind === "open" ? afterHoursPriceBlock(close)?.text ?? null : gate.title,
       orderTitle: (side) => {
         if (gate.kind !== "open") return "";
         const basis = close === null ? "" : ` · ${afterHoursBasis(gate.session)} ${close.toLocaleString("ko-KR")}원`;
@@ -208,10 +233,11 @@ function OrderBody({
       cancelOrders: commands.cancelOrders,
       cancelOne: commands.cancelOne,
       place: (side) => {
-        if (gate.kind === "open") commands.placeAfterHours(side, { session: gate.session, closePrice: close, fillsFrom: gate.fillsFrom });
+        const now = afterHoursGateNow(capabilities);
+        if (now.kind === "open") commands.placeAfterHours(side, { session: now.session, closePrice: closePriceOf(now.session, closes), fillsFrom: now.fillsFrom });
       },
     };
-  }, [footer.view, afterHoursGate, closes, buyRatioActive, buyingAmount, quantity, data.afterHoursGroups, canOrder, commands.cancelOrders, commands.cancelOne, commands.placeAfterHours]);
+  }, [footer.view, afterHoursGate, closes, buyRatioActive, buying, quantity, capabilities, data.afterHoursGroups, canOrder, commands.cancelOrders, commands.cancelOne, commands.placeAfterHours]);
   const hasHolding = holding !== null;
   const summaryId = useId();
   const bandTrailing = useMemo(
@@ -273,10 +299,11 @@ function OrderBody({
         <ReplayLockRow playing={replayPlaying} onExit={exitReplay} />
       ) : (
         <QuantityRow
-          input={input}
+          input={shownInput}
           mode={settings.presetMode}
           buyRatio={buyRatioActive}
           amountPresets={settings.amountPresets}
+          amountPick={amountPick === null ? null : amountPick.man}
           referencePrice={quantityReference.price}
           closeBasis={quantityReference.closeBasis}
           hoveredPrice={hoveredPrice}
@@ -286,6 +313,7 @@ function OrderBody({
           onMode={changePresetMode}
           onInput={changeInput}
           onBuyRatio={setBuyRatio}
+          onAmountPick={pickAmount}
         />
       )}
       <div className="bk-ladder od-ladder-wrap" data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-state={shownLadder ? undefined : ""}>

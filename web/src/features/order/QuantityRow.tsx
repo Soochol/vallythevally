@@ -2,7 +2,7 @@ import { type ChangeEvent, type FocusEvent, type KeyboardEvent, memo, type Mouse
 import { formatPrice } from "../../lib/format";
 import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
 import { FUNDING_LABEL } from "../../orders/order/funds";
-import { checkOrder, NO_BUYABLE_QUANTITY_TEXT } from "./orderCheck";
+import { checkOrder, NO_BUYABLE_QUANTITY_TEXT, type OrderBlock } from "./orderCheck";
 import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
 import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "../../layout/windows/orderSettings";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -28,6 +28,7 @@ interface Props {
   readonly mode: PresetMode;
   readonly buyRatio: BuyRatioPercent | null;
   readonly amountPresets: readonly number[];
+  readonly amountPick: number | null;
   readonly referencePrice: number | null;
   readonly closeBasis?: string | null;
   readonly hoveredPrice?: ValueStore<number | null>;
@@ -37,10 +38,19 @@ interface Props {
   readonly onMode: (mode: PresetMode) => void;
   readonly onInput: (input: string) => void;
   readonly onBuyRatio: (ratio: BuyRatioPercent | null) => void;
+  readonly onAmountPick: (man: number) => void;
   readonly trailing?: ReactNode;
 }
 
 type PresetButton =
+  | {
+    readonly kind: "amount";
+    readonly key: string;
+    readonly label: string;
+    readonly man: number;
+    readonly disabled: boolean;
+    readonly title: string | undefined;
+  }
   | {
     readonly kind: "fill";
     readonly key: string;
@@ -65,14 +75,38 @@ function buildAmountButtons(amountPresets: readonly number[], referencePrice: nu
   return amountPresets.map((man) => {
     const quantity = quantityForAmount(man * AMOUNT_UNIT_WON, referencePrice) ?? 0;
     return {
-      kind: "fill",
+      kind: "amount",
       key: `amount:${man}`,
       label: `${man.toLocaleString("ko-KR")}만`,
-      quantity,
+      man,
       disabled: noPrice,
       title: noPrice ? NO_REFERENCE_PRICE_TEXT : closeBasis === null ? undefined : `${(man * AMOUNT_UNIT_WON).toLocaleString("ko-KR")}원 · ${closeText(closeBasis, referencePrice)} ${quantity.toLocaleString("ko-KR")}주`,
     };
   });
+}
+
+interface BuyRatioTitleInput {
+  readonly label: string;
+  readonly noPrice: boolean;
+  readonly buying: BuyingPower | null;
+  readonly creditBlock: OrderBlock | null;
+  readonly maxQuantity: number | null;
+  readonly quantity: number;
+  readonly closeBasis: string | null;
+  readonly referencePrice: number | null;
+}
+
+function buyRatioTitle({ label, noPrice, buying, creditBlock, maxQuantity, quantity, closeBasis, referencePrice }: BuyRatioTitleInput): string {
+  if (noPrice) return NO_REFERENCE_PRICE_TEXT;
+  if (buying === null) return NO_BUYING_POWER_TEXT;
+  if (creditBlock !== null) return creditBlock.text;
+  if (maxQuantity === 0) return NO_BUYABLE_QUANTITY_TEXT;
+  if (quantity === 0) return `${label} 계산 결과가 1주 미만입니다`;
+  const shares = quantity.toLocaleString("ko-KR");
+  const funding = FUNDING_LABEL[buying.funding];
+  return closeBasis === null
+    ? `${funding} 매수가능 ${label} · 클릭 호가 기준 (현재가 약 ${shares}주)`
+    : `${funding} 매수가능 ${label} · ${closeText(closeBasis, referencePrice)} ${shares}주`;
 }
 
 function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower | null, closeBasis: string | null): PresetButton[] {
@@ -82,19 +116,7 @@ function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower
   const maxQuantity = noPrice || creditBlock !== null ? null : check.maxQuantity;
   return RATIO_PRESETS.map(({ percent, label }) => {
     const quantity = !noPrice && buying !== null && creditBlock === null ? buyQuantityForRatio(referencePrice, buying.amount, percent) : 0;
-    const title = noPrice
-      ? NO_REFERENCE_PRICE_TEXT
-      : buying === null
-        ? NO_BUYING_POWER_TEXT
-        : creditBlock !== null
-          ? creditBlock.text
-          : maxQuantity === 0
-            ? NO_BUYABLE_QUANTITY_TEXT
-            : quantity === 0
-              ? `${label} 계산 결과가 1주 미만입니다`
-              : closeBasis !== null
-                ? `${FUNDING_LABEL[buying.funding]} 매수가능 ${label} · ${closeText(closeBasis, referencePrice)} ${quantity.toLocaleString("ko-KR")}주`
-                : `${FUNDING_LABEL[buying.funding]} 매수가능 ${label} · 클릭 호가 기준 (현재가 약 ${quantity.toLocaleString("ko-KR")}주)`;
+    const title = buyRatioTitle({ label, noPrice, buying, creditBlock, maxQuantity, quantity, closeBasis, referencePrice });
     return { kind: "buyRatio", key: `buy:${percent}`, label, percent, disabled: noPrice || buying === null || creditBlock !== null || quantity <= 0, title };
   });
 }
@@ -114,10 +136,10 @@ function buildSellRatioButtons(sellableRemaining: number | null, hasHolding: boo
   });
 }
 
-export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, referencePrice, closeBasis = null, hoveredPrice, buying, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, trailing }: Props) {
+export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, amountPick, referencePrice, closeBasis = null, hoveredPrice, buying, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, onAmountPick, trailing }: Props) {
   const field = useRef<HTMLInputElement>(null);
   const digitsBeforeCaret = useRef<number | null>(null);
-  const [picked, setPicked] = useState<{ readonly mode: PresetMode; readonly key: string; readonly value: string } | null>(null);
+  const [pickedSell, setPickedSell] = useState<{ readonly key: string; readonly value: string } | null>(null);
   const activeHoveredPrice = useStoreValue(
     hoveredPrice ?? EMPTY_HOVER_PRICE,
     (price) => (mode === "buy" && buyRatio !== null ? price : null),
@@ -136,7 +158,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     digitsBeforeCaret.current = null;
   }, [display.text]);
   const commitDisplayedAsFixed = () => {
-    if (picked !== null) setPicked(null);
+    if (pickedSell !== null) setPickedSell(null);
     if (activeBuyRatio !== null) onInput(display.text);
   };
   const change = (event: ChangeEvent<HTMLInputElement>) => {
@@ -152,7 +174,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
       return;
     }
     digitsBeforeCaret.current = digitsBefore;
-    setPicked(null);
+    setPickedSell(null);
     onInput(digits);
   };
   const nudge = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -167,21 +189,14 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     const step = (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1);
-    setPicked(null);
+    setPickedSell(null);
     onInput(String(Math.max(0, (Number(display.text) || 0) + step)));
   };
   const closeMode = closeBasis !== null;
-  const wasCloseMode = useRef(closeMode);
-  useLayoutEffect(() => {
-    if (wasCloseMode.current === closeMode) return;
-    wasCloseMode.current = closeMode;
-    if (picked === null || picked.mode !== "amount" || picked.value !== input) return;
-    const quantity = quantityForAmount(Number(picked.key.slice("amount:".length)) * AMOUNT_UNIT_WON, referencePrice);
-    if (quantity === null || quantity <= 0) return;
-    const value = String(quantity);
-    setPicked({ ...picked, value });
-    onInput(value);
-  }, [closeMode]);
+  const changeMode = (next: PresetMode) => {
+    setPickedSell(null);
+    onMode(next);
+  };
   const buttons = mode === "amount"
     ? buildAmountButtons(amountPresets, referencePrice, closeBasis)
     : mode === "buy"
@@ -189,12 +204,15 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
       : buildSellRatioButtons(sellableRemaining, hasHolding);
   const pickPreset = (button: PresetButton) => {
     if (button.kind === "buyRatio") {
-      setPicked(null);
       onBuyRatio(buyRatio === button.percent ? null : button.percent);
       return;
     }
+    if (button.kind === "amount") {
+      onAmountPick(button.man);
+      return;
+    }
     const nextValue = String(button.quantity);
-    setPicked({ mode, key: button.key, value: nextValue });
+    setPickedSell({ key: button.key, value: nextValue });
     onInput(nextValue);
   };
   const selectAllOnFocus = (event: FocusEvent<HTMLInputElement>) => {
@@ -239,10 +257,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
         className="od-preset-mode"
         options={MODE_OPTIONS}
         value={mode}
-        onChange={(next) => {
-          setPicked(null);
-          onMode(next);
-        }}
+        onChange={changeMode}
       />
       <button
         type="button"
@@ -250,19 +265,18 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
         data-mode={mode}
         aria-label="프리셋 기준 전환"
         title="클릭해 금액·매수·매도 전환"
-        onClick={() => {
-          setPicked(null);
-          onMode(nextPresetMode(mode));
-        }}
+        onClick={() => changeMode(nextPresetMode(mode))}
       >
         {currentModeLabel}▾
       </button>
       <div className="od-presets" role="group" aria-label={PRESET_GROUP_LABEL[mode]}>
         {buttons.map((button) => {
           const isBuyRatio = button.kind === "buyRatio";
-          const active = isBuyRatio
+          const active = button.kind === "buyRatio"
             ? buyRatio === button.percent
-            : picked !== null && picked.mode === mode && picked.key === button.key && picked.value === input;
+            : button.kind === "amount"
+              ? amountPick === button.man
+              : pickedSell !== null && pickedSell.key === button.key && pickedSell.value === input;
           return (
             <button
               key={button.key}

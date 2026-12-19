@@ -37,14 +37,14 @@ test.describe("일반주문창 시간외 15:45", () => {
     const seg = window.locator(".no-seg");
     await expect(seg).toHaveAttribute("data-four", "");
     await expect(seg.locator(".no-seg-btn")).toHaveText(["지정가", "시장가", "최유리", "시간외"]);
-    await expect(typeCell(window, "after_hours")).toBeEnabled();
-    await expect(typeCell(window, "after_hours")).toHaveAttribute("title", "장후 시간외 종가 주문 · 16:00까지");
+    await expect(typeCell(window, "after_hours_close")).toBeEnabled();
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("title", "장후 시간외 종가 주문 · 16:00까지");
     const fieldsBefore = await window.locator(".no-field").count();
     const limitHeight = (await form.boundingBox())!.height;
     const limitRows = await form.evaluate((el) => [...el.children].map((child) => child.getBoundingClientRect().height));
 
-    await typeCell(window, "after_hours").click();
-    await expect(typeCell(window, "after_hours")).toHaveAttribute("aria-pressed", "true");
+    await typeCell(window, "after_hours_close").click();
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("aria-pressed", "true");
     await expect(window.locator(".no-field")).toHaveCount(fieldsBefore);
     const afterHoursHeight = (await form.boundingBox())!.height;
     const afterHoursRows = await form.evaluate((el) => [...el.children].map((child) => child.getBoundingClientRect().height));
@@ -94,7 +94,7 @@ test.describe("일반주문창 시간외 15:35", () => {
     tradingApi(scenario);
     krxClose(scenario);
     const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
-    await typeCell(window, "after_hours").click();
+    await typeCell(window, "after_hours_close").click();
     await expect(window.getByTestId("normal-order-exec-hint")).toHaveText("장후 · 15:40 체결 시작");
     await window.getByTestId("normal-order-submit").click();
     await expect(window.getByTestId("order-status")).toContainText("15:40부터 체결");
@@ -109,7 +109,7 @@ test.describe("일반주문창 시간외 장전", () => {
     const api = tradingApi(scenario);
     krxClose(scenario);
     const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
-    await typeCell(window, "after_hours").click();
+    await typeCell(window, "after_hours_close").click();
     await expect(window.getByTestId("normal-order-exec-hint")).toHaveText("장전 · 08:40까지");
     await expect(window.getByTestId("normal-order-price-box").locator("xpath=ancestor::div[contains(@class,'no-field')][1]").locator(".no-field-meta")).toHaveText("전일 종가 · KRX");
     await expect(window.getByTestId("normal-order-submit")).toContainText("장전 시간외 매수 10주");
@@ -127,8 +127,8 @@ test.describe("일반주문창 시간외 잠금", () => {
     tradingApi(scenario);
     krxClose(scenario);
     const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
-    await expect(typeCell(window, "after_hours")).toBeDisabled();
-    await expect(typeCell(window, "after_hours")).toHaveAttribute("title", "장후 시간외는 15:30에 열립니다 (15:30~16:00)");
+    await expect(typeCell(window, "after_hours_close")).toBeDisabled();
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("title", "장후 시간외는 15:30에 열립니다 (15:30~16:00)");
     await expect(typeCell(window, "limit")).toHaveAttribute("aria-pressed", "true");
   });
 });
@@ -141,8 +141,69 @@ test.describe("일반주문창 시간외 16:00", () => {
     tradingApi(scenario);
     krxClose(scenario);
     const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
-    await expect(typeCell(window, "after_hours")).toBeDisabled();
-    await expect(typeCell(window, "after_hours")).toHaveAttribute("title", "다음 거래일 08:30 장전 시간외에 열립니다");
+    await expect(typeCell(window, "after_hours_close")).toBeDisabled();
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("title", "다음 거래일 08:30 장전 시간외에 열립니다");
+  });
+});
+
+test.describe("일반주문창 시간외 선택 중 16:00 넘김", () => {
+  test.use({ clockStart: "20261118155957" });
+
+  test("시간외를 고른 채 16:00이 지나면 칸은 눌린 채 잠기고 주문 버튼이 잠기며 지정가로 나가지 않는다", async ({ page, scenario }) => {
+    ordersOn(scenario);
+    const api = tradingApi(scenario);
+    krxClose(scenario);
+    const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
+    await typeCell(window, "after_hours_close").click();
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("aria-pressed", "true");
+    await expect(window.getByTestId("normal-order-submit")).toBeEnabled();
+
+    await page.clock.setFixedTime(new Date(scenario.now + 4_000));
+    const reopens = "다음 거래일 08:30 장전 시간외에 열립니다";
+    await expect(typeCell(window, "after_hours_close")).toBeDisabled();
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("aria-pressed", "true");
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("title", reopens);
+    await expect(typeCell(window, "limit")).toHaveAttribute("aria-pressed", "false");
+    await expect(window.getByTestId("normal-order-price-input")).toBeDisabled();
+    await expect(window.getByTestId("normal-order-submit")).toBeDisabled();
+    await expect(window.getByTestId("normal-order-submit")).toHaveText(reopens);
+    await window.getByTestId("normal-order-submit").click({ force: true });
+    expect(api.kiwoomOrders).toHaveLength(0);
+
+    await typeCell(window, "limit").click();
+    await expect(typeCell(window, "limit")).toHaveAttribute("aria-pressed", "true");
+    await expect(window.getByTestId("normal-order-submit")).toBeEnabled();
+  });
+});
+
+test.describe("일반주문창 시간외 종가 확정 전 15:30:30", () => {
+  test.use({ clockStart: "20261118153030" });
+
+  test("종가를 아직 모르면 주문 버튼이 잠기고 종가를 확인하지 못했다고 알린다", async ({ page, scenario }) => {
+    ordersOn(scenario);
+    const api = tradingApi(scenario);
+    krxClose(scenario);
+    const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
+    await typeCell(window, "after_hours_close").click();
+    await expect(window.getByTestId("normal-order-submit")).toBeDisabled();
+    await expect(window.getByTestId("normal-order-submit")).toHaveText("종가를 확인하지 못했습니다");
+    expect(api.kiwoomOrders).toHaveLength(0);
+  });
+});
+
+test.describe("일반주문창 시간외만 걸린 종목", () => {
+  test.use({ clockStart: "20261118154500" });
+
+  test("이 종목 일괄 취소가 시간외 접수도 취소한다", async ({ page, scenario }) => {
+    ordersOn(scenario);
+    const api = tradingApi(scenario, [afterHoursOrder("0000401", "sell", "post", 40), afterHoursOrder("0000402", "buy", "post", 5)]);
+    krxClose(scenario);
+    const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
+    await window.getByTestId("normal-order-tab-open").click();
+    await window.getByRole("button", { name: "이 종목 일괄 취소" }).click();
+    await expect.poll(() => api.kiwoomOrders.length).toBe(2);
+    expect(sendOrders(api).map((call) => call.apiId)).toEqual(["kt10003", "kt10003"]);
+    expect(sendOrders(api)).toEqual(expect.arrayContaining([expect.objectContaining({ orig_ord_no: "0000401" }), expect.objectContaining({ orig_ord_no: "0000402" })]));
   });
 });
 
@@ -256,6 +317,27 @@ test.describe("호가주문창 시간외 칸 잠금", () => {
     await expect(sell).toHaveAttribute("data-ah-closed", "");
     await expect(sell).toHaveAttribute("title", /^장후 시간외는 15:30에 열립니다 \(15:30~16:00\)/);
     await sell.click({ force: true });
+    await expect(status(page)).toHaveCount(0);
+    expect(api.kiwoomOrders).toHaveLength(0);
+  });
+});
+
+test.describe("호가주문창 시간외 칸 종가 확정 전 15:30:30", () => {
+  test.use({ clockStart: "20261118153030" });
+
+  test("종가를 아직 모르면 시간외 칸이 잠기고 이유를 title로 보이며 주문이 나가지 않는다", async ({ page, scenario }) => {
+    ordersOn(scenario);
+    const api = tradingApi(scenario, []);
+    krxClose(scenario);
+    await page.clock.setFixedTime(new Date(scenario.now));
+    await openOrderWindow(page, scenario, false, "krx");
+    await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "after-hours");
+    for (const side of ["sell", "buy"] as const) {
+      const cell = win(page).getByTestId(`order-total-${side}`);
+      await expect(cell).toHaveAttribute("data-ah-closed", "");
+      await expect(cell).toHaveAttribute("title", /^종가를 확인하지 못했습니다/);
+      await cell.click({ force: true });
+    }
     await expect(status(page)).toHaveCount(0);
     expect(api.kiwoomOrders).toHaveLength(0);
   });
