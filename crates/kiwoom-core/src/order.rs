@@ -1,5 +1,5 @@
 use contract::SymbolCode;
-use contract::gateway::{OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AfterHoursSession, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use serde_json::{Value, json};
 
 use crate::api_id::TradingApiId;
@@ -7,6 +7,8 @@ use crate::api_id::TradingApiId;
 pub const TRADE_LIMIT: &str = "0";
 pub const TRADE_MARKET: &str = "3";
 pub const TRADE_BEST_LIMIT: &str = "6";
+pub const TRADE_PRE_MARKET_CLOSE: &str = "61";
+pub const TRADE_POST_MARKET_CLOSE: &str = "81";
 pub const CREDIT_DEAL_LOAN: &str = "33";
 pub const CREDIT_DEAL_COMBINED: &str = "99";
 pub const CREDIT_COMBINED_LOAN_DATE: &str = "99991231";
@@ -22,18 +24,27 @@ fn trade_fields(price: OrderPrice) -> (&'static str, String) {
         OrderPrice::Limit { price } => (TRADE_LIMIT, price.to_string()),
         OrderPrice::Market => (TRADE_MARKET, String::new()),
         OrderPrice::BestLimit => (TRADE_BEST_LIMIT, String::new()),
+        OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre } => (TRADE_PRE_MARKET_CLOSE, String::new()),
+        OrderPrice::AfterHoursClose { session: AfterHoursSession::Post } => (TRADE_POST_MARKET_CLOSE, String::new()),
+    }
+}
+
+fn order_venue_code(venue: OrderVenue, price: OrderPrice) -> &'static str {
+    match price {
+        OrderPrice::AfterHoursClose { .. } => broker_core::account::venue_code(OrderVenue::Krx),
+        _ => broker_core::account::venue_code(venue),
     }
 }
 
 pub fn place_request(symbol: &SymbolCode, side: OrderSide, venue: OrderVenue, price: OrderPrice, quantity: u32) -> (TradingApiId, Value) {
     let (trade_type, unit_price) = trade_fields(price);
     let api = if side == OrderSide::Buy { TradingApiId::Kt10000 } else { TradingApiId::Kt10001 };
-    (api, json!({ "dmst_stex_tp": broker_core::account::venue_code(venue), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
+    (api, json!({ "dmst_stex_tp": order_venue_code(venue, price), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
 }
 
 pub fn credit_buy_request(symbol: &SymbolCode, venue: OrderVenue, price: OrderPrice, quantity: u32) -> (TradingApiId, Value) {
     let (trade_type, unit_price) = trade_fields(price);
-    (TradingApiId::Kt10006, json!({ "dmst_stex_tp": broker_core::account::venue_code(venue), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
+    (TradingApiId::Kt10006, json!({ "dmst_stex_tp": order_venue_code(venue, price), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
 }
 
 pub fn credit_sell_request(symbol: &SymbolCode, venue: OrderVenue, price: OrderPrice, quantity: u32, deal: CreditSellDeal<'_>) -> (TradingApiId, Value) {
@@ -45,7 +56,7 @@ pub fn credit_sell_request(symbol: &SymbolCode, venue: OrderVenue, price: OrderP
     (
         TradingApiId::Kt10007,
         json!({
-            "dmst_stex_tp": broker_core::account::venue_code(venue),
+            "dmst_stex_tp": order_venue_code(venue, price),
             "stk_cd": symbol.as_str(),
             "ord_qty": quantity.to_string(),
             "ord_uv": unit_price,
@@ -112,5 +123,27 @@ mod tests {
         let (api, combined) = credit_sell_request(&code, OrderVenue::Sor, OrderPrice::Market, 5, CreditSellDeal::Combined);
         assert_eq!(api, TradingApiId::Kt10007);
         assert_eq!(combined, json!({"dmst_stex_tp": "SOR", "stk_cd": "005930", "ord_qty": "5", "ord_uv": "", "trde_tp": "3", "crd_deal_tp": "99", "crd_loan_dt": "99991231"}));
+    }
+
+    #[test]
+    fn an_after_hours_close_order_sends_the_session_trade_type_an_empty_unit_price_and_krx_whatever_the_venue() {
+        let code = SymbolCode::parse("005930").unwrap();
+        for venue in [OrderVenue::Krx, OrderVenue::Nxt, OrderVenue::Sor] {
+            for (session, trade_type) in [(AfterHoursSession::Pre, "61"), (AfterHoursSession::Post, "81")] {
+                let price = OrderPrice::AfterHoursClose { session };
+                let expected = json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "3", "ord_uv": "", "trde_tp": trade_type});
+                let (api, body) = place_request(&code, OrderSide::Buy, venue, price, 3);
+                assert_eq!((api, body), (TradingApiId::Kt10000, expected.clone()));
+                let (api, body) = place_request(&code, OrderSide::Sell, venue, price, 3);
+                assert_eq!((api, body), (TradingApiId::Kt10001, expected.clone()));
+                let (api, body) = credit_buy_request(&code, venue, price, 3);
+                assert_eq!((api, body), (TradingApiId::Kt10006, expected));
+                let (api, body) = credit_sell_request(&code, venue, price, 3, CreditSellDeal::Combined);
+                let mut credit = json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "3", "ord_uv": "", "trde_tp": trade_type});
+                credit["crd_deal_tp"] = json!("99");
+                credit["crd_loan_dt"] = json!("99991231");
+                assert_eq!((api, body), (TradingApiId::Kt10007, credit));
+            }
+        }
     }
 }

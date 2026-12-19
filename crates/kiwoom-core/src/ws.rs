@@ -92,7 +92,7 @@ mod tests {
     use super::*;
     use crate::error::Category;
     use contract::SymbolCode;
-    use contract::gateway::{AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
+    use contract::gateway::{AccountUpdateOrderState, AfterHoursSession, OrderNo, OrderPrice, OrderSide};
 
     fn none() -> HashSet<String> {
         HashSet::new()
@@ -222,6 +222,17 @@ mod tests {
         market["907"] = json!("1");
         let sent = account_frame_of("00", market).order.unwrap();
         assert_eq!((sent.side, sent.price), (OrderSide::Sell, OrderPrice::Market));
+    }
+
+    #[test]
+    fn an_order_notice_labelled_after_hours_reads_the_session_even_with_a_zero_price() {
+        for (label, session) in [("장전시간외", AfterHoursSession::Pre), ("장후시간외", AfterHoursSession::Post)] {
+            let mut values = order_values("접수", "+매수", "0000000");
+            values["901"] = json!("0");
+            values["906"] = json!(label);
+            let sent = account_frame_of("00", values).order.unwrap();
+            assert_eq!(sent.price, OrderPrice::AfterHoursClose { session }, "{label}");
+        }
     }
 
     #[test]

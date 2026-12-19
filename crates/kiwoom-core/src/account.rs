@@ -1,6 +1,6 @@
 use broker_core::account::*;
 use contract::SymbolCode;
-use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, CreditBuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, same_account_digits};
+use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, CreditBuyingPower, Fill, Holding, AfterHoursSession, OpenOrder, OrderNo, OrderPrice, same_account_digits};
 use serde::Deserialize;
 
 pub const KIWOOM_BALANCE_BODY: &str = r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#;
@@ -131,8 +131,15 @@ pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccoun
             return Err(Unreadable("미체결수량이 주문수량보다 큼"));
         }
         let limit = won(&row.ord_pric)?;
-        let market = row.trde_tp.contains("시장가") || limit == 0;
-        let price = if market { OrderPrice::Market } else { OrderPrice::Limit { price: limit } };
+        let price = if row.trde_tp.contains("장마감후시간외") {
+            OrderPrice::AfterHoursClose { session: AfterHoursSession::Post }
+        } else if row.trde_tp.contains("장시작전시간외") {
+            OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre }
+        } else if row.trde_tp.contains("시장가") || limit == 0 {
+            OrderPrice::Market
+        } else {
+            OrderPrice::Limit { price: limit }
+        };
         let credit = row.io_tp_nm.contains("신용");
         out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)?, credit });
     }
@@ -456,6 +463,20 @@ mod tests {
         })).unwrap();
         let origins = kiwoom_order_origins(&[page2]).unwrap();
         assert_eq!((origins[0].credit, origins[1].credit), (false, true));
+    }
+
+    #[test]
+    fn open_orders_read_after_hours_close_rows_before_the_market_check() {
+        let page: KiwoomOpenOrdersPage = serde_json::from_value(json!({
+            "oso": [
+                {"ord_no": "0001", "stk_cd": "005930", "ord_qty": "5", "ord_pric": "0", "oso_qty": "5", "io_tp_nm": "+현금매수", "trde_tp": "장마감후시간외", "tm": "155000", "stex_tp": "1"},
+                {"ord_no": "0002", "stk_cd": "005930", "ord_qty": "5", "ord_pric": "0", "oso_qty": "5", "io_tp_nm": "-현금매도", "trde_tp": "장시작전시간외", "tm": "083500", "stex_tp": "1"}
+            ]
+        })).unwrap();
+        let account = BrokerAccountNo::parse("12345678").unwrap();
+        let open = kiwoom_open_orders(&[page], &account, 1_764_460_800_000).unwrap();
+        assert_eq!(open[0].price, OrderPrice::AfterHoursClose { session: AfterHoursSession::Post });
+        assert_eq!(open[1].price, OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre });
     }
 
     #[test]

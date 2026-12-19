@@ -18,7 +18,7 @@ pub enum Verdict {
 
 fn price_agrees(sent: OrderPrice, seen: OrderPrice) -> bool {
     match sent {
-        OrderPrice::Limit { .. } => sent == seen,
+        OrderPrice::Limit { .. } | OrderPrice::AfterHoursClose { .. } => sent == seen,
         OrderPrice::Market | OrderPrice::BestLimit => true,
     }
 }
