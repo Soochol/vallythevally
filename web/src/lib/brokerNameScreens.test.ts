@@ -13,7 +13,6 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/features/system-settings/KiwoomKeyFields.tsx": "key_entry",
   "/src/features/system-settings/KiwoomIpHelp.tsx": "key_issue_guide",
   "/src/features/system-settings/kisAccount.ts": "key_entry",
-  "/src/features/accumulate-page/PublicAccumulatePage.tsx": "account_entry",
   "/src/lib/publicCopy.ts": "forbidden_word_pattern",
   "/src/api/outage/upstreamOutage.ts": "vendor_text_filter",
   "/src/features/system-settings/kiwoomKeys.ts": "server_message_match",
@@ -37,7 +36,6 @@ const NAMES_THE_CHOSEN_BROKER: Readonly<Record<string, string>> = {
   "/src/features/system-settings/KiwoomAccountList.tsx": "key_settings_group_heading",
   "/src/features/system-settings/kiwoomKeys.ts": "account_name_tag",
   "/src/features/system-settings/kiwoomPanel.ts": "key_settings_connect_button",
-  "/src/features/accumulate-page/accumulateModel.ts": "account_name_tag",
 };
 
 const filesMatching = (pattern: RegExp): string[] =>

@@ -22,6 +22,7 @@ export interface OrderTarget {
 export interface RetiredOrderStorage {
   dropOrderJournal(): Promise<void>;
   dropOrderSwitch(): Promise<void>;
+  dropAccumulateState(): Promise<void>;
 }
 
 export interface OrderDeskDeps<TPort extends OrderTarget = OrderTarget> {
@@ -151,6 +152,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.running = true;
     void this.deps.retired.dropOrderJournal().catch(() => undefined);
     void this.deps.retired.dropOrderSwitch().catch(() => undefined);
+    void this.deps.retired.dropAccumulateState().catch(() => undefined);
     return this.readLedger();
   }
 

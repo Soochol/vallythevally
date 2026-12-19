@@ -362,14 +362,6 @@ async function installSurrogateSite(
         body: JSON.stringify({ version: 1, open: [], claimed: [], results: [] }),
       });
     }
-    if (url.pathname === "/v1/accumulate/runs") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        headers: { "access-control-allow-origin": VAULT_ORIGIN, "access-control-allow-credentials": "true" },
-        body: JSON.stringify([]),
-      });
-    }
     return route.fulfill({ status: 404, body: "not found" });
   });
 
@@ -516,8 +508,6 @@ test("W1 리눅스 대리: TikkDesktop UA·/app/vault.html·앱 CSP에서 Shared
   expect(workerReq?.userAgent).toMatch(DESKTOP_UA_PATTERN);
   expect(workerReq?.csp).toContain("http://127.0.0.1:* ws://127.0.0.1:*");
   expect(engineWasmReq).toBeDefined();
-
-  await expect.poll(() => vaultRequests.some((req) => req.pathname.includes("accumulate_bg") && req.pathname.endsWith(".wasm"))).toBe(true);
 
   const vaultFrame = page.frames().find((frame) => frame.url().startsWith(`${VAULT_ORIGIN}/app/vault.html`))!;
   const idbKeys = await vaultFrame.evaluate(
@@ -689,15 +679,4 @@ test("W3 리눅스 대리: https 페이지의 금고 iframe·SharedWorker에서 
   expect(dialogs).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __surrogate?: { cspViolations: unknown[] } }).__surrogate?.cspViolations ?? [])).toEqual([]);
-});
-
-test("웹 모드(/vault.html)에서는 accumulate_bg.wasm을 내려받지 않는다", async ({ page, context, kisBridge }) => {
-  const { vaultRequests } = await installSurrogateSite(context, { bridge: kisBridge, vaultPath: "/vault.html" });
-  await page.goto(`${HTTPS_APP_ORIGIN}/`);
-  await waitVaultReady(page);
-  await postVault(page, { type: "engine_hello", id: 1, version: ENGINE_VERSION });
-  await waitEngineReady(page, 1);
-
-  expect(vaultRequests.some((req) => req.pathname.includes("engine_bg") && req.pathname.endsWith(".wasm"))).toBe(true);
-  expect(vaultRequests.some((req) => req.pathname.includes("accumulate_bg") && req.pathname.endsWith(".wasm"))).toBe(false);
 });

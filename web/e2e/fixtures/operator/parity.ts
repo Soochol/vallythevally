@@ -336,7 +336,6 @@ export async function overlayOperatorDirectSession(
 export function installOperatorContextRoutes(scenario: Scenario, account: string): void {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"], account });
   scenario.on("/api/book-replay/access", () => ({ body: { available: false } }));
-  scenario.on("/v1/accumulate/runs", () => ({ body: [] }));
   scenario.on("/v1/device-key", () => ({ body: {} }));
   scenario.on("/api/book-replay/catalog", () => ({ body: { items: [] } }));
   scenario.on((url) => /^\/api\/symbols\/[^/]+\/book-replay\/days$/.test(url.pathname), (request) => ({

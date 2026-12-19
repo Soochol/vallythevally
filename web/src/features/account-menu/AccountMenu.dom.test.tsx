@@ -3,10 +3,8 @@ import { act, fireEvent, render as renderElement, screen, waitFor } from "@testi
 import type { ReactElement } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { useAccumulateWorkerStore } from "../../accumulate-engine/workerStore";
 import type { AccountStatus } from "../../api/accountTypes";
 import { useServerModeStore } from "../../api/serverMode";
-import type { StoredRule } from "../../session/accumulate";
 import { useAccountStore } from "../../stores/account";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useUiStore } from "../../stores/ui";
@@ -37,7 +35,6 @@ beforeEach(() => {
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useKeyPresenceStore.getState().setVault({ type: "keys", count: 0 });
   useKeyPresenceStore.getState().setEngine("off");
-  useAccumulateWorkerStore.getState().reset();
 });
 
 afterEach(() => {
@@ -210,26 +207,6 @@ const seedDirectKey = () => {
   store.setOwner(KEY_ID, "owned");
 };
 
-const liveRule = (expiresAtMs: number): StoredRule => ({
-  version: 1,
-  signed: {
-    rule: {
-      id: "rule-live-1",
-      target: { broker: "kiwoom", brokerAccount: "5000000100" },
-      symbol: "005930",
-      basis: { kind: "amount", won: 100_000 },
-      cycle: { kind: "daily" },
-      atMinute: 570,
-      orderKind: "market",
-      priceCapWon: null,
-      expiresAtMs,
-    },
-    deviceKey: "D".repeat(43),
-    signedAtMs: 1_000,
-    signature: "S".repeat(64),
-  },
-});
-
 test("LogoutConfirm: 키가 있으면 키 삭제 토글이 기본 꺼짐으로 보이고, 키가 없으면 숨긴다", async () => {
   const noKey = render(<LogoutConfirm storage="browser_vault" onCancel={() => {}} />);
   expect(screen.queryByRole("switch", { name: "이 기기에서 키도 지우기" })).toBeNull();
@@ -244,7 +221,6 @@ test("LogoutConfirm: 키가 있으면 키 삭제 토글이 기본 꺼짐으로 �
       logout={logout}
       preflightDeps={{
         orders: () => ({ openOrders: async () => ({ orders: [] }) }),
-        isDesktopApp: () => false,
       }}
     />,
   );
@@ -270,7 +246,6 @@ test("LogoutConfirm: 미체결 주문 개수·0건·조회 실패를 정확히 �
       onCancel={() => {}}
       preflightDeps={{
         orders: () => ({ openOrders: async () => ({ orders: [{ orderNo: "1" }, { orderNo: "2" }] }) }),
-        isDesktopApp: () => false,
       }}
     />,
   );
@@ -283,7 +258,6 @@ test("LogoutConfirm: 미체결 주문 개수·0건·조회 실패를 정확히 �
       onCancel={() => {}}
       preflightDeps={{
         orders: () => ({ openOrders: async () => ({ orders: [] }) }),
-        isDesktopApp: () => false,
       }}
     />,
   );
@@ -297,67 +271,10 @@ test("LogoutConfirm: 미체결 주문 개수·0건·조회 실패를 정확히 �
       onCancel={() => {}}
       preflightDeps={{
         orders: () => ({ openOrders: async () => { throw new Error("timeout"); } }),
-        isDesktopApp: () => false,
       }}
     />,
   );
   await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toContain("미체결 주문을 확인하지 못했습니다. 로그아웃해도 이미 낸 주문은 취소되지 않습니다."));
-});
-
-test("LogoutConfirm: 데스크톱 앱에서 유효 모으기 규칙이 있을 때만 모으기 안내를 보이고 웹·만료·일시정지에서는 숨긴다", async () => {
-  const fetchWebRules = vi.fn(async () => [liveRule(20_000)]);
-  const webView = render(
-    <LogoutConfirm
-      storage="browser_vault"
-      onCancel={() => {}}
-      preflightDeps={{ isDesktopApp: () => false, fetchRules: fetchWebRules, now: () => 10_000 }}
-    />,
-  );
-  expect(fetchWebRules).not.toHaveBeenCalled();
-  expect(screen.getByRole("alertdialog").textContent).not.toContain("로그아웃 동안 모으기가 실행되지 않습니다.");
-  webView.unmount();
-
-  const activeView = render(
-    <LogoutConfirm
-      storage="browser_vault"
-      onCancel={() => {}}
-      preflightDeps={{ isDesktopApp: () => true, fetchRules: async () => [liveRule(20_000)], now: () => 10_000 }}
-    />,
-  );
-  await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toContain("로그아웃 동안 모으기가 실행되지 않습니다."));
-  activeView.unmount();
-
-  const expiredView = render(
-    <LogoutConfirm
-      storage="browser_vault"
-      onCancel={() => {}}
-      preflightDeps={{ isDesktopApp: () => true, fetchRules: async () => [liveRule(5_000)], now: () => 10_000 }}
-    />,
-  );
-  await act(async () => { await Promise.resolve(); });
-  expect(screen.getByRole("alertdialog").textContent).not.toContain("로그아웃 동안 모으기가 실행되지 않습니다.");
-  expiredView.unmount();
-
-  useAccumulateWorkerStore.getState().setSnapshot({
-    active: true,
-    paused: true,
-    dailyLimitWon: 1_000_000,
-    ruleCount: 1,
-    todaySpentWon: 0,
-    nextWakeMs: null,
-    nextRuns: [],
-    pendingCount: 0,
-  });
-  const fetchPausedRules = vi.fn(async () => [liveRule(20_000)]);
-  render(
-    <LogoutConfirm
-      storage="browser_vault"
-      onCancel={() => {}}
-      preflightDeps={{ isDesktopApp: () => true, fetchRules: fetchPausedRules, now: () => 10_000 }}
-    />,
-  );
-  expect(fetchPausedRules).not.toHaveBeenCalled();
-  expect(screen.getByRole("alertdialog").textContent).not.toContain("로그아웃 동안 모으기가 실행되지 않습니다.");
 });
 
 test("LogoutConfirm: 키 삭제 실패 시 대화상자를 유지하고 실패 사유를 alert로 표시하며 로그아웃하지 않는다", async () => {
@@ -373,7 +290,6 @@ test("LogoutConfirm: 키 삭제 실패 시 대화상자를 유지하고 실패 �
       }}
       preflightDeps={{
         orders: () => ({ openOrders: async () => ({ orders: [] }) }),
-        isDesktopApp: () => false,
       }}
     />,
   );
@@ -395,7 +311,6 @@ test("LogoutConfirm: 로그아웃 진행 중 Esc를 눌러도 확인 창이 닫�
       storage="browser_vault"
       onCancel={onCancel}
       logout={() => new Promise<void>((resolve) => { releaseLogout = resolve; })}
-      preflightDeps={{ isDesktopApp: () => false }}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
@@ -437,7 +352,6 @@ test("LogoutConfirm: 계좌 키가 발급 중일 때는 확인 중 상태를 유
       preflightDeps={{
         orders: () => ({ openOrders }),
         isBrokerDirectHere: () => true,
-        isDesktopApp: () => false,
       }}
     />,
   );

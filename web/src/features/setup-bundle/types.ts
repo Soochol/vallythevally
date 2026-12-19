@@ -11,7 +11,7 @@ export const BUNDLE_IMPORT_TITLE = "셋업 가져오기";
 
 export const MARKET_VALUES_RECOMPUTED_MESSAGE = "시세 값은 다시 계산됩니다";
 
-export type SupportedDocumentKind = Exclude<DocumentKind, "accumulate_rules">;
+export type SupportedDocumentKind = DocumentKind;
 
 export type BundleWireKind =
   | "watchlists"

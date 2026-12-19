@@ -1,12 +1,12 @@
 import { Link } from "react-router";
-import { AccumulateIcon, BacktestIcon, EtfIcon, HeatmapIcon, JournalIcon, MarketIcon, SlidersIcon, WorkspaceIcon } from "../../ui/icons";
+import { BacktestIcon, EtfIcon, HeatmapIcon, JournalIcon, MarketIcon, SlidersIcon, WorkspaceIcon } from "../../ui/icons";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { railPagesFor, type PageId } from "./pages";
 import { ThemeToggle } from "./ThemeToggle";
 import "./pageRail.css";
 
-const ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: JournalIcon, backtest: BacktestIcon, accumulate: AccumulateIcon, ops: SlidersIcon } as const;
+const ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: JournalIcon, backtest: BacktestIcon, ops: SlidersIcon } as const;
 
 export function PageRail({ page }: { page: PageId }) {
   const railPages = railPagesFor(usePublicMode(), { operator: useIsOperator() });

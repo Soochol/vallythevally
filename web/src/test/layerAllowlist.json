@@ -4,7 +4,6 @@
   "features/shell/RouteShell.tsx -> public-mode",
   "features/system-settings/SystemSettingsDialog.tsx -> public-mode",
   "features/workspace/WindowHost.tsx -> public-mode",
-  "feed/start.ts -> accumulate-engine",
   "layout/chartDefaults.ts -> chart",
   "layout/presets.ts -> chart",
   "layout/windows/indexSeries.ts -> chart",
@@ -23,8 +22,5 @@
   "stores/replay.ts -> chart",
   "stores/replay.ts -> replay",
   "stores/selection.ts -> chart",
-  "stores/ui.ts -> chart",
-  "vault/engine/accumulateHook.ts -> accumulate-engine",
-  "vault/engine/serviceTypes.ts -> accumulate-engine",
-  "vault/store.ts -> accumulate-engine"
+  "stores/ui.ts -> chart"
 ]

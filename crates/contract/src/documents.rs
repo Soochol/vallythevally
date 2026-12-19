@@ -63,14 +63,13 @@ pub enum DocumentKind {
     Drawings,
     Settings,
     HeatmapThemes,
-    AccumulateRules,
     SimilarPatterns,
     Strategies,
     Journal,
 }
 
 impl DocumentKind {
-    pub const ALL: [DocumentKind; 10] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes, DocumentKind::AccumulateRules, DocumentKind::SimilarPatterns, DocumentKind::Strategies, DocumentKind::Journal];
+    pub const ALL: [DocumentKind; 9] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes, DocumentKind::SimilarPatterns, DocumentKind::Strategies, DocumentKind::Journal];
 
     pub const fn wire_name(self) -> &'static str {
         match self {
@@ -80,7 +79,6 @@ impl DocumentKind {
             DocumentKind::Drawings => "drawings",
             DocumentKind::Settings => "settings",
             DocumentKind::HeatmapThemes => "heatmap_themes",
-            DocumentKind::AccumulateRules => "accumulate_rules",
             DocumentKind::SimilarPatterns => "similar_patterns",
             DocumentKind::Strategies => "strategies",
             DocumentKind::Journal => "journal",
@@ -99,7 +97,6 @@ impl DocumentKind {
             DocumentKind::Drawings => 1024 * 1024,
             DocumentKind::Settings => 64 * 1024,
             DocumentKind::HeatmapThemes => 160 * 1024,
-            DocumentKind::AccumulateRules => 4 * 1024,
             DocumentKind::SimilarPatterns => 64 * 1024,
             DocumentKind::Strategies => 144 * 1024,
             DocumentKind::Journal => JOURNAL_MONTH_BYTES,
@@ -119,7 +116,6 @@ impl DocumentKind {
             DocumentKind::Watchlists | DocumentKind::Screens | DocumentKind::Settings | DocumentKind::HeatmapThemes => id == SINGLETON_DOCUMENT_ID,
             DocumentKind::Layouts | DocumentKind::SimilarPatterns | DocumentKind::Strategies => DOCUMENT_ID_BYTES.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
             DocumentKind::Drawings => SymbolCode::parse(id).is_ok(),
-            DocumentKind::AccumulateRules => crate::accumulate::AccumulateRuleId::parse(id).is_ok(),
             DocumentKind::Journal => is_valid_journal_month_id(id),
         }
     }

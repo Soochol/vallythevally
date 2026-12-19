@@ -9,14 +9,13 @@ import { toBase64url } from "../bytes";
 import { parseVaultAccountId, type VaultAccountId } from "../config";
 import { ENGINE_VERSION } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
-import type { PersistedAccumulateState } from "../../accumulate-engine/persistedState";
 import { MARKET_COALESCE_MS, type BatcherTiming } from "./batcher";
 import { decodeMarketBatch } from "./marketWire";
 import { encodeMarketBatch } from "./marketWireEncode.testkit";
 import type { IntentVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
 import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtocol";
-import { EngineService, type AppPort, type ControlPort, type EngineStartHooks, type RunningEngine, type ServiceDeps, type VaultSignal, type WorkerStore } from "./service";
+import { EngineService, type AppPort, type ControlPort, type EngineStartHooks, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
 import { FakeClock } from "./testkit";
 import type { EngineCommandWire, EngineEvent, EngineMarketData } from "./types";
 
@@ -56,18 +55,12 @@ class FakeAppPort implements AppPort {
 class MemoryStore implements WorkerStore {
   storedKeys: StoredKey[] = [];
   disabled: string[] = [];
-  persistedAccumulate: unknown | null = null;
   journalDrops = 0;
   switchDrops = 0;
   keys = () => Promise.resolve([...this.storedKeys]);
   engineDisabledKeys = () => Promise.resolve([...this.disabled]);
   saveEngineDisabledKeys = (fingerprints: readonly string[]) => {
     this.disabled = [...fingerprints];
-    return Promise.resolve();
-  };
-  accumulateState = () => Promise.resolve(this.persistedAccumulate);
-  saveAccumulateState = (state: PersistedAccumulateState) => {
-    this.persistedAccumulate = state;
     return Promise.resolve();
   };
   dropOrderJournal = () => {
@@ -78,6 +71,7 @@ class MemoryStore implements WorkerStore {
     this.switchDrops += 1;
     return Promise.resolve();
   };
+  dropAccumulateState = () => Promise.resolve();
 }
 
 class FakeAudit extends FakeLedgerServer {
@@ -115,7 +109,6 @@ function rig(options: {
   keys?: StoredKey[];
   disabled?: string[];
   storesByAccount?: ReadonlyMap<VaultAccountId, MemoryStore>;
-  accumulate?: ServiceDeps["accumulate"];
 } = {}) {
   const clock = new FakeClock();
   const store = new MemoryStore();
@@ -143,7 +136,6 @@ function rig(options: {
       return Promise.resolve(options.storesByAccount?.get(account) ?? store);
     },
     createAudit: () => audit,
-    accumulate: options.accumulate,
     watchTab: (lockName, onGone) => {
       const entry = { onGone, cancelled: false };
       tabWatchers.set(lockName, entry);
@@ -860,36 +852,23 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(second.types()).toContain("ready");
   });
 
-  test("계정이 A에서 B로 바뀌면 A 키를 제거하고 A 포트를 분리하며 데스크·모으기 상태를 초기화한 뒤 B 저장소만 읽는다", async () => {
+  test("계정이 A에서 B로 바뀌면 A 키를 제거하고 A 포트를 분리하며 데스크 상태를 초기화한 뒤 B 저장소만 읽는다", async () => {
     const storeA = new MemoryStore();
     storeA.storedKeys = [STORED_A];
-    storeA.persistedAccumulate = { version: 1, settings: { paused: true, dailyLimitWon: 111_000 }, tradingDay: "20270118", todayLiveSpentWon: 50_000, pendingOrders: [], unresolvedOrders: [], pendingRecords: [] };
     const storeB = new MemoryStore();
     storeB.storedKeys = [STORED_B];
     storeB.disabled = [await idOf(STORED_B)];
-    storeB.persistedAccumulate = { version: 1, settings: { paused: false, dailyLimitWon: 999_000 }, tradingDay: "20270119", todayLiveSpentWon: 0, pendingOrders: [], unresolvedOrders: [], pendingRecords: [] };
 
-    let accountResets = 0;
-    const loadedStates: unknown[] = [];
     const r = rig({
       storesByAccount: new Map([
         [ACCOUNT_A, storeA],
         [ACCOUNT_B, storeB],
       ]),
-      accumulate: (host) => ({
-        onReady: () => {
-          void host.loadState().then((state) => loadedStates.push(state));
-        },
-        onAccountReset: () => {
-          accountResets += 1;
-        },
-      }),
     });
 
     const portA = new FakeAppPort();
     await r.start(portA, { account: ACCOUNT_A });
     await settle();
-    expect(loadedStates).toEqual([storeA.persistedAccumulate]);
 
     r.audit.openUnknown(KEY_ORDER, PLACE);
     await r.sendApp(portA, { type: "order_ledger_heard", version: r.audit.version });
@@ -905,7 +884,6 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.attach(new FakeControl(), portB, { account: ACCOUNT_B });
     await settle();
 
-    expect(accountResets).toBe(1);
     expect(r.commands).toContainEqual({ type: "remove_key", id: idA });
     expect(r.commands).toContainEqual({ type: "set_key_disabled", id: idB, disabled: true });
     expect(r.commands).toContainEqual({ type: "add_key", id: idB, key: STORED_B });
@@ -917,7 +895,6 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(readyAtB).toBeGreaterThanOrEqual(0);
     const replayedB = portB.got.slice(readyAtB).find((msg) => msg.type === "keys") as Extract<WorkerToApp, { type: "keys" }>;
     expect(replayedB.keys).toEqual([{ id: idB, broker: "kiwoom", alias: "보조", disabled: true }]);
-    expect(loadedStates.at(-1)).toEqual(storeB.persistedAccumulate);
 
     const portALenAfterSwitch = portA.got.length;
     await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_B });
@@ -925,15 +902,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("account null 또는 다른 계정의 changed 방송이 오면 즉시 잠그고 포트를 분리한다", async () => {
-    let accountResets = 0;
-    const r = rig({
-      keys: [STORED_A],
-      accumulate: () => ({
-        onAccountReset: () => {
-          accountResets += 1;
-        },
-      }),
-    });
+    const r = rig({ keys: [STORED_A] });
     const portA = new FakeAppPort();
     await r.start(portA, { account: ACCOUNT_A });
     await settle();
@@ -941,7 +910,6 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     r.commands.length = 0;
 
     await r.vaultSignal({ type: "account", account: null });
-    expect(accountResets).toBe(1);
     expect(r.commands).toContainEqual({ type: "remove_key", id: idA });
     expect(portA.got.at(-1)).toEqual({ type: "locked" });
 
@@ -953,7 +921,6 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.attach(new FakeControl(), portA2, { account: ACCOUNT_A });
     await settle();
     await r.vaultSignal({ type: "changed", reason: "key_saved", account: ACCOUNT_B });
-    expect(accountResets).toBe(2);
     expect(portA2.got.at(-1)).toEqual({ type: "locked" });
   });
 

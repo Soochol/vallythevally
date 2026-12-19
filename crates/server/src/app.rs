@@ -449,7 +449,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     };
     let mut collector = crate::collector::CollectorBoard::configured(config.collector_socket.clone());
     let default_telegram_path = || std::env::var_os("HOME").filter(|home| !home.is_empty()).map(|home| crate::collector::telegram::default_path(std::path::Path::new(&home)));
-    let accumulate_telegram: Option<Arc<crate::collector::telegram::Telegram>> = if let Some(board) = collector.take() {
+    let alert_telegram: Option<Arc<crate::collector::telegram::Telegram>> = if let Some(board) = collector.take() {
         let telegram_path = config.collector_telegram.clone().or_else(default_telegram_path);
         let telegram = match telegram_path.map(|path| crate::collector::telegram::Telegram::load(&path)).transpose() {
             Ok(telegram) => telegram.flatten().map(Arc::new),
@@ -466,7 +466,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         match telegram_path.map(|path| crate::collector::telegram::Telegram::load(&path)).transpose() {
             Ok(telegram) => telegram.flatten().map(Arc::new),
             Err(e) => {
-                tracing::warn!(error = %e, "텔레그램 설정 파일을 쓸 수 없어 주식 모으기 알림을 끕니다");
+                tracing::warn!(error = %e, "텔레그램 설정 파일을 쓸 수 없어 실시간 정지·원천 장애 알림을 끕니다");
                 None
             }
         }
@@ -502,7 +502,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         state.shared_data.start_passive(shared_dir.to_path_buf(), crate::shared_data::DEFAULT_POLL);
         tracing::info!(path = %shared_dir.display(), "수집 호가 공용 폴더를 보조 읽기로 연결했습니다");
     }
-    if let Some(telegram) = accumulate_telegram {
+    if let Some(telegram) = alert_telegram {
         tokio::spawn(crate::market::realtime_alert::notify_halts(state.hub.watch_realtime(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone())), clock.clone()));
         tokio::spawn(crate::kiwoom::upstream_alert::notify(state.rest.upstream_notices(), Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
     }

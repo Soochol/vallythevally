@@ -4,9 +4,8 @@ use super::session_cache::{Forget, SessionCache, SessionCacheStats};
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{AfterCommit, Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
-use super::{AccountProfile, AccumulateClaim, ClaimOrigin, ClaimOutcome, ClaimStep, RELEASE_APP_CLAIM, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
+use super::{AccountProfile, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
 use crate::secrets::{Secret, random_bytes, sha256, sha256_bytes};
-use contract::accumulate::{AccumulatePlan, AccumulateRunRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
@@ -512,98 +511,6 @@ impl SqliteStore {
         sqlx::query_scalar("SELECT COUNT(*) FROM vault_blobs").fetch_one(&self.readers).await
     }
 
-    pub async fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> Result<bool, sqlx::Error> {
-        let reply = serde_json::to_string(&record.reply).map_err(encode_error)?;
-        self.synced(move |connection| {
-            Box::pin(async move {
-                let inserted = sqlx::query("INSERT INTO accumulate_runs (account_id, rule_id, run_date, at_ms, reply) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING")
-                    .bind(account.as_bytes().as_slice())
-                    .bind(record.rule_id.as_str())
-                    .bind(&record.run_date)
-                    .bind(record.at_ms)
-                    .bind(reply)
-                    .execute(&mut *connection)
-                    .await?
-                    .rows_affected();
-                Ok(Verdict::Commit(inserted == 1))
-            })
-        })
-        .await
-    }
-
-    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<AccumulateClaim>, sqlx::Error> {
-        let row = sqlx::query(CLAIMED_PLAN).bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.readers).await?;
-        row.as_ref().map(decode_accumulate_claim).transpose()
-    }
-
-    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<AccumulatePlan>, at_ms: i64) -> Result<ClaimOutcome, sqlx::Error> {
-        let body = serde_json::to_string(&claim.plan).map_err(encode_error)?;
-        let (rule_id, run_date) = (rule_id.to_owned(), run_date.to_owned());
-        self.synced(move |connection| {
-            Box::pin(async move {
-                let held = sqlx::query(CLAIMED_PLAN).bind(account.as_bytes().as_slice()).bind(&rule_id).bind(&run_date).fetch_optional(&mut *connection).await?;
-                let held = held.as_ref().map(decode_accumulate_claim).transpose()?;
-                if let ClaimStep::Answer(outcome) = ClaimStep::of(held, claim, stale) {
-                    return Ok(Verdict::Commit(outcome));
-                }
-                sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, origin, claimed_at_ms, claimant) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (account_id, rule_id, run_date) DO UPDATE SET plan = EXCLUDED.plan, claimed_at_ms = EXCLUDED.claimed_at_ms")
-                    .bind(account.as_bytes().as_slice())
-                    .bind(&rule_id)
-                    .bind(&run_date)
-                    .bind(body)
-                    .bind(claim.origin.as_str())
-                    .bind(at_ms)
-                    .bind(claim.claimant.map(|claimant| claimant.as_bytes().to_vec()))
-                    .execute(&mut *connection)
-                    .await?;
-                Ok(Verdict::Commit(ClaimOutcome::Claimed(claim.plan)))
-            })
-        })
-        .await
-    }
-
-    pub async fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
-        let (rule_id, run_date) = (rule_id.to_owned(), run_date.to_owned());
-        self.synced(move |connection| {
-            Box::pin(async move {
-                let release = format!("{RELEASE_APP_CLAIM} AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1)");
-                let deleted = sqlx::query(sqlx::AssertSqlSafe(release))
-                    .bind(account.as_bytes().as_slice())
-                    .bind(&rule_id)
-                    .bind(&run_date)
-                    .execute(&mut *connection)
-                    .await?
-                    .rows_affected();
-                Ok(Verdict::Commit(deleted == 1))
-            })
-        })
-        .await
-    }
-
-    pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
-        let found: Option<i64> = sqlx::query_scalar("SELECT at_ms FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1)").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.readers).await?;
-        Ok(found.is_some())
-    }
-
-    pub async fn accumulate_runs(&self, account: AccountId, limit: usize) -> Result<Vec<AccumulateRunRecord>, sqlx::Error> {
-        let rows = sqlx::query("SELECT rule_id, run_date, at_ms, reply FROM accumulate_runs WHERE account_id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1) ORDER BY at_ms DESC, rule_id DESC LIMIT $2")
-            .bind(account.as_bytes().as_slice())
-            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
-            .fetch_all(&self.readers)
-            .await?;
-        rows.iter()
-            .map(|row| {
-                let rule_id: String = row.get("rule_id");
-                Ok(AccumulateRunRecord {
-                    rule_id: contract::accumulate::AccumulateRuleId::parse(&rule_id).map_err(|_| corrupt("accumulate_runs.rule_id"))?,
-                    run_date: row.get("run_date"),
-                    at_ms: row.get("at_ms"),
-                    reply: serde_json::from_str(row.get::<&str, _>("reply")).map_err(decode_error)?,
-                })
-            })
-            .collect()
-    }
-
     pub async fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
         let statement = match mark {
             SignatureMark::Ticket => "UPDATE sessions SET last_ticket_signed_at_ms = $1 WHERE token_hash = $2 AND last_ticket_signed_at_ms < $1",
@@ -646,15 +553,6 @@ impl SqliteStore {
         })
         .await
     }
-}
-
-const CLAIMED_PLAN: &str = "SELECT plan, origin, claimant FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1)";
-
-fn decode_accumulate_claim(row: &SqliteRow) -> Result<AccumulateClaim, sqlx::Error> {
-    let plan = serde_json::from_str(row.get::<&str, _>("plan")).map_err(decode_error)?;
-    let origin = ClaimOrigin::parse(row.get::<&str, _>("origin")).ok_or_else(|| corrupt("accumulate_claims.origin"))?;
-    let claimant = row.get::<Option<Vec<u8>>, _>("claimant").map(|bytes| bytes.try_into().map(DeviceKeyFingerprint::from_bytes).map_err(|_| corrupt("accumulate_claims.claimant"))).transpose()?;
-    Ok(AccumulateClaim { plan, origin, claimant })
 }
 
 fn vault_blob_view(row: &SqliteRow) -> Result<VaultBlobView, sqlx::Error> {

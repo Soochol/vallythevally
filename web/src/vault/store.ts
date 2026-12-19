@@ -1,4 +1,3 @@
-import type { PersistedAccumulateState } from "../accumulate-engine/persistedState";
 import { buffer, concat, utf8 } from "./bytes";
 import { takesKeyField } from "./brokerKeys";
 import type { VaultAccountId } from "./config";
@@ -9,7 +8,7 @@ const STORE = "vault";
 const BROKER_KEY_CONTEXT = utf8("tikk-broker-key-v1\0");
 const BROKER_WIRE: Record<VaultBroker, number> = { kiwoom: 1, kis: 2 };
 const ACCOUNT_NO_MAX = 20;
-const SCOPED_RECORD_IDS = ["keys", "engineDisabledKeys", "accumulateState"] as const;
+const SCOPED_RECORD_IDS = ["keys", "engineDisabledKeys"] as const;
 
 type ScopedRecordId = (typeof SCOPED_RECORD_IDS)[number];
 
@@ -163,12 +162,8 @@ export class AccountVaultStore {
     return this.ops.clearScopedKeys(this.account);
   }
 
-  accumulateState(): Promise<unknown | null> {
-    return this.loadScoped<unknown | null>("accumulateState", null);
-  }
-
-  saveAccumulateState(state: PersistedAccumulateState): Promise<void> {
-    return this.ops.writeScoped("accumulateState", this.account, state);
+  dropAccumulateState(): Promise<void> {
+    return this.ops.removeKey("accumulateState");
   }
 
   dropOrderJournal(): Promise<void> {

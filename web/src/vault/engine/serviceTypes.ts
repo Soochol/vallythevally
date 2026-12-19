@@ -1,9 +1,7 @@
-import type { PersistedAccumulateState } from "../../accumulate-engine/persistedState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { VaultAccountId } from "../config";
 import type { VaultFailure } from "../protocol";
 import type { BatcherDeps, BatcherTiming } from "./batcher";
-import type { AccumulateHookFactory } from "./accumulateHook";
 import type { EngineEndpoints } from "./endpoints";
 import type { EngineKeySource, VaultBroadcastMessage } from "./keys";
 import type { KisBridgeConfig } from "./kisBridge";
@@ -31,8 +29,6 @@ export interface RunningEngine {
 
 export interface WorkerStore extends EngineKeySource, RetiredOrderStorage {
   saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void>;
-  accumulateState?(): Promise<unknown | null>;
-  saveAccumulateState?(state: PersistedAccumulateState): Promise<void>;
 }
 
 export interface EngineStartHooks {
@@ -61,7 +57,6 @@ export interface ServiceDeps extends BatcherDeps {
   readonly checkPublicIp?: () => Promise<string | null>;
   readonly watchTab?: (lockName: string, onGone: () => void) => () => void;
   readonly onVaultChange?: (onSignal: (signal: VaultSignal) => void) => () => void;
-  readonly accumulate?: AccumulateHookFactory | null;
 }
 
 export type PortTarget = OrderTarget & QueryTarget;

@@ -7,7 +7,7 @@ import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS } from "../../layout/kinds";
 import { layoutCommands, useLayoutsStore } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
-import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, DockIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
+import { BacktestIcon, CameraIcon, CopyIcon, DockIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
 import { isPublicMode } from "../../api/serverMode";
 import { isOperator } from "../../session/session";
 import { railPagesFor } from "../page-rail/pages";
@@ -45,7 +45,7 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
   },
 });
 
-const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, accumulate: AccumulateIcon, ops: SlidersIcon } as const;
+const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, ops: SlidersIcon } as const;
 
 const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS.map((kind): SearchCommand => ({
   id: `add-window-${kind}`,

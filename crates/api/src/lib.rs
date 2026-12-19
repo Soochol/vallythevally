@@ -2,7 +2,6 @@ pub mod admission;
 mod app;
 mod app_login;
 pub mod connector;
-pub mod accumulate;
 pub mod clock;
 pub mod config;
 pub mod documents;

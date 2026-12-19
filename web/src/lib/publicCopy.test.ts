@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import type { Broker } from "../api/generated/Broker";
 import type { KiwoomLinkProblem } from "../api/generated/KiwoomLinkProblem";
 import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
-import * as accumulateModel from "../features/accumulate-page/accumulateModel";
 import * as keyOwnerCopy from "../features/direct-feed/keyOwnerCopy";
 import * as directFeedCopy from "../vault-client/directFeedCopy";
 import * as todayOnlyNotice from "../features/journal-page/TodayOnlyNotice";
@@ -57,7 +56,6 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
   "/src/features/order/orderAccount.ts": orderAccount,
   "/src/orders/order/orderCapabilities.ts": orderCapabilities,
-  "/src/features/accumulate-page/accumulateModel.ts": accumulateModel,
   "/src/features/sunset/copy.ts": sunsetCopy,
   "/src/features/relay-limits/copy.ts": relayLimitsCopy,
   "/src/features/order/statusText.ts": orderStatusText,
@@ -84,7 +82,6 @@ const ALL_BROKERS: readonly Broker[] = ["kiwoom", "kis"];
 const FULL_CAPABILITIES: TradingCapabilities = BROKERS.kiwoom.trading;
 const KRX_ONLY_CAPABILITIES: TradingCapabilities = { ...FULL_CAPABILITIES, venues: ["krx"] };
 const SOR_ONLY_CAPABILITIES: TradingCapabilities = { ...FULL_CAPABILITIES, venues: ["sor"], prices: ["limit"], amend: "none" };
-const LIMIT_ONLY_CAPABILITIES: TradingCapabilities = { ...FULL_CAPABILITIES, prices: ["limit"] };
 
 const ALL_LINK_PROBLEMS: readonly KiwoomLinkProblem[] = [
   "authBlocked8050",
@@ -108,22 +105,6 @@ function orderCapabilityNotices(): readonly string[] {
     ] as const) {
       const choice = orderCapabilities.settleRoute(capabilities, wanted, false, broker);
       if (choice.notice !== null) notices.push(choice.notice);
-    }
-  }
-  return notices;
-}
-
-function accumulateGuidanceTexts(): readonly string[] {
-  const notices: string[] = [
-    accumulateModel.UNSUPPORTED_ORDER_KIND_HINT,
-    ...Object.values(accumulateModel.ORDER_KIND_LABEL),
-    ...Object.values(accumulateModel.OUTCOME_LABEL),
-    ...Object.values(accumulateModel.SKIP_REASON_LABEL),
-  ];
-  for (const broker of ALL_BROKERS) {
-    for (const wanted of ["market", "best_limit"] as const) {
-      const settled = accumulateModel.settleOrderKind(LIMIT_ONLY_CAPABILITIES, wanted, broker);
-      if (settled.notice !== null) notices.push(settled.notice);
     }
   }
   return notices;
@@ -222,14 +203,13 @@ describe("공개 화면 문구 전체 검사", () => {
     expect(findPublicCopyViolations(groups)).toEqual([]);
   });
 
-  test("직결·주문·모으기·퇴역·중계 안내 문구 묶음 전체에 금지어가 없다", () => {
+  test("직결·주문·퇴역·중계 안내 문구 묶음 전체에 금지어가 없다", () => {
     const groups: readonly (readonly [string, readonly string[]])[] = [
       ["직결 키·자리·IP", directFeedCopy.DIRECT_TEXTS],
       ["결과 모름", [...unresolvedText.UNRESOLVED_TEXTS, unresolvedText.acceptedText("0001234")]],
       ["오늘만 안내", [todayOnlyNotice.TODAY_ONLY_TEXT, todayOnlyNotice.BACK_TO_TODAY_TEXT, todayOnlyNotice.PAST_UNAVAILABLE_DETAIL_TEXT, todayOnlyNotice.pastLimitText("2026-08-21")]],
       ["주문 잠금", [orderAccount.ORDER_LOCK_TEXT, orderAccount.FALLBACK_NOTICE, orderAccount.MANAGE_ACCOUNTS_TEXT]],
       ["주문 가능 여부 안내", orderCapabilityNotices()],
-      ["모으기 안내", accumulateGuidanceTexts()],
       ["앱 전용 주문 퇴역 안내", [sunsetCopy.SUNSET_TITLE, sunsetCopy.SUNSET_TEXT, sunsetCopy.SUNSET_CONFIRM_ACTION]],
       [
         "중계 한도",
@@ -253,15 +233,11 @@ describe("공개 화면 문구 전체 검사", () => {
     expect(findPublicCopyViolations(groups)).toEqual([]);
   });
 
-  test("F11a 회귀: 주문 경로와 모으기 호가 안내에 키움·한투 이름이 들어가지 않는다", () => {
+  test("F11a 회귀: 주문 경로 안내에 키움·한투 이름이 들어가지 않는다", () => {
     for (const broker of ALL_BROKERS) {
       const routeNotice = orderCapabilities.settleRoute(KRX_ONLY_CAPABILITIES, "combined", false, broker).notice;
       expect(routeNotice).toBe("이 계좌는 SOR 경로를 지원하지 않아 KRX로 바꿨습니다");
       expect(findForbiddenPublicCopy(routeNotice!)).toBeNull();
-
-      const kindNotice = accumulateModel.settleOrderKind(LIMIT_ONLY_CAPABILITIES, "best_limit", broker).notice;
-      expect(kindNotice).toBe("이 계좌는 최유리 지정가를 지원하지 않아 현재가 지정가로 바꿨습니다");
-      expect(findForbiddenPublicCopy(kindNotice!)).toBeNull();
     }
   });
 });

@@ -117,7 +117,6 @@ describe("셋업 묶음 코덱과 왕복", () => {
 
     const exported = await exportBundle({ fetcher: api.fetch });
     expect(exported.bundle).toEqual(source);
-    expect(exported.bundle.documents.some((d) => d.kind === "accumulate_rules" || d.kind === "accumulate_rule")).toBe(false);
   });
 
   test("모르는 종류·칸은 가져오지 않은 항목으로 보존하고 데스크톱 전용 항목은 안내만 하고 쓰지 않는다", async () => {
@@ -136,11 +135,11 @@ describe("셋업 묶음 코덱과 왕복", () => {
     const parsed = parseBundleText(JSON.stringify(raw));
     expect(parsed.items).toEqual([]);
     expect(parsed.desktopOnly).toEqual([
-      { wireKind: "accumulate_rules", label: "모으기 규칙", count: 1, message: DESKTOP_ONLY_MESSAGE },
       { wireKind: "order_commands", label: "주문 명령", count: 1, message: DESKTOP_ONLY_MESSAGE },
     ]);
     expect(parsed.unimported.map((u) => [u.label, u.count])).toEqual([
       ["extraMeta", 1],
+      ["accumulate_rules", 1],
       ["auto_orders", 1],
       ["future_widget", 1],
       ["deleted", 1],

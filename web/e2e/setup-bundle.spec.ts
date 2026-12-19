@@ -132,7 +132,7 @@ test("공개 모드에서 계정 A 셋업을 내보내 계정 B로 가져오면 
   });
 });
 
-test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안내만 보이고 쓰기 요청이 없다", async ({ page, scenario }) => {
+test("겹침 기본은 건너뛰기이며 주문 명령만 든 묶음은 안내만 보이고 쓰기 요청이 없다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION_B);
   scenario.documents.saveWatchlists({
     revision: 50,
@@ -152,12 +152,12 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
   const desktopOnlyBundle = {
     version: 1,
     documents: [
-      { kind: "accumulate_rules", id: "acc-1", revision: 1, deleted: false, body: { name: "매월 적립" } },
+      { kind: "order_commands", id: "oc-1", revision: 1, deleted: false, body: { cmd: "buy" } },
     ],
   };
 
   await dlg.getByLabel("셋업 묶음 파일 선택").setInputFiles({
-    name: "accumulate-only.json",
+    name: "order-commands-only.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(desktopOnlyBundle), "utf8"),
   });

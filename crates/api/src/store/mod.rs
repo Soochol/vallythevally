@@ -335,62 +335,6 @@ pub enum DeviceBind {
     NoSession,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClaimOrigin {
-    App,
-    Server,
-}
-
-impl ClaimOrigin {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            ClaimOrigin::App => "app",
-            ClaimOrigin::Server => "server",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "app" => Some(ClaimOrigin::App),
-            "server" => Some(ClaimOrigin::Server),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AccumulateClaim {
-    pub plan: contract::accumulate::AccumulatePlan,
-    pub origin: ClaimOrigin,
-    pub claimant: Option<DeviceKeyFingerprint>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ClaimStep {
-    Write,
-    Answer(ClaimOutcome),
-}
-
-impl ClaimStep {
-    pub(super) fn of(held: Option<AccumulateClaim>, wanted: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>) -> Self {
-        let Some(held) = held else { return ClaimStep::Write };
-        match (held.origin, wanted.origin) {
-            (ClaimOrigin::App, ClaimOrigin::App) if wanted.claimant.is_some() && held.claimant == wanted.claimant => ClaimStep::Write,
-            (ClaimOrigin::Server, ClaimOrigin::Server) if stale == Some(held.plan) => ClaimStep::Write,
-            (ClaimOrigin::Server, ClaimOrigin::Server) => ClaimStep::Answer(ClaimOutcome::Claimed(held.plan)),
-            _ => ClaimStep::Answer(ClaimOutcome::OwnedByOther(held)),
-        }
-    }
-}
-
-pub(super) const RELEASE_APP_CLAIM: &str = "DELETE FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND origin = 'app' AND NOT EXISTS (SELECT 1 FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3)";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClaimOutcome {
-    Claimed(contract::accumulate::AccumulatePlan),
-    OwnedByOther(AccumulateClaim),
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountChange {
     pub account: AccountId,

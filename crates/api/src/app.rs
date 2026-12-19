@@ -162,7 +162,6 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .route("/v1/audit", get(audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
-        .merge(crate::accumulate::routes())
         .merge(crate::internal_orders::routes())
         .merge(crate::key_owner::routes())
         .merge(crate::orders_user::routes())

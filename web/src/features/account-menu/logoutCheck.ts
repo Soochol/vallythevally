@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { useAccumulateWorkerStore } from "../../accumulate-engine/workerStore";
 import type { Broker } from "../../api/generated/contract/Broker";
-import { withReadRetry } from "../../api/retry";
 import type { EngineState, VaultReport } from "../../feed/enginePort";
 import { accountRefOf } from "../../orders/orders";
 import { ordersRuntime } from "../../orders/start";
-import { fetchRules, type StoredRule } from "../../session/accumulate";
-import { isBrokerDirectHere, isDesktopApp } from "../../shell";
+import { isBrokerDirectHere } from "../../shell";
 import { useKeyPresenceStore, type PresenceKey } from "../../stores/keyPresence";
 import type { AppOnlyAccountListing } from "../../vault/engine/keys";
 import type { KeyStorage } from "./accountMenuView";
@@ -17,14 +14,9 @@ export type OpenOrdersNotice =
   | { readonly kind: "open"; readonly count: number }
   | { readonly kind: "failed"; readonly knownCount: number };
 
-export type AccumulateNotice =
-  | { readonly kind: "none" }
-  | { readonly kind: "active_live" };
-
 export interface LogoutPreflight {
   readonly hasDeviceKeys: boolean;
   readonly openOrders: OpenOrdersNotice;
-  readonly accumulate: AccumulateNotice;
 }
 
 export interface LogoutOrdersSource {
@@ -33,9 +25,6 @@ export interface LogoutOrdersSource {
 
 export interface LogoutPreflightDeps {
   readonly orders?: () => LogoutOrdersSource | null;
-  readonly isDesktopApp?: () => boolean;
-  readonly fetchRules?: (signal?: AbortSignal) => Promise<readonly StoredRule[]>;
-  readonly now?: () => number;
   readonly isBrokerDirectHere?: (broker: Broker) => boolean;
 }
 
@@ -123,10 +112,6 @@ export function summarizeOpenOrders(
   return count > 0 ? { kind: "open", count } : { kind: "none" };
 }
 
-export function hasActiveLiveAccumulateRule(rules: readonly StoredRule[], nowMs: number): boolean {
-  return rules.some((entry) => entry.signed.rule.expiresAtMs > nowMs);
-}
-
 const LOGOUT_WARNING_KEEP: Record<KeyStorage, string> = {
   browser_vault: "이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.",
   keychain: "이 기기의 로그인이 끝납니다. 키는 이 PC 키체인에 남습니다.",
@@ -144,10 +129,6 @@ type AsyncOpenOrderResult = {
   readonly notice: OpenOrdersNotice;
 };
 
-type RuleFetchState =
-  | { readonly status: "loaded"; readonly rules: readonly StoredRule[] }
-  | { readonly status: "failed" };
-
 const defaultOrdersSource = (): LogoutOrdersSource | null => ordersRuntime()?.orders ?? null;
 
 export function useLogoutPreflight(deps?: LogoutPreflightDeps): LogoutPreflight {
@@ -155,13 +136,8 @@ export function useLogoutPreflight(deps?: LogoutPreflightDeps): LogoutPreflight 
   const engine = useKeyPresenceStore((state) => state.engine);
   const keys = useKeyPresenceStore((state) => state.keys);
   const appOnlyAccounts = useKeyPresenceStore((state) => state.appOnlyAccounts);
-  const workerSnapshot = useAccumulateWorkerStore((state) => state.snapshot);
-
-  const depsRef = useRef(deps);
-  depsRef.current = deps;
 
   const [asyncOpenOrders, setAsyncOpenOrders] = useState<AsyncOpenOrderResult | null>(null);
-  const [ruleState, setRuleState] = useState<RuleFetchState | null>(null);
 
   const directHere = deps?.isBrokerDirectHere ?? isBrokerDirectHere;
   const presence: PresenceKeySummary = { vault, engine, keys, appOnlyAccounts };
@@ -174,9 +150,6 @@ export function useLogoutPreflight(deps?: LogoutPreflightDeps): LogoutPreflight 
   const ordersClientRef = useRef(ordersClient);
   ordersClientRef.current = ordersClient;
   const hasOrdersClient = ordersClient !== null;
-
-  const desktop = (deps?.isDesktopApp ?? isDesktopApp)();
-  const paused = workerSnapshot?.paused === true;
 
   useEffect(() => {
     if (querySignature === "" || !hasOrdersClient) {
@@ -201,26 +174,6 @@ export function useLogoutPreflight(deps?: LogoutPreflightDeps): LogoutPreflight 
     };
   }, [querySignature, hasOrdersClient]);
 
-  useEffect(() => {
-    if (!desktop || paused) {
-      setRuleState(null);
-      return;
-    }
-    const controller = new AbortController();
-    const loadRules = depsRef.current?.fetchRules ?? fetchRules;
-    void withReadRetry((s) => loadRules(s), controller.signal).then(
-      (rules) => {
-        if (!controller.signal.aborted) setRuleState({ status: "loaded", rules });
-      },
-      () => {
-        if (!controller.signal.aborted) setRuleState({ status: "failed" });
-      },
-    );
-    return () => {
-      controller.abort();
-    };
-  }, [desktop, paused]);
-
   let openOrders: OpenOrdersNotice;
   switch (plan.kind) {
     case "none":
@@ -243,15 +196,5 @@ export function useLogoutPreflight(deps?: LogoutPreflightDeps): LogoutPreflight 
       break;
   }
 
-  let accumulate: AccumulateNotice = { kind: "none" };
-  if (desktop && !paused) {
-    if (ruleState?.status === "loaded") {
-      const nowMs = (deps?.now ?? Date.now)();
-      accumulate = hasActiveLiveAccumulateRule(ruleState.rules, nowMs) ? { kind: "active_live" } : { kind: "none" };
-    } else if (ruleState?.status === "failed") {
-      accumulate = workerSnapshot !== null && workerSnapshot.ruleCount > 0 ? { kind: "active_live" } : { kind: "none" };
-    }
-  }
-
-  return { hasDeviceKeys, openOrders, accumulate };
+  return { hasDeviceKeys, openOrders };
 }

@@ -1,5 +1,7 @@
 # 운영자도 정문만 쓰고, 운영 화면은 읽기 전용 운영 라우트이며, 서버를 움직이는 조작은 관리 채널에 남긴다
 
+> **후속 결정:** 주식 모으기는 없앴다([ADR 0109](0109-stock-accumulation-is-removed.md)).
+
 운영자도 `https://tikk.trading` 정문만 쓴다. 서버 PC의 공용 정문(`tikk-api`, `tikk-feed`)과 별도로 있던 1인용 운영자 리스너(`vally-server`, `tailscale serve` 443)는 퇴역 대상이다. 이중 구성은 배포 절차, 사용자 DB, 스크리너·ETF 쓰기 경로, 운영자 시세·주문 키 관리를 두 벌로 남기기 때문이다.
 
 [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)가 주문·계좌·내 종목 실시간을 사용자 PC 직결 엔진으로 옮기고 공용 실시간을 수집기 탭으로 단일화했다. 정문에는 백테스트, 유사 패턴, 스크리너 읽기 사본, 고래 창, 문서 9종, 히트맵 카탈로그 게시가 들어 있다. 이 결정이 없애는 대상은 서버 PC의 `vally-server` 운영 배포이며, 프리뷰(`tailscale serve` 8443 → 8082)는 남긴다.

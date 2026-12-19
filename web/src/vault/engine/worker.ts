@@ -1,6 +1,5 @@
 import init, { EngineHandle } from "../../wasm/engine/engine.js";
 import { VaultStore } from "../store";
-import { resolveAccumulateHook, type AccumulateRegistrationModule } from "./accumulateHook";
 import { EngineHost } from "./host";
 import { parseVaultBroadcast, VAULT_CHANGED_CHANNEL } from "./keys";
 import { workerOrderAudit } from "./orderBatch";
@@ -66,8 +65,6 @@ function openBaseStore(): Promise<VaultStore> {
   return opening;
 }
 
-const accumulateModules = import.meta.glob<AccumulateRegistrationModule>("../../accumulate-engine/register.ts", { eager: true });
-
 const service = new EngineService({
   now: () => Date.now(),
   epochNow: () => performance.timeOrigin + performance.now(),
@@ -86,7 +83,6 @@ const service = new EngineService({
   checkPublicIp: () => checkPublicIp({ fetch: (url, init) => fetch(url, init), signal: () => AbortSignal.timeout(8_000) }),
   watchTab,
   onVaultChange,
-  accumulate: resolveAccumulateHook(accumulateModules),
   startEngine: async (bytes, endpoints, onEvent, onMarket, hooks): Promise<RunningEngine> => {
     await init({ module_or_path: bytes });
     const kisBridge = hooks.kisBridge ?? null;

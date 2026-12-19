@@ -1,7 +1,6 @@
 //! 브라우저 계약(backend.md §8). 이 모듈의 타입만 JSON으로 나가고 들어온다.
 //! ts-rs가 `web/src/api/generated/`에 TypeScript 정의를 쓴다(`cargo test`).
 
-pub mod accumulate;
 pub mod chart;
 pub mod common;
 pub mod documents;
@@ -22,7 +21,6 @@ pub mod ws;
 #[cfg(test)]
 mod tests;
 
-pub use accumulate::*;
 pub use chart::*;
 pub use common::*;
 pub use documents::*;

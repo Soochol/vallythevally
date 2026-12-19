@@ -48,12 +48,10 @@ export type ControlToWorker =
   | { readonly type: "shell_bridge"; readonly bridge: KisBridgeConfig }
   | { readonly type: "module"; readonly bytes: ArrayBuffer }
   | { readonly type: "module_failed" }
-  | { readonly type: "accumulate_module"; readonly bytes: ArrayBuffer }
-  | { readonly type: "accumulate_module_failed" }
   | { readonly type: "lock" }
   | { readonly type: "bye"; readonly tabLock?: string };
 
-export type WorkerToControl = { readonly type: "need_module" } | { readonly type: "need_accumulate_module" };
+export type WorkerToControl = { readonly type: "need_module" };
 
 export type AppToWorker =
   | { readonly type: "command"; readonly id?: number; readonly command: EngineAppCommand }
@@ -63,7 +61,6 @@ export type AppToWorker =
   | { readonly type: "query"; readonly id: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "market_query"; readonly id: number; readonly query: EngineMarketQuery }
   | { readonly type: "market_query_cancel"; readonly id: number }
-  | { readonly type: "accumulate"; readonly id: number; readonly action: string; readonly payload?: unknown }
   | { readonly type: "public_ip"; readonly id: number }
   | { readonly type: "bye" };
 
@@ -79,15 +76,12 @@ export type WorkerToApp =
   | { readonly type: "order_result"; readonly id: number; readonly key: string; readonly outcome: GatewayOutcome; readonly text?: string; readonly timing?: OrderTiming }
   | { readonly type: "query_result"; readonly id: number; readonly outcome: GatewayOutcome; readonly text?: string }
   | { readonly type: "market_query_result"; readonly id: number; readonly outcome: EngineMarketQueryOutcome }
-  | { readonly type: "accumulate_result"; readonly id: number; readonly payload: unknown }
-  | { readonly type: "accumulate_event"; readonly event: unknown }
   | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
   | { readonly type: "failed"; readonly id: number; readonly code: VaultFailure }
   | { readonly type: "market_bin"; readonly buffer: ArrayBuffer; readonly timing?: MarketTiming };
 
 export const APP_EVENT_TYPES: readonly string[] = ["key", "key_account", "seats", "session"];
 
-const ACCUMULATE_ACTION = /^[a-z0-9_.-]{1,64}$/;
 const WITHDRAWN_KEY = /^[A-Za-z0-9_-]{16,64}$/;
 const STOCK_SYMBOL = /^[0-9A-Z]{6}$/;
 const INDEX_SYMBOL = /^IDX:[0-9]{3}$/;
@@ -221,7 +215,7 @@ export type ParsedAppPortMessage = AppToWorker | { readonly type: "unknown"; rea
 
 export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-  const { type, id, command, order, tClick, target, query, version, action, payload, key } = raw as Record<string, unknown>;
+  const { type, id, command, order, tClick, target, query, version, key } = raw as Record<string, unknown>;
   if (type === "bye") return { type: "bye" };
   if (type === "order_withdraw") return typeof key === "string" && WITHDRAWN_KEY.test(key) ? { type: "order_withdraw", key } : null;
   if (type === "order_ledger_heard") return typeof version === "number" && Number.isSafeInteger(version) && version >= 0 ? { type: "order_ledger_heard", version } : null;
@@ -249,10 +243,6 @@ export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
     return parsed ? { type: "market_query", id, query: parsed } : { type: "unknown", id };
   }
   if (type === "market_query_cancel") return { type: "market_query_cancel", id };
-  if (type === "accumulate") {
-    if (typeof action !== "string" || !ACCUMULATE_ACTION.test(action)) return { type: "unknown", id };
-    return payload === undefined ? { type: "accumulate", id, action } : { type: "accumulate", id, action, payload };
-  }
   if (type === "public_ip") return { type: "public_ip", id };
   return { type: "unknown", id };
 }

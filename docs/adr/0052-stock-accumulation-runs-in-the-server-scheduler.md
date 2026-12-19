@@ -1,5 +1,7 @@
 # 주식 모으기는 엔진 워커가 서명된 규칙 문서로 실행하고, 회차는 서버에 먼저 기록한다
 
+> **후속 결정:** 주식 모으기는 없앴다([ADR 0109](0109-stock-accumulation-is-removed.md)).
+
 **주식 모으기**는 국내 주식과 ETF를 KRX 정규장에 주기적으로 매수하는 기능이고, 작업 영역 밖의 독립 **페이지**(`/accumulate`)로 **세로 메뉴**에 둔다([ADR 0033](0033-pages-live-outside-the-workspace.md)). 서버가 사용자 대신 주문을 내는 경로는 없고([ADR 0085](0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)), 규칙의 평가와 발주는 사용자 PC의 엔진 워커가 한다([ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0086](0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)). 모으기 페이지는 공개 모드에서 데스크톱 앱에서만 열린다. 실행 전에 서버의 키 주인 표를 확인하고, 웹 예약 실행은 없다.
 
 ## 정한 것

@@ -194,10 +194,9 @@ test("앱 화면의 스크립트는 금고의 입력 값과 저장소를 읽지 
   expect(JSON.stringify(replies)).not.toContain("SYNTH-");
 });
 
-test("금고에서 키를 지워도 모으기 임대 칸은 없고 빈 연결 상태로 돌아간다", async ({ page, gateway }) => {
+test("금고에서 키를 지우면 빈 연결 상태로 돌아간다", async ({ page, gateway }) => {
   await startDirectSettings(page);
   await saveKey(page, "주계좌");
-  await expect(page.getByTestId("accumulate-lease")).toHaveCount(0);
   await page.getByRole("button", { name: "주계좌 키 교체 · 삭제" }).click();
   await clickVaultButton(page, "key", "키 삭제", { waitHidden: true });
   await expect(page.getByRole("button", { name: "계좌 연결" })).toBeVisible();
@@ -384,8 +383,6 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
 test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 금고 헤더(/app/vault.html)는 합성 다리에 닿는다", async ({ page, context, scenario, gateway }) => {
   void gateway;
   scenario.on((url) => url.pathname === "/v1/orders/ledger", () => ({ status: 200, body: { version: 1, open: [], claimed: [], results: [] } }));
-  scenario.on((url) => url.pathname === "/v1/accumulate/runs", () => ({ status: 200, body: [] }));
-  scenario.on((url) => url.pathname === "/v1/documents/accumulate_rules", () => ({ status: 200, body: [] }));
   const bridgePort = 43210;
   const hits: Array<{ method: string; path: string; origin: string | undefined; ticket: string | undefined }> = [];
   await context.route(`http://127.0.0.1:${bridgePort}/**`, async (route) => {

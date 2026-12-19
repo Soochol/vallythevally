@@ -1,4 +1,3 @@
-import { AccumulateHostAdapter } from "./accumulateAdapter";
 import { KeyRoster } from "./keyRoster";
 import { MarketFanout } from "./marketFanout";
 import { MarketQueryDesk } from "./marketQueries";
@@ -52,7 +51,6 @@ export class EngineService {
   private orderDesk: OrderDesk<PortTarget> | null = null;
   private queryDesk: QueryDesk<PortTarget> | null = null;
   private marketQueryDesk: MarketQueryDesk<AppPortTarget> | null = null;
-  private readonly accumulate: AccumulateHostAdapter;
   private readonly loader: EngineModuleLoader;
   private reloadChain: Promise<void> = Promise.resolve();
 
@@ -69,7 +67,6 @@ export class EngineService {
       }),
       onEngineEvent: (event) => this.engineEvent(event),
       onMarketBatch: (batch, timing) => this.market.push(batch, timing),
-      onControlDropped: (control) => this.accumulate.withdrawControl(control),
       isLocked: () => this.locked,
       unlockForLoad: () => {
         this.locked = false;
@@ -78,38 +75,6 @@ export class EngineService {
       onStarted: (_engine, store) => this.setupDesks(store),
       afterRunning: () => this.finishLoad(),
       replay: (port) => this.replay(port),
-    });
-    this.accumulate = new AccumulateHostAdapter({
-      controls: this.loader.controls,
-      appPorts: this.appPorts,
-      now: deps.now,
-      setTimer: deps.setTimer,
-      clearTimer: deps.clearTimer,
-      place: () => this.orderOrigin,
-      keys: () => this.roster.keys(),
-      accountOf: (keyId) => this.roster.accountOf(keyId),
-      isKeyOwned: (keyId) => this.roster.isKeyOwned(keyId),
-      isKeyOwnershipPending: (keyId) => this.roster.isKeyOwnershipPending(keyId),
-      isKeyAccountPending: (keyId) => this.roster.isKeyAccountPending(keyId, !this.locked && this.loader.isRunning()),
-      canDispatch: () => !this.locked && this.loader.isRunning(),
-      queryDesk: () => this.queryDesk,
-      orderDesk: () => this.orderDesk,
-      broadcast: (event) => this.broadcast({ type: "accumulate_event", event }),
-      loadState: async () => {
-        const session = this.session;
-        if (session === null) return null;
-        const store = await this.openStore(session);
-        if (this.session !== session) return null;
-        const state = store.accumulateState ? await store.accumulateState() : null;
-        return this.session === session ? state : null;
-      },
-      saveState: async (state) => {
-        const session = this.session;
-        if (session === null) return;
-        const store = await this.openStore(session);
-        if (this.session !== session) return;
-        if (store.saveAccumulateState) await store.saveAccumulateState(state);
-      },
     });
     this.deps.onVaultChange?.((signal) => this.handleVaultSignal(signal));
   }
@@ -152,10 +117,6 @@ export class EngineService {
         return this.loader.load(message.bytes, this.endpoints, this.auditOrigin);
       case "module_failed":
         return this.loader.moduleFailed(control);
-      case "accumulate_module":
-        return this.accumulate.receiveModule(message.bytes);
-      case "accumulate_module_failed":
-        return this.accumulate.withdrawControl(control);
       case "lock":
         return this.lock();
       case "bye":
@@ -193,8 +154,6 @@ export class EngineService {
         return this.marketQueryDesk.ask(state.target, message.id, message.query);
       case "market_query_cancel":
         return this.marketQueryDesk?.cancel(state.target, message.id);
-      case "accumulate":
-        return this.accumulate.handleMessage(port, message.id, message.action, message.payload);
       case "public_ip": {
         const ip = this.deps.checkPublicIp ? await this.deps.checkPublicIp() : null;
         if (!this.appPorts.has(port)) return;
@@ -219,7 +178,6 @@ export class EngineService {
       this.market.syncWants((command) => {
         this.loader.running()?.command(command);
       });
-      this.accumulate.onKeysChanged(listing);
       if (notify) {
         this.broadcast({ type: "keys", keys: listing, ...(appOnlyAccounts.length > 0 ? { appOnly: appOnlyAccounts } : {}) });
         for (const event of accountEvents) this.broadcast({ type: "event", event });
@@ -296,14 +254,12 @@ export class EngineService {
       this.session = { account, store: null };
     }
     this.loader.controls.add(control);
-    this.accumulate.offerControl(control);
     this.ensureAppPort(appPort, measure);
     this.endpoints ??= endpoints;
     this.auditOrigin ??= auditOrigin;
     if (place === "app" && this.orderOrigin !== "app") {
       this.orderOrigin = "app";
       this.orderDesk?.setOrigin("app");
-      this.accumulate.onPlaceChanged("app");
     }
     if (kisBridge !== undefined) this.applyKisBridge(kisBridge);
     this.watchAppPort(appPort, tabLock);
@@ -321,7 +277,7 @@ export class EngineService {
     return this.loader.loadKeys(
       this.reloadKeys(true).then(async () => {
         if (this.lockEpoch !== epoch || this.locked || this.session !== session) return;
-        this.readyAccumulateAfter(this.orderDesk?.open(), epoch);
+        void this.orderDesk?.open();
       }),
     );
   }
@@ -329,7 +285,6 @@ export class EngineService {
   private setupDesks(store: WorkerStore): void {
     const sendOrder = (command: EngineCommandWire) => this.loader.sendCommand(command);
     const isLive = (target: PortTarget) => {
-      if (this.accumulate.hasTarget(target)) return true;
       for (const state of this.appPorts.values()) if (state.target === target) return true;
       return false;
     };
@@ -348,7 +303,6 @@ export class EngineService {
       retired: store,
       broadcast: (event) => {
         this.broadcast({ type: "order_event", event });
-        this.accumulate.onOrderEvent(event);
       },
       isLive,
       setTimer: this.deps.setTimer,
@@ -357,7 +311,6 @@ export class EngineService {
       epochNow: () => this.epochNow(),
       origin: this.orderOrigin,
     });
-    this.accumulate.init(this.deps.accumulate, this.auditOrigin!);
   }
 
   private async finishLoad(): Promise<void> {
@@ -371,9 +324,8 @@ export class EngineService {
     }
     await this.loader.loadKeys(this.reloadKeys(false));
     if (this.locked || this.lockEpoch !== lockEpoch || this.session !== session) return;
-    const ledgerRead = this.orderDesk?.open();
+    void this.orderDesk?.open();
     this.loader.readyUnready();
-    this.readyAccumulateAfter(ledgerRead, lockEpoch);
   }
 
   private handleVaultSignal(signal: VaultSignal): void {
@@ -396,16 +348,11 @@ export class EngineService {
     }
   }
 
-  private readyAccumulateAfter(ledgerRead: Promise<void> | undefined, lockEpoch: number): void {
-    this.accumulate.readyAfter(ledgerRead, () => !this.locked && this.lockEpoch === lockEpoch);
-  }
-
   private replay(port: AppPort): void {
     const appOnly = this.roster.appOnly();
     port.postMessage({ type: "keys", keys: this.roster.keys(), ...(appOnly.length > 0 ? { appOnly } : {}) });
     for (const event of this.roster.replayEvents()) port.postMessage({ type: "event", event });
     for (const event of this.orderDesk?.replayEvents() ?? []) port.postMessage({ type: "order_event", event });
-    for (const event of this.accumulate.replay()) port.postMessage({ type: "accumulate_event", event });
   }
 
   private async appCommand(port: AppPort, command: EngineAppCommand): Promise<void> {
@@ -440,7 +387,6 @@ export class EngineService {
     const engine = this.locked ? null : this.loader.running();
     this.roster.keyOwner(id, owned, engine);
     if (engine) this.market.syncWants((command) => engine.command(command));
-    this.accumulate.onKeyOwnerChanged(id, owned);
   }
 
   private suspendEngine(): RunningEngine | null {
@@ -458,7 +404,6 @@ export class EngineService {
   private lock(): void {
     this.suspendEngine();
     this.orderDesk?.lock();
-    this.accumulate.onLocked();
     this.broadcast({ type: "locked" });
   }
 
@@ -466,7 +411,6 @@ export class EngineService {
     const engine = this.suspendEngine();
     if (engine) engine.command({ type: "sync_orders", orders: [], claimed: [], announce: false });
     this.orderDesk?.resetAccount();
-    this.accumulate.onAccountReset();
     this.session = null;
     this.broadcast({ type: "locked" });
     for (const port of [...this.appPorts.keys()]) {
@@ -502,18 +446,12 @@ export class EngineService {
     if (ORDER_EVENT_TYPES.includes(event.type)) {
       const orderEvent = event as EngineOrderEvent;
       if (this.queryDesk?.onEvent(orderEvent)) return;
-      const accepted = this.orderDesk?.onEvent(orderEvent) ?? false;
-      if (accepted && orderEvent.type === "order_resolved") {
-        const result = orderEvent.orderNo === null ? { result: "resolved" as const, by: orderEvent.by } : { result: "resolved" as const, orderNo: orderEvent.orderNo, by: orderEvent.by };
-        this.accumulate.onOrderEvent({ type: "order_closed", key: orderEvent.key, result });
-      }
+      this.orderDesk?.onEvent(orderEvent);
       return;
     }
     if (!APP_EVENT_TYPES.includes(event.type)) return;
     const appEvent = event as EngineAppEvent;
-    if (this.roster.recordEvent(appEvent)) {
-      this.accumulate.onKeysChanged(this.roster.keys());
-    }
+    this.roster.recordEvent(appEvent);
     this.broadcast({ type: "event", event: appEvent });
   }
 

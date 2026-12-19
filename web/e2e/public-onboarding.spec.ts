@@ -21,7 +21,7 @@ const pathOf = (request: { url(): string }) => new URL(request.url()).pathname;
 function assertPublicOnlyCalls(scenario: Scenario) {
   const forbidden = scenario.requests
     .map(pathOf)
-    .filter((p) => p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/") || p.startsWith("/api/accumulate"));
+    .filter((p) => p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/"));
   expect(forbidden).toEqual([]);
   expect(scenario.live.opened).toBe(0);
 }
