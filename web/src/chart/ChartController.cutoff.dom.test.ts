@@ -27,6 +27,32 @@ const createHarness = () => createChartControllerHarness(ChartController);
 
 setupChartControllerDomTest();
 
+function tickReplayOf(date: string) {
+  const frame = {
+    cursorMs: 9 * 60 * 60_000,
+    lastBook: null,
+    bookTsMs: null,
+    price: null,
+    inGap: false,
+    inSession: false,
+    bars1m: [],
+    quoteTotals: { totalAsk: 0, totalBid: 0, programNetQty: null, programNetAmtMillion: null },
+    tradeIndex: -1,
+    recentTrades: [],
+  };
+  return {
+    session: { symbol: "005930", date: date.replaceAll("-", ""), dayStartUnix: kst(`${date}T00:00:00`), minutes: [], trades: [], books: [] } as never,
+    engine: {
+      getFrame: () => frame,
+      subscribeFrame: (cb: (f: typeof frame) => void) => {
+        cb(frame);
+        return () => {};
+      },
+    } as never,
+    isArchive: false,
+  };
+}
+
 describe("ChartController 일봉 시점 차단", () => {
   test("jumpToDate는 기준일 끝까지 봉을 자르고 워커 지표에 미래 봉을 넘기지 않으며 오른쪽 여백과 배지를 유지한다", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
@@ -719,6 +745,63 @@ describe("ChartController 실시간 프레임과 시세 중단", () => {
     expect(dailyH.normal).toHaveLength(0);
     expect(dailyH.statuses.at(-1)?.kind).not.toBe("loading");
     dailyH.controller.dispose();
+  });
+
+  test("틱 복기 중 정규장만 보기를 끄면 전체 봉 열을 다시 받아 지난 날의 시간외 봉을 보인다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    const regularReq = h.normal.shift()!;
+    expect(regularReq.q.regularHours).toBe(true);
+    regularReq.resolve(pageOf("1m", [minBar("2026-11-06T15:19:00", 70_000), minBar("2026-11-06T15:20:00", 70_100)]));
+    await flush();
+    h.controller.setTickReplay(tickReplayOf("2026-11-09"));
+    expect(h.el.dataset.barCount).toBe("2");
+
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: false }));
+    expect(h.normal).toHaveLength(1);
+    const fullReq = h.normal.shift()!;
+    expect(fullReq.q.regularHours).toBeUndefined();
+    fullReq.resolve(pageOf("1m", [
+      minBar("2026-11-06T15:19:00", 70_000),
+      minBar("2026-11-06T15:20:00", 70_100),
+      minBar("2026-11-06T16:00:00", 70_200),
+      minBar("2026-11-06T19:59:00", 70_300),
+    ]));
+    await flush();
+
+    expect(h.el.dataset.tickReplay).toBe("active");
+    expect(h.el.dataset.barCount).toBe("4");
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-06T19:59:00")));
+    expect(h.el.dataset.lastClose).toBe("70300");
+    h.controller.dispose();
+  });
+
+  test("틱 복기 중 정규장만 보기를 켜면 정규장 봉 열을 다시 받아 그 값을 보인다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [
+      minBar("2026-11-06T15:19:00", 70_000),
+      minBar("2026-11-06T15:20:00", 70_100),
+      minBar("2026-11-06T16:00:00", 70_200),
+    ]));
+    await flush();
+    h.controller.setTickReplay(tickReplayOf("2026-11-09"));
+    expect(h.el.dataset.barCount).toBe("3");
+
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    expect(h.normal).toHaveLength(1);
+    const regularReq = h.normal.shift()!;
+    expect(regularReq.q.regularHours).toBe(true);
+    regularReq.resolve(pageOf("1m", [minBar("2026-11-06T15:19:00", 70_000), minBar("2026-11-06T15:20:00", 70_150)]));
+    await flush();
+
+    expect(h.el.dataset.tickReplay).toBe("active");
+    expect(h.el.dataset.barCount).toBe("2");
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-06T15:20:00")));
+    expect(h.el.dataset.lastClose).toBe("70150");
+    h.controller.dispose();
   });
 
   test("일봉 과거 시점 차단 중 regularHoursOnly를 토글해도 기준일 차단이 유지된다", async () => {

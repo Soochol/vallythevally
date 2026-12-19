@@ -633,7 +633,7 @@ export class ChartController {
     if (preserveTickReplay && this.tickReplay.isActive()) {
       this.tickReplay.applyCurrentFrame(true);
     } else if (!targetChanged && regularChanged && isIntraday(next.period) && this.tickReplay.isActive()) {
-      this.tickReplay.applyCurrentFrame(true);
+      this.tickReplay.reloadPriorBars();
     } else if (!reopenSeries && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
       this.viewport.refit();
       this.timeTravel.coverNextFrame();

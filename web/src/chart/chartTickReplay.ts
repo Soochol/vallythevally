@@ -198,6 +198,21 @@ export class ChartTickReplay {
     return true;
   }
 
+  reloadPriorBars(): void {
+    const view = this.host.view();
+    if (this.current === null || view === null || !isMinutePeriod(view.period)) return;
+    if (!this.current.isArchive) {
+      this.current = { ...this.current, priorBars: [], priorPeriod: view.period };
+      const key = this.host.seriesKey(view);
+      const date = this.host.feed().activeDate;
+      this.host.setReady(null);
+      this.host.feed().open(key, date !== null ? { date } : undefined);
+      this.host.fineBars().open(key);
+    }
+    this.applyFrame(this.current.engine.getFrame(), true);
+    if (this.host.ready() === null) this.host.onStatus({ kind: "loading" });
+  }
+
   onReset(raw: History): boolean {
     if (this.current === null) return false;
     const view = this.host.view();
