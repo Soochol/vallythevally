@@ -179,6 +179,10 @@
   border-radius: var(--r-s);
 }
 
+.no-seg[data-four] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .no-seg-btn {
   border: 0;
   background: transparent;

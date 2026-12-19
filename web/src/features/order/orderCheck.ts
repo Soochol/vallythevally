@@ -15,12 +15,22 @@ export const FIX_LABEL = {
   funding_cash_margin: "현금+미수로 바꾸기",
 } as const;
 
+export const AFTER_HOURS_CLOSE_ENTRY = "after_hours_close";
+
+export type OrderEntryType = OrderType | typeof AFTER_HOURS_CLOSE_ENTRY;
+
 export interface OrderEntry {
   readonly side: OrderSide;
   readonly orderType: OrderType;
   readonly price: number | null;
   readonly quantity: number;
 }
+
+export interface AfterHoursEntry extends Omit<OrderEntry, "orderType"> {
+  readonly orderType: typeof AFTER_HOURS_CLOSE_ENTRY;
+}
+
+export type CheckedEntry = OrderEntry | AfterHoursEntry;
 
 export interface OrderQuotes {
   readonly ask1: number | null;
@@ -73,12 +83,12 @@ const NO_QUOTES: OrderQuotes = { ask1: null, bid1: null, upperLimit: null, refer
 
 const positive = (value: number | null): number | null => (value !== null && value > 0 ? value : null);
 
-export function fillPrice(side: OrderSide, orderType: OrderType, price: number | null, quotes: OrderQuotes = NO_QUOTES): number {
-  if (orderType === "limit") return positive(price) ?? 0;
+export function fillPrice(side: OrderSide, orderType: OrderEntryType, price: number | null, quotes: OrderQuotes = NO_QUOTES): number {
+  if (orderType === "limit" || orderType === AFTER_HOURS_CLOSE_ENTRY) return positive(price) ?? 0;
   return positive(side === "buy" ? quotes.ask1 : quotes.bid1) ?? positive(quotes.referencePrice) ?? 0;
 }
 
-export function evaluationPrice(side: OrderSide, orderType: OrderType, price: number | null, quotes: OrderQuotes = NO_QUOTES): number {
+export function evaluationPrice(side: OrderSide, orderType: OrderEntryType, price: number | null, quotes: OrderQuotes = NO_QUOTES): number {
   const reserved = orderType === "market" && side === "buy" ? positive(quotes.upperLimit) : null;
   return reserved ?? fillPrice(side, orderType, price, quotes);
 }
@@ -127,10 +137,10 @@ function overLimitBlock(buying: BuyingPower, maxQuantity: number, required: numb
   };
 }
 
-function blockOf(entry: OrderEntry, context: OrderCheckContext, usage: OrderUsage | null, maxQuantity: number | null, required: number): OrderBlock | null {
+function blockOf(entry: CheckedEntry, context: OrderCheckContext, usage: OrderUsage | null, maxQuantity: number | null, required: number): OrderBlock | null {
   const { buying } = context;
   const buy = entry.side === "buy";
-  if (context.nxtNotTraded) return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
+  if (context.nxtNotTraded && entry.orderType !== AFTER_HOURS_CLOSE_ENTRY) return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
   if (buy && buying !== null && creditIneligible(buying)) {
     return { kind: "credit_ineligible", label: "신용 불가 종목", text: buying.creditUnavailableReason ?? CREDIT_INELIGIBLE_TEXT, fix: { kind: "funding_cash" } };
   }
@@ -146,7 +156,7 @@ function blockOf(entry: OrderEntry, context: OrderCheckContext, usage: OrderUsag
   };
 }
 
-export function checkOrder(entry: OrderEntry, context: OrderCheckContext): OrderCheck {
+export function checkOrder(entry: CheckedEntry, context: OrderCheckContext): OrderCheck {
   const buy = entry.side === "buy";
   const price = evaluationPrice(entry.side, entry.orderType, entry.price, context.quotes);
   const quantity = Math.max(0, entry.quantity);
