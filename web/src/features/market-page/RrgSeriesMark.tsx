@@ -2,25 +2,14 @@ import { memo, type CSSProperties } from "react";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
 import { signedRate } from "./marketFormat";
 import { rrgArrowPolygon, rrgQuadrantLabel, rrgTrailSegments, type Point2D } from "./proFormat";
-
-export interface PlacedLabel {
-  x: number;
-  y: number;
-  anchor: "start" | "middle" | "end";
-}
+import type { RrgTrailSlot } from "./rrgPlotModel";
 
 export interface RrgSeriesMarkProps {
   series: MarketOverviewRrgSeries;
   projected: readonly Point2D[];
-  isActive: boolean;
-  placed: PlacedLabel | undefined;
-}
-
-export interface RrgSeriesOverlayProps {
-  series: MarketOverviewRrgSeries;
-  projected: readonly Point2D[];
-  isFocusVisible: boolean;
-  placed: PlacedLabel | undefined;
+  slot: RrgTrailSlot;
+  isHot: boolean;
+  dimmed: boolean;
 }
 
 type AgeStyle = CSSProperties & { "--age": number };
@@ -31,37 +20,39 @@ function shortDate(date: string): string {
   return date.length >= 10 ? date.slice(5).replace("-", ".") : date;
 }
 
-function SeriesPrimitives({
+export const RrgSeriesMark = memo(function RrgSeriesMark({
   series,
   projected,
-  isActive,
-  placed,
-  overlay,
-}: {
-  series: MarketOverviewRrgSeries;
-  projected: readonly Point2D[];
-  isActive: boolean;
-  placed: PlacedLabel | undefined;
-  overlay: boolean;
-}) {
+  slot,
+  isHot,
+  dimmed,
+}: RrgSeriesMarkProps) {
   const head = projected.at(-1);
   if (head === undefined) return null;
 
   const segments = rrgTrailSegments(projected);
-  const arrow = rrgArrowPolygon(projected, isActive ? 15 : 12, isActive ? 7 : 5.5);
+  const arrow = rrgArrowPolygon(projected, isHot ? 14 : 11, isHot ? 6.5 : 5.5);
   const pastPoints = projected.slice(0, -1);
-  const pastCount = pastPoints.length;
-  const radiusScale = isActive ? 1.35 : 1;
-  const p = overlay ? "mk-rrg-ov-" : "mk-rrg-";
+  const startPoint = projected[0];
+  const startRaw = series.points[0];
 
   return (
-    <>
+    <g
+      className="mk-rrg-series"
+      data-code={series.code}
+      data-quadrant={series.quadrant}
+      data-trail-slot={slot}
+      data-hot={isHot ? "true" : "false"}
+      data-dimmed={dimmed ? "true" : "false"}
+      tabIndex={0}
+      aria-label={`${series.name} ${rrgQuadrantLabel(series.quadrant)} ${signedRate(series.changeRate)}`}
+    >
       {segments.length > 0 && (
-        <g className={`${p}trail`} data-quadrant={series.quadrant}>
+        <g className="mk-rrg-trail">
           {segments.map((segment, idx) => (
             <line
               key={idx}
-              className={`${p}seg`}
+              className="mk-rrg-seg"
               x1={segment.from.x}
               y1={segment.from.y}
               x2={segment.to.x}
@@ -71,114 +62,32 @@ function SeriesPrimitives({
           ))}
         </g>
       )}
-      {pastPoints.map((point, idx) => {
-        const age = (idx + 1) / pastCount;
-        const radius = (1.6 + 1.6 * age) * radiusScale;
-        return (
-          <circle
-            key={idx}
-            className={`${p}dot`}
-            data-quadrant={series.quadrant}
-            cx={point.x}
-            cy={point.y}
-            r={radius}
-            style={ageStyle(age)}
-          />
-        );
-      })}
-      {overlay && (
+      {pastPoints.map((point, idx) => (
         <circle
-          className="mk-rrg-head-ring"
-          data-quadrant={series.quadrant}
-          cx={head.x}
-          cy={head.y}
-          r={12}
+          key={idx}
+          className="mk-rrg-dot"
+          data-start={idx === 0 ? "true" : undefined}
+          cx={point.x}
+          cy={point.y}
+          r={idx === 0 ? (isHot ? 4 : 3.5) : (isHot ? 3 : 2.6)}
         />
-      )}
+      ))}
       {arrow !== "" ? (
-        <polygon className={`${p}arrow`} data-quadrant={series.quadrant} points={arrow} />
+        <polygon className="mk-rrg-arrow" points={arrow} />
       ) : (
-        <circle
-          className={`${p}head`}
-          data-quadrant={series.quadrant}
-          cx={head.x}
-          cy={head.y}
-          r={isActive ? 7 : 5.2}
-        />
+        <circle className="mk-rrg-head" cx={head.x} cy={head.y} r={isHot ? 7 : 5.5} />
       )}
-      {!overlay && <circle className="mk-rrg-hit" cx={head.x} cy={head.y} r={11} />}
-      {isActive &&
-        pastPoints.map((point, idx) => {
-          const raw = series.points[idx];
-          if (raw === undefined) return null;
-          return (
-            <text
-              key={idx}
-              className={`${p}date-tag mk-num`}
-              x={point.x}
-              y={point.y - 8}
-              textAnchor="middle"
-            >
-              {shortDate(raw.date)}
-            </text>
-          );
-        })}
-      {placed !== undefined && (
+      <circle className="mk-rrg-hit" cx={head.x} cy={head.y} r={11} />
+      {projected.length >= 2 && startPoint !== undefined && startRaw !== undefined && (
         <text
-          className={`${p}node-label`}
-          data-active={isActive ? "true" : "false"}
-          x={placed.x}
-          y={placed.y}
-          textAnchor={placed.anchor}
+          className="mk-rrg-date-tag mk-num"
+          x={startPoint.x}
+          y={startPoint.y + 14}
+          textAnchor="middle"
         >
-          {series.name}
+          {shortDate(startRaw.date)}
         </text>
       )}
-    </>
-  );
-}
-
-export const RrgSeriesMark = memo(function RrgSeriesMark({
-  series,
-  projected,
-  isActive,
-  placed,
-}: RrgSeriesMarkProps) {
-  if (projected.length === 0) return null;
-
-  return (
-    <g
-      className="mk-rrg-series"
-      data-code={series.code}
-      data-quadrant={series.quadrant}
-      data-active={isActive ? "true" : "false"}
-      tabIndex={0}
-      role="button"
-      aria-label={`${series.name} ${rrgQuadrantLabel(series.quadrant)} ${signedRate(series.changeRate)}`}
-    >
-      <SeriesPrimitives series={series} projected={projected} isActive={isActive} placed={placed} overlay={false} />
-    </g>
-  );
-});
-
-export const RrgSeriesOverlay = memo(function RrgSeriesOverlay({
-  series,
-  projected,
-  isFocusVisible,
-  placed,
-}: RrgSeriesOverlayProps) {
-  if (projected.length === 0) return null;
-
-  return (
-    <g
-      className="mk-rrg-active-overlay"
-      data-code={series.code}
-      data-quadrant={series.quadrant}
-      data-active="true"
-      data-focus-visible={isFocusVisible ? "true" : undefined}
-      aria-hidden="true"
-    >
-      <SeriesPrimitives series={series} projected={projected} isActive={true} placed={placed} overlay={true} />
     </g>
   );
 });

@@ -38,17 +38,59 @@ const sampleDisclosures: MarketOverviewDisclosureItem[] = [
 ];
 
 describe("proFormat", () => {
-  it("RRG 경계와 좌표 투영, 궤적 경로와 화살표를 계산한다", () => {
+  it("RRG 경계는 비대칭으로 보이는 머리와 궤적에 맞추고 100선을 항상 포함한다", () => {
+    const asymmetric: MarketOverviewRrgSeries[] = [
+      {
+        code: "301",
+        name: "주도A",
+        quadrant: "leading",
+        changeRate: 2.5,
+        memberCount: 10,
+        points: [
+          { date: "2026-11-05", rsRatio: 100.8, rsMomentum: 100.2 },
+          { date: "2026-11-09", rsRatio: 103.0, rsMomentum: 101.2 },
+        ],
+      },
+      {
+        code: "302",
+        name: "꼬리큰점B",
+        quadrant: "leading",
+        changeRate: 0.4,
+        memberCount: 8,
+        points: [
+          { date: "2026-11-05", rsRatio: 85.0, rsMomentum: 88.0 },
+          { date: "2026-11-09", rsRatio: 101.0, rsMomentum: 100.6 },
+        ],
+      },
+    ];
+    const bounds = computeRrgBounds(asymmetric, [asymmetric[0]!]);
+    expect(bounds.minX).toBeCloseTo(99.75, 6);
+    expect(bounds.maxX).toBeCloseTo(103.25, 6);
+    expect(bounds.minY).toBeCloseTo(99.75, 6);
+    expect(bounds.maxY).toBeCloseTo(101.45, 6);
+    expect(bounds.minX).toBeLessThan(100);
+    expect(bounds.maxX).toBeGreaterThan(103.0);
+    expect(bounds.minY).toBeLessThan(100);
+    expect(bounds.maxY).toBeGreaterThan(101.2);
+    expect(bounds.maxX - 100).not.toBeCloseTo(100 - bounds.minX, 2);
+    expect(bounds.maxX - bounds.minX).not.toBeCloseTo(bounds.maxY - bounds.minY, 2);
+
+    const withTail = computeRrgBounds(asymmetric, asymmetric);
+    expect(withTail.minX).toBeLessThan(85.0);
+    expect(withTail.minY).toBeLessThan(88.0);
+
+    const empty = computeRrgBounds([], []);
+    expect(empty).toEqual({ minX: 99.75, maxX: 100.25, minY: 99.75, maxY: 100.25 });
+  });
+
+  it("RRG 좌표 투영, 궤적 경로와 화살표를 계산한다", () => {
     const bounds = computeRrgBounds(sampleSeries);
-    expect(bounds.minX).toBeLessThan(97.5);
+    expect(bounds.minX).toBeLessThan(99.2);
     expect(bounds.maxX).toBeGreaterThan(102.5);
-    expect(bounds.minX + bounds.maxX).toBeCloseTo(200, 6);
-    expect(bounds.minY + bounds.maxY).toBeCloseTo(200, 6);
+    expect(bounds.minY).toBeLessThan(100);
+    expect(bounds.maxY).toBeGreaterThan(101.8);
 
     const center = projectRrgPoint({ rsRatio: 100, rsMomentum: 100 }, bounds, 500, 300, 20);
-    expect(center.x).toBeCloseTo(250, 4);
-    expect(center.y).toBeCloseTo(150, 4);
-
     const leading = projectRrgPoint({ rsRatio: 102.5, rsMomentum: 101.8 }, bounds, 500, 300, 20);
     expect(leading.x).toBeGreaterThan(center.x);
     expect(leading.y).toBeLessThan(center.y);
