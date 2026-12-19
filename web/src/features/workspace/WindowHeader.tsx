@@ -1,12 +1,8 @@
-import { chartWindows, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
+import { useWindowName, type WindowState } from "../../stores/layout";
 import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon, PinIcon } from "../../ui/icons";
-import { IntegratedBadge } from "../market-window/parts";
-import { ScreenerUpdatingMark } from "../screener/ScreenerPanel";
-import { ChartHeadTools } from "./ChartHeadTools";
-import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
 import { LinkDot } from "./LinkDot";
-import { closeWindow, LAST_CHART_REASON } from "./manage";
-import { WindowHeadSlotHost } from "./windowHeadSlot";
+import { closeWindow } from "./manage";
+import { useCloseAvailability, WindowBodyBadges, WindowHeadTools, WindowNameBadges } from "./windowHead";
 
 type HeaderProps = { window: WindowState } & (
   | { action: { kind: "attach"; run(): void }; maximized?: never; onMaximize?: never; alwaysOnTop?: never; onToggleAlwaysOnTop?: never }
@@ -14,20 +10,17 @@ type HeaderProps = { window: WindowState } & (
 );
 
 export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onToggleAlwaysOnTop, action }: HeaderProps) {
-  const alone = useLayoutStore((s) => window.kind === "chart" && chartWindows(s.layout).length <= 1);
+  const closing = useCloseAvailability(window);
   const name = useWindowName(window);
-  const showChartControls = window.kind === "chart";
   return (
     <>
       <span className="window-name">
         <span className="window-title">{name}</span>
       </span>
       <LinkDot window={window} selected />
-      {window.kind === "screener" && <ScreenerUpdatingMark />}
-      <IntegratedBadge id={window.id} kind={window.kind} />
-      <WindowHeadSlotHost windowId={window.id} slot="badges" />
-      <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}{window.kind === "index_intraday" && <IndexIntradayHeadTools windowId={window.id} variant="window" />}
-        <WindowHeadSlotHost windowId={window.id} slot="tools" />
+      <WindowNameBadges window={window} host="window" />
+      <WindowBodyBadges window={window} host="window" />
+      <span className="window-actions"><WindowHeadTools window={window} host="window" />
         <span className="window-frame-ctl">{action ? (
           <button type="button" className="window-action" aria-label={`${name} 붙이기`} title="붙이기" onClick={action.run}><DockIcon size={14} /></button>
         ) : (
@@ -36,7 +29,7 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
             <button type="button" className="window-action" aria-label={`${name} ${maximized ? "원래 크기로" : "크게 보기"}`} title={maximized ? "원래 크기로" : "크게 보기"} aria-pressed={maximized} onClick={onMaximize}>{maximized ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}</button>
           </>
         )}
-        <button type="button" className="window-action" aria-label={`${name} 닫기`} title={alone ? LAST_CHART_REASON : undefined} disabled={alone} onClick={() => closeWindow(window.id, name)}><CloseIcon size={14} /></button></span>
+        <button type="button" className="window-action" aria-label={`${name} 닫기`} title={closing.reason ?? undefined} disabled={!closing.canClose} onClick={() => closeWindow(window.id, name)}><CloseIcon size={14} /></button></span>
       </span>
     </>
   );

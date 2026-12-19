@@ -3,9 +3,9 @@ import { LAST_DOCKED_NOTICE } from "../../layout/dock/floats";
 import { groupOfWindow } from "../../layout/dock/tree";
 import { duplicateRefusal } from "../../layout/duplicate";
 import type { DockPlacement } from "../../layout/placement";
-import { chartWindows, useLayoutStore, windowName } from "../../stores/layout";
+import { closeAvailability, useLayoutStore, windowName } from "../../stores/layout";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { closeWindow, duplicateReason, LAST_CHART_REASON } from "./manage";
+import { closeWindow, duplicateReason } from "./manage";
 import { focusTab, type DockInteraction } from "./dockInteraction";
 import { focusWithoutActivation } from "./focus";
 
@@ -20,13 +20,13 @@ export function DockTabMenu({ interaction, dock, root, maximized, onToggleMaximi
   const name = windowName(layout.windows, window);
   const detachable = interaction.canDetach(window.id);
   const refusal = duplicateRefusal(layout.windows, window);
-  const lastChart = window.kind === "chart" && chartWindows(layout).length <= 1;
+  const closing = closeAvailability(layout, window);
   const items: MenuItem[] = [
     { kind: "action", label: maximized === source.id ? "원래 크기로" : "크게 보기", shortcut: maximized === source.id ? "Esc" : "더블클릭", onSelect: () => { acted.current = true; onToggleMaximize(source.id); focusTab(window.id); } },
     { kind: "action", label: "띄우기", disabled: !detachable, disabledReason: detachable ? undefined : LAST_DOCKED_NOTICE, onSelect: () => { acted.current = true; interaction.detach(window.id); } },
     { kind: "action", label: "복제", disabled: refusal !== null, disabledReason: refusal ? duplicateReason(refusal) : undefined, onSelect: () => { acted.current = true; interaction.duplicate(window.id); } },
     { kind: "separator" },
-    { kind: "action", label: "닫기", danger: true, disabled: lastChart, disabledReason: lastChart ? LAST_CHART_REASON : undefined, onSelect: () => {
+    { kind: "action", label: "닫기", danger: true, disabled: !closing.canClose, disabledReason: closing.reason ?? undefined, onSelect: () => {
       acted.current = true;
       closeWindow(window.id, name);
       const next = groupOfWindow(useLayoutStore.getState().layout.placement.dock?.root ?? dock.root, source.tabs.find((id) => id !== window.id) ?? window.id);

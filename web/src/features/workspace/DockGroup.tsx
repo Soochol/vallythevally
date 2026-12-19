@@ -3,24 +3,20 @@ import { useShallow } from "zustand/react/shallow";
 import type { GroupNode } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
-import { chartWindows, useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
+import { useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
 import { ChevronIcon, CloseIcon, CollapseIcon } from "../../ui/icons";
-import { IntegratedBadge } from "../market-window/parts";
-import { ScreenerUpdatingMark } from "../screener/ScreenerPanel";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { AddWindowMenu } from "./AddWindowMenu";
-import { ChartHeadTools } from "./ChartHeadTools";
-import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
 import type { DockInteraction } from "./dockInteraction";
 import { WINDOW_CONTENT } from "./contents";
 import { LinkDot } from "./LinkDot";
-import { closeWindow, LAST_CHART_REASON } from "./manage";
+import { closeWindow } from "./manage";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
 import { focusWithoutActivation, revealTab } from "./focus";
 import { windowTabLabel } from "./tabLabel";
-import { WindowHeadSlotHost } from "./windowHeadSlot";
+import { useCloseAvailability, WindowBodyBadges, WindowHeadTools, WindowNameBadges } from "./windowHead";
 
 export const tabId = (window: WindowId) => `window-tab-${window}`;
 const panelId = (group: string) => `window-panel-${group}`;
@@ -44,34 +40,22 @@ function ChartTabLabel({ window }: { window: WindowState }) {
 
 function OtherTabLabel({ window }: { window: WindowState }) {
   const name = useWindowName(window);
-  return <><span className="dock-tab-name">{name}</span>{window.kind === "screener" && <ScreenerUpdatingMark />}<IntegratedBadge id={window.id} kind={window.kind} /></>;
+  return <><span className="dock-tab-name">{name}</span><WindowNameBadges window={window} host="dock" /></>;
 }
 
 function TabLabel({ window }: { window: WindowState }) {
   return window.kind === "chart" ? <ChartTabLabel window={window} /> : <OtherTabLabel window={window} />;
 }
 
-function CloseTabButton({ id, name, reason, selected, onClosed }: { id: WindowId; name: string; reason: string | null; selected: boolean; onClosed(): void }) {
-  const label = `${name} 닫기`;
+function CloseTab({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
+  const name = useWindowName(window);
+  const closing = useCloseAvailability(window);
   return (
-    <button type="button" className="dock-tab-close" aria-label={label} title={reason ?? undefined} disabled={reason !== null} tabIndex={selected ? 0 : -1}
-      onClick={() => { if (closeWindow(id, name)) onClosed(); }}>
+    <button type="button" className="dock-tab-close" aria-label={`${name} 닫기`} title={closing.reason ?? undefined} disabled={!closing.canClose} tabIndex={selected ? 0 : -1}
+      onClick={() => { if (closeWindow(window.id, name)) onClosed(); }}>
       <CloseIcon size={12} />
     </button>
   );
-}
-
-function ChartCloseButton({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
-  const alone = useLayoutStore((s) => chartWindows(s.layout).length <= 1);
-  return <CloseTabButton id={window.id} name={useWindowName(window)} reason={alone ? LAST_CHART_REASON : null} selected={selected} onClosed={onClosed} />;
-}
-
-function OtherCloseButton({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
-  return <CloseTabButton id={window.id} name={useWindowName(window)} reason={null} selected={selected} onClosed={onClosed} />;
-}
-
-function CloseTab({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
-  return window.kind === "chart" ? <ChartCloseButton window={window} selected={selected} onClosed={onClosed} /> : <OtherCloseButton window={window} selected={selected} onClosed={onClosed} />;
 }
 
 function focusShownTab(group: string) {
@@ -250,7 +234,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
                       <TabLabel window={window} />
                     </button>
                     <LinkDot window={window} selected={selected} />
-                    {selected && <WindowHeadSlotHost windowId={window.id} slot="badges" />}
+                    {selected && <WindowBodyBadges window={window} host="dock" />}
                     <CloseTab window={window} selected={selected} onClosed={() => focusShownTab(group.id)} />
                   </span>
                 );
@@ -262,9 +246,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         </div>
         <span className="dock-tab-actions">
           {stripOverflow.overflowing && <TabListMenu group={group} onSelect={select} />}
-          {shown.kind === "chart" && <ChartHeadTools key={shown.id} cellId={shown.id} variant="dock" />}
-          {shown.kind === "index_intraday" && <IndexIntradayHeadTools key={shown.id} windowId={shown.id} variant="dock" />}
-          <WindowHeadSlotHost windowId={shown.id} slot="tools" />
+          <WindowHeadTools window={shown} host="dock" />
           {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
         </span>
       </div>

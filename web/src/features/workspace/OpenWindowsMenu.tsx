@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, useId, useRef, useState } from "react";
 import { MAX_WINDOWS } from "../../layout/kinds";
-import { chartWindows, useLayoutStore } from "../../stores/layout";
+import { closeAvailability, useLayoutStore } from "../../stores/layout";
 import { CloseIcon, Icon, PinIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
@@ -8,7 +8,7 @@ import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { KIND_ICONS } from "./kindIcons";
-import { closeWindow, LAST_CHART_REASON } from "./manage";
+import { closeWindow } from "./manage";
 import { focusOpenWindow, openWindowsLabel, statusLabel, toggleOpenWindowPin, useOpenWindowDetails, useOpenWindows, type OpenWindowRow } from "./openWindows";
 import { matchesWindowKind } from "./windowPalette";
 
@@ -34,7 +34,7 @@ export function OpenWindowsMenu() {
   const [query, setQuery] = useState("");
   const view = useOpenWindows();
   const details = useOpenWindowDetails(view.rows, open);
-  const lastChart = useLayoutStore((s) => chartWindows(s.layout).length <= 1);
+  const layout = useLayoutStore((s) => s.layout);
   const warned = view.warnedCount > 0;
   const searchable = view.rows.length >= SEARCH_THRESHOLD;
   const rows = view.rows.filter((row) => matches(row, details.get(row.id) ?? "", query));
@@ -134,7 +134,7 @@ export function OpenWindowsMenu() {
               const KindIcon = KIND_ICONS[row.kind];
               const subtitle = details.get(row.id) || undefined;
               const status = statusLabel(row);
-              const closeBlocked = row.kind === "chart" && lastChart;
+              const closing = closeAvailability(layout, row);
               const pinnedId = row.alwaysOnTop ? `${descBaseId}-pin-${row.id}` : undefined;
               const subId = subtitle ? `${descBaseId}-sub-${row.id}` : undefined;
               const statusId = status ? `${descBaseId}-status-${row.id}` : undefined;
@@ -189,8 +189,8 @@ export function OpenWindowsMenu() {
                       type="button"
                       className="ow-act"
                       aria-label={`${row.name} 닫기`}
-                      title={closeBlocked ? LAST_CHART_REASON : undefined}
-                      disabled={closeBlocked}
+                      title={closing.reason ?? undefined}
+                      disabled={!closing.canClose}
                       onClick={(event) => {
                         if (!consumeArmedAction(event)) return;
                         closeRow(row, index);

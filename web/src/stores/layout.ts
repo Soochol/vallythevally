@@ -54,6 +54,7 @@ import {
   chartWindow,
   chartWindows,
   chartWithSymbol,
+  closeAvailability,
   groupSymbolForLink,
   isChartWindow,
   isFollowsWindow,
@@ -458,7 +459,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     closeWindow: (id, replacement) => {
       const { layout } = get();
       const closing = layout.windows.find((w) => w.id === id);
-      if (!closing || (isChartWindow(closing) && chartWindows(layout).length <= 1)) return false;
+      if (!closing || !closeAvailability(layout, closing).canClose) return false;
       const windows = layout.windows.filter((w) => w !== closing);
       const canvasArea = get().canvasArea;
       if (canvasActive() && canvasArea) {
