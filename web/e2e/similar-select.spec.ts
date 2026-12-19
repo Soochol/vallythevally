@@ -1,10 +1,36 @@
-import type { Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import type { Locator, Page } from "@playwright/test";
 import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
+import { installChartProbe } from "./chart-probe";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
+
+const SHOT_DIR = path.resolve("../target/similar-chart-shots");
+const sceneBand = (page: Page): Locator => page.getByTestId("similar-chart-overlay");
+
+type SelectionPoint = "left-edge" | "right-edge" | "body";
+
+async function selectionPoint(page: Page, point: SelectionPoint): Promise<{ x: number; y: number }> {
+  const span = await sceneBand(page).getAttribute("data-scene-selection");
+  const [startIdx, endIdx] = (span ?? "").split("-").map(Number);
+  const local = await page.evaluate(
+    ([start, end, which]) => {
+      const timeScale = window.chartProbe.chart.timeScale();
+      const half = Math.max(3, timeScale.options().barSpacing * 0.45);
+      const left = timeScale.logicalToCoordinate(start as never)! - half;
+      const right = timeScale.logicalToCoordinate(end as never)! + half;
+      return which === "left-edge" ? left : which === "right-edge" ? right : (left + right) / 2;
+    },
+    [startIdx, endIdx, point] as const,
+  );
+  const box = await page.locator('[data-cell="cell-0"]').boundingBox();
+  if (!box) throw new Error("chart box missing");
+  return { x: box.x + local, y: box.y + box.height * 0.4 };
+}
 
 function setSamsungChart(scenario: Scenario, period: "D" | "W" = "D") {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -94,12 +120,14 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
     return { body: makeResponse(body) };
   });
 
+  await page.addInitScript(installChartProbe);
   await page.goto("/");
   await openSimilarWindow(page);
   await activateWindowById(page, "cell-0");
 
   const chart = page.locator('[data-cell="cell-0"]');
   await expect(page.getByTestId("chart-similar-select-toggle")).toBeVisible();
+  await expect(page.getByTestId("chart-similar-recent-5")).toHaveCount(0);
   await expect(page.getByTestId("similar-onboarding-pill")).toBeVisible();
 
   const box = await chart.boundingBox();
@@ -119,7 +147,8 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   await page.mouse.move(box.x + box.width * 0.5, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.55, y, { steps: 6 });
-  await expect(page.getByTestId("similar-draft-box")).toBeVisible();
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-draft", "true");
+  await expect(page.getByTestId("similar-sel-tag")).toBeVisible();
   await page.mouse.up();
 
   await expect.poll(() => seen.length).toBe(1);
@@ -128,15 +157,18 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
     expect(seen[0].ref.code).toBe("005930");
     expect(seen[0].ref.start < seen[0].ref.end).toBe(true);
   }
-  await expect(page.getByTestId("similar-ref-box")).toBeVisible();
-  await expect(page.getByTestId("similar-handle-left")).toBeVisible();
-  await expect(page.getByTestId("similar-handle-right")).toBeVisible();
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-selection", /^\d+-\d+$/);
+  await expect(sceneBand(page)).not.toHaveAttribute("data-scene-draft", "true");
+  await expect(page.getByTestId("similar-sel-tag")).toHaveCount(0);
+  mkdirSync(SHOT_DIR, { recursive: true });
+  await chart.screenshot({ path: path.join(SHOT_DIR, "reference-box-after-select.png") });
 
-  const rightHandle = await page.getByTestId("similar-handle-right").boundingBox();
-  if (!rightHandle) throw new Error("right handle missing");
-  await page.mouse.move(rightHandle.x + rightHandle.width / 2, rightHandle.y + rightHandle.height / 2);
+  const rightEdge = await selectionPoint(page, "right-edge");
+  await page.mouse.move(rightEdge.x, rightEdge.y);
+  await expect(chart).toHaveAttribute("data-similar-cursor", "resize");
   await page.mouse.down();
-  await page.mouse.move(rightHandle.x + 28, rightHandle.y + rightHandle.height / 2, { steps: 6 });
+  await page.mouse.move(rightEdge.x + 28, rightEdge.y, { steps: 6 });
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-draft", "true");
   await page.mouse.up();
 
   await expect.poll(() => seen.length).toBe(2);
@@ -146,12 +178,15 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   }
   await expect(page.getByTestId("similar-prev-search")).toHaveCount(0);
 
-  const refBox = await page.getByTestId("similar-ref-box").boundingBox();
-  if (!refBox) throw new Error("ref box missing");
-  await page.mouse.move(refBox.x + refBox.width / 2, refBox.y + refBox.height / 2);
+  await expect(sceneBand(page)).not.toHaveAttribute("data-scene-draft", "true");
+  const body = await selectionPoint(page, "body");
+  await page.mouse.move(body.x, body.y);
+  await expect(chart).toHaveAttribute("data-similar-cursor", "move");
   await page.mouse.down();
-  await page.mouse.move(refBox.x + refBox.width / 2 - 36, refBox.y + refBox.height / 2, { steps: 6 });
+  await expect(chart).toHaveAttribute("data-similar-cursor", "grabbing");
+  await page.mouse.move(body.x - 36, body.y, { steps: 6 });
   await page.mouse.up();
+  await expect(chart).not.toHaveAttribute("data-similar-cursor", /.+/);
 
   await expect.poll(() => seen.length).toBe(3);
   if (seen[1]?.ref.kind === "bars" && seen[2]?.ref.kind === "bars") {

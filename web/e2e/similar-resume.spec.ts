@@ -1,4 +1,6 @@
-import type { Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import type { Locator, Page } from "@playwright/test";
 import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternMatchItem } from "../src/api/generated/PatternMatchItem";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
@@ -6,6 +8,10 @@ import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilar
 import { activateWindow, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, test, withFirstChart, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
+
+const SHOT_DIR = path.resolve("../target/similar-chart-shots");
+const sceneBand = (page: Page): Locator => page.getByTestId("similar-chart-overlay");
+const SCENE_SPAN = /^\d+-\d+$/;
 
 function setSamsungChart(scenario: Scenario) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -113,11 +119,16 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
 
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "case");
   await expect(page.getByTestId("similar-nav-pos")).toHaveText("1 / 8");
-  await expect(page.getByTestId("similar-nav-info")).toContainText("SK하이닉스");
-  await expect(page.getByTestId("similar-case-band")).toBeVisible();
-  await expect(page.getByTestId("similar-case-tag")).toContainText("사례 1/8");
-  await expect(page.getByTestId("similar-after-flow")).toBeVisible();
-  await expect(page.getByTestId("similar-after-flow")).toContainText("이후 흐름");
+  await expect(page.getByTestId("similar-nav-score")).toHaveText("89");
+  await expect(page.getByTestId("similar-nav-bar")).toHaveText("‹1 / 8›89☆↶");
+  await expect(page.getByTestId("similar-nav-ref")).toHaveAttribute("title", "기준 패턴으로 돌아가기 (Esc)");
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-case", SCENE_SPAN);
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-after-end", /^\d+$/);
+  await expect(page.getByTestId("similar-case-tag")).toHaveCount(0);
+  await expect(page.getByTestId("similar-after-flow")).toHaveCount(0);
+  await expect(page.getByText("이후 흐름")).toHaveCount(0);
+  await expect(page.getByText(/사례 1\/8 · 일치/)).toHaveCount(0);
+  const caseScene = await sceneBand(page).getAttribute("data-scene-case");
 
   const chart = page.locator('[data-cell="cell-0"]');
   const box = await chart.boundingBox();
@@ -127,28 +138,35 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.45, { steps: 5 });
   await page.mouse.up();
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "case");
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-case", caseScene!);
 
   await page.keyboard.press("]");
   await expect(page.getByTestId("similar-nav-pos")).toHaveText("2 / 8");
-  await expect(page.getByTestId("similar-nav-info")).toContainText("NAVER");
+  await expect(page.getByTestId("similar-nav-score")).toHaveText("84");
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-case", SCENE_SPAN);
+  await expect.poll(() => sceneBand(page).getAttribute("data-scene-case")).not.toBe(caseScene);
 
   await page.keyboard.press("b");
   await expect(page.getByTestId("similar-nav-star")).toHaveAttribute("aria-pressed", "true");
 
   await pickChartPeriod(page, "주");
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "free");
-  await expect(page.getByTestId("similar-nav-resume")).toContainText("2/8로 돌아가기");
-  await expect(page.getByTestId("similar-case-band")).toHaveCount(0);
+  await expect(page.getByTestId("similar-nav-resume")).toHaveText("↶ 사례 2/8");
+  await expect(page.getByTestId("similar-nav-ref")).toHaveText("기준");
+  await expect(page.getByTestId("similar-nav-bar")).toHaveText("↶ 사례 2/8기준×");
+  await expect(page.getByText("유사 패턴 검색이 그대로 있어요")).toHaveCount(0);
+  await expect(sceneBand(page)).not.toHaveAttribute("data-scene-case", SCENE_SPAN);
   expect(searchCount).toBe(1);
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "case");
   await expect(page.getByTestId("similar-nav-pos")).toHaveText("2 / 8");
-  await expect(page.getByTestId("similar-case-band")).toBeVisible();
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-case", SCENE_SPAN);
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("similar-nav-bar")).toHaveCount(0);
-  await expect(page.getByTestId("similar-ref-box")).toBeVisible();
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-selection", SCENE_SPAN);
+  await expect(sceneBand(page)).not.toHaveAttribute("data-scene-case", SCENE_SPAN);
   expect(searchCount).toBe(1);
 
   await activateWindow(page, "유사 패턴");
@@ -187,9 +205,34 @@ test("새로고침 뒤에도 커서·스크롤 위치·북마크·사례 막대 
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "case");
   await expect(page.getByTestId("similar-nav-pos")).toHaveText("4 / 8");
   await expect(page.getByTestId("similar-nav-star")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("similar-case-band")).toBeVisible();
-  await expect(page.getByTestId("similar-after-flow")).toBeVisible();
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-case", SCENE_SPAN);
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-after-end", /^\d+$/);
   await expect
     .poll(() => page.getByTestId("similar-match-list").evaluate((el) => el.scrollTop))
     .toBeGreaterThan(0);
 });
+
+for (const theme of ["editorial-dark", "editorial-light"] as const) {
+  test(`사례 띠와 이후 흐름과 기준 구간 상자가 ${theme} 차트 캔버스에 그려진다`, async ({ page, scenario }) => {
+    await page.addInitScript((key) => localStorage.setItem("vally.theme", key), theme);
+    setSamsungChart(scenario);
+    scenario.on("/api/patterns/similar", (req) => ({
+      body: makeResponse(req.postDataJSON() as PatternSimilarRequest),
+    }));
+
+    await page.goto("/");
+    await openSimilarWindow(page);
+    await page.getByTestId("similar-empty-recent-5").click();
+    await expect(page.getByTestId("similar-result-count")).toContainText("닮은 사례 8");
+    await expect(sceneBand(page)).toHaveAttribute("data-scene-selection", SCENE_SPAN);
+
+    mkdirSync(SHOT_DIR, { recursive: true });
+    const chart = page.locator('[data-cell="cell-0"]');
+    await chart.screenshot({ path: path.join(SHOT_DIR, `reference-box-${theme}.png`) });
+
+    await page.locator('[data-case-key="000660@2026-09-11"]').click();
+    await expect(sceneBand(page)).toHaveAttribute("data-scene-case", SCENE_SPAN);
+    await expect(sceneBand(page)).toHaveAttribute("data-scene-after-end", /^\d+$/);
+    await chart.screenshot({ path: path.join(SHOT_DIR, `case-band-${theme}.png`) });
+  });
+}

@@ -2,7 +2,6 @@ import type { WindowId } from "../../layout/kinds";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useSimilarStore } from "../../stores/similar";
 import { useSimilarWindowForCell } from "./linkedSimilar";
-import { runRecentFiveSearch } from "./recentFiveSearch";
 import "./similarChart.css";
 
 interface SimilarChartHeadToolsProps {
@@ -33,16 +32,6 @@ export function SimilarChartHeadTools({ cellId }: SimilarChartHeadToolsProps) {
         }}
       >
         구간 선택
-      </button>
-      <button
-        type="button"
-        className={baseClass}
-        data-testid="chart-similar-recent-5"
-        title="이 종목 최근 5봉으로 닮은 패턴 찾기 (R)"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={() => void runRecentFiveSearch(simWin.id, cellId)}
-      >
-        최근 5봉
       </button>
     </span>
   );
