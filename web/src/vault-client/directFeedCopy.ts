@@ -18,9 +18,7 @@ export const IP_CHECK_ACTION = "IP 확인";
 export const IP_CHECK_FAILED_TEXT = "IP를 확인하지 못했습니다";
 export const IP_RECONNECT_ACTION = "다시 연결";
 
-export const SEAT_OVERFLOW_ADVICE = "같은 증권사 키를 더하면 늘어납니다";
-export const SEAT_GROW_TEXT = "실시간 종목을 늘리려면 계좌를 더하고 그 계좌의 키를 등록하세요";
-export const SEAT_POPOVER_LABEL = "실시간 자리";
+export const SEAT_OVERFLOW_ADVICE = "키움 계좌를 더 연결하면 늘어납니다";
 
 export const KEYS_TITLE = "연결한 계좌";
 export const KEY_STATE_TEXT = {
@@ -50,8 +48,8 @@ export const ACCOUNT_SHOW_ACTION = "계좌번호 보이기";
 export const ACCOUNT_HIDE_ACTION = "계좌번호 가리기";
 export const SYNC_ACTION = "다른 기기에서도 쓰기";
 export const IP_DETAIL_TITLE = "이 PC의 IP";
-export const SEATS_FIGURE_TITLE = "쓸 수 있는 실시간 자리";
-export const SEATS_FIGURE_HINT = `키 하나에 ${SEATS_PER_KEY}개씩 늘어납니다`;
+export const SEATS_FIGURE_TITLE = "실시간으로 볼 수 있는 종목 수";
+export const SEATS_FIGURE_HINT = `키움 계좌를 하나 더 연결하면 ${SEATS_PER_KEY}종목씩 늘어납니다`;
 export const LANE_RELAY_LABEL = "tikk 중계";
 export const LANE_BROWSER_LABEL = "이 브라우저";
 export const LANE_APP_LABEL = "이 앱";
@@ -84,15 +82,13 @@ export const KEY_REMOVED_TOAST = "키를 삭제했습니다";
 export const ACCOUNT_CONNECTED_TOAST = "계좌를 연결했습니다";
 export const ipNoticeText = `${IP_CHECK_NOTICE}. 키는 보내지 않습니다`;
 export const laneDirectLabel = (brokerName: string): string => `${brokerName} 직접`;
-export const laneSeatsText = (seats: number): string => `실시간 자리 ${seats}개`;
+export const laneSeatsText = (seats: number): string => `실시간 ${seats}종목`;
 export const laneLimitText = (limit: number): string => `실시간 ${limit}건까지`;
 export const portalLabel = (brokerName: string, among: number): string => (among > 1 ? `${brokerName} 포털` : PORTAL_OPEN_ACTION);
 
-export const SEAT_OVERFLOW_LABEL = "실시간 자리가 없는 종목";
 export const seatTotal = (keys: number): number => SEATS_PER_KEY * keys;
-export const seatChipText = (keys: number): string => `실시간 · 계좌 ${keys}개 · ${SEATS_PER_KEY}×${keys}`;
 export const seatOverflowText = (keys: number): string => `실시간은 ${seatTotal(keys)}종목까지입니다. ${SEAT_OVERFLOW_ADVICE}`;
-export const seatUsageText = (used: number, keys: number, overflow: number): string => `자리 ${used} / ${seatTotal(keys)}${overflow > 0 ? ` · 넘친 종목 ${overflow}` : ""}`;
+export const seatUsageText = (used: number, keys: number): string => `${used} / ${seatTotal(keys)}종목 사용 중`;
 
 export const watchlistCapToast = (cap: number): string =>
   `관심종목은 ${cap}종목까지 넣을 수 있습니다. ${SEAT_OVERFLOW_ADVICE}`;
@@ -123,18 +119,24 @@ export function ownerText(owner: KeyOwner, detail: OwnerDetail | null): string {
   return `${OWNER_GENERIC_TEXT}(${place}${since})`;
 }
 
+export const KIWOOM_SEAT_TEXTS: readonly string[] = [
+  SEAT_OVERFLOW_ADVICE,
+  SEATS_FIGURE_HINT,
+  seatOverflowText(2),
+  watchlistCapToast(WATCH_SYMBOLS_PER_KEY),
+  watchlistAtCapNotice(WATCH_SYMBOLS_PER_KEY),
+];
+
 export const DIRECT_TEXTS: readonly string[] = [
   OWNER_TITLE, OWNER_GENERIC_TEXT, OWNER_TAKEN_OVER_TEXT, OWNER_TAKEOVER_ACTION,  IP_CARD_TITLE, IP_CARD_TEXT, IP_GUIDE_TEXT, IP_CHECK_NOTICE, IP_CHECK_ACTION, IP_CHECK_FAILED_TEXT, IP_RECONNECT_ACTION,
-  SEAT_OVERFLOW_ADVICE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_USE_SWITCH_LABEL,
+  KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_USE_SWITCH_LABEL,
   NO_ACCOUNT_TITLE, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, APP_ORDER_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
   KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, SYNC_ACTION, IP_DETAIL_TITLE,
-  SEATS_FIGURE_TITLE, SEATS_FIGURE_HINT, LANE_RELAY_LABEL, LANE_BROWSER_LABEL, LANE_APP_LABEL, KEYS_SECTION_TITLE, REVEAL_SHOW_ACTION, REVEAL_HIDE_ACTION, ACCOUNT_UNKNOWN_TEXT,
+  SEATS_FIGURE_TITLE, LANE_RELAY_LABEL, LANE_BROWSER_LABEL, LANE_APP_LABEL, KEYS_SECTION_TITLE, REVEAL_SHOW_ACTION, REVEAL_HIDE_ACTION, ACCOUNT_UNKNOWN_TEXT,
   IP_LINK_HINT, IP_UNCHECKED_TEXT, SYNC_LINK_HINT, SYNC_SAVED_TEXT, IP_FIGURE_LABEL, IP_COPY_ACTION, IP_COPIED_TEXT, IP_RECHECK_ACTION, IP_PORTAL_TITLE, IP_PORTAL_HINT, IP_RECONNECT_TITLE, IP_RECONNECT_HINT, IP_PASTE_HINT, IP_RECONNECT_AFTER_HINT, ipRegisterLabel("예시", 2), PORTAL_OPEN_ACTION,
   ADD_STEP_ISSUE, ADD_STEP_IP, ADD_STEP_PASTE, KEY_REPLACED_TOAST, KEY_REMOVED_TOAST, ACCOUNT_CONNECTED_TOAST, ipNoticeText, laneSeatsText(SEATS_PER_KEY), laneLimitText(40),
-  seatChipText(2), seatOverflowText(2), seatUsageText(3, 2, 1),
-  watchlistCapToast(WATCH_SYMBOLS_PER_KEY),
+  seatUsageText(3, 2),
   watchlistOverCapNotice(WATCH_SYMBOLS_PER_KEY),
-  watchlistAtCapNotice(WATCH_SYMBOLS_PER_KEY),
   watchlistPartialAddToast("기본", 2, 3, WATCH_SYMBOLS_PER_KEY),
   ownerText("elsewhere", { place: "app", sinceMs: 1_700_000_000_000 }),
   ownerText("elsewhere", { place: "web" }),

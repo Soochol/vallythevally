@@ -381,7 +381,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
 
     route.watch(["005930", "IDX:001"], "combined", (event) => emitted.push(event));
     direct.flushWants();
-    expect(direct.sentWants).toEqual([["005930", "IDX:001"]]);
+    expect(direct.sentWants).toEqual([["005930"]]);
     expect(direct.subs.map((s) => s.ref)).toEqual([{ channel: "quote", venue: "combined", symbol: "005930" }]);
     expect(hub.subs.map((s) => s.ref)).toEqual([{ channel: "index", venue: "combined", symbol: "IDX:001" }]);
     expect(direct.listeners.size).toBe(2);
@@ -670,83 +670,59 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
   const watchIndex = (hub: Pick<HubFeed, "subscribe"> | null, direct: ReturnType<typeof fakeDirect> | null) => {
     const emitted: QuoteEvent[] = [];
     const route = publicWatchRoute({ hub, direct: direct?.engine ?? null, ...(direct === null ? {} : { deps: direct.clock.deps }) });
-    route.watch(["IDX:001"], "krx", (event) => emitted.push(event));
+    route.watch(["IDX:001", "IDX:101", "IDX:201"], "krx", (event) => emitted.push(event));
     return { emitted, route };
   };
 
-  test.each([true, false])("직결 자리가 있는 지수는 처음부터 직결로 받고 허브 지수 구독을 열지 않는다(허브 있음: %s)", (hasHub) => {
+  test("국내 지수 3종은 직결 좌석이 있어도 직결 wants를 쓰지 않고 항상 허브로 구독한다", () => {
     const hub = fakeFeed();
-    const direct = fakeDirect(["IDX:001"]);
-    const { emitted, route } = watchIndex(hasHub ? hub.feed : null, direct);
+    const direct = fakeDirect(["IDX:001", "IDX:101", "IDX:201"]);
+    const { emitted, route } = watchIndex(hub.feed, direct);
     direct.flushWants();
-    expect(direct.sentWants).toEqual([["IDX:001"]]);
-    expect(direct.subs.map((s) => s.ref)).toEqual([indexRef]);
-    expect(hub.subs).toEqual([]);
+    expect(direct.sentWants).toEqual([]);
+    expect(direct.engine.wants.list()).toEqual([]);
+    expect(direct.subs).toEqual([]);
+    expect(hub.subs.map((s) => s.ref)).toEqual([
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "index", venue: "combined", symbol: "IDX:101" },
+      { channel: "index", venue: "combined", symbol: "IDX:201" },
+    ]);
 
-    direct.subs[0]!.handler(indexFrame(265_012));
+    hub.subs[0]!.handler(indexFrame(265_012));
     expect(emitted).toMatchObject([{ type: "quotes", venue: "krx", quotes: [{ symbol: "IDX:001", price: 2650.12 }] }]);
 
     route.stop();
-    expect(direct.subs[0]!.live).toBe(false);
+    expect(hub.subs.every((s) => !s.live)).toBe(true);
   });
 
-  test("허브가 끊겨도 자리를 얻은 지수는 직결로 옮겨 값이 계속 바뀐다", () => {
+  test("허브가 끊겨도 지수는 직결로 옮기지 않고 허브 재연결로 값이 이어진다", () => {
     const hub = fakeFeed();
     const direct = fakeDirect();
     const { emitted } = watchIndex(hub.feed, direct);
     hub.subs[0]!.handler(indexFrame(260_000));
     hub.subs[0]!.handler({ type: "link", stream: indexRef, live: false, atMs: 1_795_000_002_000 });
     direct.setSeats(["IDX:001"]);
-    direct.subs[0]!.handler({ type: "subscribed", stream: indexRef });
-    direct.subs[0]!.handler(indexFrame(261_000));
-    direct.subs[0]!.handler(indexFrame(262_000, "delta"));
-    expect(hub.subs[0]!.live).toBe(false);
+    expect(direct.subs).toEqual([]);
+    hub.subs[0]!.handler({ type: "subscribed", stream: indexRef });
+    hub.subs[0]!.handler(indexFrame(261_000));
+    hub.subs[0]!.handler(indexFrame(262_000, "delta"));
     expect(indexPrices(emitted)).toEqual([2600, 2610, 2620]);
     expect(limitedChanges(emitted)).toEqual([]);
-  });
-
-  test("지수 직결이 끊기면 허브로 넘어갔다가 직결이 돌아오면 되돌아오고, 교대 중에도 값이 비지 않는다", () => {
-    const hub = fakeFeed();
-    const direct = fakeDirect(["IDX:001"]);
-    const { emitted } = watchIndex(hub.feed, direct);
-    direct.subs[0]!.handler(indexFrame(260_000));
-
-    direct.setSeats([]);
-    direct.subs[0]!.handler({ type: "link", stream: indexRef, live: false, atMs: 1_795_000_002_000 });
-    expect(hub.subs.map((s) => s.ref)).toEqual([indexRef]);
-    hub.subs[0]!.handler(indexFrame(261_000));
-    expect(direct.subs[0]!.live).toBe(false);
-
-    direct.setSeats(["IDX:001"]);
-    direct.clock.advance(UPGRADE_HYSTERESIS_MS);
-    hub.subs[0]!.handler(indexFrame(262_000, "delta"));
-    direct.subs[1]!.handler(indexFrame(263_000));
-    expect(hub.subs[0]!.live).toBe(false);
-    expect(indexPrices(emitted)).toEqual([2600, 2610, 2620, 2630]);
-    expect(limitedChanges(emitted)).toEqual([]);
-  });
-
-  test("직결 자리가 모자란 지수를 허브도 거절하면 watch_limited에 넣고, 직결 자리가 나면 뺀다", () => {
-    const hub = fakeFeed();
-    const direct = fakeDirect();
-    const { emitted } = watchIndex(hub.feed, direct);
-    hub.subs[0]!.handler({ type: "rejected", stream: indexRef, reason: "subscription_limit" });
-    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["IDX:001"] }]);
-
-    direct.setSeats(["IDX:001"]);
-    direct.subs[0]!.handler({ type: "subscribed", stream: indexRef });
-    expect(limitedChanges(emitted).at(-1)).toEqual({ type: "watch_limited", symbols: [] });
   });
 
   test("키 없는 사용자의 지수는 허브로 받고 허브가 다시 이어지면 값이 이어진다", () => {
     const hub = fakeFeed();
     const { emitted } = watchIndex(hub.feed, null);
-    expect(hub.subs.map((s) => s.ref)).toEqual([indexRef]);
+    expect(hub.subs.map((s) => s.ref)).toEqual([
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "index", venue: "combined", symbol: "IDX:101" },
+      { channel: "index", venue: "combined", symbol: "IDX:201" },
+    ]);
     hub.subs[0]!.handler(indexFrame(260_000));
     hub.subs[0]!.handler({ type: "link", stream: indexRef, live: false, atMs: 1_795_000_002_000 });
     hub.subs[0]!.handler({ type: "subscribed", stream: indexRef });
     hub.subs[0]!.handler(indexFrame(261_000));
-    expect(hub.subs).toHaveLength(1);
+    expect(hub.subs).toHaveLength(3);
     expect(indexPrices(emitted)).toEqual([2600, 2610]);
     expect(limitedChanges(emitted)).toEqual([]);
   });

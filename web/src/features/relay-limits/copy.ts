@@ -5,7 +5,7 @@ export const RELAY_CANDIDATE_COUNT = 760;
 export const RELAY_BATCH_SECONDS = 0.1;
 export const RELAY_BOOK_DEPTH = 10;
 
-export const RELAY_CHIP_TEXT = `실시간 · 상위 종목 ${RELAY_SYMBOL_LIMIT}까지 · ${RELAY_BATCH_SECONDS}초 묶음`;
+export const RELAY_CHIP_TEXT = `실시간 ${RELAY_SYMBOL_LIMIT}종목까지`;
 export const RELAY_EXPLANATION_LINES: readonly string[] = [
   `실시간은 거래대금 상위 약 ${RELAY_CANDIDATE_COUNT}종목(매일 바뀝니다) 가운데 ${RELAY_SYMBOL_LIMIT}종목까지입니다.`,
   `${RELAY_BATCH_SECONDS}초씩 묶어 보내며 호가는 ${RELAY_BOOK_DEPTH}단계까지 보입니다.`,

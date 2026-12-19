@@ -325,7 +325,7 @@ test("둘째 창의 ＋ 검색은 둘째 창 목록에 들어가고, 두 창이 
 test("두 창이 나눠 보이는 종목이 모두 구독되고 각 창의 현재가가 실시간으로 바뀐다", async ({ page, scenario }) => {
   seedWatch(scenario, [{ id: "watchlist", grid: ONLY_A }, { id: "watchlist-2", grid: ONLY_B }]);
   await open(page);
-  const watched = () => scenario.live.messages.flatMap((m) => (m.type === "watch" ? [[...m.symbols].sort()] : [])).at(-1);
+  const watched = () => scenario.live.messages.flatMap((m) => (m.type === "watch" ? [[...m.symbols].filter((s) => !s.startsWith("IDX:")).sort()] : [])).at(-1);
   await pollSaved(watched).toEqual(["000660", "005930"]);
   const quote = (symbol: string, price: number): Quote => ({ symbol, price, change: 500, changeRate: 0.5, volume: 1_000, t: 1794186000, source: "realtime", venue: "combined" });
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote("005930", 51_500), quote("000660", 201_500)] });

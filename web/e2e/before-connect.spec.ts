@@ -81,16 +81,15 @@ test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 
   await expect(storageSection(page)).toContainText("증권사에 연결한 뒤에 업데이트할 수 있습니다");
 });
 
-test("8050: 상태 줄은 짧은 붉은 문장이고 위 막대 경고가 이유를 말하며 누르면 키움 연결 내용이 열린다", async ({ page, scenario }) => {
+test("8050: 아래 상태 줄에는 붉은 문장을 두지 않고 위 막대 경고가 이유를 말하며 카드에서 키움 연결 내용을 연다", async ({ page, scenario }) => {
   beforeConnect(scenario, blocked);
   await open(page);
-  const sentence = statusBar(page).getByRole("button", { name: "시세 인증 차단" });
-  await expect(sentence).toBeVisible();
-  await expect(sentence.locator(".conn-dot")).toHaveAttribute("data-tone", "red");
+  await expect(statusBar(page).getByRole("button", { name: "시세 인증 차단" })).toHaveCount(0);
   await expect(shellAlert(page)).toHaveText("시세 인증 차단");
+  await expect(shellAlert(page)).toHaveAttribute("data-tone", "danger");
   await expect(await openShellAlert(page)).toContainText("시스템 설정에서 확인하세요");
   await page.keyboard.press("Escape");
-  await sentence.click();
+  await guide(page).getByRole("button", { name: "시스템 설정 열기" }).click();
   await expect(dialog(page).getByRole("tabpanel")).toContainText("키움이 지정단말기 인증을 거절했습니다");
 });
 

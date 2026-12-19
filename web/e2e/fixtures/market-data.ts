@@ -474,6 +474,7 @@ const parsePeriod = (raw: string | null): MarketOverviewPeriod => PERIODS.find((
 export function marketOverviewBaseline(url: URL, method: string): FixtureReply | null {
   const route = /^\/api\/market-overview\/(.+)$/.exec(url.pathname)?.[1];
   if (route === undefined || method !== "GET") return null;
+  if (route === "global-indices") return { body: { updatedAt: null, items: [] } };
   if (route === "themes") return { body: themes() };
   if (route === "featured") return { body: featured() };
   if (route === "net-leaders") {
@@ -506,7 +507,11 @@ export const marketOverviewScopedCalls = (scenario: Scenario, route: string, sco
     return url.pathname === `/api/market-overview/${route}` && (url.searchParams.get("scope") ?? "all") === scope;
   }).length;
 
-export const anyMarketOverviewCall = (scenario: Scenario): boolean => scenario.requests.some((request) => new URL(request.url()).pathname.startsWith("/api/market-overview/"));
+export const anyMarketOverviewCall = (scenario: Scenario): boolean =>
+  scenario.requests.some((request) => {
+    const pathname = new URL(request.url()).pathname;
+    return pathname.startsWith("/api/market-overview/") && pathname !== "/api/market-overview/global-indices";
+  });
 
 const row = (rank: number, code: string, name: string, changeRate: number, figures: RankingRow["figures"]): RankingRow => ({ rank, code, name, listed: true, price: 70_000 + rank, changeRate, figures });
 

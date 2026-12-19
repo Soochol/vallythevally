@@ -1,0 +1,124 @@
+.status-ticker {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--ctl-s);
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+  user-select: none;
+}
+
+.status-ticker-measure {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: inline-flex;
+  align-items: center;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.status-ticker-viewport {
+  position: relative;
+  width: 100%;
+  height: var(--ctl-s);
+  overflow: hidden;
+}
+
+.status-ticker-track {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.status-ticker-enter {
+  animation: status-ticker-in 240ms var(--ease) both;
+}
+
+.status-ticker-exit {
+  pointer-events: none;
+  animation: status-ticker-out 240ms var(--ease) both;
+}
+
+@keyframes status-ticker-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes status-ticker-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+.status-ticker-item {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--s1);
+  font-size: var(--fs-s);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.status-ticker-name {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.status-ticker-price {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.status-ticker-rate {
+  font-weight: 400;
+}
+
+.status-ticker-rate[data-tone="up"] {
+  color: var(--up);
+}
+
+.status-ticker-rate[data-tone="down"] {
+  color: var(--down);
+}
+
+.status-ticker-rate[data-tone="flat"] {
+  color: var(--text-2);
+}
+
+.status-ticker-sep {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding-inline: var(--s2);
+}
+
+.status-ticker-sep::before {
+  content: "";
+  width: 1px;
+  height: var(--s3);
+  background: var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-ticker-enter {
+    animation: none;
+  }
+  .status-ticker-exit {
+    display: none;
+  }
+}

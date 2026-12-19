@@ -249,7 +249,7 @@ test("프로그램 구독 거절은 바닥 상태 자리에 표시하고 링크 
 
   const slot = page.getByTestId("program-status-slot");
   await emitLive(scenario, (sub) => ({ type: "sub_error", sub, code: "realtime_limit" }));
-  await expect(slot.getByTestId("feed-rejected")).toContainText("실시간 자리가 부족해 프로그램이 갱신되지 않습니다");
+  await expect(slot.getByTestId("feed-rejected")).toContainText("실시간 종목 수를 넘어 프로그램이 갱신되지 않습니다");
 
   await emitLive(scenario, (sub) => ({ type: "feed_subscribed", sub, kind: "program" }));
   await expect(slot.getByTestId("feed-rejected")).toHaveCount(0);

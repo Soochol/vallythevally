@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { setVisible, type FakeFeedHub } from "./fixtures/feed-hub";
-import { bookFrame, exchangeBookFrame, indexFrame, IP_REJECTED, type SyntheticKiwoom, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
+import { bookFrame, exchangeBookFrame, IP_REJECTED, type SyntheticKiwoom, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { fingerprintOf, KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pickDesktopVenue, type Scenario, shellAlert, openShellAlert } from "./harness";
@@ -338,7 +338,12 @@ test("키 사용자의 관심종목은 직결 0B로 갱신되고 직결이 끊�
 
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 73_100, { "11": "+3100", "13": "1600000" }));
   await expect(row).toContainText("73,100");
-  expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/quotes")).toHaveLength(1);
+  expect(
+    scenario.requests.filter((r) => {
+      const url = new URL(r.url());
+      return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes(CODE);
+    }),
+  ).toHaveLength(1);
 });
 
 test("키 사용자의 직결 자리를 넘친 종목을 허브도 거절하면 초기 값을 두고 자리 칩이 종목을 알린다", async ({ page, context, scenario, kiwoom, hub }) => {
@@ -376,8 +381,9 @@ test("키 사용자의 직결 자리를 넘친 종목을 허브도 거절하면 
 
   await expect(overflowRow).toContainText("180,000");
   await expect(overflowRow).not.toContainText("실시간");
-  await page.getByTestId("direct-seat-chip").click();
-  await expect(page.getByTestId("direct-seat-popover").getByTestId("limited-symbols")).toContainText("실시간 자리가 없는 종목");
+  await expect(shellAlert(page)).toHaveAttribute("data-alert", "overflow");
+  const panel = await openShellAlert(page);
+  await expect(panel.getByTestId("shell-alert-stopped")).toContainText("실시간으로 못 보는 종목");
 });
 
 test("직결이 끊기고 허브가 거절해도 관심종목 줄은 그대로이고, 15초 넘게 못 돌아오면 위 막대만 알렸다가 다시 붙으면 사라진다", async ({ page, context, scenario, kiwoom, hub }) => {
@@ -570,21 +576,24 @@ test.describe("지수 실시간", () => {
   const kiwoomRegistrations = (kiwoom: SyntheticKiwoom) => kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket));
   const hubIndexes = (hub: FakeFeedHub) => hubStreams(hub).filter((stream) => stream.startsWith("index|"));
 
-  test("허브가 끊겨도 관심종목 지수와 지수 당일 차트는 거래소 선택과 관계없이 직결 값으로 바뀐다", async ({ page, context, scenario, kiwoom, hub }) => {
+  test("관심종목 지수와 지수 당일 차트는 거래소 선택과 관계없이 직결 좌석을 쓰지 않고 허브 값으로 바뀐다", async ({ page, context, scenario, kiwoom, hub }) => {
     await showDirectMeta(context);
     indexScreen(scenario);
     await openWithKey(page, false);
-    await expect.poll(() => kiwoomRegistrations(kiwoom)).toEqual(expect.arrayContaining(["0J:001", "0J:101"]));
-    await expect.poll(() => hubIndexes(hub)).toEqual([]);
-
-    hub.rejectConnectionLimit = true;
-    for (const connection of hub.open()) connection.close();
-    await expect.poll(() => hub.open().length).toBe(0);
+    await expect.poll(() => hubIndexes(hub).toSorted()).toEqual(["index|combined|IDX:001", "index|combined|IDX:101", "index|combined|IDX:201"]);
+    await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+    expect(kiwoomRegistrations(kiwoom).filter((entry) => entry.startsWith("0J:"))).toEqual([]);
 
     for (const [step, venue] of VENUES.entries()) {
       if (venue !== "통합") await pickDesktopVenue(page, venue);
-      sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", `+${2_525 + 25 * step}.00`, `+${25 + 25 * step}.00`));
-      sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:101", `+${867 + 17 * step}.00`, `+${17 + 17 * step}.00`));
+      hub.push(
+        { channel: "index", venue: "combined", symbol: "IDX:001" },
+        { channel: "index", data: { atMs: tradingMs(`10:00:0${step + 1}`), levelCenti: (2_525 + 25 * step) * 100, changeCenti: (25 + 25 * step) * 100, cumulativeVolume: 250_000 } },
+      );
+      hub.push(
+        { channel: "index", venue: "combined", symbol: "IDX:101" },
+        { channel: "index", data: { atMs: tradingMs(`10:00:0${step + 1}`), levelCenti: (867 + 17 * step) * 100, changeCenti: (17 + 17 * step) * 100, cumulativeVolume: 150_000 } },
+      );
       await expect(indexRow(page, "IDX:001")).toContainText(`2,${525 + 25 * step}.00`);
       await expect(indexRow(page, "IDX:101")).toContainText(`${867 + 17 * step}.00`);
     }
@@ -592,12 +601,15 @@ test.describe("지수 실시간", () => {
     await activateWindow(page, /^지수 당일/);
     const kospi = page.locator('[data-index-intraday-window] [data-series-label="kospi"]');
     await expect(kospi).toHaveAttribute("data-value", "+3.00%");
-    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2600.00", "+100.00"));
+    hub.push(
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "index", data: { atMs: tradingMs("10:00:10"), levelCenti: 260_000, changeCenti: 10_000, cumulativeVolume: 260_000 } },
+    );
     await expect(kospi).toHaveAttribute("data-value", "+4.00%");
-    expect(hubIndexes(hub)).toEqual([]);
+    expect(kiwoomRegistrations(kiwoom).filter((entry) => entry.startsWith("0J:"))).toEqual([]);
   });
 
-  test("키 사용자의 지수 분봉은 종가와 거래량이 직결 지수 값으로 바로 바뀌고 허브에는 지수를 구독하지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
+  test("키 사용자의 지수 분봉은 직결 좌석을 쓰지 않고 허브 지수 값으로 종가와 거래량이 바로 바뀐다", async ({ page, context, scenario, kiwoom, hub }) => {
     await showDirectMeta(context);
     const t = (clock: string) => tradingMs(clock) / 1000;
     const bar = (clock: string) => ({ t: t(clock), o: 2_500, h: 2_501, l: 2_499, c: 2_500, v: 100 });
@@ -606,36 +618,47 @@ test.describe("지수 실시간", () => {
     await openWithKey(page, false);
     const chart = cell(page).locator("[data-bar-count]");
     await expect(chart).toHaveAttribute("data-bar-count", "3");
-    await expect.poll(() => kiwoomRegistrations(kiwoom)).toContain("0J:001");
-    await expect.poll(() => hubIndexes(hub)).toEqual([]);
+    await expect.poll(() => hubIndexes(hub)).toContain("index|combined|IDX:001");
+    expect(kiwoomRegistrations(kiwoom).filter((entry) => entry.startsWith("0J:"))).toEqual([]);
 
-    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2503.21", "+3.21", "250000", "100040"));
+    hub.push(
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "index", data: { atMs: tradingMs("10:00:40"), levelCenti: 250_321, changeCenti: 321, cumulativeVolume: 250_000 } },
+    );
     await expect(chart).toHaveAttribute("data-last-close", "2503.21");
     await expect(chart).toHaveAttribute("data-last-volume", "100");
     await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:00:00")));
-    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2503.80", "+3.80", "250035", "100055"));
+    hub.push(
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "index", data: { atMs: tradingMs("10:00:55"), levelCenti: 250_380, changeCenti: 380, cumulativeVolume: 250_035 } },
+    );
     await expect(chart).toHaveAttribute("data-last-close", "2503.8");
     await expect(chart).toHaveAttribute("data-last-volume", "135");
-    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2504.55", "+4.55", "250042", "100100"));
+    hub.push(
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "index", data: { atMs: tradingMs("10:01:00"), levelCenti: 250_455, changeCenti: 455, cumulativeVolume: 250_042 } },
+    );
     await expect(chart).toHaveAttribute("data-last-close", "2504.55");
     await expect(chart).toHaveAttribute("data-last-volume", "7");
     await expect(chart).toHaveAttribute("data-last-bar-t", String(t("10:01:00")));
-    expect(hubIndexes(hub)).toEqual([]);
+    expect(kiwoomRegistrations(kiwoom).filter((entry) => entry.startsWith("0J:"))).toEqual([]);
   });
 
-  test("직결이 끊기면 지수는 마지막 값을 지키고 허브 값으로 이어진다", async ({ page, context, scenario, kiwoom, hub }) => {
+  test("직결이 끊겨도 지수는 직결 좌석을 쓰지 않고 허브 값으로 계속 이어진다", async ({ page, context, scenario, kiwoom, hub }) => {
     await showDirectMeta(context);
     indexScreen(scenario);
     await openWithKey(page, false);
-    await expect.poll(() => kiwoomRegistrations(kiwoom)).toContain("0J:001");
-    sendTo(kiwoom, KEY_ONE.appKey, indexFrame("IDX:001", "+2525.00", "+25.00"));
+    await expect.poll(() => hubIndexes(hub).toSorted()).toEqual(["index|combined|IDX:001", "index|combined|IDX:101", "index|combined|IDX:201"]);
+    await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+    hub.push({ channel: "index", venue: "combined", symbol: "IDX:001" }, { channel: "index", data: { atMs: tradingMs("10:00:00"), levelCenti: 252_500, changeCenti: 2_500, cumulativeVolume: 250_000 } });
     await expect(indexRow(page, "IDX:001")).toContainText("2,525.00");
 
     kiwoom.tokenBody = () => IP_REJECTED;
     await postToEngine(page, { type: "command", id: 903, command: { type: "reconnect" } });
-    await expect.poll(() => hubIndexes(hub).toSorted()).toEqual(["index|combined|IDX:001", "index|combined|IDX:101"]);
+    await expect.poll(() => kiwoom.liveSockets().length).toBe(0);
     await expect(indexRow(page, "IDX:001")).toContainText("2,525.00");
     hub.push({ channel: "index", venue: "combined", symbol: "IDX:001" }, { channel: "index", data: { atMs: tradingMs("10:00:01"), levelCenti: 255_000, changeCenti: 5_000, cumulativeVolume: 260_000 } });
     await expect(indexRow(page, "IDX:001")).toContainText("2,550.00");
+    expect(kiwoomRegistrations(kiwoom).filter((entry) => entry.startsWith("0J:"))).toEqual([]);
   });
 });

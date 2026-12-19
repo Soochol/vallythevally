@@ -65,7 +65,7 @@ function SeatsHead({ total, action }: { total: number; action: { label: string; 
   return (
     <div className="bk-lanes-top">
       <span className="bk-num" data-off={total === 0 ? "" : undefined} data-testid="direct-seat-total">
-        {total}
+        {total}종목
       </span>
       <span className="bk-lanes-title">
         <b>{SEATS_FIGURE_TITLE}</b>

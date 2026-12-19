@@ -3,7 +3,7 @@ import { bookFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-
 import { CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
-import { activateWindow, cell, expect } from "./harness";
+import { activateWindow, cell, expect, openShellAlert, shellAlert } from "./harness";
 import { openPhoneMoreItem } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
@@ -92,11 +92,11 @@ test("대화에서 이 기기에서는 쓰지 않기를 고르면 토큰을 받�
   await expect.poll(() => owners.of("claim").length).toBeGreaterThan(claimsBefore);
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
   await expect(rowOf(page)).toHaveAttribute("data-state", "active");
-  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 자리 198개");
-  await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 198종목");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198종목");
 });
 
-test("발급이 막히면 안내 칩과 IP 카드가 뜨고, IP 확인 뒤 다시 연결해 발급이 되면 카드가 사라지고 직결이 돌아온다", async ({ page, context, scenario, kiwoom }) => {
+test("발급이 막히면 위 막대 경고와 IP 카드가 뜨고, IP 확인 뒤 다시 연결해 발급이 되면 카드가 사라지고 직결이 돌아온다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   const asked: string[] = [];
   await context.route("https://api.ipify.org/**", (route) => {
@@ -107,10 +107,11 @@ test("발급이 막히면 안내 칩과 IP 카드가 뜨고, IP 확인 뒤 다�
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page);
 
-  const chip = page.getByTestId("direct-ip-chip");
-  await expect(chip).toHaveText("실시간 멈춤");
+  await expect(shellAlert(page)).toHaveText("IP 등록 필요");
+  await expect(page.getByTestId("direct-ip-chip")).toHaveCount(0);
   await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
-  await chip.click();
+  await openKeySettings(page);
+  await page.getByRole("button", { name: `${KEY_ONE.label} IP 등록 필요` }).click();
   const detail = settingsDialog(page);
   const card = page.getByTestId("direct-ip-card");
   await expect(detail.getByRole("heading", { name: "이 PC의 IP", level: 2 })).toBeVisible();
@@ -129,31 +130,34 @@ test("발급이 막히면 안내 칩과 IP 카드가 뜨고, IP 확인 뒤 다�
   await expect(card).toHaveCount(0);
   await expect(detail.getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
-  await expect(page.getByTestId("direct-ip-chip")).toHaveCount(0);
+  await expect(shellAlert(page)).toHaveCount(0);
   sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
   await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
 });
 
-test("자리보다 많은 종목을 원하면 칩에 경고 점이 찍히고 작은 창에 넘침 안내가 뜬다", async ({ page, context, scenario, kiwoom }) => {
+test("실시간 종목 수를 넘으면 위 막대 경고에 못 보는 종목 수와 계좌 연결 안내가 뜬다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: OTHER, period: "D" } });
   await openWithKey(page);
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
-  const chip = page.getByTestId("direct-seat-chip");
-  await expect(chip).toHaveText("실시간 · 계좌 1개 · 198×1");
-  await expect(page.getByTestId("direct-seat-warning")).toHaveCount(0);
+  await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
+  await expect(shellAlert(page)).toHaveCount(0);
 
   const fillers = Array.from({ length: 197 }, (_, index) => `${100_000 + index}`);
   await postToEngine(page, { type: "command", id: 900, command: { type: "want_symbols", symbols: [CODE, ...fillers, OTHER] } });
-  await expect(page.getByTestId("direct-seat-warning")).toBeVisible();
-  await chip.click();
-  const popover = page.getByTestId("direct-seat-popover");
-  await expect(popover).toContainText("실시간은 198종목까지입니다. 같은 증권사 키를 더하면 늘어납니다");
-  await expect(popover).toContainText("실시간 종목을 늘리려면 계좌를 더하고 그 계좌의 키를 등록하세요");
-  expect(await popover.innerText()).not.toMatch(FORBIDDEN);
+  await expect(shellAlert(page)).toHaveAttribute("data-alert", "overflow");
+  await expect(shellAlert(page)).toHaveText("실시간으로 못 보는 종목 1");
+  const popover = await openShellAlert(page);
+  await expect(popover).toContainText("실시간은 198종목까지입니다. 키움 계좌를 더 연결하면 늘어납니다");
+  await expect(popover.getByTestId("shell-alert-meta")).toHaveText("198 / 198종목 사용 중");
+  await expect(popover.getByTestId("shell-alert-stopped")).toContainText("실시간으로 못 보는 종목 1개");
+  await popover.screenshot({ path: "../target/ux-screens/shell-alert-overflow.png" });
+  await popover.getByRole("button", { name: "계좌 연결" }).click();
+  await expect(popover).toHaveCount(0);
+  await expect(page.getByTestId("direct-keys")).toBeVisible();
 });
 
-test("전에 중계 우선을 켜 둔 브라우저도 허브가 거절한 ETF를 직결 체결로 받고 배지가 없으며 자리 수가 등록 종목 수와 같다", async ({ page, context, scenario, kiwoom, hub }) => {
+test("전에 중계 우선을 켜 둔 브라우저도 허브가 거절한 ETF를 직결 체결로 받고 배지가 없으며 등록 종목 수가 일치한다", async ({ page, context, scenario, kiwoom, hub }) => {
   hub.rejects.set(ETF, "not_collected");
   await showDirectMeta(context);
   await context.addInitScript(() => localStorage.setItem("tikk.directLight", "on"));
@@ -174,10 +178,9 @@ test("전에 중계 우선을 켜 둔 브라우저도 허브가 거절한 ETF를
   await expect(row).toContainText("35,650");
   await expect(row.locator(".bg-warning")).toHaveCount(0);
 
-  await page.getByTestId("direct-seat-chip").click();
-  await expect(page.getByTestId("direct-seat-usage")).toContainText(`자리 ${registeredSymbols(kiwoom).size} / 198`);
+  await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
+  await expect(shellAlert(page)).toHaveCount(0);
   expect(registeredSymbols(kiwoom)).toEqual(new Set([ETF, CODE, OTHER]));
-  await expect(page.getByTestId("direct-seat-warning")).toHaveCount(0);
 });
 
 test("증권사 · 계좌에는 메뉴가 없고 다섯 동작이 줄과 스위치로 바로 보인다", async ({ page, context, scenario }) => {
@@ -203,22 +206,23 @@ test("키 스위치를 끄면 끊긴 선과 tikk 중계와 쓰지 않음이 보�
   const row = rowOf(page);
   await expect(row).toHaveAttribute("data-link", "direct");
   await expect(row).toContainText("키움 직접");
-  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 자리 198개");
-  await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 198종목");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198종목");
   await expect(row.locator(".bk-line")).toHaveAttribute("data-linked", "");
+  await page.getByTestId("direct-keys").screenshot({ path: "../target/ux-screens/direct-keys-panel.png" });
 
   await useSwitch(page, KEY_ONE.label).click();
   await expect(row).toHaveAttribute("data-link", "relay");
   await expect(row).toContainText("tikk 중계");
   await expect(page.getByTestId("direct-key-state")).toHaveText("쓰지 않음");
   await expect(row.locator(".bk-line")).not.toHaveAttribute("data-linked", "");
-  await expect(page.getByTestId("direct-seat-total")).toHaveText("0");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("0종목");
   await expect.poll(() => owners.of("release").length).toBeGreaterThan(0);
 
   owners.answers.claim = { status: 200, body: { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 } };
   await page.getByRole("button", { name: `${KEY_ONE.label} 쓰지 않음` }).click();
   await expect(row).toHaveAttribute("data-link", "direct");
-  await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198종목");
 });
 
 test("다른 곳에서 쓰는 중이라고 적힌 줄을 누르면 takeover claim 한 번으로 이 기기가 가져와 직결로 돌아온다", async ({ page, context, scenario, kiwoom, owners }) => {
@@ -231,7 +235,7 @@ test("다른 곳에서 쓰는 중이라고 적힌 줄을 누르면 takeover clai
   await page.getByRole("alertdialog").getByRole("button", { name: "지금은 그대로 두기" }).click();
   await openKeySettings(page);
   await expect(rowOf(page)).toHaveAttribute("data-link", "relay");
-  await expect(page.getByTestId("direct-seat-total")).toHaveText("0");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("0종목");
   expect(kiwoom.tokenRequests).toHaveLength(0);
   expect(takeovers(owners)).toHaveLength(0);
 
@@ -240,8 +244,8 @@ test("다른 곳에서 쓰는 중이라고 적힌 줄을 누르면 takeover clai
   await expect.poll(() => takeovers(owners).length).toBe(1);
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
   await expect(rowOf(page)).toHaveAttribute("data-link", "direct");
-  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 자리 198개");
-  await expect(page.getByTestId("direct-seat-total")).toHaveText("198");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("실시간 198종목");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198종목");
 });
 
 test("키 확인 필요라고 적힌 줄을 누르면 그 계좌의 상세가 열리고 키 칸이 보인다", async ({ page, context, scenario, kiwoom }) => {
@@ -253,7 +257,7 @@ test("키 확인 필요라고 적힌 줄을 누르면 그 계좌의 상세가 �
   await openKeySettings(page);
   await expect(rowOf(page)).toHaveAttribute("data-link", "relay");
   await expect(page.getByTestId("direct-key-state")).toHaveText("키 확인 필요");
-  await expect(page.getByTestId("direct-seat-total")).toHaveText("0");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("0종목");
   await page.getByRole("button", { name: `${KEY_ONE.label} 키 확인 필요` }).click();
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(settingsDialog(page).getByRole("heading", { name: KEY_ONE.label, level: 2 })).toBeVisible();
@@ -306,7 +310,7 @@ test("계정 메뉴의 키 카드는 발급이 막히면 오류를 보이고 고
   kiwoom.tokenBody = () => IP_REJECTED;
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page);
-  await expect(page.getByTestId("direct-ip-chip")).toBeVisible();
+  await expect(shellAlert(page)).toHaveText("IP 등록 필요");
   await accountMenuButton(page).click();
   await expect(keyCard(page)).toContainText("시세 연결 오류");
   expect(await keyCard(page).innerText()).not.toMatch(FORBIDDEN);
@@ -334,19 +338,23 @@ test("새 화면의 글에는 증권사 이름·코드·점검·장애 표현이
   await page.getByRole("radio", { name: "지금은 그대로 두기" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "지금은 그대로 두기" }).click();
   await openKeySettings(page);
-  const panel = await page.getByTestId("direct-keys").evaluate((node) => Array.from(node.querySelectorAll("*")).filter((child) => child.children.length === 0 && !child.closest("[data-testid='direct-key-row']")).map((child) => child.textContent ?? "").join("\n"));
+  const panel = await page.getByTestId("direct-keys").evaluate((node) =>
+    Array.from(node.querySelectorAll("*"))
+      .filter((child) => child.children.length === 0 && !child.closest("[data-testid='direct-key-row']") && !child.matches(".bk-lanes-title small"))
+      .map((child) => child.textContent ?? "")
+      .join("\n"),
+  );
   expect(panel).not.toMatch(FORBIDDEN);
   void kiwoom;
 });
 
-test("설정 패널에서 키를 더하고 지우면 새로고침 없이 직결 자리 칩이 바뀐다", async ({ page, context, scenario, kiwoom }) => {
+test("설정 패널에서 키를 더하고 지우면 새로고침 없이 실시간 종목 수가 바뀐다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const chip = page.getByTestId("direct-seat-chip");
-  await expect(chip).toHaveCount(0);
+  await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
 
   await openSystemSettings(page);
   await page.getByRole("dialog", { name: "시스템 설정" }).getByRole("button", { name: "계좌 연결" }).click();
@@ -364,17 +372,21 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 직결 
   await expect(frame.getByText(`키움 · ${KEY_ONE.label}`)).toBeVisible();
   await wizard.getByRole("button", { name: "나중에 하기" }).click();
 
-  await expect(chip).toHaveText("실시간 · 계좌 1개 · 198×1");
   await expect.poll(() => kiwoom.tokenRequests.filter((request) => request.appKey === KEY_ONE.appKey).length).toBe(1);
+  await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
   await accountMenuButton(page).click();
   await expect(keyCard(page)).toContainText("시세 연결 연결됨");
   await page.keyboard.press("Escape");
 
+  await openKeySettings(page);
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198종목");
+  await settingsDialog(page).getByRole("button", { name: "닫기" }).click();
+
   await storeVaultKey(page, KEY_TWO);
-  await expect(chip).toHaveText("실시간 · 계좌 2개 · 198×2");
   await expect.poll(() => kiwoom.tokenRequests.filter((request) => request.appKey === KEY_TWO.appKey).length).toBe(1);
 
   await openKeySettings(page);
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("396종목");
   await expect(rowOf(page)).toHaveCount(2);
   await expect(page.locator('iframe[title="증권사 키 금고"]')).toHaveCount(0);
   await rowManage(page, KEY_TWO.label).click();
@@ -385,8 +397,9 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 직결 
   await expect(dialog.getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "키를 삭제했습니다" })).toBeVisible();
   await expect(rowOf(page)).toHaveCount(1);
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("198종목");
   await dialog.getByRole("button", { name: "닫기" }).click();
-  await expect(chip).toHaveText("실시간 · 계좌 1개 · 198×1");
+  await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
 });
 
 test("설정 탭은 계좌마다 한 줄이고, 계좌번호 보이기는 새로고침 뒤에도 이 브라우저에 남는다", async ({ page, context, scenario, kiwoom }) => {

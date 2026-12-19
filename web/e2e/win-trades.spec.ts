@@ -306,12 +306,17 @@ test("체결창은 /api/quotes 대신 당일 요약을 한 번 읽고 10초가 �
   await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
   const count = (path: string) => scenario.requests.filter((r) => new URL(r.url()).pathname === path).length;
+  const stockQuotes = () =>
+    scenario.requests.filter((r) => {
+      const url = new URL(r.url());
+      return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes("005930");
+    }).length;
   await pollSaved(() => count("/api/symbols/005930/day-summary")).toBe(1);
   await expect(rows(page).first().locator(".tr-price")).toHaveAttribute("data-dir", "up");
   await expect(rows(page).nth(3).locator(".tr-price")).toHaveAttribute("data-dir", "down");
   await page.clock.fastForward(10_000);
   expect(count("/api/symbols/005930/day-summary")).toBe(1);
-  expect(count("/api/quotes")).toBe(0);
+  expect(stockQuotes()).toBe(0);
 });
 
 test("작업 영역 복귀 중 당일 체결 응답 전에 받은 실시간 체결도 누적에 더한다", async ({ page, scenario }) => {
@@ -404,7 +409,7 @@ test("체결 구독 거절은 바닥 상태 자리에 표시하고 링크 끊김
 
   const slot = page.getByTestId("trades-status-slot");
   scenario.live.emit({ type: "sub_error", sub, code: "realtime_limit" });
-  await expect(slot.getByTestId("feed-rejected")).toContainText("실시간 자리가 부족해 체결이 갱신되지 않습니다");
+  await expect(slot.getByTestId("feed-rejected")).toContainText("실시간 종목 수를 넘어 체결이 갱신되지 않습니다");
 
   scenario.live.emit({ type: "feed_subscribed", sub, kind: "trades" });
   await expect(slot.getByTestId("feed-rejected")).toHaveCount(0);

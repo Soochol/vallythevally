@@ -70,7 +70,7 @@ test("여러 그룹의 같은 종목은 한 번만 구독하고 모든 행에 �
   const buttons = row(page, "005930").locator("[data-main]");
   await expect(buttons).toHaveCount(2);
   await expect(buttons.first()).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
-  await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").map((frame) => frame.symbols)).toEqual([["005930"]]);
+  await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").map((frame) => frame.symbols.filter((s) => !s.startsWith("IDX:")))).toEqual([["005930"]]);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(51_500, 500, 0.98)] });
   await expect(buttons.first()).toHaveAccessibleName("삼성전자 51,500 +500 +0.98%");
   await expect(buttons.last()).toHaveAccessibleName("삼성전자 51,500 +500 +0.98%");

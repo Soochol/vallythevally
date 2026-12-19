@@ -146,27 +146,32 @@ test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기
   scenario.on((url) => url.pathname === "/api/quotes", () => ({
     body: [{ symbol: "005930", price, change: price - 51_000, changeRate: ((price - 51_000) / 51_000) * 100, volume: 1_300_000, t: 1794186000, source: "polled", venue: "combined" }],
   }));
+  const stockQuoteCalls = () =>
+    scenario.requests.filter((request) => {
+      const url = new URL(request.url());
+      return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes("005930");
+    });
   await page.clock.install({ time: scenario.now });
   await page.goto("/");
   const row = page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="005930"]');
   await expect(row).toContainText("50,000");
   await expect(row).not.toContainText("실시간");
-  expect(scenario.requests.map(pathOf).filter((p) => p === "/api/quotes")).toHaveLength(1);
+  expect(stockQuoteCalls()).toHaveLength(1);
 
   price = 51_500;
   await page.clock.runFor(60_000);
-  expect(scenario.requests.map(pathOf).filter((p) => p === "/api/quotes")).toHaveLength(1);
+  expect(stockQuoteCalls()).toHaveLength(1);
   await expect(row).toContainText("50,000");
 
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");
   expect(scenario.requests.map(pathOf).filter((p) => p === "/api/heatmap/board")).toHaveLength(1);
-  expect(scenario.requests.map(pathOf).filter((p) => p === "/api/quotes")).toHaveLength(2);
+  expect(stockQuoteCalls()).toHaveLength(2);
 
   await page.clock.runFor(60_000);
   expect(scenario.requests.map(pathOf).filter((p) => p === "/api/heatmap/board")).toHaveLength(1);
-  expect(scenario.requests.map(pathOf).filter((p) => p === "/api/quotes")).toHaveLength(2);
+  expect(stockQuoteCalls()).toHaveLength(2);
   listenerOnlyForbidden(scenario);
 });
 

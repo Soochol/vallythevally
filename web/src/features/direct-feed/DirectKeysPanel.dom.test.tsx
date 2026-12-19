@@ -7,7 +7,7 @@ import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { ACCOUNT_REVEAL_KEY, readReveal, useAccountReveal } from "./accountReveal";
-import { FORBIDDEN_WORDS } from "../../vault-client/directFeedCopy";
+import { FORBIDDEN_WORDS, SEATS_FIGURE_HINT } from "../../vault-client/directFeedCopy";
 import { DirectKeysPanel } from "./DirectKeysPanel";
 import { useSelectionStore } from "../../stores/selection";
 import { useCheckedIp } from "./checkedIp";
@@ -84,21 +84,22 @@ const place = () => {
 };
 const detailPlace = (detail: unknown) => ({ at: "detail", detail });
 
-test("연결된 계좌는 이어진 선과 키움 직접, 실시간 자리 198개를 보이고 자리 수는 쓰는 키 수에 198을 곱한 값이다", () => {
+test("연결된 계좌는 이어진 선과 키움 직접, 실시간 198종목을 보이고 종목 수는 쓰는 키 수에 198을 곱한 값이다", () => {
   renderTab();
   expect(screen.getAllByTestId("direct-key-row")).toHaveLength(5);
   expect(targetOf("주계좌")).toBe("키움 직접");
-  expect(stateOf("주계좌")!.textContent).toBe("실시간 자리 198개");
+  expect(stateOf("주계좌")!.textContent).toBe("실시간 198종목");
   expect(rowOf("주계좌").dataset.link).toBe("direct");
   expect(lineOf("주계좌")!.hasAttribute("data-linked")).toBe(true);
   expect(within(rowOf("주계좌")).queryByRole("button", { name: /쓰는 중|확인 필요|쓰지 않음|연결/ })).toBeNull();
-  expect(seatTotal()).toBe("198");
-  expect(screen.getByText("쓸 수 있는 실시간 자리")).toBeTruthy();
+  expect(seatTotal()).toBe("198종목");
+  expect(screen.getByText("실시간으로 볼 수 있는 종목 수")).toBeTruthy();
+  expect(screen.getByText("키움 계좌를 하나 더 연결하면 198종목씩 늘어납니다")).toBeTruthy();
   expect(document.querySelector("iframe")).toBeNull();
 
   act(() => state().receiveEvent({ type: "key", key: B, view: { type: "ready" } }));
-  expect(seatTotal()).toBe("396");
-  expect(screen.getAllByText("실시간 자리 198개")).toHaveLength(2);
+  expect(seatTotal()).toBe("396종목");
+  expect(screen.getAllByText("실시간 198종목")).toHaveLength(2);
 });
 
 test("끊긴 줄은 끊긴 선과 tikk 중계 아래 지금 이유를 말하고 선 모양이 연결됨과 다르다", () => {
@@ -108,20 +109,20 @@ test("끊긴 줄은 끊긴 선과 tikk 중계 아래 지금 이유를 말하고 
     expect(stateOf(alias)!.textContent, alias).toBe(reason);
     expect(rowOf(alias).dataset.link, alias).toBe("relay");
     expect(lineOf(alias)!.hasAttribute("data-linked"), alias).toBe(false);
-    expect(within(rowOf(alias)).queryByText(/직접|실시간 자리/), alias).toBeNull();
+    expect(within(rowOf(alias)).queryByText(/직접|실시간/), alias).toBeNull();
   }
   expect(within(rowOf("받는중")).queryByRole("button", { name: /연결 중/ })).toBeNull();
   act(() => state().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "token_lost", sinceMs: 5 } }));
   expect(stateOf("받는중")!.textContent).toBe("다시 연결 필요");
 });
 
-test("IP 등록이 필요하면 모든 줄이 IP 등록 필요로 끊기고 쓸 수 있는 자리는 0이다", () => {
+test("IP 등록이 필요하면 모든 줄이 IP 등록 필요로 끊기고 쓸 수 있는 종목 수는 0종목이다", () => {
   renderTab();
   act(() => state().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "ip_registration_needed", sinceMs: 1 } }));
   expect(stateOf("주계좌")!.textContent).toBe("IP 등록 필요");
   expect(targetOf("주계좌")).toBe("tikk 중계");
   expect(lineOf("주계좌")!.hasAttribute("data-linked")).toBe(false);
-  expect(seatTotal()).toBe("0");
+  expect(seatTotal()).toBe("0종목");
   expect(screen.getByTestId("direct-seat-total").hasAttribute("data-off")).toBe(true);
   expect(screen.queryByTestId("direct-ip-card")).toBeNull();
 });
@@ -257,13 +258,13 @@ test("앱 전용 줄은 주문은 앱에서만 말하고 선도 스위치도 연
   expect(screen.queryByRole("switch", { name: "보조 이 기기에서 쓰기" })).toBeNull();
   fireEvent.click(within(row).getByRole("button", { name: /보조/ }));
   expect(place()).toEqual(detailPlace({ kind: "account", keyId: A }));
-  expect(seatTotal()).toBe("0");
+  expect(seatTotal()).toBe("0종목");
 });
 
-test("계좌가 없으면 0과 빈 안내 한 장이고 아래 줄이 없으며 계좌 연결은 마법사를 연다", () => {
+test("계좌가 없으면 0종목과 빈 안내 한 장이고 아래 줄이 없으며 계좌 연결은 마법사를 연다", () => {
   act(() => state().receiveKeys([]));
   renderTab();
-  expect(seatTotal()).toBe("0");
+  expect(seatTotal()).toBe("0종목");
   expect(screen.getByText("연결된 계좌가 없습니다")).toBeTruthy();
   expect(screen.queryByTestId("direct-broker-links")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "계좌 연결" }));
@@ -292,7 +293,10 @@ test("엔진이 뜨는 중이거나 뜨지 못하면 빈 상태와 갈라 말한
 
 test("meta가 꺼져 있으면 아무것도 그리지 않고, 계좌 줄 말고는 낱말 규칙을 지킨다", () => {
   const { container, unmount } = renderTab();
-  const texts = [...container.querySelectorAll("*")].filter((node) => node.children.length === 0 && !node.closest("[data-testid='direct-key-row']")).map((node) => node.textContent ?? "");
+  const texts = [...container.querySelectorAll("*")]
+    .filter((node) => node.children.length === 0 && !node.closest("[data-testid='direct-key-row']"))
+    .map((node) => node.textContent ?? "")
+    .filter((text) => text !== SEATS_FIGURE_HINT);
   for (const text of texts) expect(text).not.toMatch(FORBIDDEN_WORDS);
   unmount();
   enabled.value = false;

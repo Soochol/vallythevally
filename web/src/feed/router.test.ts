@@ -682,7 +682,7 @@ describe("직결 라우터(quote)", () => {
     ]);
   });
 
-  test("directQuoteSource는 combined·krx·nxt quote와 combined index를 직결로 싣고 비통합 index는 대체로 보낸다", () => {
+  test("directQuoteSource는 combined·krx·nxt quote만 직결로 싣고 모든 index는 직결 wants 없이 허브 대체로 보낸다", () => {
     const r = rig();
     const fallbackSubs: StreamRef[] = [];
     const fallback: Pick<HubFeed, "subscribe"> = {
@@ -692,20 +692,27 @@ describe("직결 라우터(quote)", () => {
       },
     };
     const source = directQuoteSource(r.engine, fallback, r.clock.deps);
-    r.presence.set(["005930", "IDX:001"]);
+    r.presence.set(["005930", "IDX:001", "IDX:101", "IDX:201"]);
 
     source.subscribe({ channel: "quote", venue: "combined", symbol: "005930" }, () => {});
     source.subscribe({ channel: "quote", venue: "krx", symbol: "005930" }, () => {});
     source.subscribe({ channel: "quote", venue: "nxt", symbol: "005930" }, () => {});
     source.subscribe({ channel: "index", venue: "combined", symbol: "IDX:001" }, () => {});
+    source.subscribe({ channel: "index", venue: "combined", symbol: "IDX:101" }, () => {});
+    source.subscribe({ channel: "index", venue: "combined", symbol: "IDX:201" }, () => {});
     source.subscribe({ channel: "index", venue: "krx", symbol: "IDX:001" }, () => {});
 
+    expect(r.engine.wants.list()).toEqual(["005930"]);
     expect(r.engineSubs.map((sub) => sub.ref)).toEqual([
       { channel: "quote", venue: "combined", symbol: "005930" },
       { channel: "quote", venue: "krx", symbol: "005930" },
       { channel: "quote", venue: "nxt", symbol: "005930" },
-      { channel: "index", venue: "combined", symbol: "IDX:001" },
     ]);
-    expect(fallbackSubs).toEqual([{ channel: "index", venue: "krx", symbol: "IDX:001" }]);
+    expect(fallbackSubs).toEqual([
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "index", venue: "combined", symbol: "IDX:101" },
+      { channel: "index", venue: "combined", symbol: "IDX:201" },
+      { channel: "index", venue: "krx", symbol: "IDX:001" },
+    ]);
   });
 });

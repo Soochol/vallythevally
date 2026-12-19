@@ -1,0 +1,155 @@
+import type { Page } from "@playwright/test";
+import type { GlobalIndicesSnapshot } from "../src/api/generated/GlobalIndicesSnapshot";
+import type { Quote } from "../src/api/generated/Quote";
+import { cell, expect, test, type Scenario } from "./harness";
+
+test.use({ clockStart: "20261109100000" });
+
+const AS_OF = 1_794_186_000;
+
+const DOMESTIC_QUOTES: readonly Quote[] = [
+  { symbol: "IDX:001", price: 2650.12, change: 22.35, changeRate: 0.85, volume: 420_000, t: AS_OF, source: "realtime", venue: null },
+  { symbol: "IDX:101", price: 850.5, change: -2.56, changeRate: -0.3, volume: 810_000, t: AS_OF, source: "realtime", venue: null },
+  { symbol: "IDX:201", price: 356.4, change: 0, changeRate: 0, volume: 190_000, t: AS_OF, source: "realtime", venue: null },
+];
+
+const GLOBAL_SNAPSHOT: GlobalIndicesSnapshot = {
+  updatedAt: AS_OF,
+  items: [
+    { id: "usd_krw", price: 1385.5, change: 4.2, changeRate: 0.3, asOf: AS_OF },
+    { id: "nasdaq", price: 19450.25, change: 215.4, changeRate: 1.12, asOf: AS_OF },
+    { id: "sp500", price: 6012.8, change: -18.3, changeRate: -0.3, asOf: AS_OF },
+    { id: "dow", price: 43800.0, change: 0, changeRate: 0, asOf: AS_OF },
+    { id: "sox", price: 5120.4, change: 95.1, changeRate: 1.89, asOf: AS_OF },
+    { id: "russell2000", price: 2340.15, change: -12.5, changeRate: -0.53, asOf: AS_OF },
+    { id: "vix", price: 15.2, change: -0.8, changeRate: -5.0, asOf: AS_OF },
+  ],
+};
+
+const DOMESTIC_PRIORITY_SETS: readonly (readonly string[])[] = [
+  ["kospi", "kosdaq", "kospi200", "usd_krw"],
+  ["kospi", "kosdaq", "kospi200"],
+  ["kospi", "kosdaq"],
+];
+
+const US_PRIORITY_SETS: readonly (readonly string[])[] = [
+  ["nasdaq", "sp500", "dow", "sox", "russell2000", "vix"],
+  ["nasdaq", "sp500", "dow", "sox", "russell2000"],
+  ["nasdaq", "sp500", "dow", "sox"],
+  ["nasdaq", "sp500", "sox"],
+  ["nasdaq", "sp500"],
+  ["nasdaq"],
+];
+
+function seedTickerData(scenario: Scenario) {
+  scenario.reply("/api/market-overview/global-indices", { body: GLOBAL_SNAPSHOT });
+  scenario.on(
+    (url) => url.pathname === "/api/quotes",
+    (request) => {
+      const requested = new Set((new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean));
+      return { body: DOMESTIC_QUOTES.filter((quote) => requested.has(quote.symbol)) };
+    },
+  );
+}
+
+const tickerOf = (page: Page) => page.getByTestId("status-index-ticker");
+const statusBarOf = (page: Page) => page.locator("footer.status-bar");
+const visibleItemIds = (page: Page) =>
+  tickerOf(page)
+    .locator("[data-ticker-item]")
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-ticker-item") ?? ""));
+
+async function assertSingleLineStatusBar(page: Page) {
+  const metrics = await statusBarOf(page).evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    return {
+      height: Math.round(rect.height),
+      scrollHeight: node.scrollHeight,
+      overflowX: node.scrollWidth - node.clientWidth,
+      pageOverflowX: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(metrics.height).toBe(24);
+  expect(metrics.scrollHeight).toBeLessThanOrEqual(24);
+  expect(metrics.overflowX).toBeLessThanOrEqual(1);
+  expect(metrics.pageOverflowX).toBeLessThanOrEqual(0);
+}
+
+test("하단 지수 티커는 국내·미국을 8초마다 번갈아 보이고 호버 시 멈추며 1440 캡처를 남긴다", async ({ page, scenario }) => {
+  seedTickerData(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install({ time: scenario.now });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const ticker = tickerOf(page);
+  await expect(ticker).toHaveAttribute("data-group", "domestic");
+  await expect(ticker).toContainText("코스피");
+  await expect(ticker).toContainText("2,650.12");
+  await expect(ticker).toContainText("원/달러");
+  await assertSingleLineStatusBar(page);
+  await statusBarOf(page).screenshot({ path: "../target/ux-screens/status-ticker-domestic-1440.png" });
+
+  await page.clock.fastForward(8000);
+  await expect(ticker).toHaveAttribute("data-group", "us");
+  await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
+  await expect(ticker).toContainText("나스닥");
+  await expect(ticker).toContainText("19,450.25");
+  await assertSingleLineStatusBar(page);
+  await statusBarOf(page).screenshot({ path: "../target/ux-screens/status-ticker-us-1440.png" });
+
+  await ticker.hover();
+  await page.clock.fastForward(8000);
+  await expect(ticker).toHaveAttribute("data-group", "us");
+
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(8000);
+  await expect(ticker).toHaveAttribute("data-group", "domestic");
+  await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
+});
+
+test("움직임 줄이기 설정에서는 슬라이드 전환 레이어 없이 바로 전환한다", async ({ page, scenario }) => {
+  seedTickerData(scenario);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install({ time: scenario.now });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const ticker = tickerOf(page);
+  await expect(ticker).toHaveAttribute("data-group", "domestic");
+  await page.clock.fastForward(8000);
+  await expect(ticker).toHaveAttribute("data-group", "us");
+  await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
+  await expect(ticker.locator(".status-ticker-enter")).toHaveCount(0);
+});
+
+for (const width of [1440, 1280, 1024]) {
+  test(`너비 ${width}에서 지수 티커는 우선순위에 따라 항목을 숨기고 상태 줄은 24px 한 줄을 유지한다`, async ({ page, scenario }) => {
+    seedTickerData(scenario);
+    await page.setViewportSize({ width, height: 900 });
+    await page.clock.install({ time: scenario.now });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const ticker = tickerOf(page);
+    await expect(ticker).toHaveAttribute("data-group", "domestic");
+    await expect(ticker).toContainText("2,650.12");
+    await assertSingleLineStatusBar(page);
+
+    const domesticIds = await visibleItemIds(page);
+    expect(DOMESTIC_PRIORITY_SETS).toContainEqual(domesticIds);
+    expect(domesticIds).toContain("kospi");
+    expect(domesticIds).toContain("kosdaq");
+
+    await page.clock.fastForward(8000);
+    await expect(ticker).toHaveAttribute("data-group", "us");
+    await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
+    await assertSingleLineStatusBar(page);
+
+    const usIds = await visibleItemIds(page);
+    expect(US_PRIORITY_SETS).toContainEqual(usIds);
+    expect(usIds).toContain("nasdaq");
+    await statusBarOf(page).screenshot({ path: `../target/ux-screens/status-ticker-${width}.png` });
+  });
+}

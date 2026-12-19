@@ -930,7 +930,11 @@ test("10호가창의 당일 요약 조회는 한 번이고 /api/quotes는 부르
   await page.clock.install({ time: scenario.now });
   await openWithQuote(page, scenario, 70000, () => quoteAt(scenario, 70000, scenario.now / 1000));
   const summaries = () => scenario.requests.filter((r) => new URL(r.url()).pathname === `/api/symbols/${CODE}/day-summary`).length;
-  const quotes = () => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/quotes").length;
+  const quotes = () =>
+    scenario.requests.filter((r) => {
+      const url = new URL(r.url());
+      return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes(CODE);
+    }).length;
   await pollSaved(summaries).toBe(1);
   const quotesBefore = quotes();
   await page.clock.fastForward(5000);
@@ -981,7 +985,7 @@ test("자리 부족 안내는 같은 구독의 구독 복구에서만 사라지�
   await open(page, scenario, 70000);
   const bookSub = await subOf(scenario, "book");
   const tradesSub = (await tradesSubs(scenario))[0]!;
-  const notice = page.getByRole("status").filter({ hasText: "실시간 자리가 부족" });
+  const notice = page.getByRole("status").filter({ hasText: "실시간 종목 수를 넘어" });
   scenario.live.emit({ type: "sub_error", sub: bookSub, code: "realtime_limit" });
   await expect(notice).toBeVisible();
 

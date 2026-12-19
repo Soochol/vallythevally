@@ -404,7 +404,7 @@ export function directQuoteSource(
         request: ref,
         sub: "",
         symbol: ref.symbol,
-        carries: ref.channel === "quote" || (ref.channel === "index" && ref.venue === "combined"),
+        carries: ref.channel === "quote",
         direct,
         fallback: fallbackSource,
         kinds: quoteKinds,
