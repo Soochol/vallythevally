@@ -38,7 +38,7 @@
 
 ## 창 안 줄 순서와 높이
 
-창 안 줄은 위에서 아래로 도구 줄 → 요약 줄 → 열 머리 → 본문 순서로 놓는다. 창 머리(`.window-head`), 종목 줄, 요약 줄, 열 머리, 본문 첫 글자의 왼쪽 기준선은 모두 `--win-pad-x`(12px)이고, 연결 표시(`.link-dot`)는 창 제목 뒤에 놓인다.
+창 안 줄은 위에서 아래로 도구 줄 → 요약 줄 → 열 머리 → 본문 순서로 놓는다. 창 머리(`.window-head`), 종목 줄, 요약 줄, 열 머리, 본문 첫 글자의 왼쪽 기준선은 모두 `--win-pad-x`(12px)이고, 연결 표시(`.link-dot`)는 창 제목 뒤에 놓인다. 좁은 창에서는 사다리 가로 여백이 `--win-pad-x` 아래로 줄어, 호가주문창은 컨테이너 폭 300px 미만([`web/src/styles/order-window.css`](../../web/src/styles/order-window.css)), 10호가창은 240px 미만([`web/src/styles/market-window.css`](../../web/src/styles/market-window.css))에서 2px를 쓴다.
 
 | 줄 | 높이 | 부품 |
 | --- | --- | --- |
