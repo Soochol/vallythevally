@@ -346,7 +346,7 @@ export class ChartController {
     this.daySeparators = new DaySeparators(this.chart, {
       shown: () => this.view !== null && this.view.settings.showDaySeparators && isIntraday(this.view.period),
       bars: () => this.bars,
-      color: () => this.tokens.grid,
+      color: () => this.tokens.daySep,
     });
     this.indicators = new IndicatorLayer(
       {

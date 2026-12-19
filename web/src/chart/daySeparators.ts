@@ -5,6 +5,8 @@ import { kstDateChanges, kstDay, toChartTime } from "../lib/time";
 type Target = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 type TimedBars = readonly { t: UnixSeconds }[];
 
+export const DAY_SEPARATOR_DASH_CSS_PX = 3;
+
 export interface DaySeparatorSource {
   shown(): boolean;
   bars(): TimedBars;
@@ -101,9 +103,11 @@ function drawSeparators(target: Target, xs: readonly number[], color: string): v
   if (xs.length === 0) return;
   target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio }) => {
     const width = Math.max(1, Math.floor(horizontalPixelRatio));
+    const dash = Math.max(1, Math.round(DAY_SEPARATOR_DASH_CSS_PX * horizontalPixelRatio));
     context.save();
     context.strokeStyle = color;
     context.lineWidth = width;
+    context.setLineDash([dash, dash]);
     context.beginPath();
     for (const x of xs) {
       const at = Math.round(x * horizontalPixelRatio) + (width % 2) / 2;
