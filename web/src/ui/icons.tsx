@@ -66,7 +66,7 @@ export const CloseIcon = ({ size = 14 }: P) => (
     <path d={ICON_PATHS.close} />
   </Icon>
 );
-export const ArrowIcon = ({ size = 16, dir }: P & { dir: "up" | "down" }) => (
+export const ArrowIcon = ({ size = 16, dir }: P & { dir: "up" | "down" | "right" }) => (
   <Icon size={size}>
     <path d={ICON_PATHS[dir]} />
   </Icon>
@@ -198,6 +198,7 @@ export const DRAWING_ICONS = {
 export const ICON_PATHS = {
   up: "M12 19V5M6 11l6-6 6 6",
   down: "M12 5v14M6 13l6 6 6-6",
+  right: "M5 12h14M13 6l6 6-6 6",
   gear: "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
   eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z",

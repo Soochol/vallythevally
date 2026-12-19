@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -13,6 +13,7 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui";
 import { watchLeaseCoordinator } from "../watch/watchLease";
+import { PhoneWatchRowMenu } from "./PhoneWatchRowMenu";
 import PhoneWatchScreen from "./screen";
 import { phoneSparklineBook } from "./sparklineBook";
 
@@ -231,5 +232,64 @@ describe("PhoneWatchScreen DOM", () => {
     expect(container.querySelector("li[data-code='005930']")).toBeNull();
     expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
     expect(trigger.textContent).toContain("스윙");
+  });
+
+  it.each([true, false])("휴대폰 행 메뉴는 canArrange=%s일 때도 다른 목록으로 옮기기·복사를 보이고 피커를 연다", (canArrange) => {
+    const baseList = {
+      id: FIRST_WATCHLIST_ID,
+      name: "기본",
+      symbols: ["005930", "000660"],
+      groups: [{ id: FIRST_WATCH_GROUP_ID, name: "", symbols: ["005930", "000660"] }],
+    };
+    const swingList = {
+      id: "list-swing",
+      name: "스윙",
+      symbols: ["035420"],
+      groups: [{ id: "group-swing", name: "", symbols: ["035420"] }],
+    };
+    useWatchlistStore.setState({
+      lists: [baseList, swingList],
+      revision: 1,
+      loadedRevision: 1,
+    });
+    const root = createRef<HTMLDivElement>();
+    const focusTarget = createRef<HTMLButtonElement>();
+    const onClose = vi.fn();
+    render(
+      <div ref={root}>
+        <button ref={focusTarget} type="button">행</button>
+        <PhoneWatchRowMenu
+          list={baseList}
+          listSymbols={baseList.symbols}
+          menu={{ row: { code: "005930", groupId: FIRST_WATCH_GROUP_ID }, name: "삼성전자", x: 40, y: 80 }}
+          canArrange={canArrange}
+          root={root}
+          focusTarget={focusTarget}
+          onOpenStock={vi.fn()}
+          onMoveRow={vi.fn()}
+          onEditMemo={vi.fn()}
+          onClose={onClose}
+        />
+      </div>,
+    );
+
+    const rowMenu = screen.getByRole("menu", { name: "삼성전자 행 동작" });
+    expect(within(rowMenu).getByRole("menuitem", { name: /^다른 목록으로 옮기기/ })).toBeTruthy();
+    expect(within(rowMenu).getByRole("menuitem", { name: /^다른 목록에 복사/ })).toBeTruthy();
+
+    fireEvent.click(within(rowMenu).getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+    const moveMenu = screen.getByRole("menu", { name: "삼성전자 다른 목록으로 옮기기" });
+    expect(moveMenu.textContent).toContain("삼성전자 · 옮길 곳");
+    expect(moveMenu.className).toContain("fixed");
+
+    fireEvent.click(within(moveMenu).getByRole("button", { name: "뒤로" }));
+    expect(screen.getByRole("menu", { name: "삼성전자 행 동작" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록에 복사/ }));
+    const copyMenu = screen.getByRole("menu", { name: "삼성전자 다른 목록에 복사" });
+    expect(copyMenu.textContent).toContain("삼성전자 · 복사할 곳");
+    fireEvent.click(within(copyMenu).getByRole("menuitem", { name: /^스윙/ }));
+    expect(onClose).toHaveBeenCalledWith(true);
+    expect(useWatchlistStore.getState().lists.find((l) => l.id === "list-swing")?.symbols).toEqual(["035420", "005930"]);
   });
 });

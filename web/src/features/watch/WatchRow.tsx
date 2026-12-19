@@ -16,8 +16,9 @@ import { ArrowIcon, CloseIcon, PlusIcon } from "../../ui/icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_PAIR_ROW_HEIGHT, PairCell, SymbolName, listRowFill } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
-import { Menu, type MenuItem } from "../menu/Menu";
+import { type MenuItem } from "../menu/Menu";
 import { insertMemoAboveRow, searchAboveRow } from "./watchlistEdits";
+import { WatchRowActionMenu, watchRowTransferMenuItems } from "./WatchRowTransferMenu";
 import { QuoteCells, quoteCellIds, TradedValueText } from "./QuoteCells";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { WatchViBadge } from "./WatchViBadge";
@@ -220,25 +221,29 @@ export function WatchRowMenu({ list, menu, root, focusTarget, onMoveRow, onRemov
   const common = symbolRowMenuItems({ name, code: row.code });
   const keys = useActionKeys();
   const removeKey = shortcutOf(keys, "watchRemove");
-  const items: MenuItem[] = [
-    common.heading,
-    { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveRow(list, row, name) },
-    { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
-    { kind: "separator" },
-    { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: shortcutOf(keys, "watchMoveTop"), disabled: onTop, onSelect: () => onMoveRow(list.id, row, "top") },
-    common.copyCode,
-    { kind: "separator" },
-    ...(multiMembership ? [{ kind: "action", label: "여기서만 빼기", icon: <CloseIcon />, hint: removeKey, onSelect: () => remove() } satisfies MenuItem] : []),
-    { kind: "action", label: "관심종목에서 빼기", icon: <CloseIcon />, hint: multiMembership ? "모든 자리" : removeKey, danger: true, onSelect: () => remove(true) },
-  ];
   return (
-    <Menu
-      label={`${name} 행 동작`}
+    <WatchRowActionMenu
+      menuIdentity={menu}
+      fromListId={list.id}
+      row={row}
+      name={name}
+      x={menu.x}
+      y={menu.y}
       root={root}
       focusTarget={focusTarget}
-      style={{ left: menu.x, top: menu.y }}
       className="overflow-auto"
-      items={items}
+      buildItems={(openTransfer) => [
+        common.heading,
+        { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveRow(list, row, name) },
+        { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
+        { kind: "separator" },
+        { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: shortcutOf(keys, "watchMoveTop"), disabled: onTop, onSelect: () => onMoveRow(list.id, row, "top") },
+        ...watchRowTransferMenuItems(openTransfer),
+        common.copyCode,
+        { kind: "separator" },
+        ...(multiMembership ? [{ kind: "action", label: "여기서만 빼기", icon: <CloseIcon />, hint: removeKey, onSelect: () => remove() } satisfies MenuItem] : []),
+        { kind: "action", label: "관심종목에서 빼기", icon: <CloseIcon />, hint: multiMembership ? "모든 자리" : removeKey, danger: true, onSelect: () => remove(true) },
+      ]}
       onClose={onClose}
     />
   );

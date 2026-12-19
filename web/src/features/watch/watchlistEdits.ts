@@ -37,6 +37,7 @@ import {
   removeMemo,
   removeSymbol,
   renameList,
+  rowExists,
   type RowStep,
   validateWatchlistName,
   WATCHLIST_TITLE,
@@ -269,6 +270,9 @@ function dropWatchRowInList(listId: string, row: WatchRowRef, target: DropTarget
   return true;
 }
 
+const rowTransferToast = (how: WatchRowDrop, name: string, listName: string): string =>
+  how === "move" ? `${name} · ${toward(listName)} 옮겼습니다` : `${name} · ${listName}에 넣었습니다`;
+
 function dropWatchRowIntoList(fromListId: string, row: WatchRowRef, toListId: string, target: DropTarget, how: WatchRowDrop, name: string): boolean {
   const toList = listById(watchlists().lists, toListId);
   if (!toList) return false;
@@ -285,7 +289,45 @@ function dropWatchRowIntoList(fromListId: string, row: WatchRowRef, toListId: st
     if (refusal === "already") toast(`이미 ${toList.name}에 있습니다`);
     return false;
   }
-  toast(how === "move" ? `${name} · ${toward(toList.name)} 옮겼습니다` : `${name} · ${toList.name}에 넣었습니다`, undoOf(edit));
+  toast(rowTransferToast(how, name, toList.name), undoOf(edit));
+  return true;
+}
+
+export function sendWatchRowToList(fromListId: string, row: WatchRowRef, toListId: string, how: WatchRowDrop, name: string): boolean {
+  const { lists } = watchlists();
+  const fromList = listById(lists, fromListId);
+  const toList = listById(lists, toListId);
+  if (!fromList || !toList || fromListId === toListId || !rowExists(fromList, row)) return false;
+  if (toList.symbols.includes(row.code)) {
+    if (how === "copy") {
+      toast(`이미 ${toList.name}에 있습니다`);
+      return false;
+    }
+    const edit = watchlists().removeRowWithUndo(fromListId, row);
+    if (!edit) return false;
+    toast(rowTransferToast("move", name, toList.name), undoOf(edit));
+    return true;
+  }
+  const groupId = defaultPutGroup(toList);
+  if (groupId === null) return false;
+  return dropWatchRowIntoList(fromListId, row, toListId, { groupId, before: null }, how, name);
+}
+
+export function sendWatchRowToNewList(fromListId: string, row: WatchRowRef, listName: string, how: WatchRowDrop, name: string): boolean {
+  const listId = crypto.randomUUID();
+  const firstGroupId = crypto.randomUUID();
+  let createdName = "";
+  const edit = watchlists().editListsWithUndo((current) => {
+    const created = createList(current, listId, listName, firstGroupId);
+    const createdList = created?.at(-1);
+    if (created === null || createdList === undefined) return null;
+    const result = dropRowAcrossLists(created, fromListId, row, listId, firstGroupId, null, how);
+    if (result.kind === "refused") return null;
+    createdName = createdList.name;
+    return result.lists;
+  });
+  if (edit === null) return false;
+  toast(rowTransferToast(how, name, createdName), undoOf(edit));
   return true;
 }
 
