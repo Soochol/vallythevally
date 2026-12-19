@@ -13,7 +13,6 @@
   "persist/layoutWire.ts -> chart",
   "persist/restore.ts -> chart",
   "persist/uiState.ts -> chart",
-  "session/restFeeds.ts -> features",
   "stores/chartPointer.ts -> chart",
   "stores/drawingSession.ts -> chart",
   "stores/jumpBadge.ts -> chart",

@@ -4,11 +4,9 @@ import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
 import { BUSY_WINDOW_PER_SECOND, countRecent } from "../../lib/motion";
-import { tapeRowHeightPx } from "../../persist/density";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
-import { marketSocket } from "../../stores/realtime";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
-import { useTradeHighlightThreshold, useTradesMinWon, useUiStore, useVenue, useDensity } from "../../stores/ui";
+import { useTradeHighlightThreshold, useTradesMinWon, useUiStore, useVenue } from "../../stores/ui";
 import { REPLAY_REASON, resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
@@ -35,10 +33,9 @@ import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRo
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import type { MinAmountFocusRequest } from "./MinAmountField";
-import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
+import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
 import { prependStrengths, type StrengthPoint } from "../../feed/strengthTrend";
 import { useDayStrength } from "./useDayStrength";
-import { useOlderTrades } from "./useOlderTrades";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
 
@@ -69,7 +66,6 @@ interface TradesContentSnapshot {
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
   const collapsed = useSymbolRowCollapsed(id);
   const windowVisible = useWindowVisible();
-  const density = useDensity();
   const highlightThreshold = useTradeHighlightThreshold();
   const replayEnabled = useBookReplayEnabled(code, id);
   const cursor = useWorkspaceReplayCursor(code, id);
@@ -79,10 +75,12 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const setMinWon = useUiStore((s) => s.setTradesMinWon);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [filterFocus, setFilterFocus] = useState<MinAmountFocusRequest | null>(null);
-  const { state, dispatch, history, historyDone, rejected, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
+  const [reachedRows, setReachedRows] = useState(0);
+  const tape = useTradeTape(code, venue, { active: windowVisible && isLive, minWon, olderRows: reachedRows + LOAD_AHEAD_ROWS });
+  const { state, history, historyDone, rejected, retry } = tape;
   const feedClosed = useSymbolRegularClosed(code);
   const rejection = useShownRejection(rejected, feedClosed);
-  const effectiveVenue = state.historyVenue ?? venue;
+  const effectiveVenue = tape.venue;
   const quote = useDayQuote(code, effectiveVenue, windowVisible);
   const [dayVolumeAnchor, setDayVolumeAnchor] = useState<DayVolumeAnchor | null>(null);
   const activeDayAnchor = syncDayVolumeAnchor(dayVolumeAnchor, effectiveVenue, quote.volume, quote.updatedAt, state.liveTotals);
@@ -96,17 +94,16 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
       : quote.previousClose;
 
   const heldRef = useRef(false);
-  const dispatchRef = useRef(dispatch);
-  dispatchRef.current = dispatch;
+  const releaseRef = useRef(tape.release);
+  releaseRef.current = tape.release;
   useEffect(() => {
     if (!isLive || !windowVisible) heldRef.current = false;
   }, [isLive, windowVisible]);
   useEffect(() => () => {
-    if (heldRef.current) dispatchRef.current({ type: "release" });
+    if (heldRef.current) releaseRef.current();
   }, []);
 
-  const loadOlder = useOlderTrades(code, effectiveVenue, minWon, windowVisible && isLive, dispatch);
-  const liveView = isLive ? visibleEntries(state, effectiveVenue, minWon) : null;
+  const liveView = isLive ? tape.view : null;
   const lastContentRef = useRef<TradesContentSnapshot | null>(null);
   const currentContent: TradesContentSnapshot | null =
     replay.kind === "past"
@@ -144,7 +141,6 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
 
   const entries = shownContent?.entries ?? [];
   const bottom = liveView?.bottom ?? null;
-  const blocked = liveView?.blocked ?? false;
   const pendingCount = isLive ? pendingTradeCount(state, effectiveVenue, minWon) : 0;
   const strength = shownContent?.strength ?? null;
   const strengthTone = strength === null ? null : strength >= BALANCED_STRENGTH ? "up" : "down";
@@ -155,38 +151,8 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const integratedOnly = shownContent?.integratedOnly ?? false;
   const split = recentBuySell(entries);
   const windowed = useWindowedRows(entries.length);
+  if (windowed.range.end !== reachedRows) setReachedRows(windowed.range.end);
   const empty = entries.length === 0;
-
-  const bottomRef = useRef(bottom);
-  bottomRef.current = bottom;
-  const blockedRef = useRef(blocked);
-  blockedRef.current = blocked;
-  const entriesLengthRef = useRef(entries.length);
-  entriesLengthRef.current = entries.length;
-  const moreKey =
-    bottom?.kind === "more"
-      ? `${bottom.untilSecond}:${bottom.floorWon}:${bottom.cursor ?? ""}`
-      : null;
-  const lastRequestedMoreKeyRef = useRef<string | null>(null);
-  const lastMoreMinWonRef = useRef(minWon);
-
-  useEffect(() => {
-    if (lastMoreMinWonRef.current !== minWon) {
-      lastMoreMinWonRef.current = minWon;
-      lastRequestedMoreKeyRef.current = null;
-    }
-    if (!isLive || !windowVisible || !historyDone) {
-      lastRequestedMoreKeyRef.current = null;
-      return;
-    }
-    if (moreKey === null || lastRequestedMoreKeyRef.current === moreKey) return;
-    const currentBottom = bottomRef.current;
-    if (currentBottom?.kind !== "more") return;
-    if (entriesLengthRef.current === 0 || windowed.range.end >= entriesLengthRef.current - LOAD_AHEAD_ROWS) {
-      lastRequestedMoreKeyRef.current = moreKey;
-      loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
-    }
-  }, [isLive, windowVisible, historyDone, minWon, moreKey, windowed.range.end, entries.length, loadOlder]);
 
   const prevClampMinWonRef = useRef(minWon);
   useLayoutEffect(() => {
@@ -202,28 +168,11 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
         windowed.onScroll();
         if (scrollAction(element.scrollTop) === "release" && heldRef.current) {
           heldRef.current = false;
-          dispatch({ type: "release" });
+          tape.release();
         }
       }
     }
-  }, [minWon, isLive, windowVisible, historyDone, windowed.scroller, windowed.onScroll, dispatch]);
-
-  const prevRefillMinWonRef = useRef(minWon);
-  useEffect(() => {
-    if (!isLive || !windowVisible || !historyDone) return;
-    const previousMinWon = prevRefillMinWonRef.current;
-    if (previousMinWon === minWon) return;
-    prevRefillMinWonRef.current = minWon;
-    const currentBottom = bottomRef.current;
-    if (currentBottom?.kind !== "more") return;
-    const element = windowed.scroller.current;
-    const rowHeight = tapeRowHeightPx(density);
-    const viewportRows = Math.ceil((element?.clientHeight || 480) / rowHeight);
-    if (blockedRef.current || entriesLengthRef.current < 2 * viewportRows) {
-      lastRequestedMoreKeyRef.current = `${currentBottom.untilSecond}:${currentBottom.floorWon}:${currentBottom.cursor ?? ""}`;
-      loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
-    }
-  }, [minWon, isLive, windowVisible, historyDone, density, windowed.scroller, loadOlder]);
+  }, [minWon, isLive, windowVisible, historyDone, windowed.scroller, windowed.onScroll, tape.release]);
 
   const onTapeScroll = (event: UIEvent<HTMLDivElement>) => {
     windowed.onScroll();
@@ -231,7 +180,8 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     const action = scrollAction(event.currentTarget.scrollTop);
     if ((action === "hold") !== heldRef.current) {
       heldRef.current = action === "hold";
-      dispatch({ type: action });
+      if (action === "hold") tape.hold();
+      else tape.release();
     }
   };
   const jumpToNewest = () => {
@@ -239,7 +189,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     if (element) element.scrollTop = 0;
     windowed.onScroll();
     heldRef.current = false;
-    dispatch({ type: "release" });
+    tape.release();
   };
 
   const strengthTrendSpark = strengthSpark.length > 1 && (
@@ -364,7 +314,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                     {bottom.kind === "failed" && (
                       <>
                         <span>이전 체결을 불러오지 못했습니다</span>
-                        <button type="button" className="tr-older-retry" onClick={() => loadOlder(bottom.untilSecond, bottom.floorWon, bottom.cursor)}>
+                        <button type="button" className="tr-older-retry" onClick={tape.retryOlder}>
                           다시 시도
                         </button>
                       </>

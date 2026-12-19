@@ -91,26 +91,6 @@ export function withOlderPoints(base: readonly ProgramTradePoint[], older: reado
   return [...older.filter((point) => point.time <= earliest && !baseKeys.has(pointKey(point))), ...base];
 }
 
-export function keepProgramHistory(
-  history: readonly ProgramRow[],
-  firstLiveTime: string | null,
-  isFallbackHistory: boolean,
-): readonly ProgramRow[] {
-  if (firstLiveTime === null) return history;
-  if (isFallbackHistory) return [];
-  return history.filter((row) => row.time < firstLiveTime);
-}
-
-export function joinHistoryAndLive(
-  history: readonly ProgramRow[],
-  live: readonly ProgramLine[],
-  isFallbackHistory = false,
-): ProgramLine[] {
-  const firstLive = live.find((line) => line.kind === "row");
-  const kept = keepProgramHistory(history, firstLive?.row.time ?? null, isFallbackHistory);
-  return [...kept.map((row): ProgramLine => ({ kind: "row", row })), ...live];
-}
-
 export const rowsOf = (lines: readonly ProgramLine[]): ProgramRow[] => lines.flatMap((line) => (line.kind === "row" ? [line.row] : []));
 
 export const nonZeroChangeLines = (lines: readonly ProgramLine[]): ProgramLine[] =>
@@ -154,15 +134,6 @@ export const EMPTY_PROGRAM_LIVE: ProgramLiveState = {
   trend: [],
   sequence: 0,
 };
-
-export function isHistoryFresherThanLive(
-  history: readonly ProgramRow[],
-  live: ProgramLiveState,
-  isFallbackHistory: boolean,
-): boolean {
-  if (isFallbackHistory || live.latest === null || history.length === 0) return false;
-  return history.at(-1)!.time > live.latest.time;
-}
 
 export interface ProgramLiveAction {
   readonly type: "row";
@@ -232,4 +203,3 @@ export function reduceProgramLive(state: ProgramLiveState, action: ProgramLiveAc
 export const trendSparkPoints = (netQtys: readonly number[], maxPoints: number): SparkPoint[] =>
   downsampleMinMax(netQtys, maxPoints).map((value, at) => ({ at, value }));
 
-export const isNoProgramData = (history: readonly ProgramRow[], live: readonly ProgramLine[]): boolean => history.length === 0 && rowsOf(live).length === 0;

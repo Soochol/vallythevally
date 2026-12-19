@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { DEFAULT_TRADE_HIGHLIGHT } from "../../layout/windows/tradeHighlight";
 import type { TradeRow } from "../../feed/tradeTape";
-import { emptyTape, tapeReducer, type TapeAction } from "../../feed/tradeTape";
-import { tradeHistoryPath } from "../trades/useTradeTape";
+import { emptyTape, tapeReducer, type TapeAction, visibleEntries } from "../../feed/tradeTape";
+import { tradeHistoryPath } from "../../feed/tradeTape";
 import { infoSlot, replayTradeSlot, tradeSlot } from "./LadderSlots";
 import { buildLadder } from "./ladder";
 import { PriceLadder, priceTone } from "./PriceLadder";
 import { placeInfoItems, quoteInfoItems } from "./quoteInfo";
-import { scrollAction, tradeRows } from "./recentTrades";
+import { scrollAction, tradeRowsOf } from "./recentTrades";
 
 const trade = (price: number, side: TradeRow["side"], key = `l${price}`): TradeRow => ({ kind: "trade", key, origin: "live", secondOfDay: 0, price, quantity: 12, side, venue: "krx", receivedAt: 0 });
 const noop = () => {};
@@ -57,7 +57,7 @@ test("체결 상자는 8행 높이에서 체결강도 줄 아래 체결을 모�
 test("스크롤이 내려가 있으면 hold하고 맨 위로 돌아오면 release하며 그동안 온 체결은 맨 위에 붙는다", () => {
   expect([scrollAction(40), scrollAction(1), scrollAction(0)]).toEqual(["hold", "hold", "release"]);
   const liveAction = (price: number): TapeAction => ({ type: "live", trades: [{ t: 0, price, qty: 1, venue: "krx", strength: null }], receivedAt: 0 });
-  const prices = (state: typeof emptyTape) => tradeRows(state, "combined").map((row) => row.price);
+  const prices = (state: typeof emptyTape) => tradeRowsOf(visibleEntries(state, "combined", 0)).map((row) => row.price);
   let state = [liveAction(1), liveAction(2)].reduce(tapeReducer, emptyTape);
   state = tapeReducer(state, { type: scrollAction(40) });
   state = tapeReducer(state, liveAction(3));

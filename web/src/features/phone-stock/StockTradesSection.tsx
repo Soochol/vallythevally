@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
-import { marketSocket } from "../../stores/realtime";
 import { useTradeHighlightThreshold } from "../../stores/ui";
 import { REPLAY_REASON, resolveReplayPreviousClose } from "../book-replay/replay";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
@@ -16,8 +15,7 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
 import { DEFAULT_TRADE_HIGHLIGHT, isTradeHighlighted } from "../../layout/windows/tradeHighlight";
-import { formatSecond, type TradeRow, visibleEntries } from "../../feed/tradeTape";
-import { useOlderTrades } from "../trades/useOlderTrades";
+import { formatSecond, type TradeRow } from "../../feed/tradeTape";
 import { useTradeTape } from "../trades/useTradeTape";
 import { ColHead } from "../ui/ColHead";
 
@@ -67,13 +65,8 @@ export function StockTradesSection({
   const liveTradesEnabled = !isIndex && active && beforeConnect === null && tradesReplay.kind === "live";
   const backfillEnabled = liveTradesEnabled && liveActive;
 
-  const tape = useTradeTape(marketSocket, code, venue, undefined, liveTradesEnabled, minWon);
-  const effectiveVenue = tape.state.historyVenue ?? venue;
-  const loadOlder = useOlderTrades(code, effectiveVenue, minWon, backfillEnabled, tape.dispatch);
-  const liveView = useMemo(
-    () => (tradesReplay.kind === "live" ? visibleEntries(tape.state, effectiveVenue, minWon) : null),
-    [tradesReplay.kind, tape.state, effectiveVenue, minWon],
-  );
+  const tape = useTradeTape(code, venue, { active: liveTradesEnabled, minWon, olderRows: backfillEnabled ? MAX_VISIBLE_TRADES : undefined });
+  const liveView = tradesReplay.kind === "live" ? tape.view : null;
   const liveTrades = useMemo(
     () =>
       liveView === null
@@ -90,61 +83,6 @@ export function StockTradesSection({
   );
 
   const bottom = liveView?.bottom ?? null;
-  const blocked = liveView?.blocked ?? false;
-  const [unblockBackfillActive, setUnblockBackfillActive] = useState(false);
-  const wantsBackfill = highlightOnly || blocked || unblockBackfillActive;
-  const moreKey =
-    bottom?.kind === "more"
-      ? `${bottom.untilSecond}:${bottom.floorWon}:${bottom.cursor ?? ""}`
-      : null;
-  const lastRequestedMoreKeyRef = useRef<string | null>(null);
-  const lastMoreMinWonRef = useRef(minWon);
-  const bottomRef = useRef(bottom);
-  bottomRef.current = bottom;
-  const liveRowCountRef = useRef(liveTrades.length);
-  liveRowCountRef.current = liveTrades.length;
-
-  useEffect(() => {
-    setUnblockBackfillActive(false);
-  }, [code, effectiveVenue, minWon]);
-
-  useEffect(() => {
-    if (
-      !unblockBackfillActive
-      || blocked
-      || highlightOnly
-      || !backfillEnabled
-    ) {
-      return;
-    }
-    const finished =
-      liveTrades.length >= MAX_VISIBLE_TRADES
-      || (bottom !== null && bottom.kind !== "more" && bottom.kind !== "loading" && bottom.kind !== "failed");
-    if (finished) {
-      setUnblockBackfillActive(false);
-    }
-  }, [unblockBackfillActive, blocked, highlightOnly, backfillEnabled, liveTrades.length, bottom]);
-
-  useEffect(() => {
-    if (lastMoreMinWonRef.current !== minWon) {
-      lastMoreMinWonRef.current = minWon;
-      lastRequestedMoreKeyRef.current = null;
-    }
-    if (!backfillEnabled || !tape.historyDone || !wantsBackfill) {
-      lastRequestedMoreKeyRef.current = null;
-      return;
-    }
-    if (moreKey === null || lastRequestedMoreKeyRef.current === moreKey) return;
-    const currentBottom = bottomRef.current;
-    if (currentBottom?.kind !== "more") return;
-    if (liveRowCountRef.current < MAX_VISIBLE_TRADES) {
-      if (blocked && !highlightOnly) {
-        setUnblockBackfillActive(true);
-      }
-      lastRequestedMoreKeyRef.current = moreKey;
-      loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
-    }
-  }, [backfillEnabled, tape.historyDone, wantsBackfill, blocked, highlightOnly, minWon, moreKey, liveTrades.length, loadOlder]);
 
   const tradesPreviousClose =
     tradesReplay.kind === "past"
@@ -210,9 +148,8 @@ export function StockTradesSection({
         : "ready";
 
   const handleRetry = () => {
-    if (liveOlderFailed && bottom?.kind === "failed") {
-      lastRequestedMoreKeyRef.current = null;
-      loadOlder(bottom.untilSecond, bottom.floorWon, bottom.cursor);
+    if (liveOlderFailed) {
+      tape.retryOlder();
       return;
     }
     tape.retry();
