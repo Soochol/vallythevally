@@ -265,10 +265,17 @@ export class ChartTimeTravel {
     const activeDate = this.host.feed().activeDate;
     const wasInJumpMode = activeDate !== null;
     const activeKeep = prevPendingKeep ?? prevSettlingKeep;
-    if (regularOnly && wasInJumpMode && !wasReturningToLive && isIntraday(next.period)) {
-      this.jumpInterval = activeKeep?.interval ?? prevJumpInterval;
-      this.pendingKeep = activeKeep;
-      return activeDate;
+    if (regularOnly && !wasReturningToLive && isIntraday(next.period)) {
+      if (prevEnteringJump !== null) {
+        this.jumpInterval = prevEnteringJump.interval;
+        this.pendingKeep = { date: prevEnteringJump.date, interval: prevEnteringJump.interval };
+        return prevEnteringJump.date;
+      }
+      if (wasInJumpMode) {
+        this.jumpInterval = activeKeep?.interval ?? prevJumpInterval;
+        this.pendingKeep = activeKeep;
+        return activeDate;
+      }
     }
     const today = kstDateOf(nowSeconds());
     const prevDayDate = !wasReturningToLive ? targetDateOf(prevDayState) : null;
