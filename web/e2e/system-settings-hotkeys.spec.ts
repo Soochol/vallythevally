@@ -74,7 +74,7 @@ test.describe("1440px 폭", () => {
     await openHotkeys(page);
     const stops = keyboard(page).locator("button:not([tabindex='-1'])");
     await expect(stops).toHaveCount(1);
-    await panel(page).getByRole("button", { name: "일에 키 더하기", exact: true }).click();
+    await panel(page).getByRole("button", { name: "일에 키 추가", exact: true }).click();
     await page.keyboard.press("Q");
     await expect(keyboard(page).getByRole("button", { name: "Q 일" })).toHaveAttribute("data-kind", "bound");
     await panel(page).getByRole("button", { name: "일에서 D 빼기", exact: true }).click();
@@ -83,7 +83,7 @@ test.describe("1440px 폭", () => {
 
   test("모두 처음 값으로는 확인창을 거친다", async ({ page }) => {
     await openHotkeys(page);
-    await panel(page).getByRole("button", { name: "일에 키 더하기", exact: true }).click();
+    await panel(page).getByRole("button", { name: "일에 키 추가", exact: true }).click();
     await page.keyboard.press("Q");
     await panel(page).getByRole("button", { name: "모두 처음 값으로" }).click();
     const confirm = page.getByRole("alertdialog", { name: "단축키를 모두 처음 값으로 되돌릴까요?" });
@@ -91,6 +91,48 @@ test.describe("1440px 폭", () => {
     await confirm.getByRole("button", { name: "되돌리기" }).click();
     await expect(confirm).toHaveCount(0);
     await expect(keyboard(page).getByRole("button", { name: "Q 빈 키", exact: true })).toBeVisible();
+  });
+
+  test("행에 올리거나 초점을 두면 자리 이동 없이 빼기와 키 추가가 보이고 키 없는 줄은 키 추가를 유지한다", async ({ page }) => {
+    await openHotkeys(page);
+    const row = panel(page).locator('li[data-action="period:D"]');
+    const chip = row.locator(".hk-key").first();
+    const removeBtn = chip.locator(".hk-key-remove");
+    const addBtn = row.locator(".hk-key-add");
+
+    await expect(removeBtn).toHaveCSS("opacity", "0");
+    await expect(addBtn).toHaveCSS("opacity", "0");
+
+    const rowBefore = await row.boundingBox();
+    const chipBefore = await chip.boundingBox();
+    expect(rowBefore).not.toBeNull();
+    expect(chipBefore).not.toBeNull();
+
+    await row.hover();
+    await expect(removeBtn).toHaveCSS("opacity", "1");
+    await expect(addBtn).toHaveCSS("opacity", "1");
+
+    const rowAfter = await row.boundingBox();
+    const chipAfter = await chip.boundingBox();
+    expect(rowAfter?.height).toBe(rowBefore?.height);
+    expect(chipAfter?.x).toBe(chipBefore?.x);
+
+    await removeBtn.hover();
+    await expect(chip.locator(".ui-kbd").first()).toHaveCSS("text-decoration-line", /line-through/);
+
+    await page.mouse.move(0, 0);
+    await expect(removeBtn).toHaveCSS("opacity", "0");
+    await expect(addBtn).toHaveCSS("opacity", "0");
+
+    await addBtn.focus();
+    await expect(removeBtn).toHaveCSS("opacity", "1");
+    await expect(addBtn).toHaveCSS("opacity", "1");
+
+    await removeBtn.click();
+    await page.mouse.move(0, 0);
+    await expect(row).not.toContainText("없음");
+    await expect(row.locator(".hk-key")).toHaveCount(0);
+    await expect(addBtn).toHaveCSS("opacity", "1");
   });
 });
 
@@ -105,6 +147,17 @@ test.describe("390px 폭", () => {
     await tab(page, "단축키").click();
     await expect(panel(page).getByRole("searchbox", { name: "단축키 찾기" })).toBeVisible();
     await expect(keyboard(page)).toHaveCount(0);
+    const keyedRow = panel(page).locator('li[data-action="period:D"]');
+    const removeBtn = keyedRow.locator(".hk-key-remove").first();
+    const addBtn = keyedRow.locator(".hk-key-add");
+    await expect(removeBtn).toHaveCSS("opacity", "1");
+    await expect(addBtn).toHaveCSS("opacity", "1");
+    const removeBox = await removeBtn.boundingBox();
+    const addBox = await addBtn.boundingBox();
+    expect(removeBox?.width).toBeGreaterThanOrEqual(44);
+    expect(removeBox?.height).toBeGreaterThanOrEqual(44);
+    expect(addBox?.width).toBeGreaterThanOrEqual(44);
+    expect(addBox?.height).toBeGreaterThanOrEqual(44);
     await noHorizontalScroll(page);
     await expandAllKeyless(page);
     await noHorizontalScroll(page);

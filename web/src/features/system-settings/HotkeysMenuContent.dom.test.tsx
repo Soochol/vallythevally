@@ -28,6 +28,7 @@ const dialog = () => screen.getByRole("dialog", { name: "시스템 설정" });
 const panelWithContainer = () => {
   const el = within(dialog()).getByRole("tabpanel");
   return {
+    el,
     ...within(el),
     row: (action: string) => {
       const li = el.querySelector<HTMLElement>(`li[data-action="${action}"]`);
@@ -43,9 +44,15 @@ const expandKeyless = (label: string) => fireEvent.click(within(group(label)).ge
 const keyboard = () => within(screen.getByRole("group", { name: "키보드 그림" }));
 const capButtons = () => screen.getByRole("group", { name: "키보드 그림" }).querySelectorAll<HTMLButtonElement>("button");
 
+function expectKeylessRow(row: ReturnType<ReturnType<typeof panelWithContainer>["row"]>, name: string) {
+  expect(row.el.textContent).not.toContain("없음");
+  expect(row.el.querySelectorAll(".hk-key")).toHaveLength(0);
+  expect(row.getByRole("button", { name: `${name}에 키 추가` }).textContent).toBe("키 추가");
+}
+
 function record(action: string, name: string, event: { key: string; code: string; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean }) {
   const p = panelWithContainer();
-  fireEvent.click(p.row(action).getByRole("button", { name: `${name}에 키 더하기` }));
+  fireEvent.click(p.row(action).getByRole("button", { name: `${name}에 키 추가` }));
   expect(p.row(action).el.textContent).toContain("키를 누르세요 · Esc 취소");
   fireEvent.keyDown(window, event);
 }
@@ -115,7 +122,7 @@ test("바꿀 수 없는 키는 막고 이유를 보이며 차트가 가로채는
 test("키를 기다리는 중의 Esc는 기록만 취소하고 창은 열어 둔다", () => {
   const { client } = mountHotkeys();
   const p = panelWithContainer();
-  fireEvent.click(p.row("period:D").getByRole("button", { name: "일에 키 더하기" }));
+  fireEvent.click(p.row("period:D").getByRole("button", { name: "일에 키 추가" }));
   expect(p.row("period:D").el.textContent).toContain("키를 누르세요");
   fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
   expect(dialog()).toBeTruthy();
@@ -129,8 +136,8 @@ test("숫자패드 + 키도 글자로 보인다", () => {
   const client = createTestQueryClient();
   render(<HotkeysMenuContent />);
   expandKeyless("봉 주기");
-  const plusBtn = screen.getByRole("button", { name: "10분에 키 더하기" });
-  fireEvent.click(plusBtn);
+  const addButton = screen.getByRole("button", { name: "10분에 키 추가" });
+  fireEvent.click(addButton);
   fireEvent.keyDown(window, { key: "+", code: "NumpadAdd" });
   expect(screen.getByRole("button", { name: "10분에서 Num + 빼기" })).toBeTruthy();
   client.clear();
@@ -175,7 +182,7 @@ test("키가 없는 동작은 묶음마다 접혀 있고 펼치면 키를 더할
   const toggle = within(group("봉 주기")).getByRole("button", { name: /^키가 없는 동작 \d+개$/ });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(toggle);
-  expect(p.row("period:10m").el.textContent).toContain("없음");
+  expectKeylessRow(p.row("period:10m"), "10분");
   expect(within(group("봉 주기")).getByRole("button", { name: "접기" }).getAttribute("aria-expanded")).toBe("true");
   record("period:10m", "10분", { key: "q", code: "KeyQ" });
   expect(p.row("period:10m").getByRole("button", { name: "10분에서 Q 빼기" })).toBeTruthy();
@@ -190,7 +197,7 @@ test("찾기에는 접힌 동작도 나온다", () => {
   const p = panelWithContainer();
   expect(p.queryByText("10분")).toBeNull();
   fireEvent.change(p.getByRole("searchbox", { name: "단축키 찾기" }), { target: { value: "10분" } });
-  expect(p.row("period:10m").el.textContent).toContain("없음");
+  expectKeylessRow(p.row("period:10m"), "10분");
   expect(p.actionCount()).toBe(1);
   expect(within(group("봉 주기")).queryByRole("button", { name: /키가 없는 동작/ })).toBeNull();
   fireEvent.change(p.getByRole("searchbox", { name: "단축키 찾기" }), { target: { value: "zzzz" } });
@@ -204,15 +211,14 @@ test("키를 방금 뺀 줄과 키를 기다리는 줄은 접힌 묶음에서도
   const removeButton = p.row("search").getByRole("button", { name: "종목 검색에서 / 빼기" });
   removeButton.focus();
   fireEvent.click(removeButton);
-  expect(p.row("search").el.textContent).toContain("없음");
-  expect(p.row("search").getByRole("button", { name: "종목 검색에 키 더하기" })).toBeTruthy();
-  fireEvent.click(p.row("search").getByRole("button", { name: "종목 검색에 키 더하기" }));
+  expectKeylessRow(p.row("search"), "종목 검색");
+  fireEvent.click(p.row("search").getByRole("button", { name: "종목 검색에 키 추가" }));
   expect(p.row("search").el.textContent).toContain("키를 누르세요");
   expandKeyless("봉 주기");
-  fireEvent.click(p.row("period:10m").getByRole("button", { name: "10분에 키 더하기" }));
+  fireEvent.click(p.row("period:10m").getByRole("button", { name: "10분에 키 추가" }));
   fireEvent.click(within(group("봉 주기")).getByRole("button", { name: "접기" }));
   expect(p.row("period:10m").el.textContent).toContain("키를 누르세요");
-  expect(p.row("search").el.textContent).toContain("없음");
+  expectKeylessRow(p.row("search"), "종목 검색");
   client.clear();
 });
 
@@ -276,7 +282,7 @@ test("입력 칸에 글을 쓰는 중이나 키를 기다리는 중에는 누른
   const search = panelWithContainer().getByRole("searchbox", { name: "단축키 찾기" });
   fireEvent.keyDown(search, { key: "Shift", code: "ShiftLeft", shiftKey: true });
   expect(keyboard().getByRole("button", { name: "1 1분" })).toBeTruthy();
-  fireEvent.click(panelWithContainer().row("period:D").getByRole("button", { name: "일에 키 더하기" }));
+  fireEvent.click(panelWithContainer().row("period:D").getByRole("button", { name: "일에 키 추가" }));
   fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft", shiftKey: true });
   expect(keyboard().getByRole("button", { name: "1 1분" })).toBeTruthy();
   client.clear();
@@ -317,6 +323,17 @@ test("키보드 그림의 Tab 정지점은 하나이고 방향키로 옮긴다",
   expect(stops()[0]).toBe(document.activeElement);
   fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
   expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^[WQ] /);
+  client.clear();
+});
+
+test("빼기 버튼은 키 조각 안에만 있고 키가 있는 줄에도 키 추가 버튼을 둔다", () => {
+  const { client } = mountHotkeys();
+  const p = panelWithContainer();
+  const allRemoveButtons = p.el.querySelectorAll(".hk-key-remove");
+  const insideKeyChips = p.el.querySelectorAll(".hk-key .hk-key-remove");
+  expect(allRemoveButtons.length).toBeGreaterThan(0);
+  expect(insideKeyChips).toHaveLength(allRemoveButtons.length);
+  expect(p.row("period:D").getByRole("button", { name: "일에 키 추가" }).textContent).toBe("키 추가");
   client.clear();
 });
 
