@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 mod assignment;
 pub mod child;
 pub mod flow;
+mod global_indices;
 pub mod hub;
 mod job;
 pub(crate) mod lane;
@@ -47,6 +48,7 @@ pub enum JobName {
     MarketFlowDays,
     NetLeaders,
     Featured,
+    GlobalIndices,
     Snapshot,
     Rankings,
     Symbols,
@@ -64,6 +66,7 @@ impl JobName {
             JobName::MarketFlowDays => Arc::new(overview::FlowDaysJob::default()),
             JobName::NetLeaders => Arc::new(overview::NetLeadersJob::default()),
             JobName::Featured => Arc::new(overview::FeaturedJob),
+            JobName::GlobalIndices => Arc::new(global_indices::GlobalIndicesJob::default()),
             JobName::Snapshot => Arc::new(snapshot::SnapshotJob::default()),
             JobName::Rankings => Arc::new(rankings::RankingsJob::default()),
             JobName::Symbols => Arc::new(symbols::SymbolsJob::default()),

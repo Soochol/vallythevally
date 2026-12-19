@@ -5,6 +5,7 @@ pub(crate) use cards::{Params as OverviewParams, apply_premarket_index, apply_pr
 pub(crate) use credit::shared_credit;
 pub(crate) use events::shared_themes;
 pub(crate) use featured::shared_featured;
+pub(crate) use global_indices::shared_global_indices;
 pub(crate) use net_leaders::shared_net_leaders;
 pub(crate) use shared::card as shared_card;
 pub mod derived;
@@ -14,6 +15,7 @@ use crate::api::market_overview as dto;
 mod events;
 mod featured;
 pub mod futures_days;
+mod global_indices;
 mod kiwoom_overview;
 mod list_cache;
 mod net_leaders;
@@ -182,6 +184,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/market-overview/themes", get(events::themes))
         .route("/api/market-overview/net-leaders", get(net_leaders::net_leaders))
         .route("/api/market-overview/featured", get(featured::featured))
+        .route("/api/market-overview/global-indices", get(global_indices::global_indices))
 }
 
 #[derive(Default)]

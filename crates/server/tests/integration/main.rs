@@ -27,6 +27,7 @@ mod financial_source_response;
 mod financials;
 mod fresh_walls;
 mod fundamentals;
+mod global_indices;
 mod harness_guards;
 mod heatmap_board;
 mod heatmap_flow;

@@ -1,10 +1,10 @@
 use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Weekday};
 use futures::future::{BoxFuture, join_all};
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 
 use super::api::KisApiId;
 use super::rest::{KisError, KisPage, KisRequest, KisRest};
-use super::wire::{date_of, failure_of, float, kis_priority, parse_body, signed_whole, whole};
+use super::wire::{date_of, failure_of, float, kis_priority, one_or_many, parse_body, signed_whole, whole};
 use browser_contract::market_overview::MarketOverviewPeriod;
 use browser_contract::{self as api, ApiErrorCode, ApiErrorReason, InvestorDay, InvestorUnit, Market};
 use crate::sector_taxonomy::tracked_kis_sector_code;
@@ -492,24 +492,6 @@ impl StockRows {
             estimated_days,
         }
     }
-}
-
-fn one_or_many<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany<T> {
-        Many(Vec<T>),
-        One(T),
-    }
-    Ok(match Option::<OneOrMany<T>>::deserialize(deserializer)? {
-        Some(OneOrMany::Many(rows)) => rows,
-        Some(OneOrMany::One(row)) => vec![row],
-        None => Vec::new(),
-    })
 }
 
 #[derive(Deserialize, Default)]

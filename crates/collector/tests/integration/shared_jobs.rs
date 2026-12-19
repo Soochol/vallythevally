@@ -277,6 +277,22 @@ fn net_leaders_and_featured_assignments_accept_kiwoom_or_pool_with_defaults_and_
 }
 
 #[test]
+fn global_indices_assignment_accepts_kis_rest_key_and_rejects_kiwoom_pool_options_and_zero_period() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = rest_keys(folder.path());
+
+    let valid = parse(&json!({"version": 1, "jobs": {"global_indices": {"keys": ["rest-kis"]}}}).to_string(), &keys).unwrap();
+    let jobs = valid.jobs_of(&BTreeSet::new());
+    let assigned = &jobs[&name_of("rest-kis")][0];
+    assert_eq!((assigned.job, assigned.period_secs, assigned.slice_index, assigned.slice_count), (JobName::GlobalIndices, 30, 0, 1));
+
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"global_indices": {"keys": ["rest-01"]}}}).to_string(), &keys), Err(AssignmentError::WrongBroker { job: JobName::GlobalIndices, .. })));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"global_indices": {"keys": ["pool"]}}}).to_string(), &keys), Err(AssignmentError::NotForPool(JobName::GlobalIndices))));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"global_indices": {"keys": ["rest-kis"], "options": {"extra": 1}}}}).to_string(), &keys), Err(AssignmentError::BadOptions { job: JobName::GlobalIndices, .. })));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"global_indices": {"keys": ["rest-kis"], "period_secs": 0}}}).to_string(), &keys), Err(AssignmentError::BadPeriod(JobName::GlobalIndices))));
+}
+
+#[test]
 fn the_order_of_keys_slices_a_job_and_a_stopped_key_hands_its_slice_to_the_rest() {
     let folder = tempfile::tempdir().unwrap();
     let keys = rest_keys(folder.path());
