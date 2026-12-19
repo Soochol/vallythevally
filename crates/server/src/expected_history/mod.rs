@@ -47,6 +47,12 @@ async fn expected_history<H: CollectedHost>(
         let nxt_enabled = st
             .listing()
             .and_then(|dir| dir.get(Symbol::Stock(stock)).map(|info| info.nxt_enabled));
+        let ctx = DayContext { code: stock, venue, day, nxt_enabled, now };
+        let live_venue = if venue == Venue::Nxt && nxt_enabled.unwrap_or(true) && now.kst_time_of_day() >= closing_tail_bounds().0 {
+            Venue::Combined
+        } else {
+            venue
+        };
 
         let paths = st.collector_paths();
         let collected = st.services().collected;
@@ -54,7 +60,7 @@ async fn expected_history<H: CollectedHost>(
         let vi_fut = collected.vi_day(paths.clone(), stock, day, &date_str, None, now);
         let live_fut = async {
             match st.live_expected_history() {
-                Some(hub) if day == now.kst_date() => live_sessions_from(hub, stock, venue, day).await,
+                Some(hub) if day == now.kst_date() => live_sessions_from(hub, stock, live_venue, day).await,
                 _ => Vec::new(),
             }
         };
@@ -62,7 +68,6 @@ async fn expected_history<H: CollectedHost>(
         let expected_slice = expected_res.map_err(|e| internal_error("예상체결 수집 이력을 읽지 못했습니다", e))?;
         let vi_slice = vi_res.map_err(|e| internal_error("VI 수집 이력을 읽지 못했습니다", e))?;
 
-        let ctx = DayContext { code: stock, venue, day, nxt_enabled, now };
         let ticks_slice = if needs_closing_tail_ticks(ctx, &expected_slice.snapshots) {
             Some(
                 collected
@@ -273,6 +278,20 @@ fn first_krx_closing_fill(collected_ticks: &[CollectedTradeTick], day: KstDate) 
         .map(|outcome| KstTime::from_unix(outcome.t.0))
 }
 
+fn live_krx_closing_fill(live_sessions: &[BoardSession], code: StockCode, day: KstDate) -> Option<KstTime> {
+    let target = ExpectedSessionKey::CallAuction { code, market: ViMarket::Krx, day, kind: CallAuctionKind::Closing };
+    let (tail_start, tail_end) = closing_tail_window(day);
+    live_sessions
+        .iter()
+        .filter(|session| session.key == target)
+        .filter_map(|session| {
+            let fill = session.outcome?.t;
+            let valid = session.ended_at.is_none_or(|ended_at| fill >= ended_at) && fill >= tail_start && fill < tail_end;
+            valid.then_some(fill)
+        })
+        .min()
+}
+
 fn prepare_sessions(
     ctx: DayContext,
     collected_expected: &[CollectedExpectedTrade],
@@ -286,7 +305,12 @@ fn prepare_sessions(
     ingest_collected_vi(&mut sessions, ctx, markets, collected_vi);
     overlay_live_sessions(&mut sessions, ctx, markets, allow_nxt_after, live_sessions);
     finalize_vi_windows(&mut sessions, ctx.now);
-    ingest_collected_expected(&mut sessions, ctx, markets, allow_nxt_after, collected_expected, krx_close_fill);
+    let live_closing_fill = live_krx_closing_fill(live_sessions, ctx.code, ctx.day);
+    let closing_fill = match (krx_close_fill, live_closing_fill) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    ingest_collected_expected(&mut sessions, ctx, markets, allow_nxt_after, collected_expected, closing_fill);
     sessions
 }
 
@@ -443,17 +467,8 @@ fn ingest_collected_expected(
     markets: &[ViMarket],
     allow_nxt_after: bool,
     collected_expected: &[CollectedExpectedTrade],
-    krx_close_fill: Option<KstTime>,
+    closing_fill: Option<KstTime>,
 ) {
-    let live_closing_fill = sessions
-        .get(&ExpectedSessionKey::CallAuction { code: ctx.code, market: ViMarket::Krx, day: ctx.day, kind: CallAuctionKind::Closing })
-        .and_then(|session| session.outcome)
-        .map(|outcome| KstTime::from_unix(outcome.t.0))
-        .filter(|fill| in_closing_tail(fill.kst_time_of_day()));
-    let closing_fill = match (krx_close_fill, live_closing_fill) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    };
     let vi_intervals: Vec<(ExpectedSessionKey, KstTime, KstTime, bool)> = sessions
         .iter()
         .filter_map(|(&key, session)| match key {
