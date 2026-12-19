@@ -1,6 +1,7 @@
 import type { KstDate } from "../../api/generated/KstDate";
 import type { Bar } from "../../api/generated/Bar";
-import { findDateIndices, type DateIndexRange } from "./chartBridge";
+import type { Period } from "../../api/generated/Period";
+import { barsForTradingDays, findDateIndices, type DateIndexRange } from "./chartBridge";
 import type { ClampState } from "./rangeSelect";
 
 export interface SimilarSelectionBand {
@@ -145,17 +146,18 @@ export interface BandResolveInput {
   readonly hasOlderBars: boolean;
   readonly caseDates: BandDates | null;
   readonly refDates: BandDates | null;
-  readonly afterFlowBars: number;
+  readonly afterFlowDays: number;
+  readonly period: Period;
 }
 
-export function resolveBandScene({ bars, hasOlderBars, caseDates, refDates, afterFlowBars }: BandResolveInput): SimilarBandScene {
-  const caseRange = caseDates ? findDateIndices(bars, caseDates.start, caseDates.end, hasOlderBars) : null;
+export function resolveBandScene({ bars, hasOlderBars, caseDates, refDates, afterFlowDays, period }: BandResolveInput): SimilarBandScene {
+  const caseRange = caseDates ? findDateIndices(bars, caseDates.start, caseDates.end, hasOlderBars, period) : null;
   let afterEndIdx: number | null = null;
   if (caseRange) {
-    const candidate = Math.min(bars.length - 1, caseRange.endIdx + afterFlowBars);
+    const candidate = Math.min(bars.length - 1, caseRange.endIdx + barsForTradingDays(afterFlowDays, period));
     if (candidate > caseRange.endIdx) afterEndIdx = candidate;
   }
-  const refRange = refDates ? findDateIndices(bars, refDates.start, refDates.end, hasOlderBars) : null;
+  const refRange = refDates ? findDateIndices(bars, refDates.start, refDates.end, hasOlderBars, period) : null;
   const selection = refRange ? { range: refRange, clamped: null, draft: false } : null;
   return { caseRange, afterEndIdx, selection };
 }

@@ -46,10 +46,10 @@ const DIR_OPTIONS: readonly SegOption<SimilarDirectionFilter>[] = [
 ];
 
 const PERIOD_OPTIONS: readonly SegOption<SimilarPeriodFilter>[] = [
-  { value: "all", label: "전체" },
-  { value: "3y", label: "3년" },
   { value: "1y", label: "1년" },
-  { value: "6m", label: "6개월" },
+  { value: "2y", label: "2년" },
+  { value: "3y", label: "3년" },
+  { value: "5y", label: "5년" },
 ];
 
 const SCOPE_OPTIONS: readonly SegOption<SimilarScopeFilter>[] = [

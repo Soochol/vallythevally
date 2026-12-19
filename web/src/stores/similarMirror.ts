@@ -1,4 +1,4 @@
-import { isSimilarWindowFilters } from "../layout/windows/similarShape";
+import { isSimilarWindowFilters, readSimilarWindowFilters } from "../layout/windows/similarShape";
 import type { WindowId } from "../layout/kinds";
 import { isRecord } from "../lib/shape";
 import { MAX_SIMILAR_HISTORY, type SearchSession, type SimilarNav, type SimilarWindowEntry } from "./similarTypes";
@@ -55,6 +55,13 @@ function isValidSearchSession(v: unknown): v is SearchSession {
   return true;
 }
 
+function readSearchSession(v: unknown): SearchSession | null {
+  if (!isRecord(v)) return null;
+  const filters = readSimilarWindowFilters(v.filters);
+  const upgraded = filters ? { ...v, filters } : v;
+  return isValidSearchSession(upgraded) ? upgraded : null;
+}
+
 function isValidSimilarNav(v: unknown): v is SimilarNav {
   if (!isRecord(v) || typeof v.kind !== "string") return false;
   if (v.kind === "ref") return true;
@@ -77,9 +84,9 @@ export function parsePersistedMirror(raw: string | null): Record<WindowId, Simil
     const result: Record<WindowId, SimilarWindowEntry> = {};
     for (const [id, entry] of Object.entries(parsed.windows)) {
       if (!isRecord(entry)) continue;
-      const session = isValidSearchSession(entry.session) ? entry.session : null;
+      const session = readSearchSession(entry.session);
       const history = Array.isArray(entry.history)
-        ? entry.history.filter(isValidSearchSession).slice(0, MAX_SIMILAR_HISTORY)
+        ? entry.history.map(readSearchSession).filter((s): s is SearchSession => s !== null).slice(0, MAX_SIMILAR_HISTORY)
         : [];
       const nav = isValidSimilarNav(entry.nav) ? entry.nav : { kind: "ref" as const };
       if (session === null && history.length === 0) continue;
@@ -89,6 +96,7 @@ export function parsePersistedMirror(raw: string | null): Record<WindowId, Simil
         nav: session ? nav : { kind: "ref" as const },
         status: "idle",
         error: null,
+        retryAt: null,
       };
     }
     return result;

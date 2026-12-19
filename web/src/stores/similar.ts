@@ -10,6 +10,7 @@ import type { SavedPatternSnapshotItem } from "../api/generated/SavedPatternSnap
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarPattern } from "../api/generated/SimilarPattern";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import { searchSimilarPatterns } from "../api/similarPatterns";
 import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "./similarExplain";
@@ -40,14 +41,25 @@ import {
   type VisibleMatchRow,
 } from "./similarTypes";
 
-const RATE_LIMITED_SEARCH_TEXT = "유사 패턴 검색이 너무 잦습니다";
+export const RATE_LIMITED_SEARCH_TEXT = "유사 패턴 검색이 너무 잦습니다";
+const RATE_LIMIT_FALLBACK_WAIT_SECONDS = 8;
+const RATE_LIMIT_MIN_WAIT_SECONDS = 2;
+export const FILTER_SEARCH_DELAY_MS = 600;
 
 function searchFailureText(err: unknown): string {
   if (!(err instanceof ApiRequestError)) return err instanceof Error ? err.message : "유사 패턴을 찾지 못했습니다";
-  if (err.reason !== "rate_limited") return err.message;
-  const waitSeconds = err.retryAt === null ? null : Math.max(1, err.retryAt - Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));
-  const wait = waitSeconds === null ? "잠시" : `${waitSeconds}초`;
-  return `${RATE_LIMITED_SEARCH_TEXT}. ${wait} 뒤 다시 검색하세요`;
+  return err.message;
+}
+
+function serverNowMs(): number {
+  return serverNow(useServerClock.getState().serverTimeOrigin);
+}
+
+function rateLimitRetryAt(err: unknown): UnixSeconds | null {
+  if (!(err instanceof ApiRequestError) || err.reason !== "rate_limited") return null;
+  const nowSeconds = Math.ceil(serverNowMs() / 1000);
+  const earliest = nowSeconds + RATE_LIMIT_MIN_WAIT_SECONDS;
+  return Math.max(err.retryAt ?? nowSeconds + RATE_LIMIT_FALLBACK_WAIT_SECONDS, earliest) as UnixSeconds;
 }
 
 export {
@@ -110,7 +122,19 @@ function pushHistory(history: readonly SearchSession[], prev: SearchSession | nu
   return [prev, ...deduped].slice(0, MAX_SIMILAR_HISTORY);
 }
 
+const filterSearchTimers = new Map<WindowId, ReturnType<typeof setTimeout>>();
+const rateLimitRetryTimers = new Map<WindowId, ReturnType<typeof setTimeout>>();
+
+function clearTimer(timers: Map<WindowId, ReturnType<typeof setTimeout>>, winId: WindowId): void {
+  const timer = timers.get(winId);
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  timers.delete(winId);
+}
+
 function cancelInFlight(winId: WindowId): number {
+  clearTimer(filterSearchTimers, winId);
+  clearTimer(rateLimitRetryTimers, winId);
   controllers.get(winId)?.abort();
   controllers.delete(winId);
   const next = (requestSeq.get(winId) ?? 0) + 1;
@@ -157,6 +181,7 @@ interface SimilarStoreState {
   markSaved(winId: WindowId, expectedSessionId: string, libId: string, libName: string, savedLastDay: KstDate | null, savedAt?: number): void;
   detachDeletedLibraryPattern(libId: string): void;
   updateFilters(winId: WindowId, patch: Partial<SimilarWindowFilters>): Promise<SearchSession | null>;
+  queueFilters(winId: WindowId, patch: Partial<SimilarWindowFilters>): void;
   selectCase(winId: WindowId, key: CaseKey | null, cellId?: WindowId): void;
   stepCase(winId: WindowId, delta: 1 | -1, cellId?: WindowId): VisibleMatchRow | null;
   setScrollTop(winId: WindowId, scrollTop: number): void;
@@ -299,6 +324,27 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     });
   };
 
+  const applyFilterPatch = (winId: WindowId, patch: Partial<SimilarWindowFilters>): SearchSession | null => {
+    const session = entryOf(get().windows, winId).session;
+    if (!session) return null;
+    const existingBaseline = filterRollbackBaseline.get(winId);
+    if (!existingBaseline || existingBaseline.sessionId !== session.id) {
+      filterRollbackBaseline.set(winId, {
+        sessionId: session.id,
+        filters: session.filters,
+        dirty: session.dirty,
+        dirtyFromOtherEdit: false,
+      });
+    }
+    const patched: SearchSession = {
+      ...session,
+      filters: { ...session.filters, ...patch },
+      dirty: session.libId !== null ? true : session.dirty,
+    };
+    commit(winId, (prev) => (prev.session === session ? { ...prev, session: patched } : prev));
+    return patched;
+  };
+
   const revertUnconfirmedFilters = (winId: WindowId) => {
     if (!filterRollbackBaseline.has(winId)) return;
     commit(winId, (prev) => applyBaselineRollback(winId, prev));
@@ -318,7 +364,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     const controller = new AbortController();
     controllers.set(winId, controller);
 
-    commit(winId, (prev) => ({ ...prev, status: "loading", error: null }));
+    commit(winId, (prev) => ({ ...prev, status: "loading", error: null, retryAt: null }));
 
     try {
       const res = await searchSimilarPatterns(
@@ -343,6 +389,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           nav: nav ?? { kind: "ref" },
           status: "idle",
           error: null,
+          retryAt: null,
         };
       });
       const lastRef: SimilarLastRef | null =
@@ -363,8 +410,20 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         commit(winId, (prev) => ({ ...applyBaselineRollback(winId, prev), status: "idle" }));
         return null;
       }
+      const retryAt = rateLimitRetryAt(err);
+      if (retryAt !== null) {
+        commit(winId, (prev) => ({ ...prev, status: "error", error: RATE_LIMITED_SEARCH_TEXT, retryAt }));
+        rateLimitRetryTimers.set(
+          winId,
+          setTimeout(() => {
+            rateLimitRetryTimers.delete(winId);
+            void runSearch(winId, referenceInput, filters, onResult);
+          }, Math.max(0, retryAt * 1000 - serverNowMs())),
+        );
+        return null;
+      }
       const message = searchFailureText(err);
-      commit(winId, (prev) => ({ ...applyBaselineRollback(winId, prev), status: "error", error: message }));
+      commit(winId, (prev) => ({ ...applyBaselineRollback(winId, prev), status: "error", error: message, retryAt: null }));
       return null;
     } finally {
       if (controllers.get(winId) === controller) controllers.delete(winId);
@@ -547,6 +606,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         nav: { kind: "ref" },
         status: "idle",
         error: null,
+        retryAt: null,
       }));
       const lastRef: SimilarLastRef | null =
         pattern.ref.code && pattern.ref.start && pattern.ref.end
@@ -611,30 +671,10 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     },
 
     updateFilters: async (winId, patch) => {
-      const entry = entryOf(get().windows, winId);
-      const session = entry.session;
+      clearTimer(filterSearchTimers, winId);
+      const session = applyFilterPatch(winId, patch);
       if (!session) return null;
-      const existingBaseline = filterRollbackBaseline.get(winId);
-      if (!existingBaseline || existingBaseline.sessionId !== session.id) {
-        filterRollbackBaseline.set(winId, {
-          sessionId: session.id,
-          filters: session.filters,
-          dirty: session.dirty,
-          dirtyFromOtherEdit: false,
-        });
-      }
-      const nextFilters: SimilarWindowFilters = { ...session.filters, ...patch };
-      commit(winId, (prev) => {
-        if (!prev.session) return prev;
-        return {
-          ...prev,
-          session: {
-            ...prev.session,
-            filters: nextFilters,
-            dirty: prev.session.libId !== null ? true : prev.session.dirty,
-          },
-        };
-      });
+      const nextFilters = session.filters;
       const ref = session.reference;
       if (
         session.libId !== null ||
@@ -669,6 +709,18 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         );
       }
       return get().searchByBars(winId, { code: ref.code, start: ref.start, end: ref.end }, { filters: nextFilters, refine: true, keepBookmarks: true });
+    },
+
+    queueFilters: (winId, patch) => {
+      if (!applyFilterPatch(winId, patch)) return;
+      clearTimer(filterSearchTimers, winId);
+      filterSearchTimers.set(
+        winId,
+        setTimeout(() => {
+          filterSearchTimers.delete(winId);
+          void get().updateFilters(winId, {});
+        }, FILTER_SEARCH_DELAY_MS),
+      );
     },
 
     selectCase: (winId, key, cellId) => {
@@ -780,6 +832,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           nav: { kind: "ref" },
           status: "idle",
           error: null,
+          retryAt: null,
         };
       });
       return restored;
@@ -802,6 +855,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           nav: { kind: "ref" },
           status: "idle",
           error: null,
+          retryAt: null,
         };
       });
       return restored;

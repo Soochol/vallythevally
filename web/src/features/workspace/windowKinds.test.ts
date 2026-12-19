@@ -31,7 +31,7 @@ const SAMPLES: { readonly [K in WindowKind]: WireWindow<K> } = {
     link: "a",
     kind: "similar",
     lastRef: { code: "005930", start: "2024-02-26", end: "2024-02-29" },
-    filters: { align: true, pos: false, dtw: false, vol: "off", slope: "off", slope60: false, barPosition: false, dir: "all", period: "all", scope: "all" },
+    filters: { align: true, pos: false, dtw: false, vol: "off", slope: "off", slope60: false, barPosition: false, dir: "all", period: "5y", scope: "all" },
   },
   index_intraday: { id: "w-index", link: null, kind: "index_intraday", series: ["kosdaq", "kospi200Futures"] },
   investors: { id: "w-investors", link: "a", kind: "investors", view: { unit: "shares", preset: "all", period: "d60" } },

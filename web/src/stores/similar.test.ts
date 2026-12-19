@@ -10,8 +10,10 @@ import { windowId } from "../layout/kinds";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "./layout";
 import {
   clearSimilarMirror,
+  FILTER_SEARCH_DELAY_MS,
   isChartLinkedToSimilar,
   parsePersistedMirror,
+  RATE_LIMITED_SEARCH_TEXT,
   useSimilarStore,
   visibleMatchesOf,
 } from "./similar";
@@ -131,22 +133,59 @@ describe("similar store", () => {
     expect(useSimilarStore.getState().windows[win]!.history).toHaveLength(1);
   });
 
-  it("shows how long to wait when the search is rate limited, and the server text otherwise", async () => {
-    const spy = vi.spyOn(api, "searchSimilarPatterns");
-    const retryAt = Math.floor(Date.now() / 1000) + 30;
-    spy.mockRejectedValueOnce(new ApiRequestError("internal", "서버 문구", { reason: "rate_limited", retryAt }));
-    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
-    const limited = useSimilarStore.getState().windows[win]!;
-    expect(limited.status).toBe("error");
-    expect(limited.error).toMatch(/^유사 패턴 검색이 너무 잦습니다\. (29|30)초 뒤 다시 검색하세요$/);
+  it("keeps a rate-limited search waiting until the server allows it and then sends it again", async () => {
+    vi.useFakeTimers();
+    try {
+      const spy = vi.spyOn(api, "searchSimilarPatterns");
+      const retryAt = Math.floor(Date.now() / 1000) + 30;
+      spy.mockRejectedValueOnce(new ApiRequestError("internal", "서버 문구", { reason: "rate_limited", retryAt }));
+      await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+      const limited = useSimilarStore.getState().windows[win]!;
+      expect(limited.status).toBe("error");
+      expect(limited.error).toBe(RATE_LIMITED_SEARCH_TEXT);
+      expect(limited.retryAt).toBe(retryAt);
 
-    spy.mockRejectedValueOnce(new ApiRequestError("internal", "서버 문구", { reason: "rate_limited" }));
-    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
-    expect(useSimilarStore.getState().windows[win]!.error).toBe("유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요");
+      spy.mockResolvedValueOnce(makeResponse("005930", "2026-10-05", []));
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(spy).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(spy).toHaveBeenCalledTimes(2);
+      const resumed = useSimilarStore.getState().windows[win]!;
+      expect(resumed.status).toBe("idle");
+      expect(resumed.error).toBeNull();
+      expect(resumed.retryAt).toBeNull();
 
-    spy.mockRejectedValueOnce(new ApiRequestError("not_found", "종목이 없습니다"));
-    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
-    expect(useSimilarStore.getState().windows[win]!.error).toBe("종목이 없습니다");
+      spy.mockRejectedValueOnce(new ApiRequestError("not_found", "종목이 없습니다"));
+      await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+      expect(useSimilarStore.getState().windows[win]!.error).toBe("종목이 없습니다");
+      expect(useSimilarStore.getState().windows[win]!.retryAt).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends one search for filter chips changed in quick succession", async () => {
+    vi.useFakeTimers();
+    try {
+      const spy = vi.spyOn(api, "searchSimilarPatterns");
+      spy.mockResolvedValueOnce(makeResponse("005930", "2026-10-05", []));
+      await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+      spy.mockClear();
+      spy.mockResolvedValue(makeResponse("005930", "2026-10-05", []));
+
+      useSimilarStore.getState().queueFilters(win, { dtw: true });
+      await vi.advanceTimersByTimeAsync(FILTER_SEARCH_DELAY_MS - 100);
+      useSimilarStore.getState().queueFilters(win, { period: "2y" });
+      useSimilarStore.getState().queueFilters(win, { scope: "market" });
+      expect(useSimilarStore.getState().windows[win]!.session!.filters).toMatchObject({ dtw: true, period: "2y", scope: "market" });
+      expect(spy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(FILTER_SEARCH_DELAY_MS);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0]![0].filters).toMatchObject({ dtw: true, period: "2y", scope: "market" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("transitions nav from case to free with resume when chart changes", async () => {

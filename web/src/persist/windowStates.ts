@@ -5,7 +5,7 @@ import { carriesPinnedSymbol, windowId, type WindowKind } from "../layout/kinds"
 import { isBrokerBoardScope, isBrokerCards, isBrokerView } from "../layout/windows/brokerPrefs";
 import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../layout/windows/indexSeries";
 import { isRanking } from "../layout/windows/rankingShape";
-import { isSimilarLastRef, isSimilarWindowFilters } from "../layout/windows/similarShape";
+import { isSimilarLastRef, readSimilarWindowFilters } from "../layout/windows/similarShape";
 import { hasStoredTapeMatrixFields, isTapeMatrixDraftFields, readLegacyTapeMatrixConfig, restoreTapeMatrixFields } from "../layout/windows/tapeMatrixConfig";
 import { isLegacyWatchView, isWatchGrid, normalizeWatchGrid, sameWatchGrid, type WatchGrid } from "../layout/windows/watchGrid";
 import { isIndexCode, isStockCode } from "../lib/symbol";
@@ -127,13 +127,16 @@ const WINDOW_STATES: { readonly [K in WindowKind]: WindowStateCodec<K> } = {
   },
   whale: { accepts: anyDraft, restore: (wire) => ({ ...base(wire), kind: wire.kind }), toWire: (state) => state },
   similar: {
-    accepts: (w) => (absent(w.lastRef) || isSimilarLastRef(w.lastRef)) && (absent(w.filters) || isSimilarWindowFilters(w.filters)),
-    restore: (wire) => ({
-      ...base(wire),
-      kind: wire.kind,
-      ...(wire.lastRef ? { lastRef: wire.lastRef } : {}),
-      ...(wire.filters ? { filters: wire.filters } : {}),
-    }),
+    accepts: (w) => (absent(w.lastRef) || isSimilarLastRef(w.lastRef)) && (absent(w.filters) || readSimilarWindowFilters(w.filters) !== null),
+    restore: (wire) => {
+      const filters = wire.filters ? readSimilarWindowFilters(wire.filters) : null;
+      return {
+        ...base(wire),
+        kind: wire.kind,
+        ...(wire.lastRef ? { lastRef: wire.lastRef } : {}),
+        ...(filters ? { filters } : {}),
+      };
+    },
     toWire: (state) => state,
   },
   index_intraday: {

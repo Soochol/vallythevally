@@ -6,7 +6,7 @@ import { useKiwoomKeys } from "../../session/system";
 import { useKiwoomLinkStore, useMockEnvironment } from "../../stores/kiwoomLink";
 import { useSelectionStore } from "../../stores/selection";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
-import { BellIcon, ChartIcon, CogIcon, DatabaseIcon, InfoIcon, KeyboardIcon, UserIcon, WalletIcon } from "../../ui/icons";
+import { BellIcon, ChartIcon, DatabaseIcon, InfoIcon, KeyboardIcon, MonitorIcon, UserIcon, WalletIcon } from "../../ui/icons";
 import { GeneralMenuContent } from "./GeneralMenuContent";
 import { HotkeysMenuContent } from "./HotkeysMenuContent";
 import { KiwoomMenuContent } from "./KiwoomMenuContent";
@@ -20,7 +20,7 @@ import { SettingsShell } from "./SettingsShell";
 
 const MENU_ICON: Record<SystemMenuId, ReactNode> = {
   kiwoom: <WalletIcon />,
-  general: <CogIcon />,
+  general: <MonitorIcon />,
   hotkeys: <KeyboardIcon />,
   data: <DatabaseIcon />,
   collector: <ChartIcon size={16} />,

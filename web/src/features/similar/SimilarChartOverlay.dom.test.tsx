@@ -401,9 +401,11 @@ describe("SimilarChartOverlay selecting a range", () => {
     await act(async () => void window.dispatchEvent(pointer("pointerup", { clientX: rightEdge + 20 })));
     expect(search).toHaveBeenCalledTimes(1);
     expect(search.mock.calls[0]![0]).toMatchObject({ ref: { start: "2026-11-02", end: "2026-11-08" } });
+    expect(useSimilarStore.getState().selectModeByCell[CELL]).toBe(false);
     search.mockClear();
 
     await searchReference();
+    act(() => useSimilarStore.getState().setSelectMode(CELL, true));
     search.mockClear();
     const body = xOfIndex(156);
     act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: body })));

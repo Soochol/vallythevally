@@ -221,17 +221,13 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
-  const placementModes = menu(page).getByRole("group", { name: "창 배치 방식" });
+  const newLayout = menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ });
   await page.keyboard.press("End");
-  await expect(placementModes.getByRole("menuitemradio", { name: "캔버스" })).toBeFocused();
+  await expect(newLayout).toBeFocused();
   await page.keyboard.press("Home");
   await expect(menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
-  await expect(placementModes.getByRole("menuitemradio", { name: "캔버스" })).toBeFocused();
-  await page.keyboard.press("ArrowUp");
-  await expect(placementModes.getByRole("menuitemradio", { name: "도킹" })).toBeFocused();
-  await page.keyboard.press("ArrowUp");
-  await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
+  await expect(newLayout).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -266,10 +262,10 @@ test("레이아웃 메뉴는 목록 라디오 묶음과 관리 동작만 보이�
   await trigger(page).click();
   await expectLayoutOrder(page, ["기본", "복기"]);
   await expect(listGroup(page).getByRole("menuitemradio")).toHaveCount(2);
-  await expect(menu(page).getByRole("group", { name: "창 배치 방식" }).getByRole("menuitemradio")).toHaveCount(2);
+  await expect(menu(page).getByRole("group", { name: "창 배치 방식" })).toHaveCount(0);
   await expect(menu(page).getByRole("group", { name: "십자선 연동" })).toHaveCount(0);
   await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveAccessibleName("기본");
-  await expect(menu(page).locator("[data-layout-preview]")).toContainText("창 3");
+  await expect(menu(page).locator("[data-layout-preview]")).not.toContainText("창 3");
   await expect(menu(page).locator("[data-layout-preview]")).toContainText("차트");
   await listGroup(page).getByRole("menuitemradio", { name: "복기", exact: true }).click();
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
@@ -290,12 +286,11 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   await expect(list("복기")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
-  const mode = (name: string) => menu(page).getByRole("group", { name: "창 배치 방식" }).getByRole("menuitemradio", { name, exact: true });
-  for (const target of [mode("도킹"), mode("캔버스"), item("이름 바꾸기"), item("새 이름으로 저장"), item("지우기")]) {
+  for (const target of [item("이름 바꾸기"), item("새 이름으로 저장"), item("지우기")]) {
     await page.keyboard.press("ArrowDown");
     await expect(target).toBeFocused();
   }
-  for (const target of [item("새 이름으로 저장"), item("이름 바꾸기"), mode("캔버스"), mode("도킹")]) {
+  for (const target of [item("새 이름으로 저장"), item("이름 바꾸기")]) {
     await page.keyboard.press("ArrowUp");
     await expect(target).toBeFocused();
   }
@@ -481,25 +476,24 @@ test("다른 레이아웃을 가리키거나 포커스하면 구성 미리보기
   await trigger(page).click();
   const preview = menu(page).locator("[data-layout-preview]");
   await expect(preview).toContainText("기본");
-  await expect(preview).toContainText("창 3");
+  await expect(preview).toContainText("스크리너");
   expect(previewRequests()).toHaveLength(0);
 
   await listGroup(page).getByRole("menuitemradio", { name: "스캘핑", exact: true }).hover();
   await expect(preview).toContainText("스캘핑");
-  await expect(preview).not.toContainText("창 4");
+  await expect(preview).not.toContainText("고래 체결");
   await held.received;
   held.reply({ body: scenario.documents.layout(otherId) });
 
-  await expect(preview).toContainText("창 4");
   await expect(preview).toContainText("10호가");
   await expect(preview).toContainText("고래 체결");
   expect(previewRequests()).toHaveLength(1);
 
   await listGroup(page).getByRole("menuitemradio", { name: "기본", exact: true }).hover();
-  await expect(preview).toContainText("창 3");
+  await expect(preview).toContainText("스크리너");
+  await expect(preview).not.toContainText("고래 체결");
 
   await listGroup(page).getByRole("menuitemradio", { name: "스캘핑", exact: true }).hover();
-  await expect(preview).toContainText("창 4");
   await expect(preview).toContainText("고래 체결");
   expect(previewRequests()).toHaveLength(1);
 });

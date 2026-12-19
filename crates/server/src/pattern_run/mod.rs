@@ -48,9 +48,10 @@ const INDEX_BUILD_MAX_THREADS: usize = 8;
 const INDEX_BUILD_PARALLEL_MIN_STOCKS: usize = 64;
 const SEARCH_MAX_THREADS: usize = 8;
 const MAX_EDITION_RETRIES: usize = 2;
+const FIVE_YEARS_BARS: usize = 1250;
 const THREE_YEARS_BARS: usize = 750;
+const TWO_YEARS_BARS: usize = 500;
 const ONE_YEAR_BARS: usize = 250;
-const SIX_MONTHS_BARS: usize = 125;
 
 type Key = ([u8; 32], u64);
 

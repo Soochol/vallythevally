@@ -12,6 +12,7 @@ import { SimilarLibraryPopover } from "./SimilarLibraryPopover";
 import { SimilarMatchList } from "./SimilarMatchList";
 import { SimilarRefCard } from "./SimilarRefCard";
 import { SimilarSaveModal } from "./SimilarSaveModal";
+import { SimilarRateLimitBar } from "./SimilarRateLimitBar";
 import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
 import { ChevronIcon } from "../../ui/icons";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
@@ -25,6 +26,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   });
   const searchByBars = useSimilarStore((s) => s.searchByBars);
   const updateFilters = useSimilarStore((s) => s.updateFilters);
+  const queueFilters = useSimilarStore((s) => s.queueFilters);
   const setScrollTop = useSimilarStore((s) => s.setScrollTop);
   const toggleBookmark = useSimilarStore((s) => s.toggleBookmark);
   const setSort = useSimilarStore((s) => s.setSort);
@@ -298,10 +300,14 @@ export function SimilarWindow({ id }: { id: WindowId }) {
         {entry.status === "loading" && <span className="sim-toolbar-hint">닮은 구간을 찾는 중...</span>}
       </WindowToolbar>
 
-      {entry.error && (
-        <div className="sim-error-bar" role="alert" data-testid="similar-error">
-          {entry.error}
-        </div>
+      {entry.retryAt !== null ? (
+        <SimilarRateLimitBar retryAt={entry.retryAt} />
+      ) : (
+        entry.error && (
+          <div className="sim-error-bar" role="alert" data-testid="similar-error">
+            {entry.error}
+          </div>
+        )
       )}
 
       {!session ? (
@@ -345,9 +351,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
             <SimilarFilters
               filters={session.filters}
               disabled={entry.status === "loading"}
-              onChange={(patch) => {
-                void updateFilters(id, patch);
-              }}
+              onChange={(patch) => queueFilters(id, patch)}
             />
           </div>
 

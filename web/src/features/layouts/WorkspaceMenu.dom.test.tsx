@@ -6,6 +6,7 @@ import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, DEFAULT_LAYOUT_ID, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useUiStore } from "../../stores/ui";
+import { setPlacementMode } from "../workspace/canvasCommands";
 import { useLayoutsStore } from "./controller";
 import { LayoutPreview, previewBoxes } from "./LayoutPreview";
 import { useLayoutMenuPresentation } from "./presentation";
@@ -39,19 +40,19 @@ afterEach(() => {
   useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
 });
 
-test("레이아웃 팝오버 아래 줄에는 배치 명령 없이 창 배치 방식 조각만 있고 첫 초점은 지금 레이아웃이다", async () => {
+test("레이아웃 팝오버에는 배치 명령과 창 배치 방식이 없고 첫 초점은 지금 레이아웃이다", async () => {
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
   expect(within(menu).queryByRole("group", { name: "배치" })).toBeNull();
   expect(within(menu).queryByRole("menuitem", { name: /^가지런히|^배치/ })).toBeNull();
   expect(screen.queryByRole("group", { name: "십자선 연동" })).toBeNull();
-  const modes = within(within(menu).getByRole("group", { name: "창 배치 방식" })).getAllByRole("menuitemradio");
-  expect(modes.map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([["도킹", "false"], ["캔버스", "true"]]);
+  expect(within(menu).queryByRole("group", { name: "창 배치 방식" })).toBeNull();
+  expect(menu.querySelector("[data-layout-preview]")?.textContent).not.toMatch(/창 \d/);
   expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: "기본" }));
 });
 
-test("창 배치 방식 조각을 고르면 앱 전체 방식이 바뀌고 메뉴와 미리보기 DOM이 그 방식을 따른다", async () => {
+test("앱 전체 배치 방식이 바뀌면 열린 메뉴의 미리보기 DOM이 그 방식을 따른다", async () => {
   useLayoutStore.getState().load({
     ...DEFAULT_LAYOUT,
     windows: [
@@ -73,20 +74,18 @@ test("창 배치 방식 조각을 고르면 앱 전체 방식이 바뀌고 메�
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
-  const group = within(menu).getByRole("group", { name: "창 배치 방식" });
   const preview = menu.querySelector("[data-layout-preview]")!;
   const chartBox = () => [...preview.querySelectorAll<HTMLElement>(".ws-mm-box")].find((box) => box.textContent === "차트")!;
   expect(Number.parseFloat(chartBox().style.left)).toBeCloseTo(50, 3);
   expect(Number.parseFloat(chartBox().style.top)).toBeCloseTo(10, 3);
 
-  fireEvent.click(within(group).getByRole("menuitemradio", { name: "도킹" }));
+  act(() => setPlacementMode("dock"));
   expect(useUiStore.getState().prefs.placementMode).toBe("dock");
-  expect(within(group).getByRole("menuitemradio", { name: "도킹" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByRole("menu", { name: "레이아웃" })).toBe(menu);
   expect(Number.parseFloat(chartBox().style.left)).toBe(0);
   expect(Number.parseFloat(chartBox().style.top)).toBe(0);
 
-  fireEvent.click(within(group).getByRole("menuitemradio", { name: "캔버스" }));
+  act(() => setPlacementMode("canvas"));
   expect(useUiStore.getState().prefs.placementMode).toBe("canvas");
   expect(Number.parseFloat(chartBox().style.left)).toBeCloseTo(50, 3);
   expect(Number.parseFloat(chartBox().style.top)).toBeCloseTo(10, 3);
@@ -191,14 +190,14 @@ test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이
   expect(dockBoxes.map((box) => box.label)).toEqual(["차트", "스크리너 +1", "체결"]);
 
   const { rerender, container } = render(
-    <LayoutPreview name="수급 추적" updatedLabel="어제 15:31" mode="dock" />,
+    <LayoutPreview name="수급 추적" mode="dock" />,
   );
   const loadingMm = container.querySelector(".ws-mm.ws-mm-empty");
   expect(loadingMm?.getAttribute("aria-hidden")).toBe("true");
   expect(loadingMm?.textContent).toBe("불러오는 중");
 
   rerender(
-    <LayoutPreview name="수급 추적" updatedLabel="어제 15:31" loadState="error" mode="dock" />,
+    <LayoutPreview name="수급 추적" loadState="error" mode="dock" />,
   );
   expect(container.querySelector(".ws-mm-empty")).toBeNull();
   expect(container.textContent).toContain("수급 추적");
@@ -207,7 +206,7 @@ test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이
   rerender(
     <LayoutPreview
       name="기본"
-      updatedLabel="지금"
+     
       windows={DEFAULT_LAYOUT.windows}
       placement={DEFAULT_LAYOUT.placement}
       mode="canvas"

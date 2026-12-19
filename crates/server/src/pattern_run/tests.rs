@@ -279,34 +279,34 @@ async fn until_date_and_period_and_scope_filters_bound_results() {
     assert!(!bounded_resp.matches.is_empty());
     assert!(bounded_resp.matches.iter().all(|m| m.end <= WireDate(cutoff)));
 
-    let mut short_period = bars_request("300000", days[280], days[284]);
-    filters_mut(&mut short_period).align = false;
-    filters_mut(&mut short_period).dir = SimilarDirectionFilter::Any;
-    filters_mut(&mut short_period).period = SimilarPeriodFilter::SixMonths;
-    let short_resp = service.search(edition.clone(), short_period, "op").await.unwrap();
-    let min_six_months = WireDate(days[319 - SIX_MONTHS_BARS]);
-    assert!(short_resp.matches.iter().all(|m| m.end >= min_six_months));
-
-    let mut all_period = bars_request("300000", days[280], days[284]);
-    filters_mut(&mut all_period).align = false;
-    filters_mut(&mut all_period).dir = SimilarDirectionFilter::Any;
-    filters_mut(&mut all_period).period = SimilarPeriodFilter::All;
-    let all_resp = service.search(edition.clone(), all_period, "op").await.unwrap();
-    assert!(all_resp.scanned.total > short_resp.scanned.total);
-
     let mut one_year = bars_request("300000", days[280], days[284]);
     filters_mut(&mut one_year).align = false;
     filters_mut(&mut one_year).dir = SimilarDirectionFilter::Any;
     filters_mut(&mut one_year).period = SimilarPeriodFilter::OneYear;
     let one_year_resp = service.search(edition.clone(), one_year, "op").await.unwrap();
-    assert!(one_year_resp.scanned.total >= short_resp.scanned.total);
+    let min_one_year = WireDate(days[319 - ONE_YEAR_BARS]);
+    assert!(one_year_resp.matches.iter().all(|m| m.end >= min_one_year));
+
+    let mut five_years = bars_request("300000", days[280], days[284]);
+    filters_mut(&mut five_years).align = false;
+    filters_mut(&mut five_years).dir = SimilarDirectionFilter::Any;
+    filters_mut(&mut five_years).period = SimilarPeriodFilter::FiveYears;
+    let five_years_resp = service.search(edition.clone(), five_years, "op").await.unwrap();
+    assert!(five_years_resp.scanned.total > one_year_resp.scanned.total);
+
+    let mut two_years = bars_request("300000", days[280], days[284]);
+    filters_mut(&mut two_years).align = false;
+    filters_mut(&mut two_years).dir = SimilarDirectionFilter::Any;
+    filters_mut(&mut two_years).period = SimilarPeriodFilter::TwoYears;
+    let two_years_resp = service.search(edition.clone(), two_years, "op").await.unwrap();
+    assert!(two_years_resp.scanned.total >= one_year_resp.scanned.total);
 
     let mut three_years = bars_request("300000", days[280], days[284]);
     filters_mut(&mut three_years).align = false;
     filters_mut(&mut three_years).dir = SimilarDirectionFilter::Any;
     filters_mut(&mut three_years).period = SimilarPeriodFilter::ThreeYears;
     let three_years_resp = service.search(edition.clone(), three_years, "op").await.unwrap();
-    assert_eq!(three_years_resp.scanned.total, all_resp.scanned.total);
+    assert_eq!(three_years_resp.scanned.total, five_years_resp.scanned.total);
 
     let mut market_scope = bars_request("300000", days[280], days[284]);
     filters_mut(&mut market_scope).align = false;
@@ -337,8 +337,8 @@ async fn until_date_and_period_and_scope_filters_bound_results() {
                     end: None,
                     market: None,
                     exclude_self: Some(true),
-                    bars: all_resp.reference.features.clone(),
-                    frame: all_resp.reference.frame,
+                    bars: five_years_resp.reference.features.clone(),
+                    frame: five_years_resp.reference.frame,
                 },
                 filters: Some(SimilarWindowFilters {
                     scope: SimilarScopeFilter::SelfOnly,
@@ -1032,4 +1032,13 @@ impl crate::kiwoom::transport::Transport for DummyTransport {
     ) -> futures::future::BoxFuture<'static, Result<crate::kiwoom::transport::HttpResponse, crate::kiwoom::transport::TransportError>> {
         Box::pin(async { Err(crate::kiwoom::transport::TransportError::refused()) })
     }
+}
+
+#[test]
+fn stored_legacy_period_values_read_as_five_years_and_one_year() {
+    let all: SimilarPeriodFilter = serde_json::from_str("\"all\"").unwrap();
+    let six_months: SimilarPeriodFilter = serde_json::from_str("\"6m\"").unwrap();
+    assert_eq!(all, SimilarPeriodFilter::FiveYears);
+    assert_eq!(six_months, SimilarPeriodFilter::OneYear);
+    assert_eq!(serde_json::to_string(&SimilarPeriodFilter::FiveYears).unwrap(), "\"5y\"");
 }

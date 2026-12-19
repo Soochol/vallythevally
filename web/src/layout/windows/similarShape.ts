@@ -15,7 +15,8 @@ const isValidKstDate = (v: unknown): v is KstDate => typeof v === "string" && pa
 const vol = oneOf({ off: true, similar: true, spike: true } satisfies Record<SimilarVolumeFilter, true>);
 const slope = oneOf({ off: true, same: true } satisfies Record<SimilarSlopeFilter, true>);
 const dir = oneOf({ all: true, most: true, any: true } satisfies Record<SimilarDirectionFilter, true>);
-const period = oneOf({ all: true, "3y": true, "1y": true, "6m": true } satisfies Record<SimilarPeriodFilter, true>);
+const period = oneOf({ "1y": true, "2y": true, "3y": true, "5y": true } satisfies Record<SimilarPeriodFilter, true>);
+const LEGACY_PERIODS: Readonly<Record<string, SimilarPeriodFilter>> = { all: "5y", "6m": "1y" };
 const scope = oneOf({ all: true, market: true, self: true } satisfies Record<SimilarScopeFilter, true>);
 
 const FILTER_FIELDS: { [K in keyof SimilarWindowFilters]-?: Check } = {
@@ -38,4 +39,11 @@ export function isSimilarLastRef(v: unknown): v is SimilarLastRef {
 export function isSimilarWindowFilters(v: unknown): v is SimilarWindowFilters {
   if (!isRecord(v)) return false;
   return Object.entries(FILTER_FIELDS).every(([field, check]) => check(v[field]));
+}
+
+export function readSimilarWindowFilters(v: unknown): SimilarWindowFilters | null {
+  if (!isRecord(v)) return null;
+  const legacy = typeof v.period === "string" ? LEGACY_PERIODS[v.period] : undefined;
+  const upgraded = legacy ? { ...v, period: legacy } : v;
+  return isSimilarWindowFilters(upgraded) ? upgraded : null;
 }

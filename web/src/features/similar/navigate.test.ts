@@ -130,11 +130,24 @@ describe("similar navigate state machine", () => {
       key: "035420@2026-08-14",
       cellId: firstChart.id,
     });
-    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.period).toBe("D");
+    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.period).toBe("W");
 
     expect(navigateToRef(simId, firstChart.id)).toBe(true);
     expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
     expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.symbol).toBe("005930");
+  });
+
+  it("turns off range selection on every linked chart when a case is opened", async () => {
+    const layout = useLayoutStore.getState();
+    const firstChart = chartWindows(layout.layout)[0]!;
+    layout.setSymbol(firstChart.id, { code: "005930" });
+    const simId = layout.openWindow("similar")!;
+    await useSimilarStore.getState().searchByBars(simId, { code: "005930", start: "2026-11-02", end: "2026-11-06" });
+    useSimilarStore.getState().setSelectMode(firstChart.id, true);
+
+    expect(navigateToCase(simId, "000660@2026-09-11", firstChart.id)).toBe(true);
+
+    expect(useSimilarStore.getState().selectModeByCell[firstChart.id]).toBe(false);
   });
 
   it("refuses case jump on locked chart and preserves or transitions nav during filter refine", async () => {
@@ -197,7 +210,7 @@ describe("similar navigate state machine", () => {
     const focusVisibleRange = vi.fn();
     const jumpToDate = vi.fn();
     const endJumpMode = vi.fn();
-    const loadDailyDate = vi.fn(async (date: string) => {
+    const loadDate = vi.fn(async (date: string) => {
       if (date <= "2026-09-07") {
         currentBars = [
           makeBar("2026-09-07"),
@@ -224,20 +237,20 @@ describe("similar navigate state machine", () => {
       focusVisibleRange,
       jumpBadgeState: () => null,
       endJumpMode,
-      loadDailyDate,
+      loadDate,
       jumpToDate,
     } as never);
     try {
       expect(jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10)).toBe(true);
       await vi.waitFor(() => {
-        expect(loadDailyDate).toHaveBeenCalledWith("2026-09-07");
+        expect(loadDate).toHaveBeenCalledWith("2026-09-07");
         expect(jumpToDate).not.toHaveBeenCalled();
         expect(focusVisibleRange).toHaveBeenCalledTimes(1);
       });
 
       hasOlder = true;
       currentBars = [makeBar("2026-09-09")];
-      loadDailyDate.mockClear();
+      loadDate.mockClear();
       focusVisibleRange.mockClear();
       useLayoutStore.getState().setSymbol(firstChart.id, { code: "005930" });
       jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10);
@@ -345,7 +358,7 @@ describe("similar navigate state machine", () => {
     expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("035420@2026-08-14");
   });
 
-  it("exits active past-view cutoff before focusing similar range and loads older daily pages via loadDailyDate without jumpToDate", async () => {
+  it("exits active past-view cutoff before focusing similar range and loads older daily pages via loadDate without jumpToDate", async () => {
     const makeBar = (iso: string): Bar => ({
       t: Math.floor(Date.parse(`${iso}T09:00:00+09:00`) / 1000),
       o: 100,
@@ -374,7 +387,7 @@ describe("similar navigate state machine", () => {
     const endJumpMode = vi.fn(() => {
       activeCutoff = false;
     });
-    const loadDailyDate = vi.fn(async (date: string) => {
+    const loadDate = vi.fn(async (date: string) => {
       if (date === "2026-09-20") {
         barsAfterExit = [...barsAfterExit, makeBar("2026-09-18"), makeBar("2026-09-20")];
       } else if (date === "2026-08-10") {
@@ -403,7 +416,7 @@ describe("similar navigate state machine", () => {
           ? { date: "2026-09-11", viewingDate: "2026-09-11", receiving: false, returningToLive: false, unadjustedDays: [], compareHidden: false }
           : null,
       endJumpMode,
-      loadDailyDate,
+      loadDate,
       jumpToDate,
     } as never);
 
@@ -418,7 +431,7 @@ describe("similar navigate state machine", () => {
       hasOlder = true;
       expect(jumpChartToRange(firstChart.id, "000660", "2026-08-10", "2026-09-20", 10)).toBe(true);
       await vi.waitFor(() => {
-        expect(loadDailyDate.mock.calls).toEqual([["2026-09-20"], ["2026-08-10"]]);
+        expect(loadDate.mock.calls).toEqual([["2026-09-20"], ["2026-08-10"]]);
         expect(focusVisibleRange).toHaveBeenCalledTimes(1);
       });
       expect(jumpToDate).not.toHaveBeenCalled();

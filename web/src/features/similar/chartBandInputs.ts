@@ -29,19 +29,18 @@ export function pickBandInputs(
   cellId: WindowId,
   linkedSimilarId: WindowId | null,
   symbol: SymbolCode,
-  isDaily: boolean,
 ): ChartBandInputs {
   const linkedEntry = linkedSimilarId ? windows[linkedSimilarId] : undefined;
   let caseDates: BandDates | null = null;
   let refDates: BandDates | null = null;
 
-  const caseEntry = isDaily ? findLinkedCaseEntry(windows, layoutWindows, cellId)?.entry : undefined;
+  const caseEntry = findLinkedCaseEntry(windows, layoutWindows, cellId)?.entry;
   if (caseEntry?.session && caseEntry.nav.kind === "case") {
     const match = findMatchByKey(caseEntry.session, caseEntry.nav.key);
     if (match && match.code === symbol) caseDates = { start: match.start, end: match.end };
   }
 
-  if (isDaily && linkedEntry?.session && linkedEntry.nav.kind === "ref" && linkedEntry.session.reference.code === symbol) {
+  if (linkedEntry?.session && linkedEntry.nav.kind === "ref" && linkedEntry.session.reference.code === symbol) {
     const { start, end } = linkedEntry.session.reference;
     if (start && end) refDates = { start, end };
   }
@@ -53,12 +52,11 @@ export function useBandInputs(
   cellId: WindowId,
   linkedSimilarId: WindowId | null,
   symbol: SymbolCode,
-  isDaily: boolean,
 ): ChartBandInputs {
   const layoutWindows = useLayoutStore((s) => s.layout.windows);
   const previous = useRef(NO_BAND_INPUTS);
   return useSimilarStore((s) => {
-    const next = pickBandInputs(s.windows, layoutWindows, cellId, linkedSimilarId, symbol, isDaily);
+    const next = pickBandInputs(s.windows, layoutWindows, cellId, linkedSimilarId, symbol);
     if (bandInputsEqual(previous.current, next)) return previous.current;
     previous.current = next;
     return next;

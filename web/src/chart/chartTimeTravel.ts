@@ -448,9 +448,9 @@ export class ChartTimeTravel {
     return outcome;
   }
 
-  async loadDailyDate(date: KstDate): Promise<JumpOutcome> {
+  async loadDate(date: KstDate): Promise<JumpOutcome> {
     const view = this.host.view();
-    if (!view || view.period !== "D" || this.host.disposed()) return "cancelled";
+    if (!view || this.host.disposed()) return "cancelled";
     return this.jumpTo({ date, interval: dayInterval(date), forceMode: false });
   }
 
