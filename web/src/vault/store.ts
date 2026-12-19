@@ -97,17 +97,48 @@ export async function keyFingerprint(key: Pick<StoredKey, "broker" | "appKey">):
   return new Uint8Array(await crypto.subtle.digest("SHA-256", buffer(concat(BROKER_KEY_CONTEXT, Uint8Array.of(BROKER_WIRE[key.broker]), utf8(key.appKey)))));
 }
 
+export type DisabledKeyUpdate =
+  | { readonly kind: "transfer"; readonly from: string; readonly to: string }
+  | { readonly kind: "drop"; readonly id: string };
+
+function applyDisabledKeyUpdate(current: readonly string[], update: DisabledKeyUpdate): string[] | null {
+  switch (update.kind) {
+    case "transfer": {
+      if (update.from === update.to || !current.includes(update.from)) return null;
+      const next = current.filter((id) => id !== update.from);
+      if (!next.includes(update.to)) next.push(update.to);
+      return next;
+    }
+    case "drop":
+      return current.includes(update.id) ? current.filter((id) => id !== update.id) : null;
+    default: {
+      const _exhaustive: never = update;
+      return _exhaustive;
+    }
+  }
+}
+
+type ScopedMutation<T> =
+  | { readonly kind: "set"; readonly value: T }
+  | { readonly kind: "delete" }
+  | { readonly kind: "skip" };
+
+interface VaultStoreOps {
+  readonly readRaw: (id: ScopedRecordId) => Promise<unknown | undefined>;
+  readonly writeScoped: <T>(id: ScopedRecordId, account: VaultAccountId, value: T) => Promise<void>;
+  readonly writeAccountKeys: (account: VaultAccountId, keys: readonly StoredKey[], disabled?: DisabledKeyUpdate) => Promise<void>;
+  readonly clearScopedKeys: (account: VaultAccountId) => Promise<void>;
+  readonly removeKey: (id: string) => Promise<void>;
+}
+
 export class AccountVaultStore {
   constructor(
     readonly account: VaultAccountId,
-    private readonly readRaw: (id: ScopedRecordId) => Promise<unknown | undefined>,
-    private readonly writeScoped: <T>(id: ScopedRecordId, account: VaultAccountId, value: T) => Promise<void>,
-    private readonly clearScopedKeys: (account: VaultAccountId) => Promise<void>,
-    private readonly removeKey: (id: string) => Promise<void>,
+    private readonly ops: VaultStoreOps,
   ) {}
 
   private async loadScoped<T>(id: ScopedRecordId, fallback: T): Promise<T> {
-    const record = await this.readRaw(id);
+    const record = await this.ops.readRaw(id);
     if (record === undefined || !isAccountScopedRecord<T>(record)) return fallback;
     return hasOwnAccount(record.accounts, this.account) ? record.accounts[this.account]! : fallback;
   }
@@ -116,8 +147,8 @@ export class AccountVaultStore {
     return this.loadScoped<StoredKey[]>("keys", []);
   }
 
-  saveKeys(keys: readonly StoredKey[]): Promise<void> {
-    return this.writeScoped("keys", this.account, keys);
+  saveKeys(keys: readonly StoredKey[], disabled?: DisabledKeyUpdate): Promise<void> {
+    return this.ops.writeAccountKeys(this.account, keys, disabled);
   }
 
   engineDisabledKeys(): Promise<string[]> {
@@ -125,11 +156,11 @@ export class AccountVaultStore {
   }
 
   saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void> {
-    return this.writeScoped("engineDisabledKeys", this.account, fingerprints);
+    return this.ops.writeScoped("engineDisabledKeys", this.account, fingerprints);
   }
 
   clearKeys(): Promise<void> {
-    return this.clearScopedKeys(this.account);
+    return this.ops.clearScopedKeys(this.account);
   }
 
   accumulateState(): Promise<unknown | null> {
@@ -137,15 +168,15 @@ export class AccountVaultStore {
   }
 
   saveAccumulateState(state: PersistedAccumulateState): Promise<void> {
-    return this.writeScoped("accumulateState", this.account, state);
+    return this.ops.writeScoped("accumulateState", this.account, state);
   }
 
   dropOrderJournal(): Promise<void> {
-    return this.removeKey("orderJournal");
+    return this.ops.removeKey("orderJournal");
   }
 
   dropOrderSwitch(): Promise<void> {
-    return this.removeKey("engineOrderSwitch");
+    return this.ops.removeKey("engineOrderSwitch");
   }
 }
 
@@ -199,13 +230,13 @@ export class VaultStore {
         this.legacyChecked = true;
       });
     }
-    return new AccountVaultStore(
-      account,
-      (id) => this.loadRaw(id),
-      (id, targetAccount, value) => this.saveScoped(id, targetAccount, value),
-      (targetAccount) => this.clearAccountKeys(targetAccount),
-      (id) => this.removeRaw(id),
-    );
+    return new AccountVaultStore(account, {
+      readRaw: (id) => this.loadRaw(id),
+      writeScoped: (id, targetAccount, value) => this.saveScoped(id, targetAccount, value),
+      writeAccountKeys: (targetAccount, keys, disabled) => this.saveAccountKeys(targetAccount, keys, disabled),
+      clearScopedKeys: (targetAccount) => this.clearAccountKeys(targetAccount),
+      removeKey: (id) => this.removeRaw(id),
+    });
   }
 
   private async unseal(sealed: Sealed): Promise<unknown> {
@@ -247,14 +278,55 @@ export class VaultStore {
     return this.unseal(sealed);
   }
 
+  private async sealScopedRecord<T>(
+    id: ScopedRecordId,
+    sealed: Sealed | undefined,
+    account: VaultAccountId,
+    mutate: (current: T | undefined, present: boolean) => ScopedMutation<T>,
+  ): Promise<{ readonly id: ScopedRecordId; readonly sealed: Sealed } | null> {
+    const parsed = sealed !== undefined ? await this.unseal(sealed) : undefined;
+    const accounts = isAccountScopedRecord<T>(parsed) ? cloneAccounts(parsed.accounts) : cloneAccounts<T>({});
+    const present = hasOwnAccount(accounts, account);
+    const mutation = mutate(present ? accounts[account] : undefined, present);
+    if (mutation.kind === "skip") return null;
+    if (mutation.kind === "delete") delete accounts[account];
+    else accounts[account] = mutation.value;
+    const wrapped: AccountScopedRecord<T> = { kind: "account_scoped", version: 1, accounts };
+    return { id, sealed: await this.seal(wrapped) };
+  }
+
   private saveScoped<T>(id: ScopedRecordId, account: VaultAccountId, value: T): Promise<void> {
     return withStoreLock(async () => {
-      const current = await this.loadRaw(id);
-      const accounts = isAccountScopedRecord<T>(current) ? cloneAccounts(current.accounts) : cloneAccounts<T>({});
-      accounts[account] = value;
-      const wrapped: AccountScopedRecord<T> = { kind: "account_scoped", version: 1, accounts };
-      const sealed = await this.seal(wrapped);
-      await this.writeSealedBatch([{ id, sealed }]);
+      const sealedEntries = await this.readSealedMany([id]);
+      const entry = await this.sealScopedRecord<T>(id, sealedEntries.get(id), account, () => ({ kind: "set", value }));
+      if (entry !== null) await this.writeSealedBatch([entry]);
+    });
+  }
+
+  private saveAccountKeys(account: VaultAccountId, keys: readonly StoredKey[], disabled?: DisabledKeyUpdate): Promise<void> {
+    return withStoreLock(async () => {
+      const disabledUpdate = disabled?.kind === "transfer" && disabled.from === disabled.to ? undefined : disabled;
+      const readIds: readonly ScopedRecordId[] = disabledUpdate ? ["keys", "engineDisabledKeys"] : ["keys"];
+      const sealedEntries = await this.readSealedMany(readIds);
+      const updates: { readonly id: ScopedRecordId; readonly sealed: Sealed }[] = [];
+
+      const keysEntry = await this.sealScopedRecord<readonly StoredKey[]>("keys", sealedEntries.get("keys"), account, () => ({ kind: "set", value: keys }));
+      if (keysEntry !== null) updates.push(keysEntry);
+
+      if (disabledUpdate !== undefined) {
+        const disabledEntry = await this.sealScopedRecord<readonly string[]>(
+          "engineDisabledKeys",
+          sealedEntries.get("engineDisabledKeys"),
+          account,
+          (current) => {
+            const next = applyDisabledKeyUpdate(Array.isArray(current) ? current : [], disabledUpdate);
+            return next === null ? { kind: "skip" } : { kind: "set", value: next };
+          },
+        );
+        if (disabledEntry !== null) updates.push(disabledEntry);
+      }
+
+      await this.writeSealedBatch(updates);
     });
   }
 
@@ -264,14 +336,10 @@ export class VaultStore {
       const sealedEntries = await this.readSealedMany(keyRecordIds);
       const updated: { readonly id: ScopedRecordId; readonly sealed: Sealed }[] = [];
       for (const id of keyRecordIds) {
-        const sealed = sealedEntries.get(id);
-        if (sealed === undefined) continue;
-        const parsed = await this.unseal(sealed);
-        if (!isAccountScopedRecord<unknown>(parsed) || !hasOwnAccount(parsed.accounts, account)) continue;
-        const accounts = cloneAccounts(parsed.accounts);
-        delete accounts[account];
-        const wrapped: AccountScopedRecord<unknown> = { kind: "account_scoped", version: 1, accounts };
-        updated.push({ id, sealed: await this.seal(wrapped) });
+        const entry = await this.sealScopedRecord<unknown>(id, sealedEntries.get(id), account, (_current, present) =>
+          present ? { kind: "delete" } : { kind: "skip" },
+        );
+        if (entry !== null) updated.push(entry);
       }
       if (updated.length > 0) {
         await this.writeSealedBatch(updated);

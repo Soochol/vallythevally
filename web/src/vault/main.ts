@@ -9,7 +9,7 @@ import { kisBridgeProbeUrl, type KisBridgeConfig } from "./engine/kisBridge";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
 import { ENGINE_VERSION, parseCommand, VAULT_MAX_HEIGHT_PX, type DirectVaultCommand, type VaultBroker, type VaultReply, type VaultStatus, type VaultTheme, type VaultViewMode } from "./protocol";
-import { type AccountVaultStore, HTS_ID_MAX, keyFingerprint, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
+import { type AccountVaultStore, type DisabledKeyUpdate, HTS_ID_MAX, keyFingerprint, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 import { toBase64url } from "./bytes";
 
@@ -591,44 +591,6 @@ export class Vault {
     return { keys, ids: await Promise.all(keys.map(keyIdOf)) };
   }
 
-  private async carryDisabledMark(scoped: AccountVaultStore, from: string, to: string): Promise<boolean> {
-    const disabled = await scoped.engineDisabledKeys();
-    if (!disabled.includes(from) || disabled.includes(to)) return false;
-    await scoped.saveEngineDisabledKeys([...disabled, to]);
-    return true;
-  }
-
-  private async dropDisabledMark(scoped: AccountVaultStore, id: string): Promise<void> {
-    const disabled = await scoped.engineDisabledKeys();
-    if (disabled.includes(id)) await scoped.saveEngineDisabledKeys(disabled.filter((marked) => marked !== id));
-  }
-
-  private async saveKeysWithDisabledTransfer(
-    scoped: AccountVaultStore,
-    nextKeys: readonly StoredKey[],
-    transfer: { readonly from: string; readonly to: string } | null,
-  ): Promise<void> {
-    if (transfer === null || transfer.from === transfer.to) {
-      await scoped.saveKeys(nextKeys);
-      return;
-    }
-    let carried = false;
-    try {
-      carried = await this.carryDisabledMark(scoped, transfer.from, transfer.to);
-      await scoped.saveKeys(nextKeys);
-    } catch (error) {
-      if (carried) {
-        try {
-          await this.dropDisabledMark(scoped, transfer.to);
-        } catch {}
-      }
-      throw error;
-    }
-    try {
-      await this.dropDisabledMark(scoped, transfer.from);
-    } catch {}
-  }
-
   private async remove(expectedAccount: VaultAccountId | null, id: string): Promise<void> {
     const account = await this.resolveActiveAccount();
     if (account === null) {
@@ -649,8 +611,10 @@ export class Vault {
         this.note.textContent = KEY_NOT_FOUND;
         return;
       }
-      await scoped.saveKeys(keys.filter((_, index) => ids[index] !== id));
-      await this.dropDisabledMark(scoped, id).catch(() => {});
+      await scoped.saveKeys(
+        keys.filter((_, index) => ids[index] !== id),
+        { kind: "drop", id },
+      );
     } catch {
       this.note.textContent = KEY_REMOVE_FAILED;
       return;
@@ -883,11 +847,11 @@ export class Vault {
         ? keys.filter((stored) => stored.broker !== normalized.broker)
         : keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey));
     try {
-      const transfer =
+      const disabled: DisabledKeyUpdate | undefined =
         replaced !== null && replaced.appKey !== normalized.appKey
-          ? { from: await keyIdOf(replaced), to: await keyIdOf(normalized) }
-          : null;
-      await this.saveKeysWithDisabledTransfer(scoped, [...remaining, normalized], transfer);
+          ? { kind: "transfer", from: await keyIdOf(replaced), to: await keyIdOf(normalized) }
+          : undefined;
+      await scoped.saveKeys([...remaining, normalized], disabled);
     } catch {
       if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
       return false;
@@ -963,10 +927,9 @@ export class Vault {
       return;
     }
     try {
-      await this.saveKeysWithDisabledTransfer(
-        scoped,
+      await scoped.saveKeys(
         keys.map((stored, position) => (position === index ? replacement : stored)),
-        { from: targetId, to: replacementId },
+        targetId !== replacementId ? { kind: "transfer", from: targetId, to: replacementId } : undefined,
       );
     } catch {
       if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;

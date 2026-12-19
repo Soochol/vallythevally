@@ -2,7 +2,7 @@ import { expect, vi } from "vitest";
 import { toBase64url } from "./bytes";
 import { parseVaultAccountId, type VaultAccountId, type VaultConfig } from "./config";
 import { Vault } from "./main";
-import { type AccountVaultStore, keyFingerprint, type StoredKey, type VaultStore } from "./store";
+import { type AccountVaultStore, type DisabledKeyUpdate, keyFingerprint, type StoredKey, type VaultStore } from "./store";
 
 export const ACCOUNT_A = parseVaultAccountId("acct-A")!;
 export const ACCOUNT_B = parseVaultAccountId("acct-B")!;
@@ -38,12 +38,19 @@ export function fakeVaultStore(records: Map<string, FakeAccountRecords>): VaultS
       return {
         account,
         keys: async () => [...own.keys],
-        saveKeys: async (next: readonly StoredKey[]) => {
+        saveKeys: async (next: readonly StoredKey[], disabled?: DisabledKeyUpdate) => {
           own.keys = [...next];
+          if (disabled?.kind === "transfer" && disabled.from !== disabled.to && own.disabled.includes(disabled.from)) {
+            const updated = own.disabled.filter((id) => id !== disabled.from);
+            if (!updated.includes(disabled.to)) updated.push(disabled.to);
+            own.disabled = updated;
+          } else if (disabled?.kind === "drop" && own.disabled.includes(disabled.id)) {
+            own.disabled = own.disabled.filter((id) => id !== disabled.id);
+          }
         },
         engineDisabledKeys: async () => [...own.disabled],
-        saveEngineDisabledKeys: async (next: readonly string[]) => {
-          own.disabled = [...next];
+        saveEngineDisabledKeys: async () => {
+          throw new Error("unexpected saveEngineDisabledKeys call from Vault");
         },
         clearKeys: async () => {
           own.keys = [];
@@ -164,21 +171,6 @@ export function gatedFailingSaveStore(records: Map<string, FakeAccountRecords>) 
   return { store, entered: entered.promise, release: () => release.resolve() };
 }
 
-export function failingDisabledStore(records: Map<string, FakeAccountRecords>, error = new DOMException("quota exceeded", "QuotaExceededError")) {
-  const store = fakeVaultStore(records);
-  const forAccount = store.forAccount.bind(store);
-  const saveKeys = vi.fn(async () => {});
-  const arm = (spySave = true) => {
-    vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
-      const scoped = await forAccount(account);
-      vi.spyOn(scoped, "saveEngineDisabledKeys").mockRejectedValue(error);
-      if (spySave) vi.spyOn(scoped, "saveKeys").mockImplementation(saveKeys);
-      return scoped;
-    });
-  };
-  return { store, saveKeys, arm };
-}
-
 export function gatedKeysStore(records: Map<string, FakeAccountRecords>) {
   const store = fakeVaultStore(records);
   const forAccount = store.forAccount.bind(store);
@@ -211,8 +203,8 @@ export function afterSaveStore(records: Map<string, FakeAccountRecords>, afterSa
   vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
     const scoped = await forAccount(account);
     const saveKeys = scoped.saveKeys.bind(scoped);
-    vi.spyOn(scoped, "saveKeys").mockImplementation(async (next) => {
-      await saveKeys(next);
+    vi.spyOn(scoped, "saveKeys").mockImplementation(async (next, disabled) => {
+      await saveKeys(next, disabled);
       afterSave();
     });
     return scoped;
