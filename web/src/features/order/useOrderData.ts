@@ -120,7 +120,6 @@ export function useOrderData(
   balanceState: AccountBalanceState,
   creditSupported = true,
   funding: OrderFunding = "cash",
-  includeMarginInBuyRatio = false,
 ): OrderBoardData {
   const client = useQueryClient();
   const live = useLiveGate(open);
@@ -176,15 +175,15 @@ export function useOrderData(
     return { kind: "loading" };
   }, [creditSupported, creditBuyable.isError, creditBuyable.error, creditBuyable.data]);
   const capacity = useMemo<Capacity>(() => {
-    const cashBuying = buyingPowerOf("cash", buyable.data ?? null, credit, includeMarginInBuyRatio);
-    const creditBuying = buyingPowerOf("credit", buyable.data ?? null, credit, includeMarginInBuyRatio);
+    const cashBuying = buyingPowerOf(funding === "credit" ? "cash_margin" : funding, buyable.data ?? null, credit);
+    const creditBuying = buyingPowerOf("credit", buyable.data ?? null, credit);
     return {
       sellableQuantity: sellableQuantityOf(balance, code, funding),
       buying: funding === "credit" ? creditBuying : cashBuying,
       cashBuying,
       creditBuying,
     };
-  }, [balance, buyable.data, code, credit, funding, includeMarginInBuyRatio]);
+  }, [balance, buyable.data, code, credit, funding]);
 
   const problem: OrderDataProblem | null = (() => {
     if (!open) return null;

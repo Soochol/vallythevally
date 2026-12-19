@@ -181,7 +181,7 @@ function OrderBody({
   const referencePrice = feed.lastPrice ?? feed.previousClose ?? liveBase;
   const replayViewingPast = replay.kind !== "live";
 
-  const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding, settings.includeMarginInBuyRatio);
+  const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding);
   const replayMoment = useReplayMoment(useWorkspaceReplayCursor(code, id));
   const fillAccount = useFillAccount(choice.current);
   const thenHolding = useReplayHolding(code, replayViewingPast ? replayMoment : null, fillAccount, heldNowOf(balance, choice.current === null || access.open, code));

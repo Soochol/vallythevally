@@ -123,6 +123,7 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
     const parsed = parseAppPortMessage({ type: "order", id: 1, order: { ...signed(PLACE), extra: "x" } });
     expect(parsed).toEqual({ type: "order", id: 1, order: signed(PLACE) });
     expect(parseAppPortMessage({ type: "order", id: 1, order: signed({ ...PLACE, funding: "credit" }) })).toEqual({ type: "order", id: 1, order: signed({ ...PLACE, funding: "credit" }) });
+    expect(parseAppPortMessage({ type: "order", id: 1, order: signed({ ...PLACE, funding: "cash_margin" }) })).toEqual({ type: "order", id: 1, order: signed({ ...PLACE, funding: "cash_margin" }) });
     expect(parseAppPortMessage({ type: "order", id: 1, order: signed({ ...PLACE, funding: "cash" }) })).toEqual({ type: "order", id: 1, order: signed(PLACE) });
     expect(parseAppPortMessage({ type: "order", id: 1, order: signed(PLACE), tClick: 1234.5 })).toEqual({ type: "order", id: 1, order: signed(PLACE), tClick: 1234.5 });
     expect(parseAppPortMessage({ type: "order", id: 1, order: signed(PLACE), tClick: Number.NaN })).toEqual({ type: "unknown", id: 1 });

@@ -21,7 +21,7 @@ const contextOf = (overrides: Partial<OrderCommandContext> = {}): OrderCommandCo
   replayLocked: false,
   quantity: 10,
   keepLastEntry: false,
-  capacity: { sellableQuantity: 50, buying: { funding: "cash", amount: 10_000_000, ratioAmount: 10_000_000, cashAmount: 10_000_000, creditEligible: true, creditUnavailableReason: null } },
+  capacity: { sellableQuantity: 50, buying: { funding: "cash", amount: 10_000_000, marginAmount: null, cashAmount: 10_000_000, creditEligible: true, creditUnavailableReason: null } },
   groups: new Map(),
   openOrdersListedAt: 1_000,
   confirmOrders: true,

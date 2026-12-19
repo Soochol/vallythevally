@@ -391,7 +391,7 @@ export function useOrderWrites(
         const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: isLimit ? r.price : 0 });
         flight = mine;
         try {
-          const funding = r.funding === "credit" ? { funding: "credit" as const } : {};
+          const funding = r.funding === undefined || r.funding === "cash" ? {} : { funding: r.funding };
           const typeFields = r.orderType === undefined
             ? { price: r.price }
             : isLimit

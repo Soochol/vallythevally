@@ -267,7 +267,7 @@ test("미체결 주문과 내 체결 줄은 종목 이름과 시각이 한 줄�
   }
 });
 
-test("계좌 자금은 매수 가능 두 줄, 예수금 세 칸, 계좌 순서로 묶이고 예수금은 바탕 상자가 없다", async ({ page, scenario }) => {
+test("계좌 자금은 매수 가능 세 줄, 예수금 세 칸, 계좌 순서로 묶이고 예수금은 바탕 상자가 없다", async ({ page, scenario }) => {
   await openScene(page, scenario);
   await page.getByTestId("summary-buyable").click();
   const funds = page.getByTestId("funds-panel");
@@ -275,7 +275,7 @@ test("계좌 자금은 매수 가능 두 줄, 예수금 세 칸, 계좌 순서�
   const labels = await labelsOf(funds);
   expect(labels[0]).toMatch(/^매수 가능 · /);
   expect(labels.slice(1, 3)).toEqual(["예수금", "계좌"]);
-  for (const key of ["funds-cash", "funds-credit"]) {
+  for (const key of ["funds-cash", "funds-cash_margin", "funds-credit"]) {
     const row = funds.getByTestId(key);
     const parts = await Promise.all([".od-funds-card-name", ".od-funds-card-tag", ".od-funds-amount"].map((selector) => rectsOf(row.locator(selector))));
     const lines = parts.map(centerY);

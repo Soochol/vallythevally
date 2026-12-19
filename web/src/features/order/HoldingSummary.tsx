@@ -8,7 +8,7 @@ import { ChevronIcon } from "../../ui/icons";
 import { Figure, FigureButton, TextButton, WindowSummary } from "../ui/WindowRows";
 import { formatShares, formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
-import { buyableName, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
+import { buyableName, cashMarginLimit, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
 import { costTitle, type HoldingCells, type HoldingView, type ProfitUnit, profitDisplay, profitTone, sellableFill, THEN_UNKNOWN_TEXT, thenCells } from "./holdingSummary";
 
 interface HoldingProps {
@@ -91,11 +91,13 @@ export const BuyableChip = memo(function BuyableChip({ account, accountText, bal
     observer.observe(chip);
     return () => observer.disconnect();
   }, [funds]);
-  const activeAmount = funding === "cash"
-    ? (orderable?.amount ?? null)
-    : credit.kind === "ready"
-      ? (credit.data.eligible ? credit.data.amount : 0)
-      : null;
+  const activeAmount = funding === "credit"
+    ? (credit.kind === "ready" ? (credit.data.eligible ? credit.data.amount : 0) : null)
+    : orderable === null
+      ? null
+      : funding === "cash"
+        ? orderable.cashAmount
+        : cashMarginLimit(orderable).amount;
   const shownFunding = orderable === null ? null : funding;
   return (
     <>

@@ -67,7 +67,6 @@ export function FundsPopover({ account, accountText, balance, orderable, funding
   const creditReasonId = useId();
   const window = listWindowOf(opener.current);
   const view = fundsView(orderable, credit);
-  const [cashCard, creditCard] = view.cards;
   const reading = useAccountFunds(account);
   const funds = reading.data ?? null;
   const failed = reading.isError;
@@ -84,19 +83,16 @@ export function FundsPopover({ account, accountText, balance, orderable, funding
       <PopoverFrame head={{ title: <span data-testid="funds-title">계좌 자금</span>, aside: <span data-testid="funds-account">{accountText}</span> }}>
         <PopGroup label={`매수 가능 · ${view.basis}`}>
           <div className="od-funds-cards" role="group" aria-label="주문 구분" data-testid="funding-toggle" data-funding={funding}>
-            <FundsLimitCard
-              card={cashCard}
-              pressed={funding === "cash"}
-              disabled={cashCard.disabled}
-              onSelect={() => select("cash")}
-            />
-            <FundsLimitCard
-              card={creditCard}
-              pressed={funding === "credit"}
-              disabled={creditCard.disabled}
-              noteId={view.creditFailureReason !== null ? creditReasonId : undefined}
-              onSelect={() => select("credit")}
-            />
+            {view.cards.map((card) => (
+              <FundsLimitCard
+                key={card.key}
+                card={card}
+                pressed={funding === card.funding}
+                disabled={card.disabled}
+                noteId={card.key === "credit" && view.creditFailureReason !== null ? creditReasonId : undefined}
+                onSelect={() => select(card.funding)}
+              />
+            ))}
           </div>
           {view.creditFailureReason !== null && (
             <p id={creditReasonId} className="od-funds-note" data-tone="error" role="alert" data-testid="funds-credit-reason">{view.creditFailureReason}</p>

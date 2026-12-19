@@ -2,7 +2,6 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
-import { INCLUDE_MARGIN_IN_BUY_RATIO_LABEL } from "../src/layout/windows/orderSettings";
 import { cell, expect, pollSaved } from "./harness";
 import { accountData, cellAt, CODE, openOrder, openOrderWindow, ordersOn, otherAccount, SECOND_ACCOUNT, snapshot, status, test, tradingApi, win } from "./order-window";
 import { accountMenuButton } from "./system-menu";
@@ -76,8 +75,11 @@ async function openFunds(page: Page): Promise<Locator> {
 
 async function expectFundsSections(panel: Locator): Promise<void> {
   await expect(panel.getByTestId("funds-cash")).toContainText("현금");
-  await expect(panel.getByTestId("funds-cash")).toContainText("미수 가능 · 계좌 40%");
-  await expect(panel.getByTestId("funds-cash-amount")).toHaveText("21,495,000원");
+  await expect(panel.getByTestId("funds-cash")).toContainText("미수 없음");
+  await expect(panel.getByTestId("funds-cash-amount")).toHaveText("8,596,000원");
+  await expect(panel.getByTestId("funds-cash_margin")).toContainText("현금+미수");
+  await expect(panel.getByTestId("funds-cash_margin")).toContainText("미수 가능 · 계좌 40%");
+  await expect(panel.getByTestId("funds-cash_margin-amount")).toHaveText("21,495,000원");
   await expect(panel.getByTestId("funds-credit")).toContainText("신용");
   await expect(panel.getByTestId("funds-credit")).toContainText("보증금 45%");
   await expect(panel.getByTestId("funds-credit-amount")).toHaveText("42,500,000원");
@@ -96,7 +98,7 @@ async function expectFundsSections(panel: Locator): Promise<void> {
   await expect(panel.getByTestId("funds-loan")).toContainText("172.50%");
 }
 
-test("자금 팝오버는 현금·신용 카드와 미수 없는 금액 및 기존 예수금·출금·자산·융자 섹션을 다크·라이트 테마에서 모두 보인다", async ({ page, scenario }) => {
+test("자금 팝오버는 현금·현금+미수·신용 카드와 미수 없는 금액 및 기존 예수금·출금·자산·융자 섹션을 다크·라이트 테마에서 모두 보인다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.quotePrice = PRICE_72;
@@ -142,7 +144,7 @@ test("자금 팝오버는 현금·신용 카드와 미수 없는 금액 및 기�
   await saveShot(page, "funds-light.png", [win(page), lightPanel]);
 });
 
-test("비율 매수에 미수 포함 토글은 기본 꺼짐이고 전량 수량을 현금·미수 기준으로 바꾸며 직접 입력 매수는 토글이 꺼져도 현금 주문으로 나간다", async ({ page, scenario }) => {
+test("비율 매수 기준은 주문 구분이 정한다. 현금은 119주, 현금+미수는 298주이고 현금에서 한도를 넘는 직접 입력은 막혀 현금+미수로 바꾸면 나간다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.quotePrice = PRICE_72;
@@ -151,8 +153,7 @@ test("비율 매수에 미수 포함 토글은 기본 꺼짐이고 전량 수량
 
   await page.getByTestId("order-settings-button").click();
   const settingsPop = page.getByTestId("order-settings");
-  const marginToggle = settingsPop.getByRole("switch", { name: INCLUDE_MARGIN_IN_BUY_RATIO_LABEL });
-  await expect(marginToggle).not.toBeChecked();
+  await expect(settingsPop.getByRole("switch", { name: "비율 매수에 미수 포함" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   const qtyInput = page.getByRole("textbox", { name: "수량", exact: true });
@@ -163,19 +164,13 @@ test("비율 매수에 미수 포함 토글은 기본 꺼짐이고 전량 수량
   await fullButton.click();
   await expect(qtyInput).toHaveValue("119");
 
-  await page.getByTestId("order-settings-button").click();
-  await marginToggle.check();
-  await expect(marginToggle).toBeChecked();
-  await page.keyboard.press("Escape");
-  await expect(qtyInput).toHaveValue("298");
-
-  await page.getByTestId("order-settings-button").click();
-  await marginToggle.uncheck();
-  await expect(marginToggle).not.toBeChecked();
-  await page.keyboard.press("Escape");
-  await expect(qtyInput).toHaveValue("119");
-
   await qtyInput.fill("200");
+  await cellAt(page, "buy", PRICE_72).dblclick();
+  await expect(status(page)).toContainText("현금 한도 8,596,000원을 넘습니다");
+  expect(api.kiwoomOrders).toHaveLength(0);
+  await status(page).getByRole("button", { name: "현금+미수로 바꾸기" }).click();
+  await expect(page.getByTestId("order-funding")).toHaveText("현금+미수");
+
   await cellAt(page, "buy", PRICE_72).dblclick();
   await pollSaved(() => api.kiwoomOrders).toHaveLength(1);
   expect(api.kiwoomOrders[0]).toMatchObject({
@@ -183,6 +178,9 @@ test("비율 매수에 미수 포함 토글은 기본 꺼짐이고 전량 수량
     path: "/api/dostk/ordr",
     body: { stk_cd: CODE, ord_qty: "200", ord_uv: String(PRICE_72) },
   });
+
+  await fullButton.click();
+  await expect(qtyInput).toHaveValue("298");
 });
 
 test("현금과 신용 전환은 보유·한도·주문 TR만 바꾸고 창 높이와 칩 스타일을 유지하며 미체결은 신용 매수 글자로만 구분한다", async ({ page, scenario }) => {
@@ -207,7 +205,7 @@ test("현금과 신용 전환은 보유·한도·주문 TR만 바꾸고 창 높�
   });
 
   await expect(page.getByTestId("order-funding")).toHaveText("현금");
-  await expect(page.getByTestId("summary-buyable")).toContainText("21,495,000원");
+  await expect(page.getByTestId("summary-buyable")).toContainText("8,596,000원");
   await expect(page.getByTestId("summary-quantity")).toContainText("120");
   await expect(page.getByTestId("summary-average")).toContainText("69,800");
   await expect(page.getByTestId("summary-profit")).toContainText("+264,000원");
@@ -280,7 +278,7 @@ test("현금과 신용 전환은 보유·한도·주문 TR만 바꾸고 창 높�
   await page.keyboard.press("Escape");
 
   await expect(page.getByTestId("order-funding")).toHaveText("현금");
-  await expect(page.getByTestId("summary-buyable")).toContainText("21,495,000원");
+  await expect(page.getByTestId("summary-buyable")).toContainText("8,596,000원");
   await expect(page.getByTestId("summary-quantity")).toContainText("120");
 
   await cellAt(page, "buy", PRICE_72).dblclick();
