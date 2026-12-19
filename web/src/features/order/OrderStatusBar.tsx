@@ -6,7 +6,7 @@ import type { OrderStatus, StatusTone } from "./statusText";
 import { UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { OrderDataProblem } from "./useOrderData";
 
-interface Props {
+export interface OrderStatusBarProps {
   readonly status: OrderStatus | null;
   readonly queued: number;
   readonly blocked: boolean;
@@ -20,7 +20,7 @@ interface Props {
   readonly onDismiss: () => void;
 }
 
-export function OrderStatusBar({ status: reported, queued, blocked, engineChecks = false, dataProblem = null, rejection = null, replay = null, closingNote = null, onUndo, onReconcile, onDismiss }: Props) {
+export function OrderStatusBar({ status: reported, queued, blocked, engineChecks = false, dataProblem = null, rejection = null, replay = null, closingNote = null, onUndo, onReconcile, onDismiss }: OrderStatusBarProps) {
   const status = engineChecks && !blocked && reported?.unknown === true ? null : reported;
   const unknown = blocked || status?.unknown === true;
   const shown = status !== null || queued > 0 || unknown;
