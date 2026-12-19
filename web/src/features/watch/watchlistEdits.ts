@@ -245,7 +245,7 @@ export function applyWatchPackToList(listId: string, pack: WatchPack): void {
 }
 
 export function stepWatchRow(list: Watchlist, row: WatchRowRef, step: RowStep): WatchRowRef | null {
-  const moved = moveRowInCell(list, list.groups.map((group) => group.id), row, step);
+  const moved = moveRowInCell(list, row, step);
   if (moved === null) return null;
   watchlists().editWithUndo(list.id, () => moved.list);
   return moved.row;
@@ -333,8 +333,6 @@ export function sendWatchRowToNewList(fromListId: string, row: WatchRowRef, list
 
 const memoPlaceName = (group: Pick<WatchGroup, "name" | "icon">): string =>
   group.name !== "" ? group.name : group.icon === undefined ? "빈칸" : "메모";
-
-const groupIdsOf = (list: Watchlist): readonly string[] => list.groups.map((g) => g.id);
 
 function insertMemo(list: Watchlist, transform: (list: Watchlist, id: string) => Watchlist): { id: string; undo: ToastUndo | null } | null {
   const id = crypto.randomUUID();
@@ -426,16 +424,16 @@ export function dropVacantMemo(list: Watchlist, memoId: string): void {
 }
 
 export function moveMemoRow(list: Watchlist, memoId: string, before: MemoSpot): boolean {
-  const moved = moveMemo(list, groupIdsOf(list), memoId, before, crypto.randomUUID());
+  const moved = moveMemo(list, memoId, before, crypto.randomUUID());
   if (moved === null) return false;
-  const undo = undoOf(watchlists().editWithUndo(list.id, () => moved.list));
+  const undo = undoOf(watchlists().editWithUndo(list.id, () => moved));
   if (undo === null) return false;
   toast("메모를 옮겼습니다", undo);
   return true;
 }
 
 export function stepMemo(list: Watchlist, memo: WatchGroup, step: -1 | 1): boolean {
-  const spot = memoSpotBy(list, groupIdsOf(list), memo.id, step);
+  const spot = memoSpotBy(list, memo.id, step);
   return spot !== undefined && moveMemoRow(list, memo.id, spot);
 }
 

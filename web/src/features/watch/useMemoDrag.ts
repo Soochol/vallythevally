@@ -35,10 +35,6 @@ interface UseMemoDragOptions {
   readonly edge: EdgeScroll;
 }
 
-function groupAfter(ids: readonly string[], id: string): string | null {
-  return ids[ids.indexOf(id) + 1] ?? null;
-}
-
 export function useMemoDrag({ cellLists, edge }: UseMemoDragOptions) {
   const draggedRef = useRef<DraggedMemo | null>(null);
   const [dragged, setDragged] = useState<DraggedMemo | null>(null);
@@ -51,33 +47,34 @@ export function useMemoDrag({ cellLists, edge }: UseMemoDragOptions) {
     setHover(null);
   };
 
-  const lineOf = (e: React.DragEvent, list: Watchlist, ids: readonly string[]): MemoSpot => {
+  const lineOf = (e: React.DragEvent, list: Watchlist): MemoSpot => {
     const at = e.target instanceof Element ? e.target : null;
     const row = at?.closest<HTMLElement>("li[data-row]");
     const section = at?.closest<HTMLElement>("[data-watch-group]");
     if (!section) return null;
     const line: MemoSpot = { groupId: section.dataset.watchGroup!, code: row?.dataset.code ?? null };
-    return overLowerHalf(e, row ?? section.querySelector("[data-memo-row]") ?? section) ? spotAfter(list, ids, line) : line;
+    return overLowerHalf(e, row ?? section.querySelector("[data-memo-row]") ?? section) ? spotAfter(list, line) : line;
   };
 
-  const sectionBefore = (e: React.DragEvent, ids: readonly string[]): string | null => {
+  const sectionBefore = (e: React.DragEvent, list: Watchlist): string | null => {
     const section = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-watch-group]") : null;
     const over = section?.dataset.watchGroup;
-    if (section === null || over === undefined || !ids.includes(over)) return null;
-    return overLowerHalf(e, section) ? groupAfter(ids, over) : over;
+    if (section === null || over === undefined) return null;
+    const at = list.groups.findIndex((g) => g.id === over);
+    if (at < 0) return null;
+    return overLowerHalf(e, section) ? (list.groups[at + 1]?.id ?? null) : over;
   };
 
   const targetOf = (e: React.DragEvent, cell: number): MemoHover | null => {
     const from = draggedRef.current;
     const toList = cellLists[cell] ?? null;
     if (from === null || toList === null) return null;
-    const ids = toList.groups.map((g) => g.id);
     if (from.cell === cell) {
-      const before = lineOf(e, toList, ids);
-      return moveMemo(toList, ids, from.groupId, before, "spare") === null ? null : { kind: "line", cell, listId: toList.id, before };
+      const before = lineOf(e, toList);
+      return moveMemo(toList, from.groupId, before, "spare") === null ? null : { kind: "line", cell, listId: toList.id, before };
     }
     if (from.listId === toList.id) return null;
-    return { kind: "section", cell, listId: toList.id, before: sectionBefore(e, ids) };
+    return { kind: "section", cell, listId: toList.id, before: sectionBefore(e, toList) };
   };
 
   return {
