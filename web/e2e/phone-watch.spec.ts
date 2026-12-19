@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
@@ -292,4 +294,37 @@ test("휴대폰 관심종목 머리에서 목록을 바꾸면 해당 목록 종�
   await expect(watch.locator('li[data-code="005930"]')).toHaveCount(0);
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
+});
+
+test("휴대폰 관심종목 행 메뉴에서 다른 목록으로 옮기기·복사 피커를 연다", async ({ page, scenario }) => {
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    version: 3,
+    lists: [
+      { id: "semi", name: "반도체", symbols: ["005930", "000660"], groups: [{ id: "g1", name: "", symbols: ["005930", "000660"] }] },
+      { id: "battery", name: "2차전지", symbols: ["086520"], groups: [{ id: "g2", name: "", symbols: ["086520"] }] },
+    ],
+  });
+
+  const watch = await openWatchTab(page);
+  await expect(watch.locator('li[data-code="005930"]')).toContainText("삼성전자");
+  await watch.getByRole("button", { name: "편집" }).click();
+  await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
+  const rowMenu = page.getByRole("menu", { name: "삼성전자 행 동작" });
+  await expect(rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ })).toBeVisible();
+  await expect(rowMenu.getByRole("menuitem", { name: /^다른 목록에 복사/ })).toBeVisible();
+  if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
+    await mkdir(path.resolve("../target/ux-screens"), { recursive: true });
+    await page.screenshot({ path: path.resolve("../target/ux-screens/2229-phone-row-menu.png") });
+  }
+
+  await rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }).click();
+  const moveMenu = page.getByRole("menu", { name: "삼성전자 다른 목록으로 옮기기" });
+  await expect(moveMenu).toContainText("삼성전자 · 옮길 곳");
+  if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
+    await page.screenshot({ path: path.resolve("../target/ux-screens/2229-phone-move-picker.png") });
+  }
+
+  await moveMenu.getByRole("menuitem", { name: /^2차전지/ }).click();
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.symbols)).toEqual([["000660"], ["086520", "005930"]]);
 });

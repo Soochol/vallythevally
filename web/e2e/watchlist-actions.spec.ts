@@ -203,7 +203,7 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
   await expect(row(page, "086520")).toContainText("에코프로");
   await row(page, "086520").locator("[data-main]").click({ button: "right" });
   const rowMenu = page.getByRole("menu", { name: /행 동작$/ });
-  await expect(rowMenu.getByRole("menuitem")).toHaveText([/^위에 종목 추가…/, /^위에 빈칸\/메모 추가/, /^맨 위로/, /^종목코드 복사/, /^관심종목에서 빼기/]);
+  await expect(rowMenu.getByRole("menuitem")).toHaveText([/^위에 종목 추가…/, /^위에 빈칸\/메모 추가/, /^맨 위로/, /^다른 목록으로 옮기기/, /^다른 목록에 복사/, /^종목코드 복사/, /^관심종목에서 빼기/]);
   await expect(rowMenu.getByRole("menuitem", { name: /^(이 칸에 열기|비교에 추가)/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await row(page, "086520").locator("[data-main]").press("Shift+Enter");
@@ -298,4 +298,55 @@ test("목록 맨 위를 보다가 종목을 넣으면 넣은 줄이 보이도록
   await expect(row(page, "005930")).toBeAttached();
   await expect(row(page, "005930")).toBeInViewport();
   expect(await overflowOf(page)).toBe(0);
+});
+
+test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사 피커를 열고 되돌릴 수 있다", async ({ scenario, page }) => {
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    version: 3,
+    lists: [
+      { id: "semi", name: "반도체", symbols: ["005930", "000660"], groups: [{ id: "g1", name: "", symbols: ["005930", "000660"] }] },
+      { id: "bat", name: "2차전지", symbols: ["086520", "005930"], groups: [{ id: "g2", name: "", symbols: ["086520", "005930"] }] },
+      { id: "next", name: "내일 볼 것", symbols: ["035420"], groups: [{ id: "g3", name: "", symbols: ["035420"] }] },
+    ],
+  });
+  await page.goto("/?symbol=005930");
+  await expect(row(page, "005930")).toContainText("삼성전자");
+  await row(page, "005930").locator("[data-main]").click({ button: "right" });
+  const rowMenu = page.getByRole("menu", { name: "삼성전자 행 동작" });
+  await expect(rowMenu).toBeVisible();
+  if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
+    await mkdir(path.resolve("../target/ux-screens"), { recursive: true });
+    await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-row-menu.png") });
+  }
+
+  await rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }).click();
+  const moveMenu = page.getByRole("menu", { name: "삼성전자 다른 목록으로 옮기기" });
+  await expect(moveMenu).toContainText("삼성전자 · 옮길 곳");
+  await expect(moveMenu.getByRole("menuitem", { name: /^반도체/ })).toBeDisabled();
+  await expect(moveMenu.getByRole("menuitem", { name: /^2차전지/ })).toContainText("이미 있음 · 여기서 빠짐");
+  if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
+    await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-move-picker.png") });
+  }
+
+  await page.keyboard.press("Escape");
+  await expect(rowMenu).toBeVisible();
+
+  await rowMenu.getByRole("menuitem", { name: /^다른 목록에 복사/ }).click();
+  const copyMenu = page.getByRole("menu", { name: "삼성전자 다른 목록에 복사" });
+  await expect(copyMenu).toContainText("삼성전자 · 복사할 곳");
+  await expect(copyMenu.getByRole("menuitem", { name: /^2차전지/ })).toBeDisabled();
+  await expect(copyMenu.getByRole("menuitem", { name: /^2차전지/ })).toContainText("이미 있음");
+  if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
+    await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-copy-picker.png") });
+  }
+
+  await copyMenu.getByRole("button", { name: "뒤로" }).click();
+  await rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }).click();
+  await moveMenu.getByRole("menuitem", { name: /^내일 볼 것/ }).click();
+  await expect(page.getByRole("status").getByText("삼성전자 · 내일 볼 것으로 옮겼습니다")).toBeVisible();
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.symbols)).toEqual([["000660"], ["086520", "005930"], ["035420", "005930"]]);
+
+  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.symbols)).toEqual([["005930", "000660"], ["086520", "005930"], ["035420"]]);
 });
