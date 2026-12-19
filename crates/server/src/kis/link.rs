@@ -442,4 +442,100 @@ mod tests {
             assert_eq!(failure_of(&KisError::Failed(failure)).problem, Problem::Network, "{status} {body}");
         }
     }
+
+    #[test]
+    fn kept_disconnected_is_already_cleared_when_connected_state_is_published() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap();
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let token_path = dir.path().join("state/vallythevally/kis-token.json");
+            let clock = Clock::fake(kst(KstDate::new(2026, 11, 23).unwrap(), 10, 0, 0));
+            let transport = Arc::new(CountingIssue::default());
+            let credentials = KisCredentials { app_key: Secret::new("FAKE-KIS-APPKEY-link".into()), app_secret: Secret::new("FAKE-KIS-SECRET-link".into()) };
+            let auth = KisAuth::new(credentials.clone(), token_path.clone(), transport.clone(), clock.clone());
+            let link = KisLink::new(KisRest::new(transport.clone(), auth.clone()), clock.clone());
+
+            assert_eq!(link.connect().await, LinkState::Connected);
+            link.disconnect_by_user_async().await;
+            assert!(link.kept_disconnected());
+
+            let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+            let blocker = tokio::task::spawn_blocking(move || {
+                let _ = entered_tx.send(());
+                let _ = hold_rx.recv();
+            });
+            entered_rx.recv().unwrap();
+
+            let mut states = link.subscribe();
+            let connecting = tokio::spawn({
+                let link = link.clone();
+                async move { link.connect().await }
+            });
+            states.wait_for(|state| *state == LinkState::Connected).await.unwrap();
+            let kept_at_connected = link.kept_disconnected();
+
+            let _ = hold_tx.send(());
+            blocker.await.unwrap();
+            assert_eq!(connecting.await.unwrap(), LinkState::Connected);
+            assert!(!kept_at_connected, "Connected가 공개된 시점에 kept_disconnected가 남아 있으면 안 된다");
+
+            drop(link);
+            drop(auth);
+            let reopened = KisAuth::new(credentials, token_path, transport, clock);
+            assert!(!reopened.kept_disconnected());
+        });
+    }
+
+    #[test]
+    fn user_disconnect_right_after_connected_is_not_overwritten_by_pending_clear_persist() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap();
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let token_path = dir.path().join("state/vallythevally/kis-token.json");
+            let clock = Clock::fake(kst(KstDate::new(2026, 11, 23).unwrap(), 10, 0, 0));
+            let transport = Arc::new(CountingIssue::default());
+            let credentials = KisCredentials { app_key: Secret::new("FAKE-KIS-APPKEY-race".into()), app_secret: Secret::new("FAKE-KIS-SECRET-race".into()) };
+            let auth = KisAuth::new(credentials.clone(), token_path.clone(), transport.clone(), clock.clone());
+            let link = KisLink::new(KisRest::new(transport.clone(), auth.clone()), clock.clone());
+
+            assert_eq!(link.connect().await, LinkState::Connected);
+            link.disconnect_by_user_async().await;
+            assert!(link.kept_disconnected());
+
+            let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+            let blocker = tokio::task::spawn_blocking(move || {
+                let _ = entered_tx.send(());
+                let _ = hold_rx.recv();
+            });
+            entered_rx.recv().unwrap();
+
+            let mut states = link.subscribe();
+            let connecting = tokio::spawn({
+                let link = link.clone();
+                async move { link.connect().await }
+            });
+            states.wait_for(|state| *state == LinkState::Connected).await.unwrap();
+            assert!(!link.kept_disconnected());
+
+            let disconnecting = tokio::spawn({
+                let link = link.clone();
+                async move { link.disconnect_by_user_async().await }
+            });
+            tokio::task::yield_now().await;
+            assert!(link.kept_disconnected());
+
+            let _ = hold_tx.send(());
+            blocker.await.unwrap();
+            assert_eq!(connecting.await.unwrap(), LinkState::Connected);
+            disconnecting.await.unwrap();
+            assert!(link.kept_disconnected());
+
+            drop(link);
+            drop(auth);
+            let reopened = KisAuth::new(credentials, token_path, transport, clock);
+            assert!(reopened.kept_disconnected());
+        });
+    }
 }
