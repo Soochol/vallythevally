@@ -1,10 +1,16 @@
+import { useRef } from "react";
+import { BROKER_GUIDE } from "../../lib/brokerGuides";
+import { brokerOrder } from "../../lib/brokers";
 import { menuOfDetail } from "../../lib/settingsPlace";
 import { useSelectionStore } from "../../stores/selection";
 import type { VaultLocation } from "../../vault-client/config";
 import { ACCOUNT_CONNECTED_TOAST, ADD_STEP_IP, ADD_STEP_ISSUE, ADD_STEP_PASTE, IP_CHECK_ACTION, IP_CHECK_NOTICE, IP_COPIED_TEXT, IP_COPY_ACTION } from "../../vault-client/directFeedCopy";
+import { PortalGuide } from "../key-wizard/PortalGuide";
+import { PORTAL_WALK } from "../key-wizard/portalWalks";
 import { useClipboardCopy } from "../ui/IpCopyChip";
 import { openSystemSettings } from "../system-settings/open";
 import "../../vault-client/broker-figures.css";
+import { useCheckedIp } from "./checkedIp";
 import { PortalLinks } from "./PortalLinks";
 import { useIpCheck } from "./useIpCheck";
 import { VaultDetailFrame } from "./VaultDetailFrame";
@@ -44,30 +50,51 @@ function IpStep() {
   );
 }
 
+function PortalStep({ onFinished }: { onFinished(): void }) {
+  const ip = useCheckedIp((state) => state.ip);
+  return (
+    <>
+      {brokerOrder().map((broker) => {
+        const walk = PORTAL_WALK[broker];
+        const guide = BROKER_GUIDE[broker];
+        return (
+          <div key={broker} role="group" aria-label={guide.shortName} className="flex w-full flex-col gap-2">
+            <small className="bk-step-note">{guide.shortName}</small>
+            {walk === null ? <PortalLinks brokers={[broker]} className="btn btn-sm self-start" /> : <PortalGuide walk={walk} portalUrl={guide.portalUrl} ip={ip} onFinished={onFinished} />}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 export function AccountAddDetail({ vault }: { vault: VaultLocation }) {
+  const keyFrame = useRef<HTMLDivElement>(null);
   return (
     <div className="bk-stack">
       <ol className="bk-fig bk-steps" aria-label="연결 순서">
         <li className="bk-step">
           <em aria-hidden="true">1</em>
-          <b>{ADD_STEP_ISSUE}</b>
-          <span className="bk-step-body">
-            <PortalLinks />
-          </span>
-        </li>
-        <li className="bk-step">
-          <em aria-hidden="true">2</em>
           <b>{ADD_STEP_IP}</b>
           <span className="bk-step-body">
             <IpStep />
           </span>
         </li>
         <li className="bk-step">
+          <em aria-hidden="true">2</em>
+          <b>{ADD_STEP_ISSUE}</b>
+          <div className="bk-step-body">
+            <PortalStep onFinished={() => keyFrame.current?.scrollIntoView({ block: "start" })} />
+          </div>
+        </li>
+        <li className="bk-step">
           <em aria-hidden="true">3</em>
           <b>{ADD_STEP_PASTE}</b>
         </li>
       </ol>
-      <VaultDetailFrame vault={vault} view={{ kind: "add" }} onKeySaved={connected} />
+      <div ref={keyFrame}>
+        <VaultDetailFrame vault={vault} view={{ kind: "add" }} onKeySaved={connected} />
+      </div>
     </div>
   );
 }
