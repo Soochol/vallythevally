@@ -223,7 +223,9 @@ impl Engine {
                         Plan::Direct(OutboundApi::Kiwoom(api), body.to_string())
                     }
                     Broker::Kis => {
-                        let (api, body) = kis_credit_buy_request(kis_parts.as_ref().expect("한투 계좌"), symbol, *venue, *price, *quantity, &kst_day_text(now_ms));
+                        let Some((api, body)) = kis_credit_buy_request(kis_parts.as_ref().expect("한투 계좌"), symbol, *venue, *price, *quantity, &kst_day_text(now_ms)) else {
+                            return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
+                        };
                         Plan::Direct(OutboundApi::Kis(api), body.to_string())
                     }
                 },
@@ -234,7 +236,9 @@ impl Engine {
                             (OutboundApi::Kiwoom(api), body.to_string())
                         }
                         Broker::Kis => {
-                            let (api, body) = kis_place_request(kis_parts.as_ref().expect("한투 계좌"), symbol, *side, *venue, *price, *quantity);
+                            let Some((api, body)) = kis_place_request(kis_parts.as_ref().expect("한투 계좌"), symbol, *side, *venue, *price, *quantity) else {
+                                return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
+                            };
                             (OutboundApi::Kis(api), body.to_string())
                         }
                     };
