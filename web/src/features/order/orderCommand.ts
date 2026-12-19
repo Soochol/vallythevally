@@ -1,3 +1,4 @@
+import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import type { OrderSide } from "../../api/generated/OrderSide";
@@ -9,15 +10,17 @@ import { formatPrice } from "../../lib/format";
 import { formatShares } from "../market-window/format";
 import type { AmendBatch } from "./amendBatch";
 import { UNSUPPORTED_TEXT } from "./statusText";
+import { afterHoursName, UNSUPPORTED_AFTER_HOURS_TEXT } from "./afterHoursOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";
 import type { CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend, priceKindSupported } from "../../orders/order/orderCapabilities";
 import { setOrderFunding } from "./orderApi";
-import { checkOrder, FIX_LABEL, type OrderBlock, type OrderCheckContext, type OrderEntry, type OrderQuotes } from "./orderCheck";
+import { AFTER_HOURS_CLOSE_ENTRY, type AfterHoursEntry, checkOrder, FIX_LABEL, type OrderBlock, type OrderCheckContext, type OrderEntry, type OrderQuotes } from "./orderCheck";
 import {
   amendBuyProblem,
+  buyQuantityForRatio,
   buyRatioLabel,
   type BuyRatioPercent,
   type Capacity,
@@ -26,6 +29,7 @@ import {
   type DragOutcome,
   type DragSource,
   needsHighValueConfirm,
+  openOrderPriceText,
   orderQuantityForPrice,
   planAmendAll,
   planCancel,
@@ -78,12 +82,20 @@ export interface OrderCommandSink {
 export interface OrderCommands {
   readonly place: (side: OrderSide, price: number, cappedQuantity?: number) => void;
   readonly placeTyped: (entry: OrderEntry, quotes: OrderQuotes) => void;
+  readonly placeAfterHours: (side: OrderSide, request: AfterHoursOrderRequest, cappedQuantity?: number) => void;
+  readonly cancelOrders: (orders: readonly TradingOpenOrder[]) => void;
   readonly modifyOrders: (side: OrderSide, price: number, orders: readonly TradingOpenOrder[], to: number) => void;
   readonly amendSide: (side: OrderSide, to: number, only?: ReadonlySet<string>) => void;
   readonly cancelOne: (orderNo: string) => void;
   readonly cancelGroups: (keys: readonly PriceKey[]) => void;
   readonly drop: (source: DragSource, outcome: DragOutcome) => void;
   readonly notifyReplayLocked: () => void;
+}
+
+export interface AfterHoursOrderRequest {
+  readonly session: AfterHoursSession;
+  readonly closePrice: number | null;
+  readonly fillsFrom: string | null;
 }
 
 export const SCOPE_CHANGED_TEXT = "계좌나 종목이 바뀌어 보내지 않았습니다";
@@ -364,7 +376,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         side: order?.side ?? null,
         credit: order?.credit,
         verb: "취소",
-        detail: order ? `${formatShares(order.openQuantity)} · ${formatPrice(order.price, false)}원` : `주문번호 ${orderNo}`,
+        detail: order ? `${formatShares(order.openQuantity)} · ${openOrderPriceText(order)}` : `주문번호 ${orderNo}`,
         amount: null,
         count: 1,
         highValue: false,
@@ -451,5 +463,83 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  return { place, placeTyped, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
+  const placeAfterHours = (side: OrderSide, request: AfterHoursOrderRequest, cappedQuantity?: number) => {
+    guardNewOrder(() => {
+      const ctx = readContext();
+      if (!priceKindSupported(ctx.capabilities, "after_hours_close")) {
+        sink.say({ tone: "error", text: UNSUPPORTED_AFTER_HOURS_TEXT });
+        return;
+      }
+      const { session, closePrice, fillsFrom } = request;
+      const activeBuyRatio = cappedQuantity === undefined && side === "buy" ? (ctx.buyRatio ?? null) : null;
+      const ratioQuantity = activeBuyRatio !== null && ctx.capacity.buying !== null && closePrice !== null ? buyQuantityForRatio(closePrice, ctx.capacity.buying.amount, activeBuyRatio) : null;
+      const orderQuantity = cappedQuantity ?? ratioQuantity ?? ctx.quantity;
+      const entry: AfterHoursEntry = { side, orderType: AFTER_HOURS_CLOSE_ENTRY, price: closePrice, quantity: orderQuantity };
+      if (ratioQuantity === 0 && activeBuyRatio !== null) {
+        const block = checkOrder({ ...entry, quantity: 1 }, checkContextOf(ctx)).block;
+        sink.say({ tone: "error", text: block?.text ?? `${buyRatioLabel(activeBuyRatio)} 계산 결과가 1주 미만입니다` });
+        return;
+      }
+      const check = checkOrder(entry, checkContextOf(ctx));
+      if (check.block !== null) {
+        refuse(ctx, check.block, (quantity) => placeAfterHours(side, request, quantity));
+        return;
+      }
+      const funding = ctx.funding ?? "cash";
+      const evalPrice = check.evaluationPrice;
+      const margin = check.margin;
+      const placement = { session, closePrice, fillsFrom, routeNote: ctx.orderVenue === "krx" ? null : `${routeLabel(ctx.orderVenue)} 설정이어도 KRX로 보냄` };
+      const send = (confirmHighValue: boolean) => {
+        guardNewOrder(() => {
+          sink.place({ side, price: 0, quantity: orderQuantity, afterHours: placement, confirmHighValue, margin, listedWhenIn: 0, funding });
+          if (activeBuyRatio !== null) sink.clearBuyRatio();
+          else if (readContext().keepLastEntry) sink.rememberEntry(orderQuantity, sink.nowMs());
+        });
+      };
+      const highValue = evalPrice > 0 && needsHighValueConfirm(evalPrice, orderQuantity);
+      if (highValue || ctx.confirmOrders) {
+        ask(ctx, {
+          route: "KRX",
+          side,
+          credit: funding === "credit",
+          verb: "주문",
+          detail: `${formatShares(orderQuantity)} · ${afterHoursName(session)} 종가${closePrice === null ? "" : ` ${formatPrice(closePrice, false)}원`}`,
+          amount: evalPrice > 0 ? evalPrice * orderQuantity : null,
+          count: 1,
+          highValue,
+          run: () => send(highValue),
+        });
+      } else {
+        send(false);
+      }
+    });
+  };
+
+  const cancelOrders = (orders: readonly TradingOpenOrder[]) => {
+    guardReplayLock(() => {
+      const ctx = readContext();
+      const run = () => guardReplayLock(() => orders.forEach((order) => sink.cancelOne(order.orderNo)));
+      if (orders.length === 0) {
+        sink.say(CANCEL_REFUSAL.empty);
+        return;
+      }
+      if (!ctx.confirmOrders) {
+        run();
+        return;
+      }
+      const sides = [...new Set(orders.map((order) => order.side))];
+      ask(ctx, {
+        route: null,
+        side: sides.length === 1 ? sides[0]! : null,
+        verb: "취소",
+        detail: [`${orders.length}건`, formatShares(quantityOf(orders))].join(" · "),
+        amount: null,
+        count: orders.length,
+        highValue: false,
+        run,
+      });
+    });
+  };
+
+  return { place, placeTyped, placeAfterHours, cancelOrders, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
 }

@@ -81,18 +81,18 @@ describe("afterHoursQuantityReference", () => {
 
   test("시간외 보기에서 시간외가 열려 있으면 종가가 기준가이고 1,000만원은 143주다", () => {
     const reference = afterHoursQuantityReference({ afterHoursView: true, gate: open, closes, currentPrice: 70_000 });
-    expect(reference).toEqual({ kind: "close", price: 69_500, text: "당일 종가 69,500원" });
+    expect(reference).toEqual({ price: 69_500, closeBasis: "당일 종가" });
     expect(Math.floor(10_000_000 / reference.price!)).toBe(143);
   });
 
   test("시계 보기나 닫힌 시간에는 현재가가 기준가이고 1,000만원은 142주다", () => {
     const clockView = afterHoursQuantityReference({ afterHoursView: false, gate: open, closes, currentPrice: 70_000 });
-    expect(clockView).toEqual({ kind: "current", price: 70_000, text: null });
+    expect(clockView).toEqual({ price: 70_000, closeBasis: null });
     expect(Math.floor(10_000_000 / clockView.price!)).toBe(142);
-    expect(afterHoursQuantityReference({ afterHoursView: true, gate: shut, closes, currentPrice: 70_000 }).kind).toBe("current");
+    expect(afterHoursQuantityReference({ afterHoursView: true, gate: shut, closes, currentPrice: 70_000 }).closeBasis).toBeNull();
   });
 
   test("종가를 아직 모르면 현재가를 기준가로 둔다", () => {
-    expect(afterHoursQuantityReference({ afterHoursView: true, gate: open, closes: { previousClose: 70_000, krxClose: null }, currentPrice: 70_000 }).kind).toBe("current");
+    expect(afterHoursQuantityReference({ afterHoursView: true, gate: open, closes: { previousClose: 70_000, krxClose: null }, currentPrice: 70_000 }).closeBasis).toBeNull();
   });
 });

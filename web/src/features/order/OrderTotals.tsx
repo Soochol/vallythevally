@@ -1,9 +1,12 @@
 import { memo, useRef, useState } from "react";
+import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { OrderSide } from "../../api/generated/OrderSide";
+import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { useStoreValue } from "../../lib/valueStore";
 import { formatShares } from "../market-window/format";
 import { OrderList, type OrderListItem } from "./OrderList";
 import { SIDE_LABEL } from "../../lib/orderSide";
+import { afterHoursName } from "./afterHoursOrder";
 import { type PriceGroup, type PriceKey, sideTotal } from "./orderRules";
 import type { OrderDrag } from "./useOrderDrag";
 
@@ -50,6 +53,52 @@ export function OrderTotalCell({ side, groups, writable, actions, drag }: { side
         {compactQuantity(total.quantity)} ({total.count})
       </button>
       {open && <OrderList label={`${SIDE_LABEL[side]} 접수 주문`} root={button} placement="top" drag={drag} head={head} items={items} footer={footer} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+const AFTER_HOURS_LOCKED_TEXT = "지금은 주문을 보낼 수 없습니다";
+
+export interface AfterHoursCellProps {
+  readonly side: OrderSide;
+  readonly session: AfterHoursSession;
+  readonly groups: ReadonlyMap<string, PriceGroup>;
+  readonly writable: boolean;
+  readonly lockedTitle: string | null;
+  readonly orderTitle: string;
+  readonly cancelOrders: (orders: readonly TradingOpenOrder[]) => void;
+  readonly cancelOne: (orderNo: string) => void;
+  readonly onPlace: (side: OrderSide) => void;
+  readonly drag: OrderDrag;
+}
+
+export function AfterHoursTotalCell({ side, session, groups, writable, lockedTitle, orderTitle, cancelOrders, cancelOne, onPlace, drag }: AfterHoursCellProps) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const orders = [...groups.values()].filter((group) => group.side === side).flatMap((group) => group.orders).filter((order) => order.afterHours === session);
+  const total = { count: orders.length, quantity: orders.reduce((sum, order) => sum + order.openQuantity, 0) };
+  const locked = lockedTitle !== null || !writable;
+  const name = afterHoursName(session);
+  const items: OrderListItem[] = orders.length === 0
+    ? [{ kind: "note", label: "걸려 있는 주문이 없습니다" }]
+    : orders.map((order): OrderListItem => ({ kind: "cancelRow", order, disabled: !writable, onSelect: () => cancelOne(order.orderNo) }));
+  const head = {
+    title: <><span className="od-list-side" data-side={side}>{SIDE_LABEL[side]}</span> {name} 미체결</>,
+    aside: total.count === 0 ? undefined : `${total.count}건 · ${formatShares(total.quantity)}`,
+  };
+  const footer = orders.length === 0 ? undefined : { label: `${SIDE_LABEL[side]} 시간외 모두 취소`, disabled: !writable, onSelect: () => cancelOrders(orders) };
+  const listHint = total.count > 0 || lockedTitle !== null ? " · 우클릭: 시간외 접수 목록" : "";
+  const title = lockedTitle !== null ? `${lockedTitle}${listHint}` : writable ? orderTitle : AFTER_HOURS_LOCKED_TEXT;
+  return (
+    <>
+      <button ref={button} type="button" className="od-total" data-testid={`order-total-${side}`} data-side={side} data-drag-disabled="" aria-haspopup="menu" aria-expanded={open}
+        data-ah-order={locked ? undefined : ""} data-ah-closed={locked ? "" : undefined} aria-disabled={locked ? true : undefined}
+        title={title} aria-label={title}
+        onClick={() => { if (!locked) onPlace(side); }}
+        onContextMenu={(e) => { e.preventDefault(); setOpen((was) => !was); }}>
+        {SIDE_LABEL[side]}{total.count === 0 ? "" : ` ${compactQuantity(total.quantity)} (${total.count})`}
+      </button>
+      {open && <OrderList label={`${SIDE_LABEL[side]} ${name} 접수 주문`} root={button} placement="top" drag={drag} head={head} items={items} footer={footer} onClose={() => setOpen(false)} />}
     </>
   );
 }

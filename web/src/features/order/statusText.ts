@@ -1,3 +1,4 @@
+import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderType } from "../../api/generated/OrderType";
 import type { NotedCommand } from "../../orders/order/notedCommand";
@@ -7,6 +8,7 @@ import { ApiRequestError } from "../../api/http";
 import { OrderNotSent } from "../../orders/notSent";
 import { formatPrice } from "../../lib/format";
 import { SIDE_LABEL } from "../../lib/orderSide";
+import { afterHoursName } from "./afterHoursOrder";
 import type { CancelPlan } from "./orderRules";
 import type { OrderFillReport } from "../../stores/orderSound";
 import { AMEND_CANCEL_UNKNOWN_TEXT, ORDER_UNSENT_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
@@ -116,6 +118,9 @@ const priceOrTypeText = (price: number, orderType: OrderType): string =>
 
 export const statusOfSending = (side: OrderSide, quantity: number, price: number, orderType: OrderType = "limit"): OrderStatus =>
   ({ tone: "info", text: `${PENDING_TEXT.sending} · ${SIDE_LABEL[side]} ${quantity.toLocaleString("ko-KR")} · ${priceOrTypeText(price, orderType)}` });
+
+export const statusOfSendingAfterHours = (side: OrderSide, quantity: number, session: AfterHoursSession): OrderStatus =>
+  ({ tone: "info", text: `${PENDING_TEXT.sending} · ${SIDE_LABEL[side]} ${quantity.toLocaleString("ko-KR")} · ${afterHoursName(session)}` });
 
 export const statusOfCanceling = (target?: { readonly side: OrderSide; readonly price: number }): OrderStatus =>
   ({ tone: "info", text: target ? `${PENDING_TEXT.canceling} · ${SIDE_LABEL[target.side]} ${won(target.price)}` : PENDING_TEXT.canceling });

@@ -24,7 +24,7 @@ import { HoldingsPanel } from "./HoldingsPanel";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import type { OrderAccountChoice } from "./orderAccount";
 import { SIDE_LABEL } from "../../lib/orderSide";
-import { orderSideLabel } from "./orderRules";
+import { openOrderPriceText, orderSideLabel } from "./orderRules";
 import { type GoToSymbol, SymbolName } from "./SymbolName";
 
 export type AccountPanelKind = "open" | "holdings" | "fills";
@@ -92,7 +92,7 @@ function OpenPanel({ orders, writable, cancelDisabledTitle, onCancel, goTo }: { 
                   <span className="od-time">{formatFillTime(order.orderedAt)}</span>
                 </span>
                 <span className="od-figure">{formatQuantity(order.openQuantity)}</span>
-                <b className="od-figure">{formatPrice(order.price, false)}원</b>
+                <b className="od-figure">{openOrderPriceText(order)}</b>
                 <TextButton tone="cancel" className="od-row-cancel" disabled={!writable} title={!writable ? cancelDisabledTitle : undefined} onClick={() => onCancel(order.orderNo)}>취소</TextButton>
               </li>
             ))}

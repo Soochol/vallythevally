@@ -29,6 +29,7 @@ interface Props {
   readonly buyRatio: BuyRatioPercent | null;
   readonly amountPresets: readonly number[];
   readonly referencePrice: number | null;
+  readonly closeBasis?: string | null;
   readonly hoveredPrice?: ValueStore<number | null>;
   readonly buying: BuyingPower | null;
   readonly sellableRemaining: number | null;
@@ -57,19 +58,24 @@ type PresetButton =
     readonly title: string | undefined;
   };
 
-function buildAmountButtons(amountPresets: readonly number[], referencePrice: number | null): PresetButton[] {
+const closeText = (closeBasis: string, referencePrice: number | null): string => `${closeBasis} ${formatPrice(referencePrice ?? 0, false)}원 기준`;
+
+function buildAmountButtons(amountPresets: readonly number[], referencePrice: number | null, closeBasis: string | null): PresetButton[] {
   const noPrice = referencePrice === null || !(referencePrice > 0);
-  return amountPresets.map((man) => ({
-    kind: "fill",
-    key: `amount:${man}`,
-    label: `${man.toLocaleString("ko-KR")}만`,
-    quantity: quantityForAmount(man * AMOUNT_UNIT_WON, referencePrice) ?? 0,
-    disabled: noPrice,
-    title: noPrice ? NO_REFERENCE_PRICE_TEXT : undefined,
-  }));
+  return amountPresets.map((man) => {
+    const quantity = quantityForAmount(man * AMOUNT_UNIT_WON, referencePrice) ?? 0;
+    return {
+      kind: "fill",
+      key: `amount:${man}`,
+      label: `${man.toLocaleString("ko-KR")}만`,
+      quantity,
+      disabled: noPrice,
+      title: noPrice ? NO_REFERENCE_PRICE_TEXT : closeBasis === null ? undefined : `${(man * AMOUNT_UNIT_WON).toLocaleString("ko-KR")}원 · ${closeText(closeBasis, referencePrice)} ${quantity.toLocaleString("ko-KR")}주`,
+    };
+  });
 }
 
-function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower | null): PresetButton[] {
+function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower | null, closeBasis: string | null): PresetButton[] {
   const noPrice = referencePrice === null || !(referencePrice > 0);
   const check = checkOrder({ side: "buy", orderType: "limit", price: referencePrice, quantity: 1 }, { buying, sellable: null, nxtNotTraded: false });
   const creditBlock = check.block?.kind === "credit_ineligible" ? check.block : null;
@@ -86,7 +92,9 @@ function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower
             ? NO_BUYABLE_QUANTITY_TEXT
             : quantity === 0
               ? `${label} 계산 결과가 1주 미만입니다`
-              : `${FUNDING_LABEL[buying.funding]} 매수가능 ${label} · 클릭 호가 기준 (현재가 약 ${quantity.toLocaleString("ko-KR")}주)`;
+              : closeBasis !== null
+                ? `${FUNDING_LABEL[buying.funding]} 매수가능 ${label} · ${closeText(closeBasis, referencePrice)} ${quantity.toLocaleString("ko-KR")}주`
+                : `${FUNDING_LABEL[buying.funding]} 매수가능 ${label} · 클릭 호가 기준 (현재가 약 ${quantity.toLocaleString("ko-KR")}주)`;
     return { kind: "buyRatio", key: `buy:${percent}`, label, percent, disabled: noPrice || buying === null || creditBlock !== null || quantity <= 0, title };
   });
 }
@@ -106,7 +114,7 @@ function buildSellRatioButtons(sellableRemaining: number | null, hasHolding: boo
   });
 }
 
-export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, referencePrice, hoveredPrice, buying, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, trailing }: Props) {
+export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, referencePrice, closeBasis = null, hoveredPrice, buying, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, trailing }: Props) {
   const field = useRef<HTMLInputElement>(null);
   const digitsBeforeCaret = useRef<number | null>(null);
   const [picked, setPicked] = useState<{ readonly mode: PresetMode; readonly key: string; readonly value: string } | null>(null);
@@ -162,10 +170,22 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     setPicked(null);
     onInput(String(Math.max(0, (Number(display.text) || 0) + step)));
   };
+  const closeMode = closeBasis !== null;
+  const wasCloseMode = useRef(closeMode);
+  useLayoutEffect(() => {
+    if (wasCloseMode.current === closeMode) return;
+    wasCloseMode.current = closeMode;
+    if (picked === null || picked.mode !== "amount" || picked.value !== input) return;
+    const quantity = quantityForAmount(Number(picked.key.slice("amount:".length)) * AMOUNT_UNIT_WON, referencePrice);
+    if (quantity === null || quantity <= 0) return;
+    const value = String(quantity);
+    setPicked({ ...picked, value });
+    onInput(value);
+  }, [closeMode]);
   const buttons = mode === "amount"
-    ? buildAmountButtons(amountPresets, referencePrice)
+    ? buildAmountButtons(amountPresets, referencePrice, closeBasis)
     : mode === "buy"
-      ? buildBuyRatioButtons(referencePrice, buying)
+      ? buildBuyRatioButtons(referencePrice, buying, closeBasis)
       : buildSellRatioButtons(sellableRemaining, hasHolding);
   const pickPreset = (button: PresetButton) => {
     if (button.kind === "buyRatio") {
@@ -185,7 +205,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     if (target.selectionStart === target.selectionEnd) target.select();
   };
   const ratioTitle = display.kind === "buyRatio" && activeBuyRatio !== null
-    ? `매수 ${buyRatioLabel(activeBuyRatio)} · ${display.source === "hover" ? "호버 호가" : "현재가"} ${formatPrice(display.price, false)}원 기준 ${display.quantity.toLocaleString("ko-KR")}주 · 직접 입력하면 고정 수량으로 전환`
+    ? `매수 ${buyRatioLabel(activeBuyRatio)} · ${display.source === "hover" ? "호버 호가" : closeBasis ?? "현재가"} ${formatPrice(display.price, false)}원 기준 ${display.quantity.toLocaleString("ko-KR")}주 · 직접 입력하면 고정 수량으로 전환`
     : undefined;
   const currentModeLabel = PRESET_MODES.find((option) => option.value === mode)!.label;
   return (
@@ -249,6 +269,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
               type="button"
               className="od-preset"
               data-side-tone={mode === "amount" ? undefined : mode}
+              data-ref-close={closeMode && mode !== "sell" ? "" : undefined}
               aria-pressed={isBuyRatio ? active : undefined}
               data-picked={active ? "" : undefined}
               disabled={button.disabled}

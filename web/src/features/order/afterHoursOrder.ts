@@ -84,9 +84,8 @@ export const afterHoursButtonText = (session: AfterHoursSession, sideText: strin
   `${afterHoursName(session)} ${sideText} ${quantity.toLocaleString("ko-KR")}주 · ${amount.toLocaleString("ko-KR")}원`;
 
 export interface AfterHoursQuantityReference {
-  readonly kind: "current" | "close";
   readonly price: number | null;
-  readonly text: string | null;
+  readonly closeBasis: string | null;
 }
 
 export interface AfterHoursQuantityReferenceInput {
@@ -99,9 +98,9 @@ export interface AfterHoursQuantityReferenceInput {
 export function afterHoursQuantityReference({ afterHoursView, gate, closes, currentPrice }: AfterHoursQuantityReferenceInput): AfterHoursQuantityReference {
   if (afterHoursView && gate.kind === "open") {
     const close = closePriceOf(gate.session, closes);
-    if (close !== null) return { kind: "close", price: close, text: `${afterHoursBasis(gate.session)} ${formatPrice(close, false)}원` };
+    if (close !== null) return { price: close, closeBasis: afterHoursBasis(gate.session) };
   }
-  return { kind: "current", price: currentPrice, text: null };
+  return { price: currentPrice, closeBasis: null };
 }
 
 export interface AfterHoursPlacement {

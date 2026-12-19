@@ -30,6 +30,7 @@ export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
   kstSec(0, 0),
   FIRST_SESSION_SECOND,
   kstSec(8, 30),
+  kstSec(8, 40),
   kstSec(8, 41),
   OPENING_AUCTION_READY_SECOND,
   kstSec(8, 50),
@@ -40,6 +41,7 @@ export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
   CLOSING_AUCTION_MAX_END_SECOND,
   CLOSE_BAR_WAIT_END_SECOND,
   kstSec(15, 40),
+  kstSec(16, 0),
   kstSec(16, 1),
   kstSec(20, 0),
 ]);

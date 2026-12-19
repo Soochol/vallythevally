@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderType } from "../../api/generated/OrderType";
@@ -22,10 +23,11 @@ import { type CancelSweep, createCancelSweep, type PlaceFlight, placeFlights, ty
 import { noticesOf } from "./orderLive";
 import { ORDER_QUERY_KEY } from "./orderQueryKeys";
 import { refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
-import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
+import { afterHoursAcceptedText, type AfterHoursPlacement } from "./afterHoursOrder";
+import { needsHighValueConfirm, orderSideLabel, type PriceGroup } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "../../stores/orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
-import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCancelProgress, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
+import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCancelProgress, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, statusOfSendingAfterHours, withMargin } from "./statusText";
 import { holdsOrders, settledKey, useUnresolvedStore } from "../../orders/order/unresolved";
 import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 
@@ -124,6 +126,7 @@ export interface PlaceRequest {
   readonly price: number;
   readonly quantity: number;
   readonly orderType?: OrderType;
+  readonly afterHours?: AfterHoursPlacement;
   readonly confirmHighValue: boolean;
   readonly listedWhenIn: number;
   readonly margin?: number;
@@ -148,8 +151,8 @@ export interface OrderWrites {
   dismiss(): void;
 }
 
-const openOrderOf = (orderNo: string, code: string, venue: Venue, side: OrderSide, price: number, quantity: number, credit = false): TradingOpenOrder =>
-  ({ orderNo, code, name: "", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "", originalOrderNo: null, venue, credit });
+const openOrderOf = (orderNo: string, code: string, venue: Venue, side: OrderSide, price: number, quantity: number, credit = false, afterHours?: AfterHoursSession): TradingOpenOrder =>
+  ({ orderNo, code, name: "", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "", originalOrderNo: null, venue, credit, ...(afterHours === undefined ? {} : { afterHours }) });
 
 const amendKey = (orderNo: string): string => `amend|${orderNo}`;
 const failedKey = (orderNo: string): string => `failed|${orderNo}`;
@@ -388,11 +391,14 @@ export function useOrderWrites(
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();
+    const afterHours = r.afterHours;
     const orderType: OrderType = r.orderType ?? "limit";
-    const isLimit = orderType === "limit";
-    const action = placeAction(code, r.side, r.price, r.quantity, venue, orderType);
-    const cashReserveAmount = r.side === "buy" && isLimit && r.funding !== "credit" && r.price > 0 && r.quantity > 0
-      ? r.price * r.quantity
+    const isLimit = afterHours === undefined && orderType === "limit";
+    const sendVenue: Venue = afterHours === undefined ? venue : "krx";
+    const action = placeAction(code, r.side, r.price, r.quantity, sendVenue, afterHours === undefined ? orderType : `after_hours_close:${afterHours.session}`);
+    const reservePrice = afterHours === undefined ? (isLimit ? r.price : 0) : (afterHours.closePrice ?? 0);
+    const cashReserveAmount = r.side === "buy" && r.funding !== "credit" && reservePrice > 0 && r.quantity > 0
+      ? reservePrice * r.quantity
       : 0;
     let flight: PlaceFlight | null = null;
     const sweepOf = (): CancelSweep | null => flight?.sweep ?? null;
@@ -404,19 +410,21 @@ export function useOrderWrites(
       coalesce: false,
       cashReserveAmount,
       reserveAccepted: (command) => command.state === "accepted" || command.state === "unknown",
-      mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: isLimit ? r.price : 0, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit" },
-      starting: statusOfSending(r.side, r.quantity, r.price, orderType),
+      mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: isLimit ? r.price : 0, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit", ...(afterHours === undefined ? {} : { afterHours: afterHours.session }) },
+      starting: afterHours === undefined ? statusOfSending(r.side, r.quantity, r.price, orderType) : statusOfSendingAfterHours(r.side, r.quantity, afterHours.session),
       call: async (commandId) => {
         const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: isLimit ? r.price : 0 });
         flight = mine;
         try {
           const funding = r.funding === undefined || r.funding === "cash" ? {} : { funding: r.funding };
-          const typeFields = r.orderType === undefined
-            ? { price: r.price }
-            : isLimit
-              ? { price: r.price, orderType: "limit" as const }
-              : { orderType };
-          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, venue, confirmHighValue: r.confirmHighValue, ...typeFields, ...funding }, mine);
+          const typeFields = afterHours !== undefined
+            ? { afterHours: afterHours.session }
+            : r.orderType === undefined
+              ? { price: r.price }
+              : isLimit
+                ? { price: r.price, orderType: "limit" as const }
+                : { orderType };
+          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, venue: sendVenue, confirmHighValue: r.confirmHighValue, ...typeFields, ...funding }, mine);
         } finally {
           mine.land();
         }
@@ -427,12 +435,18 @@ export function useOrderWrites(
         const orderNo = acceptedOrderNo(command);
         const noted = command.note !== undefined;
         const filled = orderNo === null || accountRef === null || (r.margin ?? 0) > 0 || noted ? null : noticesOf(queryClient).fillSeen(accountRef, orderNo);
-        return filled === null ? withMargin(statusOfCommand(command), r.margin ?? 0) : statusOfFill(filled);
+        const reported = statusOfCommand(command);
+        const shown = afterHours !== undefined && command.state === "accepted" && !noted ? { ...reported, text: afterHoursAcceptedText(orderSideLabel(r.side, r.funding === "credit"), r.quantity, afterHours) } : reported;
+        return filled === null ? withMargin(shown, r.margin ?? 0) : statusOfFill(filled);
       },
       settled: (command) => {
-        if (!isLimit) return [];
+        if (!isLimit && afterHours === undefined) return [];
         const orderNo = acceptedOrderNo(command);
-        return orderNo === null ? [] : [{ kind: "placed", code, order: openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity, r.funding === "credit") }];
+        if (orderNo === null) return [];
+        const order = afterHours === undefined
+          ? openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity, r.funding === "credit")
+          : openOrderOf(orderNo, code, sendVenue, r.side, 0, r.quantity, r.funding === "credit", afterHours.session);
+        return [{ kind: "placed", code, order }];
       },
       onResult: (command) => {
         const sweep = sweepOf();

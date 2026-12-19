@@ -1,10 +1,10 @@
 import { type ReactNode, type RefObject, useRef } from "react";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
-import { formatPrice } from "../../lib/format";
 import { Popover } from "../../ui/Popover";
 import { menuIndex, type Placement } from "../../ui/position";
 import { PopItem, PopoverFrame } from "../overlay/PopoverFrame";
 import { TextButton } from "../ui/WindowRows";
+import { isAfterHoursOrder, openOrderPriceText } from "./orderRules";
 import type { OrderDrag } from "./useOrderDrag";
 
 export type OrderListItem =
@@ -98,14 +98,16 @@ export function OrderList({ label, head, items, footer, drag, root, point, place
               </PopItem>
             );
           }
-          const cancelName = `${formatPrice(item.order.price, false)}원 · ${item.order.openQuantity.toLocaleString("ko-KR")}`;
+          const cancelName = `${openOrderPriceText(item.order)} · ${item.order.openQuantity.toLocaleString("ko-KR")}`;
+          const draggable = !isAfterHoursOrder(item.order);
           return (
             <div key={i} role="presentation" className="od-list-row od-list-order" data-testid="order-list-row" data-disabled={item.disabled ? "" : undefined} title={item.disabled ? item.title : undefined}
               onPointerDown={(e) => {
+                if (!draggable) return;
                 if (!item.disabled) drag.begin({ source: { kind: "order", order: item.order }, origin: e.currentTarget.closest("[role=menu]")?.getBoundingClientRect() ?? null, onMoved: onClose }, e);
                 else if (e.button === 0) item.onBlockedDrag?.();
               }}>
-              <span className="od-list-value">{formatPrice(item.order.price, false)}원</span>
+              <span className="od-list-value">{openOrderPriceText(item.order)}</span>
               <span className="od-list-qty">{item.order.openQuantity.toLocaleString("ko-KR")}주</span>
               <TextButton ref={register} tone="cancel" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${cancelName} 취소`} className="od-list-cancel" onClick={pick(item.onSelect)}>취소</TextButton>
             </div>

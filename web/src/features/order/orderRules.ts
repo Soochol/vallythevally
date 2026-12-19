@@ -2,6 +2,7 @@ import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import { formatPrice } from "../../lib/format";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { cashMarginLimit, type CreditFundsState } from "../../orders/order/funds";
 import { CREDIT_INELIGIBLE_TEXT, overLimitText } from "./orderCheck";
@@ -29,6 +30,9 @@ export interface PriceGroup {
 export const groupKey = (side: OrderSide, price: number): string => `${side}:${price}`;
 
 export const isAfterHoursOrder = (order: TradingOpenOrder): boolean => order.afterHours !== undefined;
+
+export const openOrderPriceText = (order: TradingOpenOrder, won = "원"): string =>
+  isAfterHoursOrder(order) ? "종가" : `${formatPrice(order.price, false)}${won}`;
 
 export interface OrderSet {
   readonly orders: readonly TradingOpenOrder[];
