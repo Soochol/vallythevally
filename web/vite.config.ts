@@ -72,6 +72,7 @@ export default defineConfig(({ mode }) => {
       : undefined,
     plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null, chunkReportDir ? chunkReport(chunkReportDir, FIRST_LOAD_BUDGETS) : null],
     build: {
+      sourcemap: process.env.VALLY_E2E_SOURCEMAP === "1",
       rolldownOptions: {
         input: { main: "index.html", vault: "vault.html" },
         output: {
