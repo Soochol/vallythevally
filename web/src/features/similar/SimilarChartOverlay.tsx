@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useShallow } from "zustand/react/shallow";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { ChartController, ChartViewportSnapshot } from "../../chart/ChartController";
@@ -10,7 +9,8 @@ import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { isChartLinkedToSimilar, useSimilarStore } from "../../stores/similar";
-import { pickBandInputs } from "./chartBandInputs";
+import { createBandSceneResolver } from "./bandSceneResolver";
+import { useBandInputs } from "./chartBandInputs";
 import { isPointInsidePlot, logicalIndexAtX } from "./chartBridge";
 import { useSimilarWindowForCell } from "./linkedSimilar";
 import { AFTER_FLOW_BARS, applyPendingFocus } from "./navigate";
@@ -28,9 +28,7 @@ import {
   bandPixels,
   EMPTY_BAND_SCENE,
   hitSelectionAt,
-  resolveBandScene,
   sceneAttributes,
-  sceneEquals,
   sceneWithDraft,
   type BandDates,
   type SelectionHit,
@@ -83,18 +81,6 @@ interface DraftView extends DraftSelection {
   readonly tag: DraftTag | null;
 }
 
-const NO_BARS_STAMP = {
-  bars: null,
-  length: -1,
-  firstT: null,
-  hasOlderBars: false,
-  symbol: null,
-  period: null,
-  expectedSymbol: "",
-  caseDates: null,
-  refDates: null,
-} as const;
-
 function isDrawingBusy(cellId: WindowId): boolean {
   const state = useDrawingSession.getState();
   const drawing = cellDrawing(state, cellId);
@@ -118,92 +104,53 @@ function withController(
   };
 }
 
+function useApplyPendingFocus(controllerRef: RefObject<ChartController | null>, cellId: WindowId, enabled: boolean): void {
+  useEffect(() => {
+    if (!enabled) return;
+    return withController(controllerRef, (ctl) => {
+      const unsubscribe = ctl.subscribeViewport(() => void applyPendingFocus(cellId));
+      applyPendingFocus(cellId);
+      return unsubscribe;
+    });
+  }, [controllerRef, cellId, enabled]);
+}
+
 function useResolvedBandScene(
   controllerRef: RefObject<ChartController | null>,
-  cellId: WindowId,
+  source: SimilarBandSource,
   enabled: boolean,
-  symbol: string,
-  watchKey: string,
+  symbol: SymbolCode,
   caseDates: BandDates | null,
   refDates: BandDates | null,
 ): SimilarBandScene {
   const [scene, setScene] = useState<SimilarBandScene>(EMPTY_BAND_SCENE);
-  const sceneRef = useRef<SimilarBandScene>(EMPTY_BAND_SCENE);
-  const stampRef = useRef<{
-    bars: unknown;
-    length: number;
-    firstT: number | null;
-    hasOlderBars: boolean;
-    symbol: string | null;
-    period: string | null;
-    expectedSymbol: string;
-    caseDates: BandDates | null;
-    refDates: BandDates | null;
-  } | null>(null);
-  const datesRef = useRef({ caseDates, refDates });
-  datesRef.current = { caseDates, refDates };
+  const currentRef = useRef<SimilarBandScene>(EMPTY_BAND_SCENE);
 
   useEffect(() => {
     if (!enabled) {
-      stampRef.current = null;
-      sceneRef.current = EMPTY_BAND_SCENE;
+      currentRef.current = EMPTY_BAND_SCENE;
+      source.setResolved(EMPTY_BAND_SCENE);
       setScene(EMPTY_BAND_SCENE);
       return;
     }
-    const resolve = () => {
-      const snap = controllerRef.current?.viewportSnapshot();
-      if (!snap) return;
-      const { caseDates: nextCase, refDates: nextRef } = datesRef.current;
-      const firstT = snap.bars.length > 0 ? snap.bars[0]!.t : null;
-      const prev = stampRef.current ?? NO_BARS_STAMP;
-      if (
-        prev.bars === snap.bars &&
-        prev.length === snap.bars.length &&
-        prev.firstT === firstT &&
-        prev.hasOlderBars === snap.hasOlderBars &&
-        prev.symbol === snap.symbol &&
-        prev.period === snap.period &&
-        prev.expectedSymbol === symbol &&
-        prev.caseDates === nextCase &&
-        prev.refDates === nextRef
-      ) {
-        return;
-      }
-      stampRef.current = {
-        bars: snap.bars,
-        length: snap.bars.length,
-        firstT,
-        hasOlderBars: snap.hasOlderBars,
-        symbol: snap.symbol,
-        period: snap.period,
-        expectedSymbol: symbol,
-        caseDates: nextCase,
-        refDates: nextRef,
-      };
-      const matchesChart = snap.period === "D" && snap.symbol === symbol;
-      const next = resolveBandScene({
-        bars: snap.bars,
-        hasOlderBars: snap.hasOlderBars,
-        caseDates: matchesChart ? nextCase : null,
-        refDates: matchesChart ? nextRef : null,
-        afterFlowBars: AFTER_FLOW_BARS,
-      });
-      if (sceneEquals(sceneRef.current, next)) return;
-      sceneRef.current = next;
-      setScene(next);
-    };
-    const onViewport = () => {
-      applyPendingFocus(cellId);
-      resolve();
-    };
+    const resolve = createBandSceneResolver({ symbol, caseDates, refDates, afterFlowBars: AFTER_FLOW_BARS }, currentRef.current);
     return withController(controllerRef, (ctl) => {
+      const onViewport = () => {
+        const view = ctl.barsView();
+        if (!view) return;
+        const next = resolve(view);
+        if (next === currentRef.current) return;
+        currentRef.current = next;
+        source.setResolved(next);
+        setScene(next);
+      };
       const unsubscribe = ctl.subscribeViewport(onViewport);
       onViewport();
       return unsubscribe;
     });
-  }, [controllerRef, cellId, enabled, symbol, watchKey, caseDates, refDates]);
+  }, [controllerRef, source, enabled, symbol, caseDates, refDates]);
 
-  return enabled ? scene : EMPTY_BAND_SCENE;
+  return scene;
 }
 
 function commitSelection(
@@ -399,13 +346,10 @@ interface SimilarChartOverlayProps {
 export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarChartOverlayProps) {
   const simWin = useSimilarWindowForCell(cellId);
   const cell = useCell(cellId);
-  const layoutWindows = useLayoutStore((s) => s.layout.windows);
   const selectMode = useSimilarStore((s) => s.selectModeByCell[cellId] ?? false);
   const simWinId = simWin?.id ?? null;
   const isDaily = cell.period === "D";
-  const bandInputs = useSimilarStore(
-    useShallow((s) => pickBandInputs(s.windows, layoutWindows, cellId, simWinId, cell.symbol, isDaily)),
-  );
+  const bandInputs = useBandInputs(cellId, simWinId, cell.symbol, isDaily);
   const drawingBusy = useDrawingSession((s) => {
     const drawing = cellDrawing(s, cellId);
     return s.tool !== null || s.mode !== null || drawing.editor !== null || drawing.selected.length > 0;
@@ -418,33 +362,24 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
   const [source] = useState(() => new SimilarBandSource());
   const hasOverlayWork = simWin !== null;
 
-  const caseDates = useMemo<BandDates | null>(
-    () => (bandInputs.caseStart && bandInputs.caseEnd ? { start: bandInputs.caseStart, end: bandInputs.caseEnd } : null),
-    [bandInputs.caseStart, bandInputs.caseEnd],
-  );
-  const refDates = useMemo<BandDates | null>(
-    () => (bandInputs.refStart && bandInputs.refEnd ? { start: bandInputs.refStart, end: bandInputs.refEnd } : null),
-    [bandInputs.refStart, bandInputs.refEnd],
-  );
+  useApplyPendingFocus(controllerRef, cellId, hasOverlayWork);
   const resolvedScene = useResolvedBandScene(
     controllerRef,
-    cellId,
+    source,
     hasOverlayWork,
     cell.symbol,
-    `${simWinId}|${cell.period}`,
-    caseDates,
-    refDates,
+    bandInputs.caseDates,
+    bandInputs.refDates,
   );
-  const scene = useMemo(
-    () => (draft ? sceneWithDraft({ startIdx: draft.startIdx, endIdx: draft.endIdx }, draft.clamped) : resolvedScene),
-    [draft, resolvedScene],
+  const draftScene = useMemo(
+    () => (draft ? sceneWithDraft({ startIdx: draft.startIdx, endIdx: draft.endIdx }, draft.clamped) : null),
+    [draft],
   );
-  const sceneRef = useRef(scene);
-  sceneRef.current = scene;
+  const scene = draftScene ?? resolvedScene;
 
   useLayoutEffect(() => {
-    source.set(scene);
-  }, [source, scene]);
+    source.setDraft(draftScene);
+  }, [source, draftScene]);
 
   useEffect(() => {
     if (!hasOverlayWork) return;
@@ -482,7 +417,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     if (!host || !selecting) return;
     const onHover = (e: PointerEvent) => {
       if (activeDragCleanupRef.current !== null) return;
-      const selection = sceneRef.current.selection;
+      const selection = source.get().selection;
       const ctl = controllerRef.current;
       const snap = selection && !selection.draft ? ctl?.viewportSnapshot() : null;
       if (!selection || !snap) {
@@ -495,7 +430,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     };
     host.addEventListener("pointermove", onHover);
     return () => host.removeEventListener("pointermove", onHover);
-  }, [hostRef, controllerRef, selecting]);
+  }, [hostRef, controllerRef, source, selecting]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -576,7 +511,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
         return;
       }
 
-      const selection = sceneRef.current.selection;
+      const selection = source.get().selection;
       const hit =
         selection && !selection.draft
           ? hitSelectionAt(startSnap.plotRect, selection.range, startSnap.logicalToX, startSnap.barSpacing, localX, localY)
@@ -601,7 +536,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     return () => {
       host.removeEventListener("pointerdown", onPointerDownCapture, true);
     };
-  }, [hostRef, controllerRef, cellId, simWin?.id, selectMode, cell.period, cell.symbol]);
+  }, [hostRef, controllerRef, source, cellId, simWin?.id, selectMode, cell.period, cell.symbol]);
 
   if (!hasOverlayWork) return null;
 

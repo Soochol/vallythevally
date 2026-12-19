@@ -1,12 +1,5 @@
-import type {
-  IPrimitivePaneRenderer,
-  ISeriesApi,
-  ISeriesPrimitive,
-  ITimeScaleApi,
-  Logical,
-  SeriesType,
-  Time,
-} from "lightweight-charts";
+import type { IPrimitivePaneRenderer, ISeriesApi, ISeriesPrimitive, ITimeScaleApi, SeriesType, Time } from "lightweight-charts";
+import { readTimeScaleCoords } from "../../chart/timeScaleCoords";
 import type { ChartExtension, ChartHost, ExtensionFactory } from "../../chart/extensions";
 import { subscribeTheme } from "../../persist/theme";
 import {
@@ -46,7 +39,6 @@ const BORDER_WIDTH = 1.5;
 const AFTER_SHADE_ALPHA = 0.42;
 const HANDLE_WIDTH = 8;
 const HANDLE_HEIGHT = 28;
-const FALLBACK_BAR_SPACING = 8;
 
 export function readBandPalette(el: Element): BandPalette {
   const style = getComputedStyle(el);
@@ -64,11 +56,6 @@ export function readBandPalette(el: Element): BandPalette {
     boundaryLine: token("--line-strong"),
     radius: Number.isFinite(radius) ? radius : 2,
   };
-}
-
-export function readBarSpacing(timeScale: Pick<ITimeScaleApi<Time>, "options">): number {
-  const spacing = timeScale.options().barSpacing;
-  return Number.isFinite(spacing) && spacing > 0 ? spacing : FALLBACK_BAR_SPACING;
 }
 
 function boxPath(ctx: CanvasRenderingContext2D, pixels: BandPixels, top: number, height: number, radius: number, inset: number): void {
@@ -173,16 +160,27 @@ export function drawSimilarBands(
 }
 
 export class SimilarBandSource {
-  private current: SimilarBandScene = EMPTY_BAND_SCENE;
+  private resolved: SimilarBandScene = EMPTY_BAND_SCENE;
+  private draft: SimilarBandScene | null = null;
   private readonly listeners = new Set<() => void>();
 
   get(): SimilarBandScene {
-    return this.current;
+    return this.draft ?? this.resolved;
   }
 
-  set(next: SimilarBandScene): void {
-    if (next === this.current) return;
-    this.current = next;
+  setResolved(next: SimilarBandScene): void {
+    if (next === this.resolved) return;
+    this.resolved = next;
+    if (this.draft === null) this.notify();
+  }
+
+  setDraft(next: SimilarBandScene | null): void {
+    if (next === this.draft) return;
+    this.draft = next;
+    this.notify();
+  }
+
+  private notify(): void {
     this.listeners.forEach((listener) => listener());
   }
 
@@ -226,24 +224,10 @@ class SimilarBandsPrimitive implements ISeriesPrimitive<Time> {
   private draw(target: DrawTarget): void {
     const scene = this.scene();
     if (isSceneEmpty(scene)) return;
-    const timeScale = this.timeScale();
-    const barSpacing = readBarSpacing(timeScale);
+    const { barSpacing, logicalToX } = readTimeScaleCoords(this.timeScale());
     const palette = this.palette();
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      drawSimilarBands(
-        context,
-        scene,
-        {
-          width: mediaSize.width,
-          height: mediaSize.height,
-          barSpacing,
-          logicalToX: (index) => {
-            const coordinate = timeScale.logicalToCoordinate(index as Logical);
-            return coordinate !== null && Number.isFinite(coordinate) ? coordinate : null;
-          },
-        },
-        palette,
-      );
+      drawSimilarBands(context, scene, { width: mediaSize.width, height: mediaSize.height, barSpacing, logicalToX }, palette);
     });
   }
 }

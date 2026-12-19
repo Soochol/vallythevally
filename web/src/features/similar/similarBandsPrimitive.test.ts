@@ -166,7 +166,7 @@ describe("similarBandsExtension", () => {
     const first = attached[0]!;
     first.requestUpdate.mockClear();
 
-    source.set(sceneWithDraft({ startIdx: 1, endIdx: 3 }, null));
+    source.setResolved(sceneWithDraft({ startIdx: 1, endIdx: 3 }, null));
     expect(first.requestUpdate).toHaveBeenCalledTimes(1);
 
     replaceSeries();
@@ -175,12 +175,32 @@ describe("similarBandsExtension", () => {
 
     const second = attached[1]!;
     second.requestUpdate.mockClear();
-    source.set(sceneWithDraft({ startIdx: 2, endIdx: 4 }, null));
+    source.setResolved(sceneWithDraft({ startIdx: 2, endIdx: 4 }, null));
     expect(second.requestUpdate).toHaveBeenCalledTimes(1);
 
     extension.dispose();
     expect(detached).toHaveLength(1);
-    source.set(sceneWithDraft({ startIdx: 3, endIdx: 5 }, null));
+    source.setResolved(sceneWithDraft({ startIdx: 3, endIdx: 5 }, null));
     expect(second.requestUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the draft over the resolved scene and only notifies for what is visible", () => {
+    const source = new SimilarBandSource();
+    const listener = vi.fn();
+    source.subscribe(listener);
+    const resolved = sceneWithDraft({ startIdx: 1, endIdx: 3 }, null);
+    const draft = sceneWithDraft({ startIdx: 2, endIdx: 4 }, null);
+
+    source.setDraft(draft);
+    expect(source.get()).toBe(draft);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    source.setResolved(resolved);
+    expect(source.get()).toBe(draft);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    source.setDraft(null);
+    expect(source.get()).toBe(resolved);
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });

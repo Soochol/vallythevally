@@ -7,21 +7,16 @@ import type { PatternBar } from "../../api/generated/PatternBar";
 import type { PatternMatchItem } from "../../api/generated/PatternMatchItem";
 import type { PatternSimilarResponse } from "../../api/generated/PatternSimilarResponse";
 import * as api from "../../api/similarPatterns";
-import type { ChartController, ChartViewportSnapshot } from "../../chart/ChartController";
+import type { ChartBarsView, ChartController, ChartViewportSnapshot } from "../../chart/ChartController";
 import type { ChartHost } from "../../chart/extensions";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
-import { findDateIndices } from "./chartBridge";
 import { SimilarChartHeadTools } from "./SimilarChartHeadTools";
 import { SimilarChartOverlay } from "./SimilarChartOverlay";
+import { SimilarBandSource } from "./similarBandsPrimitive";
 import { SimilarNavBar } from "./SimilarNavBar";
-
-vi.mock("./chartBridge", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./chartBridge")>();
-  return { ...actual, findDateIndices: vi.fn(actual.findDateIndices) };
-});
 
 const SYMBOL = "005930";
 const SIM = windowId("sim-chart");
@@ -104,6 +99,7 @@ interface ChartFixture {
   readonly bars: Bar[];
   state: { first: number; hasOlderBars: boolean };
   pan(): void;
+  prependOlder(count: number, firstDate: string): void;
 }
 
 function makeChart(): ChartFixture {
@@ -115,12 +111,10 @@ function makeChart(): ChartFixture {
   const bars = dailyBars(200, "2026-06-01");
   const state = { first: FIRST_VISIBLE, hasOlderBars: true };
   const logicalToX = (index: number) => (index - state.first) * SPACING + SPACING / 2;
+  const barsView = (): ChartBarsView => ({ bars, hasOlderBars: state.hasOlderBars, symbol: SYMBOL, period: "D" });
   const snapshot = (): ChartViewportSnapshot => ({
-    bars,
-    hasOlderBars: state.hasOlderBars,
+    ...barsView(),
     venue: null,
-    symbol: SYMBOL,
-    period: "D",
     ready: true,
     plotRect: { left: 0, top: 0, width: PLOT_WIDTH, height: PLOT_HEIGHT },
     barSpacing: SPACING,
@@ -141,6 +135,7 @@ function makeChart(): ChartFixture {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    barsView,
     viewportSnapshot: snapshot,
     attach: (factory: (host: ChartHost) => { dispose(): void }) => {
       const extension = factory(chartHost);
@@ -155,6 +150,11 @@ function makeChart(): ChartFixture {
     state,
     pan() {
       state.first += 1;
+      listeners.forEach((listener) => listener());
+    },
+    prependOlder(count, firstDate) {
+      bars.unshift(...dailyBars(count, firstDate));
+      state.first += count;
       listeners.forEach((listener) => listener());
     },
   };
@@ -272,40 +272,36 @@ describe("SimilarChartOverlay scene on the chart canvas", () => {
     expect(screen.queryByTestId("similar-handle-left")).toBeNull();
   });
 
-  it("does not render again nor recompute dates while the visible range changes 30 times", async () => {
+  it("does not render again while the visible range changes 30 times", async () => {
     await searchReference();
     useSimilarStore.getState().selectCase(SIM, "005930@2026-09-11", CELL);
     const chart = makeChart();
     const { commits } = mountOverlay(chart);
     const rendered = commits.overlay;
     const before = sceneOf();
-    const lookups = vi.mocked(findDateIndices).mock.calls.length;
     const redraws = chart.requestUpdate.mock.calls.length;
 
     for (let i = 0; i < 30; i += 1) act(() => chart.pan());
 
     expect(commits.overlay).toBe(rendered);
     expect(sceneOf()).toEqual(before);
-    expect(vi.mocked(findDateIndices).mock.calls.length).toBe(lookups);
     expect(chart.requestUpdate.mock.calls.length).toBe(redraws);
   });
 
-  it("recomputes once when the bars change and when older bars finish loading", async () => {
+  it("hands the canvas the new indices inside the same notify when older bars are prepended", async () => {
     await searchReference();
     useSimilarStore.getState().selectCase(SIM, "005930@2026-09-11", CELL);
     const chart = makeChart();
-    const { commits } = mountOverlay(chart);
-    const lookups = vi.mocked(findDateIndices).mock.calls.length;
-    const rendered = commits.overlay;
+    mountOverlay(chart);
+    const setResolved = vi.spyOn(SimilarBandSource.prototype, "setResolved");
 
-    chart.bars.push(...dailyBars(1, "2026-12-18"));
-    act(() => chart.pan());
-    expect(vi.mocked(findDateIndices).mock.calls.length).toBe(lookups + 1);
-    expect(commits.overlay).toBe(rendered);
+    act(() => {
+      chart.prependOlder(10, "2026-05-22");
+      expect(setResolved).toHaveBeenCalledTimes(1);
+      expect(setResolved.mock.calls[0]![0]).toMatchObject({ caseRange: { startIdx: 102, endIdx: 112 }, afterEndIdx: 122 });
+    });
 
-    chart.state.hasOlderBars = false;
-    act(() => chart.pan());
-    expect(vi.mocked(findDateIndices).mock.calls.length).toBe(lookups + 2);
+    expect(sceneOf()).toMatchObject({ case: "102-112", after: "122" });
   });
 
   it("does not render the overlay or the nav bar again when the match list is scrolled", async () => {
@@ -315,14 +311,12 @@ describe("SimilarChartOverlay scene on the chart canvas", () => {
     const { commits } = mountOverlay(chart);
     const sessionBefore = useSimilarStore.getState().windows[SIM]?.session;
     const rendered = { ...commits };
-    const lookups = vi.mocked(findDateIndices).mock.calls.length;
 
     for (const scrollTop of [40, 80, 120, 160]) act(() => useSimilarStore.getState().setScrollTop(SIM, scrollTop));
 
     expect(useSimilarStore.getState().windows[SIM]?.session).not.toBe(sessionBefore);
     expect(useSimilarStore.getState().windows[SIM]?.session?.scrollTop).toBe(160);
     expect(commits).toEqual(rendered);
-    expect(vi.mocked(findDateIndices).mock.calls.length).toBe(lookups);
   });
 });
 
