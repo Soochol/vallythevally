@@ -1,5 +1,7 @@
 use broker_core::account::{order_no, parse_loan_date, small, stock_code, unsigned, won};
-use contract::gateway::{AccountUpdateHolding, AccountUpdateOrder, AccountUpdateOrderState, AfterHoursSession, OrderNo, OrderPrice, OrderSide};
+use contract::gateway::{AccountUpdateHolding, AccountUpdateOrder, AccountUpdateOrderState, OrderNo, OrderSide};
+
+use crate::account::price_from_label;
 use serde_json::Value;
 
 fn text<'a>(values: &'a Value, fid: &str) -> Option<&'a str> {
@@ -52,16 +54,7 @@ pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
         _ => return None,
     };
     let limit = won(text(values, "901")?).ok()?;
-    let label = text(values, "906").unwrap_or_default();
-    let price = if label.contains("장후시간외") {
-        OrderPrice::AfterHoursClose { session: AfterHoursSession::Post }
-    } else if label.contains("장전시간외") {
-        OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre }
-    } else if limit == 0 || label.contains("시장가") {
-        OrderPrice::Market
-    } else {
-        OrderPrice::Limit { price: limit }
-    };
+    let price = price_from_label(text(values, "906").unwrap_or_default(), limit);
     let state = order_state(text(values, "913")?, text(values, "905").unwrap_or_default())?;
     let credit = text(values, "905").is_some_and(|s| s.contains("신용")) || !matches!(text(values, "922"), None | Some("0" | "00"));
     Some(AccountUpdateOrder {

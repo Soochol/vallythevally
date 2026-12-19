@@ -118,6 +118,18 @@ struct KiwoomOpenOrderRow {
     sor_yn: String,
 }
 
+pub(crate) fn price_from_label(label: &str, limit: u32) -> OrderPrice {
+    if label.contains("장마감후시간외") || label.contains("장후시간외") {
+        OrderPrice::AfterHoursClose { session: AfterHoursSession::Post }
+    } else if label.contains("장시작전시간외") || label.contains("장전시간외") {
+        OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre }
+    } else if label.contains("시장가") || limit == 0 {
+        OrderPrice::Market
+    } else {
+        OrderPrice::Limit { price: limit }
+    }
+}
+
 pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccountNo, now_ms: i64) -> Result<Vec<OpenOrder>, Unreadable> {
     let mut out = Vec::new();
     for row in pages.iter().flat_map(|page| &page.oso) {
@@ -131,15 +143,7 @@ pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccoun
             return Err(Unreadable("미체결수량이 주문수량보다 큼"));
         }
         let limit = won(&row.ord_pric)?;
-        let price = if row.trde_tp.contains("장마감후시간외") {
-            OrderPrice::AfterHoursClose { session: AfterHoursSession::Post }
-        } else if row.trde_tp.contains("장시작전시간외") {
-            OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre }
-        } else if row.trde_tp.contains("시장가") || limit == 0 {
-            OrderPrice::Market
-        } else {
-            OrderPrice::Limit { price: limit }
-        };
+        let price = price_from_label(&row.trde_tp, limit);
         let credit = row.io_tp_nm.contains("신용");
         out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)?, credit });
     }
@@ -463,6 +467,21 @@ mod tests {
         })).unwrap();
         let origins = kiwoom_order_origins(&[page2]).unwrap();
         assert_eq!((origins[0].credit, origins[1].credit), (false, true));
+    }
+
+    #[test]
+    fn a_label_names_the_price_kind_in_both_the_rest_and_the_socket_wording() {
+        let post = OrderPrice::AfterHoursClose { session: AfterHoursSession::Post };
+        let pre = OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre };
+        for label in ["장마감후시간외", "장후시간외"] {
+            assert_eq!(price_from_label(label, 0), post, "{label}");
+        }
+        for label in ["장시작전시간외", "장전시간외"] {
+            assert_eq!(price_from_label(label, 0), pre, "{label}");
+        }
+        assert_eq!(price_from_label("보통(시장가)", 70_000), OrderPrice::Market);
+        assert_eq!(price_from_label("보통", 0), OrderPrice::Market);
+        assert_eq!(price_from_label("보통", 70_000), OrderPrice::Limit { price: 70_000 });
     }
 
     #[test]
