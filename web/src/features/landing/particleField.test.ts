@@ -26,6 +26,24 @@ function mean(values: readonly number[]): number {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
+function expectAllInRange(
+  values: ArrayLike<number>,
+  count: number,
+  min: number,
+  max: number,
+  label: string,
+): void {
+  expect(values.length, `${label}.length`).toBe(count);
+  for (let i = 0; i < count; i++) {
+    const value = values[i];
+    if (value === undefined || !(value >= min && value <= max)) {
+      expect(value, `${label}[${i}]`).toBeGreaterThanOrEqual(min);
+      expect(value, `${label}[${i}]`).toBeLessThanOrEqual(max);
+      return;
+    }
+  }
+}
+
 describe("particleCount", () => {
   it("화면 크기에 따라 width*height/300을 1500~5200 범위로 자른다", () => {
     const cases: readonly [number, number][] = [
@@ -73,75 +91,67 @@ describe("buildParticleField", () => {
     expect(Array.from(first.sign)).toEqual(Array.from(second.sign));
   });
 
-  it("데스크톱·모바일·정지 그림 크기에서 8개 형상의 모든 좌표·속성·주인공이 유효 범위 안에 있다", () => {
-    const scenarios = [
-      {
-        name: "desktop",
-        width: 1440,
-        height: 900,
-        stage: stageRect(1440, 900),
-        count: particleCount(1440, 900),
-        compact: false,
-      },
-      {
-        name: "mobile",
-        width: 390,
-        height: 844,
-        stage: stageRect(390, 844),
-        count: particleCount(390, 844),
-        compact: 390 < NARROW_BREAKPOINT,
-      },
-      {
-        name: "still-desktop",
-        width: 600,
-        height: 260,
-        stage: { x: 20, y: 20, w: 560, h: 220 },
-        count: stillParticleCount(600, 260),
-        compact: false,
-      },
-      {
-        name: "still-mobile",
-        width: 350,
-        height: 200,
-        stage: { x: 20, y: 20, w: 310, h: 160 },
-        count: stillParticleCount(350, 200),
-        compact: true,
-      },
-    ] as const;
+  const scenarios = [
+    {
+      name: "desktop",
+      width: 1440,
+      height: 900,
+      stage: stageRect(1440, 900),
+      count: particleCount(1440, 900),
+      compact: false,
+    },
+    {
+      name: "mobile",
+      width: 390,
+      height: 844,
+      stage: stageRect(390, 844),
+      count: particleCount(390, 844),
+      compact: 390 < NARROW_BREAKPOINT,
+    },
+    {
+      name: "still-desktop",
+      width: 600,
+      height: 260,
+      stage: { x: 20, y: 20, w: 560, h: 220 },
+      count: stillParticleCount(600, 260),
+      compact: false,
+    },
+    {
+      name: "still-mobile",
+      width: 350,
+      height: 200,
+      stage: { x: 20, y: 20, w: 310, h: 160 },
+      count: stillParticleCount(350, 200),
+      compact: true,
+    },
+  ];
 
-    for (const scenario of scenarios) {
+  it.each(scenarios)(
+    "$name 크기에서 8개 형상의 모든 좌표·속성·주인공이 유효 범위 안에 있다",
+    (scenario) => {
       const field = buildParticleField(scenario);
+      expect(field.count).toBe(scenario.count);
       expect(field.xs).toHaveLength(STEP_COUNT);
+      expect(field.ys).toHaveLength(STEP_COUNT);
+      expect(field.colors).toHaveLength(STEP_COUNT);
+      expect(field.alphas).toHaveLength(STEP_COUNT);
+      expect(field.orders).toHaveLength(STEP_COUNT);
+      expect(field.heroes).toHaveLength(STEP_COUNT);
       for (let form = 0; form < STEP_COUNT; form++) {
-        const fx = field.xs[form]!;
-        const fy = field.ys[form]!;
-        const fc = field.colors[form]!;
-        const fa = field.alphas[form]!;
-        const fo = field.orders[form]!;
         const hero = field.heroes[form]!;
         expect(hero.x, `${scenario.name} hero[${form}].x`).toBeGreaterThanOrEqual(0);
         expect(hero.x, `${scenario.name} hero[${form}].x`).toBeLessThanOrEqual(scenario.width);
         expect(hero.y, `${scenario.name} hero[${form}].y`).toBeGreaterThanOrEqual(0);
         expect(hero.y, `${scenario.name} hero[${form}].y`).toBeLessThanOrEqual(scenario.height);
-        for (let i = 0; i < field.count; i++) {
-          expect(fx[i], `${scenario.name} form ${form} x[${i}]`).toBeGreaterThanOrEqual(0);
-          expect(fx[i], `${scenario.name} form ${form} x[${i}]`).toBeLessThanOrEqual(scenario.width);
-          expect(fy[i], `${scenario.name} form ${form} y[${i}]`).toBeGreaterThanOrEqual(0);
-          expect(fy[i], `${scenario.name} form ${form} y[${i}]`).toBeLessThanOrEqual(scenario.height);
-          expect(fc[i]).toBeGreaterThanOrEqual(0);
-          expect(fc[i]).toBeLessThanOrEqual(2);
-          expect(fa[i]).toBeGreaterThanOrEqual(0);
-          expect(fa[i]).toBeLessThanOrEqual(2);
-          expect(fo[i]).toBeGreaterThanOrEqual(0);
-          expect(fo[i]).toBeLessThanOrEqual(1);
-        }
+        expectAllInRange(field.xs[form]!, field.count, 0, scenario.width, `${scenario.name} form ${form} x`);
+        expectAllInRange(field.ys[form]!, field.count, 0, scenario.height, `${scenario.name} form ${form} y`);
+        expectAllInRange(field.colors[form]!, field.count, 0, 2, `${scenario.name} form ${form} color`);
+        expectAllInRange(field.alphas[form]!, field.count, 0, 2, `${scenario.name} form ${form} alpha`);
+        expectAllInRange(field.orders[form]!, field.count, 0, 1, `${scenario.name} form ${form} order`);
       }
-      for (let i = 0; i < field.count; i++) {
-        expect(field.size[i]).toBeGreaterThanOrEqual(1.6 - 1e-5);
-        expect(field.size[i]).toBeLessThanOrEqual(2.6 + 1e-5);
-      }
-    }
-  });
+      expectAllInRange(field.size, field.count, 1.6 - 1e-5, 2.6 + 1e-5, `${scenario.name} size`);
+    },
+  );
 
   it("형상 05~08은 유사 패턴 강조·백테스트 곡선/지도·MFE/MAE·워드마크 원형 주인공을 갖는다", () => {
     const stage = stageRect(1440, 900);
