@@ -1,17 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Market } from "../../api/generated/Market";
-import type { ProgramTradeTimeline } from "../../api/generated/ProgramTradeTimeline";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { getJson } from "../../api/http";
 import { useMarketFlow, useMarketIntraday } from "../../session/marketOverview";
 import { useSymbolInfos } from "../../api/queries";
 import { isIndexCode } from "../../lib/symbol";
-import { useFrameFold } from "../../lib/useFrameFold";
-import { useMarketSourceRevision } from "../../stores/kiwoomLink";
-import { marketSocket } from "../../stores/realtime";
-import { serverNow, useServerClock } from "../../api/serverClock";
-import { kstDateOf } from "../brokers/history";
 import { signedEok, toneOf } from "../market-page/marketFormat";
 import { formatQuantity, withSign } from "../market-window/format";
 import {
@@ -23,16 +15,8 @@ import {
   Skeleton,
   Sparkline,
 } from "../phone-ui";
-import {
-  EMPTY_PROGRAM_LIVE,
-  eokFromMillionWon,
-  formatEokAmount,
-  historyRows,
-  isHistoryFresherThanLive,
-  keepProgramHistory,
-  type ProgramLiveState,
-  reduceProgramLive,
-} from "../program/program";
+import { eokFromMillionWon, formatEokAmount } from "../program/program";
+import { useProgramTape } from "../program/useProgramTape";
 import { useOverviewOn } from "../status/marketFeed";
 import { buildProgramOverview, buildProgramSymbolBars } from "./flowModel";
 import { useWatchlistFlowData } from "./useWatchlistFlowData";
@@ -44,66 +28,12 @@ const MARKET_OPTIONS: readonly SegmentedOption<Market>[] = [
 
 const SPARK_WIDTH = 358;
 const SPARK_HEIGHT = 84;
-const PROGRAM_HISTORY_STALE_MS = 15_000;
 
 export interface ProgramSectionProps {
   readonly active: boolean;
   readonly live: boolean;
   readonly symbol: SymbolCode;
   readonly onOpenStock: (symbol: SymbolCode) => void;
-}
-
-function usePhoneSymbolProgram(code: SymbolCode, live: boolean, active: boolean) {
-  const validSymbol = !isIndexCode(code);
-  const historyEnabled = live && validSymbol;
-  const feedActive = active && validSymbol;
-  const serverTimeOrigin = useServerClock((state) => state.serverTimeOrigin);
-  const today = useMemo(() => kstDateOf(serverNow(serverTimeOrigin)), [serverTimeOrigin]);
-  const sourceRevision = useMarketSourceRevision();
-  const [liveState, foldLive, commitLive] = useFrameFold<ProgramLiveState>(() => EMPTY_PROGRAM_LIVE);
-  const resetKeyRef = useRef(`${code}:${today}:${sourceRevision}`);
-
-  const history = useQuery({
-    queryKey: ["program-trades", code, today, sourceRevision],
-    queryFn: ({ signal }) =>
-      getJson<ProgramTradeTimeline>(`/api/symbols/${encodeURIComponent(code)}/program-trades`, signal),
-    enabled: historyEnabled,
-    staleTime: PROGRAM_HISTORY_STALE_MS,
-    refetchOnWindowFocus: false,
-  });
-
-  useEffect(() => {
-    const key = `${code}:${today}:${sourceRevision}`;
-    if (resetKeyRef.current !== key) {
-      resetKeyRef.current = key;
-      commitLive(() => EMPTY_PROGRAM_LIVE);
-    }
-    if (!feedActive) return;
-
-    const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (message) => {
-      if (message.type !== "feed_program" || kstDateOf(message.row.t * 1000) !== today) return;
-      foldLive((state) => reduceProgramLive(state, { type: "row", row: message.row }));
-    });
-
-    return stopFeed;
-  }, [code, today, sourceRevision, feedActive, foldLive, commitLive]);
-
-  const past = useMemo(
-    () => historyRows(history.data?.points ?? [], history.data?.truncated === true),
-    [history.data],
-  );
-  const isFallbackHistory = history.data?.date !== undefined && history.data.date !== today;
-  const historyAhead = useMemo(
-    () => isHistoryFresherThanLive(past, liveState, isFallbackHistory),
-    [past, liveState, isFallbackHistory],
-  );
-  const keptHistory = useMemo(
-    () => (historyAhead ? past : keepProgramHistory(past, liveState.firstLiveTime, isFallbackHistory)),
-    [historyAhead, past, liveState.firstLiveTime, isFallbackHistory],
-  );
-  const latest = historyAhead ? keptHistory.at(-1) : (liveState.latest ?? keptHistory.at(-1));
-
-  return { latest, validSymbol };
 }
 
 function formatKpiEok(value: number | null): string {
@@ -118,7 +48,8 @@ export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSec
   const intradayOn = useOverviewOn("intradayFlow");
   const marketFlow = useMarketFlow(market, "5", { enabled: live && flowOn });
   const marketIntraday = useMarketIntraday(market, { enabled: live && intradayOn });
-  const symbolProgram = usePhoneSymbolProgram(symbol, live, active);
+  const validSymbol = !isIndexCode(symbol);
+  const symbolProgram = useProgramTape(symbol, { active: active && validSymbol });
   const watchFlow = useWatchlistFlowData({ live, leaseQuotes: false });
 
   const overview = useMemo(
@@ -250,7 +181,7 @@ export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSec
           </>
         )}
 
-        {symbolProgram.validSymbol && activeLatest !== undefined && (() => {
+        {validSymbol && activeLatest !== undefined && (() => {
           const netEok = eokFromMillionWon(activeLatest.netAmountMillionWon);
           return (
             <button

@@ -1,4 +1,5 @@
 import type { BookReplayCoverage } from "../api/generated/BookReplayCoverage";
+import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { FeedTrade } from "../api/generated/FeedTrade";
 import type { TradePrint } from "../api/generated/TradePrint";
 import type { TradeTape } from "../api/generated/TradeTape";
@@ -10,6 +11,12 @@ export const MAX_TAPE_ROWS = 500;
 export const MAX_HELD_ROWS = 5_000;
 export const OLDER_PAGE_ROWS = 300;
 export const LOAD_AHEAD_ROWS = 40;
+
+export const tradeHistoryPath = (code: SymbolCode, venue: Venue, pages?: number, minWon = 0): string =>
+  `/api/symbols/${encodeURIComponent(code)}/trades?venue=${venue}&limit=${MAX_TAPE_ROWS}${pages === undefined ? "" : `&pages=${pages}`}${minWon > 0 ? `&min_amount=${minWon}` : ""}`;
+
+export const olderTradesPath = (code: SymbolCode, venue: Venue, untilSecond: number, minWon: number, cursor?: string): string =>
+  `/api/symbols/${encodeURIComponent(code)}/trades/older?venue=${venue}&untilSec=${untilSecond}&minWon=${minWon}&limit=${OLDER_PAGE_ROWS}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
 export const RECENT_RATIO_ROWS = 100;
 
 export const MIN_AMOUNT_OPTIONS = [

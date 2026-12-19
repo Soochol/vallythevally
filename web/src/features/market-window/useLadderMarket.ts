@@ -11,7 +11,6 @@ import { useKrxCloseFilledAt } from "../../stores/callAuctionSession";
 import { useDaySummary } from "../../stores/daySummary";
 import { kstDayOf } from "../../stores/expectedHistory";
 import { useServerMarketClosed } from "../../stores/marketClosed";
-import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { shownAfterHours } from "../book/afterHoursSlot";
@@ -30,7 +29,7 @@ import { type FooterView, footerTotals, footerViewOf, type TotalsChoice } from "
 import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 import { useKrxClose } from "./useKrxClose";
-import { tradeRows } from "./recentTrades";
+import { tradeRowsOf } from "./recentTrades";
 import { useShownVenue } from "./useShownVenue";
 import { useViInfo } from "./useViInfo";
 
@@ -98,11 +97,8 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const replayOrderLock = useBookReplayOrderLock(code, windowId);
   const replay = useBookReplay(code, windowId, true);
   const liveEnabled = windowVisible && replay.kind === "live";
-  const { state: tapeState, dispatch: tapeDispatch } = useTradeTape(marketSocket, code, venue, HISTORY_PAGES, liveEnabled);
-  const shownVenue = tapeState.historyVenue ?? venue;
-  const tradeList = useMemo(() => tradeRows(tapeState, shownVenue), [tapeState, shownVenue]);
-  const hold = useCallback(() => tapeDispatch({ type: "hold" }), [tapeDispatch]);
-  const release = useCallback(() => tapeDispatch({ type: "release" }), [tapeDispatch]);
+  const { state: tapeState, view: tapeView, hold, release } = useTradeTape(code, venue, { active: liveEnabled, historyPages: HISTORY_PAGES });
+  const tradeList = useMemo(() => tradeRowsOf(tapeView), [tapeView]);
   const trades = useMemo<LadderTrades>(
     () => ({ strength: tapeState.strength, sameTimeRatio: tapeState.sameTimeRatio, lastTrade: tapeState.lastTrade, trades: tradeList, hold, release }),
     [tapeState.strength, tapeState.sameTimeRatio, tapeState.lastTrade, tradeList, hold, release],

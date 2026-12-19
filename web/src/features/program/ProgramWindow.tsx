@@ -1,20 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ProgramTradeTimeline } from "../../api/generated/ProgramTradeTimeline";
-import type { SubErrorCode } from "../../api/generated/SubErrorCode";
+import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { getJson } from "../../api/http";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
-import { useFrameFold } from "../../lib/useFrameFold";
-import { useMarketSourceRevision } from "../../stores/kiwoomLink";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
-import { marketSocket } from "../../stores/realtime";
-import { serverNow, useServerClock } from "../../api/serverClock";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useProgramReplay } from "../book-replay/useProgramReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
-import { formatMonthDay, kstDateOf } from "../brokers/history";
+import { formatMonthDay } from "../brokers/history";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { NO_SYMBOL_DATA_EDGE } from "../../lib/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
@@ -31,60 +23,10 @@ import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
 import { FigureButton, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { LOAD_AHEAD_ROWS } from "../../feed/tradeTape";
-import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramOlderBottom, type ProgramRow, reduceProgramLive, rowsOf, trendSparkPoints, widestSoFar, withOlderPoints } from "./program";
-import { useOlderProgram } from "./useOlderProgram";
+import { boldKeys, type ColumnWidths, eokFromMillionWon, formatEokAmount, nonZeroChangeLines, type ProgramLine, type ProgramOlderBottom, type ProgramRow, rowsOf, trendSparkPoints, widestSoFar } from "./program";
+import { useProgramTape } from "./useProgramTape";
 
-const CLOCK_TICK_MS = 60_000;
-const PROGRAM_HISTORY_STALE_MS = 15_000;
-const PROGRAM_HISTORY_GC_MS = 5 * 60_000;
 const quantityFormat = new Intl.NumberFormat("ko-KR");
-
-interface ProgramLiveHeld {
-  readonly live: ProgramLiveState;
-  readonly shownUntilHistory: ProgramLiveState | null;
-}
-
-const EMPTY_PROGRAM_HELD: ProgramLiveHeld = { live: EMPTY_PROGRAM_LIVE, shownUntilHistory: null };
-
-function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number, active: boolean) {
-  const [held, foldHeld] = useFrameFold<ProgramLiveHeld>(() => EMPTY_PROGRAM_HELD);
-  const fold = useCallback((change: (state: ProgramLiveState) => ProgramLiveState) => foldHeld((state) => ({ ...state, live: change(state.live) })), [foldHeld]);
-  const showFreshLive = useCallback(() => foldHeld((state) => (state.shownUntilHistory === null ? state : { ...state, shownUntilHistory: null })), [foldHeld]);
-  const [rejected, setRejected] = useState<SubErrorCode | null>(null);
-  const resetKey = useRef(`${code}:${today}:${sourceRevision}`);
-  const wasActive = useRef(active);
-  useEffect(() => {
-    const key = `${code}:${today}:${sourceRevision}`;
-    if (resetKey.current !== key) {
-      resetKey.current = key;
-      foldHeld(() => EMPTY_PROGRAM_HELD);
-      setRejected(null);
-    }
-    if (!active) {
-      wasActive.current = false;
-      return;
-    }
-    if (!wasActive.current) {
-      wasActive.current = true;
-      foldHeld((state) => ({ live: EMPTY_PROGRAM_LIVE, shownUntilHistory: state.shownUntilHistory ?? state.live }));
-      setRejected(null);
-    }
-    const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
-      if (m.type === "feed_program") {
-        if (kstDateOf(m.row.t * 1000) !== today) return;
-        fold((state) => reduceProgramLive(state, { type: "row", row: m.row }));
-      } else if (m.type === "feed_subscribed" || m.type === "resync") {
-        setRejected(null);
-      } else if (m.type === "sub_error") {
-        setRejected(m.code);
-      }
-    });
-    return () => {
-      stopFeed();
-    };
-  }, [code, today, sourceRevision, active, fold, foldHeld]);
-  return { live: held.shownUntilHistory ?? held.live, rejected, showFreshLive };
-}
 
 const priceText = (row: ProgramRow): string => (row.price === null ? "—" : formatPrice(row.price, false));
 const changeText = (row: ProgramRow): string => withSign(row.netQtyChange, quantityFormat.format(Math.abs(row.netQtyChange)));
@@ -237,85 +179,9 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const isLive = cursor.kind === "live";
   const liveActive = windowVisible && isLive;
   const replay = useProgramReplay(code, cursor, id);
-  const [clockTick, setClockTick] = useState(0);
-  useEffect(() => {
-    if (!liveActive) return;
-    const timer = setInterval(() => setClockTick((tick) => tick + 1), CLOCK_TICK_MS);
-    return () => clearInterval(timer);
-  }, [liveActive]);
-  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
-  const today = useMemo(() => kstDateOf(serverNow(serverTimeOrigin)), [serverTimeOrigin, clockTick, liveActive]);
-  const sourceRevision = useMarketSourceRevision();
-
-  const history = useQuery({
-    queryKey: ["program-trades", code, today, sourceRevision],
-    queryFn: ({ signal }) => getJson<ProgramTradeTimeline>(`/api/symbols/${encodeURIComponent(code)}/program-trades`, signal),
-    enabled: liveActive,
-    staleTime: (query) => {
-      const data = query.state.data;
-      if (!data || data.points.length === 0) return 0;
-      if (data.date != null && data.date !== today) return 0;
-      return PROGRAM_HISTORY_STALE_MS;
-    },
-    gcTime: PROGRAM_HISTORY_GC_MS,
-    refetchOnWindowFocus: false,
-  });
-
-  const { live, rejected, showFreshLive } = useLiveProgram(code, today, sourceRevision, liveActive);
-  const prevLiveActive = useRef(liveActive);
-  const resumeRun = useRef(0);
-  useEffect(() => {
-    if (!prevLiveActive.current && liveActive) {
-      const run = ++resumeRun.current;
-      void history.refetch().finally(() => {
-        if (resumeRun.current === run) showFreshLive();
-      });
-    }
-    if (!liveActive) resumeRun.current += 1;
-    prevLiveActive.current = liveActive;
-  }, [liveActive, history.refetch, showFreshLive]);
+  const tape = useProgramTape(code, { active: liveActive, older: true });
   const feedClosed = useSymbolRegularClosed(code);
-  const rejection = useShownRejection(rejected, feedClosed);
-  const hasLive = live.latest !== null;
-  const historyDate = history.data?.date ?? null;
-  const isFallbackHistory = historyDate !== null && historyDate !== today;
-  const fallbackDate = isFallbackHistory && !hasLive ? historyDate : null;
-
-  const refetchedLiveDay = useRef<string | null>(null);
-  useEffect(() => {
-    if (!liveActive || !hasLive || !isFallbackHistory) return;
-    if (refetchedLiveDay.current === today) return;
-    refetchedLiveDay.current = today;
-    void history.refetch();
-  }, [liveActive, hasLive, isFallbackHistory, today, history.refetch]);
-
-  const older = useOlderProgram(code, history.data, `${code}:${history.dataUpdatedAt}`);
-  const olderRemains = older.bottom.kind !== "end";
-  const historyPoints = useMemo(() => withOlderPoints(history.data?.points ?? [], older.points), [history.data, older.points]);
-  const past = useMemo(() => historyRows(historyPoints, olderRemains), [historyPoints, olderRemains]);
-  const loadsOlder = liveActive && !(isFallbackHistory && live.firstLiveTime !== null);
-  const historyAheadOfLive = useMemo(() => isHistoryFresherThanLive(past, live, isFallbackHistory), [past, live, isFallbackHistory]);
-  const keptHistory = useMemo(
-    () => (historyAheadOfLive ? past : keepProgramHistory(past, live.firstLiveTime, isFallbackHistory)),
-    [historyAheadOfLive, past, live.firstLiveTime, isFallbackHistory],
-  );
-  const keptHistoryLines = useMemo(
-    () => nonZeroChangeLines(keptHistory.map((row): ProgramLine => ({ kind: "row", row }))),
-    [keptHistory],
-  );
-  const keptHistoryTrend = useMemo(
-    () => keptHistory.map((row) => row.netQty),
-    [keptHistory],
-  );
-  const lines = useMemo(
-    () => (historyAheadOfLive || live.lines.length === 0 ? keptHistoryLines : [...keptHistoryLines, ...live.lines]),
-    [historyAheadOfLive, keptHistoryLines, live.lines],
-  );
-  const trend = useMemo(
-    () => (historyAheadOfLive || live.trend.length === 0 ? keptHistoryTrend : [...keptHistoryTrend, ...live.trend]),
-    [historyAheadOfLive, keptHistoryTrend, live.trend],
-  );
-  const latest = historyAheadOfLive ? keptHistory.at(-1) : (live.latest ?? keptHistory.at(-1));
+  const rejection = useShownRejection(tape.rejected, feedClosed);
   const { previousClose: livePreviousClose } = useDayQuote(code, "combined");
   const effectivePreviousClose =
     replay.kind === "past"
@@ -367,14 +233,14 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     );
   }
 
-  const showData = !(history.isPending && !hasLive) && !(history.isError && !hasLive) && !(history.isSuccess && past.length === 0 && !hasLive);
-  const content = history.isPending && !hasLive ? <Skeleton label="프로그램 매매 불러오는 중" />
-    : history.isError && !hasLive ? <ErrorState message="프로그램 매매를 불러오지 못했습니다" retry={() => void history.refetch()} />
-    : history.isSuccess && past.length === 0 && !hasLive ? <HistoryEdgeEmpty edge={NO_SYMBOL_DATA_EDGE} />
-    : <Table lines={lines} previousClose={effectivePreviousClose} bottom={older.bottom} onMore={loadsOlder ? older.load : undefined} droppedLines={live.droppedLines} />;
+  const showData = tape.status === "ready";
+  const content = tape.status === "loading" ? <Skeleton label="프로그램 매매 불러오는 중" />
+    : tape.status === "failed" ? <ErrorState message="프로그램 매매를 불러오지 못했습니다" retry={tape.retry} />
+    : tape.status === "empty" ? <HistoryEdgeEmpty edge={NO_SYMBOL_DATA_EDGE} />
+    : <Table lines={tape.lines} previousClose={effectivePreviousClose} bottom={tape.olderBottom} onMore={tape.loadOlder} droppedLines={tape.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>
-      {showData ? <Summary windowId={id} code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} collapsed={collapsed} /> : !collapsed && <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>}
+      {showData ? <Summary windowId={id} code={code} latest={tape.latest} trend={tape.trend} fallbackDate={tape.fallbackDate} collapsed={collapsed} /> : !collapsed && <WindowToolbar><MarketSymbolName windowId={id} code={code} /></WindowToolbar>}
       {content}
       {statusBar}
     </div>

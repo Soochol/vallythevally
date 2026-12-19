@@ -8,7 +8,7 @@ import type { TradeTape } from "../api/generated/TradeTape";
 import { effectiveRegularHours, type SeriesKey } from "../api/bars";
 import { ApiRequestError, getJson } from "../api/http";
 import type { FeedEvent, FeedRequest, SubEvent } from "../feed/marketSocket";
-import { tradeHistoryPath } from "../features/trades/useTradeTape";
+import { tradeHistoryPath } from "../feed/tradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/hubRoutes";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock } from "../api/serverClock";

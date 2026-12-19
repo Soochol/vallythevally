@@ -28,6 +28,8 @@ const CODE = "005930" as SymbolCode;
 const CELL = windowId("phone-stock-chart");
 const unixKst = (isoDate: string, clock: string) => Date.parse(`${isoDate}T${clock}+09:00`) / 1000;
 const secAt = (hour: number, minute: number, second = 0) => hour * 3600 + minute * 60 + second;
+const quietTrades = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ time: `10:29:${String(59 - index).padStart(2, "0")}`, price: 69_900, quantity: 1, exchange: "krx" as const }));
 
 const CONNECTED_LINK: KiwoomLinkStatus = {
   environment: "real",
@@ -635,6 +637,7 @@ test("F5: highlightOnly ON에서 /trades/older 백필 실패 시 오류·다시 
           venue: "combined",
           trades: [
             { time: "10:30:05", price: 70_100, quantity: 10, exchange: "krx" },
+            ...quietTrades(59),
           ],
           skippedRows: 0,
         },
@@ -698,7 +701,7 @@ test("F19: highlightOnly 해제(minWon=0) 첫 /trades/older가 빈 배열과 non
         body: {
           symbol: CODE,
           venue: "combined",
-          trades: [{ time: "10:30:05", price: 70_100, quantity: 10, exchange: "krx" }],
+          trades: [{ time: "10:30:05", price: 70_100, quantity: 10, exchange: "krx" }, ...quietTrades(59)],
           skippedRows: 0,
         },
       };

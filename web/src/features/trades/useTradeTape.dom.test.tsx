@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import * as http from "../../api/http";
 import { ApiRequestError } from "../../api/http";
+import type { TradePrint } from "../../api/generated/TradePrint";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
-import type { TapeAction } from "../../feed/tradeTape";
-import { useOlderTrades } from "./useOlderTrades";
-import { type HistoryStatus, useTradeTape } from "./useTradeTape";
+import type { TapeView } from "../../feed/tradeTape";
+import { deferred, fakeFeedSocket } from "../../test/fakeFeedSocket";
+import { type TradeTapeOptions, useTradeTape } from "./useTradeTape";
+
+const KST_0900 = Date.parse("2026-12-15T09:00:00+09:00") / 1000;
 
 const limited = () =>
   new ApiRequestError("rate_limited", "한도 초과", {
@@ -15,21 +18,46 @@ const limited = () =>
     retryAt: Math.ceil(Date.now() / 1000) + 1,
   });
 
-const emptyTapeBody: TradeTape = { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 };
-const emptyOlderBody: TradeTapeOlder = { symbol: "005930", venue: "combined", coverage: "collected", trades: [], nextUntilSec: null, gaps: [] };
-const noopSocket = { subscribeFeed: () => () => {} };
+const print = (second: number, price = 70_000, quantity = 10): TradePrint => ({
+  time: `09:00:${String(second).padStart(2, "0")}`,
+  price,
+  quantity,
+  exchange: "krx",
+});
 
-function TapeHarness({ onState, pages }: { readonly onState: (s: { history: HistoryStatus; historyDone: boolean; retry: () => void }) => void; readonly pages?: number }) {
-  const result = useTradeTape(noopSocket, "005930", "combined", pages, true);
-  onState({ history: result.history, historyDone: result.historyDone, retry: result.retry });
-  return null;
+const tapeBody = (trades: TradePrint[], more?: { nextUntilSec: number; nextCursor: string }): TradeTape => ({ symbol: "005930", venue: "combined", trades, skippedRows: 0, ...more });
+
+const olderBody = (trades: TradePrint[], nextUntilSec: number | null, nextCursor?: string): TradeTapeOlder => ({
+  symbol: "005930",
+  venue: "combined",
+  coverage: "collected",
+  trades,
+  nextUntilSec,
+  gaps: [],
+  ...(nextCursor === undefined ? {} : { nextCursor }),
+});
+
+const liveTrades = (second: number, price = 70_100) => ({
+  type: "feed_trades" as const,
+  sub: "s",
+  seq: second,
+  trades: [{ t: KST_0900 + second, price, qty: 5, venue: "krx" as const, strength: 120 }],
+});
+
+function routeJson(route: (path: string) => Promise<unknown> | unknown) {
+  const paths: string[] = [];
+  vi.spyOn(http, "getJson").mockImplementation(async (path: string) => {
+    paths.push(path);
+    return (await route(path)) as never;
+  });
+  return paths;
 }
 
-function OlderHarness({ dispatch, onReady }: { readonly dispatch: (a: TapeAction) => void; readonly onReady: (fn: (until: number, floor: number) => void) => void }) {
-  const load = useOlderTrades("005930", "combined", 0, true, dispatch);
-  onReady(load);
-  return null;
+function renderTape(options: TradeTapeOptions) {
+  return renderHook((props: TradeTapeOptions) => useTradeTape("005930", "combined", props), { initialProps: options });
 }
+
+const prices = (view: TapeView) => view.entries.map((entry) => (entry.kind === "trade" ? entry.price : null));
 
 afterEach(() => {
   cleanup();
@@ -37,89 +65,164 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("useTradeTape and useOlderTrades 429 retry", () => {
-  test("retries full trade history after 429 without retrying the 1-page preview, then fails after 3 consecutive 429s", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const urls: string[] = [];
-    let fullCalls = 0;
-    vi.spyOn(http, "getJson").mockImplementation(async (path: string) => {
-      urls.push(path);
-      if (path.includes("pages=1")) throw limited();
-      fullCalls += 1;
-      if (fullCalls === 1) throw limited();
-      return emptyTapeBody;
-    });
+test("당일 체결을 받은 뒤 들어온 실시간 체결은 맨 위에 붙는다", async () => {
+  routeJson(() => tapeBody([print(3, 70_000), print(1, 69_900)]));
+  const feed = fakeFeedSocket();
+  const { result } = renderTape({ socket: feed.socket });
+  await waitFor(() => expect(result.current.historyDone).toBe(true));
+  expect(result.current.history).toBe("ready");
+  expect(feed.openRequests()).toEqual([{ symbol: "005930", kind: "trades", venue: "combined" }]);
 
-    const latest: { current: { history: HistoryStatus; historyDone: boolean; retry: () => void } | null } = { current: null };
-    const first = render(<TapeHarness onState={(s) => { latest.current = s; }} />);
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(latest.current?.history).toBe("loading");
+  act(() => feed.emit(liveTrades(5)));
+  await waitFor(() => expect(prices(result.current.view)).toEqual([70_100, 70_000, 69_900]));
+});
+
+test("당일 체결보다 먼저 온 실시간 체결은 남고 그 시각 이후의 조회 행은 버린다", async () => {
+  const history = deferred<TradeTape>();
+  routeJson((path) => (path.includes("pages=1") ? new Promise(() => {}) : history.promise));
+  const feed = fakeFeedSocket();
+  const { result } = renderTape({ socket: feed.socket });
+
+  act(() => feed.emit(liveTrades(5)));
+  await waitFor(() => expect(prices(result.current.view)).toEqual([70_100]));
+  expect(result.current.history).toBe("loading");
+
+  await act(async () => history.resolve(tapeBody([print(6, 69_000), print(1, 69_900)])));
+  await waitFor(() => expect(prices(result.current.view)).toEqual([70_100, 69_900]));
+});
+
+test("실시간 구독이 거절되면 사유를 알리고 다시 구독되면 지운다", async () => {
+  routeJson(() => tapeBody([]));
+  const feed = fakeFeedSocket();
+  const { result } = renderTape({ socket: feed.socket });
+
+  act(() => feed.emit({ type: "sub_error", sub: "s", code: "realtime_limit" }));
+  expect(result.current.rejected).toBe("realtime_limit");
+  act(() => feed.emit({ type: "feed_subscribed", sub: "s", kind: "trades" }));
+  expect(result.current.rejected).toBeNull();
+});
+
+test("다시 보이면 당일 체결을 새로 받는 동안 이전 목록을 유지하고 받은 뒤 새 목록으로 바꾼다", async () => {
+  let history = deferred<TradeTape>();
+  history.resolve(tapeBody([print(1, 69_900)]));
+  routeJson((path) => (path.includes("pages=1") ? new Promise(() => {}) : history.promise));
+  const feed = fakeFeedSocket();
+  const { result, rerender } = renderTape({ socket: feed.socket, active: true });
+  await waitFor(() => expect(prices(result.current.view)).toEqual([69_900]));
+
+  rerender({ socket: feed.socket, active: false });
+  expect(feed.openRequests()).toEqual([]);
+  act(() => feed.emit({ type: "sub_error", sub: "s", code: "realtime_limit" }));
+
+  history = deferred<TradeTape>();
+  rerender({ socket: feed.socket, active: true });
+  expect(feed.subscribeCount()).toBe(2);
+  expect(result.current.history).toBe("loading");
+  expect(result.current.rejected).toBeNull();
+  expect(prices(result.current.view)).toEqual([69_900]);
+
+  await act(async () => history.resolve(tapeBody([print(4, 70_200), print(1, 69_900)])));
+  await waitFor(() => expect(prices(result.current.view)).toEqual([70_200, 69_900]));
+  expect(result.current.history).toBe("ready");
+});
+
+test("보이는 행이 원하는 수보다 적으면 이전 묶음을 이어 받고 하루 시작에 닿으면 멈춘다", async () => {
+  const paths = routeJson((path) => {
+    if (path.includes("/trades/older")) {
+      return path.includes("cursor=c2") ? olderBody([print(0, 69_500)], null) : olderBody([print(1, 69_600)], 32_400, "c2");
+    }
+    return tapeBody([print(3, 70_000)], { nextUntilSec: 32_402, nextCursor: "c1" });
+  });
+  const feed = fakeFeedSocket();
+  const { result } = renderTape({ socket: feed.socket, olderRows: 10 });
+
+  await waitFor(() => expect(result.current.view.bottom.kind).toBe("start-of-day"));
+  const older = paths.filter((path) => path.includes("/trades/older"));
+  expect(older).toHaveLength(2);
+  expect(older[0]).toContain("cursor=c1");
+  expect(older[0]).toContain("minWon=0");
+  expect(older[1]).toContain("cursor=c2");
+  expect(prices(result.current.view)).toEqual([70_000, 69_600, 69_500]);
+});
+
+test("원하는 행 수가 없으면 이전 묶음을 받지 않고, 최소 금액을 올려 보이는 행이 줄면 그 금액으로 이전 묶음을 받는다", async () => {
+  const paths = routeJson((path) => {
+    if (path.includes("/trades/older")) return olderBody([], null);
+    return tapeBody([print(5, 70_000, 1_000), print(4, 70_000), print(3, 70_000)], { nextUntilSec: 32_402, nextCursor: "c1" });
+  });
+  const feed = fakeFeedSocket();
+  const { result, rerender } = renderTape({ socket: feed.socket, olderRows: 2 });
+  await waitFor(() => expect(result.current.historyDone).toBe(true));
+  expect(paths.some((path) => path.includes("/trades/older"))).toBe(false);
+
+  rerender({ socket: feed.socket, olderRows: 2, minWon: 10_000_000 });
+  await waitFor(() => expect(paths.filter((path) => path.includes("/trades/older"))).toHaveLength(1));
+  expect(paths.find((path) => path.includes("/trades/older"))).toContain("minWon=10000000");
+});
+
+test("전체 당일 체결은 429 뒤 다시 받고 첫 쪽 미리 받기는 다시 받지 않으며, 세 번 연속 429면 실패로 둔다", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  const urls: string[] = [];
+  let fullCalls = 0;
+  vi.spyOn(http, "getJson").mockImplementation(async (path: string) => {
+    urls.push(path);
+    if (path.includes("pages=1")) throw limited();
+    fullCalls += 1;
+    if (fullCalls === 1) throw limited();
+    return tapeBody([]) as never;
+  });
+  const first = renderTape({ socket: fakeFeedSocket().socket });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3_500);
+  });
+  expect(urls.filter((u) => u.includes("pages=1"))).toHaveLength(1);
+  expect(fullCalls).toBe(2);
+  expect(first.result.current.history).toBe("ready");
+  expect(first.result.current.historyDone).toBe(true);
+  first.unmount();
+
+  let pagedCalls = 0;
+  vi.spyOn(http, "getJson").mockImplementation(async () => {
+    pagedCalls += 1;
+    throw limited();
+  });
+  const second = renderTape({ socket: fakeFeedSocket().socket, historyPages: 3 });
+  for (let i = 0; i < 3; i += 1) {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_500);
     });
-    expect(urls.filter((u) => u.includes("pages=1"))).toHaveLength(1);
-    expect(fullCalls).toBe(2);
-    expect(latest.current?.history).toBe("ready");
-    expect(latest.current?.historyDone).toBe(true);
-    first.unmount();
+  }
+  expect(pagedCalls).toBe(3);
+  expect(second.result.current.history).toBe("failed");
+});
 
-    let pagedCalls = 0;
-    vi.spyOn(http, "getJson").mockImplementation(async () => {
-      pagedCalls += 1;
+test("이전 묶음은 429 뒤 다시 받고, 세 번 연속 429면 실패로 두었다가 다시 시도로 이어 받는다", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  let olderCalls = 0;
+  let olderFails = 3;
+  vi.spyOn(http, "getJson").mockImplementation(async (path: string) => {
+    if (!path.includes("/trades/older")) return tapeBody([print(3)], { nextUntilSec: 32_402, nextCursor: "c1" }) as never;
+    olderCalls += 1;
+    if (olderFails > 0) {
+      olderFails -= 1;
       throw limited();
-    });
-    const second = render(<TapeHarness pages={3} onState={(s) => { latest.current = s; }} />);
-    for (let i = 0; i < 3; i += 1) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(3_500);
-      });
     }
-    expect(pagedCalls).toBe(3);
-    expect(latest.current?.history).toBe("failed");
-    second.unmount();
+    return olderBody([print(1, 69_000)], null) as never;
   });
-
-  test("useOlderTrades retries after 429 and dispatches older-failed after 3 consecutive 429s", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const actions: TapeAction[] = [];
-    let load!: (until: number, floor: number) => void;
-    let calls = 0;
-    vi.spyOn(http, "getJson").mockImplementation(async () => {
-      calls += 1;
-      if (calls === 1) throw limited();
-      return emptyOlderBody;
-    });
-    const first = render(<OlderHarness dispatch={(a) => actions.push(a)} onReady={(fn) => { load = fn; }} />);
-    act(() => load(32_400, 0));
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(actions.map((a) => a.type)).toEqual(["older-start"]);
+  const { result } = renderTape({ socket: fakeFeedSocket().socket, olderRows: 10 });
+  for (let i = 0; i < 4; i += 1) {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_500);
     });
-    expect(calls).toBe(2);
-    expect(actions.map((a) => a.type)).toEqual(["older-start", "older"]);
-    first.unmount();
+  }
+  expect(olderCalls).toBe(3);
+  expect(result.current.view.bottom.kind).toBe("failed");
 
-    const failActions: TapeAction[] = [];
-    let failCalls = 0;
-    vi.spyOn(http, "getJson").mockImplementation(async () => {
-      failCalls += 1;
-      throw limited();
-    });
-    const second = render(<OlderHarness dispatch={(a) => failActions.push(a)} onReady={(fn) => { load = fn; }} />);
-    act(() => load(32_400, 0));
-    for (let i = 0; i < 3; i += 1) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(3_500);
-      });
-    }
-    expect(failCalls).toBe(3);
-    expect(failActions.map((a) => a.type)).toEqual(["older-start", "older-failed"]);
-    second.unmount();
+  act(() => result.current.retryOlder());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
   });
+  expect(olderCalls).toBe(4);
+  expect(result.current.view.bottom.kind).toBe("start-of-day");
+  expect(prices(result.current.view)).toEqual([70_000, 69_000]);
 });
