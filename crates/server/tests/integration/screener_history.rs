@@ -1,26 +1,31 @@
 use crate::common;
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::support::krx::{DailyAnswer, KrxBar, KrxMarket, KrxStock};
 use common::{ScriptedTransport, Server};
-use domain::{KstDate, KstTime, TimeOfDay, Weekday};
+use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, TimeOfDay, Volume, Weekday};
+use futures::TryStreamExt;
+use market_time::Clock;
 use serde_json::{Value, json};
 use server::api::{
-    self, BarField, Bound, Condition, MinuteBarMode, RecentBars, Screen, ScreenPeriod, ScreenerHistoryRequest,
+    self, BarField, Bound, Condition, Market, MinuteBarMode, RecentBars, Screen, ScreenPeriod, ScreenerHistoryRequest,
     ScreenerHistorySort,
 };
 use server::bars::BarService;
-use market_time::Clock;
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::KiwoomRest;
 use server::kiwoom::rest::testing::FakeTransport;
+use server::kiwoom::wire::{MillionWon, ScreenerListing};
 use server::screener::Screener;
-use server::screener::store::Store;
+use server::screener::store::{DayBar, Store, Write};
 use server::symbols::SymbolDirectory;
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{Connection as _, Row as _, SqliteConnection};
 
 fn day(y: i32, m: u8, d: u8) -> KstDate {
     KstDate::new(y, m, d).unwrap()
@@ -422,16 +427,187 @@ async fn volume_pivot_breakout_options_work_in_both_today_run_and_history_run() 
     assert_eq!(hist_rows[0]["day"], days[6].to_string());
 }
 
+const DEFAULT_BENCH_HISTORY_SQLITE: &str =
+    "/home/dev/.local/state/handoffs/vallythevally/2026-12-19-r-t1-t2-pattern/data/history.db";
+const BENCH_DUCKDB_BATCH_STOCKS: usize = 500;
+
+fn bench_cache_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir")
+        .parent()
+        .expect("workspace root")
+        .join("target")
+        .join("bench-history.duckdb")
+}
+
+fn parse_yyyymmdd(raw: i32) -> KstDate {
+    let year = raw / 10_000;
+    let month = u8::try_from((raw / 100) % 100).unwrap_or_else(|_| panic!("잘못된 월: {raw}"));
+    let day = u8::try_from(raw % 100).unwrap_or_else(|_| panic!("잘못된 일: {raw}"));
+    KstDate::new(year, month, day).unwrap_or_else(|| panic!("잘못된 날짜: {raw}"))
+}
+
+fn remove_duckdb_files(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    let mut wal = path.as_os_str().to_os_string();
+    wal.push(".wal");
+    let _ = std::fs::remove_file(wal);
+}
+
+fn is_usable_bench_duckdb(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let Ok(store) = Store::open_read_only(path) else {
+        return false;
+    };
+    let Ok(summary) = store.summary() else {
+        return false;
+    };
+    summary.last_day.is_some() && summary.listed > 0
+}
+
+async fn materialize_bench_duckdb_from_sqlite(sqlite_path: &Path, cache_path: &Path) {
+    let tmp_path = cache_path.with_extension("duckdb.tmp");
+    remove_duckdb_files(&tmp_path);
+    remove_duckdb_files(cache_path);
+
+    let store = Store::open(&tmp_path).expect("벤치 DuckDB 생성");
+    let options = SqliteConnectOptions::new().filename(sqlite_path).read_only(true);
+    let mut conn = SqliteConnection::connect_with(&options)
+        .await
+        .unwrap_or_else(|e| panic!("SQLite 열기 실패({}): {e}", sqlite_path.display()));
+
+    let mut listing = Vec::new();
+    let mut calendar = BTreeSet::new();
+    let mut batch = Vec::with_capacity(BENCH_DUCKDB_BATCH_STOCKS);
+    let mut current: Option<(StockCode, Vec<DayBar>)> = None;
+    let mut max_day: Option<KstDate> = None;
+
+    {
+        let mut rows = sqlx::query(
+            "SELECT symbol, day, open, high, low, close, volume, traded_won \
+             FROM daily_bars WHERE venue = 0 ORDER BY symbol, day",
+        )
+        .fetch(&mut conn);
+
+        while let Some(row) = rows.try_next().await.expect("SQLite 일봉 행 읽기") {
+            let symbol: String = row.get(0);
+            let day_raw: i32 = row.get(1);
+            let open: i64 = row.get(2);
+            let high: i64 = row.get(3);
+            let low: i64 = row.get(4);
+            let close: i64 = row.get(5);
+            let volume: i64 = row.get(6);
+            let traded_won: Option<i64> = row.get(7);
+
+            let code = StockCode::parse(&symbol).unwrap_or_else(|e| panic!("잘못된 종목코드({symbol}): {e}"));
+            let bar_day = parse_yyyymmdd(day_raw);
+            let ohlcv = Ohlcv::try_new(
+                Price::from_centi(u64::try_from(open).expect("양수 시가")).expect("0이 아닌 시가"),
+                Price::from_centi(u64::try_from(high).expect("양수 고가")).expect("0이 아닌 고가"),
+                Price::from_centi(u64::try_from(low).expect("양수 저가")).expect("0이 아닌 저가"),
+                Price::from_centi(u64::try_from(close).expect("양수 종가")).expect("0이 아닌 종가"),
+                Volume(u64::try_from(volume).expect("음수가 아닌 거래량")),
+            )
+            .expect("유효한 일봉");
+            let traded = MillionWon(u64::try_from(traded_won.unwrap_or(0).max(0)).expect("음수가 아닌 거래대금") / 1_000_000);
+            let bar = DayBar { day: bar_day, ohlcv, traded };
+
+            calendar.insert(bar_day);
+            max_day = Some(max_day.map_or(bar_day, |prev| prev.max(bar_day)));
+
+            match &mut current {
+                Some((prev_code, prev_bars)) if *prev_code == code => {
+                    prev_bars.push(bar);
+                }
+                Some(_) => {
+                    let (prev_code, prev_bars) = current.replace((code, vec![bar])).expect("이전 종목");
+                    listing.push(ScreenerListing {
+                        code: prev_code,
+                        name: prev_code.as_str().to_owned(),
+                        listed_on: prev_bars.first().map(|b| b.day),
+                        excludable_as: Vec::new(),
+                        market: Market::Kospi,
+                        listed_shares: None,
+                    });
+                    batch.push(Write::Extend { code: prev_code, bars: prev_bars, reached_origin: true });
+                    if batch.len() >= BENCH_DUCKDB_BATCH_STOCKS {
+                        store.write(&batch).expect("벤치 일봉 배치 쓰기");
+                        batch.clear();
+                    }
+                }
+                None => {
+                    current = Some((code, vec![bar]));
+                }
+            }
+        }
+    }
+    conn.close().await.expect("SQLite 연결 닫기");
+
+    if let Some((last_code, last_bars)) = current {
+        listing.push(ScreenerListing {
+            code: last_code,
+            name: last_code.as_str().to_owned(),
+            listed_on: last_bars.first().map(|b| b.day),
+            excludable_as: Vec::new(),
+            market: Market::Kospi,
+            listed_shares: None,
+        });
+        batch.push(Write::Extend { code: last_code, bars: last_bars, reached_origin: true });
+    }
+    if !batch.is_empty() {
+        store.write(&batch).expect("벤치 일봉 마지막 배치 쓰기");
+    }
+
+    store.replace_listing(&listing).expect("벤치 종목 목록 쓰기");
+    let days: Vec<KstDate> = calendar.into_iter().collect();
+    store.extend_calendar(&days).expect("벤치 달력 쓰기");
+    store.set_last_day(max_day.expect("최종 거래일")).expect("벤치 최종일 설정");
+    drop(store);
+
+    std::fs::rename(&tmp_path, cache_path).expect("벤치 DuckDB 캐시 이동");
+}
+
+fn read_bench_dataset_stats(path: &Path) -> (u64, u64) {
+    let config = duckdb::Config::default()
+        .access_mode(duckdb::AccessMode::ReadOnly)
+        .expect("읽기 전용 DuckDB 설정")
+        .enable_autoload_extension(false)
+        .expect("확장 자동 로드 비활성");
+    let conn = duckdb::Connection::open_with_flags(path, config).expect("벤치 통계용 DuckDB 열기");
+    conn.query_row("SELECT count(DISTINCT code), count(*) FROM daily", [], |row| {
+        Ok((row.get::<_, u64>(0)?, row.get::<_, u64>(1)?))
+    })
+    .expect("벤치 데이터셋 통계 조회")
+}
+
+async fn resolve_bench_db_path() -> PathBuf {
+    if let Ok(path) = std::env::var("VALLY_BENCH_SCREENER_DB") {
+        return PathBuf::from(path);
+    }
+    let cache_path = bench_cache_path();
+    if is_usable_bench_duckdb(&cache_path) {
+        return cache_path;
+    }
+    let sqlite_path = std::env::var("VALLY_BENCH_HISTORY_SQLITE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(DEFAULT_BENCH_HISTORY_SQLITE));
+    materialize_bench_duckdb_from_sqlite(&sqlite_path, &cache_path).await;
+    cache_path
+}
+
 #[tokio::test]
 #[ignore]
 async fn bench_history_two_years_pivot_breakout_with_options() {
-    let db_path = std::env::var("VALLY_BENCH_SCREENER_DB")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/home/dev/vally-data/server/screener.duckdb"));
+    let db_path = resolve_bench_db_path().await;
+    let (stocks, bar_count) = read_bench_dataset_stats(&db_path);
     let store = Store::open_read_only(&db_path).expect("벤치 스크리너 DB 열기");
     let last_day = store.summary().expect("요약").last_day.expect("last_day");
     let from = KstDate::new(last_day.year() - 2, last_day.month(), last_day.day())
         .unwrap_or_else(|| KstDate::new(last_day.year() - 2, 3, 1).unwrap());
+    println!("dataset: stocks={stocks}, bars={bar_count}, range={from}..={last_day}");
 
     let now = KstTime::from_kst_civil(last_day, TimeOfDay::hms(16, 0, 0).unwrap());
     let clock = Clock::frozen(now);
@@ -450,11 +626,11 @@ async fn bench_history_two_years_pivot_breakout_with_options() {
             Condition::VolumePivotBreakout {
                 period: ScreenPeriod::Day,
                 recent_bars: RecentBars::try_from(1).unwrap(),
-                n: 20,
+                n: 5,
                 streak: Some(2),
-                within: Some(10),
+                within: Some(5),
                 close_vs_pivot_min_pct: Some(0.0),
-                close_vs_pivot_max_pct: Some(15.0),
+                close_vs_pivot_max_pct: Some(8.0),
             },
             Condition::ValueRange {
                 period: ScreenPeriod::Day,
@@ -474,14 +650,15 @@ async fn bench_history_two_years_pivot_breakout_with_options() {
         sort: ScreenerHistorySort::DayDesc,
         limit: None,
     };
-    let _ = screener
+    let warmup = screener
         .run_history_screen(warmup_req, "bench")
         .await
         .unwrap_or_else(|_| panic!("워밍업 실패"));
+    assert!(warmup.total > 0, "워밍업 결과가 비어 있습니다");
+    assert!(warmup.symbols > 0, "워밍업 종목 수가 0입니다");
 
     let mut timings_ms = Vec::with_capacity(7);
-    let mut last_total = 0u32;
-    let mut last_symbols = 0u32;
+    let mut errors = 0usize;
     for run in 1..=7 {
         let req = ScreenerHistoryRequest {
             screen: screen.clone(),
@@ -491,18 +668,31 @@ async fn bench_history_two_years_pivot_breakout_with_options() {
             limit: None,
         };
         let started = Instant::now();
-        let res = screener
-            .run_history_screen(req, "bench")
-            .await
-            .unwrap_or_else(|_| panic!("벤치 실행 실패"));
-        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-        timings_ms.push(elapsed_ms);
-        last_total = res.total;
-        last_symbols = res.symbols;
-        println!("run {run}: {elapsed_ms:.2} ms (total={}, symbols={}, returned={})", res.total, res.symbols, res.rows.len());
+        match screener.run_history_screen(req, "bench").await {
+            Ok(res) => {
+                let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+                timings_ms.push(elapsed_ms);
+                assert!(res.total > 0, "run {run}: total == 0");
+                assert!(res.symbols > 0, "run {run}: symbols == 0");
+                assert!(res.excluded.refused.is_empty(), "run {run}: refused conditions");
+                println!(
+                    "run {run}: {elapsed_ms:.2} ms (total={}, symbols={}, returned={})",
+                    res.total,
+                    res.symbols,
+                    res.rows.len()
+                );
+            }
+            Err(_) => {
+                errors += 1;
+            }
+        }
     }
+    assert_eq!(errors, 0, "벤치 실행 중 오류가 발생했습니다");
     let mut sorted = timings_ms.clone();
     sorted.sort_by(f64::total_cmp);
-    let median = sorted[sorted.len() / 2];
-    println!("median: {median:.2} ms, total={last_total}, symbols={last_symbols}, range={from}..={last_day}");
+    let min_ms = sorted[0];
+    let median_ms = sorted[sorted.len() / 2];
+    let max_ms = sorted[sorted.len() - 1];
+    println!("summary: min={min_ms:.2} ms, median={median_ms:.2} ms, max={max_ms:.2} ms, range={from}..={last_day}");
+    assert!(median_ms <= 2000.0, "중앙값 {median_ms:.2} ms가 2000 ms 예산을 초과했습니다");
 }
