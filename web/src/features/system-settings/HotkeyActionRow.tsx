@@ -1,5 +1,5 @@
 import { type HotkeyActionDef, keyLabel } from "../../lib/hotkeys";
-import { CloseIcon, PlusIcon, WarningIcon } from "../../ui/icons";
+import { CloseIcon, WarningIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import { HotkeyKeyPieces } from "./HotkeyKeyPieces";
 import { keyPieces } from "./hotkeysView";
@@ -32,24 +32,23 @@ export function HotkeyActionRow({ action, keys, changed, recording, notice, noti
           {changed && <Badge tone="accent">바꿈</Badge>}
         </span>
         <span className="hk-keys">
-          {keys.length === 0 && !recording && <span className="text-s text-text-3">없음</span>}
           {keys.map((key) => (
             <span key={key} className="hk-key">
               <HotkeyKeyPieces pieces={keyPieces(key)} />
               <button type="button" className="icon-btn hk-key-remove" aria-label={`${action.name}에서 ${keyLabel(key)} 빼기`} onClick={() => onRemove(key)}>
-                <CloseIcon size={12} />
+                <CloseIcon size={10} />
               </button>
             </span>
           ))}
-          {recording ? (
-            <button type="button" className="ui-chip hk-recording" aria-label={`${action.name}에 키 더하기`} aria-pressed onClick={onRecord}>
-              키를 누르세요 · Esc 취소
-            </button>
-          ) : (
-            <button type="button" className="icon-btn hk-key-add" aria-label={`${action.name}에 키 더하기`} aria-pressed={false} onClick={onRecord}>
-              <PlusIcon size={14} />
-            </button>
-          )}
+          <button
+            type="button"
+            className={recording ? "ui-chip hk-recording" : "btn-ghost btn-sm hk-key-add"}
+            aria-label={`${action.name}에 키 추가`}
+            aria-pressed={recording}
+            onClick={onRecord}
+          >
+            {recording ? "키를 누르세요 · Esc 취소" : "키 추가"}
+          </button>
         </span>
         {changed && <button type="button" className="btn-ghost btn-sm" onClick={onReset}>처음 값</button>}
       </div>

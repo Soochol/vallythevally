@@ -17,27 +17,37 @@
   .hk-pieces { display: inline-flex; align-items: center; gap: var(--s0); }
   .hk-combo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); min-height: calc(var(--fs-xl) * 1.15); }
   .hk-combo .ui-kbd { min-width: var(--ctl-m); height: var(--ctl-m); padding-inline: var(--s2); font-size: var(--fs-m); font-weight: 500; }
-  .hk-key .ui-kbd, .hk-locked .ui-kbd { font-weight: 500; }
+  .hk-key .ui-kbd { color: var(--text); font-weight: 500; }
+  .hk-locked .ui-kbd { font-weight: 500; }
   .hk-tools { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-inline: calc(-1 * var(--sys-body-px)); padding: var(--s1) var(--sys-body-px) var(--s2); background: var(--overlay); }
   .hk-group { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
   .hk-group-title { width: 100%; padding-bottom: var(--s1); font-size: var(--fs-s); font-weight: 500; color: var(--text-3); }
   .hk-rows { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
   .hk-row { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-s); padding-inline: var(--s2); margin-inline: calc(-1 * var(--s2)); }
-  .hk-row:hover { background: var(--hover); }
+  .hk-row:is(:hover, :focus-within) { background: var(--hover); }
   .hk-row[data-recording] { background: var(--accent-soft); }
   .hk-row[data-notice] { grid-column: 1 / -1; }
-  .hk-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-height: var(--ctl-l); }
+  .hk-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-height: var(--ctl-l); padding-block: var(--s0); }
   .hk-name { display: flex; flex: 1 1 calc(var(--s6) * 4); flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; font-size: var(--fs-m); color: var(--text); }
   .hk-keys { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1); margin-left: auto; }
-  .hk-key { display: inline-flex; align-items: center; gap: var(--s1); }
-  .hk-key-remove, .hk-key-add { width: var(--ctl-s); height: var(--ctl-s); color: var(--text-3); }
-  .hk-key-remove:hover, .hk-key-add:hover { color: var(--text); }
+  .hk-key { display: inline-flex; align-items: center; min-height: var(--ctl-s); padding-inline: var(--s1) 0; border-radius: var(--r-s); box-shadow: var(--ring-line); transition: box-shadow var(--dur-fast) var(--ease); }
+  .hk-key:has(.hk-key-remove:is(:hover, :focus-visible)) { box-shadow: var(--ring-strong); }
+  .hk-key:has(.hk-key-remove:is(:hover, :focus-visible)) .ui-kbd { text-decoration: line-through; color: var(--text-3); }
+  .hk-key-remove { border-radius: 0 var(--r-s) var(--r-s) 0; color: var(--text-3); transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+  .hk-key-remove:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+  .hk-key-add { color: var(--text-3); font-weight: 400; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+  .hk-key-add:hover { box-shadow: var(--ring-strong); }
   .hk-recording { color: var(--text); }
   .hk-more { display: inline-flex; align-items: center; gap: var(--s1); padding: var(--s1) 0; color: var(--text-3); font-size: var(--fs-s); }
   .hk-more:hover { color: var(--text); }
   .hk-locked { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); width: 100%; gap: var(--s2) var(--s4); padding-block: var(--s1); font-size: var(--fs-m); }
   .hk-changes { display: grid; gap: var(--s1); max-height: calc(var(--s6) * 8); margin-top: var(--s2); overflow-y: auto; font-size: var(--fs-s); }
   .hk-changes li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s1) var(--s3); }
+  @media (hover: hover) and (pointer: fine) {
+    .hk-row:not(:hover, :focus-within, [data-recording]) .hk-key { box-shadow: none; }
+    .hk-row:not(:hover, :focus-within, [data-recording]) .hk-key-remove { opacity: 0; }
+    .hk-row:has(.hk-key):not(:hover, :focus-within, [data-recording]) .hk-key-add { opacity: 0; }
+  }
   @media (width < 60rem) {
     .hk-map { grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: var(--s2); }
     .hk-kbd { justify-content: center; }
@@ -47,6 +57,9 @@
   }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
     .hk-locked { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (width < 48rem), (hover: none), (pointer: coarse) {
+    .hk-key { padding-inline: var(--s2) 0; }
     .hk-more, .hk-key-remove, .hk-key-add { min-height: var(--touch-min); min-width: var(--touch-min); }
   }
 }
