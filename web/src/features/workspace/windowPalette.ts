@@ -13,6 +13,7 @@ export const LINK_ROLE_DISPLAY: Readonly<Record<LinkRole, LinkRoleDisplay>> = Ob
 });
 
 export const WINDOW_KEYWORDS: Readonly<Partial<Record<WindowKind, string>>> = Object.freeze({
+  normal_order: "일반주문 매수 매도 주문 지정가 시장가 최유리 order",
   investors: "투자자 수급 기관 외국인",
   news: "뉴스 기사 공시 news",
 });

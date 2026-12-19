@@ -327,6 +327,7 @@ function restoreWindow(raw: LayoutWindow, lists: readonly Watchlist[], gridOverr
     }
     case "themes":
     case "whale":
+    case "normal_order":
       return { ...base, kind: raw.kind };
     case "chart":
       break;

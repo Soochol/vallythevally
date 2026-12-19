@@ -1,4 +1,5 @@
 import type { OrderCommand } from "../../api/generated/OrderCommand";
+import type { OrderType } from "../../api/generated/OrderType";
 import type { NotedCommand } from "../../orders/order/notedCommand";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderRejectReason } from "../../api/generated/OrderRejectReason";
@@ -110,8 +111,11 @@ export const CANCEL_REFUSAL: Readonly<Record<Exclude<CancelPlan["kind"], "ready"
 
 const won = (price: number): string => `${formatPrice(price, false)}원`;
 
-export const statusOfSending = (side: OrderSide, quantity: number, price: number): OrderStatus =>
-  ({ tone: "info", text: `${PENDING_TEXT.sending} · ${SIDE_LABEL[side]} ${quantity.toLocaleString("ko-KR")} · ${won(price)}` });
+const priceOrTypeText = (price: number, orderType: OrderType): string =>
+  orderType === "market" ? "시장가" : orderType === "best_limit" ? "최유리" : won(price);
+
+export const statusOfSending = (side: OrderSide, quantity: number, price: number, orderType: OrderType = "limit"): OrderStatus =>
+  ({ tone: "info", text: `${PENDING_TEXT.sending} · ${SIDE_LABEL[side]} ${quantity.toLocaleString("ko-KR")} · ${priceOrTypeText(price, orderType)}` });
 
 export const statusOfCanceling = (target?: { readonly side: OrderSide; readonly price: number }): OrderStatus =>
   ({ tone: "info", text: target ? `${PENDING_TEXT.canceling} · ${SIDE_LABEL[target.side]} ${won(target.price)}` : PENDING_TEXT.canceling });

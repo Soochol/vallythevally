@@ -58,7 +58,7 @@ FEATURE_SPEC_PREFIXES = {
     "market-window": ("market-window", "market-windows", "mw-render"),
     "menu": ("context-menu-dismissal", "float-menus", "browser-contextmenu"),
     "news": ("direct-news",),
-    "order": ("win-order", "order-", "multi-broker-order"),
+    "order": ("win-order", "win-normal-order", "order-", "multi-broker-order"),
     "overlay": ("overlay-input", "shared-overlays", "tooltip"),
     "page-rail": ("page-frame", "page-rail"),
     "pages": ("page-frame",),

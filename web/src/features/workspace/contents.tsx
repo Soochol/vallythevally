@@ -32,6 +32,7 @@ export const WINDOW_CONTENT: { readonly [K in WindowKind]: WindowContent } = {
   program: lazyWindow(() => import("../program/ProgramWindow"), "ProgramWindow"),
   brokers: lazyWindow(() => import("../brokers/BrokersWindow"), "BrokersWindow"),
   order: lazyWindow(() => import("../order/OrderWindow"), "OrderWindow"),
+  normal_order: lazyWindow(() => import("../order/NormalOrderWindow"), "NormalOrderWindow"),
   ranking: lazyWindow(() => import("../ranking/RankingWindow"), "RankingWindow"),
   premarket: lazyWindow(() => import("../premarket/PreMarketWindow"), "PreMarketWindow"),
   themes: lazyWindow(() => import("../themes/ThemesWindow"), "ThemesWindow"),

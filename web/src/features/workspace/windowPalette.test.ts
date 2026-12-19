@@ -13,6 +13,8 @@ describe("windowPalette", () => {
     expect(matchesWindowKind("chart", "차트")).toBe(true);
     expect(matchesWindowKind("chart", "ㅊㅌ")).toBe(true);
     expect(matchesWindowKind("order", "ㅎㄱㅈㅁ")).toBe(true);
+    expect(matchesWindowKind("normal_order", "ㅇㅂㅈㅁ")).toBe(true);
+    expect(matchesWindowKind("normal_order", "일반주문")).toBe(true);
     expect(matchesWindowKind("whale", "ㄱㄹㅊㄱ")).toBe(true);
     expect(matchesWindowKind("tape_matrix", "호가미니")).toBe(true);
     expect(matchesWindowKind("watchlist", "WATCH")).toBe(true);

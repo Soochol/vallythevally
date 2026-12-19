@@ -8,6 +8,7 @@ import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useLayoutStore } from "../../stores/layout";
+import { publishPricePick, useHasMatchingNormalOrder } from "../../stores/pricePick";
 import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { type WindowReplayActions, useWindowReplayActions } from "../book-replay/useWindowReplayActions";
@@ -158,6 +159,11 @@ function OrderBody({
   const accountRef = choice.current?.ref ?? null;
   const headTime = replayHeadTimeOf(replay);
   const exitReplay = useStableCallback(() => exitOrderLock(code, id));
+  const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
+  const hasMatchingNormalOrder = useHasMatchingNormalOrder(id, code);
+  const handlePriceClick = useCallback((price: number) => {
+    publishPricePick({ symbol: code, link: windowLink, price, sourceKind: "order" });
+  }, [code, windowLink]);
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, id, code));
   const [kept] = useState(() => { const { prefs } = useUiStore.getState(); return prefs.orderSettings.keepLastEntry ? prefs.orderEntries[entryKey] ?? null : null; });
   const [input, setInput] = useState(kept === null ? String(DEFAULT_ORDER_QUANTITY) : String(kept.quantity));
@@ -382,7 +388,7 @@ function OrderBody({
             {isReplayGap(replay) ? <ReplayGapEmpty at={replay.at} gap={replay.gap} actions={replayActions} /> : <EmptyState title={replay.reason} />}
           </>
         ) : shownLadder ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} replayGroups={replay.kind === "past" ? ladderOrders : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} scrollMemory={ladderScroll} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={replay.kind === "past" ? ladderFills : null} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} />
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} replayGroups={replay.kind === "past" ? ladderOrders : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} scrollMemory={ladderScroll} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={replay.kind === "past" ? ladderFills : null} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} onPriceClick={replay.kind === "live" && !replayLocked && hasMatchingNormalOrder ? handlePriceClick : undefined} />
         ) : feed.snapshotFailed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} />
         ) : (

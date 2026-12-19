@@ -1,0 +1,144 @@
+// @vitest-environment happy-dom
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+import { windowId } from "../../layout/kinds";
+import { useLayoutStore } from "../../stores/layout";
+import { publishPricePick, usePricePickStore } from "../../stores/pricePick";
+import { marketSocket } from "../../stores/realtime";
+import { useUiStore } from "../../stores/ui";
+import { renderWithProviders } from "../../test/domHarness";
+import { resetDomAfterEach } from "../../test/domSetup";
+import { NormalOrderWindow } from "./NormalOrderWindow";
+import { BASE, CODE, openOrder, SETTINGS_CHART, setupOrderEnv } from "./orderTestHarness";
+
+afterEach(() => {
+  marketSocket.stop();
+  usePricePickStore.getState().clear();
+});
+
+resetDomAfterEach();
+
+function setupNormalOrderLayout(link: "a" | "b" | null = "a") {
+  const id = windowId("normal-order-1");
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, period: "D", chartSettings: SETTINGS_CHART },
+        { id, link, kind: "normal_order" },
+      ],
+    },
+  }));
+  return id;
+}
+
+const inputOf = (testId: string): HTMLInputElement => screen.getByTestId(testId) as HTMLInputElement;
+const buttonOf = (testId: string): HTMLButtonElement => screen.getByTestId(testId) as HTMLButtonElement;
+
+test("지정가·시장가·최유리 주문을 OrderPlaceInput의 orderType과 함께 전송한다", async () => {
+  const env = setupOrderEnv({
+    orderable: { amount: 20_000_000, cashAmount: 10_000_000, quantity: 285, cashQuantity: 142, unpaid: 0, deposit: 10_000_000, appliedRate: 40 },
+  });
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, orderSettings: { ...s.prefs.orderSettings, confirmOrders: false } } }));
+  const id = setupNormalOrderLayout("a");
+  renderWithProviders(<NormalOrderWindow id={id} />);
+
+  await waitFor(() => {
+    expect(inputOf("normal-order-price-input").value).toBe("70,000");
+  });
+
+  fireEvent.click(buttonOf("normal-order-submit"));
+  await waitFor(() => {
+    expect(env.placedBodies().length).toBe(1);
+  });
+  expect(env.placedBodies()[0]).toMatchObject({ code: CODE, side: "buy", orderType: "limit", price: BASE, quantity: 10 });
+
+  fireEvent.click(buttonOf("normal-order-type-market"));
+  expect(inputOf("normal-order-price-input").disabled).toBe(true);
+  fireEvent.click(buttonOf("normal-order-submit"));
+  await waitFor(() => {
+    expect(env.placedBodies().length).toBe(2);
+  });
+  expect(env.placedBodies()[1]).toMatchObject({ code: CODE, side: "buy", orderType: "market", quantity: 10 });
+  expect(env.placedBodies()[1]!.price).toBeUndefined();
+
+  fireEvent.click(buttonOf("normal-order-type-best_limit"));
+  fireEvent.click(buttonOf("normal-order-submit"));
+  await waitFor(() => {
+    expect(env.placedBodies().length).toBe(3);
+  });
+  expect(env.placedBodies()[2]).toMatchObject({ code: CODE, side: "buy", orderType: "best_limit", quantity: 10 });
+  expect(env.placedBodies()[2]!.price).toBeUndefined();
+});
+
+test("한도 초과 시 고정 1줄 게이지에서 버튼을 잠그고 최대로 맞추기로 복구한다", async () => {
+  setupOrderEnv({
+    orderable: { amount: 2_100_000, cashAmount: 2_100_000, quantity: 30, cashQuantity: 30, unpaid: 0, deposit: 2_100_000, appliedRate: 100 },
+  });
+  const id = setupNormalOrderLayout("a");
+  renderWithProviders(<NormalOrderWindow id={id} />);
+
+  await waitFor(() => {
+    expect(inputOf("normal-order-price-input").value).toBe("70,000");
+  });
+
+  fireEvent.change(inputOf("normal-order-qty-input"), { target: { value: "50" } });
+  expect(buttonOf("normal-order-submit").disabled).toBe(true);
+  expect(screen.getByTestId("normal-order-limit-danger").textContent).toContain("한도 초과");
+
+  fireEvent.click(buttonOf("normal-order-limit-fix"));
+  expect(inputOf("normal-order-qty-input").value).toBe("30");
+  expect(buttonOf("normal-order-submit").disabled).toBe(false);
+});
+
+test("같은 연동 색과 같은 종목의 가격 클릭만 지정가로 전환하며 반영한다", async () => {
+  setupOrderEnv();
+  const id = setupNormalOrderLayout("a");
+  renderWithProviders(<NormalOrderWindow id={id} />);
+
+  await waitFor(() => {
+    expect(inputOf("normal-order-price-input").value).toBe("70,000");
+  });
+
+  fireEvent.click(buttonOf("normal-order-type-market"));
+  expect(buttonOf("normal-order-type-market").getAttribute("aria-pressed")).toBe("true");
+
+  act(() => {
+    publishPricePick({ symbol: CODE, link: "b", price: 71_000, sourceKind: "book" });
+  });
+  expect(buttonOf("normal-order-type-market").getAttribute("aria-pressed")).toBe("true");
+
+  act(() => {
+    publishPricePick({ symbol: "000660", link: "a", price: 185_000, sourceKind: "book" });
+  });
+  expect(buttonOf("normal-order-type-market").getAttribute("aria-pressed")).toBe("true");
+
+  act(() => {
+    publishPricePick({ symbol: CODE, link: "a", price: 70_300, sourceKind: "book" });
+  });
+  expect(buttonOf("normal-order-type-limit").getAttribute("aria-pressed")).toBe("true");
+  expect(inputOf("normal-order-price-input").value).toBe("70,300");
+});
+
+test("미체결 탭에서 인라인 정정과 취소를 실행한다", async () => {
+  const env = setupOrderEnv({
+    openOrders: [openOrder("0000101", "buy", BASE - 100, 5)],
+  });
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, orderSettings: { ...s.prefs.orderSettings, confirmOrders: false } } }));
+  const id = setupNormalOrderLayout("a");
+  renderWithProviders(<NormalOrderWindow id={id} />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("normal-order-open-count").textContent).toBe("1");
+  });
+
+  fireEvent.click(buttonOf("normal-order-tab-open"));
+  fireEvent.click(buttonOf("normal-order-amend-0000101"));
+  fireEvent.click(screen.getByRole("button", { name: "정정가 한 호가 올리기" }));
+  fireEvent.click(buttonOf("normal-order-amend-apply"));
+
+  await waitFor(() => {
+    expect(env.commandCalls("modify")).toBe(1);
+  });
+});

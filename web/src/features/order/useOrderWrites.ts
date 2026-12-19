@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
+import type { OrderType } from "../../api/generated/OrderType";
 import type { NotedCommand } from "../../orders/order/notedCommand";
 import type { OrderCommands } from "../../api/generated/OrderCommands";
 import type { OrderSide } from "../../api/generated/OrderSide";
@@ -119,6 +120,7 @@ export interface PlaceRequest {
   readonly side: OrderSide;
   readonly price: number;
   readonly quantity: number;
+  readonly orderType?: OrderType;
   readonly confirmHighValue: boolean;
   readonly listedWhenIn: number;
   readonly margin?: number;
@@ -372,7 +374,9 @@ export function useOrderWrites(
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();
-    const action = placeAction(code, r.side, r.price, r.quantity, venue);
+    const orderType: OrderType = r.orderType ?? "limit";
+    const isLimit = orderType === "limit";
+    const action = placeAction(code, r.side, r.price, r.quantity, venue, orderType);
     let flight: PlaceFlight | null = null;
     const sweepOf = (): CancelSweep | null => flight?.sweep ?? null;
     enqueue<NotedCommand>({
@@ -381,14 +385,19 @@ export function useOrderWrites(
       symbolCode: code,
       symbolName,
       coalesce: false,
-      mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: r.price, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit" },
-      starting: statusOfSending(r.side, r.quantity, r.price),
+      mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: isLimit ? r.price : 0, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit" },
+      starting: statusOfSending(r.side, r.quantity, r.price, orderType),
       call: async (commandId) => {
-        const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: r.price });
+        const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: isLimit ? r.price : 0 });
         flight = mine;
         try {
           const funding = r.funding === "credit" ? { funding: "credit" as const } : {};
-          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, price: r.price, venue, confirmHighValue: r.confirmHighValue, ...funding }, mine);
+          const typeFields = r.orderType === undefined
+            ? { price: r.price }
+            : isLimit
+              ? { price: r.price, orderType: "limit" as const }
+              : { orderType };
+          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, venue, confirmHighValue: r.confirmHighValue, ...typeFields, ...funding }, mine);
         } finally {
           mine.land();
         }
@@ -402,6 +411,7 @@ export function useOrderWrites(
         return filled === null ? withMargin(statusOfCommand(command), r.margin ?? 0) : statusOfFill(filled);
       },
       settled: (command) => {
+        if (!isLimit) return [];
         const orderNo = acceptedOrderNo(command);
         return orderNo === null ? [] : [{ kind: "placed", code, order: openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity, r.funding === "credit") }];
       },

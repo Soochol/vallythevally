@@ -7,7 +7,7 @@ import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { activateWindowById, canvasWindow, DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
 import { test as orderTest } from "./order-window";
 import { chartReady, CLOCK, openTradingWorkspace, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
-import { CHART_WINDOW, DEFAULT_CLOCK, SCENES, type Size, type WindowScene } from "./window-style-scenes";
+import { CHART_WINDOW, DEFAULT_CLOCK, orderPrepare, SCENES, type Size, type WindowScene } from "./window-style-scenes";
 
 const VIEWPORT = { width: 1600, height: 1000 };
 const STAGE = { w: VIEWPORT.width - 122, h: VIEWPORT.height - 86 };
@@ -34,6 +34,7 @@ const BODY_SELECTORS: readonly string[] = [
   ".chart-legend [data-legend-head]",
   ".tm-card",
   ".idx-legend",
+  ".no-field-label",
 ];
 
 const BASELINE_SCREEN: Screen = {
@@ -100,6 +101,18 @@ const EXTRA_SCENES: readonly WindowScene[] = [
     prepare: (_page, scenario) => serveMarketData(scenario),
     ready: async (page) => {
       await expect(page.locator(".news-window [data-testid='news-toolbar']")).toBeVisible();
+    },
+  },
+  {
+    name: "일반주문",
+    kind: "normal_order",
+    size: { w: 360, h: 640 },
+    window: { id: "normal_order", link: "a", kind: "normal_order" },
+    prepare: orderPrepare,
+    ready: async (page) => {
+      const normalOrder = page.getByTestId("normal-order-window");
+      await expect(normalOrder).toBeVisible();
+      await expect(normalOrder.locator(".no-field-label").first()).toBeVisible();
     },
   },
 ];
@@ -340,14 +353,14 @@ const expectLead = (lead: number | null, label: string) => {
   }
 };
 
-test("17종 창이 빠짐없이 중복 없이 기준선 목록에 들어 있다", () => {
+test("18종 창이 빠짐없이 중복 없이 기준선 목록에 들어 있다", () => {
   const kinds = ALL_SCENES.map((scene) => scene.kind);
   expect(new Set(kinds).size).toBe(kinds.length);
   expect([...kinds].sort()).toEqual([...WINDOW_KIND_LIST].sort());
 });
 
 for (const scene of ALL_SCENES) {
-  const run = scene.kind === "order" ? orderTest : test;
+  const run = scene.kind === "order" || scene.kind === "normal_order" ? orderTest : test;
   run.describe(`기준선 ${scene.kind}`, () => {
     run.use({ viewport: VIEWPORT, clockStart: scene.clockStart ?? DEFAULT_CLOCK });
     run(`${scene.name}: 왼쪽 기준선 12px·제목 500·연동 점 뒤·열 머리 400`, async ({ page, scenario }) => {
