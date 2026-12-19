@@ -26,9 +26,9 @@ import { filterProgramDays, programAbsenceOf, REPLAY_REASON } from "../book-repl
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { pageOfPath } from "../page-rail/pages";
 import { useReplayData } from "../replay-core/useReplayData";
-import { useIsPhoneSurface } from "../surface/surfacePort";
+import { isPhoneSurface, useIsPhoneSurface } from "../surface/surfacePort";
 import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
-import { planPhoneReplayLifetime, planReplayLifetime, scopeKeyOfChart } from "./scope";
+import { planPhoneReplayLifetime, planReplayLifetime, resolveChartScopeKey } from "./scope";
 import { replayGapAt } from "./replayTimeline";
 import { useChartReplayModel } from "./useChartReplayModel";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
@@ -312,20 +312,25 @@ function PhoneExploreSpaceAction({ startRef }: { readonly startRef: SpaceStartRe
 function ReplayKeyboard() {
   const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const layout = useLayoutStore((s) => s.layout);
   const phone = useIsPhoneSurface();
-  const key = scopeKeyOfChart(layout, activeCell, phone);
-  const phase = useReplayStore((s) => s.replays.get(key)?.phase.kind ?? null);
+  const key = useLayoutStore((s) => resolveChartScopeKey(s.layout, activeCell, s.groupSymbols, s.lockedWindows, phone));
+  const phase = useReplayStore((s) => (key === null ? null : (s.replays.get(key)?.phase.kind ?? null)));
   const queryClient = useQueryClient();
-  const keyRef = useRef(key);
-  keyRef.current = key;
   const spaceStartRef: SpaceStartRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!onWorkspace) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isBlockedReplayKeyEvent(event)) return;
-      const replayKey = keyRef.current;
+      const { layout, groupSymbols, lockedWindows } = useLayoutStore.getState();
+      const replayKey = resolveChartScopeKey(
+        layout,
+        useSelectionStore.getState().activeCell,
+        groupSymbols,
+        lockedWindows,
+        isPhoneSurface(),
+      );
+      if (replayKey === null) return;
       const replay = useReplayStore.getState().replays.get(replayKey);
       if (replay === undefined) return;
       if (event.key === "Escape") {
@@ -375,7 +380,7 @@ function ReplayKeyboard() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onWorkspace]);
 
-  if (phase !== "explore") return null;
+  if (key === null || phase !== "explore") return null;
   if (key === PHONE_SCOPE_KEY) return <PhoneExploreSpaceAction key={key} startRef={spaceStartRef} />;
   return <ChartSpaceAction key={key} replayKey={key} startRef={spaceStartRef} />;
 }

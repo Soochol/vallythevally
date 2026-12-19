@@ -484,6 +484,19 @@ describe("emptyAreaMenu 고정 불일치 차트 틱 복기 차단", () => {
       expect(item.disabledReason).toBe(replayBlockedReason("000660"));
       item.onSelect();
     }
+    const namedItems = findTickReplayItems(
+      emptyAreaMenu(
+        makeSurface({ period: "5m", bars: minuteBars, barTime: minuteBars[0]!.t }),
+        { x: 100, y: 120 },
+        { days: new Set(["20261106"]), pending: false, blockedGroupName: "SK하이닉스" },
+      ),
+    );
+    expect(namedItems).toHaveLength(2);
+    for (const item of namedItems) {
+      expect(item.disabled).toBe(true);
+      expect(item.disabledReason).toBe(replayBlockedReason("SK하이닉스"));
+      item.onSelect();
+    }
     const replay = useReplayStore.getState().replays.get("link:a");
     expect(replay?.symbol).toBe("000660");
     expect(replay?.barCellId).toBe(CELL_1);
