@@ -223,7 +223,7 @@ for (const theme of ["editorial-dark", "editorial-light"] as const) {
     await page.goto("/");
     await openSimilarWindow(page);
     await page.getByTestId("similar-empty-recent-5").click();
-    await expect(page.getByTestId("similar-result-count")).toContainText("닮은 사례 8");
+    await expect(page.getByTestId("similar-result-count")).toHaveText("8건");
     await expect(sceneBand(page)).toHaveAttribute("data-scene-selection", SCENE_SPAN);
 
     mkdirSync(SHOT_DIR, { recursive: true });
