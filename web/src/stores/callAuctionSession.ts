@@ -11,11 +11,14 @@ import {
   type CallAuctionWindow,
   DAY_SECS,
   EMPTY_EXPECTED_POINTS,
+  isKrxCloseFilledOnDay,
   KST_OFFSET_SECS,
   kstDayOf,
 } from "./expectedHistory";
 import { expectedHistoryStore } from "./realtime";
 import { serverNow, useMarketSessionSeconds, useServerClock, useServerSeconds } from "../api/serverClock";
+import { useServerCalendarStore } from "../api/serverMode";
+import { tradingHoursForTime } from "../lib/marketSession";
 
 export { activeCallAuction, type CallAuctionKind, type CallAuctionWindow };
 
@@ -58,14 +61,18 @@ export function useCallAuctionSession(
   expectedAt: UnixSeconds | null = null,
 ): CallAuctionViewState {
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
   const boundarySec = useMarketSessionSeconds(enabled, false);
+  const boundaryHours = tradingHoursForTime(boundarySec, tradingHours);
   const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(boundarySec), enabled);
-  const krxClosed = krxClosedAt !== null;
-  const inAuction = enabled && activeCallAuction(boundarySec, venue, nxtEnabled, krxClosed) !== null;
+  const krxClosed = isKrxCloseFilledOnDay(krxClosedAt, boundarySec, boundaryHours);
+  const inAuction = enabled && activeCallAuction(boundarySec, venue, nxtEnabled, krxClosed, boundaryHours) !== null;
   const fastSec = useServerSeconds(inAuction);
   const nowSec = inAuction ? fastSec : boundarySec;
+  const nowHours = tradingHoursForTime(nowSec, tradingHours);
+  const nowKrxClosed = isKrxCloseFilledOnDay(krxClosedAt, nowSec, nowHours);
 
-  const auction = enabled ? activeCallAuction(nowSec, venue, nxtEnabled, krxClosed) : null;
+  const auction = enabled ? activeCallAuction(nowSec, venue, nxtEnabled, nowKrxClosed, nowHours) : null;
   const kstDay = kstDayOf(nowSec);
   const sessionKey = auction === null ? null : `${code}:${kstDay}:${auction.kind}`;
 

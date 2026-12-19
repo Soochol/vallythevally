@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { afterHoursSessionAt, CLOSING_BOOK_NOTE, closingBookNote, isNxtAfterAuction, tradesAlongsideNxt, visibleAfterHours, visibleExpected } from "./sessionWindows";
+import { afterHoursSessionAt, CLOSING_BOOK_NOTE, closingBookNote, isNxtAfterAuction, isRegularSession, tradesAlongsideNxt, visibleAfterHours, visibleExpected } from "./sessionWindows";
 
 const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const WEDNESDAY = "2026-11-18";
@@ -231,4 +231,29 @@ test("08:00~20:00 밖의 사용자 지정 거래시간에서도 평일 시간외
   expect(visibleAfterHours(earlyPre, earlyPre.t, "combined", false, extended)).toEqual(earlyPre);
   expect(visibleAfterHours(latePost, latePost.t, "combined", false, extended)).toEqual(latePost);
   expect(visibleAfterHours(totalsAt(SATURDAY, "07:35:00"), at(SATURDAY, "07:35:00"), "combined", false, extended)).toBeNull();
+});
+
+test("개장 지연일(수능 10:00~16:30)은 마감 호가 안내·정규장·예상체결·NXT 애프터 동시호가가 10:00~16:30으로 이동한다", () => {
+  const csat = { openMinute: 600, closeMinute: 990 };
+
+  expect(closingBookNote(at(WEDNESDAY, "15:29:58"), at(WEDNESDAY, "15:30:00"), false, csat)).toBeNull();
+  expect(closingBookNote(at(WEDNESDAY, "16:29:58"), at(WEDNESDAY, "16:29:59"), false, csat)).toBeNull();
+  expect(closingBookNote(at(WEDNESDAY, "16:29:58"), at(WEDNESDAY, "16:30:00"), false, csat)).toBe("16:30 마감 호가");
+  expect(closingBookNote(at(WEDNESDAY, "16:30:00"), at(WEDNESDAY, "18:00:00"), false, csat)).toBe("16:30 마감 호가");
+  expect(closingBookNote(at(WEDNESDAY, "16:31:00"), at(WEDNESDAY, "18:00:00"), false, csat)).toBeNull();
+
+  expect(isRegularSession(at(WEDNESDAY, "09:59:59"), csat)).toBe(false);
+  expect(isRegularSession(at(WEDNESDAY, "10:00:00"), csat)).toBe(true);
+  expect(isRegularSession(at(WEDNESDAY, "15:30:00"), csat)).toBe(true);
+  expect(isRegularSession(at(WEDNESDAY, "16:19:59"), csat)).toBe(true);
+  expect(isRegularSession(at(WEDNESDAY, "16:20:00"), csat)).toBe(false);
+
+  expect(visibleExpected(at(WEDNESDAY, "08:55:00"), at(WEDNESDAY, "08:55:00"), EXPECTED, null, "combined", false, null, csat)).toBeNull();
+  expect(visibleExpected(at(WEDNESDAY, "09:55:00"), at(WEDNESDAY, "09:55:00"), EXPECTED, null, "combined", false, null, csat)).toEqual(EXPECTED);
+  expect(visibleExpected(at(WEDNESDAY, "16:25:00"), at(WEDNESDAY, "16:25:00"), EXPECTED, null, "combined", false, null, csat)).toEqual(EXPECTED);
+  expect(visibleExpected(at(WEDNESDAY, "16:30:10"), at(WEDNESDAY, "16:30:10"), EXPECTED, null, "combined", false, at(WEDNESDAY, "16:30:10"), csat)).toBeNull();
+
+  expect(isNxtAfterAuction(at(WEDNESDAY, "15:35:00"), "nxt", true, false, csat)).toBe(false);
+  expect(isNxtAfterAuction(at(WEDNESDAY, "16:35:00"), "nxt", true, false, csat)).toBe(true);
+  expect(isNxtAfterAuction(at(WEDNESDAY, "16:40:00"), "nxt", true, false, csat)).toBe(false);
 });

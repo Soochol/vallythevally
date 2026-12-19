@@ -6,13 +6,15 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Venue } from "../../api/generated/Venue";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { formatPrice } from "../../lib/format";
+import { tradingHoursForTime } from "../../lib/marketSession";
 import { formatShares } from "../market-window/format";
 import type { AmendBatch } from "./amendBatch";
 import { UNSUPPORTED_TEXT } from "./statusText";
 import { afterHoursName, UNSUPPORTED_AFTER_HOURS_TEXT } from "./afterHoursOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
-import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
+import { etfOrEtnAfterHoursText, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";
 import type { CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend, priceKindSupported } from "../../orders/order/orderCapabilities";
@@ -265,8 +267,10 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   const place = (side: OrderSide, price: number, cappedQuantity?: number) => {
     guardNewOrder(() => {
       const ctx = readContext();
-      if (isEtfOrEtnAfterHours(Math.floor(sink.nowMs() / 1000), ctx.symbolInfo ?? null)) {
-        sink.say({ tone: "error", text: ETF_ETN_AFTER_HOURS_TEXT });
+      const nowSec = Math.floor(sink.nowMs() / 1000);
+      const hours = tradingHoursForTime(nowSec, useServerCalendarStore.getState().tradingHours);
+      if (isEtfOrEtnAfterHours(nowSec, ctx.symbolInfo ?? null, hours)) {
+        sink.say({ tone: "error", text: etfOrEtnAfterHoursText(hours) });
         return;
       }
       const resend = (quantity: number) => place(side, price, quantity);
@@ -462,8 +466,10 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     guardNewOrder(() => {
       const ctx = readContext();
       const { side, orderType, price, quantity: orderQuantity } = entry;
-      if (isEtfOrEtnAfterHours(Math.floor(sink.nowMs() / 1000), ctx.symbolInfo ?? null)) {
-        sink.say({ tone: "error", text: ETF_ETN_AFTER_HOURS_TEXT });
+      const nowSec = Math.floor(sink.nowMs() / 1000);
+      const hours = tradingHoursForTime(nowSec, useServerCalendarStore.getState().tradingHours);
+      if (isEtfOrEtnAfterHours(nowSec, ctx.symbolInfo ?? null, hours)) {
+        sink.say({ tone: "error", text: etfOrEtnAfterHoursText(hours) });
         return;
       }
       if (orderType === AFTER_HOURS_CLOSE_ENTRY || !priceKindSupported(ctx.capabilities, orderType)) {

@@ -51,6 +51,58 @@ export const DEFAULT_TRADING_HOURS: TradingHours = Object.freeze({
   closeMinute: DEFAULT_REGULAR_CLOSE_MINUTE,
 });
 
+export interface SessionSchedule {
+  readonly openingAuctionStart: number;
+  readonly openingAuctionReady: number;
+  readonly combinedOpeningAuctionStart: number;
+  readonly regularOpen: number;
+  readonly closingAuctionStart: number;
+  readonly regularClose: number;
+  readonly closeMinuteEnd: number;
+  readonly closeMinuteBookReady: number;
+  readonly closingAuctionMaxEnd: number;
+  readonly closeBarWaitEnd: number;
+  readonly nxtAfterAuctionEnd: number;
+  readonly closeRetryEnd: number;
+}
+
+function buildSessionSchedule(hours: TradingHours): SessionSchedule {
+  const regularOpen = hours.openMinute * 60;
+  const regularClose = hours.closeMinute * 60;
+  return {
+    openingAuctionStart: (hours.openMinute - 30) * 60,
+    openingAuctionReady: (hours.openMinute - 11) * 60,
+    combinedOpeningAuctionStart: (hours.openMinute - 10) * 60,
+    regularOpen,
+    closingAuctionStart: Math.max(regularOpen, (hours.closeMinute - 10) * 60),
+    regularClose,
+    closeMinuteEnd: (hours.closeMinute + 1) * 60,
+    closeMinuteBookReady: (hours.closeMinute + 2) * 60,
+    closingAuctionMaxEnd: (hours.closeMinute + 3) * 60,
+    closeBarWaitEnd: (hours.closeMinute + 5) * 60,
+    nxtAfterAuctionEnd: (hours.closeMinute + 10) * 60,
+    closeRetryEnd: (hours.closeMinute + 30) * 60,
+  };
+}
+
+const DEFAULT_SESSION_SCHEDULE: SessionSchedule = Object.freeze(buildSessionSchedule(DEFAULT_TRADING_HOURS));
+
+export function sessionSchedule(hours: TradingHours = DEFAULT_TRADING_HOURS): SessionSchedule {
+  if (
+    hours.openMinute === DEFAULT_TRADING_HOURS.openMinute &&
+    hours.closeMinute === DEFAULT_TRADING_HOURS.closeMinute
+  ) {
+    return DEFAULT_SESSION_SCHEDULE;
+  }
+  return buildSessionSchedule(hours);
+}
+
+export function formatClockMinute(minuteOfDay: number): string {
+  const hour = Math.floor(minuteOfDay / 60);
+  const minute = minuteOfDay % 60;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 export function afterHoursWindows(hours: TradingHours = DEFAULT_TRADING_HOURS): AfterHoursWindows {
   return {
     preFrom: (hours.openMinute - 30) * 60,
@@ -86,14 +138,6 @@ export function tradingHoursForTime(time: UnixSeconds, byDate?: TradingHoursByDa
   return tradingHoursForDay(kstDay(time), byDate);
 }
 
-const SESSION_STARTS: readonly (readonly [number, MarketSession])[] = [
-  [FIRST_SESSION_SECOND, "preMarket"],
-  [clockSec(8, 50), "openingAuction"],
-  [REGULAR_OPEN_SECOND, "regular"],
-  [clockSec(15, 20), "closingAuction"],
-  [REGULAR_CLOSE_SECOND, "nxtAfter"],
-];
-
 export function isWeekendKst(unixSeconds: UnixSeconds): boolean {
   const day = new Date((unixSeconds + KST_OFFSET_SECONDS) * 1000).getUTCDay();
   return day === 0 || day === 6;
@@ -114,14 +158,19 @@ function isMarketOpenForDay(unixSeconds: UnixSeconds, closedToday?: boolean): bo
   return isMarketOpen(unixSeconds);
 }
 
-export function marketSession(unixSeconds: UnixSeconds, closedToday?: boolean): MarketSession {
+export function marketSession(
+  unixSeconds: UnixSeconds,
+  closedToday?: boolean,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+): MarketSession {
   if (!isMarketOpenForDay(unixSeconds, closedToday)) return "closed";
   const second = secondOfKstDay(unixSeconds);
-  let current: MarketSession = "preMarket";
-  for (const [start, session] of SESSION_STARTS) {
-    if (second >= start) current = session;
-  }
-  return current;
+  const schedule = sessionSchedule(hours);
+  if (second >= schedule.regularClose) return "nxtAfter";
+  if (second >= schedule.closingAuctionStart) return "closingAuction";
+  if (second >= schedule.regularOpen) return "regular";
+  if (second >= schedule.combinedOpeningAuctionStart) return "openingAuction";
+  return "preMarket";
 }
 
 export function sessionLabelOf(session: MarketSession, closedToday: boolean): string {
@@ -153,9 +202,13 @@ export interface MarketDayState {
   sessionLabel: string;
 }
 
-export function describeMarketDay(nowSec: UnixSeconds, serverClosed?: boolean): MarketDayState {
+export function describeMarketDay(
+  nowSec: UnixSeconds,
+  serverClosed?: boolean,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+): MarketDayState {
   const closedToday = serverClosed ?? isWeekendKst(nowSec);
-  const session = marketSession(nowSec, closedToday);
+  const session = marketSession(nowSec, closedToday, hours);
   const openNow = session !== "closed";
   const sessionLabel = sessionLabelOf(session, closedToday);
   return { closedToday, openNow, session, sessionLabel };
@@ -171,8 +224,9 @@ export function isSymbolRegularClosed(
   symbol: FeedScheduleSymbol | null | undefined,
   nowSec: UnixSeconds,
   closedToday?: boolean,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
 ): boolean {
   if (!isAfterMarketUnsupported(symbol)) return false;
-  const { session } = describeMarketDay(nowSec, closedToday);
+  const { session } = describeMarketDay(nowSec, closedToday, hours);
   return session === "closed" || session === "nxtAfter";
 }

@@ -20,6 +20,16 @@ describe("regularOpenCountdown", () => {
   it("주말에는 없다", () => {
     expect(countdownAt("2026-11-28T08:59:55")).toBeNull();
   });
+
+  it("개장 지연일(수능 10:00 개장)은 09:59:50부터 10초 카운트다운한다", () => {
+    const csat = { openMinute: 600, closeMinute: 990 };
+    const csatCountdownAt = (iso: string) => regularOpenCountdown(kst(iso), marketSession(kst(iso), false, csat), csat);
+    expect(csatCountdownAt("2026-11-19T08:59:55")).toBeNull();
+    expect(csatCountdownAt("2026-11-19T09:59:49")).toBeNull();
+    expect(csatCountdownAt("2026-11-19T09:59:50")).toBe(10);
+    expect(csatCountdownAt("2026-11-19T09:59:59")).toBe(1);
+    expect(csatCountdownAt("2026-11-19T10:00:00")).toBeNull();
+  });
 });
 
 describe("momentOnEnter", () => {

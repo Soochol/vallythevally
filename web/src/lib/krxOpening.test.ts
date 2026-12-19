@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 import type { Quote } from "../api/generated/Quote";
-import { expectedOpeningQuote, isKrxOnly, isOpeningAuction, isTodayPrice, isTradingSession } from "./krxOpening";
+import {
+  expectedOpeningQuote,
+  isBeforeRegularOpen,
+  isKrxOnly,
+  isOpeningAuction,
+  isTodayPrice,
+  isTradingSession,
+  openingAuctionAt,
+  regularOpenAt,
+} from "./krxOpening";
 
 const at = (clock: string, date = "2026-11-27"): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const held: Quote = { symbol: "069500", price: 35_400, change: 400, changeRate: 1.14, volume: 2_500_000, tradedMillionWon: 88_500, t: at("15:30:00", "2026-11-26"), source: "polled", venue: "combined" };
@@ -41,4 +50,19 @@ test("예상체결가의 등락은 들고 있던 마지막 가격을 전일 종�
   expect(opening?.changeRate).toBeCloseTo((300 / 35_400) * 100, 9);
   expect(expectedOpeningQuote({ ...held, price: 35_700, change: 300, source: "expected" }, { price: 35_500, t: at("08:50:11") })?.change).toBe(100);
   expect(expectedOpeningQuote({ ...held, price: 0 }, { price: 35_500, t: at("08:50:11") })).toBeNull();
+});
+
+test("개장 지연일(10:00 개장)은 개장 전·동시호가·오늘 가격 기준이 09:49과 10:00으로 이동한다", () => {
+  const csat = { openMinute: 600, closeMinute: 990 };
+  expect(openingAuctionAt(at("09:00:00"), csat)).toBe(at("09:49:00"));
+  expect(regularOpenAt(at("09:00:00"), csat)).toBe(at("10:00:00"));
+  expect(isBeforeRegularOpen(at("09:59:59"), false, csat)).toBe(true);
+  expect(isBeforeRegularOpen(at("10:00:00"), false, csat)).toBe(false);
+  expect(
+    ["08:55:00", "09:48:59", "09:49:00", "09:59:59", "10:00:00"].map((clock) => isOpeningAuction(at(clock), csat)),
+  ).toEqual([false, false, true, true, false]);
+  expect(isTodayPrice({ t: at("09:48:59"), source: "expected" }, at("09:48:59"), at("09:49:30"), csat)).toBe(false);
+  expect(isTodayPrice({ t: at("09:49:00"), source: "expected" }, at("09:49:00"), at("09:49:30"), csat)).toBe(true);
+  expect(isTodayPrice({ t: at("09:35:00"), source: "realtime" }, at("09:35:00"), at("09:55:00"), csat)).toBe(false);
+  expect(isTodayPrice({ t: at("10:00:00"), source: "realtime" }, at("10:00:00"), at("10:00:00"), csat)).toBe(true);
 });

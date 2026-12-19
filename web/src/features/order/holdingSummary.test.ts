@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Quote } from "../../api/generated/Quote";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
-import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, formatFillTime, holdingOf, isEtfOrEtnAfterHours, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, toggledUnit } from "./holdingSummary";
+import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, etfOrEtnAfterHoursText, formatFillTime, holdingOf, isEtfOrEtnAfterHours, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, toggledUnit } from "./holdingSummary";
 import { sellableQuantity } from "./orderCheck";
 import { groupOpenOrders, groupWithPending } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
@@ -188,6 +188,14 @@ describe("ETF·ETN 장 시간", () => {
     expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), { kind: "etn", nxtEnabled: true })).toBe(false);
     expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), { kind: "infrastructure", nxtEnabled: false })).toBe(false);
     expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), { kind: "mutualFund", nxtEnabled: false })).toBe(false);
+  });
+  it("개장 지연일(수능 10:00~16:30)은 15:30~16:29에 차단하지 않고 16:30부터 차단하며 안내 문구도 16:30을 따른다", () => {
+    const csat = { openMinute: 600, closeMinute: 990 };
+    const etf = { kind: "etf", nxtEnabled: false } as const;
+    expect(isEtfOrEtnAfterHours(kst("2026-11-19T15:30:00"), etf, csat)).toBe(false);
+    expect(isEtfOrEtnAfterHours(kst("2026-11-19T16:29:59"), etf, csat)).toBe(false);
+    expect(isEtfOrEtnAfterHours(kst("2026-11-19T16:30:00"), etf, csat)).toBe(true);
+    expect(etfOrEtnAfterHoursText(csat)).toBe("ETF·ETN은 16:30 뒤 거래되지 않습니다");
   });
 });
 

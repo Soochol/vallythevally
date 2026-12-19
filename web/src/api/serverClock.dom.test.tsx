@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { MARKET_SESSION_BOUNDARIES_KST, afterHoursBoundariesKst, useMarketSessionSeconds, useServerClock, useServerSeconds } from "./serverClock";
+import { MARKET_SESSION_BOUNDARIES_KST, afterHoursBoundariesKst, marketSessionBoundariesFor, useMarketSessionSeconds, useServerClock, useServerSeconds } from "./serverClock";
 import { useServerCalendarStore } from "./serverMode";
 import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
@@ -115,6 +115,32 @@ test("useMarketSessionSeconds는 개장 지연일(수능) 시간외 경계에 �
   await act(() => vi.advanceTimersByTimeAsync(1_000));
   expect(dynamicHook.result.current).toBe(Math.floor(beforeCsatPreMs / 1000) + 1);
   dynamicHook.unmount();
+});
+
+test("useMarketSessionSeconds는 개장 지연일(수능)의 이동한 정규·마감 경계(09:49·09:50·10:00·16:20·16:31·16:33·16:35)에도 정확히 깬다", async () => {
+  vi.useFakeTimers();
+  const csatHours = { openMinute: 600, closeMinute: 990 };
+  useServerCalendarStore.setState({
+    closedDays: [],
+    openOverrides: [],
+    tradingHours: { "20261119": csatHours },
+  });
+
+  for (const clock of ["09:49:00", "09:50:00", "10:00:00", "16:20:00", "16:31:00", "16:33:00", "16:35:00"]) {
+    const targetSec = Math.floor(Date.parse(`2026-11-19T${clock}+09:00`) / 1000);
+    const beforeMs = (targetSec - 1) * 1000;
+    vi.setSystemTime(beforeMs);
+    useServerClock.setState({ serverTimeOrigin: beforeMs - performance.now() });
+    const hook = renderHook(() => useMarketSessionSeconds(true, false));
+    expect(hook.result.current).toBe(targetSec - 1);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(hook.result.current).toBe(targetSec);
+    hook.unmount();
+  }
+
+  const csatBoundaries = marketSessionBoundariesFor(csatHours);
+  expect(csatBoundaries).not.toContain(15 * 3600 + 30 * 60);
+  expect(csatBoundaries).not.toContain(15 * 3600 + 31 * 60);
 });
 
 test("BookWindow는 VI가 꺼진 정규장 60초 동안 타이머 재계산을 0번만 수행한다", async () => {

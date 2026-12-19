@@ -6,7 +6,7 @@ import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { isMarketOpen } from "../../lib/time";
 import { formatPercent, formatPrice, MINUS } from "../../lib/format";
-import { isAfterMarketUnsupported } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, formatClockMinute, isAfterMarketUnsupported, sessionSchedule, type TradingHours } from "../../lib/marketSession";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { formatShares, formatWon } from "../market-window/format";
 import { secondOfDay } from "../../feed/tradeTape";
@@ -233,7 +233,6 @@ export function averageRowPrice(rowPrices: readonly (number | null)[], average: 
   return best;
 }
 
-const AFTER_HOURS_START_SECOND = 15 * 3600 + 30 * 60;
 const AFTER_HOURS_END_SECOND = 20 * 3600;
 
 export interface EtfOrEtnSymbol {
@@ -241,12 +240,20 @@ export interface EtfOrEtnSymbol {
   readonly nxtEnabled: boolean;
 }
 
-export const ETF_ETN_AFTER_HOURS_TEXT = "ETF·ETN은 15:30 뒤 거래되지 않습니다";
+export function etfOrEtnAfterHoursText(hours: TradingHours = DEFAULT_TRADING_HOURS): string {
+  return `ETF·ETN은 ${formatClockMinute(hours.closeMinute)} 뒤 거래되지 않습니다`;
+}
 
-export function isEtfOrEtnAfterHours(now: UnixSeconds, symbol: EtfOrEtnSymbol | null): boolean {
+export const ETF_ETN_AFTER_HOURS_TEXT = etfOrEtnAfterHoursText();
+
+export function isEtfOrEtnAfterHours(
+  now: UnixSeconds,
+  symbol: EtfOrEtnSymbol | null,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+): boolean {
   if (!isMarketOpen(now) || !isAfterMarketUnsupported(symbol)) return false;
   const second = secondOfDay(now);
-  return second >= AFTER_HOURS_START_SECOND && second < AFTER_HOURS_END_SECOND;
+  return second >= sessionSchedule(hours).regularClose && second < AFTER_HOURS_END_SECOND;
 }
 
 export const formatFillTime = (time: string): string => (/^\d{6}$/.test(time) ? `${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4, 6)}` : time);

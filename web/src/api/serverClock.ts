@@ -4,13 +4,10 @@ import type { UnixSeconds } from "./generated/UnixSeconds";
 import { useServerCalendarStore } from "./serverMode";
 import {
   afterHoursWindows,
-  CLOSE_BAR_WAIT_END_SECOND,
-  CLOSE_MINUTE_END_SECOND,
-  CLOSING_AUCTION_MAX_END_SECOND,
   DEFAULT_TRADING_HOURS,
   FIRST_SESSION_SECOND,
-  OPENING_AUCTION_READY_SECOND,
   REGULAR_OPEN_SECOND,
+  sessionSchedule,
   type TradingHours,
   tradingHoursForTime,
 } from "../lib/marketSession";
@@ -38,28 +35,6 @@ const kstSec = (hour: number, minute: number): number => hour * 3600 + minute * 
 
 export const PRICE_LIMIT_REFRESHES_KST: readonly number[] = [FIRST_SESSION_SECOND, kstSec(8, 30), kstSec(8, 50), REGULAR_OPEN_SECOND];
 
-const DEFAULT_AFTER_HOURS_WINDOWS = afterHoursWindows(DEFAULT_TRADING_HOURS);
-
-export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
-  kstSec(0, 0),
-  FIRST_SESSION_SECOND,
-  DEFAULT_AFTER_HOURS_WINDOWS.preFrom,
-  DEFAULT_AFTER_HOURS_WINDOWS.preUntil,
-  DEFAULT_AFTER_HOURS_WINDOWS.preDisplayUntil,
-  OPENING_AUCTION_READY_SECOND,
-  kstSec(8, 50),
-  REGULAR_OPEN_SECOND,
-  kstSec(15, 20),
-  DEFAULT_AFTER_HOURS_WINDOWS.postFrom,
-  CLOSE_MINUTE_END_SECOND,
-  CLOSING_AUCTION_MAX_END_SECOND,
-  CLOSE_BAR_WAIT_END_SECOND,
-  DEFAULT_AFTER_HOURS_WINDOWS.postFillsFrom,
-  DEFAULT_AFTER_HOURS_WINDOWS.postUntil,
-  DEFAULT_AFTER_HOURS_WINDOWS.postDisplayUntil,
-  kstSec(20, 0),
-]);
-
 export function afterHoursBoundariesKst(hours: TradingHours): readonly number[] {
   const windows = afterHoursWindows(hours);
   return [
@@ -73,6 +48,38 @@ export function afterHoursBoundariesKst(hours: TradingHours): readonly number[] 
   ];
 }
 
+function sessionScheduleBoundariesKst(hours: TradingHours): readonly number[] {
+  const schedule = sessionSchedule(hours);
+  return [
+    schedule.openingAuctionStart,
+    schedule.openingAuctionReady,
+    schedule.combinedOpeningAuctionStart,
+    schedule.regularOpen,
+    schedule.closingAuctionStart,
+    schedule.regularClose,
+    schedule.closeMinuteEnd,
+    schedule.closeMinuteBookReady,
+    schedule.closingAuctionMaxEnd,
+    schedule.closeBarWaitEnd,
+    schedule.nxtAfterAuctionEnd,
+    schedule.closeRetryEnd,
+  ];
+}
+
+function boundariesForHours(hours: TradingHours): readonly number[] {
+  return Array.from(
+    new Set([
+      kstSec(0, 0),
+      FIRST_SESSION_SECOND,
+      ...afterHoursBoundariesKst(hours),
+      ...sessionScheduleBoundariesKst(hours),
+      kstSec(20, 0),
+    ]),
+  ).sort((a, b) => a - b);
+}
+
+export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze(boundariesForHours(DEFAULT_TRADING_HOURS));
+
 export function marketSessionBoundariesFor(hours: TradingHours): readonly number[] {
   if (
     hours.openMinute === DEFAULT_TRADING_HOURS.openMinute &&
@@ -80,7 +87,7 @@ export function marketSessionBoundariesFor(hours: TradingHours): readonly number
   ) {
     return MARKET_SESSION_BOUNDARIES_KST;
   }
-  return Array.from(new Set([...MARKET_SESSION_BOUNDARIES_KST, ...afterHoursBoundariesKst(hours)])).sort((a, b) => a - b);
+  return boundariesForHours(hours);
 }
 
 const EMPTY_SUBSCRIBE = () => () => {};

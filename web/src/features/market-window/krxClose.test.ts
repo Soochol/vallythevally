@@ -94,3 +94,49 @@ test("정규장 일봉 종가 확정 판정은 기준일 일치·주말·16:00 �
   expect(isDailyCloseSettled(recv(null, null, "16:05:00"), day("2026-11-09"))).toBe(true);
   expect(isDailyCloseSettled(recv("2026-11-13", 171_700, "10:00:00", "2026-11-14"), day("2026-11-14"))).toBe(true);
 });
+
+test("개장 지연일(수능 10:00~16:30)은 16:31부터 일봉·1분봉 종가를 확정하고 16:35 대체·17:00 포기를 따른다", () => {
+  const csat = { openMinute: 600, closeMinute: 990 };
+  const csatBars = [bar("10:00:00", 188_100), bar("16:29:00", 188_500)];
+  const csatCloseBar = bar("16:30:00", 188_700);
+  const csatAfter = [bar("16:40:00", 190_000)];
+  const daily = (date: string | null, price: number | null): SymbolKrxClose => ({ symbol: "005930", date, price });
+  const recv = (date: string | null, price: number | null, clock: string) => ({
+    data: daily(date, price),
+    receivedAt: at(clock),
+  });
+
+  expect(isKrxCloseAskWindow(at("15:31:00"), csat)).toBe(false);
+  expect(isKrxCloseAskWindow(at("16:30:59"), csat)).toBe(false);
+  expect(isKrxCloseAskWindow(at("16:31:00"), csat)).toBe(true);
+
+  expect(krxDailyClose(daily("2026-11-06", 171_700), DAY, at("15:31:00"), csat)).toBeNull();
+  expect(krxDailyClose(daily("2026-11-06", 171_700), DAY, at("16:30:59"), csat)).toBeNull();
+  expect(krxDailyClose(daily("2026-11-06", 171_700), DAY, at("16:31:00"), csat)).toBe(171_700);
+
+  expect(isDailyCloseSettled(recv("2026-11-06", 171_700, "15:31:00"), DAY, csat)).toBe(false);
+  expect(isDailyCloseSettled(recv("2026-11-06", 171_700, "16:30:59"), DAY, csat)).toBe(false);
+  expect(isDailyCloseSettled(recv("2026-11-06", 171_700, "16:31:00"), DAY, csat)).toBe(true);
+  expect(isDailyCloseSettled(recv(null, null, "16:59:59"), DAY, csat)).toBe(false);
+  expect(isDailyCloseSettled(recv(null, null, "17:00:00"), DAY, csat)).toBe(true);
+
+  expect(krxRegularClose([...csatBars, csatCloseBar], DAY, at("16:30:59"), csat)).toEqual({ kind: "pending" });
+  expect(krxRegularClose([...csatBars, csatCloseBar, ...csatAfter], DAY, at("16:31:00"), csat)).toEqual({ kind: "final", price: 188_700 });
+  expect(krxRegularClose([...csatBars, ...csatAfter], DAY, at("16:34:59"), csat)).toEqual({ kind: "pending" });
+  expect(krxRegularClose([...csatBars, ...csatAfter], DAY, at("16:35:00"), csat)).toEqual({ kind: "substitute", price: 188_500 });
+  expect(krxRegularClose([bar("09:30:00", 180_000)], DAY, at("16:35:00"), csat)).toEqual({ kind: "pending" });
+});
+
+test("신년 첫 거래일(10:00~15:30)은 15:31 마감 규칙을 유지하고 10:00 전 봉은 대체 종가에서 제외한다", () => {
+  const newYear = { openMinute: 600, closeMinute: 930 };
+  const daily: SymbolKrxClose = { symbol: "005930", date: "2026-11-06", price: 171_700 };
+
+  expect(isKrxCloseAskWindow(at("15:30:59"), newYear)).toBe(false);
+  expect(isKrxCloseAskWindow(at("15:31:00"), newYear)).toBe(true);
+  expect(krxDailyClose(daily, DAY, at("15:31:00"), newYear)).toBe(171_700);
+  expect(isDailyCloseSettled({ data: daily, receivedAt: at("15:31:00") }, DAY, newYear)).toBe(true);
+  expect(isDailyCloseSettled({ data: { symbol: "005930", date: null, price: null }, receivedAt: at("15:59:59") }, DAY, newYear)).toBe(false);
+  expect(isDailyCloseSettled({ data: { symbol: "005930", date: null, price: null }, receivedAt: at("16:00:00") }, DAY, newYear)).toBe(true);
+  expect(krxRegularClose([bar("09:50:00", 180_000)], DAY, at("15:35:00"), newYear)).toEqual({ kind: "pending" });
+  expect(krxRegularClose([bar("10:00:00", 188_100), bar("15:30:00", 188_700)], DAY, at("15:31:00"), newYear)).toEqual({ kind: "final", price: 188_700 });
+});

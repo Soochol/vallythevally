@@ -1,17 +1,17 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { secondOfDay } from "../../feed/tradeTape";
 import { deviceStorage } from "../../lib/deviceStorage";
 import { kstDay } from "../../lib/kst";
-import { clockSec } from "../../stores/expectedHistory";
+import { sessionSchedule, type TradingHoursByDate, tradingHoursForTime } from "../../lib/marketSession";
 import type { BookLevel } from "../market-window/ladder";
 import { type BookView, hasDepth, zeroChangeLevels } from "./bookModel";
 import { isWithinClosingBook } from "./sessionWindows";
 
 const STORAGE_KEY = "tikk.closingDepth.v1";
 const MAX_ENTRIES = 32;
-const IMMEDIATE_PERSIST_FROM_SECOND = clockSec(15, 29);
 const INTRADAY_PERSIST_INTERVAL_SECONDS = 30;
 
 type ClosingBookView = BookView & { readonly depthAt: UnixSeconds };
@@ -31,8 +31,9 @@ const dirty = new Set<string>();
 const cacheKey = (code: SymbolCode, venue: Venue): string => `${code}:${venue}`;
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
-function normalizeView(view: BookView): ClosingBookView | null {
-  if (view.depthAt === undefined || !isFiniteNumber(view.depthAt) || !isWithinClosingBook(view.depthAt)) return null;
+function normalizeView(view: BookView, tradingHours: TradingHoursByDate): ClosingBookView | null {
+  if (view.depthAt === undefined || !isFiniteNumber(view.depthAt)) return null;
+  if (!isWithinClosingBook(view.depthAt, tradingHoursForTime(view.depthAt, tradingHours))) return null;
   const asks = zeroChangeLevels(view.asks);
   const bids = zeroChangeLevels(view.bids);
   if (!hasDepth({ asks, bids })) return null;
@@ -65,7 +66,7 @@ function parseEntry(raw: unknown): ClosingBookView | null {
   const depthAt = Reflect.get(raw, "depthAt");
   const totalAsk = Reflect.get(raw, "totalAsk");
   const totalBid = Reflect.get(raw, "totalBid");
-  if (!isFiniteNumber(depthAt) || !isWithinClosingBook(depthAt)) return null;
+  if (!isFiniteNumber(depthAt)) return null;
   if (!isFiniteNumber(totalAsk) || totalAsk < 0 || !isFiniteNumber(totalBid) || totalBid < 0) return null;
   const asks = parseLevels(Reflect.get(raw, "asks"));
   const bids = parseLevels(Reflect.get(raw, "bids"));
@@ -153,28 +154,33 @@ function trimToCap(entries: Map<string, ClosingBookView>): void {
   }
 }
 
-function isValidForDay(view: ClosingBookView | undefined, day: number): view is ClosingBookView {
+function isValidForDay(
+  view: ClosingBookView | undefined,
+  day: number,
+  tradingHours: TradingHoursByDate,
+): view is ClosingBookView {
   return view !== undefined
     && kstDay(view.depthAt) === day
-    && isWithinClosingBook(view.depthAt)
+    && isWithinClosingBook(view.depthAt, tradingHoursForTime(view.depthAt, tradingHours))
     && hasDepth(view);
 }
 
-function shouldPersistNow(key: string, view: ClosingBookView): boolean {
-  if (secondOfDay(view.depthAt) >= IMMEDIATE_PERSIST_FROM_SECOND) return true;
+function shouldPersistNow(key: string, view: ClosingBookView, tradingHours: TradingHoursByDate): boolean {
+  const immediatePersistFrom = sessionSchedule(tradingHoursForTime(view.depthAt, tradingHours)).regularClose - 60;
+  if (secondOfDay(view.depthAt) >= immediatePersistFrom) return true;
   const previous = persistedDepthAt.get(key);
   if (previous === undefined || kstDay(previous) !== kstDay(view.depthAt)) return true;
   return view.depthAt - previous >= INTRADAY_PERSIST_INTERVAL_SECONDS;
 }
 
-function persistEntry(key: string, view: ClosingBookView): void {
+function persistEntry(key: string, view: ClosingBookView, tradingHours: TradingHoursByDate): void {
   const day = kstDay(view.depthAt);
   const persisted = readStorageMap();
   for (const [entryKey, entry] of persisted) {
-    if (!isValidForDay(entry, day)) persisted.delete(entryKey);
+    if (!isValidForDay(entry, day, tradingHours)) persisted.delete(entryKey);
   }
   const existingStored = persisted.get(key);
-  if (isValidForDay(existingStored, day) && existingStored.depthAt > view.depthAt) {
+  if (isValidForDay(existingStored, day, tradingHours) && existingStored.depthAt > view.depthAt) {
     memory.set(key, existingStored);
     persistedDepthAt.set(key, existingStored.depthAt);
     dirty.delete(key);
@@ -188,19 +194,24 @@ function persistEntry(key: string, view: ClosingBookView): void {
   dirty.delete(key);
 }
 
-export function recordClosingDepth(code: SymbolCode, venue: Venue, view: BookView): void {
-  const normalized = normalizeView(view);
+export function recordClosingDepth(
+  code: SymbolCode,
+  venue: Venue,
+  view: BookView,
+  tradingHours: TradingHoursByDate = useServerCalendarStore.getState().tradingHours,
+): void {
+  const normalized = normalizeView(view, tradingHours);
   if (normalized === null) return;
   const key = cacheKey(code, venue);
   const day = kstDay(normalized.depthAt);
   const existingMem = memory.get(key);
-  if (isValidForDay(existingMem, day)) {
+  if (isValidForDay(existingMem, day, tradingHours)) {
     if (existingMem.depthAt > normalized.depthAt) return;
     if (sameBookView(existingMem, normalized)) return;
   }
 
   for (const [entryKey, entry] of memory) {
-    if (!isValidForDay(entry, day)) {
+    if (!isValidForDay(entry, day, tradingHours)) {
       memory.delete(entryKey);
       persistedDepthAt.delete(entryKey);
       dirty.delete(entryKey);
@@ -210,14 +221,18 @@ export function recordClosingDepth(code: SymbolCode, venue: Venue, view: BookVie
   memory.set(key, normalized);
   trimToCap(memory);
 
-  if (shouldPersistNow(key, normalized)) {
-    persistEntry(key, normalized);
+  if (shouldPersistNow(key, normalized, tradingHours)) {
+    persistEntry(key, normalized, tradingHours);
   } else {
     dirty.add(key);
   }
 }
 
-export function flushClosingDepth(code: SymbolCode, venue: Venue): void {
+export function flushClosingDepth(
+  code: SymbolCode,
+  venue: Venue,
+  tradingHours: TradingHoursByDate = useServerCalendarStore.getState().tradingHours,
+): void {
   const key = cacheKey(code, venue);
   if (!dirty.has(key)) return;
   const current = memory.get(key);
@@ -225,17 +240,22 @@ export function flushClosingDepth(code: SymbolCode, venue: Venue): void {
     dirty.delete(key);
     return;
   }
-  persistEntry(key, current);
+  persistEntry(key, current, tradingHours);
 }
 
-export function readClosingDepth(code: SymbolCode, venue: Venue, now: UnixSeconds): BookView | null {
+export function readClosingDepth(
+  code: SymbolCode,
+  venue: Venue,
+  now: UnixSeconds,
+  tradingHours: TradingHoursByDate = useServerCalendarStore.getState().tradingHours,
+): BookView | null {
   const key = cacheKey(code, venue);
   const day = kstDay(now);
   const mem = memory.get(key);
-  if (isValidForDay(mem, day)) return mem;
+  if (isValidForDay(mem, day, tradingHours)) return mem;
   const persisted = readStorageMap();
   const stored = persisted.get(key);
-  if (!isValidForDay(stored, day)) return null;
+  if (!isValidForDay(stored, day, tradingHours)) return null;
   memory.set(key, stored);
   persistedDepthAt.set(key, stored.depthAt);
   dirty.delete(key);

@@ -116,11 +116,13 @@ function StockBookContent({
   const nxtVi = useSymbolVi(code, "nxt");
   const viActive = krxVi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveBookEnabled || replay.kind === "past", liveBookEnabled && viActive);
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const hours = tradingHoursForTime(nowSeconds, tradingHours);
   const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), liveBookEnabled);
   const nxtEnabled = info?.nxtEnabled === true;
   const watchClosingTrades =
     liveBookEnabled &&
-    activeCallAuction(nowSeconds, venue, nxtEnabled, isKrxCloseFilledOnDay(krxClosedAt, nowSeconds))?.kind === "closing";
+    activeCallAuction(nowSeconds, venue, nxtEnabled, isKrxCloseFilledOnDay(krxClosedAt, nowSeconds, hours), hours)?.kind === "closing";
   useEffect(() => {
     if (!watchClosingTrades) return;
     return marketSocket.subscribeFeed({ symbol: code, kind: "trades", venue }, () => {});
@@ -148,13 +150,13 @@ function StockBookContent({
     nowSeconds,
     skipSpreadGap: false,
     krxClosedAt,
+    tradingHours: hours,
   });
 
   const { view, headPrice: lastPrice, headPreviousClose: previousClose } = market;
-  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
   const afterHours =
     replay.kind === "live"
-      ? visibleAfterHours(feed.afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled, tradingHoursForTime(nowSeconds, tradingHours))
+      ? visibleAfterHours(feed.afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled, hours)
       : null;
   const { viState, auctionState } = useExpectedSessions({ code, venue, nxtEnabled, market, tracking: liveBookEnabled });
 

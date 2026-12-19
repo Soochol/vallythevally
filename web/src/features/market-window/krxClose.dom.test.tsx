@@ -419,3 +419,60 @@ test("개장 지연일(수능 10:00~16:30) 15:31에는 KRX종가를 확정하지
   view.client.clear();
   view.unmount();
 });
+
+test("수능일 tradingHours가 늦게 도착해 15:31에 미리 받아 둔 KRX종가는 즉시 대시로 되돌리고 16:31에 다시 받아 확정한다", async () => {
+  const csatBars = [bar("16:18:00", 188_300), bar("16:29:00", 188_500), bar("16:30:00", 188_700)];
+  const env = await openAt("15:31:00", csatBars, "2026-11-09", { date: "2026-11-09", price: 170_500 });
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("170,500"));
+  expect(env.krxCloseCalls()).toBe(1);
+
+  await act(async () => {
+    useServerCalendarStore.setState({
+      closedDays: [],
+      openOverrides: [],
+      tradingHours: { "20261109": { openMinute: 600, closeMinute: 990 } },
+    });
+  });
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-"));
+  expect(env.barsCalls()).toBe(0);
+
+  env.krxClose = DAILY_CLOSE;
+  await act(async () => {
+    vi.advanceTimersByTime(60 * 60_000);
+  });
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("171,700"));
+  expect(env.krxCloseCalls()).toBe(2);
+  expect(env.barsCalls()).toBe(0);
+  view.client.clear();
+  view.unmount();
+});
+
+test("수능일 16:31 이후에 tradingHours가 늦게 도착해도 쿼리 키가 바뀌어 즉시 재조회해 확정한다", async () => {
+  const csatBars = [bar("16:18:00", 188_300), bar("16:29:00", 188_500), bar("16:30:00", 188_700)];
+  const env = await openAt("15:31:00", csatBars, "2026-11-09", { date: "2026-11-09", price: 170_500 });
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("170,500"));
+  expect(env.krxCloseCalls()).toBe(1);
+
+  env.krxClose = DAILY_CLOSE;
+  await act(async () => {
+    vi.advanceTimersByTime(60 * 60_000 + 5_000);
+  });
+  expect(env.krxCloseCalls()).toBe(1);
+
+  await act(async () => {
+    useServerCalendarStore.setState({
+      closedDays: [],
+      openOverrides: [],
+      tradingHours: { "20261109": { openMinute: 600, closeMinute: 990 } },
+    });
+  });
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("171,700"));
+  expect(env.krxCloseCalls()).toBe(2);
+  expect(env.barsCalls()).toBe(0);
+  view.client.clear();
+  view.unmount();
+});

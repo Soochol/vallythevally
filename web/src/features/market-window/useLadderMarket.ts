@@ -6,11 +6,10 @@ import { useFundamentals, useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { isBeforeRegularOpen, isKrxOnly } from "../../lib/krxOpening";
-import { describeMarketDay, isSymbolRegularClosed } from "../../lib/marketSession";
+import { describeMarketDay, isSymbolRegularClosed, tradingHoursForTime } from "../../lib/marketSession";
 import { useKrxCloseFilledAt } from "../../stores/callAuctionSession";
 import { useDaySummary } from "../../stores/daySummary";
 import { kstDayOf } from "../../stores/expectedHistory";
-import { useServerMarketClosed } from "../../stores/marketClosed";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { shownAfterHours } from "../book/afterHoursSlot";
@@ -111,9 +110,11 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const viActive = vi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveClock, viActive);
   const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), liveClock);
-  const closedToday = useServerMarketClosed();
-  const feedClosed = isSymbolRegularClosed(symbolInfo, nowSeconds, closedToday);
-  const tradingNow = describeMarketDay(nowSeconds, closedToday).openNow && !feedClosed;
+  const calendar = useTradingCalendar();
+  const closedToday = calendar.closedToday;
+  const hours = tradingHoursForTime(nowSeconds, calendar.tradingHours);
+  const feedClosed = isSymbolRegularClosed(symbolInfo, nowSeconds, closedToday, hours);
+  const tradingNow = describeMarketDay(nowSeconds, closedToday, hours).openNow && !feedClosed;
   const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled, { pollWhileCut: options?.pollWhileCut === true && liveClock && tradingNow });
   const fundamentals = useFundamentals(code).data;
   const summary = useDaySummary(code, venue, windowVisible) ?? null;
@@ -147,11 +148,11 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
         skipSpreadGap,
         awaitingOpening,
         krxClosedAt,
+        tradingHours: hours,
       }),
-    [book, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap, awaitingOpening, krxClosedAt],
+    [book, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap, awaitingOpening, krxClosedAt, hours],
   );
 
-  const calendar = useTradingCalendar();
   const current = shownAfterHours(nowSeconds, calendar);
   const shown = useMemo(() => ({ slot: { session: current.slot.session, day: current.slot.day }, live: current.live }), [current.slot.session, current.slot.day, current.live]);
   const nxtEnabledKnown = symbolInfo === undefined ? null : nxtEnabled;
@@ -167,7 +168,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const footer = useMemo<LadderFooterModel>(() => ({ view: footerView, totals: footerStrip, toggle: toggleTotals }), [footerView, footerStrip, toggleTotals]);
 
   const ladderWithheld = replay.kind === "live" && awaitingOpening;
-  const pricesWithheld = ladderWithheld || (replay.kind === "live" && isKrxOnly(code, symbolInfo) && isBeforeRegularOpen(nowSeconds, closedToday));
+  const pricesWithheld = ladderWithheld || (replay.kind === "live" && isKrxOnly(code, symbolInfo) && isBeforeRegularOpen(nowSeconds, closedToday, hours));
   const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
   const krxClose = useKrxClose(code, summary?.t ?? null, nowSeconds, windowVisible && replay.kind === "live");
   const dayPrices = useMemo(

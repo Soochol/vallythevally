@@ -540,3 +540,35 @@ test("비운 호가창은 09:00 전이거나 전날 호가를 들고 있으면 �
   expect([waits(emptySnapshot("08:37:00"), "08:37:00"), waits(emptySnapshot("08:37:00"), "09:00:00"), waits(emptySnapshot("09:00:05"), "09:00:05")]).toEqual([true, true, false]);
   expect(waits(depthAt(at("08:49:30")), "08:49:30")).toBe(false);
 });
+
+test("개장 지연일(수능 10:00~16:30)은 KRX 전용 호가의 개장 대기·마감 호가 보존·조회 필요 판정이 09:49·10:00·16:30을 따른다", () => {
+  const csat = { openMinute: 600, closeMinute: 990 };
+  const early = depthAt(at("09:48:59"));
+  const opening = depthAt(at("09:49:00"));
+  expect(isBlank(krxOnlyBook(early, null, null, at("09:49:30"), false, csat))).toBe(true);
+  expect(krxOnlyBook(opening, null, null, at("09:49:30"), false, csat)).toBe(opening);
+
+  const emptyAt0955 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("09:55:00"), at("09:55:00"), csat);
+  expect(awaitsOpeningDepth(emptyAt0955, krxOnlyBook(emptyAt0955, null, null, at("09:55:00"), false, csat), at("09:55:00"), false, csat)).toBe(true);
+  const emptyAt1001 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("10:01:00"), at("10:01:00"), csat);
+  expect(awaitsOpeningDepth(emptyAt1001, krxOnlyBook(emptyAt1001, null, null, at("10:01:00"), false, csat), at("10:01:00"), false, csat)).toBe(false);
+
+  const at1535 = depthAt(at("15:35:00"));
+  const at1629 = depthAt(at("16:29:58"));
+  const at1631 = depthAt(at("16:31:00"));
+  const kept1 = keepClosingDepth(null, at1535, csat);
+  expect(kept1?.depthAt).toBe(at("15:35:00"));
+  const kept2 = keepClosingDepth(kept1, at1629, csat);
+  expect(kept2?.depthAt).toBe(at("16:29:58"));
+  expect(keepClosingDepth(kept2, at1631, csat)).toBe(kept2);
+
+  const zeroedAt1540 = zeroAt(at1535, at("15:40:00"));
+  expect(needsClosingDepth(zeroedAt1540, kept1, at("15:40:00"), csat)).toBe(false);
+  expect(krxOnlyBook(zeroedAt1540, kept1, null, at("15:40:00"), false, csat)).toBe(zeroedAt1540);
+
+  const zeroedAt1630 = zeroAt(at1629, at("16:30:05"));
+  expect(needsClosingDepth(zeroedAt1630, kept2, at("16:30:05"), csat)).toBe(true);
+  expect(shownOf(krxOnlyBook(zeroedAt1630, kept2, null, at("16:30:05"), false, csat)).depthAt).toBe(at("16:29:58"));
+  const at1630 = depthAt(at("16:30:20"));
+  expect(needsClosingDepth(at1630, null, at("16:40:00"), csat)).toBe(false);
+});

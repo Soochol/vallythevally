@@ -150,4 +150,23 @@ describe("closingDepthCache", () => {
     const reloaded = await import("./closingDepthCache");
     expect(reloaded.readClosingDepth("069500", "combined", kst("2026-11-27T16:00:00"))?.totalAsk).toBe(500);
   });
+
+  it("개장 지연일(수능 10:00~16:30)은 16:29~16:30 마감 호가를 저장·복원하고 16:31 이후는 버린다", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    clearClosingDepthCache();
+    const csatByDate = { "20261119": { openMinute: 600, closeMinute: 990 } };
+    const at1630 = kst("2026-11-19T16:30:20");
+    recordClosingDepth("069500", "combined", sampleView(at1630, 750, 850), csatByDate);
+    recordClosingDepth("069500", "combined", sampleView(kst("2026-11-19T16:31:00"), 999, 999), csatByDate);
+
+    expect(readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), csatByDate)?.depthAt).toBe(at1630);
+    expect(readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), {})).toBeNull();
+
+    vi.resetModules();
+    const reloaded = await import("./closingDepthCache");
+    const restored = reloaded.readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), csatByDate);
+    expect(restored?.depthAt).toBe(at1630);
+    expect(restored?.totalAsk).toBe(750);
+  });
 });
