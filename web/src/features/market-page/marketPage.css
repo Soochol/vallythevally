@@ -313,7 +313,10 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-ma-path { fill: none; stroke: var(--text); stroke-width: 1.75; }
 .mk-ma-dot { fill: var(--text); }
 .mk-ma-dates { display: flex; justify-content: space-between; color: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.mk-turnover-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .mk-turnover-max { color: var(--text-2); font-size: var(--fs-xs); }
+.mk-turnover-legend { display: inline-flex; align-items: center; gap: var(--s1); color: var(--text-2); font-size: var(--fs-xs); }
+.mk-turnover-legend i { display: inline-block; width: var(--s4); height: 0; border-top: 1px dashed var(--text-2); }
 .mk-turnover { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: var(--s0); margin: 0; padding: 0; list-style: none; }
 .mk-turnover li { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; }
 .mk-turnover i { display: block; width: 100%; max-width: 24px; border-radius: var(--r-s) var(--r-s) 0 0; background: var(--text-3); }
@@ -322,7 +325,6 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-turnover-tip { position: absolute; bottom: 100%; left: 50%; z-index: var(--z-sticky); display: none; padding: var(--s1) var(--s2); border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--overlay); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
 .mk-turnover li:hover .mk-turnover-tip, .mk-turnover li:focus-visible .mk-turnover-tip { display: block; }
 .mk-turnover-average { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--text-2); pointer-events: none; }
-.mk-turnover-average span { position: absolute; left: 0; bottom: 2px; padding: var(--s0) var(--s1) var(--s0) 0; border-radius: var(--r-s); background: var(--mk-card-bg); color: var(--text-2); font-size: var(--fs-xs); }
 .mk-turnover-dates { display: flex; justify-content: space-between; color: var(--text-2); font-size: var(--fs-xs); }
 .mk-feed-mark { padding: 0 var(--s1); border: 0; background: var(--raised); border-radius: var(--r-pill); color: var(--text-3); font-size: var(--fs-xs); }
 .mk-unavailable { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
