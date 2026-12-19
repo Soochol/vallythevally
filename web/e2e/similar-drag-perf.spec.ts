@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { IChartApi, ISeriesApi, Time } from "lightweight-charts";
@@ -214,15 +214,8 @@ const sourceMaps = new Map<string, SourceMapIndex | null>();
 function sourceMapOf(scriptUrl: string): SourceMapIndex | null {
   if (sourceMaps.has(scriptUrl)) return sourceMaps.get(scriptUrl)!;
   const pathname = new URL(scriptUrl).pathname;
-  let index: SourceMapIndex | null = null;
-  if (pathname.startsWith("/assets/") && pathname.endsWith(".js")) {
-    const mapFile = path.join(DIST_DIR, `${pathname}.map`);
-    try {
-      index = indexSourceMap(JSON.parse(readFileSync(mapFile, "utf8")));
-    } catch (error) {
-      throw new Error(`${mapFile}를 읽지 못했다. source map이 있는 빌드가 필요하다: python3 scripts/web.py e2e --grep @measure …(@measure 인수가 있으면 VALLY_E2E_SOURCEMAP=1로 빌드한다)`, { cause: error });
-    }
-  }
+  const mapFile = path.join(DIST_DIR, `${pathname}.map`);
+  const index = pathname.startsWith("/assets/") && existsSync(mapFile) ? indexSourceMap(JSON.parse(readFileSync(mapFile, "utf8"))) : null;
   sourceMaps.set(scriptUrl, index);
   return index;
 }
@@ -328,5 +321,5 @@ test("유사 패턴 사례를 띄운 6,000봉 일봉 차트를 3초간 끄는 �
   expect(capture.toMax - capture.toMin, "끌기로 보이는 범위가 움직여야 한다").toBeGreaterThan(4);
   expect(capture.fromMax, "끄는 동안 사례 첫 봉이 화면 안에 있어야 한다").toBeLessThanOrEqual(chosen.startIdx);
   expect(capture.toMin, "끄는 동안 사례 끝 봉이 화면 안에 있어야 한다").toBeGreaterThanOrEqual(chosen.endIdx);
-  expect(summary.attributedShare, "스크립트 시간의 절반 이상이 원래 소스 파일로 귀속돼야 한다").toBeGreaterThan(0.5);
+  expect(summary.attributedShare, "스크립트 시간의 절반 이상이 원래 소스 파일로 귀속돼야 한다(source map이 있는 빌드: --grep @measure 또는 VALLY_E2E_SOURCEMAP=1)").toBeGreaterThan(0.5);
 });
