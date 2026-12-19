@@ -1,8 +1,8 @@
 import { useEffect, useMemo } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { NO_WORKSPACE_SEATS, WANT_PRIORITY, type WantPriority, type WorkspaceSeats } from "../../feed/seats";
-import type { WindowId, WindowKind } from "../../layout/kinds";
+import { NO_WORKSPACE_SEATS, WANT_PRIORITY, type WorkspaceSeats } from "../../feed/seats";
+import { kindSpec, type WindowId } from "../../layout/kinds";
 import { DEFAULT_TAPE_GRID, shownSymbols } from "../../layout/windows/tapeMatrixConfig";
 import { DEFAULT_WATCH_GRID, visibleCellSlots } from "../../layout/windows/watchGrid";
 import { isIndexCode } from "../../lib/symbol";
@@ -13,17 +13,6 @@ import type { EditableLayout, WindowState } from "../../stores/layoutModel";
 import { keepWorkspaceSeats } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlists } from "../../stores/watchlist";
-
-const WINDOW_PRIORITY: Readonly<Partial<Record<WindowKind, WantPriority>>> = {
-  book: WANT_PRIORITY.book,
-  order: WANT_PRIORITY.book,
-  tape_matrix: WANT_PRIORITY.book,
-  trades: WANT_PRIORITY.trades,
-  chart: WANT_PRIORITY.bars,
-  program: WANT_PRIORITY.other,
-  brokers: WANT_PRIORITY.other,
-  premarket: WANT_PRIORITY.other,
-};
 
 export function shownWatchlistSymbols(windows: readonly WindowState[], lists: readonly Watchlist[]): SymbolCode[] {
   const knownIds = lists.map((list) => list.id);
@@ -49,8 +38,8 @@ export function workspaceSeatsOf(layout: EditableLayout, activeCell: WindowId, g
   };
   return {
     windows: layout.windows.flatMap((window) => {
-      const priority = WINDOW_PRIORITY[window.kind];
-      return priority === undefined ? [] : symbolsOf(window).map((symbol) => ({ symbol, priority }));
+      const { seat } = kindSpec(window.kind);
+      return seat === undefined ? [] : symbolsOf(window).map((symbol) => ({ symbol, priority: WANT_PRIORITY[seat] }));
     }),
     watched: layout.windows.some((window) => window.kind === "watchlist") ? watched : [],
   };

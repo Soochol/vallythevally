@@ -15,7 +15,7 @@ import { windowId } from "../layout/kinds";
 import { exceedsLimit, WATCHLISTS_LIMIT_BYTES } from "./bytes";
 import { type CommitOutcome, type ConditionalCommit, createSaver, type Saver, type SaverOptions } from "./saver";
 import { clearUnsaved, writeUnsaved } from "./unsaved";
-import { toWireWindow } from "./layoutWire";
+import { toWireWindow } from "./windowStates";
 import { toUiState } from "./uiState";
 import type { LayoutReceiptRecorder, ReceiptSession } from "./layoutReceipt";
 

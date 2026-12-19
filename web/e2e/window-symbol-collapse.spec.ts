@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import type { WindowKind } from "../src/layout/kinds";
-import { SYMBOL_ROW_COLLAPSE_KINDS } from "../src/features/market-window/useSymbolRowCollapsed";
+import { kindSpec, WINDOW_KIND_LIST, type WindowKind } from "../src/layout/kinds";
 import { canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, openChart, test, type Scenario } from "./harness";
 import { CLOCK, serveMarketData, useLook } from "./ui-audit-data";
 import { CHART_WINDOW, DEFAULT_CLOCK, SCENES, type WindowScene } from "./window-style-scenes";
@@ -77,8 +76,8 @@ async function openTarget(page: Page, scenario: Scenario, scene: WindowScene, li
   return frame;
 }
 
-test("접기 대상 7종이 SYMBOL_ROW_COLLAPSE_KINDS와 정확히 일치한다", () => {
-  expect(TARGETS.map((t) => t.kind).sort()).toEqual([...SYMBOL_ROW_COLLAPSE_KINDS].sort());
+test("접기 대상 7종이 종목 줄을 접는 창 종류와 정확히 일치한다", () => {
+  expect(TARGETS.map((t) => t.kind).sort()).toEqual(WINDOW_KIND_LIST.filter((kind) => kindSpec(kind).collapsesSymbolRow === true).sort());
 });
 
 for (const target of TARGETS) {

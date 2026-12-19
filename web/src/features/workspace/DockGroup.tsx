@@ -10,7 +10,7 @@ import { ChevronIcon, CloseIcon, CollapseIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { AddWindowMenu } from "./AddWindowMenu";
 import type { DockInteraction } from "./dockInteraction";
-import { WINDOW_CONTENT } from "./contents";
+import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { LinkDot } from "./LinkDot";
 import { closeWindow } from "./manage";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
@@ -175,7 +175,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
     };
   }, [shownId, shownKind]);
   if (!shown) return null;
-  const { overflow } = WINDOW_CONTENT[shown.kind];
+  const { overflow } = WINDOW_KIND_VIEWS[shown.kind].content;
   const select = interaction.selectTab;
   const panelDropActive = dragPayload !== null && dragPayload.sourceWindow !== shown.id && dragTarget?.surface === "panel" && dragTarget.windowId === shown.id;
   const move = (event: KeyboardEvent<HTMLButtonElement>, from: WindowId) => {

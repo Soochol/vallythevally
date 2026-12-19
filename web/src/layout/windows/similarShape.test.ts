@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { canCreateWindow, CREATABLE_WINDOW_KINDS, WINDOW_KINDS, windowId } from "../kinds";
-import { isPublicUnavailable, PUBLIC_UNAVAILABLE_KINDS } from "../../public-mode/PublicUnavailable";
+import { isPublicUnavailable } from "../../public-mode/PublicUnavailable";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { isSymbolDropKind } from "../../stores/symbolDrag";
 import { isSimilarLastRef, isSimilarWindowFilters } from "./similarShape";
@@ -32,7 +32,6 @@ test("similar 창은 생성·복제·공개 모드에 열리고 종목 드롭은
   expect(canCreateWindow("similar")).toBe(true);
   expect(CREATABLE_WINDOW_KINDS).toContain("similar");
   expect(isSymbolDropKind("similar")).toBe(false);
-  expect(PUBLIC_UNAVAILABLE_KINDS.has("similar")).toBe(false);
   expect(isPublicUnavailable("similar", true)).toBe(false);
 
   const simId = windowId("sim-restored");

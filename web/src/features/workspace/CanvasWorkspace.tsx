@@ -5,7 +5,7 @@ import type { CanvasPlacement } from "../../layout/placement";
 import { windowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { canvasPanelId, useCanvasInteraction } from "./canvasInteraction";
-import { WINDOW_CONTENT } from "./contents";
+import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { WindowFrame } from "./WindowFrame";
 import { WindowHeader } from "./WindowHeader";
 import { framesWithoutGap } from "./frameEdges";
@@ -30,7 +30,7 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
               rect={drawn.get(window.id)!}
               layer={layers.get(window.id) ?? 1}
               panelId={canvasPanelId(window.id)}
-              overflow={WINDOW_CONTENT[window.kind].overflow}
+              overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow}
               bindings={interaction.bindings(window)}
               maximized={interaction.maximized === window.id}
               front={interaction.shown.order.at(-1) === window.id}

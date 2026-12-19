@@ -2,7 +2,7 @@ import { memo, Suspense, type RefObject, useEffect, useLayoutEffect, useState } 
 import { createPortal } from "react-dom";
 import type { WindowState } from "../../stores/layout";
 import { KeyGate, useIsKeyGated } from "../../public-mode/KeyGate";
-import { WINDOW_CONTENT } from "./contents";
+import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
 
 type WindowHostProps = { window: WindowState; panel: string | null; parking: RefObject<HTMLDivElement | null> };
@@ -23,9 +23,9 @@ export const WindowHost = memo(
       if (destination && host.parentElement !== destination) destination.appendChild(host);
     });
     useLayoutEffect(() => () => host.remove(), [host]);
-    useEffect(() => WINDOW_CONTENT[window.kind].preload(), [window.kind]);
+    useEffect(() => WINDOW_KIND_VIEWS[window.kind].content.preload(), [window.kind]);
     const gated = useIsKeyGated(window.kind);
-    const { Content } = WINDOW_CONTENT[window.kind];
+    const { Content } = WINDOW_KIND_VIEWS[window.kind].content;
     return createPortal(
       window.kind === "chart" || active ? (
         <WindowVisibleProvider value={visible}>

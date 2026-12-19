@@ -7,8 +7,8 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { belowTopbar } from "../../ui/position";
 import { Kbd } from "../ui/Kbd";
 import { focusWithoutActivation } from "./focus";
-import { KIND_ICONS } from "./kindIcons";
 import { addWindow, CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, workspaceRoom } from "./manage";
+import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { filterWindowKindGroups } from "./windowPalette";
 
 type ActionMenuItem = Extract<MenuItem, { kind: "action" }>;
@@ -21,7 +21,7 @@ function kindItem(
   targetGroup?: string,
 ): ActionMenuItem {
   const { name, maxCount } = WINDOW_KINDS[kind];
-  const Icon = KIND_ICONS[kind];
+  const { Icon } = WINDOW_KIND_VIEWS[kind];
   const chartFull = kind === "chart" && count >= maxCount;
   const totalBlocked = windowCount >= MAX_WINDOWS;
   const blockedReason = chartFull ? CHART_LIMIT_REASON : totalBlocked ? WINDOW_LIMIT_REASON : undefined;

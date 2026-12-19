@@ -8,7 +8,7 @@ import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { registerPhoneSurface } from "../surface/surfacePort";
-import { KIND_ICONS } from "../workspace/kindIcons";
+import { WINDOW_KIND_VIEWS } from "../workspace/windowKindViews";
 import type { RunOutcome } from "../screener/screenEditing";
 import { DEFAULT_KEYS } from "../../lib/hotkeys";
 import { defaultSearchCommands, screenerRunCommand } from "./commands";
@@ -56,11 +56,11 @@ test("모든 기본 명령에 묶음과 아이콘이 있고 같은 묶음 안에
   }
 });
 
-test("창 더하기 명령의 아이콘은 kindIcons와 모두 일치한다", () => {
+test("창 더하기 명령의 아이콘은 창 종류의 아이콘과 모두 일치한다", () => {
   const commands = defaultSearchCommands(DEFAULT_KEYS);
   for (const kind of CREATABLE_WINDOW_KINDS) {
     const command = commands.find((entry) => entry.id === `add-window-${kind}`);
-    expect(command?.icon).toBe(KIND_ICONS[kind]);
+    expect(command?.icon).toBe(WINDOW_KIND_VIEWS[kind].Icon);
   }
 });
 

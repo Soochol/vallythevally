@@ -1,37 +1,16 @@
 import type { Density } from "../../persist/density";
-import type { WindowId, WindowKind, WindowRef } from "../kinds";
+import { kindSpec, type WindowId, type WindowKind, type WindowRef } from "../kinds";
 import type { CanvasPlacement, Rect } from "../placement";
-import { clamp, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area, type Size } from "./geometry";
+import { clamp, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area } from "./geometry";
 
 export const CASCADE_STEP = 24;
 export const SIDE_COLUMN_WIDTH = 300;
-
-export const DEFAULT_WINDOW_SIZE: Readonly<Record<WindowKind, Size>> = Object.freeze({
-  chart: { w: 640, h: 420 },
-  watchlist: { w: 320, h: 400 },
-  screener: { w: 320, h: 400 },
-  trades: { w: 300, h: 400 },
-  book: { w: 320, h: 580 },
-  program: { w: 300, h: 400 },
-  brokers: { w: 420, h: 420 },
-  order: { w: 440, h: 660 },
-  normal_order: { w: 360, h: 460 },
-  ranking: { w: 460, h: 520 },
-  premarket: { w: 740, h: 480 },
-  themes: { w: 440, h: 480 },
-  tape_matrix: { w: 720, h: 500 },
-  whale: { w: 480, h: 480 },
-  similar: { w: 420, h: 520 },
-  index_intraday: { w: 480, h: 280 },
-  investors: { w: 640, h: 480 },
-  news: { w: 380, h: 480 },
-});
 
 const sameSpot = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
 
 export function placeNewWindow(kind: WindowKind, others: readonly Rect[], area: Area, density: Density = "normal"): Rect {
   const min = minWindowSize(kind, density);
-  const wanted = DEFAULT_WINDOW_SIZE[kind];
+  const wanted = kindSpec(kind).defaultSize;
   const w = Math.max(min.w, Math.min(wanted.w, area.w));
   const h = Math.max(min.h, Math.min(wanted.h, area.h));
   let rect = keepHeadInArea({ x: (area.w - w) / 2, y: (area.h - h) / 2, w, h }, area);

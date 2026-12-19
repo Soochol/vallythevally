@@ -18,7 +18,7 @@ import { clearUnsaved, readUnsaved } from "../../persist/unsaved";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { clearActiveWindow } from "../../stores/activeWindow";
 import { useLayoutStore, chartWindows, windowRefs } from "../../stores/layout";
-import { toWireWindow } from "../../persist/layoutWire";
+import { toWireWindow } from "../../persist/windowStates";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { clearSimilarMirror } from "../../stores/similar";
