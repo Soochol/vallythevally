@@ -562,4 +562,142 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("브로드캐스트 refresh 중 저장소 오류가 나도 미처리 거부와 changed 응답 없이 기존 목록을 유지하고 이후 복구된다", async () => {
+    let keys: StoredKey[] = [keyOf("K1111111", "주계좌")];
+    let failForAccount = false;
+    let failKeys = false;
+    let forAccountFailures = 0;
+    let keysFailures = 0;
+    const store = {
+      forAccount: async (account: VaultAccountId) => {
+        if (failForAccount) {
+          forAccountFailures += 1;
+          throw new Error("broadcast forAccount boom");
+        }
+        return {
+          account,
+          keys: async () => {
+            if (failKeys) {
+              keysFailures += 1;
+              throw new Error("broadcast keys boom");
+            }
+            return [...keys];
+          },
+        };
+      },
+    } as unknown as VaultStore;
+    let channel: FakeChannel | null = null;
+    class FakeChannel {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      constructor() {
+        channel = this;
+      }
+      postMessage() {}
+      close() {}
+    }
+    vi.stubGlobal("BroadcastChannel", FakeChannel);
+    try {
+      const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+      const replies = () => postMessage.mock.calls.map((call) => call[0]);
+      const root = document.createElement("div");
+      const vault = new Vault(configOf(), store, root, true, async () => ACCOUNT_A);
+      await vault.start();
+      expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(1);
+      expect(root.textContent).toContain("주계좌");
+      postMessage.mockClear();
+
+      const deliverBroadcast = (data: unknown) => {
+        expect(channel?.onmessage).toBeTypeOf("function");
+        channel?.onmessage?.(new MessageEvent("message", { data }));
+      };
+
+      const unhandled = await captureUnhandledRejections(async () => {
+        failForAccount = true;
+        deliverBroadcast({ type: "account", account: ACCOUNT_A });
+        await vi.waitFor(() => {
+          expect(forAccountFailures).toBe(1);
+        });
+
+        failForAccount = false;
+        failKeys = true;
+        deliverBroadcast({ type: "changed", reason: "key_saved", account: ACCOUNT_A });
+        await vi.waitFor(() => {
+          expect(keysFailures).toBe(1);
+        });
+      });
+
+      expect(unhandled).toEqual([]);
+      expect(replies().some((message) => messageType(message) === "changed")).toBe(false);
+      expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(1);
+      expect(root.textContent).toContain("주계좌");
+
+      failKeys = false;
+      keys = [keyOf("K1111111", "주계좌"), keyOf("K2222222", "보조계좌")];
+      deliverBroadcast({ type: "changed", reason: "key_saved", account: ACCOUNT_A });
+      await vi.waitFor(() => {
+        expect(replies()).toContainEqual({
+          type: "changed",
+          reason: "key_saved",
+          status: { keys: 2, brokers: [], connected: false },
+          elsewhere: true,
+        });
+      });
+      expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(2);
+      expect(root.textContent).toContain("주계좌");
+      expect(root.textContent).toContain("보조계좌");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("초기 refresh가 실패하면 start가 unavailable과 오류 안내를 남기고 채널을 닫으며 부모 메시지에 응답하지 않는다", async () => {
+    let rejectInitialKeys!: (reason: Error) => void;
+    let onInitialKeysStarted!: () => void;
+    const initialKeysStarted = new Promise<void>((resolve) => {
+      onInitialKeysStarted = resolve;
+    });
+    const store = scopedStoreOf({
+      keys: () => {
+        onInitialKeysStarted();
+        return new Promise<StoredKey[]>((_resolve, reject) => {
+          rejectInitialKeys = reject;
+        });
+      },
+      saveKeys: async () => {},
+    });
+    const closeChannel = vi.fn();
+    class FakeChannel {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      postMessage() {}
+      close() {
+        closeChannel();
+      }
+    }
+    vi.stubGlobal("BroadcastChannel", FakeChannel);
+    try {
+      const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+      const replies = () => postMessage.mock.calls.map((call) => call[0]);
+      const root = document.createElement("div");
+      const vault = new Vault(configOf(), store, root, false, async () => ACCOUNT_A);
+
+      const unhandled = await captureUnhandledRejections(async () => {
+        const starting = vault.start();
+        await initialKeysStarted;
+        window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "status", id: 99 } }));
+        rejectInitialKeys(new Error("initial idb boom"));
+        await starting;
+        window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, source: window.parent, data: { type: "status", id: 100 } }));
+      });
+
+      expect(unhandled).toEqual([]);
+      expect(replies()).toContainEqual({ type: "unavailable" });
+      expect(replies().some((message) => messageType(message) === "ready" || messageType(message) === "result")).toBe(false);
+      expect(root.querySelector<HTMLElement>(".vault-form-wrap")?.hidden).toBe(true);
+      expect(root.querySelector(".vault-note")?.textContent).toContain("키를 불러오지 못했습니다");
+      expect(closeChannel).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
