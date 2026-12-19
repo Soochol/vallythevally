@@ -296,4 +296,57 @@ mod tests {
         assert!(saved.iter().any(|s| matches!(s.value, SampleValue::Futures { index: IndexFutures::Kospi200, .. })));
         assert!(saved.iter().any(|s| matches!(s.value, SampleValue::Futures { index: IndexFutures::Kosdaq150, .. })));
     }
+
+    #[tokio::test]
+    async fn roll_over_keeps_only_the_newest_non_empty_previous_trading_day_across_holidays() {
+        let dir = tempfile::tempdir().unwrap();
+        let make_time = |y, m, d, h, min| {
+            KstTime::from_kst_civil(KstDate::new(y, m, d).unwrap(), domain::TimeOfDay::hms(h, min, 0).unwrap())
+        };
+        let sample_at = |at: i64, foreign_eok: i64| Sample {
+            at,
+            received_at: at,
+            market: Market::Kospi,
+            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 },
+        };
+        let thu_sample = sample_at(make_time(2026, 11, 5, 15, 20).unix(), 100);
+        let fri_sample = sample_at(make_time(2026, 11, 6, 15, 20).unix(), 200);
+        std::fs::write(dir.path().join("20261105.jsonl"), format!("{}\n", serde_json::to_string(&thu_sample).unwrap())).unwrap();
+        std::fs::write(dir.path().join("20261106.jsonl"), format!("{}\n", serde_json::to_string(&fri_sample).unwrap())).unwrap();
+        std::fs::write(dir.path().join("20261107.jsonl"), "{}\n").unwrap();
+        std::fs::write(dir.path().join("memo.txt"), "keep").unwrap();
+
+        let book = SampleBook::default();
+        let sat_0800 = make_time(2026, 11, 7, 8, 0);
+        book.open(dir.path().to_path_buf(), sat_0800).await;
+        assert!(dir.path().join("20261106.jsonl").exists());
+        assert!(!dir.path().join("20261105.jsonl").exists());
+        assert!(dir.path().join("memo.txt").exists());
+
+        let sun_0800 = make_time(2026, 11, 8, 8, 0);
+        book.roll_over(sun_0800).await;
+        assert!(dir.path().join("20261106.jsonl").exists());
+        assert!(!dir.path().join("20261107.jsonl").exists());
+        assert!(dir.path().join("memo.txt").exists());
+
+        let mon_0745 = make_time(2026, 11, 9, 7, 45);
+        book.roll_over(mon_0745).await;
+        let mon_0905 = make_time(2026, 11, 9, 9, 5);
+        let ticket = book.ticket();
+        book.record(mon_0905, sample_at(mon_0905.unix(), 300), ticket).await;
+        assert!(dir.path().join("20261106.jsonl").exists());
+        assert!(dir.path().join("20261109.jsonl").exists());
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["20261106.jsonl", "20261109.jsonl", "memo.txt"]);
+
+        let tue_0745 = make_time(2026, 11, 10, 7, 45);
+        book.roll_over(tue_0745).await;
+        assert!(dir.path().join("20261109.jsonl").exists());
+        assert!(!dir.path().join("20261106.jsonl").exists());
+        assert!(dir.path().join("memo.txt").exists());
+    }
 }
