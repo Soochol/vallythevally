@@ -513,7 +513,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
 
       const selection = source.get().selection;
       const hit =
-        selection && !selection.draft
+        selectMode && !e.shiftKey && selection && !selection.draft
           ? hitSelectionAt(startSnap.plotRect, selection.range, startSnap.logicalToX, startSnap.barSpacing, localX, localY)
           : null;
       const pointerIdx = logicalIndexAtX(startSnap, localX);

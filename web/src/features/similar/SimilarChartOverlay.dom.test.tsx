@@ -432,6 +432,23 @@ describe("SimilarChartOverlay selecting a range", () => {
     expect(chart.host.dataset.similarCursor).toBeUndefined();
   });
 
+  it("starts a new selection with Shift over the reference box when select mode is off", async () => {
+    await searchReference();
+    const chart = makeChart();
+    mountOverlay(chart);
+    const search = vi.mocked(api.searchSimilarPatterns);
+    search.mockClear();
+    const body = xOfIndex(156);
+
+    act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: body, shiftKey: true })));
+    window.dispatchEvent(pointer("pointermove", { clientX: body + 40 }));
+    frames.flush();
+    expect(sceneOf()).toMatchObject({ selection: "156-160", draft: "true" });
+
+    await act(async () => void window.dispatchEvent(pointer("pointerup", { clientX: body + 40 })));
+    expect(search.mock.calls[0]![0]).toMatchObject({ ref: { kind: "bars", start: "2026-11-04", end: "2026-11-08" } });
+  });
+
   it("drops the draft without searching when Escape is pressed mid-drag", async () => {
     const { chart } = await startSelecting();
     const search = vi.mocked(api.searchSimilarPatterns);
