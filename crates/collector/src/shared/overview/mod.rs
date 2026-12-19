@@ -18,9 +18,11 @@ use crate::universe::read_listing_upto;
 mod flow_days;
 mod parts;
 mod samples;
+mod stock_lists;
 
 pub(super) use flow_days::FlowDaysJob;
 pub(super) use samples::IntradaySamplesJob;
+pub(super) use stock_lists::{FeaturedJob, NetLeadersJob};
 
 const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {
     Some(time) => time,
@@ -90,12 +92,19 @@ fn api_broker(broker: Broker) -> ApiBroker {
     }
 }
 
+pub(super) fn kiwoom_source_of(market: &Market<'_>, job_name: &str) -> Result<Box<dyn OverviewSource>, JobError> {
+    match market {
+        Market::Kiwoom(rest) => Ok(Box::new(KiwoomOverview::new(KiwoomHandle::connected((*rest).clone())))),
+        Market::Pool(pool) => Ok(Box::new(KiwoomOverview::new(std::sync::Arc::clone(pool)))),
+        Market::Kis(_) => Err(JobError(format!("{job_name}는 키움 키만 받습니다"))),
+    }
+}
+
 fn source_of(market: &Market<'_>) -> Result<(Box<dyn OverviewSource>, Broker), JobError> {
     match market {
-        Market::Kiwoom(rest) => Ok((Box::new(KiwoomOverview::new(KiwoomHandle::connected((*rest).clone()))), Broker::Kiwoom)),
+        Market::Kiwoom(_) | Market::Pool(_) => Ok((kiwoom_source_of(market, "overview")?, Broker::Kiwoom)),
         Market::Kis(Some(rest)) => Ok((Box::new(KisOverview::new((*rest).clone())), Broker::Kis)),
         Market::Kis(None) => Err(JobError("이 한투 키의 공용 자료 자식에는 한투 세션이 없습니다".to_owned())),
-        Market::Pool(pool) => Ok((Box::new(KiwoomOverview::new(std::sync::Arc::clone(pool))), Broker::Kiwoom)),
     }
 }
 
