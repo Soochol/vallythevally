@@ -38,7 +38,6 @@ pub enum AlertSource {
     ServerWatch,
     Systemd,
     Deploy,
-    Accumulate,
 }
 
 impl AlertSource {
@@ -49,7 +48,6 @@ impl AlertSource {
             AlertSource::ServerWatch => "server",
             AlertSource::Systemd => "systemd",
             AlertSource::Deploy => "deploy",
-            AlertSource::Accumulate => "accumulate",
         }
     }
 }
@@ -90,8 +88,6 @@ pub enum AlertCode {
     MorningBrief,
     DailyCloseReport,
     IncidentResolved,
-    AccumulateSkipped,
-    AccumulateFailed,
     RealtimeHalted,
     UpstreamOutage,
     SchemaBroken,
@@ -140,8 +136,6 @@ impl AlertCode {
             AlertCode::MorningBrief => "morning_brief",
             AlertCode::DailyCloseReport => "daily_close_report",
             AlertCode::IncidentResolved => "incident_resolved",
-            AlertCode::AccumulateSkipped => "accumulate_skipped",
-            AlertCode::AccumulateFailed => "accumulate_failed",
             AlertCode::RealtimeHalted => "realtime_halted",
             AlertCode::UpstreamOutage => "upstream_outage",
             AlertCode::SchemaBroken => "schema_broken",
@@ -164,7 +158,6 @@ impl AlertCode {
             | AlertCode::DiskCritical
             | AlertCode::FinancialsAuthHalted
             | AlertCode::FinancialsStorageHalted
-            | AlertCode::AccumulateFailed
             | AlertCode::RealtimeHalted
             | AlertCode::UpstreamOutage => Severity::P1Critical,
             AlertCode::HandoffCompleted
@@ -177,7 +170,6 @@ impl AlertCode {
             | AlertCode::DiskWarning
             | AlertCode::FinancialsRateLimited
             | AlertCode::DeployPromotionFailed
-            | AlertCode::AccumulateSkipped
             | AlertCode::SchemaBroken => Severity::P2Warning,
             AlertCode::MorningBrief | AlertCode::DailyCloseReport | AlertCode::IncidentResolved => Severity::P3Info,
         }
@@ -210,8 +202,6 @@ impl AlertCode {
             | AlertCode::MorningBrief
             | AlertCode::DailyCloseReport
             | AlertCode::IncidentResolved
-            | AlertCode::AccumulateSkipped
-            | AlertCode::AccumulateFailed
             | AlertCode::RealtimeHalted
             | AlertCode::UpstreamOutage
             | AlertCode::SchemaBroken => PolicyRule { pending_secs: 0, backoff_secs: NO_BACKOFF, escalate_after_secs: None },

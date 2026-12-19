@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
-use crate::accumulate::{AccumulateRuleId, AccumulateRunReply};
 use crate::device::DeviceKeyFingerprint;
 use crate::envelope::BrokerKeyFingerprint;
 use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
@@ -269,11 +268,6 @@ pub enum AuditEvent {
     OrderDiagnostic { idempotency_key: IdempotencyKey, diagnostic: crate::order_diagnostic::OrderDiagnostic },
     VaultSync { action: VaultSyncAction },
     TicketRefused { audience: AuditTicketAudience },
-    AccumulateLease {
-        #[ts(type = "number | null")]
-        expires_at_ms: Option<i64>,
-    },
-    AccumulateRun { rule_id: AccumulateRuleId, run_date: String, reply: AccumulateRunReply },
     HeatmapCatalogPublished {
         #[ts(type = "number")]
         version: i64,
@@ -369,6 +363,10 @@ impl std::error::Error for ChainBreak {}
 
 #[cfg(feature = "sign")]
 pub fn verify_chain(prev: AuditHash, after_seq: i64, records: &[AuditRecord]) -> Result<AuditHash, ChainBreak> {
+    #[derive(Deserialize)]
+    struct SealedSeq {
+        seq: i64,
+    }
     let mut head = prev;
     let mut seq = after_seq;
     for (index, record) in records.iter().enumerate() {
@@ -381,7 +379,7 @@ pub fn verify_chain(prev: AuditHash, after_seq: i64, records: &[AuditRecord]) ->
         if AuditHash::chain(head, &record.entry) != record.hash {
             return Err(ChainBreak::Hash { index });
         }
-        if record.entry().ok().map(|entry| entry.seq) != Some(record.seq) {
+        if serde_json::from_str::<SealedSeq>(&record.entry).ok().map(|sealed| sealed.seq) != Some(record.seq) {
             return Err(ChainBreak::Entry { index });
         }
         head = record.hash;

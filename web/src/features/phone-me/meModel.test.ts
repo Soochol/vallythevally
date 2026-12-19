@@ -60,7 +60,7 @@ describe("meModel", () => {
   it("구획 이름을 안전하게 해석하고 알 수 없는 값은 기본 구획으로 돌린다", () => {
     expect(parseMeSection("account")).toBe("account");
     expect(parseMeSection("journal")).toBe("journal");
-    expect(parseMeSection("accumulate")).toBe("accumulate");
+    expect(parseMeSection("accumulate")).toBe("account");
     expect(parseMeSection("backtest")).toBe("backtest");
     expect(parseMeSection("unknown")).toBe(DEFAULT_ME_SECTION);
     expect(parseMeSection(null)).toBe(DEFAULT_ME_SECTION);

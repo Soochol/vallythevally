@@ -52,7 +52,6 @@ describe("폰 주소 파싱과 직렬화", () => {
     expect(tabForContentPage("etf")).toBe("explore");
     expect(tabForContentPage("journal")).toBe("me");
     expect(tabForContentPage("backtest")).toBe("me");
-    expect(tabForContentPage("accumulate")).toBe("me");
   });
 });
 

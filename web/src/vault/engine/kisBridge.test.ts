@@ -260,6 +260,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
       saveEngineDisabledKeys: async () => undefined,
       dropOrderJournal: async () => undefined,
       dropOrderSwitch: async () => undefined,
+      dropAccumulateState: async () => undefined,
     };
 
     const service = new EngineService({

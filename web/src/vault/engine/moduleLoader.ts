@@ -9,7 +9,6 @@ export interface LoaderHooks {
   readonly makeStartHooks: () => EngineStartHooks;
   readonly onEngineEvent: Parameters<ServiceDeps["startEngine"]>[2];
   readonly onMarketBatch: Parameters<ServiceDeps["startEngine"]>[3];
-  readonly onControlDropped: (control: ControlPort) => void;
   readonly isLocked: () => boolean;
   readonly unlockForLoad: () => void;
   readonly onReopen: () => Promise<void>;
@@ -52,7 +51,6 @@ export class EngineModuleLoader {
 
   dropControl(control: ControlPort): void {
     this.controls.delete(control);
-    this.hooks.onControlDropped(control);
     if (this.stage.name === "loading" && !this.loadInFlight) this.stage.relay.withdraw(control);
   }
 

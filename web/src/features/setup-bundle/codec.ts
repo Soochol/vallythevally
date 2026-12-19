@@ -26,8 +26,6 @@ const SPEC_BY_WIRE_KIND = new Map<string, KindSpec>(
 );
 
 const DESKTOP_ONLY_LABELS: Readonly<Record<string, string>> = {
-  accumulate_rule: "모으기 규칙",
-  accumulate_rules: "모으기 규칙",
   order_command: "주문 명령",
   order_commands: "주문 명령",
   order_journal: "주문 명령",

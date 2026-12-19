@@ -147,7 +147,7 @@ async fn ticket_text_is_not_printed_by_debug() {
 }
 
 #[tokio::test]
-async fn deleting_an_account_succeeds_without_a_gateway_even_with_legacy_cell_and_lease_rows() {
+async fn deleting_an_account_succeeds_without_a_gateway_even_with_a_legacy_cell_row() {
     let harness = Harness::start().await;
     let mut browser = harness.login("google", "no-gw-delete").await;
     let view: SessionView = session(&mut browser).await.json().await.unwrap();
@@ -155,19 +155,12 @@ async fn deleting_an_account_succeeds_without_a_gateway_even_with_legacy_cell_an
     let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path).foreign_keys(true)).await.unwrap();
     let id = view.account.as_bytes().as_slice();
     sqlx::query("INSERT INTO account_cells (account_id, cell) VALUES ($1, 0)").bind(id).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO accumulate_leases (account_id, device_key, envelope, expires_at_ms, granted_at_ms) VALUES ($1, $2, 'legacy', 9999999999999, 1)")
-        .bind(id)
-        .bind([1u8; 32].as_slice())
-        .execute(&pool)
-        .await
-        .unwrap();
 
     let deleted = browser.send(Method::DELETE, "/v1/account", "{}").await;
     assert_eq!(deleted.status(), 204);
     assert_eq!(session(&mut browser).await.status(), 401);
     let cells: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM account_cells WHERE account_id = $1").bind(id).fetch_one(&pool).await.unwrap();
-    let leases: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accumulate_leases WHERE account_id = $1").bind(id).fetch_one(&pool).await.unwrap();
-    assert_eq!((cells, leases), (0, 0));
+    assert_eq!(cells, 0);
 }
 
 #[tokio::test]

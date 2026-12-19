@@ -46,7 +46,7 @@ const INTERACTIVE_SELECTOR = [
 const TOLERANCE = 0.5;
 
 const EXPLORE_ITEMS = new Set(["스크리너", "히트맵", "ETF", "수급"]);
-const ME_ITEMS = new Set(["매매 복기", "백테스트", "모으기", "증권사 · 계좌", "계정 설정", "화면 설정"]);
+const ME_ITEMS = new Set(["매매 복기", "백테스트", "증권사 · 계좌", "계정 설정", "화면 설정"]);
 
 export async function openPhoneMoreItem(page: Page, name: string): Promise<void> {
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });

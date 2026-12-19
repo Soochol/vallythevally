@@ -79,8 +79,6 @@ def scenario_vault_engine_and_reload(bus):
             return 200, "text/plain; charset=utf-8", "ok"
         if parsed.path == "/v1/orders/ledger":
             return 200, "application/json; charset=utf-8", json.dumps({"version": 1, "open": [], "claimed": [], "results": []}), [("Access-Control-Allow-Origin", vault_site.url("")), ("Access-Control-Allow-Credentials", "true")]
-        if parsed.path == "/v1/accumulate/runs":
-            return 200, "application/json; charset=utf-8", "[]", [("Access-Control-Allow-Origin", vault_site.url("")), ("Access-Control-Allow-Credentials", "true")]
         round_counter["n"] += 1
         current_round = round_counter["n"]
         vault_origin = vault_site.url("")

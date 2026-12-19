@@ -82,6 +82,7 @@ function rig() {
   const events: DeskEvent[] = [];
   let journalDrops = 0;
   let switchDrops = 0;
+  let accumulateDrops = 0;
   const desk = new OrderDesk<Port>({
     now: () => clock.nowMs,
     send: (command) => sent.push(command),
@@ -93,13 +94,16 @@ function rig() {
       dropOrderSwitch: async () => {
         switchDrops += 1;
       },
+      dropAccumulateState: async () => {
+        accumulateDrops += 1;
+      },
     },
     broadcast: (event) => events.push(event),
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
   });
   const port = new Port();
-  return { clock, server, sent, events, desk, port, journalDrops: () => journalDrops, switchDrops: () => switchDrops, types: () => sent.map((command) => command.type) };
+  return { clock, server, sent, events, desk, port, journalDrops: () => journalDrops, switchDrops: () => switchDrops, accumulateDrops: () => accumulateDrops, types: () => sent.map((command) => command.type) };
 }
 
 async function opened() {
@@ -283,6 +287,7 @@ describe("워커 주문 데스크", () => {
     expect(r.types()).toContain("place_order");
     expect(r.journalDrops()).toBe(1);
     expect(r.switchDrops()).toBe(1);
+    expect(r.accumulateDrops()).toBe(1);
     held.open();
   });
 

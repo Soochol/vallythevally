@@ -5,7 +5,7 @@ import type { QuoteLink } from "../account-menu/accountMenuView";
 import type { ConnectionTone } from "../status/connectionView";
 import { syncView } from "../status/syncView";
 
-export type MeSectionId = "account" | "journal" | "accumulate" | "backtest";
+export type MeSectionId = "account" | "journal" | "backtest";
 
 export interface MeSectionMeta {
   readonly id: MeSectionId;
@@ -15,14 +15,13 @@ export interface MeSectionMeta {
 export const ME_SECTIONS: readonly MeSectionMeta[] = [
   { id: "account", label: "계좌" },
   { id: "journal", label: "일지" },
-  { id: "accumulate", label: "모으기" },
   { id: "backtest", label: "백테스트" },
 ];
 
 export const DEFAULT_ME_SECTION: MeSectionId = "account";
 
 export function parseMeSection(section: string | null): MeSectionId {
-  if (section === "account" || section === "journal" || section === "accumulate" || section === "backtest") {
+  if (section === "account" || section === "journal" || section === "backtest") {
     return section;
   }
   return DEFAULT_ME_SECTION;

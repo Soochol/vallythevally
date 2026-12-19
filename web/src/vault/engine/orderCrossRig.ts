@@ -597,6 +597,7 @@ export class CrossRun {
       saveEngineDisabledKeys: () => Promise.resolve(),
       dropOrderJournal: () => Promise.resolve(),
       dropOrderSwitch: () => Promise.resolve(),
+      dropAccumulateState: () => Promise.resolve(),
     };
     const gate = new Gate();
     this.gate = gate;

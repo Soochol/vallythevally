@@ -1,6 +1,6 @@
 import { installDirectMarketCaller } from "../api/directNews";
 import { installDirectMarketRoute } from "../api/http";
-import { isBrokerDirectHere, isDesktopApp } from "../shell";
+import { isBrokerDirectHere } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../orders/transport";
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/unresolvedWatch";
 import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, useKeyPresenceStore } from "../stores/keyPresence";
@@ -131,9 +131,6 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     lastLive = live;
     feed.setSeats(liveDirectSeats(state), live);
   });
-  let stopAccumulate: (() => void) | null = null;
-  let unsubEarlyAccumulate: (() => void) | null = null;
-  let accumulateEpoch = 0;
   return {
     engine: {
       feed,
@@ -144,38 +141,9 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       activate();
       owner.start();
       port.start();
-      if (isDesktopApp()) {
-        const myEpoch = ++accumulateEpoch;
-        stopAccumulate?.();
-        stopAccumulate = null;
-        unsubEarlyAccumulate?.();
-        const buffered: import("./enginePort").EngineReply[] = [];
-        unsubEarlyAccumulate = port.subscribe({
-          reply: (reply) => {
-            if (reply.type === "accumulate_event" || reply.type === "accumulate_result") buffered.push(reply);
-          },
-        });
-        void import("../accumulate-engine/appBridge")
-          .then(({ attachDesktopAccumulateBridge }) => {
-            if (accumulateEpoch !== myEpoch) return;
-            unsubEarlyAccumulate?.();
-            unsubEarlyAccumulate = null;
-            stopAccumulate = attachDesktopAccumulateBridge(port, { now }, buffered);
-          })
-          .catch(() => {
-            if (accumulateEpoch !== myEpoch) return;
-            unsubEarlyAccumulate?.();
-            unsubEarlyAccumulate = null;
-          });
-      }
     },
     stop: () => {
       active = false;
-      accumulateEpoch += 1;
-      unsubEarlyAccumulate?.();
-      unsubEarlyAccumulate = null;
-      stopAccumulate?.();
-      stopAccumulate = null;
       installEngineCaller(null);
       installDirectControls(null);
       installDirectMarketRoute(null);

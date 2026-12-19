@@ -16,5 +16,4 @@ test("로컬 모드에서 주문창은 중립 빈 상태를 보이고 /api/tradi
   const paths = scenario.requests.map((request) => new URL(request.url()).pathname);
   expect(paths.filter((path) => path.startsWith("/api/trading"))).toEqual([]);
   expect(paths.filter((path) => path.startsWith("/api/system/orders"))).toEqual([]);
-  expect(paths.filter((path) => path.startsWith("/api/accumulate"))).toEqual([]);
 });

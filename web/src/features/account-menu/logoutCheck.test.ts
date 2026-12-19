@@ -1,8 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { StoredRule } from "../../session/accumulate";
 import type { PresenceKey } from "../../stores/keyPresence";
 import {
-  hasActiveLiveAccumulateRule,
   hasStoredDeviceKeys,
   logoutWarningText,
   planDirectOpenOrders,
@@ -19,26 +17,6 @@ const keyOf = (overrides: Partial<PresenceKey> = {}): PresenceKey => ({
   account: "5000000100",
   disabled: false,
   ...overrides,
-});
-
-const ruleOf = (expiresAtMs: number): StoredRule => ({
-  version: 1,
-  signed: {
-    rule: {
-      id: "rule-1",
-      target: { broker: "kiwoom", brokerAccount: "5000000100" },
-      symbol: "005930",
-      basis: { kind: "amount", won: 100_000 },
-      cycle: { kind: "daily" },
-      atMinute: 570,
-      orderKind: "market",
-      priceCapWon: null,
-      expiresAtMs,
-    },
-    deviceKey: "D".repeat(43),
-    signedAtMs: 1_000,
-    signature: "S".repeat(64),
-  },
 });
 
 describe("로그아웃 사전 점검 순수 함수", () => {
@@ -134,12 +112,6 @@ describe("로그아웃 사전 점검 순수 함수", () => {
     expect(summarizeOpenOrders([{ status: "fulfilled", value: 2 }, { status: "fulfilled", value: 1 }])).toEqual({ kind: "open", count: 3 });
     expect(summarizeOpenOrders([{ status: "rejected", reason: new Error("down") }])).toEqual({ kind: "failed", knownCount: 0 });
     expect(summarizeOpenOrders([{ status: "fulfilled", value: 2 }, { status: "rejected", reason: new Error("down") }])).toEqual({ kind: "failed", knownCount: 2 });
-  });
-
-  test("hasActiveLiveAccumulateRule은 만료·빈 목록에서는 false, 유효 규칙이 있으면 true다", () => {
-    expect(hasActiveLiveAccumulateRule([], 10_000)).toBe(false);
-    expect(hasActiveLiveAccumulateRule([ruleOf(10_000)], 10_000)).toBe(false);
-    expect(hasActiveLiveAccumulateRule([ruleOf(20_000)], 10_000)).toBe(true);
   });
 
   test("logoutWarningText는 키 삭제 여부와 보관 위치에 맞는 문구를 돌려준다", () => {

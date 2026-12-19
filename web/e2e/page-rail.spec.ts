@@ -152,7 +152,6 @@ test("tikk 로고를 누르면 랜딩으로 가고, 로컬 모드 랜딩에 작�
   await expect(shortcuts.getByRole("link", { name: /^ETF/ })).toHaveAttribute("href", "/etf");
   await expect(shortcuts.getByRole("link", { name: /^매매 복기/ })).toHaveAttribute("href", "/journal");
   await expect(shortcuts.getByRole("link", { name: /^백테스트/ })).toHaveAttribute("href", "/backtest");
-  await expect(shortcuts.getByRole("link", { name: /^모으기/ })).toHaveCount(0);
 
   await page.getByRole("link", { name: "작업 영역 열기", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);

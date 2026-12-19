@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { PersistedAccumulateState } from "../accumulate-engine/persistedState";
 import { buffer, utf8 } from "./bytes";
 import { parseVaultAccountId } from "./config";
 import { type StoredKey, VaultStore } from "./store";
@@ -27,26 +26,6 @@ const KEY_B_SECOND: StoredKey = {
   appKey: "SYNTH-APPKEY-KIS-B",
   appSecret: "SYNTH-SECRET-KIS-B",
   accountNo: "12345678-01",
-};
-
-const STATE_A: PersistedAccumulateState = {
-  version: 1,
-  settings: { paused: true, dailyLimitWon: 500_000 },
-  tradingDay: "20270118",
-  todayLiveSpentWon: 142_000,
-  pendingOrders: [],
-  unresolvedOrders: [],
-  pendingRecords: [],
-};
-
-const STATE_B: PersistedAccumulateState = {
-  version: 1,
-  settings: { paused: false, dailyLimitWon: 1_000_000 },
-  tradingDay: "20270119",
-  todayLiveSpentWon: 50_000,
-  pendingOrders: [],
-  unresolvedOrders: [],
-  pendingRecords: [],
 };
 
 type StagedOp =
@@ -233,7 +212,7 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(await storeA.keys()).toEqual([KEY_A]);
   });
 
-  test("계정별 engineDisabledKeys와 accumulateState가 격리된다", async () => {
+  test("계정별 engineDisabledKeys가 격리된다", async () => {
     installFakeIndexedDb();
     const store = await VaultStore.open();
     const storeA = await store.forAccount(ACCOUNT_A);
@@ -241,20 +220,26 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
 
     await storeA.saveEngineDisabledKeys(["fp-a-1"]);
     await storeB.saveEngineDisabledKeys(["fp-b-1", "fp-b-2"]);
-    await storeA.saveAccumulateState(STATE_A);
-    await storeB.saveAccumulateState(STATE_B);
 
     expect(await storeA.engineDisabledKeys()).toEqual(["fp-a-1"]);
     expect(await storeB.engineDisabledKeys()).toEqual(["fp-b-1", "fp-b-2"]);
-    expect(await storeA.accumulateState()).toEqual(STATE_A);
-    expect(await storeB.accumulateState()).toEqual(STATE_B);
+  });
+
+  test("옛 모으기 상태 레코드는 계정으로 옮기지 않고 dropAccumulateState로 지운다", async () => {
+    const idb = installFakeIndexedDb();
+    await idb.seedLegacy("accumulateState", { version: 1 });
+
+    const store = await VaultStore.open();
+    const storeA = await store.forAccount(ACCOUNT_A);
+    await storeA.dropAccumulateState();
+
+    expect([...idb.records.keys()]).not.toContain("accumulateState");
   });
 
   test("옛 비격리 레코드가 있으면 첫 로그인 계정에 단일 트랜잭션으로 옮기고 두 번째 계정은 비어 있다", async () => {
     const idb = installFakeIndexedDb();
     await idb.seedLegacy("keys", [KEY_A]);
     await idb.seedLegacy("engineDisabledKeys", ["fp-legacy"]);
-    await idb.seedLegacy("accumulateState", STATE_A);
 
     const store = await VaultStore.open();
     const rwBefore = idb.readwriteTxCount();
@@ -264,12 +249,10 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
 
     expect(await storeA.keys()).toEqual([KEY_A]);
     expect(await storeA.engineDisabledKeys()).toEqual(["fp-legacy"]);
-    expect(await storeA.accumulateState()).toEqual(STATE_A);
 
     const storeB = await store.forAccount(ACCOUNT_B);
     expect(await storeB.keys()).toEqual([]);
     expect(await storeB.engineDisabledKeys()).toEqual([]);
-    expect(await storeB.accumulateState()).toBeNull();
   });
 
   test("마이그레이션은 원래 존재하던 레코드만 변환하고 없던 레코드는 만들지 않는다", async () => {
@@ -302,7 +285,7 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(await storeB.engineDisabledKeys()).toEqual(["fp-b"]);
   });
 
-  test("clearKeys는 대상 계정의 keys와 engineDisabledKeys만 단일 트랜잭션으로 지우고 다른 계정과 accumulateState는 남긴다", async () => {
+  test("clearKeys는 대상 계정의 keys와 engineDisabledKeys만 단일 트랜잭션으로 지우고 다른 계정은 남긴다", async () => {
     const idb = installFakeIndexedDb();
     const store = await VaultStore.open();
     const storeA = await store.forAccount(ACCOUNT_A);
@@ -312,8 +295,6 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     await storeB.saveKeys([KEY_B_SAME_APPKEY, KEY_B_SECOND]);
     await storeA.saveEngineDisabledKeys(["fp-a-1"]);
     await storeB.saveEngineDisabledKeys(["fp-b-1"]);
-    await storeA.saveAccumulateState(STATE_A);
-    await storeB.saveAccumulateState(STATE_B);
 
     const rwBefore = idb.readwriteTxCount();
     await storeA.clearKeys();
@@ -322,10 +303,8 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(rwAfter - rwBefore).toBe(1);
     expect(await storeA.keys()).toEqual([]);
     expect(await storeA.engineDisabledKeys()).toEqual([]);
-    expect(await storeA.accumulateState()).toEqual(STATE_A);
     expect(await storeB.keys()).toEqual([KEY_B_SAME_APPKEY, KEY_B_SECOND]);
     expect(await storeB.engineDisabledKeys()).toEqual(["fp-b-1"]);
-    expect(await storeB.accumulateState()).toEqual(STATE_B);
 
     const rwAgainBefore = idb.readwriteTxCount();
     await storeA.clearKeys();
@@ -342,8 +321,6 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     await storeB.saveKeys([KEY_B_SAME_APPKEY]);
     await storeA.saveEngineDisabledKeys(["fp-from", "fp-other"]);
     await storeB.saveEngineDisabledKeys(["fp-b-1"]);
-    await storeA.saveAccumulateState(STATE_A);
-    await storeB.saveAccumulateState(STATE_B);
 
     const rwBefore = idb.readwriteTxCount();
     await storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-from", to: "fp-to" });
@@ -352,10 +329,8 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
     expect(rwAfter - rwBefore).toBe(1);
     expect(await storeA.keys()).toEqual([KEY_B_SECOND]);
     expect(await storeA.engineDisabledKeys()).toEqual(["fp-other", "fp-to"]);
-    expect(await storeA.accumulateState()).toEqual(STATE_A);
     expect(await storeB.keys()).toEqual([KEY_B_SAME_APPKEY]);
     expect(await storeB.engineDisabledKeys()).toEqual(["fp-b-1"]);
-    expect(await storeB.accumulateState()).toEqual(STATE_B);
   });
 
   test("saveKeys transfer는 from 미포함·동일 id·to 이미 포함 경계를 올바르게 처리한다", async () => {

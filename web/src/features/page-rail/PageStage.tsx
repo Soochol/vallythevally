@@ -15,7 +15,6 @@ const BODIES: Record<ContentPageId, ComponentType> = {
   etf: lazyPage(() => import("../etf-page/EtfPage"), "EtfPage"),
   journal: lazyPage(() => import("../journal-page/JournalPage"), "JournalPage"),
   backtest: lazyPage(() => import("../backtest-page/BacktestPage"), "BacktestPage"),
-  accumulate: lazyPage(() => import("../accumulate-page/AccumulatePage"), "AccumulatePage"),
   ops: lazyPage(() => import("../ops/OpsPage"), "OpsPage"),
 };
 

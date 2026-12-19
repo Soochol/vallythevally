@@ -105,8 +105,6 @@ test("내 것 탭에서 공개 모드 일지 구획은 막힘을 보이고 체�
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await expect(mePane.getByRole("tab", { name: "모으기", exact: true })).toHaveCount(0);
-
   await mePane.getByRole("tab", { name: "백테스트", exact: true }).click();
   await expect(mePane.getByTestId("phone-me-backtest-section")).toContainText("돌파 추세 전략");
   await expect(mePane.getByTestId("phone-me-backtest-section")).toContainText("거래 64건");
@@ -132,7 +130,6 @@ test("공개 모드에서는 계좌 요청이 0건이고 중립 빈 화면과 �
   scenario.publicMode.enable(PUBLIC_SESSION);
   let tradingRequests = 0;
   let ordersRequests = 0;
-  let accumulateRequests = 0;
 
   scenario.on(
     (url) => url.pathname.startsWith("/api/trading/"),
@@ -145,13 +142,6 @@ test("공개 모드에서는 계좌 요청이 0건이고 중립 빈 화면과 �
     (url) => url.pathname === "/api/system/orders",
     () => {
       ordersRequests += 1;
-      return { status: 404, body: {} };
-    },
-  );
-  scenario.on(
-    (url) => url.pathname === "/api/accumulate" || url.pathname.startsWith("/api/accumulate/"),
-    () => {
-      accumulateRequests += 1;
       return { status: 404, body: {} };
     },
   );
@@ -176,11 +166,8 @@ test("공개 모드에서는 계좌 요청이 0건이고 중립 빈 화면과 �
   await mePane.getByRole("tab", { name: "일지", exact: true }).click();
   await expect(mePane.getByTestId("phone-me-journal-section")).toContainText("이 기기에서는 일지를 볼 수 없습니다");
 
-  await expect(mePane.getByRole("tab", { name: "모으기", exact: true })).toHaveCount(0);
-
   expect(tradingRequests).toBe(0);
   expect(ordersRequests).toBe(0);
-  expect(accumulateRequests).toBe(0);
 });
 
 test("백테스트 편집 단추가 전체 페이지로 이동한다", async ({ page, scenario }) => {
@@ -188,7 +175,6 @@ test("백테스트 편집 단추가 전체 페이지로 이동한다", async ({ 
 
   await page.goto("/?tab=me&section=backtest");
   const mePane = page.locator("[data-phone-pane='me']");
-  await expect(mePane.getByRole("button", { name: "모으기", exact: true })).toHaveCount(0);
   await mePane.getByRole("button", { name: "백테스트 페이지에서 편집", exact: true }).click();
   await expect(page).toHaveURL(/\/backtest$/);
   await expect(page.getByRole("main", { name: "백테스트", exact: true })).toBeVisible();

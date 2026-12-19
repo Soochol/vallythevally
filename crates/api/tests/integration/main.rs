@@ -1,7 +1,6 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-mod accumulate_app;
 mod ai_ledger;
 mod app_login;
 mod audit;

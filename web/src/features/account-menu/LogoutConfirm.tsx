@@ -61,8 +61,6 @@ export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, preflig
   };
 
   const openOrdersNotice = renderOpenOrdersNotice(preflight.openOrders);
-  const showAccumulateNotice = preflight.accumulate.kind === "active_live";
-  const hasNotices = openOrdersNotice !== null || showAccumulateNotice;
 
   return (
     <ConfirmDialog
@@ -75,12 +73,7 @@ export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, preflig
       onCancel={onCancel}
     >
       <p>{logoutWarningText(storage, clearKeysActive)}</p>
-      {hasNotices && (
-        <div className="acct-confirm-notices">
-          {openOrdersNotice}
-          {showAccumulateNotice && <Notice tone="warning">로그아웃 동안 모으기가 실행되지 않습니다.</Notice>}
-        </div>
-      )}
+      {openOrdersNotice !== null && <div className="acct-confirm-notices">{openOrdersNotice}</div>}
       {preflight.hasDeviceKeys && (
         <div className="acct-confirm-toggle">
           <Switch checked={clearKeysActive} onChange={setClearDeviceKeys} disabled={command.busy} label="이 기기에서 키도 지우기" />

@@ -1,6 +1,4 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
-import type { SignedAccumulateRule } from "../src/api/generated/contract/SignedAccumulateRule";
-import type { StoredDocument } from "../src/api/generated/contract/StoredDocument";
 import { ACCOUNT_NUMBER, APP_ORIGIN, CODE, marketLayout, PUBLIC_SESSION, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { OPEN_PAGE, OPEN_ROW } from "./fixtures/kiwoom-direct/synthetic";
 import { VAULT_ORIGIN } from "./fixtures/vault";
@@ -45,33 +43,6 @@ async function openLogoutConfirm(page: Page) {
   const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   return confirm;
-}
-
-function accumulateDoc(id: string, expiresAtMs: number): StoredDocument {
-  const signed: SignedAccumulateRule = {
-    rule: {
-      id,
-      target: { broker: "kiwoom", brokerAccount: ACCOUNT_NUMBER },
-      symbol: CODE,
-      basis: { kind: "amount", won: 100_000 },
-      cycle: { kind: "daily" },
-      atMinute: 570,
-      orderKind: "market",
-      priceCapWon: null,
-      expiresAtMs,
-    },
-    deviceKey: "D".repeat(43),
-    signedAtMs: Date.parse("2026-11-09T09:00:00+09:00"),
-    signature: "S".repeat(64),
-  };
-  return {
-    kind: "accumulate_rules",
-    id,
-    version: 1,
-    deleted: false,
-    body: signed,
-    updatedAtMs: Date.parse("2026-11-09T09:00:00+09:00"),
-  };
 }
 
 test("키 유무에 따라 키 삭제 토글이 숨겨지거나 꺼짐으로 보이고, 꺼 둔 채 로그아웃 후 재로그인하면 키가 남아 다시 연결된다", async ({ page, context, scenario, kiwoom, owners }, testInfo) => {
@@ -265,29 +236,6 @@ test("미체결 주문이 있으면 건수와 유지 안내를 보이고 0건이
   const failConfirm = await openLogoutConfirm(page);
   await expect(failConfirm).toContainText("미체결 주문을 확인하지 못했습니다. 로그아웃해도 이미 낸 주문은 취소되지 않습니다.");
   await expect(failConfirm).not.toContainText("0건");
-});
-
-test("데스크톱 앱에서 유효한 모으기 규칙이 있으면 중단 안내를 보이고 규칙이 없으면 숨긴다", async ({ page, context, scenario }) => {
-  await showDirectMeta(context);
-  await page.addInitScript(() => {
-    (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
-  });
-  let rules: StoredDocument[] = [accumulateDoc("rule-live-1", Date.parse("2026-12-31T00:00:00+09:00"))];
-  scenario.on((url) => url.pathname === "/v1/documents/accumulate_rules", () => ({ status: 200, body: rules }));
-  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-  const activeConfirm = await openLogoutConfirm(page);
-  await expect(activeConfirm).toContainText("로그아웃 동안 모으기가 실행되지 않습니다.");
-  await activeConfirm.getByRole("button", { name: "취소" }).click();
-  await page.keyboard.press("Escape");
-
-  rules = [];
-  const emptyConfirm = await openLogoutConfirm(page);
-  await expect.poll(() => emptyConfirm.textContent()).not.toContain("로그아웃 동안 모으기가 실행되지 않습니다.");
 });
 
 test.describe("휴대폰 폭", () => {
