@@ -41,6 +41,7 @@ mod shared_quotes;
 mod shared_quotes_edges;
 mod shared_rankings;
 mod shared_snapshot;
+mod shared_stock_lists;
 mod shared_symbols;
 mod shared_themes;
 mod shared_trade_minute;

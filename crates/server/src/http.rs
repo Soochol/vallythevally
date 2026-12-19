@@ -365,6 +365,20 @@ impl IntoResponse for ApiFailure {
     }
 }
 
+pub(crate) fn sanitize_shared_error(error: api::ApiErrorBody, now: KstTime) -> api::ApiErrorBody {
+    ApiFailure {
+        code: error.code,
+        message: error.message,
+        reason: error.reason,
+        retry_at: error.retry_at.map(|t| KstTime::from_unix(t.0)),
+        manual_action_required: error.manual_action_required,
+        link_closure: error.link_closure,
+    }
+    .for_shared_users(now)
+    .0
+    .into_body()
+}
+
 pub struct SharedFailure(ApiFailure);
 
 impl IntoResponse for SharedFailure {

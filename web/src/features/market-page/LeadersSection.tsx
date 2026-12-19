@@ -1,16 +1,18 @@
 import { useRef, useState } from "react";
 import type { MarketNetLeaderRow } from "../../api/generated/MarketNetLeaderRow";
 import type { RankingInvestor } from "../../api/generated/RankingInvestor";
+import { usePublicMode } from "../../api/serverMode";
 import { useMarketNetLeaders } from "../../session/marketOverview";
+import { useMarketSource } from "../../stores/kiwoomLink";
 import { SymbolMark } from "../list/SymbolMark";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { EmptyNote, Loaded } from "./CardPart";
+import { feedBrokerOf } from "../status/marketFeed";
+import { EmptyNote, FeedUnavailable, Loaded } from "./CardPart";
 import { MarketSection, SectionPills, type PillOption } from "./MarketSection";
 import { MARKET_SECTIONS } from "./marketSections";
 import { signedEok, signedRate, toneOf } from "./marketFormat";
 import { MARKET_LABEL } from "./derivedFormat";
 import { MARKETS } from "./marketUrlState";
-import { StockListUnavailable, useStockListSupport } from "./stockListSupport";
 import { useInView } from "./useInView";
 
 const SECTION = MARKET_SECTIONS[1];
@@ -54,14 +56,16 @@ function LeaderRow({ rank, row }: { rank: number; row: MarketNetLeaderRow }) {
 
 export function LeadersSection({ enabled }: { enabled: boolean }) {
   const [investor, setInvestor] = useState<RankingInvestor>("foreign");
-  const support = useStockListSupport();
+  const publicMode = usePublicMode();
+  const source = useMarketSource();
+  const supported = publicMode || feedBrokerOf(source) !== "kis";
   const sectionRef = useRef<HTMLElement>(null);
   const inView = useInView(sectionRef);
-  const query = useMarketNetLeaders(investor, { enabled: enabled && inView && support === "supported" });
+  const query = useMarketNetLeaders(investor, { enabled: enabled && inView && supported });
   return (
     <MarketSection section={SECTION} sectionRef={sectionRef} pills={<SectionPills label="주체 고르기" value={investor} options={INVESTORS} onChange={setInvestor} />}>
-      {support !== "supported" ? (
-        <StockListUnavailable support={support} />
+      {!supported ? (
+        <FeedUnavailable />
       ) : (
         <Loaded query={query} label="순매수 상위 종목" skeleton={LEADERS_SKELETON}>
           {(card) => (

@@ -255,6 +255,28 @@ fn a_job_can_target_the_query_pool_as_one_whole_slice_but_not_mixed_with_rest_ke
 }
 
 #[test]
+fn net_leaders_and_featured_assignments_accept_kiwoom_or_pool_with_defaults_and_reject_kis_or_options() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = rest_keys(folder.path());
+
+    let by_rest = parse(&json!({"version": 1, "jobs": {"net_leaders": {"keys": ["rest-01"]}, "featured": {"keys": ["rest-02"]}}}).to_string(), &keys).unwrap();
+    let rest_jobs = by_rest.jobs_of(&BTreeSet::new());
+    let net_job = &rest_jobs[&name_of("rest-01")][0];
+    let featured_job = &rest_jobs[&name_of("rest-02")][0];
+    assert_eq!((net_job.job, net_job.period_secs, net_job.slice_index, net_job.slice_count), (JobName::NetLeaders, 120, 0, 1));
+    assert_eq!((featured_job.job, featured_job.period_secs, featured_job.slice_index, featured_job.slice_count), (JobName::Featured, 60, 0, 1));
+
+    let by_pool = parse(&json!({"version": 1, "jobs": {"net_leaders": {"keys": ["pool"]}, "featured": {"keys": ["pool"]}}}).to_string(), &keys).unwrap();
+    let pool_jobs: Vec<(JobName, u64)> = by_pool.pool_jobs().into_iter().map(|job| (job.job, job.period_secs)).collect();
+    assert_eq!(pool_jobs, [(JobName::NetLeaders, 120), (JobName::Featured, 60)]);
+
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"net_leaders": {"keys": ["rest-kis"]}}}).to_string(), &keys), Err(AssignmentError::WrongBroker { job: JobName::NetLeaders, .. })));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"featured": {"keys": ["rest-kis"]}}}).to_string(), &keys), Err(AssignmentError::WrongBroker { job: JobName::Featured, .. })));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"net_leaders": {"keys": ["rest-01"], "options": {"extra": 1}}}}).to_string(), &keys), Err(AssignmentError::BadOptions { job: JobName::NetLeaders, .. })));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"featured": {"keys": ["rest-01"], "options": {"extra": 1}}}}).to_string(), &keys), Err(AssignmentError::BadOptions { job: JobName::Featured, .. })));
+}
+
+#[test]
 fn the_order_of_keys_slices_a_job_and_a_stopped_key_hands_its_slice_to_the_rest() {
     let folder = tempfile::tempdir().unwrap();
     let keys = rest_keys(folder.path());

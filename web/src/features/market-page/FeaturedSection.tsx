@@ -3,16 +3,18 @@ import type { MarketFeaturedList } from "../../api/generated/MarketFeaturedList"
 import type { MarketFeaturedNote } from "../../api/generated/MarketFeaturedNote";
 import type { MarketFeaturedStock } from "../../api/generated/MarketFeaturedStock";
 import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
+import { usePublicMode } from "../../api/serverMode";
 import { useMarketFeatured } from "../../session/marketOverview";
+import { useMarketSource } from "../../stores/kiwoomLink";
 import { formatKstClock } from "../../lib/time";
 import { SymbolMark } from "../list/SymbolMark";
 import { useSendSymbol } from "../pages/sendSymbol";
+import { feedBrokerOf } from "../status/marketFeed";
 import { Segmented } from "../ui/Segmented";
-import { EmptyNote, Loaded, PartView } from "./CardPart";
+import { EmptyNote, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MarketSection } from "./MarketSection";
 import { MARKET_SECTIONS } from "./marketSections";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
-import { StockListUnavailable, useStockListSupport } from "./stockListSupport";
 import { useInView } from "./useInView";
 
 const SECTION = MARKET_SECTIONS[6];
@@ -101,14 +103,16 @@ const EXTREME_OPTIONS = [
 export function FeaturedSection({ enabled }: { enabled: boolean }) {
   const [limit, setLimit] = useState<"limitUp" | "limitDown">("limitUp");
   const [extreme, setExtreme] = useState<Extreme>("high");
-  const support = useStockListSupport();
+  const publicMode = usePublicMode();
+  const source = useMarketSource();
+  const supported = publicMode || feedBrokerOf(source) !== "kis";
   const sectionRef = useRef<HTMLElement>(null);
   const inView = useInView(sectionRef);
-  const query = useMarketFeatured({ enabled: enabled && inView && support === "supported" });
+  const query = useMarketFeatured({ enabled: enabled && inView && supported });
   return (
     <MarketSection section={SECTION} sectionRef={sectionRef}>
-      {support !== "supported" ? (
-        <StockListUnavailable support={support} />
+      {!supported ? (
+        <FeedUnavailable />
       ) : (
         <Loaded query={query} label="특징 종목" skeleton={FEATURED_SKELETON}>
           {(card) => {

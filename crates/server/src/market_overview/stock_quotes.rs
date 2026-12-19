@@ -5,7 +5,7 @@ use domain::{KstTime, StockCode};
 use super::derived::board_usable_for_phase;
 use super::session::{observation_day, phase_at};
 use super::{OverviewHost, host_trading_days};
-use crate::shared_data::DataKind;
+use crate::shared_data::{DataKind, SharedData};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct StockQuote {
@@ -20,10 +20,17 @@ pub(crate) struct StockQuotes {
 
 impl StockQuotes {
     pub(crate) async fn read<H: OverviewHost + ?Sized>(host: &H, now: KstTime) -> StockQuotes {
+        let shared = host.overview_shared();
+        if !shared.is_ready(DataKind::SnapshotCombined) {
+            return StockQuotes::default();
+        }
         let (today_open, obs_open) = host_trading_days(host, now).await;
+        StockQuotes::read_with_days(shared, now, today_open, obs_open)
+    }
+
+    pub(crate) fn read_with_days(shared: &SharedData, now: KstTime, today_open: bool, obs_open: bool) -> StockQuotes {
         let market_phase = phase_at(now, today_open);
         let expected_day = observation_day(now).yyyymmdd();
-        let shared = host.overview_shared();
         let Some(combined) = shared
             .is_ready(DataKind::SnapshotCombined)
             .then(|| shared.snapshot_combined.current())

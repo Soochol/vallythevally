@@ -354,6 +354,8 @@ impl Reads {
             .route("/api/market-overview/derived", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_derived(r.as_ref(), &q).await }))
             .route("/api/market-overview/pro", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_pro(r.as_ref(), &q).await }))
             .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
+            .route("/api/market-overview/net-leaders", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_net_leaders(r.as_ref(), &q).await }))
+            .route("/api/market-overview/featured", get(|State(r): State<Arc<Reads>>| async move { reads::overview_featured(r.as_ref()).await }))
             .with_state(self.clone());
         match &self.query {
             Some(query) => {

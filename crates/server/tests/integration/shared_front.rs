@@ -89,6 +89,8 @@ pub fn routes(state: Arc<AppState>) -> Router {
         .route("/api/market-overview/derived", get(|State(f): Front, Query(q): Params| async move { reads::overview_derived(f.as_ref(), &q).await }))
         .route("/api/market-overview/pro", get(|State(f): Front, Query(q): Params| async move { reads::overview_pro(f.as_ref(), &q).await }))
         .route("/api/market-overview/flow/intraday", get(|State(f): Front, Query(q): Params| async move { reads::overview_intraday_flow(f.as_ref(), &q).await }))
+        .route("/api/market-overview/net-leaders", get(|State(f): Front, Query(q): Params| async move { reads::overview_net_leaders(f.as_ref(), &q).await }))
+        .route("/api/market-overview/featured", get(|State(f): Front| async move { reads::overview_featured(f.as_ref()).await }))
         .with_state(Arc::new(SharedFront(state)))
 }
 
