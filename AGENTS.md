@@ -21,4 +21,4 @@
 - e2e 시험을 쓰거나 고치기 전 [`docs/e2e-tests.md`](docs/e2e-tests.md)를 읽는다.
 - `web/`의 모양(색·간격·글자·반경·부품)을 바꾸기 전 [`docs/design/ui-scale.md`](docs/design/ui-scale.md)를 읽는다.
 - 히트맵 테마를 넣고 빼거나 고치기 전 [`docs/heatmap-themes-cli.md`](docs/heatmap-themes-cli.md)를 읽는다. 테마는 그 CLI로만 바꾼다.
-- `web/`를 고치는 작업은 관련 e2e spec을 돌려 통과를 확인한다. 개발 중에는 `python3 scripts/web.py e2e --changed`, PR 직전에 한 번 `--quick`을 쓴다. 전체 e2e는 배포 전 수동으로 돌린다. 고르는 기준은 [`docs/web-checks.md`](docs/web-checks.md)를 따른다.
+- `web/`를 고치는 작업은 관련 e2e spec을 돌려 통과를 확인한다. 개발 중과 PR 전에는 `python3 scripts/web.py e2e --changed`를 쓴다. `--changed`가 관련 spec을 다 고르지 못했다고 알리면 PR 전에 `--quick`을 한 번 돌린다. 전체 e2e는 배포 전 수동으로 돌린다. 고르는 기준은 [`docs/web-checks.md`](docs/web-checks.md)를 따른다.
