@@ -2,6 +2,7 @@ mod engine;
 mod exact;
 pub mod feed;
 pub mod follow;
+mod history;
 mod indicator;
 mod line;
 mod live;
@@ -29,13 +30,15 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use domain::{KstDate, KstTime, Period, StockCode, TimeOfDay, Weekday};
 
-use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, RefetchMismatch, RefetchStatus, Screen, ScreenerLive, ScreenerLiveRequest, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
+use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, RefetchMismatch, RefetchStatus, Screen, ScreenerHistoryRefused, ScreenerHistoryRequest, ScreenerHistoryResult, ScreenerLive, ScreenerLiveRequest, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
 use crate::bars::{BarError, BarService};
 use crate::clock::Clock;
+use crate::compute_gate::{MAX_IDLE_LANES, OPERATOR_LANE, OwnerLanes, Stop};
 use crate::http::{ApiFailure, AppState, Lookup};
 use crate::kiwoom::api::ApiId;
 use crate::market_source::{KiwoomHandle, Priority, SourceFailure};
@@ -243,6 +246,8 @@ pub struct Screener {
     copy_path: OnceLock<PathBuf>,
     writer: writer::WriterSeat,
     judge_permits: Arc<tokio::sync::Semaphore>,
+    history_permits: Arc<tokio::sync::Semaphore>,
+    history_lanes: OwnerLanes,
     shutting_down: AtomicBool,
 }
 
@@ -275,6 +280,8 @@ impl Screener {
             copy_path: OnceLock::new(),
             writer: writer::WriterSeat::default(),
             judge_permits: Arc::new(tokio::sync::Semaphore::new(default_judge_permits())),
+            history_permits: Arc::new(tokio::sync::Semaphore::new(history::MAX_HISTORY_CONCURRENCY)),
+            history_lanes: OwnerLanes::new(MAX_IDLE_LANES),
             shutting_down: AtomicBool::new(false),
         }
     }
@@ -1588,6 +1595,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/screener/status", get(status))
         .route("/api/screener/run", post(run_screen))
         .route("/api/screener/live", post(live_screen))
+        .route("/api/screener/history", post(history_screen))
 }
 
 async fn start_update(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerStatus>, ApiFailure> {
@@ -1657,6 +1665,44 @@ async fn live_screen(
     }
 }
 
+async fn history_screen(State(st): State<Arc<AppState>>, body: Body) -> Response {
+    let request: ScreenerHistoryRequest = match read_json(body, JSON_LIMIT, "과거 실행 본문").await {
+        Ok(request) => request,
+        Err(failure) => return failure.into_response(),
+    };
+    match st.screener.run_history_screen(request, OPERATOR_LANE).await {
+        Ok(result) => Json(result).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+pub enum HistoryFailure {
+    Refused(ScreenerHistoryRefused),
+    Api(ApiFailure),
+}
+
+impl From<ApiFailure> for HistoryFailure {
+    fn from(failure: ApiFailure) -> Self {
+        HistoryFailure::Api(failure)
+    }
+}
+
+impl IntoResponse for HistoryFailure {
+    fn into_response(self) -> Response {
+        match self {
+            HistoryFailure::Refused(refused) => (StatusCode::UNPROCESSABLE_ENTITY, Json(refused)).into_response(),
+            HistoryFailure::Api(failure) => failure.into_response(),
+        }
+    }
+}
+
+fn history_stopped(stop: Stop, limit: Duration) -> ApiFailure {
+    match stop {
+        Stop::Cancelled => ApiFailure::new(api::ApiErrorCode::Conflict, "새 과거 실행이 들어와 이전 실행을 멈췄습니다"),
+        Stop::TimeLimit => ApiFailure::bad_request(format!("과거 실행 시간 한도 {}초를 넘어 실행을 멈췄습니다. 기간이나 종목 범위를 줄이세요", limit.as_secs())),
+    }
+}
+
 fn won_to_million(won: i128) -> i64 {
     (won as f64 / 1_000_000.0).round().clamp(i64::MIN as f64, i64::MAX as f64) as i64
 }
@@ -1685,6 +1731,59 @@ impl Screener {
 
     pub fn reopen_copy(&self, path: &std::path::Path) -> Result<(), StoreError> {
         self.store.reopen_read_only(path)
+    }
+
+    pub async fn run_history_screen(
+        &self,
+        request: ScreenerHistoryRequest,
+        owner: &str,
+    ) -> Result<ScreenerHistoryResult, HistoryFailure> {
+        let from = request.from.0;
+        let to = request.to.0;
+        history::validate_range(from, to).map_err(ApiFailure::from)?;
+        let limit = history::resolve_limit(request.limit).map_err(ApiFailure::from)?;
+        let runnable = parse_stored_screen(&request.screen).map_err(ApiFailure::from)?;
+        let refused = history::refused_for_history(&request.screen);
+        if !refused.is_empty() {
+            return Err(HistoryFailure::Refused(ScreenerHistoryRefused {
+                error: ApiErrorBody {
+                    code: api::ApiErrorCode::BadRequest,
+                    message: "과거 날짜에는 실행할 수 없는 조건이나 제외 항목이 있습니다".to_owned(),
+                    reason: Some(ApiErrorReason::Unsupported),
+                    retry_at: None,
+                    manual_action_required: false,
+                    link_closure: api::LinkClosure::NotClosed,
+                },
+                refused,
+            }));
+        }
+        let edition = self.current_edition().await?;
+        let ticket = self.history_lanes.enter(owner);
+        let _turn = ticket.wait_turn().await;
+        if ticket.is_cancelled() {
+            return Err(history_stopped(Stop::Cancelled, history::HISTORY_TIME_LIMIT).into());
+        }
+        let _permit = self
+            .history_permits
+            .acquire()
+            .await
+            .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "과거 실행 자리를 얻지 못했습니다"))?;
+        if ticket.is_cancelled() {
+            return Err(history_stopped(Stop::Cancelled, history::HISTORY_TIME_LIMIT).into());
+        }
+        let flag = ticket.cancel_flag().clone();
+        let deadline = std::time::Instant::now() + history::HISTORY_TIME_LIMIT;
+        let sort = request.sort;
+        let outcome = tokio::task::spawn_blocking(move || {
+            history::run_history(&edition, &runnable, from, to, sort, limit, &flag, Some(deadline))
+        })
+        .await
+        .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("과거 실행 작업이 끝나지 못했습니다: {e}")))?;
+        match outcome {
+            Ok(result) => Ok(result),
+            Err(history::HistoryRunError::Stopped(stop)) => Err(history_stopped(stop, history::HISTORY_TIME_LIMIT).into()),
+            Err(history::HistoryRunError::Store(err)) => Err(ApiFailure::from(err).into()),
+        }
     }
 
     pub async fn run_shared(self: &Arc<Self>, screen: &Screen) -> Result<ScreenerResult, ApiFailure> {

@@ -317,6 +317,14 @@ async fn the_screener_runs_only_from_shared_data_and_never_reaches_a_broker() {
     assert_eq!((live.0, live.1["error"]["code"].as_str()), (404, Some("not_prepared")), "빈 저장소는 live도 준비 전이다: {:?}", live.1);
     let oversized_live = Request::post("/api/screener/live").body(Body::from(" ".repeat(shared_reads::SCREEN_BODY_LIMIT + 1))).unwrap();
     assert_eq!(h.send(oversized_live).await.1["error"]["code"], "payload_too_large");
+    let history_body = json!({"screen": screen, "from": "2026-01-02", "to": "2026-01-10"});
+    let history = h.send(Request::post("/api/screener/history").header("content-type", "application/json").body(Body::from(history_body.to_string())).unwrap()).await;
+    assert_eq!((history.0, history.1["error"]["code"].as_str()), (409, Some("screener_not_ready")), "빈 저장소는 history도 준비 전이다: {:?}", history.1);
+    let history_bad_range = json!({"screen": screen, "from": "2026-01-10", "to": "2026-01-02"});
+    let bad_range = h.send(Request::post("/api/screener/history").header("content-type", "application/json").body(Body::from(history_bad_range.to_string())).unwrap()).await;
+    assert_eq!(bad_range.0, 400, "{:?}", bad_range.1);
+    let oversized_history = Request::post("/api/screener/history").body(Body::from(" ".repeat(shared_reads::SCREEN_BODY_LIMIT + 1))).unwrap();
+    assert_eq!(h.send(oversized_history).await.1["error"]["code"], "payload_too_large");
 }
 
 #[tokio::test]

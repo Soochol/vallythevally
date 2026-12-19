@@ -83,6 +83,12 @@ impl RunnableScreen {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Invalid(String);
 
+impl Invalid {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
+        Invalid(message.into())
+    }
+}
+
 impl fmt::Display for Invalid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)

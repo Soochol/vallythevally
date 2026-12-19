@@ -195,6 +195,7 @@ mod tests {
         assert_eq!(ReadClass::of("/api/patterns/similar"), ReadClass::PatternSearch);
         assert_eq!(ReadClass::of("/api/patterns/similar/x"), ReadClass::Shared);
         assert_eq!(ReadClass::of("/api/screener/run"), ReadClass::Shared);
+        assert_eq!(ReadClass::of("/api/screener/history"), ReadClass::Shared);
     }
 
     #[test]

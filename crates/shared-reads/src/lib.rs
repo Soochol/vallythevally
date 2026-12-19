@@ -12,7 +12,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use contract::ticket::AccountId;
-use browser_contract::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerLiveRequest};
+use browser_contract::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerHistoryRequest, ScreenerLiveRequest};
 use market_time::Clock;
 use server::financials::Financials;
 use shared_data::{CollectorPaths, Loaded, SharedData, SharedDataSettings, SymbolsBody};
@@ -377,6 +377,7 @@ impl Reads {
                     .route("/api/screener/status", get(|State(screener): State<Arc<Screener>>| async move { screener.shared_status().await.map(Json) }))
                     .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/live", post(live_screen).layer(DefaultBodyLimit::disable()))
+                    .route("/api/screener/history", post(history_screen).layer(DefaultBodyLimit::disable()))
                     .with_state(screener.clone()),
             );
             router = router.merge(
@@ -539,6 +540,29 @@ async fn live_screen(State(screener): State<Arc<Screener>>, body: Body) -> Respo
     };
     match screener.live_shared(&request).await {
         Ok(reply) => Json(reply).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+async fn history_screen(
+    State(screener): State<Arc<Screener>>,
+    account: Option<Extension<ReadAccount>>,
+    body: Body,
+) -> Response {
+    let body = match to_bytes(body, SCREEN_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => return reads::too_large(SCREEN_BODY_LIMIT).into_response(),
+    };
+    let request: ScreenerHistoryRequest = match serde_json::from_slice(&body) {
+        Ok(request) => request,
+        Err(error) => return reads::invalid(format!("과거 실행 본문을 읽지 못했습니다: {error}")).into_response(),
+    };
+    let owner = match account {
+        Some(Extension(account)) => format!("account:{}", account.0.to_base64url()),
+        None => "operator".to_owned(),
+    };
+    match screener.run_history_screen(request, &owner).await {
+        Ok(result) => Json(result).into_response(),
         Err(failure) => failure.into_response(),
     }
 }
