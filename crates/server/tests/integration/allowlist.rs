@@ -185,12 +185,14 @@ fn kis_tr_ids(text: &str) -> Vec<String> {
         .collect()
 }
 
-const KIS_MARKET_TR_IDS: [&str; 25] = [
+const KIS_MARKET_TR_IDS: [&str; 27] = [
     "FHKST01010100",
     "FHKST11300006",
     "FHKST03010100",
     "FHKST03010200",
     "FHKST03010230",
+    "FHKST03030100",
+    "FHKST03030200",
     "FHKUP03500100",
     "FHKUP03500200",
     "FHKST01010200",
