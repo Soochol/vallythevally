@@ -376,6 +376,9 @@ export interface BuyBlock {
 const overText = (buying: BuyingPower): string =>
   `${LIMIT_NAME[buying.funding]} ${buying.amount.toLocaleString("ko-KR")}원을 넘습니다`;
 
+export const fitsCashMargin = (buying: BuyingPower, won: number): boolean =>
+  buying.funding === "cash" && buying.marginAmount !== null && won <= buying.marginAmount;
+
 export function buyBlock(price: number, quantity: number, buying: BuyingPower | null): BuyBlock | null {
   if (buying === null || !(quantity > 0)) return null;
   if (buying.funding === "credit" && !buying.creditEligible) {
@@ -383,7 +386,7 @@ export function buyBlock(price: number, quantity: number, buying: BuyingPower | 
   }
   if (buyPreview(price, quantity, buying) !== "over") return null;
   const maxQuantity = maxBuyQuantity(price, buying.amount);
-  const cashMarginFits = buying.funding === "cash" && buying.marginAmount !== null && orderAmount(price, quantity) <= buying.marginAmount;
+  const cashMarginFits = fitsCashMargin(buying, orderAmount(price, quantity));
   return { text: `${overText(buying)} · ${maxQuantity > 0 ? `최대 ${maxQuantity.toLocaleString("ko-KR")}` : "살 수 있는 수량이 없습니다"}`, maxQuantity, cashMarginFits };
 }
 

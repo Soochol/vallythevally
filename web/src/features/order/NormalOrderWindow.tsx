@@ -149,7 +149,7 @@ function NormalOrderBody({
     triggerFlash();
   }, [lastPick, windowLink, code, tab, editingOrderNo, triggerFlash]);
 
-  const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding, settings.includeMarginInBuyRatio);
+  const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding);
   const fellBack = choice.fallback !== "none";
   useEffect(() => {
     if (fellBack) writes.say({ tone: "info", text: FALLBACK_NOTICE, fades: true });
@@ -264,6 +264,9 @@ function NormalOrderBody({
     } else if (limitModel.fixKind === "funding_cash") {
       setOrderFunding("cash", accountRef);
       writes.say({ tone: "info", text: "주문 구분을 현금으로 전환했습니다", fades: true });
+    } else if (limitModel.fixKind === "funding_cash_margin") {
+      setOrderFunding("cash_margin", accountRef);
+      writes.say({ tone: "info", text: "주문 구분을 현금+미수로 전환했습니다", fades: true });
     } else if (limitModel.fixKind === "fit_max_buy" || limitModel.fixKind === "fit_max_sell") {
       if (limitModel.fixQuantity !== null) changeQty(limitModel.fixQuantity);
     }
@@ -275,7 +278,7 @@ function NormalOrderBody({
 
   const ratioBase = side === "sell"
     ? sellableRemaining
-    : (evalPrice > 0 && data.capacity.buying !== null ? Math.floor(data.capacity.buying.ratioAmount / evalPrice) : 0);
+    : (evalPrice > 0 && data.capacity.buying !== null ? Math.floor(data.capacity.buying.amount / evalPrice) : 0);
 
   const filteredOpenOrders = useMemo(
     () => (openFilter === "symbol" ? data.openOrders.filter((o) => o.code === code) : data.openOrders),

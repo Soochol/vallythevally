@@ -4,7 +4,8 @@ import type { OrderType } from "../../api/generated/OrderType";
 import { tickSize, type PriceBounds, type TickRule } from "../../lib/tick";
 import { AMOUNT_UNIT_WON } from "../../layout/windows/orderSettings";
 import { formatWon } from "../market-window/format";
-import type { BuyingPower } from "./orderRules";
+import { FUNDING_LABEL } from "../../orders/order/funds";
+import { type BuyingPower, fitsCashMargin } from "./orderRules";
 
 export const NORMAL_RATIO_PRESETS = [
   { percent: 10, label: "10%" },
@@ -106,7 +107,7 @@ export function amountForPreset(man: number, price: number | null): number {
   return quantityForWon(man * AMOUNT_UNIT_WON, price);
 }
 
-export type LimitFixKind = "route_sor" | "funding_cash" | "fit_max_buy" | "fit_max_sell";
+export type LimitFixKind = "route_sor" | "funding_cash" | "funding_cash_margin" | "fit_max_buy" | "fit_max_sell";
 
 export interface LimitStripModel {
   readonly blocked: boolean;
@@ -198,15 +199,16 @@ export function buildLimitStripModel({
 
   if (side === "buy") {
     if (buying === null) {
-      return { ...base, leftLabel: funding === "credit" ? "신용" : "현금", leftValue: "-", rightLabel: "한도", rightValue: "-" };
+      return { ...base, leftLabel: FUNDING_LABEL[funding], leftValue: "-", rightLabel: "한도", rightValue: "-" };
     }
     const maxBuyQty = evalPrice > 0 ? Math.floor(buying.amount / evalPrice) : 0;
-    if (funding === "cash") {
+    if (funding !== "credit") {
       const totalBar = Math.max(buying.amount, requiredAmount, 1);
       const cashPart = Math.min(requiredAmount, buying.cashAmount);
       const marginPart = Math.max(0, Math.min(requiredAmount, buying.amount) - buying.cashAmount);
       const overPart = Math.max(0, requiredAmount - buying.amount);
       if (overPart > 0) {
+        const cashMarginFixes = fitsCashMargin(buying, requiredAmount);
         return {
           ...base,
           blocked: true,
@@ -216,9 +218,9 @@ export function buildLimitStripModel({
           overPct: (overPart / totalBar) * 100,
           dangerText: `한도 초과 · ${formatManCompact(overPart)} 부족`,
           dangerTitle: `한도 초과: ${overPart.toLocaleString("ko-KR")}원 부족`,
-          fixLabel: "최대로 맞추기",
-          fixKind: "fit_max_buy",
-          fixQuantity: maxBuyQty,
+          fixLabel: cashMarginFixes ? "현금+미수로 바꾸기" : "최대로 맞추기",
+          fixKind: cashMarginFixes ? "funding_cash_margin" : "fit_max_buy",
+          fixQuantity: cashMarginFixes ? null : maxBuyQty,
         };
       }
       return {
