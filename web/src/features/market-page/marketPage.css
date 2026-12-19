@@ -67,6 +67,8 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-flow-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-height: var(--ctl-m); }
 .mk-flow-bar h3 { margin: 0; color: var(--text); font-size: var(--fs-m); font-weight: 500; }
 .mk-flow-bar .mk-card-controls { margin-left: auto; }
+.mk-flow-bar .ui-seg-item:disabled, .mk-flow-bar .ui-seg-item:disabled:hover { color: var(--text-off); }
+.mk-flow-period .ui-seg-item { min-width: var(--touch-min); font-variant-numeric: tabular-nums; }
 .mk-hover-text { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--text-2); font-size: var(--fs-s); text-overflow: ellipsis; white-space: nowrap; }
 .mk-hover-text b { color: var(--text); font-weight: 500; }
 .mk-flow-empty { display: grid; flex: 1; place-items: center; min-height: var(--mk-flow-main); }

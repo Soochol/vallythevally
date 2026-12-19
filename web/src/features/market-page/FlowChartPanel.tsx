@@ -123,17 +123,23 @@ export function FlowChartPanel({ selection, period, unit, picker, enabled }: { s
         {period === "today" && <SnapshotBadge day={snapshotDay} />}
         <span className="mk-hover-text mk-num" data-testid="flow-hover">{hoverText(hover)}</span>
         <span className="mk-card-controls">
-          <Segmented label="기간" mode="pressed" size="sm" value={period} options={PERIOD_OPTIONS} onChange={picker.onPeriodChange} />
-          {period !== "today" && (
-            <Segmented
-              label="단위"
-              mode="pressed"
-              size="sm"
-              value={unit}
-              options={FLOW_UNITS.map((value) => ({ value, label: FLOW_UNIT_LABEL[value], disabled: !canUseUnit(period, value) }))}
-              onChange={picker.onUnitChange}
-            />
-          )}
+          <Segmented
+            label="단위"
+            mode="pressed"
+            size="sm"
+            value={period === "today" ? "day" : unit}
+            options={FLOW_UNITS.map((value) => ({ value, label: FLOW_UNIT_LABEL[value], disabled: !canUseUnit(period, value) }))}
+            onChange={picker.onUnitChange}
+          />
+          <Segmented
+            label="기간"
+            mode="pressed"
+            size="sm"
+            className="mk-flow-period"
+            value={period}
+            options={PERIOD_OPTIONS}
+            onChange={picker.onPeriodChange}
+          />
         </span>
       </header>
       {!on ? (
