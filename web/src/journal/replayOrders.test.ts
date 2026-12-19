@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { OrderChange } from "../api/generated/contract/OrderChange";
 import type { OrderEvent } from "../api/generated/contract/OrderEvent";
 import type { ReplayFill } from "./replayFills";
-import { eventsOfSymbol, fillsOfEvents, kstSecondOfDay, replayFillsOf, restingOrdersAt } from "./replayOrders";
+import { eventsOfSymbol, filledDisappearedOrders, fillsOfEvents, kstSecondOfDay, replayFillsOf, restingOrdersAt } from "./replayOrders";
 
 const DAY_START_MS = Date.UTC(2026, 10, 29, 15, 0, 0);
 const at = (hour: number, minute: number, second = 0): number => DAY_START_MS + ((hour * 60 + minute) * 60 + second) * 1000;
@@ -76,5 +76,58 @@ describe("eventsOfSymbol", () => {
   test("다른 종목의 변화는 뺀다", () => {
     const mixed = [...DAY, event("0000901", "buy", at(9, 0), { type: "placed", price: 70_000, quantity: 1 }, "005930")];
     expect(eventsOfSymbol(mixed, "328130")).toEqual(DAY);
+  });
+});
+
+describe("filledDisappearedOrders", () => {
+  test("걸려 있던 주문이 구간 안에서 전량 체결로 사라지면 체결 수량을 돌려준다", () => {
+    const events: readonly OrderEvent[] = [
+      event("001", "buy", at(9, 10, 0), { type: "placed", price: 50_000, quantity: 10 }),
+      event("001", "buy", at(9, 10, 5), { type: "filled", price: 50_000, quantity: 10 }),
+    ];
+    expect(filledDisappearedOrders(events, second(9, 10, 4), second(9, 10, 5))).toEqual([
+      { orderNo: "001", side: "buy", price: 50_000, quantity: 10 },
+    ]);
+    expect(filledDisappearedOrders(events, second(9, 10, 5), second(9, 10, 5))).toEqual([]);
+    expect(filledDisappearedOrders(events, second(9, 10, 5), second(9, 10, 4))).toEqual([]);
+  });
+
+  test("부분 체결 뒤 남은 수량이 체결로 모두 소진되면 남은 체결 수량을 돌려준다", () => {
+    const events: readonly OrderEvent[] = [
+      event("001", "buy", at(9, 10, 0), { type: "placed", price: 50_000, quantity: 10 }),
+      event("001", "buy", at(9, 10, 2), { type: "filled", price: 50_000, quantity: 4 }),
+      event("001", "buy", at(9, 10, 5), { type: "filled", price: 50_000, quantity: 6 }),
+    ];
+    expect(filledDisappearedOrders(events, second(9, 10, 1), second(9, 10, 2))).toEqual([]);
+    expect(filledDisappearedOrders(events, second(9, 10, 4), second(9, 10, 5))).toEqual([
+      { orderNo: "001", side: "buy", price: 50_000, quantity: 6 },
+    ]);
+  });
+
+  test("취소나 부분 체결 뒤 취소로 사라진 주문은 포함하지 않는다", () => {
+    const events: readonly OrderEvent[] = [
+      event("001", "buy", at(9, 10, 0), { type: "placed", price: 50_000, quantity: 10 }),
+      event("001", "buy", at(9, 10, 2), { type: "filled", price: 50_000, quantity: 4 }),
+      event("001", "buy", at(9, 10, 3), { type: "withdrawn", quantity: 6 }),
+      event("002", "sell", at(9, 10, 0), { type: "placed", price: 51_000, quantity: 5 }),
+      event("002", "sell", at(9, 10, 3), { type: "withdrawn", quantity: 5 }),
+    ];
+    expect(filledDisappearedOrders(events, second(9, 10, 1), second(9, 10, 3))).toEqual([]);
+    expect(filledDisappearedOrders(events, second(9, 10, 2), second(9, 10, 3))).toEqual([]);
+  });
+
+  test("같은 가격의 여러 주문 가운데 체결로 소진된 주문만 모두 돌려준다", () => {
+    const events: readonly OrderEvent[] = [
+      event("001", "buy", at(9, 10, 0), { type: "placed", price: 50_000, quantity: 4 }),
+      event("002", "buy", at(9, 10, 0), { type: "placed", price: 50_000, quantity: 6 }),
+      event("003", "buy", at(9, 10, 1), { type: "placed", price: 50_000, quantity: 3 }),
+      event("001", "buy", at(9, 10, 2), { type: "filled", price: 50_000, quantity: 4 }),
+      event("002", "buy", at(9, 10, 2), { type: "filled", price: 50_000, quantity: 6 }),
+      event("003", "buy", at(9, 10, 2), { type: "filled", price: 50_000, quantity: 3 }),
+    ];
+    expect(filledDisappearedOrders(events, second(9, 10, 0), second(9, 10, 2))).toEqual([
+      { orderNo: "001", side: "buy", price: 50_000, quantity: 4 },
+      { orderNo: "002", side: "buy", price: 50_000, quantity: 6 },
+    ]);
   });
 });

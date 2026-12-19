@@ -35,8 +35,62 @@ export const fillClockOf = (broker: Broker): FillClock => (broker === "kis" ? "o
 
 export const FILL_CLOCK_NOTE: Readonly<Record<FillClock, string | null>> = { fill: null, order: "주문 시각 기준" };
 
+export const FILL_WINDOW_MIN_SECONDS = 3;
+
+export const FILL_WINDOW_REAL_SECONDS = 0.9;
+
+export const FILL_MIN_OPACITY = 0.25;
+
+export interface SideFillSummary {
+  readonly quantity: number;
+  readonly count: number;
+}
+
+export interface FillSummary {
+  readonly buy: SideFillSummary;
+  readonly sell: SideFillSummary;
+}
+
+export function fillWindowSeconds(speed: number): number {
+  const effectiveSpeed = Number.isFinite(speed) && speed > 0 ? speed : 1;
+  return Math.max(FILL_WINDOW_MIN_SECONDS, Math.round(effectiveSpeed * FILL_WINDOW_REAL_SECONDS * 1000) / 1000);
+}
+
 export function fillsThrough(fills: readonly ReplayFill[], secondOfDay: number): readonly ReplayFill[] {
   return fills.filter((fill) => fill.secondOfDay <= secondOfDay);
+}
+
+export function fillsInWindow(fills: readonly ReplayFill[], secondOfDay: number, windowSeconds: number): readonly ReplayFill[] {
+  const start = secondOfDay - windowSeconds;
+  return fills.filter((fill) => fill.secondOfDay > start && fill.secondOfDay <= secondOfDay);
+}
+
+export function fillOpacity(ageSeconds: number, windowSeconds: number): number {
+  if (!(windowSeconds > 0)) return FILL_MIN_OPACITY;
+  const progress = Math.min(1, Math.max(0, ageSeconds / windowSeconds));
+  const raw = 1 - progress * (1 - FILL_MIN_OPACITY);
+  return Math.round(raw * 1000) / 1000;
+}
+
+export function summarizeFills(fills: readonly ReplayFill[]): FillSummary | null {
+  let buyQuantity = 0;
+  let buyCount = 0;
+  let sellQuantity = 0;
+  let sellCount = 0;
+  for (const fill of fills) {
+    if (fill.side === "buy") {
+      buyQuantity += fill.quantity;
+      buyCount += 1;
+    } else {
+      sellQuantity += fill.quantity;
+      sellCount += 1;
+    }
+  }
+  if (buyCount === 0 && sellCount === 0) return null;
+  return {
+    buy: { quantity: buyQuantity, count: buyCount },
+    sell: { quantity: sellQuantity, count: sellCount },
+  };
 }
 
 const SIDE_ORDER: Readonly<Record<OrderSide, number>> = { buy: 0, sell: 1 };
