@@ -149,18 +149,14 @@ export function buildSavedSnapshotFromSession(session: SearchSession): SavedPatt
 }
 
 interface VisibleMatches {
-  rows: VisibleMatchRow[];
-  cursorIndex: number;
+  readonly rows: readonly VisibleMatchRow[];
+  readonly cursorIndex: number;
 }
 
+const MEMO_FIELDS = ["savedExtras", "bookmarks", "extraMeta", "sort", "starredOnly", "newAfterDay", "cursorKey"] as const satisfies readonly (keyof SearchSession)[];
+
 interface VisibleMatchesMemo {
-  readonly savedExtras: SearchSession["savedExtras"];
-  readonly bookmarks: SearchSession["bookmarks"];
-  readonly extraMeta: SearchSession["extraMeta"];
-  readonly sort: SearchSession["sort"];
-  readonly starredOnly: boolean;
-  readonly newAfterDay: SearchSession["newAfterDay"];
-  readonly cursorKey: SearchSession["cursorKey"];
+  readonly inputs: readonly unknown[];
   readonly result: VisibleMatches;
 }
 
@@ -168,29 +164,9 @@ const visibleMatchesMemo = new WeakMap<SearchSession["matches"], VisibleMatchesM
 
 export function visibleMatchesOf(session: SearchSession): VisibleMatches {
   const memo = visibleMatchesMemo.get(session.matches);
-  if (
-    memo !== undefined &&
-    memo.savedExtras === session.savedExtras &&
-    memo.bookmarks === session.bookmarks &&
-    memo.extraMeta === session.extraMeta &&
-    memo.sort === session.sort &&
-    memo.starredOnly === session.starredOnly &&
-    memo.newAfterDay === session.newAfterDay &&
-    memo.cursorKey === session.cursorKey
-  ) {
-    return memo.result;
-  }
+  if (memo !== undefined && MEMO_FIELDS.every((field, i) => memo.inputs[i] === session[field])) return memo.result;
   const result = computeVisibleMatches(session);
-  visibleMatchesMemo.set(session.matches, {
-    savedExtras: session.savedExtras,
-    bookmarks: session.bookmarks,
-    extraMeta: session.extraMeta,
-    sort: session.sort,
-    starredOnly: session.starredOnly,
-    newAfterDay: session.newAfterDay,
-    cursorKey: session.cursorKey,
-    result,
-  });
+  visibleMatchesMemo.set(session.matches, { inputs: MEMO_FIELDS.map((field) => session[field]), result });
   return result;
 }
 

@@ -303,7 +303,6 @@ export function SimilarMatchList({
                       <StarIcon size={14} />
                     </button>
                   </div>
-
                 </div>
               );
             })}

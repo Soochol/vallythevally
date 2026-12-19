@@ -2,7 +2,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { ChartController, ChartViewportSnapshot } from "../../chart/ChartController";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { DAY_SECONDS, KST_OFFSET_SECONDS } from "../../lib/kst";
+import { DAY_SECONDS, kstDayStartOfIsoDate } from "../../lib/kst";
 
 export interface DateIndexRange {
   readonly startIdx: number;
@@ -25,10 +25,6 @@ export function findDateIndices(
   return { startIdx, endIdx };
 }
 
-function kstDayStartOfIsoDate(date: KstDate): UnixSeconds {
-  return Math.floor(Date.parse(`${date}T00:00:00Z`) / 1000) - KST_OFFSET_SECONDS;
-}
-
 function firstIndexAtOrAfter(bars: readonly Bar[], t: UnixSeconds): number {
   let low = 0;
   let high = bars.length;
@@ -46,11 +42,6 @@ export function logicalIndexAtX(snapshot: ChartViewportSnapshot, localX: number)
   const logical = snapshot.xToLogical(plotX);
   if (logical === null || !Number.isFinite(logical)) return null;
   return Math.max(0, Math.min(snapshot.bars.length - 1, Math.round(logical)));
-}
-
-export function xForLogicalIndex(snapshot: ChartViewportSnapshot, index: number): number | null {
-  const coord = snapshot.logicalToX(index);
-  return coord !== null && Number.isFinite(coord) ? coord + snapshot.plotRect.left : null;
 }
 
 export function isPointInsidePlot(snapshot: ChartViewportSnapshot, localX: number, localY: number): boolean {

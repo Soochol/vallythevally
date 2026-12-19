@@ -1,3 +1,4 @@
+import type { KstDate } from "../api/generated/KstDate";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 
 export const KST_OFFSET_SECONDS = 9 * 3_600;
@@ -12,3 +13,6 @@ export const kstDayStart = (t: UnixSeconds): UnixSeconds => kstDayStartOf(kstDay
 export const kstIsoDateOf = (day: number): string => new Date(day * DAY_SECONDS * 1000).toISOString().slice(0, 10);
 
 export const kstIsoDate = (t: UnixSeconds): string => kstIsoDateOf(kstDay(t));
+
+export const kstDayStartOfIsoDate = (date: KstDate): UnixSeconds =>
+  Math.floor(Date.parse(`${date}T00:00:00Z`) / 1000) - KST_OFFSET_SECONDS;
