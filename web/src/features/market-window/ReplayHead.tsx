@@ -2,6 +2,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatReplayAt } from "../book-replay/ReplayStrip";
 import { formatMinuteOfDay, gapJumps, REPLAY_REASON, type ReplayGap, type ReplayView } from "../book-replay/replay";
 import type { WindowReplayActions } from "../book-replay/useWindowReplayActions";
+import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { EmptyState } from "../overlay/State";
 
 export const REPLAY_GAP_TITLE = "호가 수집이 끊긴 구간입니다";
@@ -45,4 +46,11 @@ export function ReplayGapEmpty({ at, gap, actions }: { readonly at: UnixSeconds 
       )}
     </EmptyState>
   );
+}
+
+export type ReplayNone = Extract<ReplayView, { kind: "none" }>;
+
+export function ReplayNoneEmpty({ replay, actions }: { readonly replay: ReplayNone; readonly actions: WindowReplayActions | null }) {
+  if (isReplayGap(replay)) return <ReplayGapEmpty at={replay.at} gap={replay.gap} actions={actions} />;
+  return replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />;
 }

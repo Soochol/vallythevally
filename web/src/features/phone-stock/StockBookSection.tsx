@@ -5,13 +5,13 @@ import { useFundamentals } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
-import { type CallAuctionViewState, useCallAuctionSession, useKrxCloseFilledAt } from "../../stores/callAuctionSession";
+import { type CallAuctionViewState, useKrxCloseFilledAt } from "../../stores/callAuctionSession";
 import { activeCallAuction, isKrxCloseFilledOnDay, kstDayOf } from "../../stores/expectedHistory";
 import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
-import { useViSession, type ViViewState } from "../../stores/viSession";
+import type { ViViewState } from "../../stores/viSession";
 import { type BookView, stripTotals } from "../book/bookModel";
 import { visibleAfterHours } from "../book/sessionWindows";
 import { useBookFeed } from "../book/useBookFeed";
@@ -22,6 +22,7 @@ import type { BookLevel } from "../market-window/ladder";
 import { resolveLadderMarket } from "../market-window/ladderMarket";
 import { MarketStatusSlot, ReplayOrClosingLine } from "../market-window/MarketStatusBar";
 import { useShownVenue } from "../market-window/useShownVenue";
+import { useExpectedSessions } from "../market-window/useLadderView";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useBeforeConnect } from "../status/beforeConnect";
@@ -147,17 +148,9 @@ function StockBookContent({
     krxClosedAt,
   });
 
-  const { liveView, view, expected, venueVi: expectedVi, headPrice: lastPrice, headPreviousClose: previousClose } = market;
+  const { view, headPrice: lastPrice, headPreviousClose: previousClose } = market;
   const afterHours = replay.kind === "live" ? visibleAfterHours(feed.afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled) : null;
-  const viState = useViSession(code, expectedVi, expected, liveBookEnabled, liveView !== null, liveView?.t ?? null);
-  const auctionState = useCallAuctionSession(
-    code,
-    venue,
-    nxtEnabled,
-    expected,
-    liveBookEnabled && liveView !== null && viState.kind === "inactive",
-    liveView?.t ?? null,
-  );
+  const { viState, auctionState } = useExpectedSessions({ code, venue, nxtEnabled, market, tracking: liveBookEnabled });
 
   return (
     <div

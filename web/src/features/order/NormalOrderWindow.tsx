@@ -113,7 +113,7 @@ function NormalOrderBody({
   useEffect(() => {
     if (lastPick === null || lastPick.seq === lastPickSeq.current) return;
     lastPickSeq.current = lastPick.seq;
-    if (!matchesPricePick(lastPick, windowLink, code)) return;
+    if (!matchesPricePick(lastPick, { symbol: code, link: windowLink })) return;
     if (tab === "open" && editingOrderNo !== null) {
       setEditingPrice(lastPick.price);
       triggerFlash();

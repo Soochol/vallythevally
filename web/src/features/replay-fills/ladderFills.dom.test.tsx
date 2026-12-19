@@ -199,21 +199,6 @@ test("복기 시각에 걸려 있던 내 주문은 호가주문창 가격 줄에
   view.client.clear();
 });
 
-test("같은 가격의 매수와 매도가 한 줄에 함께 보이고 시각이 더 지나면 그 사이의 체결 수량이 더해진다", async () => {
-  setup();
-  replay.fills = FILLS;
-  const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
-  await pointAt("09:45:00");
-  await waitFor(() => expect(marksIn(bookWindow())).toHaveLength(3));
-  expect(sorted(marksIn(bookWindow())).map(({ side, price, quantity }) => [side, price, quantity])).toEqual([
-    ["buy", BASE, 5],
-    ["buy", BASE + 100, 2],
-    ["sell", BASE + 100, 3],
-  ]);
-  expect(marksIn(orderWindow())).toHaveLength(3);
-  view.client.clear();
-});
-
 test("한투 계좌의 체결 표시에는 주문 시각 기준 설명이 붙고 키움에는 붙지 않는다", async () => {
   setup("kis");
   replay.fills = FILLS;

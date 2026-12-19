@@ -6,25 +6,17 @@ import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useLayoutStore } from "../../stores/layout";
-import { publishPricePick, useHasMatchingNormalOrder } from "../../stores/pricePick";
-import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
-import { useCallAuctionSession } from "../../stores/callAuctionSession";
+import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
 import { type WindowReplayActions, useWindowReplayActions } from "../book-replay/useWindowReplayActions";
-import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
-import { useFillAccount } from "../replay-fills/useFillAccount";
-import { useLadderFills, useReplayMoment } from "../replay-fills/useLadderFills";
 import { useLadderOrders } from "../replay-fills/useLadderOrders";
 import { useReplayHolding } from "../replay-fills/useReplayFills";
-import { isReplayGap, ReplayGapEmpty, replayHeadTimeOf } from "../market-window/ReplayHead";
+import { ReplayNoneEmpty } from "../market-window/ReplayHead";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
-import { useViSession } from "../../stores/viSession";
 import { useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
-import { buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
-import { infoSlot, replayInfoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
-import { placeInfoItems, replayInfoItems } from "../market-window/quoteInfo";
 import { type InfoPager, type LadderFooterModel, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
+import { useLadderReplayFills, useLadderView } from "../market-window/useLadderView";
 import { EmptyState, ErrorState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
@@ -50,16 +42,6 @@ import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
 import { type OrderSessionAccount, useOrderSession, useOrderSessionAccount } from "./useOrderSession";
 
 const DEFAULT_ORDER_QUANTITY = 10;
-const EMPTY_ROWS: readonly LadderRow[] = [];
-
-function useHeldWhile<T>(value: T, hold: boolean, same: (a: T, b: T) => boolean = Object.is): T {
-  const [held, setHeld] = useState(value);
-  if (!hold && !same(held, value)) setHeld(value);
-  return hold ? held : value;
-}
-
-const sameLadderPrices = (a: LadderPrices | null, b: LadderPrices | null): boolean =>
-  a === b || (a !== null && b !== null && a.sidesSplit === b.sidesSplit && a.prices.length === b.prices.length && a.prices.every((price, row) => price === b.prices[row]));
 
 interface OrderFooterProps {
   readonly footer: LadderFooterModel;
@@ -130,15 +112,9 @@ function OrderBody({
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: account.access.open });
-  const { feed, replay, replayLocked, liveView, liveQuotes, bounds, tickRule, footer, trades, symbolInfo } = market;
+  const { feed, replay, replayLocked, footer, symbolInfo } = market;
   const replayPlaying = useBookReplayOrderLockPlaying(code, id);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
-  const headTime = replayHeadTimeOf(replay);
-  const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
-  const hasMatchingNormalOrder = useHasMatchingNormalOrder(id, code);
-  const handlePriceClick = useCallback((price: number) => {
-    publishPricePick({ symbol: code, link: windowLink, price, sourceKind: "order" });
-  }, [code, windowLink]);
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, id, code));
   const [kept] = useState(() => { const { prefs } = useUiStore.getState(); return prefs.orderSettings.keepLastEntry ? prefs.orderEntries[entryKey] ?? null : null; });
   const [input, setInput] = useState(kept === null ? String(DEFAULT_ORDER_QUANTITY) : String(kept.quantity));
@@ -150,7 +126,6 @@ function OrderBody({
   const ladderScroll = useRef(emptyScrollMemory());
   if (replayLocked) ladderScroll.current.restore = true;
 
-  const liveLadder = liveQuotes ? defaultLadderPrices({ ...liveQuotes, bounds, tickRule, skipSpreadGap: settings.skipSpreadGap }) : null;
   const replayViewingPast = replay.kind !== "live";
   const quantity = typedQuantity(input);
   const buyRatioActive = settings.presetMode === "buy" ? buyRatio : null;
@@ -158,30 +133,12 @@ function OrderBody({
   const session = useOrderSession(account, { id, code, market, entry: { quantity, buyRatio: buyRatioActive, onBuyRatioSpent: clearBuyRatio } });
   const { choice, route, access, funding, balance, data, holding, sellOrdered, writable, canOrder, commands, accountRef, accountText, referencePrice, nxtNotTraded, exitReplay } = session;
   const { mock, venue: orderVenue } = route;
-  const replayMoment = useReplayMoment(useWorkspaceReplayCursor(code, id));
-  const fillAccount = useFillAccount(choice.current);
-  const thenHolding = useReplayHolding(code, replayViewingPast ? replayMoment : null, fillAccount, heldNowOf(balance, choice.current === null || access.open, code));
-  const ladderFills = useLadderFills(code, replay.kind === "past" ? replayMoment : null, fillAccount, tickRule);
-  const ladderOrders = useLadderOrders(code, replay.kind === "past" ? replayMoment : null, fillAccount);
+  const replayFills = useLadderReplayFills(market, code, id, choice.current);
+  const thenHolding = useReplayHolding(code, replayFills.moment, replayFills.account, heldNowOf(balance, choice.current === null || access.open, code));
+  const ladderOrders = useLadderOrders(code, replay.kind === "past" ? replayFills.moment : null, replayFills.account);
   const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
   const dragging = useStoreValue(drag.views, (view) => view !== null);
-  const heldLadder = useHeldWhile(liveLadder, dragging, sameLadderPrices);
-
-  const liveRows: readonly LadderRow[] =
-    replay.kind === "live" && liveQuotes && heldLadder
-      ? buildLadderRows(heldLadder.prices, liveQuotes, heldLadder.sidesSplit)
-      : EMPTY_ROWS;
-  const rows = replay.kind === "past" ? market.pastRows : liveRows;
-  const highlightThreshold = useTradeHighlightThreshold();
-  const pastRowSlots = useMemo(
-    () => {
-      if (replay.kind !== "past") return undefined;
-      const lines = placeInfoItems(rows, replayInfoItems({ previousClose: market.headPreviousClose, dayPrices: replay.dayPrices }, infoPager.flipped));
-      return { infoCard: replayInfoSlot(lines, infoPager), bottomLeft: replayTradeSlot(replay.trades, market.headPreviousClose, highlightThreshold) };
-    },
-    [replay, rows, infoPager, market.headPreviousClose, highlightThreshold],
-  );
-  const infoSlots = replay.kind === "live" ? placeInfoItems(rows, market.info) : [];
+  const { body, rows, expected, headTime } = useLadderView(market, { code, windowId: id, pager: infoPager, pickSource: "order", holdRows: dragging });
   const averagePrice = useMemo(() => {
     if (!settings.averageDot) return null;
     if (replayViewingPast) return thenAveragePrice(thenHolding, rows.map((row) => row.price));
@@ -233,9 +190,7 @@ function OrderBody({
     () => <BuyableChip account={accountRef} accountText={accountText} balance={data.balance} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} view={holdingView} />,
     [accountRef, accountText, data.balance, data.orderable, funding, data.credit, data.buyableProblem, holdingView],
   );
-  const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null);
-  const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
-  const auctionState = useCallAuctionSession(code, market.venue, symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
+  const shownLadder = body.kind === "past" || body.kind === "live";
 
   const resolvedLadderDensity = useLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
@@ -292,15 +247,15 @@ function OrderBody({
         />
       )}
       <div className="bk-ladder od-ladder-wrap" data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-state={shownLadder ? undefined : ""}>
-        {replay.kind === "none" ? (
+        {body.kind === "replayNone" ? (
           <>
             {headTime !== null && <OrderReplayHead replayTime={headTime} />}
-            {isReplayGap(replay) ? <ReplayGapEmpty at={replay.at} gap={replay.gap} actions={replayActions} /> : <EmptyState title={replay.reason} />}
+            <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
           </>
-        ) : shownLadder ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={rows} previousClose={market.headPreviousClose} groups={data.groups} replayGroups={replay.kind === "past" ? ladderOrders : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} scrollMemory={ladderScroll} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={replay.kind === "past" ? ladderFills : null} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} limits={market.replayRef?.bounds ?? market.bounds} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} viState={viState} auctionState={auctionState} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} actions={ladderActions} onPriceClick={replay.kind === "live" && !replayLocked && hasMatchingNormalOrder ? handlePriceClick : undefined} />
-        ) : feed.snapshotFailed ? (
-          <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} />
+        ) : body.kind === "past" || body.kind === "live" ? (
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={data.groups} replayGroups={body.kind === "past" ? ladderOrders : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} scrollMemory={ladderScroll} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={body.kind === "past" ? replayFills.fills : null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={ladderActions} onPriceClick={body.ladder.onPriceClick} />
+        ) : body.failed ? (
+          <ErrorState message="호가를 불러오지 못했습니다" retry={body.retry} />
         ) : (
           <EmptyState kind="waiting" title="호가를 기다리는 중입니다" />
         )}
