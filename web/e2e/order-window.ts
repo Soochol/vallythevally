@@ -133,6 +133,20 @@ export const openOrder = (orderNo: string, side: OrderSide, price: number, openQ
   orderNo, code: CODE, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx", credit,
 });
 
+export function krxCloseOn(scenario: Scenario, price: number): void {
+  const rig = directRigs.get(scenario);
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
+  const day = new Date(scenario.now + 9 * 3_600_000).toISOString().slice(0, 10).replaceAll("-", "");
+  const inner = rig.kiwoom.apiAnswer;
+  rig.kiwoom.apiAnswer = async (request: ApiRequest): Promise<ApiAnswer | undefined> => {
+    if (request.apiId === "ka11081") return { body: JSON.stringify({ return_code: 0, return_msg: "", result_list: [{ dt: day, cur_prc: String(price) }] }) };
+    return inner?.(request);
+  };
+}
+
+export const afterHoursOrder = (orderNo: string, side: OrderSide, session: "pre" | "post", openQuantity: number): TradingOpenOrder =>
+  ({ ...openOrder(orderNo, side, 0, openQuantity), afterHours: session });
+
 export const commandOf = (kind: OrderCommand["kind"], patch: Partial<OrderCommand> = {}): OrderCommand => ({
   commandId: "cmd-synthetic-0001", accountRef: ACCOUNT, kind, code: CODE, venue: "krx", quantity: 10, price: BASE, targetOrderNo: null, state: "accepted", reason: null, orderNo: "0000099", reconciled: false, createdAt: 1, updatedAt: 1, ...patch,
 });
@@ -536,7 +550,7 @@ function toKiwoomOpenRow(order: TradingOpenOrder) {
     ord_pric: String(order.price),
     oso_qty: String(order.openQuantity),
     io_tp_nm: order.credit ? (order.side === "buy" ? "+매수신용" : "-매도신용") : (order.side === "buy" ? "+매수" : "-매도"),
-    trde_tp: "보통",
+    trde_tp: order.afterHours === "post" ? "장마감후시간외" : order.afterHours === "pre" ? "장시작전시간외" : "보통",
     tm: order.orderedAt.replaceAll(":", "") || "100000",
     stex_tp: kiwoomVenueCode(order.venue),
   };
@@ -1073,6 +1087,46 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   if (rightEdgeWidth === null) await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   if (!bookFails) await expect(win(page).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
+}
+
+export async function openNormalOrderRig(page: Page, scenario: Scenario, withBook = false, bookLink: "a" | "b" | null = "a", orderLink: "a" | "b" | null = "a", fixedClock = false) {
+  await seedDirectRig(page, scenario);
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    ...(withBook && bookLink === "b" ? [{ id: "cell-b", link: "b", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS } satisfies LayoutWindow] : []),
+    { id: "normal-order", link: orderLink, kind: "normal_order" },
+    ...(withBook ? [{ id: "book", link: bookLink, kind: "book" } satisfies LayoutWindow] : []),
+  ];
+  const rects: Record<string, { x: number; y: number; w: number; h: number }> = {
+    "cell-0": { x: 0.01, y: 0.01, w: 0.3, h: 0.3 },
+    ...(withBook && bookLink === "b" ? { "cell-b": { x: 0.01, y: 0.34, w: 0.3, h: 0.3 } } : {}),
+    "normal-order": { x: 0.34, y: 0.01, w: 0.3, h: 0.8 },
+    ...(withBook ? { book: { x: 0.66, y: 0.01, w: 0.3, h: 0.9 } } : {}),
+  };
+  const order = ["cell-0", ...(withBook && bookLink === "b" ? ["cell-b"] : []), "normal-order", ...(withBook ? ["book"] : [])];
+  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas: { rects, order } }, revision: layout.revision + 1 });
+  const ui = scenario.documents.uiState();
+  const prefs = (ui.prefs ?? {}) as Record<string, unknown>;
+  const orderSettings = (prefs.orderSettings ?? {}) as Record<string, unknown>;
+  scenario.documents.saveUiState({
+    ...ui,
+    placementMode: "canvas",
+    prefs: { ...prefs, orderSettings: { ...orderSettings, confirmOrders: false } },
+  });
+  pinQuote(scenario, CODE, BASE);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/trades`, (request) => ({ body: { symbol: CODE, venue: new URL(request.url()).searchParams.get("venue") ?? "combined", trades: [], skippedRows: 0 } }));
+  if (fixedClock) await page.clock.setFixedTime(new Date(scenario.now));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const normalWin = page.getByTestId("normal-order-window");
+  await expect(normalWin).toBeVisible();
+  await expect(normalWin).toHaveAttribute("data-writable", "");
+  await expect(normalWin.getByTestId("normal-order-price-input")).toHaveValue("70,000");
+  return normalWin;
 }
 
 export async function center(locator: Locator): Promise<{ x: number; y: number }> {

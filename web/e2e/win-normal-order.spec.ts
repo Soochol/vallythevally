@@ -1,47 +1,4 @@
-import type { Page } from "@playwright/test";
-import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import type { Scenario } from "./harness";
-import { cell, DEFAULT_LAYOUT_ID } from "./harness";
-import { BASE, CODE, expect, FUNDAMENTAL_FIGURES, openOrder, ordersOn, pinQuote, seedDirectRig, SETTINGS, snapshot, test, tradingApi } from "./order-window";
-
-async function openNormalOrderRig(page: Page, scenario: Scenario, withBook = false, bookLink: "a" | "b" | null = "a", orderLink: "a" | "b" | null = "a") {
-  await seedDirectRig(page, scenario);
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const windows: LayoutWindow[] = [
-    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
-    ...(withBook && bookLink === "b" ? [{ id: "cell-b", link: "b", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS } satisfies LayoutWindow] : []),
-    { id: "normal-order", link: orderLink, kind: "normal_order" },
-    ...(withBook ? [{ id: "book", link: bookLink, kind: "book" } satisfies LayoutWindow] : []),
-  ];
-  const rects: Record<string, { x: number; y: number; w: number; h: number }> = {
-    "cell-0": { x: 0.01, y: 0.01, w: 0.3, h: 0.3 },
-    ...(withBook && bookLink === "b" ? { "cell-b": { x: 0.01, y: 0.34, w: 0.3, h: 0.3 } } : {}),
-    "normal-order": { x: 0.34, y: 0.01, w: 0.3, h: 0.8 },
-    ...(withBook ? { book: { x: 0.66, y: 0.01, w: 0.3, h: 0.9 } } : {}),
-  };
-  const order = ["cell-0", ...(withBook && bookLink === "b" ? ["cell-b"] : []), "normal-order", ...(withBook ? ["book"] : [])];
-  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas: { rects, order } }, revision: layout.revision + 1 });
-  const ui = scenario.documents.uiState();
-  const prefs = (ui.prefs ?? {}) as Record<string, unknown>;
-  const orderSettings = (prefs.orderSettings ?? {}) as Record<string, unknown>;
-  scenario.documents.saveUiState({
-    ...ui,
-    placementMode: "canvas",
-    prefs: { ...prefs, orderSettings: { ...orderSettings, confirmOrders: false } },
-  });
-  pinQuote(scenario, CODE, BASE);
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES } });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
-  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/trades`, (request) => ({ body: { symbol: CODE, venue: new URL(request.url()).searchParams.get("venue") ?? "combined", trades: [], skippedRows: 0 } }));
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const normalWin = page.getByTestId("normal-order-window");
-  await expect(normalWin).toBeVisible();
-  await expect(normalWin).toHaveAttribute("data-writable", "");
-  await expect(normalWin.getByTestId("normal-order-price-input")).toHaveValue("70,000");
-  return normalWin;
-}
+import { BASE, expect, openNormalOrderRig, openOrder, ordersOn, test, tradingApi } from "./order-window";
 
 test("일반주문창에서 지정가·시장가·최유리 주문을 전송한다", async ({ page, scenario }) => {
   ordersOn(scenario);
