@@ -27,7 +27,7 @@ test("공시 구역만 실패해도 순환 지도는 궤적을 그린다", async
   await expect(disc.getByRole("alert")).toContainText("공시 자료가 비어 있습니다");
   await expect(disc.locator('[data-kind="not-prepared"]')).toBeVisible();
   await expect(disc.getByRole("button", { name: "다시 확인" })).toBeVisible();
-  await expect((await revealCard(page, "순환 지도")).locator(".mk-rrg-trail")).toHaveCount(4);
+  await expect((await revealCard(page, "순환 지도")).locator(".mk-rrg-trail")).toHaveCount(3);
 });
 
 test("한 경로(거래대금)가 오류로 답하면 그 칸만 오류이고 나머지 칸은 보인다", async ({ page, scenario }) => {
@@ -63,24 +63,24 @@ test("키움 연결 전이면 요청 없이 연결 안내를 보이고 연결되
   await expect(section(page, "top").locator("button.mk-icard").first()).toBeVisible();
 });
 
-test("한투 단독 원천에서는 장중 테마·순매수 상위·특징 종목이 요청 없이 미지원 안내를 보이고 실시간 전환 시 즉시 바뀐다", async ({ page, scenario }) => {
+test("한투 단독 원천에서는 순매수 상위·특징 종목이 요청 없이 미지원 안내를 보이고 실시간 전환 시 즉시 바뀐다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_MARKET_SOURCE;
   await loadedPage(page);
-  for (const id of ["themes", "leaders", "featured"]) await expect(section(page, id).getByTestId("feed-unavailable")).toBeVisible();
+  await expect(page.locator("#mk-section-themes")).toHaveCount(0);
+  for (const id of ["leaders", "featured"]) await expect(section(page, id).getByTestId("feed-unavailable")).toBeVisible();
   const paths = () => scenario.requests.map((request) => new URL(request.url()).pathname);
   expect(paths()).not.toContain("/api/market-overview/themes");
   expect(paths()).not.toContain("/api/market-overview/net-leaders");
   expect(paths()).not.toContain("/api/market-overview/featured");
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);
-  await expect(section(page, "themes").getByText("HBM·AI반도체")).toBeVisible();
   await section(page, "leaders").scrollIntoViewIfNeeded();
   await expect(section(page, "leaders").locator(".mk-rank-row").first()).toBeVisible();
   await section(page, "featured").scrollIntoViewIfNeeded();
   await expect(section(page, "featured").locator(".mk-rank-row").first()).toBeVisible();
 
   scenario.live.source(KIS_MARKET_SOURCE);
-  await expect(section(page, "themes").getByTestId("feed-unavailable")).toBeVisible();
+  await expect(section(page, "leaders").getByTestId("feed-unavailable")).toBeVisible();
 });
 
 test("이동평균선 위 종목 단일 시점 스파크라인은 보이는 경로와 점 마커를 함께 그린다", async ({ page, scenario }) => {

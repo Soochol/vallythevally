@@ -1,5 +1,5 @@
 import { PHONE } from "./phone";
-import { marketOverviewBaseline, SECTOR_NAMES } from "./fixtures/market-data";
+import { SECTOR_NAMES } from "./fixtures/market-data";
 import { card, main, revealCard, section } from "./fixtures/market-page";
 import { cell, expect, test } from "./harness";
 
@@ -20,42 +20,47 @@ test("이동평균선 위 종목은 5·20·60·200일선 비율을 보이고 20�
   await expect(maThrust.locator(".mk-ma-path")).toHaveAttribute("d", /^M/);
 });
 
-test("순환 지도는 4분면 궤적을 그리고 고른 테마의 읽기 칸에 한글 분면 이름과 값을 보인다", async ({ page, scenario }) => {
-  const base = marketOverviewBaseline(new URL("http://host/api/market-overview/themes"), "GET")!.body as { themes: { status: "ok"; value: Record<string, unknown>[] } };
-  scenario.reply((url) => url.pathname === "/api/market-overview/themes", {
-    body: { ...base, themes: { status: "ok", value: [...base.themes.value, { code: "304", name: "바이오 신약", stockCount: 15, changeRate: 1.42, periodReturn: 2.1, rising: 9, falling: 4, leaders: ["알테오젠"] }] } },
-  });
+test("순환 지도는 사분면 바탕 없이 모서리 이름과 기본 3개 궤적·회색 점을 그리고 목록 줄을 누르면 그 궤적으로 바뀐다", async ({ page }) => {
   await page.goto("/market");
   const rrg = await revealCard(page, "순환 지도");
   await expect(rrg.locator(".mk-rrg-svg")).toBeVisible();
-  await expect(rrg.locator(".mk-rrg-bg")).toHaveCount(4);
+  await expect(rrg.locator(".mk-rrg-bg")).toHaveCount(0);
+  await expect(rrg.locator(".mk-rrg-quad-pill")).toHaveCount(0);
+  await expect(rrg.getByTestId("rrg-tooltip")).toHaveCount(0);
   for (const [quadrant, label] of [["improving", "강해지는 중"], ["leading", "주도"], ["lagging", "소외"], ["weakening", "힘 빠지는 중"]] as const) {
     await expect(rrg.locator(`.mk-rrg-quad-text[data-quadrant="${quadrant}"]`)).toHaveText(label);
     await expect(rrg.locator(`.mk-rrg-filter-btn[data-quadrant="${quadrant}"]`)).toContainText(label);
   }
-  await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(4);
-  await expect(rrg.locator(".mk-rrg-arrow")).toHaveCount(4);
+  await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(3);
+  await expect(rrg.locator(".mk-rrg-arrow")).toHaveCount(3);
+  await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(1);
 
-  await section(page, "themes").locator('.mk-rank-row[data-code="304"]').click();
-  const tip = rrg.getByTestId("rrg-tooltip");
-  await expect(tip).toContainText("바이오 신약");
-  await expect(tip).toContainText("강해지는 중");
-  await expect(tip).not.toContainText("Improving");
-  await expect(tip).toContainText("99.50");
-  await expect(tip).toContainText("101.30");
-  await expect(tip).toContainText("+1.42%");
+  const row = rrg.locator('.mk-rrg-row[data-code="304"]');
+  await expect(row).toContainText("바이오 신약");
+  await expect(row).toContainText("99.50");
+  await expect(row).toContainText("101.30");
+  await expect(row).toContainText("+1.42%");
+  await row.click();
+  await expect(rrg.locator(".mk-rrg-series")).toHaveCount(1);
+  await expect(rrg.locator('.mk-rrg-series[data-code="304"]')).toBeVisible();
+  await expect(row).toHaveAttribute("data-selected", "true");
+  await expect(row).toHaveAttribute("aria-pressed", "true");
 });
 
-test("순환 지도 대상을 업종으로 바꾸면 업종 계열이 그려지고 업종 순위 표의 업종을 누르면 읽기 칸이 그 업종이 된다", async ({ page }) => {
+test("순환 지도 대상을 업종으로 바꾸면 업종 계열이 그려지고 업종 순위 표의 업종을 누르면 그 업종 궤적이 켜지고 목록 줄이 고른 상태가 된다", async ({ page }) => {
   await page.goto("/market");
   const rrg = await revealCard(page, "순환 지도");
   await rrg.getByRole("group", { name: "순환 지도 대상" }).getByRole("button", { name: "업종" }).click();
   await expect(page).toHaveURL(/rrg=sectors/);
-  await expect(rrg.locator('.mk-rrg-series[data-code="013"]')).toBeVisible();
+  await expect(rrg.locator('.mk-rrg-row[data-code="013"]')).toBeVisible();
   const [sector] = SECTOR_NAMES.kospi;
   await card(page, "업종 순위").getByRole("table", { name: "코스피 업종 순위" }).getByRole("button", { name: sector!, exact: true }).click();
-  await expect(rrg.getByTestId("rrg-tooltip")).toContainText(sector!);
-  await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", "013");
+  await expect(rrg.locator(".mk-rrg-series")).toHaveCount(1);
+  await expect(rrg.locator('.mk-rrg-series[data-code="013"]')).toBeVisible();
+  const selectedRow = rrg.locator('.mk-rrg-row[data-code="013"]');
+  await expect(selectedRow).toContainText(sector!);
+  await expect(selectedRow).toHaveAttribute("data-selected", "true");
+  await expect(selectedRow).toHaveAttribute("aria-pressed", "true");
 });
 
 test("주요 공시는 공시 원문 새 탭 링크를 두고 유형을 거른 뒤 종목을 누르면 차트가 그 종목으로 바뀐다", async ({ page }) => {
