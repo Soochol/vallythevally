@@ -355,7 +355,7 @@ async fn history_refuses_unsupported_items_with_422_and_allows_static_excludes_m
 
 #[tokio::test]
 async fn volume_pivot_breakout_options_work_in_both_today_run_and_history_run() {
-    let days = open_days(day(2026, 2, 2), 8);
+    let days = open_days(day(2026, 2, 2), 9);
     let bars_hit = vec![
         candle(days[0], [10_000, 10_000, 9_900, 10_000], 100),
         candle(days[1], [10_000, 10_200, 9_900, 10_100], 200),
@@ -365,6 +365,7 @@ async fn volume_pivot_breakout_options_work_in_both_today_run_and_history_run() 
         candle(days[5], [19_500, 21_000, 19_500, 20_500], 20_000),
         candle(days[6], [20_500, 21_500, 20_400, 21_200], 5_000),
         candle(days[7], [21_200, 21_800, 21_000, 21_400], 4_000),
+        candle(days[8], [21_400, 22_000, 21_200, 21_800], 3_000),
     ];
     let bars_too_far = vec![
         candle(days[0], [10_000, 10_000, 9_900, 10_000], 100),
@@ -375,6 +376,7 @@ async fn volume_pivot_breakout_options_work_in_both_today_run_and_history_run() 
         candle(days[5], [19_500, 21_000, 19_500, 20_500], 20_000),
         candle(days[6], [20_500, 25_000, 20_400, 24_500], 5_000),
         candle(days[7], [24_500, 25_500, 24_000, 25_000], 4_000),
+        candle(days[8], [25_000, 26_000, 24_800, 25_500], 3_000),
     ];
     let session = loaded(KrxMarket {
         days: days.clone(),
@@ -416,15 +418,27 @@ async fn volume_pivot_breakout_options_work_in_both_today_run_and_history_run() 
             json!({
                 "screen": screen,
                 "from": days[0].to_string(),
-                "to": days[7].to_string()
+                "to": days[8].to_string()
             }),
         )
         .await;
     assert_eq!(hist_status, 200, "{hist_body}");
-    let hist_rows = hist_body["rows"].as_array().unwrap();
-    assert_eq!(hist_rows.len(), 1, "{hist_body}");
-    assert_eq!(hist_rows[0]["symbol"], "200010");
-    assert_eq!(hist_rows[0]["day"], days[6].to_string());
+    let hist_pairs: Vec<(&str, &str)> = hist_body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["symbol"].as_str().unwrap(), r["day"].as_str().unwrap()))
+        .collect();
+    let expected_day_8 = days[8].to_string();
+    let expected_day_6 = days[6].to_string();
+    assert_eq!(
+        hist_pairs,
+        vec![
+            ("200010", expected_day_8.as_str()),
+            ("200010", expected_day_6.as_str()),
+        ],
+        "{hist_body}"
+    );
 }
 
 const DEFAULT_BENCH_HISTORY_SQLITE: &str =

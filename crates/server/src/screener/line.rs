@@ -160,6 +160,7 @@ pub(super) struct PivotPoint {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct PivotBreakoutState {
     pub(super) pivot: Option<PivotPoint>,
+    pub(super) pending_pivot: Option<PivotPoint>,
     pub(super) run_len: u32,
     pub(super) run_first_idx: Option<usize>,
 }
@@ -207,19 +208,37 @@ impl PivotBreakoutState {
         } else {
             false
         };
+        let required_streak = options.streak.unwrap_or(1);
         if breaking_out {
-            self.run_len = self.run_len.saturating_add(1);
-            self.run_first_idx = Some(self.run_first_idx.unwrap_or(bar_idx));
-            if !options.has_options() && is_new_volume_high {
+            let next_run_len = self.run_len.saturating_add(1);
+            let next_first_idx = self.run_first_idx.unwrap_or(bar_idx);
+            if options.has_options() && next_run_len < required_streak {
+                self.run_len = next_run_len;
+                self.run_first_idx = Some(next_first_idx);
+                if is_new_volume_high {
+                    self.pending_pivot = Some(PivotPoint { idx: bar_idx, high });
+                }
+            } else if is_new_volume_high {
                 self.pivot = Some(PivotPoint { idx: bar_idx, high });
+                self.pending_pivot = None;
                 self.run_len = 0;
                 self.run_first_idx = None;
+            } else if let Some(pending) = self.pending_pivot.take() {
+                self.pivot = Some(pending);
+                self.run_len = 0;
+                self.run_first_idx = None;
+            } else {
+                self.run_len = next_run_len;
+                self.run_first_idx = Some(next_first_idx);
             }
         } else {
             self.run_len = 0;
             self.run_first_idx = None;
             if is_new_volume_high {
                 self.pivot = Some(PivotPoint { idx: bar_idx, high });
+                self.pending_pivot = None;
+            } else if let Some(pending) = self.pending_pivot.take() {
+                self.pivot = Some(pending);
             }
         }
         hit
@@ -801,6 +820,101 @@ mod tests {
         assert!(!state.preview_matches(&options, 5, 10_500, 11_600));
         assert!(!state.preview_matches(&options, 5, 10_000, 10_000));
         assert!(state.step(&options, 5, 10_500, 11_000, false));
+    }
+
+    #[test]
+    fn volume_pivot_breakout_unfreezes_pivot_across_uptrending_cycles() {
+        let options = PivotBreakoutOptions {
+            n: 4,
+            streak: Some(2),
+            within: Some(2),
+            close_min_pct: Decimal::of(0.0),
+            close_max_pct: Decimal::of(15.0),
+        };
+        let bars = [
+            (10, 10, 1),
+            (11, 11, 2),
+            (12, 12, 3),
+            (100, 98, 10),
+            (105, 103, 5),
+            (110, 108, 6),
+            (200, 198, 30),
+            (205, 203, 5),
+            (210, 208, 6),
+        ];
+        assert_eq!(pivot_line_with(1, options).last_candidate(&pivot_series_with_close(&bars[..6])), Some(50));
+        assert_eq!(pivot_line_with(1, options).last_candidate(&pivot_series_with_close(&bars[..8])), None);
+        assert_eq!(pivot_line_with(1, options).last_candidate(&pivot_series_with_close(&bars)), Some(80));
+
+        let mut state = PivotBreakoutState::default();
+        assert!(!state.step(&options, 3, 10_000, 9_800, true));
+        assert!(!state.step(&options, 4, 10_500, 10_300, false));
+        assert!(state.step(&options, 5, 11_000, 10_800, false));
+        assert!(!state.step(&options, 6, 20_000, 19_800, true));
+        assert_eq!(state.pivot, Some(PivotPoint { idx: 6, high: 20_000 }));
+        assert_eq!(state.pending_pivot, None);
+        assert_eq!(state.run_len, 0);
+        assert_eq!(state.run_first_idx, None);
+        assert!(!state.step(&options, 7, 20_500, 20_300, false));
+        assert!(state.step(&options, 8, 21_000, 20_800, false));
+    }
+
+    #[test]
+    fn volume_pivot_breakout_promotes_pending_t1_pivot_on_streak_hit_or_break() {
+        let options = PivotBreakoutOptions {
+            n: 4,
+            streak: Some(2),
+            within: None,
+            close_min_pct: None,
+            close_max_pct: None,
+        };
+
+        let mut on_hit = PivotBreakoutState::default();
+        assert!(!on_hit.step(&options, 3, 10_000, 9_800, true));
+        assert!(!on_hit.step(&options, 4, 11_000, 10_800, true));
+        assert_eq!(on_hit.pivot, Some(PivotPoint { idx: 3, high: 10_000 }));
+        assert_eq!(on_hit.pending_pivot, Some(PivotPoint { idx: 4, high: 11_000 }));
+        assert!(on_hit.step(&options, 5, 10_500, 10_400, false));
+        assert_eq!(on_hit.pivot, Some(PivotPoint { idx: 4, high: 11_000 }));
+        assert_eq!(on_hit.pending_pivot, None);
+        assert_eq!(on_hit.run_len, 0);
+        assert_eq!(on_hit.run_first_idx, None);
+        assert!(!on_hit.step(&options, 6, 10_800, 10_700, false));
+
+        let mut on_fail = PivotBreakoutState::default();
+        assert!(!on_fail.step(&options, 3, 10_000, 9_800, true));
+        assert!(!on_fail.step(&options, 4, 11_000, 10_800, true));
+        assert!(!on_fail.step(&options, 5, 9_500, 9_400, false));
+        assert_eq!(on_fail.pivot, Some(PivotPoint { idx: 4, high: 11_000 }));
+        assert_eq!(on_fail.pending_pivot, None);
+        assert_eq!(on_fail.run_len, 0);
+        assert_eq!(on_fail.run_first_idx, None);
+        assert!(!on_fail.step(&options, 6, 10_500, 10_400, false));
+        assert!(!on_fail.step(&options, 7, 11_500, 11_400, false));
+        assert!(on_fail.step(&options, 8, 12_000, 11_900, false));
+
+        let failed_t2_bars = [
+            (10, 10, 1),
+            (11, 11, 2),
+            (12, 12, 3),
+            (100, 98, 10),
+            (110, 108, 20),
+            (95, 94, 5),
+            (105, 104, 4),
+            (108, 107, 4),
+        ];
+        assert_eq!(pivot_line_with(1, options).last_candidate(&pivot_series_with_close(&failed_t2_bars)), None);
+        let recovered_bars = [
+            (10, 10, 1),
+            (11, 11, 2),
+            (12, 12, 3),
+            (100, 98, 10),
+            (110, 108, 20),
+            (95, 94, 5),
+            (115, 114, 4),
+            (120, 119, 4),
+        ];
+        assert_eq!(pivot_line_with(1, options).last_candidate(&pivot_series_with_close(&recovered_bars)), Some(70));
     }
 
     #[test]
