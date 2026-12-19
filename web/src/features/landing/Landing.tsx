@@ -9,7 +9,6 @@ import { LoginPopover } from "./LoginPopover";
 import { PageShortcuts } from "./PageShortcuts";
 import { ScrollStory } from "./ScrollStory";
 import { chapterScrollTop } from "./scrollProgress";
-import { SERVER_NOTES } from "./slides";
 import { useLoginStart } from "./useLoginStart";
 import { useScrollStory } from "./useScrollStory";
 
@@ -28,7 +27,6 @@ export function Landing() {
   const story = useRef<HTMLElement>(null);
   const barLogin = useRef<HTMLButtonElement>(null);
   const ctaLogin = useRef<HTMLButtonElement>(null);
-  const noteRef = useRef<HTMLElement>(null);
   const { leaving, error, login } = useLoginStart();
   const { step, progressRef } = useScrollStory(container, story, !reduced);
 
@@ -42,12 +40,8 @@ export function Landing() {
     if (!scroller || !pin) return;
     scroller.scrollTo({
       top: chapterScrollTop(index, pin.offsetTop, pin.offsetHeight, scroller.clientHeight),
-      behavior: "smooth",
+      behavior: reduced ? "auto" : "smooth",
     });
-  };
-
-  const viewNote = () => {
-    noteRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" });
   };
 
   return (
@@ -71,22 +65,8 @@ export function Landing() {
           ctaLoginOpen={loginSource === "cta"}
           onToggleCtaLogin={() => toggleLogin("cta")}
           onSelectStep={selectStep}
-          onViewNote={viewNote}
         />
         {!signedOut && <PageShortcuts />}
-        <section id="landing-note" ref={noteRef} aria-label="키와 개인정보" className="landing-note-wrap">
-          <div className="landing-note">
-            <h2 className="landing-note-title">서버에 가는 것은<br />셋업뿐입니다.</h2>
-            <dl className="landing-note-list">
-              {SERVER_NOTES.map((note) => (
-                <div key={note.title}>
-                  <dt className="text-l font-semibold">{note.title}</dt>
-                  <dd className="mt-2">{note.body}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </section>
       </main>
       <footer className="landing-footer">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -100,7 +80,7 @@ export function Landing() {
             </a>
           </nav>
         </div>
-        <span>시세는 사용자 PC의 증권사 API 연결에서만 가져옵니다.</span>
+        <span>증권사 키와 주문은 사용자 PC에서 증권사로 바로 갑니다.</span>
       </footer>
       {signedOut && loginSource !== null && (
         <LoginPopover

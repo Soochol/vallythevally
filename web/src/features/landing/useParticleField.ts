@@ -1,42 +1,66 @@
-import { type RefObject, useEffect } from "react";
-import { drawParticleBuckets, observeThemeChanges, readParticlePalette } from "./particleCanvas";
+import { type RefObject, useEffect, useRef } from "react";
+import { drawHeroParticle, drawParticleBuckets, observeThemeChanges, readParticlePalette } from "./particleCanvas";
 import {
   buildParticleField,
   createSimulation,
   DPR_CAP,
-  formatReplayClock,
+  heroDrawStateOf,
   MAX_FRAME_DT_MS,
   NARROW_BREAKPOINT,
   particleCount,
   type ParticleFieldData,
   type ParticleSimulation,
-  REPLAY_CLOCK_INTERVAL_MS,
+  resolveHeroTagText,
   stageRect,
   stepSimulation,
   transitionOf,
 } from "./particleField";
+
+export interface FieldLayoutSummary {
+  readonly annotations: ParticleFieldData["annotations"];
+  readonly heroes: ParticleFieldData["heroes"];
+}
 
 export interface UseParticleFieldOptions {
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly storyRef: RefObject<HTMLElement | null>;
   readonly progressRef: RefObject<number>;
-  readonly clockRef: RefObject<HTMLSpanElement | null>;
-  readonly enabled: boolean;
+  readonly heroTagRef: RefObject<HTMLSpanElement | null>;
+  readonly onFieldLayout?: (layout: FieldLayoutSummary) => void;
 }
 
 const DEFAULT_FRAME_DT_MS = 16.7;
+
+function applyHeroTag(
+  tag: HTMLSpanElement | null,
+  width: number,
+  x: number,
+  y: number,
+  text: string,
+  opacity: number,
+): void {
+  if (!tag) return;
+  if (tag.textContent !== text) tag.textContent = text;
+  const resolvedOpacity = text ? opacity : 0;
+  const flip = x > width - 120;
+  const below = y < 110;
+  tag.style.opacity = resolvedOpacity.toFixed(2);
+  tag.style.transform = `translate(${Math.round(x + (flip ? -14 : 14))}px,${Math.round(y + (below ? 14 : -30))}px)${flip ? " translateX(-100%)" : ""}`;
+}
 
 export function useParticleField({
   canvasRef,
   containerRef,
   storyRef,
   progressRef,
-  clockRef,
-  enabled,
+  heroTagRef,
+  onFieldLayout,
 }: UseParticleFieldOptions): void {
+  const onFieldLayoutRef = useRef(onFieldLayout);
+  onFieldLayoutRef.current = onFieldLayout;
+
   useEffect(() => {
-    if (!enabled) return;
     const canvas = canvasRef.current;
     const scroller = containerRef.current;
     const story = storyRef.current;
@@ -44,6 +68,9 @@ export function useParticleField({
     if (!canvas || !scroller || !story || !pin) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    const tagEl = heroTagRef.current;
+    if (tagEl) tagEl.dataset.live = "1";
 
     let palette = readParticlePalette();
     let width = 0;
@@ -54,8 +81,7 @@ export function useParticleField({
     let frame = 0;
     let lastTimestamp = 0;
     let elapsed = 0;
-    let lastClock: HTMLSpanElement | null = null;
-    let clockAt = 0;
+    let firstBuild = true;
     const pointer = { active: false, x: 0, y: 0 };
 
     const storyOnScreen = () => scroller.scrollTop < pin.offsetTop + pin.offsetHeight;
@@ -86,10 +112,20 @@ export function useParticleField({
         stage: stageRect(width, height),
         count,
         compact: width < NARROW_BREAKPOINT,
-        spanFullWidth: true,
       });
+      onFieldLayoutRef.current?.({ annotations: field.annotations, heroes: field.heroes });
       const initialForm = transitionOf(progressRef.current).from;
-      sim = createSimulation(field, initialForm);
+      const burst = firstBuild && progressRef.current < 0.01;
+      firstBuild = false;
+      sim = createSimulation(field, initialForm, burst);
+      applyHeroTag(
+        heroTagRef.current,
+        width,
+        sim.heroX,
+        sim.heroY,
+        resolveHeroTagText(sim.heroActiveScene, field, progressRef.current),
+        sim.heroTagOpacity,
+      );
     };
 
     const drawFrame = (now: number) => {
@@ -104,7 +140,7 @@ export function useParticleField({
       lastTimestamp = now;
       elapsed += dtMs / 1000;
       const transition = transitionOf(progressRef.current);
-      stepSimulation(field, sim, transition, pointer, elapsed, dtMs);
+      stepSimulation(field, sim, transition, pointer, elapsed, dtMs, now);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       drawParticleBuckets(
@@ -118,16 +154,15 @@ export function useParticleField({
         transition.sizeScale,
         transition.gain,
       );
-      const clock = clockRef.current;
-      if (clock) {
-        if (clock !== lastClock || now - clockAt > REPLAY_CLOCK_INTERVAL_MS) {
-          lastClock = clock;
-          clockAt = now;
-          clock.textContent = formatReplayClock(elapsed);
-        }
-      } else {
-        lastClock = null;
-      }
+      drawHeroParticle(ctx, heroDrawStateOf(sim, transition), palette[1], now, true);
+      applyHeroTag(
+        heroTagRef.current,
+        width,
+        sim.heroX,
+        sim.heroY,
+        resolveHeroTagText(sim.heroActiveScene, field, progressRef.current),
+        sim.heroTagOpacity,
+      );
       schedule();
     };
 
@@ -177,6 +212,7 @@ export function useParticleField({
 
     return () => {
       stopLoop();
+      if (tagEl) delete tagEl.dataset.live;
       resizeObserver.disconnect();
       stopThemeObserver();
       scroller.removeEventListener("scroll", onScroll);
@@ -185,5 +221,5 @@ export function useParticleField({
       story.removeEventListener("pointermove", onPointerMove);
       story.removeEventListener("pointerleave", onPointerLeave);
     };
-  }, [canvasRef, containerRef, storyRef, progressRef, clockRef, enabled]);
+  }, [canvasRef, containerRef, storyRef, progressRef, heroTagRef]);
 }

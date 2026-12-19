@@ -32,7 +32,7 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("강조 버튼·안내 구역의 --accent-ink가 --accent 위에서 4.5:1 이상이다", () => {
+    it("강조 버튼의 --accent-ink가 --accent 위에서 4.5:1 이상이다", () => {
       expect(contrastRatio(color("--accent-ink"), color("--accent")), `${theme} --accent-ink × --accent`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     });
 
