@@ -37,6 +37,12 @@ describe("주문 서명 입력", () => {
     expect(orderSigningInput({ type: "amend", target: KIWOOM, symbol: "005930", originalOrderNo: "0000123", price: { kind: "limit", price: 70000 }, quantity: 3 }, KEY, 7)).toBe(
       "tikk-order-v1\ncmd-0000000000000001\n7\nkiwoom\n1234567890\namend\n005930\n0000123\nlimit:70000\n3",
     );
+    expect(orderSigningInput({ type: "place", target: KIWOOM, symbol: "005930", side: "buy", venue: "krx", price: { kind: "after_hours_close", session: "pre" }, quantity: 3 }, KEY, 9)).toBe(
+      "tikk-order-v1\ncmd-0000000000000001\n9\nkiwoom\n1234567890\nplace\n005930\nbuy\nkrx\nafter_hours_close:pre\n3",
+    );
+    expect(orderSigningInput({ type: "place", target: KIWOOM, symbol: "005930", side: "sell", venue: "krx", price: { kind: "after_hours_close", session: "post" }, quantity: 3 }, KEY, 9)).toBe(
+      "tikk-order-v1\ncmd-0000000000000001\n9\nkiwoom\n1234567890\nplace\n005930\nsell\nkrx\nafter_hours_close:post\n3",
+    );
     expect(orderSigningInput({ type: "place", target: KIWOOM, symbol: "000660", side: "sell", venue: "sor", price: { kind: "market" }, quantity: 2 }, KEY, 8)).toBe(
       "tikk-order-v1\ncmd-0000000000000001\n8\nkiwoom\n1234567890\nplace\n000660\nsell\nsor\nmarket\n2",
     );

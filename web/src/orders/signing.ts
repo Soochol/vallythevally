@@ -11,7 +11,17 @@ export const validIdempotencyKey = (key: string): boolean => IDEMPOTENCY_KEY.tes
 
 const FUNDING_SUFFIX: Readonly<Record<OrderFunding, string>> = { cash: "", cash_margin: "\ncash_margin", credit: "\ncredit" };
 
-const priceText = (price: OrderPrice): string => (price.kind === "limit" ? `limit:${price.price}` : price.kind);
+const priceText = (price: OrderPrice): string => {
+  switch (price.kind) {
+    case "limit":
+      return `limit:${price.price}`;
+    case "after_hours_close":
+      return `after_hours_close:${price.session}`;
+    case "market":
+    case "best_limit":
+      return price.kind;
+  }
+};
 
 export function orderSigningInput(command: OrderCommand, idempotencyKey: string, signedAtMs: number): string {
   const head = `tikk-order-v1\n${idempotencyKey}\n${signedAtMs}\n${command.target.broker}\n${command.target.brokerAccount}\n`;
