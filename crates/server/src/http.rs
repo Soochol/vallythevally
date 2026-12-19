@@ -252,6 +252,10 @@ impl ApiFailure {
         ApiFailure { reason: Some(api::ApiErrorReason::RateLimited), retry_at: Some(retry_at), ..ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, message) }
     }
 
+    pub(crate) fn rate_limited(message: impl Into<String>) -> Self {
+        ApiFailure { reason: Some(api::ApiErrorReason::RateLimited), ..ApiFailure::new(api::ApiErrorCode::RateLimited, message) }
+    }
+
     pub(crate) fn reason(&self) -> Option<api::ApiErrorReason> {
         self.reason
     }

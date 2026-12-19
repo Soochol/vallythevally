@@ -23,7 +23,7 @@ pub mod update;
 pub mod writer;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -247,6 +247,7 @@ pub struct Screener {
     writer: writer::WriterSeat,
     judge_permits: Arc<tokio::sync::Semaphore>,
     history_permits: Arc<tokio::sync::Semaphore>,
+    history_waiters: AtomicUsize,
     history_lanes: OwnerLanes,
     shutting_down: AtomicBool,
 }
@@ -281,6 +282,7 @@ impl Screener {
             writer: writer::WriterSeat::default(),
             judge_permits: Arc::new(tokio::sync::Semaphore::new(default_judge_permits())),
             history_permits: Arc::new(tokio::sync::Semaphore::new(history::MAX_HISTORY_CONCURRENCY)),
+            history_waiters: AtomicUsize::new(0),
             history_lanes: OwnerLanes::new(MAX_IDLE_LANES),
             shutting_down: AtomicBool::new(false),
         }
@@ -1696,6 +1698,14 @@ impl IntoResponse for HistoryFailure {
     }
 }
 
+struct HistoryWaiter<'a>(&'a AtomicUsize);
+
+impl Drop for HistoryWaiter<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn history_stopped(stop: Stop, limit: Duration) -> ApiFailure {
     match stop {
         Stop::Cancelled => ApiFailure::new(api::ApiErrorCode::Conflict, "새 과거 실행이 들어와 이전 실행을 멈췄습니다"),
@@ -1758,21 +1768,30 @@ impl Screener {
             }));
         }
         let edition = self.current_edition().await?;
+        self.history_waiters
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |waiting| {
+                (waiting < history::MAX_HISTORY_WAITERS).then_some(waiting + 1)
+            })
+            .map_err(|_| ApiFailure::rate_limited("과거 실행 대기 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요"))?;
+        let waiter_guard = HistoryWaiter(&self.history_waiters);
+        let deadline_at = tokio::time::Instant::now() + history::HISTORY_TIME_LIMIT;
+        let deadline = deadline_at.into_std();
         let ticket = self.history_lanes.enter(owner);
-        let _turn = ticket.wait_turn().await;
+        let _turn = tokio::time::timeout_at(deadline_at, ticket.wait_turn())
+            .await
+            .map_err(|_| history_stopped(Stop::TimeLimit, history::HISTORY_TIME_LIMIT))?;
         if ticket.is_cancelled() {
             return Err(history_stopped(Stop::Cancelled, history::HISTORY_TIME_LIMIT).into());
         }
-        let _permit = self
-            .history_permits
-            .acquire()
+        let _permit = tokio::time::timeout_at(deadline_at, self.history_permits.acquire())
             .await
+            .map_err(|_| history_stopped(Stop::TimeLimit, history::HISTORY_TIME_LIMIT))?
             .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "과거 실행 자리를 얻지 못했습니다"))?;
+        drop(waiter_guard);
         if ticket.is_cancelled() {
             return Err(history_stopped(Stop::Cancelled, history::HISTORY_TIME_LIMIT).into());
         }
         let flag = ticket.cancel_flag().clone();
-        let deadline = std::time::Instant::now() + history::HISTORY_TIME_LIMIT;
         let sort = request.sort;
         let outcome = tokio::task::spawn_blocking(move || {
             history::run_history(&edition, &runnable, from, to, sort, limit, &flag, Some(deadline))
@@ -1895,5 +1914,103 @@ mod refetch_message_tests {
             "expected RefetchStarted or RefetchInProgress, got {reason:?}",
         );
         screener.cancel();
+    }
+
+    fn ready_screener_for_history() -> (tempfile::TempDir, Arc<Screener>, KstDate) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("screener.duckdb");
+        let code = StockCode::parse("300001").unwrap();
+        let d1 = KstDate::new(2026, 11, 6).unwrap();
+        let now = KstTime::from_kst_civil(d1, TimeOfDay::hms(16, 0, 0).unwrap());
+
+        let store = Store::open(&db).unwrap();
+        let price = Price::from_centi(10_000).unwrap();
+        let bar = DayBar {
+            day: d1,
+            ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1_000)).unwrap(),
+            traded: MillionWon(10),
+        };
+        store
+            .replace_listing(&[ScreenerListing {
+                code,
+                name: "가상".into(),
+                listed_on: Some(d1),
+                excludable_as: vec![],
+                market: Market::Kospi,
+                listed_shares: NonZeroU64::new(1_000_000),
+            }])
+            .unwrap();
+        store.extend_calendar(&[d1]).unwrap();
+        store.write(&[Write::Replace { code, bars: vec![bar] }]).unwrap();
+        store.set_last_day(d1).unwrap();
+
+        let clock = Clock::frozen(now);
+        let transport = Arc::new(FakeTransport::new(Duration::ZERO, |_| panic!("이 시험은 키움을 부르지 않는다")));
+        let rest = KiwoomRest::new(Arc::new(transport), KiwoomAuth::keyless(None), clock.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        let bars = Arc::new(BarService::new(rest.clone(), symbols.clone(), clock.clone()));
+        let screener = Arc::new(Screener::new(store, rest, bars, symbols, clock));
+        (dir, screener, d1)
+    }
+
+    fn empty_history_request(d: KstDate) -> ScreenerHistoryRequest {
+        ScreenerHistoryRequest {
+            screen: Screen {
+                id: "H1".into(),
+                name: "대기열시험".into(),
+                markets: vec![],
+                exclude: vec![],
+                conditions: vec![],
+                minute_bars: api::MinuteBarMode::default(),
+            },
+            from: api::KstDate(d),
+            to: api::KstDate(d),
+            sort: api::ScreenerHistorySort::DayDesc,
+            limit: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn run_history_screen_rejects_with_429_when_waiter_cap_is_reached() {
+        let (_dir, screener, d1) = ready_screener_for_history();
+        screener.history_waiters.store(history::MAX_HISTORY_WAITERS, Ordering::SeqCst);
+
+        let err = screener
+            .run_history_screen(empty_history_request(d1), "cap-test")
+            .await
+            .expect_err("대기열 상한 초과 시 429를 돌려준다");
+        let HistoryFailure::Api(failure) = err else {
+            panic!("ApiFailure가 나와야 합니다");
+        };
+        let (status, body) = failure.into_status_and_body();
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(body.code, api::ApiErrorCode::RateLimited);
+        assert_eq!(body.reason, Some(ApiErrorReason::RateLimited));
+        assert_eq!(screener.history_waiters.load(Ordering::SeqCst), history::MAX_HISTORY_WAITERS);
+    }
+
+    #[tokio::test]
+    async fn run_history_screen_times_out_when_permits_stay_full_and_releases_waiter_count() {
+        let (_dir, screener, d1) = ready_screener_for_history();
+        let _ = screener.current_edition().await.unwrap();
+        let _held = screener
+            .history_permits
+            .acquire_many(history::MAX_HISTORY_CONCURRENCY as u32)
+            .await
+            .unwrap();
+
+        tokio::time::pause();
+        let err = screener
+            .run_history_screen(empty_history_request(d1), "timeout-test")
+            .await
+            .expect_err("허가를 시간 한도 안에 얻지 못하면 시간 초과로 실패한다");
+        let HistoryFailure::Api(failure) = err else {
+            panic!("ApiFailure가 나와야 합니다");
+        };
+        let (status, body) = failure.into_status_and_body();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body.code, api::ApiErrorCode::BadRequest);
+        assert!(body.message.contains("시간 한도"), "{}", body.message);
+        assert_eq!(screener.history_waiters.load(Ordering::SeqCst), 0);
     }
 }

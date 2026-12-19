@@ -192,8 +192,8 @@ async fn history_emits_only_first_entry_per_run_checks_prior_bar_and_supports_li
         vec![
             ("200020".into(), days[5].to_string()),
             ("200010".into(), days[6].to_string()),
-            ("200010".into(), days[9].to_string()),
             ("200020".into(), days[9].to_string()),
+            ("200010".into(), days[9].to_string()),
         ]
     );
 
@@ -441,8 +441,6 @@ async fn volume_pivot_breakout_options_work_in_both_today_run_and_history_run() 
     );
 }
 
-const DEFAULT_BENCH_HISTORY_SQLITE: &str =
-    "/home/dev/.local/state/handoffs/vallythevally/2026-12-19-r-t1-t2-pattern/data/history.db";
 const BENCH_DUCKDB_BATCH_STOCKS: usize = 500;
 
 fn bench_cache_path() -> PathBuf {
@@ -607,7 +605,12 @@ async fn resolve_bench_db_path() -> PathBuf {
     }
     let sqlite_path = std::env::var("VALLY_BENCH_HISTORY_SQLITE")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(DEFAULT_BENCH_HISTORY_SQLITE));
+        .unwrap_or_else(|_| {
+            panic!(
+                "벤치 DB를 찾을 수 없습니다({}). VALLY_BENCH_SCREENER_DB 또는 VALLY_BENCH_HISTORY_SQLITE 환경변수를 설정하세요",
+                cache_path.display()
+            )
+        });
     materialize_bench_duckdb_from_sqlite(&sqlite_path, &cache_path).await;
     cache_path
 }

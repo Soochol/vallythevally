@@ -18,6 +18,7 @@ pub const BACKTEST_RUN_BURST: i64 = 8;
 pub const BACKTEST_SWEEPS_PER_MINUTE: i64 = 4;
 pub const BACKTEST_SWEEP_BURST: i64 = 2;
 const BACKTEST_RUN_PATHS: [&str; 4] = ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace"];
+pub const SCREENER_HISTORY_PATH: &str = "/api/screener/history";
 pub const OPS_READS_PER_SEC: i64 = 2;
 pub const OPS_READ_BURST: i64 = 10;
 pub const PRUNE_ABOVE_BUCKETS: usize = 10_000;
@@ -39,7 +40,7 @@ impl ReadClass {
         if path == PATTERN_SEARCH_PATH {
             return ReadClass::PatternSearch;
         }
-        if BACKTEST_RUN_PATHS.contains(&path) {
+        if BACKTEST_RUN_PATHS.contains(&path) || path == SCREENER_HISTORY_PATH {
             return ReadClass::Backtest;
         }
         if path == "/api/backtest/sweep" {
@@ -195,7 +196,7 @@ mod tests {
         assert_eq!(ReadClass::of("/api/patterns/similar"), ReadClass::PatternSearch);
         assert_eq!(ReadClass::of("/api/patterns/similar/x"), ReadClass::Shared);
         assert_eq!(ReadClass::of("/api/screener/run"), ReadClass::Shared);
-        assert_eq!(ReadClass::of("/api/screener/history"), ReadClass::Shared);
+        assert_eq!(ReadClass::of("/api/screener/history"), ReadClass::Backtest);
     }
 
     #[test]
@@ -238,11 +239,11 @@ mod tests {
 
     #[test]
     fn backtest_paths_have_their_own_slow_buckets_and_the_rest_of_the_backtest_tree_stays_shared() {
-        for path in ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace"] {
+        for path in ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace", "/api/screener/history"] {
             assert_eq!(ReadClass::of(path), ReadClass::Backtest, "{path}");
         }
         assert_eq!(ReadClass::of("/api/backtest/sweep"), ReadClass::BacktestSweep);
-        for path in ["/api/backtest/vi", "/api/backtest/from-screen", "/api/backtest/runx"] {
+        for path in ["/api/backtest/vi", "/api/backtest/from-screen", "/api/backtest/runx", "/api/screener/history/x"] {
             assert_eq!(ReadClass::of(path), ReadClass::Shared, "{path}");
         }
     }
