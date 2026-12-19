@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -88,6 +89,68 @@ class KiwoomSpecTest(unittest.TestCase):
     def test_section_headers_are_not_fields(self):
         elements = [{"element": "조회 데이터", "depth": 0, "is_section": True}, {"element": "data", "depth": 0}, {"element": "jmcode", "depth": 1}]
         self.assertEqual(list(self.script.field_tree(elements)), ["data", "data.jmcode"])
+
+    def test_portal_schema_skips_headers_and_tracks_dash_depth(self):
+        elements = [
+            {"itemId": "api-id", "type": "", "required": "Y"},
+            {"itemId": "stk_cd", "type": "String", "required": "Y"},
+            {"itemId": "result_list", "type": "List<Map>", "required": "N"},
+            {"itemId": "- cur_prc", "type": "String", "required": "N"},
+            {"itemId": "- - 10", "type": "String", "required": "N"},
+        ]
+        self.assertEqual(
+            self.script.field_tree(elements),
+            {
+                "stk_cd": {"type": "String", "required": "Y"},
+                "result_list": {"type": "List<Map>", "required": "N"},
+                "result_list.cur_prc": {"type": "String", "required": "N"},
+                "result_list.cur_prc.10": {"type": "String", "required": "N"},
+            },
+        )
+
+    def test_portal_schema_diff_reads_tr_keys_and_error_code_list(self):
+        saved = {
+            "ka10081": {"url": "/api/dostk/chart", "method": "POST", "requestIo": [], "responseIo": []},
+            "errorCodeList": [{"errCode": "1501", "errMsg": "old"}],
+        }
+        latest = {
+            "ka10081": {
+                "url": "/api/dostk/chart",
+                "method": "POST",
+                "requestIo": [{"itemId": "stk_cd", "type": "String", "required": "Y"}],
+                "responseIo": [],
+            },
+            "errorCodeList": [
+                {"errCode": "1501", "errMsg": "old"},
+                {"errCode": "1904", "errMsg": "NXT"},
+            ],
+        }
+        report = self.script.diff_specs(saved, latest, {"ka10081"})
+        self.assertIn("  요청 추가: stk_cd (String, required=Y)", report)
+        self.assertIn("오류코드 추가: 1904 NXT", report)
+
+    def test_import_replaces_spec_and_updates_source_hash(self):
+        incoming = self.vendor.parent / "incoming.json"
+        payload = json.dumps({
+            "ka10081": {"url": "/api/dostk/chart", "method": "POST", "requestIo": [], "responseIo": []},
+            "errorCodeList": [{"errCode": "1501", "errMsg": "msg"}],
+        }).encode("utf-8")
+        incoming.write_bytes(payload)
+        self.script.OUR_TR_SOURCES = [self.vendor / "trs.rs"]
+        (self.vendor / "trs.rs").write_text('ApiId::Ka10081 => "ka10081",\n', encoding="utf-8")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.script.command_import(argparse.Namespace(path=str(incoming)))
+
+        after = self.published()
+        self.assertEqual(after["kiwoom_api_spec.json"], payload)
+        self.assertEqual(after["LICENSE"], b"old license")
+        self.assertEqual(after["NOTICE"], b"old notice")
+        self.assertIn(hashlib.sha256(payload).hexdigest(), after["SOURCE.md"].decode())
+        self.assertIn("TR 1개 · 오류코드 1개", after["SOURCE.md"].decode())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.script.command_diff(argparse.Namespace(offline=True, ref="main"))
+        self.assertIn("차이 없음 (우리 TR 1개)", out.getvalue())
 
 
 if __name__ == "__main__":
