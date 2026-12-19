@@ -95,7 +95,7 @@ function readLayoutMetrics(element: HTMLElement, headSelector: string | undefine
   };
 }
 
-const LAYOUT_ATTR_FILTER = ["data-rate-hidden", "data-ladder-density", "data-divider", "data-summary-open"];
+const LAYOUT_ATTR_FILTER = ["data-rate-hidden", "data-ladder-density", "data-divider"];
 
 export function useEmptyRowDock({
   containerRef,

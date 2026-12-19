@@ -21,7 +21,7 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
       <button
         type="button"
         ref={opener}
-        className="od-gear bk-gear"
+        className="od-gear"
         data-testid="book-settings-button"
         aria-label="10호가 설정"
         aria-expanded={open}

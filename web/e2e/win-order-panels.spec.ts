@@ -467,7 +467,7 @@ test("자금 창은 열 때 예상 예수금을 읽어 부족·신용·계좌 �
   expect(await panel.evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
 });
 
-test("높이 440px 아래에서 펼친 보유 요약은 연동 종목이 바뀌어도 펼친 채로 남고 자금 팝오버는 요약이 접히면 닫힌다", async ({ page, scenario }) => {
+test("높이 440px 아래에서도 보유 요약과 현금 단추는 항상 보이고 연동 종목이 바뀌어도 유지된다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario).holdings = [HOLDING];
   await openOrderWindow(page, scenario, true);
@@ -478,50 +478,47 @@ test("높이 440px 아래에서 펼친 보유 요약은 연동 종목이 바뀌�
     box.style.height = h;
   }, height);
   const summary = page.getByTestId("order-summary");
-  const toggle = page.getByTestId("order-summary-toggle");
+  const buyable = page.getByTestId("summary-buyable");
 
   await setHostHeight("600px");
   await expect(summary).toBeVisible();
-  await page.getByTestId("summary-buyable").click();
+  await expect(buyable).toBeVisible();
+  await expect(page.getByTestId("order-summary-toggle")).toHaveCount(0);
+
+  await buyable.click();
   await expect(page.getByTestId("funds-panel")).toBeVisible();
   await setHostHeight("400px");
-  await expect(summary).toBeHidden();
-  await expect(page.getByTestId("funds-panel")).toHaveCount(0);
-
-  await toggle.click();
   await expect(summary).toBeVisible();
+  await expect(buyable).toBeVisible();
+  await expect(page.getByTestId("funds-panel")).toBeVisible();
+  await expect(page.getByTestId("order-summary-toggle")).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
   await cell(page, 2).click();
   await expect(win(page)).toHaveAttribute("data-symbol", "000660");
   expect(await host()).toContain("height: 400px");
   await expect(summary).toBeVisible();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(buyable).toBeVisible();
   await setHostHeight("");
 });
 
-
-test("높이 440px 아래 호가주문 창은 빈 상태 줄과 보유 요약을 접고 펼침 단추로 요약을 다시 보이며 주문 결과가 오면 상태 줄이 돌아온다", async ({ page, scenario }) => {
+test("높이 440px 아래 호가주문 창은 보유 요약과 현금 단추를 유지하면서 빈 상태 줄만 접고 주문 결과가 오면 상태 줄이 돌아온다", async ({ page, scenario }) => {
   const api = await openNarrowest(page, scenario, { rate: true });
   const frame = page.locator('[data-canvas-window="order"]');
   const summary = page.getByTestId("order-summary");
-  const toggle = page.getByTestId("order-summary-toggle");
+  const buyable = page.getByTestId("summary-buyable");
   const slotHeight = () => page.getByTestId("order-status-slot").evaluate((slot) => Math.round(slot.getBoundingClientRect().height));
   await expect(summary).toBeVisible();
-  await expect(toggle).toBeHidden();
+  await expect(buyable).toBeVisible();
+  await expect(page.getByTestId("order-summary-toggle")).toHaveCount(0);
   expect(await slotHeight()).toBe(24);
 
   await frame.evaluate((element) => { (element as HTMLElement).style.height = "394px"; });
-  await expect(summary).toBeHidden();
-  await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(summary).toBeVisible();
+  await expect(buyable).toBeVisible();
+  await expect(page.getByTestId("order-summary-toggle")).toHaveCount(0);
   await expect.poll(slotHeight).toBe(0);
   expect(await cutTexts(win(page))).toEqual([]);
-
-  await toggle.click();
-  await expect(summary).toBeVisible();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(toggle).toHaveAccessibleName("보유 요약 접기");
-  await toggle.click();
-  await expect(summary).toBeHidden();
 
   await cellAt(page, "sell", 70_100).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
@@ -1656,7 +1653,7 @@ test("보내는 중 매도도 뺀다", async ({ page, scenario }) => {
   await cellAt(page, "sell", 70_900).dblclick();
   await held.received;
   await expectHeldFill(page, "60");
-  await expect(page.getByTestId("summary-quantity")).toHaveText("보유120주");
+  await expect(page.getByTestId("summary-quantity")).toHaveText("수량120주");
   held.reply({ body: commandOf("sell", { price: 70_900, quantity: 10 }) });
 });
 
@@ -1674,13 +1671,17 @@ test("모두 매도 주문 중이면 보유 칸과 매도 비율 단추가 꺼�
   await expect(sellAll).not.toHaveAttribute("title", /.+/);
 });
 
-test("설정 단추의 아이콘이 톱니바퀴이고 단추 이름은 호가주문 설정 · 주문 경로 SOR이다", async ({ page, scenario }) => {
+test("설정 단추는 제목줄 tools 슬롯에 톱니바퀴 아이콘만 두고 단추 이름과 툴팁에 주문 경로를 담는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario, false, "combined");
-  const button = page.getByTestId("order-settings-button");
+  const button = page.locator('[data-head-slot="tools"]').getByTestId("order-settings-button");
+  await expect(button).toBeVisible();
+  await expect(page.getByTestId("order-account").getByTestId("order-settings-button")).toHaveCount(0);
+  await expect(button).toHaveText("");
+  await expect(button.locator(".od-gear-route")).toHaveCount(0);
   await expect(button).toHaveAccessibleName("호가주문 설정 · 주문 경로 SOR");
-  await expect(button.locator(".od-gear-route")).toHaveText("SOR");
+  await expect(button).toHaveAttribute("title", "호가주문 설정 · 주문 경로 SOR");
   const teeth = await button.locator("svg path").evaluate((path) => (path.getAttribute("d")?.match(/L/g)?.length ?? 0) + 1);
   expect(teeth).toBe(24);
   await expect(button.locator("svg circle")).toHaveCount(1);

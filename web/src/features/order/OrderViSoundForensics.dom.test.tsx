@@ -8,6 +8,7 @@ import { marketSocket } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { WindowHeadSlotHost } from "../workspace/windowHeadSlot";
 import { OrderWindow } from "./OrderWindow";
 import { ORDER_SOUND_LABEL } from "../../layout/windows/orderSettings";
 import { ACCOUNT, BASE, CODE, setupOrderEnv } from "./orderTestHarness";
@@ -99,7 +100,12 @@ test("매수·매도 접수·실시간 체결 소리 및 음소거 토글 동작
   const env = setupOrderEnv({
     holdings: [{ code: CODE, name: "삼성전자", quantity: 100, sellableQuantity: 100, averagePrice: BASE, currentPrice: BASE, evaluationProfit: 0, profitRateCenti: 0 }],
   });
-  const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  const { client } = renderWithProviders(
+    <>
+      <WindowHeadSlotHost windowId={windowId("order")} slot="tools" />
+      <OrderWindow id={windowId("order")} />
+    </>,
+  );
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
 
@@ -139,7 +145,12 @@ test("내 체결 탭은 포렌식 조회와 진단 뱃지 없이 체결 내역�
     },
   });
 
-  const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  const { client } = renderWithProviders(
+    <>
+      <WindowHeadSlotHost windowId={windowId("order")} slot="tools" />
+      <OrderWindow id={windowId("order")} />
+    </>,
+  );
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
 

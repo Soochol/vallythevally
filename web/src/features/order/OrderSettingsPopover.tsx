@@ -99,10 +99,10 @@ export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTrad
     />
   );
 
+  const buttonLabel = `호가주문 설정 · 주문 경로 ${routeLabel(venue)}`;
   return (
     <div className="od-settings">
-      <button type="button" ref={opener} className="od-gear" data-testid="order-settings-button" aria-label={`호가주문 설정 · 주문 경로 ${routeLabel(venue)}`} aria-expanded={open} data-warn={nxtNotTraded ? "" : undefined} title={nxtNotTraded ? REJECT_TEXT.nxt_unavailable : undefined} onClick={() => setOpen((was) => !was)}>
-        <span className="od-gear-route">{routeLabel(venue)}</span>
+      <button type="button" ref={opener} className="od-gear" data-testid="order-settings-button" aria-label={buttonLabel} aria-expanded={open} data-warn={nxtNotTraded ? "" : undefined} title={nxtNotTraded ? REJECT_TEXT.nxt_unavailable : buttonLabel} onClick={() => setOpen((was) => !was)}>
         <CogIcon size={14} />
       </button>
       {open && (

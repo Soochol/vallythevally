@@ -94,7 +94,7 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [{ name: "10호가 설정", open: "[data-testid=book-settings-button]" }],
   },
   "호가주문": {
-    toolbar: rows(1, 28), summary: rows(2, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 2,
+    toolbar: rows(1, 28), summary: rows(1, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 2,
     popovers: [
       search,
       { name: "호가주문 설정", open: "[data-testid=order-settings-button]" },

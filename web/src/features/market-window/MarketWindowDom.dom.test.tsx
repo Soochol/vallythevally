@@ -497,7 +497,7 @@ test("체결창·10호가창·호가주문창은 실시간 체결에 data-hl을 
     <>
       <WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>
       <WithHeadSlots id={windowId("book")}><BookWindow id={windowId("book")} /></WithHeadSlots>
-      <OrderWindow id={windowId("order")} />
+      <WithHeadSlots id={windowId("order")}><OrderWindow id={windowId("order")} /></WithHeadSlots>
     </>,
   );
 
@@ -568,7 +568,7 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
     <>
       <WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>
       <WithHeadSlots id={windowId("book")}><BookWindow id={windowId("book")} /></WithHeadSlots>
-      <OrderWindow id={windowId("order")} />
+      <WithHeadSlots id={windowId("order")}><OrderWindow id={windowId("order")} /></WithHeadSlots>
     </>,
   );
 
@@ -674,11 +674,11 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   expect(hlOf(orderWin, "ladder-trade")).toEqual(["", null, null]);
   fireEvent.click(screen.getByTestId("book-settings-button"));
 
-  fireEvent.click(within(orderWin).getByTestId("order-settings-button"));
+  fireEvent.click(screen.getByTestId("order-settings-button"));
   const orderPop = await screen.findByTestId("order-settings");
   expect(orderPop.textContent).toContain("큰 체결 · 10호가창에도 적용");
   expect(within(orderPop).getByRole("switch", { name: "큰 체결 강조" }).getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(within(orderWin).getByTestId("order-settings-button"));
+  fireEvent.click(screen.getByTestId("order-settings-button"));
 
   fireEvent.click(screen.getByTestId("trades-settings-button"));
   const resetPop = await screen.findByTestId("trades-settings");

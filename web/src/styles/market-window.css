@@ -181,7 +181,6 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .ph-head-slot { container:book / inline-size; flex:none; }
 .bk { container:book / inline-size; display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
 .bk-settings { position:relative; flex:none; display:inline-flex; align-items:center; margin-left:auto; padding-left:var(--s1); }
-.bk-gear { justify-content:center; width:var(--ctl-s); height:var(--ctl-s); padding:0; }
 .bk-ladder { flex:1; transition:opacity var(--dur) var(--ease); }
 .bk > .bk-ladder { position:relative; flex:1 1 0; overflow-x:hidden; overflow-y:auto; min-height:calc(4 * var(--mw-row-h, 24px) + var(--s1)); max-height:calc(20 * var(--mw-row-h, 24px) + var(--s1)); }
 .bk > .bk-ladder[data-state] { display:flex; flex-direction:column; max-height:none; }

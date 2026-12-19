@@ -218,7 +218,6 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
     const headerMetrics = await orderWin.evaluate((root) => {
       const accountBar = root.querySelector<HTMLElement>(".od-account-bar")!;
       const summaryRow = root.querySelector<HTMLElement>(".od-summary")!;
-      const tabsRow = root.querySelector<HTMLElement>(".od-tabs-row")!;
       const textEnd = (el: Element): number => {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -236,7 +235,7 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
       return {
         accountH: Math.round(accountBar.getBoundingClientRect().height),
         summaryH: Math.round(summaryRow.getBoundingClientRect().height),
-        tabsH: Math.round(tabsRow.getBoundingClientRect().height),
+        hasTabsRow: root.querySelector(".od-tabs-row") !== null,
         tabTextGap: Math.round((textStart(holdTab) - textEnd(openTab)) * 10) / 10,
         holdingTextGap: Math.round((textStart(avgFig) - textEnd(heldQty)) * 10) / 10,
       };
@@ -249,7 +248,7 @@ for (const theme of ["editorial-light", "editorial-dark"] as const) {
 
     expect(headerMetrics.accountH).toBe(28);
     expect(headerMetrics.summaryH).toBe(24);
-    expect(headerMetrics.tabsH).toBe(24);
+    expect(headerMetrics.hasTabsRow).toBe(false);
     expect(headerMetrics.tabTextGap).toBeLessThanOrEqual(10);
     expect(headerMetrics.holdingTextGap).toBeLessThanOrEqual(10);
   });

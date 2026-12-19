@@ -193,8 +193,6 @@
 }
 @container od (height < 440px) {
   .od > .mw-status-slot:empty { height:0; }
-  .od:not([data-summary-open]) :is(.od-summary, .od-buyable-chip) { display:none; }
-  .od .od-summary-toggle { display:inline-flex; }
 }
 @container od (width < 300px) {
   .od > * { --od-cell-w:var(--size-32); }
@@ -211,19 +209,23 @@
 .od-account .win-summary[data-buttons] :is(.win-figure, .win-text-btn) { padding-inline:var(--s1); }
 .od-account[data-mock] { background:var(--warning-soft); }
 .od-account-bar { overflow:hidden; font-size:var(--fs-s); }
-.od-account-bar .win-toolbar-trailing { flex:0 1 auto; min-width:0; }
+.od-account-bar .win-toolbar-trailing { flex:0 100 auto; min-width:0; }
 .od-head-inline { display:inline-flex; align-items:center; gap:var(--s1); flex:0 1 auto; min-width:0; }
 .od-account-label { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-2); font-variant-numeric:tabular-nums; }
 .od-env { flex:none; white-space:nowrap; }
 .od-route-note { color:var(--warning); }
-.od-tabs-row { justify-content:space-between; }
-.od-account-tabs { display:flex; flex:none; align-items:center; gap:var(--s0); }
+.od-account-tabs { display:flex; flex:none; align-items:center; gap:var(--s0); margin-left:auto; }
 .od-tab b { color:var(--text); font-weight:500; }
 .od-tab-mini { display:none; }
-@container od-account (width < 300px) {
+@container od-account (width < 440px) {
   .od-tab-short { display:none; }
   .od-tab-mini { display:inline; }
-  .od-funding-tag, .od-buyable-chip .od-kv-label, .od-account .mw-head-margin { display:none; }
+}
+@container od-account (width < 420px) {
+  .od-funding-tag, .od-buyable-chip .od-kv-label { display:none; }
+}
+@container od-account (width < 360px) {
+  .od-account :is(.mw-head-nxt, .mw-head-margin) { display:none; }
 }
 
 .ui-popover.od-list-pop { width:var(--size-360); max-height:var(--size-240); font-size:var(--fs-s); }
@@ -283,24 +285,20 @@
 .od-account .win-summary[data-buttons] > .od-then-unknown { margin-inline:var(--s1); }
 .od-then-unknown { display:inline-flex; min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-s); white-space:nowrap; }
 .od-held { flex:none; }
-.od-tabs-row .od-buyable-chip { flex:0 1 auto; min-width:0; color:var(--text); font-weight:500; font-variant-numeric:tabular-nums; }
+.od-account-bar .od-buyable-chip { flex:0 1 auto; min-width:0; color:var(--text); font-weight:500; font-variant-numeric:tabular-nums; padding-inline:var(--s1); }
 .od-buyable-chip:disabled, .od-buyable-chip:disabled * { color:var(--text-off); cursor:default; }
 .od-funding-tag, .od-kv-label { color:var(--text-3); font-weight:400; }
 .od-buyable-chip b { min-width:0; overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
 .od-buyable-chip svg { flex:none; }
-@container od-summary (width < 300px) {
+@container od-summary (width < 380px) {
   .od-summary .od-average { display:none; }
 }
 .od-profit-value { display:grid; grid-template-columns:minmax(0, 1fr); }
 .od-profit-value > span, .od-profit-value::after { grid-area:1 / 1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .od-profit-value::after { content:attr(data-alt) / ""; visibility:hidden; pointer-events:none; }
 
-.od-summary-toggle { display:none; flex:none; align-items:center; justify-content:center; width:var(--ctl-s); height:var(--ctl-s); padding:0; border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.od-summary-toggle:hover { background:var(--hover); color:var(--text); }
-.od-summary-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
-.od-settings { position:relative; flex:none; display:inline-flex; align-items:center; padding-left:var(--size-4); }
-.od-gear { display:inline-flex; align-items:center; gap:var(--size-2); height:var(--ctl-s); padding:0 var(--size-4); border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.od-gear-route { font-size:var(--ctrl-fs-sub); font-weight:500; }
+.od-settings { position:relative; flex:none; display:inline-flex; align-items:center; }
+.od-gear { display:inline-flex; align-items:center; justify-content:center; width:var(--ctl-s); height:var(--ctl-s); padding:0; border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .od-gear:hover { background:var(--hover); color:var(--text); }
 .od-gear[aria-expanded=true] { background:var(--accent-soft); color:var(--text); }
 .od-gear[data-warn] { color:var(--warning); }
@@ -341,9 +339,10 @@
 .od-funds-failure { display:flex; justify-content:space-between; align-items:center; gap:var(--s2); margin-top:var(--s2); color:var(--text-2); font-size:var(--fs-xs); }
 .od-funds-note { margin:var(--s1) 0 0; color:var(--text-3); font-size:var(--fs-xs); }
 .od-funds-note[data-tone=error] { color:var(--danger); }
-.od-account-bar .od-account-pick { flex:0 1 auto; min-width:0; }
+.od-account-bar .od-account-label { flex:0 10 auto; min-width:0; }
+.od-account-bar .od-account-pick { padding-inline:var(--s1); }
 .od-account-pick svg { flex:none; }
-.od-account-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.od-account-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ui-popover.od-account-menu { width:var(--size-280); }
 .pop-item[data-off] { color:var(--text-3); cursor:not-allowed; }
 
