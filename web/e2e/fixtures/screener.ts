@@ -1,6 +1,10 @@
 import type { BarsPage } from "../../src/api/generated/BarsPage";
 import type { Period } from "../../src/api/generated/Period";
 import type { ApiError } from "../../src/api/generated/ApiError";
+import type { ScreenerHistoryRefused } from "../../src/api/generated/ScreenerHistoryRefused";
+import type { ScreenerHistoryRequest } from "../../src/api/generated/ScreenerHistoryRequest";
+import type { ScreenerHistoryResult } from "../../src/api/generated/ScreenerHistoryResult";
+import type { ScreenerHistoryRow } from "../../src/api/generated/ScreenerHistoryRow";
 import type { ScreenerResult } from "../../src/api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../src/api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../../src/api/generated/ScreenerStatus";
@@ -40,13 +44,39 @@ export function resultRows(rows: readonly (readonly [code: string, name: string,
   return { ...allResult(), ...clone(options), rows: values };
 }
 
-export function screenerScenario(scenario: Scenario, options: { status?: ScreenerStatus; result?: ScreenerResult } = {}) {
+export function defaultHistoryResult(
+  rows: readonly ScreenerHistoryRow[] = [],
+  options: Partial<Omit<ScreenerHistoryResult, "rows">> = {},
+): ScreenerHistoryResult {
+  const uniqueSymbols = new Set(rows.map((row) => row.symbol)).size;
+  return {
+    from: options.from ?? "2025-11-07",
+    to: options.to ?? "2026-11-06",
+    total: options.total ?? rows.length,
+    symbols: options.symbols ?? uniqueSymbols,
+    rows: clone([...rows]),
+    truncated: options.truncated ?? false,
+    excluded: clone(options.excluded ?? { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 }),
+  };
+}
+
+export function screenerScenario(
+  scenario: Scenario,
+  options: { status?: ScreenerStatus; result?: ScreenerResult; history?: ScreenerHistoryResult } = {},
+) {
   let status = clone(options.status ?? emptyStatus());
   let run: FixtureReply = { body: clone(options.result ?? highResult()) };
+  let history: FixtureReply = { body: clone(options.history ?? defaultHistoryResult()) };
+  const historyRequests: ScreenerHistoryRequest[] = [];
   let update = readyStatus();
   let cancel = readyStatus();
   scenario.on("/api/screener/status", () => ({ body: clone(status) }));
   scenario.on("/api/screener/run", () => clone(run));
+  scenario.on("/api/screener/history", (request) => {
+    const raw = request.postData();
+    if (raw) historyRequests.push(JSON.parse(raw) as ScreenerHistoryRequest);
+    return clone(history);
+  });
   scenario.on("/api/screener/live", () => {
     if (run.status !== undefined && run.status >= 400) return clone(run);
     return {
@@ -82,6 +112,9 @@ export function screenerScenario(scenario: Scenario, options: { status?: Screene
   return {
     showStatus(value: ScreenerStatus) { status = clone(value); },
     showResult(value: ScreenerResult) { run = { body: clone(value) }; },
+    showHistory(value: ScreenerHistoryResult) { history = { body: clone(value) }; },
+    refuseHistory(value: ScreenerHistoryRefused, httpStatus = 422) { history = { status: httpStatus, body: clone(value) }; },
+    historyRequests(): readonly ScreenerHistoryRequest[] { return clone(historyRequests); },
     failRun(body = runError(), httpStatus = 503) { run = { status: httpStatus, body: clone(body) }; },
     updateTo(value: ScreenerStatus) { update = clone(value); },
     cancelTo(value: ScreenerStatus) { cancel = clone(value); },
