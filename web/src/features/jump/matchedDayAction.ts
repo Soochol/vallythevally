@@ -1,6 +1,11 @@
 import type { KstDate } from "../../api/generated/KstDate";
 import type { WindowId } from "../../layout/kinds";
+import { controllerFor } from "../grid/controllers";
 
-export function focusCellMatchedDay(_cellId: WindowId, _date: KstDate): void {}
+export function focusCellMatchedDay(cellId: WindowId, date: KstDate): void {
+  void controllerFor(cellId)?.focusMatchedDay(date);
+}
 
-export function clearCellMatchedDay(_cellId: WindowId, _opts?: { returnToLatest?: boolean }): void {}
+export function clearCellMatchedDay(cellId: WindowId, opts?: { returnToLatest?: boolean }): void {
+  controllerFor(cellId)?.clearMatchedDay(opts);
+}

@@ -81,4 +81,12 @@ describe("resolveChartHeadLayout", () => {
       tools: "inline",
     });
   });
+
+  test("매칭일 칩이 떠 있으면 좁은 폭에서도 칩을 인라인으로 남기고 봉 주기를 넉넉히 접는다", () => {
+    expect(resolveChartHeadLayout(base({ width: 300, matchedDay: true }))).toEqual({ period: "compact", tools: "more-keep-jump" });
+    expect(resolveChartHeadLayout(base({ width: 359, variant: "window", matchedDay: true }))).toEqual({ period: "compact", tools: "more-keep-jump" });
+    expect(resolveChartHeadLayout(base({ width: 360, matchedDay: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 595, variant: "dock", matchedDay: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 596, variant: "dock", matchedDay: true }))).toEqual({ period: "expanded", tools: "inline" });
+  });
 });

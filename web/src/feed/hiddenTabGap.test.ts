@@ -46,6 +46,7 @@ const TOKENS = {
   grid: "#222222",
   gridH: "#222222",
   daySep: "#222222",
+  dayBand: "rgba(255,255,255,0.07)",
   raised: "#111111",
   onData: "#ffffff",
   accent: "#00ff00",

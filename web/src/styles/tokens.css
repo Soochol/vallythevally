@@ -21,7 +21,7 @@
   --z-sticky: 5; --z-rail: var(--z-chrome); --z-pop: 40; --z-dialog: var(--z-modal); --z-toast: 70;
   --ring-line: inset 0 0 0 var(--size-1) var(--line); --ring-strong: inset 0 0 0 var(--size-1) var(--line-strong); --ring-focus: inset 0 0 0 var(--size-2) var(--accent);
     --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --ease: cubic-bezier(0.2, 0, 0, 1);
-  --bg: #0A0B0D; --chart-bg: #15181C; --surface: #15181C; --strip-cover: var(--surface); --raised: #262B32; --overlay: #2A2F36; --line: rgba(255, 255, 255, 0.1); --line-subtle: rgba(255, 255, 255, 0.04); --line-strong: rgba(255, 255, 255, 0.18); --pane-line: rgba(255, 255, 255, 0.16); --grid: rgba(246, 248, 251, 0.03); --grid-h: rgba(246, 248, 251, 0.04); --day-sep: rgba(246, 248, 251, 0.1);
+  --bg: #0A0B0D; --chart-bg: #15181C; --chart-day-band: rgba(255, 255, 255, 0.07); --surface: #15181C; --strip-cover: var(--surface); --raised: #262B32; --overlay: #2A2F36; --line: rgba(255, 255, 255, 0.1); --line-subtle: rgba(255, 255, 255, 0.04); --line-strong: rgba(255, 255, 255, 0.18); --pane-line: rgba(255, 255, 255, 0.16); --grid: rgba(246, 248, 251, 0.03); --grid-h: rgba(246, 248, 251, 0.04); --day-sep: rgba(246, 248, 251, 0.1);
   --text: #ECEEF1; --text-2: #B0B6BF; --text-3: #929AA5; --text-off: color-mix(in srgb, var(--text-3) 55%, var(--surface));
   --accent: #ECEEF1; --accent-ink: #08090B; --accent-soft: rgba(236, 238, 241, 0.10); --sel-edge: var(--accent); --hover: rgba(255, 255, 255, 0.045);
   --memo-gray: #31363E; --memo-yellow: #40350F; --memo-orange: #4A2A12; --memo-green: #173B22; --memo-teal: #0F3B3F; --memo-purple: #352B5C; --memo-pink: #4A1F3C;
@@ -109,7 +109,7 @@
 }
 
 [data-theme="light"] {
-  --bg: #F0F2F5; --chart-bg: #FFFFFF; --surface: #FFFFFF; --raised: #E6E9ED; --overlay: #FFFFFF; --line: rgba(22, 24, 28, 0.1); --line-subtle: rgba(22, 24, 28, 0.055); --line-strong: rgba(22, 24, 28, 0.18); --pane-line: rgba(22, 24, 28, 0.2); --grid: rgba(21, 24, 28, 0.04); --grid-h: rgba(21, 24, 28, 0.055); --day-sep: rgba(21, 24, 28, 0.12);
+  --bg: #F0F2F5; --chart-bg: #FFFFFF; --chart-day-band: rgba(22, 24, 28, 0.07); --surface: #FFFFFF; --raised: #E6E9ED; --overlay: #FFFFFF; --line: rgba(22, 24, 28, 0.1); --line-subtle: rgba(22, 24, 28, 0.055); --line-strong: rgba(22, 24, 28, 0.18); --pane-line: rgba(22, 24, 28, 0.2); --grid: rgba(21, 24, 28, 0.04); --grid-h: rgba(21, 24, 28, 0.055); --day-sep: rgba(21, 24, 28, 0.12);
   --text: #16181C; --text-2: #414851; --text-3: #58606B;
   --accent: #16181C; --accent-ink: #FFFFFF; --accent-soft: rgba(22, 24, 28, 0.08); --hover: rgba(20, 20, 18, 0.045);
   --memo-gray: #DFE3E8; --memo-yellow: #F9E9A6; --memo-orange: #FCDABD; --memo-green: #CDEBCF; --memo-teal: #C0E9E8; --memo-purple: #E0D9FB; --memo-pink: #F9D5E6;

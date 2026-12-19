@@ -106,6 +106,10 @@ export interface ChartTimeTravelHost {
   readonly notifyViewport: () => void;
   readonly onStatus: (status: CellStatus) => void;
   readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
+  readonly hasPendingMatchedDay?: () => boolean;
+  readonly onMatchedDayLoaded?: () => void;
+  readonly isExtendingMatchedDay?: () => boolean;
+  readonly clearMatchedDay?: () => void;
   readonly onNotice?: (message: string, action?: NoticeAction) => void;
   readonly feed: () => JumpableFeed;
   readonly viewport: () => ChartViewport;
@@ -228,7 +232,7 @@ export class ChartTimeTravel {
     this.olderFill.cancelLoading();
     if (this.settlingKeep !== null || this.enteringJump !== null) return;
     if (this.host.ready() === null) {
-      if (this.extendingJump && this.host.bars().length > 0) return;
+      if ((this.extendingJump || this.host.isExtendingMatchedDay?.()) && this.host.bars().length > 0) return;
       this.onFailed(error, false);
     } else {
       this.patchReady({ olderError: error, olderLoading: false });
@@ -381,7 +385,7 @@ export class ChartTimeTravel {
     return this.lastJumpBadge;
   }
 
-  private rightEdgeT(period = this.host.period()): UnixSeconds | null {
+  rightEdgeT(period = this.host.period()): UnixSeconds | null {
     const chart = this.host.chart();
     const r = chart.timeScale().getVisibleLogicalRange();
     if (!r || this.host.bars().length === 0) return null;
@@ -448,6 +452,7 @@ export class ChartTimeTravel {
       else if (this.host.bars().length > 0) this.host.viewport().showLatest();
       return "live";
     }
+    this.host.clearMatchedDay?.();
     if (view.period === "D") return this.enterDayCutoff(date);
     return this.jumpTo({ date, interval: dayInterval(date), forceMode: isIntraday(view.period) });
   }
@@ -773,6 +778,10 @@ export class ChartTimeTravel {
     return { date: firstDate, outcome: reached === "failed" ? "failed" : "empty" };
   }
 
+  extendLiveOlderUntil(reaches: (bars: readonly Bar[]) => boolean): Promise<"reached" | "exhausted" | "failed" | "stale"> {
+    return this.olderUntilCapped(reaches, false);
+  }
+
   private olderUntilCapped(reaches: (bars: readonly Bar[]) => boolean, raw = false) {
     let checks = 0;
     return this.host.feed().olderUntil((history) => {
@@ -852,7 +861,7 @@ export class ChartTimeTravel {
     return outcome;
   }
 
-  private commitReady(isJumpMode: boolean): void {
+  commitReady(isJumpMode: boolean): void {
     const bars = this.host.bars();
     const latest = bars[bars.length - 1];
     const history = this.host.history();
@@ -1008,13 +1017,14 @@ export class ChartTimeTravel {
       this.host.indicators().reset(h, preserveMicro);
       this.host.syncFinancials();
     };
+    const pendingMatchedDay = !keepsView && pendingKeep === null && !fromExitingJump && bars.length > 0 && this.host.hasPendingMatchedDay?.() === true;
     if (keepsView && bars.length > 0) {
       this.host.viewport().reload(applyBars);
       this.olderFill.coverNextFrame();
     } else {
       this.host.viewport().silently(() => {
         applyBars();
-        if (bars.length > 0 && pendingKeep === null && !fromExitingJump) this.host.viewport().showLatest();
+        if (bars.length > 0 && pendingKeep === null && !fromExitingJump && !pendingMatchedDay) this.host.viewport().showLatest();
       });
     }
     if (fromExitingJump) {
@@ -1028,6 +1038,10 @@ export class ChartTimeTravel {
         this.host.setReady(null);
         this.host.onStatus({ kind: "loading" });
         void this.settleKeep(pendingKeep, this.jumpToken);
+        return;
+      }
+      if (pendingMatchedDay) {
+        this.host.onMatchedDayLoaded?.();
         return;
       }
       this.commitReady(this.isPastView());
@@ -1220,7 +1234,7 @@ export class ChartTimeTravel {
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") {
       return;
     }
-    const wasLoadingEmpty = this.host.ready() === null && (this.host.bars().length === 0 || this.pendingKeep !== null);
+    const wasLoadingEmpty = this.host.ready() === null && (this.host.bars().length === 0 || this.pendingKeep !== null || this.host.isExtendingMatchedDay?.() === true);
     const prevLen = this.host.bars().length;
     const h = this.host.deriveHistory(raw);
     this.host.setHistory(h);
@@ -1228,7 +1242,7 @@ export class ChartTimeTravel {
     if (bars.length > prevLen) this.host.viewport().clearSoughtPast();
     if (wasLoadingEmpty) {
       if (this.enteringJump !== null) return;
-      if (this.extendingJump) {
+      if (this.extendingJump || this.host.isExtendingMatchedDay?.()) {
         if (bars.length > 0) {
           this.host.viewport().silently(() => {
             this.host.setBars(bars, true);
@@ -1298,7 +1312,7 @@ export class ChartTimeTravel {
 
   ensureOlderCover(): void {
     if (this.host.disposed() || this.host.el.clientWidth === 0) return;
-    if (this.enteringJump !== null || this.extendingJump || this.settlingKeep !== null) return;
+    if (this.enteringJump !== null || this.extendingJump || this.settlingKeep !== null || this.host.isExtendingMatchedDay?.()) return;
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") return;
     const tickReplay = this.host.tickReplay();
     if (tickReplay.isActive() && !tickReplay.canLoadPrior()) return;

@@ -11,6 +11,7 @@ import { InvestorFlowController } from "./investorFamily";
 
 const TOKENS = {
   chartBg: "#000000",
+  dayBand: "rgba(255,255,255,0.07)",
   text: "#ffffff",
   text2: "#aaaaaa",
   text3: "#888888",

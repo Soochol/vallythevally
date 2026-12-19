@@ -125,6 +125,7 @@ export interface ControllerDeps {
   onCompareRemove?: (code: SymbolCode) => void;
   onCorner?: (corner: { width: number; height: number }) => void;
   onJumpBadge?: (state: JumpBadgeState | null) => void;
+  onMatchedDay?: (day: KstDate | null) => void;
   onNotice?: (message: string, action?: NoticeAction) => void;
   onSource?: (source: ChartSource | null) => void;
 }
