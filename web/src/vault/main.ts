@@ -71,7 +71,8 @@ export class Vault {
   private activeAccount: VaultAccountId | null = null;
   private accountResolved = false;
   private formIntent: FormIntent = null;
-  private formRevision = 0;
+  private uiRevision = 0;
+  private accountSwitchRevision = 0;
   private viewMode: VaultScreen = "list";
   private keyId: string | null = null;
   private keyRows: readonly KeyRow[] = [];
@@ -174,9 +175,13 @@ export class Vault {
     document.documentElement.dataset.theme = theme;
   }
 
+  private get formRevision(): number {
+    return this.uiRevision + this.accountSwitchRevision;
+  }
+
   private setView(view: VaultScreen, broker?: VaultBroker, keyId: string | null = null): void {
     this.cancelPrompt?.();
-    this.formRevision += 1;
+    this.uiRevision += 1;
     this.viewMode = view;
     this.keyId = keyId;
     if (broker) this.keysBroker = broker;
@@ -211,7 +216,7 @@ export class Vault {
   }
 
   private openForm(intent: FormIntent): void {
-    this.formRevision += 1;
+    this.uiRevision += 1;
     this.formIntent = intent;
     this.note.textContent = "";
     const row = this.viewMode === "key" ? this.keyRow() : undefined;
@@ -227,7 +232,7 @@ export class Vault {
   }
 
   private closeForm(): void {
-    this.formRevision += 1;
+    this.uiRevision += 1;
     this.formIntent = null;
     this.form?.reset();
     this.updateFormFold();
@@ -282,7 +287,7 @@ export class Vault {
     this.storedBrokers = [];
     this.keyRows = [];
     this.shownAccount = null;
-    this.formRevision += 1;
+    this.uiRevision += 1;
     this.listSignature = null;
     this.list.replaceChildren();
     this.updateListVisibility();
@@ -532,6 +537,7 @@ export class Vault {
       const scoped = await this.store.forAccount(account);
       const keys = await scoped.keys();
       const ids = await Promise.all(keys.map(keyIdOf));
+      const accountSwitched = this.shownAccount !== null && account !== this.shownAccount;
       this.keyCount = keys.length;
       this.storedBrokers = keys.map((key) => key.broker);
       this.shownAccount = account;
@@ -543,6 +549,11 @@ export class Vault {
         htsId: key.htsId ?? "",
         accountNo: key.accountNo ?? "",
       }));
+      if (accountSwitched) {
+        this.accountSwitchRevision += 1;
+        this.formIntent = null;
+        this.syncBrokerFields();
+      }
       this.renderList();
       this.updateFormFold();
     });
@@ -799,6 +810,7 @@ export class Vault {
     const targetView = this.viewMode;
     const intent = this.formIntent;
     const revision = this.formRevision;
+    const uiRevision = this.uiRevision;
     const isTargetShown = () => this.formRevision === revision && this.shownAccount === expectedAccount;
     const account = await this.resolveActiveAccount();
     if (account === null) {
@@ -807,13 +819,8 @@ export class Vault {
       return false;
     }
     if (expectedAccount !== null && account !== expectedAccount) {
-      if (this.formRevision === revision) {
-        this.formIntent = null;
-        this.syncBrokerFields();
-        this.updateFormFold();
-      }
       await this.refresh().catch(() => {});
-      if (this.formRevision === revision && this.shownAccount === account) {
+      if (this.uiRevision === uiRevision && this.shownAccount === account) {
         this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
       }
       return false;
@@ -874,6 +881,7 @@ export class Vault {
     const expectedAccount = this.shownAccount;
     const targetId = this.keyId;
     const revision = this.formRevision;
+    const uiRevision = this.uiRevision;
     const isTargetShown = () =>
       this.formRevision === revision && this.viewMode === "key" && this.keyId === targetId && this.shownAccount === expectedAccount;
     const account = await this.resolveActiveAccount();
@@ -889,7 +897,7 @@ export class Vault {
         this.updateFormFold();
       }
       await this.refresh().catch(() => {});
-      if (this.formRevision === revision && this.shownAccount === account) {
+      if (this.uiRevision === uiRevision && this.shownAccount === account) {
         this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
       }
       return;
