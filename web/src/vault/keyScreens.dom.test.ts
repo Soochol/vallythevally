@@ -144,6 +144,61 @@ describe("금고 화면 add", () => {
     expect(replies.ofType("changed")).toHaveLength(0);
   });
 
+  it("제출 후 계정 조회 대기 중 화면이 바뀐 뒤 로그아웃이 확인되면 새 화면의 안내를 덮지 않는다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "add" });
+
+    const accountGate = arm();
+    submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
+    await accountGate.entered;
+
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    accountGate.release(null);
+    await vi.waitFor(() => expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(root.dataset.view).toBe("keys");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("제출 후 계정 조회 대기 중 동시 로그아웃으로 세대가 바뀐 뒤 null이 돌아오면 안내를 덮지 않는다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm, setAccount } = await openGatedVault(records, fakeVaultStore(records), { view: "add" });
+
+    const accountGate = arm();
+    submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
+    await accountGate.entered;
+
+    setAccount(null);
+    const clearId = nextCommandId();
+    sendToVault({ type: "clear_keys", id: clearId });
+    await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === clearId && reply.code === "not_signed_in")).toBe(true));
+
+    accountGate.release(null);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("제출 후 화면이나 세대 변경 없이 로그아웃이 확인되면 저장 거부 안내를 보인다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "add" });
+
+    const accountGate = arm();
+    submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
+    await accountGate.entered;
+
+    accountGate.release(null);
+    await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다."));
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
   it("초기 미로그인 상태에서 로그인한 뒤 제출하면 새 계정에 키를 저장한다", async () => {
     const records = new Map<string, FakeAccountRecords>();
     let current: VaultAccountId | null = null;
@@ -938,6 +993,67 @@ describe("금고 화면 key", () => {
 
     expect(root.dataset.view).toBe("keys");
     expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("교체 제출 후 계정 조회 대기 중 화면이 바뀐 뒤 로그아웃이 확인되면 새 화면의 안내를 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "key", key: firstId });
+
+    buttonNamed(root, "새 키로 바꾸기")?.click();
+    const accountGate = arm();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await accountGate.entered;
+
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    accountGate.release(null);
+    await vi.waitFor(() => expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(root.dataset.view).toBe("keys");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("교체 제출 후 계정 조회 대기 중 동시 로그아웃으로 세대가 바뀐 뒤 null이 돌아오면 안내를 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm, setAccount } = await openGatedVault(records, fakeVaultStore(records), { view: "key", key: firstId });
+
+    buttonNamed(root, "새 키로 바꾸기")?.click();
+    const accountGate = arm();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await accountGate.entered;
+
+    setAccount(null);
+    const clearId = nextCommandId();
+    sendToVault({ type: "clear_keys", id: clearId });
+    await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === clearId && reply.code === "not_signed_in")).toBe(true));
+
+    accountGate.release(null);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("교체 제출 후 화면이나 세대 변경 없이 로그아웃이 확인되면 저장 거부 안내를 보인다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "key", key: firstId });
+
+    buttonNamed(root, "새 키로 바꾸기")?.click();
+    const accountGate = arm();
+    submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
+    await accountGate.entered;
+
+    accountGate.release(null);
+    await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다."));
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
     expect(replies.ofType("changed")).toHaveLength(0);
   });
 

@@ -140,7 +140,14 @@ export async function openGatedVault(
       },
     };
   };
-  return { root, replies, arm };
+  return {
+    root,
+    replies,
+    arm,
+    setAccount: (account: VaultAccountId | null) => {
+      currentAccount = account;
+    },
+  };
 }
 
 export function failingSaveStore(records: Map<string, FakeAccountRecords>, error = new DOMException("quota exceeded", "QuotaExceededError")): VaultStore {

@@ -18,6 +18,7 @@ const LABEL_MAX = 20;
 const MAX_KEYS = 10;
 
 const KEY_NOT_FOUND = "키를 찾을 수 없습니다.";
+const KEY_SAVE_REQUIRES_SESSION = "로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다.";
 const KEY_SAVE_FAILED = "키를 저장하지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 const KEY_REMOVE_FAILED = "키를 삭제하지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 const KEY_READ_FAILED = "키를 불러오지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
@@ -294,6 +295,15 @@ export class Vault {
     this.formIntent = null;
     this.syncBrokerFields();
     this.updateFormFold();
+  }
+
+  private async resolveAccountOrClear(sameScreen: () => boolean, signedOutNote: string): Promise<VaultAccountId | null> {
+    const account = await this.resolveActiveAccount();
+    if (account !== null) return account;
+    const showNote = sameScreen();
+    this.clearRenderedKeys();
+    if (showNote) this.note.textContent = signedOutNote;
+    return null;
   }
 
   private async onMessage(event: MessageEvent): Promise<void> {
@@ -609,15 +619,8 @@ export class Vault {
     const targetKeyId = this.keyId;
     const sameScreen = () => this.formRevision === revision && this.keyId === targetKeyId;
     const isTargetShown = () => sameScreen() && this.shownAccount === expectedAccount;
-    const account = await this.resolveActiveAccount();
-    if (account === null) {
-      const stillSameScreen = sameScreen();
-      this.clearRenderedKeys();
-      if (stillSameScreen) {
-        this.note.textContent = "로그인 상태를 확인할 수 없어 키를 삭제할 수 없습니다.";
-      }
-      return;
-    }
+    const account = await this.resolveAccountOrClear(sameScreen, "로그인 상태를 확인할 수 없어 키를 삭제할 수 없습니다.");
+    if (account === null) return;
     if (account !== expectedAccount) {
       await this.refresh().catch(() => {});
       if (this.uiRevision === uiRevision && this.keyId === targetKeyId && this.shownAccount === account) {
@@ -824,13 +827,10 @@ export class Vault {
     const intent = this.formIntent;
     const revision = this.formRevision;
     const uiRevision = this.uiRevision;
-    const isTargetShown = () => this.formRevision === revision && this.shownAccount === expectedAccount;
-    const account = await this.resolveActiveAccount();
-    if (account === null) {
-      this.clearRenderedKeys();
-      this.note.textContent = "로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다.";
-      return false;
-    }
+    const sameScreen = () => this.formRevision === revision;
+    const isTargetShown = () => sameScreen() && this.shownAccount === expectedAccount;
+    const account = await this.resolveAccountOrClear(sameScreen, KEY_SAVE_REQUIRES_SESSION);
+    if (account === null) return false;
     if (expectedAccount !== null && account !== expectedAccount) {
       await this.refresh().catch(() => {});
       if (this.uiRevision === uiRevision && this.shownAccount === account) {
@@ -895,14 +895,10 @@ export class Vault {
     const targetId = this.keyId;
     const revision = this.formRevision;
     const uiRevision = this.uiRevision;
-    const isTargetShown = () =>
-      this.formRevision === revision && this.viewMode === "key" && this.keyId === targetId && this.shownAccount === expectedAccount;
-    const account = await this.resolveActiveAccount();
-    if (account === null) {
-      this.clearRenderedKeys();
-      this.note.textContent = "로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다.";
-      return;
-    }
+    const sameScreen = () => this.formRevision === revision && this.viewMode === "key" && this.keyId === targetId;
+    const isTargetShown = () => sameScreen() && this.shownAccount === expectedAccount;
+    const account = await this.resolveAccountOrClear(sameScreen, KEY_SAVE_REQUIRES_SESSION);
+    if (account === null) return;
     if (account !== expectedAccount || targetId === null) {
       if (this.formRevision === revision) {
         this.formIntent = null;
