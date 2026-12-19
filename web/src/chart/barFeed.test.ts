@@ -135,7 +135,13 @@ function fakeSocket() {
 }
 
 /** 응답을 손으로 풀어 주는 가짜 fetch. */
-function harness(socket?: ReturnType<typeof fakeSocket>["socket"]) {
+function harness(
+  socket?: ReturnType<typeof fakeSocket>["socket"],
+  hooks?: {
+    onPrepended?: (feed: BarFeed, more?: boolean) => void;
+    onOlderFailed?: (feed: BarFeed) => void;
+  },
+) {
   const calls: { q: BarsQuery; resolve: (p: FetchedPage) => void; reject: (e: unknown) => void }[] = [];
   const events: string[] = [];
   let olderLoads = 0;
@@ -144,9 +150,16 @@ function harness(socket?: ReturnType<typeof fakeSocket>["socket"]) {
     (q) => new Promise((resolve, reject) => calls.push({ q, resolve, reject })),
     {
       reset: (h) => { last = h; events.push(`reset ${h.bars.length}`); },
-      prepended: (h, added, more) => { last = h; events.push(`prepend ${added}${more ? " more" : ""}`); },
+      prepended: (h, added, more) => {
+        last = h;
+        events.push(`prepend ${added}${more ? " more" : ""}`);
+        hooks?.onPrepended?.(feed, more);
+      },
       failed: (e) => events.push(`failed ${e.code}`),
-      olderFailed: (e) => events.push(`olderFailed ${e.code}`),
+      olderFailed: (e) => {
+        events.push(`olderFailed ${e.code}`);
+        hooks?.onOlderFailed?.(feed);
+      },
       olderLoading: () => { olderLoads++; },
       live: (h, b) => { last = h; events.push(`live ${b.t}:${b.c}`); },
       confirmed: (h, b) => { last = h; events.push(`confirmed ${b.t}:${b.c}`); },
@@ -207,6 +220,213 @@ describe("BarFeed olderUntil", () => {
     const reached = feed.olderUntil(() => false);
     calls[1]!.reject(new ApiRequestError("kiwoom_unavailable", "x"));
     expect(await reached).toBe("failed");
+  });
+
+  test("prepended 콜백 안에서 시작한 olderUntil은 같은 전달에서 중복 평가되지 않는다", async () => {
+    const seenFirstTs: number[] = [];
+    let nested: Promise<"reached" | "exhausted" | "failed" | "stale"> | null = null;
+    const { feed, calls, flush } = harness(undefined, {
+      onPrepended: (f) => {
+        if (nested !== null) return;
+        nested = f.olderUntil((h) => {
+          seenFirstTs.push(h.bars[0]!.t);
+          return h.bars[0]!.t <= 60;
+        });
+      },
+    });
+
+    feed.open(key("005930", "D"));
+    calls[0]!.resolve(page([bar(100)], 100));
+    await flush();
+
+    feed.needOlder();
+    calls[1]!.resolve(page([bar(80)], 80));
+    await flush();
+
+    expect(seenFirstTs).toEqual([80]);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.q.before).toBe(80);
+
+    calls[2]!.resolve(page([bar(60)], 60));
+    expect(await nested).toBe("reached");
+    expect(seenFirstTs).toEqual([80, 60]);
+  });
+
+  test("기존 waiter는 깨우면서 prepended에서 새로 등록한 olderUntil은 중복 평가하지 않는다", async () => {
+    const existingSeen: number[] = [];
+    const nestedSeen: number[] = [];
+    let nested: Promise<"reached" | "exhausted" | "failed" | "stale"> | null = null;
+    const { feed, calls, flush } = harness(undefined, {
+      onPrepended: (f) => {
+        if (nested !== null) return;
+        nested = f.olderUntil((h) => {
+          nestedSeen.push(h.bars[0]!.t);
+          return h.bars[0]!.t <= 60;
+        });
+      },
+    });
+
+    feed.open(key("005930", "D"));
+    calls[0]!.resolve(page([bar(100)], 100));
+    await flush();
+
+    const existing = feed.olderUntil((h) => {
+      existingSeen.push(h.bars[0]!.t);
+      return h.bars[0]!.t <= 80;
+    });
+    expect(existingSeen).toEqual([100]);
+
+    calls[1]!.resolve(page([bar(80)], 80));
+    expect(await existing).toBe("reached");
+    expect(existingSeen).toEqual([100, 80]);
+    expect(nestedSeen).toEqual([80]);
+
+    calls[2]!.resolve(page([bar(60)], 60));
+    expect(await nested).toBe("reached");
+    expect(nestedSeen).toEqual([80, 60]);
+  });
+
+  test("deliverPartial의 prepended에서 시작한 olderUntil은 같은 부분 전달에서 중복 평가되지 않는다", async () => {
+    vi.useFakeTimers();
+    try {
+      const existingSeen: number[] = [];
+      const nestedSeen: number[] = [];
+      let nested: Promise<"reached" | "exhausted" | "failed" | "stale"> | null = null;
+      const { feed, calls } = harness(undefined, {
+        onPrepended: (f, more) => {
+          if (!more || nested !== null) return;
+          nested = f.olderUntil((h) => {
+            nestedSeen.push(h.bars[0]!.t);
+            return h.bars[0]!.t <= 8500;
+          });
+        },
+      });
+      const run = (from: number, count: number) => Array.from({ length: count }, (_, i) => bar(from + i));
+
+      feed.open(key("005930", "D"));
+      calls[0]!.resolve(page(run(10_000, 500), 10_000));
+      await vi.advanceTimersByTimeAsync(0);
+
+      feed.fillOlder(1500);
+      const existing = feed.olderUntil((h) => {
+        existingSeen.push(h.bars[0]!.t);
+        return h.bars[0]!.t <= 9500;
+      });
+      expect(existingSeen).toEqual([10_000]);
+
+      calls[1]!.resolve(page(run(9500, 500), 9500));
+      await vi.advanceTimersByTimeAsync(FILL_PARTIAL_MS);
+
+      expect(await existing).toBe("reached");
+      expect(existingSeen).toEqual([10_000, 9500]);
+      expect(nestedSeen).toEqual([9500]);
+
+      calls[2]!.resolve(page(run(9000, 500), 9000));
+      await vi.advanceTimersByTimeAsync(0);
+      calls[3]!.resolve(page(run(8500, 500), 8500));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await nested).toBe("reached");
+      expect(nestedSeen).toEqual([9500, 8500]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("olderFailed 콜백 안에서 시작한 olderUntil은 중복 평가되지 않고 기존 waiter는 failed로 끝난다", async () => {
+    const existingSeen: number[] = [];
+    const nestedSeen: number[] = [];
+    let nested: Promise<"reached" | "exhausted" | "failed" | "stale"> | null = null;
+    const { feed, calls, flush } = harness(undefined, {
+      onOlderFailed: (f) => {
+        if (nested !== null) return;
+        nested = f.olderUntil((h) => {
+          nestedSeen.push(h.bars[0]!.t);
+          return h.bars[0]!.t <= 80;
+        });
+      },
+    });
+
+    feed.open(key("005930", "D"));
+    calls[0]!.resolve(page([bar(100)], 100));
+    await flush();
+
+    const existing = feed.olderUntil((h) => {
+      existingSeen.push(h.bars[0]!.t);
+      return h.bars[0]!.t <= 60;
+    });
+    expect(existingSeen).toEqual([100]);
+
+    calls[1]!.reject(new ApiRequestError("kiwoom_unavailable", "x"));
+    expect(await existing).toBe("failed");
+    expect(existingSeen).toEqual([100]);
+    expect(nestedSeen).toEqual([100]);
+    expect(calls).toHaveLength(3);
+
+    calls[2]!.resolve(page([bar(80)], 80));
+    expect(await nested).toBe("reached");
+    expect(nestedSeen).toEqual([100, 80]);
+  });
+
+  test("부분 채우기 뒤 실패에서 prepended가 새 olderUntil을 시작해도 기존 waiter는 failed로 끝나고 새 waiter는 중복 평가되지 않는다", async () => {
+    const existingSeen: number[] = [];
+    const nestedSeen: number[] = [];
+    let nested: Promise<"reached" | "exhausted" | "failed" | "stale"> | null = null;
+    const { feed, calls, flush } = harness(undefined, {
+      onPrepended: (f) => {
+        if (nested !== null) return;
+        nested = f.olderUntil((h) => {
+          nestedSeen.push(h.bars[0]!.t);
+          return h.bars[0]!.t <= 9000;
+        });
+      },
+    });
+    const run = (from: number, count: number) => Array.from({ length: count }, (_, i) => bar(from + i));
+
+    feed.open(key("005930", "D"));
+    calls[0]!.resolve(page(run(10_000, 500), 10_000));
+    await flush();
+
+    feed.fillOlder(1500);
+    const existing = feed.olderUntil((h) => {
+      existingSeen.push(h.bars[0]!.t);
+      return h.bars[0]!.t <= 8500;
+    });
+    expect(existingSeen).toEqual([10_000]);
+
+    calls[1]!.resolve(page(run(9500, 500), 9500));
+    await flush();
+    calls[2]!.reject(new ApiRequestError("kiwoom_unavailable", "x"));
+
+    expect(await existing).toBe("failed");
+    expect(existingSeen).toEqual([10_000]);
+    expect(nestedSeen).toEqual([9500]);
+    expect(calls).toHaveLength(4);
+
+    calls[3]!.resolve(page(run(9000, 500), 9000));
+    expect(await nested).toBe("reached");
+    expect(nestedSeen).toEqual([9500, 9000]);
+  });
+
+  test("prepended 안에서 reload하면 기존 waiter는 stale로 끝나고 다시 호출되지 않는다", async () => {
+    let reachedCalls = 0;
+    const { feed, calls, flush } = harness(undefined, {
+      onPrepended: (f) => f.reload(),
+    });
+
+    feed.open(key("005930", "D"));
+    calls[0]!.resolve(page([bar(100)], 100));
+    await flush();
+
+    const existing = feed.olderUntil(() => {
+      reachedCalls += 1;
+      return false;
+    });
+    expect(reachedCalls).toBe(1);
+
+    calls[1]!.resolve(page([bar(80)], 80));
+    expect(await existing).toBe("stale");
+    expect(reachedCalls).toBe(1);
   });
 });
 

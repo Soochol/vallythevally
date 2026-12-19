@@ -1867,4 +1867,39 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     expect(h.controller.jumpBadgeState()).toBeNull();
     h.controller.dispose();
   });
+
+  test("regularHoursOnly에서 첫 페이지가 비어 onPrepended가 settleKeep을 시작해도 12페이지 한도를 모두 사용한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T16:00:00+09:00"));
+    const h = createHarness();
+    const targetDate = "2026-10-15";
+    const targetT = kst("2026-10-15T10:00:00");
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(targetT), bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("3m", {}, { regularHoursOnly: true }));
+    const afterHoursT = kst("2026-11-09T15:42:00");
+    h.normal.shift()!.resolve(pageOf("3m", [bar(afterHoursT)], afterHoursT));
+    await flush();
+
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "3m", before: afterHoursT });
+    const regularBars3m = Array.from({ length: 80 }, (_, i) => bar(kst("2026-11-09T11:00:00") + i * 180));
+    let cursor = regularBars3m[0]!.t;
+    h.normal.shift()!.resolve(pageOf("3m", regularBars3m, cursor));
+    await flush();
+
+    for (let i = 0; i < 12; i += 1) {
+      expect(h.normal).toHaveLength(1);
+      expect(h.normal[0]!.q).toMatchObject({ period: "3m", before: cursor });
+      cursor -= 180;
+      h.normal.shift()!.resolve(pageOf("3m", [bar(cursor)], cursor));
+      await flush();
+    }
+
+    expect(h.normal).toHaveLength(0);
+    expect(h.notices).toEqual([periodKeepCappedNotice(targetDate, "3m")]);
+    h.controller.dispose();
+  });
 });
