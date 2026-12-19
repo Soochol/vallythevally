@@ -59,8 +59,12 @@ class MemoryStore implements WorkerStore {
   switchDrops = 0;
   keys = () => Promise.resolve([...this.storedKeys]);
   engineDisabledKeys = () => Promise.resolve([...this.disabled]);
-  saveEngineDisabledKeys = (fingerprints: readonly string[]) => {
-    this.disabled = [...fingerprints];
+  setEngineKeyDisabled = (id: string, disabled: boolean) => {
+    if (disabled) {
+      if (!this.disabled.includes(id)) this.disabled = [...this.disabled, id];
+    } else {
+      this.disabled = this.disabled.filter((item) => item !== id);
+    }
     return Promise.resolve();
   };
   dropOrderJournal = () => {

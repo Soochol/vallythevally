@@ -48,6 +48,10 @@ export interface EngineKeySource {
   engineDisabledKeys(): Promise<string[]>;
 }
 
+export interface EngineDisabledKeyStore {
+  setEngineKeyDisabled(id: string, disabled: boolean): Promise<void>;
+}
+
 export interface EngineKeySet {
   readonly workerKeys: readonly EngineWorkerKey[];
   readonly listing: readonly EngineKeyListing[];
@@ -84,9 +88,6 @@ export async function engineKeySet(source: EngineKeySource, kisEnabled = false):
   };
 }
 
-export async function setEngineKeyDisabled(source: EngineKeySource & { saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void> }, id: string, disabled: boolean): Promise<void> {
-  const current = new Set(await source.engineDisabledKeys());
-  if (disabled) current.add(id);
-  else current.delete(id);
-  await source.saveEngineDisabledKeys([...current]);
+export function setEngineKeyDisabled(source: EngineDisabledKeyStore, id: string, disabled: boolean): Promise<void> {
+  return source.setEngineKeyDisabled(id, disabled);
 }

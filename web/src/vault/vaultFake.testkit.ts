@@ -49,8 +49,8 @@ export function fakeVaultStore(records: Map<string, FakeAccountRecords>): VaultS
           }
         },
         engineDisabledKeys: async () => [...own.disabled],
-        saveEngineDisabledKeys: async () => {
-          throw new Error("unexpected saveEngineDisabledKeys call from Vault");
+        setEngineKeyDisabled: async () => {
+          throw new Error("unexpected setEngineKeyDisabled call from Vault");
         },
         clearKeys: async () => {
           own.keys = [];
