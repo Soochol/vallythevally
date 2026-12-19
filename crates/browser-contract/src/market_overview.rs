@@ -654,6 +654,7 @@ pub struct MarketFeaturedStock {
 #[ts(export)]
 pub struct MarketFeaturedList {
     pub total: u32,
+    pub truncated: bool,
     pub stocks: Vec<MarketFeaturedStock>,
 }
 
@@ -661,12 +662,12 @@ pub struct MarketFeaturedList {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MarketFeatured {
-    pub received_at: UnixSeconds,
+    pub received_at: Option<UnixSeconds>,
     pub source: Broker,
-    pub limit_up: MarketFeaturedList,
-    pub limit_down: MarketFeaturedList,
-    pub new_high: MarketFeaturedList,
-    pub new_low: MarketFeaturedList,
-    pub volume_surge: MarketFeaturedList,
-    pub vi: MarketFeaturedList,
+    pub limit_up: MarketOverviewPart<MarketFeaturedList>,
+    pub limit_down: MarketOverviewPart<MarketFeaturedList>,
+    pub new_high: MarketOverviewPart<MarketFeaturedList>,
+    pub new_low: MarketOverviewPart<MarketFeaturedList>,
+    pub volume_surge: MarketOverviewPart<MarketFeaturedList>,
+    pub vi: MarketOverviewPart<MarketFeaturedList>,
 }

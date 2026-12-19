@@ -140,6 +140,52 @@ test("공시 알약의 개수는 필터 가능한 항목 수와 같고 알약을
   await expect(disc.locator(".mk-disc-item")).toHaveCount(0);
 });
 
+test("특징 종목 중 신고가·신저가만 실패하면 신고가 카드만 오류와 다시 시도를 보이고 나머지 카드는 유지되며 다시 시도로 복구된다", async ({ page, scenario }) => {
+  const base = marketOverviewBaseline(new URL("http://host/api/market-overview/featured"), "GET")!.body as Record<string, unknown>;
+  const failedPart = {
+    status: "failed",
+    error: { code: "kiwoom_unavailable", message: "신고가 목록을 받지 못했습니다", reason: null, retryAt: null, manualActionRequired: false },
+  };
+  let attempts = 0;
+  scenario.on(
+    (url) => url.pathname === "/api/market-overview/featured",
+    () => {
+      attempts += 1;
+      return attempts === 1 ? { body: { ...base, newHigh: failedPart, newLow: failedPart } } : { body: base };
+    },
+  );
+  await loadedPage(page);
+  const featuredSection = section(page, "featured");
+  await featuredSection.scrollIntoViewIfNeeded();
+  const extremeCard = card(page, "신고가");
+  await expect(extremeCard.getByRole("alert")).toContainText("신고가 목록을 받지 못했습니다");
+  await expect(extremeCard.getByRole("button", { name: "다시 시도" })).toBeVisible();
+  await expect(extremeCard.getByTestId("featured-total")).toHaveCount(0);
+  await expect(featuredSection.getByRole("alert")).toHaveCount(1);
+  for (const name of ["상한가", "거래량 급증", "VI 발동"]) {
+    await expect(card(page, name).locator(".mk-rank-row")).toHaveCount(5);
+  }
+  await extremeCard.getByRole("button", { name: "다시 시도" }).click();
+  await expect(extremeCard.locator(".mk-rank-row")).toHaveCount(5);
+  await expect(extremeCard.getByTestId("featured-total")).toHaveText("13종목");
+  await expect(extremeCard.getByRole("alert")).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
+
+test("특징 종목 목록이 연속 조회 상한으로 잘리면 N+종목으로 보이고 잘리지 않은 목록은 N종목으로 보인다", async ({ page, scenario }) => {
+  const base = marketOverviewBaseline(new URL("http://host/api/market-overview/featured"), "GET")!.body as Record<string, unknown>;
+  const limitUp = (base.limitUp as { status: "ok"; value: Record<string, unknown> }).value;
+  scenario.reply((url) => url.pathname === "/api/market-overview/featured", {
+    body: { ...base, limitUp: { status: "ok", value: { ...limitUp, total: 120, truncated: true } } },
+  });
+  await loadedPage(page);
+  await section(page, "featured").scrollIntoViewIfNeeded();
+  await expect(card(page, "상한가").getByTestId("featured-total")).toHaveText("120+종목");
+  await expect(card(page, "신고가").getByTestId("featured-total")).toHaveText("13종목");
+  await expect(card(page, "거래량 급증").getByTestId("featured-total")).toHaveText("13종목");
+  await expect(card(page, "VI 발동").getByTestId("featured-total")).toHaveText("13종목");
+});
+
 test.describe("390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

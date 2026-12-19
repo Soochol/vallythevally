@@ -1,5 +1,6 @@
 import type { Market } from "../../src/api/generated/Market";
 import type { MarketFeatured } from "../../src/api/generated/MarketFeatured";
+import type { MarketFeaturedList } from "../../src/api/generated/MarketFeaturedList";
 import type { MarketNetLeaders } from "../../src/api/generated/MarketNetLeaders";
 import type { MarketOverviewCreditCard } from "../../src/api/generated/MarketOverviewCreditCard";
 import type { MarketOverviewDerivedCard } from "../../src/api/generated/MarketOverviewDerivedCard";
@@ -441,20 +442,21 @@ const netLeaders = (investor: RankingInvestor): Wire<MarketNetLeaders> => ({
   kosdaq: { netBuy: leaderRows("kosdaq", 1, 0.4), netSell: leaderRows("kosdaq", -1, 0.4) },
 });
 
-const featuredStocks = (count: number, note: (at: number) => Wire<MarketFeatured>["limitUp"]["stocks"][number]["note"], prefix: string): Wire<MarketFeatured>["limitUp"] => ({
+const featuredStocks = (count: number, note: (at: number) => Wire<MarketFeaturedList>["stocks"][number]["note"], prefix: string, truncated = false): Wire<MarketFeaturedList> => ({
   total: count + 7,
+  truncated,
   stocks: Array.from({ length: count }, (_, at) => ({ code: `${prefix}${String(at).padStart(5, "0")}`.slice(0, 6), name: `${prefix === "7" ? "상한" : prefix === "8" ? "고가" : prefix === "9" ? "급증" : "변동"}종목${at + 1}`, price: 12_000 + at * 1_300, changeRate: at === 4 ? null : 29.9 - at * 4.1, note: note(at) })),
 });
 
 const featured = (): Wire<MarketFeatured> => ({
   receivedAt: RECEIVED_AT,
   source: "kiwoom",
-  limitUp: featuredStocks(6, (at) => ({ kind: "limitStreak", days: at + 1 }), "7"),
-  limitDown: featuredStocks(2, (at) => ({ kind: "limitStreak", days: at + 1 }), "7"),
-  newHigh: featuredStocks(6, () => ({ kind: "newExtreme", days: 52 }), "8"),
-  newLow: featuredStocks(3, () => ({ kind: "newExtreme", days: 52 }), "8"),
-  volumeSurge: featuredStocks(6, (at) => ({ kind: "volumeSurge", surgeRate: 640 - at * 80 }), "9"),
-  vi: featuredStocks(6, (at) => ({ kind: "vi", viKind: at % 2 === 0 ? "static" : "dynamic", at: at === 3 ? null : RECEIVED_AT - at * 60, count: at + 1 }), "6"),
+  limitUp: part(featuredStocks(6, (at) => ({ kind: "limitStreak", days: at + 1 }), "7")),
+  limitDown: part(featuredStocks(2, (at) => ({ kind: "limitStreak", days: at + 1 }), "7")),
+  newHigh: part(featuredStocks(6, () => ({ kind: "newExtreme", days: 52 }), "8")),
+  newLow: part(featuredStocks(3, () => ({ kind: "newExtreme", days: 52 }), "8")),
+  volumeSurge: part(featuredStocks(6, (at) => ({ kind: "volumeSurge", surgeRate: 640 - at * 80 }), "9")),
+  vi: part(featuredStocks(6, (at) => ({ kind: "vi", viKind: at % 2 === 0 ? "static" : "dynamic", at: at === 3 ? null : RECEIVED_AT - at * 60, count: at + 1 }), "6")),
 });
 
 const BUILDERS: Record<string, (market: Market, period: MarketOverviewPeriod) => unknown> = { index, sectors, flow, "flow/intraday": intraday, turnover, credit, streaks };

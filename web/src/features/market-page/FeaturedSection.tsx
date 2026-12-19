@@ -2,12 +2,13 @@ import { useRef, useState } from "react";
 import type { MarketFeaturedList } from "../../api/generated/MarketFeaturedList";
 import type { MarketFeaturedNote } from "../../api/generated/MarketFeaturedNote";
 import type { MarketFeaturedStock } from "../../api/generated/MarketFeaturedStock";
+import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
 import { useMarketFeatured } from "../../session/marketOverview";
 import { formatKstClock } from "../../lib/time";
 import { SymbolMark } from "../list/SymbolMark";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Segmented } from "../ui/Segmented";
-import { EmptyNote, Loaded } from "./CardPart";
+import { EmptyNote, Loaded, PartView } from "./CardPart";
 import { MarketSection } from "./MarketSection";
 import { MARKET_SECTIONS } from "./marketSections";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
@@ -52,19 +53,37 @@ function StockRow({ stock, extreme }: { stock: MarketFeaturedStock; extreme: Ext
   );
 }
 
-function FeaturedCard<T extends string>({ id, title, list, extreme = "high", toggle }: { id: string; title: string; list: MarketFeaturedList; extreme?: Extreme; toggle?: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (next: T) => void } }) {
+function FeaturedCard<T extends string>({
+  id,
+  title,
+  list,
+  extreme = "high",
+  toggle,
+  onRetry,
+}: {
+  id: string;
+  title: string;
+  list: MarketOverviewPart<MarketFeaturedList>;
+  extreme?: Extreme;
+  toggle?: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (next: T) => void };
+  onRetry: () => void;
+}) {
   return (
     <section className="mk-card" aria-label={title} data-card={id}>
       <header className="mk-card-head">
         <h3>{title}</h3>
-        <span className="mk-card-meta mk-num" data-testid="featured-total">{formatCount(list.total)}종목</span>
+        {list.status === "ok" && (
+          <span className="mk-card-meta mk-num" data-testid="featured-total">{formatCount(list.value.total)}{list.value.truncated ? "+" : ""}종목</span>
+        )}
         {toggle !== undefined && (
           <span className="mk-card-controls">
             <Segmented label={toggle.label} mode="pressed" size="xs" value={toggle.value} options={toggle.options} onChange={toggle.onChange} />
           </span>
         )}
       </header>
-      {list.stocks.length === 0 ? <EmptyNote>해당 종목이 없습니다</EmptyNote> : <ol className="mk-rank-list">{list.stocks.slice(0, SHOWN_STOCKS).map((stock) => <StockRow key={stock.code} stock={stock} extreme={extreme} />)}</ol>}
+      <PartView part={list} onRetry={onRetry}>
+        {(value) => value.stocks.length === 0 ? <EmptyNote>해당 종목이 없습니다</EmptyNote> : <ol className="mk-rank-list">{value.stocks.slice(0, SHOWN_STOCKS).map((stock) => <StockRow key={stock.code} stock={stock} extreme={extreme} />)}</ol>}
+      </PartView>
     </section>
   );
 }
@@ -92,14 +111,17 @@ export function FeaturedSection({ enabled }: { enabled: boolean }) {
         <StockListUnavailable support={support} />
       ) : (
         <Loaded query={query} label="특징 종목" skeleton={FEATURED_SKELETON}>
-          {(card) => (
-            <div className="mk-quad" data-testid="featured">
-              <FeaturedCard id="limit" title={limit === "limitUp" ? "상한가" : "하한가"} list={card[limit]} toggle={{ label: "상한가·하한가", value: limit, options: LIMIT_OPTIONS, onChange: setLimit }} />
-              <FeaturedCard id="extreme" title={extreme === "high" ? "신고가" : "신저가"} list={extreme === "high" ? card.newHigh : card.newLow} extreme={extreme} toggle={{ label: "신고가·신저가", value: extreme, options: EXTREME_OPTIONS, onChange: setExtreme }} />
-              <FeaturedCard id="surge" title="거래량 급증" list={card.volumeSurge} />
-              <FeaturedCard id="vi" title="VI 발동" list={card.vi} />
-            </div>
-          )}
+          {(card) => {
+            const retry = () => void query.refetch();
+            return (
+              <div className="mk-quad" data-testid="featured">
+                <FeaturedCard id="limit" title={limit === "limitUp" ? "상한가" : "하한가"} list={card[limit]} toggle={{ label: "상한가·하한가", value: limit, options: LIMIT_OPTIONS, onChange: setLimit }} onRetry={retry} />
+                <FeaturedCard id="extreme" title={extreme === "high" ? "신고가" : "신저가"} list={extreme === "high" ? card.newHigh : card.newLow} extreme={extreme} toggle={{ label: "신고가·신저가", value: extreme, options: EXTREME_OPTIONS, onChange: setExtreme }} onRetry={retry} />
+                <FeaturedCard id="surge" title="거래량 급증" list={card.volumeSurge} onRetry={retry} />
+                <FeaturedCard id="vi" title="VI 발동" list={card.vi} onRetry={retry} />
+              </div>
+            );
+          }}
         </Loaded>
       )}
     </MarketSection>
