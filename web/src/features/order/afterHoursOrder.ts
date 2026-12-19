@@ -2,38 +2,51 @@ import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
-import { DEFAULT_TRADING_HOURS, secondOfKstDay, type TradingHours } from "../../lib/marketSession";
+import { afterHoursWindows, DEFAULT_TRADING_HOURS, secondOfKstDay, type TradingHours } from "../../lib/marketSession";
 import { priceKindSupported } from "../../orders/order/orderCapabilities";
 
 const clockText = (second: number): string =>
   `${String(Math.floor(second / 3600)).padStart(2, "0")}:${String(Math.floor((second % 3600) / 60)).padStart(2, "0")}`;
 
-export interface AfterHoursOrderRule {
+interface AfterHoursSessionMeta {
   readonly lead: string;
   readonly name: string;
   readonly basis: string;
+}
+
+const AFTER_HOURS_SESSION_META: Readonly<Record<AfterHoursSession, AfterHoursSessionMeta>> = {
+  pre: {
+    lead: "장전",
+    name: "장전 시간외",
+    basis: "전일 종가",
+  },
+  post: {
+    lead: "장후",
+    name: "장후 시간외",
+    basis: "당일 종가",
+  },
+};
+
+export interface AfterHoursOrderRule extends AfterHoursSessionMeta {
   readonly from: number;
   readonly until: number;
   readonly fillsFrom: number | null;
 }
 
 export function afterHoursOrderRules(hours: TradingHours = DEFAULT_TRADING_HOURS): Readonly<Record<AfterHoursSession, AfterHoursOrderRule>> {
+  const windows = afterHoursWindows(hours);
   return {
     pre: {
-      lead: "장전",
-      name: "장전 시간외",
-      basis: "전일 종가",
-      from: (hours.openMinute - 30) * 60,
-      until: (hours.openMinute - 20) * 60,
+      ...AFTER_HOURS_SESSION_META.pre,
+      from: windows.preFrom,
+      until: windows.preUntil,
       fillsFrom: null,
     },
     post: {
-      lead: "장후",
-      name: "장후 시간외",
-      basis: "당일 종가",
-      from: hours.closeMinute * 60,
-      until: (hours.closeMinute + 30) * 60,
-      fillsFrom: (hours.closeMinute + 10) * 60,
+      ...AFTER_HOURS_SESSION_META.post,
+      from: windows.postFrom,
+      until: windows.postUntil,
+      fillsFrom: windows.postFillsFrom,
     },
   };
 }
@@ -44,7 +57,7 @@ const SESSIONS: readonly AfterHoursSession[] = ["pre", "post"];
 
 export const UNSUPPORTED_AFTER_HOURS_TEXT = "이 계좌는 시간외 종가 주문을 지원하지 않습니다";
 
-const NEXT_DAY_OPENS_TEXT = `다음 거래일 ${clockText(AFTER_HOURS_ORDER_RULES.pre.from)} ${AFTER_HOURS_ORDER_RULES.pre.name}에 열립니다`;
+const NEXT_DAY_OPENS_TEXT = `다음 거래일 ${clockText(AFTER_HOURS_ORDER_RULES.pre.from)} ${AFTER_HOURS_SESSION_META.pre.name}에 열립니다`;
 
 export type AfterHoursOrderGate =
   | { readonly kind: "open"; readonly session: AfterHoursSession; readonly fillsFrom: string | null; readonly until: string }
@@ -74,9 +87,9 @@ export function afterHoursOrderGate({ now, closedToday, capabilities, hours = DE
   return { kind: "open", session, fillsFrom: rule.fillsFrom !== null && second < rule.fillsFrom ? clockText(rule.fillsFrom) : null, until: clockText(rule.until) };
 }
 
-export const afterHoursName = (session: AfterHoursSession): string => AFTER_HOURS_ORDER_RULES[session].name;
+export const afterHoursName = (session: AfterHoursSession): string => AFTER_HOURS_SESSION_META[session].name;
 
-export const afterHoursBasis = (session: AfterHoursSession): string => AFTER_HOURS_ORDER_RULES[session].basis;
+export const afterHoursBasis = (session: AfterHoursSession): string => AFTER_HOURS_SESSION_META[session].basis;
 
 export interface CloseSources {
   readonly previousClose: number | null;
@@ -89,9 +102,9 @@ export function closePriceOf(session: AfterHoursSession, { previousClose, krxClo
 }
 
 export const afterHoursTypeHint = (gate: Extract<AfterHoursOrderGate, { kind: "open" }>): string =>
-  `${AFTER_HOURS_ORDER_RULES[gate.session].lead} · ${gate.fillsFrom === null ? `${gate.until}까지` : `${gate.fillsFrom} 체결 시작`}`;
+  `${AFTER_HOURS_SESSION_META[gate.session].lead} · ${gate.fillsFrom === null ? `${gate.until}까지` : `${gate.fillsFrom} 체결 시작`}`;
 
-export const afterHoursPriceHint = (session: AfterHoursSession): string => `${AFTER_HOURS_ORDER_RULES[session].basis} · KRX`;
+export const afterHoursPriceHint = (session: AfterHoursSession): string => `${AFTER_HOURS_SESSION_META[session].basis} · KRX`;
 
 export const afterHoursHintOf = (gate: AfterHoursOrderGate): string => (gate.kind === "open" ? afterHoursTypeHint(gate) : gate.title);
 

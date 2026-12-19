@@ -5,7 +5,7 @@ use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::response::Json;
 use axum::routing::get;
-use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay};
+use domain::{KstDate, KstTime, StockCode, Symbol};
 
 use crate::api;
 use crate::collected::kind::CollectedAfterHours;
@@ -20,19 +20,6 @@ pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     Router::new().route("/api/symbols/{code}/after-hours", get(after_hours_close::<H>))
 }
 
-fn minute_hms(minute_of_day: u16, second: u32) -> TimeOfDay {
-    let hour = u32::from(minute_of_day / 60);
-    let minute = u32::from(minute_of_day % 60);
-    TimeOfDay::hms(hour, minute, second).expect("유효한 시각 범위")
-}
-
-fn session_window(session: api::AfterHoursSession, hours: crate::calendar::TradingHours) -> (TimeOfDay, TimeOfDay) {
-    match session {
-        api::AfterHoursSession::Pre => (minute_hms(hours.open_minute - 30, 0), minute_hms(hours.open_minute - 20, 59)),
-        api::AfterHoursSession::Post => (minute_hms(hours.close_minute, 0), minute_hms(hours.close_minute + 30, 59)),
-    }
-}
-
 fn parse_session(raw: Option<&str>) -> Result<api::AfterHoursSession, ApiFailure> {
     match raw {
         Some("pre") => Ok(api::AfterHoursSession::Pre),
@@ -42,7 +29,7 @@ fn parse_session(raw: Option<&str>) -> Result<api::AfterHoursSession, ApiFailure
 }
 
 fn last_in_session(rows: &[CollectedAfterHours], session: api::AfterHoursSession, hours: crate::calendar::TradingHours) -> Option<&CollectedAfterHours> {
-    let (from, to) = session_window(session, hours);
+    let (from, to) = hours.after_hours_window(session);
     rows.iter().rev().find(|row| row.hhmmss >= from && row.hhmmss <= to)
 }
 
@@ -91,6 +78,7 @@ fn internal_error(context: &str, detail: String) -> ApiFailure {
 mod tests {
     use super::*;
     use crate::calendar::TradingHours;
+    use domain::TimeOfDay;
 
     fn hms(h: u32, m: u32, s: u32) -> TimeOfDay {
         TimeOfDay::hms(h, m, s).unwrap()
@@ -102,16 +90,16 @@ mod tests {
 
     #[test]
     fn session_windows_follow_trading_hours() {
-        assert_eq!(session_window(api::AfterHoursSession::Pre, TradingHours::DEFAULT), (hms(8, 30, 0), hms(8, 40, 59)));
-        assert_eq!(session_window(api::AfterHoursSession::Post, TradingHours::DEFAULT), (hms(15, 30, 0), hms(16, 0, 59)));
+        assert_eq!(TradingHours::DEFAULT.after_hours_window(api::AfterHoursSession::Pre), (hms(8, 30, 0), hms(8, 40, 59)));
+        assert_eq!(TradingHours::DEFAULT.after_hours_window(api::AfterHoursSession::Post), (hms(15, 30, 0), hms(16, 0, 59)));
 
-        let csat = TradingHours { open_minute: 600, close_minute: 990 };
-        assert_eq!(session_window(api::AfterHoursSession::Pre, csat), (hms(9, 30, 0), hms(9, 40, 59)));
-        assert_eq!(session_window(api::AfterHoursSession::Post, csat), (hms(16, 30, 0), hms(17, 0, 59)));
+        let csat = TradingHours::new(600, 990).unwrap();
+        assert_eq!(csat.after_hours_window(api::AfterHoursSession::Pre), (hms(9, 30, 0), hms(9, 40, 59)));
+        assert_eq!(csat.after_hours_window(api::AfterHoursSession::Post), (hms(16, 30, 0), hms(17, 0, 59)));
 
-        let new_year = TradingHours { open_minute: 600, close_minute: 930 };
-        assert_eq!(session_window(api::AfterHoursSession::Pre, new_year), (hms(9, 30, 0), hms(9, 40, 59)));
-        assert_eq!(session_window(api::AfterHoursSession::Post, new_year), (hms(15, 30, 0), hms(16, 0, 59)));
+        let new_year = TradingHours::new(600, 930).unwrap();
+        assert_eq!(new_year.after_hours_window(api::AfterHoursSession::Pre), (hms(9, 30, 0), hms(9, 40, 59)));
+        assert_eq!(new_year.after_hours_window(api::AfterHoursSession::Post), (hms(15, 30, 0), hms(16, 0, 59)));
     }
 
     #[test]
@@ -127,11 +115,11 @@ mod tests {
             row(17, 1, 0, 88, 8),
         ];
 
-        let csat = TradingHours { open_minute: 600, close_minute: 990 };
+        let csat = TradingHours::new(600, 990).unwrap();
         assert_eq!(last_in_session(&rows, api::AfterHoursSession::Pre, csat).map(|r| r.total_ask_qty), Some(25));
         assert_eq!(last_in_session(&rows, api::AfterHoursSession::Post, csat).map(|r| r.total_ask_qty), Some(45));
 
-        let new_year = TradingHours { open_minute: 600, close_minute: 930 };
+        let new_year = TradingHours::new(600, 930).unwrap();
         assert_eq!(last_in_session(&rows, api::AfterHoursSession::Pre, new_year).map(|r| r.total_ask_qty), Some(25));
         assert_eq!(last_in_session(&rows, api::AfterHoursSession::Post, new_year).map(|r| r.total_ask_qty), Some(30));
     }

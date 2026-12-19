@@ -3,13 +3,13 @@ import { create } from "zustand";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import { useServerCalendarStore } from "./serverMode";
 import {
+  afterHoursWindows,
   CLOSE_BAR_WAIT_END_SECOND,
   CLOSE_MINUTE_END_SECOND,
   CLOSING_AUCTION_MAX_END_SECOND,
   DEFAULT_TRADING_HOURS,
   FIRST_SESSION_SECOND,
   OPENING_AUCTION_READY_SECOND,
-  REGULAR_CLOSE_SECOND,
   REGULAR_OPEN_SECOND,
   type TradingHours,
   tradingHoursForTime,
@@ -38,35 +38,38 @@ const kstSec = (hour: number, minute: number): number => hour * 3600 + minute * 
 
 export const PRICE_LIMIT_REFRESHES_KST: readonly number[] = [FIRST_SESSION_SECOND, kstSec(8, 30), kstSec(8, 50), REGULAR_OPEN_SECOND];
 
+const DEFAULT_AFTER_HOURS_WINDOWS = afterHoursWindows(DEFAULT_TRADING_HOURS);
+
 export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
   kstSec(0, 0),
   FIRST_SESSION_SECOND,
-  kstSec(8, 30),
-  kstSec(8, 40),
-  kstSec(8, 41),
+  DEFAULT_AFTER_HOURS_WINDOWS.preFrom,
+  DEFAULT_AFTER_HOURS_WINDOWS.preUntil,
+  DEFAULT_AFTER_HOURS_WINDOWS.preDisplayUntil,
   OPENING_AUCTION_READY_SECOND,
   kstSec(8, 50),
   REGULAR_OPEN_SECOND,
   kstSec(15, 20),
-  REGULAR_CLOSE_SECOND,
+  DEFAULT_AFTER_HOURS_WINDOWS.postFrom,
   CLOSE_MINUTE_END_SECOND,
   CLOSING_AUCTION_MAX_END_SECOND,
   CLOSE_BAR_WAIT_END_SECOND,
-  kstSec(15, 40),
-  kstSec(16, 0),
-  kstSec(16, 1),
+  DEFAULT_AFTER_HOURS_WINDOWS.postFillsFrom,
+  DEFAULT_AFTER_HOURS_WINDOWS.postUntil,
+  DEFAULT_AFTER_HOURS_WINDOWS.postDisplayUntil,
   kstSec(20, 0),
 ]);
 
 export function afterHoursBoundariesKst(hours: TradingHours): readonly number[] {
+  const windows = afterHoursWindows(hours);
   return [
-    (hours.openMinute - 30) * 60,
-    (hours.openMinute - 20) * 60,
-    (hours.openMinute - 19) * 60,
-    hours.closeMinute * 60,
-    (hours.closeMinute + 10) * 60,
-    (hours.closeMinute + 30) * 60,
-    (hours.closeMinute + 31) * 60,
+    windows.preFrom,
+    windows.preUntil,
+    windows.preDisplayUntil,
+    windows.postFrom,
+    windows.postFillsFrom,
+    windows.postUntil,
+    windows.postDisplayUntil,
   ];
 }
 

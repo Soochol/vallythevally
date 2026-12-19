@@ -138,6 +138,23 @@ describe("afterHoursCache", () => {
     expect(readAfterHours("069500", "post", csatHours)).toEqual(post);
   });
 
+  it("tradingHours 로드 전 다른 종목을 기록해도 저장된 개장 지연일(수능) 항목을 지우지 않는다", () => {
+    const csatHours = { "20261119": { openMinute: 600, closeMinute: 990 } };
+    const csatPost = { t: at("2026-11-19", "16:59:58"), askQty: 800, bidQty: 90 };
+    const otherPre = { t: at("2026-11-18", "08:35:00"), askQty: 50, bidQty: 20 };
+    recordAfterHours("069500", csatPost, csatHours);
+    clearMemoryOnly();
+
+    recordAfterHours("005930", otherPre, {});
+
+    expect(readAfterHours("069500", "post", {})).toBeNull();
+    expect(readAfterHours("069500", "post", csatHours)).toEqual(csatPost);
+    expect(readAfterHours("005930", "pre", {})).toEqual(otherPre);
+
+    clearMemoryOnly();
+    expect(readAfterHours("069500", "post", csatHours)).toEqual(csatPost);
+  });
+
   function clearMemoryOnly() {
     const saved = new Map(backing.store);
     clearAfterHoursCache();

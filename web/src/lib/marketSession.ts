@@ -32,6 +32,16 @@ export interface TradingHours {
   readonly closeMinute: number;
 }
 
+export interface AfterHoursWindows {
+  readonly preFrom: number;
+  readonly preUntil: number;
+  readonly preDisplayUntil: number;
+  readonly postFrom: number;
+  readonly postFillsFrom: number;
+  readonly postUntil: number;
+  readonly postDisplayUntil: number;
+}
+
 export type TradingHoursByDate = Readonly<Record<string, TradingHours>>;
 
 export const DEFAULT_REGULAR_OPEN_MINUTE = 9 * 60;
@@ -40,6 +50,18 @@ export const DEFAULT_TRADING_HOURS: TradingHours = Object.freeze({
   openMinute: DEFAULT_REGULAR_OPEN_MINUTE,
   closeMinute: DEFAULT_REGULAR_CLOSE_MINUTE,
 });
+
+export function afterHoursWindows(hours: TradingHours = DEFAULT_TRADING_HOURS): AfterHoursWindows {
+  return {
+    preFrom: (hours.openMinute - 30) * 60,
+    preUntil: (hours.openMinute - 20) * 60,
+    preDisplayUntil: (hours.openMinute - 19) * 60,
+    postFrom: hours.closeMinute * 60,
+    postFillsFrom: (hours.closeMinute + 10) * 60,
+    postUntil: (hours.closeMinute + 30) * 60,
+    postDisplayUntil: (hours.closeMinute + 31) * 60,
+  };
+}
 
 export function isValidTradingHours(openMinute: number, closeMinute: number): boolean {
   return (

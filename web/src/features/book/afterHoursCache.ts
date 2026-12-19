@@ -14,30 +14,29 @@ const SESSIONS: readonly AfterHoursSession[] = ["pre", "post"];
 
 const memory = new Map<string, StoredSessions>();
 let loaded = false;
-let loadedHours: TradingHoursByDate | undefined;
 
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
-function parseTotals(raw: unknown, session: AfterHoursSession, tradingHours: TradingHoursByDate): AfterHoursTotals | null {
+function parseTotals(raw: unknown): AfterHoursTotals | null {
   if (typeof raw !== "object" || raw === null) return null;
   const t = Reflect.get(raw, "t");
   const askQty = Reflect.get(raw, "askQty");
   const bidQty = Reflect.get(raw, "bidQty");
   if (!isCount(t) || !isCount(askQty) || !isCount(bidQty)) return null;
-  return afterHoursClockSession(t, tradingHoursForTime(t, tradingHours)) === session ? { t, askQty, bidQty } : null;
+  return { t, askQty, bidQty };
 }
 
-function parseSessions(raw: unknown, tradingHours: TradingHoursByDate): StoredSessions | null {
+function parseSessions(raw: unknown): StoredSessions | null {
   if (typeof raw !== "object" || raw === null) return null;
   const parsed: { -readonly [S in AfterHoursSession]?: AfterHoursTotals } = {};
   for (const session of SESSIONS) {
-    const totals = parseTotals(Reflect.get(raw, session), session, tradingHours);
+    const totals = parseTotals(Reflect.get(raw, session));
     if (totals !== null) parsed[session] = totals;
   }
   return parsed.pre === undefined && parsed.post === undefined ? null : parsed;
 }
 
-function readStored(tradingHours: TradingHoursByDate): Map<string, StoredSessions> {
+function readStored(): Map<string, StoredSessions> {
   const stored = new Map<string, StoredSessions>();
   const storage = deviceStorage();
   if (storage === null) return stored;
@@ -51,16 +50,15 @@ function readStored(tradingHours: TradingHoursByDate): Map<string, StoredSession
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return stored;
   for (const [code, value] of Object.entries(parsed)) {
-    const sessions = parseSessions(value, tradingHours);
+    const sessions = parseSessions(value);
     if (sessions !== null) stored.set(code, sessions);
   }
   return stored;
 }
 
-function absorbStorage(tradingHours: TradingHoursByDate): void {
+function absorbStorage(): void {
   loaded = true;
-  loadedHours = tradingHours;
-  for (const [code, theirs] of readStored(tradingHours)) {
+  for (const [code, theirs] of readStored()) {
     const merged: { -readonly [S in AfterHoursSession]?: AfterHoursTotals } = { ...memory.get(code) };
     for (const session of SESSIONS) {
       const candidate = theirs[session];
@@ -87,10 +85,11 @@ export function recordAfterHours(
 ): void {
   const session = afterHoursClockSession(totals.t, tradingHoursForTime(totals.t, tradingHours));
   if (session === null) return;
-  if (!loaded || loadedHours !== tradingHours) absorbStorage(tradingHours);
+  const alreadyLoaded = loaded;
+  if (!alreadyLoaded) absorbStorage();
   const known = memory.get(code)?.[session];
   if (known !== undefined && (known.t > totals.t || (known.t === totals.t && known.askQty === totals.askQty && known.bidQty === totals.bidQty))) return;
-  absorbStorage(tradingHours);
+  if (alreadyLoaded) absorbStorage();
   const existing = memory.get(code);
   const previous = existing?.[session];
   if (previous !== undefined && previous.t > totals.t) return;
@@ -109,14 +108,14 @@ export function readAfterHours(
   session: AfterHoursSession,
   tradingHours: TradingHoursByDate = useServerCalendarStore.getState().tradingHours,
 ): AfterHoursTotals | null {
-  if (!loaded || loadedHours !== tradingHours) absorbStorage(tradingHours);
-  return memory.get(code)?.[session] ?? null;
+  if (!loaded) absorbStorage();
+  const entry = memory.get(code)?.[session] ?? null;
+  return entry !== null && afterHoursClockSession(entry.t, tradingHoursForTime(entry.t, tradingHours)) === session ? entry : null;
 }
 
 export function clearAfterHoursCache(): void {
   memory.clear();
   loaded = false;
-  loadedHours = undefined;
   const storage = deviceStorage();
   if (storage === null) return;
   try {

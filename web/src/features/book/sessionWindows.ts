@@ -3,7 +3,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { kstDay, kstDayStart } from "../../lib/kst";
-import { CLOSE_MINUTE_END_SECOND, DEFAULT_TRADING_HOURS, REGULAR_CLOSE_SECOND, type TradingHours } from "../../lib/marketSession";
+import { afterHoursWindows, CLOSE_MINUTE_END_SECOND, DEFAULT_TRADING_HOURS, isWeekendKst, REGULAR_CLOSE_SECOND, type TradingHours } from "../../lib/marketSession";
 import { isMarketOpen } from "../../lib/time";
 import { activeCallAuction, clockSec, isKrxCloseFilledOnDay, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
 import { secondOfDay } from "../../feed/tradeTape";
@@ -29,13 +29,12 @@ const REGULAR_SESSION: readonly SecondRange[] = [
 ];
 
 export function afterHoursCloseRanges(hours: TradingHours = DEFAULT_TRADING_HOURS): Readonly<Record<AfterHoursSession, SecondRange>> {
+  const windows = afterHoursWindows(hours);
   return {
-    pre: { from: (hours.openMinute - 30) * 60, until: (hours.openMinute - 19) * 60 },
-    post: { from: hours.closeMinute * 60, until: (hours.closeMinute + 31) * 60 },
+    pre: { from: windows.preFrom, until: windows.preDisplayUntil },
+    post: { from: windows.postFrom, until: windows.postDisplayUntil },
   };
 }
-
-export const AFTER_HOURS_CLOSES: Readonly<Record<AfterHoursSession, SecondRange>> = afterHoursCloseRanges();
 
 function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number | null {
   if (!isMarketOpen(time)) return null;
@@ -53,7 +52,7 @@ export function afterHoursClockSession(time: UnixSeconds, hours: TradingHours = 
 }
 
 export const afterHoursSessionAt = (time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): AfterHoursSession | null =>
-  isMarketOpen(time) ? afterHoursClockSession(time, hours) : null;
+  isWeekendKst(time) ? null : afterHoursClockSession(time, hours);
 
 export const CLOSING_BOOK_NOTE = "15:30 마감 호가";
 
