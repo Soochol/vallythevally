@@ -359,6 +359,116 @@ fn kis_cash_margin_follows_margin_won_only_when_it_exceeds_cash_and_cash_never_d
 }
 
 #[test]
+fn kiwoom_consecutive_cash_limit_buys_enforce_remaining_cash_before_reread() {
+    let mut rig = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut rig, 1, &kiwoom_buying_page("40", "40", true));
+
+    let first = kiwoom_buy(&mut rig, "k-seq-1", 100, OrderFunding::Cash);
+    assert_eq!(calls(&first).len(), 1);
+    assert_eq!(calls(&first)[0].api_id, "kt10000");
+
+    let while_inflight = kiwoom_buy(&mut rig, "k-seq-inflight", 30, OrderFunding::Cash);
+    assert!(calls(&while_inflight).is_empty());
+    assert_eq!(results(&while_inflight, &idem("k-seq-inflight")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let settled = rig.reply(calls(&first)[0].id, kiwoom_ack("0000701"));
+    assert_eq!(results(&settled, &idem("k-seq-1")), vec![accepted("0000701")]);
+
+    let second_over = kiwoom_buy(&mut rig, "k-seq-2-over", 30, OrderFunding::Cash);
+    assert!(calls(&second_over).is_empty());
+    assert_eq!(results(&second_over, &idem("k-seq-2-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let second_ok = kiwoom_buy(&mut rig, "k-seq-2-ok", 19, OrderFunding::Cash);
+    assert_eq!(calls(&second_ok).len(), 1);
+    assert_eq!(calls(&second_ok)[0].api_id, "kt10000");
+    rig.reply(calls(&second_ok)[0].id, kiwoom_ack("0000702"));
+
+    let third_over = kiwoom_buy(&mut rig, "k-seq-3-over", 1, OrderFunding::Cash);
+    assert!(calls(&third_over).is_empty());
+    assert_eq!(results(&third_over, &idem("k-seq-3-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+}
+
+#[test]
+fn kis_consecutive_cash_limit_buys_enforce_remaining_cash_before_reread() {
+    let mut rig = Rig::kis();
+    let asked = rig.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    rig.reply(calls(&asked)[0].id, answer(&kis_buying_page("8596000", "21495000")));
+
+    let first = rig.order("s-seq-1", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 100, OrderFunding::Cash));
+    assert_eq!(calls(&first).len(), 1);
+    assert_eq!(calls(&first)[0].api_id, "TTTC0012U");
+
+    let while_inflight = rig.order("s-seq-inflight", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 30, OrderFunding::Cash));
+    assert!(calls(&while_inflight).is_empty());
+    assert_eq!(results(&while_inflight, &idem("s-seq-inflight")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let settled = rig.reply(calls(&first)[0].id, kis_ack("0000801"));
+    assert_eq!(results(&settled, &idem("s-seq-1")), vec![accepted("0000801")]);
+
+    let second_over = rig.order("s-seq-2-over", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 30, OrderFunding::Cash));
+    assert!(calls(&second_over).is_empty());
+    assert_eq!(results(&second_over, &idem("s-seq-2-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let second_ok = rig.order("s-seq-2-ok", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 19, OrderFunding::Cash));
+    assert_eq!(calls(&second_ok).len(), 1);
+    assert_eq!(calls(&second_ok)[0].api_id, "TTTC0012U");
+    rig.reply(calls(&second_ok)[0].id, kis_ack("0000802"));
+
+    let third_over = rig.order("s-seq-3-over", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 1, OrderFunding::Cash));
+    assert!(calls(&third_over).is_empty());
+    assert_eq!(results(&third_over, &idem("s-seq-3-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+}
+
+#[test]
+fn kiwoom_and_kis_reread_buying_power_for_cash_buy_after_ws_notice() {
+    let mut kiwoom = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut kiwoom, 1, &kiwoom_buying_page("40", "40", true));
+    let balance_frame = r#"{"trnm":"REAL","data":[{"type":"04","item":"","values":{"9201":"50000001","9001":"A005930","930":"100","931":"72000","933":"100","10":"72000","8019":"0"}}]}"#;
+    kiwoom.send(Input::WsFrame { key: kiwoom_key_id(), text: balance_frame.to_owned() });
+
+    let blocked = kiwoom_buy(&mut kiwoom, "k-ws-over", 30, OrderFunding::Cash);
+    assert_eq!(calls(&blocked).len(), 1);
+    assert_eq!(calls(&blocked)[0].api_id, "kt00011");
+    let shrunk_kiwoom = json!({
+        "stk_profa_rt": "40",
+        "profa_rt": "40",
+        "aplc_rt": "40",
+        "min_ord_alow_amt": "1396000",
+        "min_ord_alowq": "19",
+        "profa_40ord_alow_amt": "14295000",
+        "profa_40ord_alowq": "198",
+        "entr": "1396000",
+        "uncla": "0",
+        "return_code": 0,
+        "return_msg": "정상"
+    })
+    .to_string();
+    let refused_out = kiwoom.reply(calls(&blocked)[0].id, answer(&shrunk_kiwoom));
+    assert!(calls(&refused_out).is_empty());
+    assert_eq!(results(&refused_out, &idem("k-ws-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let ok = kiwoom_buy(&mut kiwoom, "k-ws-ok", 10, OrderFunding::Cash);
+    assert_eq!(calls(&ok).len(), 1);
+    assert_eq!(calls(&ok)[0].api_id, "kt10000");
+
+    let mut kis = Rig::kis();
+    let asked = kis.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    kis.reply(calls(&asked)[0].id, answer(&kis_buying_page("8596000", "21495000")));
+    kis.send(Input::WsFrame { key: kis_key_id(), text: KIS_SEALED_NOTICE.to_owned() });
+
+    let kis_blocked = kis.order("s-ws-over", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 30, OrderFunding::Cash));
+    assert_eq!(calls(&kis_blocked).len(), 1);
+    assert_eq!(calls(&kis_blocked)[0].api_id, "TTTC8908R");
+    let kis_refused = kis.reply(calls(&kis_blocked)[0].id, answer(&kis_buying_page("1396000", "14295000")));
+    assert!(calls(&kis_refused).is_empty());
+    assert_eq!(results(&kis_refused, &idem("s-ws-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let kis_ok = kis.order("s-ws-ok", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 10, OrderFunding::Cash));
+    assert_eq!(calls(&kis_ok).len(), 1);
+    assert_eq!(calls(&kis_ok)[0].api_id, "TTTC0012U");
+}
+
+#[test]
 fn kis_cash_limit_invalidates_cache_on_order_accept_and_notice() {
     let mut rig = Rig::kis();
     let buyable = kis_buying_page("8596000", "21495000");
