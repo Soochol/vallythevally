@@ -147,7 +147,7 @@ test.describe("일반주문창 시간외 16:00", () => {
 });
 
 test.describe("일반주문창 시간외 선택 중 16:00 넘김", () => {
-  test.use({ clockStart: "20261118155957" });
+  test.use({ clockStart: "20261118155000" });
 
   test("시간외를 고른 채 16:00이 지나면 칸은 눌린 채 잠기고 주문 버튼이 잠기며 지정가로 나가지 않는다", async ({ page, scenario }) => {
     ordersOn(scenario);
@@ -158,7 +158,7 @@ test.describe("일반주문창 시간외 선택 중 16:00 넘김", () => {
     await expect(typeCell(window, "after_hours_close")).toHaveAttribute("aria-pressed", "true");
     await expect(window.getByTestId("normal-order-submit")).toBeEnabled();
 
-    await page.clock.setFixedTime(new Date(scenario.now + 4_000));
+    await page.clock.fastForward(10 * 60_000 + 4_000);
     const reopens = "다음 거래일 08:30 장전 시간외에 열립니다";
     await expect(typeCell(window, "after_hours_close")).toBeDisabled();
     await expect(typeCell(window, "after_hours_close")).toHaveAttribute("aria-pressed", "true");
@@ -177,7 +177,7 @@ test.describe("일반주문창 시간외 선택 중 16:00 넘김", () => {
 });
 
 test.describe("일반주문창 시간외 종가 확정 전 15:30:30", () => {
-  test.use({ clockStart: "20261118153030" });
+  test.use({ clockStart: "20261118153001" });
 
   test("종가를 아직 모르면 주문 버튼이 잠기고 종가를 확인하지 못했다고 알린다", async ({ page, scenario }) => {
     ordersOn(scenario);
@@ -323,7 +323,7 @@ test.describe("호가주문창 시간외 칸 잠금", () => {
 });
 
 test.describe("호가주문창 시간외 칸 종가 확정 전 15:30:30", () => {
-  test.use({ clockStart: "20261118153030" });
+  test.use({ clockStart: "20261118153001" });
 
   test("종가를 아직 모르면 시간외 칸이 잠기고 이유를 title로 보이며 주문이 나가지 않는다", async ({ page, scenario }) => {
     ordersOn(scenario);
