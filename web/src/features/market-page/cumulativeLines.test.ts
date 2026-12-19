@@ -2,47 +2,55 @@ import { describe, expect, it } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
-import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
 import { creditChart, dotsPath, intradayChart, lastValue, levelAt, levelsRange, linePath, linesRange, nearestStop, periodChart, presentKeys, valueAt, yFraction } from "./cumulativeLines";
 
 const DAY = "2026-11-09";
 const at = (clock: string, day = DAY) => Date.parse(`${day}T${clock}:00+09:00`) / 1000;
 const bar = (t: number, c: number): Bar => ({ t, o: c, h: c, l: c, c, v: 1 });
 
-const point = (clock: string, individual: number | null, foreign: number | null, institution: number | null, program: number | null, futuresForeign?: number) =>
+const point = (clock: string, individual: number | null, foreign: number | null, institution: number | null, program: number | null, extra: Partial<MarketOverviewIntradayPoint> = {}) =>
   ({
     at: at(clock),
     individualEok: individual,
     foreignEok: foreign,
     institutionEok: institution,
     programEok: program,
-    ...(futuresForeign === undefined ? {} : { futuresForeignEok: futuresForeign }),
+    ...extra,
   }) as unknown as MarketOverviewIntradayPoint;
 
 const POINTS = [point("09:02", 100, -50, null, 10), point("09:00", 0, 0, 0, 0), point("09:01", 40, -20, 30, null), point("09:03", 300, -200, 80, 40)];
 
 const investor = (date: string, foreign: number): MarketOverviewInvestorDay => ({ date, foreignEok: BigInt(foreign), institutionEok: BigInt(-foreign), individualEok: 0n });
-const program = (date: string, totalEok: number): MarketOverviewProgramDay => ({ date, arbitrageEok: 0, nonArbitrageEok: totalEok, totalEok });
 
 describe("intradayChart", () => {
   it("현물이나 선물 값이 하나도 없으면 그래프가 없다", () => {
     expect(intradayChart(DAY, [], [bar(at("09:00"), 2_600)])).toBeNull();
     expect(intradayChart(DAY, [point("09:00", null, null, null, null)], [])).toBeNull();
+    expect(intradayChart(DAY, [point("09:00", null, null, null, 5)], [])).toBeNull();
   });
 
   it("시각 순으로 잇고 실패한 분에서 선을 끊는다", () => {
     const chart = intradayChart(DAY, POINTS, [])!;
     expect(chart.stops.map((stop) => stop.label)).toEqual(["09:00", "09:01", "09:02", "09:03"]);
     expect(chart.series.institution.map((segment) => segment.map((p) => p.value))).toEqual([[0, 30], [80]]);
-    expect(presentKeys(chart)).toEqual(["foreign", "institution", "individual", "program"]);
+    expect(presentKeys(chart)).toEqual(["foreign", "institution", "individual"]);
   });
 
-  it("가로축은 정규장 전체이고 보이는 선물 선이 밖으로 나가면 넓어진다", () => {
-    const chart = intradayChart(DAY, [point("08:45", null, null, null, null, 80), ...POINTS, point("16:10", null, null, null, null, -300)], [])!;
+  it("가로축은 정규장 전체이다", () => {
+    const chart = intradayChart(DAY, POINTS, [])!;
     const spot = linesRange(chart, ["foreign", "individual"]);
     expect([chart.markLabel(spot.from), chart.markLabel(spot.to), spot.min, spot.max]).toEqual(["09:00", "15:30", -200, 300]);
-    const withFutures = linesRange(chart, ["foreign", "futuresForeign"]);
-    expect([chart.markLabel(withFutures.from), chart.markLabel(withFutures.to), withFutures.min, withFutures.max]).toEqual(["08:45", "16:10", -300, 80]);
+  });
+
+  it("기관 세부와 차익·비차익 선을 읽고 비어 있는 세부는 선이 없다", () => {
+    const detail = { financialInvestment: 12, investmentTrust: -4, pensionFund: 0, privateFund: 3, insurance: 1, bank: 2, otherFinancial: 5, state: -7, otherCorporation: 9 };
+    const chart = intradayChart(DAY, [point("09:00", 1, 2, 3, null, { institutionDetailEok: detail, programArbitrageEok: 4, programNonArbitrageEok: -6 }), point("09:01", 1, 2, 3, null)], [])!;
+    expect(chart.series.financialInvestment.flat().map((p) => p.value)).toEqual([12]);
+    expect(chart.series.otherCorporation.flat().map((p) => p.value)).toEqual([9]);
+    expect(chart.series.arbitrage.flat().map((p) => p.value)).toEqual([4]);
+    expect(chart.series.nonArbitrage.flat().map((p) => p.value)).toEqual([-6]);
+    expect(presentKeys(chart)).toContain("state");
+    expect(presentKeys(intradayChart(DAY, POINTS, [])!)).not.toContain("bank");
   });
 
   it("지수 선은 그날 정규장 분봉만 쓰고 그 시각까지의 마지막 값을 읽는다", () => {
@@ -67,66 +75,64 @@ describe("periodChart", () => {
   const BARS = ["2026-11-03", "2026-11-04", ...DAYS].map((day, index) => bar(at("00:00", day), 2_500 + index));
 
   it("직전 거래일을 0으로 놓고 하루씩 더하며 지수 종가를 같은 날에 둔다", () => {
-    const chart = periodChart(INVESTORS, [program(DAYS[0]!, 5), program(DAYS[1]!, 5), program(DAYS[2]!, 5), program(DAYS[3]!, 5)], BARS, "day")!;
+    const chart = periodChart(INVESTORS, BARS, "day")!;
     expect(chart.series.foreign).toEqual([[0, 100, 70, 120, 130].map((value, index) => ({ at: index, value }))]);
     expect(chart.stops.map((stop) => stop.label)).toEqual(["2026.11.04", "2026.11.05", "2026.11.06", "2026.11.09", "2026.11.10"]);
     expect(chart.levels.map((level) => level.value)).toEqual([2_501, 2_502, 2_503, 2_504, 2_505]);
-    expect(lastValue(chart, "program")).toBe(20);
-    expect(presentKeys(chart)).not.toContain("futuresForeign");
+    expect(lastValue(chart, "foreign")).toBe(130);
+    expect(presentKeys(chart)).toEqual(["foreign", "institution", "individual"]);
   });
 
   it("주 단위는 그 주 마지막 거래일만 남기고 끝 금액은 그대로다", () => {
-    const chart = periodChart(INVESTORS, null, BARS, "week")!;
+    const chart = periodChart(INVESTORS, BARS, "week")!;
     expect(chart.stops.map((stop) => stop.label)).toEqual(["2026.11.04", "2026.11.06", "2026.11.10"]);
     expect(chart.series.foreign.flat().map((p) => p.value)).toEqual([0, 70, 130]);
     expect(chart.levels.map((level) => level.at)).toEqual([0, 2, 4]);
-    expect(presentKeys(chart)).not.toContain("program");
   });
 
   it("월 단위는 그 달 마지막 거래일만 남기고 해를 넘는 축은 연도를 붙인다", () => {
     const dates = ["2025-12-30", "2026-01-02", "2026-01-30", "2026-02-02"];
-    const chart = periodChart(dates.map((date) => investor(date, 10)), null, [], "month")!;
+    const chart = periodChart(dates.map((date) => investor(date, 10)), [], "month")!;
     expect(chart.stops.map((stop) => stop.label)).toEqual(["시작", "2025.12.30", "2026.01.30", "2026.02.02"]);
     expect(chart.series.foreign.flat().map((p) => p.value)).toEqual([0, 10, 30, 40]);
     expect(chart.markLabel(chart.to)).toBe("26.02.02");
-    expect(periodChart(INVESTORS, null, BARS, "day")!.markLabel(4)).toBe("11.10");
+    expect(periodChart(INVESTORS, BARS, "day")!.markLabel(4)).toBe("11.10");
   });
 
   it("지수 일봉이 없어도 누적선을 그리고 첫 점은 시작이라고 적는다", () => {
-    const chart = periodChart(INVESTORS, null, [], "day")!;
+    const chart = periodChart(INVESTORS, [], "day")!;
     expect(chart.levels).toEqual([]);
     expect(chart.stops[0]!.label).toBe("시작");
   });
 
   it("거래일이 없으면 그래프가 없다", () => {
-    expect(periodChart([], null, BARS, "day")).toBeNull();
+    expect(periodChart([], BARS, "day")).toBeNull();
   });
 });
 
 describe("creditChart", () => {
   const DAYS = ["2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10"];
   const CREDIT = DAYS.map((date, index) => ({ date, balanceEok: 190_000 + index * 500 }));
-  const BARS = DAYS.map((day, index) => bar(at("00:00", day), 2_500 + index));
 
-  it("앞날 잔고를 0으로 놓고 그 뒤 잔고의 차이를 그리며 지수 종가를 같은 날에 둔다", () => {
-    const chart = creditChart(CREDIT.toReversed(), BARS, "day")!;
+  it("앞날 잔고를 0으로 놓고 그 뒤 잔고의 차이를 그린다", () => {
+    const chart = creditChart(CREDIT.toReversed(), "day")!;
     expect(presentKeys(chart)).toEqual(["credit"]);
     expect(chart.series.credit).toEqual([[0, 500, 1_000, 1_500, 2_000].map((value, at) => ({ at, value }))]);
     expect(chart.stops.map((stop) => stop.label)).toEqual(["2026.11.04", "2026.11.05", "2026.11.06", "2026.11.09", "2026.11.10"]);
-    expect(chart.levels.map((level) => level.value)).toEqual([2_500, 2_501, 2_502, 2_503, 2_504]);
+    expect(chart.levels).toEqual([]);
     expect(chart.markLabel(chart.to)).toBe("11.10");
   });
 
   it("주 단위는 그 주 마지막 날만 남기고 해를 넘는 축은 연도를 붙인다", () => {
-    expect(creditChart(CREDIT, BARS, "week")!.series.credit.flat().map((p) => p.value)).toEqual([0, 1_000, 2_000]);
-    const chart = creditChart([{ date: "2025-12-30", balanceEok: 100 }, { date: "2026-01-02", balanceEok: 90 }], [], "day")!;
+    expect(creditChart(CREDIT, "week")!.series.credit.flat().map((p) => p.value)).toEqual([0, 1_000, 2_000]);
+    const chart = creditChart([{ date: "2025-12-30", balanceEok: 100 }, { date: "2026-01-02", balanceEok: 90 }], "day")!;
     expect(chart.series.credit.flat().map((p) => p.value)).toEqual([0, -10]);
     expect(chart.markLabel(0)).toBe("25.12.30");
   });
 
   it("하루뿐이면 그날을 0으로 두고 하나도 없으면 그래프가 없다", () => {
-    expect(creditChart([CREDIT[0]!], [], "day")!.series.credit).toEqual([[{ at: 0, value: 0 }, { at: 1, value: 0 }]]);
-    expect(creditChart([], BARS, "day")).toBeNull();
+    expect(creditChart([CREDIT[0]!], "day")!.series.credit).toEqual([[{ at: 0, value: 0 }, { at: 1, value: 0 }]]);
+    expect(creditChart([], "day")).toBeNull();
   });
 });
 

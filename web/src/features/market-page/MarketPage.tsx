@@ -1,42 +1,36 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
-import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { MARKET_REFRESH_MS, useMarketIndex } from "../../session/marketOverview";
+import { useMarketIndex } from "../../session/marketOverview";
 import { kstIsoDate } from "../../lib/kst";
 import { describeMarketDay, SESSION_LABEL, type MarketSession } from "../../lib/marketSession";
-import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { DataAgeNote } from "../data-age/DataAgeNote";
-import { Select } from "../menu/Select";
 import { EmptyState } from "../overlay/State";
 import type { FreshnessClock, FreshnessState } from "../pages/Freshness";
 import { PageFrame } from "../pages/PageFrame";
 import { linkUserText } from "../status/linkText";
 import { useOverviewOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
-import { Segmented } from "../ui/Segmented";
-import { BreadthXrayCard } from "./BreadthXrayCard";
-import { DisclosureRadarCard } from "./DisclosureRadarCard";
-import { CreditCard } from "./CreditCard";
-import { FlowCard } from "./FlowCard";
-import { MaThrustCard } from "./MaThrustCard";
-import { MarketSection } from "./MarketSection";
-import { PulseCard } from "./PulseCard";
-import { RrgQuadrantCard, type RrgPinRequest } from "./RrgQuadrantCard";
-import { SectionNav } from "./SectionNav";
-import { SectorCard } from "./SectorCard";
-import { TurnoverCard } from "./TurnoverCard";
+import { BreadthSection } from "./BreadthSection";
+import { DisclosuresSection } from "./DisclosuresSection";
+import { FeaturedSection } from "./FeaturedSection";
+import { LeadersSection } from "./LeadersSection";
+import { MarketBar } from "./MarketBar";
+import { type RrgPinRequest } from "./RrgQuadrantCard";
+import { SectorsSection } from "./SectorsSection";
+import { ThemesSection } from "./ThemesSection";
+import { TopSection } from "./TopSection";
+import { TurnoverCreditSection } from "./TurnoverCreditSection";
 import { formatSnapshotDayLabel } from "./derivedFormat";
-import { MARKET_SECTIONS, type MarketSectionId } from "./marketSections";
-import {
-  applyMarketUrlPatch,
-  parseMarketUrlState,
-  SCOPES,
-  type MarketUrlPatch,
-} from "./marketUrlState";
+import { applyMarketUrlPatch, parseMarketUrlState, type MarketUrlPatch, type RrgMode } from "./marketUrlState";
+import { scrollBehavior, scrollToView, useInitialScroll, useScrollSpy } from "./useMarketScroll";
+import { useTopSelection } from "./topSelection";
+import type { MarketView } from "./marketSections";
 import "./marketPage.css";
+
+const WAIT_KEY = "market";
 
 export interface ResolvedFreshness {
   phase: MarketOverviewPhase | null;
@@ -45,11 +39,10 @@ export interface ResolvedFreshness {
 }
 
 export function resolveFreshness(
-  scope: MarketOverviewScope,
   kospi: { data: MarketOverviewIndexCard | undefined; isError: boolean },
   kosdaq: { data: MarketOverviewIndexCard | undefined; isError: boolean },
 ): ResolvedFreshness {
-  const candidates = scope === "kospi" ? [kospi] : scope === "kosdaq" ? [kosdaq] : [kospi, kosdaq];
+  const candidates = [kospi, kosdaq];
   const cards = candidates
     .map((entry) => entry.data)
     .filter((entry): entry is MarketOverviewIndexCard => entry !== undefined);
@@ -81,7 +74,7 @@ export function formatClosedFreshness(receivedAt: number | null, isHolidayOrWeek
 export type MarketFreshnessView =
   | { kind: "empty"; failed: boolean }
   | { kind: "closed"; text: string }
-  | { kind: "live"; phase: MarketOverviewPhase; sessionLabel: string; receivedAt: number | null };
+  | { kind: "live"; phase: MarketOverviewPhase; receivedAt: number | null };
 
 function phaseOfSession(session: MarketSession): MarketOverviewPhase {
   switch (session) {
@@ -120,7 +113,6 @@ export function resolveMarketFreshness(
     view: {
       kind: "live",
       phase: phaseOfSession(day.session),
-      sessionLabel: day.sessionLabel,
       receivedAt: resolved.receivedAt,
     },
     clock: { receivedAt: resolved.receivedAt, live: true, failed: resolved.failed },
@@ -137,47 +129,41 @@ export function resolveMarketFreshnessView(
 
 function buildMarketFreshness(
   resolved: ResolvedFreshness,
-  scope: MarketOverviewScope,
   nowSec: number,
   serverClosed: boolean | undefined,
 ): FreshnessState {
   const { view, clock } = resolveMarketFreshness(resolved, nowSec, serverClosed);
   if (view.kind === "empty") {
-    return { clock, waitKey: scope, content: <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span> };
+    return { clock, waitKey: WAIT_KEY, content: <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span> };
   }
   if (view.kind === "closed") {
-    return { clock, waitKey: scope, content: <span data-phase="closed">{view.text}</span> };
+    return { clock, waitKey: WAIT_KEY, content: <span data-phase="closed">{view.text}</span> };
   }
   return {
     clock,
-    waitKey: scope,
+    waitKey: WAIT_KEY,
     content: (
-      <>
-        <span data-phase={view.phase}>{view.sessionLabel}</span>
+      <span data-phase={view.phase}>
         <DataAgeNote recordedAt={view.receivedAt} cadence="marketOverview" live />
-        <span>{MARKET_REFRESH_MS / 60_000}분마다 갱신</span>
-      </>
+      </span>
     ),
   };
 }
 
-function scrollBehavior(): ScrollBehavior {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "auto";
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-}
-
-const SCOPE_OPTIONS = SCOPES.map((entry) => ({ value: entry.id, label: entry.label }));
 
 export function MarketPage() {
   const [params, setParams] = useSearchParams();
-  const desktop = useMediaQuery(DESKTOP_QUERY);
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
   const indexEnabled = connected && indexOn;
-  const { view, scope, period, unit, sector, rrg } = parseMarketUrlState(params);
+  const { view, initialMarket, period, unit, rrg } = parseMarketUrlState(params);
+  const selection = useTopSelection(initialMarket);
   const [rrgPin, setRrgPin] = useState<RrgPinRequest | null>(null);
   const rrgScrollPending = useRef(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const cardsRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const change = useCallback(
     (patch: MarketUrlPatch) => {
@@ -186,80 +172,41 @@ export function MarketPage() {
     [setParams],
   );
 
-  const handleJumpRrg = useCallback(
-    (code: string) => {
-      change({ view: "rotation", rrg: "sectors" });
+  const pinRrg = useCallback(
+    (code: string, mode: RrgMode) => {
+      change({ rrg: mode });
       rrgScrollPending.current = true;
-      setRrgPin((current) => ({ code, seq: (current?.seq ?? 0) + 1 }));
+      setRrgPin((current) => ({ code, mode, seq: (current?.seq ?? 0) + 1 }));
     },
     [change],
   );
+  const pickSector = useCallback((code: string) => pinRrg(code, "sectors"), [pinRrg]);
+  const pickTheme = useCallback((code: string) => pinRrg(code, "themes"), [pinRrg]);
 
   useEffect(() => {
-    if (!rrgScrollPending.current || view !== "rotation") return;
+    if (!rrgScrollPending.current) return;
     const target = document.querySelector<HTMLElement>('[data-card="rrg"]');
     if (target === null) return;
     rrgScrollPending.current = false;
     target.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-  }, [rrgPin, view]);
+  }, [rrgPin]);
 
-  const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled && scope !== "kosdaq" });
-  const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled && scope !== "kospi" });
-  const resolved = resolveFreshness(scope, kospiQuery, kosdaqQuery);
-  const activeSection = MARKET_SECTIONS.find((section) => section.id === view) ?? MARKET_SECTIONS[0];
-  const sectorCard = (
-    <SectorCard
-      scope={scope}
-      selectedSector={sector}
-      onSelectSector={(code) => change({ sector: code })}
-      onJumpRrg={handleJumpRrg}
-      enabled={connected}
-    />
+  const spy = useScrollSpy(barRef, cardsRef, connected);
+  useInitialScroll(view, connected, contentRef);
+  const selectView = useCallback(
+    (next: MarketView) => {
+      scrollToView(next, scrollBehavior());
+      change({ view: next });
+    },
+    [change],
   );
-  const viewContent: Record<MarketSectionId, ReactNode> = {
-    pulse: (
-      <>
-        <PulseCard scope={scope} onScopeChange={(next) => change({ scope: next })} enabled={connected} />
-        {sectorCard}
-      </>
-    ),
-    flow: (
-      <>
-        <FlowCard
-          scope={scope}
-          period={period}
-          unit={unit}
-          picker={{ onPeriodChange: (next) => change({ period: next }), onUnitChange: (next) => change({ unit: next }) }}
-          enabled={connected}
-        />
-        <TurnoverCard scope={scope} period={period} unit={unit} enabled={connected} />
-        <CreditCard scope={scope} period={period} unit={unit} enabled={connected} />
-      </>
-    ),
-    rotation: (
-      <>
-        {sectorCard}
-        <RrgQuadrantCard scope={scope} mode={rrg} onModeChange={(next) => change({ rrg: next })} externalPin={rrgPin} enabled={connected} />
-      </>
-    ),
-    breadth: (
-      <>
-        <BreadthXrayCard scope={scope} enabled={connected} />
-        <MaThrustCard scope={scope} enabled={connected} />
-        <DisclosureRadarCard scope={scope} enabled={connected} />
-      </>
-    ),
-  };
+
+  const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled });
+  const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled });
+  const resolved = resolveFreshness(kospiQuery, kosdaqQuery);
 
   return (
-    <PageFrame
-      title="시장 종합"
-      freshness={
-        connected
-          ? (nowSec, serverClosed) => buildMarketFreshness(resolved, scope, nowSec, serverClosed)
-          : undefined
-      }
-    >
+    <PageFrame title="시장 종합" freshness={connected ? (nowSec, serverClosed) => buildMarketFreshness(resolved, nowSec, serverClosed) : undefined}>
       {!connected ? (
         <div className="mk-before-connect">
           <EmptyState title="시세 연결 전입니다" action="시스템 설정 열기" onAction={() => openSystemSettings("kiwoom")}>
@@ -267,31 +214,25 @@ export function MarketPage() {
           </EmptyState>
         </div>
       ) : (
-        <div className="mk-page" data-scope={scope}>
-          <div className="mk-bar">
-            <SectionNav active={view} onSelect={(next) => change({ view: next })} />
-            <div className="mk-controls">
-              {desktop ? (
-                <Segmented
-                  label="시장 범위"
-                  mode="pressed"
-                  value={scope}
-                  options={SCOPE_OPTIONS}
-                  onChange={(next) => change({ scope: next })}
-                />
-              ) : (
-                <Select
-                  label="시장 범위"
-                  value={scope}
-                  options={SCOPE_OPTIONS}
-                  onChange={(next) => change({ scope: next })}
-                  className="mk-phone-select"
-                />
-              )}
-            </div>
+        <div className="mk-page" ref={contentRef}>
+          <MarketBar barRef={barRef} active={spy.active} summaryShown={spy.summaryShown} onSelect={selectView} enabled={connected} />
+          <div className="mk-sections">
+            <TopSection
+              selection={selection}
+              period={period}
+              unit={unit}
+              picker={{ onPeriodChange: (next) => change({ period: next }), onUnitChange: (next) => change({ unit: next }) }}
+              cardsRef={cardsRef}
+              enabled={connected}
+            />
+            <LeadersSection enabled={connected} />
+            <TurnoverCreditSection period={period} unit={unit} enabled={connected} />
+            <SectorsSection rrgMode={rrg} onRrgModeChange={(next) => change({ rrg: next })} rrgPin={rrgPin} onPickSector={pickSector} enabled={connected} />
+            <ThemesSection selectedCode={rrg === "themes" && rrgPin?.mode === "themes" ? rrgPin.code : null} onPick={pickTheme} enabled={connected} />
+            <BreadthSection enabled={connected} />
+            <FeaturedSection enabled={connected} />
+            <DisclosuresSection enabled={connected} />
           </div>
-
-          <MarketSection section={activeSection}>{viewContent[view]}</MarketSection>
         </div>
       )}
     </PageFrame>

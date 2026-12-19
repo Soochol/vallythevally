@@ -3,7 +3,6 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewCreditDay } from "../../api/generated/MarketOverviewCreditDay";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
-import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
 import { kstIsoDate } from "../../lib/kst";
 import { formatKstClock } from "../../lib/time";
 import { crossesYear, isLastOfUnit, type FlowUnit } from "./flowPeriod";
@@ -13,18 +12,31 @@ export type Subject = (typeof SUBJECTS)[number];
 
 export const SUBJECT_LABEL: Record<Subject, string> = { individual: "개인", foreign: "외국인", institution: "기관", program: "프로그램" };
 
-export const LINE_KEYS = ["foreign", "institution", "individual", "program", "futuresForeign", "credit"] as const;
+export const BASE_LINES = ["foreign", "institution", "individual"] as const;
+export const INSTITUTION_DETAIL_LINES = ["financialInvestment", "investmentTrust", "pensionFund", "privateFund", "insurance", "bank", "otherFinancial", "state"] as const;
+export const OTHER_LINES = ["otherCorporation", "arbitrage", "nonArbitrage"] as const;
+export const TOGGLE_LINES = [...INSTITUTION_DETAIL_LINES, ...OTHER_LINES] as const;
+export const LINE_KEYS = [...BASE_LINES, ...TOGGLE_LINES, "credit"] as const;
 export type LineKey = (typeof LINE_KEYS)[number];
+export type ToggleLine = (typeof TOGGLE_LINES)[number];
 
-export const LINE_LABEL: Record<LineKey, string> = { ...SUBJECT_LABEL, futuresForeign: "선물 외국인", credit: "신용융자" };
-
-const INTRADAY_FIELD = {
-  individual: "individualEok",
-  foreign: "foreignEok",
-  institution: "institutionEok",
-  program: "programEok",
-  futuresForeign: "futuresForeignEok",
-} as const satisfies Record<Exclude<LineKey, "credit">, keyof MarketOverviewIntradayPoint>;
+export const LINE_LABEL: Record<LineKey, string> = {
+  foreign: "외국인",
+  institution: "기관계",
+  individual: "개인",
+  financialInvestment: "금융투자",
+  investmentTrust: "투신",
+  pensionFund: "연기금등",
+  privateFund: "사모펀드",
+  insurance: "보험",
+  bank: "은행",
+  otherFinancial: "기타금융",
+  state: "국가",
+  otherCorporation: "기타법인",
+  arbitrage: "차익",
+  nonArbitrage: "비차익",
+  credit: "신용융자",
+};
 
 const SESSION_OPEN_SECONDS = 9 * 3_600;
 const SESSION_CLOSE_SECONDS = 15.5 * 3_600;
@@ -78,9 +90,26 @@ function segmentsOf(points: readonly { at: number; value: number | null }[]): Pl
   return segments;
 }
 
-const intradayValue = (point: MarketOverviewIntradayPoint, key: LineKey): number | null => {
+function intradayRaw(point: MarketOverviewIntradayPoint, key: Exclude<LineKey, "credit">): bigint | number | null | undefined {
+  switch (key) {
+    case "foreign":
+      return point.foreignEok;
+    case "institution":
+      return point.institutionEok;
+    case "individual":
+      return point.individualEok;
+    case "arbitrage":
+      return point.programArbitrageEok;
+    case "nonArbitrage":
+      return point.programNonArbitrageEok;
+    default:
+      return point.institutionDetailEok?.[key];
+  }
+}
+
+export const intradayValue = (point: MarketOverviewIntradayPoint, key: LineKey): number | null => {
   if (key === "credit") return null;
-  const raw = point[INTRADAY_FIELD[key]];
+  const raw = intradayRaw(point, key);
   return raw === null || raw === undefined ? null : Number(raw);
 };
 
@@ -114,12 +143,7 @@ function runningTotals(dates: readonly string[], netByDate: ReadonlyMap<string, 
   ];
 }
 
-export function periodChart(
-  investors: readonly MarketOverviewInvestorDay[],
-  program: readonly MarketOverviewProgramDay[] | null,
-  dayBars: readonly Bar[],
-  unit: FlowUnit,
-): FlowChart | null {
+export function periodChart(investors: readonly MarketOverviewInvestorDay[], dayBars: readonly Bar[], unit: FlowUnit): FlowChart | null {
   if (investors.length === 0) return null;
   const dates = investors.map((day) => day.date);
   const closeByDate = new Map(dayBars.map((bar) => [kstIsoDate(bar.t), bar.c]));
@@ -135,12 +159,10 @@ export function periodChart(
     to: dates.length,
     stops: [...kept].map((at) => ({ at, label: at === 0 && dateBefore === undefined ? "시작" : dotted(labelAt(at)) })),
     series: {
+      ...byLine((): PlotPoint[][] => []),
       foreign: investorLine((day) => day.foreignEok),
       institution: investorLine((day) => day.institutionEok),
       individual: investorLine((day) => day.individualEok),
-      program: program === null || program.length === 0 ? [] : lineOf(new Map(program.map((day) => [day.date, day.totalEok]))),
-      futuresForeign: [],
-      credit: [],
     },
     levels: axis.flatMap((date, at) => {
       const close = date === null ? undefined : closeByDate.get(date);
@@ -150,7 +172,7 @@ export function periodChart(
   };
 }
 
-export function creditChart(days: readonly MarketOverviewCreditDay[], dayBars: readonly Bar[], unit: FlowUnit): FlowChart | null {
+export function creditChart(days: readonly MarketOverviewCreditDay[], unit: FlowUnit): FlowChart | null {
   const ordered = days.toSorted((a, b) => a.date.localeCompare(b.date));
   const base = ordered[0];
   if (base === undefined) return null;
@@ -159,7 +181,6 @@ export function creditChart(days: readonly MarketOverviewCreditDay[], dayBars: r
   const axis = [base.date, ...dates];
   const kept = new Set(axis.flatMap((_, at) => (at === 0 || isLastOfUnit(dates, at - 1, unit) ? [at] : [])));
   const changes = [{ at: 0, value: 0 }, ...shown.map((day, index) => ({ at: index + 1, value: day.balanceEok - base.balanceEok }))];
-  const closeByDate = new Map(dayBars.map((bar) => [kstIsoDate(bar.t), bar.c]));
   const empty = byLine((): PlotPoint[][] => []);
   const dayStart = crossesYear(base.date, dates.at(-1)!) ? 2 : 5;
   return {
@@ -167,10 +188,7 @@ export function creditChart(days: readonly MarketOverviewCreditDay[], dayBars: r
     to: dates.length,
     stops: [...kept].map((at) => ({ at, label: dotted(axis[at]!) })),
     series: { ...empty, credit: segmentsOf(changes.filter(({ at }) => kept.has(at))) },
-    levels: axis.flatMap((date, at) => {
-      const close = closeByDate.get(date);
-      return close === undefined || !kept.has(at) ? [] : [{ at, value: close }];
-    }),
+    levels: [],
     markLabel: (at) => dotted(axis[at]!.slice(dayStart)),
   };
 }

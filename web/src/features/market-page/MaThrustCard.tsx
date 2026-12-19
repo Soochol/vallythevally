@@ -1,34 +1,44 @@
+import { useState, type PointerEvent } from "react";
 import type { MarketOverviewMaHistoryPoint } from "../../api/generated/MarketOverviewMaHistoryPoint";
-import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketDerived } from "../../session/marketOverview";
-import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
 import { formatPercent, maSparklinePath, maSparklinePoints, thrustToneOf } from "./derivedFormat";
 import { formatCount } from "./marketFormat";
 
 const MA_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-derived)" } as const;
 const SPARK_W = 280;
-const SPARK_H = 68;
+const SPARK_H = 96;
 
 const shortDate = (date: string): string => date.slice(5).replace("-", ".");
 
 function MaSparkline({ history }: { history: readonly MarketOverviewMaHistoryPoint[] }) {
+  const [hovered, setHovered] = useState<number | null>(null);
   if (history.length === 0) return <EmptyNote>20거래일 추이 자료가 없습니다</EmptyNote>;
   const points = maSparklinePoints(history, SPARK_W, SPARK_H);
   const path = maSparklinePath(history, SPARK_W, SPARK_H);
   const single = points.length === 1 ? points[0]! : null;
   const first = history[0]!;
   const last = history.at(-1)!;
+  const shown = hovered === null ? last : history[hovered]!;
+  const onMove = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / Math.max(box.width, 1)));
+    setHovered(Math.round(fraction * (history.length - 1)));
+  };
   return (
     <div className="mk-ma-spark">
       <div className="mk-ma-spark-head">
         <span>20일선 위 비율 추이 (최근 {history.length}거래일)</span>
-        <strong className="mk-num">{formatPercent(last.above20Pct)}</strong>
+        <strong className="mk-num" data-testid="ma-hover">{hovered === null ? "" : `${shortDate(shown.date)} `}{formatPercent(shown.above20Pct)}</strong>
       </div>
-      <svg className="mk-ma-svg" viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} role="img" aria-label={`20일선 위 비율 ${history.length}거래일 추이 최신 ${formatPercent(last.above20Pct)}`} preserveAspectRatio="none">
-        <line className="mk-ma-midline" x1={0} x2={SPARK_W} y1={SPARK_H / 2} y2={SPARK_H / 2} vectorEffect="non-scaling-stroke" />
-        <path className="mk-ma-path" d={path} vectorEffect="non-scaling-stroke" />
-        {single !== null && <circle className="mk-ma-dot" cx={single.x} cy={single.y} r={3} />}
-      </svg>
+      <div className="mk-ma-plot" onPointerMove={onMove} onPointerLeave={() => setHovered(null)} data-testid="ma-pointer">
+        <svg className="mk-ma-svg" viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} role="img" aria-label={`20일선 위 비율 ${history.length}거래일 추이 최신 ${formatPercent(last.above20Pct)}`} preserveAspectRatio="none">
+          <line className="mk-ma-midline" x1={0} x2={SPARK_W} y1={SPARK_H / 2} y2={SPARK_H / 2} vectorEffect="non-scaling-stroke" />
+          <path className="mk-ma-path" d={path} vectorEffect="non-scaling-stroke" />
+          {single !== null && <circle className="mk-ma-dot" cx={single.x} cy={single.y} r={3} />}
+        </svg>
+        {hovered !== null && <span className="mk-lines-cursor" style={{ left: `${history.length === 1 ? 50 : (hovered / (history.length - 1)) * 100}%` }} />}
+      </div>
       <div className="mk-ma-dates" aria-hidden="true">
         <span>{shortDate(first.date)}</span>
         <span>50% 기준</span>
@@ -38,10 +48,10 @@ function MaSparkline({ history }: { history: readonly MarketOverviewMaHistoryPoi
   );
 }
 
-export function MaThrustCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
-  const query = useMarketDerived(scope, { enabled });
+export function MaThrustCard({ enabled }: { enabled: boolean }) {
+  const query = useMarketDerived("all", { enabled });
   return (
-    <CardShell title="이동평균선 위 종목" card="ma-thrust" basis={<ScopeBasisBadge scope={scope} />}>
+    <CardShell title="이동평균선 위 종목" card="ma-thrust">
       <Loaded query={query} label="이동평균선 위 종목" skeleton={MA_SKELETON}>
         {(card) => (
           <PartView part={card.maThrust} onRetry={() => void query.refetch()}>

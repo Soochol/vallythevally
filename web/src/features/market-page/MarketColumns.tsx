@@ -1,14 +1,12 @@
 import type { ReactNode } from "react";
 import type { Market } from "../../api/generated/Market";
-import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { MARKET_LABEL } from "./derivedFormat";
-import { marketsOf } from "./marketUrlState";
+import { MARKETS } from "./marketUrlState";
 
-export function MarketColumns({ scope, children }: { scope: MarketOverviewScope; children: (market: Market) => ReactNode }) {
-  const markets = marketsOf(scope);
+export function MarketColumns({ children }: { children: (market: Market) => ReactNode }) {
   return (
-    <div className="mk-markets" data-count={markets.length}>
-      {markets.map((market) => (
+    <div className="mk-markets">
+      {MARKETS.map((market) => (
         <section key={market} className="mk-market" data-market={market} aria-label={MARKET_LABEL[market]}>
           {children(market)}
         </section>

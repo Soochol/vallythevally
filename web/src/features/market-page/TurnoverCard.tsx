@@ -1,6 +1,5 @@
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
-import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketTurnover } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
@@ -8,9 +7,8 @@ import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MarketColumns, MarketHead } from "./MarketColumns";
 import { averageEok, crossesYear, PERIOD_LABEL, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit, type TurnoverBar } from "./flowPeriod";
 import { formatEok } from "./marketFormat";
-import { marketsOf } from "./marketUrlState";
 
-const TURNOVER_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-turnover)" } as const;
+const TURNOVER_SKELETON = { shape: "chart", minHeight: "var(--mk-compact-total)" } as const;
 
 const TURNOVER_LIST_LABEL: Record<FlowUnit, string> = { day: "일별 거래대금", week: "주별 하루 평균 거래대금", month: "월별 하루 평균 거래대금" };
 
@@ -72,16 +70,16 @@ function MarketTurnover({ market, period, unit, enabled }: { market: Market; per
   );
 }
 
-export function TurnoverCard({ scope, period, unit, enabled }: { scope: MarketOverviewScope; period: FlowPeriod; unit: FlowUnit; enabled: boolean }) {
+export function TurnoverCard({ period, unit, enabled }: { period: FlowPeriod; unit: FlowUnit; enabled: boolean }) {
   const on = useOverviewOn("turnover");
   const turnoverPeriod = turnoverPeriodOf(period);
-  const source = useMarketTurnover(marketsOf(scope)[0], turnoverPeriod, { enabled: enabled && on }).data?.context.source;
+  const source = useMarketTurnover("kospi", turnoverPeriod, { enabled: enabled && on }).data?.context.source;
   return (
     <CardShell title="거래대금 추이" card="turnover" source={source}>
       {!on ? (
         <FeedUnavailable />
       ) : (
-        <MarketColumns scope={scope}>
+        <MarketColumns>
           {(market) => <MarketTurnover market={market} period={turnoverPeriod} unit={unit} enabled={enabled} />}
         </MarketColumns>
       )}

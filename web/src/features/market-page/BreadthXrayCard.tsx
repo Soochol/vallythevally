@@ -1,13 +1,13 @@
 import { useState } from "react";
 import type { MarketOverviewHistogramBucket } from "../../api/generated/MarketOverviewHistogramBucket";
-import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewVenueShare } from "../../api/generated/MarketOverviewVenueShare";
-import { useMarketDerived } from "../../session/marketOverview";
+import { useMarketDerived, useMarketIndex } from "../../session/marketOverview";
+import { useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
-import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge, SnapshotBadge } from "./CardPart";
+import { CardShell, EmptyNote, Loaded, PartView, SnapshotBadge } from "./CardPart";
+import { breadthShares, formatOptionalCount } from "./breadth";
 import { bucketTone, formatPercent } from "./derivedFormat";
 import { formatCount, formatEok } from "./marketFormat";
-
 const XRAY_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-xray)" } as const;
 
 function HistogramPlot({ buckets, preMarketNxt }: { buckets: readonly MarketOverviewHistogramBucket[]; preMarketNxt: boolean }) {
@@ -57,61 +57,77 @@ function HistogramPlot({ buckets, preMarketNxt }: { buckets: readonly MarketOver
   );
 }
 
-function VenueShareView({ share }: { share: MarketOverviewVenueShare }) {
-  const total = share.krxTradeValueEok + share.nxtTradeValueEok;
+function VenueLine({ share }: { share: MarketOverviewVenueShare }) {
   return (
-    <div className="mk-venue-wrap">
-      <div className="mk-venue-bar" role="img" aria-label={`KRX ${formatPercent(share.krxRatioPct)} · NXT ${formatPercent(share.nxtRatioPct)}`}>
-        <i data-venue="krx" style={{ width: `${share.krxRatioPct}%` }} />
-        <i data-venue="nxt" style={{ width: `${share.nxtRatioPct}%` }} />
-      </div>
-      <dl className="mk-venue-stats">
-        <div className="mk-venue-cell" data-venue="krx">
-          <dt><i className="mk-venue-dot" data-venue="krx" aria-hidden="true" />KRX 정규장</dt>
-          <dd className="mk-venue-pct">{formatPercent(share.krxRatioPct)}</dd>
-          <dd className="mk-venue-amt">{formatEok(share.krxTradeValueEok)}</dd>
-        </div>
-        <div className="mk-venue-cell" data-venue="nxt">
-          <dt><i className="mk-venue-dot" data-venue="nxt" aria-hidden="true" />NXT 대체거래소</dt>
-          <dd className="mk-venue-pct">{formatPercent(share.nxtRatioPct)}</dd>
-          <dd className="mk-venue-amt">{formatEok(share.nxtTradeValueEok)}</dd>
-        </div>
-      </dl>
-      <p className="mk-venue-total">합산 거래대금 {formatEok(total)}</p>
-    </div>
+    <span className="mk-venue-line mk-num" data-testid="venue-share">
+      <span className="mk-venue-item" data-venue="krx">KRX 정규장 <b>{formatPercent(share.krxRatioPct)}</b> {formatEok(share.krxTradeValueEok)}</span>
+      <span className="mk-venue-item" data-venue="nxt">NXT 대체거래소 <b>{formatPercent(share.nxtRatioPct)}</b> {formatEok(share.nxtTradeValueEok)}</span>
+    </span>
   );
 }
 
-export function BreadthXrayCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
-  const query = useMarketDerived(scope, { enabled });
+function sumOf(values: readonly (number | null | undefined)[]): number | null {
+  const present = values.filter((value): value is number => value !== null && value !== undefined);
+  return present.length === 0 ? null : present.reduce((total, value) => total + value, 0);
+}
+
+function BreadthTotals({ enabled }: { enabled: boolean }) {
+  const indexOn = useOverviewOn("index");
+  const kospi = useMarketIndex("kospi", { enabled: enabled && indexOn }).data?.index;
+  const kosdaq = useMarketIndex("kosdaq", { enabled: enabled && indexOn }).data?.index;
+  const breadths = [kospi, kosdaq].flatMap((part) => (part?.status === "ok" ? [part.value.breadth] : []));
+  const rising = sumOf(breadths.map((breadth) => breadth.rising));
+  const flat = sumOf(breadths.map((breadth) => breadth.flat));
+  const falling = sumOf(breadths.map((breadth) => breadth.falling));
+  const upperLimit = sumOf(breadths.map((breadth) => breadth.upperLimit));
+  const lowerLimit = sumOf(breadths.map((breadth) => breadth.lowerLimit));
+  const shares = breadthShares({ rising, flat, falling, upperLimit, lowerLimit });
+  return (
+    <dl className="mk-breadth-totals" aria-label="코스피·코스닥 등락 합계" data-testid="breadth-totals">
+      <div className="mk-breadth-pair">
+        <dt>상승 <b className="mk-num" data-tone="up">{formatOptionalCount(rising)}</b></dt>
+        <dd className="mk-breadth-ratio" role="img" aria-label="상승 보합 하락 비율">
+          {shares !== null && (
+            <>
+              <i data-side="up" style={{ width: `${shares.up}%` }} />
+              <i data-side="flat" style={{ width: `${shares.flat}%` }} />
+              <i data-side="down" style={{ width: `${shares.down}%` }} />
+            </>
+          )}
+        </dd>
+        <dt>하락 <b className="mk-num" data-tone="down">{formatOptionalCount(falling)}</b></dt>
+      </div>
+      <div><dt>보합</dt><dd className="mk-num">{formatOptionalCount(flat)}</dd></div>
+      <div><dt>상한가 · 하한가</dt><dd className="mk-num"><span data-tone="up">{formatOptionalCount(upperLimit)}</span> · <span data-tone="down">{formatOptionalCount(lowerLimit)}</span></dd></div>
+    </dl>
+  );
+}
+
+export function BreadthXrayCard({ enabled }: { enabled: boolean }) {
+  const query = useMarketDerived("all", { enabled });
   const preMarketNxt = query.data?.histogramBasis === "nxtPreMarket";
+  const venue = query.data?.venueShare;
   return (
     <CardShell
       title="등락 종목"
       card="xray"
       basis={
         <>
-          <ScopeBasisBadge scope={scope} />
           {preMarketNxt && <Badge>NXT 장전</Badge>}
+          {venue?.status === "ok" && <SnapshotBadge day={venue.value.snapshotDay} />}
         </>
       }
+      controls={venue?.status === "ok" ? <VenueLine share={venue.value} /> : undefined}
     >
       <Loaded query={query} label="등락 종목" skeleton={XRAY_SKELETON}>
         {(card) => (
           <div className="mk-xray-grid">
             <section className="mk-xray-part" aria-label="등락률 9구간 분포">
-              <h4>등락률 9구간 분포</h4>
               <PartView part={card.histogram} onRetry={() => void query.refetch()}>
                 {(buckets) => <HistogramPlot buckets={buckets} preMarketNxt={card.histogramBasis === "nxtPreMarket"} />}
               </PartView>
             </section>
-            <section className="mk-xray-part mk-xray-venue" aria-label="거래소 거래대금 비중">
-              <div className="mk-part-head">
-                <h4>거래소 거래대금 비중 (KRX · NXT)</h4>
-                <SnapshotBadge day={card.venueShare.status === "ok" ? card.venueShare.value.snapshotDay : undefined} />
-              </div>
-              <PartView part={card.venueShare} onRetry={() => void query.refetch()}>{(share) => <VenueShareView share={share} />}</PartView>
-            </section>
+            <BreadthTotals enabled={enabled} />
           </div>
         )}
       </Loaded>

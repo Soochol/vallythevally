@@ -1,15 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { MARKET_SECTIONS, sectionOf } from "./marketSections";
+import { entryOfView, MARKET_NAV, MARKET_SECTIONS, MARKET_VIEWS, viewOf } from "./marketSections";
 
-describe("marketSections", () => {
-  it("보기는 요약, 수급, 업종·테마, 등락·공시 순서다", () => {
-    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["pulse", "flow", "rotation", "breadth"]);
-    expect(MARKET_SECTIONS.map((section) => section.title)).toEqual(["요약", "수급", "업종·테마", "등락·공시"]);
+describe("MARKET_SECTIONS", () => {
+  it("구획 순서와 제목", () => {
+    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["top", "leaders", "turnoverCredit", "sectors", "themes", "breadth", "featured", "disclosures"]);
+    expect(MARKET_SECTIONS.map((section) => section.title)).toEqual(["지수 · 누적 순매수", "순매수 상위 종목", "거래대금 · 신용융자", "업종 · 테마", "장중 테마", "등락 분포", "특징 종목", "주요 공시"]);
   });
 
-  it("모르는 보기 값은 요약으로 읽는다", () => {
-    expect(sectionOf("rotation")).toBe("rotation");
-    expect(sectionOf("stocks")).toBe("pulse");
-    expect(sectionOf(null)).toBe("pulse");
+  it("위 줄 단추는 표의 entry에서 나오고 보기마다 하나다", () => {
+    expect(MARKET_NAV.map((entry) => [entry.view, entry.label, entry.target])).toEqual([
+      ["flow", "수급", "top"],
+      ["rotation", "업종·테마", "sectors"],
+      ["breadth", "등락·공시", "breadth"],
+    ]);
+    expect(MARKET_NAV.map((entry) => entry.view)).toEqual([...MARKET_VIEWS]);
+  });
+
+  it("?view 값은 flow·rotation·breadth만 구획을 가리킨다", () => {
+    expect(viewOf("rotation")).toBe("rotation");
+    expect(viewOf("pulse")).toBeNull();
+    expect(viewOf("stocks")).toBeNull();
+    expect(viewOf(null)).toBeNull();
+    expect(entryOfView("rotation")).toBe("sectors");
   });
 });
