@@ -15,6 +15,7 @@ import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
 import type { VaultReply } from "../vault/protocol";
 import { SyncResetDialog } from "../vault-client/SyncResetDialog";
+import { VAULT_READY_TIMEOUT_MS, VAULT_UNAVAILABLE_TEXT } from "../vault-client/vaultFrame";
 import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
 import { useServerModeStore } from "../api/serverMode";
@@ -588,6 +589,44 @@ test.each([null, "kiwoom" as const])("직결 모드에서 한투 키만 있으�
     client.clear();
   } finally {
     useKeyPresenceStore.getState().setEngine("off");
+    cleanupMetas();
+  }
+});
+
+test("금고가 unavailable을 보내면 VAULT_UNAVAILABLE_TEXT 경고를 표시하고 ready가 오면 사라진다", () => {
+  const cleanupMetas = installVaultMetas();
+  try {
+    stubFetch(() => ({ body: {} }));
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    vault.deliver({ type: "unavailable" });
+    expect(screen.getByRole("alert").textContent).toBe(VAULT_UNAVAILABLE_TEXT);
+
+    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    client.clear();
+  } finally {
+    cleanupMetas();
+  }
+});
+
+test("금고 초기화 시간이 초과되면 VAULT_UNAVAILABLE_TEXT 경고를 표시한다", () => {
+  const cleanupMetas = installVaultMetas();
+  vi.useFakeTimers();
+  try {
+    stubFetch(() => ({ body: {} }));
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(VAULT_READY_TIMEOUT_MS + 1);
+    });
+    expect(screen.getByRole("alert").textContent).toBe(VAULT_UNAVAILABLE_TEXT);
+    client.clear();
+  } finally {
+    vi.useRealTimers();
     cleanupMetas();
   }
 });
