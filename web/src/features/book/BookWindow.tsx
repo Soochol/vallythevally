@@ -135,7 +135,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       ) : (
         <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} marginRate={market.symbolInfo?.marginRate} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       )}
-      <RelayLimitNotice code={code} />
+      {replay.kind === "live" && <RelayLimitNotice code={code} />}
       {(view !== null || headTime !== null) && (expectedBarActive ? (
         <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} panelControl={expectedPanel.headerControl} variant="book" />
       ) : expectedPanel.latch.phase === "ended_hold" ? (
