@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CREATABLE_WINDOW_KINDS } from "../../layout/kinds";
-import { filterWindowKindGroups, LINK_ROLE_DISPLAY, matchesWindowKind } from "./windowPalette";
+import { filterWindowKindGroups, matchesWindowKind } from "./windowPalette";
 
 describe("windowPalette", () => {
   test("빈 검색어는 모든 창 종류를 4개 묶음으로 돌려준다", () => {
@@ -39,10 +39,5 @@ describe("windowPalette", () => {
       { family: "tape", label: "호가·체결", kinds: ["book", "order", "tape_matrix", "premarket"] },
     ]);
     expect(filterWindowKindGroups("없는종류")).toEqual([]);
-  });
-
-  test("연동 역할별 표시 기호와 설명을 제공한다", () => {
-    expect(LINK_ROLE_DISPLAY.follows.glyph).toBe("↙");
-    expect(LINK_ROLE_DISPLAY.sends.glyph).toBe("↗");
   });
 });

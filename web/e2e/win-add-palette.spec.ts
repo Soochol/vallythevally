@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("창 더하기 팔레트는 4개 묶음 두 열 목록·연동 표시·꼬리 범례를 보이고 1280px 미만에서 트리거 글자를 숨긴다", async ({ page }) => {
+test("창 더하기 팔레트는 4개 묶음 두 열 목록·꼬리 안내를 보이고 화살표 표시 없이 1280px 미만에서 트리거 글자를 숨긴다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -45,10 +45,12 @@ test("창 더하기 팔레트는 4개 묶음 두 열 목록·연동 표시·꼬�
   const clipped = await menu.locator("[data-menu-label]").evaluateAll((labels) => labels.filter((label) => label.scrollWidth > label.clientWidth).map((label) => label.textContent));
   expect(clipped).toEqual([]);
 
-  await expect(kindItem(page, "차트")).toContainText("↙");
-  await expect(kindItem(page, "관심종목")).toContainText("↗");
-  await expect(menu).toContainText("종목을 따름");
-  await expect(menu).toContainText("종목을 보냄");
+  await expect(menu.locator(".window-palette-link")).toHaveCount(0);
+  await expect(menu).not.toContainText("↙");
+  await expect(menu).not.toContainText("↗");
+  await expect(menu).not.toContainText("연동 색");
+  await expect(menu).not.toContainText("종목을 따름");
+  await expect(menu).not.toContainText("종목을 보냄");
   await expect(menu).toContainText("누른 채 고르면 열어 둠");
 
   await page.keyboard.press("Escape");
@@ -58,6 +60,27 @@ test("창 더하기 팔레트는 4개 묶음 두 열 목록·연동 표시·꼬�
   await page.setViewportSize({ width: 1180, height: 900 });
   await expect(addButton(page)).toBeVisible();
   await expect(addButton(page).locator("span")).toBeHidden();
+});
+
+test("도킹 묶음 + 창 더하기 팔레트에도 화살표 표시와 연동 색 안내가 없다", async ({ page, scenario }) => {
+  const uiState = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...uiState, placementMode: "dock", revision: uiState.revision + 1 });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await page.getByRole("button", { name: "이 묶음에 창 더하기" }).first().click();
+  const groupMenu = palette(page);
+  await expect(groupMenu).toBeVisible();
+  await expect(groupMenu.locator(".window-palette-link")).toHaveCount(0);
+  await expect(groupMenu).not.toContainText("↙");
+  await expect(groupMenu).not.toContainText("↗");
+  await expect(groupMenu).not.toContainText("연동 색");
+  await expect(groupMenu).not.toContainText("종목을 따름");
+  await expect(groupMenu).not.toContainText("종목을 보냄");
+  await expect(groupMenu).toContainText("누른 채 고르면 열어 둠");
+  await page.keyboard.press("Escape");
+  await expect(groupMenu).toBeHidden();
 });
 
 test("팔레트 검색은 이름과 초성으로 종류를 좁히고 Enter로 첫 항목을 더하며 없는 검색어는 안내를 보인다", async ({ page, scenario }) => {
@@ -141,7 +164,7 @@ test("Shift를 누른 채 클릭하거나 Enter를 누르면 팔레트를 열어
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(3);
 });
 
-test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 연동 표시·차트 8개 한도 사유가 겹침 없이 보인다", async ({ page, scenario }) => {
+test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 차트 8개 한도 사유가 겹침 없이 보인다", async ({ page, scenario }) => {
   const base = scenario.documents.layout();
   const chartBase = base.windows.find((w) => w.kind === "chart")!;
   const extraCharts = Array.from({ length: 7 }, (_, i) => ({ ...chartBase, id: `cell-${i + 1}` }));
@@ -169,9 +192,8 @@ test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 연동 
   expect(menuBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 1);
 
   const tradesRow = kindItem(page, "체결");
-  const labelBox = (await tradesRow.locator("[data-menu-label]").boundingBox())!;
-  const linkBox = (await tradesRow.locator(".window-palette-link").boundingBox())!;
-  expect(linkBox.x).toBeGreaterThanOrEqual(labelBox.x + labelBox.width);
+  await expect(tradesRow.locator("[data-menu-label]")).toBeVisible();
+  await expect(tradesRow.locator(".window-palette-link")).toHaveCount(0);
   await expect(menu.locator("[data-menu-hint]")).toHaveCount(0);
 
   const chartTile = kindItem(page, "차트");
