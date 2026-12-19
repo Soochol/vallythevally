@@ -36,7 +36,7 @@ import type { ToastUndo } from "./selection";
 
 const applied = (result: DropResult, unchanged: Watchlist): Watchlist => ("list" in result ? result.list : unchanged);
 
-function currentWatchlistSymbolCap(): number | null {
+export function currentWatchlistSymbolCap(): number | null {
   return watchlistSymbolCap(useKeyPresenceStore.getState(), useServerModeStore.getState().kind === "public");
 }
 

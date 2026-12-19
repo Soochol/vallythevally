@@ -5,13 +5,13 @@ import { defaultPutGroup } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useUiStore } from "../../stores/ui";
-import { resolveList, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { resolveList, useWatchlists } from "../../stores/watchlist";
 import { usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { usePhoneShellStore } from "../phone-shell";
 import { getPhoneChart } from "../surface/surfacePort";
 import { ClockIcon, StarIcon, TargetIcon } from "../../ui/icons";
-import { putSymbolWithToast } from "../watch/groupActions";
+import { putWatchSymbol, removeSymbolFromWatchlist } from "../watch/watchlistEdits";
 
 export interface StockActionBarProps {
   readonly symbol: SymbolCode;
@@ -37,8 +37,7 @@ export function StockActionBar({
 
   const toggleWatchlist = () => {
     if (inWatchlist) {
-      useWatchlistStore.getState().remove(activeList.id, symbol);
-      useSelectionStore.getState().showToast(`관심종목에서 뺐습니다: ${info?.name ?? symbol}`);
+      removeSymbolFromWatchlist(activeList.id, { code: symbol, name: info?.name ?? symbol });
       return;
     }
     const targetInfo: SymbolInfo = info ?? {
@@ -50,7 +49,7 @@ export function StockActionBar({
     };
     const groupId = defaultPutGroup(activeList, null) ?? activeList.groups[0]?.id;
     if (!groupId) return;
-    putSymbolWithToast(activeList, targetInfo, groupId);
+    putWatchSymbol(activeList, targetInfo, groupId);
   };
 
   const toggleReplay = () => {

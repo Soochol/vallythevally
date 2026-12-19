@@ -3,7 +3,7 @@ import type { Watchlist } from "../api/generated/Watchlist";
 import { assertGrouped } from "./watchlist";
 import { useSelectionStore } from "../stores/selection";
 import { useWatchlistStore } from "../stores/watchlist";
-import { applyWatchPackToList } from "../features/watch/membershipActions";
+import { applyWatchPackToList } from "../features/watch/watchlistEdits";
 import { addWatchPack, addWatchPackResult, DEFAULT_WATCH_PACK, THEME_WATCH_PACKS, WATCH_PACKS } from "./watchPacks";
 
 beforeEach(() => {

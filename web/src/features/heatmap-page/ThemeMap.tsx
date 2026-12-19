@@ -13,7 +13,8 @@ import type { Arrangement, SnapshotRow } from "./arrange";
 import { type NavDirection, nearestInDirection } from "./mapNav";
 import type { HeatmapSettings } from "./settings";
 import { TileMenu, type TileMenuState } from "./TileMenu";
-import { addSymbolToThemeNow, addToWatchlist, removeSymbolFromThemeNow, type ThemeChoice } from "./themeQuickEdit";
+import { addSymbolToThemeNow, removeSymbolFromThemeNow, type ThemeChoice } from "./themeQuickEdit";
+import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
 import type { TileRect } from "./treemap";
 import { type Size, useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
@@ -513,7 +514,7 @@ export const ThemeMap = memo(function ThemeMap({
           themeName={theme.name}
           themeTraded={themeTraded}
           onSend={() => send({ code: sheetRow.code, name: sheetRow.name })}
-          onAddToWatchlist={() => addToWatchlist(sheetRow.code, sheetRow.name)}
+          onAddToWatchlist={() => putWatchSymbolAtPutTarget({ code: sheetRow.code, name: sheetRow.name })}
           onRemove={() => {
             if (edit) edit.removeSymbol(theme.id, sheetRow.code, sheetRow.name);
             else void removeSymbolFromThemeNow(client, theme, sheetRow.code, sheetRow.name);
@@ -530,7 +531,7 @@ export const ThemeMap = memo(function ThemeMap({
           menu={menu}
           root={map}
           onSend={() => send({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
-          onAddToWatchlist={() => addToWatchlist(menu.code, names.get(menu.code) ?? menu.code)}
+          onAddToWatchlist={() => putWatchSymbolAtPutTarget({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
           onShowThemes={() => setMenu({ ...menu, kind: "themes" })}
           onBack={() => setMenu({ ...menu, kind: "actions" })}
           onAdd={(target) => {

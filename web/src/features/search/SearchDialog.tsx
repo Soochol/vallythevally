@@ -19,8 +19,7 @@ import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { resolveList, useWatchlists } from "../../stores/watchlist";
 import { watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
-import { putSymbolWithToast } from "../watch/groupActions";
-import { removeSymbolFromAllWatchlists } from "../watch/membershipActions";
+import { putWatchSymbol, removeSymbolFromAllWatchlists } from "../watch/watchlistEdits";
 import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PutTargetPill } from "./PutTargetPill";
@@ -137,11 +136,11 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   }, [activeIndex, ids, contents]);
 
   const put = (info: SymbolInfo) => {
-    putSymbolWithToast(targetList, info, putGroup.id, putAbove?.before, putAbove?.above);
+    putWatchSymbol(targetList, info, putGroup.id, putAbove?.before, putAbove?.above);
   };
   const toggleOrAdd = (info: SymbolInfo, toggle: boolean) => {
     if (toggle && allSymbols.has(info.code)) {
-      removeSymbolFromAllWatchlists(info.code, info.name);
+      removeSymbolFromAllWatchlists(info);
     } else put(info);
   };
   const chooseSymbol = (info: SymbolInfo, action: "open" | "watch" | "toggleWatch" | "compare" | "page" | "tape-cell") => {

@@ -17,7 +17,7 @@ import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { searchAtEnd } from "./memoActions";
+import { searchAtEnd } from "./watchlistEdits";
 import { WatchPanel } from "./Watchlist";
 
 const WINDOW = windowId("watchlist");

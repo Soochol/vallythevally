@@ -5,12 +5,8 @@ import type { WindowId } from "../../layout/kinds";
 import { toward } from "../../lib/josa";
 import { type DropRefusal, dropRow, type DropTarget, type WatchRowRef } from "../../lib/watchlist";
 import { hasDraggedSymbol, readDraggedSymbol, type SymbolDragPayload, useSymbolDragStore } from "../../stores/symbolDrag";
-import { useSelectionStore } from "../../stores/selection";
-import { useWatchlistStore } from "../../stores/watchlist";
-import { putSymbolWithToast } from "./groupActions";
-import { dropRowAcrossListsAction } from "./listActions";
-import { removalUndo } from "./removalUndo";
 import type { EdgeScroll } from "./useEdgeScroll";
+import { dropWatchRow, putWatchSymbol, reorderWatchRow } from "./watchlistEdits";
 import type { RowDrag } from "./WatchRow";
 
 const COPY_KEY_IS_OPTION = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -164,7 +160,7 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
 
   const dropExternalSection = (e: React.DragEvent, toList: Watchlist, groupId: string, before: SymbolCode | null) => {
     finishExternalDrop(e, (payload) => {
-      putSymbolWithToast(toList, payload, groupId, before);
+      putWatchSymbol(toList, payload, groupId, before);
     });
   };
 
@@ -221,27 +217,14 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
     }
     e.preventDefault();
     e.stopPropagation();
-    const store = useWatchlistStore.getState();
     const current = dragged;
     if (current !== null) {
-      const fromOwner = listAt(current.listId);
-      if (current.listId === listId) {
-        if (current.row.groupId === target.groupId) {
-          if (sameSectionIndex !== null) store.move(listId, current.row, sameSectionIndex);
-        } else {
-          const how = howFor(e, current, listId, target.groupId);
-          if (fromOwner !== null && "list" in dropRow(fromOwner.list, current.row, target, how)) {
-            const name = useSymbolDragStore.getState().payload?.name ?? current.row.code;
-            const place = placeNameOf(owner.list, owner.cell, target.groupId);
-            const undo = removalUndo(store.dropRow(listId, current.row, target, how));
-            useSelectionStore.getState().showToast(`${how === "copy" ? "복사했습니다" : "옮겼습니다"}: ${name}${place === null ? "" : ` → ${place}`}`, undo ?? undefined);
-            onFocusRow({ code: current.row.code, groupId: target.groupId });
-          }
-        }
+      if (current.listId === listId && current.row.groupId === target.groupId) {
+        if (sameSectionIndex !== null) reorderWatchRow(listId, current.row, sameSectionIndex);
       } else {
         const how = howFor(e, current, listId, target.groupId);
         const name = useSymbolDragStore.getState().payload?.name ?? current.row.code;
-        if (dropRowAcrossListsAction(current.listId, current.row, listId, target.groupId, target.before, how, name)) {
+        if (dropWatchRow(current.listId, current.row, listId, target, how, name)) {
           onFocusRow({ code: current.row.code, groupId: target.groupId });
         }
       }

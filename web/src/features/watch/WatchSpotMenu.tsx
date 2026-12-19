@@ -5,7 +5,7 @@ import { shortcutOf } from "../../lib/hotkeys";
 import { useActionKeys } from "../../stores/ui";
 import { PlusIcon, TrashIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { eraseMemo, insertMemoAboveMemo, insertMemoAtEnd, searchAboveMemo, searchAtEnd } from "./memoActions";
+import { eraseMemo, insertMemoAboveMemo, insertMemoAtEnd, searchAboveMemo, searchAtEnd } from "./watchlistEdits";
 import { memoTitle } from "./MemoRow";
 
 export interface WatchSpotMenuState {

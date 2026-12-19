@@ -1,20 +1,11 @@
 import { type CSSProperties, type RefObject, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import {
-  allWatchlistSymbols,
-  createList,
-  newWatchlistOffer,
-  putSymbol,
-} from "../../lib/watchlist";
-import { useWatchlistSymbolCap } from "../../stores/keyPresence";
-import { useSelectionStore } from "../../stores/selection";
-import { useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { newWatchlistOffer } from "../../lib/watchlist";
+import { useWatchlists } from "../../stores/watchlist";
 import { CloseIcon, PlusIcon } from "../../ui/icons";
-import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { removeSymbolFromAllWatchlists, toggleWatchList } from "./membershipActions";
-import { removalUndo } from "./removalUndo";
+import { putSymbolInNewWatchlist, removeSymbolFromAllWatchlists, toggleWatchList } from "./watchlistEdits";
 
 export function symbolMembershipHint(lists: readonly Watchlist[], code: SymbolCode): string {
   const matched = lists.filter((list) => list.symbols.includes(code));
@@ -66,7 +57,6 @@ export function WatchGroupPickerMenu({
   onClose,
 }: WatchGroupPickerProps) {
   const lists = useWatchlists();
-  const cap = useWatchlistSymbolCap();
   const [typed, setTyped] = useState("");
   const trimmed = typed.trim();
   const needle = trimmed.toLocaleLowerCase();
@@ -77,30 +67,7 @@ export function WatchGroupPickerMenu({
 
   const createAndAdd = () => {
     if (offer === null || !offer.ok) return;
-    const listId = crypto.randomUUID();
-    const firstGroupId = crypto.randomUUID();
-    let limitHit = false;
-    const removal = useWatchlistStore.getState().editListsWithUndo((current) => {
-      const created = createList(current, listId, offer.name, firstGroupId);
-      if (created === null) return null;
-      const target = created.at(-1)!;
-      const added = putSymbol(target, code, firstGroupId, null, cap, cap === null ? undefined : allWatchlistSymbols(current));
-      if (added.outcome === "limit") {
-        limitHit = true;
-        return null;
-      }
-      if (added.outcome !== "added" && added.outcome !== "joined") return null;
-      return [...created.slice(0, -1), added.list];
-    });
-    const selection = useSelectionStore.getState();
-    if (limitHit && cap !== null) {
-      selection.showToast(watchlistCapToast(cap));
-      return;
-    }
-    if (removal !== null) {
-      selection.showToast(`${name} · '${offer.name}'에 넣었습니다`, removalUndo(removal) ?? undefined);
-      setTyped("");
-    }
+    if (putSymbolInNewWatchlist(offer.name, { code, name })) setTyped("");
   };
 
   const items: MenuItem[] = [
@@ -113,7 +80,7 @@ export function WatchGroupPickerMenu({
         value: list.id,
         hint: isLastChecked ? "끄면 관심종목에서 빠짐" : `${list.symbols.length}`,
         checked: included,
-        onSelect: () => toggleWatchList(list.id, code, name),
+        onSelect: () => toggleWatchList(list.id, { code, name }),
       };
     }),
     ...(offer !== null ? [
@@ -136,7 +103,7 @@ export function WatchGroupPickerMenu({
         label: "관심종목에서 완전히 빼기",
         danger: true,
         keepOpen: true,
-        onSelect: () => removeSymbolFromAllWatchlists(code, name),
+        onSelect: () => removeSymbolFromAllWatchlists({ code, name }),
       } satisfies MenuItem,
     ] : []),
   ];
