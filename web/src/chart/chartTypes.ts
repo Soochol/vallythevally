@@ -129,12 +129,15 @@ export interface ControllerDeps {
   onSource?: (source: ChartSource | null) => void;
 }
 
-export interface ChartViewportSnapshot {
+export interface ChartBarsView {
   readonly bars: readonly Bar[];
   readonly hasOlderBars: boolean;
-  readonly venue: ShownVenue | null;
   readonly symbol: SymbolCode | null;
   readonly period: Period | null;
+}
+
+export interface ChartViewportSnapshot extends ChartBarsView {
+  readonly venue: ShownVenue | null;
   readonly ready: boolean;
   readonly plotRect: {
     readonly left: number;

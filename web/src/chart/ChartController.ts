@@ -1,7 +1,6 @@
 import {
   createChart,
   type IChartApi,
-  type Logical,
   PriceScaleMode,
   type UTCTimestamp,
 } from "lightweight-charts";
@@ -38,6 +37,7 @@ import {
   barIndexAtOrAfter,
   type CellStatus,
   type CellView,
+  type ChartBarsView,
   type ChartTickReplayConfig,
   type ChartViewportSnapshot,
   type ControllerDeps,
@@ -78,8 +78,9 @@ import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { ChartViewport } from "./chartViewport";
 import { minuteBarsFitting, RIGHT_OFFSET } from "./initialRange";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";
+import { readTimeScaleCoords } from "./timeScaleCoords";
 
-export type { CellStatus, CellView, ChartTickReplayConfig, ChartViewportSnapshot, ControllerDeps, HistoryEnd, JumpRequest };
+export type { CellStatus, CellView, ChartBarsView, ChartTickReplayConfig, ChartViewportSnapshot, ControllerDeps, HistoryEnd, JumpRequest };
 
 const USER_MOVE_STARTS = ["mousedown", "touchstart"] as const;
 const USER_MOVE_ENDS = ["mouseup", "touchend", "touchcancel"] as const;
@@ -976,17 +977,27 @@ export class ChartController {
     };
   }
 
+  barsView(): ChartBarsView | null {
+    return this.disposed ? null : this.readBarsView();
+  }
+
+  private readBarsView(): ChartBarsView {
+    return {
+      bars: this.bars,
+      hasOlderBars: this.history?.nextBefore !== null && this.history?.nextBefore !== undefined,
+      symbol: this.view?.symbol ?? null,
+      period: this.view?.period ?? null,
+    };
+  }
+
   viewportSnapshot(): ChartViewportSnapshot | null {
     if (this.disposed) return null;
     const pane = this.legendScheduler.firstNotifiedPaneBounds() ?? { top: 0, height: this.chart.panes()[0]?.getHeight() ?? 0 };
     const timeScale = this.chart.timeScale();
-    const spacing = timeScale.options().barSpacing;
+    const { barSpacing, logicalToX } = readTimeScaleCoords(timeScale);
     return {
-      bars: this.bars,
-      hasOlderBars: this.history?.nextBefore !== null && this.history?.nextBefore !== undefined,
+      ...this.readBarsView(),
       venue: this.view?.venue ?? null,
-      symbol: this.view?.symbol ?? null,
-      period: this.view?.period ?? null,
       ready: this.ready !== null,
       plotRect: {
         left: 0,
@@ -994,15 +1005,12 @@ export class ChartController {
         width: Math.max(0, timeScale.width()),
         height: pane.height,
       },
-      barSpacing: Number.isFinite(spacing) && spacing > 0 ? spacing : 8,
+      barSpacing,
       xToLogical: (plotX) => {
         const logical = timeScale.coordinateToLogical(plotX);
         return logical !== null && Number.isFinite(logical) ? logical : null;
       },
-      logicalToX: (index) => {
-        const coord = timeScale.logicalToCoordinate(index as Logical);
-        return coord !== null && Number.isFinite(coord) ? coord : null;
-      },
+      logicalToX,
     };
   }
 
