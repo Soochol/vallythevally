@@ -865,6 +865,21 @@ describe("BarFeed fillOlder", () => {
     expect(calls[3]!.q.before).toBe(9500);
   });
 
+  test("중간 실패의 prepended 안에서 dispose하면 olderFailed를 알리지 않는다", async () => {
+    const { feed, calls, events, flush } = harness(undefined, {
+      onPrepended: (f) => f.dispose(),
+    });
+    feed.open(key("005930", "D"));
+    calls[0]!.resolve(page(run(10_000, 500), 10_000));
+    await flush();
+    feed.fillOlder(1500);
+    calls[1]!.resolve(page(run(9500, 500), 9500));
+    await flush();
+    calls[2]!.reject(new ApiRequestError("kiwoom_unavailable", "x"));
+    await flush();
+    expect(events).toEqual(["reset 500", "prepend 500"]);
+  });
+
   test("다시 열면 모으던 것을 버리고 이전 요청을 취소한다", async () => {
     vi.useFakeTimers();
     const signals: AbortSignal[] = [];
