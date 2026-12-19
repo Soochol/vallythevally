@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { symbolInfoQuery } from "../../api/queries";
 import { useServerClock } from "../../api/serverClock";
 import { useServerModeStore } from "../../api/serverMode";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
 import { useWizardStore } from "../../stores/setupWizardOpen";
-import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { QuoteCells, quoteCellIds } from "../watch/QuoteCells";
 import { RelayLimitChip } from "./RelayLimitChip";
@@ -93,6 +94,36 @@ test("키 없는 사용자는 상태 줄 설명에서 실시간이 아닌 종목
 });
 
 const ETF_INFO = { code: "069500", name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled: false } as const;
+const NXT_STOCK_INFO = { code: "005930", name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true } as const;
+
+test("서버가 오늘을 휴장이라고 알린 날에는 NXT 종목이 거절을 받아도 안내 줄을 렌더하지 않는다", () => {
+  const client = createTestQueryClient();
+  client.setQueryData(symbolInfoQuery(NXT_STOCK_INFO.code).queryKey, NXT_STOCK_INFO);
+  useServerModeStore.setState({ kind: "public", marketClosedToday: true });
+  useRelayLimitsStore.setState({ reasons: { [NXT_STOCK_INFO.code]: "not_collected" } });
+  renderWithProviders(<RelayLimitNotice code={NXT_STOCK_INFO.code} />, { client });
+  expect(screen.queryByTestId("relay-limit-notice")).toBeNull();
+});
+
+test("장이 열린 날에는 NXT 종목에 거절 문구를 보이고 비NXT ETF는 정규장 마감 뒤 숨긴다", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-11-27T16:30:00+09:00"));
+  const client = createTestQueryClient();
+  client.setQueryData(symbolInfoQuery(NXT_STOCK_INFO.code).queryKey, NXT_STOCK_INFO);
+  client.setQueryData(symbolInfoQuery(ETF_INFO.code).queryKey, ETF_INFO);
+  useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+  useRelayLimitsStore.setState({ reasons: { [NXT_STOCK_INFO.code]: "not_collected", [ETF_INFO.code]: "not_collected" } });
+  renderWithProviders(
+    <>
+      <RelayLimitNotice code={NXT_STOCK_INFO.code} />
+      <RelayLimitNotice code={ETF_INFO.code} />
+    </>,
+    { client },
+  );
+  const notices = screen.getAllByTestId("relay-limit-notice");
+  expect(notices).toHaveLength(1);
+  expect(notices[0]!.textContent).toBe("실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 처음 받은 값만 보입니다");
+});
 
 test("실시간 자리를 받지 못한 관심종목 줄도 배지·점 없이 평소 가격 색으로 보인다", () => {
   harnessState.quotes.set("069500", {
