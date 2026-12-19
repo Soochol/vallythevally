@@ -1,7 +1,9 @@
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
-import { isPastViewPeriod } from "../../chart/jumpBadge";
+import type { KstDate } from "../../api/generated/KstDate";
+import { isPastViewPeriod, jumpBadgeWeekday } from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
+import { useMatchedDay } from "../../stores/matchedDay";
 import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
 import { useSymbolInfo } from "../../api/queries";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
@@ -9,7 +11,8 @@ import { useCell, useLayoutStore } from "../../stores/layout";
 import { isReplayPlaying, useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
 import { useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
-import { ClockIcon, MoreIcon } from "../../ui/icons";
+import { ClockIcon, CloseIcon, MoreIcon } from "../../ui/icons";
+import { clearCellMatchedDay } from "../jump/matchedDayAction";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
@@ -90,6 +93,36 @@ function ChartReplayToggle({ cellId, variant, available }: { cellId: WindowId; v
   );
 }
 
+function matchedDayChipLabel(date: KstDate): string {
+  const weekday = jumpBadgeWeekday(date);
+  return weekday ? `매칭일 ${date} ${weekday}` : `매칭일 ${date}`;
+}
+
+function ChartMatchedDayChip({ cellId, date }: { cellId: WindowId; date: KstDate }) {
+  const label = matchedDayChipLabel(date);
+  return (
+    <span
+      className="inline-flex flex-none items-center gap-1 h-[var(--ctl-s)] pl-2 pr-0 rounded-m bg-raised text-text-2 text-xs font-medium leading-none whitespace-nowrap tabular-nums phone:hidden"
+      data-chart-control=""
+      data-matched-day={date}
+      data-matched-day-chip={cellId}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <span>{label}</span>
+      <button
+        type="button"
+        className="inline-flex flex-none items-center justify-center h-full px-1 rounded-m text-text-3 hover:bg-hover hover:text-text"
+        data-matched-day-close={cellId}
+        aria-label="매칭일 표시 닫기"
+        title="매칭일 표시 닫기"
+        onClick={() => clearCellMatchedDay(cellId, { returnToLatest: true })}
+      >
+        <CloseIcon size={12} />
+      </button>
+    </span>
+  );
+}
+
 export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
   const root = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -97,6 +130,8 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const cell = useCell(cellId);
   const settingsModified = useChartSettingsModified(cell);
   const pastView = useJumpBadge(cellId) !== null;
+  const matchedDay = useMatchedDay(cellId);
+  const showMatchedDayChip = matchedDay !== null && !pastView;
   const calendarOpen = useJumpCalendarOpen(cellId);
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   const hasSimilar = useSimilarWindowForCell(cellId) !== null;
@@ -107,18 +142,23 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
     width,
     variant,
     pastView,
+    matchedDay: showMatchedDayChip,
     hasPastViewAction: isPastViewPeriod(cell.period),
     hasSimilar,
     hasReplay,
   });
   const foldExtras = layout.tools === "more-keep-jump";
   const folded = layout.tools !== "inline";
+  const pinJumpChip = foldExtras && pastView;
+  const pinMatchedDayChip = foldExtras && showMatchedDayChip;
+  const calendarFolded = folded && !pinJumpChip;
   if (!folded && open) setOpen(false);
   const leadingTools = (
     <>
       <SimilarChartHeadTools cellId={cellId} />
       <ChartReplayToggle cellId={cellId} variant={variant} available={hasReplay} />
-      {!foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
+      {showMatchedDayChip && !pinMatchedDayChip && <ChartMatchedDayChip cellId={cellId} date={matchedDay} />}
+      {!pinJumpChip && <ChartJumpChip cellId={cellId} variant={variant} />}
     </>
   );
   return (
@@ -131,7 +171,8 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
         </>
       ) : (
         <>
-          {foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
+          {pinMatchedDayChip && <ChartMatchedDayChip cellId={cellId} date={matchedDay} />}
+          {pinJumpChip && <ChartJumpChip cellId={cellId} variant={variant} />}
           <ChartPeriodPicker cellId={cellId} display={layout.period} />
           <button
             ref={more}
@@ -142,10 +183,10 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
             aria-label="차트 도구"
             title="창이 좁아 접은 차트 도구"
             aria-haspopup="true"
-            aria-expanded={open || (!foldExtras && calendarOpen)}
+            aria-expanded={open || (calendarFolded && calendarOpen)}
             aria-controls={open ? listId : undefined}
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => (!foldExtras && calendarOpen && !open ? closeCalendar() : setOpen(!open))}
+            onClick={() => (calendarFolded && calendarOpen && !open ? closeCalendar() : setOpen(!open))}
           >
             <MoreIcon size={14} />
             <span aria-hidden="true" className="dock-chart-settings-dot" />
@@ -169,7 +210,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
                 </div>
               </PopoverFrame>
             </Popover>
-          ) : !foldExtras && calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
+          ) : calendarFolded && calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
         </>
       )}
     </span>

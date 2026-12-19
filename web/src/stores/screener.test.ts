@@ -242,3 +242,55 @@ test("refetch_started 뒤 status 조회 전에 자동 재수집이 이미 끝났
   see(store(28, null, "2026-11-10", EMPTY_REFETCH_STATUS));
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
+
+test("과거 실행 상태는 창별로 관리되고, 수동 runHistory만 API를 호출하며 422 거부와 취소를 처리한다", async () => {
+  useScreenerStore.setState({ pastWindows: {}, followPastDay: true });
+  expect(useScreenerStore.getState().followPastDay).toBe(true);
+  useScreenerStore.getState().setFollowPastDay(false);
+  expect(useScreenerStore.getState().followPastDay).toBe(false);
+
+  useScreenerStore.getState().setWindowMode("w1", "past");
+  useScreenerStore.getState().setPastRange("w1", { from: "2025-12-19", to: "2026-12-18", preset: "1y" });
+  expect(useScreenerStore.getState().pastWindows["w1"]?.mode).toBe("past");
+  expect(useScreenerStore.getState().pastWindows["w2"]).toBeUndefined();
+
+  const historyResult = {
+    from: "2025-12-19",
+    to: "2026-12-18",
+    total: 2,
+    symbols: 2,
+    rows: [
+      { symbol: "005930", name: "삼성전자", day: "2026-11-18", close: 71000, changeRate: 2.1, tradedMillionWon: 50000 },
+    ],
+    truncated: false,
+    excluded: { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 },
+  };
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(historyResult), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  await useScreenerStore.getState().runHistory("w1", {
+    screen,
+    from: "2025-12-19",
+    to: "2026-12-18",
+    sort: "day_desc",
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(useScreenerStore.getState().pastWindows["w1"]?.run.kind).toBe("done");
+
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+    error: { code: "bad_request", reason: "unsupported", message: "과거 실행 불가", retryAt: null, manualActionRequired: false },
+    refused: [{ target: { kind: "exclude", exclude: "managed" }, reason: "오늘 지정 상태라 지난 날짜에는 알 수 없습니다" }],
+  }), { status: 422 }));
+  await useScreenerStore.getState().runHistory("w1", {
+    screen,
+    from: "2025-12-19",
+    to: "2026-12-18",
+    sort: "day_desc",
+  });
+  const refusedRun = useScreenerStore.getState().pastWindows["w1"]?.run;
+  expect(refusedRun?.kind).toBe("refused");
+  if (refusedRun?.kind === "refused") {
+    expect(refusedRun.refused).toHaveLength(1);
+    expect(refusedRun.shown).toEqual(historyResult);
+  }
+});

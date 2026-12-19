@@ -2,9 +2,12 @@ import { environmentManager, focusManager, onlineManager, QueryClient, QueryObse
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { EMPTY_REFETCH_STATUS } from "../lib/screener";
 import type { Screen } from "./generated/Screen";
+import type { ScreenerHistoryRequest } from "./generated/ScreenerHistoryRequest";
+import type { ScreenerHistoryResult } from "./generated/ScreenerHistoryResult";
 import type { ScreenerStatus } from "./generated/ScreenerStatus";
 import type { Screens } from "./generated/Screens";
-import { saveScreens, screenerCommands, screenerStatusQuery, screensQuery } from "./screener";
+import { ApiRequestError } from "./http";
+import { runScreenHistory, saveScreens, screenerCommands, ScreenerHistoryRefusedError, screenerStatusQuery, screensQuery } from "./screener";
 
 const idle: ScreenerStatus = { lastDay: "2026-11-10", needDay: "2026-11-10", todayAvailable: false, fullHistory: { done: 28, total: 28 }, unconfirmed: 0, update: null, refetch: EMPTY_REFETCH_STATUS };
 const running: ScreenerStatus = { ...idle, update: { phase: "recent", done: 0, total: 28, error: null, full: false, origin: "manual" } };
@@ -186,4 +189,53 @@ test("편집을 연 뒤 재연결로 목록을 다시 읽어도 연 때의 목�
   expect(server.stored().screens).toEqual([halted, close]);
   expect(server.puts).toHaveLength(1);
   stop();
+});
+
+test("runScreenHistory는 /api/screener/history에 요청을 보내고 결과를 반환한다", async () => {
+  const req: ScreenerHistoryRequest = { screen: high, from: "2025-12-19", to: "2026-12-18", sort: "day_desc" };
+  const historyResult: ScreenerHistoryResult = {
+    from: "2025-12-19",
+    to: "2026-12-18",
+    total: 1,
+    symbols: 1,
+    rows: [{ symbol: "005930", name: "삼성전자", day: "2026-11-18", close: 71000, changeRate: 2.5, tradedMillionWon: 50000 }],
+    truncated: false,
+    excluded: { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 },
+  };
+  let capturedPath = "";
+  let capturedBody: unknown = null;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init: RequestInit) => {
+      capturedPath = path;
+      capturedBody = JSON.parse(init.body as string);
+      return reply(historyResult);
+    }),
+  );
+
+  const res = await runScreenHistory(req);
+  expect(capturedPath).toBe("/api/screener/history");
+  expect(capturedBody).toEqual(req);
+  expect(res).toEqual(historyResult);
+});
+
+test("runScreenHistory는 HTTP 422 ScreenerHistoryRefused를 ScreenerHistoryRefusedError로 파싱한다", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify({
+      error: { code: "bad_request", reason: "unsupported", message: "과거 실행 불가 조건", retryAt: null, manualActionRequired: false },
+      refused: [
+        { target: { kind: "exclude", exclude: "managed" }, reason: "오늘 지정 상태라 지난 날짜에는 알 수 없습니다" },
+        { target: { kind: "condition", index: 0 }, reason: "순위 조건은 지난 날짜에는 실행할 수 없습니다" },
+      ],
+    }), { status: 422 })),
+  );
+
+  const err = await runScreenHistory({ screen: high, from: "2025-12-19", to: "2026-12-18" }).catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(ScreenerHistoryRefusedError);
+  expect(err).toBeInstanceOf(ApiRequestError);
+  const refusedErr = err as ScreenerHistoryRefusedError;
+  expect(refusedErr.message).toBe("과거 실행 불가 조건");
+  expect(refusedErr.refused).toHaveLength(2);
+  expect(refusedErr.refused[0]).toEqual({ target: { kind: "exclude", exclude: "managed" }, reason: "오늘 지정 상태라 지난 날짜에는 알 수 없습니다" });
 });

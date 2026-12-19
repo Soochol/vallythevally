@@ -15,6 +15,7 @@ import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPoint
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useGroupDateStore } from "../../stores/groupDate";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { useMatchedDayStore } from "../../stores/matchedDay";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
@@ -110,6 +111,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       onStatus: (s) => onStatusRef.current(s),
       socket: marketSocket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(cellIdRef.current, next),
+      onMatchedDay: (day) => useMatchedDayStore.getState().setMatchedDay(cellIdRef.current, day),
       onNotice: (message, action) => useSelectionStore.getState().showToast(message, action ? { action } : undefined),
       onIndicatorCommand: (id, command, anchor, field) => {
         if (command !== "edit") return runIndicatorCommand(cellIdRef.current, id, command);
@@ -138,10 +140,12 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     if (!controller) return;
     controller.setCellId(cellId);
     useJumpBadgeStore.getState().setJumpBadge(cellId, controller.jumpBadgeState());
+    useMatchedDayStore.getState().setMatchedDay(cellId, controller.matchedDay());
     const detach = attachController(cellId, controller);
     return () => {
       detach();
       useJumpBadgeStore.getState().clearJumpBadge(cellId);
+      useMatchedDayStore.getState().clearMatchedDay(cellId);
     };
   }, [cellId]);
 

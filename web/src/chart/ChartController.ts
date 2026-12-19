@@ -27,7 +27,8 @@ import { venueLabel } from "../lib/venue";
 import { type ShownRejection, shownRejection } from "../feed/shownRejection";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
-import type { JumpAnchor, JumpOutcome } from "./barJump";
+import { type JumpAnchor, type JumpOutcome } from "./barJump";
+import { ChartMatchedDay } from "./chartMatchedDay";
 import { ChartTickReplay } from "./chartTickReplay";
 import { ChartTimeTravel } from "./chartTimeTravel";
 import { ChartMicroFeeds } from "./microFeeds";
@@ -158,6 +159,7 @@ export class ChartController {
   private microFeedsActive = true;
   private readonly tickReplay: ChartTickReplay;
   private readonly timeTravel: ChartTimeTravel;
+  private readonly matchedDayCoordinator: ChartMatchedDay;
   private readonly resize: ResizeObserver;
   private readonly hostResize: ResizeObserver;
   private readonly axisSizer: AxisSizer;
@@ -243,6 +245,7 @@ export class ChartController {
       notifyViewport: () => this.notifyViewport(),
       onStatus: (status) => this.onStatus(status),
       onJumpBadge: deps.onJumpBadge,
+      liveFocus: () => this.matchedDayCoordinator,
       onNotice: deps.onNotice,
       feed: () => this.feed,
       viewport: () => this.viewport,
@@ -322,6 +325,27 @@ export class ChartController {
     // 주 시리즈를 바꿔 붙이는 동안 가격 pane이 비어도 라이브러리가 지우지 않게 한다. 지우면 지표 패널이 0번이 된다.
     this.chart.panes()[0]?.setPreserveEmptyPane(true);
     this.main = addMainSeries(this.chart, "candle", this.tokens, false, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
+    this.matchedDayCoordinator = new ChartMatchedDay(
+      {
+        disposed: () => this.disposed,
+        chart: () => this.chart,
+        view: () => this.view,
+        period: () => this.period(),
+        bars: () => this.bars,
+        history: () => this.history,
+        ready: () => this.ready,
+        feed: () => this.feed,
+        viewport: () => this.viewport,
+        timeTravel: () => this.timeTravel,
+        axisSizer: () => this.axisSizer,
+        compare: () => this.compare,
+        legendScheduler: () => this.legendScheduler,
+        notifyViewport: () => this.notifyViewport(),
+        onMatchedDay: deps.onMatchedDay,
+      },
+      this.tokens,
+    );
+    this.matchedDayCoordinator.attach(this.main.api);
     this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.bars, period: () => this.period() });
     el.addEventListener("pointerenter", this.onPointerEnter);
     el.addEventListener("pointermove", this.onPointerMove, { passive: true });
@@ -547,7 +571,12 @@ export class ChartController {
   apply(next: CellView): void {
     const prev = this.view;
     this.view = next;
-    if (prev?.symbol !== next.symbol) this.lastSubError = null;
+    if (prev?.symbol !== next.symbol) {
+      this.lastSubError = null;
+      this.matchedDayCoordinator.clearState();
+    } else if (isIntraday(next.period)) {
+      this.matchedDayCoordinator.clearState();
+    }
     const isIndex = isIndexCode(next.symbol);
     const prevRegular = prev !== null && this.regularSeriesActiveFor(prev);
     const nextRegular = this.regularSeriesActiveFor(next);
@@ -586,6 +615,7 @@ export class ChartController {
         this.tickReplay.detach();
       }
       if (!preserveTickReplay) {
+        this.matchedDayCoordinator.captureVisibleSpan();
         const directJumpDate = this.timeTravel.prepareTargetChange(prev, next, wasArchiveTickReplay);
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
           this.main.api.applyOptions({ priceFormat: priceFormat(isIndex, this.axisSizer.priceAxisGeometry()) });
@@ -885,6 +915,7 @@ export class ChartController {
     this.indicators.setTheme();
     this.compare.setTheme();
     this.daySeparators.sync();
+    this.matchedDayCoordinator.setTheme(tokens);
     this.priceAlertLines.sync(this.main.api, this.tokens.accent, this.el);
     this.legendScheduler.requestLegendSources("indicators", "compare");
     this.legendScheduler.renderLegend();
@@ -900,6 +931,7 @@ export class ChartController {
 
   dispose(): void {
     this.disposed = true;
+    this.matchedDayCoordinator.dispose(this.main.api);
     this.timeTravel.dispose();
     this.rawFinancials = null;
     this.tickReplay.detach();
@@ -1100,9 +1132,11 @@ export class ChartController {
     this.viewport.keep(() => {
       const replaced = this.main;
       this.indicators.detachMainSeries(replaced.api);
+      this.matchedDayCoordinator.detach(replaced.api);
       this.main = addMainSeries(this.chart, this.view?.settings.style ?? "candle", this.tokens, isIndex, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
       this.chart.removeSeries(replaced.api);
       this.indicators.attachMainSeries(this.main.api);
+      this.matchedDayCoordinator.attach(this.main.api);
       this.priceAlertLines.reattach(this.main.api, this.tokens.accent, this.el);
       this.extensions.forEach((ext) => ext.reattach());
       this.notifyDrawingTargets();
@@ -1119,6 +1153,7 @@ export class ChartController {
     setMainData(this.main, bars);
     this.compare.realign(bars);
     this.exposeBarsToE2e();
+    this.matchedDayCoordinator.refreshBandIfActive();
     this.savedMode?.sync();
     this.notifyViewport();
   }
@@ -1265,6 +1300,22 @@ export class ChartController {
 
   stepJumpDate(dir: -1 | 1): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
     return this.timeTravel.stepJumpDate(dir);
+  }
+
+  matchedDay(): KstDate | null {
+    return this.matchedDayCoordinator.matchedDay();
+  }
+
+  visibleLastBarTime(): UnixSeconds | null {
+    return this.matchedDayCoordinator.visibleLastBarTime();
+  }
+
+  focusMatchedDay(day: KstDate): Promise<void> {
+    return this.matchedDayCoordinator.focusMatchedDay(day);
+  }
+
+  clearMatchedDay(opts?: { returnToLatest?: boolean }): void {
+    this.matchedDayCoordinator.clearMatchedDay(opts);
   }
 
   setActive(active: boolean, microFeedsActive = active): void {

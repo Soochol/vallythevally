@@ -5,18 +5,30 @@ import { symbolInfoQuery } from "../../api/queries";
 import { initialColorsFor } from "../../chart/indicators/kinds";
 import { nextColor } from "../indicator-dialog/indicatorForm";
 import type { MinuteScreenPeriod } from "../../lib/screener";
+import { isIntraday } from "../../lib/time";
 import { chartWindows, isWindowLocked, type SymbolTarget, useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import type { WindowId } from "../../layout/kinds";
 import { exitCellJumpMode, jumpCellToDate } from "../jump/jumpDateAction";
+import { clearCellMatchedDay, focusCellMatchedDay } from "../jump/matchedDayAction";
 
 export interface MinuteOpenSync {
   readonly period: MinuteScreenPeriod;
   readonly jumpDate?: KstDate | null;
   readonly venue?: "krx";
   readonly quoteTotalsShares?: boolean;
+}
+
+export interface ResultOpenOptions {
+  readonly minuteSync?: MinuteOpenSync;
+  readonly pastDay?: KstDate;
+}
+
+function resolveOpenOptions(options?: MinuteOpenSync | ResultOpenOptions): ResultOpenOptions {
+  if (!options) return {};
+  return "period" in options ? { minuteSync: options } : options;
 }
 
 interface ResultOpen {
@@ -46,17 +58,23 @@ export function dropPendingOpen() {
   openSeq += 1;
 }
 
-function targetChartIds(sender: WindowId | null, cellId: WindowId): WindowId[] {
+function targetCharts(sender: WindowId | null, cellId: WindowId, opts?: { readonly fallbackToActiveCell?: boolean }) {
   const { layout, lockedWindows } = useLayoutStore.getState();
-  if (sender === null) {
-    const chart = chartWindows(layout).find((w) => w.id === cellId);
-    if (!chart) return [];
-    if (chart.link !== null) return chartWindows(layout).filter((w) => w.link === chart.link && !isWindowLocked(w, lockedWindows)).map((w) => w.id);
-    return isWindowLocked(chart, lockedWindows) ? [] : [chart.id];
+  const charts = chartWindows(layout);
+  const unlocked = (chart: (typeof charts)[number]) => !isWindowLocked(chart, lockedWindows);
+  if (sender !== null) {
+    const link = layout.windows.find((w) => w.id === sender)?.link ?? null;
+    if (link !== null) return charts.filter((w) => w.link === link && unlocked(w));
+    if (!opts?.fallbackToActiveCell) return [];
+    const active = charts.find((w) => w.id === cellId);
+    return active && unlocked(active) ? [active] : [];
   }
-  const link = layout.windows.find((w) => w.id === sender)?.link ?? null;
-  if (link === null) return [];
-  return chartWindows(layout).filter((w) => w.link === link && !isWindowLocked(w, lockedWindows)).map((w) => w.id);
+  const active = charts.find((w) => w.id === cellId);
+  if (!active) return [];
+  if (!opts?.fallbackToActiveCell && active.link !== null) {
+    return charts.filter((w) => w.link === active.link && unlocked(w));
+  }
+  return unlocked(active) ? [active] : [];
 }
 
 function ensureQuoteTotalsShares(chartId: WindowId): void {
@@ -85,9 +103,18 @@ function scheduleAfterOpen(seq: number, action: () => void) {
   else void Promise.resolve().then(run);
 }
 
-export async function openResult(queryClient: QueryClient, code: SymbolCode, sender: WindowId | null, minuteSync?: MinuteOpenSync): Promise<void> {
+export async function openResult(
+  queryClient: QueryClient,
+  code: SymbolCode,
+  sender: WindowId | null,
+  options?: MinuteOpenSync | ResultOpenOptions,
+): Promise<void> {
+  const { minuteSync, pastDay } = resolveOpenOptions(options);
   const { activeCell: cellId } = useSelectionStore.getState();
-  const open: ResultOpen = { code, layoutId: useLayoutStore.getState().layout.id, cellId, sender, shown: shownIn(sender, cellId) };
+  const layoutState = useLayoutStore.getState();
+  const senderWindow = sender === null ? undefined : layoutState.layout.windows.find((w) => w.id === sender);
+  const effectiveSender = pastDay !== undefined && senderWindow && senderWindow.link === null ? null : sender;
+  const open: ResultOpen = { code, layoutId: layoutState.layout.id, cellId, sender: effectiveSender, shown: shownIn(effectiveSender, cellId) };
   const seq = ++openSeq;
   pendingOpen = open;
   let target: SymbolTarget;
@@ -98,10 +125,25 @@ export async function openResult(queryClient: QueryClient, code: SymbolCode, sen
   }
   if (pendingOpen !== open || pendingResultCode() === null) return;
   pendingOpen = null;
-  const { notice } = useLayoutStore.getState().sendSymbol(sender, cellId, target);
-  if (minuteSync && useScreenerStore.getState().followMinutePeriod) {
+  const { notice } = useLayoutStore.getState().sendSymbol(effectiveSender, cellId, target);
+  if (pastDay !== undefined) {
+    const followPastDay = useScreenerStore.getState().followPastDay;
+    for (const chart of targetCharts(sender, cellId, { fallbackToActiveCell: true })) {
+      const chartId = chart.id;
+      if (followPastDay) {
+        if (isIntraday(chart.period)) {
+          scheduleAfterOpen(seq, () => void jumpCellToDate(chartId, pastDay));
+        } else {
+          scheduleAfterOpen(seq, () => focusCellMatchedDay(chartId, pastDay));
+        }
+      } else if (!isIntraday(chart.period)) {
+        scheduleAfterOpen(seq, () => clearCellMatchedDay(chartId, { returnToLatest: false }));
+      }
+    }
+  } else if (minuteSync && useScreenerStore.getState().followMinutePeriod) {
     if (minuteSync.venue === "krx") useUiStore.getState().setVenue("krx");
-    for (const chartId of targetChartIds(sender, cellId)) {
+    for (const chart of targetCharts(sender, cellId)) {
+      const chartId = chart.id;
       useLayoutStore.getState().setPeriod(chartId, minuteSync.period);
       if (minuteSync.quoteTotalsShares) ensureQuoteTotalsShares(chartId);
       if (minuteSync.jumpDate) {
@@ -111,12 +153,22 @@ export async function openResult(queryClient: QueryClient, code: SymbolCode, sen
         scheduleAfterOpen(seq, () => exitCellJumpMode(chartId));
       }
     }
+  } else {
+    for (const chart of targetCharts(sender, cellId)) {
+      const chartId = chart.id;
+      scheduleAfterOpen(seq, () => clearCellMatchedDay(chartId, { returnToLatest: false }));
+    }
   }
   if (notice) toast(notice);
 }
 
-export function openResultInCell(queryClient: QueryClient, code: SymbolCode, sender: WindowId | null, minuteSync?: MinuteOpenSync): Promise<void> {
+export function openResultInCell(
+  queryClient: QueryClient,
+  code: SymbolCode,
+  sender: WindowId | null,
+  options?: MinuteOpenSync | ResultOpenOptions,
+): Promise<void> {
   const layout = useLayoutStore.getState().layout;
   const senderWindow = sender === null ? undefined : layout.windows.find((w) => w.id === sender);
-  return openResult(queryClient, code, senderWindow && senderWindow.link === null ? null : sender, minuteSync);
+  return openResult(queryClient, code, senderWindow && senderWindow.link === null ? null : sender, options);
 }

@@ -1047,7 +1047,7 @@ mod tests {
     use crate::kiwoom::wire::{MillionWon, ScreenerListing};
     use crate::screener::exact::Decimal;
     use crate::screener::indicator::Indicator;
-    use crate::screener::line::Kind;
+    use crate::screener::line::{Kind, PivotBreakoutOptions};
     use crate::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider, QuoteColumnNeeds};
     use crate::screener::store::{DayBar, Write};
     use crate::shared_data::{
@@ -1171,9 +1171,34 @@ mod tests {
             line(Kind::Surge { field: BarField::Volume, n: 5, times: dec(1.5) }),
             line(Kind::Surge { field: BarField::TradedValue, n: 3, times: dec(1.2) }),
             line(Kind::VolumePercent { min_pct: dec(120.0) }),
-            line(Kind::VolumePivotBreakout { n: 1 }),
-            line(Kind::VolumePivotBreakout { n: 4 }),
-            line(Kind::VolumePivotBreakout { n: 12 }),
+            line(Kind::VolumePivotBreakout(PivotBreakoutOptions {
+                n: 1,
+                streak: None,
+                within: None,
+                close_min_pct: None,
+                close_max_pct: None,
+            })),
+            line(Kind::VolumePivotBreakout(PivotBreakoutOptions {
+                n: 4,
+                streak: None,
+                within: None,
+                close_min_pct: None,
+                close_max_pct: None,
+            })),
+            line(Kind::VolumePivotBreakout(PivotBreakoutOptions {
+                n: 12,
+                streak: None,
+                within: None,
+                close_min_pct: None,
+                close_max_pct: None,
+            })),
+            line(Kind::VolumePivotBreakout(PivotBreakoutOptions {
+                n: 4,
+                streak: Some(2),
+                within: Some(5),
+                close_min_pct: Some(dec(-5.0)),
+                close_max_pct: Some(dec(15.0)),
+            })),
             line(Kind::Indicator(Indicator::ma_position(PriceField::Close, MaMethod::Sma, 5, Side::Above).unwrap())),
             line(Kind::Indicator(Indicator::ma_position(PriceField::Low, MaMethod::Ema, 8, Side::Below).unwrap())),
             line(Kind::Indicator(Indicator::ma_alignment(MaMethod::Sma, &[3, 7, 15], MaOrder::Bullish).unwrap())),

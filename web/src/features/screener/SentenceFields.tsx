@@ -2,18 +2,21 @@ import { type RefObject, useId, useRef, useState } from "react";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_RETENTION, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, RANK_TOOLTIP } from "../../lib/screener";
 import { CHOICE_HINT, CHOICE_LABEL, fieldName, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
-import { addCondition, changeKind, checkCondition, draftMinuteBars, draftNeededBars, editCondition, editNumber, excludesIn, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
+import { addCondition, changeKind, checkCondition, draftMinuteBars, draftNeededBars, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
+import type { MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
 import { PopGroup, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 import { MINUTE_PERIOD_SELECT_OPTIONS, PERIOD_SELECT_OPTIONS } from "./NumberToken";
+import { checkPastDraft, PAST_MARKET_CAP_NOTE, PAST_STATUS_EXCLUDE_REASON } from "./pastEligibility";
 import { ScreenerMenu } from "./ScreenerMenu";
 
 interface Props {
   draft: ScreenDraft;
   locked: boolean;
   ids?: string;
+  pastMode?: boolean;
   onChange(change: (draft: ScreenDraft) => ScreenDraft): void;
 }
 
@@ -22,7 +25,9 @@ const ROW_ADD = "h-[var(--ctl-s)] w-[var(--ctl-s)] justify-center px-0";
 export const CONDITIONS_NOTE = "1봉은 최신 봉입니다. 3봉은 최신 봉부터 거꾸로 3개입니다.";
 const EXCLUDE_GROUPS = [{ group: "kind", label: "종류" }, { group: "status", label: "상태" }] as const;
 
-export function SentenceFields({ draft, locked, onChange }: Props) {
+export function SentenceFields({ draft, locked, pastMode = false, onChange }: Props) {
+  const pastEligibility = pastMode ? checkPastDraft(draft) : null;
+  const hasBlockedExclude = pastEligibility !== null && pastEligibility.excludeReasons.size > 0;
   return <fieldset data-chart-control disabled={locked} aria-label="문장형 조건식" className="min-w-0 space-y-3 border-0 px-3 pb-3 text-s disabled:text-text-3 disabled:[&_*]:text-text-3">
     <div className="space-y-1">
       <div className={TARGET_ROW} role="group" aria-label="대상 시장">
@@ -32,11 +37,32 @@ export function SentenceFields({ draft, locked, onChange }: Props) {
       </div>
       <div className={TARGET_ROW} role="group" aria-label="제외">
         <span className="mr-1">제외</span>
-        {EXCLUDE_GROUPS.flatMap(({ group }) => excludesIn(group)).filter((kind) => draft.exclude.includes(kind)).map((kind) => <button key={kind} type="button" aria-label={`${EXCLUDE_LABEL[kind]} 제외 해제`} className="ui-chip" onClick={() => onChange((d) => toggleExclude(d, kind))}>{EXCLUDE_LABEL[kind]}<CloseIcon size={10} /></button>)}
+        {EXCLUDE_GROUPS.flatMap(({ group }) => excludesIn(group)).filter((kind) => draft.exclude.includes(kind)).map((kind) => {
+          const blocked = pastEligibility?.excludeReasons.has(kind) ?? false;
+          return (
+            <button
+              key={kind}
+              type="button"
+              data-past-blocked={blocked ? "true" : undefined}
+              aria-label={`${EXCLUDE_LABEL[kind]} 제외 해제`}
+              className="ui-chip"
+              onClick={() => onChange((d) => toggleExclude(d, kind))}
+            >
+              {EXCLUDE_LABEL[kind]}
+              <CloseIcon size={10} />
+            </button>
+          );
+        })}
+        {hasBlockedExclude && (
+          <span data-past-block className="rounded-s bg-[var(--danger-soft)] px-2 py-0.5 text-xs text-danger">
+            과거 실행 불가
+          </span>
+        )}
         <ScreenerMenu label="제외 추가" className={ROW_ADD} items={EXCLUDE_GROUPS.map(({ group, label }) => ({ kind: "group", label, labelShown: true, items: excludesIn(group).map((kind) => ({ kind: "check", label: EXCLUDE_LABEL[kind], checked: draft.exclude.includes(kind), onSelect: () => onChange((d) => toggleExclude(d, kind)) })) }))}><PlusIcon size={12} /></ScreenerMenu>
       </div>
+      {hasBlockedExclude && <p role="alert" className="text-xs text-danger">{PAST_STATUS_EXCLUDE_REASON}</p>}
     </div>
-    <SentenceConditions draft={draft} locked={locked} onChange={onChange} />
+    <SentenceConditions draft={draft} locked={locked} pastMode={pastMode} onChange={onChange} />
   </fieldset>;
 }
 
@@ -48,7 +74,7 @@ function duplicateCondition(draft: ScreenDraft, key: number): ScreenDraft {
   return { ...draft, conditions: [...draft.conditions.slice(0, index + 1), copy, ...draft.conditions.slice(index + 1)] };
 }
 
-export function SentenceConditions({ draft, locked, ids: given, onChange }: Props) {
+export function SentenceConditions({ draft, locked, ids: given, pastMode = false, onChange }: Props) {
   const own = useId();
   const ids = given ?? own;
   const [dragKey, setDragKey] = useState<number | null>(null);
@@ -57,6 +83,7 @@ export function SentenceConditions({ draft, locked, ids: given, onChange }: Prop
   const hasMinute = draft.conditions.some((line) => isBarKind(line.kind) && isMinutePeriod(line.period));
   const minuteMode = draftMinuteBars(draft);
   const hasUncoveredKind = hasMinute && MINUTE_UNCOVERED_EXCLUDES.some((kind) => !draft.exclude.includes(kind));
+  const pastEligibility = pastMode ? checkPastDraft(draft) : null;
   return <div className="space-y-2">
     {hasMinute && (
       <div role="group" aria-label="분봉 기준" className="flex flex-wrap items-center gap-1">
@@ -65,17 +92,38 @@ export function SentenceConditions({ draft, locked, ids: given, onChange }: Prop
       </div>
     )}
     {draft.conditions.length === 0 ? <p className="text-text-3">{NO_CONDITIONS_SENTENCE}</p> : <ol aria-label="조건" className="sentence-lines space-y-1">
-      {draft.conditions.map((line, index) => <li key={line.key} className="flex gap-1 rounded-m px-1 py-1 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
-        <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDragKey(line.key); }} onDragEnd={() => setDragKey(null)}><GripIcon size={14} /></button>
-        <SentenceCondition ids={ids} line={line} index={index} onChange={(next) => onChange((d) => editCondition(d, next))} onKind={(kind) => onChange((d) => changeKind(d, line.key, kind))} />
-        <ScreenerMenu label={`조건 ${index + 1} 메뉴`} className="h-6 w-6 justify-center px-0" items={[
-          { kind: "action", label: "위로 옮기기", disabled: index === 0, onSelect: () => onChange((d) => moveCondition(d, line.key, -1)) },
-          { kind: "action", label: "아래로 옮기기", disabled: index === draft.conditions.length - 1, onSelect: () => onChange((d) => moveCondition(d, line.key, 1)) },
-          { kind: "action", label: "복제", icon: <CopyIcon size={14} />, disabled: full, onSelect: () => onChange((d) => duplicateCondition(d, line.key)) },
-          { kind: "separator" },
-          { kind: "action", label: "조건 지우기", danger: true, onSelect: () => onChange((d) => removeCondition(d, line.key)) },
-        ]}><MoreIcon size={14} /></ScreenerMenu>
-      </li>)}
+      {draft.conditions.map((line, index) => {
+        const pivotItems: MenuItem[] = line.kind === "volume_pivot_breakout"
+          ? [
+              { kind: "check", label: "연속 돌파", checked: hasPivotBreakoutOption(line, "streak"), onSelect: () => onChange((d) => editCondition(d, togglePivotBreakoutOption(line, "streak"))) },
+              { kind: "check", label: "첫 돌파 거리", checked: hasPivotBreakoutOption(line, "within"), onSelect: () => onChange((d) => editCondition(d, togglePivotBreakoutOption(line, "within"))) },
+              { kind: "check", label: "종가 위치", checked: hasPivotBreakoutOption(line, "closeRange"), onSelect: () => onChange((d) => editCondition(d, togglePivotBreakoutOption(line, "closeRange"))) },
+              { kind: "separator" },
+            ]
+          : [];
+        return (
+          <li key={line.key} className="flex gap-1 rounded-m px-1 py-1 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
+            <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDragKey(line.key); }} onDragEnd={() => setDragKey(null)}><GripIcon size={14} /></button>
+            <SentenceCondition
+              ids={ids}
+              line={line}
+              index={index}
+              pastBlockReason={pastEligibility?.conditionReasons.get(index)}
+              pastMarketCapNote={pastEligibility?.marketCapConditionIndices.has(index) ?? false}
+              onChange={(next) => onChange((d) => editCondition(d, next))}
+              onKind={(kind) => onChange((d) => changeKind(d, line.key, kind))}
+            />
+            <ScreenerMenu label={`조건 ${index + 1} 메뉴`} className="h-6 w-6 justify-center px-0" items={[
+              ...pivotItems,
+              { kind: "action", label: "위로 옮기기", disabled: index === 0, onSelect: () => onChange((d) => moveCondition(d, line.key, -1)) },
+              { kind: "action", label: "아래로 옮기기", disabled: index === draft.conditions.length - 1, onSelect: () => onChange((d) => moveCondition(d, line.key, 1)) },
+              { kind: "action", label: "복제", icon: <CopyIcon size={14} />, disabled: full, onSelect: () => onChange((d) => duplicateCondition(d, line.key)) },
+              { kind: "separator" },
+              { kind: "action", label: "조건 지우기", danger: true, onSelect: () => onChange((d) => removeCondition(d, line.key)) },
+            ]}><MoreIcon size={14} /></ScreenerMenu>
+          </li>
+        );
+      })}
     </ol>}
     <AddCondition disabled={full} onAdd={(kind) => onChange((d) => { const added = addCondition(d, nextPeriod); const line = added.conditions.at(-1); return line ? changeKind(added, line.key, kind) : added; })} />
     {hasUncoveredKind && <p className="text-xs text-text-3">분봉 미수집 종목(ETF·ETN 등)은 분봉 조건 실행 시 판정에서 빠집니다.</p>}
@@ -88,11 +136,13 @@ interface LineProps {
   ids: string;
   line: ConditionDraft;
   index: number;
+  pastBlockReason?: string;
+  pastMarketCapNote?: boolean;
   onChange(line: ConditionDraft): void;
   onKind(kind: KindChoice): void;
 }
 
-export function SentenceCondition({ ids, line, index, onChange, onKind }: LineProps) {
+export function SentenceCondition({ ids, line, index, pastBlockReason, pastMarketCapNote = false, onChange, onKind }: LineProps) {
   const checked = checkCondition(line);
   const kindButton = useRef<HTMLButtonElement>(null);
   const [kindQuery, setKindQuery] = useState<string | null>(null);
@@ -121,7 +171,14 @@ export function SentenceCondition({ ids, line, index, onChange, onKind }: LinePr
           필요 {needed.toLocaleString("ko-KR")} / 보관 {retention.bars.toLocaleString("ko-KR")}봉
         </span>
       )}
+      {pastBlockReason && (
+        <span data-past-block className="ml-1 rounded-s bg-[var(--danger-soft)] px-2 py-0.5 text-xs text-danger">
+          과거 실행 불가
+        </span>
+      )}
     </div>
+    {pastBlockReason && <p role="alert" className="mt-1 text-xs text-danger">{pastBlockReason}</p>}
+    {pastMarketCapNote && <p data-past-approx className="mt-1 text-xs text-text-3">{PAST_MARKET_CAP_NOTE}</p>}
     {showVolumePercentNote && <p className="mt-1 text-xs text-text-3">09:00 봉은 전 거래일 마지막 봉과 견줍니다</p>}
     {longMinuteHighN !== null && <p className="mt-1 text-xs text-text-3">분봉 {longMinuteHighN.toLocaleString("ko-KR")}봉은 여러 거래일에 걸친 기간입니다</p>}
     {line.kind === "quote_wall" && (

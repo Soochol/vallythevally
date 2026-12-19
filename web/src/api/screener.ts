@@ -3,19 +3,82 @@ import { isUpdating, msUntilStatusTurns } from "../lib/screener";
 import type { LiveToken } from "./generated/LiveToken";
 import type { Revision } from "./generated/Revision";
 import type { Screen } from "./generated/Screen";
+import type { ScreenerHistoryRefusal } from "./generated/ScreenerHistoryRefusal";
+import type { ScreenerHistoryRefused } from "./generated/ScreenerHistoryRefused";
+import type { ScreenerHistoryRequest } from "./generated/ScreenerHistoryRequest";
+import type { ScreenerHistoryResult } from "./generated/ScreenerHistoryResult";
 import type { ScreenerLive } from "./generated/ScreenerLive";
 import type { ScreenerLiveRequest } from "./generated/ScreenerLiveRequest";
 import type { ScreenerResult } from "./generated/ScreenerResult";
 import type { ScreenerStatus } from "./generated/ScreenerStatus";
 import type { ScreenerUpdateRequest } from "./generated/ScreenerUpdateRequest";
 import type { Screens } from "./generated/Screens";
-import { ApiRequestError, getJson, putJson, sendJson } from "./http";
+import { ApiRequestError, getJson, putJson, responseError, sendJson } from "./http";
 import { withReadableUpdateError } from "./readableErrorBodies";
 
 const SCREENS_KEY = ["screens"] as const;
 const STATUS_KEY = ["screener", "status"] as const;
 
+export class ScreenerHistoryRefusedError extends ApiRequestError {
+  readonly refused: readonly ScreenerHistoryRefusal[];
+
+  constructor(message: string, refused: readonly ScreenerHistoryRefusal[]) {
+    super("bad_request", message, { reason: "unsupported" });
+    this.name = "ScreenerHistoryRefusedError";
+    this.refused = refused;
+  }
+}
+
+export type ScreenerHistoryOutcome =
+  | { kind: "ok"; result: ScreenerHistoryResult }
+  | { kind: "refused"; message: string; refused: readonly ScreenerHistoryRefusal[] };
+
+function isRefusalEntry(value: unknown): value is ScreenerHistoryRefusal {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as { target?: unknown; reason?: unknown };
+  if (typeof candidate.reason !== "string" || typeof candidate.target !== "object" || candidate.target === null) return false;
+  const target = candidate.target as { kind?: unknown; exclude?: unknown; index?: unknown };
+  if (target.kind === "exclude") return typeof target.exclude === "string";
+  if (target.kind === "condition") return typeof target.index === "number";
+  return false;
+}
+
+async function parseHistoryRefused(res: Response): Promise<ScreenerHistoryRefusedError | null> {
+  try {
+    const body = (await res.clone().json()) as Partial<ScreenerHistoryRefused>;
+    if (!Array.isArray(body.refused)) return null;
+    const refused = body.refused.filter(isRefusalEntry);
+    const message = typeof body.error?.message === "string" && body.error.message.trim() !== ""
+      ? body.error.message
+      : "과거 실행에서 쓸 수 없는 조건이 있습니다";
+    return new ScreenerHistoryRefusedError(message, refused);
+  } catch {
+    return null;
+  }
+}
+
 export const runScreen = (screen: Screen) => sendJson<ScreenerResult>("POST", "/api/screener/run", JSON.stringify(screen));
+
+export async function runScreenHistory(req: ScreenerHistoryRequest, signal?: AbortSignal): Promise<ScreenerHistoryResult> {
+  let res: Response;
+  try {
+    res = await fetch("/api/screener/history", {
+      method: "POST",
+      body: JSON.stringify(req),
+      signal,
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiRequestError("network", "서버에 연결하지 못했습니다");
+  }
+  if (res.status === 422) {
+    const refused = await parseHistoryRefused(res);
+    if (refused) throw refused;
+  }
+  if (!res.ok) throw await responseError(res);
+  return (await res.json()) as ScreenerHistoryResult;
+}
 
 export const pollScreenLive = (screen: Screen, known: LiveToken | null, signal?: AbortSignal) =>
   sendJson<ScreenerLive>("POST", "/api/screener/live", JSON.stringify({ screen, known } satisfies ScreenerLiveRequest), { signal });

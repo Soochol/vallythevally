@@ -16,6 +16,7 @@ vi.mock("../../chart/indicators/validate", () => ({
 
 const TEST_TOKENS: ThemeTokens = {
   chartBg: "#0B0B0B",
+  dayBand: "rgba(255,255,255,0.07)",
   text: "#F3F1EC",
   text2: "#B6B3AB",
   text3: "#8E8B84",

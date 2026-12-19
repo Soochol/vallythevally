@@ -8,6 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { attachController } from "../grid/controllers";
+import * as matchedDayAction from "../jump/matchedDayAction";
 import { dropPendingOpen, openResult, openResultInCell, pendingResultCode } from "./resultActions";
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -161,4 +162,114 @@ test("총잔량 조건 결과 열기는 거래소를 KRX로 바꾸고 차트에 
   expect(updated).toHaveLength(1);
   expect(updated[0]!.spec).toEqual({ kind: "quoteTotals", unit: "shares" });
   expect(updated[0]!.visible).toBe(true);
+});
+
+test("과거 결과 열기는 일봉 차트에 focusCellMatchedDay, 분봉 차트에 jumpCellToDate를 호출하며 차트 주기를 바꾸지 않고 잠긴 창·다른 연동 색은 건드리지 않는다", async () => {
+  const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
+  const layoutStore = useLayoutStore.getState();
+  const screener = layoutStore.layout.windows.find((w) => w.kind === "screener")!.id;
+  const dailyId = CELL;
+  const minuteId = layoutStore.addChart(CELL, null, undefined, { link: "a" })!;
+  const lockedId = layoutStore.addChart(CELL, null, undefined, { link: "a" })!;
+  const otherLinkId = layoutStore.addChart(CELL, null, undefined, { link: "b" })!;
+  layoutStore.setLink(screener, "a", CELL);
+  layoutStore.setLink(dailyId, "a", CELL);
+  layoutStore.setPeriod(dailyId, "D");
+  layoutStore.setPeriod(minuteId, "10m");
+  layoutStore.setPeriod(lockedId, "D");
+  layoutStore.setPeriod(otherLinkId, "D");
+  layoutStore.setSymbol(lockedId, { code: "005930" });
+  layoutStore.setSymbol(otherLinkId, { code: "005930" });
+  layoutStore.toggleWindowLock(lockedId, CELL);
+
+  const minuteJump = vi.fn().mockResolvedValue("moved");
+  const detachMinute = attachController(minuteId, { jumpToDate: minuteJump, returnToLive: vi.fn() } as unknown as Parameters<typeof attachController>[1]);
+  try {
+    useScreenerStore.setState({ followPastDay: true });
+    const query = client();
+    query.setQueryData(["symbol", "000660"], symbol("000660"));
+
+    await openResult(query, "000660", screener, { pastDay: "2026-11-18" });
+    await Promise.resolve();
+
+    const charts = chartWindows(useLayoutStore.getState().layout);
+    expect(charts.find((c) => c.id === dailyId)).toMatchObject({ symbol: "000660", period: "D" });
+    expect(charts.find((c) => c.id === minuteId)).toMatchObject({ symbol: "000660", period: "10m" });
+    expect(charts.find((c) => c.id === lockedId)).toMatchObject({ symbol: "005930", period: "D" });
+    expect(charts.find((c) => c.id === otherLinkId)).toMatchObject({ symbol: "005930", period: "D" });
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(focusSpy).toHaveBeenCalledWith(dailyId, "2026-11-18");
+    expect(minuteJump).toHaveBeenCalledTimes(1);
+    expect(minuteJump).toHaveBeenCalledWith("2026-11-18");
+  } finally {
+    detachMinute();
+    focusSpy.mockRestore();
+  }
+});
+
+test("연동이 꺼진 스크리너에서 과거 결과를 열면 활성 칸 차트로 보내고, 누르면 매칭일로 이동이 꺼져 있으면 종목만 보내고 기존 매칭일 표시를 지운다", async () => {
+  const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
+  const jumpToDate = vi.fn().mockResolvedValue("moved");
+  const clearMatchedDay = vi.fn();
+  const layoutStore = useLayoutStore.getState();
+  const screener = layoutStore.layout.windows.find((w) => w.kind === "screener")!.id;
+  layoutStore.setLink(screener, null, CELL);
+  layoutStore.setLink(CELL, null, CELL);
+  layoutStore.setPeriod(CELL, "D");
+  const detach = attachController(CELL, { jumpToDate, returnToLive: vi.fn(), clearMatchedDay } as unknown as Parameters<typeof attachController>[1]);
+  try {
+    const query = client();
+    query.setQueryData(["symbol", "000660"], symbol("000660"));
+    query.setQueryData(["symbol", "035420"], symbol("035420"));
+
+    useScreenerStore.setState({ followPastDay: true });
+    await openResult(query, "000660", screener, { pastDay: "2026-11-18" });
+    await Promise.resolve();
+    expect(cell()).toMatchObject({ symbol: "000660", period: "D" });
+    expect(focusSpy).toHaveBeenCalledWith(CELL, "2026-11-18");
+
+    focusSpy.mockClear();
+    clearMatchedDay.mockClear();
+    useScreenerStore.setState({ followPastDay: false });
+    await openResult(query, "035420", screener, { pastDay: "2026-10-02" });
+    await Promise.resolve();
+    expect(cell()).toMatchObject({ symbol: "035420", period: "D" });
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(jumpToDate).not.toHaveBeenCalled();
+    expect(clearMatchedDay).toHaveBeenCalledWith({ returnToLatest: false });
+  } finally {
+    detach();
+    focusSpy.mockRestore();
+  }
+});
+
+test("누르면 매칭일로 이동이 꺼진 상태에서 과거 결과를 열면 대상 일봉 차트의 기존 매칭일 표시를 지우고 분봉 차트는 건드리지 않는다", async () => {
+  const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
+  const clearSpy = vi.spyOn(matchedDayAction, "clearCellMatchedDay").mockImplementation(() => {});
+  const layoutStore = useLayoutStore.getState();
+  const screener = layoutStore.layout.windows.find((w) => w.kind === "screener")!.id;
+  const dailyId = CELL;
+  const minuteId = layoutStore.addChart(CELL, null, undefined, { link: "a" })!;
+  layoutStore.setLink(screener, "a", CELL);
+  layoutStore.setLink(dailyId, "a", CELL);
+  layoutStore.setPeriod(dailyId, "D");
+  layoutStore.setPeriod(minuteId, "5m");
+  layoutStore.setSymbol(dailyId, { code: "005930" });
+  layoutStore.setSymbol(minuteId, { code: "005930" });
+
+  try {
+    useScreenerStore.setState({ followPastDay: false });
+    const query = client();
+    query.setQueryData(["symbol", "005930"], symbol("005930"));
+
+    await openResult(query, "005930", screener, { pastDay: "2026-11-18" });
+    await Promise.resolve();
+
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(clearSpy).toHaveBeenCalledWith(dailyId, { returnToLatest: false });
+  } finally {
+    focusSpy.mockRestore();
+    clearSpy.mockRestore();
+  }
 });

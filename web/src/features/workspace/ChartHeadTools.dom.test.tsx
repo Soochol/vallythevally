@@ -2,7 +2,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { GroupNode } from "../../layout/dock/tree";
 import { windowId } from "../../layout/kinds";
 import { useReplayStore } from "../../stores/replay";
@@ -10,7 +10,10 @@ import { useSelectionStore } from "../../stores/selection";
 import { createTestQueryClient, stubFetch } from "../../test/domHarness";
 import { resetReplayStores } from "../../test/replayFixtures";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { useMatchedDayStore } from "../../stores/matchedDay";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { attachController } from "../grid/controllers";
+import type { ChartController } from "../../chart/ChartController";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { TooltipHost } from "../overlay/Tooltip";
 import { Toast } from "../toast/Toast";
@@ -45,6 +48,7 @@ beforeEach(() => {
     return { body: {} };
   });
   useJumpBadgeStore.setState({ byCell: {}, calendarCellId: null });
+  useMatchedDayStore.setState({ byCell: {} });
   seedChartWithSimilar();
 });
 
@@ -421,5 +425,60 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     await waitFor(() => expect(screen.getByTestId("chart-replay-toggle").getAttribute("aria-disabled")).toBeNull());
     fireEvent.click(screen.getByTestId("chart-replay-toggle"));
     expect(useReplayStore.getState().replays.get(`cell:${CELL}`)?.barCellId).toBe(CELL);
+  });
+});
+
+describe("ChartHeadTools 매칭일 칩", () => {
+  test("매칭일이 설정되면 머리에 매칭일 YYYY-MM-DD 요일 칩이 뜨고 닫기 버튼이 최신 봉 복귀를 요청한다", () => {
+    const clearMatchedDay = vi.fn();
+    const detach = attachController(CELL, { clearMatchedDay } as unknown as ChartController);
+    try {
+      useMatchedDayStore.getState().setMatchedDay(CELL, "2026-11-18");
+
+      const surface = document.createElement("div");
+      surface.className = "window-surface";
+      Object.defineProperty(surface, "clientWidth", { value: 640, configurable: true });
+      document.body.append(surface);
+
+      renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
+      const chip = surface.querySelector(`[data-matched-day="2026-11-18"]`);
+      expect(chip).not.toBeNull();
+      expect(chip?.textContent).toContain("매칭일 2026-11-18 수");
+
+      const closeBtn = within(surface).getByRole("button", { name: "매칭일 표시 닫기" });
+      fireEvent.click(closeBtn);
+      expect(clearMatchedDay).toHaveBeenCalledWith({ returnToLatest: true });
+    } finally {
+      detach();
+    }
+  });
+
+  test("과거 보기 칩이 활성화된 동안에는 매칭일 칩을 숨기고 좁은 폭에서는 매칭일 칩을 인라인으로 남긴다", async () => {
+    useMatchedDayStore.getState().setMatchedDay(CELL, "2026-11-18");
+
+    const surface = document.createElement("div");
+    surface.className = "window-surface";
+    Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
+    document.body.append(surface);
+
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
+    expect(surface.querySelector(`[data-matched-day="2026-11-18"]`)).not.toBeNull();
+    expect(within(surface).getByTestId("chart-head-more")).toBeTruthy();
+
+    fireEvent.click(within(surface).getByTestId("chart-head-more"));
+    expect(screen.getByTestId("chart-head-tools").querySelector(`[data-matched-day="2026-11-18"]`)).toBeNull();
+
+    useJumpBadgeStore.getState().setJumpBadge(CELL, {
+      date: "2026-11-04",
+      viewingDate: "2026-11-04",
+      receiving: false,
+      returningToLive: false,
+      unadjustedDays: [],
+      compareHidden: false,
+    });
+    await waitFor(() => {
+      expect(surface.querySelector(`[data-matched-day="2026-11-18"]`)).toBeNull();
+      expect(surface.querySelector(`[data-jump-chip="${CELL}"]`)).not.toBeNull();
+    });
   });
 });

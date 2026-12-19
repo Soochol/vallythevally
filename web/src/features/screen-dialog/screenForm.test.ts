@@ -668,3 +668,63 @@ test("순위 조건이 없는 기존 조건식의 저장 형식은 그대로다"
     expect(JSON.stringify(screen)).not.toContain("rank");
   }
 });
+
+test("거래량 기준봉 고가 돌파의 3개 옵션을 켜고 끄고 검증·직렬화한다", () => {
+  const withOptions: Screen = {
+    id: "vpb",
+    name: "기준봉 돌파",
+    markets: [],
+    exclude: [],
+    conditions: [
+      {
+        kind: "volume_pivot_breakout",
+        period: "D",
+        recentBars: 3,
+        n: 4,
+        streak: 2,
+        within: 5,
+        closeVsPivotMinPct: 0,
+        closeVsPivotMaxPct: 8,
+      },
+    ],
+  };
+  const draft = draftOf(withOptions);
+  expect(draft.conditions[0]).toMatchObject({
+    kind: "volume_pivot_breakout",
+    n: "4",
+    streak: "2",
+    within: "5",
+    closeMinPct: "0",
+    closeMaxPct: "8",
+  });
+  expect(draftNeededBars(draft.conditions[0]!)).toBe(8);
+  const ok = checkDraft(draft, withOptions.id, [withOptions]);
+  expect(ok).toEqual({ ok: true, screen: withOptions });
+
+  const invalid = checkCondition({
+    ...draft.conditions[0]!,
+    kind: "volume_pivot_breakout",
+    n: "4",
+    streak: "0",
+    within: "0",
+    closeMinPct: "10",
+    closeMaxPct: "5",
+  });
+  expect(invalid.ok).toBe(false);
+  if (!invalid.ok) {
+    expect(invalid.errors.streak).toBeDefined();
+    expect(invalid.errors.within).toBeDefined();
+    expect(invalid.errors.closeMaxPct).toBeDefined();
+  }
+
+  const plain: Screen = {
+    id: "vpb-plain",
+    name: "기준봉 기본",
+    markets: [],
+    exclude: [],
+    conditions: [{ kind: "volume_pivot_breakout", period: "D", recentBars: 1, n: 4 }],
+  };
+  const plainCheck = checkDraft(draftOf(plain), plain.id, [plain]);
+  expect(plainCheck).toEqual({ ok: true, screen: plain });
+  expect(plainCheck.ok && Object.keys(plainCheck.screen.conditions[0]!)).toEqual(["kind", "period", "recentBars", "n"]);
+});

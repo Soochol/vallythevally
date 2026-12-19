@@ -1,0 +1,417 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
+
+use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, TimeOfDay, Venue, Volume, Weekday};
+use indicators::MaMethod;
+use serde_json::json;
+
+use super::*;
+use crate::api::{
+    BollingerTest, Bound, Broker, Direction, IchimokuTest, MaOrder, MacdTest, Market, MinuteBarMode,
+    PriceField, RecentBars, RsiTest, Side, StochasticTest, SurgeField,
+};
+use crate::kiwoom::wire::{MillionWon, ScreenerListing};
+use crate::screener::Observation;
+use crate::screener::engine;
+use crate::screener::rules::parse_screen;
+use crate::screener::store::{DayBar, Store, Write};
+use crate::screener::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary, SummaryBatch};
+
+fn day(y: i32, m: u8, d: u8) -> KstDate {
+    KstDate::new(y, m, d).unwrap()
+}
+
+fn open_days(from: KstDate, count: usize) -> Vec<KstDate> {
+    std::iter::successors(Some(from), |d| Some(d.add_days(1)))
+        .filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun))
+        .take(count)
+        .collect()
+}
+
+fn row(symbol: &str, d: KstDate, close: f64, change_rate: Option<f64>, traded_million_won: Option<u64>) -> ScreenerHistoryRow {
+    ScreenerHistoryRow {
+        symbol: SymbolCode(symbol.to_owned()),
+        name: format!("종목{symbol}"),
+        day: api::KstDate(d),
+        close,
+        change_rate,
+        traded_million_won,
+    }
+}
+
+#[test]
+fn validate_range_accepts_up_to_two_years_including_leap_year_clamp_and_rejects_over() {
+    assert!(validate_range(day(2024, 1, 2), day(2026, 1, 2)).is_ok());
+    assert!(validate_range(day(2024, 1, 2), day(2026, 1, 3)).is_err());
+    assert!(validate_range(day(2024, 2, 29), day(2026, 2, 28)).is_ok());
+    assert!(validate_range(day(2024, 2, 29), day(2026, 3, 1)).is_err());
+    assert!(validate_range(day(2026, 5, 10), day(2026, 5, 9)).is_err());
+    assert!(validate_range(day(2026, 5, 10), day(2026, 5, 10)).is_ok());
+}
+
+#[test]
+fn validate_range_handles_leap_year_two_year_boundaries() {
+    assert!(validate_range(day(2022, 3, 1), day(2024, 2, 29)).is_ok());
+    assert!(validate_range(day(2022, 2, 28), day(2024, 2, 29)).is_err());
+    assert!(validate_range(day(2024, 2, 29), day(2026, 2, 28)).is_ok());
+    assert!(validate_range(day(2024, 2, 29), day(2026, 3, 1)).is_err());
+}
+
+#[test]
+fn sort_rows_breaks_same_day_ties_by_traded_desc_then_symbol_asc_for_day_sorts() {
+    let d1 = day(2026, 2, 9);
+    let d2 = day(2026, 2, 10);
+    let base = vec![
+        row("000010", d2, 10_000.0, Some(1.0), Some(100)),
+        row("000030", d2, 10_000.0, Some(1.0), Some(500)),
+        row("000020", d2, 10_000.0, Some(1.0), Some(500)),
+        row("000005", d2, 10_000.0, None, None),
+        row("000001", d1, 10_000.0, Some(2.0), Some(9_000)),
+    ];
+
+    let mut desc = base.clone();
+    sort_rows(&mut desc, ScreenerHistorySort::DayDesc);
+    let desc_syms: Vec<&str> = desc.iter().map(|r| r.symbol.0.as_str()).collect();
+    assert_eq!(desc_syms, vec!["000020", "000030", "000010", "000005", "000001"]);
+
+    let mut asc = base.clone();
+    sort_rows(&mut asc, ScreenerHistorySort::DayAsc);
+    let asc_syms: Vec<&str> = asc.iter().map(|r| r.symbol.0.as_str()).collect();
+    assert_eq!(asc_syms, vec!["000001", "000020", "000030", "000010", "000005"]);
+
+    let mut by_close = base.clone();
+    sort_rows(&mut by_close, ScreenerHistorySort::CloseDesc);
+    let close_syms: Vec<&str> = by_close.iter().map(|r| r.symbol.0.as_str()).collect();
+    assert_eq!(close_syms, vec!["000005", "000010", "000020", "000030", "000001"]);
+
+    let mut by_rate_desc = base.clone();
+    sort_rows(&mut by_rate_desc, ScreenerHistorySort::ChangeRateDesc);
+    let rate_desc_syms: Vec<&str> = by_rate_desc.iter().map(|r| r.symbol.0.as_str()).collect();
+    assert_eq!(rate_desc_syms, vec!["000001", "000010", "000020", "000030", "000005"]);
+
+    let mut by_traded_asc = base;
+    sort_rows(&mut by_traded_asc, ScreenerHistorySort::TradedAsc);
+    let traded_asc_syms: Vec<&str> = by_traded_asc.iter().map(|r| r.symbol.0.as_str()).collect();
+    assert_eq!(traded_asc_syms, vec!["000010", "000020", "000030", "000001", "000005"]);
+}
+
+#[test]
+fn refused_for_history_separates_status_excludes_and_unsupported_conditions_from_allowed() {
+    let screen: Screen = serde_json::from_value(json!({
+        "id": "S1",
+        "name": "검증",
+        "markets": ["kospi"],
+        "exclude": ["etf", "preferred", "managed", "trading_halted"],
+        "conditions": [
+            {"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 20},
+            {"kind": "rank", "by": "gain", "within": 10},
+            {"kind": "new_high", "period": "W", "recentBars": 1, "field": "high", "n": 5},
+            {"kind": "surge", "period": "5m", "recentBars": 1, "field": "volume", "n": 10, "times": 2.0},
+            {"kind": "quote_wall", "period": "5m", "recentBars": 1, "side": "ask", "basis": "same", "test": "reach", "minWallWon": null},
+            {"kind": "market_cap", "min": 100_000_000_000.0, "max": null},
+            {"kind": "program_net_buy", "days": 3, "minMillionWon": 100.0, "maxMillionWon": null}
+        ]
+    }))
+    .unwrap();
+    let refused = refused_for_history(&screen);
+    assert_eq!(refused.len(), 6);
+    assert_eq!(refused[0].target, ScreenerHistoryRefusalTarget::Exclude { exclude: ExcludeKind::Managed });
+    assert_eq!(refused[1].target, ScreenerHistoryRefusalTarget::Exclude { exclude: ExcludeKind::TradingHalted });
+    assert_eq!(refused[2].target, ScreenerHistoryRefusalTarget::Condition { index: 1 });
+    assert_eq!(refused[3].target, ScreenerHistoryRefusalTarget::Condition { index: 2 });
+    assert_eq!(refused[4].target, ScreenerHistoryRefusalTarget::Condition { index: 3 });
+    assert_eq!(refused[5].target, ScreenerHistoryRefusalTarget::Condition { index: 4 });
+}
+
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0
+    }
+
+    fn range(&mut self, lo: u64, hi: u64) -> u64 {
+        lo + (self.next() % (hi - lo + 1))
+    }
+}
+
+struct SyntheticStock {
+    code: StockCode,
+    name: String,
+    listed_on: Option<KstDate>,
+    complete: bool,
+    listed_shares: Option<NonZeroU64>,
+    bars: Vec<DayBar>,
+    micro: Vec<(KstDate, i64, i64, i32)>,
+}
+
+fn build_store_up_to(
+    stocks: &[SyntheticStock],
+    calendar: &[KstDate],
+    cutoff: KstDate,
+) -> (tempfile::TempDir, Store, Edition) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+    let listings: Vec<ScreenerListing> = stocks
+        .iter()
+        .map(|s| ScreenerListing {
+            code: s.code,
+            name: s.name.clone(),
+            listed_on: s.listed_on,
+            excludable_as: vec![],
+            market: Market::Kospi,
+            listed_shares: s.listed_shares,
+        })
+        .collect();
+    store.replace_listing(&listings).unwrap();
+    let cal_cut: Vec<KstDate> = calendar.iter().copied().filter(|&d| d <= cutoff).collect();
+    store.extend_calendar(&cal_cut).unwrap();
+    let writes: Vec<Write> = stocks
+        .iter()
+        .map(|s| {
+            let mut bars: Vec<DayBar> = s.bars.iter().filter(|b| b.day <= cutoff).cloned().collect();
+            if bars.last().is_some_and(|b| b.day < cutoff) {
+                let last_close = bars.last().unwrap().ohlcv.close();
+                bars.push(DayBar {
+                    day: cutoff,
+                    ohlcv: Ohlcv::try_new(last_close, last_close, last_close, last_close, Volume(0)).unwrap(),
+                    traded: MillionWon(0),
+                });
+            }
+            Write::Extend { code: s.code, bars, reached_origin: s.complete }
+        })
+        .collect();
+    store.write(&writes).unwrap();
+    store.set_last_day(cutoff).unwrap();
+
+    let (_, conn) = store.reader_at_generation().unwrap();
+    for s in stocks {
+        for &(d, prog, whale, vi) in &s.micro {
+            if d <= cutoff {
+                let ymd = d.year() * 10_000 + i32::from(d.month()) * 100 + i32::from(d.day());
+                conn.execute(
+                    "INSERT INTO daily_micro (symbol, date, program_net_won, whale_net_won, vi_count) VALUES (?, ?, ?, ?, ?)",
+                    duckdb::params![s.code.as_str(), ymd, prog, whale, vi],
+                )
+                .unwrap();
+            }
+        }
+    }
+    let edition = Edition::load(&store).unwrap();
+    (dir, store, edition)
+}
+
+fn today_picks(edition: &Edition, store: &Store, screen: &RunnableScreen) -> BTreeSet<StockCode> {
+    let stored_day = edition.last_day().unwrap();
+    let at = KstTime::from_kst_civil(stored_day, TimeOfDay::MIDNIGHT);
+    let stocks: BTreeMap<_, _> = edition
+        .stock_codes()
+        .map(|code| (*code, StockSummary { received_at: at, result: Err(MissingSummary::OtherDate(stored_day)) }))
+        .collect();
+    let batch = SummaryBatch {
+        id: CollectionId::next(),
+        basis: CollectionBasis { generation: edition.generation(), update_epoch: 1 },
+        target: stored_day.add_days(1),
+        broker: Broker::Kiwoom,
+        venue: Venue::Krx,
+        started_at: at,
+        completed_at: at,
+        stocks,
+    };
+    let result = engine::screen(edition, screen, &batch, Observation::PreviousOnly(stored_day), store, None, engine::MicroContext::default()).unwrap();
+    result.rows.iter().map(|r| StockCode::parse(&r.symbol.0).unwrap()).collect()
+}
+
+fn build_synthetic_market(seed: u64, with_halts: bool) -> (Vec<KstDate>, Vec<SyntheticStock>) {
+    let mut rng = Lcg(seed);
+    let days = open_days(day(2025, 1, 2), 90);
+    let mut stocks = Vec::new();
+    for i in 0..10 {
+        let code = StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap();
+        let start_idx = if i < 6 { 0 } else { (rng.next() % 25) as usize };
+        let complete = i % 3 != 0;
+        let listed_on = Some(days[start_idx]);
+        let listed_shares = if i == 9 { None } else { NonZeroU64::new(rng.range(500_000, 5_000_000)) };
+        let mut price = rng.range(5_000, 30_000) * 100;
+        let mut bars = Vec::new();
+        let mut micro = Vec::new();
+        for (d_idx, &d) in days.iter().enumerate().skip(start_idx) {
+            if with_halts && d_idx > start_idx + 2 && d_idx % 17 == (i % 7) {
+                continue;
+            }
+            let step = rng.range(0, 12) as i64 - 6;
+            price = ((price as i64) * (100 + step) / 100).max(500 * 100) as u64;
+            let high = price + rng.range(0, 4) * 100;
+            let low = price.saturating_sub(rng.range(0, 4) * 100).max(100);
+            let open = rng.range(low, high);
+            let vol = rng.range(100, 50_000);
+            let traded = (price / 100) * vol / 1_000_000;
+            let ohlcv = Ohlcv::try_new(
+                Price::from_centi(open).unwrap(),
+                Price::from_centi(high).unwrap(),
+                Price::from_centi(low).unwrap(),
+                Price::from_centi(price).unwrap(),
+                Volume(vol),
+            )
+            .unwrap();
+            bars.push(DayBar { day: d, ohlcv, traded: MillionWon(traded.max(1)) });
+            if d_idx >= 30 && rng.range(0, 2) > 0 {
+                let prog = (rng.range(0, 400) as i64 - 150) * 10_000_000;
+                let whale = (rng.range(0, 400) as i64 - 150) * 10_000_000;
+                let vi = if rng.range(0, 5) == 0 { 1 } else { 0 };
+                micro.push((d, prog, whale, vi));
+            }
+        }
+        stocks.push(SyntheticStock {
+            code,
+            name: format!("종목{i}"),
+            listed_on,
+            complete,
+            listed_shares,
+            bars,
+            micro,
+        });
+    }
+    (days, stocks)
+}
+
+fn random_screen(rng: &mut Lcg) -> Screen {
+    let rb = |n| RecentBars::try_from(n).unwrap();
+    let pool: Vec<Condition> = vec![
+        Condition::NewHigh { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 3)), field: BarField::High, n: rng.range(3, 12) as u32 },
+        Condition::ValueRange { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 2)), field: BarField::Close, min: Bound(Some(6_000.0)), max: Bound(Some(25_000.0)) },
+        Condition::Change { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 3)), back: rng.range(1, 4) as u32, min_pct: Bound(Some(-3.0)), max_pct: Bound(Some(8.0)) },
+        Condition::NearExtreme { period: ScreenPeriod::Day, recent_bars: rb(1), extreme: Extreme::High, n: 8, within_pct: 12.0 },
+        Condition::Surge { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 2)), field: SurgeField::Volume, n: 5, times: 1.2 },
+        Condition::VolumePercent { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 2)), min_pct: 110.0 },
+        Condition::VolumePivotBreakout {
+            period: ScreenPeriod::Day,
+            recent_bars: rb(rng.range(1, 2)),
+            n: 4,
+            streak: None,
+            within: None,
+            close_vs_pivot_min_pct: None,
+            close_vs_pivot_max_pct: None,
+        },
+        Condition::VolumePivotBreakout {
+            period: ScreenPeriod::Day,
+            recent_bars: rb(rng.range(1, 2)),
+            n: 4,
+            streak: Some(2),
+            within: Some(5),
+            close_vs_pivot_min_pct: Some(-10.0),
+            close_vs_pivot_max_pct: Some(20.0),
+        },
+        Condition::MaPosition { period: ScreenPeriod::Day, recent_bars: rb(1), field: PriceField::Close, method: MaMethod::Sma, length: 5, side: Side::Above },
+        Condition::MaAlignment { period: ScreenPeriod::Day, recent_bars: rb(1), method: MaMethod::Ema, lengths: vec![3, 7], order: MaOrder::Bullish },
+        Condition::MaCross { period: ScreenPeriod::Day, recent_bars: rb(3), method: MaMethod::Sma, fast: Some(3), slow: 7, direction: Direction::Up },
+        Condition::Rsi { period: ScreenPeriod::Day, recent_bars: rb(2), length: 6, test: RsiTest::Range { min: Bound(Some(35.0)), max: Bound(None) } },
+        Condition::Macd { period: ScreenPeriod::Day, recent_bars: rb(2), fast: 4, slow: 9, signal: 3, test: MacdTest::VsSignal { side: Side::Above } },
+        Condition::Stochastic { period: ScreenPeriod::Day, recent_bars: rb(2), k: 5, d: 3, smooth: 3, test: StochasticTest::Range { min: Bound(Some(20.0)), max: Bound(Some(85.0)) } },
+        Condition::Bollinger { period: ScreenPeriod::Day, recent_bars: rb(2), length: 6, k: 1.0, test: BollingerTest::Outside { side: Side::Above } },
+        Condition::Ichimoku { period: ScreenPeriod::Day, recent_bars: rb(1), conversion: 3, base: 6, span_b: 10, displacement: 5, test: IchimokuTest::Cloud { side: Side::Above } },
+        Condition::MarketCap { min: Bound(Some(1_000_000_000.0)), max: Bound(None) },
+        Condition::ProgramNetBuy { days: 3, min_million_won: Bound(Some(-500.0)), max_million_won: Bound(None) },
+    ];
+    let count = rng.range(1, 3) as usize;
+    let mut conditions = Vec::with_capacity(count);
+    for _ in 0..count {
+        let pick = (rng.next() as usize) % pool.len();
+        conditions.push(pool[pick].clone());
+    }
+    Screen {
+        id: "P1".into(),
+        name: "속성검증".into(),
+        markets: vec![],
+        exclude: vec![],
+        conditions,
+        minute_bars: MinuteBarMode::Confirmed,
+    }
+}
+
+#[test]
+fn property_history_matches_today_run_difference_on_contiguous_and_halted_markets() {
+    for &(seed, with_halts) in &[(11u64, false), (29u64, false), (47u64, true)] {
+        let (days, stocks) = build_synthetic_market(seed, with_halts);
+        let last_day = *days.last().unwrap();
+        let (_full_dir, _full_store, full_edition) = build_store_up_to(&stocks, &days, last_day);
+        let mut rng = Lcg(seed ^ 0x9e37_79b9_7f4a_7c15);
+        let target_indices = [48usize, 62, 76, days.len() - 1];
+        let mut store_cache: BTreeMap<KstDate, (tempfile::TempDir, Store, Edition)> = BTreeMap::new();
+
+        for trial in 0..24 {
+            let screen = random_screen(&mut rng);
+            let runnable = parse_screen(&screen).unwrap();
+            let target_idx = target_indices[trial % target_indices.len()];
+            let target_day = days[target_idx];
+
+            let cancel = AtomicBool::new(false);
+            let hist = run_history(
+                &full_edition,
+                &runnable,
+                target_day,
+                target_day,
+                ScreenerHistorySort::DayDesc,
+                DEFAULT_HISTORY_LIMIT,
+                &cancel,
+                None,
+            )
+            .unwrap();
+            let hist_syms: BTreeSet<StockCode> = hist.rows.iter().map(|r| StockCode::parse(&r.symbol.0).unwrap()).collect();
+
+            let at_d = {
+                let (_, store, edition) = store_cache
+                    .entry(target_day)
+                    .or_insert_with(|| build_store_up_to(&stocks, &days, target_day));
+                today_picks(edition, store, &runnable)
+            };
+
+            if !with_halts {
+                let prev_day = days[target_idx - 1];
+                let at_prev = {
+                    let (_, store, edition) = store_cache
+                        .entry(prev_day)
+                        .or_insert_with(|| build_store_up_to(&stocks, &days, prev_day));
+                    today_picks(edition, store, &runnable)
+                };
+                let expected: BTreeSet<StockCode> = at_d.difference(&at_prev).copied().collect();
+                assert_eq!(
+                    hist_syms, expected,
+                    "seed={seed} trial={trial} day={target_day} conditions={:?}",
+                    screen.conditions
+                );
+            } else {
+                let mut expected = BTreeSet::new();
+                let mut prev_picks: BTreeMap<KstDate, BTreeSet<StockCode>> = BTreeMap::new();
+                for s in &stocks {
+                    let Some(pos) = s.bars.iter().position(|b| b.day == target_day) else {
+                        continue;
+                    };
+                    if !at_d.contains(&s.code) {
+                        continue;
+                    }
+                    if pos == 0 {
+                        expected.insert(s.code);
+                        continue;
+                    }
+                    let prev_bar_day = s.bars[pos - 1].day;
+                    let at_prev = prev_picks.entry(prev_bar_day).or_insert_with(|| {
+                        let (_, store, edition) = store_cache
+                            .entry(prev_bar_day)
+                            .or_insert_with(|| build_store_up_to(&stocks, &days, prev_bar_day));
+                        today_picks(edition, store, &runnable)
+                    });
+                    if !at_prev.contains(&s.code) {
+                        expected.insert(s.code);
+                    }
+                }
+                assert_eq!(
+                    hist_syms, expected,
+                    "halted seed={seed} trial={trial} day={target_day} conditions={:?}",
+                    screen.conditions
+                );
+            }
+        }
+    }
+}

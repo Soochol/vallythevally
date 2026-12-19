@@ -1,10 +1,60 @@
 import { create } from "zustand";
+import type { KstDate } from "../api/generated/KstDate";
 import type { Screen } from "../api/generated/Screen";
+import type { ScreenerHistoryRefusal } from "../api/generated/ScreenerHistoryRefusal";
+import type { ScreenerHistoryRequest } from "../api/generated/ScreenerHistoryRequest";
+import type { ScreenerHistoryResult } from "../api/generated/ScreenerHistoryResult";
+import type { ScreenerHistorySort } from "../api/generated/ScreenerHistorySort";
 import type { ScreenerResult } from "../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
+import type { SymbolCode } from "../api/generated/SymbolCode";
 import { ApiRequestError } from "../api/http";
-import { runScreen } from "../api/screener";
-import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
+import { runScreen, runScreenHistory, ScreenerHistoryRefusedError } from "../api/screener";
+import type { WindowId } from "../layout/kinds";
+import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type PastDateRange, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
+
+export type ScreenerMode = "today" | "past";
+
+export const DEFAULT_PAST_SORT: ScreenerHistorySort = "day_desc";
+
+export interface PastSelection {
+  readonly symbol: SymbolCode;
+  readonly day: KstDate;
+}
+
+export type PastRun =
+  | { kind: "idle" }
+  | { kind: "running"; screen: Screen; from: KstDate; to: KstDate; sort: ScreenerHistorySort; shown: ScreenerHistoryResult | null }
+  | { kind: "done"; screen: Screen; from: KstDate; to: KstDate; sort: ScreenerHistorySort; result: ScreenerHistoryResult }
+  | { kind: "refused"; screen: Screen; from: KstDate; to: KstDate; sort: ScreenerHistorySort; shown: ScreenerHistoryResult | null; message: string; refused: readonly ScreenerHistoryRefusal[] }
+  | { kind: "failed"; screen: Screen; from: KstDate; to: KstDate; sort: ScreenerHistorySort; shown: ScreenerHistoryResult | null; error: ApiRequestError };
+
+export interface PastWindowState {
+  readonly mode: ScreenerMode;
+  readonly range: PastDateRange | null;
+  readonly sort: ScreenerHistorySort;
+  readonly run: PastRun;
+  readonly selected: PastSelection | null;
+}
+
+export const DEFAULT_PAST_WINDOW: PastWindowState = {
+  mode: "today",
+  range: null,
+  sort: DEFAULT_PAST_SORT,
+  run: { kind: "idle" },
+  selected: null,
+};
+
+export const pastWindowKey = (id: WindowId | null): string => id ?? "__default__";
+
+export const pastWindowOf = (windows: Readonly<Record<string, PastWindowState>>, key: string): PastWindowState =>
+  windows[key] ?? DEFAULT_PAST_WINDOW;
+
+export function pastShownResult(run: PastRun): ScreenerHistoryResult | null {
+  if (run.kind === "done") return run.result;
+  if (run.kind === "idle") return null;
+  return run.shown;
+}
 
 interface CompletedRun {
   result: ScreenerResult;
@@ -36,11 +86,20 @@ interface ScreenerState {
   hiddenAutoColumns: readonly ScreenerExtraColumn[];
   showBars: boolean;
   followMinutePeriod: boolean;
+  followPastDay: boolean;
+  pastWindows: Readonly<Record<string, PastWindowState>>;
   setSort(sort: ResultSort): void;
   toggleColumn(column: ScreenerExtraColumn, autoShown: boolean): void;
   resetColumns(): void;
   setShowBars(show: boolean): void;
   setFollowMinutePeriod(follow: boolean): void;
+  setFollowPastDay(follow: boolean): void;
+  setWindowMode(windowKey: string, mode: ScreenerMode): void;
+  setPastRange(windowKey: string, range: PastDateRange): void;
+  setPastSort(windowKey: string, sort: ScreenerHistorySort): void;
+  setPastSelected(windowKey: string, selected: PastSelection | null): void;
+  clearPastRun(windowKey: string): void;
+  runHistory(windowKey: string, req: ScreenerHistoryRequest): Promise<void>;
   run(screen: Screen): Promise<void>;
   beginLivePoll(screen: Screen): void;
   recordLiveResult(screen: Screen, result: ScreenerResult): void;
@@ -84,8 +143,25 @@ const seenOf = ({ lastDay, fullHistory, unconfirmed, refetch }: ScreenerStatus, 
 
 const asApiError = (e: unknown) => (e instanceof ApiRequestError ? e : new ApiRequestError("internal", e instanceof Error ? e.message : String(e)));
 
+const pastControllers = new Map<string, AbortController>();
+
+function abortPastRequest(windowKey: string): void {
+  const existing = pastControllers.get(windowKey);
+  if (existing) {
+    existing.abort();
+    pastControllers.delete(windowKey);
+  }
+}
+
 export const useScreenerStore = create<ScreenerState>()((set, get) => {
   const record = (run: ScreenRun) => set((s) => ({ runs: { ...s.runs, [run.screen.id]: run } }));
+  const updatePastWindow = (windowKey: string, patch: (current: PastWindowState) => PastWindowState) =>
+    set((s) => ({
+      pastWindows: {
+        ...s.pastWindows,
+        [windowKey]: patch(pastWindowOf(s.pastWindows, windowKey)),
+      },
+    }));
   return {
     runs: {},
     sort: DEFAULT_SORT,
@@ -97,6 +173,8 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     hiddenAutoColumns: [],
     showBars: true,
     followMinutePeriod: true,
+    followPastDay: true,
+    pastWindows: {},
     setSort: (sort) => set({ sort }),
     toggleColumn: (column, autoShown) =>
       set((s) => {
@@ -117,6 +195,67 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     resetColumns: () => set({ extraColumns: [], hiddenAutoColumns: [], showBars: true }),
     setShowBars: (showBars) => set({ showBars }),
     setFollowMinutePeriod: (followMinutePeriod) => set({ followMinutePeriod }),
+    setFollowPastDay: (followPastDay) => set({ followPastDay }),
+    setWindowMode: (windowKey, mode) => updatePastWindow(windowKey, (current) => (current.mode === mode ? current : { ...current, mode })),
+    setPastRange: (windowKey, range) => updatePastWindow(windowKey, (current) => ({ ...current, range })),
+    setPastSort: (windowKey, sort) => updatePastWindow(windowKey, (current) => ({ ...current, sort })),
+    setPastSelected: (windowKey, selected) => updatePastWindow(windowKey, (current) => ({ ...current, selected })),
+    clearPastRun: (windowKey) => {
+      abortPastRequest(windowKey);
+      updatePastWindow(windowKey, (current) => ({ ...current, run: { kind: "idle" }, selected: null }));
+    },
+    runHistory: async (windowKey, req) => {
+      abortPastRequest(windowKey);
+      const controller = new AbortController();
+      pastControllers.set(windowKey, controller);
+      const snapshot = structuredClone(req.screen);
+      const sort = req.sort ?? pastWindowOf(get().pastWindows, windowKey).sort;
+      const shown = pastShownResult(pastWindowOf(get().pastWindows, windowKey).run);
+      const pending: PastRun = { kind: "running", screen: snapshot, from: req.from, to: req.to, sort, shown };
+      updatePastWindow(windowKey, (current) => ({ ...current, run: pending }));
+      try {
+        const result = await runScreenHistory({ ...req, screen: snapshot, sort }, controller.signal);
+        if (pastWindowOf(get().pastWindows, windowKey).run !== pending) return;
+        pastControllers.delete(windowKey);
+        updatePastWindow(windowKey, (current) => ({
+          ...current,
+          run: { kind: "done", screen: snapshot, from: req.from, to: req.to, sort, result },
+          selected: null,
+        }));
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        if (pastWindowOf(get().pastWindows, windowKey).run !== pending) return;
+        pastControllers.delete(windowKey);
+        if (e instanceof ScreenerHistoryRefusedError) {
+          updatePastWindow(windowKey, (current) => ({
+            ...current,
+            run: {
+              kind: "refused",
+              screen: snapshot,
+              from: req.from,
+              to: req.to,
+              sort,
+              shown: pending.shown,
+              message: e.message,
+              refused: e.refused,
+            },
+          }));
+          return;
+        }
+        updatePastWindow(windowKey, (current) => ({
+          ...current,
+          run: {
+            kind: "failed",
+            screen: snapshot,
+            from: req.from,
+            to: req.to,
+            sort,
+            shown: pending.shown,
+            error: asApiError(e),
+          },
+        }));
+      }
+    },
     cancelAutoRerun: () => set((s) => (s.autoRerunScreenId === null && s.autoRerunTarget === null ? s : { autoRerunScreenId: null, autoRerunTarget: null })),
     beginLivePoll: (screen) => {
       const snapshot = structuredClone(screen);

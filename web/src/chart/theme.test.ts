@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { HexColor } from "../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
-import { indicatorColorValue, resolvePartColor, type ThemeTokens } from "./theme";
+import { indicatorColorValue, readThemeTokens, resolvePartColor, type ThemeTokens } from "./theme";
 import { KINDS } from "./indicators/kinds";
 
 function makeTokens(
@@ -17,6 +17,7 @@ function makeTokens(
 ): ThemeTokens {
   return {
     chartBg,
+    dayBand: "rgba(255,255,255,0.07)",
     text: "#F3F1EC",
     text2: "#B6B3AB",
     text3: "#8E8B84",
@@ -144,5 +145,17 @@ describe("indicatorColorValue", () => {
     const adaptedNavy = indicatorColorValue(dark, deepNavy);
     expect(adaptedNavy).not.toBe("#1E293B");
     expect(contrastRatioHex(adaptedNavy, dark.chartBg)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+  });
+
+  it("readThemeTokens는 --chart-day-band를 dayBand로 읽는다", () => {
+    vi.stubGlobal("getComputedStyle", () => ({
+      getPropertyValue: (name: string) => (name === "--chart-day-band" ? " rgba(255, 255, 255, 0.07) " : ""),
+    }));
+    try {
+      const tokens = readThemeTokens({} as HTMLElement);
+      expect(tokens.dayBand).toBe("rgba(255, 255, 255, 0.07)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

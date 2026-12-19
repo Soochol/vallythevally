@@ -5,6 +5,7 @@ import { adaptHexForBackground, INDICATOR_MIN_CONTRAST } from "../lib/colorContr
 /** 차트가 쓰는 토큰 값. CSS 변수에서 읽는다(테마를 바꾸면 다시 읽어 setTheme). */
 export interface ThemeTokens {
   chartBg: string;
+  dayBand: string;
   text: string;
   text2: string;
   text3: string;
@@ -38,6 +39,7 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
   const v = (name: string) => s.getPropertyValue(name).trim();
   return {
     chartBg: v("--chart-bg"),
+    dayBand: v("--chart-day-band"),
     text: v("--text"),
     text2: v("--text-2"),
     text3: v("--text-3"),

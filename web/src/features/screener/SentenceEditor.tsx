@@ -7,6 +7,7 @@ import type { MenuItem } from "../menu/Menu";
 import { ChevronIcon, CloseIcon, PenIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../../ui/icons";
 import { ScreenerMenu } from "./ScreenerMenu";
 import { SentenceFields } from "./SentenceFields";
+import { checkPastDraft } from "./pastEligibility";
 import { dropPendingOpen } from "./resultActions";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { removeChosen } from "./useScreenEditing";
@@ -25,6 +26,8 @@ interface EditorProps {
   entries: readonly ScreenEntry[];
   blocked: boolean;
   blockedHint: boolean;
+  pastMode?: boolean;
+  belowHead?: ReactNode;
   panelItems: readonly MenuItem[];
   summary: ReactNode;
   tools: ReactNode;
@@ -33,7 +36,7 @@ interface EditorProps {
   onRun(): void;
 }
 
-export function SentenceEditor({ screenEditing, chosen, entries, blocked, blockedHint, panelItems, summary, tools, editing, onEditingChange, onRun }: EditorProps) {
+export function SentenceEditor({ screenEditing, chosen, entries, blocked, blockedHint, pastMode = false, belowHead, panelItems, summary, tools, editing, onEditingChange, onRun }: EditorProps) {
   const section = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -75,6 +78,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, blocke
       <EditConditionsButton ref={opener} count={draft.conditions.length} expanded={editing} onClick={() => onEditingChange(!editing)} />
       {tools}
     </div>
+    {belowHead}
     {rename !== null && <Popover anchor={head} focusTarget={renameOpener} role="dialog" aria-label="조건식 이름 바꾸기" onClose={() => setRename(null)}>
       <PopoverFrame head={{ title: "조건식 이름 바꾸기" }}>
         <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); change((d) => ({ ...d, name: rename })); setRename(null); }}>
@@ -83,11 +87,11 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, blocke
         </form>
       </PopoverFrame>
     </Popover>}
-    {blocked && blockedHint && <p className="px-3 pb-2 text-xs text-warning">{BLOCKED_HINT}</p>}
+    {!pastMode && blocked && blockedHint && <p className="px-3 pb-2 text-xs text-warning">{BLOCKED_HINT}</p>}
     {!editing && nameError && <p role="alert" className="px-3 pb-2 text-xs text-danger">{nameError}</p>}
     {invalid && !alerts.includes(FIX_INVALID) && <p className="px-3 pb-2 text-xs text-warning">{FIX_INVALID}</p>}
     {!editing && alerts.map((message) => <p key={message} role="alert" className="px-3 pb-2 text-xs text-danger">{message}</p>)}
-    {editing && <EditorWindow screenId={chosen.source.id} draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} alerts={alerts} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} />}
+    {editing && <EditorWindow screenId={chosen.source.id} draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} alerts={alerts} pastMode={pastMode} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} />}
   </section>;
 }
 
@@ -101,15 +105,17 @@ interface WindowProps {
   canSave: boolean;
   busy: boolean;
   alerts: readonly string[];
+  pastMode: boolean;
   onChange(update: (draft: ScreenDraft) => ScreenDraft): void;
   onClose(): void;
   onSave(): void;
   onRun(): void;
 }
 
-function EditorWindow({ screenId, draft, section, opener, flagged, nameError, canSave, busy, alerts, onChange, onClose, onSave, onRun }: WindowProps) {
+function EditorWindow({ screenId, draft, section, opener, flagged, nameError, canSave, busy, alerts, pastMode, onChange, onClose, onSave, onRun }: WindowProps) {
   const body = useRef<HTMLDivElement>(null);
   const [presetVersion, setPresetVersion] = useState(0);
+  const pastBlocks = pastMode ? checkPastDraft(draft).blocks : [];
   useLayoutEffect(() => {
     const invalid = flagged ? body.current?.parentElement?.querySelector<HTMLElement>('[aria-invalid="true"]') : null;
     (invalid ?? body.current)?.focus();
@@ -153,10 +159,11 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
       ))}
     </div>
     <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto pt-3 outline-none">
-      <SentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} onChange={onChange} />
+      <SentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} pastMode={pastMode} onChange={onChange} />
     </div>
     <footer className="flex flex-none items-center gap-2 border-t border-line-subtle px-3 py-2">
       <div className="min-w-0 flex-1 text-xs">
+        {pastBlocks.length > 0 && <p role="alert" className="text-danger">과거 실행 불가 {pastBlocks.length}건</p>}
         {[nameError, ...alerts].map((message) => message && <p key={message} role="alert" className="text-danger">{message}</p>)}
       </div>
       <button type="button" title="저장 (Ctrl+S)" aria-keyshortcuts="Control+S Meta+S" className="btn-primary btn-sm flex-none" disabled={!canSave} onClick={onSave}>{busy ? "저장 중" : "저장"}</button>

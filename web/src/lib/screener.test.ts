@@ -602,3 +602,26 @@ test("순위 열은 작은 순위부터 정렬하고 첫 클릭은 오름차순�
   expect(order(sortRows(ranked, { key: "rankVolume", descending: false }))).toEqual(["000300", "000050", "000100", "000200"]);
   expect(order(sortRows(ranked, { key: "rankGain", descending: true }))).toEqual(["000050", "000100", "000200", "000300"]);
 });
+
+test("거래량 기준봉 고가 돌파 옵션에 따라 필요 봉 수와 문장이 반영된다", () => {
+  expect(conditionNeededBars({ kind: "volume_pivot_breakout", period: "D", recentBars: 1, n: 4 })).toBe(5);
+  expect(conditionNeededBars({ kind: "volume_pivot_breakout", period: "D", recentBars: 1, n: 4, streak: 3 })).toBe(7);
+  expect(conditionNeededBars({ kind: "volume_pivot_breakout", period: "D", recentBars: 3, n: 4, streak: 2 })).toBe(8);
+  expect(conditionSentence({ kind: "volume_pivot_breakout", period: "D", recentBars: 1, n: 4 })).toBe(
+    "일봉 최근 1일 이내 고가가 4일 신고거래량 봉 중 가장 최근 봉의 고가를 돌파한 봉이 있다",
+  );
+  expect(
+    conditionSentence({
+      kind: "volume_pivot_breakout",
+      period: "D",
+      recentBars: 3,
+      n: 4,
+      streak: 2,
+      within: 5,
+      closeVsPivotMinPct: 0,
+      closeVsPivotMaxPct: 8,
+    }),
+  ).toBe(
+    "일봉 최근 3일 이내 고가가 4일 신고거래량 봉 중 가장 최근 봉의 고가를 2봉 연속 돌파하고, 첫 돌파는 기준봉 뒤 5봉 안, 종가가 기준봉 고가의 0~8% 위인 봉이 있다",
+  );
+});

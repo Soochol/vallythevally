@@ -1,0 +1,446 @@
+// @vitest-environment happy-dom
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Screen } from "../../api/generated/Screen";
+import type { ScreenerHistoryRequest } from "../../api/generated/ScreenerHistoryRequest";
+import type { ScreenerHistoryResult } from "../../api/generated/ScreenerHistoryResult";
+import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
+import type { Screens } from "../../api/generated/Screens";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import { useServerModeStore } from "../../api/serverMode";
+import { windowId } from "../../layout/kinds";
+import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
+import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { useScreenerStore } from "../../stores/screener";
+import { useSelectionStore } from "../../stores/selection";
+import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { resetDomAfterEach } from "../../test/domSetup";
+import * as matchedDayAction from "../jump/matchedDayAction";
+import { WindowHeadSlotHost } from "../workspace/windowHeadSlot";
+import { ScreenerPanel } from "./ScreenerPanel";
+
+const STATUS: ScreenerStatus = {
+  lastDay: "2026-12-18",
+  needDay: "2026-12-18",
+  todayAvailable: false,
+  fullHistory: { done: 16, total: 16 },
+  unconfirmed: 0,
+  update: null,
+  refetch: EMPTY_REFETCH_STATUS,
+};
+
+const DAILY_SCREEN: Screen = {
+  id: "daily",
+  name: "일봉 돌파",
+  markets: [],
+  exclude: ["etf"],
+  conditions: [{ kind: "volume_pivot_breakout", period: "D", recentBars: 3, n: 4 }],
+};
+
+const BLOCKED_SCREEN: Screen = {
+  id: "blocked",
+  name: "막히는 조건",
+  markets: [],
+  exclude: ["managed"],
+  conditions: [
+    { kind: "rank", by: "traded_value", within: 50 },
+    { kind: "new_high", period: "W", recentBars: 1, field: "high", n: 52 },
+    { kind: "market_cap", min: 300_000_000_000, max: null },
+  ],
+};
+
+const HISTORY_RESULT: ScreenerHistoryResult = {
+  from: "2025-12-19",
+  to: "2026-12-18",
+  total: 13560,
+  symbols: 2066,
+  rows: [
+    { symbol: "005930", name: "삼성전자", day: "2026-11-18", close: 71000, changeRate: 3.5, tradedMillionWon: 85000 },
+    { symbol: "000660", name: "SK하이닉스", day: "2026-11-18", close: 205000, changeRate: 5.2, tradedMillionWon: 120000 },
+    { symbol: "035420", name: "NAVER", day: "2026-11-18", close: 192000, changeRate: -1.1, tradedMillionWon: 32000 },
+    { symbol: "035720", name: "카카오", day: "2026-11-18", close: 45000, changeRate: 0.5, tradedMillionWon: 21000 },
+    { symbol: "005930", name: "삼성전자", day: "2026-10-02", close: 64000, changeRate: 4.1, tradedMillionWon: 74000 },
+  ],
+  truncated: false,
+  excluded: { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 },
+};
+
+const SCREENER_WIN = windowId("scr-1");
+const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
+
+function setupServer(initial: Screen[] = [DAILY_SCREEN], historyResult: ScreenerHistoryResult = HISTORY_RESULT) {
+  let doc: Screens = { revision: 1, screens: initial };
+  const historyReqs: ScreenerHistoryRequest[] = [];
+  let liveCalls = 0;
+
+  stubFetch(({ method, pathname, json }) => {
+    if (pathname === "/api/quotes") return { body: [] };
+    if (pathname === "/api/screener/status") return { body: STATUS };
+    if (pathname === "/api/screens") {
+      if (method === "PUT") {
+        const body = json() as Screens;
+        doc = { revision: doc.revision + 1, screens: body.screens };
+      }
+      return { body: doc };
+    }
+    if (pathname.startsWith("/api/symbols/")) {
+      const code = pathname.split("/").pop()!;
+      const info: SymbolInfo = { code, name: code, market: "kospi", kind: "common", nxtEnabled: true };
+      return { body: info };
+    }
+    if (pathname === "/api/screener/live") {
+      liveCalls += 1;
+      return {
+        body: {
+          token: "0000000000000001.0000000000000001",
+          cadence: "closed",
+          nextCheckAt: null,
+          result: {
+            asOf: "2026-12-18",
+            collectionStartedAt: 1,
+            collectionCompletedAt: 2,
+            missingSummary: 0,
+            universe: 16,
+            excluded: { listedTooShort: 0, historyShort: 0, unconfirmed: 0 },
+            rows: [],
+          },
+        },
+      };
+    }
+    if (pathname === "/api/screener/history") {
+      historyReqs.push(json() as ScreenerHistoryRequest);
+      return { body: historyResult };
+    }
+    return { body: {} };
+  });
+
+  return {
+    getDoc: () => doc,
+    historyReqs,
+    getLiveCalls: () => liveCalls,
+  };
+}
+
+beforeEach(() => {
+  useServerModeStore.setState({ kind: "local" });
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  useScreenerStore.setState({
+    runs: {},
+    storeVersion: 0,
+    seen: null,
+    followPastDay: true,
+    pastWindows: {},
+  });
+  useSelectionStore.setState({ dialog: null, activeCell: CELL, toasts: [], toast: null });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+resetDomAfterEach();
+
+function renderWindowedPanel() {
+  return renderWithProviders(
+    <div>
+      <WindowHeadSlotHost windowId={SCREENER_WIN} slot="tools" />
+      <ScreenerPanel id={SCREENER_WIN} />
+    </div>,
+  );
+}
+
+test("AC #6 & #7: 헤더 오늘|과거 토글, 기간 줄, 수동 검색(자동 재실행 없음), 날짜 묶음 및 정렬", async () => {
+  const env = setupServer([DAILY_SCREEN, BLOCKED_SCREEN]);
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+  const modeGroup = screen.getByRole("radiogroup", { name: "스크리너 기준" });
+  expect(within(modeGroup).getByRole("radio", { name: "오늘" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("button", { name: "시작일" })).toBeNull();
+
+  const liveBefore = env.getLiveCalls();
+  fireEvent.click(within(modeGroup).getByRole("radio", { name: "과거" }));
+
+  expect(screen.getByRole("button", { name: "시작일" }).textContent).toContain("2025-12-19");
+  expect(screen.getByRole("button", { name: "끝일" }).textContent).toContain("2026-12-18");
+  const quickGroup = screen.getByRole("radiogroup", { name: "기간 빠르게 고르기" });
+  expect(within(quickGroup).getByRole("radio", { name: "1년" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText("같은 종목은 처음 든 날만")).toBeTruthy();
+
+  fireEvent.click(within(quickGroup).getByRole("radio", { name: "6개월" }));
+  expect(screen.getByRole("button", { name: "시작일" }).textContent).toContain("2026-06-19");
+  fireEvent.click(screen.getByRole("button", { name: "시작일" }));
+  const startCal = await screen.findByRole("dialog", { name: "시작일 선택" });
+  fireEvent.click(within(startCal).getByRole("button", { name: "10" }));
+  expect(screen.getByRole("button", { name: "시작일" }).textContent).toContain("2026-06-10");
+  expect(env.historyReqs).toHaveLength(0);
+  expect(env.getLiveCalls()).toBe(liveBefore);
+
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+  await waitFor(() => expect(env.historyReqs).toHaveLength(1));
+  expect(env.historyReqs[0]).toMatchObject({
+    from: "2026-06-10",
+    to: "2026-12-18",
+    sort: "day_desc",
+  });
+
+  const summary = await screen.findByText(/13,560건/);
+  expect(summary.textContent).toContain("2,066종목");
+  expect(summary.getAttribute("title")).toBe("2025-12-19 ~ 2026-12-18 · 같은 종목은 처음 든 날만");
+
+  const dayGroup = document.querySelector('tr.scr-day[data-day-group="2026-11-18"]');
+  expect(dayGroup?.textContent).toContain("11월 18일 (수)");
+  expect(dayGroup?.querySelector(".scr-day-n")?.textContent).toBe("4");
+
+  const sortBtn = screen.getByRole("button", { name: "정렬: 매칭일 내림차순" });
+  fireEvent.click(sortBtn);
+  const sortMenu = await screen.findByRole("menu", { name: "과거 결과 정렬" });
+  fireEvent.click(within(sortMenu).getByRole("menuitemradio", { name: "등락률" }));
+
+  expect(document.querySelector("tr.scr-day")).toBeNull();
+  const rows = [...document.querySelectorAll("tbody tr[data-row-key]")];
+  expect(rows[0]?.getAttribute("data-code")).toBe("000660");
+  expect(env.historyReqs).toHaveLength(1);
+
+  fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(env.historyReqs).toHaveLength(2));
+  expect(env.historyReqs[1]?.sort).toBe("change_rate_desc");
+});
+
+test("AC #8: 좁은 창(360px)에서 기간 줄이 한 칸으로 접히고 팝오버 대화상자에서 기간을 적용한다", async () => {
+  setupServer([DAILY_SCREEN]);
+  const origRect = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.getAttribute("data-slot") === "period") {
+      return { width: 360, height: 32, top: 0, left: 0, bottom: 32, right: 360, x: 0, y: 0, toJSON: () => ({}) };
+    }
+    return origRect.call(this);
+  });
+
+  renderWindowedPanel();
+  await screen.findByText("일봉 돌파");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+
+  const trigger = await screen.findByRole("button", { name: "기간" });
+  expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(trigger.textContent).toContain("2025-12-19 ~ 2026-12-18");
+
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole("dialog", { name: "기간" });
+  expect(within(dialog).getByText("같은 종목은 처음 든 날만 나옵니다.")).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("radio", { name: "2년" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "적용" }));
+
+  expect(screen.queryByRole("dialog", { name: "기간" })).toBeNull();
+  expect(screen.getByRole("button", { name: "기간" }).textContent).toContain("2024-12-19 ~ 2026-12-18");
+});
+
+test("AC #9: 과거 실행 불가 조건·제외는 편집기와 결과 띠에 이유를 보이고, 시가총액은 근사 안내를 적는다", async () => {
+  const env = setupServer([BLOCKED_SCREEN]);
+  renderWindowedPanel();
+
+  await screen.findByText("막히는 조건");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+
+  const alertBand = await screen.findByRole("alert", { name: "과거 실행 불가" });
+  expect(alertBand.textContent).toContain("오늘 지정 상태라 지난 날짜에는 알 수 없습니다");
+  expect(alertBand.textContent).toContain("순위 조건은 지난 날짜에는 실행할 수 없습니다");
+  expect(alertBand.textContent).toContain("주봉·월봉 조건은 지난 날짜에는 실행할 수 없습니다");
+
+  const searchBtn = screen.getByRole("button", { name: "검색" }) as HTMLButtonElement;
+  expect(searchBtn.disabled).toBe(true);
+  expect(env.historyReqs).toHaveLength(0);
+
+  fireEvent.click(within(alertBand).getByRole("button", { name: "조건 고치기" }));
+  const editorDialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  expect(editorDialog.querySelectorAll("[data-past-block]").length).toBeGreaterThanOrEqual(3);
+  expect(within(editorDialog).getByText("그날 종가 × 지금 상장주식수 근사")).toBeTruthy();
+  expect(within(editorDialog).getByText("과거 실행 불가 3건")).toBeTruthy();
+});
+
+test("AC #10 & #14: 누르면 매칭일로 이동 토글은 과거 모드에서만 보이고, 같은 종목의 다른 날짜는 클릭한 행만 선택된다", async () => {
+  const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
+  setupServer([DAILY_SCREEN]);
+  useLayoutStore.getState().setPeriod(CELL, "D");
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+
+  fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
+  const todayMenu = await screen.findByRole("menu", { name: "조건식 고르기" });
+  expect(within(todayMenu).queryByRole("menuitemcheckbox", { name: "누르면 매칭일로 이동" })).toBeNull();
+  fireEvent.keyDown(todayMenu, { key: "Escape" });
+
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+  await screen.findByText(/13,560건/);
+
+  const novRow = document.querySelector<HTMLTableRowElement>('tr[data-row-key="005930@2026-11-18"]')!;
+  const octRow = document.querySelector<HTMLTableRowElement>('tr[data-row-key="005930@2026-10-02"]')!;
+  expect(novRow).toBeTruthy();
+  expect(octRow).toBeTruthy();
+
+  fireEvent.click(octRow);
+  expect(octRow.getAttribute("aria-selected")).toBe("true");
+  expect(octRow.getAttribute("data-selected")).toBe("true");
+  expect(novRow.getAttribute("aria-selected")).toBe("false");
+  expect(novRow.getAttribute("data-selected")).toBeNull();
+  await waitFor(() => expect(focusSpy).toHaveBeenCalledWith(CELL, "2026-10-02"));
+
+  focusSpy.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
+  const pastMenu = await screen.findByRole("menu", { name: "조건식 고르기" });
+  const followToggle = within(pastMenu).getByRole("menuitemcheckbox", { name: "누르면 매칭일로 이동" });
+  expect(followToggle.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(followToggle);
+  expect(useScreenerStore.getState().followPastDay).toBe(false);
+  fireEvent.keyDown(pastMenu, { key: "Escape" });
+
+  fireEvent.click(novRow);
+  expect(novRow.getAttribute("aria-selected")).toBe("true");
+  expect(octRow.getAttribute("aria-selected")).toBe("false");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(focusSpy).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  const naverRow = document.querySelector<HTMLTableRowElement>('tr[data-row-key="035420@2026-11-18"]')!;
+  expect(naverRow.getAttribute("aria-selected")).toBe("true");
+  expect(novRow.getAttribute("aria-selected")).toBe("false");
+});
+
+test("AC #15: 거래량 기준봉 고가 돌파 3개 옵션을 조건 메뉴 체크박스로 켜고 인라인 ×로 빼서 저장한다", async () => {
+  const env = setupServer([DAILY_SCREEN]);
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+  fireEvent.click(screen.getByRole("button", { name: "조건 1개 편집" }));
+  const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+
+  expect(within(dialog).queryByRole("button", { name: "연속 돌파 빼기" })).toBeNull();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "조건 1 메뉴" }));
+  const condMenu = await screen.findByRole("menu", { name: "조건 1 메뉴" });
+  fireEvent.click(within(condMenu).getByRole("menuitemcheckbox", { name: "연속 돌파" }));
+  fireEvent.click(within(condMenu).getByRole("menuitemcheckbox", { name: "첫 돌파 거리" }));
+  fireEvent.click(within(condMenu).getByRole("menuitemcheckbox", { name: "종가 위치" }));
+  fireEvent.keyDown(condMenu, { key: "Escape" });
+
+  expect(within(dialog).getByRole("button", { name: "연속 돌파 빼기" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "첫 돌파 거리 빼기" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "종가 위치 빼기" })).toBeTruthy();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "저장" }));
+  await waitFor(() =>
+    expect(env.getDoc().screens[0]!.conditions[0]).toEqual({
+      kind: "volume_pivot_breakout",
+      period: "D",
+      recentBars: 3,
+      n: 4,
+      streak: 2,
+      within: 5,
+      closeVsPivotMinPct: 0,
+      closeVsPivotMaxPct: 8,
+    }),
+  );
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "첫 돌파 거리 빼기" }));
+  expect(within(dialog).queryByRole("button", { name: "첫 돌파 거리 빼기" })).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "저장" }));
+  await waitFor(() =>
+    expect(env.getDoc().screens[0]!.conditions[0]).toEqual({
+      kind: "volume_pivot_breakout",
+      period: "D",
+      recentBars: 3,
+      n: 4,
+      streak: 2,
+      closeVsPivotMinPct: 0,
+      closeVsPivotMaxPct: 8,
+    }),
+  );
+});
+
+test("잘린 과거 결과에서 정렬을 바꾸면 새 정렬 기준으로 서버를 다시 조회한다", async () => {
+  const truncatedResult: ScreenerHistoryResult = { ...HISTORY_RESULT, truncated: true };
+  const env = setupServer([DAILY_SCREEN], truncatedResult);
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+  await waitFor(() => expect(env.historyReqs).toHaveLength(1));
+
+  fireEvent.click(await screen.findByRole("button", { name: "정렬: 매칭일 내림차순" }));
+  const sortMenu = await screen.findByRole("menu", { name: "과거 결과 정렬" });
+  fireEvent.click(within(sortMenu).getByRole("menuitemradio", { name: "등락률" }));
+
+  await waitFor(() => expect(env.historyReqs).toHaveLength(2));
+  expect(env.historyReqs[1]?.sort).toBe("change_rate_desc");
+});
+
+test("서버 422 거부 뒤 조건을 고치면 거부 띠가 바로 사라지고 검색 버튼이 다시 열린다", async () => {
+  setupServer([DAILY_SCREEN]);
+  useScreenerStore.setState({
+    pastWindows: {
+      [SCREENER_WIN]: {
+        mode: "past",
+        range: null,
+        sort: "day_desc",
+        selected: null,
+        run: {
+          kind: "refused",
+          screen: DAILY_SCREEN,
+          from: "2025-12-19",
+          to: "2026-12-18",
+          sort: "day_desc",
+          shown: null,
+          message: "거부됨",
+          refused: [{ target: { kind: "condition", index: 0 }, reason: "서버 거부 사유" }],
+        },
+      },
+    },
+  });
+  renderWindowedPanel();
+
+  const alertBand = await screen.findByRole("alert", { name: "과거 실행 불가" });
+  expect(alertBand.textContent).toContain("서버 거부 사유");
+  expect((screen.getByRole("button", { name: "검색" }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.click(within(alertBand).getByRole("button", { name: "조건 고치기" }));
+  const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "조건 1 메뉴" }));
+  const condMenu = await screen.findByRole("menu", { name: "조건 1 메뉴" });
+  fireEvent.click(within(condMenu).getByRole("menuitemcheckbox", { name: "연속 돌파" }));
+  fireEvent.keyDown(condMenu, { key: "Escape" });
+
+  await waitFor(() => expect(screen.queryByRole("alert", { name: "과거 실행 불가" })).toBeNull());
+  expect((screen.getByRole("button", { name: "검색" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("과거 결과 표는 많은 행이 들어와도 뷰포트 근처 행과 날짜 머리글만 가상화해서 그린다", async () => {
+  const manyRows = Array.from({ length: 200 }, (_, i) => ({
+    symbol: String(100000 + i),
+    name: `종목${i}`,
+    day: `2026-10-${String(31 - Math.floor(i / 10)).padStart(2, "0")}`,
+    close: 10000 + i * 100,
+    changeRate: 1.5,
+    tradedMillionWon: 50000 - i,
+  }));
+  const largeResult: ScreenerHistoryResult = {
+    ...HISTORY_RESULT,
+    total: manyRows.length,
+    symbols: manyRows.length,
+    rows: manyRows,
+  };
+  setupServer([DAILY_SCREEN], largeResult);
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+
+  await screen.findByText(/200건/);
+  const renderedRows = document.querySelectorAll("tbody tr[data-row-key]");
+  expect(renderedRows.length).toBeGreaterThan(0);
+  expect(renderedRows.length).toBeLessThan(80);
+  expect(document.querySelector('tbody tr.scr-day[data-day-group="2026-10-31"]')).toBeTruthy();
+});
