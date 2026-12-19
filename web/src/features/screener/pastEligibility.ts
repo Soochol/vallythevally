@@ -7,7 +7,7 @@ import type { ScreenerHistoryRefusalTarget } from "../../api/generated/ScreenerH
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
 import type { ScreenerHistorySort } from "../../api/generated/ScreenerHistorySort";
 import { parseKstDate, formatKstDate } from "../../lib/kstDate";
-import { EXCLUDE_LABEL, isBarCondition, isBarKind, isMinutePeriod, KIND_LABEL, PERIOD_NAME, RANK_LABEL } from "../../lib/screener";
+import { EXCLUDE_LABEL, isBarCondition, isBarKind, isMinutePeriod, KIND_LABEL, type PastDateRange, type PastRangePreset, PERIOD_NAME, RANK_LABEL } from "../../lib/screener";
 import type { ConditionDraft, ScreenDraft } from "../screen-dialog/screenForm";
 
 export const PAST_STATUS_EXCLUDE_REASON = "오늘 지정 상태라 지난 날짜에는 알 수 없습니다";
@@ -169,13 +169,7 @@ export function blocksFromRefusals(
   });
 }
 
-export type PastRangePreset = "6m" | "1y" | "2y";
-
-export interface PastDateRange {
-  readonly from: KstDate;
-  readonly to: KstDate;
-  readonly preset: PastRangePreset | null;
-}
+export type { PastDateRange, PastRangePreset };
 
 const PRESET_MONTHS: Record<PastRangePreset, number> = {
   "6m": 6,

@@ -38,6 +38,14 @@ import { endsWithFinalConsonant } from "./josa";
 export type MinuteScreenPeriod = "1m" | "3m" | "5m" | "10m" | "15m" | "30m" | "60m";
 export type CalendarScreenPeriod = "D" | "W" | "M";
 
+export type PastRangePreset = "6m" | "1y" | "2y";
+
+export interface PastDateRange {
+  readonly from: KstDate;
+  readonly to: KstDate;
+  readonly preset: PastRangePreset | null;
+}
+
 export const MINUTE_PERIODS: readonly MinuteScreenPeriod[] = ["1m", "3m", "5m", "10m", "15m", "30m", "60m"];
 export const CALENDAR_PERIODS: readonly CalendarScreenPeriod[] = ["D", "W", "M"];
 

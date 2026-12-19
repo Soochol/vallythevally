@@ -10,9 +10,8 @@ import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { ApiRequestError } from "../api/http";
 import { runScreen, runScreenHistory, ScreenerHistoryRefusedError } from "../api/screener";
-import type { PastDateRange } from "../features/screener/pastEligibility";
 import type { WindowId } from "../layout/kinds";
-import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
+import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type PastDateRange, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
 
 export type ScreenerMode = "today" | "past";
 
