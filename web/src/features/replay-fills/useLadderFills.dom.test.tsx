@@ -2,42 +2,119 @@
 import { renderHook } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { ReplayFill } from "../../journal/replayFills";
-import { useLadderFills } from "./useLadderFills";
+import type { FillClock, ReplayFill } from "../../journal/replayFills";
+import { windowId } from "../../layout/kinds";
+import { DEFAULT_PLAYBACK_PREFS, type GroupReplay } from "../../stores/replay";
+import { replaySpeedOf, useLadderFills, useLadderFillSummary } from "./useLadderFills";
 import type { FillAccount, ReplayMoment } from "./useReplayFills";
 
-const day = vi.hoisted(() => ({ fills: [] as readonly ReplayFill[] }));
+const day = vi.hoisted(() => ({ fills: [] as readonly ReplayFill[], clock: "fill" as FillClock }));
 
 vi.mock("./useReplayFills", () => ({
-  useReplayDayFills: () => ({ fills: day.fills, clock: "fill" as const }),
+  useReplayDayFills: () => ({ fills: day.fills, clock: day.clock }),
   useReplayHolding: () => null,
 }));
 
 const CODE = "005930" as SymbolCode;
 const ACCOUNT: FillAccount = { ref: "a", broker: "kiwoom" };
 const at = (secondOfDay: number): ReplayMoment => ({ date: "20261109", today: "20261109", secondOfDay });
-const fill = (secondOfDay: number, quantity: number): ReplayFill => ({ side: "buy", price: 70_000, quantity, secondOfDay });
+const fill = (secondOfDay: number, quantity: number, side: "buy" | "sell" = "buy"): ReplayFill => ({ side, price: 70_000, quantity, secondOfDay });
 
-test("틱 재생으로 시각이 나아가도 체결 집합이 같으면 같은 참조를 돌려주고 체결이 늘면 새 값이다", () => {
+test("체결 시각 t에서 보이고 t + window에는 사라지며 앞뒤로 같은 시각으로 돌아오면 같은 값이다", () => {
+  day.clock = "fill";
   day.fills = [fill(33_000, 5), fill(34_000, 2)];
-  const { result, rerender } = renderHook(({ moment }) => useLadderFills(CODE, moment, ACCOUNT, "stock"), { initialProps: { moment: at(33_500) as ReplayMoment | null } });
-  const first = result.current;
-  expect(first?.byPrice.get(70_000)).toEqual({ buy: 5, sell: 0 });
-  for (const second of [33_600, 33_700, 33_999]) {
-    rerender({ moment: at(second) });
-    expect(result.current).toBe(first);
-  }
-  rerender({ moment: at(34_000) });
-  expect(result.current).not.toBe(first);
-  expect(result.current?.byPrice.get(70_000)).toEqual({ buy: 7, sell: 0 });
+  const { result, rerender } = renderHook(({ moment, speed }) => useLadderFills(CODE, moment, ACCOUNT, "stock", speed), {
+    initialProps: { moment: at(32_999) as ReplayMoment | null, speed: 1 },
+  });
+  expect(result.current).toBeNull();
+
+  rerender({ moment: at(33_000), speed: 1 });
+  expect(result.current?.byPrice.get(70_000)).toEqual({ buy: { quantity: 5, opacity: 1 }, sell: null });
+
+  rerender({ moment: at(33_001), speed: 1 });
+  const atPlusOne = result.current;
+  expect(atPlusOne?.byPrice.get(70_000)).toEqual({ buy: { quantity: 5, opacity: 0.75 }, sell: null });
+
+  rerender({ moment: at(33_003), speed: 1 });
+  expect(result.current).toBeNull();
+
+  rerender({ moment: at(33_001), speed: 1 });
+  expect(result.current).toEqual(atPlusOne);
+
+  rerender({ moment: at(33_008), speed: 10 });
+  expect(result.current?.byPrice.get(70_000)).toEqual({ buy: { quantity: 5, opacity: 0.333 }, sell: null });
+  rerender({ moment: at(33_009), speed: 10 });
+  expect(result.current).toBeNull();
+
+  rerender({ moment: null, speed: 1 });
+  expect(result.current).toBeNull();
 });
 
-test("시각이 체결 앞이거나 복기가 아니면 null이다", () => {
-  day.fills = [fill(33_000, 5)];
-  const { result, rerender } = renderHook(({ moment }) => useLadderFills(CODE, moment, ACCOUNT, "stock"), { initialProps: { moment: at(32_999) as ReplayMoment | null } });
+test("useLadderFillSummary는 복기 시각까지의 당일 누적 수량·건수를 안정된 참조로 돌려준다", () => {
+  day.clock = "fill";
+  day.fills = [fill(33_000, 5, "buy"), fill(33_010, 3, "sell"), fill(33_020, 4, "sell")];
+  const { result, rerender } = renderHook(({ moment }) => useLadderFillSummary(CODE, moment, ACCOUNT), {
+    initialProps: { moment: at(32_999) as ReplayMoment | null },
+  });
   expect(result.current).toBeNull();
+
   rerender({ moment: at(33_000) });
-  expect(result.current).not.toBeNull();
+  const first = result.current;
+  expect(first).toEqual({ buy: { quantity: 5, count: 1 }, sell: { quantity: 0, count: 0 }, note: null });
+
+  rerender({ moment: at(33_005) });
+  expect(result.current).toBe(first);
+
+  rerender({ moment: at(33_020) });
+  expect(result.current).toEqual({ buy: { quantity: 5, count: 1 }, sell: { quantity: 7, count: 2 }, note: null });
+
+  day.clock = "order";
+  rerender({ moment: at(33_021) });
+  expect(result.current?.note).toBe("주문 시각 기준");
+
   rerender({ moment: null });
   expect(result.current).toBeNull();
+});
+
+test("replaySpeedOf는 시간 배속 틱 복기에서만 배속을 읽고 나머지는 1이다", () => {
+  const base: GroupReplay = {
+    key: "link:a",
+    barCellId: windowId("cell-0"),
+    symbol: CODE,
+    prefs: DEFAULT_PLAYBACK_PREFS,
+    touched: 1,
+    phase: { kind: "explore", pointed: null },
+  };
+  expect(replaySpeedOf(null)).toBe(1);
+  expect(replaySpeedOf(base)).toBe(1);
+  expect(
+    replaySpeedOf({
+      ...base,
+      phase: {
+        kind: "tick",
+        runId: 1,
+        target: { date: "20261109", start: { kind: "dayStart" }, autoPlay: false },
+        load: { kind: "ready" },
+        session: null,
+        engine: null,
+        isArchive: false,
+        control: { playing: true, buffering: false, mode: { kind: "time", speed: 10, skipIdleMs: null }, activeSecond: 33_000, loadedSpanCount: 1 },
+      },
+    }),
+  ).toBe(10);
+  expect(
+    replaySpeedOf({
+      ...base,
+      phase: {
+        kind: "tick",
+        runId: 2,
+        target: { date: "20261109", start: { kind: "dayStart" }, autoPlay: false },
+        load: { kind: "ready" },
+        session: null,
+        engine: null,
+        isArchive: false,
+        control: { playing: true, buffering: false, mode: { kind: "tick", rateHz: 5, filter: "all" }, activeSecond: 33_000, loadedSpanCount: 1 },
+      },
+    }),
+  ).toBe(1);
 });

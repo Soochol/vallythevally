@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { ReplayHolding } from "../../journal/replayFills";
-import { heldNowOf, type HoldingView, profitFiguresAt, quantityNowOf, THEN_LOADING_TITLE, THEN_UNKNOWN_TEXT, thenAveragePrice, thenCells, UNKNOWN_REASON_TEXT } from "./holdingSummary";
+import type { LadderFillSummary } from "../replay-fills/rowFills";
+import { fillSummaryTitle, heldNowOf, type HoldingView, profitFiguresAt, quantityNowOf, sideFillSummaryText, THEN_LOADING_TITLE, THEN_UNKNOWN_TEXT, thenAveragePrice, thenCells, UNKNOWN_REASON_TEXT } from "./holdingSummary";
 
 const known = (quantity: number, averagePrice: number): ReplayHolding => ({ kind: "known", position: { quantity, averagePrice } });
-const thenView = (holding: ReplayHolding | null, price: number | null): Extract<HoldingView, { kind: "then" }> => ({ kind: "then", holding, price });
+const thenView = (holding: ReplayHolding | null, price: number | null, fills: LadderFillSummary | null = null): Extract<HoldingView, { kind: "then" }> => ({ kind: "then", holding, price, fills });
 
 describe("당시 보유 표시값", () => {
   it("수량·평단은 당시 값이고 평가손익은 (복기 현재가 − 당시 평단) × 수량이며 수수료와 세금은 없다", () => {
@@ -87,5 +88,16 @@ describe("평단가 점 위치", () => {
     expect(thenAveragePrice({ kind: "unknown", reason: "history_cut" }, rowPrices)).toBeNull();
     expect(thenAveragePrice(known(1, 250_000), rowPrices)).toBeNull();
     expect(thenAveragePrice(null, rowPrices)).toBeNull();
+  });
+});
+
+describe("당시 누적 체결 요약 문구", () => {
+  it("방향별 수량과 건수를 한글 문구로 만들고 한투면 주문 시각 기준을 붙인다", () => {
+    expect(sideFillSummaryText("sell", { quantity: 469, count: 9 })).toBe("매도 469주 · 9건");
+    expect(sideFillSummaryText("buy", { quantity: 1_200, count: 12 })).toBe("매수 1,200주 · 12건");
+    expect(fillSummaryTitle({ buy: { quantity: 0, count: 0 }, sell: { quantity: 469, count: 9 }, note: null })).toBe("당일 누적 체결 · 매도 469주 · 9건");
+    expect(fillSummaryTitle({ buy: { quantity: 10, count: 2 }, sell: { quantity: 5, count: 1 }, note: "주문 시각 기준" })).toBe(
+      "당일 누적 체결 · 매수 10주 · 2건 / 매도 5주 · 1건 · 주문 시각 기준",
+    );
   });
 });

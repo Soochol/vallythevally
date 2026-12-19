@@ -7,7 +7,7 @@ import { type BookLevel, type LadderRow, repeatedPrices, ROWS_ABOVE_BASE } from 
 import { markRapidSlide, replayChangeFade, replayGlow } from "./flash";
 import { infoCardRows } from "./quoteInfo";
 import { FillMark } from "../replay-fills/FillMark";
-import { boxFillStyle, type FillMarkWidths, fillMarkWidths, fillQuantityAt, type LadderFills, NO_FILL_SELLS } from "../replay-fills/rowFills";
+import { boxFillStyle, fillAt, type FillCell, type FillMarkWidths, fillMarkWidths, type LadderFills, NO_FILL_SELLS, sameFillCell } from "../replay-fills/rowFills";
 
 type FillZone = "box" | "card";
 
@@ -204,8 +204,8 @@ interface LineProps {
   readonly expected: boolean;
   readonly left: ReactNode;
   readonly right: ReactNode;
-  readonly fillBuy: number;
-  readonly fillSell: number;
+  readonly fillBuy: FillCell | null;
+  readonly fillSell: FillCell | null;
   readonly fillNote: string | null;
   readonly fillZone: FillZone | null;
   readonly onRowPointerEnter?: (price: number) => void;
@@ -214,11 +214,11 @@ interface LineProps {
 }
 
 const sameLine = (a: LineProps, b: LineProps): boolean =>
-  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.limit === b.limit && a.expected === b.expected && a.fillBuy === b.fillBuy && a.fillSell === b.fillSell && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && sameNode(a.left, b.left) && sameNode(a.right, b.right);
+  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.limit === b.limit && a.expected === b.expected && sameFillCell(a.fillBuy, b.fillBuy) && sameFillCell(a.fillSell, b.fillSell) && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && sameNode(a.left, b.left) && sameNode(a.right, b.right);
 
 const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, limit, expected, left, right, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick }: LineProps) {
   const price = row.price;
-  const markOf = (side: "buy" | "sell", quantity: number) => (price !== null && quantity > 0 ? <FillMark key="fill" side={side} price={price} quantity={quantity} note={fillNote} /> : null);
+  const markOf = (side: "buy" | "sell", cell: FillCell | null) => (price !== null && cell !== null ? <FillMark key="fill" side={side} price={price} quantity={cell.quantity} opacity={cell.opacity} note={fillNote} /> : null);
   return (
     <div
       className="mw-lr"
@@ -227,10 +227,10 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       data-current={row.current ? "" : undefined}
       data-expected={expected ? "" : undefined}
       data-empty={price === null ? "" : undefined}
-      data-fill-sell={fillSell > 0 ? "" : undefined}
-      data-fill-buy={fillBuy > 0 ? "" : undefined}
+      data-fill-sell={fillSell !== null ? "" : undefined}
+      data-fill-buy={fillBuy !== null ? "" : undefined}
       data-fill-zone={fillZone ?? undefined}
-      style={{ gridTemplateColumns: columns, ...(fillZone === "box" ? boxFillStyle(fillSell) : undefined) }}
+      style={{ gridTemplateColumns: columns, ...(fillZone === "box" ? boxFillStyle(fillSell?.quantity ?? 0) : undefined) }}
       onPointerEnter={price !== null && onRowPointerEnter ? () => onRowPointerEnter(price) : undefined}
       onPointerLeave={price !== null && onRowPointerLeave ? () => onRowPointerLeave(price) : undefined}
     >
@@ -254,10 +254,10 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
   const renewed = useRenewedDayTags(dayPrices);
   const limit = limitSideOf(rows, limits);
   const repeated = fills === null ? null : repeatedPrices(rows);
-  const lineFills = fills === null ? null : rows.map((row) => ({ buy: fillQuantityAt(fills, "buy", row, repeated), sell: fillQuantityAt(fills, "sell", row, repeated) }));
-  const boxSells = lineFills === null ? NO_FILL_SELLS : lineFills.slice(boxStart).map((line) => line.sell);
+  const lineFills = fills === null ? null : rows.map((row) => ({ buy: fillAt(fills, "buy", row, repeated), sell: fillAt(fills, "sell", row, repeated) }));
+  const boxSells = lineFills === null ? NO_FILL_SELLS : lineFills.slice(boxStart).map((line) => line.sell?.quantity ?? 0);
   const cardLines = rowSlots?.infoCard ? Math.min(cardRows, rowSlots.infoLineCount ?? cardRows) : 0;
-  const cardWidths = lineFills === null ? null : fillMarkWidths(lineFills.slice(0, cardLines).map((line) => line.buy));
+  const cardWidths = lineFills === null ? null : fillMarkWidths(lineFills.slice(0, cardLines).map((line) => line.buy?.quantity ?? 0));
   const zoneOf = (index: number): FillZone | null => (lineFills === null ? null : rowSlots?.bottomLeft && index >= boxStart ? "box" : index < cardLines ? "card" : null);
   const gutterStyle = cardWidths === null ? undefined : cardWidthStyle(cardWidths);
   const fillNote = fills?.note ?? null;
@@ -275,7 +275,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
           dayTags={dayTagKey(row.price, row.repeat, dayPrices, renewed)}
           limit={row.current ? limit : null}
           expected={expectedPrice !== null && row.price === expectedPrice && !row.repeat} left={slots?.left?.(row)} right={slots?.right?.(row)}
-          fillBuy={lineFills?.[index]?.buy ?? 0} fillSell={lineFills?.[index]?.sell ?? 0} fillNote={fillNote} fillZone={zoneOf(index)}
+          fillBuy={lineFills?.[index]?.buy ?? null} fillSell={lineFills?.[index]?.sell ?? null} fillNote={fillNote} fillZone={zoneOf(index)}
           onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} onPriceClick={onPriceClick} />
       ))}
       {currentIndex >= 0 && (

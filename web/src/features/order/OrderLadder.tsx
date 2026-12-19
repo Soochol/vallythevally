@@ -27,7 +27,7 @@ import { departureOf, dropQuantityAt, dropText } from "./dragView";
 import { resolveOrderCellAt } from "./nearestCell";
 import type { OrderDrag } from "./useOrderDrag";
 import { FillMark } from "../replay-fills/FillMark";
-import { fillQuantityAt, type LadderFills } from "../replay-fills/rowFills";
+import { fillAt, type FillCell, type LadderFills } from "../replay-fills/rowFills";
 
 export interface HoverCell {
   readonly side: OrderSide;
@@ -52,6 +52,7 @@ interface Props {
   readonly previousClose: number | null;
   readonly groups: ReadonlyMap<string, PriceGroup>;
   readonly replayGroups?: ReadonlyMap<string, PriceGroup> | null;
+  readonly replayGhosts?: ReadonlyMap<string, PriceGroup> | null;
   readonly writable: boolean;
   readonly replayLocked?: boolean;
   readonly amendable?: boolean;
@@ -105,7 +106,7 @@ interface CellProps {
   readonly buyRatio: BuyRatioPercent | null;
   readonly buying: BuyingPower | null;
   readonly fill: FillView | undefined;
-  readonly fillQuantity: number;
+  readonly fillCell: FillCell | null;
   readonly fillNote: string | null;
   readonly api: CellApi;
 }
@@ -231,7 +232,7 @@ function openChipMenuAt(element: HTMLButtonElement, group: PriceGroup, openMenu:
   openMenu({ x: rect.left + rect.width / 2, y: rect.bottom, group });
 }
 
-const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable, replayLocked, previewQuantity, buyRatio, buying, fill, fillQuantity, fillNote, api }: CellProps) {
+const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable, replayLocked, previewQuantity, buyRatio, buying, fill, fillCell, fillNote, api }: CellProps) {
   const settled = useSettled(group?.pending, group !== undefined);
   const canEdit = writable && !replayLocked;
   const hovered = useStoreValue(api.hover, (cell) => cell !== null && cell.side === side && cell.rowKey === rowKey);
@@ -297,13 +298,13 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
           </button>
         : showsPreview
           ? <span className="od-preview" data-testid="order-preview" data-over={previewTone === "over" ? "" : undefined} data-margin={previewTone === "margin" ? "" : undefined}>{previewText(side, cellQuantity)}</span>
-          : fillQuantity > 0 && <FillMark side={side} price={price} quantity={fillQuantity} note={fillNote} />}
+          : fillCell !== null && <FillMark side={side} price={price} quantity={fillCell.quantity} opacity={fillCell.opacity} note={fillNote} />}
       {dropLabel !== null && <span className="od-drop" data-testid="order-drop" aria-hidden="true">{dropLabel}</span>}
     </div>
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, replayGhosts = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -332,10 +333,10 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     if (row.price === null) return <div className="od-cell" data-empty="" data-side={side} />;
     const key = groupKey(side, row.price);
     const live = chipVisible(side, row, repeated) ? cellGroups.get(key) : undefined;
-    const ghost = !replayLocked && live === undefined && chipVisible(side, row, repeated) ? filledGhosts.get(key) : undefined;
+    const ghost = live === undefined && chipVisible(side, row, repeated) ? (replayLocked ? replayGhosts?.get(key) : filledGhosts.get(key)) : undefined;
     const group = live ?? ghost;
     const fill = group === undefined ? undefined : fillViewOf(group, ghost !== undefined);
-    return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} fill={fill} fillQuantity={fillQuantityAt(fills, side, row, repeated)} fillNote={fills?.note ?? null} api={api} />;
+    return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} fill={fill} fillCell={fillAt(fills, side, row, repeated)} fillNote={fills?.note ?? null} api={api} />;
   };
   const slots = { left: cell("left"), right: cell("right") };
 

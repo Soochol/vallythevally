@@ -284,6 +284,7 @@
 .od-now-badge { align-self:center; }
 .od-account .win-summary[data-buttons] > .od-then-unknown { margin-inline:var(--s1); }
 .od-then-unknown { display:inline-flex; min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-s); white-space:nowrap; }
+.od-then-fills { flex:0 1 auto; min-width:0; overflow:hidden; }
 .od-held { flex:none; }
 .od-account-bar .od-buyable-chip { flex:0 1 auto; min-width:0; color:var(--text); font-weight:500; font-variant-numeric:tabular-nums; padding-inline:var(--s1); }
 .od-buyable-chip:disabled, .od-buyable-chip:disabled * { color:var(--text-off); cursor:default; }

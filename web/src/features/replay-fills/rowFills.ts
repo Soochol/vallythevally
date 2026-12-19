@@ -1,51 +1,117 @@
 import type { CSSProperties } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { type FillClock, FILL_CLOCK_NOTE, fillTotals, type ReplayFill } from "../../journal/replayFills";
+import {
+  type FillClock,
+  FILL_CLOCK_NOTE,
+  fillOpacity,
+  fillsInWindow,
+  type FillSummary,
+  fillWindowSeconds,
+  type ReplayFill,
+  summarizeFills,
+} from "../../journal/replayFills";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { type TickRule, tickSize } from "../../lib/tick";
 import { chipVisible, type LadderRow } from "../market-window/ladder";
 import { formatQuantity } from "../market-window/format";
 
-export interface SideQuantities {
-  readonly buy: number;
-  readonly sell: number;
+export interface FillCell {
+  readonly quantity: number;
+  readonly opacity: number;
+}
+
+export interface SideFills {
+  readonly buy: FillCell | null;
+  readonly sell: FillCell | null;
 }
 
 export interface LadderFills {
-  readonly byPrice: ReadonlyMap<number, SideQuantities>;
+  readonly byPrice: ReadonlyMap<number, SideFills>;
   readonly note: string | null;
 }
 
-const NO_QUANTITIES: SideQuantities = { buy: 0, sell: 0 };
+export interface LadderFillSummary extends FillSummary {
+  readonly note: string | null;
+}
+
+interface SideBucket {
+  quantity: number;
+  latestSecond: number;
+}
+
+interface PriceBucket {
+  buy: SideBucket | null;
+  sell: SideBucket | null;
+}
 
 export function snapToTick(price: number, rule: TickRule): number {
   const tick = tickSize(price, rule);
   return Math.round(price / tick) * tick;
 }
 
-export function ladderFillsOf(fills: readonly ReplayFill[], clock: FillClock, rule: TickRule): LadderFills | null {
-  const byPrice = new Map<number, SideQuantities>();
-  for (const { side, price, quantity } of fillTotals(fills)) {
-    const snapped = snapToTick(price, rule);
-    const held = byPrice.get(snapped) ?? NO_QUANTITIES;
-    byPrice.set(snapped, side === "buy" ? { ...held, buy: held.buy + quantity } : { ...held, sell: held.sell + quantity });
+export function ladderFillsOf(fills: readonly ReplayFill[], clock: FillClock, rule: TickRule, secondOfDay: number, speed = 1): LadderFills | null {
+  const windowSeconds = fillWindowSeconds(speed);
+  const active = fillsInWindow(fills, secondOfDay, windowSeconds);
+  if (active.length === 0) return null;
+  const buckets = new Map<number, PriceBucket>();
+  for (const fill of active) {
+    const snapped = snapToTick(fill.price, rule);
+    let priceBucket = buckets.get(snapped);
+    if (priceBucket === undefined) {
+      priceBucket = { buy: null, sell: null };
+      buckets.set(snapped, priceBucket);
+    }
+    const existing = priceBucket[fill.side];
+    if (existing === null) {
+      priceBucket[fill.side] = { quantity: fill.quantity, latestSecond: fill.secondOfDay };
+    } else {
+      existing.quantity += fill.quantity;
+      if (fill.secondOfDay > existing.latestSecond) existing.latestSecond = fill.secondOfDay;
+    }
   }
-  return byPrice.size === 0 ? null : { byPrice, note: FILL_CLOCK_NOTE[clock] };
+  const cellOf = (bucket: SideBucket | null): FillCell | null =>
+    bucket === null ? null : { quantity: bucket.quantity, opacity: fillOpacity(secondOfDay - bucket.latestSecond, windowSeconds) };
+  const byPrice = new Map<number, SideFills>();
+  for (const [price, bucket] of buckets) {
+    byPrice.set(price, { buy: cellOf(bucket.buy), sell: cellOf(bucket.sell) });
+  }
+  return { byPrice, note: FILL_CLOCK_NOTE[clock] };
+}
+
+export function ladderFillSummaryOf(fills: readonly ReplayFill[], clock: FillClock): LadderFillSummary | null {
+  const summary = summarizeFills(fills);
+  return summary === null ? null : { ...summary, note: FILL_CLOCK_NOTE[clock] };
+}
+
+export function sameFillCell(a: FillCell | null, b: FillCell | null): boolean {
+  return a === b || (a !== null && b !== null && a.quantity === b.quantity && a.opacity === b.opacity);
 }
 
 export function sameLadderFills(a: LadderFills | null, b: LadderFills | null): boolean {
   if (a === b) return true;
   if (a === null || b === null || a.note !== b.note || a.byPrice.size !== b.byPrice.size) return false;
-  for (const [price, quantities] of a.byPrice) {
+  for (const [price, sides] of a.byPrice) {
     const other = b.byPrice.get(price);
-    if (other === undefined || other.buy !== quantities.buy || other.sell !== quantities.sell) return false;
+    if (other === undefined || !sameFillCell(sides.buy, other.buy) || !sameFillCell(sides.sell, other.sell)) return false;
   }
   return true;
 }
 
-export function fillQuantityAt(fills: LadderFills | null | undefined, side: OrderSide, row: LadderRow, repeated: ReadonlySet<number> | null): number {
-  if (fills === null || fills === undefined || row.price === null || !chipVisible(side, row, repeated)) return 0;
-  return fills.byPrice.get(row.price)?.[side] ?? 0;
+export function sameLadderFillSummary(a: LadderFillSummary | null, b: LadderFillSummary | null): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.note === b.note
+    && a.buy.quantity === b.buy.quantity
+    && a.buy.count === b.buy.count
+    && a.sell.quantity === b.sell.quantity
+    && a.sell.count === b.sell.count
+  );
+}
+
+export function fillAt(fills: LadderFills | null | undefined, side: OrderSide, row: LadderRow, repeated: ReadonlySet<number> | null): FillCell | null {
+  if (fills === null || fills === undefined || row.price === null || !chipVisible(side, row, repeated)) return null;
+  return fills.byPrice.get(row.price)?.[side] ?? null;
 }
 
 export const fillTitle = (side: OrderSide, quantity: number, note: string | null): string => {

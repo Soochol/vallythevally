@@ -9,7 +9,7 @@ import { Figure, FigureButton, TextButton, WindowSummary } from "../ui/WindowRow
 import { formatShares, formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
 import { buyableName, cashMarginLimit, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
-import { costTitle, type HoldingCells, type HoldingView, type ProfitUnit, profitDisplay, profitTone, sellableFill, THEN_UNKNOWN_TEXT, thenCells } from "./holdingSummary";
+import { costTitle, fillSummaryTitle, type HoldingCells, type HoldingView, type ProfitUnit, profitDisplay, profitTone, sellableFill, sideFillSummaryText, THEN_UNKNOWN_TEXT, thenCells } from "./holdingSummary";
 
 interface HoldingProps {
   readonly holding: TradingHolding | null;
@@ -63,6 +63,21 @@ export const HoldingSummary = memo(function HoldingSummary({ holding, sellOrdere
             <span className="od-profit-value" data-alt={cells.profit.alternate} title={cells.profit.current}><span>{cells.profit.current}</span></span>
           </FigureButton>
         </>
+      )}
+      {view.kind === "then" && view.fills !== null && (
+        <span className="win-figure od-then-fills" data-testid="summary-then-fills" title={fillSummaryTitle(view.fills)}>
+          <span className="win-figure-label">체결</span>
+          {view.fills.buy.count > 0 && (
+            <b className="win-figure-value" data-tone="up" data-testid="summary-then-fills-buy">
+              {sideFillSummaryText("buy", view.fills.buy)}
+            </b>
+          )}
+          {view.fills.sell.count > 0 && (
+            <b className="win-figure-value" data-tone="down" data-testid="summary-then-fills-sell">
+              {sideFillSummaryText("sell", view.fills.sell)}
+            </b>
+          )}
+        </span>
       )}
       {trailing}
     </WindowSummary>

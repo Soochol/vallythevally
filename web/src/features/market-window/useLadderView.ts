@@ -7,11 +7,12 @@ import { type PricePublisher, usePricePublisher, type PricePick } from "../../st
 import { useTradeHighlightThreshold } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
+import { useWindowReplay } from "../tick-replay/scope";
 import { useOrderWindowAccount } from "../order/useOrderAccount";
 import type { CurrentAccount } from "../order/orderAccount";
 import { useFillAccount } from "../replay-fills/useFillAccount";
-import { useLadderFills, useReplayMoment } from "../replay-fills/useLadderFills";
-import type { LadderFills } from "../replay-fills/rowFills";
+import { replaySpeedOf, useLadderFills, useLadderFillSummary, useReplayMoment } from "../replay-fills/useLadderFills";
+import type { LadderFills, LadderFillSummary } from "../replay-fills/rowFills";
 import type { FillAccount, ReplayMoment } from "../replay-fills/useReplayFills";
 import { buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow, ROWS_ABOVE_BASE } from "./ladder";
 import type { LadderBounds, ResolvedLadderMarket } from "./ladderMarket";
@@ -147,15 +148,19 @@ export function useLadderView(market: LadderMarket, { code, windowId, pager, pic
 export interface LadderReplayFills {
   readonly moment: ReplayMoment | null;
   readonly account: FillAccount | null;
+  readonly speed: number;
   readonly fills: LadderFills | null;
+  readonly summary: LadderFillSummary | null;
 }
 
 export function useLadderReplayFills(market: LadderMarket, code: SymbolCode, windowId: WindowId, orderAccount: CurrentAccount | null): LadderReplayFills {
   const cursorMoment = useReplayMoment(useWorkspaceReplayCursor(code, windowId));
   const moment = market.replay.kind === "live" ? null : cursorMoment;
+  const speed = replaySpeedOf(useWindowReplay(windowId, code));
   const account = useFillAccount(orderAccount);
-  const fills = useLadderFills(code, market.replay.kind === "past" ? moment : null, account, market.tickRule);
-  return { moment, account, fills };
+  const fills = useLadderFills(code, market.replay.kind === "past" ? moment : null, account, market.tickRule, speed);
+  const summary = useLadderFillSummary(code, moment, account);
+  return { moment, account, speed, fills, summary };
 }
 
 export function useObservedLadderFills(market: LadderMarket, code: SymbolCode, windowId: WindowId): LadderFills | null {

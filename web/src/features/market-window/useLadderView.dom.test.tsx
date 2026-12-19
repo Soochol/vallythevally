@@ -124,7 +124,7 @@ test("실시간 사다리는 매도 1호가를 가운데 선 바로 위에 두�
   expect(ladder.firstBidIndex).toBe(10);
   expect(ladder.rowSlots.infoCard).toBeDefined();
   expect(ladder.rowSlots.bottomLeft).toBeDefined();
-  expect(fills()).toEqual({ moment: null, account: { ref: ACCOUNT, broker: "kiwoom" }, fills: null });
+  expect(fills()).toEqual({ moment: null, account: { ref: ACCOUNT, broker: "kiwoom" }, speed: 1, fills: null, summary: null });
   expect(fillDays.asked.every((date) => date === null)).toBe(true);
   rendered.client.clear();
 });
@@ -192,12 +192,12 @@ test("가격을 누르면 같은 연동 색·같은 종목의 일반주문창이
   rendered.client.clear();
 });
 
-test("과거 시각의 사다리는 그날 기준가와 상·하한으로 그리고 주문 계좌의 그 시각까지 체결을 같은 방향·가격끼리 더한다", async () => {
+test("과거 시각의 사다리는 잔상 창 안의 체결만 보이고 누적 요약은 그 시각까지 모두 센다", async () => {
   setup("16:00:00", "a");
   fillDays.fills = [
-    { side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:01:00") },
-    { side: "sell", quantity: 3, price: BASE + 100, secondOfDay: secondOf("09:03:00") },
-    { side: "buy", quantity: 2, price: BASE + 100, secondOfDay: secondOf("09:47:00") },
+    { side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:04:57") },
+    { side: "sell", quantity: 3, price: BASE + 100, secondOfDay: secondOf("09:04:59") },
+    { side: "buy", quantity: 2, price: BASE + 100, secondOfDay: secondOf("09:49:58") },
   ];
   const rendered = renderWithProviders(<Probe />);
   await pointAt("09:00:00");
@@ -212,15 +212,20 @@ test("과거 시각의 사다리는 그날 기준가와 상·하한으로 그리
   await waitFor(() => expect(fills().fills).not.toBeNull());
   expect(fills().account).toEqual({ ref: ACCOUNT, broker: "kiwoom" });
   expect(fills().moment).toEqual({ date: "20261109", today: "20261109", secondOfDay: secondOf("09:04:59") });
-  expect([...fills().fills!.byPrice]).toEqual([[BASE, { buy: 5, sell: 0 }], [BASE + 100, { buy: 0, sell: 3 }]]);
+  expect([...fills().fills!.byPrice]).toEqual([
+    [BASE, { buy: { quantity: 5, opacity: 0.5 }, sell: null }],
+    [BASE + 100, { buy: null, sell: { quantity: 3, opacity: 1 } }],
+  ]);
+  expect(fills().summary).toEqual({ buy: { quantity: 5, count: 1 }, sell: { quantity: 3, count: 1 }, note: null });
 
   await pointAt("09:45:00");
-  await waitFor(() => expect(fills().fills?.byPrice.get(BASE + 100)).toEqual({ buy: 2, sell: 3 }));
-  expect(fills().fills?.byPrice.get(BASE)).toEqual({ buy: 5, sell: 0 });
+  await waitFor(() => expect(fills().fills?.byPrice.get(BASE + 100)).toEqual({ buy: { quantity: 2, opacity: 0.75 }, sell: null }));
+  expect(fills().fills?.byPrice.get(BASE)).toBeUndefined();
+  expect(fills().summary).toEqual({ buy: { quantity: 7, count: 2 }, sell: { quantity: 3, count: 1 }, note: null });
   rendered.client.clear();
 });
 
-test("수집이 끊긴 시각은 사다리 대신 끊긴 구간을 알리고 체결을 그리지 않는다", async () => {
+test("수집이 끊긴 시각은 사다리 대신 끊긴 구간을 알리고 사다리 체결은 비우되 누적 요약은 남긴다", async () => {
   setup("16:00:00");
   fillDays.fills = [{ side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:01:00") }];
   const rendered = renderWithProviders(<Probe />);
@@ -232,5 +237,6 @@ test("수집이 끊긴 시각은 사다리 대신 끊긴 구간을 알리고 체
   expect(view().rows).toEqual([]);
   expect(fills().moment).not.toBeNull();
   expect(fills().fills).toBeNull();
+  expect(fills().summary).toEqual({ buy: { quantity: 5, count: 1 }, sell: { quantity: 0, count: 0 }, note: null });
   rendered.client.clear();
 });

@@ -26,10 +26,11 @@ function show(view: HoldingView, onFill = vi.fn()) {
 const text = (testId: string) => screen.getByTestId(testId).textContent;
 
 test("복기 중에는 수량·평단·평가손익이 당시 값이고 당시 표시가 붙으며 지금 표시는 매수 가능 칩 쪽에 남는다", () => {
-  show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400 });
+  show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400, fills: null });
   expect(text("summary-quantity")).toBe("수량5주");
   expect(text("summary-average")).toBe("평단190,000");
   expect(text("summary-profit")).toBe("+2,000원");
+  expect(screen.queryByTestId("summary-then-fills")).toBeNull();
   const badge = screen.getByTestId("summary-then-badge");
   expect([badge.textContent, badge.getAttribute("title")]).toEqual(["당시", "복기 시각의 값"]);
   const now = screen.getByTestId("summary-now-badge");
@@ -37,8 +38,39 @@ test("복기 중에는 수량·평단·평가손익이 당시 값이고 당시 �
   expect(screen.getByTestId("summary-buyable").contains(now)).toBe(true);
 });
 
+test("당시 줄에 당일 누적 체결 요약이 방향별 수량과 건수로 보이고 체결이 없거나 실시간이면 숨는다", () => {
+  const { rerender } = show({
+    kind: "then",
+    holding: { kind: "known", position: null },
+    price: 190_400,
+    fills: { buy: { quantity: 0, count: 0 }, sell: { quantity: 469, count: 9 }, note: null },
+  });
+  const fills = screen.getByTestId("summary-then-fills");
+  expect(fills.textContent).toBe("체결매도 469주 · 9건");
+  expect(fills.getAttribute("title")).toBe("당일 누적 체결 · 매도 469주 · 9건");
+  expect(screen.queryByTestId("summary-then-fills-buy")).toBeNull();
+  const sell = screen.getByTestId("summary-then-fills-sell");
+  expect([sell.textContent, sell.getAttribute("data-tone")]).toEqual(["매도 469주 · 9건", "down"]);
+
+  rerender({
+    kind: "then",
+    holding: { kind: "unknown", reason: "history_cut" },
+    price: 190_400,
+    fills: { buy: { quantity: 10, count: 2 }, sell: { quantity: 4, count: 1 }, note: "주문 시각 기준" },
+  });
+  expect(screen.getByTestId("summary-then-fills").getAttribute("title")).toBe("당일 누적 체결 · 매수 10주 · 2건 / 매도 4주 · 1건 · 주문 시각 기준");
+  expect([text("summary-then-fills-buy"), screen.getByTestId("summary-then-fills-buy").getAttribute("data-tone")]).toEqual(["매수 10주 · 2건", "up"]);
+  expect([text("summary-then-fills-sell"), screen.getByTestId("summary-then-fills-sell").getAttribute("data-tone")]).toEqual(["매도 4주 · 1건", "down"]);
+
+  rerender({ kind: "now_during_replay" });
+  expect(screen.queryByTestId("summary-then-fills")).toBeNull();
+
+  rerender({ kind: "live" });
+  expect(screen.queryByTestId("summary-then-fills")).toBeNull();
+});
+
 test("당시 보유 수량을 누르면 지금 매도 가능 수량으로 주문 수량을 채우지 않는다", () => {
-  const { onFill } = show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400 });
+  const { onFill } = show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400, fills: null });
   const quantity = screen.getByTestId("summary-quantity") as HTMLButtonElement;
   expect(quantity.disabled).toBe(true);
   fireEvent.click(quantity);
@@ -46,14 +78,14 @@ test("당시 보유 수량을 누르면 지금 매도 가능 수량으로 주문
 });
 
 test("체결 이력을 받는 중이면 값은 줄표이고 title에 받는 중임을 적는다", () => {
-  show({ kind: "then", holding: { kind: "loading" }, price: 190_400 });
+  show({ kind: "then", holding: { kind: "loading" }, price: 190_400, fills: null });
   expect(text("summary-quantity")).toBe("수량-");
   expect(screen.getByTestId("summary-quantity").getAttribute("title")).toBe("체결 이력을 받는 중");
   expect(text("summary-profit")).toBe("-");
 });
 
 test("당시 평단가를 확정할 수 없으면 값 대신 알 수 없음 문구를 보이고 title에 이유를 적는다", () => {
-  show({ kind: "then", holding: { kind: "unknown", reason: "history_cut" }, price: 190_400 });
+  show({ kind: "then", holding: { kind: "unknown", reason: "history_cut" }, price: 190_400, fills: null });
   const unknown = screen.getByTestId("summary-then-unknown");
   expect(unknown.textContent).toBe("당시 평단가를 알 수 없음");
   expect(unknown.getAttribute("title")).toContain("체결 이력");
@@ -63,7 +95,7 @@ test("당시 평단가를 확정할 수 없으면 값 대신 알 수 없음 문�
 });
 
 test("그 시각에 보유가 없으면 줄표다", () => {
-  show({ kind: "then", holding: { kind: "known", position: null }, price: 190_400 });
+  show({ kind: "then", holding: { kind: "known", position: null }, price: 190_400, fills: null });
   expect(text("summary-quantity")).toBe("수량-");
   expect(text("summary-average")).toBe("평단-");
 });
@@ -81,7 +113,7 @@ test("복기가 켜졌지만 실시간을 보면 지금 값과 지금 표시이�
 });
 
 test("복기에서 지금으로 돌아오면 당시 값이 지금 계좌 값으로 바뀌고 매도 가능 수량 채우기가 다시 된다", () => {
-  const { rerender, onFill } = show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400 });
+  const { rerender, onFill } = show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400, fills: null });
   expect(text("summary-quantity")).toBe("수량5주");
   rerender({ kind: "live" });
   expect(text("summary-quantity")).toBe("수량20주");

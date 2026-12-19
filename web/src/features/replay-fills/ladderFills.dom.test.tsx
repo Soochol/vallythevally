@@ -10,6 +10,7 @@ import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { type FillClock, fillClockOf, type ReplayFill, type ReplayHolding } from "../../journal/replayFills";
 import { windowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
+import { useReplayStore } from "../../stores/replay";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { pointForTest, resetReplayStores } from "../../test/replayFixtures";
@@ -18,6 +19,9 @@ import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { ACCOUNT, BASE, defaultOrdersStatus, setupOrderEnv } from "../order/orderTestHarness";
 import { REPLAY_ORDER_TITLE } from "../order/statusText";
+import { FILL_GHOST_MS } from "../order/useFilledGhosts";
+import { ReplayEngine } from "../../replay/replayEngine";
+import { buildReplaySession } from "../../replay/replayModel";
 import type { FillAccount, HeldNow, ReplayMoment } from "./useReplayFills";
 
 const replay = vi.hoisted(() => ({
@@ -84,9 +88,9 @@ const DAY: BookReplayDay = {
 };
 
 const FILLS: readonly ReplayFill[] = [
-  { side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:01:00") },
-  { side: "sell", quantity: 3, price: BASE + 100, secondOfDay: secondOf("09:03:00") },
-  { side: "buy", quantity: 2, price: BASE + 100, secondOfDay: secondOf("09:47:00") },
+  { side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:04:57") },
+  { side: "sell", quantity: 3, price: BASE + 100, secondOfDay: secondOf("09:04:59") },
+  { side: "buy", quantity: 2, price: BASE + 100, secondOfDay: secondOf("09:49:58") },
 ];
 
 const SAMSUNG = { code: CODE, name: "삼성전자", quantity: 20, sellableQuantity: 20, averagePrice: 65_000, currentPrice: BASE, evaluationProfit: 100_000, profitRateCenti: 769 };
@@ -137,7 +141,7 @@ const marksIn = (root: HTMLElement) => within(root).queryAllByTestId("ladder-fil
 
 const sorted = <T extends { side: string | null; price: number }>(marks: T[]): T[] => [...marks].sort((a, b) => a.price - b.price || String(a.side).localeCompare(String(b.side)));
 
-test("복기 시각이 체결 시각에 이르면 두 창의 체결 가격 줄에 방향과 수량이 나타나고 앞으로 되감으면 사라진다", async () => {
+test("복기 시각이 체결 잔상 창에 들면 두 창에 방향·수량이 보이고 창이 지나면 사다리에서 사라지며 머리 누적 요약은 유지된다", async () => {
   setup();
   replay.fills = FILLS;
   const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
@@ -147,6 +151,7 @@ test("복기 시각이 체결 시각에 이르면 두 창의 체결 가격 줄�
   await waitFor(() => expect(within(bookWindow()).getByTestId("replay-head-time").textContent).toBe("11/09 09:00:59"));
   expect(marksIn(bookWindow())).toEqual([]);
   expect(marksIn(orderWindow())).toEqual([]);
+  expect(within(orderWindow()).queryByTestId("summary-then-fills")).toBeNull();
 
   await pointAt("09:00:00");
   await waitFor(() => expect(marksIn(bookWindow())).toHaveLength(2));
@@ -158,9 +163,17 @@ test("복기 시각이 체결 시각에 이르면 두 창의 체결 가격 줄�
     { side: "buy", price: BASE, quantity: 5, text: "매수 5", row: BASE, cell: "buy" },
     { side: "sell", price: BASE + 100, quantity: 3, text: "매도 3", row: BASE + 100, cell: "sell" },
   ]);
+  expect(within(orderWindow()).getByTestId("summary-then-fills-buy").textContent).toBe("매수 5주 · 1건");
+  expect(within(orderWindow()).getByTestId("summary-then-fills-sell").textContent).toBe("매도 3주 · 1건");
+
+  await pointAt("09:05:00", "1m");
+  await waitFor(() => expect(marksIn(orderWindow())).toEqual([]));
+  expect(marksIn(bookWindow())).toEqual([]);
+  expect(within(orderWindow()).getByTestId("summary-then-fills-buy").textContent).toBe("매수 5주 · 1건");
+  expect(within(orderWindow()).getByTestId("summary-then-fills-sell").textContent).toBe("매도 3주 · 1건");
 
   await pointAt("09:00:00", "1m");
-  await waitFor(() => expect(marksIn(orderWindow())).toEqual([]));
+  await waitFor(() => expect(within(orderWindow()).queryByTestId("summary-then-fills")).toBeNull());
   expect(marksIn(bookWindow())).toEqual([]);
   view.client.clear();
 });
@@ -174,10 +187,10 @@ test("복기 시각에 걸려 있던 내 주문은 호가주문창 가격 줄에
   replay.events = [
     orderEvent("0000101", "buy", "09:00:30", { type: "placed", price: BASE, quantity: 5 }),
     orderEvent("0000201", "sell", "09:00:40", { type: "placed", price: BASE + 100, quantity: 3 }),
-    orderEvent("0000101", "buy", "09:02:00", { type: "filled", price: BASE, quantity: 5 }),
-    orderEvent("0000201", "sell", "09:03:00", { type: "withdrawn", quantity: 3 }),
+    orderEvent("0000101", "buy", "09:04:58", { type: "filled", price: BASE, quantity: 5 }),
+    orderEvent("0000201", "sell", "09:04:58", { type: "withdrawn", quantity: 3 }),
   ];
-  replay.fills = [{ side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:02:00") }];
+  replay.fills = [{ side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:04:58") }];
   const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
   await waitFor(() => expect(within(orderWindow()).getByTestId("order-ladder")).not.toBeNull());
 
@@ -196,6 +209,57 @@ test("복기 시각에 걸려 있던 내 주문은 호가주문창 가격 줄에
 
   await pointAt("09:00:00", "1m");
   await waitFor(() => expect(chipsIn(orderWindow())).toHaveLength(2));
+  view.client.clear();
+});
+
+test("틱 복기에서 앞으로 진행하며 미체결 주문이 체결되면 900ms 체결 고스트가 뜨고 취소나 되감기에는 뜨지 않는다", async () => {
+  setup();
+  replay.events = [
+    orderEvent("0000101", "buy", "09:00:01", { type: "placed", price: BASE, quantity: 5 }),
+    orderEvent("0000201", "sell", "09:00:01", { type: "placed", price: BASE + 100, quantity: 3 }),
+    orderEvent("0000101", "buy", "09:00:03", { type: "filled", price: BASE, quantity: 5 }),
+    orderEvent("0000201", "sell", "09:00:03", { type: "withdrawn", quantity: 3 }),
+  ];
+  replay.fills = [{ side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:00:03") }];
+  const session = buildReplaySession({
+    day: DAY,
+    bars1m: [],
+    quoteTotals: [],
+    programPoints: [],
+    previousClose: BASE,
+    symbolKind: "common",
+  });
+  const engine = new ReplayEngine({ code: CODE, session, meta: null, initialSec: secondOf("09:00:02") });
+  const store = useReplayStore.getState();
+  store.open("link:a", windowId("cell-0"), CODE);
+  const runId = store.startTick("link:a", { date: "20261109", start: { kind: "atSec", sec: secondOf("09:00:02") }, autoPlay: false });
+  store.attachEngine("link:a", runId, { session, engine, isArchive: true });
+
+  const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await waitFor(() => expect(sorted(chipsIn(orderWindow()))).toEqual([{ side: "buy", price: BASE, text: "5" }, { side: "sell", price: BASE + 100, text: "3" }]));
+
+  await act(async () => {
+    engine.seekSec(secondOf("09:00:03"));
+    useReplayStore.getState().setControl("link:a", runId, engine.getControlState());
+  });
+  await waitFor(() => {
+    const chips = within(orderWindow()).queryAllByTestId("order-chip");
+    expect(chips).toHaveLength(1);
+    expect(chips[0]!.getAttribute("data-side")).toBe("buy");
+    expect(chips[0]!.getAttribute("data-fill")).toBe("full");
+  });
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(FILL_GHOST_MS);
+  });
+  await waitFor(() => expect(within(orderWindow()).queryAllByTestId("order-chip")).toHaveLength(0));
+
+  await act(async () => {
+    engine.seekSec(secondOf("09:00:02"));
+    useReplayStore.getState().setControl("link:a", runId, engine.getControlState());
+  });
+  await waitFor(() => expect(within(orderWindow()).queryAllByTestId("order-chip")).toHaveLength(2));
+  expect(within(orderWindow()).queryAllByTestId("order-chip").every((chip) => chip.getAttribute("data-fill") === null)).toBe(true);
   view.client.clear();
 });
 
