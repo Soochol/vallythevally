@@ -1,6 +1,8 @@
 import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { deviceStorage } from "../../lib/deviceStorage";
+import { type TradingHoursByDate, tradingHoursForTime } from "../../lib/marketSession";
 import { type AfterHoursTotals, afterHoursClockSession } from "./sessionWindows";
 
 const STORAGE_KEY = "tikk.afterHours.v1";
@@ -15,20 +17,20 @@ let loaded = false;
 
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
-function parseTotals(raw: unknown, session: AfterHoursSession): AfterHoursTotals | null {
+function parseTotals(raw: unknown): AfterHoursTotals | null {
   if (typeof raw !== "object" || raw === null) return null;
   const t = Reflect.get(raw, "t");
   const askQty = Reflect.get(raw, "askQty");
   const bidQty = Reflect.get(raw, "bidQty");
   if (!isCount(t) || !isCount(askQty) || !isCount(bidQty)) return null;
-  return afterHoursClockSession(t) === session ? { t, askQty, bidQty } : null;
+  return { t, askQty, bidQty };
 }
 
 function parseSessions(raw: unknown): StoredSessions | null {
   if (typeof raw !== "object" || raw === null) return null;
   const parsed: { -readonly [S in AfterHoursSession]?: AfterHoursTotals } = {};
   for (const session of SESSIONS) {
-    const totals = parseTotals(Reflect.get(raw, session), session);
+    const totals = parseTotals(Reflect.get(raw, session));
     if (totals !== null) parsed[session] = totals;
   }
   return parsed.pre === undefined && parsed.post === undefined ? null : parsed;
@@ -76,13 +78,18 @@ function writeStorage(): void {
   }
 }
 
-export function recordAfterHours(code: SymbolCode, totals: AfterHoursTotals): void {
-  const session = afterHoursClockSession(totals.t);
+export function recordAfterHours(
+  code: SymbolCode,
+  totals: AfterHoursTotals,
+  tradingHours: TradingHoursByDate = useServerCalendarStore.getState().tradingHours,
+): void {
+  const session = afterHoursClockSession(totals.t, tradingHoursForTime(totals.t, tradingHours));
   if (session === null) return;
-  if (!loaded) absorbStorage();
+  const alreadyLoaded = loaded;
+  if (!alreadyLoaded) absorbStorage();
   const known = memory.get(code)?.[session];
   if (known !== undefined && (known.t > totals.t || (known.t === totals.t && known.askQty === totals.askQty && known.bidQty === totals.bidQty))) return;
-  absorbStorage();
+  if (alreadyLoaded) absorbStorage();
   const existing = memory.get(code);
   const previous = existing?.[session];
   if (previous !== undefined && previous.t > totals.t) return;
@@ -96,9 +103,14 @@ export function recordAfterHours(code: SymbolCode, totals: AfterHoursTotals): vo
   writeStorage();
 }
 
-export function readAfterHours(code: SymbolCode, session: AfterHoursSession): AfterHoursTotals | null {
+export function readAfterHours(
+  code: SymbolCode,
+  session: AfterHoursSession,
+  tradingHours: TradingHoursByDate = useServerCalendarStore.getState().tradingHours,
+): AfterHoursTotals | null {
   if (!loaded) absorbStorage();
-  return memory.get(code)?.[session] ?? null;
+  const entry = memory.get(code)?.[session] ?? null;
+  return entry !== null && afterHoursClockSession(entry.t, tradingHoursForTime(entry.t, tradingHours)) === session ? entry : null;
 }
 
 export function clearAfterHoursCache(): void {

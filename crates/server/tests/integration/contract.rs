@@ -356,6 +356,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<WhaleTier>(),
         generated::<ServerMode>(),
         generated::<ServerModeKind>(),
+        generated::<TradingHoursOverride>(),
         generated::<Side>(),
         generated::<SkippedDay>(),
         generated::<StochasticTest>(),

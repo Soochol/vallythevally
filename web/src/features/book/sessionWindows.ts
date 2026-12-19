@@ -3,7 +3,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { kstDay, kstDayStart } from "../../lib/kst";
-import { CLOSE_MINUTE_END_SECOND, REGULAR_CLOSE_SECOND } from "../../lib/marketSession";
+import { afterHoursWindows, CLOSE_MINUTE_END_SECOND, DEFAULT_TRADING_HOURS, isWeekendKst, REGULAR_CLOSE_SECOND, type TradingHours } from "../../lib/marketSession";
 import { isMarketOpen } from "../../lib/time";
 import { activeCallAuction, clockSec, isKrxCloseFilledOnDay, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
 import { secondOfDay } from "../../feed/tradeTape";
@@ -28,10 +28,13 @@ const REGULAR_SESSION: readonly SecondRange[] = [
   { from: clockSec(9, 0), until: clockSec(15, 20) },
 ];
 
-export const AFTER_HOURS_CLOSES: Readonly<Record<AfterHoursSession, SecondRange>> = {
-  pre: { from: clockSec(8, 30), until: clockSec(8, 41) },
-  post: { from: clockSec(15, 30), until: clockSec(16, 1) },
-};
+export function afterHoursCloseRanges(hours: TradingHours = DEFAULT_TRADING_HOURS): Readonly<Record<AfterHoursSession, SecondRange>> {
+  const windows = afterHoursWindows(hours);
+  return {
+    pre: { from: windows.preFrom, until: windows.preDisplayUntil },
+    post: { from: windows.postFrom, until: windows.postDisplayUntil },
+  };
+}
 
 function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number | null {
   if (!isMarketOpen(time)) return null;
@@ -40,14 +43,16 @@ function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number
   return index < 0 ? null : index;
 }
 
-export function afterHoursClockSession(time: UnixSeconds): AfterHoursSession | null {
+export function afterHoursClockSession(time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): AfterHoursSession | null {
   const second = secondOfDay(time);
-  if (second >= AFTER_HOURS_CLOSES.pre.from && second < AFTER_HOURS_CLOSES.pre.until) return "pre";
-  if (second >= AFTER_HOURS_CLOSES.post.from && second < AFTER_HOURS_CLOSES.post.until) return "post";
+  const { pre, post } = afterHoursCloseRanges(hours);
+  if (second >= pre.from && second < pre.until) return "pre";
+  if (second >= post.from && second < post.until) return "post";
   return null;
 }
 
-export const afterHoursSessionAt = (time: UnixSeconds): AfterHoursSession | null => (isMarketOpen(time) ? afterHoursClockSession(time) : null);
+export const afterHoursSessionAt = (time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): AfterHoursSession | null =>
+  isWeekendKst(time) ? null : afterHoursClockSession(time, hours);
 
 export const CLOSING_BOOK_NOTE = "15:30 마감 호가";
 
@@ -97,8 +102,14 @@ export function visibleExpected(
 
 export const tradesAlongsideNxt = (venue: Venue, nxtEnabled: boolean | null): boolean => venue === "nxt" || (venue === "combined" && nxtEnabled === true);
 
-export function visibleAfterHours(totals: AfterHoursTotals | null, now: UnixSeconds, venue: Venue, nxtEnabled: boolean): AfterHoursTotals | null {
+export function visibleAfterHours(
+  totals: AfterHoursTotals | null,
+  now: UnixSeconds,
+  venue: Venue,
+  nxtEnabled: boolean,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+): AfterHoursTotals | null {
   if (totals === null || tradesAlongsideNxt(venue, nxtEnabled) || kstDay(totals.t) !== kstDay(now)) return null;
-  const session = afterHoursSessionAt(totals.t);
-  return session !== null && session === afterHoursSessionAt(now) ? totals : null;
+  const session = afterHoursSessionAt(totals.t, hours);
+  return session !== null && session === afterHoursSessionAt(now, hours) ? totals : null;
 }

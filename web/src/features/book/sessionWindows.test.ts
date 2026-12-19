@@ -195,3 +195,40 @@ test("주말에는 휴대폰 시간외 잔량이 보이지 않는다", () => {
 test("주말에는 시간외 구간이 없다", () => {
   expect(afterHoursSessionAt(at(SATURDAY, "08:35:00"))).toBeNull();
 });
+
+test("개장 지연일(수능 10:00~16:30)은 시간외 구간과 노출 창이 09:30~09:41과 16:30~17:01로 이동한다", () => {
+  const csat = { openMinute: 600, closeMinute: 990 };
+  expect(afterHoursSessionAt(at(WEDNESDAY, "08:35:00"), csat)).toBeNull();
+  expect(afterHoursSessionAt(at(WEDNESDAY, "09:30:00"), csat)).toBe("pre");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "09:40:59"), csat)).toBe("pre");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "09:41:00"), csat)).toBeNull();
+  expect(afterHoursSessionAt(at(WEDNESDAY, "15:45:00"), csat)).toBeNull();
+  expect(afterHoursSessionAt(at(WEDNESDAY, "16:30:00"), csat)).toBe("post");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "17:00:59"), csat)).toBe("post");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "17:01:00"), csat)).toBeNull();
+
+  const pre = totalsAt(WEDNESDAY, "09:35:00");
+  const post = totalsAt(WEDNESDAY, "16:45:00");
+  expect(visibleAfterHours(pre, pre.t, "combined", false, csat)).toEqual(pre);
+  expect(visibleAfterHours(post, post.t, "combined", false, csat)).toEqual(post);
+  expect(visibleAfterHours(totalsAt(WEDNESDAY, "15:45:00"), at(WEDNESDAY, "15:45:00"), "combined", false, csat)).toBeNull();
+});
+
+test("08:00~20:00 밖의 사용자 지정 거래시간에서도 평일 시간외 구간과 노출이 동작하고 주말은 null을 유지한다", () => {
+  const extended = { openMinute: 8 * 60, closeMinute: 20 * 60 };
+  expect(afterHoursSessionAt(at(WEDNESDAY, "07:29:59"), extended)).toBeNull();
+  expect(afterHoursSessionAt(at(WEDNESDAY, "07:30:00"), extended)).toBe("pre");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "07:40:59"), extended)).toBe("pre");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "07:41:00"), extended)).toBeNull();
+  expect(afterHoursSessionAt(at(WEDNESDAY, "20:00:00"), extended)).toBe("post");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "20:30:59"), extended)).toBe("post");
+  expect(afterHoursSessionAt(at(WEDNESDAY, "20:31:00"), extended)).toBeNull();
+  expect(afterHoursSessionAt(at(SATURDAY, "07:35:00"), extended)).toBeNull();
+  expect(afterHoursSessionAt(at(SATURDAY, "20:15:00"), extended)).toBeNull();
+
+  const earlyPre = totalsAt(WEDNESDAY, "07:35:00");
+  const latePost = totalsAt(WEDNESDAY, "20:15:00");
+  expect(visibleAfterHours(earlyPre, earlyPre.t, "combined", false, extended)).toEqual(earlyPre);
+  expect(visibleAfterHours(latePost, latePost.t, "combined", false, extended)).toEqual(latePost);
+  expect(visibleAfterHours(totalsAt(SATURDAY, "07:35:00"), at(SATURDAY, "07:35:00"), "combined", false, extended)).toBeNull();
+});

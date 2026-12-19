@@ -146,6 +146,65 @@ test.describe("일반주문창 시간외 16:00", () => {
   });
 });
 
+const CSAT_SERVER_MODE = { mode: "public", marketClosedToday: false, tradingHours: [{ date: "20261119", openMinute: 600, closeMinute: 990 }] };
+
+test.describe("일반주문창 개장 지연일(수능) 15:45", () => {
+  test.use({ clockStart: "20261119154500" });
+
+  test("수능일 15:45에는 시간외 칸이 잠기고 16:30 개시를 알린다", async ({ page, scenario }) => {
+    scenario.reply("/api/server-mode", { body: CSAT_SERVER_MODE });
+    ordersOn(scenario);
+    tradingApi(scenario);
+    krxClose(scenario);
+    const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
+    await expect(typeCell(window, "after_hours_close")).toBeDisabled();
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("title", "장후 시간외는 16:30에 열립니다 (16:30~17:00)");
+  });
+});
+
+test.describe("일반주문창 개장 지연일(수능) 16:45", () => {
+  test.use({ clockStart: "20261119164500" });
+
+  test("수능일 16:45에는 시간외 칸이 열리고 17:00 마감으로 장후 시간외 주문을 보낸다", async ({ page, scenario }) => {
+    scenario.reply("/api/server-mode", { body: CSAT_SERVER_MODE });
+    ordersOn(scenario);
+    const api = tradingApi(scenario);
+    krxClose(scenario);
+    const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
+    await expect(typeCell(window, "after_hours_close")).toBeEnabled();
+    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("title", "장후 시간외 종가 주문 · 17:00까지");
+    await typeCell(window, "after_hours_close").click();
+    await expect(window.getByTestId("normal-order-exec-hint")).toHaveText("장후 · 17:00까지");
+    await window.getByTestId("normal-order-submit").click();
+    await expect.poll(() => api.kiwoomOrders.length).toBe(1);
+    expect(sendOrders(api)[0]).toMatchObject({ apiId: "kt10000", trde_tp: "81", ord_uv: "", dmst_stex_tp: "KRX" });
+  });
+});
+
+test.describe("호가주문창 개장 지연일(수능) 장전 09:35", () => {
+  test.use({ clockStart: "20261119093500" });
+
+  test("수능일 09:35에는 호가주문창이 장전 시간외 보기로 열리고 장전 시간외 주문을 보낸다", async ({ page, scenario }) => {
+    scenario.reply("/api/server-mode", { body: CSAT_SERVER_MODE });
+    ordersOn(scenario);
+    const api = tradingApi(scenario, []);
+    krxClose(scenario);
+    await page.clock.setFixedTime(new Date(scenario.now));
+    await openOrderWindow(page, scenario, false, "krx");
+    const clock = win(page).getByTestId("footer-clock");
+    const buy = win(page).getByTestId("order-total-buy");
+    await expect(clock).toHaveAttribute("data-view", "after-hours");
+    await expect(clock).toHaveText("장전 시간외");
+    await expect(buy).toHaveAttribute("data-ah-order", "");
+    await expect(buy).toHaveAttribute("title", /장전 시간외 매수 .* 전일 종가/);
+    await win(page).getByLabel("수량").fill("5");
+    await buy.click();
+    await expect.poll(() => api.kiwoomOrders.length).toBe(1);
+    expect(sendOrders(api)[0]).toMatchObject({ apiId: "kt10000", trde_tp: "61", ord_uv: "", ord_qty: "5", dmst_stex_tp: "KRX" });
+    await expect(status(page)).toContainText("장전 시간외 매수 5주 접수");
+  });
+});
+
 test.describe("일반주문창 시간외 선택 중 16:00 넘김", () => {
   test.use({ clockStart: "20261118155000" });
 

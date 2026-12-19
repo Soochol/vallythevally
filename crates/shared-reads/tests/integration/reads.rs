@@ -1577,6 +1577,64 @@ async fn the_after_hours_route_refuses_indexes_and_malformed_queries() {
     }
 }
 
+#[tokio::test]
+async fn after_hours_windows_follow_delayed_open_overrides_and_new_year_first_day() {
+    let h = Harness::start();
+    write_symbols(h.shared());
+    let cal = h.shared().join("calendar");
+    std::fs::create_dir_all(&cal).unwrap();
+    std::fs::write(
+        cal.join("overrides.json"),
+        format!(r#"{{"version":1,"days":[{{"kind":"open_at","date":{DAY},"time":"10:00","reason":"수능"}}]}}"#),
+    )
+    .unwrap();
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20260101}]}"#).unwrap();
+
+    let csat = |hour, minute, second| at(DAY, hour, minute).unix() + second;
+    write_after_hours_flow(
+        h.shared(),
+        &[
+            after_hours_flow_row(csat(8, 35, 0), "083500", "11", "1"),
+            after_hours_flow_row(csat(9, 35, 0), "093500", "22", "2"),
+            after_hours_flow_row(csat(9, 40, 59), "094059", "33", "3"),
+            after_hours_flow_row(csat(9, 41, 0), "094100", "44", "4"),
+            after_hours_flow_row(csat(15, 45, 0), "154500", "55", "5"),
+            after_hours_flow_row(csat(16, 35, 0), "163500", "66", "6"),
+            after_hours_flow_row(csat(17, 0, 59), "170059", "77", "7"),
+            after_hours_flow_row(csat(17, 1, 0), "170100", "88", "8"),
+        ],
+    );
+
+    let new_year_day = "20260102";
+    let ny = |hour, minute, second| at(new_year_day, hour, minute).unix() + second;
+    write_after_hours_flow_of(
+        h.shared(),
+        new_year_day,
+        &[
+            after_hours_flow_row(ny(8, 35, 0), "083500", "101", "1"),
+            after_hours_flow_row(ny(9, 38, 0), "093800", "202", "2"),
+            after_hours_flow_row(ny(15, 50, 0), "155000", "303", "3"),
+            after_hours_flow_row(ny(16, 40, 0), "164000", "404", "4"),
+        ],
+    );
+
+    h.refresh().await;
+
+    let (status, pre) = h.get(&format!("/api/symbols/005930/after-hours?date={DAY}&session=pre")).await;
+    assert_eq!(status, 200, "{pre}");
+    assert_eq!(pre["totals"], json!({"t": csat(9, 40, 59), "askQty": 33, "bidQty": 3}));
+    let (status, post) = h.get(&format!("/api/symbols/005930/after-hours?date={DAY}&session=post")).await;
+    assert_eq!(status, 200, "{post}");
+    assert_eq!(post["totals"], json!({"t": csat(17, 0, 59), "askQty": 77, "bidQty": 7}));
+
+    let (status, ny_pre) = h.get(&format!("/api/symbols/005930/after-hours?date={new_year_day}&session=pre")).await;
+    assert_eq!(status, 200, "{ny_pre}");
+    assert_eq!(ny_pre["totals"], json!({"t": ny(9, 38, 0), "askQty": 202, "bidQty": 2}));
+    let (status, ny_post) = h.get(&format!("/api/symbols/005930/after-hours?date={new_year_day}&session=post")).await;
+    assert_eq!(status, 200, "{ny_post}");
+    assert_eq!(ny_post["totals"], json!({"t": ny(15, 50, 0), "askQty": 303, "bidQty": 3}));
+}
+
 fn write_archive_snapshots(archive: &Path, date: &str, code: &str, ask_qty: i64) {
     let dir = archive.join(date).join(code).join("hogaplay");
     std::fs::create_dir_all(&dir).unwrap();
