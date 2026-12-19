@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderType } from "../../api/generated/OrderType";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
 import { AMOUNT_UNIT_WON } from "../../layout/windows/orderSettings";
@@ -16,8 +14,7 @@ import { ordersRuntime } from "../../orders/start";
 import { useLayoutStore } from "../../stores/layout";
 import { matchesPricePick, usePricePickStore } from "../../stores/pricePick";
 import { useOrderSettings, useUiStore } from "../../stores/ui";
-import { exitOrderLock, isOrderLockedNow, useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
-import { useShownRejection } from "../market-window/feedStatus";
+import { useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { MarginRateTag } from "../market-window/MarginRateTag";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
@@ -25,10 +22,9 @@ import { useInfoPager, useLadderMarket } from "../market-window/useLadderMarket"
 import { EmptyState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { AccountLabel } from "./AccountPicker";
-import { atLivePrice, formatFillTime, holdingOf, holdingsForFunding, type ProfitUnit, sellOrderQuantity, toggledUnit } from "./holdingSummary";
+import { formatFillTime, type ProfitUnit, toggledUnit } from "./holdingSummary";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import { amountForPreset, buildLimitStripModel, buildPriceChips, describeExecutionHint, NORMAL_RATIO_PRESETS, type NormalPresetMode, parsePositiveDigits, quantityForWon, roundPriceToTick } from "./normalOrderRules";
-import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
 import { checkOrder, fillPrice, type OrderQuotes } from "./orderCheck";
 import { setOrderFunding } from "./orderApi";
 import { OrderConfirm } from "./OrderConfirm";
@@ -37,15 +33,8 @@ import { orderSideLabel, typedQuantity } from "./orderRules";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { OrderStatusBar } from "./OrderStatusBar";
 import { ReplayLockRow } from "./ReplayLockRow";
-import { REPLAY_LOCKED_TEXT } from "./statusText";
-import { UnresolvedOrders, useEngineHold, useEngineRoute } from "./UnresolvedOrders";
-import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
-import { useNewOrderBlock } from "./useNewOrderBlock";
-import { usePickableOrderAccount } from "./useOrderAccount";
-import { useOrderCommands } from "./useOrderCommands";
-import { type OrderAccess, useOrderAccess, useOrderData, useOrderFunding } from "./useOrderData";
-import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
-import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
+import { UnresolvedOrders } from "./UnresolvedOrders";
+import { type OrderSessionAccount, useOrderSession, useOrderSessionAccount } from "./useOrderSession";
 import "./normalOrder.css";
 
 type MainTab = "buy" | "sell" | "open";
@@ -63,35 +52,19 @@ const ORDER_TYPES: readonly { readonly value: OrderType; readonly label: string 
 function NormalOrderBody({
   id,
   code,
-  choice,
-  onPickAccount,
-  route,
-  access,
-  funding,
-  balance,
-  writes,
+  account,
 }: {
   id: WindowId;
   code: SymbolCode;
-  choice: OrderAccountChoice;
-  onPickAccount: (accountRef: string) => void;
-  route: OrderRoute;
-  access: OrderAccess;
-  funding: OrderFunding;
-  balance: AccountBalanceState;
-  writes: OrderWrites;
+  account: OrderSessionAccount;
 }) {
   const settings = useOrderSettings();
   const setSettings = useUiStore((s) => s.setOrderSettings);
-  const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
   const infoPager = useInfoPager();
-  const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: access.open });
-  const { feed, replay, replayLocked, liveQuotes, bounds, tickRule, symbolInfo } = market;
+  const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: account.access.open });
+  const { replayLocked, liveQuotes, bounds, tickRule, symbolInfo } = market;
   const replayPlaying = useBookReplayOrderLockPlaying(code, id);
-  const exitReplay = useStableCallback(() => exitOrderLock(code, id));
-  const accountRef = choice.current?.ref ?? null;
-  const nxtNotTraded = route.venue === "nxt" && symbolInfo?.nxtEnabled === false;
 
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, id, code));
   const [kept] = useState(() => {
@@ -116,7 +89,9 @@ function NormalOrderBody({
 
   const ask1 = liveQuotes?.asks[0]?.price ?? null;
   const bid1 = liveQuotes?.bids[0]?.price ?? null;
-  const referencePrice = feed.lastPrice ?? feed.previousClose ?? bid1 ?? ask1;
+  const quantity = typedQuantity(qtyInput);
+  const session = useOrderSession(account, { id, code, market, entry: { quantity } });
+  const { choice, route, access, funding, data, holding, sellOrdered, canOrder, commands, accountRef, accountText, referencePrice, nxtNotTraded, exitReplay } = session;
 
   useEffect(() => {
     if (!priceEdited && referencePrice !== null && referencePrice > 0) {
@@ -150,65 +125,6 @@ function NormalOrderBody({
     triggerFlash();
   }, [lastPick, windowLink, code, tab, editingOrderNo, triggerFlash]);
 
-  const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding);
-  const fellBack = choice.fallback !== "none";
-  useEffect(() => {
-    if (fellBack) writes.say({ tone: "info", text: FALLBACK_NOTICE, fades: true });
-  }, [fellBack]);
-  const forgetSaved = choice.fallback === "forgetSaved";
-  useEffect(() => {
-    if (!forgetSaved) return;
-    const { prefs } = useUiStore.getState();
-    setSettings({ ...prefs.orderSettings, account: null });
-  }, [forgetSaved]);
-  const routeNotice = route.notice;
-  useEffect(() => {
-    if (routeNotice !== null) writes.say({ tone: "info", text: routeNotice, fades: true });
-  }, [routeNotice]);
-  useEffect(() => {
-    if (!replayLocked && writes.status?.text === REPLAY_LOCKED_TEXT) writes.dismiss();
-  }, [replayLocked, writes.status?.text, writes.dismiss]);
-
-  const activeHoldings = holdingsForFunding(data.balance, funding);
-  const holding = useMemo(() => atLivePrice(holdingOf(activeHoldings, code), feed.lastPrice), [activeHoldings, code, feed.lastPrice]);
-  const engineChecks = useEngineRoute(accountRef);
-  const writable = access.open && (engineChecks || (!data.blocked && writes.status?.unknown !== true));
-  const engineHold = useEngineHold(accountRef);
-  const canOrder = writable && !replayLocked;
-  const newOrderBlock = useNewOrderBlock(id, code, !feed.receiving);
-  const quantity = typedQuantity(qtyInput);
-  const clearBuyRatio = useCallback(() => {}, []);
-
-  const commands = useOrderCommands(
-    {
-      code,
-      symbolInfo,
-      currentAccount: choice.current,
-      accountText: namedAccountText(choice),
-      orderVenue: route.venue,
-      capabilities: route.capabilities,
-      funding,
-      mock: route.mock,
-      nxtNotTraded,
-      replayLocked,
-      newOrderBlock,
-      quantity,
-      buyRatio: null,
-      keepLastEntry: settings.keepLastEntry,
-      capacity: data.capacity,
-      groups: data.groups,
-      openOrdersListedAt: data.openOrdersListedAt,
-      openOrders: data.openOrders,
-      confirmOrders: settings.confirmOrders,
-    },
-    writes,
-    (nextQuantity, usedAt) => rememberEntry(entryKey, { quantity: nextQuantity, usedAt }),
-    clearBuyRatio,
-    exitReplay,
-    () => isOrderLockedNow(code, id),
-  );
-
-  const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt, funding === "credit");
   const sellable = data.capacity.sellableQuantity;
   const side: OrderSide = tab === "sell" ? "sell" : "buy";
   const isLimit = orderType === "limit";
@@ -238,7 +154,6 @@ function NormalOrderBody({
   );
 
   const summaryId = useId();
-  const accountText = namedAccountText(choice);
   const toggleProfitUnit = useCallback(() => setProfitUnit(toggledUnit), []);
   const fillSellQuantity = useStableCallback((value: string) => {
     setTab("sell");
@@ -259,10 +174,10 @@ function NormalOrderBody({
       setSettings({ ...settings, venue: "combined" });
     } else if (fix.kind === "funding_cash") {
       setOrderFunding("cash", accountRef);
-      writes.say({ tone: "info", text: "주문 구분을 현금으로 전환했습니다", fades: true });
+      session.say({ tone: "info", text: "주문 구분을 현금으로 전환했습니다", fades: true });
     } else if (fix.kind === "funding_cash_margin") {
       setOrderFunding("cash_margin", accountRef);
-      writes.say({ tone: "info", text: "주문 구분을 현금+미수로 전환했습니다", fades: true });
+      session.say({ tone: "info", text: "주문 구분을 현금+미수로 전환했습니다", fades: true });
     } else {
       changeQty(fix.quantity);
     }
@@ -283,7 +198,6 @@ function NormalOrderBody({
     [data.groups],
   );
 
-  const rejection = useShownRejection(feed.rejected, market.feedClosed);
   const sideLabel = orderSideLabel(side, funding === "credit");
   const ctaDisabled = !canOrder || check.block !== null;
   const ctaText = check.block !== null
@@ -309,7 +223,7 @@ function NormalOrderBody({
           {route.mock && <span className="win-tag od-env" data-tone="accent">모의투자</span>}
         </span>
         <span className="no-trailing">
-          <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={onPickAccount} />
+          <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={session.pickAccount} />
           <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} holding={holding !== null} onChange={setSettings} />
         </span>
       </div>
@@ -620,44 +534,15 @@ function NormalOrderBody({
         )}
         <UnresolvedOrders accountRef={accountRef} />
       </div>
-      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} rejection={rejection} replay={market.replayEnabled ? replay : null} closingNote={market.closingNote} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
+      <OrderStatusBar {...session.statusBar} />
       {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>
   );
 }
 
 function NormalOrderStockWindow({ id, code }: { id: WindowId; code: SymbolCode }) {
-  const { choice, pick: pickAccount } = usePickableOrderAccount();
-  const route = useOrderRoute(choice);
-  const access = useOrderAccess(choice);
-  const funding = useOrderFunding(choice.current?.ref ?? null);
-  const balance = useAccountBalance(choice.current?.ref ?? null, access.open, funding);
-  const symbolName = useSymbolInfo(code).data?.name ?? null;
-  const writes = useOrderWrites(
-    choice.current,
-    code,
-    route.venue,
-    id,
-    {
-      isBlocked: () => isOrderLockedNow(code, id),
-      onBlocked: () => ({ tone: "error", text: REPLAY_LOCKED_TEXT }),
-    },
-    symbolName,
-  );
-  return (
-    <NormalOrderBody
-      key={code}
-      id={id}
-      code={code}
-      choice={choice}
-      onPickAccount={pickAccount}
-      route={route}
-      access={access}
-      funding={funding}
-      balance={balance}
-      writes={writes}
-    />
-  );
+  const account = useOrderSessionAccount(id, code);
+  return <NormalOrderBody key={code} id={id} code={code} account={account} />;
 }
 
 export function NormalOrderWindow({ id }: { id: WindowId }) {

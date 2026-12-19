@@ -1,7 +1,5 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
+import { memo, useCallback, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { useSymbolInfo } from "../../api/queries";
 import { ordersRuntime } from "../../orders/start";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
@@ -20,9 +18,8 @@ import { useReplayHolding } from "../replay-fills/useReplayFills";
 import { isReplayGap, ReplayGapEmpty, replayHeadTimeOf } from "../market-window/ReplayHead";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
-import { exitOrderLock, isOrderLockedNow, useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
-import { useShownRejection } from "../market-window/feedStatus";
-import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
+import { useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
+import { buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
 import { infoSlot, replayInfoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
@@ -32,32 +29,25 @@ import { EmptyState, ErrorState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
-import { atLivePrice, averageRowPrice, heldNowOf, type HoldingView, holdingOf, holdingsForFunding, type ProfitUnit, sellOrderQuantity, thenAveragePrice, toggledUnit } from "./holdingSummary";
+import { averageRowPrice, heldNowOf, type HoldingView, type ProfitUnit, thenAveragePrice, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../../ui/icons";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
-import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
 import { emptyScrollMemory, type HoverCell, type LadderActions, OrderLadder, OrderReplayHead } from "./OrderLadder";
 import { type BuyRatioPercent, type PriceGroup, type PriceKey, typedQuantity } from "./orderRules";
 import { ladderRowHeightPx, type PresetMode } from "../../layout/windows/orderSettings";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { OrderStatusBar } from "./OrderStatusBar";
-import { UnresolvedOrders, useEngineHold, useEngineRoute } from "./UnresolvedOrders";
+import { UnresolvedOrders } from "./UnresolvedOrders";
 import { OrderTotalCell } from "./OrderTotals";
 import { QuantityRow } from "./QuantityRow";
 import { ReplayLockRow } from "./ReplayLockRow";
-import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
-import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
-import { usePickableOrderAccount } from "./useOrderAccount";
+import { REPLAY_LOCKED_TEXT } from "./statusText";
 import { canAmend, supportedRoutes } from "../../orders/order/orderCapabilities";
-import { isNewOrderBlockText, useNewOrderBlock } from "./useNewOrderBlock";
-import { useOrderCommands } from "./useOrderCommands";
-import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
-import { type OrderAccess, useOrderAccess, useOrderData, useOrderFunding } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
-import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
+import { type OrderSessionAccount, useOrderSession, useOrderSessionAccount } from "./useOrderSession";
 
 const DEFAULT_ORDER_QUANTITY = 10;
 const EMPTY_ROWS: readonly LadderRow[] = [];
@@ -118,13 +108,7 @@ function OrderBody({
   id,
   code,
   infoPager,
-  choice,
-  onPickAccount,
-  route,
-  access,
-  funding,
-  balance,
-  writes,
+  account,
   replayActions,
   accountPanel,
   onAccountPanelChange,
@@ -134,13 +118,7 @@ function OrderBody({
   id: WindowId;
   code: SymbolCode;
   infoPager: InfoPager;
-  choice: OrderAccountChoice;
-  onPickAccount: (accountRef: string) => void;
-  route: OrderRoute;
-  access: OrderAccess;
-  funding: OrderFunding;
-  balance: AccountBalanceState;
-  writes: OrderWrites;
+  account: OrderSessionAccount;
   replayActions: WindowReplayActions | null;
   accountPanel: AccountPanelKind | null;
   onAccountPanelChange: (next: AccountPanelKind | null) => void;
@@ -149,16 +127,13 @@ function OrderBody({
 }) {
   const windowVisible = useWindowVisible();
   const settings = useOrderSettings();
-  const { mock, venue: orderVenue } = route;
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
-  const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: access.open });
+  const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: account.access.open });
   const { feed, replay, replayLocked, liveView, liveQuotes, bounds, tickRule, footer, trades, symbolInfo } = market;
   const replayPlaying = useBookReplayOrderLockPlaying(code, id);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
-  const accountRef = choice.current?.ref ?? null;
   const headTime = replayHeadTimeOf(replay);
-  const exitReplay = useStableCallback(() => exitOrderLock(code, id));
   const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
   const hasMatchingNormalOrder = useHasMatchingNormalOrder(id, code);
   const handlePriceClick = useCallback((price: number) => {
@@ -174,81 +149,20 @@ function OrderBody({
   const ladder = useRef<HTMLDivElement>(null);
   const ladderScroll = useRef(emptyScrollMemory());
   if (replayLocked) ladderScroll.current.restore = true;
-  const nxtNotTraded = orderVenue === "nxt" && symbolInfo?.nxtEnabled === false;
 
-  const liveBase = liveQuotes ? basePrice(liveQuotes) : null;
   const liveLadder = liveQuotes ? defaultLadderPrices({ ...liveQuotes, bounds, tickRule, skipSpreadGap: settings.skipSpreadGap }) : null;
-  const referencePrice = feed.lastPrice ?? feed.previousClose ?? liveBase;
   const replayViewingPast = replay.kind !== "live";
-
-  const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding);
+  const quantity = typedQuantity(input);
+  const buyRatioActive = settings.presetMode === "buy" ? buyRatio : null;
+  const clearBuyRatio = useCallback(() => setBuyRatio(null), []);
+  const session = useOrderSession(account, { id, code, market, entry: { quantity, buyRatio: buyRatioActive, onBuyRatioSpent: clearBuyRatio } });
+  const { choice, route, access, funding, balance, data, holding, sellOrdered, writable, canOrder, commands, accountRef, accountText, referencePrice, nxtNotTraded, exitReplay } = session;
+  const { mock, venue: orderVenue } = route;
   const replayMoment = useReplayMoment(useWorkspaceReplayCursor(code, id));
   const fillAccount = useFillAccount(choice.current);
   const thenHolding = useReplayHolding(code, replayViewingPast ? replayMoment : null, fillAccount, heldNowOf(balance, choice.current === null || access.open, code));
   const ladderFills = useLadderFills(code, replay.kind === "past" ? replayMoment : null, fillAccount, tickRule);
   const ladderOrders = useLadderOrders(code, replay.kind === "past" ? replayMoment : null, fillAccount);
-  const fellBack = choice.fallback !== "none";
-  useEffect(() => {
-    if (fellBack) writes.say({ tone: "info", text: FALLBACK_NOTICE, fades: true });
-  }, [fellBack]);
-  const forgetSaved = choice.fallback === "forgetSaved";
-  useEffect(() => {
-    if (!forgetSaved) return;
-    const { prefs } = useUiStore.getState();
-    setSettings({ ...prefs.orderSettings, account: null });
-  }, [forgetSaved]);
-  const routeNotice = route.notice;
-  useEffect(() => {
-    if (routeNotice !== null) writes.say({ tone: "info", text: routeNotice, fades: true });
-  }, [routeNotice]);
-  useEffect(() => {
-    if (!replayLocked && writes.status?.text === REPLAY_LOCKED_TEXT) writes.dismiss();
-  }, [replayLocked, writes.status?.text, writes.dismiss]);
-
-  const activeHoldings = holdingsForFunding(data.balance, funding);
-  const holding = useMemo(() => atLivePrice(holdingOf(activeHoldings, code), feed.lastPrice), [activeHoldings, code, feed.lastPrice]);
-  const engineChecks = useEngineRoute(accountRef);
-  const writable = access.open && (engineChecks || (!data.blocked && writes.status?.unknown !== true));
-  const engineHold = useEngineHold(accountRef);
-  const canOrder = writable && !replayLocked;
-  const quantity = typedQuantity(input);
-  const buyRatioActive = settings.presetMode === "buy" ? buyRatio : null;
-  const clearBuyRatio = useCallback(() => setBuyRatio(null), []);
-
-  const newOrderBlock = useNewOrderBlock(id, code, !feed.receiving);
-  useEffect(() => {
-    if (newOrderBlock === null && isNewOrderBlockText(writes.status?.text)) writes.dismiss();
-  }, [newOrderBlock, writes.status?.text, writes.dismiss]);
-
-  const commands = useOrderCommands(
-    {
-      code,
-      symbolInfo,
-      currentAccount: choice.current,
-      accountText: namedAccountText(choice),
-      orderVenue,
-      capabilities: route.capabilities,
-      funding,
-      mock,
-      nxtNotTraded,
-      replayLocked,
-      newOrderBlock,
-      quantity,
-      buyRatio: buyRatioActive,
-      keepLastEntry: settings.keepLastEntry,
-      capacity: data.capacity,
-      groups: data.groups,
-      openOrdersListedAt: data.openOrdersListedAt,
-      openOrders: data.openOrders,
-      confirmOrders: settings.confirmOrders,
-    },
-    writes,
-    (nextQuantity, usedAt) => rememberEntry(entryKey, { quantity: nextQuantity, usedAt }),
-    clearBuyRatio,
-    exitReplay,
-    () => isOrderLockedNow(code, id),
-  );
-
   const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const heldLadder = useHeldWhile(liveLadder, dragging, sameLadderPrices);
@@ -311,8 +225,6 @@ function OrderBody({
     ),
     [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, route.capabilities, mock, nxtNotTraded, hasHolding, setSettings],
   );
-  const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt, funding === "credit");
-  const accountText = namedAccountText(choice);
   const bandSummary = useMemo(
     () => <HoldingSummary id={summaryId} holding={holding} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={changeInput} view={holdingView} />,
     [summaryId, holding, sellOrdered, profitUnit, toggleProfitUnit, changeInput, holdingView],
@@ -327,7 +239,6 @@ function OrderBody({
 
   const resolvedLadderDensity = useLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
-  const rejection = useShownRejection(feed.rejected, market.feedClosed);
 
   return (
     <div className="od" data-testid="order-window" data-symbol={code} data-venue={orderVenue} data-quote-venue={market.venue} data-writable={canOrder ? "" : undefined} data-replay-locked={replayLocked ? "" : undefined} data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind} data-summary-open={summaryOpen ? "" : undefined}>
@@ -345,7 +256,7 @@ function OrderBody({
         nxtTraded={symbolInfo?.nxtEnabled === true}
         marginRate={symbolInfo?.marginRate}
         choice={choice}
-        onPick={onPickAccount}
+        onPick={session.pickAccount}
         maskAccount={settings.maskAccount}
         openOrders={data.openOrders}
         balance={data.balance}
@@ -403,32 +314,15 @@ function OrderBody({
         actions={totalsActions}
         drag={drag}
       />
-      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} rejection={rejection} replay={market.replayEnabled ? replay : null} closingNote={market.closingNote} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
+      <OrderStatusBar {...session.statusBar} />
       {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>
   );
 }
 
 function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolCode; infoPager: InfoPager }) {
-  const { choice, pick: pickAccount } = usePickableOrderAccount();
-  const route = useOrderRoute(choice);
-  const access = useOrderAccess(choice);
-  const funding = useOrderFunding(choice.current?.ref ?? null);
-  const balance = useAccountBalance(choice.current?.ref ?? null, access.open, funding);
-  const symbolName = useSymbolInfo(code).data?.name ?? null;
+  const account = useOrderSessionAccount(id, code);
   const replayActions = useWindowReplayActions(code, id);
-  const exitReplay = useStableCallback(() => exitOrderLock(code, id));
-  const writes = useOrderWrites(
-    choice.current,
-    code,
-    route.venue,
-    id,
-    {
-      isBlocked: () => isOrderLockedNow(code, id),
-      onBlocked: () => statusOfReplayLocked(exitReplay),
-    },
-    symbolName,
-  );
   const [accountPanel, setAccountPanel] = useState<AccountPanelKind | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   return (
@@ -437,13 +331,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       id={id}
       code={code}
       infoPager={infoPager}
-      choice={choice}
-      onPickAccount={pickAccount}
-      route={route}
-      access={access}
-      funding={funding}
-      balance={balance}
-      writes={writes}
+      account={account}
       replayActions={replayActions}
       accountPanel={accountPanel}
       onAccountPanelChange={setAccountPanel}
