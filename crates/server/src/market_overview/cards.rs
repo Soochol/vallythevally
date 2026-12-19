@@ -593,12 +593,20 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
             futures_individual_contracts: None,
             futures_foreign_contracts: None,
             futures_institution_contracts: None,
+            institution_detail_eok: None,
+            program_arbitrage_eok: None,
+            program_non_arbitrage_eok: None,
         });
         match &sample.value {
-            SampleValue::Investors { individual_eok, foreign_eok, institution_eok } => {
+            SampleValue::Investors { individual_eok, foreign_eok, institution_eok, institution_detail } => {
                 (point.individual_eok, point.foreign_eok, point.institution_eok) = (Some(*individual_eok), Some(*foreign_eok), Some(*institution_eok));
+                point.institution_detail_eok = *institution_detail;
             }
-            SampleValue::Program { total_million_won, .. } => point.program_eok = Some(*total_million_won as f64 / MILLION_WON_PER_EOK),
+            SampleValue::Program { total_million_won, arbitrage_million_won, non_arbitrage_million_won } => {
+                point.program_eok = Some(*total_million_won as f64 / MILLION_WON_PER_EOK);
+                point.program_arbitrage_eok = arbitrage_million_won.map(|won| won as f64 / MILLION_WON_PER_EOK);
+                point.program_non_arbitrage_eok = non_arbitrage_million_won.map(|won| won as f64 / MILLION_WON_PER_EOK);
+            }
             SampleValue::Futures {
                 individual_million_won,
                 foreign_million_won,

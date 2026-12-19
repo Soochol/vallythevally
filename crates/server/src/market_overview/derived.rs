@@ -634,7 +634,7 @@ fn is_premarket_board(as_of: i64, source_day: KstDate) -> bool {
     observation_day(at) == source_day && at < regular_open_at(source_day)
 }
 
-fn board_usable_for_phase<T>(
+pub(super) fn board_usable_for_phase<T>(
     loaded: &Loaded<T>,
     expected_day: &str,
     allow_previous_day: bool,

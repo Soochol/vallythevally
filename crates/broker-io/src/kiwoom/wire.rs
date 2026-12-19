@@ -579,6 +579,10 @@ fn rank_won(s: &str) -> Result<i64, WireError> {
     million_won(&without_commas(s))
 }
 
+fn rank_streak(s: &str) -> Result<u32, WireError> {
+    u32::try_from(rank_count(s)?).map_err(|_| WireError(format!("횟수가 너무 큽니다: {s:?}")))
+}
+
 fn rank_position(s: &str) -> Result<Option<u32>, WireError> {
     optional(s, |s| s.trim().parse().map_err(|_| WireError(format!("순위가 아닙니다: {s:?}"))))
 }
@@ -622,6 +626,8 @@ struct ViTriggeredWireRow {
     dynm_dispty_rt: String,
     motn_tp: String,
     mrkt_nm: String,
+    viaplc_tp: String,
+    vimotn_cnt: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -694,6 +700,29 @@ impl ViTriggeredStocksResponse {
             })
         }, "ka10054");
         parsed.rows.sort_by(|a, b| b.triggered.cmp(&a.triggered).then_with(|| a.code.as_str().cmp(b.code.as_str())));
+        parsed
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViFeaturedColumns {
+    pub kind: browser_contract::market_overview::MarketViKind,
+    pub triggered: TimeOfDay,
+    pub count: u32,
+}
+
+impl ViTriggeredStocksResponse {
+    pub fn featured(&self) -> ParsedRows<RankRow<ViFeaturedColumns>> {
+        let mut parsed = rank_rows(&self.motn_stk, |r| (&r.stk_cd, &r.stk_nm), |r| {
+            let kind = match r.viaplc_tp.trim() {
+                text if text.contains("정적") => browser_contract::market_overview::MarketViKind::Static,
+                text if text.contains("동적") => browser_contract::market_overview::MarketViKind::Dynamic,
+                _ if nonzero_signed_decimal(&r.static_dispty_rt).is_some() => browser_contract::market_overview::MarketViKind::Static,
+                _ => browser_contract::market_overview::MarketViKind::Dynamic,
+            };
+            Ok(ViFeaturedColumns { kind, triggered: hhmmss(&r.trde_cntr_proc_time)?, count: optional(&r.vimotn_cnt, rank_streak)?.unwrap_or(1) })
+        }, "ka10054");
+        parsed.rows.sort_by(|a, b| b.columns.triggered.cmp(&a.columns.triggered).then_with(|| a.code.as_str().cmp(b.code.as_str())));
         parsed
     }
 }
@@ -835,6 +864,62 @@ impl VolumeSurgeRankingResponse {
                 volume: rank_count(&r.now_trde_qty)?,
             })
         }, "ka10023")
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+struct LimitPriceWireRow {
+    stk_cd: String,
+    stk_nm: String,
+    cur_prc: String,
+    flu_rt: String,
+    cnt: String,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct LimitPriceStocksResponse {
+    updown_pric: Vec<LimitPriceWireRow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LimitPriceColumns {
+    pub price: u64,
+    pub change_rate: f64,
+    pub streak_days: u32,
+}
+
+impl LimitPriceStocksResponse {
+    pub fn rows(&self) -> ParsedRows<RankRow<LimitPriceColumns>> {
+        rank_rows(&self.updown_pric, |r| (&r.stk_cd, &r.stk_nm), |r| {
+            Ok(LimitPriceColumns { price: rank_price(&r.cur_prc)?, change_rate: rank_rate(&r.flu_rt)?, streak_days: optional(&r.cnt, rank_streak)?.unwrap_or(1) })
+        }, "ka10017")
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+struct NewHighLowWireRow {
+    stk_cd: String,
+    stk_nm: String,
+    cur_prc: String,
+    flu_rt: String,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct NewHighLowStocksResponse {
+    ntl_pric: Vec<NewHighLowWireRow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewHighLowColumns {
+    pub price: u64,
+    pub change_rate: f64,
+}
+
+impl NewHighLowStocksResponse {
+    pub fn rows(&self) -> ParsedRows<RankRow<NewHighLowColumns>> {
+        rank_rows(&self.ntl_pric, |r| (&r.stk_cd, &r.stk_nm), |r| Ok(NewHighLowColumns { price: rank_price(&r.cur_prc)?, change_rate: rank_rate(&r.flu_rt)? }), "ka10016")
     }
 }
 
@@ -1216,6 +1301,7 @@ pub struct SectorInvestorRow {
     pub individual_eok: i64,
     pub foreign_eok: i64,
     pub institution_eok: i64,
+    pub institution_detail: Option<api::market_overview::MarketInstitutionDetailEok>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -1228,6 +1314,53 @@ struct SectorInvestorWireRow {
     ind_netprps: String,
     frgnr_netprps: String,
     orgn_netprps: String,
+    sc_netprps: String,
+    invtrt_netprps: String,
+    endw_netprps: String,
+    samo_fund_netprps: String,
+    insrnc_netprps: String,
+    bank_netprps: String,
+    jnsinkm_netprps: String,
+    natn_netprps: String,
+    etc_corp_netprps: String,
+}
+
+impl SectorInvestorWireRow {
+    fn institution_detail(&self) -> Option<api::market_overview::MarketInstitutionDetailEok> {
+        self.try_institution_detail().unwrap_or_else(|error| {
+            tracing::warn!(code = %self.inds_cd, %error, "ka10051 기관 세부 칸이 형식에 맞지 않아 세부만 비웁니다");
+            None
+        })
+    }
+
+    fn try_institution_detail(&self) -> Result<Option<api::market_overview::MarketInstitutionDetailEok>, WireError> {
+        let read = |s: &str| optional(s, rank_signed);
+        let columns = [
+            read(&self.sc_netprps)?,
+            read(&self.invtrt_netprps)?,
+            read(&self.endw_netprps)?,
+            read(&self.samo_fund_netprps)?,
+            read(&self.insrnc_netprps)?,
+            read(&self.bank_netprps)?,
+            read(&self.jnsinkm_netprps)?,
+            read(&self.natn_netprps)?,
+            read(&self.etc_corp_netprps)?,
+        ];
+        let [Some(financial_investment), Some(investment_trust), Some(pension_fund), Some(private_fund), Some(insurance), Some(bank), Some(other_financial), Some(state), Some(other_corporation)] = columns else {
+            return Ok(None);
+        };
+        Ok(Some(api::market_overview::MarketInstitutionDetailEok {
+            financial_investment,
+            investment_trust,
+            pension_fund,
+            private_fund,
+            insurance,
+            bank,
+            other_financial,
+            state,
+            other_corporation,
+        }))
+    }
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -1252,6 +1385,7 @@ impl SectorInvestorNetResponse {
                 individual_eok: rank_signed(&r.ind_netprps)?,
                 foreign_eok: rank_signed(&r.frgnr_netprps)?,
                 institution_eok: rank_signed(&r.orgn_netprps)?,
+                institution_detail: r.institution_detail(),
             })
         }, "ka10051")
     }
@@ -1469,6 +1603,43 @@ mod market_overview_tests {
     }
 
     #[test]
+    fn sector_investor_rows_carry_the_nine_institution_columns_only_when_all_are_present() {
+        let body: SectorInvestorNetResponse = parse(json!({"inds_netprps": [
+            {"inds_cd": "001_AL", "cur_prc": "1", "flu_rt": "1", "ind_netprps": "1", "frgnr_netprps": "2", "orgn_netprps": "3",
+             "sc_netprps": "+10", "invtrt_netprps": "-20", "endw_netprps": "30", "samo_fund_netprps": "--40", "insrnc_netprps": "5", "bank_netprps": "-6", "jnsinkm_netprps": "7", "natn_netprps": "-8", "etc_corp_netprps": "9"},
+            {"inds_cd": "013_AL", "cur_prc": "1", "flu_rt": "1", "ind_netprps": "1", "frgnr_netprps": "2", "orgn_netprps": "3", "sc_netprps": "10"},
+            {"inds_cd": "101_AL", "cur_prc": "1", "flu_rt": "1", "ind_netprps": "1", "frgnr_netprps": "2", "orgn_netprps": "3"}
+        ]}));
+        let rows = body.rows().rows;
+        assert_eq!(
+            rows[0].institution_detail,
+            Some(api::market_overview::MarketInstitutionDetailEok {
+                financial_investment: 10,
+                investment_trust: -20,
+                pension_fund: 30,
+                private_fund: -40,
+                insurance: 5,
+                bank: -6,
+                other_financial: 7,
+                state: -8,
+                other_corporation: 9,
+            })
+        );
+        assert_eq!((rows[1].institution_detail, rows[2].institution_detail), (None, None));
+    }
+
+    #[test]
+    fn a_malformed_institution_column_drops_only_the_detail_not_the_row() {
+        let body: SectorInvestorNetResponse = parse(json!({"inds_netprps": [
+            {"inds_cd": "001_AL", "cur_prc": "1", "flu_rt": "1", "ind_netprps": "1", "frgnr_netprps": "2", "orgn_netprps": "3",
+             "sc_netprps": "10", "invtrt_netprps": "20", "endw_netprps": "30", "samo_fund_netprps": "40", "insrnc_netprps": "5", "bank_netprps": "oops", "jnsinkm_netprps": "7", "natn_netprps": "8", "etc_corp_netprps": "9"}
+        ]}));
+        let parsed = body.rows();
+        assert_eq!(parsed.skipped, 0);
+        assert_eq!((parsed.rows[0].institution_eok, parsed.rows[0].institution_detail), (3, None));
+    }
+
+    #[test]
     fn program_rows_fold_double_signs_and_dates() {
         let minutes: ProgramTrendByMinuteResponse = parse(json!({"prm_trde_trnsn": [
             {"cntr_tm": "103905", "dfrt_trde_netprps": "+25634", "ndiffpro_trde_netprps": "--528475", "all_netprps": "--502841"},
@@ -1673,6 +1844,59 @@ mod rank_tests {
         assert_eq!(parsed.rows[1].columns.rank_change, -2);
         assert_eq!(parsed.rows[1].code, code("000660"));
         assert_eq!(parsed.rows[2].columns.rank_change, 0);
+    }
+
+    #[test]
+    fn limit_price_rows_read_the_streak_count_and_count_a_blank_one_as_one() {
+        let r: LimitPriceStocksResponse = parse(json!({"updown_pric": [
+            {"stk_cd": "005930_AL", "stk_nm": "삼성전자", "cur_prc": "+71,200", "flu_rt": "+29.98", "cnt": "3"},
+            {"stk_cd": "000660", "stk_nm": "SK하이닉스", "cur_prc": "-5,000", "flu_rt": "-29.99", "cnt": "1"},
+            {"stk_cd": "035720", "stk_nm": "카카오", "cur_prc": "1", "flu_rt": "0", "cnt": ""},
+        ]}));
+        let parsed = r.rows();
+        assert_eq!(parsed.skipped, 0);
+        assert_eq!(parsed.rows[0], RankRow { code: code("005930"), name: "삼성전자".into(), columns: LimitPriceColumns { price: 71_200, change_rate: 29.98, streak_days: 3 } });
+        assert_eq!(parsed.rows[1].columns, LimitPriceColumns { price: 5_000, change_rate: -29.99, streak_days: 1 });
+        assert_eq!(parsed.rows[2].columns, LimitPriceColumns { price: 1, change_rate: 0.0, streak_days: 1 });
+    }
+
+    #[test]
+    fn new_high_low_rows_read_price_and_rate() {
+        let r: NewHighLowStocksResponse = parse(json!({"ntl_pric": [
+            {"stk_cd": "005930", "stk_nm": "삼성전자", "cur_prc": "+71,200", "flu_rt": "+1.25", "high_pric": "+71,500"},
+            {"stk_cd": "bad", "stk_nm": "읽을 수 없음", "cur_prc": "1", "flu_rt": "0"},
+        ]}));
+        let parsed = r.rows();
+        assert_eq!(parsed.skipped, 1);
+        assert_eq!(parsed.rows[0].columns, NewHighLowColumns { price: 71_200, change_rate: 1.25 });
+    }
+
+    #[test]
+    fn vi_featured_rows_pick_the_kind_from_the_application_text_then_the_static_rate_and_list_the_latest_first() {
+        let row = |code: &str, at: &str, applied: &str, static_rate: &str, count: &str| {
+            json!({"stk_cd": code, "stk_nm": code, "trde_cntr_proc_time": at, "virelis_time": "000000", "motn_pric": "1000", "static_stdpc": "900", "static_dispty_rt": static_rate, "dynm_dispty_rt": "0.00", "viaplc_tp": applied, "vimotn_cnt": count})
+        };
+        let r: ViTriggeredStocksResponse = parse(json!({"motn_stk": [
+            row("005930", "091000", "정적", "0.00", "1"),
+            row("000660", "101500", "동적", "0.00", "2"),
+            row("035720", "093000", "", "+10.60", "1"),
+            row("068270", "094500", "", "0.00", "3"),
+            row("051910", "095500", "정적", "0.00", ""),
+        ]}));
+        let parsed = r.featured();
+        assert_eq!(parsed.skipped, 0);
+        let summary: Vec<_> = parsed.rows.iter().map(|row| (row.code.as_str().to_owned(), row.columns.kind, row.columns.triggered, row.columns.count)).collect();
+        let at = |h, m| TimeOfDay::hms(h, m, 0).unwrap();
+        assert_eq!(
+            summary,
+            [
+                ("000660".to_owned(), api::market_overview::MarketViKind::Dynamic, at(10, 15), 2),
+                ("051910".to_owned(), api::market_overview::MarketViKind::Static, at(9, 55), 1),
+                ("068270".to_owned(), api::market_overview::MarketViKind::Dynamic, at(9, 45), 3),
+                ("035720".to_owned(), api::market_overview::MarketViKind::Static, at(9, 30), 1),
+                ("005930".to_owned(), api::market_overview::MarketViKind::Static, at(9, 10), 1),
+            ]
+        );
     }
 }
 

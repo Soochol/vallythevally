@@ -157,6 +157,20 @@ fn sector_flows(rows: &[(&str, &str, &str, &str, &str)]) -> Value {
     json!({"inds_netprps": rows, "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
 }
 
+fn institution_detail_columns(base: i64) -> Value {
+    let column = |offset: i64| (base + offset).to_string();
+    json!({
+        "sc_netprps": column(1), "invtrt_netprps": column(2), "endw_netprps": column(3), "samo_fund_netprps": column(4), "insrnc_netprps": column(5),
+        "bank_netprps": column(6), "jnsinkm_netprps": column(7), "natn_netprps": column(8), "etc_corp_netprps": column(9)
+    })
+}
+
+fn with_institution_detail(mut body: Value, code: &str, base: i64) -> Value {
+    let row = body["inds_netprps"].as_array_mut().unwrap().iter_mut().find(|r| r["inds_cd"] == code).unwrap();
+    row.as_object_mut().unwrap().extend(institution_detail_columns(base).as_object().unwrap().clone());
+    body
+}
+
 fn program_minutes(rows: &[(&str, &str)]) -> Value {
     let rows: Vec<_> = rows.iter().map(|(time, total)| json!({"cntr_tm": time, "dfrt_trde_netprps": "+20885", "ndiffpro_trde_netprps": "+324718", "all_netprps": total})).collect();
     json!({"prm_trde_trnsn": rows, "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
@@ -401,12 +415,46 @@ async fn samples_are_taken_every_minute_of_the_regular_session_for_both_markets(
     h.minute().await;
     let body = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
     assert_eq!(minutes_of(&body), [at(MONDAY, 9, 0, 0).unix(), at(MONDAY, 9, 1, 0).unix(), at(MONDAY, 9, 2, 0).unix()]);
-    assert_eq!(body["points"][0], json!({"at": at(MONDAY, 9, 0, 0).unix(), "individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893, "programEok": 3456.03}));
+    assert_eq!(body["points"][0], json!({"at": at(MONDAY, 9, 0, 0).unix(), "individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893, "programEok": 3456.03, "programArbitrageEok": 208.85, "programNonArbitrageEok": 3247.18}));
     assert_eq!(body["day"], "2026-11-09");
     assert!(body["context"]["receivedAt"].is_i64());
     let kosdaq = h.ok("/api/market-overview/flow/intraday?market=kosdaq").await;
     assert_eq!(kosdaq["points"].as_array().unwrap().len(), 3);
     assert_eq!((&kosdaq["points"][0]["individualEok"], &kosdaq["points"][0]["foreignEok"], &kosdaq["points"][0]["institutionEok"]), (&json!(11), &json!(-22), &json!(33)));
+}
+
+#[tokio::test]
+async fn intraday_flow_carries_institution_detail_and_program_split_without_more_ka10051_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::start_sampled(at(MONDAY, 8, 58, 30), dir.path()).await;
+    let flows = sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893"), ("101_AL", "종합(KOSDAQ)", "+11", "-22", "+33")]);
+    let flows = with_institution_detail(with_institution_detail(flows, "001_AL", 100), "101_AL", -50);
+    h.fake.respond_with("ka10051", 200, flows);
+    h.fake.respond_with("ka90005", 200, program_minutes(&[("103905", "+345603")]));
+    h.settle().await;
+    h.minute().await;
+    h.minute().await;
+    assert_eq!(h.calls("ka10051").len(), 2, "분마다 시장별 한 번이라 세부 칸을 읽어도 호출 수가 같다");
+    let body = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(
+        body["points"][0],
+        json!({
+            "at": at(MONDAY, 9, 0, 0).unix(),
+            "individualEok": -8787,
+            "foreignEok": 6473,
+            "institutionEok": 1893,
+            "programEok": 3456.03,
+            "institutionDetailEok": {
+                "financialInvestment": 101, "investmentTrust": 102, "pensionFund": 103, "privateFund": 104, "insurance": 105,
+                "bank": 106, "otherFinancial": 107, "state": 108, "otherCorporation": 109
+            },
+            "programArbitrageEok": 208.85,
+            "programNonArbitrageEok": 3247.18
+        })
+    );
+    let kosdaq = h.ok("/api/market-overview/flow/intraday?market=kosdaq").await;
+    assert_eq!(kosdaq["points"][0]["institutionDetailEok"]["financialInvestment"], -49);
+    assert_eq!(kosdaq["points"][0]["institutionDetailEok"]["otherCorporation"], -41);
 }
 
 #[tokio::test]
@@ -779,7 +827,7 @@ async fn intraday_flow_merges_futures_samples_and_keeps_pre_open_and_close_exten
                 at: at(MONDAY, 9, 0, 0).unix(),
                 received_at: at(MONDAY, 9, 0, 5).unix(),
                 market: server::api::Market::Kospi,
-                value: server::market_overview::SampleValue::Investors { individual_eok: -100, foreign_eok: 80, institution_eok: 20 },
+                value: server::market_overview::SampleValue::Investors { individual_eok: -100, foreign_eok: 80, institution_eok: 20, institution_detail: None },
             },
             ticket,
         )

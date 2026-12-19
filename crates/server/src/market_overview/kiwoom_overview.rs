@@ -1,19 +1,24 @@
 use std::collections::HashSet;
 
-use domain::{KstDate, KstTime, StockCode, Symbol};
+use domain::{KstDate, KstTime, StockCode, Symbol, Venue};
 use futures::future::BoxFuture;
 
 use crate::api::{self, Market};
 use crate::investor_days::{InvestorDay, InvestorUnit};
-use crate::kiwoom::api::{AllIndices, IndexDailyChart, InstitutionForeignStreak, ListedMarket, MarketRequest, ProgramTrendByDay, ProgramTrendByMinute, SectorInvestorNet, StockForeignHoldings, StockInvestorDays, StockProgramDaily};
+use crate::kiwoom::api::{
+    AllIndices, ExtremeSide, IndexDailyChart, InstitutionForeignStreak, InvestorNetRanking, LimitPriceSide, LimitPriceStocks, ListedMarket, ManagedIssues, MarketRequest, NetSide, NewHighLowStocks, ProgramTrendByDay,
+    ProgramTrendByMinute, RankMarket, SectorInvestorNet, StockForeignHoldings, StockInvestorDays, StockProgramDaily, SurgeBaseline, SurgeOrder, ViTriggeredStocks, VolumeSurgeRanking,
+};
 use crate::kiwoom::market_source::KiwoomPages;
 use crate::kiwoom::wire::{DayPage, IndexBreadthRow, InstitutionForeignStreakRow, ProgramNetMillionWon, StreakColumns, index_trade_days};
 use crate::market_source::{
-    Cursor, DayRange, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, KiwoomHandle, MarketIndexSnapshot, MergeScope, OverviewFeature, OverviewFeatures, OverviewSource, Priority, ProgramDay, ProgramSplit,
-    SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay, VolatilityLevel, protocol,
+    Cursor, DayRange, FeaturedBoard, FeaturedNote, FeaturedStock, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, KiwoomHandle, MarketIndexSnapshot, MergeScope, NetLeader, NetLeaderSide, OverviewFeature,
+    OverviewFeatures, OverviewSource, Priority, ProgramDay, ProgramSplit, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay, VolatilityLevel, protocol,
 };
 
 const MILLION_WON_PER_EOK: f64 = 100.0;
+const WON_PER_EOK: f64 = 100_000_000.0;
+const FEATURED_MAX_PAGES: usize = 3;
 const VOLATILITY_INDEX_CODE: &str = "603";
 
 pub fn listed(market: Market) -> ListedMarket {
@@ -21,6 +26,22 @@ pub fn listed(market: Market) -> ListedMarket {
         Market::Kospi => ListedMarket::Kospi,
         Market::Kosdaq => ListedMarket::Kosdaq,
     }
+}
+
+fn rank_market(market: Market) -> RankMarket {
+    match market {
+        Market::Kospi => RankMarket::Kospi,
+        Market::Kosdaq => RankMarket::Kosdaq,
+    }
+}
+
+fn distinct(stocks: Vec<FeaturedStock>) -> Vec<FeaturedStock> {
+    let mut seen = HashSet::new();
+    stocks.into_iter().filter(|stock| seen.insert(stock.code)).collect()
+}
+
+fn ranked_stock(code: StockCode, name: String, price: u64, change_rate: f64, note: FeaturedNote) -> FeaturedStock {
+    FeaturedStock { code, name, price: i64::try_from(price).ok(), change_rate: Some(change_rate), note }
 }
 
 fn whole_index_code(market: Market) -> &'static str {
@@ -54,6 +75,76 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
         R::Response: Send,
     {
         Ok(self.pages.page(request, None, priority, MergeScope::default()).await.map_err(Into::into)?.body)
+    }
+
+    async fn pages_up_to_limit<R>(&self, request: &R, priority: Priority) -> Result<Vec<R::Response>, SourceError>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        let mut bodies = Vec::new();
+        let mut cursor: Option<Cursor> = None;
+        let mut seen_keys = HashSet::new();
+        for _ in 0..FEATURED_MAX_PAGES {
+            let page_priority = if cursor.is_none() { priority } else { priority.continuation() };
+            let page = self.pages.page(request, cursor.clone(), page_priority, MergeScope::default()).await.map_err(Into::into)?;
+            bodies.push(page.body);
+            match page.next {
+                Some(next) if seen_keys.insert(next.clone()) => cursor = Some(next),
+                _ => break,
+            }
+        }
+        Ok(bodies)
+    }
+
+    async fn featured_stocks<R>(&self, request: &R, priority: Priority, stocks_of: impl Fn(&R::Response) -> Vec<FeaturedStock>) -> Result<Vec<FeaturedStock>, SourceError>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        let bodies = self.pages_up_to_limit(request, priority).await?;
+        Ok(distinct(bodies.iter().flat_map(stocks_of).collect()))
+    }
+
+    async fn limit_stocks(&self, side: LimitPriceSide, priority: Priority) -> Result<Vec<FeaturedStock>, SourceError> {
+        let request = LimitPriceStocks::new(side, RankMarket::All, Venue::Krx);
+        self.featured_stocks(&request, priority, |body| {
+            body.rows().rows.into_iter().map(|row| ranked_stock(row.code, row.name, row.columns.price, row.columns.change_rate, FeaturedNote::LimitStreak { days: row.columns.streak_days })).collect()
+        })
+        .await
+    }
+
+    async fn extreme_stocks(&self, side: ExtremeSide, priority: Priority) -> Result<Vec<FeaturedStock>, SourceError> {
+        let request = NewHighLowStocks::new(side, RankMarket::All, Venue::Krx);
+        self.featured_stocks(&request, priority, |body| {
+            body.rows().rows.into_iter().map(|row| ranked_stock(row.code, row.name, row.columns.price, row.columns.change_rate, FeaturedNote::NewExtreme { days: NewHighLowStocks::WINDOW_DAYS })).collect()
+        })
+        .await
+    }
+
+    async fn volume_surge_stocks(&self, priority: Priority) -> Result<Vec<FeaturedStock>, SourceError> {
+        let request = VolumeSurgeRanking::new(RankMarket::All, Venue::Krx, SurgeBaseline::PreviousDay, SurgeOrder::Rate, ManagedIssues::Include);
+        self.featured_stocks(&request, priority, |body| {
+            body.rows().rows.into_iter().map(|row| ranked_stock(row.code, row.name, row.columns.price, row.columns.change_rate, FeaturedNote::VolumeSurge { surge_rate: row.columns.surge_rate })).collect()
+        })
+        .await
+    }
+
+    async fn vi_stocks(&self, priority: Priority) -> Result<Vec<FeaturedStock>, SourceError> {
+        let bodies = self.pages_up_to_limit(&ViTriggeredStocks::KRX_TODAY, priority).await?;
+        let mut rows: Vec<_> = bodies.iter().flat_map(|body| body.featured().rows).collect();
+        rows.sort_by(|a, b| b.columns.triggered.cmp(&a.columns.triggered).then_with(|| a.code.as_str().cmp(b.code.as_str())));
+        let stocks = rows
+            .into_iter()
+            .map(|row| FeaturedStock {
+                code: row.code,
+                name: row.name,
+                price: None,
+                change_rate: None,
+                note: FeaturedNote::Vi { vi_kind: row.columns.kind, at: row.columns.triggered, count: row.columns.count },
+            })
+            .collect();
+        Ok(distinct(stocks))
     }
 
     async fn whole_market_flow(&self, market: Market, day: KstDate, priority: Priority) -> Result<Option<crate::kiwoom::wire::SectorInvestorRow>, SourceError> {
@@ -133,7 +224,7 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
                     whole_market: r.code == whole_index_code(market),
                     code: r.code,
                     name: r.name,
-                    net: InvestorNetEok { individual: r.individual_eok, foreign: r.foreign_eok, institution: r.institution_eok },
+                    net: InvestorNetEok { individual: r.individual_eok, foreign: r.foreign_eok, institution: r.institution_eok, institution_detail: r.institution_detail },
                 })
                 .collect())
         })
@@ -149,7 +240,7 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
     fn investor_day(&self, market: Market, day: KstDate, priority: Priority) -> BoxFuture<'_, Result<Option<InvestorNetEok>, SourceError>> {
         Box::pin(async move {
             let whole = self.whole_market_flow(market, day, priority).await?;
-            Ok(whole.map(|row| InvestorNetEok { individual: row.individual_eok, foreign: row.foreign_eok, institution: row.institution_eok }))
+            Ok(whole.map(|row| InvestorNetEok { individual: row.individual_eok, foreign: row.foreign_eok, institution: row.institution_eok, institution_detail: None }))
         })
     }
 
@@ -174,7 +265,7 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
             if whole.is_none() {
                 tracing::info!(?market, "키움이 종합 행을 주지 않아 이 분의 투자자 표본을 비웁니다(휴장일이거나 장이 시작되지 않았을 수 있습니다)");
             }
-            Ok(whole.map(|r| InvestorNetEok { individual: r.individual_eok, foreign: r.foreign_eok, institution: r.institution_eok }))
+            Ok(whole.map(|r| InvestorNetEok { individual: r.individual_eok, foreign: r.foreign_eok, institution: r.institution_eok, institution_detail: r.institution_detail }))
         })
     }
 
@@ -200,6 +291,32 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
             };
             let body = self.ask(&InstitutionForeignStreak::new(side, listed(market)), priority).await?;
             Ok(body.rows().rows.into_iter().map(streak_row).collect())
+        })
+    }
+
+    fn net_leaders(&self, investor: api::RankingInvestor, market: Market, side: NetLeaderSide, priority: Priority) -> BoxFuture<'_, Result<Vec<NetLeader>, SourceError>> {
+        Box::pin(async move {
+            let side = match side {
+                NetLeaderSide::Buying => NetSide::Buying,
+                NetLeaderSide::Selling => NetSide::Selling,
+            };
+            let unit = crate::kiwoom::api::InvestorUnit::Amount;
+            let body = self.ask(&InvestorNetRanking::new(crate::rankings::investor_group(investor), side, unit, rank_market(market)), priority).await?;
+            Ok(body.rows(unit).rows.into_iter().map(|row| NetLeader { code: row.code, name: row.name, net_eok: row.columns.net as f64 / WON_PER_EOK }).collect())
+        })
+    }
+
+    fn featured(&self, priority: Priority) -> BoxFuture<'_, Result<FeaturedBoard, SourceError>> {
+        Box::pin(async move {
+            let (limit_up, limit_down, new_high, new_low, volume_surge, vi) = futures::try_join!(
+                self.limit_stocks(LimitPriceSide::Upper, priority),
+                self.limit_stocks(LimitPriceSide::Lower, priority),
+                self.extreme_stocks(ExtremeSide::High, priority),
+                self.extreme_stocks(ExtremeSide::Low, priority),
+                self.volume_surge_stocks(priority),
+                self.vi_stocks(priority),
+            )?;
+            Ok(FeaturedBoard { limit_up, limit_down, new_high, new_low, volume_surge, vi })
         })
     }
 
@@ -522,6 +639,46 @@ mod tests {
                 RecordedPageCall { api_id: ApiId::Ka90013, dt: Some("20261109".to_owned()), cursor: None, priority: Priority::Screen },
                 RecordedPageCall { api_id: ApiId::Ka90013, dt: Some("20261109".to_owned()), cursor: Some(Cursor::new("p1")), priority: Priority::ScreenBulk },
                 RecordedPageCall { api_id: ApiId::Ka90013, dt: Some("20261109".to_owned()), cursor: Some(Cursor::new("p2")), priority: Priority::ScreenBulk },
+            ]
+        );
+    }
+
+    fn limit_page(code: &str) -> Value {
+        json!({ "updown_pric": [{ "stk_cd": code, "stk_nm": code, "cur_prc": "+1000", "flu_rt": "+30.00", "cnt": "1" }] })
+    }
+
+    fn extreme_page() -> Value {
+        json!({ "ntl_pric": [] })
+    }
+
+    #[tokio::test]
+    async fn featured_walks_each_list_for_at_most_three_pages_and_sends_continuations_one_step_below_the_first_page() {
+        let overview = KiwoomOverview::new(RecordingPages::new(vec![
+            (limit_page("005930"), Some(Cursor::new("u1"))),
+            (limit_page("000660"), Some(Cursor::new("u2"))),
+            (limit_page("035420"), Some(Cursor::new("u3"))),
+            (limit_page("005380"), None),
+            (extreme_page(), None),
+            (extreme_page(), None),
+            (json!({ "trde_qty_sdnin": [] }), None),
+            (json!({ "motn_stk": [] }), None),
+        ]));
+        let board = overview.featured(Priority::Screen).await.unwrap();
+        assert_eq!(board.limit_up.iter().map(|stock| stock.code.as_str().to_owned()).collect::<Vec<_>>(), ["005930", "000660", "035420"]);
+        assert_eq!(board.limit_down.iter().map(|stock| stock.code.as_str().to_owned()).collect::<Vec<_>>(), ["005380"]);
+        assert!(board.new_high.is_empty() && board.new_low.is_empty() && board.volume_surge.is_empty() && board.vi.is_empty());
+        let calls: Vec<_> = overview.pages.calls().into_iter().map(|call| (call.api_id, call.cursor.map(|cursor| cursor.as_str().to_owned()), call.priority)).collect();
+        assert_eq!(
+            calls,
+            vec![
+                (ApiId::Ka10017, None, Priority::Screen),
+                (ApiId::Ka10017, Some("u1".to_owned()), Priority::ScreenBulk),
+                (ApiId::Ka10017, Some("u2".to_owned()), Priority::ScreenBulk),
+                (ApiId::Ka10017, None, Priority::Screen),
+                (ApiId::Ka10016, None, Priority::Screen),
+                (ApiId::Ka10016, None, Priority::Screen),
+                (ApiId::Ka10023, None, Priority::Screen),
+                (ApiId::Ka10054, None, Priority::Screen),
             ]
         );
     }

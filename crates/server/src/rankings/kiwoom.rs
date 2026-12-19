@@ -232,7 +232,7 @@ fn minimum_trade_value(minimum: api::MinTradeAmount) -> MinimumTradeValue {
     }
 }
 
-fn investor_group(investor: api::RankingInvestor) -> InvestorGroup {
+pub(crate) fn investor_group(investor: api::RankingInvestor) -> InvestorGroup {
     match investor {
         api::RankingInvestor::Foreign => InvestorGroup::Foreigner,
         api::RankingInvestor::ForeignFirm => InvestorGroup::ForeignFirm,

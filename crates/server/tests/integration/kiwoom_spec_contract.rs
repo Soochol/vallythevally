@@ -14,9 +14,9 @@ use market_time::Clock;
 use server::config::Secret;
 use server::investor_days::InvestorUnit as DayUnit;
 use server::kiwoom::api::{
-    AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart,
-    IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorTradeSide, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
-    MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, NewsArticleRequest, NewsListRequest, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
+    AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ExtremeSide, ForeignStreakRanking, IndexDailyChart,
+    IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorTradeSide, InvestorUnit, LimitMoves, LimitPriceSide, LimitPriceStocks, ListedMarket, ManagedIssues,
+    MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, NewHighLowStocks, NewsArticleRequest, NewsListRequest, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
     ProgramTrendByDay, ProgramTrendByMinute, RankMarket, RegularDailyChart, RegularMinuteChart, RegularMonthlyChart, RegularWeeklyChart, RegularYearlyChart, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
     StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
     TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart, TradingApiId,
@@ -407,6 +407,10 @@ fn market_samples() -> Vec<Sample> {
         sample_reading(ThemeMembers::new("123", 5, Venue::Combined).unwrap(), theme_member_paths),
         sample(InstitutionForeignStreak::new(StreakSide::Buying, ListedMarket::Kospi)),
         sample(ViTriggeredStocks::KRX_TODAY),
+        sample(LimitPriceStocks::new(LimitPriceSide::Upper, RankMarket::All, Venue::Krx)),
+        sample(LimitPriceStocks::new(LimitPriceSide::Lower, RankMarket::All, Venue::Krx)),
+        sample(NewHighLowStocks::new(ExtremeSide::High, RankMarket::All, Venue::Krx)),
+        sample(NewHighLowStocks::new(ExtremeSide::Low, RankMarket::All, Venue::Krx)),
         sample(StockInvestorChart::new(code, Venue::Combined, today, InvestorTradeSide::Buy, InvestorUnit::Amount)),
         sample(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, InvestorTradeSide::Buy, InvestorUnit::Amount)),
         sample(DailyStockPrice::new(code, today)),

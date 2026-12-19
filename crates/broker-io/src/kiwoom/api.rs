@@ -750,6 +750,79 @@ impl ViTriggeredStocks {
 market_request!(ViTriggeredStocks, Ka10054, wire::ViTriggeredStocksResponse);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LimitPriceSide {
+    Upper,
+    Lower,
+}
+
+#[derive(Serialize)]
+pub struct LimitPriceStocks {
+    mrkt_tp: &'static str,
+    updown_tp: &'static str,
+    sort_tp: &'static str,
+    stk_cnd: &'static str,
+    trde_qty_tp: &'static str,
+    crd_cnd: &'static str,
+    trde_gold_tp: &'static str,
+    stex_tp: &'static str,
+}
+
+impl LimitPriceStocks {
+    pub fn new(side: LimitPriceSide, market: RankMarket, venue: Venue) -> Self {
+        let updown_tp = match side {
+            LimitPriceSide::Upper => "1",
+            LimitPriceSide::Lower => "4",
+        };
+        LimitPriceStocks { mrkt_tp: market.code(), updown_tp, sort_tp: "2", stk_cnd: ManagedIssues::Include.condition(), trde_qty_tp: "00000", crd_cnd: "0", trde_gold_tp: "0", stex_tp: exchange_code(venue) }
+    }
+}
+
+market_request!(LimitPriceStocks, Ka10017, wire::LimitPriceStocksResponse);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ExtremeSide {
+    High,
+    Low,
+}
+
+#[derive(Serialize)]
+pub struct NewHighLowStocks {
+    mrkt_tp: &'static str,
+    ntl_tp: &'static str,
+    high_low_close_tp: &'static str,
+    stk_cnd: &'static str,
+    trde_qty_tp: &'static str,
+    crd_cnd: &'static str,
+    updown_incls: &'static str,
+    dt: String,
+    stex_tp: &'static str,
+}
+
+impl NewHighLowStocks {
+    pub const WINDOW_DAYS: u32 = 250;
+
+    pub fn new(side: ExtremeSide, market: RankMarket, venue: Venue) -> Self {
+        let ntl_tp = match side {
+            ExtremeSide::High => "1",
+            ExtremeSide::Low => "2",
+        };
+        NewHighLowStocks {
+            mrkt_tp: market.code(),
+            ntl_tp,
+            high_low_close_tp: "1",
+            stk_cnd: ManagedIssues::Include.condition(),
+            trde_qty_tp: "00000",
+            crd_cnd: "0",
+            updown_incls: "1",
+            dt: Self::WINDOW_DAYS.to_string(),
+            stex_tp: exchange_code(venue),
+        }
+    }
+}
+
+market_request!(NewHighLowStocks, Ka10016, wire::NewHighLowStocksResponse);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum InvestorTradeSide {
     Buy,
     Sell,
@@ -1085,6 +1158,22 @@ mod tests {
         ];
         let codes: Vec<_> = groups.map(|g| body(InvestorNetRanking::new(g, NetSide::Buying, InvestorUnit::Amount, RankMarket::All))["orgn_tp"].as_str().unwrap().to_owned()).into();
         assert_eq!(codes, ["9000", "9100", "1000", "3000", "5000", "4000", "2000", "6000", "7000", "7100", "9999"]);
+    }
+
+    #[test]
+    fn featured_stock_bodies_follow_the_spec_and_both_sit_under_stkinfo() {
+        assert_eq!((<LimitPriceStocks as MarketRequest>::API_ID.as_str(), ApiId::Ka10017.path()), ("ka10017", "/api/dostk/stkinfo"));
+        assert_eq!((<NewHighLowStocks as MarketRequest>::API_ID.as_str(), ApiId::Ka10016.path()), ("ka10016", "/api/dostk/stkinfo"));
+        assert_eq!(
+            body(LimitPriceStocks::new(LimitPriceSide::Upper, RankMarket::All, Venue::Krx)),
+            json!({"mrkt_tp": "000", "updown_tp": "1", "sort_tp": "2", "stk_cnd": "0", "trde_qty_tp": "00000", "crd_cnd": "0", "trde_gold_tp": "0", "stex_tp": "1"})
+        );
+        assert_eq!(body(LimitPriceStocks::new(LimitPriceSide::Lower, RankMarket::Kosdaq, Venue::Krx))["updown_tp"], "4");
+        assert_eq!(
+            body(NewHighLowStocks::new(ExtremeSide::High, RankMarket::All, Venue::Krx)),
+            json!({"mrkt_tp": "000", "ntl_tp": "1", "high_low_close_tp": "1", "stk_cnd": "0", "trde_qty_tp": "00000", "crd_cnd": "0", "updown_incls": "1", "dt": "250", "stex_tp": "1"})
+        );
+        assert_eq!(body(NewHighLowStocks::new(ExtremeSide::Low, RankMarket::All, Venue::Krx))["ntl_tp"], "2");
     }
 
     #[test]
