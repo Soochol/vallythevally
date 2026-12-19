@@ -122,7 +122,7 @@ test.describe("낮은 10호가 창 동시호가", () => {
     await activateWindow(page, "10호가");
     await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.top = "0px"; el.style.height = "422px"; });
     const bookRows = page.getByTestId("book-window").getByTestId("price-ladder").locator(".mw-lr");
-    await expect(bookRows).toHaveCount(10);
+    await expect(bookRows).toHaveCount(20);
 
     let sub = "";
     await pollSaved(() => {
@@ -144,8 +144,8 @@ test.describe("낮은 10호가 창 동시호가", () => {
     });
     await expect(page.getByTestId("book-window").locator(".mw-lr[data-current]")).toHaveCount(1);
     await expect(page.getByTestId("book-window").locator(".mw-lr[data-expected]")).toHaveCount(1);
-    await expect(bookRows.nth(5)).toHaveAttribute("data-current", "");
-    await expect(bookRows.nth(5)).toHaveAttribute("data-expected", "");
-    await expect(bookRows.nth(5).locator(".mw-px-num")).toHaveText("70,600");
+    await expect(bookRows.nth(4)).toHaveAttribute("data-current", "");
+    await expect(bookRows.nth(4)).toHaveAttribute("data-expected", "");
+    await expect(bookRows.nth(4).locator(".mw-px-num")).toHaveText("70,600");
   });
 });

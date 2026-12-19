@@ -63,13 +63,13 @@ let seenView: LadderView | null = null;
 let seenFills: LadderReplayFills | null = null;
 let holdRows: (hold: boolean) => void = () => {};
 
-function Probe({ rowsPerSide }: { readonly rowsPerSide?: number }) {
+function Probe() {
   const pager = useInfoPager();
   const [hold, setHold] = useState(false);
   holdRows = setHold;
   const market = useLadderMarket(CODE, pager, false, BOOK);
   const account = useOrderWindowAccount();
-  seenView = useLadderView(market, { code: CODE, windowId: BOOK, pager, pickSource: "book", rowsPerSide, holdRows: hold });
+  seenView = useLadderView(market, { code: CODE, windowId: BOOK, pager, pickSource: "book", holdRows: hold });
   seenFills = useLadderReplayFills(market, CODE, BOOK, account.current);
   return null;
 }
@@ -114,13 +114,14 @@ async function pointAt(clock: string, period: "1m" | "5m" = "5m") {
   });
 }
 
-test("실시간 사다리는 매도 1호가를 가운데 선 바로 위에 두고 보이는 줄 수만큼 양쪽을 자른다", async () => {
+test("실시간 사다리는 매도 1호가를 가운데 선 바로 위에 두고 20행을 모두 유지한다", async () => {
   setup("10:00:00");
-  const rendered = renderWithProviders(<Probe rowsPerSide={3} />);
+  const rendered = renderWithProviders(<Probe />);
   await waitFor(() => expect(view().body.kind).toBe("live"));
-  expect(prices()).toEqual([BASE + 300, BASE + 200, BASE + 100, BASE, BASE - 100, BASE - 200]);
+  expect(prices()).toHaveLength(20);
+  expect(prices().slice(7, 13)).toEqual([BASE + 300, BASE + 200, BASE + 100, BASE, BASE - 100, BASE - 200]);
   const ladder = ladderOf();
-  expect(ladder.firstBidIndex).toBe(3);
+  expect(ladder.firstBidIndex).toBe(10);
   expect(ladder.rowSlots.infoCard).toBeDefined();
   expect(ladder.rowSlots.bottomLeft).toBeDefined();
   expect(fills()).toEqual({ moment: null, account: { ref: ACCOUNT, broker: "kiwoom" }, fills: null });
