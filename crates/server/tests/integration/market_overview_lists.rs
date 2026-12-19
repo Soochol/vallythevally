@@ -318,8 +318,10 @@ async fn featured_asks_each_tr_with_the_krx_all_market_body_and_reads_every_card
     assert_eq!(body["source"], "kiwoom");
     assert_eq!(body["receivedAt"], at(10, 0, 0).unix());
 
-    let limit_up = &body["limitUp"];
+    assert_eq!(body["limitUp"]["status"], "ok");
+    let limit_up = &body["limitUp"]["value"];
     assert_eq!(limit_up["total"], 3, "연속 조회한 두 쪽의 줄을 모두 센다");
+    assert_eq!(limit_up["truncated"], false);
     let summary = |list: &Value| list["stocks"].as_array().unwrap().iter().map(|stock| (stock["code"].as_str().unwrap().to_owned(), stock["price"].as_i64(), stock["changeRate"].as_f64(), stock["note"].clone())).collect::<Vec<_>>();
     assert_eq!(
         summary(limit_up),
@@ -330,18 +332,22 @@ async fn featured_asks_each_tr_with_the_krx_all_market_body_and_reads_every_card
         ]
     );
     assert_eq!(limit_up["stocks"][0]["name"], "삼성전자");
-    assert_eq!(body["limitDown"]["total"], 1);
-    assert_eq!(summary(&body["limitDown"]), [("247540".to_owned(), Some(100_000), Some(-29.9), json!({"kind": "limitStreak", "days": 1}))]);
+    assert_eq!(body["limitDown"]["status"], "ok");
+    assert_eq!(body["limitDown"]["value"]["total"], 1);
+    assert_eq!(summary(&body["limitDown"]["value"]), [("247540".to_owned(), Some(100_000), Some(-29.9), json!({"kind": "limitStreak", "days": 1}))]);
 
-    assert_eq!(body["newHigh"]["total"], 7);
-    assert_eq!(body["newHigh"]["stocks"].as_array().unwrap().len(), 5, "카드에는 다섯 줄만 싣는다");
-    assert_eq!(body["newHigh"]["stocks"][0]["note"], json!({"kind": "newExtreme", "days": 250}));
-    assert_eq!(body["newLow"], json!({"total": 0, "stocks": []}));
+    assert_eq!(body["newHigh"]["status"], "ok");
+    assert_eq!(body["newHigh"]["value"]["total"], 7);
+    assert_eq!(body["newHigh"]["value"]["stocks"].as_array().unwrap().len(), 5, "카드에는 다섯 줄만 싣는다");
+    assert_eq!(body["newHigh"]["value"]["stocks"][0]["note"], json!({"kind": "newExtreme", "days": 250}));
+    assert_eq!(body["newLow"], json!({"status": "ok", "value": {"total": 0, "truncated": false, "stocks": []}}));
 
-    assert_eq!(body["volumeSurge"]["total"], 2);
-    assert_eq!(summary(&body["volumeSurge"])[0], ("005930".to_owned(), Some(71_200), Some(-3.21), json!({"kind": "volumeSurge", "surgeRate": 250.0})));
+    assert_eq!(body["volumeSurge"]["status"], "ok");
+    assert_eq!(body["volumeSurge"]["value"]["total"], 2);
+    assert_eq!(summary(&body["volumeSurge"]["value"])[0], ("005930".to_owned(), Some(71_200), Some(-3.21), json!({"kind": "volumeSurge", "surgeRate": 250.0})));
 
-    let vi = &body["vi"];
+    assert_eq!(body["vi"]["status"], "ok");
+    let vi = &body["vi"]["value"];
     assert_eq!(vi["total"], 2, "같은 종목의 발동은 가장 늦은 줄 하나로 센다");
     assert_eq!(
         vi["stocks"][0],
@@ -371,9 +377,9 @@ async fn featured_leaves_vi_prices_null_without_server_quotes_and_answers_from_c
     let h = Harness::start().await;
     script_featured(&h.fake);
     let body = h.ok("/api/market-overview/featured").await;
-    assert_eq!(body["vi"]["stocks"][0]["price"], Value::Null);
-    assert_eq!(body["vi"]["stocks"][0]["changeRate"], Value::Null);
-    assert_eq!(body["limitUp"]["stocks"][0]["price"], 71_200, "목록이 값을 주는 카드는 그 값을 쓴다");
+    assert_eq!(body["vi"]["value"]["stocks"][0]["price"], Value::Null);
+    assert_eq!(body["vi"]["value"]["stocks"][0]["changeRate"], Value::Null);
+    assert_eq!(body["limitUp"]["value"]["stocks"][0]["price"], 71_200, "목록이 값을 주는 카드는 그 값을 쓴다");
     let calls = h.fake.market_api_ids().len();
     h.clock.jump(30);
     h.ok("/api/market-overview/featured").await;
@@ -395,7 +401,9 @@ async fn featured_stops_a_walk_at_three_pages() {
     h.fake.reply("ka10023", &[("mrkt_tp", "000")], surge_rows(&[]));
     h.fake.reply("ka10054", &[("mrkt_tp", "000")], vi_rows(&[]));
     let body = h.ok("/api/market-overview/featured").await;
-    assert_eq!(body["limitUp"]["total"], 3);
+    assert_eq!(body["limitUp"]["status"], "ok");
+    assert_eq!(body["limitUp"]["value"]["total"], 3);
+    assert_eq!(body["limitUp"]["value"]["truncated"], true);
     assert!(h.fake.sent_to("ka10017").iter().all(|call| call.next_key.as_deref() != Some("P4")));
 }
 
@@ -476,7 +484,12 @@ async fn featured_marks_a_list_truncated_only_when_stopped_at_the_three_page_lim
 async fn featured_and_net_leaders_report_a_kiwoom_failure_as_a_market_overview_error() {
     let h = Harness::start().await;
     let (status, body) = h.get("/api/market-overview/featured").await;
-    assert_eq!(status, 503, "{body}");
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["receivedAt"], Value::Null, "{body}");
+    for key in ["limitUp", "limitDown", "newHigh", "newLow", "volumeSurge", "vi"] {
+        assert_eq!(body[key]["status"], "failed", "{key}: {body}");
+        assert_eq!(body[key]["error"]["code"], "kiwoom_unavailable", "{key}: {body}");
+    }
     let (status, body) = h.get("/api/market-overview/net-leaders?investor=foreign").await;
     assert_eq!(status, 503, "{body}");
 }

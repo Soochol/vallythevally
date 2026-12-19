@@ -192,14 +192,20 @@ pub struct FeaturedStock {
     pub note: FeaturedNote,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FeaturedKind {
+    LimitUp,
+    LimitDown,
+    NewHigh,
+    NewLow,
+    VolumeSurge,
+    Vi,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct FeaturedBoard {
-    pub limit_up: Vec<FeaturedStock>,
-    pub limit_down: Vec<FeaturedStock>,
-    pub new_high: Vec<FeaturedStock>,
-    pub new_low: Vec<FeaturedStock>,
-    pub volume_surge: Vec<FeaturedStock>,
-    pub vi: Vec<FeaturedStock>,
+pub struct FeaturedList {
+    pub stocks: Vec<FeaturedStock>,
+    pub truncated: bool,
 }
 
 pub trait OverviewSource: Send + Sync + 'static {
@@ -223,7 +229,7 @@ pub trait OverviewSource: Send + Sync + 'static {
         Box::pin(async { Err(unsupported_board("투자자별 순매수 상위 종목")) })
     }
 
-    fn featured(&self, _priority: Priority) -> BoxFuture<'_, Result<FeaturedBoard, SourceError>> {
+    fn featured_list(&self, _kind: FeaturedKind, _priority: Priority) -> BoxFuture<'_, Result<FeaturedList, SourceError>> {
         Box::pin(async { Err(unsupported_board("특징 종목 목록")) })
     }
 

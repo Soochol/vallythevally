@@ -12,8 +12,8 @@ use crate::kiwoom::api::{
 use crate::kiwoom::market_source::KiwoomPages;
 use crate::kiwoom::wire::{DayPage, IndexBreadthRow, InstitutionForeignStreakRow, ProgramNetMillionWon, StreakColumns, index_trade_days};
 use crate::market_source::{
-    Cursor, DayRange, FeaturedBoard, FeaturedNote, FeaturedStock, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, KiwoomHandle, MarketIndexSnapshot, MergeScope, NetLeader, NetLeaderSide, OverviewFeature,
-    OverviewFeatures, OverviewSource, Priority, ProgramDay, ProgramSplit, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay, VolatilityLevel, protocol,
+    Cursor, DayRange, FeaturedKind, FeaturedList, FeaturedNote, FeaturedStock, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, KiwoomHandle, MarketIndexSnapshot, MergeScope, NetLeader, NetLeaderSide,
+    OverviewFeature, OverviewFeatures, OverviewSource, Priority, ProgramDay, ProgramSplit, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay, VolatilityLevel, protocol,
 };
 
 const MILLION_WON_PER_EOK: f64 = 100.0;
@@ -59,6 +59,11 @@ fn count(n: u64) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+struct WalkedPages<T> {
+    bodies: Vec<T>,
+    truncated: bool,
+}
+
 #[derive(Clone)]
 pub struct KiwoomOverview<P = KiwoomHandle> {
     pages: P,
@@ -77,7 +82,7 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
         Ok(self.pages.page(request, None, priority, MergeScope::default()).await.map_err(Into::into)?.body)
     }
 
-    async fn pages_up_to_limit<R>(&self, request: &R, priority: Priority) -> Result<Vec<R::Response>, SourceError>
+    async fn pages_up_to_limit<R>(&self, request: &R, priority: Priority) -> Result<WalkedPages<R::Response>, SourceError>
     where
         R: MarketRequest,
         R::Response: Send,
@@ -85,28 +90,39 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
         let mut bodies = Vec::new();
         let mut cursor: Option<Cursor> = None;
         let mut seen_keys = HashSet::new();
-        for _ in 0..FEATURED_MAX_PAGES {
+        let mut truncated = false;
+        for page_index in 0..FEATURED_MAX_PAGES {
             let page_priority = if cursor.is_none() { priority } else { priority.continuation() };
             let page = self.pages.page(request, cursor.clone(), page_priority, MergeScope::default()).await.map_err(Into::into)?;
             bodies.push(page.body);
             match page.next {
-                Some(next) if seen_keys.insert(next.clone()) => cursor = Some(next),
+                Some(next) if seen_keys.insert(next.clone()) => {
+                    if page_index + 1 == FEATURED_MAX_PAGES {
+                        truncated = true;
+                        break;
+                    }
+                    cursor = Some(next);
+                }
+                None if page.continues_without_cursor => {
+                    truncated = true;
+                    break;
+                }
                 _ => break,
             }
         }
-        Ok(bodies)
+        Ok(WalkedPages { bodies, truncated })
     }
 
-    async fn featured_stocks<R>(&self, request: &R, priority: Priority, stocks_of: impl Fn(&R::Response) -> Vec<FeaturedStock>) -> Result<Vec<FeaturedStock>, SourceError>
+    async fn featured_stocks<R>(&self, request: &R, priority: Priority, stocks_of: impl Fn(&R::Response) -> Vec<FeaturedStock>) -> Result<FeaturedList, SourceError>
     where
         R: MarketRequest,
         R::Response: Send,
     {
-        let bodies = self.pages_up_to_limit(request, priority).await?;
-        Ok(distinct(bodies.iter().flat_map(stocks_of).collect()))
+        let walked = self.pages_up_to_limit(request, priority).await?;
+        Ok(FeaturedList { stocks: distinct(walked.bodies.iter().flat_map(stocks_of).collect()), truncated: walked.truncated })
     }
 
-    async fn limit_stocks(&self, side: LimitPriceSide, priority: Priority) -> Result<Vec<FeaturedStock>, SourceError> {
+    async fn limit_stocks(&self, side: LimitPriceSide, priority: Priority) -> Result<FeaturedList, SourceError> {
         let request = LimitPriceStocks::new(side, RankMarket::All, Venue::Krx);
         self.featured_stocks(&request, priority, |body| {
             body.rows().rows.into_iter().map(|row| ranked_stock(row.code, row.name, row.columns.price, row.columns.change_rate, FeaturedNote::LimitStreak { days: row.columns.streak_days })).collect()
@@ -114,7 +130,7 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
         .await
     }
 
-    async fn extreme_stocks(&self, side: ExtremeSide, priority: Priority) -> Result<Vec<FeaturedStock>, SourceError> {
+    async fn extreme_stocks(&self, side: ExtremeSide, priority: Priority) -> Result<FeaturedList, SourceError> {
         let request = NewHighLowStocks::new(side, RankMarket::All, Venue::Krx);
         self.featured_stocks(&request, priority, |body| {
             body.rows().rows.into_iter().map(|row| ranked_stock(row.code, row.name, row.columns.price, row.columns.change_rate, FeaturedNote::NewExtreme { days: NewHighLowStocks::WINDOW_DAYS })).collect()
@@ -122,7 +138,7 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
         .await
     }
 
-    async fn volume_surge_stocks(&self, priority: Priority) -> Result<Vec<FeaturedStock>, SourceError> {
+    async fn volume_surge_stocks(&self, priority: Priority) -> Result<FeaturedList, SourceError> {
         let request = VolumeSurgeRanking::new(RankMarket::All, Venue::Krx, SurgeBaseline::PreviousDay, SurgeOrder::Rate, ManagedIssues::Include);
         self.featured_stocks(&request, priority, |body| {
             body.rows().rows.into_iter().map(|row| ranked_stock(row.code, row.name, row.columns.price, row.columns.change_rate, FeaturedNote::VolumeSurge { surge_rate: row.columns.surge_rate })).collect()
@@ -130,9 +146,9 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
         .await
     }
 
-    async fn vi_stocks(&self, priority: Priority) -> Result<Vec<FeaturedStock>, SourceError> {
-        let bodies = self.pages_up_to_limit(&ViTriggeredStocks::KRX_TODAY, priority).await?;
-        let mut rows: Vec<_> = bodies.iter().flat_map(|body| body.featured().rows).collect();
+    async fn vi_stocks(&self, priority: Priority) -> Result<FeaturedList, SourceError> {
+        let walked = self.pages_up_to_limit(&ViTriggeredStocks::KRX_TODAY, priority).await?;
+        let mut rows: Vec<_> = walked.bodies.iter().flat_map(|body| body.featured().rows).collect();
         rows.sort_by(|a, b| b.columns.triggered.cmp(&a.columns.triggered).then_with(|| a.code.as_str().cmp(b.code.as_str())));
         let stocks = rows
             .into_iter()
@@ -144,7 +160,7 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
                 note: FeaturedNote::Vi { vi_kind: row.columns.kind, at: row.columns.triggered, count: row.columns.count },
             })
             .collect();
-        Ok(distinct(stocks))
+        Ok(FeaturedList { stocks: distinct(stocks), truncated: walked.truncated })
     }
 
     async fn whole_market_flow(&self, market: Market, day: KstDate, priority: Priority) -> Result<Option<crate::kiwoom::wire::SectorInvestorRow>, SourceError> {
@@ -306,17 +322,16 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
         })
     }
 
-    fn featured(&self, priority: Priority) -> BoxFuture<'_, Result<FeaturedBoard, SourceError>> {
+    fn featured_list(&self, kind: FeaturedKind, priority: Priority) -> BoxFuture<'_, Result<FeaturedList, SourceError>> {
         Box::pin(async move {
-            let (limit_up, limit_down, new_high, new_low, volume_surge, vi) = futures::try_join!(
-                self.limit_stocks(LimitPriceSide::Upper, priority),
-                self.limit_stocks(LimitPriceSide::Lower, priority),
-                self.extreme_stocks(ExtremeSide::High, priority),
-                self.extreme_stocks(ExtremeSide::Low, priority),
-                self.volume_surge_stocks(priority),
-                self.vi_stocks(priority),
-            )?;
-            Ok(FeaturedBoard { limit_up, limit_down, new_high, new_low, volume_surge, vi })
+            match kind {
+                FeaturedKind::LimitUp => self.limit_stocks(LimitPriceSide::Upper, priority).await,
+                FeaturedKind::LimitDown => self.limit_stocks(LimitPriceSide::Lower, priority).await,
+                FeaturedKind::NewHigh => self.extreme_stocks(ExtremeSide::High, priority).await,
+                FeaturedKind::NewLow => self.extreme_stocks(ExtremeSide::Low, priority).await,
+                FeaturedKind::VolumeSurge => self.volume_surge_stocks(priority).await,
+                FeaturedKind::Vi => self.vi_stocks(priority).await,
+            }
         })
     }
 
@@ -663,10 +678,20 @@ mod tests {
             (json!({ "trde_qty_sdnin": [] }), None),
             (json!({ "motn_stk": [] }), None),
         ]));
-        let board = overview.featured(Priority::Screen).await.unwrap();
-        assert_eq!(board.limit_up.iter().map(|stock| stock.code.as_str().to_owned()).collect::<Vec<_>>(), ["005930", "000660", "035420"]);
-        assert_eq!(board.limit_down.iter().map(|stock| stock.code.as_str().to_owned()).collect::<Vec<_>>(), ["005380"]);
-        assert!(board.new_high.is_empty() && board.new_low.is_empty() && board.volume_surge.is_empty() && board.vi.is_empty());
+        let limit_up = overview.featured_list(FeaturedKind::LimitUp, Priority::Screen).await.unwrap();
+        let limit_down = overview.featured_list(FeaturedKind::LimitDown, Priority::Screen).await.unwrap();
+        let new_high = overview.featured_list(FeaturedKind::NewHigh, Priority::Screen).await.unwrap();
+        let new_low = overview.featured_list(FeaturedKind::NewLow, Priority::Screen).await.unwrap();
+        let volume_surge = overview.featured_list(FeaturedKind::VolumeSurge, Priority::Screen).await.unwrap();
+        let vi = overview.featured_list(FeaturedKind::Vi, Priority::Screen).await.unwrap();
+        assert_eq!(limit_up.stocks.iter().map(|stock| stock.code.as_str().to_owned()).collect::<Vec<_>>(), ["005930", "000660", "035420"]);
+        assert!(limit_up.truncated);
+        assert_eq!(limit_down.stocks.iter().map(|stock| stock.code.as_str().to_owned()).collect::<Vec<_>>(), ["005380"]);
+        assert!(!limit_down.truncated);
+        assert!(new_high.stocks.is_empty() && !new_high.truncated);
+        assert!(new_low.stocks.is_empty() && !new_low.truncated);
+        assert!(volume_surge.stocks.is_empty() && !volume_surge.truncated);
+        assert!(vi.stocks.is_empty() && !vi.truncated);
         let calls: Vec<_> = overview.pages.calls().into_iter().map(|call| (call.api_id, call.cursor.map(|cursor| cursor.as_str().to_owned()), call.priority)).collect();
         assert_eq!(
             calls,
@@ -681,6 +706,18 @@ mod tests {
                 (ApiId::Ka10054, None, Priority::Screen),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn featured_three_pages_ending_without_cursor_is_not_truncated() {
+        let overview = KiwoomOverview::new(RecordingPages::new(vec![
+            (limit_page("005930"), Some(Cursor::new("u1"))),
+            (limit_page("000660"), Some(Cursor::new("u2"))),
+            (limit_page("035420"), None),
+        ]));
+        let list = overview.featured_list(FeaturedKind::LimitUp, Priority::Screen).await.unwrap();
+        assert_eq!(list.stocks.len(), 3);
+        assert!(!list.truncated);
     }
 
     #[tokio::test]
